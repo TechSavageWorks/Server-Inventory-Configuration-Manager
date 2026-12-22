@@ -203,47 +203,7 @@ tr.hb-old td { opacity: .62; }
 
 
 /* Executable updater banner. */
-.update-banner { flex: 0 0 auto; margin: calc(10*var(--sp)) 0 0; border: 1px solid #d7dee7; border-radius: 12px; background: #fff; padding: calc(11*var(--sp)) calc(14*var(--sp)); display: grid; grid-template-columns: minmax(0,1fr) auto; gap: calc(14*var(--sp)); align-items: center; }
-.update-banner.available { background: #eff6ff; border-color: #93c5fd; }
-.update-banner.warning { background: #fffaeb; border-color: #fec84b; }
-.update-banner.error { background: #fef3f2; border-color: #fda29b; }
-.update-copy { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px calc(10*var(--sp)); }
-/* One line: what's new opens under it (rule 142). */
-.update-title { font-weight: 700; font-size: max(10.5px,calc(13*var(--fz))); color: #172033; }
-.update-status { color: #667085; font-size: max(10.5px,calc(12*var(--fz))); }
-.update-notes { margin: calc(5*var(--sp)) 0 0 calc(18*var(--sp)); padding: 0; color: #475467; font-size: max(10.5px,calc(12*var(--fz))); }
-.update-notes li { margin: 2px 0; }
-.update-actions { display: flex; gap: calc(7*var(--sp)); align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-.update-actions button { min-height: calc(34*var(--fz)); }
-.update-progress { grid-column: 1 / -1; height: 4px; background: #dbe3ed; border-radius: 999px; overflow: hidden; display: none; }
-.update-progress.visible { display: block; }
-.update-progress-fill { height: 100%; width: 0%; background: #2563eb; transition: width .18s ease; }
-/* Network Toolkit-style update window and Settings, Updates page (rule 332). */
-.upd-notes{border:1px solid var(--line,#dbe3ed);border-left:3px solid var(--primary,#2563eb);border-radius:9px;padding:calc(10*var(--sp)) calc(14*var(--sp));background:var(--surface,var(--panel,#fff));color:var(--ink,#172033);margin:0 0 calc(10*var(--sp))}
-.upd-notes.hidden{display:none}
-.upd-notes-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
-.upd-notes h4{margin:0;font-size:max(10.5px,calc(13*var(--fz)));font-weight:650}
-.upd-notes h5{margin:calc(10*var(--sp)) 0 0;font-size:max(10.5px,calc(12*var(--fz)));font-weight:650;color:var(--ink-2,#475467)}
-.upd-notes ul{margin:calc(6*var(--sp)) 0 0;padding-left:calc(18*var(--sp));font-size:max(10.5px,calc(12.5*var(--fz)));line-height:1.55}
-.upd-notes li{margin:calc(3*var(--sp)) 0;overflow-wrap:anywhere}
-.upd-versions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--ink-2,#596b80)}
-.upd-pill{display:inline-block;padding:2px 8px;border:1px solid var(--line,#dbe3ed);border-radius:6px;font-size:max(10.5px,calc(11.5*var(--fz)));font-variant-numeric:tabular-nums}
-.upd-pill-new{background:var(--primary-soft,#e3ebfb);color:var(--on-primary-soft,#1e2229);border-color:transparent}
-.upd-progress{margin:calc(8*var(--sp)) 0}.upd-progress.hidden{display:none}
-.upd-progress-row{display:flex;justify-content:space-between;gap:8px;font-size:max(10.5px,calc(12*var(--fz)));margin-bottom:4px}
-.upd-progress-detail{font-variant-numeric:tabular-nums;white-space:nowrap}
-.upd-progress .update-progress{height:6px}
-.update-progress.indeterminate .update-progress-fill{width:35%;animation:updSlide 1.3s linear infinite}
-@keyframes updSlide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
-@media (prefers-reduced-motion:reduce){.update-progress.indeterminate .update-progress-fill{animation:none;width:100%;opacity:.5}}
-.upd-facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin:calc(10*var(--sp)) 0 calc(6*var(--sp));font-size:max(10.5px,calc(12.5*var(--fz)))}
-.upd-page .about-update{margin:calc(10*var(--sp)) 0}
-.upd-page .about-actions{margin-top:calc(8*var(--sp))}
-dialog.upd-dialog{width:min(640px,calc(100vw - 24px))}
-.upd-dialog .restore-dialog-actions .upd-releases{margin-right:auto}
-.upd-ask{margin:calc(8*var(--sp)) 0}
-.upd-dialog .restore-alert.hidden{display:none}
-@media(max-width:900px){.update-banner{grid-template-columns:1fr}.update-actions{justify-content:flex-start}}
+/* The update bar, update window and Settings, Updates card: NoCap-style (rule 390); styles are with the Stage tokens below. */
 
 /* v3.0.5 fixed desktop-console layout. The application shell itself never scrolls. */
 html, body { height: 100%; min-height: 0; overflow: hidden; }
@@ -352,7 +312,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .tab-button { min-width:120px; }.tab-button[aria-selected="true"] { border-bottom:2px solid #2563eb; }
 @media(max-width:1000px) { .top-badges { display:none; } }
 @media(max-width:800px) {
- .update-banner { grid-template-columns:minmax(0,1fr) auto; gap:8px; }.update-actions { justify-content:flex-end; max-width:190px; }.update-actions button { font-size:12px; }
+ .update-actions { justify-content:flex-end; }.update-actions button { font-size:12px; }
  .setup-layout { flex-direction:column; gap:10px; }.sidebar { flex:0 0 auto; width:100%; height:auto; margin:0; overflow:visible; }
  .sidebar .card { margin:0; }.sidebar .card:nth-child(2) { display:none; }.server-panel { padding:10px 14px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
  .server-name { font-size:14px; margin:0; }.server-label { display:none; }.info-row { border:0; padding:0; gap:7px; }.info-row:nth-last-child(-n+2) { display:none; }
@@ -362,7 +322,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
  .log-tools { width:100%; }.log-tools input[type=search] { flex:1 1 140px; }.card-body { padding:13px; }
 }
 @media(max-width:500px) {
- .update-actions { max-width:120px; }.update-actions button { padding:4px 8px; }.update-title { font-size:12px; }.update-status { font-size:11px; }
+ .update-actions button { padding:4px 8px; }.update-title { font-size:12px; }.update-status { font-size:11px; }
  .category-grid,.category-grid.compact { grid-template-columns:1fr; }.hero { display:none; }.brand-subtitle { display:none; }.brand-mark,.brand-mark img { width:32px; height:32px; }.brand-mark { flex-basis:32px; margin-right:8px; }
  .topbar,.topbar-inner { height:54px; }.topbar { flex-basis:54px; }.tab-button { min-width:0; padding:0 9px; font-size:12px; }.tab-badge { margin-left:3px; }
  .setup-actions { width:100%; }.setup-actions button { flex:1; }.setup-action-bar .primary-button { width:auto; margin:0; }.status-note { display:none; }
@@ -1242,7 +1202,7 @@ html[data-theme="dark"] .ah-head strong,html[data-theme="dark"] .ah-total{color:
  .metric-row{margin-top:8px}.metric{padding:4px 10px;display:flex;align-items:baseline;justify-content:space-between;gap:8px}.metric-value{font-size:15px;margin:0}
  .log-toolbar{margin-top:8px;margin-bottom:6px}.log-meta{display:none}.log-tools input,.log-tools select{height:32px}
  .collection-actions{margin-top:8px;padding-top:8px}
- .update-banner{margin-bottom:8px;padding:6px 12px}.update-notes{display:none}.update-actions button{min-height:30px;height:30px}
+ .update-actions button{min-height:30px;height:30px}
  .report-toolbar{padding:6px 10px;gap:6px}.report-path-row{display:none}.viewer-search{padding-top:6px;margin-top:0}.viewer-search input{height:32px}
  .setup-layout{min-height:215px}.collection-wrap{min-height:290px}.report-tab-wrap{min-height:215px}
 }
@@ -8035,6 +7995,100 @@ html.ui-motion .act-pop, html.ui-motion .app-menu-pop, html.ui-motion .state-dd-
 html.ui-motion .ctx-menu { animation: uiPopIn var(--ui-t-pop) var(--ui-ease); }
 html.ui-motion .tab-panel.active, html.ui-motion .tool-pane.active:not(.sd-pane-drawer), html.ui-motion .set-panel:not([hidden]),
 html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animation: uiFadeIn var(--ui-t-tab) ease-out; }
+
+/* ---- Updates, NoCap-style (rule 390): one design for the bar, the update window and Settings, Updates. ---- */
+html body .update-banner{flex:0 0 auto;margin:calc(8*var(--sp)) 0 calc(8*var(--sp));display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:calc(6*var(--sp)) calc(12*var(--sp));padding:calc(9*var(--sp)) calc(14*var(--sp));border:1px solid var(--line);border-top:3px solid var(--primary);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 2px 10px rgba(16,24,40,.07)}
+html body .update-banner.hidden{display:none}
+html body .update-banner.ready{border-top-color:var(--success)}
+html body .update-banner.error,html body .update-banner.warning{border-top-color:var(--danger)}
+.update-copy{min-width:0;display:flex;flex-direction:column;gap:2px}
+.update-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px calc(10*var(--sp));min-width:0}
+html body .update-banner .update-title{font-weight:650;font-size:max(11px,calc(14*var(--fz)));color:var(--ink)}
+html body .update-banner .update-status{color:var(--ink-2);font-size:max(10.5px,calc(12.5*var(--fz)));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html body .update-banner.error .update-status,html body .update-banner.warning .update-status{white-space:normal;color:var(--danger-ink)}
+.update-actions{display:flex;gap:calc(6*var(--sp));align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.update-actions button{min-height:calc(32*var(--fz))}
+html body .update-banner .upd-progress{grid-column:1 / -1;margin:0}
+/* Icon tile: the state at a glance (download, check, working, attention). */
+.upd-tile{flex:none;display:inline-grid;place-items:center;width:calc(34*var(--fz));height:calc(34*var(--fz));min-width:28px;min-height:28px;border-radius:9px;background:var(--primary-soft);color:var(--primary)}
+html[data-theme="dark"] .upd-tile{color:#93C5FD}
+.upd-tile svg{width:58%;height:58%;display:block}
+.upd-tile.good{background:var(--success-soft);color:var(--success)}
+.upd-tile.bad{background:var(--danger-soft);color:var(--danger)}
+.upd-tile.spin svg{animation:updSpin 1.8s linear infinite}
+@keyframes updSpin{to{transform:rotate(360deg)}}
+.upd-head{display:flex;gap:calc(12*var(--sp));align-items:flex-start}
+.upd-head .upd-tile{width:40px;height:40px;border-radius:10px}
+.upd-head-text{min-width:0}
+.upd-kicker{font-size:max(10px,calc(11*var(--fz)));font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+.upd-head-title{font-size:max(12px,calc(16*var(--fz)));font-weight:650;color:var(--ink);margin:1px 0 0}
+.upd-head-sentence{color:var(--ink-2);margin-top:2px;font-size:max(10.5px,calc(12.5*var(--fz)))}
+.upd-head.bad .upd-head-sentence{color:var(--danger-ink)}
+/* Version tags: [installed] -> [new] [size]. */
+.upd-tags{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.upd-tags:empty{display:none}
+.upd-tags-under{margin:calc(10*var(--sp)) 0 0 52px}
+.upd-tag{display:inline-block;padding:1px 7px 2px;border:1px solid var(--line-strong,var(--line));border-radius:5px;font-size:max(10.5px,calc(12*var(--fz)));font-variant-numeric:tabular-nums;color:var(--ink);line-height:1.5}
+.upd-tag.fresh{background:var(--primary-soft);color:var(--on-primary-soft);border-color:transparent}
+.upd-tag.muted{color:var(--ink-2)}
+.upd-arrow{color:var(--ink-2)}
+/* What's new: accent rail, version tag, bullets with accent dots. Notes are text; only **bold** and `code` are styled. */
+.upd-notes{position:relative;margin:calc(12*var(--sp)) 0 0;padding:calc(10*var(--sp)) calc(14*var(--sp)) calc(10*var(--sp)) calc(16*var(--sp));border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--ink)}
+.upd-notes::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:3px;border-radius:9px 0 0 9px;background:var(--primary)}
+.upd-notes.hidden{display:none}
+.upd-notes-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.upd-notes-head h4{margin:0;font-size:max(11px,calc(13.5*var(--fz)));font-weight:650}
+.upd-notes-kicker{margin:calc(8*var(--sp)) 0 2px;font-size:max(10px,calc(11*var(--fz)));font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+.upd-notes ul{list-style:none;margin:0;padding:0;font-size:max(10.5px,calc(12.5*var(--fz)));line-height:1.5}
+.upd-notes li{position:relative;margin:3px 0;padding-left:16px;overflow-wrap:anywhere}
+.upd-notes li::before{content:"\2022";position:absolute;left:2px;top:0;color:var(--primary);font-weight:700}
+html[data-theme="dark"] .upd-notes li::before,html[data-theme="dark"] .upd-notes::before{color:#93C5FD}
+.upd-notes code{font-family:Consolas,"Cascadia Mono",monospace;font-size:.92em;padding:0 3px;border-radius:3px;background:var(--surface-3)}
+.upd-notes-fill{max-height:min(300px,38vh);overflow:auto}
+.upd-notes .upd-more{margin-top:6px;padding-left:0}
+/* Download progress: bytes and percent, a striped bar that turns green while it is checked. */
+.upd-progress{margin:calc(12*var(--sp)) 0 0}
+.upd-progress.hidden{display:none}
+.upd-progress-row{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px;font-size:max(10.5px,calc(12*var(--fz)));color:var(--ink-2);font-variant-numeric:tabular-nums}
+.upd-progress-row strong{color:var(--ink);font-weight:650}
+.upd-bar{position:relative;height:9px;border-radius:5px;background:var(--surface-3);overflow:hidden}
+.upd-bar-fill{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:5px;background:linear-gradient(90deg,var(--primary),#60A5FA);transition:width .25s ease}
+.upd-bar-fill::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(45deg,rgba(255,255,255,.18) 0 6px,transparent 6px 12px);background-size:17px 17px;animation:updStripes 1.6s linear infinite}
+.upd-bar.done .upd-bar-fill{background:var(--success)}
+.upd-bar.done .upd-bar-fill::after,.upd-bar.wait .upd-bar-fill::after{animation:none;opacity:0}
+.upd-bar.wait .upd-bar-fill{width:35%;animation:updSlide 1.3s linear infinite}
+@keyframes updStripes{to{background-position:17px 0}}
+@keyframes updSlide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+.upd-check-note{margin-top:6px;font-size:max(10.5px,calc(11.5*var(--fz)));color:var(--ink-2)}
+.upd-check-note::before,.upd-assure li::before{content:"\2713";color:var(--success);font-weight:700;margin-right:7px}
+@media (prefers-reduced-motion:reduce){.upd-tile.spin svg,.upd-bar-fill::after,.upd-bar.wait .upd-bar-fill{animation:none}.upd-bar.wait .upd-bar-fill{width:100%;opacity:.5}}
+/* What happens, said up front. */
+.upd-assure{list-style:none;margin:calc(12*var(--sp)) 0 0;padding:0;font-size:max(10.5px,calc(12.5*var(--fz)));line-height:1.45}
+.upd-assure li{margin:5px 0;display:flex;align-items:baseline}
+.upd-assure:empty{display:none}
+/* The update window, like NoCap's Install dialog. */
+dialog.upd-dialog{width:min(560px,calc(100vw - 24px))}
+.upd-dialog-head{padding:calc(18*var(--sp)) calc(22*var(--sp)) 0}
+.upd-dialog-head h2{margin:0;font-size:max(13px,calc(18*var(--fz)));font-weight:650;color:var(--ink)}
+.upd-sub{margin:2px 0 calc(10*var(--sp));color:var(--ink-2);font-size:max(10.5px,calc(12.5*var(--fz)))}
+.upd-dialog-body{padding-top:0}
+.upd-dialog .upd-notes{margin-top:calc(4*var(--sp))}
+.upd-ask{margin:calc(10*var(--sp)) 0 0;color:var(--ink-2);font-size:max(10.5px,calc(12*var(--fz)))}
+.upd-ask:empty{display:none}
+.upd-dialog .restore-dialog-actions .upd-releases{margin-right:auto}
+.upd-dialog .restore-alert.hidden{display:none}
+.upd-dialog .cfm-style{margin-top:calc(10*var(--sp))}
+.upd-icon-btn{display:inline-flex;align-items:center;gap:7px}
+.upd-icon-btn svg{width:15px;height:15px;flex:none}
+.upd-quiet{color:var(--primary)}
+html[data-theme="dark"] .upd-quiet{color:#93C5FD}
+/* Settings, Updates: the App updates card. */
+.upd-card{margin:calc(10*var(--sp)) 0;padding:calc(14*var(--sp)) calc(16*var(--sp));border:1px solid var(--line);border-top:3px solid var(--primary);border-radius:12px;background:var(--surface)}
+.upd-card.ready,.upd-card.uptodate{border-top-color:var(--success)}
+.upd-card.error,.upd-card.warning{border-top-color:var(--danger)}
+.upd-card-actions{display:flex;flex-wrap:wrap;gap:calc(8*var(--sp));align-items:center;margin-top:calc(14*var(--sp))}
+.upd-facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin:calc(6*var(--sp)) 0;font-size:max(10.5px,calc(12.5*var(--fz)))}
+@media(max-width:900px){html body .update-banner{grid-template-columns:auto minmax(0,1fr)}html body .update-banner .update-actions{grid-column:1 / -1;justify-content:flex-start}.upd-tags-under{margin-left:0}}
 </style>
 </head>
 <body>
@@ -8043,16 +8097,18 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   <div class="page">
 
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
+      <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
-        <div class="update-title" id="updateTitle">Update status</div>
+        <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
         <div class="update-status" id="updateStatus">Installed v__APP_VERSION__. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
-        <button class="secondary-button hidden" id="updateLaterButton" type="button" title="Hides this update for 24 hours. Help, Settings, Updates still shows it.">Remind me tomorrow</button>
-        <button class="primary-button hidden" id="updateDownloadButton" type="button">See what&#39;s new</button>
-        <button class="primary-button hidden" id="updateInstallButton" type="button">Install and restart</button>
+        <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
+        <button class="primary-button upd-icon-btn hidden" id="updateInstallButton" type="button">Review and restart</button>
+        <button class="link-button upd-quiet" id="updateDetailsButton" type="button" title="Opens the update window with every change in this release">Details</button>
+        <button class="link-button upd-quiet hidden" id="updateLaterButton" type="button" title="Hides this update until this time tomorrow. Settings, Updates still shows it. A newer version shows straight away.">Later</button>
       </div>
-      <div class="update-progress" id="updateProgress"><div class="update-progress-fill" id="updateProgressFill"></div></div>
+      <div class="upd-progress hidden" id="updateProgress"></div>
     </div>
 
     <header class="global-header" id="globalHeader" role="banner">
@@ -11583,12 +11639,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             <label class="cfm-style"><input type="checkbox" id="updateTestChannel"><span><strong>Also offer test builds (Test channel)</strong><small>Test builds hold new features before they reach a stable release. They are signed like stable releases but are tried by fewer people. With this ticked, the update bar offers whichever is newer: the newest test build or the newest stable release. Untick it to go back to stable releases only; if a test build is installed, the newest stable release is offered in its place. Nothing downloads or installs until you choose to.</small></span></label>
             <div class="helper" id="updateChannelStatus" role="status" aria-live="polite"></div>
           </fieldset>
+          <div class="upd-card" id="updPageStatus" role="status" aria-live="polite">
+            <div id="updPageHead"></div>
+            <div class="upd-tags upd-tags-under" id="updPageTags"></div>
+            <div class="upd-progress hidden" id="updPageProgress"></div>
+            <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
+            <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
+          </div>
           <div class="upd-facts"><span>Installed version <strong id="updInstalled">__APP_VERSION__</strong></span><span id="updChannel">Update channel: Stable</span></div>
-          <div class="about-actions"><button class="secondary-button" id="updPageCheck" type="button">Check for updates</button><button class="secondary-button" id="updPageReleases" type="button">Open release notes in browser</button></div>
-          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed __APP_VERSION__.</div></div>
-          <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
-          <div class="upd-progress hidden" id="updPageProgress"></div>
-          <div class="about-actions"><button class="primary-button hidden" id="updPageDownload" type="button">Download update&hellip;</button><button class="primary-button hidden" id="updPageInstall" type="button">Install and restart&hellip;</button></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11606,16 +11664,21 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
   </div>
 </dialog>
-<dialog class="shortcuts-dialog restore-dialog upd-dialog" id="updateDialog" aria-labelledby="updDialogTitle">
-  <div class="shortcuts-head"><h2 id="updDialogTitle">Update</h2></div>
-  <div class="restore-dialog-body">
-    <section class="upd-notes" id="updDialogNotes" aria-label="Release notes"></section>
-    <p class="upd-ask" id="updDialogAsk"></p>
-    <label class="cfm-style hidden" id="updStopCopiesRow"><input type="checkbox" id="updStopCopies"><span><strong>Stop the running copies for me</strong><small>Migration plan copies stop safely (never a cutover) and carry on from where they stopped after the restart.</small></span></label>
+<dialog class="shortcuts-dialog restore-dialog upd-dialog" id="updateDialog" aria-labelledby="updDialogTitle" aria-describedby="updDialogSub">
+  <div class="upd-dialog-head">
+    <h2 id="updDialogTitle">Update</h2>
+    <p class="upd-sub" id="updDialogSub"></p>
+    <div class="upd-tags" id="updDialogTags"></div>
+  </div>
+  <div class="restore-dialog-body upd-dialog-body">
+    <section class="upd-notes upd-notes-fill" id="updDialogNotes" aria-label="Release notes"></section>
     <div class="upd-progress hidden" id="updDialogProgress"></div>
+    <ul class="upd-assure" id="updDialogAssure"></ul>
+    <label class="cfm-style hidden" id="updStopCopiesRow"><input type="checkbox" id="updStopCopies"><span><strong>Stop the running copies for me</strong><small>Migration plan copies stop safely (never a cutover) and carry on from where they stopped after the restart.</small></span></label>
+    <p class="upd-ask" id="updDialogAsk"></p>
     <div class="restore-alert error hidden" id="updDialogError" role="alert"></div>
   </div>
-  <div class="restore-dialog-actions"><button class="secondary-button upd-releases" id="updDialogReleases" type="button">Open release notes in browser</button><button class="secondary-button" id="updDialogCancel" type="button">Not now</button><button class="primary-button" id="updDialogGo" type="button">Download update</button></div>
+  <div class="restore-dialog-actions"><button class="link-button upd-quiet upd-releases" id="updDialogReleases" type="button">Release notes</button><button class="secondary-button" id="updDialogCancel" type="button">Not now</button><button class="primary-button upd-icon-btn" id="updDialogGo" type="button">Download update</button></div>
 </dialog>
 <dialog class="cn-dialog" id="consoleDialog" aria-labelledby="cnTitle">
   <div class="cn-head">
@@ -11859,7 +11922,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   document.addEventListener('click',function(ev){var b=ev.target&&ev.target.closest&&ev.target.closest('[data-elevate]');if(!b){return;}ev.preventDefault();ev.stopPropagation();restartAsAdmin();},true);
   function showUpdateActionError(message,stopCopies){
     updateUiError=message;
-    byId('updateBanner').className='update-banner error';
+    byId('updateBanner').className='update-banner error';updSetTile(byId('updateTile'),'error');
     byId('updateTitle').textContent='Update action unavailable';
     byId('updateStatus').textContent=message;
     // The update window says it too, with the tick box that stops running copies (rule 332).
@@ -13049,44 +13112,120 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     viewerPort.postMessage({action:'search',query:q});
   }
   // The update bar is only for an update that exists (available, downloading, ready or installing).
-  // Routine results such as "Up to date" or a failed check belong to Help > About and updates.
+  // Routine results such as "Up to date" or a failed check belong to Settings, Updates and Help > About.
   function updateExists(update){return !!(update&&(update.available||update.downloading||update.canInstall||update.status==='installing'));}
-  // Network Toolkit-style updater (rule 332). The bar names the version and
-  // offers See what's new or Install and restart plus Remind me tomorrow; the
-  // update window shows every note in full, downloads with live progress and
-  // asks before installing; Help, Settings, Updates holds everything.
+  // NoCap-style updater (rule 390, after rule 332). One design for the bar,
+  // the update window and the Settings, Updates card: an icon tile for the
+  // state, a title and one sentence, [installed] -> [new] [size] tags, the
+  // What's new card, a striped download bar that turns green while the file is
+  // checked, and the plain promises of what installing does.
   var updAnnounced='',updWelcomed=false,updDialogMode='',updDialogBusy=false;
+  var UPD_ICONS={
+    download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 10.5 12 15.5 17 10.5"/><path d="M5 20h14"/></svg>',
+    check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17.5 19 7"/></svg>',
+    refresh:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+    alert:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v8"/><path d="M12 18.5v.01"/></svg>'
+  };
   function updRemindKey(update){return update&&update.latestVersion?((update.canInstall?'install:':'download:')+update.latestVersion):'';}
   function updSnoozed(update){return !!(update&&update.remind&&update.remind===updRemindKey(update)&&!update.downloading&&!update.installFailed&&update.status!=='installing');}
-  function updBytes(n){n=Math.max(0,Number(n)||0);return n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';}
+  function updBytes(n){n=Math.max(0,Number(n)||0);return n<1024?n+' B':(n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB');}
+  function updWhat(v){return /-test\./.test(v||'')?'Test build ':'Version ';}
+  // The update's state in one word: checking, uptodate, available, downloading, verifying, ready, installing, failed (install) or error.
+  function updKind(u){
+    if(!u){return 'idle';}
+    if(u.status==='installing'){return 'installing';}
+    if(u.installFailed&&updateExists(u)){return 'failed';}
+    if(u.downloading){return u.phase==='verifying'?'verifying':'downloading';}
+    if(u.canInstall){return 'ready';}
+    if(u.checking){return 'checking';}
+    if(u.status==='error'&&u.available){return 'error';}
+    if(u.available){return 'available';}
+    if(u.status==='error'||u.status==='offline'){return 'checkerror';}
+    if(u.status==='current'||u.status==='up-to-date'||u.status==='uptodate'){return 'uptodate';}
+    return 'idle';
+  }
+  function updTitle(u,k){
+    var v=(u&&u.latestVersion)||'';
+    return ({checking:'Checking for updates',uptodate:'You are up to date',available:(u&&u.toStable?'Stable version ':updWhat(v))+v+' is available',downloading:'Downloading '+v,verifying:'Checking '+v,ready:'Ready to install '+v,installing:'Installing '+v,failed:'Update not installed',error:'Update needs attention',checkerror:'Update check needs attention'})[k]||'App updates';
+  }
+  function updSentence(u,k){
+    switch(k){
+      case 'checking':return 'Looking for a newer version on GitHub.';
+      case 'uptodate':return 'Version '+((u&&u.installedVersion)||'')+' is the latest.';
+      case 'available':return u.toStable?(u.message||''):'Download it now. Nothing changes until you choose to install.';
+      case 'downloading':return 'The app keeps working while the update downloads.';
+      case 'verifying':return 'Checking the download\u2019s SHA-256 and publisher signature.';
+      case 'ready':return 'Review the update, then the app restarts to finish.';
+      case 'installing':return 'The app closes and opens again on the new version.';
+      case 'failed':return ((u.message||'')+(u.notice?' '+u.notice:'')).trim()||'The update did not install. Your current version is still running.';
+      case 'error':return (u.message||'The download did not finish.')+' Retry download to try again.';
+      case 'checkerror':return u.message||'The update feed could not be read. Check for updates to try again.';
+    }
+    var auto=u&&u.autoCheck!==false;return auto?'The app checks for updates shortly after it starts and every few minutes.':'Automatic checks are off. Use Check for updates.';
+  }
+  function updTileFor(k){var good=k==='ready'||k==='uptodate',bad=k==='failed'||k==='error'||k==='checkerror';return {cls:'upd-tile'+(good?' good':'')+(bad?' bad':'')+((k==='checking'||k==='verifying'||k==='installing')?' spin':''),icon:bad?'alert':(good?'check':(k==='available'||k==='downloading'?'download':'refresh'))};}
+  function updSetTile(el,k){var t=updTileFor(k);el.className=t.cls;el.innerHTML=UPD_ICONS[t.icon];}
+  function updIconLabel(btn,icon,label){btn.innerHTML=icon?UPD_ICONS[icon]:'';btn.appendChild(document.createTextNode(label));}
+  function updHeader(u,k,kicker){
+    var head=document.createElement('div');head.className='upd-head'+((k==='failed'||k==='error'||k==='checkerror')?' bad':'');
+    var tile=document.createElement('span');tile.setAttribute('aria-hidden','true');updSetTile(tile,k);head.appendChild(tile);
+    var txt=document.createElement('div');txt.className='upd-head-text';
+    if(kicker){var kk=document.createElement('div');kk.className='upd-kicker';kk.textContent=kicker;txt.appendChild(kk);}
+    var ti=document.createElement('div');ti.className='upd-head-title';ti.textContent=updTitle(u,k);txt.appendChild(ti);
+    var se=document.createElement('div');se.className='upd-head-sentence';se.textContent=updSentence(u,k);txt.appendChild(se);
+    head.appendChild(txt);return head;
+  }
+  function updTag(text,cls,title){var s=document.createElement('span');s.className='upd-tag'+(cls?' '+cls:'');s.textContent=text;if(title){s.title=title;}return s;}
+  // [installed] -> [new] [size], or "Installed X".
+  function updRenderTags(box,u,withSize){
+    box.textContent='';if(!u){return;}
+    if(u.latestVersion&&updateExists(u)){
+      if(u.installedVersion&&u.installedVersion!==u.latestVersion){box.appendChild(updTag(u.installedVersion,'','Installed version'));var a=document.createElement('span');a.className='upd-arrow';a.setAttribute('aria-hidden','true');a.textContent='\u2192';box.appendChild(a);}
+      box.appendChild(updTag(u.latestVersion,'fresh','New version'));
+      var size=Number(u.size)||Number(u.total)||0;if(withSize&&size>0){box.appendChild(updTag(updBytes(size),'muted','Download size'));}
+    }else if(u.installedVersion){box.appendChild(updTag('Installed '+u.installedVersion,'muted'));}
+  }
+  // Release notes are text: only **bold** and `code` are styled, nothing else is markup.
+  function updInline(el,text){
+    String(text||'').split(/(\*\*[^*]+\*\*|`[^`]+`)/).forEach(function(part){
+      if(!part){return;}
+      var m=/^\*\*([^*]+)\*\*$/.exec(part),c=/^`([^`]+)`$/.exec(part);
+      if(m){var b=document.createElement('strong');b.textContent=m[1];el.appendChild(b);}
+      else if(c){var code=document.createElement('code');code.textContent=c[1];el.appendChild(code);}
+      else{el.appendChild(document.createTextNode(part));}
+    });
+  }
+  // The What's new card. max>0 shows that many notes and an "All release notes" button that opens the update window.
+  function updRenderNotes(box,update,max){
+    box.textContent='';var has=!!(update&&update.available&&update.latestVersion);box.classList.toggle('hidden',!has);if(!has){return;}
+    var head=document.createElement('div');head.className='upd-notes-head';var h=document.createElement('h4');h.textContent="What's new";head.appendChild(h);head.appendChild(updTag(update.latestVersion,'fresh'));box.appendChild(head);
+    var notes=(update.notes||[]).slice(),details=(update.details||[]).slice(),total=notes.length+details.length;
+    var list=function(items){var ul=document.createElement('ul');items.forEach(function(n){var li=document.createElement('li');updInline(li,n);ul.appendChild(li);});return ul;};
+    var kicker=function(text){var k=document.createElement('div');k.className='upd-notes-kicker';k.textContent=text;return k;};
+    if(!total){var none=document.createElement('p');none.className='helper';none.textContent='Fixes and improvements. Release notes shows the full page.';box.appendChild(none);return;}
+    if(max>0&&total>max){
+      box.appendChild(list(notes.concat(details).slice(0,max)));
+      var more=document.createElement('button');more.type='button';more.className='link-button upd-quiet upd-more';more.textContent='All release notes ('+total+')';more.addEventListener('click',function(){if(typeof closeSettings==='function'){closeSettings();}openUpdateDialog();});box.appendChild(more);return;
+    }
+    if(notes.length){box.appendChild(list(notes));}
+    if(details.length){box.appendChild(kicker('Also in this release'));box.appendChild(list(details));}
+  }
   function updProgressText(update){
     if(!update){return null;}
-    if(update.status==='installing'){return {label:'Installing and restarting',detail:'',pct:-1,hint:'A small Installing update window stays open until the new version opens.'};}
-    if(update.downloading&&update.phase==='verifying'){return {label:'Verifying the update',detail:'',pct:-1};}
-    if(update.downloading){var total=Number(update.total)||0,got=Number(update.received)||0,pct=total>0?Math.min(100,Math.floor(got*100/total)):(Number(update.progress)||0);return {label:'Downloading the update',detail:total>0?updBytes(got)+' of '+updBytes(total)+' ('+pct+'%)':pct+'%',pct:pct};}
-    if(update.canInstall){return {label:'Update downloaded and verified',detail:'',pct:100};}
+    var k=updKind(update);
+    if(k==='installing'){return {label:'Installing and restarting',detail:'',pct:-1,note:'A small Installing update window stays open until the new version opens.'};}
+    if(k==='verifying'){var t=Number(update.total)||Number(update.size)||0;return {label:'Checking the download',detail:t?updBytes(t):'',pct:100,done:true};}
+    if(k==='downloading'){var total=Number(update.total)||Number(update.size)||0,got=Number(update.received)||0,pct=total>0?Math.min(100,Math.floor(got*100/total)):(Number(update.progress)||0);return {label:total>0?updBytes(got)+' of '+updBytes(total):'Downloading',detail:pct+'%',pct:pct};}
     return null;
   }
   function updRenderProgress(box,update){
     var p=updProgressText(update);box.textContent='';box.classList.toggle('hidden',!p);if(!p){return;}
     var row=document.createElement('div');row.className='upd-progress-row';var l=document.createElement('span');l.textContent=p.label;row.appendChild(l);
-    if(p.detail){var d=document.createElement('span');d.className='upd-progress-detail';d.textContent=p.detail;row.appendChild(d);}
-    var bar=document.createElement('div');bar.className='update-progress visible'+(p.pct<0?' indeterminate':'');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',p.label);
-    var fill=document.createElement('div');fill.className='update-progress-fill';if(p.pct>=0){fill.style.width=p.pct+'%';bar.setAttribute('aria-valuenow',String(p.pct));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');}
+    if(p.detail){var d=document.createElement('strong');d.textContent=p.detail;row.appendChild(d);}
+    var bar=document.createElement('div');bar.className='upd-bar'+(p.pct<0?' wait':'')+(p.done?' done':'');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Update download progress');
+    var fill=document.createElement('div');fill.className='upd-bar-fill';if(p.pct>=0){fill.style.width=p.pct+'%';bar.setAttribute('aria-valuenow',String(p.pct));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');}
     bar.appendChild(fill);box.appendChild(row);box.appendChild(bar);
-    if(p.hint){var h=document.createElement('div');h.className='helper';h.textContent=p.hint;box.appendChild(h);}
-  }
-  // The What's new card: installed version -> new version, every note in full,
-  // then the release's other notes. Notes are text, never HTML.
-  function updRenderNotes(box,update){
-    box.textContent='';var has=!!(update&&update.available&&update.latestVersion);box.classList.toggle('hidden',!has);if(!has){return;}
-    var head=document.createElement('div');head.className='upd-notes-head';var h=document.createElement('h4');h.textContent="What's new";head.appendChild(h);
-    var vs=document.createElement('div');vs.className='upd-versions';
-    if(update.installedVersion&&update.installedVersion!==update.latestVersion){var a=document.createElement('span');a.className='upd-pill';a.title='Installed version';a.textContent=update.installedVersion;vs.appendChild(a);var arrow=document.createElement('span');arrow.setAttribute('aria-hidden','true');arrow.textContent='\u2192';vs.appendChild(arrow);}
-    var b=document.createElement('span');b.className='upd-pill upd-pill-new';b.title='New version';b.textContent=update.latestVersion;vs.appendChild(b);head.appendChild(vs);box.appendChild(head);
-    var list=function(items){var ul=document.createElement('ul');(items||[]).forEach(function(n){var li=document.createElement('li');li.textContent=n;ul.appendChild(li);});return ul;};
-    if((update.notes||[]).length){box.appendChild(list(update.notes));}else{var none=document.createElement('p');none.className='helper';none.textContent='This release has no notes in the update feed. Open release notes in browser shows its page.';box.appendChild(none);}
-    if((update.details||[]).length){var h2=document.createElement('h5');h2.textContent='Also in this release';box.appendChild(h2);box.appendChild(list(update.details));}
+    var n=document.createElement('div');n.className='upd-check-note';n.textContent=p.note||'Checked against the release\u2019s SHA-256 and publisher signature before it can be installed.';box.appendChild(n);
   }
   function updChannelLine(update){var test=update&&update.channel==='test';return 'Update channel: '+(test?'Test (test builds and stable releases)':'Stable')+(test&&update.testVersion?'. Newest test build: '+update.testVersion:'');}
   function renderAboutUpdate(update){
@@ -13097,24 +13236,33 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('aboutUpdateStatus').textContent=updateCheckError||((update.message||('Installed '+(update.installedVersion||'')))+(update.notice?' '+update.notice:'')+checked);
     var canCheck=uiLifecycle==='active'&&!!update.canCheck&&!update.checking&&!update.downloading;
     byId('updateCheckButton').disabled=!canCheck;byId('updPageCheck').disabled=!canCheck;
-    byId('updateCheckButton').textContent=update.checking?'Checking…':'Check for updates';byId('updPageCheck').textContent=byId('updateCheckButton').textContent;
+    byId('updateCheckButton').textContent=update.checking?'Checking…':'Check for updates';updIconLabel(byId('updPageCheck'),'refresh',byId('updateCheckButton').textContent);
     byId('aboutShowUpdate').classList.toggle('hidden',!updateExists(update));
     var test=update.channel==='test';
     byId('updateChannelSettings').classList.toggle('hidden',!update.testChannelOffered);
     byId('aboutChannel').textContent=updChannelLine(update)+'.'+(update.testChannelOffered?' Change it in Help, Settings.':'');
     if(!updateChannelBusy){byId('updateTestChannel').checked=test;}
-    // Help, Settings, Updates (rule 332).
-    byId('updPageStatus').className=byId('aboutUpdate').className;byId('updPageTitle').textContent=byId('aboutUpdateTitle').textContent;byId('updPageText').textContent=byId('aboutUpdateStatus').textContent;
+    // Settings, Updates: the App updates card (rule 390).
+    var k=updateCheckError?'checkerror':updKind(update),card=byId('updPageStatus');
+    card.className='upd-card '+(k==='ready'||k==='uptodate'?k:(k==='failed'||k==='error'||k==='checkerror'?'error':''));
+    var u2=updateCheckError?Object.assign({},update,{message:updateCheckError}):update;
+    var head=byId('updPageHead');head.textContent='';var hd=updHeader(u2,k,'Server Inventory and Migration Manager');
+    var checkedLine=update.lastCheckUnixMs&&(k==='uptodate'||k==='idle')?' Last checked '+fmtClock(update.lastCheckUnixMs)+'.':'';
+    if(checkedLine){hd.querySelector('.upd-head-sentence').textContent+=checkedLine;}
+    head.appendChild(hd);
+    updRenderTags(byId('updPageTags'),update,true);
     byId('updInstalled').textContent=update.installedVersion||'';byId('updChannel').textContent=updChannelLine(update)+'.';
     if(!updPrefsBusy){byId('updAutoCheck').checked=update.autoCheck!==false;}
     var auto=update.autoCheck===false?'Automatic checks are turned off. Check for updates still works.':(update.nextCheckUnixMs?'Next automatic check at about '+fmtClock(update.nextCheckUnixMs)+'.':'Automatic checks start once the window has opened.');
-    if(updSnoozed(update)){auto+=' The update bar hides '+update.latestVersion+' until '+(new Date(update.remindUntilUnixMs).toDateString()===new Date().toDateString()?'':'tomorrow at ')+fmtClock(update.remindUntilUnixMs)+' (Remind me tomorrow).';}
+    if(updSnoozed(update)){auto+=' The update bar hides '+update.latestVersion+' until '+(new Date(update.remindUntilUnixMs).toDateString()===new Date().toDateString()?'':'tomorrow at ')+fmtClock(update.remindUntilUnixMs)+'.';}
     byId('updAutoStatus').textContent=auto;
-    updRenderNotes(byId('updPageNotes'),update);updRenderProgress(byId('updPageProgress'),update);
+    updRenderNotes(byId('updPageNotes'),update,4);updRenderProgress(byId('updPageProgress'),update);
     byId('updPageReleases').disabled=!update.releaseUrl;
-    byId('updPageDownload').classList.toggle('hidden',!(update.available&&!update.canInstall));byId('updPageDownload').disabled=!update.canDownload||!!update.downloading;
-    byId('updPageDownload').textContent=update.downloading?'Downloading…':'Download update…';
-    byId('updPageInstall').classList.toggle('hidden',!update.canInstall);byId('updPageInstall').disabled=!!update.checking||!!update.downloading||update.status==='installing';
+    var dl=byId('updPageDownload');dl.classList.toggle('hidden',!(update.available&&!update.canInstall));dl.disabled=!update.canDownload||!!update.downloading||!!update.checking;
+    updIconLabel(dl,'download',update.downloading?(update.phase==='verifying'?'Checking…':'Downloading…'):(k==='error'?'Retry download':'Download update'));
+    var ins=byId('updPageInstall');ins.classList.toggle('hidden',!update.canInstall);ins.disabled=!!update.checking||!!update.downloading||update.status==='installing';
+    updIconLabel(ins,'refresh',update.installFailed?'Try again':'Review and restart');
+    byId('updPageLater').classList.toggle('hidden',!(update.available&&!update.downloading&&!updSnoozed(update)&&update.status!=='installing'));
   }
   function renderUpdate(update, running){
     if(!update){return;}
@@ -13125,59 +13273,71 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     updateStopCopiesOffered=false;
     latestUpdateState=update;
     renderAboutUpdate(update);
-    var banner=byId('updateBanner');
+    var banner=byId('updateBanner'),k=updKind(update);
     // A failed install says so and why (update.notice holds the reason and the manual fallback), so Install and restart never just loops.
-    var failed=!!update.installFailed&&updateExists(update)&&update.status!=='installing';
     var show=updateExists(update)&&!updSnoozed(update);
-    banner.className='update-banner'+(show?'':' hidden')+(failed?' warning':(update.status==='available'||update.status==='ready'||update.downloading?' available':(update.status==='error'||update.status==='offline'?' error':(update.status==='cooldown'||update.status==='rollback'?' warning':''))));
-    var v=update.latestVersion||'',title,status;
-    if(failed){title='Update not installed';status=(update.message||'')+(update.notice?' '+update.notice:'');}
-    else if(update.status==='installing'){title='Installing '+v;status='The app closes and opens again by itself. Your settings and jobs are kept.';}
-    else if(update.downloading){var p=updProgressText(update);title='Downloading '+v;status=p.label+(p.detail?': '+p.detail:'')+'. The app keeps working.';}
-    else if(update.canInstall){title=(update.toStable?'Stable version ':(/-test\./.test(v)?'Test build ':'Version '))+v+' is downloaded and verified';status='Install when you are ready. Your settings and jobs are kept.';}
-    else if(update.status==='error'){title=update.title||'Update download failed';status=(update.message||'')+' See what\'s new to try again.';}
-    else{title=(update.toStable?'Stable version ':(/-test\./.test(v)?'Test build ':'Version '))+v+' is available';status=update.toStable?update.message:'See what\'s new before updating.';}
-    byId('updateTitle').textContent=title;byId('updateStatus').textContent=status;
-    byId('updateInstallButton').title=running?'Finish or cancel the current operation before installing.':'';
-    byId('updateDownloadButton').className=update.available&&!update.canInstall&&update.status!=='installing'?'primary-button':'primary-button hidden';
-    byId('updateDownloadButton').disabled=!!update.checking;
-    byId('updateDownloadButton').textContent=update.downloading?'Show progress':"See what's new";
-    byId('updateInstallButton').className=update.canInstall?'primary-button':'primary-button hidden';
-    byId('updateInstallButton').textContent=failed?'Try again':'Install and restart';
-    byId('updateInstallButton').disabled=!update.canInstall||!!running||!!update.checking||!!update.downloading;
-    byId('updateLaterButton').classList.toggle('hidden',!(show&&update.available&&!update.downloading&&!failed&&update.status!=='installing'));
-    var progress=byId('updateProgress'); progress.className=update.downloading?'update-progress visible':'update-progress';
-    byId('updateProgressFill').style.width=String(update.progress||0)+'%';
+    banner.className='update-banner'+(show?'':' hidden')+(k==='ready'?' ready':(k==='failed'||k==='error'?' error':''));
+    updSetTile(byId('updateTile'),k);
+    byId('updateTitle').textContent=updTitle(update,k);
+    // The bar's line: the first note while an update waits, otherwise what is happening.
+    var first=(update.notes||[])[0]||'',status=k==='available'&&first&&!update.toStable?first.replace(/\*\*|`/g,''):updSentence(update,k);
+    var st=byId('updateStatus');st.textContent=status;st.title=status;
+    updRenderTags(byId('updateTags'),update,true);
+    updRenderProgress(byId('updateProgress'),k==='downloading'||k==='verifying'?update:null);
+    var dl=byId('updateDownloadButton');dl.classList.toggle('hidden',!(update.available&&!update.canInstall&&update.status!=='installing'));
+    dl.disabled=!!update.checking||!!update.downloading||!update.canDownload;
+    updIconLabel(dl,'download',update.downloading?(update.phase==='verifying'?'Checking…':'Downloading…'):(k==='error'?'Retry download':'Download update'));
+    var ins=byId('updateInstallButton');ins.classList.toggle('hidden',!update.canInstall);
+    updIconLabel(ins,'refresh',k==='failed'?'Try again':'Review and restart');
+    ins.title=running?'Finish or cancel the current operation before installing.':'';
+    ins.disabled=!update.canInstall||!!update.checking||!!update.downloading||update.status==='installing';
+    byId('updateLaterButton').classList.toggle('hidden',!(show&&update.available&&!update.downloading&&k!=='failed'&&update.status!=='installing'));
   }
-  // Says once per version that an update was found, and once after an update
-  // that the new version runs (like Network Toolkit's toasts).
+  // Says once after an update that the new version runs. The bar itself
+  // announces a new version (no second toast for it).
   function updAnnounce(update){
     if(update.justUpdatedFrom&&!updWelcomed){updWelcomed=true;notice('Now running version '+(update.installedVersion||'')+' (was '+update.justUpdatedFrom+'). Your settings and jobs are kept.',false);}
-    var key=update.available&&!update.canInstall&&!update.downloading?updRemindKey(update):'';
-    if(key&&key!==updAnnounced&&!updSnoozed(update)&&update.status==='available'){updAnnounced=key;notice('Version '+update.latestVersion+" is available. See what's new in the update bar at the top.",false);}
   }
   function updShowError(message){var e=byId('updDialogError');e.textContent=message||'';e.classList.toggle('hidden',!message);}
   function openUpdateDialog(){
     var u=latestUpdateState;if(!u||!updateExists(u)||uiLifecycle!=='active'){return;}
     updDialogMode=u.canInstall?'install':'download';updShowError('');
-    byId('updStopCopies').checked=false;byId('updStopCopiesRow').classList.toggle('hidden',!(latestState&&latestState.vmware&&latestState.vmware.planCopy));
+    byId('updStopCopies').checked=false;
     var d=byId('updateDialog');if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}
     updRenderDialog(u);byId('updDialogGo').disabled?byId('updDialogCancel').focus():byId('updDialogGo').focus();
   }
   function closeUpdateDialog(){var d=byId('updateDialog');if(d.close){d.close();}else{d.removeAttribute('open');}updDialogMode='';}
+  function updAssure(items){var ul=byId('updDialogAssure');ul.textContent='';items.forEach(function(s){var li=document.createElement('li');li.textContent=s;ul.appendChild(li);});}
   function updRenderDialog(u){
     if(!u){return;}
     // A finished download moves straight on to the install question.
     if(updDialogMode==='download'&&u.canInstall&&!u.downloading){updDialogMode='install';}
-    var v=u.latestVersion||'',install=updDialogMode==='install';
-    byId('updDialogTitle').textContent=install?'Install version '+v:'Update to version '+v;
-    updRenderNotes(byId('updDialogNotes'),u);updRenderProgress(byId('updDialogProgress'),u);
-    var ask=install?'Replace the current app with version '+v+' and restart? It closes and opens again by itself; your settings, jobs and saved sign-ins are kept.':(u.downloading?'Downloading and checking the update. The app keeps working while it downloads.':'Download and check this update now? The app keeps working. Installing and restarting is a separate step you choose.');
-    if(install&&latestState&&latestState.running){ask+=' A collection is running: finish or cancel it first.';}
+    var v=u.latestVersion||'',install=updDialogMode==='install',k=updKind(u),name='Server Inventory and Migration Manager ';
+    var title,sub;
+    if(k==='failed'){title='Update not installed';sub=updSentence(u,k);}
+    else if(k==='installing'){title='Installing '+name+v;sub='The app closes and opens again by itself.';}
+    else if(install){title='Install '+name+v+'?';sub='Review the update before restarting';}
+    else if(k==='downloading'||k==='verifying'){title='Downloading '+name+v;sub=updSentence(u,k);}
+    else if(k==='error'){title='Download '+name+v+'?';sub=u.message||'The download did not finish.';}
+    else{title=(u.toStable?'Stable version ':updWhat(v))+v+' is available';sub='Review what\u2019s new. Nothing changes until you choose to install.';}
+    byId('updDialogTitle').textContent=title;byId('updDialogSub').textContent=sub;byId('updDialogSub').classList.toggle('upd-sub-bad',k==='failed'||k==='error');
+    updRenderTags(byId('updDialogTags'),u,true);
+    updRenderNotes(byId('updDialogNotes'),u,0);updRenderProgress(byId('updDialogProgress'),k==='downloading'||k==='verifying'||k==='installing'?u:null);
+    if(install){
+      updAssure(['The app closes, installs the verified update and opens again by itself.','Your settings, jobs and saved sign-ins are kept, and this version is kept as a rollback copy.','If the new version does not open, the previous version is put back and the reason is shown.']);
+    }else{
+      updAssure(['Downloads in the background while you keep working.','Checked against the release\u2019s SHA-256 and publisher signature before it can be installed.','Nothing is installed or restarted until you choose Install and restart.']);
+    }
+    var copies=!!(latestState&&latestState.vmware&&latestState.vmware.planCopy);
+    byId('updStopCopiesRow').classList.toggle('hidden',!(install&&(copies||updateStopCopiesOffered)));
+    var ask=install?'Finish any collection or restore in progress first.':'';
+    if(install&&latestState&&latestState.running){ask='A collection is running: finish or cancel it first.';}
     byId('updDialogAsk').textContent=ask;
-    var go=byId('updDialogGo');go.textContent=install?(u.installFailed?'Try again':'Install and restart'):(u.downloading?'Downloading…':'Download update');
+    var go=byId('updDialogGo');
+    if(install){updIconLabel(go,'refresh',k==='failed'?'Try again':(k==='installing'?'Installing…':'Install and restart'));}
+    else{updIconLabel(go,'download',u.downloading?(u.phase==='verifying'?'Checking…':'Downloading…'):(k==='error'?'Retry download':'Download update'));}
     go.disabled=updDialogBusy||u.status==='installing'||!!u.checking||(install?(!u.canInstall||!!u.downloading):(!u.canDownload||!!u.downloading));
-    byId('updDialogCancel').textContent=install?'Cancel':'Not now';
+    byId('updDialogCancel').textContent=install?'Cancel':(u.downloading?'Close':'Not now');
     byId('updDialogReleases').disabled=!u.releaseUrl;
   }
   var updPrefsBusy=false;
@@ -18029,16 +18189,20 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     else if(e.key==='Escape'&&this.value){e.preventDefault();e.stopPropagation();clearViewerSearch(false);}
   });
   byId('updateCheckButton').addEventListener('click',function(){checkForUpdates(true,'manual');});
-  byId('updateDownloadButton').addEventListener('click',openUpdateDialog);
+  // Download update downloads straight away (it never installs); Details and Review and restart open the update window (rule 390).
+  byId('updateDownloadButton').addEventListener('click',downloadUpdate);
+  byId('updateDetailsButton').addEventListener('click',openUpdateDialog);
   byId('updateInstallButton').addEventListener('click',openUpdateDialog);
-  byId('updateLaterButton').addEventListener('click',function(){var key=updRemindKey(latestUpdateState);if(!key){return;}updSavePrefs({remind:key},function(err){if(!err){notice('The update bar hides '+latestUpdateState.latestVersion+' until this time tomorrow. Help, Settings, Updates still shows it.',false);}});});
+  function updRemindLater(){var key=updRemindKey(latestUpdateState);if(!key){return;}updSavePrefs({remind:key},function(err){if(!err){notice('The update bar hides '+latestUpdateState.latestVersion+' until this time tomorrow. Settings, Updates still shows it.',false);}});}
+  byId('updateLaterButton').addEventListener('click',updRemindLater);
+  byId('updPageLater').addEventListener('click',updRemindLater);
   byId('updDialogGo').addEventListener('click',function(){if(updDialogMode==='install'){installUpdate(byId('updStopCopies').checked);}else{downloadUpdate();}});
   byId('updDialogCancel').addEventListener('click',closeUpdateDialog);
   byId('updateDialog').addEventListener('cancel',function(e){if(uiLifecycle!=='active'){e.preventDefault();return;}updDialogMode='';});
   byId('updDialogReleases').addEventListener('click',function(){openKind('updaterelease');});
   byId('updPageReleases').addEventListener('click',function(){openKind('updaterelease');});
   byId('updPageCheck').addEventListener('click',function(){checkForUpdates(true,'manual');});
-  byId('updPageDownload').addEventListener('click',function(){if(typeof closeSettings==='function'){closeSettings();}openUpdateDialog();});
+  byId('updPageDownload').addEventListener('click',downloadUpdate);
   byId('updPageInstall').addEventListener('click',function(){if(typeof closeSettings==='function'){closeSettings();}openUpdateDialog();});
   byId('updAutoCheck').addEventListener('change',function(){var on=this.checked;updSavePrefs({autoCheck:on},function(err){if(!err){notice(on?'Automatic update checks are on.':'Automatic update checks are off. Check for updates still works.',false);}});});
   window.addEventListener('focus',function(){if(uiLifecycle==='active'){checkForUpdates(false,'focus');}});

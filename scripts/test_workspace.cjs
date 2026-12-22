@@ -1458,30 +1458,40 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,notes:['First note']};await f.page.waitForTimeout(1100);
   assert(await f.page.locator('#aboutShowUpdate').isVisible());await f.page.locator('#aboutShowUpdate').click();assert(!await f.page.locator('#aboutDialog').isVisible());assert(await f.page.locator('#updateBanner').isVisible());
   // Show update opens the update window with the release notes (rule 332).
-  assert(await f.page.locator('#updateDialog').isVisible());assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Update to version 99.0.0');assert(/First note/.test(await f.page.locator('#updDialogNotes').textContent()));await f.page.locator('#updDialogCancel').click();assert(!await f.page.locator('#updateDialog').isVisible());
+  assert(await f.page.locator('#updateDialog').isVisible());assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Version 99.0.0 is available');assert(/First note/.test(await f.page.locator('#updDialogNotes').textContent()));await f.page.locator('#updDialogCancel').click();assert(!await f.page.locator('#updateDialog').isVisible());
   f.state.update={...f.state.update,status:'error',title:'Update download failed',message:'Hash mismatch.'};await f.page.waitForTimeout(1100);assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('error'));
   // A failed install names itself, gives the reason and the manual fallback, and offers Try again instead of looping silently.
   f.state.update={status:'ready',title:'Update ready',message:'Installed 3.2.35. Version 3.2.36 is downloaded and verified.',latestVersion:'3.2.36',available:true,canInstall:true,canDownload:true,installFailed:true,notice:'Version 3.2.36 was not installed. The installed executable could not be replaced because another program held it open or access was denied. To install it by hand, close this application and copy C:\\Ready\\x.exe over C:\\Tools\\x.exe.'};await f.page.waitForTimeout(1100);
-  assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('warning'));assert.equal(await f.page.locator('#updateTitle').textContent(),'Update not installed');assert(/could not be replaced.*To install it by hand/.test(await f.page.locator('#updateStatus').textContent()));assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Try again');
-  f.state.update={...f.state.update,installFailed:false,notice:''};await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Install and restart');assert.equal(await f.page.locator('#updateTitle').textContent(),'Version 3.2.36 is downloaded and verified');
+  assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('error'));assert.equal(await f.page.locator('#updateTitle').textContent(),'Update not installed');assert(await f.page.locator('#updateTile.bad').count(),'the red ! tile marks a failed install');assert(/could not be replaced.*To install it by hand/.test(await f.page.locator('#updateStatus').textContent()));assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Try again');
+  f.state.update={...f.state.update,installFailed:false,notice:''};await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Review and restart');assert.equal(await f.page.locator('#updateTitle').textContent(),'Ready to install 3.2.36');assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('ready'));
   f.state.update={status:'current',title:'Up to date',message:'Installed.',canCheck:true};await f.page.waitForTimeout(1100);assert(!await f.page.locator('#updateBanner').isVisible());assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Updater works like Network Toolkit: See what\'s new, Remind me tomorrow, live download progress, install window with Stop copies, Settings Updates page (rule 332)',async()=>{const f=await fixture(browser);try{
-  f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',installedVersion:'3.2.10',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,autoCheck:true,releaseUrl:'https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v99.0.0',notes:['One','Two','Three','Four'],details:['Technical detail']};await f.page.waitForTimeout(1100);
+ await check('Updater works like NoCap: bar with version tags and size, Download update straight from the bar, Details window with What\'s new, striped progress, install window with promises and Stop copies (rules 332, 390)',async()=>{const f=await fixture(browser);try{
+  f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',installedVersion:'3.2.10',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,autoCheck:true,releaseUrl:'https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v99.0.0',size:25165824,notes:['**One** with `code`','Two','Three','Four'],details:['Technical detail']};await f.page.waitForTimeout(1100);
   assert(await f.page.locator('#updateBanner').isVisible());assert.equal(await f.page.locator('#updateTitle').textContent(),'Version 99.0.0 is available');
-  assert.equal(await f.page.locator('#updateDownloadButton').textContent(),"See what's new");assert(await f.page.locator('#updateLaterButton').isVisible());
-  // Every note shows in full (not only three), with the installed and new versions and the other notes.
-  await f.page.locator('#updateDownloadButton').click();assert(await f.page.locator('#updateDialog').isVisible());
+  assert.deepEqual(await f.page.locator('#updateTags .upd-tag').allTextContents(),['3.2.10','99.0.0','24.0 MB'],'installed -> new and the download size');
+  assert.equal(await f.page.locator('#updateStatus').textContent(),'One with code','the first note, without Markdown marks');
+  assert.equal(await f.page.locator('#updateDownloadButton').textContent(),'Download update');assert(await f.page.locator('#updateDetailsButton').isVisible());assert(await f.page.locator('#updateLaterButton').isVisible());
+  // Details: every note shows in full, **bold** and `code` as elements (never markup), with the tags and the promises.
+  await f.page.locator('#updateDetailsButton').click();assert(await f.page.locator('#updateDialog').isVisible());
   assert.equal(await f.page.locator('#updDialogNotes li').count(),5);assert(/Also in this release/.test(await f.page.locator('#updDialogNotes').textContent()));
-  assert.deepEqual(await f.page.locator('#updDialogNotes .upd-pill').allTextContents(),['3.2.10','99.0.0']);
+  assert.equal(await f.page.locator('#updDialogNotes li strong').first().textContent(),'One');assert.equal(await f.page.locator('#updDialogNotes li code').first().textContent(),'code');
+  assert.deepEqual(await f.page.locator('#updDialogTags .upd-tag').allTextContents(),['3.2.10','99.0.0','24.0 MB']);
+  assert.equal(await f.page.locator('#updDialogAssure li').count(),3);assert(/Nothing is installed or restarted until you choose Install and restart/.test(await f.page.locator('#updDialogAssure').textContent()));
   assert.equal(await f.page.locator('#updDialogGo').textContent(),'Download update');assert.equal(await f.page.locator('#updDialogCancel').textContent(),'Not now');
-  await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(1300);
+  await f.page.locator('#updDialogCancel').click();
+  // Download update on the bar downloads straight away (it never installs).
+  await f.page.locator('#updateDownloadButton').click();await f.page.waitForTimeout(1300);
   assert.deepEqual(f.updateCalls.map(c=>c.path),['/api/update/download']);
-  assert(/12\.0 MB of 24\.0 MB \(50%\)/.test(await f.page.locator('#updDialogProgress').textContent()),await f.page.locator('#updDialogProgress').textContent());
+  assert(/12\.0 MB of 24\.0 MB/.test(await f.page.locator('#updateProgress').textContent()),await f.page.locator('#updateProgress').textContent());
+  assert.equal(await f.page.locator('#updateProgress .upd-progress-row strong').textContent(),'50%');assert.equal(await f.page.locator('#updateProgress .upd-bar').getAttribute('aria-valuenow'),'50');
+  assert(/SHA-256/.test(await f.page.locator('#updateProgress .upd-check-note').textContent()));
+  await f.page.locator('#updateDetailsButton').click();assert(/12\.0 MB of 24\.0 MB/.test(await f.page.locator('#updDialogProgress').textContent()));
   assert(/Downloading 99\.0\.0/.test(await f.page.locator('#updateTitle').textContent()));assert(!await f.page.locator('#updateLaterButton').isVisible(),'no Remind me tomorrow while downloading');
   // A finished download moves the same window on to the install question.
   f.state.update={...f.state.update,downloading:false,canInstall:true,downloaded:true,status:'ready',phase:'ready',progress:100};await f.page.waitForTimeout(1300);
-  assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Install version 99.0.0');assert.equal(await f.page.locator('#updDialogGo').textContent(),'Install and restart');assert(/Replace the current app/.test(await f.page.locator('#updDialogAsk').textContent()));
+  assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Install Server Inventory and Migration Manager 99.0.0?');assert.equal(await f.page.locator('#updDialogSub').textContent(),'Review the update before restarting');assert.equal(await f.page.locator('#updDialogGo').textContent(),'Install and restart');assert.equal(await f.page.locator('#updDialogCancel').textContent(),'Cancel');
+  assert(/closes, installs the verified update and opens again by itself/.test(await f.page.locator('#updDialogAssure').textContent()));assert(/rollback copy/.test(await f.page.locator('#updDialogAssure').textContent()));
   // Running copies: the install says so in the window and offers the Stop copies tick box; ticked, the install goes ahead.
   await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(1300);
   assert(/Wave 1/.test(await f.page.locator('#updDialogError').textContent()));assert(await f.page.locator('#updStopCopiesRow').isVisible());
@@ -1497,11 +1507,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   f.state.update={...f.state.update,canInstall:true,status:'ready'};await f.page.waitForTimeout(1300);assert(await f.page.locator('#updateBanner').isVisible());
   f.state.update={...f.state.update,canInstall:false,status:'available'};await f.page.waitForTimeout(1300);
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'updates');
-  assert(await f.page.locator('#updAutoCheck').isChecked());assert(/Next automatic check/.test(await f.page.locator('#updAutoStatus').textContent()));assert(/Remind me tomorrow/.test(await f.page.locator('#updAutoStatus').textContent()));
+  assert(await f.page.locator('#updAutoCheck').isChecked());assert(/Next automatic check/.test(await f.page.locator('#updAutoStatus').textContent()));assert(/The update bar hides 99\.0\.0 until/.test(await f.page.locator('#updAutoStatus').textContent()));
   assert(/One/.test(await f.page.locator('#updPageNotes').textContent()));assert(await f.page.locator('#updPageDownload').isVisible());assert.equal(await f.page.locator('#updInstalled').textContent(),'3.2.10');
+  assert.equal(await f.page.locator('#updPageHead .upd-head-title').textContent(),'Version 99.0.0 is available');assert.equal(await f.page.locator('#updPageHead .upd-kicker').textContent(),'Server Inventory and Migration Manager');
+  assert(await f.page.locator('#updPageReleases').isVisible());assert(!await f.page.locator('#updPageLater').isVisible(),'Not now hides while the version is already put off');
   await f.page.locator('#updAutoCheck').uncheck();await f.page.waitForTimeout(1300);
   assert.deepEqual(f.updateCalls.at(-1).body,{autoCheck:false});assert(/turned off/.test(await f.page.locator('#updAutoStatus').textContent()));
-  await f.page.locator('#updPageDownload').click();assert(await f.page.locator('#updateDialog').isVisible(),'Download update opens the update window');
+  await f.page.locator('#updPageDownload').click();await f.page.waitForTimeout(400);assert.deepEqual(f.updateCalls.at(-1).path,'/api/update/download','Download update in Settings downloads straight away');
  }finally{await f.close();}});
  await check('Fluid density: text and spacing are full size on a 1440p screen, smaller at 1080p and smaller windows, and never below 10.5 px',async()=>{const f=await fixture(browser);try{
   const read=()=>f.page.evaluate(()=>{const cs=s=>getComputedStyle(document.querySelector(s));return {body:parseFloat(cs('body').fontSize),pad:parseFloat(cs('.card-body').paddingTop),tab:document.querySelector('.tab-button').getBoundingClientRect().height,small:Array.from(document.querySelectorAll('body *')).filter(e=>e.offsetParent&&Array.from(e.childNodes).some(x=>x.nodeType===3&&x.nodeValue.trim())&&parseFloat(getComputedStyle(e).fontSize)<10.5).length};});

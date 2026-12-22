@@ -132,7 +132,8 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  check((await state(oldURL)).update.latestVersion===expected,'Previous application automatically detects the newly published release');
  const ready=path.join(appRoot(env),'Updates','Ready',exeName);
  check(!fs.existsSync(ready),'No automatic download occurs before Download is clicked');
- await page.locator('#updateDownloadButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();await downloadFinished(page,oldURL);await page.locator('#updDialogCancel').click();}await page.locator('#updateInstallButton').waitFor({state:'visible',timeout:120000});
+ // 3.6.19 to 3.6.5x open the update window first; later versions download straight from the bar (rule 390).
+ await page.locator('#updateDownloadButton').click();await page.waitForTimeout(600);if(await page.locator('#updateDialog').isVisible().catch(()=>false)){await page.locator('#updDialogGo').click();await downloadFinished(page,oldURL);await page.locator('#updDialogCancel').click();}await page.locator('#updateInstallButton').waitFor({state:'visible',timeout:120000});
  check(sha(await fsp.readFile(ready))===manifest.asset.sha256,'Download through the application completes and stages verified release bytes');
  await page.screenshot({path:'build/published-upgrade-before.png'});
  const oldProfile=nativeBrowserProfile(env,oldURL);
