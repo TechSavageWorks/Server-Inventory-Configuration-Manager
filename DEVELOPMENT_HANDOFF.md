@@ -1,3 +1,9 @@
+## Move tab values stay with their VM · 3.6.42 published (2026-12-22)
+
+- **3.6.42** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.42)): each VM on the Move tab keeps its own new name, folders, networks, VLANs, receiver address and pairing code; the Hyper-V host, node, platform connection, storage and driver folders still carry over (rule 369, #1252). Batch #1255, publish #1256. Tag `v3.6.42` on `241d6767`, Publish Release run 50964102123, published 03:43 UTC. EXE SHA-256 `8efa3b95987c342c6e0a6e71e0aee43da6a1fcd6664cad9c6524033be71ed674`.
+- **Tested** in browser checks with sample data only, not against a real host or platform.
+- **Tour and demo** were repaired and retaken for 3.6.42 in #1254. The automatic post-release refresh had failed since 2026-12-20 because the tour's stops pointed at controls that had moved.
+
 ## Gentle opening animations · rule 357 · not released yet (2026-12-21)
 
 Drawers, windows, menus and tabs animate as they open (180/160/120/140 ms, opacity and transform only, never on close) through one `ui-motion` class and one CSS block; Help > Settings > Animations (Automatic, On, Off; `motion` in `interface.json`). Automatic stays still over Remote Desktop, on Server Core, with Windows animations off, on two or fewer processors or under 4 GB (`ui_motion.go`, `motionHost` in the state), when the page draws slowly, or after repeated stutter. Tested in Go and the workspace check for rule 356 (headless Chromium); not yet seen on a real Server 2012 or RDP session.
