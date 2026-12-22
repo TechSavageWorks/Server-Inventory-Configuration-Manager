@@ -52,7 +52,7 @@ func TestReplicateEmptyStates(t *testing.T) {
 	// says the same, and to the details pane.
 	u.Resize(ui.Size{W: 740, H: 440})
 	u.Layout()
-	if !r.emptyTop.Base().Hidden || r.list.Bounds.H < ui.ListHeadH+r.list.RowH+8 || r.pane.Bounds.H < 125 {
+	if !r.emptyTop.Base().Hidden || r.list.Bounds.H < r.list.HeadH()+r.list.RowH+8 || r.pane.Bounds.H < 125 {
 		t.Fatalf("short: card hidden %v, list %v, pane %v", r.emptyTop.Base().Hidden, r.list.Bounds.H, r.pane.Bounds.H)
 	}
 	u.Resize(ui.Size{W: 1024, H: 768})

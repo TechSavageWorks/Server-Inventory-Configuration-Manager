@@ -67,7 +67,7 @@ func rpcoRowW(title, label, tone string) ui.Widget {
 		b.StyleFn = func(x *ui.Ctx) ui.Style {
 			return ui.Style{Background: x.Theme.Themed(col.Fill, ui.TwinFill), Radius: 9, Padding: ui.Insets{Top: 3, Right: 9, Bottom: 3, Left: 9}}
 		}
-		b.Grow = 1.4
+		b.Shrink = true
 		badge = b
 	} else {
 		ch := ui.NewChip(label, ui.ChipNeutral)

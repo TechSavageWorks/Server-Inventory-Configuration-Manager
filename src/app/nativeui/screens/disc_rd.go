@@ -156,7 +156,7 @@ func NewServerList(api API) *ServerList {
 	s.empty = discInfoBox(emptyBox)
 
 	s.list = ui.NewList(s.columns(), func() []string { return s.keys })
-	s.list.RowH, s.list.Grow, s.list.Checks = 35, 1, true
+	s.list.RowH, s.list.Grow, s.list.Checks, s.list.Dense = 30, 1, true, true
 	s.list.Checked = map[string]bool{}
 	s.list.Empty = "No server matches."
 	s.list.OnSelect = func(k string) { s.show(k, true); s.relayout() }
@@ -697,7 +697,7 @@ func (s *ServerList) columns() []*ui.ListColumn {
 	name := &ui.ListColumn{Key: "server", Title: "Server", Width: 230, Text: func(k string) string { return row(k).Name }}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k)
-		f, sf := x.Theme.SansFont(12.5, ui.WeightSemibold), x.Theme.SansFont(11, ui.WeightNormal)
+		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, r.Name, cell.W)
 		ui.TextCentered(c, f, x.Theme.Primary, cell.X, cell, nm)
 		sub := ""
@@ -712,7 +712,7 @@ func (s *ServerList) columns() []*ui.ListColumn {
 	}
 	name.FitW = func(x *ui.Ctx, k string) float64 {
 		r := row(k)
-		w := x.Measure(x.Theme.SansFont(12.5, ui.WeightSemibold), r.Name).W
+		w := x.Measure(x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), r.Name).W
 		sub := ""
 		if r.Local {
 			sub = "This server"
@@ -720,7 +720,7 @@ func (s *ServerList) columns() []*ui.ListColumn {
 			sub = r.Facts.Computer
 		}
 		if sub != "" {
-			w += 8 + x.Measure(x.Theme.SansFont(11, ui.WeightNormal), sub).W
+			w += 8 + x.Measure(x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal), sub).W
 		}
 		return w
 	}
@@ -736,7 +736,7 @@ func (s *ServerList) columns() []*ui.ListColumn {
 		}
 		w := paintChipAt(x, c, rdChip(r), cell.X, cell)
 		if h := s.hint(r); h != "" && w > 0 {
-			f := x.Theme.SansFont(11.5, ui.WeightNormal)
+			f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 			at := cell.X + w + 8
 			ui.TextCentered(c, f, x.Theme.Ink2, at, cell, ui.TextFits(c, f, h, cell.Right()-at))
 		}

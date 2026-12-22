@@ -357,7 +357,7 @@ func NewDirectory(api API) *Directory {
 	bar.Align = ui.AlignCenter
 
 	d.list = ui.NewList(d.columns(), func() []string { return d.ids })
-	d.list.RowH, d.list.Grow = 35, 1
+	d.list.RowH, d.list.Grow, d.list.Dense = 28, 1, true
 	d.list.OnSelect = func(k string) { d.show(k, true) }
 	d.body = ui.VBox(10)
 	d.pane = ui.NewDetailsPane(d.body, nil)
@@ -595,7 +595,7 @@ func (d *Directory) columns() []*ui.ListColumn {
 	name := &ui.ListColumn{Key: "source", Title: "Source", Width: 260, Text: func(k string) string { return dxName(row(k)) }}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k)
-		f, sf := x.Theme.SansFont(12.5, ui.WeightSemibold), x.Theme.SansFont(11, ui.WeightNormal)
+		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, dxName(r), cell.W)
 		ui.TextCentered(c, f, x.Theme.Primary, cell.X, cell, nm)
 		if r.Title != "" && r.Name != "" && r.Name != "organizations" && !strings.EqualFold(r.Name, r.Title) {
@@ -614,7 +614,7 @@ func (d *Directory) columns() []*ui.ListColumn {
 		}
 		w := paintChipAt(x, c, dxChip(r), cell.X, cell)
 		if h := dxHint(r); h != "" && w > 0 {
-			f := x.Theme.SansFont(11.5, ui.WeightNormal)
+			f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 			at := cell.X + w + 8
 			ui.TextCentered(c, f, x.Theme.Ink2, at, cell, ui.TextFits(c, f, h, cell.Right()-at))
 		}
@@ -641,10 +641,10 @@ func (d *Directory) columns() []*ui.ListColumn {
 // paintWorkCell draws a running step in a row (dpWork): the short label,
 // a thin bar and the percentage (rule 152).
 func paintWorkCell(x *ui.Ctx, c ui.Canvas, cell ui.Rect, label, long string, pct int) {
-	f := x.Theme.SansFont(12, ui.WeightSemibold)
+	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightSemibold)
 	top := ui.Rect{X: cell.X, Y: cell.Y, W: cell.W, H: cell.H - 6}
 	pc := fmt.Sprintf("%d%%", pct)
-	pf := x.Theme.SansFont(11, ui.WeightNormal)
+	pf := x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 	pw := c.MeasureText(pf, pc).W
 	ui.TextCentered(c, f, x.Theme.Ink, cell.X, top, ui.TextFits(c, f, label, cell.W-pw-8))
 	if pct > 0 {

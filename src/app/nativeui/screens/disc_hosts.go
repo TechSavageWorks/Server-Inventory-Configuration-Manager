@@ -239,7 +239,7 @@ func NewHosts(api API) *Hosts {
 	bar.Align = ui.AlignCenter
 
 	h.list = ui.NewList(h.columns(), func() []string { return h.keys })
-	h.list.RowH, h.list.Grow = 35, 1
+	h.list.RowH, h.list.Grow, h.list.Dense = 30, 1, true
 	h.list.Empty = "Nothing matches."
 	h.list.GroupOf = func(k string) string {
 		if d := h.byKey[k]; d != nil {
@@ -601,7 +601,7 @@ func (h *Hosts) columns() []*ui.ListColumn {
 	name := &ui.ListColumn{Key: "device", Title: "Device", Width: 240, MinW: 150, Text: text(func(x *haDevice) string { return x.Name })}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		dv := d(k)
-		f, sf := x.Theme.SansFont(12.5, ui.WeightSemibold), x.Theme.SansFont(11, ui.WeightNormal)
+		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, dv.Name, cell.W)
 		ui.TextCentered(c, f, x.Theme.Primary, cell.X, cell, nm)
 		at := cell.X + c.MeasureText(f, nm).W + 6

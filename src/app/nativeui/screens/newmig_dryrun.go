@@ -452,7 +452,8 @@ func drDetails(r *DryResult, o DryOpts) ui.Widget {
 		col("sync", "Each sync", 80, func(r row) string { return r.sync }),
 		col("cut", "Cutover", 80, func(r row) string { return r.cut }),
 	}, func() []string { return keys })
-	h := float64(len(rows)+1)*30 + 4
+	list.Dense, list.RowH = true, 28
+	h := float64(len(rows)+1)*28 + 4
 	if h > 360 {
 		h = 360
 	}

@@ -153,7 +153,7 @@ func (n *setNav) paintItem(x *ui.Ctx, c ui.Canvas, b ui.Rect, label, icon string
 	if focus {
 		c.StrokeRoundRect(b.Inset(ui.Insets{Top: -2, Right: -2, Bottom: -2, Left: -2}), 9, 2, t.Primary)
 	}
-	ui.Icon(c, icon, ui.Rect{X: b.X + 11, Y: b.Y + 8, W: 16, H: 16}, ico)
+	ui.Icon(c, icon, ui.Rect{X: b.X + 11, Y: b.Y + (b.H-19)/2, W: 16, H: 16}, ico)
 	f := t.SansFont(11, weight)
 	lines := ui.WrapText(x, f, label, b.W-setNavItemTextX-10)
 	y := b.Y + math.Round((b.H-15.5*float64(len(lines)))/2)

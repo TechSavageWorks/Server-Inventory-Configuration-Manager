@@ -160,7 +160,7 @@ func NewReplicate(api API) *Replicate {
 	r.fbar.Children = []ui.Widget{ui.HBox(6, r.fbarTxt, ui.NewLinkButton("Show all", func() { r.filter = ""; r.refresh() }), ui.Spacer())}
 	r.fbar.Hidden = true
 	r.list = ui.NewList(r.jobColumns(), func() []string { return r.keys })
-	r.list.RowH, r.list.Grow = 28.5, 1
+	r.list.RowH, r.list.Grow, r.list.Dense = 28.5, 1, true
 	r.list.Empty = "No jobs yet. New job picks a server and what to copy."
 	r.list.OnSelect = func(string) { r.note = ""; r.showPane() }
 	r.body = ui.VBox(8)
@@ -791,7 +791,7 @@ func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float6
 		return paintFix(x, c, text, at, cell)
 	}
 	t := x.Theme
-	f := t.SansFont(12, ui.WeightSemibold)
+	f := t.SansFont(11.5, ui.WeightSemibold)
 	w := c.MeasureText(f, text).W + 20
 	if at+w > cell.Right() {
 		at = cell.Right() - w
@@ -873,7 +873,7 @@ func hasKey[V any](m map[string]V, k string) bool { _, ok := m[k]; return ok }
 // paintServer draws the server cell: the name (600), its agent chips and
 // its fix button.
 func (r *Replicate) paintServer(x *ui.Ctx, c ui.Canvas, key string, a RpAgentRow, cell ui.Rect) {
-	f := x.Theme.SansFont(12.5, ui.WeightSemibold)
+	f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold)
 	name := ui.TextFits(c, f, agentName(a), math.Max(60, cell.W*0.45))
 	ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
 	px := cell.X + c.MeasureText(f, name).W + 8
@@ -935,7 +935,7 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 	name := &ui.ListColumn{Key: "job", Title: "Job", Width: 191, Text: jobText}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		_, _, ok := r.rowJob(k)
-		f := x.Theme.SansFont(12.5, ui.WeightNormal)
+		f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
 		col := x.Theme.Ink
 		if !ok {
 			col = x.Theme.Themed(ui.Hex("#52647c"), ui.TwinText)
@@ -1004,7 +1004,7 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 			return
 		}
 		t, hint, warn := rpRecoveryCell(j)
-		f := x.Theme.SansFont(12.5, ui.WeightNormal)
+		f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
 		if hint == "" {
 			ui.TextCentered(c, f, x.Theme.Text, cell.X, cell, ui.TextFits(c, f, t, cell.W))
 			return
@@ -1030,7 +1030,7 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 			delete(r.fixAt, "act:"+k)
 			return
 		}
-		f := x.Theme.SansFont(12, ui.WeightSemibold)
+		f := x.Theme.SansFont(11.5, ui.WeightSemibold)
 		w := c.MeasureText(f, text).W + 20
 		r.fixAt["act:"+k] = paintRowButton(x, c, text, primary, cell.Right()-w, cell)
 	}
@@ -1131,7 +1131,7 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 	state.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		f := x.Theme.SansFont(12, ui.WeightSemibold)
+		f := x.Theme.SansFont(11.5, ui.WeightSemibold)
 		w := c.MeasureText(f, "New job").W + 20
 		r.fixAt["act:"+k] = paintRowButton(x, c, "New job", false, cell.Right()-w, cell)
 	}
@@ -1171,7 +1171,7 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 	}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		f := x.Theme.SansFont(12, ui.WeightSemibold)
+		f := x.Theme.SansFont(11.5, ui.WeightSemibold)
 		text := "Failover & prep"
 		if rpTargetAgain(tg(k)) {
 			text = "Set up again"

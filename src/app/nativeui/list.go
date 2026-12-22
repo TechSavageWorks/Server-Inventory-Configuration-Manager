@@ -25,6 +25,11 @@ type List struct {
 	Checked map[string]bool
 	// RowH is the row height (the page's rows are 33 to 37 px tall).
 	RowH float64
+	// Dense is the page's .vm-table, every list but Jobs: headings as they
+	// are written, 10.5px text that grows with the window (--fz) and tighter
+	// cells (--sp).
+	Dense  bool
+	fz, sp float64
 	// Selected is the key of the selected row ("" for none).
 	Selected string
 	// Empty is shown when there are no rows.
@@ -200,15 +205,16 @@ func (l *List) column(key string) *ListColumn {
 }
 
 func (l *List) Measure(x *Ctx, avail Size) Size {
+	l.fz, l.sp = x.Fz(), x.Sp()
 	l.measureW, l.emptyLeast = avail.W, 0
 	n := len(l.Order())
-	h := ListHeadH + l.RowH*float64(n)
+	h := l.headH() + l.RowH*float64(n)
 	if n == 0 && l.Empty != "" {
 		// A list that sizes to its rows keeps room for its empty line, so
 		// "Nothing sent yet." shows instead of a bare header.
-		h = ListHeadH + l.emptyH(x, avail.W)
+		h = l.headH() + l.emptyH(x, avail.W)
 		if l.EmptyTitle == "" {
-			l.emptyLeast = h - ListHeadH
+			l.emptyLeast = h - l.headH()
 		}
 	}
 	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW() > avail.W {
@@ -221,7 +227,8 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 	return Size{avail.W, h}
 }
 
-func (l *List) Layout(_ *Ctx, r Rect) {
+func (l *List) Layout(x *Ctx, r Rect) {
+	l.fz, l.sp = x.Fz(), x.Sp()
 	l.Bounds = r
 	l.Order()
 	l.clampOffset()
@@ -252,7 +259,7 @@ func (l *List) contentW() float64 {
 // out when the rows overflow, counted without the sideways bar).
 func (l *List) viewW() float64 {
 	w := l.Bounds.W
-	if l.RowH*float64(len(l.order)) > l.Bounds.H-ListHeadH {
+	if l.RowH*float64(len(l.order)) > l.Bounds.H-l.headH() {
 		w -= listScrollW
 	}
 	return w
@@ -293,7 +300,7 @@ func (l *List) colRects() []Rect {
 	last := l.lastShown()
 	for i, c := range l.Columns {
 		if c.Hidden {
-			out[i] = Rect{x, l.Bounds.Y, 0, ListHeadH}
+			out[i] = Rect{x, l.Bounds.Y, 0, l.headH()}
 			continue
 		}
 		w := c.Width
@@ -306,7 +313,7 @@ func (l *List) colRects() []Rect {
 			}
 			w = math.Max(right-x, least)
 		}
-		out[i] = Rect{x, l.Bounds.Y, w, ListHeadH}
+		out[i] = Rect{x, l.Bounds.Y, w, l.headH()}
 		x += w
 	}
 	return out
@@ -331,11 +338,11 @@ func (c *ListColumn) minW() float64 {
 }
 
 func (l *List) body() Rect {
-	h := l.Bounds.H - ListHeadH
+	h := l.Bounds.H - l.headH()
 	if l.hmax() > 0 {
 		h -= listScrollW
 	}
-	return Rect{l.Bounds.X, l.Bounds.Y + ListHeadH, l.Bounds.W, math.Max(0, h)}
+	return Rect{l.Bounds.X, l.Bounds.Y + l.headH(), l.Bounds.W, math.Max(0, h)}
 }
 
 func (l *List) maxOffset() float64 {
@@ -346,16 +353,79 @@ func (l *List) clampOffset() {
 	l.offset = math.Max(0, math.Min(l.offset, l.maxOffset()))
 }
 
-func (l *List) headFont() Font { return Font{Family: "Segoe UI", Size: 11, Weight: WeightSemibold} }
+func (l *List) headFont() Font {
+	if l.Dense {
+		return Font{Family: "Segoe UI", Size: l.denseSize(11.5), Weight: WeightSemibold}
+	}
+	return Font{Family: "Segoe UI", Size: 11, Weight: WeightSemibold}
+}
+
+// scale is --fz and --sp, the page's smallest before the first layout.
+func (l *List) scale() (fz, sp float64) {
+	if l.fz == 0 {
+		return 0.82, 0.7
+	}
+	return l.fz, l.sp
+}
+
+func (l *List) denseSize(n float64) float64 {
+	fz, _ := l.scale()
+	return math.Max(10.5, n*fz)
+}
+
+func (l *List) padX() float64 {
+	if l.Dense {
+		_, sp := l.scale()
+		return 8 * sp
+	}
+	return listPadX
+}
+
+func (l *List) cellPad() Insets {
+	v := 6.0
+	if l.Dense {
+		_, sp := l.scale()
+		v = 4 * sp
+	}
+	return Insets{Top: v, Right: l.padX(), Bottom: v, Left: l.padX()}
+}
+
+// headH is the header's height: 6*sp above and below one line and its
+// border, with room for the tick box.
+func (l *List) headH() float64 {
+	if !l.Dense {
+		return ListHeadH
+	}
+	if l.Checks {
+		return 28
+	}
+	_, sp := l.scale()
+	return math.Round(12*sp + 1.4*l.denseSize(11.5) + 1)
+}
+
+// headText is a heading as shown, and its letter spacing.
+func (l *List) headText(title string) (string, float64) {
+	if l.Dense {
+		return title, 0
+	}
+	return strings.ToUpper(title), 0.44
+}
+
+// HeadH is the header's height now.
+func (l *List) HeadH() float64 { return l.headH() }
 func (l *List) rowFont(c *ListColumn) Font {
 	w := WeightNormal
 	if c != nil && c.Weight > 0 {
 		w = c.Weight
 	}
-	if c != nil && c.Mono {
-		return Font{Family: "Consolas", Size: 12.5, Weight: w}
+	size := 12.5
+	if l.Dense {
+		size = l.denseSize(12)
 	}
-	return Font{Family: "Segoe UI", Size: 12.5, Weight: w}
+	if c != nil && c.Mono {
+		return Font{Family: "Consolas", Size: size, Weight: w}
+	}
+	return Font{Family: "Segoe UI", Size: size, Weight: w}
 }
 
 func (l *List) Paint(x *Ctx, c Canvas) {
@@ -383,7 +453,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				title = l.GroupTitle(title)
 			}
 			f := Font{Family: "Segoe UI", Size: 12, Weight: WeightSemibold}
-			TextCentered(c, f, t.Ink2, row.X+listPadX, row, TextFits(c, f, title, row.W-2*listPadX))
+			TextCentered(c, f, t.Ink2, row.X+l.padX(), row, TextFits(c, f, title, row.W-2*l.padX()))
 			continue
 		}
 		switch {
@@ -401,7 +471,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				continue
 			}
 			cell := Rect{cols[ci].X, row.Y, cols[ci].W, row.H}
-			in := cell.Inset(Insets{Top: 6, Right: listPadX, Bottom: 6, Left: listPadX})
+			in := cell.Inset(l.cellPad())
 			c.PushClip(cell)
 			switch {
 			case col.Paint != nil:
@@ -437,7 +507,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	c.PopClip()
 
 	// Pinned header, drawn last so rows never cover it.
-	head := Rect{r.X, r.Y, r.W, ListHeadH}
+	head := Rect{r.X, r.Y, r.W, l.headH()}
 	c.FillRect(head, t.Surface2)
 	c.FillRect(Rect{head.X, head.Bottom() - 1, head.W, 1}, t.LineToken)
 	c.PushClip(head)
@@ -450,20 +520,24 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			continue
 		}
 		cr := cols[ci]
-		label := strings.ToUpper(col.Title)
+		label, gap := l.headText(col.Title)
 		// The label gives way to the sort arrow, so the arrow never sits on
 		// the column divider (th's padding keeps 10 px each side).
-		room := cr.W - 2*listPadX
+		room := cr.W - 2*l.padX()
 		if !col.NoSort && col.Title != "" {
 			room -= 14
 		}
-		if spacing := 0.44 * float64(len([]rune(label))); c.MeasureText(hf, label).W+spacing > room {
+		if spacing := gap * float64(len([]rune(label))); c.MeasureText(hf, label).W+spacing > room {
 			label = TextFits(c, hf, label, room-spacing)
 		}
 		c.PushClip(Rect{cr.X, cr.Y, cr.W - 1, cr.H})
-		TextSpaced(c, hf, t.Ink2, cr.X+listPadX, cr.Y+(cr.H-c.MeasureText(hf, label).H)/2, label, 0.44)
+		if y := cr.Y + (cr.H-c.MeasureText(hf, label).H)/2; gap == 0 {
+			c.Text(hf, t.Ink2, cr.X+l.padX(), y, label)
+		} else {
+			TextSpaced(c, hf, t.Ink2, cr.X+l.padX(), y, label, gap)
+		}
 		if !col.NoSort && col.Title != "" {
-			w := c.MeasureText(hf, label).W + 0.44*float64(len([]rune(label)))
+			w := c.MeasureText(hf, label).W + gap*float64(len([]rune(label)))
 			glyph, gc := "⇅", t.Ink2.WithAlpha(0.5)
 			if l.SortKey == col.Key {
 				glyph, gc = "▲", t.Primary
@@ -472,7 +546,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				}
 			}
 			gf := Font{Family: "Segoe UI", Size: 9, Weight: WeightNormal}
-			c.Text(gf, gc, cr.X+listPadX+w+4, cr.Y+(cr.H-c.MeasureText(gf, glyph).H)/2, glyph)
+			c.Text(gf, gc, cr.X+l.padX()+w+4, cr.Y+(cr.H-c.MeasureText(gf, glyph).H)/2, glyph)
 		}
 		c.PopClip()
 		if ci < l.lastShown() {
@@ -544,7 +618,7 @@ func (l *List) rowAt(p Point) int {
 
 // gripAt is the column whose right edge is under p in the header, or -1.
 func (l *List) gripAt(p Point) int {
-	if p.Y < l.Bounds.Y || p.Y > l.Bounds.Y+ListHeadH {
+	if p.Y < l.Bounds.Y || p.Y > l.Bounds.Y+l.headH() {
 		return -1
 	}
 	for i, r := range l.colRects() {
@@ -691,7 +765,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 
 func (l *List) click(x *Ctx, e *Event) {
 	p := e.Pos
-	if p.Y < l.Bounds.Y+ListHeadH {
+	if p.Y < l.Bounds.Y+l.headH() {
 		if l.Checks && p.X < l.Bounds.X-l.scrollX+ListCheckW {
 			all := !l.allChecked()
 			for _, k := range l.order {
@@ -744,7 +818,7 @@ func (l *List) click(x *Ctx, e *Event) {
 		y := l.body().Y + float64(i)*l.RowH - l.offset
 		for ci, col := range l.Columns {
 			cell := Rect{cols[ci].X, y, cols[ci].W, l.RowH}
-			if col.Click != nil && !col.Hidden && cell.Contains(p) && col.Click(key, p, cell.Inset(Insets{Top: 6, Right: listPadX, Bottom: 6, Left: listPadX})) {
+			if col.Click != nil && !col.Hidden && cell.Contains(p) && col.Click(key, p, cell.Inset(l.cellPad())) {
 				x.Invalidate()
 				return
 			}
@@ -930,7 +1004,7 @@ func (l *List) ShrinkFloor(least bool) float64 {
 	if n < 1 {
 		n = 1
 	}
-	h := ListHeadH + math.Max(float64(n)*l.RowH, l.emptyLeast)
+	h := l.headH() + math.Max(float64(n)*l.RowH, l.emptyLeast)
 	if l.contentW() > l.measureW {
 		// The sideways bar sits under the rows, never over the last one.
 		// The width being laid out counts, not the one drawn before it.
@@ -967,8 +1041,8 @@ func (l *List) fitWidth(x *Ctx, i int) float64 {
 	if col.Paint != nil && col.FitW == nil || col.Paint == nil && col.Text == nil {
 		return 0
 	}
-	label := strings.ToUpper(col.Title)
-	w := x.Measure(l.headFont(), label).W + 0.44*float64(len([]rune(label))) + 2*listPadX
+	label, gap := l.headText(col.Title)
+	w := x.Measure(l.headFont(), label).W + gap*float64(len([]rune(label))) + 2*l.padX()
 	if !col.NoSort && col.Title != "" {
 		w += 14
 	}
@@ -980,7 +1054,7 @@ func (l *List) fitWidth(x *Ctx, i int) float64 {
 		} else {
 			cw = x.Measure(f, col.Text(k)).W
 		}
-		w = math.Max(w, cw+2*listPadX)
+		w = math.Max(w, cw+2*l.padX())
 	}
 	return math.Max(col.minW(), math.Ceil(w))
 }

@@ -273,7 +273,7 @@ func NewBackups(api API) *Backups {
 	}
 	b.notes = ui.VBox(6)
 	b.list = ui.NewList(b.columns(), func() []string { return b.keys })
-	b.list.RowH, b.list.Grow = 41, 1
+	b.list.RowH, b.list.Grow, b.list.Dense = 28, 1, true
 	b.list.Empty = "Loading…"
 	b.list.OnSelect = func(k string) { b.pick(k, true) }
 
@@ -529,7 +529,7 @@ func (b *Backups) columns() []*ui.ListColumn {
 	}}
 	backup.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k).cov
-		f := x.Theme.SansFont(12, ui.WeightNormal)
+		f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
 		if r == nil {
 			ui.TextCentered(c, f, x.Theme.Ink2, cell.X, cell, "Not read")
 			return
@@ -549,7 +549,7 @@ func (b *Backups) columns() []*ui.ListColumn {
 		if id == nil {
 			return
 		}
-		f := x.Theme.SansFont(12, ui.WeightNormal)
+		f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
 		w := paintChipAt(x, c, bkChip(id.Check.Status), cell.X, cell)
 		ui.TextCentered(c, f, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, f, bkRecords(len(id.Entries)), math.Max(0, cell.W-w-6)))
 	}
@@ -863,7 +863,7 @@ func (b *Backups) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (b *Backups) Layout(x *ui.Ctx, r ui.Rect) {
 	b.ctx = x
 	b.Bounds = r
-	b.card.Layout(x, r)
+	b.card.Layout(x, r.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}))
 }
 
 func (b *Backups) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &b.Node) }

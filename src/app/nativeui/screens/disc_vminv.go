@@ -1001,7 +1001,7 @@ func (v *vmInv) buildList() {
 
 	v.vmList = ui.NewList(v.columns(), func() []string { return v.ids })
 	v.vmList.Checks, v.vmList.Checked = true, map[string]bool{}
-	v.vmList.RowH, v.vmList.Grow = 35, 1
+	v.vmList.RowH, v.vmList.Grow, v.vmList.Dense = 30, 1, true
 	v.vmList.OnChecked = func() { v.picksChanged() }
 	v.vmList.OnSelect = func(id string) {}
 	v.vmList.OnOpen = func(id string) { v.openRef(vmRef{kind: "vm", id: id}, "", true) }

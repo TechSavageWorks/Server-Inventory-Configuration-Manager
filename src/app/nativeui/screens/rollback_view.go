@@ -92,11 +92,10 @@ func NewRollback(api API) *RollbackView {
 	head := ui.HBox(8, ui.Text("Cutovers you can roll back", 13, ui.WeightSemibold, ui.ToneText), ui.Spacer(), sortRow)
 	head.Align = ui.AlignCenter
 	v.list = ui.NewList(v.columns(), func() []string { return v.keys })
-	v.list.RowH, v.list.Grow = 41, 1
+	v.list.RowH, v.list.Grow, v.list.Dense = 29, 1, true
 	v.list.Empty = "Loading…"
 	v.list.OnSelect = func(id string) { v.pick(id, true) }
-	v.empty = discHelp(rbEmptyText)
-	v.empty.Hidden = true
+	v.empty = discHelp("Loading…")
 	v.liveBox = ui.VBox(6)
 	v.liveBox.Hidden = true
 	v.method = pageSelect([]ui.Option{{Value: "", Text: "Loading…", Disabled: true}}, "")
@@ -107,6 +106,7 @@ func NewRollback(api API) *RollbackView {
 		ui.VBox(4, dcLabel("How was it moved?"), ui.HBox(0, v.method, ui.Spacer())), v.guideBox)
 	v.body = ui.VBox(10)
 	v.pane = ui.NewDetailsPane(v.body, nil)
+	v.list.Hidden, v.pane.Hidden = true, true
 	why := hbFoldLink("Why the original still works", func() { v.openFold("Why the original still works", discHelp(rbWhy)) })
 	v.card = ui.NewToolCard("Roll back", v.openAbout, why, v.errLine, v.noteLine, head, v.list, v.empty, v.liveBox, guide, v.pane)
 	v.Children = []ui.Widget{v.card}
@@ -432,7 +432,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 		text, primary, run := v.rbAction(r)
 		bw := 0.0
 		if run != nil {
-			f := x.Theme.SansFont(12, ui.WeightSemibold)
+			f := x.Theme.SansFont(11.5, ui.WeightSemibold)
 			bw = c.MeasureText(f, text).W + 28
 		}
 		if r.State == "running" {
@@ -449,7 +449,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 			hint, _ := v.rbHint(r)
 			paintWorkCell(x, c, ui.Rect{X: px, Y: cell.Y + 6, W: math.Max(0, cell.Right()-px-bw), H: cell.H - 12}, "Rolling back", hint, pct)
 		} else if hint, tone := v.rbHint(r); hint != "" {
-			f := x.Theme.SansFont(12, ui.WeightNormal)
+			f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
 			ink := x.Theme.Ink2
 			switch tone {
 			case ui.ToneBad:
@@ -496,8 +496,11 @@ func (v *RollbackView) render() {
 		v.keys = append(v.keys, r.ID)
 	}
 	loaded := v.after != nil
-	v.empty.Hidden = !loaded || len(recs) > 0
-	v.list.Hidden = loaded && len(recs) == 0
+	if loaded {
+		v.empty.Text = rbEmptyText
+	}
+	v.empty.Hidden = len(recs) > 0
+	v.list.Hidden = len(recs) == 0
 	v.pane.Hidden = len(recs) == 0
 	v.renderLive()
 	// The pane keeps the picked cutover; otherwise the first that needs
@@ -819,7 +822,8 @@ func (v *RollbackView) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail 
 func (v *RollbackView) Layout(x *ui.Ctx, r ui.Rect) {
 	v.ctx = x
 	v.Bounds = r
-	v.card.Layout(x, r)
+	// The page's tool card: 8 px from the bars, 7 px on the other sides.
+	v.card.Layout(x, r.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}))
 }
 
 func (v *RollbackView) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &v.Node) }

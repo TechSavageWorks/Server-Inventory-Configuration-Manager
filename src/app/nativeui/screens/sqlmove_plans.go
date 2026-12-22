@@ -286,7 +286,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	l := s.lists[p.ID]
 	if l == nil {
 		l = ui.NewList(s.columns(p.ID), nil)
-		l.RowH, l.Checks = 35, true
+		l.RowH, l.Checks, l.Dense = 29, true, true
 		l.Empty = "This plan has no databases."
 	}
 	l.Grow = 0
@@ -421,7 +421,7 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 		states, next := sqTrack(row(k))
 		at := paintTrack(x, c, states, cell.X, cell)
 		if next != "" && at+8 < cell.Right() {
-			f := x.Theme.SansFont(11.5, ui.WeightNormal)
+			f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 			ui.TextCentered(c, f, x.Theme.Ink2, at+6, cell, ui.TextFits(c, f, next, cell.Right()-at-6))
 		}
 	}
@@ -438,7 +438,7 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 		if hint == "" || at+8 > cell.Right() {
 			return
 		}
-		f := x.Theme.SansFont(11.5, ui.WeightNormal)
+		f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 		ui.TextCentered(c, f, tone, at, cell, ui.TextFits(c, f, hint, cell.Right()-at))
 	}
 	return []*ui.ListColumn{name, how, wave, prog, last, state}

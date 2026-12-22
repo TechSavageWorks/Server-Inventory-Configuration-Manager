@@ -84,7 +84,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.empty = ui.VBox(10)
 	f.empty.Hidden = true
 	f.list = ui.NewList(f.columns(), func() []string { return f.keys })
-	f.list.RowH, f.list.Grow = 33, 1
+	f.list.RowH, f.list.Grow, f.list.Dense = 29, 1, true
 	f.list.OnSelect = func(k string) {
 		f.pick, f.list.Selected = k, k
 		if f.Places != nil {
@@ -289,7 +289,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 	name := &ui.ListColumn{Key: "job", Title: "Job", Width: 300, Text: func(k string) string { return row(k).Name }}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		j := row(k)
-		bf, nf := x.Theme.SansFont(12.5, ui.WeightSemibold), x.Theme.SansFont(11.5, ui.WeightNormal)
+		bf, nf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 		n := ui.TextFits(c, bf, j.Name, cell.W*0.6)
 		ui.TextCentered(c, bf, x.Theme.Ink, cell.X, cell, n)
 		px := cell.X + c.MeasureText(bf, n).W
@@ -308,7 +308,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		}
 		w := paintChipAt(x, c, ffChipOf(FfStates, j.State), cell.X, cell)
 		if h := ffHint(j, f.this()); h != "" {
-			hf := x.Theme.SansFont(11.5, ui.WeightNormal)
+			hf := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 			ui.TextCentered(c, hf, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, hf, h, cell.W-w-6))
 		}
 	}
