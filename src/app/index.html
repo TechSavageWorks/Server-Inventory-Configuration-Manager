@@ -24767,11 +24767,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(!agentId||!jobId){return null;}
     var j=rpJob(agentId,jobId),t=j?rpTargetForJob(agentId,j):null;
     if(t){
-      var rSt=vs&&vs.remote&&vs.remote[t.id];
-      if(rSt&&rSt.plan&&rpPlanMatchesJob(rSt.plan,agentId,jobId)){return rSt.plan;}
-      var lPl=t.live&&t.live.info&&t.live.info.volSyncPlan;
-      if(lPl&&rpPlanMatchesJob(lPl,agentId,jobId)){return lPl;}
-      return null;
+      var rSt=vs&&vs.remote&&vs.remote[t.id],rPl=rSt&&rSt.plan,lPl=t.live&&t.live.info&&t.live.info.volSyncPlan;
+      if(!rPl||!rpPlanMatchesJob(rPl,agentId,jobId)){rPl=null;}
+      if(!lPl||!rpPlanMatchesJob(lPl,agentId,jobId)){lPl=null;}
+      // One is read from the target when needed, the other comes with its state: the newer one counts.
+      return rPl&&lPl?((Date.parse(rpTime(lPl.updated))||0)>(Date.parse(rpTime(rPl.updated))||0)?lPl:rPl):rPl||lPl;
     }
     var targets=rpTargets();
     for(var i=0;i<targets.length;i++){
@@ -24804,7 +24804,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     vsPost({action:'resumecopies',agent:agentId,job:jobId},function(err){
       if(b){b.disabled=false;}
       if(err){notice(String(err),true);return;}
-      notice('The drives of '+j.spec.name+' are copied between rounds again.',false);vsLoad(tid);rpRefresh();
+      // The target confirmed it, so the row says so now and not after the next read, which can take a while during a copy.
+      [vs&&vs.remote&&vs.remote[tid]&&vs.remote[tid].plan,t&&t.live&&t.live.info&&t.live.info.volSyncPlan,!tid&&vs&&vs.state&&vs.state.plan,!tid&&vs&&vs.local&&vs.local.plan].forEach(function(pl){if(pl&&rpPlanMatchesJob(pl,agentId,jobId)){vmArr(pl.pairs).forEach(function(p){p.finalOk=false;p.lastFinal=false;});}});
+      renderRp();notice('The drives of '+j.spec.name+' are copied between rounds again.',false);rpRefresh();
     },tid);
   }
   // The account whose password this job's drive copies need again (rule 377), or '' when nothing is needed.

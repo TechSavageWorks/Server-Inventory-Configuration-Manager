@@ -434,8 +434,14 @@ func (a *application) vsSecSweepRun(letter string, force bool) bool {
 		meter.Start()
 		a.vsLog("Permissions on %s: comparing every item's ownership, access and auditing with the old server in the background.", L+":")
 		_ = vsSecuritySession(func() error {
-			rec, _, err := a.secSweep(vsWithMeter(ctx, meter), p, source)
+			rec, problems, err := a.secSweep(vsWithMeter(ctx, meter), p, source)
 			meter.SetLeft(len(rec.Left))
+			for i, pr := range problems {
+				if i >= 10 {
+					break
+				}
+				a.vsLog("Permissions on %s: still differs after the automatic fix: %s: %v", L+":", vmNonEmpty(pr.Rel, "the drive's top folder"), pr.Err)
+			}
 			if err != nil {
 				a.vsLog("Permissions on %s: the background comparison did not finish (%v); the cutover compares every item.", L+":", err)
 				return nil

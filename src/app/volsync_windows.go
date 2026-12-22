@@ -361,9 +361,19 @@ func (a *application) vsListDests() []vsDest {
 func vsCopyRootSecurity(source, dest string) error {
 	// Rule 301: owner, group, access and auditing with their inheritance
 	// flags, exactly; the older owner-and-access copy only when that fails.
-	if _, err := vsApplySourceSecurity(source, dest); err == nil {
+	_, first := vsApplySourceSecurity(source, dest)
+	if first == nil {
 		return nil
 	}
+	// An owner that is not an account of this computer can only be set with
+	// the restore privilege, which this thread holds inside a session.
+	if err := vsSecuritySession(func() error { return vsCopyRootOwnerAndAccess(source, dest) }); err != nil {
+		return fmt.Errorf("%w (first try: %v)", err, first)
+	}
+	return nil
+}
+
+func vsCopyRootOwnerAndAccess(source, dest string) error {
 	info := uint32(windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION)
 	src, _ := windows.UTF16PtrFromString(source)
 	var need uint32

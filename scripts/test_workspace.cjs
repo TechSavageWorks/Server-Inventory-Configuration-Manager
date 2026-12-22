@@ -12846,6 +12846,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>/on BIRCH is older than this app.*Press Start target service to update it/.test(document.querySelector('#rpTargetPushStatus').textContent),null,{timeout:10000});
   assert.equal(await p.locator('#rpTargetPushHost').inputValue(),target);
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length,0,'an old Target Service is never asked');
+  // Updated: the copies start, and the row says so although the next read of the target hangs.
+  await p.keyboard.press('Escape');info.capabilities.push('start-copies');
+  await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-startcopies]');return n&&/Start drive copies/.test(n.textContent);},null,{timeout:20000});
+  info.volSyncPlan=JSON.parse(JSON.stringify(plan));let held=0;
+  await p.route('**/api/repl/volsync*',r=>r.request().method()==='GET'?(held++,undefined):r.fallback());
+  await p.locator('#rpRows [data-rp-startcopies]').click();
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-ended]')&&document.querySelector('#rpLiveEnded').classList.contains('hidden'),null,{timeout:4000});
+  assert(held>0,'the read after it hangs');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Job verification records the isolated test and retains its failed result',async()=>{const f=await fixture(browser);try{
