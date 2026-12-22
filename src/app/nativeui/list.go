@@ -42,6 +42,7 @@ type List struct {
 
 	OnSelect  func(key string)
 	OnOpen    func(key string) // double click or Enter
+	OnEnter   func(key string) // Enter, when it is not OnOpen's
 	OnChecked func()
 	// OnContext opens the right-click menu for key at p (window coordinates).
 	OnContext func(key string, p Point)
@@ -868,12 +869,36 @@ func (l *List) click(x *Ctx, e *Event) {
 	}
 	l.Select(key)
 	switch {
-	case e.Button == ButtonRight && l.OnContext != nil:
-		l.OnContext(key, p)
+	case e.Button == ButtonRight:
+		l.context(x, key, p)
 	case e.Button == ButtonLeft && e.Clicks >= 2 && l.OnOpen != nil:
 		l.OnOpen(key)
 	}
 	x.Invalidate()
+}
+
+// context opens the row's right-click menu: the screen's own, or Copy row
+// (the page's ctxPlainRow).
+func (l *List) context(x *Ctx, key string, p Point) {
+	if l.OnContext != nil {
+		l.OnContext(key, p)
+		return
+	}
+	OpenCopyRow(x, p, l.RowText(key))
+}
+
+// RowText is the row's shown cells, tab-separated (ctxRowText).
+func (l *List) RowText(key string) string {
+	var out []string
+	for _, c := range l.Columns {
+		if c.Hidden || c.Text == nil {
+			continue
+		}
+		if s := strings.Join(strings.Fields(c.Text(key)), " "); s != "" {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "\t")
 }
 
 func (l *List) key(x *Ctx, e *Event) bool {
@@ -881,6 +906,14 @@ func (l *List) key(x *Ctx, e *Event) bool {
 		return false
 	}
 	i := l.index(l.Selected)
+	if isMenuKey(e) {
+		if i < 0 {
+			return false
+		}
+		y := l.body().Y + l.rowTop(i) - l.offset
+		l.context(x, l.Selected, Point{X: l.Bounds.X + 24, Y: y + l.RowH + 2})
+		return true
+	}
 	page := int(math.Max(1, l.body().H/l.RowH-1))
 	switch e.Key {
 	case KeyArrowDown:
@@ -896,7 +929,9 @@ func (l *List) key(x *Ctx, e *Event) bool {
 	case KeyEnd:
 		i = len(l.order) - 1
 	case KeyEnter:
-		if l.Selected != "" && l.OnOpen != nil {
+		if l.Selected != "" && l.OnEnter != nil {
+			l.OnEnter(l.Selected)
+		} else if l.Selected != "" && l.OnOpen != nil {
 			l.OnOpen(l.Selected)
 		}
 		return true

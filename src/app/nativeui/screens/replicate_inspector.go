@@ -96,6 +96,9 @@ func (r *Replicate) refreshInspector(agent, job string, items []DriveItem) {
 	n.render()
 }
 
+// NewJobOn opens the job editor for an agent (openRpEditor).
+func (r *Replicate) NewJobOn(agent string) { r.newJob(agent) }
+
 // OpenJob is rpOpenJob: the Jobs view with this job picked.
 func (r *Replicate) OpenJob(agent, job string) {
 	r.filter = ""

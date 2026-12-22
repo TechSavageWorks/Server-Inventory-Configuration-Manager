@@ -318,6 +318,9 @@ func (a *Alerts) build() {
 	a.tasks = &ui.TaskList{Head: "Tasks"}
 	a.pane = ui.NewDetailsPane(a.paneBody, a.tasks)
 	pagePane(a.pane, "al", func() *Places { return a.o.Places }, a.relayout)
+	for _, l := range []*ui.List{a.chList, a.ruleList} {
+		rowMenus{ctx: func() *ui.Ctx { return a.x }, list: l, pane: a.pane}.attach()
+	}
 	a.pane.InDialog = true
 	a.paneOn = ui.NewCheckbox("On", false, nil)
 	a.paneRm = setButton("Remove", false, nil)

@@ -296,7 +296,7 @@ func (j *Jobs) vmTasks(r JobRow) []*ui.Task {
 	host := planHost(p)
 	if v != nil && v.HyperVID != "" {
 		t := ConsoleTarget{Platform: "hyperv", ID: v.HyperVID, Name: name, Host: host}
-		out = append(out, &ui.Task{Text: "New VM console", Tooltip: "Open the console of " + name + " (Hyper-V) in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", OnClick: func() { j.Consoles().Open(j.ctx, t) }})
+		out = append(out, &ui.Task{Text: "New VM console", Tooltip: "Open the console of " + name + " (Hyper-V) in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", OnClick: func() { j.Consoles().Open(j.ctx, t) }, Data: t})
 	}
 	if v != nil && v.Test != nil && v.Test.Name != "" {
 		planID, vmID, test := p.ID, v.ID, v.Test.Name

@@ -791,25 +791,25 @@ func (v *vmInv) vmPageActs(vm jv) []vmAct {
 		if tip == "" {
 			tip = "Open the console of " + name + " (" + cnPlatformName(t.Platform) + ") in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows."
 		}
-		add(vmAct{label: "Console", tip: tip, disabled: why != "", fn: func() { s.openConsole(t) }})
+		add(vmAct{label: "Console", tip: tip, disabled: why != "", fn: func() { s.openConsole(t) }, data: t})
 		// The VM this application made for it (rule 68).
 		if made := s.st.o("target").o("created").o(vm.s("id")); made != nil && made.o("vm").s("id") != "" {
 			mt := ConsoleTarget{Platform: made.s("platform"), ID: made.o("vm").s("id"), Name: made.o("vm").s("name")}
 			if mt.Name == "" {
 				mt.Name = name
 			}
-			add(vmAct{label: "Console on " + cnPlatformName(mt.Platform), tip: "Open the console of " + mt.Name + " (" + cnPlatformName(mt.Platform) + ") in this application", fn: func() { s.openConsole(mt) }})
+			add(vmAct{label: "Console on " + cnPlatformName(mt.Platform), tip: "Open the console of " + mt.Name + " (" + cnPlatformName(mt.Platform) + ") in this application", fn: func() { s.openConsole(mt) }, data: mt})
 		}
 		if mv := s.st.o("move"); mv != nil && mv.s("vm") == name && mv.s("hyperVId") != "" {
 			nt := ConsoleTarget{Platform: "hyperv", ID: mv.s("hyperVId"), Name: name, Host: mv.s("host")}
-			add(vmAct{label: "Console of the new VM", tip: "Open the console of the new Hyper-V VM " + name + " in this application", fn: func() { s.openConsole(nt) }})
+			add(vmAct{label: "Console of the new VM", tip: "Open the console of the new Hyper-V VM " + name + " in this application", fn: func() { s.openConsole(nt) }, data: nt})
 		}
 	}
 	// A VM a migration plan cut over: its new VM's console and its row.
 	if plan, pv, host := s.newVMOf(vm); pv != nil {
 		if s.Consoles != nil {
 			nt := ConsoleTarget{Platform: "hyperv", ID: pv.s("hyperVId"), Name: pv.s("name"), Host: host}
-			add(vmAct{label: "Open new VM console", tip: "Open the console of " + pv.s("name") + " on the Hyper-V node that runs it now", fn: func() { s.openConsole(nt) }})
+			add(vmAct{label: "Open new VM console", tip: "Open the console of " + pv.s("name") + " on the Hyper-V node that runs it now", fn: func() { s.openConsole(nt) }, data: nt})
 		}
 		if s.OpenJobs != nil {
 			pid, pname, key := plan.s("id"), plan.s("name"), "plan:"+plan.s("id")+"|"+pv.s("id")

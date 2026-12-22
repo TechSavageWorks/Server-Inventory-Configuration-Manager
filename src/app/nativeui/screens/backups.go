@@ -299,6 +299,7 @@ func NewBackups(api API) *Backups {
 	b.tasks = &ui.TaskList{}
 	b.pane = ui.NewDetailsPane(b.body, b.tasks)
 	pagePane(b.pane, "bk", func() *Places { return b.Places }, b.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return b.ctx }, list: b.list, pane: b.pane, fix: b.rowFix}.attach()
 	b.card = ui.NewToolCard("Backups and identity", b.openAbout, b.errLine, acronis,
 		bodyText("Migrated VMs", 14, ui.WeightBold, "#1b2942"), b.stats, b.notes, b.list, rmm, b.pane)
 	b.card.Body().LeftFrom = acronis
@@ -578,6 +579,15 @@ func (b *Backups) columns() []*ui.ListColumn {
 		return true
 	}
 	return []*ui.ListColumn{name, backup, last, recs, fix}
+}
+
+// rowFix is the row's Add to plan button.
+func (b *Backups) rowFix(k string) (string, func()) {
+	r := b.byKey[k].cov
+	if r == nil || len(r.Fixes) == 0 || (b.st != nil && b.st.Fixing) {
+		return "", nil
+	}
+	return "Add to " + r.Fixes[0].PlanName + "…", func() { b.fix(r.VM.Key, r.Fixes[0]) }
 }
 
 func bkRecords(n int) string {

@@ -153,6 +153,8 @@ type UI struct {
 	// Zoom is the Interface size the window draws at (1 = full size; set by
 	// the window, read by App settings).
 	Zoom float64
+	// Notice shows a short pop-up notice (the page's notice()).
+	Notice func(text string, bad bool)
 	// Shortcut sees every key before the focused control (app shortcuts).
 	Shortcut func(x *Ctx, e *Event) bool
 	// CtrlWheel gets a Ctrl+wheel that no control under the pointer took

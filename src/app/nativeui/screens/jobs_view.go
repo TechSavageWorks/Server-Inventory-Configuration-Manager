@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -46,6 +47,10 @@ type Jobs struct {
 	// branch: shares, files|<job>, diskcopy, sql, dc, convert), given the
 	// row key without "task:".
 	OpenTask func(which string)
+	// OpenAgent and OpenMove are the page's Open on an agent row (Replicate
+	// servers, with a new job when it has none) and on a Move VMs row.
+	OpenAgent func(agent string, newJob bool)
+	OpenMove  func(vm string)
 	// OpenRollback shows a cutover in Roll back (vaOpenRollback).
 	OpenRollback func(id string)
 	// OpenSettings opens Help > Settings at a tab (production, vddk).
@@ -200,6 +205,7 @@ func NewJobs(api API) *Jobs {
 	j.tasks = &ui.TaskList{}
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
 	j.pane.Remember(&placePane{places: func() *Places { return j.Places }, key: "as"}, j.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return j.ctx }, list: j.list, pane: j.pane, std: stdJobs, def: regexp.MustCompile(`^Open\b`), consoles: j.Consoles}.attach()
 
 	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
 	j.cpb = newCpBanner(func() { j.OpenCheckpoints(j.ctx) })
@@ -727,7 +733,7 @@ func (j *Jobs) showBulk(sel []JobRow) {
 	for _, a := range bulkActs {
 		a := a
 		list := applies(a.act, sel)
-		t := &ui.Task{Text: fmt.Sprintf("%s (%d)", a.text, len(list)), Tooltip: a.tip, Disabled: len(list) == 0}
+		t := &ui.Task{Text: fmt.Sprintf("%s (%d)", a.text, len(list)), Tooltip: a.tip, Disabled: len(list) == 0, Sel: true}
 		switch {
 		case nativeForms[a.act]:
 			t.OnClick = func() { j.openForm(a.act, list) }
@@ -737,7 +743,9 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		}
 		tasks = append(tasks, t)
 	}
-	tasks = append(tasks, j.addPlanTask(sel))
+	add := j.addPlanTask(sel)
+	add.Sel = true
+	tasks = append(tasks, add)
 	j.tasks.Groups = []ui.TaskGroup{{Name: "For the selected", Tasks: tasks}}
 }
 
@@ -849,7 +857,14 @@ func (j *Jobs) showPane() {
 		}
 	}
 	if t := j.openTask(r); t != nil {
-		acts = append(acts, t)
+		// With a next step of its own, the row's Open sits under More.
+		open := &acts
+		for _, a := range []string{"cutover", "install", "createjob", "test", "sync"} {
+			if contains(r.Actions, a) {
+				open = &later
+			}
+		}
+		*open = append(*open, t)
 	}
 	for _, a := range quickActions {
 		if contains(r.Actions, a.act) {
@@ -898,8 +913,18 @@ func TaskTool(which string) string {
 	return "convert"
 }
 
-// openTask is a task row's Open (the page's data-as-open button).
+// openTask is the row's Open (the page's data-as-open button).
 func (j *Jobs) openTask(r JobRow) *ui.Task {
+	switch {
+	case r.Kind == "job" && j.OpenReplicateJob != nil:
+		return &ui.Task{Text: "Open job", Tooltip: "Open " + r.Name + " in Replicate servers", OnClick: func() { j.OpenReplicateJob(r.Agent, r.Job) }}
+	case r.Kind == "agent" && j.OpenAgent != nil:
+		return &ui.Task{Text: "Open", Tooltip: "Open " + r.Name + " in Replicate servers", OnClick: func() { j.OpenAgent(r.Agent, r.State == "agent") }}
+	case r.Kind == "move" && j.OpenMove != nil:
+		return &ui.Task{Text: "Open in Move VMs", Tooltip: "Open " + r.Name + " in Move VMs", OnClick: func() { j.OpenMove(r.VM) }}
+	case r.Kind == "vm" && j.OpenInDiscovery != nil:
+		return &ui.Task{Text: "Open VM", Tooltip: "Open " + r.Name + " in Virtualization Platforms", OnClick: func() { j.OpenInDiscovery(r.VM) }}
+	}
 	which := strings.TrimPrefix(r.Key, "task:")
 	if r.Kind != "task" || j.OpenTask == nil || TaskTool(which) == "" {
 		return nil

@@ -219,6 +219,9 @@ type Button struct {
 	Icon  string
 	Kind  ButtonKind
 	Small bool
+	// Data is what the button acts on when a menu offers more ways to do
+	// it (a console's VM).
+	Data any
 	// Selected is the toggle's open look (.btn.selected, aria-pressed).
 	Selected bool
 	// IconOnly draws only the icon (the editor's icon toolbar).
@@ -370,7 +373,9 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 		return
 	case BtnInverse:
 		return t.Text, t.Text, t.Panel
-	case BtnSecondary:
+	case BtnSecondary, BtnDanger:
+		// The page's "secondary-button danger-button" looks like any other
+		// secondary button; only its place and words set it apart.
 		bg, border, fg = t.Surface, t.LineStrong, t.Ink
 		if b.Selected {
 			bg, border, fg = t.PrimarySoft, t.Primary, t.Primary
@@ -384,8 +389,6 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 		if b.MutedText {
 			fg = t.Muted
 		}
-	case BtnDanger:
-		fg = t.Bad
 	}
 	if b.Selected {
 		bg, border, fg = t.AccentBg, t.Accent, t.Accent

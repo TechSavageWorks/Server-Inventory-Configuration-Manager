@@ -94,11 +94,11 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 		f.showPane()
 		f.relayout()
 	}
-	f.list.OnContext = func(k string, p ui.Point) { f.rowMenu(k, p) }
 	f.body = ui.VBox(8)
 	f.tasks = &ui.TaskList{Head: "Tasks"}
 	f.pane = ui.NewDetailsPane(f.body, f.tasks)
 	pagePane(f.pane, "ff", func() *Places { return f.Places }, f.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return f.ctx }, list: f.list, pane: f.pane, fix: f.rowFix}.attach()
 	card := ui.NewToolCard("Replicate folders", f.openAbout, f.tiles, bar, f.errLine, f.empty, f.list, f.pane)
 	card.Grow = 1
 	top := ui.HBox(0, f.switcher, ui.Spacer())
@@ -408,18 +408,17 @@ func (f *ReplicateFolders) actions(j FfJob) [][2]string {
 
 var ffActIcon = map[string]string{"sync": "sync", "check": "check", "pause": "pause", "resume": "play", "stop": "stop", "failover": "cutover", "undo": "undo", "edit": "edit", "passwords": "key", "forget": "key", "delete": "delete"}
 
-// rowMenu is the row's right-click menu: the same tasks as the pane.
-func (f *ReplicateFolders) rowMenu(k string, p ui.Point) {
+// rowFix is the row's fix button.
+func (f *ReplicateFolders) rowFix(k string) (string, func()) {
 	j, ok := f.job(k)
-	if !ok || f.ctx == nil {
-		return
+	if !ok || ffBusy(j) {
+		return "", nil
 	}
-	var items []ui.MenuItem
-	for _, a := range f.actions(j) {
-		a := a
-		items = append(items, ui.MenuItem{Text: a[1], Icon: ffActIcon[a[0]], Action: func() { f.act(a[0], k) }})
+	act, label := ffFixAct(j)
+	if act == "" {
+		return "", nil
 	}
-	ui.OpenMenuAt(f.ctx, p, items, 200)
+	return label, func() { f.act(act, k) }
 }
 
 // showPane is ffPaneRender.

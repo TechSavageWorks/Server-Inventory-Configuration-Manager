@@ -194,6 +194,13 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		rep.OpenJob(agent, job)
 	}
+	jobs.OpenAgent = func(agent string, newJob bool) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "replicate"
+		show()
+		if newJob {
+			rep.NewJobOn(agent)
+		}
+	}
 	rep.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
@@ -389,6 +396,7 @@ func (app *application) openNativeWindow(address string) bool {
 		mv.OpenMove(id)
 	}
 	disc.PrepareVMs = vp.MoveVMs
+	jobs.OpenMove = disc.MoveVMs
 	// Jobs' VM tasks: Open in Roll back and Open in Discovery (vaFor).
 	jobs.OpenRollback = func(id string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "rollback"
@@ -631,6 +639,7 @@ func (app *application) openNativeWindow(address string) bool {
 	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
 	// Alerts… in the app menu and Settings' Open Alerts…).
 	toasts := screens.NewToaster(ctxOf)
+	win.UI.Notice = toasts.Notice
 	var alerts *screens.Alerts
 	appMenu.Act["mbAlerts"] = func() {
 		x := ctxOf()

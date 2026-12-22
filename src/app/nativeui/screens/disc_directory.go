@@ -3,6 +3,7 @@ package screens
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -307,8 +308,10 @@ type Directory struct {
 	Now      func() time.Time
 	Places   *Places
 
-	ctx  *ui.Ctx
-	stop chan struct{}
+	ctx *ui.Ctx
+	// paneActs are the shown source's actions, for its right-click menu.
+	paneActs []*ui.Button
+	stop     chan struct{}
 
 	rows    []DxSource
 	byID    map[string]DxSource
@@ -363,6 +366,7 @@ func NewDirectory(api API) *Directory {
 	d.body = ui.VBox(10)
 	d.pane = ui.NewDetailsPane(d.body, nil)
 	d.pane.UsePage(&placePane{places: func() *Places { return d.Places }, key: "dx"}, true, d.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return d.ctx }, list: d.list, pane: d.pane, def: regexp.MustCompile(`^(Read|Read again|Sign in and read)$`), more: func() []*ui.Button { return d.paneActs }}.attach()
 	d.count = ui.Text("No sources yet.", 12.5, ui.WeightSemibold, ui.ToneText)
 	d.count.FzMin = 10.5
 	d.why = formHelp("")
@@ -774,6 +778,7 @@ func (d *Directory) show(key string, byHand bool) {
 	if !busy {
 		tools = append(tools, ui.SecondaryButton("Remove from the list", "", func() { d.askRemove(r) }))
 	}
+	d.paneActs = tools
 	d.pane.SetTools(inlineTasks(func() *ui.Ctx { return d.ctx }, tools)...)
 }
 

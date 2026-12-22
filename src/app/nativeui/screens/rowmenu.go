@@ -1,0 +1,420 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Right-click menus of the lists (ctxDpRow). A menu has no copy of an
+// action: each entry runs the task or button the screen already shows for
+// that row, so every check and confirmation stays that button's own.
+
+// stdAct is an action a list always offers (ctxStd): it is listed grayed out
+// when it does not apply now, so the menu keeps one shape.
+type stdAct struct {
+	label string
+	re    *regexp.Regexp
+}
+
+var (
+	stdJobs = []stdAct{{"Open", regexp.MustCompile(`(?i)^open\b`)}, {"Console", regexp.MustCompile(`(?i)console`)},
+		{"Log", regexp.MustCompile(`(?i)^log$`)}, {"Roll back…", regexp.MustCompile(`(?i)^roll back`)}}
+	stdServers = []stdAct{{"Read", regexp.MustCompile(`(?i)^read$`)}, {"Check", regexp.MustCompile(`(?i)^check$`)},
+		{"Stop", regexp.MustCompile(`(?i)^stop$`)}, {"Open in Report Viewer", regexp.MustCompile(`(?i)^open in report`)}}
+)
+
+// rowMenus gives one list its right-click menu, Enter and double-click.
+type rowMenus struct {
+	ctx  func() *ui.Ctx
+	list *ui.List
+	pane *ui.DetailsPane
+	std  []stdAct
+	// fix is the row's own button in the list: its words and what it does.
+	fix func(key string) (string, func())
+	// ticked is how many rows the ticked-row actions cover, when more
+	// lists than this one share them.
+	ticked func() int
+	// def is the task a double-click runs (data-dp-default).
+	def *regexp.Regexp
+	// more are tasks the pane keeps in a menu of its own (Directory).
+	more func() []*ui.Button
+	// consoles opens a console; nil leaves only the console's own task.
+	consoles func() *Consoles
+}
+
+// attach wires the menu to its list.
+func (m rowMenus) attach() {
+	m.list.OnContext = m.open
+	m.list.OnEnter = func(string) { m.showDetails() }
+	if m.def != nil {
+		m.list.OnOpen = func(string) {
+			for _, a := range m.acts() {
+				if !a.off && m.def.MatchString(a.label) {
+					a.run()
+					return
+				}
+			}
+		}
+	}
+}
+
+func (m rowMenus) showDetails() {
+	if m.pane.Hides() {
+		m.pane.SetHide(false)
+	}
+	if x := m.ctx(); x != nil {
+		x.Focus(m.pane)
+	}
+}
+
+// rowAct is one action found on the row or in its details.
+type rowAct struct {
+	label, tip string
+	off, first bool
+	target     any
+	run        func()
+}
+
+var actCount = regexp.MustCompile(`\s*\(\d+\)$`)
+
+func bareAct(s string) string { return actCount.ReplaceAllString(s, "") }
+
+// paneActs is ctxCollect over the pane: its tasks, the buttons in its head
+// and body, each label once. sel picks the ticked rows' actions instead.
+func paneActs(p *ui.DetailsPane, sel bool) []rowAct {
+	var out []rowAct
+	seen := map[string]bool{}
+	add := func(a rowAct) {
+		if k := strings.ToLower(a.label); a.label != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, a)
+		}
+	}
+	if p.Tasks != nil {
+		for _, t := range p.Tasks.All() {
+			if t.Sel == sel {
+				add(rowAct{label: t.Label(), tip: t.Tip(), off: t.Off(), target: t.Target(), run: t.Run})
+			}
+		}
+	}
+	if sel {
+		return out
+	}
+	for _, w := range p.Tools() {
+		widgetActs(w, add)
+	}
+	widgetActs(p.Body(), add)
+	return out
+}
+
+// acts is every action of the row in its details.
+func (m rowMenus) acts() []rowAct {
+	if m.more == nil {
+		return paneActs(m.pane, false)
+	}
+	var out []rowAct
+	seen := map[string]bool{}
+	for _, b := range m.more() {
+		out, seen[b.Text] = append(out, buttonAct(b)), true
+	}
+	for _, a := range paneActs(m.pane, false) {
+		if !seen[a.label] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func buttonAct(b *ui.Button) rowAct {
+	return rowAct{label: b.Text, tip: b.Tooltip, off: b.Disabled, target: b.Data, run: func() {
+		if b.OnClick != nil && !b.Disabled {
+			b.OnClick()
+		}
+	}}
+}
+
+func widgetActs(w ui.Widget, add func(rowAct)) {
+	if w == nil || !ui.Visible(w) {
+		return
+	}
+	switch b := w.(type) {
+	case *ui.Button:
+		if !b.Chevron && !b.IconOnly && b.OnClick != nil {
+			add(buttonAct(b))
+		}
+		return
+	case *ui.LinkButton:
+		if b.OnClick != nil && !b.Fold && b.Text != "Details" {
+			add(rowAct{label: b.Text, tip: b.Tooltip, off: b.Disabled, run: b.OnClick})
+		}
+		return
+	}
+	for _, c := range w.Base().Children {
+		widgetActs(c, add)
+	}
+}
+
+// runAct presses the action again found by its words, as a poll may have
+// redrawn it while the menu was open (ctxRun).
+func runAct(x *ui.Ctx, label string, find func() []rowAct) func() {
+	return func() {
+		for _, a := range find() {
+			if strings.EqualFold(bareAct(a.label), bareAct(label)) && !a.off {
+				a.run()
+				return
+			}
+		}
+		if x.UI != nil && x.UI.Notice != nil {
+			x.UI.Notice("That action is not available any more: the list changed. Right-click the row again.", true)
+		}
+	}
+}
+
+func actItem(x *ui.Ctx, a rowAct, find func() []rowAct) ui.MenuItem {
+	tip := a.tip
+	if a.off && tip == "" {
+		tip = "Not available for this item in its current state. Its details say what it is waiting for."
+	}
+	return ui.MenuItem{Text: bareAct(a.label), Disabled: a.off, Tip: tip, Strong: a.first, Action: runAct(x, a.label, find)}
+}
+
+// items is the row's own part of the menu: the fix, the actions the list
+// always offers, then the rest of its details.
+func (m rowMenus) items(x *ui.Ctx, key, name string) []ui.MenuItem {
+	find := m.acts
+	found := find()
+	used := map[string]bool{}
+	var out []ui.MenuItem
+	take := func(a rowAct) {
+		used[a.label] = true
+		out = append(out, actItem(x, a, find))
+	}
+	if m.fix != nil {
+		if label, run := m.fix(key); run != nil {
+			for _, a := range found {
+				// The same action in the details: "Cut over" and "Cut over…".
+				if strings.EqualFold(strings.TrimSuffix(a.label, "…"), strings.TrimSuffix(label, "…")) {
+					used[a.label] = true
+				}
+			}
+			out = append(out, ui.MenuItem{Text: label, Strong: true, Action: run})
+		}
+	}
+	for _, s := range m.std {
+		hit := false
+		for _, a := range found {
+			if !used[a.label] && s.re.MatchString(a.label) {
+				take(a)
+				hit = true
+				break
+			}
+		}
+		if !hit && (m.fix == nil || !menuHas(out, s.re)) {
+			out = append(out, ui.MenuItem{Text: s.label, Disabled: true, Tip: strings.TrimSuffix(s.label, "…") + " does not apply to " + name + " in its current state. Its details say what it is waiting for."})
+		}
+	}
+	first := true
+	for _, a := range found {
+		if used[a.label] {
+			continue
+		}
+		if first && len(out) > 0 {
+			out = append(out, ui.MenuItem{Divider: true})
+		}
+		first = false
+		take(a)
+	}
+	return withConsoles(x, out, found, m.consoles)
+}
+
+func menuHas(items []ui.MenuItem, re *regexp.Regexp) bool {
+	for _, it := range items {
+		if re.MatchString(it.Text) {
+			return true
+		}
+	}
+	return false
+}
+
+// open is ctxDpRow. Right-clicking a row while nothing is ticked ticks it
+// for the menu, and unticks it again unless a ticked-row action was chosen.
+func (m rowMenus) open(key string, at ui.Point) {
+	x := m.ctx()
+	if x == nil {
+		return
+	}
+	name := m.pane.Title()
+	items := m.items(x, key, name)
+	auto := false
+	tick := func(on bool) {
+		if on {
+			m.list.Checked[key] = true
+		} else {
+			delete(m.list.Checked, key)
+		}
+		if m.list.OnChecked != nil {
+			m.list.OnChecked()
+		}
+	}
+	count := m.ticked
+	if count == nil {
+		count = func() int { return countTicked(m.list) }
+	}
+	var bar []ui.MenuItem
+	if m.list.Checks {
+		if !m.list.Checked[key] && count() == 0 {
+			auto = true
+			tick(true)
+		}
+		if m.list.Checked[key] {
+			find := func() []rowAct { return paneActs(m.pane, true) }
+			for _, a := range find() {
+				it := actItem(x, a, find)
+				it.Ticked = true
+				bar = append(bar, it)
+			}
+			if len(bar) > 0 {
+				head := fmt.Sprintf("Ticked rows (%d)", count())
+				if auto {
+					head = "This row"
+				}
+				items = append(append(items, ui.MenuItem{Divider: true}, ui.MenuItem{Text: head, Header: true}), bar...)
+			}
+		} else {
+			items = append(items, ui.MenuItem{Divider: true}, ui.MenuItem{Text: "Tick this row too", Icon: "select", Action: func() { tick(true) }})
+		}
+	}
+	row := m.list.RowText(key)
+	items = append(items, ui.MenuItem{Divider: true},
+		ui.MenuItem{Text: "Show details", Icon: "details", Action: m.showDetails},
+		ui.MenuItem{Text: "Copy name", Icon: "copy", Action: func() { ui.CopyNotice(x, name, "Name") }},
+		ui.MenuItem{Text: "Copy row", Icon: "copy", Action: func() { ui.CopyNotice(x, row, "Row") }})
+	ui.OpenRowMenu(x, at, items, func(chosen *ui.MenuItem) {
+		if auto && (chosen == nil || !chosen.Ticked) {
+			tick(false)
+		}
+	})
+}
+
+func countTicked(l *ui.List) int {
+	n := 0
+	for _, on := range l.Checked {
+		if on {
+			n++
+		}
+	}
+	return n
+}
+
+// withConsoles puts every way to open a console first (ctxWithConsoles,
+// rule 146): the console here, then the platform's own windows.
+func withConsoles(x *ui.Ctx, items []ui.MenuItem, found []rowAct, consoles func() *Consoles) []ui.MenuItem {
+	if consoles == nil {
+		return items
+	}
+	var con []ui.MenuItem
+	drop := map[string]bool{}
+	for _, a := range found {
+		t, ok := a.target.(ConsoleTarget)
+		if !ok {
+			continue
+		}
+		drop[bareAct(a.label)] = true
+		con = append(con, ui.MenuItem{Text: a.label + " in this app", Icon: "console", Disabled: a.off, Tip: a.tip, Action: a.run})
+		suffix := consoleCore(a.label)
+		for _, n := range consoleNative[t.Platform] {
+			kind, t := n[0], t
+			con = append(con, ui.MenuItem{Text: n[1] + suffix, Icon: "console", Disabled: a.off, Tip: a.tip, Action: func() {
+				if c := consoles(); c != nil {
+					c.NativeFor(x, kind, t)
+				}
+			}})
+		}
+	}
+	if len(con) == 0 {
+		return items
+	}
+	out := append([]ui.MenuItem{{Text: "Console", Header: true}}, con...)
+	out = append(out, ui.MenuItem{Divider: true})
+	for _, it := range items {
+		if drop[it.Text] || it.Disabled && it.Text == "Console" {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+var (
+	consoleNative = map[string][][2]string{
+		"hyperv": {{"vmconnect", "Virtual Machine Connection"}, {"enhanced", "Enhanced session"}},
+		"vmware": {{"vmrc", "VMware Remote Console"}},
+	}
+	consoleLead = regexp.MustCompile(`(?i)^console\s*(of|on)?\s*`)
+	consoleTail = regexp.MustCompile(`(?i)\s*console$`)
+)
+
+// consoleCore is what tells one console button from another: " (New VM)".
+func consoleCore(label string) string {
+	core := strings.TrimSpace(consoleTail.ReplaceAllString(consoleLead.ReplaceAllString(label, ""), ""))
+	if core == "" {
+		return ""
+	}
+	return " (" + core + ")"
+}
+
+// NativeFor opens the platform's own console for a VM without the console
+// window here (cnNativeFor).
+func (c *Consoles) NativeFor(x *ui.Ctx, kind string, t ConsoleTarget) {
+	say := func(text string, bad bool) {
+		if x.UI != nil && x.UI.Notice != nil {
+			x.UI.Notice(text, bad)
+		}
+	}
+	what, name := map[string]string{"vmconnect": "Virtual Machine Connection", "enhanced": "an enhanced session"}[kind], t.Name
+	if what == "" {
+		what = "VMware Remote Console"
+	}
+	if name == "" {
+		name = "the VM"
+	}
+	say("Opening "+what+" for "+name+"…", false)
+	api := c.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var out struct {
+			OK    bool   `json:"ok"`
+			Error string `json:"error"`
+			Note  string `json:"note"`
+		}
+		err := api.Post(ctx, "/api/console/native", map[string]any{"kind": kind, "target": t}, &out)
+		c.onUI(func() {
+			switch {
+			case err != nil || !out.OK:
+				say(cnErr(err, out.Error), true)
+			case out.Note != "":
+				say(out.Note, false)
+			default:
+				say("Opened in its own window.", false)
+			}
+		})
+	}()
+}
+
+// treeMenu is ctxTreeRow: the object's page actions, then Copy name.
+func treeMenu(x *ui.Ctx, at ui.Point, name string, find func() []rowAct, consoles func() *Consoles) {
+	found := find()
+	var items []ui.MenuItem
+	for _, a := range found {
+		items = append(items, actItem(x, a, find))
+	}
+	items = withConsoles(x, items, found, consoles)
+	items = append(items, ui.MenuItem{Divider: true}, ui.MenuItem{Text: "Copy name", Icon: "copy", Action: func() { ui.CopyNotice(x, name, "Name") }})
+	ui.OpenRowMenu(x, at, items, nil)
+}

@@ -234,6 +234,7 @@ func NewHosts(api API) *Hosts {
 	}}
 	h.search = ui.NewTextField("", func(string) { h.render() })
 	h.search.Label, h.search.FixedW = "Find a host, server, model, serial or MAC address", 520
+	h.search.Height = 28
 	h.scan = ui.SecondaryButton("Look through discovery folders again", "", h.doScan)
 	h.status = formHelp("")
 	bar := ui.HBox(8, listField("Find a host, server, model, serial or MAC address", h.search), h.scan, h.status, ui.Spacer())
@@ -267,6 +268,7 @@ func NewHosts(api API) *Hosts {
 	h.tasks = &ui.TaskList{}
 	h.pane = ui.NewDetailsPane(h.body, h.tasks)
 	pagePane(h.pane, "ha", func() *Places { return h.Places }, h.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return h.ctx }, list: h.list, pane: h.pane}.attach()
 
 	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
 	card := ui.NewToolCard("Discovered systems", h.openAbout, h.errLine, h.tiles, gap(4), bar, gap(4), h.list, gap(8), h.pane)

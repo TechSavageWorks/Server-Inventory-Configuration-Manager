@@ -116,6 +116,9 @@ func TestReplicateFoldersList(t *testing.T) {
 		t.Fatalf("danger %+v", f.tasks.Danger)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-list")
+	if got := menuFor(t, u, f.list, f.list.Selected, ""); !strings.HasPrefix(got, "Copy now|Check|Pause|Fail over…|") {
+		t.Fatalf("menu %s", got)
+	}
 	renderDocks(t, u, f.pane, f.list, ui.Size{W: 1366, H: 768}, "folders-list")
 	f.tiles.OnPick("busy")
 	u.Layout()

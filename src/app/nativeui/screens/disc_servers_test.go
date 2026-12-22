@@ -59,6 +59,12 @@ func TestServers(t *testing.T) {
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-servers-list")
 	renderDocks(t, u, l.pane, l.list, ui.Size{W: 1366, H: 768}, "discovery-servers-list")
+	if got := menuFor(t, u, l.list, "fs01", "discovery-servers-menu"); !strings.HasPrefix(got, "Read|Check|!Stop|") || !strings.Contains(got, "|#This row|") || !strings.HasSuffix(got, "|-|Show details|Copy name|Copy row") {
+		t.Fatalf("menu %s", got)
+	}
+	if len(l.picked()) != 0 {
+		t.Fatal("the menu left the row ticked")
+	}
 	// The smallest window with the update bar over it (about 493 px for the
 	// screen): the pane shows its first values and main button, and the
 	// lines under it stay whole.

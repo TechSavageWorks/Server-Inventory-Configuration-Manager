@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -119,6 +120,15 @@ func NewRollback(api API) *RollbackView {
 	v.tasks = &ui.TaskList{}
 	v.pane = ui.NewDetailsPane(v.body, v.tasks)
 	pagePane(v.pane, "rb", func() *Places { return v.Places }, v.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return v.ctx }, list: v.list, pane: v.pane, def: regexp.MustCompile(`^Roll back`), fix: func(k string) (string, func()) {
+		text, _, run := v.rbAction(v.byID[k])
+		return text, run
+	}, consoles: func() *Consoles {
+		if v.Jobs == nil {
+			return nil
+		}
+		return v.Jobs.Consoles()
+	}}.attach()
 	v.list.Hidden, v.pane.Hidden = true, true
 	why := hbFoldLink("Why the original still works", func() { v.openFold("Why the original still works", discHelp(rbWhy)) })
 	v.card = ui.NewToolCard("Roll back", v.openAbout, why, v.errLine, v.noteLine, head, v.list, v.empty, v.liveBox, guide, v.pane)
@@ -739,11 +749,13 @@ func (v *RollbackView) vmActions(r RBRecord) []*ui.Button {
 	var out []*ui.Button
 	if v.SourceConsole != nil {
 		if t, ok := v.SourceConsole(r.Name); ok && v.Jobs != nil {
-			out = append(out, ui.SecondaryButton("Source console", "console", func() {
+			b := ui.SecondaryButton("Source console", "console", func() {
 				if v.ctx != nil {
 					v.Jobs.Consoles().Open(v.ctx, t)
 				}
-			}))
+			})
+			b.Data = t
+			out = append(out, b)
 		}
 	}
 	if r.New.ID != "" && r.New.Kind != "platform" && v.Jobs != nil {
@@ -751,11 +763,13 @@ func (v *RollbackView) vmActions(r RBRecord) []*ui.Button {
 		if t.Name == "" {
 			t.Name = r.Name
 		}
-		out = append(out, ui.SecondaryButton("New VM console", "console", func() {
+		b := ui.SecondaryButton("New VM console", "console", func() {
 			if v.ctx != nil {
 				v.Jobs.Consoles().Open(v.ctx, t)
 			}
-		}))
+		})
+		b.Data = t
+		out = append(out, b)
 	}
 	if r.Name != "" && v.Jobs != nil {
 		name := r.Name

@@ -60,6 +60,7 @@ const (
 	KeyX          Key = 0x58
 	KeyY          Key = 0x59
 	KeyZ          Key = 0x5A
+	KeyApps       Key = 0x5D // the keyboard's menu key
 	KeyF1         Key = 0x70
 	KeyF2         Key = 0x71
 	KeyF3         Key = 0x72

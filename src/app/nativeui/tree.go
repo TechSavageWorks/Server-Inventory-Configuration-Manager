@@ -366,6 +366,13 @@ func (t *Tree) key(x *Ctx, e *Event) bool {
 			}
 		}
 	}
+	if isMenuKey(e) {
+		if i < 0 || t.OnContext == nil {
+			return false
+		}
+		t.OnContext(n.ID, Point{X: t.Bounds.X + 24, Y: t.Bounds.Y + float64(i+1)*TreeRowH - t.offset + 2})
+		return true
+	}
 	switch e.Key {
 	case KeyArrowDown:
 		step(i, 1)

@@ -166,6 +166,7 @@ func NewServerList(api API) *ServerList {
 	s.tasks = &ui.TaskList{}
 	s.pane = ui.NewDetailsPane(s.body, s.tasks)
 	pagePane(s.pane, "rd", func() *Places { return s.Places }, s.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: s.list, pane: s.pane, std: stdServers, def: regexp.MustCompile(`^Open in Report Viewer$`)}.attach()
 
 	s.selN = ui.Text("No servers selected.", 12.5, ui.WeightSemibold, ui.ToneText)
 	s.checkB = ui.SecondaryButton("Check", "", func() { s.queue(s.pickedRemote(false), "check") })
@@ -239,7 +240,7 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 		list = append(list, item{b: b, danger: dpDestructive.MatchString(b.Label)})
 	}
 	task := func(x item) *ui.Task {
-		return &ui.Task{Text: x.b.Label, Disabled: x.b.Disabled, Tooltip: x.b.Tooltip, OnClick: x.b.OnClick, Source: x.b.Source}
+		return &ui.Task{Text: x.b.Label, Disabled: x.b.Disabled, Tooltip: x.b.Tooltip, OnClick: x.b.OnClick, Source: x.b.Source, Sel: x.sel}
 	}
 	pick := -1
 	for _, want := range []func(item) bool{

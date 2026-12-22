@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -168,6 +169,12 @@ func NewReplicate(api API) *Replicate {
 	r.tasks = &ui.TaskList{Head: "Tasks"}
 	r.pane = ui.NewDetailsPane(r.body, r.tasks)
 	pagePane(r.pane, "rp", func() *Places { return r.Places }, r.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return r.ctx }, list: r.list, pane: r.pane, def: regexp.MustCompile(`^(New job|Failover & prep|Set up again)`), fix: func(k string) (string, func()) {
+		if text, _ := r.rowAction(k); text != "" {
+			return text, func() { r.runRowAction(k) }
+		}
+		return "", nil
+	}}.attach()
 	r.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
 	// The page's empty states: above the list while no server has an
 	// agent (rpEmptyTop), and in place of the Targets table while there is

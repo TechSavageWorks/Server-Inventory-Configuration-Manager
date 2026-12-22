@@ -17,6 +17,7 @@ var rpDiskTarget = regexp.MustCompile(`^disk-\d+$`)
 func (r *Replicate) showPane() {
 	r.tasks.Primary, r.tasks.Groups, r.tasks.Danger = nil, nil, nil
 	r.pane.SetStrip(nil)
+	r.pane.BodyLeast = 0
 	k := r.list.Selected
 	kind, a, b := rpKeyParts(k)
 	switch {
@@ -336,6 +337,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		cards := &DriveCards{Items: items}
 		cards.OnPick = func(key string) { r.openDriveInspector(agentID, jobID, items, key) }
 		kids = append(kids, cards)
+		r.pane.BodyLeast = 255
 	}
 	kids = append(kids, r.reconnectRow(agentID, jobID)...)
 	kids = append(kids, r.copiesEndedRow(agentID, jobID)...)

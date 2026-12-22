@@ -466,6 +466,7 @@ func NewHistory(api API) *HistoryView {
 	h.body = ui.VBox(10)
 	h.pane = ui.NewDetailsPane(h.body, nil)
 	pagePane(h.pane, "mh", func() *Places { return h.Places }, h.relayout)
+	rowMenus{ctx: func() *ui.Ctx { return h.ctx }, list: h.list, pane: h.pane}.attach()
 	h.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
 	root := ui.VBox(8, h.kpis, bar, h.exportStatus, h.errLine, h.list, h.pane, h.count)
 	h.Children = []ui.Widget{root}

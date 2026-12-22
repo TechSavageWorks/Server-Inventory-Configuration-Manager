@@ -202,6 +202,17 @@ func (t *MiniTable) Paint(x *Ctx, c Canvas) {
 }
 
 func (t *MiniTable) Event(x *Ctx, e *Event) bool {
+	if e.Kind == MouseDown && e.Button == ButtonRight {
+		y := t.Bounds.Y + 1 + t.headH(x)
+		for i, h := range t.heights {
+			if e.Pos.Y >= y && e.Pos.Y < y+h {
+				OpenCopyRow(x, e.Pos, joinCells(t.Rows[t.order[i]]))
+				return true
+			}
+			y += h
+		}
+		return false
+	}
 	if e.Kind != MouseDown || e.Pos.Y > t.Bounds.Y+1+t.headH(x) {
 		return false
 	}

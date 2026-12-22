@@ -87,6 +87,11 @@ func (p *DetailsPane) SansTitle() {
 	p.title.Mono, p.title.Size, p.title.Weight = false, 12.5, WeightSemibold
 }
 
+// Title is the name in the head; Body and Tools are what the pane shows.
+func (p *DetailsPane) Title() string   { return p.title.Text }
+func (p *DetailsPane) Body() Widget    { return p.content }
+func (p *DetailsPane) Tools() []Widget { return p.tools.Children }
+
 // SetTools sets the head's right-hand controls.
 func (p *DetailsPane) SetTools(tools ...Widget) { p.tools.Children = tools }
 
@@ -290,6 +295,29 @@ type Task struct {
 	// Source is the button this task stands for, as the page's tasks click
 	// their button: its words, state and tooltip are the button's.
 	Source *Button
+	// Sel is an action of the ticked rows, not of the row in the pane.
+	Sel bool
+	// Data is what the task acts on when a menu offers more ways to do it
+	// (a console's VM).
+	Data any
+}
+
+// Label, Off and Run are the task's words, state and action now.
+func (t *Task) Label() string { return t.label() }
+func (t *Task) Off() bool     { return t.off() }
+func (t *Task) Run() {
+	if f := t.run(); f != nil && !t.off() {
+		f()
+	}
+}
+
+// Tip is the task's tooltip now; Target is its Data or its button's.
+func (t *Task) Tip() string { return t.tip() }
+func (t *Task) Target() any {
+	if t.Data == nil && t.Source != nil {
+		return t.Source.Data
+	}
+	return t.Data
 }
 
 func (t *Task) label() string {
@@ -342,18 +370,22 @@ type TaskList struct {
 	spots  []taskSpot
 }
 
+// All is every task in the column, in order.
+func (l *TaskList) All() []*Task {
+	var out []*Task
+	if l.Primary != nil {
+		out = append(out, l.Primary)
+	}
+	for _, g := range l.Groups {
+		out = append(out, g.Tasks...)
+	}
+	return append(out, l.Danger...)
+}
+
 // Labels are the words of every task in the column, in order.
 func (l *TaskList) Labels() []string {
 	var out []string
-	if l.Primary != nil {
-		out = append(out, l.Primary.label())
-	}
-	for _, g := range l.Groups {
-		for _, t := range g.Tasks {
-			out = append(out, t.label())
-		}
-	}
-	for _, t := range l.Danger {
+	for _, t := range l.All() {
 		out = append(out, t.label())
 	}
 	return out

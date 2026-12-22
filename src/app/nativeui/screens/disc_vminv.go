@@ -127,6 +127,19 @@ func newVmInv(s *VmPlatforms) *vmInv {
 			}
 		}
 	}
+	v.tree.OnContext = func(id string, at ui.Point) {
+		if n := v.byID[id]; n != nil && v.s.ctx != nil {
+			treeMenu(v.s.ctx, at, n.label, func() []rowAct {
+				var out []rowAct
+				for _, t := range v.tasks.All() {
+					if !t.Sel {
+						out = append(out, rowAct{label: t.Label(), tip: t.Tip(), off: t.Off(), target: t.Target(), run: t.Run})
+					}
+				}
+				return out
+			}, v.s.Consoles)
+		}
+	}
 	v.tree.OnToggle = func(id string) {
 		if n := v.byID[id]; n != nil && len(n.kids) > 0 {
 			v.opened[id] = !v.opened[id]
@@ -717,6 +730,8 @@ type vmAct struct {
 	// danger puts it under the Tasks' red actions.
 	order  int
 	danger bool
+	// data is the console's VM, for the right-click menu.
+	data any
 }
 
 func (v *vmInv) actions(ref vmRef, data any) []vmAct {
@@ -854,7 +869,7 @@ func (v *vmInv) renderTasks(ref vmRef, data any) {
 		}
 	}
 	task := func(a vmAct) *ui.Task {
-		return &ui.Task{Text: a.label, Tooltip: a.tip, Disabled: a.disabled, OnClick: a.fn}
+		return &ui.Task{Text: a.label, Tooltip: a.tip, Disabled: a.disabled, OnClick: a.fn, Sel: a.sel, Data: a.data}
 	}
 	var order []string
 	by := map[string][]*ui.Task{}

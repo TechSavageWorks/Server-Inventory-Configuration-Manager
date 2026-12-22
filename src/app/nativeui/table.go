@@ -209,6 +209,14 @@ func (t *Table) Event(x *Ctx, e *Event) bool {
 	case MouseDown:
 		if row := t.rowAt(e.Pos); row >= 0 {
 			t.Select(row)
+			if e.Button == ButtonRight {
+				var cells []string
+				for i := range t.Columns {
+					cells = append(cells, t.Cell(row, i))
+				}
+				OpenCopyRow(x, e.Pos, joinCells(cells))
+				return true
+			}
 			if e.Clicks == 2 && t.OnOpen != nil {
 				t.OnOpen(row)
 			}

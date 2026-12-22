@@ -53,6 +53,7 @@ type pagePane struct {
 	// room is the space the pane shares with its list (dpScroller's
 	// clientHeight and the list's width).
 	room   Size
+	short  bool // the window is under 700 px tall
 	right  bool
 	x      *Ctx
 	change func()
@@ -185,7 +186,9 @@ func (p *DetailsPane) heights() (max, def float64) {
 	} else {
 		def = math.Max(110, math.Min(340, math.Round(h*0.34)))
 	}
-	def = math.Max(def, p.BodyLeast)
+	if !p.page.short {
+		def = math.Max(def, p.BodyLeast)
+	}
 	return max, math.Min(max, def)
 }
 

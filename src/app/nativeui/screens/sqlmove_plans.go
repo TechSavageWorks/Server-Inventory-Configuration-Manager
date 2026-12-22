@@ -260,7 +260,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 			if x.e.Auth == "current" || x.e.Auth == "" {
 				continue
 			}
-			box.Children = append(box.Children, formField("Password for "+x.e.User+" on "+x.e.Server, ui.HBox(0, s.planPassField(p.ID, x.key), ui.Spacer())))
+			box.Children = append(box.Children, cardField("Password for "+x.e.User+" on "+x.e.Server, ui.HBox(0, s.planPassField(p.ID, x.key), ui.Spacer())))
 		}
 		box.Children = append(box.Children, ui.HBox(0, ui.SecondaryButton("Sign in", "", func() { s.signIn(p) }), ui.Spacer()))
 		nb := &NoteBox{Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
@@ -295,6 +295,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 		l = ui.NewList(s.columns(p.ID), nil)
 		l.RowH, l.Checks, l.Dense = 29, true, true
 		l.Empty = "This plan has no databases."
+		rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: l, pane: s.pane, ticked: func() int { return len(s.allChosen()) }}.attach()
 	}
 	l.Grow = 0
 	l.Columns = s.columns(p.ID)
@@ -751,7 +752,7 @@ func (s *SqlMove) openCut(planID, act string) {
 	kids = append(kids, formHelp(sqCutTexts[act]))
 	at := formInput("2026-12-22 6:00 PM", 240)
 	if act == "schedule" {
-		kids = append(kids, formField("At (this computer's time)", ui.HBox(0, at, ui.Spacer())))
+		kids = append(kids, cardField("At (this computer's time)", ui.HBox(0, at, ui.Spacer())))
 	}
 	what := "database"
 	if n != 1 {

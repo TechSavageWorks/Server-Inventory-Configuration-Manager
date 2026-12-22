@@ -100,6 +100,9 @@ func TestDirectoryAndExchange(t *testing.T) {
 		t.Fatalf("selected %q", d.list.Selected)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-directory-sources")
+	if got := menuFor(t, u, d.list, "ad1", ""); !strings.HasPrefix(got, "Read again|Open in Directory|") {
+		t.Fatalf("menu %s", got)
+	}
 
 	// The Directory side: the domain, its OUs and the domain page.
 	d.setTree(true, "ad1")
@@ -124,6 +127,11 @@ func TestDirectoryAndExchange(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-directory-tree")
+	tr.rowMenu("ou:ou=staff,dc=corp,dc=example,dc=com", ui.Point{X: 200, Y: 300})
+	if _, got := openedMenu(t, u); !strings.Contains(got, "Expand|-|Copy name|Copy distinguished name|-|Open Active Directory Users and Computers") {
+		t.Fatalf("tree menu %s", got)
+	}
+	u.Overlays()[0].Dismiss()
 
 	// Open Staff: its users and group arrive by browse.
 	tr.toggle(tr.rowNode["ou:ou=staff,dc=corp,dc=example,dc=com"])

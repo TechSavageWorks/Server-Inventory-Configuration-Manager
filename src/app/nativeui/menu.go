@@ -22,6 +22,12 @@ type MenuItem struct {
 	Sub    string
 	Title  bool
 	Action func()
+	// Strong is the row's own fix in a right-click menu (.ctx-strong), and
+	// Tip its tooltip: why it is off, or what it does.
+	Strong bool
+	Tip    string
+	// Ticked marks an action of the ticked rows in a row's menu.
+	Ticked bool
 }
 
 // menuItemH is an item's row height.
@@ -51,6 +57,10 @@ type Menu struct {
 	atPointer   bool // Position inside the window at the pointer or keyboard anchor.
 	choiceWidth float64
 	choices     []menuChoiceRow
+	row         bool // a row's right-click menu (.ctx-menu), sized by --fz and --sp.
+	fz, sp      float64
+	chosen      *MenuItem
+	overlay     *Overlay
 }
 
 // Wrapped text for a fixed-width document choice. Measure and input hit-testing
@@ -66,6 +76,9 @@ const menuRowH = 30
 const menuHeaderH = 22
 
 func (m *Menu) inset() float64 {
+	if m.row {
+		return 1 + 5*m.sp
+	}
 	if m.choiceWidth > 0 {
 		return 6
 	}
@@ -78,6 +91,15 @@ func (m *Menu) inset() float64 {
 func (m *Menu) rowHeight(i int, it MenuItem) float64 {
 	if i < len(m.choices) {
 		return m.choices[i].height
+	}
+	if m.row {
+		switch {
+		case it.Divider:
+			return 1 + 8*m.sp
+		case it.Header:
+			return math.Max(10.5, 11*m.fz)*1.33 + 8*m.sp
+		}
+		return math.Max(16, m.rowText(WeightNormal).Size*1.33) + 12*m.sp
 	}
 	if m.console {
 		switch {
@@ -93,6 +115,9 @@ func (m *Menu) rowHeight(i int, it MenuItem) float64 {
 }
 
 func (m *Menu) Measure(x *Ctx, available Size) Size {
+	if m.row {
+		return m.measureRow(x)
+	}
 	if m.choiceWidth > 0 {
 		width := math.Min(m.choiceWidth, math.Max(1, available.W-16))
 		textWidth := math.Max(1, width-2*m.inset()-16)
@@ -188,6 +213,10 @@ func (m *Menu) rows() []Rect {
 }
 
 func (m *Menu) Paint(x *Ctx, c Canvas) {
+	if m.row {
+		m.paintRow(x, c)
+		return
+	}
 	t := x.Theme
 	r := m.Bounds
 	BoxShadow(c, r, 9, 8, 24, Color{16, 24, 40, 36}) // 0 8px 24px rgba(16,24,40,.14)
@@ -311,6 +340,7 @@ func (m *Menu) choose(i int) {
 	if i < 0 || i >= len(m.Items) || m.Items[i].Disabled || m.Items[i].Divider || m.Items[i].Header || m.Items[i].Title {
 		return
 	}
+	m.chosen = &m.Items[i]
 	if m.onClose != nil {
 		m.onClose()
 	}
@@ -392,7 +422,7 @@ func openMenu(x *Ctx, anchor Rect, m *Menu) {
 	var o *Overlay
 	o = &Overlay{Widget: m}
 	close := func() { x.UI.CloseOverlay(o) }
-	m.onClose = close
+	m.onClose, m.overlay = close, o
 	o.Dismiss = close
 	o.Place = func(x *Ctx, win Rect) Rect {
 		if m.console && win.W <= 700 {

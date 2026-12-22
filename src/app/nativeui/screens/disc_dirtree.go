@@ -190,6 +190,7 @@ func newDxTree(d *Directory) *dxTree {
 			t.toggle(n)
 		}
 	}
+	t.tree.OnContext = t.rowMenu
 	t.tree.OnMore = func(id string) {
 		key := strings.TrimPrefix(id, "more:")
 		lim := t.more[key]
@@ -706,6 +707,116 @@ func (t *dxTree) selectNode(id string, push bool) {
 	t.sel = id
 	t.draw()
 	t.tree.Reveal(id)
+}
+
+// rowMenu is ctxDxRow: actions fitted to the kind of object. Changes go
+// through the page's own buttons; the rest only read, copy or open Windows'
+// own console.
+func (t *dxTree) rowMenu(id string, at ui.Point) {
+	n, x := t.rowNode[id], t.d.ctx
+	if n == nil || x == nil {
+		return
+	}
+	copyItem := func(label, text, what string) ui.MenuItem {
+		return ui.MenuItem{Text: label, Icon: "copy", Action: func() { ui.CopyNotice(x, text, what) }}
+	}
+	if n.kind == "note" {
+		ui.OpenRowMenu(x, at, []ui.MenuItem{copyItem("Copy text", n.label, "Text")}, nil)
+		return
+	}
+	find := func() []rowAct {
+		var out []rowAct
+		widgetActs(t.acts, func(a rowAct) { out = append(out, a) })
+		return out
+	}
+	var items []ui.MenuItem
+	for _, a := range find() {
+		items = append(items, actItem(x, a, find))
+	}
+	add := func(label string, fn func()) { items = append(items, ui.MenuItem{Text: label, Action: fn}) }
+	if n.kids != nil && (n.lazy != "" || len(n.kids()) > 0) {
+		word := "Expand"
+		if t.opened[n.id] {
+			word = "Collapse"
+		}
+		add(word, func() { t.toggle(n) })
+	}
+	tab := func(id, label string) {
+		add(label, func() {
+			if n.page != nil {
+				t.tab[n.page().kind] = id
+			}
+			t.drawPage()
+			t.d.relayout()
+		})
+	}
+	person := n.kind == "user" || n.kind == "computer"
+	if n.kind == "group" {
+		tab("members", "Show members")
+	}
+	if person || n.kind == "group" {
+		tab("memberof", "Show member of")
+	}
+	if person {
+		add("Show in Active Directory Users and Computers", func() { t.console("aduc") })
+	}
+	items = append(items, ui.MenuItem{Divider: true}, copyItem("Copy name", n.label, "Name"))
+	if n.dn != "" {
+		items = append(items, copyItem("Copy distinguished name", n.dn, "Distinguished name"))
+	}
+	if acct := n.item.s("account"); acct != "" {
+		full := acct
+		if res := t.result(); res != nil && res.AD != nil && res.AD.NetBIOS != "" {
+			full = res.AD.NetBIOS + `\` + acct
+		}
+		items = append(items, copyItem("Copy sign-in name ("+acct+")", full, "Sign-in name"))
+	}
+	if upn := n.item.s("upn"); upn != "" {
+		items = append(items, copyItem("Copy user principal name", upn, "User principal name"))
+	}
+	if strings.HasPrefix(n.id, "gpo:") || strings.HasPrefix(n.id, "gplink:") {
+		gid := strings.TrimPrefix(n.id, "gpo:")
+		gid = gid[strings.LastIndex(gid, "|")+1:]
+		items = append(items, copyItem("Copy policy ID", gid, "Policy ID"))
+	}
+	if r := t.row(); r != nil && r.Kind == "ad" {
+		items = append(items, ui.MenuItem{Divider: true})
+		add("Open Active Directory Users and Computers", func() { t.console("aduc") })
+		if n.kind == "gpo" || dxGPRE.MatchString(n.id) {
+			add("Open Group Policy Management", func() { t.console("gpmc") })
+		}
+		switch n.kind {
+		case "site", "sitelink", "subnet":
+			add("Open Active Directory Sites and Services", func() { t.console("sites") })
+		case "zone":
+			add("Open DNS Manager", func() { t.console("dns") })
+		}
+	}
+	ui.OpenRowMenu(x, at, items, nil)
+}
+
+var dxGPRE = regexp.MustCompile(`^(gpo|gplink|gpou|gpsite):`)
+
+// console is dxConsole: opens one of Windows' own directory consoles.
+func (t *dxTree) console(tool string) {
+	x := t.d.ctx
+	t.d.post(map[string]any{"action": "console", "id": t.src, "fix": tool}, func(err error, raw json.RawMessage) {
+		if x.UI == nil || x.UI.Notice == nil {
+			return
+		}
+		if err != nil {
+			x.UI.Notice(err.Error(), true)
+			return
+		}
+		var out struct {
+			Opened string `json:"opened"`
+		}
+		_ = json.Unmarshal(raw, &out)
+		if out.Opened == "" {
+			out.Opened = "The console"
+		}
+		x.UI.Notice(out.Opened+" is opening.", false)
+	})
 }
 
 // goTo is dxGo: follows a link on a page, switching view, opening the
