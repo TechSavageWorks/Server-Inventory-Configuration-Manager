@@ -8,7 +8,7 @@
 
 [Release checks and limits](docs/VALIDATION.md#3645-published-verification) cover 18 public downloads, both feed addresses and all 46 Windows upgrade and rollback checks from each of 3.6.43 and 3.6.44. [Read the upgrade instructions](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before pairing again or retiring the source server.
 
-The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) stopped at the VM console. [The documentation follow-up](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1276) updates the demo's console stream and report loader, refreshes all 57 screenshots from the released interface and keeps the tour's numbered lines separate on narrow screens. No Windows build is needed for these documentation changes.
+The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) stopped at the VM console. [#1277](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1277) fixed the console stream in the demo. [#1276](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1276) keeps that change, repairs the sample report, refreshes the 57 screenshots from the released 3.6.45 interface and separates the tour's numbered lines on narrow screens. After the next signed release is verified, refresh the screenshots for that version under rule 81. These documentation changes need no Windows build.
 
 ## Update size limit 128 MiB · 3.6.44 published (2026-12-22)
 
