@@ -204,7 +204,8 @@ func TestBulkPane(t *testing.T) {
 	j.list.Checked = map[string]bool{"job:a1:DC01": true, "job:a3:FS01": true}
 	j.list.OnChecked()
 	g := j.tasks.Groups
-	if len(g) != 1 || len(g[0].Tasks) != len(bulkActs) {
+	// The bulk actions, then Add to plan… (asPlanButton).
+	if len(g) != 1 || len(g[0].Tasks) != len(bulkActs)+1 || g[0].Tasks[len(bulkActs)].Text != "Add to plan…" {
 		t.Fatalf("groups %+v", g)
 	}
 	var syncT *ui.Task

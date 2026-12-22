@@ -114,6 +114,9 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 			}
 		})
 		s.after = t.f.contentEntered
+		if a.ID == AreaMigration {
+			s.Tooltip = "Start and watch every migration and replication, and build hosts and domain controllers"
+		}
 		s.Layout(x, ui.Rect{X: tx, Y: r.Y + 10, W: widths[i], H: 22})
 		kids = append(kids, s)
 		tx += widths[i] + 4
@@ -180,6 +183,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 			c.FillRoundRect(ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 9.5, W: 7, H: 7}, 3.5, dot)
 			c.Text(fixFont, fg, s.Bounds.X+24, textY(c, fixFont, s.Bounds), fixesLabel(t.f.State.Fixes))
 		}, t.f.Do.OpenFixes)
+		fixes.Tooltip = "Servers that need you, with the fix for each"
 		fixes.Layout(x, ui.Rect{X: rx, Y: r.Y + 7, W: w, H: 26})
 		kids = append(kids, fixes)
 	}
@@ -191,7 +195,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 		ui.DrawIcon(c, ui.Icons["cmdPalette"], ui.Rect{X: s.Bounds.X + 8, Y: s.Bounds.Y + 6, W: 16, H: 16}, x.Theme.Ink2, 1.4)
 	}, t.f.Do.OpenSearch)
-	search.Tooltip = "Search (Ctrl+K)"
+	search.Tooltip = "Jump to any server, VM, plan, report, tool, or action (Ctrl+K)"
 	search.Layout(x, ui.Rect{X: rx, Y: r.Y + 6, W: 32, H: 28})
 	kids = append(kids, search)
 
@@ -397,6 +401,7 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 			c.FillRoundRect(ui.Rect{X: sp.Bounds.X + 9, Y: sp.Bounds.Y + 7.5, W: 5, H: 5}, 2.5, dot)
 			c.Text(af, x.Theme.Ink2, sp.Bounds.X+20, textY(c, af, sp.Bounds), s.f.State.Activity+"  ▾")
 		}, s.f.Do.OpenActivity)
+		act.Tooltip = "Active collections, copies, syncs, restores, and cutovers"
 		act.Layout(x, ui.Rect{X: px, Y: r.Y + 3, W: w, H: 20})
 		s.act = act.Bounds
 		s.Children = append(s.Children, act)

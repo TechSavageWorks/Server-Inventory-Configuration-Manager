@@ -2,6 +2,7 @@ package screens
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -158,6 +159,26 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 	}
 	if tb := j.testCheckBox(p, v); tb != nil {
 		out = append(out, tb)
+	}
+	// mpVerifyBox and mpSeedBox: a running check or restored copy shows its
+	// progress in the row and can be stopped here; a restored copy's result
+	// stays below.
+	if f := v.Verify; f != nil && f.Running {
+		st := ui.NewLinkButton("Stop verifying", func() { j.planPost(map[string]any{"action": "stopVerify", "id": plan, "vmIds": []string{id}}) })
+		out = append(out, mpRow(mpNote(fmt.Sprintf("Verifying the copy: %d%%", f.Percent), ui.ToneText), st))
+	}
+	if sd := v.Seed; sd != nil {
+		if sd.Running {
+			st := ui.NewLinkButton("Stop", func() { j.planPost(map[string]any{"action": "stopSeed", "id": plan, "vmIds": []string{id}}) })
+			st.Tooltip = "Stops; the disk it was on is put back as it was"
+			out = append(out, mpRow(mpNote(fmt.Sprintf("Restored copy: %d%%", sd.Percent), ui.ToneText), st))
+		} else if sd.Summary != "" {
+			tone := ui.ToneWarn
+			if sd.Passed {
+				tone = ui.ToneMuted
+			}
+			out = append(out, mpNote(sd.Summary, tone))
+		}
 	}
 	if v.Error != "" {
 		var acts []ui.Widget

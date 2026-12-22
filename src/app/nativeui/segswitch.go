@@ -15,9 +15,11 @@ type SegSwitch struct {
 	// radio), with OffTip as their tooltip.
 	Off    map[int]bool
 	OffTip string
-	rects  []Rect
-	hover  int
-	press  int
+	// Tips are each item's own tooltip (the page's title per button).
+	Tips  []string
+	rects []Rect
+	hover int
+	press int
 }
 
 // NewSegSwitch makes a switch with the first item active.
@@ -118,6 +120,9 @@ func (s *SegSwitch) Event(x *Ctx, e *Event) bool {
 		if h := s.at(e.Pos); h != s.hover {
 			s.hover = h
 			s.Tooltip = ""
+			if h >= 0 && h < len(s.Tips) {
+				s.Tooltip = s.Tips[h]
+			}
 			if s.Off[h] {
 				s.Tooltip = s.OffTip
 			}

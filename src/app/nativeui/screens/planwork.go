@@ -71,6 +71,8 @@ type PlanVMMore struct {
 		SecondsLeft    int64  `json:"secondsLeft"`
 	} `json:"verify"`
 	Seed *struct {
+		Passed         bool   `json:"passed"`
+		Summary        string `json:"summary"`
 		Running        bool   `json:"running"`
 		Phase          string `json:"phase"`
 		Disk           int    `json:"disk"`

@@ -104,6 +104,8 @@ type JobsState struct {
 		Plans []struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
+			// Kind is replication or migration (asPlanOpen).
+			Kind string `json:"kind"`
 		} `json:"plans"`
 	} `json:"summary"`
 }
