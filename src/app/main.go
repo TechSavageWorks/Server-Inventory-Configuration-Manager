@@ -2617,7 +2617,11 @@ func (a *application) stopServer() {
 		a.closing = true
 		a.mu.Unlock()
 		resumed := make(chan struct{})
-		go func() { defer close(resumed); a.replResumeHeldOnClose() }()
+		if driveOnly {
+			close(resumed)
+		} else {
+			go func() { defer close(resumed); a.replResumeHeldOnClose() }()
+		}
 		// A native close can bypass the page's Close button. Keep the
 		// reservation, verification and log alive until the write finishes.
 		a.growUI.stopAndWait()
