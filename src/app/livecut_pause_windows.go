@@ -38,7 +38,7 @@ func vsMissing(err error) bool {
 // fixed says its security was put right (rule 301).
 func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, err error) {
 	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
-	s, si, err := vsOpenSecurity(from, false)
+	s, si, err := vsOpenItem(source, rel, false, vsShareRW)
 	if err != nil {
 		if vsMissing(err) {
 			return false, false, "vanished", fmt.Errorf("read original %s: %w", from, err)
@@ -46,7 +46,7 @@ func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, er
 		return false, false, "read", fmt.Errorf("read original %s: %w", from, err)
 	}
 	defer windows.CloseHandle(s)
-	d, di, err := vsOpenSecurity(to, true)
+	d, di, err := vsOpenItem(p.Dest, rel, true, vsShareRW)
 	if err != nil {
 		if vsMissing(err) {
 			return false, false, "new", fmt.Errorf("open copy %s: %w", to, err)
@@ -418,7 +418,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		if plan == nil {
 			return &userMsg{Say: "The drive plan of this job is not on this computer any more.", Do: "Roll back, or restore the plan."}
 		}
-		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, view.FinalVerify); err != nil {
+		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, false, view.FinalVerify); err != nil {
 			return &userMsg{Say: err.Error()}
 		}
 		return nil
@@ -484,6 +484,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 			return nil, &userMsg{Say: "The old server's agent did not roll back, so its services may still be stopped.", Do: "Check the old server and try again.", Details: err.Error()}
 		}
 		a.livecut.rolledBack(req.Agent, req.Job, time.Now())
+		a.vsEndFinal(req.Job)
 	}
 	return map[string]any{"ok": true, "cutover": a.livecut.View()}, nil
 }

@@ -23,6 +23,7 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	for id := range a.lcCuttingAgents() {
 		vsBusy[id] = true
 	}
+	a.replKeepHolds(console, rows)
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
@@ -41,16 +42,33 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	// An update asked for by hand while a round copied runs first, with
 	// the account given then (or directly over TLS when supported), once
 	// the agent no longer copies.
-	if id, ok := replDeferredReady(rows, a.repl.update.Waiting); ok {
+	// A drive copy that reads through the agent, or a live cutover, keeps it
+	// busy too.
+	free := []replAgentRow{}
+	for _, r := range rows {
+		if vsBusy[r.ID] {
+			r.Live.Reachable = false
+		}
+		free = append(free, r)
+	}
+	if id, ok := replDeferredReady(free, a.repl.update.Waiting); ok {
 		wait := a.repl.update.Waiting[id]
 		delete(a.repl.update.Waiting, id)
 		a.repl.serial++
 		a.mu.Unlock()
+		started := false
 		if wait.DirectUpdate {
-			a.replRunDirectUpdate(console, id, wait.Host, "the round ended, so the update you asked for runs now directly over its paired TLS connection")
-			return
+			started = a.replRunDirectUpdateAsked(console, id, wait.Host, "the round ended, so the update you asked for runs now directly over its paired TLS connection", wait.At)
+		} else {
+			started = a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "", "the round ended, so the update you asked for runs now")
 		}
-		a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "", "the round ended, so the update you asked for runs now")
+		if !started {
+			// Another push or an update of this application came first: the
+			// request waits for the next turn instead of being lost.
+			a.mu.Lock()
+			a.replQueueUpdateLocked(id, wait)
+			a.mu.Unlock()
+		}
 		return
 	}
 	// An agent that refuses this console's key is paired again by itself
@@ -181,15 +199,21 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 
 // replRunDirectUpdate updates one paired agent over its pinned TLS channel in
 // the background without WinRM or a Windows password.
-func (a *application) replRunDirectUpdate(console *replConsole, id, host, why string) {
+func (a *application) replRunDirectUpdate(console *replConsole, id, host, why string) bool {
+	return a.replRunDirectUpdateAsked(console, id, host, why, time.Time{})
+}
+
+// replRunDirectUpdateAsked reports whether the update started. asked is when
+// it was first asked for, kept when the agent turns out to be copying.
+func (a *application) replRunDirectUpdateAsked(console *replConsole, id, host, why string, asked time.Time) bool {
 	if !a.beginCriticalOperation() {
-		return
+		return false
 	}
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
 		a.endCriticalOperation()
-		return
+		return false
 	}
 	if a.repl.update.Errors == nil {
 		a.repl.update.Errors = map[string]string{}
@@ -206,17 +230,22 @@ func (a *application) replRunDirectUpdate(console *replConsole, id, host, why st
 		err := a.replDirectUpdateOne(ctx, console, id, host, a.replLog)
 		a.mu.Lock()
 		a.repl.pushing, a.repl.cancel, a.repl.update.Running = false, nil, ""
-		if err != nil {
+		if replUpdateIsBusy(err) {
+			a.replQueueUpdateLocked(id, replDeferredUpdate{Host: host, Port: replAgentPort, DirectUpdate: true, At: asked, Retry: time.Now().Add(replBusyRetry)})
+		} else if err != nil {
 			a.repl.update.Errors[id] = err.Error()
 		} else {
 			delete(a.repl.update.Errors, id)
 		}
 		a.repl.serial++
 		a.mu.Unlock()
-		if err != nil {
+		if replUpdateIsBusy(err) {
+			a.replLog(replUpdateBusyLog(host, err))
+		} else if err != nil {
 			a.replLog(fmt.Sprintf("%s: the agent was not updated: %v.", host, err))
 		}
 	}()
+	return true
 }
 
 // replRunUpdate pushes this console's version to one agent in the
@@ -233,15 +262,15 @@ func (a *application) replRunPush(mode, id, host, user, password string, port in
 	a.replRunPushOpt(mode, id, host, user, password, port, false, false, "", "", why)
 }
 
-func (a *application) replRunPushOpt(mode, id, host, user, password string, port int, remember, typed bool, agentComputer, remKey, why string) {
+func (a *application) replRunPushOpt(mode, id, host, user, password string, port int, remember, typed bool, agentComputer, remKey, why string) bool {
 	if !a.beginCriticalOperation() {
-		return
+		return false
 	}
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
 		a.endCriticalOperation()
-		return
+		return false
 	}
 	if a.repl.update.Errors == nil {
 		a.repl.update.Errors = map[string]string{}
@@ -314,4 +343,47 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 			a.replLog(fmt.Sprintf("%s: the agent is updated to %s.", host, appVersion))
 		}
 	}()
+	return true
+}
+
+// replKeepHolds looks after the jobs paused for an agent update (rule 375):
+// it resumes those no update waits for any more, also after the console was
+// closed in the middle, and holds the idle jobs of an agent on which some job
+// is always copying, so the update gets its turn.
+func (a *application) replKeepHolds(console *replConsole, rows []replAgentRow) {
+	holds := a.replHolds()
+	if !holds.mu.TryLock() {
+		return // an update is using them
+	}
+	defer holds.mu.Unlock()
+	a.mu.Lock()
+	waiting := map[string]time.Time{}
+	for id, wait := range a.repl.update.Waiting {
+		waiting[id] = wait.At
+	}
+	busy := a.repl.pushing || a.closing
+	a.mu.Unlock()
+	if busy {
+		return
+	}
+	for _, row := range rows {
+		asked, waits := waiting[row.ID]
+		if !row.Live.Reachable || !waits && len(holds.Jobs[row.ID]) == 0 {
+			continue
+		}
+		client, err := console.Client(row.ID)
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		if waits && replUpdateDrain(row, asked, time.Now()) {
+			a.replLog(replAgentHost(row.Address) + ": its jobs take turns copying, so those between rounds wait until the agent is updated.")
+			if err = holds.hold(ctx, client, row.ID, row.Live.Jobs, time.Now()); err != nil {
+				a.replLog(replAgentHost(row.Address) + ": " + err.Error())
+			}
+		} else if !waits || replUpdateCutoverNear(row.Live.Jobs, time.Now()) != "" {
+			_ = holds.release(ctx, client, row.ID)
+		}
+		cancel()
+	}
 }
