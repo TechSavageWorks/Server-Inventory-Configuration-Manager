@@ -44,7 +44,10 @@ func (r *Replicate) rpSeedOf(j RpJob) *RpSeed {
 
 // rpSeedAllowed is rpSeedAllowed: why the job cannot start from a
 // restored copy, or "".
-func (r *Replicate) rpSeedAllowed(j RpJob) string {
+func (r *Replicate) rpSeedAllowed(j RpJob) string { return rpSeedWhy(r.state, j) }
+
+// rpSeedWhy is rpSeedAllowed against a read of /api/repl/state.
+func rpSeedWhy(st *RpFull, j RpJob) string {
 	switch {
 	case j.Status.State == "cut-over" || j.Status.State == "cutting-over":
 		return "The job is cut over"
@@ -53,9 +56,9 @@ func (r *Replicate) rpSeedAllowed(j RpJob) string {
 	case !rpIsLocalAddress(rpHostOnly(j.Spec.Receiver.Address)):
 		return "This job sends to another computer; start it from a restored copy on that computer"
 	}
-	if r.state != nil && len(r.state.Seed) > 0 {
+	if st != nil && len(st.Seed) > 0 {
 		var t RpSeed
-		if json.Unmarshal(r.state.Seed, &t) == nil && t.State == "running" {
+		if json.Unmarshal(st.Seed, &t) == nil && t.State == "running" {
 			return "A restored copy is being taken in now"
 		}
 	}

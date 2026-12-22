@@ -21,7 +21,9 @@ type rpAdd struct {
 	r     *Replicate
 	d     *ui.Drawer
 	close func()
-	role  string
+	// onClosed runs once the drawer has closed.
+	onClosed func()
+	role     string
 
 	roles   *ui.ChoiceGrid
 	srcPane *ui.Box
@@ -261,6 +263,9 @@ func (a *rpAdd) build() {
 		a.close = nil
 		if r.add == a {
 			r.add = nil
+		}
+		if a.onClosed != nil {
+			a.onClosed()
 		}
 	}
 	a.syncPlatform()

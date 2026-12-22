@@ -41,6 +41,14 @@ type PlanVM struct {
 	CopyFolder string `json:"copyFolder"`
 	CutOver    string `json:"cutOver"`
 	Live       any    `json:"live"`
+	// Seed and Verify are a restored copy being taken in and a running
+	// check (nwReplicaSeeds leaves such VMs out).
+	Seed *struct {
+		Running bool `json:"running"`
+	} `json:"seed"`
+	Verify *struct {
+		Running bool `json:"running"`
+	} `json:"verify"`
 }
 
 // PlanRollback is mbRollback, the part the screens read.

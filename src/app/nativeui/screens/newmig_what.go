@@ -74,8 +74,11 @@ func (m *NewMigration) renderWhat() {
 			m.NewFolderJob()
 			return
 		}
-		m.errText = "Replication setup is still being moved to the native window."
-		m.renderNav()
+		mode := "live"
+		if i == 2 {
+			mode = "seed"
+		}
+		m.openReplica(mode)
 	}
 	m.add(rep)
 

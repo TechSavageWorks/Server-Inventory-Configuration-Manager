@@ -78,12 +78,15 @@ type rpEditor struct {
 	recvStart           *ui.Button
 	recvStartNote       *ui.Label
 	targetSel           *ui.Select
-	fields              *RecvFields
-	finder              *ReceiverFinder
-	recvCheck           *ui.Button
-	recvNote            *ui.Label
-	receiver            *rpRecvInfo
-	recvFailed          bool
+	// onClosed runs once the editor has closed (New migration's
+	// Configure job goes back when nothing was saved).
+	onClosed   func()
+	fields     *RecvFields
+	finder     *ReceiverFinder
+	recvCheck  *ui.Button
+	recvNote   *ui.Label
+	receiver   *rpRecvInfo
+	recvFailed bool
 
 	// Disks.
 	disks      []RpSrcDisk
@@ -411,6 +414,9 @@ func (e *rpEditor) build(a RpAgentRow) {
 		e.recvPass.SetValue("")
 		if r.editor == e {
 			r.editor = nil
+		}
+		if e.onClosed != nil {
+			e.onClosed()
 		}
 	}
 	cancel.OnClick = func() {

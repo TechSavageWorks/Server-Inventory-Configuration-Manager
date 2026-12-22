@@ -228,6 +228,13 @@ type NewMigration struct {
 	// folders with its New job wizard open, back here when it closes
 	// without saving.
 	NewFolderJob func()
+	// Set up replication's Full Windows server and Start from a restored
+	// copy (nwReplicaServers, nwReplicaSeeds) open these in Replicate
+	// servers: the job editor for a source and target ("_local" for this
+	// computer), Add source…/Add target…, and a job's restored copy.
+	NewServerJob  func(st *RpFull, agent, target string, done func(saved bool))
+	AddReplServer func(st *RpFull, role string, done func())
+	SeedJob       func(st *RpFull, agent, job string)
 	// OpenJobs is asOpenFor: Jobs with the plan searched and key picked.
 	OpenJobs func(plan, planName, key string)
 	Now      func() time.Time
@@ -252,12 +259,14 @@ type NewMigration struct {
 	net            map[string]*nwNet
 	filled         string
 	// pendingVMs are StartWithVMs' ids waiting for the inventory read.
-	pendingVMs []string
-	opts       nwOpts
-	sizes      map[string]*VMSize
-	cx         *Cx
-	invVMs     []InvVM
-	planRaw    map[string]any
+	pendingVMs  []string
+	opts        nwOpts
+	sizes       map[string]*VMSize
+	cx          *Cx
+	invVMs      []InvVM
+	planRaw     map[string]any
+	replicaKeep nwReplicaKeep
+	lastReplica *nwReplica
 	// rollingRep is vmRolling: the server's check of each rolling stage.
 	rollingRep   jv
 	startMode    string

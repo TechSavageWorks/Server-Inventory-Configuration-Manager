@@ -222,6 +222,41 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		gf.PresetNewVM(vm, host)
 	}
+	// Set up replication's Full Windows server and Start from a restored
+	// copy open Replicate servers' editor, Add and restored-copy drawers;
+	// leaving them unsaved comes back to New migration (nwReplicaOpen).
+	toReplicate := func() {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "replicate"
+		show()
+	}
+	backToWizard := func() bool {
+		if st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "replicate" {
+			st.Tool[shell.AreaMigration] = "wizard"
+			show()
+			return true
+		}
+		return false
+	}
+	wizard.NewServerJob = func(rs *screens.RpFull, agent, target string, _ func(bool)) {
+		toReplicate()
+		rep.NewJobFor(wizard.Ctx(), rs, agent, target, func(saved bool) {
+			if !saved {
+				backToWizard()
+			}
+		})
+	}
+	wizard.AddReplServer = func(rs *screens.RpFull, role string, done func()) {
+		toReplicate()
+		rep.OpenAddFor(wizard.Ctx(), rs, role, func() {
+			if backToWizard() && done != nil {
+				done()
+			}
+		})
+	}
+	wizard.SeedJob = func(rs *screens.RpFull, agent, job string) {
+		toReplicate()
+		rep.OpenSeedFor(wizard.Ctx(), rs, agent, job)
+	}
 	wizard.NewFolderJob = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "files"
 		show()
