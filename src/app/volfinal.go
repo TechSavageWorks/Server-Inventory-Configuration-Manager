@@ -126,6 +126,11 @@ func vsCompareFirst(p vsPair, mark vsCursor, links bool) bool {
 	return !ok || p.FinalFrom.ID != mark.ID
 }
 
+// vsNoJournalText says what an unreadable change journal means for a cutover.
+func vsNoJournalText(p vsPair) string {
+	return "The change journal of " + strings.ToUpper(p.Letter) + ": on the old server cannot be read, so the final copy compares every file while its services are stopped. Windows says: " + strings.TrimSuffix(p.NoJournal, ".") + "."
+}
+
 // vsVerifyText says in plain words what a choice does.
 func vsVerifyText(mode string) string {
 	switch vsVerifyMode(mode) {

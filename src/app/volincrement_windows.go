@@ -348,7 +348,11 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 			why = err.Error()
 		}
 		a.vsLog("Data drives: %s: journal unavailable, comparing all files (%s).", p.Letter, why)
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoJournal = why })
 		return vsCursor{}, false
+	}
+	if p.NoJournal != "" {
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoJournal = "" })
 	}
 	mark := reply.Cursor
 	mark.Checked, mark.Scope = now, scope
