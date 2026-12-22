@@ -113,14 +113,14 @@ window.TOUR_STEPS = [
   "id": "restore",
   "group": "Move servers and data",
   "title": "Restore & move roles",
-  "where": "Migrations → Restore & move roles",
+  "where": "Build & Move → Restore & move roles",
   "runs": "the server receiving the configuration",
   "lede": "Put roles, IIS sites, website files, certificates, local accounts, shares, DNS, DHCP and other settings back from a package, onto the same or a new server, or move a running server's roles live. You choose what moves: nothing is ticked for you.",
   "shots": [
    {
     "name": "restore-package",
     "label": "From a package",
-    "screen": "Migrations → Restore & move roles",
+    "screen": "Build & Move → Restore & move roles",
     "pins": [
      [
       "#restoreWhat",
@@ -152,7 +152,7 @@ window.TOUR_STEPS = [
    {
     "name": "restore-live",
     "label": "Move a server live",
-    "screen": "Migrations → Restore & move roles",
+    "screen": "Build & Move → Restore & move roles",
     "pins": [
      [
       "#rlOld",
@@ -165,7 +165,7 @@ window.TOUR_STEPS = [
       "Lists what the old server has in each category. It only reads."
      ],
      [
-      "#restoreCats",
+      "#restoreCats .restore-cat-name@@IIS sites",
       "Pick what moves",
       "Roles and features, IIS, website folders, certificates, accounts, shares, DNS and DHCP, item by item. Picking a website folder picks IIS with it."
      ],
@@ -204,7 +204,7 @@ window.TOUR_STEPS = [
      [
       "#vmInvTree",
       "Inventory tree",
-      "Hosts and clusters, VMs, storage and networking views. Coloured dots show each VM's readiness."
+      "Hosts and clusters, VMs, storage and networking views. Colored dots show each VM's readiness."
      ],
      [
       "#vmObjTabs",
@@ -446,14 +446,14 @@ window.TOUR_STEPS = [
   "id": "wizard",
   "group": "Plan and migrate",
   "title": "New migration",
-  "where": "Migrations → + New migration",
+  "where": "Build & Move → + New migration",
   "runs": "the Hyper-V host, or an admin computer connected to it",
   "lede": "Choose a full Windows server, folders or a restored copy to open the matching setup. For a migration plan, select the workload, destination and timing, then review the settings before starting.",
   "shots": [
    {
     "name": "new-migration",
     "label": "What",
-    "screen": "Migrations → + New migration",
+    "screen": "Build & Move → + New migration",
     "pins": [
      [
       "#nwStepper",
@@ -490,7 +490,7 @@ window.TOUR_STEPS = [
    {
     "name": "new-migration-how",
     "label": "How",
-    "screen": "Migrations → + New migration",
+    "screen": "Build & Move → + New migration",
     "pins": [
      [
       "#nwStepper",
@@ -500,8 +500,20 @@ window.TOUR_STEPS = [
      [
       "[data-nw-method]",
       "Ways that fit",
-      "Only the ways that move these VMs to this target are listed. Migration plans is recommended and runs start to finish here; every other way also ends in a plan in Plans."
+      "Only the ways that move these VMs to this target are listed. Migration plans is recommended and runs start to finish here; the others end in Jobs. Other ways opens the rest."
      ],
+     [
+      "#nwNext",
+      "Next",
+      "When sets the waves, how often the VMs sync and a cutover time."
+     ]
+    ]
+   },
+   {
+    "name": "new-migration-options",
+    "label": "Options",
+    "screen": "Build & Move → + New migration",
+    "pins": [
      [
       "#nwMarkSource",
       "Options for that way",
@@ -522,7 +534,7 @@ window.TOUR_STEPS = [
    {
     "name": "new-migration-review",
     "label": "Review",
-    "screen": "Migrations → + New migration",
+    "screen": "Build & Move → + New migration",
     "pins": [
      [
       "#nwStep h3, #nwStep h2",
@@ -535,7 +547,7 @@ window.TOUR_STEPS = [
       "Errors block Start. Verify any item marked Not checked. Recheck refreshes the plan. Save checklist includes all results, even when you hide passed checks."
      ],
      [
-      "#pfNwPanel",
+      "#nwStep summary@@Optional: check domain controllers",
       "SQL Server and domain controller checks",
       "Optional and read only: dcdiag, repadmin and SELECT queries over WinRM."
      ],
@@ -555,21 +567,21 @@ window.TOUR_STEPS = [
   "guard": [
    "Review shows what to fix, what needs verification and what passed. Recheck clears the start confirmation.",
    "VMware VMs with a virtual TPM need VDDK or \"copy at cutover\"; the wizard decides per VM and one plan mixes both.",
-   "Every source and target goes through What, Where, How, When and Review and ends in a plan in Plans."
+   "Every source and target goes through What, Where, How, When and Review and ends in Jobs."
   ]
  },
  {
   "id": "wizard-status",
   "group": "Plan and migrate",
   "title": "Watching a migration",
-  "where": "Migrations → + New migration",
+  "where": "Build & Move → + New migration",
   "runs": "the Hyper-V host",
   "lede": "After Start the same screen shows the migration live: tiles, waves, seeding progress, test and cutover.",
   "shots": [
    {
     "name": "new-migration-status",
     "label": "Status",
-    "screen": "Migrations → + New migration",
+    "screen": "Build & Move → + New migration",
     "pins": [
      [
       "#nwStepper",
@@ -592,8 +604,8 @@ window.TOUR_STEPS = [
       "Seeding progress, the status track (Copy, In sync, Tested, Cut over, Fixed up) and the next step."
      ],
      [
-      "#nwStep button@@Open in Plans",
-      "Open in Plans",
+      "#nwStep button@@Open in Jobs",
+      "Open in Jobs",
       "The same migration among every other job and server, for bulk actions."
      ],
      [
@@ -617,14 +629,14 @@ window.TOUR_STEPS = [
   "id": "plans",
   "group": "Plan and migrate",
   "title": "Plan settings and waves",
-  "where": "Migrations → Plans → Plan settings",
+  "where": "Build & Move → Jobs → Plan settings",
   "runs": "the Hyper-V host (or an admin computer for a remote host or cluster)",
   "lede": "Seed many VMs from a start time, keep them in sync every 5 to 1440 minutes, test any VM, then cut over now or on a schedule, wave by wave. Each plan VM lives in the Jobs list like every other job; Plan settings on the Jobs toolbar opens a drawer with only the plan's own settings and actions. SQL Server and domain controller VMs are copied in full at cutover and checked inside Windows before they count as fixed up.",
   "shots": [
    {
     "name": "migration-plans",
     "label": "Plan settings",
-    "screen": "Migrations → Plans",
+    "screen": "Build & Move → Jobs",
     "pins": [
      [
       "#mpPlanPick",
@@ -632,14 +644,31 @@ window.TOUR_STEPS = [
       "Every plan in one dropdown, with its state and how many VMs are cut over. New plan starts another."
      ],
      [
-      "#mpDetailSettings",
+      "#mpProgress",
+      "Progress",
+      "How many VMs are cut over, the last sync and when the next one starts."
+     ],
+     [
+      "#mpSetCards",
       "The plan's settings",
-      "Source, sync interval, VMs at once, bandwidth by time of day, start time and what happens to the old VM after cutover. Change settings edits them."
+      "One card per setting: where the VMs go, how often they sync, VMs at once, bandwidth, and what happens to the old VM after cutover. Change on a card opens it."
      ],
      [
       "#mpSummary",
       "Where the VMs are",
-      "Waiting, copying, in sync, testing, cutover scheduled, cut over and failed."
+      "Waiting, copying, in sync, testing, cutover scheduled, cut over and failed. Click a count to see those VMs in Jobs."
+     ]
+    ]
+   },
+   {
+    "name": "migration-plans-actions",
+    "label": "Plan actions",
+    "screen": "Build & Move → Jobs",
+    "pins": [
+     [
+      "#mpRunGroup",
+      "Run",
+      "Sync every VM now, or pause the whole plan."
      ],
      [
       "#mpGoBar",
@@ -650,6 +679,11 @@ window.TOUR_STEPS = [
       "#mpCutoverButton",
       "Plan-wide actions",
       "Cutover actions, boot order and replica checks for the whole plan. Each VM's own actions stay on its row in the Jobs list."
+     ],
+     [
+      "#mpPlanGroup",
+      "Plan",
+      "Change the settings, open the runbook and network map, or delete the plan."
      ]
     ]
    }
@@ -677,14 +711,14 @@ window.TOUR_STEPS = [
   "id": "rolling",
   "group": "Plan and migrate",
   "title": "Rolling ESXi to Hyper-V conversion",
-  "where": "Migrations → Runbook and network map (Plan settings → Runbook and network map…)",
+  "where": "Build & Move → Runbook and network map (Plan settings → Runbook and network map…)",
   "runs": "your admin computer",
   "lede": "Convert the existing ESXi hosts to Hyper-V on the same hardware, one host at a time: empty a host onto the others, rebuild it as a Hyper-V node, then move the next wave onto the nodes rebuilt so far.",
   "shots": [
    {
     "name": "plan-rolling",
     "label": "Stages",
-    "screen": "Migrations → Runbook and network map",
+    "screen": "Build & Move → Runbook and network map",
     "pins": [
      [
       "#vmCapAuto",
@@ -731,14 +765,14 @@ window.TOUR_STEPS = [
   "id": "hvbuild",
   "group": "Plan and migrate",
   "title": "Build Hyper-V hosts and clusters",
-  "where": "Migrations → Build Hyper-V hosts",
+  "where": "Build & Move → Build Hyper-V hosts",
   "runs": "your admin computer, changing the new nodes over PowerShell remoting",
   "lede": "Start with a Windows server or build a failover cluster. Guided setup walks through the networks, VM storage, host settings, review and verification. VMware settings are optional.",
   "shots": [
    {
     "name": "hvbuild",
     "label": "Guided setup",
-    "screen": "Migrations → Build Hyper-V hosts",
+    "screen": "Build & Move → Build Hyper-V hosts",
     "pins": [
      [
       "#hbModeNew",
@@ -793,14 +827,14 @@ window.TOUR_STEPS = [
   "id": "movevms",
   "group": "Move servers and data",
   "title": "Move VMs one at a time",
-  "where": "Migrations → Move VMs",
+  "where": "Build & Move → Move VMs",
   "runs": "the Hyper-V host, or an admin computer connected to it",
   "lede": "Copy a VMware or Hyper-V VM while it runs, as often as you like, then cut over: the guest shuts down cleanly, the last changes are copied and verified, and the new VM is created. For most moves, New migration does the same with a schedule.",
   "shots": [
    {
     "name": "move-vms",
     "label": "Move tab",
-    "screen": "Migrations → Move VMs",
+    "screen": "Build & Move → Move VMs",
     "pins": [
      [
       "#vmObjTasks .dp-task[data-label=\"Prepare VM…\"]",
@@ -847,14 +881,14 @@ window.TOUR_STEPS = [
   "id": "replicate",
   "group": "Move servers and data",
   "title": "Replicate whole servers",
-  "where": "Migrations → Replicate servers",
+  "where": "Build & Move → Replicate servers",
   "runs": "your admin computer; the agent on each source server",
   "lede": "Review the job and its drive mappings. If the Windows destination is missing after a file copy, reconnect the original folder while the job is paused. The space check accounts for staged files and excludes source shadow storage.",
   "shots": [
    {
     "name": "replicate",
     "label": "Servers and jobs",
-    "screen": "Migrations → Replicate servers",
+    "screen": "Build & Move → Replicate servers",
     "pins": [
      [
       "#rpSummary",
@@ -891,7 +925,7 @@ window.TOUR_STEPS = [
    {
     "name": "reconnect-windows",
     "label": "Reuse a Windows copy",
-    "screen": "Migrations → Replicate servers",
+    "screen": "Build & Move → Replicate servers",
     "pins": [
      [
       "#rpAgents tr[data-rp-row=\"ag4|j-filesrv02\"] td:first-child",
@@ -899,9 +933,9 @@ window.TOUR_STEPS = [
       "Use the original file-only job. Check the source and the single receiver before reconnecting."
      ],
      [
-      "#rpLiveDrives [data-drive-key=\"file:C\"] .rp-card-badge@@Pick destination",
-      "Check the Windows destination",
-      "Pick destination means the mapping is missing. If the correct folder is already shown, keep it."
+      "#rpLiveDrives [data-drive-key=\"file:D\"]",
+      "Check the data drives",
+      "Data drives keep the folders they already use. The Windows drive is listed again once its folder is reconnected."
      ],
      [
       "#rpReconnect",
@@ -994,7 +1028,7 @@ window.TOUR_STEPS = [
   ],
   "guard": [
    "Use current versions of the console, source agent and Target Service together. A rehearsal interrupts selected source services and running dependents. It does not transfer the server name or issue a shutdown.",
-   "Save any new data on the replacement before a real rollback. Verify the replacement is isolated before allowing the original to serve clients. SIMM cannot merge later writes for you."
+   "Save any new data on the replacement before a real rollback. Verify the replacement is isolated before allowing the original to serve clients. The app cannot merge later writes for you."
   ],
   "limits": [
    "These examples use fictional systems. Check the actual recovery point, application state and destination before resuming real work."
@@ -1098,7 +1132,7 @@ window.TOUR_STEPS = [
      [
       "#vrBody button@@Review cleanup",
       "Remove the right VM",
-      "Review the VM to remove and the receiver to keep. SIMM tracks cleanup separately from the test outcome."
+      "Review the VM to remove and the receiver to keep. The app tracks cleanup separately from the test outcome."
      ]
     ]
    },
@@ -1234,7 +1268,7 @@ window.TOUR_STEPS = [
      [
       "#trial_reference",
       "Keep a short reference",
-      "Keep the original test report with the application owner. Use its ticket ID in SIMM."
+      "Keep the original test report with the application owner. Use its ticket ID in the app."
      ],
      [
       "#trialNext",
@@ -1252,7 +1286,7 @@ window.TOUR_STEPS = [
   "say": [
    "Choose Recovery trends on the job. Compare the age of the oldest complete copy with its goal, then check what was actually transmitted.",
    "Open Application recovery tests on the paused pair. Choose VSS or clean-stop restore and record the starting state.",
-   "Correct any omissions or save the gaps for review. SIMM checks the pair again before saving a completed report."
+   "Correct any omissions or save the gaps for review. The app checks the pair again before saving a completed report."
   ],
   "guard": [
    "An owner report records a past test. A matched report cannot authorize a cutover or establish that the current application is healthy."
@@ -1301,12 +1335,12 @@ window.TOUR_STEPS = [
      [
       "#nrpContent summary",
       "Read the checks",
-      "Review the direction, volumes and readiness results. Correct any problem before you ask SIMM to start."
+      "Review the direction, volumes and readiness results. Correct any problem before you ask the app to start."
      ],
      [
-      "#nrpConfirm",
+      "#nrpContent .cfm-tick",
       "Confirm the destination",
-      "Match the complete destination server name to the intended receiver. A different name keeps the action locked."
+      "Tick the box that names the destination server. The action stays locked until you do."
      ],
      [
       "#nrpAccept",
@@ -1316,7 +1350,7 @@ window.TOUR_STEPS = [
      [
       "#nrpNext",
       "Start and monitor",
-      "SIMM checks both servers again and pauses the file job. If the answer is lost, refresh status before deciding what to do next."
+      "The app checks both servers again and pauses the file job. If the answer is lost, refresh status before deciding what to do next."
      ]
     ]
    }
@@ -1339,7 +1373,7 @@ window.TOUR_STEPS = [
   "group": "Move servers and data",
   "title": "Size a disk for Windows",
   "where": "Disk size calculator",
-  "runs": "your computer, in SIMM or the standalone calculator",
+  "runs": "your computer, in the app or the standalone calculator",
   "lede": "Choose the size you want in Windows, check an existing virtual disk or plan a live migration. The calculator shows the number to copy for your platform.",
   "shots": [
    {
@@ -1481,7 +1515,7 @@ window.TOUR_STEPS = [
      [
       "#growSteps",
       "Planned changes",
-      "The Scale snapshot stays on the cluster. SIMM reserves room for Windows Recovery and verifies the replacement before removing the original."
+      "The Scale snapshot stays on the cluster. The app reserves room for Windows Recovery and verifies the replacement before removing the original."
      ],
      [
       "#growBackup",
@@ -1514,7 +1548,7 @@ window.TOUR_STEPS = [
      [
       "#growScaleNote summary",
       "Disk details",
-      "Windows reports 401 KiB more in this example. Check the byte counts and disk ID. The difference is below 1 MiB and this extension fits within both limits."
+      "Windows reports 401 KiB more in this example. Open this to check the byte counts and disk ID. The difference is below 1 MiB and this extension fits within both limits."
      ]
     ],
     "drive": "space"
@@ -1567,14 +1601,14 @@ window.TOUR_STEPS = [
   "id": "sql",
   "group": "Move servers and data",
   "title": "Move SQL databases",
-  "where": "Migrations → Move SQL databases",
+  "where": "Build & Move → Move SQL databases",
   "runs": "your admin computer; nothing installed on the SQL Servers",
   "lede": "Move databases to a new SQL Server with their logins, jobs and linked servers. Each database moves the way that suits it: log shipping that keeps a copy minutes behind, backup and restore at cutover, or a distributed availability group for databases already in one.",
   "shots": [
    {
     "name": "sql",
     "label": "Plan",
-    "screen": "Migrations → Move SQL databases",
+    "screen": "Build & Move → Move SQL databases",
     "pins": [
      [
       "#sqPlans *@@Finance SQL to SQL22",
@@ -1626,14 +1660,14 @@ window.TOUR_STEPS = [
   "id": "dc",
   "group": "Move servers and data",
   "title": "Domain controllers",
-  "where": "Migrations → Domain controllers",
+  "where": "Build & Move → Domain controllers",
   "runs": "your admin computer; nothing installed on the domain controllers",
   "lede": "Replace a domain controller, add a domain controller to a domain you already have, or create a new forest on a workgroup server. Replace builds a new DC like the old one, promotes it, moves the FSMO roles, time source and DNS clients to it, then demotes the old one. The domain is checked before every phase.",
   "shots": [
    {
     "name": "dc",
     "label": "Plan",
-    "screen": "Migrations → Domain controllers",
+    "screen": "Build & Move → Domain controllers",
     "pins": [
      [
       "#dcKinds",
@@ -1690,14 +1724,14 @@ window.TOUR_STEPS = [
   "id": "shares",
   "group": "Move servers and data",
   "title": "Files & shares",
-  "where": "Migrations → Files & shares",
+  "where": "Build & Move → Files & shares",
   "runs": "the new file server, or any admin computer",
   "lede": "Move shares, files, NTFS permissions and share settings from an old file server, or keep folders continuously replicated. Copy while users keep working, then cut over with one final pass.",
   "shots": [
    {
     "name": "shares",
     "label": "Choose shares",
-    "screen": "Migrations → Files & shares",
+    "screen": "Build & Move → Files & shares",
     "pins": [
      [
       "#migrateParent",
@@ -1740,14 +1774,14 @@ window.TOUR_STEPS = [
   "id": "convert",
   "group": "Move servers and data",
   "title": "Convert disk images",
-  "where": "Migrations → Convert disk images",
+  "where": "Build & Move → Convert disk images",
   "runs": "any Windows computer that reaches the files",
   "lede": "Convert between VMDK, VHD, VHDX, qcow2 and raw, merging snapshot chains, with Windows driver fix-ups and Send to a host as a new VM. Or copy this computer's own disks (P2V).",
   "shots": [
    {
     "name": "convert",
     "label": "Convert",
-    "screen": "Migrations → Convert disk images",
+    "screen": "Build & Move → Convert disk images",
     "pins": [
      [
       "#cvLocal",
@@ -1796,14 +1830,14 @@ window.TOUR_STEPS = [
   "id": "servers",
   "group": "Watch and recover",
   "title": "Jobs: every migration in one list",
-  "where": "Migrations → Plans",
+  "where": "Build & Move → Jobs",
   "runs": "your admin computer, or the Hyper-V host for plans and tests",
   "lede": "One list of every server and job, whatever moves it: agent replication, migration plans, Move VMs copies, conversions, restores and file share moves, plus VMs that nothing moves yet. Each row shows its stage on the way from Discover to Verify and what runs now; the pane under the list has the selected job's stage tabs and every action. Servers switches to every source, target and agent with its connection state.",
   "shots": [
    {
     "name": "all-servers",
     "label": "Jobs",
-    "screen": "Migrations → Plans",
+    "screen": "Build & Move → Jobs",
     "pins": [
      [
       "#asSummary",
@@ -1901,7 +1935,7 @@ window.TOUR_STEPS = [
      [
       "#alMailEnable",
       "Turn on",
-      "Enable delivery for the selected rules. If there are no rules yet, SIMM creates the first rule and enables alerts."
+      "Enable delivery for the selected rules. If there are no rules yet, the app creates the first rule and enables alerts."
      ]
     ]
    }
@@ -1986,14 +2020,14 @@ window.TOUR_STEPS = [
   "id": "rollback",
   "group": "Watch and recover",
   "title": "Roll back a cutover",
-  "where": "Migrations → Roll back",
+  "where": "Build & Move → Roll back",
   "runs": "the Hyper-V host or admin computer that cut it over",
   "lede": "If the migrated server does not work, bring the original back: the new VM is shut down and disconnected first, and only once it is confirmed off does the original get its own name back and start with its own disks, addresses and network.",
   "shots": [
    {
     "name": "rollback",
     "label": "Cutovers",
-    "screen": "Migrations → Roll back",
+    "screen": "Build & Move → Roll back",
     "pins": [
      [
       "#rbList *@@Can be rolled back",

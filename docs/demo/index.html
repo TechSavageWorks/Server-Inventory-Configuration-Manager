@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.38" lang="en">
+<html data-demo-version="3.6.42" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -6646,6 +6646,7 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 #vrDialog .vr-field input,#vrDialog .vr-field select{font:inherit;font-weight:400;min-width:0;width:100%;height:auto;padding:8px 10px;border-radius:7px;border:1px solid var(--border);color:var(--text);background:var(--panel)}
 .vr-check{display:flex;gap:8px;align-items:baseline;cursor:pointer}
 .vr-check input{flex:none;accent-color:var(--accent)}
+#vrBody .cfm-tick{font-size:inherit;color:inherit;margin-top:0;align-items:baseline}#vrBody .cfm-tick input[type=checkbox]{accent-color:var(--accent)}
 .vr-actions{justify-content:flex-end}
 .vr-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #vrDialog .vr-filters button{display:flex;align-items:center;justify-content:flex-start;gap:9px;height:auto;min-width:0;white-space:normal;background:var(--panel);padding:10px;border-radius:10px;line-height:1.25}
@@ -8039,7 +8040,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.6.38. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.42. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="secondary-button hidden" id="updateLaterButton" type="button" title="Hides this update for 24 hours. Help, Settings, Updates still shows it.">Remind me tomorrow</button>
@@ -10569,7 +10570,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.38</strong> · Collector <strong>v3.6.38</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.42</strong> · Collector <strong>v3.6.42</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11571,9 +11572,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             <label class="cfm-style"><input type="checkbox" id="updateTestChannel"><span><strong>Also offer test builds (Test channel)</strong><small>Test builds hold new features before they reach a stable release. They are signed like stable releases but are tried by fewer people. With this ticked, the update bar offers whichever is newer: the newest test build or the newest stable release. Untick it to go back to stable releases only; if a test build is installed, the newest stable release is offered in its place. Nothing downloads or installs until you choose to.</small></span></label>
             <div class="helper" id="updateChannelStatus" role="status" aria-live="polite"></div>
           </fieldset>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.38</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.42</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <div class="about-actions"><button class="secondary-button" id="updPageCheck" type="button">Check for updates</button><button class="secondary-button" id="updPageReleases" type="button">Open release notes in browser</button></div>
-          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed 3.6.38.</div></div>
+          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed 3.6.42.</div></div>
           <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
           <div class="upd-progress hidden" id="updPageProgress"></div>
           <div class="about-actions"><button class="primary-button hidden" id="updPageDownload" type="button">Download update&hellip;</button><button class="primary-button hidden" id="updPageInstall" type="button">Install and restart&hellip;</button></div>
@@ -11587,8 +11588,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.38 · Collector v3.6.38</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.38.</div></div>
+    <div class="about-versions">Interface v3.6.42 · Collector v3.6.42</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.42.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -15949,8 +15950,12 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // enough to ask the receiver, so a changed field can be re-checked by itself.
   function vmReceiverReady(address,thumbprint,code){return !!trimText(address)&&vmThumbHex(thumbprint).length===64&&String(code||'').replace(/[^0-9A-Za-z]/g,'').length===20;}
   function vmFinderFill(fields,values){Object.keys(values).forEach(function(k){var input=fields[k];if(!input){return;}input.value=values[k];input.dispatchEvent(new Event('input'));input.dispatchEvent(new Event('change'));});}
+  // A finder drawn for one VM (data-finder-for) keeps its own search and
+  // pairing, so an answer never lands on the VM opened since (rule 369).
+  function vmFinderKey(box){var f=box.getAttribute('data-finder-for');return box.id+(f?'|'+f:'');}
+  function vmFinderLive(id,box){var now=byId(id);return now&&vmFinderKey(now)===vmFinderKey(box)?now:null;}
   function vmFinder(box,fields,options){
-    options=options||{};var id=box.id,st=vmFinderState(id);box.innerHTML='';
+    options=options||{};var id=box.id,st=vmFinderState(vmFinderKey(box));box.innerHTML='';
     var row=el('div','vm-finder-row'),find=el('button','secondary-button','Find receivers'),host=document.createElement('input');
     find.type='button';find.setAttribute('data-finder-find','');host.type='text';host.spellcheck=false;host.autocomplete='off';host.maxLength=253;host.placeholder='Another subnet: one computer name or IP';host.setAttribute('aria-label','Search one computer on another subnet');host.setAttribute('data-finder-host','');host.value=st.host||'';
     host.addEventListener('input',function(){st.host=host.value;});
@@ -15999,17 +16004,17 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     box.appendChild(pb);
   }
   function vmFinderPoll(id,box,fields,options){
-    var st=vmFinderState(id),p=st.pair;if(!p||!p.id||p.state!=='pending'){return;}
-    if(Date.now()-p.started>5*60*1000){p.state='expired';vmFinder(byId(id)||box,fields,options);return;}
+    var st=vmFinderState(vmFinderKey(box)),p=st.pair;if(!p||!p.id||p.state!=='pending'){return;}
+    if(Date.now()-p.started>5*60*1000){p.state='expired';vmFinder(vmFinderLive(id,box)||box,fields,options);return;}
     setTimeout(function(){
       if(st.pair!==p||p.state!=='pending'){return;}
       request('POST','/api/receivers/pair',{address:p.address,thumbprint:p.thumbprint,id:p.id},function(err,data){
         if(st.pair!==p){return;}
-        var target=byId(id)||box,live=target.isConnected?target:box;
+        var here=vmFinderLive(id,box),live=here||box,now=here?vmFinderFieldsFor(id)||fields:fields;
         if(err){p.state='expired';p.error=err;}
-        else if(data.state==='allowed'&&data.code){p.state='allowed';vmFinderFill(vmFinderFieldsFor(id)||fields,{code:data.code});data.code='';}
+        else if(data.state==='allowed'&&data.code){p.state='allowed';vmFinderFill(now,{code:data.code});data.code='';}
         else if(data.state!=='pending'){p.state=data.state;}
-        vmFinder(live,vmFinderFieldsFor(id)||fields,options);
+        vmFinder(live,now,options);
         if(p.state==='pending'){vmFinderPoll(id,box,fields,options);}
       },true);
     },2000);
@@ -18389,6 +18394,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function cfmSend(value,expected){return cfmStyle()==='typed'?trimText(value):trimText(expected);}
   function cfmHide(input){var c=input&&input._cfm;if(input){input.classList.add('hidden');}if(c){c.field.classList.add('hidden');c.tick.classList.add('hidden');}}
   function cfmClear(input){if(!input){return;}input.value='';if(input._cfm){input._cfm.cb.checked=false;}}
+  // cfmField is cfmBox for a confirmation field built when its page draws
+  // (Protect in reverse, Client isolation, Verification): the field follows
+  // the chosen style at once, and a value the style fills in (prompt, none,
+  // or a tick kept from before the page redrew) reaches the field's own
+  // input listener, so what the page sends stays in step.
+  function cfmField(input,expected,what){
+    if(!input){return input;}cfmBox(input,{what:what});var before=input.value;cfmOk(input,expected);
+    if(input.value!==before){input.dispatchEvent(new Event('input',{bubbles:true}));}return input;
+  }
   // cfmAsk runs fn at once, or after a dialog in the prompt style. o.title,
   // o.text (a string or paragraphs) and o.button say what will happen.
   var cfmPending=null;
@@ -22651,7 +22665,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var manual=el('button','secondary-button','Open Prepare and fix up');manual.type='button';manual.addEventListener('click',function(){vmGuestTargetNewVm(f.vm,f.host||'');showTool('guest');});row.appendChild(manual);if(f.state!=='warning'){row.appendChild(fxMarkButton(f.vm,f.hyperVId,f.host));}wrap.appendChild(row);}
     box.appendChild(wrap);return f;
   }
-  var vmMoveFolders={};
+  // What is typed on a VM's Move tab for that VM alone (rule 369), by vCenter
+  // or host and VM: two servers can use the same VM ids.
+  var vmOwnForms={};
+  function vmOwnForm(kind,vm){var k=[kind,String((vmInventory&&vmInventory.server)||'').toLowerCase(),vm.id].join('|');return vmOwnForms[k]||(vmOwnForms[k]={});}
   var vmMoveLastList=null;
   function renderVmMove(box,vm,r){
     var v=vmwareState()||{};
@@ -22681,11 +22698,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     section.insertBefore(where,section.childNodes[1]||null);
     if(!v.canPrepare&&!hv){section.appendChild(siNote('To copy this VM\'s disks, run this on the Hyper-V host and sign in to vCenter or ESXi.'));box.appendChild(section);return;}
     section.appendChild(el('div','migrate-help',hv?'Copy while the VM keeps running, as often as you like: each copy takes a checkpoint on the source host and copies the disks it froze. On Windows Server 2016 and later Hyper-V\'s own change tracking (RCT) then makes each copy after the first read only the blocks written since the last one; older hosts read all used data and write only what changed. Cut over when ready: the guest is shut down through its shutdown integration service, the last changes are copied and verified and the new VM is created on the copied disks. The source VM is left off, so going back is starting it again.':'Copy while the VM keeps running, as often as you like; each copy after the first sends only what changed. Cut over when ready: the guest is shut down, the last changes are copied and the Hyper-V VM is created on the copied disks. The VMware VM is left powered off, so going back is starting it again.'));
-    var store=v.hostStorage||null,kept=vmMoveFolders[vm.id]||(vmMoveFolders[vm.id]={copy:'',vm:'',cluster:false});
+    var store=v.hostStorage||null,kept=vmOwnForm('here',vm);
     section.appendChild(el('div','vm-subhead','Where the VM\'s files go'));
     section.appendChild(el('div','migrate-help','The copied disks become the new VM\'s disks: it runs from this folder after the cutover, so choose the storage the VM should live on'+(store&&store.clustered?', a Cluster Shared Volume for a highly available VM':'')+'.'));
-    var folder=document.createElement('input');folder.type='text';folder.id='vmMoveFolder';folder.setAttribute('aria-label','Folder for the copied disks');folder.placeholder=(v.moveCopyRoot||'VMware-Copies')+'\\'+vm.name;folder.maxLength=260;folder.value=kept.copy;
-    var vmFolder=document.createElement('input');vmFolder.type='text';vmFolder.id='vmMoveVmFolder';vmFolder.setAttribute('aria-label','Folder for the Hyper-V VM');vmFolder.placeholder="Hyper-V host's default"+(store&&store.vmPath?' ('+store.vmPath+')':'');vmFolder.maxLength=260;vmFolder.value=kept.vm;
+    var folder=document.createElement('input');folder.type='text';folder.id='vmMoveFolder';folder.setAttribute('aria-label','Folder for the copied disks');folder.placeholder=(v.moveCopyRoot||'VMware-Copies')+'\\'+vm.name;folder.maxLength=260;folder.value=kept.copy||'';
+    var vmFolder=document.createElement('input');vmFolder.type='text';vmFolder.id='vmMoveVmFolder';vmFolder.setAttribute('aria-label','Folder for the Hyper-V VM');vmFolder.placeholder="Hyper-V host's default"+(store&&store.vmPath?' ('+store.vmPath+')':'');vmFolder.maxLength=260;vmFolder.value=kept.vm||'';
     var vols=vmArr(store&&store.volumes),need=Math.round((vm.usedBytes||0)*1.05);
     if(vols.length){var picks=el('div','vm-storage-picks');
       vols.forEach(function(vol){var b=el('button','secondary-button vm-storage-pick'+(need&&vol.freeBytes<need?' short':''),(vol.csv?'Cluster Shared Volume ':'Host default ')+vol.path+': '+formatBytesShort(vol.freeBytes)+' free');b.type='button';b.setAttribute('data-vm-storage',vol.path);
@@ -22736,13 +22753,13 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // failover cluster (hyperv_remote*.go). Copies are written onto the node's
   // storage through its administrative share, or through a receiver started
   // on the node; the cutover creates the VM there. Nothing is installed.
-  var vmHvrSerial=-1,vmHvrForm={where:'',host:'',user:'',node:'',folder:'',vmFolder:'',path:'share',address:'',thumbprint:'',code:'',keepMac:true,identity:false,start:true,disconnect:true,markSource:true,fixUp:true,cluster:false,quiesce:null};
+  var vmHvrSerial=-1,vmHvrForm={where:'',host:'',user:'',node:'',path:'share',address:'',thumbprint:'',code:'',identity:false,start:true,disconnect:true,markSource:true,fixUp:true};
   var vmHvrWorks='vCenter Server or ESXi 6.5, 6.7, 7.0 or 8.0 (ESXi with a vSphere license: the free ESXi Hypervisor\'s API is read-only) to Hyper-V on Windows Server 2012 R2, 2016, 2019, 2022 or 2025, or Hyper-V Server 2012 R2 to 2019: a standalone host, or a failover cluster with Cluster Shared Volumes. A virtual TPM needs Windows Server 2016 or later.';
   function vmHvrWhere(){var v=vmwareState()||{};if(vmHvrForm.where){return vmHvrForm.where;}return (v.hvRemote&&v.hvRemote.connected)||v.hyperVHere===false?'remote':'here';}
-  function vmHvrInput(key,label,options){options=options||{};var wrap=el('label','vm-field'),input=document.createElement('input');input.type=options.type||'text';input.maxLength=options.max||260;input.autocomplete='off';input.spellcheck=false;input.setAttribute('data-hvr',key);if(options.placeholder){input.placeholder=options.placeholder;}
-    input.value=vmHvrForm[key]||'';input.addEventListener('input',function(){vmHvrForm[key]=input.value;if(options.change){options.change();}});wrap.appendChild(el('span','',label));wrap.appendChild(input);return wrap;}
+  function vmHvrInput(key,label,options){options=options||{};var form=options.form||vmHvrForm,wrap=el('label','vm-field'),input=document.createElement('input');input.type=options.type||'text';input.maxLength=options.max||260;input.autocomplete='off';input.spellcheck=false;input.setAttribute('data-hvr',key);if(options.placeholder){input.placeholder=options.placeholder;}
+    input.value=form[key]||'';input.addEventListener('input',function(){form[key]=input.value;if(options.change){options.change();}});wrap.appendChild(el('span','',label));wrap.appendChild(input);return wrap;}
   function renderVmMoveRemote(section,vm,last){
-    var v=vmwareState()||{},h=v.hvRemote||{},info=h.connected?h.info||{}:null;
+    var v=vmwareState()||{},h=v.hvRemote||{},info=h.connected?h.info||{}:null,own=vmOwnForm('remote',vm);
     var where=el('div','vm-runs-on');where.appendChild(el('span','vm-lead','Runs on this computer, your admin computer. '));where.appendChild(document.createTextNode('It connects to vCenter or ESXi and to the Hyper-V host over PowerShell remoting (WinRM, the channel Windows Admin Center uses). Nothing is installed on the Hyper-V host or in the VMware VM, and the disk data passes through this computer.'));section.insertBefore(where,section.childNodes[2]||null);
     var works=toolWorksLine({works:vmHvrWorks});works.id='vmHvrWorks';section.appendChild(works);
     var tags=modeTags(['agentless','live']);tags.id='vmHvrTags';section.appendChild(tags);
@@ -22772,10 +22789,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       sel.addEventListener('change',function(){vmHvrForm.node=sel.value;});nl.appendChild(el('span','','Node that runs the VM'));nl.appendChild(sel);s2.appendChild(nl);}
     else{vmHvrForm.node=info.computer;}
     var need=Math.round((vm.usedBytes||0)*1.05),vols=vmArr(info.volumes);
-    var folderWrap=vmHvrInput('folder','Copied disks (path on the host)',{placeholder:(info.vhdPath||'D:\\Hyper-V')+'\\'+vm.name,change:function(){syncSpace();}}),vmFolderWrap=vmHvrInput('vmFolder','Hyper-V VM folder (path on the host)',{placeholder:"The host's default"+(info.vmPath?' ('+info.vmPath+')':'')});
+    var folderWrap=vmHvrInput('folder','Copied disks (path on the host)',{form:own,placeholder:(info.vhdPath||'D:\\Hyper-V')+'\\'+vm.name,change:function(){syncSpace();}}),vmFolderWrap=vmHvrInput('vmFolder','Hyper-V VM folder (path on the host)',{form:own,placeholder:"The host's default"+(info.vmPath?' ('+info.vmPath+')':'')});
     var folder=folderWrap.querySelector('input'),vmFolder=vmFolderWrap.querySelector('input');
     if(vols.length){var picks=el('div','vm-storage-picks');vols.forEach(function(vol){var b=el('button','secondary-button vm-storage-pick'+(need&&vol.freeBytes<need?' short':''),(vol.csv?'Cluster Shared Volume ':'Drive ')+vol.path+': '+formatBytesShort(vol.freeBytes)+' free');b.type='button';b.setAttribute('data-hvr-storage',vol.path);
-      b.addEventListener('click',function(){var root=String(vol.path).replace(/\\+$/,'');folder.value=root+'\\'+(vol.csv?'VMs\\':'Hyper-V\\')+vm.name;vmFolder.value=vol.csv?root+'\\VMs':'';vmHvrForm.folder=folder.value;vmHvrForm.vmFolder=vmFolder.value;if(vol.csv&&checks.cluster){checks.cluster.checked=true;vmHvrForm.cluster=true;}syncSpace();});picks.appendChild(b);});s2.appendChild(picks);}
+      b.addEventListener('click',function(){var root=String(vol.path).replace(/\\+$/,'');folder.value=root+'\\'+(vol.csv?'VMs\\':'Hyper-V\\')+vm.name;vmFolder.value=vol.csv?root+'\\VMs':'';own.folder=folder.value;own.vmFolder=vmFolder.value;if(vol.csv&&checks.cluster){checks.cluster.checked=true;own.cluster=true;}syncSpace();});picks.appendChild(b);});s2.appendChild(picks);}
     s2.appendChild(folderWrap);s2.appendChild(vmFolderWrap);
     var hvrHost=function(){return vmHvrForm.node||info.computer||'';};pathBrowse(folder,{remote:hvrHost,title:'Choose the folder on the node for '+vm.name+'\'s copied disks.'});pathBrowse(vmFolder,{remote:hvrHost,title:'Choose the folder on the node for '+vm.name+'\'s configuration files.'});
     var hvrBrowseNote=el('div','vm-note','These are paths on the node that runs the VM. Explorer on this computer cannot browse the node\'s own disks, so Browse host opens its drives through the administrative shares (C$, D$) with your Windows account. If that is not allowed, pick a volume above or type the path.');hvrBrowseNote.id='vmHvrBrowseNote';s2.appendChild(hvrBrowseNote);
@@ -22793,10 +22810,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       s3.appendChild(el('div','migrate-help','The receiver\'s folder is used for the copied disks; it must be on the node chosen above'+(info.cluster?' and on a Cluster Shared Volume for a highly available VM':'')+'.'));}
     // 4. Copy and cut over
     var s4=vmTargetStep(section,'4. Copy, then cut over','Copy while the VMware VM keeps running, as often as you like. Cut over when ready: the host is read again, the guest is shut down through VMware Tools (never a hard power-off), the last changes are copied and verified, and the VM is created on '+(vmHvrForm.node||info.computer)+'. The VMware VM is left powered off, so going back is starting it again.','On this computer');
-    var checks={},opts=[['quiesce','Quiesce the guest for each copy (VMware Tools, VSS in Windows)',vmHvrForm.quiesce==null?!!vm.toolsRunning:vmHvrForm.quiesce],['keepMac','Keep the VMware MAC addresses',vmHvrForm.keepMac]];
-    if(vmArr(vm.mediaImages).length){opts.push(['ejectMedia','Eject CD/DVD and floppy images before copying: the drives are set to a client device, not connected (the ISO path is recorded first), so a missing ISO cannot stop the copy ('+vmArr(vm.mediaImages).join(', ')+')',vmHvrForm.ejectMedia!==false]);}
-    if(info.cluster&&info.clusterModule){opts.push(['cluster','Make it highly available in failover cluster '+info.cluster+' at the cutover (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)',vmHvrForm.cluster]);}
-    opts.forEach(function(o){var label=el('label','vm-check'),input=document.createElement('input');input.type='checkbox';input.checked=!!o[2];input.setAttribute('data-hvr-opt',o[0]);input.addEventListener('change',function(){vmHvrForm[o[0]]=input.checked;});checks[o[0]]=input;label.appendChild(input);label.appendChild(el('span','',o[1]));s4.appendChild(label);});
+    var checks={},opts=[['quiesce','Quiesce the guest for each copy (VMware Tools, VSS in Windows)',own.quiesce==null?!!vm.toolsRunning:own.quiesce],['keepMac','Keep the VMware MAC addresses',own.keepMac!==false]];
+    if(vmArr(vm.mediaImages).length){opts.push(['ejectMedia','Eject CD/DVD and floppy images before copying: the drives are set to a client device, not connected (the ISO path is recorded first), so a missing ISO cannot stop the copy ('+vmArr(vm.mediaImages).join(', ')+')',own.ejectMedia!==false]);}
+    if(info.cluster&&info.clusterModule){opts.push(['cluster','Make it highly available in failover cluster '+info.cluster+' at the cutover (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)',own.cluster]);}
+    opts.forEach(function(o){var label=el('label','vm-check'),input=document.createElement('input');input.type='checkbox';input.checked=!!o[2];input.setAttribute('data-hvr-opt',o[0]);input.addEventListener('change',function(){own[o[0]]=input.checked;});checks[o[0]]=input;label.appendChild(input);label.appendChild(el('span','',o[1]));s4.appendChild(label);});
     var switches=vmArr(info.switches).map(function(x){return x.name;}),lower=switches.map(function(x){return String(x).toLowerCase();});
     var problems=[],autoSw=[];vmArr(vm.nics).forEach(function(n){var pick=vmSwitchFor(n.network,switches),name=pick&&pick.name;if(pick&&pick.auto){autoSw.push((n.network||n.label)+' to '+name);}
       if(!name){problems.push((n.network||n.label)+' has no Hyper-V switch in the plan\'s network map, so its adapter is added disconnected.');}
@@ -22828,28 +22845,30 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   // Move to HyperCore, Nutanix AHV, Proxmox VE or a physical server: the new
   // machine boots receiver media and the copy goes straight onto its disks.
+  // vmTargetForm carries over to the next VM (connection, media, storage);
+  // every other field is the VM's own, passed as options.form (rule 369).
   var vmTargetForm={},vmTargetSerial=-1,vmTargetCreatable={scale:1,nutanix:1,proxmox:1};
-  function vmTargetField(key,fallback){var value=vmTargetForm.hasOwnProperty(key)?vmTargetForm[key]:'';return value!==''?value:(fallback==null?'':String(fallback));}
+  function vmTargetField(form,key,fallback){var value=form.hasOwnProperty(key)?form[key]:'';return value!==''?value:(fallback==null?'':String(fallback));}
   function vmTargetInput(key,label,fallback,options){
-    options=options||{};var wrap=el('label','vm-field'),input;
+    options=options||{};var form=options.form||vmTargetForm,wrap=el('label','vm-field'),input;
     wrap.appendChild(el('span','',label));
     if(options.choices){input=document.createElement('select');options.choices.forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.name+(c.detail?' ('+c.detail+')':'');input.appendChild(o);});}
     else{input=document.createElement('input');input.type=options.type||'text';input.maxLength=options.max||260;if(options.placeholder){input.placeholder=options.placeholder;}input.autocomplete='off';input.spellcheck=false;}
-    input.setAttribute('data-vm-target',key);input.value=vmTargetField(key,fallback);if(options.choices&&input.selectedIndex<0&&input.options.length){input.selectedIndex=0;}
-    vmTargetForm[key]=input.value;
-    input.addEventListener(options.choices?'change':'input',function(){vmTargetForm[key]=input.value;});
-    if(options.type==='password'){input.addEventListener('change',function(){vmTargetForm[key]=input.value;});}
+    input.setAttribute('data-vm-target',key);input.value=vmTargetField(form,key,fallback);if(options.choices&&input.selectedIndex<0&&input.options.length){input.selectedIndex=0;}
+    form[key]=input.value;
+    input.addEventListener(options.choices?'change':'input',function(){form[key]=input.value;});
+    if(options.type==='password'){input.addEventListener('change',function(){form[key]=input.value;});}
     wrap.appendChild(input);return wrap;
   }
-  function vmWithEject(body,vm,hv){if(!hv&&vmArr(vm.mediaImages).length){body.ejectMedia=vmTargetForm.ejectMedia!==false;}return body;}
+  function vmWithEject(body,vm,hv,form){if(!hv&&vmArr(vm.mediaImages).length){body.ejectMedia=form.ejectMedia!==false;}return body;}
   function vmMediaShort(file){var m=/^\[[^\]]*\]\s*(.*)$/.exec(String(file||''));var p=m?m[1]:String(file||'');return p.split('/').pop()||p;}
-  function vmTargetCheck(key,label,fallback){var wrap=el('label','vm-check'),input=document.createElement('input');input.type='checkbox';input.setAttribute('data-vm-target',key);
-    input.checked=vmTargetForm.hasOwnProperty(key)?!!vmTargetForm[key]:!!fallback;vmTargetForm[key]=input.checked;input.addEventListener('change',function(){vmTargetForm[key]=input.checked;});wrap.appendChild(input);wrap.appendChild(el('span','',label));return wrap;}
+  function vmTargetCheck(form,key,label,fallback){var wrap=el('label','vm-check'),input=document.createElement('input');input.type='checkbox';input.setAttribute('data-vm-target',key);
+    input.checked=form.hasOwnProperty(key)?!!form[key]:!!fallback;form[key]=input.checked;input.addEventListener('change',function(){form[key]=input.checked;});wrap.appendChild(input);wrap.appendChild(el('span','',label));return wrap;}
   function vmTargetButton(id,text,handler){var b=el('button','secondary-button',text);b.type='button';b.id=id;b.disabled=vmLocked();b.addEventListener('click',handler);return b;}
   function vmTargetStep(section,title,help,where){var step=el('div','vm-target-step'),head=el('strong','',title);if(where){head.appendChild(el('span','vm-step-where',where));}step.appendChild(head);if(help){step.appendChild(el('div','migrate-help',help));}section.appendChild(step);return step;}
   function vmTargetList_(text){return String(text||'').split(/[;\r\n]+/).map(trimText).filter(function(x){return x;});}
   function renderVmMoveTarget(box,vm,r){
-    var target=vmTarget(),v=vmwareState()||{},t=v.target||{};
+    var target=vmTarget(),v=vmwareState()||{},t=v.target||{},own=vmOwnForm('target:'+target,vm);
     if(r.status==='skip'||vm.template||!(vmTargetCreatable[target]||target==='physical')){return;}
     var label=vmTargetName(target),creatable=!!vmTargetCreatable[target],connected=!!(t.connected&&t.platform===target);
     var section=el('div','vm-prepare');section.id='vmMoveTarget';section.appendChild(el('strong','',target==='physical'?'Move this VM to a physical server':'Move this VM to '+label));
@@ -22882,28 +22901,28 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(creatable){
       var isoWrap=vmTargetInput('isoPath','ISO to upload',t.mediaPath||'',{placeholder:'C:\\Path\\receiver.iso'});m.appendChild(isoWrap);pathBrowse(isoWrap.querySelector('input'),{kind:'file',filter:'iso',title:'Choose the receiver ISO to upload'});
       var defaultName='receiver-'+String(vm.name).toLowerCase().replace(/[^a-z0-9.-]+/g,'-')+'.iso';
-      m.appendChild(vmTargetInput('isoName',target==='proxmox'?'Upload as (storage/file.iso)':'Upload as',target==='proxmox'?'local/'+defaultName:defaultName));
-      var upload=vmTargetButton('vmTargetUpload','Upload to '+label,function(){vmPost('/api/vmware/target/upload',{path:trimText(vmTargetForm.isoPath),name:trimText(vmTargetForm.isoName)},'vmTargetStatus',function(err){if(!err){vmMarkRunning('upload','uploading','Uploading the receiver media.');}});});
+      m.appendChild(vmTargetInput('isoName',target==='proxmox'?'Upload as (storage/file.iso)':'Upload as',target==='proxmox'?'local/'+defaultName:defaultName,{form:own}));
+      var upload=vmTargetButton('vmTargetUpload','Upload to '+label,function(){vmPost('/api/vmware/target/upload',{path:trimText(vmTargetForm.isoPath),name:trimText(own.isoName)},'vmTargetStatus',function(err){if(!err){vmMarkRunning('upload','uploading','Uploading the receiver media.');}});});
       upload.disabled=upload.disabled||!connected;m.appendChild(upload);
       if(t.iso&&connected){m.appendChild(el('div','migrate-detail good','Uploaded: '+t.iso));}
       var k=vmTargetStep(section,'3. Create the VM','Same CPUs, memory, firmware and disks as on VMware (disk sizes round up). Nothing is changed if a VM with this name already exists.','On '+label);
       var dsP=dsPlatform(target);if(dsP){vmArr(vm.disks).forEach(function(d){var gb=Number(d.capacityBytes||0)/DS_GIB;if(gb>0){var row=el('div','migrate-detail','');row.setAttribute('data-ds-disk',d.label||'');row.appendChild(document.createTextNode((d.label||'Disk')+': '+dsNum(gb)+' GB as Windows counts it, '+dsNum(Number(d.capacityBytes)/dsP.bytes)+' '+(dsP.id==='scale'?'GB':'GB (binary)')+' on '+dsP.name+'. Made at the exact size, so nothing needs typing. '));var b=el('button','link-button','Disk size calculator…');b.type='button';b.addEventListener('click',function(){dsOpen({mode:'win',value:String(Math.round(gb*10)/10),system:d.bootCandidate?'1':'0',plat:dsP.id});});row.appendChild(b);k.appendChild(row);}});}
       if(created){k.appendChild(el('div','migrate-detail good','Created on '+vmTargetName(created.platform)+' as '+created.vm.name+' ('+created.vm.id+')'+(vmMadeCutOver(created)?', cut over.':'.')));}
-      k.appendChild(vmTargetInput('name','New VM name',vm.name,{max:63}));
+      k.appendChild(vmTargetInput('name','New VM name',vm.name,{form:own,max:63}));
       var inv=t.inventory||{},storages=vmArr(inv.storages),networks=vmArr(inv.networks);
       if(target==='proxmox'){k.appendChild(storages.length?vmTargetInput('storage','Storage for the disks','',{choices:storages}):vmTargetInput('storage','Storage for the disks','local-lvm'));}
       if(target==='nutanix'){k.appendChild(vmTargetInput('storage','Storage container UUID (empty for the default)',''));}
-      k.appendChild(vmTargetInput('bus','Disk bus','virtio',{choices:[{id:'virtio',name:'VirtIO (needs VirtIO drivers in the guest)'},{id:'scsi',name:'SCSI'},{id:'sata',name:'SATA'},{id:'ide',name:'IDE'}]}));
-      k.appendChild(vmTargetInput('nicModel','Network adapter','virtio',{choices:[{id:'virtio',name:'VirtIO'},{id:'e1000',name:'Intel E1000'}]}));
+      k.appendChild(vmTargetInput('bus','Disk bus','virtio',{form:own,choices:[{id:'virtio',name:'VirtIO (needs VirtIO drivers in the guest)'},{id:'scsi',name:'SCSI'},{id:'sata',name:'SATA'},{id:'ide',name:'IDE'}]}));
+      k.appendChild(vmTargetInput('nicModel','Network adapter','virtio',{form:own,choices:[{id:'virtio',name:'VirtIO'},{id:'e1000',name:'Intel E1000'}]}));
       vmArr(vm.nics).forEach(function(n,i){
         var choices=networks.length?networks:null;
-        k.appendChild(choices?vmTargetInput('net'+i,n.label+' ('+(n.network||'no network')+')','',{choices:choices}):vmTargetInput('net'+i,n.label+' ('+(n.network||'no network')+'): '+(target==='scale'?'VLAN':'network'),target==='scale'?'0':''));
-        if(target==='proxmox'){k.appendChild(vmTargetInput('vlan'+i,n.label+': VLAN tag (0 for none)','0',{max:4}));}
+        k.appendChild(choices?vmTargetInput('net'+i,n.label+' ('+(n.network||'no network')+')','',{form:own,choices:choices}):vmTargetInput('net'+i,n.label+' ('+(n.network||'no network')+'): '+(target==='scale'?'VLAN':'network'),target==='scale'?'0':'',{form:own}));
+        if(target==='proxmox'){k.appendChild(vmTargetInput('vlan'+i,n.label+': VLAN tag (0 for none)','0',{form:own,max:4}));}
       });
-      k.appendChild(vmTargetCheck('keepMac','Keep the VMware MAC addresses',false));
+      k.appendChild(vmTargetCheck(own,'keepMac','Keep the VMware MAC addresses',false));
       var create=vmTargetButton('vmTargetCreate','Create VM\u2026',function(){
-        var nets=vmArr(vm.nics).map(function(n,i){return {network:trimText(vmTargetForm['net'+i]),vlan:Number(vmTargetForm['vlan'+i]||0)||0};});
-        var body={vmId:vm.id,name:trimText(vmTargetForm.name),storage:trimText(vmTargetForm.storage),bus:vmTargetForm.bus,nicModel:vmTargetForm.nicModel,keepMac:!!vmTargetForm.keepMac,networks:nets};
+        var nets=vmArr(vm.nics).map(function(n,i){return {network:trimText(own['net'+i]),vlan:Number(own['vlan'+i]||0)||0};});
+        var body={vmId:vm.id,name:trimText(own.name),storage:trimText(vmTargetForm.storage),bus:own.bus,nicModel:own.nicModel,keepMac:!!own.keepMac,networks:nets};
         openMigrateDialog({title:'Create '+(body.name||vm.name)+' on '+label,understand:'I understand a new VM is created on '+label,path:'/api/vmware/target/create',field:'confirm',body:body,expected:vm.name,label:"Type the VMware VM's name to confirm",button:'Create VM',
           paragraphs:[label+' will:'],list:['create the VM '+(body.name||vm.name)+' with '+vmPlural(vmArr(vm.disks).length,'blank disk'),'upload a pairing disc of its own and attach it beside the receiver media '+(t.iso||''),'start the VM from the receiver media; its receiver pairs with this computer by itself'],
           after:function(){vmMarkRunning('target-create','creating','Creating the VM.');}});
@@ -22917,30 +22936,30 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var byHand=el('details','vm-options');keepOpen(byHand,'tgtbyhand:'+vm.id);byHand.appendChild(el('summary','','Pair by hand instead'));ap.appendChild(byHand);rcHost=byHand;
     }
     var rc=autoPair?rcHost:vmTargetStep(section,(creatable?'4. ':'2. ')+'Receiver',target==='physical'?'Boot the new server from the receiver media (for example through its out-of-band console). Its screen shows the address, pairing code and thumbprint. Type them here.':'Open the new VM\'s console on '+label+'. The receiver shows its address, pairing code and thumbprint. Type them here.',target==='physical'?'On the new server\'s console':'On the new VM\'s console');
-    rc.appendChild(vmTargetInput('address','Receiver address (host:port)',receiver?receiver.link.address:'',{placeholder:'Paste the copied connection details, or type 192.0.2.50:8443'}));
-    rc.appendChild(vmTargetInput('code','Pairing code','',{placeholder:receiver?'Held for this session':'ABCDE-FGHIJ-KLMNO-PQRST',max:40}));
-    rc.appendChild(vmTargetInput('thumbprint','Thumbprint',receiver?receiver.link.thumbprint:'',{max:120}));
+    rc.appendChild(vmTargetInput('address','Receiver address (host:port)',receiver?receiver.link.address:'',{form:own,placeholder:'Paste the copied connection details, or type 192.0.2.50:8443'}));
+    rc.appendChild(vmTargetInput('code','Pairing code','',{form:own,placeholder:receiver?'Held for this session':'ABCDE-FGHIJ-KLMNO-PQRST',max:40}));
+    rc.appendChild(vmTargetInput('thumbprint','Thumbprint',receiver?receiver.link.thumbprint:'',{form:own,max:120}));
     vmAcceptReceiverPaste({address:rc.querySelector('[data-vm-target="address"]'),thumbprint:rc.querySelector('[data-vm-target="thumbprint"]'),code:rc.querySelector('[data-vm-target="code"]')});
-    var tf=el('div','vm-finder');tf.id='vmTargetFinder';rc.insertBefore(tf,rc.querySelector('[data-vm-target="code"]').parentNode);
+    var tf=el('div','vm-finder');tf.id='vmTargetFinder';tf.setAttribute('data-finder-for',target+'|'+vm.id);rc.insertBefore(tf,rc.querySelector('[data-vm-target="code"]').parentNode);
     vmFinder(tf,{address:rc.querySelector('[data-vm-target="address"]'),thumbprint:rc.querySelector('[data-vm-target="thumbprint"]'),code:rc.querySelector('[data-vm-target="code"]')},{disks:true});
     rc.appendChild(vmTargetButton('vmTargetReceiver','Check receiver',function(){
-      vmPost('/api/vmware/target/receiver',{vmId:vm.id,address:trimText(vmTargetForm.address),code:trimText(vmTargetForm.code),thumbprint:vmThumbHex(vmTargetForm.thumbprint)},'vmTargetStatus',function(err){if(!err){vmTargetForm.code='';}});
+      vmPost('/api/vmware/target/receiver',{vmId:vm.id,address:trimText(own.address),code:trimText(own.code),thumbprint:vmThumbHex(own.thumbprint)},'vmTargetStatus',function(err){if(!err){own.code='';}});
     }));
     if(receiver){var ul=el('ul','vm-findings');vmArr(receiver.mapping).forEach(function(name,i){var d=vmArr(vm.disks)[i]||{},rd=vmArr(receiver.disks).filter(function(x){return x.name===name;})[0]||{};ul.appendChild(el('li','good',(d.label||'Disk '+(i+1))+' ('+formatBytesShort(d.capacityBytes)+') goes to '+name+(rd.label?', '+rd.label:'')+' ('+formatBytesShort(rd.size)+').'));});rc.appendChild(ul);}
     var hv=!vmIsVMwareVM(vm);
     var mv=vmTargetStep(section,(creatable?'5. ':'3. ')+'Copy and cut over',vm.source==='proxmox'||vm.source==='kvm'?'Each copy takes a '+(vm.source==='proxmox'?'Proxmox VE':'libvirt')+' snapshot of the running VM, reads the frozen disks read only over SSH and removes the snapshot. The cutover shuts the guest down from inside and reads it once more.':hv?'Each copy takes a checkpoint on the source Hyper-V host and sends the disks it froze; on Windows Server 2016 and later Hyper-V\'s change tracking (RCT) makes later copies read only what changed. The disks are read through the host\'s administrative shares with this computer\'s Windows account.':'',vm.source==='proxmox'||vm.source==='kvm'?'From this computer: the KVM host to the receiver':hv?'From this computer: the Hyper-V host to the receiver':'From this computer: vCenter to the receiver');
     if(last){var lu=el('ul','vm-findings');if(last.round){vmArr(last.round.disks).forEach(function(d){lu.appendChild(el('li','good',d.label+': '+(vmCopyModeLabels[d.mode]||d.mode)+' to '+d.target+', '+formatBytesShort(d.bytesWritten)+' written'+(d.verified?', verified':'')+'.'));});}if(v.moveError){lu.appendChild(el('li','warning',v.moveError));}if(lu.childNodes.length){mv.appendChild(lu);}}
     if(!v.canPrepare&&!hv){mv.appendChild(siNote('To copy, sign in to vCenter or ESXi.'));}
-    if(!hv){mv.appendChild(vmTargetCheck('quiesce','Quiesce the guest for each copy (VMware Tools, VSS in Windows)',!!vm.toolsRunning));}
-    if(!hv&&vmArr(vm.mediaImages).length){mv.appendChild(vmTargetCheck('ejectMedia','Eject CD/DVD and floppy images before copying: the drives are set to a client device, not connected (the ISO path is recorded first), so a missing ISO cannot stop the copy ('+vmArr(vm.mediaImages).join(', ')+')',true));}
+    if(!hv){mv.appendChild(vmTargetCheck(own,'quiesce','Quiesce the guest for each copy (VMware Tools, VSS in Windows)',!!vm.toolsRunning));}
+    if(!hv&&vmArr(vm.mediaImages).length){mv.appendChild(vmTargetCheck(own,'ejectMedia','Eject CD/DVD and floppy images before copying: the drives are set to a client device, not connected (the ISO path is recorded first), so a missing ISO cannot stop the copy ('+vmArr(vm.mediaImages).join(', ')+')',true));}
     var row=el('div','vm-move-actions dp-actions');
     var copy=vmTargetButton('vmTargetCopy',last&&!last.cutover?'Copy changes\u2026':'Copy disks\u2026',function(){
-      openMigrateDialog({title:'Copy '+vm.name,path:'/api/vmware/target/move',understand:'I understand '+vm.name+' gets a temporary snapshot in vSphere while it copies',field:'confirm',body:vmWithEject({vmId:vm.id,action:'copy',quiesce:!!vmTargetForm.quiesce},vm,hv),expected:vm.name,label:"Type the VM's name to confirm",button:'Copy disks',
+      openMigrateDialog({title:'Copy '+vm.name,path:'/api/vmware/target/move',understand:'I understand '+vm.name+' gets a temporary snapshot in vSphere while it copies',field:'confirm',body:vmWithEject({vmId:vm.id,action:'copy',quiesce:!!own.quiesce},vm,hv,own),expected:vm.name,label:"Type the VM's name to confirm",button:'Copy disks',
         paragraphs:[hv?'The VM keeps running. On the source Hyper-V host this will:':'The VM keeps running. vSphere will:'],list:(hv?[vmHyperVCheckpointStep]:['turn on changed block tracking for this VM, if it is off','take a snapshot named "Server Inventory and Migration Manager replication" and remove it when the copy ends']).concat(['send each disk to '+(receiver?'the receiver at '+receiver.link.address:'its new VM, pairing it first')]),
         after:function(){vmMarkRunning('move','moving','Copying '+vm.name+'\'s disks.');}});
     });
     var cut=vmTargetButton('vmTargetCutover','Cut over\u2026',function(){
-      openMigrateDialog({title:'Cut over '+vm.name,path:'/api/vmware/target/move',understand:'I understand '+vm.name+' is shut down and moved now',field:'confirm',body:vmWithEject({vmId:vm.id,action:'cutover'},vm,hv),expected:vm.name,label:"Type the VM's name to confirm",button:'Shut down and cut over',
+      openMigrateDialog({title:'Cut over '+vm.name,path:'/api/vmware/target/move',understand:'I understand '+vm.name+' is shut down and moved now',field:'confirm',body:vmWithEject({vmId:vm.id,action:'cutover'},vm,hv,own),expected:vm.name,label:"Type the VM's name to confirm",button:'Shut down and cut over',
         alert:hv?vmHyperVShutdownAlert('new '+(target==='physical'?'server':'VM')+' is running'):'The VMware VM is shut down through VMware Tools and stays off. Users lose access until the new '+(target==='physical'?'server':'VM')+' is running.',
         paragraphs:['In this order:'],list:['shut the guest down (never a hard power-off)','copy the last changes and verify every disk'].concat(created?['turn off the receiver VM on '+label+', switch it to boot from its first disk and start it']:['then restart the new '+(target==='physical'?'server':'VM')+' from its own disk yourself']),
         after:function(){vmMarkRunning('move','moving','Cutting '+vm.name+' over.');}});
@@ -28939,13 +28958,17 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       }else{
         var confirm=vrPut(box,'section','vr-panel');
         vrPut(confirm,'h3','','Run on '+d.computer);
-        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':vmArr(plan.names).length?'This reads service status only.':'Only the recorded exclusions will be checked.'));
+        var vrNoteText=(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':vmArr(plan.names).length?'This reads service status only.':'Only the recorded exclusions will be checked.');
+        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+vrNoteText);
         var check=vrCheck(confirm,'I confirmed the original server is isolated and this is the active replacement.');
-        var host=vrField(confirm,'Type '+d.computer+' to confirm','',null,'Computer name');
-        var run=vrBtn(vrPut(confirm,'div','vr-actions'),plan.mode==='start'?'Start and verify services':'Verify services',function(){
-          vrSend(v,{action:'run-services',confirmed:check.checked,computer:host.value,review:d.serviceReview},'Request recorded. Waiting for the moved server.');
+        var host=cfmField(vrField(confirm,'Type '+d.computer+' to confirm','',null,'Computer name'),d.computer,'I understand '+(plan.mode==='start'?'the listed services may be started':'service status is read')+' on '+d.computer);
+        var runTitle=plan.mode==='start'?'Start and verify services':'Verify services';
+        var run=vrBtn(vrPut(confirm,'div','vr-actions'),runTitle,function(){
+          cfmAsk({title:runTitle+' on '+d.computer+'?',text:vrNoteText,button:runTitle},function(){
+            vrSend(v,{action:'run-services',confirmed:check.checked,computer:cfmVal(host,d.computer),review:d.serviceReview},'Request recorded. Waiting for the moved server.');
+          });
         },true);
-        function ready(){run.disabled=!check.checked||trimText(host.value).toLowerCase()!==d.computer.toLowerCase();}
+        function ready(){run.disabled=!check.checked||!cfmOk(host,d.computer);}
         host.addEventListener('input',ready);check.addEventListener('change',ready);ready();
       }
     }
@@ -29523,6 +29546,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       // show it, so the next Cut over confirms what is current.
       if(err&&data&&data.readiness&&rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[body.agent+'/'+body.id]=data.readiness;renderRpDetails();}
       if(inCut){vmSetStatus('rpCutStatus',err?byId('rpDetailsStatus').textContent:'',!!err);}
+      // Rule 367: a refused isolated cutover reads the client access
+      // version again, so the next Cut over sends the current one.
+      if(err&&action==='cutover'&&body.isolation){rpRefresh();}
       if(err&&action==='cutover'&&/Type the password of/.test(String(err))){var plPw=rpLivePlan();if(plPw&&plPw.user){rpLivePassFor='cutover';actShow(byId('rpCutForm'),false);byId('rpLivePass').classList.remove('hidden');byId('rpLivePassLabel').textContent='Password of '+plPw.user;byId('rpLiveStatus').textContent='Nothing was stopped. The final drive copy needs the password of '+plPw.user+', which the app keeps only while it is open. Type it here, then choose Cut over again.';byId('rpLivePass').scrollIntoView({block:'center'});byId('rpLivePassword').focus();}}
       if(err){return;}
       if(action==='delete'){if(rpLogState.open){closeRpLogDrawer();}rpDetail=null;rpPick='';byId('rpDetails').classList.add('hidden');notice('The job was deleted. The copies on the receiver were left as they are.',false);return;}
@@ -30924,11 +30950,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     }
     rcField(box,f,'sole',action==='block'?'I authorize interrupting both servers.':action==='remove'?'I verified both VMs are off.':'I verified which server alone owns writes.',true);
     rcField(box,f,'services',action==='manual'?'I verified Windows startup, the copied disk, the network settings and client isolation.':action==='open'?'The application, endpoint and client test passed.':'I checked both VMs, the listed ports and the test client.',true);
-    var fields=rcAdd(box,'div','rc-grid');rcField(fields,f,'reference','Ticket or report reference');rcField(fields,f,'confirm','Type '+name+' to confirm');
+    var fields=rcAdd(box,'div','rc-grid');rcField(fields,f,'reference','Ticket or report reference');cfmField(rcField(fields,f,'confirm','Type '+name+' to confirm'),name,'I understand '+label+' acts on '+name+' now');
     var bar=rcAdd(box,'div','migrate-row');
     rcButton(bar,'Back','back',function(){if(r){isoStatus(v,r);}else{isoSetup(v);}});
     rcButton(bar,label,'apply',function(){
-      if(!f.sole||!f.services||!(f.reference||'').trim()||(f.confirm||'').trim().toLowerCase()!==name.toLowerCase()){vmSetStatus('isoMessage','Check both confirmations, the reference and the job name.',true);return;}
+      if(!f.sole||!f.services||!(f.reference||'').trim()||(f.confirm||'').trim().toLowerCase()!==name.toLowerCase()){vmSetStatus('isoMessage',cfmStyle()==='typed'?'Check both confirmations, the reference and the job name.':'Tick every confirmation and fill in the reference.',true);return;}
+      cfmAsk({title:label+' for '+name+'?',text:warning[action],button:label},send);
+    },true);
+    function send(){
       var target=r?{id:r.id,accessVersion:a.version,revision:g?g.version:0}:Object.assign({reviewed:p.reviewed},v.plan);
       v.changed=true;
       isoSend(v,Object.assign({action:'access-'+action},target,f),function(data){
@@ -30936,7 +30965,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         if(action==='remove'){isoPage('Isolation removed');rcAdd(byId('isoBody'),'p','migrate-help','Both VMs were off. Confirm independent access controls before starting either server.');return;}
         isoStatus(v,data.record);vmSetStatus('isoMessage','Adapter rules verified.',false);
       });
-    },true);
+    }
   }
   byId('rpIsolation').addEventListener('click',function(){if(rpDetail){isoOpen({agent:rpDetail.agent,id:rpDetail.id});}});
   byId('rpIsolatedJobs').addEventListener('click',function(){isoOpen(null);});
@@ -31164,11 +31193,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var box=rcAdd(parent,'div','rc-flow');box.setAttribute('data-rc-step',step);
     function row(){return rcAdd(box,'div','migrate-row');}
     function help(s){rcAdd(box,'p','migrate-help',s);}
-    function button(title,action,primary,bar){return rcButton(bar||row(),title,action,function(){rvGuideCall(r,v,action);},primary);}
+    // A button drawn right after confirm() is the action it confirms: in the
+    // prompt style it asks first (rule 55).
+    var asks=null;
+    function button(title,action,primary,bar){var ask=asks;asks=null;return rcButton(bar||row(),title,action,function(){if(ask){cfmAsk({title:title+'?',text:'This acts on '+ask+' now.',button:title},function(){rvGuideCall(r,v,action);});}else{rvGuideCall(r,v,action);}},primary);}
     function reference(parent){rcField(parent||box,fields,'reference','Owner’s ticket or report reference');}
     function confirm(name,sole,services,parent){
       rcField(parent||box,fields,'sole',sole,true);if(services){rcField(parent||box,fields,'services',services,true);}
-      rcField(parent||box,fields,'confirm','Type '+name+' to confirm');
+      cfmField(rcField(parent||box,fields,'confirm','Type '+name+' to confirm'),name,'I understand this acts on '+name+' now');asks=name;
     }
     function freeze(parent){
       rcAdd(parent,'p','migrate-help',r.access?'Drain active sessions and stop application writes. The console blocks the listed ports on both VMs and verifies the rules before recording the freeze. Cover all other paths separately.':'Let the reverse job catch up. Drain sessions and stop new writes. Block client traffic outside both servers, for example at the load balancer. A local firewall rule may disappear when the server boots from the copy.');
@@ -31380,7 +31412,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     rvInventoryEntry(box,v,'Choose the shared inventory');
     rcField(box,f,'protected','I verified the rollback copy is protected separately.',true);
     rcField(box,f,'sole','Only the replacement serves clients. The original is isolated.',true);
-    rcField(box,f,'confirm','Type '+rv.plan.server+' to confirm');
+    cfmField(rcField(box,f,'confirm','Type '+rv.plan.server+' to confirm'),rv.plan.server,'I understand '+rv.plan.server+' stays the server clients use, and its takeover is recorded now');
     rcBusy(box,rv.busy);
   }
   function rvSaveTakeover(){
@@ -31434,7 +31466,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             rcField(manual,rv.setup.fields,'reference','Reconciliation ticket');
             rcField(manual,rv.setup.fields,'sole','Only the replacement serves clients and the original is isolated.',true);
             rcField(manual,rv.setup.fields,'protected','I reconciled the changes independently and protected the fallback.',true);
-            rcField(manual,rv.setup.fields,'confirm','Type '+rv.plan.server+' to confirm');
+            cfmField(rcField(manual,rv.setup.fields,'confirm','Type '+rv.plan.server+' to confirm'),rv.plan.server,'I understand '+rv.plan.server+' stays the server clients use while the way back is built');
           }
         }
       } else {nextOff=true;}
@@ -31481,11 +31513,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('rvClose').addEventListener('click',function(){actShow(byId('rvDialog'),false);});
   byId('rvBack').addEventListener('click',function(){if(rv.step>0){rv.step--;rv.error='';rvRender();}});
   byId('rvNext').addEventListener('click',function(){
-    if(rv.step===0){if(rv.plan&&rv.plan.commonPoint&&!rv.record){rvSaveTakeover();return;}
+    if(rv.step===0){if(rv.plan&&rv.plan.commonPoint&&!rv.record){cfmAsk({title:'Record the takeover of '+rv.plan.server+'?',text:'This records that '+rv.plan.server+' is the server clients use now.',button:'Record'},rvSaveTakeover);return;}
       if(rv.plan&&rv.plan.guidedWhy&&!rv.record){
         var m=rv.setup.fields;
         if(!m.sole||!m.protected||!String(m.reference||'').trim()||String(m.confirm||'').trim().toLowerCase()!==rv.plan.server.toLowerCase()){
-          wzWhy(byId('rvWhy'),'Confirm the operator review and enter the ticket and replacement name.',true);return;
+          wzWhy(byId('rvWhy'),cfmStyle()==='typed'?'Confirm the operator review and enter the ticket and replacement name.':'Tick every confirmation and enter the ticket.',true);return;
         }
       }
       rv.step=1;rvRender();return;}
@@ -32374,15 +32406,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var details=el('details'),summary=el('summary','','Windows topology report'),report=el('p','selectable',e.topology);report.tabIndex=0;
       details.appendChild(summary);details.appendChild(report);box.appendChild(details);
     }
-    var confirm=nrpField(box,'Type '+p.target+' to confirm','nrpConfirm',null,'','Destination server name');
+    var confirm=cfmField(nrpField(box,'Type '+p.target+' to confirm','nrpConfirm',null,'','Destination server name'),p.target,'I understand this changes '+p.target);
     var label=el('label','vm-check'),tick=el('input');tick.type='checkbox';tick.id='nrpAccept';label.appendChild(tick);
     label.appendChild(el('span','',release?(sr?'I verified the original source and understand the job will remain paused.':'I will manage this application copy separately and keep its files outside the migration.'):
       sr?'I reviewed the topology and verified the backup. Windows can replace all data on '+p.target+' '+p.destination+': and use both log drives.':
       sql?'I confirmed backups, free space and permission for this group to create the secondary database.':'I verified the backup and free space. Exchange can seed a new passive copy.'));
     box.appendChild(label);
     var action=release?(sr?'Return to files':'Finish monitoring'):sr?'Start replication':sql?'Add database':'Add passive copy';
-    nrpActions(action,function(){nrpAsk(v,release?'return':'apply',{token:data.token,confirm:confirm.value,acknowledge:tick.checked});},'Back',function(){nrpAsk(v,'options');});
-    v.validate=function(){byId('nrpNext').disabled=v.busy||!tick.checked||trimText(confirm.value).toLowerCase()!==p.target.toLowerCase();};
+    nrpActions(action,function(){cfmAsk({title:action+' on '+p.target+'?',text:text,button:action},function(){nrpAsk(v,release?'return':'apply',{token:data.token,confirm:cfmVal(confirm,p.target),acknowledge:tick.checked});});},'Back',function(){nrpAsk(v,'options');});
+    v.validate=function(){byId('nrpNext').disabled=v.busy||!tick.checked||!cfmOk(confirm,p.target);};
     confirm.addEventListener('input',v.validate);tick.addEventListener('change',v.validate);v.validate();
     nrpNote('Review expires in 5 minutes. Both servers will be checked again.');
   }
@@ -45011,7 +45043,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         if (!hasView) { return 'Enter both SQL Servers and select Read both servers to continue.'; }
         if (step === 1 && typeof sqPicked === 'function' && !sqPicked().length) { return 'Tick at least one database to move.'; }
         if (step === 3 && !trimText(byId('sqBackup').value)) { return 'Enter a shared backup folder both SQL Servers can reach.'; }
-        if (step === 4) { return 'Check the plan, type the plan name to confirm, then select Start.'; }
+        if (step === 4) { return typeof cfmStyle === 'function' && cfmStyle() !== 'typed' ? 'Check the plan, confirm it, then select Start.' : 'Check the plan, type the plan name to confirm, then select Start.'; }
         return '';
       }
     });

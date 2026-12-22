@@ -14,6 +14,7 @@
 const {chromium}=require('playwright');
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const ROOT=path.resolve(__dirname,'..'),DOCS=path.join(ROOT,'docs'),TOUR=path.join(DOCS,'tour'),SHOTS=path.join(TOUR,'shots');
+const PAGES=4;// shots captured at the same time
 const W=1440,H=900,MOVE_LIMIT=6;// percent of the image a pin may move before --check reports it (a warning: fonts differ between computers, so the same layout can wrap differently in CI)
 
 function readSteps(){const t=fs.readFileSync(path.join(TOUR,'steps.js'),'utf8');return JSON.parse(t.slice(t.indexOf('=')+1).trim().replace(/;\s*$/,''));}
@@ -109,12 +110,15 @@ R['hyperv-utilization']={go:async p=>{await tool(p,'environment');await p.evalua
 R['vmware-readiness']={go:async p=>{await tool(p,'environment');await p.locator('#vmObjTabs').getByText(/^VMs/).first().click();await sleep(900);await scrollTo(p,'#vmCountsTitle',true);}};
 R['vmware-report']={doc:'demo/files/VMware-Readiness-Report.html',screen:'Readiness report (HTML, also Word and PDF)',go:async p=>{}};
 R['new-migration']={go:async p=>{await tool(p,'wizard');await p.locator('[data-nw-source="vms"]').click();await sleep(1000);
- for(const n of ['APP02','BR-APP01']){await p.locator('#nwVmList tr').filter({hasText:n}).locator('input[type=checkbox]').first().check();await sleep(300);}}};
+ for(const n of ['APP02','BR-APP01']){await p.locator('#nwVmList tr').filter({hasText:n}).locator('input[type=checkbox]').first().check();await sleep(300);}
+ await p.evaluate(()=>document.querySelector('#nwVmOff').scrollIntoView({block:'end'}));await sleep(300);}};
 R['new-migration-where']={go:async p=>{await R['new-migration'].go(p);await click(p,'#nwNext');await sleep(1000);await click(p,'[data-nw-target="here"]');await sleep(1200);}};
-R['new-migration-how']={go:async p=>{await R['new-migration-where'].go(p);await click(p,'#nwNext');await sleep(1500);await scrollTo(p,'#nwMarkSource');}};
+R['new-migration-how']={go:async p=>{await R['new-migration-where'].go(p);await click(p,'#nwNext');await sleep(1500);}};
+R['new-migration-options']={go:async p=>{await R['new-migration-how'].go(p);await scrollTo(p,'#nwMarkSource');}};
 R['new-migration-review']={go:async p=>{await R['new-migration-how'].go(p);await click(p,'#nwNext');await sleep(1500);await click(p,'#nwNext');await sleep(2000);}};
 R['new-migration-status']={go:async p=>{await R['new-migration-review'].go(p);await p.locator('#nwConfirmTick').check();await sleep(400);await click(p,'#nwNext');await sleep(6000);}};
 R['migration-plans']={go:async p=>{await tool(p,'plans');}};
+R['migration-plans-actions']={go:async p=>{await tool(p,'plans');await scrollTo(p,'#mpPlanGroup');}};
 R['plan-rolling']={go:async p=>{await tool(p,'plan');await p.locator('#vmScenarios input[type=radio]').nth(1).check();await sleep(1500);await scrollTo(p,'#vmCapacityTitle',true);}};
 R['recorded-hosts']={go:async p=>{await tool(p,'hosts');await sleep(1200);await click(p,'#haTiles [data-ha-filter="removed"]');await click(p,'#haBody [data-ha-open]');await sleep(800);}};
 R['directory']={go:async p=>{await tool(p,'directory');await sleep(1200);await click(p,'#dxBody tr[data-dx-row]');await sleep(600);}};
@@ -150,8 +154,7 @@ R['extend-drive-existing']={go:async p=>{
  await p.locator('#growLetter').selectOption('X');
  await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
  await click(p,'#growRead');await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
- await click(p,'#growFree');await click(p,'#growScaleNote summary');
- await p.locator('#growScaleNote .grow-detail[open]').waitFor();
+ await click(p,'#growFree');await p.locator('#growScaleNote summary').waitFor();
 }};
 R['extend-drive-aligned']={query:'?example=extend-drive&view=aligned',focus:'#growDialog',go:async p=>{
  await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
@@ -232,7 +235,7 @@ R['native-setup']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
 R['native-review']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
  await R['native-setup'].go(p);
  await click(p,'#nrpNext');
- await p.locator('#nrpConfirm').waitFor();
+ await p.locator('#nrpAccept').waitFor();
 }};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
@@ -254,7 +257,9 @@ async function capture(names,check){
  const browser=await chromium.launch(exe?{executablePath:exe}:{});const problems=[];
  const record=old&&names.length?old:{version:appVersion(),width:W,height:H,shots:{}};record.version=appVersion();
  try{
- for(const w of list){
+ // Every shot has a page of its own, so several are captured side by side.
+ const queue=list.slice();
+ const next=async()=>{for(let w;(w=queue.shift());){
   const r=R[w.shot.name],width=r.width||W,page=await browser.newPage({viewport:{width,height:H},deviceScaleFactor:r.focus?2:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+(r.doc||'demo/index.html')+(r.query||''));
@@ -283,11 +288,14 @@ async function capture(names,check){
     var all=[].filter.call(document.querySelectorAll(sel),function(e){if(!text){return true;}if((e.textContent||'').indexOf(text)<0){return false;}
      return ![].some.call(e.children,function(c){return (c.textContent||'').indexOf(text)>=0;});}),first=null;// the innermost element holding the text
     for(var i=0;i<all.length;i++){var e=all[i],b=e.getBoundingClientRect(),s=getComputedStyle(e);var o={x:b.x,y:b.y,w:b.width,h:b.height,hidden:s.visibility==='hidden'||b.width===0||b.height===0};
-     var cy=b.y+Math.min(b.height/2,24);if(!first){first=o;}if(!o.hidden&&b.x+b.width>0&&b.x<W&&cy>0&&cy<H){return o;}}
+     var cy=b.y+Math.min(b.height/2,24);if(!first){first=o;}
+     // A window, drawer or scrolled-away part in front of the control hides it from the reader.
+     var hit=document.elementFromPoint(b.x+Math.min(b.width/2,40),cy);o.covered=!!hit&&!e.contains(hit)&&!hit.contains(e)?(hit.id?'#'+hit.id:hit.tagName.toLowerCase()+(typeof hit.className==='string'&&hit.className?'.'+hit.className.trim().split(/\s+/)[0]:'')):'';if(!o.hidden&&b.x+b.width>0&&b.x<W&&cy>0&&cy<H){return o;}}
     return first;},[pin[0],W,H]);
    if(!box){problems.push(w.shot.name+': pin "'+pin[1]+'" finds nothing for '+pin[0]);pins.push(null);continue;}
    const cx=box.x+Math.min(box.w/2,40)-area.x,cy=box.y+Math.min(box.h/2,24)-area.y;// the top left of large controls, where their label is
    if(box.hidden||cx<0||cy<0||cx>area.width||cy>area.height){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is not on screen');}
+   else if(box.covered){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is behind '+box.covered);}
    pins.push([+(cx/area.width*100).toFixed(1),+(cy/area.height*100).toFixed(1)]);
   }
   if(errors.length){problems.push(w.shot.name+': page errors: '+errors.join(' | '));}
@@ -304,10 +312,12 @@ async function capture(names,check){
    console.log(w.shot.name+': '+screen);
   }
   await page.close();
- }
+ }};
+ await Promise.all(Array.from({length:PAGES},next));
  }finally{await browser.close();server.close();}
  if(!check){
-  for(const k of Object.keys(record.shots)){if(!wanted.some(w=>w.shot.name===k)){delete record.shots[k];}}
+  // Written in tour order, whichever page finished first.
+  record.shots=Object.fromEntries(wanted.filter(w=>record.shots[w.shot.name]).map(w=>[w.shot.name,record.shots[w.shot.name]]));
   fs.writeFileSync(path.join(TOUR,'shots.js'),'// Written by scripts/capture_tour.cjs: the screen each tour screenshot shows and where its pins sit (percent of the image).\nwindow.TOUR_SHOTS = '+JSON.stringify(record,null,1)+';\n');
  }
  return problems;
