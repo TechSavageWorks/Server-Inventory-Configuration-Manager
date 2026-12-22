@@ -294,3 +294,42 @@ func TestTestVMConsole(t *testing.T) {
 		t.Fatal(o, api.posted())
 	}
 }
+
+type cnDropAPI struct {
+	cnAPI
+	opened int
+}
+
+// Stream drops the first connection right after its first picture.
+func (a *cnDropAPI) Stream(ctx context.Context, method, path string, body any) (io.ReadCloser, error) {
+	a.mu.Lock()
+	a.opened++
+	n := a.opened
+	a.mu.Unlock()
+	if n == 1 {
+		return io.NopCloser(strings.NewReader(a.stream)), nil
+	}
+	return a.cnAPI.Stream(ctx, method, path, body)
+}
+
+// A console whose connection drops is connected again, as the page does.
+func TestConsoleReconnects(t *testing.T) {
+	was, wait := ui.Motion, cnRetryWait
+	ui.Motion, cnRetryWait = &ui.MotionPolicy{Setting: "off"}, time.Millisecond
+	defer func() { ui.Motion, cnRetryWait = was, wait }()
+	api := &cnDropAPI{cnAPI: cnAPI{fakeAPI: fakeAPI{rows: sampleRows()}, stream: cnStreamText(64, 48)}}
+	j := NewJobs(api)
+	q := make(uiThread, 64)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.ctx = &u.Ctx
+	c := j.Consoles()
+	s := &cnSession{id: "c1"}
+	c.stream(s)
+	cnWait(q, func() bool { api.mu.Lock(); defer api.mu.Unlock(); return api.opened >= 2 })
+	if s.view != nil && s.view.Status == "failed" {
+		t.Fatal("the console gave up instead of connecting again")
+	}
+	s.cancel()
+}

@@ -592,6 +592,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 	if !decodeVMwareRequest(response, request, &input) {
 		return
 	}
+	if request.Context().Value(desktopAccessKey{}) == desktopCLI && !cliPlanAction(input.Action) {
+		fail(http.StatusForbidden, "This plan action is unavailable on the command line.")
+		return
+	}
 	if loadErr != "" {
 		fail(http.StatusInternalServerError, "The saved plans could not be read: "+loadErr)
 		return

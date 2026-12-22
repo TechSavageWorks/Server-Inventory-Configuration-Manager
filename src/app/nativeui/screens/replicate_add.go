@@ -66,6 +66,7 @@ type rpAdd struct {
 	tPush     *ui.Button
 	tStatus   *ui.Label
 	tFields   *RecvFields
+	tAdminKey *ui.TextField
 	tFinder   *ReceiverFinder
 	tPair     *ui.Button
 	tAddState *ui.Label
@@ -152,7 +153,7 @@ func (a *rpAdd) build() {
 	// Install.
 	a.platform = ui.NewSelect([]ui.Option{{Value: "windows", Text: "Windows (installed through PowerShell remoting)"}, {Value: "linux", Text: "Linux (installed over SSH)"}}, "windows", nil)
 	a.platform.PageLook = true
-	a.helpWin = formHelp("Installs over PowerShell remoting, signed in with Kerberos. Needs administrator rights on the server and WinRM (on by default).")
+	a.helpWin = formHelp("Installs over PowerShell remoting, signed in with Kerberos. Needs administrator rights on the server and WinRM (on by default). Pairing an existing agent revokes its previous keys. To keep other consoles, run --agent-add-console on the source.")
 	a.helpWin.Base().Tooltip = "Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. A server that already runs a current agent is paired as it is, without installing again; an older agent is upgraded in place. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later)."
 	a.helpLinux = formHelp("Installs over SSH as a systemd service, from simm-agent-linux-amd64 beside this program. Use root or an account that may use sudo.")
 	a.helpLinux.Base().Tooltip = "Runs on this computer and installs the agent as a systemd service on each server over SSH, using simm-agent-linux-amd64 from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run sudo ./simm-agent-linux-amd64 --agent-install on the server and add it below."
@@ -230,11 +231,13 @@ func (a *rpAdd) build() {
 	a.tFinder = NewReceiverFinder(r.api, r.onUI, r.relayout, a.tFields)
 	ta, tc := formField("Target address", a.tFields.Address), formField("Pairing code", a.tFields.Code)
 	ta.Base().Grow, tc.Base().Grow = 1, 1
+	a.tAdminKey = formInput("Only for Windows target management", 0)
+	a.tAdminKey.Password = true
 	a.tPair = ui.PrimaryButton("Pair target", a.pairTarget)
 	a.tAddState = formHelp("")
 	pairCard := card("Or pair a target that is already running",
-		formHelp("If you already set up a Target service on another Windows server or receiver ISO, look it up on this network or paste its address, certificate thumbprint, and pairing code."),
-		a.tFinder.Widget(), ui.HBox(12, ta, tc), formField("Certificate thumbprint", a.tFields.Thumb), ui.HBox(0, a.tPair, ui.Spacer()), a.tAddState)
+		formHelp("A pairing code allows disk transfers. To manage a Windows target, set up the Target Service with an administrator account or enter its separate administration key."),
+		a.tFinder.Widget(), ui.HBox(12, ta, tc), formField("Administration key (optional)", a.tAdminKey), formField("Certificate thumbprint", a.tFields.Thumb), ui.HBox(0, a.tPair, ui.Spacer()), a.tAddState)
 	a.tgtPane = ui.VBox(10, startCard, pairCard)
 
 	// Foot: Set up this computer… on the left, then the status, Stop
@@ -260,6 +263,7 @@ func (a *rpAdd) build() {
 	a.d.OnClose = func() {
 		a.pass.SetValue("")
 		a.tPass.SetValue("")
+		a.tAdminKey.SetValue("")
 		a.close = nil
 		if r.add == a {
 			r.add = nil
@@ -742,11 +746,13 @@ func (a *rpAdd) pairTarget() {
 		return
 	}
 	say("Connecting to "+addr+"…", false)
+	key := strings.TrimSpace(a.tAdminKey.Value)
+	a.tAdminKey.SetValue("")
 	api := r.api
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		err := api.Post(ctx, "/api/repl/targets", map[string]any{"action": "add", "address": addr, "thumbprint": thumb, "code": code}, nil)
+		err := api.Post(ctx, "/api/repl/targets", map[string]any{"action": "add", "address": addr, "thumbprint": thumb, "code": code, "targetKey": key}, nil)
 		r.onUI(func() {
 			if err != nil {
 				say(err.Error(), true)

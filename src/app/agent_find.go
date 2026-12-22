@@ -96,30 +96,67 @@ func agentFoundHost(answer vmReceiverAnnouncement) string {
 	return ""
 }
 
-// replPairAgent gives an installed agent a new key, keeping its port,
-// certificate and jobs, and returns the key (shown once, never saved).
-// The running agent reads the new key from its settings on the next
-// request (replAgentServer.authorized), so its jobs keep running.
-func replPairAgent(dir, console string) (key, thumbprint string, port int, err error) {
-	config, err := loadReplAgentConfig(dir)
-	if err != nil {
-		return "", "", 0, fmt.Errorf("no agent is installed here (%v)", err)
-	}
-	_, thumbprint, err = replAgentCertificate(dir)
-	if err != nil {
-		return "", "", 0, err
-	}
-	key = replNewAgentKey()
-	next := replKeyHash(key)
-	config.KeyHashes = replPairKeys(config.KeyHash, config.KeyHashes, next)
-	config.KeyHash = next
-	if console != "" {
-		config.Console = console
-	}
-	if err := saveReplAgentConfig(dir, config); err != nil {
-		return "", "", 0, err
-	}
-	return key, vmNormalizeThumbprint(thumbprint), config.Port, nil
+// Pairing after a lost or replaced key revokes ALL older keys. Adding a
+// second administrator is a separate, explicit operation on the agent.
+func replPairAgent(dir, console string) (string, string, int, error) {
+	return enrollAgentConsole(dir, console, false)
+}
+func enrollAgentConsole(dir, console string, add bool) (key, thumb string, port int, err error) {
+	err = editReplAgentConfig(dir, func() error {
+		cfg, err := loadReplAgentConfig(dir)
+		if err != nil {
+			return fmt.Errorf("no agent is installed here (%v)", err)
+		}
+		if add && len(cfg.KeyHashes) >= replAgentKeepKeys {
+			return fmt.Errorf("the agent already has %d consoles. Revoke one before adding another", replAgentKeepKeys+1)
+		}
+		_, fp, err := replAgentCertificate(dir)
+		if err != nil {
+			return err
+		}
+		next, err := generateAgentKey()
+		if err != nil {
+			return err
+		}
+		if add {
+			cfg.KeyHashes = append(cfg.KeyHashes, replKeyHash(next))
+		} else {
+			cfg.KeyHash = replKeyHash(next)
+			cfg.KeyHashes = nil
+			if console != "" {
+				cfg.Console = console
+			}
+		}
+		if err := storeReplConfigLocked(dir, cfg); err != nil {
+			return err
+		}
+		key, thumb, port = next, vmNormalizeThumbprint(fp), cfg.Port
+		return nil
+	})
+	return
+}
+
+func revokeAgentConsole(dir, id string) error {
+	return editReplAgentConfig(dir, func() error {
+		cfg, err := loadReplAgentConfig(dir)
+		if err != nil {
+			return err
+		}
+		var kept []string
+		for _, h := range append([]string{cfg.KeyHash}, cfg.KeyHashes...) {
+			if replConsoleID(h) != id {
+				kept = append(kept, h)
+			}
+		}
+		if len(kept) == 1+len(cfg.KeyHashes) {
+			return fmt.Errorf("that console was not found")
+		}
+		if len(kept) == 0 {
+			return fmt.Errorf("use --agent-pair to replace the last console")
+		}
+		cfg.KeyHash, cfg.KeyHashes = kept[0], kept[1:]
+		return storeReplConfigLocked(dir, cfg)
+	})
 }
 
 // agentFound is one found agent as the page lists it.

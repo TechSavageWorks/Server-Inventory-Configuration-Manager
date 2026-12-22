@@ -89,7 +89,7 @@ func TestMigrateStepsRequireCheckCopyAndConfirmation(t *testing.T) {
 	call := func(handler func(http.ResponseWriter, *http.Request), body map[string]any) (int, string) {
 		data, _ := json.Marshal(body)
 		recorder := httptest.NewRecorder()
-		handler(recorder, httptest.NewRequest(http.MethodPost, "/?token=migrate-test", bytes.NewReader(data)))
+		handler(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/", bytes.NewReader(data)))
 		return recorder.Code, recorder.Body.String()
 	}
 	if code, text := call(a.handleMigrateSync, map[string]any{}); code != http.StatusConflict || !strings.Contains(text, "check") {
@@ -142,20 +142,20 @@ func TestCollectionRestoreAndCloseWaitForMigration(t *testing.T) {
 	a := &application{token: "migrate-test", computerName: "SRV-DEMO-01", admin: true, shutdown: make(chan struct{})}
 	a.migrate.action = "sync"
 	recorder := httptest.NewRecorder()
-	a.handleShutdown(recorder, httptest.NewRequest(http.MethodPost, "/api/shutdown?token=migrate-test", nil))
+	a.handleShutdown(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/api/shutdown", nil))
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "migration") {
 		t.Fatal("close accepted during a migration step:", recorder.Code, recorder.Body.String())
 	}
 	data, _ := json.Marshal(map[string]any{"outputRoot": t.TempDir(), "inventoryCategories": []string{"Hardware"}, "eventLogDays": 30})
 	recorder = httptest.NewRecorder()
-	a.handleStart(recorder, httptest.NewRequest(http.MethodPost, "/api/start?token=migrate-test", bytes.NewReader(data)))
+	a.handleStart(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/api/start", bytes.NewReader(data)))
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "migration") {
 		t.Fatal("collection accepted during a migration step:", recorder.Code, recorder.Body.String())
 	}
 	a.restore = restoreRuntime{status: "ready", packagePath: t.TempDir(), scan: restoreTestScan()}
 	data, _ = json.Marshal(map[string]any{"packagePath": a.restore.packagePath, "confirmComputerName": "SRV-DEMO-01", "components": []map[string]any{{"id": "firewall", "items": []string{"firewall"}}}})
 	recorder = httptest.NewRecorder()
-	a.handleRestoreStart(recorder, httptest.NewRequest(http.MethodPost, "/api/restore/start?token=migrate-test", bytes.NewReader(data)))
+	a.handleRestoreStart(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/api/restore/start", bytes.NewReader(data)))
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "migration") {
 		t.Fatal("restore accepted during a migration step:", recorder.Code, recorder.Body.String())
 	}
@@ -227,7 +227,7 @@ func TestMigrateConnectAsAccountStaysInMemory(t *testing.T) {
 	call := func(body map[string]any) (int, string) {
 		data, _ := json.Marshal(body)
 		recorder := httptest.NewRecorder()
-		a.handleMigrateDiscover(recorder, httptest.NewRequest(http.MethodPost, "/?token=migrate-test", bytes.NewReader(data)))
+		a.handleMigrateDiscover(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/", bytes.NewReader(data)))
 		return recorder.Code, recorder.Body.String()
 	}
 	if code, text := call(map[string]any{"source": "FS-OTHER", "user": `EXAMPLE\admin`}); code != http.StatusBadRequest || !strings.Contains(text, `password for EXAMPLE\\admin`) {
@@ -241,7 +241,7 @@ func TestMigrateConnectAsAccountStaysInMemory(t *testing.T) {
 	}
 	a.migrate.action = ""
 	recorder := httptest.NewRecorder()
-	a.handleMigrateReset(recorder, httptest.NewRequest(http.MethodPost, "/?token=migrate-test", nil))
+	a.handleMigrateReset(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/", nil))
 	if a.migrate.account != "" || a.migrate.password != "" {
 		t.Fatal("Start over kept the account")
 	}
@@ -262,7 +262,7 @@ func TestMigrateRefusesWindowsProgramAndProfileFolders(t *testing.T) {
 	a := &application{token: "migrate-test", computerName: "SRV-DEMO-01", admin: true, shutdown: make(chan struct{})}
 	a.migrate.action = "sync"
 	recorder := httptest.NewRecorder()
-	a.handleMigrateBrowse(recorder, httptest.NewRequest(http.MethodPost, "/?token=migrate-test", strings.NewReader(`{"share":"Finance"}`)))
+	a.handleMigrateBrowse(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/", strings.NewReader(`{"share":"Finance"}`)))
 	if recorder.Code != http.StatusConflict {
 		t.Fatal("the folder picker opened during a migration step:", recorder.Code, recorder.Body.String())
 	}
@@ -280,7 +280,7 @@ func TestMigrateToAnotherServerFromAnAdminComputer(t *testing.T) {
 	discover := func(body map[string]any) (int, string) {
 		data, _ := json.Marshal(body)
 		recorder := httptest.NewRecorder()
-		a.handleMigrateDiscover(recorder, httptest.NewRequest(http.MethodPost, "/?token=migrate-test", bytes.NewReader(data)))
+		a.handleMigrateDiscover(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/", bytes.NewReader(data)))
 		return recorder.Code, recorder.Body.String()
 	}
 	if code, text := discover(map[string]any{"source": "FS-OLD-07"}); code != http.StatusForbidden || !strings.Contains(text, "Another server") {
@@ -312,7 +312,7 @@ func TestMigrateToAnotherServerFromAnAdminComputer(t *testing.T) {
 	call := func(handler func(http.ResponseWriter, *http.Request), body map[string]any) (int, string) {
 		data, _ := json.Marshal(body)
 		recorder := httptest.NewRecorder()
-		handler(recorder, httptest.NewRequest(http.MethodPost, "/?token=migrate-test", bytes.NewReader(data)))
+		handler(recorder, desktopTestRequest("migrate-test", http.MethodPost, "/", bytes.NewReader(data)))
 		return recorder.Code, recorder.Body.String()
 	}
 	if code, text := call(a.handleMigratePlan, map[string]any{"shares": []map[string]any{{"name": "Finance", "destName": "Finance", "destPath": `D:\Shares\Finance`, "allowOverwrite": true}}}); code != http.StatusOK {

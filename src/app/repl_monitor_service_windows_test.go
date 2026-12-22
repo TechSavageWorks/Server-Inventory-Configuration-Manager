@@ -33,7 +33,7 @@ func TestBackgroundMonitorPairedServiceRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		host.AttachReceiver(r)
-		client, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(r.Port()), r.Thumbprint(), r.Code())
+		client, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(r.Port()), r.Thumbprint(), r.targetKey)
 		if err != nil {
 			t.Fatal(err)
 		}

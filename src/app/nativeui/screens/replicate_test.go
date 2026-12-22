@@ -402,6 +402,7 @@ func TestReplicateAddServer(t *testing.T) {
 	a.tFields.Address.SetValue("192.0.2.50:44380")
 	a.tFields.Thumb.SetValue("00112233445566778899001122334455667788990011223344556677889900AA")
 	a.tFields.Code.SetValue("ABCDE-FGHIJ-KLMNO-PQRS")
+	a.tAdminKey.SetValue("ADMIN-KEY")
 	a.pairTarget()
 	q.drain(func() bool { return a.tAddState.Text == "Paired target server added." })
 	var add map[string]any
@@ -410,7 +411,7 @@ func TestReplicateAddServer(t *testing.T) {
 			add = p
 		}
 	}
-	if add == nil || add["address"] != "192.0.2.50:44380" || add["code"] != "ABCDE-FGHIJ-KLMNO-PQRS" {
+	if add == nil || add["address"] != "192.0.2.50:44380" || add["code"] != "ABCDE-FGHIJ-KLMNO-PQRS" || add["targetKey"] != "ADMIN-KEY" || a.tAdminKey.Value != "" {
 		t.Fatalf("pair %v", add)
 	}
 }

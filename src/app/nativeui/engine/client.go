@@ -17,7 +17,7 @@ import (
 )
 
 // TokenHeader carries the app token, as the page's XHR wrapper sends it
-// (main.go authorize reads X-App-Token or ?token=).
+// (main.go authorize reads X-App-Token).
 const TokenHeader = "X-App-Token"
 
 // Client talks to one running engine.

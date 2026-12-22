@@ -102,8 +102,12 @@ func runDriveExtender() error {
 		return err
 	}
 	runtimeDir := browserRuntimeDir()
-	icon := filepath.Join(runtimeDir, "drive-"+a.token+".ico")
-	if err := os.WriteFile(icon, driveIcon, 0600); err != nil {
+	profileID, err := randomHex(24)
+	if err != nil {
+		return err
+	}
+	icon := filepath.Join(runtimeDir, "drive-"+profileID+".ico")
+	if err := writeDesktopMetadata(icon, driveIcon); err != nil {
 		return err
 	}
 	defer os.Remove(icon)
@@ -111,7 +115,7 @@ func runDriveExtender() error {
 	if err != nil {
 		return err
 	}
-	a.server = &http.Server{Handler: a.driveRoutes(), ReadHeaderTimeout: 5 * time.Second,
+	a.server = &http.Server{Handler: desktopRequests(a.driveRoutes(), verifyDesktopPeer), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	go func() {
 		if err := a.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -119,8 +123,8 @@ func runDriveExtender() error {
 			a.stopServer()
 		}
 	}()
-	url := fmt.Sprintf("http://%s/?token=%s", listener.Addr(), a.token)
-	if !a.openWindow(url, runtimeDir, icon) {
+	url := fmt.Sprintf("http://%s/?profile=%s", listener.Addr(), profileID)
+	if !a.openWindow(url, runtimeDir, icon, profileID) {
 		return nil
 	}
 	go a.watchDriveWindow()

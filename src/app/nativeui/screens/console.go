@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -286,6 +287,9 @@ func (c *Consoles) drop(s *cnSession) {
 	}
 }
 
+// cnRetryWait is the pause before a lost console connection is tried again.
+var cnRetryWait = 3 * time.Second
+
 // stream reads the session's picture and state (cnStream).
 func (c *Consoles) stream(s *cnSession) {
 	if s.cancel != nil {
@@ -299,15 +303,26 @@ func (c *Consoles) stream(s *cnSession) {
 	s.cancel = cancel
 	id := s.id
 	go func() {
-		body, err := st.Stream(ctx, http.MethodGet, "/api/console/stream?id="+url.QueryEscape(id), nil)
-		if err == nil {
-			err = cnReadEvents(body, func(event string, data []byte) bool {
-				if ctx.Err() != nil {
-					return false
-				}
-				return c.streamEvent(s, event, data)
-			})
-			body.Close()
+		// A subscription starts with the current screen and state, so a lost
+		// connection is tried again; a refusal or a finished session is not.
+		for ctx.Err() == nil {
+			ended := false
+			body, err := st.Stream(ctx, http.MethodGet, "/api/console/stream?id="+url.QueryEscape(id), nil)
+			if err == nil {
+				_ = cnReadEvents(body, func(event string, data []byte) bool {
+					ended = ctx.Err() != nil || !c.streamEvent(s, event, data)
+					return !ended
+				})
+				body.Close()
+			}
+			var refused interface{ ErrBody() []byte }
+			if ended || errors.As(err, &refused) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(cnRetryWait):
+			}
 		}
 		if ctx.Err() != nil {
 			return

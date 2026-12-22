@@ -256,7 +256,7 @@ func NewServerSetup(api API) *ServerSetup {
 	fields.Align, fields.Wrap = ui.AlignEnd, true
 	s.bundleWhy = ui.Text("", 11.5, ui.WeightNormal, ui.ToneMuted)
 	s.bundleWhy.Wrap = true
-	s.bundleCard = newOptCard("Prepare this package for a new server", "Adds a migration bundle so the Restore tab on a different server can rebuild this one's roles working: roles and features, local users and groups, file shares, certificates with their private keys, IIS with its passwords, HTTPS bindings and website files. Certificates and passwords are encrypted with a passphrase you choose; it is never saved, so keep it with your migration notes. Needs administrator rights.", func(on bool) {
+	s.bundleCard = newOptCard("Prepare this package for a new server", "Turn this on to collect a new protected bundle for restoring scheduled tasks, even on the same server. The bundle also includes roles and features, local users and groups, shares, IIS settings, HTTPS bindings and website files. Your passphrase encrypts certificates with private keys and IIS passwords. Keep it safe. The app never saves it. Requires administrator rights.", func(on bool) {
 		s.bundle = on
 		s.sync()
 		s.markDirty()

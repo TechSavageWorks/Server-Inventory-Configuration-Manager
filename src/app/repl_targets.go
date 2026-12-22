@@ -30,15 +30,17 @@ import (
 // to the page.
 
 type replTargetRecord struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Address    string    `json:"address"`
-	Thumbprint string    `json:"thumbprint"`
-	SealedCode string    `json:"sealedCode"`
-	Folder     string    `json:"folder,omitempty"`
-	Added      time.Time `json:"added"`
-	Pushed     bool      `json:"pushed,omitempty"`
-	code       string
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Address         string `json:"address"`
+	Thumbprint      string `json:"thumbprint"`
+	SealedCode      string `json:"sealedCode"`
+	SealedTargetKey string `json:"sealedTargetKey,omitempty"`
+	targetKey       string
+	Folder          string    `json:"folder,omitempty"`
+	Added           time.Time `json:"added"`
+	Pushed          bool      `json:"pushed,omitempty"`
+	code            string
 }
 
 type replTargetInfo struct {
@@ -115,8 +117,8 @@ func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, e
 	if pinned == "" {
 		return nil, errors.New("enter the target service's certificate thumbprint (64 hexadecimal characters)")
 	}
-	if len(vmNormalizePairingCode(code)) != 20 {
-		return nil, errors.New("enter the target service's 20-character pairing code")
+	if !validTargetKey(code) {
+		return nil, errors.New("disk pairing allows transfers only. Set up the Target Service with an administrator account to manage it")
 	}
 	transport := &http.Transport{
 		Proxy: nil,
@@ -147,7 +149,7 @@ func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, e
 		address:    addr,
 		thumbprint: pinned,
 		code:       code,
-		client:     &http.Client{Transport: transport},
+		client:     &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
 
@@ -268,7 +270,7 @@ func newReplTargetConsole(path string, seal, unseal func([]byte) ([]byte, error)
 		describe: vmReceiverDescribe,
 	}
 	c.newClient = func(record *replTargetRecord) (replTargetAPI, error) {
-		return newReplTargetClient(record.Address, record.Thumbprint, record.code)
+		return newReplTargetClient(record.Address, record.Thumbprint, record.targetKey)
 	}
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -289,10 +291,20 @@ func newReplTargetConsole(path string, seal, unseal func([]byte) ([]byte, error)
 		}
 		sealed, dErr := base64.StdEncoding.DecodeString(record.SealedCode)
 		if dErr == nil {
-			if plain, uErr := unseal(sealed); uErr == nil {
+			if plain, uErr := unseal(sealed); uErr == nil && len(vmNormalizePairingCode(string(plain))) == 20 {
 				record.code = string(plain)
 			} else {
-				dErr = uErr
+				dErr = errors.New("invalid protected receiver code")
+			}
+		}
+		if record.SealedTargetKey != "" {
+			if blob, err := base64.StdEncoding.DecodeString(record.SealedTargetKey); err == nil {
+				if bound, err := unseal(blob); err == nil {
+					pin, key, ok := strings.Cut(string(bound), "|")
+					if ok && pin == record.Thumbprint && validTargetKey(key) {
+						record.targetKey = key
+					}
+				}
 			}
 		}
 		if dErr != nil {
@@ -389,7 +401,7 @@ func targetPortOf(address string) string {
 	return port
 }
 
-func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, name string, pushed bool) (*replTargetRecord, error) {
+func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, targetKey, name string, pushed bool) (*replTargetRecord, error) {
 	addr, err := vmReceiverAddress(address)
 	if err != nil {
 		return nil, err
@@ -410,34 +422,29 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 		Pushed:     pushed,
 		code:       code,
 	}
-	client, err := c.newClient(record)
-	if err != nil {
-		return nil, err
-	}
 	var liveInfo *replTargetInfo
-	info, infoErr := client.Info(ctx)
-	if infoErr == nil {
+	if targetKey != "" {
+		record.targetKey = targetKey
+		client, err := c.newClient(record)
+		if err != nil {
+			return nil, err
+		}
+		info, err := client.Info(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("the Target Service did not accept the administration key: %w", err)
+		}
 		liveInfo = &info
 		if info.Computer != "" {
 			record.Name = info.Computer
 		}
 		record.Folder = info.Folder
-	} else if c.describe != nil {
-		// Fall back to /v1/disks for older receivers or boot-media receivers that lack /v1/target/info.
-		folderMode, _, dErr := c.describe(ctx, addr, pinned, code)
-		if dErr != nil {
-			return nil, fmt.Errorf("the target receiver did not answer: %w", dErr)
-		}
-		liveInfo = &replTargetInfo{
-			OK:       true,
-			Computer: strings.TrimSpace(name),
-			IsHyperV: false,
-		}
-		if !folderMode {
-			liveInfo.Capabilities = []string{}
-		}
 	} else {
-		return nil, fmt.Errorf("the target service did not answer: %w", infoErr)
+		// A manual disk pairing works even with boot media. Its code must never
+		// be tried against administrative routes, including on an older service.
+		if _, _, err := c.describe(ctx, addr, pinned, code); err != nil {
+			return nil, fmt.Errorf("the target receiver did not answer: %w", err)
+		}
+		liveInfo = &replTargetInfo{OK: true, Computer: strings.TrimSpace(name)}
 	}
 	if record.Name == "" {
 		record.Name = asHostOf(addr)
@@ -447,6 +454,9 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 		return nil, fmt.Errorf("the target pairing code could not be protected: %w", err)
 	}
 	record.SealedCode = base64.StdEncoding.EncodeToString(sealed)
+	if err := c.protectTargetKey(record, targetKey); err != nil {
+		return nil, err
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -454,6 +464,9 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 		sameHostPort := targetHostMatches(existing.Address, addr) && targetPortOf(existing.Address) == targetPortOf(addr)
 		if existing.Thumbprint == pinned || strings.EqualFold(existing.Address, addr) || sameHostPort {
 			record.ID = existing.ID
+			if targetKey == "" && existing.Thumbprint == pinned {
+				record.targetKey, record.SealedTargetKey = existing.targetKey, existing.SealedTargetKey
+			}
 			if !pushed && existing.Pushed {
 				record.Pushed = true
 			}
@@ -469,7 +482,24 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 	return record, c.saveLocked()
 }
 
-func (c *replTargetConsole) Upsert(address, thumbprint, code, name, folder string, pushed bool, info *replTargetInfo) (*replTargetRecord, error) {
+func (c *replTargetConsole) protectTargetKey(record *replTargetRecord, key string) error {
+	if key == "" {
+		return nil
+	}
+	if !validTargetKey(key) {
+		return errors.New("enter the separate Target Service administration key")
+	}
+	// Bind the privileged credential to its verified server, including on reload.
+	sealed, err := c.seal([]byte(record.Thumbprint + "|" + key))
+	if err != nil {
+		return fmt.Errorf("the administration key could not be protected: %w", err)
+	}
+	record.targetKey = key
+	record.SealedTargetKey = base64.StdEncoding.EncodeToString(sealed)
+	return nil
+}
+
+func (c *replTargetConsole) Upsert(address, thumbprint, code, targetKey, name, folder string, pushed bool, info *replTargetInfo) (*replTargetRecord, error) {
 	addr, err := vmReceiverAddress(address)
 	if err != nil {
 		return nil, err
@@ -506,12 +536,18 @@ func (c *replTargetConsole) Upsert(address, thumbprint, code, name, folder strin
 		Pushed:     pushed,
 		code:       code,
 	}
+	if err := c.protectTargetKey(record, targetKey); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, existing := range c.targets {
 		sameHostPort := targetHostMatches(existing.Address, addr) && targetPortOf(existing.Address) == targetPortOf(addr)
 		if existing.Thumbprint == pinned || strings.EqualFold(existing.Address, addr) || sameHostPort {
 			record.ID = existing.ID
+			if targetKey == "" && existing.Thumbprint == pinned {
+				record.targetKey, record.SealedTargetKey = existing.targetKey, existing.SealedTargetKey
+			}
 			if !pushed && existing.Pushed {
 				record.Pushed = true
 			}
@@ -603,7 +639,16 @@ func (c *replTargetConsole) Refresh(ctx context.Context) {
 func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 	live := &replTargetLive{Checked: time.Now().UTC()}
 	client, err := c.Client(id)
-	if err == nil {
+	if row, ok := c.Record(id); err != nil && ok && row.targetKey == "" && row.code != "" && c.describe != nil {
+		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_, _, err = c.describe(callCtx, row.Address, row.Thumbprint, row.code)
+		cancel()
+		if err == nil {
+			live.Reachable = true
+			live.LastContact = time.Now().UTC()
+			live.Info = &replTargetInfo{OK: true, Computer: row.Name, Folder: row.Folder}
+		}
+	} else if err == nil {
 		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		var info replTargetInfo
 		info, err = client.Info(callCtx)

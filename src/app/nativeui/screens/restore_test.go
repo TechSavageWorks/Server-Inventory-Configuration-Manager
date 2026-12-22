@@ -338,3 +338,28 @@ func TestRestoreOpenFrom(t *testing.T) {
 		t.Fatal("package")
 	}
 }
+
+// Scheduled tasks are reviewed one by one: no category, component tick or
+// Select all picks them, and Select none clears the ones picked.
+func TestRestoreTasksPickedOneByOne(t *testing.T) {
+	scan := strings.Replace(rsScanJSON, `{"id":"gpo",`, `{"id":"tasks","title":"Scheduled tasks","available":true,"items":[{"id":"task:Backup","title":"Backup","available":true,"defaultSelected":true}]},{"id":"gpo",`, 1)
+	r, _, u, q := newRsTest(t, `{"status":"idle","packages":{},"scan":`+scan+`}`, "")
+	r.reload(q)
+	u.Layout()
+	r.setAllCats(true)
+	if len(r.sel["features"]) == 0 || len(r.sel["tasks"]) != 0 {
+		t.Fatalf("Select all: %v", r.sel)
+	}
+	if b, l := r.compChecks["tasks"], r.compLinks["tasks"]; b == nil || !b.Disabled || l == nil || l.Text != "0 of 1 items selected" {
+		t.Fatalf("tasks card %+v %+v", b, l)
+	}
+	r.setItem("tasks", "task:Backup", true)
+	r.syncChecks()
+	if !r.compChecks["tasks"].Checked || !strings.Contains(r.selSummary.Text, "components selected") {
+		t.Fatalf("picked task: %q", r.selSummary.Text)
+	}
+	r.setAllCats(false)
+	if len(r.sel) != 0 {
+		t.Fatalf("Select none: %v", r.sel)
+	}
+}

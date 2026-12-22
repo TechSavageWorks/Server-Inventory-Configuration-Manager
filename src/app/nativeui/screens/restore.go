@@ -138,16 +138,20 @@ var rsCatIDs = []string{"features", "iis", "webfiles", "certificates", "accounts
 var rsCatNames = map[string]string{
 	"features": "Roles and features", "iis": "IIS sites, bindings and app pools", "webfiles": "Website files with their permissions",
 	"certificates": "Certificates with private keys", "accounts": "Local users and groups", "shares": "File shares and permissions",
-	"dns": "DNS server", "dhcp": "DHCP server", "other": "Other settings: firewall, tasks, printers, NPS, registry, policy",
+	"dns": "DNS server", "dhcp": "DHCP server", "other": "Other settings (firewall, printers, NPS, registry and policy)",
 }
 
 var rsCatOfComponent = map[string]string{"features": "features", "iis": "iis", "certificates": "certificates", "accounts": "accounts", "shares": "shares", "acls": "shares", "dns": "dns", "dhcp": "dhcp"}
 
-// rsCatOf is restoreCatOf.
+// rsCatOf is restoreCatOf. Scheduled tasks are reviewed one by one, so they
+// are in no category ("").
 func rsCatOf(c RsComponent, it RsItem) string {
 	id := strings.ToLower(c.ID)
 	if id == "iis" && strings.HasPrefix(strings.ToLower(it.ID), "iis:files:") {
 		return "webfiles"
+	}
+	if id == "tasks" {
+		return ""
 	}
 	if k, ok := rsCatOfComponent[id]; ok {
 		return k
@@ -578,6 +582,16 @@ func (r *Restore) setAllCats(on bool) {
 	if r.locked() || r.liveUI.running() {
 		return
 	}
+	if !on && !r.live {
+		// Select none also clears the scheduled tasks picked one by one.
+		r.sel = map[string]map[string]bool{}
+		for _, k := range rsCatIDs {
+			r.want[k] = false
+		}
+		r.syncChecks()
+		r.relayout()
+		return
+	}
 	for _, k := range rsCatIDs {
 		r.setCat(k, on)
 	}
@@ -604,6 +618,9 @@ func (r *Restore) setItem(comp, item string, on bool) {
 // setComponent is setRestoreComponent: a component's tick picks its
 // default items, or all when none is a default.
 func (r *Restore) setComponent(c RsComponent, on bool) {
+	if on && c.ID == "tasks" {
+		return
+	}
 	delete(r.sel, c.ID)
 	if !on {
 		return
@@ -660,7 +677,7 @@ func (r *Restore) applyWants(sc *RsScan) {
 			continue
 		}
 		for _, it := range rsItemsOf(c) {
-			if it.Available && (live || (it.DefaultSelected && r.want[rsCatOf(c, it)])) {
+			if cat := rsCatOf(c, it); cat != "" && it.Available && (live || (it.DefaultSelected && r.want[cat])) {
 				r.setItem(c.ID, it.ID, true)
 			}
 		}
@@ -946,7 +963,7 @@ func (r *Restore) openList(title string, lines []string) {
 // description, why it is off, warnings and its items in a drawer.
 func (r *Restore) componentCard(c RsComponent) ui.Widget {
 	box := &ui.Checkbox{Text: c.Title}
-	box.Disabled = !c.Available
+	box.Disabled = !c.Available || c.ID == "tasks"
 	box.OnChange = func(on bool) { r.setComponent(c, on); r.syncChecks(); r.relayout() }
 	r.compChecks[c.ID] = box
 	head := ui.HBox(10, box)
@@ -970,7 +987,7 @@ func (r *Restore) componentCard(c RsComponent) ui.Widget {
 		l.Wrap = true
 		kids = append(kids, l)
 	}
-	if len(c.Items) > 1 {
+	if len(c.Items) > 1 || (c.ID == "tasks" && len(c.Items) > 0) {
 		link := ui.NewLinkButton("", func() { r.openComponentItems(c) })
 		r.compLinks[c.ID] = link
 		kids = append(kids, ui.HBox(0, link, ui.Spacer()))
@@ -1040,7 +1057,7 @@ func (r *Restore) syncChecks() {
 				}
 			}
 			box.Checked = on > 0
-			box.Disabled = !c.Available || locked
+			box.Disabled = !c.Available || locked || c.ID == "tasks"
 			if l := r.compLinks[c.ID]; l != nil {
 				l.Text = fmt.Sprintf("%d of %d items selected", on, len(rsItemsOf(c)))
 			}
@@ -1086,6 +1103,9 @@ func (r *Restore) syncCats() {
 					continue
 				}
 				x := t[rsCatOf(c, it)]
+				if x == nil {
+					continue // scheduled tasks: in no category
+				}
 				x.avail++
 				if r.sel[c.ID][it.ID] {
 					x.on++

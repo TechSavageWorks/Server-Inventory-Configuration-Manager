@@ -23,6 +23,38 @@ func testSeal(plain []byte) ([]byte, error) {
 	return out, nil
 }
 
+func TestReceiverMigrationSeparatesDiskAndAdministration(t *testing.T) {
+	identity, err := vmNewReceiverIdentity("test")
+	if err != nil || !validTargetKey(identity.targetKey) {
+		t.Fatal("new identity requires an independent service key", err)
+	}
+	original := identity.targetKey
+	disk := identity.forDiskTransfer()
+	if disk.targetKey != "" || identity.targetKey != original {
+		t.Fatal("a disk-only export must omit service access without changing the service identity")
+	}
+	path := filepath.Join(t.TempDir(), "legacy", "identity.json")
+	if err := vmSaveReceiverIdentity(path, disk, testSeal); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := vmLoadReceiverIdentity(path, testSeal)
+	if err != nil || legacy.targetKey != "" {
+		t.Fatal("disk media contains service access", err)
+	}
+	upgraded, kept, saveErr, err := vmReceiverIdentityFor(path, "test", false, testSeal, testSeal)
+	if err != nil || saveErr != nil || !kept || upgraded.Code != disk.Code || upgraded.Thumbprint != disk.Thumbprint ||
+		!validTargetKey(upgraded.targetKey) || upgraded.targetKey == original {
+		t.Fatal("migration must preserve the existing transfer identity and issue a separate key", err, saveErr)
+	}
+	reloaded, err := vmLoadReceiverIdentity(path, testSeal)
+	if err != nil || reloaded.targetKey != upgraded.targetKey {
+		t.Fatal("administration key not persisted", err)
+	}
+	if _, err := newReplTargetClient("127.0.0.1:1234", disk.Thumbprint, disk.Code); err == nil {
+		t.Fatal("target client accepted a disk credential")
+	}
+}
+
 func TestReceiverKeepsItsCertificateAndCodeAcrossRestarts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Receiver", "identity.json")
 	first, kept, saveErr, err := vmReceiverIdentityFor(path, "hv01", false, testSeal, testSeal)

@@ -8,6 +8,17 @@
 - **Tested** in browser checks with sample data only, not on a real replication job or disk.
 - **Post-release documentation** run 50977529853 passed, the first success since 2026-12-19. Its demo and tour are in this change.
 
+## 3.6.45 security fixes in review · December 22, 2026
+
+[PR #1266](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1266) includes the 3.6.44 update size change at e635cd5d. Keep 3.6.44 separate and publish 3.6.45 after the combined source checks pass.
+
+- The Windows desktop and command line use Windows process identity checks. Runtime files and launch arguments provide discovery information only. Run the CLI with the same elevated account, application executable and Windows session.
+- Re-pairing a replication agent revokes the previous keys. Explicit enrollment supports additional consoles. A disk pairing code grants transfers only. Set up the Target Service using an administrator account to restore management on older installations.
+- The viewer isolates imported HTML. Scheduled tasks require a newly protected migration package, its passphrase and a separate selection for each task. Disk conversions accept relative backing files inside the selected image directory.
+- The updater requires the approved Authenticode signing profile and trust root. It holds the files during staging, installation, launch and rollback. The support bundle reads logs from checked file handles and skips redirected paths.
+
+See [validation](docs/VALIDATION.md) and [migration notes](docs/MIGRATION_PLAN.md). The loopback enrollment, revocation and recovery scenario passed with the agent running. The first disposable Windows restore passed. Check the integrated run, the signed Windows install, and the public upgrade and rollback before recording release evidence.
+
 ## Move tab values stay with their VM · 3.6.42 published (2026-12-22)
 
 - **3.6.42** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.42)): each VM on the Move tab keeps its own new name, folders, networks, VLANs, receiver address and pairing code; the Hyper-V host, node, platform connection, storage and driver folders still carry over (rule 369, #1252). Batch #1255, publish #1256. Tag `v3.6.42` on `241d6767`, Publish Release run 50964102123, published 03:43 UTC. EXE SHA-256 `8efa3b95987c342c6e0a6e71e0aee43da6a1fcd6664cad9c6524033be71ed674`.

@@ -124,7 +124,7 @@ func (r *Replicate) agentPane(id string) {
 	keyWrong := !live.Reachable && reAgentKey.MatchString(live.Error)
 	switch {
 	case keyWrong:
-		why = "This agent was paired again from another console or reinstalled, so it no longer takes this console's key. Pair again fixes it."
+		why = "This agent was paired again from another console or reinstalled, so it no longer takes this console's key. Pair again replaces all existing console keys. To keep other consoles, run --agent-add-console on the source."
 	case !live.Reachable && live.Error != "":
 		why = live.Error
 		if live.Hint != "" {
@@ -818,7 +818,7 @@ func (r *Replicate) openPair(a RpAgentRow, mode, user string) {
 	help := map[string]string{
 		"update": "Installs this console's version on " + host + ". Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.",
 		"start":  "The agent service on " + host + " is not running. It is started there through PowerShell remoting; nothing is installed and its jobs carry on where they stopped.",
-		"pair":   "The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.",
+		"pair":   "Pairing again revokes all previous console keys immediately. Running copies continue. To keep existing consoles, run --agent-add-console on the source instead.",
 	}[mode]
 	go_ := map[string]string{"update": "Update agent", "start": "Start agent", "pair": "Pair again"}[mode]
 	userF := formInput("EXAMPLE\\admin", 0)

@@ -757,7 +757,7 @@ type rpAgentChip struct {
 }
 
 var reRefused = regexp.MustCompile(`(?i)actively refused|connection refused`)
-var reAgentKey = regexp.MustCompile(`(?i)agent key`)
+var reAgentKey = regexp.MustCompile(`(?i)agent key|console is not enrolled`)
 
 func rpIsLinux(a RpAgentRow) bool {
 	return strings.Contains(strings.ToLower(a.Live.Platform+" "+a.OS), "linux")
