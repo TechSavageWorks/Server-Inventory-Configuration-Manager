@@ -115,8 +115,13 @@ type Plan struct {
 
 // PlansState is GET /api/plans.
 type PlansState struct {
-	Plans    []Plan    `json:"plans"`
-	BootRuns []BootRun `json:"bootRuns"`
+	// Error, Blocked and HyperVHere are mpState's error, why no plan can
+	// copy yet, and whether this computer is a Hyper-V host (renderMp).
+	Error      string    `json:"error"`
+	Blocked    string    `json:"blocked"`
+	HyperVHere *bool     `json:"hyperVHere"`
+	Plans      []Plan    `json:"plans"`
+	BootRuns   []BootRun `json:"bootRuns"`
 	// ReplicaChecks is mpState.replicaChecks (rule 216).
 	ReplicaChecks ReplicaChecks `json:"replicaChecks"`
 }
@@ -795,6 +800,12 @@ type PlanSettings struct {
 	formBox  *ui.Scroll
 	formWait *ui.Label
 	formSeq  int
+	// blocked and mpErr are #mpBlocked and #mpError; signIn is #mpSignIn.
+	blocked    *NoteBox
+	blockedTxt *ui.Label
+	mpErr      *NoteBox
+	mpErrTxt   *ui.Label
+	signIn     *planSignIn
 }
 
 // NewPlanSettings builds the screen; call Load to read it.
@@ -857,7 +868,18 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.formWait.Hidden = true
 	s.formBox = ui.NewScroll(ui.VBox(0))
 	s.formBox.Hidden, s.formBox.Gutter = true, true
-	card := ui.NewToolCard("", s.openAbout, s.errLine, planBar, s.empty, s.detail, s.formWait, s.formBox)
+	alert := func(fill, line string) (*NoteBox, *ui.Label) {
+		l := ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
+		l.Wrap = true
+		nb := &NoteBox{Fill: ui.Hex(fill), Line: ui.Hex(line), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+		nb.Children = []ui.Widget{l}
+		nb.Hidden = true
+		return nb, l
+	}
+	s.blocked, s.blockedTxt = alert("#fff9ea", "#f0cf8a")
+	s.mpErr, s.mpErrTxt = alert("#fff4f3", "#f1b3ad")
+	s.signIn = newPlanSignIn(s)
+	card := ui.NewToolCard("", s.openAbout, s.errLine, s.blocked, s.signIn.box, s.mpErr, planBar, s.empty, s.detail, s.formWait, s.formBox)
 	card.Grow = 1
 	card.AboutAtRight()
 	s.Children = []ui.Widget{card}
@@ -968,6 +990,26 @@ func (s *PlanSettings) apply() {
 	s.empty.Hidden = p != nil || editing
 	s.newPlan.Selected = editing && (s.form == nil || s.form.edit == nil)
 	s.edit.Disabled = s.busy
+	// renderMp's banners: the server's error, why the plan cannot copy
+	// yet, and the inline sign-in when it waits for vCenter or ESXi.
+	var notes []string
+	if st := s.state; st != nil {
+		s.mpErrTxt.Text, s.mpErr.Hidden = st.Error, st.Error == ""
+		if st.HyperVHere != nil && !*st.HyperVHere && !(p != nil && p.Settings.RemoteHost != "") {
+			notes = append(notes, "This computer is not a Hyper-V host. Run the application on the Hyper-V host that will run the VMs: plans copy the disks and create the VMs on the computer running them.")
+		}
+		if p != nil && p.Blocked != "" {
+			notes = append(notes, p.Blocked)
+		} else if st.Blocked != "" {
+			notes = append(notes, "Waiting: "+st.Blocked)
+		}
+	}
+	s.blockedTxt.Text, s.blocked.Hidden = strings.Join(notes, " "), len(notes) == 0
+	if editing {
+		s.signIn.render(nil)
+	} else {
+		s.signIn.render(p)
+	}
 	if p == nil {
 		s.pick.Name, s.pick.State, s.pick.Badge = "Choose a plan", "", ""
 		s.empty.Text = "Loading the migration plans…"
