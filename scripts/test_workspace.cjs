@@ -13444,6 +13444,34 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Live rollback: an old VM whose adapters will not connect again can start without its network in one press (rule 371)',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:false,computer:'',moved:false,jobState:'cut-over',review:'confirmed',powerReady:true,version:'3.6.47'};
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{
+    const body=r.request().postDataJSON();calls.push(body);
+    if(body.action==='power'&&!body.power.noNetwork){await r.fulfill({status:400,json:{ok:false,noNetwork:true,error:'its network adapters could not be connected again (vSphere refused). Start it without its network, then connect its adapters in vSphere'}});return;}
+    await r.fulfill({json:{ok:true,state:Object.assign({},state,body.action==='power'?{note:'Started the VM OLDSRV on vc.example.com. OLDSRV starts without its network: connect its adapters in vSphere.'}:{})}});
+  });
+  await goTool(f,'replicate');
+  const p=f.page,click=id=>p.locator('#'+id).click(),disabled=id=>p.locator('#'+id).isDisabled(),hidden=id=>p.locator('#'+id).evaluate(e=>e.classList.contains('hidden'));
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  assert(await hidden('lmPowerOffline'));
+  await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();
+  await click('lmPower');await click('cfmDialogGo');
+  await p.waitForFunction(()=>!document.querySelector('#lmPowerOffline').classList.contains('hidden'));
+  assert.match(await p.locator('#lmStatus').textContent(),/could not be connected again/);
+  assert(await p.locator('#lmIsolated').isChecked());assert(!await disabled('lmPowerOffline'));
+  await click('lmPowerOffline');assert.match(await p.locator('#cfmDialog').textContent(),/without its network/);await click('cfmDialogGo');
+  await p.waitForFunction(()=>/without its network: connect/.test(document.querySelector('#lmStatus').textContent));
+  const power=calls.filter(c=>c.action==='power');
+  assert.equal(power.length,2);assert(!power[0].power.noNetwork);assert.equal(power[1].power.noNetwork,true);
+  assert(await hidden('lmPowerOffline'));
+  await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
    agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],

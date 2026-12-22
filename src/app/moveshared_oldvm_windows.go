@@ -4,12 +4,11 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"sync/atomic"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -137,26 +136,60 @@ func (a *application) msOldVMs(work []msOldVM, consolePath string) {
 	}
 }
 
+// msOfflineError says the old VM's adapters could not be connected again,
+// so a rollback offers to start it without its network (lmPowerOn).
+type msOfflineError struct{ err error }
+
+func (e msOfflineError) Error() string {
+	return "its network adapters could not be connected again (" + e.err.Error() + "). Start it without its network, then connect its adapters in vSphere"
+}
+
 // msRestoreOldVM undoes what msOldVMs did to the old VM vmID of the live
 // server job agent, before a rollback starts it (lmPowerOn): its adapters
-// connect again and its name comes back, so it returns to the network as
-// it was.
-func (a *application) msRestoreOldVM(ctx context.Context, agent, server, vmID string, log func(string)) error {
+// connect again (tried twice) and its name comes back. A name that cannot
+// be put back is only a warning, so a rollback never stops on it; adapters
+// that cannot be connected return msOfflineError unless noNetwork says to
+// start it without them.
+func (a *application) msRestoreOldVM(ctx context.Context, agent, server, vmID string, noNetwork bool, log func(string)) ([]string, error) {
 	done := a.msOldVMDone()
+	warnings := []string{}
 	for key, rec := range done {
 		if !strings.HasPrefix(key, agent+"|") || !strings.EqualFold(rec.VMID, vmID) || (rec.AdapterRecord == "" && rec.NameRecord == "") {
 			continue
 		}
 		rb := &rbRecord{Name: rec.Name, Source: rbSource{Kind: "vmware", Server: vmNonEmpty(rec.Server, server), VMID: rec.VMID, Name: rec.Name, AdapterRecord: rec.AdapterRecord, NameRecord: rec.NameRecord}}
 		ops := &rbWindowsOps{a: a}
-		if _, err := ops.ReconnectSource(ctx, rb, log); err != nil {
-			return fmt.Errorf("its network adapters could not be connected again: %v", err)
+		if rec.AdapterRecord != "" {
+			_, err := ops.ReconnectSource(ctx, rb, log)
+			if err != nil {
+				select {
+				case <-ctx.Done():
+				case <-time.After(5 * time.Second):
+					_, err = ops.ReconnectSource(ctx, rb, log)
+				}
+			}
+			switch {
+			case err != nil && !noNetwork:
+				return nil, msOfflineError{err}
+			case err != nil:
+				warnings = append(warnings, rec.Name+" starts without its network: connect its adapters in vSphere.")
+			default:
+				rec.AdapterRecord = ""
+			}
 		}
-		if _, err := ops.RenameSource(ctx, rb, log); err != nil {
-			return fmt.Errorf("its name could not be put back: %v", err)
+		if rec.NameRecord != "" {
+			if _, err := ops.RenameSource(ctx, rb, log); err != nil {
+				warnings = append(warnings, rec.Name+"'s name was not put back ("+err.Error()+"); rename it in vSphere.")
+			} else {
+				rec.NameRecord = ""
+			}
 		}
-		delete(done, key)
+		if rec.AdapterRecord == "" && rec.NameRecord == "" {
+			delete(done, key)
+		} else {
+			done[key] = rec
+		}
 		a.msSaveOldVMDone(done)
 	}
-	return nil
+	return warnings, nil
 }
