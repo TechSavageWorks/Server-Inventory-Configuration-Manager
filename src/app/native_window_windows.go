@@ -636,7 +636,6 @@ func (app *application) openNativeWindow(address string) bool {
 	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
 	// Alerts… in the app menu and Settings' Open Alerts…).
 	toasts := screens.NewToaster(ctxOf)
-	win.UI.Notice = toasts.Notice
 	var alerts *screens.Alerts
 	appMenu.Act["mbAlerts"] = func() {
 		x := ctxOf()
@@ -811,6 +810,7 @@ func (app *application) openNativeWindow(address string) bool {
 			},
 			Ready: func(w *win32.Window) {
 				win = w
+				w.UI.Notice = toasts.Notice
 				jobs.Post = w.Post
 				wizard.Post = w.Post
 				rep.Post = w.Post
