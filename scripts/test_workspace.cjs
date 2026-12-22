@@ -664,11 +664,13 @@ async function fixture(browser,old=false){
   if(url.pathname.startsWith('/api/console/')){
    const action=url.pathname.slice(13);
    if(action==='stream'){
-    if(url.searchParams.get('token')!=='workspace-test'){send(403,{});return;}
+    if(req.method!=='GET'||req.headers['x-app-token']!=='workspace-test'||url.searchParams.has('token')){send(403,{});return;}
+    consoleCalls.push({action,method:req.method,token:req.headers['x-app-token'],path:url.search});
+    if(consoleOpt.rejectStream){send(410,{});return;}
     res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
     const ev=(name,data)=>res.write('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n');
     ev('size',{w:640,h:480});ev('tiles',[{x:0,y:0,png:solidPNG(64,64,[30,200,90])}]);ev('state',consoleStreams.view);
-    const entry={id:url.searchParams.get('id'),ev};consoleStreams.push(entry);req.on('close',()=>{const i=consoleStreams.indexOf(entry);if(i>=0)consoleStreams.splice(i,1);});return;
+    const entry={id:url.searchParams.get('id'),ev,write:part=>res.write(part),end:()=>res.end()};consoleStreams.push(entry);res.on('close',()=>{const i=consoleStreams.indexOf(entry);if(i>=0)consoleStreams.splice(i,1);});return;
    }
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};consoleCalls.push({action,body:data,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
@@ -1702,6 +1704,36 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!await f.page.locator('#rlForget').isDisabled());await f.page.locator('#rlForget').click();await f.page.waitForTimeout(1100);assert.equal(f.serverMoveCalls[4].action,'forget');assert(await f.page.locator('#rlSummary').isHidden());
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Scheduled tasks require individual approval even with Select all',async()=>{
+  for(const withPrinter of [false,true]){
+   const f=await fixture(browser);try{
+    const task={id:'tasks',title:'Scheduled tasks',description:'Select each task separately.',impact:'high',available:true,items:[
+     {id:'tasks:fixture',title:'Fixture',detail:'Review fixture',available:true,defaultSelected:false}
+    ]};
+    const components=[task];if(withPrinter){components.push(restoreScanFixture().components.find(c=>c.id==='Printers'));}
+    f.setRestoreScan(()=>({components,sameComputer:true,sourceComputer:'SRV-DEMO-01',bundle:{present:true,usable:true,passphrase:'ok'}}));
+    f.state.restore.packages={lastCollection:latest,loadedReport:''};await goTool(f,'restore');
+    const all=f.page.locator('#restoreCatsAll'),none=f.page.locator('#restoreCatsNone'),other=f.page.locator('input[data-restore-cat="other"]');
+    const count=f.page.locator('[data-restore-cat-count="other"]'),item=f.page.locator('input[data-restore-item="tasks:fixture"]');
+    await f.page.waitForFunction(()=>!document.querySelector('#restoreUseLatest').disabled);
+    await all.click();await f.page.locator('#restoreUseLatest').click();await item.waitFor();
+    assert(!await item.isChecked(),'category defaults cannot approve tasks');
+    await none.click();await all.click();assert(!await item.isChecked(),'Select all cannot approve tasks');
+    assert.equal(await other.isDisabled(),!withPrinter);
+    assert.equal(await count.textContent(),withPrinter?'1 of 1 chosen':'None in this package');
+    await item.check();
+    if(withPrinter){
+     await other.uncheck();assert(await item.isChecked(),'clearing Other settings keeps individual approvals');
+     assert.equal(await count.textContent(),'0 of 1 chosen');
+     await other.check();assert(await item.isChecked(),'selecting Other settings keeps individual approvals');
+     assert.equal(await count.textContent(),'1 of 1 chosen');
+    }else{assert.equal(await count.textContent(),'None in this package');}
+    await none.click();assert(!await item.isChecked(),'Select none clears individual approvals');
+    assert.equal(await f.page.locator('#restoreSelectionSummary').textContent(),'No items selected.');
+    assert.equal(f.restoreCalls.start.length,0);
+   }finally{await f.close();}
+  }
+ });
  await check('Restore onto a new server: bundle passphrase, changes for this server and account passwords',async()=>{const f=await fixture(browser);try{
   // Fictional bundle: the old server used 10.0.0.5 and drive E:, which this server lacks.
   f.setRestoreScan(data=>{const ok=data.passphrase==='correct horse battery'||(data.passphrase===''&&f.restoreCalls.scan.some(x=>x.passphrase==='correct horse battery'));const ip=(data.changes&&data.changes.ip&&data.changes.ip['10.0.0.5'])||'192.0.2.9';
@@ -1731,6 +1763,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('Collection: Prepare this package for a new server sends the passphrase once and never saves it',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#exportPanel').evaluate(e=>e.open=true);
+  assert(/new protected bundle.*scheduled tasks.*same server/i.test(await f.page.locator('#cardBundle .option-desc').textContent()));
   assert(await f.page.locator('#bundlePassphrase').isDisabled(),'fields stay in place, turned off');const before=await f.page.locator('#startButton').boundingBox();
   await f.page.locator('#migrationBundle').check({force:true});const after=await f.page.locator('#startButton').boundingBox();assert.equal(before.y,after.y,'turning the bundle on moves nothing');
   assert(/at least 12/.test(await f.page.locator('#bundleWhy').textContent()));await f.page.locator('#startButton').click();assert.equal(f.started.length,0);
@@ -3029,6 +3062,45 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert(await f.page.locator('#vmReadPanels').isHidden());assert.equal(vmwareCalls(f,'switch').length,0);
   await layoutAt(f,'connection tabs with an Add tab');
  }finally{await f.close();}});
+ await check('VM console: authenticated stream handles split frames, reconnects and stops on close or rejection',async()=>{const f=await fixture(browser);try{
+  const requests=()=>f.consoleCalls.filter(c=>c.action==='stream');
+  const waitFor=async (predicate,why)=>{
+   for(let i=0;i<120&&!predicate();i++){await f.page.waitForTimeout(50);}
+   assert(predicate(),why);
+  };
+  await vmwareConnected(f);await openVm(f,'vm-app01');await viaTask(f,'#vmConsoleButton');
+  await waitFor(()=>f.consoleStreams.length===1,'console connected');
+  assert.deepEqual(requests(),[{action:'stream',method:'GET',token:'workspace-test',path:'?id=cn1'}]);
+  const first=f.consoleStreams[0];
+  // Force a CRLF split, a multi-line data block and a split UTF-8 code point.
+  first.write(': keep-alive\r');await f.page.waitForTimeout(40);
+  first.write(Buffer.concat([Buffer.from('\n\r\nevent: clip\r\ndata: {"text":\r\ndata: "caf'),Buffer.from([0xc3])]));
+  await f.page.waitForTimeout(40);first.write(Buffer.concat([Buffer.from([0xa9]),Buffer.from('"}\r\n\r\n')]));
+  await f.page.waitForFunction(()=>/new/.test(document.querySelector('#cnClipButton').textContent));
+  await f.page.locator('#cnClipButton').click();assert.equal(await f.page.locator('#cnSide .cn-clip').textContent(),'caf\u00e9');
+  first.end();
+  await waitFor(()=>requests().length===2&&f.consoleStreams.length===1,'a clean transport EOF reconnects');
+  assert.deepEqual(requests()[1],requests()[0],'reconnect stays authenticated without a URL credential');
+  const reopened=()=>f.page.locator('#cnOverlayBox button',{hasText:'Open again'}).click();
+  const overlay=()=>f.page.locator('#cnOverlayBox').textContent();
+  f.consoleStreams[0].write('event: state\ndata: '+ 'x'.repeat(1024*1024));
+  await waitFor(()=>!f.consoleStreams.length,'an oversized unfinished event aborts its request');
+  assert((await overlay()).includes('connection ended'));
+  f.consoleOpt.rejectStream=true;await reopened();
+  await waitFor(()=>requests().length===3,'the denied subscription arrived');
+  await f.page.waitForFunction(()=>document.querySelector('#cnOverlayBox').textContent.includes('connection ended'));
+  f.consoleOpt.rejectStream=false;await reopened();
+  await waitFor(()=>f.consoleStreams.length===1,'a fresh console can open after rejection');
+  f.consoleStreams[0].ev('state',{...f.consoleStreams.view,status:'closed',message:'Synthetic session ended.'});
+  await waitFor(()=>!f.consoleStreams.length,'a terminal state closes the stream');
+  assert((await overlay()).includes('Synthetic session ended.'));
+  await reopened();await waitFor(()=>f.consoleStreams.length===1,'new subscription started');
+  f.consoleStreams[0].end();await waitFor(()=>!f.consoleStreams.length,'disconnected before retry');
+  await f.page.locator('#cnTabs .cn-tab button[aria-label^="Close"]').click();
+  await f.page.waitForTimeout(3300);
+  assert.equal(requests().length,5,'closing cancels a scheduled reconnect');assert.equal(f.consoleStreams.length,0);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('VM console: opens from a VM page in the app\'s own window, sends keys, special keys, sticky modifiers, paste as typing and files, shows the VM clipboard, and asks to sign in when the session is missing',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await openVm(f,'vm-app01');
   f.consoleOpt.needSignIn='vmware';await viaTask(f,'#vmConsoleButton');
@@ -3301,6 +3373,17 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(await copyFolder.getAttribute('placeholder'),'D:\\Migration\\VMware-Copies\\APP01');
   await copyFolder.fill('E:\\Copies\\APP01');
   assert.equal(await copyFolder.inputValue(),'E:\\Copies\\APP01','the selected folder was entered');
+  const clickGuestAction=async (selector,action,expectedStatus)=>{
+   const [reply]=await Promise.all([
+    f.page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/vmware/guest-auto/'+action),
+    f.page.locator(selector).click()
+   ]);
+   assert.equal(reply.status(),expectedStatus);await reply.finished();
+  };
+  const waitForGuestRedraw=async (previous,selector)=>{
+   await f.page.waitForFunction(({previous,selector})=>!previous.isConnected&&!!document.querySelector(selector),{previous,selector},{timeout:10000});
+   await previous.dispose();
+  };
   const beforeGuestSignIn=await copyFolder.elementHandle();
   assert((await f.page.locator('#vmMove').textContent()).includes('No Hyper-V switch is named for VM-Servers'));
   assert(await f.page.locator('input[data-vm-move="quiesce"]').isChecked());
@@ -3317,13 +3400,20 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.waitForFunction(()=>document.querySelector('#vmGaPanel')&&document.querySelector('#vmGaPanel').textContent.includes('sign in to Windows in the new VMs as EXAMPLE\\admin'));
   assert.deepEqual(vmwareCalls(f,'guest-auto').map(c=>c.body),[{user:'EXAMPLE\\admin',password:'Synthetic-Guest-1'}]);
   assert.equal(await f.page.locator('#vmGaPassword').count(),0,'the password field is gone once the account is held');
-  // Forget, then type it once with Remember ticked: one Enter keeps it, remembered, with no second try.
-  await f.page.locator('#vmGaForget').click();await f.page.locator('#vmGaPassword').waitFor();
+  await waitForGuestRedraw(beforeGuestSignIn,'#vmGaForget');
+  // A poll can show the empty form before Forget finishes. In the other
+  // order, the poll replaces the fields first drawn by the POST callback.
+  // Wait for both before checking Remember and pressing Enter exactly once.
+  const beforeForget=await copyFolder.elementHandle();
+  await clickGuestAction('#vmGaForget','forget',200);
+  await waitForGuestRedraw(beforeForget,'#vmGaPassword');
+  await f.page.locator('#vmGaPassword').waitFor();
+  const beforeRemember=await copyFolder.elementHandle();
   await f.page.locator('#vmGaRemember').check();await f.page.locator('#vmGaPassword').fill('Synthetic-Guest-2');await f.page.locator('#vmGaPassword').press('Enter');
   await f.page.waitForFunction(()=>document.querySelector('#vmGaPanel').textContent.includes('kept encrypted for your Windows account'));
   assert.deepEqual(vmwareCalls(f,'guest-auto').at(-1).body,{user:'EXAMPLE\\admin',password:'Synthetic-Guest-2',remember:true});
-  await f.page.waitForFunction(field=>!field.isConnected,beforeGuestSignIn,{timeout:10000});
-  await beforeGuestSignIn.dispose();
+  await waitForGuestRedraw(beforeRemember,'#vmGaForget');
+  assert.equal(vmwareCalls(f,'guest-auto').length,2,'one Enter sends exactly one replacement sign-in');
   assert.equal(await copyFolder.inputValue(),'E:\\Copies\\APP01','the selected folder survives the guest sign-in redraw');
   await foldsClose(f);await viaTask(f,'#vmMoveCopy');assert(await f.page.locator('#migrateDialog').isVisible());
   const copyText=await f.page.locator('#migrateDialogText').textContent();assert(copyText.includes('changed block tracking')&&copyText.includes('E:\\Copies\\APP01'),copyText);
@@ -3385,7 +3475,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The steps fold away, closed by default, and say how many need a look.
   {const fold=f.page.locator('[data-vm-fixup="APP01"] details.vm-fixup-steps');assert.equal(await fold.evaluate(d=>d.open),false,'the steps start folded');
    assert.equal(await fold.locator('summary').textContent(),'3 steps · 1 to check');await fold.locator('summary').click();assert(await f.page.locator('[data-vm-fixup="APP01"] li.danger').isVisible());}
-  await foldsClose(f);await f.page.locator('[data-vm-fixup-run="APP01"]').click();
+  await foldsClose(f);await clickGuestAction('[data-vm-fixup-run="APP01"]','run',202);
   assert.deepEqual(vmwareCalls(f,'guest-auto/run').map(c=>c.body),[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:''}]);
   f.state.vmware.fixups=[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:'',via:'PowerShell Direct on this host',state:'done',message:'APP01 is fixed up: IP settings, adapters, disks, VMware Tools and activation are done.',started:'2026-11-26T06:00:00Z',finished:'2026-11-26T06:09:00Z',
     steps:[{step:'IP settings',status:'done',message:'Put back 192.0.2.10/24 with the recorded gateway and DNS servers. The gateway 192.0.2.1 answers.'},{step:'Activation',status:'skipped',message:'Windows is activated (KMS).'}]}];
@@ -13948,6 +14038,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    p.on('request',req=>{
     const url=new URL(req.url());
     if(url.origin!=='http://127.0.0.1:31234'){errors.push(req.url());}
+    if(url.searchParams.has('token')){errors.push('unexpected URL credential');}
     if(url.pathname.startsWith('/api/')){
      paths.push(url.pathname);
      if(req.headers()['x-app-token']!==token){errors.push('missing application token');}
@@ -13962,7 +14053,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    });
    const calls=await driveFixture({page:p},{standalone:true});
    await p.emulateMedia({reducedMotion:'reduce'});
-   await p.goto('http://127.0.0.1:31234/?token='+token);
+   await p.goto('http://127.0.0.1:31234/?profile='+'d'.repeat(48));
    await p.waitForSelector('#growLayout:not(.hidden)',{timeout:5000});
    assert.equal(await p.title(),'Drive Extender');
    assert(await p.locator('.grow-mark img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));

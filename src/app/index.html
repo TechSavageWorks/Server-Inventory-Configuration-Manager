@@ -8226,7 +8226,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
 
             <div class="option-card sensitive-inline"><div class="option-inner" id="cardSensitive"><div class="option-head"><div class="option-title">Allow sensitive exports</div><label class="toggle"><input id="includeSensitive" type="checkbox" aria-label="Allow sensitive exports"><span class="slider"></span></label></div><div class="option-desc">Required for explicitly selected exports that can contain reusable secrets, such as a complete NPS configuration. Passwords, private certificate keys, DPAPI secrets and SQL credentials are never automatically collected.</div></div></div>
             <div class="warning-box" id="sensitiveWarning">Sensitive exports are disabled. Normal inventory and safe configuration exports do not require this option.</div>
-            <div class="option-card sensitive-inline bundle-card"><div class="option-inner" id="cardBundle"><div class="option-head"><div class="option-title">Prepare this package for a new server</div><label class="toggle"><input id="migrationBundle" type="checkbox" aria-label="Prepare this package for a new server"><span class="slider"></span></label></div><div class="option-desc">Adds a migration bundle so the Restore tab on a different server can rebuild this one's roles working: roles and features, local users and groups, file shares, certificates with their private keys, IIS with its passwords, HTTPS bindings and website files. Certificates and passwords are encrypted with a passphrase you choose; it is never saved, so keep it with your migration notes. Needs administrator rights.</div>
+            <div class="option-card sensitive-inline bundle-card"><div class="option-inner" id="cardBundle"><div class="option-head"><div class="option-title">Prepare this package for a new server</div><label class="toggle"><input id="migrationBundle" type="checkbox" aria-label="Prepare this package for a new server"><span class="slider"></span></label></div><div class="option-desc">Turn this on to collect a new protected bundle for restoring scheduled tasks, even on the same server. The bundle also includes roles and features, local users and groups, shares, IIS settings, HTTPS bindings and website files. Your passphrase encrypts certificates with private keys and IIS passwords. Keep it safe. The app never saves it. Requires administrator rights.</div>
               <div class="bundle-fields" id="bundleFields">
                 <label class="bundle-field"><span>Passphrase (at least 12 characters)</span><input type="password" id="bundlePassphrase" autocomplete="new-password" maxlength="256" spellcheck="false"></label>
                 <label class="bundle-field"><span>Type it again</span><input type="password" id="bundlePassphraseConfirm" autocomplete="new-password" maxlength="256" spellcheck="false"></label>
@@ -10513,7 +10513,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
                 <label class="bundle-field"><span>Password</span><input type="password" id="restoreRemotePass" maxlength="256" autocomplete="off"></label>
               </div>
             </div>
-            <div class="restore-what" id="restoreWhat" role="group" aria-labelledby="restoreWhatLabel"><div class="restore-what-head"><span class="restore-subhead" id="restoreWhatLabel">What to restore</span><span class="restore-what-actions"><button class="secondary-button" id="restoreCatsAll" type="button">Select all</button><button class="secondary-button" id="restoreCatsNone" type="button">Select none</button></span></div><div class="restore-cats" id="restoreCats"><div class="restore-cat" data-restore-cat-row="features"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="features"><span class="restore-cat-name">Roles and features</span></label><span class="restore-cat-count" data-restore-cat-count="features"></span><details class="restore-cat-items rl-only" data-rl-items="features"><summary>Items</summary><div class="restore-cat-list" data-rl-list="features"></div></details></div><div class="restore-cat" data-restore-cat-row="iis"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="iis"><span class="restore-cat-name">IIS sites, bindings and app pools</span></label><span class="restore-cat-count" data-restore-cat-count="iis"></span><details class="restore-cat-items rl-only" data-rl-items="iis"><summary>Items</summary><div class="restore-cat-list" data-rl-list="iis"></div></details></div><div class="restore-cat" data-restore-cat-row="webfiles"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="webfiles" id="rlFiles"><span class="restore-cat-name">Website files with their permissions</span></label><label class="restore-cat-limit rl-only"><span>Up to</span><input type="number" id="rlLimit" min="1" max="2048" value="10" aria-label="Copy website files up to this many GB"><span>GB</span></label><span class="restore-cat-count" data-restore-cat-count="webfiles"></span><details class="restore-cat-items rl-only" data-rl-items="webfiles"><summary>Items</summary><div class="restore-cat-list" data-rl-list="webfiles"></div></details></div><div class="restore-cat" data-restore-cat-row="certificates"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="certificates"><span class="restore-cat-name">Certificates with private keys</span></label><span class="restore-cat-count" data-restore-cat-count="certificates"></span><details class="restore-cat-items rl-only" data-rl-items="certificates"><summary>Items</summary><div class="restore-cat-list" data-rl-list="certificates"></div></details></div><div class="restore-cat" data-restore-cat-row="accounts"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="accounts"><span class="restore-cat-name">Local users and groups</span></label><span class="restore-cat-count" data-restore-cat-count="accounts"></span><details class="restore-cat-items rl-only" data-rl-items="accounts"><summary>Items</summary><div class="restore-cat-list" data-rl-list="accounts"></div></details></div><div class="restore-cat" data-restore-cat-row="shares"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="shares"><span class="restore-cat-name">File shares and permissions</span></label><span class="restore-cat-count" data-restore-cat-count="shares"></span><details class="restore-cat-items rl-only" data-rl-items="shares"><summary>Items</summary><div class="restore-cat-list" data-rl-list="shares"></div></details></div><div class="restore-cat" data-restore-cat-row="dns"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dns"><span class="restore-cat-name">DNS server</span></label><span class="restore-cat-count" data-restore-cat-count="dns"></span><details class="restore-cat-items rl-only" data-rl-items="dns"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dns"></div></details></div><div class="restore-cat" data-restore-cat-row="dhcp"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dhcp"><span class="restore-cat-name">DHCP server</span></label><span class="restore-cat-count" data-restore-cat-count="dhcp"></span><details class="restore-cat-items rl-only" data-rl-items="dhcp"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dhcp"></div></details></div><div class="restore-cat" data-restore-cat-row="other"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="other"><span class="restore-cat-name">Other settings: firewall, tasks, printers, NPS, registry, policy</span></label><span class="restore-cat-count" data-restore-cat-count="other"></span><details class="restore-cat-items rl-only" data-rl-items="other"><summary>Items</summary><div class="restore-cat-list" data-rl-list="other"></div></details></div></div></div>
+            <div class="restore-what" id="restoreWhat" role="group" aria-labelledby="restoreWhatLabel"><div class="restore-what-head"><span class="restore-subhead" id="restoreWhatLabel">What to restore</span><span class="restore-what-actions"><button class="secondary-button" id="restoreCatsAll" type="button">Select all</button><button class="secondary-button" id="restoreCatsNone" type="button">Select none</button></span></div><div class="restore-cats" id="restoreCats"><div class="restore-cat" data-restore-cat-row="features"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="features"><span class="restore-cat-name">Roles and features</span></label><span class="restore-cat-count" data-restore-cat-count="features"></span><details class="restore-cat-items rl-only" data-rl-items="features"><summary>Items</summary><div class="restore-cat-list" data-rl-list="features"></div></details></div><div class="restore-cat" data-restore-cat-row="iis"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="iis"><span class="restore-cat-name">IIS sites, bindings and app pools</span></label><span class="restore-cat-count" data-restore-cat-count="iis"></span><details class="restore-cat-items rl-only" data-rl-items="iis"><summary>Items</summary><div class="restore-cat-list" data-rl-list="iis"></div></details></div><div class="restore-cat" data-restore-cat-row="webfiles"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="webfiles" id="rlFiles"><span class="restore-cat-name">Website files with their permissions</span></label><label class="restore-cat-limit rl-only"><span>Up to</span><input type="number" id="rlLimit" min="1" max="2048" value="10" aria-label="Copy website files up to this many GB"><span>GB</span></label><span class="restore-cat-count" data-restore-cat-count="webfiles"></span><details class="restore-cat-items rl-only" data-rl-items="webfiles"><summary>Items</summary><div class="restore-cat-list" data-rl-list="webfiles"></div></details></div><div class="restore-cat" data-restore-cat-row="certificates"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="certificates"><span class="restore-cat-name">Certificates with private keys</span></label><span class="restore-cat-count" data-restore-cat-count="certificates"></span><details class="restore-cat-items rl-only" data-rl-items="certificates"><summary>Items</summary><div class="restore-cat-list" data-rl-list="certificates"></div></details></div><div class="restore-cat" data-restore-cat-row="accounts"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="accounts"><span class="restore-cat-name">Local users and groups</span></label><span class="restore-cat-count" data-restore-cat-count="accounts"></span><details class="restore-cat-items rl-only" data-rl-items="accounts"><summary>Items</summary><div class="restore-cat-list" data-rl-list="accounts"></div></details></div><div class="restore-cat" data-restore-cat-row="shares"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="shares"><span class="restore-cat-name">File shares and permissions</span></label><span class="restore-cat-count" data-restore-cat-count="shares"></span><details class="restore-cat-items rl-only" data-rl-items="shares"><summary>Items</summary><div class="restore-cat-list" data-rl-list="shares"></div></details></div><div class="restore-cat" data-restore-cat-row="dns"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dns"><span class="restore-cat-name">DNS server</span></label><span class="restore-cat-count" data-restore-cat-count="dns"></span><details class="restore-cat-items rl-only" data-rl-items="dns"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dns"></div></details></div><div class="restore-cat" data-restore-cat-row="dhcp"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dhcp"><span class="restore-cat-name">DHCP server</span></label><span class="restore-cat-count" data-restore-cat-count="dhcp"></span><details class="restore-cat-items rl-only" data-rl-items="dhcp"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dhcp"></div></details></div><div class="restore-cat" data-restore-cat-row="other"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="other"><span class="restore-cat-name">Other settings (firewall, printers, NPS, registry and policy)</span></label><span class="restore-cat-count" data-restore-cat-count="other"></span><details class="restore-cat-items rl-only" data-rl-items="other"><summary>Items</summary><div class="restore-cat-list" data-rl-list="other"></div></details></div></div></div>
             <div class="restore-live hidden" id="restoreLive">
               <div class="restore-live-grid">
                 <div class="restore-live-side"><div class="restore-subhead">Old server</div>
@@ -18184,6 +18184,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   var restoreCatOfComponent={features:'features',iis:'iis',certificates:'certificates',accounts:'accounts',shares:'shares',acls:'shares',dns:'dns',dhcp:'dhcp'};
   function restoreCatOf(component,item){
     var id=String(component.id||'').toLowerCase();
+    // Scheduled tasks are reviewed individually, outside every bulk category.
+    if(id==='tasks'){return '';}
     if(id==='iis'&&String(item.id||'').toLowerCase().indexOf('iis:files:')===0){return 'webfiles';}
     return restoreCatOfComponent[id]||'other';
   }
@@ -18193,7 +18195,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function restoreApplyWants(scan){
     restoreSelection={};var live=!!((restoreState()||{}).live);
     (scan.components||[]).forEach(function(c){if(!c.available){return;}
-      restoreItemsOf(c).forEach(function(i){if(c.id!=='tasks'&&i.available&&(live||(i.defaultSelected&&restoreWant[restoreCatOf(c,i)]))){setRestoreItem(c,i.id,true);}});});
+      restoreItemsOf(c).forEach(function(i){var cat=restoreCatOf(c,i);if(cat&&i.available&&(live||(i.defaultSelected&&restoreWant[cat]))){setRestoreItem(c,i.id,true);}});});
   }
   function setRestoreCat(cat,on){
     if(restoreLiveChosen()){rlPickCat(cat,on);return;}
@@ -18203,7 +18205,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var picks=[],all=[];
       (scan.components||[]).forEach(function(c){if(!c.available){return;}restoreItemsOf(c).forEach(function(i){if(!i.available||restoreCatOf(c,i)!==cat){return;}all.push([c,i]);if(i.defaultSelected){picks.push([c,i]);}});});
       if(!on){all.forEach(function(x){setRestoreItem(x[0],x[1].id,false);});}
-      else{(picks.length?picks:all).forEach(function(x){if(x[0].id!=='tasks'){setRestoreItem(x[0],x[1].id,true);}});}
+      else{(picks.length?picks:all).forEach(function(x){setRestoreItem(x[0],x[1].id,true);});}
       syncRestoreChecks();
     }else{syncRestoreCats();}
   }
@@ -18288,7 +18290,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       return;
     }
     var tally={};restoreCatIds.forEach(function(k){tally[k]={avail:0,on:0};});
-    if(scan){(scan.components||[]).forEach(function(c){var map=restoreSelection[c.id]||{};restoreItemsOf(c).forEach(function(i){if(!c.available||!i.available){return;}var t=tally[restoreCatOf(c,i)];t.avail++;if(map[i.id]){t.on++;}});});}
+    if(scan){(scan.components||[]).forEach(function(c){var map=restoreSelection[c.id]||{};restoreItemsOf(c).forEach(function(i){if(!c.available||!i.available){return;}var t=tally[restoreCatOf(c,i)];if(!t){return;}t.avail++;if(map[i.id]){t.on++;}});});}
     restoreCatIds.forEach(function(k){
       var box=document.querySelector('input[data-restore-cat="'+k+'"]'),count=document.querySelector('[data-restore-cat-count="'+k+'"]'),t=tally[k],text='';
       if(!box){return;}
@@ -19078,7 +19080,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   ['rlOld','rlNew','rlOldUser','rlNewUser','rlLimit'].forEach(function(id){byId(id).addEventListener('input',syncRlButtons);});
   Array.prototype.forEach.call(document.querySelectorAll('input[data-restore-cat]'),function(box){box.addEventListener('change',function(){setRestoreCat(box.getAttribute('data-restore-cat'),box.checked);});});
   byId('restoreCatsAll').addEventListener('click',function(){if(restoreLocked()||rlRunning()){return;}restoreCatIds.forEach(function(k){setRestoreCat(k,true);});});
-  byId('restoreCatsNone').addEventListener('click',function(){if(restoreLocked()||rlRunning()){return;}restoreCatIds.forEach(function(k){setRestoreCat(k,false);});});
+  byId('restoreCatsNone').addEventListener('click',function(){
+    if(restoreLocked()||rlRunning()){return;}
+    if(restoreLiveChosen()){restoreCatIds.forEach(function(k){rlPickCat(k,false);});return;}
+    // Clear individually reviewed tasks as well as category picks.
+    restoreSelection={};
+    restoreCatIds.forEach(function(k){restoreWant[k]=false;});
+    syncRestoreChecks();
+  });
   ['rlOld','rlOldUser','rlOldPassword'].forEach(function(id){byId(id).addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rlLook();}});});
   ['rlNew','rlNewUser','rlNewPassword'].forEach(function(id){byId(id).addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rlRead();}});});
   byId('rlLook').addEventListener('click',rlLook);
@@ -43227,7 +43236,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var key=cnKey(target),s=null;
     for(var i=0;i<cnSessions.length;i++){if(cnSessions[i].key===key){s=cnSessions[i];}}
     if(s&&(s.pending||cnLive(s))){cnActive=key;cnShow();return;}
-    if(!s){s={key:key,target:target,id:'',view:null,pending:true,error:'',queue:[],inflight:false,pressed:{},held:[],buttons:0,lastMove:0,clip:'',clipUnread:false,chain:Promise.resolve()};cnMakeCanvas(s);cnSessions.push(s);}
+    if(!s){s={key:key,target:target,id:'',view:null,pending:true,error:'',queue:[],inflight:false,pressed:{},held:[],buttons:0,lastMove:0,clip:'',clipUnread:false};cnMakeCanvas(s);cnSessions.push(s);}
     s.pending=true;s.error='';s.needSignIn='';s.view=null;
     cnActive=key;cnShow();
     request('POST','/api/console/open',target,function(err,data){
@@ -43241,14 +43250,94 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   function cnStream(s){
     if(s.es){s.es.close();}
-    var es=new EventSource('/api/console/stream?id='+encodeURIComponent(s.id)+'&token='+encodeURIComponent(token));s.es=es;
-    es.addEventListener('size',function(e){var d=JSON.parse(e.data);s.canvas.width=d.w;s.canvas.height=d.h;s.ctx.fillStyle='#000';s.ctx.fillRect(0,0,d.w,d.h);if(s.key===cnActive){cnRenderStatus();}});
-    // Every picture of a batch decodes at once; they are drawn in order once the previous batch is drawn.
-    es.addEventListener('tiles',function(e){var tiles=JSON.parse(e.data),loads=tiles.map(cnDecode);s.chain=s.chain.then(function(){return Promise.all(loads);}).then(function(imgs){imgs.forEach(function(img,i){if(img){s.ctx.drawImage(img,tiles[i].x,tiles[i].y);}});}).catch(function(){});});
-    es.addEventListener('cursor',function(e){var d=JSON.parse(e.data);s.canvas.style.cursor='url(data:image/png;base64,'+d.png+') '+d.hotX+' '+d.hotY+', default';});
-    es.addEventListener('clip',function(e){var d=JSON.parse(e.data);s.clip=d.text||'';s.clipUnread=!(cnPanel==='clip'&&s.key===cnActive);cnRender();});
-    es.addEventListener('state',function(e){var previous=s.view;s.view=JSON.parse(e.data);if(s.view.status!=='connected'){es.close();s.es=null;}if(!previous||JSON.stringify(previous)!==e.data){cnRender();}});
-    es.onerror=function(){if(es.readyState===2){s.es=null;if(s.view&&s.view.status==='connected'){s.view.status='failed';s.view.message='The connection to the console was lost. Open it again.';}cnRender();}};
+    var endpoint='/api/console/stream?id='+encodeURIComponent(s.id);
+    var controller=new AbortController(),timer=null;
+    var stream={close:function(){
+      if(s.es===stream){s.es=null;}
+      clearTimeout(timer);controller.abort();
+    }};
+    s.es=stream;
+    // A subscription begins with the current screen and state. Retry a lost
+    // transport just as EventSource did, but never retry a rejected request.
+    function retry(){if(s.es===stream){timer=setTimeout(connect,3000);}}
+    function fail(){
+      if(s.es!==stream){return;}
+      stream.close();
+      if(cnLive(s)){s.view.status='failed';s.view.message='The connection to the console was lost. Open it again.';}
+      cnRender();
+    }
+    async function connect(){
+      if(s.es!==stream){return;}
+      var response;
+      try{
+        response=await fetch(endpoint,{method:'GET',mode:'same-origin',redirect:'error',cache:'no-store',
+          headers:{'Accept':'text/event-stream','X-App-Token':token},signal:controller.signal});
+      }catch(e){retry();return;}
+      if(s.es!==stream){return;}
+      var type=(response.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
+      if(response.status!==200||type!=='text/event-stream'||!response.body){fail();return;}
+      try{await cnReadEvents(s,stream,response.body.getReader());}
+      catch(e){fail();return;}
+      retry();
+    }
+    connect();
+  }
+  async function cnReadEvents(s,stream,reader){
+    // handleStream sends at most 24 PNG strips (8192 x 64) per event.
+    // Allow for base64 and for JSON escaping a 10 MiB clipboard, while
+    // keeping only one unfinished event and one decoded batch in memory.
+    var decoder=new TextDecoder(),pending='',skipLF=false,name='',data=[],used=0,lines=0;
+    function checkSize(){
+      var limit=(name==='tiles'||name==='clip'?72:1)*1024*1024;
+      if(used+pending.length>limit||lines>128){throw new Error('Console event too large');}
+    }
+    try{
+      while(s.es===stream){
+        var chunk;
+        try{chunk=await reader.read();}catch(e){return;}
+        if(chunk.done){return;}
+        var text=decoder.decode(chunk.value,{stream:true});
+        if(!text){continue;}
+        // Decode UTF-8 and line endings across arbitrary network boundaries.
+        var start=skipLF&&text[0]==='\n'?1:0,breaks=/\r\n|\r|\n/g,match;
+        skipLF=text.endsWith('\r');breaks.lastIndex=start;
+        while((match=breaks.exec(text))!==null){
+          var line=pending+text.slice(start,match.index);pending='';start=breaks.lastIndex;
+          used+=line.length;lines++;checkSize();
+          if(!line){
+            if(data.length){await cnStreamEvent(s,stream,name,data.join('\n'));}
+            if(s.es!==stream){return;}
+            name='';data=[];used=0;lines=0;
+          }else if(line[0]!==':'){
+            var colon=line.indexOf(':'),field=colon<0?line:line.slice(0,colon),value=colon<0?'':line.slice(colon+1);
+            if(value[0]===' '){value=value.slice(1);}
+            if(field==='event'){name=value;}
+            if(field==='data'){data.push(value);}
+          }
+        }
+        pending+=text.slice(start);checkSize();
+      }
+    }finally{reader.releaseLock();}
+  }
+  async function cnStreamEvent(s,stream,name,raw){
+    if(['size','tiles','cursor','clip','state'].indexOf(name)<0){return;}
+    var d=JSON.parse(raw);
+    if(name==='size'){
+      s.canvas.width=d.w;s.canvas.height=d.h;s.ctx.fillStyle='#000';s.ctx.fillRect(0,0,d.w,d.h);
+      if(s.key===cnActive){cnRenderStatus();}
+    }else if(name==='tiles'){
+      if(!Array.isArray(d)||d.length>24){throw new Error('Invalid console tile batch');}
+      var imgs=await Promise.all(d.map(cnDecode));
+      if(s.es===stream){imgs.forEach(function(img,i){if(img){s.ctx.drawImage(img,d[i].x,d[i].y);}});}
+    }else if(name==='cursor'){
+      s.canvas.style.cursor='url(data:image/png;base64,'+d.png+') '+d.hotX+' '+d.hotY+', default';
+    }else if(name==='clip'){
+      s.clip=d.text||'';s.clipUnread=!(cnPanel==='clip'&&s.key===cnActive);cnRender();
+    }else if(name==='state'){
+      var previous=s.view;s.view=d;
+      if(s.view.status!=='connected'){stream.close();}
+      if(!previous||JSON.stringify(previous)!==raw){cnRender();}
+    }
   }
   function cnDecode(t){var img=new Image();img.src='data:image/png;base64,'+t.png;return (img.decode?img.decode():new Promise(function(ok,bad){img.onload=ok;img.onerror=bad;})).then(function(){return img;},function(){return null;});}
   function cnStopStreams(){cnSessions.forEach(function(s){if(s.es){s.es.close();s.es=null;}});}
