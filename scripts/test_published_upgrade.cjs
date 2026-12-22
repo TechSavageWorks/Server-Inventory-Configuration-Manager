@@ -9,9 +9,9 @@ const reuseIndex=process.argv.indexOf('--reuse-passed-timer-evidence');
 const reuseEvidence=reuseIndex>=0?JSON.parse(fs.readFileSync(process.argv[reuseIndex+1],'utf8')):null;
 const expected=fs.readFileSync('src/app/main.go','utf8').match(/appVersion\s*=\s*"([\d.]+)"/)[1];
 const repo='https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager';
-// The prior signed application does not pass --old-sha256 to the new helper.
-// Keep this compatibility test distinct from Test-UpdateInstall.ps1.
-const oldVersion='3.6.43',oldSHA256='bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877';
+// The signed 3.6.45 updater supplies its own digest to the helper.
+// Verify this upgrade separately from the older 3.6.43 and 3.6.44 paths.
+const oldVersion='3.6.45',oldSHA256='b1658530be0982ee8b8c138f45becdeb714ac4846c30bdfd5878bfb959d8e312';
 const helperHealthMs=240000; // update.go helperHealthTimeout
 const exeName='Server-Inventory-Configuration-Manager.exe';
 const report={expected,previous:oldVersion,started:new Date().toISOString(),checks:[],limitations:['UAC consent transitions were not exercised.','Playwright drives the application page alongside its visible native Edge window; physical desktop interaction was not performed.','Offline, HTTP failure, rate limiting, ETag and malicious-file cases use deterministic native Go tests.','Legacy Windows Server versions and every server-role collector were not exercised.']};
@@ -202,6 +202,25 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  await until(async()=>{const s=await state(newURL);return s.collectionPreferences&&s.collectionPreferences.options.inventoryCategories.length===12});
  const choicesPath=path.join(appRoot(env),'Settings','collection.json');
  const choicesBytes=await fsp.readFile(choicesPath);
+ // Exercise the signed application through the settings that an operator uses.
+ // The hosted runner has its own test directory and an isolated Windows profile.
+ const pref=path.join(appRoot(env),'Settings','interface.json');
+ async function checkMode(url,from,to){
+  await page.locator('#helpMenuButton').click();
+  await page.locator('#helpSettings').click();
+  const pick=page.locator('#strictSecuritySelect');
+  await pick.waitFor({state:'visible'});
+  const mode=async()=>((await state(url)).ui.strictSecurity===true?'on':'off');
+  check(await pick.inputValue()===from && await mode()===from,
+   from==='off'?'The signed upgrade keeps Stricter security off by default':'The signed application remembers the opt-in after a real shortcut restart');
+  await pick.selectOption(to);
+  await until(async()=>await mode()===to && await pick.inputValue()===to);
+  const stored=JSON.parse(await fsp.readFile(pref,'utf8'));
+  check(stored.schema===1 && (stored.strictSecurity===true)===(to==='on'),
+   to==='on'?'The operator can enable Stricter security in Settings':'The operator can return to the standard migration workflow');
+  await page.locator('#settingsClose').click();
+ }
+ await checkMode(newURL,'off','on');
  check(JSON.parse(choicesBytes).options.includeSensitive===false,'Real updated application saves collection choices without persistent sensitive consent');
  const geometryPath=path.join(appRoot(env),'Settings','window.json');
  report.nativeWindowMoveRequest=nativeWindowGeometry(nativeBrowserProfile(env,newURL),true);
@@ -221,13 +240,15 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  await until(async()=>await page.locator('#profileName').textContent()==='Core server');
  check((await fsp.readFile(choicesPath)).equals(choicesBytes)&&(await state(shortcutURL)).collectionPreferences.options.inventoryCategories.length===12,'Saved collection profile is restored in the visible application after a real shortcut relaunch');
  check((await fsp.readFile(saved.path)).equals(saved.bytes),'Window geometry persistence leaves inventory settings byte-identical');
+ await checkMode(shortcutURL,'on','off');
+ check((await fsp.readFile(saved.path)).equals(saved.bytes)&&(await fsp.readFile(choicesPath)).equals(choicesBytes),'Changing Stricter security preserves inventory settings and collection choices');
  await page.goto('about:blank');await stopApp(env);
  // A different owned health filename deliberately withholds the expected
  // healthy-start confirmation. No shipped headless-health bypass is used.
  const badEnv=envFor('rollback');const badSaved=await seedSettings(badEnv);const badDir=path.join(suiteRoot,'rollback-case');await fsp.mkdir(badDir,{recursive:true});
  const badTarget=path.join(badDir,'Server-Inventory-Configuration-Exporter-GUI-v3.0.10.exe');const stage=path.join(badDir,'new-stage.exe');await fsp.writeFile(badTarget,oldBytes);await fsp.writeFile(stage,newBytes);
  const root=appRoot(badEnv);const health=path.join(root,'Health','intentionally-unconfirmed.json');await fsp.mkdir(path.dirname(health),{recursive:true});
- const code=await nativeProcess(stage,['--update-helper','--parent-pid','0','--target',badTarget,'--expected-version',expected,'--expected-sha256',manifest.asset.sha256,'--old-version',oldVersion,'--health-marker',health,'--health-token',crypto.randomUUID(),'--rollback',path.join(root,'Rollback','previous.exe'),'--rollback-meta',path.join(root,'Rollback','previous.json'),'--log',path.join(root,'Logs','Updates.log')],badEnv);
+ const code=await nativeProcess(stage,['--update-helper','--parent-pid','0','--target',badTarget,'--expected-version',expected,'--expected-sha256',manifest.asset.sha256,'--old-version',oldVersion,'--old-sha256',oldSHA256,'--health-marker',health,'--health-token',crypto.randomUUID(),'--rollback',path.join(root,'Rollback','previous.exe'),'--rollback-meta',path.join(root,'Rollback','previous.json'),'--log',path.join(root,'Logs','Updates.log')],badEnv);
  check(code===17,'Missing healthy-start confirmation triggers the actual native rollback path');
  const outcome=JSON.parse(await fsp.readFile(path.join(root,'Health','last-update.json'),'utf8'));check(outcome.status==='rollback'&&outcome.code===17&&outcome.target===expected&&outcome.version===oldVersion&&/healthy visible startup/.test(outcome.message),'Rollback records the attempted version and its reason for the next start');
  check(sha(await fsp.readFile(badTarget))===sha(oldBytes),'Rollback restores the previous executable bytes at a legacy versioned filename');
