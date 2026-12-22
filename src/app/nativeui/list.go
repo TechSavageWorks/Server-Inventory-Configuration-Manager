@@ -624,6 +624,15 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 			return true
 		}
 		if e.Button == ButtonLeft {
+			if g := l.gripAt(e.Pos); g >= 0 && e.Clicks >= 2 {
+				// Double-click: the column takes its own width (.tc-grip).
+				if w := l.fitWidth(x, g); w > 0 {
+					l.Columns[g].Width = w
+					l.reportWidths()
+					x.Invalidate()
+				}
+				return true
+			}
 			if g := l.gripAt(e.Pos); g >= 0 {
 				l.drag = &listDrag{col: g, startX: e.Pos.X, startW: l.colRects()[g].W}
 				x.Capture(l)
@@ -641,13 +650,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 		}
 		if l.drag != nil {
 			l.drag = nil
-			if l.OnWidths != nil {
-				w := map[string]float64{}
-				for _, c := range l.Columns {
-					w[c.Key] = c.Width
-				}
-				l.OnWidths(w)
-			}
+			l.reportWidths()
 			return true
 		}
 		l.click(x, e)
@@ -883,4 +886,43 @@ func (l *List) ShrinkFloor() float64 {
 		h += listScrollW
 	}
 	return h
+}
+
+// TipAt is the page's .tc-grip title on a column edge in the header.
+func (l *List) TipAt(p Point) string {
+	if l.gripAt(p) >= 0 {
+		return "Drag to resize. Double-click for its own width."
+	}
+	return ""
+}
+
+func (l *List) reportWidths() {
+	if l.OnWidths == nil {
+		return
+	}
+	w := map[string]float64{}
+	for _, c := range l.Columns {
+		w[c.Key] = c.Width
+	}
+	l.OnWidths(w)
+}
+
+// fitWidth is column i's own width: its heading (with the sort arrow) or
+// its widest cell text, whichever is wider; 0 when its cells are drawn
+// without text, so the width stays as it is.
+func (l *List) fitWidth(x *Ctx, i int) float64 {
+	col := l.Columns[i]
+	if col.Text == nil {
+		return 0
+	}
+	label := strings.ToUpper(col.Title)
+	w := x.Measure(l.headFont(), label).W + 0.44*float64(len([]rune(label))) + 2*listPadX
+	if !col.NoSort && col.Title != "" {
+		w += 14
+	}
+	f := l.rowFont(col)
+	for _, k := range l.order {
+		w = math.Max(w, x.Measure(f, col.Text(k)).W+2*listPadX)
+	}
+	return math.Max(col.minW(), math.Ceil(w))
 }

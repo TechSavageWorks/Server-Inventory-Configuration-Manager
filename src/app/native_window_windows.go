@@ -590,6 +590,7 @@ func (app *application) openNativeWindow(address string) bool {
 			return
 		}
 		themeSet = u.Theme
+		st.ThemeSet = u.Theme
 		switch u.Theme {
 		case "dark":
 			setDark(true)

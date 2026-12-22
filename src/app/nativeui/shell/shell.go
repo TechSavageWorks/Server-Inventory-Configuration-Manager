@@ -39,6 +39,9 @@ type Tool struct {
 	Primary bool
 	// Hint is the short state after the label (Copying, Ready, 1 failed).
 	Hint string
+	// Tip is the entry's tooltip (the page's .tool-item title, its
+	// description), shown with the bar open or closed.
+	Tip string
 }
 
 // ToolGroup is a titled run of tools (the page's .tool-group).
@@ -52,23 +55,23 @@ type ToolGroup struct {
 var Rails = map[Area][]ToolGroup{
 	AreaDiscovery: {
 		{Title: "Servers", Tools: []Tool{
-			{ID: "server", Label: "Servers", Icon: "document"},
-			{ID: "directory", Label: "Directory and Exchange", Icon: "directory"},
+			{ID: "server", Label: "Servers", Icon: "document", Tip: "Inventory and configuration of this server or other Windows servers, one, several or all at once: HTML, Word and a restore package."},
+			{ID: "directory", Label: "Directory and Exchange", Icon: "directory", Tip: "Read Active Directory, Exchange Server and Exchange Online: domain controllers, replication, policies, mailboxes and licenses."},
 		}},
 		{Title: "Hosts", Tools: []Tool{
-			{ID: "environment", Label: "Virtualization Platforms", Icon: "discover"},
-			{ID: "hosts", Label: "Discovered systems", Icon: "archive"},
+			{ID: "environment", Label: "Virtualization Platforms", Icon: "discover", Tip: "Read VMware, Hyper-V, Scale HyperCore, Proxmox VE, KVM and Nutanix inventories."},
+			{ID: "hosts", Label: "Discovered systems", Icon: "archive", Tip: "Every host, cluster, server and domain server found so far, kept after it is removed."},
 		}},
 	},
 	AreaMigration: {
 		{Title: "Move", Tools: []Tool{
-			{ID: "wizard", Label: "New migration", Icon: "wizard", Primary: true},
-			{ID: "servers", Label: "Jobs", Icon: "servers"},
+			{ID: "wizard", Label: "New migration", Icon: "wizard", Primary: true, Tip: "Pick what you are moving, where it goes and when, on one set of screens. Start it and watch it here, or follow the steps for any other way."},
+			{ID: "servers", Label: "Jobs", Icon: "servers", Tip: "Every migration and replication job, grouped by plan, with live status. Replicate servers and Move VMs open from a job row or from New migration. Test and cut over a plan wave by wave."},
 		}},
 		{Title: "Build", Tools: []Tool{
-			{ID: "hvbuild", Label: "Build Hyper-V hosts", Icon: "build"},
-			{ID: "dcmove", Label: "Domain controllers", Icon: "domain"},
-			{ID: "convert", Label: "Convert disk images", Icon: "convert"},
+			{ID: "hvbuild", Label: "Build Hyper-V hosts", Icon: "build", Tip: "Build a standalone Windows host, create a failover cluster or add a node to one."},
+			{ID: "dcmove", Label: "Domain controllers", Icon: "domain", Tip: "Replace a DC (promote a new one, move the FSMO roles, demote the old one), add a DC to a domain, or create a new forest, with checks before every change."},
+			{ID: "convert", Label: "Convert disk images", Icon: "convert", Tip: "VMDK, VHD(X), qcow2, raw: convert, fix up drivers, send to a host, P2V."},
 		}},
 	},
 }
@@ -78,6 +81,9 @@ type State struct {
 	Area Area
 	// Tool is the selected left bar entry per area.
 	Tool map[Area]string
+	// ThemeSet is Settings' Appearance choice: "light", "dark" or "" when
+	// the window follows Windows (the theme button's tooltip says so).
+	ThemeSet string
 	// RailOpen shows the left bar with labels (220 px) instead of icons (44 px).
 	RailOpen bool
 	// Fixes is the top bar's "N fix(es)" count; 0 hides the pill.

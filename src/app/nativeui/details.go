@@ -506,3 +506,11 @@ func (p *DetailsPane) Reveal(x *Ctx, w Widget) {
 	top := b.Y - view.Y + p.scroll.Offset
 	p.scroll.ScrollTo(x, math.Max(0, top), math.Max(0, top)+view.H)
 }
+
+// TipAt is the page's .dp-grip title on the grip.
+func (p *DetailsPane) TipAt(at Point) string {
+	if p.grip().Contains(at) {
+		return "Drag to make the details taller or shorter"
+	}
+	return ""
+}

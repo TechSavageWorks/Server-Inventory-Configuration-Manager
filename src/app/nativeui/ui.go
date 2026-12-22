@@ -155,6 +155,9 @@ type UI struct {
 	tooltip      string
 	tooltipAt    Point
 	tooltipTimer func()
+	// tipPart is the TipAt text the pending or shown tooltip came from, so
+	// moving onto another part of the same control (a grip) restarts it.
+	tipPart string
 }
 
 // NewUI makes the interface for a window.
@@ -478,8 +481,18 @@ func contains(root, target Widget) bool {
 	return found
 }
 
+// TipAter is a control whose tooltip depends on where the pointer rests
+// on it, such as a details pane's grip or a list's column edge.
+type TipAter interface {
+	TipAt(p Point) string
+}
+
 func (u *UI) setHover(w Widget, p Point) {
 	if w == u.hover {
+		if ta, ok := w.(TipAter); ok && ta.TipAt(p) != u.tipPart {
+			u.hideTooltip()
+			u.armTooltip(w, p)
+		}
 		return
 	}
 	// The widget the pointer left hears it, so its own hover look ends
@@ -498,14 +511,36 @@ func (u *UI) setHover(w Widget, p Point) {
 	}
 	u.hideTooltip()
 	if w != nil {
-		if tip := tooltipOf(root, w); tip != "" && u.Ctx.Host != nil {
-			u.tooltipTimer = u.Ctx.Host.After(600*time.Millisecond, func() {
-				u.tooltip, u.tooltipAt = tip, Point{p.X, w.Base().Bounds.Bottom() + 6}
-				u.Ctx.Invalidate()
-			})
-		}
+		u.armTooltip(w, p)
 	}
 	u.Ctx.Invalidate()
+}
+
+// armTooltip starts the rest timer for w's tooltip at p: a TipAt part's
+// text when it has one there, else the control's or a parent's Tooltip.
+func (u *UI) armTooltip(w Widget, p Point) {
+	root := u.Root
+	if o := u.top(); o != nil && contains(o.Widget, w) {
+		root = o.Widget
+	}
+	tip, part := tooltipOf(root, w), ""
+	if ta, ok := w.(TipAter); ok {
+		if part = ta.TipAt(p); part != "" {
+			tip = part
+		}
+	}
+	u.tipPart = part
+	if tip == "" || u.Ctx.Host == nil {
+		return
+	}
+	at := Point{p.X, w.Base().Bounds.Bottom() + 6}
+	if part != "" {
+		at.Y = p.Y + 20
+	}
+	u.tooltipTimer = u.Ctx.Host.After(600*time.Millisecond, func() {
+		u.tooltip, u.tooltipAt = tip, at
+		u.Ctx.Invalidate()
+	})
 }
 
 func tooltipOf(root, w Widget) string {

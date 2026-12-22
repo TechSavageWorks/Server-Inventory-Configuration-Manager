@@ -153,6 +153,7 @@ func NewReportsArea(api API, places *Places) *ReportsArea {
 	a.path = ui.Text("Run an inventory, pick a report from the library, or load a previous inventory package.", 10.5, ui.WeightNormal, ui.ToneMuted)
 	a.path.Shrink = true
 	a.copyPath = ui.NewLinkButton("Copy path", a.doCopyPath)
+	a.copyPath.Tooltip = "Copy the report file path"
 	a.pathRow = ui.HBox(8, a.path, a.copyPath, ui.Spacer())
 	a.pathRow.Align = ui.AlignCenter
 	mk := func(id, text string, fn func()) *ui.Button {

@@ -135,6 +135,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 		c.StrokeRoundRect(s.Bounds, 6, 1, x.Theme.LineToken)
 		c.Text(settingsFont, x.Theme.Ink2, s.Bounds.X+11, textY(c, settingsFont, s.Bounds), "Settings")
 	}, t.f.Do.OpenSettings)
+	settings.Tooltip = "Application menu"
 	rx -= sw
 	settings.Layout(x, ui.Rect{X: rx, Y: r.Y + 7, W: sw, H: 26})
 	kids = append(kids, settings)
@@ -293,7 +294,7 @@ func (b *railBar) Layout(x *ui.Ctx, r ui.Rect) {
 					b.f.Do.SelectTool(area, tool.ID)
 				}
 			})
-			if !open {
+			if s.Tooltip = tool.Tip; s.Tooltip == "" && !open {
 				s.Tooltip = tool.Label
 			}
 			s.after = b.f.contentEntered
@@ -447,6 +448,7 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 		c.Text(tf, x.Theme.Ink2, sp.Bounds.X+6, textY(c, tf, sp.Bounds), themeLabel(s.f.State.Dark))
 	}, s.f.Do.ToggleTheme)
+	theme.Tooltip = themeTip(st.Dark, st.ThemeSet)
 	theme.Layout(x, ui.Rect{X: r.Right() - 12 - tw, Y: r.Y + 4, W: tw, H: 18})
 	s.Children = append(s.Children, theme)
 	if n := s.f.net; n != nil {
@@ -474,6 +476,19 @@ func connectedText(ok bool) string {
 		return "Connected"
 	}
 	return "Not connected"
+}
+
+// themeTip is #statusTheme's title.
+func themeTip(dark bool, set string) string {
+	to, now := "dark", "light"
+	if dark {
+		to, now = "light", "dark"
+	}
+	tip := "Switch to " + to + " mode"
+	if set != "light" && set != "dark" {
+		tip += " (now " + now + ", as Windows is set)"
+	}
+	return tip
 }
 
 func themeLabel(dark bool) string {

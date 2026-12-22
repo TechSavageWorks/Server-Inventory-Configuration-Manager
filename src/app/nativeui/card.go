@@ -20,6 +20,7 @@ func NewToolCard(title string, onAbout func(), body ...Widget) *ToolCard {
 	k.title.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(Hex("#101828"), TwinText) }
 	k.About = &AboutToggle{OnClick: onAbout}
 	k.About.Focusable, k.About.Cursor, k.About.Label = true, CursorHand, "About"
+	k.About.Tooltip = "What this screen does, what it works with and where it runs"
 	k.About.Hidden = onAbout == nil
 	k.head = HBox(8, k.title, k.About, Spacer())
 	k.body = VBox(8.4, body...)
