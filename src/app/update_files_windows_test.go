@@ -4,7 +4,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,5 +227,64 @@ func TestUpdateAndSupportRejectReparseFolders(t *testing.T) {
 	if held, err := holdLocalFolder(alias); err == nil {
 		held.Close()
 		t.Fatal("redirected staging folder was accepted")
+	}
+}
+
+// The whole download, from the feed's file to an update that is ready to
+// install, twice: the second one replaces the first. 3.6.45 and 3.6.47 were
+// released without this check (rule 374).
+func TestDownloadBecomesReadyToInstall(t *testing.T) {
+	payload := fixture(t)
+	check := updatePublisherCheck
+	updatePublisherCheck = func(*os.File) error { return nil }
+	t.Cleanup(func() { updatePublisherCheck = check })
+	for _, strict := range []bool{false, true} {
+		t.Run(fmt.Sprintf("strict=%v", strict), func(t *testing.T) {
+			if strict {
+				useStrictSecurity(t)
+			}
+			a := testApp(t)
+			m := testManifest(appVersion)
+			sum := sha256.Sum256(payload)
+			m.Asset.SHA256 = hex.EncodeToString(sum[:])
+			m.Asset.Size = int64(len(payload))
+			setTransport(a, func(*http.Request) (*http.Response, error) { return response(200, payload, nil), nil })
+			a.update.currentManifest = &m
+			for pass := 1; pass <= 2; pass++ {
+				a.performUpdateDownload(m)
+				if state := a.updateSnapshot(); !state.CanInstall || state.Status != "ready" {
+					t.Fatalf("download %d is not ready to install: %+v", pass, state)
+				}
+			}
+			if !isAdministrator() {
+				t.Skip("the update folder is protected only for an administrator")
+			}
+			// What Install and restart does before it starts the update.
+			dir, err := a.protectUpdateReady(a.update.readyDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			ready, err := lockUpdateFile(a.update.readyPath, m.Version, m.Asset.SHA256, m.Asset.Size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ready.Close()
+			// The protection itself must work here, not only be skipped.
+			if err = applyReadyProtection(windows.Handle(dir.file.Fd())); err != nil {
+				t.Fatal("protect the update folder: ", err)
+			}
+			sd, err := windows.GetNamedSecurityInfo(a.update.readyDir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+			if err != nil {
+				t.Fatal(err)
+			}
+			control, _, err := sd.Control()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sd.String(); control&windows.SE_DACL_PROTECTED == 0 || !strings.HasPrefix(got, "O:BA") || strings.Contains(got, ";;;BU)") {
+				t.Fatal("the update folder is open to other users: ", got)
+			}
+		})
 	}
 }

@@ -1,3 +1,10 @@
+## In-app update download repaired · 3.6.48 prepared (2026-12-22)
+
+- **Found:** the published 3.6.45 did not finish downloading 3.6.47 inside the application (hosted run 51016026595). 3.6.47 shares that code. No earlier check had run the new download to its end: upgrade checks used older versions as the one that downloads, and unit tests stopped at the unsigned test build.
+- **Changed (rule 374):** the update folder's permissions are set through its open handle only, and a refusal there no longer stops the update unless Stricter security is on. This is the one step only 3.6.45 and later run and no test covered; the exact Windows error from the failed run has not been read yet.
+- **Test:** `TestDownloadBecomesReadyToInstall`. `scripts/test_published_upgrade.cjs` now updates from 3.6.44 and prints why a download failed.
+- **After publishing:** check 3.6.44 to 3.6.48. A real 3.6.45 or 3.6.47 may need 3.6.48 downloaded once by hand.
+
 ## 3.6.45's extra steps are opt-in · 3.6.47 published (2026-12-22)
 
 - **3.6.47** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.47)): #1278, batch #1280, publish #1281. Tag `v3.6.47` on `1a69978c`, Publish Release run 51014215165, published 08:54 UTC. EXE SHA-256 `5173111540bab22c1107d71a483cebe8f4fc425e3748c2767095fa2579cc22e0`.

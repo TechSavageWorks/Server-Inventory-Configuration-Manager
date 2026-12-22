@@ -205,7 +205,7 @@ Try the fictional [server inventory](https://migrationmanager.techsavage3d.com/d
 
 ### Upgrading from 3.6.44 or earlier
 
-**From 3.6.44 or earlier, go straight to 3.6.47 or later.** 3.6.45 can open to an error in Edge on Windows Server 2025, and 3.6.46 was never published. If a computer has 3.6.45 and its window does not open, download the current version from the [official releases](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases) and start it directly.
+**From 3.6.44 or earlier, go straight to 3.6.48 or later.** 3.6.45 and 3.6.47 can fail to download the next update inside the application; if that happens, download the current version once from the releases page. 3.6.45 can open to an error in Edge on Windows Server 2025, and 3.6.46 was never published. If a computer has 3.6.45 and its window does not open, download the current version from the [official releases](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases) and start it directly.
 
 **Check your version first.** The 3.6.45 release and the 3.6.46 development build require the extra steps below. In releases with **Settings > General > Stricter security**, the setting starts off. Standard migrations keep existing console pairings, restore scheduled tasks with the other settings and allow disk chains across folders. Choose the stricter checks when you need them.
 
