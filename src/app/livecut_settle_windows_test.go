@@ -68,6 +68,7 @@ func TestARollbackMarkSurvivesARestart(t *testing.T) {
 // also after the service restarts.
 func TestNoOrdinaryCopyRunsAfterAFinishedCutover(t *testing.T) {
 	a, _ := pauseTestApp(t)
+	a.serviceMode = false // the service also needs an account, which is another refusal
 	at := time.Now().UTC().Add(-time.Hour)
 	p := &a.volsync.plan.Pairs[0]
 	p.Dest, p.LastPass, p.LastOK, p.FinalAt, p.FinalOK, p.LastFinal = t.TempDir(), at, at, at, true, true
@@ -79,7 +80,7 @@ func TestNoOrdinaryCopyRunsAfterAFinishedCutover(t *testing.T) {
 	a.livecut.view = &lcView{Agent: "a", Job: "j", Done: true, Started: at, Finished: at}
 	a.livecut.saveLocked()
 	a.livecut.mu.Unlock()
-	restarted := &application{serviceMode: true}
+	restarted := &application{}
 	restarted.update.appDataRoot = a.update.appDataRoot
 	restarted.repl.console = a.repl.console
 	restarted.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
