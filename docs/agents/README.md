@@ -560,3 +560,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [378](rules/371-380.md#rule-378) | A server that is away never stalls the page or closes the application |
 | [379](rules/371-380.md#rule-379) | A press is answered at once, and a background check never takes a button away |
 | [380](rules/371-380.md#rule-380) | Every agent update restarts within seconds, and an old recovery point says why |
+| [381](rules/381-390.md#rule-381) | A row never hides what a job needs, and never guesses about an agent |

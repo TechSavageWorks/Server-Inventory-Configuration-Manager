@@ -1750,6 +1750,33 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('input[data-restore-component="tasks"]').uncheck();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'0 of 2 chosen');
   await f.page.locator('input[data-restore-component="tasks"]').check();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'2 of 2 chosen');
  }finally{await f.close();}});
+ await check('A running round never hides what a cutover needs, and an agent nobody asked yet is being checked',async()=>{const f=await fixture(browser);try{
+  const row=o=>Object.assign({kind:'job',method:'Agent replication',agent:'ag1',job:o.key,state:'syncing',stateText:'Syncing',percent:9,lagSeconds:60,wave:0,actions:[]},o);
+  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j3',name:'FILES03'}),
+   row({key:'job:ag2|j4',agent:'ag2',name:'FILES04',state:'checking',stateText:'Checking the agent',percent:-1,reason:'The application just started and is asking the agent.'})];
+  f.servers.summary={total:4,states:{syncing:3,checking:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===4,null,{timeout:15000});
+  const cell=n=>f.page.locator('#asRows tr[data-dp-id]').filter({hasText:n});
+  assert.equal(await cell('FILES01').locator('[data-as-needs]').textContent(),'Password needed');assert.equal(await cell('FILES01').locator('[role=progressbar]').count(),1,'the round is still shown');
+  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);
+  const box=await cell('FILES01').locator('[data-as-needs]').evaluate(n=>({cut:n.scrollWidth>n.clientWidth+1,inside:n.getBoundingClientRect().right<=n.closest('td').getBoundingClientRect().right+1}));assert.deepEqual(box,{cut:false,inside:true});
+  const t4=await cell('FILES04').textContent();assert(/Checking the agent/.test(t4)&&!/not answering/i.test(t4),t4);
+  await f.page.screenshot({path:out+'/jobs-needs-during-round.png'});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Turning Stricter security on asks the targets at once, and Start target service says that it runs',async()=>{const f=await fixture(browser);try{
+  f.repl.targets=[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',folder:'D:\\Replicas',live:{reachable:true,info:{ok:true,folder:'D:\\Replicas'}}}];
+  await goTool(f,'replicate');await f.page.waitForFunction(()=>typeof document.querySelector('#rpAgents')==='object');await f.page.locator('[data-rp-view="targets"]').click();await f.page.locator('#rpAgents [data-rp-target="t1"]').waitFor();
+  let asked=0;await f.page.route('**/api/repl/targets',async r=>{if(r.request().method()!=='POST'){await r.fallback();return;}asked++;f.repl.targets[0].live.needsKey=true;await r.fulfill({json:{ok:true,targets:f.repl.targets}});});
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
+  await f.page.locator('#strictSecuritySelect').selectOption('on');await f.page.waitForFunction(()=>!!document.querySelector('#rpAgents [data-rp-target-again="t1"]'),null,{timeout:4000});assert.equal(asked,1);
+  await f.page.locator('#settingsClose').click();
+  let release;const held=new Promise(r=>{release=r;});await f.page.route('**/api/repl/receiverpush',async r=>{await held;await r.fulfill({status:400,json:{ok:false,error:'Refused for the test.'}});});
+  await f.page.evaluate(()=>{document.querySelector('#rpTargetPushHost').value='HV-02';document.querySelector('#rpTargetPushBtn').click();});
+  await f.page.waitForFunction(()=>/being started on HV-02/.test(document.querySelector('#rpTargetPushBtn').title),null,{timeout:5000});release();
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#rpTargetPushBtn');return !b.disabled&&!/being started/.test(b.title);},null,{timeout:5000});
+  assert.deepEqual(f.errors.filter(e=>!/status of 400/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Stricter security is an opt-in setting, and a target that needs its key has one button',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
   const pick=f.page.locator('#strictSecuritySelect');assert.equal(await pick.inputValue(),'off','off unless chosen');

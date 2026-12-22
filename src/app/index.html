@@ -18698,7 +18698,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(err){status.textContent=err;status.className='helper set-status error';r.value=before;if(key==='theme'){themeApply(before);}if(key==='motion'){uiMo.set=before;uiMoApply();}setHintFor(r);return;}
       if(latestState){latestState.ui=(data&&data.ui)||Object.assign({},latestState.ui||{schema:1},body);}
       var name=r.options[r.selectedIndex].textContent;
-      if(key==='strictSecurity'){syncStrictSecurity();}status.textContent=key==='strictSecurity'?'Saved. Stricter security: '+(r.value==='on'?'On':'Off')+'.':key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':key==='motion'?'Saved. Animations: '+name+'.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
+      if(key==='strictSecurity'){syncStrictSecurity();
+        // What a target needs changed with it: ask them now, so the rows say so without a restart (rule 381).
+        if(rpState&&vmArr(rpState.targets).length){request('POST','/api/repl/targets',{action:'refresh'},function(tErr,tData){if(!tErr&&tData&&tData.targets){rpState.targets=vmArr(tData.targets);renderRpTargets();renderRpAgents();}});}}status.textContent=key==='strictSecurity'?'Saved. Stricter security: '+(r.value==='on'?'On':'Off')+'.':key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':key==='motion'?'Saved. Animations: '+name+'.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
       if(latestState){renderState(latestState);}if(typeof renderNw==='function'&&activeTab==='wizard'){renderNw();}
       if(typeof mhRedrawForTimeFormat==='function'){mhRedrawForTimeFormat();}
     });
@@ -25287,7 +25289,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var s1=!seeded?'todo':(cut||cutting?'done':(err?(hardErr?'failed':'warn'):(copying?'current':(rpJobBucket(j)==='behind'?'warn':'done'))));
     var s2=cut||cutting?'skip':'todo',s3=cut?'done':(cutting?'current':'todo');
     var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':err?(hardErr?'Drive copy failed':'Files in use on old server'):copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
-    return statusTrack([s0,s1,s2,s3,'todo'],next,stale?'Agent not answering':rpStateText(j));
+    return statusTrack([s0,s1,s2,s3,'todo'],next,stale==='pending'?'Checking the agent':stale?'Agent not answering':rpStateText(j));
   }
   function rpLocalVsState(){
     if(typeof vs==='undefined'||!vs){return null;}
@@ -25392,7 +25394,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     }
     var all=rpAgents(),agents=all;
     if(rpFilter){
-      agents=agents.filter(function(a){var live=a.live||{};if(rpFilter==='unreachable'){return !live.reachable;}if(rpFilter==='alerts'&&vmArr(live.alerts).some(function(al){return !al.cleared&&!al.job;})){return true;}return vmArr(live.jobs).some(rpJobMatches);});
+      agents=agents.filter(function(a){var live=a.live||{};if(rpFilter==='unreachable'){return !live.reachable&&!live.pending;}if(rpFilter==='alerts'&&vmArr(live.alerts).some(function(al){return !al.cleared&&!al.job;})){return true;}return vmArr(live.jobs).some(rpJobMatches);});
       var bar=el('div','rp-filter-bar');bar.appendChild(el('strong','',rpFilterNames[rpFilter]+': '));
       var n=rpFilter==='unreachable'?agents.length:agents.reduce(function(t,a){return t+vmArr(a.live&&a.live.jobs).filter(rpJobMatches).length;},0);
       bar.appendChild(document.createTextNode(rpFilter==='unreachable'?vmPlural(n,'server'):vmPlural(n,'job')));
@@ -25400,7 +25402,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(!agents.length){box.appendChild(el('div','vm-empty','Nothing matches. Show all to see every server.'));rpPaneRender();return;}
     }
     if(!agents.length){box.appendChild(el('div','vm-empty','No servers yet. New job installs the agent on the server you are moving.'));rpPaneRender();return;}
-    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key|console is not enrolled/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}if(rpAgentStopped(a)){return {cls:'warning',text:'Agent stopped',start:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
+    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(live.pending&&!flow){return {cls:'',text:'Checking\u2026',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key|console is not enrolled/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}if(rpAgentStopped(a)){return {cls:'warning',text:'Agent stopped',start:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
     var agentBadge=function(a,c){var live=a.live||{},st=agentState(a),chip=el('span','rp-chip rp-agent-badge '+st.cls,st.text);if(!live.reachable&&live.error){chip.title=(st.flow?'Its data arrives at this receiver, but its status did not answer this console: ':'')+live.error;}chip.setAttribute('data-rp-flow',st.flow?'1':'0');c.appendChild(chip);
       var up=(rpState&&rpState.agentUpdates)||{},upRun=!!(rpState&&rpState.pushing)&&up.running===a.id,upWait=!!((up.waiting||{})[a.id]);
       if(st.pair){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}if(!upRun){var pb=rpRepairButton(a);pb.classList.add('dp-fix');c.appendChild(pb);}}
@@ -25429,7 +25431,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       // its fix when it needs one.
       var anyJob=false;
       agents.forEach(function(a){
-        var live=a.live||{},jobs=vmArr(live.jobs),stale=!live.reachable&&jobs.length;
+        var live=a.live||{},jobs=vmArr(live.jobs),stale=!live.reachable&&jobs.length?(live.pending?'pending':true):false;
         jobs.filter(rpJobMatches).forEach(function(j){
           anyJob=true;
           var st=j.status||{},fs=rpFilesSummary(j),key=a.id+'|'+j.spec.id,tr=el('tr','rp-job-row');
@@ -25545,10 +25547,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var ivd1=byId('ivDialog');if(ivd1&&ivd1.open&&ivd1._ivJobKey){actShow(ivd1,false);}
       rpDetail=null;rpParkDetails(d);
       var a=rpAgent(want.slice(6));if(!a){return;}var live=a.live||{};
-      var chip=el('span','mp-chip'+(live.reachable?' done':' warn'),live.reachable?'Answering':'Not answering');
+      var chip=el('span','mp-chip'+(live.reachable?' done':' warn'),live.reachable?'Answering':(live.pending?'Checking\u2026':'Not answering'));
       dpShow(d,a.name||a.address,chip,'agent:'+JSON.stringify([a,rpArm,(rpState&&rpState.agentUpdates)||null]),function(f,lead){
         var nb=rpButton('New job','data-rp-a-new',a.id,true);nb.setAttribute('data-dp-default','');lead.appendChild(nb);
-        var tl=el('div','rp-tiles');tl.appendChild(rpTile('Agent',live.reachable?'Answering':'Not answering',live.reachable?'good':'warning'));tl.appendChild(rpTile('Jobs',String(vmArr(live.jobs).length)));tl.appendChild(rpTile('Agent version',rpSeenVer(a)||'Unknown'));tl.appendChild(rpTile('Address',a.address));if(live.platform){tl.appendChild(rpTile('Platform',live.platform));}f.appendChild(tl);
+        var tl=el('div','rp-tiles');tl.appendChild(rpTile('Agent',live.reachable?'Answering':(live.pending?'Checking\u2026':'Not answering'),live.reachable?'good':'warning'));tl.appendChild(rpTile('Jobs',String(vmArr(live.jobs).length)));tl.appendChild(rpTile('Agent version',rpSeenVer(a)||'Unknown'));tl.appendChild(rpTile('Address',a.address));if(live.platform){tl.appendChild(rpTile('Platform',live.platform));}f.appendChild(tl);
         var keyWrong=!live.reachable&&/agent key|console is not enrolled/i.test(live.error||''),why='';if(keyWrong){why='This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key. Pair again fixes it.'+(strictOn()?' Its other consoles are removed, because Stricter security is on.':'');lead.appendChild(rpRepairButton(a));}
         else if(!live.reachable&&live.error){why=live.error+(live.hint?' '+live.hint:'');}else if(live.reachable&&live.lastStop){why='Earlier: '+live.lastStop;}
         var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];
@@ -28488,7 +28490,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(svTiles){
       svTiles.textContent='';
       svTiles.appendChild(rpTile('Source server',a.name||a.address,'',a.address));
-      svTiles.appendChild(rpTile('Source agent',alive.reachable?'Answering':'Not answering',alive.reachable?'good':'warning',alive.error||''));
+      svTiles.appendChild(rpTile('Source agent',alive.reachable?'Answering':(alive.pending?'Checking\u2026':'Not answering'),alive.reachable?'good':'warning',alive.error||''));
       if(jobTgt){
         var tgtReach=jobTgt.live&&jobTgt.live.reachable;
         svTiles.appendChild(rpTile('Target server',jobTgt.name||jobTgt.address,tgtReach===false?'warning':'good',jobTgt.address||''));
@@ -30669,11 +30671,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         if(!body.user||!body.password){vmSetStatus('rpTargetPushStatus','Type the account and its password, or choose your current sign-in.',true);return;}
         acctRemember('rpPush',body.user);
       }
-      b.disabled=true;b.classList.add('busy');
+      b.disabled=true;b.classList.add('busy');offWhy(b,'The target service is being started on '+comp+'. This takes a minute or two.');
       vmSetStatus('rpTargetPushStatus','Starting the target service on '+comp+'. Sending the program takes a minute or two\u2026',false);
       request('POST','/api/repl/receiverpush',body,function(err,data){
         body.password='';if(byId('rpTargetPushPassword')){byId('rpTargetPushPassword').value='';}
-        b.disabled=false;b.classList.remove('busy');
+        b.disabled=false;b.classList.remove('busy');offWhy(b,'');
         if(err){vmSetStatus('rpTargetPushStatus',err,true,data);return;}
         if(data&&data.targetId){
           rpState=rpState||{};var curT=vmArr(rpState.targets).filter(function(x){return x.id!==data.targetId;});
@@ -35627,7 +35629,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     // A plan VM's row says what the plan knows about it (rule 324): its test VM's running role checks, then the plan's own few words.
     var mv=asMpVm(r);if(mv&&mv.v.test&&mv.v.state!=='done'&&rcRowProgress(sl,mv.v.test.name)){return td;}
     if(mv&&!mv.v.live){var mw=rowWork(mv.v);if(mw){dpWork(sl,mw,mv.v.name+' '+mw.short.toLowerCase());return td;}}
-    if(asHasProgress(r)&&r.state!=='failed'){asProgressInto(sl,r,true);return td;}
+    if(asHasProgress(r)&&r.state!=='failed'){asProgressInto(sl,r,true);
+      // A running round must not hide that a cutover needs something (rule 381).
+      if(r.copiesEnded||r.passwordFor){var wh=asRowHint(r),ws=el('span','dp-hint '+wh.tone,wh.text);ws.title=wh.title||wh.text;ws.setAttribute('data-as-needs','');sl.appendChild(ws);}
+      return td;}
     var h=asRowHint(r);if(mv&&!mv.v.live){var mh=mpRowHint(mv.v);if(mh.text&&(mh.tone||!h.tone)){h=mh;if(mh.tone==='bad'||mh.tone==='warn'){var mf=dpFixButton(mpStateCell(mv.v));if(mf){if(h.text){var ms=el('span','dp-hint '+mh.tone,h.text);ms.title=h.title||h.text;sl.appendChild(ms);}sl.appendChild(mf);return td;}}}}
     if(!rtk&&h.text===r.stateText){h.text='';}// the chip already says it
     if(!h.text){var rh=asReadyHint(r);if(rh){h=rh;}}
