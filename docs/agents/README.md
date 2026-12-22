@@ -548,3 +548,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [366](rules/361-370.md#rule-366) | Every typed confirmation goes through the shared tick-box helpers, and a test keeps it that way |
 | [367](rules/361-370.md#rule-367) | An isolated cutover sends the current client access version |
 | [368](rules/361-370.md#rule-368) | Network now counts only real network links |
+| [369](rules/361-370.md#rule-369) | What is typed on a VM's Move tab stays with that VM |
