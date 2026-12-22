@@ -83,13 +83,9 @@ func mvDetail(s, tone string) *ui.Label {
 	return l
 }
 
-func mvDetailTone(l *ui.Label, tone string) {
-	hex := map[string]string{"warning": "#74551f", "good": "#1d6b43", "error": "#8c2626"}[tone]
-	if hex == "" {
-		hex = "#6a7a8e"
-	}
-	l.ColorFn = mvColor(hex)
-}
+// mvDetailTone would color a .migrate-detail by tone; the page has no rule
+// for .good or .warning on it, so every one of them is the same gray.
+func mvDetailTone(l *ui.Label, _ string) { l.ColorFn = mvColor("#6a7a8e") }
 
 func mvStrong(s string) *ui.Label { return mvText(s, "#1b2942", ui.WeightBold) }
 
@@ -205,7 +201,11 @@ func (r *mvRichW) Layout(x *ui.Ctx, rc ui.Rect) {
 }
 func (r *mvRichW) Paint(x *ui.Ctx, c ui.Canvas) {
 	b, n := r.fonts(x)
-	lc, tc := mvColor(r.leadHex)(x), mvColor(r.textHex)(x)
+	tc := mvColor(r.textHex)(x)
+	lc := tc
+	if r.leadHex != "" {
+		lc = mvColor(r.leadHex)(x)
+	}
 	lh := math.Ceil(n.Size * 1.45)
 	for _, w := range r.words {
 		f, col := n, tc
@@ -296,7 +296,6 @@ type mvPick struct {
 	ui.Node
 	text      string
 	on, short bool
-	small     bool
 	fn        func()
 }
 
@@ -309,7 +308,7 @@ func newMvPick(text string, fn func()) *mvPick {
 // mvStorage is one .vm-storage-pick button.
 func mvStorage(text string, short bool, fn func()) ui.Widget {
 	p := newMvPick(text, fn)
-	p.short, p.small = short, true
+	p.short = short
 	if short {
 		p.Tooltip = "Not enough free space for this VM"
 	}
@@ -317,31 +316,20 @@ func mvStorage(text string, short bool, fn func()) ui.Widget {
 }
 
 func (p *mvPick) font(x *ui.Ctx) ui.Font {
-	size, w := 12.0, ui.WeightSemibold
-	if p.small {
-		size = 11.5
-	}
+	w := ui.WeightMedium
 	if p.on {
 		w = ui.WeightBold
 	}
-	return x.Theme.SansFont(x.FzSize(size, 10.5), w)
+	return x.Theme.SansFont(12, w)
 }
 
-func (p *mvPick) pad(x *ui.Ctx) float64 {
-	if p.small {
-		return 8 * x.Sp()
-	}
-	return 12
-}
+const mvPickPad = 9
 
 func (p *mvPick) Measure(x *ui.Ctx, a ui.Size) ui.Size {
 	f := p.font(x)
-	s := ui.Size{W: math.Ceil(x.Measure(f, p.text).W + 2*p.pad(x) + 2), H: 28}
-	if p.small {
-		s.H = math.Ceil(f.Size*1.45 + 8*x.Sp() + 2)
-	}
+	s := ui.Size{W: math.Ceil(x.Measure(f, p.text).W + 2*mvPickPad + 2), H: 28}
 	if a.W > 0 && s.W > a.W {
-		lines := len(ui.WrapText(x, f, p.text, a.W-2*p.pad(x)-2))
+		lines := len(ui.WrapText(x, f, p.text, a.W-2*mvPickPad-2))
 		s.W = a.W
 		s.H += float64(lines-1) * math.Ceil(f.Size*1.45)
 	}
@@ -351,7 +339,7 @@ func (p *mvPick) Measure(x *ui.Ctx, a ui.Size) ui.Size {
 func (p *mvPick) Layout(_ *ui.Ctx, r ui.Rect) { p.Bounds = r }
 
 func (p *mvPick) Paint(x *ui.Ctx, c ui.Canvas) {
-	fill, line, ink := ui.Hex("#ffffff"), ui.Hex("#c4d0df"), ui.Hex("#24324a")
+	fill, line, ink := ui.Hex("#ffffff"), ui.Hex("#d0d7e2"), ui.Hex("#101828")
 	if x.Hovered(p) {
 		fill = ui.Hex("#f2f6fc")
 	}
@@ -365,7 +353,7 @@ func (p *mvPick) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRoundRect(r, 6, th.Themed(fill, ui.TwinFill))
 	c.StrokeRoundRect(r, 6, 1, th.Themed(line, ui.TwinFill))
 	f := p.font(x)
-	lines := ui.WrapText(x, f, p.text, r.W-2*p.pad(x)-1)
+	lines := ui.WrapText(x, f, p.text, r.W-2*mvPickPad-1)
 	lh := math.Ceil(f.Size * 1.45)
 	y := r.Y + (r.H-lh*float64(len(lines)))/2
 	for _, l := range lines {
@@ -387,11 +375,29 @@ func (p *mvPick) Event(x *ui.Ctx, e *ui.Event) bool {
 	return false
 }
 
-// mvPicks is a wrapping row of them.
+// mvPicks is a wrapping row of them, 6 px apart (.vm-hvr-where).
 func mvPicks(ws ...ui.Widget) ui.Widget {
-	b := ui.HBox(5, ws...)
-	b.Wrap, b.RowGap, b.Align = true, 5, ui.AlignStart
+	b := &mvPicksW{Box: *ui.HBox(0, ws...)}
+	b.Wrap, b.Align = true, ui.AlignStart
 	return mvTop(6, b)
+}
+
+// mvVolumes are the storage picks (.vm-storage-picks): each has the page's
+// 8 px margin over it as well.
+func mvVolumes(ws ...ui.Widget) ui.Widget {
+	b := &mvPicksW{Box: *ui.HBox(0, ws...), over: 8}
+	b.Wrap, b.Align = true, ui.AlignStart
+	return mvTop(14, b)
+}
+
+type mvPicksW struct {
+	ui.Box
+	over float64
+}
+
+func (m *mvPicksW) Measure(x *ui.Ctx, a ui.Size) ui.Size {
+	m.Gap, m.RowGap = 6*x.Sp(), (6+m.over)*x.Sp()
+	return m.Box.Measure(x, a)
 }
 
 // mvCheckNote is a check with a second span beside it ("Not offered: …"):
@@ -482,12 +488,16 @@ func mvFz(w ui.Widget) {
 	if l, ok := w.(*ui.Label); ok {
 		if l.FzMin == 0 && l.Size <= 13 {
 			l.Size, l.FzMin = 12, 10.5
+			if l.Weight == ui.WeightSemibold {
+				l.Weight, l.ColorFn = ui.WeightNormal, mvColor("#334156")
+			}
 		}
 		return
 	}
 	if cb, ok := w.(*ui.Checkbox); ok {
 		if cb.FzMin == 0 {
-			cb.FontSize, cb.FzMin = 12, 10.5
+			cb.FontSize, cb.FzMin, cb.Weight = 12, 10.5, ui.WeightNormal
+			cb.ColorFn = mvColor("#334156")
 		}
 		return
 	}

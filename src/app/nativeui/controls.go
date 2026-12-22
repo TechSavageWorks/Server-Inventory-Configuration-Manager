@@ -676,7 +676,8 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		c.StrokeRoundRect(box, 3, 1, border)
 	}
 	if cb.Text != "" {
-		if cb.Disabled {
+		// A text with its own color keeps it, as the page's label does.
+		if cb.Disabled && cb.ColorFn == nil {
 			col = col.WithAlpha(0.45)
 		}
 		if cb.lines != nil {

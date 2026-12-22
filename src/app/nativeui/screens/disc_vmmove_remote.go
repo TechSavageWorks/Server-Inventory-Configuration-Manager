@@ -183,7 +183,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 		}))
 	}
 	if len(picks) > 0 {
-		s2 = append(s2, mvPicks(picks...))
+		s2 = append(s2, mvVolumes(picks...))
 	}
 	n1, n2 := t.browseNote(), t.browseNote()
 	sp.sync()

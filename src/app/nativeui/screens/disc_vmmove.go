@@ -632,7 +632,7 @@ func (t *vmMoveTab) move(vm, r jv) ui.Widget {
 		}))
 	}
 	if len(picks) > 0 {
-		kids = append(kids, mvPicks(picks...))
+		kids = append(kids, mvVolumes(picks...))
 	}
 	n1, n2 := t.browseNote(), t.browseNote()
 	sp.line = mvDetail("", "")

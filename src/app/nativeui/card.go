@@ -45,6 +45,9 @@ func (k *ToolCard) Layout(x *Ctx, r Rect) {
 	in := r.Inset(Uniform(1))
 	hh := 40 * fz
 	k.head.Style.Padding = Insets{Top: 7 * sp, Right: 12 * sp, Bottom: 7 * sp, Left: 12 * sp}
+	// 40 is the head's least height: a 28 px control in it makes it taller
+	// where the window scales the rest down.
+	hh = math.Max(hh, math.Ceil(MeasureOf(x, k.head, Size{W: in.W, H: math.Inf(1)}).H))
 	k.head.Layout(x, Rect{in.X, in.Y, in.W, hh})
 	k.body.Gap = 12 * sp
 	k.body.Style.Padding = Insets{Top: 10 * sp, Right: 12 * sp, Bottom: 10 * sp, Left: 12 * sp}

@@ -45,6 +45,7 @@ func (s *VmPlatforms) buildMoveHead() *vmMoveHead {
 	h.busy.Children = []ui.Widget{row}
 	h.busy.Hidden = true
 	h.intro = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 9, Right: 12, Bottom: 9, Left: 12}}
+	h.intro.Hidden = true
 	h.log = newVMToolLog(s.api, s.onUI, s.relayout, func() *ui.Ctx { return s.ctx })
 	h.log.OpenWhole = func() {
 		if s.OpenVMLog != nil {
@@ -73,13 +74,17 @@ func (s *VmPlatforms) startMove() {
 	p.Relayout = s.relayout
 	p.Live = func() bool { return s.stop != nil && s.stop == stop }
 	s.head.picker = p
-	s.head.intro.Children = []ui.Widget{p}
+	// .src-picker is a box of its own inside the intro's.
+	in := &NoteBox{Fill: ui.Hex("#fbfcfe"), Line: ui.Hex("#cfd8e4"), Pad: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
+	in.Children = []ui.Widget{p}
+	s.head.intro.Children, s.head.intro.Hidden = []ui.Widget{in}, false
 }
 
 func (s *VmPlatforms) stopMove() {
 	if s.head != nil && s.head.picker != nil {
 		s.head.picker.Stop()
 		s.head.picker = nil
+		s.head.intro.Children, s.head.intro.Hidden = nil, true
 	}
 }
 

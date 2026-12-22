@@ -100,10 +100,10 @@ func (g *GuestAutoPanel) build() {
 		grid := newEqualCols(2, 12)
 		grid.Children = []ui.Widget{formField("Guest administrator account", g.user), formField("Password", g.pass)}
 		if g.stacked {
-			for _, f := range grid.Children {
-				f.Base().MaxW = 520
-				kids = append(kids, f)
+			for _, f := range []*ui.TextField{g.user, g.pass} {
+				mvInput(f)
 			}
+			kids = append(kids, mvField("Guest administrator account", g.user, nil, nil), mvField("Password", g.pass, nil, nil))
 		} else {
 			kids = append(kids, grid)
 		}
@@ -118,8 +118,8 @@ func (g *GuestAutoPanel) build() {
 	kids = append(kids, g.status)
 	g.Children = []ui.Widget{ui.VBox(6, kids...)}
 	if g.stacked {
-		title.Weight = ui.WeightSemibold
 		mvFz(g.Children[0])
+		title.Weight, title.ColorFn = ui.WeightSemibold, mvColor("#1b2942")
 	}
 }
 
