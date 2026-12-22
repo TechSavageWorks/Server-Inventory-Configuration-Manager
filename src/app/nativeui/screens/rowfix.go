@@ -187,6 +187,12 @@ func (h *ErrHelpBox) Event(*ui.Ctx, *ui.Event) bool { return false }
 // fix, then the raw reason (smaller once explained).
 func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 	var out []ui.Widget
+	if rb := j.rollbackBox(r); rb != nil {
+		// A rolled-back VM's box says what happened; its reason is not
+		// repeated under it (asDetailMain).
+		out = append(out, rb)
+		r.Reason = ""
+	}
 	if r.Placement != nil && r.Kind == "plan" {
 		out = append(out, j.placeBox(r))
 		r.Reason = ""

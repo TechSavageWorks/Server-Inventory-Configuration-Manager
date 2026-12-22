@@ -54,6 +54,16 @@ type PlanRollback struct {
 	Percent int    `json:"percent"`
 	Error   string `json:"error"`
 	Again   string `json:"again"`
+	// Partial marks a rollback that undid only part of the cutover;
+	// SourceCheck is the read-only check of the old server once it runs
+	// again (movebatch_rollback.go).
+	Partial     bool `json:"partial"`
+	SourceCheck *struct {
+		Running   bool     `json:"running"`
+		Blocks    []string `json:"blocks"`
+		Notes     []string `json:"notes"`
+		CheckedAt string   `json:"checkedAt"`
+	} `json:"sourceCheck"`
 }
 
 // PlanSummary is mbSummary.

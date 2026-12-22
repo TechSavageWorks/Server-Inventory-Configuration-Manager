@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -1074,27 +1073,7 @@ func (j *Jobs) openACDetails(r JobRow) {
 				t += " Checked " + w + "."
 			}
 			rk = append(rk, note(t, ui.ToneMuted))
-			checks := append(rc.Checks[:0:0], rc.Checks...)
-			order := map[string]int{"fail": 0, "warn": 1, "pass": 2}
-			sort.SliceStable(checks, func(a, b int) bool { return order[checks[a].State] < order[checks[b].State] })
-			for _, k := range checks {
-				res := map[string]string{"pass": "Passed", "warn": "Look at this", "fail": "Failed"}[k.State]
-				if rc.State == "unreached" && k.Name == "Reach Windows" && k.State == "fail" {
-					res = "No answer"
-				}
-				tone := map[string]ui.Tone{"pass": ui.ToneGood, "warn": ui.ToneWarn, "fail": ui.ToneBad}[k.State]
-				line := k.Name + ": " + res
-				if k.Expected != "" {
-					line += "; expected " + k.Expected
-				}
-				if k.Found != "" {
-					line += "; found " + k.Found
-				}
-				if k.Why != "" {
-					line += ". " + k.Why
-				}
-				rk = append(rk, note(line, tone))
-			}
+			rk = append(rk, rcCheckLines(rc, 12.5)...)
 		}
 		if c.rc == nil || (c.rc.State != "waiting" && c.rc.State != "running") {
 			label := "Run the role checks"
@@ -1105,7 +1084,17 @@ func (j *Jobs) openACDetails(r JobRow) {
 			if c.rc == nil || c.rc.State != "passed" {
 				row.Children = append(row.Children, ui.SecondaryButton("Mark as checked by hand…", "", c.markAsk))
 			}
+			if c.rc != nil {
+				done := ui.Text("", 12, ui.WeightNormal, ui.ToneGood)
+				done.Hidden = true
+				row.Children = append(row.Children, j.evidenceButton(c.name, c.rc, done), done)
+			}
+			row.Wrap, row.RowGap, row.Align = true, 6, ui.AlignCenter
 			rk = append(rk, row)
+		} else if c.rc != nil {
+			done := ui.Text("", 12, ui.WeightNormal, ui.ToneGood)
+			done.Hidden = true
+			rk = append(rk, mpRow(j.evidenceButton(c.name, c.rc, done), done))
 		}
 		sec("Role checks", rk...)
 	}

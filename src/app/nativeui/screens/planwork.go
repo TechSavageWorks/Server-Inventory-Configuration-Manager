@@ -55,7 +55,9 @@ type PlanVMMore struct {
 	PassThrough map[string]any `json:"passThrough"`
 	ResetCBT    bool           `json:"resetCbt"`
 	TestCheck   *struct {
-		State string `json:"state"`
+		State   string `json:"state"`
+		Message string `json:"message"`
+		TestVM  string `json:"testVM"`
 	} `json:"testCheck"`
 	Verify *struct {
 		Passed         bool   `json:"passed"`
@@ -128,9 +130,10 @@ type PlansMore struct {
 type AfterCutover struct {
 	Fixups     []FixupNow     `json:"fixups"`
 	RoleChecks []RoleCheckNow `json:"roleChecks"`
-	GuestAuto  struct {
-		HasPassword bool `json:"hasPassword"`
-	} `json:"guestAuto"`
+	GuestAuto  GuestAutoState `json:"guestAuto"`
+	// SignedInAccount is GET /api/state's account this window runs as
+	// (the guest account panel's "use my sign-in").
+	SignedInAccount string `json:"-"`
 	// Rollback is every cutover that can be rolled back; Server, Account
 	// and CanPrepare say which vCenter is signed in here.
 	Rollback struct {
@@ -521,7 +524,8 @@ func (j *Jobs) withPlan(r JobRow) JobRow {
 func (j *Jobs) readAfterCutover(ctx context.Context, st JobsState) (*ReceiverNow, *AfterCutover, error) {
 	need := j.insp != nil
 	for _, r := range st.Rows {
-		if r.Kind == "plan" && (r.State == "cutover" || r.State == "done") {
+		// A test VM's SQL Server checks are role checks too (mpTestCheckBox).
+		if r.Kind == "plan" && (r.State == "cutover" || r.State == "done" || r.State == "testing") {
 			need = true
 			break
 		}
@@ -537,13 +541,15 @@ func (j *Jobs) readAfterCutover(ctx context.Context, st JobsState) (*ReceiverNow
 		UI struct {
 			ConfirmStyle string `json:"confirmStyle"`
 		} `json:"ui"`
-		Checkpoints []Checkpoint `json:"targetCheckpoints"`
+		Checkpoints     []Checkpoint `json:"targetCheckpoints"`
+		SignedInAccount string       `json:"signedInAccount"`
 	}
 	if err := j.api.Get(ctx, "/api/state", &out); err != nil {
 		return nil, nil, err
 	}
 	out.VMware.AfterCutover.ConfirmStyle = out.UI.ConfirmStyle
 	out.VMware.AfterCutover.Checkpoints = out.Checkpoints
+	out.VMware.AfterCutover.SignedInAccount = out.SignedInAccount
 	a := out.VMware.AfterCutover
 	return out.VMware.Receiver, &a, nil
 }

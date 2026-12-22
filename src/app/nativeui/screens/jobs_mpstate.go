@@ -156,6 +156,9 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			out = append(out, mpNote(v.Test.Error, ui.ToneBad))
 		}
 	}
+	if tb := j.testCheckBox(p, v); tb != nil {
+		out = append(out, tb)
+	}
 	if v.Error != "" {
 		var acts []ui.Widget
 		if v.Method != "offline" && mpEncHomeRe.MatchString(v.Error) {
