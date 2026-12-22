@@ -49,7 +49,7 @@ func TestAFinalCopyFirstAfterARollbackComparesEveryFile(t *testing.T) {
 	if err := a.sfSaveRecord(sfRecord{Job: "j", PreparedAt: at.Add(time.Minute), Removed: true}); err != nil {
 		t.Fatal(err)
 	}
-	vsWatchRecord(p, vsWatchStatus{}, 20, vsDeltaCounts{files: 1}, true, time.Now().UTC())
+	vsWatchRecord(p, vsWatchStatus{Pending: 1}, 20, vsDeltaCounts{files: 1}, true, time.Now().UTC())
 	queued := *p
 	if ok, why := vsFinalEligible(queued, "s", true, ""); !ok || queued.Journal.Next != 20 {
 		t.Fatal("the marks must count before, or the test proves nothing:", why)
