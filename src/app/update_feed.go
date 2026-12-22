@@ -16,10 +16,13 @@ import (
 // file has no Windows build tag so its checks run in the Linux tests
 // (update_feed_test.go); update.go drives it on Windows.
 const (
-	applicationID              = "Server-Inventory-Configuration-Manager"
-	stableExecutableName       = "Server-Inventory-Configuration-Manager.exe"
-	updateFeedURL              = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json"
-	maximumUpdateBytes   int64 = 64 * 1024 * 1024
+	applicationID        = "Server-Inventory-Configuration-Manager"
+	stableExecutableName = "Server-Inventory-Configuration-Manager.exe"
+	updateFeedURL        = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json"
+	// 128 MiB: the coming native Windows window makes the EXE about 70 MB
+	// (this release is about 52 MB), so installs must accept it before a
+	// release that carries it ships.
+	maximumUpdateBytes int64 = 128 * 1024 * 1024
 )
 
 func isAllowedUpdateHost(host string) bool {
