@@ -39,6 +39,18 @@ jobs:
           if($timerEvidence){$validationOptions=@('--reuse-passed-timer-evidence',$timerEvidence)}
           node .\scripts\test_published_upgrade.cjs @validationOptions
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - name: Verify live feed and signed download staging twice in each mode on Windows
+        shell: powershell
+        env:
+          SIMM_TEST_PUBLIC_VERSION: '3.6.48'
+          SIMM_TEST_PUBLIC_HASH: '0a7f80a384746da0ed7cd6b748f6ef2dc6105d52f44f76fc4bd15d48d58779c6'
+        run: |
+          $env:SIMM_TEST_PUBLIC_FILE=(Resolve-Path -LiteralPath '.\build\published-upgrade-work\signed-download\Server-Inventory-Configuration-Manager.exe').Path
+          go test -count=1 -v -run '^TestSignedPublishedDownload$' ./src/app
+          if($LASTEXITCODE -ne 0){throw 'The verified file did not reach the Ready folder'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
