@@ -241,10 +241,7 @@ func newCvSend(c *Convert) *cvSendWin {
 	acts := ui.HBox(8, s.connect, s.forget, ui.Spacer())
 	s.body = ui.VBox(10, intro, formField("Disk to send", pRow), plRow, s.connBox, acts, s.cert, s.status, s.vm, s.run)
 	s.sum = formHelp("Optional: ESXi or vCenter, Hyper-V, Proxmox VE, Nutanix AHV, Scale HyperCore")
-	open := ui.SecondaryButton("Send to a host and create the VM…", "", s.open)
-	r := ui.HBox(10, open, s.sum, ui.Spacer())
-	r.Align = ui.AlignCenter
-	s.row = r
+	s.row = newFoldRow("Send to a host and create the VM", s.sum, s.open)
 	return s
 }
 

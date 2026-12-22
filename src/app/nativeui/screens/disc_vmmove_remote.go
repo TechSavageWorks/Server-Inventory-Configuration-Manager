@@ -379,10 +379,6 @@ func (t *vmMoveTab) receiver(form *mvForm, address, code string, disks bool) []u
 	}
 	form.recv.Address.Placeholder, form.recv.Code.Placeholder, form.recv.Thumb.Placeholder = address, code, ""
 	finder := form.find.Widget()
-	finder.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Themed(ui.Hex("#c9d6ea"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#fbfcfe"), ui.TwinFill),
-			Padding: ui.Insets{Top: 7 * x.Sp(), Right: 9 * x.Sp(), Bottom: 7 * x.Sp(), Left: 9 * x.Sp()}}
-	}
 	return []ui.Widget{mvField("Receiver address (host:port)", form.recv.Address, nil, nil), mvTop(6, finder),
 		mvField("Pairing code", form.recv.Code, nil, nil), mvField("Thumbprint", form.recv.Thumb, nil, nil)}
 }

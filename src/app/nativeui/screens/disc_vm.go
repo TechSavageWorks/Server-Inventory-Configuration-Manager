@@ -153,12 +153,8 @@ func newVmPlatforms(api API, moving bool) *VmPlatforms {
 	s.pg.utilFn = s.utilization
 	s.pg.readyMore = s.readyMore
 	s.errLine = discError()
-	s.target = ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
-		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", func(v string) { s.changeTarget(v) })
-	s.target.FixedW, s.target.Height = 194, 28
-	movingTo := vmText("Moving to", 11.5, ui.WeightSemibold, ui.ToneText)
-	tgt := ui.HBox(6, movingTo, s.target)
-	tgt.Align = ui.AlignCenter
+	s.target = vmTargetSelect(func(v string) { s.changeTarget(v) })
+	tgt := movingToRow(s.target)
 
 	s.conn = newVmConnTabs(s)
 	s.message = discHelp("")
@@ -194,7 +190,8 @@ func newVmPlatforms(api API, moving bool) *VmPlatforms {
 	if moving {
 		s.head = s.buildMoveHead()
 		s.body.Children = []ui.Widget{s.message, s.head.busy, s.head.intro, s.result, s.head.log.Link}
-		s.card = ui.NewToolCard("Move VMs", s.openMoveAbout, s.errLine, s.scroll, s.head.log.Bar)
+		s.card = ui.NewToolCard("Move VMs", s.openMoveAbout, s.errLine, s.scroll)
+		s.card.SetFoot(s.head.log.Bar)
 	} else {
 		s.card = ui.NewToolCard("Virtualization Platforms", s.openAbout, s.errLine, s.scroll)
 	}

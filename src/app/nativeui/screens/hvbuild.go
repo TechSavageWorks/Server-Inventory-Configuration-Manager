@@ -253,16 +253,14 @@ func NewHvBuild(api API) *HvBuild {
 	h.notice.Wrap, h.notice.Hidden = true, true
 	h.stepper = ui.NewStepper(hbPageNames...)
 	h.stepper.OnPick = func(i int) { h.showPage(i) }
-	where := formHelp("Runs on this computer, your admin computer. Use an account with administrator access to the Windows servers. The app reads and configures them over Windows Remote Management (WinRM).")
-	where.Wrap = true
+	where := runsOn("Runs on this computer, your admin computer.", formHelp("Use an account with administrator access to the Windows servers. The app reads and configures them over Windows Remote Management (WinRM)."))
 	h.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	h.status.Wrap, h.status.Hidden = true, true
 	h.saveStatus = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	h.saveStatus.Wrap, h.saveStatus.Hidden = true, true
 	h.editor = ui.VBox(18)
-	logRow := ui.HBox(0, ui.NewLinkButton("Messages", h.openLog), ui.Spacer())
-	body := ui.VBox(12, where, h.status, h.saveStatus, h.editor, logRow)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 16, Bottom: 8, Left: 4}
+	logRow := logRow("Messages", h.openLog)
+	body := ui.VBox(8, where, h.status, h.saveStatus, h.editor, logRow)
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 
@@ -280,7 +278,7 @@ func NewHvBuild(api API) *HvBuild {
 	foot := ui.HBox(8, h.back, h.save, h.viewB, grow(h.why), h.startSlot, h.next)
 	foot.Align = ui.AlignCenter
 	foot.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
+		return ui.Style{BorderW: 1, Border: x.Theme.LineToken, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 1 + 10*x.Sp()}}
 	}
 	card := ui.NewToolCard("Build Hyper-V hosts and clusters", h.openAbout, h.notice, h.stepper, sc, foot)
 	card.Grow = 1
@@ -573,6 +571,10 @@ func (h *HvBuild) updateGuide() {
 	h.stepper.Hidden = h.showAll
 	for i, b := range h.sections {
 		b.Hidden = !h.showAll && i != h.page
+		// The step bar has the numbers already.
+		if n := hbSecNum(b); n != nil {
+			n.Hidden = !h.showAll || n.Text == ""
+		}
 	}
 	starting := h.plan == nil && len(h.startSlot.Children) > 0
 	h.back.Hidden = h.showAll || h.page == 0
@@ -667,10 +669,16 @@ func (h *HvBuild) startWhy() string {
 
 // section is hbSection: a numbered section with where it runs and its help.
 func hbSectionBox(title, where, help string) *ui.Box {
-	head := ui.HBox(10, ui.Text(title, 13.5, ui.WeightBold, ui.ToneText))
+	num := bodyText("", 14, ui.WeightBold, "#1b2942")
+	name := bodyText(title, 14, ui.WeightBold, "#1b2942")
+	if i := strings.Index(title, ". "); i == 1 {
+		num.Text, name.Text = title[:2], title[3:]
+	}
+	num.Wrap, name.Wrap = false, false
+	head := ui.HBox(7, ui.HBox(4, num, name))
 	head.Align = ui.AlignCenter
 	if where != "" {
-		head.Children = append(head.Children, ui.NewChip(where, ui.ChipNeutral))
+		head.Children = append(head.Children, &mvPill{text: where, bg: "#e6eefb", ink: "#1d4ed8", weight: ui.WeightBold})
 	}
 	head.Children = append(head.Children, ui.Spacer())
 	b := ui.VBox(10, head)
@@ -680,6 +688,26 @@ func hbSectionBox(title, where, help string) *ui.Box {
 		b.Children = append(b.Children, l)
 	}
 	return b
+}
+
+// hbSecNum is a section's number (.hb-sec-num), nil where it has none.
+func hbSecNum(b *ui.Box) *ui.Label {
+	for i := 0; i < 2; i++ {
+		if len(b.Children) == 0 {
+			return nil
+		}
+		in, ok := b.Children[0].(*ui.Box)
+		if !ok {
+			return nil
+		}
+		b = in
+	}
+	if len(b.Children) == 2 {
+		if l, ok := b.Children[0].(*ui.Label); ok {
+			return l
+		}
+	}
+	return nil
 }
 
 // renderEditor is hbRenderEditor.

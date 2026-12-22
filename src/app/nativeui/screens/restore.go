@@ -282,7 +282,6 @@ func NewRestore(api API) *Restore {
 	r.notice.Wrap, r.notice.Hidden = true, true
 	r.build()
 	body := ui.VBox(14, r.chooserBox, r.progress)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 
@@ -302,11 +301,8 @@ func NewRestore(api API) *Restore {
 	r.reviewB = ui.PrimaryButton("Review restore", r.openReview)
 	note := ui.VBox(2, r.selSummary, r.hint)
 	actions := ui.HBox(8, grow(note), r.cancelB, r.rollbackB, r.openJobsB, r.againB, r.reviewB)
-	actions.Align = ui.AlignCenter
-	actions.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
-	}
-	card := ui.NewToolCard("Restore and move roles", r.openAbout, r.notice, sc, actions)
+	card := ui.NewToolCard("Restore & move roles", r.openAbout, r.notice, sc)
+	card.SetFoot(actions)
 	card.Grow = 1
 	r.Children = []ui.Widget{card}
 	r.Grow = 1
@@ -427,7 +423,7 @@ func (r *Restore) build() {
 	r.fromLive = &radioOpt{Text: "Another server, live (move it to a new server)"}
 	r.fromPkg.OnPick = func() { r.touched = true; r.setFrom(false) }
 	r.fromLive.OnPick = func() { r.touched = true; r.setFrom(true) }
-	from := ui.HBox(16, ui.Text("Restore from", 12.5, ui.WeightSemibold, ui.ToneText), r.fromPkg, r.fromLive)
+	from := ui.HBox(16, cvFieldLabel("Restore from"), r.fromPkg, r.fromLive)
 	from.Align, from.Wrap = ui.AlignCenter, true
 
 	// A package folder.
@@ -460,31 +456,25 @@ func (r *Restore) build() {
 	r.remBox.Hidden = true
 	pkgBtns := ui.HBox(8, r.useLatest, r.useLoaded, r.browseB)
 	pkgBtns.Wrap = true
-	r.pkgBox = ui.VBox(8, ui.Text("Inventory package", 12.5, ui.WeightSemibold, ui.ToneText), pkgBtns, r.pathL, dest, r.remBox)
+	r.pkgBox = ui.VBox(8, cvFieldLabel("Inventory package"), pkgBtns, r.pathL, dest, r.remBox)
 
 	// What to restore.
-	r.whatHead = sqHeading("What to restore")
+	r.whatHead = bodyText("What to restore", 12, ui.WeightBold, "#23334b")
 	r.catsAll = ui.SecondaryButton("Select all", "", func() { r.setAllCats(true) })
 	r.catsNone = ui.SecondaryButton("Select none", "", func() { r.setAllCats(false) })
 	head := ui.HBox(6, r.whatHead, ui.Spacer(), r.catsAll, r.catsNone)
 	head.Align = ui.AlignCenter
-	var rows []ui.Widget
-	var pair []ui.Widget
+	// .restore-cats: as many columns of at least 300 px as fit.
+	cats := newDxGrid(300, 10, 4.2)
 	for _, id := range rsCatIDs {
 		c := r.newCat(id)
 		r.cats[id] = c
-		pair = append(pair, c.row)
-		if len(pair) == 2 {
-			rows = append(rows, newEqualCols(2, 14).box(pair...))
-			pair = nil
-		}
+		cats.Children = append(cats.Children, c.row)
 	}
-	if len(pair) == 1 {
-		rows = append(rows, newEqualCols(2, 14).box(pair[0], ui.Spacer()))
-	}
-	r.whatBox = ui.VBox(8, append([]ui.Widget{head}, rows...)...)
+	r.whatBox = ui.VBox(5.6, head, cats)
 	r.whatBox.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 10, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
+		sp := x.Sp()
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#e4e8ef"), ui.TwinFill), Radius: 10, Padding: ui.Insets{Top: 1 + 10*sp, Right: 1 + 12*sp, Bottom: 1 + 10*sp, Left: 1 + 12*sp}}
 	}
 
 	r.liveUI = newRsLive(r)
@@ -494,7 +484,7 @@ func (r *Restore) build() {
 	r.summary.Hidden = true
 	r.components = ui.VBox(10)
 	r.passBox = ui.VBox(8)
-	r.chooserBox = ui.VBox(14, from, r.pkgBox, r.liveUI.box, r.whatBox, r.liveUI.after, r.status, r.summary)
+	r.chooserBox = ui.VBox(7, from, r.pkgBox, r.liveUI.box, r.whatBox, r.liveUI.after, r.status, r.summary)
 
 	// The progress view.
 	r.runTitle = ui.Text("Restoring configuration", 14, ui.WeightBold, ui.ToneText)
@@ -519,7 +509,6 @@ func (r *Restore) newCat(id string) *rsCat {
 	c.box.OnChange = func(on bool) { r.setCat(id, on) }
 	c.count = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	c.items = ui.NewLinkButton("Items", func() { r.liveUI.openItems(id) })
-	c.box.Wrap = false
 	line := ui.HBox(10, c.box, c.count)
 	line.Align, line.Wrap, line.RowGap = ui.AlignCenter, true, 4
 	if id == "webfiles" {

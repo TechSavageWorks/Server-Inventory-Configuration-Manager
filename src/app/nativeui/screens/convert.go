@@ -163,7 +163,7 @@ func NewConvert(api API) *Convert {
 	c.here.Tooltip = "Copy a disk of this computer (physical to virtual)"
 	c.inspect = ui.SecondaryButton("Check disk", "", c.doInspect)
 	src := grow(c.source)
-	srcRow := ui.HBox(8, src, c.browse, c.here, c.inspect)
+	srcRow := ui.HBox(6, src, c.browse, c.here, c.inspect)
 	srcRow.Align = ui.AlignCenter
 	c.srcStatus = formHelp("")
 	c.srcStatus.Wrap = true
@@ -171,23 +171,24 @@ func NewConvert(api API) *Convert {
 	c.localBox.Hidden = true
 	c.infoBox = ui.VBox(6)
 	c.infoBox.Hidden = true
-	sec1 := ui.VBox(8, cvFieldLabel("Disk to convert"), srcRow, c.localBox, c.srcStatus, c.infoBox)
+	sec1 := ui.VBox(5, cvFieldLabel("Disk to convert"), srcRow, c.localBox, c.srcStatus, c.infoBox)
 
 	c.grid = ui.NewChoiceGrid()
+	c.grid.Radio, c.grid.MinW = true, 220
 	c.grid.OnPick = func(i int) {
 		if i >= 0 && i < len(c.formats) {
 			c.chooseFormat(c.formats[i].ID)
 		}
 	}
-	sec2 := ui.VBox(8, cvFieldLabel("Convert to"), c.grid)
+	sec2 := ui.VBox(5, cvFieldLabel("Convert to"), c.grid)
 
 	c.target = formInput(`E:\Hyper-V\server.vhdx`, 0)
 	c.target.OnChange = func(string) { c.targetEdited = true; c.render() }
 	c.folder = ui.SecondaryButton("Choose folder…", "", func() { c.doBrowse("folder") })
-	tRow := ui.HBox(8, grow(c.target), c.folder)
+	tRow := ui.HBox(6, grow(c.target), c.folder)
 	tRow.Align = ui.AlignCenter
 	c.verify = ui.NewCheckbox("Read the converted disk back and check every chunk against the source", true, nil)
-	sec3 := ui.VBox(8, cvFieldLabel("Save the converted disk as"), tRow, c.verify,
+	sec3 := ui.VBox(5, cvFieldLabel("Save the converted disk as"), tRow, c.verify,
 		formHelp("An existing file is never replaced. Converting again to the same file after the source changed rewrites only the parts that changed, and a stopped conversion continues where it stopped."))
 
 	c.runTitle = bodyText("Converting", 14, ui.WeightBold, "#1b2942")
@@ -203,12 +204,11 @@ func NewConvert(api API) *Convert {
 	c.prog = ui.VBox(8, head, c.bar, c.stats)
 	c.prog.Hidden = true
 
-	logRow := ui.HBox(0, ui.NewLinkButton("Disk converter log", c.openLog), ui.Spacer())
+	logRow := logRow("Disk converter log", c.openLog)
 	c.fix = newCvFix(c)
 	c.send = newCvSend(c)
 
-	body := ui.VBox(18, sec1, sec2, sec3, c.prog, c.fix.row, c.send.row, logRow)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
+	body := ui.VBox(11, sec1, sec2, sec3, c.prog, c.fix.row, c.send.row, logRow)
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 
@@ -226,11 +226,8 @@ func NewConvert(api API) *Convert {
 	c.notice = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	c.notice.Wrap, c.notice.Hidden = true, true
 	actions := ui.HBox(8, grow(c.summary), c.stopB, c.openFolder, c.openJobs, c.start)
-	actions.Align = ui.AlignCenter
-	actions.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
-	}
-	card := ui.NewToolCard("Convert a virtual disk", c.openAbout, c.notice, sc, actions)
+	card := ui.NewToolCard("Convert a virtual disk", c.openAbout, c.notice, sc)
+	card.SetFoot(actions)
 	card.Grow = 1
 	c.Children = []ui.Widget{card}
 	c.Grow = 1
@@ -238,7 +235,8 @@ func NewConvert(api API) *Convert {
 	return c
 }
 
-func cvFieldLabel(s string) *ui.Label { return ui.Text(s, 12.5, ui.WeightSemibold, ui.ToneText) }
+// cvFieldLabel is .field-label.
+func cvFieldLabel(s string) *ui.Label { return bodyText(s, 12, 650, "#334156") }
 
 func (c *Convert) onUI(fn func()) {
 	if c.Post != nil {

@@ -81,6 +81,7 @@ func (d *DomainControllers) renderPlans() {
 	for i := range s.Plans {
 		d.plans.Children = append(d.plans.Children, d.planCard(&s.Plans[i]))
 	}
+	d.plans.Hidden = len(s.Plans) == 0
 }
 
 func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {

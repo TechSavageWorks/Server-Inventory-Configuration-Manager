@@ -108,10 +108,7 @@ func newCvFix(c *Convert) *cvFix {
 	acts := ui.HBox(8, f.check, f.apply, f.undo, ui.Spacer())
 	f.body = ui.VBox(10, intro, formField("Converted Windows disk (VHD or VHDX)", pRow), grid, f.driversTip, f.tools, acts, f.status, f.result)
 	f.summary = formHelp("Optional: drivers and boot settings")
-	open := ui.SecondaryButton("Prepare a Windows disk for its new platform…", "", f.open)
-	r := ui.HBox(10, open, f.summary, ui.Spacer())
-	r.Align = ui.AlignCenter
-	f.row = r
+	f.row = newFoldRow("Prepare a Windows disk for its new platform", f.summary, f.open)
 	return f
 }
 

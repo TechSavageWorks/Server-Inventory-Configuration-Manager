@@ -47,16 +47,12 @@ type vmToolLog struct {
 
 func newVMToolLog(api API, onUI func(func()), relayout func(), ctx func() *ui.Ctx) *vmToolLog {
 	l := &vmToolLog{api: api, onUI: onUI, relayout: relayout, ctx: ctx}
-	l.Link = ui.HBox(0, ui.NewLinkButton("Log", l.open), ui.Spacer())
+	l.Link = logRow("Log", l.open)
 	note := ui.Text("Reading vCenter or ESXi changes nothing there. Every change asks first.", 12, ui.WeightNormal, ui.ToneMuted)
 	note.Wrap, note.Grow, note.Shrink = true, 1, true
 	l.stop = ui.SecondaryButton("Stop", "", l.cancel)
 	l.stop.Kind = ui.BtnDanger
 	l.Bar = ui.HBox(10, note, l.stop)
-	l.Bar.Align = ui.AlignCenter
-	l.Bar.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
-	}
 	l.Bar.Hidden = true
 	return l
 }
@@ -84,6 +80,15 @@ func (l *vmToolLog) sync(running bool, action string, cancelRequested bool, logs
 		l.lines = append(l.lines, x.Text)
 	}
 	l.fill()
+}
+
+// syncState is sync for a tool that keeps the state's vmware part as it is.
+func (l *vmToolLog) syncState(v jv) {
+	var logs []VmLogLine
+	for _, x := range v.a("logs") {
+		logs = append(logs, VmLogLine{Index: int(x.n("index")), Text: x.s("text")})
+	}
+	l.sync(v.b("running"), v.s("action"), v.b("cancelRequested"), logs)
 }
 
 func (l *vmToolLog) value() string {

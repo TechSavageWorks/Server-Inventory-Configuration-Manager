@@ -34,16 +34,7 @@ func NewMoveVMs(api API) *VmPlatforms {
 
 func (s *VmPlatforms) buildMoveHead() *vmMoveHead {
 	h := &vmMoveHead{}
-	h.busyText = vmText("", 12.5, ui.WeightNormal, ui.ToneText)
-	h.busyText.Wrap, h.busyText.Shrink = true, true
-	ink := ui.Hex("#1f4f86")
-	h.busyText.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ink, ui.TwinText) }
-	h.busyOpen = ui.SecondaryButton("", "", nil)
-	row := ui.HBox(10, grow(h.busyText), h.busyOpen)
-	row.Align = ui.AlignCenter
-	h.busy = &NoteBox{Fill: ui.Hex("#f1f7ff"), Line: ui.Hex("#b9d3f2"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-	h.busy.Children = []ui.Widget{row}
-	h.busy.Hidden = true
+	h.busy, h.busyText, h.busyOpen = vmBusyNotice()
 	h.intro = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 9, Right: 12, Bottom: 9, Left: 12}}
 	h.intro.Hidden = true
 	h.log = newVMToolLog(s.api, s.onUI, s.relayout, func() *ui.Ctx { return s.ctx })
@@ -166,22 +157,7 @@ func vmPlanCopyText(c jv) string {
 // busyWhy names the first other operation that holds things up, and the
 // tool that shows it.
 func (s *VmPlatforms) busyWhy() (text, label, tool string) {
-	v := s.st
-	switch {
-	case s.other.Running:
-		return "A collection of this server is running.", "Open Servers", "server"
-	case s.other.Restore.Status == "running":
-		return "A restore is running.", "Open Restore", "restore"
-	case s.other.Migrate.Running:
-		return "A file share migration step is running.", "Open Move file shares", "shares"
-	case s.other.Convert.Running:
-		return "A disk conversion is running.", "Open Convert disk images", "convert"
-	case v.b("running"):
-		return "A VMware step is running: " + vmBusyName(v.s("action")) + ".", "Open it", vmActionTool(v.s("action"))
-	case v.o("planCopy") != nil:
-		return vmPlanCopyText(v.o("planCopy")) + ".", "Open Migration plans", "servers"
-	}
-	return "", "", ""
+	return vmBusyWhy(s.st, s.other)
 }
 
 var mvReadMessage = regexp.MustCompile(`^Read \d+ VM`)
@@ -199,13 +175,7 @@ func (s *VmPlatforms) renderMove() {
 	if !s.busy && s.locked() && !(v.b("running") && vmActionTool(v.s("action")) == "movevms") {
 		why, label, tool = s.busyWhy()
 	}
-	h.busy.Hidden = why == ""
-	if why != "" {
-		h.busyText.Text = why + " Steps here that change VMs or this computer are available again when it finishes."
-		h.busyOpen.Text = label
-		h.busyOpen.Hidden = s.OpenTool == nil
-		h.busyOpen.OnClick = func() { s.OpenTool(tool) }
-	}
+	showBusy(h.busy, h.busyText, h.busyOpen, why, label, tool, s.OpenTool)
 	var logs []VmLogLine
 	raw, _ := json.Marshal(v["logs"])
 	discJSON(raw, &logs)

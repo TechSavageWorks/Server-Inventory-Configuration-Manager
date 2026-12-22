@@ -232,9 +232,9 @@ func newBootHere(f *CopiesFailover) *bootHere {
 	b.facts = ui.VBox(4)
 	b.status = formHelp("")
 	b.status.Hidden = true
-	b.card = hbCard(hbHead("Make the target server the moved server"),
+	b.card = mgCard("Make the target server the moved server",
 		formHelp("For a running Windows target server, chosen in Manage target server above, that received a whole server's copy, on any platform. Restarting starts the target server from the copy with Windows' own boot from a virtual disk: the copy gets the target server's drivers, takes the old server's IP settings and becomes the default once it starts. The target server's own Windows stays in its boot menu as the way back. A server with several disks moves whole: the disk holding Windows is started from, and its other disks stay as copies on the target server and are attached at every start with their own drive letters. The volume holding the copy needs room for the old server's used data, some for growth and a page file the size of the target server's memory; Windows is set not to grow the copy to its full disk size."),
-		row, b.why, b.facts, b.status)
+		row, b.why, b.facts, b.status).(*ui.Box)
 	b.render()
 	return b
 }

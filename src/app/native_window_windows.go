@@ -381,8 +381,7 @@ func (app *application) openNativeWindow(address string) bool {
 		if tool == "plans" {
 			tool = "servers"
 		}
-		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
-		show()
+		mv.OpenTool(tool)
 	}
 	// "Prepare or move these VMs" and the selection's Open Move VMs open
 	// Move VMs with those VMs ticked and the Prepare panel; a VM page's
@@ -429,10 +428,8 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		hvb.BuildFromStages(cluster)
 	}
-	fv.OpenTool = func(tool string) {
-		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
-		show()
-	}
+	fv.OpenTool, gf.OpenTool, dk.OpenTool, vc.OpenTool = mv.OpenTool, mv.OpenTool, mv.OpenTool, mv.OpenTool
+	vc.OpenLog = func(name string) { jobs.OpenVMLog(name) }
 	rb.OpenLive = func(agent, job string) {
 		if win != nil {
 			rep.OpenRollbackIn(&win.UI.Ctx, agent, job)

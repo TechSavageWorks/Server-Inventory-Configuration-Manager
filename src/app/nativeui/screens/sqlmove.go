@@ -379,10 +379,10 @@ func NewSqlMove(api API) *SqlMove {
 	s.notice = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	s.notice.Wrap, s.notice.Hidden = true, true
 	s.plans = ui.VBox(12)
+	s.plans.Hidden = true
 	s.build()
-	logRow := ui.HBox(0, ui.NewLinkButton("Activity", s.openLog), ui.Spacer())
-	body := ui.VBox(16, s.plans, s.newBox, logRow)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
+	logRow := logRow("Activity", s.openLog)
+	body := ui.VBox(11, s.plans, s.newBox, logRow)
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 	s.paneBody = ui.VBox(8)

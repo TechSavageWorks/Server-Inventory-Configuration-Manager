@@ -9,6 +9,8 @@ type LinkButton struct {
 	// Fold is a page's <summary>, whose words open in a drawer (rule 330):
 	// plain text with a small arrow after it.
 	Fold bool
+	// Strong is a fold in semibold (.vm-options' summary).
+	Strong bool
 }
 
 // NewLinkButton makes a link-styled button.
@@ -19,7 +21,7 @@ func NewLinkButton(text string, onClick func()) *LinkButton {
 }
 
 func (b *LinkButton) font(x *Ctx) Font {
-	if b.Fold {
+	if b.Fold && !b.Strong {
 		return x.Theme.SansFont(x.FzSize(12, 10.5), WeightNormal)
 	}
 	return x.Theme.SansFont(x.FzSize(12, 10.5), WeightSemibold)

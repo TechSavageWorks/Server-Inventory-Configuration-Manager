@@ -62,6 +62,9 @@ func ScaleText(w Widget) {
 		if v.FzMin == 0 {
 			v.FzMin = 10.5
 		}
+		if v.Weight == 0 {
+			v.Weight = WeightNormal
+		}
 	}
 	for _, c := range w.Base().Children {
 		ScaleText(c)

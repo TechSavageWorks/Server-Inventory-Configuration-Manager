@@ -1,0 +1,200 @@
+package screens
+
+import (
+	"encoding/json"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// vmToolHead is what the page's #tabVmware card shows above every tool it
+// holds (Prepare and fix up, Receive and send disks, Start VMs from copies,
+// Compare before and after): "Moving to" beside the title, the last read's
+// message, and why the tool's buttons are off while something else runs.
+type vmToolHead struct {
+	api  API
+	onUI func(func())
+	// relayout lays the window out again.
+	relayout func()
+	tool     string
+	// OpenTool shows the tool that holds things up.
+	OpenTool func(tool string)
+	// Held, when set, says whether what runs holds this tool back; nil
+	// means that it always does.
+	Held func() bool
+
+	Target  *ui.Box
+	Message *ui.Label
+	Busy    *NoteBox
+
+	sel      *ui.Select
+	busyText *ui.Label
+	busyOpen *ui.Button
+	plan     jv
+	loaded   bool
+	loading  bool
+	saving   bool
+	serial   float64
+	saveErr  string
+}
+
+func newVMToolHead(api API, tool string, onUI func(func()), relayout func()) *vmToolHead {
+	h := &vmToolHead{api: api, tool: tool, onUI: onUI, relayout: relayout}
+	h.sel = vmTargetSelect(h.pick)
+	h.Target = movingToRow(h.sel)
+	h.Message = bodyText("", 12, ui.WeightNormal, "#52647c")
+	h.Message.Hidden = true
+	h.Busy, h.busyText, h.busyOpen = vmBusyNotice()
+	return h
+}
+
+// vmTargetSelect is #vmTargetSelect.
+func vmTargetSelect(pick func(string)) *ui.Select {
+	s := ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
+		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", pick)
+	s.FixedW, s.Height = 194, 28
+	s.Label = "Moving to"
+	return s
+}
+
+func movingToRow(s *ui.Select) *ui.Box {
+	r := ui.HBox(4, vmText("Moving to", 11.5, ui.WeightSemibold, ui.ToneText), s)
+	r.Align = ui.AlignCenter
+	return r
+}
+
+// vmBusyNotice is #vmBusyNotice, hidden until something runs.
+func vmBusyNotice() (*NoteBox, *ui.Label, *ui.Button) {
+	text := bodyText("", 12.5, ui.WeightNormal, "#1f4f86")
+	text.Shrink = true
+	open := ui.SecondaryButton("", "", nil)
+	row := ui.HBox(10, grow(text), open)
+	row.Align = ui.AlignCenter
+	b := &NoteBox{Fill: ui.Hex("#f1f7ff"), Line: ui.Hex("#b9d3f2"), Pad: ui.Insets{Top: 7, Right: 8.4, Bottom: 7, Left: 8.4}}
+	b.Children = []ui.Widget{row}
+	b.Hidden = true
+	return b, text, open
+}
+
+// showBusy is renderBusyNotice.
+func showBusy(b *NoteBox, text *ui.Label, open *ui.Button, why, label, tool string, openTool func(string)) {
+	b.Hidden = why == ""
+	if why == "" {
+		return
+	}
+	text.Text = why + " Steps here that change VMs or this computer are available again when it finishes."
+	open.Text = label
+	open.Hidden = openTool == nil
+	open.OnClick = func() { openTool(tool) }
+}
+
+// vmBusyWhy is busyWhy: the first other operation that holds things up,
+// what its button says and the tool that shows it.
+func vmBusyWhy(v jv, other vmOtherRuns) (text, label, tool string) {
+	switch {
+	case other.Running:
+		return "A collection of this server is running.", "Open Servers", "server"
+	case other.Restore.Status == "running":
+		return "A restore is running.", "Open Restore", "restore"
+	case other.Migrate.Running:
+		return "A file share migration step is running.", "Open Move file shares", "shares"
+	case other.Convert.Running:
+		return "A disk conversion is running.", "Open Convert disk images", "convert"
+	case v.b("running"):
+		return "A VMware step is running: " + vmBusyName(v.s("action")) + ".", "Open it", vmActionTool(v.s("action"))
+	case v.o("planCopy") != nil:
+		return vmPlanCopyText(v.o("planCopy")) + ".", "Open Migration plans", "servers"
+	}
+	return "", "", ""
+}
+
+// sync takes a whole GET /api/state read, on the UI thread. busy says that
+// this tool has a request of its own on the way.
+func (h *vmToolHead) sync(state json.RawMessage, busy bool) {
+	var other vmOtherRuns
+	var in struct {
+		VMware json.RawMessage `json:"vmware"`
+	}
+	if json.Unmarshal(state, &in) != nil || json.Unmarshal(state, &other) != nil {
+		return
+	}
+	v := jvParse(in.VMware)
+	h.Message.Text = v.s("message")
+	if h.saveErr != "" {
+		h.Message.Text = h.saveErr
+	}
+	h.Message.Hidden = h.Message.Text == ""
+	h.Message.Tone = ui.ToneMuted
+	muted := ui.Hex("#52647c")
+	h.Message.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(muted, ui.TwinText) }
+	if h.saveErr != "" || v.s("status") == "connectfailed" {
+		h.Message.Tone, h.Message.ColorFn = ui.ToneBad, nil
+	}
+	why, label, tool := "", "", ""
+	if !busy && !(v.b("running") && vmActionTool(v.s("action")) == h.tool) && (h.Held == nil || h.Held()) {
+		why, label, tool = vmBusyWhy(v, other)
+	}
+	showBusy(h.Busy, h.busyText, h.busyOpen, why, label, tool, h.OpenTool)
+	if n := v.n("inventorySerial"); !h.Target.Hidden && !h.loading && !h.saving && (!h.loaded || n != h.serial) {
+		h.loadPlan(n)
+	}
+}
+
+// loadPlan reads the open inventory's plan, which holds the platform.
+func (h *vmToolHead) loadPlan(serial float64) {
+	h.loading = true
+	api := h.api
+	go func() {
+		var raw json.RawMessage
+		err := discGet(api, "/api/vmware/inventory", &raw)
+		h.onUI(func() {
+			h.loading = false
+			if err != nil {
+				return
+			}
+			h.loaded, h.serial = true, serial
+			h.plan = jvParse(raw).o("plan")
+			if t := h.plan.s("target"); t != "" {
+				h.sel.Value = t
+			}
+			h.relayout()
+		})
+	}()
+}
+
+// pick is changeVmTarget: the choice is kept in the open inventory's plan,
+// read again first so that nothing another tool saved is lost.
+func (h *vmToolHead) pick(target string) {
+	if h.plan == nil {
+		return
+	}
+	h.saving, h.saveErr = true, ""
+	api := h.api
+	go func() {
+		var raw json.RawMessage
+		err := discGet(api, "/api/vmware/inventory", &raw)
+		plan := jvParse(raw).o("plan")
+		if err == nil && plan != nil {
+			plan["target"] = target
+			var out json.RawMessage
+			if err = discPost(api, "/api/vmware/plan", map[string]any{"plan": map[string]any(plan)}, &out); err == nil {
+				if p := jvParse(out).o("plan"); p != nil {
+					plan = p
+				}
+			}
+		}
+		h.onUI(func() {
+			h.saving = false
+			if err != nil {
+				h.saveErr = err.Error()
+				if t := h.plan.s("target"); t != "" {
+					h.sel.Value = t
+				}
+				h.Message.Text, h.Message.Hidden = h.saveErr, false
+				h.Message.Tone, h.Message.ColorFn = ui.ToneBad, nil
+			} else if plan != nil {
+				h.plan = plan
+			}
+			h.relayout()
+		})
+	}()
+}

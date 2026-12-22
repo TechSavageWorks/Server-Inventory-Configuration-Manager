@@ -268,9 +268,15 @@ type ReceiverFinder struct {
 func NewReceiverFinder(api API, post func(func()), relayout func(), fields *RecvFields) *ReceiverFinder {
 	f := &ReceiverFinder{api: api, post: post, relayout: relayout, fields: fields, Now: time.Now}
 	f.host = ui.NewTextField("Another subnet: one computer name or IP", nil)
-	f.host.Height = 28
+	f.host.Height, f.host.MaxW = 24, 260
 	f.host.OnEnter = f.find
 	f.box = ui.VBox(8)
+	// .vm-finder: a dashed box of its own.
+	f.box.StyleFn = func(x *ui.Ctx) ui.Style {
+		sp := x.Sp()
+		return ui.Style{BorderW: 1, Dashed: true, Radius: 8, Border: x.Theme.Themed(ui.Hex("#c9d6ea"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#fbfcfe"), ui.TwinFill),
+			Padding: ui.Insets{Top: 1 + 7*sp, Right: 1 + 9*sp, Bottom: 1 + 7*sp, Left: 1 + 9*sp}}
+	}
 	return f
 }
 
@@ -412,7 +418,7 @@ func (f *ReceiverFinder) poll(p *finderPair) {
 func (f *ReceiverFinder) draw() {
 	find := ui.SecondaryButton("Find receivers", "", f.find)
 	find.Disabled = f.busy
-	row := ui.HBox(8, find, grow(f.host))
+	row := ui.HBox(4.2, find, grow(f.host))
 	row.Align = ui.AlignCenter
 	kids := []ui.Widget{row}
 	if f.status != "" {

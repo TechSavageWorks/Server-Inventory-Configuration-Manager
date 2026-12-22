@@ -156,7 +156,7 @@ func NewMoveShares(api API) *MoveShares {
 // [data-fs-mode] buttons): One-time share migration or Continuous folder
 // replication.
 func fsSwitcher(selected string, pick func(string)) *ViewPills {
-	v := &ViewPills{Items: [][2]string{{"shares", "One-time share migration"}, {"files", "Continuous folder replication"}}, Selected: selected, hover: -1}
+	v := &ViewPills{Items: [][2]string{{"shares", "One-time share migration"}, {"files", "Continuous folder replication"}}, Selected: selected, hover: -1, Bar: true}
 	v.OnPick = pick
 	return v
 }
@@ -539,7 +539,7 @@ func (s *MoveShares) build() {
 
 	s.stepper = ui.NewStepper(mgStepNames...)
 	s.stepper.OnPick = s.goStep
-	logRow := ui.HBox(0, ui.NewLinkButton("Migration log", s.openLog), ui.Spacer())
+	logRow := logRow("Migration log", s.openLog)
 	body := ui.VBox(18, s.admin, s.message, p0, p1, p2, p3, logRow)
 	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
 	sc := ui.NewScroll(body)
@@ -566,13 +566,10 @@ func (s *MoveShares) build() {
 	s.stopB.Kind = ui.BtnDanger
 	s.logsB = ui.SecondaryButton("Open logs folder", "", func() { s.post("/api/open", map[string]any{"kind": "migrationlogs"}, nil, nil) })
 	bar := ui.HBox(8, grow(formHelp("The old server is not changed unless you choose an optional step.")), s.openJobsB, s.stopB, s.logsB)
-	bar.Align = ui.AlignCenter
-	bar.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 8}}
-	}
-	card := ui.NewToolCard("Move file shares", s.openAbout, s.stepper, sc, foot, bar)
+	card := ui.NewToolCard("Move file shares", s.openAbout, s.stepper, sc, foot)
+	card.SetFoot(bar)
 	card.Grow = 1
-	top := ui.HBox(0, s.switcher, ui.Spacer())
+	top := ui.HBox(0, grow(s.switcher))
 	s.Children = []ui.Widget{ui.VBox(8, top, grow(card))}
 	s.Grow = 1
 	s.render()
@@ -589,9 +586,22 @@ func mgFactBox(label string, v *ui.Label) ui.Widget {
 
 // mgCard is .migrate-card.
 func mgCard(title string, kids ...ui.Widget) ui.Widget {
-	b := ui.VBox(8, append([]ui.Widget{bodyText(title, 14, ui.WeightBold, "#1b2942")}, kids...)...)
+	var head ui.Widget = bodyText(title, 13, ui.WeightBold, "#1b2942")
+	if len(kids) > 0 {
+		switch kids[0].(type) {
+		case *ui.Label, *mvRichW:
+			// The card's help follows its title closely.
+			head, kids = ui.VBox(2.8, head, kids[0]), kids[1:]
+		}
+	}
+	return migrateCard(ui.VBox(8, append([]ui.Widget{head}, kids...)...))
+}
+
+// migrateCard gives b the look of .migrate-card: white, a thin line and
+// 10 px corners.
+func migrateCard(b *ui.Box) *ui.Box {
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 8, Padding: ui.Uniform(12)}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), BorderW: 1, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Radius: 10, Padding: ui.Uniform(1 + 14*x.Sp())}
 	}
 	return b
 }

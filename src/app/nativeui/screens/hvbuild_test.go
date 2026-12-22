@@ -262,7 +262,7 @@ func TestHvBuildStorageSettings(t *testing.T) {
 	h.renderEditor()
 	u.Layout()
 	txt := hbTexts(h.sections[3])
-	for _, want := range []string{"4. Choose where VMs will live", "198.51.100.71 to 198.51.100.70", "iSCSI initiator name: not read", "Cluster Shared Volumes the datastores need", "Disk 0: disk, 1.0 GB, empty"} {
+	for _, want := range []string{"Choose where VMs will live", "198.51.100.71 to 198.51.100.70", "iSCSI initiator name: not read", "Cluster Shared Volumes the datastores need", "Disk 0: disk, 1.0 GB, empty"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("storage lacks %q:\n%s", want, txt)
 		}
@@ -272,7 +272,7 @@ func TestHvBuildStorageSettings(t *testing.T) {
 	h.renderEditor()
 	u.Layout()
 	txt = hbTexts(h.sections[4])
-	for _, want := range []string{"5. Failover cluster and live migration", "Shielded VM local certificates", "No read computer has Shielded VM", "Change recommended host settings"} {
+	for _, want := range []string{"Failover cluster and live migration", "Shielded VM local certificates", "No read computer has Shielded VM", "Change recommended host settings"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("settings lacks %q:\n%s", want, txt)
 		}

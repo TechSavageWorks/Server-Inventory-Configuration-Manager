@@ -209,6 +209,7 @@ func (s *SqlMove) renderPlans() {
 		p := &st.Plans[i]
 		s.plans.Children = append(s.plans.Children, s.planCard(p, keep))
 	}
+	s.plans.Hidden = len(st.Plans) == 0
 	s.lists = keep
 	s.paneRender()
 }

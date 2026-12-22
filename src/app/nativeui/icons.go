@@ -125,11 +125,12 @@ func parseIconArrays(src, marker, prefix string, out map[string]string) error {
 
 // builtinIcons are the toolkit's own glyphs that the page draws with CSS or
 // text rather than its icon table: a tick box's tick, a clear or close
-// cross, a plus and a warning triangle (16-unit view box).
+// cross, a plus, the three lines of a Log button and a warning triangle (16-unit view box).
 var builtinIcons = map[string]string{
 	"check": "M3.5 8.5l3 3 6-7",
 	"close": "M4 4l8 8 M12 4l-8 8",
 	"plus":  "M8 3v10 M3 8h10",
+	"lines": "M3 4.5h10 M3 8h10 M3 11.5h10",
 	"alert": "M8 2l6.5 11.5h-13z M8 6.5v3 M8 11.5v0.5",
 }
 

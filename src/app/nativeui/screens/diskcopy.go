@@ -46,6 +46,11 @@ type DiskCopy struct {
 
 	recvCard, sendCard, mediaCard *ui.Box
 	cards                         *equalCols
+	// head is what the page shows above the tool: Moving to, the last
+	// message and what holds it up.
+	head *vmToolHead
+	// OpenTool shows the tool that holds a step up.
+	OpenTool func(tool string)
 
 	// Receive.
 	recvIdle, recvRun                      *ui.Box
@@ -248,26 +253,38 @@ func NewDiskCopy(api API) *DiskCopy {
 	d.roleGrid = ui.NewChoiceGrid(&ui.Choice{Title: "The machine being moved", Desc: "Send its disks"},
 		&ui.Choice{Title: "The computer receiving the disks", Desc: "Usually the new Hyper-V host"})
 	d.roleGrid.OnPick = func(i int) { d.SetRole([]string{"send", "receive"}[i]) }
-	rolePick := ui.VBox(6, mgTitle("Which computer is this?"), d.roleGrid)
+	// .vm-role-pick: the question and its two cards in one row.
+	d.roleGrid.Pair, d.roleGrid.MinW = true, 200
+	ask := bodyText("Which computer is this?", 12, ui.WeightBold, "#1b2942")
+	ask.Wrap = false
+	d.roleGrid.MaxW = 405.6
+	rolePick := ui.HBox(6, ask, grow(d.roleGrid))
+	rolePick.Align = ui.AlignCenter
 	d.buildReceive()
 	d.buildSend()
 	d.buildMedia()
-	d.cards = newEqualCols(2, 12)
+	d.cards = newEqualCols(2, 7)
 	d.cards.Top = true
 	d.cards.Children = []ui.Widget{d.recvCard, d.sendCard}
-	about := ui.NewLinkButton("About", d.openAbout)
-	head := ui.HBox(10, ui.Text("Receive and send disks", 15, ui.WeightSemibold, ui.ToneText), about, ui.Spacer())
-	head.Align = ui.AlignCenter
 	d.log = newVMToolLog(api, d.onUI, d.relayout, func() *ui.Ctx { return d.ctx })
 	d.log.OpenWhole = func() {
 		if d.OpenLog != nil {
 			d.OpenLog("")
 		}
 	}
-	body := ui.VBox(12, rolePick, d.cards, d.mediaCard, d.log.Link)
-	sc := ui.NewScroll(body)
+	d.head = newVMToolHead(api, "diskcopy", d.onUI, d.relayout)
+	d.head.OpenTool = func(tool string) {
+		if d.OpenTool != nil {
+			d.OpenTool(tool)
+		}
+	}
+	sc := ui.NewScroll(ui.VBox(7, rolePick, d.cards, d.mediaCard, d.log.Link))
 	sc.Grow = 1
-	d.Children = []ui.Widget{ui.VBox(10, head, sc, d.log.Bar)}
+	card := ui.NewToolCard("Receive and send disks", d.openAbout, d.head.Message, d.head.Busy, sc)
+	card.AddHead(d.head.Target)
+	card.SetFoot(d.log.Bar)
+	card.Grow = 1
+	d.Children = []ui.Widget{card}
 	d.Grow = 1
 	d.sync()
 	return d
@@ -319,12 +336,17 @@ func (d *DiskCopy) Stop() {
 func (d *DiskCopy) load() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	var raw json.RawMessage
+	if err := d.api.Get(ctx, "/api/state", &raw); err != nil {
+		return
+	}
 	var st DkState
-	if err := d.api.Get(ctx, "/api/state", &st); err != nil {
+	if json.Unmarshal(raw, &st) != nil {
 		return
 	}
 	d.onUI(func() {
 		d.st = &st
+		d.head.sync(raw, d.busy)
 		d.sync()
 		d.relayout()
 	})
@@ -446,10 +468,9 @@ func dkCard(title string, kids ...ui.Widget) *ui.Box {
 func (d *DiskCopy) buildReceive() {
 	d.svcRunningNote = warnAlert("This computer is receiving through the receiver service, which keeps receiving while the application is closed and after a restart. Run the application as administrator to see its transfers and pairing requests here.")
 	d.folder = formInput("", 0)
-	d.folder.Height = 32
+	d.folder.Height = 28
 	fb := PathBrowse(d.api, d.Post, d.folder, nil, PathPick{Title: "Choose the folder on this computer for the received disks. It needs room for every disk."})
-	frow := ui.HBox(8, grow(d.folder), fb)
-	frow.Align = ui.AlignCenter
+	frow := upTo(520, d.folder, fb)
 	d.port = formInput("", 120)
 	d.port.SetValue("44380")
 	d.firewall = ui.NewCheckbox("Allow this port through Windows Firewall while receiving", true, nil)
@@ -457,11 +478,9 @@ func (d *DiskCopy) buildReceive() {
 	d.newIdentity.Tooltip = "Senders and replication jobs then need the new ones."
 	d.discover = ui.NewCheckbox("Let senders on this network find this receiver", true, nil)
 	d.discover.Tooltip = "They still need your approval here, or the pairing code."
-	d.recvOptLink = ui.NewLinkButton("Options", d.openRecvOptions)
+	d.recvOptLink = foldLink("Options", d.openRecvOptions)
 	d.startB = ui.PrimaryButton("Start receiving", d.startReceiving)
-	start := ui.HBox(10, d.startB, d.recvOptLink, ui.Spacer())
-	start.Align = ui.AlignCenter
-	d.recvIdle = ui.VBox(8, d.svcRunningNote, cardField("Save received disks in", frow), start)
+	d.recvIdle = ui.VBox(8, d.svcRunningNote, cardField("Save received disks in", frow), ui.HBox(0, d.recvOptLink, ui.Spacer()), ui.HBox(0, d.startB, ui.Spacer()))
 
 	// .vm-receive-code: a tinted box with the code in large Consolas.
 	d.code = ui.Text("", 20, ui.WeightBold, ui.ToneText)
@@ -547,26 +566,24 @@ func (d *DiskCopy) buildSend() {
 	d.verify = ui.NewCheckbox("Check every disk against its recorded hashes when it is done", true, nil)
 	d.live = ui.NewCheckbox("Copy volumes as they are if Volume Shadow Copy is unavailable (may be inconsistent)", false, nil)
 	d.live.Wrap = true
-	d.sendOptLink = ui.NewLinkButton("Options", d.openSendOptions)
+	d.sendOptLink = foldLink("Options", d.openSendOptions)
 	d.sendB = ui.PrimaryButton("Send disks", d.send)
-	sendRow := ui.HBox(10, d.sendB, d.sendOptLink, ui.Spacer())
-	sendRow.Align = ui.AlignCenter
 	d.sendStatus = mgStatus()
 	d.sendXfer = ui.VBox(8)
 	d.results = ui.VBox(4)
 	d.sendCard = dkCard("Send: run inside the machine being moved", d.sendAdmin, find, d.diskBox,
-		cardField("Receiving computer", d.fields.Address), d.finder.Widget(),
-		cardField("Certificate thumbprint", d.fields.Thumb), cardField("Pairing code", d.fields.Code),
-		check, d.targetBox, sendRow, d.sendStatus, d.sendXfer, d.results)
+		boxField("Receiving computer", d.fields.Address), d.finder.Widget(),
+		boxField("Certificate thumbprint", d.fields.Thumb), boxField("Pairing code", d.fields.Code),
+		check, d.targetBox, ui.HBox(0, d.sendOptLink, ui.Spacer()), ui.HBox(0, d.sendB, ui.Spacer()), d.sendStatus, d.sendXfer, d.results)
 }
 
 func (d *DiskCopy) buildMedia() {
 	help := formHelp("A Windows PE ISO the new machine boots to receive its disks, built with the Windows ADK on this computer.")
 	help.Tooltip = "Builds a Windows PE ISO with this program as the receiver, using the Windows ADK and its Windows PE add-on on this computer. Boot the new machine from it: the receiver takes every blank disk and shows its address, thumbprint and pairing code on the console. Add the drivers the new machine needs to see its disks and network, such as the VirtIO drivers (virtio-win) for HyperCore, Nutanix and Proxmox, or the server vendor's storage and network drivers."
 	d.mediaTarget = ui.NewSelect([]ui.Option{{Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"}, {Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "physical", Text: "Physical server"}}, "scale", nil)
-	d.mediaTarget.Height = 32
+	d.mediaTarget.Height = 28
 	d.drivers = formInput(`D:\virtio-win\amd64\2k22`, 0)
-	d.drivers.Height = 32
+	d.drivers.Height = 28
 	browse := ui.SecondaryButton("Browse…", "", nil)
 	browse.Tooltip = `Choose a drivers folder to add, for example D:\virtio-win\amd64\2k22. Each Browse adds one more folder.`
 	// Each Browse adds one more folder (data-browse-append).
@@ -585,11 +602,10 @@ func (d *DiskCopy) buildMedia() {
 	}
 	pb := PathBrowse(d.api, d.Post, pick, nil, PathPick{Title: "Choose a drivers folder to add"})
 	browse.OnClick = pb.OnClick
-	drow := ui.HBox(8, grow(d.drivers), browse)
-	drow.Align = ui.AlignCenter
-	two := newEqualCols(2, 12)
+	drow := upTo(520, d.drivers, browse)
+	two := newEqualCols(2, 7)
 	two.Top = true
-	two.Children = []ui.Widget{cardField("The new machine runs on", d.mediaTarget), cardField("Driver folders (separate with ;)", drow)}
+	two.Children = []ui.Widget{boxField("The new machine runs on", d.mediaTarget), cardField("Driver folders (separate with ;)", drow)}
 	d.mediaB = ui.SecondaryButton("Build receiver media", "", d.buildISO)
 	d.mediaNote = formHelp("Runs on this computer. To have the VM created and started for you, use Move VMs instead.")
 	row := ui.HBox(10, d.mediaB, grow(d.mediaNote))
@@ -1198,10 +1214,6 @@ func (d *DiskCopy) sync() {
 		d.sendSerial = v.SendSerial
 		d.renderResults(v)
 	}
-	d.recvOptLink.Text = "Options: port " + strings.TrimSpace(d.port.Value)
-	if strings.TrimSpace(d.port.Value) == "" {
-		d.recvOptLink.Text = "Options: port 44380"
-	}
 
 	// Buttons (syncVmDiskButtons).
 	locked := d.locked()
@@ -1467,7 +1479,7 @@ func (d *DiskCopy) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (d *DiskCopy) Layout(x *ui.Ctx, rc ui.Rect) {
 	d.ctx = x
 	d.Bounds = rc
-	d.Children[0].Layout(x, rc.Inset(ui.Insets{Top: 10, Right: 10, Bottom: 8, Left: 10}))
+	d.Children[0].Layout(x, rc.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}))
 }
 
 func (d *DiskCopy) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &d.Node) }

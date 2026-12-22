@@ -59,6 +59,7 @@ type VmPlan struct {
 	content  *ui.Box
 	scroll   *ui.Scroll
 	errLine  *ui.Label
+	message  *ui.Label // #vmwareMessage, the last read
 	status   *ui.Label
 	dirtyLbl *ui.Label
 
@@ -145,7 +146,7 @@ func (p *VmPlan) relayout() {
 func vpSection(title *ui.Label, kids ...ui.Widget) *ui.Box {
 	b := ui.VBox(8, append([]ui.Widget{title}, kids...)...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 1 + 12*x.Sp(), Right: 1 + 14*x.Sp(), Bottom: 1 + 12*x.Sp(), Left: 1 + 14*x.Sp()}}
 	}
 	return b
 }
@@ -170,13 +171,12 @@ func vpField(value, label string, w float64, onChange func(string)) *ui.TextFiel
 }
 
 func (p *VmPlan) build() {
-	p.target = ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
-		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", func(v string) { p.changeTarget(v) })
-	p.target.FixedW, p.target.Height = 194, 26
-	tgt := ui.HBox(6, vmText("Moving to", 11.5, ui.WeightSemibold, ui.ToneText), p.target)
-	tgt.Align = ui.AlignCenter
+	p.target = vmTargetSelect(func(v string) { p.changeTarget(v) })
+	tgt := movingToRow(p.target)
 
 	p.errLine = discError()
+	p.message = bodyText("", 12, ui.WeightNormal, "#52647c")
+	p.message.Hidden = true
 	p.empty = vpHelp("Read a vCenter or ESXi inventory, or open a saved one, to plan the move.")
 
 	// Migration scenario.
@@ -238,8 +238,8 @@ func (p *VmPlan) build() {
 	maps := vpSection(vpTitle("Networks and storage"), vpHelp("Name the network and VLAN each VMware network becomes, and where each datastore's disks go. The runbook uses these names."), p.mapsBox)
 
 	// Waves.
-	what := vpHelp("What is a wave? A group of VMs you move together in one maintenance window, for example wave 1 on Friday night and wave 2 the week after. Small waves keep each cutover short and let you test before moving the next group.")
-	how := vpHelp("Suggest waves is a starting point: powered-off, test and development VMs first, one domain controller early and the others last (never two together), each database server alone, servers of one application together, and VMware system and backup appliances left out. Each VM says why it was put where it is. Then change anything: drag VMs between waves, rename a wave, give it a planned date, move waves up or down, split or merge them. VMs you place by hand are kept when you suggest again.")
+	what := richHelp("**What is a wave?** A group of VMs you move together in one maintenance window, for example wave 1 on Friday night and wave 2 the week after. Small waves keep each cutover short and let you test before moving the next group.")
+	how := richHelp("**Suggest waves** is a starting point: powered-off, test and development VMs first, one domain controller early and the others last (never two together), each database server alone, servers of one application together, and VMware system and backup appliances left out. Each VM says why it was put where it is. Then change anything: drag VMs between waves, rename a wave, give it a planned date, move waves up or down, split or merge them. VMs you place by hand are kept when you suggest again.")
 	p.waveSize = vpField("", "VMs per wave", 70, nil)
 	p.waveSize.Placeholder = "Auto"
 	p.waveSize.Tooltip = "Leave empty for Auto: about four waves of running servers, 2 to 10 VMs each"
@@ -274,11 +274,11 @@ func (p *VmPlan) build() {
 	p.status = vmText("", 12, ui.WeightNormal, ui.ToneMuted)
 	p.status.Wrap, p.status.Hidden = true, true
 
-	p.content = ui.VBox(12, scen, capSec, p.stagesSec, maps, waves, row, p.status)
+	p.content = ui.VBox(8, scen, capSec, p.stagesSec, maps, waves, row, p.status)
 	p.content.Hidden = true
 	p.scroll = ui.NewScroll(ui.VBox(8, p.empty, p.content))
 	p.scroll.Grow = 1
-	p.card = ui.NewToolCard("Plan and runbook", p.openAbout, p.errLine, p.scroll)
+	p.card = ui.NewToolCard("Plan and runbook", p.openAbout, p.errLine, p.message, p.scroll)
 	p.card.AddHead(tgt)
 	p.card.Grow = 1
 	p.Children = []ui.Widget{p.card}
@@ -346,6 +346,8 @@ func (p *VmPlan) loadState() {
 			discSay(p.errLine, "")
 			p.v, p.running = jvParse(out.Vmware), out.Running
 			p.m.state = p.v
+			p.message.Text = p.v.s("message")
+			p.message.Hidden = p.message.Text == ""
 			serial := p.v.n("inventorySerial")
 			// An unsaved plan is never replaced by a read in the background.
 			if (!p.loaded || serial != p.serial) && !p.loading && !p.dirty {
@@ -520,6 +522,7 @@ func (p *VmPlan) renderScenario() {
 		current = "rolling"
 	}
 	g := ui.NewChoiceGrid()
+	g.Radio, g.Soft, g.Cols = true, true, 2
 	g.Selected = -1
 	for i, sc := range list {
 		ok := false
@@ -646,7 +649,7 @@ func (p *VmPlan) renderSizing() {
 		p.sizingBox.Children = append(p.sizingBox.Children, l)
 	}
 	for _, n := range s.sa("notes") {
-		p.sizingBox.Children = append(p.sizingBox.Children, vmBullet(n, ""))
+		p.sizingBox.Children = append(p.sizingBox.Children, vmFinding("", n, ""))
 	}
 	if p.dirty {
 		p.sizingBox.Children = append(p.sizingBox.Children, vpHelp("Save the plan to check the size again."))

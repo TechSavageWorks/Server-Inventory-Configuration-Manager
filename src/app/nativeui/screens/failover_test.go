@@ -110,8 +110,7 @@ func TestCopiesFailover(t *testing.T) {
 		t.Fatal(req["copies"])
 	}
 	// Production drops -TEST and wants a hand confirmation.
-	f.mode.Active = 1
-	f.modeChanged(true)
+	f.pickMode(true)
 	if f.name.Value != "APP01" {
 		t.Fatal(f.name.Value)
 	}

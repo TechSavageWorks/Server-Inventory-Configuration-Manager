@@ -51,6 +51,13 @@ type VmCompare struct {
 	status                *ui.Label
 	resultBox             *ui.Box
 	body                  *ui.Box
+	head                  *vmToolHead
+	log                   *vmToolLog
+
+	// OpenLog opens the whole log; OpenTool shows the tool that holds a
+	// step up.
+	OpenLog  func(name string)
+	OpenTool func(tool string)
 }
 
 // NewVmCompare builds the view.
@@ -78,11 +85,7 @@ func (c *VmCompare) relayout() {
 }
 
 func vcCard(title string, kids ...ui.Widget) *ui.Box {
-	b := ui.VBox(8, append([]ui.Widget{vmText(title, 13, ui.WeightBold, ui.ToneText)}, kids...)...)
-	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
-	}
-	return b
+	return mgCard(title, kids...).(*ui.Box)
 }
 
 func (c *VmCompare) build() {
@@ -100,7 +103,7 @@ func (c *VmCompare) build() {
 		c.relayout()
 	})
 	c.useB.Hidden = true
-	two := newEqualCols(2, 10)
+	two := newEqualCols(2, 7)
 	two.Top = true
 	two.Children = []ui.Widget{
 		vcCard("Before the move", c.beforeText, ui.HBox(8, c.beforeB, ui.Spacer())),
@@ -108,8 +111,9 @@ func (c *VmCompare) build() {
 	}
 
 	c.aclUse = ui.NewCheckbox("Compare permissions below share roots", false, func(bool) { c.sync(); c.relayout() })
+	c.aclUse.Weight = ui.WeightSemibold
 	c.aclCount = ui.NewChip("Optional", ui.ChipNeutral)
-	aclHead := ui.HBox(10, c.aclUse, c.aclCount)
+	aclHead := ui.HBox(10, c.aclUse, ui.Spacer(), c.aclCount)
 	aclHead.Align = ui.AlignCenter
 	c.aclPath = ui.NewTextField("Share\\Subfolder", func(string) { c.sync() })
 	c.aclPath.Height, c.aclPath.Label = 28, "Share and subfolder"
@@ -150,13 +154,50 @@ func (c *VmCompare) build() {
 	c.resultBox = ui.VBox(8)
 	c.resultBox.Hidden = true
 
-	c.body = ui.VBox(12,
+	// #cmpAcl: a bordered row, tinted while its box is ticked.
+	acl := ui.VBox(8, aclHead, c.aclBox)
+	acl.StyleFn = func(x *ui.Ctx) ui.Style {
+		bg := "#ffffff"
+		if c.aclUse.Checked {
+			bg = "#f7faff"
+		}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex(bg), ui.TwinFill), Border: x.Theme.LineToken, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 15, Bottom: 12, Left: 15}}
+	}
+	c.head = newVMToolHead(c.api, "compare", c.onUI, c.relayout)
+	c.head.OpenTool = func(tool string) {
+		if c.OpenTool != nil {
+			c.OpenTool(tool)
+		}
+	}
+	// The page shows no Moving to here.
+	c.head.Target.Hidden = true
+	c.log = newVMToolLog(c.api, c.onUI, c.relayout, func() *ui.Ctx { return c.ctx })
+	c.log.OpenWhole = func() {
+		if c.OpenLog != nil {
+			c.OpenLog("")
+		}
+	}
+	c.body = ui.VBox(8, c.head.Message, c.head.Busy,
 		vpHelp("Collect an inventory of the server with Discovery, Servers, before the move, and again once it runs on the new platform. Then compare the two packages. Changes you would expect from a move, such as VMware Tools going away, are counted separately from the ones to check."),
-		two, ui.VBox(8, aclHead, c.aclBox), row, c.status, c.resultBox)
+		two, acl, row, c.status, c.resultBox, c.log.Link)
 	sc := ui.NewScroll(c.body)
 	sc.Grow = 1
-	c.Children = []ui.Widget{sc}
+	card := ui.NewToolCard("Compare before and after", c.openAbout, sc)
+	card.SetFoot(c.log.Bar)
+	card.Grow = 1
+	c.Children = []ui.Widget{card}
 	c.sync()
+}
+
+func (c *VmCompare) openAbout() {
+	if c.ctx == nil {
+		return
+	}
+	dr := ui.NewDrawer("About Compare before and after", ui.VBox(10,
+		vpHelp("Compare the inventory collected before the move with the one collected after it."),
+		vpHelp("Runs on any computer with both inventory packages.")))
+	dr.Kind = ui.DrawerFold
+	dr.Open(c.ctx)
 }
 
 // Start reads the state and the comparison while the view shows.
@@ -203,8 +244,12 @@ type vcStateOut struct {
 func (c *VmCompare) loadState() {
 	api := c.api
 	go func() {
+		var raw json.RawMessage
 		var out vcStateOut
-		err := discGet(api, "/api/state", &out)
+		err := discGet(api, "/api/state", &raw)
+		if err == nil {
+			err = json.Unmarshal(raw, &out)
+		}
 		c.onUI(func() {
 			if err != nil {
 				c.say(err.Error(), true)
@@ -213,6 +258,8 @@ func (c *VmCompare) loadState() {
 			}
 			c.v = jvParse(out.Vmware)
 			c.last = out.Restore.Packages.LastCollection
+			c.head.sync(raw, c.busy)
+			c.log.syncState(c.v)
 			if (!c.loaded || c.v.n("compareSerial") != c.serial) && !c.loading {
 				c.loadCompare()
 			}
@@ -661,7 +708,7 @@ func (c *VmCompare) Layout(x *ui.Ctx, rc ui.Rect) {
 	c.ctx = x
 	c.Bounds = rc
 	for _, k := range c.Children {
-		k.Layout(x, rc.Inset(ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}))
+		k.Layout(x, rc)
 	}
 }
 

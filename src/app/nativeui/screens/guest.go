@@ -21,6 +21,10 @@ type GuestFix struct {
 	api API
 	// log is the card's Log fold and Stop bar (vmtoollog.go).
 	log *vmToolLog
+	// head holds Moving to, the last message and the busy notice.
+	head *vmToolHead
+	// OpenTool shows the tool that holds a step up.
+	OpenTool func(tool string)
 	// Post runs fn on the UI thread; Relayout lays the window out again.
 	Post     func(func())
 	Relayout func()
@@ -201,11 +205,19 @@ func (g *GuestFix) Stop() {
 func (g *GuestFix) load() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	var st GtState
-	if err := g.api.Get(ctx, "/api/state", &st); err != nil {
+	var raw json.RawMessage
+	if err := g.api.Get(ctx, "/api/state", &raw); err != nil {
 		return
 	}
-	g.onUI(func() { g.apply(&st) })
+	var st GtState
+	if json.Unmarshal(raw, &st) != nil {
+		return
+	}
+	g.onUI(func() {
+		g.apply(&st)
+		g.head.sync(raw, g.busy)
+		g.relayout()
+	})
 }
 
 // apply takes a state read: the guest result and the inventory are read
@@ -526,10 +538,17 @@ func (g *GuestFix) fillForm() {
 
 func (g *GuestFix) build() {
 	g.here = formHelp("")
-	lead := ui.Text("Nothing has to be installed in the machine being moved.", 12.5, ui.WeightSemibold, ui.ToneText)
-	lead.Wrap = true
-	head := ui.HBox(6, lead, g.here)
-	head.Align, head.Wrap = ui.AlignCenter, true
+	head := runsOn("Nothing has to be installed in the machine being moved.", g.here)
+	g.head = newVMToolHead(g.api, "guest", g.onUI, g.relayout)
+	g.head.OpenTool = func(tool string) {
+		if g.OpenTool != nil {
+			g.OpenTool(tool)
+		}
+	}
+	// vmGuestLocked: a plan's copies hold back only a fix-up of this computer.
+	g.head.Held = func() bool {
+		return g.locked("local") || g.locked(g.mode())
+	}
 
 	// Which machine.
 	var ch []*ui.Choice
@@ -549,7 +568,7 @@ func (g *GuestFix) build() {
 		g.render()
 		g.relayout()
 	}
-	p0 := ui.VBox(10, gtHeading("Which machine?"), g.machines, gtHeading("What does it run?"), g.osGrid)
+	p0 := ui.VBox(8, ui.VBox(4, gtHeading("Which machine?"), g.machines), ui.VBox(4, gtHeading("What does it run?"), g.osGrid))
 
 	p1 := g.buildSignIn()
 	p2 := g.buildRecord()
@@ -557,11 +576,6 @@ func (g *GuestFix) build() {
 	g.panes = []*ui.Box{p0, p1, p2, p3}
 	g.stepper = ui.NewStepper("Which machine", "Sign in", "Record settings", "Check and fix")
 	g.stepper.OnPick = g.goStep
-
-	body := ui.VBox(14, p0, p1, p2, p3)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
-	sc := ui.NewScroll(body)
-	sc.Grow = 1
 
 	g.back = ui.SecondaryButton("Back", "", func() { g.goStep(g.step - 1) })
 	g.why = formHelp("")
@@ -576,12 +590,15 @@ func (g *GuestFix) build() {
 	foot := ui.HBox(8, g.back, grow(g.why), g.next, g.use, g.statusB, g.runB)
 	foot.Align = ui.AlignCenter
 	foot.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
+		return ui.Style{BorderW: 1, Border: x.Theme.LineToken, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 1 + 10*x.Sp()}}
 	}
 	g.log = newVMToolLog(g.api, g.onUI, g.relayout, func() *ui.Ctx { return g.ctx })
 	g.log.OpenWhole = func() { g.openLog("") }
-	body.Children = append(body.Children, g.log.Link)
-	card := ui.NewToolCard("Prepare and fix up", g.openAbout, head, g.stepper, sc, foot, g.log.Bar)
+	sc := ui.NewScroll(ui.VBox(8, g.head.Message, g.head.Busy, head, g.stepper, p0, p1, p2, p3, foot, g.log.Link))
+	sc.Grow = 1
+	card := ui.NewToolCard("Prepare and fix up", g.openAbout, sc)
+	card.AddHead(g.head.Target)
+	card.SetFoot(g.log.Bar)
 	card.Grow = 1
 	g.Children = []ui.Widget{card}
 	g.Grow = 1
@@ -1110,7 +1127,7 @@ func (g *GuestFix) render() {
 	for i, x := range gtMachines {
 		why := g.modeOff(x.mode)
 		c := g.machines.Choices[i]
-		c.Disabled, c.Tooltip = why != "", why
+		c.Disabled, c.Tooltip, c.Needs = why != "", why, why
 		if x.mode == m && why == "" {
 			g.machines.Selected = i
 		}

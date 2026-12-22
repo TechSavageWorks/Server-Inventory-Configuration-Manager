@@ -200,7 +200,7 @@ func TestCopiesFailoverFollowsThePlan(t *testing.T) {
 		if f.sw.Value != "" || !strings.HasPrefix(f.netSource.Text, "A test VM starts with its network not connected") {
 			t.Fatalf("by hand %q note %q", f.sw.Value, f.netSource.Text)
 		}
-		f.mode.Active = 1
+		f.testMode.On, f.prodMode.On = false, true
 		f.modeChanged(true)
 		if f.startVM.Checked || !f.cluster.Checked {
 			t.Fatal("start or cluster does not follow the plan")
@@ -220,7 +220,7 @@ func TestCopiesFailoverFollowsThePlan(t *testing.T) {
 			t.Fatalf("status %q", f.status.Text)
 		}
 		// Back to a test: the plan's network is filled again.
-		f.mode.Active = 0
+		f.testMode.On, f.prodMode.On = true, false
 		f.modeChanged(false)
 		if f.sw.Value != "Isolated" {
 			t.Fatal("test network not filled again")

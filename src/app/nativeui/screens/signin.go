@@ -135,6 +135,8 @@ type radioOpt struct {
 	// Wrap breaks a long text over lines in the width given (the job
 	// editor's "Another server: …" choice).
 	Wrap bool
+	// Quiet is the muted text of a .vm-check.
+	Quiet bool
 }
 
 func (r *radioOpt) lines(x *ui.Ctx, w float64) []string {
@@ -178,6 +180,9 @@ func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.FillRoundRect(dot.Inset(ui.Uniform(4)), 3.5, t.Accent)
 	}
 	ink := t.Themed(ui.Hex("#101828"), ui.TwinText)
+	if r.Quiet {
+		ink = t.Themed(ui.Hex("#52647c"), ui.TwinText)
+	}
 	if r.Disabled {
 		ink = ink.WithAlpha(0.5)
 	}

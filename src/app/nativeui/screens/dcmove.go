@@ -347,10 +347,10 @@ func NewDomainControllers(api API) *DomainControllers {
 	d.notice = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	d.notice.Wrap, d.notice.Hidden = true, true
 	d.plans = ui.VBox(12)
+	d.plans.Hidden = true
 	d.build()
-	logRow := ui.HBox(0, ui.NewLinkButton("Activity", d.openLog), ui.Spacer())
-	body := ui.VBox(16, d.plans, d.newBox, logRow)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
+	logRow := logRow("Activity", d.openLog)
+	body := ui.VBox(11, d.plans, d.newBox, logRow)
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 	card := ui.NewToolCard("Domain controllers", d.openAbout, d.notice, sc)

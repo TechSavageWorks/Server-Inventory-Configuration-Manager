@@ -151,8 +151,17 @@ func (r *mvRichW) flow(x *ui.Ctx, w float64) float64 {
 	for _, t := range strings.Fields(r.lead) {
 		r.words = append(r.words, richWord{s: t, bold: true})
 	}
+	bold := false
 	for _, t := range strings.Fields(r.text) {
-		r.words = append(r.words, richWord{s: t})
+		// **words** in the text are bold too.
+		if strings.HasPrefix(t, "**") {
+			bold, t = true, t[2:]
+		}
+		end := strings.HasSuffix(t, "**")
+		r.words = append(r.words, richWord{s: strings.TrimSuffix(t, "**"), bold: bold})
+		if end {
+			bold = false
+		}
 	}
 	lh, space := math.Ceil(n.Size*1.45), x.Measure(n, " ").W
 	cx, cy := 0.0, 0.0

@@ -29,7 +29,9 @@ type Style struct {
 	Radius     float64
 	// BorderSides draws only some sides (top, right, bottom, left) when set.
 	BorderSides *[4]bool
-	Padding     Insets
+	// Dashed draws the border in dashes.
+	Dashed  bool
+	Padding Insets
 }
 
 // Paint draws the style into r.
@@ -42,6 +44,10 @@ func (s Style) Paint(c Canvas, r Rect) {
 		}
 	}
 	if s.Border.A == 0 || s.BorderW <= 0 {
+		return
+	}
+	if s.Dashed {
+		strokeDashedRound(c, r, s.Radius, s.Border)
 		return
 	}
 	if s.BorderSides == nil {

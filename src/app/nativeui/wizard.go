@@ -247,6 +247,16 @@ type ChoiceGrid struct {
 	// formats): a click toggles the card in Picked.
 	Multi  bool
 	Picked map[int]bool
+	// Radio draws a radio button before each title (.cv-format); Pair is
+	// the two cards of .vm-role-pick, a little tighter. MinW is the least
+	// width of a card (190).
+	Radio, Pair bool
+	// Soft is a picked radio card with a thin line and a blue fill, its
+	// title 14 px (.vm-scenario); Cols fixes the number of columns, one
+	// where the grid is narrow.
+	Soft bool
+	Cols int
+	MinW float64
 
 	rects []Rect
 	hover int
@@ -261,30 +271,60 @@ func NewChoiceGrid(choices ...*Choice) *ChoiceGrid {
 }
 
 func (g *ChoiceGrid) fonts(x *Ctx) (title, desc Font) {
-	return Font{Family: "Segoe UI", Size: 13 * x.Fz(), Weight: 700},
+	size := 13.0
+	if g.Soft {
+		size = 14
+	}
+	return Font{Family: "Segoe UI", Size: size * x.Fz(), Weight: 700},
 		Font{Family: "Segoe UI", Size: x.FzSize(12, 10.5), Weight: WeightNormal}
 }
 
 func (g *ChoiceGrid) cols(x *Ctx, w float64) int {
+	if g.Cols > 0 {
+		if ww := x.WindowSize().W; ww > 0 && ww <= 900 {
+			return 1
+		}
+		return g.Cols
+	}
 	gap := 8 * x.Sp()
-	n := int(math.Floor((w + gap) / (190 + gap)))
+	least := 190.0
+	if g.MinW > 0 {
+		least = g.MinW
+	}
+	n := int(math.Floor((w + gap) / (least + gap)))
 	if n < 1 {
 		n = 1
 	}
-	if n > len(g.Choices) {
+	if n > len(g.Choices) && !g.Radio {
 		n = len(g.Choices)
 	}
 	return n
 }
 
+// pad is a card's padding inside its border: its sides, its top and
+// bottom, the room its radio button takes and the gap under the title.
+func (g *ChoiceGrid) pad(x *Ctx) (side, top, radio, under float64) {
+	sp := x.Sp()
+	switch {
+	case g.Soft:
+		return 8 * sp, 8 * sp, 13 + 3 + 8*sp, 2
+	case g.Radio:
+		return 10 * sp, 8 * sp, 13 + 3 + 9*sp, 2
+	case g.Pair:
+		return 12 * sp, 7 * sp, 0, 1
+	}
+	return 11 * sp, 9 * sp, 0, 3 * sp
+}
+
 func (g *ChoiceGrid) cardH(x *Ctx, ch *Choice, w float64) float64 {
 	sp := x.Sp()
 	title, desc := g.fonts(x)
-	inner := w - 2 - 2*11*sp
-	h := 2 + 2*9*sp + title.Size*1.45
+	side, top, radio, under := g.pad(x)
+	inner := w - 2 - 2*side - radio
+	h := 2 + 2*top + title.Size*1.45
 	if ch.Desc != "" {
 		lines := len(wrapText(x, desc, ch.Desc, inner))
-		h += 3*sp + float64(lines)*desc.Size*1.35
+		h += under + float64(lines)*desc.Size*1.35
 	}
 	small := g.smallFont(x)
 	for _, s := range []string{ch.For, ch.Needs} {
@@ -372,18 +412,32 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		col := look.Themed(t)
 		c.FillRoundRect(r, 9, col.Fill)
 		w := 1.0
-		if g.IsPicked(i) {
+		if g.IsPicked(i) && !g.Soft {
 			w = 2 // border plus the 1 px inset ring
 		}
 		c.StrokeRoundRect(r, 9, w, col.Border)
-		in := r.Inset(Insets{Top: 1 + 9*sp, Right: 1 + 11*sp, Bottom: 1 + 9*sp, Left: 1 + 11*sp})
+		side, top, radio, under := g.pad(x)
+		in := r.Inset(Insets{Top: 1 + top, Right: 1 + side, Bottom: 1 + top, Left: 1 + side + radio})
+		if g.Radio {
+			dot := Rect{r.X + 4 + side, r.Y + 1 + top + 2, 13, 13}
+			ring := t.Themed(Hex("#767676"), TwinFill)
+			if g.IsPicked(i) {
+				ring = t.Accent
+			}
+			c.FillRoundRect(dot, 6.5, t.Themed(Hex("#ffffff"), TwinFill))
+			c.StrokeRoundRect(dot, 6.5, 1, ring)
+			if g.IsPicked(i) {
+				c.FillRoundRect(dot.Inset(Uniform(3)), 3.5, t.Accent)
+			}
+			titleInk = Hex("#1b2942")
+		}
 		ti, di := t.Themed(titleInk, TwinText), t.Themed(choiceDescInk, TwinText)
 		if ch.Disabled {
 			ti, di = Mix(ti, 0.55, col.Fill), Mix(di, 0.55, col.Fill)
 		}
 		lh := title.Size * 1.45
 		c.Text(title, ti, in.X, in.Y+(lh-c.MeasureText(title, "Ag").H)/2, TextFits(c, title, ch.Title, in.W))
-		y := in.Y + lh + 3*sp
+		y := in.Y + lh + under
 		dl := desc.Size * 1.35
 		for _, line := range wrapText(x, desc, ch.Desc, in.W) {
 			c.Text(desc, di, in.X, y+(dl-c.MeasureText(desc, "Ag").H)/2, line)

@@ -1,0 +1,133 @@
+package screens
+
+import (
+	"math"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Parts every form tool of the page shares.
+
+// logRow is a tool's <summary> for its log (.migrate-log-block): a small
+// button that opens the log's drawer (rule 330).
+func logRow(text string, open func()) *ui.Box {
+	b := ui.SecondaryButton(text, "lines", open)
+	b.Height, b.ExactHeight = 24, true
+	return ui.HBox(0, b, ui.Spacer())
+}
+
+// foldLink is .vm-options' summary: words that open a drawer.
+func foldLink(text string, open func()) *ui.LinkButton {
+	b := ui.NewLinkButton(text, open)
+	b.Fold, b.Strong = true, true
+	return b
+}
+
+// upTo keeps w no wider than px, as an input's max-width does; more follows
+// it in the same row.
+func upTo(px float64, w ui.Widget, more ...ui.Widget) *ui.Box {
+	w.Base().MaxW = px
+	r := ui.HBox(4.2, append([]ui.Widget{grow(w)}, more...)...)
+	r.Align = ui.AlignCenter
+	return r
+}
+
+// boxField is a .vm-field whose input stops at 520 px.
+func boxField(label string, w ui.Widget) ui.Widget { return cardField(label, upTo(520, w)) }
+
+// richHelp is .migrate-help with **bold** words in it.
+func richHelp(text string) *mvRichW { return mvRich("", "", text, "#52647c", nil) }
+
+// runsOn is .vm-runs-on: a strip with a blue rail that says where the tool
+// runs, its lead in bold and the rest after it.
+func runsOn(lead string, rest *ui.Label) *ui.Box {
+	l := bodyText(lead, 12, ui.WeightBold, "#1b2942")
+	l.Wrap = false
+	rest.Size, rest.FzMin, rest.Shrink = 12, 10.5, true
+	rest.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#334156"), ui.TwinText) }
+	b := &railBox{}
+	b.Children, b.Gap = []ui.Widget{l, grow(rest)}, 3
+	r := ui.VBox(0, b)
+	return r
+}
+
+type railBox struct{ ui.Box }
+
+func (b *railBox) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	b.pad(x)
+	return b.Box.Measure(x, avail)
+}
+
+func (b *railBox) Layout(x *ui.Ctx, r ui.Rect) {
+	b.pad(x)
+	b.Box.Layout(x, r)
+}
+
+func (b *railBox) pad(x *ui.Ctx) {
+	sp := x.Sp()
+	b.Style.Padding = ui.Insets{Top: 6 * sp, Right: 10 * sp, Bottom: 6 * sp, Left: 3 + 10*sp}
+}
+
+func (b *railBox) Paint(x *ui.Ctx, c ui.Canvas) {
+	c.FillRoundRect(b.Bounds, 4, x.Theme.Themed(ui.Hex("#f2f6fd"), ui.TwinFill))
+	c.FillRect(ui.Rect{X: b.Bounds.X, Y: b.Bounds.Y, W: 3, H: b.Bounds.H}, x.Theme.Themed(ui.Hex("#2563eb"), ui.TwinText))
+	ui.PaintChildren(x, c, &b.Node)
+}
+
+// foldRow is a <details class="cv-fix">: a bordered row with a bold name, a
+// short line that can change and ›, which opens a drawer (rule 330).
+type foldRow struct {
+	ui.Node
+	Title  string
+	Sum    *ui.Label
+	OnOpen func()
+}
+
+func newFoldRow(title string, sum *ui.Label, open func()) *foldRow {
+	f := &foldRow{Title: title, Sum: sum, OnOpen: open}
+	f.Focusable, f.Cursor, f.Label = true, ui.CursorHand, title
+	return f
+}
+
+func (f *foldRow) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	return ui.Size{W: avail.W, H: math.Ceil(2 + 20*x.Sp() + x.FzSize(13, 10.5)*1.45)}
+}
+
+func (f *foldRow) Layout(_ *ui.Ctx, r ui.Rect) { f.Bounds = r }
+
+func (f *foldRow) Paint(x *ui.Ctx, c ui.Canvas) {
+	r, t := f.Bounds, x.Theme
+	line := ui.Hex("#dbe3ed")
+	if x.Hovered(f) {
+		line = ui.Hex("#9db8e6")
+	}
+	c.FillRoundRect(r, 9, t.Themed(ui.Hex("#fbfcfe"), ui.TwinFill))
+	c.StrokeRoundRect(r, 9, 1, t.Themed(line, ui.TwinFill))
+	b := t.SansFont(x.FzSize(13, 10.5), ui.WeightBold)
+	s := t.SansFont(x.FzSize(12, 10.5), ui.WeightSemibold)
+	cx := r.X + 1 + 12*x.Sp()
+	ui.TextCentered(c, b, t.Themed(ui.Hex("#1b2942"), ui.TwinText), cx, r, f.Title)
+	cx += x.Measure(b, f.Title).W + x.Measure(b, " ").W
+	if f.Sum != nil && f.Sum.Text != "" {
+		ui.TextCentered(c, s, t.Themed(ui.Hex("#596b80"), ui.TwinText), cx, r, f.Sum.Text)
+		cx += x.Measure(s, f.Sum.Text).W
+	}
+	ui.TextCentered(c, b, t.Themed(ui.Hex("#2563eb"), ui.TwinText), cx+6, r, "›")
+	if x.FocusVisible(f) {
+		c.StrokeRoundRect(r.Inset(ui.Uniform(-2)), 10, 2, t.Accent.WithAlpha(0.5))
+	}
+}
+
+func (f *foldRow) Event(_ *ui.Ctx, e *ui.Event) bool {
+	switch {
+	case e.Kind == ui.MouseDown && e.Button == 0:
+		return true
+	case e.Kind == ui.MouseUp && e.Button == 0 && f.Bounds.Contains(e.Pos),
+		e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace):
+		if f.OnOpen != nil {
+			f.OnOpen()
+		}
+		return true
+	}
+	return false
+}

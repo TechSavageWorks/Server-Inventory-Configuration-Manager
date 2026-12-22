@@ -259,7 +259,7 @@ func NewBackups(api API) *Backups {
 	fields.Children = []ui.Widget{field("Data center address", b.server), field("API client ID", b.clientID), field("Secret", b.secret)}
 	acts := ui.HBox(8, b.read, b.again, b.forget, grow(b.status))
 	acts.Align = ui.AlignCenter
-	acronis := hbCard(bodyText("Acronis Cyber Protect", 14, ui.WeightBold, "#1b2942"),
+	acronis := mgCard("Acronis Cyber Protect",
 		discHelp("Make an API client in the Acronis management console (Settings, API clients) with read access to protection; adding a VM to a plan also needs the right to apply plans. The secret is kept in Windows Credential Manager when ticked, otherwise only until the application closes. It is never written to a plan or log."),
 		fields, b.keep, b.cert, acts)
 
@@ -291,7 +291,7 @@ func NewBackups(api API) *Backups {
 	b.rmmClear = ui.SecondaryButton("Clear devices", "", b.rmmClearAll)
 	rmmActs := ui.HBox(8, ui.SecondaryButton("Read the export", "", b.rmmImport), b.rmmClear, grow(b.rmmStatus))
 	rmmActs.Align = ui.AlignCenter
-	rmm := hbCard(bodyText("RMM devices", 14, ui.WeightBold, "#1b2942"),
+	rmm := mgCard("RMM devices",
 		discHelp("Export the device list from your RMM as CSV (name or host name, and any of IP address, MAC address, serial number, last seen). It is read on this computer and kept until you clear it."),
 		cardField("Device export (CSV)", ui.HBox(0, pathRow, ui.Spacer())), b.rmmNote, rmmActs)
 

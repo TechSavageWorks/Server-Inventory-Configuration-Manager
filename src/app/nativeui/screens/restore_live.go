@@ -318,7 +318,7 @@ func newRsLive(r *Restore) *rsLive {
 		formHelpWrap("Stop the IIS sites on the old server once the new server is restored and tested, so nothing changes there after the last copy. Read and copy again to bring over files changed since the first copy (only changes are sent). Starting them again is the way back."),
 		ui.HBox(0, btns, ui.Spacer()), l.stopped)
 	l.cutover.Hidden = true
-	logRow := ui.HBox(0, ui.NewLinkButton("Move log", l.openLog), ui.Spacer())
+	logRow := logRow("Move log", l.openLog)
 	l.after = ui.VBox(12, readRow, l.status, l.summary, l.cutover, logRow)
 	return l
 }

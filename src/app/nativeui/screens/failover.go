@@ -47,12 +47,15 @@ type CopiesFailover struct {
 	chosen    map[string]bool
 	moreKey   string
 
-	targetSel *ui.Select
-	folder    *ui.Label
-	refresh   *ui.Button
-	copiesBox *ui.Box
-	form      *ui.Box
-	mode      *ui.SegSwitch
+	targetSel          *ui.Select
+	folder             *ui.Label
+	refresh            *ui.Button
+	copiesBox          *ui.Box
+	form               *ui.Box
+	testMode, prodMode *radioOpt
+	// head and log are the parts every VMware tool shares.
+	head      *vmToolHead
+	log       *vmToolLog
 	source    *ui.Label
 	name      *ui.TextField
 	gen       *ui.Select
@@ -126,8 +129,8 @@ func fvWarn() (ui.Widget, *ui.Label) {
 
 func (f *CopiesFailover) build() {
 	f.targetSel = fvSelect([]ui.Option{{Value: "", Text: "This computer"}}, "", func(v string) { f.setTarget(v) })
-	f.targetSel.FixedW = 420
-	bar := ui.HBox(0, cardField("Manage target server", f.targetSel), ui.Spacer())
+	f.targetSel.FixedW = 356
+	bar := ui.HBox(0, listField("Manage target server", f.targetSel), ui.Spacer())
 
 	f.folder = formHelp("")
 	f.refresh = ui.SecondaryButton("Refresh now", "", func() {
@@ -142,8 +145,9 @@ func (f *CopiesFailover) build() {
 	folderRow.Align = ui.AlignCenter
 	f.copiesBox = ui.VBox(6)
 
-	f.mode = ui.NewSegSwitch([]string{"Test failover (differencing disks)", "Production, after cutover"}, func(i int) { f.modeChanged(i == 1) })
-	f.source = formHelp("")
+	f.testMode = &radioOpt{Text: "Test failover (differencing disks)", Quiet: true, On: true, OnPick: func() { f.pickMode(false) }}
+	f.prodMode = &radioOpt{Text: "Production, after cutover", Quiet: true, OnPick: func() { f.pickMode(true) }}
+	f.source = bodyText("", 12, ui.WeightNormal, "#1f6a3a")
 	f.source.Hidden = true
 	f.name = formInput("", 0)
 	f.name.OnChange = func(string) {
@@ -162,8 +166,8 @@ func (f *CopiesFailover) build() {
 	f.memory.OnChange = func(string) { f.sync() }
 	f.secure = fvSelect([]ui.Option{{Value: "windows", Text: "On, Windows"}, {Value: "linux", Text: "On, Linux (Microsoft UEFI CA)"}, {Value: "off", Text: "Off"}}, "windows", nil)
 	f.tpm = ui.NewCheckbox("Add a virtual TPM", false, nil)
-	f.uefiRow = fvTwo(cardField("Secure boot", f.secure), ui.VBox(0, ui.Spacer(), f.tpm))
-	f.netLabel = ui.Text("Network", 12, ui.WeightSemibold, ui.ToneText)
+	f.uefiRow = fvTwo(boxField("Secure boot", f.secure), ui.VBox(0, ui.Spacer(), f.tpm))
+	f.netLabel = bodyText("Network", 12, ui.WeightNormal, "#52647c")
 	f.sw = fvSelect([]ui.Option{{Value: "", Text: "Not connected"}}, "", func(string) { f.fillNetwork(); f.sync() })
 	f.vlan = formInput("", 0)
 	f.vlan.OnChange = func(string) { f.sync() }
@@ -194,13 +198,13 @@ func (f *CopiesFailover) build() {
 	f.why = formHelp("")
 	btnRow := ui.HBox(0, f.startBtn, ui.Spacer())
 	f.form = ui.VBox(10,
-		f.mode, f.source,
-		fvTwo(cardField("VM name", f.name), cardField("Firmware", f.gen)), f.genWarn,
-		fvTwo(cardField("Virtual processors", f.cpus), cardField("Memory in GB", f.memory)),
+		fvTwo(f.testMode, f.prodMode), f.source,
+		fvTwo(boxField("VM name", f.name), boxField("Firmware", f.gen)), f.genWarn,
+		fvTwo(boxField("Virtual processors", f.cpus), boxField("Memory in GB", f.memory)),
 		f.uefiRow,
-		fvTwo(ui.VBox(4, f.netLabel, f.sw), cardField("VLAN (blank for none)", f.vlan)),
+		fvTwo(ui.VBox(4, f.netLabel, upTo(520, f.sw)), boxField("VLAN (blank for none)", f.vlan)),
 		f.moreNets, f.netSource, f.netWarn,
-		fvTwo(cardField("Network adapters", f.adapters), ui.VBox(0, ui.Spacer(), f.cluster)),
+		fvTwo(boxField("Network adapters", f.adapters), ui.VBox(0, ui.Spacer(), f.cluster)),
 		f.sizeWarn, f.sourceOff, f.startVM, f.tick, btnRow, f.why)
 	f.form.Hidden = true
 	f.status = formHelp("")
@@ -214,15 +218,29 @@ func (f *CopiesFailover) build() {
 	}
 	f.next.Hidden = true
 
-	card := hbCard(hbHead("Start a VM from the copies"),
-		formHelp("A test failover starts a VM on new differencing disks whose parents are the copies, so nothing the test VM writes reaches the copies. Replication pauses for those copies while the test runs (the source keeps running) and catches up by itself when you end the test. Leave the network not connected, or choose an isolated switch, so the test VM never meets the real server on the network. Use production after the job's cutover: the VM runs from the copies themselves and they stay held."),
+	quietTick(f.tpm, f.cluster, f.sourceOff, f.startVM)
+	card := mgCard("Start a VM from the copies",
+		richHelp("A **test failover** starts a VM on new differencing disks whose parents are the copies, so nothing the test VM writes reaches the copies. Replication pauses for those copies while the test runs (the source keeps running) and catches up by itself when you end the test. Leave the network not connected, or choose an isolated switch, so the test VM never meets the real server on the network. Use **production** after the job's cutover: the VM runs from the copies themselves and they stay held."),
 		folderRow, f.copiesBox, f.form, f.status, f.running, f.next)
 	f.bh = newBootHere(f)
-	body := ui.VBox(14, bar, card, f.bh.card)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
-	sc := ui.NewScroll(body)
+	f.head = newVMToolHead(f.api, "failover", f.onUI, f.relayout)
+	f.head.OpenTool = func(tool string) {
+		if f.OpenTool != nil {
+			f.OpenTool(tool)
+		}
+	}
+	// The page has no Moving to here: the copies are this host's own.
+	f.head.Target.Hidden = true
+	f.log = newVMToolLog(f.api, f.onUI, f.relayout, func() *ui.Ctx { return f.ctx })
+	f.log.OpenWhole = func() {
+		if f.Jobs != nil {
+			f.Jobs.openVMLog("")
+		}
+	}
+	sc := ui.NewScroll(ui.VBox(8, f.head.Message, f.head.Busy, bar, card, f.bh.card, f.log.Link))
 	sc.Grow = 1
 	tc := ui.NewToolCard("Start VMs from copies", f.openAbout, sc)
+	tc.SetFoot(f.log.Bar)
 	tc.Grow = 1
 	f.Children = []ui.Widget{tc}
 	f.Grow = 1
@@ -264,6 +282,7 @@ func (f *CopiesFailover) Start() {
 	stop := f.stop
 	f.load(true, false)
 	f.loadExtras()
+	f.loadHead()
 	f.bh.load()
 	go func() {
 		for {
@@ -297,6 +316,7 @@ func (f *CopiesFailover) tickPoll() {
 	if !f.busy && now.Sub(f.lastFv) >= 4*time.Second {
 		f.lastFv = now
 		f.load(f.st == nil || f.st.Switches == nil, f.st != nil)
+		f.loadHead()
 		f.loadRp()
 	}
 	f.bh.tick(now)
@@ -485,7 +505,42 @@ func (f *CopiesFailover) setTarget(id string) {
 	f.relayout()
 }
 
-func (f *CopiesFailover) prod() bool { return f.mode.Active == 1 }
+func (f *CopiesFailover) prod() bool { return f.prodMode.On }
+
+// pickMode is a click on one of the two ways to start.
+func (f *CopiesFailover) pickMode(prod bool) {
+	if prod == f.prod() {
+		return
+	}
+	f.testMode.On, f.prodMode.On = !prod, prod
+	f.modeChanged(prod)
+}
+
+// loadHead reads the state for the card's head: what holds the tool up,
+// and the log.
+func (f *CopiesFailover) loadHead() {
+	api := f.api
+	go func() {
+		var raw json.RawMessage
+		if discGet(api, "/api/state", &raw) != nil {
+			return
+		}
+		var st struct {
+			VMware struct {
+				Running         bool        `json:"running"`
+				Action          string      `json:"action"`
+				CancelRequested bool        `json:"cancelRequested"`
+				Logs            []VmLogLine `json:"logs"`
+			} `json:"vmware"`
+		}
+		_ = json.Unmarshal(raw, &st)
+		f.onUI(func() {
+			f.head.sync(raw, false)
+			f.log.sync(st.VMware.Running, st.VMware.Action, st.VMware.CancelRequested, st.VMware.Logs)
+			f.relayout()
+		})
+	}()
+}
 
 func (f *CopiesFailover) copies() []FvCopy {
 	if f.st == nil {
@@ -1031,14 +1086,12 @@ func (f *CopiesFailover) sync() {
 	f.sizeWarn.Base().Hidden = len(low) == 0
 	f.cluster.Hidden = !f.clustered || !f.prod()
 	blocks := f.jobBlocks(b)
-	f.mode.Off = map[int]bool{1: blocks}
+	f.prodMode.Disabled, f.prodMode.Tooltip = blocks, ""
 	if blocks {
 		if j, _ := f.jobOf(b); j != nil {
-			f.mode.OffTip = "Available once " + j.Spec.Name + " is cut over, finished by hand, or its server no longer answers"
+			f.prodMode.Tooltip = "Available once " + j.Spec.Name + " is cut over, finished by hand, or its server no longer answers"
 		}
-		if f.mode.Active == 1 {
-			f.mode.Active = 0
-		}
+		f.testMode.On, f.prodMode.On = true, false
 	}
 	needOff := f.prod() && f.needsSourceOff(b)
 	f.sourceOff.Hidden = !needOff
@@ -1126,6 +1179,7 @@ func (f *CopiesFailover) render() {
 			f.relayout()
 		})
 		cb.Wrap, cb.Disabled = true, why != ""
+		quietTick(cb)
 		kids = append(kids, cb)
 	}
 	if len(s.Copies) > 0 {

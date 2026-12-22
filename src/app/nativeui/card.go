@@ -11,6 +11,7 @@ type ToolCard struct {
 	title *Label
 	About *AboutToggle
 	body  *Box
+	foot  *Box
 	// ShortHead leaves the header out on a window 560 px tall or less (the
 	// page's @media (max-height:560px) .card-header rule).
 	ShortHead bool
@@ -66,7 +67,32 @@ func (k *ToolCard) Layout(x *Ctx, r Rect) {
 	if k.NoHead {
 		k.body.Gap = 6 * sp
 	}
-	k.body.Layout(x, Rect{in.X, in.Y + hh, in.W, in.H - hh})
+	fh := 0.0
+	if k.foot != nil && !k.foot.Hidden {
+		k.foot.Gap = 8 * sp
+		fh = math.Min(in.H-hh, MeasureOf(x, k.foot, Size{W: in.W, H: math.Inf(1)}).H)
+		k.foot.Layout(x, Rect{in.X, in.Bottom() - fh, in.W, fh})
+	}
+	k.body.Layout(x, Rect{in.X, in.Y + hh, in.W, in.H - hh - fh})
+}
+
+// SetFoot puts row under the body as the page's action bar
+// (.setup-action-bar): a tinted band across the card with 32 px buttons.
+func (k *ToolCard) SetFoot(row *Box) {
+	k.foot = row
+	row.Align = AlignCenter
+	row.StyleFn = func(x *Ctx) Style {
+		sp := x.Sp()
+		return Style{Background: x.Theme.Themed(Hex("#fbfcfe"), TwinFill), BorderW: 1, Border: x.Theme.Themed(Hex("#e3e8ef"), TwinFill),
+			BorderSides: Sides(true, false, false, false), Padding: Insets{Top: 1 + 12*sp, Right: 18 * sp, Bottom: 12 * sp, Left: 18 * sp}}
+	}
+	for _, c := range row.Children {
+		if b, ok := c.(*Button); ok {
+			b.Height = 32
+		}
+	}
+	ScaleText(row)
+	k.Children = []Widget{k.head, k.body, row}
 }
 
 func (k *ToolCard) Paint(x *Ctx, c Canvas) {
@@ -75,6 +101,9 @@ func (k *ToolCard) Paint(x *Ctx, c Canvas) {
 	c.FillRoundRect(k.Bounds, 8, fill)
 	c.PushClip(k.Bounds)
 	PaintChildren(x, c, &k.Node)
+	if h := k.head; !h.Hidden {
+		c.FillRect(Rect{h.Bounds.X, h.Bounds.Bottom() - 1, h.Bounds.W, 1}, t.LineToken)
+	}
 	c.PopClip()
 	c.StrokeRoundRect(k.Bounds, 8, 1, t.LineToken)
 }

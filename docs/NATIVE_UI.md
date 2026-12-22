@@ -114,6 +114,8 @@ These are page layout faults at 1366x768; the native window does not copy them.
 - Jobs, plan VM details (mpVmBody in a Jobs row): usable copy badge opening Recovery points, Copy method, Settings fact, Settings of this VM window (screens/ovdialog.go, POST /api/plans overrides), Plan settings, Take out of the plan, Retry, History… on every row but a plain VM, Open in Roll back (RollbackView.Open) and Open in Discovery (VmPlatforms.OpenVMNamed, waits for the inventory).
 - Opening the native window: set `SIMM_NATIVE_WINDOW=1`; pick Build & Move, then Jobs in the left bar.
 
+- **Shared looks of the form tools** (`screens/pagekit.go`, `screens/vmtoolhead.go`, `card.go`, `scale.go`, `wizard.go`): a tool's text follows the page's `max(10.5px, N*var(--fz))` (`ui.ScaleText`, applied to every ToolCard); `ToolCard.SetFoot` is .setup-action-bar; `logRow` is a tool's log button, `foldLink` and `foldRow` are folds that open drawers (rule 330), `runsOn` is .vm-runs-on, `boxField` stops an input at 520 px, `mgCard` is .migrate-card. `vmToolHead` is what #tabVmware shows above Prepare and fix up, Receive and send disks, Start VMs from copies and Compare before and after: Moving to (saved into the open inventory's plan, read again first), the last message, and the busy notice with the button that opens the tool in the way. Lists have the page's right-click menus and details panes with Hide details and Dock right. Test: `vmtoolhead_test.go`.
+
 ### Server 2025, 2026-12-21 (commit 269988c)
 
 - Drawer animation 11 frames per opening, 18 ms typical and 32 ms worst gap (was 8 frames, 27/39 ms); full repaint 8 ms for the page alone and 17 ms with a drawer (was 15 and 26 ms) after rectangle fills stopped using GDI+ antialiasing. Tab fade 16/24 ms.

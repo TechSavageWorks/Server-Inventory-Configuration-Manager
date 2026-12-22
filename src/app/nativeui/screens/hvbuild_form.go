@@ -226,7 +226,7 @@ func hbGrid(ws ...ui.Widget) ui.Widget {
 func hbCard(head ui.Widget, kids ...ui.Widget) *ui.Box {
 	b := ui.VBox(8, append([]ui.Widget{head}, kids...)...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 8, Padding: ui.Uniform(12)}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#fbfcfe"), ui.TwinFill), BorderW: 1, Border: x.Theme.Themed(ui.Hex("#e3e8f0"), ui.TwinFill), Radius: 9, Padding: ui.Uniform(1 + 14*x.Sp())}
 	}
 	return b
 }

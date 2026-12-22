@@ -662,15 +662,21 @@ type ViewPills struct {
 	Items    [][2]string // key, label
 	Selected string
 	OnPick   func(key string)
-	hover    int
-	rects    []ui.Rect
+	// Bar is .srv-switch: a light bar across the page whose open view is a
+	// raised white tab.
+	Bar   bool
+	hover int
+	rects []ui.Rect
 }
 
 func (v *ViewPills) font(x *ui.Ctx) ui.Font {
 	return x.Theme.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightSemibold)
 }
 
-func (v *ViewPills) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+func (v *ViewPills) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if v.Bar {
+		return ui.Size{W: avail.W, H: 32*x.Fz() + 12}
+	}
 	f, w := v.font(x), 0.0
 	for i, it := range v.Items {
 		if i > 0 {
@@ -685,6 +691,15 @@ func (v *ViewPills) Layout(x *ui.Ctx, r ui.Rect) {
 	v.Bounds = r
 	f, px := v.font(x), r.X
 	v.rects = v.rects[:0]
+	if v.Bar {
+		px += 6
+		for _, it := range v.Items {
+			w := 2 + 2*11*x.Sp() + x.Measure(f, it[1]).W
+			v.rects = append(v.rects, ui.Rect{X: px, Y: r.Y + 6, W: w, H: r.H - 12})
+			px += w + 6
+		}
+		return
+	}
 	for _, it := range v.Items {
 		w := x.Measure(f, it[1]).W + 28
 		v.rects = append(v.rects, ui.Rect{X: px, Y: r.Y, W: w, H: r.H})
@@ -694,6 +709,27 @@ func (v *ViewPills) Layout(x *ui.Ctx, r ui.Rect) {
 
 func (v *ViewPills) Paint(x *ui.Ctx, c ui.Canvas) {
 	t, f := x.Theme, v.font(x)
+	if v.Bar {
+		line := t.Themed(ui.Hex("#e4e8ef"), ui.TwinFill)
+		c.FillRoundRect(v.Bounds, 8, t.Themed(ui.Hex("#f8f9fb"), ui.TwinFill))
+		c.StrokeRoundRect(v.Bounds, 8, 1, line)
+		for i, rc := range v.rects {
+			ink := ui.Hex("#52647c")
+			if v.Items[i][0] == v.Selected {
+				ink = ui.Hex("#101828")
+				c.FillRoundRect(rc, 6, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
+				c.StrokeRoundRect(rc, 6, 1, line)
+			} else {
+				f.Weight = ui.WeightMedium
+				if x.Hovered(v) && v.hover == i {
+					ink = ui.Hex("#101828")
+				}
+			}
+			ui.TextCentered(c, f, t.Themed(ink, ui.TwinText), rc.X+1+11*x.Sp(), rc, v.Items[i][1])
+			f.Weight = ui.WeightSemibold
+		}
+		return
+	}
 	for i, rc := range v.rects {
 		on := v.Items[i][0] == v.Selected
 		fill, line, ink := ui.Hex("#ffffff"), ui.Hex("#cfd8e4"), ui.Hex("#334156")
