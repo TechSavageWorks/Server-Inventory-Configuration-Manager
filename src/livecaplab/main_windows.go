@@ -346,6 +346,9 @@ func run(volume string, writes int, vss bool) (r result) {
 			}
 		case livecap.RecordOverflow:
 			r.Overflows++
+			// Dropped records are carried by the bitmap, not the journal, so
+			// the order and replay checks cannot hold: count the run as degraded.
+			r.Degraded = true
 		case livecap.RecordMarker:
 			if rec.Offset == livecap.MarkerApp && rec.VolumeID == vi.VolumeID {
 				r.AppMarkers++
