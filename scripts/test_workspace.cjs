@@ -334,6 +334,10 @@ async function fixture(browser,old=false){
   if(url.pathname.startsWith('/api/hvbuild/')){
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{},action='hvbuild/'+url.pathname.slice(13);vmwareCalls.push({action,method:req.method,body:data,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
+   if(action==='hvbuild/validationreport'){
+    if(url.searchParams.has('token')){send(403,{});return;}
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<p id="t5">Validation section</p>');return;
+   }
    if(vmwareReject[action]){send(400,{error:vmwareReject[action]});return;}
    const v=state.vmware,hb=v.hvBuild=v.hvBuild||{plan:null,revision:'',steps:[],results:{},saved:[],serial:0,here:'ADMIN01'};
    if(action==='hvbuild/suggest'){send(200,{ok:true,plan:JSON.parse(JSON.stringify(data.existing?(hvBuildJoinOverride||hvBuildJoinPlan):hvBuildFixture.plan))});return;}
@@ -660,11 +664,13 @@ async function fixture(browser,old=false){
   if(url.pathname.startsWith('/api/console/')){
    const action=url.pathname.slice(13);
    if(action==='stream'){
-    if(url.searchParams.get('token')!=='workspace-test'){send(403,{});return;}
+    if(req.method!=='GET'||req.headers['x-app-token']!=='workspace-test'||url.searchParams.has('token')){send(403,{});return;}
+    consoleCalls.push({action,method:req.method,token:req.headers['x-app-token'],path:url.search});
+    if(consoleOpt.rejectStream){send(410,{});return;}
     res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
     const ev=(name,data)=>res.write('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n');
     ev('size',{w:640,h:480});ev('tiles',[{x:0,y:0,png:solidPNG(64,64,[30,200,90])}]);ev('state',consoleStreams.view);
-    const entry={id:url.searchParams.get('id'),ev};consoleStreams.push(entry);req.on('close',()=>{const i=consoleStreams.indexOf(entry);if(i>=0)consoleStreams.splice(i,1);});return;
+    const entry={id:url.searchParams.get('id'),ev,write:part=>res.write(part),end:()=>res.end()};consoleStreams.push(entry);res.on('close',()=>{const i=consoleStreams.indexOf(entry);if(i>=0)consoleStreams.splice(i,1);});return;
    }
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};consoleCalls.push({action,body:data,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
@@ -844,7 +850,7 @@ async function fixture(browser,old=false){
    const openedPath=data.path||(data.target==='word'||data.target==='docx'?found.wordPath:data.target==='pdf'?found.pdfPath:data.target==='summary'?found.summaryPath:data.target==='folder'?found.folder:found.htmlPath)||found.folder;
    opens.push('report:'+found.id);send(200,{ok:true,mode:'external',openedPath,report:found});return;
   }
-  if(url.pathname==='/report/current'){res.writeHead(200,{'Content-Type':'text/html'});res.end('<!DOCTYPE html><html><head><title>Synthetic</title></head><body><div class="report-content"><section class="report-section active" id="s1"><p>alpha one</p><p>beta</p><p>alpha two</p><p>alpha three</p></section></div></body></html>');return;}
+  if(url.pathname==='/report/current'){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});res.end('<!DOCTYPE html><html><head><title>Synthetic</title></head><body><div class="report-content"><section class="report-section active" id="s1"><p>alpha one</p><p>beta</p><p>alpha two</p><p>alpha three</p></section></div></body></html>');return;}
   if(url.pathname==='/api/skip-acl-export'){let body='';for await(const chunk of req)body+=chunk;skipRequests.push(JSON.parse(body));state.aclExport.skipRequested=true;send(202,{ok:true});return;}
   const icon={'/app-icon.svg':'assets/icons/server-inventory.svg','/favicon.ico':'favicon.ico','/app-icon.png':'app-icon.png'}[url.pathname];
   if(icon){res.setHeader('Content-Type',icon.endsWith('.svg')?'image/svg+xml':'image/png');res.end(fs.readFileSync('src/app/'+icon));return;}
@@ -1429,11 +1435,11 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   Object.assign(f.state,{loadedReportAvailable:true,loadedReportSerial:1,loadedReportName:'SRV-DEMO-01',loadedReportPath:'Synthetic'});await f.page.waitForTimeout(1100);
   await f.page.locator('#tabButtonReport').click();await f.page.frameLocator('#reportFrame').locator('section').waitFor();
   const input=f.page.locator('#viewerSearchInput');await input.fill('alpha');await input.press('Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 1 of 3.');
-  await input.press('Enter');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 2 of 3.');
-  await input.press('Shift+Enter');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 1 of 3.');
-  await f.page.keyboard.press('F3');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 2 of 3.');
-  await input.fill('beta');await input.press('Enter');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 1 of 1.');
-  await input.press('Escape');assert.equal(await input.inputValue(),'');assert.equal(await f.page.frameLocator('#reportFrame').locator('mark').count(),0);
+  await input.press('Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 2 of 3.');
+  await input.press('Shift+Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 1 of 3.');
+  await f.page.keyboard.press('F3');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 2 of 3.');
+  await input.fill('beta');await input.press('Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 1 of 1.');
+  await input.press('Escape');assert.equal(await input.inputValue(),'');await f.page.frameLocator('#reportFrame').locator('mark').first().waitFor({state:'detached'});
  }finally{await f.close();}});
  await check('Accepted collection submits the selected scope once and keeps start/save locked',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#presetCore').click();await f.page.locator('#startButton').click();await f.page.waitForTimeout(1100);assert.equal(f.started.length,1);assert.equal(f.started[0].inventoryCategories.length,12);assert.equal(f.started[0].exportCategories.length,0);assert(await f.page.locator('#tabCollection').isVisible());assert(await f.page.locator('#startButton').isDisabled());assert(await f.page.locator('#saveChoicesButton').isDisabled());assert.deepEqual(f.dialogs,[]);
@@ -1698,6 +1704,36 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!await f.page.locator('#rlForget').isDisabled());await f.page.locator('#rlForget').click();await f.page.waitForTimeout(1100);assert.equal(f.serverMoveCalls[4].action,'forget');assert(await f.page.locator('#rlSummary').isHidden());
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Scheduled tasks require individual approval even with Select all',async()=>{
+  for(const withPrinter of [false,true]){
+   const f=await fixture(browser);try{
+    const task={id:'tasks',title:'Scheduled tasks',description:'Select each task separately.',impact:'high',available:true,items:[
+     {id:'tasks:fixture',title:'Fixture',detail:'Review fixture',available:true,defaultSelected:false}
+    ]};
+    const components=[task];if(withPrinter){components.push(restoreScanFixture().components.find(c=>c.id==='Printers'));}
+    f.setRestoreScan(()=>({components,sameComputer:true,sourceComputer:'SRV-DEMO-01',bundle:{present:true,usable:true,passphrase:'ok'}}));
+    f.state.restore.packages={lastCollection:latest,loadedReport:''};await goTool(f,'restore');
+    const all=f.page.locator('#restoreCatsAll'),none=f.page.locator('#restoreCatsNone'),other=f.page.locator('input[data-restore-cat="other"]');
+    const count=f.page.locator('[data-restore-cat-count="other"]'),item=f.page.locator('input[data-restore-item="tasks:fixture"]');
+    await f.page.waitForFunction(()=>!document.querySelector('#restoreUseLatest').disabled);
+    await all.click();await f.page.locator('#restoreUseLatest').click();await item.waitFor();
+    assert(!await item.isChecked(),'category defaults cannot approve tasks');
+    await none.click();await all.click();assert(!await item.isChecked(),'Select all cannot approve tasks');
+    assert.equal(await other.isDisabled(),!withPrinter);
+    assert.equal(await count.textContent(),withPrinter?'1 of 1 chosen':'None in this package');
+    await item.check();
+    if(withPrinter){
+     await other.uncheck();assert(await item.isChecked(),'clearing Other settings keeps individual approvals');
+     assert.equal(await count.textContent(),'0 of 1 chosen');
+     await other.check();assert(await item.isChecked(),'selecting Other settings keeps individual approvals');
+     assert.equal(await count.textContent(),'1 of 1 chosen');
+    }else{assert.equal(await count.textContent(),'None in this package');}
+    await none.click();assert(!await item.isChecked(),'Select none clears individual approvals');
+    assert.equal(await f.page.locator('#restoreSelectionSummary').textContent(),'No items selected.');
+    assert.equal(f.restoreCalls.start.length,0);
+   }finally{await f.close();}
+  }
+ });
  await check('Restore onto a new server: bundle passphrase, changes for this server and account passwords',async()=>{const f=await fixture(browser);try{
   // Fictional bundle: the old server used 10.0.0.5 and drive E:, which this server lacks.
   f.setRestoreScan(data=>{const ok=data.passphrase==='correct horse battery'||(data.passphrase===''&&f.restoreCalls.scan.some(x=>x.passphrase==='correct horse battery'));const ip=(data.changes&&data.changes.ip&&data.changes.ip['10.0.0.5'])||'192.0.2.9';
@@ -1705,13 +1741,17 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
     mappings:[{kind:'ip',from:'10.0.0.5',to:ip,suggested:'192.0.2.9',why:'The address on this server in the same network.',options:['*','192.0.2.9','192.0.2.10'],usedBy:['IIS site bindings']},{kind:'path',from:'E:',to:'D:',suggested:'D:',why:'E: does not exist here; D: is the largest data drive.',options:['C:','D:'],usedBy:['IIS site Shop','Share Finance']}],
     notMovable:[{role:'SQL Server',guidance:'Move databases with backup and restore or a SQL migration tool.'}],
     components:[...restoreScanFixture().components,{id:'accounts',title:'Local users and groups',description:'Local accounts of the old server.',impact:'normal',available:true,blockedReason:'',warnings:[],items:[{id:'accounts:user:svcweb',title:'svcweb',detail:'Local user',available:true,blockedReason:'',defaultSelected:true,needsSecret:'account:svcweb',secretLabel:'Password for FS-OLD-07\\svcweb',secretOptional:true}]},
-     {id:'tasks',title:'Scheduled tasks',description:'Task definitions.',impact:'normal',available:true,blockedReason:'',warnings:[],items:[{id:'tasks:nightly',title:'Nightly export',detail:'Runs as FS-OLD-07\\svcweb',available:true,blockedReason:'',defaultSelected:true,needsSecret:'account:svcweb',secretLabel:'Password for FS-OLD-07\\svcweb',secretOptional:false}]}]};});
+     {id:'tasks',title:'Scheduled tasks',description:'Task definitions.',impact:'high',available:ok,blockedReason:'',warnings:[],items:[{id:'tasks:nightly',title:'Nightly export',detail:'Runs as FS-OLD-07\\svcweb',available:ok,blockedReason:'',defaultSelected:false,needsSecret:'account:svcweb',secretLabel:'Password for FS-OLD-07\\svcweb',secretOptional:false}]}]};});
   f.state.restore.packages={lastCollection:latest,loadedReport:''};await goTool(f,'restore');await f.page.waitForFunction(()=>!document.querySelector('#restoreUseLatest').disabled);await f.page.locator('#restoreUseLatest').click();await f.page.waitForFunction(()=>document.querySelectorAll('.restore-component').length===7);
   assert(await f.page.locator('#restoreBundle').isVisible());assert(await f.page.locator('#restoreUnlockRow').isVisible());assert(/SQL Server: Move databases/.test(await f.page.locator('#restoreBundleNotes').textContent()));
   assert.equal(await f.page.locator('[data-restore-map="ip|10.0.0.5"]').inputValue(),'192.0.2.9');assert.equal(await f.page.locator('[data-restore-map="path|E:"]').inputValue(),'D:');
   await f.page.locator('#restorePassphrase').fill('wrong passphrase!!');await f.page.locator('#restoreUnlock').click();await f.page.waitForFunction(()=>/not right/.test(document.querySelector('#restoreBundleState').textContent));assert.equal(await f.page.locator('#restorePassphrase').inputValue(),'','the passphrase is cleared from the page');
   await f.page.locator('#restorePassphrase').fill('correct horse battery');await f.page.keyboard.press('Enter');await f.page.waitForFunction(()=>/Unlocked/.test(document.querySelector('#restoreBundleState').textContent));assert(!await f.page.locator('#restoreUnlockRow').isVisible());
-  await pick(f,'Printers');await pick(f,'tasks');assert.equal(await f.page.locator('[data-restore-secret]').count(),1,'one field per account');
+  await pick(f,'Printers');
+  assert(await f.page.locator('input[data-restore-component="tasks"]').isDisabled(),'bulk selection cannot approve a task');
+  const singleTask=f.page.locator('input[data-restore-item="tasks:nightly"]');
+  assert(await singleTask.isVisible()&&!await singleTask.isChecked(),'even one task needs review');
+  await singleTask.check();assert.equal(await f.page.locator('[data-restore-secret]').count(),1,'one field per account');
   await f.page.locator('[data-restore-map="ip|10.0.0.5"]').selectOption('192.0.2.10');await f.page.waitForFunction(()=>/Set by you/.test(document.querySelector('#restoreChanges').textContent));assert.equal(await f.page.locator('[data-restore-map="ip|10.0.0.5"]').inputValue(),'192.0.2.10');
   assert.deepEqual(f.restoreCalls.scan[f.restoreCalls.scan.length-1],{packagePath:latest,passphrase:'',changes:{ip:{'10.0.0.5':'192.0.2.10'},path:{}}});assert(/Set by you/.test(await f.page.locator('#restoreChanges').textContent()));
   assert(await f.page.locator('input[data-restore-component="tasks"]').isChecked(),'ticks survive a new check of the same package');
@@ -1723,6 +1763,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('Collection: Prepare this package for a new server sends the passphrase once and never saves it',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#exportPanel').evaluate(e=>e.open=true);
+  assert(/new protected bundle.*scheduled tasks.*same server/i.test(await f.page.locator('#cardBundle .option-desc').textContent()));
   assert(await f.page.locator('#bundlePassphrase').isDisabled(),'fields stay in place, turned off');const before=await f.page.locator('#startButton').boundingBox();
   await f.page.locator('#migrationBundle').check({force:true});const after=await f.page.locator('#startButton').boundingBox();assert.equal(before.y,after.y,'turning the bundle on moves nothing');
   assert(/at least 12/.test(await f.page.locator('#bundleWhy').textContent()));await f.page.locator('#startButton').click();assert.equal(f.started.length,0);
@@ -3021,6 +3062,45 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert(await f.page.locator('#vmReadPanels').isHidden());assert.equal(vmwareCalls(f,'switch').length,0);
   await layoutAt(f,'connection tabs with an Add tab');
  }finally{await f.close();}});
+ await check('VM console: authenticated stream handles split frames, reconnects and stops on close or rejection',async()=>{const f=await fixture(browser);try{
+  const requests=()=>f.consoleCalls.filter(c=>c.action==='stream');
+  const waitFor=async (predicate,why)=>{
+   for(let i=0;i<120&&!predicate();i++){await f.page.waitForTimeout(50);}
+   assert(predicate(),why);
+  };
+  await vmwareConnected(f);await openVm(f,'vm-app01');await viaTask(f,'#vmConsoleButton');
+  await waitFor(()=>f.consoleStreams.length===1,'console connected');
+  assert.deepEqual(requests(),[{action:'stream',method:'GET',token:'workspace-test',path:'?id=cn1'}]);
+  const first=f.consoleStreams[0];
+  // Force a CRLF split, a multi-line data block and a split UTF-8 code point.
+  first.write(': keep-alive\r');await f.page.waitForTimeout(40);
+  first.write(Buffer.concat([Buffer.from('\n\r\nevent: clip\r\ndata: {"text":\r\ndata: "caf'),Buffer.from([0xc3])]));
+  await f.page.waitForTimeout(40);first.write(Buffer.concat([Buffer.from([0xa9]),Buffer.from('"}\r\n\r\n')]));
+  await f.page.waitForFunction(()=>/new/.test(document.querySelector('#cnClipButton').textContent));
+  await f.page.locator('#cnClipButton').click();assert.equal(await f.page.locator('#cnSide .cn-clip').textContent(),'caf\u00e9');
+  first.end();
+  await waitFor(()=>requests().length===2&&f.consoleStreams.length===1,'a clean transport EOF reconnects');
+  assert.deepEqual(requests()[1],requests()[0],'reconnect stays authenticated without a URL credential');
+  const reopened=()=>f.page.locator('#cnOverlayBox button',{hasText:'Open again'}).click();
+  const overlay=()=>f.page.locator('#cnOverlayBox').textContent();
+  f.consoleStreams[0].write('event: state\ndata: '+ 'x'.repeat(1024*1024));
+  await waitFor(()=>!f.consoleStreams.length,'an oversized unfinished event aborts its request');
+  assert((await overlay()).includes('connection ended'));
+  f.consoleOpt.rejectStream=true;await reopened();
+  await waitFor(()=>requests().length===3,'the denied subscription arrived');
+  await f.page.waitForFunction(()=>document.querySelector('#cnOverlayBox').textContent.includes('connection ended'));
+  f.consoleOpt.rejectStream=false;await reopened();
+  await waitFor(()=>f.consoleStreams.length===1,'a fresh console can open after rejection');
+  f.consoleStreams[0].ev('state',{...f.consoleStreams.view,status:'closed',message:'Synthetic session ended.'});
+  await waitFor(()=>!f.consoleStreams.length,'a terminal state closes the stream');
+  assert((await overlay()).includes('Synthetic session ended.'));
+  await reopened();await waitFor(()=>f.consoleStreams.length===1,'new subscription started');
+  f.consoleStreams[0].end();await waitFor(()=>!f.consoleStreams.length,'disconnected before retry');
+  await f.page.locator('#cnTabs .cn-tab button[aria-label^="Close"]').click();
+  await f.page.waitForTimeout(3300);
+  assert.equal(requests().length,5,'closing cancels a scheduled reconnect');assert.equal(f.consoleStreams.length,0);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('VM console: opens from a VM page in the app\'s own window, sends keys, special keys, sticky modifiers, paste as typing and files, shows the VM clipboard, and asks to sign in when the session is missing',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await openVm(f,'vm-app01');
   f.consoleOpt.needSignIn='vmware';await viaTask(f,'#vmConsoleButton');
@@ -3293,6 +3373,17 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(await copyFolder.getAttribute('placeholder'),'D:\\Migration\\VMware-Copies\\APP01');
   await copyFolder.fill('E:\\Copies\\APP01');
   assert.equal(await copyFolder.inputValue(),'E:\\Copies\\APP01','the selected folder was entered');
+  const clickGuestAction=async (selector,action,expectedStatus)=>{
+   const [reply]=await Promise.all([
+    f.page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/vmware/guest-auto/'+action),
+    f.page.locator(selector).click()
+   ]);
+   assert.equal(reply.status(),expectedStatus);await reply.finished();
+  };
+  const waitForGuestRedraw=async (previous,selector)=>{
+   await f.page.waitForFunction(({previous,selector})=>!previous.isConnected&&!!document.querySelector(selector),{previous,selector},{timeout:10000});
+   await previous.dispose();
+  };
   const beforeGuestSignIn=await copyFolder.elementHandle();
   assert((await f.page.locator('#vmMove').textContent()).includes('No Hyper-V switch is named for VM-Servers'));
   assert(await f.page.locator('input[data-vm-move="quiesce"]').isChecked());
@@ -3309,13 +3400,20 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.waitForFunction(()=>document.querySelector('#vmGaPanel')&&document.querySelector('#vmGaPanel').textContent.includes('sign in to Windows in the new VMs as EXAMPLE\\admin'));
   assert.deepEqual(vmwareCalls(f,'guest-auto').map(c=>c.body),[{user:'EXAMPLE\\admin',password:'Synthetic-Guest-1'}]);
   assert.equal(await f.page.locator('#vmGaPassword').count(),0,'the password field is gone once the account is held');
-  // Forget, then type it once with Remember ticked: one Enter keeps it, remembered, with no second try.
-  await f.page.locator('#vmGaForget').click();await f.page.locator('#vmGaPassword').waitFor();
+  await waitForGuestRedraw(beforeGuestSignIn,'#vmGaForget');
+  // A poll can show the empty form before Forget finishes. In the other
+  // order, the poll replaces the fields first drawn by the POST callback.
+  // Wait for both before checking Remember and pressing Enter exactly once.
+  const beforeForget=await copyFolder.elementHandle();
+  await clickGuestAction('#vmGaForget','forget',200);
+  await waitForGuestRedraw(beforeForget,'#vmGaPassword');
+  await f.page.locator('#vmGaPassword').waitFor();
+  const beforeRemember=await copyFolder.elementHandle();
   await f.page.locator('#vmGaRemember').check();await f.page.locator('#vmGaPassword').fill('Synthetic-Guest-2');await f.page.locator('#vmGaPassword').press('Enter');
   await f.page.waitForFunction(()=>document.querySelector('#vmGaPanel').textContent.includes('kept encrypted for your Windows account'));
   assert.deepEqual(vmwareCalls(f,'guest-auto').at(-1).body,{user:'EXAMPLE\\admin',password:'Synthetic-Guest-2',remember:true});
-  await f.page.waitForFunction(field=>!field.isConnected,beforeGuestSignIn,{timeout:10000});
-  await beforeGuestSignIn.dispose();
+  await waitForGuestRedraw(beforeRemember,'#vmGaForget');
+  assert.equal(vmwareCalls(f,'guest-auto').length,2,'one Enter sends exactly one replacement sign-in');
   assert.equal(await copyFolder.inputValue(),'E:\\Copies\\APP01','the selected folder survives the guest sign-in redraw');
   await foldsClose(f);await viaTask(f,'#vmMoveCopy');assert(await f.page.locator('#migrateDialog').isVisible());
   const copyText=await f.page.locator('#migrateDialogText').textContent();assert(copyText.includes('changed block tracking')&&copyText.includes('E:\\Copies\\APP01'),copyText);
@@ -3377,7 +3475,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The steps fold away, closed by default, and say how many need a look.
   {const fold=f.page.locator('[data-vm-fixup="APP01"] details.vm-fixup-steps');assert.equal(await fold.evaluate(d=>d.open),false,'the steps start folded');
    assert.equal(await fold.locator('summary').textContent(),'3 steps · 1 to check');await fold.locator('summary').click();assert(await f.page.locator('[data-vm-fixup="APP01"] li.danger').isVisible());}
-  await foldsClose(f);await f.page.locator('[data-vm-fixup-run="APP01"]').click();
+  await foldsClose(f);await clickGuestAction('[data-vm-fixup-run="APP01"]','run',202);
   assert.deepEqual(vmwareCalls(f,'guest-auto/run').map(c=>c.body),[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:''}]);
   f.state.vmware.fixups=[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:'',via:'PowerShell Direct on this host',state:'done',message:'APP01 is fixed up: IP settings, adapters, disks, VMware Tools and activation are done.',started:'2026-11-26T06:00:00Z',finished:'2026-11-26T06:09:00Z',
     steps:[{step:'IP settings',status:'done',message:'Put back 192.0.2.10/24 with the recorded gateway and DNS servers. The gateway 192.0.2.1 answers.'},{step:'Activation',status:'skipped',message:'Windows is activated (KMS).'}]}];
@@ -3811,7 +3909,10 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert(await f.page.locator('[data-hb-apply="cluster"]').isDisabled(),'a real failure blocks the join');
   assert((await f.page.locator('[data-hb-apply="cluster"]').getAttribute('data-why')||'').includes('need fixing'));
   await row.locator('[data-hb-val-section="t5"]').click();await f.page.waitForFunction(()=>document.querySelector('#hbValDialog').open);
-  assert((await f.page.locator('#hbValFrame').getAttribute('src')).includes('/api/hvbuild/validationreport')&&(await f.page.locator('#hbValFrame').getAttribute('src')).endsWith('#t5'),'the row opens its section');
+  assert.equal(f.vmwareCalls.filter(c=>c.action==='hvbuild/validationreport'&&c.method==='GET').at(-1).token,'workspace-test','the report authenticates via header');
+  const frameURL=await f.page.locator('#hbValFrame').getAttribute('src');
+  assert(frameURL.startsWith('blob:')&&frameURL.endsWith('#t5'),'the row opens its sandboxed report section');
+  assert.equal(await f.page.locator('#hbValFrame').getAttribute('sandbox'),'');
   await f.page.locator('#hbValClose').click();
   // The processor Fix is a per-node step outside the step list: its preview opens its approval by itself.
   await row.locator('tr[data-hb-status="fail"] [data-hb-fix="cpumatch"]').click();
@@ -13764,6 +13865,46 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(await f.page.locator('#asFilterBar').isHidden(),'no filter line after Show all');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A live server job in a migration plan follows the plan\'s shared settings, and the plan form says which settings apply to it',async()=>{const f=await fixture(browser);try{
+  // Rule 371 (James 2026-12-22, "Build one shared set").
+  const page=f.page,size=107374182400,now=new Date().toISOString();
+  const shared=[{key:'syncMinutes',label:'Sync each VM every',live:true,why:'Each live server job in the plan starts a new round this often.'},{key:'throttle',label:'Bandwidth limits and business hours',live:true,why:'Same limits.'},{key:'keepMac',label:'Keep each adapter\'s MAC address',live:false,why:'A VM started from live server copies gets new MAC addresses for now.'},{key:'ejectMedia',label:'Eject CD/DVD',live:false,why:'Only for vSphere exports.'}];
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:now,paused:false,settings:{syncMinutes:10,concurrency:2,keepMac:true,startVms:true,throttle:{businessMbps:50,limitMbps:200,businessStart:8,businessEnd:18},waves:[]},throttle:'limited',summary:{total:1,waiting:1,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:[{id:'a',name:'APP01',state:'waiting',wave:1}]}];
+  f.plans.shared=shared;f.plans.liveJobs={p1:['FS01']};
+  const spec={id:'j1',name:'FS01',intervalMinutes:10,throttle:{businessMbps:50,limitMbps:200,businessStart:8,businessEnd:18},receiver:{address:'192.0.2.50:44380',thumbprint:'a'.repeat(64)},disks:[{source:'0',target:'disk-0',serial:'s0',size}]};
+  Object.assign(f.repl,{serial:1,diskList:[{id:'0',system:true,serial:'s0',size}],bootDisks:[{name:'disk-0',size}],
+   agents:[{id:'ag1',name:'FS01',address:'fs01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
+  f.servers.rows=[{key:'job:ag1|j1',kind:'job',method:'Agent replication',name:'FS01',agent:'ag1',job:'j1',state:'insync',stateText:'In sync',percent:-1,lagSeconds:-1,actions:[],group:'p1',groupName:'Wave 1'}];
+  f.servers.summary={total:1,states:{insync:1},scheduled:0,methods:{},plans:[{id:'p1',name:'Wave 1',count:1}]};
+  await goTool(f,'replicate');await page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await viaTask(f,'#rpEdit');await page.waitForSelector('[data-rp-disk="0"]');
+  await page.waitForFunction(()=>!document.querySelector('#rpFromPlan').classList.contains('hidden'));
+  assert(/plan Wave 1/.test(await page.locator('#rpFromPlan').innerText()),'the editor names the plan the settings come from');
+  assert.equal(await page.locator('#rpInterval').inputValue(),'10','the plan\'s 10 minutes shows, though the job list had no such choice');
+  for(const id of ['rpInterval','rpLimit','rpBusinessLimit','rpBusinessStart','rpBusinessEnd']){assert(await page.locator('#'+id).isDisabled(),id+' is set by the plan');}
+  assert.equal(await page.locator('#rpBusinessLimit').inputValue(),'50');
+  assert(!await page.locator('#rpCompress').isDisabled(),'the job\'s own settings stay its own');
+  await page.locator('#rpJobSave').click();
+  for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save');i++){await page.waitForTimeout(100);}
+  const body=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop().body;
+  assert.equal(body.spec.intervalMinutes,10,'a save by hand sends the plan\'s interval, so it never fights the plan');
+  assert.equal(body.spec.throttle.businessMbps,50);
+  // The plan form: the job is named and settings that do not reach it say so.
+  await goTool(f,'servers');await page.locator('#asToolbar [data-sd-drawer="plans"]').click();await page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  await page.locator('#mpEdit').click();
+  await page.waitForSelector('#mpNew:not(.hidden)');
+  assert(/1 live server job in this plan \(FS01\)/.test(await page.locator('#mpSharedNote').innerText()),await page.locator('#mpSharedNote').innerText());
+  const tags=await page.$$eval('#mpNew .ms-tag',ts=>ts.map(t=>[t.closest('label').querySelector('input,select').id,t.textContent]));
+  assert.deepEqual(tags,[['mpSync','Also live servers'],['mpBizMbps','Also live servers']],'only the settings live jobs follow are marked');
+  const syncLabel=await page.locator('#mpSync').evaluate(s=>{const l=s.closest('label'),t=l.querySelector('.ms-tag').getBoundingClientRect(),i=s.getBoundingClientRect();return t.bottom<=i.top+1;});
+  assert(syncLabel,'the mark sits on the label line, above the field, so nothing moves');
+  await page.locator('#mpSharedNote .ms-which > summary').click();
+  const why=await page.locator('#mpSharedNote .ms-which tbody').innerText();
+  assert(/Keep each adapter's MAC address\s+VMs only\s+A VM started from live server copies gets new MAC addresses/.test(why),why);
+  // Close the list again.
+  await page.locator('#mpNew .ms-which > summary').click();
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Plan settings explains itself: purpose, progress, setting cards and grouped actions in a drawer sized to them',async()=>{const f=await fixture(browser);try{
   // Rule 364 (James 2026-12-21: "not much information on such a big slide out"). No VM list (rule 316).
   const now=new Date().toISOString();
@@ -13937,6 +14078,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    p.on('request',req=>{
     const url=new URL(req.url());
     if(url.origin!=='http://127.0.0.1:31234'){errors.push(req.url());}
+    if(url.searchParams.has('token')){errors.push('unexpected URL credential');}
     if(url.pathname.startsWith('/api/')){
      paths.push(url.pathname);
      if(req.headers()['x-app-token']!==token){errors.push('missing application token');}
@@ -13951,7 +14093,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    });
    const calls=await driveFixture({page:p},{standalone:true});
    await p.emulateMedia({reducedMotion:'reduce'});
-   await p.goto('http://127.0.0.1:31234/?token='+token);
+   await p.goto('http://127.0.0.1:31234/?profile='+'d'.repeat(48));
    await p.waitForSelector('#growLayout:not(.hidden)',{timeout:5000});
    assert.equal(await p.title(),'Drive Extender');
    assert(await p.locator('.grow-mark img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));

@@ -114,6 +114,10 @@ function Assert-Native {
 
 $script:Package = $null
 $script:Manifest = @{}
+$script:ManifestLengths = @{}
+$script:ManifestDigest = ''
+$script:BundleDigest = ''
+$script:TaskBytesRemaining = 64MB
 $script:ManifestMessage = ''
 $script:ManifestPresent = $false
 $script:HashCache = @{}
@@ -128,6 +132,42 @@ $script:Passphrase = ''
 $script:Passwords = @{}
 $script:Mappings = @{ ip = @{}; path = @{} }
 
+function Get-SnapshotDigest {
+    param([byte[]]$Bytes)
+    $hash = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($hash.ComputeHash($Bytes))).Replace('-', '') }
+    finally { $hash.Dispose() }
+}
+
+function Read-PackageSnapshot {
+    # One file open, no write sharing, and a bounded in-memory snapshot.
+    # Hashing, decoding, reviewing and registering all use these same bytes.
+    param([string]$Path, [long]$Limit)
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        $size = $stream.Length
+        if ($size -le 0 -or $size -gt $Limit) { throw 'The package file is empty or too large. Make a new inventory package.' }
+        $data = New-Object byte[] $size
+        $offset = 0
+        while ($offset -lt $size) {
+            $read = $stream.Read($data, $offset, ($size - $offset))
+            if ($read -le 0) { throw 'The package file changed while it was being read. Make a new inventory package.' }
+            $offset += $read
+        }
+        if ($stream.ReadByte() -ne -1) { throw 'The package file grew while it was being read. Make a new inventory package.' }
+        return ,$data
+    }
+    finally { $stream.Dispose() }
+}
+
+function Convert-PackageText {
+    param([byte[]]$Bytes)
+    $stream = New-Object IO.MemoryStream -ArgumentList (,$Bytes)
+    $reader = New-Object IO.StreamReader -ArgumentList $stream, ([Text.Encoding]::UTF8), $true
+    try { return $reader.ReadToEnd() }
+    finally { $reader.Dispose(); $stream.Dispose() }
+}
+
 function Initialize-Package {
     param([string]$Path)
     $resolved = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
@@ -139,8 +179,15 @@ function Initialize-Package {
     $manifestPath = Join-Path $resolved 'SHA256-Manifest.csv'
     if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
         $script:ManifestPresent = $true
-        foreach ($row in @(Import-Csv -LiteralPath $manifestPath)) {
-            if ($row.RelativePath -and $row.SHA256) { $script:Manifest[([string]$row.RelativePath).ToLowerInvariant()] = ([string]$row.SHA256).ToUpperInvariant() }
+        $snapshot = Read-PackageSnapshot $manifestPath 64MB
+        $script:ManifestDigest = Get-SnapshotDigest $snapshot
+        foreach ($row in @((Convert-PackageText $snapshot) | ConvertFrom-Csv)) {
+            if ($row.RelativePath -and $row.SHA256) {
+                $key = ([string]$row.RelativePath).ToLowerInvariant()
+                if ($script:Manifest.ContainsKey($key)) { throw 'The package lists the same file twice. Make a new inventory package.' }
+                $script:Manifest[$key] = ([string]$row.SHA256).ToUpperInvariant()
+                $script:ManifestLengths[$key] = [string]$row.LengthBytes
+            }
         }
         $script:ManifestMessage = ('Package files are checked against SHA256-Manifest.csv ({0} files listed) before they are used.' -f $script:Manifest.Count)
     }
@@ -339,7 +386,12 @@ function Initialize-Bundle {
     $settings = Join-Path $folder 'Bundle.json'
     $reason = Test-PackageFile -FullPath $settings
     if ($reason) { $script:BundleMessage = 'The migration bundle cannot be used: ' + $reason; return }
-    try { $script:Bundle = Get-Content -LiteralPath $settings -Raw -Encoding UTF8 | ConvertFrom-Json }
+    try {
+        $snapshot = Read-PackageSnapshot $settings 64MB
+        $script:BundleDigest = Get-SnapshotDigest $snapshot
+        if ($script:BundleDigest -ne $script:HashCache[(Get-RelativePackagePath $settings)]) { throw 'The bundle settings changed while being read.' }
+        $script:Bundle = Convert-PackageText $snapshot | ConvertFrom-Json
+    }
     catch { $script:BundleMessage = 'The migration bundle settings could not be read: ' + $_.Exception.Message; return }
     $script:BundleMessage = ('The package has a migration bundle from {0}, made {1}.' -f [string]$script:Bundle.source.computer, [string]$script:Bundle.createdAt)
 }
@@ -820,21 +872,81 @@ function Get-AccountSecretKey {
     return ('account:' + $Account.ToLowerInvariant())
 }
 
+function Get-TaskTrustIssue {
+    if (-not $script:ManifestDigest -or -not $script:BundleDigest -or $script:PassphraseState -ne 'ok') {
+        return 'Scheduled tasks need a protected package. Choose Prepare this package for a new server during collection, then unlock it with the passphrase you set yourself.'
+    }
+    if (-not $script:Bundle.source.computer -or $script:Secrets.taskManifestSha256 -ne $script:ManifestDigest -or $script:Secrets.taskBundleSha256 -ne $script:BundleDigest) {
+        return 'This package does not authenticate its scheduled tasks. Collect a new protected package on the original server.'
+    }
+    if ($script:Package -notmatch '^[A-Za-z]:\\' -or (New-Object IO.DriveInfo -ArgumentList ([IO.Path]::GetPathRoot($script:Package))).DriveType -eq [IO.DriveType]::Network) {
+        return 'Copy the package to a local disk before restoring scheduled tasks.'
+    }
+    return ''
+}
+
+function Assert-TaskPath {
+    param([string]$Path)
+    $current = [IO.Path]::GetFullPath($Path)
+    while ($current) {
+        if (([IO.File]::GetAttributes($current) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw 'Copy the package into a local folder without links or junctions before restoring scheduled tasks.'
+        }
+        $current = [IO.Path]::GetDirectoryName($current)
+    }
+}
+
+function Read-VerifiedTask {
+    param([string]$Path)
+    $relative = Get-RelativePackagePath $Path
+    if (-not $relative -or -not $script:Manifest.ContainsKey($relative)) { throw 'This scheduled task is missing from the protected manifest.' }
+    Assert-TaskPath $Path
+    $bytes = Read-PackageSnapshot $Path ([Math]::Min([long]4MB, [long]$script:TaskBytesRemaining))
+    $script:TaskBytesRemaining -= $bytes.Length
+    $digest = Get-SnapshotDigest $bytes
+    if ($digest -ne $script:Manifest[$relative] -or [string]$bytes.Length -ne $script:ManifestLengths[$relative]) {
+        throw 'This scheduled task does not match its protected length and SHA-256. Collect a new protected package.'
+    }
+    $text = Convert-PackageText $bytes
+    $settings = New-Object System.Xml.XmlReaderSettings
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $inputText = New-Object System.IO.StringReader -ArgumentList $text
+    $reader = [System.Xml.XmlReader]::Create($inputText, $settings)
+    try {
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.XmlResolver = $null
+        $doc.Load($reader)
+    }
+    finally { $reader.Dispose(); $inputText.Dispose() }
+    return @{ text = $text; document = $doc; digest = $digest }
+}
+
 function Get-TasksComponent {
     $folder = Get-PackageFile '05-Software-Services-Tasks\Scheduled-Task-XML-Custom'
+    $trustIssue = Get-TaskTrustIssue
+    if ($trustIssue) {
+        return New-RestoreComponent -Id 'tasks' -Title 'Scheduled tasks' -Description 'Only tasks in an authenticated migration bundle can be registered.' -Impact 'high' -Warnings @() -Items @() -BlockedReason $trustIssue
+    }
     $files = @()
-    if (Test-Path -LiteralPath $folder) { $files = @(Get-ChildItem -LiteralPath $folder -Filter '*.xml' -File -ErrorAction SilentlyContinue | Sort-Object Name) }
+    if (Test-Path -LiteralPath $folder) { Assert-TaskPath $folder; $files = @(Get-ChildItem -LiteralPath $folder -Filter '*.xml' -File -ErrorAction SilentlyContinue | Sort-Object Name) }
     $canRegister = Test-CommandAvailable 'Register-ScheduledTask' 'ScheduledTasks'
     $items = @()
     foreach ($file in $files) {
-        $blocked = Test-PackageFile -FullPath $file.FullName
+        $blocked = ''; $verified = $null; $summary = ''
         $uri = ''; $user = ''; $secret = ''
         if (-not $blocked) {
             try {
-                [xml]$xml = Get-Content -LiteralPath $file.FullName -Raw
+                $verified = Read-VerifiedTask $file.FullName
+                $xml = $verified.document
                 $uri = [string]$xml.Task.RegistrationInfo.URI
                 $principal = $xml.Task.Principals.Principal
                 $user = Convert-AccountName -Name ([string]$principal.UserId)
+                $actions = @($xml.Task.Actions.ChildNodes | ForEach-Object {
+                    if ($_.LocalName -eq 'Exec') { ('{0} {1}' -f $_.Command, $_.Arguments).Trim() } else { $_.LocalName + ' ' + $_.InnerText }
+                })
+                $triggers = @($xml.Task.Triggers.ChildNodes | ForEach-Object { $_.LocalName + ' ' + [string]$_.StartBoundary })
+                $summary = ' | Runs ' + ($actions -join ', ') + ' | Account ' + $user + [string]$principal.GroupId + ' | Level ' + [string]$principal.RunLevel + ' | Triggers ' + ($triggers -join ', ')
                 # A stored password cannot be read back from Windows, so it is
                 # typed under Changes for this server.
                 if ([string]$principal.LogonType -eq 'Password') { $secret = Get-AccountSecretKey -Account $user }
@@ -845,13 +957,14 @@ function Get-TasksComponent {
         if (-not $blocked -and -not $canRegister) { $blocked = 'The ScheduledTasks module is not available on this server.' }
         $detail = $uri
         if ($user) { $detail = $uri + ' (runs as ' + $user + ')' }
+        $detail += $summary
         $label = ''
         if ($secret) { $label = 'Password for ' + $user }
-        $items += New-RestoreItem -Id ('tasks:' + $file.Name) -Title ($uri.Split('\')[-1]) -Detail $detail -BlockedReason $blocked -Data @{ file = $file.FullName; uri = $uri; user = $user; secret = $secret } -NeedsSecret $secret -SecretLabel $label
+        $items += New-RestoreItem -Id ('tasks:' + $file.Name + ':' + $script:ManifestDigest + ':' + $script:BundleDigest + ':' + [string]$verified.digest) -Title ($uri.Split('\')[-1]) -Detail $detail -BlockedReason $blocked -DefaultSelected $false -Data @{ xml = [string]$verified.text; uri = $uri; user = $user; secret = $secret } -NeedsSecret $secret -SecretLabel $label
     }
     $warnings = @('Each selected task is registered from its saved definition; an existing task with the same name is replaced.', 'Tasks that run with a stored password need that account''s password typed under Changes for this server.')
     if (-not $script:SameComputer) { $warnings += 'Restoring onto a different server: tasks that run as the old server''s local accounts run as the accounts of the same name here, and program paths must exist.' }
-    return New-RestoreComponent -Id 'tasks' -Title 'Scheduled tasks' -Description 'Custom scheduled tasks (Microsoft tasks are not included).' -Impact 'normal' -Warnings $warnings -Items $items
+    return New-RestoreComponent -Id 'tasks' -Title 'Scheduled tasks' -Description 'Review the account, action and schedule. Select each task separately.' -Impact 'high' -Warnings $warnings -Items $items
 }
 
 function Get-FeaturesComponent {
@@ -1669,7 +1782,9 @@ function Restore-Task {
     else {
         Write-Utf8File -Path (Join-Path $Rollback ($safeName + '.did-not-exist.txt')) -Text ($uri + " did not exist before the restore. Delete it to undo.`r`n")
     }
-    $xml = Get-Content -LiteralPath $Data.file -Raw
+    # Registration uses only the in-memory snapshot verified in this run.
+    $xml = [string]$Data.xml
+    if (-not $xml) { throw 'The verified scheduled task is unavailable. Check the package again.' }
     if (-not $script:SameComputer) {
         # The task runs as the account of the same name here.
         [xml]$document = $xml
@@ -1984,6 +2099,12 @@ try {
     Read-SecretInput
     Initialize-Bundle
     Open-BundleSecrets
+    if (-not (Get-TaskTrustIssue)) {
+        # Task account mapping must use the protected source identity even
+        # when someone has renamed the package folder.
+        $identity.sourceComputer = [string]$script:Bundle.source.computer
+        $script:SameComputer = $identity.sourceComputer -eq $script:ComputerName
+    }
     if ($Mode -eq 'Scan') {
         if (-not $ResultPath) { throw 'ResultPath is required for a scan.' }
         # A scan can carry the operator's Changes for this server, so paths it

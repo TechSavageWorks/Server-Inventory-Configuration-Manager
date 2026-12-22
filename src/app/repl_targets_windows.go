@@ -94,17 +94,18 @@ func (a *application) handleReplTargets(response http.ResponseWriter, request *h
 			Address    string `json:"address"`
 			Thumbprint string `json:"thumbprint"`
 			Code       string `json:"code"`
+			TargetKey  string `json:"targetKey"`
 			Name       string `json:"name"`
 		}
 		if !decodeVMwareRequest(response, request, &input) {
 			return
 		}
-		defer func() { input.Code = "" }()
+		defer func() { input.Code, input.TargetKey = "", "" }()
 		switch input.Action {
 		case "add":
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			rec, err := targets.Add(ctx, input.Address, input.Thumbprint, input.Code, input.Name, false)
+			rec, err := targets.Add(ctx, input.Address, input.Thumbprint, input.Code, strings.TrimSpace(input.TargetKey), input.Name, false)
 			if err != nil {
 				writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 				return

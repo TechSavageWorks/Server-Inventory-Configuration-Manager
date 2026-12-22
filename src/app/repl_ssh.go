@@ -255,6 +255,9 @@ func replSSHInstallAgent(ctx context.Context, target replSSHTarget, agent []byte
 			if err != nil {
 				return "", "", 0, replSSHSudoError(target, "pairing", out)
 			}
+			if !strings.Contains(out, "Replaced all previous keys.") {
+				return "", "", 0, errors.New("the agent did not confirm key replacement; update it before pairing again")
+			}
 			return replSSHAgentResult(target, out, port)
 		}
 	}
@@ -295,7 +298,7 @@ func replSSHSudoError(target replSSHTarget, what, out string) error {
 func replSSHAgentResult(target replSSHTarget, out string, port int) (string, string, int, error) {
 	keyMatch, thumbMatch := replSSHKeyLine.FindStringSubmatch(out), replSSHThumbLine.FindStringSubmatch(out)
 	if keyMatch == nil || thumbMatch == nil {
-		return "", "", 0, fmt.Errorf("the agent on %s did not report its key and thumbprint: %s", target.Host, out)
+		return "", "", 0, fmt.Errorf("the agent on %s did not report its key and thumbprint", target.Host)
 	}
 	if m := replSSHPortLine.FindStringSubmatch(out); m != nil {
 		if n, err := strconv.Atoi(m[1]); err == nil && n >= 1024 && n <= 65535 {

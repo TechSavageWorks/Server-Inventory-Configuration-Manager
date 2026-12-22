@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -289,7 +288,13 @@ func (a *application) cleanupStaleUpdateFiles() {
 			continue
 		}
 		dir := filepath.Join(a.update.downloadsDir, entry.Name())
+		folder, err := holdLocalFolder(dir)
+		if err != nil {
+			continue
+		}
 		_ = os.Remove(filepath.Join(dir, stableExecutableName+".download"))
+		_ = os.Remove(filepath.Join(dir, stableExecutableName+".download.exe"))
+		folder.Close()
 		_ = os.Remove(dir) // removes empty directories only
 	}
 	if info, err := os.Stat(a.update.readyPath); err == nil && !info.IsDir() {
@@ -858,13 +863,24 @@ func (a *application) beginUpdateDownload() error {
 }
 
 func (a *application) performUpdateDownload(manifest updateManifest) {
-	versionDir := filepath.Join(a.update.downloadsDir, manifest.Version)
-	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+	downloads, err := holdLocalFolder(a.update.downloadsDir)
+	if err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
-	downloadPath := filepath.Join(versionDir, stableExecutableName+".download")
-	defer func() { _ = os.Remove(downloadPath); _ = os.Remove(versionDir) }()
+	defer downloads.Close()
+	versionDir := filepath.Join(a.update.downloadsDir, manifest.Version)
+	if err := os.Mkdir(versionDir, 0o700); err != nil && !os.IsExist(err) {
+		a.finishUpdateDownloadError(err)
+		return
+	}
+	versionFolder, err := holdLocalFolder(versionDir)
+	if err != nil {
+		a.finishUpdateDownloadError(err)
+		return
+	}
+	defer func() { versionFolder.Close(); _ = os.Remove(versionDir) }()
+	downloadPath := filepath.Join(versionDir, stableExecutableName+".download.exe")
 	client := a.updateClient()
 	downloadClient := *client
 	downloadClient.Timeout = 5 * time.Minute
@@ -885,11 +901,12 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 		a.finishUpdateDownloadError(errors.New("update download exceeded the maximum allowed size"))
 		return
 	}
-	output, err := os.Create(downloadPath)
+	output, err := createUpdateFile(downloadPath, false)
 	if err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
+	defer os.Remove(downloadPath)
 	hasher := sha256.New()
 	var written int64
 	buffer := make([]byte, 128*1024)
@@ -946,12 +963,21 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 		a.finishUpdateDownloadError(errors.New("downloaded SHA-256 did not match the trusted manifest"))
 		return
 	}
-	if err := validateDownloadedExecutable(downloadPath, manifest.Version); err != nil {
+	source, err := lockUpdateFile(downloadPath, manifest.Version, manifest.Asset.SHA256, manifest.Asset.Size)
+	if err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
-	_ = os.Remove(a.update.readyPath)
-	if err := copyFile(downloadPath, a.update.readyPath); err != nil {
+	defer source.Close()
+	if isAdministrator() {
+		ready, err := protectUpdateReady(a.update.readyDir)
+		if err != nil {
+			a.finishUpdateDownloadError(err)
+			return
+		}
+		defer ready.Close()
+	}
+	if err := writeUpdateCopy(source, a.update.readyPath, false); err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
@@ -991,21 +1017,15 @@ func (a *application) finishUpdateDownloadError(err error) {
 }
 
 func verifyUpdateFile(path string, manifest updateManifest) error {
-	info, err := os.Stat(path)
+	if len(manifest.Asset.SHA256) != 64 || manifest.Asset.Size <= 0 {
+		return errors.New("missing update checksum or size")
+	}
+	image, err := lockUpdateFile(path, manifest.Version, manifest.Asset.SHA256, manifest.Asset.Size)
 	if err != nil {
 		return err
 	}
-	if info.Size() != manifest.Asset.Size {
-		return errors.New("update size does not match the manifest")
-	}
-	hash, err := fileSHA256(path)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(hash, manifest.Asset.SHA256) {
-		return errors.New("update SHA-256 does not match the trusted manifest")
-	}
-	return validateDownloadedExecutable(path, manifest.Version)
+	image.Close()
+	return nil
 }
 
 func fileSHA256(path string) (string, error) {
@@ -1163,27 +1183,32 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 	if manifest == nil || validateManifest(manifest) != nil || readyVersion == "" || readyVersion != manifest.Version {
 		return errors.New("no verified update is ready to install")
 	}
-	if existingFile(readyPath) == "" {
-		return errors.New("the verified update file is missing")
+	if !strings.EqualFold(readyHash, manifest.Asset.SHA256) {
+		return errors.New("the update offer changed after download")
 	}
-	if err := validateDownloadedExecutable(readyPath, readyVersion); err != nil {
-		return err
-	}
-	actual, err := fileSHA256(readyPath)
+	readyDir, err := protectUpdateReady(filepath.Dir(readyPath))
 	if err != nil {
 		return err
 	}
-	if !strings.EqualFold(actual, readyHash) {
-		return errors.New("the ready update hash changed after verification")
-	}
-	if err := verifyUpdateFile(readyPath, *manifest); err != nil {
+	defer readyDir.Close()
+	candidate, err := lockUpdateFile(readyPath, readyVersion, readyHash, manifest.Asset.Size)
+	if err != nil {
 		return err
 	}
+	defer candidate.Close()
 	currentPath, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	currentPath, _ = filepath.Abs(currentPath)
+	currentPath, err = filepath.Abs(currentPath)
+	if err != nil {
+		return err
+	}
+	original, err := lockUpdateFile(currentPath, appVersion, "", 0)
+	if err != nil {
+		return fmt.Errorf("verify the installed application for rollback: %w", err)
+	}
+	defer original.Close()
 	token, err := randomToken(16)
 	if err != nil {
 		return err
@@ -1195,16 +1220,16 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 		"--expected-version", readyVersion,
 		"--expected-sha256", strings.ToLower(readyHash),
 		"--old-version", appVersion,
+		"--old-sha256", original.hash,
 		"--health-marker", healthPath,
 		"--health-token", token,
 		"--rollback", rollbackPath,
 		"--rollback-meta", rollbackMeta,
 		"--log", logPath,
 	}
-	command := exec.Command(readyPath, args...)
-	command.Dir = filepath.Dir(currentPath)
 	a.saveCurrentWindowGeometry()
-	if err := command.Start(); err != nil {
+	command, err := candidate.start(filepath.Dir(currentPath), args...)
+	if err != nil {
 		return fmt.Errorf("could not start the update installer: %w", err)
 	}
 	started = true
@@ -1283,34 +1308,25 @@ func atomicReplaceFile(source, target string) error {
 	return nil
 }
 
-func restoreRollbackExecutable(rollbackPath, target string) error {
-	if existingFile(rollbackPath) == "" {
-		return errors.New("no rollback executable is available")
+// Keep the expected rollback identity in this process. The metadata beside
+// the backup is for diagnostics only and cannot authorize an executable.
+func restoreRollbackExecutable(rollbackPath, target string, expected rollbackMetadata) error {
+	if len(expected.SHA256) != 64 || !strings.EqualFold(expected.OriginalPath, target) {
+		return errors.New("rollback identity is missing or does not match the target")
 	}
-	metadataPath := filepath.Join(filepath.Dir(rollbackPath), "previous.json")
-	var meta rollbackMetadata
-	data, err := os.ReadFile(metadataPath)
-	if err != nil || json.Unmarshal(data, &meta) != nil || len(meta.SHA256) != 64 {
-		return errors.New("rollback checksum metadata is missing or malformed")
+	backup, err := lockUpdateFile(rollbackPath, expected.Version, expected.SHA256, 0)
+	if err != nil {
+		return fmt.Errorf("verify the rollback executable: %w", err)
 	}
-	hash, err := fileSHA256(rollbackPath)
-	if err != nil || !strings.EqualFold(hash, meta.SHA256) {
-		return errors.New("rollback executable checksum mismatch")
-	}
+	defer backup.Close()
 	temp := updateTempName(target, "rollback", os.Getpid())
-	_ = os.Remove(temp)
-	if err := copyFile(rollbackPath, temp); err != nil {
-		_ = os.Remove(temp)
-		notifyShellReplaced(temp, target)
+	replacement, err := stageUpdateCopy(backup, temp, true)
+	if err != nil {
 		return err
 	}
-	if err := atomicReplaceFile(temp, target); err != nil {
-		_ = os.Remove(temp)
-		notifyShellReplaced(temp, target)
-		return err
-	}
-	notifyShellReplaced(temp, target)
-	return nil
+	defer notifyShellReplaced(temp, target)
+	defer replacement.close()
+	return replacement.replace(target)
 }
 
 func runUpdateHelper(args []string) int {
@@ -1326,13 +1342,14 @@ func runUpdateHelper(args []string) int {
 	expectedVersion := values["--expected-version"]
 	expectedHash := strings.ToLower(values["--expected-sha256"])
 	oldVersion := values["--old-version"]
+	oldHash := values["--old-sha256"]
 	healthMarkerPath := values["--health-marker"]
 	healthToken := values["--health-token"]
 	rollbackPath := values["--rollback"]
 	rollbackMetaPath := values["--rollback-meta"]
 	logPath := values["--log"]
 
-	if healthToken == "" || target == "" || expectedVersion == "" || expectedHash == "" || healthMarkerPath == "" || rollbackPath == "" || rollbackMetaPath == "" || logPath == "" {
+	if healthToken == "" || !filepath.IsAbs(target) || oldVersion == "" || expectedVersion == "" || len(expectedHash) != 64 || healthMarkerPath == "" || rollbackPath == "" || rollbackMetaPath == "" || logPath == "" {
 		return 2
 	}
 	stagedPath, err := os.Executable()
@@ -1356,6 +1373,12 @@ func runUpdateHelper(args []string) int {
 		helperLog(logPath, "Install result: %s (code %d)", status, code)
 		return code
 	}
+	// Refuse an unsigned helper before touching the old application or its UI.
+	staged, err := lockUpdateFile(stagedPath, expectedVersion, expectedHash, 0)
+	if err != nil {
+		return fail(5, oldVersion, err.Error(), "Staged update validation failed: %v", err)
+	}
+	defer staged.Close()
 	// The native progress window stays up until the new version's window
 	// is confirmed (or the old one is back), like Network Toolkit's updater.
 	progress := startUpdateProgressWindow(expectedVersion)
@@ -1388,113 +1411,86 @@ func runUpdateHelper(args []string) int {
 	// again: the person is never left with no application.
 	restartOriginal := true
 	defer func() {
-		if restartOriginal && parentPID > 0 && existingFile(target) != "" {
-			cmd := exec.Command(target)
-			cmd.Dir = filepath.Dir(target)
-			_ = cmd.Start()
+		if restartOriginal && parentPID > 0 && oldHash != "" {
+			if _, err := launchInstalledUpdate(target, oldVersion, oldHash); err != nil {
+				helperLog(logPath, "Could not verify or restart previous version: %v", err)
+			}
 		}
 	}()
 	if parentPID > 0 {
 		closeOrphanedApplicationBrowsers()
 	}
 	progress.Set("Checking the update...")
-	if err := validateDownloadedExecutable(stagedPath, expectedVersion); err != nil {
-		return fail(5, oldVersion, err.Error(), "Staged update validation failed: %v", err)
+	// Legacy helpers did not receive the old digest. Derive it only from
+	// an authenticated, version-matched application on the first read.
+	original, err := lockUpdateFile(target, oldVersion, oldHash, 0)
+	if err != nil {
+		return fail(10, oldVersion, err.Error(), "Could not verify the original for rollback: %v", err)
 	}
-	actualHash, err := fileSHA256(stagedPath)
-	if err != nil || !strings.EqualFold(actualHash, expectedHash) {
-		return fail(6, oldVersion, "", "Staged update hash validation failed. actual=%s err=%v", actualHash, err)
-	}
-	targetDir := filepath.Dir(target)
-	tempTarget := updateTempName(target, "update", os.Getpid())
-	_ = os.Remove(tempTarget)
-	// Whether the replace succeeds or fails, the transient file is gone when
-	// the helper ends: tell Explorer so no ghost icon of it stays behind.
-	defer func() {
-		_ = os.Remove(tempTarget)
-		notifyShellReplaced(tempTarget, target)
-	}()
-	sleep := func(d time.Duration) { time.Sleep(d) }
-	progress.Set("Installing the verified update...")
-	if tries, err := retryFileOperation(func() error { return copyFile(stagedPath, tempTarget) }, fileLockBudget, sleep); err != nil {
-		_ = os.Remove(tempTarget)
-		return fail(7, oldVersion, err.Error(), "Could not stage update on target filesystem after %d tries: %v", tries, err)
-	}
-	if err := validateDownloadedExecutable(tempTarget, expectedVersion); err != nil {
-		_ = os.Remove(tempTarget)
-		return fail(8, oldVersion, err.Error(), "Target-filesystem staging validation failed: %v", err)
-	}
-	copiedHash, hashErr := fileSHA256(tempTarget)
-	if hashErr != nil || !strings.EqualFold(copiedHash, expectedHash) {
-		_ = os.Remove(tempTarget)
-		return fail(8, oldVersion, "", "Target filesystem hash mismatch")
-	}
-	if err := os.MkdirAll(filepath.Dir(rollbackPath), 0o755); err != nil {
-		_ = os.Remove(tempTarget)
+	oldHash = original.hash
+	defer original.Close()
+	if err := os.MkdirAll(filepath.Dir(rollbackPath), 0700); err != nil {
 		return fail(9, oldVersion, err.Error(), "Could not create rollback directory: %v", err)
 	}
-	if existingFile(target) == "" {
-		_ = os.Remove(tempTarget)
-		return fail(10, oldVersion, "the installed executable is missing", "Original target is missing")
+	if err := writeUpdateCopy(original, rollbackPath, false); err != nil {
+		return fail(10, oldVersion, err.Error(), "Could not save the original for rollback: %v", err)
 	}
-	if existingFile(target) != "" {
-		oldHash, err := fileSHA256(target)
-		if err != nil {
-			return fail(10, oldVersion, err.Error(), "Could not read the installed executable for rollback: %v", err)
-		}
-		rollbackTemp := rollbackPath + ".tmp"
-		defer os.Remove(rollbackTemp)
-		if err := copyFile(target, rollbackTemp); err != nil {
-			_ = os.Remove(tempTarget)
-			return fail(10, oldVersion, err.Error(), "Could not create rollback copy: %v", err)
-		}
-		copiedHash, err := fileSHA256(rollbackTemp)
-		if err != nil || !strings.EqualFold(copiedHash, oldHash) {
-			_ = os.Remove(tempTarget)
-			return fail(10, oldVersion, "", "Rollback copy checksum mismatch")
-		}
-		if err := atomicReplaceFile(rollbackTemp, rollbackPath); err != nil {
-			_ = os.Remove(tempTarget)
-			return fail(10, oldVersion, err.Error(), "Could not commit rollback copy: %v", err)
-		}
-		meta := rollbackMetadata{Version: oldVersion, OriginalPath: target, CreatedAtUTC: time.Now().UTC().Format(time.RFC3339), SHA256: oldHash}
-		if data, err := json.MarshalIndent(meta, "", "  "); err == nil {
-			_ = os.WriteFile(rollbackMetaPath, data, 0o644)
-		}
+	meta := rollbackMetadata{Version: oldVersion, OriginalPath: target, CreatedAtUTC: time.Now().UTC().Format(time.RFC3339), SHA256: oldHash}
+	if err := saveRollbackMetadata(rollbackMetaPath, meta); err != nil {
+		return fail(10, oldVersion, err.Error(), "Could not record rollback metadata: %v", err)
 	}
+
+	tempTarget := updateTempName(target, "update", os.Getpid())
+	sleep := func(d time.Duration) { time.Sleep(d) }
+	progress.Set("Installing the verified update...")
+	var replacement *stagedUpdateFile
+	if tries, err := retryFileOperation(func() error {
+		var e error
+		replacement, e = stageUpdateCopy(staged, tempTarget, true)
+		return e
+	}, fileLockBudget, sleep); err != nil {
+		return fail(7, oldVersion, err.Error(), "Could not stage the verified update after %d tries: %v", tries, err)
+	}
+	defer func() {
+		if replacement != nil {
+			replacement.close()
+			notifyShellReplaced(tempTarget, target)
+		}
+	}()
+	original.Close() // Only now allow Windows to replace this target.
+
 	_ = os.Remove(healthMarkerPath)
 	// Endpoint protection can hold the old executable (or the new file it is
 	// scanning) open for a few seconds after the old copy exits.
-	if tries, err := retryFileOperation(func() error { return atomicReplaceFile(tempTarget, target) }, fileLockBudget, sleep); err != nil {
-		_ = os.Remove(tempTarget)
+	if tries, err := retryFileOperation(func() error { return replacement.replace(target) }, fileLockBudget, sleep); err != nil {
 		return fail(11, oldVersion, err.Error(), "Could not atomically replace application after %d tries: %v", tries, err)
 	} else if tries > 1 {
 		helperLog(logPath, "Replaced the application after %d tries (the file was briefly held open)", tries)
 	}
-	// Check what is now on disk, not what was copied: security software can
-	// restore or quarantine the file right after the replace.
-	if installedHash, err := fileSHA256(target); err != nil || !strings.EqualFold(installedHash, expectedHash) {
-		helperLog(logPath, "Installed file does not match the update. actual=%s err=%v", installedHash, err)
-		if restoreErr := restoreRollbackExecutable(rollbackPath, target); restoreErr != nil {
-			helperLog(logPath, "Rollback restore after mismatch failed: %v", restoreErr)
+	// Reacquire the installed file without write/delete sharing. Verify
+	// it again under that lock and hold it through process creation.
+	replacement.close()
+	replacement = nil
+	notifyShellReplaced(tempTarget, target)
+	progress.Set("Starting the updated app...")
+	installed, err := lockUpdateFile(target, expectedVersion, expectedHash, staged.size)
+	if err != nil {
+		helperLog(logPath, "Installed update verification failed: %v", err)
+		if restoreErr := restoreRollbackExecutable(rollbackPath, target, meta); restoreErr != nil {
 			return fail(13, oldVersion, restoreErr.Error(), "Installed file mismatch and rollback failed")
 		}
-		return fail(14, oldVersion, "", "Installed file mismatch; previous version restored")
+		return fail(14, oldVersion, err.Error(), "Installed file mismatch; previous version restored")
 	}
-	helperLog(logPath, "Installed file verified as %s (SHA-256 %s)", expectedVersion, expectedHash)
-	notifyShellReplaced(tempTarget, target)
-	launchArgs := []string{"--health-token", healthToken}
-
 	restartOriginal = false
-	progress.Set("Starting the updated app...")
-	launch := exec.Command(target, launchArgs...)
-	launch.Dir = targetDir
-	if err := launch.Start(); err != nil {
+	launch, err := installed.start(filepath.Dir(target), "--health-token", healthToken)
+	installed.Close()
+	if err != nil {
 		helperLog(logPath, "Could not relaunch updated application: %v", err)
-		if restoreErr := restoreRollbackExecutable(rollbackPath, target); restoreErr == nil {
-			_ = exec.Command(target).Start()
-		} else {
+		if restoreErr := restoreRollbackExecutable(rollbackPath, target, meta); restoreErr != nil {
 			return fail(13, oldVersion, restoreErr.Error(), "Rollback restore after launch failure also failed: %v", restoreErr)
+		}
+		if _, restoreErr := launchInstalledUpdate(target, oldVersion, oldHash); restoreErr != nil {
+			return fail(16, oldVersion, restoreErr.Error(), "Rollback relaunch failed: %v", restoreErr)
 		}
 		return fail(12, oldVersion, err.Error(), "Updated application could not start")
 	}
@@ -1537,12 +1533,11 @@ func runUpdateHelper(args []string) int {
 	progress.Set("The new version did not open in time. Putting the previous version back...")
 	terminateProcessTree(launch.Process.Pid)
 	time.Sleep(500 * time.Millisecond)
-	if _, err := retryFileOperation(func() error { return restoreRollbackExecutable(rollbackPath, target) }, fileLockBudget, sleep); err != nil {
+	if _, err := retryFileOperation(func() error { return restoreRollbackExecutable(rollbackPath, target, meta) }, fileLockBudget, sleep); err != nil {
 		return fail(13, oldVersion, err.Error(), "Rollback restore failed: %v", err)
 	}
-	rollbackLaunch := exec.Command(target)
-	rollbackLaunch.Dir = targetDir
-	if err := rollbackLaunch.Start(); err != nil {
+	rollbackLaunch, err := launchInstalledUpdate(target, oldVersion, oldHash)
+	if err != nil {
 		return fail(16, oldVersion, err.Error(), "Rollback relaunch failed: %v", err)
 	}
 	helperLog(logPath, "Previous version restored and relaunched. PID=%d", rollbackLaunch.Process.Pid)
