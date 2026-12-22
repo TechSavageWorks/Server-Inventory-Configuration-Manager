@@ -35,6 +35,7 @@ func emptyModern(title, text string, actions ...emptyAction) ui.Widget {
 	if len(bs) > 0 {
 		row := ui.HBox(8, bs...)
 		row.Wrap, row.RowGap, row.Justify = true, 8, ui.AlignCenter
+		row.Style.Padding.Top = 6
 		kids = append(kids, row)
 	}
 	card := ui.VBox(10, kids...)

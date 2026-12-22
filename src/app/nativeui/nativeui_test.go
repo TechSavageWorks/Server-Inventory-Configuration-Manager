@@ -535,3 +535,21 @@ func TestPassiveNoticeKeepsWindowShortcutsAndRespectsDialogs(t *testing.T) {
 		}
 	}
 }
+
+// A row that wraps still follows Justify on each line, as justify-content
+// does with flex-wrap.
+func TestWrapRowJustify(t *testing.T) {
+	for _, c := range []struct {
+		j    Align
+		x, y float64
+	}{{AlignStart, 0, 0}, {AlignCenter, 15, 40}, {AlignEnd, 30, 80}} {
+		kid := func() *Fixed { return &Fixed{Node: Node{FixedW: 40, FixedH: 10}} }
+		a, b, d := kid(), kid(), kid()
+		row := &Box{Node: Node{Children: []Widget{a, b, d}}, Axis: AxisRow, Gap: 10, Wrap: true, Justify: c.j}
+		u, _ := newTestUI(row)
+		row.Layout(&u.Ctx, Rect{W: 120, H: 60})
+		if a.Bounds.X != c.x || d.Bounds.X != c.y {
+			t.Fatalf("justify %v: first line at %v, second at %v", c.j, a.Bounds.X, d.Bounds.X)
+		}
+	}
+}

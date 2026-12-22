@@ -18,6 +18,9 @@ import (
 // It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
 type Replicate struct {
 	emptyTop, emptyT ui.Widget
+	// emptyGap keeps the details pane at the bottom while the empty Targets
+	// card stands in for the list.
+	emptyGap ui.Widget
 	// noServers: no server has an agent yet, so emptyTop shows where it fits.
 	noServers bool
 	card      *ui.ToolCard
@@ -172,8 +175,9 @@ func NewReplicate(api API) *Replicate {
 	r.emptyT = emptyModern("No target servers yet", "Add the server that receives the copies, or use this computer.",
 		emptyAction{Label: "Add a target server", Primary: true, Run: func() { r.openAdd("target", "") }},
 		emptyAction{Label: "This computer’s role", Run: func() { r.OpenHere() }})
-	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden = true, true
-	card := ui.NewToolCard("Replicate whole servers", r.openAbout, r.tiles, bar, r.errLine, r.fbar, r.emptyTop, r.emptyT, r.list, r.pane, r.count)
+	r.emptyGap = ui.Spacer()
+	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden, r.emptyGap.Base().Hidden = true, true, true
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, r.tiles, bar, r.errLine, r.fbar, r.emptyTop, r.emptyT, r.emptyGap, r.list, r.pane, r.count)
 	card.Grow = 1
 	r.card = card
 	r.Children = []ui.Widget{card}
@@ -440,6 +444,7 @@ func (r *Replicate) refresh() {
 	r.emptyTop.Base().Hidden = !r.noServers
 	r.emptyT.Base().Hidden = !(r.loaded && r.view == "targets" && len(r.keys) == 0)
 	r.list.Hidden = !r.emptyT.Base().Hidden
+	r.emptyGap.Base().Hidden = !r.list.Hidden
 	switch {
 	case r.view == "targets" && nt > 0:
 		r.count.Text = plural(nt, "target server")

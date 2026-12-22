@@ -454,6 +454,14 @@ func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 			}
 		}
 		px := in.X
+		if free := in.W - l.used; spacers == 0 && free > 0 {
+			switch b.Justify {
+			case AlignCenter:
+				px += free / 2
+			case AlignEnd:
+				px += free
+			}
+		}
 		for i, it := range l.items {
 			if i > 0 && !it.spacer && !l.items[i-1].spacer {
 				px += b.Gap

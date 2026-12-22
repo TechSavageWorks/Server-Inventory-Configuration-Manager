@@ -69,6 +69,12 @@ func TestReplicateEmptyStates(t *testing.T) {
 	if !r.emptyTop.Base().Hidden || r.emptyT.Base().Hidden {
 		t.Fatal("the servers card shows on Targets")
 	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	u.Layout()
+	if gap := r.card.Bounds.Bottom() - r.pane.Bounds.Bottom(); gap < 0 || gap > 40 {
+		t.Fatalf("the details pane stops %v px above the foot", gap)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-targets-empty")
 }
 
 type rpNeedsKeyAPI struct{ rpAPI }
