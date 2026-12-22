@@ -400,11 +400,11 @@ func (o *lcWindowsOps) FinalPass() error {
 			if keep {
 				prev.State, prev.Reason = "kept", why
 				marks = lcMarkSet(marks, prev)
-				o.a.vsLog("Data drives: %s: %s.", strings.ToUpper(l)+":", why)
+				o.a.vsLog("Data drives: %s %s.", strings.ToUpper(l)+":", why)
 				continue
 			}
 			marks = lcMarkSet(marks, lcDriveMark{Letter: l, State: "again", Reason: why})
-			o.a.vsLog("Data drives: %s: copying again: %s.", strings.ToUpper(l)+":", why)
+			o.a.vsLog("Data drives: %s copying again: %s.", strings.ToUpper(l)+":", why)
 		} else if had && prev.State == "failed" {
 			_, why := lcKeepFinalCopy(prev, p, o.cutAt, running, nil)
 			marks = lcMarkSet(marks, lcDriveMark{Letter: l, State: "again", Reason: why})
@@ -519,6 +519,13 @@ func (o *lcWindowsOps) FinalPass() error {
 	}
 	checks = lcCheckSet(checks, "copy", "", "passed", lcCopyEvidence(marks), now)
 	save()
+	for _, l := range toCopy {
+		if p, ok := vsPairOf(after, l); ok && p.FinalOK {
+			o.stage(lcStage{Name: "reading", Ran: true})
+			o.stage(lcStage{Name: "copying", Ran: true})
+			o.stage(lcStage{Name: "verifying", Ran: true}) // the final copy always reads back what it copied
+		}
+	}
 	scope := vsFinalScopeGet
 	if vsVerifyMode(o.verify) == vsVerifyDowntime {
 		// Compare every file during the downtime: every item is checked.
@@ -1394,6 +1401,8 @@ func (o *lcWindowsOps) cutoverStage(j replJobView, prevDone int64, prevAt time.T
 	if st, ok := lcServicesStage(j.Status.ServiceStop); ok && st.Done < st.Total && j.Status.ServiceStop.Failed == "" {
 		o.stage(st)
 		return prevDone, prevAt
+	} else if ok && j.Status.ServiceStop.Failed == "" {
+		o.stage(lcStage{Name: "services", Ran: true})
 	}
 	if j.Status.ServiceStop == nil && len(j.Spec.StopServices) > 0 && j.Status.CutoverAttempt == 0 {
 		// An agent older than this console says only its message.

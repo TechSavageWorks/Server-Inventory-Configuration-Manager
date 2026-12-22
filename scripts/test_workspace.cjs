@@ -12881,6 +12881,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>/on BIRCH is older than this app.*Press Start target service to update it/.test(document.querySelector('#rpTargetPushStatus').textContent),null,{timeout:10000});
   assert.equal(await p.locator('#rpTargetPushHost').inputValue(),target);
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length,0,'an old Target Service is never asked');
+  // A target that restarts at the end of a cutover: its last step is not shown as running.
+  Object.assign(info.liveCut,{done:false,running:true,rolledBack:'',error:'',steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'running'}]});f.repl.targets[0].live.reachable=false;job.status.state='cut-over';
+  await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-lc-away]');return n&&/Target restarting or away/.test(n.textContent)&&!/Step/.test(n.textContent);},null,{timeout:20000});
+  Object.assign(info.liveCut,{done:true,running:false,rolledBack:iso(88e6)});f.repl.targets[0].live.reachable=true;job.status.state='idle';
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-lc-away]'),null,{timeout:20000});
   // Updated: the copies start, and the row says so although the next read of the target hangs.
   await p.keyboard.press('Escape');info.capabilities.push('start-copies');
   await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-startcopies]');return n&&/Start drive copies/.test(n.textContent);},null,{timeout:20000});

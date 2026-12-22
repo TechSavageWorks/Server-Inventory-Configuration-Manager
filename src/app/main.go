@@ -2700,11 +2700,16 @@ func (a *application) idleMonitor() {
 			if !a.uiReady {
 				limit = idleStartupGrace
 			}
-			if idleFor > limit && running {
-				a.state.CancelRequested = true
-			}
 			a.mu.Unlock()
+			if idleFor > limit && a.browserWindowOpen() {
+				continue
+			}
 			if idleFor > limit {
+				if running {
+					a.mu.Lock()
+					a.state.CancelRequested = true
+					a.mu.Unlock()
+				}
 				a.logUpdate("%s", idleCloseNote(idleFor))
 				if running && activeCommand != nil && activeCommand.Process != nil {
 					terminateProcessTree(activeCommand.Process.Pid)

@@ -30196,13 +30196,22 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function lcRowView(agentId,j){
     if(!agentId||!j||!j.spec){return null;}
     var cv=rpLiveCutoverFor(agentId,j.spec.id);if(!cv||cv.job!==j.spec.id||(cv.agent&&cv.agent!==agentId)){return null;}
-    if(cv.running){return cv;}
+    if(cv.running){
+      // A target that restarts says nothing more: what it said last is not what happens now.
+      var tg=rpTargetForJob(agentId,j);
+      return tg&&!tg.isLocal&&tg.live&&!tg.live.reachable?Object.assign({},cv,{away:tg.name||tg.address}):cv;
+    }
     var s=(j.status||{}).state;
     if(cv.error&&!cv.done&&!rpTime(cv.rolledBack)&&(s==='cut-over'||s==='cutting-over'||s==='paused')){return cv;}
     return null;
   }
   function lcRowCell(cv,j,short){
     var td=el('td','rp-progress'),pr=lcProgress(cv),stopped=!cv.running,lbl=(j.spec&&j.spec.name||'Job')+' cutover';
+    if(cv.away){
+      var ac=el('div','dp-cell'),last=pr.run?lcShort(pr.run):'starting';ac.setAttribute('data-lc-row','');ac.setAttribute('data-lc-away','');
+      td.title=cv.away+' does not answer now. It restarts at the end of a cutover and then runs as the moved server. The last it said was: '+last+'.';
+      ac.appendChild(el('span','rp-progress-text',short?'Target restarting or away':'The target restarts or is away. Last step: '+last));td.appendChild(ac);return td;
+    }
     var waits=!!(cv.paused&&stopped&&!cv.done),sub=pr.run&&!stopped?lcStageOf(pr.run):null,label=waits?'Cutover needs you':stopped?'Cutover stopped':'Cutover: '+(pr.run?lcShort(pr.run):'starting'),text=stopped?'Stopped at '+(pr.run?pr.run.title:'a step')+'. '+(cv.error||''):(pr.run?pr.run.title+(sub?' · '+sub.label:'')+(sub&&sub.detail?': '+sub.detail:pr.run.detail?': '+pr.run.detail:''):'Starting the cutover');
     var bits=['Step '+(pr.index+1)+' of '+pr.total];if(sub){bits.push(sub.label);var sf=lcStageFrac(sub);if(sf>=0){bits.push(lcOf(sub));}}if(!stopped&&pr.eta>0){bits.push(xferDuration(pr.eta)+' left');}
     var cell=el('div','dp-cell');cell.setAttribute('data-lc-row','');
