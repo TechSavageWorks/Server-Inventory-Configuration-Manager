@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -112,6 +113,10 @@ type Plan struct {
 	Summary PlanSummary `json:"summary"`
 	VMs     []PlanVM    `json:"vms"`
 }
+
+// mpHvBlockedRe is a plan's blocked text that the Hyper-V host's own
+// connect box below says better (renderMp).
+var mpHvBlockedRe = regexp.MustCompile(`the Hyper-V host \S+ (?:below|with|again)`)
 
 // PlansState is GET /api/plans.
 type PlansState struct {
@@ -806,6 +811,7 @@ type PlanSettings struct {
 	mpErr      *NoteBox
 	mpErrTxt   *ui.Label
 	signIn     *planSignIn
+	hvw        *hvWaits
 }
 
 // NewPlanSettings builds the screen; call Load to read it.
@@ -879,7 +885,16 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.blocked, s.blockedTxt = alert("#fff9ea", "#f0cf8a")
 	s.mpErr, s.mpErrTxt = alert("#fff4f3", "#f1b3ad")
 	s.signIn = newPlanSignIn(s)
-	card := ui.NewToolCard("", s.openAbout, s.errLine, s.blocked, s.signIn.box, s.mpErr, planBar, s.empty, s.detail, s.formWait, s.formBox)
+	// #mpHvConnect: the plan's Hyper-V host when it waits to connect.
+	s.hvw = newHvWaits(api, s.post, s.relayout)
+	s.hvw.only = func() string {
+		if p := s.plan(); p != nil && s.form == nil && s.formWait.Hidden {
+			return p.Settings.RemoteHost
+		}
+		return ""
+	}
+	s.hvw.changed = func() { s.apply(); s.relayout() }
+	card := ui.NewToolCard("", s.openAbout, s.errLine, s.blocked, s.signIn.box, s.hvw, s.mpErr, planBar, s.empty, s.detail, s.formWait, s.formBox)
 	card.Grow = 1
 	card.AboutAtRight()
 	s.Children = []ui.Widget{card}
@@ -915,6 +930,7 @@ func (s *PlanSettings) Load() {
 		err := s.api.Get(ctx, "/api/plans", &st)
 		s.post(func() {
 			s.loaded = true
+			s.hvw.refresh()
 			if err != nil {
 				s.err = "Could not read the migration plans from this server: " + err.Error() + ". Check now reads them again."
 			} else {
@@ -998,7 +1014,7 @@ func (s *PlanSettings) apply() {
 		if st.HyperVHere != nil && !*st.HyperVHere && !(p != nil && p.Settings.RemoteHost != "") {
 			notes = append(notes, "This computer is not a Hyper-V host. Run the application on the Hyper-V host that will run the VMs: plans copy the disks and create the VMs on the computer running them.")
 		}
-		if p != nil && p.Blocked != "" {
+		if p != nil && p.Blocked != "" && !(mpHvBlockedRe.MatchString(p.Blocked) && len(s.hvw.list) > 0) {
 			notes = append(notes, p.Blocked)
 		} else if st.Blocked != "" {
 			notes = append(notes, "Waiting: "+st.Blocked)

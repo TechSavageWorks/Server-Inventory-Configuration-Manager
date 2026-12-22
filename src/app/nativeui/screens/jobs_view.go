@@ -125,6 +125,7 @@ type Jobs struct {
 	rbWin *RBWindow
 	// cpb is .cp-banner: kept checkpoints that need the user.
 	cpb *cpBanner
+	hvw *hvWaits
 	// svcWin is the open service picker (tests).
 	svcWin *SvcPicker
 	// logWin is the open VM log (tests).
@@ -198,7 +199,9 @@ func NewJobs(api API) *Jobs {
 	j.cpb = newCpBanner(func() { j.OpenCheckpoints(j.ctx) })
 	cpWrap := ui.VBox(0, j.cpb, gap(8))
 	j.cpb.wrap, cpWrap.Hidden = cpWrap, true
-	root := ui.VBox(0, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane)
+	// #asHvConnect: the Hyper-V hosts the plans wait to connect to.
+	j.hvw = newHvWaits(j.api, j.onUI, j.relayout)
+	root := ui.VBox(0, j.hvw, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane)
 	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
 	j.Children = []ui.Widget{root}
 	j.Grow = 1
@@ -433,6 +436,7 @@ func (j *Jobs) load() {
 	rx, after, rxErr := j.readAfterCutover(ctx, st)
 	pm, pmErr := j.readPlansMore(ctx, st)
 	apply := func() {
+		j.hvw.refresh()
 		if rxErr == nil {
 			j.rx, j.after = rx, after
 			if after != nil {

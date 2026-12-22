@@ -1,0 +1,239 @@
+package screens
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// HvWaitNow is one of vmware.hvRemote.waiting: a Hyper-V host that plans
+// copy to and that waits to be connected.
+type HvWaitNow struct {
+	Host       string `json:"host"`
+	User       string `json:"user"`
+	Connecting bool   `json:"connecting"`
+	Text       string `json:"text"`
+}
+
+// hvWaits is renderHvWait (data-hv-wait): one box per Hyper-V host the
+// plans wait for, with the account to connect as and Connect and sync.
+// The boxes are rebuilt only when the list changes, so typing is kept.
+type hvWaits struct {
+	ui.Node
+	api      API
+	onUI     func(func())
+	relayout func()
+	// only keeps the hosts a plan uses (Plan settings: its remote host);
+	// nil keeps every host (Jobs).
+	only func() string
+	// changed runs after a read (Plan settings hides its blocked line).
+	changed func()
+	sig     string
+	parts   map[string]*hvWaitPart
+	list    []HvWaitNow
+}
+
+type hvWaitPart struct {
+	box    *NoteBox
+	text   *ui.Label
+	user   *ui.TextField
+	pass   *ui.TextField
+	rem    *ui.Checkbox
+	go_    *ui.Button
+	status *ui.Label
+	choice *installSignIn
+}
+
+func newHvWaits(api API, onUI func(func()), relayout func()) *hvWaits {
+	w := &hvWaits{api: api, onUI: onUI, relayout: relayout, parts: map[string]*hvWaitPart{}}
+	in := ui.VBox(8)
+	in.Style.Padding = ui.Insets{Bottom: 8}
+	w.Children = []ui.Widget{in}
+	w.Hidden = true
+	return w
+}
+
+func (w *hvWaits) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	return ui.MeasureOf(x, w.Children[0], avail)
+}
+func (w *hvWaits) Layout(x *ui.Ctx, r ui.Rect)   { w.Bounds = r; w.Children[0].Layout(x, r) }
+func (w *hvWaits) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &w.Node) }
+func (w *hvWaits) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// refresh reads GET /api/state for the waiting hosts.
+func (w *hvWaits) refresh() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		var st struct {
+			SignInState
+			VMware struct {
+				HvRemote struct {
+					Waiting []HvWaitNow `json:"waiting"`
+				} `json:"hvRemote"`
+			} `json:"vmware"`
+		}
+		if err := w.api.Get(ctx, "/api/state", &st); err != nil {
+			return
+		}
+		w.onUI(func() { w.set(st.VMware.HvRemote.Waiting, st.SignInState) })
+	}()
+}
+
+// shown is the list after the filter.
+func (w *hvWaits) shown() []HvWaitNow {
+	if w.only == nil {
+		return w.list
+	}
+	host := w.only()
+	var out []HvWaitNow
+	for _, h := range w.list {
+		if host != "" && strings.EqualFold(h.Host, host) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func (w *hvWaits) set(list []HvWaitNow, si SignInState) {
+	w.list = list
+	w.apply(si)
+	if w.changed != nil {
+		w.changed()
+	}
+}
+
+func (w *hvWaits) apply(si SignInState) {
+	list := w.shown()
+	w.Hidden = len(list) == 0
+	var sig []string
+	for _, h := range list {
+		c := "0"
+		if h.Connecting {
+			c = "1"
+		}
+		sig = append(sig, h.Host+"|"+c)
+	}
+	s := strings.Join(sig, "\n")
+	if s == w.sig {
+		// Only the words change while the boxes stay (the user may be typing).
+		for _, h := range list {
+			if p := w.parts[h.Host]; p != nil {
+				p.text.Text = h.Text
+			}
+		}
+		w.relayout()
+		return
+	}
+	w.sig = s
+	var kids []ui.Widget
+	keep := map[string]*hvWaitPart{}
+	for _, h := range list {
+		p := w.parts[h.Host]
+		if p == nil || h.Connecting {
+			p = w.build(h, si)
+		}
+		p.text.Text = h.Text
+		keep[h.Host] = p
+		kids = append(kids, p.box)
+	}
+	w.parts = keep
+	w.Children[0].(*ui.Box).Children = kids
+	w.relayout()
+}
+
+func (w *hvWaits) build(h HvWaitNow, si SignInState) *hvWaitPart {
+	p := &hvWaitPart{}
+	verb := "Connect to "
+	if h.Connecting {
+		verb = "Connecting to "
+	}
+	title := ui.Text(verb+"the Hyper-V host "+h.Host+" so the plans that use it can copy", 12.5, ui.WeightSemibold, ui.ToneText)
+	p.text = formHelp(h.Text)
+	kids := []ui.Widget{title, p.text}
+	if !h.Connecting {
+		host := h.Host
+		p.user = formInput("Account, for example EXAMPLE\\admin", 280)
+		p.user.SetValue(h.User)
+		p.pass = formInput("Password", 200)
+		p.pass.Password = true
+		fields := ui.HBox(8, p.user, p.pass)
+		fields.Wrap, fields.RowGap = true, 8
+		p.rem = ui.NewCheckbox("Remember this account on this computer, so plans connect again by themselves after a restart (kept encrypted by Windows for your account). Help, Settings can forget it.", false, nil)
+		remRow := ui.VBox(0, p.rem)
+		p.choice = &installSignIn{user: p.user, pass: p.pass, userF: fields, passF: remRow, relayout: w.relayout, st: si, held: h.User != ""}
+		p.choice.build()
+		p.go_ = ui.PrimaryButton("Connect and sync", nil)
+		p.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+		p.status.Wrap, p.status.Hidden = true, true
+		say := func(t string, bad bool) {
+			p.status.Text, p.status.Hidden = t, t == ""
+			p.status.Tone = ui.ToneMuted
+			if bad {
+				p.status.Tone = ui.ToneBad
+			}
+		}
+		run := func() {
+			cur := p.choice.isCurrent()
+			u := ""
+			if !cur {
+				u = strings.TrimSpace(p.user.Value)
+				if u == "" {
+					say("Type the account, or choose your current sign-in.", true)
+					w.relayout()
+					return
+				}
+				if p.pass.Value == "" {
+					say("Type the password for "+u+".", true)
+					w.relayout()
+					return
+				}
+			}
+			body := map[string]any{"host": host, "user": u, "password": ""}
+			if !cur {
+				body["password"] = p.pass.Value
+				if p.rem.Checked {
+					body["remember"] = true
+				}
+			}
+			p.go_.Disabled = true
+			say("Connecting to "+host+"…", false)
+			w.relayout()
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cancel()
+				err := w.api.Post(ctx, "/api/hvremote/connect", body, nil)
+				w.onUI(func() {
+					p.pass.SetValue("")
+					p.go_.Disabled = false
+					if err != nil {
+						say(err.Error(), true)
+					} else {
+						say("Connecting. The plans copy as soon as "+host+" answers.", false)
+					}
+					w.relayout()
+				})
+			}()
+		}
+		p.go_.OnClick = run
+		p.user.OnEnter, p.pass.OnEnter = run, run
+		kids = append(kids, p.choice.box, fields, remRow, mpRow(p.go_), p.status)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			var rm struct {
+				Remember struct {
+					Enabled bool `json:"enabled"`
+				} `json:"remember"`
+			}
+			if w.api.Get(ctx, "/api/vmware/remember", &rm) == nil && rm.Remember.Enabled {
+				w.onUI(func() { p.rem.Checked = true; w.relayout() })
+			}
+		}()
+	}
+	p.box = &NoteBox{Fill: ui.Hex("#fffaf0"), Line: ui.Hex("#e0c98a"), Pad: ui.Insets{Top: 12, Right: 12, Bottom: 12, Left: 12}}
+	p.box.Children = []ui.Widget{ui.VBox(8, kids...)}
+	return p
+}
