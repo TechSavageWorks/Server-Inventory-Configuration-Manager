@@ -24471,6 +24471,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(!asState||!mpState){var need=!mpState?'/api/plans':'/api/servers';if(!fvPlansAsked[need]){fvPlansAsked[need]=true;request('GET',need,null,function(err,data){if(err||!data){return;}if(need==='/api/plans'&&!mpState){mpState=data;}else if(need==='/api/servers'&&!asState){asState=data;asLastPoll=Date.now();}fvFillNetwork();syncFv();});}return null;}
     var row=vmArr(asState.rows).filter(function(r){return r.kind==='job'&&r.job===c.job&&r.group;})[0];
     return row?vmArr(mpState.plans).filter(function(p){return p.id===row.group;})[0]||null:null;}
+  // Rule 371: a production VM from a job in a migration plan starts and
+  // joins the cluster as the plan says, filled once per boot disk so a
+  // change by hand stays. A domain controller gets Hyper-V's time
+  // synchronization turned off unless its plan keeps it (vmtimesync.go).
+  var fvPlanVmFor='';
+  function fvPlanNewVm(c,first){var tp=fvTestPlan(c);if(!tp||fvPlanVmFor===first){return;}fvPlanVmFor=first;var s=tp.settings||{};
+    byId('fvStart').checked=!!s.startVms;if(!byId('fvClusterRow').classList.contains('hidden')){byId('fvCluster').checked=!!s.cluster;}}
+  function fvIsDC(c){if(!c||!c.job||!asState){return false;}return vmArr(asState.rows).some(function(r){return r.kind==='job'&&r.job===c.job&&vmArr(r.roles).indexOf('dc')>=0;});}
+  function fvTimeSyncOff(c){if(!fvIsDC(c)){return false;}var tp=fvTestPlan(c);return !(tp&&(tp.settings||{}).keepTimeSync);}
   function fvClearNetworks(){byId('fvSwitch').value='';byId('fvVlan').value='';Array.prototype.forEach.call(byId('fvMoreNets').querySelectorAll('[data-fv-sw],[data-fv-vlan]'),function(x){x.value='';});}
   var fvNetFilledFor='';
   // Production VMs get the source's network filled in once per boot disk;
@@ -24484,6 +24493,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var tp=fvTestPlan(c),tsw=tp&&(tp.settings||{}).testSwitch;
       if(tsw&&fvNetFilledFor!=='test:'+first&&Array.prototype.some.call(byId('fvSwitch').options,function(o){return o.value===tsw;})){fvNetFilledFor='test:'+first;byId('fvSwitch').value=tsw;}
       note.textContent=tsw&&byId('fvSwitch').value===tsw?'On '+tsw+', the plan '+tp.name+'\'s network for test VMs.':fvNetworks().some(function(n){return n.switch;})?'':'A test VM starts with its network not connected, so it cannot meet the running source server.';note.classList.toggle('hidden',!note.textContent);return;}
+    fvPlanNewVm(c,first);
     var n=fvNetworkOf(c);
     if(!n){note.textContent=c?'Choose the network and VLAN: read the source in Discovery to have them filled in.':'';note.classList.toggle('hidden',!note.textContent);return;}
     if(fvNetFilledFor!==first&&(!n.switch||Array.prototype.some.call(byId('fvSwitch').options,function(o){return o.value===n.switch;}))){
@@ -32807,7 +32817,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var adapters=Number(trimText(byId('fvAdapters').value)||'1');if(!(adapters>=1&&adapters<=8)){vmSetStatus('fvStatus','Type 1 to 8 network adapters.',true);return;}if(adapters>1){req.adapters=adapters;}
     if(adapters>1){var nets=fvNetworks(),badVlan=nets.filter(function(n){return n.vlan&&!fvVlanNumber(n.vlan);})[0];if(badVlan){vmSetStatus('fvStatus','Type each VLAN as a number from 1 to 4094, or leave it blank.',true);return;}req.networks=nets.map(function(n){return {switch:n.switch,vlan:fvVlanNumber(n.vlan)};});}
     if(req.mode==='production'&&!byId('fvClusterRow').classList.contains('hidden')&&byId('fvCluster').checked){req.cluster=true;}
-    fvPost({action:'start',request:req,confirm:cfmVal(byId('fvConfirm'),name)},function(data){cfmClear(byId('fvConfirm'));fvLastEnded=null;var f=data.failover||{},cr=f.clusterResult||'';vmSetStatus('fvStatus',name+' was created'+(req.start?' and started':'')+'. Replication into its copies waits until you '+(req.mode==='test'?'end the test':'release them')+'.'+(cr.indexOf('CLUSTER-ROLE-ADDED')===0?' It is highly available in the failover cluster.':(cr?' It was not made highly available: '+cr.replace(/^CLUSTER-ROLE-FAILED\s*/,'')+' Add it in Failover Cluster Manager (Configure Role, Virtual Machine).':'')),false);});
+    var bootCopy=vmArr(fvState&&fvState.copies).filter(function(x){return x.name===req.copies[0];})[0];if(req.mode==='production'&&fvTimeSyncOff(bootCopy)){req.timeSyncOff=true;}
+    fvPost({action:'start',request:req,confirm:cfmVal(byId('fvConfirm'),name)},function(data){cfmClear(byId('fvConfirm'));fvLastEnded=null;var f=data.failover||{},cr=f.clusterResult||'';vmSetStatus('fvStatus',name+' was created'+(req.start?' and started':'')+'. Replication into its copies waits until you '+(req.mode==='test'?'end the test':'release them')+'.'+(cr.indexOf('CLUSTER-ROLE-ADDED')===0?' It is highly available in the failover cluster.':(cr?' It was not made highly available: '+cr.replace(/^CLUSTER-ROLE-FAILED\s*/,'')+' Add it in Failover Cluster Manager (Configure Role, Virtual Machine).':''))+(vmArr(f.notes).length?' '+vmArr(f.notes).join(' '):''),false);});
   }
   byId('fvList').addEventListener('click',function(e){
     var b=e.target.closest('[data-fv-end]');if(!b||b.disabled){return;}

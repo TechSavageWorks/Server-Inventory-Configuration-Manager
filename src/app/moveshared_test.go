@@ -229,3 +229,24 @@ func TestMoveSharedJobThatLeftItsPlanIsReleased(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveSharedDomainControllerTimeSyncOffInProductionOnly(t *testing.T) {
+	// Rule 371: a production VM from a domain controller's live server
+	// copies gets Hyper-V's time synchronization turned off; a test VM never.
+	folder, tests := `D:\Received`, `D:\Received\Test failovers`
+	request := replFailoverRequest{Mode: "production", Name: "DC01", Copies: []string{"DC01-disk0.vhdx"}, Generation: 2, CPUs: 2, MemoryMB: 4096, Start: true, TimeSyncOff: true}
+	plan, _, err := replFailoverPlan(request, folder, tests)
+	if err != nil || !plan.TimeSyncOff || !strings.Contains(plan.Script(), "Disable-VMIntegrationService") {
+		t.Fatalf("production DC: err %v, off %v", err, plan != nil && plan.TimeSyncOff)
+	}
+	plan.noteReport(vmTimeSyncWas + " True")
+	plan.noteReport(vmTimeSyncOff)
+	notes := plan.TimeSyncNotes("6f1d4c3a-0000-4000-8000-000000000001", "")
+	if len(notes) != 1 || !strings.Contains(notes[0], "was turned off") {
+		t.Fatalf("notes %q", notes)
+	}
+	request.Mode, request.Name = "test", "DC01-TEST"
+	if plan, _, _ := replFailoverPlan(request, folder, tests); plan.TimeSyncOff || strings.Contains(plan.Script(), "Disable-VMIntegrationService") {
+		t.Fatal("a test VM had time synchronization turned off")
+	}
+}

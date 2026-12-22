@@ -285,6 +285,11 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 			record.ClusterResult = line
 			a.vmwareLog("%s: %s", plan.Name, line)
 		}
+		plan.noteReport(line)
+	}
+	for _, note := range plan.TimeSyncNotes(id, filepath.Dir(store.path)) {
+		record.Notes = append(record.Notes, note)
+		a.vmwareLog("%s: %s", plan.Name, note)
 	}
 	if err := store.Save(append(list, record)); err != nil {
 		a.vmwareLog("%s was created but could not be recorded: %v. End it in Hyper-V Manager.", plan.Name, err)
