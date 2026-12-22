@@ -183,6 +183,8 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 
 The historical PS1 application is not the current product.
 
+**Upgrading from 3.6.44 or earlier?** [Check what changes for your team](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before pairing an agent again or restoring scheduled tasks. Pairing again removes access for every previously enrolled console.
+
 ## Requirements
 
 - **Windows x64**, with Windows Server 2012+ as the compatibility target. Older Windows/PowerShell and individual server roles still require field validation; see [docs/VALIDATION.md](docs/VALIDATION.md).

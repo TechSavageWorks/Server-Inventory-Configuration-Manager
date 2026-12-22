@@ -154,6 +154,7 @@ exerciseModel();
 // for a local Edge/Chrome installation. All requests are routed to local files.
 async function exerciseBrowser(){
   const {chromium}=require('playwright');
+  const {tool}=require('./capture_tour.cjs');
   const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH||undefined});
   const origin='http://simm-demo.test', failures=[];
   const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.ico':'image/x-icon','.svg':'image/svg+xml','.png':'image/png'};
@@ -207,6 +208,8 @@ async function exerciseBrowser(){
       assert(await el('#nrpNext').isDisabled());
       await el('#nrpConfirm').fill(target);await next();
     };
+    // This scenario explicitly checks rejection of an incorrect typed name.
+    assert.equal((await api('/api/ui-settings',{confirmStyle:'typed'})).ui.confirmStyle,'typed');
     await click('.dp-tasks [data-label^="Native replication"]');
     if(problem==='preflight'){await label('Check again');await next();}
     await label('Pause job');await next();
@@ -432,8 +435,9 @@ async function exerciseBrowser(){
       assert.equal(n,await records());
       return;
     }
-    await el('#rpcoClose').waitFor({timeout:30000});
-    await click('#rpcoClose');
+    // The settings dialog can close before the fictional move finishes.
+    await page.waitForFunction(()=>!!window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status.cutoverDone,null,{timeout:30000});
+    if(await el('#rpcoClose').isVisible())await click('#rpcoClose');
     assert.equal(await records(),n,'A Windows move is not a VM rollback record');
     const vol=await api('/api/repl/volsync?target=tg-hv01');
     assert(vol.cutover.done&&vol.cutover.steps.every(s=>s.state==='done'));
@@ -476,7 +480,7 @@ async function exerciseBrowser(){
     // Re-read the changed job before confirming the next cutover.
     const review=(await api('/api/repl/state')).readiness['ag4/j-filesrv02'];
     assert.equal(review.decision,'ready');
-    await click('#rpPane .dp-tasks [data-label^="Cut over"]');
+    await click('#rpAgents tr[data-rp-row="ag4|j-filesrv02"] button:has-text("Cut over")');
     await el('#rpCutRestart').check();await el('#rpCutoverTypedTick').check();await click('#rpCutover');
     await page.waitForFunction(()=>!!window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status.cutoverDone,null,{timeout:22000});
     const finished=await vol();
@@ -565,7 +569,7 @@ async function exerciseBrowser(){
     const job=await page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[0].live.jobs[0].status);
     assert.equal(job.state,'paused');
     if(mode==='automatic'){
-      await click('#migrationNav [data-tool=rollback]');
+      await tool(page,'rollback');
       await click('[data-rb-open="'+record.id+'"]');
       await el('#rbStart').check();await el('#rbConfirmTick').check();await click('#rbDialogGo');
       await page.waitForFunction(()=>window.__DEMO_INTERNAL__.S.vmware.rollback.records[0].state==='done');

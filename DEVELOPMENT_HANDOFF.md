@@ -1,4 +1,17 @@
-## Update size limit 128 MiB · 3.6.44 being prepared (2026-12-22)
+## 3.6.45 published on December 22, 2026
+
+[Stable 3.6.45](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.45) shipped at 07:14 UTC from `f993fe27f229`. The security changes from [#1266](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1266) went to main through [#1271](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1271). [#1274](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1274) changed only the publication marker. [#1275](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1275) merged the published history back into `release/next`. The [3.6.44 size limit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.44) shipped separately. Later shared plan changes stay in the next batch.
+
+- The Windows desktop and command line use Windows process identity checks. Runtime files and launch arguments provide discovery information only. Run the CLI with the same elevated account, application executable and Windows session.
+- Re-pairing a replication agent revokes the previous keys. Explicit enrollment supports additional consoles. A disk pairing code grants transfers only. Set up the Target Service using an administrator account to restore management on older installations.
+- The viewer isolates imported HTML. Scheduled tasks require a newly protected migration package, its passphrase and a separate selection for each task. Disk conversions accept relative backing files inside the selected image directory.
+- The updater requires the approved Authenticode signing profile and trust root. It holds the files during staging, installation, launch and rollback. The support bundle reads logs from checked file handles and skips redirected paths.
+
+[Release checks and limits](docs/VALIDATION.md#3645-published-verification) cover 18 public downloads, both feed addresses and all 46 checks in the signed Windows upgrade and rollback. [Read the upgrade instructions](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before pairing again or retiring the source server.
+
+The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) stopped at the VM console. The documentation follow-up updates the demo's console stream and report loader, refreshes all 57 screenshots from the released interface and keeps the tour's numbered lines separate on narrow screens. No Windows build is needed for these documentation changes.
+
+## Update size limit 128 MiB · 3.6.44 published (2026-12-22)
 
 - **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
 
@@ -7,17 +20,6 @@
 - **3.6.43** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.43)): a paused files-only job lists its Windows drive again, a new replication job never shows another job's old server, and Disk details opens as a side drawer (rule 370, #1258). Batch #1259, publish #1260. Tag `v3.6.43` on `24532a47`, Publish Release run 50975892351, published 05:01 UTC. EXE SHA-256 `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877`.
 - **Tested** in browser checks with sample data only, not on a real replication job or disk.
 - **Post-release documentation** run 50977529853 passed, the first success since 2026-12-19. Its demo and tour are in this change.
-
-## 3.6.45 security fixes in review · December 22, 2026
-
-[PR #1266](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1266) includes the 3.6.44 update size change at e635cd5d. Keep 3.6.44 separate and publish 3.6.45 after the combined source checks pass.
-
-- The Windows desktop and command line use Windows process identity checks. Runtime files and launch arguments provide discovery information only. Run the CLI with the same elevated account, application executable and Windows session.
-- Re-pairing a replication agent revokes the previous keys. Explicit enrollment supports additional consoles. A disk pairing code grants transfers only. Set up the Target Service using an administrator account to restore management on older installations.
-- The viewer isolates imported HTML. Scheduled tasks require a newly protected migration package, its passphrase and a separate selection for each task. Disk conversions accept relative backing files inside the selected image directory.
-- The updater requires the approved Authenticode signing profile and trust root. It holds the files during staging, installation, launch and rollback. The support bundle reads logs from checked file handles and skips redirected paths.
-
-See [validation](docs/VALIDATION.md) and [migration notes](docs/MIGRATION_PLAN.md). The loopback enrollment, revocation and recovery scenario passed with the agent running. The first disposable Windows restore passed. Check the integrated run, the signed Windows install, and the public upgrade and rollback before recording release evidence.
 
 ## Move tab values stay with their VM · 3.6.42 published (2026-12-22)
 

@@ -1466,11 +1466,37 @@ on(/^\/api\/console\/([a-z]+)$/,function(q){var a=q.match[1],d=q.data,s=CN[d.id]
  if(a==='native'){X.demoToast('In the real application this opens '+(d.kind==='vmrc'?'VMware Remote Console':d.kind==='rdp'?'an Enhanced session (.rdp)':'Hyper-V Virtual Machine Connection')+'.');return ok();}
  if(a==='close'){s.view.status='closed';s.view.message='The console was closed.';pushState(s);delete CN[d.id];return ok();}
  return ok();});
-function FakeES(url){var es=this,u=new URL(url,location.href),id=u.searchParams.get('id');this.readyState=1;this._l={};this.url=url;
- setTimeout(function(){var s=CN[id];if(!s){return;}var f=function(name,data){var h=es._l[name]||[];h.forEach(function(fn){fn({data:JSON.stringify(data)});});};s.listeners.push(f);es._f=f;es._s=s;f('size',{w:1024,h:768});push(s);f('state',s.view);},60);}
-FakeES.prototype.addEventListener=function(n,fn){(this._l[n]=this._l[n]||[]).push(fn);};
-FakeES.prototype.close=function(){this.readyState=2;if(this._s){var i=this._s.listeners.indexOf(this._f);if(i>=0){this._s.listeners.splice(i,1);}}};
-window.EventSource=FakeES;
+// Feed the same event stream the viewer reads in the desktop application.
+// All screen data is drawn from the fictional console in this page.
+var fetchAsset=window.fetch.bind(window);
+window.fetch=async function(input,options){
+ var url=new URL(input instanceof Request?input.url:input,location.href);
+ if(url.origin!==location.origin||url.pathname!=='/api/console/stream'){return fetchAsset(input,options);}
+ var session=CN[url.searchParams.get('id')],signal=options&&options.signal;
+ if(!session||!session.listeners){return new Response(null,{status:404});}
+ var encode=new TextEncoder();
+ function send(name,data){
+  output.enqueue(encode.encode('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n'));
+ }
+ function detach(){
+  var i=session.listeners.indexOf(send);
+  if(i>=0){session.listeners.splice(i,1);}
+  if(signal){signal.removeEventListener('abort',close);}
+ }
+ function close(){detach();output.close();}
+ var output;
+ var body=new ReadableStream({
+  start:function(controller){
+   output=controller;
+   if(signal&&signal.aborted){close();return;}
+   if(signal){signal.addEventListener('abort',close,{once:true});}
+   session.listeners.push(send);
+   send('size',{w:1024,h:768});push(session);send('state',session.view);
+  },
+  cancel:detach
+ });
+ return new Response(body,{headers:{'Content-Type':'text/event-stream'}});
+};
 
 /* ---------- Migration history & 4-phase cutover estimate ---------- */
 function demoMakeCutoverEst(m,opts){
