@@ -9,9 +9,9 @@ const reuseIndex=process.argv.indexOf('--reuse-passed-timer-evidence');
 const reuseEvidence=reuseIndex>=0?JSON.parse(fs.readFileSync(process.argv[reuseIndex+1],'utf8')):null;
 const expected=fs.readFileSync('src/app/main.go','utf8').match(/appVersion\s*=\s*"([\d.]+)"/)[1];
 const repo='https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager';
-// The signed 3.6.45 updater supplies its own digest to the helper.
-// Verify this upgrade separately from the older 3.6.43 and 3.6.44 paths.
-const oldVersion='3.6.45',oldSHA256='b1658530be0982ee8b8c138f45becdeb714ac4846c30bdfd5878bfb959d8e312';
+// The prior signed application does not pass --old-sha256 to the new helper.
+// Keep this compatibility test distinct from Test-UpdateInstall.ps1.
+const oldVersion='3.6.44',oldSHA256='c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277';
 const helperHealthMs=240000; // update.go helperHealthTimeout
 const exeName='Server-Inventory-Configuration-Manager.exe';
 const report={expected,previous:oldVersion,started:new Date().toISOString(),checks:[],limitations:['UAC consent transitions were not exercised.','Playwright drives the application page alongside its visible native Edge window; physical desktop interaction was not performed.','Offline, HTTP failure, rate limiting, ETag and malicious-file cases use deterministic native Go tests.','Legacy Windows Server versions and every server-role collector were not exercised.']};
@@ -248,7 +248,7 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  const badEnv=envFor('rollback');const badSaved=await seedSettings(badEnv);const badDir=path.join(suiteRoot,'rollback-case');await fsp.mkdir(badDir,{recursive:true});
  const badTarget=path.join(badDir,'Server-Inventory-Configuration-Exporter-GUI-v3.0.10.exe');const stage=path.join(badDir,'new-stage.exe');await fsp.writeFile(badTarget,oldBytes);await fsp.writeFile(stage,newBytes);
  const root=appRoot(badEnv);const health=path.join(root,'Health','intentionally-unconfirmed.json');await fsp.mkdir(path.dirname(health),{recursive:true});
- const code=await nativeProcess(stage,['--update-helper','--parent-pid','0','--target',badTarget,'--expected-version',expected,'--expected-sha256',manifest.asset.sha256,'--old-version',oldVersion,'--old-sha256',oldSHA256,'--health-marker',health,'--health-token',crypto.randomUUID(),'--rollback',path.join(root,'Rollback','previous.exe'),'--rollback-meta',path.join(root,'Rollback','previous.json'),'--log',path.join(root,'Logs','Updates.log')],badEnv);
+ const code=await nativeProcess(stage,['--update-helper','--parent-pid','0','--target',badTarget,'--expected-version',expected,'--expected-sha256',manifest.asset.sha256,'--old-version',oldVersion,'--health-marker',health,'--health-token',crypto.randomUUID(),'--rollback',path.join(root,'Rollback','previous.exe'),'--rollback-meta',path.join(root,'Rollback','previous.json'),'--log',path.join(root,'Logs','Updates.log')],badEnv);
  check(code===17,'Missing healthy-start confirmation triggers the actual native rollback path');
  const outcome=JSON.parse(await fsp.readFile(path.join(root,'Health','last-update.json'),'utf8'));check(outcome.status==='rollback'&&outcome.code===17&&outcome.target===expected&&outcome.version===oldVersion&&/healthy visible startup/.test(outcome.message),'Rollback records the attempted version and its reason for the next start');
  check(sha(await fsp.readFile(badTarget))===sha(oldBytes),'Rollback restores the previous executable bytes at a legacy versioned filename');
