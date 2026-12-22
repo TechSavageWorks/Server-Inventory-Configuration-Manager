@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -94,6 +96,67 @@ func TestExplicitAgentEnrollmentAndRevocation(t *testing.T) {
 	if works(replacement) || works(first) {
 		t.Fatal("read failure accepted cached credentials")
 	}
+}
+
+// Keep the original clients across key changes. Exercise the running TLS
+// server and its on-disk config, without starting any service or real job.
+func TestConsoleRevocationOnRunningAgent(t *testing.T) {
+	agent, _, _, _, _ := replTestSetup(t)
+	dir := t.TempDir()
+	first := replNewAgentKey()
+	config := replAgentConfig{Port: 44390, KeyHash: replKeyHash(first)}
+	if err := saveReplAgentConfig(dir, config); err != nil {
+		t.Fatal(err)
+	}
+	cert, thumb, err := replAgentCertificate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := startConfiguredReplAgentServer("127.0.0.1:0", agent, config, cert, thumb, "9.9.9", dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Stop()
+	console := func(key string) *replAgentClient {
+		t.Helper()
+		c, err := newReplAgentClient("127.0.0.1:"+strconv.Itoa(server.Port()), thumb, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.client.CloseIdleConnections)
+		return c
+	}
+	check := func(c *replAgentClient, enrolled bool) {
+		t.Helper()
+		reply, err := c.Hello(context.Background())
+		if enrolled {
+			if err != nil || reply.Version != "9.9.9" {
+				t.Fatalf("enrolled console could not contact the running agent: %v", err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "console is not enrolled") {
+			t.Fatalf("expected an explicit enrollment refusal, got %v", err)
+		}
+	}
+	primary := console(first)
+	check(primary, true)
+	added, _, _, err := enrollAgentConsole(dir, "second", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := console(added)
+	check(second, true)
+	check(primary, true)
+	if err := revokeAgentConsole(dir, replConsoleID(replKeyHash(first))); err != nil {
+		t.Fatal(err)
+	}
+	check(primary, false)
+	check(second, true)
+	replacement, _, _, err := replPairAgent(dir, "recovery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(second, false)
+	check(console(replacement), true)
 }
 
 func TestLegacyHashHistoryIsNotExplicitEnrollment(t *testing.T) {
