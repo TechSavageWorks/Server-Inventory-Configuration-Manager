@@ -1,5 +1,7 @@
 package nativeui
 
+import "math"
+
 // Canvas is what controls paint on. Coordinates are device-independent
 // pixels; the backend applies the DPI scale. Every method must be safe to
 // call with empty rectangles and strings.
@@ -136,4 +138,16 @@ func DrawImage(c Canvas, r Rect, im *Image, smooth bool) {
 		return
 	}
 	c.FillRect(r, Hex("#000000"))
+}
+
+// BoxShadow draws CSS box-shadow: 0 dy blur col under r as soft rings
+// that fade out to blur/2 past r, so a window's shadow has no hard edge.
+func BoxShadow(c Canvas, r Rect, radius, dy, blur float64, col Color) {
+	n := int(math.Max(4, math.Min(8, blur/5)))
+	base := float64(col.A) / 255
+	for i := n; i >= 1; i-- {
+		g := blur / 2 * float64(i) / float64(n)
+		a := base * 2.2 / float64(n) * (1 - float64(i-1)/float64(n))
+		c.FillRoundRect(Rect{r.X - g, r.Y + dy - g, r.W + 2*g, r.H + 2*g}, radius+g, Color{col.R, col.G, col.B, 255}.WithAlpha(a))
+	}
 }

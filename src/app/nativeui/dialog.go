@@ -174,7 +174,7 @@ func (d *Dialog) Layout(x *Ctx, r Rect) {
 func (d *Dialog) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := d.Bounds
-	c.FillRoundRect(Rect{r.X, r.Y + 12, r.W, r.H}, 14, Hex("#00000033"))
+	BoxShadow(c, r, 14, 18, 50, Color{15, 23, 42, 71}) // 0 18px 50px rgba(15,23,42,.28)
 	c.FillRoundRect(r, 14, t.Panel)
 	c.StrokeRoundRect(r, 14, 1, t.Border)
 	c.FillRect(Rect{r.X, r.Y + d.headH() - 1, r.W, 1}, t.Line)

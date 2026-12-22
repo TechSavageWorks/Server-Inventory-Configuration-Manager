@@ -59,7 +59,7 @@ func (w *setWin) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	r := w.Bounds
 	// The same drop shadow as the other native windows (ui.Dialog).
-	c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y + 12, W: r.W, H: r.H}, 12, ui.Hex("#00000033"))
+	ui.BoxShadow(c, r, 12, 18, 50, ui.Color{R: 15, G: 23, B: 42, A: 71})
 	c.FillRoundRect(r, 12, t.Surface)
 	// The category list's fill follows the window's rounded bottom-left corner.
 	nav := t.Themed(ui.Hex("#f8f9fb"), ui.TwinFill)

@@ -415,7 +415,7 @@ func (p *CmdPalette) Paint(x *ui.Ctx, c ui.Canvas) {
 	fw := func(h string) ui.Color { return t.Themed(ui.Hex(h), ui.TwinFill) }
 	titleS, subS, groupS, _, footS := p.sizes(x)
 	// box-shadow:0 20px 50px rgba(16,24,40,.22); border #d6dce5; radius 12.
-	c.FillRoundRect(ui.Rect{X: r.X - 6, Y: r.Y + 14, W: r.W + 12, H: r.H + 6}, 18, ui.Hex("#1018281a"))
+	ui.BoxShadow(c, r, 12, 20, 50, ui.Color{R: 16, G: 24, B: 40, A: 56})
 	c.FillRoundRect(r, 12, fw("#ffffff"))
 	sh := p.searchH(x)
 	// Search row.
