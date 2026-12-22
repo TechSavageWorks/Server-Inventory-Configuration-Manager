@@ -143,7 +143,8 @@ func (f *CopiesFailover) build() {
 	f.refresh.Tooltip = "The list refreshes by itself every few seconds"
 	folderRow := ui.HBox(10, grow(f.folder), f.refresh)
 	folderRow.Align = ui.AlignCenter
-	f.copiesBox = ui.VBox(6)
+	// The line the answer takes, so nothing moves when it comes.
+	f.copiesBox = ui.VBox(6, formHelp("Reading the copies…"))
 
 	f.testMode = &radioOpt{Text: "Test failover (differencing disks)", Quiet: true, On: true, OnPick: func() { f.pickMode(false) }}
 	f.prodMode = &radioOpt{Text: "Production, after cutover", Quiet: true, OnPick: func() { f.pickMode(true) }}
@@ -1149,7 +1150,6 @@ func (f *CopiesFailover) render() {
 		kids = append(kids, formHelp("No copies here yet. They appear by themselves once a replication round or Send starts writing here."))
 	}
 	if f.st == nil {
-		// The line the answer takes, so nothing moves when it comes.
 		kids = append(kids, formHelp("Reading the copies…"))
 	}
 	for _, c := range s.Copies {

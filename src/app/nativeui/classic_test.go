@@ -31,3 +31,17 @@ func TestClassicDarkMatchesThePage(t *testing.T) {
 		t.Error("the light theme changed")
 	}
 }
+
+// The ring is drawn after the layer, so a clipping box cannot cut it.
+func TestFocusRingIsDrawnLast(t *testing.T) {
+	link := NewLinkButton("Options", nil)
+	link.Fold = true
+	u, _ := newTestUI(VBox(0, link, NewLinkButton("After", nil)))
+	u.Resize(Size{300, 100})
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyTab})
+	c := &rec{}
+	u.Paint(c)
+	if u.Focus() != Widget(link) || len(c.ops) == 0 || c.ops[len(c.ops)-1][:6] != "stroke" {
+		t.Fatalf("focus %T, last drawn %v", u.Focus(), c.ops[len(c.ops)-1])
+	}
+}

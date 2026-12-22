@@ -52,7 +52,7 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 		TextCentered(c, af, col, b.Bounds.X+c.MeasureText(f, b.Text).W+6, b.Bounds, "›")
 		if x.FocusVisible(b) {
 			// The ring stands clear of the words and the arrow.
-			c.StrokeRoundRect(b.Bounds.Inset(Insets{Top: -2, Right: -4, Bottom: -2, Left: -4}), 5, 2, x.Theme.Themed(Hex("#2563eb"), TwinText))
+			putRing(c, x, focusMark{b.Bounds.Inset(Insets{Top: -2, Right: -4, Bottom: -2, Left: -4}), 5, x.Theme.Themed(Hex("#2563eb"), TwinText)})
 		}
 		return
 	}

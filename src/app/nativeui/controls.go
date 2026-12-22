@@ -459,7 +459,7 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 }
 
 func focusRing(c Canvas, x *Ctx, r Rect, rad float64) {
-	c.StrokeRoundRect(Rect{r.X - 3, r.Y - 3, r.W + 6, r.H + 6}, rad+3, 2, x.Theme.Accent)
+	putRing(c, x, focusMark{Rect{r.X - 3, r.Y - 3, r.W + 6, r.H + 6}, rad + 3, x.Theme.Accent})
 }
 
 func (b *Button) Event(x *Ctx, e *Event) bool {

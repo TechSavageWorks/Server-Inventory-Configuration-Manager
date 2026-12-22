@@ -150,6 +150,10 @@ type UI struct {
 	copyHint       copyDragHint
 	explorerNotice *explorerCopyNotice
 
+	// ring is the focus ring the layer being painted left for its end.
+	ring       *focusMark
+	painting   bool
+	focusIdx   int // focus's place in the Tab order when it got there
 	focus      Widget
 	hover      Widget
 	hoverChain map[Widget]bool
@@ -219,6 +223,7 @@ func (u *UI) Layout() {
 		o.Widget.Layout(x, r)
 		o.shifted = Point{}
 	}
+	u.keepFocus()
 }
 
 func minf(a, b float64) float64 {
@@ -234,7 +239,7 @@ func (u *UI) Paint(c Canvas) {
 	win := Rect{0, 0, u.size.W, u.size.H}
 	c.FillRect(win, x.Theme.Bg)
 	if u.Root != nil {
-		u.Root.Paint(x, c)
+		u.paintLayer(x, c, u.Root)
 	}
 	for _, o := range u.overlays {
 		a := o.enter.Opacity()
@@ -256,7 +261,7 @@ func (u *UI) Paint(c Canvas) {
 		if !o.Stage {
 			ox = x.Classic()
 		}
-		WithOpacity(c, a, func() { o.Widget.Paint(ox, c) })
+		WithOpacity(c, a, func() { u.paintLayer(ox, c, o.Widget) })
 	}
 	u.paintFileDrop(c, win)
 	u.paintCopyDragHint(c, win)
@@ -742,6 +747,7 @@ func (u *UI) modalAbove(i int) bool {
 }
 
 func (u *UI) moveFocus(forward bool) {
+	u.keepFocus()
 	list := focusables(u.layerRoot())
 	for i, o := range u.overlays {
 		if !o.Flyout || u.modalAbove(i) {
@@ -765,6 +771,10 @@ func (u *UI) moveFocus(forward bool) {
 			idx = i
 		}
 	}
+	if idx < 0 && u.focus != nil && u.focusIdx < len(list) {
+		// The focused control is gone: go on from where it was.
+		idx = u.focusIdx
+	}
 	if forward {
 		idx = (idx + 1) % len(list)
 	} else if idx <= 0 {
@@ -773,6 +783,7 @@ func (u *UI) moveFocus(forward bool) {
 		idx--
 	}
 	u.SetFocus(list[idx])
+	u.focusIdx = idx
 }
 
 // tooltipMaxW is where a long tooltip wraps, as a browser's title tooltip
