@@ -469,3 +469,29 @@ func dcStatus() *JobStatus {
 		{Source: "D: Data", Size: 396210733056, Chunks: 5904, Done: 5800, Read: 389000000000, Error: "The receiver refused the copy."},
 	}}
 }
+
+// A ticked row the filter hides stays selected and is named, with
+// Unselect the hidden ones (syncAs).
+func TestBulkHiddenByFilter(t *testing.T) {
+	api := &fakeAPI{rows: sampleRows()}
+	j := NewJobs(api)
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	j.list.Checked = map[string]bool{"job:a1:DC01": true, "job:a3:FS01": true}
+	j.search.SetValue("DC01")
+	j.search.OnChange("DC01")
+	j.list.OnChecked()
+	got := hbTexts(j.body)
+	if len(j.ticked()) != 2 || !strings.Contains(got, "1 hidden by the filter: FS01.") {
+		t.Fatalf("%d ticked, %q", len(j.ticked()), got)
+	}
+	b := findLinkText(j.body, "Unselect the hidden ones")
+	if b == nil {
+		t.Fatal("no Unselect the hidden ones")
+	}
+	b.OnClick()
+	if len(j.ticked()) != 1 || j.list.Checked["job:a3:FS01"] {
+		t.Fatal(j.list.Checked)
+	}
+}

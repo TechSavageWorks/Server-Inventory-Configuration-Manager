@@ -612,6 +612,34 @@ func (j *Jobs) ticked() []JobRow {
 			out = append(out, j.byKey[k])
 		}
 	}
+	// asSelected: a ticked row the filter hides stays selected, after the
+	// shown ones (showBulk names it and offers to unselect it).
+	if j.state != nil {
+		shown := map[string]bool{}
+		for _, k := range j.keys {
+			shown[k] = true
+		}
+		for _, r := range j.state.Rows {
+			if j.list.Checked[r.Key] && !shown[r.Key] {
+				out = append(out, j.byKey[r.Key])
+			}
+		}
+	}
+	return out
+}
+
+// hiddenTicked is the ticked rows the filter hides now.
+func (j *Jobs) hiddenTicked(sel []JobRow) []JobRow {
+	shown := map[string]bool{}
+	for _, k := range j.keys {
+		shown[k] = true
+	}
+	var out []JobRow
+	for _, r := range sel {
+		if !shown[r.Key] {
+			out = append(out, r)
+		}
+	}
 	return out
 }
 
@@ -662,6 +690,22 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		k, v := ui.Text(g, 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(strings.Join(by[g], ", "), 12, ui.WeightNormal, ui.ToneText)
 		k.Base().FixedW, v.Base().Grow = 140, 1
 		lines = append(lines, ui.HBox(8, k, v))
+	}
+	if hid := j.hiddenTicked(sel); len(hid) > 0 {
+		var names []string
+		for _, r := range hid {
+			names = append(names, r.Name)
+		}
+		t := ui.Text(fmt.Sprintf("%s hidden by the filter: %s.", formatCount(len(hid)), strings.Join(names, ", ")), 12, ui.WeightNormal, ui.ToneWarn)
+		t.Wrap = true
+		drop := ui.NewLinkButton("Unselect the hidden ones", func() {
+			for _, r := range j.hiddenTicked(j.ticked()) {
+				delete(j.list.Checked, r.Key)
+			}
+			j.showPane()
+			j.relayout()
+		})
+		lines = append(lines, mpRow(t, drop))
 	}
 	note := ui.Text("Pick an action in Tasks. It runs one server after another and skips any it does not apply to, saying why.", 12, ui.WeightNormal, ui.ToneMuted)
 	note.Wrap = true

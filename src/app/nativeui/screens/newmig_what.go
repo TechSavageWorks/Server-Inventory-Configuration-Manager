@@ -404,7 +404,19 @@ func (m *NewMigration) renderVMList() {
 		m.add(formHelp("No VM matches."))
 	}
 	m.count = formHelp("")
-	m.add(m.count)
+	m.dropHid = ui.NewLinkButton("Untick the hidden VMs", func() {
+		for _, vm := range m.pickedVMs() {
+			if !m.matches(vm) {
+				delete(m.picks, vm.ID)
+			}
+		}
+		m.render()
+	})
+	m.dropHid.Hidden = true
+	m.count.Grow = 1
+	cnt := ui.HBox(6, m.count, m.dropHid)
+	cnt.Align = ui.AlignStart
+	m.add(cnt)
 	m.updateCount()
 }
 
@@ -414,6 +426,9 @@ func (m *NewMigration) updateCount() {
 		return
 	}
 	picked := m.pickedVMs()
+	if m.dropHid != nil {
+		m.dropHid.Hidden = true
+	}
 	if len(picked) == 0 {
 		m.count.Text = "No VMs ticked yet."
 		return
@@ -434,6 +449,9 @@ func (m *NewMigration) updateCount() {
 	t := plural(len(picked), "VM") + " ticked"
 	if len(hid) > 0 {
 		t += fmt.Sprintf(" (%d hidden by the search: %s)", len(hid), strings.Join(hid, ", "))
+		if m.dropHid != nil {
+			m.dropHid.Hidden = false
+		}
 	}
 	t += ", about " + BytesShort(m.usedBytes()) + " to copy."
 	if enc > 0 {

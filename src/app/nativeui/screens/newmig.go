@@ -355,6 +355,8 @@ type NewMigration struct {
 	source2 *SourcePicker
 	vmList  *ui.List
 	count   *ui.Label
+	// dropHid is Untick the hidden VMs beside the count.
+	dropHid *ui.LinkButton
 
 	switches      []NwSwitch
 	switchesAsked bool
