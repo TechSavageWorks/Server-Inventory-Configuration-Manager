@@ -250,3 +250,29 @@ func TestMoveSharedDomainControllerTimeSyncOffInProductionOnly(t *testing.T) {
 		t.Fatal("a test VM had time synchronization turned off")
 	}
 }
+
+func TestMoveSharedCopiesKeepTheirPlansRecoveryPoints(t *testing.T) {
+	// Rule 371: copies this computer receives for a live server job keep the
+	// plan's recovery points; other copies keep the receiver's own.
+	plan := msTestPlan()
+	plan.Points = &vmPointPolicy{Keep: 7, MaxHours: 48}
+	other := msTestPlan()
+	j := msNewJob("a1", "j1", "FS01", replStateIdle)
+	j.Job.Spec.Disks = []replDiskMap{{Source: "0", Target: "FS01-disk0.vhdx"}, {Source: "1", Target: "FS01-Disk1.vhdx"}}
+	k := msNewJob("a2", "j2", "APP01", replStateIdle)
+	k.Job.Spec.Disks = []replDiskMap{{Source: "0", Target: "APP01-disk0.vhdx"}}
+	groups := planGroupFile{Members: map[string]string{asKey(asKindJob, "a1", "j1"): "p1", asKey(asKindJob, "a2", "j2"): "p2"}}
+	got := msCopyPoints(groups, []mbPlanView{{ID: "p1", Settings: plan}, {ID: "p2", Settings: other}}, []msJob{j, k})
+	if len(got) != 2 || got["fs01-disk1.vhdx"].Keep != 7 || got["fs01-disk0.vhdx"].MaxHours != 48 {
+		t.Fatalf("copy points %+v", got)
+	}
+	r := &vmReceiver{points: &vmPointOptions{Policy: vmPointPolicy{Keep: 2}}}
+	r.SetCopyPoints(got)
+	if r.pointOptions("FS01-disk0.vhdx").Policy.Keep != 7 || r.pointOptions("APP01-disk0.vhdx").Policy.Keep != 2 {
+		t.Fatal("the receiver did not use each copy's own policy")
+	}
+	r.SetCopyPoints(nil)
+	if r.pointOptions("FS01-disk0.vhdx").Policy.Keep != 2 {
+		t.Fatal("a cleared policy was kept")
+	}
+}

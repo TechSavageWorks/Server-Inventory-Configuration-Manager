@@ -35,7 +35,7 @@ var msTable = []msSetting{
 	{Key: "startAt", Label: "Start the first copies", Live: true, Why: "A live server job in the plan that has not copied yet starts its first copy at this time. A job that already copies carries on. An older agent starts at once, and the job editor says so."},
 	{Key: "syncMinutes", Label: "Sync each VM every", Live: true, Why: "Each live server job in the plan starts a new round this often."},
 	{Key: "concurrency", Label: "VMs copied at once", Live: true, Why: "At most this many live server jobs in the plan make their first copy at the same time, counted apart from the plan's VMs; the others wait their turn. Later rounds are small and are not limited. While this console is closed, waiting jobs start within 15 minutes."},
-	{Key: "recoveryPoints", Label: "Earlier recovery points to keep", Why: "Live server copies keep the receiving computer's own setting (Help > Settings) for now."},
+	{Key: "recoveryPoints", Label: "Earlier recovery points to keep", Live: true, Why: "Copies this computer receives for a live server job keep the plan's points. A Target Service on another computer keeps its own setting."},
 	{Key: "throttle", Label: "Bandwidth limits and business hours", Live: true, Why: "Each live server job in the plan uses the same limits. Business hours are the source server's own clock. A change waits until the job's running round ends, so no copy is stopped."},
 	{Key: "copyRoot", Label: "Folder for the copied disks", Why: "A live server job writes to its receiver's folder, chosen in the job."},
 	{Key: "vmFolder", Label: "Folder for the VMs", Why: "A live server job's VM is made at failover, on the receiving Hyper-V host."},
@@ -268,6 +268,30 @@ func msPlan(groups planGroupFile, plans []mbPlanView, jobs []msJob, roles func(a
 		}
 		spec.Receiver.Code = "" // the agent keeps its own code
 		out = append(out, msPush{Agent: j.Agent, Plan: planID, PlanName: names[planID], Spec: spec, Changed: changed})
+	}
+	return out
+}
+
+// msCopyPoints is the recovery points policy of each copy a live server job
+// in a plan sends (rule 371): the plan's own "Earlier recovery points to
+// keep", by the copy's lower-case file name. A plan that uses this
+// computer's setting adds nothing, so its copies keep the receiver's.
+func msCopyPoints(groups planGroupFile, plans []mbPlanView, jobs []msJob) map[string]vmPointPolicy {
+	settings := map[string]mbSettings{}
+	for _, p := range plans {
+		settings[p.ID] = p.Settings
+	}
+	out := map[string]vmPointPolicy{}
+	for _, j := range jobs {
+		planID, ok := msPlanOfJob(groups, settings, j.Agent, j.Job.Spec.ID)
+		if !ok || settings[planID].Points == nil {
+			continue
+		}
+		for _, d := range j.Job.Spec.Disks {
+			if name := strings.ToLower(strings.TrimSpace(d.Target)); name != "" {
+				out[name] = *settings[planID].Points
+			}
+		}
 	}
 	return out
 }

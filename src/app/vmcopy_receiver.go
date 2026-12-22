@@ -177,6 +177,8 @@ type vmReceiver struct {
 	// points is how many recovery points received copies keep
 	// (vmpoints.go); nil keeps the defaults.
 	points *vmPointOptions
+	// copyPoints are named copies' own policies (SetCopyPoints).
+	copyPoints map[string]vmPointPolicy
 	// forwards are copies passed on to another receiver (cascading,
 	// vmreceiver_forward.go), by lower-case name.
 	forwards      map[string]*vmForwardState
@@ -197,13 +199,29 @@ func (r *vmReceiver) SetPoints(points *vmPointOptions) {
 	r.mu.Unlock()
 }
 
-func (r *vmReceiver) pointOptions() *vmPointOptions {
+// SetCopyPoints gives named copies their own recovery points policy (a live
+// server job in a migration plan keeps the plan's, rule 371), keyed by the
+// copy's file name; copies not named keep the receiver's policy. It applies
+// to copies opened from now on.
+func (r *vmReceiver) SetCopyPoints(byName map[string]vmPointPolicy) {
+	r.mu.Lock()
+	r.copyPoints = byName
+	r.mu.Unlock()
+}
+
+func (r *vmReceiver) pointOptions(name string) *vmPointOptions {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.points != nil {
-		return r.points
+	base := r.points
+	if base == nil {
+		base = &vmPointOptions{Policy: vmDefaultPointPolicy(), Log: r.log}
 	}
-	return &vmPointOptions{Policy: vmDefaultPointPolicy(), Log: r.log}
+	if policy, ok := r.copyPoints[strings.ToLower(name)]; ok {
+		own := *base
+		own.Policy = policy
+		return &own
+	}
+	return base
 }
 
 // errVMReceiverFull is wrapped by the sender when the receiver's folder
@@ -1035,7 +1053,7 @@ claim:
 			sink = rawSink
 		}
 	} else {
-		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions(), fixed: body.Fixed, live: body.Live}
+		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions(body.Name), fixed: body.Fixed, live: body.Live}
 		// Read the file's time before opening it: opening for writing
 		// rewrites the VHDX headers, which moves the time past the record.
 		var before time.Time
