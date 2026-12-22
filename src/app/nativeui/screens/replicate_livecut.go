@@ -560,6 +560,52 @@ func lcBar(pct int, tone string) ui.Widget {
 // lcDone is lcDone: a cutover that finished here and was not rolled back.
 func lcDone(cv *LcView) bool { return cv != nil && cv.Done && rpTime(cv.RolledBack) == "" }
 
+// lcProof is the final copy's checks of a finished cutover.
+func lcProof(cv *LcView) []LcCheck {
+	if !cv.Done {
+		return nil
+	}
+	for _, s := range cv.Steps {
+		if s.ID == "drives" && len(s.Checks) > 0 {
+			return s.Checks
+		}
+	}
+	return nil
+}
+
+// cutCarries is rpCutCarries: a cutover that stopped after it saw the old
+// server off, while that server still does not answer. Nothing is copied or
+// shut down again, so continuing asks only whether it stayed off (rule 382).
+func (r *Replicate) cutCarries(agent string, j RpJob) *LcView {
+	a, ok := r.agent(agent)
+	cv := r.rpLiveCutoverFor(agent, j.Spec.ID)
+	if !ok || a.Live.Reachable || cv == nil || cv.Running || cv.Done || rpTime(cv.RolledBack) != "" {
+		return nil
+	}
+	for _, s := range cv.Steps {
+		if s.ID == "shutdown" && s.State == "done" {
+			return cv
+		}
+	}
+	return nil
+}
+
+// cutAway is the target of a running cutover that does not answer now: it
+// restarts at the end of one, and what it said last is not what happens now.
+func (r *Replicate) cutAway(j RpJob) string {
+	if r.state == nil {
+		return ""
+	}
+	t := rpTargetForJob(r.state.Targets, j)
+	if t == nil || t.IsLocal || t.Live.Reachable {
+		return ""
+	}
+	if t.Name != "" {
+		return t.Name
+	}
+	return t.Address
+}
+
 // lcTimeline is lcTimeline.
 func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	now := r.Now()
@@ -691,6 +737,14 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		box.Children = append(box.Children, nb)
 	} else if rolled {
 		box.Children = append(box.Children, formHelp("Rolled back "+FmtWhen(cv.RolledBack, now, false, false)+": the old server runs again. The next Cut over runs every step from the start."))
+	} else if proof := lcProof(cv); proof != nil && !o.Compact {
+		// The proof stays: when each drive had its last copy and what was
+		// checked after it (rule 381).
+		pf := ui.VBox(8, ui.Text("Final copy of the drives", 13, ui.WeightSemibold, ui.ToneText), lcChecksList(proof))
+		pf.StyleFn = func(x *ui.Ctx) ui.Style {
+			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
+		}
+		box.Children = append(box.Children, pf)
 	} else if cv.Error != "" && !cv.Running {
 		box.Children = append(box.Children, rdyText("Cut over stopped: "+cv.Error, ui.ToneBad))
 		if !o.NoFix && o.Agent != "" {
@@ -1575,6 +1629,13 @@ func (r *Replicate) progressFor(agent string, j RpJob, meter *RateMeter) rpProgr
 		return rpProgressOf(j, meter, r.Now())
 	}
 	pr := lcProgress(cv)
+	if away := r.cutAway(j); cv.Running && away != "" {
+		last := "starting"
+		if pr.Run != nil {
+			last = lcShort(*pr.Run)
+		}
+		return rpProgress{Hide: true, Word: "Target restarting or away", Line: away + " does not answer now. It restarts at the end of a cutover and then runs as the moved server. The last it said was: " + last + "."}
+	}
 	stopped := !cv.Running
 	waits := cv.Paused != nil && stopped && !cv.Done
 	p := rpProgress{Pct: pr.Pct, Tone: "active"}

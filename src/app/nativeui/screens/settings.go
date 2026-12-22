@@ -58,6 +58,9 @@ type SettingsOpts struct {
 	Applied func(SetUI)
 	// OpenAlerts opens Alerts (Open Alerts… at the foot of the list).
 	OpenAlerts func()
+	// StrictChanged runs after Stricter security was turned on or off, so
+	// the targets are asked at once what they need now (rule 381).
+	StrictChanged func()
 	// Updates is the app's updater, for the Updates category.
 	Updates *Updater
 }
@@ -502,6 +505,9 @@ func (s *Settings) saveGeneral(key, value string) {
 			s.genStatus.Say("Saved. Server roles: "+name+".", false)
 		case "strictSecurity":
 			s.genStatus.Say("Saved. Stricter security: "+map[bool]string{true: "On", false: "Off"}[value == "on"]+".", false)
+			if s.o.StrictChanged != nil {
+				s.o.StrictChanged()
+			}
 		case "theme":
 			s.genStatus.Say("Saved. Appearance: "+name+".", false)
 		case "motion":

@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -76,6 +77,13 @@ type cutWin struct {
 	iso         *ui.Label
 	status      *ui.Label
 	more        *failDetails
+	// carries: this cutover saw the old server off, so the window asks only
+	// whether it stayed off (rule 382); first is what that hides.
+	carries   bool
+	carryText *ui.Label
+	first     []ui.Widget
+	// asking: the choices are being saved before the cutover is asked for.
+	asking bool
 	// offRow and stayed ask whether an old server that is off was used
 	// again; pass asks for the drive copies' password (rule 377).
 	offRow *ui.Box
@@ -89,7 +97,7 @@ type cutWin struct {
 // cutOpenText is rpCutOpen's text: Continue or Finish a live cutover that
 // stopped or is waiting for its restart, otherwise Cut over….
 func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume bool) {
-	done := j.Status.State == "cut-over"
+	done := j.Status.State == "cut-over" || r.cutCarries(agent, j) != nil
 	pl := r.net.livePlanFor(agent, j)
 	cv := r.rpLiveCutoverFor(agent, job)
 	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
@@ -131,7 +139,7 @@ func (r *Replicate) canCutNow(agent, job string, j RpJob) (bool, string) {
 		}
 		return false, "Cutover is off until the first round has finished."
 	}
-	if rdy := r.rdyFor(agent, job); rdy != nil && rdy.Decision == "blocked" && st.State != "cut-over" && st.State != "cutting-over" {
+	if rdy := r.rdyFor(agent, job); rdy != nil && rdy.Decision == "blocked" && st.State != "cut-over" && st.State != "cutting-over" && r.cutCarries(agent, j) == nil {
 		return false, "Cutover is off: " + rdyBlockText(rdy)
 	}
 	return true, ""
@@ -227,8 +235,10 @@ func (r *Replicate) openCutForm(agent, job string) {
 		w.restart.Checked = pl.Restart
 	}
 	w.sync()
-	w.review()
-	w.loadEstimate()
+	if !w.carries {
+		w.review()
+		w.loadEstimate()
+	}
 }
 
 func (w *cutWin) build(j RpJob) {
@@ -284,12 +294,14 @@ func (w *cutWin) build(j RpJob) {
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap = true
 	w.more = newFailDetails(func() *ui.Ctx { return r.ctx })
-	w.stayed = ui.NewCheckbox("The old server stayed off and was not used since its last copy", false, nil)
+	w.stayed = ui.NewCheckbox("The old server stayed off and was not used since its last copy", false, func(bool) { w.sync() })
 	w.stayed.Wrap = true
 	w.offRow = ui.VBox(6, w.stayed, formHelp("If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."))
 	w.offRow.Hidden = true
 	w.buildPass()
-	body := ui.VBox(14, banner, help, reviewCard, w.live, w.est, atF, w.tick, w.rdy, w.why, w.iso, w.status, w.more.w, w.offRow, w.pass.box)
+	w.carryText = formHelp("")
+	w.first = []ui.Widget{banner, help, reviewCard, w.est, atF, w.rdy}
+	body := ui.VBox(14, banner, w.carryText, help, reviewCard, w.live, w.est, atF, w.tick, w.rdy, w.why, w.iso, w.status, w.more.w, w.offRow, w.pass.box)
 
 	w.cut = ui.PrimaryButton("Cut over now", w.doCut)
 	w.sched = ui.SecondaryButton("Schedule cutover", "", w.doSchedule)
@@ -356,22 +368,32 @@ func (w *cutWin) sync() {
 	}
 	st, spec := j.Status, j.Spec
 	typedAs(w.tick, spec.Name, "Type the job name to confirm")
-	done, busy := st.State == "cut-over", st.State == "cutting-over"
+	carry := r.cutCarries(w.agent, j)
+	done, busy := st.State == "cut-over" || carry != nil, st.State == "cutting-over" && carry == nil
 	pl := r.net.livePlanFor(w.agent, j)
 	cv := r.rpLiveCutoverFor(w.agent, w.job)
 	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
 	_, resume := r.cutOpenText(w.agent, w.job, j)
 	cutDone := done && !resume
-	canCut, _ := r.canCutNow(w.agent, w.job, j)
-	// Never while a request runs: its answer shows here (rule 377).
-	if !r.busy && (cutDone || busy || !canCut || mine && cv.Running) {
+	canCut, cutWhy := r.canCutNow(w.agent, w.job, j)
+	waiting := r.busy || w.asking
+	// The window closes by itself only when its cutover runs or there is
+	// nothing left to cut over, and never while a request runs: its answer
+	// shows here (rules 377 and 382).
+	if !waiting && (cutDone || busy || mine && cv.Running) {
 		w.closeFn()
 		return
 	}
-	w.d.SetTitle("Cut over " + spec.Name)
+	w.carry(carry, spec)
+	if w.carries {
+		w.d.SetTitle("Continue the cutover of " + spec.Name)
+	} else {
+		w.d.SetTitle("Cut over " + spec.Name)
+	}
 
-	w.live.Hidden = pl == nil
-	w.sched.Base().Hidden = pl != nil
+	w.live.Hidden = pl == nil || w.carries
+	w.sched.Base().Hidden = pl != nil || w.carries
+	w.byHand.Hidden = w.carries
 	if pl != nil {
 		n := 0
 		for _, p := range pl.Pairs {
@@ -412,12 +434,29 @@ func (w *cutWin) sync() {
 
 	typed := w.tick.Checked
 	w.cut.Text = "Cut over now"
-	w.cut.Disabled = r.busy || !typed
+	if w.carries {
+		w.cut.Text = "Continue the cutover"
+	}
+	if w.carries && !w.tick.Typed() {
+		// This tick is the confirmation; a second one would ask the same.
+		typed = w.stayed.Checked
+	}
+	w.cut.Disabled = waiting || !typed || !canCut
+	w.cut.Tooltip = ""
+	if waiting {
+		w.cut.Tooltip = "Waiting for the servers to answer. What happens now is said in this window."
+	}
 	_, okAt := parseLocal(w.at.Value, r.Now().Location())
 	w.sched.Disabled = w.cut.Disabled || !okAt
-	w.byHand.Disabled = w.rehearse || r.busy || done || !typed || st.State == "syncing"
+	w.byHand.Disabled = w.rehearse || waiting || done || !typed || st.State == "syncing"
 	why := ""
 	switch {
+	case !canCut && !done:
+		why = cutWhy
+	case !typed && w.carries && !w.tick.Typed():
+		why = "Tick that the old server stayed off to continue."
+	case !typed && w.tick.Typed():
+		why = "Type the job name to turn on Cut over and Finish cutover by hand."
 	case !typed:
 		why = "Tick \"I understand\" to turn on Cut over and Finish cutover by hand."
 	case st.State == "syncing":
@@ -445,6 +484,61 @@ func (w *cutWin) sync() {
 	}
 	w.drawReadiness()
 	r.relayout()
+}
+
+// carry is rpCutCarrySync: for a cutover that carries on after the old
+// server was seen off, what no longer applies is hidden and the question
+// comes first.
+func (w *cutWin) carry(cv *LcView, spec RpSpec) {
+	on := cv != nil
+	if on != w.carries {
+		w.carries, w.rehearse = on, false
+		w.tick.Checked = false
+		w.offRow.Hidden, w.stayed.Checked = !on, false
+		if !on && w.reviewEntry == nil {
+			w.review()
+			w.loadEstimate()
+		}
+	}
+	for _, x := range w.first {
+		x.Base().Hidden = on
+	}
+	w.tick.Hidden = on && !w.tick.Typed()
+	w.carryText.Hidden = !on
+	if !on {
+		return
+	}
+	next := "the next step"
+	for _, s := range cv.Steps {
+		if s.State != "done" && s.State != "skipped" {
+			if s.Title != "" {
+				next = s.Title
+			}
+			break
+		}
+	}
+	w.carryText.Text = spec.Name + " was seen off after its last copy, so nothing is copied or shut down again. The cutover carries on at \"" + next + "\"."
+}
+
+// waitText is rpCutWaitText: a press is answered at once (rule 379). A
+// round that runs is finished first, which can take a while.
+func (w *cutWin) waitText(action string) {
+	_, j, _ := w.r.job(w.agent, w.job)
+	t := "Starting the cutover…"
+	switch {
+	case action == "finish-by-hand":
+		t = "Finishing the cutover…"
+	case action == "schedule":
+		t = "Saving the time…"
+	case action == "rehearse":
+		t = "Asking for the rehearsal…"
+	case w.carries:
+		t = "Checking that the old server is still off. The cutover then carries on."
+	case j.Status.State == "syncing":
+		t = "A copy round is running. The cutover starts by itself as soon as it ends. Nothing is stopped yet."
+	}
+	w.say(t, false)
+	w.show(w.status)
 }
 
 // drawReadiness is rdyDraw(rdyCutBox, rdy, {issuesOnly, cut}): only the
@@ -899,13 +993,22 @@ func (w *cutWin) serviceRows(j RpJob) {
 // act posts the action and closes the window once it started.
 func (w *cutWin) act(action string, extra map[string]any) {
 	r := w.r
+	if r.busy {
+		w.say("The page still waits for another answer. Nothing was started. Press again in a moment.", true)
+		return
+	}
 	body := map[string]any{"agent": w.agent, "id": w.job, "action": action}
 	for k, v := range extra {
 		body[k] = v
 	}
+	if res := r.rdyFor(w.agent, w.job); action != "finish-by-hand" && res != nil && res.Revision != "" {
+		body["reviewed"] = res.Revision
+	}
 	r.note = ""
+	w.waitText(action)
 	r.post("/api/repl/job", body, func(err error) {
 		if err != nil {
+			r.refusedReadiness(w.agent, w.job, err)
 			if !w.closed {
 				w.say(err.Error(), true)
 				w.more.set(err)
@@ -924,10 +1027,29 @@ func (w *cutWin) act(action string, extra map[string]any) {
 	})
 }
 
+// refusedReadiness shows the readiness a refused cutover read just now (rule
+// 292), so the next Cut over confirms what is current.
+func (r *Replicate) refusedReadiness(agent, job string, err error) {
+	var refused interface{ ErrBody() []byte }
+	if r.state == nil || !errors.As(err, &refused) {
+		return
+	}
+	var b struct {
+		Readiness *RdyResult `json:"readiness"`
+	}
+	if json.Unmarshal(refused.ErrBody(), &b) != nil || b.Readiness == nil {
+		return
+	}
+	if r.state.Readiness == nil {
+		r.state.Readiness = map[string]RdyResult{}
+	}
+	r.state.Readiness[agent+"/"+job] = *b.Readiness
+}
+
 func (w *cutWin) doCut() {
 	r := w.r
 	_, j, ok := r.job(w.agent, w.job)
-	if !ok || !w.tick.Checked {
+	if !ok || w.cut.Disabled {
 		return
 	}
 	name := j.Spec.Name
@@ -966,6 +1088,20 @@ func (w *cutWin) doCut() {
 		})
 		return
 	}
+	if w.carries {
+		if !w.stayed.Checked {
+			w.say("Tick that the old server stayed off, or start over as described below.", true)
+			return
+		}
+		extra["offStayed"] = true
+		_, tName := r.cutHosts(w.agent, j, pl)
+		r.ask("Continue the cutover of "+name, []string{"The old server stayed off since its last copy. " + tName + " is prepared to start as the old server."}, "Continue the cutover", true, func() {
+			if !w.closed {
+				w.act("cutover", extra)
+			}
+		})
+		return
+	}
 	if pl != nil {
 		down, restart := w.shutdown.Checked, w.restart.Checked
 		src, tName := r.cutHosts(w.agent, j, pl)
@@ -996,12 +1132,22 @@ func (w *cutWin) doCut() {
 			t += ". Restart the target when ready."
 		}
 		r.ask("Cut over "+name, []string{t}, "Cut over now", true, func() {
-			w.say("Saving the shutdown and restart choices…", false)
+			if w.asking || w.closed {
+				return
+			}
+			w.asking = true
+			w.sync()
+			w.waitText("cutover")
 			go func() {
 				ctx, c := context.WithTimeout(context.Background(), time.Minute)
 				defer c()
 				err := r.api.Post(ctx, vsURL(tid, ""), map[string]any{"action": "options", "shutdown": down, "restart": restart}, nil)
 				r.onUI(func() {
+					w.asking = false
+					if w.closed {
+						return
+					}
+					w.sync()
 					if err != nil {
 						w.say(err.Error(), true)
 						return

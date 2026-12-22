@@ -31,9 +31,12 @@ type LmState struct {
 	Services      []string          `json:"services"`
 	ServiceStates map[string]string `json:"serviceStates"`
 	PowerReady    bool              `json:"powerReady"`
-	Version       string            `json:"version"`
-	Note          string            `json:"note"`
-	CutoverAt     string            `json:"cutoverAt"`
+	// PowerWay is how this console can turn the old server on now: "vm",
+	// "wake" or "none".
+	PowerWay  string `json:"powerWay"`
+	Version   string `json:"version"`
+	Note      string `json:"note"`
+	CutoverAt string `json:"cutoverAt"`
 }
 
 // lmNewAgent is lmNewAgent: an agent from 3.5.84 on names its role.
@@ -91,8 +94,17 @@ type lmWin struct {
 	busy             bool
 	err, sent        string
 	cert             string
-	closed           bool
-	timer            *time.Timer
+	// quiet: the check every 15 seconds, or Check now, runs; the buttons
+	// stay usable and next is the step pressed meanwhile (rule 379). asked
+	// is Check now's own wait. stepErr is what a step answered, for the
+	// state stepReview. missed: the last check got no answer; held: what was
+	// known before it stays. cleared: a change took the answers away.
+	quiet, asked          bool
+	next                  string
+	stepErr, stepReview   string
+	missed, held, cleared bool
+	closed                bool
+	timer                 *time.Timer
 
 	writes                     *ui.Select
 	isolated, old, certTick    *ui.Checkbox
@@ -121,23 +133,23 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	}
 	w.writes = pageSelect([]ui.Option{{Value: "", Text: "Review new data on the replacement"}, {Value: "none", Text: "There have been no new writes"}, {Value: "saved", Text: "I saved the new data separately"}}, "")
 	w.writes.Label = "Changes since cutover"
-	w.writes.OnChange = func(string) { w.draw() }
-	w.isolated = ui.NewCheckbox("I checked at the console that the replacement is off or isolated from clients and the original server.", false, func(bool) { w.draw() })
-	w.old = ui.NewCheckbox("I verified that the original server is answering. This older agent cannot identify its role.", false, func(bool) { w.draw() })
+	w.writes.OnChange = func(string) { w.cleared = false; w.draw() }
+	w.isolated = ui.NewCheckbox("I checked at the console that the replacement is off or isolated from clients and the original server.", false, func(bool) { w.cleared = false; w.draw() })
+	w.old = ui.NewCheckbox("I verified that the original server is answering. This older agent cannot identify its role.", false, func(bool) { w.cleared = false; w.draw() })
 	w.certTick = ui.NewCheckbox("", false, nil)
 	w.certTick.Base().Hidden = true
 	w.steps = ui.VBox(0)
 	w.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap = true
 	w.bmc = formInput("", 0)
-	w.bmc.OnChange = func(string) { w.forgetController() }
+	w.bmc.OnChange = func(string) { w.forgetController(); w.draw() }
 	w.bmcUser = formInput("", 0)
 	w.bmcPass = formInput("", 0)
 	w.bmcPass.Password = true
-	w.bmcLink = ui.NewLinkButton("Physical server: turn it on through its iDRAC or iLO", func() { w.openBMC() })
+	w.bmcLink = ui.NewLinkButton("Only for a physical server: its iDRAC or iLO", func() { w.openBMC() })
 	w.isoBox = w.isolated
 	w.oldBox = w.old
-	w.check = ui.CheckNowButton(func() { w.call("state") })
+	w.check = ui.CheckNowButton(w.checkNow)
 	w.leave = ui.SecondaryButton("Switch replacement back", "", func() {
 		w.confirm("leave", "Switch the replacement back?", "The replacement restarts into its original Windows in about a minute. When its C: drive was swapped in as files, Windows Recovery first puts the original files back and keeps the moved server’s files in C:\\Moved server. Verify isolation before turning on the old server.", "Switch back")
 	})
@@ -145,15 +157,17 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 		w.confirm("power", "Start the original server?", "Keep the replacement isolated. Windows may start applications automatically.", "Turn on")
 	})
 	w.powerOffline = ui.SecondaryButton("Start it without its network", "", func() {
-		review := ""
-		if w.st != nil {
-			review = w.st.Review
-		}
+		review := w.review()
 		w.r.ask("Start the original server without its network?", []string{"Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.", "Keep the replacement isolated.", w.computer}, "Start without network", false, func() {
-			if w.st != nil && review == w.st.Review {
+			if w.closed {
+				return
+			}
+			if w.st != nil && review == w.st.Review && !w.powerOffline.Disabled {
 				w.noNetwork = true
 				w.call("power")
+				return
 			}
+			w.changed()
 		})
 	})
 	w.rollb = ui.PrimaryButton("Restore services", func() {
@@ -190,35 +204,75 @@ func (w *lmWin) forgetController() {
 
 // openBMC is #lmBmcBox, a fold, as a right-side drawer (rule 330).
 func (w *lmWin) openBMC() {
-	body := ui.VBox(10, formHelp("Used only when no VM of that name is on a host open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover."))
+	body := ui.VBox(10, formHelp("A VM needs nothing here: Turn on original server starts it when its host is open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover."))
 	row := ui.HBox(8, grow(formField("iDRAC or iLO address", w.bmc)), grow(formField("User name", w.bmcUser)), grow(formField("Password", w.bmcPass)))
 	row.Align = ui.AlignEnd
 	body.Children = append(body.Children, row)
-	d := ui.NewDrawer("Turn it on through its iDRAC or iLO", body)
+	d := ui.NewDrawer("Only for a physical server: its iDRAC or iLO", body)
 	d.Width = 560
 	d.Open(w.r.ctx)
 }
 
 func (w *lmWin) confirm(action, title, detail, button string) {
-	review := ""
-	if w.st != nil {
-		review = w.st.Review
-	}
+	review := w.review()
+	b := map[string]*ui.Button{"leave": w.leave, "power": w.power, "rollback": w.rollb}[action]
 	w.r.ask(title, []string{detail, "Changes on the replacement will not be copied back.", w.computer}, button, action != "power", func() {
-		if w.st != nil && review == w.st.Review {
-			w.call(action)
+		if w.closed {
+			return
 		}
+		if w.st != nil && review == w.st.Review && !b.Disabled {
+			w.call(action)
+			return
+		}
+		w.changed()
 	})
 }
 
-func (w *lmWin) call(action string) {
-	if w.busy || w.closed {
+func (w *lmWin) review() string {
+	if w.st == nil {
+		return ""
+	}
+	return w.st.Review
+}
+
+// changed is lmChanged: a press that is not sent says so.
+func (w *lmWin) changed() {
+	w.stepErr, w.stepReview = "Nothing was sent: the server or its job changed while it was checked. Check the steps and press again.", w.review()
+	w.draw()
+}
+
+// checkNow shows that it checks, and a step pressed meanwhile waits for it.
+func (w *lmWin) checkNow() {
+	w.stepErr = ""
+	if w.st == nil {
+		w.call("state")
 		return
 	}
-	review := ""
-	if w.st != nil {
-		review = w.st.Review
+	if !w.busy {
+		w.send("state", true)
 	}
+	w.asked = w.busy
+	w.draw()
+}
+
+func (w *lmWin) call(action string) { w.send(action, false) }
+
+// send is lmCall. The check every 15 seconds is quiet: the buttons stay
+// usable while it runs, and a step pressed meanwhile goes on when it has
+// ended with the same state (rule 379).
+func (w *lmWin) send(action string, quiet bool) {
+	if w.closed {
+		return
+	}
+	if w.busy && w.quiet && !quiet {
+		w.next, w.quiet = action, false
+		w.draw()
+		return
+	}
+	if w.busy {
+		return
+	}
+	review := w.review()
 	body := map[string]any{"agent": w.agent, "job": w.job, "computer": w.computer, "action": action, "reviewed": review, "writes": w.writes.Value, "isolated": w.isolated.Checked, "oldConfirmed": w.old.Checked}
 	if action == "power" {
 		thumb := ""
@@ -235,8 +289,11 @@ func (w *lmWin) call(action string) {
 	if w.timer != nil {
 		w.timer.Stop()
 	}
-	w.busy, w.err = true, ""
-	w.draw()
+	w.busy, w.quiet = true, quiet
+	if !quiet {
+		w.err, w.stepErr = "", ""
+		w.draw()
+	}
 	go func() {
 		ctx, c := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer c()
@@ -245,62 +302,98 @@ func (w *lmWin) call(action string) {
 		}
 		err := w.r.api.Post(ctx, "/api/repl/livetarget-rollback", body, &out)
 		w.r.onUI(func() {
-			if w.closed {
-				return
+			if !w.closed {
+				w.answered(action, review, out.State, err)
 			}
-			w.busy = false
-			was := w.st
-			w.st = nil
-			var refusal struct {
-				NoNetwork   bool `json:"noNetwork"`
-				Certificate *struct {
-					Thumbprint string `json:"thumbprint"`
-				} `json:"certificate"`
-			}
-			var refused interface{ ErrBody() []byte }
-			if action == "power" && errors.As(err, &refused) {
-				_ = json.Unmarshal(refused.ErrBody(), &refusal)
-			}
-			if err != nil {
-				w.err = err.Error()
-				if refusal.NoNetwork {
-					// Adapters that would not reconnect change nothing on the
-					// server, so the checks stand (rule 371).
-					w.st = was
-				}
-			} else {
-				w.st = out.State
-			}
-			if w.st != nil {
-				w.at = w.r.Now()
-			}
-			if w.st == nil || review != "" && w.st.Review != review {
-				w.old.Checked, w.isolated.Checked = false, false
-				w.forgetController()
-				if action == "state" && review != "" {
-					w.writes.Value = ""
-				}
-			}
-			if action == "power" {
-				w.forgetController()
-				w.offline, w.noNetwork = refusal.NoNetwork, false
-				if refusal.Certificate != nil {
-					w.cert = refusal.Certificate.Thumbprint
-					w.certTick.Text = "Verify the controller certificate (" + w.cert + "), check the server again and re-enter the password."
-					w.certTick.Base().Hidden = false
-				}
-			}
-			if action != "state" && err == nil {
-				w.sent = action
-				go w.r.load()
-			}
-			w.draw()
-			w.timer = time.AfterFunc(15*time.Second, func() { w.r.onUI(func() { w.call("state") }) })
 		})
 	}()
 }
 
+// answered is lmCall's callback.
+func (w *lmWin) answered(action, review string, now *LmState, err error) {
+	next := w.next
+	w.next, w.busy, w.quiet, w.asked, w.err = "", false, false, false, ""
+	if err != nil {
+		w.err, now = err.Error(), nil
+	}
+	var refusal struct {
+		NoNetwork   bool `json:"noNetwork"`
+		Certificate *struct {
+			Thumbprint string `json:"thumbprint"`
+		} `json:"certificate"`
+	}
+	var refused interface{ ErrBody() []byte }
+	if action == "power" && errors.As(err, &refused) {
+		_ = json.Unmarshal(refused.ErrBody(), &refusal)
+	}
+	// One check of the original server without an answer (a slow or dead
+	// address) is no change: what is known stays, and so do the ticks. A
+	// refused step changes nothing here either.
+	was, silent := w.st, now == nil || now.Error != ""
+	w.held = action == "state" && !w.missed && silent && was != nil && was.Review != "" && was.Answering && !was.Moved && !was.OtherMove && was.Error == ""
+	if action == "state" {
+		w.missed = w.held || w.missed && silent
+	}
+	if w.held {
+		w.err = ""
+	}
+	if w.held || action != "state" && err != nil {
+		w.st = was
+	} else {
+		w.st = now
+	}
+	if now != nil {
+		w.at = w.r.Now()
+	}
+	// What a step answered stays until the next press, or until the check
+	// finds another state; the quiet check never wipes it.
+	if action != "state" && err != nil {
+		w.stepErr, w.stepReview = w.err, review
+	} else if w.st != nil && w.stepErr != "" && w.st.Review != w.stepReview {
+		w.stepErr = ""
+	}
+	if w.st == nil || review != "" && w.st.Review != review {
+		had, wrote := w.isolated.Checked, w.writes.Value
+		w.old.Checked, w.isolated.Checked = false, false
+		w.forgetController()
+		if action == "state" {
+			// The answer about new data holds once the replacement was
+			// switched back from here: nothing writes on it any more.
+			if review != "" && (w.sent == "" || w.st != nil && w.st.Moved) {
+				w.writes.Value = ""
+			}
+			if had || wrote != "" && w.writes.Value == "" {
+				w.cleared = true
+			}
+		}
+	}
+	if action == "power" {
+		w.forgetController()
+		w.offline, w.noNetwork = refusal.NoNetwork, false
+		if refusal.Certificate != nil {
+			w.cert = refusal.Certificate.Thumbprint
+			w.certTick.Text = "Verify the controller certificate (" + w.cert + "), check the server again and re-enter the password."
+			w.certTick.Base().Hidden = false
+		}
+	}
+	if action != "state" && err == nil {
+		w.sent = action
+		go w.r.load()
+	}
+	w.draw()
+	if next != "" && (next == "state" || w.st != nil && w.st.Review == review) {
+		w.call(next)
+		return
+	}
+	if next != "" {
+		w.noNetwork = false
+		w.changed()
+	}
+	w.timer = time.AfterFunc(15*time.Second, func() { w.r.onUI(func() { w.send("state", true) }) })
+}
+
 func (w *lmWin) draw() {
+	busy := w.busy && !w.quiet
 	st := w.st
 	if st == nil {
 		st = &LmState{}
@@ -310,17 +403,21 @@ func (w *lmWin) draw() {
 	moved, old := answered && st.Moved, answered && !st.Moved
 	cut := answered && st.JobState == "cut-over"
 	off := verified && !st.Answering
+	// The console can turn the old server on itself, or an iDRAC or iLO is
+	// typed; never assume that the server is physical (rule 379).
+	bmc := strings.TrimSpace(w.bmc.Value) != ""
+	canPower := off && st.PowerReady && (st.PowerWay != "none" || bmc)
 	paused := old && st.JobState == "paused"
 	// Rule 358: a rolled-back job may Roll back again, which only tells the
 	// target servers again.
 	retell := paused && st.CutoverAt != "" && !st.Restoring
 	missing := "Check again"
-	if w.busy {
+	if busy {
 		missing = "Checking…"
 	}
 	reviewed := w.writes.Value != ""
 	isolated := w.isolated.Checked
-	canAct := verified && reviewed && !w.busy && !st.Restoring
+	canAct := verified && reviewed && !busy && !st.Restoring
 	svc := ""
 	if old && len(st.Services) > 0 {
 		var parts []string
@@ -341,9 +438,12 @@ func (w *lmWin) draw() {
 		}
 		return def
 	}
-	s1 := pick([]bool{moved, old, off}, []string{"Replacement is running", "Original server answers", "No reply. Check the console."}, missing)
+	s1 := pick([]bool{moved, old, off}, []string{"Replacement is running", "Original server answers", "Nothing answers, as expected until the original server is on"}, missing)
 	t1 := pick([]bool{moved, old}, []string{"check", "ok"}, "auto")
-	s2 := pick([]bool{old, moved, off && st.PowerReady, off}, []string{st.Computer + " answers", "Wait for step 1", "Verify isolation first", "Verify the last cutover and start it manually"}, missing)
+	s2 := pick([]bool{old, moved, off && !canPower, off && st.PowerWay == "wake" && !bmc, off}, []string{st.Computer + " answers", "Wait for step 1",
+		"Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.",
+		"Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.",
+		"Verify isolation, then choose Turn on original server"}, missing)
 	t2 := pick([]bool{old}, []string{"ok"}, "check")
 	s3 := missing
 	switch {
@@ -368,33 +468,40 @@ func (w *lmWin) draw() {
 	w.steps.Children = []ui.Widget{rpcoRowW("1. Switch the replacement back", s1, t1), rpcoRowW("2. Turn on the original server", s2, t2), rpcoRowW("3. Restore services and pause the job", s3, t3)}
 	needTick := old && cut && !(st.Version != "" && lmNewAgent(st.Version))
 	w.oldBox.Base().Hidden = !needTick
-	w.isoBox.Base().Hidden = moved
-	w.isolated.Disabled = w.busy || moved
-	w.writes.Disabled = w.busy
-	w.old.Disabled = w.busy
-	w.power.Hidden = !off || !st.PowerReady
+	w.isoBox.Base().Hidden = w.st == nil || moved
+	w.isolated.Disabled = busy || moved
+	w.writes.Disabled = busy
+	w.old.Disabled = busy
+	w.power.Hidden = !canPower
 	w.leave.Hidden = !moved || !cut
 	w.rollb.Hidden = !old || !(cut || retell)
-	w.power.Disabled = !canAct || !off || !st.PowerReady || !isolated || w.sent == "power"
+	w.power.Disabled = !canAct || !canPower || !isolated || w.sent == "power"
 	w.powerOffline.Hidden = !w.offline || !off
 	w.powerOffline.Disabled = !canAct || !off || !isolated || w.sent == "power"
 	w.bmcLink.Hidden = !(off && st.PowerReady) && w.cert == ""
 	w.leave.Disabled = !canAct || !moved || !cut || w.sent == "leave"
 	w.rollb.Disabled = !canAct || !old || !(cut || retell) || !isolated || (needTick && !w.old.Checked) || w.sent == "rollback"
-	w.check.Disabled = w.busy
+	w.check.Disabled = busy || w.asked
 	issue := w.err
+	if issue == "" {
+		issue = w.stepErr
+	}
 	if issue == "" && st.OtherMove {
 		issue = "The replacement belongs to another move. Check the job and both servers."
 	}
-	if issue == "" {
+	if issue == "" && !off {
 		issue = st.Error
 	}
 	w.status.Tone = ui.ToneMuted
 	switch {
-	case w.busy:
+	case busy || w.asked:
 		w.status.Text = "Checking the server and job…"
 	case issue != "":
 		w.status.Text, w.status.Tone = issue, ui.ToneBad
+	case w.cleared:
+		w.status.Text = "The server’s state changed, so answer the questions above again."
+	case w.held:
+		w.status.Text = "The last check got no answer. It is asked again every 15 seconds."
 	case st.Note != "":
 		w.status.Text = st.Note
 	case paused && st.JobMessage != "":

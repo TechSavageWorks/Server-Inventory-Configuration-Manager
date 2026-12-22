@@ -99,6 +99,29 @@ func (p *Places) SetPick(key, value string) {
 	p.save()
 }
 
+// Seen is place.info[key]: something shown once, kept across restarts.
+// known is false until the saved places were read.
+func (p *Places) Seen(key string) (seen, known bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var all map[string]json.RawMessage
+	_ = json.Unmarshal(p.m["info"], &all)
+	_, seen = all[key]
+	return seen, p.ok
+}
+
+// SetSeen sets place.info[key] and saves.
+func (p *Places) SetSeen(key string) {
+	p.mu.Lock()
+	all := map[string]json.RawMessage{}
+	_ = json.Unmarshal(p.m["info"], &all)
+	all[key] = json.RawMessage("1")
+	b, _ := json.Marshal(all)
+	p.m["info"] = b
+	p.mu.Unlock()
+	p.save()
+}
+
 // save posts the places 1.2 s after the last change, as placeSave.
 func (p *Places) save() {
 	p.mu.Lock()

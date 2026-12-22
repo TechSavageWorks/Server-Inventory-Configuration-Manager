@@ -217,7 +217,7 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		if rec := j.Recovery; rec != nil && rec.Summary != "" && j.Status.State != "cut-over" {
 			sk = append(sk, formHelp(rec.Summary))
 		}
-		if adv := rpJobAdvice(a, j); adv != "" {
+		if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j)); adv != "" {
 			l := ui.Text("Next: "+adv, 12.5, ui.WeightSemibold, ui.ToneWarn)
 			l.Wrap = true
 			sk = append(sk, l)

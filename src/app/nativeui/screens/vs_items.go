@@ -158,6 +158,8 @@ func SeedLine(p VSPair) (text string, running bool, button string) {
 
 // VSPlan is vsPlan, the fields the cards read.
 type VSPlan struct {
+	// Updated is when the target last changed the plan.
+	Updated        string    `json:"updated"`
 	Paused         bool      `json:"paused"`
 	JobUnavailable bool      `json:"jobUnavailable"`
 	Watch          bool      `json:"watch"`

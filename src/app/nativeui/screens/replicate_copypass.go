@@ -58,9 +58,10 @@ func (r *Replicate) passwordNeeded(agentID string, j RpJob) string {
 		plan *VSPlan
 		held bool
 	}
+	// The newest reading of the drive plan counts (rule 381).
 	var first *seen
 	add := func(pl *VSPlan, held bool) {
-		if first == nil && pl != nil && pl.Job == j.Spec.ID && (pl.Agent == "" || pl.Agent == agentID) {
+		if pl != nil && pl.Job == j.Spec.ID && (pl.Agent == "" || pl.Agent == agentID) && (first == nil || vsPlanNewer(pl, first.plan)) {
 			first = &seen{pl, held}
 		}
 	}
@@ -86,6 +87,13 @@ func (r *Replicate) passwordNeeded(agentID string, j RpJob) string {
 		}
 	}
 	return ""
+}
+
+// vsPlanNewer is vsPlanNewer: a was read from its target after b.
+func vsPlanNewer(a, b *VSPlan) bool {
+	at, okA := vsParse(a.Updated)
+	bt, okB := vsParse(b.Updated)
+	return okA && (!okB || at.After(bt))
 }
 
 // copiesEnded is rpCopiesEnded: the job replicates, but its drives had their
@@ -353,7 +361,9 @@ func (w *cutWin) buildPass() {
 
 // refused shows what a refused cutover asks for.
 func (w *cutWin) refused(msg string, extra map[string]any) {
-	w.offRow.Hidden, w.stayed.Checked = !strings.Contains(msg, cutOffErr), false
+	if strings.Contains(msg, cutOffErr) {
+		w.offRow.Hidden, w.stayed.Checked = false, false
+	}
 	m := cutPassErr.FindStringSubmatch(msg)
 	if m == nil {
 		w.r.relayout()

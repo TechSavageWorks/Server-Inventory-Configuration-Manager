@@ -117,6 +117,8 @@ func (r *Replicate) agentPane(id string) {
 	agentState := "Not answering"
 	if live.Reachable {
 		agentState = "Answering"
+	} else if live.Pending {
+		agentState = "Checking…"
 	}
 	tiles := [][3]string{{"Agent", agentState}, {"Jobs", fmt.Sprint(len(live.Jobs))}, {"Agent version", ver}, {"Address", a.Address}}
 	if live.Platform != "" {
@@ -261,12 +263,15 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	r.pane.SetHead(title, rpJobMessage(j), ui.NewChip(rpStateText(j), rpChipTone[t]))
 	var kids []ui.Widget
-	if adv := rpJobAdvice(a, j); adv != "" {
+	if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j)); adv != "" {
 		l := ui.Text("Next: "+adv, 12, ui.WeightSemibold, ui.ToneWarn)
 		l.Wrap = true
 		kids = append(kids, l)
 	}
-	done, busy, paused := st.State == "cut-over", st.State == "cutting-over", st.State == "paused"
+	// A cutover that saw the old server off carries on (rule 382), so the
+	// job counts as cut over here, never as cutting over now.
+	carries := r.cutCarries(agentID, j) != nil
+	done, busy, paused := st.State == "cut-over" || carries, st.State == "cutting-over" && !carries, st.State == "paused"
 	seeded := rpSeeded(j)
 	canCut, cutWhy := r.canCutNow(agentID, jobID, j)
 	cutText, resume := r.cutOpenText(agentID, jobID, j)

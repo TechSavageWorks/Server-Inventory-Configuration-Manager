@@ -98,8 +98,8 @@ func TestRollbackControllerCertificate(t *testing.T) {
 	if w.cert != "AB12" || w.certTick.Hidden || !strings.Contains(w.certTick.Text, "AB12") {
 		t.Fatalf("cert %q hidden %v", w.cert, w.certTick.Hidden)
 	}
-	if w.st != nil || w.offline {
-		t.Fatal("another refusal must clear the checks and not offer a start without network")
+	if w.st == nil || !w.isolated.Checked || w.offline {
+		t.Fatal("a refused step changes nothing on the server, and it must not offer a start without network")
 	}
 }
 

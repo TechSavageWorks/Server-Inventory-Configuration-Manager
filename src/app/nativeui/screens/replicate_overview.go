@@ -691,6 +691,8 @@ func (r *Replicate) rpServerTiles(a RpAgentRow, j RpJob) []ui.Widget {
 	agentTone, agentWord := "warning", "Not answering"
 	if alive.Reachable {
 		agentTone, agentWord = "good", "Answering"
+	} else if alive.Pending {
+		agentWord = "Checking…"
 	}
 	tiles := []ui.Widget{rpTile("Source server", agentName(a), "", a.Address, true), rpTile("Source agent", agentWord, agentTone, alive.Error, true)}
 	var tgt *RpTargetRow

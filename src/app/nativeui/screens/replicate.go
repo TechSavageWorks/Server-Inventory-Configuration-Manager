@@ -49,6 +49,8 @@ type Replicate struct {
 	// Jobs opens the native forms Jobs already has (Cut over…, Test
 	// failover…) on this screen, and Open in Jobs.
 	Jobs *Jobs
+	// Places remembers what was shown once (the Post-cutover checklist).
+	Places *Places
 	// OpenJobs shows a row in Jobs (asOpenFor).
 	OpenJobs func(key string)
 	// OpenHistory shows Migration history with this record picked.
@@ -262,7 +264,24 @@ func (r *Replicate) load() {
 			r.add.sync()
 		}
 		r.relayout()
+		if kind, a, j := rpKeyParts(r.list.Selected); err == nil && kind == "j" && r.stop != nil {
+			r.checklistAfterSwitch(a, j)
+		}
 	})
+}
+
+// RefreshTargets asks every target now what it needs (rule 381).
+func (r *Replicate) RefreshTargets() {
+	if r.state == nil || len(r.state.Targets) == 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if r.api.Post(ctx, "/api/repl/targets", map[string]any{"action": "refresh"}, nil) == nil {
+			r.load()
+		}
+	}()
 }
 
 // ShowView picks Jobs, Sources or Targets (setRpView), as the cards of New
@@ -524,7 +543,7 @@ func (r *Replicate) rowKeys() []string {
 		var keep []RpAgentRow
 		for _, a := range agents {
 			if r.filter == "unreachable" {
-				if !a.Live.Reachable {
+				if !a.Live.Reachable && !a.Live.Pending {
 					keep = append(keep, a)
 				}
 				continue
@@ -932,6 +951,9 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 	server.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 206, Text: func(k string) string {
 		if a, j, ok := r.rowJob(k); ok {
+			if a.Live.Pending && !a.Live.Reachable {
+				return "Checking the agent"
+			}
 			if !a.Live.Reachable {
 				return "Agent not answering"
 			}
@@ -1055,6 +1077,11 @@ func (r *Replicate) runRowAction(k string) {
 func (r *Replicate) paintProgress(x *ui.Ctx, c ui.Canvas, p rpProgress, cell ui.Rect) {
 	t := x.Theme
 	bar := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-5)/2, W: math.Min(70, cell.W*0.3), H: 5}
+	if p.Hide {
+		f := t.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
+		ui.TextCentered(c, f, t.Themed(ui.Hex("#475467"), ui.TwinText), cell.X, cell, ui.TextFits(c, f, p.Word, cell.W))
+		return
+	}
 	c.FillRoundRect(bar, 2.5, t.Themed(barTrack, ui.TwinFill))
 	fill := map[string]ui.Color{"danger": ui.Hex("#c2413a"), "warning": ui.Hex("#d08a14"), "active": ui.Hex("#2563eb"), "good": ui.Hex("#1d8a52")}[p.Tone]
 	if fill == (ui.Color{}) {

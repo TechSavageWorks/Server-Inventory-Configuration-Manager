@@ -116,8 +116,11 @@ type RpFeature struct {
 
 // RpLive is replAgentLive.
 type RpLive struct {
-	LastContact  string    `json:"lastContact"`
-	Reachable    bool      `json:"reachable"`
+	LastContact string `json:"lastContact"`
+	Reachable   bool   `json:"reachable"`
+	// Pending: not asked yet since the application started, so nothing says
+	// that it does not answer (rule 381).
+	Pending      bool      `json:"pending"`
 	Error        string    `json:"error"`
 	Hint         string    `json:"hint"`
 	LastStop     string    `json:"lastStop"`
@@ -224,13 +227,17 @@ type RpSpace struct {
 // RpStatus is replJobStatus: the pane's JobStatus and what the list adds.
 type RpStatus struct {
 	JobStatus
-	Message           string   `json:"message"`
-	InitialCopyAt     string   `json:"initialCopyAt"`
-	LastStart         string   `json:"lastStart"`
-	LastEnd           string   `json:"lastEnd"`
-	NextRun           string   `json:"nextRun"`
-	PauseAfterRound   bool     `json:"pauseAfterRound"`
-	CutoverDone       string   `json:"cutoverDone"`
+	Message         string `json:"message"`
+	InitialCopyAt   string `json:"initialCopyAt"`
+	LastStart       string `json:"lastStart"`
+	LastEnd         string `json:"lastEnd"`
+	NextRun         string `json:"nextRun"`
+	PauseAfterRound bool   `json:"pauseAfterRound"`
+	CutoverDone     string `json:"cutoverDone"`
+	// StopReceipt is the moved server's own proof that the old one stopped.
+	StopReceipt *struct {
+		Mark string `json:"mark"`
+	} `json:"stopReceipt"`
 	Phase             string   `json:"phase"`
 	StallAfterSeconds int64    `json:"stallAfterSeconds"`
 	CutoverAttempt    int      `json:"cutoverAttempt"`
@@ -396,8 +403,9 @@ func rpStateText(j RpJob) string {
 	return label
 }
 
-// rpJobAdvice is rpJobAdvice: what to do next, in plain words.
-func rpJobAdvice(a RpAgentRow, j RpJob) string {
+// rpJobAdvice is rpJobAdvice: what to do next, in plain words. password is
+// the account whose password the drive copies wait for, or "".
+func rpJobAdvice(a RpAgentRow, j RpJob, password string) string {
 	st, b := j.Status, rpJobBucket(j)
 	name := agentName(a)
 	if st.Native != nil {
@@ -419,8 +427,16 @@ func rpJobAdvice(a RpAgentRow, j RpJob) string {
 	case b == "seeding":
 		return "The initial copy is still running. It is not ready to cut over until it completes."
 	case b == "behind":
+		filesOnly := j.Spec.FilesOnly && len(j.Spec.Disks) == 0
+		if password != "" && filesOnly {
+			return "The drive copies wait for the password of " + password + ". Open the job and type it."
+		}
 		if rpTime(st.RecoveryPoint) == "" {
 			return "No round has finished yet. Open the job and Sync now."
+		}
+		if password != "" {
+			// A recovery point counts the oldest drive (rule 380).
+			return "The oldest copied drive is " + rpAge(float64(j.RPOSeconds)) + " old, because the drive copies wait for the password of " + password + ". Open the job and type it."
 		}
 		lim := j.Spec.RPOMinutes
 		if lim <= 0 {
@@ -525,6 +541,8 @@ type rpProgress struct {
 	Keep  []string
 	Line  string
 	Empty bool
+	// Hide leaves the bar out: nothing says how far it is.
+	Hide bool
 }
 
 func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
@@ -783,6 +801,8 @@ func rpAgentState(a RpAgentRow) rpAgentChip {
 	switch {
 	case a.Live.Reachable:
 		return rpAgentChip{Text: "Agent OK", Tone: "good"}
+	case a.Live.Pending:
+		return rpAgentChip{Text: "Checking…"}
 	case reAgentKey.MatchString(a.Live.Error):
 		return rpAgentChip{Text: "Needs pairing", Tone: "warning", Pair: true}
 	case rpAgentStopped(a):

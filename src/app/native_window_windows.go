@@ -77,6 +77,7 @@ func (app *application) openNativeWindow(address string) bool {
 	rep := screens.NewReplicate(client)
 	rep.Relayout = relayout
 	rep.Jobs = jobs
+	rep.Places = jobs.Places
 	conv := screens.NewConvert(client)
 	conv.Relayout = relayout
 	dcs := screens.NewDomainControllers(client)
@@ -650,7 +651,7 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	openSettings := func(tab string) {
 		if x := ctxOf(); x != nil {
-			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, OpenAlerts: appMenu.Act["mbAlerts"]})
+			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, StrictChanged: rep.RefreshTargets, OpenAlerts: appMenu.Act["mbAlerts"]})
 		}
 	}
 	// The status bar's toggle keeps its choice in Settings, as the page's

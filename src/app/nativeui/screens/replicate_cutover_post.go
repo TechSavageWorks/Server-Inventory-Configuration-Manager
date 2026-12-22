@@ -131,6 +131,71 @@ type rpcoPost struct {
 	renameMsg *ui.Label
 }
 
+// cutSwitch is rpcoSwitch: the proof that a cutover of the job really
+// switched to the new server (rule 295) and when, or "". The agent's cut-over
+// flag alone never counts.
+func (r *Replicate) cutSwitch(agent string, j RpJob) (key, at string) {
+	id, st := j.Spec.ID, j.Status
+	if cv := r.rpLiveCutoverFor(agent, id); cv != nil && cv.Job == id && (cv.Agent == "" || cv.Agent == agent) && lcDone(cv) && !cv.Running && cv.Error == "" {
+		for _, s := range cv.Steps {
+			if s.ID == "restart" && s.State == "done" && rpTime(cv.Finished) != "" {
+				return "lc|" + cv.Finished, cv.Finished
+			}
+		}
+	}
+	if st.State != "cut-over" {
+		return "", ""
+	}
+	if st.StopReceipt != nil && rpTime(st.StopReceipt.Mark) != "" {
+		if at = rpTime(st.CutoverDone); at == "" {
+			at = st.StopReceipt.Mark
+		}
+		return "mv|" + st.StopReceipt.Mark, at
+	}
+	if iso := r.isoFor(agent, id); iso != nil && iso.StartupJob == id && iso.StartupState == "confirmed" {
+		if at = rpTime(j.FailedOverAt); at == "" {
+			at = rpTime(st.CutoverDone)
+		}
+		if at != "" {
+			return "vm|" + iso.ID + "|" + at, at
+		}
+	}
+	return "", ""
+}
+
+// seenKey is rpcoSeenKey: the page's own key, so both windows agree.
+func seenKey(agent, job, sw string) string {
+	k := []rune("rpco:" + agent + "|" + job + "|" + sw)
+	if len(k) > 79 {
+		k = k[len(k)-79:]
+	}
+	return string(k)
+}
+
+// checklistAfterSwitch is rpcoRefreshJob's automatic opening: the picked
+// job's checklist opens by itself once per switch, within six hours of it,
+// remembered across restarts (rule 379), and never over another window.
+func (r *Replicate) checklistAfterSwitch(agent, job string) {
+	_, j, ok := r.job(agent, job)
+	if !ok || r.Places == nil || r.ctx == nil || r.ctx.UI == nil || len(r.ctx.UI.Overlays()) > 0 {
+		return
+	}
+	sw, at := r.cutSwitch(agent, j)
+	t, okAt := vsParse(at)
+	if sw == "" || !okAt {
+		return
+	}
+	if ago := r.Now().Sub(t); ago >= 6*time.Hour || ago <= -5*time.Minute {
+		return
+	}
+	k := seenKey(agent, job, sw)
+	if seen, known := r.Places.Seen(k); seen || !known {
+		return
+	}
+	r.Places.SetSeen(k)
+	r.openPostChecklist(agent, job)
+}
+
 // openPostChecklist is rpcoOpen(false, true): Post-cutover checklist….
 func (r *Replicate) openPostChecklist(agent, id string) *rpcoCtx {
 	if r.ctx == nil {

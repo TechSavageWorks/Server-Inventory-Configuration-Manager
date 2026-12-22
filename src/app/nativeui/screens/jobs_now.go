@@ -368,6 +368,14 @@ func Now(r JobRow) NowCell {
 		if len(bits) > 0 {
 			n.Title += " · " + strings.Join(bits, " · ")
 		}
+		if r.CopiesEnded || r.PasswordFor != "" {
+			// A running round never hides what a cutover needs (rule 381).
+			n.Hint, n.Tone = RowHint(r)
+			n.HintTitle = r.Reason
+			if n.HintTitle == "" {
+				n.HintTitle = n.Hint
+			}
+		}
 		return n
 	}
 	if !track {
@@ -419,6 +427,12 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Re
 		w := c.MeasureText(top, n.Top).W
 		w = math.Max(w, c.MeasureText(small, n.Sub).W)
 		w = math.Min(cell.W, math.Max(w, math.Max(90, math.Min(150, 0.08*x.ViewW()))))
+		f := t.SansFont(fs, ui.WeightNormal)
+		if n.Hint != "" {
+			w = math.Min(w, math.Max(60, cell.W-c.MeasureText(f, n.Hint).W-8))
+			at := cell.X + w + 8
+			ui.TextCentered(c, f, t.Themed(hintWarn, ui.TwinText), at, cell, ui.TextFits(c, f, n.Hint, math.Max(0, cell.Right()-at)))
+		}
 		lh := 12.075
 		h := lh*2 + 4 + 4
 		y := cell.Y + (cell.H-h)/2
@@ -477,7 +491,7 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Re
 func nowText(r JobRow) string {
 	n := Now(r)
 	if n.Stack {
-		return strings.TrimSpace(n.Top + " " + n.Sub)
+		return strings.TrimSpace(strings.TrimSpace(n.Top+" "+n.Sub) + " " + n.Hint)
 	}
 	return strings.TrimSpace(n.Chip + " " + n.Hint)
 }

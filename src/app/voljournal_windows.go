@@ -41,7 +41,7 @@ func init() {
 		}
 		reply, err := vsReadChanges(r.Context(), req)
 		if err != nil {
-			vmReceiverError(w, 409, "change journal unavailable")
+			vmReceiverError(w, 409, "change journal unavailable: "+err.Error())
 			return
 		}
 		json.NewEncoder(w).Encode(reply)

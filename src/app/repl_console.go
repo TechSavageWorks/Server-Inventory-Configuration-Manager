@@ -42,7 +42,10 @@ type replAgentLive struct {
 	LastContact  time.Time `json:"lastContact,omitempty"`
 	Capabilities []string  `json:"capabilities,omitempty"`
 	Reachable    bool      `json:"reachable"`
-	Error        string    `json:"error,omitempty"`
+	// Pending says that this agent was not asked yet since the application
+	// started, so nothing says that it does not answer (rule 381).
+	Pending bool   `json:"pending,omitempty"`
+	Error   string `json:"error,omitempty"`
 	// Hint explains Error in plain words (see replAgentErrorHint).
 	Hint string `json:"hint,omitempty"`
 	// LastStop is the agent's own account of an unclean end of its
@@ -156,7 +159,7 @@ func (c *replConsole) loadLiveCache() {
 			existing.LastContact, existing.Capabilities = cached.LastContact, cached.Capabilities
 			continue
 		}
-		cached.Reachable = false
+		cached.Reachable, cached.Pending = false, true
 		cached.Error = "Not checked since this application started; showing the last known jobs."
 		c.live[record.ID] = cached
 	}
@@ -694,6 +697,8 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 		row := replAgentRow{ID: record.ID, Name: record.Name, Address: record.Address, Thumbprint: record.Thumbprint, OS: record.OS, Pushed: record.Pushed}
 		if live := c.live[record.ID]; live != nil {
 			row.Live = *live
+		} else {
+			row.Live.Pending = true
 		}
 		row.Features = mcFeatureList(row.Live.Version, row.Live.Capabilities, false)
 		row.DirectUpdate = replAgentSupportsDirectUpdate(row)
@@ -717,7 +722,7 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 			row.Live.Alerts = []replAlert{}
 		}
 		summary.Agents++
-		if !row.Live.Reachable {
+		if !row.Live.Reachable && !row.Live.Pending {
 			summary.Unreachable++
 		}
 		for _, job := range row.Live.Jobs {

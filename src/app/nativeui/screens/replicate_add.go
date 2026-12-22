@@ -710,6 +710,7 @@ func (a *rpAdd) pushTarget() {
 		body["user"], body["password"] = u, p
 	}
 	a.tPush.Disabled = true
+	a.tPush.Tooltip = "The target service is being started on " + comp + ". This takes a minute or two."
 	setT("Starting the target service on "+comp+". Sending the program takes a minute or two…", false)
 	api := r.api
 	go func() {
@@ -725,7 +726,7 @@ func (a *rpAdd) pushTarget() {
 		}
 		r.onUI(func() {
 			a.tPass.SetValue("")
-			a.tPush.Disabled = false
+			a.tPush.Disabled, a.tPush.Tooltip = false, ""
 			if err != nil {
 				setT(err.Error(), true)
 				a.tDetails.set(err)
