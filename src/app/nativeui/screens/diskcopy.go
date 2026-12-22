@@ -24,6 +24,9 @@ import (
 type DiskCopy struct {
 	ui.Node
 	api API
+	// OpenLog opens a VM's log window; "" is the whole log (openVmLog).
+	OpenLog func(name string)
+	log     *vmToolLog
 	// Post runs fn on the UI thread; Relayout lays the window out again.
 	Post     func(func())
 	Relayout func()
@@ -174,14 +177,17 @@ type DkSendResult struct {
 
 // DkVMware is the part of vmwareStateResponse this tool reads.
 type DkVMware struct {
-	Running    bool           `json:"running"`
-	Action     string         `json:"action"`
-	Transfers  []DkTransfer   `json:"transfers"`
-	Send       []DkSendResult `json:"send"`
-	SendSerial int64          `json:"sendSerial"`
-	SendError  string         `json:"sendError"`
-	Receiver   DkReceiver     `json:"receiver"`
-	Target     *struct {
+	Running bool   `json:"running"`
+	Action  string `json:"action"`
+	// CancelRequested and Logs feed the card's Log and Stop (vmtoollog.go).
+	CancelRequested bool           `json:"cancelRequested"`
+	Logs            []VmLogLine    `json:"logs"`
+	Transfers       []DkTransfer   `json:"transfers"`
+	Send            []DkSendResult `json:"send"`
+	SendSerial      int64          `json:"sendSerial"`
+	SendError       string         `json:"sendError"`
+	Receiver        DkReceiver     `json:"receiver"`
+	Target          *struct {
 		MediaPath string `json:"mediaPath"`
 		Message   string `json:"message"`
 		Failed    bool   `json:"failed"`
@@ -252,10 +258,16 @@ func NewDiskCopy(api API) *DiskCopy {
 	about := ui.NewLinkButton("About", d.openAbout)
 	head := ui.HBox(10, ui.Text("Receive and send disks", 15, ui.WeightSemibold, ui.ToneText), about, ui.Spacer())
 	head.Align = ui.AlignCenter
-	body := ui.VBox(12, rolePick, d.cards, d.mediaCard)
+	d.log = newVMToolLog(api, d.onUI, d.relayout, func() *ui.Ctx { return d.ctx })
+	d.log.OpenWhole = func() {
+		if d.OpenLog != nil {
+			d.OpenLog("")
+		}
+	}
+	body := ui.VBox(12, rolePick, d.cards, d.mediaCard, d.log.Link)
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
-	d.Children = []ui.Widget{ui.VBox(10, head, sc)}
+	d.Children = []ui.Widget{ui.VBox(10, head, sc, d.log.Bar)}
 	d.Grow = 1
 	d.sync()
 	return d
@@ -1040,6 +1052,7 @@ func (d *DiskCopy) pairBox(p DkPair) ui.Widget {
 // syncVmDiskButtons.
 func (d *DiskCopy) sync() {
 	v := d.vm()
+	d.log.sync(v.Running, v.Action, v.CancelRequested, v.Logs)
 	r := v.Receiver
 	role := d.role
 	if role == "" && !d.roleSeen {

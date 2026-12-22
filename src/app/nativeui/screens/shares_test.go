@@ -102,3 +102,25 @@ func TestMoveSharesCopied(t *testing.T) {
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "shares-copied")
 }
+
+// TestMoveSharesDfsTable: Find DFS links' answer is the page's table (DFS
+// link, Points at now, Change to).
+func TestMoveSharesDfsTable(t *testing.T) {
+	s := NewMoveShares(&mgAPI{})
+	var m MgState
+	if err := json.Unmarshal([]byte(`{"dfs":{"message":"2 DFS links point at the old server.","targets":[
+	 {"namespacePath":"\\\\example.com\\files\\Sales","target":"\\\\FS01\\Sales","suggested":"\\\\FS02\\Sales"},
+	 {"namespacePath":"\\\\example.com\\files\\Old","target":"\\\\FS01\\Old"}]}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	s.renderAfter(&m)
+	var tb *ui.Table
+	for _, c := range s.dfsResult.Children {
+		if x, ok := c.(*ui.Table); ok {
+			tb = x
+		}
+	}
+	if tb == nil || tb.Rows() != 2 || tb.Columns[1].Title != "Points at now" || tb.Cell(0, 2) != `\\FS02\Sales` || tb.Cell(1, 2) != "Not part of this move" {
+		t.Fatal("dfs table")
+	}
+}

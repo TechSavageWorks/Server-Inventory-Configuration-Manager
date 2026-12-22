@@ -432,14 +432,21 @@ func (s *MoveShares) renderAfter(m *MgState) {
 		if m.Dfs.Message != "" {
 			s.dfsResult.Children = append(s.dfsResult.Children, formHelp(m.Dfs.Message))
 		}
-		for _, t := range m.Dfs.Targets {
-			sug := t.Suggested
-			if sug == "" {
-				sug = "Not part of this move"
-			}
-			l := ui.Text(t.NamespacePath+": "+t.Target+" → "+sug, 12, ui.WeightNormal, ui.ToneText)
-			l.Wrap = true
-			s.dfsResult.Children = append(s.dfsResult.Children, l)
+		if ts := m.Dfs.Targets; len(ts) > 0 {
+			t := ui.NewTable([]ui.Column{{Title: "DFS link", Flex: 2}, {Title: "Points at now", Flex: 2}, {Title: "Change to", Flex: 2}}, func() int { return len(ts) }, func(r, c int) string {
+				switch c {
+				case 0:
+					return ts[r].NamespacePath
+				case 1:
+					return ts[r].Target
+				}
+				if ts[r].Suggested == "" {
+					return "Not part of this move"
+				}
+				return ts[r].Suggested
+			})
+			t.RowH, t.Grow = 30, 0
+			s.dfsResult.Children = append(s.dfsResult.Children, t)
 		}
 	}
 	s.aliasRes.Children = nil
