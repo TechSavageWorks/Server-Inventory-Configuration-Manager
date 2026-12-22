@@ -249,13 +249,17 @@ func replSSHInstallAgent(ctx context.Context, target replSSHTarget, agent []byte
 		check := "[ -x " + replLinuxAgentPath + " ] && [ \"$(" + replLinuxAgentPath + " --version 2>/dev/null)\" = '" + version + "' ] && " + replSSHServiceCheck + " && echo SIMM-CURRENT"
 		if out, _ := replSSHRun(ctx, client, check, nil); strings.Contains(out, "SIMM-CURRENT") {
 			log(fmt.Sprintf("%s: the agent is installed and current; pairing it.", target.Host))
-			command, stdin := replSSHSudo(target, replLinuxAgentPath+" --agent-pair")
+			pair := replLinuxAgentPath + " --agent-pair"
+			if strictSecurity.Load() {
+				pair += " " + agentReplaceKeysFlag
+			}
+			command, stdin := replSSHSudo(target, pair)
 			out, err := replSSHRun(ctx, client, command, stdin)
 			out = replSSHScrub(out, target.Password)
 			if err != nil {
 				return "", "", 0, replSSHSudoError(target, "pairing", out)
 			}
-			if !strings.Contains(out, "Replaced all previous keys.") {
+			if strictSecurity.Load() && !strings.Contains(out, "Replaced all previous keys.") {
 				return "", "", 0, errors.New("the agent did not confirm key replacement; update it before pairing again")
 			}
 			return replSSHAgentResult(target, out, port)
@@ -274,7 +278,11 @@ func replSSHInstallAgent(ctx context.Context, target replSSHTarget, agent []byte
 	}
 	defer replSSHRun(context.Background(), client, "rm -rf '"+dir+"'", nil)
 	log(fmt.Sprintf("%s: installing the agent service.", target.Host))
-	command, stdin := replSSHSudo(target, "'"+dir+"/simm-agent' --agent-install --port "+strconv.Itoa(port))
+	install := "'" + dir + "/simm-agent' --agent-install --port " + strconv.Itoa(port)
+	if strictSecurity.Load() {
+		install += " " + agentReplaceKeysFlag
+	}
+	command, stdin := replSSHSudo(target, install)
 	out, err := replSSHRun(ctx, client, command, stdin)
 	out = replSSHScrub(out, target.Password)
 	if err != nil {

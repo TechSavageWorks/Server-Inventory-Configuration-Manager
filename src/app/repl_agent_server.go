@@ -52,9 +52,16 @@ const (
 type replAgentConfig struct {
 	Port    int    `json:"port"`
 	KeyHash string `json:"keyHash"`
-	// Only explicit enrollment populates this list. Older versions saved
-	// superseded hashes under keyHashes. Never treat those as enrollments.
-	KeyHashes []string `json:"enrolledKeys,omitempty"`
+	// KeyHashes are the other consoles' keys, still accepted, newest first, so
+	// a second console pairing the agent never takes it from the first and
+	// two consoles never pair it back and forth (James, 2026-12-09).
+	KeyHashes []string `json:"keyHashes,omitempty"`
+	// Enrolled is where 3.6.45 and 3.6.46 kept them; read once, then saved
+	// under keyHashes.
+	Enrolled []string `json:"enrolledKeys,omitempty"`
+	// Removed are keys an administrator revoked, so those consoles are told
+	// so and do not pair themselves again (rule 372).
+	Removed []string `json:"removedKeys,omitempty"`
 	// Console names the console that installed the agent, for the log.
 	Console string `json:"console,omitempty"`
 }
@@ -68,7 +75,7 @@ func generateAgentKey() (string, error) {
 	return strings.ToLower(base32.StdEncoding.EncodeToString(raw)), nil
 }
 
-// replAgentKeepKeys is the number of additional consoles an administrator may enroll.
+// replAgentKeepKeys is how many other consoles' keys an agent keeps.
 const replAgentKeepKeys = 3
 
 // replKeyMatches says whether a key hash is the agent's current key or one
@@ -81,6 +88,38 @@ func replKeyMatches(hash, current string, earlier []string) bool {
 		}
 	}
 	return ok
+}
+
+// replPairKeys returns the other consoles' keys after a new pairing: the key
+// it replaces first, then the ones kept before, at most replAgentKeepKeys.
+func replPairKeys(current string, earlier []string, next string) []string {
+	out := []string{}
+	for _, h := range append([]string{current}, earlier...) {
+		if len(h) != 64 || h == next || len(out) >= replAgentKeepKeys {
+			continue
+		}
+		dup := false
+		for _, o := range out {
+			dup = dup || o == h
+		}
+		if !dup {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// replInstallConfig is the settings of an agent installed with a new key.
+// Installing over an agent (an update) keeps the other consoles' keys unless
+// replaceKeys is set. A removed agent's folder is gone, so a fresh install
+// starts with one key.
+func replInstallConfig(dir string, port int, key string, replaceKeys bool) replAgentConfig {
+	config := replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}
+	if old, err := loadReplAgentConfig(dir); err == nil && !replaceKeys {
+		config.KeyHashes = replPairKeys(old.KeyHash, old.KeyHashes, config.KeyHash)
+		config.Removed = old.Removed
+	}
+	return config
 }
 
 func replKeyHash(key string) string {
@@ -97,9 +136,11 @@ func loadReplAgentConfig(dir string) (replAgentConfig, error) {
 	if err := json.Unmarshal(raw, &config); err != nil {
 		return config, fmt.Errorf("%s is damaged: %w", replConfigName, err)
 	}
-	if len(config.KeyHash) != 64 || len(config.KeyHashes) > replAgentKeepKeys {
+	if len(config.KeyHash) != 64 {
 		return config, errors.New("the agent has no key; install it again from the console")
 	}
+	config.KeyHashes = replPairKeys("", append(config.Enrolled, config.KeyHashes...), config.KeyHash)
+	config.Enrolled = nil
 	if config.Port == 0 {
 		config.Port = replAgentPort
 	}
@@ -309,6 +350,23 @@ func (s *replAgentServer) authorizedKey(request *http.Request) (string, bool) {
 	return hash, replKeyMatches(hash, s.keyHash, s.keyHashes)
 }
 
+// removedKey says whether an administrator revoked this key.
+func (s *replAgentServer) removedKey(hash string) bool {
+	if s.configDir == "" || hash == "" {
+		return false
+	}
+	config, err := loadReplAgentConfig(s.configDir)
+	if err != nil {
+		return false
+	}
+	for _, h := range config.Removed {
+		if h == hash {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	if !strings.HasPrefix(request.URL.Path, replAgentPath) {
 		vmReceiverError(w, http.StatusNotFound, "not found")
@@ -317,7 +375,11 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	keyHash, ok := s.authorizedKey(request)
 	if !ok {
 		time.Sleep(time.Second)
-		vmReceiverError(w, http.StatusUnauthorized, "This console is not enrolled. Ask an administrator to add it and provide a new key.")
+		if s.removedKey(keyHash) {
+			vmReceiverError(w, http.StatusUnauthorized, "This console is not enrolled. An administrator removed it from the agent.")
+			return
+		}
+		vmReceiverError(w, http.StatusUnauthorized, "the agent key is wrong")
 		return
 	}
 	// Every request keeps the asking console's cutover lease fresh, on this
@@ -1111,7 +1173,13 @@ func runAgentEnrollment(dir string, args []string) int {
 		fmt.Println("Console access revoked.")
 		return 0
 	}
-	if len(args) != 1 {
+	mode := agentPairKeep
+	if args[0] == "--agent-add-console" {
+		mode = agentPairAdd
+	}
+	if len(args) == 2 && args[0] == "--agent-pair" && args[1] == agentReplaceKeysFlag {
+		mode = agentPairReplace
+	} else if len(args) != 1 {
 		return 2
 	}
 	if args[0] == "--agent-list-consoles" {
@@ -1125,20 +1193,19 @@ func runAgentEnrollment(dir string, args []string) int {
 		}
 		return 0
 	}
-	add := args[0] == "--agent-add-console"
-	key, thumbprint, port, err := enrollAgentConsole(dir, "paired from a console", add)
+	key, thumbprint, port, err := enrollAgentConsole(dir, "paired from a console", mode)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
 		return 1
 	}
-	fmt.Print(agentEnrollmentText(add, key, thumbprint, port))
+	fmt.Print(agentEnrollmentText(mode, key, thumbprint, port))
 	return 0
 }
 
-func agentEnrollmentText(add bool, key, thumbprint string, port int) string {
-	message := "Replaced all previous keys. Use --agent-add-console for each additional console."
-	if add {
-		message = "Added a console. The other consoles keep their keys."
+func agentEnrollmentText(mode agentPairMode, key, thumbprint string, port int) string {
+	message := "Paired this console. The other consoles keep their keys."
+	if mode == agentPairReplace {
+		message = "Replaced all previous keys. Pair each of the other consoles again."
 	}
 	return fmt.Sprintf("%s\nConsole ID: %s\nAgent port: %d\nAgent key: %s\nCertificate thumbprint: %s\nThe key is shown only now.\n", message, replConsoleID(replKeyHash(key)), port, key, thumbprint)
 }

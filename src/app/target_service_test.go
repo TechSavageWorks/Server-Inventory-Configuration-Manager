@@ -45,8 +45,14 @@ func TestVMReceiverTargetHandlerDispatchAndAuth(t *testing.T) {
 		t.Fatalf("expected 404 when TargetHandler is nil, got %d", status)
 	}
 
+	// The pairing code manages the target too, unless it needs its key.
 	sender := *goodClient
 	sender.code = rec.Code()
+	if status, _, _, err := sender.Proxy(context.Background(), http.MethodGet, "info", "", nil); err != nil || status != http.StatusNotFound {
+		t.Fatalf("pairing code on a target without a handler: %d %v", status, err)
+	}
+	rec.requireTargetKey = true
+	defer func() { rec.requireTargetKey = false }()
 	for _, route := range []string{"info", "source-link", "volsync", "livecut", "boothere", "failover", "monitor"} {
 		status, _, _, err = sender.Proxy(context.Background(), http.MethodPost, route, "", nil)
 		if err != nil || status != http.StatusForbidden {
