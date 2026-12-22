@@ -347,7 +347,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 		// The receiver service's identity wins: another administrator
 		// opening the application keeps the certificate jobs have pinned.
 		if shared, err := vmLoadReceiverIdentity(filepath.Join(vmReceiverServiceDataDir(), "identity.json"), replUnseal); err == nil {
-			if saved, err := vmLoadReceiverIdentity(identityPath, replUnseal); err != nil || saved.Thumbprint != shared.Thumbprint || saved.Code != shared.Code {
+			if saved, err := vmLoadReceiverIdentity(identityPath, replUnseal); err != nil || saved.Thumbprint != shared.Thumbprint || saved.Code != shared.Code || saved.targetKey != shared.targetKey {
 				_ = vmSaveReceiverIdentity(identityPath, shared, replSeal)
 			}
 		}
@@ -437,7 +437,7 @@ func (a *application) localTargetServiceClient() (*replTargetClient, bool) {
 	if err != nil {
 		return nil, false
 	}
-	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, id.Code)
+	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, id.targetKey)
 	if err != nil {
 		return nil, false
 	}

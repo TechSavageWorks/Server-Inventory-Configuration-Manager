@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -294,11 +296,23 @@ func TestDownloadStagingAndRejections(t *testing.T) {
 			a.performUpdateDownload(m)
 			state := a.updateSnapshot()
 			if kind == "valid" {
-				if !state.CanInstall || state.Progress != 100 {
-					t.Fatalf("valid download not ready: %+v", state)
-				}
-				if err := verifyUpdateFile(a.update.readyPath, m); err != nil {
+				layout, err := parsePELayout(payload)
+				if err != nil {
 					t.Fatal(err)
+				}
+				if layout.certOffset == 0 {
+					// CI builds are unsigned. Even correct metadata and a matching
+					// manifest must never turn one into an installable download.
+					if state.CanInstall || state.Status != "error" || !strings.Contains(state.Message, "signature") {
+						t.Fatalf("unsigned download: %+v", state)
+					}
+				} else {
+					if !state.CanInstall || state.Progress != 100 {
+						t.Fatalf("valid download not ready: %+v", state)
+					}
+					if err := verifyUpdateFile(a.update.readyPath, m); err != nil {
+						t.Fatal(err)
+					}
 				}
 			} else if state.CanInstall || state.Status != "error" {
 				t.Fatalf("%s was accepted: %+v", kind, state)
@@ -486,15 +500,26 @@ func TestNativeRollbackRestorationAndTampering(t *testing.T) {
 	body, _ := json.Marshal(meta)
 	_ = os.WriteFile(a.update.rollbackMetaPath, body, 0600)
 	_ = os.WriteFile(target, []byte("unhealthy new executable"), 0600)
-	if err := restoreRollbackExecutable(a.update.rollbackPath, target); err != nil {
+	if err := restoreRollbackExecutable(a.update.rollbackPath, target, meta); err == nil {
+		t.Fatal("unsigned rollback with self-consistent metadata accepted")
+	}
+	// Exercise the native copy and atomic replacement primitive on the inert
+	// fixture. Production rollback requires a signed, version-matched image.
+	held, err := holdLocalPath(a.update.rollbackPath, false, windows.GENERIC_READ, windows.FILE_SHARE_READ)
+	if err != nil {
 		t.Fatal(err)
+	}
+	copyErr := writeUpdateCopy(&verifiedUpdate{held, meta.SHA256, int64(len(old))}, target, true)
+	held.Close()
+	if copyErr != nil {
+		t.Fatal(copyErr)
 	}
 	restored, _ := os.ReadFile(target)
 	if !bytes.Equal(restored, old) {
 		t.Fatal("native rollback did not restore bytes")
 	}
 	_ = os.WriteFile(a.update.rollbackPath, []byte("tampered rollback"), 0600)
-	if restoreRollbackExecutable(a.update.rollbackPath, target) == nil {
+	if restoreRollbackExecutable(a.update.rollbackPath, target, meta) == nil {
 		t.Fatal("tampered rollback accepted")
 	}
 	restored, _ = os.ReadFile(target)

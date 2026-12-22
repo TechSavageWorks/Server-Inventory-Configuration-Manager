@@ -246,7 +246,7 @@ func TestDriveGrowthStandalone(t *testing.T) {
 		a := growTestTarget(t)
 		a.openDriveWizard = growStartup(tc.name, tc.args)
 		w := httptest.NewRecorder()
-		a.handleIndex(w, httptest.NewRequest("GET", "/?token=this-console", nil))
+		a.handleIndex(w, desktopTestRequest("this-console", "GET", "/", nil))
 		page := w.Body.String()
 		if a.openDriveWizard != tc.want || w.Code != http.StatusOK || strings.Contains(page, "__OPEN_DRIVE__") ||
 			strings.Contains(page, "if('yes'==='yes'){setTimeout(function(){growOpen();}") != tc.want || a.growUI.review != nil {

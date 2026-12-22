@@ -121,12 +121,19 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 		reply.Port = port
 	}
 	a.replLog(host + ": the receiver is running and ready for the job.")
+	if !validTargetKey(reply.TargetKey) {
+		return replAgentScriptReply{}, "", "", &userMsg{Say: "The Target Service did not provide a separate administration key.", Do: "Update the target and set up receiving again."}
+	}
 	targetID := ""
 	if targets := a.replTargets(); targets != nil {
-		if rec, uErr := targets.Upsert(address, reply.Thumbprint, reply.Code, reply.Computer, reply.Folder, true, nil); uErr == nil && rec != nil {
+		if rec, uErr := targets.Upsert(address, reply.Thumbprint, reply.Code, reply.TargetKey, reply.Computer, reply.Folder, true, nil); uErr == nil && rec != nil {
 			targetID = rec.ID
 			go targets.RefreshOne(context.Background(), rec.ID)
 		}
+	}
+	reply.TargetKey = ""
+	if targetID == "" {
+		return replAgentScriptReply{}, "", "", &userMsg{Say: "The Target Service started, but its administration key could not be saved.", Do: "Check access to the replication settings folder and set up receiving again."}
 	}
 	return reply, address, targetID, nil
 }

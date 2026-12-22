@@ -114,7 +114,7 @@ func TestLiveBatchesOverlayTheCopyAndKeepOnePointUntilARound(t *testing.T) {
 	if _, err := vmBuildPointDisk(target, oldest.Seq, child, target); err != nil {
 		t.Fatal(err)
 	}
-	if got := vmReadPointDisk(t, child); !bytes.Equal(got, v1) {
+	if got := vmReadPointDisk(t, child, target); !bytes.Equal(got, v1) {
 		t.Fatal("the oldest point does not restore the copy before the live batches")
 	}
 }

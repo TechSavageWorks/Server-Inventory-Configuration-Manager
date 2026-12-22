@@ -42,8 +42,13 @@ func vmReceiverInstallFolderProblem(folder string) string {
 func runVMReceiverServiceInstall(args []string) int {
 	vmReceiverConsole()
 	folder, port := "", vmReceiverDefaultPort
+	issueKey, rotateKey := false, false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--issue-target-key":
+			issueKey = true
+		case "--rotate-target-key":
+			issueKey, rotateKey = true, true
 		case "--folder":
 			if i+1 < len(args) {
 				folder = args[i+1]
@@ -69,7 +74,7 @@ func runVMReceiverServiceInstall(args []string) int {
 		fmt.Fprintln(os.Stderr, "The receiver was not started: "+why+".")
 		return 2
 	}
-	identity, port, err := vmInstallReceiverServiceHere(filepath.Clean(folder), port)
+	identity, port, err := vmInstallReceiverServiceHere(filepath.Clean(folder), port, rotateKey)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "The receiver was not started:", err)
 		return 1
@@ -81,6 +86,9 @@ func runVMReceiverServiceInstall(args []string) int {
 	fmt.Println("Port: " + strconv.Itoa(port))
 	fmt.Println("Certificate thumbprint: " + identity.Thumbprint)
 	fmt.Println("Pairing code: " + identity.Code)
+	if issueKey {
+		fmt.Println("Target administration key: " + identity.targetKey)
+	}
 	if address := vmDefaultRouteAddress(); address != "" {
 		fmt.Println("Address: " + address)
 	}
@@ -93,7 +101,7 @@ func runVMReceiverServiceInstall(args []string) int {
 // vmInstallReceiverServiceHere keeps the service's identity when it has one
 // (so jobs that pinned it carry on), installs the service, sets it to start
 // with Windows and starts it.
-func vmInstallReceiverServiceHere(folder string, port int) (*vmReceiverIdentity, int, error) {
+func vmInstallReceiverServiceHere(folder string, port int, rotateKey bool) (*vmReceiverIdentity, int, error) {
 	if !isAdministrator() {
 		return nil, 0, errors.New("the account is not an administrator on this computer")
 	}
@@ -107,6 +115,12 @@ func vmInstallReceiverServiceHere(folder string, port int) (*vmReceiverIdentity,
 		if identity, err = vmNewReceiverIdentity(host); err != nil {
 			return nil, 0, err
 		}
+	}
+	if rotateKey {
+		identity.targetKey = ""
+	}
+	if err := identity.ensureTargetKey(); err != nil {
+		return nil, 0, err
 	}
 	if installed, _ := vmReceiverServiceStatus(); installed {
 		vmControlReceiverService(false)

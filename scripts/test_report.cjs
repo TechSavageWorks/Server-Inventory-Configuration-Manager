@@ -34,7 +34,12 @@ async function newContext(options={}){
   const route=req.url.split('?')[0];
   if(route==='/app'){res.setHeader('Content-Type','text/html');res.setHeader('Content-Security-Policy',appPolicy);return res.end(appHTML)}
   if(['/new','/old','/empty','/report/current'].includes(route)){
-   res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',reportPolicy);
+   if(route==='/report/current'){
+    assert.strictEqual(req.headers['x-app-token'],'report-fixture');
+    assert(!req.url.includes('report-fixture'));
+    res.setHeader('Content-Type','text/plain; charset=utf-8');res.setHeader('Content-Security-Policy',reportPolicy);
+   }else{res.setHeader('Content-Type','text/html; charset=utf-8');}
+   if(route==='/report/current' && flavor==='plain'){return res.end('<!doctype html><section>Report without a shipped renderer</section><script>document.documentElement.className="custom-renderer";</script>');}
    return res.end(route==='/old'?original:route==='/empty'?empty:route==='/report/current'&&flavor==='old'?original:current);
   }
   if(route==='/app-icon.svg'||route==='/app-icon.png'||route==='/favicon.ico'){
@@ -290,13 +295,21 @@ async function newContext(options={}){
  const embedded=await newContext({viewport:{width:1440,height:1100}});const app=await embedded.newPage();
  await check('Application viewer respects the new report layout and reveals collapsed search hits',async()=>{
   flavor='new';await app.goto(base+'/app');await app.locator('#tabButtonReport').click();const frame=app.frameLocator('#reportFrame');
-  await frame.locator('html.embedded-report').waitFor();assert.equal(await frame.locator('#appViewerScrollLayout').count(),0);assert(!(await frame.locator('.standalone-tools').isVisible()));
+  await frame.locator('html.embedded-report').waitFor();
+  assert.strictEqual(await app.locator('#reportFrame').evaluate(f=>f.contentDocument),null);
+  assert.strictEqual(await app.locator('#reportFrame').getAttribute('sandbox'),'allow-scripts');
+  assert.equal(await frame.locator('#appViewerScrollLayout').count(),0);assert(!(await frame.locator('.standalone-tools').isVisible()));
   await app.locator('#viewerSearchInput').fill('FINALROW-1500');await app.locator('#viewerSearchButton').click();await frame.locator('mark.app-viewer-current').waitFor({state:'visible'});
   assert.equal(await frame.locator('[data-title="Routing table"][open]').count(),1);await app.screenshot({path:path.join(directory,'report-embedded.png')});
  });
  await check('Previously generated reports still navigate and search in the unchanged legacy viewer',async()=>{
   flavor='old';await app.goto(base+'/app');await app.locator('#tabButtonReport').click();const frame=app.frameLocator('#reportFrame');await frame.locator('#appViewerScrollLayout').waitFor({state:'attached'});
   await app.locator('#viewerSearchInput').fill('FINALROW-1500');await app.locator('#viewerSearchButton').click();await frame.locator('mark.app-viewer-current').waitFor({state:'visible'});
+ });
+ await check('A custom report remains readable with only the shipped renderers allowed',async()=>{
+  flavor='plain';await app.goto(base+'/app');await app.locator('#tabButtonReport').click();const frame=app.frameLocator('#reportFrame');
+  await frame.locator('section').waitFor();assert.strictEqual(await frame.locator('html.custom-renderer').count(),0);
+  assert.strictEqual(await app.locator('#reportFrame').evaluate(f=>f.contentDocument),null);
  });
  await embedded.close();
  await check('Report and viewer execution produces no script errors or external requests',async()=>{assert.deepStrictEqual(errors,[]);assert.equal(externalRequests,0)});

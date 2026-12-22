@@ -298,7 +298,7 @@ func (t *tripRun) takeover(r rvRecord, before, serving tripData, write recoveryW
 	if err != nil {
 		return r, nil, empty, err
 	}
-	raw, err := vmEncodeReceiverIdentity(identity, tripRaw)
+	raw, err := vmEncodeReceiverIdentity(identity.forDiskTransfer(), tripRaw)
 	if err != nil {
 		return r, nil, empty, err
 	}
