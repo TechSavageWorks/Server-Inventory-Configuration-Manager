@@ -248,6 +248,9 @@ type ReceiverFinder struct {
 	fields   *RecvFields
 	// DisksOnly keeps receivers that write disks or a folder (options.disks).
 	DisksOnly bool
+	// Style, when set, runs over the finder's parts after each redraw
+	// (Move VMs scales their text with the window).
+	Style func(ui.Widget)
 	// Now is the clock (tests).
 	Now func() time.Time
 
@@ -475,6 +478,9 @@ func (f *ReceiverFinder) draw() {
 		kids = append(kids, nb)
 	}
 	f.box.Children = kids
+	if f.Style != nil {
+		f.Style(f.box)
+	}
 }
 
 func wrapText(t string) *ui.Label {

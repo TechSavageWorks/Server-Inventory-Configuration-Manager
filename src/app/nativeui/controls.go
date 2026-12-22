@@ -577,8 +577,13 @@ type Checkbox struct {
 	Side, Gap, Height float64
 	// Wrap breaks a long label at spaces to the width it is given, the box
 	// beside its first line (.mp-checks labels).
-	Wrap  bool
-	lines []string
+	Wrap bool
+	// Weight and ColorFn replace the label's weight and color, and FzMin
+	// scales its size as Label.FzMin does (.vm-check labels).
+	Weight  int
+	ColorFn func(x *Ctx) Color
+	FzMin   float64
+	lines   []string
 }
 
 // NewCheckbox makes a checkbox.
@@ -610,7 +615,18 @@ func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float6
 	if cb.Height > 0 {
 		h = cb.Height
 	}
-	return side, gap, x.Theme.SansFont(size, WeightMedium), x.Theme.Text, h
+	if cb.FzMin > 0 {
+		size = x.FzSize(size, cb.FzMin)
+	}
+	weight := WeightMedium
+	if cb.Weight > 0 {
+		weight = cb.Weight
+	}
+	col = x.Theme.Text
+	if cb.ColorFn != nil {
+		col = cb.ColorFn(x)
+	}
+	return side, gap, x.Theme.SansFont(size, weight), col, h
 }
 
 func (cb *Checkbox) Measure(x *Ctx, avail Size) Size {
@@ -660,7 +676,8 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		c.StrokeRoundRect(box, 3, 1, border)
 	}
 	if cb.Text != "" {
-		if cb.Disabled {
+		// A text with its own color keeps it, as the page's label does.
+		if cb.Disabled && cb.ColorFn == nil {
 			col = col.WithAlpha(0.45)
 		}
 		if cb.lines != nil {

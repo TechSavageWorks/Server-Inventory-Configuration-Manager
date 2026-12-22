@@ -355,7 +355,7 @@ func (p *SourcePicker) build() {
 	p.sel = pageSelect(opts, val)
 	p.sel.Label = p.label
 	p.sel.Disabled = busy
-	p.sel.Grow, p.sel.Shrink = 1, true
+	p.sel.Grow, p.sel.Shrink, p.sel.MaxW = 1, true, 640
 	if busy {
 		p.sel.Tooltip = "A VMware step is running. Choosing another waits until it ends."
 		if reading {

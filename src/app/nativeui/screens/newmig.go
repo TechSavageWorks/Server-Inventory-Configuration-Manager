@@ -224,6 +224,8 @@ type NewMigration struct {
 	OpenPlan func(id string)
 	// OpenTool shows another tool (showTool), such as replicate.
 	OpenTool func(id string)
+	// OpenMoveVM opens a VM's Move panel in Move VMs.
+	OpenMoveVM func(vmID string)
 	// NewFolderJob is Set up replication's Files and folders: Replicate
 	// folders with its New job wizard open, back here when it closes
 	// without saving.

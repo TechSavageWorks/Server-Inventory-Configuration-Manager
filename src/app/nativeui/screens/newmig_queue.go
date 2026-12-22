@@ -330,7 +330,9 @@ func (m *NewMigration) renderQueue() {
 		}
 		open := ui.SecondaryButton(bt, "", func() {
 			// Each VM's Move panel lives in Move VMs.
-			if m.OpenTool != nil {
+			if m.OpenMoveVM != nil {
+				m.OpenMoveVM(vm.ID)
+			} else if m.OpenTool != nil {
 				m.OpenTool("movevms")
 			}
 		})
