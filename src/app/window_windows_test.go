@@ -53,7 +53,7 @@ func TestDesktopAuthorizedIndexSuppliesHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &application{token: token}
-	handler := desktopRequests(http.HandlerFunc(app.handleIndex), func(_ *http.Request, scope desktopScope) bool {
+	handler := app.desktopRequests(http.HandlerFunc(app.handleIndex), func(_ *http.Request, scope desktopScope) bool {
 		return scope == desktopIndex
 	})
 	reply := httptest.NewRecorder()

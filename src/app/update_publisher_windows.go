@@ -73,6 +73,24 @@ type updateProviderCert struct {
 	cert *syscall.CertContext
 }
 
+// updateRevocationUnavailable: Windows could not reach the list of withdrawn
+// certificates (CERT_E_REVOCATION_FAILURE, CRYPT_E_REVOCATION_OFFLINE,
+// CRYPT_E_NO_REVOCATION_CHECK). A withdrawn certificate is another code.
+func updateRevocationUnavailable(code uint32) bool {
+	return code == 0x800b010e || code == 0x80092013 || code == 0x80092012
+}
+
+// updateTrustError says what blocked the signature check and what to do.
+func updateTrustError(code uint32) error {
+	switch {
+	case code == 0x800b0109 || code == 0x800b010a:
+		return fmt.Errorf("Windows could not get Microsoft's certificates to check who signed the update. Allow this computer to reach ctldl.windowsupdate.com and www.microsoft.com, then try again. Windows code 0x%08x", code)
+	case updateRevocationUnavailable(code):
+		return fmt.Errorf("Windows could not check that the update's certificate is still valid. Allow this computer to reach www.microsoft.com, or turn off Stricter security in Settings, then try again. Windows code 0x%08x", code)
+	}
+	return fmt.Errorf("Windows could not verify the update signature. Download the update again. Windows code 0x%08x", code)
+}
+
 func updateTrustPointer(address uintptr) unsafe.Pointer {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&address))
 }
@@ -115,7 +133,8 @@ func verifyUpdatePublisher(file *os.File) error {
 	// CHOICE_FILE, STATEACTION_VERIFY, REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT.
 	policy := syscall.GUID{Data1: 0x00aac56b, Data2: 0xcd44, Data3: 0x11d0, Data4: [8]byte{0x8c, 0xc2, 0x00, 0xc0, 0x4f, 0xc2, 0x95, 0xee}}
 	info := updateTrustFile{size: uint32(unsafe.Sizeof(updateTrustFile{})), path: name, handle: file.Fd()}
-	data := updateTrustData{size: uint32(unsafe.Sizeof(updateTrustData{})), ui: 2, revocation: 1, choice: 1, file: &info, action: 1, flags: 0x80}
+	const checkRevocation, revocationFlags, noRevocationFlags = 1, 0x80, 0x10
+	data := updateTrustData{size: uint32(unsafe.Sizeof(updateTrustData{})), ui: 2, revocation: checkRevocation, choice: 1, file: &info, action: 1, flags: revocationFlags}
 	run := func() uintptr {
 		result, _, _ := verify.Call(^uintptr(0), uintptr(unsafe.Pointer(&policy)), uintptr(unsafe.Pointer(&data)))
 		return result
@@ -125,8 +144,17 @@ func verifyUpdatePublisher(file *os.File) error {
 		run()
 		runtime.KeepAlive(file)
 	}()
-	if result := run(); result != 0 {
-		return fmt.Errorf("Windows could not verify the update signature (0x%08x). Check certificate trust and try again", uint32(result))
+	result := uint32(run())
+	if updateRevocationUnavailable(result) && !strictSecurity.Load() {
+		// The list of withdrawn certificates could not be read, which many
+		// server networks block. The publisher is still checked (rule 372).
+		data.action = 2
+		run()
+		data.state, data.action, data.revocation, data.flags = 0, 1, 0, noRevocationFlags
+		result = uint32(run())
+	}
+	if result != 0 {
+		return updateTrustError(result)
 	}
 	provider, _, _ := stateData.Call(data.state)
 	if provider == 0 {

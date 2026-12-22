@@ -36,3 +36,5 @@ func supportOpen(path string, directory bool) (*os.File, func(), error) {
 	}
 	return f, func() { f.Close() }, nil
 }
+
+func supportRoot(root string) string { return root }

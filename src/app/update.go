@@ -901,7 +901,7 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 		a.finishUpdateDownloadError(errors.New("update download exceeded the maximum allowed size"))
 		return
 	}
-	output, err := createUpdateFile(downloadPath, false)
+	output, err := createUpdateFile(versionFolder, downloadPath, false)
 	if err != nil {
 		a.finishUpdateDownloadError(err)
 		return
@@ -1330,6 +1330,7 @@ func restoreRollbackExecutable(rollbackPath, target string, expected rollbackMet
 }
 
 func runUpdateHelper(args []string) int {
+	loadStrictSecurity()
 	values := map[string]string{}
 	for i := 0; i < len(args); i++ {
 		if strings.HasPrefix(args[i], "--") && i+1 < len(args) {
@@ -1373,12 +1374,12 @@ func runUpdateHelper(args []string) int {
 		helperLog(logPath, "Install result: %s (code %d)", status, code)
 		return code
 	}
-	// Refuse an unsigned helper before touching the old application or its UI.
-	staged, err := lockUpdateFile(stagedPath, expectedVersion, expectedHash, 0)
-	if err != nil {
-		return fail(5, oldVersion, err.Error(), "Staged update validation failed: %v", err)
+	// The old copy is already closing, so a refused update still waits for
+	// it below and opens it again.
+	staged, stagedErr := lockUpdateFile(stagedPath, expectedVersion, expectedHash, 0)
+	if stagedErr == nil {
+		defer staged.Close()
 	}
-	defer staged.Close()
 	// The native progress window stays up until the new version's window
 	// is confirmed (or the old one is back), like Network Toolkit's updater.
 	progress := startUpdateProgressWindow(expectedVersion)
@@ -1411,9 +1412,9 @@ func runUpdateHelper(args []string) int {
 	// again: the person is never left with no application.
 	restartOriginal := true
 	defer func() {
-		if restartOriginal && parentPID > 0 && oldHash != "" {
-			if _, err := launchInstalledUpdate(target, oldVersion, oldHash); err != nil {
-				helperLog(logPath, "Could not verify or restart previous version: %v", err)
+		if restartOriginal && parentPID > 0 {
+			if _, err := reopenPreviousApplication(target, oldVersion, oldHash); err != nil {
+				helperLog(logPath, "Could not restart the previous version: %v", err)
 			}
 		}
 	}()
@@ -1421,6 +1422,9 @@ func runUpdateHelper(args []string) int {
 		closeOrphanedApplicationBrowsers()
 	}
 	progress.Set("Checking the update...")
+	if stagedErr != nil {
+		return fail(5, oldVersion, stagedErr.Error(), "Staged update validation failed: %v", stagedErr)
+	}
 	// Legacy helpers did not receive the old digest. Derive it only from
 	// an authenticated, version-matched application on the first read.
 	original, err := lockUpdateFile(target, oldVersion, oldHash, 0)
@@ -1489,7 +1493,7 @@ func runUpdateHelper(args []string) int {
 		if restoreErr := restoreRollbackExecutable(rollbackPath, target, meta); restoreErr != nil {
 			return fail(13, oldVersion, restoreErr.Error(), "Rollback restore after launch failure also failed: %v", restoreErr)
 		}
-		if _, restoreErr := launchInstalledUpdate(target, oldVersion, oldHash); restoreErr != nil {
+		if _, restoreErr := reopenPreviousApplication(target, oldVersion, oldHash); restoreErr != nil {
 			return fail(16, oldVersion, restoreErr.Error(), "Rollback relaunch failed: %v", restoreErr)
 		}
 		return fail(12, oldVersion, err.Error(), "Updated application could not start")
@@ -1536,7 +1540,7 @@ func runUpdateHelper(args []string) int {
 	if _, err := retryFileOperation(func() error { return restoreRollbackExecutable(rollbackPath, target, meta) }, fileLockBudget, sleep); err != nil {
 		return fail(13, oldVersion, err.Error(), "Rollback restore failed: %v", err)
 	}
-	rollbackLaunch, err := launchInstalledUpdate(target, oldVersion, oldHash)
+	rollbackLaunch, err := reopenPreviousApplication(target, oldVersion, oldHash)
 	if err != nil {
 		return fail(16, oldVersion, err.Error(), "Rollback relaunch failed: %v", err)
 	}
