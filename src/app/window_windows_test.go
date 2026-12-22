@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -41,6 +42,25 @@ func TestWindowGeometryRejectsCorruptionAndRecoversOffScreenBounds(t *testing.T)
 		if got := fitWindowBounds(tc.bounds, tc.work); got != tc.expected {
 			t.Fatal("unusable restored bounds", got, tc.expected)
 		}
+	}
+}
+
+var desktopTestTokenPattern = regexp.MustCompile("var token = '([0-9A-Fa-f]{48})'")
+
+func TestDesktopAuthorizedIndexSuppliesHeader(t *testing.T) {
+	token, err := randomHex(24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &application{token: token}
+	handler := desktopRequests(http.HandlerFunc(app.handleIndex), func(_ *http.Request, scope desktopScope) bool {
+		return scope == desktopIndex
+	})
+	reply := httptest.NewRecorder()
+	handler.ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/?profile=public", nil))
+	match := desktopTestTokenPattern.FindSubmatch(reply.Body.Bytes())
+	if reply.Code != http.StatusOK || len(match) != 2 || !app.appHeader(desktopTestRequest(string(match[1]), http.MethodGet, "/api/state", nil)) {
+		t.Fatal("the authorized page did not supply a usable application header")
 	}
 }
 
@@ -145,7 +165,7 @@ func TestExecutableRemembersWindowBoundsMaximizedAndMinimizedClose(t *testing.T)
 			}
 			body, err := io.ReadAll(page.Body)
 			page.Body.Close()
-			match := regexp.MustCompile("var token = '([a-f0-9]{48})'").FindSubmatch(body)
+			match := desktopTestTokenPattern.FindSubmatch(body)
 			if err != nil || page.StatusCode != 200 || len(match) != 2 {
 				return false
 			}

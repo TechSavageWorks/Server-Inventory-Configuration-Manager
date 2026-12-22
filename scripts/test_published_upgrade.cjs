@@ -63,7 +63,7 @@ async function desktopRequest(url,route,method='GET'){
   let token=parsed.searchParams.get('token'); // legacy published application
   if(!token){
    const page=await fetch(parsed,{redirect:'error'});
-   const match=/var token = '([0-9a-f]{48})'/.exec(await page.text());
+   const match=/var token = '([0-9A-Fa-f]{48})'/.exec(await page.text());
    if(!page.ok||!match)throw Error('Run the test as administrator in the application session');
    token=match[1];
   }
