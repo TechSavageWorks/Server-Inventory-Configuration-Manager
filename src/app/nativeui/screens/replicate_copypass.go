@@ -147,10 +147,12 @@ func (r *Replicate) copiesFix(j RpJob) string {
 func (r *Replicate) fitNeeds() {
 	const plain, wide = 206, 300
 	needs := false
+	r.anyNeeds = false
 	for _, k := range r.keys {
-		if a, j, ok := r.rowJob(k); ok && r.copiesEnded(a.ID, j) {
-			needs = true
-			break
+		if a, j, ok := r.rowJob(k); ok {
+			ended := r.copiesEnded(a.ID, j)
+			needs = needs || ended
+			r.anyNeeds = r.anyNeeds || ended || r.passwordNeeded(a.ID, j) != ""
 		}
 	}
 	col := map[string]*ui.ListColumn{}
@@ -191,6 +193,13 @@ func (r *Replicate) startCopies(agentID, jobID string) {
 		if err != nil {
 			r.note, r.isErr = err.Error(), true
 			return
+		}
+		// The target confirmed it, so the row says so now and not after the
+		// next read, which can take a while during a copy.
+		if pl := r.net.livePlanFor(agentID, j); pl != nil {
+			for i := range pl.Pairs {
+				pl.Pairs[i].FinalOK, pl.Pairs[i].LastFinal = false, false
+			}
 		}
 		r.note, r.isErr = "The drives of "+j.Spec.Name+" are copied between rounds again.", false
 	})

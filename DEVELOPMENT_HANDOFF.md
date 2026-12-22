@@ -1,3 +1,9 @@
+## 3.6.49 prepared (2026-12-22, not published yet)
+
+- Version 3.6.49 in `main.go` and the collector's `$scriptVersion`; notes in `docs/release-notes/3.6.49.md`.
+- Carries #1284 (shared plan settings part 4: per-copy recovery points, old VMware VM disconnect and rename confirmed by MAC or IP, undone on rollback; rule 371) and #1288 (Update agent in one press, Target Service setup answer kept, drive copy retry and top-folder permissions, Cut over password window; rules 375 to 377). #1286 (live capture lab tool only) and #1289 (3.6.48 record) were already in release/next.
+- Not tested against a real vCenter (#1284). #1288 was tried by the lab on a signed preview before it merged.
+
 ## In-app update download repaired · 3.6.48 published (2026-12-22)
 
 - [3.6.48](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.48) shipped at 10:17 UTC from [e5df29b4d61d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e5df29b4d61dbba5e29aa1cdb3c1f06a4d03432e) via #1283, #1282 and #1287. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51029722666) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51029723143) passed. See the [published verification](docs/VALIDATION.md#3648-published-verification) for the file hash and test runs.

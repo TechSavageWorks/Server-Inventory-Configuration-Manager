@@ -157,6 +157,7 @@ func TestDriveCopiesStopped(t *testing.T) {
 	r.refresh()
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-copies-stopped")
+	nativeuitest.SVG(u, ui.Size{W: 1366, H: 768}) // paints, which places the button
 	if _, ok := r.fixAt["copies:j|a1|j1"]; !ok {
 		t.Fatal("the row has no Start drive copies button")
 	}
@@ -165,6 +166,10 @@ func TestDriveCopiesStopped(t *testing.T) {
 	if p := posts(a, "resumecopies"); len(p) != 1 || p[0]["job"] != "j1" || p[0]["agent"] != "a1" {
 		t.Fatalf("posts %v", a.posted())
 	}
+	if r.copiesEnded("a1", *j) {
+		t.Fatal("the row still says stopped after the target confirmed the start")
+	}
+	r.vs.Plan.Pairs[0].FinalOK = true
 	j.Status.State = "paused"
 	if r.copiesEnded("a1", *j) {
 		t.Fatal("a paused job reads as stopped copies")

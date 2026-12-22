@@ -61,3 +61,87 @@ func TestARollbackMarkSurvivesARestart(t *testing.T) {
 		t.Fatalf("after a restart: %+v", got)
 	}
 }
+
+// A target whose service lives on after a finished cutover (the files method
+// before its restart, or a swap that did not happen) must never copy the old
+// server over its drives, even when that server's job answers again, and
+// also after the service restarts.
+func TestNoOrdinaryCopyRunsAfterAFinishedCutover(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	p := &a.volsync.plan.Pairs[0]
+	p.Dest, p.LastPass, p.LastOK, p.FinalAt, p.FinalOK, p.LastFinal = t.TempDir(), at, at, at, true, true
+	a.volsync.mu.Lock()
+	a.vsSaveLocked()
+	a.volsync.mu.Unlock()
+	a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	a.livecut.mu.Lock()
+	a.livecut.view = &lcView{Agent: "a", Job: "j", Done: true, Started: at, Finished: at}
+	a.livecut.saveLocked()
+	a.livecut.mu.Unlock()
+	restarted := &application{serviceMode: true}
+	restarted.update.appDataRoot = a.update.appDataRoot
+	restarted.repl.console = a.repl.console
+	restarted.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	try := func(app *application, trigger string) vsPair {
+		t.Helper()
+		check, err := app.vsCheckCopyJob(context.Background())
+		if err != nil {
+			t.Fatal("the old server's job must answer here, or the test proves nothing:", err)
+		}
+		app.vsRunCheckedPasses([]string{"D"}, false, trigger, &check)
+		return app.vsPlanCopy().Pairs[0]
+	}
+	for _, app := range []*application{a, restarted} {
+		for _, trigger := range []string{"scheduled", "manual"} {
+			if q := try(app, trigger); q.State != "done" || !q.LastPass.Equal(at) {
+				t.Fatalf("a %s copy started on a target that took over: %+v", trigger, q)
+			}
+		}
+	}
+	// The same request does start once the cutover is known to be rolled back.
+	if !restarted.livecut.rolledBack("", "j", time.Now()) {
+		t.Fatal("not marked")
+	}
+	if q := try(restarted, "manual"); q.State == "done" && q.LastPass.Equal(at) {
+		t.Fatal("no copy was tried after the rollback, so the refusals prove nothing")
+	}
+}
+
+// Live quick copies too, even with the marks of the last copy lost.
+func TestNoQuickCopyRunsAfterAFinishedCutover(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	a.serviceMode = false // the service also needs a saved account, which is another refusal
+	a.volsync.plan.Pairs[0].Dest = t.TempDir()
+	a.volsync.mu.Lock()
+	a.vsSaveLocked()
+	a.volsync.mu.Unlock()
+	a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	a.livecut.mu.Lock()
+	a.livecut.view = &lcView{Agent: "a", Job: "j", Done: true, Finished: time.Now()}
+	a.livecut.saveLocked()
+	a.livecut.mu.Unlock()
+	restarted := &application{}
+	restarted.update.appDataRoot = a.update.appDataRoot
+	restarted.repl.console = a.repl.console
+	restarted.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	copies := func(app *application) int {
+		n := 0
+		plan := app.vsPlanCopy()
+		app.vsWatchApply(context.Background(), plan, plan.Pairs[0], vsSelection{quick: true, files: []vsChange{{"test", 1, false}}}, 200, vsWatchStatus{Mode: "pending", Pending: 1},
+			func(context.Context, *vsPlan, vsPair, vsSelection, string, string) (vsDeltaCounts, error) {
+				n++
+				return vsDeltaCounts{files: 1}, nil
+			})
+		return n
+	}
+	if copies(a) != 0 || copies(restarted) != 0 {
+		t.Fatal("a quick copy ran on a target that took over")
+	}
+	if !restarted.livecut.rolledBack("", "j", time.Now()) {
+		t.Fatal("not marked")
+	}
+	if copies(restarted) != 1 {
+		t.Fatal("no quick copy ran after the rollback, so the refusals prove nothing")
+	}
+}

@@ -30,7 +30,10 @@ type Replicate struct {
 	lp *rpLivePass
 	// pairing is the agent update, start or pairing whose result is awaited.
 	pairing rpPairing
-	rcBusy  bool
+	// anyNeeds: a row shows what its drive copies need, so a narrow window
+	// leaves out the Agent OK chips (.rp-any-needs).
+	anyNeeds bool
+	rcBusy   bool
 	// jdRedraw redraws an open Job details drawer (rpSyncOpenJobDetails).
 	jdRedraw func()
 	// rvRedraw redraws an open Protect in reverse window after each read
@@ -855,7 +858,10 @@ func (r *Replicate) paintServer(x *ui.Ctx, c ui.Canvas, key string, a RpAgentRow
 	name := ui.TextFits(c, f, agentName(a), math.Max(60, cell.W*0.45))
 	ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
 	px := cell.X + c.MeasureText(f, name).W + 8
-	for _, ch := range r.agentChips(a) {
+	for i, ch := range r.agentChips(a) {
+		if i == 0 && r.anyNeeds && rpAgentState(a).Tone == "good" && x.WindowSize().W <= 1200 {
+			continue
+		}
 		w := paintChipAt(x, c, ch, px, cell)
 		if w == 0 {
 			break

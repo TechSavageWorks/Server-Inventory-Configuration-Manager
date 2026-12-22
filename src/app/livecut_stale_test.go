@@ -125,3 +125,33 @@ func TestAStoppedCutoverIsNotCarriedOnAfterTheOldServerRanAgain(t *testing.T) {
 		t.Errorf("stopped before the shutdown: %v %q", again, why)
 	}
 }
+
+// Sync now asks the same question as every scheduled copy.
+func TestAnOrdinaryCopyIsRefusedOnlyOnATargetThatMayHaveTakenOver(t *testing.T) {
+	copied := []vsPair{{Letter: "D", Dest: `X:\`, State: "done", FinalOK: true, LastFinal: true}}
+	regular := []vsPair{{Letter: "D", Dest: `X:\`, State: "done"}}
+	done := &lcView{Job: "j1", Done: true}
+	for name, c := range map[string]struct {
+		pairs           []vsPair
+		v               *lcView
+		prepared, moved bool
+		refused         bool
+	}{
+		"before any cutover":              {regular, nil, false, false, false},
+		"a target that starts from a VHD": {regular, nil, false, true, false},
+		"prepared ahead":                  {regular, nil, true, false, false},
+		"the cutover's own copies":        {copied, &lcView{Job: "j1", Running: true}, true, false, false},
+		"finished":                        {copied, done, false, false, true},
+		"finished, marks lost":            {regular, done, false, false, true},
+		"record lost, prepared":           {copied, nil, true, false, true},
+		"record lost, moved server":       {copied, nil, false, true, true},
+		"stopped before taking over":      {copied, &lcView{Job: "j1", Error: "x"}, false, false, false},
+		"rolled back":                     {copied, &lcView{Job: "j1", Done: true, RolledBack: time.Now()}, false, false, false},
+		"another job's cutover":           {regular, &lcView{Job: "j2", Done: true}, false, false, false},
+	} {
+		plan := &vsPlan{Job: "j1", Pairs: c.pairs}
+		if why := lcPassWhyNot(plan, c.v, c.prepared, c.moved); (why != "") != c.refused {
+			t.Errorf("%s: %q", name, why)
+		}
+	}
+}

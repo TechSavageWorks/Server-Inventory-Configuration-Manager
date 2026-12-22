@@ -7852,7 +7852,7 @@ html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow
 /* A row that needs something has room for its hint and button; a narrow window hides the steps, never the hint. */
 html body .rp-jobs tbody td:nth-child(3) > .dp-cell.rp-needs { max-width: none; overflow: visible; }
 html body .rp-jobs .dp-cell.rp-needs > :is(.dp-hint, .dp-fix) { flex: 0 0 auto; white-space: nowrap; }
-@media (max-width: 1200px) { html body .rp-jobs .dp-cell.rp-needs > .vm-track { display: none; } }
+@media (max-width: 1200px) { html body .rp-jobs .dp-cell.rp-needs > .vm-track, html body .rp-jobs.rp-any-needs .rp-agent-badge.good { display: none; } }
 
 /* Streamlined (2026-12-17, James: streamlined, guided, no duplicate controls).
    The Reports library has one show/hide toggle and one "Open a saved report" button. */
@@ -24767,11 +24767,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(!agentId||!jobId){return null;}
     var j=rpJob(agentId,jobId),t=j?rpTargetForJob(agentId,j):null;
     if(t){
-      var rSt=vs&&vs.remote&&vs.remote[t.id];
-      if(rSt&&rSt.plan&&rpPlanMatchesJob(rSt.plan,agentId,jobId)){return rSt.plan;}
-      var lPl=t.live&&t.live.info&&t.live.info.volSyncPlan;
-      if(lPl&&rpPlanMatchesJob(lPl,agentId,jobId)){return lPl;}
-      return null;
+      var rSt=vs&&vs.remote&&vs.remote[t.id],rPl=rSt&&rSt.plan,lPl=t.live&&t.live.info&&t.live.info.volSyncPlan;
+      if(!rPl||!rpPlanMatchesJob(rPl,agentId,jobId)){rPl=null;}
+      if(!lPl||!rpPlanMatchesJob(lPl,agentId,jobId)){lPl=null;}
+      // One is read from the target when needed, the other comes with its state: the newer one counts.
+      return rPl&&lPl?((Date.parse(rpTime(lPl.updated))||0)>(Date.parse(rpTime(rPl.updated))||0)?lPl:rPl):rPl||lPl;
     }
     var targets=rpTargets();
     for(var i=0;i<targets.length;i++){
@@ -24804,7 +24804,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     vsPost({action:'resumecopies',agent:agentId,job:jobId},function(err){
       if(b){b.disabled=false;}
       if(err){notice(String(err),true);return;}
-      notice('The drives of '+j.spec.name+' are copied between rounds again.',false);vsLoad(tid);rpRefresh();
+      // The target confirmed it, so the row says so now and not after the next read, which can take a while during a copy.
+      [vs&&vs.remote&&vs.remote[tid]&&vs.remote[tid].plan,t&&t.live&&t.live.info&&t.live.info.volSyncPlan,!tid&&vs&&vs.state&&vs.state.plan,!tid&&vs&&vs.local&&vs.local.plan].forEach(function(pl){if(pl&&rpPlanMatchesJob(pl,agentId,jobId)){vmArr(pl.pairs).forEach(function(p){p.finalOk=false;p.lastFinal=false;});}});
+      renderRp();notice('The drives of '+j.spec.name+' are copied between rounds again.',false);rpRefresh();
     },tid);
   }
   // The account whose password this job's drive copies need again (rule 377), or '' when nothing is needed.
@@ -25412,7 +25414,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
           var ended=rpCopiesEnded(a.id,j);if(ended){var eh=el('span','dp-hint warn','Drive copies stopped');eh.setAttribute('data-rp-ended',key);eh.title='The drives of '+j.spec.name+' had their last copy, so nothing copies them now. Cut over also copies them again.';cell.appendChild(eh);var eOld=rpCopiesOldTarget(a.id,j),eb=rpButton(eOld?'Update target':'Start drive copies','data-rp-startcopies',key);if(eOld){eb.title='The Target Service on '+(eOld.name||eOld.address)+' needs updating before it can start drive copies again.';}eb.classList.add('dp-fix');cell.appendChild(eb);}
           var needPass=ended?'':rpPasswordNeeded(a.id,j);if(needPass){var ph=el('span','dp-hint warn','Password needed');ph.setAttribute('data-rp-pass',key);ph.title='The drive copies need the password of '+needPass+' again. Open the job and type it.';cell.appendChild(ph);}
-          if(ended||needPass){cell.classList.add('rp-needs');}
+          if(ended||needPass){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
           tr.appendChild(rpProgressCell(j,true,a.id));
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');

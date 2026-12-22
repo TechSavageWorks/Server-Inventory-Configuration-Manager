@@ -38,7 +38,7 @@ func vsMissing(err error) bool {
 // fixed says its security was put right (rule 301).
 func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, err error) {
 	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
-	s, si, err := vsOpenSecurity(from, false)
+	s, si, err := vsOpenItem(source, rel, false, vsShareRW)
 	if err != nil {
 		if vsMissing(err) {
 			return false, false, "vanished", fmt.Errorf("read original %s: %w", from, err)
@@ -46,7 +46,7 @@ func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, er
 		return false, false, "read", fmt.Errorf("read original %s: %w", from, err)
 	}
 	defer windows.CloseHandle(s)
-	d, di, err := vsOpenSecurity(to, true)
+	d, di, err := vsOpenItem(p.Dest, rel, true, vsShareRW)
 	if err != nil {
 		if vsMissing(err) {
 			return false, false, "new", fmt.Errorf("open copy %s: %w", to, err)

@@ -357,13 +357,37 @@ func (a *application) vsListDests() []vsDest {
 }
 
 // vsCopyRootSecurity gives the new volume's root the old drive's root
-// permissions and owner, with SetFileSecurity, which does not walk the tree.
-func vsCopyRootSecurity(source, dest string) error {
+// permissions and owner, without walking the tree. fixed says they differed.
+func vsCopyRootSecurity(source, dest string) (fixed bool, err error) {
 	// Rule 301: owner, group, access and auditing with their inheritance
 	// flags, exactly; the older owner-and-access copy only when that fails.
-	if _, err := vsApplySourceSecurity(source, dest); err == nil {
-		return nil
+	fixed, first := vsApplySourceSecurity(source, dest, "")
+	if first == nil {
+		return fixed, nil
 	}
+	// An owner that is not an account of this computer can only be set with
+	// the restore privilege, which this thread holds inside a session.
+	if err := vsSecuritySession(func() error { return vsCopyRootOwnerAndAccess(source, vsVolumeTop(dest)) }); err != nil {
+		return false, fmt.Errorf("%w (first try: %v)", err, first)
+	}
+	return true, nil
+}
+
+// vsVolumeTop is the volume's own path for a volume mounted in a folder: the
+// functions that take a path may act on that folder itself.
+func vsVolumeTop(dest string) string {
+	name, err := windows.UTF16PtrFromString(strings.TrimRight(dest, `\`) + `\`)
+	if err != nil {
+		return dest
+	}
+	var volume [64]uint16
+	if windows.GetVolumeNameForVolumeMountPoint(name, &volume[0], uint32(len(volume))) != nil {
+		return dest
+	}
+	return windows.UTF16ToString(volume[:])
+}
+
+func vsCopyRootOwnerAndAccess(source, dest string) error {
 	info := uint32(windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION)
 	src, _ := windows.UTF16PtrFromString(source)
 	var need uint32
@@ -543,6 +567,16 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 }
 
 func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger string, check *vsCopyCheck) {
+	if check != nil {
+		// Every ordinary copy starts here. After a finished cutover this
+		// computer's drives may hold the current data (rule 377).
+		if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
+			if trigger != "scheduled" { // asked again every 30 seconds
+				a.vsLog("Data drives: no copy was started (%s): %s", trigger, why)
+			}
+			return
+		}
+	}
 	type vsRun struct {
 		p      vsPair
 		ctx    context.Context
@@ -557,7 +591,7 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 	host, user, password := plan.Source, plan.User, a.volsync.password
 	migMeta := a.vsHistoryMetaLocked(plan)
 	var runs []vsRun
-	for _, p := range plan.Pairs {
+	for i, p := range plan.Pairs {
 		key := strings.ToUpper(p.Letter)
 		if p.Dest == "" || !containsFold(letters, p.Letter) {
 			continue
@@ -566,6 +600,8 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 			continue
 		}
 		ctx, cancel := a.vsRegisterCopyLocked(context.Background(), key, final)
+		// However this try fails, the next one by itself is not at once.
+		plan.Pairs[i].RetryAt = time.Now().UTC().Add(vsRetryEvery)
 		runs = append(runs, vsRun{p: p, ctx: ctx, cancel: cancel})
 	}
 	if len(runs) > 0 {
@@ -600,6 +636,10 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 				a.volsync.lastErr = err.Error()
 				q.State, q.Error = "failed", err.Error()
 				q.ErrorCount++
+				vsConnectFailed(q, err, failAt)
+				if !final {
+					a.vsLog("Data drives: %s: %v. It is tried again by itself at %s.", r.p.Letter+":", err, uiClock(q.RetryAt))
+				}
 			})
 			done(r)
 			if paused {
@@ -852,10 +892,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			vsSample(q, used, total, time.Now().UTC())
 		}
 	})
-	if ctx.Err() == nil && !p.RootACL && !p.System {
-		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
-			a.vsLog("Data drives: %s: %v", p.Letter, err)
+	// Every pass, not once: earlier versions recorded it as done after
+	// writing to the folder the volume is mounted in (rule 377).
+	if ctx.Err() == nil && !p.System {
+		if fixed, err := vsCopyRootSecurity(source, p.Dest); err != nil {
+			a.vsLog("Data drives: %s: the top folder's owner and permissions: %v", p.Letter+":", err)
 		} else {
+			if fixed {
+				a.vsLog("Data drives: %s: the top folder now has the old server's owner and permissions.", p.Letter+":")
+			}
 			a.vsSetPair(p.Letter, func(q *vsPair) { q.RootACL = true })
 		}
 	}
@@ -1180,6 +1225,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if totalDur < 0 {
 		totalDur = 0
 	}
+	// A pass the network ended is tried again soon, like a failed connection.
+	var lost error
+	if outcome.State == "failed" && !final {
+		if _, err := os.Stat(source); vsNoAnswer(err) {
+			lost = err
+		}
+	}
 	var usedBytes, shadowStorageBytes int64
 	secSweepDue := false
 	paused := false
@@ -1213,6 +1265,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.Bytes += snap.Bytes
 		}
 		q.State = outcome.State
+		q.RetryAt = passEnded.Add(vsRetryEvery)
+		if q.State != "failed" {
+			q.RetryAt, q.Reconnects = time.Time{}, 0
+		} else if lost != nil {
+			vsConnectFailed(q, lost, passEnded)
+		}
 		q.Error = outcome.Error
 		if !incremental || outcome.Note != "" {
 			q.Note = outcome.Note
@@ -1410,7 +1468,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
 				}
-				if vsDue(p, plan.Every, time.Now()) || vsFirstPassDue(plan, p, time.Now()) {
+				if vsDue(p, plan.Every, time.Now()) || vsFirstPassDue(plan, p, time.Now()) || vsFailedRetryDue(plan, p, time.Now()) {
 					due = append(due, p.Letter)
 					continue
 				}
@@ -1916,6 +1974,10 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		check, err := a.vsCheckCopyJob(request.Context())
 		if err != nil {
 			fail(http.StatusConflict, vsCheckMessage(err))
+			return
+		}
+		if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
+			fail(http.StatusConflict, &userMsg{Say: "The drives were not copied. " + why, Do: "If the old server runs again, choose Start drive copies in its row."})
 			return
 		}
 		a.volsync.mu.Lock()
