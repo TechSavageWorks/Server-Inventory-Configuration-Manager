@@ -1,3 +1,9 @@
+## 3.6.50 prepared (2026-12-22, not published yet)
+
+- Version 3.6.50 in `main.go` and the collector's `$scriptVersion`; notes in `docs/release-notes/3.6.50.md`.
+- Carries #1294 (rules 378 to 383: the application stays usable while a server is away, Cut over and Roll back the move answer every press, bulk and scheduled cutovers of live server moves refused, full compare after a rolled-back move), #1272 (3.6.44 release record) and #1295 (3.6.49 record, demo and tour).
+- The lab passed #1294 on the signed build, including SQL Server starting by itself on the moved server and 10 minutes with nothing copied after the cutover. #1296 (new updater) waits for 3.6.51.
+
 ## Shared plan settings finished, one-press agent update · 3.6.49 published (2026-12-22)
 
 - [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.49) shipped at 15:53 UTC from [1705b1e8dd3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1705b1e8dd3c7eab1636364522c450350eab4dbc) via #1290, batch #1292 and #1293. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563142) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563651) passed. See the [published verification](docs/VALIDATION.md#3649-published-verification).
