@@ -1,8 +1,16 @@
-## 3.6.49 prepared (2026-12-22, not published yet)
+## 3.6.50 prepared (2026-12-22, not published yet)
 
-- Version 3.6.49 in `main.go` and the collector's `$scriptVersion`; notes in `docs/release-notes/3.6.49.md`.
-- Carries #1284 (shared plan settings part 4: per-copy recovery points, old VMware VM disconnect and rename confirmed by MAC or IP, undone on rollback; rule 371) and #1288 (Update agent in one press, Target Service setup answer kept, drive copy retry and top-folder permissions, Cut over password window; rules 375 to 377). #1286 (live capture lab tool only) and #1289 (3.6.48 record) were already in release/next.
-- Not tested against a real vCenter (#1284). #1288 was tried by the lab on a signed preview before it merged.
+- Version 3.6.50 in `main.go` and the collector's `$scriptVersion`; notes in `docs/release-notes/3.6.50.md`.
+- Carries #1294 (rules 378 to 383: the application stays usable while a server is away, Cut over and Roll back the move answer every press, bulk and scheduled cutovers of live server moves refused, full compare after a rolled-back move), #1272 (3.6.44 release record) and #1295 (3.6.49 record, demo and tour).
+- The lab passed #1294 on the signed build, including SQL Server starting by itself on the moved server and 10 minutes with nothing copied after the cutover. #1296 (new updater) waits for 3.6.51.
+
+## Shared plan settings finished, one-press agent update · 3.6.49 published (2026-12-22)
+
+- [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.49) shipped at 15:53 UTC from [1705b1e8dd3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1705b1e8dd3c7eab1636364522c450350eab4dbc) via #1290, batch #1292 and #1293. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563142) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563651) passed. See the [published verification](docs/VALIDATION.md#3649-published-verification).
+- Carries #1284 (shared plan settings part 4, rule 371: per-copy recovery points, old VMware VM disconnect and rename confirmed by MAC or IP, undone when the old server is turned back on) and #1288 (rules 375 to 377: Update agent in one press, Target Service setup answer kept, drive copy retry, top-folder permissions, Cut over password window, safe repeated cutover). #1286 (lab tool) and #1289 (3.6.48 record) rode along.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102559147) and from [3.6.48](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102572647) to 3.6.49 each passed 46 checks (rule 374: 3.6.48 downloads the next release).
+- Known limits, planned for 3.6.50 and listed in the release notes: bulk and scheduled cutovers skip the target's last copy for live server moves; Continue with the old server off shows its question lower in the window; Verify everything first is needed after a rollback. A press of Switch replacement back during the window's 15-second check is dropped (user guide, Roll back the move).
+- Not tested against a real vCenter (#1284).
 
 ## In-app update download repaired · 3.6.48 published (2026-12-22)
 
@@ -36,7 +44,9 @@ The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory
 
 ## Update size limit 128 MiB · 3.6.44 published (2026-12-22)
 
-- **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+- **3.6.44** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.44)): app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+- #1263, batch #1268, publish #1269. Tag `v3.6.44` on `646bb6cb`, Publish Release run 50990666617, published 06:40 UTC. EXE SHA-256 `c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277`.
+- The first CI run of #1269 failed once in `TestRecoveryConfigurationTwoDisks`: two test receivers were given the same random port, and an agent refuses a second job to the same address and disk. The test now keeps the ports apart (`listenApart`); the app was not at fault.
 
 ## Reconnect, new job and Disk details fixes · 3.6.43 published (2026-12-22)
 

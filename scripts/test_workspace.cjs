@@ -171,8 +171,11 @@ async function fixture(browser,old=false){
  const netuse={calls:[],targetsView:null,byTarget:{},local:null};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],targets:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
  const html=fs.readFileSync(old?'tests/fixtures/index-v3.2.9.html':'src/app/index.html','utf8').replaceAll('__TOKEN__','workspace-test').replaceAll('__APP_VERSION__','3.2.10').replaceAll('__COLLECTOR_VERSION__','3.2.10');
+ // before.run answers or delays a request in the server, where a waiting one
+ // holds one of the browser's six connections. A page.route does not.
+ const before={run:null};
  const server=http.createServer(async(req,res)=>{
-  const url=new URL(req.url,'http://localhost');
+  const url=new URL(req.url,'http://localhost');if(before.run&&await before.run(url,req,res)){return;}
   if(url.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':policy});res.end(html);return;}
   const send=(code,data)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
   if(url.pathname==='/api/state'){const since=Number(url.searchParams.get('since')||0);send(200,{...state,collectionPreferences:saved,logs:logs.slice(since).map((text,i)=>({index:since+i,text})),nextLogIndex:logs.length});return;}
@@ -867,7 +870,7 @@ async function fixture(browser,old=false){
  try{await page.goto(url);await page.waitForFunction(()=>document.querySelector('#serverName').textContent==='SRV-DEMO-01');
   // Discovery opens at Servers, the server list (2026-12-06); most checks start from What to collect.
   startPane=await page.evaluate(()=>{const p=document.querySelector('#discoveryHost .tool-pane.active');return p?p.id:'';});const toCollect=async()=>{if(await page.locator('#tabRemoteRead.active [data-srv-mode="server"]').count()){await page.locator('#tabRemoteRead [data-srv-mode="server"]').click();}};await toCollect();const reload0=page.reload.bind(page);page.reload=async(...a)=>{const r=await reload0(...a);await page.waitForSelector('#discoveryHost .tool-pane.active',{timeout:15000}).catch(()=>{});await toCollect().catch(()=>{});return r;};}catch(e){await context.close().catch(()=>{});server.close();throw new Error('Fixture page did not load ('+errors.concat(dialogs).join('; ')+'): '+e.message);}
-  return {updateCalls,reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,wizardDrafts,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,netuse,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
+  return {before,updateCalls,reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,wizardDrafts,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,netuse,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
 }
 // Move SQL databases: a synthetic read of two servers and one plan.
 function sqlDbFixture(name,method,state){return {name,method,wave:0,state,facts:{name},nextTry:'0001-01-01T00:00:00Z',seeded:state==='ready'||state==='done'?'2026-11-28T08:00:00Z':'0001-01-01T00:00:00Z',lastRound:state==='ready'?'2026-11-28T09:45:00Z':'0001-01-01T00:00:00Z',cutoverAt:'0001-01-01T00:00:00Z',cutAt:state==='done'?'2026-11-28T09:00:00Z':'0001-01-01T00:00:00Z',testedAt:'0001-01-01T00:00:00Z',rolledBackAt:'0001-01-01T00:00:00Z'};}
@@ -1278,6 +1281,9 @@ const viaTask=async(f,sel)=>{
  assert(entry&&entry[1],'Missing Tasks pane for '+sel);
  const [l,pane,inSel]=entry;
  const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
+// The rollback window checks every 15 seconds; here every 1.5, so a check of it
+// stays short.
+const quickRollbackChecks=f=>f.page.evaluate(()=>{const real=window.setTimeout;window.setTimeout=(fn,ms,...rest)=>real(fn,ms===15000?1500:ms,...rest);});
 const changeCutoverSettings=async f=>{
  await viaTask(f,'#rpEdit');
  const settings=f.page.getByRole('dialog',{name:/^Change /}).getByRole('button',{name:'Cutover settings…',exact:true});
@@ -1749,6 +1755,33 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'2 of 2 chosen');
   await f.page.locator('input[data-restore-component="tasks"]').uncheck();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'0 of 2 chosen');
   await f.page.locator('input[data-restore-component="tasks"]').check();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'2 of 2 chosen');
+ }finally{await f.close();}});
+ await check('A running round never hides what a cutover needs, and an agent nobody asked yet is being checked',async()=>{const f=await fixture(browser);try{
+  const row=o=>Object.assign({kind:'job',method:'Agent replication',agent:'ag1',job:o.key,state:'syncing',stateText:'Syncing',percent:9,lagSeconds:60,wave:0,actions:[]},o);
+  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j3',name:'FILES03'}),
+   row({key:'job:ag2|j4',agent:'ag2',name:'FILES04',state:'checking',stateText:'Checking the agent',percent:-1,reason:'The application just started and is asking the agent.'})];
+  f.servers.summary={total:4,states:{syncing:3,checking:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===4,null,{timeout:15000});
+  const cell=n=>f.page.locator('#asRows tr[data-dp-id]').filter({hasText:n});
+  assert.equal(await cell('FILES01').locator('[data-as-needs]').textContent(),'Password needed');assert.equal(await cell('FILES01').locator('[role=progressbar]').count(),1,'the round is still shown');
+  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);
+  const box=await cell('FILES01').locator('[data-as-needs]').evaluate(n=>({cut:n.scrollWidth>n.clientWidth+1,inside:n.getBoundingClientRect().right<=n.closest('td').getBoundingClientRect().right+1}));assert.deepEqual(box,{cut:false,inside:true});
+  const t4=await cell('FILES04').textContent();assert(/Checking the agent/.test(t4)&&!/not answering/i.test(t4),t4);
+  await f.page.screenshot({path:out+'/jobs-needs-during-round.png'});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Turning Stricter security on asks the targets at once, and Start target service says that it runs',async()=>{const f=await fixture(browser);try{
+  f.repl.targets=[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',folder:'D:\\Replicas',live:{reachable:true,info:{ok:true,folder:'D:\\Replicas'}}}];
+  await goTool(f,'replicate');await f.page.waitForFunction(()=>typeof document.querySelector('#rpAgents')==='object');await f.page.locator('[data-rp-view="targets"]').click();await f.page.locator('#rpAgents [data-rp-target="t1"]').waitFor();
+  let asked=0;await f.page.route('**/api/repl/targets',async r=>{if(r.request().method()!=='POST'){await r.fallback();return;}asked++;f.repl.targets[0].live.needsKey=true;await r.fulfill({json:{ok:true,targets:f.repl.targets}});});
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
+  await f.page.locator('#strictSecuritySelect').selectOption('on');await f.page.waitForFunction(()=>!!document.querySelector('#rpAgents [data-rp-target-again="t1"]'),null,{timeout:4000});assert.equal(asked,1);
+  await f.page.locator('#settingsClose').click();
+  let release;const held=new Promise(r=>{release=r;});await f.page.route('**/api/repl/receiverpush',async r=>{await held;await r.fulfill({status:400,json:{ok:false,error:'Refused for the test.'}});});
+  await f.page.evaluate(()=>{document.querySelector('#rpTargetPushHost').value='HV-02';document.querySelector('#rpTargetPushBtn').click();});
+  await f.page.waitForFunction(()=>/being started on HV-02/.test(document.querySelector('#rpTargetPushBtn').title),null,{timeout:5000});release();
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#rpTargetPushBtn');return !b.disabled&&!/being started/.test(b.title);},null,{timeout:5000});
+  assert.deepEqual(f.errors.filter(e=>!/status of 400/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Stricter security is an opt-in setting, and a target that needs its key has one button',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
@@ -7324,6 +7357,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpHoldBox [data-cf-act="retry-part"]').click();
   for(let i=0;i<60&&!f.replCalls.some(c=>c.body&&c.body.action==='retry-part');i++){await f.page.waitForTimeout(50);}
   assert(f.replCalls.some(c=>c.body&&c.body.action==='retry-part'&&c.body.id==='job-files'),'Retry this part goes to the job');
+  // A finished cutover keeps the proof of its final copy on the page.
+  const fin=view([],false);fin.done=true;fin.error='';delete fin.paused;fin.steps.forEach(s=>{s.state='done';});fin.steps[1].checks=[{id:'copy',title:'Every drive has its final copy',state:'passed',detail:'E: copied at 7:49 AM.'},{id:'permissions',letter:'E',title:'Ownership, access and auditing on E:',state:'passed'},{id:'shares',title:'Shares and their permissions',state:'passed'}];
+  f.volsync.cutover=fin;await f.page.waitForSelector('#rpLiveSteps [data-lc-proof]',{timeout:15000});
+  assert.match(await f.page.locator('#rpLiveSteps [data-lc-proof]').textContent(),/E: copied at 7:49 AM/);assert.equal(await f.page.locator('#rpLiveSteps [data-lc-proof] [data-lc-check]').count(),3);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: a shutdown that takes long waits for you on step 3 with what still answers and since when, Keep waiting, Force power off through a VM or a typed iDRAC (certificate confirmed, asked first with what is lost), I turned it off myself and Roll back (rule 305)',async()=>{const f=await fixture(browser);try{
@@ -10919,8 +10956,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-pass]');return n&&n.textContent==='Password needed';},null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutPass').isHidden());
+  f.repl.agents[0].live.jobs[0].status.state='syncing';await f.page.waitForFunction(()=>/round/.test(document.querySelector('#rpCutWhy').textContent)||true);await f.page.waitForTimeout(5500);
+  await f.page.route('**/api/repl/job',async r=>{await new Promise(done=>setTimeout(done,1500));await r.continue();},{times:1});
+  f.page.waitForFunction(()=>document.querySelector('#rpCutover').disabled&&document.querySelector('#rpCutStatus').textContent.startsWith('A copy round is running.'),null,{timeout:10000,polling:20}).then(()=>{f.saidWaiting=true;},()=>{});
   await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutRestart').check();await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpCutPass').classList.contains('hidden'),null,{timeout:10000});
+  assert(f.saidWaiting,'a press during a round says at once that it waits');
   assert(await f.page.evaluate(()=>document.querySelector('#rpCutForm').open),'the window stays open');assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Nothing was stopped\. .*OLDSRV\\Administrator/);
   assert(await f.page.locator('#rpCutPassword').evaluate(n=>n===document.activeElement));assert.equal(await f.page.locator('#rpCutPassRemember').isChecked(),false);
   await f.page.locator('#rpCutPassword').fill('wrong');await f.page.locator('#rpCutPassGo').click();
@@ -12846,6 +12887,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>/on BIRCH is older than this app.*Press Start target service to update it/.test(document.querySelector('#rpTargetPushStatus').textContent),null,{timeout:10000});
   assert.equal(await p.locator('#rpTargetPushHost').inputValue(),target);
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length,0,'an old Target Service is never asked');
+  // A target that restarts at the end of a cutover: its last step is not shown as running.
+  Object.assign(info.liveCut,{done:false,running:true,rolledBack:'',error:'',steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'running'}]});f.repl.targets[0].live.reachable=false;job.status.state='cut-over';
+  await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-lc-away]');return n&&/Target restarting or away/.test(n.textContent)&&!/Step/.test(n.textContent);},null,{timeout:20000});
+  Object.assign(info.liveCut,{done:true,running:false,rolledBack:iso(88e6)});f.repl.targets[0].live.reachable=true;job.status.state='idle';
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-lc-away]'),null,{timeout:20000});
   // Updated: the copies start, and the row says so although the next read of the target hangs.
   await p.keyboard.press('Escape');info.capabilities.push('start-copies');
   await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-startcopies]');return n&&/Start drive copies/.test(n.textContent);},null,{timeout:20000});
@@ -12854,6 +12900,108 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.locator('#rpRows [data-rp-startcopies]').click();
   await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-ended]')&&document.querySelector('#rpLiveEnded').classList.contains('hidden'),null,{timeout:4000});
   assert(held>0,'the read after it hangs');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A drive that copied again after its password was typed is not shown as failed, and nothing asks for the password again',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,recoveryPoint:iso(6e4),disks:[]}};
+  const other={spec:{id:'jobB',name:'ELM',filesOnly:false,receiver:{address:'pine.lab.example:44380',thumbprint:'E'.repeat(64)},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,recoveryPoint:iso(6e4),disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',user:'OAK\\Administrator',every:15,updated:iso(12e4),systemMethod:'vhdx',systemSet:true,pairs:[{letter:'D',dest:'X:\\',state:'failed',error:'could not connect to OAK: The network path was not found.',lastPass:iso(9e5),lastOk:iso(9e5)}]};
+  const info={computer:'BIRCH',capabilities:['volsync','start-copies'],volSyncPlan:plan,volSyncHasCreds:false};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}},{id:'ag2',name:'ELM',address:'elm.lab.example:44390',os:'Windows',live:{reachable:true,computer:'ELM',platform:'Windows Server 2022',jobs:[other],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}},{id:'tg2',name:'PINE',address:'pine.lab.example:44380',thumbprint:'E'.repeat(64),live:{reachable:true,info:{computer:'PINE',capabilities:['volsync','start-copies']}}}],
+   summary:{agents:2,unreachable:0,jobs:2,healthy:0,behind:0,failing:1,paused:0,cutOver:0,alerts:0}});
+  let served={ok:true,running:false,error:'',hasPassword:false,plan};
+  await p.route('**/api/repl/volsync*',r=>{if(r.request().method()!=='GET'){return r.fallback();}if(!r.request().url().includes('tg1')){return r.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"running":false,"error":"","hasPassword":false}'});}return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(served)});});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await p.waitForFunction(()=>document.querySelector('#rpRows [data-rp-pass]')&&/Drive copy failed/.test(document.querySelector('#rpRows').textContent)&&!document.querySelector('#rpLivePass').classList.contains('hidden'),null,{timeout:15000});
+  // Another job is picked, so the page no longer reads this target's drives itself: only the target's state brings news.
+  await p.locator('#rpAgents tr[data-rp-row="ag2|jobB"] td:first-child').click();await p.waitForTimeout(1500);
+  const done=JSON.parse(JSON.stringify(plan));done.updated=iso(0);Object.assign(done.pairs[0],{state:'done',error:'',lastPass:iso(0),lastOk:iso(0)});
+  served={ok:true,running:false,error:'',hasPassword:true,plan:done};Object.assign(info,{volSyncPlan:done,volSyncHasCreds:true});
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-pass]')&&!/Drive copy failed/.test(document.querySelector('#rpRows').textContent),null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A cutover that stopped after the old server was off asks at once whether it stayed off, continues with one tick, and never closes or stays silent',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,stopServices:['LanmanServer'],receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cutting-over',rounds:9,recoveryPoint:iso(9e4),disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',user:'OAK\\Administrator',every:15,updated:iso(6e4),jobUnavailable:true,shutdown:true,restart:true,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true},{letter:'D',dest:'X:\\',state:'done',finalOk:true,lastFinal:true}]};
+  const old={agent:'ag1',job:'jobA',done:true,started:iso(9e6),finished:iso(89e5),rolledBack:iso(88e5),error:'Rolled back',steps:[{id:'cutover',title:'Stop services',state:'done'}]};
+  const cut={agent:'ag1',job:'jobA',running:false,started:iso(3e5),finished:iso(6e4),error:'The cutover stopped at "Prepare the target server to start as the old server" when the application closed or this computer restarted. Done steps stay done; choose Continue the cutover to carry on from that step.',steps:[{id:'cutover',title:'Stop services',state:'done'},{id:'drives',title:'Final copy',state:'done'},{id:'shutdown',title:'Shut down the old server',state:'done',finishedAt:iso(9e4)},{id:'prepare',title:'Prepare the target server to start as the old server',state:'failed'},{id:'restart',title:'Restart',state:'pending'}]};
+  const info={computer:'BIRCH',capabilities:['volsync','start-copies'],volSyncPlan:plan,volSyncHasCreds:false,liveCut:cut};
+  const check=(id,title,status)=>({id,title,status,required:true,detail:'Not read.'});
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:false,error:'no answer',computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],readiness:{'ag1/jobA':{agent:'ag1',job:'jobA',revision:'r1',decision:'blocked',checks:[check('sync','Latest sync','stale')]}},
+   summary:{agents:1,unreachable:1,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.state.ui={schema:1,confirmStyle:'tick'};f.volsync.plan=plan;f.volsync.cutover=old;f.volsync.offUnsure=true;
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  // The page's own older reading of the target never hides the newer cutover.
+  await p.waitForFunction(()=>/Cutover stopped at/.test(document.body.innerText)&&!/Cutover rolled back/.test(document.body.innerText),null,{timeout:15000});
+  await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open&&document.querySelector('#rpCutOffRow').offsetParent);
+  assert.equal(await p.locator('#rpCutTitle').textContent(),'Continue the cutover of OAK');assert.equal(await p.locator('#rpCutover').textContent(),'Continue the cutover');
+  assert.match(await p.locator('#rpCutCarryText').textContent(),/nothing is copied or shut down again.*"Prepare the target server/);
+  for(const id of ['#rpCutoverTypedTick','#rdyCutBox','#rpCutLive','#rpcoReview','#rpFinishByHand','#rpSchedule']){assert(await p.locator(id).isHidden(),id+' does not apply any more');}
+  assert(await p.locator('#rpCutover').isDisabled());assert.match(await p.locator('#rpCutWhy').textContent(),/Tick that the old server stayed off/);
+  await p.waitForTimeout(6000);assert(await p.evaluate(()=>document.querySelector('#rpCutForm').open),'the window stays open while the old server is off');
+  await p.locator('#rpCutOffStayed').check();
+  if(await p.locator('#rpCutoverTyped').isVisible()){await p.locator('#rpCutoverTyped').fill('OAK');}
+  await p.screenshot({path:out+'/cutover-continue-old-server-off.png'});
+  await p.route('**/api/repl/job',async r=>{await new Promise(done=>setTimeout(done,2500));await r.continue();},{times:1});
+  await p.locator('#rpCutover').click();
+  await p.waitForFunction(()=>/Checking that the old server is still off/.test(document.querySelector('#rpCutStatus').textContent)&&document.querySelector('#rpCutover').disabled,null,{timeout:1500});
+  await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:10000});
+  const calls=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover');assert.equal(calls.length,1);assert.equal(calls[0].body.offStayed,true);assert.equal(calls[0].body.target,'tg1');assert.equal(calls[0].body.typed,'OAK');
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').length,0,'the choices of the stopped cutover stay');
+  assert.deepEqual(f.errors.filter(e=>!/status of 4(00|09)/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A target that never comes back after its cutover leaves the open job working: the page keeps asking for its state and few requests wait',async()=>{const f=await fixture(browser);try{
+  // SIMM_AWAY_SECONDS=300 repeats the lab's five minutes; the limits are the same.
+  const seconds=Number(process.env.SIMM_AWAY_SECONDS||25);
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,recoveryPoint:iso(9e4),disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',user:'OAK\\Administrator',every:15,updated:iso(6e4),shutdown:true,restart:true,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true},{letter:'D',dest:'X:\\',state:'done',finalOk:true,lastFinal:true}]};
+  const cut={agent:'ag1',job:'jobA',done:true,running:false,started:iso(9e5),finished:iso(6e5),steps:['cutover','drives','shutdown','prepare','restart'].map(id=>({id,title:id,state:'done'}))};
+  const info={computer:'BIRCH',capabilities:['volsync','start-copies'],volSyncPlan:plan,volSyncHasCreds:true,liveCut:cut};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:false,error:'no answer',computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:false,error:'no answer',info}}],
+   summary:{agents:1,unreachable:1,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.state.ui={schema:1,confirmStyle:'tick'};
+  // Each connection to the target runs into its 10 second limit, the worst
+  // case, without the pause the application adds after a failed one.
+  let open=0,most=0,asked=0,states=0,last=Date.now(),gap=0,twice='';const names={},one={};
+  f.before.run=async(url,req,res)=>{
+   if(url.pathname==='/api/state'){states++;gap=Math.max(gap,Date.now()-last);last=Date.now();return false;}
+   if(!url.searchParams.get('target')){return false;}
+   const key=req.method+' '+url.pathname+url.search;names[key]=(names[key]||0)+1;one[key]=(one[key]||0)+1;if(one[key]>1){twice=key;}
+   asked++;open++;most=Math.max(most,open);await new Promise(done=>setTimeout(done,10000));open--;one[key]--;
+   res.writeHead(502,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:false,error:'The target service did not answer.'}));return true;
+  };
+  await goTool(f,'replicate');
+  // The checklist opens by itself after the switch, as in the lab.
+  await p.waitForSelector('#rpcoDialog[open]');await p.locator('#rpcoClose').click();
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  last=Date.now();gap=0;await p.waitForTimeout(seconds*1000);gap=Math.max(gap,Date.now()-last);
+  if(process.env.SIMM_AWAY_SECONDS){console.log(JSON.stringify({seconds,states,gap,most,asked,names}));await p.screenshot({path:out+'/target-gone.png'});}
+  assert(asked>=2,'the job asks its target');assert.equal(twice,'','no request waits twice');assert(most<=4,'at most four requests wait at once, not '+most);
+  assert(gap<12000,'the page asked for its state at least every 12 seconds, not '+gap+' ms');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{f.before.run=null;await f.close();}});
+ await check('A readiness that fails while the Cut over window is open is said in it and does not close it',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,recoveryPoint:iso(9e4),disks:[]}};
+  const ready={agent:'ag1',job:'jobA',revision:'r1',decision:'ready',checks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[],readiness:{'ag1/jobA':ready},summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
+  f.repl.readiness['ag1/jobA']={...ready,decision:'blocked',checks:[{id:'sync',title:'Latest sync',status:'stale',required:true,detail:'Read more than five minutes ago.'}]};
+  await p.waitForFunction(()=>/Cutover is off: these required checks have not passed: latest sync/.test(document.querySelector('#rpCutWhy').textContent),null,{timeout:15000});
+  assert(await p.evaluate(()=>document.querySelector('#rpCutForm').open));assert(await p.locator('#rpCutover').isDisabled());
+  job.status.state='cutting-over';await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Job verification records the isolated test and retains its failed result',async()=>{const f=await fixture(browser);try{
@@ -13616,6 +13764,94 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(power.length,2);assert(!power[0].power.noNetwork);assert.equal(power[1].power.noNetwork,true);
   assert(await hidden('lmPowerOffline'));
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A server that is away never fills the page with waiting requests: one read of each kind runs at a time and the page keeps asking for its state',async()=>{const f=await fixture(browser);try{
+  const open={},most={};let state=0,netuse=0;
+  await f.page.route(u=>['/api/netuse','/api/repl/state','/api/servers'].includes(u.pathname),async r=>{
+    const k=new URL(r.request().url()).pathname+new URL(r.request().url()).search;open[k]=(open[k]||0)+1;most[k]=Math.max(most[k]||0,open[k]);if(k.startsWith('/api/netuse')){netuse++;}
+    await new Promise(done=>setTimeout(done,7000));open[k]--;await r.continue().catch(()=>{});
+  });
+  f.page.on('request',q=>{if(new URL(q.url()).pathname==='/api/state'){state++;}});
+  await goTool(f,'replicate');
+  await f.page.waitForTimeout(20000);
+  assert(netuse>=1,'the network panel asks');Object.keys(most).forEach(k=>assert.equal(most[k],1,k+' had '+most[k]+' reads at once'));
+  assert(state>=8,'the page still asks for its state ('+state+')');assert.deepEqual(f.dialogs,[]);
+ }finally{await f.page.unrouteAll({behavior:'ignoreErrors'});await f.close();}});
+ await check('Live rollback: the check every 15 seconds leaves the buttons usable, and the answer about new data stays after the replacement was switched back',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:true,version:'3.6.48',computer:'OLDSRV',moved:true,jobState:'cut-over',review:'moved'};let slow=0,hold=0,refuse=1;
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{
+    const body=r.request().postDataJSON();calls.push(body.action);const answer=JSON.parse(JSON.stringify(state));
+    if(hold&&body.action==='state'){slow++;await new Promise(done=>setTimeout(done,3000));}
+    if(body.action==='leave'&&refuse){refuse=0;await r.fulfill({status:400,json:{ok:false,error:'The boot entries could not be read.'}});return;}
+    if(body.action==='leave'){Object.assign(state,{answering:false,moved:false,computer:'',powerReady:true,review:'offline'});}
+    await r.fulfill({json:{ok:true,state:answer}});
+  });
+  await quickRollbackChecks(f);await goTool(f,'replicate');const p=f.page;
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  await p.locator('#lmWrites').selectOption('none');assert(await p.locator('#lmLeave').isEnabled());
+  // A refused step stays readable after the next check.
+  const checks=()=>calls.filter(c=>c==='state').length;let had=checks();
+  await p.locator('#lmLeave').click();await p.locator('#cfmDialogGo').click();
+  for(let i=0;i<40&&checks()===had;i++){await p.waitForTimeout(500);}
+  await p.waitForSelector('#lmLeave:enabled');assert.match(await p.locator('#lmStatus').textContent(),/boot entries could not be read/);
+  // The state changes between the press and its confirmation: say so.
+  await p.locator('#lmLeave').click();state.review='moved again';had=checks();
+  for(let i=0;i<40&&checks()===had;i++){await p.waitForTimeout(500);}
+  await p.waitForTimeout(500);await p.locator('#cfmDialogGo').click();
+  assert.match(await p.locator('#lmStatus').textContent(),/Nothing was sent/);assert.equal(calls.filter(c=>c==='leave').length,1);
+  // Check now says that it checks and leaves the steps usable.
+  assert(await p.locator('#lmIsolationBox').isHidden(),'isolation is asked at the step that needs it');
+  hold=1;slow=0;await p.locator('#lmWrites').selectOption('none');await p.locator('#lmCheck').click();
+  assert.match(await p.locator('#lmStatus').textContent(),/Checking the server/);assert(await p.locator('#lmLeave').isEnabled());assert(await p.locator('#lmCheck').isDisabled());
+  await p.waitForSelector('#lmCheck:enabled');hold=0;slow=0;
+  await p.locator('#lmWrites').selectOption('none');calls.splice(0,calls.length,...calls.filter(c=>c!=='leave'));
+  hold=1;for(let i=0;i<40&&!slow;i++){await p.waitForTimeout(500);}
+  assert.equal(slow,1,'the background check runs');assert(await p.locator('#lmLeave').isEnabled(),'the buttons stay usable during it');assert(!/Checking the server/.test(await p.locator('#lmStatus').textContent()));
+  await p.locator('#lmLeave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>document.querySelector('#lmLeave').disabled);
+  for(let i=0;i<20&&!calls.includes('leave');i++){await p.waitForTimeout(300);}
+  assert.equal(calls.filter(c=>c==='leave').length,1,'the step goes on after the check');
+  hold=0;await p.waitForSelector('#lmCheck:enabled');await p.locator('#lmCheck').click();await p.waitForFunction(()=>/Nothing answers/.test(document.querySelector('#lmSteps').textContent));
+  assert.equal(await p.locator('#lmWrites').inputValue(),'none');assert.equal(await p.locator('#lmIsolated').isChecked(),false,'isolation is confirmed again');
+  assert(!/iDRAC|iLO/.test(await p.locator('#lmSteps').textContent()));
+  await p.locator('#lmClose').click();assert.deepEqual(f.errors.filter(e=>!/status of 400/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Live rollback: a slow or failed check keeps the tick and the choice, a real change says that it cleared them, and Turn on shows only when the app can do it',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const off={answering:false,moved:false,computer:'',jobState:'',powerReady:true,powerWay:'none',review:'offline',error:'dial tcp: i/o timeout'},old={answering:true,version:'3.6.50',computer:'OLDSRV',moved:false,jobState:'cut-over',review:'old',error:'',powerReady:false};
+  const state={...off},calls=[];let done=0,slow=0;
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{
+    const body=r.request().postDataJSON(),answer={...state};calls.push(body);if(slow&&body.action==='state'){await new Promise(go=>setTimeout(go,slow));}
+    if(body.action==='state'){done++;}await r.fulfill({json:{ok:true,state:answer}});
+  });
+  await quickRollbackChecks(f);await goTool(f,'replicate');const p=f.page,$=id=>p.locator('#'+id);
+  const checked=async n=>{const from=done;for(let i=0;i<180&&done<from+n;i++){await p.waitForTimeout(500);}await p.waitForTimeout(200);};
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  // The app has no way to turn this one on: say where, and offer no button.
+  assert(await $('lmPower').isHidden());assert.match(await $('lmSteps').textContent(),/as expected until the original server is on.*Hyper-V Manager.*Check now/s);
+  assert(!/i\/o timeout/.test(await $('lmStatus').textContent()));await p.screenshot({path:out+'/rollback-turn-on-by-hand.png'});
+  await p.locator('#lmBmcBox summary').click();await $('lmBmc').fill('192.0.2.9');assert(await $('lmPower').isVisible());await $('lmBmc').fill('');assert(await $('lmPower').isHidden());await foldsClose(f);
+  await $('lmWrites').selectOption('saved');await $('lmIsolated').check();
+  // The original server answers now: a real change clears both, and says so.
+  Object.assign(state,old);await $('lmCheck').click();await p.waitForSelector('#lmCheck:enabled');
+  assert(!await $('lmIsolated').isChecked());assert.match(await $('lmStatus').textContent(),/state changed, so answer the questions above again/);
+  await $('lmWrites').selectOption('saved');await $('lmIsolated').check();assert(await $('lmRollback').isEnabled());
+  // A slow check that then finds no answer changes nothing.
+  slow=1000;Object.assign(state,{jobState:'',review:'unread',error:'Could not verify the source job'});await checked(1);
+  assert(await $('lmIsolated').isChecked());assert.equal(await $('lmWrites').inputValue(),'saved');assert(await $('lmRollback').isEnabled());assert.match(await $('lmStatus').textContent(),/last check got no answer/);
+  Object.assign(state,old);await checked(1);assert(await $('lmIsolated').isChecked());assert.equal(await $('lmWrites').inputValue(),'saved');
+  // Two in a row are a change.
+  Object.assign(state,off);await checked(3);assert(!await $('lmIsolated').isChecked());assert(await $('lmRollback').isHidden());assert.match(await $('lmStatus').textContent(),/state changed/);
+  assert(calls.every(c=>c.action==='state'));await $('lmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},

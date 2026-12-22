@@ -539,10 +539,47 @@ func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, off
 			return false, "The old server was started again after its last copy, so what it saved since is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
 		}
 		if !offStayed {
-			return false, lcOffUnsure + " (shut down " + uiWhen(s.FinishedAt) + "). Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
+			when := ""
+			if !rdyZero(s.FinishedAt) { // a second Continue does not keep the time
+				when = " (shut down " + uiWhen(s.FinishedAt) + ")"
+			}
+			return false, lcOffUnsure + when + ". Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
 		}
 	}
 	return false, ""
+}
+
+// lcShutdownSeen says whether a cutover of this job stopped after it saw the
+// old server off. That server's agent does not answer then, by design, so
+// nothing waits for it and the record here says how the job stands.
+func lcShutdownSeen(v *lcView, agent, job string) bool {
+	if v == nil || v.Running || v.Done || !v.RolledBack.IsZero() || job == "" || v.Job != job || v.Agent != "" && agent != "" && v.Agent != agent {
+		return false
+	}
+	for _, s := range v.Steps {
+		if s.ID == "shutdown" {
+			return s.State == "done"
+		}
+	}
+	return false
+}
+
+// lcOffJobs is the job list to continue a cutover with while the old server
+// does not answer: the jobs as last read, and false when nothing proves that
+// this one was cut over. seen is lcShutdownSeen of the target's record; the
+// last reading can be older than the cutover.
+func lcOffJobs(cached []replJobView, job string, holdsPlan, seen bool) ([]replJobView, bool) {
+	out := append([]replJobView(nil), cached...)
+	for i := range out {
+		if out[i].Spec.ID != job {
+			continue
+		}
+		if seen {
+			out[i].Status.State = replStateCutDone
+		}
+		return out, seen || holdsPlan && out[i].Status.State == replStateCutDone
+	}
+	return out, false
 }
 
 // lcCopiesWhyNot says why the regular drive copies of a job must not start
