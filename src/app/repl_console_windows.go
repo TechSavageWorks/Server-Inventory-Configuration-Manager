@@ -1557,17 +1557,23 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		// Changing steps need the job's name typed, as elsewhere.
+		took := func(string) {}
+		if input.Action == "cutover" {
+			took = lcPartTimes(func(line string) { a.jobLog(input.ID, "%s", line) }, "Cut over pressed", time.Now)
+		}
 		var held *lcView
 		seenOff := false
 		jctx, jcancel := ctx, context.CancelFunc(func() {})
 		if input.Action == "cutover" {
 			held = a.lcHeldCutover(ctx, input.Target, input.ID)
+			took("reading the cutover's record")
 			if seenOff = lcShutdownSeen(held, input.Agent, input.ID); seenOff {
 				jctx, jcancel = context.WithTimeout(ctx, lcOffAsk)
 			}
 		}
 		jobs, err := client.Jobs(jctx)
 		jcancel()
+		took("asking the old server's agent")
 		if err != nil {
 			// A live target move whose old server is already off: its agent
 			// cannot answer, so Finish the cutover uses the job as last
@@ -1637,6 +1643,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				return
 			}
 		}
+		took("checking the job and its readiness")
 		if input.Action == "cutover" {
 			if !a.reverse.operation.TryLock() {
 				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
@@ -1671,6 +1678,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// A live target move: whoever holds the job's drive plan runs the
 			// whole cutover.
 			live, target, status, err := a.startJobTakeover(ctx, client, input.Agent, matchedJob.Spec, input.Target, input.FinalVerify, input.OffStayed)
+			took("starting it where the drives are")
 			if err != nil {
 				a.replFail(response, status, err.Error())
 				return

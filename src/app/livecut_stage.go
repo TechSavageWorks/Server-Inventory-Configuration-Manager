@@ -195,7 +195,7 @@ func lcStageDefs(id string, plan *vsPlan) []lcStageItem {
 		if files {
 			return lcItems("check", "drivers", "guestdrivers", "adddrivers", "bootdrivers", "stage", "recovery", "boot")
 		}
-		return lcItems("drivers", "mount", "guestdrivers", "adddrivers", "bootdrivers", "stage", "boot")
+		return lcItems("check", "drivers", "mount", "guestdrivers", "adddrivers", "bootdrivers", "stage", "boot")
 	case "dns":
 		return lcItems("dns")
 	case "restart":
@@ -335,6 +335,8 @@ type lcStager interface {
 // memory; it is written to disk when the sub-stage changes and otherwise at
 // most every lcStageEvery.
 func (r *lcRunner) setStage(id string, st lcStage, now time.Time) {
+	said := ""
+	defer func() { r.say(said) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.view == nil {
@@ -345,10 +347,49 @@ func (r *lcRunner) setStage(id string, st lcStage, now time.Time) {
 		if s.ID != id || s.State != "running" {
 			continue
 		}
+		if !st.Ran && s.Stage != nil && s.Stage.Name != st.Name {
+			said = lcStageTook(s, now)
+		}
 		if lcApplyStage(s, st, now) || now.Sub(r.stageSaved) >= lcStageEvery || now.Before(r.stageSaved) {
 			r.stageSaved = now
 			r.saveLocked()
 		}
+	}
+}
+
+// say writes a line to the running cutover's log. Never call it with r.mu
+// held.
+func (r *lcRunner) say(line string) {
+	r.mu.Lock()
+	log := r.log
+	r.mu.Unlock()
+	if line != "" && log != nil {
+		log(line)
+	}
+}
+
+// lcStageTook is the log line of a sub-stage that ends now, so that the log
+// shows where a cutover's time goes (rule 394). The drives step moves between
+// its sub-stages with every drive and has its own lines.
+func lcStageTook(s *lcStep, now time.Time) string {
+	if s.Stage == nil || s.Stage.StartedAt.IsZero() || s.ID == "drives" {
+		return ""
+	}
+	took := now.Sub(s.Stage.StartedAt)
+	if took < 0 {
+		took = 0
+	}
+	return fmt.Sprintf("%s took %.1f s.", vmNonEmpty(s.Stage.Label, s.Stage.Name), took.Seconds())
+}
+
+// lcPartTimes logs what each part of a request took: call the function it returns
+// when a part ends (rule 394).
+func lcPartTimes(log func(string), what string, now func() time.Time) func(part string) {
+	last := now()
+	return func(part string) {
+		at := now()
+		log(fmt.Sprintf("%s: %s took %.1f s.", what, part, at.Sub(last).Seconds()))
+		last = at
 	}
 }
 

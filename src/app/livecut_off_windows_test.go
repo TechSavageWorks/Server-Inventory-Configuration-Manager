@@ -51,6 +51,7 @@ func TestContinueAsksAtOnceWhenTheOldServerIsOff(t *testing.T) {
 // target copies, or whose target does not say, is refused before readiness.
 func TestABulkCutoverNeverLeavesTheTargetOut(t *testing.T) {
 	a, source := pauseTestApp(t)
+	a.volsync.plan.User, a.volsync.password = `SOURCE\admin`, "test"
 	pin := vmNormalizeThumbprint(strings.Repeat("F", 64))
 	source.jobs[0].Spec.Receiver.Thumbprint = pin
 	a.repl.targets = &replTargetConsole{targets: []*replTargetRecord{{ID: "t1", Name: "BIRCH", Thumbprint: pin}}}
@@ -73,7 +74,7 @@ func TestATimedLiveCutoverOnItsTarget(t *testing.T) {
 		t.Skip("needs administrator rights")
 	}
 	a, source := pauseTestApp(t)
-	a.volsync.password = "test"
+	a.volsync.plan.User, a.volsync.password = `SOURCE\admin`, "test"
 	a.volsync.plan.Shutdown = true
 	row := asRow{Kind: asKindJob, Agent: "a", Job: "j"}
 	at := time.Now().Add(time.Hour)

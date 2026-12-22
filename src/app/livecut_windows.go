@@ -866,6 +866,7 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 			hosts[strings.Trim(host, "[]")] = true
 		}
 	}
+	named := ""
 	if o.plan != nil && o.plan.Source != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		addrs, err := net.DefaultResolver.LookupHost(ctx, o.plan.Source)
@@ -874,6 +875,7 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 			for _, a := range addrs {
 				hosts[a] = true
 			}
+			named = o.plan.Source
 		}
 	}
 	var ips []string
@@ -883,6 +885,9 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 				ips = append(ips, h)
 			}
 			continue
+		}
+		if named != "" && strings.EqualFold(h, named) {
+			continue // looked up just above
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		addrs, err := net.DefaultResolver.LookupHost(ctx, h)
@@ -901,10 +906,14 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 	sort.Strings(ips)
 	// The old server still answers: keep its adapters' hardware addresses
 	// so a rollback can wake it from this console (rule 259).
+	// A server that is off takes seconds for each address, so never wait.
 	if c := o.a.replConsole(); c != nil {
-		if macs := lmArpMACs(ips); len(macs) > 0 {
-			lmSavePower(c.path, o.agent, ips, macs, time.Now())
-		}
+		agent, known := o.agent, append([]string(nil), ips...)
+		go func() {
+			if macs := lmArpMACs(known); len(macs) > 0 {
+				lmSavePower(c.path, agent, known, macs, time.Now())
+			}
+		}()
 	}
 	ports := append([]string{agentPort}, lcOffPorts...)
 	return func() string { return lcAnswering(ips, ports, agentPort) }
@@ -1007,11 +1016,11 @@ func (o *lcWindowsOps) Prepare() error {
 	if err := o.checkNICBinding(); err != nil {
 		return err
 	}
+	o.stage(lcPrepareStage("check", ""))
 	if err := o.a.lcDropOldPreparationNow(o.job); err != nil {
 		return err
 	}
 	if vsFilesSystem(o.plan) {
-		o.stage(lcPrepareStage("check", ""))
 		stop := lcTicker(o.prepareStage)
 		defer stop()
 		return o.a.sfPrepare(o.job)
@@ -1157,7 +1166,9 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	if a.growGate.hold != nil {
 		return errors.New("the target is expanding a drive. Wait for verification before cutting over")
 	}
+	took := lcPartTimes(func(line string) { a.jobLog(job, "%s", line) }, "Live cutover request", time.Now)
 	a.lcResume(&lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan})
+	took("reading the cutover's record")
 	if len(lcCarried(a.livecut.View(), agent, job)) > 0 || a.lcPreparedFor(job) {
 		wait := 15 * time.Second
 		if lcShutdownSeen(a.livecut.View(), agent, job) {
@@ -1166,6 +1177,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		ctx, cancel := context.WithTimeout(context.Background(), wait)
 		view, err := (&lcWindowsOps{client: client, job: job}).status(ctx)
 		cancel()
+		took("asking whether the old server is on again")
 		state := ""
 		if err == nil {
 			state = view.Status.State
@@ -1218,6 +1230,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	a.livecut.SetFinalVerify(mode)
 	a.lcTimeStarted(agent, job)
 	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, verify: mode}
+	took("checking and saving the cutover's start")
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }, time.Now)

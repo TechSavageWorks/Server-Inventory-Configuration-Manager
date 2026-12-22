@@ -77,7 +77,7 @@ func TestLiveCutoverEveryRunningStepShowsASubStage(t *testing.T) {
 	}
 	f := &lcStageFake{r: &r, t: t}
 	r.Run(f, func(string) {}, time.Now)
-	want := "cutover/roles,cutover/services,cutover/round,drives/snapshot,drives/copying,shutdown/roles,prepare/drivers,prepare/bootdrivers"
+	want := "cutover/roles,cutover/services,cutover/round,drives/snapshot,drives/copying,shutdown/roles,prepare/check,prepare/bootdrivers"
 	if got := strings.Join(f.seen, ","); got != want {
 		t.Fatalf("seen %s\nwant %s", got, want)
 	}
@@ -409,5 +409,33 @@ func TestACutoverLetsTheRunningRoundFinish(t *testing.T) {
 		if wait != c.want || wait && left != lcRoundWaitMax-c.waited {
 			t.Errorf("%+v: wait %v, %v left", c, wait, left)
 		}
+	}
+}
+
+// Rule 394: the log says how long every sub-stage and every part of the
+// request took, also of a step that fails.
+func TestTheLogSaysWhereACutoversTimeGoes(t *testing.T) {
+	at := time.Date(2026, 12, 22, 19, 44, 18, 0, time.UTC)
+	var lines []string
+	r := &lcRunner{log: func(s string) { lines = append(lines, s) }, view: &lcView{Steps: []lcStep{{ID: "prepare"}, {ID: "drives"}}}}
+	r.startStep("prepare", at)
+	r.setStage("prepare", lcStage{Name: "guard", Label: "Old server is off"}, at)
+	r.setStage("prepare", lcStage{Name: "guard", Label: "Old server is off"}, at.Add(10*time.Second))
+	r.setStage("prepare", lcStage{Name: "drivers", Label: "Drivers"}, at.Add(41*time.Second))
+	r.endStep("prepare", "failed", "no", at.Add(50*time.Second))
+	r.startStep("drives", at)
+	r.setStage("drives", lcStage{Name: "copying", Label: "Copying"}, at)
+	r.setStage("drives", lcStage{Name: "reading", Label: "Reading"}, at.Add(time.Second))
+	want := []string{"Old server is off took 41.0 s.", "Drivers took 9.0 s."}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got %q", lines)
+	}
+	lines = nil
+	now := at
+	took := lcPartTimes(func(s string) { lines = append(lines, s) }, "Cut over pressed", func() time.Time { return now })
+	now = now.Add(5 * time.Second)
+	took("asking the old server")
+	if len(lines) != 1 || lines[0] != "Cut over pressed: asking the old server took 5.0 s." {
+		t.Errorf("got %q", lines)
 	}
 }

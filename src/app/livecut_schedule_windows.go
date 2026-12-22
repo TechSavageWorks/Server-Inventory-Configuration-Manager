@@ -76,9 +76,9 @@ func (a *application) lcTimeCancel(agent, job string) error {
 		return errors.New(lcTimeNone)
 	}
 	if err := a.lcTimePut(nil); err != nil {
-		return errors.New("the scheduled cutover could not be cancelled: " + err.Error())
+		return errors.New("the scheduled cutover could not be canceled: " + err.Error())
 	}
-	a.jobLog(job, "The scheduled live cutover was cancelled.")
+	a.jobLog(job, "The scheduled live cutover was canceled.")
 	return nil
 }
 
@@ -129,7 +129,7 @@ func (a *application) lcTimeTick(now time.Time) {
 	if problem == "" {
 		return
 	}
-	// Cancelled or set again while this one was looked at.
+	// Canceled or set again while this one was looked at.
 	if now2 := a.lcTimeNow(); !now2.For(t.Agent, t.Job) || !now2.Set.Equal(t.Set) {
 		return
 	}

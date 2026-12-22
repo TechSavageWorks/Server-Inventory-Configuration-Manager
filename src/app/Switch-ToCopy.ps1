@@ -1072,6 +1072,8 @@ function Set-MovedServerMark([string]$Root, [string]$Job) {
 
 function Invoke-Prepare {
     $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; dc = $null; error = ''; step = 'check' }
+    Write-Stage 'check'
+    Write-Log 'Checking this computer and the copy.'
     $facts = Get-CheckFacts
     $result.facts = $facts
     if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
