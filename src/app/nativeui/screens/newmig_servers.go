@@ -137,6 +137,7 @@ type nwSrv struct {
 	findErr, findBusy          bool
 	recvBusy, recvErr          bool
 	recvNote                   string
+	recvFail                   error
 	recvCheckedKey             string
 	recvChecking, recvOk       bool
 	recvFolderMode             bool
@@ -885,7 +886,7 @@ func (m *NewMigration) srvPushReceiver() {
 		}
 	}
 	w.recvPass.SetValue("")
-	s.recvBusy, s.recvErr, s.recvNote = true, false, "Setting up "+comp+"…"
+	s.recvBusy, s.recvErr, s.recvFail, s.recvNote = true, false, nil, "Setting up "+comp+"…"
 	m.rerender()
 	api := m.api
 	go func() {
@@ -904,7 +905,7 @@ func (m *NewMigration) srvPushReceiver() {
 		m.post(func() {
 			s.recvBusy = false
 			if err != nil {
-				s.recvErr, s.recvNote = true, err.Error()
+				s.recvErr, s.recvNote, s.recvFail = true, err.Error(), err
 				m.rerender()
 				return
 			}
@@ -1321,6 +1322,11 @@ func (m *NewMigration) renderSrvWhere() {
 		pmsg.Tone = ui.ToneBad
 	}
 	prow := ui.HBox(10, pb, grow(pmsg))
+	if s.recvErr && s.recvFail != nil && s.recvNote == s.recvFail.Error() {
+		more := newFailDetails(func() *ui.Ctx { return m.ctx })
+		more.set(s.recvFail)
+		prow.Children = append(prow.Children, more.w)
+	}
 	prow.Align = ui.AlignCenter
 	m.add(prow)
 	if s.recvCheckMsg != "" {

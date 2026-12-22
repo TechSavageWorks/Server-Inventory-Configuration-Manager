@@ -44,7 +44,12 @@ type replDeferredUpdate struct {
 	DirectUpdate  bool      `json:"-"`
 	AgentComputer string    `json:"-"`
 	At            time.Time `json:"at"`
+	// Retry: the agent was busy although no job copied by its last answer.
+	Retry time.Time `json:"-"`
 }
+
+// replBusyRetry is how long a refused update rests before the next gap.
+const replBusyRetry = 45 * time.Second
 
 // replAgentComputer returns the agent's reported computer name for matching
 // drive-copy plans when the agent was added by IP address.
@@ -151,7 +156,7 @@ func replDeferredReady(rows []replAgentRow, waiting map[string]replDeferredUpdat
 			delete(waiting, id)
 			continue
 		}
-		if row.Live.Reachable && !replAgentCopying(row) {
+		if row.Live.Reachable && !replAgentCopying(row) && !time.Now().Before(waiting[id].Retry) {
 			return id, true
 		}
 	}

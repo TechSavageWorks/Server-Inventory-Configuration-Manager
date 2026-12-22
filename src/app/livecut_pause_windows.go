@@ -418,7 +418,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		if plan == nil {
 			return &userMsg{Say: "The drive plan of this job is not on this computer any more.", Do: "Roll back, or restore the plan."}
 		}
-		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, view.FinalVerify); err != nil {
+		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, false, view.FinalVerify); err != nil {
 			return &userMsg{Say: err.Error()}
 		}
 		return nil
@@ -484,6 +484,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 			return nil, &userMsg{Say: "The old server's agent did not roll back, so its services may still be stopped.", Do: "Check the old server and try again.", Details: err.Error()}
 		}
 		a.livecut.rolledBack(req.Agent, req.Job, time.Now())
+		a.vsEndFinal(req.Job)
 	}
 	return map[string]any{"ok": true, "cutover": a.livecut.View()}, nil
 }

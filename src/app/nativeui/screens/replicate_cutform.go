@@ -75,9 +75,15 @@ type cutWin struct {
 	why         *ui.Label
 	iso         *ui.Label
 	status      *ui.Label
-	cut         *ui.Button
-	sched       *ui.Button
-	byHand      *ui.Button
+	more        *failDetails
+	// offRow and stayed ask whether an old server that is off was used
+	// again; pass asks for the drive copies' password (rule 377).
+	offRow *ui.Box
+	stayed *ui.Checkbox
+	pass   *cutPass
+	cut    *ui.Button
+	sched  *ui.Button
+	byHand *ui.Button
 }
 
 // cutOpenText is rpCutOpen's text: Continue or Finish a live cutover that
@@ -277,7 +283,13 @@ func (w *cutWin) build(j RpJob) {
 	w.iso = formHelp("")
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap = true
-	body := ui.VBox(14, banner, help, reviewCard, w.live, w.est, atF, w.tick, w.rdy, w.why, w.iso, w.status)
+	w.more = newFailDetails(func() *ui.Ctx { return r.ctx })
+	w.stayed = ui.NewCheckbox("The old server stayed off and was not used since its last copy", false, nil)
+	w.stayed.Wrap = true
+	w.offRow = ui.VBox(6, w.stayed, formHelp("If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."))
+	w.offRow.Hidden = true
+	w.buildPass()
+	body := ui.VBox(14, banner, help, reviewCard, w.live, w.est, atF, w.tick, w.rdy, w.why, w.iso, w.status, w.more.w, w.offRow, w.pass.box)
 
 	w.cut = ui.PrimaryButton("Cut over now", w.doCut)
 	w.sched = ui.SecondaryButton("Schedule cutover", "", w.doSchedule)
@@ -297,11 +309,22 @@ func (w *cutWin) build(j RpJob) {
 
 func (w *cutWin) say(t string, bad bool) {
 	w.status.Text = t
+	w.more.set(nil)
 	w.status.Tone = ui.ToneMuted
 	if bad {
 		w.status.Tone = ui.ToneBad
 	}
 	w.r.relayout()
+	if bad {
+		w.show(w.status)
+	}
+}
+
+// show scrolls the window to x, so an answer is never out of sight.
+func (w *cutWin) show(x ui.Widget) {
+	if w.d != nil && w.r.ctx != nil && !w.closed {
+		w.d.Reveal(w.r.ctx, x)
+	}
 }
 
 // openRehearsal is the Rehearsal options fold as a right drawer (rule 330).
@@ -340,7 +363,8 @@ func (w *cutWin) sync() {
 	_, resume := r.cutOpenText(w.agent, w.job, j)
 	cutDone := done && !resume
 	canCut, _ := r.canCutNow(w.agent, w.job, j)
-	if cutDone || busy || !canCut || mine && cv.Running {
+	// Never while a request runs: its answer shows here (rule 377).
+	if !r.busy && (cutDone || busy || !canCut || mine && cv.Running) {
 		w.closeFn()
 		return
 	}
@@ -884,6 +908,10 @@ func (w *cutWin) act(action string, extra map[string]any) {
 		if err != nil {
 			if !w.closed {
 				w.say(err.Error(), true)
+				w.more.set(err)
+				if action == "cutover" {
+					w.refused(err.Error(), extra)
+				}
 			}
 			r.note, r.isErr = err.Error(), true
 			return
@@ -908,6 +936,9 @@ func (w *cutWin) doCut() {
 	extra := map[string]any{"typed": name}
 	if tid != "" {
 		extra["target"] = tid
+	}
+	if !w.offRow.Hidden && w.stayed.Checked {
+		extra["offStayed"] = true
 	}
 	if w.rehearse {
 		if pl == nil || len(j.Spec.StopServices) == 0 {

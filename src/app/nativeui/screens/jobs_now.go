@@ -242,6 +242,10 @@ func RowHint(r JobRow) (text, tone string) {
 	switch {
 	case r.CutoverBlocked != "":
 		return "Cutover overdue", "warn"
+	case r.CopiesEnded:
+		return "Drive copies stopped", "warn"
+	case r.PasswordFor != "":
+		return "Password needed", "warn"
 	case r.Attention != "" && r.State != "failed":
 		return "Needs attention", "warn"
 	case r.Reason != "" && (r.State == "failed" || r.State == "unreachable"):
@@ -370,6 +374,9 @@ func Now(r JobRow) NowCell {
 		n.Chip, n.ChipTone = r.StateText, StateTone[r.State]
 	}
 	n.Hint, n.Tone = RowHint(r)
+	if r.CopiesEnded || r.PasswordFor != "" {
+		n.HintTitle = r.Reason
+	}
 	if r.PlanHint != "" && (r.PlanTone != "" || n.Tone == "") {
 		n.Hint, n.Tone, n.HintTitle = r.PlanHint, r.PlanTone, r.PlanTitle
 	}

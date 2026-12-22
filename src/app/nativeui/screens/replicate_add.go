@@ -65,6 +65,7 @@ type rpAdd struct {
 	tSign     *installSignIn
 	tPush     *ui.Button
 	tStatus   *ui.Label
+	tDetails  *failDetails
 	tFields   *RecvFields
 	tAdminKey *ui.TextField
 	tFinder   *ReceiverFinder
@@ -220,9 +221,10 @@ func (a *rpAdd) build() {
 	a.tSign.readFrom(r.api, r.onUI)
 	a.tPush = ui.PrimaryButton("Start target service", a.pushTarget)
 	a.tStatus = formHelp("")
+	a.tDetails = newFailDetails(func() *ui.Ctx { return a.r.ctx })
 	startCard := card("Start target service on a Windows server",
 		formHelp("Starts the Target service over PowerShell remoting (WinRM), opens port 44380, and pairs the target with this console automatically. Works on physical Windows servers, Scale HyperCore/Nutanix/Proxmox live VMs, or Hyper-V hosts."),
-		ui.HBox(12, th, tf), a.tSign.box, ui.HBox(12, tu, tp), ui.HBox(0, a.tPush, ui.Spacer()), a.tStatus)
+		ui.HBox(12, th, tf), a.tSign.box, ui.HBox(12, tu, tp), ui.HBox(0, a.tPush, ui.Spacer()), a.tStatus, a.tDetails.w)
 
 	// Target: pair one that already runs.
 	a.tFields = NewRecvFields()
@@ -365,6 +367,12 @@ func (a *rpAdd) renderResults(res []RpPushResult) {
 		p := p
 		if p.OK {
 			kids = append(kids, ui.Text(p.Host+": installed and answering.", 12, ui.WeightNormal, ui.ToneGood))
+			continue
+		}
+		if p.Waiting {
+			t := ui.Text(p.Host+": copying now. Its agent is updated in the next pause between two rounds.", 12, ui.WeightNormal, ui.ToneGood)
+			t.Wrap = true
+			kids = append(kids, t)
 			continue
 		}
 		var row []ui.Widget
@@ -682,6 +690,7 @@ func (a *rpAdd) pushTarget() {
 	comp, folder := strings.TrimSpace(a.tHost.Value), strings.TrimSpace(a.tFolder.Value)
 	setT := func(t string, bad bool) {
 		a.tStatus.Text, a.tStatus.Tone = t, ui.ToneMuted
+		a.tDetails.set(nil)
 		if bad {
 			a.tStatus.Tone = ui.ToneBad
 		}
@@ -719,6 +728,7 @@ func (a *rpAdd) pushTarget() {
 			a.tPush.Disabled = false
 			if err != nil {
 				setT(err.Error(), true)
+				a.tDetails.set(err)
 				return
 			}
 			name := out.Computer

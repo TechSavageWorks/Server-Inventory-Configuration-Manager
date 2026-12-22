@@ -27,8 +27,10 @@ type Replicate struct {
 	ui.Node
 	// lp is the password row for live drive copies (#rpLivePass) and
 	// rcBusy is Reconnect Windows files while it checks.
-	lp     *rpLivePass
-	rcBusy bool
+	lp *rpLivePass
+	// pairing is the agent update, start or pairing whose result is awaited.
+	pairing rpPairing
+	rcBusy  bool
 	// jdRedraw redraws an open Job details drawer (rpSyncOpenJobDetails).
 	jdRedraw func()
 	// rvRedraw redraws an open Protect in reverse window after each read
@@ -250,6 +252,7 @@ func (r *Replicate) load() {
 			r.loadErr = err.Error()
 		} else {
 			r.loadErr, r.state = "", &st
+			r.pairResult()
 		}
 		r.refresh()
 		if r.add != nil {
@@ -935,7 +938,16 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 			return
 		}
 		states, _ := rpJobTrack(j, !a.Live.Reachable && len(a.Live.Jobs) > 0)
-		paintTrack(x, c, states, cell.X, cell)
+		r.paintState(x, c, k, a, j, states, cell)
+	}
+	state.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		b, ok := r.fixAt["copies:"+k]
+		if !ok || !b.Contains(p) {
+			return false
+		}
+		_, a, job := rpKeyParts(k)
+		r.startCopies(a, job)
+		return true
 	}
 	progress := &ui.ListColumn{Key: "progress", Title: "Progress", Width: 224, Text: func(k string) string {
 		if a, j, ok := r.rowJob(k); ok {
@@ -1030,7 +1042,7 @@ func (r *Replicate) runRowAction(k string) {
 	}
 	r.list.Selected = k
 	r.showPane()
-	r.openJobForm("cutover", a, b)
+	r.openCutForm(a, b)
 }
 
 func (r *Replicate) paintProgress(x *ui.Ctx, c ui.Canvas, p rpProgress, cell ui.Rect) {

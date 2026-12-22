@@ -184,6 +184,9 @@ type VSPlan struct {
 // VSState is GET /api/repl/volsync?dests=1.
 type VSState struct {
 	Plan *VSPlan `json:"plan"`
+	// HasPassword: this computer holds the plan's password; nil when an
+	// older answer does not say (rule 377).
+	HasPassword *bool `json:"hasPassword"`
 	// Cutover is the live cutover this computer runs (lcView).
 	Cutover *LcView `json:"cutover"`
 	Running bool    `json:"running"`

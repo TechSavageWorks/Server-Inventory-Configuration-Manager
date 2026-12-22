@@ -333,6 +333,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		kids = append(kids, cards)
 	}
 	kids = append(kids, r.reconnectRow(agentID, jobID)...)
+	kids = append(kids, r.copiesEndedRow(agentID, jobID)...)
 	kids = append(kids, r.livePassRow(agentID, jobID)...)
 	r.refreshInspector(agentID, jobID, items)
 	if w := r.cut; w != nil && w.agent == agentID && w.job == jobID {
@@ -778,6 +779,7 @@ func (r *Replicate) heldFor(a RpAgentRow) string {
 // console holds for it, or in the Pair again window.
 func (r *Replicate) repair(a RpAgentRow, mode string) {
 	host, port := rpHostPort(a.Address)
+	r.pairing = rpPairing{host: host, mode: mode, serial: r.pushSerial()}
 	body := map[string]any{"hosts": host, "user": "", "password": "", "remember": false}
 	if port != "" {
 		var n int

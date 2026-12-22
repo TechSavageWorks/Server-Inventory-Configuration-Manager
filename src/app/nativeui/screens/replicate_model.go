@@ -62,6 +62,9 @@ type RpPushResult struct {
 	Host  string `json:"host"`
 	OK    bool   `json:"ok"`
 	Error string `json:"error"`
+	// Waiting: a copy round runs there, so the agent is updated by itself
+	// in the next pause between two rounds (rule 375).
+	Waiting bool `json:"waiting"`
 	// HostKey is a Linux server's SSH key waiting to be trusted; Changed
 	// says it differs from the one trusted before.
 	HostKey any  `json:"hostKey,omitempty"`
@@ -299,6 +302,8 @@ type RpTargetRow struct {
 			// drive plan (lcView, vsPlan).
 			LiveCut     *LcView `json:"liveCut"`
 			VolSyncPlan *VSPlan `json:"volSyncPlan"`
+			// VolSyncHasCreds: the target holds the plan's password (rule 377).
+			VolSyncHasCreds bool `json:"volSyncHasCreds"`
 		} `json:"info"`
 	} `json:"live"`
 }

@@ -514,6 +514,61 @@ func lcCarried(prev *lcView, agent, job string) map[string]bool {
 	return out
 }
 
+// lcOffUnsure starts the message that asks a person whether the old server
+// was used again. The page looks for these words to show its tick.
+const lcOffUnsure = "The old server is off, so nobody can tell from here whether it was used again after its last copy"
+
+// lcCarriedState decides whether the steps a stopped cutover finished still
+// count. Carrying them on skips the last copy of the drives, so it is only
+// right while the old server stays as that cutover left it. state is its job
+// as the agent answers now, "" when nothing answers; offStayed is a person's
+// word that it was not used since. again: its job replicates (or waits)
+// again, so every step runs again. why: nothing is started, and what to do.
+func lcCarriedState(prev *lcView, agent, job, state string, offStayed bool) (again bool, why string) {
+	if len(lcCarried(prev, agent, job)) == 0 {
+		return false, ""
+	}
+	if state != "" && state != replStateCutDone {
+		return true, ""
+	}
+	for _, s := range prev.Steps {
+		if s.ID != "shutdown" || s.State != "done" {
+			continue
+		}
+		if state != "" {
+			return false, "The old server was started again after its last copy, so what it saved since is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
+		}
+		if !offStayed {
+			return false, lcOffUnsure + " (shut down " + uiWhen(s.FinishedAt) + "). Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
+		}
+	}
+	return false, ""
+}
+
+// lcCopiesWhyNot says why the regular drive copies of a job must not start
+// again on this computer, or "". They write over the drives here, so any sign
+// that this computer took over, or is about to, keeps them stopped. The old
+// server's own job is checked separately (vsCheckCopyJob).
+func lcCopiesWhyNot(v *lcView, job string, prepared, movedHere bool) string {
+	switch {
+	case movedHere:
+		return "This computer runs as the moved server, so its drives hold the current data."
+	case v != nil && v.Job == job && !v.RolledBack.IsZero():
+		return ""
+	case prepared:
+		return "This computer is prepared to start as the old server."
+	case v == nil || v.Job != job:
+		return ""
+	case v.Running:
+		return "The cutover is running."
+	case v.Paused != nil:
+		return "The cutover waits for an answer."
+	case v.Done:
+		return "The cutover of this job finished here."
+	}
+	return ""
+}
+
 // lcOffChecks checks in a row, lcOffEvery apart, must find nothing of the
 // old server answering before it counts as off; lcOffWait is how long a
 // shutdown may take (SQL Server and Exchange can take many minutes).

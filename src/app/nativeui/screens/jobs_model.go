@@ -38,12 +38,16 @@ type JobRow struct {
 	CutOver        string         `json:"cutOver"`
 	CutoverBlocked string         `json:"cutoverBlocked"`
 	Attention      string         `json:"attention"`
-	Host           string         `json:"host"`
-	OS             string         `json:"os"`
-	Agent          string         `json:"agent"`
-	Job            string         `json:"job"`
-	Plan           string         `json:"plan"`
-	VM             string         `json:"vm"`
+	// PasswordFor is the account whose password the drive copies need again;
+	// CopiesEnded says the drives had their last copy (rule 377).
+	PasswordFor string `json:"passwordFor"`
+	CopiesEnded bool   `json:"copiesEnded"`
+	Host        string `json:"host"`
+	OS          string `json:"os"`
+	Agent       string `json:"agent"`
+	Job         string `json:"job"`
+	Plan        string `json:"plan"`
+	VM          string `json:"vm"`
 	// UsableAt is the newest whole copy a test or cutover can start
 	// from; EarlierPoints counts the older recovery points (usableBadge).
 	UsableAt      string `json:"usableAt"`
@@ -211,7 +215,7 @@ func StageOf(r JobRow) string {
 
 // NeedsYou is asNeedsYou.
 func NeedsYou(r JobRow) bool {
-	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.Attention != ""
+	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.Attention != "" || r.PasswordFor != "" || r.CopiesEnded
 }
 
 // TileMatch is asTileMatchV3 for a filter value.

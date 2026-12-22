@@ -1308,6 +1308,21 @@ func vsDue(p vsPair, every int, now time.Time) bool {
 	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
 }
 
+// vsCopiesEnded says a drive had its last copy, after which nothing copies it
+// by itself: the new server may be live on it. Only a cutover, a rollback or
+// a person's Start drive copies ends that (rule 377).
+func vsCopiesEnded(plan *vsPlan) bool {
+	if plan == nil || plan.Native != nil {
+		return false
+	}
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && p.State != "running" && (p.FinalOK || p.LastFinal && plan.Every == 0) {
+			return true
+		}
+	}
+	return false
+}
+
 // vsSnapRetryDue: a drive whose files in use were left out is copied
 // again once its agent answers: at once when the agent did not answer at
 // the miss (it was paired again), else after vsSnapRetryEvery.

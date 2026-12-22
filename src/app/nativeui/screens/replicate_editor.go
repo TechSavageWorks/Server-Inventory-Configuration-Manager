@@ -77,6 +77,7 @@ type rpEditor struct {
 	recvSign            *installSignIn
 	recvStart           *ui.Button
 	recvStartNote       *ui.Label
+	recvStartMore       *failDetails
 	targetSel           *ui.Select
 	// onClosed runs once the editor has closed (New migration's
 	// Configure job goes back when nothing was saved).
@@ -253,7 +254,8 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.recvSign.readFrom(r.api, r.onUI)
 	e.recvStart = ui.SecondaryButton("Start the receiver on it", "", e.startReceiver)
 	e.recvStartNote = formHelp("")
-	startRow := ui.HBox(8, e.recvStart, e.recvStartNote)
+	e.recvStartMore = newFailDetails(func() *ui.Ctx { return e.r.ctx })
+	startRow := ui.HBox(8, e.recvStart, e.recvStartNote, e.recvStartMore.w)
 	startRow.Align = ui.AlignCenter
 	recvStartHelp := formHelp("Starts the receiver on that Windows computer through PowerShell remoting, as Install agents does, and fills in the receiver below. A receiver already running, or receiver media on a new machine, can be picked with Find receivers instead.")
 	startBox := &NoteBox{Fill: ui.Hex("#f8fafc"), Line: ui.Hex("#dbe3ed"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
@@ -650,6 +652,7 @@ func (e *rpEditor) startReceiver() {
 	comp, folder := strings.TrimSpace(e.recvComputer.Value), strings.TrimSpace(e.recvFolder.Value)
 	note := func(t string, bad bool) {
 		e.recvStartNote.Text, e.recvStartNote.Tone = t, ui.ToneMuted
+		e.recvStartMore.set(nil)
 		if bad {
 			e.recvStartNote.Tone = ui.ToneBad
 		}
@@ -693,6 +696,7 @@ func (e *rpEditor) startReceiver() {
 			e.recvStart.Disabled = false
 			if err != nil {
 				note(err.Error(), true)
+				e.recvStartMore.set(err)
 				return
 			}
 			name := out.Computer

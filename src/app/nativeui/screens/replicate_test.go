@@ -1306,14 +1306,15 @@ func TestReplicateLiveCutover(t *testing.T) {
 			tg := &r.state.Targets[i]
 			if tg.Live.Info == nil {
 				tg.Live.Info = &struct {
-					Computer       string  `json:"computer"`
-					Version        string  `json:"version"`
-					IsHyperV       bool    `json:"isHyperV"`
-					Folder         string  `json:"folder"`
-					VolSyncRunning bool    `json:"volSyncRunning"`
-					LiveCutRunning bool    `json:"liveCutRunning"`
-					LiveCut        *LcView `json:"liveCut"`
-					VolSyncPlan    *VSPlan `json:"volSyncPlan"`
+					Computer        string  `json:"computer"`
+					Version         string  `json:"version"`
+					IsHyperV        bool    `json:"isHyperV"`
+					Folder          string  `json:"folder"`
+					VolSyncRunning  bool    `json:"volSyncRunning"`
+					LiveCutRunning  bool    `json:"liveCutRunning"`
+					LiveCut         *LcView `json:"liveCut"`
+					VolSyncPlan     *VSPlan `json:"volSyncPlan"`
+					VolSyncHasCreds bool    `json:"volSyncHasCreds"`
 				}{}
 			}
 			var cv LcView

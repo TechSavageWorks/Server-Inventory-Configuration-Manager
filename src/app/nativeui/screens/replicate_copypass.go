@@ -1,0 +1,388 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Rule 377 on Replicate servers: a job whose drive copies lost their
+// password, or had their last copy, says so in its row and its details, and
+// the Cut over window asks for what a refused cutover needs. Rule 375: the
+// result of Update agent is told once it is known.
+
+// failDetails is the Details link under a failed request whose answer keeps
+// its raw text apart (userMsg.Details); it opens a right-side drawer.
+type failDetails struct {
+	w    *ui.LinkButton
+	text string
+}
+
+func newFailDetails(ctx func() *ui.Ctx) *failDetails {
+	d := &failDetails{}
+	d.w = ui.NewLinkButton("Details", func() {
+		if x := ctx(); x != nil {
+			openDetails(x, "Details", d.text)
+		}
+	})
+	d.w.Hidden = true
+	return d
+}
+
+// set shows the link when err carries details, and hides it otherwise.
+func (d *failDetails) set(err error) {
+	d.text = ""
+	var refused interface{ ErrBody() []byte }
+	if err != nil && errors.As(err, &refused) {
+		var b struct {
+			Details string `json:"details"`
+		}
+		_ = json.Unmarshal(refused.ErrBody(), &b)
+		d.text = strings.TrimSpace(b.Details)
+	}
+	d.w.Hidden = d.text == ""
+}
+
+// passwordNeeded is rpPasswordNeeded: the account whose password this job's
+// drive copies need again, or "" when nothing is needed.
+func (r *Replicate) passwordNeeded(agentID string, j RpJob) string {
+	if js := j.Status.State; j.Spec.ID == "" || js == "cut-over" || js == "cutting-over" || r.state == nil {
+		return ""
+	}
+	type seen struct {
+		plan *VSPlan
+		held bool
+	}
+	var first *seen
+	add := func(pl *VSPlan, held bool) {
+		if first == nil && pl != nil && pl.Job == j.Spec.ID && (pl.Agent == "" || pl.Agent == agentID) {
+			first = &seen{pl, held}
+		}
+	}
+	t := rpTargetForJob(r.state.Targets, j)
+	for i := range r.state.Targets {
+		x := &r.state.Targets[i]
+		if t != nil && x.ID != t.ID {
+			continue
+		}
+		if x.Live.Info != nil && x.Live.Reachable && !x.Live.NeedsKey {
+			add(x.Live.Info.VolSyncPlan, x.Live.Info.VolSyncHasCreds)
+		}
+	}
+	if t == nil && r.vs != nil {
+		add(r.vs.Plan, r.vs.HasPassword == nil || *r.vs.HasPassword)
+	}
+	if first == nil || first.held || first.plan.User == "" {
+		return ""
+	}
+	for _, p := range first.plan.Pairs {
+		if p.Dest != "" {
+			return first.plan.User
+		}
+	}
+	return ""
+}
+
+// copiesEnded is rpCopiesEnded: the job replicates, but its drives had their
+// last copy, so nothing copies them until a person starts them again.
+func (r *Replicate) copiesEnded(agentID string, j RpJob) bool {
+	switch j.Status.State {
+	case "idle", "syncing", "error":
+	default:
+		return false
+	}
+	a, ok := r.agent(agentID)
+	if !ok || !a.Live.Reachable {
+		return false
+	}
+	if cut := r.rpLiveCutoverFor(agentID, j.Spec.ID); cut != nil && (cut.Running || cut.Paused != nil) {
+		return false
+	}
+	pl := r.net.livePlanFor(agentID, j)
+	if pl == nil || len(pl.Native) > 0 && string(pl.Native) != "null" {
+		return false
+	}
+	for _, p := range pl.Pairs {
+		if p.Dest != "" && p.State != "running" && (p.FinalOK || p.LastFinal && pl.Every == 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// startCopies is rpStartCopies: only a person starts the copies again.
+func (r *Replicate) startCopies(agentID, jobID string) {
+	_, j, ok := r.job(agentID, jobID)
+	if !ok || r.busy {
+		return
+	}
+	r.post(vsURL(r.cutTargetID(j), ""), map[string]any{"action": "resumecopies", "agent": agentID, "job": jobID}, func(err error) {
+		if err != nil {
+			r.note, r.isErr = err.Error(), true
+			return
+		}
+		r.note, r.isErr = "The drives of "+j.Spec.Name+" are copied between rounds again.", false
+	})
+}
+
+// copiesEndedRow is #rpLiveEnded.
+func (r *Replicate) copiesEndedRow(agentID, jobID string) []ui.Widget {
+	_, j, ok := r.job(agentID, jobID)
+	if !ok || !r.copiesEnded(agentID, j) {
+		return nil
+	}
+	t := ui.Text("Drive copies stopped: these drives had their last copy, so nothing copies them now. Cut over also copies them again.", 12, ui.WeightNormal, ui.ToneWarn)
+	t.Wrap = true
+	b := ui.SecondaryButton("Start drive copies", "", func() { r.startCopies(agentID, jobID) })
+	b.Disabled = r.busy
+	row := ui.HBox(8, grow(t), b)
+	row.Align = ui.AlignCenter
+	return []ui.Widget{row}
+}
+
+// paintState is the State cell: the track, then Drive copies stopped with
+// its button, or Password needed. Where they do not all fit, what needs the
+// person comes before the track.
+func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j RpJob, states []string, cell ui.Rect) {
+	delete(r.fixAt, "copies:"+k)
+	hint, fix := "", ""
+	if r.copiesEnded(a.ID, j) {
+		hint, fix = "Drive copies stopped", "Start drive copies"
+	} else if r.passwordNeeded(a.ID, j) != "" {
+		hint = "Password needed"
+	}
+	if hint == "" {
+		paintTrack(x, c, states, cell.X, cell)
+		return
+	}
+	hf, bf := x.Theme.SansFont(11.5, ui.WeightNormal), x.Theme.SansFont(12, ui.WeightSemibold)
+	hw, bw := c.MeasureText(hf, hint).W, 0.0
+	if fix != "" {
+		bw = c.MeasureText(bf, fix).W + 28
+	}
+	tw := 0.0
+	for _, s := range TrackStages {
+		tw += c.MeasureText(x.Theme.SansFont(10.5, ui.WeightSemibold), s).W + 18
+	}
+	at := cell.X
+	if tw+hw+bw+8 <= cell.W {
+		at = paintTrack(x, c, states, at, cell) + 8
+	}
+	if at > cell.X || hw+bw <= cell.W {
+		ui.TextCentered(c, hf, x.Theme.Themed(hintWarn, ui.TwinText), at, cell, hint)
+		at += hw + 8
+	}
+	if fix != "" {
+		r.fixAt["copies:"+k] = paintRowButton(x, c, fix, false, at, cell)
+	}
+}
+
+// rememberText is rpRememberLabels: the tick names the computer that runs
+// the drive copies, since the password is kept there.
+func (r *Replicate) rememberText(j RpJob) string {
+	if r.state != nil {
+		if t := rpTargetForJob(r.state.Targets, j); t != nil {
+			n := t.Name
+			if n == "" {
+				n = t.Address
+			}
+			return "Remember it on " + n + ", encrypted by Windows there, so a restart never asks again"
+		}
+	}
+	return "Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help > Settings)"
+}
+
+// sendPassword posts the drive copies' password to the computer that runs
+// them; note is what that computer adds to its answer.
+func (r *Replicate) sendPassword(j RpJob, pw string, remember bool, done func(note string, err error)) {
+	api, url := r.api, vsURL(r.cutTargetID(j), "")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		var out struct {
+			Note string `json:"note"`
+		}
+		err := api.Post(ctx, url, map[string]any{"action": "password", "password": pw, "remember": remember}, &out)
+		r.onUI(func() { done(out.Note, err) })
+		r.load()
+	}()
+}
+
+// keepPassword is rpLiveKeepPassword.
+func (r *Replicate) keepPassword(lp *rpLivePass) {
+	_, j, ok := r.job(lp.agent, lp.job)
+	if !ok {
+		return
+	}
+	remember := lp.remember.Checked
+	pw := lp.field.Value
+	lp.status = "Checking the password of " + lp.user + "…"
+	r.showPane()
+	r.relayout()
+	r.sendPassword(j, pw, remember, func(note string, err error) {
+		lp.field.SetValue("")
+		if err != nil {
+			lp.status = err.Error()
+			r.showPane()
+			r.relayout()
+			if r.ctx != nil {
+				r.ctx.Focus(lp.field)
+			}
+			return
+		}
+		lp.kept, lp.status, lp.remember.Checked = true, "", false
+		if note == "" {
+			note = "It is kept while the application is open."
+			if remember {
+				note = "It is remembered, so a restart does not ask again."
+			}
+		}
+		r.setNote("The password of "+lp.user+" works. "+note, false)
+	})
+}
+
+// cutPass is #rpCutPass: the password a refused cutover needs, asked for in
+// the Cut over window; one that works carries the confirmed cutover on.
+type cutPass struct {
+	box      *ui.Box
+	label    *ui.Label
+	field    *ui.TextField
+	use      *ui.Button
+	remember *ui.Checkbox
+	extra    map[string]any
+}
+
+var (
+	cutPassErr = regexp.MustCompile(`Type the password of (.+?) for the drive copies`)
+	cutOffErr  = "nobody can tell from here whether it was used again"
+)
+
+func (w *cutWin) buildPass() {
+	p := &cutPass{}
+	p.label = ui.Text("Password", 12, ui.WeightSemibold, ui.ToneText)
+	p.field = formInput("", 220)
+	p.field.Password = true
+	p.field.OnEnter = w.usePassword
+	p.use = ui.SecondaryButton("Use it and cut over", "", w.usePassword)
+	p.remember = ui.NewCheckbox("", false, nil)
+	p.remember.Wrap = true
+	p.box = ui.VBox(6, endRow(ui.VBox(4, p.label, p.field), p.use), p.remember)
+	p.box.Hidden = true
+	w.pass = p
+}
+
+// refused shows what a refused cutover asks for.
+func (w *cutWin) refused(msg string, extra map[string]any) {
+	w.offRow.Hidden, w.stayed.Checked = !strings.Contains(msg, cutOffErr), false
+	m := cutPassErr.FindStringSubmatch(msg)
+	if m == nil {
+		w.r.relayout()
+		if !w.offRow.Hidden {
+			w.show(w.offRow)
+		}
+		return
+	}
+	_, j, _ := w.r.job(w.agent, w.job)
+	p := w.pass
+	p.extra = extra
+	p.label.Text = "Password of " + m[1]
+	p.remember.Text = w.r.rememberText(j)
+	p.field.SetValue("")
+	p.use.Disabled, p.box.Hidden = false, false
+	w.say("Nothing was stopped. The final drive copy needs the password of "+m[1]+": the application restarted and keeps it only while it is open. Type it to carry on with the cutover.", true)
+	w.show(p.box)
+	if w.r.ctx != nil {
+		w.r.ctx.Focus(p.field)
+	}
+}
+
+// usePassword is rpCutUsePassword.
+func (w *cutWin) usePassword() {
+	r, p := w.r, w.pass
+	_, j, ok := r.job(w.agent, w.job)
+	if !ok || w.closed || p.box.Hidden || p.use.Disabled {
+		return
+	}
+	pw := p.field.Value
+	focus := func() {
+		if r.ctx != nil {
+			r.ctx.Focus(p.field)
+		}
+	}
+	if pw == "" {
+		w.say("Type the password first.", true)
+		focus()
+		return
+	}
+	p.use.Disabled = true
+	w.say("Checking the password…", false)
+	r.sendPassword(j, pw, p.remember.Checked, func(_ string, err error) {
+		p.use.Disabled = false
+		p.field.SetValue("")
+		if w.closed {
+			return
+		}
+		if err != nil {
+			w.say(err.Error(), true)
+			w.more.set(err)
+			focus()
+			return
+		}
+		p.box.Hidden, p.remember.Checked = true, false
+		w.say("The password works. Cutting over…", false)
+		w.act("cutover", p.extra)
+	})
+}
+
+// rpPairing is rpPairPending: the agent update or pairing whose result is
+// still to come.
+type rpPairing struct {
+	host, mode string
+	serial     int
+}
+
+func (r *Replicate) pushSerial() int {
+	if r.state == nil {
+		return -1
+	}
+	return r.state.Serial
+}
+
+// pairResult is rpNoticePairResult, for results newer than the press.
+func (r *Replicate) pairResult() {
+	p := r.pairing
+	if p.host == "" || r.state.Serial == p.serial {
+		return
+	}
+	for _, m := range r.state.PushResults {
+		if m.Host == "" || !sameServer(m.Host, p.host) {
+			continue
+		}
+		r.pairing = rpPairing{}
+		update := p.mode == "update"
+		switch {
+		case m.Waiting:
+			r.note, r.isErr = m.Host+" is copying now, so its agent is updated in the next pause between two rounds. That happens by itself.", false
+		case m.OK && update:
+			r.note, r.isErr = "Agent updated on "+m.Host+".", false
+		case m.OK:
+			r.note, r.isErr = "Paired again with "+m.Host+".", false
+		default:
+			why := m.Error
+			if why == "" {
+				why = "see the setup log."
+			}
+			verb := "Pair again failed on "
+			if update {
+				verb = "Agent update failed on "
+			}
+			r.note, r.isErr = verb+m.Host+": "+why, true
+		}
+		return
+	}
+}

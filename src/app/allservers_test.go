@@ -836,3 +836,29 @@ func TestAllServersVolSyncDeltaPassKeepsVerifiedProgressAndHonestStatus(t *testi
 		t.Fatalf("initial copy progress = %+v, want seeding at 27%%", rows[0])
 	}
 }
+
+// A job whose drive copies lost their password in a restart says so on its
+// row, long before the cutover needs it (rule 377).
+func TestAJobSaysThatItsPasswordIsNeeded(t *testing.T) {
+	plan := &vsPlan{Source: "OLD01", User: `OLD01\Administrator`, Agent: "a1", Job: "j1", Pairs: []vsPair{{Letter: "D", Dest: `D:\`}}}
+	rows := func(state string) []asRow {
+		return []asRow{{Kind: asKindJob, Agent: "a1", Job: "j1", State: state}, {Kind: asKindJob, Agent: "a1", Job: "j2", State: asInSync}}
+	}
+	got := rows(asInSync)
+	asNotePassword(got, plan, false)
+	if got[0].PasswordFor != plan.User || !strings.Contains(got[0].Reason, "password of "+plan.User) || got[1].PasswordFor != "" {
+		t.Fatalf("%+v", got)
+	}
+	for name, run := range map[string]func([]asRow){
+		"held":            func(r []asRow) { asNotePassword(r, plan, true) },
+		"no plan":         func(r []asRow) { asNotePassword(r, nil, false) },
+		"current sign-in": func(r []asRow) { p := *plan; p.User = ""; asNotePassword(r, &p, false) },
+		"block only":      func(r []asRow) { p := *plan; p.Pairs = nil; asNotePassword(r, &p, false) },
+		"cut over":        func(r []asRow) { r[0].State = asCutOver; asNotePassword(r, plan, false) },
+	} {
+		got := rows(asInSync)
+		if run(got); got[0].PasswordFor != "" {
+			t.Errorf("%s: a password was asked for", name)
+		}
+	}
+}

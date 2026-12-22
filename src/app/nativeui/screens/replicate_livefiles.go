@@ -18,6 +18,10 @@ type rpLivePass struct {
 	user       string
 	status     string
 	field      *ui.TextField
+	remember   *ui.Checkbox
+	// keep: a restart dropped the password, so the row asks for it before
+	// the cutover does (rpLivePassSync); kept hides it once it worked.
+	keep, kept bool
 }
 
 // rpReconnectChoice is rpCanReconnect's answer.
@@ -214,28 +218,59 @@ func (r *Replicate) livePassFor(agentID, jobID string) *rpLivePass {
 	if r.lp == nil || r.lp.agent != agentID || r.lp.job != jobID {
 		f := formInput("", 220)
 		f.Password = true
-		r.lp = &rpLivePass{agent: agentID, job: jobID, field: f}
-		f.OnEnter = func() { r.liveCopy(agentID, jobID, f.Value) }
+		lp := &rpLivePass{agent: agentID, job: jobID, field: f, remember: ui.NewCheckbox("", false, nil)}
+		lp.remember.Wrap = true
+		r.lp = lp
+		f.OnEnter = func() { r.livePassGo(lp) }
 	}
 	return r.lp
 }
 
-// livePassRow is #rpLivePass and #rpLiveStatus while they have something
-// to say for this job.
+// livePassGo is rpLiveCopy's button: keep the password a restart dropped, or
+// start the drive copies with it.
+func (r *Replicate) livePassGo(lp *rpLivePass) {
+	if lp.keep && lp.field.Value != "" {
+		r.keepPassword(lp)
+		return
+	}
+	r.liveCopy(lp.agent, lp.job, lp.field.Value)
+}
+
+// livePassRow is #rpLivePass, #rpLivePassKeep and #rpLiveStatus while they
+// have something to say for this job (rpLivePassSync).
 func (r *Replicate) livePassRow(agentID, jobID string) []ui.Widget {
+	_, j, ok := r.job(agentID, jobID)
+	if !ok {
+		return nil
+	}
+	if user := r.passwordNeeded(agentID, j); user != "" {
+		if lp := r.livePassFor(agentID, jobID); !lp.keep {
+			lp.keep, lp.kept, lp.need, lp.user = true, false, false, user
+			lp.field.SetValue("")
+			lp.status = "The drive copies need the password of " + user + " again: the application restarted and keeps it only while it is open."
+		}
+	} else if lp := r.lp; lp != nil && lp.agent == agentID && lp.job == jobID && lp.keep {
+		lp.keep, lp.kept, lp.status = false, false, ""
+		lp.field.SetValue("")
+	}
 	lp := r.lp
 	if lp == nil || lp.agent != agentID || lp.job != jobID {
 		return nil
 	}
 	var out []ui.Widget
-	if lp.need {
-		label := "Password"
+	if lp.need || lp.keep && !lp.kept {
+		label, button := "Password", "Copy the drives"
 		if lp.user != "" {
 			label = "Password of " + lp.user
 		}
-		go1 := ui.SecondaryButton("Copy the drives", "", func() { r.liveCopy(agentID, jobID, lp.field.Value) })
-		row := endRow(formField(label, lp.field), go1)
-		out = append(out, row)
+		if lp.keep {
+			button = "Use this password"
+		}
+		out = append(out, endRow(formField(label, lp.field), ui.SecondaryButton(button, "", func() { r.livePassGo(lp) })))
+		if lp.keep {
+			lp.remember.Text = r.rememberText(j)
+			out = append(out, lp.remember)
+		}
 	}
 	if strings.TrimSpace(lp.status) != "" {
 		out = append(out, formHelp(lp.status))
