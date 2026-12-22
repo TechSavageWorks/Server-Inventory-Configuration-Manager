@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,6 +46,18 @@ func newTripDisk(t *testing.T, id string) *tripDisk {
 
 func (d *tripDisk) listen(t *testing.T, overwrite bool) (replReceiverLink, func()) {
 	return d.listenAt(t, overwrite, "127.0.0.1:0")
+}
+
+// listenApart is listen on a port other than taken's. Windows and Linux can
+// hand a random port out again as soon as its receiver stops, and an agent
+// refuses a second job to the same address and disk: the saved job of the
+// earlier leg still names that receiver.
+func (d *tripDisk) listenApart(t *testing.T, overwrite bool, taken string) (replReceiverLink, func()) {
+	t.Helper()
+	if hold, err := net.Listen("tcp", taken); err == nil {
+		defer hold.Close()
+	}
+	return d.listen(t, overwrite)
 }
 
 func (d *tripDisk) listenAt(t *testing.T, overwrite bool, address string) (replReceiverLink, func()) {
@@ -452,7 +465,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	b.commit(t, inv, &ledger, "order-003")
 	advance()
 
-	toA, stopA := a.listen(t, true)
+	toA, stopA := a.listenApart(t, true, saved.Spec.Receiver.Address)
 	_, offered, err := vmReceiverDescribe(ctx, toA.Address, toA.Thumbprint, toA.Code)
 	returnOK(t, err)
 	r.Disks, _, err = rvMatchReceiver(r.Disks, offered, len(saved.Spec.Disks))
@@ -705,7 +718,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 
 	// Only a new verified forward point after that write can close the return.
 	advance()
-	forward.Receiver, stopB = b.listen(t, true)
+	forward.Receiver, stopB = b.listenApart(t, true, toA.Address)
 	forward.RescanFirst = true
 	fresh, err := client.SaveJob(ctx, forward)
 	returnOK(t, err)
