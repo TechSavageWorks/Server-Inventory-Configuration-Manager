@@ -1,3 +1,15 @@
+## 3.6.49 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.49) | [1705b1e8dd3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1705b1e8dd3c7eab1636364522c450350eab4dbc) | [51099563142](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563142) (success) | `40dc91d6057f6093c79cf3c9453282d7030882a0b387cd15f55efaba6b1c67dd` |
+
+Published 2026-12-22 at 15:53 UTC after the [batch checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51096705470). Only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 52,681,520-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.49.
+
+- **In-app update.** [3.6.44 to 3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102559147) and [3.6.48 to 3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102572647) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed. The second run is the rule 374 check that 3.6.48's repaired updater downloads the next release.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102255329) passed and refreshed the demo and tour.
+- **Limits.** UAC prompts and physical desktop use were not exercised. The old VMware VM steps (#1284) were tested with fakes only, not against a real vCenter.
+
 ## 3.6.48 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
