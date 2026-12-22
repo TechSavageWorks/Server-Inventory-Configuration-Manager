@@ -201,6 +201,11 @@ type replJobSpec struct {
 	// additional method: rounds stay. No control sets it until the driver
 	// is Microsoft-signed; older agents ignore it.
 	LiveCapture bool `json:"liveCapture,omitempty"`
+	// FirstRoundAt holds a job that has never run until then (rule 371):
+	// its migration plan's start time, or a hold the console keeps while
+	// the plan's other servers fill its "copied at once". It never stops or
+	// delays a job that has run; older agents ignore it and start at once.
+	FirstRoundAt *time.Time `json:"firstRoundAt,omitempty"`
 }
 
 // replSpace is the free space a replication job keeps on its source volumes.
@@ -2110,6 +2115,18 @@ func (a *replAgent) Tick() {
 		}
 		if job.liveCancel != nil {
 			continue // streaming; it ends itself when a round is due
+		}
+		if state == replStateNeverRun && job.spec.FirstRoundAt != nil && now.Before(*job.spec.FirstRoundAt) {
+			if !job.status.NextRun.Equal(job.spec.FirstRoundAt.UTC()) {
+				job.status.NextRun = job.spec.FirstRoundAt.UTC()
+				job.status.Message = "Waiting for its migration plan: the first copy starts at " + job.status.NextRun.Format("15:04") + " UTC, or sooner when the plan has room for it."
+				changed = true
+			}
+			continue
+		}
+		if state == replStateNeverRun && now.Before(job.status.NextRun) {
+			// Its plan released it (or its hold was taken off): start now.
+			job.status.NextRun = time.Time{}
 		}
 		if job.status.NextRun.IsZero() || !now.Before(job.status.NextRun) {
 			a.startLocked(job, false, false)

@@ -163,6 +163,11 @@ type replFailoverRequest struct {
 	// JoinNetwork is the operator's confirmation that a test VM may join
 	// an external switch, where it can meet the running source server.
 	JoinNetwork bool `json:"joinNetwork,omitempty"`
+	// TimeSyncOff turns Hyper-V's Time Synchronization service off for a
+	// production VM that is a domain controller (vmtimesync.go, rule 371:
+	// the page sends it unless the job's migration plan keeps it on).
+	// Never for a test VM.
+	TimeSyncOff bool `json:"timeSyncOff,omitempty"`
 }
 
 // replAdapterNetwork is one adapter's switch ("" is not connected) and
@@ -235,6 +240,9 @@ type replFailover struct {
 	RecoveryPoint time.Time       `json:"recoveryPoint,omitempty"`
 	Started       time.Time       `json:"started"`
 	ClusterResult string          `json:"clusterResult,omitempty"`
+	// Notes are what the creation reported, such as time synchronization
+	// turned off for a domain controller.
+	Notes []string `json:"notes,omitempty"`
 }
 
 var replVMNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$`)
@@ -267,6 +275,9 @@ func replFailoverPlan(request replFailoverRequest, folder, testFolder string) (*
 	plan := &vmHyperVPlan{Name: request.Name, Generation: request.Generation, CPUs: request.CPUs, MemoryBytes: (request.MemoryMB + request.MemoryMB%2) << 20, Start: request.Start}
 	plan.Path = filepath.Join(testFolder, request.Name)
 	plan.ClusterRole = request.Cluster && request.Mode == "production"
+	if request.TimeSyncOff && request.Mode == "production" {
+		plan.TimeSyncOff, plan.TimeSyncWhy = true, "its live server job found the domain controller role"
+	}
 	plan.Notes = "Started from replicated copies by Server Inventory and Migration Manager (production)."
 	if request.Mode == "test" {
 		plan.Notes = "Test failover from replicated copies by Server Inventory and Migration Manager. Ending the test in the application removes this VM and its test disks."
