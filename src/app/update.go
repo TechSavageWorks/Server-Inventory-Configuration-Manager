@@ -1601,7 +1601,15 @@ func (a *application) ownApplicationWindow() uintptr {
 	}
 	a.mu.Lock()
 	profile := a.browserProfileDirectory
+	native := a.nativeWindowHWND
 	a.mu.Unlock()
+	// The native window (docs/NATIVE_UI.md) is the application's own window.
+	if native != 0 {
+		if visible, _, _ := procIsWindowVisible.Call(native); visible != 0 {
+			return native
+		}
+		return 0
+	}
 	if profile == "" {
 		return 0
 	}
@@ -1619,7 +1627,12 @@ func (a *application) closeOwnApplicationWindow() {
 	}
 	a.mu.Lock()
 	profile := a.browserProfileDirectory
+	closeNative := a.nativeWindowClose
 	a.mu.Unlock()
+	if closeNative != nil {
+		closeNative()
+		return
+	}
 	if profile != "" {
 		_ = closeScopedBrowser(profile)
 	}

@@ -26,3 +26,16 @@ func TestThemeTip(t *testing.T) {
 		}
 	}
 }
+
+// TestRailTipBeside keeps a left-bar entry's tooltip beside the bar.
+func TestRailTipBeside(t *testing.T) {
+	s := newSpot("x", "X", nil, nil)
+	if p := s.TipPoint(); p.X >= 0 {
+		t.Fatal("plain spot placed", p)
+	}
+	s.tipRight, s.tipX = true, 44
+	s.Bounds.Y = 100
+	if p := s.TipPoint(); p.X != 52 || p.Y != 104 {
+		t.Fatal("rail tip at", p)
+	}
+}

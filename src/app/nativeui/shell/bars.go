@@ -16,6 +16,9 @@ type spot struct {
 	click func()
 	// after runs once click has run, with the window's context (the content fade).
 	after func(x *ui.Ctx)
+	// tipRight opens the tooltip at tipX, beside the left bar.
+	tipRight bool
+	tipX     float64
 }
 
 func (s *spot) activate(x *ui.Ctx) {
@@ -30,6 +33,15 @@ func (s *spot) activate(x *ui.Ctx) {
 
 func newSpot(id, label string, draw func(*ui.Ctx, ui.Canvas, *spot), click func()) *spot {
 	return &spot{Node: ui.Node{ID: id, Label: label, Tooltip: "", Focusable: true, Cursor: ui.CursorHand}, draw: draw, click: click}
+}
+
+// TipPoint puts a left-bar entry's tooltip beside the bar, level with the
+// entry, so it never covers the entry below.
+func (s *spot) TipPoint() ui.Point {
+	if !s.tipRight {
+		return ui.Point{X: -1, Y: -1}
+	}
+	return ui.Point{X: s.tipX + 8, Y: s.Bounds.Y + 4}
 }
 
 func (s *spot) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: s.Bounds.W, H: s.Bounds.H} }
@@ -298,6 +310,7 @@ func (b *railBar) Layout(x *ui.Ctx, r ui.Rect) {
 				s.Tooltip = tool.Label
 			}
 			s.after = b.f.contentEntered
+			s.tipRight, s.tipX = true, r.Right()
 			s.Layout(x, ui.Rect{X: r.X + 5, Y: y, W: inner, H: h})
 			b.Children = append(b.Children, s)
 			y += h + 2

@@ -704,6 +704,20 @@ func (s *ServerList) columns() []*ui.ListColumn {
 			ui.TextCentered(c, sf, x.Theme.Ink2, at, cell, ui.TextFits(c, sf, sub, cell.Right()-at))
 		}
 	}
+	name.FitW = func(x *ui.Ctx, k string) float64 {
+		r := row(k)
+		w := x.Measure(x.Theme.SansFont(12.5, ui.WeightSemibold), r.Name).W
+		sub := ""
+		if r.Local {
+			sub = "This server"
+		} else if r.Facts != nil && r.Facts.Computer != "" && rdKeyOf(r.Facts.Computer) != strings.SplitN(k, ".", 2)[0] {
+			sub = r.Facts.Computer
+		}
+		if sub != "" {
+			w += 8 + x.Measure(x.Theme.SansFont(11, ui.WeightNormal), sub).W
+		}
+		return w
+	}
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 280, Text: func(k string) string { return row(k).State }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k)

@@ -294,30 +294,35 @@ type application struct {
 	// cliToken lets the command line (cli.go) reach only cliPaths.
 	cliToken string
 	// rest is the REST API (restapi_windows.go, rule 227).
-	rest                    *restRuntime
-	computerName            string
-	signedInAccount         string
-	admin                   bool
-	powerShellPath          string
-	powerShellVersion       string
-	defaultOutputRoot       string
-	state                   internalState
-	logs                    []logEntry
-	nextLogIndex            int
-	completedCollectors     map[string]bool
-	cmd                     *exec.Cmd
-	launcherLog             *os.File
-	temporaryDirectory      string
-	aclControlPath          string
-	server                  *http.Server
-	shutdown                chan struct{}
-	shutdownOnce            sync.Once
-	lastClientActivity      time.Time
-	webViewSetupRunning     bool
-	elevationPending        bool
-	browserCmd              *exec.Cmd
-	webView                 *webViewHost
-	nativeWindowOpen        bool // the native window is open (docs/NATIVE_UI.md)
+	rest                *restRuntime
+	computerName        string
+	signedInAccount     string
+	admin               bool
+	powerShellPath      string
+	powerShellVersion   string
+	defaultOutputRoot   string
+	state               internalState
+	logs                []logEntry
+	nextLogIndex        int
+	completedCollectors map[string]bool
+	cmd                 *exec.Cmd
+	launcherLog         *os.File
+	temporaryDirectory  string
+	aclControlPath      string
+	server              *http.Server
+	shutdown            chan struct{}
+	shutdownOnce        sync.Once
+	lastClientActivity  time.Time
+	webViewSetupRunning bool
+	elevationPending    bool
+	browserCmd          *exec.Cmd
+	webView             *webViewHost
+	nativeWindowOpen    bool // the native window is open (docs/NATIVE_UI.md)
+	// nativeWindowHWND and nativeWindowClose let the updater confirm a
+	// healthy start and close the native window before an install, as it
+	// does for the built-in WebView2 window.
+	nativeWindowHWND        uintptr
+	nativeWindowClose       func()
 	browserProfileDirectory string
 	loadedReportPath        string
 	loadedReportPackage     string

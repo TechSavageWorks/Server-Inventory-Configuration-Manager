@@ -776,6 +776,7 @@ func (app *application) openNativeWindow(address string) bool {
 				jobsNet.Start()
 				app.mu.Lock()
 				app.nativeWindowOpen = true
+				app.nativeWindowHWND, app.nativeWindowClose = w.HWND(), w.Close
 				app.mu.Unlock()
 				opened <- true
 				go func() {
@@ -787,6 +788,7 @@ func (app *application) openNativeWindow(address string) bool {
 		}, nativeTheme(false), frame)
 		app.mu.Lock()
 		app.nativeWindowOpen = false
+		app.nativeWindowHWND, app.nativeWindowClose = 0, nil
 		app.mu.Unlock()
 		if err != nil {
 			app.logUpdate("The native window could not open: %v", err)

@@ -57,7 +57,9 @@ type List struct {
 	offset float64
 	// scrollX moves the columns sideways when they are wider than the
 	// list (the page's .table-wrap overflow-x: auto); hdrag drags its bar.
-	scrollX  float64
+	scrollX float64
+	// eatUp drops the release after a column edge's double-click.
+	eatUp    bool
 	hdrag    bool
 	hgrab    float64
 	order    []string
@@ -90,6 +92,9 @@ type ListColumn struct {
 	Click func(key string, p Point, in Rect) bool
 	// Hidden leaves the column out (Columns…); sorting by it still works.
 	Hidden bool
+	// FitW is the width a Paint cell needs for key (less padding), for the
+	// column edge's double-click; nil leaves such a column's width alone.
+	FitW func(x *Ctx, key string) float64
 }
 
 type listDrag struct {
@@ -631,6 +636,9 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 					l.reportWidths()
 					x.Invalidate()
 				}
+				// The release that ends the double-click must not sort by
+				// the heading now under the pointer.
+				l.eatUp = true
 				return true
 			}
 			if g := l.gripAt(e.Pos); g >= 0 {
@@ -641,6 +649,10 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case MouseUp:
+		if l.eatUp {
+			l.eatUp = false
+			return true
+		}
 		if l.hdrag {
 			l.hdrag = false
 			return true
@@ -908,11 +920,12 @@ func (l *List) reportWidths() {
 }
 
 // fitWidth is column i's own width: its heading (with the sort arrow) or
-// its widest cell text, whichever is wider; 0 when its cells are drawn
-// without text, so the width stays as it is.
+// its widest cell, whichever is wider. A column that draws its own cells
+// measures them with FitW; without it the width stays as it is (0), since
+// its Text (for sorting) is not what the cell shows.
 func (l *List) fitWidth(x *Ctx, i int) float64 {
 	col := l.Columns[i]
-	if col.Text == nil {
+	if col.Paint != nil && col.FitW == nil || col.Paint == nil && col.Text == nil {
 		return 0
 	}
 	label := strings.ToUpper(col.Title)
@@ -922,7 +935,13 @@ func (l *List) fitWidth(x *Ctx, i int) float64 {
 	}
 	f := l.rowFont(col)
 	for _, k := range l.order {
-		w = math.Max(w, x.Measure(f, col.Text(k)).W+2*listPadX)
+		cw := 0.0
+		if col.FitW != nil {
+			cw = col.FitW(x, k)
+		} else {
+			cw = x.Measure(f, col.Text(k)).W
+		}
+		w = math.Max(w, cw+2*listPadX)
 	}
 	return math.Max(col.minW(), math.Ceil(w))
 }

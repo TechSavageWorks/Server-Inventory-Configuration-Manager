@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"math"
 	"time"
 )
 
@@ -481,6 +482,13 @@ func contains(root, target Widget) bool {
 	return found
 }
 
+// TipPlacer is a control whose tooltip opens at its own point, such as a
+// left-bar entry's beside the bar rather than over the entry below it; a
+// negative X keeps the usual place under the pointer.
+type TipPlacer interface {
+	TipPoint() Point
+}
+
 // TipAter is a control whose tooltip depends on where the pointer rests
 // on it, such as a details pane's grip or a list's column edge.
 type TipAter interface {
@@ -536,6 +544,11 @@ func (u *UI) armTooltip(w Widget, p Point) {
 	at := Point{p.X, w.Base().Bounds.Bottom() + 6}
 	if part != "" {
 		at.Y = p.Y + 20
+	}
+	if tp, ok := w.(TipPlacer); ok {
+		if pt := tp.TipPoint(); pt.X >= 0 {
+			at = pt
+		}
 	}
 	u.tooltipTimer = u.Ctx.Host.After(600*time.Millisecond, func() {
 		u.tooltip, u.tooltipAt = tip, at
@@ -628,19 +641,34 @@ func (u *UI) moveFocus(forward bool) {
 	u.SetFocus(list[idx])
 }
 
+// tooltipMaxW is where a long tooltip wraps, as a browser's title tooltip
+// does, so it never runs past a narrow window.
+const tooltipMaxW = 420.0
+
 func paintTooltip(x *Ctx, c Canvas, s string, at Point, win Rect) {
 	f := x.Theme.SansFont(11, WeightNormal)
-	m := c.MeasureText(f, s)
-	r := Rect{at.X, at.Y, m.W + 16, m.H + 8}
+	maxW := math.Min(tooltipMaxW, win.W-24)
+	lines := []string{s}
+	if c.MeasureText(f, s).W > maxW {
+		lines = wrapText(x, f, s, maxW)
+	}
+	lh := c.MeasureText(f, "Ag").H
+	w := 0.0
+	for _, l := range lines {
+		w = math.Max(w, c.MeasureText(f, l).W)
+	}
+	r := Rect{at.X, at.Y, w + 16, lh*float64(len(lines)) + 8}
 	if r.Right() > win.W-4 {
-		r.X = win.W - 4 - r.W
+		r.X = math.Max(4, win.W-4-r.W)
 	}
 	if r.Bottom() > win.H-4 {
-		r.Y = at.Y - r.H - 30
+		r.Y = math.Max(4, at.Y-r.H-30)
 	}
 	c.FillRoundRect(r, 6, x.Theme.Panel2)
 	c.StrokeRoundRect(r, 6, 1, x.Theme.Border)
-	c.Text(f, x.Theme.Text, r.X+8, r.Y+4, s)
+	for i, l := range lines {
+		c.Text(f, x.Theme.Text, r.X+8, r.Y+4+float64(i)*lh, l)
+	}
 }
 
 // pointer is the last pointer position in window coordinates.

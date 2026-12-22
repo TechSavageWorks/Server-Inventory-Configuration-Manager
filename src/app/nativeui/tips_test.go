@@ -24,6 +24,15 @@ func TestGripTooltipsAndColumnFit(t *testing.T) {
 	if w := l.Columns[0].Width; w >= 188 || w < l.Columns[0].minW() || got != w {
 		t.Fatalf("fit width %v (reported %v)", w, got)
 	}
+	// The release that ends the double-click does not sort the list.
+	if l.SortKey != "" {
+		t.Fatalf("double-click sorted by %q", l.SortKey)
+	}
+	// A column that draws its own cells keeps its width without FitW.
+	l.Columns[1].Paint = func(*Ctx, Canvas, string, Rect) {}
+	if w := l.fitWidth(&u.Ctx, 1); w != 0 {
+		t.Fatalf("painted column fit %v", w)
+	}
 
 	p := NewDetailsPane(VBox(0), nil)
 	pu, _ := newTestUI(VBox(0, Spacer(), p))
