@@ -279,8 +279,11 @@ function placePins(){
   points.forEach(function(p,i){
     var placed=points.slice(0,i),best=Infinity;
     for(var radius=diameter+10;radius<=Math.hypot(box.width,box.height);radius+=gap/2){
+      // If a number cannot fit to the left, try straight across to the
+      // right first. This keeps the lines parallel for stacked controls.
+      var start=p.targetX-radius<edge?Math.PI:0;
       for(var k=0;k<24;k++){
-        var angle=Math.ceil(k/2)*(k%2?1:-1)*Math.PI/12;
+        var angle=start+Math.ceil(k/2)*(k%2?1:-1)*Math.PI/12;
         var x=p.targetX-radius*Math.cos(angle),y=p.targetY-radius*Math.sin(angle);
         if(x<edge||x>box.width-edge||y<edge||y>box.height-edge)continue;
         if(placed.some(function(q){return Math.hypot(x-q.x,y-q.y)<gap;}))continue;

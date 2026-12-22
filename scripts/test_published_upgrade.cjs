@@ -11,7 +11,7 @@ const expected=fs.readFileSync('src/app/main.go','utf8').match(/appVersion\s*=\s
 const repo='https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager';
 // The prior signed application does not pass --old-sha256 to the new helper.
 // Keep this compatibility test distinct from Test-UpdateInstall.ps1.
-const oldVersion='3.6.43',oldSHA256='bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877';
+const oldVersion='3.6.44',oldSHA256='c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277';
 const helperHealthMs=240000; // update.go helperHealthTimeout
 const exeName='Server-Inventory-Configuration-Manager.exe';
 const report={expected,previous:oldVersion,started:new Date().toISOString(),checks:[],limitations:['UAC consent transitions were not exercised.','Playwright drives the application page alongside its visible native Edge window; physical desktop interaction was not performed.','Offline, HTTP failure, rate limiting, ETag and malicious-file cases use deterministic native Go tests.','Legacy Windows Server versions and every server-role collector were not exercised.']};
@@ -19,6 +19,13 @@ const suiteRoot=path.resolve('build','published-upgrade-work');
 const tempRoot=path.join(os.tmpdir(),'SICM-Published-'+crypto.randomUUID());
 let browser;let page;let installingLegacy=false;let confirmingInstall=false;const unexpectedDialogs=[];const legacyShutdownDialogs=[];const desktopTestFiles=[];
 function check(condition,message){if(!condition)throw Error(message);report.checks.push({name:message,result:'passed',time:new Date().toISOString()});console.log('PASS: '+message);}
+// Waits for the update window to offer the install, and says why at once when the download failed.
+async function downloadFinished(page,url){
+ await until(async()=>['ready','error'].includes((await state(url)).update.status),120000).catch(()=>{});
+ const u=(await state(url)).update;
+ if(u.status!=='ready')throw Error('The download did not finish: '+JSON.stringify({status:u.status,phase:u.phase,progress:u.progress,title:u.title,message:u.message}));
+ await page.waitForFunction(()=>document.querySelector('#updDialogGo').textContent==='Install and restart',null,{timeout:30000});
+}
 async function until(fn,timeout=60000){const deadline=Date.now()+timeout;let last;while(Date.now()<deadline){try{const v=await fn();if(v)return v;}catch(e){last=e;}await new Promise(r=>setTimeout(r,250));}throw Error('Timed out: '+(last?.message||fn.toString().slice(0,140)));}
 async function get(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status+' '+url);return Buffer.from(await r.arrayBuffer());}
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -125,7 +132,7 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  check((await state(oldURL)).update.latestVersion===expected,'Previous application automatically detects the newly published release');
  const ready=path.join(appRoot(env),'Updates','Ready',exeName);
  check(!fs.existsSync(ready),'No automatic download occurs before Download is clicked');
- await page.locator('#updateDownloadButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();await page.waitForFunction(()=>document.querySelector('#updDialogGo').textContent==='Install and restart',null,{timeout:120000});await page.locator('#updDialogCancel').click();}await page.locator('#updateInstallButton').waitFor({state:'visible',timeout:120000});
+ await page.locator('#updateDownloadButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();await downloadFinished(page,oldURL);await page.locator('#updDialogCancel').click();}await page.locator('#updateInstallButton').waitFor({state:'visible',timeout:120000});
  check(sha(await fsp.readFile(ready))===manifest.asset.sha256,'Download through the application completes and stages verified release bytes');
  await page.screenshot({path:'build/published-upgrade-before.png'});
  const oldProfile=nativeBrowserProfile(env,oldURL);

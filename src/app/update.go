@@ -970,7 +970,7 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 	}
 	defer source.Close()
 	if isAdministrator() {
-		ready, err := protectUpdateReady(a.update.readyDir)
+		ready, err := a.protectUpdateReady(a.update.readyDir)
 		if err != nil {
 			a.finishUpdateDownloadError(err)
 			return
@@ -1186,7 +1186,7 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 	if !strings.EqualFold(readyHash, manifest.Asset.SHA256) {
 		return errors.New("the update offer changed after download")
 	}
-	readyDir, err := protectUpdateReady(filepath.Dir(readyPath))
+	readyDir, err := a.protectUpdateReady(filepath.Dir(readyPath))
 	if err != nil {
 		return err
 	}

@@ -67,7 +67,7 @@ func lockUpdateFile(path, version, expected string, size int64) (*verifiedUpdate
 	if expected != "" && !strings.EqualFold(hash, expected) {
 		return nil, errors.New("update SHA-256 does not match the verified download")
 	}
-	if err = verifyUpdatePublisher(held.file); err != nil {
+	if err = updatePublisherCheck(held.file); err != nil {
 		return nil, err
 	}
 	ok = true
@@ -134,39 +134,43 @@ func reopenPreviousApplication(path, version, hash string) (*exec.Cmd, error) {
 
 // Ready is the only folder where the elevated app starts a downloaded helper.
 // Keep other LocalAppData data, including users' settings, untouched.
-func protectUpdateReady(path string) (*heldLocalPath, error) {
+//
+// Every file in it is created for administrators only, checked and held open
+// until it has started, so protecting the folder too is an extra. Where Windows
+// refuses that, the update carries on unless Stricter security is on (rule 374).
+func (a *application) protectUpdateReady(path string) (*heldLocalPath, error) {
 	if !isAdministrator() {
 		return nil, errors.New("open the application as an administrator to install the update")
 	}
-	dir, err := holdLocalPath(path, true, windows.FILE_READ_ATTRIBUTES|windows.WRITE_DAC|windows.WRITE_OWNER, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
-	if err != nil {
+	dir, err := holdLocalPath(path, true, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
+	if err == nil {
+		if err = applyReadyProtection(windows.Handle(dir.file.Fd())); err == nil || dir.followed {
+			return dir, nil
+		}
+	}
+	err = fmt.Errorf("secure the update folder before installing: %w", err)
+	if strictSecurity.Load() {
+		if dir != nil {
+			dir.Close()
+		}
 		return nil, err
 	}
-	if err = applyReadyProtection(windows.Handle(dir.file.Fd())); err != nil && !dir.followed {
-		dir.Close()
-		return nil, fmt.Errorf("secure the update folder before installing: %w", err)
+	a.logUpdate("The update continues without extra protection on its folder: %v", err)
+	if dir != nil {
+		return dir, nil
 	}
-	return dir, nil
+	return holdLocalFolder(path)
 }
 
+// applyReadyProtection sets the open folder's own permissions and nothing
+// else. SetSecurityInfo would also look the folder up again by its path and
+// rewrite what is in it.
 func applyReadyProtection(h windows.Handle) error {
 	sd, err := windows.SecurityDescriptorFromString("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)S:(ML;;NW;;;HI)")
 	if err != nil {
 		return err
 	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return err
-	}
-	acl, _, err := sd.DACL()
-	if err != nil {
-		return err
-	}
-	label, _, err := sd.SACL()
-	if err != nil {
-		return err
-	}
-	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION|windows.LABEL_SECURITY_INFORMATION, owner, nil, acl, label)
+	return windows.SetKernelObjectSecurity(h, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION|windows.LABEL_SECURITY_INFORMATION, sd)
 }
 
 // Files in the application's own folders are created with administrator-only

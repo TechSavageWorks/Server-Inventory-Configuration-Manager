@@ -58,7 +58,24 @@ FakeXHR.prototype.open=function(m,u){this._m=m;this._u=u;this.readyState=1;};
 FakeXHR.prototype.setRequestHeader=function(k,v){this._h[k.toLowerCase()]=v;};
 FakeXHR.prototype.abort=function(){this._aborted=true;};
 FakeXHR.prototype.getResponseHeader=function(){return 'application/json';};
-FakeXHR.prototype.send=function(body){var x=this;setTimeout(function(){if(x._aborted){return;}var r=dispatch(x._m,x._u,body);x.status=r.status;x.responseText=r.body;x.readyState=4;if(x.onreadystatechange){x.onreadystatechange();}if(x.onload){x.onload();}},25+Math.random()*60);};
+FakeXHR.prototype.send=function(body){
+ var x=this;
+ function finish(r){
+  if(x._aborted){return;}
+  x.status=r.status;x.responseText=r.body;x.readyState=4;
+  if(x.onreadystatechange){x.onreadystatechange();}
+  if(x.onload){x.onload();}
+ }
+ // The isolated viewer now reads the sample HTML before it loads the frame.
+ // Fetch only the bundled file and keep all simulated API headers in memory.
+ if(x._m==='GET'&&x._u==='report.html'){
+  fetch('report.html',{mode:'same-origin',redirect:'error'}).then(async function(r){
+   return {status:r.status,body:await r.text()};
+  }).then(finish,function(){if(!x._aborted&&x.onerror){x.onerror();}});
+  return;
+ }
+ setTimeout(function(){if(!x._aborted){finish(dispatch(x._m,x._u,body));}},25+Math.random()*60);
+};
 window.XMLHttpRequest=FakeXHR;
 
 /* ---------- small endpoints ---------- */
