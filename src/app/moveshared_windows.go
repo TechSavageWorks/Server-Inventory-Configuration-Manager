@@ -52,7 +52,7 @@ func (a *application) msTick(console *replConsole) {
 		// Copies this computer receives keep their plan's recovery points.
 		receiver.SetCopyPoints(msCopyPoints(groups, plans, jobs))
 	}
-	go a.msOldVMs(msOldVMWork(groups, plans, jobs))
+	go a.msOldVMs(msOldVMWork(groups, plans, jobs), console.path)
 	store := a.lrStore()
 	roles := func(agent, job string) []string { return lrRoles(store.Get(agent, job).Facts) }
 	for _, push := range msPlan(groups, plans, jobs, roles, time.Now()) {

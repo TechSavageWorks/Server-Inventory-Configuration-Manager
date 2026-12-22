@@ -290,18 +290,36 @@ func TestMoveSharedOldVMOnlyWhenOneMatchIsOff(t *testing.T) {
 	if len(work) != 1 || work[0].Server != "APP01" || !work[0].Disconnect || !work[0].Rename {
 		t.Fatalf("work %+v", work)
 	}
-	inv := &vmInventory{Server: "vc01.example.com", VMs: []vmMachine{{ID: "vm-1", Name: "APP01", PowerState: "poweredOff"}, {ID: "vm-2", Name: "other", GuestHostName: "web01.example.com", PowerState: "poweredOn"}, {ID: "vm-3", Name: "tmpl", GuestHostName: "APP01", Template: true}}}
-	if vm, why := msOldVMOf(inv, "APP01"); vm == nil || vm.ID != "vm-1" {
-		t.Fatalf("APP01: %v %s", vm, why)
+	seen := lmPower{MACs: []string{"00-50-56-01-02-03"}, IPs: []string{"192.0.2.10"}}
+	inv := &vmInventory{Server: "vc01.example.com", VMs: []vmMachine{{ID: "vm-1", Name: "APP01", PowerState: "poweredOff", NICs: []vmNIC{{MAC: "00:50:56:01:02:03"}}}, {ID: "vm-2", Name: "other", GuestHostName: "web01.example.com", PowerState: "poweredOn"}, {ID: "vm-3", Name: "tmpl", GuestHostName: "APP01", Template: true}}}
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm == nil || vm.ID != "vm-1" {
+		t.Fatalf("APP01 confirmed by its MAC: %v %s", vm, why)
 	}
-	if vm, why := msOldVMOf(inv, "WEB01"); vm != nil || !strings.Contains(why, "not powered off") {
+	// An old clone with the server's name but other addresses is never picked.
+	inv.VMs[0].NICs = []vmNIC{{MAC: "00:50:56:0a:0b:0c", IPAddresses: []string{"192.0.2.99"}}}
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm != nil || !strings.Contains(why, "none of its network addresses") {
+		t.Fatalf("a clone was picked: %v %s", vm, why)
+	}
+	// Nothing to compare: left alone.
+	inv.VMs[0].NICs = nil
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm != nil || !strings.Contains(why, "could not be compared") {
+		t.Fatalf("an unconfirmed VM was picked: %v %s", vm, why)
+	}
+	inv.VMs[0].IPAddress = "192.0.2.10"
+	if vm, _ := msOldVMOf(inv, "APP01", lmPower{}); vm != nil {
+		t.Fatal("picked with no recorded addresses for the server")
+	}
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm == nil {
+		t.Fatalf("APP01 confirmed by its IP address: %s", why)
+	}
+	if vm, why := msOldVMOf(inv, "WEB01", seen); vm != nil || !strings.Contains(why, "not powered off") {
 		t.Fatalf("a running VM was picked: %v %s", vm, why)
 	}
 	inv.VMs = append(inv.VMs, vmMachine{ID: "vm-4", Name: "APP01-old", GuestHostName: "app01.example.com", PowerState: "poweredOff"})
-	if vm, why := msOldVMOf(inv, "APP01"); vm != nil || !strings.Contains(why, "2 VMware VMs") {
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm != nil || !strings.Contains(why, "2 VMware VMs") {
 		t.Fatalf("an unclear match was picked: %v %s", vm, why)
 	}
-	if vm, why := msOldVMOf(inv, "FS01"); vm != nil || !strings.HasPrefix(why, "no VMware VM") {
+	if vm, why := msOldVMOf(inv, "FS01", seen); vm != nil || !strings.HasPrefix(why, "no VMware VM") {
 		t.Fatalf("FS01: %v %s", vm, why)
 	}
 }

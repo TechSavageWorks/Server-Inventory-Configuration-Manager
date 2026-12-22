@@ -333,18 +333,15 @@ func msOldVMWork(groups planGroupFile, plans []mbPlanView, jobs []msJob) []msOld
 }
 
 // msOldVMOf is the one VMware VM named server, by its VM name or the host
-// name VMware Tools reports, and powered off (the live cutover shut it
-// down). Anything less certain is left alone, with why.
-func msOldVMOf(inventory *vmInventory, server string) (*vmMachine, string) {
+// name VMware Tools reports, powered off (the live cutover shut it down),
+// and confirmed by the old server's own network adapter or IP addresses,
+// which the console recorded before the cutover (lmSavePower). Anything
+// less certain, a name shared with an old clone included, is left alone,
+// with why.
+func msOldVMOf(inventory *vmInventory, server string, seen lmPower) (*vmMachine, string) {
 	server = strings.TrimSpace(server)
 	if inventory == nil || server == "" {
 		return nil, "no VMware inventory is open"
-	}
-	short := func(name string) string {
-		if i := strings.IndexByte(name, '.'); i > 0 {
-			return name[:i]
-		}
-		return name
 	}
 	var found []*vmMachine
 	for i := range inventory.VMs {
@@ -352,7 +349,7 @@ func msOldVMOf(inventory *vmInventory, server string) (*vmMachine, string) {
 		if !vmIsVMwareSource(*vm) || vm.Template {
 			continue
 		}
-		if strings.EqualFold(vm.Name, server) || strings.EqualFold(short(vm.GuestHostName), short(server)) {
+		if acShort(vm.Name) == acShort(server) || (vm.GuestHostName != "" && acShort(vm.GuestHostName) == acShort(server)) {
 			found = append(found, vm)
 		}
 	}
@@ -364,5 +361,38 @@ func msOldVMOf(inventory *vmInventory, server string) (*vmMachine, string) {
 	case found[0].PowerState != "poweredOff":
 		return nil, found[0].Name + " is not powered off in " + inventory.Server
 	}
-	return found[0], ""
+	vm := found[0]
+	mac := func(m string) string { return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(m), "-", ":")) }
+	known := map[string]bool{}
+	for _, m := range seen.MACs {
+		known["mac "+mac(m)] = true
+	}
+	for _, ip := range seen.IPs {
+		known["ip "+strings.TrimSpace(ip)] = true
+	}
+	has := false
+	if vm.IPAddress != "" {
+		has = true
+		if known["ip "+vm.IPAddress] {
+			return vm, ""
+		}
+	}
+	for _, nic := range vm.NICs {
+		if nic.MAC != "" {
+			has = true
+			if known["mac "+mac(nic.MAC)] {
+				return vm, ""
+			}
+		}
+		for _, ip := range nic.IPAddresses {
+			has = true
+			if known["ip "+strings.TrimSpace(strings.SplitN(ip, "/", 2)[0])] {
+				return vm, ""
+			}
+		}
+	}
+	if len(known) == 0 || !has {
+		return nil, vm.Name + " has the server's name, but its network addresses could not be compared with the server's, so it was not changed"
+	}
+	return nil, vm.Name + " has the server's name, but none of its network addresses is the server's, so it was not changed"
 }

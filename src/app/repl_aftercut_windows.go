@@ -726,6 +726,11 @@ func (a *application) lmPowerOn(ctx context.Context, console *replConsole, agent
 		return "", nil, err
 	}
 	if vm != nil {
+		// Rule 371: a plan that disconnected and renamed it gets that undone
+		// first, so the old server comes back on its network.
+		if err := a.msRestoreOldVM(ctx, agent, server, vm.ID, log); err != nil {
+			return "", nil, fmt.Errorf("%s was not started: %v", vm.Name, err)
+		}
 		rec := &rbRecord{Name: vm.Name, Source: rbSource{Kind: lmSourceKind(vm), Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host}}
 		if err := (&rbWindowsOps{a: a}).StartSource(ctx, rec, log); err != nil {
 			return "", nil, fmt.Errorf("%s could not be started on %s: %v", vm.Name, server, err)
