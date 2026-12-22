@@ -56,7 +56,6 @@ func (m *NewMigration) openReplica(mode string) {
 	refresh := ui.SecondaryButton("Refresh", "", w.load)
 	w.d = ui.NewDrawer(title, w.body, refresh, w.next)
 	w.d.Width = 560
-	w.d.SetFootLead(grow(w.why), nil)
 	w.d.OnClose = func() { w.closed = true }
 	w.close = w.d.Open(m.ctx)
 	w.load()
@@ -83,7 +82,8 @@ func (w *nwReplica) relayout() {
 func (w *nwReplica) load() {
 	w.serial++
 	seq := w.serial
-	w.body.Children = nil
+	// #nwReplicaWhy sits under the fields (the page's vm-note).
+	w.body.Children = []ui.Widget{w.why}
 	w.ready("Reading sources and targets…", nil)
 	if w.seed {
 		w.why.Text = "Reading jobs and VM plans…"
@@ -205,6 +205,7 @@ func (w *nwReplica) renderServers() {
 		formHelp("Choose the server to move and a dedicated Windows target. At cutover the target boots the source Windows installation. Review the drives and cutover settings before starting."),
 		fvTwo(formField("Source server", src), formField("Target server", dst)),
 		mpRow(add("source", "Add source…"), add("target", "Add target…")),
+		w.why,
 	}
 	validate = func() {
 		var a *RpAgentRow
@@ -308,6 +309,7 @@ func (w *nwReplica) renderSeeds() {
 	w.body.Children = []ui.Widget{
 		formHelp("Choose an existing disk job or VM. Use a disk restored on the receiving host to transfer only the differences. For a drive copied as files, restore its files into the destination volume first."),
 		formField("Job or VM", sel),
+		w.why,
 	}
 	choose = func() {
 		act := actions[keep.seed]

@@ -245,6 +245,9 @@ func (u *UI) Paint(c Canvas) {
 func (u *UI) Open(o *Overlay) (close func()) {
 	o.restore = u.focus
 	u.overlays = append(u.overlays, o)
+	if u.hover != nil && !contains(o.Widget, u.hover) {
+		u.setHover(nil, u.lastPos)
+	}
 	u.Layout()
 	o.shifted = Point{}
 	o.enter = StartTransition(u.Ctx.Host, o.Motion)
@@ -478,6 +481,11 @@ func contains(root, target Widget) bool {
 func (u *UI) setHover(w Widget, p Point) {
 	if w == u.hover {
 		return
+	}
+	// The widget the pointer left hears it, so its own hover look ends
+	// even when a drawer or window now covers it.
+	if old := u.hover; old != nil && u.capture == nil {
+		old.Event(&u.Ctx, &Event{Kind: MouseLeave})
 	}
 	u.hover = w
 	u.hoverChain = map[Widget]bool{}

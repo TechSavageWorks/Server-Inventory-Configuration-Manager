@@ -861,5 +861,17 @@ func (l *List) paintEmptyState(x *Ctx, c Canvas, body Rect) {
 }
 
 // ShrinkFloor is how far a column may squeeze the list on a short window:
-// its header and three rows stay visible.
-func (l *List) ShrinkFloor() float64 { return ListHeadH + 3*l.RowH }
+// its header and up to three rows stay visible (fewer when it has fewer,
+// so a short list leaves the room to the details below it).
+func (l *List) ShrinkFloor() float64 {
+	n := 3
+	if l.Rows != nil {
+		if k := len(l.Rows()); k < n {
+			n = k
+		}
+	}
+	if n < 1 {
+		n = 1
+	}
+	return ListHeadH + float64(n)*l.RowH
+}

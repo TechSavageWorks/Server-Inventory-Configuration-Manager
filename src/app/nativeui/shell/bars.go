@@ -314,13 +314,36 @@ func (b *railBar) paintTool(x *ui.Ctx, c ui.Canvas, s *spot, tool Tool) {
 		iconCol = x.Theme.Ink2
 	}
 	switch {
-	case tool.Primary && st.RailOpen:
+	case tool.Primary && active:
+		// .rail-primary.active: solid blue, open or not.
 		bg := x.Theme.Primary
 		if x.Hovered(s) {
 			bg = x.Theme.PrimaryHover
 		}
 		c.FillRoundRect(r, 6, bg)
 		ink, iconCol = x.Theme.OnPrimary, x.Theme.OnPrimary
+	case tool.Primary:
+		// .rail-primary:not(.active): a light blue entry when open, only a
+		// blue icon when closed.
+		dark := x.Theme.Name == "dark"
+		pick := func(light, dk ui.Color) ui.Color {
+			if dark {
+				return dk
+			}
+			return light
+		}
+		iconCol = pick(ui.Hex("#2563eb"), ui.Hex("#93c5fd"))
+		ink = pick(ui.Hex("#1d4ed8"), ui.Hex("#93c5fd"))
+		if st.RailOpen {
+			bg, line := pick(ui.Hex("#eff6ff"), x.Theme.PrimarySoft), pick(ui.Hex("#b9cdf2"), x.Theme.LineToken)
+			if x.Hovered(s) {
+				bg, line = pick(ui.Hex("#e3ebfb"), x.Theme.Surface3), x.Theme.Primary
+			}
+			c.FillRoundRect(r, 6, bg)
+			c.StrokeRoundRect(r, 6, 1, line)
+		} else if x.Hovered(s) {
+			c.FillRoundRect(r, 6, x.Theme.Surface3)
+		}
 	case active:
 		c.FillRoundRect(r, 6, x.Theme.PrimarySoft)
 		c.StrokeRoundRect(r, 6, 1, x.Theme.Primary.WithAlpha(0.25))
