@@ -6,7 +6,8 @@ param(
     [string]$PlanPath,
     [string]$RollbackPath,
     [string]$CancelPath,
-    # Reads one JSON line from standard input: {"passphrase":"..","passwords":{..}}.
+    # Reads one JSON line from standard input:
+    # {"passphrase":"..","passwords":{..},"protectedTasks":false}.
     # The migration bundle's passphrase and the passwords typed under Changes
     # for this server never reach a command line, a file or the log.
     [switch]$SecretsFromInput,
@@ -118,6 +119,9 @@ $script:ManifestLengths = @{}
 $script:ManifestDigest = ''
 $script:BundleDigest = ''
 $script:TaskBytesRemaining = 64MB
+# Stricter security (off by default, rule 372): scheduled tasks restore only
+# from a package unlocked with its passphrase, each one chosen by itself.
+$script:ProtectedTasksOnly = $false
 $script:ManifestMessage = ''
 $script:ManifestPresent = $false
 $script:HashCache = @{}
@@ -404,6 +408,7 @@ function Read-SecretInput {
     $value = $null
     try { $value = ConvertFrom-Json -InputObject $line } catch { throw 'The secrets passed to the restore engine could not be read.' }
     $line = $null
+    $script:ProtectedTasksOnly = [bool]$value.protectedTasks
     if ($value.passphrase) { $script:Passphrase = [string]$value.passphrase }
     if ($value.passwords) { foreach ($property in $value.passwords.PSObject.Properties) { $script:Passwords[[string]$property.Name] = [string]$property.Value } }
 }
@@ -899,6 +904,17 @@ function Assert-TaskPath {
 function Read-VerifiedTask {
     param([string]$Path)
     $relative = Get-RelativePackagePath $Path
+    if (-not $script:ProtectedTasksOnly) {
+        $bytes = Read-PackageSnapshot $Path 4MB
+        $digest = Get-SnapshotDigest $bytes
+        # Test-PackageFile just checked this file; read the same bytes.
+        if ($relative -and $script:HashCache[$relative] -and $script:HashCache[$relative] -ne $digest) { throw 'The task file changed while it was being read.' }
+        $text = Convert-PackageText $bytes
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.XmlResolver = $null
+        $doc.LoadXml($text)
+        return @{ text = $text; document = $doc; digest = $digest }
+    }
     if (-not $relative -or -not $script:Manifest.ContainsKey($relative)) { throw 'This scheduled task is missing from the protected manifest.' }
     Assert-TaskPath $Path
     $bytes = Read-PackageSnapshot $Path ([Math]::Min([long]4MB, [long]$script:TaskBytesRemaining))
@@ -925,15 +941,17 @@ function Read-VerifiedTask {
 function Get-TasksComponent {
     $folder = Get-PackageFile '05-Software-Services-Tasks\Scheduled-Task-XML-Custom'
     $trustIssue = Get-TaskTrustIssue
-    if ($trustIssue) {
+    if ($script:ProtectedTasksOnly -and $trustIssue) {
         return New-RestoreComponent -Id 'tasks' -Title 'Scheduled tasks' -Description 'Only tasks in an authenticated migration bundle can be registered.' -Impact 'high' -Warnings @() -Items @() -BlockedReason $trustIssue
     }
     $files = @()
-    if (Test-Path -LiteralPath $folder) { Assert-TaskPath $folder; $files = @(Get-ChildItem -LiteralPath $folder -Filter '*.xml' -File -ErrorAction SilentlyContinue | Sort-Object Name) }
+    if (Test-Path -LiteralPath $folder) { if ($script:ProtectedTasksOnly) { Assert-TaskPath $folder }; $files = @(Get-ChildItem -LiteralPath $folder -Filter '*.xml' -File -ErrorAction SilentlyContinue | Sort-Object Name) }
     $canRegister = Test-CommandAvailable 'Register-ScheduledTask' 'ScheduledTasks'
     $items = @()
     foreach ($file in $files) {
-        $blocked = ''; $verified = $null; $summary = ''
+        $verified = $null; $summary = ''
+        # Every package file is checked against the package's own list.
+        $blocked = Test-PackageFile -FullPath $file.FullName
         $uri = ''; $user = ''; $secret = ''
         if (-not $blocked) {
             try {
@@ -960,10 +978,13 @@ function Get-TasksComponent {
         $detail += $summary
         $label = ''
         if ($secret) { $label = 'Password for ' + $user }
-        $items += New-RestoreItem -Id ('tasks:' + $file.Name + ':' + $script:ManifestDigest + ':' + $script:BundleDigest + ':' + [string]$verified.digest) -Title ($uri.Split('\')[-1]) -Detail $detail -BlockedReason $blocked -DefaultSelected $false -Data @{ xml = [string]$verified.text; uri = $uri; user = $user; secret = $secret } -NeedsSecret $secret -SecretLabel $label
+        $id = 'tasks:' + $file.Name
+        if ($script:ProtectedTasksOnly) { $id += ':' + $script:ManifestDigest + ':' + $script:BundleDigest + ':' + [string]$verified.digest }
+        $items += New-RestoreItem -Id $id -Title ($uri.Split('\')[-1]) -Detail $detail -BlockedReason $blocked -DefaultSelected (-not $script:ProtectedTasksOnly) -Data @{ xml = [string]$verified.text; uri = $uri; user = $user; secret = $secret } -NeedsSecret $secret -SecretLabel $label
     }
     $warnings = @('Each selected task is registered from its saved definition; an existing task with the same name is replaced.', 'Tasks that run with a stored password need that account''s password typed under Changes for this server.')
     if (-not $script:SameComputer) { $warnings += 'Restoring onto a different server: tasks that run as the old server''s local accounts run as the accounts of the same name here, and program paths must exist.' }
+    if (-not $script:ProtectedTasksOnly) { return New-RestoreComponent -Id 'tasks' -Title 'Scheduled tasks' -Description 'Custom scheduled tasks (Microsoft tasks are not included).' -Impact 'normal' -Warnings $warnings -Items $items }
     return New-RestoreComponent -Id 'tasks' -Title 'Scheduled tasks' -Description 'Review the account, action and schedule. Select each task separately.' -Impact 'high' -Warnings $warnings -Items $items
 }
 

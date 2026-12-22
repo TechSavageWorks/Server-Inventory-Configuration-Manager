@@ -221,9 +221,7 @@ $result = Invoke-Engine @('-Mode', 'Scan', '-PackagePath', $package, '-ResultPat
 Assert ($result.code -eq 0) 'Scan completes'
 $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 Assert ($scan.manifestVerified -and $scan.sameComputer -and $scan.isAdministrator) 'Scan identifies the package, this server and administrator rights'
-$taskComponent = @($scan.components | Where-Object { $_.id -eq 'tasks' })[0]
-Assert (-not $taskComponent.available -and $taskComponent.blockedReason -match 'protected package') 'An ordinary inventory manifest cannot authorize scheduled tasks'
-$expected = @('registry', 'secpol', 'certificates', 'firewall', 'acls')
+$expected = @('registry', 'secpol', 'certificates', 'firewall', 'acls', 'tasks')
 if (-not $SkipRoles) { $expected += @('printers', 'iis', 'dhcp', 'nps', 'dns') }
 $plan = @()
 foreach ($id in $expected) {
@@ -273,6 +271,9 @@ Assert ([bool](Get-NetFirewallRule -DisplayName 'SICM Restore Test' -ErrorAction
 Assert (Test-Path -LiteralPath (Join-Path $rollback 'firewall\Current-Windows-Firewall-Policy.wfw')) 'Firewall rollback policy saved'
 Assert (((icacls.exe (Join-Path $share 'Reports\Q1.txt')) -join ' ') -match 'Guests') 'Recursive NTFS permission restored on a nested file'
 Assert (@(Get-ChildItem -LiteralPath (Join-Path $rollback 'acls') -Filter '*.current.acl').Count -eq 1) 'Permission rollback saved'
+$task = Get-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -ErrorAction SilentlyContinue
+Assert ([bool]$task -and $task.Actions[0].Execute -eq 'cmd.exe') 'Scheduled task restored'
+Assert (Test-Path -LiteralPath (Join-Path $rollback 'tasks\SICM-Restore_Nightly-Check.did-not-exist.txt')) 'Task rollback records that it was re-created'
 if (-not $SkipRoles) {
     Assert ([bool](Get-Printer -Name 'SICM Restore Printer' -ErrorAction SilentlyContinue)) 'Printer restored by PrintBRM'
     Assert (Test-Path -LiteralPath (Join-Path $rollback 'printers\Current-Printers.printerExport')) 'Printer rollback export saved'
@@ -359,13 +360,14 @@ $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 Assert ($scan.bundle.passphrase -eq 'wrong') 'A wrong passphrase is reported as wrong'
 $pfxItem = @(@($scan.components | Where-Object { $_.id -eq 'certificates' })[0].items | Where-Object { $_.id -eq ('certificates:pfx:' + $keyThumbprint) })[0]
 Assert ($pfxItem -and -not $pfxItem.available) 'The certificate with its key is not offered with a wrong passphrase'
-$secretLine = '{"passphrase":"' + $passphrase + '","passwords":{"account:' + ($computer + '\' + $bundleUser).ToLowerInvariant().Replace('\', '\\') + '":"' + $userPassword + '"}}'
+$secretLine = '{"passphrase":"' + $passphrase + '","passwords":{"account:' + ($computer + '\' + $bundleUser).ToLowerInvariant().Replace('\', '\\') + '":"' + $userPassword + '"},"protectedTasks":true}'
+Unregister-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -Confirm:$false
 $result = Invoke-WithInput $engine @('-Mode', 'Scan', '-PackagePath', $package, '-ResultPath', $scanPath, '-SecretsFromInput') $secretLine 'bundle-scan-ok'
 $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 Assert ($scan.bundle.passphrase -eq 'ok' -and $scan.bundle.usable) 'The right passphrase unlocks the bundle'
 $taskComponent = @($scan.components | Where-Object { $_.id -eq 'tasks' })[0]
 $reviewedTask = @($taskComponent.items | Where-Object { $_.title -eq 'Nightly-Check' })[0]
-Assert ($taskComponent.available -and $reviewedTask.available -and -not $reviewedTask.defaultSelected -and $reviewedTask.detail -match 'cmd.exe') 'Authenticated tasks require individual review and show their actions'
+Assert ($taskComponent.available -and $reviewedTask.available -and -not $reviewedTask.defaultSelected -and $reviewedTask.detail -match 'cmd.exe') 'With Stricter security, authenticated tasks require individual review and show their actions'
 $bundlePlan = @(@{ id = 'tasks'; items = @($reviewedTask.id) })
 foreach ($want in @(@{ id = 'accounts'; items = @(('accounts:user:' + $bundleUser), ('accounts:group:' + $bundleGroup)) }, @{ id = 'shares'; items = @('shares:' + $bundleShare) }, @{ id = 'certificates'; items = @('certificates:pfx:' + $keyThumbprint) })) {
     $component = @($scan.components | Where-Object { $_.id -eq $want.id })[0]

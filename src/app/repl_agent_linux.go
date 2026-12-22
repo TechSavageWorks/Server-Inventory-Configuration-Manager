@@ -102,7 +102,7 @@ func regexpPortRule(rule string) bool {
 
 // replInstallLinux installs this program as the agent service and prints
 // the key and thumbprint to enter in the console.
-func replInstallLinux(port int, out io.Writer) error {
+func replInstallLinux(port int, replaceKeys bool, out io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run the command as root (sudo)")
 	}
@@ -131,7 +131,7 @@ func replInstallLinux(port int, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := saveReplAgentConfig(replLinuxDataDir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
+	if err := saveReplAgentConfig(replLinuxDataDir, replInstallConfig(replLinuxDataDir, port, key, replaceKeys)); err != nil {
 		return err
 	}
 	_, thumbprint, err := replAgentCertificate(replLinuxDataDir)
@@ -216,6 +216,7 @@ func runReplAgentLinuxCommand(args []string) int {
 	case "--agent-install":
 		flags := flag.NewFlagSet("agent-install", flag.ContinueOnError)
 		port := flags.Int("port", replAgentPort, "TCP port")
+		replaceKeys := flags.Bool("replace-keys", false, "remove the other consoles' keys")
 		if err := flags.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -223,7 +224,7 @@ func runReplAgentLinuxCommand(args []string) int {
 			fmt.Fprintln(os.Stderr, "Choose a port from 1024 to 65535.")
 			return 2
 		}
-		if err := replInstallLinux(*port, os.Stdout); err != nil {
+		if err := replInstallLinux(*port, *replaceKeys, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "The agent was not installed:", err)
 			return 1
 		}

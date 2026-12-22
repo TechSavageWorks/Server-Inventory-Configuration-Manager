@@ -247,6 +247,21 @@ func lcFileName(appDataRoot string) string {
 	return filepath.Join(appDataRoot, "Replication", "livecut.json")
 }
 
+// lcRunningText refuses starting a Target Service again during a cutover.
+const lcRunningText = "a live cutover is running on this target server, and starting its service again would interrupt it. Wait for the cutover to finish or pause it, then try again"
+
+// lcRecordRunning reports whether the cutover record under appDataRoot is of
+// a running cutover. Attach marks an interrupted one stopped, so while the
+// service that owns the record runs, the record is right (rule 372).
+func lcRecordRunning(appDataRoot string) bool {
+	data, err := os.ReadFile(lcFileName(appDataRoot))
+	if err != nil {
+		return false
+	}
+	var saved lcSaved
+	return json.Unmarshal(data, &saved) == nil && saved.View != nil && saved.View.Running
+}
+
 // lcInterrupted is what a step that was running when the application
 // stopped says once it opens again: what happened and what Continue the
 // cutover does from there.

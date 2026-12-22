@@ -40,6 +40,9 @@ type uiSettings struct {
 	// Motion is "" (automatic, the default), "on" or "off": whether drawers,
 	// windows, menus and tabs animate as they open; rule 357.
 	Motion string `json:"motion,omitempty"`
+	// StrictSecurity turns on the protections that need extra setup
+	// (strict_security.go); off by default, rule 372.
+	StrictSecurity bool `json:"strictSecurity,omitempty"`
 }
 
 // Appearance (2026-12-02, owner: "also add light and dark mode").

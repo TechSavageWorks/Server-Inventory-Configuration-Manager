@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -22,9 +21,9 @@ func replNewAgentKey() string {
 
 func TestAgentEnrollmentOutputForRemoting(t *testing.T) {
 	key, thumb := replNewAgentKey(), vmNormalizeThumbprint(strings.Repeat("a", 64))
-	for _, add := range []bool{true, false} {
-		out := agentEnrollmentText(add, key, thumb, 44555)
-		if strings.HasPrefix(out, "Replaced all previous keys.") == add {
+	for _, mode := range []agentPairMode{agentPairKeep, agentPairAdd, agentPairReplace} {
+		out := agentEnrollmentText(mode, key, thumb, 44555)
+		if strings.HasPrefix(out, "Replaced all previous keys.") != (mode == agentPairReplace) {
 			t.Fatal("incorrect enrollment marker")
 		}
 		// WinRM parses these as individual lines. SSH reads the same text.
@@ -43,7 +42,7 @@ func startReplAgentServer(address string, agent *replAgent, config replAgentConf
 	return startConfiguredReplAgentServer(address, agent, config, certificate, thumbprint, version, "", nil)
 }
 
-// Adding a console is intentional. Recovery and reinstall are not additive.
+// Adding a console never evicts one. Replacing removes every other one.
 func TestExplicitAgentEnrollmentAndRevocation(t *testing.T) {
 	dir := t.TempDir()
 	first := replNewAgentKey()
@@ -58,13 +57,13 @@ func TestExplicitAgentEnrollmentAndRevocation(t *testing.T) {
 	}
 	keys := []string{first}
 	for i := 0; i < replAgentKeepKeys; i++ {
-		key, _, _, err := enrollAgentConsole(dir, "added", true)
+		key, _, _, err := enrollAgentConsole(dir, "added", agentPairAdd)
 		if err != nil {
 			t.Fatal(err)
 		}
 		keys = append(keys, key)
 	}
-	if _, _, _, err := enrollAgentConsole(dir, "extra", true); err == nil {
+	if _, _, _, err := enrollAgentConsole(dir, "extra", agentPairAdd); err == nil {
 		t.Fatal("unexpected eviction")
 	}
 	for _, key := range keys {
@@ -78,7 +77,7 @@ func TestExplicitAgentEnrollmentAndRevocation(t *testing.T) {
 	if works(keys[1]) || !works(first) || !works(keys[2]) {
 		t.Fatal("wrong key revoked")
 	}
-	replacement, _, _, err := replPairAgent(dir, "recovery")
+	replacement, _, _, err := enrollAgentConsole(dir, "recovery", agentPairReplace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +138,7 @@ func TestConsoleRevocationOnRunningAgent(t *testing.T) {
 	}
 	primary := console(first)
 	check(primary, true)
-	added, _, _, err := enrollAgentConsole(dir, "second", true)
+	added, _, _, err := enrollAgentConsole(dir, "second", agentPairAdd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,22 +150,20 @@ func TestConsoleRevocationOnRunningAgent(t *testing.T) {
 	}
 	check(primary, false)
 	check(second, true)
-	replacement, _, _, err := replPairAgent(dir, "recovery")
+	// Another console pairing the agent takes it from nobody.
+	paired, _, _, err := replPairAgent(dir, "third")
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(second, false)
-	check(console(replacement), true)
-}
-
-func TestLegacyHashHistoryIsNotExplicitEnrollment(t *testing.T) {
-	dir := t.TempDir()
-	raw, _ := json.Marshal(map[string]any{"keyHash": replKeyHash("current"), "keyHashes": []string{replKeyHash("old")}})
-	if err := os.WriteFile(filepath.Join(dir, replConfigName), raw, 0600); err != nil {
+	check(second, true)
+	check(console(paired), true)
+	check(primary, false)
+	replacement, _, _, err := enrollAgentConsole(dir, "recovery", agentPairReplace)
+	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadReplAgentConfig(dir)
-	if err != nil || len(cfg.KeyHashes) != 0 || cfg.KeyHash != replKeyHash("current") {
-		t.Fatal("history was promoted to enrollment", err)
+	if _, err := second.Hello(context.Background()); err == nil || !strings.Contains(err.Error(), "agent key is wrong") {
+		t.Fatalf("a replaced key: %v", err)
 	}
+	check(console(replacement), true)
 }

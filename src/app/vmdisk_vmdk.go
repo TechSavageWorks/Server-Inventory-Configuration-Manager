@@ -367,10 +367,10 @@ func (m *vmdkImage) openExtents(text string) error {
 		switch extent.Type {
 		case "ZERO":
 		case "FLAT", "VMFS", "SPARSE":
-			if !vmLocalBackingName(extent.File) || strings.ContainsAny(extent.File, `/\`) || extent.File == "." || extent.File == ".." {
+			if extent.File == "" || (strictSecurity.Load() && !vmLocalBackingName(extent.File)) || strings.ContainsAny(extent.File, `/\`) || extent.File == "." || extent.File == ".." {
 				return fmt.Errorf("the VMDK extent %q is not a file beside the descriptor", extent.File)
 			}
-			file, err := openDiskDependency(filepath.Join(folder, extent.File))
+			file, err := openDiskLink(filepath.Join(folder, extent.File))
 			if err != nil {
 				return fmt.Errorf("could not open the extent %s: %w", extent.File, err)
 			}

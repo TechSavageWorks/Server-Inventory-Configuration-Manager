@@ -7,6 +7,8 @@ param(
     [Parameter(Mandatory = $true)][string]$AgentFolder,
     [Parameter(Mandatory = $true)][string]$AgentExe,
     [string]$AppVersion = '',
+    [switch]$ReplaceKeys,
+    [switch]$RequireTargetKey,
     [switch]$InputFromStdin
 )
 
@@ -26,7 +28,8 @@ param(
 # scheduled task, credential delegation or encoded command is used, and no
 # TrustedHosts setting is changed. The staging folder is always removed.
 # An agent already installed at this version or newer is not reinstalled:
-# its own --agent-pair revokes prior keys, issues one new key and keeps its
+# its own --agent-pair gives it a new key for this console and keeps the
+# other consoles (-ReplaceKeys removes them: Stricter security, rule 372), its
 # port, certificate and jobs (2026-12-08, owner: "i'd like auto detection
 # of installed agents"; AGENTS rule 202). An older one is upgraded.
 # The account arrives as one JSON line on standard input {"user","password"},
@@ -35,8 +38,8 @@ param(
 # application reads and never logs.
 # Receiver mode (AGENTS rule 200) sends the same program the same way and
 # runs its --receiver-service-install, which installs the disk receiver
-# service on that computer. Its thumbprint, disk pairing code and distinct
-# service administrator key go back on the @@AGENT@@ line only.
+# service on that computer. Its thumbprint, pairing code and administration
+# key go back on the @@AGENT@@ line only.
 # Start mode (2026-12-16, James: "we need a fix so that's not needed
 # anymore", after a source agent stayed stopped until he reinstalled it)
 # runs the installed agent's own --agent-start, which starts its service
@@ -179,12 +182,12 @@ $install = {
 
 # Gives the installed agent a new key with its own --agent-pair.
 $pair = {
-    param([string]$Folder, [string]$Exe, [string]$Run)
+    param([string]$Folder, [string]$Exe, [string]$Run, [string[]]$Arguments)
     $ErrorActionPreference = 'Stop'
     $program = Join-Path (Join-Path $env:ProgramFiles $Folder) $Exe
     $out = Join-Path $Run 'pair-output.txt'
     $err = Join-Path $Run 'pair-errors.txt'
-    $process = Start-Process -FilePath $program -ArgumentList @('--agent-pair') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $process = Start-Process -FilePath $program -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
     $text = ''
     if (Test-Path -LiteralPath $out) { $text = [IO.File]::ReadAllText($out) }
     $errors = ''
@@ -357,10 +360,20 @@ try {
     # stops or restarts it, so a round it runs carries on (the console's
     # own key repair, AGENTS rule 209).
     if ($Mode -eq 'Pair' -and -not ($found -and $found.present -and $found.running)) { throw ('No running agent was found on ' + $Target + ' to pair again.') }
-    if ($Mode -eq 'Pair' -and -not (Test-InstalledIsCurrent ([string]$found.version) $AppVersion)) { throw 'Update the agent before replacing its keys. Older agents may keep the earlier keys.' }
+    # Agents before 3.6.45 always keep the other consoles' keys. 3.6.45 and
+    # 3.6.46 remove them when paired, unless a console is added instead.
+    if ($Mode -eq 'Pair' -and $ReplaceKeys -and -not (Test-InstalledIsCurrent ([string]$found.version) '3.6.45')) { throw ('Update the agent on ' + $Target + ' first: agent ' + [string]$found.version + ' cannot remove the other consoles, which Stricter security asks for.') }
+    $pairSteps = @(, @('--agent-pair'))
+    $agentRemovesKeys = (Test-InstalledIsCurrent ([string]$found.version) '3.6.45') -and -not (Test-InstalledIsCurrent ([string]$found.version) '3.6.47')
+    if ($ReplaceKeys -and -not $agentRemovesKeys) { $pairSteps = @(, @('--agent-pair', '--replace-keys')) }
+    elseif (-not $ReplaceKeys -and $agentRemovesKeys) { $pairSteps = @(@('--agent-add-console'), @('--agent-pair')) }
     if ($Mode -eq 'Pair' -or ($Mode -eq 'Install' -and $found -and $found.present -and $found.running -and (Test-InstalledIsCurrent ([string]$found.version) $AppVersion))) {
-        Write-Log ($Target + ': found the agent already installed (version ' + [string]$found.version + ', port ' + [int]$found.port + '); replacing its previous console keys without reinstalling.')
-        $result = Invoke-Command -Session $session -ScriptBlock $pair -ArgumentList @($AgentFolder, $AgentExe, $run) -ErrorAction Stop
+        Write-Log ($Target + ': found the agent already installed (version ' + [string]$found.version + ', port ' + [int]$found.port + '); pairing it with this console without reinstalling.')
+        $result = $null
+        foreach ($step in $pairSteps) {
+            $result = Invoke-Command -Session $session -ScriptBlock $pair -ArgumentList @($AgentFolder, $AgentExe, $run, [string[]]$step) -ErrorAction Stop
+            if ([int]$result.exit -eq 0) { break }
+        }
         if ([int]$result.exit -ne 0) {
             $why = ([string]$result.errors).Trim()
             if (-not $why) { $why = 'pairing ended with exit code ' + [int]$result.exit }
@@ -372,10 +385,12 @@ try {
             elseif ($row -match '^\s*Certificate thumbprint:\s*(\S+)\s*$') { $thumbprint = $Matches[1] }
             elseif ($row -match '^\s*Agent port:\s*(\d+)\s*$') { $agentPort = [int]$Matches[1] }
         }
-        if ([string]$result.text -notmatch '(?m)^Replaced all previous keys\.') { throw 'The agent did not confirm key replacement. Update it before pairing again.' }
+        $replaced = [string]$result.text -match '(?m)^Replaced all previous keys\.'
+        if ($ReplaceKeys -and -not $replaced) { throw 'The agent did not confirm that the other consoles were removed. Update it, then pair again.' }
         $result = $null
         if (-not $agentKey -or -not $thumbprint) { throw 'The agent was paired but did not report its key and certificate thumbprint.' }
-        Write-Log ($Target + ': all previous keys were replaced. For a second console, use --agent-add-console on the source server.')
+        if ($replaced) { Write-Log ($Target + ': the agent has a new key for this console. Pair the other consoles again.') }
+        else { Write-Log ($Target + ': the agent has a new key for this console. The other consoles keep theirs.') }
         Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $agentPort; paired = $true; version = [string]$found.version }))
         $agentKey = $null
         exit 0
@@ -412,8 +427,10 @@ try {
 
     Write-Log ($Target + ': checking the copy and running the agent''s setup on the server.')
     $arguments = @('--agent-install', '--port', [string]$Port)
+    if ($ReplaceKeys) { $arguments += '--replace-keys' }
     if ($Mode -eq 'Receiver') {
         $arguments = @('--receiver-service-install', '--issue-target-key', '--port', [string]$Port)
+        if ($RequireTargetKey) { $arguments += '--require-target-key' }
         # Start-Process joins its arguments with spaces, so a folder with a
         # space is quoted (the folder check above refuses quote characters).
         if ($ReceiverFolder) { $arguments += @('--folder', ('"' + $ReceiverFolder + '"')) }
@@ -437,7 +454,7 @@ try {
             elseif ($row -match '^\s*Address:\s*(\S+)\s*$') { $reply.addresses += $Matches[1] }
         }
         $text = $null
-        if (-not $reply.targetKey) { throw 'The Target Service did not return a separate administration key. Update the service and try again.' }
+        if ($RequireTargetKey -and -not $reply.targetKey) { throw 'The Target Service did not return its administration key. Try again.' }
         if (-not $reply.thumbprint -or -not $reply.code) { throw 'The receiver started but did not report its certificate and pairing code.' }
         Write-Log ($Target + ': the receiver service is installed and running.')
         Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject $reply))

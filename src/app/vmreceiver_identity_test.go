@@ -50,6 +50,10 @@ func TestReceiverMigrationSeparatesDiskAndAdministration(t *testing.T) {
 	if err != nil || reloaded.targetKey != upgraded.targetKey {
 		t.Fatal("administration key not persisted", err)
 	}
+	if _, err := newReplTargetClient("127.0.0.1:1234", disk.Thumbprint, disk.Code); err != nil {
+		t.Fatal("a pairing from before the key was refused", err)
+	}
+	useStrictSecurity(t)
 	if _, err := newReplTargetClient("127.0.0.1:1234", disk.Thumbprint, disk.Code); err == nil {
 		t.Fatal("target client accepted a disk credential")
 	}

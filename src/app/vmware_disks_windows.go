@@ -337,7 +337,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	config := vmReceiverConfig{Folder: folder, Pairing: true, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(folder)
 		return free
-	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }, TargetHandler: newTargetServiceHandler(a, nil)}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }, RequireTargetKey: strictSecurity.Load(), TargetHandler: newTargetServiceHandler(a, nil)}
 	if discoverable {
 		config.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
@@ -437,7 +437,7 @@ func (a *application) localTargetServiceClient() (*replTargetClient, bool) {
 	if err != nil {
 		return nil, false
 	}
-	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, id.targetKey)
+	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, targetCredential(id.targetKey, id.Code))
 	if err != nil {
 		return nil, false
 	}
@@ -897,7 +897,7 @@ func (a *application) vmReceiverServiceFilesLocked() (vmReceiverServiceConfig, *
 	if r.Folder() == "" {
 		return vmReceiverServiceConfig{}, nil, nil, errors.New("the receiver writes no folder")
 	}
-	config := vmReceiverServiceConfig{Folder: r.Folder(), Port: a.vmReceive.port, Firewall: a.vmReceive.firewall, Discoverable: r.discovery != nil}
+	config := vmReceiverServiceConfig{Folder: r.Folder(), Port: a.vmReceive.port, Firewall: a.vmReceive.firewall, Discoverable: r.discovery != nil, RequireTargetKey: strictSecurity.Load()}
 	holds := []vmReceiverServiceHold{}
 	if list, err := a.replFailoverStore().Load(); err == nil {
 		for _, f := range list {

@@ -72,10 +72,10 @@ const cliUsage = `Server Inventory and Migration Manager command line
 
   Server-Inventory-Configuration-Manager.exe --cli <command> [options]
 
-Run the CLI as administrator in the same Windows session as the open
-application. Commands use the same
-checks as the window and print one JSON object. Only recovery-measure
-runs offline.
+Keep the application open for this Windows user, and run its own file.
+With Stricter security on in Settings, use an administrator prompt in
+the same Windows session. Commands use the same checks as the window
+and print one JSON object. Only recovery-measure runs offline.
 
 Commands
   status   [--plan NAME]                         plans, their VMs and states
