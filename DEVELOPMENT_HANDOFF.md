@@ -1,3 +1,7 @@
+## Update size limit 128 MiB · 3.6.44 being prepared (2026-12-22)
+
+- **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+
 ## Reconnect, new job and Disk details fixes · 3.6.43 published (2026-12-22)
 
 - **3.6.43** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.43)): a paused files-only job lists its Windows drive again, a new replication job never shows another job's old server, and Disk details opens as a side drawer (rule 370, #1258). Batch #1259, publish #1260. Tag `v3.6.43` on `24532a47`, Publish Release run 50975892351, published 05:01 UTC. EXE SHA-256 `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877`.
