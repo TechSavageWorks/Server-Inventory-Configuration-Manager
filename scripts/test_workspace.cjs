@@ -13818,6 +13818,38 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(!/iDRAC|iLO/.test(await p.locator('#lmSteps').textContent()));
   await p.locator('#lmClose').click();assert.deepEqual(f.errors.filter(e=>!/status of 400/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Live rollback: a slow or failed check keeps the tick and the choice, a real change says that it cleared them, and Turn on shows only when the app can do it',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const off={answering:false,moved:false,computer:'',jobState:'',powerReady:true,powerWay:'none',review:'offline',error:'dial tcp: i/o timeout'},old={answering:true,version:'3.6.50',computer:'OLDSRV',moved:false,jobState:'cut-over',review:'old',error:'',powerReady:false};
+  const state={...off},calls=[];let done=0,slow=0;
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{
+    const body=r.request().postDataJSON(),answer={...state};calls.push(body);if(slow&&body.action==='state'){await new Promise(go=>setTimeout(go,slow));}
+    if(body.action==='state'){done++;}await r.fulfill({json:{ok:true,state:answer}});
+  });
+  await goTool(f,'replicate');const p=f.page,$=id=>p.locator('#'+id);
+  const checked=async n=>{const from=done;for(let i=0;i<180&&done<from+n;i++){await p.waitForTimeout(500);}await p.waitForTimeout(200);};
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  // The app has no way to turn this one on: say where, and offer no button.
+  assert(await $('lmPower').isHidden());assert.match(await $('lmSteps').textContent(),/as expected until the original server is on.*Hyper-V Manager.*Check now/s);
+  assert(!/i\/o timeout/.test(await $('lmStatus').textContent()));await p.screenshot({path:out+'/rollback-turn-on-by-hand.png'});
+  await p.locator('#lmBmcBox summary').click();await $('lmBmc').fill('192.0.2.9');assert(await $('lmPower').isVisible());await $('lmBmc').fill('');assert(await $('lmPower').isHidden());await foldsClose(f);
+  await $('lmWrites').selectOption('saved');await $('lmIsolated').check();
+  // The original server answers now: a real change clears both, and says so.
+  Object.assign(state,old);await $('lmCheck').click();await p.waitForSelector('#lmCheck:enabled');
+  assert(!await $('lmIsolated').isChecked());assert.match(await $('lmStatus').textContent(),/state changed, so answer the questions above again/);
+  await $('lmWrites').selectOption('saved');await $('lmIsolated').check();assert(await $('lmRollback').isEnabled());
+  // A slow check that then finds no answer changes nothing.
+  slow=4000;Object.assign(state,{jobState:'',review:'unread',error:'Could not verify the source job'});await checked(1);
+  assert(await $('lmIsolated').isChecked());assert.equal(await $('lmWrites').inputValue(),'saved');assert(await $('lmRollback').isEnabled());assert.match(await $('lmStatus').textContent(),/last check got no answer/);
+  Object.assign(state,old);await checked(1);assert(await $('lmIsolated').isChecked());assert.equal(await $('lmWrites').inputValue(),'saved');
+  // Two in a row are a change.
+  Object.assign(state,off);await checked(3);assert(!await $('lmIsolated').isChecked());assert(await $('lmRollback').isHidden());assert.match(await $('lmStatus').textContent(),/state changed/);
+  assert(calls.every(c=>c.action==='state'));await $('lmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
    agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],

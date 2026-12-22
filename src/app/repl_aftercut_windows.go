@@ -504,9 +504,9 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		a.replFail(response, http.StatusBadRequest, err.Error())
 		return
 	}
-	// Rule 378: reading the state gives up soon when the server is away, and
-	// a rollback goes on to its end even when the window is gone.
-	parent, limit := request.Context(), 15*time.Second
+	// Rule 378: one check of the state runs at a time in the window, and it
+	// may be slow. A rollback goes on to its end even when the window is gone.
+	parent, limit := request.Context(), 45*time.Second
 	if input.Action != "state" {
 		if !a.beginCriticalOperation() {
 			a.replFail(response, http.StatusConflict, "An update is being installed. Try again after it finishes.")
@@ -528,6 +528,7 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 				for _, job := range row.Live.Jobs {
 					if job.Spec.ID == input.Job && job.Status.State == replStateCutDone && !job.Status.CutoverAt.IsZero() {
 						st.PowerReady, st.CutoverAt = true, job.Status.CutoverAt
+						st.PowerWay = a.lmPowerWay(console, record.ID, record.Name)
 					}
 				}
 			}
@@ -734,6 +735,24 @@ type lmPowerInput struct {
 	NoNetwork bool `json:"noNetwork,omitempty"`
 }
 
+// lmPowerWay says how lmPowerOn could turn the old server on without an
+// iDRAC or iLO, so the window offers the button only when it can do
+// something.
+func (a *application) lmPowerWay(console *replConsole, agent, computer string) string {
+	a.mu.Lock()
+	inventories := a.vmware.inventories()
+	a.mu.Unlock()
+	if vm, _, err := lmPickSourceVM(inventories, computer); err != nil {
+		return "none"
+	} else if vm != nil {
+		return "vm"
+	}
+	if p, ok := lmLoadPower(console.path)[agent]; ok && len(p.MACs) > 0 {
+		return "wake"
+	}
+	return "none"
+}
+
 // lmPowerOn turns the old server on from this console (rule 259), the
 // first way that applies: its VM on a host or platform open in Discovery,
 // its iDRAC or iLO when the person typed one (the account is used once and
@@ -805,7 +824,7 @@ func (a *application) lmPowerOn(ctx context.Context, console *replConsole, agent
 			return "Sent Wake-on-LAN to " + strings.Join(p.MACs, ", ") + " (recorded " + uiWhen(p.At) + "). It works when the server's adapter and firmware allow waking and this computer is on its network.", nil, nil
 		}
 	}
-	return "", nil, errors.New("the app found no way to turn this server on: no VM of that name on a host open in Discovery, no iDRAC or iLO typed, and no network adapter address recorded for Wake-on-LAN. Turn it on yourself, or type its iDRAC or iLO")
+	return "", nil, errors.New("the app found no way to turn this server on: no VM of that name on a host open in Discovery, no iDRAC or iLO typed, and no network adapter address recorded for Wake-on-LAN. Turn a VM on where it runs, and a physical server at its power button or with its iDRAC or iLO")
 }
 
 // lmWakeTargets: the general broadcast and each recorded address's /24

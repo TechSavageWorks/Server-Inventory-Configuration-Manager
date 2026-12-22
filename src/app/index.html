@@ -34128,17 +34128,27 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(who!==lm||!byId('lmDialog').open){return;}
       var next=lm.next;lm.next='';
       // Rule 371: adapters that would not reconnect change nothing on the server, so the checks stand.
-      lm.busy=false;lm.quiet=false;lm.asked=false;lm.err=err||'';lm.st=(!err&&data&&data.state)||(action==='power'&&err&&data&&data.noNetwork?who.st:null);
-      if(lm.st){lm.at=new Date();}
+      lm.busy=false;lm.quiet=false;lm.asked=false;lm.err=err||'';
+      // One check of the original server without an answer (a slow or dead
+      // address) is no change: what is known stays, and so do the ticks. A
+      // refused step changes nothing here either.
+      var was=who.st,now=(!err&&data&&data.state)||null;
+      lm.held=action==='state'&&!lm.missed&&(!now||!!now.error)&&!!was&&!!was.review&&was.answering&&!was.moved&&!was.otherMove&&!was.error;
+      if(action==='state'){lm.missed=lm.held||lm.missed&&(!now||!!now.error);}
+      if(lm.held){lm.err='';}
+      lm.st=lm.held||action!=='state'&&err?was:now;
+      if(now){lm.at=new Date();}
       // What a step answered stays until the next press, or until the check
       // finds another state; the quiet check never wipes it.
       if(action!=='state'&&err){lm.stepErr=err;lm.stepReview=review;}
       else if(lm.st&&lm.stepErr&&lm.st.review!==lm.stepReview){lm.stepErr='';}
       if(!lm.st||review&&lm.st.review!==review){
+        var had=byId('lmIsolated').checked,wrote=byId('lmWrites').value;
         byId('lmOld').checked=false;byId('lmIsolated').checked=false;lmForgetController();
         // The answer about new data holds once the replacement was switched
         // back from here: nothing writes on it any more.
         if(action==='state'&&review&&!(lm.sent&&!(lm.st&&lm.st.moved))){byId('lmWrites').value='';}
+        if(action==='state'&&(had||wrote&&!byId('lmWrites').value)){lm.cleared=true;}
       }
       if(action==='power'){
         lmForgetController();lm.cert=(err&&data&&data.certificate)||null;
@@ -34161,29 +34171,29 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var box=byId('lmSteps'),st=lm.st,stat=byId('lmStatus');box.textContent='';
     var verified=!!(st&&st.review&&!st.otherMove&&lm.computer),answered=!!(verified&&st.answering&&st.computer&&!st.error);
     var moved=!!(answered&&st.moved),old=!!(answered&&!st.moved),cut=!!(answered&&st.jobState==='cut-over');
-    var off=!!(verified&&!st.answering),paused=!!(old&&st.jobState==='paused'),missing=busy?'Checking…':'Check again';
+    var off=!!(verified&&!st.answering),bmc=!!byId('lmBmc').value.trim(),canPower=off&&st.powerReady&&(st.powerWay!=='none'||bmc),paused=!!(old&&st.jobState==='paused'),missing=busy?'Checking…':'Check again';
     // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
     var retell=!!(paused&&st.cutoverAt&&!st.restoring);
     var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
-    rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers. It may be restarting.':missing,moved?'check':old?'ok':'auto');
-    rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(st.powerReady?'Verify isolation, then choose Turn on original server':'Turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button'):missing,old?'ok':'check');
+    rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
+    rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(!canPower?'Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.':st.powerWay==='wake'&&!bmc?'Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.':'Verify isolation, then choose Turn on original server'):missing,old?'ok':'check');
     rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
     byId('lmIsolationBox').classList.toggle('hidden',!st||moved);byId('lmIsolated').disabled=busy||moved;
     byId('lmWrites').disabled=busy;byId('lmOld').disabled=busy;
-    byId('lmPower').classList.toggle('hidden',!off||!st.powerReady);
+    byId('lmPower').classList.toggle('hidden',!canPower);
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
     byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
-    byId('lmPower').disabled=!canAct||!off||!st.powerReady||!isolated||lm.sent==='power';
+    byId('lmPower').disabled=!canAct||!canPower||!isolated||lm.sent==='power';
     byId('lmPowerOffline').classList.toggle('hidden',!lm.offline||!off);byId('lmPowerOffline').disabled=!canAct||!off||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
     byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy||!!lm.asked;
-    var issue=lm.err||lm.stepErr||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&st.error)||'';
+    var issue=lm.err||lm.stepErr||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&!off&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
-    stat.textContent=busy||lm.asked?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
+    stat.textContent=busy||lm.asked?'Checking the server and job…':issue||(lm.cleared?'The server\u2019s state changed, so answer the questions above again.':'')||(lm.held?'The last check got no answer. It is asked again every 15 seconds.':'')||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
   }
   function lmNewAgent(v){var a=String(v).replace(/^v/,'').split('.').map(Number),b=[3,5,84];for(var i=0;i<3;i++){if((a[i]||0)!==b[i]){return (a[i]||0)>b[i];}}return true;}
   byId('lmClose').addEventListener('click',function(){lmReset();actShow(byId('lmDialog'),false);});
@@ -34192,8 +34202,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     lm.stepErr='';if(!lm.st){lmCall('state');return;}
     if(!lm.busy){lmCall('state',true);}lm.asked=lm.busy;lmDraw();
   });
-  ['lmOld','lmIsolated','lmWrites'].forEach(function(id){byId(id).addEventListener('change',lmDraw);});
-  byId('lmBmc').addEventListener('input',lmForgetController);
+  ['lmOld','lmIsolated','lmWrites'].forEach(function(id){byId(id).addEventListener('change',function(){lm.cleared=false;lmDraw();});});
+  byId('lmBmc').addEventListener('input',function(){lmForgetController();lmDraw();});
   function lmConfirm(id,action,title,detail,button){
     byId(id).addEventListener('click',function(){
       var who=lm,review=lm.st&&lm.st.review;
