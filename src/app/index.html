@@ -24790,6 +24790,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var src=trimText(pl.source||'');if(!src||![a.name,a.address&&String(a.address).split(':')[0],a.live&&a.live.computer].some(function(n){return n&&ffSameServer(src,n);})){return false;}
     var jobs=vmArr(a.live&&a.live.jobs);return pl.job===jobId||jobs.length===1;
   }
+  // The page reads a target's drive plan when it needs it, and the target's
+  // state brings one too: whether the one that came with the state is newer.
+  function vsPlanNewer(a,b){return (Date.parse(rpTime((a||{}).updated))||0)>(Date.parse(rpTime((b||{}).updated))||0);}
   function rpLivePlanFor(agentId,jobId){
     if(!agentId||!jobId){return null;}
     var j=rpJob(agentId,jobId),t=j?rpTargetForJob(agentId,j):null;
@@ -24798,7 +24801,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(!rPl||!rpPlanMatchesJob(rPl,agentId,jobId)){rPl=null;}
       if(!lPl||!rpPlanMatchesJob(lPl,agentId,jobId)){lPl=null;}
       // One is read from the target when needed, the other comes with its state: the newer one counts.
-      return rPl&&lPl?((Date.parse(rpTime(lPl.updated))||0)>(Date.parse(rpTime(rPl.updated))||0)?lPl:rPl):rPl||lPl;
+      return rPl&&lPl?(vsPlanNewer(lPl,rPl)?lPl:rPl):rPl||lPl;
     }
     var targets=rpTargets();
     for(var i=0;i<targets.length;i++){
@@ -24847,7 +24850,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(info&&info.volSyncPlan&&x.live.reachable&&!x.live.needsKey){add(info.volSyncPlan,!!info.volSyncHasCreds);}
     });
     if(!t&&vs&&!vs.target&&vs.state&&vs.state.plan){add(vs.state.plan,vs.state.hasPassword!==false);}
-    var one=seen[0];if(!one||one.held||!one.plan.user||!vmArr(one.plan.pairs).some(function(p){return p.dest;})){return '';}
+    var one=seen.reduce(function(best,x){return best&&!vsPlanNewer(x.plan,best.plan)?best:x;},null);if(!one||one.held||!one.plan.user||!vmArr(one.plan.pairs).some(function(p){return p.dest;})){return '';}
     return one.plan.user;
   }
   function rpLiveCutoverFor(agentId,jobId){

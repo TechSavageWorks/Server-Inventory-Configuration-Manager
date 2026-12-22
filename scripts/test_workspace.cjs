@@ -12896,6 +12896,27 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(held>0,'the read after it hangs');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A drive that copied again after its password was typed is not shown as failed, and nothing asks for the password again',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,recoveryPoint:iso(6e4),disks:[]}};
+  const other={spec:{id:'jobB',name:'ELM',filesOnly:false,receiver:{address:'pine.lab.example:44380',thumbprint:'E'.repeat(64)},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,recoveryPoint:iso(6e4),disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',user:'OAK\\Administrator',every:15,updated:iso(12e4),systemMethod:'vhdx',systemSet:true,pairs:[{letter:'D',dest:'X:\\',state:'failed',error:'could not connect to OAK: The network path was not found.',lastPass:iso(9e5),lastOk:iso(9e5)}]};
+  const info={computer:'BIRCH',capabilities:['volsync','start-copies'],volSyncPlan:plan,volSyncHasCreds:false};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}},{id:'ag2',name:'ELM',address:'elm.lab.example:44390',os:'Windows',live:{reachable:true,computer:'ELM',platform:'Windows Server 2022',jobs:[other],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}},{id:'tg2',name:'PINE',address:'pine.lab.example:44380',thumbprint:'E'.repeat(64),live:{reachable:true,info:{computer:'PINE',capabilities:['volsync','start-copies']}}}],
+   summary:{agents:2,unreachable:0,jobs:2,healthy:0,behind:0,failing:1,paused:0,cutOver:0,alerts:0}});
+  let served={ok:true,running:false,error:'',hasPassword:false,plan};
+  await p.route('**/api/repl/volsync*',r=>{if(r.request().method()!=='GET'){return r.fallback();}if(!r.request().url().includes('tg1')){return r.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"running":false,"error":"","hasPassword":false}'});}return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(served)});});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await p.waitForFunction(()=>document.querySelector('#rpRows [data-rp-pass]')&&/Drive copy failed/.test(document.querySelector('#rpRows').textContent)&&!document.querySelector('#rpLivePass').classList.contains('hidden'),null,{timeout:15000});
+  // Another job is picked, so the page no longer reads this target's drives itself: only the target's state brings news.
+  await p.locator('#rpAgents tr[data-rp-row="ag2|jobB"] td:first-child').click();await p.waitForTimeout(1500);
+  const done=JSON.parse(JSON.stringify(plan));done.updated=iso(0);Object.assign(done.pairs[0],{state:'done',error:'',lastPass:iso(0),lastOk:iso(0)});
+  served={ok:true,running:false,error:'',hasPassword:true,plan:done};Object.assign(info,{volSyncPlan:done,volSyncHasCreds:true});
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-pass]')&&!/Drive copy failed/.test(document.querySelector('#rpRows').textContent),null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Job verification records the isolated test and retains its failed result',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:2,disks:[]}};
