@@ -12957,6 +12957,41 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(held>0,'the read after it hangs');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A rollback its target was not told of stays finishable from the row and the details, and the window says how to turn the replacement on again (rule 398)',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString(),cutAt=iso(89e6);
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'paused',rounds:9,recoveryPoint:iso(9e7),cutoverDone:cutAt,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'vhdx',systemSet:true,pairs:[{letter:'C',system:true,state:'waiting'},{letter:'D',dest:'X:\\',state:'done',finalOk:true,lastFinal:true}]};
+  const info={computer:'BIRCH',capabilities:['volsync','start-copies'],volSyncPlan:plan,liveCut:{agent:'ag1',job:'jobA',done:true,started:iso(9e7),finished:iso(889e5),steps:[{id:'cutover',title:'Stop services',state:'done'},{id:'drives',title:'Final copy',state:'done'}]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:1,cutOver:0,alerts:0}});
+  f.volsync.plan=plan;f.volsync.cutover=info.liveCut;
+  const calls=[],state={answering:true,version:'3.6.51',computer:'OAK',moved:false,jobState:'paused',cutoverAt:cutAt,review:'untold'};
+  await p.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){info.liveCut.rolledBack=iso(1000);Object.assign(job.status,{state:'idle',message:''});plan.pairs[1].finalOk=plan.pairs[1].lastFinal=false;}await r.fulfill({json:{ok:true,state}});});
+  await goTool(f,'replicate');const b=p.locator('#rpRows [data-rp-lm="ag1|jobA"]');await b.waitFor({timeout:15000});
+  assert.match(await b.textContent(),/Finish the rollback/);assert.equal(await p.locator('#rpRows [data-rp-untold]').textContent(),'Rollback not finished');
+  assert.equal(await p.locator('#rpRows [data-rp-goto-cutover]').count(),0,'no Cut over that cannot work');
+  for(const [width,height] of [[1366,768],[1024,768]]){
+   await p.setViewportSize({width,height});await p.waitForTimeout(300);
+   const parts=await p.evaluate(()=>{const c=document.querySelector('#rpRows [data-rp-untold]').closest('td').getBoundingClientRect();return ['[data-rp-untold]','[data-rp-lm]'].map(q=>{const n=document.querySelector('#rpRows '+q),r=n.getBoundingClientRect();return r.width>0&&r.left>=c.left-1&&r.right<=c.right+1&&n.scrollWidth<=n.clientWidth+1;});});
+   assert.deepEqual(parts,[true,true],'cut off at '+width);
+  }
+  // Resumed meanwhile: the target holds the copy until it is told, whatever its own record says.
+  Object.assign(job.status,{state:'held',message:'Paused: the target was prepared to start from this copy as the moved server, so it keeps the copy as it is.'});state.jobState='held';info.liveCut.done=false;
+  await p.waitForTimeout(6000);assert(await b.isVisible(),'held');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();await viaTask(f,'[data-rp-lm="ag1|jobA"]');
+  await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  assert.match(await p.locator('#lmStartWarn').textContent(),/starts as the moved server again.*disconnect its network.*own Windows/s);assert(await p.locator('#lmStartWarn').isVisible());
+  await p.locator('#lmWrites').selectOption('none');await p.locator('#lmIsolated').check();await p.screenshot({path:out+'/rollback-not-finished.png'});
+  await p.locator('#lmRollback').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-untold]'),null,{timeout:20000});
+  assert.equal(calls.filter(c=>c.action==='rollback').length,1);
+  // While the replacement still runs as the moved server, step 1 is the way and nothing warns.
+  Object.assign(state,{moved:true,jobState:'cut-over',review:'moved'});await p.locator('#lmCheck').click();await p.waitForFunction(()=>document.querySelector('#lmStartWarn').classList.contains('hidden'),null,{timeout:10000});
+  await p.locator('#lmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('A drive that copied again after its password was typed is not shown as failed, and nothing asks for the password again',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,recoveryPoint:iso(6e4),disks:[]}};

@@ -155,10 +155,10 @@ func (a *application) vsPassPair(p vsPair) vsPair {
 // entry and its hold on the copy, so the copied disk never replicates
 // again. It returns what happened, in plain words ("" when no paired target
 // holds this job).
-func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, job string) string {
+func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, job string) (note string, untold bool) {
 	targets := a.replTargets()
 	if targets == nil || console == nil || job == "" {
-		return ""
+		return "", false
 	}
 	var spec *replJobSpec
 	if rows, _ := console.Rows(); rows != nil {
@@ -188,14 +188,14 @@ func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, 
 		}
 	}
 	if !found {
-		return ""
+		return "", false
 	}
 	if info := target.Live.Info; info != nil && !lmHasCapability(info.Capabilities, "rollback-release") {
-		return "The target " + target.Name + " runs an older version and still holds the copy. Update its Target Service, then choose Roll back again."
+		return "The target " + target.Name + " runs an older version and still holds the copy. Update its Target Service, then choose Roll back again.", false
 	}
 	client, err := targets.Client(target.ID)
 	if err != nil {
-		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). Choose Roll back again."
+		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). " + lmUntoldSay, true
 	}
 	body, _ := json.Marshal(map[string]string{"job": job})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -210,13 +210,53 @@ func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, 
 		err = errors.New(firstNonEmpty(answer.Error, fmt.Sprintf("HTTP %d", status)))
 	}
 	if err != nil {
-		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). Choose Roll back again."
+		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). " + lmUntoldSay, true
 	}
 	go targets.RefreshOne(context.Background(), target.ID)
 	if answer.Note == "" {
-		return ""
+		return "", false
 	}
-	return "On " + target.Name + ": " + answer.Note
+	return "On " + target.Name + ": " + answer.Note, false
+}
+
+const lmUntoldSay = "It is told by itself when it answers, as long as this application stays open. Until then the job shows Finish the rollback."
+
+// lmTellLater tells a target that did not answer during a rollback as soon
+// as it does (rule 398). Until it knows, it holds the copy and its record
+// says that the cutover finished.
+func (a *application) lmTellLater(console *replConsole, agentID, agent, job string, at time.Time) {
+	if at.IsZero() {
+		return
+	}
+	if _, waiting := a.lmTelling.LoadOrStore(job, true); waiting {
+		return
+	}
+	go func() {
+		defer a.lmTelling.Delete(job)
+		for end := time.Now().Add(24 * time.Hour); time.Now().Before(end); {
+			time.Sleep(30 * time.Second)
+			client, err := console.Client(agentID)
+			if err != nil {
+				return // no longer in the list
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			st := lmReadState(ctx, client, job)
+			cancel()
+			tell, stop := lmTellNow(st, at)
+			if stop {
+				return
+			}
+			if !tell {
+				continue
+			}
+			note, untold := a.lmCleanRemoteTarget(console, agentID, agent, job)
+			if untold {
+				continue
+			}
+			a.replLog("The target of " + job + " was told about the rollback now that it answers. " + note)
+			return
+		}
+	}()
 }
 
 func lmHasCapability(caps []string, want string) bool {

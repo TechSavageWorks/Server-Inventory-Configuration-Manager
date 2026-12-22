@@ -576,3 +576,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [395](rules/391-400.md#rule-395) | The drive copies never send a missing or refused password |
 | [396](rules/391-400.md#rule-396) | A cutover sends and compares what is missing before anything stops |
 | [397](rules/391-400.md#rule-397) | After a rollback, files the moved server may have changed are copied again |
+| [398](rules/391-400.md#rule-398) | A rollback stays finishable until the target knows of it |

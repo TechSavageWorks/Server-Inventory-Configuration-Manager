@@ -10478,6 +10478,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               <label class="vm-check" id="lmIsolationBox"><input type="checkbox" id="lmIsolated"> I checked at the console that the replacement is off or isolated from clients and the original server.</label>
             </div>
             <div id="lmSteps" aria-live="polite"></div>
+            <div class="restore-alert danger hidden" id="lmStartWarn"></div>
             <details class="hidden" id="lmBmcBox"><summary>Only for a physical server: its iDRAC or iLO</summary><div class="migrate-help">A VM needs nothing here: Turn on original server starts it when its host is open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover.</div>
               <div class="lm-bmc"><label class="vm-field">iDRAC or iLO address<input id="lmBmc" type="text" autocomplete="off" spellcheck="false"></label><label class="vm-field">User name<input id="lmBmcUser" type="text" autocomplete="off" spellcheck="false"></label><label class="vm-field">Password<input id="lmBmcPass" type="password" autocomplete="off"></label></div>
               <label class="vm-check hidden" id="lmCertBox"><input type="checkbox" id="lmCert"> <span id="lmCertText"></span></label></details>
@@ -24825,6 +24826,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var pl=rpLivePlanFor(agentId,j.spec.id);if(!pl||pl.native){return null;}
     return vmArr(pl.pairs).some(function(p){return p.dest&&p.state!=='running'&&(p.finalOk||p.lastFinal&&!Number(pl.every));})?pl:null;
   }
+  // The old server was rolled back, but its target was off or away then and
+  // still says that the cutover finished: it holds the copy until it is told
+  // (rule 398).
+  function rpRollbackUntold(agentId,j){
+    var st=(j&&j.status)||{};if(['paused','idle','syncing','error','held'].indexOf(st.state)<0||!rpTime(st.cutoverDone)||st.restoringServices){return false;}
+    if(st.state==='held'&&/as the moved server/.test(st.message||'')){return true;}
+    var cv=rpLiveCutoverFor(agentId,j.spec.id);return !!(cv&&!cv.running&&lcDone(cv));
+  }
+  function rpUntoldButton(key,row){var b=rpButton('Finish the rollback\u2026','data-rp-lm',key,row);b.title='The target was not told about the rollback, so it still holds the copy. Turn it on in its own Windows, then finish the rollback here.';return b;}
   function rpEndedWhy(j){return 'The drives of '+j.spec.name+' had their last copy, so nothing copies them now. Cut over also copies them again.';}
   // The Target Service that holds this job's drives when it is too old to start their copies again, or null.
   function rpCopiesOldTarget(agentId,j){
@@ -25500,10 +25510,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           svc.title=a.address+(live.platform?', '+live.platform:'')+(rpSeenVer(a)?', agent '+rpSeenVer(a):'')+(stale?', last known state':'');svc.appendChild(c);tr.appendChild(svc);
           var stateCell=el('td','dp-state');var cell=el('div','dp-cell');cell.appendChild(rpJobTrack(j,stale));stateCell.appendChild(cell);tr.appendChild(stateCell);
           var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
-          var ended=rpCopiesEnded(a.id,j);if(ended){var eh=el('span','dp-hint warn','Drive copies stopped');eh.setAttribute('data-rp-ended',key);eh.title=rpEndedWhy(j);cell.appendChild(eh);var eOld=rpCopiesOldTarget(a.id,j),eb=rpButton(eOld?'Update target':'Start drive copies','data-rp-startcopies',key);if(eOld){eb.title='The Target Service on '+(eOld.name||eOld.address)+' needs updating before it can start drive copies again.';}eb.classList.add('dp-fix');cell.appendChild(eb);}
-          var needPass=ended?'':rpPasswordNeeded(a.id,j);if(needPass){var ph=el('span','dp-hint warn','Password needed');ph.setAttribute('data-rp-pass',key);ph.title='The drive copies need the password of '+needPass+' again. Open the job and type it.';cell.appendChild(ph);}
-          var old=ended||needPass?null:rpTargetOlder(a.id,j);if(old){var ob=rpButton('Update target','data-rp-target-update',old.id);ob.classList.add('dp-fix');rpTargetUpdateFace(ob,old);cell.appendChild(ob);}
-          if(ended||needPass||old){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
+          var untold=rpRollbackUntold(a.id,j);if(untold){var uh=el('span','dp-hint warn','Rollback not finished');uh.setAttribute('data-rp-untold',key);cell.appendChild(uh);var ub=rpUntoldButton(key);ub.classList.add('dp-fix');cell.appendChild(ub);}
+          var ended=untold?null:rpCopiesEnded(a.id,j);if(ended){var eh=el('span','dp-hint warn','Drive copies stopped');eh.setAttribute('data-rp-ended',key);eh.title=rpEndedWhy(j);cell.appendChild(eh);var eOld=rpCopiesOldTarget(a.id,j),eb=rpButton(eOld?'Update target':'Start drive copies','data-rp-startcopies',key);if(eOld){eb.title='The Target Service on '+(eOld.name||eOld.address)+' needs updating before it can start drive copies again.';}eb.classList.add('dp-fix');cell.appendChild(eb);}
+          var needPass=ended||untold?'':rpPasswordNeeded(a.id,j);if(needPass){var ph=el('span','dp-hint warn','Password needed');ph.setAttribute('data-rp-pass',key);ph.title='The drive copies need the password of '+needPass+' again. Open the job and type it.';cell.appendChild(ph);}
+          var old=ended||needPass||untold?null:rpTargetOlder(a.id,j);if(old){var ob=rpButton('Update target','data-rp-target-update',old.id);ob.classList.add('dp-fix');rpTargetUpdateFace(ob,old);cell.appendChild(ob);}
+          if(ended||needPass||old||untold){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
           tr.appendChild(rpProgressCell(j,true,a.id));
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
@@ -25516,7 +25527,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(rpCutAt(j)?'Cutover '+rpWhen(rpCutAt(j)):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon'))))));
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
-          else if(!stale&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
+          else if(!stale&&!untold&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
           open.appendChild(oc);tr.appendChild(open);
           tr.setAttribute('data-rp-row',key);tr.setAttribute('data-dp-id',key);tbody.appendChild(tr);
         });
@@ -25634,10 +25645,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var tgtForTitle=rpTargetForJob(p[0],j),headDest=tgtForTitle?(' \u2192 '+(tgtForTitle.name||tgtForTitle.address)):'';
     var paneTitle=j.spec.name+(String(j.spec.name).toLowerCase()===String(ag.name||ag.address).toLowerCase()?'':' on '+(ag.name||ag.address))+headDest;
     if(d.foot&&!d.foot.classList.contains('hidden')){d.foot.classList.add('hidden');dpApply(d);}
-    dpShow(d,paneTitle,jchip,'job:'+want+'|'+rpStateText(j)+'|'+JSON.stringify([ag.address,alive.reachable,alive.platform,rpSeenVer(ag),alive.error||'',headDest,rpArm]),function(f){
+    dpShow(d,paneTitle,jchip,'job:'+want+'|'+rpStateText(j)+'|'+JSON.stringify([ag.address,alive.reachable,alive.platform,rpSeenVer(ag),alive.error||'',headDest,rpArm,rpRollbackUntold(p[0],j)]),function(f){
       f.appendChild(det);
       if(rpSeeded(j)&&!rpIsFilesOnly(j)&&alive.reachable&&j.status&&j.status.state!=='cut-over'&&j.status.state!=='cutting-over'){var tr0=el('div','dp-actions');tr0.appendChild(rpButton('Test failover','data-rp-test',want));f.insertBefore(tr0,det);}
       if(j.status&&j.status.state==='cut-over'&&!rbFor(j.spec.name)){var tr1=el('div','dp-actions'),lb=rpButton('Roll back the move\u2026','data-rp-lm',want);lb.classList.add('danger-button');lb.title='Switch the moved server back and bring the old server\'s services back';tr1.appendChild(lb);var fb=rpButton(j.status.moveFinish&&j.status.moveFinish.result==='pass'?'Move finished':'Finish the move\u2026','data-rp-fm',want);fb.title='Remove the way back on the moved server and close the job';tr1.appendChild(fb);f.insertBefore(tr1,det);}
+      else if(rpRollbackUntold(p[0],j)){var tr2=el('div','dp-actions');tr2.appendChild(rpUntoldButton(want));f.insertBefore(tr2,det);}
     });
     renderRpDetails();
   }
@@ -33315,7 +33327,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // An untouched choice is left to the target, which knows at that moment whether a compare is still needed (rule 396).
   function rpCutVerifyValue(){var c=document.querySelector('input[name=rpCutVerify]:checked');return !rpCutVerifyPicked?'':c?c.value:'after';}
   byId('rpCutVerify').addEventListener('change',function(){rpCutVerifyPicked=true;rpCutVerifySync();});
-  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;rpCutVerifyPicked=false;rpCutVerifySync();syncRpButtons();if(byId('rpCutOpen').disabled){return;}byId('rpCutForm').classList.remove('carries');cfmClear(byId('rpCutoverTyped'));rpCutPassHide();vmSetStatus('rpCutStatus','',false);
+  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;rpCutVerifyPicked=false;rpCutVerifySync();syncRpButtons();if(byId('rpCutOpen').disabled){if(!rpBusy){notice(byId('rpCutOpen').title||byId('rpButtonsReason').textContent||'This job cannot be cut over now. Its details say what is missing.',true);}return;}byId('rpCutForm').classList.remove('carries');cfmClear(byId('rpCutoverTyped'));rpCutPassHide();vmSetStatus('rpCutStatus','',false);
     var pl=rpLivePlan();if(pl){
       // A live cutover that already started cleared the agent's own shutdownAfterCutover (the target shuts the old server down), so after one the target's plan, which keeps the last Cut over choice, decides; before one, the job's own setting does.
       var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover,lcv=rpLiveCutoverFor(rpDetail.agent,rpDetail.id),ran=!!(lcv&&((lcv.started&&String(lcv.started).indexOf('0001-')!==0)||(lcv.steps||[]).some(function(s){return s.state&&s.state!=='pending';})));
@@ -34253,7 +34265,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         lm.offline=!!(err&&data&&data.noNetwork);lm.noNetwork=false;
         if(lm.cert){byId('lmCertBox').classList.remove('hidden');byId('lmCertText').textContent='Verify the controller certificate ('+lm.cert.thumbprint+'), check the server again and re-enter the password.';}
       }
-      if(action!=='state'&&!err){lm.sent=action;rpRefresh();}
+      if(action!=='state'&&!err){lm.sent=action;if(action==='leave'){lm.left=true;}rpRefresh();}
       lmDraw();
       if(next&&(next==='state'||lm.st&&lm.st.review===review)){lmCall(next);return;}
       if(next){lm.noNetwork=false;lmChanged();}
@@ -34273,7 +34285,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var moved=!!(answered&&st.moved),old=!!(answered&&!st.moved),cut=!!(answered&&st.jobState==='cut-over');
     var off=!!(verified&&!st.answering),bmc=!!byId('lmBmc').value.trim(),canPower=off&&st.powerReady&&(st.powerWay!=='none'||bmc),paused=!!(old&&st.jobState==='paused'),missing=busy?'Checking…':'Check again';
     // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
-    var retell=!!(paused&&st.cutoverAt&&!st.restoring);
+    var retell=!!(old&&['paused','idle','syncing','error','held'].indexOf(st.jobState)>=0&&rpTime(st.cutoverAt)&&!st.restoring);
     var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
@@ -34284,6 +34296,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('lmIsolationBox').classList.toggle('hidden',!st||moved);byId('lmIsolated').disabled=busy||moved;
     byId('lmWrites').disabled=busy;byId('lmOld').disabled=busy;
     byId('lmPower').classList.toggle('hidden',!canPower);
+    // Rule 398: only step 1 changes what the replacement starts next. One
+    // that was turned off instead starts the moved server again.
+    byId('lmStartWarn').classList.toggle('hidden',!st||moved||!!lm.left);
+    var lpl=rpLivePlanFor(lm.agent,lm.job),swap=!!(lpl&&lpl.systemMethod==='files');
+    byId('lmStartWarn').textContent='If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. '+(swap?'Keep it off. To get its own Windows back, turn the original server off first, start the replacement and use step 1.':'Before you turn it on, disconnect its network. Then choose its own Windows in the boot menu, not \u201cMoved server (copy)\u201d, and connect the network again.');
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
     byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
     byId('lmPower').disabled=!canAct||!canPower||!isolated||lm.sent==='power';

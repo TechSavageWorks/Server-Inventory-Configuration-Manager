@@ -314,6 +314,7 @@ type application struct {
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
 	pageReads               map[*http.Request]struct{} // the page's requests being answered (rule 378)
+	lmTelling               sync.Map                   // jobs whose target is told of a rollback when it answers (rule 398)
 	moveHoldUntil           time.Time                  // a rollback of a live move goes on until then (rule 378)
 	webViewSetupRunning     bool
 	elevationPending        bool
