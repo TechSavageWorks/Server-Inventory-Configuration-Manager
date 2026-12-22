@@ -183,7 +183,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 
 The historical PS1 application is not the current product.
 
-**Using 3.6.45?** [Check the Windows Server 2025 startup note and migration steps](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before retiring the source server. In versions with **Settings > General > Stricter security**, the extra migration steps are optional.
+**Using 3.6.45?** Move to 3.6.47 or later. It opens on Windows Server 2025, and the extra migration steps are optional under **Settings > General > Stricter security**. See [upgrading from 3.6.44 or earlier](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier).
 
 ## Requirements
 
