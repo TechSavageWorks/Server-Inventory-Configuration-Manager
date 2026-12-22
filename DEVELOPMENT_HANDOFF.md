@@ -8,16 +8,16 @@
 - **Tested** in browser checks with sample data only, not on a real replication job or disk.
 - **Post-release documentation** run 50977529853 passed, the first success since 2026-12-19. Its demo and tour are in this change.
 
-## Security fixes in review · December 21, 2026
+## 3.6.45 security fixes in review · December 22, 2026
 
-The security branch started on 3.6.43 source at 339361a2. The ten changes are under review for the next available stable release.
+[PR #1266](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1266) includes the 3.6.44 update size change at e635cd5d. Keep 3.6.44 separate and publish 3.6.45 after the combined source checks pass.
 
 - The Windows desktop and command line use Windows process identity checks. Runtime files and launch arguments provide discovery information only. Run the CLI with the same elevated account, application executable and Windows session.
 - Re-pairing a replication agent revokes the previous keys. Explicit enrollment supports additional consoles. A disk pairing code grants transfers only. Set up the Target Service using an administrator account to restore management on older installations.
 - The viewer isolates imported HTML. Scheduled tasks require a newly protected migration package, its passphrase and a separate selection for each task. Disk conversions accept relative backing files inside the selected image directory.
 - The updater requires the approved Authenticode signing profile and trust root. It holds the files during staging, installation, launch and rollback. The support bundle reads logs from checked file handles and skips redirected paths.
 
-See [validation](docs/VALIDATION.md) and [migration notes](docs/MIGRATION_PLAN.md). A signed upgrade and rollback, interactive elevated window startup, live pairing and actual scheduled task registration still need the disposable Windows test environment.
+See [validation](docs/VALIDATION.md) and [migration notes](docs/MIGRATION_PLAN.md). The loopback enrollment, revocation and recovery scenario passed with the agent running. The first disposable Windows restore passed. Check the integrated run, the signed Windows install, and the public upgrade and rollback before recording release evidence.
 
 ## Move tab values stay with their VM · 3.6.42 published (2026-12-22)
 

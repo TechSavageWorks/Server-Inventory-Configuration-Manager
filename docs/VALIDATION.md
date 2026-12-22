@@ -6,13 +6,15 @@
 
 Published 2026-12-22 05:01 UTC with 18 assets; the public update feed served 3.6.43 with 3 banner notes and a checksum matching the published EXE (52,364,072 bytes). The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1258. The three fixes (rule 370) were tested in browser checks with sample data only. Not field-validated: a real paused files-only job, a real Windows drive extension, and an interactive Windows upgrade from 3.6.42.
 
-## Security regression coverage · December 21, 2026
+## 3.6.45 security regression coverage · December 22, 2026
 
 Local checks use synthetic data, temporary directories and loopback connections. The Windows tests cover agent key rotation and individual revocation, separation of Target Service administration from disk pairing, desktop process identity and CLI scope, report isolation, protected scheduled task snapshots and relative image dependencies. Browser fixtures cover report search, copying and individual task review.
 
 Update checks cover local file locks, NTFS junctions, hard links, file replacement, rollback and unsigned helper refusal. Previously published signed executables were verified without starting them. Review the trusted profile and root before changing certificate providers.
 
-Pending release evidence includes the disposable Windows signed upgrade and rollback, interactive administrator and guest-browser startup, live replication, and registration of approved tasks in the disposable restore test. No new release was published as part of these checks.
+The Windows test for short folder names reproduced and corrected the failure in shortened TEMP paths. Tests rejected unrelated file names, links and changed content. The running loopback agent accepted an additional console, dropped a revoked one and replaced the remaining key during recovery. Isolated browser checks covered console streaming and reconnection, individual task selection and slow sign-in replies.
+
+The [first CI run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50981402412) passed the disposable restore, Linux agent and converter checks. It also identified failures in the Windows paths and test fixtures. Recheck the integrated source, real signed upgrade and failed-start rollback on fresh Windows runners. Production replication, physical interaction and consent prompts are outside these automated checks.
 
 ## 3.6.42 published verification
 
