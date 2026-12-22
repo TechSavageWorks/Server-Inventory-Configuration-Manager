@@ -4722,6 +4722,47 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#vmTargetSelect').selectOption('azure');await f.page.waitForFunction(()=>!document.querySelector('#vmMoveTarget'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Move tab: each VM keeps its own new name, folders, networks, receiver and copy options, and the shared host, node and connection carry over (rule 369)',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);Object.assign(f.state.vmware,{canPrepare:true,hyperVHere:false,inventorySerial:2});
+  const other=f.vm.inventory.vms.find(v=>v.name!=='APP01'&&!v.template&&(v.nics||[]).length),A='vm-app01',B=other.id;
+  other.toolsRunning=false;f.state.vmware.inventorySerial=3;
+  const wrong=[],same=(what,got,want)=>{if(JSON.stringify(got)!==JSON.stringify(want)){wrong.push(what+': '+JSON.stringify(got)+' instead of '+JSON.stringify(want));}};
+  const go=async(id,box)=>{await openVm(f,id);await f.page.waitForFunction(([n,b])=>{const h=document.querySelector(b),d=document.querySelector('#vmMoveTransfers');return h&&d&&d.getAttribute('data-prefix')==='move-'+n+'|';},[id,box]);};
+  // Another Hyper-V host or cluster, from this computer.
+  f.state.vmware.hvRemote={connected:true,host:'hvclu01.example.com',user:'',info:{host:'hvclu01.example.com',computer:'HV01',hyperV:true,clusterModule:true,cluster:'HVCLU01',vhdPath:'D:\\Hyper-V',vmPath:'D:\\Hyper-V',nodes:[{name:'HV01',state:'Up'},{name:'HV02',state:'Up'}],volumes:[{path:'C:\\ClusterStorage\\Volume1',freeBytes:5368709120000,totalBytes:5368709120000,csv:true}],switches:[{name:'LAN'}],vms:[],warnings:[],supported:true,support:''},receiver:'',message:'',failed:false,serial:1};
+  await goTool(f,'movevms');await openVm(f,A);await f.page.locator('#vmHvrCopy').waitFor({state:'attached'});
+  const hvr=k=>f.page.locator('[data-hvr="'+k+'"]'),opt=k=>f.page.locator('input[data-hvr-opt="'+k+'"]');
+  await f.page.locator('#vmHvrNode').selectOption('HV02');await f.page.locator('[data-hvr-storage]').first().click();
+  await opt('quiesce').uncheck();await opt('quiesce').check();await opt('keepMac').uncheck();
+  await go(B,'#vmHvrCopy');
+  same('remote folder',await hvr('folder').inputValue(),'');same('remote VM folder',await hvr('vmFolder').inputValue(),'');
+  same('high availability',await opt('cluster').isChecked(),false);same('quiesce',await opt('quiesce').isChecked(),false);same('keep MAC',await opt('keepMac').isChecked(),true);
+  assert.equal(await f.page.locator('#vmHvrNode').inputValue(),'HV02','the node carries over');
+  await go(A,'#vmHvrCopy');
+  assert.equal(await hvr('folder').inputValue(),'C:\\ClusterStorage\\Volume1\\VMs\\APP01','the first VM keeps its folder');
+  assert(await opt('cluster').isChecked()&&!await opt('keepMac').isChecked(),'the first VM keeps its options');
+  // Another platform.
+  Object.assign(f.state.vmware,{target:{connected:true,platform:'proxmox',server:'pve1.example.com',user:'migrate@pve!move',inventory:{version:'Proxmox VE 8.3.0',storages:[{id:'local-lvm',name:'local-lvm'},{id:'ceph-vm',name:'ceph-vm'}],networks:[{id:'vmbr0',name:'vmbr0'},{id:'vmbr1',name:'vmbr1'}]},iso:'local:iso/receiver.iso',mediaPath:'C:\\Reports\\receiver.iso',message:'',serial:50}});
+  await f.page.locator('#vmTargetSelect').selectOption('proxmox');await go(A,'#vmTargetCreate');await f.page.waitForFunction(()=>document.querySelector('#vmMoveTarget').textContent.includes('Connected to pve1.example.com'));
+  const tg=k=>f.page.locator('[data-vm-target="'+k+'"]');
+  await tg('name').fill('APP01-NEW');await tg('isoName').fill('local/mine.iso');await tg('drivers').fill('D:\\virtio-win');await tg('storage').selectOption('ceph-vm');await tg('bus').selectOption('sata');await tg('nicModel').selectOption('e1000');
+  await tg('net0').selectOption('vmbr1');await tg('vlan0').fill('20');await tg('keepMac').check();await tg('address').fill('192.0.2.50:8443');await tg('code').fill('ABCDE-FGHIJ-KLMNO-PQRST');await tg('thumbprint').fill('AA:BB');
+  // A pairing asked for on this VM is answered while another VM is open.
+  let allow=false;await f.page.route('**/api/receivers/find',r=>r.fulfill({json:{ok:true,receivers:[{name:'WINPE-A',seen:['192.0.2.50:8443'],addresses:[],thumbprint:'AABB',fingerprint:'AA-BB',pairing:true,disks:1}]}}));
+  await f.page.route('**/api/receivers/pair',r=>r.fulfill({json:r.request().postDataJSON().id?(allow?{ok:true,state:'allowed',code:'PAIRD-CODEX-FORVM-APP01'}:{ok:true,state:'pending'}):{ok:true,id:'p1',check:'1234'}}));
+  await f.page.locator('#vmTargetFinder [data-finder-find]').click();await f.page.locator('#vmTargetFinder [data-finder-use]').click();await f.page.locator('#vmTargetFinder [data-finder-pair]').click();await f.page.locator('#vmTargetFinder .vm-pair-check').waitFor();
+  await go(B,'#vmTargetCreate');allow=true;await f.page.waitForTimeout(2600);
+  same('new VM name',await tg('name').inputValue(),other.name);same('upload name',await tg('isoName').inputValue(),'local/receiver-'+other.name.toLowerCase()+'.iso');
+  for(const [k,v] of [['net0','vmbr0'],['vlan0','0'],['bus','virtio'],['nicModel','virtio'],['address',''],['code',''],['thumbprint','']]){same(k,await tg(k).inputValue(),v);}
+  same('keep MAC',await tg('keepMac').isChecked(),false);same('quiesce',await tg('quiesce').isChecked(),false);same('pairing message',await f.page.locator('#vmTargetFinder .vm-pair-box').count(),0);
+  assert.equal(await tg('server').inputValue(),'pve1.example.com','the connection carries over');assert.equal(await tg('storage').inputValue(),'ceph-vm','the storage carries over');assert.equal(await tg('drivers').inputValue(),'D:\\virtio-win','the driver folders carry over');
+  assert.deepEqual(wrong,[],'values typed for APP01 are on '+other.name+':\n'+wrong.join('\n'));
+  await f.page.locator('#vmTargetCreate').click();await f.page.locator('#migrateConfirmInput').fill(other.name);await f.page.locator('#migrateConfirmInput').press('Enter');await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Working');
+  const made=vmwareCalls(f,'target/create').at(-1).body;assert.deepEqual([made.vmId,made.name,made.networks[0]],[B,other.name,{network:'vmbr0',vlan:0}],'the VM is created with its own name and network');
+  Object.assign(f.state.vmware,{running:false,action:'',status:'connected'});await go(A,'#vmTargetCreate');
+  assert.deepEqual([await tg('name').inputValue(),await tg('net0').inputValue(),await tg('vlan0').inputValue(),await tg('address').inputValue(),await tg('code').inputValue()],['APP01-NEW','vmbr1','20','192.0.2.50:8443','PAIRD-CODEX-FORVM-APP01'],'the first VM keeps what was typed and gets its own pairing code');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('VMware Hosts card and pages: the inventory, cluster, host and license pages with hardware, licensing, monitoring and configuration, all linked',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);
   assert.equal(await f.page.locator('#vmCountHosts').textContent(),'3');assert.equal(await f.page.locator('#vmCountHostsSub').textContent(),'1 cluster, 1 license');

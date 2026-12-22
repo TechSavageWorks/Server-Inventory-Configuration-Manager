@@ -150,6 +150,85 @@ func TestNetworkUsePicksTrafficAdaptersAndSumsEachOnce(t *testing.T) {
 	}
 }
 
+// Rule 368: Server2025, a Hyper-V host with one 1 Gbit/s NIC, showed "0% of
+// 252 Gbit/s": every vEthernet (10 Gbit/s each) and WireGuard (100 Gbit/s)
+// was added to the link, and their traffic was counted again.
+func nuTestRow(luid uint64, alias string, mac byte, flags uint8, link, in uint64) nuIfRow {
+	return nuIfRow{Luid: luid, Alias: alias, Type: 6, OperStatus: 1, MediaConnectState: 1, Flags: flags,
+		Phys: []byte{0, 0x15, 0x5d, 0, 0, mac}, TxLink: link, RxLink: link, InOctets: in}
+}
+
+func nuTestVPN(luid uint64, alias string, ifType uint32, link, in uint64) nuIfRow {
+	return nuIfRow{Luid: luid, Alias: alias, Type: ifType, OperStatus: 1, MediaConnectState: 1, TxLink: link, RxLink: link, InOctets: in}
+}
+
+func TestNetworkUseCountsOnlyRealLinks(t *testing.T) {
+	const mb = 1_000_000
+	const hw, filter, connector = 0x01 | 0x04, 0x02, 0x04
+	for _, c := range []struct {
+		name  string
+		rows  func(n uint64) []nuIfRow // counters after n seconds
+		link  uint64
+		in    float64
+		names []string
+	}{
+		{"Hyper-V host with vEthernets and a VPN", func(n uint64) []nuIfRow {
+			return []nuIfRow{
+				// vEthernet sharing the NIC's address, busier with VM traffic
+				// that never reaches the cable, and with its own filter row.
+				nuTestRow(1, "vEthernet (External)", 1, 0, 10e9, n*400*mb),
+				nuTestRow(2, "vEthernet (External)-WFP Native MAC Layer LightWeight Filter-0000", 1, filter, 10e9, n*400*mb),
+				nuTestRow(3, "Ethernet", 1, hw, 1e9, n*50*mb),
+				nuTestRow(4, "Ethernet-WFP Native MAC Layer LightWeight Filter-0000", 1, filter, 1e9, n*50*mb),
+				nuTestRow(5, "vEthernet (Default Switch)", 2, 0, 10e9, n*30*mb),
+				nuTestRow(6, "vEthernet (Lab)", 3, 0, 10e9, n*30*mb),
+				nuTestVPN(7, "wg0", 53, 100e9, n*40*mb),
+				nuTestVPN(8, "Office VPN", 23, 100e9, n*40*mb),
+			}
+		}, 1e9, 400 * mb, []string{"Ethernet"}},
+		{"NIC team", func(n uint64) []nuIfRow {
+			return []nuIfRow{
+				nuTestRow(1, "Team1", 1, 0, 2e9, n*70*mb),
+				nuTestRow(2, "NIC1", 1, hw, 1e9, n*40*mb),
+				nuTestRow(3, "NIC2", 2, hw, 1e9, n*30*mb),
+			}
+		}, 2e9, 560 * mb, []string{"NIC1", "NIC2"}},
+		{"inside a VM", func(n uint64) []nuIfRow {
+			return []nuIfRow{nuTestRow(1, "Ethernet", 1, hw, 10e9, n*50*mb), nuTestVPN(2, "wg0", 53, 100e9, n*50*mb)}
+		}, 10e9, 400 * mb, []string{"Ethernet"}},
+		{"VM with an accelerated adapter", func(n uint64) []nuIfRow {
+			return []nuIfRow{nuTestRow(1, "Ethernet", 1, hw, 40e9, n*50*mb), nuTestRow(2, "Ethernet 2", 1, hw, 40e9, n*49*mb)}
+		}, 40e9, 400 * mb, []string{"Ethernet"}},
+		{"no hardware row, one with a connector", func(n uint64) []nuIfRow {
+			return []nuIfRow{nuTestRow(1, "Ethernet", 1, connector, 10e9, n*50*mb), nuTestRow(2, "vEthernet (NAT)", 2, 0, 10e9, n*50*mb)}
+		}, 10e9, 400 * mb, []string{"Ethernet"}},
+		{"only a virtual adapter and a VPN", func(n uint64) []nuIfRow {
+			return []nuIfRow{nuTestRow(1, "vEthernet (NAT)", 1, 0, 10e9, n*50*mb), nuTestVPN(2, "wg0", 53, 100e9, n*50*mb)}
+		}, 10e9, 400 * mb, []string{"vEthernet (NAT)"}},
+		{"only a VPN", func(n uint64) []nuIfRow {
+			return []nuIfRow{nuTestVPN(1, "wg0", 53, 100e9, n*50*mb)}
+		}, 100e9, 400 * mb, []string{"wg0"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var m nuMeter
+			t0 := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+			m.Add(t0, nuPickCounters(c.rows(1)))
+			v := m.Add(t0.Add(2*time.Second), nuPickCounters(c.rows(3)))
+			if v.LinkBits != c.link || v.InBits != c.in {
+				t.Fatalf("link %d in %v, want link %d in %v: %+v", v.LinkBits, v.InBits, c.link, c.in, v.Adapters)
+			}
+			if len(v.Adapters) != len(c.names) {
+				t.Fatalf("adapters %+v, want %v", v.Adapters, c.names)
+			}
+			for i, name := range c.names {
+				if v.Adapters[i].Name != name {
+					t.Fatalf("adapters %+v, want %v", v.Adapters, c.names)
+				}
+			}
+		})
+	}
+}
+
 func TestNetworkUseSumsSeparateAdapters(t *testing.T) {
 	var m nuMeter
 	t0 := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
