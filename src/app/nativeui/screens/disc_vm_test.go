@@ -205,6 +205,16 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	v.showTab("readiness")
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-vm-ready")
+	// A Windows VM's readiness also shows its server roles and the SQL
+	// Server and DC checks (renderVmServerRoles, renderVmPreflight).
+	if vm := s.m.find(vmID); !PfWindows(vm.s("guestOsRunning"), vm.s("guestOs"), vm.s("guestId"), vm.b("template")) {
+		t.Fatal("the blocked VM is not Windows")
+	} else if PfWindows(vm.s("guestOsRunning"), vm.s("guestOs"), vm.s("guestId"), vm.b("template")) {
+		got := hbTexts(v.page)
+		if !strings.Contains(got, "Server roles") || !strings.Contains(got, "Detect roles again") || !strings.Contains(got, "Domain controller and SQL Server checks") {
+			t.Fatal(got)
+		}
+	}
 	v.goBack()
 	if v.current().kind != "root" {
 		t.Fatalf("back %+v", v.current())

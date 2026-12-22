@@ -42,6 +42,9 @@ type vmPg struct {
 	liveSummary bool
 	// utilFn draws the Utilization tab (renderHvUtilization).
 	utilFn func(ref vmRef, data any) []ui.Widget
+	// readyMore is the Readiness tab's Server roles and SQL Server and DC
+	// checks (renderVmServerRoles, renderVmPreflight).
+	readyMore func(vm jv) []ui.Widget
 }
 
 // vmLiveO is the object hvsLive watches.
@@ -502,7 +505,11 @@ func (p *vmPg) vmReadinessTab(vm jv) []ui.Widget {
 	}
 	sec := ui.VBox(6, kids...)
 	sec.Style.Padding = ui.Insets{Top: 4}
-	return []ui.Widget{sec, vmFactsLine("Readiness is checked again whenever the inventory is read or the target platform changes. Nothing on " + where + " is changed by checking.")}
+	out := []ui.Widget{sec, vmFactsLine("Readiness is checked again whenever the inventory is read or the target platform changes. Nothing on " + where + " is changed by checking.")}
+	if r.s("status") != "skip" && p.readyMore != nil {
+		out = append(out, p.readyMore(vm)...)
+	}
+	return out
 }
 
 func (p *vmPg) vmConfigure(vm jv) []ui.Widget {

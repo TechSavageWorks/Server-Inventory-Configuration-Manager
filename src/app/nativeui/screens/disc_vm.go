@@ -69,6 +69,11 @@ type VmPlatforms struct {
 	ctx  *ui.Ctx
 	stop chan struct{}
 
+	// roleDetect is /api/state's roleDetect (renderVmServerRoles); vmPf
+	// the checks' panel of the VM page shown (renderVmPreflight).
+	roleDetect jv
+	vmPf       *PreflightPanel
+	vmPfID     string
 	// st is /api/state's vmware; outRoot its output folder.
 	st      jv
 	outRoot string
@@ -126,6 +131,7 @@ func NewVmPlatforms(api API) *VmPlatforms {
 	s.pg = &vmPg{m: s.m}
 	s.pg.live = s.liveCard
 	s.pg.utilFn = s.utilization
+	s.pg.readyMore = s.readyMore
 	s.errLine = discError()
 	s.target = ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
 		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", func(v string) { s.changeTarget(v) })
@@ -229,6 +235,7 @@ type vmStateOut struct {
 	DefaultOutputRoot string          `json:"defaultOutputRoot"`
 	ComputerName      string          `json:"computerName"`
 	SignedInAccount   string          `json:"signedInAccount"`
+	RoleDetect        json.RawMessage `json:"roleDetect"`
 }
 
 func (s *VmPlatforms) load() {
@@ -240,6 +247,10 @@ func (s *VmPlatforms) load() {
 		} else {
 			discSay(s.errLine, "")
 			s.computer, s.account = out.ComputerName, out.SignedInAccount
+			s.roleDetect = jvParse(out.RoleDetect)
+			if s.vmPf != nil {
+				s.vmPf.Update()
+			}
 			s.applyState(jvParse(out.Vmware), out.DefaultOutputRoot)
 			if s.inv != nil && s.inv.pf != nil {
 				s.inv.pf.Update()
