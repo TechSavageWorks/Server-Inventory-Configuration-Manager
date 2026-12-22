@@ -11,7 +11,7 @@ const expected=fs.readFileSync('src/app/main.go','utf8').match(/appVersion\s*=\s
 const repo='https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager';
 // The prior signed application does not pass --old-sha256 to the new helper.
 // Keep this compatibility test distinct from Test-UpdateInstall.ps1.
-const oldVersion='3.6.44',oldSHA256='c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277';
+const oldVersion='3.6.49',oldSHA256='40dc91d6057f6093c79cf3c9453282d7030882a0b387cd15f55efaba6b1c67dd';
 const helperHealthMs=240000; // update.go helperHealthTimeout
 const exeName='Server-Inventory-Configuration-Manager.exe';
 const report={expected,previous:oldVersion,started:new Date().toISOString(),checks:[],limitations:['UAC consent transitions were not exercised.','Playwright drives the application page alongside its visible native Edge window; physical desktop interaction was not performed.','Offline, HTTP failure, rate limiting, ETag and malicious-file cases use deterministic native Go tests.','Legacy Windows Server versions and every server-role collector were not exercised.']};
