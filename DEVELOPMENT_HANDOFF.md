@@ -1,3 +1,7 @@
+## Shared plan settings for live server jobs · 3.6.46 being prepared (2026-12-22)
+
+- **3.6.46** (rule 371; #1264 and #1267): a Replicate servers job in a migration plan follows the plan's sync interval, bandwidth and business hours, SQL/DC full read, start time, VMs copied at once (agent-side `firstRoundAt` hold renewed by the console), test network, and a production VM's start, high availability and DC time sync. Tested with Go tests and headless workspace checks only; not against a real agent or Hyper-V host. Still VMs only: recovery points, keep MAC, BIOS identity, old VM rename and disconnect, fix-up.
+
 ## Update size limit 128 MiB · 3.6.44 being prepared (2026-12-22)
 
 - **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.

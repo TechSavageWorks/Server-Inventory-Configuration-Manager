@@ -36,6 +36,7 @@ func replSettingsNotKept(sent, kept replJobSpec) []string {
 	add(len(sent.Also) > 0 && len(kept.Also) < len(sent.Also), "the other targets")
 	add(len(sent.Receiver.Alternates) > 0 && len(kept.Receiver.Alternates) == 0, "the receiver's other addresses")
 	add(sent.IntervalMinutes > 0 && kept.IntervalMinutes == 0, "the interval between rounds")
+	add(sent.FirstRoundAt != nil && kept.FirstRoundAt == nil, "the plan's start time (the first copy starts now)")
 	add(!reflect.DeepEqual(sent.Throttle, vmThrottleSchedule{}) && reflect.DeepEqual(kept.Throttle, vmThrottleSchedule{}), "the bandwidth limits")
 	add(sent.Compress && !kept.Compress, "compression")
 	add(sent.CompressLevel != "" && kept.CompressLevel == "", "the compression level")

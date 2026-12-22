@@ -168,6 +168,7 @@ func (a *application) replPoll() {
 		a.replKeepLocalReceiver(console)
 		a.replAutoUpdateAgents(console)
 		a.rmTick(console)
+		a.msTick(console)
 		observed = a.trendPoll(console, observed)
 		a.mu.Lock()
 		a.repl.refreshed = time.Now()
