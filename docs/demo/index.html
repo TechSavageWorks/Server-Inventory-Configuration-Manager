@@ -203,7 +203,7 @@ tr.hb-old td { opacity: .62; }
 
 
 /* Executable updater banner. */
-/* The update bar, update window and Settings, Updates card: NoCap-style (rule 390); styles are with the Stage tokens below. */
+/* The update bar, update window and Settings, Updates card: NoCap-style (rule 392); styles are with the Stage tokens below. */
 
 /* v3.0.5 fixed desktop-console layout. The application shell itself never scrolls. */
 html, body { height: 100%; min-height: 0; overflow: hidden; }
@@ -7996,7 +7996,7 @@ html.ui-motion .ctx-menu { animation: uiPopIn var(--ui-t-pop) var(--ui-ease); }
 html.ui-motion .tab-panel.active, html.ui-motion .tool-pane.active:not(.sd-pane-drawer), html.ui-motion .set-panel:not([hidden]),
 html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animation: uiFadeIn var(--ui-t-tab) ease-out; }
 
-/* ---- Updates, NoCap-style (rule 390): one design for the bar, the update window and Settings, Updates. ---- */
+/* ---- Updates, NoCap-style (rule 392): one design for the bar, the update window and Settings, Updates. ---- */
 html body .update-banner{flex:0 0 auto;margin:calc(8*var(--sp)) 0 calc(8*var(--sp));display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:calc(6*var(--sp)) calc(12*var(--sp));padding:calc(9*var(--sp)) calc(14*var(--sp));border:1px solid var(--line);border-top:3px solid var(--primary);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 2px 10px rgba(16,24,40,.07)}
 html body .update-banner.hidden{display:none}
 html body .update-banner.ready{border-top-color:var(--success)}
@@ -13136,7 +13136,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The update bar is only for an update that exists (available, downloading, ready or installing).
   // Routine results such as "Up to date" or a failed check belong to Settings, Updates and Help > About.
   function updateExists(update){return !!(update&&(update.available||update.downloading||update.canInstall||update.status==='installing'));}
-  // NoCap-style updater (rule 390, after rule 332). One design for the bar,
+  // NoCap-style updater (rule 392, after rule 332). One design for the bar,
   // the update window and the Settings, Updates card: an icon tile for the
   // state, a title and one sentence, [installed] -> [new] [size] tags, the
   // What's new card, a striped download bar that turns green while the file is
@@ -13264,7 +13264,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('updateChannelSettings').classList.toggle('hidden',!update.testChannelOffered);
     byId('aboutChannel').textContent=updChannelLine(update)+'.'+(update.testChannelOffered?' Change it in Help, Settings.':'');
     if(!updateChannelBusy){byId('updateTestChannel').checked=test;}
-    // Settings, Updates: the App updates card (rule 390).
+    // Settings, Updates: the App updates card (rule 392).
     var k=updateCheckError?'checkerror':updKind(update),card=byId('updPageStatus');
     card.className='upd-card '+(k==='ready'||k==='uptodate'?k:(k==='failed'||k==='error'||k==='checkerror'?'error':''));
     var u2=updateCheckError?Object.assign({},update,{message:updateCheckError}):update;
@@ -18211,7 +18211,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(e.key==='Escape'&&this.value){e.preventDefault();e.stopPropagation();clearViewerSearch(false);}
   });
   byId('updateCheckButton').addEventListener('click',function(){checkForUpdates(true,'manual');});
-  // Download update downloads straight away (it never installs); Details and Review and restart open the update window (rule 390).
+  // Download update downloads straight away (it never installs); Details and Review and restart open the update window (rule 392).
   byId('updateDownloadButton').addEventListener('click',downloadUpdate);
   byId('updateDetailsButton').addEventListener('click',openUpdateDialog);
   byId('updateInstallButton').addEventListener('click',openUpdateDialog);

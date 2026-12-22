@@ -35,7 +35,7 @@ Each line is a summary; the rule numbered at its end has the full text.
 - Keep credentials, tokens, private signing keys and customer data out of source, logs and artifacts. Use fictional data in screenshots, demos and tests (rule 13).
 
 **Updater and windows**
-- Never download, install or restart automatically. Validate everything a download claims before running it, keep one rollback copy, and record every install outcome so a failure is shown, never looped (rules 6–9). The update bar, update window, Settings, Updates page and install progress window work like Network Toolkit's and look like NoCap's (rules 332, 390).
+- Never download, install or restart automatically. Validate everything a download claims before running it, keep one rollback copy, and record every install outcome so a failure is shown, never looped (rules 6–9). The update bar, update window, Settings, Updates page and install progress window work like Network Toolkit's and look like NoCap's (rules 332, 392).
 - The interface opens only in an app-owned guest browser profile, or the built-in WebView2 window as fallback; never a personal profile, never a policy change, never killing browsers by name (rules 10, 195).
 
 **Signing and endpoint protection**
