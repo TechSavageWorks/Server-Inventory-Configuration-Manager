@@ -125,9 +125,11 @@ func TestReplicateCutForm(t *testing.T) {
 	w.sync()
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-cut-over-live")
-	n := len(api.posted())
+	// The window's own background reads post too, so only a cutover, its
+	// options or a confirmation counts.
+	open := len(u.Overlays())
 	w.cut.OnClick()
-	if len(api.posted()) != n || w.status.Text == "" {
+	if p := api.posted(); len(u.Overlays()) != open || lastAction(p, "cutover") != nil || w.status.Text == "" {
 		t.Fatal("cut over went ahead without a shutdown choice")
 	}
 	w.self.Checked = true
