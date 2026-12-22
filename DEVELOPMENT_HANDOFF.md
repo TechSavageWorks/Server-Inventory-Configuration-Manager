@@ -1,3 +1,9 @@
+## Reconnect, new job and Disk details fixes · 3.6.43 published (2026-12-22)
+
+- **3.6.43** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.43)): a paused files-only job lists its Windows drive again, a new replication job never shows another job's old server, and Disk details opens as a side drawer (rule 370, #1258). Batch #1259, publish #1260. Tag `v3.6.43` on `24532a47`, Publish Release run 50975892351, published 05:01 UTC. EXE SHA-256 `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877`.
+- **Tested** in browser checks with sample data only, not on a real replication job or disk.
+- **Post-release documentation** run 50977529853 passed, the first success since 2026-12-19. Its demo and tour are in this change.
+
 ## Move tab values stay with their VM · 3.6.42 published (2026-12-22)
 
 - **3.6.42** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.42)): each VM on the Move tab keeps its own new name, folders, networks, VLANs, receiver address and pairing code; the Hyper-V host, node, platform connection, storage and driver folders still carry over (rule 369, #1252). Batch #1255, publish #1256. Tag `v3.6.42` on `241d6767`, Publish Release run 50964102123, published 03:43 UTC. EXE SHA-256 `8efa3b95987c342c6e0a6e71e0aee43da6a1fcd6664cad9c6524033be71ed674`.
