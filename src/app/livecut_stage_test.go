@@ -142,6 +142,15 @@ func TestLiveCutoverSubStageOrder(t *testing.T) {
 			t.Fatalf("a sub-stage that never ran is skipped: %+v", s.Stages)
 		}
 	}
+	// One that ended between two readings ran, and is not skipped.
+	if !lcApplyStage(&s, lcStage{Name: "copying", Ran: true}, now.Add(7*time.Second)) || s.Stage.Name != "permissions" {
+		t.Fatalf("noted %+v", s.Stage)
+	}
+	for _, it := range s.Stages {
+		if it.Name == "copying" && it.State != "done" {
+			t.Fatalf("a sub-stage that ran reads as %s", it.State)
+		}
+	}
 	// Copying again after a check: later ones wait again.
 	lcApplyStage(&s, lcStage{Name: "copying"}, now.Add(7*time.Second))
 	for _, it := range s.Stages {

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"context"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"strconv"
@@ -88,5 +90,70 @@ func TestIdleCloseWaitsForCriticalOperations(t *testing.T) {
 	a.restore.status = "running"
 	if !a.idleWorkRunningLocked() {
 		t.Fatal("a restore is running: the idle close must wait")
+	}
+}
+
+// Rule 378: a page that waits for an answer is open, whatever it could not
+// ask meanwhile; one whose window went away is not.
+func TestIdleCloseWaitsWhileThePageWaits(t *testing.T) {
+	a := &application{}
+	ctx, gone := context.WithCancel(context.Background())
+	request := httptest.NewRequest("GET", "/api/netuse", nil).WithContext(ctx)
+	done := a.pageRequest(request)
+	if !a.pageWaitingLocked() {
+		t.Fatal("the page waits for an answer")
+	}
+	gone()
+	if a.pageWaitingLocked() {
+		t.Fatal("the window went away")
+	}
+	done()
+	if len(a.pageReads) != 0 {
+		t.Fatal("an answered request is still kept")
+	}
+}
+
+func TestIdleCloseWaitsForACutoverOnATarget(t *testing.T) {
+	now := time.Now()
+	row := func(running bool, heard time.Duration) []replTargetRow {
+		return []replTargetRow{{ID: "t1", Live: replTargetLive{LastContact: now.Add(-heard), Info: &replTargetInfo{LiveCut: &lcView{Running: running}}}}}
+	}
+	if !lcTargetsCutting(row(true, 5*time.Minute), now) {
+		t.Fatal("the target restarts at the end of its cutover: the window stays")
+	}
+	if lcTargetsCutting(row(false, 0), now) || lcTargetsCutting(row(true, 2*time.Hour), now) || lcTargetsCutting(nil, now) {
+		t.Fatal("no cutover runs, or it was last heard long ago")
+	}
+	done := func(ago time.Duration) []replTargetRow {
+		rows := row(false, ago)
+		rows[0].Live.Info.LiveCut.Done, rows[0].Live.Info.LiveCut.Finished = true, now.Add(-ago)
+		return rows
+	}
+	if !lcTargetsCutting(done(4*time.Minute), now) || lcTargetsCutting(done(time.Hour), now) {
+		t.Fatal("the target restarts a second time after its cutover: the window stays for a while, not for good")
+	}
+}
+
+// Lab, 2026-12-22: after a rollback the application stayed running for 20
+// minutes although its window was closed.
+func TestIdleCloseFollowsAClosedWindow(t *testing.T) {
+	limit := time.Minute
+	for _, c := range []struct {
+		name             string
+		idle             time.Duration
+		held, seen, open bool
+		want             bool
+	}{
+		{"asked a moment ago", 30 * time.Second, false, true, false, false},
+		{"closed", 2 * time.Minute, false, true, false, true},
+		{"closed after a rollback step", 2 * time.Minute, true, true, false, true},
+		{"open but silent", 2 * time.Minute, false, true, true, false},
+		{"open during a cutover", 2 * time.Minute, true, true, true, false},
+		{"window never found, a cutover runs", 2 * time.Minute, true, false, false, false},
+		{"window never found, nothing runs", 2 * time.Minute, false, false, false, true},
+	} {
+		if got := idleCloseNow(c.idle, limit, c.held, c.seen, func() bool { return c.open }); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
 	}
 }

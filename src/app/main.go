@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.48"
-	collectorVersion   = "3.6.48"
+	appVersion         = "3.6.50"
+	collectorVersion   = "3.6.50"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -313,6 +313,8 @@ type application struct {
 	shutdown                chan struct{}
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
+	pageReads               map[*http.Request]struct{} // the page's requests being answered (rule 378)
+	moveHoldUntil           time.Time                  // a rollback of a live move goes on until then (rule 378)
 	webViewSetupRunning     bool
 	elevationPending        bool
 	browserCmd              *exec.Cmd
@@ -2655,12 +2657,20 @@ func (a *application) stopServer() {
 func (a *application) idleMonitor() {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	windowSeen, looks := false, 0
 	for {
 		select {
 		case <-ticker.C:
+			cutting := false
+			if !driveOnly {
+				cutting = a.targetCuttingNow(time.Now())
+			}
 			a.mu.Lock()
 			running := a.state.Running
 			idleFor := time.Since(a.lastClientActivity)
+			// Rule 378: a page that waits for an answer is open, and a live
+			// cutover or rollback under way on the servers needs this window.
+			held := cutting || a.pageWaitingLocked() || time.Now().Before(a.moveHoldUntil)
 			activeCommand := a.cmd
 			// The built-in window's close is authoritative; a minimized window's
 			// throttled page must not be mistaken for a closed one.
@@ -2689,11 +2699,18 @@ func (a *application) idleMonitor() {
 			if !a.uiReady {
 				limit = idleStartupGrace
 			}
-			if idleFor > limit && running {
-				a.state.CancelRequested = true
-			}
+			painted := a.uiReady
 			a.mu.Unlock()
-			if idleFor > limit {
+			if painted && !windowSeen && looks < 24 {
+				looks++
+				windowSeen = a.browserWindowOpen()
+			}
+			if idleCloseNow(idleFor, limit, held, windowSeen, a.browserWindowOpen) {
+				if running {
+					a.mu.Lock()
+					a.state.CancelRequested = true
+					a.mu.Unlock()
+				}
 				a.logUpdate("%s", idleCloseNote(idleFor))
 				if running && activeCommand != nil && activeCommand.Process != nil {
 					terminateProcessTree(activeCommand.Process.Pid)
@@ -2705,6 +2722,41 @@ func (a *application) idleMonitor() {
 			return
 		}
 	}
+}
+
+// idleCloseNow says whether the application closes itself. An open window
+// always keeps it. held is a cutover or rollback on the servers, or a page that
+// waits for an answer: they count only while it is not certain that the window
+// was closed, because a person who closed it is done with it, and an
+// application that stays then keeps its file in use (rule 378).
+func idleCloseNow(idleFor, limit time.Duration, held, windowSeen bool, windowOpen func() bool) bool {
+	return idleFor > limit && (!held || windowSeen) && !windowOpen()
+}
+
+// pageRequest notes one request of the page for as long as it is answered.
+func (a *application) pageRequest(r *http.Request) func() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pageReads == nil {
+		a.pageReads = map[*http.Request]struct{}{}
+	}
+	a.pageReads[r] = struct{}{}
+	return func() {
+		a.mu.Lock()
+		delete(a.pageReads, r)
+		a.mu.Unlock()
+	}
+}
+
+// pageWaitingLocked says whether the page waits for an answer now. A request
+// whose window went away has ended and does not count. The caller holds a.mu.
+func (a *application) pageWaitingLocked() bool {
+	for r := range a.pageReads {
+		if r.Context().Err() == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // idleWorkRunningLocked says whether work is running that the idle close

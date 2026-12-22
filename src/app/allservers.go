@@ -29,6 +29,7 @@ const (
 	asNotConfigured = "notconfigured" // in the inventory, nothing moves it
 	asAgent         = "agent"         // agent installed, no job yet
 	asUnreachable   = "unreachable"   // the agent does not answer
+	asChecking      = "checking"      // the agent was not asked yet since the application started
 	asSeeding       = "seeding"       // the first full copy is not finished
 	asAtCutover     = "atcutover"     // copied only at its cutover, while shut down
 	asInSync        = "insync"        // a whole copy exists and is current
@@ -75,6 +76,7 @@ var asStateText = map[string]string{
 	asNotConfigured: "Not configured",
 	asAgent:         "Agent installed, no job",
 	asUnreachable:   "Agent not answering",
+	asChecking:      "Checking the agent",
 	asSeeding:       "Initial copy",
 	asAtCutover:     "Copies at cutover",
 	asInSync:        "In sync",
@@ -674,6 +676,8 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason = asCutOver, "The final round finished. The new machine can take over; nothing more runs for this job."
 	case st.State == replStateCutover:
 		row.State, row.Reason = asCuttingOver, "Services are stopped and the final round is running."
+	case agent.Live.Pending:
+		row.State, row.Reason = asChecking, "The application just started and is asking the agent on "+name+". What is shown is from before."
 	case !agent.Live.Reachable:
 		row.State, row.Reason = asUnreachable, "The agent on "+name+" does not answer, so no rounds run. "+agent.Live.Hint
 	case in.Testing[job.Spec.ID] || st.State == replStateHeld:
@@ -731,7 +735,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	if !filesOnly && hasDrives {
 		switch row.State {
-		case asCutOver, asCuttingOver, asUnreachable, asTesting, asRolledBack, asPaused:
+		case asCutOver, asCuttingOver, asUnreachable, asChecking, asTesting, asRolledBack, asPaused:
 		default:
 			switch {
 			case vs.issueCount > 0:
@@ -768,7 +772,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	case asCutOver, asCuttingOver:
 	case asRolledBack:
 		acts = append(acts, asActResume)
-	case asUnreachable:
+	case asUnreachable, asChecking:
 		acts = append(acts, asActWave)
 	default:
 		if row.State != asTesting && row.State != asAtCutover && st.State != replStatePaused {
@@ -1046,6 +1050,8 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			row.SourceSupport = &mcSourceSupport{Version: agent.Live.Version, LastContact: agent.Live.LastContact, Reachable: agent.Live.Reachable, Features: agent.Features}
 			if agent.Live.Reachable {
 				row.State, row.Reason, row.Actions = asAgent, "The agent answers. Create a replication job to start copying.", []string{asActCreateJob}
+			} else if agent.Live.Pending {
+				row.State, row.Reason = asChecking, "The application just started and is asking the agent."
 			} else {
 				row.State, row.Reason = asUnreachable, "The agent does not answer. "+agent.Live.Hint
 			}
@@ -1846,7 +1852,7 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 			continue
 		}
 		switch r.State {
-		case asFinished, asCutOver, asCuttingOver, asPaused, asUnreachable, asTesting, asRolledBack:
+		case asFinished, asCutOver, asCuttingOver, asPaused, asUnreachable, asChecking, asTesting, asRolledBack:
 			continue
 		}
 		r.CopiesEnded = true

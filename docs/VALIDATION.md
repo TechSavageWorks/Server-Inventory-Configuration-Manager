@@ -1,3 +1,15 @@
+## 3.6.49 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.49) | [1705b1e8dd3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1705b1e8dd3c7eab1636364522c450350eab4dbc) | [51099563142](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563142) (success) | `40dc91d6057f6093c79cf3c9453282d7030882a0b387cd15f55efaba6b1c67dd` |
+
+Published 2026-12-22 at 15:53 UTC after the [batch checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51096705470). Only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 52,681,520-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.49.
+
+- **In-app update.** [3.6.44 to 3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102559147) and [3.6.48 to 3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102572647) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed. The second run is the rule 374 check that 3.6.48's repaired updater downloads the next release.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102255329) passed and refreshed the demo and tour.
+- **Limits.** UAC prompts and physical desktop use were not exercised. The old VMware VM steps (#1284) were tested with fakes only, not against a real vCenter.
+
 ## 3.6.48 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
@@ -58,6 +70,14 @@ The signed Windows tests ran on disposable hosted machines. They did not exercis
 The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) failed because the demo still used EventSource for the console. The [demo console fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1277) serves a local stream to the same reader as the Windows application. The [documentation follow-up](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1276) supplies the bundled sample HTML to the isolated report viewer. On the released source, `build_demo.py --check`, `check_tour.py` and `capture_tour.cjs --check` passed with all 57 screenshots. Edge and Chromium passed `test_migration_demo.cjs`, including the local console and the isolated report viewer. Both browsers passed `test_tour_views.cjs` at 320, 390, 768, 1200 and 1440 pixels. Chromium also passed 54 browser scenarios in `test_demo_simulator.cjs --browser --all` and 18 examples in `test_demo_verification.cjs`. The tests use fictional data.
 
 The post-release workflow checks out the release commit. Reproduce the 3.6.45 checks with `src/app/main.go` and `src/app/index.html` from `f993fe27f229` and the updated demo scripts. The demo page from #1277 already tracks the 3.6.46 development interface. Its only change in #1276 is the cache key for the report loader. Running `check_tour.py` against the development version reports the version difference until the next published version gets its own post-release capture.
+
+## 3.6.44 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.44 | `646bb6cb` | 50990666617 (success) | `c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277` |
+
+Published 2026-12-22 06:40 UTC with 18 assets; the public update feed served 3.6.44 with 2 banner notes and a checksum matching the published EXE (52,364,080 bytes). The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1263. The new 128 MiB limit is covered by `update_sizecap_test.go`. Not field-validated: a real update to a program file over 64 MiB, and an interactive Windows upgrade from 3.6.43.
 
 ## 3.6.43 published verification
 
