@@ -114,10 +114,17 @@ func TestRecoveryPointsKeepEarlierCopiesAndBuildThemAsDifferencingDisks(t *testi
 		if !mark.At.Equal(c.point.At) {
 			t.Fatalf("mark %v, want %v", mark.At, c.point.At)
 		}
-		if imported, err := openDiskImage(child); err == nil {
+		strictSecurity.Store(true)
+		imported, err := openDiskImage(child)
+		strictSecurity.Store(false)
+		if err == nil {
 			imported.Close()
-			t.Fatal("an imported image selected a parent outside its folder")
+			t.Fatal("stricter security opened a parent outside the image's folder")
 		}
+		if imported, err = openDiskImage(child); err != nil {
+			t.Fatal("a recovery point's parent in another folder was refused", err)
+		}
+		imported.Close()
 		if got := vmReadPointDisk(t, child, target); !bytes.Equal(got, c.want) {
 			t.Fatalf("the point from %v does not read as that copy", c.point.At)
 		}

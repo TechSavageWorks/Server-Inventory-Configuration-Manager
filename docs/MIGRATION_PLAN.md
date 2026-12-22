@@ -2,15 +2,12 @@
 
 Start with [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) and the latest **Resume here** entry on its active pull request. Check the PR head, exact checks, main, release/next and public updater feed. A candidate version is not evidence of publication. See [repository rules](../AGENTS.md) and [handoff](../DEVELOPMENT_HANDOFF.md).
 
-## Security changes under review
+## Stricter security is optional (rule 372)
 
-- Re-pairing replaces all agent keys. Use `--agent-add-console` to add a second console, `--agent-list-consoles` to see enrolled IDs and `--agent-revoke-console ID` to remove an enrollment. Older retained hashes no longer count as enrollments.
-- Existing disk pairing continues to work after the receiver upgrade. Set up the Target Service again through authenticated administration for management access. Transfer media contain no administration key.
-- For scheduled tasks, create a new protected migration package on the source server, transfer it to a local folder without links, and unlock it with the passphrase you chose. Review the identity, triggers and command of each task before selecting it. Older packages remain available for other components.
-- Keep backing images in the selected image folder or a subfolder. External paths and linked dependencies are refused during conversion.
-- Test multi-console enrollment and recovery, management after upgrading a receiver, and restoration to a disposable scheduler before deployment. The local checks use synthetic data.
-
-The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308 original requirements, source references, 17 outcomes, 10 readiness checks, 12 roadmap batches and the isolated lab plan. It records 113 available, 152 partial, 16 gaps and 27 awaiting proof. The nine delivery priorities below group those batches by risk. Preserve the original evidence and record subsequent changes here.
+- By default, a second console pairing an agent keeps the first one (up to three others), and a Target Service is managed with the pairing it already has. `--agent-list-consoles` shows enrolled IDs and `--agent-revoke-console ID` removes one; a removed console does not pair itself again.
+- A target last started by 3.6.45 or 3.6.46 only accepts its own administration key. A console without that key shows **Set up again** on the target: it starts the service once and keeps the folder, port, certificate and jobs.
+- Scheduled tasks restore from any verified package, and a disk chain may be spread over several folders and Cluster Shared Volumes.
+- **Settings > General > Stricter security** (off by default) brings back one console per agent, a separate key per target, tasks picked one by one from a protected package, disk chains kept in one folder and an administrator prompt for the command line.
 
 ## Delivery order
 

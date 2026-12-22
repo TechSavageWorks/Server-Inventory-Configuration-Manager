@@ -128,7 +128,7 @@ func openDiskImageDepth(path, format string, depth int) (vmDiskImage, error) {
 	if depth == 0 {
 		file, err = os.Open(absolute)
 	} else {
-		file, err = openDiskDependency(absolute)
+		file, err = openDiskLink(absolute)
 	}
 	if err != nil {
 		return nil, err
@@ -262,7 +262,7 @@ func vmDescriptorText(raw []byte) (string, bool) {
 	return string(text), true
 }
 
-// Disk metadata can name a file below the selected folder, never a drive,
+// With Stricter security, disk metadata can name a file below the selected folder, never a drive,
 // network path, parent traversal, device or alternate data stream. Apply the
 // same rules at each link, even if an overlay changes formats mid-chain.
 func vmLocalBackingName(name string) bool {
@@ -289,7 +289,57 @@ func vmLocalBackingName(name string) bool {
 	return true
 }
 
+// openDiskLink opens a disk another disk names. With Stricter security on it
+// must be an ordinary file reached without links; Cluster Shared Volumes are
+// links, so that is not the default (rule 372).
+func openDiskLink(path string) (*os.File, error) {
+	if strictSecurity.Load() {
+		return openDiskDependency(path)
+	}
+	return os.Open(path)
+}
+
+// vmResolveParentAnywhere finds a parent image named relative to its child or
+// by an absolute path, trying each candidate in order.
+func vmResolveParentAnywhere(childPath string, candidates ...string) (string, error) {
+	folder := filepath.Dir(childPath)
+	tried := []string{}
+	for _, candidate := range candidates {
+		candidate = strings.TrimSpace(strings.TrimRight(candidate, "\x00"))
+		if candidate == "" {
+			continue
+		}
+		candidate = strings.TrimPrefix(candidate, `\\?\`)
+		native := strings.ReplaceAll(candidate, `\`, string(filepath.Separator))
+		native = strings.ReplaceAll(native, "/", string(filepath.Separator))
+		paths := []string{}
+		if filepath.IsAbs(native) || vmWindowsAbsolute(candidate) {
+			paths = append(paths, native)
+		} else {
+			paths = append(paths, filepath.Join(folder, native))
+		}
+		// A chain copied to another folder or computer keeps working when
+		// the parent sits beside the child.
+		paths = append(paths, filepath.Join(folder, filepath.Base(native)))
+		for _, path := range paths {
+			if info, err := os.Stat(path); err == nil && !info.IsDir() {
+				return path, nil
+			}
+			tried = append(tried, path)
+		}
+	}
+	if len(tried) == 0 {
+		return "", errors.New("the parent disk is not named in this differencing disk")
+	}
+	return "", fmt.Errorf("the parent disk was not found (looked for %s); copy the whole chain into one folder", strings.Join(vmUniqueStrings(tried), ", "))
+}
+
+// vmResolveParentPath finds a parent image. With Stricter security on it must
+// be in the image's own folder (vmLocalBackingName).
 func vmResolveParentPath(childPath string, candidates ...string) (string, error) {
+	if !strictSecurity.Load() {
+		return vmResolveParentAnywhere(childPath, candidates...)
+	}
 	folder := filepath.Dir(childPath)
 	for _, candidate := range candidates {
 		if candidate == "" {

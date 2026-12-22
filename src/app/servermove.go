@@ -162,7 +162,7 @@ func smRunnerInput(account smAccount, passphrase string, passwords map[string]st
 	if passwords == nil {
 		passwords = map[string]string{}
 	}
-	data, _ := json.Marshal(map[string]any{"user": account.User, "password": account.Password, "passphrase": passphrase, "passwords": passwords})
+	data, _ := json.Marshal(map[string]any{"user": account.User, "password": account.Password, "passphrase": passphrase, "passwords": passwords, "protectedTasks": strictSecurity.Load()})
 	return append(data, '\n')
 }
 

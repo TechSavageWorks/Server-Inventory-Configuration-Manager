@@ -45,6 +45,10 @@ type vmReceiverServiceConfig struct {
 	Port         int    `json:"port"`
 	Firewall     bool   `json:"firewall"`
 	Discoverable bool   `json:"discoverable"`
+	// RequireTargetKey: only the administration key manages this target, not
+	// the pairing code. Off unless a console with Stricter security started
+	// the service (rule 372).
+	RequireTargetKey bool `json:"requireTargetKey,omitempty"`
 }
 
 // vmReceiverServiceHold is one failover hold the service applies at start.
@@ -377,7 +381,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	}
 	host := newTargetServiceHost(dir, nil, log)
 	host.app.repl.service.event = rmWindowsEvent
-	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {
+	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, RequireTargetKey: config.RequireTargetKey, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(config.Folder)
 		return free
 	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(config.Folder) }, TargetHandler: host.Handler()}

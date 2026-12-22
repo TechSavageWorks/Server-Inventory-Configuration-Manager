@@ -7,6 +7,7 @@ import (
 )
 
 func TestDiskBackingNamesAreRelative(t *testing.T) {
+	useStrictSecurity(t)
 	for _, bad := range []string{"", "/other.raw", "../other.raw", "next\\..\\other.raw", "X:\\other.raw", "X:relative.raw", "\\\\server\\share\\base.raw", "\\\\?\\C:\\base.raw", "folder/base.raw:stream", "base.raw.", "NUL", "LPT1.txt", "CONIN$", "a\x00b", "http://example.invalid/base"} {
 		if vmLocalBackingName(bad) {
 			t.Errorf("accepted %q", bad)

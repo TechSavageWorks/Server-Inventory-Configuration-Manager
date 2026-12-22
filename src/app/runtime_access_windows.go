@@ -69,6 +69,9 @@ func verifyDesktopPeer(r *http.Request, scope desktopScope) bool {
 		return false
 	}
 	pid := desktopSocketOwner(remote, local)
+	if scope == desktopCLI && !strictSecurity.Load() {
+		return sameUserProgram(pid)
+	}
 	return trustedDesktopProcess(pid, scope == desktopCLI)
 }
 
@@ -147,6 +150,57 @@ func trustedDesktopProcess(pid uint32, cli bool) bool {
 	return token.IsElevated() || ownedWindowProcess(peer, time.Time{}, 8)
 }
 
+// sameUserProgram says whether a process is this program, started by this
+// Windows user. The command line then works from an ordinary prompt and from
+// Task Scheduler, as before 3.6.45; Stricter security also asks for an
+// administrator prompt in the same Windows session (rule 372).
+func sameUserProgram(pid uint32) bool {
+	if pid == 0 || !sameProgram(pid) {
+		return false
+	}
+	peer, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(peer)
+	var token windows.Token
+	if windows.OpenProcessToken(peer, windows.TOKEN_QUERY, &token) != nil {
+		return false
+	}
+	defer token.Close()
+	own, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return false
+	}
+	user, err := token.GetTokenUser()
+	return err == nil && own.User.Sid.Equals(user.User.Sid)
+}
+
+func processNameRefused(pid uint32) bool {
+	peer, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err == nil {
+		windows.CloseHandle(peer)
+	}
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED)
+}
+
+// sameProgram says whether a process runs this program's own file. An
+// ordinary prompt may ask this of the elevated application, but not read its
+// token.
+func sameProgram(pid uint32) bool {
+	peer, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(peer)
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	image, _, err := vmProcessImage(peer)
+	return err == nil && strings.EqualFold(filepath.Clean(image), filepath.Clean(self))
+}
+
 // Chromium delegates loopback requests to a sandboxed network process. Follow
 // only browser processes back to this running application, checking creation
 // times at every hop so a recycled PID cannot stand in for an older parent.
@@ -188,9 +242,15 @@ func cliTransport(endpoint cliEndpoint) *http.Transport {
 			return nil, err
 		}
 		pid := desktopSocketOwner(conn.RemoteAddr().(*net.TCPAddr), conn.LocalAddr().(*net.TCPAddr))
-		if int(pid) != endpoint.PID || !trustedDesktopProcess(pid, true) {
+		// The process id already matches the open application's. Windows
+		// may refuse to name an elevated program to an ordinary prompt.
+		trusted := sameProgram(pid) || processNameRefused(pid)
+		if strictSecurity.Load() {
+			trusted = trustedDesktopProcess(pid, true)
+		}
+		if int(pid) != endpoint.PID || !trusted {
 			conn.Close()
-			return nil, errors.New("the application endpoint did not match this elevated Windows session")
+			return nil, errors.New("the application endpoint is not this program: run the command line from the application's own file")
 		}
 		return conn, nil
 	}}

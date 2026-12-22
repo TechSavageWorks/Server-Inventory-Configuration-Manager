@@ -76,8 +76,10 @@ func lockUpdateFile(path, version, expected string, size int64) (*verifiedUpdate
 
 func (u *verifiedUpdate) start(dir string, args ...string) (*exec.Cmd, error) {
 	path := u.file.Name()
-	if err := localFileAt(windows.Handle(u.file.Fd()), path, false); err != nil {
-		return nil, err
+	if !u.followed {
+		if err := localFileAt(windows.Handle(u.file.Fd()), path, false); err != nil {
+			return nil, err
+		}
 	}
 	cmd := exec.Command(path, args...)
 	cmd.Dir = dir
@@ -99,6 +101,37 @@ func launchInstalledUpdate(path, version, hash string, args ...string) (*exec.Cm
 	return image.start(filepath.Dir(path), args...)
 }
 
+// reopenPreviousApplication starts the version that was running before the
+// update, so a refused update never leaves the person with no application. Its
+// bytes must match the checksum taken before the update. The certificate
+// check is not repeated: whatever blocked it for the update blocks it here.
+// Versions before 3.6.45 pass no checksum. Stricter security asks for both.
+func reopenPreviousApplication(path, version, hash string) (*exec.Cmd, error) {
+	if strictSecurity.Load() {
+		return launchInstalledUpdate(path, version, hash)
+	}
+	held, err := holdLocalPath(path, false, windows.GENERIC_READ, windows.FILE_SHARE_READ)
+	if err != nil {
+		return nil, err
+	}
+	defer held.Close()
+	info, err := held.file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err = validateOpenExecutable(held.file, version); err != nil {
+		return nil, err
+	}
+	sum, err := updateFileDigest(held.file, info.Size())
+	if err != nil {
+		return nil, err
+	}
+	if hash != "" && !strings.EqualFold(sum, hash) {
+		return nil, errors.New("the previous version changed while the update ran")
+	}
+	return (&verifiedUpdate{held, sum, info.Size()}).start(filepath.Dir(path))
+}
+
 // Ready is the only folder where the elevated app starts a downloaded helper.
 // Keep other LocalAppData data, including users' settings, untouched.
 func protectUpdateReady(path string) (*heldLocalPath, error) {
@@ -109,7 +142,7 @@ func protectUpdateReady(path string) (*heldLocalPath, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = applyReadyProtection(windows.Handle(dir.file.Fd())); err != nil {
+	if err = applyReadyProtection(windows.Handle(dir.file.Fd())); err != nil && !dir.followed {
 		dir.Close()
 		return nil, fmt.Errorf("secure the update folder before installing: %w", err)
 	}
@@ -136,12 +169,15 @@ func applyReadyProtection(h windows.Handle) error {
 	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION|windows.LABEL_SECURITY_INFORMATION, owner, nil, acl, label)
 }
 
-// Protected files are created atomically. Hosts without ACL support must
-// not silently substitute a user-writable directory or file. The installed
-// portable application remains readable/executable by regular users.
-func createUpdateFile(path string, portable bool) (*os.File, error) {
+// Files in the application's own folders are created with administrator-only
+// permissions. The portable application takes the permissions of its folder,
+// so it can be moved or deleted as before, and it may sit on a share or a
+// drive without Windows file permissions. With Stricter security on, regular
+// users can only read and run it, and such places are refused (rule 372).
+func createUpdateFile(dir *heldLocalPath, path string, portable bool) (*os.File, error) {
 	var attributes *windows.SecurityAttributes
-	if isAdministrator() {
+	inherit := !strictSecurity.Load() && (portable || dir.followed)
+	if isAdministrator() && !inherit {
 		root, err := windows.UTF16PtrFromString(filepath.VolumeName(path) + string(os.PathSeparator))
 		if err != nil {
 			return nil, err
@@ -171,9 +207,11 @@ func createUpdateFile(path string, portable bool) (*os.File, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "create", Path: path, Err: err}
 	}
-	if err = localFileAt(handle, path, false); err != nil {
-		windows.CloseHandle(handle)
-		return nil, err
+	if !dir.followed {
+		if err = localFileAt(handle, path, false); err != nil {
+			windows.CloseHandle(handle)
+			return nil, err
+		}
 	}
 	return os.NewFile(uintptr(handle), path), nil
 }
@@ -202,9 +240,18 @@ type stagedUpdateFile struct {
 	dir   *heldLocalPath
 	file  *os.File
 	moved bool
+	// closed: a followed folder replaces by name, after the file is closed.
+	closed bool
 }
 
 func (s *stagedUpdateFile) close() {
+	if s.closed {
+		if !s.moved {
+			_ = os.Remove(s.file.Name())
+		}
+		s.dir.Close()
+		return
+	}
 	if !s.moved {
 		// FileDispositionInfo applies to this open file, never to a later
 		// file that someone might put at the temporary name.
@@ -216,6 +263,20 @@ func (s *stagedUpdateFile) close() {
 }
 
 func (s *stagedUpdateFile) replace(target string) error {
+	if s.dir.followed {
+		// A network share may not rename an open file.
+		if !s.closed {
+			if err := s.file.Close(); err != nil {
+				return err
+			}
+			s.closed = true
+		}
+		if err := atomicReplaceFile(s.file.Name(), target); err != nil {
+			return err
+		}
+		s.moved = true
+		return nil
+	}
 	if err := renameUpdateFile(s.file, target); err != nil {
 		return err
 	}
@@ -228,7 +289,7 @@ func stageUpdateCopy(src *verifiedUpdate, temp string, portable bool) (*stagedUp
 	if err != nil {
 		return nil, err
 	}
-	file, err := createUpdateFile(temp, portable)
+	file, err := createUpdateFile(dir, temp, portable)
 	if err != nil {
 		dir.Close()
 		return nil, err
@@ -287,7 +348,7 @@ func saveRollbackMetadata(path string, meta rollbackMetadata) error {
 	if err != nil {
 		return err
 	}
-	file, err := createUpdateFile(path+"."+nonce+".tmp", false)
+	file, err := createUpdateFile(dir, path+"."+nonce+".tmp", false)
 	if err != nil {
 		dir.Close()
 		return err

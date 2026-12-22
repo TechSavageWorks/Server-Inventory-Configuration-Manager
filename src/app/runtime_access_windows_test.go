@@ -124,6 +124,9 @@ func TestDesktopSocketOwnership(t *testing.T) {
 	if pid != uint32(os.Getpid()) {
 		t.Fatal("did not match test loopback process")
 	}
+	if !sameUserProgram(pid) {
+		t.Fatal("this user's own command line was refused")
+	}
 	if trustedDesktopProcess(pid, true) != isAdministrator() {
 		t.Fatal("the command line must run elevated")
 	}

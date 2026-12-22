@@ -121,7 +121,7 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 		reply.Port = port
 	}
 	a.replLog(host + ": the receiver is running and ready for the job.")
-	if !validTargetKey(reply.TargetKey) {
+	if strictSecurity.Load() && !validTargetKey(reply.TargetKey) {
 		return replAgentScriptReply{}, "", "", &userMsg{Say: "The Target Service did not provide a separate administration key.", Do: "Update the target and set up receiving again."}
 	}
 	targetID := ""
@@ -133,7 +133,7 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 	}
 	reply.TargetKey = ""
 	if targetID == "" {
-		return replAgentScriptReply{}, "", "", &userMsg{Say: "The Target Service started, but its administration key could not be saved.", Do: "Check access to the replication settings folder and set up receiving again."}
+		return replAgentScriptReply{}, "", "", &userMsg{Say: "The Target Service started, but its pairing could not be saved.", Do: "Check access to the replication settings folder and set up receiving again."}
 	}
 	return reply, address, targetID, nil
 }

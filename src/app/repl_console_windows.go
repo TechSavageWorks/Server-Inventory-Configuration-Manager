@@ -268,6 +268,18 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 	defer os.RemoveAll(directory)
 	arguments := replAgentScriptArguments(runner, mode, kerberosName(host), port, replAgentFolderName, replAgentExeName)
 	arguments = append(arguments, extra...)
+	if mode == "Pair" {
+		arguments = append(arguments, "-AppVersion", appVersion)
+	}
+	if strictSecurity.Load() {
+		// Stricter security (rule 372): one console per agent, and a Target
+		// Service that needs its separate administration key.
+		if mode == "Install" || mode == "Pair" {
+			arguments = append(arguments, "-ReplaceKeys")
+		} else if mode == "Receiver" {
+			arguments = append(arguments, "-RequireTargetKey")
+		}
+	}
 	if mode == "Install" || mode == "Receiver" {
 		self, err := os.Executable()
 		if err != nil {
@@ -1723,7 +1735,7 @@ func (a *application) replInstallHereRequest(response http.ResponseWriter, port 
 	a.mu.Unlock()
 	defer func() { a.mu.Lock(); a.repl.installingHere = false; a.mu.Unlock() }()
 	a.replLog("Installing the replication agent on this computer.")
-	key, thumbprint, err := replInstallHere(port)
+	key, thumbprint, err := replInstallHere(port, strictSecurity.Load())
 	if err != nil {
 		a.replLog("The agent was not installed on this computer: " + err.Error())
 		writeUserError(response, http.StatusInternalServerError, &userMsg{Say: "The agent was not installed on this computer.", Do: "Check that no other program uses port " + strconv.Itoa(port) + " and that security software allowed the service, then try again.", Fix: &userFix{Label: "Try again", Action: "retry"}, Details: err.Error()})

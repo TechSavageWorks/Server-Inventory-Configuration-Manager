@@ -55,6 +55,7 @@ function Read-Fixture {
     return Get-TasksComponent
 }
 $script:SameComputer = $true
+$script:ProtectedTasksOnly = $false
 $script:SecretMagic = [Text.Encoding]::ASCII.GetBytes('SIMMSEC1')
 $script:SecretIterations = 200000
 $script:Passphrase = ''
@@ -67,6 +68,15 @@ $xml = '<Task><RegistrationInfo><URI>\Fixture</URI></RegistrationInfo><Principal
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($xmlPath))
 [IO.File]::WriteAllText($xmlPath, $xml, [Text.Encoding]::Unicode)
 Save-InventoryManifest
+# By default an ordinary package restores its tasks like everything else, and a
+# file that no longer matches the package's list is still refused (rule 372).
+$ordinary = Read-Fixture
+Assert ($ordinary.available -and $ordinary.impact -eq 'normal' -and $ordinary.items[0].defaultSelected -and $ordinary.items[0].id -eq 'tasks:fixture.xml') ('An ordinary package lost its tasks. ' + $ordinary.blockedReason)
+Assert ($ordinary.items[0].data.xml -ceq $xml) 'The default restore did not read the task.'
+[IO.File]::WriteAllText($xmlPath, $xml.Replace('example-task', 'changed-task'), [Text.Encoding]::Unicode)
+Assert (-not (Read-Fixture).items[0].available) 'A changed task file was offered.'
+[IO.File]::WriteAllText($xmlPath, $xml, [Text.Encoding]::Unicode)
+$script:ProtectedTasksOnly = $true
 $ordinary = Read-Fixture
 Assert (-not $ordinary.available -and $ordinary.blockedReason -match 'protected package') 'An ordinary manifest authorized a task.'
 $fixtureKey = [Guid]::NewGuid().ToString()

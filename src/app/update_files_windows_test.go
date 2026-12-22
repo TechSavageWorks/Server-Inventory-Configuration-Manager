@@ -106,7 +106,7 @@ func TestUpdateStagingRefusesUnrelatedTemporaryFile(t *testing.T) {
 	if err := os.WriteFile(temp, content, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if f, err := createUpdateFile(temp, true); err == nil {
+	if f, err := createUpdateFile(&heldLocalPath{}, temp, true); err == nil {
 		f.Close()
 		t.Fatal("existing temporary file was reused")
 	}
@@ -150,6 +150,12 @@ func TestUpdateAndSupportRejectHardLinks(t *testing.T) {
 		release()
 		t.Fatal("a linked log was eligible")
 	}
+	held, err := holdLocalPath(path, false, windows.GENERIC_READ, windows.FILE_SHARE_READ)
+	if err != nil || !held.followed {
+		t.Fatal("a linked application could not be updated", err)
+	}
+	held.Close()
+	useStrictSecurity(t)
 	if held, err := holdLocalPath(path, false, windows.GENERIC_READ, windows.FILE_SHARE_READ); err == nil {
 		held.Close()
 		t.Fatal("a linked image was eligible")
@@ -193,6 +199,27 @@ func TestUpdateAndSupportRejectReparseFolders(t *testing.T) {
 		release()
 		t.Fatal("a redirected folder was accepted")
 	}
+	// An application kept behind a folder link still updates in place.
+	log := filepath.Join(alias, "fixture.log")
+	source, err := holdLocalPath(log, false, windows.GENERIC_READ, windows.FILE_SHARE_READ)
+	if err != nil || !source.followed {
+		t.Fatal("a redirected application folder was refused", err)
+	}
+	sum, err := updateFileDigest(source.file, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeUpdateCopy(&verifiedUpdate{source, sum, 7}, filepath.Join(alias, "app.exe"), true); err != nil {
+		t.Fatal("the update was not written through the link", err)
+	}
+	source.Close()
+	if got, err := os.ReadFile(filepath.Join(dir, "app.exe")); err != nil || string(got) != "fixture" {
+		t.Fatal("wrong bytes behind the link", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Fatal("a temporary file was left behind")
+	}
+	useStrictSecurity(t)
 	if held, err := holdLocalFolder(alias); err == nil {
 		held.Close()
 		t.Fatal("redirected staging folder was accepted")

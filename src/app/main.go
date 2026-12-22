@@ -1332,6 +1332,7 @@ func newApplication() (*application, error) {
 	app.uiSettings = loadUISettings(app.update.settingsDir)
 	app.wizardDrafts = newWizardDraftStore(app.update.settingsDir)
 	setUITimeFormat(app.uiSettings.TimeFormat)
+	strictSecurity.Store(app.uiSettings.StrictSecurity)
 	app.prodGuard = newPGGuard(loadPGSettings(app.update.settingsDir))
 	app.pointPolicy = loadVMPointPolicy(app.update.settingsDir)
 	app.vcRemember = newVCRemember(filepath.Join(app.update.settingsDir, "vcenter-signins.json"), replSeal, replUnseal)
