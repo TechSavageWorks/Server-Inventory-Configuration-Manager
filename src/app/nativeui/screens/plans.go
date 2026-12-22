@@ -930,7 +930,7 @@ func (s *PlanSettings) Load() {
 		err := s.api.Get(ctx, "/api/plans", &st)
 		s.post(func() {
 			s.loaded = true
-			s.hvw.refresh()
+			s.hvw.refresh(s.Post)
 			if err != nil {
 				s.err = "Could not read the migration plans from this server: " + err.Error() + ". Check now reads them again."
 			} else {

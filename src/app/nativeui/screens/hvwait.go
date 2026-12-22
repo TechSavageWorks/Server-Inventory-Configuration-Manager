@@ -62,8 +62,13 @@ func (w *hvWaits) Layout(x *ui.Ctx, r ui.Rect)   { w.Bounds = r; w.Children[0].L
 func (w *hvWaits) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &w.Node) }
 func (w *hvWaits) Event(*ui.Ctx, *ui.Event) bool { return false }
 
-// refresh reads GET /api/state for the waiting hosts.
-func (w *hvWaits) refresh() {
+// refresh reads GET /api/state for the waiting hosts; post runs the
+// answer on the UI thread (nothing is read without one).
+func (w *hvWaits) refresh(post func(func())) {
+	if post == nil {
+		return
+	}
+	w.onUI = post
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -78,7 +83,7 @@ func (w *hvWaits) refresh() {
 		if err := w.api.Get(ctx, "/api/state", &st); err != nil {
 			return
 		}
-		w.onUI(func() { w.set(st.VMware.HvRemote.Waiting, st.SignInState) })
+		post(func() { w.set(st.VMware.HvRemote.Waiting, st.SignInState) })
 	}()
 }
 

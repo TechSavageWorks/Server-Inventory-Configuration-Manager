@@ -436,7 +436,7 @@ func (j *Jobs) load() {
 	rx, after, rxErr := j.readAfterCutover(ctx, st)
 	pm, pmErr := j.readPlansMore(ctx, st)
 	apply := func() {
-		j.hvw.refresh()
+		j.hvw.refresh(j.Post)
 		if rxErr == nil {
 			j.rx, j.after = rx, after
 			if after != nil {
