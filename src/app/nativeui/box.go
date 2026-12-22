@@ -286,17 +286,18 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 		// A column gives way from its growing children first (the list
 		// over a details pane), then from those that may shrink, so the
 		// fixed lines under them (a count, a selection bar) stay whole.
-		for _, pick := range []func(c Widget) bool{
-			func(c Widget) bool { return c.Base().Grow > 0 },
-			func(c Widget) bool { return c.Base().Grow == 0 && c.Base().Shrink },
-		} {
-			// A child may keep a floor (a list keeps a few rows).
+		grows := func(c Widget) bool { return c.Base().Grow > 0 }
+		gives := func(c Widget) bool { return c.Base().Grow == 0 && c.Base().Shrink }
+		for step, pick := range []func(c Widget) bool{grows, gives, grows, gives} {
+			// A child may keep a floor (a list keeps a few rows, a details
+			// pane its first lines). When the floors alone don't fit, the
+			// last two steps go down to the least each can show.
 			floor := make([]float64, len(kids))
 			var shrinkable float64
 			for i, c := range kids {
 				if pick(c) {
-					if fl, ok := c.(interface{ ShrinkFloor() float64 }); ok {
-						floor[i] = math.Min(sizes[i].H, fl.ShrinkFloor())
+					if fl, ok := c.(interface{ ShrinkFloor(least bool) float64 }); ok {
+						floor[i] = math.Min(sizes[i].H, fl.ShrinkFloor(step > 1))
 					}
 					shrinkable += sizes[i].H - floor[i]
 				}

@@ -82,6 +82,7 @@ type Jobs struct {
 	pickLabel string
 	pickKeys  map[string]bool
 	fbar      *NoteBox
+	bar       *ui.Box
 	fbarText  *ui.Label
 	fbarLabel *ui.Label
 	// Places is the remembered places shared with the page (columns,
@@ -166,6 +167,9 @@ func NewJobs(api API) *Jobs {
 		ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() }), ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
 		ui.Spacer(), ui.SecondaryButton("Columns…", "columns", func() { j.openColumns() }), reportsBtn(func() { j.openReports() }))
 	bar.Align = ui.AlignCenter
+	// Wrap is only for a window narrower than the page's own toolbar needs.
+	bar.Wrap, bar.RowGap = true, 6
+	j.bar = bar
 
 	j.fbarText = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
 	j.fbarText.Shrink = true
@@ -948,7 +952,29 @@ func (j *Jobs) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (j *Jobs) Layout(x *ui.Ctx, r ui.Rect) {
 	j.Bounds = r
 	j.ctx = x
+	j.fitBar(x, r.W-15)
 	j.Children[0].Layout(x, r)
+}
+
+// fitBar gives the search box its 200 px, 84 on a window 1024 px wide or
+// less (the page's rule), and less still before a button would be cut off.
+func (j *Jobs) fitBar(x *ui.Ctx, w float64) {
+	want := 200.0
+	if ww := x.WindowSize().W; ww > 0 && ww <= 1024 {
+		want = 84
+	}
+	used, n := 0.0, 0
+	for _, c := range j.bar.Children {
+		if c.Base().Hidden {
+			continue
+		}
+		n++
+		if c != ui.Widget(j.search) {
+			used += ui.MeasureOf(x, c, ui.Size{W: math.Inf(1), H: 28}).W
+		}
+	}
+	left := w - used - j.bar.Gap*float64(n-1)
+	j.search.FixedW = math.Max(64, math.Min(want, math.Floor(left)))
 }
 
 func (j *Jobs) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &j.Node) }

@@ -170,7 +170,7 @@ func NewServerList(api API) *ServerList {
 
 	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
 	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, s.tiles, gap(4), tools, s.sign.box, s.acctWhy, s.empty, s.list, gap(8), s.pane, gap(4), s.selN, s.why)
-	card.Grow = 1
+	card.Grow, card.ShortHead = 1, true
 	s.Children = []ui.Widget{card}
 	s.Grow = 1
 	s.render()

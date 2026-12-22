@@ -84,6 +84,8 @@ func ui12(weight int) ui.Font { return ui.Font{Family: "Segoe UI", Size: 12, Wei
 type topBar struct {
 	ui.Node
 	f *Frame
+	// tabsX is the first area tab's left edge, where a long title ends.
+	tabsX float64
 }
 
 func (t *topBar) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{} }
@@ -107,6 +109,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 	}
 	total += float64(len(Areas)-1) * 4
 	tx := r.X + (r.W-total)/2
+	t.tabsX = tx
 	for i, a := range Areas {
 		a := a
 		s := newSpot("tab-"+string(a.ID), a.Label, func(x *ui.Ctx, c ui.Canvas, s *spot) {
@@ -155,6 +158,11 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 	if st.Role != "" {
 		roleFont := ui.Font{Family: "Segoe UI", Size: 10.5, Weight: 600}
 		w := m.MeasureText(roleFont, st.Role).W + 20 + 13 + 2
+		// On a window 960 px wide or less the chip is its dot alone.
+		dotOnly := r.W <= 960
+		if dotOnly {
+			w = 23
+		}
 		rx -= 8 + w
 		role := newSpot("role", st.Role, func(x *ui.Ctx, c ui.Canvas, s *spot) {
 			bg, border, fg, dot, dot2 := roleChipColors(x, t.f.State.RoleTone)
@@ -167,6 +175,9 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 			c.FillRoundRect(s.Bounds, s.Bounds.H/2, bg)
 			c.StrokeRoundRect(s.Bounds, s.Bounds.H/2, 1, border)
 			dr := ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 10.5, W: 7, H: 7}
+			if dotOnly {
+				dr.X = s.Bounds.X + 8
+			}
 			c.FillRoundRect(dr, 3.5, dot)
 			if dot2 != dot {
 				// .is-both: the dot is half blue, half amber.
@@ -174,7 +185,9 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 				c.FillRoundRect(dr, 3.5, dot2)
 				c.PopClip()
 			}
-			c.Text(roleFont, fg, s.Bounds.X+24, textY(c, roleFont, s.Bounds), t.f.State.Role)
+			if !dotOnly {
+				c.Text(roleFont, fg, s.Bounds.X+24, textY(c, roleFont, s.Bounds), t.f.State.Role)
+			}
 		}, t.f.Do.OpenRole)
 		role.Tooltip = st.RoleTitle
 		role.Layout(x, ui.Rect{X: rx, Y: r.Y + 6, W: w, H: 28})
@@ -228,7 +241,11 @@ func (t *topBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	// Emblem (22 px) and the full product name, 600 13px.
 	drawEmblem(c, ui.Rect{X: t.Bounds.X + 12, Y: t.Bounds.Y + 9, W: 22, H: 22})
 	brand := ui.Font{Family: "Segoe UI", Size: 13, Weight: 600}
-	c.Text(brand, x.Theme.Ink, t.Bounds.X+42, textY(c, brand, t.Bounds.Inset(ui.Insets{Bottom: 1})), "Server Inventory and Migration Manager")
+	name := "Server Inventory and Migration Manager"
+	if t.tabsX > 0 {
+		name = ui.TextFits(c, brand, name, t.tabsX-12-(t.Bounds.X+42))
+	}
+	c.Text(brand, x.Theme.Ink, t.Bounds.X+42, textY(c, brand, t.Bounds.Inset(ui.Insets{Bottom: 1})), name)
 	ui.PaintChildren(x, c, &t.Node)
 }
 

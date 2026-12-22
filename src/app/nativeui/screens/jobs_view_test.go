@@ -158,6 +158,14 @@ func TestJobsScreen(t *testing.T) {
 		uu := ui.NewUI(th.t, nativeuitest.NewHost(), f)
 		uu.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, uu, ui.Size{W: 1366, H: 768}, "live-jobs-"+th.name)
+		// The smallest window: every toolbar button stays whole.
+		uu.Resize(ui.Size{W: 784, H: 561})
+		uu.Layout()
+		for _, c := range j.bar.Children {
+			if b := c.Base().Bounds; b.Right() > j.Bounds.Right()-7 {
+				t.Fatalf("a Jobs toolbar control ends at %v of %v", b.Right(), j.Bounds.Right())
+			}
+		}
 	}
 }
 

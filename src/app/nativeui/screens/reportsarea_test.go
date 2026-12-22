@@ -101,6 +101,19 @@ func TestReportsArea(t *testing.T) {
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "reports-empty")
+	// Small windows: the library's buttons and the empty state stay whole.
+	for _, size := range []ui.Size{{W: 740, H: 497}, {W: 964, H: 636}} {
+		u.Resize(size)
+		u.Layout()
+		p := a.libPane
+		if w := ui.MeasureOf(&u.Ctx, p.genB, ui.Size{W: 400, H: 28}).W; p.genB.Bounds.W < w || p.openB.Bounds.Y == p.genB.Bounds.Y {
+			t.Fatalf("%v: Generate reports is %v of %v wide", size, p.genB.Bounds.W, w)
+		}
+		if a.empty.Bounds.Bottom() > a.Bounds.Bottom()-8 {
+			t.Fatalf("%v: the empty state ends at %v", size, a.empty.Bounds.Bottom())
+		}
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
 
 	// Opening a saved report loads it into the viewer and reads it.
 	a.openItem(a.lib.reports[0])

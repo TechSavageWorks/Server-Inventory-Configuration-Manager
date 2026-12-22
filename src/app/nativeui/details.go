@@ -101,6 +101,16 @@ func (p *DetailsPane) Measure(_ *Ctx, avail Size) Size {
 	return Size{w, p.Height}
 }
 
+// ShrinkFloor is how far a short window may squeeze the pane: its head and
+// the first task or two lines stay visible (least: the head alone).
+func (p *DetailsPane) ShrinkFloor(least bool) float64 {
+	h := 2.0 + PaneGripH + PaneHeadH
+	if !least {
+		h += 84
+	}
+	return h
+}
+
 func (p *DetailsPane) inner() Rect { return p.Bounds.Inset(Uniform(1)) }
 
 func (p *DetailsPane) grip() Rect {
