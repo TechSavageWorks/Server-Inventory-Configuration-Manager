@@ -387,6 +387,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.tasks.Primary = &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
 	}
 	var acts, more []*ui.Task
+	// Post-cutover checklist… (#rpcoChecklist): once the cutover is done
+	// and no live cutover of this job runs.
+	if done && !resume && !lvRunning {
+		acts = append(acts, &ui.Task{Text: "Post-cutover checklist…", Icon: "check", Disabled: off, Tooltip: "Check the replacement before retiring the old server", OnClick: func() { r.openPostChecklist(agentID, jobID) }})
+	}
 	if iso != nil || isoOK {
 		acts = append(acts, &ui.Task{Text: "Client isolation…", Disabled: off || busy && iso == nil, Tooltip: "Block the listed ports on the original or its replacement on this Hyper-V host", OnClick: func() { r.openIsolation(agentID, jobID, nil) }})
 	}

@@ -142,6 +142,8 @@ type rpcoCtx struct {
 	agent  string
 	id     string
 	editor *rpEditor
+	// post is set for the Post-cutover checklist (rpcoOpen(false, true)).
+	post   *rpcoPost
 	plan   RpcoPlan
 	set    RpcoSettings
 	dirty  bool
@@ -167,6 +169,7 @@ type rpcoCtx struct {
 	newNameF                   ui.Widget
 	nameNote                   *ui.Label
 	storageCard                *ui.Box
+	storageF                   ui.Widget
 	storage                    *ui.Select
 	drives                     *ui.Box
 	driveGB                    map[string]*ui.TextField
@@ -295,7 +298,12 @@ func (c *rpcoCtx) build() {
 		title += " - " + name
 	}
 	intro := "Save the plan now. Review DNS before cutover and confirm shadow copy changes after startup."
+	if c.post != nil {
+		title = strings.Replace(title, "Cutover settings", "Post-cutover checklist", 1)
+	}
 	switch {
+	case c.post != nil:
+		intro = "Check the replacement before retiring the old server. Confirmations are saved with this job."
 	case c.editor != nil:
 		intro = "Optional. Save these choices with the job. No changes are made to either server."
 	case r.editor != nil:
@@ -345,10 +353,12 @@ func (c *rpcoCtx) build() {
 	// Shadow copies and Previous Versions.
 	c.storage = pageSelect([]ui.Option{{Value: "review", Text: "Review recommendations"}, {Value: "match", Text: "Match safe limits and existing schedules"}, {Value: "custom", Text: "Customize by drive"}, {Value: "skip", Text: "Leave unchanged"}, {Value: "later", Text: "Decide at cutover"}}, "review")
 	c.drives = ui.VBox(8)
+	c.storageF = formField("After the replacement starts", c.storage)
+	c.storageF.Base().Hidden = c.post != nil
 	c.auditNote = formHelp("")
 	stKids := []ui.Widget{ui.Text("Shadow copies and Previous Versions", 12.5, ui.WeightBold, ui.ToneText),
 		formHelp("File copies leave snapshot history on the old server. Backup snapshots do not imply a Previous Versions schedule."),
-		formField("After the replacement starts", c.storage), c.drives, c.auditNote}
+		c.storageF, c.drives, c.auditNote}
 	if c.editor == nil {
 		adv := ui.SecondaryButton("Advanced shadow copy settings", "", c.openAdvanced)
 		stKids = append(stKids, adv)
@@ -369,10 +379,17 @@ func (c *rpcoCtx) build() {
 	saveText := "Save settings"
 	if c.editor != nil {
 		saveText = "Use these settings"
+	} else if c.post != nil {
+		saveText = "Save checklist"
 	}
 	c.save = ui.PrimaryButton(saveText, c.doSave)
 	cancel := ui.SecondaryButton("Cancel", "", func() { c.close() })
-	c.d = ui.NewDrawer(title, ui.VBox(12, formHelp(intro), netCard, c.storageCard), cancel, c.save)
+	body := ui.VBox(12, formHelp(intro), netCard, c.storageCard)
+	if c.post != nil {
+		netCard.Hidden = true
+		body.Children = append(body.Children, c.postCard())
+	}
+	c.d = ui.NewDrawer(title, body, cancel, c.save)
 	c.d.SetFootLead(ui.Spacer(), c.status)
 	c.d.OnClose = func() {
 		c.closed = true
@@ -465,6 +482,9 @@ func (c *rpcoCtx) fill(e RpcoEntry) {
 		c.say("The destination has changed. Verify the target before applying saved settings.", true)
 	}
 	c.sync()
+	if c.post != nil {
+		c.drawPost(VSSAnswer{})
+	}
 	c.inspect(false)
 }
 
@@ -514,6 +534,9 @@ func (c *rpcoCtx) inspect(refresh bool) {
 		return
 	}
 	c.auditNote.Text = "Reading volume settings..."
+	if c.post != nil {
+		c.post.verify.Disabled = true
+	}
 	target := c.target
 	if c.editor != nil {
 		target = ""
@@ -541,6 +564,11 @@ func (c *rpcoCtx) inspect(refresh bool) {
 				c.auditNote.Text = "Source details unavailable. Check again before applying."
 			default:
 				c.auditNote.Text = "Limits and schedules need confirmation on the replacement."
+			}
+			if c.post != nil {
+				c.post.verify.Disabled = false
+				c.drawPost(d)
+				return
 			}
 			c.drawDrives(d)
 		})
@@ -643,6 +671,14 @@ func (c *rpcoCtx) drawDrives(d VSSAnswer) {
 // doSave is rpcoSave.
 func (c *rpcoCtx) doSave() {
 	p, s := c.plan, c.set
+	if c.post != nil {
+		p.Checked = map[string]bool{}
+		for k, cb := range c.post.ticks {
+			p.Checked[k] = cb.Checked
+		}
+		c.persist(RpcoEntry{Settings: s, Plan: &p})
+		return
+	}
 	s.NewAddress = ""
 	p.Network = c.network.Value
 	p.Storage = c.storage.Value
@@ -732,6 +768,11 @@ func (c *rpcoCtx) doSave() {
 		c.close()
 		return
 	}
+	c.persist(value)
+}
+
+// persist saves the entry and closes (rpcoSave's last part).
+func (c *rpcoCtx) persist(value RpcoEntry) {
 	c.save.Disabled = true
 	c.r.rpcoPersist(c.agent, c.id, value, func(err error, e RpcoEntry) {
 		if c.closed {
@@ -743,6 +784,10 @@ func (c *rpcoCtx) doSave() {
 			return
 		}
 		c.close()
+		if c.post != nil {
+			c.r.setNote("Checklist saved.", false)
+			return
+		}
 		c.r.setNote("Cutover settings saved.", false)
 		if e.Settings.Enabled && e.Settings.Approved == "" {
 			c.r.openJobDNS(c.agent, c.id)

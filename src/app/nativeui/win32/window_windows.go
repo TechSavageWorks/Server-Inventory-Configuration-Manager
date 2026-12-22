@@ -706,6 +706,14 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		delta := float64(int16((wp>>16)&0xFFFF)) / 120
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseWheel, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Wheel: delta, Mods: mods()})
 		return 0
+	case wmMouseHWheel:
+		// The tilt wheel and a touchpad's sideways swipe: a sideways scroll,
+		// as Shift+wheel (positive delta moves the content's right side in).
+		pt := point{int32(int16(lp & 0xFFFF)), int32(int16((lp >> 16) & 0xFFFF))}
+		call(pScreenToClient, hwnd, uintptr(unsafe.Pointer(&pt)))
+		delta := float64(int16((wp>>16)&0xFFFF)) / 120
+		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseWheel, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Wheel: -delta, Mods: mods() | nativeui.ModShift})
+		return 0
 	case wmKeyDown, wmSysKeyDown:
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.KeyDown, Key: nativeui.Key(wp), Mods: mods(), Time: time.Now()})
 		if m == wmSysKeyDown && (wp == 0x73 /* F4 */ || wp == 0x20) {
