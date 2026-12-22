@@ -248,6 +248,7 @@ const (
 	wmMButtonDown   = 0x0207
 	wmMButtonUp     = 0x0208
 	wmMouseWheel    = 0x020A
+	wmMouseHWheel   = 0x020E
 	wmMouseLeave    = 0x02A3
 	wmDpiChanged    = 0x02E0
 	wmApp           = 0x8000

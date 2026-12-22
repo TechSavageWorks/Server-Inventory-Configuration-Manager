@@ -148,6 +148,10 @@ type RvRecord struct {
 	Access       *IsoAccess `json:"access"`
 	Application  *IsoApp    `json:"application"`
 	Guided       *RvGuided  `json:"guided"`
+	// StartupJob and StartupState are the moved server's first start, as
+	// isolation checked it (confirmed, manual, attention or pending).
+	StartupJob   string `json:"startupJob"`
+	StartupState string `json:"startupState"`
 }
 
 var isoStates = map[string]string{"original": "Original open", "replacement": "Replacement open", "blocked": "Both blocked", "test-original": "Test client only on original", "test-replacement": "Test client only on replacement", "removed": "Removed"}

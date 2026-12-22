@@ -126,6 +126,7 @@ func NewServerList(api API) *ServerList {
 		s.post(map[string]any{"action": "atonce", "atOnce": n}, nil)
 	})
 	s.atOnce.FixedW = 64
+	s.atOnce.PageLook = true // as tall as the address field beside it
 	tools := ui.HBox(8, addF, add, pick, formField("At once", s.atOnce))
 	tools.Align = ui.AlignEnd
 

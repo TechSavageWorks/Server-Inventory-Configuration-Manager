@@ -200,19 +200,19 @@ func (l *List) Layout(_ *Ctx, r Rect) {
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
 }
 
-// contentW is the columns' full width, the last at its least.
+// contentW is the columns' full width (a column without a width at its
+// least).
 func (l *List) contentW() float64 {
 	w := 0.0
 	if l.Checks {
 		w += ListCheckW
 	}
-	last := l.lastShown()
-	for i, c := range l.Columns {
+	for _, c := range l.Columns {
 		if c.Hidden {
 			continue
 		}
 		cw := c.Width
-		if i == last || cw <= 0 {
+		if cw <= 0 {
 			cw = c.minW()
 		}
 		w += cw
@@ -270,7 +270,13 @@ func (l *List) colRects() []Rect {
 		}
 		w := c.Width
 		if i == last || w <= 0 {
-			w = math.Max(right-x, c.minW())
+			// The last column fills what is left, never narrower than its
+			// own width (so scrolled to the end it shows whole).
+			least := c.minW()
+			if c.Width > 0 {
+				least = c.Width
+			}
+			w = math.Max(right-x, least)
 		}
 		out[i] = Rect{x, l.Bounds.Y, w, ListHeadH}
 		x += w

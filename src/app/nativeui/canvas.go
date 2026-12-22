@@ -140,14 +140,21 @@ func DrawImage(c Canvas, r Rect, im *Image, smooth bool) {
 	c.FillRect(r, Hex("#000000"))
 }
 
-// BoxShadow draws CSS box-shadow: 0 dy blur col under r as soft rings
-// that fade out to blur/2 past r, so a window's shadow has no hard edge.
+// BoxShadow draws CSS box-shadow: 0 dy blur col under r: rings from
+// blur/2 inside the offset box to blur/2 outside it, each a little more
+// of the color, so the shadow ramps up across the blur from either side of
+// the edge and has no flat band.
 func BoxShadow(c Canvas, r Rect, radius, dy, blur float64, col Color) {
-	n := int(math.Max(4, math.Min(8, blur/5)))
+	n := int(math.Max(4, math.Min(10, blur/5)))
 	base := float64(col.A) / 255
-	for i := n; i >= 1; i-- {
-		g := blur / 2 * float64(i) / float64(n)
-		a := base * 2.2 / float64(n) * (1 - float64(i-1)/float64(n))
-		c.FillRoundRect(Rect{r.X - g, r.Y + dy - g, r.W + 2*g, r.H + 2*g}, radius+g, Color{col.R, col.G, col.B, 255}.WithAlpha(a))
+	a := base / float64(n)
+	solid := Color{col.R, col.G, col.B, 255}
+	for i := n - 1; i >= 0; i-- {
+		g := -blur/2 + blur*(float64(i)+0.5)/float64(n)
+		w, h := r.W+2*g, r.H+2*g
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		c.FillRoundRect(Rect{r.X - g, r.Y + dy - g, w, h}, math.Max(0, radius+g), solid.WithAlpha(a))
 	}
 }
