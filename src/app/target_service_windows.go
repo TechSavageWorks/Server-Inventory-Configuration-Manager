@@ -253,7 +253,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.volsync.mu.Lock()
 			vsRunning := app.volsync.running
 			loadedPlan := app.vsLoadLocked()
-			hasCreds := vsServiceCanRunPlan(true, loadedPlan, app.volsync.password)
+			hasCreds := vsServiceCanRunPlan(true, loadedPlan, app.volsync.password) && app.volsync.signIns.Usable(loadedPlan, app.volsync.password, time.Now())
 			app.volsync.mu.Unlock()
 
 			app.boothere.mu.Lock()

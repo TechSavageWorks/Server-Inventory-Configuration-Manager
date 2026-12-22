@@ -1375,7 +1375,7 @@ func lcPasswordNeeded(plan *vsPlan, serviceMode, hasPassword, drivesCarried bool
 	if strings.TrimSpace(plan.User) == "" {
 		return "The background receiver service needs a saved Windows account for " + plan.Source + " to copy the drives a last time. Open the application on this server and save an administrator account for " + plan.Source + " with Remember sign-ins turned on, then choose Continue the cutover."
 	}
-	return "Type the password of " + plan.User + " for the drive copies first: the application restarted and keeps it only in memory. Nothing was stopped; once it is typed, choose the cutover again."
+	return "Type the password of " + plan.User + " for the drive copies first: it is not held any more, or " + plan.Source + " refused it. Nothing was stopped; once it is typed, choose the cutover again."
 }
 
 // lcBackoff is the wait before retry n (from 0): 5, 10, 20, then 30 seconds.

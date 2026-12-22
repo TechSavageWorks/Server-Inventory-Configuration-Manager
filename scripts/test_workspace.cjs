@@ -610,7 +610,7 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:repl.bootDisks||[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='cutover'&&volsync.offUnsure&&!data.offStayed){send(409,{ok:false,error:'The old server is off, so nobody can tell from here whether it was used again after its last copy (shut down 2:14 AM). Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again.'});return;}
-   if(action==='job'&&data.action==='cutover'&&volsync.needPassword&&!volsync.password){send(409,{ok:false,error:'Type the password of '+volsync.plan.user+' for the drive copies first: the application restarted and keeps it only in memory. Nothing was stopped; once it is typed, choose the cutover again.'});return;}
+   if(action==='job'&&data.action==='cutover'&&volsync.needPassword&&!volsync.password){send(409,{ok:false,error:'Type the password of '+volsync.plan.user+' for the drive copies first: it is not held any more, or '+volsync.plan.source+' refused it. Nothing was stopped; once it is typed, choose the cutover again.'});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address.replace(/:44380$/,'')+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};
     const jobs=repl.agents[0].live.jobs,existing=jobs.findIndex(j=>data.spec.id&&j.spec.id===data.spec.id);
     if(existing>=0){job.spec.id=data.spec.id;jobs[existing]=job;}
@@ -10997,7 +10997,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpCutPassword').fill('wrong');await f.page.locator('#rpCutPassGo').click();
   await f.page.waitForFunction(()=>/did not sign in to OLDSRV/.test(document.querySelector('#rpCutStatus').textContent),null,{timeout:10000});assert(await f.page.locator('#rpCutPass').isVisible());
   await f.page.screenshot({path:out+'/cutover-password.png'});
-  await f.page.locator('#rpCutPassRemember').check();await f.page.locator('#rpCutPassword').fill('Fict10nal!');await f.page.locator('#rpCutPassword').press('Enter');
+  await f.page.locator('#rpCutPassRemember').check();await f.page.locator('#rpCutPassword').fill('Fict10nal!');
+  // Rule 395: a drive that waited for the password is copied first, and the same press then cuts over.
+  const late=f.volsync.plan.pairs.find(p=>p.letter==='D');Object.assign(late,{state:'failed',error:'the account or password was refused by OLDSRV'});
+  await f.page.locator('#rpCutPassword').press('Enter');
+  await f.page.waitForFunction(()=>/Drive D: is copied first, then the cutover starts by itself/.test(document.querySelector('#rpCutStatus').textContent),null,{timeout:10000});
+  Object.assign(late,{state:'running',error:''});await f.page.waitForTimeout(4500);
+  assert.equal(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').length,1,'nothing is cut over while the drive copies');
+  await f.page.screenshot({path:out+'/cutover-after-copy.png'});late.state='done';
   await f.page.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:10000});
   const pw=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='password');assert.deepEqual(pw.map(c=>c.body.remember),[false,true]);
   const cut=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover');assert.equal(cut.length,2,'the confirmed cutover goes on by itself');assert.deepEqual(cut[1].body,cut[0].body);
@@ -11021,6 +11028,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.volsync.plan.pairs.forEach(p=>{if(p.dest){p.state='done';p.finalOk=true;p.lastFinal=true;}});
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-ended]');return n&&n.textContent==='Drive copies stopped';},null,{timeout:15000});
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveEnded').classList.contains('hidden'),null,{timeout:15000});
+  // An old recovery point is explained by the last copy, never by a password that is not the reason.
+  const was={at:job.status.recoveryPoint,rpo:job.rpoSeconds,user:f.volsync.plan.user};
+  job.status.recoveryPoint='2026-12-01T10:00:00Z';job.rpoSeconds=90000;f.volsync.plan.user='OLDSRV\\Administrator';f.volsync.needPassword=true;
+  await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-ended]');return n&&/had their last copy/.test(n.closest('td').title);},null,{timeout:15000});
+  assert(!/password/.test(await f.page.evaluate(()=>document.querySelector('#rpRows [data-rp-ended]').closest('td').title)));
+  job.status.recoveryPoint=was.at;job.rpoSeconds=was.rpo;f.volsync.plan.user=was.user;f.volsync.needPassword=false;
   // The hint and its button are inside their cell and the list, never cut off, in both window sizes.
   for(const [width,height] of [[1366,768],[1024,768]]){
    await f.page.setViewportSize({width,height});await f.page.waitForTimeout(300);
@@ -12914,7 +12927,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>/Cutover rolled back/.test(document.body.textContent),null,{timeout:15000});
   assert(!/Cutover finished/.test(await p.evaluate(()=>document.body.innerText)));
   // Rule 388: one press updates it. Only a refused sign-in opens the setup, filled in.
-  let push=0,go,refuse=true;const pushed=[];await p.route('**/api/repl/receiverpush',async r=>{push++;pushed.push(r.request().postDataJSON());if(refuse){await r.fulfill({status:502,json:{ok:false,error:'Access is denied.'}});return;}await new Promise(x=>{go=x;});info.version='3.6.51';await r.fulfill({json:{ok:true,targetId:'tg1',computer:'BIRCH',address:target,port:44380,folder:'C:\\Received',thumbprint:pin}});});
+  let push=0,go,refuse=true,asks=true;const pushed=[];await p.route('**/api/repl/receiverpush',async r=>{push++;pushed.push(r.request().postDataJSON());if(refuse){await r.fulfill({status:502,json:{ok:false,error:'Access is denied.'}});return;}await new Promise(x=>{go=x;});info.version='3.6.51';if(asks){plan.user='OAK\\Administrator';plan.updated=new Date().toISOString();info.volSyncHasCreds=false;}await r.fulfill({json:{ok:true,targetId:'tg1',computer:'BIRCH',address:target,port:44380,folder:'C:\\Received',thumbprint:pin}});});
   await b.click();
   await p.waitForFunction(()=>/on BIRCH was not updated: Access is denied\. Check the sign-in, then press Start target service/.test(document.querySelector('#rpTargetPushStatus').textContent),null,{timeout:10000});
   assert.equal(await p.locator('#rpTargetPushHost').inputValue(),target);
@@ -12931,11 +12944,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>!document.querySelector('#rpLiveOld').classList.contains('hidden'),null,{timeout:10000});
   push=0;await up.click();
   await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-target-update]');return n&&n.disabled&&/Updating target/.test(n.textContent)&&document.querySelector('#rpLiveOldGo').disabled;},null,{timeout:4000});
-  go();await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-target-update]')&&document.querySelector('#rpLiveOld').classList.contains('hidden')&&/BIRCH is updated/.test(document.querySelector('#appNoticeText').textContent),null,{timeout:10000});
+  go();await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-target-update]')&&document.querySelector('#rpLiveOld').classList.contains('hidden')&&/BIRCH is updated\. Its drive copies need the password of OAK\\Administrator once more/.test(document.querySelector('#appNoticeText').textContent),null,{timeout:10000});
   assert.equal(push,1);assert.equal(pushed[1].computer,target);assert.equal(pushed[1].password,'');
   // Updated: the copies start, and the row says so although the next read of the target hangs.
   plan.pairs[1].finalOk=plan.pairs[1].lastFinal=true;
   await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-startcopies]');return n&&/Start drive copies/.test(n.textContent);},null,{timeout:20000});
+  asks=false;delete plan.updated;plan.user='';
   info.volSyncPlan=JSON.parse(JSON.stringify(plan));let held=0;
   await p.route('**/api/repl/volsync*',r=>r.request().method()==='GET'?(held++,undefined):r.fallback());
   await p.locator('#rpRows [data-rp-startcopies]').click();

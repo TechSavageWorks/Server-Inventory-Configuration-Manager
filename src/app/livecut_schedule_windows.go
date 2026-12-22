@@ -53,7 +53,7 @@ func (a *application) lcTimeSet(agent, job string, plan *vsPlan, at time.Time, v
 		return errors.New("a cutover runs on this computer already")
 	}
 	a.volsync.mu.Lock()
-	hasPassword := a.volsync.password != ""
+	hasPassword := a.volsync.signIns.Usable(plan, a.volsync.password, time.Now())
 	a.volsync.mu.Unlock()
 	if why := lcPasswordNeeded(plan, a.serviceMode, hasPassword, false); why != "" {
 		return errors.New(why)

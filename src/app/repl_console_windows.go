@@ -1636,7 +1636,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				if errors.As(err, &refusal) {
 					// The page draws the readiness read just now and what
 					// changed (rule 292).
-					writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The cutover was not started: " + err.Error() + ".", "readiness": refusal.Result, "changed": refusal.Changed})
+					writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The cutover was not started: " + err.Error() + ".", "say": "The cutover was not started.", "do": rdySentence(err.Error()), "readiness": refusal.Result, "changed": refusal.Changed})
 					return
 				}
 				a.replFail(response, http.StatusConflict, "The cutover was not started: "+err.Error()+".")

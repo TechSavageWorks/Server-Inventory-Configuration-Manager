@@ -124,7 +124,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	in.Testing = a.asTestingJobs(console)
 	in.VolSync = a.vsPlanCopy()
 	a.volsync.mu.Lock()
-	held := a.volsync.password != ""
+	held := a.volsync.signIns.Usable(in.VolSync, a.volsync.password, time.Now())
 	a.volsync.mu.Unlock()
 	cut := a.livecut.View()
 	if loc, ok := a.localTargetServiceClient(); ok {

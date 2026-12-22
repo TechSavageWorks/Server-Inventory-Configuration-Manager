@@ -422,8 +422,10 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	switch {
 	case st.Failures > 0 || st.State == replStateError:
 		c.Status, c.Detail, c.Fix = rdyFail, "The latest round failed: "+rdyOr(st.LastError, "no reason was given")+".", "Fix the cause, then Sync now and let a round finish."
+	case rdyDiskErrors(st) == 0 && in.Plan != nil && driveErrors > 0 && len(vsRefusedDrives(in.Plan)) == driveErrors:
+		c.Status, c.Detail, c.Fix = rdyFail, in.Plan.Source+" refused the account or password of the drive copies, "+rdyOr(in.Plan.User, "the current sign-in")+".", "Type the password in the job's details. The drives then copy again by themselves."
 	case rdyDiskErrors(st) > 0 || driveErrors > 0:
-		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyDiskErrors(st)+driveErrors, "disk or drive")+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
+		c.Status, c.Detail, c.Fix = rdyFail, rdyDrivesText(rdyDiskErrors(st)+driveErrors)+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
 	case in.View.RecoveryTracking && !spec.FilesOnly && seeded && !st.Consistent && st.State != replStateSyncing && st.State != replStateCutover && st.State != replStateCutDone:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "The primary disks may contain a partial round.", "Resume or sync the job and wait for a full round before reviewing cutover."
 	case rdyZero(st.LastEnd) && !seeded:
@@ -643,6 +645,13 @@ func rdySeeded(in rdyInput) (bool, int, int, int) {
 		return drives, total, done, errs
 	}
 	return base && drives, total, done, errs
+}
+
+func rdyDrivesText(n int) string {
+	if n == 1 {
+		return "1 disk or drive"
+	}
+	return rdyItoa(n) + " disks or drives"
 }
 
 func rdyDiskErrors(st replJobStatus) int {
@@ -1019,17 +1028,27 @@ type rdyGateError struct {
 func (e *rdyGateError) Error() string { return e.Message }
 
 // rdyRereadWorth: a blocked decision that a fresh read may clear (evidence
-// that is stale or unknown, or a swap check that may have been fixed).
+// that is stale or unknown, a swap check that may have been fixed, or a
+// failed copy that may run or have finished since).
 func rdyRereadWorth(res rdyResult) bool {
 	for _, c := range res.Checks {
 		if !c.Required || c.ID == "authorization" {
 			continue
 		}
-		if c.Status == rdyStale || c.Status == rdyUnknown || c.ID == "swap" && c.Status == rdyFail {
+		if c.Status == rdyStale || c.Status == rdyUnknown || (c.ID == "swap" || c.ID == "latest-sync") && c.Status == rdyFail {
 			return true
 		}
 	}
 	return false
+}
+
+// rdySentence makes a reason a sentence of its own.
+func rdySentence(text string) string {
+	text = strings.TrimSuffix(strings.TrimSpace(text), ".")
+	if text == "" {
+		return ""
+	}
+	return strings.ToUpper(text[:1]) + text[1:] + "."
 }
 
 // rdyRefusal words a refusal after the readiness was read again.

@@ -1902,12 +1902,12 @@ func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
 	}
 	for i := range rows {
 		r := &rows[i]
-		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver {
+		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver || r.CopiesEnded {
 			continue
 		}
 		r.PasswordFor = strings.TrimSpace(plan.User)
 		if r.Reason == "" {
-			r.Reason = "The drive copies need the password of " + r.PasswordFor + " again: the application restarted and keeps it only in memory. Type it in the job's details."
+			r.Reason = "The drive copies need the password of " + r.PasswordFor + " again: it is not held any more, or the old server refused it. Type it in the job's details."
 		}
 	}
 }

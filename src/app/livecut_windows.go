@@ -1197,7 +1197,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		}
 	}
 	a.volsync.mu.Lock()
-	hasPassword := a.volsync.password != ""
+	hasPassword := a.volsync.signIns.Usable(plan, a.volsync.password, time.Now())
 	a.volsync.mu.Unlock()
 	carried := lcCarried(a.livecut.View(), agent, job)
 	if why := lcPasswordNeeded(plan, a.serviceMode, hasPassword, carried["drives"]); why != "" {

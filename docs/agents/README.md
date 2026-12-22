@@ -573,3 +573,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [391](rules/391-400.md#rule-391) | A cutover of several servers says why one did not start |
 | [392](rules/391-400.md#rule-392) | A live cutover lets the running round finish before anything stops |
 | [394](rules/391-400.md#rule-394) | The log says where a cutover's time goes |
+| [395](rules/391-400.md#rule-395) | The drive copies never send a missing or refused password |
