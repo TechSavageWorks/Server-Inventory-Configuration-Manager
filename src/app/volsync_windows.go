@@ -1398,6 +1398,16 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 					vsSample(&plan.Pairs[i], used, total, time.Now().UTC())
 				}
 			}
+			// The source just said that its job replicates. A last copy of a
+			// cutover that is not running any more must not keep a drive out.
+			if held, _ := a.livecut.Held(); !held && check.job != "" {
+				for i := range plan.Pairs {
+					if p := &plan.Pairs[i]; !a.vsActiveLocked(p.Letter) && vsFinalOver(*p, time.Now()) {
+						p.FinalOK, p.LastFinal = false, false
+						upgrades = append(upgrades, fmt.Sprintf("Data drives: %s: the old server still replicates after this drive's last copy, so it is copied between rounds again.", p.Letter+":"))
+					}
+				}
+			}
 			a.vsSaveLocked()
 		}
 		if vsServiceCanRunPlan(a.serviceMode, plan, a.volsync.password) {

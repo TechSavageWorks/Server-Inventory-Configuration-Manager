@@ -514,6 +514,28 @@ func lcCarried(prev *lcView, agent, job string) map[string]bool {
 	return out
 }
 
+// lcCarriedState decides whether the steps a stopped cutover finished still
+// count, from what the old server's agent answers now. Carrying them on
+// skips the last copy of the drives, so it is only right while the old
+// server stays as that cutover left it. again: its job replicates (or waits)
+// again, so every step runs again. why: the cutover saw the old server off,
+// and it is on again with its job still cut over, so what it saved since is
+// on no copy; nothing is started.
+func lcCarriedState(prev *lcView, agent, job, state string) (again bool, why string) {
+	if state == "" || len(lcCarried(prev, agent, job)) == 0 {
+		return false, ""
+	}
+	if state != replStateCutDone {
+		return true, ""
+	}
+	for _, s := range prev.Steps {
+		if s.ID == "shutdown" && s.State == "done" {
+			return false, "The old server was started again after its last copy, so what it saved since is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
+		}
+	}
+	return false, ""
+}
+
 // lcOffChecks checks in a row, lcOffEvery apart, must find nothing of the
 // old server answering before it counts as off; lcOffWait is how long a
 // shutdown may take (SQL Server and Exchange can take many minutes).

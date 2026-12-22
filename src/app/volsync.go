@@ -1308,6 +1308,25 @@ func vsDue(p vsPair, every int, now time.Time) bool {
 	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
 }
 
+// vsFinalKept is how long a drive's last copy keeps its regular copies off
+// while the old server's job still replicates: time to finish a move by hand.
+const vsFinalKept = 30 * time.Minute
+
+// vsFinalOver says a drive's last copy is over although its job replicates:
+// that cutover stopped, was rolled back, or the copy was only tried. The
+// drive then copies again (rule 377). Before, it stayed at that copy for good
+// and nothing said so. Ask only once the source said that its job runs.
+func vsFinalOver(p vsPair, now time.Time) bool {
+	if p.Dest == "" || p.State == "running" || !p.FinalOK && !p.LastFinal {
+		return false
+	}
+	last := p.FinalAt
+	if p.LastPass.After(last) {
+		last = p.LastPass
+	}
+	return now.Sub(last) >= vsFinalKept
+}
+
 // vsSnapRetryDue: a drive whose files in use were left out is copied
 // again once its agent answers: at once when the agent did not answer at
 // the miss (it was paired again), else after vsSnapRetryEvery.

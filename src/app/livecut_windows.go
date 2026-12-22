@@ -434,6 +434,11 @@ func (o *lcWindowsOps) FinalPass() error {
 			prevScope[strings.ToUpper(l)] = rels
 		}
 	}
+	// Only this copy counts: when it cannot even start (the old server does
+	// not let us in), an earlier last copy must not pass for it.
+	for _, l := range toCopy {
+		o.a.vsSetPair(l, func(q *vsPair) { q.FinalOK = false })
+	}
 	stop := o.reportDrives(started)
 	err := o.copyFinalDrives(toCopy)
 	stop()
@@ -1077,6 +1082,21 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		return errors.New("the target is expanding a drive. Wait for verification before cutting over")
 	}
 	a.lcResume(&lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan})
+	if len(lcCarried(a.livecut.View(), agent, job)) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		view, err := (&lcWindowsOps{client: client, job: job}).status(ctx)
+		cancel()
+		if err == nil {
+			again, why := lcCarriedState(a.livecut.View(), agent, job, view.Status.State)
+			if why != "" {
+				return errors.New(why)
+			}
+			if again {
+				a.vsLog("Live cutover: the old server's job runs again since the stopped cutover, so every step runs again.")
+				a.livecut.rolledBack(agent, job, time.Now())
+			}
+		}
+	}
 	a.volsync.mu.Lock()
 	hasPassword := a.volsync.password != ""
 	a.volsync.mu.Unlock()
