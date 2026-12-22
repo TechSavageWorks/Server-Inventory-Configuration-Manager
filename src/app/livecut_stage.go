@@ -31,6 +31,9 @@ type lcStage struct {
 	// Items are the parts the sub-stage works through one by one (the
 	// old server's services as its agent stops them), each with its state.
 	Items []lcStageItem `json:"items,omitempty"`
+	// Ran only notes that this sub-stage ran: it ended between two
+	// readings, so it was never seen running.
+	Ran bool `json:"-"`
 }
 
 // lcStageItem is one sub-stage of a step: pending, running, done, skipped
@@ -205,6 +208,15 @@ func lcStageDefs(id string, plan *vsPlan) []lcStageItem {
 // ran is done, one that never ran is skipped, an unknown sub-stage is added
 // after the last one that ran. It reports whether the sub-stage changed.
 func lcApplyStage(s *lcStep, st lcStage, now time.Time) bool {
+	if st.Ran {
+		for i := range s.Stages {
+			if it := &s.Stages[i]; it.Name == st.Name && it.State != "done" && it.State != "running" {
+				it.State = "done"
+				return true
+			}
+		}
+		return false
+	}
 	if st.Label == "" {
 		st.Label = lcStageLabel(st.Name)
 	}

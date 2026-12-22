@@ -343,7 +343,11 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 	}
 	reply, err := reader.fileJournal(ctx, req)
 	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next <= 0 {
-		a.vsLog("Data drives: %s: journal unavailable, comparing all files.", p.Letter)
+		why := "its answer does not belong to this drive"
+		if err != nil {
+			why = err.Error()
+		}
+		a.vsLog("Data drives: %s: journal unavailable, comparing all files (%s).", p.Letter, why)
 		return vsCursor{}, false
 	}
 	mark := reply.Cursor

@@ -79,7 +79,63 @@ func (a *application) vsEndFinal(job string) bool {
 			resumed = true
 		}
 	}
+	a.vsDropOldMarks(job)
 	return resumed
+}
+
+// vsRanAsMoved is when this computer was last ready to start as a job's old
+// server, zero when it never was. A person can restart it by hand, so being
+// prepared counts, and so does a cutover that finished here.
+func (a *application) vsRanAsMoved(job string) time.Time {
+	var last time.Time
+	if job == "" {
+		return last
+	}
+	later := func(times ...time.Time) {
+		for _, t := range times {
+			if t.After(last) {
+				last = t
+			}
+		}
+	}
+	if r := a.sfLoadRecord(); r != nil && r.Job == job {
+		later(r.PreparedAt, r.RestartAt)
+	}
+	if r := a.bhLoadRecord(); r != nil && r.Job == job {
+		later(r.PreparedAt, r.RestartAt)
+	}
+	if v := a.livecut.View(); v != nil && v.Job == job && v.Done {
+		later(v.Finished)
+	}
+	return last
+}
+
+// vsDropOldMarks makes the next copy of every drive of a job compare every
+// file when this computer ran as the moved server since its last one.
+func (a *application) vsDropOldMarks(job string) {
+	plan, ran := a.vsPlanCopy(), a.vsRanAsMoved(job)
+	if plan == nil || plan.Job != job || ran.IsZero() {
+		return
+	}
+	for _, p := range plan.Pairs {
+		files, perms := vsDropMarksBefore(&p, ran)
+		if say := vsDroppedMarksSay(p.Letter, files, perms); say != "" {
+			a.vsSetPair(p.Letter, func(q *vsPair) { vsDropMarksBefore(q, ran) })
+			a.vsLog("%s", say)
+		}
+	}
+}
+
+// vsPassPair is the pair a pass works with, a final copy's too, without what
+// the moved server made worthless. It is asked at every pass: a rollback may
+// have ended without this computer being told, or in an older version that
+// kept the marks.
+func (a *application) vsPassPair(p vsPair) vsPair {
+	if plan := a.vsPlanCopy(); plan != nil {
+		a.vsDropOldMarks(plan.Job)
+		vsDropMarksBefore(&p, a.vsRanAsMoved(plan.Job))
+	}
+	return p
 }
 
 // lmCleanRemoteTarget asks the paired Target Service that received the job
