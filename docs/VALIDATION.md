@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | 3.6.43 | `24532a47` | 50975892351 (success) | `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877` |
 
-Published 2026-12-22 05:01 UTC with 18 assets; the public update feed served 3.6.43 with 3 banner notes and a checksum matching the published EXE (52,364,072 bytes). Not field-validated: an interactive Windows upgrade from 3.6.42.
+Published 2026-12-22 05:01 UTC with 18 assets; the public update feed served 3.6.43 with 3 banner notes and a checksum matching the published EXE (52,364,072 bytes). The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1258. The three fixes (rule 370) were tested in browser checks with sample data only. Not field-validated: a real paused files-only job, a real Windows drive extension, and an interactive Windows upgrade from 3.6.42.
 
 ## 3.6.42 published verification
 
