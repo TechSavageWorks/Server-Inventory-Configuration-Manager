@@ -250,3 +250,76 @@ func TestMoveSharedDomainControllerTimeSyncOffInProductionOnly(t *testing.T) {
 		t.Fatal("a test VM had time synchronization turned off")
 	}
 }
+
+func TestMoveSharedCopiesKeepTheirPlansRecoveryPoints(t *testing.T) {
+	// Rule 371: copies this computer receives for a live server job keep the
+	// plan's recovery points; other copies keep the receiver's own.
+	plan := msTestPlan()
+	plan.Points = &vmPointPolicy{Keep: 7, MaxHours: 48}
+	other := msTestPlan()
+	j := msNewJob("a1", "j1", "FS01", replStateIdle)
+	j.Job.Spec.Disks = []replDiskMap{{Source: "0", Target: "FS01-disk0.vhdx"}, {Source: "1", Target: "FS01-Disk1.vhdx"}}
+	k := msNewJob("a2", "j2", "APP01", replStateIdle)
+	k.Job.Spec.Disks = []replDiskMap{{Source: "0", Target: "APP01-disk0.vhdx"}}
+	groups := planGroupFile{Members: map[string]string{asKey(asKindJob, "a1", "j1"): "p1", asKey(asKindJob, "a2", "j2"): "p2"}}
+	got := msCopyPoints(groups, []mbPlanView{{ID: "p1", Settings: plan}, {ID: "p2", Settings: other}}, []msJob{j, k})
+	if len(got) != 2 || got["fs01-disk1.vhdx"].Keep != 7 || got["fs01-disk0.vhdx"].MaxHours != 48 {
+		t.Fatalf("copy points %+v", got)
+	}
+	r := &vmReceiver{points: &vmPointOptions{Policy: vmPointPolicy{Keep: 2}}}
+	r.SetCopyPoints(got)
+	if r.pointOptions("FS01-disk0.vhdx").Policy.Keep != 7 || r.pointOptions("APP01-disk0.vhdx").Policy.Keep != 2 {
+		t.Fatal("the receiver did not use each copy's own policy")
+	}
+	r.SetCopyPoints(nil)
+	if r.pointOptions("FS01-disk0.vhdx").Policy.Keep != 2 {
+		t.Fatal("a cleared policy was kept")
+	}
+}
+
+func TestMoveSharedOldVMOnlyWhenOneMatchIsOff(t *testing.T) {
+	// Rule 371: a cut-over live server job's old VM is changed only when
+	// exactly one VMware VM carries the server's name and it is off.
+	plan := msTestPlan()
+	plan.DisconnectSource = true
+	keep := msTestPlan()
+	keep.KeepSourceName = true
+	groups := planGroupFile{Members: map[string]string{asKey(asKindJob, "a1", "j1"): "p1", asKey(asKindJob, "a2", "j2"): "p2", asKey(asKindJob, "a3", "j3"): "p1"}}
+	jobs := []msJob{msNewJob("a1", "j1", "APP01", replStateCutDone), msNewJob("a2", "j2", "WEB01", replStateCutDone), msNewJob("a3", "j3", "SQL01", replStateIdle)}
+	work := msOldVMWork(groups, []mbPlanView{{ID: "p1", Name: "Wave 1", Settings: plan}, {ID: "p2", Settings: keep}}, jobs)
+	if len(work) != 1 || work[0].Server != "APP01" || !work[0].Disconnect || !work[0].Rename {
+		t.Fatalf("work %+v", work)
+	}
+	seen := lmPower{MACs: []string{"00-50-56-01-02-03"}, IPs: []string{"192.0.2.10"}}
+	inv := &vmInventory{Server: "vc01.example.com", VMs: []vmMachine{{ID: "vm-1", Name: "APP01", PowerState: "poweredOff", NICs: []vmNIC{{MAC: "00:50:56:01:02:03"}}}, {ID: "vm-2", Name: "other", GuestHostName: "web01.example.com", PowerState: "poweredOn"}, {ID: "vm-3", Name: "tmpl", GuestHostName: "APP01", Template: true}}}
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm == nil || vm.ID != "vm-1" {
+		t.Fatalf("APP01 confirmed by its MAC: %v %s", vm, why)
+	}
+	// An old clone with the server's name but other addresses is never picked.
+	inv.VMs[0].NICs = []vmNIC{{MAC: "00:50:56:0a:0b:0c", IPAddresses: []string{"192.0.2.99"}}}
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm != nil || !strings.Contains(why, "none of its network addresses") {
+		t.Fatalf("a clone was picked: %v %s", vm, why)
+	}
+	// Nothing to compare: left alone.
+	inv.VMs[0].NICs = nil
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm != nil || !strings.Contains(why, "could not be compared") {
+		t.Fatalf("an unconfirmed VM was picked: %v %s", vm, why)
+	}
+	inv.VMs[0].IPAddress = "192.0.2.10"
+	if vm, _ := msOldVMOf(inv, "APP01", lmPower{}); vm != nil {
+		t.Fatal("picked with no recorded addresses for the server")
+	}
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm == nil {
+		t.Fatalf("APP01 confirmed by its IP address: %s", why)
+	}
+	if vm, why := msOldVMOf(inv, "WEB01", seen); vm != nil || !strings.Contains(why, "not powered off") {
+		t.Fatalf("a running VM was picked: %v %s", vm, why)
+	}
+	inv.VMs = append(inv.VMs, vmMachine{ID: "vm-4", Name: "APP01-old", GuestHostName: "app01.example.com", PowerState: "poweredOff"})
+	if vm, why := msOldVMOf(inv, "APP01", seen); vm != nil || !strings.Contains(why, "2 VMware VMs") {
+		t.Fatalf("an unclear match was picked: %v %s", vm, why)
+	}
+	if vm, why := msOldVMOf(inv, "FS01", seen); vm != nil || !strings.HasPrefix(why, "no VMware VM") {
+		t.Fatalf("FS01: %v %s", vm, why)
+	}
+}
