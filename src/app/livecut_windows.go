@@ -1169,6 +1169,23 @@ func (a *application) lcCuttingAgents() map[string]bool {
 	return out
 }
 
+// targetCuttingNow says whether a paired Target Service was cutting over when
+// it was last heard, within the hour: a target that restarts at the end of a
+// cutover does not answer for a while (rule 378).
+func (a *application) targetCuttingNow(now time.Time) bool {
+	t := a.replTargets()
+	return t != nil && lcTargetsCutting(t.List(), now)
+}
+
+func lcTargetsCutting(rows []replTargetRow, now time.Time) bool {
+	for _, row := range rows {
+		if info := row.Live.Info; info != nil && info.LiveCut != nil && info.LiveCut.Running && now.Sub(row.Live.LastContact) < time.Hour {
+			return true
+		}
+	}
+	return false
+}
+
 // Message box flags for the close question.
 const (
 	lcMBYesNo      = 0x00000004

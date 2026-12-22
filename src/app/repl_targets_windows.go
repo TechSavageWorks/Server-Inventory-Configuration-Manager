@@ -268,6 +268,13 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	}
 	q := request.URL.Query()
 	q.Del("target")
+	targets := a.replTargets()
+	if request.Method == http.MethodGet && targetID != "" && targets != nil {
+		if why := targets.awayText(targetID); why != "" {
+			writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": why})
+			return true
+		}
+	}
 	parent := context.Background()
 	if request.Method == http.MethodGet {
 		parent = request.Context()
@@ -275,12 +282,15 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	status, ct, respBody, pErr := client.Proxy(ctx, request.Method, subPath, q.Encode(), body)
+	if targetID != "" && targets != nil && timeout != replLayoutTimeout {
+		targets.noteAnswer(targetID, pErr)
+	}
 	if pErr != nil {
 		writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": "The target service did not answer: " + pErr.Error()})
 		return true
 	}
 	if request.Method == http.MethodPost && status >= 200 && status < 300 && targetID != "" {
-		if targets := a.replTargets(); targets != nil {
+		if targets != nil {
 			go targets.RefreshOne(context.Background(), targetID)
 		}
 	}

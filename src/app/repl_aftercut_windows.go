@@ -504,7 +504,18 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		a.replFail(response, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
+	// Rule 378: reading the state gives up soon when the server is away, and
+	// a rollback goes on to its end even when the window is gone.
+	parent, limit := request.Context(), 15*time.Second
+	if input.Action != "state" {
+		if !a.beginCriticalOperation() {
+			a.replFail(response, http.StatusConflict, "An update is being installed. Try again after it finishes.")
+			return
+		}
+		defer a.endCriticalOperation()
+		parent, limit = context.Background(), 60*time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	st := lmReadState(ctx, client, input.Job)
 	prepare := func(st *lmState) {
@@ -536,6 +547,12 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		a.replFail(response, http.StatusConflict, "The source record changed. Reopen this job before rolling back.")
 		return
 	}
+	if input.Action != "state" {
+		// The servers restart after each step, so the application stays open.
+		a.mu.Lock()
+		a.moveHoldUntil = time.Now().Add(20 * time.Minute)
+		a.mu.Unlock()
+	}
 	switch input.Action {
 	case "state":
 	case "leave":
@@ -554,7 +571,7 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		prepare(&st)
 		st.Note = "The moved server restarts into the computer's own Windows in about a minute."
 	case "power":
-		pctx, pcancel := context.WithTimeout(request.Context(), 3*time.Minute)
+		pctx, pcancel := context.WithTimeout(parent, 3*time.Minute)
 		did, cert, err := a.lmPowerOn(pctx, console, record.ID, record.Name, input.Power)
 		pcancel()
 		input.Power.BMCPass = ""

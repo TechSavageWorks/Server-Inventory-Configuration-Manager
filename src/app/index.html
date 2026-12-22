@@ -10475,7 +10475,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               <label class="vm-check" id="lmIsolationBox"><input type="checkbox" id="lmIsolated"> I checked at the console that the replacement is off or isolated from clients and the original server.</label>
             </div>
             <div id="lmSteps" aria-live="polite"></div>
-            <details class="hidden" id="lmBmcBox"><summary>Physical server: turn it on through its iDRAC or iLO</summary><div class="migrate-help">Used only when no VM of that name is on a host open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover.</div>
+            <details class="hidden" id="lmBmcBox"><summary>Only for a physical server: its iDRAC or iLO</summary><div class="migrate-help">A VM needs nothing here: Turn on original server starts it when its host is open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover.</div>
               <div class="lm-bmc"><label class="vm-field">iDRAC or iLO address<input id="lmBmc" type="text" autocomplete="off" spellcheck="false"></label><label class="vm-field">User name<input id="lmBmcUser" type="text" autocomplete="off" spellcheck="false"></label><label class="vm-field">Password<input id="lmBmcPass" type="password" autocomplete="off"></label></div>
               <label class="vm-check hidden" id="lmCertBox"><input type="checkbox" id="lmCert"> <span id="lmCertText"></span></label></details>
             <label class="vm-check hidden" id="lmOldBox"><input type="checkbox" id="lmOld"> I verified that the original server is answering. This older agent cannot identify its role.</label>
@@ -11839,7 +11839,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     uiLifecycle=state||'closing';
     cnStopStreams();
     if(pollTimer!==null){window.clearTimeout(pollTimer);pollTimer=null;}
-    var requests=pendingRequests.slice();pendingRequests=[];
+    var requests=pendingRequests.slice();pendingRequests=[];readsRunning={};
     for(var i=0;i<requests.length;i++){requests[i].onreadystatechange=null;requests[i].abort();}
   }
   // Restart as administrator (elevate.go): Windows asks whether to allow
@@ -11878,11 +11878,35 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
 
   function byId(id) { return document.getElementById(id); }
+  // Rule 378: one read of an address runs at a time. A browser opens six
+  // connections to one server; reads that wait on a server that is away used
+  // to take them all, and the reads behind them piled up until the page
+  // could ask for nothing. What asks again meanwhile shares one next read,
+  // so it still gets an answer newer than its question. Timers skip their
+  // turn (readPending).
+  var readsRunning={},readLimitMs=180000;
+  function readPending(path){return !!readsRunning[path];}
   function request(method, path, body, callback, allowClosing) {
     if(uiLifecycle!=='active'&&!allowClosing){return;}
+    if(method!=='GET'){return sendRequest(method,path,body,callback,allowClosing);}
+    var running=readsRunning[path];
+    if(running){var later={status:0};running.push({callback:callback,handle:later,allowClosing:allowClosing});return later;}
+    var next=readsRunning[path]=[];
+    return sendRequest(method,path,body,function(err,data){
+      delete readsRunning[path];
+      if(next.length){
+        var xhr=request('GET',path,null,function(err2,data2){
+          next.forEach(function(w){w.handle.status=xhr?xhr.status:0;try{w.callback(err2,data2);}catch(e){setTimeout(function(){throw e;},0);}});
+        },next.some(function(w){return w.allowClosing;}));
+      }
+      callback(err,data);
+    },allowClosing);
+  }
+  function sendRequest(method, path, body, callback, allowClosing) {
     var xhr = new XMLHttpRequest();
     pendingRequests.push(xhr);
     xhr.open(method, path, true);
+    if(method==='GET'){xhr.timeout=readLimitMs;}
     xhr.setRequestHeader('X-App-Token', token);
     if (body !== null && body !== undefined) { xhr.setRequestHeader('Content-Type', 'application/json'); }
     xhr.onreadystatechange = function () {
@@ -21892,7 +21916,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // kept too. Switching back, or opening the application again, returns to
   // the same place. Saved in Settings\ui-place.json (ui_place.go) because the
   // guest browser profile is disposable.
-  var place={inv:{},scroll:{},sort:{},cols:{},colw:{},order:{},pick:{},pane:{},info:{},dockPos:{}},placeKey='',placeLoaded=false,placeMoved=false,placeTimer=null,placeSent='',placeShown=null,placeInput=0;
+  var place={inv:{},scroll:{},sort:{},cols:{},colw:{},order:{},pick:{},pane:{},info:{},dockPos:{}},placeKey='',placeLoaded=false,placeMoved=false,placeTimer=null,placeSent='',placeShown=null,placeInput=0,placeAsked=false;
   function placeKeyOf(inv){return inv?String(inv.server||'').toLowerCase()+'|'+(inv.serverType||''):'';}
   function placeVisible(n){return !!(n&&n.getClientRects().length);}
   // Copies the shown connection's place; force is for the moment a new
@@ -21965,6 +21989,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   function placeLoad(){
     request('GET','/api/ui-place',null,function(err,data){
+      placeAsked=true;
       if(err){return;}// No saved places (or an older backend): nothing is remembered across a restart.
       var saved=placeObj(data&&data.place);placeLoaded=true;
       var inv=placeObj(saved.inv);Object.keys(inv).forEach(function(k){if(!place.inv[k]){place.inv[k]=placeObj(inv[k]);}});
@@ -25040,7 +25065,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     request('POST',path,body,function(err,data){rpBusy=false;if(err){if(statusId){vmSetStatus(statusId,err,true);}else{notice(err,true);}}if(done){done(err,data||{});}syncRpButtons();rpRefresh();});
   }
   function rpHasFilesOnlyJob(){return rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).some(rpIsFilesOnly);});}
-  function rpRefresh(){rpLastPoll=Date.now();var comparison=rvComparisonRead();request('GET','/api/repl/state',null,function(err,data){if(comparison){comparison(err,data);}if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();rbLiveRender();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpLocalTargetEntry()&&(rpView==='targets'||!rpLocalVsState())){rpRefreshLocalVs();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
+  function rpRefresh(){rpLastPoll=Date.now();var comparison=rvComparisonRead();request('GET','/api/repl/state',null,function(err,data){if(comparison){comparison(err,data);}if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();rbLiveRender();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpLocalTargetEntry()&&(rpView==='targets'||!rpLocalVsState())){rpRefreshLocalVs();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id,true);}}}});}
   // A summary tile filters the server list to what it counts (Alerts also
   // opens the open alerts window); the same tile again, or Show all, clears the filter.
   var rpFilter='';
@@ -28787,7 +28812,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rpLogButton').disabled=rpBusy||!j;byId('rpLogButton').classList.toggle('hidden',!j);
     var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lcDone(lvCv)||lvCv.running))),cutDone=done&&!resume;
-    byId('rpCutover').disabled=rpBusy||!j||cutDone||busy||!canCut||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
+    byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||!canCut||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
     byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?'Continue the cutover…':(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!spec.cutoverAt&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!spec.cutoverAt&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
@@ -29785,6 +29810,13 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   byId('rpCutPassGo').addEventListener('click',rpCutUsePassword);
   byId('rpCutPassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpCutUsePassword();}});
+  // Rule 379: Cut over answers a press at once. A round that runs is
+  // finished first, which can take a while, and the window says so.
+  var rpCutAsking=false;
+  function rpCutWaitText(action){
+    var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),round=!!(j&&j.status&&j.status.state==='syncing');
+    vmSetStatus('rpCutStatus',action==='finish-by-hand'?'Finishing the cutover\u2026':action==='schedule'?'Saving the time\u2026':action==='rehearse'?'Asking for the rehearsal\u2026':round?'A copy round is running. The cutover starts by itself as soon as it ends. Nothing is stopped yet.':'Starting the cutover\u2026',false);
+  }
   function rpJobAction(action,extra){
     if(!rpDetail){return;}
     if(action==='log'){openRpLogDrawer();return;}
@@ -29792,6 +29824,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(action==='cutover'&&!body.target){var jCut=rpJob(rpDetail.agent,rpDetail.id),tCut=jCut?rpTargetForJob(rpDetail.agent,jCut):null;if(tCut){body.target=tCut.id;}}
     var inCut=action==='cutover'||action==='rehearse'||action==='schedule'||action==='finish-by-hand';
     if(action==='cutover'||action==='rehearse'||action==='schedule'){var rv=rdyFor(rpDetail.agent,rpDetail.id);if(rv&&rv.revision){body.reviewed=rv.revision;}}
+    if(inCut&&!rpBusy){rpCutWaitText(action);}
     rpPost('/api/repl/job',body,'rpDetailsStatus',function(err,data){
       // A refused cutover brings the readiness read just now (rule 292):
       // show it, so the next Cut over confirms what is current.
@@ -30256,14 +30289,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(arr.length>150){bw.targetJobHist[t.id]=arr.slice(-150);}
     });
   }
-  function bwLoad(force){
+  function bwLoad(force,poll){
     bwRecordJobHistory();
     var rpBox=byId('rpBwBox'),asBox=byId('asBwBox'),mpBox=byId('mpBwBox');
     var rpVis=!!(rpBox&&bwShown(rpBox));
     var otherVis=!!((asBox&&bwShown(asBox))||(mpBox&&bwShown(mpBox)));
     var rpScope=rpVis?bwRpEffectiveScope():'local';
     if(force){bw.poll=Date.now();}
-    if(otherVis||(rpVis&&rpScope==='local')){
+    if((otherVis||(rpVis&&rpScope==='local'))&&!(poll&&readPending('/api/netuse'))){
       request('GET','/api/netuse',null,function(err,data){
         if(err){bw.missing=/404|not found/i.test(String(err));bw.err=String(err);}
         else{bw.missing=false;bw.err='';bw.view=data||{};}
@@ -30274,6 +30307,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var reqKey=rpScope;
       var ep=rpScope==='targets'?'/api/netuse?scope=targets':('/api/netuse?target='+encodeURIComponent(rpScope.slice(7)));
       bw.rpScopeKey=reqKey;
+      if(poll&&readPending(ep)){return;}
       request('GET',ep,null,function(err,data){
         if(bw.rpScopeKey!==reqKey){return;}
         if(err){
@@ -30388,7 +30422,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // bwDrawSoon draws a list's panel with the list itself, so it never appears
   // later and moves the rows below it (rule 51).
   function bwDrawSoon(id){var h=byId(id);if(h&&!h.firstChild&&!bw.missing&&bwShown(h)){bwRender(h);}}
-  setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
+  setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad(false,true);}},500);
   function rpOpenJob(id){var parts=id.split('|');var ivd=byId('ivDialog');if(ivd&&ivd.open&&ivd._ivJobKey&&ivd._ivJobKey!==id){actShow(ivd,false);rpParkJobOverview();}rpDetail={agent:parts[0],id:parts[1]};rpPick=id;if(rpLogState.open&&(rpLogState.agent!==parts[0]||rpLogState.id!==parts[1])){closeRpLogDrawer();}var jOpen=rpJob(rpDetail.agent,rpDetail.id),tOpen=jOpen?rpTargetForJob(rpDetail.agent,jOpen):null;if(tOpen&&(!(vs.remote&&vs.remote[tOpen.id])||(tOpen.live&&tOpen.live.info&&(tOpen.live.info.volSyncPlan||tOpen.live.info.liveCut)))){vsLoad(tOpen.id);}byId('rpDetails').classList.remove('hidden');cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpDetailsStatus','',false);rpPaneRender();renderRpDetails();syncRpButtons();}
   function onRpAgentClick(e){
     var b=e.target.closest('button,a,input,select,textarea,summary,label');
@@ -34031,20 +34065,27 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('lmTitle').textContent='Roll back the move of '+lm.name;
     actShow(byId('lmDialog'),true,function(){if(!byId('lmDialog').open){lmReset();}});lmCall('state');
   }
-  function lmCall(action){
+  // The check every 15 seconds is quiet (rule 379): the buttons stay usable
+  // while it runs, and a step pressed meanwhile goes on when it has ended
+  // with the same state.
+  function lmCall(action,quiet){
+    if(lm.busy&&lm.quiet&&!quiet){lm.next=action;lm.quiet=false;lmDraw();return;}
     if(lm.busy||!lm.agent||!lm.job){return;}
     var who=lm,review=lm.st&&lm.st.review;
     var body={agent:lm.agent,job:lm.job,computer:lm.computer,action:action,reviewed:review||'',writes:byId('lmWrites').value,isolated:byId('lmIsolated').checked,oldConfirmed:byId('lmOld').checked};
     if(action==='power'){body.power={bmc:byId('lmBmc').value.trim(),bmcUser:byId('lmBmcUser').value.trim(),bmcPassword:byId('lmBmcPass').value,bmcThumbprint:(byId('lmCert').checked&&lm.cert)?lm.cert.thumbprint:''};if(lm.noNetwork){body.power.noNetwork=true;}byId('lmBmcPass').value='';}
-    clearTimeout(lm.timer);lm.busy=true;lm.err='';lmDraw();
+    clearTimeout(lm.timer);lm.busy=true;lm.quiet=!!quiet;if(!quiet){lm.err='';lmDraw();}
     request('POST','/api/repl/livetarget-rollback',body,function(err,data){
       if(who!==lm||!byId('lmDialog').open){return;}
+      var next=lm.next;lm.next='';
       // Rule 371: adapters that would not reconnect change nothing on the server, so the checks stand.
-      lm.busy=false;lm.err=err||'';lm.st=(!err&&data&&data.state)||(action==='power'&&err&&data&&data.noNetwork?who.st:null);
+      lm.busy=false;lm.quiet=false;lm.err=err||'';lm.st=(!err&&data&&data.state)||(action==='power'&&err&&data&&data.noNetwork?who.st:null);
       if(lm.st){lm.at=new Date();}
       if(!lm.st||review&&lm.st.review!==review){
         byId('lmOld').checked=false;byId('lmIsolated').checked=false;lmForgetController();
-        if(action==='state'&&review){byId('lmWrites').value='';}
+        // The answer about new data holds once the replacement was switched
+        // back from here: nothing writes on it any more.
+        if(action==='state'&&review&&!(lm.sent&&!(lm.st&&lm.st.moved))){byId('lmWrites').value='';}
       }
       if(action==='power'){
         lmForgetController();lm.cert=(err&&data&&data.certificate)||null;
@@ -34054,25 +34095,28 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       }
       if(action!=='state'&&!err){lm.sent=action;rpRefresh();}
       lmDraw();
-      lm.timer=setTimeout(function(){if(lm===who&&byId('lmDialog').open){lmCall('state');}},15000);
+      if(next&&(next==='state'||lm.st&&lm.st.review===review)){lmCall(next);return;}
+      if(next){lm.noNetwork=false;lm.err='The server or its job changed while it was checked. Check the steps and press again.';lmDraw();}
+      lm.timer=setTimeout(function(){if(lm===who&&byId('lmDialog').open){lmCall('state',true);}},15000);
     });
   }
   function lmDraw(){
+    var busy=lm.busy&&!lm.quiet;
     var box=byId('lmSteps'),st=lm.st,stat=byId('lmStatus');box.textContent='';
     var verified=!!(st&&st.review&&!st.otherMove&&lm.computer),answered=!!(verified&&st.answering&&st.computer&&!st.error);
     var moved=!!(answered&&st.moved),old=!!(answered&&!st.moved),cut=!!(answered&&st.jobState==='cut-over');
-    var off=!!(verified&&!st.answering),paused=!!(old&&st.jobState==='paused'),missing=lm.busy?'Checking…':'Check again';
+    var off=!!(verified&&!st.answering),paused=!!(old&&st.jobState==='paused'),missing=busy?'Checking…':'Check again';
     // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
     var retell=!!(paused&&st.cutoverAt&&!st.restoring);
-    var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!lm.busy&&!st.restoring;
+    var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
-    rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'No reply. Check the console.':missing,moved?'check':old?'ok':'auto');
-    rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(st.powerReady?'Verify isolation first':'Verify the last cutover and start it manually'):missing,old?'ok':'check');
+    rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers. It may be restarting.':missing,moved?'check':old?'ok':'auto');
+    rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(st.powerReady?'Verify isolation, then choose Turn on original server':'Turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button'):missing,old?'ok':'check');
     rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
-    byId('lmIsolationBox').classList.toggle('hidden',moved);byId('lmIsolated').disabled=lm.busy||moved;
-    byId('lmWrites').disabled=lm.busy;byId('lmOld').disabled=lm.busy;
+    byId('lmIsolationBox').classList.toggle('hidden',moved);byId('lmIsolated').disabled=busy||moved;
+    byId('lmWrites').disabled=busy;byId('lmOld').disabled=busy;
     byId('lmPower').classList.toggle('hidden',!off||!st.powerReady);
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
     byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
@@ -34080,10 +34124,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('lmPowerOffline').classList.toggle('hidden',!lm.offline||!off);byId('lmPowerOffline').disabled=!canAct||!off||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
-    byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
+    byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy;
     var issue=lm.err||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
-    stat.textContent=lm.busy?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
+    stat.textContent=busy?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
   }
   function lmNewAgent(v){var a=String(v).replace(/^v/,'').split('.').map(Number),b=[3,5,84];for(var i=0;i<3;i++){if((a[i]||0)!==b[i]){return (a[i]||0)>b[i];}}return true;}
   byId('lmClose').addEventListener('click',function(){lmReset();actShow(byId('lmDialog'),false);});
@@ -34282,11 +34326,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     return null;
   }
   // The checklist opens by itself once per switch, within six hours of it,
-  // remembered across restarts of the application.
+  // remembered across restarts of the application. The page's address, and
+  // with it localStorage, is new at every start, so the remembered places
+  // (Settings\ui-place.json) hold it (rule 379).
+  function rpcoSeenKey(k,v){return ('rpco:'+k+'|'+v).slice(-79);}
   function rpcoShownGet(){try{return JSON.parse(localStorage.getItem('simm.rpcoShown')||'{}')||{};}catch(e){return {};}}
-  function rpcoShownSet(k,v){var m=rpcoShownGet();m[k]=v;try{localStorage.setItem('simm.rpcoShown',JSON.stringify(m));}catch(e){}}
+  function rpcoShownSet(k,v){var m=rpcoShownGet();m[k]=v;try{localStorage.setItem('simm.rpcoShown',JSON.stringify(m));}catch(e){}place.info[rpcoSeenKey(k,v)]=1;placeSave();}
   function rpcoAutoOpen(k,sw){
-    if(!sw||rpcoShownGet()[k]===sw.key){return false;}
+    if(!sw||!placeAsked||place.info[rpcoSeenKey(k,sw.key)]||rpcoShownGet()[k]===sw.key){return false;}
     var at=Date.parse(sw.at);return !!at&&Date.now()-at<6*3600000&&Date.now()-at>-300000;
   }
   function rpcoRefreshJob(j,done){
@@ -34367,7 +34414,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(wasOff&&!down&&!byId('rpCutSelf').checked){down=true;}
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Confirm you will shut '+hosts.source+' down yourself or select automatic shutdown before '+hosts.target+' takes over. Two servers must never use the same IP address.',true);return;}
       var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()},fvPick=document.querySelector('input[name=rpCutVerify]:checked');extra.finalVerify=fvPick?fvPick.value:'after';if(byId('rpCutOffStayed').checked&&!byId('rpCutOffRow').classList.contains('hidden')){extra.offStayed=true;}
-      cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(err){vmSetStatus('rpCutStatus',err,true);return;}rpJobAction('cutover',extra);},tid);});return;}
+      cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){var mine=rpDetail;if(rpCutAsking){return;}rpCutAsking=true;syncRpButtons();rpCutWaitText('cutover');vsPost({action:'options',shutdown:down,restart:restart},function(err){rpCutAsking=false;syncRpButtons();if(!mine||!rpDetail||rpDetail.agent!==mine.agent||rpDetail.id!==mine.id){return;}if(err){vmSetStatus('rpCutStatus',err,true);return;}rpJobAction('cutover',extra);},tid);});return;}
     var cutExtra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
     var selected=rpDetail&&isoFor(rpDetail.agent,rpDetail.id),prompt=[svcCutSummary()],chosen=rpDetail;
     if(selected){cutExtra.isolation=selected.id;cutExtra.accessVersion=selected.version;prompt.push('Block client access on both VMs before the final copy. Access stays blocked until you verify the new owner.');}
@@ -37255,7 +37302,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('asBulkDetails').addEventListener('click',function(){actShow(byId('asResults'),true);});
   byId('asBulkLine').addEventListener('dblclick',function(){actShow(byId('asResults'),true);});
   custLoad();
-  setInterval(function(){if(activeTab==='servers'?Date.now()-asLastPoll>=4000:Date.now()-asLastPoll>=30000){asLoad();}},1500);
+  setInterval(function(){if(!readPending('/api/servers')&&(activeTab==='servers'?Date.now()-asLastPoll>=4000:Date.now()-asLastPoll>=30000)){asLoad();}},1500);
   // Migration plans (movebatch.go): many VMs seeded, kept in sync, tested
   // and cut over together on this Hyper-V host.
   var mpState=null,mpLastPoll=0,mpSelected='',mpEditing=null,mpRowsChosen={},mpPicks={},mpListWaves={},mpListMethods={},mpFilter='',mpPickText='',mpBusy=false,mpSwitchesLoaded=false;
@@ -43384,8 +43431,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function gdDcPhaseCheck(ph){return function(){var ps=gdDcPlans();if(!ps.length){return gdInfo('Save a plan first.');}var p=ps[0];if(dcPhaseDone(p,ph)){return gdOk('Done for '+p.name+'.');}if((dcState.running||{})[p.id]){return gdInfo('Running.');}return gdInfo('Not done yet.');};}
   setInterval(function(){if(activeTab==='dcmove'?Date.now()-dcLastPoll>=3000:(dcState&&vmArr(dcState.plans).length&&Date.now()-dcLastPoll>=30000)){dcLoad();}},1500);
   setInterval(function(){if(activeTab==='sqlmove'?Date.now()-sqLastPoll>=3000:(sqState&&vmArr(sqState.plans).length&&Date.now()-sqLastPoll>=30000)){sqLoad();}},1500);
-  setInterval(function(){var fast=activeTab==='plans'||(typeof asPaneKey==='string'&&asPaneKey.indexOf('plan:')===0&&activeTool.migration==='servers'&&activeTop==='migration');if(fast?Date.now()-mpLastPoll>=3000:Date.now()-mpLastPoll>=30000){mpLoad();}},1500);
-  setInterval(function(){if(activeTab==='replication'?Date.now()-rpLastPoll>=4500:Date.now()-rpLastPoll>=30000){rpRefresh();}},1500);
+  setInterval(function(){var fast=activeTab==='plans'||(typeof asPaneKey==='string'&&asPaneKey.indexOf('plan:')===0&&activeTool.migration==='servers'&&activeTop==='migration');if(!readPending('/api/plans')&&(fast?Date.now()-mpLastPoll>=3000:Date.now()-mpLastPoll>=30000)){mpLoad();}},1500);
+  setInterval(function(){if(!readPending('/api/repl/state')&&(activeTab==='replication'?Date.now()-rpLastPoll>=4500:Date.now()-rpLastPoll>=30000)){rpRefresh();}},1500);
   rpRefresh();
   setReportHeaderCollapsed(window.innerHeight<600); syncCategoryState(); poll(); tsScan(document.body); dockInit(); infoApplyAll(); vmTargetIntoTitle(); placeLoad();
   byId('vmInvTree').addEventListener('scroll',function(){placeInvSnapshot(false);});

@@ -69,6 +69,9 @@ func (a *application) desktopRequests(next http.Handler, verify func(*http.Reque
 				scope = desktopIndex
 			}
 		} else {
+			if a.appHeader(r) {
+				defer a.pageRequest(r)()
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

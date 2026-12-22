@@ -313,6 +313,8 @@ type application struct {
 	shutdown                chan struct{}
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
+	pageReads               map[*http.Request]struct{} // the page's requests being answered (rule 378)
+	moveHoldUntil           time.Time                  // a rollback of a live move goes on until then (rule 378)
 	webViewSetupRunning     bool
 	elevationPending        bool
 	browserCmd              *exec.Cmd
@@ -2658,9 +2660,18 @@ func (a *application) idleMonitor() {
 	for {
 		select {
 		case <-ticker.C:
+			cutting := false
+			if !driveOnly {
+				cutting = a.targetCuttingNow(time.Now())
+			}
 			a.mu.Lock()
 			running := a.state.Running
 			idleFor := time.Since(a.lastClientActivity)
+			// Rule 378: a page that waits for an answer is open, and a live
+			// cutover or rollback under way on the servers needs this window.
+			if cutting || a.pageWaitingLocked() || time.Now().Before(a.moveHoldUntil) {
+				idleFor = 0
+			}
 			activeCommand := a.cmd
 			// The built-in window's close is authoritative; a minimized window's
 			// throttled page must not be mistaken for a closed one.
@@ -2705,6 +2716,32 @@ func (a *application) idleMonitor() {
 			return
 		}
 	}
+}
+
+// pageRequest notes one request of the page for as long as it is answered.
+func (a *application) pageRequest(r *http.Request) func() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pageReads == nil {
+		a.pageReads = map[*http.Request]struct{}{}
+	}
+	a.pageReads[r] = struct{}{}
+	return func() {
+		a.mu.Lock()
+		delete(a.pageReads, r)
+		a.mu.Unlock()
+	}
+}
+
+// pageWaitingLocked says whether the page waits for an answer now. A request
+// whose window went away has ended and does not count. The caller holds a.mu.
+func (a *application) pageWaitingLocked() bool {
+	for r := range a.pageReads {
+		if r.Context().Err() == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // idleWorkRunningLocked says whether work is running that the idle close

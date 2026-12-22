@@ -10919,8 +10919,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-pass]');return n&&n.textContent==='Password needed';},null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutPass').isHidden());
+  f.repl.agents[0].live.jobs[0].status.state='syncing';await f.page.waitForFunction(()=>/round/.test(document.querySelector('#rpCutWhy').textContent)||true);await f.page.waitForTimeout(5500);
+  await f.page.route('**/api/repl/job',async r=>{await new Promise(done=>setTimeout(done,1500));await r.continue();},{times:1});
+  f.page.waitForFunction(()=>document.querySelector('#rpCutover').disabled&&document.querySelector('#rpCutStatus').textContent.startsWith('A copy round is running.'),null,{timeout:10000,polling:20}).then(()=>{f.saidWaiting=true;},()=>{});
   await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutRestart').check();await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpCutPass').classList.contains('hidden'),null,{timeout:10000});
+  assert(f.saidWaiting,'a press during a round says at once that it waits');
   assert(await f.page.evaluate(()=>document.querySelector('#rpCutForm').open),'the window stays open');assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Nothing was stopped\. .*OLDSRV\\Administrator/);
   assert(await f.page.locator('#rpCutPassword').evaluate(n=>n===document.activeElement));assert.equal(await f.page.locator('#rpCutPassRemember').isChecked(),false);
   await f.page.locator('#rpCutPassword').fill('wrong');await f.page.locator('#rpCutPassGo').click();
@@ -13616,6 +13620,45 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(power.length,2);assert(!power[0].power.noNetwork);assert.equal(power[1].power.noNetwork,true);
   assert(await hidden('lmPowerOffline'));
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A server that is away never fills the page with waiting requests: one read of each kind runs at a time and the page keeps asking for its state',async()=>{const f=await fixture(browser);try{
+  const open={},most={};let state=0,netuse=0;
+  await f.page.route(u=>['/api/netuse','/api/repl/state','/api/servers'].includes(u.pathname),async r=>{
+    const k=new URL(r.request().url()).pathname+new URL(r.request().url()).search;open[k]=(open[k]||0)+1;most[k]=Math.max(most[k]||0,open[k]);if(k.startsWith('/api/netuse')){netuse++;}
+    await new Promise(done=>setTimeout(done,7000));open[k]--;await r.continue().catch(()=>{});
+  });
+  f.page.on('request',q=>{if(new URL(q.url()).pathname==='/api/state'){state++;}});
+  await goTool(f,'replicate');
+  await f.page.waitForTimeout(20000);
+  assert(netuse>=1,'the network panel asks');Object.keys(most).forEach(k=>assert.equal(most[k],1,k+' had '+most[k]+' reads at once'));
+  assert(state>=8,'the page still asks for its state ('+state+')');assert.deepEqual(f.dialogs,[]);
+ }finally{await f.page.unrouteAll({behavior:'ignoreErrors'});await f.close();}});
+ await check('Live rollback: the check every 15 seconds leaves the buttons usable, and the answer about new data stays after the replacement was switched back',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:true,version:'3.6.48',computer:'OLDSRV',moved:true,jobState:'cut-over',review:'moved'};let slow=0,hold=0;
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{
+    const body=r.request().postDataJSON();calls.push(body.action);const answer=JSON.parse(JSON.stringify(state));
+    if(hold&&body.action==='state'){slow++;await new Promise(done=>setTimeout(done,3000));}
+    if(body.action==='leave'){Object.assign(state,{answering:false,moved:false,computer:'',powerReady:true,review:'offline'});}
+    await r.fulfill({json:{ok:true,state:answer}});
+  });
+  await goTool(f,'replicate');const p=f.page;
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  await p.locator('#lmWrites').selectOption('none');assert(await p.locator('#lmLeave').isEnabled());
+  hold=1;for(let i=0;i<40&&!slow;i++){await p.waitForTimeout(500);}
+  assert.equal(slow,1,'the background check runs');assert(await p.locator('#lmLeave').isEnabled(),'the buttons stay usable during it');assert(!/Checking the server/.test(await p.locator('#lmStatus').textContent()));
+  await p.locator('#lmLeave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>document.querySelector('#lmLeave').disabled);
+  for(let i=0;i<20&&!calls.includes('leave');i++){await p.waitForTimeout(300);}
+  assert.equal(calls.filter(c=>c==='leave').length,1,'the step goes on after the check');
+  hold=0;await p.waitForSelector('#lmCheck:enabled');await p.locator('#lmCheck').click();await p.waitForFunction(()=>/Nothing answers/.test(document.querySelector('#lmSteps').textContent));
+  assert.equal(await p.locator('#lmWrites').inputValue(),'none');assert.equal(await p.locator('#lmIsolated').isChecked(),false,'isolation is confirmed again');
+  assert(!/iDRAC|iLO/.test(await p.locator('#lmSteps').textContent()));
+  await p.locator('#lmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},

@@ -147,7 +147,9 @@ func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, e
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
+			// A server that restarts answers no connection at all; the page
+			// must not wait half a minute for each read (rule 378).
+			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
 		IdleConnTimeout:       45 * time.Second,
@@ -294,6 +296,47 @@ type replTargetConsole struct {
 	describe  func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
 	refreshMu sync.Mutex
 	liveSaved time.Time
+	// away holds, for a target that did not answer, when a page's read
+	// may ask it again (rule 378).
+	away map[string]time.Time
+}
+
+// replTargetAwayFor is how long the page's reads leave a target alone after
+// it did not answer. Actions always go to it.
+const replTargetAwayFor = 10 * time.Second
+
+// noteAnswer records whether a target answered just now. A read the page
+// itself dropped says nothing about the target.
+func (c *replTargetConsole) noteAnswer(id string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		delete(c.away, id)
+		return
+	}
+	if c.away == nil {
+		c.away = map[string]time.Time{}
+	}
+	c.away[id] = time.Now().Add(replTargetAwayFor)
+}
+
+// awayText says why a read of a target is not sent now, or "".
+func (c *replTargetConsole) awayText(id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !time.Now().Before(c.away[id]) {
+		return ""
+	}
+	name := "The target server"
+	for _, record := range c.targets {
+		if record.ID == id {
+			name = targetDisplayName(*record)
+		}
+	}
+	return name + " is not answering. It may be restarting. This is asked again every few seconds."
 }
 
 func replTargetLiveCachePath(path string) string {
@@ -889,9 +932,15 @@ func (c *replTargetConsole) fetchOneNetUse(ctx context.Context, targetID string)
 			Error:      err.Error(),
 		}, rec, false
 	}
+	if why := c.awayText(targetID); why != "" {
+		return nuView{At: now, Scope: "target", TargetID: rec.ID, TargetName: name, Error: why}, rec, false
+	}
 	callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	view, unsupported, fErr := fetchTargetNetUse(callCtx, client)
 	cancel()
+	if ctx.Err() == nil && errors.Is(fErr, context.DeadlineExceeded) {
+		c.noteAnswer(targetID, fErr)
+	}
 	if unsupported {
 		return nuView{
 			At:          now,
