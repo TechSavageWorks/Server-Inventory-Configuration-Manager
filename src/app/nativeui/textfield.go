@@ -18,6 +18,9 @@ type TextField struct {
 	ReadOnly    bool
 	// FontSize defaults to 13 (the page's input font).
 	FontSize float64
+	// FzMin scales FontSize with the window as the page's
+	// max(FzMin px, calc(FontSize*var(--fz))) does; 0 keeps it fixed.
+	FzMin float64
 	// Height overrides the default 38 px (the target bar's 40 px field).
 	Height float64
 	// Clear shows the in-field Clear button while there is text (input-clear.js).
@@ -101,6 +104,9 @@ func (f *TextField) font(x *Ctx) Font {
 	size := f.FontSize
 	if size == 0 {
 		size = 13
+	}
+	if f.FzMin > 0 {
+		size = x.FzSize(size, f.FzMin)
 	}
 	if f.Mono {
 		return x.Theme.MonoFont(size, WeightNormal)

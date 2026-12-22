@@ -129,7 +129,7 @@ func NewVmPlatforms(api API) *VmPlatforms {
 	s.errLine = discError()
 	s.target = ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
 		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", func(v string) { s.changeTarget(v) })
-	s.target.FixedW, s.target.Height = 194, 26
+	s.target.FixedW, s.target.Height = 194, 28
 	moving := vmText("Moving to", 11.5, ui.WeightSemibold, ui.ToneText)
 	tgt := ui.HBox(6, moving, s.target)
 	tgt.Align = ui.AlignCenter
@@ -667,6 +667,9 @@ func (s *VmPlatforms) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (s *VmPlatforms) Layout(x *ui.Ctx, rc ui.Rect) {
 	s.ctx = x
 	s.Bounds = rc
+	// The page's card sits 8 px below the top bar and 7 px after the rail,
+	// as every other tool's does (#tabVmware at 51,48).
+	rc = rc.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7})
 	// .vm-inv: at least 520 px, and as tall as the scrolling area so the
 	// tree and the page fill the card once the read bar is folded.
 	h := s.scroll.Bounds.H - 8

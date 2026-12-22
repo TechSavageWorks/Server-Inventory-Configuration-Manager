@@ -731,8 +731,9 @@ func vmReadSection(title *ui.Label, kids ...ui.Widget) *ui.Box {
 
 func vmField(ph string, max int) *ui.TextField {
 	f := ui.NewTextField(ph, nil)
-	// .migrate-row input: flex 1 1 220px, at most 360 px, 34*fz high.
-	f.Height, f.Grow, f.MaxW = 28, 1, 360
+	// .migrate-row input: flex 1 1 220px, at most 360 px, 34*fz high,
+	// max(10.5px, 13*fz) text.
+	f.Height, f.Grow, f.MaxW, f.FzMin = 28, 1, 360, 10.5
 	return f
 }
 

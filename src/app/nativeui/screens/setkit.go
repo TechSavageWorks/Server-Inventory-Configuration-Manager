@@ -74,7 +74,10 @@ func setInput(placeholder string, onChange func(string)) *ui.TextField {
 // setSelect is a 28 px .vm-field select.
 func setSelect(opts []ui.Option, value string, onChange func(string)) *ui.Select {
 	s := ui.NewSelect(opts, value, onChange)
-	s.Height = 28
+	// The Settings window's selects: 28 px, 12 px text from 5 px in, as
+	// the page draws them (Find server roles keeps "Automatically, inside
+	// running Windows…" rather than losing half of it).
+	s.Height, s.FontSize, s.Pad = 28, 12, 5
 	return s
 }
 

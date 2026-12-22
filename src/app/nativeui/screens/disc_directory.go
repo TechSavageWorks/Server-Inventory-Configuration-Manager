@@ -362,6 +362,7 @@ func NewDirectory(api API) *Directory {
 	d.body = ui.VBox(10)
 	d.pane = ui.NewDetailsPane(d.body, nil)
 	d.count = ui.Text("No sources yet.", 12.5, ui.WeightSemibold, ui.ToneText)
+	d.count.FzMin = 10.5
 	d.why = formHelp("")
 	foot := ui.HBox(10, d.count, d.why, ui.Spacer())
 	foot.Align = ui.AlignCenter
@@ -567,8 +568,11 @@ func (d *Directory) render() {
 	}
 	if len(d.rows) == 0 {
 		d.list.Empty = "Nothing read yet. Read a domain, an Exchange organization or a Microsoft 365 tenant."
-		d.count.Text = "No sources yet."
+		// The list's own empty line says this; a second bold line under it
+		// only repeats it.
+		d.count.Text, d.count.Hidden = "", true
 	} else {
+		d.count.Hidden = false
 		d.list.Empty = "No source matches."
 		d.count.Text = plural(len(d.rows), "source")
 	}

@@ -596,7 +596,9 @@ func (h *Hosts) columns() []*ui.ListColumn {
 		return &haDevice{}
 	}
 	text := func(f func(*haDevice) string) func(string) string { return func(k string) string { return f(d(k)) } }
-	name := &ui.ListColumn{Key: "device", Title: "Device", Width: 230, Text: text(func(x *haDevice) string { return x.Name })}
+	// Widths follow the page's table at 1366x768 (th boxes in the demo),
+	// with room for the full dotted mask and Last seen's time.
+	name := &ui.ListColumn{Key: "device", Title: "Device", Width: 240, MinW: 150, Text: text(func(x *haDevice) string { return x.Name })}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		dv := d(k)
 		f, sf := x.Theme.SansFont(12.5, ui.WeightSemibold), x.Theme.SansFont(11, ui.WeightNormal)
@@ -607,7 +609,7 @@ func (h *Hosts) columns() []*ui.ListColumn {
 			ui.TextCentered(c, sf, x.Theme.Ink2, at, cell, ui.TextFits(c, sf, dv.KindText, cell.Right()-at))
 		}
 	}
-	status := &ui.ListColumn{Key: "status", Title: "Status", Width: 120, Text: text(func(x *haDevice) string { return x.Status })}
+	status := &ui.ListColumn{Key: "status", Title: "Status", Width: 120, MinW: 100, Text: text(func(x *haDevice) string { return x.Status })}
 	status.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		dv := d(k)
 		ch := dv.Chip
@@ -629,10 +631,10 @@ func (h *Hosts) columns() []*ui.ListColumn {
 	seen := &ui.ListColumn{Key: "seen", Title: "Last seen", Width: 150, Text: text(func(x *haDevice) string { return discTime(x.LastSeen, h.Now()) }),
 		Less: func(a, b string) bool { return d(a).LastSeen < d(b).LastSeen }}
 	return []*ui.ListColumn{name, status,
-		{Key: "server", Title: "Found through", Width: 150, Text: text(func(x *haDevice) string { return x.Server })},
+		{Key: "server", Title: "Found through", Width: 145, Text: text(func(x *haDevice) string { return x.Server })},
 		{Key: "cluster", Title: "Cluster or site", Width: 130, Text: text(func(x *haDevice) string { return x.Cluster })},
-		{Key: "model", Title: "Model or Windows", Width: 170, Text: text(func(x *haDevice) string { return x.Model })},
-		{Key: "ip", Title: "Management address", Width: 150, Mono: true, Text: text(func(x *haDevice) string { return IPMaskText(x.IP) })},
+		{Key: "model", Title: "Model or Windows", Width: 200, Text: text(func(x *haDevice) string { return x.Model })},
+		{Key: "ip", Title: "Management address", Width: 240, Mono: true, Text: text(func(x *haDevice) string { return IPMaskText(x.IP) })},
 		nics, seen}
 }
 

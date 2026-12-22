@@ -20,6 +20,8 @@ type alAPI struct {
 	posts    []string
 	bodies   []map[string]any
 	failTest bool
+	// empty serves no history (the first open, before anything is sent).
+	empty bool
 }
 
 func newAlAPI() *alAPI {
@@ -34,7 +36,7 @@ func newAlAPI() *alAPI {
 }
 
 func (a *alAPI) view() map[string]any {
-	return map[string]any{
+	v := map[string]any{
 		"accents":       []any{map[string]any{"id": "blue", "name": "Blue"}},
 		"mailProviders": map[string]any{"m365": true, "gmail": false},
 		"settings":      a.settings,
@@ -49,6 +51,10 @@ func (a *alAPI) view() map[string]any {
 		},
 		"queued": 0,
 	}
+	if a.empty {
+		v["history"] = []any{}
+	}
+	return v
 }
 
 func (a *alAPI) Get(_ context.Context, path string, out any) error {
@@ -283,4 +289,35 @@ func TestToast(t *testing.T) {
 	if tt.Showing() != "" || len(u.Overlays()) != 0 {
 		t.Fatal("dismiss")
 	}
+}
+
+// TestAlertsDrawerEmpty is the first open: no channels, rules or history.
+// Each table shows the page's empty state rather than a bare header, and
+// the list can scroll its last heading and table clear of the details
+// pane.
+func TestAlertsDrawerEmpty(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := newAlAPI()
+	api.empty = true
+	api.settings["channels"], api.settings["rules"] = []any{}, []any{}
+	q := make(uiThread, 256)
+	st := &shell.State{Area: shell.AreaDiscovery, Tool: map[shell.Area]string{shell.AreaDiscovery: "server"}, Connected: true, Computer: "HV01", Role: "HV01 · Admin console", RoleTone: "console"}
+	frame := shell.New(st, shell.Callbacks{}, ui.VBox(0))
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), frame)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	a := OpenAlerts(&u.Ctx, api, q.post, AlertsOpts{Fixes: func() []AlertFix { return nil }})
+	defer a.Close()
+	q.drain(func() bool { return a.state != nil })
+	u.Layout()
+	for _, l := range []*ui.List{a.chList, a.ruleList, a.histList} {
+		if len(l.Order()) != 0 || l.Bounds.H < ui.ListHeadH+20 {
+			t.Fatalf("empty table %q is %v high", l.Empty, l.Bounds.H)
+		}
+	}
+	if a.chList.EmptyTitle != "No channels yet" || a.ruleList.EmptyTitle != "No rules yet" {
+		t.Fatal("empty titles", a.chList.EmptyTitle, a.ruleList.EmptyTitle)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "alerts-empty")
 }

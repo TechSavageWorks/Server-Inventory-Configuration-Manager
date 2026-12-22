@@ -31,6 +31,11 @@ type Select struct {
 	// select): 28 px, 6 px radius, surface fill, line-strong border,
 	// 500 12 px ink text at 9 px and a 10x6 chevron 7 px from the right.
 	PageLook bool
+	// FontSize replaces the 13 px text and Pad the 11 px left padding (the
+	// Settings window's selects: 12 px text, the browser's own 4 px inset
+	// and a 22 px arrow), so long choices keep more of their words.
+	FontSize float64
+	Pad      float64
 	OnChange func(string)
 }
 
@@ -58,6 +63,9 @@ func (s *Select) font(x *Ctx) Font {
 	if s.Small || s.Compact {
 		return x.Theme.SansFont(11, WeightNormal)
 	}
+	if s.FontSize > 0 {
+		return x.Theme.SansFont(s.FontSize, WeightNormal)
+	}
 	return x.Theme.SansFont(13, WeightNormal)
 }
 
@@ -78,6 +86,9 @@ func (s *Select) Measure(x *Ctx, avail Size) Size {
 	}
 	if s.PageLook {
 		return Size{math.Ceil(w) + 9 + 20 + 2, 28}
+	}
+	if s.Pad > 0 {
+		return Size{math.Ceil(w) + s.Pad + 22 + 2, h}
 	}
 	return Size{math.Ceil(w) + 22 + 28, h}
 }
@@ -107,8 +118,12 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 	if s.Disabled {
 		col = col.WithAlpha(0.45)
 	}
-	TextCentered(c, f, col, r.X+11, r, TextFits(c, f, s.text(), r.W-11-28))
-	Icon(c, "arrowdown", Rect{r.Right() - 24, r.Y + (r.H-14)/2, 14, 14}, t.Muted)
+	pad, arrow := 11.0, 28.0
+	if s.Pad > 0 {
+		pad, arrow = s.Pad, 22
+	}
+	TextCentered(c, f, col, r.X+pad, r, TextFits(c, f, s.text(), r.W-pad-arrow))
+	Icon(c, "arrowdown", Rect{r.Right() - arrow + 4, r.Y + (r.H-14)/2, 14, 14}, t.Muted)
 }
 
 func (s *Select) paintCompact(x *Ctx, c Canvas) {

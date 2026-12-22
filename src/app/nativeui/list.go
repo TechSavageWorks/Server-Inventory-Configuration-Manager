@@ -29,6 +29,11 @@ type List struct {
 	Selected string
 	// Empty is shown when there are no rows.
 	Empty string
+	// EmptyTitle turns the empty line into the page's empty state
+	// (emptyState(title, text)): a dashed, tinted box with the title in
+	// bold over Empty, wrapped (the Needs you drawer's channel and rule
+	// tables).
+	EmptyTitle string
 
 	OnSelect  func(key string)
 	OnOpen    func(key string) // double click or Enter
@@ -180,8 +185,14 @@ func (l *List) column(key string) *ListColumn {
 	return nil
 }
 
-func (l *List) Measure(_ *Ctx, avail Size) Size {
-	h := ListHeadH + l.RowH*float64(len(l.Order()))
+func (l *List) Measure(x *Ctx, avail Size) Size {
+	n := len(l.Order())
+	h := ListHeadH + l.RowH*float64(n)
+	if n == 0 && l.Empty != "" {
+		// A list that sizes to its rows keeps room for its empty line, so
+		// "Nothing sent yet." shows instead of a bare header.
+		h = ListHeadH + l.emptyH(x, avail.W)
+	}
 	if !math.IsInf(avail.H, 1) {
 		h = math.Min(h, avail.H)
 	}
@@ -212,12 +223,33 @@ func (l *List) colRects() []Rect {
 	out := make([]Rect, len(l.Columns))
 	right := l.Bounds.Right() - l.gutter()
 	last := l.lastShown()
+	// When the columns are wider than the list (a narrow window), they
+	// share the room in proportion, each down to its minimum, as the
+	// page's auto table layout does, so the last column is never cut off.
+	fixed, lastMin := 0.0, 48.0
+	for i, c := range l.Columns {
+		if c.Hidden {
+			continue
+		}
+		if i == last || c.Width <= 0 {
+			lastMin = c.minW()
+			continue
+		}
+		fixed += c.Width
+	}
+	scale := 1.0
+	if room := right - x - lastMin; fixed > 0 && room > 0 && fixed > room {
+		scale = room / fixed
+	}
 	for i, c := range l.Columns {
 		if c.Hidden {
 			out[i] = Rect{x, l.Bounds.Y, 0, ListHeadH}
 			continue
 		}
 		w := c.Width
+		if scale < 1 && w > 0 {
+			w = math.Max(c.minW(), w*scale)
+		}
 		if i == last || w <= 0 {
 			w = math.Max(right-x, c.minW())
 		}
@@ -333,8 +365,12 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 	}
 	if len(l.order) == 0 && l.Empty != "" {
-		f := Font{Family: "Segoe UI", Size: 12.5, Weight: WeightNormal}
-		TextCentered(c, f, t.Ink2, body.X+12, Rect{body.X, body.Y, body.W, l.RowH}, l.Empty)
+		if l.EmptyTitle != "" {
+			l.paintEmptyState(x, c, body)
+		} else {
+			f := Font{Family: "Segoe UI", Size: 12.5, Weight: WeightNormal}
+			TextCentered(c, f, t.Ink2, body.X+12, Rect{body.X, body.Y, body.W, l.RowH}, l.Empty)
+		}
 	}
 	c.PopClip()
 
@@ -352,6 +388,16 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 		cr := cols[ci]
 		label := strings.ToUpper(col.Title)
+		// The label gives way to the sort arrow, so the arrow never sits on
+		// the column divider (th's padding keeps 10 px each side).
+		room := cr.W - 2*listPadX
+		if !col.NoSort && col.Title != "" {
+			room -= 14
+		}
+		if spacing := 0.44 * float64(len([]rune(label))); c.MeasureText(hf, label).W+spacing > room {
+			label = TextFits(c, hf, label, room-spacing)
+		}
+		c.PushClip(Rect{cr.X, cr.Y, cr.W - 1, cr.H})
 		TextSpaced(c, hf, t.Ink2, cr.X+listPadX, cr.Y+(cr.H-c.MeasureText(hf, label).H)/2, label, 0.44)
 		if !col.NoSort && col.Title != "" {
 			w := c.MeasureText(hf, label).W + 0.44*float64(len([]rune(label)))
@@ -365,6 +411,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			gf := Font{Family: "Segoe UI", Size: 9, Weight: WeightNormal}
 			c.Text(gf, gc, cr.X+listPadX+w+4, cr.Y+(cr.H-c.MeasureText(gf, glyph).H)/2, glyph)
 		}
+		c.PopClip()
 		if ci < l.lastShown() {
 			c.FillRect(Rect{cr.Right() - 1, cr.Y + 8, 1, cr.H - 16}, t.LineToken)
 		}
@@ -682,4 +729,49 @@ func digitRun(s string) int {
 		n++
 	}
 	return n
+}
+
+// ColumnRects is where each column's header sits now (hidden ones are 0 wide).
+func (l *List) ColumnRects() []Rect { return l.colRects() }
+
+// The empty state's fonts and box (.empty-state: 14x16 padding, 6 px gap,
+// max(10.5px, 14*fz) bold title, max(10.5px, 12.5*fz) text, 8 px margin).
+func (l *List) emptyFonts(x *Ctx) (Font, Font) {
+	return x.Theme.SansFont(x.FzSize(14, 10.5), WeightBold), x.Theme.SansFont(x.FzSize(12.5, 10.5), WeightNormal)
+}
+
+func (l *List) emptyLines(x *Ctx, w float64) (title, text []string) {
+	tf, bf := l.emptyFonts(x)
+	in := math.Max(40, w-16-32)
+	return wrapText(x, tf, l.EmptyTitle, in), wrapText(x, bf, l.Empty, in)
+}
+
+func (l *List) emptyH(x *Ctx, w float64) float64 {
+	if l.EmptyTitle == "" || x == nil {
+		return l.RowH
+	}
+	tf, bf := l.emptyFonts(x)
+	tl, bl := l.emptyLines(x, w)
+	return 8 + 14 + float64(len(tl))*math.Ceil(tf.Size*1.3) + 6 + float64(len(bl))*math.Ceil(bf.Size*1.45) + 14 + 8
+}
+
+func (l *List) paintEmptyState(x *Ctx, c Canvas, body Rect) {
+	t := x.Theme
+	tf, bf := l.emptyFonts(x)
+	tl, bl := l.emptyLines(x, body.W)
+	box := Rect{body.X + 8, body.Y + 8, body.W - 16, l.emptyH(x, body.W) - 16}
+	c.FillRoundRect(box, 10, t.Themed(Hex("#f8fbff"), TwinFill))
+	strokeDashedRound(c, box, 10, t.Themed(Hex("#b9c8dc"), TwinFill))
+	y := box.Y + 14
+	for _, s := range tl {
+		lh := math.Ceil(tf.Size * 1.3)
+		TextCentered(c, tf, t.Themed(Hex("#1b2942"), TwinText), box.X+16, Rect{box.X, y, box.W, lh}, s)
+		y += lh
+	}
+	y += 6
+	for _, s := range bl {
+		lh := math.Ceil(bf.Size * 1.45)
+		TextCentered(c, bf, t.Themed(Hex("#34465f"), TwinText), box.X+16, Rect{box.X, y, box.W, lh}, s)
+		y += lh
+	}
 }

@@ -112,7 +112,7 @@ func motionWhyOff() string {
 
 // setTabs are the categories in the page's order, with their icons.
 var setTabs = []struct{ id, label, icon, title, desc string }{
-	{"general", "General", "setGeneral", "General", "Confirmation prompts, time display, theme appearance, and automatic role detection."},
+	{"general", "General", "setGeneral", "General", "Confirmation prompts, time display, theme appearance, animations, and automatic role detection."},
 	{"storage", "Storage & Output", "setStorage", "Storage & Output", "Choose where discovery reads, reports, support bundles, and local inventory packages are saved."},
 	{"production", "Copy Protection & Bandwidth", "setBandwidth", "Copy Protection & Bandwidth", "Free-space safety floors, concurrent copy caps, and scheduled network throughput limits."},
 	{"recovery", "Recovery Points", "setRecovery", "Recovery Points", "Point-in-time block retention on copies and pre-start Hyper-V VM safety checkpoints."},
@@ -668,10 +668,18 @@ func (r *setRow) label() *ui.Label {
 	return r.lbl
 }
 
-func (r *setRow) leftW(w float64) float64 { return math.Max(80, w-setRowCtlW-setRowGap) }
+func (r *setRow) leftW(x *ui.Ctx, w float64) float64 { return math.Max(80, w-r.ctlW(x, w)-setRowGap) }
+
+// ctlW is the select's 250 px, widened up to half the row when its
+// longest choice would not fit, so a choice is never cut to half its
+// words ("Automatically, inside running Windows VMs").
+func (r *setRow) ctlW(x *ui.Ctx, w float64) float64 {
+	need := ui.MeasureOf(x, r.ctl, ui.Size{W: math.Inf(1), H: 28}).W
+	return math.Max(setRowCtlW, math.Min(math.Ceil(need), math.Floor(0.5*w)))
+}
 
 func (r *setRow) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
-	lw := r.leftW(avail.W)
+	lw := r.leftW(x, avail.W)
 	h := ui.MeasureOf(x, r.label(), ui.Size{W: lw, H: math.Inf(1)}).H
 	if r.hint.Text != "" {
 		h += 2 + ui.MeasureOf(x, r.hint, ui.Size{W: lw, H: math.Inf(1)}).H
@@ -681,7 +689,7 @@ func (r *setRow) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 
 func (r *setRow) Layout(x *ui.Ctx, rc ui.Rect) {
 	r.Bounds = rc
-	lw := r.leftW(rc.W)
+	lw := r.leftW(x, rc.W)
 	lh := ui.MeasureOf(x, r.label(), ui.Size{W: lw, H: math.Inf(1)}).H
 	hh := 0.0
 	if r.hint.Text != "" {
@@ -691,7 +699,8 @@ func (r *setRow) Layout(x *ui.Ctx, rc ui.Rect) {
 	r.lbl.Layout(x, ui.Rect{X: rc.X, Y: y, W: lw, H: lh})
 	r.hint.Hidden = r.hint.Text == ""
 	r.hint.Layout(x, ui.Rect{X: rc.X, Y: y + lh + 2, W: lw, H: math.Max(0, hh-2)})
-	r.ctl.Layout(x, ui.Rect{X: rc.Right() - setRowCtlW, Y: rc.Y + 4 + math.Round((rc.H-9-28)/2), W: setRowCtlW, H: 28})
+	cw := r.ctlW(x, rc.W)
+	r.ctl.Layout(x, ui.Rect{X: rc.Right() - cw, Y: rc.Y + 4 + math.Round((rc.H-9-28)/2), W: cw, H: 28})
 }
 
 func (r *setRow) Paint(x *ui.Ctx, c ui.Canvas) {

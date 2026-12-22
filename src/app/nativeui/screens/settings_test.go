@@ -112,6 +112,12 @@ func TestSettingsWindow(t *testing.T) {
 	if got := s.genHint["motion"].Text; !strings.HasPrefix(got, setHints["motion"][""]) {
 		t.Fatal("motion hint", got)
 	}
+	// Find server roles shows its whole choice, not "Automatically, inside
+	// running Wind…".
+	u.Layout()
+	if sel := s.gen["roleDetect"]; sel.Bounds.W < ui.MeasureOf(&u.Ctx, sel, ui.Size{W: 1e9, H: 28}).W {
+		t.Fatalf("Find server roles select %v too narrow", sel.Bounds)
+	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "settings-general")
 
 	// Changing a choice posts it, says so and the native window follows.

@@ -77,6 +77,11 @@ func newDxAPI() *discAPI {
 func TestDirectoryAndExchange(t *testing.T) {
 	nativeuitest.LoadIcons(t)
 	api := newDxAPI()
+	// Before anything is read, only the list says so: no second bold
+	// "No sources yet." line under it.
+	if e := NewDirectory(api); !e.count.Hidden || e.list.Empty == "" {
+		t.Fatalf("empty count shown %q hidden=%v", e.count.Text, e.count.Hidden)
+	}
 	d := NewDirectory(api)
 	q := make(uiThread, 64)
 	d.Post = q.post
