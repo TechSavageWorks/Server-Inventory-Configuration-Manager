@@ -236,9 +236,14 @@ func run(volume string, writes int, vss bool) (r result) {
 	}
 	r.Driver = fmt.Sprintf("%#x", vi.Generation)
 	defer ioctl(vol, livecap.IoctlVolumeStop, nil, nil)
-	// A clean bitmap from here on.
-	if _, err := ioctl(vol, livecap.IoctlSwapBitmap, nil, make([]byte, livecap.BitmapHeaderBytes+int(vi.VolumeBytes/uint64(vi.BitmapGranularity)/8)+8)); err != nil {
+	// A clean bitmap from here on. Records after its SequenceAtSwap belong to
+	// this run; earlier ones may still be queued after a ring overflow.
+	var swapSeq uint64
+	first := make([]byte, livecap.BitmapHeaderBytes+int(vi.VolumeBytes/uint64(vi.BitmapGranularity)/8)+8)
+	if fn, err := ioctl(vol, livecap.IoctlSwapBitmap, nil, first); err != nil {
 		fail("first SWAP_BITMAP: %v", err)
+	} else if b, err := livecap.DecodeBitmap(first[:fn]); err == nil {
+		swapSeq = b.SequenceAtSwap
 	}
 
 	j := &journal{ctl: ctl, buf: make([]byte, livecap.ReadMin)}
@@ -247,6 +252,9 @@ func run(volume string, writes int, vss bool) (r result) {
 		return
 	}
 	firstSeq := j.next
+	if swapSeq+1 > firstSeq {
+		firstSeq = swapSeq + 1 // the 3 s drain did not reach the swap
+	}
 
 	// The pattern: numbered 64 KB blocks at shuffled, overlapping offsets of
 	// one file, written one at a time with write-through and no buffering.
