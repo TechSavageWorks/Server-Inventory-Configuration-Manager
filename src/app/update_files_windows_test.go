@@ -250,6 +250,10 @@ func TestDownloadBecomesReadyToInstall(t *testing.T) {
 			m.Asset.Size = int64(len(payload))
 			setTransport(a, func(*http.Request) (*http.Response, error) { return response(200, payload, nil), nil })
 			a.update.currentManifest = &m
+			// 3.6.44 left its last download here, with the profile's permissions.
+			if err := os.WriteFile(a.update.readyPath, []byte("an earlier download"), 0644); err != nil {
+				t.Fatal(err)
+			}
 			for pass := 1; pass <= 2; pass++ {
 				a.performUpdateDownload(m)
 				if state := a.updateSnapshot(); !state.CanInstall || state.Status != "ready" {
