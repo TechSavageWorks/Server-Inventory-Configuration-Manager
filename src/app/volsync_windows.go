@@ -821,6 +821,12 @@ func (a *application) vsSnapReader() (replSnapReader, string) {
 
 func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, links bool, batchID, trigger string, migMeta mhMigrationMeta) {
 	source := `\\` + host + `\` + p.Letter + `$\`
+	// Asked here too: a rollback may have ended without this computer being
+	// told, or in an older version that kept the marks.
+	if plan := a.vsPlanCopy(); plan != nil {
+		a.vsDropOldMarks(plan.Job)
+		vsDropMarksBefore(&p, a.vsRanAsMoved(plan.Job))
+	}
 	kind := "copy"
 	if final {
 		kind = "final copy"

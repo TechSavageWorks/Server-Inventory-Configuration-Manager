@@ -79,7 +79,50 @@ func (a *application) vsEndFinal(job string) bool {
 			resumed = true
 		}
 	}
+	a.vsDropOldMarks(job)
 	return resumed
+}
+
+// vsRanAsMoved is when this computer was last ready to start as a job's old
+// server, zero when it never was. A person can restart it by hand, so being
+// prepared counts, and so does a cutover that finished here.
+func (a *application) vsRanAsMoved(job string) time.Time {
+	var last time.Time
+	if job == "" {
+		return last
+	}
+	later := func(times ...time.Time) {
+		for _, t := range times {
+			if t.After(last) {
+				last = t
+			}
+		}
+	}
+	if r := a.sfLoadRecord(); r != nil && r.Job == job {
+		later(r.PreparedAt, r.RestartAt)
+	}
+	if r := a.bhLoadRecord(); r != nil && r.Job == job {
+		later(r.PreparedAt, r.RestartAt)
+	}
+	if v := a.livecut.View(); v != nil && v.Job == job && v.Done {
+		later(v.Finished)
+	}
+	return last
+}
+
+// vsDropOldMarks makes the next copy of every drive of a job compare every
+// file when this computer ran as the moved server since its last one.
+func (a *application) vsDropOldMarks(job string) {
+	plan, ran := a.vsPlanCopy(), a.vsRanAsMoved(job)
+	if plan == nil || plan.Job != job || ran.IsZero() {
+		return
+	}
+	for _, p := range plan.Pairs {
+		if vsDropMarksBefore(&p, ran) {
+			a.vsSetPair(p.Letter, func(q *vsPair) { vsDropMarksBefore(q, ran) })
+			a.vsLog("Data drives: %s was used by the moved server, so its next copy compares every file.", p.Letter+":")
+		}
+	}
 }
 
 // lmCleanRemoteTarget asks the paired Target Service that received the job

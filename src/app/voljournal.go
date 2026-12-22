@@ -41,6 +41,28 @@ func (p vsPair) canUseJournal(scope string, now time.Time) bool {
 	return !p.StagePending && p.Journal.usable(scope, now) && p.State == "done" && !p.LastOK.IsZero() && p.LastPass.Equal(p.LastOK) && !p.Resume && !p.Full && !p.SnapMissed && p.Failed == 0
 }
 
+// vsDropMarksBefore forgets the journal positions a drive copied up to before
+// ran, when this computer was prepared to start as the old server (rule 383).
+// The moved server may have written on the drive since, and the old server's
+// journal knows nothing of that: only comparing every file brings it back.
+func vsDropMarksBefore(q *vsPair, ran time.Time) bool {
+	old := func(c vsCursor) bool { return c.ID != "" && !c.Checked.After(ran) }
+	if ran.IsZero() {
+		return false
+	}
+	dropped := false
+	if old(q.Journal) {
+		q.Journal, dropped = vsCursor{}, true
+	}
+	if old(q.FinalFrom) {
+		q.FinalFrom, dropped = vsCursor{}, true
+	}
+	if q.SecSweep != nil && !q.SecSweep.At.After(ran) {
+		q.SecSweep, dropped = nil, true
+	}
+	return dropped
+}
+
 func (c vsCursor) usable(scope string, now time.Time) bool {
 	age := now.Sub(c.Checked)
 	return c.ID != "" && c.Next > 0 && c.Scope == scope && age >= 0 && age < 24*time.Hour
