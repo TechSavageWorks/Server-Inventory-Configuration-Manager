@@ -276,3 +276,32 @@ func TestMoveSharedCopiesKeepTheirPlansRecoveryPoints(t *testing.T) {
 		t.Fatal("a cleared policy was kept")
 	}
 }
+
+func TestMoveSharedOldVMOnlyWhenOneMatchIsOff(t *testing.T) {
+	// Rule 371: a cut-over live server job's old VM is changed only when
+	// exactly one VMware VM carries the server's name and it is off.
+	plan := msTestPlan()
+	plan.DisconnectSource = true
+	keep := msTestPlan()
+	keep.KeepSourceName = true
+	groups := planGroupFile{Members: map[string]string{asKey(asKindJob, "a1", "j1"): "p1", asKey(asKindJob, "a2", "j2"): "p2", asKey(asKindJob, "a3", "j3"): "p1"}}
+	jobs := []msJob{msNewJob("a1", "j1", "APP01", replStateCutDone), msNewJob("a2", "j2", "WEB01", replStateCutDone), msNewJob("a3", "j3", "SQL01", replStateIdle)}
+	work := msOldVMWork(groups, []mbPlanView{{ID: "p1", Name: "Wave 1", Settings: plan}, {ID: "p2", Settings: keep}}, jobs)
+	if len(work) != 1 || work[0].Server != "APP01" || !work[0].Disconnect || !work[0].Rename {
+		t.Fatalf("work %+v", work)
+	}
+	inv := &vmInventory{Server: "vc01.example.com", VMs: []vmMachine{{ID: "vm-1", Name: "APP01", PowerState: "poweredOff"}, {ID: "vm-2", Name: "other", GuestHostName: "web01.example.com", PowerState: "poweredOn"}, {ID: "vm-3", Name: "tmpl", GuestHostName: "APP01", Template: true}}}
+	if vm, why := msOldVMOf(inv, "APP01"); vm == nil || vm.ID != "vm-1" {
+		t.Fatalf("APP01: %v %s", vm, why)
+	}
+	if vm, why := msOldVMOf(inv, "WEB01"); vm != nil || !strings.Contains(why, "not powered off") {
+		t.Fatalf("a running VM was picked: %v %s", vm, why)
+	}
+	inv.VMs = append(inv.VMs, vmMachine{ID: "vm-4", Name: "APP01-old", GuestHostName: "app01.example.com", PowerState: "poweredOff"})
+	if vm, why := msOldVMOf(inv, "APP01"); vm != nil || !strings.Contains(why, "2 VMware VMs") {
+		t.Fatalf("an unclear match was picked: %v %s", vm, why)
+	}
+	if vm, why := msOldVMOf(inv, "FS01"); vm != nil || !strings.HasPrefix(why, "no VMware VM") {
+		t.Fatalf("FS01: %v %s", vm, why)
+	}
+}

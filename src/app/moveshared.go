@@ -13,6 +13,7 @@ package main
 // go test covers it on any platform.
 
 import (
+	"fmt"
 	"reflect"
 	"sort"
 	"strings"
@@ -49,8 +50,8 @@ var msTable = []msSetting{
 	{Key: "cluster", Label: "Make the new VMs highly available", Live: true, Why: "A production VM started from live server copies joins the failover cluster as this says, when the host is in one; Start VMs from copies fills it in and you can still change it."},
 	{Key: "quiesce", Label: "Application-consistent copies", Why: "Always on for live server jobs: the agent copies from a Windows shadow copy."},
 	{Key: "ejectMedia", Label: "Eject CD/DVD and floppy images before copying", Why: "Only for vSphere exports. A live server's agent reads its disks from inside Windows."},
-	{Key: "disconnectSource", Label: "Disconnect the old VM's adapters after cutover", Why: "A live server job shuts the old server down after its final copy instead."},
-	{Key: "markSource", Label: "Rename the old VM after cutover", Why: "Only for VMware VMs this console reads. A live server job shuts the old server down instead."},
+	{Key: "disconnectSource", Label: "Disconnect the old VM's adapters after cutover", Live: true, Why: "When a live server job's source is a VMware VM this console reads (the one powered-off VM with the server's name), its adapters are set to not connect after the cutover. A physical server has no VM."},
+	{Key: "markSource", Label: "Rename the old VM after cutover", Live: true, Why: "When a live server job's source is a VMware VM this console reads, it is renamed after the cutover, and a SQL Server or domain controller only once its checks pass. A physical server has no VM."},
 	{Key: "fixUp", Label: "Fix each new VM up once Windows starts", Why: "A live server job keeps its own network and name settings in Cutover settings."},
 }
 
@@ -294,4 +295,74 @@ func msCopyPoints(groups planGroupFile, plans []mbPlanView, jobs []msJob) map[st
 		}
 	}
 	return out
+}
+
+// msOldVM is a cut-over live server job whose plan says to disconnect or
+// rename the old VM (rule 371): the job's server name, matched to a VMware
+// VM this console reads.
+type msOldVM struct {
+	Key        string // agent|job
+	Server     string
+	Plan       string
+	PlanName   string
+	Disconnect bool
+	Rename     bool
+}
+
+// msOldVMWork lists the cut-over live server jobs whose plan disconnects or
+// renames the old VM. A live server job whose source is a physical server
+// has no VM, so nothing is matched for it (msOldVMOf).
+func msOldVMWork(groups planGroupFile, plans []mbPlanView, jobs []msJob) []msOldVM {
+	settings, names := map[string]mbSettings{}, map[string]string{}
+	for _, p := range plans {
+		settings[p.ID], names[p.ID] = p.Settings, p.Name
+	}
+	out := []msOldVM{}
+	for _, j := range jobs {
+		planID, ok := msPlanOfJob(groups, settings, j.Agent, j.Job.Spec.ID)
+		if !ok || j.Job.Status.State != replStateCutDone {
+			continue
+		}
+		s := settings[planID]
+		if !s.DisconnectSource && s.KeepSourceName {
+			continue
+		}
+		out = append(out, msOldVM{Key: j.Agent + "|" + j.Job.Spec.ID, Server: j.Name, Plan: planID, PlanName: names[planID], Disconnect: s.DisconnectSource, Rename: !s.KeepSourceName})
+	}
+	return out
+}
+
+// msOldVMOf is the one VMware VM named server, by its VM name or the host
+// name VMware Tools reports, and powered off (the live cutover shut it
+// down). Anything less certain is left alone, with why.
+func msOldVMOf(inventory *vmInventory, server string) (*vmMachine, string) {
+	server = strings.TrimSpace(server)
+	if inventory == nil || server == "" {
+		return nil, "no VMware inventory is open"
+	}
+	short := func(name string) string {
+		if i := strings.IndexByte(name, '.'); i > 0 {
+			return name[:i]
+		}
+		return name
+	}
+	var found []*vmMachine
+	for i := range inventory.VMs {
+		vm := &inventory.VMs[i]
+		if !vmIsVMwareSource(*vm) || vm.Template {
+			continue
+		}
+		if strings.EqualFold(vm.Name, server) || strings.EqualFold(short(vm.GuestHostName), short(server)) {
+			found = append(found, vm)
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return nil, "no VMware VM in " + inventory.Server + " is named " + server
+	case len(found) > 1:
+		return nil, fmt.Sprintf("%d VMware VMs in %s match %s, so none was changed", len(found), inventory.Server, server)
+	case found[0].PowerState != "poweredOff":
+		return nil, found[0].Name + " is not powered off in " + inventory.Server
+	}
+	return found[0], ""
 }
