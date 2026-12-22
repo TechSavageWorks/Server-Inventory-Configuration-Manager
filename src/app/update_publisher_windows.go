@@ -95,6 +95,10 @@ func updateTrustPointer(address uintptr) unsafe.Pointer {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&address))
 }
 
+// updatePublisherCheck is verifyUpdatePublisher. Only tests replace it, to take
+// an unsigned test build through the rest of the download.
+var updatePublisherCheck = verifyUpdatePublisher
+
 // verifyUpdatePublisher requires a read handle held without write or delete
 // sharing through validation and process creation. Only use the leaf from
 // WinVerifyTrust's successful signature, never an unrelated embedded cert.

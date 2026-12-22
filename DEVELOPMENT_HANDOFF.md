@@ -1,8 +1,16 @@
-## 3.6.45's extra steps are opt-in · 3.6.47 being prepared (2026-12-22)
+## In-app update download repaired · 3.6.48 prepared (2026-12-22)
 
-- **3.6.47** (rule 372): James asked that security features which add work are optional and opt-in. Existing agent pairings, second consoles, Target Services, scheduled task packages, disk chains, the command line and updates from shares work as in 3.6.44. **Settings > General > Stricter security** (`strictSecurity`, off by default) turns the 3.6.45 behavior on. The publisher check on updates, the header-only token and the isolated report frame stay on.
+- **Found:** the published 3.6.45 did not finish downloading 3.6.47 inside the application (hosted run 51016026595). 3.6.47 shares that code. No earlier check had run the new download to its end: upgrade checks used older versions as the one that downloads, and unit tests stopped at the unsigned test build.
+- **Changed (rule 374):** the update folder's permissions are set through its open handle only, and a refusal there no longer stops the update unless Stricter security is on. The failed run's log says "secure the update folder before installing: Access is denied", which is this step.
+- **Test:** `TestDownloadBecomesReadyToInstall`. `scripts/test_published_upgrade.cjs` now updates from 3.6.44 and prints why a download failed.
+- **After publishing:** check 3.6.44 to 3.6.48. A real 3.6.45 or 3.6.47 may need 3.6.48 downloaded once by hand.
+
+## 3.6.45's extra steps are opt-in · 3.6.47 published (2026-12-22)
+
+- **3.6.47** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.47)): #1278, batch #1280, publish #1281. Tag `v3.6.47` on `1a69978c`, Publish Release run 51014215165, published 08:54 UTC. EXE SHA-256 `5173111540bab22c1107d71a483cebe8f4fc425e3748c2767095fa2579cc22e0`.
+- **Optional security** (rule 372): James asked that security features which add work are optional and opt-in. Existing agent pairings, second consoles, Target Services, scheduled task packages, disk chains, the command line and updates from shares work as in 3.6.44. **Settings > General > Stricter security** (`strictSecurity`, off by default) turns the 3.6.45 behavior on. The publisher check on updates, the header-only token and the isolated report frame stay on.
 - Also fixed: Pair again on a server's agent (the version was never passed, so it always failed), a blank storage folder resetting a target's folder, a refused update leaving the application closed, and printing in the report viewer.
-- **Window fix (rule 373):** 3.6.45 did not open where Edge restarts itself without elevation; the window is now known by a launch key. 3.6.46 has the same fault and was never published: its changes ship in 3.6.47. Publish only after the lab has opened the signed build elevated in Edge.
+- **Window fix (rule 373):** 3.6.45 did not open where Edge restarts itself without elevation; the window is now known by a launch key. 3.6.46 has the same fault and was never published: its changes ship in 3.6.47. A lab build from the same application source opened on Server 2025, started elevated in Edge, with the setting off and on. Not tested: Chrome, and UAC answered with another administrator's account.
 - **Known step:** a target last started by 3.6.45 or 3.6.46 only takes its own key. A console without it shows **Set up again**, once per target.
 - **Tested** with Go tests, browser checks and sample data. Not tested on a real second console, a real 3.6.45 target or a real blocked certificate site.
 

@@ -1,3 +1,15 @@
+## 3.6.47 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.47 | `1a69978c` | 51014215165 (success) | `5173111540bab22c1107d71a483cebe8f4fc425e3748c2767095fa2579cc22e0` |
+
+Published 2026-12-22 08:54 UTC with 18 assets; the public update feed serves 3.6.47 with 3 banner notes (EXE 52,536,616 bytes). 3.6.46 was never published. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite, Windows included, passed in CI on #1278 at `a252590f`, and #1280 reused it on the same files.
+
+- **Lab, Server 2025 with Edge 143:** a build from `22142441` (the same main application source) opened when started elevated through UAC, with a fresh browser and with an earlier window open; buttons and F5 worked. It also opened after a restart with Stricter security on. A paired target then showed **Set up again** while its copies continued, and was Ready again as soon as the setting was off.
+- **Failed:** updating inside the application from the published 3.6.45 (run 51016026595). The download never reached **Install and restart** within two minutes. 3.6.48 changes that step. Replacing 3.6.45's file with 3.6.47 by hand passed (run 51017837612).
+- **Not tested:** Chrome, UAC answered with a different administrator's account, updating an agent or Target Service in the middle of a copy, **Set up again** during a copy, its refusal during a live cutover, and rollback of a migration started on an earlier version.
+
 ## 3.6.45 published verification
 
 | Release | Published UTC | Tag commit | Windows executable SHA-256 |
