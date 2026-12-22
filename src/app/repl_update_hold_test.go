@@ -231,3 +231,44 @@ func TestTargetUpdateIsJudgedByTheServiceItself(t *testing.T) {
 		t.Fatal("a name two targets share picked one")
 	}
 }
+
+// A setup that says why it failed is believed; only a lost answer makes the
+// console ask the service again (rule 376).
+func TestARefusedSetupIsNotALostAnswer(t *testing.T) {
+	if !replReceiverRefused(errors.New("The receiver was not started: the folder could not be made")) {
+		t.Error("a refusal was taken for a lost answer")
+	}
+	for _, text := range []string{"the setup on APP01 returned nothing", "the setup on APP01 did not finish: exit status 1", "The receiver started but did not report its certificate and pairing code"} {
+		if replReceiverRefused(errors.New(text)) {
+			t.Errorf("%q was taken for a refusal", text)
+		}
+	}
+}
+
+func TestATargetSetupSaysItsOwnReason(t *testing.T) {
+	if got := replSetupReason(errors.New("Type the DNS name of 192.0.2.7 instead of its address")); got != "Type the DNS name of 192.0.2.7 instead of its address" {
+		t.Error(got)
+	}
+	if got := replSetupReason(&replPostConnectError{err: errors.New("The receiver was not started: the folder could not be made")}); got != "The folder could not be made" {
+		t.Error(got)
+	}
+	for _, err := range []error{&replPostConnectError{err: errors.New("the setup on APP01 returned nothing")}, errors.New(strings.Repeat("long ", 60))} {
+		if got := replSetupReason(err); !strings.HasPrefix(got, "Check that PowerShell remoting") {
+			t.Error(got)
+		}
+	}
+}
+
+func TestATargetRecordedByAddressIsReachedByName(t *testing.T) {
+	lookup := func(name string) ([]string, error) {
+		if name == "TGT01" {
+			return []string{"192.0.2.7"}, nil
+		}
+		return nil, errors.New("not found")
+	}
+	for _, c := range [][3]string{{"192.0.2.7", "TGT01", "TGT01"}, {"192.0.2.8", "TGT01", "192.0.2.8"}, {"192.0.2.7", "OTHER", "192.0.2.7"}, {"192.0.2.7", "", "192.0.2.7"}, {"app01", "TGT01", "app01"}} {
+		if got := replReachName(c[0], c[1], lookup); got != c[2] {
+			t.Errorf("%v gave %s", c, got)
+		}
+	}
+}

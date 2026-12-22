@@ -100,14 +100,21 @@ func runVMReceiverServiceInstall(args []string) int {
 		fmt.Fprintln(os.Stderr, "The receiver was not started:", err)
 		return 1
 	}
-	host, _ := os.Hostname()
 	fmt.Println("The receiver service is installed and running.")
+	vmPrintReceiverAnswer(filepath.Clean(folder), port, identity, issueKey)
+	return 0
+}
+
+// vmPrintReceiverAnswer prints what a console needs to pair this target. It
+// goes to the setup script only, never to a log.
+func vmPrintReceiverAnswer(folder string, port int, identity *vmReceiverIdentity, withKey bool) {
+	host, _ := os.Hostname()
 	fmt.Println("Computer: " + host)
-	fmt.Println("Folder: " + filepath.Clean(folder))
+	fmt.Println("Folder: " + folder)
 	fmt.Println("Port: " + strconv.Itoa(port))
 	fmt.Println("Certificate thumbprint: " + identity.Thumbprint)
 	fmt.Println("Pairing code: " + identity.Code)
-	if issueKey {
+	if withKey {
 		fmt.Println("Target administration key: " + identity.targetKey)
 	}
 	if address := vmDefaultRouteAddress(); address != "" {
@@ -116,6 +123,33 @@ func runVMReceiverServiceInstall(args []string) int {
 	for _, address := range vmLocalAddresses() {
 		fmt.Println("Address: " + address)
 	}
+}
+
+// runVMReceiverServiceAnswer prints the running service's pairing details
+// again for a console whose setup answer got lost (rule 376). It changes
+// nothing and restarts nothing; only an administrator can read the identity.
+func runVMReceiverServiceAnswer() int {
+	vmReceiverConsole()
+	if !isAdministrator() {
+		fmt.Fprintln(os.Stderr, "the account is not an administrator on this computer")
+		return 1
+	}
+	if _, running := vmReceiverServiceStatus(); !running {
+		fmt.Fprintln(os.Stderr, "the Target Service is not running")
+		return 1
+	}
+	dir := vmReceiverServiceDataDir()
+	folder, port := vmReceiverKeptSettings(dir, vmReceiverDefaultPort)
+	identity, err := vmLoadReceiverIdentity(filepath.Join(dir, "identity.json"), replUnseal)
+	if err != nil || folder == "" {
+		fmt.Fprintln(os.Stderr, "its saved settings could not be read")
+		return 1
+	}
+	if !validTargetKey(identity.targetKey) {
+		fmt.Fprintln(os.Stderr, "it has no administration key yet")
+		return 1
+	}
+	vmPrintReceiverAnswer(folder, port, identity, true)
 	return 0
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -269,4 +270,43 @@ func replTargetWasOlder(row replTargetRow, console string) bool {
 func replTargetUpdated(before, now replTargetRow, console string) bool {
 	return replTargetWasOlder(before, console) && now.ID == before.ID && now.Thumbprint == before.Thumbprint &&
 		now.Live.Reachable && now.Live.Info != nil && now.Live.Info.Version == console
+}
+
+// replReceiverRefused says that the target's own setup ran and gave its
+// reason for not starting the service, so the answer is not a lost one.
+func replReceiverRefused(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "The receiver was not started: ")
+}
+
+// replSetupReason is what the user reads when a target could not be set up:
+// the setup's own reason when it is one short sentence, otherwise what to
+// check. The whole text is always under Details.
+func replSetupReason(err error) string {
+	reason := strings.TrimSpace(err.Error())
+	reason = strings.TrimSpace(strings.TrimPrefix(reason, "The receiver was not started:"))
+	var post *replPostConnectError
+	if lost := errors.As(err, &post) && !replReceiverRefused(err); lost || reason == "" || len(reason) > 240 || strings.ContainsAny(reason, "\r\n") {
+		return "Check that PowerShell remoting answers on it and that the account is an administrator there, then try again."
+	}
+	return strings.ToUpper(reason[:1]) + reason[1:]
+}
+
+// replReachName is the name to reach a known target by. PowerShell remoting
+// refuses an address (rule 185), so a target recorded by its address is
+// reached by the computer name it reported, when that name leads to it.
+func replReachName(host, name string, lookup func(string) ([]string, error)) string {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil || !replComputerNamePattern.MatchString(name) || net.ParseIP(name) != nil {
+		return host
+	}
+	found, err := lookup(name)
+	if err != nil {
+		return host
+	}
+	for _, address := range found {
+		if ip.Equal(net.ParseIP(address)) {
+			return name
+		}
+	}
+	return host
 }

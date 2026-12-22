@@ -270,8 +270,17 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 		return reply, err
 	}
 	defer os.RemoveAll(directory)
-	arguments := replAgentScriptArguments(runner, mode, kerberosName(host), port, replAgentFolderName, replAgentExeName)
+	folderName, exeName := replAgentFolderName, replAgentExeName
+	if mode == "ReceiverAnswer" {
+		folderName, exeName = vmReceiverServiceFolder, vmReceiverServiceExe
+	}
+	arguments := replAgentScriptArguments(runner, mode, kerberosName(host), port, folderName, exeName)
 	arguments = append(arguments, extra...)
+	// The answer also goes to a file in this private folder, protected for
+	// this Windows user, so it is not lost with the script's output
+	// (rule 376). The folder is removed when this returns.
+	answerFile := filepath.Join(directory, "answer.dat")
+	arguments = append(arguments, "-AnswerFile", answerFile)
 	if mode == "Pair" {
 		arguments = append(arguments, "-AppVersion", appVersion)
 	}
@@ -316,12 +325,21 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 				strings.Contains(low, ": sending the agent") ||
 				strings.Contains(low, ": checking the copy") ||
 				strings.Contains(low, ": removing the agent") ||
+				strings.Contains(low, ": asking the target service") ||
 				strings.Contains(low, ": starting the agent") {
 				connected = true
 			}
 			log(line)
 		}
 	}, func(*exec.Cmd) {})
+	if answer == "" {
+		if kept, err := replReadAnswerFile(answerFile, replUnseal); err == nil {
+			answer = kept
+			log(host + ": the setup's answer did not arrive on its output, so it was read from its answer file.")
+		} else if !os.IsNotExist(err) {
+			log(host + ": the setup's answer file could not be read: " + err.Error())
+		}
+	}
 	if answer == "" {
 		if runErr != nil {
 			err := fmt.Errorf("the setup on %s did not finish: %v", host, runErr)

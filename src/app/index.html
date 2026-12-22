@@ -12072,6 +12072,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     {re:/did not shut down within|could not be shut down|shutdown request failed/i,title:'The guest did not shut down',text:'Nothing was cut over and the old VM was not powered off by force. Check it from its console (VMware Tools must be running), then cut over again.',fix:'',fixText:'',tour:'plans'},
     {re:/certificate|thumbprint/i,title:'A certificate did not match',text:'The server presented a certificate that is not the one trusted for it, so nothing was sent.',fix:'',fixText:'',tour:'vmware'},
     {re:/verification failed|does not match the source/i,title:'The copy did not match the source',text:'A verified read found a difference. The next copy rewrites the chunks that differ.',fix:'retry',fixText:'Copy this VM again now',tour:'plans'},
+    {re:/receiver was not started on|Target Service started, but|Target Service did not provide/i,title:'The Target Service was not set up',text:'Its folder, certificate and jobs are kept. Details says which step stopped. Press Set up again once that is fixed.',fix:'',fixText:'',tour:'replicate'},
     {re:/receiver/i,title:'The receiver did not take the copy',text:'Check that the receiver is running on the new host and reachable from the source.',fix:'',fixText:'',tour:'replicate'},
   ];
   // The full text behind a one-line message (a finding's detail, such as a
@@ -24157,7 +24158,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     b.disabled=true;b.classList.add('busy');vmSetStatus('rpRecvStartNote','Starting the receiver on '+computer+'. Sending the program takes a minute or two…',false);
     request('POST','/api/repl/receiverpush',body,function(err,data){
       body.password='';byId('rpRecvPassword').value='';b.disabled=false;b.classList.remove('busy');
-      if(err){vmSetStatus('rpRecvStartNote',err,true);return;}
+      if(err){vmSetStatus('rpRecvStartNote',err,true,data);return;}
       if(rpEditing!==editing){vmSetStatus('rpRecvStartNote','The receiver is running on '+(data.computer||computer)+'. Open that job again and start the receiver there to fill in its details.',false);return;}
       var port=data.port&&data.port!==44380?':'+data.port:'';
       byId('rpRecvAddress').value=data.address+port;byId('rpRecvThumbprint').value=data.thumbprint;byId('rpRecvCode').value=data.code;
@@ -30546,7 +30547,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       request('POST','/api/repl/receiverpush',body,function(err,data){
         body.password='';if(byId('rpTargetPushPassword')){byId('rpTargetPushPassword').value='';}
         b.disabled=false;b.classList.remove('busy');
-        if(err){vmSetStatus('rpTargetPushStatus',err,true);return;}
+        if(err){vmSetStatus('rpTargetPushStatus',err,true,data);return;}
         if(data&&data.targetId){
           rpState=rpState||{};var curT=vmArr(rpState.targets).filter(function(x){return x.id!==data.targetId;});
           curT.push({id:data.targetId,name:data.computer||comp,address:(data.address||comp)+':'+(data.port||44380),thumbprint:data.thumbprint||'',folder:data.folder||folder,pushed:true,live:{reachable:true,info:{ok:true,computer:data.computer||comp,folder:data.folder||folder}}});
@@ -39544,10 +39545,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var body={computer:comp,folder:trimText(s.recvFolder),user:useOther?trimText(s.recvUser):'',password:useOther?(pwi?pwi.value:nwSrvRecvPw):''};
     if(useOther&&body.user&&!body.password){s.recvErr=true;s.recvNote='Type the password for '+body.user+', or choose your current sign-in.';renderNw();return;}
     nwSrvRecvPw='';if(pwi){pwi.value='';}
-    s.recvBusy=true;s.recvErr=false;s.recvNote='Setting up '+comp+'…';renderNw();
+    s.recvBusy=true;s.recvErr=false;s.recvFail=null;s.recvNote='Setting up '+comp+'…';renderNw();
     request('POST','/api/repl/receiverpush',body,function(err,data){
       s.recvBusy=false;
-      if(err){s.recvErr=true;s.recvNote=err;renderNw();return;}
+      if(err){s.recvErr=true;s.recvNote=err;s.recvFail=data;renderNw();return;}
       var port=data.port||44380,addr=data.address?(data.address+(String(data.address).indexOf(':')<0?':'+port:'')):comp+':'+port;
       var alts=vmArr(data.addresses).map(function(a){return a+(String(a).indexOf(':')<0?':'+port:'');}).filter(function(a){return a.toLowerCase()!==addr.toLowerCase();});
       s.receiver={address:addr,thumbprint:data.thumbprint||'',code:data.code||''};s.recvAlt=alts;
@@ -39663,7 +39664,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     box.appendChild(signInChoice({key:'nwSrvRecv',idPrefix:'nwSrvRecv',remote:true,fields:[rAcct],clear:function(){s.recvUser='';nwSrvRecvPw='';rUser.value='';rPw.value='';},locked:function(){return s.recvBusy;},focus:function(){return byId('nwSrvRecvUser');},note:function(){return 'Your account needs administrator rights on the new Windows computer.';}}).el);
     box.appendChild(rAcct);
     var pRow=el('div','migrate-row'),pb=el('button','primary-button',trimText(s.hosts)?(s.recvBusy?'Setting up…':'Set up source and target'):(s.recvBusy?'Starting…':'Start the receiver on it'));pb.type='button';pb.id='nwSrvRecvPush';pb.disabled=s.recvBusy;pRow.appendChild(pb);
-    var pMsg=el('span','migrate-inline-status'+(s.recvErr?' error':''),s.recvNote||'');pMsg.id='nwSrvRecvPushStatus';pMsg.setAttribute('role','status');pRow.appendChild(pMsg);box.appendChild(pRow);
+    var pFail=s.recvErr&&s.recvFail&&s.recvFail.say&&s.recvFail.error===s.recvNote?s.recvFail:null,pMsg=el('span','migrate-inline-status'+(s.recvErr?' error':''),pFail?'':s.recvNote||'');if(pFail){pMsg.appendChild(msgLine(pFail,{key:'nwRecvPush'}));}pMsg.id='nwSrvRecvPushStatus';pMsg.setAttribute('role','status');pRow.appendChild(pMsg);box.appendChild(pRow);
     var cMsg=el('div','migrate-inline-status'+(s.recvCheckErr?' error':''),s.recvCheckMsg||'');cMsg.id='nwSrvRecvCheckStatus';cMsg.setAttribute('role','status');box.appendChild(cMsg);
     var tech=keepOpen(el('details','vm-options'),'nwSrvTechDetails');tech.id='nwSrvTechDetails';
     tech.appendChild(el('summary','','Technical details'));

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -261,25 +259,14 @@ func (a *application) runEngineProcess(command *exec.Cmd, apply func(string), on
 		return err
 	}
 	onStart(command)
-	var readers sync.WaitGroup
-	scan := func(reader io.Reader) {
-		defer readers.Done()
-		scanner := bufio.NewScanner(reader)
-		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			apply(scanner.Text())
-		}
-	}
-	readers.Add(2)
-	go scan(stdout)
-	go scan(stderr)
+	done := engineLines(apply, stdout, stderr)
 	waitErr := command.Wait()
 	// A program the script started may keep the pipes open after it ended.
 	late := time.AfterFunc(5*time.Second, func() {
 		stdout.Close()
 		stderr.Close()
 	})
-	readers.Wait()
+	done()
 	late.Stop()
 	return waitErr
 }

@@ -16,6 +16,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strconv"
@@ -106,11 +107,27 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 		extra = append(extra, "-ReceiverFolder", folder)
 	}
 	before, known := a.replTargetOnHost(host)
-	reply, err := a.replAgentScript(ctx, "Receiver", host, user, password, port, log, extra...)
+	reach := host
+	if known {
+		reach = replReachName(kerberosName(host), before.Name, net.LookupHost)
+	}
+	reply, err := a.replAgentScript(ctx, "Receiver", reach, user, password, port, log, extra...)
 	var post *replPostConnectError
+	if err != nil && errors.As(err, &post) && !replReceiverRefused(err) {
+		// The service may be installed and running although its answer got
+		// lost. Asking it again restarts nothing (rule 376). A setup that
+		// itself said why it failed is not asked: that reason stands.
+		first := err
+		a.replLog(host + ": " + first.Error() + ". Asking the Target Service itself.")
+		again, askErr := a.replAgentScript(ctx, "ReceiverAnswer", reach, user, password, port, log, "-AppVersion", appVersion)
+		if askErr == nil {
+			reply, err = again, nil
+		} else {
+			err = &replPostConnectError{err: fmt.Errorf("%v; %v", first, askErr)}
+		}
+	}
 	if err != nil && known && errors.As(err, &post) {
-		// The setup's own answer can get lost although the service was
-		// updated. Ask the service itself before saying that it failed.
+		// Last, over the pairing this console already has.
 		if again, address, ok := a.replTargetCameBack(ctx, before); ok {
 			a.replLog(host + ": the setup did not report back, but its Target Service answers with " + appVersion + ", so it is updated.")
 			return again, address, before.ID, nil
@@ -126,7 +143,7 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 		}
 		return reply, "", "", &userMsg{
 			Say:     "The receiver was not started on " + host + ".",
-			Do:      "Check that PowerShell remoting answers on it and that the account is an administrator there, then try again.",
+			Do:      replSetupReason(err),
 			Details: err.Error() + "\n" + strings.Join(lines, "\n"),
 		}
 	}
