@@ -67,7 +67,9 @@ type lcWindowsOps struct {
 	// verify is the cutover dialog's verification choice (rule 294,
 	// vsVerifyMode); drives reports the drives step's per-drive progress.
 	verify string
-	drives func([]lcDrive)
+	// verifyAuto: the person left that choice alone (rule 396).
+	verifyAuto bool
+	drives     func([]lcDrive)
 	// cutAt is the old server's job cutover time as last read (its
 	// services stopped); checkpoint is the drives step's parts (rule 296).
 	cutAt      time.Time
@@ -192,7 +194,7 @@ func (o *lcWindowsOps) checkNICBinding() error {
 	return nil
 }
 
-func (o *lcWindowsOps) Cutover() error {
+func (o *lcWindowsOps) Cutover() (err error) {
 	// Re-read both endpoints before asking the source to stop any services.
 	if o.plan == nil || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
 		return errors.New("the live drive plan changed. Check the current drive and network settings before cutting over")
@@ -229,14 +231,42 @@ func (o *lcWindowsOps) Cutover() error {
 			return err
 		}
 	}
-	if vsVerifyMode(o.verify) == vsVerifyBefore {
+	// Whatever is missing goes over while the old server still works (rule
+	// 396). A paused job is paused again when the cutover ends before that
+	// server was asked to stop anything.
+	catch := o.catchUp()
+	resumed, err := catch.Resume()
+	if err != nil {
+		return err
+	}
+	asked := false
+	defer func() {
+		if resumed && err != nil && !asked {
+			if perr := catch.Act("pause"); perr != nil && o.progress != nil {
+				o.progress(fmt.Sprintf("The job was paused before and could not be paused again (%v).", perr))
+			}
+		}
+	}()
+	var need []string
+	if j, serr := catch.Status(); o.verifyAuto && (serr != nil || j.Status.State != replStateCutover) {
+		need = o.compareNeeded()
+	}
+	compare, final := lcCompareChoice(o.verify, o.verifyAuto, o.letters(), need)
+	if final != o.verify {
+		o.verify = final
+		o.a.livecut.SetFinalVerify(final)
+	}
+	if len(compare) > 0 {
 		// Verify everything first (rule 294): every file is compared while
 		// the old server still runs, which also records a fresh journal
 		// checkpoint, so the final copy after the stop is only the changes.
 		o.stageName("verify-first", "")
-		if err := o.verifyEverything(); err != nil {
+		if err := o.verifyEverything(compare); err != nil {
 			return err
 		}
+	}
+	if err := catch.Round(); err != nil {
+		return err
 	}
 	// A last copy made before this cutover (a rehearsal while the old
 	// server's applications still ran) is not the last copy: the drives are
@@ -256,6 +286,7 @@ func (o *lcWindowsOps) Cutover() error {
 		_, err = o.client.SaveJob(ctx, spec)
 	}
 	startedHere := err == nil && j.Status.State != replStateCutover
+	asked = true
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	o.wasRunning = nil
 	if startedHere && len(j.Spec.StopServices) > 0 {
@@ -361,6 +392,58 @@ func (o *lcWindowsOps) waitRound() {
 		}
 		o.stage(lcStage{Name: "request", Detail: "A copy round is running on the old server. Its services stop when it ends, in " + vsSpanText(left) + " at the latest. Nothing is stopped yet."})
 	}
+}
+
+// catchUp asks the old server's agent for what a cutover still misses.
+func (o *lcWindowsOps) catchUp() lcCatchUp {
+	return lcCatchUp{
+		Status: func() (replJobView, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			return o.status(ctx)
+		},
+		Act: func(action string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			return o.client.Action(ctx, o.job, action)
+		},
+		Say:   func(detail string) { o.stageName("catch-up", detail) },
+		Sleep: func() { time.Sleep(lcPoll) },
+		Now:   time.Now,
+	}
+}
+
+// compareNeeded lists the drives whose final copy would compare every file
+// (rule 396), asking the old server for its journals now.
+func (o *lcWindowsOps) compareNeeded() []string {
+	plan := o.a.vsPlanCopy()
+	if plan == nil {
+		return nil
+	}
+	o.a.volsync.mu.Lock()
+	password := o.a.volsync.password
+	o.a.volsync.mu.Unlock()
+	if closer, err := o.a.volsync.signIns.Connect(plan.Source, plan.User, password, time.Now(), replConnectIPCShared); err == nil {
+		defer closer()
+	}
+	links := o.a.vsRobocopyLinks()
+	var need []string
+	for _, p := range plan.Pairs {
+		if p.Dest == "" {
+			continue
+		}
+		p = o.a.vsPassPair(p)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		mark := o.a.vsJournalMark(ctx, `\\`+plan.Source+`\`+p.Letter+`$`, p, links)
+		cancel()
+		if vsCompareFirst(p, mark, links) {
+			need = append(need, p.Letter)
+		}
+	}
+	if len(need) > 0 {
+		o.a.vsLog("Live cutover: the final copy of %s would compare every file, so that runs first, while the old server still works.", strings.Join(lcUpperLetters(need), ", "))
+	}
+	return need
 }
 
 func (o *lcWindowsOps) letters() []string {
@@ -1229,7 +1312,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	}
 	a.livecut.SetFinalVerify(mode)
 	a.lcTimeStarted(agent, job)
-	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, verify: mode}
+	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, verify: mode, verifyAuto: strings.TrimSpace(choice) == ""}
 	took("checking and saving the cutover's start")
 	go func() {
 		defer a.endCriticalOperation()
@@ -1386,9 +1469,8 @@ func (o *lcWindowsOps) reportDrives(since time.Time) func() {
 // compared whole and, for the files method, every item's permissions are
 // checked. Each complete pass records a fresh journal checkpoint, so the
 // final copy after the stop holds only what changed since.
-func (o *lcWindowsOps) verifyEverything() error {
+func (o *lcWindowsOps) verifyEverything(letters []string) error {
 	start := time.Now().UTC()
-	letters := o.letters()
 	deadline := time.Now().Add(48 * time.Hour)
 	idle := 0
 	for {

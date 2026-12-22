@@ -54,7 +54,8 @@ func vsDropMarksBefore(q *vsPair, ran time.Time) (files, perms bool) {
 	// The position's own time is no proof: a final copy from the journal
 	// gives it a new one, and versions before 3.6.50 made such copies from a
 	// position older than the rollback.
-	if !q.WholeAt.After(ran) && (q.Journal.ID != "" || q.FinalFrom.ID != "") {
+	// A drive without a position is marked too, once: a copy must have run.
+	if !q.WholeAt.After(ran) && (q.Journal.ID != "" || q.FinalFrom.ID != "" || !q.Recompare && q.Dest != "" && !q.LastOK.IsZero()) {
 		q.Journal, q.FinalFrom, q.Recompare, files = vsCursor{}, vsCursor{}, true, true
 	}
 	if q.SecSweep != nil && !q.SecSweep.At.After(ran) {

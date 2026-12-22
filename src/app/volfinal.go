@@ -107,6 +107,25 @@ func vsRecompareDrives(plan *vsPlan) []string {
 	return out
 }
 
+// vsCompareFirst says whether a cutover compares a drive's files before
+// anything stops because its final copy would otherwise compare them all
+// during the downtime (rule 396). mark is the old drive's journal position as
+// read now; without one a compare leaves no position either, so it would only
+// be done twice.
+func vsCompareFirst(p vsPair, mark vsCursor, links bool) bool {
+	if p.Dest == "" {
+		return false
+	}
+	if p.Recompare {
+		return true
+	}
+	if mark.ID == "" || !strings.EqualFold(p.FileSystem, "NTFS") || p.System && !links {
+		return false
+	}
+	ok, _ := vsFinalEligible(p, mark.Scope, links, vsVerifyAfter)
+	return !ok || p.FinalFrom.ID != mark.ID
+}
+
 // vsVerifyText says in plain words what a choice does.
 func vsVerifyText(mode string) string {
 	switch vsVerifyMode(mode) {

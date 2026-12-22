@@ -1,0 +1,186 @@
+package main
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// catchUpAgent is an old server's agent with one disk job and a clock of its
+// own: every Sleep is a minute.
+type catchUpAgent struct {
+	job   replJobView
+	now   time.Time
+	acts  []string
+	said  []string
+	round int    // minutes a round takes; 0: rounds do not start
+	left  int    // of the running round
+	fail  string // how the round ends
+	err   error  // of Status
+}
+
+func (a *catchUpAgent) hooks() lcCatchUp {
+	return lcCatchUp{
+		Status: func() (replJobView, error) { return a.job, a.err },
+		Act: func(action string) error {
+			a.acts = append(a.acts, action)
+			if action == "resume" {
+				a.job.Status.State = replStateIdle
+			} else if a.job.Status.State == replStatePaused {
+				return errors.New("the job is paused")
+			}
+			if a.round > 0 && a.left == 0 {
+				a.job.Status.State, a.left = replStateSyncing, a.round
+			}
+			return nil
+		},
+		Say: func(s string) { a.said = append(a.said, s) },
+		Now: func() time.Time { return a.now },
+		Sleep: func() {
+			a.now = a.now.Add(time.Minute)
+			if a.left > 0 {
+				if a.left--; a.left == 0 {
+					a.job.Status.State, a.job.Status.LastEnd, a.job.Status.LastError = replStateIdle, a.now, a.fail
+					if a.fail == "" {
+						a.job.Status.RecoveryPoint = a.now
+					}
+				}
+			}
+		},
+	}
+}
+
+func newCatchUpAgent(state string, old time.Duration) *catchUpAgent {
+	a := &catchUpAgent{now: time.Date(2026, 12, 22, 21, 43, 0, 0, time.UTC), round: 30}
+	a.job.Spec.Disks = []replDiskMap{{}}
+	a.job.Status.State = state
+	a.job.Status.LastEnd, a.job.Status.RecoveryPoint = a.now.Add(-old), a.now.Add(-old)
+	return a
+}
+
+// Lab, 2026-12-22: Cut over from a job that was paused after a rollback sent
+// 27 minutes of changes with the old server's services stopped (rule 396).
+func TestACutoverFromAPausedJobSendsWhatIsMissingFirst(t *testing.T) {
+	a := newCatchUpAgent(replStatePaused, 27*time.Minute)
+	c := a.hooks()
+	if resumed, err := c.Resume(); !resumed || err != nil {
+		t.Fatal(resumed, err)
+	}
+	if err := c.Round(); err != nil {
+		t.Fatal(err)
+	}
+	if a.job.Status.State != replStateIdle || a.now.Sub(a.job.Status.RecoveryPoint) > lcCatchUpAge || a.left != 0 {
+		t.Fatalf("the round did not finish first: %+v", a.job.Status)
+	}
+	if a.acts[0] != "resume" || len(a.said) == 0 || !strings.Contains(a.said[0], "Nothing is stopped yet") {
+		t.Fatal(a.acts, a.said)
+	}
+}
+
+func TestACutoverSendsARoundFirstOnlyWhenTheLastIsOld(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		agent func() *catchUpAgent
+		acts  []string
+		fails string
+	}{
+		{"recent", func() *catchUpAgent { return newCatchUpAgent(replStateIdle, 5*time.Minute) }, nil, ""},
+		{"old", func() *catchUpAgent { return newCatchUpAgent(replStateIdle, time.Hour) }, []string{"sync"}, ""},
+		{"files only", func() *catchUpAgent {
+			a := newCatchUpAgent(replStateIdle, time.Hour)
+			a.job.Spec.Disks = nil
+			return a
+		}, nil, ""},
+		{"round fails", func() *catchUpAgent {
+			a := newCatchUpAgent(replStateIdle, time.Hour)
+			a.fail = "the receiver is full"
+			return a
+		}, []string{"sync"}, "the receiver is full"},
+		{"round does not start", func() *catchUpAgent {
+			a := newCatchUpAgent(replStateIdle, time.Hour)
+			a.round = 0
+			return a
+		}, []string{"sync"}, ""},
+		{"round stands still", func() *catchUpAgent {
+			a := newCatchUpAgent(replStateSyncing, time.Hour)
+			a.job.IdleSeconds = int64(lcCatchUpIdle / time.Second)
+			return a
+		}, nil, ""},
+		{"agent gone", func() *catchUpAgent {
+			a := newCatchUpAgent(replStateIdle, time.Hour)
+			a.err = errors.New("no answer")
+			return a
+		}, nil, "no answer"},
+	} {
+		a := c.agent()
+		err := a.hooks().Round()
+		if (err == nil) != (c.fails == "") || err != nil && !strings.Contains(err.Error(), c.fails) || !reflect.DeepEqual(a.acts, c.acts) {
+			t.Errorf("%s: %v, asked %v", c.name, err, a.acts)
+		}
+	}
+}
+
+func TestOnlyDrivesThatNeedItAreComparedFirst(t *testing.T) {
+	all := []string{"D", "E"}
+	for _, c := range []struct {
+		mode    string
+		auto    bool
+		need    []string
+		compare []string
+		final   string
+	}{
+		{"after", true, nil, nil, vsVerifyAfter},
+		{"after", true, []string{"D"}, []string{"D"}, vsVerifyAfter},
+		{"before", true, all, all, vsVerifyBefore},
+		{"before", false, nil, all, vsVerifyBefore},
+		{"downtime", false, all, nil, vsVerifyDowntime},
+	} {
+		if compare, final := lcCompareChoice(c.mode, c.auto, all, c.need); !reflect.DeepEqual(compare, c.compare) || final != c.final {
+			t.Errorf("%+v: %v %s", c, compare, final)
+		}
+	}
+}
+
+// D: had no position at all, so the mark of rule 389 was never set and its
+// final copy compared every file during the downtime.
+func TestADriveWithoutAPositionIsComparedFirst(t *testing.T) {
+	c := vsCursor{ID: "journal", Next: 10, Scope: "s"}
+	good := vsPair{Letter: "D", Dest: `X:\`, FileSystem: "NTFS", State: "done", LastOK: time.Now(), Journal: c, FinalFrom: c}
+	for name, x := range map[string]struct {
+		change func(*vsPair, *vsCursor)
+		want   bool
+	}{
+		"has a position":          {func(*vsPair, *vsCursor) {}, false},
+		"no position":             {func(p *vsPair, _ *vsCursor) { p.FinalFrom = vsCursor{} }, true},
+		"another journal":         {func(_ *vsPair, m *vsCursor) { m.ID = "new" }, true},
+		"another scope":           {func(_ *vsPair, m *vsCursor) { m.Scope = "other" }, true},
+		"the moved server's":      {func(p *vsPair, m *vsCursor) { p.Recompare, *m = true, vsCursor{} }, true},
+		"journal cannot be read":  {func(p *vsPair, m *vsCursor) { p.FinalFrom, *m = vsCursor{}, vsCursor{} }, false},
+		"no destination":          {func(p *vsPair, _ *vsCursor) { p.Dest, p.FinalFrom = "", vsCursor{} }, false},
+		"not NTFS, never journal": {func(p *vsPair, _ *vsCursor) { p.FileSystem, p.FinalFrom = "ReFS", vsCursor{} }, false},
+	} {
+		p, mark := good, c
+		x.change(&p, &mark)
+		if got := vsCompareFirst(p, mark, true); got != x.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// Rolled back without any position: the mark is set all the same.
+func TestARollbackMarksADriveWithoutAPosition(t *testing.T) {
+	ran := time.Now()
+	p := vsPair{Letter: "D", Dest: `X:\`, FileSystem: "NTFS", LastOK: ran.Add(-time.Hour), WholeAt: ran.Add(-time.Hour)}
+	if files, _ := vsDropMarksBefore(&p, ran); !files || !p.Recompare {
+		t.Fatalf("%v %+v", files, p)
+	}
+	if files, _ := vsDropMarksBefore(&p, ran); files {
+		t.Fatal("said again at every look")
+	}
+	p.WholeAt, p.Recompare = ran.Add(time.Minute), false
+	if files, _ := vsDropMarksBefore(&p, ran); files || p.Recompare {
+		t.Fatal("compared since")
+	}
+}

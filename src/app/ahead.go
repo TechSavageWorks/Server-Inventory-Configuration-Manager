@@ -708,7 +708,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 					if adds < 0 {
 						adds = 0
 					}
-					flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: "Journal checkpoint missing on " + L + " the final copy would walk every file (about " + ceShortDur(walk) + ").", Action: "refreshpass", Label: "Run a refresh pass now"})
+					flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: "Journal checkpoint missing on " + L + " the final copy would walk every file (about " + ceShortDur(walk) + "). Unless you choose another check, the cutover does that first, while the old server still works.", Action: "refreshpass", Label: "Run a refresh pass now"})
 				}
 			}
 			if c > copySec {
