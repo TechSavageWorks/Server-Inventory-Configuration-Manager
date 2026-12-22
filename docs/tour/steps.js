@@ -933,9 +933,9 @@ window.TOUR_STEPS = [
       "Use the original file-only job. Check the source and the single receiver before reconnecting."
      ],
      [
-      "#rpLiveDrives [data-drive-key=\"file:D\"]",
-      "Check the data drives",
-      "Data drives keep the folders they already use. The Windows drive is listed again once its folder is reconnected."
+      "#rpLiveDrives [data-drive-key=\"file:C\"] .rp-card-badge@@Pick destination",
+      "Check the Windows destination",
+      "Pick destination means the mapping is missing. If the correct folder is already shown, keep it."
      ],
      [
       "#rpReconnect",
