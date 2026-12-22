@@ -675,10 +675,10 @@ window.TOUR_SHOTS = {
   },
   "reconnect-windows": {
    "screen": "Build & Move → Replicate servers",
-   "sha256": "7dfcdc8d1dbd2ef141e6110151f76b1ef6abed9603e0e3b2e7d50f581e48e99d",
+   "sha256": "201edc497f1a137255d0f5d9ad0672cce90e0af34eff216b32faff6764cf1aa0",
    "selectors": [
     "#rpAgents tr[data-rp-row=\"ag4|j-filesrv02\"] td:first-child",
-    "#rpLiveDrives [data-drive-key=\"file:D\"]",
+    "#rpLiveDrives [data-drive-key=\"file:C\"] .rp-card-badge@@Pick destination",
     "#rpReconnect"
    ],
    "pins": [
@@ -687,12 +687,12 @@ window.TOUR_SHOTS = {
      33.9
     ],
     [
-     8.1,
-     65.4
+     25.7,
+     65.1
     ],
     [
      8.1,
-     80.6
+     83.4
     ]
    ]
   },
