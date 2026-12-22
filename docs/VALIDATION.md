@@ -71,6 +71,14 @@ The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory
 
 The post-release workflow checks out the release commit. Reproduce the 3.6.45 checks with `src/app/main.go` and `src/app/index.html` from `f993fe27f229` and the updated demo scripts. The demo page from #1277 already tracks the 3.6.46 development interface. Its only change in #1276 is the cache key for the report loader. Running `check_tour.py` against the development version reports the version difference until the next published version gets its own post-release capture.
 
+## 3.6.44 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.44 | `646bb6cb` | 50990666617 (success) | `c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277` |
+
+Published 2026-12-22 06:40 UTC with 18 assets; the public update feed served 3.6.44 with 2 banner notes and a checksum matching the published EXE (52,364,080 bytes). The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1263. The new 128 MiB limit is covered by `update_sizecap_test.go`. Not field-validated: a real update to a program file over 64 MiB, and an interactive Windows upgrade from 3.6.43.
+
 ## 3.6.43 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
