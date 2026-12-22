@@ -1,3 +1,8 @@
+## Update size limit 128 MiB · 3.6.44 being prepared (2026-12-22)
+
+- **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+- **3.6.43** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.43)): published 2026-12-22 05:01 UTC, tag `v3.6.43` on `24532a47`, Publish Release run 50975892351, EXE SHA-256 `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877` (52,364,072 bytes).
+
 ## Move tab values stay with their VM · 3.6.42 published (2026-12-22)
 
 - **3.6.42** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.42)): each VM on the Move tab keeps its own new name, folders, networks, VLANs, receiver address and pairing code; the Hyper-V host, node, platform connection, storage and driver folders still carry over (rule 369, #1252). Batch #1255, publish #1256. Tag `v3.6.42` on `241d6767`, Publish Release run 50964102123, published 03:43 UTC. EXE SHA-256 `8efa3b95987c342c6e0a6e71e0aee43da6a1fcd6664cad9c6524033be71ed674`.

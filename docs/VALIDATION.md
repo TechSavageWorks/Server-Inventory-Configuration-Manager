@@ -1,3 +1,11 @@
+## 3.6.43 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.43 | `24532a47` | 50975892351 (success) | `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877` |
+
+Published 2026-12-22 05:01 UTC with 18 assets; the public update feed served 3.6.43 with 3 banner notes and a checksum matching the published EXE (52,364,072 bytes). Not field-validated: an interactive Windows upgrade from 3.6.42.
+
 ## 3.6.42 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
