@@ -38,7 +38,9 @@ The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory
 
 ## Update size limit 128 MiB · 3.6.44 published (2026-12-22)
 
-- **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+- **3.6.44** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.44)): app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+- #1263, batch #1268, publish #1269. Tag `v3.6.44` on `646bb6cb`, Publish Release run 50990666617, published 06:40 UTC. EXE SHA-256 `c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277`.
+- The first CI run of #1269 failed once in `TestRecoveryConfigurationTwoDisks`: two test receivers were given the same random port, and an agent refuses a second job to the same address and disk. The test now keeps the ports apart (`listenApart`); the app was not at fault.
 
 ## Reconnect, new job and Disk details fixes · 3.6.43 published (2026-12-22)
 
