@@ -990,7 +990,19 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	var err error
 	if !incremental {
-		err = command.Run()
+		// Whatever the moved server changed is copied again, also where size
+		// and time say that nothing did (rule 397).
+		touched, terr := a.vsRecopyTouched(ctx, p)
+		if terr != nil && ctx.Err() == nil {
+			err = fmt.Errorf("the files that the moved server changed on %s could not all be picked out to be copied again: %w", p.Dest, terr)
+		} else if err = command.Start(); err == nil {
+			stop := func() {}
+			if touched > 0 {
+				stop = a.vsWatchTouched(p.Letter, command.Process.Pid, touched)
+			}
+			err = command.Wait()
+			stop()
+		}
 	}
 	// The sampler keeps running through the retry and the shadow copy of
 	// in-use files, so the row follows the drive filling until the pass ends.

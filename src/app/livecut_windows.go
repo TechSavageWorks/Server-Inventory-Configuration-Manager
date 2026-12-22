@@ -1515,7 +1515,9 @@ func (o *lcWindowsOps) verifyEverything(letters []string) error {
 		}
 		o.a.volsync.mu.Unlock()
 		if !busy {
+			stop := o.reportCompare(len(letters)-len(left), len(letters), left, start)
 			o.a.vsRunPassesWithTrigger(left, false, "verify")
+			stop()
 			if live := o.a.vsPlanCopy(); live != nil && !lcAnyPassSince(live, left, start) {
 				idle++
 				if idle >= 3 {
@@ -1534,6 +1536,36 @@ func (o *lcWindowsOps) verifyEverything(letters []string) error {
 	// server's agent when it can) and fixed; what still differs is checked
 	// again at the cutover, where it can pause, never only logged.
 	return o.verifyFilesSel(false, true, nil, &lcCheckSel{shares: true, sweep: true})
+}
+
+// reportCompare keeps the stage at what the drives compared before the stop
+// are doing, until the returned stop is called.
+func (o *lcWindowsOps) reportCompare(done, total int, left []string, start time.Time) func() {
+	quit, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-ticker.C:
+				plan := o.a.vsPlanCopy()
+				if plan == nil {
+					continue
+				}
+				text := "Comparing every file of " + strings.Join(lcUpperLetters(left), ", ") + " while the old server still runs; nothing is stopped yet."
+				for _, p := range plan.Pairs {
+					if containsFold(left, p.Letter) && p.State == "running" && p.Note != "" {
+						text += " " + strings.ToUpper(p.Letter) + ": " + p.Note
+					}
+				}
+				o.stage(lcStage{Name: "verify-first", Done: int64(done), Total: int64(total), Unit: "drives", StartedAt: start, Detail: text})
+			}
+		}
+	}()
+	return func() { close(quit); <-finished }
 }
 
 // lcAnyPassSince says whether any of the letters ran a pass since start.

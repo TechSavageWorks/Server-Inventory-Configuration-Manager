@@ -33308,7 +33308,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function rpCutRecompare(){return vmArr((rpLivePlan()||{}).pairs).filter(function(p){return p.dest&&p.recompare;}).map(function(p){return String(p.letter).toUpperCase()+':';});}
   function rpCutVerifySync(){
     var drives=rpCutRecompare(),note=byId('rpCutRecompare');note.classList.toggle('hidden',!drives.length);
-    note.textContent=drives.length?'The moved server used '+drives.join(', ')+' before the rollback, so every file there has to be compared once. That runs first, while the old server still works, and can take hours on a large drive. Nothing stops until it is done.':'';
+    note.textContent=drives.length?'The moved server used '+drives.join(', ')+' before the rollback, so every file there has to be compared once. That runs first, while the old server still works, and can take hours on a large drive. Database, mail and virtual disk files there are copied again in full, in place, because their dates do not always show a change. Nothing stops until it is done.':'';
     if(!rpCutVerifyPicked){document.querySelector('input[name=rpCutVerify][value='+(drives.length?'before':'after')+']').checked=true;}
     else if(drives.length&&rpCutVerifyValue()!=='before'){note.textContent='The moved server used '+drives.join(', ')+' before the rollback, so every file there has to be compared once. With this choice that happens after the services stop, which can add hours of downtime.';}
   }

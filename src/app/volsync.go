@@ -130,6 +130,9 @@ type vsPair struct {
 	// compared every file since: a cutover does that before the old server
 	// stops (rule 389). The page reads it.
 	Recompare bool `json:"recompare,omitempty"`
+	// TouchedFor is the run of the moved server whose changed files were
+	// already picked out to be copied again (rule 397).
+	TouchedFor time.Time `json:"touchedFor,omitempty"`
 	// NoJournal is why the last complete pass could not read the old drive's
 	// change journal, "" when it could (rule 396).
 	NoJournal string `json:"noJournal,omitempty"`
@@ -1190,7 +1193,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
-	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal = vsCursor{}, nil, time.Time{}, false, ""
+	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", time.Time{}
 	q.SecSweep, q.NoAudit = nil, false
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
