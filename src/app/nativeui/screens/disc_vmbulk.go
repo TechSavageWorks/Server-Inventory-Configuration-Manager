@@ -463,11 +463,18 @@ func (v *vmInv) fillBulk() {
 // prepareBody is renderVmBulkPrepare in Discovery: the steps change
 // vSphere, so they run from Move VMs.
 func (v *vmInv) prepareBody() ui.Widget {
+	if v.s.mv != nil {
+		return v.s.mv.bulkPrepare(v.picked())
+	}
 	kids := []ui.Widget{vmText("Prepare the selected VMs on VMware", 13, ui.WeightBold, ui.ToneText), vmHelp("These steps change vSphere, so they run from Move VMs. Your selection comes with you.")}
 	if v.s.MoveVMs != nil {
 		kids = append(kids, vmRow(ui.SecondaryButton("Open Move VMs", "", func() {
 			ids := v.picked()
 			v.closeBulk()
+			if v.s.PrepareVMs != nil {
+				v.s.PrepareVMs(ids)
+				return
+			}
 			id := ""
 			if len(ids) > 0 {
 				id = ids[0]
@@ -810,7 +817,7 @@ func (v *vmInv) vmPageActs(vm jv) []vmAct {
 		}
 	}
 	// Extend Windows drive… for a HyperCore VM (growOpen).
-	if s.m.inv != nil && vm.s("source") == "hypercore" && vm.s("id") != "" && s.m.inv.s("server") != "" {
+	if !s.moving && s.m.inv != nil && vm.s("source") == "hypercore" && vm.s("id") != "" && s.m.inv.s("server") != "" {
 		cluster, id := s.m.inv.s("server"), vm.s("id")
 		add(vmAct{label: "Extend Windows drive…", tip: "Match the Windows guest to " + name + " on " + cluster, fn: func() {
 			if s.ctx == nil {
@@ -863,5 +870,17 @@ func (s *VmPlatforms) SelectVMs(ids []string) {
 	}
 	v.drawPage()
 	v.picksChanged()
+	if s.pendingPrep {
+		s.pendingPrep = false
+		if len(v.picked()) > 0 {
+			v.openBulk("prepare")
+		}
+	}
 	s.relayout()
+}
+
+// OpenPrepare is SelectVMs with the Prepare panel open.
+func (s *VmPlatforms) OpenPrepare(ids []string) {
+	s.pendingPrep = true
+	s.SelectVMs(ids)
 }

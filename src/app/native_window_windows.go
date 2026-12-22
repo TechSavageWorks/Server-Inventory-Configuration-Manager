@@ -133,6 +133,17 @@ func (app *application) openNativeWindow(address string) bool {
 	bk.Places = jobs.Places
 	disc := screens.NewDiscovery(client, jobs.Places)
 	disc.SetPost(nil, relayout)
+	// Move VMs: Virtualization Platforms' inventory with a Move tab on every
+	// VM and the source picker (screens/disc_vmmove*.go).
+	mv := screens.NewMoveVMs(client)
+	mv.Places = jobs.Places
+	mv.Relayout = relayout
+	mv.Jobs = jobs
+	mv.SignIn = func(server, kind string, again, choose bool, done func()) {
+		if win != nil {
+			jobs.OpenSignIn(&win.UI.Ctx, server, kind, again, choose, done)
+		}
+	}
 	var frame *shell.Frame
 	var show func()
 	conv.OpenJobs = func() {
@@ -304,34 +315,62 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		wizard.StartWithVMs(ids)
 	}
+	// Move VMs' VM page offers the same tasks, and its own steps.
+	mv.MigrateVMs, mv.ToPlans = disc.MigrateVMs, disc.ToPlans
+	mv.Consoles, mv.OpenJobs, mv.OpenVMLog = disc.Consoles, disc.OpenJobs, disc.OpenVMLog
+	mv.ReadServers = func(names []string) {
+		st.Area = shell.AreaDiscovery
+		disc.Vm.ReadServers(names)
+	}
+	mv.OpenGuest = jobs.OpenGuest
+	mv.OpenTool = func(tool string) {
+		area := shell.AreaMigration
+		switch tool {
+		case "server", "environment":
+			area = shell.AreaDiscovery
+		case "compare":
+			st.Area = shell.AreaReport
+			reports.SetView("compare")
+			show()
+			return
+		}
+		st.Area, st.Tool[area] = area, tool
+		show()
+	}
+	toMove := func() {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "movevms"
+		show()
+	}
+	wizard.OpenMoveVM = func(id string) {
+		toMove()
+		mv.OpenMove(id)
+	}
 	disc.OpenReport = func() {
 		st.Area = shell.AreaReport
 		reports.SetView("viewer")
 		show()
 	}
 	// Plan and runbook (screens/vmplan*.go): Migration plans are the Jobs
-	// tool here, a wave's VMs go to New migration's guided flow, and Move
-	// VMs' list is Discovery's Virtualization Platforms.
+	// tool here, a wave's VMs go to New migration's guided flow.
 	vp.OpenTool = func(tool string) {
-		switch tool {
-		case "plans":
+		if tool == "plans" {
 			tool = "servers"
-		case "movevms":
-			st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
-			show()
-			return
 		}
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
 	}
-	// Move VMs' list is Virtualization Platforms: "Prepare or move these
-	// VMs" and a VM page's "Move this VM" open it with those VMs ticked.
+	// "Prepare or move these VMs" and the selection's Open Move VMs open
+	// Move VMs with those VMs ticked and the Prepare panel; a VM page's
+	// "Move this VM" opens its Move tab.
 	vp.MoveVMs = func(ids []string) {
-		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
-		show()
-		disc.Vm.SelectVMs(ids)
+		toMove()
+		mv.OpenPrepare(ids)
 	}
-	disc.MoveVMs = func(id string) { vp.MoveVMs([]string{id}) }
+	disc.MoveVMs = func(id string) {
+		toMove()
+		mv.OpenMove(id)
+	}
+	disc.PrepareVMs = vp.MoveVMs
 	// Jobs' VM tasks: Open in Roll back and Open in Discovery (vaFor).
 	jobs.OpenRollback = func(id string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "rollback"
@@ -353,6 +392,7 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		vp.OpenVM(id)
 	}
+	mv.SetWave = disc.SetWave
 	vp.AddToPlan = func(ids []string, _ string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
 		show()
@@ -455,6 +495,12 @@ func (app *application) openNativeWindow(address string) bool {
 			vp.Start()
 		} else {
 			vp.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "movevms" {
+			want = mv
+			mv.Start()
+		} else {
+			mv.Stop()
 		}
 		if st.Area == shell.AreaMigration && tool == "failover" {
 			want = fv
@@ -626,8 +672,6 @@ func (app *application) openNativeWindow(address string) bool {
 		switch {
 		case strings.HasPrefix(tool, "discovery:"):
 			st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, strings.TrimPrefix(tool, "discovery:")
-		case tool == "movevms":
-			st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
 		case tool == "compare":
 			st.Area = shell.AreaReport
 			reports.SetView("compare")
@@ -723,6 +767,7 @@ func (app *application) openNativeWindow(address string) bool {
 				bk.Post = w.Post
 				fv.Post = w.Post
 				vp.Post = w.Post
+				mv.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				// The first area's tool (Discovery > Servers) shows at once.
 				show()

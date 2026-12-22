@@ -46,7 +46,6 @@ func mvVerifying(x DkTransfer) bool { return x.Verifying && x.State == "running"
 
 func (t *vmMoveTab) progress(vm jv) ui.Widget {
 	id := vm.s("id")
-	var frame *mvFrame
 	l := t.live(nil, func() []ui.Widget {
 		s := t.s.st.o("moveStatus")
 		if s == nil || s.s("vmId") != id {
@@ -57,7 +56,7 @@ func (t *vmMoveTab) progress(vm jv) ui.Widget {
 		if !ok {
 			look = mvProgressBox[""]
 		}
-		frame = newMvFrame(look[0], look[1], ui.Insets{Top: 9, Right: 11, Bottom: 9, Left: 11}, ui.VBox(0, kids...))
+		frame := mvFrame(look[1], look[0], 9, 11, 0, kids...)
 		return []ui.Widget{mvTopPx(10, frame)}
 	})
 	return l
@@ -166,7 +165,7 @@ func (t *vmMoveTab) progressKids(vm, s jv) []ui.Widget {
 	}
 	line := func(text string) { kids = append(kids, mvNote(text)) }
 	bar := func(p float64, verify bool) {
-		kids = append(kids, mvTopPx(6, &mvBar{Pct: mvPct(p), H: 12, Verify: verify}), &ui.Spacer{Node: ui.Node{FixedH: 2}})
+		kids = append(kids, mvTopPx(6, &mvBar{Pct: mvPct(p), H: 12, Verify: verify}), mvGap(2))
 	}
 	switch {
 	case cur != nil && mvVerifying(*cur) && running:
@@ -261,7 +260,7 @@ func (t *vmMoveTab) consolidateActs(vm jv) []vmAct {
 		return nil
 	}
 	name := vm.s("name")
-	return []vmAct{{label: "Consolidate disks…", group: "Move", order: 32, off: t.s.locked() || !t.s.st.b("canPrepare"), run: func() {
+	return []vmAct{{label: "Consolidate disks…", group: "Move", order: 32, disabled: t.s.locked() || !t.s.st.b("canPrepare"), fn: func() {
 		t.ask(migrateDialog{Title: "Consolidate " + name + "'s disks", Understand: "I understand " + name + "'s snapshots are removed in vSphere", Path: "/api/vmware/prepare",
 			Expected: name, Label: "Type the VM's name to confirm", Button: "Consolidate disks", Body: map[string]any{"vmId": vm.s("id"), "steps": map[string]any{"snapshots": true}},
 			Paras: []string{"The VM keeps running. vSphere will, on " + name + ":"},
@@ -378,7 +377,7 @@ func (t *vmMoveTab) transfers(vm jv) ui.Widget {
 				e.ColorFn, e.Tone = nil, ui.ToneBad
 				card = append(card, e)
 			}
-			kids = append(kids, mvTopPx(6, newMvFrame("#fbfcfe", "#dbe3ed", ui.Insets{Top: 7, Right: 9, Bottom: 7, Left: 9}, ui.VBox(0, card...))))
+			kids = append(kids, mvTopPx(6, mvFrame("#dbe3ed", "#fbfcfe", 7, 9, 0, card...)))
 		}
 		return kids
 	})
@@ -411,7 +410,7 @@ func (t *vmMoveTab) syncJobs() *Jobs {
 func (t *vmMoveTab) moveCtx(j *Jobs, vm, last jv) *acCtx {
 	name := vm.s("name")
 	p, v := &PlanMore{}, &PlanVMMore{ID: vm.s("id"), Name: name, HyperVID: last.s("hyperVId")}
-	c := &acCtx{j: j, r: JobRow{ID: "mv:" + vm.s("id"), Name: name}, p: p, v: v, name: name, hyperVID: v.HyperVID, host: last.s("node"), now: j.Now(),
+	c := &acCtx{j: j, r: JobRow{Key: "mv:" + vm.s("id"), Name: name}, p: p, v: v, name: name, hyperVID: v.HyperVID, host: last.s("node"), now: j.Now(),
 		move: &acMove{cluster: last.o("hyperV").s("clusterResult"), verified: true}}
 	c.cluster = c.move.cluster != ""
 	for _, d := range last.o("round").a("disks") {
@@ -486,7 +485,7 @@ func (t *vmMoveTab) rollbackAct(vm jv) []vmAct {
 		return nil
 	}
 	id := rec.ID
-	return []vmAct{{label: "Roll back…", group: "Move", order: 90, danger: true, run: func() { t.syncJobs().openRollback(id) }}}
+	return []vmAct{{label: "Roll back…", group: "Move", order: 90, danger: true, fn: func() { t.syncJobs().openRollback(id) }}}
 }
 
 // vmFixWaitHint explains what PowerShell Direct answered while the fix-up
@@ -511,13 +510,6 @@ var mvFixHints = []struct {
 }
 
 var mvFixText = map[string]string{"waiting": "Waiting for Windows to start", "running": "Fixing up", "done": "Fixed up", "warning": "Finished, check the steps", "failed": "Not fixed up", "skipped": "Not fixed up"}
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return itoa(n) + " " + word + "s"
-}
 
 // fixupBox is vmFixupStatus: how the automatic fix-up of the new VM stands.
 func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
@@ -544,7 +536,7 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 	}
 	msg := mvText(f.Message, "#334156", ui.WeightNormal)
 	msg.Wrap = true
-	head := ui.HBox(6, vmChipSay(status, word), grow(msg))
+	head := ui.HBox(6, mvFixChip(status, word), grow(msg))
 	head.Align = ui.AlignStart
 	kids := []ui.Widget{head}
 	if f.State == "waiting" || f.State == "running" {
@@ -627,7 +619,7 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 			row = append(row, ui.SecondaryButton("Open Prepare and fix up", "", func() { t.s.OpenGuest(f.VM, f.Host) }))
 		}
 		if f.State != "warning" {
-			row = append(row, ui.SecondaryButton("Mark as fixed up…", "", func() { t.syncJobs().fxMarkAsk(f.VM, f.HyperVID, f.Host) }))
+			row = append(row, ui.SecondaryButton("Mark as fixed up", "", func() { t.syncJobs().fxMarkAsk(f.VM, f.HyperVID, f.Host) }))
 		}
 		kids = append(kids, mvRow(row...))
 	}
@@ -641,5 +633,21 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 	case "done":
 		bg, line = "#f5fbf7", "#b9dcc4"
 	}
-	return []ui.Widget{mvTopPx(10, newMvFrame(bg, line, ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}, ui.VBox(0, kids...)))}
+	return []ui.Widget{mvTopPx(10, mvFrame(line, bg, 8, 10, 0, kids...))}
+}
+
+// mvFixChip is vmChip with the fix-up's own words.
+func mvFixChip(status, word string) ui.Widget {
+	c := vmChip(status)
+	if p, ok := c.(*vmPillW); ok {
+		p.text = word
+	}
+	return c
+}
+
+// mvGap is a fixed space.
+func mvGap(h float64) ui.Widget {
+	b := ui.VBox(0)
+	b.FixedH = h
+	return b
 }

@@ -44,6 +44,8 @@ type vmPg struct {
 	utilFn func(ref vmRef, data any) []ui.Widget
 	// readyMore is the Readiness tab's Server roles and SQL Server and DC
 	// checks (renderVmServerRoles, renderVmPreflight).
+	// moveTab draws a VM's Move tab (Move VMs only).
+	moveTab   func(vm jv) []ui.Widget
 	readyMore func(vm jv) []ui.Widget
 }
 
@@ -160,6 +162,9 @@ func (p *vmPg) tabs(ref vmRef, data any) []vmTab {
 		add("datastores", w.datastores, func() []ui.Widget { return p.vmStorage(vm) }, len(vm.a("disks")))
 		add("networks", "Networks", func() []ui.Widget { return p.vmNetworks(vm) }, len(vm.a("nics")))
 		add("snapshots", w.snapshots, func() []ui.Widget { return p.vmSnapshots(vm) }, len(vm.a("snapshots")))
+		if p.moveTab != nil {
+			add("move", "Move", func() []ui.Widget { return p.moveTab(vm) })
+		}
 		return tabs
 	}
 	if ref.kind == "license" {

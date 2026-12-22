@@ -580,7 +580,7 @@ func (v *vmInv) openRef(ref vmRef, tab string, reveal bool) {
 		v.stack = append(v.stack[:1], v.stack[2:]...)
 	}
 	if tab != "" {
-		v.objTab[vmTabKey(ref)] = tab
+		v.objTab[v.tabKey(ref)] = tab
 	}
 	if reveal {
 		v.reveal(ref)
@@ -594,6 +594,14 @@ func (v *vmInv) openRef(ref vmRef, tab string, reveal bool) {
 
 func vmTabKey(ref vmRef) string { return ref.kind }
 
+// tabKey keeps Move VMs' own last tab of a VM.
+func (v *vmInv) tabKey(ref vmRef) string {
+	if v.s.moving && ref.kind == "vm" {
+		return "vm-move"
+	}
+	return vmTabKey(ref)
+}
+
 func (v *vmInv) goBack() {
 	if len(v.stack) > 1 {
 		v.stack = v.stack[:len(v.stack)-1]
@@ -606,7 +614,7 @@ func (v *vmInv) goBack() {
 
 // showTab is vmShowTab.
 func (v *vmInv) showTab(id string) {
-	v.objTab[vmTabKey(v.current())] = id
+	v.objTab[v.tabKey(v.current())] = id
 	v.scroll.Offset = 0
 	v.drawPage()
 	v.s.relayout()
@@ -668,7 +676,7 @@ func (v *vmInv) drawPage() {
 	v.meta.Children = v.s.pg.meta(ref, data)
 	v.meta.Hidden = len(v.meta.Children) == 0
 	tabs := v.s.pg.tabs(ref, data)
-	want := v.objTab[vmTabKey(ref)]
+	want := v.objTab[v.tabKey(ref)]
 	tab := tabs[0]
 	for _, t := range tabs {
 		if t.id == want {
@@ -705,6 +713,10 @@ type vmAct struct {
 	disabled          bool
 	sel               bool
 	fn                func()
+	// order sorts a Move VMs task (data-dp-order, 50 when not set);
+	// danger puts it under the Tasks' red actions.
+	order  int
+	danger bool
 }
 
 func (v *vmInv) actions(ref vmRef, data any) []vmAct {
@@ -718,16 +730,21 @@ func (v *vmInv) actions(ref vmRef, data any) []vmAct {
 		for _, a := range v.vmPageActs(vm) {
 			add(a)
 		}
-		if v.curTab != "readiness" {
+		if !s.moving && v.curTab != "readiness" {
 			add(vmAct{label: "Check readiness", tip: "Everything to fix before moving " + vm.s("name") + " to " + vmTargetName(m.tgt()), group: "This VM", fn: func() { v.showTab("readiness") }})
 		}
-		if movable && s.MigrateVMs != nil {
+		if !s.moving && movable && s.MigrateVMs != nil {
 			id := vm.s("id")
 			add(vmAct{label: "Migrate in New migration", tip: "Open New migration with " + vm.s("name") + " ticked", group: "This VM", fn: func() { s.MigrateVMs([]string{id}) }})
 		}
-		if movable && s.MoveVMs != nil {
+		if !s.moving && movable && s.MoveVMs != nil {
 			id := vm.s("id")
 			add(vmAct{label: "Move this VM", tip: "Prepare, copy and cut over " + vm.s("name") + " in Build & Move, Move VMs", group: "Next step", primary: true, fn: func() { s.MoveVMs(id) }})
+		}
+		if s.moving {
+			for _, a := range v.moveActs(vm) {
+				add(a)
+			}
 		}
 		// Set its wave: Plan and runbook with this VM, when the plan has it.
 		if s.SetWave != nil && m.planEntry(vm.s("id")) != nil {
@@ -737,6 +754,8 @@ func (v *vmInv) actions(ref vmRef, data any) []vmAct {
 		for _, a := range v.vaActs(vm) {
 			add(a)
 		}
+	} else if s.moving {
+		// Move VMs has no Migrate… of a whole object.
 	} else if ref.kind == "root" || ref.kind == "datacenter" || ref.kind == "cluster" || ref.kind == "host" || ref.kind == "folder" || ref.kind == "datastore" || ref.kind == "network" {
 		var ids []string
 		for _, vm := range m.scope(ref, data).vms {
@@ -767,16 +786,48 @@ func (v *vmInv) actions(ref vmRef, data any) []vmAct {
 			add(vmAct{label: "Save a copy…", tip: "Save a copy of the readiness and discovery reports (web page, Word or PDF) where you choose", group: "Reports", fn: func() { s.openSaveCopies(items) }})
 		}
 	}
+	if s.moving {
+		return out
+	}
 	add(vmAct{label: "Write report…", tip: "Export the selected object and its inventory", group: "More", fn: func() { s.openTreeReport(ref, data) }})
 	return out
 }
 
 var vmTaskRank = map[string]int{"Move": 0, "Prepare": 1, "Next step": 2, "This VM": 3, "Reports": 4, "Actions": 5, "More": 6}
 
+// vmOrderActs drops a label shown already and sorts by order, as the page's
+// Tasks do once one of them names its place.
+func vmOrderActs(acts []vmAct) []vmAct {
+	seen, out, any := map[string]bool{}, []vmAct{}, false
+	for _, a := range acts {
+		k := strings.ToLower(a.label)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		a.danger = a.danger || vmDestructive.MatchString(a.label)
+		any = any || a.order != 0
+		if a.order == 0 {
+			a.order = 50
+		}
+		out = append(out, a)
+	}
+	if any {
+		sort.SliceStable(out, func(i, j int) bool { return out[i].order < out[j].order })
+	}
+	return out
+}
+
 func (v *vmInv) renderTasks(ref vmRef, data any) {
 	acts := v.actions(ref, data)
 	if ref.kind == "root" && v.curTab == "vms" {
 		acts = append(v.selActions(), acts...)
+	}
+	if v.s.moving && v.curTab == "move" && v.s.mv != nil {
+		acts = append(acts, v.s.mv.tasks()...)
+	}
+	if v.s.moving {
+		acts = vmOrderActs(acts)
 	}
 	t := v.tasks
 	t.Head, t.Primary, t.Groups, t.Danger = "Tasks", nil, nil, nil
@@ -796,7 +847,7 @@ func (v *vmInv) renderTasks(ref vmRef, data any) {
 			func(a vmAct) bool { return a.primary },
 		} {
 			for i, a := range acts {
-				if pick < 0 && ok(a) {
+				if pick < 0 && !a.danger && ok(a) {
 					pick = i
 				}
 			}
@@ -808,6 +859,10 @@ func (v *vmInv) renderTasks(ref vmRef, data any) {
 	var order []string
 	by := map[string][]*ui.Task{}
 	for i, a := range acts {
+		if a.danger {
+			t.Danger = append(t.Danger, task(a))
+			continue
+		}
 		if i == pick {
 			t.Primary = task(a)
 			continue
@@ -951,6 +1006,9 @@ func (v *vmInv) buildList() {
 	v.vmList.OnSelect = func(id string) {}
 	v.vmList.OnOpen = func(id string) { v.openRef(vmRef{kind: "vm", id: id}, "", true) }
 	v.list = ui.VBox(8, bar, bulk, v.hiddenW, v.movedW, v.listMsg, v.vmList)
+	if h := v.s.head; h != nil {
+		v.list.Children = append(v.list.Children, h.batch)
+	}
 	v.list.Style.Padding = ui.Insets{Top: 12, Right: 16, Bottom: 12, Left: 16}
 	v.list.Grow = 1
 }

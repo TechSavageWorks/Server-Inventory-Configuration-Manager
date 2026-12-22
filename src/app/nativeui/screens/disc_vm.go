@@ -47,6 +47,8 @@ type VmPlatforms struct {
 	ReadServers func(names []string)
 	// MoveVMs opens Build & Move's Move VMs tool for a VM.
 	MoveVMs func(id string)
+	// PrepareVMs opens it for the selected VMs, at their Prepare panel.
+	PrepareVMs func(ids []string)
 	// SetWave opens Plan and runbook with this VM ticked ("Set its wave").
 	SetWave func(id string)
 	// Consoles is the app's console window (Jobs.Consoles); unset, the
@@ -65,6 +67,22 @@ type VmPlatforms struct {
 	computer, account string
 	// OpenTidy opens Help > Settings' Move earlier output here.
 	OpenTidy func()
+
+	// OpenGuest opens Prepare and fix up for a new VM, OpenTool another
+	// tool, SignIn the Sign in window and Jobs is the screen whose after-
+	// cutover checklist and Roll back this one shows (Move VMs).
+	OpenGuest func(vm, host string)
+	OpenTool  func(tool string)
+	SignIn    func(server, kind string, again, choose bool, done func())
+	Jobs      *Jobs
+
+	// moving is Move VMs (NewMoveVMs, disc_vmmovemode.go).
+	moving      bool
+	mv          *vmMoveTab
+	head        *vmMoveHead
+	other       vmOtherRuns
+	pendingMove string
+	pendingPrep bool
 
 	ctx  *ui.Ctx
 	stop chan struct{}
@@ -125,8 +143,10 @@ type VmPlatforms struct {
 }
 
 // NewVmPlatforms builds the screen; Start begins reading.
-func NewVmPlatforms(api API) *VmPlatforms {
-	s := &VmPlatforms{api: api, Now: time.Now, targetLocal: "hyperv", kvmPending: map[string]string{}}
+func NewVmPlatforms(api API) *VmPlatforms { return newVmPlatforms(api, false) }
+
+func newVmPlatforms(api API, moving bool) *VmPlatforms {
+	s := &VmPlatforms{api: api, moving: moving, Now: time.Now, targetLocal: "hyperv", kvmPending: map[string]string{}}
 	s.m = &vmModel{now: func() time.Time { return s.Now() }, picked: map[string]bool{}}
 	s.pg = &vmPg{m: s.m}
 	s.pg.live = s.liveCard
@@ -136,8 +156,8 @@ func NewVmPlatforms(api API) *VmPlatforms {
 	s.target = ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
 		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", func(v string) { s.changeTarget(v) })
 	s.target.FixedW, s.target.Height = 194, 28
-	moving := vmText("Moving to", 11.5, ui.WeightSemibold, ui.ToneText)
-	tgt := ui.HBox(6, moving, s.target)
+	movingTo := vmText("Moving to", 11.5, ui.WeightSemibold, ui.ToneText)
+	tgt := ui.HBox(6, movingTo, s.target)
 	tgt.Align = ui.AlignCenter
 
 	s.conn = newVmConnTabs(s)
@@ -171,7 +191,13 @@ func NewVmPlatforms(api API) *VmPlatforms {
 
 	s.body = ui.VBox(8, s.conn, s.message, s.readNotice, s.readBar, s.read.box, s.result)
 	s.scroll = ui.NewScroll(s.body)
-	s.card = ui.NewToolCard("Virtualization Platforms", s.openAbout, s.errLine, s.scroll)
+	if moving {
+		s.head = s.buildMoveHead()
+		s.body.Children = []ui.Widget{s.message, s.head.busy, s.head.intro, s.result, s.head.log.Link}
+		s.card = ui.NewToolCard("Move VMs", s.openMoveAbout, s.errLine, s.scroll, s.head.log.Bar)
+	} else {
+		s.card = ui.NewToolCard("Virtualization Platforms", s.openAbout, s.errLine, s.scroll)
+	}
 	s.card.AddHead(tgt)
 	s.card.Grow = 1
 	s.Children = []ui.Widget{s.card}
@@ -216,6 +242,10 @@ func (s *VmPlatforms) Start() {
 		return 5 * time.Second
 	}, s.load)
 	discLoop(s.stop, s.liveEvery, s.liveLoop)
+	if s.moving {
+		s.startMove()
+		return
+	}
 	if !s.tidyAsked {
 		s.tidyAsked = true
 		go s.loadTidy()
@@ -227,6 +257,7 @@ func (s *VmPlatforms) Stop() {
 	if s.stop != nil {
 		close(s.stop)
 		s.stop = nil
+		s.stopMove()
 	}
 }
 
@@ -236,6 +267,7 @@ type vmStateOut struct {
 	ComputerName      string          `json:"computerName"`
 	SignedInAccount   string          `json:"signedInAccount"`
 	RoleDetect        json.RawMessage `json:"roleDetect"`
+	vmOtherRuns
 }
 
 func (s *VmPlatforms) load() {
@@ -247,6 +279,7 @@ func (s *VmPlatforms) load() {
 		} else {
 			discSay(s.errLine, "")
 			s.computer, s.account = out.ComputerName, out.SignedInAccount
+			s.other = out.vmOtherRuns
 			s.roleDetect = jvParse(out.RoleDetect)
 			if s.vmPf != nil {
 				s.vmPf.Update()
@@ -276,7 +309,7 @@ func (s *VmPlatforms) applyState(v jv, root string) {
 	}
 	// A read that ended reads the tidy count again (it may have written).
 	running := v.b("running")
-	if s.lastRunning && !running {
+	if s.lastRunning && !running && !s.moving {
 		go s.loadTidy()
 	}
 	s.lastRunning = running
@@ -335,6 +368,13 @@ func (s *VmPlatforms) setInventory(inv, plan jv, attention []string) {
 	}
 	if s.pendingSel != nil && inv != nil {
 		s.SelectVMs(s.pendingSel)
+	}
+	if s.pendingMove != "" && inv != nil {
+		id := s.pendingMove
+		s.pendingMove = ""
+		if s.m.find(id) != nil {
+			s.OpenMove(id)
+		}
 	}
 }
 
@@ -463,6 +503,11 @@ func (s *VmPlatforms) render() {
 		why = "A VMware step is running: " + vmActionName(v.s("action")) + ". Reading waits until it ends; Servers and the reports below stay available."
 	}
 	discSay(s.readNotice, why)
+	if s.moving {
+		s.renderSummary()
+		s.renderMove()
+		return
+	}
 	s.syncPanels()
 	s.renderSummary()
 	s.read.sync()
