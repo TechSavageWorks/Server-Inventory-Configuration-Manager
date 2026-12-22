@@ -42,6 +42,7 @@ type replAgentScriptReply struct {
 	// A receiver started by Receiver mode (rule 200). Code is its pairing
 	// code; it is never logged.
 	Code      string   `json:"code"`
+	TargetKey string   `json:"targetKey,omitempty"`
 	Folder    string   `json:"folder"`
 	Addresses []string `json:"addresses"`
 }

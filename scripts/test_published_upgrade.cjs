@@ -22,7 +22,7 @@ function envFor(name){const data=path.join(tempRoot,name);fs.mkdirSync(path.join
 const appRoot=e=>path.join(e.LOCALAPPDATA,'Server Inventory Configuration Manager');
 function powershell(text){return execFileSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',text],{encoding:'utf8'}).trim();}
 const psQuote=s=>"'"+s.replaceAll("'","''")+"'";
-function nativeBrowserProfile(env,url){return path.join(appRoot(env),'Runtime','Browser-'+new URL(url).searchParams.get('token'));}
+function nativeBrowserProfile(env,url){const p=new URL(url).searchParams;return path.join(appRoot(env),'Runtime','Browser-'+(p.get('profile')||p.get('token')));}
 function nativeBrowserProcesses(profile){
  const raw=powershell("ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' OR Name='chrome.exe'\" | Select-Object ProcessId,CommandLine)");
  const escaped=profile.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -49,11 +49,40 @@ function nativeWindowGeometry(profile,move=false){
  const ps='Add-Type -TypeDefinition '+psQuote(source)+';$h=[SicmGeometryProbe]::FindOwned(@('+ids.join(',')+'));if($h -eq [IntPtr]::Zero){throw "Owned native application window not found"};$w=New-Object SicmGeometryProbe+Placement;$w.Length=44;if(-not [SicmGeometryProbe]::GetWindowPlacement($h,[ref]$w)){throw "Window probe failed"};$negative=New-Object SicmGeometryProbe+Placement;$negative.Bounds.Left=87;$legacy=$negative.Bounds.Left;'+(move?'$rect=New-Object SicmGeometryProbe+Rect;$rect.Left=87;$rect.Top=63;$rect.Right=987;$rect.Bottom=663;$w.Bounds=$rect;$w.Flags=4;$w.ShowCmd=1;if(-not [SicmGeometryProbe]::SetWindowPlacement($h,[ref]$w)){throw "Window move failed"};':'')+'ConvertTo-Json -Compress -InputObject @{Left=$w.Bounds.Left;Top=$w.Bounds.Top;Right=$w.Bounds.Right;Bottom=$w.Bounds.Bottom;ShowCmd=$w.ShowCmd;Handle=$h.ToInt64();LegacyNestedWriteValue=$legacy;RequestSent=$'+(move?'true':'false')+'}';
  return JSON.parse(powershell(ps));
 }
+// A current build persists public routing metadata only. This integration
+// test runs in the same elevated session, just like the application.
+const desktopHeaders=new Map();
+async function desktopRequest(url,route,method='GET'){
+ const parsed=new URL(url);
+ if(parsed.protocol!=='http:'||parsed.hostname!=='127.0.0.1'||!parsed.port)throw Error('Invalid local application URL');
+ if(!desktopHeaders.has(url)){
+  let token=parsed.searchParams.get('token'); // legacy published application
+  if(!token){
+   const page=await fetch(parsed,{redirect:'error'});
+   const match=/var token = '([0-9a-f]{48})'/.exec(await page.text());
+   if(!page.ok||!match)throw Error('Run the test as administrator in the application session');
+   token=match[1];
+  }
+  desktopHeaders.set(url,{'X-App-Token':token});
+ }
+ return fetch(new URL(route,parsed),{method,headers:desktopHeaders.get(url),redirect:'error'});
+}
+async function openDesktop(page,url){
+ if(new URL(url).searchParams.has('profile')){
+  // Playwright owns a separate sandbox. Supply the authenticated document
+  // from the elevated test runner rather than authorizing its entire browser.
+  await page.route(url,async route=>{
+   const response=await fetch(url,{redirect:'error'});
+   await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  },{times:1});
+ }
+ await page.goto(url);
+}
 async function urlFor(env,old=false,prior=''){
  const p=old?path.join(env.TEMP,'Server-Inventory-Configuration-Exporter-URL.txt'):path.join(appRoot(env),'Runtime','application-url.txt');
- return until(async()=>{const u=(await fsp.readFile(p,'utf8')).trim();if(u===prior)return false;const r=await fetch(new URL('/api/state'+new URL(u).search,u));return r.ok?u:false;});
+ return until(async()=>{const u=(await fsp.readFile(p,'utf8')).trim();if(u===prior)return false;const r=await desktopRequest(u,'/api/state');return r.ok?u:false;});
 }
-async function state(url){return (await fetch(new URL('/api/state'+new URL(url).search,url))).json();}
+async function state(url){return (await desktopRequest(url,'/api/state')).json();}
 async function stopApp(env){try{const h=JSON.parse(await fsp.readFile(path.join(appRoot(env),'Health','current.json'),'utf8'));execFileSync('taskkill.exe',['/PID',String(h.pid),'/T','/F'],{stdio:'ignore'});}catch{}}
 async function seedSettings(env){const p=path.join(appRoot(env),'Settings','settings.json');await fsp.mkdir(path.dirname(p),{recursive:true});const output=path.join(suiteRoot,'User Reports');await fsp.mkdir(output,{recursive:true});const b=Buffer.from(JSON.stringify({output_root:output},null,2));await fsp.writeFile(p,b);return {path:p,bytes:b,output};}
 async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windowsHide:true,stdio:'ignore'});return new Promise((resolve,reject)=>{child.on('error',reject);child.on('exit',resolve);});}
@@ -86,7 +115,7 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
   if(installingLegacy&&d.type()==='alert'&&d.message()==='Request failed with status 0.'){legacyShutdownDialogs.push(d.message());await d.dismiss();return}
   unexpectedDialogs.push({type:d.type(),message:d.message()});await d.dismiss();
  });
- await page.goto(oldURL);await page.locator('#updateDownloadButton').waitFor({state:'visible',timeout:420000});
+ await openDesktop(page,oldURL);await page.locator('#updateDownloadButton').waitFor({state:'visible',timeout:420000});
  check(desktopProperties(desktopShortcut).icon!==oldDesktop.icon,'Previous published application repairs its desktop icon before the update');
  await until(async()=>{const s=await state(oldURL);return s.update.available&&s.update.canDownload});
  check((await state(oldURL)).update.latestVersion===expected,'Previous application automatically detects the newly published release');
@@ -98,7 +127,7 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  const oldProfile=nativeBrowserProfile(env,oldURL);
  check(nativeBrowserProcesses(oldProfile).length>0,'Previous native application browser session is observed before installation');
  installingLegacy=true;confirmingInstall=true;await page.locator('#updateInstallButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();}
- const newURL=await urlFor(env,false,oldURL);await page.goto('about:blank');installingLegacy=false;await page.goto(newURL);
+ const newURL=await urlFor(env,false,oldURL);await page.goto('about:blank');installingLegacy=false;await openDesktop(page,newURL);
  await until(async()=>nativeBrowserProcesses(oldProfile).length===0);
  check(true,'All browser processes for the old application profile close during the real upgrade');
  report.legacyShutdownDialogs=legacyShutdownDialogs;
@@ -178,11 +207,11 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  await until(async()=>{const g=JSON.parse(await fsp.readFile(geometryPath,'utf8'));report.savedWindowGeometry=g;return !g.maximized&&Object.keys(expectedBounds).every(k=>g.normal_bounds[k]===expectedBounds[k])});
  check(true,'Updated native window automatically saves its moved position and resized bounds');
  await page.goto('about:blank');
- await fetch(new URL('/api/shutdown'+new URL(newURL).search,newURL),{method:'POST'});
+ await desktopRequest(newURL,'/api/shutdown','POST');
  await until(async()=>!fs.existsSync(path.join(appRoot(env),'Runtime','application-url.txt')));
  check((await fsp.readFile(desktopState.iconPath)).equals(expectedICO),'Desktop shortcut icon remains valid after the application and browser session close');
  spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command','Start-Process -FilePath '+psQuote(shortcut)],{env,stdio:'ignore'});
- const shortcutURL=await urlFor(env);await page.goto(shortcutURL);check((await state(shortcutURL)).appVersion===expected,'Existing desktop shortcut launches the updated executable');
+ const shortcutURL=await urlFor(env);await openDesktop(page,shortcutURL);check((await state(shortcutURL)).appVersion===expected,'Existing desktop shortcut launches the updated executable');
  await until(async()=>{const g=nativeWindowGeometry(nativeBrowserProfile(env,shortcutURL));return g&&g.ShowCmd===1&&Object.keys(expectedBounds).every(k=>g[k]===expectedBounds[k])});
  check(true,'Real native window reopens from the stable shortcut at its saved size and position');
  await until(async()=>await page.locator('#profileName').textContent()==='Core server');

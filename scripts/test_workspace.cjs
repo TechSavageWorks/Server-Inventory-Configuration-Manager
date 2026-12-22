@@ -334,6 +334,10 @@ async function fixture(browser,old=false){
   if(url.pathname.startsWith('/api/hvbuild/')){
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{},action='hvbuild/'+url.pathname.slice(13);vmwareCalls.push({action,method:req.method,body:data,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
+   if(action==='hvbuild/validationreport'){
+    if(url.searchParams.has('token')){send(403,{});return;}
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<p id="t5">Validation section</p>');return;
+   }
    if(vmwareReject[action]){send(400,{error:vmwareReject[action]});return;}
    const v=state.vmware,hb=v.hvBuild=v.hvBuild||{plan:null,revision:'',steps:[],results:{},saved:[],serial:0,here:'ADMIN01'};
    if(action==='hvbuild/suggest'){send(200,{ok:true,plan:JSON.parse(JSON.stringify(data.existing?(hvBuildJoinOverride||hvBuildJoinPlan):hvBuildFixture.plan))});return;}
@@ -844,7 +848,7 @@ async function fixture(browser,old=false){
    const openedPath=data.path||(data.target==='word'||data.target==='docx'?found.wordPath:data.target==='pdf'?found.pdfPath:data.target==='summary'?found.summaryPath:data.target==='folder'?found.folder:found.htmlPath)||found.folder;
    opens.push('report:'+found.id);send(200,{ok:true,mode:'external',openedPath,report:found});return;
   }
-  if(url.pathname==='/report/current'){res.writeHead(200,{'Content-Type':'text/html'});res.end('<!DOCTYPE html><html><head><title>Synthetic</title></head><body><div class="report-content"><section class="report-section active" id="s1"><p>alpha one</p><p>beta</p><p>alpha two</p><p>alpha three</p></section></div></body></html>');return;}
+  if(url.pathname==='/report/current'){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});res.end('<!DOCTYPE html><html><head><title>Synthetic</title></head><body><div class="report-content"><section class="report-section active" id="s1"><p>alpha one</p><p>beta</p><p>alpha two</p><p>alpha three</p></section></div></body></html>');return;}
   if(url.pathname==='/api/skip-acl-export'){let body='';for await(const chunk of req)body+=chunk;skipRequests.push(JSON.parse(body));state.aclExport.skipRequested=true;send(202,{ok:true});return;}
   const icon={'/app-icon.svg':'assets/icons/server-inventory.svg','/favicon.ico':'favicon.ico','/app-icon.png':'app-icon.png'}[url.pathname];
   if(icon){res.setHeader('Content-Type',icon.endsWith('.svg')?'image/svg+xml':'image/png');res.end(fs.readFileSync('src/app/'+icon));return;}
@@ -1429,11 +1433,11 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   Object.assign(f.state,{loadedReportAvailable:true,loadedReportSerial:1,loadedReportName:'SRV-DEMO-01',loadedReportPath:'Synthetic'});await f.page.waitForTimeout(1100);
   await f.page.locator('#tabButtonReport').click();await f.page.frameLocator('#reportFrame').locator('section').waitFor();
   const input=f.page.locator('#viewerSearchInput');await input.fill('alpha');await input.press('Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 1 of 3.');
-  await input.press('Enter');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 2 of 3.');
-  await input.press('Shift+Enter');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 1 of 3.');
-  await f.page.keyboard.press('F3');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 2 of 3.');
-  await input.fill('beta');await input.press('Enter');assert.equal(await f.page.locator('#viewerSearchStatus').textContent(),'Match 1 of 1.');
-  await input.press('Escape');assert.equal(await input.inputValue(),'');assert.equal(await f.page.frameLocator('#reportFrame').locator('mark').count(),0);
+  await input.press('Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 2 of 3.');
+  await input.press('Shift+Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 1 of 3.');
+  await f.page.keyboard.press('F3');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 2 of 3.');
+  await input.fill('beta');await input.press('Enter');await f.page.waitForFunction(()=>document.querySelector('#viewerSearchStatus').textContent==='Match 1 of 1.');
+  await input.press('Escape');assert.equal(await input.inputValue(),'');await f.page.frameLocator('#reportFrame').locator('mark').first().waitFor({state:'detached'});
  }finally{await f.close();}});
  await check('Accepted collection submits the selected scope once and keeps start/save locked',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#presetCore').click();await f.page.locator('#startButton').click();await f.page.waitForTimeout(1100);assert.equal(f.started.length,1);assert.equal(f.started[0].inventoryCategories.length,12);assert.equal(f.started[0].exportCategories.length,0);assert(await f.page.locator('#tabCollection').isVisible());assert(await f.page.locator('#startButton').isDisabled());assert(await f.page.locator('#saveChoicesButton').isDisabled());assert.deepEqual(f.dialogs,[]);
@@ -1705,13 +1709,17 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
     mappings:[{kind:'ip',from:'10.0.0.5',to:ip,suggested:'192.0.2.9',why:'The address on this server in the same network.',options:['*','192.0.2.9','192.0.2.10'],usedBy:['IIS site bindings']},{kind:'path',from:'E:',to:'D:',suggested:'D:',why:'E: does not exist here; D: is the largest data drive.',options:['C:','D:'],usedBy:['IIS site Shop','Share Finance']}],
     notMovable:[{role:'SQL Server',guidance:'Move databases with backup and restore or a SQL migration tool.'}],
     components:[...restoreScanFixture().components,{id:'accounts',title:'Local users and groups',description:'Local accounts of the old server.',impact:'normal',available:true,blockedReason:'',warnings:[],items:[{id:'accounts:user:svcweb',title:'svcweb',detail:'Local user',available:true,blockedReason:'',defaultSelected:true,needsSecret:'account:svcweb',secretLabel:'Password for FS-OLD-07\\svcweb',secretOptional:true}]},
-     {id:'tasks',title:'Scheduled tasks',description:'Task definitions.',impact:'normal',available:true,blockedReason:'',warnings:[],items:[{id:'tasks:nightly',title:'Nightly export',detail:'Runs as FS-OLD-07\\svcweb',available:true,blockedReason:'',defaultSelected:true,needsSecret:'account:svcweb',secretLabel:'Password for FS-OLD-07\\svcweb',secretOptional:false}]}]};});
+     {id:'tasks',title:'Scheduled tasks',description:'Task definitions.',impact:'high',available:ok,blockedReason:'',warnings:[],items:[{id:'tasks:nightly',title:'Nightly export',detail:'Runs as FS-OLD-07\\svcweb',available:ok,blockedReason:'',defaultSelected:false,needsSecret:'account:svcweb',secretLabel:'Password for FS-OLD-07\\svcweb',secretOptional:false}]}]};});
   f.state.restore.packages={lastCollection:latest,loadedReport:''};await goTool(f,'restore');await f.page.waitForFunction(()=>!document.querySelector('#restoreUseLatest').disabled);await f.page.locator('#restoreUseLatest').click();await f.page.waitForFunction(()=>document.querySelectorAll('.restore-component').length===7);
   assert(await f.page.locator('#restoreBundle').isVisible());assert(await f.page.locator('#restoreUnlockRow').isVisible());assert(/SQL Server: Move databases/.test(await f.page.locator('#restoreBundleNotes').textContent()));
   assert.equal(await f.page.locator('[data-restore-map="ip|10.0.0.5"]').inputValue(),'192.0.2.9');assert.equal(await f.page.locator('[data-restore-map="path|E:"]').inputValue(),'D:');
   await f.page.locator('#restorePassphrase').fill('wrong passphrase!!');await f.page.locator('#restoreUnlock').click();await f.page.waitForFunction(()=>/not right/.test(document.querySelector('#restoreBundleState').textContent));assert.equal(await f.page.locator('#restorePassphrase').inputValue(),'','the passphrase is cleared from the page');
   await f.page.locator('#restorePassphrase').fill('correct horse battery');await f.page.keyboard.press('Enter');await f.page.waitForFunction(()=>/Unlocked/.test(document.querySelector('#restoreBundleState').textContent));assert(!await f.page.locator('#restoreUnlockRow').isVisible());
-  await pick(f,'Printers');await pick(f,'tasks');assert.equal(await f.page.locator('[data-restore-secret]').count(),1,'one field per account');
+  await pick(f,'Printers');
+  assert(await f.page.locator('input[data-restore-component="tasks"]').isDisabled(),'bulk selection cannot approve a task');
+  const singleTask=f.page.locator('input[data-restore-item="tasks:nightly"]');
+  assert(await singleTask.isVisible()&&!await singleTask.isChecked(),'even one task needs review');
+  await singleTask.check();assert.equal(await f.page.locator('[data-restore-secret]').count(),1,'one field per account');
   await f.page.locator('[data-restore-map="ip|10.0.0.5"]').selectOption('192.0.2.10');await f.page.waitForFunction(()=>/Set by you/.test(document.querySelector('#restoreChanges').textContent));assert.equal(await f.page.locator('[data-restore-map="ip|10.0.0.5"]').inputValue(),'192.0.2.10');
   assert.deepEqual(f.restoreCalls.scan[f.restoreCalls.scan.length-1],{packagePath:latest,passphrase:'',changes:{ip:{'10.0.0.5':'192.0.2.10'},path:{}}});assert(/Set by you/.test(await f.page.locator('#restoreChanges').textContent()));
   assert(await f.page.locator('input[data-restore-component="tasks"]').isChecked(),'ticks survive a new check of the same package');
@@ -3811,7 +3819,10 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert(await f.page.locator('[data-hb-apply="cluster"]').isDisabled(),'a real failure blocks the join');
   assert((await f.page.locator('[data-hb-apply="cluster"]').getAttribute('data-why')||'').includes('need fixing'));
   await row.locator('[data-hb-val-section="t5"]').click();await f.page.waitForFunction(()=>document.querySelector('#hbValDialog').open);
-  assert((await f.page.locator('#hbValFrame').getAttribute('src')).includes('/api/hvbuild/validationreport')&&(await f.page.locator('#hbValFrame').getAttribute('src')).endsWith('#t5'),'the row opens its section');
+  assert.equal(f.vmwareCalls.filter(c=>c.action==='hvbuild/validationreport'&&c.method==='GET').at(-1).token,'workspace-test','the report authenticates via header');
+  const frameURL=await f.page.locator('#hbValFrame').getAttribute('src');
+  assert(frameURL.startsWith('blob:')&&frameURL.endsWith('#t5'),'the row opens its sandboxed report section');
+  assert.equal(await f.page.locator('#hbValFrame').getAttribute('sandbox'),'');
   await f.page.locator('#hbValClose').click();
   // The processor Fix is a per-node step outside the step list: its preview opens its approval by itself.
   await row.locator('tr[data-hb-status="fail"] [data-hb-fix="cpumatch"]').click();

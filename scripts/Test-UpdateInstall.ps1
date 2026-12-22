@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$ExecutablePath,
-    [Parameter(Mandatory=$true)][string]$ExpectedVersion
+    [Parameter(Mandatory=$true)][string]$ExpectedVersion,
+    [switch]$ExpectUnsigned
 )
 $ErrorActionPreference='Stop'
 
@@ -51,7 +52,26 @@ try{
     $log=Join-Path $env:LOCALAPPDATA 'Server Inventory Configuration Manager\Logs\Updates.log'
     $token=[guid]::NewGuid().ToString('N')
 
+    $signature=Get-AuthenticodeSignature -LiteralPath $staged
+    if ($ExpectUnsigned) {
+        if ($signature.Status -ne 'NotSigned') {throw "Expected the unsigned CI fixture, got $($signature.Status)"}
+    } elseif ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) {
+        throw 'The release install test requires a valid timestamped signature.'
+    }
+
     $exitCode=Invoke-NativeAndWait -FilePath $staged -Arguments @('--update-helper','--parent-pid','0','--target',$target,'--expected-version',$ExpectedVersion,'--expected-sha256',$hash,'--old-version',$ExpectedVersion,'--health-marker',$health,'--health-token',$token,'--rollback',$rollback,'--rollback-meta',$rollbackMeta,'--log',$log)
+    if ($ExpectUnsigned) {
+        # Keep unsigned CI images out of the production install path. The
+        # signed release still runs every native success and rollback check.
+        $record=Get-Content -LiteralPath (Join-Path (Split-Path $health) 'last-update.json') -Raw | ConvertFrom-Json
+        if ($exitCode -ne 5 -or $record.code -ne 5 -or $record.message -notmatch 'signature' -or
+            (Test-Path -LiteralPath $rollback) -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $hash) {
+            throw "The unsigned helper did not fail the publisher check safely. Exit $exitCode"
+        }
+        Write-Host 'Unsigned helper refused before replacement or restart.'
+        $global:LASTEXITCODE=0
+        return
+    }
     if($exitCode -ne 0){
         Write-Host "Update helper exit code: $($exitCode)"
         if(Test-Path -LiteralPath $log){
@@ -131,7 +151,7 @@ try{
     $heldHash=(Get-FileHash $heldTarget -Algorithm SHA256).Hash
     $hold=[IO.File]::Open($heldTarget,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
     try{
-        $heldCode=Invoke-NativeAndWait -FilePath $staged -Arguments @('--update-helper','--parent-pid','0','--target',$heldTarget,'--expected-version',$ExpectedVersion,'--expected-sha256',$hash,'--old-version','3.2.0','--health-marker',(Join-Path $heldDir 'Health\current.json'),'--health-token','held-target-test','--rollback',(Join-Path $heldDir 'Rollback\previous.exe'),'--rollback-meta',(Join-Path $heldDir 'Rollback\previous.json'),'--log',(Join-Path $heldDir 'Updates.log'))
+        $heldCode=Invoke-NativeAndWait -FilePath $staged -Arguments @('--update-helper','--parent-pid','0','--target',$heldTarget,'--expected-version',$ExpectedVersion,'--expected-sha256',$hash,'--old-version',$ExpectedVersion,'--health-marker',(Join-Path $heldDir 'Health\current.json'),'--health-token','held-target-test','--rollback',(Join-Path $heldDir 'Rollback\previous.exe'),'--rollback-meta',(Join-Path $heldDir 'Rollback\previous.json'),'--log',(Join-Path $heldDir 'Updates.log'))
     }finally{$hold.Dispose()}
     if($heldCode -ne 11){throw "Expected held-target refusal 11, got $heldCode"}
     if((Get-FileHash $heldTarget -Algorithm SHA256).Hash -ne $heldHash){throw 'Held-target refusal modified the installed application'}
@@ -139,7 +159,7 @@ try{
     $heldLog=Get-Content -Raw -LiteralPath (Join-Path $heldDir 'Updates.log')
     if($heldLog -notmatch 'after (\d+) tries' -or [int]$Matches[1] -lt 3){throw "Held-target replace was not retried: $heldLog"}
     $heldRecord=Get-Content -Raw -LiteralPath (Join-Path $heldDir 'Health\last-update.json')|ConvertFrom-Json
-    if($heldRecord.status -ne 'failed' -or $heldRecord.code -ne 11 -or $heldRecord.target -ne $ExpectedVersion -or $heldRecord.version -ne '3.2.0' -or $heldRecord.message -notmatch 'could not be replaced' -or $heldRecord.path -ne $heldTarget){throw "Held-target refusal did not record its reason: $($heldRecord|ConvertTo-Json -Compress)"}
+    if($heldRecord.status -ne 'failed' -or $heldRecord.code -ne 11 -or $heldRecord.target -ne $ExpectedVersion -or $heldRecord.version -ne $ExpectedVersion -or $heldRecord.message -notmatch 'could not be replaced' -or $heldRecord.path -ne $heldTarget){throw "Held-target refusal did not record its reason: $($heldRecord|ConvertTo-Json -Compress)"}
     Write-Host "Held-target control passed after $($Matches[1]) tries: $($heldRecord.message)"
     Write-Host 'Native GUI update helper test passed with rendered UI, owned visible window and tampered-update negative control.'
 }

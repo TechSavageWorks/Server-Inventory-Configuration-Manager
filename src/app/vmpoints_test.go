@@ -27,11 +27,30 @@ func vmPointsRound(t *testing.T, data []byte, target string, at time.Time, point
 	}
 }
 
-// vmReadPointDisk reads a differencing disk through the converter's reader,
-// which follows the parent and checks its linkage.
-func vmReadPointDisk(t *testing.T, path string) []byte {
+// Generated recovery points deliberately refer to a disk outside the child
+// folder. Verify the locator against the exact fixture we created, without
+// granting imported images permission to choose such a parent.
+func openPointFixture(path, target string) (*vmVHDXImage, error) {
+	file, err := openReadOnlyFile(path)
+	if err != nil {
+		return nil, err
+	}
+	image, err := readVHDXImage(file, path, 0, func(child string, candidates ...string) (string, error) {
+		relative, err := filepath.Rel(filepath.Dir(child), target)
+		if err != nil || candidates[0] != strings.ReplaceAll(relative, "/", "\\") {
+			return "", errors.New("unexpected recovery point parent locator")
+		}
+		return target, nil
+	})
+	if err != nil {
+		file.Close()
+	}
+	return image, err
+}
+
+func vmReadPointDisk(t *testing.T, path, target string) []byte {
 	t.Helper()
-	image, err := openVHDXImage(path, 0)
+	image, err := openPointFixture(path, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +114,11 @@ func TestRecoveryPointsKeepEarlierCopiesAndBuildThemAsDifferencingDisks(t *testi
 		if !mark.At.Equal(c.point.At) {
 			t.Fatalf("mark %v, want %v", mark.At, c.point.At)
 		}
-		if got := vmReadPointDisk(t, child); !bytes.Equal(got, c.want) {
+		if imported, err := openDiskImage(child); err == nil {
+			imported.Close()
+			t.Fatal("an imported image selected a parent outside its folder")
+		}
+		if got := vmReadPointDisk(t, child, target); !bytes.Equal(got, c.want) {
 			t.Fatalf("the point from %v does not read as that copy", c.point.At)
 		}
 		disk, _ := openVHDXForRead(child)
@@ -162,7 +185,7 @@ func TestRecoveryPointSurvivesARoundThatStopsPartWay(t *testing.T) {
 	if _, err := vmBuildPointDisk(target, points[0].Seq, child, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := vmReadPointDisk(t, child); !bytes.Equal(got, v1) {
+	if got := vmReadPointDisk(t, child, target); !bytes.Equal(got, v1) {
 		t.Fatal("the last whole copy was not kept while a round stopped part way")
 	}
 	os.Remove(child)
@@ -176,7 +199,7 @@ func TestRecoveryPointSurvivesARoundThatStopsPartWay(t *testing.T) {
 	if _, err := vmBuildPointDisk(target, points[1].Seq, child, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := vmReadPointDisk(t, child); !bytes.Equal(got, v1) {
+	if got := vmReadPointDisk(t, child, target); !bytes.Equal(got, v1) {
 		t.Fatal("the point does not read as the copy before the stopped round")
 	}
 }
@@ -224,7 +247,7 @@ func TestGoingBackToARecoveryPointCanBeUndone(t *testing.T) {
 		if _, err := vmBuildPointDisk(target, p.Seq, child, ""); err != nil {
 			t.Fatal(err)
 		}
-		if got := vmReadPointDisk(t, child); !bytes.Equal(got, data) {
+		if got := vmReadPointDisk(t, child, target); !bytes.Equal(got, data) {
 			t.Fatalf("the point from %v is wrong after going back", p.At)
 		}
 		found++
@@ -356,7 +379,7 @@ func TestDifferencingVHDXRefusesAChangedParent(t *testing.T) {
 	}
 	// A round writes the parent: the child no longer matches it.
 	vmPointsRound(t, vmChange(v1, 8<<20), target, time.Unix(3, 0), options)
-	if _, err := openVHDXImage(child, 0); err == nil {
+	if _, err := openPointFixture(child, target); err == nil {
 		t.Fatal("a child of a changed parent was opened")
 	}
 	// An existing child is never replaced.

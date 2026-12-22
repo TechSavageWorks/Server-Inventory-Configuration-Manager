@@ -37,7 +37,7 @@ const (
 	displayName        = "Server Inventory and Migration Manager"
 	appVersion         = "3.6.43"
 	collectorVersion   = "3.6.43"
-	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
+	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
 	// The application ends when its interface has made no request for this
@@ -291,8 +291,6 @@ type application struct {
 	uiReady              bool
 	closing              bool
 	token                string
-	// cliToken lets the command line (cli.go) reach only cliPaths.
-	cliToken string
 	// rest is the REST API (restapi_windows.go, rule 227).
 	rest                    *restRuntime
 	computerName            string
@@ -1305,13 +1303,8 @@ func newApplication() (*application, error) {
 		computerName = "This server"
 	}
 	psPath := powershellPath()
-	cliToken, err := randomHex(24)
-	if err != nil {
-		return nil, err
-	}
 	app := &application{
 		token:               token,
-		cliToken:            cliToken,
 		computerName:        computerName,
 		signedInAccount:     signedInAccountName(),
 		admin:               isAdministrator(),
@@ -1550,14 +1543,13 @@ func (a *application) authorize(request *http.Request) bool {
 	if request.Context().Value(targetServiceAuthKey{}) == true {
 		return true
 	}
-	token := request.URL.Query().Get("token")
-	if token == "" {
-		token = request.Header.Get("X-App-Token")
+	switch request.Context().Value(desktopAccessKey{}) {
+	case desktopCLI:
+		return cliAllowed(request.Method, request.URL.Path)
+	case desktopIndex:
+		return request.Method == http.MethodGet && request.URL.Path == "/"
 	}
-	if token != "" && strings.EqualFold(token, a.token) {
-		return true
-	}
-	return token != "" && a.cliToken != "" && strings.EqualFold(token, a.cliToken) && cliAllowed(request.Method, request.URL.Path)
+	return a.appHeader(request)
 }
 
 func writeJSON(response http.ResponseWriter, status int, value any) {
@@ -1599,6 +1591,8 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
+	response.Header().Set("X-Frame-Options", "DENY")
+	response.Header().Set("Referrer-Policy", "no-referrer")
 	response.Header().Set("Content-Security-Policy", applicationPageCSP)
 	_, _ = io.WriteString(response, html)
 }
@@ -1685,6 +1679,12 @@ func (a *application) handleBrowseReport(response http.ResponseWriter, request *
 }
 
 func (a *application) handleCurrentReport(response http.ResponseWriter, request *http.Request) {
+	// A report is data for the isolated viewer, never an application page.
+	// Refuse URL credentials even if another endpoint supports them.
+	if request.Header.Get("X-App-Token") == "" || request.URL.Query().Has("token") {
+		http.Error(response, "Open the report in the application.", http.StatusForbidden)
+		return
+	}
 	if !a.requireAuthorization(response, request) {
 		return
 	}
@@ -1710,10 +1710,11 @@ func (a *application) handleCurrentReport(response http.ResponseWriter, request 
 		http.Error(response, "The inventory report could not be inspected.", http.StatusInternalServerError)
 		return
 	}
-	response.Header().Set("Content-Type", "text/html; charset=utf-8")
+	response.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
-	response.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'")
+	response.Header().Set("Referrer-Policy", "no-referrer")
+	response.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	response.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	_, _ = io.Copy(response, file)
 }
@@ -2928,7 +2929,7 @@ func (a *application) serve(listener net.Listener) error {
 	go a.startRestListener()
 
 	a.server = &http.Server{
-		Handler:           mux,
+		Handler:           desktopRequests(mux, verifyDesktopPeer),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      0,
@@ -3019,28 +3020,34 @@ func runManager() {
 	}
 
 	address := listener.Addr().(*net.TCPAddr)
-	url := fmt.Sprintf("http://127.0.0.1:%d/?token=%s", address.Port, app.token)
+	profileID, err := randomHex(24)
+	if err != nil {
+		app.stopServer()
+		messageBox(err.Error(), displayName, mbOK|mbIconError)
+		return
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/?profile=%s", address.Port, profileID)
 	runtimeDir := filepath.Join(app.update.appDataRoot, "Runtime")
 	_ = os.MkdirAll(runtimeDir, 0o700)
 	urlFile := filepath.Join(runtimeDir, "application-url.txt")
-	_ = os.WriteFile(urlFile, []byte(url), 0600)
-	cliFile := writeCLIEndpoint(runtimeDir, address.Port, app.cliToken)
+	_ = writeDesktopMetadata(urlFile, []byte(url))
+	cliFile := writeCLIEndpoint(runtimeDir, address.Port)
 	windowIconPath := filepath.Join(runtimeDir, "application.ico")
 	if iconData, iconErr := embeddedPayloads.ReadFile("favicon.ico"); iconErr == nil {
-		_ = os.WriteFile(windowIconPath, iconData, 0600)
+		_ = writeDesktopMetadata(windowIconPath, iconData)
 	}
-	if app.openWindow(url, runtimeDir, windowIconPath) {
+	if app.openWindow(url, runtimeDir, windowIconPath, profileID) {
 		go app.confirmHealthyWindowAndMark(healthToken)
 		// The authenticated UI-ready event starts the scheduler after the first paint.
 		<-app.shutdown
 	}
-	removeCLIEndpoint(cliFile, app.cliToken)
+	removeCLIEndpoint(cliFile, address.Port)
 	_ = os.Remove(urlFile)
 	_ = os.Remove(windowIconPath)
 }
 
-func (app *application) openWindow(url, runtimeDir, windowIconPath string) bool {
-	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+app.token))
+func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID string) bool {
+	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+profileID))
 	if openErr != nil {
 		// Managed PCs often turn off guest browsing. Show the same interface in
 		// the built-in WebView2 window instead of any personal browser profile.

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Disk images for the disk converter: one reader per format (raw, VHD,
@@ -123,7 +124,12 @@ func openDiskImageDepth(path, format string, depth int) (vmDiskImage, error) {
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.Open(absolute)
+	var file *os.File
+	if depth == 0 {
+		file, err = os.Open(absolute)
+	} else {
+		file, err = openDiskDependency(absolute)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -150,8 +156,7 @@ func openDiskImageDepth(path, format string, depth int) (vmDiskImage, error) {
 	case vmDiskFormatVHD:
 		image, err = openVHDImage(file, absolute, info.Size(), depth)
 	case vmDiskFormatVHDX:
-		file.Close()
-		image, err = openVHDXImage(absolute, depth)
+		image, err = readVHDXImage(file, absolute, depth, vmResolveParentPath)
 	case vmDiskFormatQCOW2:
 		image, err = openQCOW2Image(file, absolute, info.Size(), depth)
 	case vmDiskFormatVMDK:
@@ -162,9 +167,7 @@ func openDiskImageDepth(path, format string, depth int) (vmDiskImage, error) {
 		err = fmt.Errorf("the disk format %q is not supported", format)
 	}
 	if err != nil {
-		if format != vmDiskFormatVHDX {
-			file.Close()
-		}
+		file.Close()
 		return nil, fmt.Errorf("%s: %w", filepath.Base(absolute), err)
 	}
 	return image, nil
@@ -259,39 +262,55 @@ func vmDescriptorText(raw []byte) (string, bool) {
 	return string(text), true
 }
 
-// vmResolveParentPath finds a parent image named relative to its child or
-// by an absolute path, trying each candidate in order.
+// Disk metadata can name a file below the selected folder, never a drive,
+// network path, parent traversal, device or alternate data stream. Apply the
+// same rules at each link, even if an overlay changes formats mid-chain.
+func vmLocalBackingName(name string) bool {
+	if name == "" || !utf8.ValidString(name) || strings.ContainsAny(name, ":*?\"<>|\x00") {
+		return false
+	}
+	for _, part := range strings.Split(strings.ReplaceAll(name, "\\", "/"), "/") {
+		if part == "." {
+			continue
+		}
+		if part == "" || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || !filepath.IsLocal(part) {
+			return false
+		}
+		base, _, _ := strings.Cut(part, ".")
+		base = strings.ToUpper(strings.TrimSpace(base))
+		switch base {
+		case "CON", "NUL", "AUX", "PRN", "CONIN$", "CONOUT$":
+			return false
+		}
+		if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '0' && base[3] <= '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func vmResolveParentPath(childPath string, candidates ...string) (string, error) {
 	folder := filepath.Dir(childPath)
-	tried := []string{}
 	for _, candidate := range candidates {
-		candidate = strings.TrimSpace(strings.TrimRight(candidate, "\x00"))
 		if candidate == "" {
 			continue
 		}
-		candidate = strings.TrimPrefix(candidate, `\\?\`)
-		native := strings.ReplaceAll(candidate, `\`, string(filepath.Separator))
-		native = strings.ReplaceAll(native, "/", string(filepath.Separator))
-		paths := []string{}
-		if filepath.IsAbs(native) || vmWindowsAbsolute(candidate) {
-			paths = append(paths, native)
-		} else {
-			paths = append(paths, filepath.Join(folder, native))
+		native := filepath.FromSlash(strings.ReplaceAll(candidate, "\\", "/"))
+		// VHD/VHDX metadata can include obsolete absolute locators. Look for
+		// their file name beside the image without probing the original location.
+		if !vmLocalBackingName(candidate) {
+			native = filepath.Base(native)
 		}
-		// A chain copied to another folder or computer keeps working when
-		// the parent sits beside the child.
-		paths = append(paths, filepath.Join(folder, filepath.Base(native)))
-		for _, path := range paths {
-			if info, err := os.Stat(path); err == nil && !info.IsDir() {
-				return path, nil
-			}
-			tried = append(tried, path)
+		if !vmLocalBackingName(native) {
+			continue
+		}
+		path := filepath.Join(folder, native)
+		if f, err := openDiskDependency(path); err == nil {
+			f.Close()
+			return path, nil
 		}
 	}
-	if len(tried) == 0 {
-		return "", errors.New("the parent disk is not named in this differencing disk")
-	}
-	return "", fmt.Errorf("the parent disk was not found (looked for %s); copy the whole chain into one folder", strings.Join(vmUniqueStrings(tried), ", "))
+	return "", errors.New("the parent disk is missing or outside this image folder. Copy the whole chain into one folder and use relative backing names")
 }
 
 func vmWindowsAbsolute(path string) bool {

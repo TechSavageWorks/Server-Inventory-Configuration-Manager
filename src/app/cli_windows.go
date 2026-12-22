@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// cliHTTP calls the open application with the command line's own token.
+// cliHTTP calls the open application with the Windows-authenticated loopback connection.
 type cliHTTP struct {
 	endpoint cliEndpoint
 	client   *http.Client
@@ -32,7 +32,7 @@ func (c cliHTTP) Call(method, path string, body any) (map[string]any, int, error
 	if err != nil {
 		return nil, 0, err
 	}
-	request.Header.Set("X-App-Token", c.endpoint.Token)
+	request.Header.Set("X-SIMM-CLI", "1")
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.client.Do(request)
 	if err != nil {
@@ -59,6 +59,9 @@ func runCLICommand(args []string) int {
 		return run.Run(args)
 	}
 	endpoint, err := readCLIEndpoint(cliEndpointPath(browserRuntimeDir()))
+	if !isAdministrator() {
+		err = errors.New("run the CLI as administrator in the same Windows session as the open application")
+	}
 	if err != nil {
 		if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" || args[0] == "/?" {
 			return run.Run(args)
@@ -68,7 +71,11 @@ func runCLICommand(args []string) int {
 		return cliExitNoApp
 	}
 	// Test cutovers take up to 15 minutes in the application.
-	run.api = cliHTTP{endpoint: endpoint, client: &http.Client{Timeout: 20 * time.Minute}}
+	run.api = cliHTTP{endpoint: endpoint, client: &http.Client{
+		Timeout:       20 * time.Minute,
+		Transport:     cliTransport(endpoint),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 	return run.Run(args)
 }
 
@@ -79,28 +86,21 @@ func firstArg(args []string) string {
 	return args[0]
 }
 
-// writeCLIEndpoint leaves the port and the command line's token for this
-// Windows user in the per-user Runtime folder, as application-url.txt does.
-func writeCLIEndpoint(runtimeDir string, port int, token string) string {
+// Discovery data is public. Its contents do not authorize any request.
+func writeCLIEndpoint(runtimeDir string, port int) string {
 	path := cliEndpointPath(runtimeDir)
-	data, err := json.Marshal(cliEndpoint{PID: os.Getpid(), Port: port, Token: token})
-	if err != nil {
-		return ""
-	}
-	temp := path + ".tmp"
-	if os.WriteFile(temp, data, 0o600) != nil || os.Rename(temp, path) != nil {
-		_ = os.Remove(temp)
+	data, err := json.Marshal(cliEndpoint{PID: os.Getpid(), Port: port})
+	if err != nil || writeDesktopMetadata(path, data) != nil {
 		return ""
 	}
 	return path
 }
 
-// removeCLIEndpoint removes the file only while it is still this run's.
-func removeCLIEndpoint(path, token string) {
+func removeCLIEndpoint(path string, port int) {
 	if path == "" {
 		return
 	}
-	if e, err := readCLIEndpoint(path); err == nil && e.Token == token {
+	if e, err := readCLIEndpoint(path); err == nil && e.PID == os.Getpid() && e.Port == port {
 		_ = os.Remove(path)
 	}
 }

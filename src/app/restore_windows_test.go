@@ -95,7 +95,7 @@ func TestRestoreStartRequiresAdministratorConfirmationAndFreshScan(t *testing.T)
 	a := &application{token: "restore-test", computerName: "SRV01", shutdown: make(chan struct{})}
 	start := func(body map[string]any) (int, string) {
 		data, _ := json.Marshal(body)
-		request := httptest.NewRequest(http.MethodPost, "/api/restore/start?token=restore-test", bytes.NewReader(data))
+		request := desktopTestRequest("restore-test", http.MethodPost, "/api/restore/start", bytes.NewReader(data))
 		recorder := httptest.NewRecorder()
 		a.handleRestoreStart(recorder, request)
 		return recorder.Code, recorder.Body.String()
@@ -135,7 +135,7 @@ func TestRestoreStartRequiresAdministratorConfirmationAndFreshScan(t *testing.T)
 func TestCollectionAndCloseAreRefusedDuringRestore(t *testing.T) {
 	a := &application{token: "restore-test", shutdown: make(chan struct{})}
 	a.restore.status = "running"
-	request := httptest.NewRequest(http.MethodPost, "/api/shutdown?token=restore-test", nil)
+	request := desktopTestRequest("restore-test", http.MethodPost, "/api/shutdown", nil)
 	recorder := httptest.NewRecorder()
 	a.handleShutdown(recorder, request)
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "restore") {
@@ -143,7 +143,7 @@ func TestCollectionAndCloseAreRefusedDuringRestore(t *testing.T) {
 	}
 	output := t.TempDir()
 	data, _ := json.Marshal(map[string]any{"outputRoot": output, "inventoryCategories": []string{"Hardware"}, "eventLogDays": 30})
-	request = httptest.NewRequest(http.MethodPost, "/api/start?token=restore-test", bytes.NewReader(data))
+	request = desktopTestRequest("restore-test", http.MethodPost, "/api/start", bytes.NewReader(data))
 	recorder = httptest.NewRecorder()
 	a.handleStart(recorder, request)
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "restore") {

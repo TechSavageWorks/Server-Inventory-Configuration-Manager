@@ -1,3 +1,11 @@
+## Security regression coverage · December 21, 2026
+
+Local checks use synthetic data, temporary directories and loopback connections. The Windows tests cover agent key rotation and individual revocation, separation of Target Service administration from disk pairing, desktop process identity and CLI scope, report isolation, protected scheduled task snapshots and relative image dependencies. Browser fixtures cover report search, copying and individual task review.
+
+Update checks cover local file locks, NTFS junctions, hard links, file replacement, rollback and unsigned helper refusal. Previously published signed executables were verified without starting them. Review the trusted profile and root before changing certificate providers.
+
+Pending release evidence includes the disposable Windows signed upgrade and rollback, interactive administrator and guest-browser startup, live replication, and registration of approved tasks in the disposable restore test. No new release was published as part of these checks.
+
 ## 3.6.42 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |

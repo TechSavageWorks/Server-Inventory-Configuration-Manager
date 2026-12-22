@@ -13,17 +13,26 @@ import (
 )
 
 func validateDownloadedExecutable(path, expectedVersion string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return validateOpenExecutable(f, expectedVersion)
+}
+
+func validateOpenExecutable(f *os.File, expectedVersion string) error {
 	if _, err := parseVersion(expectedVersion); err != nil {
 		return err
 	}
-	info, err := os.Stat(path)
+	info, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Size() < 1024 || info.Size() > maximumUpdateBytes {
 		return errors.New("invalid update executable size/type")
 	}
-	file, err := pe.Open(path)
+	file, err := pe.NewFile(f)
 	if err != nil {
 		return fmt.Errorf("invalid Windows PE application: %w", err)
 	}

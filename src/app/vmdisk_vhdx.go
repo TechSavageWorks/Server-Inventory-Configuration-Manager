@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"unicode/utf16"
 )
@@ -21,17 +22,18 @@ type vmVHDXImage struct {
 	size   int64
 }
 
-func openVHDXImage(path string, depth int) (*vmVHDXImage, error) {
-	disk, err := openVHDXForRead(path)
-	if err != nil {
+type vmParentResolver func(child string, candidates ...string) (string, error)
+
+func readVHDXImage(file *os.File, path string, depth int, resolveParent vmParentResolver) (*vmVHDXImage, error) {
+	disk := &vhdxFile{file: file, path: path, readOnly: true, allowDifferencing: true}
+	if err := disk.load(); err != nil {
 		return nil, err
 	}
 	image := &vmVHDXImage{disk: disk, bat: disk.bat, size: disk.size}
 	if !disk.differencing {
 		return image, nil
 	}
-	if err := image.loadDifferencing(depth); err != nil {
-		disk.Close()
+	if err := image.loadDifferencing(depth, resolveParent); err != nil {
 		return nil, err
 	}
 	return image, nil
@@ -50,7 +52,7 @@ func openVHDXForRead(path string) (*vhdxFile, error) {
 	return v, nil
 }
 
-func (m *vmVHDXImage) loadDifferencing(depth int) error {
+func (m *vmVHDXImage) loadDifferencing(depth int, resolveParent vmParentResolver) error {
 	disk := m.disk
 	blocks := (disk.size + disk.blockSize - 1) / disk.blockSize
 	chunks := (blocks + disk.chunkRatio - 1) / disk.chunkRatio
@@ -67,7 +69,7 @@ func (m *vmVHDXImage) loadDifferencing(depth int) error {
 	if err != nil {
 		return err
 	}
-	parentPath, err := vmResolveParentPath(disk.path, locator["relative_path"], locator["absolute_win32_path"], locator["volume_path"])
+	parentPath, err := resolveParent(disk.path, locator["relative_path"], locator["absolute_win32_path"], locator["volume_path"])
 	if err != nil {
 		return err
 	}
