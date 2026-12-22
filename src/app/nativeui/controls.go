@@ -57,7 +57,9 @@ type Label struct {
 	// FzMin scales Size with the window as the page's
 	// max(FzMin px, calc(Size*var(--fz))) does; 0 keeps Size fixed.
 	FzMin float64
-	lines []string
+	// Center centers each wrapped line in the label's width (text-align:center).
+	Center bool
+	lines  []string
 }
 
 // Text makes a label of size px in the muted/normal tone.
@@ -145,7 +147,11 @@ func (l *Label) Paint(x *Ctx, c Canvas) {
 	}
 	y := l.Bounds.Y
 	for _, s := range l.lines {
-		c.Text(f, col, l.Bounds.X, y+pad, s)
+		lx := l.Bounds.X
+		if l.Center {
+			lx += math.Max(0, (l.Bounds.W-c.MeasureText(f, s).W)/2)
+		}
+		c.Text(f, col, lx, y+pad, s)
 		y += lh
 	}
 }
@@ -312,11 +318,11 @@ func (b *Button) Measure(x *Ctx, _ Size) Size {
 	if b.IconOnly && b.PreserveTextWidth {
 		w += x.Measure(b.font(x), b.Text).W
 	} else {
-		if b.Icon != "" {
+		if HasIcon(b.Icon) {
 			w += icon
 		}
 		if b.Text != "" && !b.IconOnly {
-			if b.Icon != "" {
+			if HasIcon(b.Icon) {
 				w += gap
 			}
 			w += x.Measure(b.font(x), b.Text).W
@@ -414,13 +420,13 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 	_, _, _, gap, icon := b.metrics()
 	f := b.font(x)
 	content := 0.0
-	if b.Icon != "" {
+	if HasIcon(b.Icon) {
 		content += icon
 	}
 	tw := 0.0
 	if b.Text != "" && !b.IconOnly {
 		tw = c.MeasureText(f, b.Text).W
-		if b.Icon != "" {
+		if HasIcon(b.Icon) {
 			content += gap
 		}
 		content += tw
@@ -429,7 +435,7 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		content += 5 + 14
 	}
 	px := r.X + math.Max(1, (r.W-content)/2)
-	if b.Icon != "" {
+	if HasIcon(b.Icon) {
 		Icon(c, b.Icon, Rect{px, r.Y + (r.H-icon)/2, icon, icon}, fg)
 		px += icon + gap
 	}

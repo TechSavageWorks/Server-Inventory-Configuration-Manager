@@ -282,7 +282,38 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	total += b.Gap * float64(len(kids)-1)
 	space := b.main(Size{in.W, in.H}) - total
 	// Shrink: take overflow from Grow/Shrink children first, in proportion.
-	if space < 0 {
+	if space < 0 && b.Axis == AxisColumn {
+		// A column gives way from its growing children first (the list
+		// over a details pane), then from those that may shrink, so the
+		// fixed lines under them (a count, a selection bar) stay whole.
+		for _, pick := range []func(c Widget) bool{
+			func(c Widget) bool { return c.Base().Grow > 0 },
+			func(c Widget) bool { return c.Base().Grow == 0 && c.Base().Shrink },
+		} {
+			// A child may keep a floor (a list keeps a few rows).
+			floor := make([]float64, len(kids))
+			var shrinkable float64
+			for i, c := range kids {
+				if pick(c) {
+					if fl, ok := c.(interface{ ShrinkFloor() float64 }); ok {
+						floor[i] = math.Min(sizes[i].H, fl.ShrinkFloor())
+					}
+					shrinkable += sizes[i].H - floor[i]
+				}
+			}
+			if shrinkable <= 0 || space >= 0 {
+				continue
+			}
+			f := math.Max(0, 1+space/shrinkable)
+			for i, c := range kids {
+				if pick(c) {
+					sizes[i].H = floor[i] + (sizes[i].H-floor[i])*f
+				}
+			}
+			space = math.Min(0, space+shrinkable)
+		}
+		space = 0
+	} else if space < 0 {
 		var shrinkable float64
 		for i, c := range kids {
 			if c.Base().Grow > 0 || c.Base().Shrink || (b.Axis == AxisRow && wraps(c)) {
@@ -293,11 +324,7 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 			f := math.Max(0, 1+space/shrinkable)
 			for i, c := range kids {
 				if c.Base().Grow > 0 || c.Base().Shrink || (b.Axis == AxisRow && wraps(c)) {
-					if b.Axis == AxisRow {
-						sizes[i].W *= f
-					} else {
-						sizes[i].H *= f
-					}
+					sizes[i].W *= f
 				}
 			}
 			space = 0

@@ -43,6 +43,9 @@ type DetailsPane struct {
 // NewDetailsPane makes the pane around body. tasks may be nil (no column).
 func NewDetailsPane(body Widget, tasks *TaskList) *DetailsPane {
 	p := &DetailsPane{Height: 283, Tasks: tasks}
+	// On a short window the pane gives way after the list (box.go), so
+	// the lines under it stay whole.
+	p.Shrink = true
 	p.title = &Label{Text: "", Size: 15, Weight: WeightHeavy, Mono: true}
 	p.title.ColorFn = func(x *Ctx) Color { return x.Theme.Ink }
 	p.meta = &Label{Size: 13}
@@ -366,7 +369,7 @@ func (l *TaskList) paintTask(x *Ctx, c Canvas, s taskSpot) {
 	c.FillRoundRect(r, 6, bg)
 	c.StrokeRoundRect(r, 6, 1, border)
 	tx := ix
-	if task.Icon != "" {
+	if HasIcon(task.Icon) {
 		DrawIcon(c, Icons[task.Icon], Rect{X: ix, Y: r.Y + 7, W: 14, H: 14}, icon, IconStroke)
 		tx += 14 + gap
 	}

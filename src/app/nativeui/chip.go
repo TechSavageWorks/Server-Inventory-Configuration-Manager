@@ -140,7 +140,7 @@ func (c *Chip) lineH(x *Ctx) float64 {
 func (c *Chip) Measure(x *Ctx, _ Size) Size {
 	px, py := c.pad()
 	w := x.Measure(c.font(), c.Text).W + 2*px + 2
-	if c.Icon != "" {
+	if HasIcon(c.Icon) {
 		w += 12 + 3
 	}
 	return Size{math.Ceil(w), c.lineH(x) + 2*py + 2}
@@ -166,7 +166,7 @@ func (c *Chip) Paint(x *Ctx, cv Canvas) {
 	}
 	px, _ := c.pad()
 	tx := r.X + 1 + px
-	if c.Icon != "" {
+	if HasIcon(c.Icon) {
 		DrawIcon(cv, Icons[c.Icon], Rect{X: tx, Y: r.Y + (r.H-12)/2, W: 12, H: 12}, col.Ink, IconStroke)
 		tx += 12 + 3
 	}

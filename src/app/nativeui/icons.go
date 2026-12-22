@@ -82,3 +82,10 @@ func Icon(c Canvas, name string, r Rect, col Color) {
 		DrawIcon(c, d, r, col, IconStroke)
 	}
 }
+
+// HasIcon reports whether name is a known icon, so a control keeps no
+// room for one it cannot draw.
+func HasIcon(name string) bool {
+	_, ok := Icons[name]
+	return ok
+}

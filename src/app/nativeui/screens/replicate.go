@@ -17,6 +17,7 @@ import (
 // and the pinned details pane with the selected job's drive cards and Tasks.
 // It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
 type Replicate struct {
+	emptyTop, emptyT ui.Widget
 	ui.Node
 	// lp is the password row for live drive copies (#rpLivePass) and
 	// rcBusy is Reconnect Windows files while it checks.
@@ -125,8 +126,7 @@ func NewReplicate(api API) *Replicate {
 	r.views = &ViewPills{Items: [][2]string{{"jobs", "Jobs"}, {"agents", "Sources"}, {"targets", "Targets"}}, Selected: "jobs"}
 	r.views.OnPick = r.setView
 	newJob := ui.PrimaryButton("New job", func() { r.newJob("") })
-	newJob.Icon = "plus"
-	add := ui.SecondaryButton("Add a server", "plus", func() { r.addServer() })
+	add := ui.SecondaryButton("Add a server", "", func() { r.addServer() })
 	r.runbook = ui.SecondaryButton("Write runbook", "", func() { r.writeRunbook() })
 	r.runbook.Tooltip = "Writes the replication runbook (HTML and Word) for every job into the output folder"
 	r.isoJobs = ui.SecondaryButton("Isolated jobs…", "", func() { r.openIsolation("", "", nil) })
@@ -134,6 +134,9 @@ func NewReplicate(api API) *Replicate {
 	r.net = newRpNet(r)
 	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.isoJobs, ui.Spacer(), r.net.w)
 	bar.Align = ui.AlignCenter
+	// The page's toolbar wraps (dock-row), so the Network now meter moves
+	// to its own line on a narrow window rather than being cut off.
+	bar.Wrap = true
 	r.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	r.errLine.Wrap, r.errLine.Hidden = true, true
 	r.fbarTxt = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
@@ -150,7 +153,22 @@ func NewReplicate(api API) *Replicate {
 	r.pane = ui.NewDetailsPane(r.body, r.tasks)
 	r.pane.SansTitle()
 	r.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
-	card := ui.NewToolCard("Replicate whole servers", r.openAbout, r.tiles, bar, r.errLine, r.fbar, r.list, r.pane, r.count)
+	// The page's empty states: above the list while no server has an
+	// agent (rpEmptyTop), and in place of the Targets table while there is
+	// no target server.
+	r.emptyTop = emptyModern("No servers yet", "Keep a whole server copied to its new home until you cut over.",
+		emptyAction{Label: "New job", Primary: true, Run: func() { r.newJob("") }},
+		emptyAction{Label: "Set up this computer", Run: func() { r.OpenHere() }},
+		emptyAction{Label: "Start in New migration", Run: func() {
+			if r.NewMigration != nil {
+				r.NewMigration()
+			}
+		}})
+	r.emptyT = emptyModern("No target servers yet", "Add the server that receives the copies, or use this computer.",
+		emptyAction{Label: "Add a target server", Primary: true, Run: func() { r.openAdd("target", "") }},
+		emptyAction{Label: "This computer’s role", Run: func() { r.OpenHere() }})
+	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden = true, true
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, r.tiles, bar, r.errLine, r.fbar, r.emptyTop, r.emptyT, r.list, r.pane, r.count)
 	card.Grow = 1
 	r.Children = []ui.Widget{card}
 	r.Grow = 1
@@ -411,6 +429,10 @@ func (r *Replicate) refresh() {
 	if st != nil {
 		nt = len(st.Targets)
 	}
+	noServers := r.loaded && len(r.agents()) == 0
+	r.emptyTop.Base().Hidden = !noServers || r.view == "targets"
+	r.emptyT.Base().Hidden = !(r.loaded && r.view == "targets" && len(r.keys) == 0)
+	r.list.Hidden = !r.emptyT.Base().Hidden
 	switch {
 	case r.view == "targets" && nt > 0:
 		r.count.Text = plural(nt, "target server")
