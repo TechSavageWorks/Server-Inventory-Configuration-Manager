@@ -50,6 +50,9 @@ type Jobs struct {
 	OpenRollback func(id string)
 	// OpenSettings opens Help > Settings at a tab (production, vddk).
 	OpenSettings func(tab string)
+	// OnRows gets every /api/servers answer's rows (the status bar's
+	// activity, activityCounts).
+	OnRows func(rows []JobRow)
 	// OpenInDiscovery shows a VM in Virtualization Platforms.
 	OpenInDiscovery func(name string)
 	// OpenGuest opens Prepare and fix up preset on a new VM and the Hyper-V
@@ -474,6 +477,9 @@ func (j *Jobs) SetState(st *JobsState) {
 		r = j.withPlan(r)
 		st.Rows[i] = r
 		j.byKey[r.Key] = r
+	}
+	if j.OnRows != nil {
+		j.OnRows(st.Rows)
 	}
 }
 
@@ -1040,6 +1046,21 @@ func (j *Jobs) applyOpenFor(o jobsOpen) {
 			j.list.OnChecked()
 		}
 	}
+}
+
+// ShowFilter is the activity popover's entries (asOpenFor({}) then
+// asFilter = f): every filter cleared, then the state filter f ("" or
+// "all" shows every row).
+func (j *Jobs) ShowFilter(f string) {
+	j.clearFilters()
+	j.setMode(false)
+	j.view.Active = 0
+	if f == "all" {
+		f = ""
+	}
+	j.filter = f
+	j.stateSel.Value = f
+	j.refresh()
 }
 
 // clearFilters is the filter bar's Show all.

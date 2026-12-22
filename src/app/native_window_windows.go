@@ -580,8 +580,45 @@ func (app *application) openNativeWindow(address string) bool {
 	nav := &screens.CmdNav{Go: appMenu.Go, Act: appMenu.Act, Jobs: jobs, Reports: reports, Disc: disc, Now: time.Now, Ctx: ctxOf, Notice: toasts.Notice}
 	var palette *screens.CmdPalette
 	openPalette := func() { palette = nav.Open(ctxOf(), palette) }
+	// The status bar's "N active" pill and popover (renderActivity).
+	activity := screens.NewActivity(client)
+	activity.Changed = func(text string, attention bool) {
+		st.Activity, st.Attention = text, attention
+		relayout()
+	}
+	jobs.OnRows = activity.SetRows
+	activity.OpenTool = func(tool string) {
+		switch {
+		case strings.HasPrefix(tool, "discovery:"):
+			st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, strings.TrimPrefix(tool, "discovery:")
+		case tool == "movevms":
+			st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
+		case tool == "compare":
+			st.Area = shell.AreaReport
+			reports.SetView("compare")
+		default:
+			st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
+		}
+		show()
+	}
+	activity.OpenServer = func(key string) {
+		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "server"
+		show()
+		disc.Servers.Show("others")
+		disc.Servers.List.Pick(key)
+	}
+	activity.OpenJobs = func(filter string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.ShowFilter(filter)
+	}
 	frame = shell.New(st, shell.Callbacks{
 		OpenSearch: openPalette,
+		OpenActivity: func() {
+			if win != nil {
+				activity.Open(&win.UI.Ctx, frame.ActivityAnchor())
+			}
+		},
 		OpenSettings: func() {
 			if win == nil {
 				return
@@ -633,6 +670,8 @@ func (app *application) openNativeWindow(address string) bool {
 				role.Start()
 				upd.Post = w.Post
 				upd.Start()
+				activity.Post = w.Post
+				activity.Start()
 				w.UI.Shortcut = func(x *ui.Ctx, e *ui.Event) bool {
 					if e.Kind == ui.KeyDown && e.Ctrl() && !e.Alt() && e.Key == ui.Key('K') {
 						openPalette()

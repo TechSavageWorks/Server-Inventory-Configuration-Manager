@@ -369,6 +369,8 @@ func (b *railBar) Event(*ui.Ctx, *ui.Event) bool { return false }
 type statusBar struct {
 	ui.Node
 	f *Frame
+	// act is the activity pill's place (the popover's anchor).
+	act ui.Rect
 }
 
 func (s *statusBar) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{} }
@@ -379,6 +381,7 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 	st := s.f.State
 	f := ui.Font{Family: "Segoe UI", Size: 11, Weight: 400}
 	s.Children = nil
+	s.act = ui.Rect{}
 	px := r.X + 12 + 7 + 5 + m.MeasureText(f, connectedText(st.Connected)).W + 8
 	if st.Activity != "" {
 		af := ui.Font{Family: "Segoe UI", Size: 11, Weight: 500}
@@ -395,6 +398,7 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 			c.Text(af, x.Theme.Ink2, sp.Bounds.X+20, textY(c, af, sp.Bounds), s.f.State.Activity+"  ▾")
 		}, s.f.Do.OpenActivity)
 		act.Layout(x, ui.Rect{X: px, Y: r.Y + 3, W: w, H: 20})
+		s.act = act.Bounds
 		s.Children = append(s.Children, act)
 		px += w + 6
 	}
@@ -514,4 +518,13 @@ func roleChipColors(x *ui.Ctx, tone string) (bg, border, fg, dot, dot2 ui.Color)
 		bg, border, fg, dot = ui.Hex("#eff6ff"), ui.Hex("#b9cdf2"), ui.Hex("#1d4ed8"), ui.Hex("#2563eb")
 	}
 	return bg, border, fg, dot, dot
+}
+
+// ActivityAnchor is where the status bar's activity pill sits (zero
+// while it is hidden): the activity popover opens above it.
+func (f *Frame) ActivityAnchor() ui.Rect {
+	if f.status == nil {
+		return ui.Rect{}
+	}
+	return f.status.act
 }
