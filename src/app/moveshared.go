@@ -13,6 +13,7 @@ package main
 // go test covers it on any platform.
 
 import (
+	"fmt"
 	"reflect"
 	"sort"
 	"strings"
@@ -35,7 +36,7 @@ var msTable = []msSetting{
 	{Key: "startAt", Label: "Start the first copies", Live: true, Why: "A live server job in the plan that has not copied yet starts its first copy at this time. A job that already copies carries on. An older agent starts at once, and the job editor says so."},
 	{Key: "syncMinutes", Label: "Sync each VM every", Live: true, Why: "Each live server job in the plan starts a new round this often."},
 	{Key: "concurrency", Label: "VMs copied at once", Live: true, Why: "At most this many live server jobs in the plan make their first copy at the same time, counted apart from the plan's VMs; the others wait their turn. Later rounds are small and are not limited. While this console is closed, waiting jobs start within 15 minutes."},
-	{Key: "recoveryPoints", Label: "Earlier recovery points to keep", Why: "Live server copies keep the receiving computer's own setting (Help > Settings) for now."},
+	{Key: "recoveryPoints", Label: "Earlier recovery points to keep", Live: true, Why: "Copies this computer receives for a live server job keep the plan's points. A Target Service on another computer keeps its own setting."},
 	{Key: "throttle", Label: "Bandwidth limits and business hours", Live: true, Why: "Each live server job in the plan uses the same limits. Business hours are the source server's own clock. A change waits until the job's running round ends, so no copy is stopped."},
 	{Key: "copyRoot", Label: "Folder for the copied disks", Why: "A live server job writes to its receiver's folder, chosen in the job."},
 	{Key: "vmFolder", Label: "Folder for the VMs", Why: "A live server job's VM is made at failover, on the receiving Hyper-V host."},
@@ -49,8 +50,8 @@ var msTable = []msSetting{
 	{Key: "cluster", Label: "Make the new VMs highly available", Live: true, Why: "A production VM started from live server copies joins the failover cluster as this says, when the host is in one; Start VMs from copies fills it in and you can still change it."},
 	{Key: "quiesce", Label: "Application-consistent copies", Why: "Always on for live server jobs: the agent copies from a Windows shadow copy."},
 	{Key: "ejectMedia", Label: "Eject CD/DVD and floppy images before copying", Why: "Only for vSphere exports. A live server's agent reads its disks from inside Windows."},
-	{Key: "disconnectSource", Label: "Disconnect the old VM's adapters after cutover", Why: "A live server job shuts the old server down after its final copy instead."},
-	{Key: "markSource", Label: "Rename the old VM after cutover", Why: "Only for VMware VMs this console reads. A live server job shuts the old server down instead."},
+	{Key: "disconnectSource", Label: "Disconnect the old VM's adapters after cutover", Live: true, Why: "When a live server job's source is a VMware VM this console reads (the one powered-off VM with the server's name), its adapters are set to not connect after the cutover. A physical server has no VM."},
+	{Key: "markSource", Label: "Rename the old VM after cutover", Live: true, Why: "When a live server job's source is a VMware VM this console reads, it is renamed after the cutover, and a SQL Server or domain controller only once its checks pass. A physical server has no VM."},
 	{Key: "fixUp", Label: "Fix each new VM up once Windows starts", Why: "A live server job keeps its own network and name settings in Cutover settings."},
 }
 
@@ -270,4 +271,128 @@ func msPlan(groups planGroupFile, plans []mbPlanView, jobs []msJob, roles func(a
 		out = append(out, msPush{Agent: j.Agent, Plan: planID, PlanName: names[planID], Spec: spec, Changed: changed})
 	}
 	return out
+}
+
+// msCopyPoints is the recovery points policy of each copy a live server job
+// in a plan sends (rule 371): the plan's own "Earlier recovery points to
+// keep", by the copy's lower-case file name. A plan that uses this
+// computer's setting adds nothing, so its copies keep the receiver's.
+func msCopyPoints(groups planGroupFile, plans []mbPlanView, jobs []msJob) map[string]vmPointPolicy {
+	settings := map[string]mbSettings{}
+	for _, p := range plans {
+		settings[p.ID] = p.Settings
+	}
+	out := map[string]vmPointPolicy{}
+	for _, j := range jobs {
+		planID, ok := msPlanOfJob(groups, settings, j.Agent, j.Job.Spec.ID)
+		if !ok || settings[planID].Points == nil {
+			continue
+		}
+		for _, d := range j.Job.Spec.Disks {
+			if name := strings.ToLower(strings.TrimSpace(d.Target)); name != "" {
+				out[name] = *settings[planID].Points
+			}
+		}
+	}
+	return out
+}
+
+// msOldVM is a cut-over live server job whose plan says to disconnect or
+// rename the old VM (rule 371): the job's server name, matched to a VMware
+// VM this console reads.
+type msOldVM struct {
+	Key        string // agent|job
+	Server     string
+	Plan       string
+	PlanName   string
+	Disconnect bool
+	Rename     bool
+}
+
+// msOldVMWork lists the cut-over live server jobs whose plan disconnects or
+// renames the old VM. A live server job whose source is a physical server
+// has no VM, so nothing is matched for it (msOldVMOf).
+func msOldVMWork(groups planGroupFile, plans []mbPlanView, jobs []msJob) []msOldVM {
+	settings, names := map[string]mbSettings{}, map[string]string{}
+	for _, p := range plans {
+		settings[p.ID], names[p.ID] = p.Settings, p.Name
+	}
+	out := []msOldVM{}
+	for _, j := range jobs {
+		planID, ok := msPlanOfJob(groups, settings, j.Agent, j.Job.Spec.ID)
+		if !ok || j.Job.Status.State != replStateCutDone {
+			continue
+		}
+		s := settings[planID]
+		if !s.DisconnectSource && s.KeepSourceName {
+			continue
+		}
+		out = append(out, msOldVM{Key: j.Agent + "|" + j.Job.Spec.ID, Server: j.Name, Plan: planID, PlanName: names[planID], Disconnect: s.DisconnectSource, Rename: !s.KeepSourceName})
+	}
+	return out
+}
+
+// msOldVMOf is the one VMware VM named server, by its VM name or the host
+// name VMware Tools reports, powered off (the live cutover shut it down),
+// and confirmed by the old server's own network adapter or IP addresses,
+// which the console recorded before the cutover (lmSavePower). Anything
+// less certain, a name shared with an old clone included, is left alone,
+// with why.
+func msOldVMOf(inventory *vmInventory, server string, seen lmPower) (*vmMachine, string) {
+	server = strings.TrimSpace(server)
+	if inventory == nil || server == "" {
+		return nil, "no VMware inventory is open"
+	}
+	var found []*vmMachine
+	for i := range inventory.VMs {
+		vm := &inventory.VMs[i]
+		if !vmIsVMwareSource(*vm) || vm.Template {
+			continue
+		}
+		if acShort(vm.Name) == acShort(server) || (vm.GuestHostName != "" && acShort(vm.GuestHostName) == acShort(server)) {
+			found = append(found, vm)
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return nil, "no VMware VM in " + inventory.Server + " is named " + server
+	case len(found) > 1:
+		return nil, fmt.Sprintf("%d VMware VMs in %s match %s, so none was changed", len(found), inventory.Server, server)
+	case found[0].PowerState != "poweredOff":
+		return nil, found[0].Name + " is not powered off in " + inventory.Server
+	}
+	vm := found[0]
+	mac := func(m string) string { return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(m), "-", ":")) }
+	known := map[string]bool{}
+	for _, m := range seen.MACs {
+		known["mac "+mac(m)] = true
+	}
+	for _, ip := range seen.IPs {
+		known["ip "+strings.TrimSpace(ip)] = true
+	}
+	has := false
+	if vm.IPAddress != "" {
+		has = true
+		if known["ip "+vm.IPAddress] {
+			return vm, ""
+		}
+	}
+	for _, nic := range vm.NICs {
+		if nic.MAC != "" {
+			has = true
+			if known["mac "+mac(nic.MAC)] {
+				return vm, ""
+			}
+		}
+		for _, ip := range nic.IPAddresses {
+			has = true
+			if known["ip "+strings.TrimSpace(strings.SplitN(ip, "/", 2)[0])] {
+				return vm, ""
+			}
+		}
+	}
+	if len(known) == 0 || !has {
+		return nil, vm.Name + " has the server's name, but its network addresses could not be compared with the server's, so it was not changed"
+	}
+	return nil, vm.Name + " has the server's name, but none of its network addresses is the server's, so it was not changed"
 }

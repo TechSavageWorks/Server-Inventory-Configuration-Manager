@@ -5154,6 +5154,8 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // Windows refuses the account: the step asks for another one right there and offers Mark as checked by hand.
   f.state.vmware.roleChecks=[{vm:'SQL01',roles:['sql'],state:'account',refusedUser:'.\\Administrator',started:started,finished:new Date().toISOString(),message:'Windows in SQL01 refused the guest administrator account .\\Administrator, so its roles were not checked. Enter an account that is an administrator in SQL01 here, then use Run the role checks.'}];
   await goPlanVms(f);await f.page.waitForSelector('#asPane [data-rc-account="SQL01"] input[type=password]');
+  // The pane and the rows redraw from separate refreshes, so wait for the row's own redraw.
+  await f.page.waitForFunction(()=>!document.querySelector('#asRows [data-rc-row="SQL01"]'),null,{timeout:5000}).catch(()=>{});
   assert(!(await f.page.locator('#asRows [data-rc-row="SQL01"]').count()),'no progress once it stopped');
   await f.page.locator('#asPane [data-ac-step="roles"] [data-rc-mark="SQL01"]').click();
   const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
@@ -13511,6 +13513,34 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(!await disabled('lmRollback'));
   await click('lmRollback');await click('cfmDialogGo');await p.waitForFunction(()=>document.querySelector('#lmRollback').disabled);
   assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
+  await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Live rollback: an old VM whose adapters will not connect again can start without its network in one press (rule 371)',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:false,computer:'',moved:false,jobState:'cut-over',review:'confirmed',powerReady:true,version:'3.6.47'};
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{
+    const body=r.request().postDataJSON();calls.push(body);
+    if(body.action==='power'&&!body.power.noNetwork){await r.fulfill({status:400,json:{ok:false,noNetwork:true,error:'its network adapters could not be connected again (vSphere refused). Start it without its network, then connect its adapters in vSphere'}});return;}
+    await r.fulfill({json:{ok:true,state:Object.assign({},state,body.action==='power'?{note:'Started the VM OLDSRV on vc.example.com. OLDSRV starts without its network: connect its adapters in vSphere.'}:{})}});
+  });
+  await goTool(f,'replicate');
+  const p=f.page,click=id=>p.locator('#'+id).click(),disabled=id=>p.locator('#'+id).isDisabled(),hidden=id=>p.locator('#'+id).evaluate(e=>e.classList.contains('hidden'));
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  assert(await hidden('lmPowerOffline'));
+  await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();
+  await click('lmPower');await click('cfmDialogGo');
+  await p.waitForFunction(()=>!document.querySelector('#lmPowerOffline').classList.contains('hidden'));
+  assert.match(await p.locator('#lmStatus').textContent(),/could not be connected again/);
+  assert(await p.locator('#lmIsolated').isChecked());assert(!await disabled('lmPowerOffline'));
+  await click('lmPowerOffline');assert.match(await p.locator('#cfmDialog').textContent(),/without its network/);await click('cfmDialogGo');
+  await p.waitForFunction(()=>/without its network: connect/.test(document.querySelector('#lmStatus').textContent));
+  const power=calls.filter(c=>c.action==='power');
+  assert.equal(power.length,2);assert(!power[0].power.noNetwork);assert.equal(power[1].power.noNetwork,true);
+  assert(await hidden('lmPowerOffline'));
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
