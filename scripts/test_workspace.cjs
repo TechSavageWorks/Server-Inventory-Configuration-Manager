@@ -10423,7 +10423,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('#rdAddName').fill('sql01.example.com');await p.locator('#rdAddButton').click();
   await p.waitForSelector('[data-rd-row="sql01.example.com"]');
   assert.equal(f.rd.calls.at(-1).action,'add');assert.equal(f.rd.calls.at(-1).servers[0].source,'typed');
-  assert((await p.locator('[data-rd-row="sql01.example.com"]').boundingBox()).height<=44,'each server is one line');
+  assert(await p.locator('[data-rd-row="sql01.example.com"]').evaluate(n=>n.getBoundingClientRect().height)<=44,'each server is one line');
   // The picker adds servers of the domain; nothing is ticked for the operator.
   await p.locator('#rdPickButton').click();await p.waitForSelector('#rdPickDialog[open]');
   await p.locator('[data-rd-from="ad"]').click();await p.waitForSelector('[data-rd-pick="fs01.example.com"]');
@@ -10956,6 +10956,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    const seen=await f.page.evaluate(()=>{const cell=document.querySelector('#rpRows [data-rp-ended]').closest('td').getBoundingClientRect(),table=document.querySelector('#rpRows').closest('table'),box=table.parentElement;
     return {parts:['[data-rp-ended]','[data-rp-startcopies]'].map(q=>{const n=document.querySelector('#rpRows '+q),r=n.getBoundingClientRect(),at=document.elementFromPoint(r.right-3,r.top+r.height/2);return {q,inside:r.width>0&&r.left>=cell.left-1&&r.right<=cell.right+1,shown:!!at&&(at===n||n.contains(at)),full:n.scrollWidth<=n.clientWidth+1};}),wide:table.scrollWidth-box.clientWidth};});
    for(const p of seen.parts){assert(p.inside&&p.shown&&p.full,width+' '+JSON.stringify(seen));}
+   seen.room=await f.page.evaluate(()=>{const t=document.querySelector('#rpRows').closest('table');t.style.width='1px';const least=t.getBoundingClientRect().width;t.style.width='';return t.parentElement.clientWidth-least;});
+   assert(seen.room>=40,width+' leaves no room for wider letters: '+JSON.stringify(seen));
    assert(seen.wide<=1,width+' '+JSON.stringify(seen));
    await f.page.screenshot({path:out+'/drive-copies-stopped-'+width+'.png'});
   }

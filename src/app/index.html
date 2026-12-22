@@ -7852,7 +7852,7 @@ html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow
 /* A row that needs something has room for its hint and button; a narrow window hides the steps, never the hint. */
 html body .rp-jobs tbody td:nth-child(3) > .dp-cell.rp-needs { max-width: none; overflow: visible; }
 html body .rp-jobs .dp-cell.rp-needs > :is(.dp-hint, .dp-fix) { flex: 0 0 auto; white-space: nowrap; }
-@media (max-width: 1200px) { html body .rp-jobs .dp-cell.rp-needs > .vm-track { display: none; } }
+@media (max-width: 1200px) { html body .rp-jobs .dp-cell.rp-needs > .vm-track, html body .rp-jobs.rp-any-needs .rp-agent-badge.good { display: none; } }
 
 /* Streamlined (2026-12-17, James: streamlined, guided, no duplicate controls).
    The Reports library has one show/hide toggle and one "Open a saved report" button. */
@@ -25412,7 +25412,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
           var ended=rpCopiesEnded(a.id,j);if(ended){var eh=el('span','dp-hint warn','Drive copies stopped');eh.setAttribute('data-rp-ended',key);eh.title='The drives of '+j.spec.name+' had their last copy, so nothing copies them now. Cut over also copies them again.';cell.appendChild(eh);var eOld=rpCopiesOldTarget(a.id,j),eb=rpButton(eOld?'Update target':'Start drive copies','data-rp-startcopies',key);if(eOld){eb.title='The Target Service on '+(eOld.name||eOld.address)+' needs updating before it can start drive copies again.';}eb.classList.add('dp-fix');cell.appendChild(eb);}
           var needPass=ended?'':rpPasswordNeeded(a.id,j);if(needPass){var ph=el('span','dp-hint warn','Password needed');ph.setAttribute('data-rp-pass',key);ph.title='The drive copies need the password of '+needPass+' again. Open the job and type it.';cell.appendChild(ph);}
-          if(ended||needPass){cell.classList.add('rp-needs');}
+          if(ended||needPass){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
           tr.appendChild(rpProgressCell(j,true,a.id));
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
