@@ -199,6 +199,14 @@ func TestUpdaterWindows(t *testing.T) {
 	if upd.Banner.Hidden || upd.Banner.title.Text != "Version 3.6.41 is available" || upd.Banner.see.Hidden || upd.Banner.later.Hidden {
 		t.Fatal("bar", upd.Banner.Hidden, upd.Banner.title.Text)
 	}
+	// A refused update action says so as the page does (showUpdateActionError).
+	upd.uiErr = "Another update is already running."
+	upd.Banner.render()
+	if upd.Banner.title.Text != "Update action unavailable" || upd.Banner.status.Text != upd.uiErr {
+		t.Fatal("action error bar", upd.Banner.title.Text, upd.Banner.status.Text)
+	}
+	upd.uiErr = ""
+	upd.Banner.render()
 	if r, ok := frame.SpotRect("settings"); !ok || r.Y < UpdBannerH {
 		t.Fatal("the top bar moves under the bar", r)
 	}

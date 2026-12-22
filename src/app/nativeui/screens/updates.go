@@ -1095,7 +1095,7 @@ func (b *UpdBanner) render() {
 	var title, status string
 	switch {
 	case u.uiErr != "":
-		title, status = "Update not installed", u.uiErr
+		title, status = "Update action unavailable", u.uiErr
 		b.kind = "error"
 	case failed:
 		title = "Update not installed"
