@@ -45,22 +45,37 @@ func (p vsPair) canUseJournal(scope string, now time.Time) bool {
 // ran, when this computer was prepared to start as the old server (rule 383).
 // The moved server may have written on the drive since, and the old server's
 // journal knows nothing of that: only comparing every file brings it back.
-func vsDropMarksBefore(q *vsPair, ran time.Time) bool {
+// files says that a journal position went, so the next copy compares every
+// file; perms that only the older comparison of the permissions may have.
+func vsDropMarksBefore(q *vsPair, ran time.Time) (files, perms bool) {
 	old := func(c vsCursor) bool { return c.ID != "" && !c.Checked.After(ran) }
 	if ran.IsZero() {
-		return false
+		return false, false
 	}
-	dropped := false
 	if old(q.Journal) {
-		q.Journal, dropped = vsCursor{}, true
+		q.Journal, files = vsCursor{}, true
 	}
 	if old(q.FinalFrom) {
-		q.FinalFrom, dropped = vsCursor{}, true
+		q.FinalFrom, files = vsCursor{}, true
 	}
 	if q.SecSweep != nil && !q.SecSweep.At.After(ran) {
-		q.SecSweep, dropped = nil, true
+		q.SecSweep, perms = nil, true
 	}
-	return dropped
+	return files, perms
+}
+
+// vsDroppedMarksSay is the log line for what vsDropMarksBefore forgot, "" for
+// nothing. A drive that was compared whole since then keeps its position, and
+// its next copy rightly goes by the change journal: the line must not promise
+// otherwise (lab, 2026-12-22).
+func vsDroppedMarksSay(letter string, files, perms bool) string {
+	switch {
+	case files:
+		return "Data drives: " + letter + ": was used by the moved server, so its next copy compares every file."
+	case perms:
+		return "Data drives: " + letter + ": every file was compared since the moved server used it, but the permissions were not. The cutover compares them all again."
+	}
+	return ""
 }
 
 func (c vsCursor) usable(scope string, now time.Time) bool {

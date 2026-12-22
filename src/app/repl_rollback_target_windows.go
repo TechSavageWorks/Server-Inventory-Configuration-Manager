@@ -118,11 +118,24 @@ func (a *application) vsDropOldMarks(job string) {
 		return
 	}
 	for _, p := range plan.Pairs {
-		if vsDropMarksBefore(&p, ran) {
+		files, perms := vsDropMarksBefore(&p, ran)
+		if say := vsDroppedMarksSay(p.Letter, files, perms); say != "" {
 			a.vsSetPair(p.Letter, func(q *vsPair) { vsDropMarksBefore(q, ran) })
-			a.vsLog("Data drives: %s was used by the moved server, so its next copy compares every file.", p.Letter+":")
+			a.vsLog("%s", say)
 		}
 	}
+}
+
+// vsPassPair is the pair a pass works with, a final copy's too, without what
+// the moved server made worthless. It is asked at every pass: a rollback may
+// have ended without this computer being told, or in an older version that
+// kept the marks.
+func (a *application) vsPassPair(p vsPair) vsPair {
+	if plan := a.vsPlanCopy(); plan != nil {
+		a.vsDropOldMarks(plan.Job)
+		vsDropMarksBefore(&p, a.vsRanAsMoved(plan.Job))
+	}
+	return p
 }
 
 // lmCleanRemoteTarget asks the paired Target Service that received the job
