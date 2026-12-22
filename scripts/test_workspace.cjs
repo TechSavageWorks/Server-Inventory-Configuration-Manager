@@ -286,7 +286,7 @@ async function fixture(browser,old=false){
    if(!['12','24'].includes(next.timeFormat||'12')){send(400,{ok:false,error:'Choose how times are shown: 12-hour or 24-hour.'});return;}
    if(!['','light','dark'].includes(next.theme||'')){send(400,{ok:false,error:'Choose the appearance: Follow Windows, Light or Dark.'});return;}
    if(!['','on','off'].includes(next.motion||'')){send(400,{ok:false,error:'Choose the animations: Automatic, On or Off.'});return;}
-   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||'',motion:next.motion||''};send(200,{ok:true,ui:state.ui});return;
+   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||'',motion:next.motion||'',strictSecurity:!!next.strictSecurity};send(200,{ok:true,ui:state.ui});return;
   }
   if(url.pathname==='/api/preferences'||url.pathname==='/api/start'){
    let body='';for await(const chunk of req)body+=chunk;
@@ -577,7 +577,7 @@ async function fixture(browser,old=false){
     if(data.action==='final'){if(data.confirm!=='OLDSRV'){send(400,{error:'Type OLDSRV.'});return;}V.plan.pairs.forEach(x=>{x.state='done';x.finalOk=true;x.lastPass='2026-12-08T16:00:00Z';x.lastFinal=true;});send(200,{ok:true});return;}
     send(200,{ok:true});return;}
    if(action==='failover'&&req.method==='GET'){send(200,Object.assign({ok:true,hyperV:true,folder:rtgt?'D:\\RemoteCopies':'D:\\Migration\\VMware-Copies\\Received',receiving:true},failover,url.searchParams.get('switches')==='1'?{switches:[{name:'Isolated test',type:'Private'},{name:'LAN',type:'External'}]}:{}));return;}
-   if(action==='failover'&&data.action==='start'){failover.failovers=[{id:'f1',mode:data.request.mode,name:data.request.name,vmId:'6f1d4c3a-0000-4000-8000-000000000001',copies:data.request.copies,recoveryPoint:'2026-11-25T14:19:23Z',started:'2026-11-25T14:30:00Z'}];failover.copies.forEach(c=>{if(data.request.copies.includes(c.name))c.held='test failover '+data.request.name;});send(200,{ok:true});return;}
+   if(action==='failover'&&data.action==='start'){failover.lastRequest=data.request;failover.failovers=[{id:'f1',mode:data.request.mode,name:data.request.name,vmId:'6f1d4c3a-0000-4000-8000-000000000001',copies:data.request.copies,recoveryPoint:'2026-11-25T14:19:23Z',started:'2026-11-25T14:30:00Z'}];failover.copies.forEach(c=>{if(data.request.copies.includes(c.name))c.held='test failover '+data.request.name;});send(200,{ok:true});return;}
    if(action==='targettest'&&req.method==='GET'){const t=(state.vmware&&state.vmware.target)||{};send(200,Object.assign({ok:true,connected:!!t.connected,platform:t.platform||'',server:t.server||'',user:t.user||'',node:t.node||''},targetTest));return;}
    if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{agent:data.agent,job:data.job,operation:'start-1',running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
    if(action==='targettest'&&data.action==='end'){targetTest.tests=targetTest.tests.filter(t=>t.id!==data.id);Object.assign(targetTest,{agent:data.reviewed.agent,job:data.reviewed.job,operation:'end-1',log:['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.']});send(200,{ok:true,operation:'end-1'});return;}
@@ -1704,7 +1704,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!await f.page.locator('#rlForget').isDisabled());await f.page.locator('#rlForget').click();await f.page.waitForTimeout(1100);assert.equal(f.serverMoveCalls[4].action,'forget');assert(await f.page.locator('#rlSummary').isHidden());
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Scheduled tasks require individual approval even with Select all',async()=>{
+ await check('Stricter security: scheduled tasks require individual approval even with Select all',async()=>{
   for(const withPrinter of [false,true]){
    const f=await fixture(browser);try{
     const task={id:'tasks',title:'Scheduled tasks',description:'Select each task separately.',impact:'high',available:true,items:[
@@ -1734,6 +1734,40 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
    }finally{await f.close();}
   }
  });
+ await check('Scheduled tasks restore with Other settings unless Stricter security is on',async()=>{const f=await fixture(browser);try{
+  const task={id:'tasks',title:'Scheduled tasks',description:'Custom scheduled tasks.',impact:'normal',available:true,items:[
+   {id:'tasks:one',title:'Nightly export',detail:'',available:true,defaultSelected:true},{id:'tasks:two',title:'Weekly report',detail:'',available:true,defaultSelected:true}]};
+  f.setRestoreScan(()=>({components:[task],sameComputer:true,sourceComputer:'SRV-DEMO-01',bundle:{present:false}}));
+  f.state.restore.packages={lastCollection:latest,loadedReport:''};await goTool(f,'restore');
+  await f.page.waitForFunction(()=>!document.querySelector('#restoreUseLatest').disabled);
+  await f.page.locator('#restoreCatsAll').click();await f.page.locator('#restoreUseLatest').click();
+  await f.page.waitForFunction(()=>{const b=document.querySelector('input[data-restore-component="tasks"]');return b&&b.checked&&!b.disabled;});
+  assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'2 of 2 chosen');
+  await f.page.locator('input[data-restore-component="tasks"]').uncheck();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'0 of 2 chosen');
+  await f.page.locator('input[data-restore-component="tasks"]').check();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'2 of 2 chosen');
+ }finally{await f.close();}});
+ await check('Stricter security is an opt-in setting, and a target that needs its key has one button',async()=>{const f=await fixture(browser);try{
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
+  const pick=f.page.locator('#strictSecuritySelect');assert.equal(await pick.inputValue(),'off','off unless chosen');
+  assert(/nothing has to be set up again/.test(await f.page.locator('#strictSecurityHint').textContent()));
+  await f.page.screenshot({path:out+'/settings-stricter-security.png'});
+  await pick.selectOption('on');await f.page.waitForFunction(()=>/Saved\. Stricter security: On/.test(document.querySelector('#settingsStatus').textContent));
+  assert.deepEqual(f.uiCalls,[{strictSecurity:true}]);assert(/must be set up again/.test(await f.page.locator('#strictSecurityHint').textContent()));
+  await pick.selectOption('off');await f.page.waitForFunction(()=>/Saved\. Stricter security: Off/.test(document.querySelector('#settingsStatus').textContent));
+  await f.page.locator('#settingsClose').click();
+  f.repl.targets=[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',folder:'D:\\Replicas',live:{reachable:true,needsKey:true,error:'This target only accepts a separate key that this console does not have. Press Set up again on the target once.',info:{ok:true,folder:'D:\\Replicas'}}}];
+  await goTool(f,'replicate');await f.page.locator('[data-rp-view="targets"]').click();
+  const again=f.page.locator('#rpAgents [data-rp-target-again="t1"]');await again.waitFor();
+  assert(/Set up again/.test(await f.page.locator('#rpAgents [data-rp-target="t1"]').textContent()));
+  await f.page.locator('#rpAgents [data-rp-target="t1"]').click();await f.page.locator('#rpPane [data-rp-target-again="t1"]').waitFor({state:'attached'});
+  await f.page.screenshot({path:out+'/target-set-up-again.png'});
+  await again.click();await f.page.waitForSelector('#rpSetupFold[open]');
+  assert.equal(await f.page.locator('#rpTargetPushHost').inputValue(),'192.0.2.50','the address is filled in');
+  assert(await f.page.locator('#rpTargetAdminKey').isHidden(),'no key to type by default');
+  assert(/keeps its folder, port, certificate and jobs/.test(await f.page.locator('#rpTargetPushStatus').textContent()));
+  assert(!/--agent-add-console/.test(await f.page.content()),'the page never sends the person to a command line for a second console');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Restore onto a new server: bundle passphrase, changes for this server and account passwords',async()=>{const f=await fixture(browser);try{
   // Fictional bundle: the old server used 10.0.0.5 and drive E:, which this server lacks.
   f.setRestoreScan(data=>{const ok=data.passphrase==='correct horse battery'||(data.passphrase===''&&f.restoreCalls.scan.some(x=>x.passphrase==='correct horse battery'));const ip=(data.changes&&data.changes.ip&&data.changes.ip['10.0.0.5'])||'192.0.2.9';
@@ -1763,7 +1797,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('Collection: Prepare this package for a new server sends the passphrase once and never saves it',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#exportPanel').evaluate(e=>e.open=true);
-  assert(/new protected bundle.*scheduled tasks.*same server/i.test(await f.page.locator('#cardBundle .option-desc').textContent()));
+  assert(/migration bundle.*scheduled tasks.*passphrase you choose/i.test(await f.page.locator('#cardBundle .option-desc').textContent()));
   assert(await f.page.locator('#bundlePassphrase').isDisabled(),'fields stay in place, turned off');const before=await f.page.locator('#startButton').boundingBox();
   await f.page.locator('#migrationBundle').check({force:true});const after=await f.page.locator('#startButton').boundingBox();assert.equal(before.y,after.y,'turning the bundle on moves nothing');
   assert(/at least 12/.test(await f.page.locator('#bundleWhy').textContent()));await f.page.locator('#startButton').click();assert.equal(f.started.length,0);
@@ -13868,7 +13902,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
  await check('A live server job in a migration plan follows the plan\'s shared settings, and the plan form says which settings apply to it',async()=>{const f=await fixture(browser);try{
   // Rule 371 (James 2026-12-22, "Build one shared set").
   const page=f.page,size=107374182400,now=new Date().toISOString();
-  const shared=[{key:'syncMinutes',label:'Sync each VM every',live:true,why:'Each live server job in the plan starts a new round this often.'},{key:'throttle',label:'Bandwidth limits and business hours',live:true,why:'Same limits.'},{key:'keepMac',label:'Keep each adapter\'s MAC address',live:false,why:'A VM started from live server copies gets new MAC addresses for now.'},{key:'ejectMedia',label:'Eject CD/DVD',live:false,why:'Only for vSphere exports.'}];
+  const shared=[{key:'startAt',label:'Start the first copies',live:true,why:'A job that has not copied yet waits for this time.'},{key:'syncMinutes',label:'Sync each VM every',live:true,why:'Each live server job in the plan starts a new round this often.'},{key:'concurrency',label:'VMs copied at once',live:true,why:'First copies of live server jobs take turns too.'},{key:'testSwitch',label:'Network for test VMs',live:true,why:'A test VM from live server copies starts on it.'},{key:'throttle',label:'Bandwidth limits and business hours',live:true,why:'Same limits.'},{key:'keepMac',label:'Keep each adapter\'s MAC address',live:false,why:'A VM started from live server copies gets new MAC addresses for now.'},{key:'ejectMedia',label:'Eject CD/DVD',live:false,why:'Only for vSphere exports.'}];
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:now,paused:false,settings:{syncMinutes:10,concurrency:2,keepMac:true,startVms:true,throttle:{businessMbps:50,limitMbps:200,businessStart:8,businessEnd:18},waves:[]},throttle:'limited',summary:{total:1,waiting:1,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:[{id:'a',name:'APP01',state:'waiting',wave:1}]}];
   f.plans.shared=shared;f.plans.liveJobs={p1:['FS01']};
   const spec={id:'j1',name:'FS01',intervalMinutes:10,throttle:{businessMbps:50,limitMbps:200,businessStart:8,businessEnd:18},receiver:{address:'192.0.2.50:44380',thumbprint:'a'.repeat(64)},disks:[{source:'0',target:'disk-0',serial:'s0',size}]};
@@ -13895,7 +13929,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await page.waitForSelector('#mpNew:not(.hidden)');
   assert(/1 live server job in this plan \(FS01\)/.test(await page.locator('#mpSharedNote').innerText()),await page.locator('#mpSharedNote').innerText());
   const tags=await page.$$eval('#mpNew .ms-tag',ts=>ts.map(t=>[t.closest('label').querySelector('input,select').id,t.textContent]));
-  assert.deepEqual(tags,[['mpSync','Also live servers'],['mpBizMbps','Also live servers']],'only the settings live jobs follow are marked');
+  assert.deepEqual(tags,[['mpStartMode','Also live servers'],['mpSync','Also live servers'],['mpConcurrency','Also live servers'],['mpBizMbps','Also live servers'],['mpTestSwitch','Also live servers']],'only the settings live jobs follow are marked');
+  if(process.env.SIMM_SHOT){await page.locator('#mpNew').screenshot({path:process.env.SIMM_SHOT});}
   const syncLabel=await page.locator('#mpSync').evaluate(s=>{const l=s.closest('label'),t=l.querySelector('.ms-tag').getBoundingClientRect(),i=s.getBoundingClientRect();return t.bottom<=i.top+1;});
   assert(syncLabel,'the mark sits on the label line, above the field, so nothing moves');
   await page.locator('#mpSharedNote .ms-which > summary').click();
@@ -13903,6 +13938,30 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(/Keep each adapter's MAC address\s+VMs only\s+A VM started from live server copies gets new MAC addresses/.test(why),why);
   // Close the list again.
   await page.locator('#mpNew .ms-which > summary').click();
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
+ await check('A VM from a live server job in a migration plan follows the plan: test network, start after cutover and time sync for a domain controller; an external test switch still asks first',async()=>{const f=await fixture(browser);try{
+  // Rule 371: the plan's Network for test VMs (testSwitch) reaches Start VMs from copies.
+  const page=f.page,now=new Date().toISOString();
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:now,paused:false,settings:{syncMinutes:60,concurrency:2,testSwitch:'Isolated test',startVms:false,cluster:true,waves:[]},throttle:'none',summary:{total:0,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:[]}];
+  f.repl.agents=[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec:{id:'a1',name:'APP01',disks:[{source:'0',target:'APP01-disk0.vhdx'}],receiver:{address:'192.0.2.40:44380'},intervalMinutes:60,throttle:{}},status:{state:'idle',rounds:3,recoveryPoint:now,disks:[]}}],alerts:[]}}];
+  f.servers.rows=[{key:'job:ag1|a1',kind:'job',method:'Agent replication',name:'APP01',agent:'ag1',job:'a1',state:'insync',stateText:'In sync',percent:-1,lagSeconds:-1,actions:[],group:'p1',groupName:'Wave 1',roles:['dc']}];
+  await vmwareConnected(f);await goTool(f,'failover');
+  await page.locator('#fvRefresh').click();await page.waitForFunction(()=>document.querySelectorAll('[data-fv-copy]').length===3);
+  await page.waitForFunction(()=>document.querySelector('#fvSwitch').value==='Isolated test');
+  assert(/the plan Wave 1's network for test VMs/.test(await page.locator('#fvNetSource').textContent()),await page.locator('#fvNetSource').textContent());
+  assert(await page.locator('#fvNetWarn').isHidden(),'a private test switch needs no tick');
+  // A change by hand stays: the plan's switch is filled once per boot disk.
+  await page.locator('#fvSwitch').selectOption('LAN');await page.locator('#fvVlan').fill('');
+  assert(await page.locator('#fvNetWarn').isVisible(),'an external switch is still warned');await page.waitForTimeout(300);
+  assert.equal(await page.locator('#fvSwitch').inputValue(),'LAN','the choice by hand is kept');
+  assert(await page.locator('#fvStartButton').isDisabled(),'and it needs the tick');
+  // Production: the plan's Start each new VM fills the tick, and a domain controller gets time synchronization off.
+  await page.locator('#fvModeProd').check();
+  assert(!await page.locator('#fvStart').isChecked(),'the plan says leave new VMs off');
+  await page.locator('#fvConfirm').fill('APP01');await page.waitForFunction(()=>!document.querySelector('#fvStartButton').disabled);
+  await page.locator('#fvStartButton').click();for(let i=0;i<50&&!f.failover.lastRequest;i++){await page.waitForTimeout(100);}
+  assert.equal(f.failover.lastRequest.start,false);assert.equal(f.failover.lastRequest.timeSyncOff,true,'a domain controller\'s production VM has time synchronization turned off');
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Plan settings explains itself: purpose, progress, setting cards and grouped actions in a drawer sized to them',async()=>{const f=await fixture(browser);try{

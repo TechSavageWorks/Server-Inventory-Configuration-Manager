@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.45"
-	collectorVersion   = "3.6.45"
+	appVersion         = "3.6.47"
+	collectorVersion   = "3.6.47"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -291,6 +291,8 @@ type application struct {
 	uiReady              bool
 	closing              bool
 	token                string
+	// launchKey opens the window's page (windowURL); it is never written to a file.
+	launchKey string
 	// rest is the REST API (restapi_windows.go, rule 227).
 	rest                    *restRuntime
 	computerName            string
@@ -1298,6 +1300,10 @@ func newApplication() (*application, error) {
 	if err != nil {
 		return nil, err
 	}
+	launchKey, err := randomHex(24)
+	if err != nil {
+		return nil, err
+	}
 	computerName := strings.TrimSpace(os.Getenv("COMPUTERNAME"))
 	if computerName == "" {
 		computerName = "This server"
@@ -1305,6 +1311,7 @@ func newApplication() (*application, error) {
 	psPath := powershellPath()
 	app := &application{
 		token:               token,
+		launchKey:           launchKey,
 		computerName:        computerName,
 		signedInAccount:     signedInAccountName(),
 		admin:               isAdministrator(),
@@ -1332,6 +1339,7 @@ func newApplication() (*application, error) {
 	app.uiSettings = loadUISettings(app.update.settingsDir)
 	app.wizardDrafts = newWizardDraftStore(app.update.settingsDir)
 	setUITimeFormat(app.uiSettings.TimeFormat)
+	strictSecurity.Store(app.uiSettings.StrictSecurity)
 	app.prodGuard = newPGGuard(loadPGSettings(app.update.settingsDir))
 	app.pointPolicy = loadVMPointPolicy(app.update.settingsDir)
 	app.vcRemember = newVCRemember(filepath.Join(app.update.settingsDir, "vcenter-signins.json"), replSeal, replUnseal)
@@ -2929,7 +2937,7 @@ func (a *application) serve(listener net.Listener) error {
 	go a.startRestListener()
 
 	a.server = &http.Server{
-		Handler:           desktopRequests(mux, verifyDesktopPeer),
+		Handler:           a.desktopRequests(mux, verifyDesktopPeer),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      0,
@@ -3036,7 +3044,7 @@ func runManager() {
 	if iconData, iconErr := embeddedPayloads.ReadFile("favicon.ico"); iconErr == nil {
 		_ = writeDesktopMetadata(windowIconPath, iconData)
 	}
-	if app.openWindow(url, runtimeDir, windowIconPath, profileID) {
+	if app.openWindow(app.windowURL(address.String(), profileID), runtimeDir, windowIconPath, profileID) {
 		go app.confirmHealthyWindowAndMark(healthToken)
 		// The authenticated UI-ready event starts the scheduler after the first paint.
 		<-app.shutdown

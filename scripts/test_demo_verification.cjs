@@ -253,10 +253,14 @@ async function main(){
   await test('moved',async(p,b)=>{
    await has(b,'Run on APP03');await snap(p,'moved');
    const prior=await get(p);
-   await b.getByRole('checkbox').check();
-   const confirm=b.getByPlaceholder('Computer name');
-   await confirm.fill('APP03-NEW');assert(await btn(b,'Verify services').isDisabled());
-   await confirm.fill('APP03');await btn(b,'Verify services').click();await has(b,/Running on the example replacement/);
+   const go=btn(b,'Verify services');
+   const wrong={action:'run-services',confirmed:true,computer:'APP03-NEW',review:prior.serviceReview};
+   assert(!(await check(p,prior,wrong)).ok,'a different computer must be rejected');
+   assert(!await b.getByPlaceholder('Computer name').isVisible());
+   await b.getByRole('checkbox',{name:/I confirmed the original server is isolated/}).check();
+   assert(await go.isDisabled());
+   await b.getByRole('checkbox',{name:/I understand service status is read on APP03$/}).check();
+   await go.click();await has(b,/Running on the example replacement/);
    const verified=await get(p);
    assert.equal(verified.verification.serviceRuns.length,1);assert(verified.review.pending);
    assert(!(await check(p,prior,{action:'run-services',confirmed:true,computer:'APP03',review:prior.serviceReview})).ok);
@@ -274,6 +278,7 @@ async function main(){
    const rows=series.locator('tbody tr');
    await rows.first().waitFor();assert.equal(await rows.count(),91);
    assert.equal(await rows.filter({hasText:'No contact'}).count(),4);
+   await series.locator('summary').click();await rows.first().waitFor({state:'hidden'});
    await b.getByRole('button',{name:/Transfers/}).click();await has(series,/12 passes/);
    const slider=series.getByRole('slider');
    await slider.press('End');
@@ -318,6 +323,7 @@ async function main(){
    assert.match(client,/Business acceptance recorded/);
    assert.doesNotMatch(client,/Order|queue|Jordan|Taylor|APP03|F001|W3SVC|\/health/i);
    await previews.last().locator('summary').click();await snap(p,'closeout');
+   await previews.last().locator('summary').click();
    await b.getByText('Withdraw acceptance…',{exact:true}).click();
    await step('Withdraw acceptance','Review a second workflow.');assert(!(await get(p)).review.accepted);
   });

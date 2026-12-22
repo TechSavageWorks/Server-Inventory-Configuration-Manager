@@ -895,7 +895,7 @@ func restoreSecretsInput(passphrase string, passwords map[string]string) io.Read
 	if passwords == nil {
 		passwords = map[string]string{}
 	}
-	data, _ := json.Marshal(map[string]any{"passphrase": passphrase, "passwords": passwords})
+	data, _ := json.Marshal(map[string]any{"passphrase": passphrase, "passwords": passwords, "protectedTasks": strictSecurity.Load()})
 	return strings.NewReader(string(data) + "\n")
 }
 

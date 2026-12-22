@@ -3,7 +3,7 @@
 // node scripts/test_migration_demo.cjs [--edge]. All fixtures are local.
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const {serve,api,tool,migrationTask}=require('./capture_tour.cjs');
+const {R,serve,api,tool,migrationTask}=require('./capture_tour.cjs');
 
 async function main(){
  const server=await serve();
@@ -33,9 +33,34 @@ async function main(){
   }
   const read=async(p,url,data)=>JSON.parse(await api(p,url,data));
   const row=(p,k)=>p.locator('#rpAgents tr[data-rp-row="'+k+'"][aria-selected=true]');
-  async function native(method){
+  async function consoleAndReport(){
+   const p=await open('');
+   await p.locator('#tabButtonReport').click();
+   const viewer=p.locator('#reportFrame');
+   // Some versions also permit the print dialog. All isolate the report from the app.
+   assert.match(await viewer.getAttribute('sandbox'),/^allow-scripts( allow-modals)?$/);
+   await p.frameLocator('#reportFrame').locator('body').getByText(/HV01/).first().waitFor({state:'attached'});
+   assert.equal(await viewer.evaluate(el=>el.contentDocument===null),true);
+   const input=p.locator('#viewerSearchInput');
+   await input.fill('HV01');await input.press('Enter');
+   await p.waitForFunction(()=>/^Match 1 of [1-9]/.test(document.querySelector('#viewerSearchStatus').textContent));
+   await R.console.go(p);
+   await p.locator('#cnNative button').first().waitFor();
+   await p.waitForFunction(()=>{
+    const c=document.querySelector('#cnScreen canvas');
+    return c&&c.width===1024&&c.height===768&&c.getContext('2d').getImageData(1,1,1,1).data[2]>0;
+   });
+   await p.locator('#cnTabs .cn-tab-close').click();
+   await p.locator('#cnTabs').waitFor({state:'hidden'});
+   console.log('PASS isolated report search and a streamed console with no external requests');
+   await p.close();
+  }
+  async function native(method,typed=true){
    const p=await open('native'),$=id=>p.locator('#'+id),go=()=>$('nrpNext').click();
    await $('nrpDrive').waitFor();await row(p,'ag5|j-app03').waitFor();
+   // The default is a checkbox. Exercise the optional typed review separately.
+   if(typed)assert.equal((await read(p,'/api/ui-settings',{confirmStyle:'typed'})).ui.confirmStyle,'typed');
+   const approval=typed?'nrpConfirm':'nrpConfirmTick';
    assert.equal(await $('nrpNext').innerText(),'Pause job');await go();
    await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Check setup');
    await p.locator('.nrp-choice[data-method="'+method+'"]').click();
@@ -43,9 +68,15 @@ async function main(){
     await $('nrpGroup').fill('Reports');await $('nrpDatabase').fill('Sales');
    }else if(method==='exchange'){await $('nrpDatabase').fill('Team Mail');}
    else {assert.equal(await $('nrpDrive').inputValue(),'D');assert.equal(await $('nrpTargetLog').inputValue(),'K');}
-   await go();await $('nrpConfirm').waitFor();
+   await go();await $(approval).waitFor();
    assert.equal((await read(p,'/api/repl/volsync?target=tg-app03')).plan.native,undefined);
    async function confirm(){
+    if(!typed){
+     assert(!await $('nrpConfirm').isVisible());
+     assert.match(await p.locator('label:has(#nrpConfirmTick)').textContent(),/app03-new\.example\.com/i);
+     await $('nrpAccept').check();assert(await $('nrpNext').isDisabled());
+     await $('nrpConfirmTick').check();await go();return;
+    }
     await $('nrpConfirm').fill('app03.example.com');await $('nrpAccept').check();
     assert(await $('nrpNext').isDisabled());
     await $('nrpConfirm').fill('app03-new.example.com');await go();
@@ -62,7 +93,7 @@ async function main(){
    await p.waitForFunction(()=>document.getElementById('rpNative').textContent.includes('status'));
    await migrationTask(p,'ag5|j-app03','rpNative');
    await p.waitForFunction(()=>document.getElementById('nrpContent').textContent.includes('Healthy'),null,{timeout:26000});
-   await go();await $('nrpConfirm').waitFor();await confirm();
+   await go();await $(approval).waitFor();await confirm();
    await p.waitForFunction(()=>document.querySelector('#nrpContent').textContent.includes('File plan available'));
    const end=await $('nrpContent').textContent();
    assert(end.includes(method==='storage-replica'?'full file comparison':'application copy stays in place'));
@@ -77,7 +108,7 @@ async function main(){
     const fresh=await read(p,'/api/repl/volsync?target=tg-app03');
     assert(fresh.plan.pairs[1].lastOk&&!fresh.plan.paused);
    }
-   console.log('PASS',method,'review, wrong name, paused copy, refresh and handoff');
+   console.log('PASS',method,typed?'typed review and wrong name':'checkbox review','paused copy, refresh and handoff');
    await p.close();
   }
   async function rehearsal(){
@@ -152,7 +183,7 @@ async function main(){
   }
 
   const scenarios=['storage-replica','sql','exchange'].map(method=>native(method));
-  const outcomes=await Promise.allSettled([...scenarios,rehearsal(),progress(),folders()]);
+  const outcomes=await Promise.allSettled([...scenarios,native('sql',false),rehearsal(),progress(),folders(),consoleAndReport()]);
   for(const x of outcomes)if(x.status==='rejected')console.error(x.reason);
   assert.deepEqual(errors,[]);
   assert.deepEqual(outside,[]);

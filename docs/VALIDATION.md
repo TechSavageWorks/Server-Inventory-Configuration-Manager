@@ -1,3 +1,38 @@
+## 3.6.45 published verification
+
+| Release | Published UTC | Tag commit | Windows executable SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.45](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.45) | 2026-12-22 07:14 | [`f993fe27f229`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f993fe27f229a49f4e9399e261ee34b92fe7f3dd) | `b1658530be0982ee8b8c138f45becdeb714ac4846c30bdfd5878bfb959d8e312` |
+
+- [Integrated checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50987900670) passed on the merged source. Four Windows Go groups recorded 2,090 distinct passing top-level tests. Chromium and Edge passed all three workspace groups each. The disposable Windows restore passed 79 checks, including registration of an individually reviewed scheduled task and creation of its rollback record.
+- [Publish Release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50996402187) tested signed installation and checked the public feed. Independent downloads matched the sizes and checksums of all 18 assets. Both update feed addresses selected 3.6.45. The signed Windows executable was 52,455,208 bytes.
+- [Public Windows upgrade and rollback](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998213545) passed 46 checks. The previous signed 3.6.43 desktop shortcut launched 3.6.45 after the update. Real two-minute focus and five-minute timer checks passed. A separate start without health confirmation restored and relaunched 3.6.43 with its settings intact.
+- [Direct upgrade from the preceding release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51002100012) passed the same 46 checks with the signed 3.6.44 executable. The update selected 3.6.45 from the public feed. With health confirmation withheld, the updater restored and relaunched 3.6.44 with its original settings. Only the starting version and expected checksum changed in the test.
+- [Main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50996402869) passed on the second attempt. The first attempt on Ubuntu returned code 5 in `TestRecoverySustainedRoundTrip`. The failed job passed on the unchanged revision. Twenty local Linux repetitions also passed. The initial cause remains unconfirmed.
+
+### What the tests cover
+
+Local checks use synthetic data, temporary directories and loopback connections. The Windows tests cover agent key rotation and individual revocation, separation of Target Service administration from disk pairing, desktop process identity and CLI scope, report isolation, protected scheduled task snapshots and relative image dependencies. Browser fixtures cover report search, copying and individual task review.
+
+Update checks cover local file locks, NTFS junctions, hard links, file replacement, rollback and unsigned helper refusal. Previously published signed executables were verified without starting them. Review the trusted profile and root before changing certificate providers.
+
+The Windows test for short folder names reproduced and corrected the failure in shortened TEMP paths. Tests rejected unrelated file names, links and changed content. The running loopback agent accepted an additional console, dropped a revoked one and replaced the remaining key during recovery. Isolated browser checks covered console streaming and reconnection, individual task selection and slow sign-in replies.
+
+The signed Windows tests ran on disposable hosted machines. They did not exercise physical desktop input, UAC consent, every legacy Windows Server version, every server role or a production replication job.
+
+### Compatibility notes for 3.6.45
+
+- The [Windows Server 2025 lab report](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/22142441d04150a02a4df62697764a7ce3cc72d8/docs/agents/rules/371-380.md#rule-373) records a startup failure when Edge restarts without elevation. The earlier hosted upgrade tests did not cover that launch path. Verify the signed replacement through the administrator prompt in Edge before release. Version 3.6.46 shares this behavior and was skipped for publication.
+- In a local Windows argument test, the setup process received the version for Install and Receiver but not Pair. The version check rejects an empty version before it replaces any keys. The key rotation test itself passes. The setup test used a substitute process and no server connection.
+- The isolated report frame blocks the section print dialog. Use **Open PDF** for the full report. For a trusted report, use **Open HTML externally** for a single section.
+- The signed rollback test covers missing health confirmation after replacement. A refused update at the earlier helper verification stage can leave the old program intact but closed. The test did not block certificate services.
+
+### Post-release demo and tour
+
+The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) failed because the demo still used EventSource for the console. The [demo console fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1277) serves a local stream to the same reader as the Windows application. The [documentation follow-up](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1276) supplies the bundled sample HTML to the isolated report viewer. On the released source, `build_demo.py --check`, `check_tour.py` and `capture_tour.cjs --check` passed with all 57 screenshots. Edge and Chromium passed `test_migration_demo.cjs`, including the local console and the isolated report viewer. Both browsers passed `test_tour_views.cjs` at 320, 390, 768, 1200 and 1440 pixels. Chromium also passed 54 browser scenarios in `test_demo_simulator.cjs --browser --all` and 18 examples in `test_demo_verification.cjs`. The tests use fictional data.
+
+The post-release workflow checks out the release commit. Reproduce the 3.6.45 checks with `src/app/main.go` and `src/app/index.html` from `f993fe27f229` and the updated demo scripts. The demo page from #1277 already tracks the 3.6.46 development interface. Its only change in #1276 is the cache key for the report loader. Running `check_tour.py` against the development version reports the version difference until the next published version gets its own post-release capture.
+
 ## 3.6.44 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
@@ -13,16 +48,6 @@ Published 2026-12-22 06:40 UTC with 18 assets; the public update feed served 3.6
 | 3.6.43 | `24532a47` | 50975892351 (success) | `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877` |
 
 Published 2026-12-22 05:01 UTC with 18 assets; the public update feed served 3.6.43 with 3 banner notes and a checksum matching the published EXE (52,364,072 bytes). The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1258. The three fixes (rule 370) were tested in browser checks with sample data only. Not field-validated: a real paused files-only job, a real Windows drive extension, and an interactive Windows upgrade from 3.6.42.
-
-## 3.6.45 security regression coverage · December 22, 2026
-
-Local checks use synthetic data, temporary directories and loopback connections. The Windows tests cover agent key rotation and individual revocation, separation of Target Service administration from disk pairing, desktop process identity and CLI scope, report isolation, protected scheduled task snapshots and relative image dependencies. Browser fixtures cover report search, copying and individual task review.
-
-Update checks cover local file locks, NTFS junctions, hard links, file replacement, rollback and unsigned helper refusal. Previously published signed executables were verified without starting them. Review the trusted profile and root before changing certificate providers.
-
-The Windows test for short folder names reproduced and corrected the failure in shortened TEMP paths. Tests rejected unrelated file names, links and changed content. The running loopback agent accepted an additional console, dropped a revoked one and replaced the remaining key during recovery. Isolated browser checks covered console streaming and reconnection, individual task selection and slow sign-in replies.
-
-The [first CI run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50981402412) passed the disposable restore, Linux agent and converter checks. It also identified failures in the Windows paths and test fixtures. Recheck the integrated source, real signed upgrade and failed-start rollback on fresh Windows runners. Production replication, physical interaction and consent prompts are outside these automated checks.
 
 ## 3.6.42 published verification
 

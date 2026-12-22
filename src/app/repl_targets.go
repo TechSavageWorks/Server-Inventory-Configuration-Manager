@@ -79,6 +79,27 @@ type replTargetLive struct {
 	Error       string          `json:"error,omitempty"`
 	Checked     time.Time       `json:"checked,omitempty"`
 	Info        *replTargetInfo `json:"info,omitempty"`
+	// NeedsKey: the target answers but takes only its administration key,
+	// which this console does not have (3.6.45, 3.6.46 or Stricter
+	// security). Starting its service once from here fixes it (rule 372).
+	NeedsKey bool `json:"needsKey,omitempty"`
+}
+
+const (
+	targetKeyRequiredText = "This pairing is for disk transfers only. This target needs its administration key."
+	targetKeyFixText      = "This target only accepts a separate key that this console does not have. Press Set up again on the target once; its folder, port, certificate and jobs are kept."
+)
+
+var errTargetNeedsKey = errors.New(targetKeyFixText)
+
+// targetCredential is what a console manages a Target Service with: its
+// administration key when it has one, otherwise the pairing code. With
+// Stricter security on, the pairing code is never sent for management.
+func targetCredential(key, code string) string {
+	if validTargetKey(key) || strictSecurity.Load() {
+		return key
+	}
+	return code
 }
 
 // replTargetRow is the safe view of a paired Target Service sent to the UI.
@@ -105,7 +126,10 @@ type replTargetClient struct {
 	address    string
 	thumbprint string
 	code       string
-	client     *http.Client
+	// fallback is the pairing code, tried once when the key is refused (an
+	// earlier version started again on the target drops the key).
+	fallback string
+	client   *http.Client
 }
 
 func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, error) {
@@ -117,8 +141,8 @@ func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, e
 	if pinned == "" {
 		return nil, errors.New("enter the target service's certificate thumbprint (64 hexadecimal characters)")
 	}
-	if !validTargetKey(code) {
-		return nil, errors.New("disk pairing allows transfers only. Set up the Target Service with an administrator account to manage it")
+	if !validTargetKey(code) && (strictSecurity.Load() || len(vmNormalizePairingCode(code)) != 20) {
+		return nil, errTargetNeedsKey
 	}
 	transport := &http.Transport{
 		Proxy: nil,
@@ -154,6 +178,18 @@ func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, e
 }
 
 func (c *replTargetClient) do(ctx context.Context, method, path, rawQuery string, body []byte) (int, string, []byte, error) {
+	status, kind, raw, err := c.send(ctx, c.code, method, path, rawQuery, body)
+	if err == nil && status == http.StatusUnauthorized && c.fallback != "" {
+		status, kind, raw, err = c.send(ctx, c.fallback, method, path, rawQuery, body)
+	}
+	if err == nil && status == http.StatusForbidden && bytes.Contains(raw, []byte("disk transfers only")) {
+		raw, _ = json.Marshal(map[string]string{"error": targetKeyFixText})
+		kind = "application/json; charset=utf-8"
+	}
+	return status, kind, raw, err
+}
+
+func (c *replTargetClient) send(ctx context.Context, credential, method, path, rawQuery string, body []byte) (int, string, []byte, error) {
 	u := url.URL{Scheme: "https", Host: c.address, Path: path, RawQuery: rawQuery}
 	var reader io.Reader
 	if body != nil {
@@ -163,7 +199,7 @@ func (c *replTargetClient) do(ctx context.Context, method, path, rawQuery string
 	if err != nil {
 		return 0, "", nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.code)
+	req.Header.Set("Authorization", "Bearer "+credential)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	}
@@ -194,6 +230,9 @@ func (c *replTargetClient) Info(ctx context.Context) (replTargetInfo, error) {
 			Error string `json:"error"`
 		}
 		_ = json.Unmarshal(raw, &problem)
+		if problem.Error == targetKeyFixText {
+			return info, errTargetNeedsKey
+		}
 		if problem.Error == "" {
 			problem.Error = fmt.Sprintf("HTTP %d", status)
 		}
@@ -270,7 +309,14 @@ func newReplTargetConsole(path string, seal, unseal func([]byte) ([]byte, error)
 		describe: vmReceiverDescribe,
 	}
 	c.newClient = func(record *replTargetRecord) (replTargetAPI, error) {
-		return newReplTargetClient(record.Address, record.Thumbprint, record.targetKey)
+		client, err := newReplTargetClient(record.Address, record.Thumbprint, targetCredential(record.targetKey, record.code))
+		if err != nil {
+			return nil, err
+		}
+		if validTargetKey(client.code) && !strictSecurity.Load() {
+			client.fallback = record.code
+		}
+		return client, nil
 	}
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -423,6 +469,7 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 		code:       code,
 	}
 	var liveInfo *replTargetInfo
+	needsKey := false
 	if targetKey != "" {
 		record.targetKey = targetKey
 		client, err := c.newClient(record)
@@ -439,12 +486,27 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 		}
 		record.Folder = info.Folder
 	} else {
-		// A manual disk pairing works even with boot media. Its code must never
-		// be tried against administrative routes, including on an older service.
-		if _, _, err := c.describe(ctx, addr, pinned, code); err != nil {
-			return nil, fmt.Errorf("the target receiver did not answer: %w", err)
+		// The pairing code manages a Windows target. Boot media and older
+		// receivers have no management routes, and some targets need their
+		// key: those are paired for disk transfers.
+		client, err := c.newClient(record)
+		if err == nil {
+			var info replTargetInfo
+			if info, err = client.Info(ctx); err == nil {
+				liveInfo = &info
+				if info.Computer != "" {
+					record.Name = info.Computer
+				}
+				record.Folder = info.Folder
+			}
 		}
-		liveInfo = &replTargetInfo{OK: true, Computer: strings.TrimSpace(name)}
+		if err != nil {
+			needsKey = errors.Is(err, errTargetNeedsKey)
+			if _, _, dErr := c.describe(ctx, addr, pinned, code); dErr != nil {
+				return nil, fmt.Errorf("the target receiver did not answer: %w", dErr)
+			}
+			liveInfo = &replTargetInfo{OK: true, Computer: strings.TrimSpace(name)}
+		}
 	}
 	if record.Name == "" {
 		record.Name = asHostOf(addr)
@@ -471,13 +533,13 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 				record.Pushed = true
 			}
 			c.targets[i] = record
-			c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo}
+			c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo, NeedsKey: needsKey}
 			c.saveLiveCacheLocked(true)
 			return record, c.saveLocked()
 		}
 	}
 	c.targets = append(c.targets, record)
-	c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo}
+	c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo, NeedsKey: needsKey}
 	c.saveLiveCacheLocked(true)
 	return record, c.saveLocked()
 }
@@ -639,16 +701,7 @@ func (c *replTargetConsole) Refresh(ctx context.Context) {
 func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 	live := &replTargetLive{Checked: time.Now().UTC()}
 	client, err := c.Client(id)
-	if row, ok := c.Record(id); err != nil && ok && row.targetKey == "" && row.code != "" && c.describe != nil {
-		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		_, _, err = c.describe(callCtx, row.Address, row.Thumbprint, row.code)
-		cancel()
-		if err == nil {
-			live.Reachable = true
-			live.LastContact = time.Now().UTC()
-			live.Info = &replTargetInfo{OK: true, Computer: row.Name, Folder: row.Folder}
-		}
-	} else if err == nil {
+	if err == nil {
 		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		var info replTargetInfo
 		info, err = client.Info(callCtx)
@@ -657,6 +710,28 @@ func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 			live.Reachable = true
 			live.LastContact = time.Now().UTC()
 			live.Info = &info
+		}
+	}
+	if row, ok := c.Record(id); err != nil && ok && row.code != "" && c.describe != nil {
+		// It may still receive disks: a target that needs its key, boot
+		// media or an older receiver. The last known details stay.
+		needsKey := errors.Is(err, errTargetNeedsKey)
+		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_, _, dErr := c.describe(callCtx, row.Address, row.Thumbprint, row.code)
+		cancel()
+		if dErr == nil {
+			err = nil
+			live.Reachable, live.NeedsKey = true, needsKey
+			live.LastContact = time.Now().UTC()
+			live.Info = &replTargetInfo{OK: true, Computer: row.Name, Folder: row.Folder}
+			c.mu.Lock()
+			if prev := c.live[id]; prev != nil && prev.Info != nil {
+				live.Info = prev.Info
+			}
+			c.mu.Unlock()
+			if needsKey {
+				live.Error = targetKeyFixText
+			}
 		}
 	}
 	if err != nil {
