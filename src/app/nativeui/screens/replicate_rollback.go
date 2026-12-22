@@ -2,6 +2,8 @@ package screens
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +33,7 @@ type LmState struct {
 	PowerReady    bool              `json:"powerReady"`
 	Version       string            `json:"version"`
 	Note          string            `json:"note"`
+	CutoverAt     string            `json:"cutoverAt"`
 }
 
 // lmNewAgent is lmNewAgent: an agent from 3.5.84 on names its role.
@@ -99,7 +102,11 @@ type lmWin struct {
 	bmc, bmcUser, bmcPass      *ui.TextField
 	bmcLink                    *ui.LinkButton
 	check, leave, power, rollb *ui.Button
-	drawer                     *ui.Drawer
+	// powerOffline is #lmPowerOffline: the server's adapters would not connect
+	// again (offline), so it can start without them (noNetwork, one press).
+	powerOffline       *ui.Button
+	offline, noNetwork bool
+	drawer             *ui.Drawer
 }
 
 // openRollback is lmOpen.
@@ -137,6 +144,18 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	w.power = ui.SecondaryButton("Turn on original server", "", func() {
 		w.confirm("power", "Start the original server?", "Keep the replacement isolated. Windows may start applications automatically.", "Turn on")
 	})
+	w.powerOffline = ui.SecondaryButton("Start it without its network", "", func() {
+		review := ""
+		if w.st != nil {
+			review = w.st.Review
+		}
+		w.r.ask("Start the original server without its network?", []string{"Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.", "Keep the replacement isolated.", w.computer}, "Start without network", false, func() {
+			if w.st != nil && review == w.st.Review {
+				w.noNetwork = true
+				w.call("power")
+			}
+		})
+	})
 	w.rollb = ui.PrimaryButton("Restore services", func() {
 		w.confirm("rollback", "Restore the old server’s services?", "Keep the replacement isolated. The job stays paused until you resume it. Check applications and reconcile saved data first.", "Restore services")
 	})
@@ -145,7 +164,7 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 		formField("Changes since cutover", w.writes),
 		formHelp("Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access."),
 		w.isolated, w.steps, w.bmcLink, w.certTick, w.old)
-	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.rollb)
+	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.powerOffline, w.rollb)
 	w.drawer.Width = 640
 	w.drawer.SetFootLead(grow(w.status), nil)
 	w.drawer.OnClose = func() { w.stop() }
@@ -206,7 +225,11 @@ func (w *lmWin) call(action string) {
 		if w.certTick.Checked {
 			thumb = w.cert
 		}
-		body["power"] = map[string]any{"bmc": strings.TrimSpace(w.bmc.Value), "bmcUser": strings.TrimSpace(w.bmcUser.Value), "bmcPassword": w.bmcPass.Value, "bmcThumbprint": thumb}
+		power := map[string]any{"bmc": strings.TrimSpace(w.bmc.Value), "bmcUser": strings.TrimSpace(w.bmcUser.Value), "bmcPassword": w.bmcPass.Value, "bmcThumbprint": thumb}
+		if w.noNetwork {
+			power["noNetwork"] = true
+		}
+		body["power"] = power
 		w.bmcPass.Value = ""
 	}
 	if w.timer != nil {
@@ -218,10 +241,7 @@ func (w *lmWin) call(action string) {
 		ctx, c := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer c()
 		var out struct {
-			State       *LmState `json:"state"`
-			Certificate *struct {
-				Thumbprint string `json:"thumbprint"`
-			} `json:"certificate"`
+			State *LmState `json:"state"`
 		}
 		err := w.r.api.Post(ctx, "/api/repl/livetarget-rollback", body, &out)
 		w.r.onUI(func() {
@@ -229,9 +249,25 @@ func (w *lmWin) call(action string) {
 				return
 			}
 			w.busy = false
+			was := w.st
 			w.st = nil
+			var refusal struct {
+				NoNetwork   bool `json:"noNetwork"`
+				Certificate *struct {
+					Thumbprint string `json:"thumbprint"`
+				} `json:"certificate"`
+			}
+			var refused interface{ ErrBody() []byte }
+			if action == "power" && errors.As(err, &refused) {
+				_ = json.Unmarshal(refused.ErrBody(), &refusal)
+			}
 			if err != nil {
 				w.err = err.Error()
+				if refusal.NoNetwork {
+					// Adapters that would not reconnect change nothing on the
+					// server, so the checks stand (rule 371).
+					w.st = was
+				}
 			} else {
 				w.st = out.State
 			}
@@ -247,8 +283,9 @@ func (w *lmWin) call(action string) {
 			}
 			if action == "power" {
 				w.forgetController()
-				if err != nil && out.Certificate != nil {
-					w.cert = out.Certificate.Thumbprint
+				w.offline, w.noNetwork = refusal.NoNetwork, false
+				if refusal.Certificate != nil {
+					w.cert = refusal.Certificate.Thumbprint
 					w.certTick.Text = "Verify the controller certificate (" + w.cert + "), check the server again and re-enter the password."
 					w.certTick.Base().Hidden = false
 				}
@@ -274,6 +311,9 @@ func (w *lmWin) draw() {
 	cut := answered && st.JobState == "cut-over"
 	off := verified && !st.Answering
 	paused := old && st.JobState == "paused"
+	// Rule 358: a rolled-back job may Roll back again, which only tells the
+	// target servers again.
+	retell := paused && st.CutoverAt != "" && !st.Restoring
 	missing := "Check again"
 	if w.busy {
 		missing = "Checking…"
@@ -334,11 +374,13 @@ func (w *lmWin) draw() {
 	w.old.Disabled = w.busy
 	w.power.Hidden = !off || !st.PowerReady
 	w.leave.Hidden = !moved || !cut
-	w.rollb.Hidden = !old || !cut
+	w.rollb.Hidden = !old || !(cut || retell)
 	w.power.Disabled = !canAct || !off || !st.PowerReady || !isolated || w.sent == "power"
+	w.powerOffline.Hidden = !w.offline || !off
+	w.powerOffline.Disabled = !canAct || !off || !isolated || w.sent == "power"
 	w.bmcLink.Hidden = !(off && st.PowerReady) && w.cert == ""
 	w.leave.Disabled = !canAct || !moved || !cut || w.sent == "leave"
-	w.rollb.Disabled = !canAct || !old || !cut || !isolated || (needTick && !w.old.Checked) || w.sent == "rollback"
+	w.rollb.Disabled = !canAct || !old || !(cut || retell) || !isolated || (needTick && !w.old.Checked) || w.sent == "rollback"
 	w.check.Disabled = w.busy
 	issue := w.err
 	if issue == "" && st.OtherMove {

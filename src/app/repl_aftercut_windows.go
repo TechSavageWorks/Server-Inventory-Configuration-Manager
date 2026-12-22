@@ -563,6 +563,10 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 			if cert != nil {
 				body["certificate"] = cert
 			}
+			var offline msOfflineError
+			if errors.As(err, &offline) {
+				body["noNetwork"] = true
+			}
 			writeJSON(response, http.StatusBadRequest, body)
 			return
 		}
@@ -708,6 +712,9 @@ type lmPowerInput struct {
 	BMCUser    string `json:"bmcUser"`
 	BMCPass    string `json:"bmcPassword"`
 	Thumbprint string `json:"bmcThumbprint"`
+	// NoNetwork starts an old VM whose adapters could not be connected
+	// again anyway, without its network (rule 371, msRestoreOldVM).
+	NoNetwork bool `json:"noNetwork,omitempty"`
 }
 
 // lmPowerOn turns the old server on from this console (rule 259), the
@@ -726,11 +733,17 @@ func (a *application) lmPowerOn(ctx context.Context, console *replConsole, agent
 		return "", nil, err
 	}
 	if vm != nil {
+		// Rule 371: a plan that disconnected and renamed it gets that undone
+		// first, so the old server comes back on its network.
+		warnings, err := a.msRestoreOldVM(ctx, agent, server, vm.ID, in.NoNetwork, log)
+		if err != nil {
+			return "", nil, err
+		}
 		rec := &rbRecord{Name: vm.Name, Source: rbSource{Kind: lmSourceKind(vm), Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host}}
 		if err := (&rbWindowsOps{a: a}).StartSource(ctx, rec, log); err != nil {
 			return "", nil, fmt.Errorf("%s could not be started on %s: %v", vm.Name, server, err)
 		}
-		return "Started the VM " + vm.Name + " on " + server + ".", nil, nil
+		return strings.TrimSpace("Started the VM " + vm.Name + " on " + server + ". " + strings.Join(warnings, " ")), nil, nil
 	}
 	if strings.TrimSpace(in.BMC) != "" {
 		rf, err := newHVRedfish(in.BMC, in.BMCUser, in.BMCPass, in.Thumbprint)

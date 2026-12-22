@@ -10474,7 +10474,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             <label class="vm-check hidden" id="lmOldBox"><input type="checkbox" id="lmOld"> I verified that the original server is answering. This older agent cannot identify its role.</label>
             <div class="vm-note" id="lmStatus" role="status"></div>
             </div>
-            <div class="restore-dialog-actions"><button class="secondary-button" id="lmCheck" type="button">Check now</button><button class="secondary-button danger-button" id="lmLeave" type="button">Switch replacement back</button><button class="secondary-button" id="lmPower" type="button">Turn on original server</button><button class="primary-button danger-primary" id="lmRollback" type="button">Restore services</button></div>
+            <div class="restore-dialog-actions"><button class="secondary-button" id="lmCheck" type="button">Check now</button><button class="secondary-button danger-button" id="lmLeave" type="button">Switch replacement back</button><button class="secondary-button" id="lmPower" type="button">Turn on original server</button><button class="secondary-button hidden" id="lmPowerOffline" type="button">Start it without its network</button><button class="primary-button danger-primary" id="lmRollback" type="button">Restore services</button></div>
           </dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="fmDialog" aria-labelledby="fmTitle">
             <div class="shortcuts-head"><h2 id="fmTitle">Finish the move</h2><button class="secondary-button" id="fmClose" type="button">Close</button></div><div class="about-body">
@@ -33929,11 +33929,12 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(lm.busy||!lm.agent||!lm.job){return;}
     var who=lm,review=lm.st&&lm.st.review;
     var body={agent:lm.agent,job:lm.job,computer:lm.computer,action:action,reviewed:review||'',writes:byId('lmWrites').value,isolated:byId('lmIsolated').checked,oldConfirmed:byId('lmOld').checked};
-    if(action==='power'){body.power={bmc:byId('lmBmc').value.trim(),bmcUser:byId('lmBmcUser').value.trim(),bmcPassword:byId('lmBmcPass').value,bmcThumbprint:(byId('lmCert').checked&&lm.cert)?lm.cert.thumbprint:''};byId('lmBmcPass').value='';}
+    if(action==='power'){body.power={bmc:byId('lmBmc').value.trim(),bmcUser:byId('lmBmcUser').value.trim(),bmcPassword:byId('lmBmcPass').value,bmcThumbprint:(byId('lmCert').checked&&lm.cert)?lm.cert.thumbprint:''};if(lm.noNetwork){body.power.noNetwork=true;}byId('lmBmcPass').value='';}
     clearTimeout(lm.timer);lm.busy=true;lm.err='';lmDraw();
     request('POST','/api/repl/livetarget-rollback',body,function(err,data){
       if(who!==lm||!byId('lmDialog').open){return;}
-      lm.busy=false;lm.err=err||'';lm.st=(!err&&data&&data.state)||null;
+      // Rule 371: adapters that would not reconnect change nothing on the server, so the checks stand.
+      lm.busy=false;lm.err=err||'';lm.st=(!err&&data&&data.state)||(action==='power'&&err&&data&&data.noNetwork?who.st:null);
       if(lm.st){lm.at=new Date();}
       if(!lm.st||review&&lm.st.review!==review){
         byId('lmOld').checked=false;byId('lmIsolated').checked=false;lmForgetController();
@@ -33941,6 +33942,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       }
       if(action==='power'){
         lmForgetController();lm.cert=(err&&data&&data.certificate)||null;
+        // Rule 371: adapters a plan disconnected would not connect again; offer to start it anyway.
+        lm.offline=!!(err&&data&&data.noNetwork);lm.noNetwork=false;
         if(lm.cert){byId('lmCertBox').classList.remove('hidden');byId('lmCertText').textContent='Verify the controller certificate ('+lm.cert.thumbprint+'), check the server again and re-enter the password.';}
       }
       if(action!=='state'&&!err){lm.sent=action;rpRefresh();}
@@ -33968,6 +33971,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
     byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
     byId('lmPower').disabled=!canAct||!off||!st.powerReady||!isolated||lm.sent==='power';
+    byId('lmPowerOffline').classList.toggle('hidden',!lm.offline||!off);byId('lmPowerOffline').disabled=!canAct||!off||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
     byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
@@ -33991,6 +33995,12 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   lmConfirm('lmLeave','leave','Switch the replacement back?','The replacement restarts into its original Windows in about a minute. When its C: drive was swapped in as files, Windows Recovery first puts the original files back and keeps the moved server\u2019s files in C:\\Moved server. Verify isolation before turning on the old server.','Switch back');
   lmConfirm('lmRollback','rollback','Restore the old server’s services?','Keep the replacement isolated. The job stays paused until you resume it. Check applications and reconcile saved data first.','Restore services');
   lmConfirm('lmPower','power','Start the original server?','Keep the replacement isolated. Windows may start applications automatically.','Turn on');
+  byId('lmPowerOffline').addEventListener('click',function(){
+    var who=lm,review=lm.st&&lm.st.review;
+    cfmAsk({title:'Start the original server without its network?',text:['Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.','Keep the replacement isolated.'],names:[lm.computer],button:'Start without network',force:true},function(){
+      if(who===lm&&lm.st&&review===lm.st.review&&!byId('lmPowerOffline').disabled){lm.noNetwork=true;lmCall('power');}
+    });
+  });
   // Finish the move (rule 310): on the moved server, remove the way back
   // (the target's old Windows, the swap's recovery files and boot entry)
   // and close the job, by a person's tick or by itself after N days.
