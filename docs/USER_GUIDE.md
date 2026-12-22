@@ -1017,6 +1017,9 @@ Update the console, source agent and Windows target service before using automat
 
 1. Stop writes to the replacement. Save or export new data separately. In **Roll back the move**, opened from the job or **Roll back → Moves into a running computer**, confirm both computers and select the correct answer under **Changes since cutover**. SIMM keeps the replacement copy. It cannot copy later writes back or merge them for you.
 2. If the replacement is running the moved Windows image, choose **Switch replacement back** and wait for the restart into its own Windows. Follow the manual recovery instructions if the move swapped files into the running installation. Stop if either identity is unclear.
+
+   > **Known limit in 3.6.49:** after a cutover, the application can close by itself, and **Switch replacement back** can then do nothing. Open the application again, open **Roll back the move**, wait until **Last checked** shows a time, then press **Switch replacement back** and confirm at once. A press made during the window's 15-second check is dropped. A fix is planned for 3.6.50.
+
 3. At the server console, confirm the replacement is off or isolated from clients and the original. A failed connection alone cannot prove isolation. Verify the original machine before choosing **Turn on original server** if it is off. Use the correct physical or VM console when automatic startup is unavailable.
 4. Use **Check now** to verify which server answers. Only choose **Restore services** when the original server is confirmed and the replacement is isolated. Check the service results and reconcile any saved data before restoring client access. The job stays paused until you decide to resume it.
 
