@@ -78,7 +78,7 @@ func (a *application) vsWatchSweep(parent context.Context) {
 
 func (a *application) vsCuttingOver(plan *vsPlan) bool {
 	v := a.livecut.View()
-	return v != nil && v.Job == plan.Job && (v.Running || v.Done)
+	return v != nil && v.Job == plan.Job && (v.Running || v.tookOver())
 }
 
 // A failed range check leaves the old cursor untouched. The agent already

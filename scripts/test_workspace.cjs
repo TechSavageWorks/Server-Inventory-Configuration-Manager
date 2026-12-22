@@ -10950,6 +10950,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.volsync.plan.pairs.forEach(p=>{if(p.dest){p.state='done';p.finalOk=true;p.lastFinal=true;}});
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-ended]');return n&&n.textContent==='Drive copies stopped';},null,{timeout:15000});
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveEnded').classList.contains('hidden'),null,{timeout:15000});
+  // The hint and its button are inside their cell and the list, never cut off, in both window sizes.
+  for(const [width,height] of [[1366,768],[1024,768]]){
+   await f.page.setViewportSize({width,height});await f.page.waitForTimeout(300);
+   const seen=await f.page.evaluate(()=>{const cell=document.querySelector('#rpRows [data-rp-ended]').closest('td').getBoundingClientRect(),table=document.querySelector('#rpRows').closest('table'),box=table.parentElement;
+    return {parts:['[data-rp-ended]','[data-rp-startcopies]'].map(q=>{const n=document.querySelector('#rpRows '+q),r=n.getBoundingClientRect(),at=document.elementFromPoint(r.right-3,r.top+r.height/2);return {q,inside:r.width>0&&r.left>=cell.left-1&&r.right<=cell.right+1,shown:!!at&&(at===n||n.contains(at)),full:n.scrollWidth<=n.clientWidth+1};}),wide:table.scrollWidth-box.clientWidth};});
+   for(const p of seen.parts){assert(p.inside&&p.shown&&p.full,width+' '+JSON.stringify(seen));}
+   assert(seen.wide<=1,width+' '+JSON.stringify(seen));
+   await f.page.screenshot({path:out+'/drive-copies-stopped-'+width+'.png'});
+  }
   // A target that took over refuses, and the row keeps saying it.
   f.volsync.live=true;await f.page.locator('#rpRows [data-rp-startcopies]').click();
   await f.page.waitForFunction(()=>/The cutover of this job finished here/.test(document.body.textContent),null,{timeout:10000});assert(f.volsync.plan.pairs.some(p=>p.finalOk));
@@ -12814,6 +12823,27 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A Target Service that is too old to start drive copies is updated from the row, and a rolled back cutover never reads as finished',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'},{letter:'D',dest:'X:\\',state:'done',finalOk:true,lastFinal:true}]};
+  const info={computer:'BIRCH',capabilities:['volsync'],volSyncPlan:plan,liveCut:{agent:'ag1',job:'jobA',done:true,started:iso(9e7),finished:iso(89e6),rolledBack:iso(88e6),error:'Rolled back: the old server runs again. Cut over again runs every step from the start.',steps:[{id:'cutover',title:'Stop services',state:'done'},{id:'drives',title:'Final copy',state:'done'}]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.volsync.plan=plan;f.volsync.cutover=info.liveCut;
+  await goTool(f,'replicate');const b=p.locator('#rpRows [data-rp-startcopies]');await b.waitFor({timeout:15000});
+  assert.equal((await b.textContent()).trim(),'Update target');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await p.waitForFunction(()=>/Cutover rolled back/.test(document.body.textContent),null,{timeout:15000});
+  assert(!/Cutover finished/.test(await p.evaluate(()=>document.body.innerText)));
+  await b.click();
+  await p.waitForFunction(()=>/on BIRCH is older than this app.*Press Start target service to update it/.test(document.querySelector('#rpTargetPushStatus').textContent),null,{timeout:10000});
+  assert.equal(await p.locator('#rpTargetPushHost').inputValue(),target);
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length,0,'an old Target Service is never asked');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Job verification records the isolated test and retains its failed result',async()=>{const f=await fixture(browser);try{
