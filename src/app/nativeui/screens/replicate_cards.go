@@ -228,3 +228,11 @@ func (d *DriveCards) Event(x *ui.Ctx, e *ui.Event) bool {
 	}
 	return false
 }
+
+// KeyParts are the drives' cards.
+func (d *DriveCards) KeyParts() []ui.Rect {
+	if d.OnPick == nil {
+		return nil
+	}
+	return d.rects
+}

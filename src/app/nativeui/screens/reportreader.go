@@ -1060,3 +1060,24 @@ func (p *readerPage) rowMenu(x *ui.Ctx, it pitem, r ui.Rect, at ui.Point) {
 	items = append(items, ui.MenuItem{Text: "Copy table", Icon: "copy", Action: func() { x.Host.SetClipboardText(all) }})
 	ui.OpenMenuAt(x, at, items, 180)
 }
+
+// KeyParts are the sections and their headings.
+func (n *readerNav) KeyParts() []ui.Rect {
+	var out []ui.Rect
+	for _, row := range n.rows {
+		if row.kind == "sec" || row.kind == "sub" {
+			out = append(out, n.rowRect(row))
+		}
+	}
+	return out
+}
+
+// ShowPart scrolls the list to a section.
+func (n *readerNav) ShowPart(_ *ui.Ctx, r ui.Rect) {
+	if r.Y < n.Bounds.Y {
+		n.offset -= n.Bounds.Y - r.Y
+	} else if r.Bottom() > n.Bounds.Bottom() {
+		n.offset += r.Bottom() - n.Bounds.Bottom()
+	}
+	n.offset = math.Max(0, math.Min(math.Max(0, n.total-n.Bounds.H), n.offset))
+}

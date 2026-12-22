@@ -563,3 +563,11 @@ func (p *netPanel) Event(x *Ctx, e *Event) bool {
 	}
 	return e.Kind == MouseDown || e.Kind == MouseUp
 }
+
+// KeyParts are the target buttons.
+func (p *netPanel) KeyParts() []Rect {
+	if p.n.OnTarget == nil {
+		return nil
+	}
+	return p.tgt
+}

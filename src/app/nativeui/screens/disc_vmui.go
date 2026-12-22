@@ -1089,3 +1089,24 @@ func vmPaintSpark(x *ui.Ctx, c ui.Canvas, r ui.Rect, pts []float64, max float64)
 	}
 	c.StrokePath(lines, 1.6, x.Theme.Themed(ui.Hex("#2f6fb7"), ui.TwinText))
 }
+
+// KeyParts are the headings and rows that can be pressed.
+func (t *vmTableW) KeyParts() []ui.Rect {
+	var out []ui.Rect
+	if t.OnHead != nil {
+		px := t.Bounds.X + 1 - t.sx
+		for _, w := range t.colW {
+			w += 2 * vmTPadX
+			out = append(out, ui.Rect{X: px, Y: t.Bounds.Y, W: w, H: t.headH})
+			px += w
+		}
+	}
+	if t.OnRow != nil {
+		y := t.Bounds.Y + 1 + t.headH
+		for _, h := range t.rowH {
+			out = append(out, ui.Rect{X: t.Bounds.X, Y: y, W: t.Bounds.W, H: h})
+			y += h
+		}
+	}
+	return out
+}

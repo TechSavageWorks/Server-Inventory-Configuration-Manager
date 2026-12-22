@@ -422,3 +422,11 @@ func (r *ptRow) Event(_ *ui.Ctx, e *ui.Event) bool {
 	}
 	return false
 }
+
+// KeyParts is the row.
+func (r *ptRow) KeyParts() []ui.Rect {
+	if r.OnPick == nil {
+		return nil
+	}
+	return []ui.Rect{r.Bounds}
+}

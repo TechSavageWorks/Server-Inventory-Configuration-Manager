@@ -150,6 +150,7 @@ type UI struct {
 	copyHint       copyDragHint
 	explorerNotice *explorerCopyNotice
 
+	part int // the focused part of a KeyParter
 	// ring is the focus ring the layer being painted left for its end.
 	ring       *focusMark
 	painting   bool
@@ -541,6 +542,10 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 			return
 		}
+		if u.pressPart(e) {
+			x.Invalidate()
+			return
+		}
 		if u.focus != nil && u.bubble(u.focus, e) {
 			x.Invalidate()
 			return
@@ -728,7 +733,7 @@ func firstFocusable(root Widget) Widget {
 func focusables(root Widget) []Widget {
 	var list []Widget
 	Walk(root, func(w Widget) bool {
-		if w.Base().Focusable && !w.Base().Disabled {
+		if w.Base().Focusable && !w.Base().Disabled || len(keyParts(w)) > 0 {
 			list = append(list, w)
 		}
 		return true
@@ -748,6 +753,11 @@ func (u *UI) modalAbove(i int) bool {
 
 func (u *UI) moveFocus(forward bool) {
 	u.keepFocus()
+	defer u.showFocus()
+	if u.focus != nil && contains(u.rootOf(u.focus), u.focus) && u.movePart(forward) {
+		u.Ctx.Invalidate()
+		return
+	}
 	list := focusables(u.layerRoot())
 	for i, o := range u.overlays {
 		if !o.Flyout || u.modalAbove(i) {
@@ -783,7 +793,10 @@ func (u *UI) moveFocus(forward bool) {
 		idx--
 	}
 	u.SetFocus(list[idx])
-	u.focusIdx = idx
+	u.focusIdx, u.part = idx, 0
+	if !forward {
+		u.part = math.MaxInt32
+	}
 }
 
 // tooltipMaxW is where a long tooltip wraps, as a browser's title tooltip

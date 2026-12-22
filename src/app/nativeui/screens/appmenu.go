@@ -349,7 +349,7 @@ func (p *appMenuPop) Paint(x *ui.Ctx, c ui.Canvas) {
 	if max := p.contentH() - r.H; max > 0 {
 		th := r.H * r.H / p.contentH()
 		ty := r.Y + (r.H-th)*p.scroll/max
-		c.FillRoundRect(ui.Rect{X: r.Right() - 6, Y: ty + 2, W: 4, H: th - 4}, 2, ui.Hex("#c4ccd8"))
+		c.FillRoundRect(ui.Rect{X: r.Right() - 6, Y: ty + 2, W: 4, H: th - 4}, 2, t.ScrollThumb(false))
 	}
 }
 

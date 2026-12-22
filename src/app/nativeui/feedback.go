@@ -292,3 +292,6 @@ func (t *ConfirmTick) Event(x *Ctx, e *Event) bool {
 	}
 	return false
 }
+
+// KeyParts is the link.
+func (d *detailsLink) KeyParts() []Rect { return []Rect{d.Bounds} }

@@ -1363,3 +1363,24 @@ func (p *repLibPane) Event(x *ui.Ctx, e *ui.Event) bool {
 	}
 	return false
 }
+
+// KeyParts are the reports in the list.
+func (p *repLibPane) KeyParts() []ui.Rect {
+	var out []ui.Rect
+	for _, row := range p.rows {
+		if row.report != nil {
+			out = append(out, ui.Rect{X: p.listR.X, Y: p.listR.Y + row.y - p.offset, W: p.listR.W, H: row.h})
+		}
+	}
+	return out
+}
+
+// ShowPart scrolls the list to a report.
+func (p *repLibPane) ShowPart(_ *ui.Ctx, r ui.Rect) {
+	if r.Y < p.listR.Y {
+		p.offset -= p.listR.Y - r.Y
+	} else if r.Bottom() > p.listR.Bottom() {
+		p.offset += r.Bottom() - p.listR.Bottom()
+	}
+	p.offset = math.Max(0, math.Min(math.Max(0, p.total-p.listR.H), p.offset))
+}

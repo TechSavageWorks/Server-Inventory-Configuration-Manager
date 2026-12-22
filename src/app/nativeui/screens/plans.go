@@ -1441,3 +1441,14 @@ func (s *PlanSettings) profileKeep(id string) *profileKeep {
 	}
 	return s.profileKeeps[id]
 }
+
+// KeyParts are the tiles that hold something.
+func (s *StatTiles) KeyParts() []ui.Rect {
+	var out []ui.Rect
+	for i, r := range s.rects() {
+		if s.OnPick != nil && s.Counts[s.Tiles[i][0]] > 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}

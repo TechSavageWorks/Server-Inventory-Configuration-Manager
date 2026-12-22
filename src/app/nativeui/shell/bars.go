@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	ui "serverinventory/src/app/nativeui"
@@ -225,7 +226,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 	search.Layout(x, ui.Rect{X: rx, Y: r.Y + 6, W: 32, H: 28})
 	kids = append(kids, search)
 
-	t.Children = kids
+	t.Children = leftToRight(kids)
 }
 
 func fixesLabel(n int) string {
@@ -509,6 +510,13 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 		n.Layout(x, ui.Rect{X: right - w, Y: r.Y + 2, W: w, H: r.H - 3})
 		s.Children = append(s.Children, n)
 	}
+	leftToRight(s.Children)
+}
+
+// leftToRight orders a bar's controls as they are seen, for the Tab key.
+func leftToRight(kids []ui.Widget) []ui.Widget {
+	sort.SliceStable(kids, func(i, j int) bool { return kids[i].Base().Bounds.X < kids[j].Base().Bounds.X })
+	return kids
 }
 
 func connectedText(ok bool) string {

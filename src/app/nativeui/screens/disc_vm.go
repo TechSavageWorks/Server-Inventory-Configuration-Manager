@@ -986,3 +986,6 @@ func (s *VmPlatforms) OpenObject(ref vmRef) {
 	s.inv.openRef(ref, "", true)
 	s.relayout()
 }
+
+// KeyParts are the counts.
+func (w *vmCountsW) KeyParts() []ui.Rect { return w.rects }

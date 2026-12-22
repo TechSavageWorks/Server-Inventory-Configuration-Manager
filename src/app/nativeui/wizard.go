@@ -617,3 +617,14 @@ func (f *WizardFooter) Paint(x *Ctx, c Canvas) {
 	c.FillRect(Rect{f.Bounds.X, f.Bounds.Y, f.Bounds.W, 1}, x.Theme.Themed(Hex("#e4e8ef"), TwinFill))
 	PaintChildren(x, c, &f.Node)
 }
+
+// KeyParts are the steps that can be opened.
+func (s *Stepper) KeyParts() []Rect {
+	var out []Rect
+	for i, r := range s.rects {
+		if s.reachable(i) && s.OnPick != nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}

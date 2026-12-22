@@ -686,3 +686,11 @@ func (v *vrWin) vrDetailsLink(label, title string, body func() ui.Widget) ui.Wid
 		d.Open(v.r.ctx)
 	})
 }
+
+// KeyParts are the sections.
+func (n *vrNav) KeyParts() []ui.Rect {
+	if n.disabled || n.onPick == nil {
+		return nil
+	}
+	return n.rects
+}

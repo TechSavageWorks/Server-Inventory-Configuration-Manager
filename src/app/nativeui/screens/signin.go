@@ -189,9 +189,6 @@ func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
 	for i, l := range ls {
 		c.Text(f, ink, b.X+22, cy-ui.LineHeight(f)/2+float64(i)*ui.LineHeight(f), l)
 	}
-	if x.FocusVisible(r) {
-		c.StrokeRoundRect(b.Inset(ui.Uniform(-2)), 6, 2, t.Accent.WithAlpha(0.5))
-	}
 }
 func (r *radioOpt) Event(_ *ui.Ctx, e *ui.Event) bool {
 	if r.Disabled {
@@ -687,4 +684,12 @@ func (j *Jobs) OpenSignIn(x *ui.Ctx, server, kind string, again, choose bool, do
 		j.ctx = x
 	}
 	j.openSignInWith(server, kind, again, choose, done)
+}
+
+// KeyParts is the choice itself.
+func (r *radioOpt) KeyParts() []ui.Rect {
+	if r.Disabled || r.OnPick == nil {
+		return nil
+	}
+	return []ui.Rect{r.Bounds}
 }

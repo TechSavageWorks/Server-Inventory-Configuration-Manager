@@ -898,3 +898,11 @@ func (v *vrWin) closeout(done func(record, summary string, err error)) {
 func afterFunc(sec float64, fn func()) *time.Timer {
 	return time.AfterFunc(time.Duration(sec*float64(time.Second)), fn)
 }
+
+// KeyParts is the choice itself.
+func (c *trChoice) KeyParts() []ui.Rect {
+	if c.onClick == nil {
+		return nil
+	}
+	return []ui.Rect{c.Bounds}
+}

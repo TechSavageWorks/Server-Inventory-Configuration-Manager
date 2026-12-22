@@ -718,3 +718,28 @@ func (p *DetailsPane) TipAt(at Point) string {
 	}
 	return ""
 }
+
+// KeyParts are the tasks that can run.
+func (l *TaskList) KeyParts() []Rect {
+	if l.Off {
+		return nil
+	}
+	l.place()
+	var out []Rect
+	for _, s := range l.spots {
+		if !s.task.off() && s.task.run() != nil {
+			out = append(out, s.r)
+		}
+	}
+	return out
+}
+
+// ShowPart scrolls the column to a task.
+func (l *TaskList) ShowPart(_ *Ctx, r Rect) {
+	if r.Y < l.Bounds.Y+4 {
+		l.offset -= l.Bounds.Y + 4 - r.Y
+	} else if r.Bottom() > l.Bounds.Bottom()-4 {
+		l.offset += r.Bottom() - l.Bounds.Bottom() + 4
+	}
+	l.clamp()
+}

@@ -987,3 +987,11 @@ func (b *vrFilter) Event(x *ui.Ctx, e *ui.Event) bool {
 	}
 	return false
 }
+
+// KeyParts is the filter itself.
+func (b *vrFilter) KeyParts() []ui.Rect {
+	if b.onClick == nil {
+		return nil
+	}
+	return []ui.Rect{b.Bounds}
+}

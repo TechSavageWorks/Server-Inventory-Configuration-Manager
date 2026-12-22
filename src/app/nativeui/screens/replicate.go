@@ -1343,3 +1343,6 @@ func rpJobCount(st *RpFull) int {
 	}
 	return n
 }
+
+// KeyParts are the views.
+func (v *ViewPills) KeyParts() []ui.Rect { return v.rects }

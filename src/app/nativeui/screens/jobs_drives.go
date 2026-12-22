@@ -428,3 +428,19 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 	out = append(out, g)
 	return out
 }
+
+// KeyParts are the drives' cards.
+func (g *DriveGrid) KeyParts() []ui.Rect {
+	if g.OnPick == nil {
+		return nil
+	}
+	left, _ := g.cols()
+	y := g.Bounds.Y
+	var out []ui.Rect
+	for _, it := range g.Items {
+		h := g.cardH(it)
+		out = append(out, ui.Rect{X: g.Bounds.X, Y: y, W: left, H: h})
+		y += h + 6
+	}
+	return out
+}
