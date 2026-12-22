@@ -205,6 +205,19 @@ type acCtx struct {
 	cx       *CxNow
 	held     bool
 	now      time.Time
+	// move is the cutover Move VMs made of a VM no plan holds.
+	move *acMove
+}
+
+// acMove is what Move VMs' own cutover recorded (acMoveSlot): its last
+// round's disks, whether every one was read back, the failover cluster's
+// answer and its result lines for Details. Its Log and Roll back are the VM
+// page's Tasks.
+type acMove struct {
+	disks    int
+	verified bool
+	cluster  string
+	list     ui.Widget
 }
 
 func (j *Jobs) acContext(r JobRow) *acCtx {
@@ -354,7 +367,7 @@ func (c *acCtx) fixItem() *acItem {
 		}
 	case "warning":
 		it.state, it.text = "warn", "Finished; "+plural(check, "step")+" to check."
-		it.action = &acAction{label: "Show the steps", key: "steps|" + c.name, title: "Opens Details at the fix-up's steps", fn: func() { c.j.openACDetails(c.r) }}
+		it.action = &acAction{label: "Show the steps", key: "steps|" + c.name, title: "Opens Details at the fix-up's steps", fn: func() { c.j.openACDetailsOf(c) }}
 	default:
 		it.state = "todo"
 		label := "Fix up now"
@@ -390,6 +403,9 @@ func (c *acCtx) oldWhere() string {
 }
 
 func (c *acCtx) oldItem() *acItem {
+	if c.move != nil && !c.oldStep() {
+		return nil
+	}
 	it := &acItem{key: "oldvm", label: "Old VM retired"}
 	o, ow := c.v.OldVM, c.oldWhere()
 	onWhere, mig := "on "+ow, "MIGRATED - DO NOT POWER ON"
@@ -470,6 +486,14 @@ func (c *acCtx) haItem() *acItem {
 	if !c.cluster {
 		return nil
 	}
+	if c.move != nil {
+		it := &acItem{key: "ha", label: "Highly available", state: "ok", text: "Made a role in the failover cluster."}
+		if !strings.HasPrefix(c.move.cluster, "CLUSTER-ROLE-ADDED") {
+			it.state = "fail"
+			it.text = acFirst(strings.TrimSpace(strings.TrimPrefix(c.move.cluster, "CLUSTER-ROLE-FAILED"))) + " Add it in Failover Cluster Manager."
+		}
+		return it
+	}
 	it := &acItem{key: "ha", label: "Highly available"}
 	h := c.v.HA
 	state, where := "", ""
@@ -518,6 +542,12 @@ func (c *acCtx) copyItem() *acItem {
 	it := &acItem{key: "copy", label: "Copy verified"}
 	f := c.v.Verify
 	switch {
+	case c.move != nil && c.move.disks == 0:
+		it.state, it.text = "warn", "No read-back check of the disks is recorded for this cutover."
+	case c.move != nil && !c.move.verified:
+		it.state, it.text = "warn", "Not every disk was read back at the cutover."
+	case c.move != nil:
+		it.state, it.text = "ok", "Every disk was read back and checked at the cutover."
 	case f != nil && f.Running:
 		it.state, it.text = "run", fmt.Sprintf("Reading the copy back: %d%%.", int(math.Max(0, math.Min(100, float64(f.Percent)))))
 	case f != nil && !f.Passed:
@@ -840,6 +870,12 @@ func (j *Jobs) acPanel(r JobRow) ui.Widget {
 	if c == nil {
 		return nil
 	}
+	return j.acPanelOf(c)
+}
+
+// acPanelOf is acPanel for a context: a plan VM's, or the VM Move VMs cut
+// over by itself.
+func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 	items := c.items()
 	tone, head, _ := acHead(items, c.where(), c.rc, c.j.after.rbFor(c.name))
 	tc := acTone[tone]
@@ -914,10 +950,10 @@ func (j *Jobs) acPanel(r JobRow) ui.Widget {
 		}
 		kids = append(kids, line)
 	}
-	if rb := j.rbSlot(c.name); rb != nil {
+	if rb := j.rbSlot(c.name); rb != nil && c.move == nil {
 		kids = append(kids, ui.HBox(8, rb))
 	}
-	kids = append(kids, ui.HBox(0, ui.NewLinkButton("Details: "+strings.Join(c.detailNames(), ", "), func() { j.openACDetails(r) })))
+	kids = append(kids, ui.HBox(0, ui.NewLinkButton("Details: "+strings.Join(c.detailNames(), ", "), func() { j.openACDetailsOf(c) })))
 	return ui.VBox(6, kids...)
 }
 
@@ -966,8 +1002,10 @@ func (c *acCtx) detailNames() []string {
 	if len(c.v.Roles) > 0 || c.rc != nil {
 		names = append(names, "Role checks")
 	}
-	names = append(names, "Old VM")
-	if c.cluster {
+	if c.move == nil {
+		names = append(names, "Old VM")
+	}
+	if c.cluster && c.move == nil {
 		names = append(names, "Failover cluster")
 	}
 	names = append(names, "Copy")
@@ -1000,8 +1038,13 @@ var fixStepTone = map[string]ui.Tone{"done": ui.ToneGood, "warning": ui.ToneWarn
 // rule 330): the fix-up with its steps, the role checks' table, the old
 // VM, the failover cluster, the copy, the cutover actions and the notes.
 func (j *Jobs) openACDetails(r JobRow) {
-	c := j.acContext(r)
-	if c == nil || j.ctx == nil {
+	if c := j.acContext(r); c != nil {
+		j.openACDetailsOf(c)
+	}
+}
+
+func (j *Jobs) openACDetailsOf(c *acCtx) {
+	if j.ctx == nil {
 		return
 	}
 	var kids []ui.Widget
@@ -1098,22 +1141,11 @@ func (j *Jobs) openACDetails(r JobRow) {
 		}
 		sec("Role checks", rk...)
 	}
-	// Old VM.
-	var old []ui.Widget
-	if o := c.v.OldVM; o != nil {
-		for _, l := range o.Lines {
-			tone := ui.ToneText
-			if l.Warn {
-				tone = ui.ToneWarn
-			}
-			old = append(old, note(l.Text, tone))
-		}
+	// Old VM. Move VMs' own cutover has no plan to read it again for.
+	if c.move == nil {
+		sec("Old VM", c.oldLines(note)...)
 	}
-	ow := c.oldWhere()
-	old = append(old, ui.HBox(0, j.acButton(&acAction{label: "Check the old VM again", key: "oldcheck|" + c.name, busy: "Reading " + ow + "…", title: "Reads the old VM from " + ow + " again; changes nothing",
-		fn: func() { c.post(map[string]any{"action": "checkOldVM"}) }}, false)))
-	sec("Old VM", old...)
-	if c.cluster {
+	if c.cluster && c.move == nil {
 		var hs []ui.Widget
 		if h := c.v.HA; h != nil {
 			if h.Message != "" {
@@ -1133,7 +1165,11 @@ func (j *Jobs) openACDetails(r JobRow) {
 	if f := c.v.Verify; f != nil && f.Summary != "" {
 		cp = f.Summary
 	}
-	sec("Copy", note(cp, ui.ToneMuted))
+	copied := []ui.Widget{note(cp, ui.ToneMuted)}
+	if c.move != nil && c.move.list != nil {
+		copied = append(copied, c.move.list)
+	}
+	sec("Copy", copied...)
 	if c.cx != nil && len(c.cx.Steps) > 0 {
 		var cs []ui.Widget
 		for _, s := range c.cx.Steps {
@@ -1162,6 +1198,38 @@ func (j *Jobs) openACDetails(r JobRow) {
 	d := ui.NewDrawer("Details: "+c.name, ui.VBox(16, kids...))
 	d.Width = 520
 	d.Open(j.ctx)
+}
+
+// oldLines is Details' Old VM part: what was last read of it, and reading
+// it again.
+func (c *acCtx) oldLines(note func(string, ui.Tone) *ui.Label) []ui.Widget {
+	j := c.j
+	var old []ui.Widget
+	if o := c.v.OldVM; o != nil {
+		for _, l := range o.Lines {
+			tone := ui.ToneText
+			if l.Warn {
+				tone = ui.ToneWarn
+			}
+			old = append(old, note(l.Text, tone))
+		}
+	}
+	ow := c.oldWhere()
+	old = append(old, ui.HBox(0, j.acButton(&acAction{label: "Check the old VM again", key: "oldcheck|" + c.name, busy: "Reading " + ow + "…", title: "Reads the old VM from " + ow + " again; changes nothing",
+		fn: func() { c.post(map[string]any{"action": "checkOldVM"}) }}, false)))
+	return old
+}
+
+// oldStep says whether the fix-up reported on the old VM.
+func (c *acCtx) oldStep() bool {
+	if c.fx != nil {
+		for _, s := range c.fx.Steps {
+			if s.Step == "Old VM" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // acFix is the checklist's primary action, the row's fix button

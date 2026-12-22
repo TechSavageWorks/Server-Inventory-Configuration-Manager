@@ -15,6 +15,9 @@ type PathPick struct {
 	// Remote names the Hyper-V host whose drives are browsed (kind
 	// remote, "Browse host…"); empty asks to connect first.
 	Remote func() string
+	// Append adds the folder to the field's list instead of replacing it
+	// (separated by ;, never twice).
+	Append bool
 }
 
 var drivePath = regexp.MustCompile(`^[A-Za-z]:\\`)
@@ -43,6 +46,9 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 			}
 		}
 		current := strings.TrimSpace(field.Value)
+		if parts := strings.Split(current, ";"); o.Append {
+			current = strings.TrimSpace(parts[len(parts)-1])
+		}
 		if current == "" && drivePath.MatchString(field.Placeholder) {
 			current = field.Placeholder
 		}
@@ -73,9 +79,13 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 						note.Text, note.Hidden = err.Error(), false
 					}
 				case out.Selected && out.Path != "":
-					field.SetValue(out.Path)
+					path := out.Path
+					if o.Append {
+						path = appendPath(field.Value, path)
+					}
+					field.SetValue(path)
 					if field.OnChange != nil {
-						field.OnChange(out.Path)
+						field.OnChange(path)
 					}
 				}
 			})
@@ -86,4 +96,21 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 		b.Tooltip = "Opens the host's drives (C$, D$ ...) with your Windows account. Explorer on this computer cannot show the host's own disks any other way."
 	}
 	return b
+}
+
+// appendPath adds path to a list separated by ; unless it is there already.
+func appendPath(list, path string) string {
+	var parts []string
+	for _, p := range strings.Split(list, ";") {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, p)
+			if p == path {
+				path = ""
+			}
+		}
+	}
+	if path != "" {
+		parts = append(parts, path)
+	}
+	return strings.Join(parts, ";")
 }

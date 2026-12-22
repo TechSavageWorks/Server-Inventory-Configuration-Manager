@@ -48,6 +48,9 @@ type GuestAutoPanel struct {
 	rem    *ui.Checkbox
 	status *ui.Label
 	busy   bool
+	// stacked puts the password under the account, as the page's panel does
+	// in a VM's Move tab, and scales the text with the window.
+	stacked bool
 	// Changed runs after the panel redraws itself (the parent lays out).
 	Changed func()
 }
@@ -96,7 +99,14 @@ func (g *GuestAutoPanel) build() {
 		g.pass.OnEnter = g.use
 		grid := newEqualCols(2, 12)
 		grid.Children = []ui.Widget{formField("Guest administrator account", g.user), formField("Password", g.pass)}
-		kids = append(kids, grid)
+		if g.stacked {
+			for _, f := range grid.Children {
+				f.Base().MaxW = 520
+				kids = append(kids, f)
+			}
+		} else {
+			kids = append(kids, grid)
+		}
 		if !g.ga.RememberOn {
 			g.rem = ui.NewCheckbox("Remember sign-ins on this computer (encrypted for your Windows account; turns on the setting in Help > Settings for vCenter sign-ins too)", false, nil)
 			g.rem.Wrap = true
@@ -107,6 +117,20 @@ func (g *GuestAutoPanel) build() {
 	}
 	kids = append(kids, g.status)
 	g.Children = []ui.Widget{ui.VBox(6, kids...)}
+	if g.stacked {
+		title.Weight = ui.WeightSemibold
+		mvFz(g.Children[0])
+	}
+}
+
+// Held is the account as the panel shows it now.
+func (g *GuestAutoPanel) Held() GuestAutoState { return g.ga }
+
+// Stack makes the panel the Move tab's: one column, window-scaled text.
+func (g *GuestAutoPanel) Stack() *GuestAutoPanel {
+	g.stacked = true
+	g.build()
+	return g
 }
 
 func (g *GuestAutoPanel) clearError() {
