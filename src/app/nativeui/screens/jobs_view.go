@@ -155,6 +155,7 @@ func NewJobs(api API) *Jobs {
 		j.refresh()
 	}
 	j.view = ui.NewSegSwitch([]string{"Jobs", "Servers"}, func(i int) { j.setMode(i == 1) })
+	j.view.Tips = []string{"Every configured migration and replication job", "Every server any job uses, or that has an agent or was read in, with its connection"}
 	j.search = ui.NewTextField("Filter servers", func(s string) { j.text = strings.TrimSpace(s); j.refresh() })
 	j.search.Search, j.search.FixedW = true, 200
 	j.stateSel = ui.NewSelect(stateOptions, "", func(v string) { j.filter = v; j.refresh() })
