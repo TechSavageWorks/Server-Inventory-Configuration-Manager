@@ -591,7 +591,7 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 	host, user, password := plan.Source, plan.User, a.volsync.password
 	migMeta := a.vsHistoryMetaLocked(plan)
 	var runs []vsRun
-	for _, p := range plan.Pairs {
+	for i, p := range plan.Pairs {
 		key := strings.ToUpper(p.Letter)
 		if p.Dest == "" || !containsFold(letters, p.Letter) {
 			continue
@@ -600,6 +600,8 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 			continue
 		}
 		ctx, cancel := a.vsRegisterCopyLocked(context.Background(), key, final)
+		// However this try fails, the next one by itself is not at once.
+		plan.Pairs[i].RetryAt = time.Now().UTC().Add(vsRetryEvery)
 		runs = append(runs, vsRun{p: p, ctx: ctx, cancel: cancel})
 	}
 	if len(runs) > 0 {
@@ -634,6 +636,10 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 				a.volsync.lastErr = err.Error()
 				q.State, q.Error = "failed", err.Error()
 				q.ErrorCount++
+				vsConnectFailed(q, err, failAt)
+				if !final {
+					a.vsLog("Data drives: %s: %v. It is tried again by itself at %s.", r.p.Letter+":", err, uiClock(q.RetryAt))
+				}
 			})
 			done(r)
 			if paused {
@@ -1219,6 +1225,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if totalDur < 0 {
 		totalDur = 0
 	}
+	// A pass the network ended is tried again soon, like a failed connection.
+	var lost error
+	if outcome.State == "failed" && !final {
+		if _, err := os.Stat(source); vsNoAnswer(err) {
+			lost = err
+		}
+	}
 	var usedBytes, shadowStorageBytes int64
 	secSweepDue := false
 	paused := false
@@ -1252,6 +1265,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.Bytes += snap.Bytes
 		}
 		q.State = outcome.State
+		q.RetryAt = passEnded.Add(vsRetryEvery)
+		if q.State != "failed" {
+			q.RetryAt, q.Reconnects = time.Time{}, 0
+		} else if lost != nil {
+			vsConnectFailed(q, lost, passEnded)
+		}
 		q.Error = outcome.Error
 		if !incremental || outcome.Note != "" {
 			q.Note = outcome.Note
@@ -1449,7 +1468,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
 				}
-				if vsDue(p, plan.Every, time.Now()) || vsFirstPassDue(plan, p, time.Now()) {
+				if vsDue(p, plan.Every, time.Now()) || vsFirstPassDue(plan, p, time.Now()) || vsFailedRetryDue(plan, p, time.Now()) {
 					due = append(due, p.Letter)
 					continue
 				}
