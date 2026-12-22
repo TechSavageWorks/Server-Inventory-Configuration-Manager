@@ -862,6 +862,54 @@ func (c *replTargetConsole) FindByReceiver(address, thumbprint string) (replTarg
 	return replTargetRow{}, false
 }
 
+func volSyncPlanMatchesJob(plan *vsPlan, agentID, jobID string) bool {
+	return plan != nil && plan.Job != "" && plan.Job == jobID && (plan.Agent == "" || plan.Agent == agentID)
+}
+
+// lcPlanAsk is how long a target is asked whether it holds a job's drives.
+const lcPlanAsk = 15 * time.Second
+
+func lcHoldsDrives(name string) string {
+	return "Nothing was stopped. The drives of this server are copied to " + name + ", which makes their last copy and takes over. Open the job in Replicate servers and choose Cut over there."
+}
+
+// lcPlanWhyNot reads a target's answer for agentAloneWhyNot. No answer is not
+// the same as no drives.
+func lcPlanWhyNot(name string, info replTargetInfo, err error, agentID, jobID string) string {
+	if err != nil {
+		return "Nothing was stopped. " + name + " did not say whether it copies this server's drives (" + strings.TrimSuffix(err.Error(), ".") + "). Without its last copy, changes would be missing on the new server. Check that it is on and connected, then choose Cut over again."
+	}
+	if volSyncPlanMatchesJob(info.VolSyncPlan, agentID, jobID) {
+		return lcHoldsDrives(name)
+	}
+	return ""
+}
+
+// agentAloneWhyNot asks the targets a job can belong to, the chosen one and
+// the one that receives its copies, whether they hold its drive plan. A plan
+// seen before on any target counts without asking.
+func (c *replTargetConsole) agentAloneWhyNot(ctx context.Context, targetID, agentID, jobID, address, thumbprint string, ask func(context.Context, string) (replTargetInfo, error)) string {
+	receiver, _ := c.FindByReceiver(address, thumbprint)
+	rows := c.List()
+	for _, row := range rows {
+		if row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agentID, jobID) {
+			return lcHoldsDrives(row.Name)
+		}
+	}
+	for _, row := range rows {
+		if row.ID == "" || row.ID != targetID && row.ID != receiver.ID {
+			continue
+		}
+		askCtx, cancel := context.WithTimeout(ctx, lcPlanAsk)
+		info, err := ask(askCtx, row.ID)
+		cancel()
+		if why := lcPlanWhyNot(row.Name, info, err, agentID, jobID); why != "" {
+			return why
+		}
+	}
+	return ""
+}
+
 func (c *replTargetConsole) VolSyncPlans() []*vsPlan {
 	rows := c.List()
 	var plans []*vsPlan

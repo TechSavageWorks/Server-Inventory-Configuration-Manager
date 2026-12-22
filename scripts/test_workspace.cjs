@@ -12917,6 +12917,54 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-pass]')&&!/Drive copy failed/.test(document.querySelector('#rpRows').textContent),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A cutover that stopped after the old server was off asks at once whether it stayed off, continues with one tick, and never closes or stays silent',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,stopServices:['LanmanServer'],receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cutting-over',rounds:9,recoveryPoint:iso(9e4),disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',user:'OAK\\Administrator',every:15,updated:iso(6e4),jobUnavailable:true,shutdown:true,restart:true,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true},{letter:'D',dest:'X:\\',state:'done',finalOk:true,lastFinal:true}]};
+  const old={agent:'ag1',job:'jobA',done:true,started:iso(9e6),finished:iso(89e5),rolledBack:iso(88e5),error:'Rolled back',steps:[{id:'cutover',title:'Stop services',state:'done'}]};
+  const cut={agent:'ag1',job:'jobA',running:false,started:iso(3e5),finished:iso(6e4),error:'The cutover stopped at "Prepare the target server to start as the old server" when the application closed or this computer restarted. Done steps stay done; choose Continue the cutover to carry on from that step.',steps:[{id:'cutover',title:'Stop services',state:'done'},{id:'drives',title:'Final copy',state:'done'},{id:'shutdown',title:'Shut down the old server',state:'done',finishedAt:iso(9e4)},{id:'prepare',title:'Prepare the target server to start as the old server',state:'failed'},{id:'restart',title:'Restart',state:'pending'}]};
+  const info={computer:'BIRCH',capabilities:['volsync','start-copies'],volSyncPlan:plan,volSyncHasCreds:false,liveCut:cut};
+  const check=(id,title,status)=>({id,title,status,required:true,detail:'Not read.'});
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:false,error:'no answer',computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],readiness:{'ag1/jobA':{agent:'ag1',job:'jobA',revision:'r1',decision:'blocked',checks:[check('sync','Latest sync','stale')]}},
+   summary:{agents:1,unreachable:1,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.state.ui={schema:1,confirmStyle:'tick'};f.volsync.plan=plan;f.volsync.cutover=old;f.volsync.offUnsure=true;
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  // The page's own older reading of the target never hides the newer cutover.
+  await p.waitForFunction(()=>/Cutover stopped at/.test(document.body.innerText)&&!/Cutover rolled back/.test(document.body.innerText),null,{timeout:15000});
+  await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open&&document.querySelector('#rpCutOffRow').offsetParent);
+  assert.equal(await p.locator('#rpCutTitle').textContent(),'Continue the cutover of OAK');assert.equal(await p.locator('#rpCutover').textContent(),'Continue the cutover');
+  assert.match(await p.locator('#rpCutCarryText').textContent(),/nothing is copied or shut down again.*"Prepare the target server/);
+  for(const id of ['#rpCutoverTypedTick','#rdyCutBox','#rpCutLive','#rpcoReview','#rpFinishByHand','#rpSchedule']){assert(await p.locator(id).isHidden(),id+' does not apply any more');}
+  assert(await p.locator('#rpCutover').isDisabled());assert.match(await p.locator('#rpCutWhy').textContent(),/Tick that the old server stayed off/);
+  await p.waitForTimeout(6000);assert(await p.evaluate(()=>document.querySelector('#rpCutForm').open),'the window stays open while the old server is off');
+  await p.locator('#rpCutOffStayed').check();
+  if(await p.locator('#rpCutoverTyped').isVisible()){await p.locator('#rpCutoverTyped').fill('OAK');}
+  await p.screenshot({path:out+'/cutover-continue-old-server-off.png'});
+  await p.route('**/api/repl/job',async r=>{await new Promise(done=>setTimeout(done,2500));await r.continue();},{times:1});
+  await p.locator('#rpCutover').click();
+  await p.waitForFunction(()=>/Checking that the old server is still off/.test(document.querySelector('#rpCutStatus').textContent)&&document.querySelector('#rpCutover').disabled,null,{timeout:1500});
+  await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:10000});
+  const calls=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover');assert.equal(calls.length,1);assert.equal(calls[0].body.offStayed,true);assert.equal(calls[0].body.target,'tg1');assert.equal(calls[0].body.typed,'OAK');
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').length,0,'the choices of the stopped cutover stay');
+  assert.deepEqual(f.errors.filter(e=>!/status of 4(00|09)/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A readiness that fails while the Cut over window is open is said in it and does not close it',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:9,recoveryPoint:iso(9e4),disks:[]}};
+  const ready={agent:'ag1',job:'jobA',revision:'r1',decision:'ready',checks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[],readiness:{'ag1/jobA':ready},summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
+  f.repl.readiness['ag1/jobA']={...ready,decision:'blocked',checks:[{id:'sync',title:'Latest sync',status:'stale',required:true,detail:'Read more than five minutes ago.'}]};
+  await p.waitForFunction(()=>/Cutover is off: these required checks have not passed: latest sync/.test(document.querySelector('#rpCutWhy').textContent),null,{timeout:15000});
+  assert(await p.evaluate(()=>document.querySelector('#rpCutForm').open));assert(await p.locator('#rpCutover').isDisabled());
+  job.status.state='cutting-over';await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Job verification records the isolated test and retains its failed result',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:2,disks:[]}};

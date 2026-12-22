@@ -326,8 +326,34 @@ func (a *application) lcTargetHoldsPlan(ctx context.Context, targetID, agentID, 
 	return false
 }
 
-func volSyncPlanMatchesJob(plan *vsPlan, agentID, jobID string) bool {
-	return plan != nil && plan.Job != "" && plan.Job == jobID && (plan.Agent == "" || plan.Agent == agentID)
+// lcAgentAloneWhyNot says why the old server's agent must not cut a job over
+// by itself, or "" (rule 382). It stops the server's services and marks the
+// job cut over, but only the computer that holds the job's drive plan makes
+// the last copy of the drives and takes over.
+func (a *application) lcAgentAloneWhyNot(ctx context.Context, targetID, agentID string, spec replJobSpec) string {
+	if a.lcBoundPlan(agentID, spec.ID) != nil {
+		return lcHoldsDrives("this computer")
+	}
+	link := spec.Receiver
+	if targets := a.replTargets(); targets != nil {
+		why := targets.agentAloneWhyNot(ctx, strings.TrimSpace(targetID), agentID, spec.ID, link.Address, link.Thumbprint, func(ctx context.Context, id string) (replTargetInfo, error) {
+			client, err := targets.Client(id)
+			if err != nil {
+				return replTargetInfo{}, err
+			}
+			return client.Info(ctx)
+		})
+		if why != "" {
+			return why
+		}
+	}
+	if loc, ok := a.localTargetServiceClient(); ok && loc.thumbprint == vmNormalizeThumbprint(link.Thumbprint) {
+		ctx, cancel := context.WithTimeout(ctx, lcPlanAsk)
+		defer cancel()
+		info, err := loc.Info(ctx)
+		return lcPlanWhyNot("the Target Service on this computer", info, err, agentID, spec.ID)
+	}
+	return ""
 }
 
 func (a *application) watchRemoteLiveCutDNS(targetID, agentID, jobID string) {

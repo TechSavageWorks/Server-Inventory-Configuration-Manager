@@ -1070,6 +1070,49 @@ func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 	return plan
 }
 
+// lcOffAsk is how long an old server that was seen off is asked whether it
+// is on again. On a local network it answers at once.
+const lcOffAsk = 5 * time.Second
+
+// lcHeldCutover is the record of a job's cutover where it runs: on the
+// chosen Target Service, asked just now or as last read, or here.
+func (a *application) lcHeldCutover(ctx context.Context, targetID, job string) *lcView {
+	mine := func(info *replTargetInfo) *lcView {
+		if info == nil || info.LiveCut == nil || info.LiveCut.Job != job {
+			return nil
+		}
+		return info.LiveCut
+	}
+	if targetID = strings.TrimSpace(targetID); targetID != "" {
+		targets := a.replTargets()
+		if targets == nil {
+			return nil
+		}
+		if client, err := targets.Client(targetID); err == nil {
+			ictx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			info, ierr := client.Info(ictx)
+			cancel()
+			if ierr == nil {
+				return mine(&info)
+			}
+		}
+		for _, row := range targets.List() {
+			if row.ID == targetID {
+				return mine(row.Live.Info)
+			}
+		}
+		return nil
+	}
+	if client, ok := a.localTargetServiceClient(); ok {
+		ictx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if info, err := client.Info(ictx); err == nil && info.LiveCut != nil {
+			return mine(&info)
+		}
+	}
+	return a.livecut.View()
+}
+
 // startLiveCutover runs the whole cutover in the background. It is a
 // critical operation: closing and update install wait for it.
 func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan, rehearse, offStayed bool, verify ...string) error {
@@ -1096,7 +1139,11 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	}
 	a.lcResume(&lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan})
 	if len(lcCarried(a.livecut.View(), agent, job)) > 0 || a.lcPreparedFor(job) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		wait := 15 * time.Second
+		if lcShutdownSeen(a.livecut.View(), agent, job) {
+			wait = lcOffAsk
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
 		view, err := (&lcWindowsOps{client: client, job: job}).status(ctx)
 		cancel()
 		state := ""
