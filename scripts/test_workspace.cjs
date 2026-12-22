@@ -5152,6 +5152,8 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // Windows refuses the account: the step asks for another one right there and offers Mark as checked by hand.
   f.state.vmware.roleChecks=[{vm:'SQL01',roles:['sql'],state:'account',refusedUser:'.\\Administrator',started:started,finished:new Date().toISOString(),message:'Windows in SQL01 refused the guest administrator account .\\Administrator, so its roles were not checked. Enter an account that is an administrator in SQL01 here, then use Run the role checks.'}];
   await goPlanVms(f);await f.page.waitForSelector('#asPane [data-rc-account="SQL01"] input[type=password]');
+  // The pane and the rows redraw from separate refreshes, so wait for the row's own redraw.
+  await f.page.waitForFunction(()=>!document.querySelector('#asRows [data-rc-row="SQL01"]'),null,{timeout:5000}).catch(()=>{});
   assert(!(await f.page.locator('#asRows [data-rc-row="SQL01"]').count()),'no progress once it stopped');
   await f.page.locator('#asPane [data-ac-step="roles"] [data-rc-mark="SQL01"]').click();
   const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
