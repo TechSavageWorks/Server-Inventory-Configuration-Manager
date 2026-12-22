@@ -320,5 +320,7 @@ func (h *HvBuild) openFold(title string, body ui.Widget, width float64) {
 }
 
 func hbFoldLink(text string, fn func()) ui.Widget {
-	return ui.HBox(0, ui.NewLinkButton(text, fn), ui.Spacer())
+	b := ui.NewLinkButton(text, fn)
+	b.Fold = true
+	return ui.HBox(0, b, ui.Spacer())
 }

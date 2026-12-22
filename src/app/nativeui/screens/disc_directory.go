@@ -352,6 +352,7 @@ func NewDirectory(api API) *Directory {
 	d.addAD = ui.SecondaryButton("Read Active Directory…", "", func() { d.openAdd("ad", nil) })
 	d.addEx = ui.SecondaryButton("Read Exchange Server…", "", func() { d.openAdd("exchange", nil) })
 	d.add = ui.SecondaryButton("Sign in to Exchange Online…", "", func() { d.openAdd("online", nil) })
+	barButtons(d.add)
 	d.mode = ui.NewSegSwitch([]string{"Sources", "Directory"}, func(i int) { d.setTree(i == 1, "") })
 	bar := ui.HBox(8, d.addAD, d.addEx, d.add, ui.Spacer(), d.mode)
 	bar.Align = ui.AlignCenter
@@ -361,6 +362,7 @@ func NewDirectory(api API) *Directory {
 	d.list.OnSelect = func(k string) { d.show(k, true) }
 	d.body = ui.VBox(10)
 	d.pane = ui.NewDetailsPane(d.body, nil)
+	d.pane.UsePage(&placePane{places: func() *Places { return d.Places }, key: "dx"}, true, d.relayout)
 	d.count = ui.Text("No sources yet.", 12.5, ui.WeightSemibold, ui.ToneText)
 	d.count.FzMin = 10.5
 	d.why = formHelp("")
@@ -741,7 +743,7 @@ func (d *Directory) show(key string, byHand bool) {
 	}
 	d.body.Children = kids
 
-	var tools []ui.Widget
+	var tools []*ui.Button
 	busy := dxBusy(r)
 	if !busy {
 		label := "Read"
@@ -751,28 +753,28 @@ func (d *Directory) show(key string, byHand bool) {
 		case r.LastRead != "":
 			label = "Read again"
 		}
-		tools = append(tools, paneBtn(ui.PrimaryButton(label, func() { d.read(r) })))
+		tools = append(tools, ui.PrimaryButton(label, func() { d.read(r) }))
 	}
 	if busy && r.State != "fixing" {
-		tools = append(tools, paneBtn(ui.SecondaryButton("Stop", "", func() { d.post(map[string]any{"action": "stop", "id": r.ID}, nil) })))
+		tools = append(tools, ui.SecondaryButton("Stop", "", func() { d.post(map[string]any{"action": "stop", "id": r.ID}, nil) }))
 	}
 	if r.LastRead != "" {
 		id := r.ID
-		tools = append(tools, paneBtn(ui.SecondaryButton("Open in Directory", "", func() { d.setTree(true, id) })))
+		tools = append(tools, ui.SecondaryButton("Open in Directory", "", func() { d.setTree(true, id) }))
 	}
 	if !busy && r.Kind != "online" {
-		tools = append(tools, paneBtn(ui.SecondaryButton("Change account…", "", func() { d.openAdd(r.Kind, &r) })))
+		tools = append(tools, ui.SecondaryButton("Change account…", "", func() { d.openAdd(r.Kind, &r) }))
 	}
 	if r.Folder != "" {
 		if !busy {
-			tools = append(tools, paneBtn(ui.SecondaryButton("Write report…", "", func() { d.openReport(r) })))
+			tools = append(tools, ui.SecondaryButton("Write report…", "", func() { d.openReport(r) }))
 		}
-		tools = append(tools, paneBtn(ui.SecondaryButton("Open folder", "", func() { d.post(map[string]any{"action": "folder", "id": r.ID}, nil) })))
+		tools = append(tools, ui.SecondaryButton("Open folder", "", func() { d.post(map[string]any{"action": "folder", "id": r.ID}, nil) }))
 	}
 	if !busy {
-		tools = append(tools, paneBtn(ui.SecondaryButton("Remove from the list", "", func() { d.askRemove(r) })))
+		tools = append(tools, ui.SecondaryButton("Remove from the list", "", func() { d.askRemove(r) }))
 	}
-	d.pane.SetTools(tools...)
+	d.pane.SetTools(inlineTasks(func() *ui.Ctx { return d.ctx }, tools)...)
 }
 
 // failBox is the failed read's alert (msgLine): what happened, what to
@@ -926,7 +928,7 @@ func (d *Directory) resultBody(res *DxResult, r DxSource) []ui.Widget {
 	if len(res.Findings) == 0 {
 		head = "Findings: nothing needs attention"
 	}
-	d.findHead = ui.Text(head, 13, ui.WeightSemibold, ui.ToneText)
+	d.findHead = bodyText(head, 14, ui.WeightBold, "#1b2942")
 	kids = append(kids, d.findHead)
 	rank := map[string]int{"bad": 0, "warn": 1}
 	order := make([]int, len(res.Findings))
@@ -981,7 +983,7 @@ func (d *Directory) resultBody(res *DxResult, r DxSource) []ui.Widget {
 		kids = append(kids, line)
 	}
 	if len(res.Records) > 0 {
-		kids = append(kids, ui.Text("Changes made", 13, ui.WeightSemibold, ui.ToneText))
+		kids = append(kids, bodyText("Changes made", 14, ui.WeightBold, "#1b2942"))
 		for ri := range res.Records {
 			c := res.Records[ri]
 			undone := c.UndoneAt != "" && !strings.HasPrefix(c.UndoneAt, "0001")
@@ -1143,7 +1145,7 @@ func dxMiniTable(title string, heads []string, rows [][]ui.Widget) ui.Widget {
 	t.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
 	}
-	return ui.VBox(6, ui.Text(title, 13, ui.WeightSemibold, ui.ToneText), t)
+	return ui.VBox(6, bodyText(title, 14, ui.WeightBold, "#1b2942"), t)
 }
 
 // read is dxRead.

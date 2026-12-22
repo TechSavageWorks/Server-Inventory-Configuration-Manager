@@ -34,9 +34,17 @@ type DetailsPane struct {
 	scroll      *Scroll
 	Tasks       *TaskList
 
+	// BodyLeast is the least default height of the page look's body (the
+	// page's 255 px while it shows drive cards).
+	BodyLeast float64
+	// InDialog is a pane in a drawer, which never docks right.
+	InDialog bool
+	page     *pagePane
+
 	drag      bool
 	dragY     float64
 	dragH     float64
+	dragNow   float64
 	gripHover bool
 }
 
@@ -98,12 +106,21 @@ func (p *DetailsPane) Measure(_ *Ctx, avail Size) Size {
 	if math.IsInf(w, 1) {
 		w = 800
 	}
+	if p.paged() {
+		return Size{w, p.pageHeight()}
+	}
+	if p.Hides() {
+		return Size{w, 2 + PaneHeadH}
+	}
 	return Size{w, p.Height}
 }
 
 // ShrinkFloor is how far a short window may squeeze the pane: its head and
 // the first task or two lines stay visible (least: the head alone).
 func (p *DetailsPane) ShrinkFloor(least bool) float64 {
+	if p.Hides() {
+		return p.Measure(nil, Size{}).H
+	}
 	h := 2.0 + PaneGripH + PaneHeadH
 	if !least {
 		h += 84
@@ -115,12 +132,34 @@ func (p *DetailsPane) inner() Rect { return p.Bounds.Inset(Uniform(1)) }
 
 func (p *DetailsPane) grip() Rect {
 	in := p.inner()
+	if p.Hides() {
+		return Rect{}
+	}
+	if p.paged() {
+		if p.page.right {
+			return Rect{in.X, in.Y, pageGrip, in.H}
+		}
+		return Rect{in.X, in.Y, in.W, pageGrip}
+	}
 	return Rect{in.X, in.Y, in.W, PaneGripH}
 }
 
 func (p *DetailsPane) Layout(x *Ctx, r Rect) {
 	p.Bounds = r
+	if p.paged() {
+		p.Focusable = !p.Hides()
+		p.layoutPage(x, r)
+		return
+	}
 	in := p.inner()
+	p.scroll.Hidden = p.Hides()
+	if p.Tasks != nil {
+		p.Tasks.Off = p.Hides()
+	}
+	if p.Hides() {
+		p.head.Layout(x, Rect{in.X, in.Y, in.W, PaneHeadH})
+		return
+	}
 	p.head.Layout(x, Rect{in.X, in.Y + PaneGripH, in.W, PaneHeadH - 1})
 	wrap := Rect{in.X, in.Y + PaneGripH + PaneHeadH, in.W, math.Max(0, in.H-PaneGripH-PaneHeadH)}
 	main := wrap
@@ -132,12 +171,21 @@ func (p *DetailsPane) Layout(x *Ctx, r Rect) {
 }
 
 func (p *DetailsPane) Paint(x *Ctx, c Canvas) {
+	if p.paged() {
+		p.paintPage(x, c)
+		return
+	}
 	t := x.Theme
 	r := p.Bounds
 	c.FillRoundRect(r, 8, t.Surface)
 	c.PushClip(r)
 	PaintChildren(x, c, &p.Node)
 	in := p.inner()
+	if p.Hides() {
+		c.PopClip()
+		c.StrokeRoundRect(r, 8, 1, t.LineToken)
+		return
+	}
 	// Head's bottom line.
 	c.FillRect(Rect{in.X, in.Y + PaneGripH + PaneHeadH - 1, in.W, 1}, t.LineToken)
 	// Grip handle: 32x3, line-strong (primary while hovered or dragged).
@@ -154,6 +202,17 @@ func (p *DetailsPane) Paint(x *Ctx, c Canvas) {
 func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseMove:
+		if p.drag && p.paged() {
+			p.dragNow = p.dragH - (e.Pos.Y - p.dragY)
+			if p.page.right {
+				p.dragNow = p.dragH - (e.Pos.X - p.dragY)
+			}
+			if p.page.change != nil {
+				p.page.change()
+			}
+			x.Invalidate()
+			return true
+		}
 		if p.drag {
 			p.Height = math.Max(paneMinH, p.dragH-(e.Pos.Y-p.dragY))
 			x.Invalidate()
@@ -166,6 +225,9 @@ func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 		}
 		if over {
 			p.Cursor = CursorResizeNS
+			if p.paged() && p.page.right {
+				p.Cursor = CursorResizeEW
+			}
 		} else {
 			p.Cursor = CursorArrow
 		}
@@ -176,16 +238,41 @@ func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 		}
 	case MouseDown:
 		if e.Button == ButtonLeft && p.grip().Contains(e.Pos) {
-			p.drag, p.dragY, p.dragH = true, e.Pos.Y, p.Height
+			p.dragY, p.dragH = e.Pos.Y, p.Height
+			if p.paged() {
+				p.dragH = p.bodyH()
+				if p.page.right {
+					p.dragY, p.dragH = e.Pos.X, p.rightW()
+				}
+				p.dragNow = p.dragH
+			}
+			p.drag = true
 			x.Capture(p)
 			return true
 		}
 	case MouseUp:
 		if p.drag {
+			if p.paged() {
+				s := p.page.store.PaneState()
+				if p.page.right {
+					s.W = p.rightW()
+				} else {
+					s.H = p.bodyH()
+				}
+				p.drag = false
+				p.setState(s)
+				x.Invalidate()
+				return true
+			}
 			p.drag = false
 			if p.OnHeight != nil {
 				p.OnHeight(p.Height)
 			}
+			x.Invalidate()
+			return true
+		}
+	case KeyDown:
+		if p.paged() && x.Focused(p) && p.gripKey(e.Key) {
 			x.Invalidate()
 			return true
 		}
@@ -200,6 +287,33 @@ type Task struct {
 	Disabled bool
 	Tooltip  string
 	OnClick  func()
+	// Source is the button this task stands for, as the page's tasks click
+	// their button: its words, state and tooltip are the button's.
+	Source *Button
+}
+
+func (t *Task) label() string {
+	if t.Source != nil {
+		return t.Source.Text
+	}
+	return t.Text
+}
+
+func (t *Task) off() bool { return t.Disabled || t.Source != nil && t.Source.Disabled }
+
+func (t *Task) tip() string {
+	tip := t.Tooltip
+	if t.Source != nil {
+		tip = t.Source.Tooltip
+	}
+	return tip
+}
+
+func (t *Task) run() func() {
+	if t.Source != nil {
+		return t.Source.OnClick
+	}
+	return t.OnClick
 }
 
 // TaskGroup is a named group of tasks (.dp-task-group).
@@ -217,11 +331,32 @@ type TaskList struct {
 	Primary *Task
 	Groups  []TaskGroup
 	Danger  []*Task
+	// Page is the page's own look, for every pane but Jobs': quiet rows
+	// with an icon each and headings as written. Under puts the column
+	// under the body (Dock right); Off leaves it out (Hide details).
+	Page, Under, Off bool
 
 	offset float64
 	hover  *Task
 	press  *Task
 	spots  []taskSpot
+}
+
+// Labels are the words of every task in the column, in order.
+func (l *TaskList) Labels() []string {
+	var out []string
+	if l.Primary != nil {
+		out = append(out, l.Primary.label())
+	}
+	for _, g := range l.Groups {
+		for _, t := range g.Tasks {
+			out = append(out, t.label())
+		}
+	}
+	for _, t := range l.Danger {
+		out = append(out, t.label())
+	}
+	return out
 }
 
 type taskSpot struct {
@@ -250,6 +385,9 @@ func (l *TaskList) headFont() Font {
 // place lays the tasks out from the top (offset applied) and returns the
 // headings and the content height.
 func (l *TaskList) place() ([]taskText, float64) {
+	if l.Page {
+		return l.placePage()
+	}
 	r := l.Bounds
 	x := r.X + 1 + 12
 	w := r.W - 1 - 24
@@ -324,14 +462,25 @@ func (l *TaskList) clamp() {
 }
 
 func (l *TaskList) Paint(x *Ctx, c Canvas) {
+	if l.Off {
+		return
+	}
 	t := x.Theme
 	r := l.Bounds
-	c.FillRect(r, t.Surface2)
-	c.FillRect(Rect{r.X, r.Y, 1, r.H}, t.LineToken)
+	if l.Page {
+		l.paintPageBack(x, c)
+	} else {
+		c.FillRect(r, t.Surface2)
+		c.FillRect(Rect{r.X, r.Y, 1, r.H}, t.LineToken)
+	}
 	heads, total := l.place()
 	c.PushClip(r)
 	hf := l.headFont()
-	for _, h := range heads {
+	for i, h := range heads {
+		if l.Page {
+			l.paintPageHead(x, c, h, i == 0)
+			continue
+		}
 		if h.text == "\x00line" {
 			c.FillRect(Rect{r.X + 13, h.y, r.W - 25, 1}, t.LineToken)
 			continue
@@ -339,6 +488,10 @@ func (l *TaskList) Paint(x *Ctx, c Canvas) {
 		TextSpaced(c, hf, t.Ink2, r.X+13, h.y+(taskHdH-c.MeasureText(hf, "Ag").H)/2, strings.ToUpper(h.text), 0.44)
 	}
 	for _, s := range l.spots {
+		if l.Page {
+			l.paintPageTask(x, c, s)
+			continue
+		}
 		l.paintTask(x, c, s)
 	}
 	// The page's column scrolls (overflow:auto) and shows its scroll bar
@@ -354,7 +507,7 @@ func (l *TaskList) Paint(x *Ctx, c Canvas) {
 func (l *TaskList) paintTask(x *Ctx, c Canvas, s taskSpot) {
 	t := x.Theme
 	task, r := s.task, s.r
-	hover := l.hover == task && !task.Disabled
+	hover := l.hover == task && !task.off()
 	bg, border, ink, icon := t.Surface, t.LineStrong, t.Ink, t.Ink2
 	f := Font{Family: "Segoe UI", Size: 12, Weight: 500}
 	ix, gap := r.X+10, 4.0
@@ -369,11 +522,11 @@ func (l *TaskList) paintTask(x *Ctx, c Canvas, s taskSpot) {
 		bg = t.Surface2
 	}
 	switch {
-	case task.Disabled && s.primary:
+	case task.off() && s.primary:
 		// A disabled primary task takes the page's disabled primary button
 		// look (gray, not a faded blue that still looks clickable).
 		bg, border, ink, icon = t.Surface3, t.LineStrong, t.Ink2, t.Ink2
-	case task.Disabled:
+	case task.off():
 		ink, icon = Mix(ink, 0.45, bg), Mix(icon, 0.45, bg)
 	}
 	c.FillRoundRect(r, 6, bg)
@@ -383,10 +536,13 @@ func (l *TaskList) paintTask(x *Ctx, c Canvas, s taskSpot) {
 		DrawIcon(c, Icons[task.Icon], Rect{X: ix, Y: r.Y + 7, W: 14, H: 14}, icon, IconStroke)
 		tx += 14 + gap
 	}
-	TextCentered(c, f, ink, tx, r, TextFits(c, f, task.Text, r.Right()-9-tx))
+	TextCentered(c, f, ink, tx, r, TextFits(c, f, task.label(), r.Right()-9-tx))
 }
 
 func (l *TaskList) at(p Point) *Task {
+	if l.Off {
+		return nil
+	}
 	l.place()
 	for _, s := range l.spots {
 		if s.r.Contains(p) {
@@ -404,9 +560,9 @@ func (l *TaskList) Event(x *Ctx, e *Event) bool {
 			l.hover = h
 			x.Invalidate()
 		}
-		if h != nil && !h.Disabled {
+		if h != nil && !h.off() {
 			l.Cursor = CursorHand
-			l.Tooltip = h.Tooltip
+			l.Tooltip = h.tip()
 		} else {
 			l.Cursor = CursorArrow
 			l.Tooltip = ""
@@ -430,8 +586,8 @@ func (l *TaskList) Event(x *Ctx, e *Event) bool {
 	case MouseUp:
 		p := l.press
 		l.press = nil
-		if p != nil && p == l.at(e.Pos) && !p.Disabled && p.OnClick != nil {
-			p.OnClick()
+		if p != nil && p == l.at(e.Pos) && !p.off() && p.run() != nil {
+			p.run()()
 			return true
 		}
 	}
@@ -523,6 +679,9 @@ func (p *DetailsPane) Reveal(x *Ctx, w Widget) {
 // TipAt is the page's .dp-grip title on the grip.
 func (p *DetailsPane) TipAt(at Point) string {
 	if p.grip().Contains(at) {
+		if p.paged() && p.page.right {
+			return "Drag to make the details wider or narrower"
+		}
 		return "Drag to make the details taller or shorter"
 	}
 	return ""

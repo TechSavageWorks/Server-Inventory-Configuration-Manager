@@ -233,6 +233,15 @@ func hbTexts(w ui.Widget) string {
 			b.WriteString(x.Text + "\n")
 		case *ui.Chip:
 			b.WriteString(x.Text + "\n")
+		case *ui.MiniTable:
+			b.WriteString(strings.Join(x.Heads, "\n") + "\n")
+			for _, r := range x.Rows {
+				b.WriteString(strings.Join(r, "\n") + "\n")
+			}
+		case *ui.TaskList:
+			for _, l := range x.Labels() {
+				b.WriteString(l + "\n")
+			}
 		}
 		for _, c := range w.Base().Children {
 			walk(c)

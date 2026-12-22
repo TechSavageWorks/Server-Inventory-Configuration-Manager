@@ -54,6 +54,7 @@ type Backups struct {
 	rmmClear  *ui.Button
 	rmmStatus *ui.Label
 	pane      *ui.DetailsPane
+	tasks     *ui.TaskList
 	body      *ui.Box
 }
 
@@ -244,6 +245,7 @@ func NewBackups(api API) *Backups {
 	b.secret.Password = true
 	b.secret.OnEnter = func() { b.connect("") }
 	b.keep = ui.NewCheckbox("Keep the secret in Windows Credential Manager on this computer", true, nil)
+	quietTick(b.keep)
 	b.cert = ui.VBox(6)
 	b.cert.Hidden = true
 	b.read = ui.PrimaryButton("Read Acronis", func() { b.connect("") })
@@ -251,13 +253,13 @@ func NewBackups(api API) *Backups {
 	b.forget = ui.SecondaryButton("Forget", "", b.askForget)
 	b.status = formHelp("")
 	b.status.Wrap = true
-	field := func(label string, w ui.Widget) ui.Widget { return ui.VBox(4, dcLabel(label), w) }
+	field := cardField
 	fields := newEqualCols(3, 12)
 	fields.Top = true
 	fields.Children = []ui.Widget{field("Data center address", b.server), field("API client ID", b.clientID), field("Secret", b.secret)}
 	acts := ui.HBox(8, b.read, b.again, b.forget, grow(b.status))
 	acts.Align = ui.AlignCenter
-	acronis := hbCard(ui.Text("Acronis Cyber Protect", 13, ui.WeightSemibold, ui.ToneText),
+	acronis := hbCard(bodyText("Acronis Cyber Protect", 14, ui.WeightBold, "#1b2942"),
 		discHelp("Make an API client in the Acronis management console (Settings, API clients) with read access to protection; adding a VM to a plan also needs the right to apply plans. The secret is kept in Windows Credential Manager when ticked, otherwise only until the application closes. It is never written to a plan or log."),
 		fields, b.keep, b.cert, acts)
 
@@ -281,21 +283,25 @@ func NewBackups(api API) *Backups {
 	b.rmmNote = formHelp("")
 	b.rmmNote.Hidden = true
 	browse := PathBrowse(api, b.onUI, b.rmmPath, b.rmmNote, PathPick{Kind: "file", Filter: "csv", Title: "RMM device export"})
-	pathRow := ui.HBox(8, grow(b.rmmPath), browse)
+	b.rmmPath.FixedW = 266
+	pathRow := ui.HBox(6, b.rmmPath, browse)
 	pathRow.Align = ui.AlignCenter
 	b.rmmStatus = formHelp("")
 	b.rmmStatus.Wrap = true
 	b.rmmClear = ui.SecondaryButton("Clear devices", "", b.rmmClearAll)
 	rmmActs := ui.HBox(8, ui.SecondaryButton("Read the export", "", b.rmmImport), b.rmmClear, grow(b.rmmStatus))
 	rmmActs.Align = ui.AlignCenter
-	rmm := hbCard(ui.Text("RMM devices", 13, ui.WeightSemibold, ui.ToneText),
+	rmm := hbCard(bodyText("RMM devices", 14, ui.WeightBold, "#1b2942"),
 		discHelp("Export the device list from your RMM as CSV (name or host name, and any of IP address, MAC address, serial number, last seen). It is read on this computer and kept until you clear it."),
-		ui.VBox(4, dcLabel("Device export (CSV)"), pathRow), b.rmmNote, rmmActs)
+		cardField("Device export (CSV)", ui.HBox(0, pathRow, ui.Spacer())), b.rmmNote, rmmActs)
 
 	b.body = ui.VBox(10)
-	b.pane = ui.NewDetailsPane(b.body, nil)
+	b.tasks = &ui.TaskList{}
+	b.pane = ui.NewDetailsPane(b.body, b.tasks)
+	pagePane(b.pane, "bk", func() *Places { return b.Places }, b.relayout)
 	b.card = ui.NewToolCard("Backups and identity", b.openAbout, b.errLine, acronis,
-		ui.Text("Migrated VMs", 13, ui.WeightSemibold, ui.ToneText), b.stats, b.notes, b.list, rmm, b.pane)
+		bodyText("Migrated VMs", 14, ui.WeightBold, "#1b2942"), b.stats, b.notes, b.list, rmm, b.pane)
+	b.card.Body().LeftFrom = acronis
 	b.Children = []ui.Widget{b.card}
 	b.Grow = 1
 	return b
@@ -553,14 +559,14 @@ func (b *Backups) columns() []*ui.ListColumn {
 		w := paintChipAt(x, c, bkChip(id.Check.Status), cell.X, cell)
 		ui.TextCentered(c, f, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, f, bkRecords(len(id.Entries)), math.Max(0, cell.W-w-6)))
 	}
-	fix := &ui.ListColumn{Key: "fix", Title: "Fix", NoSort: true, Text: func(string) string { return "" }}
+	fix := &ui.ListColumn{Key: "fix", Title: "Fix", Width: 190, NoSort: true, Text: func(string) string { return "" }}
 	fix.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k).cov
 		if r == nil || len(r.Fixes) == 0 || (b.st != nil && b.st.Fixing) {
 			delete(b.fixAt, k)
 			return
 		}
-		b.fixAt[k] = paintFix(x, c, "Add to "+r.Fixes[0].PlanName+"…", cell.X, cell)
+		b.fixAt[k] = paintRowButton(x, c, "Add to "+r.Fixes[0].PlanName+"…", false, cell.X, cell)
 	}
 	fix.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		at, ok := b.fixAt[k]
@@ -650,7 +656,7 @@ func (b *Backups) render() {
 	}
 	switch {
 	case s.Counts["vms"] == 0:
-		notes = append(notes, ui.VBox(2, ui.Text("No migrated VMs yet", 13, ui.WeightSemibold, ui.ToneText), discHelp("Each VM you cut over from this computer shows up here with its backups.")))
+		notes = append(notes, ui.VBox(2, bodyText("No migrated VMs yet", 14, ui.WeightBold, "#1b2942"), discHelp("Each VM you cut over from this computer shows up here with its backups.")))
 	case b.when(s.ReadAt) == "":
 		notes = append(notes, discHelp("Read Acronis to see which plans cover each migrated VM."))
 	}
@@ -698,7 +704,7 @@ func (b *Backups) pick(key string, byHand bool) {
 	x, ok := b.byKey[key]
 	if !ok {
 		b.pane.SetHead("Nothing selected", "")
-		b.pane.SetTools()
+		paneTasks(b.tasks, nil, nil)
 		b.body.Children = []ui.Widget{discHelp("Pick a VM in the list to see its backups and records here.")}
 		b.relayout()
 		return
@@ -709,7 +715,7 @@ func (b *Backups) pick(key string, byHand bool) {
 		chips = append(chips, bkChip(x.cov.Check.Status))
 	}
 	b.pane.SetHead(vm.shown(), "", chips...)
-	var tools []ui.Widget
+	var tools []*ui.Button
 	if r := x.cov; r != nil {
 		for _, fx := range r.Fixes {
 			fx, key := fx, r.VM.Key
@@ -718,7 +724,7 @@ func (b *Backups) pick(key string, byHand bool) {
 			tools = append(tools, btn)
 		}
 	}
-	b.pane.SetTools(tools...)
+	paneTasks(b.tasks, tools, nil)
 	var main []ui.Widget
 	if r := x.cov; r != nil {
 		main = append(main, b.checkBox(r.Check), b.coverTable(r))
@@ -740,18 +746,17 @@ func (b *Backups) pick(key string, byHand bool) {
 		}
 	}
 	if id := x.id; id != nil {
-		main = append(main, ui.Text("Records of this VM", 13, ui.WeightSemibold, ui.ToneText))
+		main = append(main, bodyText("Records of this VM", 14, ui.WeightBold, "#23334b"))
 		if len(id.Entries) > 0 {
-			widths := []float64{130, 0, 110, 170, 170, 150}
-			rows := []ui.Widget{bkTableRow(widths, true, "Where", "Name there", "Kind", "Matched by", "Record", "Last seen")}
+			var rows [][]string
 			for _, e := range id.Entries {
 				role := map[string]string{"old": "Old (before the cutover)", "new": "New (after the cutover)"}[e.Role]
 				if role == "" {
 					role = "Not sure"
 				}
-				rows = append(rows, bkTableRow(widths, false, e.Source, e.Name, e.Kind, e.By, role, b.when(e.Seen)))
+				rows = append(rows, []string{e.Source, e.Name, e.Kind, e.By, role, b.when(e.Seen)})
 			}
-			main = append(main, ui.VBox(0, rows...))
+			main = append(main, paneTable([]string{"Where", "Name there", "Kind", "Matched by", "Record", "Last seen"}, rows, nil))
 		} else {
 			main = append(main, discHelp("No Acronis record or RMM device matches this VM yet."))
 		}
@@ -773,21 +778,18 @@ func (b *Backups) pick(key string, byHand bool) {
 	for _, ip := range vm.IPs {
 		ips = append(ips, IPMaskText(ip))
 	}
-	facts := kvGrid([][2]string{{"VM name", name}, {"Cut over", b.when(vm.CutoverAt)}, {"Guest host name", orNot(vm.Hostname)}, {"IP addresses", orNot(strings.Join(ips, ", "))},
+	facts := discFacts([][2]string{{"VM name", name}, {"Cut over", b.when(vm.CutoverAt)}, {"Guest host name", orNot(vm.Hostname)}, {"IP addresses", orNot(strings.Join(ips, ", "))},
 		{"MAC addresses", orNot(strings.Join(vm.MACs, ", "))}, {"BIOS serial", orNot(vm.BIOSSerial)}, {"BIOS UUID", vm.BIOSUUID}})
-	split := newEqualCols(2, 16)
-	split.Top = true
-	split.Children = []ui.Widget{ui.VBox(8, main...), facts}
-	b.body.Children = []ui.Widget{split}
+	b.body.Children = []ui.Widget{dpSplit(ui.VBox(8, main...), facts)}
 	b.relayout()
 }
 
 // checkBox is bkCheckBox: the check's result, expected and actual, with
 // the evidence in a drawer (rule 330).
 func (b *Backups) checkBox(c BkCheck) ui.Widget {
-	head := ui.HBox(8, bkChip(c.Status), ui.Text(c.Title, 12.5, ui.WeightSemibold, ui.ToneText))
+	head := ui.HBox(8, bkChip(c.Status), bodyText(c.Title, 14, ui.WeightBold, "#1b2333"))
 	head.Align = ui.AlignCenter
-	kids := []ui.Widget{head, kvGrid([][2]string{{"Expected", c.Expected}, {"Actual", c.Actual}})}
+	kids := []ui.Widget{head, bkFacts([][2]string{{"Expected", c.Expected}, {"Actual", c.Actual}})}
 	if len(c.Evidence) > 0 {
 		ev := strings.Join(c.Evidence, "\n")
 		title := c.Title
@@ -801,23 +803,18 @@ func (b *Backups) checkBox(c BkCheck) ui.Widget {
 			}
 		}))
 	}
-	box := ui.VBox(6, kids...)
-	box.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-	}
-	return box
+	return ui.VBox(1, kids...)
 }
 
 // coverTable is the pane's Side / Record / Plan / Enabled / Last success.
 func (b *Backups) coverTable(r *BkCoverage) ui.Widget {
-	widths := []float64{190, 0, 170, 110, 170}
-	rows := []ui.Widget{bkTableRow(widths, true, "Side", "Record in Acronis", "Plan", "Enabled", "Last success")}
+	var rows [][]string
 	for _, side := range []struct {
 		name string
 		list []BkCover
 	}{{"Before (old VM or agent)", r.SourceCover}, {"Now (Hyper-V VM or agent)", r.NewCover}} {
 		if len(side.list) == 0 {
-			rows = append(rows, bkTableRow([]float64{190, 0}, false, side.name, "No plan"))
+			rows = append(rows, []string{side.name, "No plan"})
 			continue
 		}
 		for _, c := range side.list {
@@ -833,29 +830,10 @@ func (b *Backups) coverTable(r *BkCoverage) ui.Widget {
 			if last == "" {
 				last = "Never"
 			}
-			rows = append(rows, bkTableRow(widths, false, side.name, c.ResourceName+" ("+c.Via+")", plan, en, last))
+			rows = append(rows, []string{side.name, c.ResourceName + " (" + c.Via + ")", plan, en, last})
 		}
 	}
-	return ui.VBox(0, rows...)
-}
-
-// bkTableRow is one row of the pane's small tables; width 0 grows.
-func bkTableRow(widths []float64, head bool, cells ...string) ui.Widget {
-	var kids []ui.Widget
-	for i, t := range cells {
-		w := 0.0
-		if i < len(widths) {
-			w = widths[i]
-		}
-		weight := ui.WeightNormal
-		if head {
-			weight = ui.WeightSemibold
-		}
-		l := ui.Text(t, 12, weight, ui.ToneText)
-		l.Wrap = true
-		kids = append(kids, hbCell(l, w))
-	}
-	return cpRow(kids...)
+	return paneTable([]string{"Side", "Record in Acronis", "Plan", "Enabled", "Last success"}, rows, nil)
 }
 
 func (b *Backups) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }

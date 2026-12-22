@@ -129,6 +129,7 @@ func TestReplicateJobsView(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-jobs")
+	renderDocks(t, u, r.pane, r.list, ui.Size{W: 1366, H: 768}, "replicate-jobs")
 
 	// Sync now posts the job action.
 	var sync *ui.Task

@@ -123,7 +123,7 @@ func (g *GuestFix) buildCheck() *ui.Box {
 	row := func(kids ...ui.Widget) ui.Widget { return mgRow2(kids...) }
 	// .migrate-card with its title wrapping in a narrow column.
 	mgCard := func(title string, kids ...ui.Widget) ui.Widget {
-		h := ui.Text(title, 13, ui.WeightSemibold, ui.ToneText)
+		h := bodyText(title, 14, ui.WeightBold, "#1b2942")
 		h.Wrap = true
 		b := ui.VBox(8, append([]ui.Widget{h}, kids...)...)
 		b.StyleFn = func(x *ui.Ctx) ui.Style {

@@ -102,7 +102,7 @@ func (h *HvBuild) renderNetworking() *ui.Box {
 		h.renderSoon()
 	}), ui.Spacer()))
 	box.Children = append(box.Children, formHelpWrap("For a VM on a tagged network, set its VLAN in Hyper-V Manager under the VM settings, Network Adapter. Allow that VLAN on the physical switch ports used by every host that will run the VM."))
-	box.Children = append(box.Children, ui.Text("Host adapters for cluster and live migration traffic", 13, ui.WeightSemibold, ui.ToneText),
+	box.Children = append(box.Children, bodyText("Host adapters for cluster and live migration traffic", 14, ui.WeightBold, "#1b2942"),
 		formHelpWrap("Add an adapter if you have a separate network for live migration or cluster traffic. Live migration moves a running VM between hosts. Give each server its own address on that network and enter the VLAN only when it is tagged."))
 	nics := hbMaps(plan, "hostNics")
 	for index, nic := range nics {
@@ -133,7 +133,7 @@ func (h *HvBuild) renderNetworking() *ui.Box {
 		h.renderSoon()
 	}), ui.Spacer()))
 	if nets := hbMaps(plan, "networks"); len(nets) > 0 {
-		box.Children = append(box.Children, ui.Text("VM networks", 13, ui.WeightSemibold, ui.ToneText),
+		box.Children = append(box.Children, bodyText("VM networks", 14, ui.WeightBold, "#1b2942"),
 			formHelpWrap("Each VMware port group becomes a switch and VLAN for the VMs that move. Use for Move VMs writes this into the migration plan's network map."))
 		head := newEqualCols(5, 10)
 		head.Children = []ui.Widget{dcLabel("Port group"), dcLabel("VMware VLAN"), dcLabel("VMs"), dcLabel("Hyper-V switch"), dcLabel("VLAN")}

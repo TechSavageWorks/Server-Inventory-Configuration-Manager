@@ -190,7 +190,7 @@ func NewConvert(api API) *Convert {
 	sec3 := ui.VBox(8, cvFieldLabel("Save the converted disk as"), tRow, c.verify,
 		formHelp("An existing file is never replaced. Converting again to the same file after the source changed rewrites only the parts that changed, and a stopped conversion continues where it stopped."))
 
-	c.runTitle = ui.Text("Converting", 13, ui.WeightSemibold, ui.ToneText)
+	c.runTitle = bodyText("Converting", 14, ui.WeightBold, "#1b2942")
 	c.runMsg = formHelp("")
 	c.runMsg.Wrap = true
 	c.runAge = ui.Text("00:00:00", 12.5, ui.WeightSemibold, ui.ToneMuted)

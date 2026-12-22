@@ -77,6 +77,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	}
 	newB := ui.PrimaryButton("New job…", func() { f.OpenWizard(nil, nil) })
 	refreshB := ui.SecondaryButton("Refresh", "", func() { go f.load() })
+	barButtons(newB, refreshB)
 	bar := ui.HBox(8, newB, refreshB, ui.Spacer())
 	bar.Align = ui.AlignCenter
 	f.errLine = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
@@ -97,7 +98,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.body = ui.VBox(8)
 	f.tasks = &ui.TaskList{Head: "Tasks"}
 	f.pane = ui.NewDetailsPane(f.body, f.tasks)
-	f.pane.SansTitle()
+	pagePane(f.pane, "ff", func() *Places { return f.Places }, f.relayout)
 	card := ui.NewToolCard("Replicate folders", f.openAbout, f.tiles, bar, f.errLine, f.empty, f.list, f.pane)
 	card.Grow = 1
 	top := ui.HBox(0, f.switcher, ui.Spacer())
@@ -344,7 +345,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 			delete(f.fixAt, k)
 			return
 		}
-		f.fixAt[k] = paintFix(x, c, label, cell.X, cell)
+		f.fixAt[k] = paintRowButton(x, c, label, false, cell.X, cell)
 	}
 	fix.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		b, ok := f.fixAt[k]
@@ -448,13 +449,13 @@ func (f *ReplicateFolders) showPane() {
 	if j.FailoverError != "" && (j.State == "failoverfailed" || j.State == "undofailed") {
 		main = append(main, f.errLine2(j.FailoverError))
 	}
-	main = append(main, ui.Text("Folders", 13, ui.WeightSemibold, ui.ToneText), f.itemsTable(j))
+	main = append(main, bodyText("Folders", 14, ui.WeightBold, "#1b2942"), f.itemsTable(j))
 	if ck := j.Check; ck != nil {
 		title := "Check"
 		if t := FmtWhen(ck.At, f.Now(), false, false); t != "" {
 			title += " (" + t + ")"
 		}
-		main = append(main, ui.Text(title, 13, ui.WeightSemibold, ui.ToneText))
+		main = append(main, bodyText(title, 14, ui.WeightBold, "#1b2942"))
 		if ck.Error != "" {
 			main = append(main, f.errLine2(ck.Error))
 		}
@@ -492,7 +493,7 @@ func (f *ReplicateFolders) showPane() {
 		if j.StepsKind == "undo" {
 			title = "Undo steps"
 		}
-		main = append(main, ui.Text(title, 13, ui.WeightSemibold, ui.ToneText))
+		main = append(main, bodyText(title, 14, ui.WeightBold, "#1b2942"))
 		for i, s := range j.Steps {
 			line := ui.HBox(8, ui.Text(fmt.Sprintf("%d.", i+1), 12, ui.WeightNormal, ui.ToneMuted), ffChipOf(ffStepState, s.State), ui.Text(s.Title, 12.5, ui.WeightNormal, ui.ToneText))
 			line.Align = ui.AlignCenter
@@ -502,9 +503,7 @@ func (f *ReplicateFolders) showPane() {
 			}
 		}
 	}
-	split := ui.HBox(16, grow(ui.VBox(8, main...)), f.facts(j))
-	split.Align = ui.AlignStart
-	f.body.Children = []ui.Widget{split}
+	f.body.Children = []ui.Widget{dpSplit(ui.VBox(8, main...), f.facts(j))}
 	f.tasks.Primary, f.tasks.Groups, f.tasks.Danger = nil, nil, nil
 	if act, label := ffFixAct(j); act != "" && !ffBusy(j) {
 		a := act
@@ -551,60 +550,39 @@ func (f *ReplicateFolders) errLine2(text string) ui.Widget {
 // itemsTable is the pane's Folders table.
 func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 	items := j.Items
-	cols := []ui.Column{{Title: "Folder", Flex: 2}, {Title: "Goes to", Flex: 2}, {Title: "Shared as", Flex: 1}, {Title: "State", Flex: 1.4}, {Title: "Files", Flex: 0.7, Right: true}, {Title: "Size", Flex: 0.7, Right: true}, {Title: "Last copy", Flex: 1.4}}
-	t := ui.NewTable(cols, func() int { return len(items) }, func(r, c int) string {
-		i := items[r]
-		switch c {
-		case 0:
-			if i.Share != "" {
-				return i.Path + " (share " + i.Share + ")"
-			}
-			return i.Path
-		case 1:
-			return i.DestPath
-		case 2:
-			if i.DestName == "" {
-				return "Not shared"
-			}
-			return i.DestName
-		case 3:
-			s := ""
-			switch {
-			case i.Status != "":
-				s = i.Status
-				if i.Percent > 0 && i.Status != "done" {
-					s += fmt.Sprintf(" %d%%", int(math.Round(i.Percent)))
-				}
-			case i.Synced:
-				s = "Copied"
-			default:
-				s = "Not copied yet"
-			}
-			if i.FailedFiles > 0 {
-				s += fmt.Sprintf(" %d not copied", int(i.FailedFiles))
-			}
-			return s
-		case 4:
-			if i.Files > 0 {
-				return formatCount(int(i.Files))
-			}
-		case 5:
-			if i.Bytes > 0 {
-				return formatBytesShort(i.Bytes)
-			}
-		case 6:
-			return FmtWhen(i.LastSync, f.Now(), false, false)
+	var rows [][]string
+	for _, i := range items {
+		folder := i.Path
+		if i.Share != "" {
+			folder += " (share " + i.Share + ")"
 		}
-		return ""
-	})
-	t.RowH, t.Grow = 30, 0
-	t.CellTone = func(r, c int) ui.Tone {
-		if c == 3 && items[r].FailedFiles > 0 {
-			return ui.ToneWarn
+		as := i.DestName
+		if as == "" {
+			as = "Not shared"
 		}
-		return ui.ToneText
+		st := "Not copied yet"
+		switch {
+		case i.Status != "":
+			st = i.Status
+			if i.Percent > 0 && i.Status != "done" {
+				st += fmt.Sprintf(" %d%%", int(math.Round(i.Percent)))
+			}
+		case i.Synced:
+			st = "Copied"
+		}
+		if i.FailedFiles > 0 {
+			st += fmt.Sprintf(" %d not copied", int(i.FailedFiles))
+		}
+		files, size := "", ""
+		if i.Files > 0 {
+			files = formatCount(int(i.Files))
+		}
+		if i.Bytes > 0 {
+			size = formatBytesShort(i.Bytes)
+		}
+		rows = append(rows, []string{folder, i.DestPath, as, st, files, size, FmtWhen(i.LastSync, f.Now(), false, false)})
 	}
-	return t
+	return paneTable([]string{"Folder", "Goes to", "Shared as", "State", "Files", "Size", "Last copy"}, rows, nil)
 }
 
 // facts is dpFacts for the job.
@@ -641,21 +619,7 @@ func (f *ReplicateFolders) facts(j FfJob) ui.Widget {
 	}
 	pairs := [][2]string{{"Old server", j.Source}, {"New server", tgt}, {"Old server account", sa}, {"New server account", ta}, {"Copies", copies}, {"Fail over", fo}, {"Size", size},
 		{"Failed over", FmtWhen(j.FailedOverAt, f.Now(), false, false)}, {"Created", FmtWhen(j.CreatedAt, f.Now(), false, false)}}
-	var rows []ui.Widget
-	for _, p := range pairs {
-		if strings.TrimSpace(p[1]) == "" {
-			continue
-		}
-		k, v := ui.Text(p[0], 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(p[1], 12, ui.WeightNormal, ui.ToneText)
-		v.Wrap = true
-		k.Base().FixedW, v.Base().Grow = 130, 1
-		r := ui.HBox(8, k, v)
-		r.Align = ui.AlignStart
-		rows = append(rows, r)
-	}
-	box := ui.VBox(6, rows...)
-	box.FixedW = 320
-	return box
+	return discFacts(pairs)
 }
 
 // postAct is ffPost: the answer's jobs replace the list at once.

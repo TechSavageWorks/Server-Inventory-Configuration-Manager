@@ -121,6 +121,7 @@ func TestDiscoveredSystems(t *testing.T) {
 		t.Fatalf("pane %q %d", h.list.Selected, len(h.body.Children))
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-discovered-systems")
+	renderDocks(t, u, h.pane, h.list, ui.Size{W: 1366, H: 768}, "discovery-discovered-systems")
 	// At 1024x768 the columns scroll sideways, as the page's table does,
 	// and every header keeps its sort arrow inside its own column.
 	u.Resize(ui.Size{W: 1024, H: 768})

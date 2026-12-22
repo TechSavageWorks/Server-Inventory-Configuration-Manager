@@ -84,6 +84,7 @@ func (app *application) openNativeWindow(address string) bool {
 	dcs.Relayout = relayout
 	sql := screens.NewSqlMove(client)
 	sql.Relayout = relayout
+	sql.Places = jobs.Places
 	rst := screens.NewRestore(client)
 	rst.Relayout = relayout
 	reports := screens.NewReportsArea(client, jobs.Places)
@@ -138,6 +139,8 @@ func (app *application) openNativeWindow(address string) bool {
 	bk.Places = jobs.Places
 	disc := screens.NewDiscovery(client, jobs.Places)
 	disc.SetPost(nil, relayout)
+	rb.SourceConsole = disc.Vm.SourceConsole
+	rb.InInventory = func(name string) bool { _, ok := disc.Vm.InventoryVM(name); return ok }
 	// Move VMs: Virtualization Platforms' inventory with a Move tab on every
 	// VM and the source picker (screens/disc_vmmove*.go).
 	mv := screens.NewMoveVMs(client)
@@ -162,6 +165,11 @@ func (app *application) openNativeWindow(address string) bool {
 		jobs.OpenFor("", "", key)
 	}
 	sql.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	rb.OpenJobs = func(key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
 		jobs.OpenFor("", "", key)

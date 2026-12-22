@@ -65,52 +65,13 @@ func discPost(api API, path string, body, out any) error {
 	return api.Post(ctx, path, body, out)
 }
 
-// discTable is the page's small vm-table inside a details pane: a heading
-// (h4.vm-subhead), uppercase column titles and one line per row; mono
-// marks the columns drawn in the monospace face.
+// discTable is the page's small vm-table inside a details pane under a
+// heading (h4.vm-subhead); mono marks the columns in the monospace face.
 func discTable(title string, heads []string, rows [][]string, mono map[int]bool) ui.Widget {
 	if len(rows) == 0 {
 		return nil
 	}
-	cell := func(kid ui.Widget) *ui.Box {
-		b := ui.HBox(0, kid)
-		b.Align, b.Grow = ui.AlignCenter, 1
-		b.Base().Shrink = true
-		return b
-	}
-	var hs []ui.Widget
-	for _, h := range heads {
-		hs = append(hs, cell(ui.Text(strings.ToUpper(h), 11, ui.WeightSemibold, ui.ToneMuted)))
-	}
-	lines := []ui.Widget{ui.HBox(10, hs...)}
-	for _, r := range rows {
-		var cs []ui.Widget
-		for i, v := range r {
-			l := ui.Text(v, 12.5, ui.WeightNormal, ui.ToneText)
-			l.Mono, l.Shrink = mono[i], true
-			cs = append(cs, cell(l))
-		}
-		lines = append(lines, ui.HBox(10, cs...))
-	}
-	t := ui.VBox(7, lines...)
-	t.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-	}
-	return ui.VBox(6, ui.Text(title, 13, ui.WeightSemibold, ui.ToneText), t)
-}
-
-// discFacts is vmKv: the facts that have a value, two to a row.
-func discFacts(pairs [][2]string) ui.Widget {
-	var keep [][2]string
-	for _, p := range pairs {
-		if strings.TrimSpace(p[1]) != "" {
-			keep = append(keep, p)
-		}
-	}
-	if len(keep) == 0 {
-		return nil
-	}
-	return kvGrid(keep)
+	return ui.VBox(6, bodyText(title, 13, ui.WeightSemibold, "#23334b"), paneTable(heads, rows, mono))
 }
 
 // discHelp is the page's .migrate-help line.

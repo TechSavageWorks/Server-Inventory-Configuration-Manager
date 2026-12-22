@@ -78,6 +78,7 @@ func TestBackups(t *testing.T) {
 		t.Fatal("hints")
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1000}, "backups")
+	renderDocks(t, u, b.pane, b.list, ui.Size{W: 1366, H: 1000}, "backups")
 	// SQL01 has its records and the first backup check.
 	b.pick("k2", true)
 	txt = hbTexts(b.body)

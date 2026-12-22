@@ -116,6 +116,7 @@ func TestReplicateFoldersList(t *testing.T) {
 		t.Fatalf("danger %+v", f.tasks.Danger)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-list")
+	renderDocks(t, u, f.pane, f.list, ui.Size{W: 1366, H: 768}, "folders-list")
 	f.tiles.OnPick("busy")
 	u.Layout()
 	if len(f.keys) != 1 || f.keys[0] != "j2" {

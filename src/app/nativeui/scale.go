@@ -45,3 +45,25 @@ func (x *Ctx) ViewW() float64 {
 	}
 	return x.UI.size.W
 }
+
+// ScaleText makes the text under w follow the window's scale, as the page's
+// max(10.5px, calc(Npx*var(--fz))) does everywhere outside Jobs. A label
+// that keeps its size there has a negative FzMin.
+func ScaleText(w Widget) {
+	if w == nil {
+		return
+	}
+	switch v := w.(type) {
+	case *Label:
+		if v.FzMin == 0 {
+			v.FzMin = 10.5
+		}
+	case *Checkbox:
+		if v.FzMin == 0 {
+			v.FzMin = 10.5
+		}
+	}
+	for _, c := range w.Base().Children {
+		ScaleText(c)
+	}
+}

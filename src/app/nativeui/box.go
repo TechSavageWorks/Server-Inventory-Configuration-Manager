@@ -82,6 +82,11 @@ type Box struct {
 	StyleFn func(x *Ctx) Style
 	// OnClick makes the whole box a click target.
 	OnClick func()
+	// LeftFrom is the first child beside a details pane docked right; nil
+	// means the first that grows (the list). Those before it stay above.
+	LeftFrom Widget
+	// beside marks one of the two columns made for a pane docked right.
+	beside bool
 }
 
 // HBox and VBox make rows and columns.
@@ -252,6 +257,13 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	kids := b.visible()
 	if len(kids) == 0 {
 		return
+	}
+	if p := b.paneOf(); p != nil && b.Axis == AxisColumn && !b.beside {
+		p.page.room = Size{in.W, r.H}
+		if p.dockedRight(x) {
+			b.layoutBeside(x, in, p)
+			return
+		}
 	}
 	if b.Wrap && b.Axis == AxisRow {
 		b.layoutWrap(x, in, kids)

@@ -852,7 +852,7 @@ func (r *Restore) buildBundle(sc *RsScan) ui.Widget {
 	}
 	st := ui.Text(stateText, 12.5, ui.WeightNormal, tone)
 	st.Wrap = true
-	head := ui.HBox(10, ui.Text("Migration bundle", 13, ui.WeightSemibold, ui.ToneText), grow(st))
+	head := ui.HBox(10, bodyText("Migration bundle", 14, ui.WeightBold, "#1b2942"), grow(st))
 	head.Align = ui.AlignCenter
 	kids := []ui.Widget{head}
 	if !ok {
@@ -1696,7 +1696,7 @@ func (r *Restore) openAbout() {
 }
 
 // AboutScreen is the app menu's About this screen.
-func (r *Restore) AboutScreen() { r.openAbout() }
+func (r *Restore) AboutScreen() bool { r.openAbout(); return true }
 
 func (r *Restore) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 

@@ -386,6 +386,8 @@ func (k *KpiStrip) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // HistoryView is the screen.
 type HistoryView struct {
+	// Places remembers the details pane's size, dock and Hide details.
+	Places *Places
 	ui.Node
 	api  API
 	Post func(func())
@@ -463,6 +465,7 @@ func NewHistory(api API) *HistoryView {
 	h.list.OnSelect = func(id string) { h.pick(id) }
 	h.body = ui.VBox(10)
 	h.pane = ui.NewDetailsPane(h.body, nil)
+	pagePane(h.pane, "mh", func() *Places { return h.Places }, h.relayout)
 	h.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
 	root := ui.VBox(8, h.kpis, bar, h.exportStatus, h.errLine, h.list, h.pane, h.count)
 	h.Children = []ui.Widget{root}
@@ -859,8 +862,9 @@ func (h *HistoryView) Layout(x *ui.Ctx, r ui.Rect) {
 func (h *HistoryView) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &h.Node) }
 
 // OpenHistory opens History as a pane drawer (sdPaneDrawer) and reads it.
-func OpenHistory(x *ui.Ctx, api API, post func(func())) *HistoryView {
+func OpenHistory(x *ui.Ctx, api API, post func(func()), places *Places) *HistoryView {
 	h := NewHistory(api)
+	h.Places = places
 	h.Post = post
 	d := ui.NewDrawer("History", h)
 	d.Kind, d.Fill = ui.DrawerPane, true

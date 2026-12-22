@@ -350,7 +350,7 @@ func (wz *ffWizard) render() {
 }
 
 func (wz *ffWizard) heading(t string) ui.Widget {
-	return ui.Text(t, 13, ui.WeightSemibold, ui.ToneText)
+	return bodyText(t, 14, ui.WeightBold, "#1b2942")
 }
 
 // servers is ffWzServers.

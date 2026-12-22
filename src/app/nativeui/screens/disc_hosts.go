@@ -218,6 +218,7 @@ type Hosts struct {
 	list    *ui.List
 	body    *ui.Box
 	pane    *ui.DetailsPane
+	tasks   *ui.TaskList
 }
 
 // NewHosts builds the screen; Start begins reading.
@@ -231,12 +232,12 @@ func NewHosts(api API) *Hosts {
 		}
 		h.render()
 	}}
-	h.search = ui.NewTextField("Find a host, server, model, serial or MAC address", func(string) { h.render() })
-	h.search.Search, h.search.FixedW = true, 320
+	h.search = ui.NewTextField("", func(string) { h.render() })
+	h.search.Label, h.search.FixedW = "Find a host, server, model, serial or MAC address", 520
 	h.scan = ui.SecondaryButton("Look through discovery folders again", "", h.doScan)
 	h.status = formHelp("")
-	bar := ui.HBox(8, h.search, h.scan, h.status, ui.Spacer())
-	bar.Align = ui.AlignCenter
+	bar := ui.HBox(8, listField("Find a host, server, model, serial or MAC address", h.search), h.scan, h.status, ui.Spacer())
+	bar.Align = ui.AlignEnd
 
 	h.list = ui.NewList(h.columns(), func() []string { return h.keys })
 	h.list.RowH, h.list.Grow, h.list.Dense = 30, 1, true
@@ -263,11 +264,14 @@ func NewHosts(api API) *Hosts {
 	}
 	h.list.OnSelect = func(k string) { h.show(k, true) }
 	h.body = ui.VBox(8)
-	h.pane = ui.NewDetailsPane(h.body, nil)
+	h.tasks = &ui.TaskList{}
+	h.pane = ui.NewDetailsPane(h.body, h.tasks)
+	pagePane(h.pane, "ha", func() *Places { return h.Places }, h.relayout)
 
 	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
 	card := ui.NewToolCard("Discovered systems", h.openAbout, h.errLine, h.tiles, gap(4), bar, gap(4), h.list, gap(8), h.pane)
 	card.Grow = 1
+	card.Body().LeftFrom = h.tiles
 	h.Children = []ui.Widget{card}
 	h.Grow = 1
 	h.render()
@@ -658,7 +662,7 @@ func (h *Hosts) show(key string, byHand bool) {
 		h.Places.SetPick("ha", key)
 	}
 	dv := h.byKey[key]
-	h.pane.SetTools()
+	paneTasks(h.tasks, nil, nil)
 	if dv == nil {
 		h.pane.SetHead("Nothing selected", "")
 		h.body.Children = []ui.Widget{discHelp(haEmpty)}
@@ -670,14 +674,14 @@ func (h *Hosts) show(key string, byHand bool) {
 			ch = haChip(dv.Status, "")
 		}
 		h.pane.SetHead(dv.Name, "", ch)
-		h.body.Children = discKids(discFacts([][2]string{{"Kind", dv.KindText}, {"Found through", dv.Server}, {"Domain, cluster or site", dv.Cluster},
+		h.body.Children = discKids(discKV([][2]string{{"Kind", dv.KindText}, {"Found through", dv.Server}, {"Domain, cluster or site", dv.Cluster},
 			{"Windows or version", dv.Model}, {"Address", IPMaskText(dv.IP)}, {"Last seen", discTime(dv.LastSeen, h.Now())}}))
 		tool, rk := dv.OpenTool, dv.RdKey
-		h.pane.SetTools(paneBtn(ui.PrimaryButton(dv.OpenText, func() {
+		paneTasks(h.tasks, []*ui.Button{ui.PrimaryButton(dv.OpenText, func() {
 			if h.OpenTool != nil {
 				h.OpenTool(tool, rk)
 			}
-		})))
+		})}, nil)
 		return
 	}
 	r := dv.Rec
@@ -711,20 +715,20 @@ func (h *Hosts) show(key string, byHand bool) {
 		return
 	}
 	h.body.Children = h.detail(r, full, ferr)
-	var tools []ui.Widget
+	var tools []*ui.Button
 	if r.Buildable {
-		tools = append(tools, paneBtn(ui.PrimaryButton("Build a Hyper-V host from it", func() {
+		tools = append(tools, ui.PrimaryButton("Build a Hyper-V host from it", func() {
 			if h.BuildFrom != nil {
 				h.BuildFrom([]string{key})
 			}
-		})))
+		}))
 	}
 	name := r.Name
 	if full != nil && full.Name != "" {
 		name = full.Name
 	}
-	tools = append(tools, paneBtn(ui.SecondaryButton("Delete record…", "", func() { h.confirmDelete(r, full, name) })))
-	h.pane.SetTools(tools...)
+	tools = append(tools, ui.SecondaryButton("Delete record…", "", func() { h.confirmDelete(r, full, name) }))
+	paneTasks(h.tasks, tools, nil)
 }
 
 // detail is the record's card (.ha-detail).
@@ -789,7 +793,7 @@ func (h *Hosts) detail(sum *HaRecord, rec *HaFull, ferr string) []ui.Widget {
 	if rec.Host != nil {
 		gw, dns, ntp = rec.Host.Details.DefaultGateway, rec.Host.Details.DNSServers, rec.Host.Details.NTPServers
 	}
-	kids = append(kids, discKids(discFacts([][2]string{{"Read from", readFrom}, {"Datacenter", or(rec.Datacenter, hostDC)}, {"Cluster", or(rec.Cluster, hostCl)},
+	kids = append(kids, discKids(discKV([][2]string{{"Read from", readFrom}, {"Datacenter", or(rec.Datacenter, hostDC)}, {"Cluster", or(rec.Cluster, hostCl)},
 		{"First seen", discTime(rec.FirstSeen, now)}, {"Last seen", last}, {"Model", sum.Model}, {"Serial number", sum.Serial}, {"Version", sum.Version},
 		{"Processor", sum.CPU}, {"Memory", mem}, {"DNS name", sum.HostName}, {"Management address", IPMaskText(sum.ManagementIP)}, {"Default gateway", gw},
 		{"DNS servers", strings.Join(dns, ", ")}, {"NTP servers", strings.Join(ntp, ", ")}, {"VLANs", strings.Join(sum.VLANs, ", ")},

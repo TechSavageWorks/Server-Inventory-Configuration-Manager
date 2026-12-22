@@ -88,8 +88,6 @@ type Alerts struct {
 	paneBody *ui.Box
 	paneOn   *ui.Checkbox
 	paneRm   *ui.Button
-	paneHide *ui.Button
-	paneShow *ui.Button
 	tasks    *ui.TaskList
 	paneSig  string
 	hidden   bool
@@ -319,22 +317,18 @@ func (a *Alerts) build() {
 	a.paneBody = ui.VBox(8)
 	a.tasks = &ui.TaskList{Head: "Tasks"}
 	a.pane = ui.NewDetailsPane(a.paneBody, a.tasks)
-	a.pane.SansTitle()
-	a.pane.Height = 190
+	pagePane(a.pane, "al", func() *Places { return a.o.Places }, a.relayout)
+	a.pane.InDialog = true
 	a.paneOn = ui.NewCheckbox("On", false, nil)
 	a.paneRm = setButton("Remove", false, nil)
-	a.paneHide = setButton("Hide details", false, func() { a.hidden = true; a.relayout() })
-	a.paneShow = setButton("Show details", false, func() { a.hidden = false; a.relayout() })
-	for _, b := range []*ui.Button{a.paneRm, a.paneHide} {
-		b.Height = 26
-	}
-	a.pane.SetTools(a.paneOn, a.paneRm, a.paneHide)
+	a.paneRm.Height = 28
+	a.pane.SetTools(a.paneOn, a.paneRm)
 	if a.o.Places != nil {
 		a.pick = a.o.Places.Pick("al")
 	}
 
 	root := &alLayout{a: a, fixes: ui.NewScroll(fixes), list: scroll}
-	root.Children = []ui.Widget{root.fixes, root.list, a.pane, a.paneShow}
+	root.Children = []ui.Widget{root.fixes, root.list, a.pane}
 	root.Grow = 1
 	done := setButton("Done", false, nil)
 	a.drawer = ui.NewDrawer("Needs you", root, done)
@@ -371,18 +365,13 @@ func (l *alLayout) Layout(x *ui.Ctx, r ui.Rect) {
 	l.fixes.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: fh})
 	y := r.Y + fh + 1
 	ph := 0.0
-	showPane := a.draft != nil && !a.hidden
+	showPane := a.draft != nil
 	a.pane.Hidden = !showPane
-	a.paneShow.Hidden = showPane || a.draft == nil
 	if showPane {
-		ph = math.Max(120, math.Min(a.pane.Height, math.Floor((r.Bottom()-y)*0.5)))
+		ph = math.Min(a.pane.Measure(x, ui.Size{W: r.W - 4}).H, math.Floor((r.Bottom()-y)*0.6))
 		a.pane.Layout(x, ui.Rect{X: r.X + 2, Y: r.Bottom() - ph, W: r.W - 4, H: ph})
 	}
 	l.list.Layout(x, ui.Rect{X: r.X, Y: y, W: r.W, H: math.Max(0, r.Bottom()-ph-y)})
-	if !a.paneShow.Hidden {
-		s := a.paneShow.Measure(x, ui.Size{W: r.W, H: 28})
-		a.paneShow.Layout(x, ui.Rect{X: r.Right() - s.W - 16, Y: r.Bottom() - s.H - 8, W: s.W, H: s.H})
-	}
 }
 
 func (l *alLayout) Paint(x *ui.Ctx, c ui.Canvas) {

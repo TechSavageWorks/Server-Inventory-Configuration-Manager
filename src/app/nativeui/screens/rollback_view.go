@@ -28,6 +28,10 @@ type RollbackView struct {
 	// live target move's Roll back (lmOpen).
 	OpenJobs func(key string)
 	OpenLive func(agent, job string)
+	// SourceConsole is the original VM's console and InInventory whether
+	// the inventory read in Discovery has it (vaInvVM).
+	SourceConsole func(name string) (ConsoleTarget, bool)
+	InInventory   func(name string) bool
 
 	ctx    *ui.Ctx
 	stop   chan struct{}
@@ -51,6 +55,7 @@ type RollbackView struct {
 	empty    *ui.Label
 	pane     *ui.DetailsPane
 	body     *ui.Box
+	tasks    *ui.TaskList
 	liveBox  *ui.Box
 	method   *ui.Select
 	guideBox *ui.Box
@@ -87,9 +92,9 @@ func NewRollback(api API) *RollbackView {
 	v.sortSel = pageSelect([]ui.Option{{Value: "new", Text: "Newest cutover first"}, {Value: "old", Text: "Oldest cutover first"}, {Value: "name", Text: "Name"}, {Value: "state", Text: "State, problems first"}}, "new")
 	v.sortSel.Label = "Sort by"
 	v.sortSel.OnChange = func(s string) { v.sortBy = s; v.saveSort(); v.render() }
-	sortRow := ui.HBox(6, ui.Text("Sort by", 12, ui.WeightNormal, ui.ToneText), v.sortSel)
+	sortRow := ui.HBox(4, ui.Text("Sort by", 13, ui.WeightNormal, ui.ToneText), v.sortSel)
 	sortRow.Align = ui.AlignCenter
-	head := ui.HBox(8, ui.Text("Cutovers you can roll back", 13, ui.WeightSemibold, ui.ToneText), ui.Spacer(), sortRow)
+	head := ui.HBox(8, bodyText("Cutovers you can roll back", 14, ui.WeightBold, "#1b2942"), ui.Spacer(), sortRow)
 	head.Align = ui.AlignCenter
 	v.list = ui.NewList(v.columns(), func() []string { return v.keys })
 	v.list.RowH, v.list.Grow, v.list.Dense = 29, 1, true
@@ -101,14 +106,23 @@ func NewRollback(api API) *RollbackView {
 	v.method = pageSelect([]ui.Option{{Value: "", Text: "Loading…", Disabled: true}}, "")
 	v.method.Label = "How was it moved?"
 	v.method.OnChange = func(s string) { v.guide = s; v.renderGuide() }
-	v.guideBox = ui.VBox(8)
-	guide := ui.VBox(8, ui.Text("Every way of moving", 13, ui.WeightSemibold, ui.ToneText),
-		ui.VBox(4, dcLabel("How was it moved?"), ui.HBox(0, v.method, ui.Spacer())), v.guideBox)
+	v.guideBox = ui.VBox(6)
+	v.guideBox.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill),
+			Padding: ui.Insets{Top: 10 * x.Sp(), Right: 12 * x.Sp(), Bottom: 10 * x.Sp(), Left: 12 * x.Sp()}}
+	}
+	pick := ui.HBox(7, ui.Text("How was it moved?", 14, ui.WeightNormal, ui.ToneText), v.method, ui.Spacer())
+	pick.Align = ui.AlignCenter
+	guide := ui.VBox(8, bodyText("Every way of moving", 14, ui.WeightBold, "#1b2942"),
+		pick, v.guideBox)
 	v.body = ui.VBox(10)
-	v.pane = ui.NewDetailsPane(v.body, nil)
+	v.tasks = &ui.TaskList{}
+	v.pane = ui.NewDetailsPane(v.body, v.tasks)
+	pagePane(v.pane, "rb", func() *Places { return v.Places }, v.relayout)
 	v.list.Hidden, v.pane.Hidden = true, true
 	why := hbFoldLink("Why the original still works", func() { v.openFold("Why the original still works", discHelp(rbWhy)) })
 	v.card = ui.NewToolCard("Roll back", v.openAbout, why, v.errLine, v.noteLine, head, v.list, v.empty, v.liveBox, guide, v.pane)
+	v.card.Body().LeftFrom = head
 	v.Children = []ui.Widget{v.card}
 	v.Grow = 1
 	return v
@@ -154,6 +168,9 @@ func (v *RollbackView) Start() {
 	stop := v.stop
 	if v.guides == nil {
 		go v.loadGuides()
+	}
+	if v.Jobs != nil && v.Jobs.state == nil {
+		go v.Jobs.load()
 	}
 	go func() {
 		for {
@@ -432,8 +449,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 		text, primary, run := v.rbAction(r)
 		bw := 0.0
 		if run != nil {
-			f := x.Theme.SansFont(11.5, ui.WeightSemibold)
-			bw = c.MeasureText(f, text).W + 28
+			bw = rowButtonW(x, c, text, false) + 8
 		}
 		if r.State == "running" {
 			done := 0
@@ -612,7 +628,7 @@ func (v *RollbackView) pick(id string, byHand bool) {
 	r, ok := v.byID[id]
 	if !ok {
 		v.pane.SetHead("Nothing selected", "")
-		v.pane.SetTools()
+		paneTasks(v.tasks, nil, nil)
 		v.body.Children = []ui.Widget{discHelp("Pick a cutover in the list to see its details here.")}
 		v.relayout()
 		return
@@ -622,7 +638,7 @@ func (v *RollbackView) pick(id string, byHand bool) {
 		chips = append(chips, ui.NewChip("Domain controller", ui.ChipDanger))
 	}
 	v.pane.SetHead(r.Name, "", chips...)
-	var tools []ui.Widget
+	var tools []*ui.Button
 	if text, primary, run := v.rbAction(r); run != nil {
 		b := ui.SecondaryButton(text, "", run)
 		if primary {
@@ -634,8 +650,7 @@ func (v *RollbackView) pick(id string, byHand bool) {
 		rid := r.ID
 		tools = append(tools, ui.SecondaryButton("Open the log", "", func() { v.openKind("rollbacklog:" + rid) }))
 	}
-	tools = append(tools, v.vmActions(r)...)
-	v.pane.SetTools(tools...)
+	paneTasks(v.tasks, tools, v.vmActions(r))
 
 	var main []ui.Widget
 	if r.DC {
@@ -713,20 +728,24 @@ func (v *RollbackView) pick(id string, byHand bool) {
 		rolled = v.when(r.Finished)
 	}
 	facts := discFacts([][2]string{{"Original", orig}, {"New", nw}, {"How it moved", how}, {"Cut over", v.when(r.CutoverAt)}, {"Rolled back", rolled}})
-	split := newEqualCols(2, 16)
-	split.Top = true
-	split.Children = []ui.Widget{ui.VBox(8, main...), facts}
-	if facts == nil {
-		split.Children[1] = ui.Spacer()
-	}
+	split := dpSplit(ui.VBox(8, main...), facts)
 	v.body.Children = []ui.Widget{split}
 	v.relayout()
 }
 
 // vmActions is vaFor for the Roll back view: the new VM's console, the
 // VM's Log and Open in Jobs for a plan VM.
-func (v *RollbackView) vmActions(r RBRecord) []ui.Widget {
-	var out []ui.Widget
+func (v *RollbackView) vmActions(r RBRecord) []*ui.Button {
+	var out []*ui.Button
+	if v.SourceConsole != nil {
+		if t, ok := v.SourceConsole(r.Name); ok && v.Jobs != nil {
+			out = append(out, ui.SecondaryButton("Source console", "console", func() {
+				if v.ctx != nil {
+					v.Jobs.Consoles().Open(v.ctx, t)
+				}
+			}))
+		}
+	}
 	if r.New.ID != "" && r.New.Kind != "platform" && v.Jobs != nil {
 		t := ConsoleTarget{Platform: "hyperv", ID: r.New.ID, Name: r.New.Name, Host: r.New.Host}
 		if t.Name == "" {
@@ -744,6 +763,17 @@ func (v *RollbackView) vmActions(r RBRecord) []ui.Widget {
 			v.Jobs.useCtx(v.ctx)
 			v.Jobs.openVMLog(name)
 		}))
+	}
+	if key := v.Jobs.planKeyOf(r.Plan, r.Name); key != "" && v.OpenJobs != nil {
+		b := ui.SecondaryButton("Open in Jobs", "", func() { v.OpenJobs(key) })
+		b.Tooltip = "Shows " + r.Name + " with every other job and server"
+		out = append(out, b)
+	}
+	if v.InInventory != nil && v.InInventory(r.Name) && v.Jobs != nil && v.Jobs.OpenInDiscovery != nil {
+		name := r.Name
+		b := ui.SecondaryButton("Open in Discovery", "", func() { v.Jobs.OpenInDiscovery(name) })
+		b.Tooltip = "Shows " + name + " in the server read in Discovery"
+		out = append(out, b)
 	}
 	return out
 }

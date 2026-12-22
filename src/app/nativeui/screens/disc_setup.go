@@ -1094,7 +1094,7 @@ func newOptCard(title, desc string, onChange func(bool)) *optCard {
 	o.sw = &toggleSw{}
 	o.sw.Focusable, o.sw.Cursor, o.sw.Label = true, ui.CursorHand, title
 	o.sw.OnChange = func(on bool) { o.On = on; onChange(on) }
-	t := ui.Text(title, 13, ui.WeightSemibold, ui.ToneText)
+	t := bodyText(title, 14, ui.WeightBold, "#1b2942")
 	t.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#243249"), ui.TwinText) }
 	head := ui.HBox(10, grow(t), o.sw)
 	head.Align = ui.AlignCenter

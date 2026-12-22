@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
+
+	ui "serverinventory/src/app/nativeui"
 )
 
 // Places is the page's remembered places (ui-place.json through
@@ -16,6 +18,8 @@ type Places struct {
 	mu  sync.Mutex
 	m   map[string]json.RawMessage
 	ok  bool
+	// panes are the details panes read from m so far (Pane).
+	panes map[string]ui.PaneState
 	// After schedules a save; tests run it at once.
 	After func(time.Duration, func())
 	timer *time.Timer
@@ -39,7 +43,7 @@ func (p *Places) Load() error {
 	if out.Place != nil {
 		p.m = out.Place
 	}
-	p.ok = true
+	p.ok, p.panes = true, nil
 	p.mu.Unlock()
 	return nil
 }
@@ -167,7 +171,7 @@ func (p *Places) SetRaw(key string, v any) {
 		return
 	}
 	p.mu.Lock()
-	p.m[key] = b
+	p.m[key], p.panes = b, nil
 	p.mu.Unlock()
 	p.save()
 }

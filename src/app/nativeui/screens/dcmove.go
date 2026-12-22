@@ -602,10 +602,10 @@ func (d *DomainControllers) build() {
 	d.readStatus.Wrap, d.readStatus.Hidden = true, true
 	readRow := ui.HBox(10, d.readB, grow(d.readStatus))
 	readRow.Align = ui.AlignCenter
-	p0 := ui.VBox(12, ui.Text("1. What, servers and account", 13, ui.WeightSemibold, ui.ToneText), d.kinds, servers, d.sign.box, acct, d.forestNote, readRow)
+	p0 := ui.VBox(12, bodyText("1. What, servers and account", 14, ui.WeightBold, "#1b2942"), d.kinds, servers, d.sign.box, acct, d.forestNote, readRow)
 
 	// 2. The new domain controller.
-	d.newDcTitle = ui.Text("2. The new domain controller", 13, ui.WeightSemibold, ui.ToneText)
+	d.newDcTitle = bodyText("2. The new domain controller", 14, ui.WeightBold, "#1b2942")
 	d.domainF = formInput("ad.example.com", 0)
 	d.domainF.OnChange = func(v string) {
 		if !d.touched["netbiosName"] {
@@ -643,7 +643,7 @@ func (d *DomainControllers) build() {
 	p1 := ui.VBox(12, d.newDcTitle, d.forestNames, d.siteRow, d.buildTicks, paths, d.whys["paths"])
 
 	// 3. FSMO roles, time and DNS forwarders.
-	d.fsmoTitle = ui.Text("3. FSMO roles, time and DNS forwarders", 13, ui.WeightSemibold, ui.ToneText)
+	d.fsmoTitle = bodyText("3. FSMO roles, time and DNS forwarders", 14, ui.WeightBold, "#1b2942")
 	d.roles = ui.HBox(14)
 	d.roles.Wrap = true
 	rt := ui.HBox(0)
@@ -681,21 +681,21 @@ func (d *DomainControllers) build() {
 		d.tagsRender(d.formSource())
 		d.relayout()
 	})
-	p3 := ui.VBox(10, ui.Text("4. Address and clients", 13, ui.WeightSemibold, ui.ToneText), ipRow, ui.HBox(0, it, ui.Spacer()), d.whys["ipMode"], d.ipNote, spare, d.tickWith(d.repoint, "repoint"), d.dead)
+	p3 := ui.VBox(10, bodyText("4. Address and clients", 14, ui.WeightBold, "#1b2942"), ipRow, ui.HBox(0, it, ui.Spacer()), d.whys["ipMode"], d.ipNote, spare, d.tickWith(d.repoint, "repoint"), d.dead)
 
 	// 5. Join the new server to the domain.
 	d.joinWhy = formHelp("")
 	d.joinWhy.Wrap = true
 	d.joinU, d.joinP = formInput(`DC03\Administrator`, 0), formInput("", 0)
 	d.joinP.Password = true
-	d.joinBox = ui.VBox(10, ui.Text("5. Join the new server to the domain", 13, ui.WeightSemibold, ui.ToneText), d.joinWhy,
+	d.joinBox = ui.VBox(10, bodyText("5. Join the new server to the domain", 14, ui.WeightBold, "#1b2942"), d.joinWhy,
 		dcThree(ui.VBox(4, dcLabel("Local Administrator on the new server"), d.joinU), ui.VBox(4, dcLabel("Password"), d.joinP), ui.Spacer()))
 	d.joinSkipped = formHelp("The new server is already joined to the domain. No local Administrator account is needed here; continue to Review and save.")
 	d.joinSkipped.Wrap, d.joinSkipped.Hidden = true, true
 	p4 := ui.VBox(10, d.joinBox, d.joinSkipped)
 
 	// 6. Review and save.
-	d.reviewTitle = ui.Text("6. Review and save", 13, ui.WeightSemibold, ui.ToneText)
+	d.reviewTitle = bodyText("6. Review and save", 14, ui.WeightBold, "#1b2942")
 	d.nameF, d.waveF = formInput("", 0), formInput("", 0)
 	d.waveF.SetValue("0")
 	d.waveF.OnChange = func(v string) {

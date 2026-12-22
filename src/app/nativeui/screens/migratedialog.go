@@ -150,8 +150,7 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 
 // warnAlert is the page's .restore-alert.warning box.
 func warnAlert(text string) ui.Widget {
-	l := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneText)
-	l.Wrap = true
+	l := bodyText(text, 12, ui.WeightNormal, "#74551f")
 	nb := &NoteBox{Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
 	nb.Children = []ui.Widget{l}
 	return nb

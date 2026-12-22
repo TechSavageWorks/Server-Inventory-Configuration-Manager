@@ -86,6 +86,7 @@ func TestRollbackView(t *testing.T) {
 		t.Fatal(h)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "rollback")
+	renderDocks(t, u, v.pane, v.list, ui.Size{W: 1366, H: 900}, "rollback")
 	// Sort by state puts problems first.
 	v.sortBy = "state"
 	v.render()

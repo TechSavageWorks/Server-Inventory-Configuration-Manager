@@ -72,6 +72,7 @@ type List struct {
 	hdrag    bool
 	hgrab    float64
 	order    []string
+	groupAt  []int // the group rows in order, ascending
 	hoverRow int
 	drag     *listDrag
 }
@@ -154,8 +155,45 @@ func (l *List) Order() []string {
 	if l.GroupOf != nil {
 		rows = l.grouped(rows)
 	}
-	l.order = rows
+	l.order, l.groupAt = rows, l.groupAt[:0]
+	for i, k := range rows {
+		if IsGroupRow(k) {
+			l.groupAt = append(l.groupAt, i)
+		}
+	}
 	return rows
+}
+
+// groupH is a group heading's height: the row's, but shorter in the tools'
+// Dense lists.
+func (l *List) groupH() float64 {
+	if l.Dense {
+		return math.Min(l.RowH, denseGroupH)
+	}
+	return l.RowH
+}
+
+const denseGroupH = 21.8
+
+// rowTop is where row i starts under the header, before scrolling.
+func (l *List) rowTop(i int) float64 {
+	n := sort.SearchInts(l.groupAt, i)
+	return float64(i)*l.RowH - float64(n)*(l.RowH-l.groupH())
+}
+
+// rowsH is the height of every row.
+func (l *List) rowsH() float64 { return l.rowTop(len(l.order)) }
+
+// rowUnder is the row that holds y (as rowTop counts), which may be past
+// the last one.
+func (l *List) rowUnder(y float64) int {
+	if l.groupH() == l.RowH {
+		return int(math.Floor(y / l.RowH))
+	}
+	if y < 0 {
+		return -1
+	}
+	return sort.Search(len(l.order), func(i int) bool { return l.rowTop(i+1) > y })
 }
 
 // groupPrefix marks a heading row's key.
@@ -208,7 +246,7 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 	l.fz, l.sp = x.Fz(), x.Sp()
 	l.measureW, l.emptyLeast = avail.W, 0
 	n := len(l.Order())
-	h := l.headH() + l.RowH*float64(n)
+	h := l.headH() + l.rowsH()
 	if n == 0 && l.Empty != "" {
 		// A list that sizes to its rows keeps room for its empty line, so
 		// "Nothing sent yet." shows instead of a bare header.
@@ -259,7 +297,7 @@ func (l *List) contentW() float64 {
 // out when the rows overflow, counted without the sideways bar).
 func (l *List) viewW() float64 {
 	w := l.Bounds.W
-	if l.RowH*float64(len(l.order)) > l.Bounds.H-l.headH() {
+	if l.rowsH() > l.Bounds.H-l.headH() {
 		w -= listScrollW
 	}
 	return w
@@ -346,7 +384,7 @@ func (l *List) body() Rect {
 }
 
 func (l *List) maxOffset() float64 {
-	return math.Max(0, l.RowH*float64(len(l.order))-l.body().H)
+	return math.Max(0, l.rowsH()-l.body().H)
 }
 
 func (l *List) clampOffset() {
@@ -437,15 +475,16 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 
 	// Rows (only those in view).
 	c.PushClip(body)
-	first := int(l.offset / l.RowH)
+	first := l.rowUnder(l.offset)
 	for i := first; i < len(l.order); i++ {
-		y := body.Y + float64(i)*l.RowH - l.offset
+		y := body.Y + l.rowTop(i) - l.offset
 		if y > body.Bottom() {
 			break
 		}
 		key := l.order[i]
 		row := Rect{r.X, y, r.W - l.gutter(), l.RowH}
 		if IsGroupRow(key) {
+			row.H = l.groupH()
 			c.FillRect(row, t.Surface2)
 			c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
 			title := strings.TrimPrefix(key, groupPrefix)
@@ -453,6 +492,9 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				title = l.GroupTitle(title)
 			}
 			f := Font{Family: "Segoe UI", Size: 12, Weight: WeightSemibold}
+			if l.Dense {
+				f.Size = x.FzSize(12, 10.5)
+			}
 			TextCentered(c, f, t.Ink2, row.X+l.padX(), row, TextFits(c, f, title, row.W-2*l.padX()))
 			continue
 		}
@@ -609,7 +651,7 @@ func (l *List) rowAt(p Point) int {
 	if !b.Contains(p) {
 		return -1
 	}
-	i := int((p.Y - b.Y + l.offset) / l.RowH)
+	i := l.rowUnder(p.Y - b.Y + l.offset)
 	if i < 0 || i >= len(l.order) {
 		return -1
 	}
@@ -634,7 +676,7 @@ func (l *List) Select(key string) {
 	l.Selected = key
 	for i, k := range l.order {
 		if k == key {
-			top := float64(i) * l.RowH
+			top := l.rowTop(i)
 			b := l.body()
 			if top < l.offset {
 				l.offset = top
@@ -815,7 +857,7 @@ func (l *List) click(x *Ctx, e *Event) {
 	}
 	if e.Button == ButtonLeft {
 		cols := l.colRects()
-		y := l.body().Y + float64(i)*l.RowH - l.offset
+		y := l.body().Y + l.rowTop(i) - l.offset
 		for ci, col := range l.Columns {
 			cell := Rect{cols[ci].X, y, cols[ci].W, l.RowH}
 			if col.Click != nil && !col.Hidden && cell.Contains(p) && col.Click(key, p, cell.Inset(l.cellPad())) {

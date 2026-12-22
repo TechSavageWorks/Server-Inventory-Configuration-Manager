@@ -12,8 +12,12 @@ type HScroll struct {
 	Content Widget
 	Offset  float64
 	content Size
-	drag    bool
-	grab    float64
+	// Fit gives the content the width there is, and scrolls only when even
+	// its narrowest layout is wider (a table in a details pane). The wheel
+	// then scrolls what is around it unless Shift is held.
+	Fit  bool
+	drag bool
+	grab float64
 }
 
 // NewHScroll wraps content.
@@ -28,6 +32,13 @@ const hscrollBarH = 4
 
 func (s *HScroll) Measure(x *Ctx, avail Size) Size {
 	m := MeasureOf(x, s.Content, Size{math.Inf(1), avail.H})
+	if s.Fit && !math.IsInf(avail.W, 1) {
+		m.H = MeasureOf(x, s.Content, Size{math.Max(m.W, avail.W), avail.H}).H
+		if m.W > avail.W+0.5 {
+			m.H += hscrollBarH + 2
+		}
+		m.W = avail.W
+	}
 	return m
 }
 
@@ -35,7 +46,11 @@ func (s *HScroll) Layout(x *Ctx, r Rect) {
 	s.Bounds = r
 	s.content = MeasureOf(x, s.Content, Size{math.Inf(1), r.H})
 	s.Offset = clamp(s.Offset, 0, s.max())
-	s.Content.Layout(x, Rect{r.X - s.Offset, r.Y, math.Max(s.content.W, r.W), r.H})
+	h := r.H
+	if s.Fit && s.content.W > r.W+0.5 {
+		h -= hscrollBarH + 2
+	}
+	s.Content.Layout(x, Rect{r.X - s.Offset, r.Y, math.Max(s.content.W, r.W), h})
 }
 
 func (s *HScroll) max() float64 { return math.Max(0, s.content.W-s.Bounds.W) }
@@ -54,7 +69,7 @@ func (s *HScroll) Paint(x *Ctx, c Canvas) {
 	if Visible(s.Content) {
 		s.Content.Paint(x, c)
 	}
-	if t := s.thumb(); !t.Empty() && (x.Hovered(s) || s.drag) {
+	if t := s.thumb(); !t.Empty() && (s.Fit || x.Hovered(s) || s.drag) {
 		c.FillRoundRect(t, 2, x.Theme.Faint)
 	}
 	c.PopClip()
@@ -78,7 +93,7 @@ func (s *HScroll) Event(x *Ctx, e *Event) bool {
 		if e.Ctrl() {
 			return false // Ctrl+wheel is the Interface size
 		}
-		if s.max() == 0 {
+		if s.max() == 0 || s.Fit && !e.Shift() {
 			return false
 		}
 		s.Offset = clamp(s.Offset-e.Wheel*40, 0, s.max())

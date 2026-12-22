@@ -127,7 +127,7 @@ func fvWarn() (ui.Widget, *ui.Label) {
 func (f *CopiesFailover) build() {
 	f.targetSel = fvSelect([]ui.Option{{Value: "", Text: "This computer"}}, "", func(v string) { f.setTarget(v) })
 	f.targetSel.FixedW = 420
-	bar := ui.HBox(0, formField("Manage target server", f.targetSel), ui.Spacer())
+	bar := ui.HBox(0, cardField("Manage target server", f.targetSel), ui.Spacer())
 
 	f.folder = formHelp("")
 	f.refresh = ui.SecondaryButton("Refresh now", "", func() {
@@ -162,7 +162,7 @@ func (f *CopiesFailover) build() {
 	f.memory.OnChange = func(string) { f.sync() }
 	f.secure = fvSelect([]ui.Option{{Value: "windows", Text: "On, Windows"}, {Value: "linux", Text: "On, Linux (Microsoft UEFI CA)"}, {Value: "off", Text: "Off"}}, "windows", nil)
 	f.tpm = ui.NewCheckbox("Add a virtual TPM", false, nil)
-	f.uefiRow = fvTwo(formField("Secure boot", f.secure), ui.VBox(0, ui.Spacer(), f.tpm))
+	f.uefiRow = fvTwo(cardField("Secure boot", f.secure), ui.VBox(0, ui.Spacer(), f.tpm))
 	f.netLabel = ui.Text("Network", 12, ui.WeightSemibold, ui.ToneText)
 	f.sw = fvSelect([]ui.Option{{Value: "", Text: "Not connected"}}, "", func(string) { f.fillNetwork(); f.sync() })
 	f.vlan = formInput("", 0)
@@ -195,12 +195,12 @@ func (f *CopiesFailover) build() {
 	btnRow := ui.HBox(0, f.startBtn, ui.Spacer())
 	f.form = ui.VBox(10,
 		f.mode, f.source,
-		fvTwo(formField("VM name", f.name), formField("Firmware", f.gen)), f.genWarn,
-		fvTwo(formField("Virtual processors", f.cpus), formField("Memory in GB", f.memory)),
+		fvTwo(cardField("VM name", f.name), cardField("Firmware", f.gen)), f.genWarn,
+		fvTwo(cardField("Virtual processors", f.cpus), cardField("Memory in GB", f.memory)),
 		f.uefiRow,
-		fvTwo(ui.VBox(4, f.netLabel, f.sw), formField("VLAN (blank for none)", f.vlan)),
+		fvTwo(ui.VBox(4, f.netLabel, f.sw), cardField("VLAN (blank for none)", f.vlan)),
 		f.moreNets, f.netSource, f.netWarn,
-		fvTwo(formField("Network adapters", f.adapters), ui.VBox(0, ui.Spacer(), f.cluster)),
+		fvTwo(cardField("Network adapters", f.adapters), ui.VBox(0, ui.Spacer(), f.cluster)),
 		f.sizeWarn, f.sourceOff, f.startVM, f.tick, btnRow, f.why)
 	f.form.Hidden = true
 	f.status = formHelp("")
@@ -736,7 +736,7 @@ func (f *CopiesFailover) renderMoreNets() {
 		vl.SetValue(keepVl[i])
 		vl.OnChange = func(string) { f.sync() }
 		f.moreSw, f.moreVlan = append(f.moreSw, sel), append(f.moreVlan, vl)
-		f.moreNets.Children = append(f.moreNets.Children, fvTwo(formField("Network adapter "+strconv.Itoa(i), sel), formField("VLAN (blank for none)", vl)))
+		f.moreNets.Children = append(f.moreNets.Children, fvTwo(cardField("Network adapter "+strconv.Itoa(i), sel), cardField("VLAN (blank for none)", vl)))
 	}
 	f.moreNets.Hidden = len(f.moreNets.Children) == 0
 }

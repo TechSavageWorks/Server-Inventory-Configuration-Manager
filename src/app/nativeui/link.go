@@ -6,19 +6,30 @@ type LinkButton struct {
 	Node
 	Text    string
 	OnClick func()
+	// Fold is a page's <summary>, whose words open in a drawer (rule 330):
+	// plain text with a small arrow after it.
+	Fold bool
 }
 
 // NewLinkButton makes a link-styled button.
 func NewLinkButton(text string, onClick func()) *LinkButton {
-	b := &LinkButton{Text: text, OnClick: onClick}
+	b := &LinkButton{Text: text, OnClick: onClick, Fold: text == "Details"}
 	b.Focusable, b.Cursor, b.Label = true, CursorHand, text
 	return b
 }
 
-func (b *LinkButton) font(x *Ctx) Font { return x.Theme.SansFont(x.FzSize(12, 10.5), WeightSemibold) }
+func (b *LinkButton) font(x *Ctx) Font {
+	if b.Fold {
+		return x.Theme.SansFont(x.FzSize(12, 10.5), WeightNormal)
+	}
+	return x.Theme.SansFont(x.FzSize(12, 10.5), WeightSemibold)
+}
 
 func (b *LinkButton) Measure(x *Ctx, _ Size) Size {
 	m := x.Measure(b.font(x), b.Text)
+	if b.Fold {
+		return Size{m.W + 6 + x.Measure(x.Theme.SansFont(x.FzSize(12, 10.5), WeightHeavy), "›").W, m.H}
+	}
 	return Size{m.W + 8*x.Sp(), m.H + 4}
 }
 
@@ -31,6 +42,15 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 	}
 	col = x.Theme.Themed(col, TwinText)
 	f := b.font(x)
+	if b.Fold {
+		TextCentered(c, f, col, b.Bounds.X, b.Bounds, b.Text)
+		af := x.Theme.SansFont(f.Size, WeightHeavy)
+		TextCentered(c, af, col, b.Bounds.X+c.MeasureText(f, b.Text).W+6, b.Bounds, "›")
+		if x.FocusVisible(b) {
+			c.StrokeRoundRect(b.Bounds, 5, 2, x.Theme.Themed(Hex("#2563eb"), TwinText))
+		}
+		return
+	}
 	tx := b.Bounds.X + 4*x.Sp()
 	TextCentered(c, f, col, tx, b.Bounds, b.Text)
 	w := c.MeasureText(f, b.Text).W

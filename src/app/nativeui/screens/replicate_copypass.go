@@ -243,10 +243,10 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 		paintTrack(x, c, states, cell.X, cell)
 		return
 	}
-	hf, bf := x.Theme.SansFont(11.5, ui.WeightNormal), x.Theme.SansFont(12, ui.WeightSemibold)
+	hf := x.Theme.SansFont(11.5, ui.WeightNormal)
 	hw, bw := c.MeasureText(hf, hint).W, 0.0
 	if fix != "" {
-		bw = c.MeasureText(bf, fix).W + 28
+		bw = rowButtonW(x, c, fix, false) + 8
 	}
 	tw := 0.0
 	for _, s := range TrackStages {

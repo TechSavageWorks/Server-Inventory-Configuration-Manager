@@ -938,6 +938,28 @@ func (s *VmPlatforms) openOutputTidy() {
 	})
 }
 
+// InventoryVM is the VM of the inventory read here with this name (vaInvVM).
+func (s *VmPlatforms) InventoryVM(name string) (jv, bool) {
+	if s.m == nil || s.m.inv == nil || name == "" {
+		return jv{}, false
+	}
+	for _, v := range s.m.vms() {
+		if strings.EqualFold(v.s("name"), name) {
+			return v, true
+		}
+	}
+	return jv{}, false
+}
+
+// SourceConsole is the console of that VM, while it has one.
+func (s *VmPlatforms) SourceConsole(name string) (ConsoleTarget, bool) {
+	v, ok := s.InventoryVM(name)
+	if !ok || v.b("template") {
+		return ConsoleTarget{}, false
+	}
+	return s.consoleTarget(v), true
+}
+
 // OpenVMNamed shows a VM's page found by id or name (Jobs' Open in
 // Discovery, vaFor's open-discovery). Before the inventory is read it
 // waits for it; a VM the inventory lacks says so.

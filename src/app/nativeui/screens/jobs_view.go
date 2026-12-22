@@ -199,6 +199,7 @@ func NewJobs(api API) *Jobs {
 	j.body = ui.VBox(8)
 	j.tasks = &ui.TaskList{}
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
+	j.pane.Remember(&placePane{places: func() *Places { return j.Places }, key: "as"}, j.relayout)
 
 	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
 	j.cpb = newCpBanner(func() { j.OpenCheckpoints(j.ctx) })
@@ -1050,7 +1051,7 @@ func (j *Jobs) openHistory() *HistoryView {
 	if j.ctx == nil {
 		return nil
 	}
-	return OpenHistory(j.ctx, j.api, j.onUI)
+	return OpenHistory(j.ctx, j.api, j.onUI, j.Places)
 }
 
 // pickMatch is asPlanPickMatch.

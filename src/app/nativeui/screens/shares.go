@@ -322,7 +322,7 @@ func (s *MoveShares) planDirty() bool {
 
 func mgLabel(t string) *ui.Label { return ui.Text(t, 12.5, ui.WeightSemibold, ui.ToneText) }
 
-func mgTitle(t string) *ui.Label { return ui.Text(t, 13, ui.WeightSemibold, ui.ToneText) }
+func mgTitle(t string) *ui.Label { return bodyText(t, 14, ui.WeightBold, "#1b2942") }
 
 func mgDetail(t string) *ui.Label {
 	l := ui.Text(t, 11.5, ui.WeightNormal, ui.ToneMuted)
@@ -578,7 +578,7 @@ func (s *MoveShares) build() {
 	s.render()
 }
 
-func mgFact() *ui.Label { return ui.Text("", 13, ui.WeightSemibold, ui.ToneText) }
+func mgFact() *ui.Label { return bodyText("", 14, ui.WeightBold, "#1b2942") }
 
 // mgFactBox is .restore-facts' label over its value.
 func mgFactBox(label string, v *ui.Label) ui.Widget {
@@ -589,7 +589,7 @@ func mgFactBox(label string, v *ui.Label) ui.Widget {
 
 // mgCard is .migrate-card.
 func mgCard(title string, kids ...ui.Widget) ui.Widget {
-	b := ui.VBox(8, append([]ui.Widget{ui.Text(title, 13, ui.WeightSemibold, ui.ToneText)}, kids...)...)
+	b := ui.VBox(8, append([]ui.Widget{bodyText(title, 14, ui.WeightBold, "#1b2942")}, kids...)...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 8, Padding: ui.Uniform(12)}
 	}

@@ -60,6 +60,7 @@ func (k *ToolCard) Layout(x *Ctx, r Rect) {
 		k.head.Hidden, hh = true, 0
 	}
 	k.head.Layout(x, Rect{in.X, in.Y, in.W, hh})
+	ScaleText(k.body)
 	k.body.Gap = 12 * sp
 	k.body.Style.Padding = Insets{Top: 10 * sp, Right: 12 * sp, Bottom: 10 * sp, Left: 12 * sp}
 	if k.NoHead {

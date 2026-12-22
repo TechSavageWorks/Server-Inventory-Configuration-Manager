@@ -165,6 +165,13 @@ type sqChosen struct {
 }
 
 // allChosen is sqAllChosen.
+// clearChosen is the pane head's Clear.
+func (s *SqlMove) clearChosen() {
+	s.planPick = map[string]map[string]bool{}
+	s.renderPlans()
+	s.relayout()
+}
+
 func (s *SqlMove) allChosen() []sqChosen {
 	var out []sqChosen
 	if s.state == nil {
@@ -459,7 +466,8 @@ func (s *SqlMove) paneRender() {
 			rows = append(rows, rowRef{p.ID + "|" + d.Name, p, d})
 		}
 	}
-	s.paneBox.Hidden = len(rows) == 0
+	s.pane.Hidden = len(rows) == 0
+	s.paneGap.Base().Hidden = s.pane.Hidden
 	want := s.paneKey
 	found := false
 	for _, r := range rows {
@@ -494,6 +502,9 @@ func (s *SqlMove) paneRender() {
 		sel = s.dbActions(chosen[0].p, dbs, true, multi)
 	}
 	s.pane.SetTools()
+	defer func() {
+		s.pane.SetSelected(len(chosen), s.clearChosen)
+	}()
 	if len(chosen) >= 2 {
 		for _, l := range s.lists {
 			l.Selected = ""
@@ -569,14 +580,8 @@ func (s *SqlMove) paneRender() {
 	if how == "" {
 		how = db.Method
 	}
-	split := newEqualCols(2, 16)
-	split.Top = true
 	facts := discFacts([][2]string{{"Plan", p.Name}, {"From", p.Source.Server}, {"To", to}, {"How it moves", how}, {"Wave", strconv.Itoa(db.Wave)}, {"Last log shipped", s.sqLastShipped(db)}})
-	if facts == nil {
-		facts = ui.Spacer()
-	}
-	split.Children = []ui.Widget{main, facts}
-	s.paneBody.Children = []ui.Widget{split}
+	s.paneBody.Children = []ui.Widget{dpSplit(main, facts)}
 	var lead []dpBtn
 	if len(chosen) == 0 {
 		lead = s.dbActions(p, []SqDB{db}, false, false)

@@ -461,7 +461,7 @@ func (d *DiskCopy) buildReceive() {
 	d.startB = ui.PrimaryButton("Start receiving", d.startReceiving)
 	start := ui.HBox(10, d.startB, d.recvOptLink, ui.Spacer())
 	start.Align = ui.AlignCenter
-	d.recvIdle = ui.VBox(8, d.svcRunningNote, formField("Save received disks in", frow), start)
+	d.recvIdle = ui.VBox(8, d.svcRunningNote, cardField("Save received disks in", frow), start)
 
 	// .vm-receive-code: a tinted box with the code in large Consolas.
 	d.code = ui.Text("", 20, ui.WeightBold, ui.ToneText)
@@ -555,8 +555,8 @@ func (d *DiskCopy) buildSend() {
 	d.sendXfer = ui.VBox(8)
 	d.results = ui.VBox(4)
 	d.sendCard = dkCard("Send: run inside the machine being moved", d.sendAdmin, find, d.diskBox,
-		formField("Receiving computer", d.fields.Address), d.finder.Widget(),
-		formField("Certificate thumbprint", d.fields.Thumb), formField("Pairing code", d.fields.Code),
+		cardField("Receiving computer", d.fields.Address), d.finder.Widget(),
+		cardField("Certificate thumbprint", d.fields.Thumb), cardField("Pairing code", d.fields.Code),
 		check, d.targetBox, sendRow, d.sendStatus, d.sendXfer, d.results)
 }
 
@@ -589,7 +589,7 @@ func (d *DiskCopy) buildMedia() {
 	drow.Align = ui.AlignCenter
 	two := newEqualCols(2, 12)
 	two.Top = true
-	two.Children = []ui.Widget{formField("The new machine runs on", d.mediaTarget), formField("Driver folders (separate with ;)", drow)}
+	two.Children = []ui.Widget{cardField("The new machine runs on", d.mediaTarget), cardField("Driver folders (separate with ;)", drow)}
 	d.mediaB = ui.SecondaryButton("Build receiver media", "", d.buildISO)
 	d.mediaNote = formHelp("Runs on this computer. To have the VM created and started for you, use Move VMs instead.")
 	row := ui.HBox(10, d.mediaB, grow(d.mediaNote))
@@ -613,7 +613,7 @@ func (d *DiskCopy) openRecvOptions() {
 	if d.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("Receive options", ui.VBox(10, formField("Port", d.port), d.firewall, d.newIdentity, d.discover))
+	dr := ui.NewDrawer("Receive options", ui.VBox(10, cardField("Port", d.port), d.firewall, d.newIdentity, d.discover))
 	dr.Kind, dr.Width = ui.DrawerFold, ui.DrawerNarrow
 	dr.Open(d.ctx)
 }
@@ -624,7 +624,7 @@ func (d *DiskCopy) openSendOptions() {
 	}
 	comp := ui.HBox(10, d.compress, d.level)
 	comp.Align, comp.Wrap = ui.AlignCenter, true
-	dr := ui.NewDrawer("Send options", ui.VBox(10, comp, formField("Bandwidth limit in Mbps (0 for no limit)", d.limit), d.verify, d.live))
+	dr := ui.NewDrawer("Send options", ui.VBox(10, comp, cardField("Bandwidth limit in Mbps (0 for no limit)", d.limit), d.verify, d.live))
 	dr.Kind, dr.Width = ui.DrawerFold, ui.DrawerNarrow
 	dr.Open(d.ctx)
 }
@@ -877,7 +877,7 @@ func (d *DiskCopy) renderTargets() {
 		s := ui.NewSelect(opts, val, nil)
 		s.Height = 32
 		d.targetSel[n] = s
-		d.targetBox.Children = append(d.targetBox.Children, formField(fmt.Sprintf("Disk %d goes to", n), s))
+		d.targetBox.Children = append(d.targetBox.Children, cardField(fmt.Sprintf("Disk %d goes to", n), s))
 	}
 }
 

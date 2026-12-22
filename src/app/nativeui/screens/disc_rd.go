@@ -120,7 +120,7 @@ func NewServerList(api API) *ServerList {
 	}}
 	s.addName = formInput("APP01, app02.example.com, 10.0.0.15", 0)
 	s.addName.OnEnter = func() { s.addTyped() }
-	addF := formField("Add servers by name or address", s.addName)
+	addF := listField("Add servers by name or address", s.addName)
 	addF.Base().Grow = 1
 	add := ui.SecondaryButton("Add", "", s.addTyped)
 	pick := ui.SecondaryButton("Add from Discovery or the domain…", "", s.openPicker)
@@ -131,7 +131,8 @@ func NewServerList(api API) *ServerList {
 	})
 	s.atOnce.FixedW = 64
 	s.atOnce.PageLook = true // as tall as the address field beside it
-	tools := ui.HBox(8, addF, add, pick, formField("At once", s.atOnce))
+	barButtons(add, pick)
+	tools := ui.HBox(8, addF, add, pick, listField("At once", s.atOnce))
 	tools.Align = ui.AlignEnd
 
 	s.user = formInput(`DOMAIN\user`, 220)
@@ -139,7 +140,7 @@ func NewServerList(api API) *ServerList {
 	s.pass.Password = true
 	s.pass.OnEnter = func() { s.useAccount() }
 	s.useAcct = ui.SecondaryButton("Use this account", "", s.useAccount)
-	fields := ui.HBox(8, formField("User", s.user), formField("Password", s.pass), s.useAcct, ui.Spacer())
+	fields := ui.HBox(8, cardField("User", s.user), cardField("Password", s.pass), s.useAcct, ui.Spacer())
 	fields.Align = ui.AlignEnd
 	s.sign = &installSignIn{user: s.user, pass: s.pass, userF: fields, passF: ui.VBox(0), nearby: true, label: "Read as", relayout: s.relayout}
 	s.sign.onCurrent = func() {
@@ -164,6 +165,7 @@ func NewServerList(api API) *ServerList {
 	s.body = ui.VBox(8)
 	s.tasks = &ui.TaskList{}
 	s.pane = ui.NewDetailsPane(s.body, s.tasks)
+	pagePane(s.pane, "rd", func() *Places { return s.Places }, s.relayout)
 
 	s.selN = ui.Text("No servers selected.", 12.5, ui.WeightSemibold, ui.ToneText)
 	s.checkB = ui.SecondaryButton("Check", "", func() { s.queue(s.pickedRemote(false), "check") })
@@ -196,6 +198,10 @@ type dpBtn struct {
 	Label, Tooltip    string
 	Primary, Disabled bool
 	OnClick           func()
+	// Group names the task's section ("" is Next step); Source is the
+	// button it stands for.
+	Group  string
+	Source *ui.Button
 }
 
 var dpDestructive = regexp.MustCompile(`(?i)\b(delete|uninstall|remove|forget|take out)\b`)
@@ -233,12 +239,12 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 		list = append(list, item{b: b, danger: dpDestructive.MatchString(b.Label)})
 	}
 	task := func(x item) *ui.Task {
-		return &ui.Task{Text: x.b.Label, Disabled: x.b.Disabled, Tooltip: x.b.Tooltip, OnClick: x.b.OnClick}
+		return &ui.Task{Text: x.b.Label, Disabled: x.b.Disabled, Tooltip: x.b.Tooltip, OnClick: x.b.OnClick, Source: x.b.Source}
 	}
 	pick := -1
 	for _, want := range []func(item) bool{
 		func(x item) bool { return !x.sel && x.b.Primary },
-		func(x item) bool { return !x.sel },
+		func(x item) bool { return !x.sel && x.b.Group == "" },
 		func(x item) bool { return x.sel && x.b.Primary },
 	} {
 		for i, x := range list {
@@ -248,7 +254,8 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 		}
 	}
 	t.Head, t.Primary, t.Groups, t.Danger = "Tasks", nil, nil, nil
-	var selT, next []*ui.Task
+	var selT, next, vm []*ui.Task
+	vmName := ""
 	for i, x := range list {
 		switch {
 		case i == pick:
@@ -257,6 +264,9 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 			t.Danger = append(t.Danger, task(x))
 		case x.sel:
 			selT = append(selT, task(x))
+		case x.b.Group != "":
+			vm = append(vm, task(x))
+			vmName = x.b.Group
 		default:
 			next = append(next, task(x))
 		}
@@ -266,10 +276,16 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 	}
 	if len(next) > 0 {
 		name := ""
-		if len(selT) > 0 {
+		if len(selT) > 0 || len(vm) > 0 {
 			name = "Next step"
 		}
 		t.Groups = append(t.Groups, ui.TaskGroup{Name: name, Tasks: next})
+	}
+	if len(vm) > 0 {
+		if len(t.Groups) == 0 {
+			vmName = ""
+		}
+		t.Groups = append(t.Groups, ui.TaskGroup{Name: vmName, Tasks: vm})
 	}
 }
 
@@ -877,6 +893,14 @@ func (s *ServerList) setTasks(lead []dpBtn) {
 		sel = append(sel, dpBtn{Label: b.Text, Primary: b == s.readB, Disabled: b.Disabled, Tooltip: b.Tooltip, OnClick: func() { b.OnClick() }})
 	}
 	dpTasks(s.tasks, lead, sel, len(s.picked()))
+	s.pane.SetSelected(len(s.picked()), s.clearPicked)
+}
+
+// clearPicked is the pane head's Clear.
+func (s *ServerList) clearPicked() {
+	s.list.Checked = map[string]bool{}
+	s.bar()
+	s.relayout()
 }
 
 // checkLine is one .rd-check: its chip, title, words, what to do, Copy

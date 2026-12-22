@@ -217,7 +217,7 @@ func newCvSend(c *Convert) *cvSendWin {
 	s.vm = ui.VBox(10, grid, s.secure, s.tpm, s.thick, ui.VBox(4, s.foldL, fRow), s.foldHint, s.start, s.tick, ui.HBox(0, s.goB, ui.Spacer()))
 	s.vm.Hidden = true
 
-	s.runTitle = ui.Text("Sending", 13, ui.WeightSemibold, ui.ToneText)
+	s.runTitle = bodyText("Sending", 14, ui.WeightBold, "#1b2942")
 	s.runMsg = formHelp("")
 	s.runMsg.Wrap = true
 	s.bar = &progressBar{}

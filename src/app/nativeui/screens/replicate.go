@@ -142,6 +142,7 @@ func NewReplicate(api API) *Replicate {
 	r.views.OnPick = r.setView
 	newJob := ui.PrimaryButton("New job", func() { r.newJob("") })
 	add := ui.SecondaryButton("Add a server", "", func() { r.addServer() })
+	barButtons(newJob, add)
 	r.runbook = ui.SecondaryButton("Write runbook", "", func() { r.writeRunbook() })
 	r.runbook.Tooltip = "Writes the replication runbook (HTML and Word) for every job into the output folder"
 	r.isoJobs = ui.SecondaryButton("Isolated jobs…", "", func() { r.openIsolation("", "", nil) })
@@ -166,7 +167,7 @@ func NewReplicate(api API) *Replicate {
 	r.body = ui.VBox(8)
 	r.tasks = &ui.TaskList{Head: "Tasks"}
 	r.pane = ui.NewDetailsPane(r.body, r.tasks)
-	r.pane.SansTitle()
+	pagePane(r.pane, "rp", func() *Places { return r.Places }, r.relayout)
 	r.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
 	// The page's empty states: above the list while no server has an
 	// agent (rpEmptyTop), and in place of the Targets table while there is
@@ -787,19 +788,42 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 // paintRowButton draws a row's small button (.dp-fix), primary or not,
 // and returns its rectangle.
 func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float64, cell ui.Rect) ui.Rect {
-	if !primary {
-		return paintFix(x, c, text, at, cell)
-	}
 	t := x.Theme
-	f := t.SansFont(11.5, ui.WeightSemibold)
-	w := c.MeasureText(f, text).W + 20
+	w := rowButtonW(x, c, text, primary)
 	if at+w > cell.Right() {
 		at = cell.Right() - w
 	}
 	b := ui.Rect{X: at, Y: cell.Y + (cell.H-22)/2, W: w, H: 22}
-	c.FillRoundRect(b, 6, t.Primary)
-	ui.TextCentered(c, f, ui.Hex("#ffffff"), b.X+10, b, text)
+	fill, line, ink := t.Primary, t.Primary, ui.Hex("#ffffff")
+	if !primary {
+		fill, line, ink = t.Surface, t.LineStrong, t.Ink
+	}
+	c.FillRoundRect(b, 6, fill)
+	c.StrokeRoundRect(b, 6, 1, line)
+	tx := b.X + 9
+	if n := ui.IconFor(text); ui.HasIcon(n) {
+		ui.Icon(c, n, ui.Rect{X: tx - 2, Y: b.Y + 4, W: 14, H: 14}, ink)
+		tx += 15.5
+	}
+	ui.TextCentered(c, rowButtonFont(x, primary), ink, tx, b, text)
 	return b
+}
+
+func rowButtonFont(x *ui.Ctx, primary bool) ui.Font {
+	if primary {
+		return x.Theme.SansFont(11.5, ui.WeightSemibold)
+	}
+	return x.Theme.SansFont(11.5, 500)
+}
+
+// rowButtonW is how wide paintRowButton draws text: 8 px at each side, and
+// its icon (uiIconRules) when its words have one.
+func rowButtonW(x *ui.Ctx, c ui.Canvas, text string, primary bool) float64 {
+	w := c.MeasureText(rowButtonFont(x, primary), text).W + 18
+	if ui.HasIcon(ui.IconFor(text)) {
+		w += 15.5
+	}
+	return w
 }
 
 // paintChipAt draws a chip at x, centered in cell, and returns its width.
@@ -1030,8 +1054,7 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 			delete(r.fixAt, "act:"+k)
 			return
 		}
-		f := x.Theme.SansFont(11.5, ui.WeightSemibold)
-		w := c.MeasureText(f, text).W + 20
+		w := rowButtonW(x, c, text, primary)
 		r.fixAt["act:"+k] = paintRowButton(x, c, text, primary, cell.Right()-w, cell)
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
@@ -1131,8 +1154,7 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 	state.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		f := x.Theme.SansFont(11.5, ui.WeightSemibold)
-		w := c.MeasureText(f, "New job").W + 20
+		w := rowButtonW(x, c, "New job", false)
 		r.fixAt["act:"+k] = paintRowButton(x, c, "New job", false, cell.Right()-w, cell)
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
@@ -1171,12 +1193,11 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 	}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		f := x.Theme.SansFont(11.5, ui.WeightSemibold)
 		text := "Failover & prep"
 		if rpTargetAgain(tg(k)) {
 			text = "Set up again"
 		}
-		w := c.MeasureText(f, text).W + 20
+		w := rowButtonW(x, c, text, false)
 		r.fixAt["act:"+k] = paintRowButton(x, c, text, false, cell.Right()-w, cell)
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {

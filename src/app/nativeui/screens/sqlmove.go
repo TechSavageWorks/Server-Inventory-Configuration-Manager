@@ -221,7 +221,7 @@ func newSqAuth(signed func() string, relayout func()) *sqAuth {
 	a.sql.OnPick = func() { a.set("sql") }
 	a.user, a.pass = formInput(`DOMAIN\user`, 0), formInput("", 0)
 	a.pass.Password = true
-	a.fields = newEqualCols(3, 12).box(formField("Account", a.user), formField("Password", a.pass), ui.Spacer())
+	a.fields = newEqualCols(3, 12).box(cardField("Account", a.user), cardField("Password", a.pass), ui.Spacer())
 	a.why = formHelp("")
 	a.why.Wrap = true
 	head := ui.HBox(14, ui.Text("Connect as", 12, ui.WeightSemibold, ui.ToneText), a.cur, a.win, a.sql)
@@ -299,6 +299,8 @@ type SqlMove struct {
 	// OpenJobs shows the plan's row in Jobs (asOpenFor task:sql:ID).
 	OpenJobs func(key string)
 	Now      func() time.Time
+	// Places remembers the details pane and the database picked.
+	Places *Places
 
 	ctx   *ui.Ctx
 	stop  chan struct{}
@@ -360,7 +362,7 @@ type SqlMove struct {
 	planStatus map[string]string
 	planBad    map[string]bool
 	planPass   map[string]map[string]*ui.TextField
-	paneBox    *ui.Box
+	paneGap    ui.Widget
 	pane       *ui.DetailsPane
 	paneBody   *ui.Box
 	tasks      *ui.TaskList
@@ -386,12 +388,12 @@ func NewSqlMove(api API) *SqlMove {
 	s.paneBody = ui.VBox(8)
 	s.tasks = &ui.TaskList{}
 	s.pane = ui.NewDetailsPane(s.paneBody, s.tasks)
-	s.pane.SansTitle()
+	pagePane(s.pane, "sq", func() *Places { return s.Places }, s.relayout)
 	gap := ui.Spacer()
 	gap.Base().Grow, gap.Base().FixedH = 0, 8
-	s.paneBox = ui.VBox(0, gap, s.pane)
-	s.paneBox.Hidden = true
-	card := ui.NewToolCard("Move SQL databases", s.openAbout, s.notice, sc, s.paneBox)
+	s.paneGap = gap
+	gap.Base().Hidden, s.pane.Hidden = true, true
+	card := ui.NewToolCard("Move SQL databases", s.openAbout, s.notice, sc, gap, s.pane)
 	card.Grow = 1
 	s.Children = []ui.Widget{card}
 	s.Grow = 1
@@ -541,7 +543,7 @@ func (s *SqlMove) view() *SqRead {
 	return s.state.Read
 }
 
-func sqHeading(t string) *ui.Label { return ui.Text(t, 13, ui.WeightSemibold, ui.ToneText) }
+func sqHeading(t string) *ui.Label { return bodyText(t, 14, ui.WeightBold, "#1b2942") }
 
 func (s *SqlMove) build() {
 	s.stepper = ui.NewStepper("Servers", "Databases", "Server objects", "Copy and cutover", "Review and start")
@@ -554,7 +556,7 @@ func (s *SqlMove) build() {
 	s.dstA = newSqAuth(s.signed, s.relayout)
 	servers := newEqualCols(2, 16)
 	servers.Top = true
-	servers.Children = []ui.Widget{ui.VBox(8, formField("Old SQL Server", s.srcF), s.srcA.box), ui.VBox(8, formField("New SQL Server", s.dstF), s.dstA.box)}
+	servers.Children = []ui.Widget{ui.VBox(8, cardField("Old SQL Server", s.srcF), s.srcA.box), ui.VBox(8, cardField("New SQL Server", s.dstF), s.dstA.box)}
 	s.readB = ui.PrimaryButton("Read both servers", s.doRead)
 	s.readStatus = formHelp("")
 	s.readStatus.Hidden = true
@@ -614,15 +616,15 @@ func (s *SqlMove) build() {
 	s.concS = pageSelect([]ui.Option{{Value: "1", Text: "1"}, {Value: "2", Text: "2"}, {Value: "3", Text: "3"}, {Value: "4", Text: "4"}}, "2")
 	s.modeS = pageSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now")
 	s.startAtF = formInput("2026-12-22 6:00 PM", 0)
-	s.startAtBox = ui.VBox(0, formField("Start at (this computer's time)", s.startAtF))
+	s.startAtBox = ui.VBox(0, cardField("Start at (this computer's time)", s.startAtF))
 	s.startAtBox.Hidden = true
 	s.modeS.OnChange = func(v string) { s.startAtBox.Hidden = v != "at"; s.relayout() }
 	row1 := newEqualCols(3, 12)
 	row1.Top = true
-	row1.Children = []ui.Widget{formField("Data files on the new server", s.dataF), formField("Log files on the new server", s.logF), formField("Ship the log every", s.syncS)}
+	row1.Children = []ui.Widget{cardField("Data files on the new server", s.dataF), cardField("Log files on the new server", s.logF), cardField("Ship the log every", s.syncS)}
 	row2 := newEqualCols(3, 12)
 	row2.Top = true
-	row2.Children = []ui.Widget{formField("Databases copied at once", s.concS), formField("Start the first copies", s.modeS), s.startAtBox}
+	row2.Children = []ui.Widget{cardField("Databases copied at once", s.concS), cardField("Start the first copies", s.modeS), s.startAtBox}
 	s.suggestNote = formHelp("")
 	s.aliasName, s.aliasZone, s.aliasDNS = formInput("sql-app", 0), formInput("corp.example.com", 0), formInput("DC1", 0)
 	for _, f := range []*ui.TextField{s.aliasName, s.aliasZone, s.aliasDNS} {
@@ -633,7 +635,7 @@ func (s *SqlMove) build() {
 	s.aliasSum = formHelp("")
 	aliasRow := ui.HBox(8, ui.NewLinkButton("Move a DNS alias at cutover (optional)", s.openAlias), grow(s.aliasSum))
 	aliasRow.Align = ui.AlignCenter
-	p3 := ui.VBox(10, sqHeading("4. Copy and cutover"), formField("Backup folder both SQL Servers can reach", brow), s.backupNote, frow, row1, row2, s.suggestNote, aliasRow)
+	p3 := ui.VBox(10, sqHeading("4. Copy and cutover"), cardField("Backup folder both SQL Servers can reach", brow), s.backupNote, frow, row1, row2, s.suggestNote, aliasRow)
 
 	// 5. Review and start.
 	s.nameF = formInput("Finance SQL to NEWSQL", 0)
@@ -646,7 +648,7 @@ func (s *SqlMove) build() {
 	s.startStatus.Hidden = true
 	nameRow := newEqualCols(3, 12)
 	nameRow.Top = true
-	nameRow.Children = []ui.Widget{formField("Plan name", s.nameF), ui.Spacer(), ui.Spacer()}
+	nameRow.Children = []ui.Widget{cardField("Plan name", s.nameF), ui.Spacer(), ui.Spacer()}
 	startRow := ui.HBox(10, s.checkB, s.startB, grow(s.startStatus))
 	startRow.Align = ui.AlignCenter
 	p4 := ui.VBox(10, sqHeading("5. Review and start"), nameRow, s.findings, s.confirm, startRow)
@@ -718,7 +720,7 @@ func (s *SqlMove) openAlias() {
 	help := formHelp("Applications that connect through an alias (a DNS CNAME such as sql-app) keep working without a change: the alias is pointed at the new server once every database is cut over, and Roll back points it back. The old server's own name is never changed.")
 	fields := newEqualCols(3, 12)
 	fields.Top = true
-	fields.Children = []ui.Widget{formField("Alias", s.aliasName), formField("DNS zone", s.aliasZone), formField("DNS server", s.aliasDNS)}
+	fields.Children = []ui.Widget{cardField("Alias", s.aliasName), cardField("DNS zone", s.aliasZone), cardField("DNS server", s.aliasDNS)}
 	done := ui.PrimaryButton("Done", nil)
 	dr := ui.NewDrawer("Move a DNS alias at cutover (optional)", ui.VBox(12, help, fields, s.aliasSpn, s.aliasAuto), done)
 	dr.Kind = ui.DrawerFold
@@ -1376,7 +1378,7 @@ func (s *SqlMove) openAbout() {
 }
 
 // AboutScreen is the app menu's About this screen.
-func (s *SqlMove) AboutScreen() { s.openAbout() }
+func (s *SqlMove) AboutScreen() bool { s.openAbout(); return true }
 
 // openLog is the Activity fold as a right-side drawer (rule 330).
 func (s *SqlMove) openLog() {

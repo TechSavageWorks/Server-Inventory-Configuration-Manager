@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -18,8 +19,54 @@ func LoadIcons(index []byte) error {
 	if err != nil {
 		return err
 	}
-	Icons = m
+	rules, err := ParseIconRules(string(index))
+	if err != nil {
+		return err
+	}
+	Icons, iconRules = m, rules
 	return nil
+}
+
+// IconRule gives a button its icon from its words (uiIconRules).
+type IconRule struct {
+	Words *regexp.Regexp
+	Icon  string
+}
+
+var iconRules []IconRule
+
+// ParseIconRules reads uiIconRules from index.html's source.
+func ParseIconRules(src string) ([]IconRule, error) {
+	const marker = "var uiIconRules=["
+	i := strings.Index(src, marker)
+	if i < 0 {
+		return nil, fmt.Errorf("nativeui: icon rules not found")
+	}
+	line, _, _ := strings.Cut(src[i+len(marker):], "];")
+	var out []IconRule
+	for _, m := range iconRuleRe.FindAllStringSubmatch(line+"]", -1) {
+		re, err := regexp.Compile("(?i)" + m[1])
+		if err != nil {
+			return nil, fmt.Errorf("nativeui: icon rule %q: %w", m[1], err)
+		}
+		out = append(out, IconRule{re, m[2]})
+	}
+	if len(out) != strings.Count(line, "/i,'") {
+		return nil, fmt.Errorf("nativeui: %d icon rules read of %d", len(out), strings.Count(line, "/i,'"))
+	}
+	return out, nil
+}
+
+var iconRuleRe = regexp.MustCompile(`\[/(.+?)/i,'(\w+)'\]`)
+
+// IconFor is uiIconFor: the icon that goes with a button's words, or "".
+func IconFor(label string) string {
+	for _, r := range iconRules {
+		if r.Words.MatchString(label) {
+			return r.Icon
+		}
+	}
+	return ""
 }
 
 // ParseIconTable extracts uiIconPaths and vmIconPaths from index.html's source.

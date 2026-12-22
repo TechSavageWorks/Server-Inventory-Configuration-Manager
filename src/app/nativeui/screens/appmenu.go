@@ -16,18 +16,16 @@ import (
 type (
 	// ListRefresher is a screen F5 and Refresh this list read again (mbLoader).
 	ListRefresher interface{ RefreshList() }
-	// ScreenAbout is a screen with an About fold (About this screen).
+	// ScreenAbout is a screen whose About is not its card's toggle.
 	ScreenAbout interface{ AboutScreen() bool }
-	// DetailsPaner is a screen with a details pane to hide (mbPane).
-	DetailsPaner interface {
-		DetailsPane() (has, hidden bool)
-		SetDetailsPaneHidden(bool)
-	}
 )
 
 func (j *Jobs) RefreshList()              { go j.load() }
 func (r *Replicate) RefreshList()         { go r.load() }
 func (d *DomainControllers) RefreshList() { go d.load() }
+func (h *Hosts) RefreshList()             { go h.load() }
+func (b *Backups) RefreshList()           { go b.load() }
+func (f *ReplicateFolders) RefreshList()  { go f.load() }
 
 func (c *Convert) AboutScreen() bool           { c.openAbout(); return true }
 func (d *DomainControllers) AboutScreen() bool { d.openAbout(); return true }
@@ -130,24 +128,24 @@ func (m *AppMenu) Groups(x *ui.Ctx) []AppMenuGroup {
 	}
 	det := AppMenuItem{ID: "mbDetails", Text: "Details pane", Icon: "details", Disabled: true,
 		Why: "This screen has no details pane. Open a list such as Migration plans or Jobs first."}
-	if p, ok := screen.(DetailsPaner); ok {
-		if has, hidden := p.DetailsPane(); has {
-			det.Disabled, det.Why = false, ""
-			det.Text = "Hide details pane"
-			if hidden {
-				det.Text = "Show details pane"
-			}
-			det.Action = func() { p.SetDetailsPaneHidden(!hidden) }
+	if p := shownPane(screen); p != nil {
+		det.Disabled, det.Why = false, ""
+		det.Text = "Hide details pane"
+		if p.Hides() {
+			det.Text = "Show details pane"
 		}
+		det.Action = func() { p.SetHide(!p.Hides()) }
 	}
 	ref := AppMenuItem{ID: "mbRefresh", Text: "Refresh this list", Icon: "refresh", Kbd: "F5", Disabled: true,
 		Why: "This screen has no list to refresh. F5 reads the source again where a screen picks one."}
-	if r, ok := screen.(ListRefresher); ok {
-		ref.Disabled, ref.Why, ref.Action = false, "", r.RefreshList
+	if r := shownRefresh(screen); r != nil {
+		ref.Disabled, ref.Why, ref.Action = false, "", r
 	}
 	about := AppMenuItem{ID: "mbAboutScreen", Text: "About this screen", Icon: "about"}
 	if a, ok := screen.(ScreenAbout); ok {
 		about.Action = func() { a.AboutScreen() }
+	} else if open := shownAbout(screen); open != nil {
+		about.Action = open
 	}
 	view = append(view, det, ref, item("mbCustomize", "Customize toolbar…", "customize", act("mbCustomize")), about)
 
@@ -499,8 +497,8 @@ func (m *AppMenu) Shortcut(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	}
 	if e.Key == ui.KeyF5 && e.Mods == 0 && m.Screen != nil {
-		if r, ok := m.Screen().(ListRefresher); ok {
-			r.RefreshList()
+		if r := shownRefresh(m.Screen()); r != nil {
+			r()
 		}
 		return true
 	}
