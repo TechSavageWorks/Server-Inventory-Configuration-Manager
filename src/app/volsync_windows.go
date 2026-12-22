@@ -357,20 +357,34 @@ func (a *application) vsListDests() []vsDest {
 }
 
 // vsCopyRootSecurity gives the new volume's root the old drive's root
-// permissions and owner, with SetFileSecurity, which does not walk the tree.
-func vsCopyRootSecurity(source, dest string) error {
+// permissions and owner, without walking the tree. fixed says they differed.
+func vsCopyRootSecurity(source, dest string) (fixed bool, err error) {
 	// Rule 301: owner, group, access and auditing with their inheritance
 	// flags, exactly; the older owner-and-access copy only when that fails.
-	_, first := vsApplySourceSecurity(source, dest)
+	fixed, first := vsApplySourceSecurity(source, dest, "")
 	if first == nil {
-		return nil
+		return fixed, nil
 	}
 	// An owner that is not an account of this computer can only be set with
 	// the restore privilege, which this thread holds inside a session.
-	if err := vsSecuritySession(func() error { return vsCopyRootOwnerAndAccess(source, dest) }); err != nil {
-		return fmt.Errorf("%w (first try: %v)", err, first)
+	if err := vsSecuritySession(func() error { return vsCopyRootOwnerAndAccess(source, vsVolumeTop(dest)) }); err != nil {
+		return false, fmt.Errorf("%w (first try: %v)", err, first)
 	}
-	return nil
+	return true, nil
+}
+
+// vsVolumeTop is the volume's own path for a volume mounted in a folder: the
+// functions that take a path may act on that folder itself.
+func vsVolumeTop(dest string) string {
+	name, err := windows.UTF16PtrFromString(strings.TrimRight(dest, `\`) + `\`)
+	if err != nil {
+		return dest
+	}
+	var volume [64]uint16
+	if windows.GetVolumeNameForVolumeMountPoint(name, &volume[0], uint32(len(volume))) != nil {
+		return dest
+	}
+	return windows.UTF16ToString(volume[:])
 }
 
 func vsCopyRootOwnerAndAccess(source, dest string) error {
@@ -862,10 +876,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			vsSample(q, used, total, time.Now().UTC())
 		}
 	})
-	if ctx.Err() == nil && !p.RootACL && !p.System {
-		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
-			a.vsLog("Data drives: %s: %v", p.Letter, err)
+	// Every pass, not once: earlier versions recorded it as done after
+	// writing to the folder the volume is mounted in (rule 377).
+	if ctx.Err() == nil && !p.System {
+		if fixed, err := vsCopyRootSecurity(source, p.Dest); err != nil {
+			a.vsLog("Data drives: %s: the top folder's owner and permissions: %v", p.Letter+":", err)
 		} else {
+			if fixed {
+				a.vsLog("Data drives: %s: the top folder now has the old server's owner and permissions.", p.Letter+":")
+			}
 			a.vsSetPair(p.Letter, func(q *vsPair) { q.RootACL = true })
 		}
 	}

@@ -118,12 +118,12 @@ func TestVSReviewLiveReadDoesNotRepair(t *testing.T) {
 		if e = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); e != nil {
 			return e
 		}
-		s, _, e := vsReviewRead(path)
+		s, _, e := vsReviewRead(path, "")
 		if e != nil {
 			return e
 		}
 		defer windows.CloseHandle(s)
-		d, _, e := vsReviewRead(filepath.Join(dst, "item"))
+		d, _, e := vsReviewRead(dst, "item")
 		if e != nil {
 			return e
 		}

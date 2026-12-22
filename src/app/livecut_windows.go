@@ -524,6 +524,9 @@ func (o *lcWindowsOps) FinalPass() error {
 		// Compare every file during the downtime: every item is checked.
 		scope = nil
 	}
+	if !vsFilesSystem(o.plan) {
+		o.lcDiskPermissions()
+	}
 	err = o.verifyFilesSel(true, true, scope, &lcCheckSel{
 		perm:   func(l string) bool { return lcCheckNeeded(checks, "permissions", l) },
 		shares: lcCheckNeeded(checks, "shares", ""),

@@ -63,7 +63,7 @@ func init() {
 // followed), and the names of the folders to walk into.
 func vsSecReadFolder(root, rel string, system bool) (own string, files []vsSecFile, dirs []string, err error) {
 	path := filepath.Join(root, rel)
-	h, _, err := vsOpenWithSharing(path, false, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+	h, _, err := vsOpenItem(root, rel, false, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
 	if err != nil {
 		return "", nil, nil, err
 	}
