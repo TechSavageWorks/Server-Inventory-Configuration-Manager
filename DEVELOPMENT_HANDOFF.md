@@ -1,3 +1,7 @@
+## Shared plan settings for live server jobs · 3.6.46 being prepared (2026-12-22)
+
+- **3.6.46** (rule 371; #1264 and #1267): a Replicate servers job in a migration plan follows the plan's sync interval, bandwidth and business hours, SQL/DC full read, start time, VMs copied at once (agent-side `firstRoundAt` hold renewed by the console), test network, and a production VM's start, high availability and DC time sync. Tested with Go tests and headless workspace checks only; not against a real agent or Hyper-V host. Still VMs only: recovery points, keep MAC, BIOS identity, old VM rename and disconnect, fix-up.
+
 ## 3.6.45 published on December 22, 2026
 
 [Stable 3.6.45](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.45) shipped at 07:14 UTC from `f993fe27f229`. The security changes from [#1266](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1266) went to main through [#1271](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1271). [#1274](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1274) changed only the publication marker. [#1275](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1275) merged the published history back into `release/next`. The [3.6.44 size limit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.44) shipped separately. Later shared plan changes stay in the next batch.
@@ -9,7 +13,7 @@
 
 [Release checks and limits](docs/VALIDATION.md#3645-published-verification) cover 18 public downloads, both feed addresses and all 46 checks in the signed Windows upgrade and rollback. [Read the upgrade instructions](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before pairing again or retiring the source server.
 
-The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) stopped at the VM console. The documentation follow-up updates the demo's console stream and report loader, refreshes all 57 screenshots from the released interface and keeps the tour's numbered lines separate on narrow screens. No Windows build is needed for these documentation changes.
+The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) stopped at the VM console. [The documentation follow-up](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1276) updates the demo's console stream and report loader, refreshes all 57 screenshots from the released interface and keeps the tour's numbered lines separate on narrow screens. No Windows build is needed for these documentation changes.
 
 ## Update size limit 128 MiB · 3.6.44 published (2026-12-22)
 

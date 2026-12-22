@@ -2,7 +2,9 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func msTestPlan() mbSettings {
@@ -66,7 +68,7 @@ func TestMoveSharedPlanPicksMembersOnly(t *testing.T) {
 		{Agent: "a4", Reachable: false, Job: replJobView{Spec: replJobSpec{ID: "j4"}, Status: replJobStatus{State: replStateIdle}}},
 		{Agent: "a5", Reachable: true, Job: replJobView{Spec: replJobSpec{ID: "j5"}, Status: replJobStatus{State: replStateIdle}}},
 	}
-	pushes := msPlan(groups, plans, jobs, nil)
+	pushes := msPlan(groups, plans, jobs, nil, time.Now())
 	if len(pushes) != 1 || pushes[0].Agent != "a1" || pushes[0].PlanName != "Wave 1" {
 		t.Fatalf("pushes = %+v", pushes)
 	}
@@ -93,5 +95,158 @@ func TestMoveSharedTableCoversEveryKeyOnce(t *testing.T) {
 		if !found {
 			t.Fatalf("%s is pushed to live jobs but not marked Live", key)
 		}
+	}
+}
+
+func msNewJob(agent, id, name, state string) msJob {
+	return msJob{Agent: agent, Name: name, Reachable: true, Job: replJobView{Spec: replJobSpec{ID: id, Name: name, IntervalMinutes: 15, Throttle: msTestPlan().Throttle}, Status: replJobStatus{State: state}}}
+}
+
+func TestMoveSharedCopiedAtOnceHoldsTheRest(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	plan := msTestPlan()
+	plan.Concurrency = 2
+	plans := []mbPlanView{{ID: "p1", Name: "Wave 1", Settings: plan}}
+	groups := planGroupFile{Members: map[string]string{}}
+	jobs := []msJob{msNewJob("a1", "j1", "APP01", replStateSyncing), msNewJob("a2", "j2", "FS02", replStateNeverRun), msNewJob("a3", "j3", "FS01", replStateNeverRun), msNewJob("a4", "j4", "SQL01", replStateIdle)}
+	jobs[3].Job.Status.InitialCopyAt = now // seeded: takes no seat
+	for _, j := range jobs {
+		groups.Members[asKey(asKindJob, j.Agent, j.Job.Spec.ID)] = "p1"
+	}
+	pushes := msPlan(groups, plans, jobs, nil, now)
+	got := map[string]*time.Time{}
+	for _, p := range pushes {
+		got[p.Spec.Name] = p.Spec.FirstRoundAt
+	}
+	// APP01 copies (seat 1); FS01 comes first by name and takes seat 2,
+	// starting now (no change needed); FS02 is held for 15 minutes.
+	if _, pushed := got["FS01"]; pushed {
+		t.Fatalf("FS01 has a seat and nothing to change: %+v", pushes)
+	}
+	if at := got["FS02"]; at == nil || !at.Equal(now.Add(msHoldFor)) {
+		t.Fatalf("FS02 should be held until %s, got %v", now.Add(msHoldFor), at)
+	}
+	// The next poll, five minutes on, does not push FS02 again.
+	jobs[1].Job.Spec.FirstRoundAt = got["FS02"]
+	for _, p := range msPlan(groups, plans, jobs, nil, now.Add(5*time.Minute)) {
+		if p.Spec.Name == "FS02" {
+			t.Fatal("a fresh hold was pushed again at every poll")
+		}
+	}
+	// APP01 finishes its first copy: FS02 is released.
+	jobs[0].Job.Status = replJobStatus{State: replStateIdle, InitialCopyAt: now}
+	released := false
+	for _, p := range msPlan(groups, plans, jobs, nil, now.Add(6*time.Minute)) {
+		if p.Spec.Name == "FS02" && p.Spec.FirstRoundAt == nil {
+			released = true
+		}
+	}
+	if !released {
+		t.Fatal("FS02 was not released when a seat freed")
+	}
+}
+
+func TestMoveSharedStartTimeHoldsNewJobsOnly(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	plan := msTestPlan()
+	plan.Concurrency, plan.StartAt = 1, now.Add(3*time.Hour)
+	plans := []mbPlanView{{ID: "p1", Name: "Wave 1", Settings: plan}}
+	jobs := []msJob{msNewJob("a1", "j1", "APP01", replStateNeverRun), msNewJob("a2", "j2", "APP02", replStateNeverRun), msNewJob("a3", "j3", "APP03", replStateIdle)}
+	groups := planGroupFile{Members: map[string]string{}}
+	for _, j := range jobs {
+		groups.Members[asKey(asKindJob, j.Agent, j.Job.Spec.ID)] = "p1"
+	}
+	got := map[string]*time.Time{}
+	for _, p := range msPlan(groups, plans, jobs, nil, now) {
+		got[p.Spec.Name] = p.Spec.FirstRoundAt
+	}
+	if at := got["APP01"]; at == nil || !at.Equal(plan.StartAt) {
+		t.Fatalf("APP01 should start with the plan: %v", at)
+	}
+	if at := got["APP02"]; at == nil || !at.Equal(plan.StartAt.Add(msHoldFor)) {
+		t.Fatalf("APP02 has no seat and waits past the plan's start: %v", at)
+	}
+	if _, pushed := got["APP03"]; pushed {
+		t.Fatal("a job that already copies was given a start time")
+	}
+}
+
+func TestReplicationFirstRoundWaitsForItsPlan(t *testing.T) {
+	agent, _, clock, receiver, _ := replTestSetup(t)
+	spec := replTestSpec(receiver)
+	at := clock.Now().Add(30 * time.Minute)
+	spec.FirstRoundAt = &at
+	view, err := agent.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Spec.FirstRoundAt == nil || !view.Spec.FirstRoundAt.Equal(at) {
+		t.Fatalf("the start time was not kept: %+v", view.Spec.FirstRoundAt)
+	}
+	agent.Tick()
+	view = replWaitIdle(t, agent, view.Spec.ID)
+	if view.Status.State != replStateNeverRun || view.Status.Rounds != 0 || !view.Status.NextRun.Equal(at) || !strings.Contains(view.Status.Message, "Waiting for its migration plan") {
+		t.Fatalf("a job waiting for its plan started or said nothing: %+v", view.Status)
+	}
+	// The plan releases it early (a seat freed): it starts at the next tick.
+	spec.ID, spec.FirstRoundAt, spec.Receiver.Code = view.Spec.ID, nil, ""
+	if _, err := agent.SaveJob(spec); err != nil {
+		t.Fatal(err)
+	}
+	agent.Tick()
+	view = replWaitIdle(t, agent, spec.ID)
+	if view.Status.Rounds != 1 {
+		t.Fatalf("the released job did not start: %+v", view.Status)
+	}
+	// A job that has run is never held again by a start time.
+	later := clock.Now().Add(time.Hour)
+	spec.FirstRoundAt = &later
+	if _, err := agent.SaveJob(spec); err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(6 * time.Minute)
+	agent.Tick()
+	view = replWaitIdle(t, agent, spec.ID)
+	if view.Status.Rounds != 2 {
+		t.Fatalf("a start time held a job that already copies: %+v", view.Status)
+	}
+}
+
+func TestMoveSharedJobThatLeftItsPlanIsReleased(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	hold := now.Add(10 * time.Minute)
+	j := msNewJob("a1", "j1", "APP01", replStateNeverRun)
+	j.Job.Spec.FirstRoundAt = &hold
+	pushes := msPlan(planGroupFile{Members: map[string]string{}}, []mbPlanView{{ID: "p1", Settings: msTestPlan()}}, []msJob{j}, nil, now)
+	if len(pushes) != 1 || pushes[0].Spec.FirstRoundAt != nil || pushes[0].Plan != "" {
+		t.Fatalf("a job outside any plan kept its hold: %+v", pushes)
+	}
+	// An agent added to a plan before its job existed counts as in it.
+	groups := planGroupFile{Members: map[string]string{asKey(asKindAgent, "a1"): "p1"}}
+	for _, p := range msPlan(groups, []mbPlanView{{ID: "p1", Settings: msTestPlan()}}, []msJob{j}, nil, now) {
+		if p.Plan != "p1" {
+			t.Fatalf("the agent's plan was not used: %+v", p)
+		}
+	}
+}
+
+func TestMoveSharedDomainControllerTimeSyncOffInProductionOnly(t *testing.T) {
+	// Rule 371: a production VM from a domain controller's live server
+	// copies gets Hyper-V's time synchronization turned off; a test VM never.
+	folder, tests := `D:\Received`, `D:\Received\Test failovers`
+	request := replFailoverRequest{Mode: "production", Name: "DC01", Copies: []string{"DC01-disk0.vhdx"}, Generation: 2, CPUs: 2, MemoryMB: 4096, Start: true, TimeSyncOff: true}
+	plan, _, err := replFailoverPlan(request, folder, tests)
+	if err != nil || !plan.TimeSyncOff || !strings.Contains(plan.Script(), "Disable-VMIntegrationService") {
+		t.Fatalf("production DC: err %v, off %v", err, plan != nil && plan.TimeSyncOff)
+	}
+	plan.noteReport(vmTimeSyncWas + " True")
+	plan.noteReport(vmTimeSyncOff)
+	notes := plan.TimeSyncNotes("6f1d4c3a-0000-4000-8000-000000000001", "")
+	if len(notes) != 1 || !strings.Contains(notes[0], "was turned off") {
+		t.Fatalf("notes %q", notes)
+	}
+	request.Mode, request.Name = "test", "DC01-TEST"
+	if plan, _, _ := replFailoverPlan(request, folder, tests); plan.TimeSyncOff || strings.Contains(plan.Script(), "Disable-VMIntegrationService") {
+		t.Fatal("a test VM had time synchronization turned off")
 	}
 }
