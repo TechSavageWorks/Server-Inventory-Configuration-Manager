@@ -224,11 +224,16 @@ func TestLiveCutoverRecordSurvivesARestart(t *testing.T) {
 	r.startStep("cutover", time.Now())
 	r.endStep("cutover", "done", "", time.Now())
 	r.startStep("drives", time.Now())
+	// While it runs, the target's service is not started again (rule 372).
+	root := filepath.Dir(filepath.Dir(file))
+	if !lcRecordRunning(root) || lcRecordRunning(t.TempDir()) {
+		t.Fatal("a running cutover's record was not told apart")
+	}
 	// The application stops here: a new one reads the record.
 	var again lcRunner
 	again.Attach(file, time.Now())
 	v := again.View()
-	if v == nil || v.Running || v.Done {
+	if v == nil || v.Running || v.Done || lcRecordRunning(root) {
 		t.Fatalf("view after a restart %+v", v)
 	}
 	if !strings.Contains(v.Error, "Continue the cutover") || !strings.Contains(v.Error, `"Make the final copy of D:, E: to the target server`) {

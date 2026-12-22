@@ -126,6 +126,9 @@ func vmInstallReceiverServiceHere(folder string, port int, rotateKey, requireKey
 	if !isAdministrator() {
 		return nil, 0, errors.New("the account is not an administrator on this computer")
 	}
+	if _, running := vmReceiverServiceStatus(); running && lcRecordRunning(vmReceiverServiceDataDir()) {
+		return nil, 0, errors.New(lcRunningText)
+	}
 	if err := os.MkdirAll(folder, 0755); err != nil {
 		return nil, 0, fmt.Errorf("the folder could not be made: %w", err)
 	}

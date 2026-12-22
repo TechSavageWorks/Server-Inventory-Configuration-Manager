@@ -105,6 +105,12 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 	reply, err := a.replAgentScript(ctx, "Receiver", host, user, password, port, log, extra...)
 	if err != nil {
 		a.replLog(host + ": the receiver was not started: " + err.Error())
+		if strings.Contains(err.Error()+strings.Join(lines, "\n"), lcRunningText) {
+			return reply, "", "", &userMsg{
+				Say: "Nothing was changed on " + host + ": a live cutover is running there.",
+				Do:  "Wait for the cutover to finish or pause it, then press Start target service again.",
+			}
+		}
 		return reply, "", "", &userMsg{
 			Say:     "The receiver was not started on " + host + ".",
 			Do:      "Check that PowerShell remoting answers on it and that the account is an administrator there, then try again.",
