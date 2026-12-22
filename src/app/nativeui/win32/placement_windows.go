@@ -109,3 +109,69 @@ func (w *Window) followMonitor() {
 	w.placement.Top += dy
 	w.placement.Bottom += dy
 }
+
+// FitPlacement fits a saved placement into the work area of the monitor
+// nearest to it, so a window saved on a larger or removed screen opens
+// whole on the screen there is now. ok is false when it can't be fitted.
+func FitPlacement(p Placement) (Placement, bool) {
+	if !p.valid() {
+		return p, false
+	}
+	r := rect{p.Left, p.Top, p.Right, p.Bottom}
+	work, ok := monitorWork(call(pMonitorFromRect, uintptr(unsafe.Pointer(&r)), 2 /* MONITOR_DEFAULTTONEAREST */))
+	if !ok {
+		return p, false
+	}
+	f := fitRect(r, work)
+	return Placement{Left: f.Left, Top: f.Top, Right: f.Right, Bottom: f.Bottom, Maximized: p.Maximized}, true
+}
+
+// fitRect shrinks r to fit work and moves it inside work.
+func fitRect(r, work rect) rect {
+	w, h := r.Right-r.Left, r.Bottom-r.Top
+	if ww := work.Right - work.Left; w > ww {
+		w = ww
+	}
+	if wh := work.Bottom - work.Top; h > wh {
+		h = wh
+	}
+	x, y := r.Left, r.Top
+	if x+w > work.Right {
+		x = work.Right - w
+	}
+	if y+h > work.Bottom {
+		y = work.Bottom - h
+	}
+	if x < work.Left {
+		x = work.Left
+	}
+	if y < work.Top {
+		y = work.Top
+	}
+	return rect{x, y, x + w, y + h}
+}
+
+// fitFirstFrame keeps a first window (no saved placement) inside its
+// monitor's work area and centers it there, so a 1366x768 default never
+// runs off a 1024x768 screen. A window that fills the work area starts
+// maximized.
+func (w *Window) fitFirstFrame() (maximize bool) {
+	var wr rect
+	getWindowRect(w.hwnd, &wr)
+	work, ok := monitorWork(call(pMonitorFromWindow, w.hwnd, 2))
+	if !ok {
+		return false
+	}
+	ww, wh := work.Right-work.Left, work.Bottom-work.Top
+	fw, fh := wr.Right-wr.Left, wr.Bottom-wr.Top
+	maximize = fw >= ww || fh >= wh
+	if fw > ww {
+		fw = ww
+	}
+	if fh > wh {
+		fh = wh
+	}
+	x, y := work.Left+(ww-fw)/2, work.Top+(wh-fh)/2
+	call(pSetWindowPos, w.hwnd, 0, uintptr(x), uintptr(y), uintptr(fw), uintptr(fh), swpNoZOrder|swpNoActivate)
+	return maximize
+}

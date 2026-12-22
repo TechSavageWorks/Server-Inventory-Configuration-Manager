@@ -117,6 +117,10 @@ type Overlay struct {
 	// Backdrop overrides the theme's backdrop color for a modal overlay
 	// (the drawers' rgba(16,24,40,.34)).
 	Backdrop Color
+	// ToolScoped overlays belong to the tool showing under them (a pane
+	// drawer); CloseToolScoped closes them when the tool or tab changes.
+	ToolScoped bool
+	closeHook  func() bool
 	// restore is the focus to return to when the overlay closes.
 	restore        Widget
 	pressedOutside bool
@@ -279,6 +283,19 @@ func (u *UI) CloseOverlay(o *Overlay) {
 
 // Overlays returns the open overlays, bottom first.
 func (u *UI) Overlays() []*Overlay { return u.overlays }
+
+// CloseToolScoped closes the overlays that belong to the tool showing now
+// (ToolScoped), through their own close so their owners stop polling.
+func (u *UI) CloseToolScoped() {
+	for _, o := range append([]*Overlay(nil), u.overlays...) {
+		if !o.ToolScoped {
+			continue
+		}
+		if o.closeHook == nil || !o.closeHook() {
+			u.CloseOverlay(o)
+		}
+	}
+}
 
 func (u *UI) top() *Overlay {
 	if len(u.overlays) == 0 {

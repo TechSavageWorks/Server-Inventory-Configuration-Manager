@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -412,7 +414,16 @@ func (app *application) openNativeWindow(address string) bool {
 			rep.OpenRollbackIn(&win.UI.Ctx, agent, job)
 		}
 	}
+	shownAt := ""
 	show = func() {
+		// A tool's pane drawer (Plan settings) closes when the tab or tool
+		// changes, as the page's pane does inside its tool's tab.
+		if at := string(st.Area) + "/" + st.Tool[st.Area]; at != shownAt {
+			if shownAt != "" && win != nil {
+				win.UI.CloseToolScoped()
+			}
+			shownAt = at
+		}
 		var want ui.Widget = content
 		// Discovery's four tools (screens/disc*.go).
 		if st.Area == shell.AreaDiscovery {
@@ -735,6 +746,8 @@ func (app *application) openNativeWindow(address string) bool {
 			MinWidth:     800,
 			MinHeight:    600,
 			IconResource: 1,
+			Placement:    app.loadNativePlacement(),
+			OnPlacement:  app.saveNativePlacement,
 			Ready: func(w *win32.Window) {
 				win = w
 				jobs.Post = w.Post
@@ -839,4 +852,49 @@ func nativeMotionHostReason() string {
 		return "This computer has two or fewer processors."
 	}
 	return ""
+}
+
+// nativePlacementPath keeps the native window's size and place apart from
+// the browser window's window.json: that file holds workspace coordinates
+// and Edge's frame, this one screen coordinates of the native frame.
+func (app *application) nativePlacementPath() string {
+	return filepath.Join(app.update.settingsDir, "native-window.json")
+}
+
+// loadNativePlacement returns where the window last was, fitted to the
+// screens there are now, or an empty placement (first start).
+func (app *application) loadNativePlacement() win32.Placement {
+	data, err := os.ReadFile(app.nativePlacementPath())
+	if err != nil || len(data) > 4096 {
+		return win32.Placement{}
+	}
+	var p win32.Placement
+	if json.Unmarshal(data, &p) != nil {
+		return win32.Placement{}
+	}
+	if f, ok := win32.FitPlacement(p); ok {
+		return f
+	}
+	return win32.Placement{}
+}
+
+// saveNativePlacement records the window's size and place when the user
+// finishes moving or resizing it, and when it closes.
+func (app *application) saveNativePlacement(p win32.Placement) {
+	data, err := json.Marshal(p)
+	if err != nil {
+		return
+	}
+	path := app.nativePlacementPath()
+	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return
+	}
+	temp := path + ".tmp"
+	if err = os.WriteFile(temp, data, 0600); err != nil {
+		return
+	}
+	defer os.Remove(temp)
+	if err = atomicReplaceFile(temp, path); err != nil {
+		app.logUpdate("Native window placement could not be saved: %v", err)
+	}
 }

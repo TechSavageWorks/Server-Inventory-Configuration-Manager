@@ -185,8 +185,10 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 		call(pDragAcceptFiles, hwnd, 1)
 	}
 	w.setDPI(w.dpi())
+	fitMax := false
 	if !restored && opts.Width > 0 && opts.Height > 0 {
 		w.sizeClient(opts.Width, opts.Height)
+		fitMax = w.fitFirstFrame()
 	}
 	if opts.IconResource > 0 {
 		for _, big := range []uintptr{1, 0} {
@@ -204,7 +206,7 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	// returns to it.
 	w.trackPlacement()
 	show := uintptr(swShowNormal)
-	if restored && opts.Placement.Maximized {
+	if (restored && opts.Placement.Maximized) || fitMax {
 		show = swShowMaximized
 	}
 	call(pShowWindow, hwnd, show)

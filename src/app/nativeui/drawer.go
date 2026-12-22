@@ -205,6 +205,19 @@ func (d *Drawer) Place(_ *Ctx, win Rect) Rect {
 // click on the backdrop close it.
 func (d *Drawer) Overlay() *Overlay {
 	o := &Overlay{Widget: d, Modal: d.Kind == DrawerDialog, Place: d.Place, Motion: MotionDrawer, Backdrop: drawerBackdrop}
+	if d.Kind == DrawerPane {
+		// A tool pane (Plan settings) belongs to its tool: the window's
+		// keys still work over it, and changing tab closes it, as the
+		// page's pane inside the tool's tab does.
+		o.PassShortcuts, o.ToolScoped = true, true
+		o.closeHook = func() bool {
+			if d.OnClose == nil {
+				return false
+			}
+			d.OnClose()
+			return true
+		}
+	}
 	if d.Kind == DrawerDialog {
 		o.Dismiss = func() {
 			if d.OnClose != nil {
