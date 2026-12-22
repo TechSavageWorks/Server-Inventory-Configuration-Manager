@@ -285,7 +285,7 @@ func TestMoveVMsTab(t *testing.T) {
 func TestMoveVMsLocal(t *testing.T) {
 	x := newMvTest(t, ui.Size{W: 1366, H: 768})
 	x.open("APP01")
-	f := x.s.mv.vms["local|vm-1005"]
+	f := x.s.mv.own("local", "vm-1005")
 	f.fields["folder"].SetValue(`D:\VMs\APP01`)
 	x.press("Cluster Shared Volume")
 	if got := f.val("folder"); got != `C:\ClusterStorage\Volume1\APP01` {
@@ -558,11 +558,11 @@ func TestMoveVMsBusyAndPlace(t *testing.T) {
 		t.Fatalf("Prepare on VMware shows %q", x.s.inv.curTab)
 	}
 	// What is typed stays through state reads.
-	f := x.s.mv.vms["local|vm-1007"].fields["folder"]
+	f := x.s.mv.own("local", "vm-1007").fields["folder"]
 	f.SetValue(`E:\VMs\WEB01`)
 	x.set(`{"hyperVHere":false}`)
 	x.load()
-	if x.s.mv.vms["local|vm-1007"].fields["folder"].Value != `E:\VMs\WEB01` {
+	if x.s.mv.own("local", "vm-1007").fields["folder"].Value != `E:\VMs\WEB01` {
 		t.Fatal("the folder typed was lost")
 	}
 	// A computer that is no Hyper-V host starts on the other choice.
@@ -596,5 +596,62 @@ func TestMoveTabStaysOutOfDiscovery(t *testing.T) {
 		if tab.ID == "move" {
 			t.Fatal("Discovery's VM page shows a Move tab")
 		}
+	}
+}
+
+// What is typed on a VM's Move tab stays with that VM (rule 369); the
+// connection, the node and the storage carry over to the next.
+func TestMoveVMsKeepsFormsPerVM(t *testing.T) {
+	x := newMvTest(t, ui.Size{W: 1366, H: 768})
+	x.set(mvConnected)
+	x.load()
+	tick := func(prefix string) *ui.Checkbox {
+		t.Helper()
+		cb, _ := mvFindW(x.s.inv.body, func(w ui.Widget) bool {
+			c, ok := w.(*ui.Checkbox)
+			return ok && strings.HasPrefix(c.Text, prefix)
+		}).(*ui.Checkbox)
+		if cb == nil {
+			t.Fatalf("no %q", prefix)
+		}
+		return cb
+	}
+	x.open("APP01")
+	x.press("Cluster Shared Volume")
+	for prefix, on := range map[string]bool{"Keep the VMware MAC": false, "Quiesce": false} {
+		cb := tick(prefix)
+		cb.Checked = on
+		cb.OnChange(on)
+	}
+	if !tick("Make it highly available").Checked {
+		t.Fatal("the volume should tick highly available")
+	}
+	x.open("WEB01")
+	own := x.s.mv.own("remote", "vm-1007")
+	if !tick("Keep the VMware MAC").Checked || tick("Make it highly available").Checked || own.val("folder") != "" {
+		t.Fatal("APP01's choices carried over to WEB01")
+	}
+	x.open("APP01")
+	if tick("Keep the VMware MAC").Checked || tick("Quiesce").Checked || !tick("Make it highly available").Checked {
+		t.Fatal("APP01's own choices were lost")
+	}
+
+	// Another platform: the name and receiver are the VM's, the storage not.
+	x.s.targetLocal, x.s.m.target = "proxmox", "proxmox"
+	x.s.m.plan["target"] = "proxmox"
+	x.open("APP01")
+	a := x.s.mv.own("target|proxmox", "vm-1005")
+	a.fields["name"].SetValue("APP01-NEW")
+	a.recv.Address.SetValue("192.0.2.50:8443")
+	x.s.mv.shared["target|proxmox"].fields["storage"].SetValue("fast-ssd")
+	x.open("WEB01")
+	b := x.s.mv.own("target|proxmox", "vm-1007")
+	if b.val("name") != "WEB01" || b.recv.Address.Value != "" || x.s.mv.shared["target|proxmox"].val("storage") != "fast-ssd" {
+		t.Fatalf("name %q address %q", b.val("name"), b.recv.Address.Value)
+	}
+	// The same VM id on another server is another VM.
+	x.s.m.inv["server"] = "vc02.example.com"
+	if x.s.mv.own("target|proxmox", "vm-1005") == a {
+		t.Fatal("two servers share a form")
 	}
 }

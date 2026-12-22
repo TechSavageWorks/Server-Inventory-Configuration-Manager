@@ -144,7 +144,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 	} else {
 		form.pick["node"] = node
 	}
-	files := mvFormOf(t.vms, "remote|"+id)
+	own := t.own("remote", id)
 	vhd := info.s("vhdPath")
 	if vhd == "" {
 		vhd = `D:\Hyper-V`
@@ -154,8 +154,8 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 		def += " (" + p + ")"
 	}
 	sp := &mvSpace{vm: vm, vols: info.a("volumes"), free: " was free on ", tail: " when the host was read"}
-	folder := files.text("folder", vhd+`\`+name, "", func() { sp.sync(); s.inv.tasksAgain(); s.relayout() })
-	vmFolder := files.text("vmFolder", def, "", nil)
+	folder := own.text("folder", vhd+`\`+name, "", func() { sp.sync(); s.inv.tasksAgain(); s.relayout() })
+	vmFolder := own.text("vmFolder", def, "", nil)
 	sp.folder, sp.line = folder, mvDetail("", "")
 	var cluster *ui.Checkbox
 	var picks []ui.Widget
@@ -171,7 +171,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 				folder.SetValue(root + `\VMs\` + name)
 				vmFolder.SetValue(root + `\VMs`)
 				if cluster != nil {
-					cluster.Checked, form.on["cluster"] = true, true
+					cluster.Checked, own.on["cluster"] = true, true
 				}
 			} else {
 				folder.SetValue(root + `\Hyper-V\` + name)
@@ -189,7 +189,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 	sp.sync()
 	s2 = append(s2,
 		mvField("Copied disks (path on the host)", folder, PathBrowse(s.api, s.Post, folder, n1, PathPick{Remote: nodeOf, Title: "Choose the folder on the node for " + name + "'s copied disks."}), n1),
-		mvField("Hyper-V VM folder (path on the host)", vmFolder, PathBrowse(s.api, s.Post, vmFolder, n2, PathPick{Remote: nodeOf, Title: "Choose the folder on the node for " + name + "'s configuration files."}), n2),
+		mvField("Hyper-V VM folder (path on the host)", vmFolder, PathBrowse(s.api, s.Post, vmFolder, n2, PathPick{Remote: nodeOf, Title: "Choose the folder on the node for " + name + "'s configuration own."}), n2),
 		mvNote("These are paths on the node that runs the VM. Explorer on this computer cannot browse the node's own disks, so Browse host opens its drives through the administrative shares (C$, D$) with your Windows account. If that is not allowed, pick a volume above or type the path."),
 		mvTop(6, sp.line))
 	kids = append(kids, mvStep("2. Choose the node and storage", "The copied disks become the new VM's disks, so put them on the storage the VM will run from"+csv+".", "On the Hyper-V host", s2...))
@@ -217,13 +217,13 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 
 	// 4. Copy and cut over.
 	tools := vm.b("toolsRunning")
-	s4 := []ui.Widget{mvTopPx(8, form.check("quiesce", "Quiesce the guest for each copy (VMware Tools, VSS in Windows)", tools, nil)), mvTopPx(8, form.check("keepMac", "Keep the VMware MAC addresses", true, nil))}
+	s4 := []ui.Widget{mvTopPx(8, own.check("quiesce", "Quiesce the guest for each copy (VMware Tools, VSS in Windows)", tools, nil)), mvTopPx(8, own.check("keepMac", "Keep the VMware MAC addresses", true, nil))}
 	eject := len(vm.sa("mediaImages")) > 0
 	if eject {
-		s4 = append(s4, mvTopPx(8, form.check("ejectMedia", mvEjectText(vm), true, nil)))
+		s4 = append(s4, mvTopPx(8, own.check("ejectMedia", mvEjectText(vm), true, nil)))
 	}
 	if info.s("cluster") != "" && info.b("clusterModule") {
-		cluster = form.check("cluster", "Make it highly available in failover cluster "+info.s("cluster")+" at the cutover (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)", false, nil)
+		cluster = own.check("cluster", "Make it highly available in failover cluster "+info.s("cluster")+" at the cutover (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)", false, nil)
 		s4 = append(s4, mvTopPx(8, cluster))
 	}
 	var switches, auto, problems []string
@@ -259,8 +259,8 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 	after := t.after(vm, mvFormOf(t.shared, "hvafter"))
 	s4 = append(s4, after.kids...)
 	body := func(action string) map[string]any {
-		b := map[string]any{"vmId": id, "action": action, "node": nodeOf(), "copyFolder": files.val("folder"), "vmFolder": files.val("vmFolder"), "path": "share", "address": "", "thumbprint": "", "code": "",
-			"quiesce": form.ticked("quiesce", tools), "keepMac": form.ticked("keepMac", true), "cluster": cluster != nil && form.ticked("cluster", false)}
+		b := map[string]any{"vmId": id, "action": action, "node": nodeOf(), "copyFolder": own.val("folder"), "vmFolder": own.val("vmFolder"), "path": "share", "address": "", "thumbprint": "", "code": "",
+			"quiesce": own.ticked("quiesce", tools), "keepMac": own.ticked("keepMac", true), "cluster": cluster != nil && own.ticked("cluster", false)}
 		if receiver {
 			b["path"] = "receiver"
 		}
@@ -269,7 +269,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 		}
 		after.into(b)
 		if eject {
-			b["ejectMedia"] = form.ticked("ejectMedia", true)
+			b["ejectMedia"] = own.ticked("ejectMedia", true)
 		}
 		return b
 	}
@@ -281,7 +281,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 	t.act(func() []vmAct {
 		off := s.locked() || !v.b("canPrepare")
 		return t.moveActs(vm, last, off || sp.short, off, func() {
-			to := files.val("folder")
+			to := own.val("folder")
 			if to == "" {
 				to = folder.Placeholder
 			}
