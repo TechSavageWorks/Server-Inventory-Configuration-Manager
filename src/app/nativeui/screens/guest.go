@@ -19,6 +19,8 @@ import (
 type GuestFix struct {
 	ui.Node
 	api API
+	// log is the card's Log fold and Stop bar (vmtoollog.go).
+	log *vmToolLog
 	// Post runs fn on the UI thread; Relayout lays the window out again.
 	Post     func(func())
 	Relayout func()
@@ -221,6 +223,7 @@ func (g *GuestFix) apply(st *GtState) {
 		g.invLoaded, g.invSerial = true, v.InventorySerial
 		g.loadInventory()
 	}
+	g.log.sync(v.Running, v.Action, v.CancelRequested, v.Logs)
 	g.signIn.st = SignInState{ComputerName: st.ComputerName, SignedInAccount: st.SignedInAccount}
 	g.renderTarget(false)
 	g.relayout()
@@ -575,7 +578,10 @@ func (g *GuestFix) build() {
 	foot.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
 	}
-	card := ui.NewToolCard("Prepare and fix up", g.openAbout, head, g.stepper, sc, foot)
+	g.log = newVMToolLog(g.api, g.onUI, g.relayout, func() *ui.Ctx { return g.ctx })
+	g.log.OpenWhole = func() { g.openLog("") }
+	body.Children = append(body.Children, g.log.Link)
+	card := ui.NewToolCard("Prepare and fix up", g.openAbout, head, g.stepper, sc, foot, g.log.Bar)
 	card.Grow = 1
 	g.Children = []ui.Widget{card}
 	g.Grow = 1

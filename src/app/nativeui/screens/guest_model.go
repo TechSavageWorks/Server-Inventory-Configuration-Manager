@@ -61,14 +61,17 @@ type GtLxAccount struct {
 
 // GtVMware is the part of vmwareStateResponse this tool reads.
 type GtVMware struct {
-	Running         bool      `json:"running"`
-	Action          string    `json:"action"`
-	InventorySerial int64     `json:"inventorySerial"`
-	GuestSerial     int64     `json:"guestSerial"`
-	GuestMessage    string    `json:"guestMessage"`
-	GuestError      bool      `json:"guestError"`
-	GuestTarget     *GtTarget `json:"guestTarget"`
-	GuestAuto       GtAuto    `json:"guestAuto"`
+	Running bool   `json:"running"`
+	Action  string `json:"action"`
+	// CancelRequested and Logs feed the card's Log and Stop (vmtoollog.go).
+	CancelRequested bool        `json:"cancelRequested"`
+	Logs            []VmLogLine `json:"logs"`
+	InventorySerial int64       `json:"inventorySerial"`
+	GuestSerial     int64       `json:"guestSerial"`
+	GuestMessage    string      `json:"guestMessage"`
+	GuestError      bool        `json:"guestError"`
+	GuestTarget     *GtTarget   `json:"guestTarget"`
+	GuestAuto       GtAuto      `json:"guestAuto"`
 	LinuxFix        struct {
 		Accounts []GtLxAccount `json:"accounts"`
 		Runs     []GtLxRun     `json:"runs"`

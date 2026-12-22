@@ -118,6 +118,7 @@ func (app *application) openNativeWindow(address string) bool {
 	// Receive and send disks (screens/diskcopy.go).
 	dk := screens.NewDiskCopy(client)
 	dk.Relayout = relayout
+	dk.OpenLog = func(name string) { jobs.OpenVMLog(name) }
 	rb := screens.NewRollback(client)
 	rb.Relayout = relayout
 	rb.Places = jobs.Places
