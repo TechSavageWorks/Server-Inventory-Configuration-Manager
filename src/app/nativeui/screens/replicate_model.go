@@ -163,6 +163,7 @@ type RpSpec struct {
 	ID                   string            `json:"id"`
 	Name                 string            `json:"name"`
 	ReturnID             string            `json:"returnID"`
+	FirstRoundAt         string            `json:"firstRoundAt"`
 	ReviewOnInterrupt    bool              `json:"reviewOnInterrupt"`
 	Disks                []RpDiskMap       `json:"disks"`
 	Receiver             RpReceiver        `json:"receiver"`

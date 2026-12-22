@@ -151,9 +151,40 @@ func (e *rpEditor) readPlan() {
 	}()
 }
 
+// planStart is rpPlanStart: a job in a migration plan keeps the start its
+// plan gave it. A new one waits at least a minute, so the console can give
+// it a seat in the plan's "copied at once" before its first copy begins.
+func (e *rpEditor) planStart(spec map[string]any) {
+	if e.job != nil && e.job.Spec.FirstRoundAt != "" {
+		spec["firstRoundAt"] = e.job.Spec.FirstRoundAt
+	}
+	if e.plan == nil || e.job != nil {
+		return
+	}
+	at := e.r.Now().Add(time.Minute)
+	if t, err := time.Parse(time.RFC3339Nano, e.plan.Settings.StartAt); err == nil && t.After(at) {
+		at = t
+	}
+	spec["firstRoundAt"] = at.UTC().Format(time.RFC3339)
+}
+
+// planSays is the editor's sentence about its plan.
+func planSays(p *PlanFormPlan, now time.Time) string {
+	n := p.Settings.Concurrency
+	if n <= 0 {
+		n = 2
+	}
+	text := "This server is in the plan " + p.Name + ", so it syncs, uses bandwidth and takes its turn (" + strconv.Itoa(n) + " first copies at once) as the plan says."
+	if t, err := time.Parse(time.RFC3339Nano, p.Settings.StartAt); err == nil && t.After(now) {
+		text += " Its first copy starts at " + FmtWhen(p.Settings.StartAt, now, false, false) + "."
+	}
+	return text
+}
+
 // fromPlan shows the plan's sync interval, bandwidth limits and business
 // hours in the editor, locked. Saving sends these same values.
 func (e *rpEditor) fromPlan(p *PlanFormPlan) {
+	e.plan = p
 	why := "Set by the plan " + p.Name + ". Change it in Plan settings."
 	m := p.Settings.SyncMinutes
 	if m <= 0 {
@@ -175,7 +206,7 @@ func (e *rpEditor) fromPlan(p *PlanFormPlan) {
 	}
 	id := p.ID
 	e.planNote.Children = []ui.Widget{
-		formHelp("This server is in the plan " + p.Name + ", so it syncs and uses bandwidth as the plan says."),
+		formHelp(planSays(p, e.r.Now())),
 		ui.HBox(0, ui.NewLinkButton("Change in Plan settings", func() {
 			if e.close != nil {
 				e.close()

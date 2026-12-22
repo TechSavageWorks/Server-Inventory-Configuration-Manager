@@ -104,6 +104,7 @@ type rpEditor struct {
 
 	// planNote says the job follows its migration plan (rule 371).
 	planNote *ui.Box
+	plan     *PlanFormPlan
 
 	// Schedule and network.
 	interval                      *ui.Select
@@ -1218,6 +1219,7 @@ func (e *rpEditor) saveJob() {
 	if len(svcNames(e.services.Value)) == 0 && e.noStops.Checked {
 		spec["noStopFor"] = e.agent
 	}
+	e.planStart(spec)
 	body := map[string]any{"agent": e.agent, "action": "save", "spec": spec}
 	if e.useLocal {
 		folder := strings.TrimSpace(e.localFolder.Value)

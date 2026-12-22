@@ -39,6 +39,9 @@ type CopiesFailover struct {
 	lastSeen  string
 	filledFor string
 	netFilled string
+	planFor   string
+	rows      []JobRow
+	plans     []PlanFormPlan
 	lastEnded string
 	lastFv    time.Time
 	chosen    map[string]bool
@@ -396,12 +399,22 @@ func (f *CopiesFailover) loadExtras() {
 			} `json:"vmware"`
 		}
 		stErr := api.Get(ctx, "/api/state", &st)
+		var rows JobsState
+		var plans PlanFormState
+		rowsErr := api.Get(ctx, "/api/servers", &rows)
+		plansErr := api.Get(ctx, "/api/plans", &plans)
 		f.onUI(func() {
 			if invErr == nil {
 				f.inv = &inv
 			}
 			if stErr == nil && st.VMware != nil {
 				f.clustered = st.VMware.HostStorage.Clustered
+			}
+			if rowsErr == nil {
+				f.rows = rows.Rows
+			}
+			if plansErr == nil {
+				f.plans = plans.Plans
 			}
 			f.fillFromSource()
 			f.fillNetwork()
@@ -599,6 +612,7 @@ func (f *CopiesFailover) modeChanged(prod bool) {
 			f.name.SetValue(strings.TrimSpace(n) + "-TEST")
 		}
 		f.clearNetworks()
+		f.netFilled = ""
 	}
 	f.fillNetwork()
 	f.prefillConfirm()
@@ -751,14 +765,75 @@ func (f *CopiesFailover) clearNetworks() {
 	}
 }
 
+// planOf is fvTestPlan: the migration plan of the copy's live server job
+// (rule 371).
+func (f *CopiesFailover) planOf(c *FvCopy) *PlanFormPlan {
+	if c == nil || c.Job == "" {
+		return nil
+	}
+	for _, r := range f.rows {
+		if r.Kind != "job" || r.Job != c.Job || r.Group == "" {
+			continue
+		}
+		for i := range f.plans {
+			if f.plans[i].ID == r.Group {
+				return &f.plans[i]
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
+// planNewVM is fvPlanNewVm: a production VM from a job in a plan starts and
+// joins the cluster as the plan says, filled once per boot disk so a change
+// by hand stays.
+func (f *CopiesFailover) planNewVM(c *FvCopy) {
+	p := f.planOf(c)
+	if p == nil || f.planFor == c.Name {
+		return
+	}
+	f.planFor = c.Name
+	f.startVM.Checked = p.Settings.StartVMs
+	if f.clustered {
+		f.cluster.Checked = p.Settings.Cluster
+	}
+}
+
+// timeSyncOff is fvTimeSyncOff: a domain controller gets Hyper-V's time
+// synchronization turned off unless its plan keeps it.
+func (f *CopiesFailover) timeSyncOff(c *FvCopy) bool {
+	if c == nil || c.Job == "" {
+		return false
+	}
+	for _, r := range f.rows {
+		if r.Kind == "job" && r.Job == c.Job && contains(r.Roles, "dc") {
+			p := f.planOf(c)
+			return p == nil || !p.Settings.KeepTimeSync
+		}
+	}
+	return false
+}
+
 // fillNetwork is fvFillNetwork: a production VM gets the source's network
-// filled in once per boot disk; a test VM is never connected by itself.
+// filled in once per boot disk; a test VM is only connected by the test
+// network of its migration plan.
 func (f *CopiesFailover) fillNetwork() {
 	f.renderMoreNets()
 	c := f.boot()
 	note := ""
 	defer func() { f.netSource.Text, f.netSource.Hidden = note, note == "" }()
 	if !f.prod() {
+		if p := f.planOf(c); p != nil && p.Settings.TestSwitch != "" {
+			sw := p.Settings.TestSwitch
+			if f.netFilled != "test:"+c.Name && hasOption(f.sw.Options, sw) {
+				f.netFilled, f.sw.Value = "test:"+c.Name, sw
+			}
+			if f.sw.Value == sw {
+				note = "On " + sw + ", the plan " + p.Name + "'s network for test VMs."
+				return
+			}
+		}
 		any := false
 		for _, n := range f.networks() {
 			any = any || n.Switch != ""
@@ -768,6 +843,7 @@ func (f *CopiesFailover) fillNetwork() {
 		}
 		return
 	}
+	f.planNewVM(c)
 	var sw []FvSwitch
 	if f.st != nil {
 		sw = f.st.Switches
@@ -1290,6 +1366,9 @@ func (f *CopiesFailover) StartRequest() (map[string]any, string) {
 	if mode == "production" && !f.cluster.Hidden && f.cluster.Checked {
 		req["cluster"] = true
 	}
+	if mode == "production" && f.timeSyncOff(f.boot()) {
+		req["timeSyncOff"] = true
+	}
 	return req, ""
 }
 
@@ -1317,7 +1396,8 @@ func (f *CopiesFailover) startNow() {
 		defer cancel()
 		var out struct {
 			Failover struct {
-				ClusterResult string `json:"clusterResult"`
+				ClusterResult string   `json:"clusterResult"`
+				Notes         []string `json:"notes"`
 			} `json:"failover"`
 		}
 		err := api.Post(ctx, path, body, &out)
@@ -1342,6 +1422,9 @@ func (f *CopiesFailover) startNow() {
 					msg += " It is highly available in the failover cluster."
 				} else if cr != "" {
 					msg += " It was not made highly available: " + strings.TrimSpace(strings.TrimPrefix(cr, "CLUSTER-ROLE-FAILED")) + " Add it in Failover Cluster Manager (Configure Role, Virtual Machine)."
+				}
+				if len(out.Failover.Notes) > 0 {
+					msg += " " + strings.Join(out.Failover.Notes, " ")
 				}
 				f.say(msg, false)
 			}

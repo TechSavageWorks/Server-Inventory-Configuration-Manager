@@ -521,7 +521,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		testing := a.plans.testing
 		a.mu.Unlock()
-		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList(), "replicaChecks": a.startReplicaChecks().View()}
+		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList(), "replicaChecks": a.startReplicaChecks().View(), "shared": msTable, "liveJobs": a.msLiveJobs(plans)}
 		if loadErr != "" {
 			state["error"] = "The saved plans could not be read: " + loadErr
 		}
