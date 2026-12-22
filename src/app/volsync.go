@@ -126,6 +126,10 @@ type vsPair struct {
 	// A copy from the journal never moves it, so it alone proves what is on
 	// the drive (rule 383). Versions before 3.6.50 did not record it.
 	WholeAt time.Time `json:"wholeAt,omitempty"`
+	// Recompare says that the moved server used this drive and no pass has
+	// compared every file since: a cutover does that before the old server
+	// stops (rule 389). The page reads it.
+	Recompare bool `json:"recompare,omitempty"`
 	// FinalRun is what the last final copy did, or is doing.
 	FinalRun *vsFinalRun `json:"finalRun,omitempty"`
 	// SecSweep is the last comparison of every item's security made while
@@ -1183,7 +1187,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
-	q.FinalFrom, q.FinalRun, q.WholeAt = vsCursor{}, nil, time.Time{}
+	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare = vsCursor{}, nil, time.Time{}, false
 	q.SecSweep, q.NoAudit = nil, false
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0

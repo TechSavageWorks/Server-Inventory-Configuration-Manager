@@ -653,3 +653,20 @@ func lcStageOfLine(line string) string {
 	}
 	return name
 }
+
+const (
+	// lcRoundWaitMax is how long a cutover lets a running round finish
+	// before it is cut short; lcRoundIdleMax is how long that round may
+	// send nothing meanwhile.
+	lcRoundWaitMax = 10 * time.Minute
+	lcRoundIdleMax = time.Minute
+)
+
+// lcRoundWait says whether a cutover still waits for the old server's
+// running round, and for how much longer at most.
+func lcRoundWait(j replJobView, waited time.Duration) (time.Duration, bool) {
+	if j.Status.State != replStateSyncing || waited >= lcRoundWaitMax || time.Duration(j.IdleSeconds)*time.Second >= lcRoundIdleMax {
+		return 0, false
+	}
+	return lcRoundWaitMax - waited, true
+}

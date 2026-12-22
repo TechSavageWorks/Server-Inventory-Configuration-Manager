@@ -10197,7 +10197,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               <span class="vm-note" id="rpReconnectHint">Check the original folder and reuse the files already copied. The job stays paused.</span>
             </div>
             <div class="restore-alert danger hidden" id="rpDetailsError" role="status"></div>
-            <div class="hidden" id="rpHoldBox" aria-live="polite"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLiveEnded"><span class="vm-note vm-warn">Drive copies stopped: these drives had their last copy, so nothing copies them now. Cut over also copies them again.</span><button class="secondary-button" id="rpLiveStart" type="button">Start drive copies</button></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="hidden" id="rpLivePassKeep"><label class="vm-check"><input type="checkbox" id="rpLivePassRemember"><span data-rp-remember>Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><div class="rp-live-steps" id="rpLiveSteps"></div></div>
+            <div class="hidden" id="rpHoldBox" aria-live="polite"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLiveEnded"><span class="vm-note vm-warn">Drive copies stopped: these drives had their last copy, so nothing copies them now. Cut over also copies them again.</span><button class="secondary-button" id="rpLiveStart" type="button">Start drive copies</button></div><div class="migrate-row hidden" id="rpLiveOld"><span class="vm-note vm-warn">The Target Service is older than this app. The drive copies and the cutover run there, so update it to get the latest fixes. Jobs and settings are kept.</span><button class="secondary-button" id="rpLiveOldGo" type="button">Update target</button></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="hidden" id="rpLivePassKeep"><label class="vm-check"><input type="checkbox" id="rpLivePassRemember"><span data-rp-remember>Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><div class="rp-live-steps" id="rpLiveSteps"></div></div>
             <div class="hidden" id="rpAlsoBox"><div class="rp-subhead">Other targets</div><div class="vm-table-wrap"><table class="vm-table" id="rpAlsoTable"><thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Recovery point</th><th scope="col">Sent last round</th><th scope="col">Passes on to</th></tr></thead><tbody id="rpAlsoRows"></tbody></table></div></div>
             <div class="hidden" id="rpJobOverviewHome"><div class="iv-job-overview" id="rpJobOverviewCards">
               <div class="iv-card" id="rpJobSummaryCard">
@@ -10368,6 +10368,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               <label class="vm-check"><input id="rpCutShutdown" type="checkbox" checked><span>Shut down the source server after the final copy succeeds</span></label>
               <label class="vm-check hidden" id="rpCutSelfBox"><input id="rpCutSelf" type="checkbox"><span>I will shut down the source server before the target takes over</span></label>
               <label class="vm-check"><input id="rpCutRestart" type="checkbox"><span>Restart the target server when the copy is ready</span></label>
+              <div class="vm-note vm-warn hidden" id="rpCutRecompare" role="status"></div>
               <div class="migrate-account" id="rpCutVerify" role="radiogroup" aria-labelledby="rpCutVerifyLabel"><span class="migrate-account-label" id="rpCutVerifyLabel">Final copy and check</span><label title="The final copy takes only what the change journal lists since the last complete pass and checks those files; after the restart the moved server reads every copied file once in the background (the old server is off by then, so that read is not a comparison)."><input type="radio" name="rpCutVerify" value="after" checked>Copy and check what changed; read every file after the restart (recommended)</label><label title="Every file is compared now while the old server still runs, which can take hours. Nothing stops until it matches; then the final copy takes only what changed since."><input type="radio" name="rpCutVerify" value="before">Compare every file first, before the services stop</label><label title="The final copy takes only what changed and checks those files. Nothing is read after the restart."><input type="radio" name="rpCutVerify" value="changed">Copy and check what changed only</label><label title="The final copy compares every file while the services are stopped, as before. A large drive can take hours of downtime."><input type="radio" name="rpCutVerify" value="downtime">Compare every file during the downtime (slowest)</label></div>
               <details class="rp-rehearse"><summary>Rehearsal options</summary><label class="vm-check"><input id="rpCutRehearse" type="checkbox"><span>Rehearse service recovery only. Selected services stop briefly on the source. SIMM simulates a failed copy, restores the services it stopped and leaves the job paused. No data is copied and neither server restarts.</span></label></details>
             </div>
@@ -24829,9 +24830,40 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var t=j?rpTargetForJob(agentId,j):null,info=t&&(t.live||{}).info;
     return t&&!t.isLocal&&info&&vmArr(info.capabilities).indexOf('start-copies')<0?t:null;
   }
+  // The Target Service that holds a job which still replicates when it is
+  // older than this app, or null (rule 388): the drive copies and the cutover
+  // run there, so what a new version fixed counts only once it has it too.
+  function rpTargetOlder(agentId,j){
+    var js=((j||{}).status||{}).state||'';if(!j||!j.spec||['idle','syncing','error','paused'].indexOf(js)<0){return null;}
+    var t=rpTargetForJob(agentId,j),live=(t||{}).live||{};if(!t||t.isLocal||!live.reachable||!live.info||!rpOlder(live.info.version)){return null;}
+    var cut=rpLiveCutoverFor(agentId,j.spec.id);return cut&&(cut.running||cut.paused)?null:t;
+  }
+  var rpTargetUpdating={};
+  function rpTargetUpdateFace(b,t){
+    var busy=!!rpTargetUpdating[t.id],why=busy?'The Target Service on '+(t.name||t.address)+' is being updated. This takes a minute or two.':'';
+    b.textContent=busy?'Updating target\u2026':'Update target';b.disabled=busy;offWhy(b,why);
+    if(!busy){b.title='The Target Service on '+(t.name||t.address)+((t.live||{}).info&&t.live.info.version?' is version '+t.live.info.version+', older than this app':' is older than this app')+'. Updating it keeps its folder, port, certificate and jobs. The copies carry on after it.';}
+  }
+  // One press: the address is known and the current sign-in is tried first.
+  // Only when that is refused does the setup open, filled in, with the reason.
+  function rpTargetUpdate(id){
+    var t=rpTargetById(id);if(!t||rpTargetUpdating[id]){return;}
+    var name=t.name||t.address;
+    if(rpTargetPushSignIn&&!rpTargetPushSignIn.current()){rpTargetAgain(id,'The Target Service on '+name+' is older than this app. Type the account, then press Start target service to update it.');return;}
+    rpTargetUpdating[id]=true;renderRpAgents();rpLiveOldSync();
+    rpTargetPush({computer:(t.address||'').replace(/:\d+$/,''),folder:'',user:'',password:''},function(err){
+      delete rpTargetUpdating[id];renderRpAgents();rpLiveOldSync();
+      if(err){rpTargetAgain(id,'The Target Service on '+name+' was not updated: '+trimText(String(err)).replace(/\.$/,'')+'. Check the sign-in, then press Start target service.');return;}
+      notice('The Target Service on '+name+' is updated.');
+    });
+  }
+  function rpLiveOldSync(){
+    var j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null,t=j&&!rpCopiesEnded(rpDetail.agent,j)?rpTargetOlder(rpDetail.agent,j):null;
+    byId('rpLiveOld').classList.toggle('hidden',!t);if(t){rpTargetUpdateFace(byId('rpLiveOldGo'),t);}
+  }
   function rpStartCopies(agentId,jobId,b){
     var j=rpJob(agentId,jobId),t=j?rpTargetForJob(agentId,j):null,tid=t?t.id:'';if(!j){return;}
-    if(rpCopiesOldTarget(agentId,j)){rpTargetAgain(tid,'The Target Service on '+(t.name||t.address)+' is older than this app and cannot start drive copies again. Press Start target service to update it.');return;}
+    if(rpCopiesOldTarget(agentId,j)){rpTargetUpdate(tid);return;}
     if(b){b.disabled=true;}
     vsPost({action:'resumecopies',agent:agentId,job:jobId},function(err){
       if(b){b.disabled=false;}
@@ -25032,6 +25064,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // recovery point, so those count too). For files-only and hybrid live
   // target jobs, every chosen drive must have finished a clean copy.
   function rpTime(t){return t&&!/^0001-/.test(t)?t:'';}
+  // Rule 386: a live move's time is kept by its target (timedCutover), any
+  // other job's by the agent.
+  function rpCutAt(j){var t=j&&j.timedCutover;return rpTime(j&&j.spec&&j.spec.cutoverAt)||(t&&!rpTime(t.missed)?rpTime(t.at):'');}
+  function rpCutMissed(j){var t=j&&j.timedCutover;return t&&rpTime(t.missed)?'The cutover scheduled for '+rpWhen(t.at)+' was not started: '+String(t.problem||'').replace(/\.$/,'')+'. Review the readiness, then schedule it again or cut over now.':'';}
   function rpSeeded(j){var fs=rpFilesSummary(j);if(fs){return fs.seeded;}var st=(j&&j.status)||{},base=!!(rpTime(st.initialCopyAt)||(st.rounds&&rpTime(st.recoveryPoint)));var ds=rpHybridDriveSummary(j);return base&&(!ds||ds.seeded);}
   function rpSeededLine(j){var fs=rpFilesSummary(j);if(fs){return 'Initial copy of '+vmPlural(fs.count,'drive')+' complete'+(fs.oldestPass?' '+rpWhen(fs.oldestPass):'')+'.';}var st=j.status||{},at=rpTime(st.initialCopyAt);return 'Initial copy complete'+(at?' '+rpWhen(at):'')+'.';}
   var rpSeenSeeded=null;
@@ -25457,7 +25493,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
           var ended=rpCopiesEnded(a.id,j);if(ended){var eh=el('span','dp-hint warn','Drive copies stopped');eh.setAttribute('data-rp-ended',key);eh.title='The drives of '+j.spec.name+' had their last copy, so nothing copies them now. Cut over also copies them again.';cell.appendChild(eh);var eOld=rpCopiesOldTarget(a.id,j),eb=rpButton(eOld?'Update target':'Start drive copies','data-rp-startcopies',key);if(eOld){eb.title='The Target Service on '+(eOld.name||eOld.address)+' needs updating before it can start drive copies again.';}eb.classList.add('dp-fix');cell.appendChild(eb);}
           var needPass=ended?'':rpPasswordNeeded(a.id,j);if(needPass){var ph=el('span','dp-hint warn','Password needed');ph.setAttribute('data-rp-pass',key);ph.title='The drive copies need the password of '+needPass+' again. Open the job and type it.';cell.appendChild(ph);}
-          if(ended||needPass){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
+          var old=ended||needPass?null:rpTargetOlder(a.id,j);if(old){var ob=rpButton('Update target','data-rp-target-update',old.id);ob.classList.add('dp-fix');rpTargetUpdateFace(ob,old);cell.appendChild(ob);}
+          if(ended||needPass||old){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
           tr.appendChild(rpProgressCell(j,true,a.id));
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
@@ -25467,7 +25504,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           }else{
             tr.appendChild(el('td','',fs?(fs.seeded&&fs.oldestPass&&fs.oldestSec>=0?rpAge(fs.oldestSec)+' old':'None yet'):(j.rpoSeconds>=0&&st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet')));
           }
-          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(j.spec.cutoverAt?'Cutover '+rpWhen(j.spec.cutoverAt):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon'))))));
+          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(rpCutAt(j)?'Cutover '+rpWhen(rpCutAt(j)):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon'))))));
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
           else if(!stale&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
@@ -27253,7 +27290,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(st.lastError){f.push(['Last error',st.lastError]);}
     if(st.logFolder){f.push(['Log folder',st.logFolder+' on '+(a.name||a.address)]);}
     f.push(['DNS at cutover',jdFact(agentId||(a&&a.id)||'',spec.id)]);
-    f.push(['Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(spec.cutoverAt?'Scheduled for '+rpWhen(spec.cutoverAt):'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts down the source server after the final copy':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':'')]);
+    f.push(['Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(rpCutAt(j)?'Scheduled for '+rpWhen(rpCutAt(j)):'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts down the source server after the final copy':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':'')]);
     return f;
   }
   // rpDiskRows draws one row per disk of a replication job in All jobs and
@@ -28470,7 +28507,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     else if(run&&run.job===spec.id&&run.error){cutVal='Failed';cutTone='danger';cutTitle=run.error;}
     else if(st.state==='cut-over'&&ds&&!(run&&run.job===spec.id&&lcDone(run))){cutVal='Confirm target';cutTone='warning';cutTitle='Source replication ended. Check the final drive copies and target startup.';}
     else if(st.state==='cut-over'){cutVal='Done';cutTone='good';}
-    else if(spec.cutoverAt){cutVal=rpWhen(spec.cutoverAt);}
+    else if(rpCutAt(j)){cutVal=rpWhen(rpCutAt(j));}
+    else if(rpCutMissed(j)){cutVal='Not started';cutTone='warning';cutTitle=rpCutMissed(j);}
     else if(effState==='error'){
       if(ds&&ds.failedCount===0&&ds.inUseDriveCount>0){cutVal='Needs final copy';cutTone='warning';cutTitle='Some files are held open by programs on the old server. They are copied in the final copy at Cut over, once those programs are stopped and release them.';}
       else{cutVal='Not ready';cutTone='danger';cutTitle='One or more drives failed to copy. Inspect the failed drive and resolve the error before cutting over.';}
@@ -28810,7 +28848,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rpRescan').disabled=rpBusy||!j||done||busy;byId('rpRescan').classList.toggle('hidden',!j||!hasBlock||!seeded||done||busy);
     var verify=byId('rpVerifyCopy'),eligible=!!(j&&j.recoveryTracking&&hasBlock&&!spec.filesOnly&&!spec.allowLive&&seeded&&!done);
     verify.classList.toggle('hidden',!eligible);
-    verify.disabled=!eligible||rpBusy||!alive.reachable||st.state!=='idle'||!!(st.native||st.rehearsing||st.restoringServices||st.pauseAfterRound||rpTime(spec.cutoverAt));
+    verify.disabled=!eligible||rpBusy||!alive.reachable||st.state!=='idle'||!!(st.native||st.rehearsing||st.restoringServices||st.pauseAfterRound||rpCutAt(j));
     verify.title=verify.disabled?'Wait for the job to be idle with no scheduled cutover.':'Compare and verify the primary disks while the original server runs.';
     byId('rpSync').disabled=rpBusy||!j||done||busy||paused;byId('rpSync').classList.toggle('hidden',!j||done||busy||paused);
     if(j&&done){reasons.push('This job has been cut over, so it no longer replicates. Create a new job to replicate again.');}
@@ -28835,7 +28873,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     // The window closes by itself only when its cutover runs or there is
     // nothing left to cut over. A check that fails meanwhile is said in it.
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy&&!rpCutAsking&&(!j||cutDone||busy||lvMine&&lvCv.running)){actShow(byId('rpCutForm'),false);}else{rpCutCarrySync(carries,spec);byId('rpCutTitle').textContent=(carries?'Continue the cutover of ':'Cut over ')+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!canCut&&!done?byId('rpCutOpen').title:!typed?carries&&cfmStyle()==='tick'?'Tick that the old server stayed off to continue.':(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
-    byId('rpUnschedule').disabled=rpBusy||!j||(!spec.cutoverAt&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!spec.cutoverAt&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
+    byId('rpUnschedule').disabled=rpBusy||!j||(!rpCutAt(j)&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!rpCutAt(j)&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
     byId('rpcoChangeOpen').disabled=byId('rpEdit').disabled||!rpEditing||!rpcoSame(rpEditing);
     var postCutover=cutDone&&!(lvMine&&lvCv.running);
     byId('rpcoChecklist').disabled=rpBusy||!postCutover;byId('rpcoChecklist').classList.toggle('hidden',!postCutover);
@@ -28843,7 +28881,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rpCutover').textContent=rehearsal?'Rehearse recovery':carries?'Continue the cutover':'Cut over now';
     if(rehearsal){
       byId('rpSchedule').disabled=true;
-      var blocked=!lvPl||done||!!spec.cutoverAt||!vmArr(spec.stopServices).length||st.state==='syncing'||st.rehearsing;
+      var blocked=!lvPl||done||!!rpCutAt(j)||!vmArr(spec.stopServices).length||st.state==='syncing'||st.rehearsing;
       if(blocked){
         byId('rpCutover').disabled=true;
         if(byId('rpCutForm').open){byId('rpCutWhy').textContent=!vmArr(spec.stopServices).length?'Select source services in the job before rehearsing.':'The rehearsal needs an idle live job with a complete copy and no scheduled cutover.';}
@@ -29885,7 +29923,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function rpCanReconnect(agent,id){
     var j=rpJob(agent,id),a=rpAgent(agent);
     if(!rpIsFilesOnly(j)||!a||!a.live||!a.live.reachable||!j.status||j.status.state!=='paused'||!j.spec.receiver||
-       vmArr(j.spec.also).length||j.spec.receiver.then||rpTime(j.spec.cutoverAt)){return null;}
+       vmArr(j.spec.also).length||j.spec.receiver.then||rpCutAt(j)){return null;}
     var t=rpTargetForJob(agent,j),pl=rpLivePlanFor(agent,id);
     if(!t&&!rpIsLocalAddress(j.spec.receiver.address)){return null;}
     if(!pl||!pl.paused||pl.jobUnavailable||!id||pl.job!==id||pl.agent!==agent||!pl.source){return null;}
@@ -30491,6 +30529,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if((id=b.getAttribute('data-rp-open'))){rpOpenJob(id);return;}
     if((id=b.getAttribute('data-rp-uninstall'))){rpUnOpen(id);return;}
     if((id=b.getAttribute('data-rp-target-again'))){rpTargetAgain(id);return;}
+    if((id=b.getAttribute('data-rp-target-update'))){rpTargetUpdate(id);return;}
     if((id=b.getAttribute('data-rp-target-open'))){fvTargetId=(id==='_local'?'':id);fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;syncFvTargetOptions();showTool('failover');return;}
     if(b.getAttribute('data-rp-targets-refresh')){request('POST','/api/repl/targets',{action:'refresh'},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);renderRpTargets();renderRpAgents();renderRoleChip();});return;}
     if((id=b.getAttribute('data-rp-target-remove'))){request('POST','/api/repl/targets',{action:'remove',id:id},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);if(fvTargetId===id){fvTargetId='';}renderRpTargets();renderRpAgents();renderRoleChip();});return;}
@@ -30707,6 +30746,21 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   if(byId('rpSetupHereBtn')){byId('rpSetupHereBtn').addEventListener('click',function(){rpSetupClose();rpHereOpen();});}
   var rpTargetPushSignIn=byId('rpTargetPushSignIn')?signInChoice({key:'rpPush',keep:true,remote:true,idPrefix:'rpTargetPush',fields:[byId('rpTargetPushAccountRow')],clear:function(){if(byId('rpTargetPushUser')){byId('rpTargetPushUser').value='';}if(byId('rpTargetPushPassword')){byId('rpTargetPushPassword').value='';}},locked:function(){return !!(byId('rpTargetPushBtn')&&byId('rpTargetPushBtn').disabled&&byId('rpTargetPushBtn').classList.contains('busy'));},focus:function(){return byId('rpTargetPushUser');},note:function(){return 'Your account needs administrator rights on that server and PowerShell remoting (WinRM).';}}):null;
   if(rpTargetPushSignIn&&byId('rpTargetPushSignIn')){byId('rpTargetPushSignIn').appendChild(rpTargetPushSignIn.el);}
+  // rpTargetPush starts or updates a Target Service and shows it at once.
+  function rpTargetPush(body,done){
+    request('POST','/api/repl/receiverpush',body,function(err,data){
+      if(err){done(err,data);return;}
+      data=data||{};
+      if(data.targetId){
+        rpState=rpState||{};var was=rpTargetById(data.targetId),info=Object.assign({},((was||{}).live||{}).info,{ok:true,computer:data.computer||body.computer,folder:data.folder||body.folder,version:(latestState&&latestState.appVersion)||''});
+        var curT=vmArr(rpState.targets).filter(function(x){return x.id!==data.targetId;});
+        curT.push({id:data.targetId,name:data.computer||body.computer,address:(data.address||body.computer)+':'+(data.port||44380),thumbprint:data.thumbprint||'',folder:data.folder||body.folder,pushed:true,live:{reachable:true,info:info}});
+        rpState.targets=curT;
+      }
+      request('POST','/api/repl/targets',{action:'refresh'},function(e2,d2){if(!e2&&d2){rpState=rpState||{};rpState.targets=vmArr(d2.targets);}renderRpTargets();renderRpAgents();renderRoleChip();});
+      done(null,data);renderRpTargets();renderRpAgents();renderRoleChip();
+    });
+  }
   if(byId('rpTargetPushBtn')){
     byId('rpTargetPushBtn').addEventListener('click',function(){
       var b=byId('rpTargetPushBtn'),comp=trimText(byId('rpTargetPushHost').value),folder=trimText(byId('rpTargetPushFolder').value);
@@ -30719,18 +30773,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       }
       b.disabled=true;b.classList.add('busy');offWhy(b,'The target service is being started on '+comp+'. This takes a minute or two.');
       vmSetStatus('rpTargetPushStatus','Starting the target service on '+comp+'. Sending the program takes a minute or two\u2026',false);
-      request('POST','/api/repl/receiverpush',body,function(err,data){
+      rpTargetPush(body,function(err,data){
         body.password='';if(byId('rpTargetPushPassword')){byId('rpTargetPushPassword').value='';}
         b.disabled=false;b.classList.remove('busy');offWhy(b,'');
         if(err){vmSetStatus('rpTargetPushStatus',err,true,data);return;}
-        if(data&&data.targetId){
-          rpState=rpState||{};var curT=vmArr(rpState.targets).filter(function(x){return x.id!==data.targetId;});
-          curT.push({id:data.targetId,name:data.computer||comp,address:(data.address||comp)+':'+(data.port||44380),thumbprint:data.thumbprint||'',folder:data.folder||folder,pushed:true,live:{reachable:true,info:{ok:true,computer:data.computer||comp,folder:data.folder||folder}}});
-          rpState.targets=curT;
-        }
-        request('POST','/api/repl/targets',{action:'refresh'},function(e2,d2){if(!e2&&d2){rpState=rpState||{};rpState.targets=vmArr(d2.targets);}renderRpTargets();renderRpAgents();renderRoleChip();});
         vmSetStatus('rpTargetPushStatus','Target service is running on '+(data.computer||comp)+' and paired with this console.',false);
-        renderRpTargets();renderRpAgents();renderRoleChip();
       });
     });
   }
@@ -30993,10 +31040,12 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // The open job's drive plan lives on its paired Target Service (rule 247):
   // the job's writes go there, never to this computer's own plan (rule 336).
   function rpLiveTargetId(){if(!rpDetail){return '';}var j=rpJob(rpDetail.agent,rpDetail.id),t=j?rpTargetForJob(rpDetail.agent,j):null;return t?t.id:'';}
+  byId('rpLiveOldGo').addEventListener('click',function(){var j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null,t=j?rpTargetForJob(rpDetail.agent,j):null;if(t){rpTargetUpdate(t.id);}});
   byId('rpLiveStart').addEventListener('click',function(){if(rpDetail){rpStartCopies(rpDetail.agent,rpDetail.id,this);}});
   // A job whose drive copies lost their password says so in its details as
   // soon as the application opens, not first at the cutover (rule 377).
   function rpLivePassSync(pl){
+    rpLiveOldSync();if(byId('rpCutForm').open){rpCutVerifySync();}
     byId('rpLiveEnded').classList.toggle('hidden',!rpCopiesEnded(rpDetail.agent,rpJob(rpDetail.agent,rpDetail.id)));
     byId('rpLiveStart').textContent=rpCopiesOldTarget(rpDetail.agent,rpJob(rpDetail.agent,rpDetail.id))?'Update target':'Start drive copies';
     var tid=rpLiveTargetId(),st=tid?vs.remote[tid]:rpLocalVsState(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),js=j&&j.status&&j.status.state;
@@ -33203,7 +33252,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       target:target?(((target.live||{}).info||{}).computer||target.name||target.address):((rpLocalInfo()||{}).computer||'the target')};
   }
   function rpCutLiveSync(){
-    var pl=rpLivePlan(),box=byId('rpCutLive');box.classList.toggle('hidden',!pl);byId('rpSchedule').classList.toggle('hidden',!!pl);
+    var pl=rpLivePlan(),box=byId('rpCutLive');box.classList.toggle('hidden',!pl);byId('rpSchedule').classList.toggle('hidden',!!pl&&byId('rpCutRehearse').checked);
     if(!pl){return;}
     var n=vmArr(pl.pairs).filter(function(p){return p.dest;}).length;
     var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),tgt=j?rpTargetForJob(rpDetail.agent,j):null;
@@ -33221,7 +33270,21 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('rpCutRehearse').addEventListener('change',function(){rpCutLiveSync();syncRpButtons();});
   byId('rpCutShutdown').addEventListener('change',function(){rpCutLiveSync();if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
   byId('rpCutRestart').addEventListener('change',function(){if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
-  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;var fvDef=document.querySelector('input[name=rpCutVerify][value=after]');if(fvDef){fvDef.checked=true;}syncRpButtons();if(byId('rpCutOpen').disabled){return;}byId('rpCutForm').classList.remove('carries');cfmClear(byId('rpCutoverTyped'));rpCutPassHide();vmSetStatus('rpCutStatus','',false);
+  // Rule 389: after a rollback every file of the drives the moved server used
+  // is compared once. Unless the person picks something else, that happens
+  // before anything stops, so it never adds to the downtime.
+  var rpCutVerifyPicked=false;
+  function rpCutRecompare(){return vmArr((rpLivePlan()||{}).pairs).filter(function(p){return p.dest&&p.recompare;}).map(function(p){return String(p.letter).toUpperCase()+':';});}
+  function rpCutVerifySync(){
+    var drives=rpCutRecompare(),note=byId('rpCutRecompare');note.classList.toggle('hidden',!drives.length);
+    note.textContent=drives.length?'The moved server used '+drives.join(', ')+' before the rollback, so every file there has to be compared once. That runs first, while the old server still works, and can take hours on a large drive. Nothing stops until it is done.':'';
+    if(!rpCutVerifyPicked){document.querySelector('input[name=rpCutVerify][value='+(drives.length?'before':'after')+']').checked=true;}
+    else if(drives.length&&rpCutVerifyValue()!=='before'){note.textContent='The moved server used '+drives.join(', ')+' before the rollback, so every file there has to be compared once. With this choice that happens after the services stop, which can add hours of downtime.';}
+  }
+  // An untouched choice is left to the target, which knows at that moment whether a compare is still needed.
+  function rpCutVerifyValue(){var c=document.querySelector('input[name=rpCutVerify]:checked');return !rpCutVerifyPicked&&rpCutRecompare().length?'':c?c.value:'after';}
+  byId('rpCutVerify').addEventListener('change',function(){rpCutVerifyPicked=true;rpCutVerifySync();});
+  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;rpCutVerifyPicked=false;rpCutVerifySync();syncRpButtons();if(byId('rpCutOpen').disabled){return;}byId('rpCutForm').classList.remove('carries');cfmClear(byId('rpCutoverTyped'));rpCutPassHide();vmSetStatus('rpCutStatus','',false);
     var pl=rpLivePlan();if(pl){
       // A live cutover that already started cleared the agent's own shutdownAfterCutover (the target shuts the old server down), so after one the target's plan, which keeps the last Cut over choice, decides; before one, the job's own setting does.
       var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover,lcv=rpLiveCutoverFor(rpDetail.agent,rpDetail.id),ran=!!(lcv&&((lcv.started&&String(lcv.started).indexOf('0001-')!==0)||(lcv.steps||[]).some(function(s){return s.state&&s.state!=='pending';})));
@@ -34144,11 +34207,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       else if(lm.st&&lm.stepErr&&lm.st.review!==lm.stepReview){lm.stepErr='';}
       if(!lm.st||review&&lm.st.review!==review){
         var had=byId('lmIsolated').checked,wrote=byId('lmWrites').value;
-        byId('lmOld').checked=false;byId('lmIsolated').checked=false;lmForgetController();
+        // The tick is about the replacement: it holds while only the original
+        // server changes and is what answers at the address (rule 390).
+        var same=action==='state'&&!!was&&!was.moved&&!was.otherMove&&lmIsOriginal(lm.st);
+        byId('lmOld').checked=false;if(!same){byId('lmIsolated').checked=false;}lmForgetController();
         // The answer about new data holds once the replacement was switched
         // back from here: nothing writes on it any more.
-        if(action==='state'&&review&&!(lm.sent&&!(lm.st&&lm.st.moved))){byId('lmWrites').value='';}
-        if(action==='state'&&(had||wrote&&!byId('lmWrites').value)){lm.cleared=true;}
+        if(action==='state'&&review&&!same&&!(lm.sent&&!(lm.st&&lm.st.moved))){byId('lmWrites').value='';}
+        if(action==='state'&&!same&&(had||wrote&&!byId('lmWrites').value)){lm.cleared=true;}
       }
       if(action==='power'){
         lmForgetController();lm.cert=(err&&data&&data.certificate)||null;
@@ -34163,6 +34229,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       lm.timer=setTimeout(function(){if(lm===who&&byId('lmDialog').open){lmCall('state',true);}},15000);
     });
   }
+  // Whether the original server itself answers. An agent from before 3.5.84
+  // cannot tell which of the two it runs on, and no answer proves nothing.
+  function lmIsOriginal(st){return !!(st&&st.answering&&st.computer&&!st.error&&!st.moved&&!st.otherMove&&st.version&&lmNewAgent(st.version));}
   function lmChanged(){
     lm.stepErr='Nothing was sent: the server or its job changed while it was checked. Check the steps and press again.';lm.stepReview=lm.st&&lm.st.review;lmDraw();
   }
@@ -34490,8 +34559,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var lcPrev=rpDetail?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,wasOff=!!(lcPrev&&vmArr(lcPrev.steps).some(function(s){return s.id==='shutdown'&&s.state==='done';}));
       if(wasOff&&!down&&!byId('rpCutSelf').checked){down=true;}
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Confirm you will shut '+hosts.source+' down yourself or select automatic shutdown before '+hosts.target+' takes over. Two servers must never use the same IP address.',true);return;}
-      var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()},fvPick=document.querySelector('input[name=rpCutVerify]:checked');extra.finalVerify=fvPick?fvPick.value:'after';if(byId('rpCutOffStayed').checked&&!byId('rpCutOffRow').classList.contains('hidden')){extra.offStayed=true;}
-      cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){var mine=rpDetail;if(rpCutAsking){return;}rpCutAsking=true;syncRpButtons();rpCutWaitText('cutover');vsPost({action:'options',shutdown:down,restart:restart},function(err){rpCutAsking=false;syncRpButtons();if(!mine||!rpDetail||rpDetail.agent!==mine.agent||rpDetail.id!==mine.id){return;}if(err){vmSetStatus('rpCutStatus',err,true);return;}rpJobAction('cutover',extra);},tid);});return;}
+      var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};extra.finalVerify=rpCutVerifyValue();if(byId('rpCutOffStayed').checked&&!byId('rpCutOffRow').classList.contains('hidden')){extra.offStayed=true;}
+      cfmAsk({title:'Cut over '+n,text:[(extra.finalVerify===''?'Every file of '+rpCutRecompare().join(', ')+' is compared first, while '+hosts.source+' still works. ':'')+'The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){var mine=rpDetail;if(rpCutAsking){return;}rpCutAsking=true;syncRpButtons();rpCutWaitText('cutover');vsPost({action:'options',shutdown:down,restart:restart},function(err){rpCutAsking=false;syncRpButtons();if(!mine||!rpDetail||rpDetail.agent!==mine.agent||rpDetail.id!==mine.id){return;}if(err){vmSetStatus('rpCutStatus',err,true);return;}rpJobAction('cutover',extra);},tid);});return;}
     var cutExtra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
     var selected=rpDetail&&isoFor(rpDetail.agent,rpDetail.id),prompt=[svcCutSummary()],chosen=rpDetail;
     if(selected){cutExtra.isolation=selected.id;cutExtra.accessVersion=selected.version;prompt.push('Block client access on both VMs before the final copy. Access stays blocked until you verify the new owner.');}
@@ -34499,7 +34568,20 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(!rpDetail||rpDetail.agent!==chosen.agent||rpDetail.id!==chosen.id){return;}
       rpJobAction('cutover',cutExtra);
     });});
-  byId('rpSchedule').addEventListener('click',function(){var d=new Date(byId('rpCutoverAt').value);if(isNaN(d.getTime())){vmSetStatus('rpCutStatus','Choose the date and time to cut over.',true);return;}var n=rpJobName();cfmAsk({title:'Schedule the cutover of '+n,text:['Scheduled for '+fmtWhen(d)+'. '+svcCutSummary()],button:'Schedule cutover'},function(){rpJobAction('schedule',{at:d.toISOString(),typed:rpTyped()});});});
+  // Rule 386: the target keeps the time of a live move and cuts over whole,
+  // the last copy of the drives included.
+  function rpScheduleLive(pl,d,n){
+    var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),tgt=j?rpTargetForJob(rpDetail.agent,j):null,tid=tgt?tgt.id:'',hosts=svcLiveNames(pl,tgt),restart=byId('rpCutRestart').checked,dns=rpDetail&&jdCache[rpDetail.agent+'|'+rpDetail.id];
+    if(!byId('rpCutShutdown').checked){vmSetStatus('rpCutStatus','Tick Shut down source server '+hosts.source+' first. At a set time nobody may be there to shut it down, and two servers must never use the same name and IP address.',true);return;}
+    var extra={at:d.toISOString(),typed:rpTyped(),finalVerify:rpCutVerifyValue()};if(tid){extra.target=tid;}
+    cfmAsk({title:'Schedule the cutover of '+n,text:['At '+fmtWhen(d)+' the selected services on '+hosts.source+' stop, its drives are copied a last time and '+hosts.source+' shuts down. '+hosts.target+' is prepared to start as '+pl.source+(restart?' and restarts by itself.':'. Restart it when you are ready.'),hosts.target+' keeps the time, so this computer may be off then'+(dns&&dns.settings&&dns.settings.enabled?', except for the DNS records: keep this application open to have them changed.':'.')],button:'Schedule cutover'},function(){
+      var mine=rpDetail;if(rpCutAsking){return;}rpCutAsking=true;syncRpButtons();rpCutWaitText('schedule');
+      vsPost({action:'options',shutdown:true,restart:restart},function(err){rpCutAsking=false;syncRpButtons();if(!mine||!rpDetail||rpDetail.agent!==mine.agent||rpDetail.id!==mine.id){return;}if(err){vmSetStatus('rpCutStatus',err,true);return;}rpJobAction('schedule',extra);},tid);
+    });
+  }
+  byId('rpSchedule').addEventListener('click',function(){var d=new Date(byId('rpCutoverAt').value);if(isNaN(d.getTime())){vmSetStatus('rpCutStatus','Choose the date and time to cut over.',true);return;}var n=rpJobName();
+    var pl=rpLivePlan();if(pl){rpScheduleLive(pl,d,n);return;}
+    cfmAsk({title:'Schedule the cutover of '+n,text:['Scheduled for '+fmtWhen(d)+'. '+svcCutSummary()],button:'Schedule cutover'},function(){rpJobAction('schedule',{at:d.toISOString(),typed:rpTyped()});});});
   byId('rpUnschedule').addEventListener('click',function(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),running=!!(j&&j.status&&j.status.state==='cutting-over');rpCancelRunning=running;rpJobAction('cancel-cutover');});
   byId('rpReceiverLog').addEventListener('click',function(){request('POST','/api/open',{kind:'receiverlog'},function(err){vmSetStatus('rpDetailsStatus',err?('The receiver log could not be opened: '+err+' It is written only on the computer that receives the copies, once its receiver has started.'):'The receiver log opened.',!!err);});});
   byId('rpOpenPlans').addEventListener('click',function(){if(rpDetail&&typeof asOpenFor==='function'){asOpenFor({key:'job:'+rpDetail.agent+'|'+rpDetail.id});}});
@@ -35531,7 +35613,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function asSelected(){return asRows().filter(function(r){return asChosen[r.key];});}
   function asApplies(action,list){if(action==='customer'){return (list||asSelected()).filter(function(r){return !!r.customerTag;});}return (list||asSelected()).filter(function(r){return vmArr(r.actions).indexOf(action)>=0;});}
   function asBulkRunning(){return !!(asState&&asState.bulk&&asState.bulk.running);}
-  function asLoad(){asLastPoll=Date.now();request('GET','/api/servers',null,function(err,data){if(err){return;}asState=data||{};renderAs();renderActivity();});if(asPushWatch){rpRefresh();}}
+  function asLoad(){asLastPoll=Date.now();request('GET','/api/servers',null,function(err,data){if(err){return;}asState=data||{};renderAs();renderActivity();asTellRefused();});if(asPushWatch){rpRefresh();}}
   function asOpen(){asLoad();custLoad();if(!rpState){rpRefresh();}if(!mpState){mpLoad();}}
   function asPost(body,done){
     if(asBusy){return;}asBusy=true;syncAs();vmSetStatus('asStatus','',false);
@@ -36497,7 +36579,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(asForm==='test'||asForm==='endtest'){var m=asApplies(asForm).length;byId('asTestConfirmLabel').textContent='Type '+m+' (the number of servers) to confirm';byId('asTestRun').disabled=busy||!m||!cfmOk(byId('asTestConfirm'),String(m),asForm+':'+asKeys(asForm).join(','));}
   }
   function asKeys(action){return asApplies(action).map(function(r){return r.key;});}
-  function asRun(action,extra){var body={action:action,keys:asKeys(action)};Object.keys(extra||{}).forEach(function(k){body[k]=extra[k];});asPost(body,function(err){if(!err){asShowForm('');}});}
+  function asRun(action,extra){var body={action:action,keys:asKeys(action)};Object.keys(extra||{}).forEach(function(k){body[k]=extra[k];});asPost(body,function(err){if(!err){asShowForm('');asTell=action==='cutover'?body.keys.slice().sort().join('|'):'';}});}
+  // Rule 391: a server whose cutover did not start says why without a press.
+  // Once for each press, and never over another open window.
+  var asTell='';
+  function asTellRefused(){
+    var b=(asState&&asState.bulk)||{},res=vmArr(b.results);
+    if(!asTell||b.running||b.action!=='cutover'||res.map(function(r){return r.key;}).sort().join('|')!==asTell){return;}
+    asTell='';if(res.some(function(r){return !r.ok;})&&byId('asBulkLine').getClientRects().length&&!document.querySelector('dialog[open]')){actShow(byId('asResults'),true);}
+  }
   function asNumber(id,min,max,message){var v=trimText(byId(id).value);if(!/^[0-9]+$/.test(v)||Number(v)<min||Number(v)>max){throw new Error(message);}return Number(v);}
   function renderAsResults(){
     var b=(asState&&asState.bulk)||{},results=vmArr(b.results),total=Number(b.total)||0,line=byId('asBulkLine');
@@ -36510,7 +36600,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var mini=byId('asBulkMini');mini.className='as-bar '+(b.running?'active':(bad?'danger':'good'));mini.firstChild.style.width=pct+'%';
     byId('asBulkText').textContent=byId('asResultsTitle').textContent;byId('asBulkText').title=byId('asResultsTitle').textContent;
     var list=byId('asBulkList');list.textContent='';
-    results.forEach(function(r){var li=el('li',r.ok?'good':'danger');li.appendChild(el('strong','',r.name+': '));li.appendChild(document.createTextNode(r.text||''));list.appendChild(li);});
+    results.filter(function(r){return !r.ok;}).concat(results.filter(function(r){return r.ok;})).forEach(function(r){var li=el('li',r.ok?'good':'danger');li.appendChild(el('strong','',r.name+': '));li.appendChild(document.createTextNode(r.text||''));list.appendChild(li);});
   }
   function renderAsPush(){
     var s=rpState||{},log=byId('asPushLog'),lines=vmArr(s.pushLog);

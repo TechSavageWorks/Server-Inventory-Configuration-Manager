@@ -440,8 +440,10 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail, c.Fix = rdyFail, "The copy or observation times disagree with the current time.", "Check the server clocks, then sync and refresh."
 	case age < 0:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no recovery point yet, so how much is outstanding is not known.", "Let the first round finish."
-	case age > rpoLimit:
+	case age > rpoLimit && !(recovery.Current && !recovery.Overdue):
 		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
+	case age > rpoLimit:
+		c.Status, c.Detail = rdyPass, "Quick copies have kept the drives current: the last check found nothing left to copy. Changes since then are copied in the final round."
 	default:
 		c.Status, c.Detail = rdyPass, "The last complete copy is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round."
 	}

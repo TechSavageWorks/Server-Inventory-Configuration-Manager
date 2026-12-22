@@ -55,7 +55,7 @@ func vsDropMarksBefore(q *vsPair, ran time.Time) (files, perms bool) {
 	// gives it a new one, and versions before 3.6.50 made such copies from a
 	// position older than the rollback.
 	if !q.WholeAt.After(ran) && (q.Journal.ID != "" || q.FinalFrom.ID != "") {
-		q.Journal, q.FinalFrom, files = vsCursor{}, vsCursor{}, true
+		q.Journal, q.FinalFrom, q.Recompare, files = vsCursor{}, vsCursor{}, true, true
 	}
 	if q.SecSweep != nil && !q.SecSweep.At.After(ran) {
 		q.SecSweep, perms = nil, true
@@ -77,7 +77,9 @@ func vsDroppedMarksSay(letter string, files, perms bool) string {
 	return ""
 }
 
+// A new change journal starts at position 0, which is as good as any other: a
+// position is missing when its ID is empty (rule 385).
 func (c vsCursor) usable(scope string, now time.Time) bool {
 	age := now.Sub(c.Checked)
-	return c.ID != "" && c.Next > 0 && c.Scope == scope && age >= 0 && age < 24*time.Hour
+	return c.ID != "" && c.Next >= 0 && c.Scope == scope && age >= 0 && age < 24*time.Hour
 }

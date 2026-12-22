@@ -245,6 +245,7 @@ func (o *lcWindowsOps) Cutover() error {
 		o.a.vsSetPair(letter, func(q *vsPair) { q.FinalOK = false })
 	}
 	o.stageName("request", "")
+	o.waitRound()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	j, err := o.status(ctx)
 	if err == nil && j.Spec.ShutdownAfterCutover {
@@ -341,6 +342,25 @@ func (o *lcWindowsOps) Cutover() error {
 		}
 	}
 	return errors.New("the old server's final round did not finish within 6 hours")
+}
+
+// waitRound lets a copy round that runs finish while the old server still
+// works (rule 392). The request itself cuts a round short, and what it had
+// left would be sent with the services stopped.
+func (o *lcWindowsOps) waitRound() {
+	for start := time.Now(); ; time.Sleep(lcPoll) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		j, err := o.status(ctx)
+		cancel()
+		if err != nil {
+			return // the request right after this says why
+		}
+		left, wait := lcRoundWait(j, time.Since(start))
+		if !wait {
+			return
+		}
+		o.stage(lcStage{Name: "request", Detail: "A copy round is running on the old server. Its services stop when it ends, in " + vsSpanText(left) + " at the latest. Nothing is stopped yet."})
+	}
 }
 
 func (o *lcWindowsOps) letters() []string {
@@ -1176,6 +1196,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	if v := a.livecut.View(); v != nil && v.Done {
 		a.vsDropOldMarks(job)
 	}
+	a.vsMarkRecompare()
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err
 	}
@@ -1186,11 +1207,16 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		a.livecut.mu.Unlock()
 		return errors.New("an update is being installed; try again after it finishes")
 	}
-	mode := vsVerifyAfter
+	choice := ""
 	if len(verify) > 0 {
-		mode = vsVerifyMode(verify[0])
+		choice = verify[0]
+	}
+	mode := vsVerifyFor(choice, a.vsPlanCopy())
+	if drives := vsRecompareDrives(a.vsPlanCopy()); choice == "" && len(drives) > 0 {
+		a.vsLog("Live cutover: the moved server used %s before the rollback, so every file is compared first, while the old server still runs.", strings.Join(drives, ", "))
 	}
 	a.livecut.SetFinalVerify(mode)
+	a.lcTimeStarted(agent, job)
 	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, verify: mode}
 	go func() {
 		defer a.endCriticalOperation()
@@ -1205,6 +1231,8 @@ func (a *application) lcAttach() {
 	a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
 	// Rule 306: the checks made ahead of a cutover run where the plan is.
 	a.ahStart()
+	// Rule 386: a cutover at a set time starts here too.
+	a.lcTimeStart()
 }
 
 // lcCuttingAgents lists the agents whose server is in a live cutover now,

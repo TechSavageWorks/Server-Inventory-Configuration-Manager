@@ -481,6 +481,9 @@ type replJobView struct {
 	// FailedOverAt is when this console saw the job finish its cutover,
 	// shown when the new machine's agent cannot report it (rule 224).
 	FailedOverAt time.Time `json:"failedOverAt,omitempty"`
+	// TimedCutover is the live move's cutover at a set time, read from the
+	// computer that keeps it (rule 386). The agent never learns of it.
+	TimedCutover *lcTimed `json:"timedCutover,omitempty"`
 	// CutoverOwner is the console driving this job's cutover (rule 289).
 	CutoverOwner *replCutoverOwnerView `json:"cutoverOwner,omitempty"`
 }

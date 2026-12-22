@@ -385,3 +385,29 @@ func lcStageNames(items []lcStageItem) []string {
 	}
 	return out
 }
+
+// Rule 392: a running round ends while the old server still works, unless it
+// takes too long or sends nothing.
+func TestACutoverLetsTheRunningRoundFinish(t *testing.T) {
+	for _, c := range []struct {
+		state  string
+		idle   int64
+		waited time.Duration
+		want   bool
+	}{
+		{replStateSyncing, 0, 0, true},
+		{replStateSyncing, 30, 9 * time.Minute, true},
+		{replStateSyncing, 0, lcRoundWaitMax, false},
+		{replStateSyncing, 60, time.Second, false},
+		{replStateIdle, 0, 0, false},
+		{replStatePaused, 0, 0, false},
+		{replStateCutover, 0, 0, false},
+	} {
+		var j replJobView
+		j.Status.State, j.IdleSeconds = c.state, c.idle
+		left, wait := lcRoundWait(j, c.waited)
+		if wait != c.want || wait && left != lcRoundWaitMax-c.waited {
+			t.Errorf("%+v: wait %v, %v left", c, wait, left)
+		}
+	}
+}

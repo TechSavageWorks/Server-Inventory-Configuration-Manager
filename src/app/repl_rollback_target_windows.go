@@ -126,6 +126,17 @@ func (a *application) vsDropOldMarks(job string) {
 	}
 }
 
+// vsMarkRecompare does it ahead of the next copy, so that the page and a
+// cutover know that every file has to be compared (rule 389). While this
+// computer is prepared or runs a cutover the drives' last copy counts.
+func (a *application) vsMarkRecompare() {
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Job == "" || a.vsCuttingOver(plan) || a.lcPreparedFor(plan.Job) || permIsNativeVHDBoot() {
+		return
+	}
+	a.vsDropOldMarks(plan.Job)
+}
+
 // vsPassPair is the pair a pass works with, a final copy's too, without what
 // the moved server made worthless. It is asked at every pass: a rollback may
 // have ended without this computer being told, or in an older version that

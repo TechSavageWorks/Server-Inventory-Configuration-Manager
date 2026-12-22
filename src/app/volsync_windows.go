@@ -1307,7 +1307,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 					q.FinalFrom = mark
 				}
 				if !incremental {
-					q.WholeAt = passStarted
+					q.WholeAt, q.Recompare = passStarted, false
 				}
 			} else {
 				q.Journal = vsCursor{}
@@ -1445,6 +1445,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			settled = time.Now()
 			go a.lcSettleRecord(stopCtx, a.vsPlanCopy()) // an old server that is off answers slowly
 		}
+		a.vsMarkRecompare()
 		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()

@@ -637,6 +637,8 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	row.LagSeconds, row.Overdue = recovery.AgeSeconds, recovery.Overdue
 	if job.Spec.CutoverAt != nil {
 		row.CutoverAt = *job.Spec.CutoverAt
+	} else if job.TimedCutover.Waiting() {
+		row.CutoverAt = job.TimedCutover.At
 	}
 	seeded := asSeeded(st)
 	if filesOnly {
@@ -707,13 +709,13 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			row.State, row.Reason = asSeeding, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
 		} else {
 			row.State, row.Reason = asSyncing, asDriveSyncingReason(vs)
-			if row.LagSeconds > int64(limit)*60 {
+			if recovery.Overdue {
 				row.Overdue = true
 			}
 		}
 	case filesOnly && !seeded:
 		row.State, row.Reason = asSeeding, "Waiting for the first file copy of the drives to finish."
-	case filesOnly && row.LagSeconds > int64(limit)*60:
+	case filesOnly && recovery.Overdue:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute recovery point limit. Sync now to bring it up to date.", limit), true
 	case filesOnly:
 		row.State, row.Reason = asInSync, "Every mapped drive finished a clean file pass."
@@ -724,11 +726,11 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		}
 	case st.State == replStateSyncing:
 		row.State, row.Reason = asSyncing, "A round is copying changes since the last complete copy."
-		if row.LagSeconds > int64(limit)*60 {
+		if recovery.Overdue {
 			row.Overdue = true
 			row.Reason += fmt.Sprintf(" The recovery point is older than the %d-minute recovery point limit; this round brings it up to date.", limit)
 		}
-	case row.LagSeconds > int64(limit)*60:
+	case recovery.Overdue:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The newest copy is older than the %d-minute recovery point limit. Rounds may be too slow for the changes: raise the bandwidth limit or Sync now.", limit), true
 	default:
 		row.State, row.Reason = asInSync, "The last complete copy is within the configured age limit."
@@ -1364,6 +1366,14 @@ type asRunner struct {
 	// blocked (AGENTS rule 260): the same check Cut over and Schedule
 	// cutover make on the job's own page.
 	cutoverGate func(ctx context.Context, c replAgentAPI, row asRow) error
+	// takeover, when set, runs a live server move's cutover where its drive
+	// plan is (rule 384) and says whether it did; false leaves the job to its
+	// agent. With now false it starts nothing and only refuses a job whose
+	// agent must not cut over by itself at that time.
+	takeover func(ctx context.Context, c replAgentAPI, row asRow, at time.Time) (bool, error)
+	// dropTimed cancels a live server move's timed cutover where it is kept
+	// (rule 386); false when the agent keeps the time.
+	dropTimed   func(ctx context.Context, agent, job string) (bool, error)
 	cutoverLock *sync.RWMutex // Serialize adapter enrollment with each decision and dispatch.
 }
 
@@ -1564,13 +1574,29 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					r.cutoverLock.RLock()
 				}
 				var c replAgentAPI
+				started := false
 				if c, err = client(row); err == nil && r.cutoverGate != nil {
 					err = r.cutoverGate(callCtx, c, row)
 				}
-				if err == nil {
+				if err == nil && r.takeover != nil {
+					// Starting it on another computer has its own time.
+					cancel()
+					callCtx, cancel = context.WithTimeout(ctx, time.Minute)
+					when := at
 					if immediate {
+						when = time.Time{}
+					}
+					started, err = r.takeover(callCtx, c, row, when)
+				}
+				if err == nil {
+					switch {
+					case started && immediate:
+						text = "Cutting over now, with the last copy of its drives."
+					case started:
+						text = "Cuts over at " + uiWhen(at) + ", with the last copy of its drives."
+					case immediate:
 						err, text = c.Action(callCtx, row.Job, "cutover"), "Cutting over now."
-					} else {
+					default:
 						err, text = c.Schedule(callCtx, row.Job, &at), "Cuts over at "+uiWhen(at)+"."
 					}
 				}
@@ -1597,8 +1623,14 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 		case asActCancelCut:
 			if row.Kind == asKindJob {
 				var c replAgentAPI
-				if c, err = client(row); err == nil {
-					err = c.Schedule(callCtx, row.Job, nil)
+				held := false
+				if r.dropTimed != nil {
+					held, err = r.dropTimed(callCtx, row.Agent, row.Job)
+				}
+				if !held && err == nil {
+					if c, err = client(row); err == nil {
+						err = c.Schedule(callCtx, row.Job, nil)
+					}
 				}
 			} else if err = plans(); err == nil {
 				err = r.plans.ScheduleCutover(row.Plan, []string{row.VM}, time.Time{})

@@ -563,3 +563,12 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [381](rules/381-390.md#rule-381) | A row never hides what a job needs, and never guesses about an agent |
 | [382](rules/381-390.md#rule-382) | The old server's agent never cuts a live move over alone |
 | [383](rules/381-390.md#rule-383) | After a rollback the next copy compares every file |
+| [384](rules/381-390.md#rule-384) | A bulk Cut over runs a live server move where its drives are |
+| [385](rules/381-390.md#rule-385) | Position 0 of a change journal is a position |
+| [386](rules/381-390.md#rule-386) | A live move's target keeps the time of its cutover |
+| [387](rules/381-390.md#rule-387) | A drive that quick copies keep current is never "Behind" |
+| [388](rules/381-390.md#rule-388) | An older Target Service is updated with one press on the job |
+| [389](rules/381-390.md#rule-389) | After a rollback the whole compare runs before the old server stops |
+| [390](rules/381-390.md#rule-390) | An answer about the replacement holds while only the original server changes |
+| [391](rules/391-400.md#rule-391) | A cutover of several servers says why one did not start |
+| [392](rules/391-400.md#rule-392) | A live cutover lets the running round finish before anything stops |
