@@ -725,14 +725,13 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		switch {
 		case nativeForms[a.act]:
 			t.OnClick = func() { j.openForm(a.act, list) }
-		case asFormActs[a.act]:
-			t.Disabled, t.Tooltip = true, "Opens in the current window for now; the native form comes in a later stage."
 		default:
 			keys := keysOf(list)
 			t.OnClick = func() { j.runKeys(a.act, keys) }
 		}
 		tasks = append(tasks, t)
 	}
+	tasks = append(tasks, j.addPlanTask(sel))
 	j.tasks.Groups = []ui.TaskGroup{{Name: "For the selected", Tasks: tasks}}
 }
 
@@ -745,9 +744,6 @@ func actionName(act string) string {
 	}
 	return ""
 }
-
-// asFormActs are the actions that open a form (asForms).
-var asFormActs = map[string]bool{"install": true, "createjob": true, "wave": true, "cutover": true, "test": true, "endtest": true}
 
 func (j *Jobs) showPane() {
 	if sel := j.ticked(); len(sel) > 1 {
@@ -859,6 +855,9 @@ func (j *Jobs) showPane() {
 	j.tasks.Danger = j.planVMDanger(r)
 	if t := j.historyTask(r); t != nil {
 		later = append(later, t)
+	}
+	if r.Kind != "plan" {
+		later = append(later, j.addPlanTask([]JobRow{r}))
 	}
 	j.tasks.Groups = nil
 	if len(acts) > 0 {

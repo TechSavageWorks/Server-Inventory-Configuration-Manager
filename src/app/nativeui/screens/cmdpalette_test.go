@@ -56,7 +56,8 @@ func TestCmdPalette(t *testing.T) {
 	j.state.Summary.Plans = append(j.state.Summary.Plans, struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
-	}{"p1", "Branch office"})
+		Kind string `json:"kind"`
+	}{"p1", "Branch office", "migration"})
 	var went []string
 	acted := ""
 	nav := &CmdNav{Jobs: j,
