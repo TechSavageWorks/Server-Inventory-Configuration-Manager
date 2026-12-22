@@ -7,10 +7,66 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
 )
+
+func TestUpdateHoldsShortTempFolderByItsActualName(t *testing.T) {
+	// Windows sometimes puts a shortened user directory into TEMP.
+	// Some volumes disable short names, so also check a read-only system folder.
+	dir := filepath.Join(t.TempDir(), "Windows update fixture directory")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, long := range []string{dir, os.Getenv("ProgramFiles")} {
+		if long == "" {
+			continue
+		}
+		p, err := windows.UTF16PtrFromString(long)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]uint16, 32768)
+		n, err := windows.GetShortPathName(p, &buf[0], uint32(len(buf)))
+		if err != nil || n == 0 || n >= uint32(len(buf)) {
+			continue
+		}
+		short := windows.UTF16ToString(buf[:n])
+		if !strings.Contains(short, "~") || strings.EqualFold(short, long) {
+			continue
+		}
+		held, err := holdLocalFolder(short)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		actual, err := held.file.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		folderInfo, err := os.Stat(long)
+		if err != nil || !os.SameFile(actual, folderInfo) {
+			t.Fatal("short folder name did not identify the held directory", err)
+		}
+		if localFileAt(windows.Handle(held.file.Fd()), short+"-other", true) == nil {
+			t.Fatal("accepted an unrelated directory")
+		}
+		full, err := filepath.EvalSymlinks(long)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := winLongPath(filepath.Join(full, "approved program.exe"))
+		if !matchesShortDirectory(want, filepath.Join(short, "approved program.exe"), false) ||
+			matchesShortDirectory(want, filepath.Join(short, "APPROV~1.EXE"), false) ||
+			matchesShortDirectory(want, filepath.Join(short, "unrelated.exe"), false) {
+			t.Fatal("only the parent folder spelling may be expanded")
+		}
+		return
+	}
+	t.Skip("no Windows short name available on the test machine")
+}
 
 func TestUpdateLocksFileAndContainingDirectory(t *testing.T) {
 	root := t.TempDir()

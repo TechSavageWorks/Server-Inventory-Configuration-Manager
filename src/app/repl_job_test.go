@@ -517,7 +517,14 @@ func TestReplicationAgentServerNeedsTheKeyAndPinnedCertificate(t *testing.T) {
 	}
 	wrongKey, _ := newReplAgentClient(address, thumbprint, replNewAgentKey())
 	if _, err := wrongKey.Hello(ctx); err == nil || !strings.Contains(err.Error(), "key") {
-		t.Fatalf("a wrong key was accepted: %v", err)
+		t.Fatalf("expected a key refusal, got %v", err)
+	} else {
+		for _, message := range []string{err.Error(), "Agent key refused. " + err.Error()} {
+			row := replAgentRow{ID: "source", Live: replAgentLive{Error: message}}
+			if replAgentKeyRefused(row) {
+				t.Fatal("an unenrolled console would try to pair automatically")
+			}
+		}
 	}
 	other := strings.Repeat("ab", 32)
 	wrongCert, _ := newReplAgentClient(address, other, key)

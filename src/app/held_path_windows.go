@@ -41,8 +41,8 @@ func localFileAt(h windows.Handle, want string, directory bool) error {
 		(!directory && info.NumberOfLinks != 1) {
 		return errors.New("a local file or folder is redirected, linked, or has the wrong type")
 	}
-	// Check what Windows actually opened. Reject alternate streams, short
-	// names and mount points rather than guessing where they resolve.
+	// Check what Windows actually opened. Every parent has already been
+	// opened without following reparse points and is still held.
 	buf := make([]uint16, 512)
 	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
 	if err == nil && n >= uint32(len(buf)) && n <= 32768 {
@@ -52,10 +52,40 @@ func localFileAt(h windows.Handle, want string, directory bool) error {
 	if err != nil {
 		return err
 	}
-	if n >= uint32(len(buf)) || !strings.EqualFold(windows.UTF16ToString(buf[:n]), winLongPath(want)) {
-		return errors.New("the opened file or folder does not match its expected local path")
+	if n < uint32(len(buf)) {
+		actual := windows.UTF16ToString(buf[:n])
+		if strings.EqualFold(actual, winLongPath(want)) || matchesShortDirectory(actual, want, directory) {
+			return nil
+		}
 	}
-	return nil
+	return errors.New("the opened file or folder does not match its expected local path")
+}
+
+// Windows can supply an 8.3 user folder in TEMP. Expand only the directory
+// portion, while it is held, and require the very same normalized path.
+// Never expand an alternative file name or accept an unverified suffix.
+func matchesShortDirectory(actual, want string, directory bool) bool {
+	folder, name := want, ""
+	if !directory {
+		folder, name = filepath.Dir(want), filepath.Base(want)
+	}
+	if !strings.Contains(folder, "~") {
+		return false
+	}
+	p, err := windows.UTF16PtrFromString(winLongPath(folder))
+	if err != nil {
+		return false
+	}
+	buf := make([]uint16, 32768)
+	n, err := windows.GetLongPathName(p, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || n >= uint32(len(buf)) {
+		return false
+	}
+	expanded := windows.UTF16ToString(buf[:n])
+	if name != "" {
+		expanded += string(os.PathSeparator) + name
+	}
+	return strings.EqualFold(actual, expanded)
 }
 
 func holdLocalPath(name string, directory bool, access, share uint32) (*heldLocalPath, error) {

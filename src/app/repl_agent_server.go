@@ -317,7 +317,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	keyHash, ok := s.authorizedKey(request)
 	if !ok {
 		time.Sleep(time.Second)
-		vmReceiverError(w, http.StatusUnauthorized, "This console is not enrolled. Have an administrator add the console or pair it again.")
+		vmReceiverError(w, http.StatusUnauthorized, "This console is not enrolled. Ask an administrator to add it and provide a new key.")
 		return
 	}
 	// Every request keeps the asking console's cutover lease fresh, on this

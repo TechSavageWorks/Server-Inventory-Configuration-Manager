@@ -59,14 +59,16 @@ try{
         throw 'The release install test requires a valid timestamped signature.'
     }
 
-    $exitCode=Invoke-NativeAndWait -FilePath $staged -Arguments @('--update-helper','--parent-pid','0','--target',$target,'--expected-version',$ExpectedVersion,'--expected-sha256',$hash,'--old-version',$ExpectedVersion,'--health-marker',$health,'--health-token',$token,'--rollback',$rollback,'--rollback-meta',$rollbackMeta,'--log',$log)
+    $exitCode=Invoke-NativeAndWait -FilePath $staged -Arguments @('--update-helper','--parent-pid','0','--target',$target,'--expected-version',$ExpectedVersion,'--expected-sha256',$hash,'--old-version',$ExpectedVersion,'--old-sha256',$hash,'--health-marker',$health,'--health-token',$token,'--rollback',$rollback,'--rollback-meta',$rollbackMeta,'--log',$log)
     if ($ExpectUnsigned) {
         # Keep unsigned CI images out of the production install path. The
         # signed release still runs every native success and rollback check.
         $record=Get-Content -LiteralPath (Join-Path (Split-Path $health) 'last-update.json') -Raw | ConvertFrom-Json
         if ($exitCode -ne 5 -or $record.code -ne 5 -or $record.message -notmatch 'signature' -or
             (Test-Path -LiteralPath $rollback) -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $hash) {
-            throw "The unsigned helper did not fail the publisher check safely. Exit $exitCode"
+            $targetUnchanged=(Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -eq $hash
+            $rollbackCreated=Test-Path -LiteralPath $rollback
+            throw "Expected unsigned publisher refusal. Exit $exitCode. Record $($record.code) $($record.message) Target unchanged $targetUnchanged. Rollback created $rollbackCreated."
         }
         Write-Host 'Unsigned helper refused before replacement or restart.'
         $global:LASTEXITCODE=0
