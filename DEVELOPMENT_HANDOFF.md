@@ -2,10 +2,11 @@
 
 - **3.6.47** (rule 372): James asked that security features which add work are optional and opt-in. Existing agent pairings, second consoles, Target Services, scheduled task packages, disk chains, the command line and updates from shares work as in 3.6.44. **Settings > General > Stricter security** (`strictSecurity`, off by default) turns the 3.6.45 behavior on. The publisher check on updates, the header-only token and the isolated report frame stay on.
 - Also fixed: Pair again on a server's agent (the version was never passed, so it always failed), a blank storage folder resetting a target's folder, a refused update leaving the application closed, and printing in the report viewer.
+- **Window fix (rule 373):** 3.6.45 did not open where Edge restarts itself without elevation; the window is now known by a launch key. 3.6.46 has the same fault and was never published: its changes ship in 3.6.47. Publish only after the lab has opened the signed build elevated in Edge.
 - **Known step:** a target last started by 3.6.45 or 3.6.46 only takes its own key. A console without it shows **Set up again**, once per target.
 - **Tested** with Go tests, browser checks and sample data. Not tested on a real second console, a real 3.6.45 target or a real blocked certificate site.
 
-## Shared plan settings for live server jobs · 3.6.46 being prepared (2026-12-22)
+## Shared plan settings for live server jobs · ships in 3.6.47 (2026-12-22)
 
 - **3.6.46** (rule 371; #1264 and #1267): a Replicate servers job in a migration plan follows the plan's sync interval, bandwidth and business hours, SQL/DC full read, start time, VMs copied at once (agent-side `firstRoundAt` hold renewed by the console), test network, and a production VM's start, high availability and DC time sync. Tested with Go tests and headless workspace checks only; not against a real agent or Hyper-V host. Still VMs only: recovery points, keep MAC, BIOS identity, old VM rename and disconnect, fix-up.
 
