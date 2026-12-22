@@ -140,6 +140,7 @@ type vmReceiver struct {
 	records    string
 	disks      map[string]vmReceiverDisk
 	code       string
+	targetKey  string
 	thumbprint string
 	server     *http.Server
 	listener   net.Listener
@@ -580,7 +581,7 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 		return nil, err
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
-	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart, leavePE: config.LeavePE, targetHandler: config.TargetHandler}
+	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, targetKey: identity.targetKey, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart, leavePE: config.LeavePE, targetHandler: config.TargetHandler}
 	dir := folder
 	if dir == "" {
 		dir = records
@@ -810,9 +811,13 @@ func vmReceiverJSON(w http.ResponseWriter, value interface{}) {
 }
 
 func (r *vmReceiver) authorized(request *http.Request) bool {
-	given := vmNormalizePairingCode(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
+	auth := request.Header.Get("Authorization")
+	if !strings.HasPrefix(auth, "Bearer ") {
+		return false
+	}
+	given := vmNormalizePairingCode(strings.TrimPrefix(auth, "Bearer "))
 	want := vmNormalizePairingCode(r.code)
-	return subtle.ConstantTimeCompare([]byte(given), []byte(want)) == 1
+	return len(want) == 20 && subtle.ConstantTimeCompare([]byte(given), []byte(want)) == 1
 }
 
 func (r *vmReceiver) session(id string) *vmReceiverSession {
@@ -830,13 +835,18 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		r.pair(w, request) // asks for the code; needs no code
 		return
 	}
-	if !r.authorized(request) {
-		time.Sleep(time.Second)
-		vmReceiverError(w, http.StatusUnauthorized, "the pairing code is wrong")
-		return
-	}
 	action := strings.TrimPrefix(request.URL.Path, vmReceiverAPI)
 	if strings.HasPrefix(action, "target/") {
+		// A transfer credential is neither an enrollment mechanism nor a fallback.
+		if r.authorized(request) {
+			vmReceiverError(w, http.StatusForbidden, "This pairing is for disk transfers only. Set up the Target Service with an administrator account.")
+			return
+		}
+		auth := request.Header.Get("Authorization")
+		if !validTargetKey(r.targetKey) || subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+r.targetKey)) != 1 {
+			vmReceiverError(w, http.StatusUnauthorized, "The Target Service administration key is missing or invalid.")
+			return
+		}
 		r.mu.Lock()
 		h := r.targetHandler
 		r.mu.Unlock()
@@ -845,6 +855,11 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 			return
 		}
 		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if !r.authorized(request) {
+		time.Sleep(time.Second)
+		vmReceiverError(w, http.StatusUnauthorized, "the pairing code is wrong")
 		return
 	}
 	switch action {

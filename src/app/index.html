@@ -8226,7 +8226,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
 
             <div class="option-card sensitive-inline"><div class="option-inner" id="cardSensitive"><div class="option-head"><div class="option-title">Allow sensitive exports</div><label class="toggle"><input id="includeSensitive" type="checkbox" aria-label="Allow sensitive exports"><span class="slider"></span></label></div><div class="option-desc">Required for explicitly selected exports that can contain reusable secrets, such as a complete NPS configuration. Passwords, private certificate keys, DPAPI secrets and SQL credentials are never automatically collected.</div></div></div>
             <div class="warning-box" id="sensitiveWarning">Sensitive exports are disabled. Normal inventory and safe configuration exports do not require this option.</div>
-            <div class="option-card sensitive-inline bundle-card"><div class="option-inner" id="cardBundle"><div class="option-head"><div class="option-title">Prepare this package for a new server</div><label class="toggle"><input id="migrationBundle" type="checkbox" aria-label="Prepare this package for a new server"><span class="slider"></span></label></div><div class="option-desc">Adds a migration bundle so the Restore tab on a different server can rebuild this one's roles working: roles and features, local users and groups, file shares, certificates with their private keys, IIS with its passwords, HTTPS bindings and website files. Certificates and passwords are encrypted with a passphrase you choose; it is never saved, so keep it with your migration notes. Needs administrator rights.</div>
+            <div class="option-card sensitive-inline bundle-card"><div class="option-inner" id="cardBundle"><div class="option-head"><div class="option-title">Prepare this package for a new server</div><label class="toggle"><input id="migrationBundle" type="checkbox" aria-label="Prepare this package for a new server"><span class="slider"></span></label></div><div class="option-desc">Turn this on to collect a new protected bundle for restoring scheduled tasks, even on the same server. The bundle also includes roles and features, local users and groups, shares, IIS settings, HTTPS bindings and website files. Your passphrase encrypts certificates with private keys and IIS passwords. Keep it safe. The app never saves it. Requires administrator rights.</div>
               <div class="bundle-fields" id="bundleFields">
                 <label class="bundle-field"><span>Passphrase (at least 12 characters)</span><input type="password" id="bundlePassphrase" autocomplete="new-password" maxlength="256" spellcheck="false"></label>
                 <label class="bundle-field"><span>Type it again</span><input type="password" id="bundlePassphraseConfirm" autocomplete="new-password" maxlength="256" spellcheck="false"></label>
@@ -8511,7 +8511,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               </div>
             </div>
             <div class="report-view-shell rep-frame-wrap">
-              <iframe class="report-frame rep-frame hidden" id="reportFrame" title="Server inventory report viewer" scrolling="no"></iframe>
+              <iframe class="report-frame rep-frame hidden" id="reportFrame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Server inventory report viewer" scrolling="no"></iframe>
               <div class="report-empty" id="reportEmpty">
                 <div class="report-empty-inner empty-modern">
                   <div class="empty-modern-icon" data-icon="reportsLibrary" aria-hidden="true"></div>
@@ -9933,7 +9933,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
                     <table class="vm-table rp-find-table hidden" id="rpFindTable"><thead><tr><th>Server</th><th>Agent</th><th>Port</th><th>Certificate</th><th>State</th><th></th></tr></thead><tbody id="rpFindRows"></tbody></table>
                   </div>
                   <label class="vm-field">The servers run<select id="rpPlatform"><option value="windows">Windows (installed through PowerShell remoting)</option><option value="linux">Linux (installed over SSH)</option></select></label>
-                  <p class="migrate-help" id="rpPushHelp" title="Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. A server that already runs a current agent is paired as it is, without installing again; an older agent is upgraded in place. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later).">Installs over PowerShell remoting, signed in with Kerberos. Needs administrator rights on the server and WinRM (on by default).</p>
+                  <p class="migrate-help" id="rpPushHelp" title="Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. A server that already runs a current agent is paired as it is, without installing again; an older agent is upgraded in place. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later).">Installs over PowerShell remoting, signed in with Kerberos. Needs administrator rights on the server and WinRM (on by default). Pairing an existing agent revokes its previous keys. To keep other consoles, run <code>--agent-add-console</code> on the source.</p>
                   <p class="migrate-help hidden" id="rpPushHelpLinux" title="Runs on this computer and installs the agent as a systemd service on each server over SSH, using simm-agent-linux-amd64 from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run sudo ./simm-agent-linux-amd64 --agent-install on the server and add it below.">Installs over SSH as a systemd service, from <span class="vm-mono">simm-agent-linux-amd64</span> beside this program. Use root or an account that may use sudo.</p>
                   <div class="migrate-row"><button class="secondary-button" id="rpPickServers" type="button" aria-haspopup="dialog">Pick servers&hellip;</button><span class="migrate-help">From Active Directory, Discovery, recorded hosts and agents on this network, with installed agents marked.</span></div>
                   <label class="vm-field">Servers (names or addresses, one per line or separated by commas)<textarea id="rpHosts" rows="3" spellcheck="false" autocomplete="off" placeholder="app01.example.com&#10;sql01.example.com"></textarea></label>
@@ -9979,12 +9979,13 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
                   </section>
                   <section class="migrate-card" id="rpTargetAddBox" aria-labelledby="rpTargetAddTitle">
                     <h4 id="rpTargetAddTitle">Or pair a target that is already running</h4>
-                    <p class="migrate-help">If you already set up a Target service on another Windows server or receiver ISO, look it up on this network or paste its address, certificate thumbprint, and pairing code.</p>
+                    <p class="migrate-help">A pairing code allows disk transfers. To manage a Windows target, set up the Target Service with an administrator account or enter its separate administration key.</p>
                     <div id="rpTargetAddFinder"></div>
                     <div class="rp-two">
                       <label class="vm-field">Target address<input id="rpTargetAddAddr" type="text" spellcheck="false" autocomplete="off" placeholder="192.0.2.50:44380"></label>
                       <label class="vm-field">Pairing code<input id="rpTargetAddCode" type="password" spellcheck="false" autocomplete="off" placeholder="20-character code"></label>
                     </div>
+                    <label class="vm-field">Administration key (optional)<input id="rpTargetAdminKey" type="password" spellcheck="false" autocomplete="off" placeholder="Only for Windows target management"></label>
                     <label class="vm-field">Certificate thumbprint<input id="rpTargetAddThumb" type="text" spellcheck="false" autocomplete="off" placeholder="64 hexadecimal characters"></label>
                     <div class="migrate-row"><button class="primary-button" id="rpTargetAddBtn" type="button">Pair target</button></div>
                   </section>
@@ -10257,7 +10258,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           <div class="dock-bar rp-bar-dock" id="rpBar" aria-label="Details of the selected job"><div class="dock-row"><span class="dock-count" id="rpCount"></span><span class="migrate-inline-status dock-note" id="rpRunbookStatus" role="status" aria-live="polite"></span></div></div>
           <dialog class="shortcuts-dialog act-dialog hidden" id="rpPairDialog" aria-labelledby="rpPairTitle">
             <div class="shortcuts-head"><h2 id="rpPairTitle">Pair again</h2><button class="secondary-button" id="rpPairClose" type="button">Close</button></div><div class="about-body">
-            <p class="migrate-help" id="rpPairHelp">The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.</p>
+            <p class="migrate-help" id="rpPairHelp">Pairing again revokes all previous console keys immediately. Running copies continue. To keep existing consoles, run --agent-add-console on the source instead.</p>
             <div class="set-grid">
               <label class="vm-field">Domain account<input id="rpPairUser" type="text" spellcheck="false" autocomplete="off" placeholder="DOMAIN\administrator"></label>
               <label class="vm-field">Password<input id="rpPairPass" type="password" autocomplete="off"></label>
@@ -10514,7 +10515,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
                 <label class="bundle-field"><span>Password</span><input type="password" id="restoreRemotePass" maxlength="256" autocomplete="off"></label>
               </div>
             </div>
-            <div class="restore-what" id="restoreWhat" role="group" aria-labelledby="restoreWhatLabel"><div class="restore-what-head"><span class="restore-subhead" id="restoreWhatLabel">What to restore</span><span class="restore-what-actions"><button class="secondary-button" id="restoreCatsAll" type="button">Select all</button><button class="secondary-button" id="restoreCatsNone" type="button">Select none</button></span></div><div class="restore-cats" id="restoreCats"><div class="restore-cat" data-restore-cat-row="features"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="features"><span class="restore-cat-name">Roles and features</span></label><span class="restore-cat-count" data-restore-cat-count="features"></span><details class="restore-cat-items rl-only" data-rl-items="features"><summary>Items</summary><div class="restore-cat-list" data-rl-list="features"></div></details></div><div class="restore-cat" data-restore-cat-row="iis"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="iis"><span class="restore-cat-name">IIS sites, bindings and app pools</span></label><span class="restore-cat-count" data-restore-cat-count="iis"></span><details class="restore-cat-items rl-only" data-rl-items="iis"><summary>Items</summary><div class="restore-cat-list" data-rl-list="iis"></div></details></div><div class="restore-cat" data-restore-cat-row="webfiles"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="webfiles" id="rlFiles"><span class="restore-cat-name">Website files with their permissions</span></label><label class="restore-cat-limit rl-only"><span>Up to</span><input type="number" id="rlLimit" min="1" max="2048" value="10" aria-label="Copy website files up to this many GB"><span>GB</span></label><span class="restore-cat-count" data-restore-cat-count="webfiles"></span><details class="restore-cat-items rl-only" data-rl-items="webfiles"><summary>Items</summary><div class="restore-cat-list" data-rl-list="webfiles"></div></details></div><div class="restore-cat" data-restore-cat-row="certificates"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="certificates"><span class="restore-cat-name">Certificates with private keys</span></label><span class="restore-cat-count" data-restore-cat-count="certificates"></span><details class="restore-cat-items rl-only" data-rl-items="certificates"><summary>Items</summary><div class="restore-cat-list" data-rl-list="certificates"></div></details></div><div class="restore-cat" data-restore-cat-row="accounts"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="accounts"><span class="restore-cat-name">Local users and groups</span></label><span class="restore-cat-count" data-restore-cat-count="accounts"></span><details class="restore-cat-items rl-only" data-rl-items="accounts"><summary>Items</summary><div class="restore-cat-list" data-rl-list="accounts"></div></details></div><div class="restore-cat" data-restore-cat-row="shares"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="shares"><span class="restore-cat-name">File shares and permissions</span></label><span class="restore-cat-count" data-restore-cat-count="shares"></span><details class="restore-cat-items rl-only" data-rl-items="shares"><summary>Items</summary><div class="restore-cat-list" data-rl-list="shares"></div></details></div><div class="restore-cat" data-restore-cat-row="dns"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dns"><span class="restore-cat-name">DNS server</span></label><span class="restore-cat-count" data-restore-cat-count="dns"></span><details class="restore-cat-items rl-only" data-rl-items="dns"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dns"></div></details></div><div class="restore-cat" data-restore-cat-row="dhcp"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dhcp"><span class="restore-cat-name">DHCP server</span></label><span class="restore-cat-count" data-restore-cat-count="dhcp"></span><details class="restore-cat-items rl-only" data-rl-items="dhcp"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dhcp"></div></details></div><div class="restore-cat" data-restore-cat-row="other"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="other"><span class="restore-cat-name">Other settings: firewall, tasks, printers, NPS, registry, policy</span></label><span class="restore-cat-count" data-restore-cat-count="other"></span><details class="restore-cat-items rl-only" data-rl-items="other"><summary>Items</summary><div class="restore-cat-list" data-rl-list="other"></div></details></div></div></div>
+            <div class="restore-what" id="restoreWhat" role="group" aria-labelledby="restoreWhatLabel"><div class="restore-what-head"><span class="restore-subhead" id="restoreWhatLabel">What to restore</span><span class="restore-what-actions"><button class="secondary-button" id="restoreCatsAll" type="button">Select all</button><button class="secondary-button" id="restoreCatsNone" type="button">Select none</button></span></div><div class="restore-cats" id="restoreCats"><div class="restore-cat" data-restore-cat-row="features"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="features"><span class="restore-cat-name">Roles and features</span></label><span class="restore-cat-count" data-restore-cat-count="features"></span><details class="restore-cat-items rl-only" data-rl-items="features"><summary>Items</summary><div class="restore-cat-list" data-rl-list="features"></div></details></div><div class="restore-cat" data-restore-cat-row="iis"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="iis"><span class="restore-cat-name">IIS sites, bindings and app pools</span></label><span class="restore-cat-count" data-restore-cat-count="iis"></span><details class="restore-cat-items rl-only" data-rl-items="iis"><summary>Items</summary><div class="restore-cat-list" data-rl-list="iis"></div></details></div><div class="restore-cat" data-restore-cat-row="webfiles"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="webfiles" id="rlFiles"><span class="restore-cat-name">Website files with their permissions</span></label><label class="restore-cat-limit rl-only"><span>Up to</span><input type="number" id="rlLimit" min="1" max="2048" value="10" aria-label="Copy website files up to this many GB"><span>GB</span></label><span class="restore-cat-count" data-restore-cat-count="webfiles"></span><details class="restore-cat-items rl-only" data-rl-items="webfiles"><summary>Items</summary><div class="restore-cat-list" data-rl-list="webfiles"></div></details></div><div class="restore-cat" data-restore-cat-row="certificates"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="certificates"><span class="restore-cat-name">Certificates with private keys</span></label><span class="restore-cat-count" data-restore-cat-count="certificates"></span><details class="restore-cat-items rl-only" data-rl-items="certificates"><summary>Items</summary><div class="restore-cat-list" data-rl-list="certificates"></div></details></div><div class="restore-cat" data-restore-cat-row="accounts"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="accounts"><span class="restore-cat-name">Local users and groups</span></label><span class="restore-cat-count" data-restore-cat-count="accounts"></span><details class="restore-cat-items rl-only" data-rl-items="accounts"><summary>Items</summary><div class="restore-cat-list" data-rl-list="accounts"></div></details></div><div class="restore-cat" data-restore-cat-row="shares"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="shares"><span class="restore-cat-name">File shares and permissions</span></label><span class="restore-cat-count" data-restore-cat-count="shares"></span><details class="restore-cat-items rl-only" data-rl-items="shares"><summary>Items</summary><div class="restore-cat-list" data-rl-list="shares"></div></details></div><div class="restore-cat" data-restore-cat-row="dns"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dns"><span class="restore-cat-name">DNS server</span></label><span class="restore-cat-count" data-restore-cat-count="dns"></span><details class="restore-cat-items rl-only" data-rl-items="dns"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dns"></div></details></div><div class="restore-cat" data-restore-cat-row="dhcp"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dhcp"><span class="restore-cat-name">DHCP server</span></label><span class="restore-cat-count" data-restore-cat-count="dhcp"></span><details class="restore-cat-items rl-only" data-rl-items="dhcp"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dhcp"></div></details></div><div class="restore-cat" data-restore-cat-row="other"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="other"><span class="restore-cat-name">Other settings (firewall, printers, NPS, registry and policy)</span></label><span class="restore-cat-count" data-restore-cat-count="other"></span><details class="restore-cat-items rl-only" data-rl-items="other"><summary>Items</summary><div class="restore-cat-list" data-rl-list="other"></div></details></div></div></div>
             <div class="restore-live hidden" id="restoreLive">
               <div class="restore-live-grid">
                 <div class="restore-live-side"><div class="restore-subhead">Old server</div>
@@ -12830,12 +12831,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var button=byId('collapseReportHeaderButton');
     if(button){button.textContent=reportHeaderCollapsed?'Expand controls':'Collapse controls';button.setAttribute('aria-expanded',reportHeaderCollapsed?'false':'true');}
   }
-  function enforceReportViewerScrollLayout(){
-    var frame=byId('reportFrame');
-    var doc=null;
-    try{doc=frame.contentDocument;}catch(e){return;}
-    if(!doc || !doc.head || !doc.body){return;}
-
+  // This function is serialized into an opaque-origin frame. The parent
+  // sends only report data over a private port. No application objects,
+  // credentials or request helpers are in the viewer's scope.
+  function isolatedReportViewer(){
+  'use strict';
+  var viewerMatches=[], viewerMatchIndex=-1, viewerLastQuery='';
+  function layout(){
+    var doc=document;
     if(doc.documentElement.getAttribute('data-report-layout')==='clean-v1'){
       doc.documentElement.classList.add('embedded-report');
       return;
@@ -12865,7 +12868,111 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     // important for previous reports generated before independent viewer scrolling.
     if(doc.documentElement){void doc.documentElement.offsetHeight;}
   }
-  function reportFrameUrl(serial){ return '/report/current?token='+encodeURIComponent(token)+'&serial='+encodeURIComponent(String(serial))+'&t='+Date.now(); }
+  function revealViewerMatch(index){
+    if(!viewerMatches.length){return;} if(index<0){index=viewerMatches.length-1;} if(index>=viewerMatches.length){index=0;}
+    if(viewerMatchIndex>=0 && viewerMatches[viewerMatchIndex]){viewerMatches[viewerMatchIndex].className='app-viewer-match';}
+    viewerMatchIndex=index; var mark=viewerMatches[index]; mark.className='app-viewer-match app-viewer-current';
+    var doc=mark.ownerDocument; var section=null; var ancestor=mark;
+    if(mark.closest){section=mark.closest('.report-section');}
+    if(!section){while(ancestor){if((' '+(ancestor.className||'')+' ').indexOf(' report-section ')>=0){section=ancestor;break;}ancestor=ancestor.parentNode;}}
+    if(section && (' '+section.className+' ').indexOf(' active ')<0){ var nav=doc.querySelector('.section-nav-button[data-section="'+CSS.escape(section.id)+'"]'); if(nav&&nav.click){nav.click();} }
+    var detail=mark.parentNode;
+    while(detail&&detail!==doc){if(detail.nodeName==='DETAILS'){detail.open=true;}detail=detail.parentNode;}
+    if(doc.defaultView&&doc.defaultView.SICMReport){doc.defaultView.SICMReport.revealElement(mark);}
+    if(mark.scrollIntoView){mark.scrollIntoView(true);}
+  }
+  function search(q){
+    var doc=document;
+    var style=doc.getElementById('appViewerSearchStyle'); if(!style){ style=doc.createElement('style'); style.id='appViewerSearchStyle'; style.textContent='mark.app-viewer-match{background:#fff0a6;color:inherit;padding:0 1px;border-radius:2px}mark.app-viewer-current{background:#f5c84b;outline:2px solid #b7791f}'; doc.head.appendChild(style); }
+    var roots=doc.querySelectorAll('.report-section'); if(!roots.length){roots=[doc.querySelector('.report-content')||doc.body];}
+    var ql=q.toLowerCase();
+    function markNode(node){ var text=node.nodeValue||'', lower=text.toLowerCase(), off=0, at=lower.indexOf(ql); if(at<0){return;} var frag=doc.createDocumentFragment(); while(at>=0){ if(at>off){frag.appendChild(doc.createTextNode(text.substring(off,at)));} var m=doc.createElement('mark'); m.className='app-viewer-match'; m.appendChild(doc.createTextNode(text.substr(at,q.length))); frag.appendChild(m); off=at+q.length; at=lower.indexOf(ql,off);} if(off<text.length){frag.appendChild(doc.createTextNode(text.substring(off)));} node.parentNode.replaceChild(frag,node); }
+    for(var r=0;r<roots.length;r++){ var walker=doc.createTreeWalker(roots[r],NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentNode;if(!p){return NodeFilter.FILTER_REJECT;}var tag=(p.nodeName||'').toLowerCase();if(tag==='script'||tag==='style'||tag==='mark'||(tag==='button'&&!p.classList.contains('table-sort'))||p.closest('.dataset-tools,.section-actions,.copy-feedback')){return NodeFilter.FILTER_REJECT;}return n.nodeValue&&n.nodeValue.toLowerCase().indexOf(ql)>=0?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT;}},false); var nodes=[],cur; while((cur=walker.nextNode())){nodes.push(cur);} for(var j=0;j<nodes.length;j++){markNode(nodes[j]);} }
+    viewerLastQuery=q;viewerMatches=Array.prototype.slice.call(doc.querySelectorAll('mark.app-viewer-match'));
+    if(viewerMatches.length){revealViewerMatch(0);}
+  }
+  function clear(){
+    viewerMatches=[]; viewerMatchIndex=-1;
+    document.querySelectorAll('mark.app-viewer-match').forEach(function(mark){
+      var node=mark.parentNode;node.replaceChild(document.createTextNode(mark.textContent||''),mark);node.normalize();
+    });
+  }
+  function render(text){
+    var source=new DOMParser().parseFromString(text,'text/html');
+    // The CSP permits exactly the two shipped report programs (current
+    // and legacy). No imported code receives the bootstrap nonce.
+    var programs=Array.from(source.querySelectorAll('script:not([src])'),function(s){return s.textContent.trim();});
+    source.querySelectorAll('script,base,link,meta,iframe,frame,frameset,object,embed,portal,svg,math,template,noscript,video,audio,source').forEach(function(n){n.remove();});
+    source.querySelectorAll('*').forEach(function(n){
+      Array.from(n.attributes).forEach(function(a){
+        if(/^on|^(?:href|xlink:href|ping|target|download|action|formaction|srcdoc|srcset|nonce|is)$/i.test(a.name) ||
+           (a.name==='src' && !(n.localName==='img' && /^data:image\/(?:png|gif|jpeg|webp);base64,/i.test(a.value)))){n.removeAttributeNode(a);}
+      });
+    });
+    ['data-report-layout','data-default-section','lang'].forEach(function(k){
+      var v=source.documentElement.getAttribute(k);if(v){document.documentElement.setAttribute(k,v);}
+    });
+    source.head.querySelectorAll('style').forEach(function(style){document.head.appendChild(style);});
+    document.documentElement.replaceChild(source.body,document.body);
+    // The standalone viewer updates its URL fragment. An opaque embedded
+    // document has no writable application URL and keeps navigation local.
+    window.history.replaceState=function(){};
+    document.addEventListener('submit',function(e){e.preventDefault();});
+    programs.forEach(function(code){
+      var program=document.createElement('script');program.textContent=code;document.body.appendChild(program);
+    });
+    document.addEventListener('contextmenu',function(e){e.preventDefault();});
+    layout();
+  }
+  window.addEventListener('message',function receive(event){
+    if(event.source!==window.parent || event.ports.length!==1){return;}
+    window.removeEventListener('message',receive);
+    var port=event.ports[0];
+    render(event.data);
+    port.onmessage=function(e){
+      var msg=e.data;
+      if(msg.action==='layout'){layout();return;}
+      if(msg.action==='clear'){clear();return;}
+      if(msg.action==='search'){clear();search(msg.query);}
+      if(msg.action==='show'){revealViewerMatch(msg.index);}
+      port.postMessage({count:viewerMatches.length,index:viewerMatchIndex});
+    };
+  });
+  }
+  var viewerPort=null,viewerLoad=0;
+  function enforceReportViewerScrollLayout(){if(viewerPort){viewerPort.postMessage({action:'layout'});}}
+  function reportFrameUrl(serial){return '/report/current?serial='+encodeURIComponent(String(serial));}
+  function loadReportFrame(frame,serial){
+    var version=++viewerLoad;
+    if(viewerPort){viewerPort.close();viewerPort=null;}
+    frame.removeAttribute('srcdoc');
+    var xhr=new XMLHttpRequest();
+    xhr.open('GET',reportFrameUrl(serial),true);
+    xhr.setRequestHeader('X-App-Token',token);
+    xhr.onload=function(){
+      if(version!==viewerLoad){return;}
+      if(xhr.status!==200){xhr.onerror();return;}
+      var nonce=btoa(String.fromCharCode.apply(null,crypto.getRandomValues(new Uint8Array(24))));
+      var policy="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-"+nonce+"' 'sha256-DYfcFUquwtrkKi6xsJveM4uS82T90RE9ZwZLZYrPQdQ=' 'sha256-2GIRHMAZHA9Dw5ZBFDgnrLhSJ01+YcuevUP8fKjNocM='";
+      frame.onload=function(){
+        if(version!==viewerLoad){return;}
+        frame.onload=null;
+        var channel=new MessageChannel();viewerPort=channel.port1;
+        viewerPort.onmessage=function(e){
+          if(version!==viewerLoad){return;}
+          var count=e.data.count,index=e.data.index;
+          if(!Number.isSafeInteger(count)||count<0||count>10000000||!Number.isSafeInteger(index)||index< -1||index>=count){return;}
+          viewerMatches.length=count;viewerMatchIndex=index;
+          byId('viewerPrevButton').disabled=byId('viewerNextButton').disabled=!count;
+          byId('viewerSearchStatus').textContent=count?'Match '+(index+1)+' of '+count+'.':'No matches for "'+viewerLastQuery+'".';
+        };
+        frame.contentWindow.postMessage(xhr.responseText,'*',[channel.port2]);
+      };
+      frame.srcdoc='<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body><script nonce="'+nonce+'">('+isolatedReportViewer.toString()+')();</scr'+'ipt></body></html>';
+    };
+    xhr.onerror=function(){if(version===viewerLoad){frame.removeAttribute('data-serial');byId('viewerSearchStatus').textContent='The report could not be opened. Load it again.';}};
+    xhr.send();
+  }
   var pdfBusy=false;
   function openReportPdf(){var b=byId('openPdfButton');if(pdfBusy){return;}pdfBusy=true;b.disabled=true;b.textContent='Making the PDF…';
     request('POST','/api/open',{kind:'loadedpdf'},function(err){pdfBusy=false;b.disabled=false;b.textContent='Open PDF';if(err){notice(err,true);}});}
@@ -12884,11 +12991,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   function clearViewerSearch(silent){
     viewerMatches=[]; viewerMatchIndex=-1; viewerLastQuery='';
-    var doc=null; try{doc=byId('reportFrame').contentDocument;}catch(e){}
-    if(doc){
-      var marks=doc.querySelectorAll('mark.app-viewer-match');
-      for(var i=marks.length-1;i>=0;i--){ var mark=marks[i], parent=mark.parentNode; if(parent){ parent.replaceChild(doc.createTextNode(mark.textContent||''),mark); if(parent.normalize){parent.normalize();} } }
-    }
+    if(viewerPort){viewerPort.postMessage({action:'clear'});}
     byId('viewerPrevButton').disabled=true; byId('viewerNextButton').disabled=true;
     if(!silent){byId('viewerSearchInput').value='';}
     byId('viewerSearchStatus').textContent = latestState && latestState.loadedReportAvailable ? 'Search the complete loaded report.' : 'Load a report to search it.';
@@ -12899,7 +13002,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('reportEmpty').className='report-empty hidden';
     var frame=byId('reportFrame'); frame.className='report-frame rep-frame';
     if(forceReload || frame.getAttribute('data-serial')!==String(latestState.loadedReportSerial)){
-      frame.setAttribute('data-serial',String(latestState.loadedReportSerial)); frame.src=reportFrameUrl(latestState.loadedReportSerial);
+      frame.setAttribute('data-serial',String(latestState.loadedReportSerial)); loadReportFrame(frame,latestState.loadedReportSerial);
     }
     setReportButtons(latestState);
   }
@@ -12920,33 +13023,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     setReportButtons(state);
     if(typeof repLibRender==='function'){repLibRender();}
   }
-  function revealViewerMatch(index){
-    if(!viewerMatches.length){return;} if(index<0){index=viewerMatches.length-1;} if(index>=viewerMatches.length){index=0;}
-    if(viewerMatchIndex>=0 && viewerMatches[viewerMatchIndex]){viewerMatches[viewerMatchIndex].className='app-viewer-match';}
-    viewerMatchIndex=index; var mark=viewerMatches[index]; mark.className='app-viewer-match app-viewer-current';
-    var doc=mark.ownerDocument; var section=null; var ancestor=mark;
-    if(mark.closest){section=mark.closest('.report-section');}
-    if(!section){while(ancestor){if((' '+(ancestor.className||'')+' ').indexOf(' report-section ')>=0){section=ancestor;break;}ancestor=ancestor.parentNode;}}
-    if(section && (' '+section.className+' ').indexOf(' active ')<0){ var nav=doc.querySelector('.section-nav-button[data-section="'+section.id+'"]'); if(nav&&nav.click){nav.click();} }
-    var detail=mark.parentNode;
-    while(detail&&detail!==doc){if(detail.nodeName==='DETAILS'){detail.open=true;}detail=detail.parentNode;}
-    if(doc.defaultView&&doc.defaultView.SICMReport){doc.defaultView.SICMReport.revealElement(mark);}
-    byId('viewerSearchStatus').textContent='Match '+(index+1)+' of '+viewerMatches.length+'.';
-    if(mark.scrollIntoView){try{mark.scrollIntoView(true);}catch(scrollError){}}
-  }
+  function revealViewerMatch(index){if(viewerPort){viewerPort.postMessage({action:'show',index:index});}}
   function viewerSearch(){
-    if(!viewerOpen){return;} clearViewerSearch(true); var q=(byId('viewerSearchInput').value||'').replace(/^\s+|\s+$/g,'');
+    if(!viewerOpen){return;}
+    clearViewerSearch(true);
+    var q=byId('viewerSearchInput').value.trim();
     if(!q){byId('viewerSearchStatus').textContent='Enter text to search the report.';return;}
-    var doc; try{doc=byId('reportFrame').contentDocument;}catch(e){}
-    if(!doc||!doc.body){byId('viewerSearchStatus').textContent='The report is still loading.';return;}
-    var style=doc.getElementById('appViewerSearchStyle'); if(!style){ style=doc.createElement('style'); style.id='appViewerSearchStyle'; style.textContent='mark.app-viewer-match{background:#fff0a6;color:inherit;padding:0 1px;border-radius:2px}mark.app-viewer-current{background:#f5c84b;outline:2px solid #b7791f}'; doc.head.appendChild(style); }
-    var roots=doc.querySelectorAll('.report-section'); if(!roots.length){roots=[doc.querySelector('.report-content')||doc.body];}
-    var ql=q.toLowerCase();
-    function markNode(node){ var text=node.nodeValue||'', lower=text.toLowerCase(), off=0, at=lower.indexOf(ql); if(at<0){return;} var frag=doc.createDocumentFragment(); while(at>=0){ if(at>off){frag.appendChild(doc.createTextNode(text.substring(off,at)));} var m=doc.createElement('mark'); m.className='app-viewer-match'; m.appendChild(doc.createTextNode(text.substr(at,q.length))); frag.appendChild(m); off=at+q.length; at=lower.indexOf(ql,off);} if(off<text.length){frag.appendChild(doc.createTextNode(text.substring(off)));} node.parentNode.replaceChild(frag,node); }
-    for(var r=0;r<roots.length;r++){ var walker=doc.createTreeWalker(roots[r],NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentNode;if(!p){return NodeFilter.FILTER_REJECT;}var tag=(p.nodeName||'').toLowerCase();if(tag==='script'||tag==='style'||tag==='mark'||(tag==='button'&&!p.classList.contains('table-sort'))||p.closest('.dataset-tools,.section-actions,.copy-feedback')){return NodeFilter.FILTER_REJECT;}return n.nodeValue&&n.nodeValue.toLowerCase().indexOf(ql)>=0?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT;}},false); var nodes=[],cur; while((cur=walker.nextNode())){nodes.push(cur);} for(var j=0;j<nodes.length;j++){markNode(nodes[j]);} }
-    viewerLastQuery=q;viewerMatches=Array.prototype.slice.call(doc.querySelectorAll('mark.app-viewer-match'));
-    if(!viewerMatches.length){byId('viewerSearchStatus').textContent='No matches for "'+q+'".';return;}
-    byId('viewerPrevButton').disabled=false; byId('viewerNextButton').disabled=false; revealViewerMatch(0);
+    if(!viewerPort){byId('viewerSearchStatus').textContent='The report is still loading.';return;}
+    viewerLastQuery=q;
+    viewerPort.postMessage({action:'search',query:q});
   }
   // The update bar is only for an update that exists (available, downloading, ready or installing).
   // Routine results such as "Up to date" or a failed check belong to Help > About and updates.
@@ -15420,7 +15505,30 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function hbWordsFor(r){if(r.old){return ['Old','run-canceled'];}if(r.id==='validation'&&r.status==='warn'){return ['Warning','run-skipped'];}if(r.id==='validation'&&r.status==='fail'){return ['Needs fixing','run-failed'];}return hbCheckWords[r.status]||hbCheckWords.fail;}
   function hbValHeadline(run){var h='';vmArr(run&&run.results).some(function(r){if(r.headline){h=r.headline;return true;}return false;});return h;}
   // The report opens inside the application at a test's section, read only.
-  function hbValOpen(section){var d=byId('hbValDialog'),f=byId('hbValFrame');f.src='/api/hvbuild/validationreport?token='+encodeURIComponent(token)+'&t='+Date.now()+(section?'#'+encodeURIComponent(section):'');actShow(d,true);}
+  var hbValURL='',hbValSerial=0;
+  function hbValDismiss(){
+    hbValSerial++;
+    byId('hbValFrame').removeAttribute('src');
+    if(hbValURL){URL.revokeObjectURL(hbValURL);hbValURL='';}
+  }
+  function hbValOpen(section){
+    hbValDismiss();
+    var serial=hbValSerial,xhr=new XMLHttpRequest();
+    xhr.open('GET','/api/hvbuild/validationreport',true);
+    xhr.setRequestHeader('X-App-Token',token);
+    xhr.onload=function(){
+      if(serial!==hbValSerial){return;}
+      if(xhr.status!==200){notice('The validation report could not be loaded.',true);return;}
+      // Keep section links inside the sandbox and carry the original
+      // validation report policy over to the blob document.
+      var policy='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">';
+      hbValURL=URL.createObjectURL(new Blob([policy,xhr.responseText],{type:'text/html;charset=utf-8'}));
+      byId('hbValFrame').src=hbValURL+(section?'#'+encodeURIComponent(section):'');
+      actShow(byId('hbValDialog'),true);
+    };
+    xhr.onerror=function(){if(serial===hbValSerial){notice('The validation report could not be loaded.',true);}};
+    xhr.send();
+  }
   function hbValOpenFile(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});}
   // Warnings of the latest current validation run, not yet reviewed.
   var hbValAgain=null,hbNodeFixPending=null;
@@ -15681,7 +15789,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('hbReportPdf').addEventListener('click',function(){request('POST','/api/open',{kind:'hvcheckreportpdf'},function(err){if(err){notice(err,true);}});});
   byId('hbVerifyStop').addEventListener('click',function(){request('POST','/api/hvbuild/verifystop',{},function(err){if(err){notice(err,true);}});});
   byId('hbOpenReport').addEventListener('click',function(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});});
-  byId('hbValClose').addEventListener('click',function(){actShow(byId('hbValDialog'),false);});
+  byId('hbValClose').addEventListener('click',function(){hbValDismiss();actShow(byId('hbValDialog'),false);});
   byId('hbValOpenFile').addEventListener('click',hbValOpenFile);
   byId('hbOpenFolder').addEventListener('click',function(){request('POST','/api/open',{kind:'hvbuildfolder'},function(err){if(err){notice(err,true);}});});
   function renderConvert(state){
@@ -17939,14 +18047,6 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     doc.addEventListener('contextmenu',function(e){if(!allowBrowserMenu(e)){e.preventDefault();}});
   }
   blockBrowserMenu(document);
-  byId('reportFrame').addEventListener('load',function(){
-    try{blockBrowserMenu(byId('reportFrame').contentDocument);}catch(menuError){}
-    enforceReportViewerScrollLayout();
-    window.setTimeout(enforceReportViewerScrollLayout,80);
-    window.setTimeout(enforceReportViewerScrollLayout,350);
-    clearViewerSearch(true);
-    if(latestState&&latestState.loadedReportAvailable){byId('viewerSearchStatus').textContent='Search the complete loaded report.';}
-  });
   byId('saveChoicesButton').addEventListener('click',saveChoices);
   byId('dismissNotice').addEventListener('click',function(){byId('appNotice').classList.add('hidden');});
   byId('outputPath').addEventListener('input',markChoicesDirty);byId('eventDays').addEventListener('input',markChoicesDirty);byId('aclExportTimeout').addEventListener('input',markChoicesDirty);
@@ -18067,6 +18167,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     return plan;
   }
   function setRestoreComponent(component,on){
+    if(on&&component.id==='tasks'){return;}
     delete restoreSelection[component.id];
     if(!on){return;}
     var items=restoreItemsOf(component).filter(function(item){return item.available;});
@@ -18085,6 +18186,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   var restoreCatOfComponent={features:'features',iis:'iis',certificates:'certificates',accounts:'accounts',shares:'shares',acls:'shares',dns:'dns',dhcp:'dhcp'};
   function restoreCatOf(component,item){
     var id=String(component.id||'').toLowerCase();
+    // Scheduled tasks are reviewed individually, outside every bulk category.
+    if(id==='tasks'){return '';}
     if(id==='iis'&&String(item.id||'').toLowerCase().indexOf('iis:files:')===0){return 'webfiles';}
     return restoreCatOfComponent[id]||'other';
   }
@@ -18094,7 +18197,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function restoreApplyWants(scan){
     restoreSelection={};var live=!!((restoreState()||{}).live);
     (scan.components||[]).forEach(function(c){if(!c.available){return;}
-      restoreItemsOf(c).forEach(function(i){if(i.available&&(live||(i.defaultSelected&&restoreWant[restoreCatOf(c,i)]))){setRestoreItem(c,i.id,true);}});});
+      restoreItemsOf(c).forEach(function(i){var cat=restoreCatOf(c,i);if(cat&&i.available&&(live||(i.defaultSelected&&restoreWant[cat]))){setRestoreItem(c,i.id,true);}});});
   }
   function setRestoreCat(cat,on){
     if(restoreLiveChosen()){rlPickCat(cat,on);return;}
@@ -18189,7 +18292,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       return;
     }
     var tally={};restoreCatIds.forEach(function(k){tally[k]={avail:0,on:0};});
-    if(scan){(scan.components||[]).forEach(function(c){var map=restoreSelection[c.id]||{};restoreItemsOf(c).forEach(function(i){if(!c.available||!i.available){return;}var t=tally[restoreCatOf(c,i)];t.avail++;if(map[i.id]){t.on++;}});});}
+    if(scan){(scan.components||[]).forEach(function(c){var map=restoreSelection[c.id]||{};restoreItemsOf(c).forEach(function(i){if(!c.available||!i.available){return;}var t=tally[restoreCatOf(c,i)];if(!t){return;}t.avail++;if(map[i.id]){t.on++;}});});}
     restoreCatIds.forEach(function(k){
       var box=document.querySelector('input[data-restore-cat="'+k+'"]'),count=document.querySelector('[data-restore-cat-count="'+k+'"]'),t=tally[k],text='';
       if(!box){return;}
@@ -18569,7 +18672,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     components.forEach(function(c){
       var card=el('div','restore-component'+(c.available?'':' unavailable'));card.setAttribute('data-component',c.id);
       var head=el('label','restore-head'),box=document.createElement('input');
-      box.type='checkbox';box.setAttribute('data-restore-component',c.id);box.disabled=!c.available;box.setAttribute('aria-describedby','restoreDesc-'+c.id);
+      box.type='checkbox';box.setAttribute('data-restore-component',c.id);box.disabled=!c.available||c.id==='tasks';box.setAttribute('aria-describedby','restoreDesc-'+c.id);
       box.addEventListener('change',function(){setRestoreComponent(c,this.checked);syncRestoreChecks();});
       head.appendChild(box);head.appendChild(el('span','restore-title',c.title));
       var chip=impactChip(c.impact);if(chip){head.appendChild(chip);}
@@ -18578,8 +18681,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(!c.available&&c.blockedReason){card.appendChild(el('div','restore-blocked',c.blockedReason));}
       if(c.warnings&&c.warnings.length){var ul=el('ul','restore-warnings');c.warnings.forEach(function(w){ul.appendChild(el('li','',w));});card.appendChild(ul);}
       var items=c.items||[];
-      if(items.length>1){
-        var details=keepOpen(el('details','restore-items'),'restore:'+c.id),summary=el('summary','');summary.setAttribute('data-restore-summary',c.id);details.appendChild(summary);
+      if(items.length>1||(c.id==='tasks'&&items.length)){
+        var details=keepOpen(el('details','restore-items'),'restore:'+c.id),summary=el('summary','');if(c.id==='tasks'){details.open=true;}summary.setAttribute('data-restore-summary',c.id);details.appendChild(summary);
         items.forEach(function(item){
           var row=el('label','restore-item'+(item.available?'':' unavailable')),check=document.createElement('input'),text=el('span','');
           check.type='checkbox';check.setAttribute('data-restore-item',item.id);check.setAttribute('data-restore-parent',c.id);
@@ -18600,7 +18703,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var box=card.querySelector('input[data-restore-component]'),items=restoreItemsOf(c),available=items.filter(function(i){return i.available;}),on=0,byItem={};
       available.forEach(function(i){if(map[i.id]){on++;}});
       items.forEach(function(i){byItem[i.id]=i;});
-      box.checked=on>0;box.indeterminate=on>0&&on<available.length&&(c.items||[]).length>1;box.disabled=!c.available||locked;
+      box.checked=on>0;box.indeterminate=on>0&&on<available.length&&(c.items||[]).length>1;box.disabled=!c.available||locked||c.id==='tasks';
       card.className='restore-component'+(c.available?'':' unavailable')+(on>0?' selected':'');
       var checks=card.querySelectorAll('input[data-restore-item]');
       for(var i=0;i<checks.length;i++){var item=byItem[checks[i].getAttribute('data-restore-item')];checks[i].checked=!!(item&&map[item.id]);checks[i].disabled=!c.available||!item||!item.available||locked;}
@@ -18979,7 +19082,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   ['rlOld','rlNew','rlOldUser','rlNewUser','rlLimit'].forEach(function(id){byId(id).addEventListener('input',syncRlButtons);});
   Array.prototype.forEach.call(document.querySelectorAll('input[data-restore-cat]'),function(box){box.addEventListener('change',function(){setRestoreCat(box.getAttribute('data-restore-cat'),box.checked);});});
   byId('restoreCatsAll').addEventListener('click',function(){if(restoreLocked()||rlRunning()){return;}restoreCatIds.forEach(function(k){setRestoreCat(k,true);});});
-  byId('restoreCatsNone').addEventListener('click',function(){if(restoreLocked()||rlRunning()){return;}restoreCatIds.forEach(function(k){setRestoreCat(k,false);});});
+  byId('restoreCatsNone').addEventListener('click',function(){
+    if(restoreLocked()||rlRunning()){return;}
+    if(restoreLiveChosen()){restoreCatIds.forEach(function(k){rlPickCat(k,false);});return;}
+    // Clear individually reviewed tasks as well as category picks.
+    restoreSelection={};
+    restoreCatIds.forEach(function(k){restoreWant[k]=false;});
+    syncRestoreChecks();
+  });
   ['rlOld','rlOldUser','rlOldPassword'].forEach(function(id){byId(id).addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rlLook();}});});
   ['rlNew','rlNewUser','rlNewPassword'].forEach(function(id){byId(id).addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rlRead();}});});
   byId('rlLook').addEventListener('click',rlLook);
@@ -25194,7 +25304,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(!agents.length){box.appendChild(el('div','vm-empty','Nothing matches. Show all to see every server.'));rpPaneRender();return;}
     }
     if(!agents.length){box.appendChild(el('div','vm-empty','No servers yet. New job installs the agent on the server you are moving.'));rpPaneRender();return;}
-    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}if(rpAgentStopped(a)){return {cls:'warning',text:'Agent stopped',start:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
+    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key|console is not enrolled/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}if(rpAgentStopped(a)){return {cls:'warning',text:'Agent stopped',start:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
     var agentBadge=function(a,c){var live=a.live||{},st=agentState(a),chip=el('span','rp-chip rp-agent-badge '+st.cls,st.text);if(!live.reachable&&live.error){chip.title=(st.flow?'Its data arrives at this receiver, but its status did not answer this console: ':'')+live.error;}chip.setAttribute('data-rp-flow',st.flow?'1':'0');c.appendChild(chip);
       var up=(rpState&&rpState.agentUpdates)||{},upRun=!!(rpState&&rpState.pushing)&&up.running===a.id,upWait=!!((up.waiting||{})[a.id]);
       if(st.pair){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}if(!upRun){var pb=rpRepairButton(a);pb.classList.add('dp-fix');c.appendChild(pb);}}
@@ -25340,7 +25450,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       dpShow(d,a.name||a.address,chip,'agent:'+JSON.stringify([a,rpArm,(rpState&&rpState.agentUpdates)||null]),function(f,lead){
         var nb=rpButton('New job','data-rp-a-new',a.id,true);nb.setAttribute('data-dp-default','');lead.appendChild(nb);
         var tl=el('div','rp-tiles');tl.appendChild(rpTile('Agent',live.reachable?'Answering':'Not answering',live.reachable?'good':'warning'));tl.appendChild(rpTile('Jobs',String(vmArr(live.jobs).length)));tl.appendChild(rpTile('Agent version',rpSeenVer(a)||'Unknown'));tl.appendChild(rpTile('Address',a.address));if(live.platform){tl.appendChild(rpTile('Platform',live.platform));}f.appendChild(tl);
-        var keyWrong=!live.reachable&&/agent key/i.test(live.error||''),why='';if(keyWrong){why='This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key. Pair again fixes it.';lead.appendChild(rpRepairButton(a));}
+        var keyWrong=!live.reachable&&/agent key|console is not enrolled/i.test(live.error||''),why='';if(keyWrong){why='This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key. Pair again replaces all existing console keys. To keep other consoles, run --agent-add-console on the source.';lead.appendChild(rpRepairButton(a));}
         else if(!live.reachable&&live.error){why=live.error+(live.hint?' '+live.hint:'');}else if(live.reachable&&live.lastStop){why='Earlier: '+live.lastStop;}
         var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];
         if(up.running===a.id){why=(why?why+' ':'')+'Updating the agent to this console\'s version now; its jobs carry on after.';}
@@ -25521,7 +25631,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var d=byId('rpPairDialog'),isUpdate=mode==='update';
     var isStart=mode==='start';
     byId('rpPairTitle').textContent=(isUpdate?'Update agent on ':(isStart?'Start the agent on ':'Pair again with '))+host;
-    byId('rpPairHelp').textContent=isUpdate?'Installs this console\'s version on '+host+'. Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.':(isStart?'The agent service on '+host+' is not running. It is started there through PowerShell remoting; nothing is installed and its jobs carry on where they stopped.':'The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.');
+    byId('rpPairHelp').textContent=isUpdate?'Installs this console\'s version on '+host+'. Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.':(isStart?'The agent service on '+host+' is not running. It is started there through PowerShell remoting; nothing is installed and its jobs carry on where they stopped.':'Pairing again revokes all previous console keys immediately. Running copies continue. To keep existing consoles, run --agent-add-console on the source instead.');
     byId('rpPairGo').textContent=isUpdate?'Update agent':(isStart?'Start agent':'Pair again');
     byId('rpPairUser').value=user||'';byId('rpPairPass').value='';
     vmSetStatus('rpPairStatus',user?'Type the password for '+user+'.':'Type a domain administrator of '+host+'. This computer\'s own account cannot reach it.',false);
@@ -30434,7 +30544,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var addr=trimText(byId('rpTargetAddAddr').value),thumb=vmThumbHex(byId('rpTargetAddThumb').value),code=trimText(byId('rpTargetAddCode').value);
       if(!addr||!thumb||!code){vmSetStatus('rpTargetAddStatus','Enter the target address, certificate thumbprint and pairing code.',true);return;}
       vmSetStatus('rpTargetAddStatus','Connecting to '+addr+'\u2026',false);
-      request('POST','/api/repl/targets',{action:'add',address:addr,thumbprint:thumb,code:code},function(err,data){
+      var targetKey=trimText(byId('rpTargetAdminKey').value);
+      byId('rpTargetAdminKey').value='';
+      request('POST','/api/repl/targets',{action:'add',address:addr,thumbprint:thumb,code:code,targetKey:targetKey},function(err,data){
         if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
         byId('rpTargetAddCode').value='';byId('rpTargetAddAddr').value='';byId('rpTargetAddThumb').value='';
         rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);
@@ -43194,7 +43306,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var key=cnKey(target),s=null;
     for(var i=0;i<cnSessions.length;i++){if(cnSessions[i].key===key){s=cnSessions[i];}}
     if(s&&(s.pending||cnLive(s))){cnActive=key;cnShow();return;}
-    if(!s){s={key:key,target:target,id:'',view:null,pending:true,error:'',queue:[],inflight:false,pressed:{},held:[],buttons:0,lastMove:0,clip:'',clipUnread:false,chain:Promise.resolve()};cnMakeCanvas(s);cnSessions.push(s);}
+    if(!s){s={key:key,target:target,id:'',view:null,pending:true,error:'',queue:[],inflight:false,pressed:{},held:[],buttons:0,lastMove:0,clip:'',clipUnread:false};cnMakeCanvas(s);cnSessions.push(s);}
     s.pending=true;s.error='';s.needSignIn='';s.view=null;
     cnActive=key;cnShow();
     request('POST','/api/console/open',target,function(err,data){
@@ -43208,14 +43320,94 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   function cnStream(s){
     if(s.es){s.es.close();}
-    var es=new EventSource('/api/console/stream?id='+encodeURIComponent(s.id)+'&token='+encodeURIComponent(token));s.es=es;
-    es.addEventListener('size',function(e){var d=JSON.parse(e.data);s.canvas.width=d.w;s.canvas.height=d.h;s.ctx.fillStyle='#000';s.ctx.fillRect(0,0,d.w,d.h);if(s.key===cnActive){cnRenderStatus();}});
-    // Every picture of a batch decodes at once; they are drawn in order once the previous batch is drawn.
-    es.addEventListener('tiles',function(e){var tiles=JSON.parse(e.data),loads=tiles.map(cnDecode);s.chain=s.chain.then(function(){return Promise.all(loads);}).then(function(imgs){imgs.forEach(function(img,i){if(img){s.ctx.drawImage(img,tiles[i].x,tiles[i].y);}});}).catch(function(){});});
-    es.addEventListener('cursor',function(e){var d=JSON.parse(e.data);s.canvas.style.cursor='url(data:image/png;base64,'+d.png+') '+d.hotX+' '+d.hotY+', default';});
-    es.addEventListener('clip',function(e){var d=JSON.parse(e.data);s.clip=d.text||'';s.clipUnread=!(cnPanel==='clip'&&s.key===cnActive);cnRender();});
-    es.addEventListener('state',function(e){var previous=s.view;s.view=JSON.parse(e.data);if(s.view.status!=='connected'){es.close();s.es=null;}if(!previous||JSON.stringify(previous)!==e.data){cnRender();}});
-    es.onerror=function(){if(es.readyState===2){s.es=null;if(s.view&&s.view.status==='connected'){s.view.status='failed';s.view.message='The connection to the console was lost. Open it again.';}cnRender();}};
+    var endpoint='/api/console/stream?id='+encodeURIComponent(s.id);
+    var controller=new AbortController(),timer=null;
+    var stream={close:function(){
+      if(s.es===stream){s.es=null;}
+      clearTimeout(timer);controller.abort();
+    }};
+    s.es=stream;
+    // A subscription begins with the current screen and state. Retry a lost
+    // transport just as EventSource did, but never retry a rejected request.
+    function retry(){if(s.es===stream){timer=setTimeout(connect,3000);}}
+    function fail(){
+      if(s.es!==stream){return;}
+      stream.close();
+      if(cnLive(s)){s.view.status='failed';s.view.message='The connection to the console was lost. Open it again.';}
+      cnRender();
+    }
+    async function connect(){
+      if(s.es!==stream){return;}
+      var response;
+      try{
+        response=await fetch(endpoint,{method:'GET',mode:'same-origin',redirect:'error',cache:'no-store',
+          headers:{'Accept':'text/event-stream','X-App-Token':token},signal:controller.signal});
+      }catch(e){retry();return;}
+      if(s.es!==stream){return;}
+      var type=(response.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
+      if(response.status!==200||type!=='text/event-stream'||!response.body){fail();return;}
+      try{await cnReadEvents(s,stream,response.body.getReader());}
+      catch(e){fail();return;}
+      retry();
+    }
+    connect();
+  }
+  async function cnReadEvents(s,stream,reader){
+    // handleStream sends at most 24 PNG strips (8192 x 64) per event.
+    // Allow for base64 and for JSON escaping a 10 MiB clipboard, while
+    // keeping only one unfinished event and one decoded batch in memory.
+    var decoder=new TextDecoder(),pending='',skipLF=false,name='',data=[],used=0,lines=0;
+    function checkSize(){
+      var limit=(name==='tiles'||name==='clip'?72:1)*1024*1024;
+      if(used+pending.length>limit||lines>128){throw new Error('Console event too large');}
+    }
+    try{
+      while(s.es===stream){
+        var chunk;
+        try{chunk=await reader.read();}catch(e){return;}
+        if(chunk.done){return;}
+        var text=decoder.decode(chunk.value,{stream:true});
+        if(!text){continue;}
+        // Decode UTF-8 and line endings across arbitrary network boundaries.
+        var start=skipLF&&text[0]==='\n'?1:0,breaks=/\r\n|\r|\n/g,match;
+        skipLF=text.endsWith('\r');breaks.lastIndex=start;
+        while((match=breaks.exec(text))!==null){
+          var line=pending+text.slice(start,match.index);pending='';start=breaks.lastIndex;
+          used+=line.length;lines++;checkSize();
+          if(!line){
+            if(data.length){await cnStreamEvent(s,stream,name,data.join('\n'));}
+            if(s.es!==stream){return;}
+            name='';data=[];used=0;lines=0;
+          }else if(line[0]!==':'){
+            var colon=line.indexOf(':'),field=colon<0?line:line.slice(0,colon),value=colon<0?'':line.slice(colon+1);
+            if(value[0]===' '){value=value.slice(1);}
+            if(field==='event'){name=value;}
+            if(field==='data'){data.push(value);}
+          }
+        }
+        pending+=text.slice(start);checkSize();
+      }
+    }finally{reader.releaseLock();}
+  }
+  async function cnStreamEvent(s,stream,name,raw){
+    if(['size','tiles','cursor','clip','state'].indexOf(name)<0){return;}
+    var d=JSON.parse(raw);
+    if(name==='size'){
+      s.canvas.width=d.w;s.canvas.height=d.h;s.ctx.fillStyle='#000';s.ctx.fillRect(0,0,d.w,d.h);
+      if(s.key===cnActive){cnRenderStatus();}
+    }else if(name==='tiles'){
+      if(!Array.isArray(d)||d.length>24){throw new Error('Invalid console tile batch');}
+      var imgs=await Promise.all(d.map(cnDecode));
+      if(s.es===stream){imgs.forEach(function(img,i){if(img){s.ctx.drawImage(img,d[i].x,d[i].y);}});}
+    }else if(name==='cursor'){
+      s.canvas.style.cursor='url(data:image/png;base64,'+d.png+') '+d.hotX+' '+d.hotY+', default';
+    }else if(name==='clip'){
+      s.clip=d.text||'';s.clipUnread=!(cnPanel==='clip'&&s.key===cnActive);cnRender();
+    }else if(name==='state'){
+      var previous=s.view;s.view=d;
+      if(s.view.status!=='connected'){stream.close();}
+      if(!previous||JSON.stringify(previous)!==raw){cnRender();}
+    }
   }
   function cnDecode(t){var img=new Image();img.src='data:image/png;base64,'+t.png;return (img.decode?img.decode():new Promise(function(ok,bad){img.onload=ok;img.onerror=bad;})).then(function(){return img;},function(){return null;});}
   function cnStopStreams(){cnSessions.forEach(function(s){if(s.es){s.es.close();s.es=null;}});}

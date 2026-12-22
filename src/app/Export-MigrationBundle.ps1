@@ -156,6 +156,26 @@ function Unprotect-SecretBytes {
 }
 # END SIMM SECRET ENVELOPE
 
+function Write-ProtectedBundle {
+    param([string]$package, [string]$bundleFolder, $bundle, [hashtable]$secrets, [string]$passphrase)
+    # Bind the actual inventory manifest and account mapping information to
+    # the passphrase supplied independently by the operator. The public
+    # CSV files alone are never authority to register a scheduled task.
+    $bundleJson = ConvertTo-Json -InputObject $bundle -Depth 10
+    Write-Utf8File -Path (Join-Path $bundleFolder 'Bundle.json') -Text $bundleJson
+    $secrets.taskManifestSha256 = Get-FileSha256 -Path (Join-Path $package 'SHA256-Manifest.csv')
+    $hash = [System.Security.Cryptography.SHA256]::Create()
+    try { $secrets.taskBundleSha256 = ([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($bundleJson)))).Replace('-', '') }
+    finally { $hash.Dispose() }
+    $secretText = ConvertTo-Json -InputObject $secrets -Depth 6 -Compress
+    $sealed = Protect-SecretText -Text $secretText -Passphrase $passphrase
+    $secretText = $null
+    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Secrets.simmsec'), $sealed)
+    # A short known value lets a scan tell a wrong passphrase from a damaged
+    # secrets file without decrypting the secrets.
+    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Passphrase-Check.simmsec'), (Protect-SecretText -Text 'SIMM-PASSPHRASE-OK' -Passphrase $passphrase))
+}
+
 function New-RandomPassword {
     param([int]$Length = 32)
     $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%+=?@'
@@ -694,22 +714,14 @@ try {
     }
     $iis.content = $content
 
-    $secretText = ConvertTo-Json -InputObject $secrets -Depth 6 -Compress
-    $secrets = $null
-    $sealed = Protect-SecretText -Text $secretText -Passphrase $passphrase
-    $secretText = $null
-    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Secrets.simmsec'), $sealed)
-    # A short known value lets a scan tell a wrong passphrase from a damaged
-    # secrets file without decrypting the secrets.
-    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Passphrase-Check.simmsec'), (Protect-SecretText -Text 'SIMM-PASSPHRASE-OK' -Passphrase $passphrase))
-    $passphrase = $null
-
     $bundle = [ordered]@{
         schema = 1; createdAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); source = $facts
         features = $features; allFeatures = $allFeatures; accountSids = $accountSids; picked = [bool]$selection; localAccounts = $accounts; shares = $shares; tasks = $tasks; dns = $dns; dhcp = $dhcp; iis = $iis
         certificates = $certificates; warnings = @($script:Warnings)
     }
-    Write-Utf8File -Path (Join-Path $bundleFolder 'Bundle.json') -Text (ConvertTo-Json -InputObject $bundle -Depth 10)
+    Write-ProtectedBundle -package $package -bundleFolder $bundleFolder -bundle $bundle -secrets $secrets -passphrase $passphrase
+    $secrets = $null
+    $passphrase = $null
     Write-Utf8File -Path (Join-Path $bundleFolder 'README.txt') -Text ("Migration bundle for restoring this package's roles on a different server.`r`nOpen the package in the Restore tab of Server Inventory and Migration Manager on the new server and type the bundle passphrase.`r`nSecrets.simmsec holds certificates with their private keys and the IIS passwords, encrypted with that passphrase. Protect this package like a backup that contains private keys.`r`n")
 
     $rows = foreach ($file in @(Get-ChildItem -LiteralPath $bundleFolder -Recurse -File -Force)) {

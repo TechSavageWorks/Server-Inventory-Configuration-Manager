@@ -18,7 +18,7 @@ import (
 func TestApplicationPagePolicyPermitsOwnIconsWithoutRemoteImages(t *testing.T) {
 	a := &application{token: "icon-policy-test"}
 	response := httptest.NewRecorder()
-	a.handleIndex(response, httptest.NewRequest("GET", "/?token=icon-policy-test", nil))
+	a.handleIndex(response, desktopTestRequest("icon-policy-test", "GET", "/", nil))
 	policy := response.Header().Get("Content-Security-Policy")
 	if response.Code != 200 || policy != applicationPageCSP || !strings.Contains(policy, "img-src 'self' data:;") {
 		t.Fatal("application page does not permit its own icon", policy)

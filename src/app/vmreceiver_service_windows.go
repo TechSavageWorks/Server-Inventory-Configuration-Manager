@@ -367,6 +367,14 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("its certificate and pairing code could not be read: %w", err)
 	}
+	if !validTargetKey(identity.targetKey) {
+		if err := identity.ensureTargetKey(); err != nil {
+			return nil, err
+		}
+		if err := vmSaveReceiverIdentity(filepath.Join(dir, "identity.json"), identity, vmSealMachine); err != nil {
+			return nil, err
+		}
+	}
 	host := newTargetServiceHost(dir, nil, log)
 	host.app.repl.service.event = rmWindowsEvent
 	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {

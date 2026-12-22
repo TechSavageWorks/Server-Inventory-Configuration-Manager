@@ -98,7 +98,7 @@ func (t *tripRun) mediaFor(tag, operation string, identity *vmReceiverIdentity) 
 	if err := t.intent(tag+"-image", map[string]string{"adapter": node.MAC, "target": disk, "address": ip}); err != nil {
 		return nil, err
 	}
-	raw, err := vmEncodeReceiverIdentity(identity, tripRaw)
+	raw, err := vmEncodeReceiverIdentity(identity.forDiskTransfer(), tripRaw)
 	if err != nil {
 		return nil, err
 	}

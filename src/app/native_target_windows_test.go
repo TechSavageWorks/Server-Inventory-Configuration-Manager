@@ -185,7 +185,7 @@ func testNativePairedMigration(t *testing.T, method string) {
 	x.r.Job = job.Spec.ID
 	x.s.Target.Plan.Job = job.Spec.ID
 	root := t.TempDir()
-	row, err := console.repl.targets.Upsert("127.0.0.1:"+strconv.Itoa(recv.Port()), recv.Thumbprint(), recv.Code(), "Birch", root, false, nil)
+	row, err := console.repl.targets.Upsert("127.0.0.1:"+strconv.Itoa(recv.Port()), recv.Thumbprint(), recv.Code(), recv.targetKey, "Birch", root, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
