@@ -448,7 +448,7 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		px += math.Min(tw, avail)
 	}
 	if b.Chevron {
-		Icon(c, "arrowdown", Rect{px + 5, r.Y + (r.H-14)/2, 14, 14}, fg)
+		PaintChevronDown(c, Rect{px + 7, r.Y + (r.H-6)/2, 10, 6}, fg)
 	}
 	if x.FocusVisible(b) {
 		focusRing(c, x, r, rad)

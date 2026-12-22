@@ -211,7 +211,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 		PaintSearchGlass(c, Rect{r.X + 8, r.Y + (r.H-13)/2, 13, 13}, t.Themed(Hex("#475467"), TwinText))
 	}
 	if f.Choices != nil {
-		Icon(c, "arrowdown", Rect{X: r.Right() - 24, Y: r.Y + (r.H-16)/2, W: 16, H: 16}, t.Muted)
+		PaintChevronDown(c, Rect{X: r.Right() - 7 - 10, Y: r.Y + (r.H-6)/2, W: 10, H: 6}, t.Themed(Hex("#667085"), TwinText))
 	}
 	fnt := f.font(x)
 	in := f.inner()

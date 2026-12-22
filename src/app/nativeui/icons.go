@@ -76,9 +76,27 @@ func parseIconArrays(src, marker, prefix string, out map[string]string) error {
 	}
 }
 
+// builtinIcons are the toolkit's own glyphs that the page draws with CSS or
+// text rather than its icon table: a tick box's tick, a clear or close
+// cross, a plus and a warning triangle (16-unit view box).
+var builtinIcons = map[string]string{
+	"check": "M3.5 8.5l3 3 6-7",
+	"close": "M4 4l8 8 M12 4l-8 8",
+	"plus":  "M8 3v10 M3 8h10",
+	"alert": "M8 2l6.5 11.5h-13z M8 6.5v3 M8 11.5v0.5",
+}
+
+func iconPath(name string) (string, bool) {
+	if d, ok := Icons[name]; ok {
+		return d, true
+	}
+	d, ok := builtinIcons[name]
+	return d, ok
+}
+
 // Icon draws the named icon; an unknown name draws nothing.
 func Icon(c Canvas, name string, r Rect, col Color) {
-	if d, ok := Icons[name]; ok {
+	if d, ok := iconPath(name); ok {
 		DrawIcon(c, d, r, col, IconStroke)
 	}
 }
@@ -86,6 +104,6 @@ func Icon(c Canvas, name string, r Rect, col Color) {
 // HasIcon reports whether name is a known icon, so a control keeps no
 // room for one it cannot draw.
 func HasIcon(name string) bool {
-	_, ok := Icons[name]
+	_, ok := iconPath(name)
 	return ok
 }

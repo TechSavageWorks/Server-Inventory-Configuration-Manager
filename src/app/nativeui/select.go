@@ -123,7 +123,7 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 		pad, arrow = s.Pad, 22
 	}
 	TextCentered(c, f, col, r.X+pad, r, TextFits(c, f, s.text(), r.W-pad-arrow))
-	Icon(c, "arrowdown", Rect{r.Right() - arrow + 4, r.Y + (r.H-14)/2, 14, 14}, t.Muted)
+	PaintChevronDown(c, Rect{r.Right() - 7 - 10, r.Y + (r.H-6)/2, 10, 6}, t.Themed(Hex("#667085"), TwinText))
 }
 
 func (s *Select) paintCompact(x *Ctx, c Canvas) {
@@ -141,7 +141,7 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 		col = col.WithAlpha(0.45)
 	}
 	TextCentered(c, f, col, r.X+6, r, TextFits(c, f, s.text(), r.W-6-20))
-	Icon(c, "arrowdown", Rect{r.Right() - 18, r.Y + (r.H-12)/2, 12, 12}, col)
+	PaintChevronDown(c, Rect{r.Right() - 7 - 10, r.Y + (r.H-6)/2, 10, 6}, col)
 }
 
 func (s *Select) paintPage(x *Ctx, c Canvas) {
