@@ -7,7 +7,6 @@ package main
 import (
 	_ "embed"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
