@@ -1,3 +1,10 @@
+## 3.6.45's extra steps are opt-in · 3.6.47 being prepared (2026-12-22)
+
+- **3.6.47** (rule 372): James asked that security features which add work are optional and opt-in. Existing agent pairings, second consoles, Target Services, scheduled task packages, disk chains, the command line and updates from shares work as in 3.6.44. **Settings > General > Stricter security** (`strictSecurity`, off by default) turns the 3.6.45 behavior on. The publisher check on updates, the header-only token and the isolated report frame stay on.
+- Also fixed: Pair again on a server's agent (the version was never passed, so it always failed), a blank storage folder resetting a target's folder, a refused update leaving the application closed, and printing in the report viewer.
+- **Known step:** a target last started by 3.6.45 or 3.6.46 only takes its own key. A console without it shows **Set up again**, once per target.
+- **Tested** with Go tests, browser checks and sample data. Not tested on a real second console, a real 3.6.45 target or a real blocked certificate site.
+
 ## Shared plan settings for live server jobs · 3.6.46 being prepared (2026-12-22)
 
 - **3.6.46** (rule 371; #1264 and #1267): a Replicate servers job in a migration plan follows the plan's sync interval, bandwidth and business hours, SQL/DC full read, start time, VMs copied at once (agent-side `firstRoundAt` hold renewed by the console), test network, and a production VM's start, high availability and DC time sync. Tested with Go tests and headless workspace checks only; not against a real agent or Hyper-V host. Still VMs only: recovery points, keep MAC, BIOS identity, old VM rename and disconnect, fix-up.
@@ -20,6 +27,8 @@
 - Re-pairing a replication agent revokes the previous keys. Explicit enrollment supports additional consoles. A disk pairing code grants transfers only. Set up the Target Service using an administrator account to restore management on older installations.
 - The viewer isolates imported HTML. Scheduled tasks require a newly protected migration package, its passphrase and a separate selection for each task. Disk conversions accept relative backing files inside the selected image directory.
 - The updater requires the approved Authenticode signing profile and trust root. It holds the files during staging, installation, launch and rollback. The support bundle reads logs from checked file handles and skips redirected paths.
+
+From 3.6.47 most of this is optional; see rule 372 and the 3.6.47 entry.
 
 See [validation](docs/VALIDATION.md) and [migration notes](docs/MIGRATION_PLAN.md). The loopback enrollment, revocation and recovery scenario passed with the agent running. The first disposable Windows restore passed. Check the integrated run, the signed Windows install, and the public upgrade and rollback before recording release evidence.
 

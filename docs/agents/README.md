@@ -551,3 +551,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [369](rules/361-370.md#rule-369) | What is typed on a VM's Move tab stays with that VM |
 | [370](rules/361-370.md#rule-370) | The replication job editor shows only this job's drives and old server |
 | [371](rules/371-380.md#rule-371) | A live server job in a migration plan follows the plan's shared settings |
+| [372](rules/371-380.md#rule-372) | Security that adds work is opt-in: one "Stricter security" setting, off by default |
