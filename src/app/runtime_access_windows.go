@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -18,8 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Discovery files and the browser launch URL carry public routing information
-// only. A loopback address, a file under LocalAppData or a caller-supplied PID
+// Discovery files carry public routing information only. A loopback address, a file under LocalAppData or a caller-supplied PID
 // does not establish that a peer may operate the elevated application.
 type desktopAccessKey struct{}
 type desktopScope uint8
@@ -33,9 +33,26 @@ func (a *application) appHeader(r *http.Request) bool {
 	return a.token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-App-Token")), []byte(a.token)) == 1
 }
 
-// Only the initial document and the CLI need a Windows identity check. The
-// document supplies the in-memory header credential to subsequent requests.
-func desktopRequests(next http.Handler, verify func(*http.Request, desktopScope) bool) http.Handler {
+// windowURL is the address the application opens its own window at. The
+// launch key opens the page and nothing else: no request but GET / takes it.
+func (a *application) windowURL(address, profileID string) string {
+	return fmt.Sprintf("http://%s/?profile=%s&key=%s", address, profileID, a.launchKey)
+}
+
+func (a *application) opensWindow(r *http.Request) bool {
+	return a.launchKey != "" && subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("key")), []byte(a.launchKey)) == 1
+}
+
+// Only the initial document and the CLI need an identity check. The document
+// supplies the in-memory header credential to subsequent requests.
+//
+// The application's own window is known by its launch key, never by its
+// process: started elevated, Edge starts itself again without elevation and
+// its first process ends, and with another administrator's account it runs as
+// the person signed in to Windows. 3.6.45 refused those windows, so the
+// application did not open at all (rule 373). This holds with Stricter
+// security on too: a refused window could never turn the setting off.
+func (a *application) desktopRequests(next http.Handler, verify func(*http.Request, desktopScope) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var scope desktopScope
 		if r.Header.Get("X-SIMM-CLI") != "" {
@@ -44,6 +61,10 @@ func desktopRequests(next http.Handler, verify func(*http.Request, desktopScope)
 			}
 		} else if r.Method == http.MethodGet && r.URL.Path == "/" {
 			site := r.Header.Get("Sec-Fetch-Site")
+			if a.opensWindow(r) {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), desktopAccessKey{}, desktopIndex)))
+				return
+			}
 			if (site == "" || site == "none" || site == "same-origin") && !r.URL.Query().Has("token") {
 				scope = desktopIndex
 			}

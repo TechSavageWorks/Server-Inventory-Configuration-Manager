@@ -22,7 +22,7 @@ func desktopTestRequest(token, method, path string, body io.Reader) *http.Reques
 func TestDesktopAuthorizationIsBoundToScope(t *testing.T) {
 	a := &application{token: strings.Repeat("b", 48)}
 	trusted := false
-	handler := desktopRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := a.desktopRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.authorize(r) {
 			w.WriteHeader(403)
 			return
@@ -64,6 +64,57 @@ func TestDesktopAuthorizationIsBoundToScope(t *testing.T) {
 	}
 	if !cliPlanAction("importList") || !cliPlanAction("cutover") || cliPlanAction("delete") || cliPlanAction("setNode") || cliPlanAction("") {
 		t.Fatal("CLI plan actions must be limited to the commands in cliRun")
+	}
+}
+
+// 3.6.45 refused its own window whenever Edge started itself again without
+// elevation, or ran as another account: the window must open whatever process
+// asks for it, with or without Stricter security, and after a reload.
+func TestOwnWindowOpensWhateverProcessTheBrowserIs(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		if strict {
+			useStrictSecurity(t)
+		}
+		a := &application{token: strings.Repeat("b", 48), launchKey: strings.Repeat("c", 48)}
+		handler := a.desktopRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				a.handleIndex(w, r)
+				return
+			}
+			if !a.requireAuthorization(w, r) {
+				return
+			}
+			w.WriteHeader(204)
+		}), func(*http.Request, desktopScope) bool { return false })
+		get := func(address, site string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodGet, address, nil)
+			if site != "" {
+				r.Header.Set("Sec-Fetch-Site", site)
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			return w
+		}
+		own := a.windowURL("127.0.0.1:8080", strings.Repeat("d", 48))
+		for _, site := range []string{"", "none", "same-origin"} {
+			if w := get(own, site); w.Code != 200 || !strings.Contains(w.Body.String(), a.token) {
+				t.Fatalf("strict %v: the application's own window was refused (%d)", strict, w.Code)
+			}
+		}
+		if profile, port, ok := profileFromApplicationURL(own); !ok || port != 8080 || !strings.HasSuffix(profile, "Browser-"+strings.Repeat("d", 48)) {
+			t.Fatal("the window's profile is no longer found from its address")
+		}
+		wrong := "http://127.0.0.1:8080/?profile=x&key="
+		if get(wrong, "").Code != 403 || get(wrong+strings.Repeat("e", 48), "").Code != 403 {
+			t.Fatal("a wrong launch key opened the page")
+		}
+		if get("http://127.0.0.1:8080/api/state?key="+a.launchKey, "").Code != 403 {
+			t.Fatal("the launch key reached more than the page")
+		}
+		a.launchKey = ""
+		if get(wrong, "").Code != 403 {
+			t.Fatal("an empty launch key opened the page")
+		}
 	}
 }
 
