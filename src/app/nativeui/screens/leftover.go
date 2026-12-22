@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -204,6 +205,9 @@ func (j *Jobs) planConfirm(title, button string, paras []string, understand stri
 	j.confirmTo("/api/plans", title, button, paras, understand, body)
 }
 
+// cfmAlert starts a confirmTo paragraph shown as the warning box.
+const cfmAlert = "\x00alert:"
+
 // confirmTo is planConfirm for another route (the role checks' own
 // confirmations post /api/rolecheck).
 func (j *Jobs) confirmTo(path, title, button string, paras []string, understand string, body map[string]any) {
@@ -212,6 +216,11 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 	}
 	var kids []ui.Widget
 	for _, p := range paras {
+		if w, ok := strings.CutPrefix(p, cfmAlert); ok {
+			// openMigrateDialog's alert: the warning box above the text.
+			kids = append(kids, warnAlert(w))
+			continue
+		}
 		kids = append(kids, formHelp(p))
 	}
 	tick := typedAs(ui.NewConfirmTick(understand, nil), bodyExpected(body), "")

@@ -1144,12 +1144,8 @@ func (j *Jobs) openACDetails(r JobRow) {
 	}
 	{
 		var cw []ui.Widget
-		for _, cp := range c.checkpoints() {
-			if cp.State != "kept" && cp.State != "restored" {
-				continue
-			}
-			cp := cp
-			cw = append(cw, note("\""+tcPlain(cp.Name)+"\" is kept on "+cp.VM+".", ui.ToneText), ui.HBox(0, ui.SecondaryButton("Remove now…", "", func() { j.tcRemoveAsk(cp) })))
+		if sl := j.tcSlot(c.checkpoints(), c.name, c.now); sl != nil {
+			cw = append(cw, sl)
 		}
 		if len(cw) == 0 {
 			cw = append(cw, note("No checkpoint of the new VM is kept.", ui.ToneMuted))

@@ -2,10 +2,13 @@ package screens
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
 	"time"
+
+	ui "serverinventory/src/app/nativeui"
 )
 
 // The rest of the after-cutover checklist: the first-start checkpoint
@@ -205,3 +208,81 @@ func (j *Jobs) cxReviewDNS(vm string) {
 		})
 	}()
 }
+
+// tcSlot is tcFillSlot: the new VM's kept checkpoint as a chip, Go back
+// to it… and Remove now…, or nil when none is kept.
+func (j *Jobs) tcSlot(list []Checkpoint, vm string, now time.Time) ui.Widget {
+	var c *Checkpoint
+	for i := range list {
+		if strings.EqualFold(list[i].VM, vm) && (list[i].State == "kept" || list[i].State == "restored") {
+			c = &list[i]
+			break
+		}
+	}
+	if c == nil {
+		return nil
+	}
+	cp := *c
+	cn := tcPlain(cp.Name)
+	label := "Checkpoint \"" + cn + "\" kept"
+	switch {
+	case cp.Busy == "going back":
+		label = "Going back to its checkpoint…"
+	case cp.Busy != "":
+		label = "Removing its checkpoint"
+		if cp.Percent > 0 {
+			label += fmt.Sprintf(" (%d%%)", cp.Percent)
+		}
+		label += "…"
+	case cp.Old:
+		label = "Checkpoint kept " + tcAgeText(cp.Created, now) + ": remove it"
+	}
+	tone := ui.ChipNeutral
+	if cp.Busy != "" || cp.Old {
+		tone = ui.ChipWarning
+	}
+	chip := ui.NewChip(label, tone)
+	switch {
+	case cp.Old:
+		chip.Tooltip = tcOldWhy
+	case cp.Hold != "":
+		chip.Tooltip = cp.Hold
+	case cp.Note != "":
+		chip.Tooltip = cp.Note
+	default:
+		host := cp.Host
+		if host == "" {
+			host = "this host"
+		}
+		chip.Tooltip = "Taken " + FmtWhen(cp.Created, now, true, false) + " on " + host + "."
+	}
+	kids := []ui.Widget{chip}
+	if cp.Busy == "" {
+		when := FmtWhen(cp.Created, now, true, false)
+		back := ui.SecondaryButton("Go back to it…", "", func() {
+			j.confirmTo("/api/target-checkpoints", "Go back to \""+cn+"\"", "Shut down and go back", []string{
+				cfmAlert + "Everything written in " + cp.VM + " since " + when + " is lost, including the fix-up. Run Fix up now afterwards.",
+				"Windows in " + cp.VM + " is asked to shut down; it is never turned off. Once it is off, the checkpoint \"" + cn + "\" is applied and the VM is started again. A VM that does not shut down within ten minutes is left running and unchanged."},
+				"I understand "+cp.VM+" is shut down and loses everything since "+when, map[string]any{"action": "restore", "id": cp.ID, "confirm": cp.VM})
+		})
+		back.Tooltip = "Shut " + cp.VM + " down through Windows, return it to \"" + cn + "\" and start it again"
+		var rm ui.Widget
+		if cp.Old {
+			b := ui.PrimaryButton("Remove now…", func() { j.tcRemoveAsk(cp) })
+			b.Tooltip = "Hyper-V merges the checkpoint into " + cp.VM + "'s disks while it runs; there is then nothing to go back to"
+			rm = b
+		} else {
+			l := ui.NewLinkButton("Remove now…", func() { j.tcRemoveAsk(cp) })
+			l.Tooltip = "Hyper-V merges the checkpoint into " + cp.VM + "'s disks while it runs; there is then nothing to go back to"
+			rm = l
+		}
+		kids = append(kids, back, rm)
+	}
+	out := []ui.Widget{mpRow(kids...)}
+	if cp.Note != "" && tcFailedRe.MatchString(cp.Note) {
+		out = append(out, mpNote(cp.Note, ui.ToneBad))
+	}
+	return ui.VBox(4, out...)
+}
+
+var tcFailedRe = regexp.MustCompile(`failed|Not removed`)
