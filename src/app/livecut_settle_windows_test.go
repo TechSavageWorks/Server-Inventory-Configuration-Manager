@@ -107,3 +107,40 @@ func TestNoOrdinaryCopyRunsAfterAFinishedCutover(t *testing.T) {
 		t.Fatal("no copy was tried after the rollback, so the refusals prove nothing")
 	}
 }
+
+// Live quick copies too, even with the marks of the last copy lost.
+func TestNoQuickCopyRunsAfterAFinishedCutover(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	a.volsync.plan.Pairs[0].Dest = t.TempDir()
+	a.volsync.mu.Lock()
+	a.vsSaveLocked()
+	a.volsync.mu.Unlock()
+	a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	a.livecut.mu.Lock()
+	a.livecut.view = &lcView{Agent: "a", Job: "j", Done: true, Finished: time.Now()}
+	a.livecut.saveLocked()
+	a.livecut.mu.Unlock()
+	restarted := &application{serviceMode: true}
+	restarted.update.appDataRoot = a.update.appDataRoot
+	restarted.repl.console = a.repl.console
+	restarted.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	copies := func(app *application) int {
+		n := 0
+		plan := app.vsPlanCopy()
+		app.vsWatchApply(context.Background(), plan, plan.Pairs[0], vsSelection{quick: true, files: []vsChange{{"test", 1, false}}}, 200, vsWatchStatus{Mode: "pending", Pending: 1},
+			func(context.Context, *vsPlan, vsPair, vsSelection, string, string) (vsDeltaCounts, error) {
+				n++
+				return vsDeltaCounts{files: 1}, nil
+			})
+		return n
+	}
+	if copies(a) != 0 || copies(restarted) != 0 {
+		t.Fatal("a quick copy ran on a target that took over")
+	}
+	if !restarted.livecut.rolledBack("", "j", time.Now()) {
+		t.Fatal("not marked")
+	}
+	if copies(restarted) != 1 {
+		t.Fatal("no quick copy ran after the rollback, so the refusals prove nothing")
+	}
+}
