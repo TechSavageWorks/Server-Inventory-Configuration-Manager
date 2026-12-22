@@ -205,7 +205,9 @@ Try the fictional [server inventory](https://migrationmanager.techsavage3d.com/d
 
 ### Upgrading from 3.6.44 or earlier
 
-**Check your version first.** Versions 3.6.45 and 3.6.46 require the extra steps below. In releases with **Settings > General > Stricter security**, the setting starts off. Standard migrations keep existing console pairings, restore scheduled tasks with the other settings and allow disk chains across folders. Choose the stricter checks when you need them.
+**If 3.6.45 opens to an error in Edge on Windows Server 2025**, check the [official releases](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases) for a signed version with the window fix. Once available, download and start it directly if the window cannot reach **Check for updates**. Version 3.6.46 was a development build with the same limitation. Confirm the window opens and you can reach your migration plan before starting a cutover.
+
+**Check your version first.** The 3.6.45 release and the 3.6.46 development build require the extra steps below. In releases with **Settings > General > Stricter security**, the setting starts off. Standard migrations keep existing console pairings, restore scheduled tasks with the other settings and allow disk chains across folders. Choose the stricter checks when you need them.
 
 - **Keep other consoles connected.** Updating a source agent and pairing it again are separate actions. With the stricter checks, pairing again replaces all previous console keys. To keep existing consoles, run the [agent enrollment commands](#manage-console-access) on the source server.
 - **Manage a Windows target.** Existing disk pairings still work for transfers. To manage the target after upgrading, set up the Target Service with an administrator account or enter its separate administration key. Keep that key private. On these targets the disk pairing code only authorizes transfers. If a newer console offers **Set up again** for this target, use it once to obtain the required management access.
