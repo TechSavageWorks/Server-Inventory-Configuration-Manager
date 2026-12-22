@@ -58,6 +58,8 @@ type List struct {
 	// scrollX moves the columns sideways when they are wider than the
 	// list (the page's .table-wrap overflow-x: auto); hdrag drags its bar.
 	scrollX float64
+	// measureW is the width the last Measure offered.
+	measureW float64
 	// eatUp drops the release after a column edge's double-click.
 	eatUp    bool
 	hdrag    bool
@@ -196,6 +198,7 @@ func (l *List) column(key string) *ListColumn {
 }
 
 func (l *List) Measure(x *Ctx, avail Size) Size {
+	l.measureW = avail.W
 	n := len(l.Order())
 	h := ListHeadH + l.RowH*float64(n)
 	if n == 0 && l.Empty != "" {
@@ -203,8 +206,8 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 		// "Nothing sent yet." shows instead of a bare header.
 		h = ListHeadH + l.emptyH(x, avail.W)
 	}
-	if n > 0 && !math.IsInf(avail.W, 1) && l.contentW() > avail.W {
-		// Room for the sideways bar under the last row.
+	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW() > avail.W {
+		// Room for the sideways bar under the last row or the empty line.
 		h += listScrollW
 	}
 	if !math.IsInf(avail.H, 1) {
@@ -897,8 +900,9 @@ func (l *List) ShrinkFloor(least bool) float64 {
 		n = 1
 	}
 	h := ListHeadH + float64(n)*l.RowH
-	if l.hmax() > 0 {
+	if l.contentW() > l.measureW {
 		// The sideways bar sits under the rows, never over the last one.
+		// The width being laid out counts, not the one drawn before it.
 		h += listScrollW
 	}
 	return h

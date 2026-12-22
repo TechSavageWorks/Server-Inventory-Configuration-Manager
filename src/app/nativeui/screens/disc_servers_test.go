@@ -61,10 +61,12 @@ func TestServers(t *testing.T) {
 	// The smallest window with the update bar over it (about 493 px for the
 	// screen): the pane shows its first values and main button, and the
 	// lines under it stay whole.
-	u.Resize(ui.Size{W: 740, H: 493})
-	u.Layout()
-	if h := l.pane.Bounds.H; h < 125 {
-		t.Fatalf("the details pane is %v tall", h)
+	for _, z := range []ui.Size{{W: 850, H: 440}, {W: 740, H: 493}} { // 440 is shell.MinScreenH
+		u.Resize(z)
+		u.Layout()
+		if h := l.pane.Bounds.H; h < 125 {
+			t.Fatalf("the details pane is %v tall at %v", h, z)
+		}
 	}
 	if b := l.why.Bounds.Bottom(); b > l.Bounds.Bottom() {
 		t.Fatalf("the last line ends at %v of %v", b, l.Bounds.Bottom())

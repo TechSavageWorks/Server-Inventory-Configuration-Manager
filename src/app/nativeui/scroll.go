@@ -18,7 +18,10 @@ type Scroll struct {
 	Gutter bool
 	// BarW is the bar's width: scrollBarW (scrollbar-width:thin) unless set
 	// (15 for a page's default bar, as in .modal-body).
-	BarW    float64
+	BarW float64
+	// MinH, when set, makes the area hold a whole screen: the content gets
+	// the area's full height and scrolls only while that is under MinH.
+	MinH    float64
 	content Size
 	drag    bool
 	grab    float64
@@ -61,6 +64,15 @@ func (s *Scroll) Measure(x *Ctx, avail Size) Size {
 func (s *Scroll) Layout(x *Ctx, r Rect) {
 	s.Bounds = r
 	w := r.W
+	if s.MinH > 0 {
+		s.content = Size{w, math.Max(s.MinH, r.H)}
+		if s.content.H > r.H {
+			w -= s.barW()
+		}
+		s.Offset = clamp(s.Offset, 0, s.content.H-r.H)
+		s.Content.Layout(x, Rect{r.X, r.Y - s.Offset, w, s.content.H})
+		return
+	}
 	if s.Gutter {
 		w -= s.barW()
 	}

@@ -18,6 +18,9 @@ import (
 // It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
 type Replicate struct {
 	emptyTop, emptyT ui.Widget
+	// noServers: no server has an agent yet, so emptyTop shows where it fits.
+	noServers bool
+	card      *ui.ToolCard
 	ui.Node
 	// lp is the password row for live drive copies (#rpLivePass) and
 	// rcBusy is Reconnect Windows files while it checks.
@@ -170,6 +173,7 @@ func NewReplicate(api API) *Replicate {
 	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden = true, true
 	card := ui.NewToolCard("Replicate whole servers", r.openAbout, r.tiles, bar, r.errLine, r.fbar, r.emptyTop, r.emptyT, r.list, r.pane, r.count)
 	card.Grow = 1
+	r.card = card
 	r.Children = []ui.Widget{card}
 	r.Grow = 1
 	r.refresh()
@@ -430,7 +434,8 @@ func (r *Replicate) refresh() {
 		nt = len(st.Targets)
 	}
 	noServers := r.loaded && len(r.agents()) == 0
-	r.emptyTop.Base().Hidden = !noServers || r.view == "targets"
+	r.noServers = noServers && r.view != "targets"
+	r.emptyTop.Base().Hidden = !r.noServers
 	r.emptyT.Base().Hidden = !(r.loaded && r.view == "targets" && len(r.keys) == 0)
 	r.list.Hidden = !r.emptyT.Base().Hidden
 	switch {
@@ -579,6 +584,11 @@ func (r *Replicate) Layout(x *ui.Ctx, rc ui.Rect) {
 	r.ctx = x
 	r.Bounds = rc
 	in := rc.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7})
+	// The "No servers yet" card repeats the toolbar's New job and the list's
+	// own empty line; a short window gives its room to the list and the
+	// details pane. The shortest ones give up the title line too.
+	r.emptyTop.Base().Hidden = !r.noServers || rc.H < 600
+	r.card.NoHead = rc.H < 450
 	r.Children[0].Layout(x, in)
 }
 

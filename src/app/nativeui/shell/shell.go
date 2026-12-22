@@ -128,6 +128,7 @@ type Frame struct {
 	rail   *railBar
 	status *statusBar
 	enter  *ui.Enter
+	body   *ui.Scroll
 	net    *ui.NetNow
 	banner ui.Widget
 }
@@ -184,15 +185,28 @@ func (f *Frame) SetContent(x *ui.Ctx, content ui.Widget) {
 	f.Content = content
 	if f.enter == nil {
 		f.enter = ui.NewEnter(content)
-		f.Children = append(f.Children, f.enter)
+		f.body = newBody(f.enter)
+		f.Children = append(f.Children, f.body)
 		return
 	}
+	f.body.Offset = 0
 	f.enter.SetChild(x, content)
 }
 
 // SetNet puts the Network now widget in the status bar, right-aligned
 // before the theme switch, 7 px from it (.status-end gap).
 func (f *Frame) SetNet(n *ui.NetNow) { f.net = n }
+
+// MinScreenH is the least height a screen is laid out in. A shorter window
+// (1366x768 at 150%) scrolls the screen instead, so a details pane under a
+// list still shows its values and tasks.
+const MinScreenH = 440
+
+func newBody(content ui.Widget) *ui.Scroll {
+	s := ui.NewScroll(content)
+	s.MinH = MinScreenH
+	return s
+}
 
 func New(st *State, do Callbacks, content ui.Widget) *Frame {
 	f := &Frame{State: st, Do: do, Content: content}
@@ -202,7 +216,8 @@ func New(st *State, do Callbacks, content ui.Widget) *Frame {
 	f.Children = []ui.Widget{f.top, f.rail, f.status}
 	if content != nil {
 		f.enter = ui.NewEnter(content)
-		f.Children = append(f.Children, f.enter)
+		f.body = newBody(f.enter)
+		f.Children = append(f.Children, f.body)
 	}
 	return f
 }
@@ -245,7 +260,7 @@ func (f *Frame) Layout(x *ui.Ctx, r ui.Rect) {
 	f.rail.Hidden = rw == 0
 	f.rail.Layout(x, ui.Rect{X: mid.X, Y: mid.Y, W: rw, H: mid.H})
 	if f.enter != nil {
-		f.enter.Layout(x, ui.Rect{X: mid.X + rw, Y: mid.Y, W: mid.W - rw, H: mid.H})
+		f.body.Layout(x, ui.Rect{X: mid.X + rw, Y: mid.Y, W: mid.W - rw, H: mid.H})
 	}
 }
 

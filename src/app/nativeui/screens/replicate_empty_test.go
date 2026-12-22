@@ -48,6 +48,18 @@ func TestReplicateEmptyStates(t *testing.T) {
 		t.Fatalf("Network now at %+v, cut off at 1024 px", b)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1024, H: 768}, "replicate-empty-1024")
+	// A short window gives the card's room to the list, whose empty line
+	// says the same, and to the details pane.
+	u.Resize(ui.Size{W: 740, H: 440})
+	u.Layout()
+	if !r.emptyTop.Base().Hidden || r.list.Bounds.H < ui.ListHeadH+r.list.RowH+8 || r.pane.Bounds.H < 125 {
+		t.Fatalf("short: card hidden %v, list %v, pane %v", r.emptyTop.Base().Hidden, r.list.Bounds.H, r.pane.Bounds.H)
+	}
+	u.Resize(ui.Size{W: 1024, H: 768})
+	u.Layout()
+	if r.emptyTop.Base().Hidden {
+		t.Fatal("the card did not come back on a taller window")
+	}
 	r.setView("targets")
 	u.Layout()
 	got = hbTexts(r)
