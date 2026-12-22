@@ -1256,7 +1256,7 @@ func (s *ServerList) Layout(x *ui.Ctx, rc ui.Rect) {
 	s.empty.Base().Hidden = !s.noOthers || rc.H < 540
 	// With the update bar over the smallest window, the title and the extra
 	// gaps go too, so the details pane can show values and its main button.
-	tight := rc.H < 420
+	tight := rc.H < 450
 	s.card.NoHead = tight
 	for _, g := range s.gaps {
 		g.Base().Hidden = tight

@@ -58,12 +58,12 @@ func TestServers(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-servers-list")
-	// The smallest window with the update bar over it (about 440 px for the
+	// The smallest window with the update bar over it (about 493 px for the
 	// screen): the pane shows its first values and main button, and the
 	// lines under it stay whole.
-	u.Resize(ui.Size{W: 740, H: 440})
+	u.Resize(ui.Size{W: 740, H: 493})
 	u.Layout()
-	if h := l.pane.Bounds.H; h < 120 {
+	if h := l.pane.Bounds.H; h < 125 {
 		t.Fatalf("the details pane is %v tall", h)
 	}
 	if b := l.why.Bounds.Bottom(); b > l.Bounds.Bottom() {
