@@ -523,13 +523,16 @@ func replInstallHere(port int) (string, string, error) {
 			return "", "", fmt.Errorf("copying the agent: %w", err)
 		}
 	}
-	key := replNewAgentKey()
+	key, err := generateAgentKey()
+	if err != nil {
+		return "", "", err
+	}
 	dir := replAgentDataDir()
 	if err := replProtectFolder(dir); err != nil {
 		return "", "", err
 	}
 	os.Remove(filepath.Join(dir, replUninstallTag))
-	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(dir, replKeyHash(key)), Console: "local install"}); err != nil {
+	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
 		return "", "", err
 	}
 	_, thumbprint, err := replAgentCertificate(dir)
@@ -791,20 +794,14 @@ func runReplAgentCommand(args []string) int {
 			return 1
 		}
 		return 0
-	case "--agent-pair":
+	case "--agent-pair", "--agent-add-console", "--agent-list-consoles", "--agent-revoke-console":
 		// Gives the installed agent a new key for a console (rule 202). The
 		// service keeps running and reads the key on the next request.
 		if !isAdministrator() {
 			fmt.Fprintln(os.Stderr, "The agent was not paired: run the command from an administrator prompt.")
 			return 1
 		}
-		key, thumbprint, port, err := replPairAgent(replAgentDataDir(), "paired from a console")
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
-			return 1
-		}
-		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
-		return 0
+		return runAgentEnrollment(replAgentDataDir(), args)
 	case "--agent-start":
 		// Starts the installed agent service through this server's own
 		// service manager (rule 288): a console runs it over PowerShell
@@ -844,7 +841,7 @@ func runReplAgentCommand(args []string) int {
 		fmt.Println("The replication agent was removed. Its program folder can now be deleted.")
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-start, --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-add-console, --agent-list-consoles, --agent-revoke-console ID, --agent-start, --agent-uninstall or --agent.")
 	return 2
 }
 
@@ -892,4 +889,8 @@ func (replWindowsPlatform) LeaveMovedServer(log func(string)) error {
 	}
 	log("Restarting into the computer's own Windows in one minute.")
 	return nil
+}
+
+func lockAgentConfig(f *os.File) error {
+	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &windows.Overlapped{})
 }

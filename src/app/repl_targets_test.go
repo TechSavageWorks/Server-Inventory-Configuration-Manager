@@ -36,7 +36,7 @@ func testMockSeal(plain []byte) ([]byte, error) {
 }
 
 func TestReplTargetClientPinningAndAPI(t *testing.T) {
-	const wantCode = "ABCD-EFGH-JKLM-NPQR-STUV"
+	wantCode := strings.Repeat("f", 64)
 	var gotAuth, gotMethod, gotPath, gotQuery, gotBody string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
@@ -126,8 +126,9 @@ func TestReplTargetClientPinningAndAPI(t *testing.T) {
 
 func TestReplTargetConsolePersistRedactAndFind(t *testing.T) {
 	const code = "WXYZ-2345-6789-ABCD-EFGH"
+	key := strings.Repeat("a", 64)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+code {
+		if r.Header.Get("Authorization") != "Bearer "+key {
 			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
@@ -154,7 +155,7 @@ func TestReplTargetConsolePersistRedactAndFind(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newReplTargetConsole: %v", err)
 	}
-	rec, err := tc.Add(context.Background(), addr, thumb, code, "", false)
+	rec, err := tc.Add(context.Background(), addr, thumb, code, key, "", false)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -170,7 +171,7 @@ func TestReplTargetConsolePersistRedactAndFind(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal rows: %v", err)
 	}
-	if strings.Contains(string(rowJSON), code) || strings.Contains(string(rowJSON), "sealedCode") {
+	if strings.Contains(string(rowJSON), key) || strings.Contains(string(rowJSON), "sealedTargetKey") || strings.Contains(string(rowJSON), code) || strings.Contains(string(rowJSON), "sealedCode") {
 		t.Fatalf("List() leaked secret material: %s", string(rowJSON))
 	}
 	if plans := tc.VolSyncPlans(); len(plans) != 1 || plans[0].Job != "job1" {
@@ -181,12 +182,12 @@ func TestReplTargetConsolePersistRedactAndFind(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile(targets.json): %v", err)
 	}
-	if strings.Contains(string(diskRaw), code) {
+	if strings.Contains(string(diskRaw), key) || strings.Contains(string(diskRaw), code) {
 		t.Fatalf("targets.json wrote plaintext pairing code")
 	}
 
 	// Upserting the same thumbprint should update the existing target rather than duplicate it.
-	rec2, err := tc.Upsert(addr, thumb, code, "HV-TARGET02", `D:\Replicas2`, true, &replTargetInfo{OK: true, Computer: "HV-TARGET02", IsHyperV: true, Folder: `D:\Replicas2`})
+	rec2, err := tc.Upsert(addr, thumb, code, key, "HV-TARGET02", `D:\Replicas2`, true, &replTargetInfo{OK: true, Computer: "HV-TARGET02", IsHyperV: true, Folder: `D:\Replicas2`})
 	if err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
@@ -279,7 +280,7 @@ func TestReplTargetConsoleFetchNetUseAndAggregate(t *testing.T) {
 	const code2 = "WXYZ-2345-6789-ABCD-EFGH"
 
 	srvNew := newDistinctTargetTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+code1 {
+		if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("b", 64) {
 			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
@@ -307,7 +308,7 @@ func TestReplTargetConsoleFetchNetUseAndAggregate(t *testing.T) {
 	defer srvNew.Close()
 
 	srvLegacy := newDistinctTargetTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+code2 {
+		if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("c", 64) {
 			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
@@ -327,11 +328,11 @@ func TestReplTargetConsoleFetchNetUseAndAggregate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newReplTargetConsole: %v", err)
 	}
-	rec1, err := tc.Add(context.Background(), strings.TrimPrefix(srvNew.URL, "https://"), testCertThumbprint(srvNew), code1, "", false)
+	rec1, err := tc.Add(context.Background(), strings.TrimPrefix(srvNew.URL, "https://"), testCertThumbprint(srvNew), code1, strings.Repeat("b", 64), "", false)
 	if err != nil {
 		t.Fatalf("Add srvNew: %v", err)
 	}
-	rec2, err := tc.Add(context.Background(), strings.TrimPrefix(srvLegacy.URL, "https://"), testCertThumbprint(srvLegacy), code2, "", false)
+	rec2, err := tc.Add(context.Background(), strings.TrimPrefix(srvLegacy.URL, "https://"), testCertThumbprint(srvLegacy), code2, strings.Repeat("c", 64), "", false)
 	if err != nil {
 		t.Fatalf("Add srvLegacy: %v", err)
 	}
@@ -340,7 +341,7 @@ func TestReplTargetConsoleFetchNetUseAndAggregate(t *testing.T) {
 	srvDown := newDistinctTargetTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(replTargetInfo{OK: true, Computer: "DOWN-TGT03"})
 	}))
-	rec3, err := tc.Add(context.Background(), strings.TrimPrefix(srvDown.URL, "https://"), testCertThumbprint(srvDown), code1, "", false)
+	rec3, err := tc.Add(context.Background(), strings.TrimPrefix(srvDown.URL, "https://"), testCertThumbprint(srvDown), code1, strings.Repeat("b", 64), "", false)
 	if err != nil {
 		t.Fatalf("Add srvDown: %v", err)
 	}

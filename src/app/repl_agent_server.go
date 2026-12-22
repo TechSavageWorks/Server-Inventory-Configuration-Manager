@@ -52,23 +52,23 @@ const (
 type replAgentConfig struct {
 	Port    int    `json:"port"`
 	KeyHash string `json:"keyHash"`
-	// KeyHashes are earlier consoles' keys, still accepted, newest first, so
-	// a second console pairing the agent never takes it from the first and
-	// two consoles never pair it back and forth (James, 2026-12-09). Only
-	// --agent-install, a new install, starts the list again.
-	KeyHashes []string `json:"keyHashes,omitempty"`
+	// Only explicit enrollment populates this list. Older versions saved
+	// superseded hashes under keyHashes. Never treat those as enrollments.
+	KeyHashes []string `json:"enrolledKeys,omitempty"`
 	// Console names the console that installed the agent, for the log.
 	Console string `json:"console,omitempty"`
 }
 
-// replNewAgentKey makes a 32-character agent key.
-func replNewAgentKey() string {
+// Issue a key only after all of its random bytes have been generated.
+func generateAgentKey() (string, error) {
 	raw := make([]byte, 20)
-	rand.Read(raw)
-	return strings.ToLower(base32.StdEncoding.EncodeToString(raw))
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("creating an agent key: %w", err)
+	}
+	return strings.ToLower(base32.StdEncoding.EncodeToString(raw)), nil
 }
 
-// replAgentKeepKeys is how many earlier consoles' keys an agent keeps.
+// replAgentKeepKeys is the number of additional consoles an administrator may enroll.
 const replAgentKeepKeys = 3
 
 // replKeyMatches says whether a key hash is the agent's current key or one
@@ -81,37 +81,6 @@ func replKeyMatches(hash, current string, earlier []string) bool {
 		}
 	}
 	return ok
-}
-
-// replPairKeys returns the earlier keys after a new pairing: the key it
-// replaces first, then the ones kept before, at most replAgentKeepKeys.
-func replPairKeys(current string, earlier []string, next string) []string {
-	out := []string{}
-	for _, h := range append([]string{current}, earlier...) {
-		if len(h) != 64 || h == next {
-			continue
-		}
-		dup := false
-		for _, o := range out {
-			dup = dup || o == h
-		}
-		if !dup && len(out) < replAgentKeepKeys {
-			out = append(out, h)
-		}
-	}
-	return out
-}
-
-// replKeptKeys keeps the consoles' keys of an agent installed again over
-// itself (an update), so updating the agent from one console never takes
-// it from another. A removed agent's folder is gone, so a fresh install
-// starts with one key.
-func replKeptKeys(dir, next string) []string {
-	old, err := loadReplAgentConfig(dir)
-	if err != nil {
-		return nil
-	}
-	return replPairKeys(old.KeyHash, old.KeyHashes, next)
 }
 
 func replKeyHash(key string) string {
@@ -128,7 +97,7 @@ func loadReplAgentConfig(dir string) (replAgentConfig, error) {
 	if err := json.Unmarshal(raw, &config); err != nil {
 		return config, fmt.Errorf("%s is damaged: %w", replConfigName, err)
 	}
-	if len(config.KeyHash) != 64 {
+	if len(config.KeyHash) != 64 || len(config.KeyHashes) > replAgentKeepKeys {
 		return config, errors.New("the agent has no key; install it again from the console")
 	}
 	if config.Port == 0 {
@@ -137,16 +106,31 @@ func loadReplAgentConfig(dir string) (replAgentConfig, error) {
 	return config, nil
 }
 
-func saveReplAgentConfig(dir string, config replAgentConfig) error {
-	raw, _ := json.MarshalIndent(config, "", "  ")
+// Serialize updates across installer, recovery and local enrollment processes.
+// The OS releases the lock on close, including after an interrupted command.
+func editReplAgentConfig(dir string, fn func() error) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	name := filepath.Join(dir, replConfigName)
-	if err := os.WriteFile(name+".tmp", raw, 0600); err != nil {
+	lock, err := os.OpenFile(filepath.Join(dir, "pairing.lock"), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(name+".tmp", name)
+	defer lock.Close()
+	if err := lockAgentConfig(lock); err != nil {
+		return err
+	}
+	return fn()
+}
+func saveReplAgentConfig(dir string, config replAgentConfig) error {
+	return editReplAgentConfig(dir, func() error { return storeReplConfigLocked(dir, config) })
+}
+func storeReplConfigLocked(dir string, config replAgentConfig) error {
+	raw, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	return vmReplaceRecord(filepath.Join(dir, replConfigName), raw)
 }
 
 // replAgentCertificate loads the agent's certificate, making one the first
@@ -204,12 +188,8 @@ type replAgentServer struct {
 	listener   net.Listener
 	server     *http.Server
 	version    string
-	// configDir is the agent's data folder; agent.json is read again at most
-	// every two seconds, so a key set by --agent-pair works, and the old one
-	// stops working, without restarting the agent (rule 202).
+	// A successful re-pair must take effect on the next authorization.
 	configDir   string
-	keyMu       sync.Mutex
-	reloaded    time.Time
 	updateMu    sync.Mutex
 	updating    bool
 	requestStop func()
@@ -222,12 +202,17 @@ type replAgentServer struct {
 	vssCachedAt time.Time
 }
 
-func startReplAgentServer(address string, agent *replAgent, config replAgentConfig, certificate tls.Certificate, thumbprint, version string) (*replAgentServer, error) {
+func startConfiguredReplAgentServer(address string, agent *replAgent, config replAgentConfig, certificate tls.Certificate, thumbprint, version, dir string, requestStop func()) (*replAgentServer, error) {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return nil, err
 	}
-	s := &replAgentServer{agent: agent, keyHash: config.KeyHash, keyHashes: config.KeyHashes, thumbprint: thumbprint, listener: listener, version: version}
+	// Bind the on-disk credential source before accepting even the first
+	// request. A concurrent recovery can supersede the startup snapshot.
+	s := &replAgentServer{agent: agent, configDir: dir, requestStop: requestStop, thumbprint: thumbprint, listener: listener, version: version}
+	if dir == "" {
+		s.keyHash, s.keyHashes = config.KeyHash, config.KeyHashes
+	}
 	s.server = &http.Server{
 		Handler:           s,
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12},
@@ -304,21 +289,22 @@ func (s *replAgentServer) authorized(request *http.Request) bool {
 // authorizedKey also answers the matching key's hash, which names the
 // console (replConsoleID) without the key.
 func (s *replAgentServer) authorizedKey(request *http.Request) (string, bool) {
-	given := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
+	auth := request.Header.Get("Authorization")
+	if !strings.HasPrefix(auth, "Bearer ") {
+		return "", false
+	}
+	given := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
 	if given == "" {
 		return "", false
 	}
 	hash := replKeyHash(given)
-	s.keyMu.Lock()
-	defer s.keyMu.Unlock()
-	// Read agent.json again at most every two seconds whether or not the
-	// key matches, so a key replaced by --agent-pair stops working at once
-	// for every console that still holds it (rule 202).
-	if s.configDir != "" && time.Since(s.reloaded) >= 2*time.Second {
-		s.reloaded = time.Now()
-		if config, err := loadReplAgentConfig(s.configDir); err == nil && config.KeyHash != "" {
-			s.keyHash, s.keyHashes = config.KeyHash, config.KeyHashes
+	// Never fall back to previously cached keys after removal, failure or rotation.
+	if s.configDir != "" {
+		config, err := loadReplAgentConfig(s.configDir)
+		if err != nil {
+			return "", false
 		}
+		return hash, replKeyMatches(hash, config.KeyHash, config.KeyHashes)
 	}
 	return hash, replKeyMatches(hash, s.keyHash, s.keyHashes)
 }
@@ -331,7 +317,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	keyHash, ok := s.authorizedKey(request)
 	if !ok {
 		time.Sleep(time.Second)
-		vmReceiverError(w, http.StatusUnauthorized, "the agent key is wrong")
+		vmReceiverError(w, http.StatusUnauthorized, "This console is not enrolled. Ask an administrator to add it and provide a new key.")
 		return
 	}
 	// Every request keeps the asking console's cutover lease fresh, on this
@@ -1025,16 +1011,12 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err := replMarkRunning(dir, version, agent.bootDevice); err != nil {
 		log("The agent could not record that it is running: " + err.Error())
 	}
-	server, err := startReplAgentServer(fmt.Sprintf(":%d", config.Port), agent, config, certificate, thumbprint, version)
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+	server, err := startConfiguredReplAgentServer(fmt.Sprintf(":%d", config.Port), agent, config, certificate, thumbprint, version, dir, runCancel)
 	if err != nil {
 		return fmt.Errorf("the agent could not listen on port %d: %w", config.Port, err)
 	}
-	runCtx, runCancel := context.WithCancel(ctx)
-	defer runCancel()
-	server.keyMu.Lock()
-	server.configDir = dir
-	server.requestStop = runCancel
-	server.keyMu.Unlock()
 	log(fmt.Sprintf("Replication agent %s listening on port %d, certificate %s.", version, server.Port(), thumbprint))
 	finder, err := startAgentFindResponder(fmt.Sprintf(":%d", agentFindPort), func() vmReceiverAnnouncement {
 		return agentAnnouncement(config.Port, thumbprint, version)
@@ -1114,4 +1096,49 @@ func (s *replAgentServer) serveAgentRename(w http.ResponseWriter, request *http.
 		return
 	}
 	vmReceiverJSON(w, map[string]bool{"ok": true})
+}
+
+func runAgentEnrollment(dir string, args []string) int {
+	if args[0] == "--agent-revoke-console" {
+		if len(args) != 2 {
+			fmt.Fprintln(os.Stderr, "Give the ID from --agent-list-consoles.")
+			return 2
+		}
+		if err := revokeAgentConsole(dir, args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println("Console access revoked.")
+		return 0
+	}
+	if len(args) != 1 {
+		return 2
+	}
+	if args[0] == "--agent-list-consoles" {
+		cfg, err := loadReplAgentConfig(dir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		for _, h := range append([]string{cfg.KeyHash}, cfg.KeyHashes...) {
+			fmt.Println("Console ID:", replConsoleID(h))
+		}
+		return 0
+	}
+	add := args[0] == "--agent-add-console"
+	key, thumbprint, port, err := enrollAgentConsole(dir, "paired from a console", add)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
+		return 1
+	}
+	fmt.Print(agentEnrollmentText(add, key, thumbprint, port))
+	return 0
+}
+
+func agentEnrollmentText(add bool, key, thumbprint string, port int) string {
+	message := "Replaced all previous keys. Use --agent-add-console for each additional console."
+	if add {
+		message = "Added a console. The other consoles keep their keys."
+	}
+	return fmt.Sprintf("%s\nConsole ID: %s\nAgent port: %d\nAgent key: %s\nCertificate thumbprint: %s\nThe key is shown only now.\n", message, replConsoleID(replKeyHash(key)), port, key, thumbprint)
 }

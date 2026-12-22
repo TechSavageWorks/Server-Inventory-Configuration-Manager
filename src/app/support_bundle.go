@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,7 +60,7 @@ func supportPrivatePath(rel string) bool {
 
 // supportSkipFile says whether a file (path relative to the LocalAppData
 // folder, with forward slashes) stays out, and why.
-func supportSkipFile(rel string, size int64) (bool, string) {
+func supportSkipFile(rel string) (bool, string) {
 	base := strings.ToLower(filepath.Base(rel))
 	parts := strings.Split(rel, "/")
 	if len(parts) == 0 {
@@ -205,69 +204,96 @@ type supportProgress struct {
 	Total int    `json:"total"`
 }
 
-// supportListFiles lists the LocalAppData files the bundle reads, and those
-// it leaves out with the reason.
-func supportListFiles(root string) (keep []string, skipped map[string]string) {
+// Capture identity from an open handle during enumeration. Never rely
+// on the pathname alone after progress callbacks or a concurrent rotation.
+type supportSource struct {
+	name string
+	info os.FileInfo
+}
+
+func supportListFiles(root string) (keep []supportSource, skipped map[string]string) {
 	skipped = map[string]string{}
-	for _, folder := range supportFolders {
-		base := filepath.Join(root, folder)
-		filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
+	var walk func(string, int)
+	walk = func(folder string, depth int) {
+		if depth > 64 {
+			skipped[folder] = "folder nesting limit"
+			return
+		}
+		dir, closeDir, err := supportOpen(filepath.Join(root, folder), true)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				skipped[folder] = "folder was redirected or could not be opened"
 			}
-			rel, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				return nil
+			return
+		}
+		defer closeDir()
+		entries, err := dir.ReadDir(-1)
+		if err != nil {
+			skipped[folder] = "could not list the folder"
+			return
+		}
+		for _, entry := range entries {
+			rel := filepath.ToSlash(filepath.Join(folder, entry.Name()))
+			if supportPrivatePath(rel) {
+				skipped[rel] = "may hold a password, key or pairing code"
+				continue
 			}
-			rel = filepath.ToSlash(rel)
-			if d.IsDir() {
-				if supportPrivatePath(rel) {
-					skipped[rel] = "may hold a password, key or pairing code"
-					return fs.SkipDir
-				}
-				return nil
+			if entry.IsDir() {
+				walk(rel, depth+1)
+				continue
 			}
-			info, infoErr := d.Info()
-			if infoErr != nil || !info.Mode().IsRegular() {
-				return nil
+			if !entry.Type().IsRegular() {
+				continue
 			}
-			if skip, why := supportSkipFile(rel, info.Size()); skip {
+			if skip, why := supportSkipFile(rel); skip {
 				if why != "not a log or settings file" {
 					skipped[rel] = why
 				}
-				return nil
+				continue
 			}
-			keep = append(keep, rel)
-			return nil
-		})
+			file, closeFile, err := supportOpen(filepath.Join(root, rel), false)
+			if err != nil {
+				skipped[rel] = "file was linked or could not be opened"
+				continue
+			}
+			info, err := file.Stat()
+			closeFile()
+			if err != nil || !info.Mode().IsRegular() {
+				skipped[rel] = "not a regular file"
+				continue
+			}
+			keep = append(keep, supportSource{rel, info})
+		}
 	}
-	sort.Strings(keep)
+	for _, folder := range supportFolders {
+		walk(folder, 0)
+	}
+	sort.Slice(keep, func(i, j int) bool { return keep[i].name < keep[j].name })
 	if len(keep) > supportFileCount {
-		for _, rel := range keep[supportFileCount:] {
-			skipped[rel] = "more than 5000 files"
+		for _, src := range keep[supportFileCount:] {
+			skipped[src.name] = "more than 5000 files"
 		}
 		keep = keep[:supportFileCount]
 	}
 	return keep, skipped
 }
 
-// supportReadTail reads at most the last supportFileLimit bytes of a file.
-func supportReadTail(path string) ([]byte, bool, error) {
-	f, err := os.Open(path)
+// Read only from the validated handle. No path-based read or stat follows it.
+func supportReadTail(root string, source supportSource) ([]byte, bool, error) {
+	f, closeFile, err := supportOpen(filepath.Join(root, filepath.FromSlash(source.name)), false)
 	if err != nil {
-		return nil, false, err
+		return nil, false, errors.New("the file was redirected or could not be opened")
 	}
-	defer f.Close()
+	defer closeFile()
 	info, err := f.Stat()
-	if err != nil {
-		return nil, false, err
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(source.info, info) {
+		return nil, false, errors.New("the file changed since the bundle was started")
 	}
-	cut := false
-	if info.Size() > supportFileLimit {
-		if _, err := f.Seek(info.Size()-supportFileLimit, io.SeekStart); err != nil {
+	cut := info.Size() > supportFileLimit
+	if cut {
+		if _, err = f.Seek(info.Size()-supportFileLimit, io.SeekStart); err != nil {
 			return nil, false, err
 		}
-		cut = true
 	}
 	data, err := io.ReadAll(io.LimitReader(f, supportFileLimit))
 	if cut {
@@ -342,11 +368,12 @@ func supportBuild(target, root string, extra []supportEntry, now time.Time, prog
 		_, err = w.Write(data)
 		return err
 	}
-	total, cut, logs := 0, []string{}, map[string][]byte{}
-	for i, rel := range files {
+	included, total := 0, 0
+	cut, logs := []string{}, map[string][]byte{}
+	for i, source := range files {
+		rel := source.name
 		progress(supportProgress{Step: "Adding " + rel, Done: i, Total: len(files)})
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		data, wasCut, err := supportReadTail(path)
+		data, wasCut, err := supportReadTail(root, source)
 		if err != nil {
 			skipped[rel] = "could not be read: " + err.Error()
 			continue
@@ -360,13 +387,11 @@ func supportBuild(target, root string, extra []supportEntry, now time.Time, prog
 		}
 		clean := supportRedact(rel, data)
 		total += len(clean)
-		when := now
-		if info, statErr := os.Stat(path); statErr == nil {
-			when = info.ModTime()
-		}
+		when := source.info.ModTime()
 		if err := add("LocalAppData/"+rel, clean, when); err != nil {
 			return 0, err
 		}
+		included++
 		if strings.HasSuffix(strings.ToLower(rel), ".log") {
 			logs[rel] = clean
 		}
@@ -420,7 +445,7 @@ func supportBuild(target, root string, extra []supportEntry, now time.Time, prog
 	}
 	ok = true
 	progress(supportProgress{Step: "Done", Done: len(files), Total: len(files)})
-	return len(files), nil
+	return included, nil
 }
 
 // supportFileName is the bundle's name for this computer and time.

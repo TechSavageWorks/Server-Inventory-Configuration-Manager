@@ -234,7 +234,7 @@ func writeBrowserOwner(profile string) error {
 	}
 	executable, _ := os.Executable()
 	data, _ := json.Marshal(browserOwner{AppID: applicationID, PID: os.Getpid(), Executable: executable})
-	return os.WriteFile(filepath.Join(profile, "sicm-owner.json"), data, 0600)
+	return writeDesktopMetadata(filepath.Join(profile, "sicm-owner.json"), data)
 }
 func tcpListenerPID(port int) uint32 {
 	var size uint32
@@ -268,14 +268,13 @@ func profileFromApplicationURL(address string) (string, int, bool) {
 	if err != nil || port < 1 || port > 65535 {
 		return "", 0, false
 	}
-	token := u.Query().Get("token")
-	if len(token) != 48 {
-		return "", 0, false
+	profileID := u.Query().Get("profile")
+	if profileID == "" {
+		// Older releases used the token as their profile name. Read it only
+		// here so an upgrade can close a verified legacy window.
+		profileID = u.Query().Get("token")
 	}
-	if _, err := hex.DecodeString(token); err != nil {
-		return "", 0, false
-	}
-	profile := filepath.Join(browserRuntimeDir(), "Browser-"+token)
+	profile := filepath.Join(browserRuntimeDir(), "Browser-"+profileID)
 	return profile, port, ownedBrowserProfile(profile)
 }
 func previousBrowserProfile(parentPID int, target string) string {
