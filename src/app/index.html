@@ -34123,13 +34123,17 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var who=lm,review=lm.st&&lm.st.review;
     var body={agent:lm.agent,job:lm.job,computer:lm.computer,action:action,reviewed:review||'',writes:byId('lmWrites').value,isolated:byId('lmIsolated').checked,oldConfirmed:byId('lmOld').checked};
     if(action==='power'){body.power={bmc:byId('lmBmc').value.trim(),bmcUser:byId('lmBmcUser').value.trim(),bmcPassword:byId('lmBmcPass').value,bmcThumbprint:(byId('lmCert').checked&&lm.cert)?lm.cert.thumbprint:''};if(lm.noNetwork){body.power.noNetwork=true;}byId('lmBmcPass').value='';}
-    clearTimeout(lm.timer);lm.busy=true;lm.quiet=!!quiet;if(!quiet){lm.err='';lmDraw();}
+    clearTimeout(lm.timer);lm.busy=true;lm.quiet=!!quiet;if(!quiet){lm.err='';lm.stepErr='';lmDraw();}
     request('POST','/api/repl/livetarget-rollback',body,function(err,data){
       if(who!==lm||!byId('lmDialog').open){return;}
       var next=lm.next;lm.next='';
       // Rule 371: adapters that would not reconnect change nothing on the server, so the checks stand.
-      lm.busy=false;lm.quiet=false;lm.err=err||'';lm.st=(!err&&data&&data.state)||(action==='power'&&err&&data&&data.noNetwork?who.st:null);
+      lm.busy=false;lm.quiet=false;lm.asked=false;lm.err=err||'';lm.st=(!err&&data&&data.state)||(action==='power'&&err&&data&&data.noNetwork?who.st:null);
       if(lm.st){lm.at=new Date();}
+      // What a step answered stays until the next press, or until the check
+      // finds another state; the quiet check never wipes it.
+      if(action!=='state'&&err){lm.stepErr=err;lm.stepReview=review;}
+      else if(lm.st&&lm.stepErr&&lm.st.review!==lm.stepReview){lm.stepErr='';}
       if(!lm.st||review&&lm.st.review!==review){
         byId('lmOld').checked=false;byId('lmIsolated').checked=false;lmForgetController();
         // The answer about new data holds once the replacement was switched
@@ -34145,9 +34149,12 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(action!=='state'&&!err){lm.sent=action;rpRefresh();}
       lmDraw();
       if(next&&(next==='state'||lm.st&&lm.st.review===review)){lmCall(next);return;}
-      if(next){lm.noNetwork=false;lm.err='The server or its job changed while it was checked. Check the steps and press again.';lmDraw();}
+      if(next){lm.noNetwork=false;lmChanged();}
       lm.timer=setTimeout(function(){if(lm===who&&byId('lmDialog').open){lmCall('state',true);}},15000);
     });
+  }
+  function lmChanged(){
+    lm.stepErr='Nothing was sent: the server or its job changed while it was checked. Check the steps and press again.';lm.stepReview=lm.st&&lm.st.review;lmDraw();
   }
   function lmDraw(){
     var busy=lm.busy&&!lm.quiet;
@@ -34164,7 +34171,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
-    byId('lmIsolationBox').classList.toggle('hidden',moved);byId('lmIsolated').disabled=busy||moved;
+    byId('lmIsolationBox').classList.toggle('hidden',!st||moved);byId('lmIsolated').disabled=busy||moved;
     byId('lmWrites').disabled=busy;byId('lmOld').disabled=busy;
     byId('lmPower').classList.toggle('hidden',!off||!st.powerReady);
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
@@ -34173,21 +34180,26 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('lmPowerOffline').classList.toggle('hidden',!lm.offline||!off);byId('lmPowerOffline').disabled=!canAct||!off||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
-    byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy;
-    var issue=lm.err||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&st.error)||'';
+    byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy||!!lm.asked;
+    var issue=lm.err||lm.stepErr||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
-    stat.textContent=busy?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
+    stat.textContent=busy||lm.asked?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
   }
   function lmNewAgent(v){var a=String(v).replace(/^v/,'').split('.').map(Number),b=[3,5,84];for(var i=0;i<3;i++){if((a[i]||0)!==b[i]){return (a[i]||0)>b[i];}}return true;}
   byId('lmClose').addEventListener('click',function(){lmReset();actShow(byId('lmDialog'),false);});
-  byId('lmCheck').addEventListener('click',function(){lmCall('state');});
+  // Check now shows that it checks, and a step pressed meanwhile waits for it.
+  byId('lmCheck').addEventListener('click',function(){
+    lm.stepErr='';if(!lm.st){lmCall('state');return;}
+    if(!lm.busy){lmCall('state',true);}lm.asked=lm.busy;lmDraw();
+  });
   ['lmOld','lmIsolated','lmWrites'].forEach(function(id){byId(id).addEventListener('change',lmDraw);});
   byId('lmBmc').addEventListener('input',lmForgetController);
   function lmConfirm(id,action,title,detail,button){
     byId(id).addEventListener('click',function(){
       var who=lm,review=lm.st&&lm.st.review;
       cfmAsk({title:title,text:[detail,'Changes on the replacement will not be copied back.'],names:[lm.computer],button:button,force:true},function(){
-        if(who===lm&&lm.st&&review===lm.st.review&&!byId(id).disabled){lmCall(action);}
+        if(who!==lm){return;}
+        if(lm.st&&review===lm.st.review&&!byId(id).disabled){lmCall(action);}else{lmChanged();}
       });
     });
   }
@@ -34197,7 +34209,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('lmPowerOffline').addEventListener('click',function(){
     var who=lm,review=lm.st&&lm.st.review;
     cfmAsk({title:'Start the original server without its network?',text:['Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.','Keep the replacement isolated.'],names:[lm.computer],button:'Start without network',force:true},function(){
-      if(who===lm&&lm.st&&review===lm.st.review&&!byId('lmPowerOffline').disabled){lm.noNetwork=true;lmCall('power');}
+      if(who!==lm){return;}
+      if(lm.st&&review===lm.st.review&&!byId('lmPowerOffline').disabled){lm.noNetwork=true;lmCall('power');}else{lmChanged();}
     });
   });
   // Finish the move (rule 310): on the moved server, remove the way back

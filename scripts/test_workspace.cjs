@@ -13779,10 +13779,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
    agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
    summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
-  const calls=[],state={answering:true,version:'3.6.48',computer:'OLDSRV',moved:true,jobState:'cut-over',review:'moved'};let slow=0,hold=0;
+  const calls=[],state={answering:true,version:'3.6.48',computer:'OLDSRV',moved:true,jobState:'cut-over',review:'moved'};let slow=0,hold=0,refuse=1;
   await f.page.route('**/api/repl/livetarget-rollback',async r=>{
     const body=r.request().postDataJSON();calls.push(body.action);const answer=JSON.parse(JSON.stringify(state));
     if(hold&&body.action==='state'){slow++;await new Promise(done=>setTimeout(done,3000));}
+    if(body.action==='leave'&&refuse){refuse=0;await r.fulfill({status:400,json:{ok:false,error:'The boot entries could not be read.'}});return;}
     if(body.action==='leave'){Object.assign(state,{answering:false,moved:false,computer:'',powerReady:true,review:'offline'});}
     await r.fulfill({json:{ok:true,state:answer}});
   });
@@ -13790,6 +13791,22 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
   await p.locator('#lmWrites').selectOption('none');assert(await p.locator('#lmLeave').isEnabled());
+  // A refused step stays readable after the next check.
+  const checks=()=>calls.filter(c=>c==='state').length;let had=checks();
+  await p.locator('#lmLeave').click();await p.locator('#cfmDialogGo').click();
+  for(let i=0;i<40&&checks()===had;i++){await p.waitForTimeout(500);}
+  await p.waitForSelector('#lmLeave:enabled');assert.match(await p.locator('#lmStatus').textContent(),/boot entries could not be read/);
+  // The state changes between the press and its confirmation: say so.
+  await p.locator('#lmLeave').click();state.review='moved again';had=checks();
+  for(let i=0;i<40&&checks()===had;i++){await p.waitForTimeout(500);}
+  await p.waitForTimeout(500);await p.locator('#cfmDialogGo').click();
+  assert.match(await p.locator('#lmStatus').textContent(),/Nothing was sent/);assert.equal(calls.filter(c=>c==='leave').length,1);
+  // Check now says that it checks and leaves the steps usable.
+  assert(await p.locator('#lmIsolationBox').isHidden(),'isolation is asked at the step that needs it');
+  hold=1;slow=0;await p.locator('#lmWrites').selectOption('none');await p.locator('#lmCheck').click();
+  assert.match(await p.locator('#lmStatus').textContent(),/Checking the server/);assert(await p.locator('#lmLeave').isEnabled());assert(await p.locator('#lmCheck').isDisabled());
+  await p.waitForSelector('#lmCheck:enabled');hold=0;slow=0;
+  await p.locator('#lmWrites').selectOption('none');calls.splice(0,calls.length,...calls.filter(c=>c!=='leave'));
   hold=1;for(let i=0;i<40&&!slow;i++){await p.waitForTimeout(500);}
   assert.equal(slow,1,'the background check runs');assert(await p.locator('#lmLeave').isEnabled(),'the buttons stay usable during it');assert(!/Checking the server/.test(await p.locator('#lmStatus').textContent()));
   await p.locator('#lmLeave').click();await p.locator('#cfmDialogGo').click();
@@ -13799,7 +13816,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   hold=0;await p.waitForSelector('#lmCheck:enabled');await p.locator('#lmCheck').click();await p.waitForFunction(()=>/Nothing answers/.test(document.querySelector('#lmSteps').textContent));
   assert.equal(await p.locator('#lmWrites').inputValue(),'none');assert.equal(await p.locator('#lmIsolated').isChecked(),false,'isolation is confirmed again');
   assert(!/iDRAC|iLO/.test(await p.locator('#lmSteps').textContent()));
-  await p.locator('#lmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+  await p.locator('#lmClose').click();assert.deepEqual(f.errors.filter(e=>!/status of 400/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
