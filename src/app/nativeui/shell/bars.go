@@ -251,15 +251,25 @@ func (t *topBar) Paint(x *ui.Ctx, c ui.Canvas) {
 
 func (t *topBar) Event(*ui.Ctx, *ui.Event) bool { return false }
 
-// drawEmblem draws the app icon. TODO(native stage 1): draw the embedded
-// application icon bitmap once the canvas can draw images; until then a
-// stand-in in the icon's colors keeps the layout identical.
+// drawEmblem draws the app icon (assets/icons/server-inventory.svg, a 512
+// unit square) from its own shapes and colors.
 func drawEmblem(c ui.Canvas, r ui.Rect) {
-	c.FillRoundRect(r, 5, ui.Hex("#1d4ed8"))
-	for i := 0; i < 3; i++ {
-		c.FillRoundRect(ui.Rect{X: r.X + 5, Y: r.Y + 4.5 + float64(i)*4.5, W: 12, H: 3}, 1, ui.Hex("#e3ebfb"))
+	k := r.W / 512
+	box := func(x, y, w, h, rad float64, col string) {
+		c.FillRoundRect(ui.Rect{X: r.X + x*k, Y: r.Y + y*k, W: w * k, H: h * k}, rad*k, ui.Hex(col))
 	}
-	c.FillRoundRect(ui.Rect{X: r.Right() - 7, Y: r.Bottom() - 7, W: 7, H: 7}, 3.5, ui.Hex("#22c55e"))
+	disc := func(x, y, rad float64, col string) { box(x-rad, y-rad, 2*rad, 2*rad, rad, col) }
+	box(48, 48, 352, 384, 44, "#132F4C")
+	for i := 0.0; i < 3; i++ {
+		y := 72 + 116*i
+		box(72, y, 304, 96, 14, "#2563EB")
+		box(100, y+34, 132, 28, 14, "#FFFFFF")
+		disc(332, y+48, 14, "#FFFFFF")
+	}
+	disc(368, 376, 88, "#132F4C")
+	disc(368, 376, 72, "#13B8A6")
+	at := func(x, y float64) ui.Point { return ui.Point{X: r.X + x*k, Y: r.Y + y*k} }
+	c.StrokePath([][]ui.Point{{at(334, 376), at(357, 399), at(405, 349)}}, 22*k, ui.Hex("#FFFFFF"))
 }
 
 // ---- Left bar (#discoveryNav, #migrationNav: .tool-nav.sd-rail) ----
