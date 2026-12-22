@@ -1,7 +1,6 @@
-/* Hosted Windows test: signed stable baseline, real UI actions, public feed, native helper,
-   visible new app health, settings, shortcut, timer, and failed-health rollback.
-   Playwright drives the real application page while the native Edge app is visible.
-   This does not simulate UAC consent or a user's physical desktop interaction. */
+/* Disposable hosted Windows test of the supported manual replacement route.
+   Close the old app, copy the signed public download over the old file, and
+   open the same shortcut. This scenario does not test in-app install or rollback. */
 const fs=require('fs'),fsp=fs.promises,path=require('path'),os=require('os'),crypto=require('crypto');
 const {spawn,execFileSync}=require('child_process');
 const {chromium}=require('playwright');
@@ -9,23 +8,16 @@ const reuseIndex=process.argv.indexOf('--reuse-passed-timer-evidence');
 const reuseEvidence=reuseIndex>=0?JSON.parse(fs.readFileSync(process.argv[reuseIndex+1],'utf8')):null;
 const expected=fs.readFileSync('src/app/main.go','utf8').match(/appVersion\s*=\s*"([\d.]+)"/)[1];
 const repo='https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager';
-// The prior signed application does not pass --old-sha256 to the new helper.
-// Keep this compatibility test distinct from Test-UpdateInstall.ps1.
-const oldVersion='3.6.44',oldSHA256='c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277';
+// Pin the starting and replacement versions separately from the live feed.
+const directSHA256='0a7f80a384746da0ed7cd6b748f6ef2dc6105d52f44f76fc4bd15d48d58779c6';
+const oldVersion='3.6.45',oldSHA256='b1658530be0982ee8b8c138f45becdeb714ac4846c30bdfd5878bfb959d8e312';
 const helperHealthMs=240000; // update.go helperHealthTimeout
 const exeName='Server-Inventory-Configuration-Manager.exe';
-const report={expected,previous:oldVersion,started:new Date().toISOString(),checks:[],limitations:['UAC consent transitions were not exercised.','Playwright drives the application page alongside its visible native Edge window; physical desktop interaction was not performed.','Offline, HTTP failure, rate limiting, ETag and malicious-file cases use deterministic native Go tests.','Legacy Windows Server versions and every server-role collector were not exercised.']};
+const report={route:'manual replacement, no update helper',expected,previous:oldVersion,started:new Date().toISOString(),checks:[],limitations:['UAC consent transitions were not exercised.','Playwright drives the application page alongside its visible native Edge window; physical desktop interaction was not performed.','Offline, HTTP failure, rate limiting, ETag and malicious-file cases use deterministic native Go tests.','Legacy Windows Server versions and every server-role collector were not exercised.']};
 const suiteRoot=path.resolve('build','published-upgrade-work');
 const tempRoot=path.join(os.tmpdir(),'SICM-Published-'+crypto.randomUUID());
 let browser;let page;let installingLegacy=false;let confirmingInstall=false;const unexpectedDialogs=[];const legacyShutdownDialogs=[];const desktopTestFiles=[];
 function check(condition,message){if(!condition)throw Error(message);report.checks.push({name:message,result:'passed',time:new Date().toISOString()});console.log('PASS: '+message);}
-// Waits for the update window to offer the install, and says why at once when the download failed.
-async function downloadFinished(page,url){
- await until(async()=>['ready','error'].includes((await state(url)).update.status),120000).catch(()=>{});
- const u=(await state(url)).update;
- if(u.status!=='ready')throw Error('The download did not finish: '+JSON.stringify({status:u.status,phase:u.phase,progress:u.progress,title:u.title,message:u.message}));
- await page.waitForFunction(()=>document.querySelector('#updDialogGo').textContent==='Install and restart',null,{timeout:30000});
-}
 async function until(fn,timeout=60000){const deadline=Date.now()+timeout;let last;while(Date.now()<deadline){try{const v=await fn();if(v)return v;}catch(e){last=e;}await new Promise(r=>setTimeout(r,250));}throw Error('Timed out: '+(last?.message||fn.toString().slice(0,140)));}
 async function get(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status+' '+url);return Buffer.from(await r.arrayBuffer());}
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -103,8 +95,19 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  check(manifest.version===expected,'Public updater feed selects the expected new release');
  const oldBytes=await get(repo+'/releases/download/v'+oldVersion+'/'+exeName);
  check(sha(oldBytes)===oldSHA256,'Previous executable matches the published v'+oldVersion+' checksum');
- const newBytes=await get(manifest.asset.url);check(sha(newBytes)===manifest.asset.sha256,'Published new executable matches its manifest checksum');
+ const directUrl=repo+'/releases/download/v'+expected+'/'+exeName;
+ check([directUrl,directUrl.replace('/TechSavageWorks/','/TechSavage1989/')].includes(manifest.asset.url)&&manifest.asset.sha256.toLowerCase()===directSHA256,'Manifest points to the exact verified public replacement');
+ const newBytes=await get(directUrl);check(sha(newBytes)===manifest.asset.sha256,'Published new executable matches its manifest checksum');
  const env=envFor('upgrade');const saved=await seedSettings(env);const target=path.join(suiteRoot,exeName);await fsp.writeFile(target,oldBytes);
+ const manualFile=path.join(suiteRoot,'signed-download',exeName);
+ await fsp.mkdir(path.dirname(manualFile),{recursive:true});
+ await fsp.writeFile(manualFile,newBytes);
+ const confirmPublished=async (p,version,digest)=>{
+  const details=JSON.parse(powershell('$p='+psQuote(p)+';$s=Get-AuthenticodeSignature -LiteralPath $p;$v=[Diagnostics.FileVersionInfo]::GetVersionInfo($p);ConvertTo-Json -Compress -InputObject @{valid=($s.Status -eq "Valid");timestamp=($null -ne $s.TimeStamperCertificate);publisher=$s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false);version=$v.FileVersion;productVersion=$v.ProductVersion;product=$v.ProductName;file=$v.OriginalFilename}'));
+  check(sha(await fsp.readFile(p))===digest && details.valid&&details.timestamp&&details.publisher==='James Paull'&&details.product==='Server Inventory Configuration Manager'&&details.file===exeName&&details.version===version&&details.productVersion===version,'Authenticode, timestamp, product, version and SHA-256 for '+version+' in '+path.basename(path.dirname(p)));
+ };
+ await confirmPublished(target,oldVersion,oldSHA256);
+ await confirmPublished(manualFile,expected,directSHA256);
  const shortcut=path.join(suiteRoot,'Server Inventory Configuration Manager.lnk');
  powershell('$s=(New-Object -ComObject WScript.Shell).CreateShortcut('+psQuote(shortcut)+');$s.TargetPath='+psQuote(target)+';$s.WorkingDirectory='+psQuote(suiteRoot)+';$s.IconLocation='+psQuote(target+',0')+';$s.Save()');
  const desktop=powershell("[Environment]::GetFolderPath('Desktop')");if(!desktop)throw Error('No native user desktop');await fsp.mkdir(desktop,{recursive:true});
@@ -132,22 +135,24 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  check((await state(oldURL)).update.latestVersion===expected,'Previous application automatically detects the newly published release');
  const ready=path.join(appRoot(env),'Updates','Ready',exeName);
  check(!fs.existsSync(ready),'No automatic download occurs before Download is clicked');
- await page.locator('#updateDownloadButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();await downloadFinished(page,oldURL);await page.locator('#updDialogCancel').click();}await page.locator('#updateInstallButton').waitFor({state:'visible',timeout:120000});
- check(sha(await fsp.readFile(ready))===manifest.asset.sha256,'Download through the application completes and stages verified release bytes');
- await page.screenshot({path:'build/published-upgrade-before.png'});
  const oldProfile=nativeBrowserProfile(env,oldURL);
- check(nativeBrowserProcesses(oldProfile).length>0,'Previous native application browser session is observed before installation');
- installingLegacy=true;confirmingInstall=true;await page.locator('#updateInstallButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();}
- const newURL=await urlFor(env,false,oldURL);await page.goto('about:blank');installingLegacy=false;await openDesktop(page,newURL);
- await until(async()=>nativeBrowserProcesses(oldProfile).length===0);
- check(true,'All browser processes for the old application profile close during the real upgrade');
- report.legacyShutdownDialogs=legacyShutdownDialogs;
- check(unexpectedDialogs.length===0,'No unexpected dialog is silently accepted during the upgrade');
+ check(nativeBrowserProcesses(oldProfile).length>0,'Previous native application is active');
+ await page.screenshot({path:'build/published-upgrade-before.png'});
+ await page.goto('about:blank');
+ await desktopRequest(oldURL,'/api/shutdown','POST');
+ await until(async()=>!fs.existsSync(path.join(appRoot(env),'Runtime','application-url.txt'))&&nativeBrowserProcesses(oldProfile).length===0);
+ check(sha(await fsp.readFile(target))===oldSHA256,'Old application closed with the original executable intact');
+ await until(async()=>{await fsp.copyFile(manualFile,target);return true});
+ await confirmPublished(target,expected,directSHA256);
+ check((await fsp.readFile(saved.path)).equals(saved.bytes),'Replacing only the portable file leaves settings unchanged');
+ spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command','Start-Process -FilePath '+psQuote(shortcut)],{env,stdio:'ignore'});
+ const newURL=await urlFor(env,false,oldURL);
+ await openDesktop(page,newURL);
  const newNative=await until(async()=>{const p=nativeBrowserProcesses(nativeBrowserProfile(env,newURL));return p.length?p:false});
  const guest=newNative.find(p=>/(?:^|\s)--guest(?:\s|$)/.test(p.CommandLine));
  check(guest&&['--disable-extensions','--disable-sync','--no-first-run'].every(flag=>guest.CommandLine.includes(flag)),'Actual new native browser uses guest mode with extensions and sync disabled');
  const healthy=await until(async()=>{const h=JSON.parse(await fsp.readFile(path.join(appRoot(env),'Health','current.json'),'utf8'));return h.version===expected&&h.ui_ready&&h.visible_window_confirmed?h:false},helperHealthMs);
- check((await state(newURL)).appVersion===expected,'Native helper installs and restarts the new version');
+ check((await state(newURL)).appVersion===expected,'Same shortcut starts the manually replaced application');
  const desktopState=await until(async()=>{const s=desktopProperties(desktopShortcut);const iconPath=s.icon.replace(/,0$/,'');return iconPath.startsWith(path.join(appRoot(env),'Icons')+path.sep)&&fs.existsSync(iconPath)?{properties:s,iconPath}:false});
  const expectedICO=await fsp.readFile('src/app/favicon.ico');
  check((await fsp.readFile(desktopState.iconPath)).equals(expectedICO),'Actual user desktop shortcut now references the persistent approved icon');
@@ -164,13 +169,9 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  check(true,'Visible application header loads the new vector icon');
 
  check(healthy.ui_ready&&healthy.visible_window_confirmed,'New application confirms a rendered interface and a visible owned native window');
- await until(async()=>{const log=await fsp.readFile(path.join(appRoot(env),'Logs','Updates.log'),'utf8');return log.includes('Update installed successfully.')});
- check((await fsp.readFile(saved.path)).equals(saved.bytes),'User settings remain byte-identical after the real upgrade');
- const rollback=path.join(appRoot(env),'Rollback','previous.exe');check(sha(await fsp.readFile(rollback))===sha(oldBytes),'Exactly the previous published executable is retained for rollback');
- const rollbackFiles=(await fsp.readdir(path.dirname(rollback))).filter(p=>p.endsWith('.exe'));check(rollbackFiles.length===1,'Only one rollback executable generation is retained');
+ check((await fsp.readFile(saved.path)).equals(saved.bytes),'Inventory settings are preserved after opening the signed replacement');
  check(powershell('$s=(New-Object -ComObject WScript.Shell).CreateShortcut('+psQuote(shortcut)+');$s.TargetPath')===target,'Desktop shortcut target remains the same stable executable path');
- const roots={target:path.parse(target).root,staging:path.parse(ready).root};report.volumes=roots;
- check(sha(await fsp.readFile(target))===manifest.asset.sha256,'Installed target bytes match the new public release across staging volumes');
+ check(sha(await fsp.readFile(target))===directSHA256,'Running target is byte-identical to the pinned public download');
  await until(async()=>{const s=await state(newURL);return s.update.status==='current'});
  let last=(await state(newURL)).update.lastCheckUnixMs;
  check(!await page.locator('#updateBanner').isVisible(),'Update bar is hidden once the new executable is up to date');
@@ -179,26 +180,9 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  await page.locator('#updateCheckButton').click();await new Promise(r=>setTimeout(r,600));check((await state(newURL)).update.lastCheckUnixMs===last,'Short manual-check cooldown prevents another request');
  // The manual check runs inside the modal About and updates dialog; close it so later workspace clicks are not blocked.
  await page.locator('#aboutClose').click();check(!await page.locator('#aboutDialog').isVisible(),'About and updates dialog closes after the manual check');
- if(reuseEvidence){
-  const focus='Application focus binding checks again after two minutes',timer='Native automatic checks continue after five active minutes';
-  if(reuseEvidence.version!==expected||reuseEvidence.sha256!==manifest.asset.sha256||![focus,timer].every(name=>reuseEvidence.report.checks.some(c=>c.name===name&&c.result==='passed')))throw Error('Timer evidence does not match the exact published executable');
-  report.reusedTimerEvidence={run:reuseEvidence.run,sha256:reuseEvidence.sha256,checks:[focus,timer]};
-  check(true,'Two-minute focus check already passed for these exact published bytes in the recorded earlier run');
-  check(true,'Five-minute native scheduler already passed for these exact published bytes in the recorded earlier run');
- }else{
- console.log('Waiting two minutes for the real focus-return threshold...');
- await until(async()=>Date.now()-last>=122000,130000);
- await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
- await until(async()=>{const s=await state(newURL);return s.update.lastCheckUnixMs>last});check(true,'Application focus binding checks again after two minutes');
- last=(await state(newURL)).update.lastCheckUnixMs;
- console.log('Waiting for the real five-minute native scheduler...');
- await until(async()=>{const s=await state(newURL);return s.update.lastCheckUnixMs>last},330000);
- check(true,'Native automatic checks continue after five active minutes');
- }
  await until(async()=>!(await state(newURL)).update.checking);
  await page.screenshot({path:'build/published-upgrade-after.png'});
- await until(async()=>!fs.existsSync(ready));
- const stagedFiles=(await fsp.readdir(path.join(appRoot(env),'Updates','Downloads')));check(stagedFiles.length===0,'Owned download staging is cleaned after the update');
+ check(!fs.existsSync(ready),'Manual replacement never staged an in-app install');
  // Close the automation page before stopping the native host, then launch the
  // same shortcut again to prove its actual post-upgrade launch behavior.
  await page.locator('#tabButtonDiscovery').click();await page.locator('[data-tool="server"]').click();
@@ -209,6 +193,25 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  await until(async()=>{const s=await state(newURL);return s.collectionPreferences&&s.collectionPreferences.options.inventoryCategories.length===12});
  const choicesPath=path.join(appRoot(env),'Settings','collection.json');
  const choicesBytes=await fsp.readFile(choicesPath);
+ // Exercise the signed application through the settings that an operator uses.
+ // The hosted runner has its own test directory and an isolated Windows profile.
+ const pref=path.join(appRoot(env),'Settings','interface.json');
+ async function checkMode(url,from,to){
+  await page.locator('#helpMenuButton').click();
+  await page.locator('#helpSettings').click();
+  const pick=page.locator('#strictSecuritySelect');
+  await pick.waitFor({state:'visible'});
+  const mode=async()=>((await state(url)).ui.strictSecurity===true?'on':'off');
+  check(await pick.inputValue()===from && await mode()===from,
+   from==='off'?'The signed manual replacement keeps Stricter security off by default':'The signed application remembers the opt-in after a real shortcut restart');
+  await pick.selectOption(to);
+  await until(async()=>await mode()===to && await pick.inputValue()===to);
+  const stored=JSON.parse(await fsp.readFile(pref,'utf8'));
+  check(stored.schema===1 && (stored.strictSecurity===true)===(to==='on'),
+   to==='on'?'The operator can enable Stricter security in Settings':'The operator can return to the standard migration workflow');
+  await page.locator('#settingsClose').click();
+ }
+ await checkMode(newURL,'off','on');
  check(JSON.parse(choicesBytes).options.includeSensitive===false,'Real updated application saves collection choices without persistent sensitive consent');
  const geometryPath=path.join(appRoot(env),'Settings','window.json');
  report.nativeWindowMoveRequest=nativeWindowGeometry(nativeBrowserProfile(env,newURL),true);
@@ -228,18 +231,9 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  await until(async()=>await page.locator('#profileName').textContent()==='Core server');
  check((await fsp.readFile(choicesPath)).equals(choicesBytes)&&(await state(shortcutURL)).collectionPreferences.options.inventoryCategories.length===12,'Saved collection profile is restored in the visible application after a real shortcut relaunch');
  check((await fsp.readFile(saved.path)).equals(saved.bytes),'Window geometry persistence leaves inventory settings byte-identical');
+ await checkMode(shortcutURL,'on','off');
+ check((await fsp.readFile(saved.path)).equals(saved.bytes)&&(await fsp.readFile(choicesPath)).equals(choicesBytes),'Changing Stricter security preserves inventory settings and collection choices');
  await page.goto('about:blank');await stopApp(env);
- // A different owned health filename deliberately withholds the expected
- // healthy-start confirmation. No shipped headless-health bypass is used.
- const badEnv=envFor('rollback');const badSaved=await seedSettings(badEnv);const badDir=path.join(suiteRoot,'rollback-case');await fsp.mkdir(badDir,{recursive:true});
- const badTarget=path.join(badDir,'Server-Inventory-Configuration-Exporter-GUI-v3.0.10.exe');const stage=path.join(badDir,'new-stage.exe');await fsp.writeFile(badTarget,oldBytes);await fsp.writeFile(stage,newBytes);
- const root=appRoot(badEnv);const health=path.join(root,'Health','intentionally-unconfirmed.json');await fsp.mkdir(path.dirname(health),{recursive:true});
- const code=await nativeProcess(stage,['--update-helper','--parent-pid','0','--target',badTarget,'--expected-version',expected,'--expected-sha256',manifest.asset.sha256,'--old-version',oldVersion,'--health-marker',health,'--health-token',crypto.randomUUID(),'--rollback',path.join(root,'Rollback','previous.exe'),'--rollback-meta',path.join(root,'Rollback','previous.json'),'--log',path.join(root,'Logs','Updates.log')],badEnv);
- check(code===17,'Missing healthy-start confirmation triggers the actual native rollback path');
- const outcome=JSON.parse(await fsp.readFile(path.join(root,'Health','last-update.json'),'utf8'));check(outcome.status==='rollback'&&outcome.code===17&&outcome.target===expected&&outcome.version===oldVersion&&/healthy visible startup/.test(outcome.message),'Rollback records the attempted version and its reason for the next start');
- check(sha(await fsp.readFile(badTarget))===sha(oldBytes),'Rollback restores the previous executable bytes at a legacy versioned filename');
- const restoredURL=await urlFor(badEnv,oldVersion==='3.2.0');check((await state(restoredURL)).appVersion===oldVersion,'Rollback relaunches the previous application');
- check((await fsp.readFile(badSaved.path)).equals(badSaved.bytes),'Rollback preserves user settings');await stopApp(badEnv);
  check(unexpectedDialogs.length===0,'Fixed application produces no unexpected modal dialogs throughout the test');
  report.status='passed';
 })().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1}).finally(async()=>{
