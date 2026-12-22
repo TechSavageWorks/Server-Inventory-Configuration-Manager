@@ -60,6 +60,8 @@ type List struct {
 	scrollX float64
 	// measureW is the width the last Measure offered.
 	measureW float64
+	// emptyLeast is the wrapped empty line's height, 0 with rows.
+	emptyLeast float64
 	// eatUp drops the release after a column edge's double-click.
 	eatUp    bool
 	hdrag    bool
@@ -198,13 +200,16 @@ func (l *List) column(key string) *ListColumn {
 }
 
 func (l *List) Measure(x *Ctx, avail Size) Size {
-	l.measureW = avail.W
+	l.measureW, l.emptyLeast = avail.W, 0
 	n := len(l.Order())
 	h := ListHeadH + l.RowH*float64(n)
 	if n == 0 && l.Empty != "" {
 		// A list that sizes to its rows keeps room for its empty line, so
 		// "Nothing sent yet." shows instead of a bare header.
 		h = ListHeadH + l.emptyH(x, avail.W)
+		if l.EmptyTitle == "" {
+			l.emptyLeast = h - ListHeadH
+		}
 	}
 	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW() > avail.W {
 		// Room for the sideways bar under the last row or the empty line.
@@ -420,8 +425,13 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		if l.EmptyTitle != "" {
 			l.paintEmptyState(x, c, body)
 		} else {
-			f := Font{Family: "Segoe UI", Size: 12.5, Weight: WeightNormal}
-			TextCentered(c, f, t.Ink2, body.X+12, Rect{body.X, body.Y, body.W, l.RowH}, l.Empty)
+			// The first line sits where a row's text does; a narrow list
+			// wraps the rest, since sideways scrolling moves only columns.
+			y := body.Y
+			for _, s := range l.emptyWrap(x, body.W) {
+				TextCentered(c, listEmptyFont, t.Ink2, body.X+12, Rect{body.X, y, body.W, l.RowH}, s)
+				y += listEmptyLineH
+			}
 		}
 	}
 	c.PopClip()
@@ -855,9 +865,27 @@ func (l *List) emptyLines(x *Ctx, w float64) (title, text []string) {
 	return wrapText(x, tf, l.EmptyTitle, in), wrapText(x, bf, l.Empty, in)
 }
 
+var listEmptyFont = Font{Family: "Segoe UI", Size: 12.5, Weight: WeightNormal}
+
+const listEmptyLineH = 18
+
+// emptyWrap is the plain empty line in w, at least one line.
+func (l *List) emptyWrap(x *Ctx, w float64) []string {
+	if math.IsInf(w, 1) {
+		return []string{l.Empty}
+	}
+	if s := wrapText(x, listEmptyFont, l.Empty, math.Max(60, w-24)); len(s) > 0 {
+		return s
+	}
+	return []string{l.Empty}
+}
+
 func (l *List) emptyH(x *Ctx, w float64) float64 {
-	if l.EmptyTitle == "" || x == nil {
+	if x == nil {
 		return l.RowH
+	}
+	if l.EmptyTitle == "" {
+		return l.RowH + float64(len(l.emptyWrap(x, w))-1)*listEmptyLineH
 	}
 	tf, bf := l.emptyFonts(x)
 	tl, bl := l.emptyLines(x, w)
@@ -902,7 +930,7 @@ func (l *List) ShrinkFloor(least bool) float64 {
 	if n < 1 {
 		n = 1
 	}
-	h := ListHeadH + float64(n)*l.RowH
+	h := ListHeadH + math.Max(float64(n)*l.RowH, l.emptyLeast)
 	if l.contentW() > l.measureW {
 		// The sideways bar sits under the rows, never over the last one.
 		// The width being laid out counts, not the one drawn before it.

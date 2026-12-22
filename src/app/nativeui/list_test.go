@@ -134,3 +134,18 @@ func TestListScrollsSideways(t *testing.T) {
 		t.Fatal("fits", l.hmax(), l.scrollX)
 	}
 }
+
+// A narrow list wraps its empty line, and a short column keeps all of it.
+func TestListEmptyLineWraps(t *testing.T) {
+	l := NewList([]*ListColumn{{Key: "a", Title: "A", Width: 900}}, func() []string { return nil })
+	l.Empty = "No migration history is recorded yet. Start a replication job, migration plan, or file share move to track sync times and errors."
+	u, _ := newTestUI(l)
+	x := &u.Ctx
+	wide, narrow := l.Measure(x, Size{W: 1400, H: 600}).H, l.Measure(x, Size{W: 420, H: 600}).H
+	if wide != ListHeadH+l.RowH || narrow <= wide+listEmptyLineH {
+		t.Fatalf("wide %v narrow %v", wide, narrow)
+	}
+	if f := l.ShrinkFloor(true); f < narrow {
+		t.Fatalf("a short column keeps %v of %v", f, narrow)
+	}
+}

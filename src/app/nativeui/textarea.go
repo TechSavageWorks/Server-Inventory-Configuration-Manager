@@ -460,7 +460,9 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	c.PushClip(Rect{in.X - 2, r.Y + 1, in.W + 4, r.H - 2})
 	ox := in.X - a.hoff
 	if len(a.runes) == 0 && a.Placeholder != "" {
-		c.Text(f, t.Faint, in.X, in.Y, a.Placeholder)
+		for i, s := range strings.Split(a.Placeholder, "\n") {
+			c.Text(f, t.Faint, in.X, in.Y+float64(i)*a.lineH(x), s)
+		}
 	}
 	lo, hi := a.sel()
 	first := int(a.offset / lh)
