@@ -556,3 +556,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [374](rules/371-380.md#rule-374) | An update is tested by downloading it with the version being released |
 | [375](rules/371-380.md#rule-375) | One press of Update agent ends in an updated agent, also while a job copies continuously |
 | [376](rules/371-380.md#rule-376) | Ask the service itself before saying that its update failed |
+| [377](rules/371-380.md#rule-377) | A password the cutover needs is asked for early, and in the Cut over window |

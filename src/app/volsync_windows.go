@@ -1502,6 +1502,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Source   string          `json:"source"`
 		User     string          `json:"user"`
 		Password string          `json:"password"`
+		Remember bool            `json:"remember"` // the tick turns Remember sign-ins on
 		Letter   string          `json:"letter"`
 		Letters  []string        `json:"letters"`
 		Dest     string          `json:"dest"`
@@ -1893,10 +1894,18 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		closer()
 		a.volsync.mu.Lock()
+		remembered := true
 		if live := a.vsLoadLocked(); live != nil && strings.EqualFold(strings.TrimSpace(live.User), user) && ffSameServer(live.Source, host) {
+			if input.Remember {
+				remembered = a.vcRememberStore().SetEnabled(true) == nil
+			}
 			a.vsKeepPasswordLocked(input.Password)
 		}
 		a.volsync.mu.Unlock()
+		if !remembered {
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "note": "It could not be remembered on this computer, so it is kept only while the application is open."})
+			return
+		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "sync", "final":
 		check, err := a.vsCheckCopyJob(request.Context())

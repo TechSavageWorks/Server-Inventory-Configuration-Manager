@@ -418,6 +418,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 #alMailSetup .al-footer{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end;border-top:1px solid var(--border);padding:12px 20px}
 #alMailSetup .al-footer [data-left]{margin-right:auto}
 #alMailSetup .al-why{margin:0;overflow-wrap:anywhere}
+#rpCutPass .migrate-row, #rpLivePass { align-items: flex-end; }
 #alMailSetup .vm-check{margin:0;overflow-wrap:anywhere}
 @media(max-width:560px){#alMailSetup .al-form{grid-template-columns:minmax(0,1fr)}#alMailSetup .about-body,#alMailSetup .al-footer,#alMailSetup .al-steps{padding:10px 12px;gap:8px}}
 .bh-perm-list{display:flex;flex-direction:column;gap:var(--s2,8px);margin:var(--s1,4px) 0}.bh-perm-row{border:1px solid #dbe3ed;border-radius:8px;padding:var(--s2,8px) var(--s3,10px);background:#fbfcfe;display:flex;flex-direction:column;gap:var(--s1,4px)}.bh-perm-meta{font-size:max(10.5px,calc(12.5*var(--fz)));color:#334156}
@@ -10191,7 +10192,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               <span class="vm-note" id="rpReconnectHint">Check the original folder and reuse the files already copied. The job stays paused.</span>
             </div>
             <div class="restore-alert danger hidden" id="rpDetailsError" role="status"></div>
-            <div class="hidden" id="rpHoldBox" aria-live="polite"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><div class="rp-live-steps" id="rpLiveSteps"></div></div>
+            <div class="hidden" id="rpHoldBox" aria-live="polite"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="hidden" id="rpLivePassKeep"><label class="vm-check"><input type="checkbox" id="rpLivePassRemember"><span data-rp-remember>Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><div class="rp-live-steps" id="rpLiveSteps"></div></div>
             <div class="hidden" id="rpAlsoBox"><div class="rp-subhead">Other targets</div><div class="vm-table-wrap"><table class="vm-table" id="rpAlsoTable"><thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Recovery point</th><th scope="col">Sent last round</th><th scope="col">Passes on to</th></tr></thead><tbody id="rpAlsoRows"></tbody></table></div></div>
             <div class="hidden" id="rpJobOverviewHome"><div class="iv-job-overview" id="rpJobOverviewCards">
               <div class="iv-card" id="rpJobSummaryCard">
@@ -10371,6 +10372,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             <div class="fv-why" id="rpCutWhy"></div>
             <p class="migrate-help hidden" id="rpCutIsolation"></p>
             <div class="migrate-inline-status" id="rpCutStatus" role="status" aria-live="polite"></div>
+            <div class="hidden" id="rpCutPass"><div class="migrate-row"><label class="vm-field"><span id="rpCutPassLabel">Password</span><input type="password" id="rpCutPassword" autocomplete="off"></label><button class="secondary-button" id="rpCutPassGo" type="button">Use it and cut over</button></div><label class="vm-check"><input type="checkbox" id="rpCutPassRemember"><span data-rp-remember>Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label></div>
             <div class="about-actions"><button class="primary-button" id="rpCutover" type="button">Cut over now</button><button class="secondary-button" id="rpSchedule" type="button">Schedule cutover</button><button class="secondary-button" id="rpFinishByHand" type="button" title="Use this when you shut the source down and started the new VM yourself: the job stops replicating and shows cut over. Nothing on the server changes.">Finish cutover by hand</button><button class="secondary-button" id="rpCutCancel" type="button">Cancel</button></div>
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="rdyExForm" aria-labelledby="rdyExTitle">
@@ -28739,7 +28741,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       resume=!!(done&&lvPl&&!(lvMine&&(lvCv.done||lvCv.running))),cutDone=done&&!resume;
     byId('rpCutover').disabled=rpBusy||!j||cutDone||busy||!canCut||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
     byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?'Continue the cutover…':(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
-    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
+    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!spec.cutoverAt&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!spec.cutoverAt&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
     byId('rpcoChangeOpen').disabled=byId('rpEdit').disabled||!rpEditing||!rpcoSame(rpEditing);
     var postCutover=cutDone&&!(lvMine&&lvCv.running);
@@ -29700,6 +29702,39 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rdyExSave').disabled=true;vmSetStatus('rdyExStatus','Saving.',false);
     rdyPost({agent:x.agent,id:x.id,action:'except',check:x.check,owner:owner,reason:reason,days:Number(byId('rdyExDays').value)||1},function(err){byId('rdyExSave').disabled=false;if(err){vmSetStatus('rdyExStatus',err,true);return;}rdyExHide();});
   });
+  // The final copy needs the drive copies' password after a restart (rule
+  // 377): it is asked for in the Cut over window, where the message is, and
+  // typing it carries the cutover on that was already confirmed.
+  var rpCutPassFor=null;
+  // The drive copies' password is kept where they run: here, or on the job's
+  // own Target Service, and the tick names that computer.
+  function rpRememberLabels(){
+    var tid=rpLiveTargetId(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),t=tid&&j?rpTargetForJob(rpDetail.agent,j):null;
+    var text=t?'Remember it on '+(t.name||t.address)+', encrypted by Windows there, so a restart never asks again':'Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help > Settings)';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-remember]'),function(n){n.textContent=text;});
+  }
+  function rpCutPassHide(){rpCutPassFor=null;byId('rpCutPassword').value='';byId('rpCutPassRemember').checked=false;byId('rpCutPass').classList.add('hidden');}
+  function rpCutAskPassword(user,agent,id,extra){
+    rpCutPassFor={agent:agent,id:id,extra:extra||{}};rpRememberLabels();
+    byId('rpCutPassLabel').textContent='Password of '+user;byId('rpCutPassword').value='';byId('rpCutPassGo').disabled=false;byId('rpCutPass').classList.remove('hidden');
+    vmSetStatus('rpCutStatus','Nothing was stopped. The final drive copy needs the password of '+user+': the application restarted and keeps it only while it is open. Type it to carry on with the cutover.',true);
+    byId('rpCutPass').scrollIntoView({block:'nearest'});byId('rpCutPassword').focus();
+  }
+  function rpCutUsePassword(){
+    var f=rpCutPassFor,pw=byId('rpCutPassword').value;if(!f||byId('rpCutPassGo').disabled){return;}
+    if(!pw){vmSetStatus('rpCutStatus','Type the password first.',true);byId('rpCutPassword').focus();return;}
+    byId('rpCutPassGo').disabled=true;vmSetStatus('rpCutStatus','Checking the password\u2026',false);
+    request('POST',vsUrl(rpLiveTargetId(),''),{action:'password',password:pw,remember:byId('rpCutPassRemember').checked},function(err,data){
+      byId('rpCutPassGo').disabled=false;
+      if(rpCutPassFor!==f){return;}
+      if(err){byId('rpCutPassword').value='';vmSetStatus('rpCutStatus',err,true,data);byId('rpCutPassword').focus();return;}
+      rpCutPassHide();vsLoad();
+      if(!byId('rpCutForm').open||!rpDetail||rpDetail.agent!==f.agent||rpDetail.id!==f.id){return;}
+      vmSetStatus('rpCutStatus','The password works. Cutting over\u2026',false);rpJobAction('cutover',f.extra);
+    });
+  }
+  byId('rpCutPassGo').addEventListener('click',rpCutUsePassword);
+  byId('rpCutPassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpCutUsePassword();}});
   function rpJobAction(action,extra){
     if(!rpDetail){return;}
     if(action==='log'){openRpLogDrawer();return;}
@@ -29711,11 +29746,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       // A refused cutover brings the readiness read just now (rule 292):
       // show it, so the next Cut over confirms what is current.
       if(err&&data&&data.readiness&&rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[body.agent+'/'+body.id]=data.readiness;renderRpDetails();}
-      if(inCut){vmSetStatus('rpCutStatus',err?byId('rpDetailsStatus').textContent:'',!!err);}
+      if(inCut){vmSetStatus('rpCutStatus',err||'',!!err,data);}
       // Rule 367: a refused isolated cutover reads the client access
       // version again, so the next Cut over sends the current one.
       if(err&&action==='cutover'&&body.isolation){rpRefresh();}
-      if(err&&action==='cutover'&&/Type the password of/.test(String(err))){var plPw=rpLivePlan();if(plPw&&plPw.user){rpLivePassFor='cutover';actShow(byId('rpCutForm'),false);byId('rpLivePass').classList.remove('hidden');byId('rpLivePassLabel').textContent='Password of '+plPw.user;byId('rpLiveStatus').textContent='Nothing was stopped. The final drive copy needs the password of '+plPw.user+', which the app keeps only while it is open. Type it here, then choose Cut over again.';byId('rpLivePass').scrollIntoView({block:'center'});byId('rpLivePassword').focus();}}
+      if(err&&action==='cutover'){var pwU=/Type the password of (.+?) for the drive copies/.exec(String(err));if(pwU){rpCutAskPassword(pwU[1],body.agent,body.id,extra);}}
       if(err){return;}
       if(action==='delete'){if(rpLogState.open){closeRpLogDrawer();}rpDetail=null;rpPick='';byId('rpDetails').classList.add('hidden');notice('The job was deleted. The copies on the receiver were left as they are.',false);return;}
       if(action==='pause'||action==='pause-anyway'||action==='resume'){vsLoad();return;}
@@ -30088,6 +30123,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(body.getAttribute('data-sig')){body.setAttribute('data-sig','');body.textContent='';}
       return;
     }
+    rpLivePassSync(pl);
     var a=rpDetail?rpAgent(rpDetail.agent):null,j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null;
     var agentErr=(a&&a.live&&a.live.error)||'';
     var pairs=vsShownPairs(pl,j),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
@@ -30818,11 +30854,19 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // The open job's drive plan lives on its paired Target Service (rule 247):
   // the job's writes go there, never to this computer's own plan (rule 336).
   function rpLiveTargetId(){if(!rpDetail){return '';}var j=rpJob(rpDetail.agent,rpDetail.id),t=j?rpTargetForJob(rpDetail.agent,j):null;return t?t.id:'';}
+  // A job whose drive copies lost their password says so in its details as
+  // soon as the application opens, not first at the cutover (rule 377).
+  function rpLivePassSync(pl){
+    var tid=rpLiveTargetId(),st=tid?vs.remote[tid]:rpLocalVsState(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),js=j&&j.status&&j.status.state;
+    var need=!!(st&&st.plan&&st.hasPassword===false&&pl.user&&vmArr(pl.pairs).some(function(p){return p.dest;})&&js!=='cut-over'&&js!=='cutting-over'),key=rpDetail.agent+'|'+rpDetail.id;
+    if(need&&rpLivePassFor!==key){rpLivePassFor=key;rpRememberLabels();byId('rpLivePassword').value='';byId('rpLivePass').classList.remove('hidden');byId('rpLivePassKeep').classList.remove('hidden');byId('rpLivePassLabel').textContent='Password of '+pl.user;byId('rpLivePassGo').textContent='Use this password';byId('rpLiveStatus').textContent='The drive copies need the password of '+pl.user+' again: the application restarted and keeps it only while it is open.';}
+    else if(!need&&rpLivePassFor){rpLivePassFor='';byId('rpLivePassword').value='';byId('rpLivePass').classList.add('hidden');byId('rpLivePassKeep').classList.add('hidden');byId('rpLiveStatus').textContent='';}
+  }
   function rpLiveKeepPassword(pw){var pl=rpLivePlan(),st=byId('rpLiveStatus');if(!pl){return;}st.textContent='Checking the password of '+pl.user+'…';
-    request('POST',vsUrl(rpLiveTargetId(),''),{action:'password',password:pw||''},function(err){byId('rpLivePassword').value='';
+    request('POST',vsUrl(rpLiveTargetId(),''),{action:'password',password:pw||'',remember:byId('rpLivePassRemember').checked},function(err,data){byId('rpLivePassword').value='';
       if(err){st.textContent=String(err);byId('rpLivePassword').focus();return;}
-      rpLivePassFor='';byId('rpLivePass').classList.add('hidden');st.textContent='The password of '+pl.user+' works and is kept while the application is open. Choose the cutover again to carry on.';vsLoad();syncRpButtons();});}
-  function rpLiveCopy(pw){if(rpLivePassFor==='cutover'){rpLiveKeepPassword(pw);return;}var pl=rpLivePlan();if(!pl){return;}var st=byId('rpLiveStatus');st.textContent='Starting the drive copies…';
+      byId('rpLivePass').classList.add('hidden');byId('rpLivePassKeep').classList.add('hidden');st.textContent='';vmSetStatus('rpDetailsStatus','The password of '+pl.user+' works. '+(data&&data.note||(byId('rpLivePassRemember').checked?'It is remembered, so a restart does not ask again.':'It is kept while the application is open.')),false);byId('rpLivePassRemember').checked=false;vsLoad();syncRpButtons();});}
+  function rpLiveCopy(pw){if(rpLivePassFor&&pw){rpLiveKeepPassword(pw);return;}var pl=rpLivePlan();if(!pl){return;}var st=byId('rpLiveStatus');st.textContent='Starting the drive copies…';
     request('POST',vsUrl(rpLiveTargetId(),''),{action:'sync',agent:rpDetail.agent,job:rpDetail.id,password:pw||''},function(err){byId('rpLivePassword').value='';var need=!!err&&/password/i.test(String(err))&&!!pl.user;
       byId('rpLivePass').classList.toggle('hidden',!need);if(need){byId('rpLivePassLabel').textContent='Password of '+pl.user;byId('rpLivePassword').focus();}
       st.textContent=err?(need?'Type the password of '+pl.user+' to copy the drives; it is kept only while the application is open.':String(err)):'Drive copies started.';vsLoad();});}
@@ -33035,7 +33079,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('rpCutRehearse').addEventListener('change',function(){rpCutLiveSync();syncRpButtons();});
   byId('rpCutShutdown').addEventListener('change',function(){rpCutLiveSync();if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
   byId('rpCutRestart').addEventListener('change',function(){if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
-  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;var fvDef=document.querySelector('input[name=rpCutVerify][value=after]');if(fvDef){fvDef.checked=true;}syncRpButtons();if(byId('rpCutOpen').disabled){return;}cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpCutStatus','',false);
+  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;var fvDef=document.querySelector('input[name=rpCutVerify][value=after]');if(fvDef){fvDef.checked=true;}syncRpButtons();if(byId('rpCutOpen').disabled){return;}cfmClear(byId('rpCutoverTyped'));rpCutPassHide();vmSetStatus('rpCutStatus','',false);
     var pl=rpLivePlan();if(pl){
       // A live cutover that already started cleared the agent's own shutdownAfterCutover (the target shuts the old server down), so after one the target's plan, which keeps the last Cut over choice, decides; before one, the job's own setting does.
       var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover,lcv=rpLiveCutoverFor(rpDetail.agent,rpDetail.id),ran=!!(lcv&&((lcv.started&&String(lcv.started).indexOf('0001-')!==0)||(lcv.steps||[]).some(function(s){return s.state&&s.state!=='pending';})));
@@ -34254,7 +34298,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(wasOff&&!down&&!byId('rpCutSelf').checked){down=true;}
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Confirm you will shut '+hosts.source+' down yourself or select automatic shutdown before '+hosts.target+' takes over. Two servers must never use the same IP address.',true);return;}
       var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()},fvPick=document.querySelector('input[name=rpCutVerify]:checked');extra.finalVerify=fvPick?fvPick.value:'after';
-      cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
+      cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(err){vmSetStatus('rpCutStatus',err,true);return;}rpJobAction('cutover',extra);},tid);});return;}
     var cutExtra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
     var selected=rpDetail&&isoFor(rpDetail.agent,rpDetail.id),prompt=[svcCutSummary()],chosen=rpDetail;
     if(selected){cutExtra.isolation=selected.id;cutExtra.accessVersion=selected.version;prompt.push('Block client access on both VMs before the final copy. Access stays blocked until you verify the new owner.');}
@@ -35536,6 +35580,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(r.placement&&r.kind==='plan'&&!r.placement.chosen){return {text:'No host has room',tone:'bad'};}
     if(r.leftover&&r.kind==='plan'){return {text:'A VM is in the way',tone:'bad'};}
     if(r.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
+    if(r.passwordFor){return {text:'Password needed',title:r.reason||'',tone:'warn'};}
     if(r.attention&&r.state!=='failed'){return {text:'Needs attention',tone:'warn'};}
     if(r.reason&&(r.state==='failed'||r.state==='unreachable')){return {text:r.state==='unreachable'?'Not answering':'Failed',tone:'bad'};}
     if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')){var t=el('td');acAsCell(t,r);var hd=t.querySelector('[data-ac-head]');var tone=hd?hd.getAttribute('data-ac-head'):'';return {text:hd?hd.getAttribute('data-ac-short'):'',title:hd?hd.textContent:'',tone:tone==='good'?'good':(tone==='danger'?'bad':(tone==='warning'?'warn':''))};}
@@ -42563,7 +42608,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     openMigrateDialog({title:'Delete the plan '+p.name,understand:'I understand the plan '+p.name+' is deleted and its schedules stop',path:'/api/plans',field:'confirm',body:{action:'delete',id:p.id},expected:p.name,label:'Type the plan name to confirm',button:'Delete plan',
       paragraphs:['The plan stops syncing and its scheduled cutovers are cancelled. Copied disks and created VMs are left in place.'],after:function(){mpSelected='';mpLoad();}});});
   function mpCutAsk(at,fn){var n=mpChosenIds().length,nm=[];mpGroups().forEach(function(g){nm=nm.concat(g.names);});cfmAsk({names:nm,title:'Cut over '+vmPlural(n,'VM'),text:['Each chosen VM\'s guest is shut down'+(at?' at '+at:' now')+', its last changes are copied and the Hyper-V VM is created. The VMware VM is left off so you can roll back by starting it.'],button:at?'Schedule cutover':'Cut over now'},fn);}
-  function mpCutAll(at){var gs=mpGroups();if(!gs.length){return;}mpPostEach(gs.map(function(g){return {action:'cutover',id:g.p.id,vmIds:g.ids,at:at,confirm:mpConfirmFor(g.p)};}),'mpStatus',function(err){vmSetStatus('mpCutStatus',err?byId('mpStatus').textContent:'',!!err);if(!err){cfmClear(byId('mpConfirm'));actShow(byId('mpCutForm'),false);mpRowsChosen={};}});}
+  function mpCutAll(at){var gs=mpGroups();if(!gs.length){return;}mpPostEach(gs.map(function(g){return {action:'cutover',id:g.p.id,vmIds:g.ids,at:at,confirm:mpConfirmFor(g.p)};}),'mpStatus',function(err,data){vmSetStatus('mpCutStatus',err||'',!!err,data);if(!err){cfmClear(byId('mpConfirm'));actShow(byId('mpCutForm'),false);mpRowsChosen={};}});}
   byId('mpCutNow').addEventListener('click',function(){if(mpViewPlan()){mpCutAsk('',function(){mpCutAll('now');});}});
   byId('mpCutSchedule').addEventListener('click',function(){if(mpViewPlan()&&byId('mpCutAt').value){mpCutAsk(fmtWhen(new Date(byId('mpCutAt').value)),function(){mpCutAll(new Date(byId('mpCutAt').value).toISOString());});}});
   byId('mpCutOpen').addEventListener('click',mpCutOpenForm);
@@ -44757,7 +44802,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
 
   function asNeedsYou(r) {
-    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.attention;
+    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.attention || !!r.passwordFor;
   }
 
   // The row's stage (rule 322): one word with a dot, amber when the row

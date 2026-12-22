@@ -183,6 +183,9 @@ type asRow struct {
 	// Attention is what a plan VM's last copy round left on its source VM
 	// to clean up (mbVM.Attention).
 	Attention string `json:"attention,omitempty"`
+	// PasswordFor is the account whose password a job's drive copies need
+	// again after a restart (rule 377). It never holds the password.
+	PasswordFor string `json:"passwordFor,omitempty"`
 	// Host is the name or address an agent would be installed on.
 	Host    string   `json:"host,omitempty"`
 	OS      string   `json:"os,omitempty"`
@@ -1826,4 +1829,22 @@ func asCutoverReason(live *mbLiveView) string {
 		}
 	}
 	return "The guest is shut down and the final copy is running."
+}
+
+// asNotePassword marks the job whose drive copies wait for a password, so it
+// is typed well before the cutover and not discovered at it (rule 377).
+func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
+	if held || plan == nil || strings.TrimSpace(plan.User) == "" || vsDriveNames(plan) == "" || plan.Agent == "" || plan.Job == "" {
+		return
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver {
+			continue
+		}
+		r.PasswordFor = strings.TrimSpace(plan.User)
+		if r.Reason == "" {
+			r.Reason = "The drive copies need the password of " + r.PasswordFor + " again: the application restarted and keeps it only in memory. Type it in the job's details."
+		}
+	}
 }
