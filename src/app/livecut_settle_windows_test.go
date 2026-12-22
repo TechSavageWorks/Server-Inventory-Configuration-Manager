@@ -111,6 +111,7 @@ func TestNoOrdinaryCopyRunsAfterAFinishedCutover(t *testing.T) {
 // Live quick copies too, even with the marks of the last copy lost.
 func TestNoQuickCopyRunsAfterAFinishedCutover(t *testing.T) {
 	a, _ := pauseTestApp(t)
+	a.serviceMode = false // the service also needs a saved account, which is another refusal
 	a.volsync.plan.Pairs[0].Dest = t.TempDir()
 	a.volsync.mu.Lock()
 	a.vsSaveLocked()
@@ -120,7 +121,7 @@ func TestNoQuickCopyRunsAfterAFinishedCutover(t *testing.T) {
 	a.livecut.view = &lcView{Agent: "a", Job: "j", Done: true, Finished: time.Now()}
 	a.livecut.saveLocked()
 	a.livecut.mu.Unlock()
-	restarted := &application{serviceMode: true}
+	restarted := &application{}
 	restarted.update.appDataRoot = a.update.appDataRoot
 	restarted.repl.console = a.repl.console
 	restarted.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
