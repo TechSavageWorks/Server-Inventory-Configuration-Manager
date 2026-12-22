@@ -10914,6 +10914,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>!document.querySelector('#rpLivePass').classList.contains('hidden'),null,{timeout:15000});
   assert.equal(await f.page.locator('#rpLivePassLabel').textContent(),'Password of OLDSRV\\Administrator');assert.equal(await f.page.locator('#rpLivePassGo').textContent(),'Use this password');
   assert.equal(await f.page.locator('#rpLivePassRemember').isChecked(),false,'nothing is remembered unless it is ticked');
+  await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-pass]');return n&&n.textContent==='Password needed';},null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutPass').isHidden());
   await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutRestart').check();await f.page.locator('#rpCutover').click();
@@ -10928,6 +10929,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const pw=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='password');assert.deepEqual(pw.map(c=>c.body.remember),[false,true]);
   const cut=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover');assert.equal(cut.length,2,'the confirmed cutover goes on by itself');assert.deepEqual(cut[1].body,cut[0].body);
   await f.page.waitForFunction(()=>document.querySelector('#rpLivePass').classList.contains('hidden'),null,{timeout:15000});
+  await f.page.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-pass]'),null,{timeout:15000});
   assert.equal(await f.page.evaluate(()=>document.querySelector('#rpCutPassword').value+document.querySelector('#rpLivePassword').value),'','no password stays in the page');
   assert.deepEqual(f.errors.filter(e=>!/status of 4(00|09)/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
