@@ -20,7 +20,7 @@ import (
 // are kept, so a redraw keeps the focus, the caret and what was typed.
 type vmMoveTab struct {
 	s *VmPlatforms
-	// vms are the values of one VM's forms, shared those the page keeps
+	// vms are the values of one VM's forms (own), shared those the page keeps
 	// for every VM (the host signed in to, the after-cutover choices).
 	vms, shared map[string]*mvForm
 	bulk        map[string]bool
@@ -57,6 +57,16 @@ func mvFormOf(m map[string]*mvForm, key string) *mvForm {
 		m[key] = f
 	}
 	return f
+}
+
+// own is a VM's own form of that kind (rule 369): what is typed on its Move
+// tab stays with it. By server too, because two vCenters can use one id.
+func (t *vmMoveTab) own(kind, id string) *mvForm {
+	server := ""
+	if inv := t.s.m.inv; inv != nil {
+		server = strings.ToLower(inv.s("server"))
+	}
+	return mvFormOf(t.vms, kind+"|"+server+"|"+id)
 }
 
 // text is the input called key; value fills it while it is empty.
@@ -405,7 +415,7 @@ func (t *vmMoveTab) prepare(vm, r jv) ui.Widget {
 		kids = append(kids, mvHelp("Only this VM's own files are encrypted (for its virtual TPM); its disks are plain and copy as they are, so it does not need decrypting. Save the BitLocker keys and suspend BitLocker before the cutover instead (Prepare and fix up)."))
 	}
 	// A newly read inventory starts the ticks at what the VM needs now.
-	form := mvFormOf(t.vms, "prepare|"+vm.s("id")+"|"+itoa(int(s.loaded)))
+	form := t.own("prepare", vm.s("id")+"|"+itoa(int(s.loaded)))
 	steps := []struct {
 		key, label string
 		on         bool
@@ -590,7 +600,7 @@ func (t *vmMoveTab) move(vm, r jv) ui.Widget {
 		kids = append(kids, mvHelp("Copy while the VM keeps running, as often as you like; each copy after the first sends only what changed. Cut over when ready: the guest is shut down, the last changes are copied and the Hyper-V VM is created on the copied disks. The VMware VM is left powered off, so going back is starting it again."))
 	}
 	store := v.o("hostStorage")
-	form := mvFormOf(t.vms, "local|"+id)
+	form := t.own("local", id)
 	csv := ""
 	if store.b("clustered") {
 		csv = ", a Cluster Shared Volume for a highly available VM"

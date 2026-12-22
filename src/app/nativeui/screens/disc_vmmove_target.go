@@ -48,7 +48,7 @@ func (t *vmMoveTab) target(vm, r jv) ui.Widget {
 	label, creatable, physical := vmTargetName(target), mvCreatable[target], target == "physical"
 	connected := tg.b("connected") && tg.s("platform") == target
 	conn := mvFormOf(t.shared, "target|"+target)
-	form := mvFormOf(t.vms, "target|"+target+"|"+id)
+	form := t.own("target|"+target, id)
 	title, makes, ends, box := "Move this VM to "+label, "The new VM is created on "+label+", boots receiver media and", " and the new VM starts from its own disk.", "VM"
 	reach := label + ", "
 	if physical {
@@ -316,6 +316,11 @@ func (t *vmMoveTab) targetCreate(vm jv, target string, tg, created jv, form *mvF
 	// A value is typed, or picked once the platform's list is read.
 	value := map[string]func() string{}
 	field := func(key, label, def string, opts []ui.Option) {
+		// The storage carries over to the next VM, as on the page.
+		form := form
+		if key == "storage" {
+			form = mvFormOf(t.shared, "target|"+target)
+		}
 		if len(opts) > 0 {
 			k = append(k, mvField(label, form.sel(key, opts), nil, nil))
 			value[key] = func() string { return form.pick[key] }
