@@ -25105,7 +25105,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       }
       if(b==='syncing'){return 'Drives are copying changes as files to '+rpJobDestName(a.id,j)+'.';}
       if(b==='seeding'){return 'The drives are still copying as files. It is not ready to cut over until every drive finishes a clean first copy.';}
-      if(b==='behind'){if(!fs.seeded){return 'Waiting for the first file copy of the drives to finish.';}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the job\'s '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit.';}
+      if(b==='behind'){var fpw=rpPasswordNeeded(a.id,j);if(fpw){return 'The drive copies wait for the password of '+fpw+'. Open the job and type it.';}if(!fs.seeded){return 'Waiting for the first file copy of the drives to finish.';}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the job\'s '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit.';}
       return '';
     }
     if(ds&&ds.state==='error'){
@@ -25116,6 +25116,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(b==='seeding'){return 'The initial copy is still running. It is not ready to cut over until it completes.';}
     if(b==='behind'){
       if(!rpTime(st.recoveryPoint)){return 'No round has finished yet. Open the job and Sync now.';}
+      var npw=rpPasswordNeeded(a.id,j);if(npw){return 'The oldest copied drive is '+rpAge(j.rpoSeconds)+' old, because the drive copies wait for the password of '+npw+'. Open the job and type it.';}
       if(ds&&!ds.seeded){return 'The drives copied as files have not finished a clean first copy yet.';}
       return 'The recovery point is '+rpAge(j.rpoSeconds)+' old, over the job\'s '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit. '+(st.state==='syncing'?'A copy round is running now; it catches up and the alert clears when it finishes.':'Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now.');
     }

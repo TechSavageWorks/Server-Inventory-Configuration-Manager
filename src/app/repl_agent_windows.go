@@ -423,13 +423,17 @@ func (replAgentService) Execute(args []string, requests <-chan svc.ChangeRequest
 			if err != nil && events != nil {
 				events.Error(1010, "The replication agent stopped: "+err.Error())
 			}
+			updated := err == nil && atomic.SwapInt32(&replSelfUpdateRestart, 0) == 1
+			if updated {
+				logLine("The agent was updated and restarts now. Windows records this restart in the System log as an unexpected stop of the service; it is part of the update.")
+			}
 			if events != nil {
 				events.Close()
 			}
 			if err != nil {
 				return true, 1
 			}
-			if atomic.SwapInt32(&replSelfUpdateRestart, 0) == 1 {
+			if updated {
 				return true, 1
 			}
 			return false, 0
