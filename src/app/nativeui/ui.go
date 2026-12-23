@@ -733,7 +733,7 @@ func firstFocusable(root Widget) Widget {
 func focusables(root Widget) []Widget {
 	var list []Widget
 	Walk(root, func(w Widget) bool {
-		if w.Base().Focusable && !w.Base().Disabled || len(keyParts(w)) > 0 {
+		if tabStop(w) {
 			list = append(list, w)
 		}
 		return true

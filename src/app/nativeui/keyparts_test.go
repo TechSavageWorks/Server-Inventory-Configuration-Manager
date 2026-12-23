@@ -47,3 +47,26 @@ func TestTabScrollsIntoView(t *testing.T) {
 		}
 	}
 }
+
+// The wizard's ring sits on the step Enter opens, never on the current one.
+func TestTabWalksTheOpenSteps(t *testing.T) {
+	got := -1
+	st := NewStepper("What", "Where", "How", "When")
+	for i, state := range []StepState{StepCurrent, StepDone, StepDone, StepTodo} {
+		st.Steps[i].State = state
+	}
+	st.OnPick = func(i int) { got = i }
+	u, _ := newTestUI(VBox(0, st))
+	u.Resize(Size{900, 200})
+	for _, want := range []int{1, 2} {
+		u.Dispatch(&Event{Kind: KeyDown, Key: KeyTab})
+		c := &rec{}
+		u.Paint(c)
+		if last := c.ops[len(c.ops)-1]; last[:6] != "stroke" {
+			t.Fatalf("no ring on step %d: %s", want+1, last)
+		}
+		if u.Dispatch(&Event{Kind: KeyDown, Key: KeyEnter}); got != want {
+			t.Fatalf("Enter opened step %d, want %d", got+1, want+1)
+		}
+	}
+}

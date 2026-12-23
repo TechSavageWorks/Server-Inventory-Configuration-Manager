@@ -162,13 +162,7 @@ func (s *Stepper) Paint(x *Ctx, c Canvas) {
 		sc := t.Themed(Hex("#1d6b43"), TwinText)
 		c.Text(sum, sc, tx, y+lh1+(lh2-c.MeasureText(sum, "Ag").H)/2, TextFits(c, sum, st.Sum, 220))
 	}
-	if x.FocusVisible(s) {
-		for i, st := range s.Steps {
-			if st.State == StepCurrent && i < len(s.rects) {
-				focusRing(c, x, s.rects[i], s.rects[i].H/2)
-			}
-		}
-	}
+
 }
 
 func (s *Stepper) at(p Point) int {

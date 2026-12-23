@@ -852,9 +852,7 @@ func (w *vmCountsW) Paint(x *ui.Ctx, c ui.Canvas) {
 		if k == "hosts" && w.hostsSub != "" {
 			c.Text(sf, th.Themed(ui.Hex("#596b80"), ui.TwinText), r.X+12, r.Y+42, w.hostsSub)
 		}
-		if x.FocusVisible(w) && i == 0 {
-			c.StrokeRoundRect(r.Inset(ui.Uniform(-2)), 10, 2, th.Primary)
-		}
+
 	}
 }
 

@@ -73,6 +73,14 @@ type KeyParter interface{ KeyParts() []Rect }
 // partShower is a KeyParter that scrolls its own parts.
 type partShower interface{ ShowPart(x *Ctx, part Rect) }
 
+// tabStop reports whether Tab stops at w.
+func tabStop(w Widget) bool {
+	if _, ok := w.(KeyParter); ok {
+		return len(keyParts(w)) > 0
+	}
+	return w.Base().Focusable && !w.Base().Disabled
+}
+
 func keyParts(w Widget) []Rect {
 	if p, ok := w.(KeyParter); ok && !w.Base().Disabled {
 		return p.KeyParts()
@@ -175,7 +183,7 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	layer.Paint(x, c)
 	m := u.ring
 	u.painting, u.ring = false, nil
-	if m == nil && u.focus != nil && x.FocusVisible(u.focus) && contains(layer, u.focus) {
+	if u.focus != nil && x.FocusVisible(u.focus) && contains(layer, u.focus) {
 		if parts := keyParts(u.focus); len(parts) > 0 {
 			m = &focusMark{parts[u.partAt(parts)].Inset(Uniform(-2)), 7, x.Theme.Accent}
 		}
