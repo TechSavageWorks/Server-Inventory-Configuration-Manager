@@ -11,6 +11,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -173,4 +175,50 @@ const replFinalWholeText = "because nothing was compared whole shortly before th
 func replFinalWhole(ctx context.Context, track replVolumeTrack, now time.Time) bool {
 	kind, _ := ctx.Value(replReadKey{}).(string)
 	return kind == replReadFinal && (track.Whole == 0 || now.Unix() < track.Whole || now.Unix()-track.Whole > int64(replWholeForFinal/time.Second))
+}
+
+// replLargeRead is the size from which the log names a file a round reads
+// whole, because it changed or is still open.
+const replLargeRead = 100 << 20
+
+// replLargeReads collects those files of one volume.
+type replLargeReads struct {
+	files []replLargeFile
+	bytes int64
+}
+
+type replLargeFile struct {
+	name string
+	size int64
+	open bool
+}
+
+func (l *replLargeReads) add(name string, size int64, open bool) {
+	if replIsPageFile(replMFTName{Parent: 5, Name: strings.TrimPrefix(name, `\`)}) {
+		return // reads as free space
+	}
+	l.files = append(l.files, replLargeFile{name, size, open})
+	l.bytes += size
+}
+
+// text names the largest ones, "" when there are none.
+func (l *replLargeReads) text() string {
+	const most = 5
+	if len(l.files) == 0 {
+		return ""
+	}
+	sort.SliceStable(l.files, func(i, j int) bool { return l.files[i].size > l.files[j].size })
+	names := []string{}
+	for i, f := range l.files {
+		if i == most {
+			names = append(names, fmt.Sprintf("%d more", len(l.files)-most))
+			break
+		}
+		name := f.name + " " + vmFormatBytes(f.size)
+		if f.open {
+			name += " (open)"
+		}
+		names = append(names, name)
+	}
+	return fmt.Sprintf("%s of that is in large files, read whole: %s.", vmFormatBytes(l.bytes), strings.Join(names, ", "))
 }

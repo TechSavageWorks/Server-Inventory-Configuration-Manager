@@ -2154,7 +2154,10 @@ func (a *replAgent) Tick() {
 			changed = true
 		}
 		// Recovery point age.
-		if point := replDiskCopyAt(replJobView{Spec: job.spec, Status: job.status, RecoveryTracking: true}); !point.IsZero() && state != replStateHeld && !strings.HasPrefix(job.status.Message, "Rolled back") {
+		// The comparison before a cutover can take hours on purpose; its own
+		// failure or a stalled round still raises an alert (rule 424).
+		preparing := job.cutover && !job.status.CutoverAsked.IsZero()
+		if point := replDiskCopyAt(replJobView{Spec: job.spec, Status: job.status, RecoveryTracking: true}); !preparing && !point.IsZero() && state != replStateHeld && !strings.HasPrefix(job.status.Message, "Rolled back") {
 			age := now.Sub(point)
 			limit := time.Duration(job.spec.RPOMinutes) * time.Minute
 			if age > limit {

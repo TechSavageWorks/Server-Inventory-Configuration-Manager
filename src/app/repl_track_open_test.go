@@ -91,3 +91,18 @@ func TestAMissedChunkIsNamed(t *testing.T) {
 		t.Fatal(lines)
 	}
 }
+
+func TestTheLogNamesTheLargestFilesReadWhole(t *testing.T) {
+	var none replLargeReads
+	none.add(`pagefile.sys`, 8<<30, true) // reads as free space
+	if none.text() != "" {
+		t.Fatal(none.text())
+	}
+	var l replLargeReads
+	for i, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		l.add(`Data\`+name, int64(i+1)<<30, i == 5)
+	}
+	if got := l.text(); !strings.HasPrefix(got, `21 GB of that is in large files, read whole: Data\f 6.0 GB (open), Data\e 5.0 GB,`) || !strings.HasSuffix(got, ", 1 more.") {
+		t.Fatal(got)
+	}
+}

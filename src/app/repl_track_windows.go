@@ -517,7 +517,7 @@ var replMetaOptional = []string{`$MFT::$BITMAP`, `$Volume`, `$AttrDef`, `$Boot`,
 // round: clusters allocated or freed, metadata files and the files the
 // journal names. open, the files open at the last round's mark, is read too
 // and becomes those open at mark.
-func replTrackedRuns(ctx context.Context, shadowRoot string, shadow windows.Handle, live windows.Handle, previous replVolumeTrack, prevBitmap, bitmap []byte, clusters int64, metadata []replRun, open replOpenFiles, mark int64) ([]replRun, int, error) {
+func replTrackedRuns(ctx context.Context, shadowRoot string, shadow windows.Handle, live windows.Handle, previous replVolumeTrack, prevBitmap, bitmap []byte, clusters int64, metadata []replRun, open replOpenFiles, mark int64, large *replLargeReads) ([]replRun, int, error) {
 	runs := replToggled(prevBitmap, bitmap, clusters)
 	// Every system file, from the MFT scan: the paths below miss those
 	// Windows will not open (Access is denied for $Boot and $Bitmap on
@@ -609,6 +609,17 @@ func replTrackedRuns(ctx context.Context, shadowRoot string, shadow windows.Hand
 			return err
 		}
 		runs = append(runs, found...)
+		if !folder {
+			before := len(runs) - len(found)
+			defer func() {
+				if size := replRunsClusters(runs[before:]) * previous.ClusterSize; size >= replLargeRead {
+					if path, err := replFinalPath(handle); err == nil {
+						_, held := open[id]
+						large.add(strings.TrimPrefix(path, shadowRoot), size, held)
+					}
+				}
+			}()
+		}
 		if !folder && reasons&replUsnNamedData == 0 {
 			return nil
 		}
@@ -857,13 +868,17 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					reason = err.Error()
 				} else {
 					open := replOpenFrom(previous.Open)
-					runs, files, err := replTrackedRuns(ctx, device+`\`, 0, live, previous, prevBitmap, bitmap, clusters, scan.Metadata, open, mark.Next)
+					var large replLargeReads
+					runs, files, err := replTrackedRuns(ctx, device+`\`, 0, live, previous, prevBitmap, bitmap, clusters, scan.Metadata, open, mark.Next, &large)
 					windows.CloseHandle(live)
 					if err != nil {
 						reason, short = err.Error(), errors.Is(err, errReplJournalShort)
 					} else {
 						volume.track.Open, volume.track.OpenKnown = open.list(), true
 						runs = append(runs, scan.Moved...)
+						// A page file stays open from the start of Windows, so
+						// the journal names it every round (rule 426).
+						runs = append(replSubtractRuns(runs, scan.DiffArea), replToggled(prevBitmap, bitmap, clusters)...)
 						prevFolders, foldersErr := store.LoadFolders(trackKey)
 						if foldersErr != nil {
 							log(fmt.Sprintf("%s: reading the lists of all folders (no record yet of the last ones).", volume.label))
@@ -908,6 +923,9 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 						} else {
 							changed = append(changed, tracked...)
 							log(fmt.Sprintf("%s: %d changed files, %s to read of %s in use.", volume.label, files, vmFormatBytes(replRangeBytes(tracked)), vmFormatBytes(inUse)))
+							if text := large.text(); text != "" {
+								log(volume.label + ": " + text)
+							}
 						}
 					}
 				}
