@@ -1,0 +1,28 @@
+name: Drive Toolkit in a VM
+on:
+  pull_request:
+    paths: ['.github/workflows/drive-toolkit-vm.yml', 'scripts/Test-DriveToolkitVM.ps1']
+permissions:
+  contents: read
+concurrency:
+  group: drive-toolkit-vm-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - shell: powershell
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfLogicalProcessors
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption,TotalVisibleMemorySize,FreePhysicalMemory
+          Get-WindowsOptionalFeature -Online | Where-Object FeatureName -match 'Hyper-V|VirtualMachine' | Format-Table FeatureName,State
+          Get-Volume | Format-Table
+          Get-Service vmms,vmcompute -ErrorAction SilentlyContinue | Format-Table
+          New-Item -ItemType Directory D:\vm | Out-Null
+          New-VM -Name probe -Generation 2 -MemoryStartupBytes 2GB -Path D:\vm -NewVHDPath D:\vm\p.vhdx -NewVHDSizeBytes 5GB
+          Start-VM probe
+          Start-Sleep 20
+          Get-VM | Format-Table Name,State,Uptime,CPUUsage
+          foreach($u in 'https://go.microsoft.com/fwlink/?linkid=2293312&clcid=0x409&culture=en-us&country=us','https://go.microsoft.com/fwlink/?linkid=2334167&clcid=0x409&culture=en-us&country=us'){
+            try{ $r=Invoke-WebRequest -Uri $u -Method Head -UseBasicParsing; "$u -> $($r.BaseResponse.ResponseUri) $($r.Headers['Content-Length'])" }catch{ "$u $_" } }
