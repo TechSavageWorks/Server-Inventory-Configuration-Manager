@@ -54,15 +54,19 @@ func (r *Replicate) passwordNeeded(agentID string, j RpJob) string {
 	if js := j.Status.State; j.Spec.ID == "" || js == "cut-over" || js == "cutting-over" || r.state == nil {
 		return ""
 	}
-	type seen struct {
-		plan *VSPlan
-		held bool
-	}
-	// The newest reading of the drive plan counts (rule 381).
-	var first *seen
-	add := func(pl *VSPlan, held bool) {
-		if pl != nil && pl.Job == j.Spec.ID && (pl.Agent == "" || pl.Agent == agentID) && (first == nil || vsPlanNewer(pl, first.plan)) {
-			first = &seen{pl, held}
+	// The newest reading of the drive plan counts (rule 381). Two readings of
+	// one plan can be some seconds apart: a password that one saw is there.
+	var first *VSPlan
+	var held []*VSPlan
+	add := func(pl *VSPlan, has bool) {
+		if pl == nil || pl.Job != j.Spec.ID || pl.Agent != "" && pl.Agent != agentID {
+			return
+		}
+		if has {
+			held = append(held, pl)
+		}
+		if first == nil || vsPlanNewer(pl, first) {
+			first = pl
 		}
 	}
 	t := rpTargetForJob(r.state.Targets, j)
@@ -78,12 +82,17 @@ func (r *Replicate) passwordNeeded(agentID string, j RpJob) string {
 	if t == nil && r.vs != nil {
 		add(r.vs.Plan, r.vs.HasPassword == nil || *r.vs.HasPassword)
 	}
-	if first == nil || first.held || first.plan.User == "" {
+	if first == nil || first.User == "" {
 		return ""
 	}
-	for _, p := range first.plan.Pairs {
+	for _, pl := range held {
+		if !vsPlanNewer(first, pl) {
+			return ""
+		}
+	}
+	for _, p := range first.Pairs {
 		if p.Dest != "" {
-			return first.plan.User
+			return first.User
 		}
 	}
 	return ""
@@ -153,14 +162,18 @@ func (r *Replicate) copiesFix(j RpJob) string {
 // has one, from the Job and Server columns and the free space at the end; a
 // State width the person set stays.
 func (r *Replicate) fitNeeds() {
-	const plain, wide = 206, 300
+	const plain = 206
+	wide := 300.0
+	if r.list.Bounds.W >= 1440 {
+		wide = 372 // the track fits beside its button
+	}
 	needs := false
 	r.anyNeeds = false
 	for _, k := range r.keys {
 		if a, j, ok := r.rowJob(k); ok {
-			ended := r.copiesEnded(a.ID, j)
-			needs = needs || ended
-			r.anyNeeds = r.anyNeeds || ended || r.passwordNeeded(a.ID, j) != ""
+			n := r.rowNeed(a, j)
+			needs = needs || n.Fix != "" && (n.Hint != "" || wide > 300) || len(n.Hint) > 20
+			r.anyNeeds = r.anyNeeds || n.Hint != "" || n.Fix != ""
 		}
 	}
 	col := map[string]*ui.ListColumn{}
@@ -172,11 +185,15 @@ func (r *Replicate) fitNeeds() {
 		return
 	}
 	switch {
-	case needs && state.Width == plain:
+	case needs && (state.Width == plain || state.Width == 300 && wide > 300):
+		if state.Width == 300 {
+			state.Width = wide
+			break
+		}
 		state.Width = wide
 		job.Width -= 40
 		server.Width -= 10
-	case !needs && state.Width == wide:
+	case !needs && (state.Width == 300 || state.Width == 372):
 		state.Width = plain
 		job.Width += 40
 		server.Width += 10
@@ -190,11 +207,7 @@ func (r *Replicate) startCopies(agentID, jobID string) {
 		return
 	}
 	if t := r.oldTarget(j); t != nil {
-		n := t.Name
-		if n == "" {
-			n = t.Address
-		}
-		r.openTargetAgain(t.ID, "The Target Service on "+n+" is older than this app and cannot start drive copies again. Press Start target service to update it.")
+		r.updateTarget(t.ID)
 		return
 	}
 	r.post(vsURL(r.cutTargetID(j), ""), map[string]any{"action": "resumecopies", "agent": agentID, "job": jobID}, func(err error) {
@@ -233,13 +246,9 @@ func (r *Replicate) copiesEndedRow(agentID, jobID string) []ui.Widget {
 // person comes before the track.
 func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j RpJob, states []string, cell ui.Rect) {
 	delete(r.fixAt, "copies:"+k)
-	hint, fix := "", ""
-	if r.copiesEnded(a.ID, j) {
-		hint, fix = "Drive copies stopped", r.copiesFix(j)
-	} else if r.passwordNeeded(a.ID, j) != "" {
-		hint = "Password needed"
-	}
-	if hint == "" {
+	n := r.rowNeed(a, j)
+	hint, fix := n.Hint, n.Fix
+	if hint == "" && fix == "" {
 		paintTrack(x, c, states, cell.X, cell)
 		return
 	}
@@ -256,7 +265,7 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 	if tw+hw+bw+8 <= cell.W {
 		at = paintTrack(x, c, states, at, cell) + 8
 	}
-	if at > cell.X || hw+bw <= cell.W {
+	if hint != "" && (at > cell.X || hw+bw <= cell.W) {
 		ui.TextCentered(c, hf, x.Theme.Themed(hintWarn, ui.TwinText), at, cell, hint)
 		at += hw + 8
 	}
@@ -379,7 +388,7 @@ func (w *cutWin) refused(msg string, extra map[string]any) {
 	p.remember.Text = w.r.rememberText(j)
 	p.field.SetValue("")
 	p.use.Disabled, p.box.Hidden = false, false
-	w.say("Nothing was stopped. The final drive copy needs the password of "+m[1]+": the application restarted and keeps it only while it is open. Type it to carry on with the cutover.", true)
+	w.say("Nothing was stopped. The final drive copy needs the password of "+m[1]+": it is not held any more, or the old server refused it. Type it to carry on with the cutover.", true)
 	w.show(p.box)
 	if w.r.ctx != nil {
 		w.r.ctx.Focus(p.field)
@@ -420,9 +429,52 @@ func (w *cutWin) usePassword() {
 		}
 		p.box.Hidden, p.remember.Checked = true, false
 		w.say("The password works. Cutting over…", false)
-		w.act("cutover", p.extra)
+		w.afterCopies(p.extra, r.Now())
 	})
 }
+
+// afterCopies is rpCutAfterCopies (rule 395): drives that only waited for
+// the password are copied first, while the old server still works. The
+// cutover that was confirmed then goes on by itself, on the settings that
+// were reviewed. Closing the window ends it.
+func (w *cutWin) afterCopies(extra map[string]any, since time.Time) {
+	r := w.r
+	_, j, ok := r.job(w.agent, w.job)
+	if !ok || w.closed || !w.pass.box.Hidden {
+		return
+	}
+	api, url := r.api, vsURL(r.cutTargetID(j), "")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		var v VSState
+		err := api.Get(ctx, url, &v)
+		r.onUI(func() {
+			if w.closed || !w.pass.box.Hidden {
+				return
+			}
+			var on []string
+			if err == nil && v.Plan != nil {
+				for _, p := range v.Plan.Pairs {
+					if p.Dest != "" && (p.State == "running" || p.State == "failed" && strings.Contains(p.Error, "was refused by") && r.Now().Sub(since) < time.Minute) {
+						on = append(on, p.Letter+":")
+					}
+				}
+			}
+			if len(on) == 0 && !r.busy {
+				w.act("cutover", extra)
+				return
+			}
+			if len(on) > 0 {
+				w.say("The password works. Drive "+strings.Join(on, ", ")+" is copied first, then the cutover starts by itself. Nothing is stopped yet.", false)
+			}
+			time.AfterFunc(cutLookAgain, func() { r.onUI(func() { w.afterCopies(extra, since) }) })
+		})
+	}()
+}
+
+// cutLookAgain is how often afterCopies looks (tests shorten it).
+var cutLookAgain = 2 * time.Second
 
 // rpPairing is rpPairPending: the agent update or pairing whose result is
 // still to come.

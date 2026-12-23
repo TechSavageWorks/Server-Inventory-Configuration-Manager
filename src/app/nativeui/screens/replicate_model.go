@@ -154,6 +154,8 @@ type RpJob struct {
 	IdleSeconds  int64       `json:"idleSeconds"`
 	Recovery     *RpRecovery `json:"recovery"`
 	FailedOverAt string      `json:"failedOverAt"`
+	// TimedCutover is the time a live move's target keeps (rule 386).
+	TimedCutover *RpTimed `json:"timedCutover"`
 	// RecoveryTracking is set when the job can verify its primary copy.
 	RecoveryTracking bool `json:"recoveryTracking"`
 	CutoverOwner     *struct {
@@ -405,11 +407,15 @@ func rpStateText(j RpJob) string {
 
 // rpJobAdvice is rpJobAdvice: what to do next, in plain words. password is
 // the account whose password the drive copies wait for, or "".
-func rpJobAdvice(a RpAgentRow, j RpJob, password string) string {
+// ended says that the drives had their last copy (rule 377).
+func rpJobAdvice(a RpAgentRow, j RpJob, password string, ended bool, now time.Time) string {
 	st, b := j.Status, rpJobBucket(j)
 	name := agentName(a)
 	if st.Native != nil {
 		return "Open Native copy status to check the provider before resuming this job."
+	}
+	if s := rpCutSays(j, now); s != "" {
+		return s
 	}
 	switch {
 	case b == "failing":
@@ -428,6 +434,9 @@ func rpJobAdvice(a RpAgentRow, j RpJob, password string) string {
 		return "The initial copy is still running. It is not ready to cut over until it completes."
 	case b == "behind":
 		filesOnly := j.Spec.FilesOnly && len(j.Spec.Disks) == 0
+		if ended {
+			return rpEndedWhy(j)
+		}
 		if password != "" && filesOnly {
 			return "The drive copies wait for the password of " + password + ". Open the job and type it."
 		}
@@ -765,10 +774,10 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 		return "When the agent answers"
 	case st.State == "cut-over":
 		return "None"
+	case rpCutAt(j) != "" && st.State != "cutting-over":
+		return "Cutover " + FmtWhen(rpCutAt(j), now, false, false)
 	case st.State == "paused":
 		return "On resume"
-	case j.Spec.CutoverAt != "":
-		return "Cutover " + FmtWhen(j.Spec.CutoverAt, now, false, false)
 	case st.State == "syncing":
 		return "Now"
 	}

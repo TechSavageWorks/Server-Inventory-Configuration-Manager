@@ -55,6 +55,22 @@ func lmNewAgent(v string) bool {
 	return true
 }
 
+// lmIsOriginal is lmIsOriginal: whether the original server itself answers.
+// An agent from before 3.5.84 cannot tell which of the two it runs on, and
+// no answer proves nothing.
+func lmIsOriginal(st *LmState) bool {
+	return st != nil && st.Answering && st.Computer != "" && st.Error == "" && !st.Moved && !st.OtherMove && st.Version != "" && lmNewAgent(st.Version)
+}
+
+// warnBox is .restore-alert.danger around a text.
+func warnBox(l *ui.Label) ui.Widget {
+	b := ui.VBox(0, l)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#fdecec"), ui.TwinFill), Border: ui.Hex("#f1b3ad"), BorderW: 1, Radius: 8, Padding: ui.Uniform(10)}
+	}
+	return b
+}
+
 // rpcoRowW is rpcoRow: a step's name and its badge.
 func rpcoRowW(title, label, tone string) ui.Widget {
 	var badge ui.Widget
@@ -103,13 +119,17 @@ type lmWin struct {
 	next                  string
 	stepErr, stepReview   string
 	missed, held, cleared bool
-	closed                bool
-	timer                 *time.Timer
+	// left: this window switched the replacement back; untold: only the
+	// target is left to tell of the rollback (rule 398).
+	left, untold bool
+	closed       bool
+	timer        *time.Timer
 
 	writes                     *ui.Select
 	isolated, old, certTick    *ui.Checkbox
-	isoBox, oldBox             ui.Widget
+	isoBox, oldBox, startBox   ui.Widget
 	steps                      *ui.Box
+	startWarn                  *ui.Label
 	status                     *ui.Label
 	bmc, bmcUser, bmcPass      *ui.TextField
 	bmcLink                    *ui.LinkButton
@@ -139,6 +159,9 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	w.certTick = ui.NewCheckbox("", false, nil)
 	w.certTick.Base().Hidden = true
 	w.steps = ui.VBox(0)
+	w.startWarn = rdyText("", ui.ToneBad).(*ui.Label)
+	w.startWarn.Wrap = true
+	w.startBox = warnBox(w.startWarn)
 	w.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap = true
 	w.bmc = formInput("", 0)
@@ -171,13 +194,17 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 		})
 	})
 	w.rollb = ui.PrimaryButton("Restore services", func() {
+		if w.untold {
+			w.confirm("rollback", "Finish the rollback?", "The target is told that the original server runs again. It releases the copy and starts its own Windows by default. Nothing changes on the original server.", "Finish the rollback")
+			return
+		}
 		w.confirm("rollback", "Restore the old server’s services?", "Keep the replacement isolated. The job stays paused until you resume it. Check applications and reconcile saved data first.", "Restore services")
 	})
 	w.rollb.DangerFill = true
 	body := ui.VBox(12,
 		formField("Changes since cutover", w.writes),
 		formHelp("Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access."),
-		w.isolated, w.steps, w.bmcLink, w.certTick, w.old)
+		w.isolated, w.steps, w.startBox, w.bmcLink, w.certTick, w.old)
 	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.powerOffline, w.rollb)
 	w.drawer.Width = 640
 	w.drawer.SetFootLead(grow(w.status), nil)
@@ -354,15 +381,21 @@ func (w *lmWin) answered(action, review string, now *LmState, err error) {
 	}
 	if w.st == nil || review != "" && w.st.Review != review {
 		had, wrote := w.isolated.Checked, w.writes.Value
-		w.old.Checked, w.isolated.Checked = false, false
+		// The tick is about the replacement: it holds while only the original
+		// server changes and is what answers at the address (rule 390).
+		same := action == "state" && was != nil && !was.Moved && !was.OtherMove && lmIsOriginal(w.st)
+		w.old.Checked = false
+		if !same {
+			w.isolated.Checked = false
+		}
 		w.forgetController()
 		if action == "state" {
 			// The answer about new data holds once the replacement was
 			// switched back from here: nothing writes on it any more.
-			if review != "" && (w.sent == "" || w.st != nil && w.st.Moved) {
+			if review != "" && !same && (w.sent == "" || w.st != nil && w.st.Moved) {
 				w.writes.Value = ""
 			}
-			if had || wrote != "" && w.writes.Value == "" {
+			if !same && (had || wrote != "" && w.writes.Value == "") {
 				w.cleared = true
 			}
 		}
@@ -378,6 +411,9 @@ func (w *lmWin) answered(action, review string, now *LmState, err error) {
 	}
 	if action != "state" && err == nil {
 		w.sent = action
+		if action == "leave" {
+			w.left = true
+		}
 		go w.r.load()
 	}
 	w.draw()
@@ -410,7 +446,20 @@ func (w *lmWin) draw() {
 	paused := old && st.JobState == "paused"
 	// Rule 358: a rolled-back job may Roll back again, which only tells the
 	// target servers again.
-	retell := paused && st.CutoverAt != "" && !st.Restoring
+	retell := false
+	switch st.JobState {
+	case "paused", "idle", "syncing", "error", "held":
+		retell = old && rpTime(st.CutoverAt) != "" && !st.Restoring
+	}
+	// Rule 398: only the target is left to tell; the button says so.
+	w.untold = false
+	if _, j, ok := w.r.job(w.agent, w.job); ok && retell {
+		w.untold = w.r.rollbackUntold(w.agent, j)
+	}
+	w.rollb.Text = "Restore services"
+	if w.untold {
+		w.rollb.Text = "Finish the rollback"
+	}
 	missing := "Check again"
 	if busy {
 		missing = "Checking…"
@@ -453,6 +502,8 @@ func (w *lmWin) draw() {
 		s3 = "Starting services…"
 	case cut:
 		s3 = "Waiting for approval"
+	case w.untold:
+		s3 = "Done, but the target was not told"
 	case paused:
 		s3 = "Paused"
 		if svc != "" {
@@ -466,6 +517,19 @@ func (w *lmWin) draw() {
 		t3 = "ok"
 	}
 	w.steps.Children = []ui.Widget{rpcoRowW("1. Switch the replacement back", s1, t1), rpcoRowW("2. Turn on the original server", s2, t2), rpcoRowW("3. Restore services and pause the job", s3, t3)}
+	// Rule 398: only step 1 changes what the replacement starts next. One
+	// that was turned off instead starts the moved server again.
+	w.startBox.Base().Hidden = w.st == nil || moved || w.left
+	w.startWarn.Text = "If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. "
+	var lpl *VSPlan
+	if _, j, ok := w.r.job(w.agent, w.job); ok {
+		lpl = w.r.net.livePlanFor(w.agent, j)
+	}
+	if lpl != nil && lpl.SystemMethod == "files" {
+		w.startWarn.Text += "Keep it off. To get its own Windows back, turn the original server off first, start the replacement and use step 1."
+	} else {
+		w.startWarn.Text += "Before you turn it on, disconnect its network. Then choose its own Windows in the boot menu, not “Moved server (copy)”, and connect the network again."
+	}
 	needTick := old && cut && !(st.Version != "" && lmNewAgent(st.Version))
 	w.oldBox.Base().Hidden = !needTick
 	w.isoBox.Base().Hidden = w.st == nil || moved
@@ -560,10 +624,7 @@ func (r *Replicate) openFinish(agent, job string) *fmWin {
 	}
 	w := &fmWin{r: r, agent: agent, job: job}
 	w.warn = rdyText(fmWarnText, ui.ToneBad).(*ui.Label)
-	warnBox := ui.VBox(0, w.warn)
-	warnBox.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Themed(ui.Hex("#fdecec"), ui.TwinFill), Border: ui.Hex("#f1b3ad"), BorderW: 1, Radius: 8, Padding: ui.Uniform(10)}
-	}
+	warning := warnBox(w.warn)
 	w.tick = ui.NewConfirmTick("I checked the moved server and understand that the way back is removed.", func(bool) { w.draw() })
 	w.after = pageSelect([]ui.Option{{Value: "0", Text: "Off"}, {Value: "7", Text: "7 days after the cutover"}, {Value: "14", Text: "14 days after the cutover"}, {Value: "30", Text: "30 days after the cutover"}}, "0")
 	w.after.OnChange = func(string) { w.call("after") }
@@ -581,7 +642,7 @@ func (r *Replicate) openFinish(agent, job string) *fmWin {
 		w.call("finish")
 	})
 	w.goB.DangerFill = true
-	d := ui.NewDrawer("Finish the move of "+j.Spec.Name, ui.VBox(12, warnBox, w.tick, w.afterField, w.afterHelp, w.rows), w.check, w.goB)
+	d := ui.NewDrawer("Finish the move of "+j.Spec.Name, ui.VBox(12, warning, w.tick, w.afterField, w.afterHelp, w.rows), w.check, w.goB)
 	d.Width = 620
 	d.SetFootLead(grow(w.status), nil)
 	d.OnClose = func() {

@@ -37,15 +37,18 @@ var srvStateChip = map[string]ui.ChipTone{"rolledback": ui.ChipWarning, "insync"
 
 // JobsBulk is /api/servers' bulk: the last action on many servers.
 type JobsBulk struct {
-	Action  string `json:"action"`
-	Running bool   `json:"running"`
-	Total   int    `json:"total"`
-	Results []struct {
-		Key  string `json:"key"`
-		Name string `json:"name"`
-		OK   bool   `json:"ok"`
-		Text string `json:"text"`
-	} `json:"results"`
+	Action  string           `json:"action"`
+	Running bool             `json:"running"`
+	Total   int              `json:"total"`
+	Results []JobsBulkResult `json:"results"`
+}
+
+// JobsBulkResult is what the action did on one server.
+type JobsBulkResult struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`
+	Text string `json:"text"`
 }
 
 func srvActLabel(a string) string {

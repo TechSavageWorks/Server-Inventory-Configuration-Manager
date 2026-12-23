@@ -80,6 +80,9 @@ type Jobs struct {
 	// same way.
 	note string
 	busy bool
+	// dock is the row under the details pane: how many servers are ticked
+	// and the last action on many servers (#asBar, #asBulkLine).
+	dock jobsDock
 
 	filter, text, method string
 	// pickLabel and pickKeys are asPlanPick: a Plan settings count shown
@@ -215,7 +218,7 @@ func NewJobs(api API) *Jobs {
 	j.cpb.wrap, cpWrap.Hidden = cpWrap, true
 	// #asHvConnect: the Hyper-V hosts the plans wait to connect to.
 	j.hvw = newHvWaits(j.api, j.onUI, j.relayout)
-	root := ui.VBox(0, j.hvw, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane)
+	root := ui.VBox(0, j.hvw, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane, j.newDock())
 	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
 	j.Children = []ui.Widget{root}
 	j.Grow = 1
@@ -474,6 +477,7 @@ func (j *Jobs) load() {
 			j.vs = vs
 		}
 		j.refresh()
+		j.tellRefused()
 		if err == nil && j.openFor != nil {
 			o := *j.openFor
 			j.openFor = nil
@@ -762,6 +766,7 @@ func actionName(act string) string {
 }
 
 func (j *Jobs) showPane() {
+	j.syncDock()
 	if sel := j.ticked(); len(sel) > 1 {
 		j.showBulk(sel)
 		return
@@ -817,6 +822,11 @@ func (j *Jobs) showPane() {
 	lines = append(lines, j.reasonLines(r)...)
 	if r.CutoverBlocked != "" {
 		lines = append(lines, ui.Text(r.CutoverBlocked, 12, ui.WeightNormal, ui.ToneWarn))
+	}
+	if r.CutoverMissed != "" {
+		l := ui.Text(r.CutoverMissed, 12, ui.WeightNormal, ui.ToneWarn)
+		l.Wrap = true
+		lines = append(lines, l)
 	}
 	if r.Attention != "" {
 		lines = append(lines, ui.Text(r.Attention, 12, ui.WeightNormal, ui.ToneWarn))
@@ -952,6 +962,10 @@ func (j *Jobs) runKeys(action string, keys []string) {
 			j.actErr, j.note = "", ""
 			if err != nil {
 				j.actErr = action + ": " + err.Error()
+			} else {
+				j.bulkStarted(action, keys)
+			}
+			if err != nil {
 				if name := actionName(action); name != "" {
 					j.actErr = name + " did not run: " + err.Error()
 				}

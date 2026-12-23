@@ -42,6 +42,8 @@ type JobRow struct {
 	// CopiesEnded says the drives had their last copy (rule 377).
 	PasswordFor string `json:"passwordFor"`
 	CopiesEnded bool   `json:"copiesEnded"`
+	// CutoverMissed says why a set cutover did not happen (rule 399).
+	CutoverMissed string `json:"cutoverMissed"`
 	Host        string `json:"host"`
 	OS          string `json:"os"`
 	Agent       string `json:"agent"`
@@ -215,7 +217,7 @@ func StageOf(r JobRow) string {
 
 // NeedsYou is asNeedsYou.
 func NeedsYou(r JobRow) bool {
-	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.Attention != "" || r.PasswordFor != "" || r.CopiesEnded
+	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.CutoverMissed != "" || r.Attention != "" || r.PasswordFor != "" || r.CopiesEnded
 }
 
 // TileMatch is asTileMatchV3 for a filter value.

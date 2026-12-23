@@ -37,7 +37,7 @@ var rpPasswordErr = regexp.MustCompile(`(?i)password`)
 func (r *Replicate) canReconnect(agentID, jobID string) *rpReconnectChoice {
 	a, j, ok := r.job(agentID, jobID)
 	if !ok || !(j.Spec.FilesOnly && len(j.Spec.Disks) == 0) || !a.Live.Reachable || j.Status.State != "paused" ||
-		len(j.Spec.Also) > 0 || j.Spec.Receiver.Then != nil || rpTime(j.Spec.CutoverAt) != "" {
+		len(j.Spec.Also) > 0 || j.Spec.Receiver.Then != nil || rpCutAt(j) != "" {
 		return nil
 	}
 	tid := r.cutTargetID(j)
@@ -247,7 +247,7 @@ func (r *Replicate) livePassRow(agentID, jobID string) []ui.Widget {
 		if lp := r.livePassFor(agentID, jobID); !lp.keep {
 			lp.keep, lp.kept, lp.need, lp.user = true, false, false, user
 			lp.field.SetValue("")
-			lp.status = "The drive copies need the password of " + user + " again: the application restarted and keeps it only while it is open."
+			lp.status = "The drive copies need the password of " + user + " again: it is not held any more, or the old server refused it."
 		}
 	} else if lp := r.lp; lp != nil && lp.agent == agentID && lp.job == jobID && lp.keep {
 		lp.keep, lp.kept, lp.status = false, false, ""

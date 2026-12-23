@@ -27,7 +27,7 @@ func (r *Replicate) paneMore(a RpAgentRow, j RpJob, seeded, done bool) []*ui.Tas
 	hasBlock := len(spec.Disks) > 0
 	var out []*ui.Task
 	if j.RecoveryTracking && hasBlock && !spec.FilesOnly && !spec.AllowLive && seeded && !done {
-		dis := off || !a.Live.Reachable || st.State != "idle" || st.Native != nil || st.Rehearsing || st.RestoringServices || st.PauseAfterRound || rpTime(spec.CutoverAt) != ""
+		dis := off || !a.Live.Reachable || st.State != "idle" || st.Native != nil || st.Rehearsing || st.RestoringServices || st.PauseAfterRound || rpCutAt(j) != ""
 		tip := "Compare and verify the primary disks while the original server runs."
 		if dis {
 			tip = "Wait for the job to be idle with no scheduled cutover."

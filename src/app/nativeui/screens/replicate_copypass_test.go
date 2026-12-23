@@ -68,7 +68,7 @@ func TestPasswordNeededIsAskedInTheJob(t *testing.T) {
 	if got := r.passwordNeeded("a1", *j); got != `SQL01\Administrator` {
 		t.Fatalf("needed %q", got)
 	}
-	if findButtonUI(u, "Use this password") == nil || !strings.Contains(r.lp.status, "again: the application restarted") {
+	if findButtonUI(u, "Use this password") == nil || !strings.Contains(r.lp.status, "it is not held any more") {
 		t.Fatal("the details do not ask for the password")
 	}
 	if r.lp.remember.Checked || !strings.HasPrefix(r.lp.remember.Text, "Remember it on this computer") {
@@ -177,7 +177,7 @@ func TestDriveCopiesStopped(t *testing.T) {
 }
 
 func TestAnOldTargetIsUpdatedBeforeItStartsCopies(t *testing.T) {
-	r, a, u, _, j := newCpTest(t, true)
+	r, a, u, q, j := newCpTest(t, true)
 	tg := r.state.Targets[0]
 	j.Spec.Receiver.Address = tg.Address
 	r.state.Targets[0].Live.Info.VolSyncPlan = &VSPlan{Job: "j1", Agent: "a1", Pairs: []VSPair{{Letter: "D", Dest: `X:\\`, FinalOK: true}}}
@@ -188,8 +188,18 @@ func TestAnOldTargetIsUpdatedBeforeItStartsCopies(t *testing.T) {
 		t.Fatal("no Update target for an older Target Service")
 	}
 	r.startCopies("a1", "j1")
-	if len(posts(a, "resumecopies")) != 0 || r.add == nil || !strings.Contains(r.add.tStatus.Text, "older than this app") {
-		t.Fatal("an older Target Service was asked to start the copies")
+	if text, _, busy := r.targetUpdateFace(tg); text != "Updating target…" || !busy {
+		t.Fatalf("the press does not show that it is updating: %q", text)
+	}
+	q.drain(func() bool { return strings.Contains(r.note, "is updated.") })
+	var pushed []map[string]any
+	for _, p := range a.posted() {
+		if p["computer"] != nil {
+			pushed = append(pushed, p)
+		}
+	}
+	if len(posts(a, "resumecopies")) != 0 || len(pushed) != 1 || pushed[0]["computer"] != "192.0.2.20" || r.tgtUpdating[tg.ID] {
+		t.Fatalf("posts %v note %q", a.posted(), r.note)
 	}
 	r.state.Targets[0].Live.Info.Capabilities = []string{"volsync", "start-copies"}
 	if r.copiesFix(*j) != "Start drive copies" {

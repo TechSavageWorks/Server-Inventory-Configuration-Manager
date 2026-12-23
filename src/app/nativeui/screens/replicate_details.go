@@ -101,8 +101,10 @@ func (r *Replicate) rpJobFacts(a RpAgentRow, j RpJob, dns string) [][2]string {
 	switch {
 	case st.State == "cut-over":
 		cut = "Done " + FmtWhen(st.CutoverDone, now, false, false)
-	case spec.CutoverAt != "":
-		cut = "Scheduled for " + FmtWhen(spec.CutoverAt, now, false, false)
+	case rpCutAt(j) != "":
+		cut = "Scheduled for " + FmtWhen(rpCutAt(j), now, false, false)
+	case rpCutMissed(j, now) != "":
+		cut = rpCutMissed(j, now)
 	}
 	if len(spec.StopServices) > 0 {
 		cut += "; stops " + strings.Join(spec.StopServices, ", ")
@@ -210,14 +212,14 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		head := ui.HBox(8, ui.Text("Status & progress", 13, ui.WeightBold, ui.ToneText), ui.Spacer(), ui.NewChip(rpStateText(j), rpChipTone[t]))
 		head.Align = ui.AlignCenter
 		sk := []ui.Widget{head}
-		if m := rpJobMessage(j); m != "" {
+		if m := rpJobMessage(j, r.Now()); m != "" {
 			sk = append(sk, formHelp(m))
 		}
 		sk = append(sk, newAutoGrid(145, 8, r.rpHeroTiles(a, j, tr, offline, plan)...))
 		if rec := j.Recovery; rec != nil && rec.Summary != "" && j.Status.State != "cut-over" {
 			sk = append(sk, formHelp(rec.Summary))
 		}
-		if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j)); adv != "" {
+		if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j), r.copiesEnded(a.ID, j), r.Now()); adv != "" && adv != rpJobMessage(j, r.Now()) {
 			l := ui.Text("Next: "+adv, 12.5, ui.WeightSemibold, ui.ToneWarn)
 			l.Wrap = true
 			sk = append(sk, l)

@@ -206,7 +206,10 @@ func (r *Replicate) forget(a RpAgentRow) {
 }
 
 // jobMessage is rpJobStatusMessage for block copy jobs.
-func rpJobMessage(j RpJob) string {
+func rpJobMessage(j RpJob, now time.Time) string {
+	if s := rpCutSays(j, now); s != "" {
+		return s
+	}
 	if s := rpStallText(j); s != "" {
 		return s
 	}
@@ -262,9 +265,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			t = "warning"
 		}
 	}
-	r.pane.SetHead(title, rpJobMessage(j), ui.NewChip(rpStateText(j), rpChipTone[t]))
+	r.pane.SetHead(title, rpJobMessage(j, r.Now()), ui.NewChip(rpStateText(j), rpChipTone[t]))
 	var kids []ui.Widget
-	if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j)); adv != "" {
+	if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j), r.copiesEnded(a.ID, j), r.Now()); adv != "" && adv != rpJobMessage(j, r.Now()) {
 		l := ui.Text("Next: "+adv, 12, ui.WeightSemibold, ui.ToneWarn)
 		l.Wrap = true
 		kids = append(kids, l)
@@ -341,6 +344,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	kids = append(kids, r.reconnectRow(agentID, jobID)...)
 	kids = append(kids, r.copiesEndedRow(agentID, jobID)...)
+	kids = append(kids, r.oldTargetRow(agentID, jobID)...)
 	kids = append(kids, r.livePassRow(agentID, jobID)...)
 	r.refreshInspector(agentID, jobID, items)
 	if w := r.cut; w != nil && w.agent == agentID && w.job == jobID {
@@ -451,8 +455,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}
 	acts = append(acts, rmTasks...)
-	if spec.CutoverAt != "" || busy {
+	if note := rpCutMissed(j, r.Now()); rpCutAt(j) != "" || busy || note != "" && !done {
 		text := "Cancel scheduled cutover"
+		if note != "" {
+			text = "Clear missed cutover"
+		}
 		if busy {
 			text = "Cancel cutover"
 		}
@@ -484,6 +491,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	r.tasks.Groups = append(r.tasks.Groups, ui.TaskGroup{Name: "More", Tasks: more})
 	if done {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
+	} else if r.rollbackUntold(agentID, j) {
+		r.tasks.Groups = append([]ui.TaskGroup{{Tasks: []*ui.Task{{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }}}}}, r.tasks.Groups...)
 	}
 	if !busy {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})

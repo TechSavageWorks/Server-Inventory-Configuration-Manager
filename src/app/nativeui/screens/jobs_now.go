@@ -246,6 +246,11 @@ func RowHint(r JobRow) (text, tone string) {
 		return "Drive copies stopped", "warn"
 	case r.PasswordFor != "":
 		return "Password needed", "warn"
+	case r.CutoverMissed != "":
+		if strings.Contains(r.CutoverMissed, " started and then stopped: ") {
+			return "Scheduled cutover stopped", "warn"
+		}
+		return "Scheduled cutover not started", "warn"
 	case r.Attention != "" && r.State != "failed":
 		return "Needs attention", "warn"
 	case r.Reason != "" && (r.State == "failed" || r.State == "unreachable"):
@@ -264,6 +269,14 @@ func RowHint(r JobRow) (text, tone string) {
 		return t, ""
 	}
 	return "", ""
+}
+
+// needTitle is the tooltip of a hint that needs you.
+func needTitle(r JobRow) string {
+	if !r.CopiesEnded && r.PasswordFor == "" && r.CutoverMissed != "" {
+		return r.CutoverMissed
+	}
+	return r.Reason
 }
 
 // ReadyHint is asReadyHint: a job's shared cutover readiness (rule 260).
@@ -368,10 +381,10 @@ func Now(r JobRow) NowCell {
 		if len(bits) > 0 {
 			n.Title += " · " + strings.Join(bits, " · ")
 		}
-		if r.CopiesEnded || r.PasswordFor != "" {
+		if r.CopiesEnded || r.PasswordFor != "" || r.CutoverMissed != "" {
 			// A running round never hides what a cutover needs (rule 381).
 			n.Hint, n.Tone = RowHint(r)
-			n.HintTitle = r.Reason
+			n.HintTitle = needTitle(r)
 			if n.HintTitle == "" {
 				n.HintTitle = n.Hint
 			}
@@ -382,8 +395,8 @@ func Now(r JobRow) NowCell {
 		n.Chip, n.ChipTone = r.StateText, StateTone[r.State]
 	}
 	n.Hint, n.Tone = RowHint(r)
-	if r.CopiesEnded || r.PasswordFor != "" {
-		n.HintTitle = r.Reason
+	if r.CopiesEnded || r.PasswordFor != "" || r.CutoverMissed != "" {
+		n.HintTitle = needTitle(r)
 	}
 	if r.PlanHint != "" && (r.PlanTone != "" || n.Tone == "") {
 		n.Hint, n.Tone, n.HintTitle = r.PlanHint, r.PlanTone, r.PlanTitle

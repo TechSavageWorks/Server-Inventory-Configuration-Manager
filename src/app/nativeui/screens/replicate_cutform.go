@@ -46,13 +46,18 @@ type rpcoSvcRow struct {
 
 // cutWin is the open Cut over window.
 type cutWin struct {
-	r           *Replicate
-	agent, job  string
-	d           *ui.Drawer
-	closeFn     func()
-	closed      bool
-	rehearse    bool
-	verify      string
+	r          *Replicate
+	agent, job string
+	d          *ui.Drawer
+	closeFn    func()
+	closed     bool
+	rehearse   bool
+	verify     string
+	// picked: the person chose the final check. An untouched choice is left
+	// to the target, which knows at that moment whether a compare is still
+	// needed (rules 389 and 396).
+	picked      bool
+	recompare   *ui.Label
 	verifyOpts  []*radioOpt
 	verifyHelp  *ui.Label
 	reviewRows  *ui.Box
@@ -273,15 +278,17 @@ func (w *cutWin) build(j RpJob) {
 	for _, v := range cutVerify {
 		v := v
 		o := &radioOpt{Text: v.Text, Wrap: true, On: v.Value == w.verify}
-		o.OnPick = func() { w.verify = v.Value; w.sync() }
+		o.OnPick = func() { w.verify, w.picked = v.Value, true; w.sync() }
 		w.verifyOpts = append(w.verifyOpts, o)
 		vb.Children = append(vb.Children, o)
 	}
 	w.verifyHelp = formHelp("")
+	w.recompare = ui.Text("", 12, ui.WeightNormal, ui.ToneWarn)
+	w.recompare.Wrap, w.recompare.Hidden = true, true
 	vb.Children = append(vb.Children, w.verifyHelp)
 	w.rehNote = formHelp("")
 	w.rehLink = ui.NewLinkButton("Rehearsal options…", w.openRehearsal)
-	w.live = ui.VBox(8, w.liveText, w.shutdown, w.self, w.restart, vb, ui.HBox(8, w.rehLink), w.rehNote)
+	w.live = ui.VBox(8, w.liveText, w.shutdown, w.self, w.restart, w.recompare, vb, ui.HBox(8, w.rehLink), w.rehNote)
 
 	w.est = ui.VBox(6)
 	w.at = formInput("2026-12-22 6:00 PM", 0)
@@ -392,7 +399,8 @@ func (w *cutWin) sync() {
 	}
 
 	w.live.Hidden = pl == nil || w.carries
-	w.sched.Base().Hidden = pl != nil || w.carries
+	w.sched.Base().Hidden = pl != nil && w.rehearse || w.carries
+	w.verifySync(pl)
 	w.byHand.Hidden = w.carries
 	if pl != nil {
 		n := 0
@@ -465,7 +473,7 @@ func (w *cutWin) sync() {
 	if w.rehearse {
 		w.cut.Text = "Rehearse recovery"
 		w.sched.Disabled = true
-		if pl == nil || done || spec.CutoverAt != "" || len(spec.StopServices) == 0 || st.State == "syncing" || st.Rehearsing {
+		if pl == nil || done || rpCutAt(j) != "" || len(spec.StopServices) == 0 || st.State == "syncing" || st.Rehearsing {
 			w.cut.Disabled = true
 			why = "The rehearsal needs an idle live job with a complete copy and no scheduled cutover."
 			if len(spec.StopServices) == 0 {
@@ -474,7 +482,7 @@ func (w *cutWin) sync() {
 		}
 	}
 	w.why.Text = why
-	if strings.TrimSpace(w.at.Value) != "" && !okAt && pl == nil {
+	if strings.TrimSpace(w.at.Value) != "" && !okAt && !w.sched.Base().Hidden {
 		w.why.Text = strings.TrimSpace(why + " Type the date and time like 2026-12-22 6:00 PM.")
 	}
 	w.why.Hidden = w.why.Text == ""
@@ -1002,7 +1010,7 @@ func (w *cutWin) act(action string, extra map[string]any) {
 	for k, v := range extra {
 		body[k] = v
 	}
-	if res := r.rdyFor(w.agent, w.job); action != "finish-by-hand" && res != nil && res.Revision != "" {
+	if res := r.rdyFor(w.agent, w.job); action != "finish-by-hand" && res != nil && res.Revision != "" && body["reviewed"] == nil {
 		body["reviewed"] = res.Revision
 	}
 	r.note = ""
@@ -1014,7 +1022,16 @@ func (w *cutWin) act(action string, extra map[string]any) {
 				w.say(err.Error(), true)
 				w.more.set(err)
 				if action == "cutover" {
-					w.refused(err.Error(), extra)
+					// The settings that were reviewed go along when the
+					// password carries this cutover on (rule 395).
+					again := map[string]any{}
+					for k, v := range extra {
+						again[k] = v
+					}
+					if v := body["reviewed"]; v != nil {
+						again["reviewed"] = v
+					}
+					w.refused(err.Error(), again)
 				}
 			}
 			r.note, r.isErr = err.Error(), true
@@ -1119,8 +1136,12 @@ func (w *cutWin) doCut() {
 			w.say("Confirm you will shut "+src+" down yourself or select automatic shutdown before "+tName+" takes over. Two servers must never use the same IP address.", true)
 			return
 		}
-		extra["finalVerify"] = w.verify
-		t := "The selected services on " + src + " will stop before the final copy. "
+		extra["finalVerify"] = w.verifyValue()
+		t := ""
+		if drives := recompareDrives(pl); !w.picked && len(drives) > 0 {
+			t = "Every file of " + strings.Join(drives, ", ") + " is compared first, while " + src + " still works. "
+		}
+		t += "The selected services on " + src + " will stop before the final copy. "
 		if down {
 			t += src + " will shut down once the copy succeeds. "
 		} else {
@@ -1133,29 +1154,7 @@ func (w *cutWin) doCut() {
 			t += ". Restart the target when ready."
 		}
 		r.ask("Cut over "+name, []string{t}, "Cut over now", true, func() {
-			if w.asking || w.closed {
-				return
-			}
-			w.asking = true
-			w.sync()
-			w.waitText("cutover")
-			go func() {
-				ctx, c := context.WithTimeout(context.Background(), time.Minute)
-				defer c()
-				err := r.api.Post(ctx, vsURL(tid, ""), map[string]any{"action": "options", "shutdown": down, "restart": restart}, nil)
-				r.onUI(func() {
-					w.asking = false
-					if w.closed {
-						return
-					}
-					w.sync()
-					if err != nil {
-						w.say(err.Error(), true)
-						return
-					}
-					w.act("cutover", extra)
-				})
-			}()
+			w.saveOptions(tid, down, restart, "cutover", extra)
 		})
 		return
 	}
@@ -1184,6 +1183,10 @@ func (w *cutWin) doSchedule() {
 		return
 	}
 	when := FmtWhen(t.UTC().Format(time.RFC3339), r.Now(), false, false)
+	if pl := r.net.livePlanFor(w.agent, j); pl != nil {
+		w.scheduleLive(j, pl, t, when)
+		return
+	}
 	r.ask("Schedule the cutover of "+j.Spec.Name, []string{"Scheduled for " + when + ". " + r.svcCutSummary(w.agent, j)}, "Schedule cutover", false, func() {
 		w.act("schedule", map[string]any{"at": t.UTC().Format(time.RFC3339), "typed": j.Spec.Name})
 	})
@@ -1198,4 +1201,102 @@ func (w *cutWin) doByHand() {
 	r.ask("Finish the cutover of "+j.Spec.Name+" by hand", []string{"The job is marked cut over and stops replicating. Nothing is changed on the server: do this only when you already shut it down."}, "Finish cutover by hand", true, func() {
 		w.act("finish-by-hand", map[string]any{"typed": j.Spec.Name})
 	})
+}
+
+// scheduleLive is rpScheduleLive (rule 386): the target keeps the time of a
+// live move and cuts over whole, the last copy of the drives included.
+func (w *cutWin) scheduleLive(j RpJob, pl *VSPlan, at time.Time, when string) {
+	r := w.r
+	src, tName := r.cutHosts(w.agent, j, pl)
+	restart, tid := w.restart.Checked, r.cutTargetID(j)
+	if !w.shutdown.Checked {
+		w.say("Tick Shut down source server "+src+" first. At a set time nobody may be there to shut it down, and two servers must never use the same name and IP address.", true)
+		return
+	}
+	extra := map[string]any{"at": at.UTC().Format(time.RFC3339), "typed": j.Spec.Name, "finalVerify": w.verifyValue()}
+	if tid != "" {
+		extra["target"] = tid
+	}
+	t := "At " + when + " the selected services on " + src + " stop, its drives are copied a last time and " + src + " shuts down. " + tName + " is prepared to start as " + pl.Source
+	if restart {
+		t += " and restarts by itself."
+	} else {
+		t += ". Restart it when you are ready."
+	}
+	keeps := tName + " keeps the time, so this computer may be off then"
+	if w.reviewEntry != nil && w.reviewEntry.Settings.Enabled {
+		keeps += ", except for the DNS records: keep this application open to have them changed."
+	} else {
+		keeps += "."
+	}
+	r.ask("Schedule the cutover of "+j.Spec.Name, []string{t, keeps}, "Schedule cutover", false, func() {
+		w.saveOptions(tid, true, restart, "schedule", extra)
+	})
+}
+
+// saveOptions posts the shutdown and restart choices to the computer that
+// runs the drive copies, then the action.
+func (w *cutWin) saveOptions(tid string, down, restart bool, action string, extra map[string]any) {
+	if w.asking || w.closed {
+		return
+	}
+	r := w.r
+	w.asking = true
+	w.sync()
+	w.waitText(action)
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), time.Minute)
+		defer c()
+		err := r.api.Post(ctx, vsURL(tid, ""), map[string]any{"action": "options", "shutdown": down, "restart": restart}, nil)
+		r.onUI(func() {
+			w.asking = false
+			if w.closed {
+				return
+			}
+			w.sync()
+			if err != nil {
+				w.say(err.Error(), true)
+				return
+			}
+			w.act(action, extra)
+		})
+	}()
+}
+
+// recompareDrives is rpCutRecompare: the drives the moved server used before
+// a rollback, whose files are all compared once (rule 389).
+func recompareDrives(pl *VSPlan) []string {
+	var out []string
+	if pl != nil {
+		for _, p := range pl.Pairs {
+			if p.Dest != "" && p.Recompare {
+				out = append(out, strings.ToUpper(p.Letter)+":")
+			}
+		}
+	}
+	return out
+}
+
+func (w *cutWin) verifyValue() string {
+	if !w.picked {
+		return ""
+	}
+	return w.verify
+}
+
+// verifySync is rpCutVerifySync: unless the person picks something else, the
+// whole compare after a rollback happens before anything stops.
+func (w *cutWin) verifySync(pl *VSPlan) {
+	drives := recompareDrives(pl)
+	w.recompare.Hidden = len(drives) == 0
+	names := strings.Join(drives, ", ")
+	w.recompare.Text = "The moved server used " + names + " before the rollback, so every file there has to be compared once. That runs first, while the old server still works, and can take hours on a large drive. Database, mail and virtual disk files there are copied again in full, in place, because their dates do not always show a change. Nothing stops until it is done."
+	switch {
+	case !w.picked && len(drives) > 0:
+		w.verify = "before"
+	case !w.picked:
+		w.verify = "after"
+	case w.verify != "before":
+		w.recompare.Text = "The moved server used " + names + " before the rollback, so every file there has to be compared once. With this choice that happens after the services stop, which can add hours of downtime."
+	}
 }

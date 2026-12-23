@@ -157,7 +157,7 @@ func TestAnOldRecoveryPointNamesThePassword(t *testing.T) {
 	r, _, _, _, j := newCpTest(t, false)
 	j.Status.RecoveryPoint, j.RPOSeconds, j.Spec.RPOMinutes = "2026-12-21T10:00:00Z", 21600, 15
 	j.Status.State = "idle"
-	if got := rpJobAdvice(r.state.Agents[0], *j, r.passwordNeeded("a1", *j)); !strings.Contains(got, `wait for the password of SQL01\Administrator`) {
+	if got := rpJobAdvice(r.state.Agents[0], *j, r.passwordNeeded("a1", *j), false, r.Now()); !strings.Contains(got, `wait for the password of SQL01\Administrator`) {
 		t.Fatalf("advice %q", got)
 	}
 }
@@ -231,7 +231,7 @@ func TestARollbackPressIsNotSentAfterAChange(t *testing.T) {
 	s.state = strings.Replace(rbkOld, `"r1"`, `"r2"`, 1)
 	s.gate <- nil
 	q.drain(func() bool { return !w.busy })
-	if w.sent != "" || !strings.HasPrefix(w.status.Text, "Nothing was sent:") || w.isolated.Checked {
+	if w.sent != "" || !strings.HasPrefix(w.status.Text, "Nothing was sent:") {
 		t.Fatalf("sent %q status %q", w.sent, w.status.Text)
 	}
 }

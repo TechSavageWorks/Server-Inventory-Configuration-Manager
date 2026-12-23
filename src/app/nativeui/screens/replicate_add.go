@@ -701,6 +701,8 @@ func (a *rpAdd) pushTarget() {
 		return
 	}
 	body := map[string]any{"computer": comp, "folder": folder, "user": "", "password": ""}
+	other := !a.tSign.isCurrent()
+	r.tgtOther = &other
 	if !a.tSign.isCurrent() {
 		u, p := strings.TrimSpace(a.tUser.Value), a.tPass.Value
 		if u == "" || p == "" {

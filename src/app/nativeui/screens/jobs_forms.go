@@ -31,6 +31,9 @@ func (j *Jobs) postForm(d *ui.Drawer, status *ui.Label, run *ui.Button, body map
 				return
 			}
 			(*closeFn)()
+			act, _ := body["action"].(string)
+			keys, _ := body["keys"].([]string)
+			j.bulkStarted(act, keys)
 		}
 		if j.Post != nil {
 			j.Post(done)

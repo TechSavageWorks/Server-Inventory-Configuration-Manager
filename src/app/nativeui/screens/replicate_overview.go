@@ -654,8 +654,10 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		cutVal, cutTone, cutTitle = "Confirm target", "warning", "Source replication ended. Check the final drive copies and target startup."
 	case st.State == "cut-over":
 		cutVal, cutTone = "Done", "good"
-	case rpTime(spec.CutoverAt) != "":
-		cutVal = FmtWhen(spec.CutoverAt, now, false, false)
+	case rpCutAt(j) != "":
+		cutVal = FmtWhen(rpCutAt(j), now, false, false)
+	case rpCutMissed(j, now) != "":
+		cutVal, cutTone, cutTitle = "Not started", "warning", rpCutMissed(j, now)
 	case st.State == "error":
 		cutVal, cutTone, cutTitle = "Not ready", "danger", "One or more drives failed to copy. Inspect the failed drive and resolve the error before cutting over."
 	case st.State == "syncing":

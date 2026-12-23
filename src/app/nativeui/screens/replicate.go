@@ -34,7 +34,12 @@ type Replicate struct {
 	// anyNeeds: a row shows what its drive copies need, so a narrow window
 	// leaves out the Agent OK chips (.rp-any-needs).
 	anyNeeds bool
-	rcBusy   bool
+	// tgtUpdating holds the targets whose service is being updated from a
+	// job (rule 388); tgtOther is the last sign-in picked for a target: a
+	// different account, or the current one.
+	tgtUpdating map[string]bool
+	tgtOther    *bool
+	rcBusy      bool
 	// jdRedraw redraws an open Job details drawer (rpSyncOpenJobDetails).
 	jdRedraw func()
 	// rvRedraw redraws an open Protect in reverse window after each read
@@ -1048,8 +1053,11 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		if !ok || !b.Contains(p) {
 			return false
 		}
-		_, a, job := rpKeyParts(k)
-		r.startCopies(a, job)
+		if a, j, ok := r.rowJob(k); ok {
+			if n := r.rowNeed(a, j); n.Run != nil && !n.Busy && !r.busy {
+				n.Run()
+			}
+		}
 		return true
 	}
 	progress := &ui.ListColumn{Key: "progress", Title: "Progress", Width: 224, Text: func(k string) string {
@@ -1130,7 +1138,7 @@ func (r *Replicate) rowAction(k string) (string, bool) {
 		return "", false
 	}
 	stale := !a.Live.Reachable && len(a.Live.Jobs) > 0
-	if !stale && rpSeeded(j) && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
+	if !stale && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
 		return "Cut over", true
 	}
 	return "", false
@@ -1144,6 +1152,21 @@ func (r *Replicate) runRowAction(k string) {
 	}
 	r.list.Selected = k
 	r.showPane()
+	// A press that cannot open the window says why (rule 398).
+	if p := r.tasks.Primary; p == nil || p.Disabled {
+		if r.busy {
+			return
+		}
+		why := ""
+		if _, j, ok := r.job(a, b); ok {
+			_, why = r.canCutNow(a, b, j)
+		}
+		if why == "" {
+			why = "This job cannot be cut over now. Its details say what is missing."
+		}
+		r.setNote(why, true)
+		return
+	}
 	r.openCutForm(a, b)
 }
 

@@ -154,6 +154,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 					return
 				}
 				closeFn()
+				j.bulkStarted("cutover", keysOf(rows))
 			}
 			if j.Post != nil {
 				j.Post(done)

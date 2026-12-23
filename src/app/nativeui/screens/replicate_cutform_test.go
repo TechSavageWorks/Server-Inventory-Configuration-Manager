@@ -85,7 +85,7 @@ func TestReplicateCutForm(t *testing.T) {
 	r.vs = &VSState{Plan: &VSPlan{Job: "j1", Agent: "a1", Source: "SQL01", Pairs: []VSPair{{Dest: "D:"}, {Dest: "E:"}}, Restart: true}}
 	r.openCutForm("a1", "j1")
 	w = r.cut
-	if w.live.Hidden || !w.sched.Base().Hidden || !w.shutdown.Checked || !w.restart.Checked {
+	if w.live.Hidden || w.sched.Base().Hidden || !w.shutdown.Checked || !w.restart.Checked {
 		t.Fatalf("live window live %v sched %v down %v restart %v", w.live.Hidden, w.sched.Base().Hidden, w.shutdown.Checked, w.restart.Checked)
 	}
 	if want := "The final copy of 2 drives must finish before target preparation starts."; len(w.liveText.Text) < len(want) || w.liveText.Text[len(w.liveText.Text)-len(want):] != want {
