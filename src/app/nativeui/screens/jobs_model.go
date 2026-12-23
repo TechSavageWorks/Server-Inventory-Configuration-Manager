@@ -44,12 +44,16 @@ type JobRow struct {
 	CopiesEnded bool   `json:"copiesEnded"`
 	// CutoverMissed says why a set cutover did not happen (rule 399).
 	CutoverMissed string `json:"cutoverMissed"`
-	Host          string `json:"host"`
-	OS            string `json:"os"`
-	Agent         string `json:"agent"`
-	Job           string `json:"job"`
-	Plan          string `json:"plan"`
-	VM            string `json:"vm"`
+	// OldVM is the powered-off old VMware VM that waits for a person, and
+	// OldVMFix what the press does (rule 409).
+	OldVM    string `json:"oldVM"`
+	OldVMFix string `json:"oldVMFix"`
+	Host     string `json:"host"`
+	OS       string `json:"os"`
+	Agent    string `json:"agent"`
+	Job      string `json:"job"`
+	Plan     string `json:"plan"`
+	VM       string `json:"vm"`
 	// UsableAt is the newest whole copy a test or cutover can start
 	// from; EarlierPoints counts the older recovery points (usableBadge).
 	UsableAt      string `json:"usableAt"`

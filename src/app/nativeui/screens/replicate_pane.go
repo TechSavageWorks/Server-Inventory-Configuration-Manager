@@ -457,14 +457,14 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	acts = append(acts, rmTasks...)
 	if note := rpCutMissed(j, r.Now()); rpCutAt(j) != "" || busy || note != "" && !done {
-		text := "Cancel scheduled cutover"
+		text, tip := "Cancel scheduled cutover", "Takes the time back. Copies carry on."
 		if note != "" {
-			text = "Clear missed cutover"
+			text, tip = "Clear missed cutover", "Forgets the missed time and its alert. Copies carry on."
 		}
 		if busy {
-			text = "Cancel cutover"
+			text, tip = "Cancel cutover", "Stops the cutover that is running."
 		}
-		acts = append(acts, &ui.Task{Text: text, Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "cancel-cutover", nil) }})
+		acts = append(acts, &ui.Task{Text: text, Tooltip: tip, Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "cancel-cutover", nil) }})
 	}
 	more = append(more, &ui.Task{Text: "History…", Icon: "migHistory", OnClick: func() { r.openJobHistory(agentID, jobID) }})
 	more = append(more, &ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {

@@ -21,7 +21,10 @@ func (j *Jobs) rowFix(r JobRow) (string, func()) {
 		}
 	}
 	if containsStr(r.Actions, "resumecutover") {
-		return "Resume and cut over now", func() { j.askResumeCut(r) }
+		return resumeCutLabel(r), func() { j.askResumeCut(r) }
+	}
+	if containsStr(r.Actions, "oldvm") {
+		return oldVMLabel(r), func() { j.askOldVM(r) }
 	}
 	if e := j.explain(r); e != nil {
 		if run := j.errFix(r, e.Fix); run != nil {
@@ -68,29 +71,68 @@ func containsStr(list []string, s string) bool {
 	return false
 }
 
-// askResumeCut is the page's Resume and cut over now confirmation.
+// resumeCutLabel is asResumeCutButton's text: a missed cutover (rule 408)
+// is not paused, so there is nothing to resume.
+func resumeCutLabel(r JobRow) string {
+	if r.CutoverMissed != "" {
+		return "Cut over now…"
+	}
+	return "Resume and cut over now"
+}
+
+// oldVMLabel is asOldVMButton's text: what the plan chose for the old VM.
+func oldVMLabel(r JobRow) string {
+	if r.OldVMFix != "" {
+		return r.OldVMFix
+	}
+	return "Change the old VM"
+}
+
+// askResumeCut is the confirmation of Resume and cut over now, and of Cut
+// over now for a missed cutover.
 func (j *Jobs) askResumeCut(r JobRow) {
+	title, button := "Resume and cut over "+r.Name+"?", "Resume and cut over now"
+	text := r.Name + " is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: "
+	if r.CutoverMissed != "" {
+		title, button = "Cut over "+r.Name+" now?", "Cut over now"
+		text = "Its cutover did not start at its time. It starts now instead: "
+	}
+	j.askRowAct(title, button, text+"its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.",
+		"I understand "+r.Name+" is shut down and cut over now",
+		map[string]any{"action": "resumecutover", "keys": []string{r.Key}, "confirm": "1"})
+}
+
+// askOldVM is the confirmation for the old VM of a job cut over before the
+// update (rule 409).
+func (j *Jobs) askOldVM(r JobRow) {
+	j.askRowAct(oldVMLabel(r)+"?", oldVMLabel(r),
+		"Changes the powered-off old VMware VM "+r.OldVM+" as the plan chose. "+r.Name+" was cut over before this version was installed, so nothing is changed without you. Records are saved first, so a rollback puts it back.",
+		"I understand the old VM "+r.OldVM+" is changed as the plan chose",
+		map[string]any{"action": "oldvm", "keys": []string{r.Key}})
+}
+
+// askRowAct asks with a tick box before a row's action is posted.
+func (j *Jobs) askRowAct(title, button, text, understand string, body map[string]any) {
 	if j.ctx == nil {
 		return
 	}
-	tick := ui.NewConfirmTick("I understand "+r.Name+" is shut down and cut over now", nil)
+	tick := ui.NewConfirmTick(understand, nil)
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
-	run := ui.PrimaryButton("Resume and cut over now", nil)
+	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Resume and cut over "+r.Name+"?", ui.VBox(12,
-		formHelp(r.Name+" is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created."),
-		tick, status), run, cancel)
+	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
 		if tick.Checked {
-			j.postForm(d, status, run, map[string]any{"action": "resumecutover", "keys": []string{r.Key}, "confirm": "1"}, &closeFn)
+			j.postForm(d, status, run, body, &closeFn)
 		}
 	}
 	closeFn = d.Open(j.ctx)
+	j.planConfirmLast = &planConfirmUI{tick: tick, run: run}
 }
 
 // Fix button colors (.dp-fix in the Stage design).
@@ -229,9 +271,17 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 
 func (j *Jobs) resumeLine(r JobRow, out []ui.Widget) []ui.Widget {
 	if containsStr(r.Actions, "resumecutover") {
-		rc := ui.SecondaryButton("Resume and cut over now", "", func() { j.askResumeCut(r) })
+		rc := ui.SecondaryButton(resumeCutLabel(r), "", func() { j.askResumeCut(r) })
 		rc.Tooltip = "Resumes " + r.Name + " alone and starts its overdue cutover now"
+		if r.CutoverMissed != "" {
+			rc.Tooltip = "Starts the missed cutover of " + r.Name + " now"
+		}
 		out = append(out, ui.HBox(0, rc, ui.Spacer()))
+	}
+	if containsStr(r.Actions, "oldvm") {
+		ov := ui.SecondaryButton(oldVMLabel(r), "", func() { j.askOldVM(r) })
+		ov.Tooltip = "Does what the plan chose for the powered-off old VM " + r.OldVM
+		out = append(out, ui.HBox(0, ov, ui.Spacer()))
 	}
 	return out
 }

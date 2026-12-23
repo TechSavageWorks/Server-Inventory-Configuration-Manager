@@ -45,6 +45,7 @@ var rpAlertMeans = map[string]string{
 	"rpo":     "The newest complete copy is older than the job's recovery point limit, so a failover now would lose more than you allowed.",
 	"failing": "Several copy rounds in a row have failed. The job keeps trying on its own.",
 	"cutover": "A cutover was stopped and rolled back. The old server runs as before.",
+	"missed":  "The old server runs as before and copies carry on. Open the job to cut over now, choose another time or clear it.",
 	"stopped": "The agent on this server stopped unexpectedly, or was ended from outside. It started again by itself.",
 }
 

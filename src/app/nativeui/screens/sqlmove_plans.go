@@ -70,6 +70,8 @@ func sqTrack(d SqDB) ([]string, string) {
 	case seeded || d.Method == "backup":
 		if rpTime(d.CutoverAt) != "" {
 			next = "Cutover at " + FmtWhen(d.CutoverAt, time.Now(), false, false)
+		} else if d.missed() {
+			next = "Cut over now, or clear the missed time"
 		} else {
 			next = "Test, then cut over"
 		}
@@ -436,7 +438,16 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 		}
 	}
 	last := &ui.ListColumn{Key: "last", Title: "Last log shipped", Width: 160, Text: func(k string) string { return s.sqLastShipped(row(k)) }}
-	state := &ui.ListColumn{Key: "state", Title: "State", Width: 200, Text: func(k string) string { return sqStateText[row(k).State] }}
+	stateW := 200.0
+	if p := s.state.plan(planID); p != nil {
+		for _, d := range p.Databases {
+			if d.missed() {
+				stateW = 460 // room for the missed time and its button
+			}
+		}
+	}
+	fixAt := map[string]ui.Rect{}
+	state := &ui.ListColumn{Key: "state", Title: "State", Width: stateW, Text: func(k string) string { return sqStateText[row(k).State] }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		d := row(k)
 		w := paintChipAt(x, c, sqChip(d), cell.X, cell)
@@ -445,11 +456,32 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 		if d.Step != "" && d.Error == "" && d.Test == nil {
 			hint, tone = sqStepShort(d.Step), x.Theme.Ink
 		}
+		delete(fixAt, k)
+		if d.missed() {
+			tone = x.Theme.Themed(hintWarn, ui.TwinText)
+			if hint != "" {
+				hint += " · "
+			}
+			hint += "Cutover missed " + FmtWhen(d.CutoverMissed, s.Now(), false, false)
+			if d.canCut() {
+				w := c.MeasureText(x.Theme.SansFont(12, ui.WeightSemibold), sqMissedFix).W + 20
+				b := paintFix(x, c, sqMissedFix, cell.Right()-w, cell)
+				fixAt[k], cell.W = b, b.X-6-cell.X
+			}
+		}
 		if hint == "" || at+8 > cell.Right() {
 			return
 		}
 		f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 		ui.TextCentered(c, f, tone, at, cell, ui.TextFits(c, f, hint, cell.Right()-at))
+	}
+	state.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		b, ok := fixAt[k]
+		if !ok || !b.Contains(p) {
+			return false
+		}
+		s.cutOne(planID, k)
+		return true
 	}
 	return []*ui.ListColumn{name, how, wave, prog, last, state}
 }
@@ -481,7 +513,7 @@ func (s *SqlMove) paneRender() {
 	if !found {
 		want = ""
 		for _, r := range rows {
-			if r.d.Error != "" {
+			if r.d.Error != "" || r.d.missed() {
 				want = r.key
 				break
 			}
@@ -568,6 +600,9 @@ func (s *SqlMove) paneRender() {
 	if db.Note != "" {
 		main.Children = append(main.Children, s.longLine(db.Note, ui.ToneText))
 	}
+	if db.missed() {
+		main.Children = append(main.Children, s.missedBox(p, db))
+	}
 	if len(main.Children) == 0 {
 		t := "Nothing needs doing now."
 		if db.State == "done" {
@@ -641,6 +676,12 @@ func (s *SqlMove) dbActions(p *SqPlan, dbs []SqDB, forSel, multi bool) []dpBtn {
 	}
 	add("Cut over…", "cutover", true, !anyNotDone, done, openCut("cutover"))
 	add("Schedule cutover…", "schedule", false, !anyNotDone, done, openCut("schedule"))
+	for _, d := range dbs {
+		if rpTime(d.CutoverAt) != "" && d.State != "done" && d.State != "cutting" {
+			add("Cancel scheduled cutover", "unschedule", false, false, "", nil)
+			break
+		}
+	}
 	if multi || !allTestOrDone {
 		add("Test", "test", false, allTestOrDone, "All selected databases are already cut over or testing.", nil)
 	}
@@ -726,7 +767,7 @@ func (s *SqlMove) signIn(p *SqPlan) {
 
 var sqCutTexts = map[string]string{
 	"cutover":  "The ticked databases stop taking changes on the old server (users are disconnected), the last changes are copied and they come online on the new server. Roll back brings the old ones back.",
-	"schedule": "The ticked databases are cut over at the time chosen, while this application is open.",
+	"schedule": "The ticked databases are cut over at the time chosen, while this application is open. If it is closed or the plan is paused then, it asks before it cuts over late.",
 	"rollback": "The new copies are taken offline (not deleted) and the old databases come back online as they were at cutover. Changes made on the new server since then are not on the old one.",
 }
 

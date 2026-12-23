@@ -762,6 +762,12 @@ func actionName(act string) string {
 			return a.text
 		}
 	}
+	switch act {
+	case "resumecutover":
+		return "Cut over now"
+	case "oldvm":
+		return "Change the old VM"
+	}
 	return ""
 }
 
@@ -823,7 +829,7 @@ func (j *Jobs) showPane() {
 	if r.CutoverBlocked != "" {
 		lines = append(lines, ui.Text(r.CutoverBlocked, 12, ui.WeightNormal, ui.ToneWarn))
 	}
-	if r.CutoverMissed != "" {
+	if r.CutoverMissed != "" && !strings.Contains(r.Reason, r.CutoverMissed) {
 		l := ui.Text(r.CutoverMissed, 12, ui.WeightNormal, ui.ToneWarn)
 		l.Wrap = true
 		lines = append(lines, l)
@@ -881,6 +887,9 @@ func (j *Jobs) showPane() {
 	for _, a := range quickActions {
 		if contains(r.Actions, a.act) {
 			a, key, name := a, r.Key, r.Name
+			if a.act == "cancelcutover" && r.CutoverMissed != "" {
+				a.text, a.tip = "Clear the missed time", "Forgets the missed time of %s. Copies carry on."
+			}
 			acts = append(acts, &ui.Task{Text: a.text, Icon: a.icon, Tooltip: fmt.Sprintf(a.tip, name), OnClick: func() { j.run(a.act, key) }})
 		}
 	}

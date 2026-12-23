@@ -107,21 +107,27 @@ type SqDbReason struct {
 
 // SqDB is one database of a plan (sqlDB).
 type SqDB struct {
-	Name       string  `json:"name"`
-	TargetName string  `json:"targetName"`
-	Method     string  `json:"method"`
-	Wave       int     `json:"wave"`
-	State      string  `json:"state"`
-	Step       string  `json:"step"`
-	Error      string  `json:"error"`
-	Seeded     string  `json:"seeded"`
-	LastRound  string  `json:"lastRound"`
-	CutoverAt  string  `json:"cutoverAt"`
-	TestedAt   string  `json:"testedAt"`
-	Test       *SqTest `json:"test"`
-	Sync       string  `json:"sync"`
-	QueueKB    float64 `json:"queueKB"`
-	Note       string  `json:"note"`
+	Name       string `json:"name"`
+	TargetName string `json:"targetName"`
+	Method     string `json:"method"`
+	Wave       int    `json:"wave"`
+	State      string `json:"state"`
+	Step       string `json:"step"`
+	Error      string `json:"error"`
+	Seeded     string `json:"seeded"`
+	LastRound  string `json:"lastRound"`
+	CutoverAt  string `json:"cutoverAt"`
+	// CutoverMissed is a cutover time that passed while the application was
+	// closed or the plan was paused (rule 408).
+	CutoverMissed string `json:"cutoverMissed"`
+	Facts         struct {
+		AG string `json:"ag"`
+	} `json:"facts"`
+	TestedAt string  `json:"testedAt"`
+	Test     *SqTest `json:"test"`
+	Sync     string  `json:"sync"`
+	QueueKB  float64 `json:"queueKB"`
+	Note     string  `json:"note"`
 }
 
 // SqTest is a database's test copy.
