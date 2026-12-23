@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.54" lang="en">
+<html data-demo-version="3.6.56" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -8101,7 +8101,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.54. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.56. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -10253,6 +10253,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               <span class="vm-note" id="rpReconnectHint">Check the original folder and reuse the files already copied. The job stays paused.</span>
             </div>
             <div class="restore-alert danger hidden" id="rpDetailsError" role="status"></div>
+            <div class="hidden" id="rpPaneJournal"></div>
             <div class="hidden" id="rpHoldBox" aria-live="polite"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLiveEnded"><span class="vm-note vm-warn">Drive copies stopped: these drives had their last copy, so nothing copies them now. Cut over also copies them again.</span><button class="secondary-button" id="rpLiveStart" type="button">Start drive copies</button></div><div class="migrate-row hidden" id="rpLiveOld"><span class="vm-note vm-warn">The Target Service is older than this app. The drive copies and the cutover run there, so update it to get the latest fixes. Jobs and settings are kept.</span><button class="secondary-button" id="rpLiveOldGo" type="button">Update target</button></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="hidden" id="rpLivePassKeep"><label class="vm-check"><input type="checkbox" id="rpLivePassRemember"><span data-rp-remember>Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label></div><div class="migrate-row hidden" id="rpLiveSaved"><span class="vm-note" id="rpLiveSavedText"></span><button class="secondary-button" id="rpLiveForget" type="button">Forget password</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><div class="rp-live-steps" id="rpLiveSteps"></div></div>
             <div class="hidden" id="rpAlsoBox"><div class="rp-subhead">Other targets</div><div class="vm-table-wrap"><table class="vm-table" id="rpAlsoTable"><thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Recovery point</th><th scope="col">Sent last round</th><th scope="col">Passes on to</th></tr></thead><tbody id="rpAlsoRows"></tbody></table></div></div>
             <div class="hidden" id="rpJobOverviewHome"><div class="iv-job-overview" id="rpJobOverviewCards">
@@ -10262,6 +10263,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
                 <div class="rp-tiles" id="rpHeroTiles"></div>
                 <p class="vm-note hidden" id="rpRecoverySummary"></p>
                 <div class="rp-hero-next hidden" id="rpDetailsAdvice" role="status"></div>
+                <div class="hidden" id="rpDetailsJournal"></div>
                 <p class="vm-note hidden" id="rpButtonsReason"></p>
               </div>
               <div class="iv-card hidden" id="rpTransferCard">
@@ -10640,7 +10642,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.54</strong> · Collector <strong>v3.6.54</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.56</strong> · Collector <strong>v3.6.56</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11650,7 +11652,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.54</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.56</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11661,8 +11663,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.54 · Collector v3.6.54</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.54.</div></div>
+    <div class="about-versions">Interface v3.6.56 · Collector v3.6.56</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.56.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -28650,6 +28652,46 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     d._ivText=rpJobOverviewText(facts,j);
   }
+  // Rule 425: drives read whole because their change journal is too short,
+  // each with its one button. Built again only when something changed, so a
+  // press is never lost to a refresh.
+  function rpRenderShortJournals(st){
+    var box=byId('rpDetailsJournal'),list=rpShortJournals(st),sig=(rpDetail?rpDetail.agent+'/'+rpDetail.id:'')+JSON.stringify([list,rpDetail?rpJournalSig(rpDetail.agent,rpDetail.id,list):'']);
+    // The panel under the list has the same lines as the job's details.
+    [box,byId('rpPaneJournal')].forEach(function(to){
+      to.classList.toggle('hidden',!list.length);if(to._sig===sig){return;}to._sig=sig;to.textContent='';
+      if(rpDetail){rpJournalRows(to,rpDetail.agent,rpDetail.id,list);}
+    });
+  }
+  // rpGrown remembers a press until a round reports the journal's new size, so
+  // the row says what is happening and a redraw does not offer it again.
+  var rpGrown={};
+  function rpShortJournals(st){return !st||st.state==='cut-over'||st.state==='cutting-over'?[]:vmArr(st.shortJournals);}
+  function rpGrownOf(agent,id,s){var g=rpGrown[agent+'|'+id+'|'+s.drive];return g&&(!g.size||g.size===s.size)?g:null;}
+  function rpJournalSig(agent,id,list){return list.map(function(s){var g=rpGrownOf(agent,id,s);return g?g.state:'';}).join();}
+  // rpGrowButton: such a button outside those rows says the same after a press.
+  function rpGrowButton(b,drive){
+    var j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null,s=rpShortJournals(j&&j.status).filter(function(x){return x.drive===drive;})[0];
+    if(!s){return;}b.setAttribute('data-rdy-size',String(s.size||0));
+    var g=rpGrownOf(rpDetail.agent,rpDetail.id,s);if(!g){return;}
+    b.disabled=true;b.textContent=g.state==='done'?'Made larger':'Making it larger\u2026';
+    offWhy(b,g.state==='done'?'The change journal of '+drive+': is larger now. Restart the old server once, then let a round finish.':'Windows on the old server is making it larger now.');
+  }
+  // rpJournalRows: one line for each drive, with its button, in the job's
+  // details and in the panel under Jobs.
+  function rpJournalRows(box,agent,id,list){
+    list.forEach(function(s){
+      var g=s.want&&s.drive?rpGrownOf(agent,id,s):null,done=g&&g.state==='done';
+      var row=el('div','vm-note',(done?'The change journal of '+s.drive+': is larger now. A round that is already running still reads everything; the next one shows whether it is large enough.':s.text)+' ');row.setAttribute('data-rp-journal',s.drive||'');
+      if(s.want&&s.drive&&!done){
+        var b=el('button','secondary-button',g?'Making it larger\u2026':'Make the change journal of '+s.drive+': larger');b.type='button';
+        b.setAttribute('data-rdy-act','journalgrow');b.setAttribute('data-rdy-drive',s.drive);b.setAttribute('data-rdy-agent',agent);b.setAttribute('data-rdy-job',id);b.setAttribute('data-rdy-size',String(s.size||0));
+        if(g){b.disabled=true;offWhy(b,'Windows on the old server is making it larger now.');}
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    });
+  }
   function renderRpDetails(){
     var j=rpJob(rpDetail.agent,rpDetail.id),a=rpAgent(rpDetail.agent);
     if(!j||!a){byId('rpDetails').classList.add('hidden');rpDetail=null;return;}
@@ -28664,6 +28706,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(msgEl){msgEl.textContent=msgText;msgEl.classList.toggle('hidden',!msgText);}
     var jr=rpJobRole(a,j),jrBox=byId('rpDetailsRole');jrBox.setAttribute('data-role-kind',jr.kind);byId('rpDetailsRoleText').textContent=jr.text;jrBox.classList.toggle('hidden',!jr.text);
     var adv=byId('rpDetailsAdvice'),advice=rpJobAdvice(a,j);adv.textContent=advice?'Next: '+advice:'';adv.classList.toggle('hidden',!advice);adv.setAttribute('data-rp-advice',spec.id);
+    rpRenderShortJournals(st);
     var agentErr=(a.live&&a.live.error)||'';
     var items=driveItemsForJob(rpDetail.agent,rpDetail.id,j,agentErr);
     var errBox=byId('rpDetailsError'),errNow=fs?(fs.firstError||''):(st.lastError&&!rpErrorEarlier(j)?st.lastError:'');
@@ -29919,7 +29962,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
   var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
   var rdyEx=null;
-  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',journalon:'Turn on the change journal',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
+  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',journalon:'Turn on the change journal',journalgrow:'Make the change journal larger',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
   // Rule 407: nothing failed, the servers' answers are only too old or not
   // here yet, as right after the application started.
@@ -29987,7 +30030,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         li.appendChild(el('span','nw-check-text',f.text));
         if(f.action==='bmc'){var row=el('span','ah-bmc'),inp=document.createElement('input');inp.type='text';inp.spellcheck=false;inp.autocomplete='off';inp.placeholder='iDRAC or iLO address, such as 192.0.2.10';inp.setAttribute('aria-label','Controller address of the old server');inp.setAttribute('data-ah-bmc-address','');
           var b=el('button','secondary-button',f.label||'Record its controller');b.type='button';b.setAttribute('data-ah-bmc','');row.appendChild(inp);row.appendChild(b);li.appendChild(row);}
-        else if(f.action&&RDY_ACTIONS[f.action]){var fx=el('button','secondary-button',f.label||RDY_ACTIONS[f.action]);fx.type='button';fx.setAttribute('data-rdy-act',f.action);fx.setAttribute('data-rdy-drive',String(f.id).replace(/^journal-/,''));li.appendChild(fx);}
+        else if(f.action&&RDY_ACTIONS[f.action]){var fx=el('button','secondary-button',f.label||RDY_ACTIONS[f.action]);fx.type='button';fx.setAttribute('data-rdy-act',f.action);var fd=String(f.id).replace(/^(journal|whole)-/,'');fx.setAttribute('data-rdy-drive',fd);if(f.action==='journalgrow'){rpGrowButton(fx,fd);}li.appendChild(fx);}
         fl.appendChild(li);});
       box.appendChild(fl);
     }else{box.appendChild(el('p','vm-note','Nothing found that would make the downtime long.'));}
@@ -30030,7 +30073,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   });
   function rdyPost(body,done){
     request('POST','/api/repl/readiness',body,function(err,data){
-      if(!err&&data&&data.readiness&&rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[body.agent+'/'+body.id]=data.readiness;renderRpDetails();}
+      if(!err&&data&&data.readiness&&rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[body.agent+'/'+body.id]=data.readiness;if(rpDetail){renderRpDetails();}}
       done(err);
     });
   }
@@ -30043,13 +30086,30 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     actShow(byId('rdyExForm'),true);
   });
   document.addEventListener('click',function(e){
-    var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b||!rpDetail){return;}
+    var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b){return;}
+    if(b.hasAttribute('data-rdy-job')){rdyJournalGrow(b,b.getAttribute('data-rdy-agent'),b.getAttribute('data-rdy-job'),b.getAttribute('data-rdy-drive'));return;}
+    if(!rpDetail){return;}
     var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;
+    if(act==='journalgrow'){rdyJournalGrow(b,agent,id,b.getAttribute('data-rdy-drive'));return;}
     if(act==='journalon'){rdyJournalOn(b,agent,id,b.getAttribute('data-rdy-drive'));return;}
     b.disabled=true;
     vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcpartnerstart:'Starting SYSVOL replication on the other domain controllers, then reading the roles again.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
     rdyPost({agent:agent,id:id,action:act},function(err){b.disabled=false;if(err){vmSetStatus('rpDetailsStatus',err,true);}});
   });
+  // Rule 425: its size is changed by this press only.
+  function rdyJournalGrow(b,agent,id,drive){
+    var d=drive+':';
+    cfmAsk({title:'Make the change journal of '+d+' larger?',text:['Windows on the old server then keeps a longer list of which files change on '+d+'. The list may use four times the space it uses now, at least 128 MB and at most 1 GB of '+d+'.','Nothing restarts, no file changes and nothing already copied is lost.'],button:'Make it larger'},function(){
+      var inPane=!!b.closest('#asPane'),key=agent+'|'+id+'|'+drive,size=Number(b.getAttribute('data-rdy-size')||0);
+      var say=function(text,bad){if(inPane){if(bad){notice(text,true);}return;}vmSetStatus('rpDetailsStatus',text,bad);if(byId('rpCutForm').open){vmSetStatus('rpCutStatus',text,bad);}};
+      var mark=function(state){if(state){rpGrown[key]={size:size,state:state};}else{delete rpGrown[key];}if(rpDetail){renderRpDetails();}if(byId('asPane').offsetParent){asPaneRender(asShown());}};
+      b.disabled=true;offWhy(b,'Windows on the old server is making it larger now.');say('Making the change journal of '+d+' larger.',false);mark('busy');
+      rdyPost({agent:agent,id:id,action:'journalgrow',drive:drive},function(err){
+        if(err){b.disabled=false;offWhy(b,'');}else{offWhy(b,'The change journal of '+d+' is larger now. The next copy shows whether it is large enough.');}
+        mark(err?'':'done');say(err||'The change journal of '+d+' is larger now. The next copy shows whether it is large enough.',!!err);
+      });
+    });
+  }
   // Rule 402: a drive's change journal is turned on by this press only.
   function rdyJournalOn(b,agent,id,drive){
     var d=drive+':';
@@ -36243,7 +36303,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       closeDriveInspector();
     }
     var mpx=r.kind==='plan'?asMpVm(r):null;
-    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),((mpState||{}).cutovers||{})[mpx.v.name]||null,rcStatusOf(mpx.v.name),mpBusy]:null]);
+    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),((mpState||{}).cutovers||{})[mpx.v.name]||null,rcStatusOf(mpx.v.name),mpBusy]:null]);
     dpShow(d,r.name,dpChips(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
       f.appendChild(asStagePath(r));
       // A plan VM shows the plan's own per-VM details and tools here (one home, James 2026-12-17), with the Jobs actions for it below.
@@ -36283,6 +36343,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         strip.appendChild(mRight);
         f.appendChild(strip);
         if(asHasProgress(r)){var pg=el('div','as-progress');asProgressInto(pg,r,false);f.appendChild(pg);}
+        rpJournalRows(f,r.agent,r.job,rpShortJournals(r.jobStatus));
         asJobDisks(f,r,jobItems,jobAgErr);sdPaneGrid(f,r,jobItems);
         var qa=el('div','dp-actions');
         if(!sel.length){asAppendSingleRowActions(qa,r,true);}

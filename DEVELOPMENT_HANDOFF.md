@@ -1,15 +1,23 @@
-## Warning before a long last copy · 3.6.56 prepared (2026-12-23, not published yet)
+## Quick last copy without a restart · 3.6.57 prepared (2026-12-23, not published yet)
 
-- Carries #1324: the Cut over window says beforehand when the last copy of a disk copied as blocks has to read everything in use because the change journal does not go back to the old server's last start, with the drive, the reason, the last round's time and a button that makes the journal larger. It never blocks the cutover. Version 3.6.56 in `main.go` and the collector.
-- Only the app needs the update; the agents and the Target Service from 3.6.55 stay as they are.
-- The long last copy itself is still a known issue.
+- Carries #1329 (rules 434 and 435): when the change journal of a disk copied as blocks does not go back to the old server's last start, the agent asks Windows during one full round which files are in use, and later rounds read those files and what changed, so no restart or larger journal is needed. The last round of a cutover never asks; when asking fails, everything is as before. Version 3.6.57 in `main.go` and the collector.
+- The signed lab build 5be60213 passed its lab cutover.
+- The old server's agent needs the update too.
 
-## Short change journal said, read after the restart fixed · 3.6.55 prepared (2026-12-23, not published yet)
+## Warning before a long last copy · 3.6.56 published (2026-12-23)
 
-- Carries #1318 (rules 425 to 432): a change journal too short is shown with one button that makes it larger; page files read as free space in disk copies; a stop during a write no longer forces a whole comparison; one open copy of the app per data folder; the read after the restart always runs when the window showed it and fails only for a copied file that can't be read; a named SQL instance that can't be looked up is a warning while its service runs; "Check the copy" loads ahead and took 2.0 s instead of 36.2 s in the lab. Version 3.6.55 in `main.go` and the collector.
-- Known issue: on a disk copied as blocks of a server that has run for a long time with a short change journal, the last round can read everything in use while the services are stopped.
+- [3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.56) shipped at 17:19 UTC from [7551c0d25229](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7551c0d25229c34631c9d996c11c43057b1a64a2) via #1328, batch #1330 and #1331. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390346123) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390347242) passed. See the [published verification](docs/VALIDATION.md#3656-published-verification).
+- Carries #1324: the Cut over window says beforehand when the last copy of a disk copied as blocks has to read everything in use because the change journal does not go back to the old server's last start, with the drive, the reason, the last round's time and a button that makes the journal larger. It never blocks the cutover. Only the app needs the update.
+- Known issue: the long last copy itself is still there, as in 3.6.52 to 3.6.55.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393326786) and from [3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393331615) to 3.6.56 each passed 46 checks.
+
+## Short change journal said, read after the restart fixed · 3.6.55 published (2026-12-23)
+
+- [3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.55) shipped at 16:07 UTC from [fc1a8370e52a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fc1a8370e52a944f705e22998b8afdae9655973e) via #1323, batch #1325 and #1326. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51374139424) passed; its publish job was re-run once after GitHub answered the release creation with HTTP 500 (no release or tag had been made). [Main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51374139934) passed. See the [published verification](docs/VALIDATION.md#3655-published-verification).
+- Carries #1318 (rules 425 to 432): a change journal too short is shown with one button that makes it larger; page files read as free space in disk copies; a stop during a write no longer forces a whole comparison; one open copy of the app per data folder; the read after the restart always runs when the window showed it and fails only for a copied file that can't be read; a named SQL instance that can't be looked up is a warning while its service runs; "Check the copy" loads ahead. The old server's agent and the Target Service need the update too.
 - The signed lab build of #1318 (dfdab965) passed all four lab tests.
-- The old server's agent and the Target Service need the update too.
+- Known issue: on a disk copied as blocks, when the change journal does not go back to the old server's last start, the last round reads everything in use while the services are stopped.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51379189955) and from [3.6.54](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51379195652) to 3.6.55 each passed 46 checks.
 
 ## Compare before the stop, Starting after a cutover · 3.6.54 published (2026-12-23)
 
