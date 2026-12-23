@@ -1,0 +1,35 @@
+name: Native upgrade rehearsal
+# Development branch of the native window only: opens 3.6.44's saved
+# (fictional) migrations with a signed test build and goes back.
+on:
+  push:
+    branches: [claude/project-thread-ozmk03]
+    paths: [scripts/Test-NativeUpgrade.ps1, .github/workflows/native-upgrade.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  # The signed preview run whose program is tested.
+  PREVIEW_RUN: '51229738184'
+jobs:
+  rehearsal:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-build
+          path: build
+          run-id: ${{ env.PREVIEW_RUN }}
+          github-token: ${{ github.token }}
+      - name: 3.6.44, the native build, and back
+        shell: powershell
+        run: |
+          $exe=Get-ChildItem build -Recurse -Filter Server-Inventory-Configuration-Manager.exe|Select-Object -First 1
+          .\scripts\Test-NativeUpgrade.ps1 -ExecutablePath $exe.FullName -OutputPath .\rehearsal
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal
+          path: rehearsal

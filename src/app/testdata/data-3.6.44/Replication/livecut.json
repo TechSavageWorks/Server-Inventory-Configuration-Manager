@@ -1,0 +1,18 @@
+{
+  "agent": "ag-done",
+  "job": "job-done",
+  "running": false,
+  "done": true,
+  "steps": [
+    {
+      "id": "cutover",
+      "title": "Stop the old server",
+      "state": "done",
+      "startedAt": "2026-12-02T02:17:07Z",
+      "finishedAt": "2026-12-02T02:17:07Z"
+    }
+  ],
+  "started": "2026-12-02T01:17:07Z",
+  "finished": "2026-12-02T02:17:07Z",
+  "rolledBack": "0001-01-01T00:00:00Z"
+}
