@@ -1,0 +1,50 @@
+{
+  "jobs": [
+    {
+      "id": "ff-done",
+      "name": "Shares to SAMPLE-FS21",
+      "source": "SAMPLE-FS20",
+      "target": "SAMPLE-FS21",
+      "items": [
+        {
+          "name": "Data",
+          "share": "Data",
+          "path": "D:\\Data",
+          "destPath": "D:\\Data",
+          "lastSync": "0001-01-01T00:00:00Z"
+        }
+      ],
+      "minutes": 15,
+      "failover": {},
+      "createdAt": "2026-11-23T02:17:07Z",
+      "lastSync": "2026-12-02T02:17:07Z",
+      "lastTry": "0001-01-01T00:00:00Z",
+      "nextSync": "2026-12-02T02:17:07Z",
+      "failedOverAt": "2026-12-02T02:17:07Z",
+      "undoneAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "id": "ff-open",
+      "name": "Profiles",
+      "source": "SAMPLE-FS22",
+      "target": "SAMPLE-FS23",
+      "items": [
+        {
+          "name": "Data",
+          "share": "Data",
+          "path": "D:\\Data",
+          "destPath": "D:\\Data",
+          "lastSync": "0001-01-01T00:00:00Z"
+        }
+      ],
+      "minutes": 15,
+      "failover": {},
+      "createdAt": "2026-11-23T02:17:07Z",
+      "lastSync": "2026-12-02T02:17:07Z",
+      "lastTry": "0001-01-01T00:00:00Z",
+      "nextSync": "2026-12-02T02:17:07Z",
+      "failedOverAt": "0001-01-01T00:00:00Z",
+      "undoneAt": "0001-01-01T00:00:00Z"
+    }
+  ]
+}

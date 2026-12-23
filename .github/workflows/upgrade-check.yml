@@ -1,0 +1,43 @@
+# Throwaway: opens fictional 3.6.44 data with a signed build. Not for merging.
+name: Upgrade check (throwaway)
+on:
+  push:
+    branches: [claude/project-thread-i20ori]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Get the builds
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = (Get-Content tests/upgrade-check/run-id.txt).Trim()
+          if ($run -like 'v*') { gh release download $run -p Server-Inventory-Configuration-Manager.exe -D new } else { gh run download $run -n release-build -D new }
+          $exe = Get-ChildItem new -Recurse -Filter Server-Inventory-Configuration-Manager.exe | Select-Object -First 1
+          Copy-Item $exe.FullName new.exe
+          gh release download v3.6.44 -p Server-Inventory-Configuration-Manager.exe -D old
+          Copy-Item old/Server-Inventory-Configuration-Manager.exe old.exe
+          foreach ($f in 'old.exe','new.exe') { $s = Get-AuthenticodeSignature $f; "$f $($s.Status) $($s.SignerCertificate.Subject) $((Get-Item $f).VersionInfo.FileVersion) $((Get-FileHash $f).Hash)" }
+          # Real Windows-sealed agent keys for this account.
+          Add-Type -AssemblyName System.Security
+          $p = 'tests/upgrade-check/data/Replication/agents.json'
+          $j = Get-Content $p -Raw | ConvertFrom-Json
+          foreach ($a in $j.agents) { $a.sealedKey = [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes('sample-key-0123456789abcdef012345'), $null, 'CurrentUser')) }
+          $j | ConvertTo-Json -Depth 50 | Set-Content $p -Encoding utf8NoBOM
+      - name: Open the data in each version
+        shell: pwsh
+        run: node tests/upgrade-check/run.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upgrade-check
+          path: out

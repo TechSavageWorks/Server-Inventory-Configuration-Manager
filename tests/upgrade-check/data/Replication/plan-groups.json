@@ -1,0 +1,13 @@
+{
+  "groups": [
+    {
+      "id": "grp-1",
+      "name": "Physical servers",
+      "created": "2026-11-13T02:17:07Z"
+    }
+  ],
+  "members": {
+    "job:ag-done|job-done": "plan-old",
+    "job:ag-open|job-open": "plan-old"
+  }
+}
