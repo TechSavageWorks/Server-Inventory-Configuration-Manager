@@ -595,3 +595,74 @@ func TestAMovedServerThatIsStillStartingIsNoFailure(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+// Rule 423: the console on another computer goes by the record the Target
+// Service last reported, also when that was just before the restart.
+func TestAStartingMovedServerIsSeenFromAnotherComputer(t *testing.T) {
+	now := time.Now()
+	row := func(v *lcView, ago time.Duration, reachable bool) []replTargetRow {
+		return []replTargetRow{{ID: "other"}, {ID: "t1", Live: replTargetLive{Reachable: reachable, LastContact: now.Add(-ago), Info: &replTargetInfo{LiveCut: v}}}}
+	}
+	restarted := &lcView{Agent: "a1", Job: "j1", Done: true, Steps: []lcStep{{ID: "restart", State: "done", StartedAt: now.Add(-3 * time.Minute)}}}
+	before := &lcView{Agent: "a1", Job: "j1", Running: true, Steps: []lcStep{{ID: "shutdown", State: "done"}, {ID: "restart"}}}
+	copying := &lcView{Agent: "a1", Job: "j1", Running: true, Steps: []lcStep{{ID: "drives", State: "running"}, {ID: "shutdown"}}}
+	rolled := &lcView{Agent: "a1", Job: "j1", Running: true, RolledBack: now, Steps: before.Steps}
+	for _, c := range []struct {
+		name string
+		rows []replTargetRow
+		job  string
+		want bool
+	}{
+		{"restarted", row(restarted, 3*time.Minute, false), "j1", true},
+		{"last heard before the restart", row(before, 3*time.Minute, false), "j1", true},
+		{"long ago", row(before, time.Hour, false), "j1", false},
+		{"still answering", row(before, time.Second, true), "j1", false},
+		{"old server still on", row(copying, time.Minute, false), "j1", false},
+		{"rolled back", row(rolled, time.Minute, false), "j1", false},
+		{"another job", row(restarted, time.Minute, false), "j2", false},
+		{"no target", nil, "j1", false},
+	} {
+		if _, got := acCutover(nil, c.rows, "a1", c.job, now); got != c.want {
+			t.Errorf("%s: starting = %v", c.name, got)
+		}
+	}
+	// The other facts of the checks come from the same record.
+	v := &lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter, Steps: []lcStep{{ID: "drives", Marks: []lcDriveMark{{Letter: "D"}}}}}
+	cut, _ := acCutover(nil, row(v, time.Hour, false), "a1", "j1", now)
+	if got := acSweepDrives(cut, nil, "a1", "j1"); len(got) != 1 || got[0] != "D" {
+		t.Fatalf("the read after the restart is skipped: %v", got)
+	}
+	// This console's own newer record wins.
+	own := &lcView{Agent: "a1", Job: "j1", Started: now}
+	if cut, _ := acCutover(own, row(restarted, time.Minute, false), "a1", "j1", now); cut != own {
+		t.Fatal("an older record of the target replaced this console's")
+	}
+}
+
+func TestAServiceOfAStartingMovedServerIsNoFailure(t *testing.T) {
+	result := func(starting bool, state, identity string) string {
+		f := acFacts{Answered: true, Identity: identity, Starting: starting, Services: map[string]string{"mssql$reports": state}}
+		if state == "" {
+			f.Services = map[string]string{}
+		}
+		for _, c := range acEvaluate(f, []string{"MSSQL$REPORTS"}) {
+			if c.ID == "svc:MSSQL$REPORTS" {
+				return c.Result
+			}
+		}
+		return "none"
+	}
+	for _, c := range []struct {
+		starting        bool
+		state, identity string
+		want            string
+	}{
+		{true, "Stopped", "moved", "running"}, {true, "Pending or paused", "moved", "running"},
+		{false, "Stopped", "moved", "fail"}, {true, "", "moved", "fail"},
+		{true, "Running", "moved", "pass"}, {true, "Stopped", "old", "fail"},
+	} {
+		if got := result(c.starting, c.state, c.identity); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}

@@ -602,3 +602,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [420](rules/411-420.md#rule-420) | The final drive copy takes files that a running program still holds open |
 | [421](rules/421-430.md#rule-421) | A pass that compares every file copies what the journal names, whatever the time says |
 | [422](rules/421-430.md#rule-422) | A member server gets its address back a minute after its start |
+| [423](rules/421-430.md#rule-423) | The after-cutover checks go by the target's record of the cutover |
