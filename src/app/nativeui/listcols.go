@@ -6,7 +6,8 @@ import (
 )
 
 // Column widths work as the page's: untouched columns give way together
-// until the list fits, and only then does it scroll sideways. The first
+// until the list fits, never below their headings, and only then does it
+// scroll sideways. The first
 // resize freezes every column; from then on the list always fits its box,
 // and widening one column takes the room the last one has to spare first,
 // then that of the columns to its right (tcSet).
@@ -76,12 +77,47 @@ func (l *List) colWidths(w float64) []float64 {
 	if len(l.order) == 0 {
 		least = math.Min(least, colSqueezeNil)
 	}
-	if sum <= w || w <= 0 {
+	if w <= 0 {
 		return out
 	}
-	k := math.Max(least, w/sum)
-	for i := range out {
-		out[i] = math.Floor(out[i] * k)
+	if l.Spread && sum > 0 && sum < w {
+		for i := range out {
+			out[i] = math.Floor(out[i] * w / sum)
+		}
+		return out
+	}
+	// A heading is never cut (the page's th don't wrap): a column that would
+	// get narrower than its heading keeps that width, and the others give
+	// way for it.
+	kept := make([]bool, len(out))
+	for again := true; again; {
+		again = false
+		held, rest := 0.0, 0.0
+		for i := range out {
+			if kept[i] {
+				held += l.heads[i]
+			} else {
+				rest += out[i]
+			}
+		}
+		k := 1.0
+		if held+rest > w && rest > 0 {
+			k = math.Max(least, math.Min(1, (w-held)/rest))
+		}
+		for i := range out {
+			if !kept[i] && out[i] > 0 && i < len(l.heads) && math.Floor(out[i]*k) < l.heads[i] {
+				kept[i], again = true, true
+			}
+		}
+		if !again {
+			for i := range out {
+				if kept[i] {
+					out[i] = l.heads[i]
+				} else if k < 1 {
+					out[i] = math.Floor(out[i] * k)
+				}
+			}
+		}
 	}
 	return out
 }

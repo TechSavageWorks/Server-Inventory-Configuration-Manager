@@ -117,3 +117,31 @@ func TestCellsSortByValue(t *testing.T) {
 		}
 	}
 }
+
+// Headings are never cut while no column was resized: the others give way,
+// then the list scrolls sideways. Spread shares spare room among all.
+func TestHeadingsAreNeverCut(t *testing.T) {
+	cols := threeCols()
+	cols[1].Title, cols[1].Width = "Recovery point", 110
+	l := NewList(cols, func() []string { return []string{"x"} })
+	u, _ := newTestUI(l)
+	for w := 900.0; w >= 200; w -= 50 {
+		u.Resize(Size{w, 200})
+		for i, r := range l.colRects() {
+			if r.W < l.heads[i] {
+				t.Fatalf("at %v column %d is %v wide, its heading needs %v", w, i, r.W, l.heads[i])
+			}
+		}
+	}
+	u.Resize(Size{480, 200})
+	if l.hmax() != 0 {
+		t.Fatalf("scrolls at 480 by %v though the other columns can give way", l.hmax())
+	}
+	s := NewList(threeCols(), func() []string { return []string{"x"} })
+	s.Spread = true
+	v, _ := newTestUI(s)
+	v.Resize(Size{900, 200})
+	if r := s.colRects(); r[0].W != 300 || r[2].W != 300 {
+		t.Fatalf("spread: %v", r)
+	}
+}

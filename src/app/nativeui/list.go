@@ -50,6 +50,11 @@ type List struct {
 	Memory ListMemory
 	// Squeeze is how far untouched columns narrow to fit (default 0.72).
 	Squeeze float64
+	// Spread shares spare width among untouched columns, as the page's plain
+	// tables do; without it the last column takes it all.
+	Spread bool
+	// heads is the room each heading needs, measured at layout.
+	heads []float64
 	// sized are the widths by column title once one was resized.
 	sized map[string]float64
 
@@ -267,6 +272,12 @@ func (l *List) Layout(x *Ctx, r Rect) {
 	l.Bounds = r
 	l.recall()
 	l.Order()
+	l.heads = make([]float64, len(l.Columns))
+	for i, c := range l.Columns {
+		if c.Title != "" {
+			l.heads[i] = math.Ceil(l.headWidth(x, i))
+		}
+	}
 	l.clampOffset()
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
 }
@@ -1066,6 +1077,17 @@ func (l *List) TipAt(p Point) string {
 	return ""
 }
 
+// headWidth is what column i's heading needs, with the sort arrow.
+func (l *List) headWidth(x *Ctx, i int) float64 {
+	col := l.Columns[i]
+	label, gap := l.headText(col.Title)
+	w := x.Measure(l.headFont(), label).W + gap*float64(len([]rune(label))) + 2*l.padX()
+	if !col.NoSort && col.Title != "" {
+		w += 14
+	}
+	return w
+}
+
 // fitWidth is column i's own width: its heading (with the sort arrow) or
 // its widest cell, whichever is wider. A column that draws its own cells
 // measures them with FitW; without it the width stays as it is (0), since
@@ -1075,11 +1097,7 @@ func (l *List) fitWidth(x *Ctx, i int) float64 {
 	if col.Paint != nil && col.FitW == nil || col.Paint == nil && col.Text == nil {
 		return 0
 	}
-	label, gap := l.headText(col.Title)
-	w := x.Measure(l.headFont(), label).W + gap*float64(len([]rune(label))) + 2*l.padX()
-	if !col.NoSort && col.Title != "" {
-		w += 14
-	}
+	w := l.headWidth(x, i)
 	f := l.rowFont(col)
 	for _, k := range l.order {
 		cw := 0.0

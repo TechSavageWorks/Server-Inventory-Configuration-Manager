@@ -460,7 +460,7 @@ func NewHistory(api API) *HistoryView {
 	h.errLine.Wrap = true
 	h.errLine.Hidden = true
 	h.list = ui.NewList(h.columns(), func() []string { return h.keys })
-	h.list.RowH, h.list.Grow = 41, 1
+	h.list.RowH, h.list.Grow, h.list.Spread = 41, 1, true
 	remember(h.list, "mhTable", func() *Places { return h.Places })
 	h.list.Empty = "Loading migration history…"
 	h.list.OnSelect = func(id string) { h.pick(id) }
@@ -533,12 +533,11 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 		c := plain(key, title, w, fn)
 		c.Paint = func(x *ui.Ctx, cv ui.Canvas, id string, r ui.Rect) {
 			f := x.Theme.MonoFont(11, ui.WeightBold)
-			top := mhLine(r, 0)
-			ui.TextCentered(cv, f, ink(x), r.X, top, ui.TextFits(cv, f, fn(m(id)), r.W))
+			ui.TextCentered(cv, f, ink(x), r.X, r, ui.TextFits(cv, f, fn(m(id)), r.W))
 		}
 		return c
 	}
-	name := plain("name", "Migration", 248.6, func(v Migration) string { return v.Name })
+	name := plain("name", "Migration", 171, func(v Migration) string { return v.Name })
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, id string, r ui.Rect) {
 		v := m(id)
 		nm := v.Name
@@ -561,10 +560,10 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 			ui.TextCentered(c, sf, x.Theme.Themed(metaLabel, ui.TwinText), r.X, mhLine(r, 1), ui.TextFits(c, sf, strings.Join(route, " → "), r.W))
 		}
 	}
-	kind := plain("kind", "Kind", 133.3, func(v Migration) string { return MhKind(v.Kind, v.Method) })
-	syncs := plain("syncs", "Syncs", 76.1, func(v Migration) string { return formatCount(v.SyncCount) })
+	kind := plain("kind", "Kind", 135, func(v Migration) string { return MhKind(v.Kind, v.Method) })
+	syncs := plain("syncs", "Syncs", 74, func(v Migration) string { return formatCount(v.SyncCount) })
 	syncs.Less = func(a, b string) bool { return m(a).SyncCount < m(b).SyncCount }
-	total := metric("time", "Total time", 287.8, func(v Migration) string {
+	total := metric("time", "Total time", 199, func(v Migration) string {
 		t := MhDur(v.TotalActiveSeconds)
 		if v.TotalDriveSeconds > v.TotalActiveSeconds+5 {
 			t += " (" + MhDur(v.TotalDriveSeconds) + " drives)"
@@ -572,9 +571,9 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 		return t
 	})
 	total.Less = func(a, b string) bool { return m(a).TotalActiveSeconds < m(b).TotalActiveSeconds }
-	last := plain("last", "Last sync", 181.1, func(v Migration) string { return h.when(v.LastSyncAt, "Never") })
+	last := plain("last", "Last sync", 136, func(v Migration) string { return h.when(v.LastSyncAt, "Never") })
 	last.Less = func(a, b string) bool { return m(a).LastSyncAt < m(b).LastSyncAt }
-	errs := plain("errors", "Errors", 81.5, func(v Migration) string { return errText(v.ErrorCount) })
+	errs := plain("errors", "Errors", 73, func(v Migration) string { return errText(v.ErrorCount) })
 	errs.Paint = func(x *ui.Ctx, c ui.Canvas, id string, r ui.Rect) {
 		v := m(id)
 		tone := "good"
@@ -584,7 +583,7 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 		paintBadge(x, c, errText(v.ErrorCount), tone, r.X, r)
 	}
 	errs.Less = func(a, b string) bool { return m(a).ErrorCount < m(b).ErrorCount }
-	est := metric("est", "Est. cutover", 0, func(v Migration) string { return CeTime(h.estimate(v.ID)) })
+	est := metric("est", "Est. cutover", 147, func(v Migration) string { return CeTime(h.estimate(v.ID)) })
 	return []*ui.ListColumn{name, kind, syncs, total, last, errs, est}
 }
 
