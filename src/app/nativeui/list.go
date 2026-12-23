@@ -271,6 +271,10 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 	return Size{avail.W, h}
 }
 
+// ToStart scrolls back to the first row and column, for a list that shows
+// other rows from now on (each view of the page has its own table).
+func (l *List) ToStart() { l.scrollX, l.offset = 0, 0 }
+
 func (l *List) Layout(x *Ctx, r Rect) {
 	l.fz, l.sp = x.Fz(), x.Sp()
 	l.Bounds = r

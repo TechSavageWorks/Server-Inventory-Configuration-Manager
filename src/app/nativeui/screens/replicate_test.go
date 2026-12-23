@@ -198,6 +198,17 @@ func TestReplicateFiltersAndViews(t *testing.T) {
 		t.Fatalf("New job has %v px at 960", w)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 960, H: 700}, "replicate-sources-narrow")
+	// Another view starts at its first column, wherever this one was.
+	first := r.list.ColumnRects()[0].X
+	u.Dispatch(&ui.Event{Kind: ui.MouseWheel, Pos: ui.Point{X: first + 40, Y: r.list.Bounds.Bottom() - 3}, Wheel: -3})
+	if r.list.ColumnRects()[0].X >= first {
+		t.Fatal("Sources did not scroll sideways at 960")
+	}
+	r.setView("jobs")
+	if x := r.list.ColumnRects()[0].X; x != first {
+		t.Fatalf("Jobs opens scrolled sideways: %v, want %v", x, first)
+	}
+	r.setView("agents")
 	u.Resize(ui.Size{W: 1366, H: 768})
 	r.setView("targets")
 	if got := strings.Join(r.keys, " "); got != "t|t1 t|t2" {

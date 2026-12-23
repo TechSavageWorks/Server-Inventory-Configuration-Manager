@@ -318,6 +318,7 @@ func (r *Replicate) setView(v string) {
 	}
 	r.view, r.views.Selected = v, v
 	r.list.Columns = r.columns()
+	r.list.ToStart()
 	r.list.Selected = ""
 	r.refresh()
 	r.relayout()
@@ -351,6 +352,7 @@ func (r *Replicate) setFilter(name string) {
 	if want != r.view {
 		r.view, r.views.Selected = want, want
 		r.list.Columns = r.columns()
+		r.list.ToStart()
 	}
 	r.refresh()
 	r.relayout()
