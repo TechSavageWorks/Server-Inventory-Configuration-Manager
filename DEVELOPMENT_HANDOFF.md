@@ -1,8 +1,9 @@
-## Warning before a long last copy · 3.6.56 prepared (2026-12-23, not published yet)
+## Warning before a long last copy · 3.6.56 published (2026-12-23)
 
-- Carries #1324: the Cut over window says beforehand when the last copy of a disk copied as blocks has to read everything in use because the change journal does not go back to the old server's last start, with the drive, the reason, the last round's time and a button that makes the journal larger. It never blocks the cutover. Version 3.6.56 in `main.go` and the collector.
-- Only the app needs the update; the agents and the Target Service from 3.6.55 stay as they are.
-- The long last copy itself is still a known issue.
+- [3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.56) shipped at 17:19 UTC from [7551c0d25229](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7551c0d25229c34631c9d996c11c43057b1a64a2) via #1328, batch #1330 and #1331. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390346123) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390347242) passed. See the [published verification](docs/VALIDATION.md#3656-published-verification).
+- Carries #1324: the Cut over window says beforehand when the last copy of a disk copied as blocks has to read everything in use because the change journal does not go back to the old server's last start, with the drive, the reason, the last round's time and a button that makes the journal larger. It never blocks the cutover. Only the app needs the update.
+- Known issue: the long last copy itself is still there, as in 3.6.52 to 3.6.55.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393326786) and from [3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393331615) to 3.6.56 each passed 46 checks.
 
 ## Short change journal said, read after the restart fixed · 3.6.55 prepared (2026-12-23, not published yet)
 

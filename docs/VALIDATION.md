@@ -1,3 +1,15 @@
+## 3.6.56 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.56) | [7551c0d25229](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7551c0d25229c34631c9d996c11c43057b1a64a2) | [51390346123](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390346123) (success) | `9083f5b22de9faf0817c675edff8f4cd7cb9dbd0f5366984f7d451d5067bcac2` |
+
+Published 2026-12-23 at 17:19 UTC. The batch reused the passing checks of the same tree; only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 53,237,040-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.56.
+
+- **In-app update.** [3.6.44 to 3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393326786) and [3.6.55 to 3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393331615) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393186052) passed and refreshed the demo and tour.
+- **Not tested.** The new warning in the Cut over window was checked by the pull request's page check only, not in a lab cutover. UAC prompts and physical desktop use were not exercised.
+
 ## 3.6.54 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
