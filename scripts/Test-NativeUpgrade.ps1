@@ -8,6 +8,7 @@ param(
     [string]$OldVersion='3.6.44'
 )
 $ErrorActionPreference='Stop'
+$OutputPath=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($OutputPath)){$OutputPath}else{Join-Path (Get-Location).Path $OutputPath}))
 $fixture=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\app\testdata\data-3.6.44'))
 $temp=Join-Path $env:TEMP ('SIMM-Upgrade-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $temp,$OutputPath|Out-Null
@@ -100,8 +101,22 @@ function Test-Rows($Before,$After,[string]$What){
     if($busy.Count){throw "${What}: started by itself: $($busy -join ', ')"}
     Write-Host "${What}: $(@($After).Count) rows, none lost, nothing started."
 }
+# Prints what one opening changed in the saved data.
+function Show-Changes([string]$From,[string]$To){
+    $a=Join-Path $OutputPath "$From-data"
+    if($From -eq 'fixture'){$a=$fixture}
+    foreach($f in Get-ChildItem -LiteralPath $a -Recurse -File){
+        $rel=$f.FullName.Substring([IO.Path]::GetFullPath($a).Length+1)
+        $x=@(Get-Content -LiteralPath $f.FullName);$y=@(Get-Content -LiteralPath (Join-Path $OutputPath "$To-data\$rel"))
+        $d=@(Compare-Object $x $y)
+        if($d.Count){
+            Write-Host "$From to ${To}: $rel"
+            foreach($l in $d|Select-Object -First 40){$t=[string]$l.InputObject;Write-Host ("    {0} {1}" -f $(if($l.SideIndicator -eq '=>'){'+'}else{'-'}),$t.Substring(0,[Math]::Min(200,$t.Length)).Trim())}
+        }
+    }
+}
 try{
-    # As James does it: 3.6.44, the native build, 3.6.44 again, the native build.
+    # As on a real server: 3.6.44, the native build, 3.6.44 again, the native build.
     New-Data 'upgrade'
     $a=Open-Copy $old '1-old' $false {
         param($p)
@@ -117,14 +132,18 @@ try{
         Write-Host "The native build refused to open beside $OldVersion."
     }
     $b=Open-Copy $new '2-native' $true $null
+    Show-Changes 'fixture' '1-old'
+    Show-Changes '1-old' '2-native'
     Test-Rows $a $b 'Upgrade'
     $c=Open-Copy $old '3-old-again' $false $null
+    Show-Changes '2-native' '3-old-again'
     Test-Rows $b $c 'Going back'
     $d=Open-Copy $new '4-native-again' $true $null
     Test-Rows $c $d 'Upgrade again'
     # The native build is the first to see the data.
     New-Data 'direct'
     $e=Open-Copy $new '5-native-first' $true $null
+    Show-Changes 'fixture' '5-native-first'
     Test-Rows $a $e 'First opening'
 }finally{
     $env:LOCALAPPDATA=$savedLocal
