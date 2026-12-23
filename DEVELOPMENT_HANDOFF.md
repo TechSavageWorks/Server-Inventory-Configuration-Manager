@@ -1,3 +1,9 @@
+## Warning before a long last copy · 3.6.56 prepared (2026-12-23, not published yet)
+
+- Carries #1324: the Cut over window says beforehand when the last copy of a disk copied as blocks has to read everything in use because the change journal does not go back to the old server's last start, with the drive, the reason, the last round's time and a button that makes the journal larger. It never blocks the cutover. Version 3.6.56 in `main.go` and the collector.
+- Only the app needs the update; the agents and the Target Service from 3.6.55 stay as they are.
+- The long last copy itself is still a known issue.
+
 ## Short change journal said, read after the restart fixed · 3.6.55 published (2026-12-23)
 
 - [3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.55) shipped at 16:07 UTC from [fc1a8370e52a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fc1a8370e52a944f705e22998b8afdae9655973e) via #1323, batch #1325 and #1326. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51374139424) passed; its publish job was re-run once after GitHub answered the release creation with HTTP 500 (no release or tag had been made). [Main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51374139934) passed. See the [published verification](docs/VALIDATION.md#3655-published-verification).

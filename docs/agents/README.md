@@ -612,3 +612,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [430](rules/421-430.md#rule-430) | A named SQL instance that cannot be looked up is not a failed instance |
 | [431](rules/431-440.md#rule-431) | The preparation script is loaded while the old server shuts down |
 | [432](rules/431-440.md#rule-432) | Only a copied file that cannot be read fails the read after the restart |
+| [433](rules/431-440.md#rule-433) | The Cut over window warns when the last copy reads a whole disk |
