@@ -43,7 +43,8 @@ type movedNetPlatform struct {
 	restarts int
 }
 
-func (p *movedNetPlatform) Uptime() time.Duration { return time.Hour }
+func (p *movedNetPlatform) Uptime() time.Duration       { return time.Hour }
+func (p *movedNetPlatform) NeedsDomainController() bool { return false }
 func (p *movedNetPlatform) MovedNetState() ([]replStaticIP, []replLiveNIC, error) {
 	return p.static, p.live, nil
 }
@@ -82,5 +83,45 @@ func TestReplMovedServerGetsItsAddressBackOnceAndRestarts(t *testing.T) {
 	a.restoreMovedNetwork(stop) // at most once, even if the address is lost again
 	if len(p.set) != 1 || p.restarts != 1 {
 		t.Fatal("acted twice")
+	}
+}
+
+type movedNetStart struct {
+	movedNetPlatform
+	up     time.Duration
+	member bool
+	upAt   time.Duration // when the new adapter is connected
+	dhcpAt time.Duration // when it gets an address by itself, 0 for never
+}
+
+func (p *movedNetStart) Uptime() time.Duration       { return p.up }
+func (p *movedNetStart) NeedsDomainController() bool { return p.member }
+func (p *movedNetStart) MovedNetState() ([]replStaticIP, []replLiveNIC, error) {
+	return p.static, []replLiveNIC{{Guid: "{NEW}", Ethernet: true, Up: p.up >= p.upAt, Usable: p.dhcpAt > 0 && p.up >= p.dhcpAt}}, nil
+}
+
+// Rule 422: a member server does not wait for startup lines that cannot run.
+func TestAMemberServerGetsItsAddressBackEarly(t *testing.T) {
+	old := []replStaticIP{{Guid: "{OLD}", IPs: []string{"10.47.0.30"}, Masks: []string{"255.255.255.0"}}}
+	for name, c := range map[string]struct {
+		start movedNetStart
+		want  time.Duration
+	}{
+		"member":              {movedNetStart{member: true}, time.Minute},
+		"slow adapter":        {movedNetStart{member: true, upAt: 100 * time.Second}, 2 * time.Minute},
+		"DHCP answers late":   {movedNetStart{member: true, dhcpAt: 55 * time.Second}, 4 * time.Minute},
+		"no adapter at all":   {movedNetStart{member: true, upAt: time.Hour}, 4 * time.Minute},
+		"workgroup or a DC":   {movedNetStart{}, 4 * time.Minute},
+		"agent started later": {movedNetStart{member: true, up: 5 * time.Minute}, 5 * time.Minute},
+	} {
+		p := c.start
+		p.static = old
+		if !replMovedNetReady(&p, func(d time.Duration) bool { p.up += d; return true }) || p.up != c.want {
+			t.Errorf("%s: acts %s after the start, want %s", name, p.up, c.want)
+		}
+	}
+	p := movedNetStart{member: true}
+	if replMovedNetReady(&p, func(time.Duration) bool { return false }) {
+		t.Error("acts although the agent stops")
 	}
 }

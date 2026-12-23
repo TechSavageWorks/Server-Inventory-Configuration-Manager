@@ -917,6 +917,16 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [
                 }
             }
         }
+        # The old server's agent gives the moved server its address back (rule
+        # 339). A delayed start would add two minutes to the downtime (rule 422).
+        $agentKey = Join-Path $services 'SIMMReplicationAgent'
+        if (Test-Path -LiteralPath $agentKey) {
+            $delayed = (Get-ItemProperty -LiteralPath $agentKey -Name DelayedAutostart -ErrorAction SilentlyContinue).DelayedAutostart
+            if ($null -ne $delayed -and [int]$delayed -ne 0) {
+                Set-ItemProperty -LiteralPath $agentKey -Name DelayedAutostart -Value 0 -Type DWord
+                $changed += [pscustomobject]@{ service = 'SIMMReplicationAgent'; value = 'DelayedAutostart'; before = [int]$delayed }
+            }
+        }
         # Windows grows a dynamic VHDX to its full size when it boots from it unless
         # VirtualDiskExpandOnMount is 4 (Microsoft's native boot documentation).
         $fs = 'HKLM:\' + $hiveName + '\ControlSet' + $select.ToString('000') + '\Services\FsDepends\Parameters'

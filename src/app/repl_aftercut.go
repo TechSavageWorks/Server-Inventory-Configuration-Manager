@@ -46,6 +46,7 @@ type acShare struct {
 type acFacts struct {
 	Answered  bool
 	AnswerErr string
+	Starting  bool   // the restart into the moved server was only minutes ago
 	Address   string // the address the agent answered at
 	Computer  string // the computer name the agent reports
 	Expected  string // the old server's name
@@ -95,6 +96,26 @@ type acFacts struct {
 	SweepDrives []string
 	Sweep       *vsSweepStatus
 	SweepErr    string
+}
+
+// acStartTime is how long after its restart a moved server may take to answer
+// before the checks call that a failure (rule 422): Windows sets up the new
+// hardware, and may restart once more.
+const acStartTime = 15 * time.Minute
+
+// acStarting says whether this console's cutover of the job restarted the
+// target into the moved server only minutes ago.
+func acStarting(v *lcView, agent, job string, now time.Time) bool {
+	if v == nil || v.Job != job || agent != "" && v.Agent != "" && v.Agent != agent || !v.RolledBack.IsZero() {
+		return false
+	}
+	for _, s := range v.Steps {
+		if s.ID == "restart" && !s.StartedAt.IsZero() && (s.State == "done" || s.State == "running") {
+			age := now.Sub(s.StartedAt)
+			return age >= 0 && age < acStartTime
+		}
+	}
+	return false
 }
 
 // acSweepDrives lists the drives the after-cutover checks have the moved
@@ -255,6 +276,10 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		why := f.AnswerErr
 		if why == "" {
 			why = "no answer"
+		}
+		if f.Starting {
+			add("answers", "identity", "Moved server answers", "running", "The moved server is still starting, so its agent does not answer yet ("+why+"). If its new network adapter has no address, it gets the old one back and restarts once more by itself. This is checked again until it answers.", "")
+			return out
 		}
 		add("answers", "identity", "Moved server answers", "fail", "Its agent does not answer yet ("+why+"). It answers once the moved server has started; check again in a minute.", "network")
 		return out
