@@ -3394,7 +3394,8 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	if n := len(job.status.RecentRounds); byTarget && n > 0 && job.status.RecentRounds[n-1].Final {
 		job.status.RecentRounds[n-1].FinalCopyByTarget = true
 	}
-	job.status.Message = replCutoverDoneMessage(byTarget, job.liveAttempt != "", job.status.RecoveryPoint)
+	live := job.liveAttempt != ""
+	job.status.Message = replCutoverDoneMessage(byTarget, live, job.status.RecoveryPoint)
 	a.clearAlertsLocked(job, "rpo")
 	a.clearAlertsLocked(job, "cutover")
 	// The target makes the final copy of a files-method job after this
@@ -3420,6 +3421,9 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	if byTarget {
 		a.logLocked(job, "Services stopped for the cutover. This server sent no disk data: the target makes the final copy of the drives.")
+	} else if live {
+		// The target still has its own steps to do (rule 437).
+		a.logLocked(job, "This server's part of the cutover is done: its last changes were sent and every disk was verified. The target makes the rest of the cutover.")
 	} else {
 		a.logLocked(job, "Cutover finished; every disk was verified.")
 	}
