@@ -179,3 +179,9 @@ jobs:
         env:
           EXPECT_UNSIGNED: ${{ inputs.artifact == 'windows-build' || (github.event.inputs.dry_run == 'true' && github.event.inputs.signed_preview != 'true') }}
         run: .\scripts\Test-UpdateInstall.ps1 -ExpectUnsigned:($env:EXPECT_UNSIGNED -eq 'true') -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'
+      - name: Verify the same install with the native window
+        shell: powershell
+        env:
+          SIMM_NATIVE_WINDOW: '1'
+          EXPECT_UNSIGNED: ${{ inputs.artifact == 'windows-build' || (github.event.inputs.dry_run == 'true' && github.event.inputs.signed_preview != 'true') }}
+        run: .\scripts\Test-UpdateInstall.ps1 -ExpectUnsigned:($env:EXPECT_UNSIGNED -eq 'true') -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'

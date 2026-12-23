@@ -140,6 +140,6 @@ These are page layout faults at 1366x768; the native window does not copy them.
 
 - opens the native window on a double-click and names itself in the title bar and under Settings, Updates;
 - never checks for, offers, downloads or installs a release, and leaves the installed version's saved update files alone;
-- never updates an agent by itself. The Update agent buttons still work.
+- never updates an agent, or this computer's own Target Service, by itself. The Update agent and Update target buttons still work.
 
 `single_copy_windows.go` is shared code and applies to every build: a second copy on the same data folder says so and stops before it loads anything. Copies that hold no lock (3.6.8 and later) are found through `Runtime\cli.json`. An older version started second can't be stopped this way.
