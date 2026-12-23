@@ -179,6 +179,9 @@ type replJobSpec struct {
 	// KeepSharesWritable turns off making the source's file shares
 	// read-only for clients during the final copy (rule 338; on by default).
 	KeepSharesWritable bool `json:"keepSharesWritable,omitempty"`
+	// KeepJournalSize turns off that the agent makes a small change journal
+	// larger by itself (rule 436; on by default).
+	KeepJournalSize bool `json:"keepJournalSize,omitempty"`
 	// FullReadAtCutover reads every used block in the final round instead
 	// of only what change tracking reports.
 	FullReadAtCutover bool `json:"fullReadAtCutover"`
@@ -2681,7 +2684,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Unlock()
 			}
 		}
-		opened, err := a.platform.OpenDisks(replWithRead(roundCtx, final, ahead), spec.ID, sources, spec.AllowLive, func(line string) {
+		opened, err := a.platform.OpenDisks(replWithJournal(replWithRead(roundCtx, final, ahead), !spec.KeepJournalSize), spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)
 		})

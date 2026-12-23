@@ -127,6 +127,9 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 	// Change journal positions are read before the shadow copies, so
 	// anything written in between is counted again next round, never lost.
 	marks := replJournalMarks(numbers)
+	if replMayGrowJournals(ctx) {
+		replGrowJournals(job, marks, log)
+	}
 	idle := replIdleFiles(ctx, p.TrackDir, job, marks)
 	set, err := openVMAgentDisks(numbers, allowLive, log)
 	if err != nil {
@@ -157,6 +160,9 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 		log("Change tracking is unavailable this round, so every disk is read in full: " + err.Error())
 		opened.Ranges, opened.Used, opened.Commit = nil, nil, nil
 		opened.Passes, opened.ResumeDisks = nil, nil
+	}
+	if replMayGrowJournals(ctx) {
+		replGrowShortJournals(opened, log)
 	}
 	return opened, nil
 }
