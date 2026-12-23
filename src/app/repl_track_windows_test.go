@@ -107,12 +107,25 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			if check.Progress.Changed != 0 {
-				replTestClusterDiff(t, letter, before, target, check)
+				owners := replTestClusterDiff(t, letter, before, target, check)
 				t.Logf("missed although it was to be read: %v", len(replMissedChunks(opened.Ranges[id], check.ChangedChunks, check.State.ChunkSize)) == 0)
 				for _, line := range replMissLines("missed", check.ChangedChunks, check.State.ChunkSize, replTestPartitionOffset(t, letter), 4096, replClusterOwners(replTestNewestShadow(t, letter))) {
 					t.Log(line)
 				}
 				replTestDiagnoseMiss(t, letter, opened.Sources[id], target, check)
+				// Seen on Windows Server 2025: $Repair, where NTFS keeps notes
+				// for its own repairs, read as zeros and seconds later as data
+				// on the same shadow copy. The round had read it, so nothing
+				// was missed; any other file, or a chunk that was not to be
+				// read, still fails.
+				onlyRepair := len(replMissedChunks(opened.Ranges[id], check.ChangedChunks, check.State.ChunkSize)) == 0
+				for owner := range owners {
+					onlyRepair = onlyRepair && strings.HasPrefix(owner, "$Repair (record ") && !strings.Contains(owner, ",")
+				}
+				if onlyRepair && len(owners) > 0 {
+					t.Log("only $Repair, which the round had read, differs in a second reading")
+					check.Progress.Changed = 0
+				}
 			}
 		}
 		if err := opened.Commit(map[string]*vmCopyResult{id: tracked}); err != nil {
@@ -244,7 +257,9 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		mapped.change(byte(i + 1))
 		tracked, check, _ := round(true)
-		t.Logf("mapped file, change %d: %d chunks changed, %d missed", i, tracked.Progress.Changed, check.Progress.Changed)
+		if check.Progress.Changed != 0 {
+			t.Fatalf("mapped file, change %d: %d chunks changed, %d missed", i, tracked.Progress.Changed, check.Progress.Changed)
+		}
 	}
 	mapped.close()
 	// Rule 417: ahead of a cutover everything is compared; the last round
@@ -374,57 +389,56 @@ func replTestCopyFile(t *testing.T, from, to string) {
 	}
 }
 
-// replTestClusterDiff says which clusters of the missed chunks differ, where
-// in them, and whose they are.
-func replTestClusterDiff(t *testing.T, letter, before, after string, check *vmCopyResult) {
+// replTestClusterDiff names the files whose clusters differ between two copies
+// in the chunks a check changed, and says whether the live volume now holds
+// what the second reading found.
+func replTestClusterDiff(t *testing.T, letter, before, after string, check *vmCopyResult) map[string]int {
 	t.Helper()
 	was, err := openVHDX(before, true)
 	if err != nil {
-		t.Log("the copy before:", err)
-		return
+		t.Fatal("the copy before:", err)
 	}
 	defer was.Close()
 	is, err := openVHDX(after, true)
 	if err != nil {
-		t.Log("the copy after:", err)
-		return
+		t.Fatal("the copy after:", err)
 	}
 	defer is.Close()
+	live, err := os.Open(`\\.\` + letter[:2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
 	offset := replTestPartitionOffset(t, letter)
 	const cluster = 4096
-	a, b := make([]byte, cluster), make([]byte, cluster)
-	shown := 0
+	a, b, c := make([]byte, cluster), make([]byte, cluster), make([]byte, cluster)
+	owners, liveOwners := replClusterOwners(replTestNewestShadow(t, letter)), replClusterOwners(`\\.\`+letter[:2])
+	found, onLive, sameAsLive, first, last := map[string]int{}, map[string]int{}, 0, int64(-1), int64(0)
 	for _, index := range check.ChangedChunks {
 		for at := int64(index) * check.State.ChunkSize; at < int64(index+1)*check.State.ChunkSize && at < check.State.Size; at += cluster {
 			if _, err := was.ReadAt(a, at); err != nil {
-				t.Log(err)
-				return
+				t.Fatal(err)
 			}
 			if _, err := is.ReadAt(b, at); err != nil {
-				t.Log(err)
-				return
+				t.Fatal(err)
 			}
 			if bytes.Equal(a, b) {
 				continue
 			}
-			if shown++; shown > 12 {
-				t.Log("more clusters differ")
-				return
+			n := (at - offset) / cluster
+			if first < 0 {
+				first = n
 			}
-			places := []int{}
-			for i := range a {
-				if a[i] != b[i] && len(places) < 40 {
-					places = append(places, i)
-				}
+			last = n
+			if _, err := live.ReadAt(c, n*cluster); err == nil && bytes.Equal(b, c) {
+				sameAsLive++
 			}
-			t.Logf("missed cluster %d: %q then %q, differs at %v", (at-offset)/cluster, a[:4], b[:4], places)
-			if places[0]&^7 != 0 || len(places) > 8 {
-				i := places[len(places)-1] &^ 7
-				t.Logf("  %x then %x", a[i:i+8], b[i:i+8])
-			}
-			replTestNameOwners(t, replTestNewestShadow(t, letter), []int{int((at - offset) / cluster)}, cluster, 0)
+			found[replMissNames(owners(n, n+1))]++
+			onLive[replMissNames(liveOwners(n, n+1))]++
 		}
 	}
+	t.Logf("clusters %d to %d differ between the two readings; on the shadow copy they belong to %v, on the live volume to %v; %d equal the live volume", first, last, found, onLive, sameAsLive)
+	return found
 }
 
 // replTestNameOwners logs which files hold the clusters of missed chunks,
