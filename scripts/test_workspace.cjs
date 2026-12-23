@@ -10716,6 +10716,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#asBulkList li').first().textContent(),'APP01: The target server does not answer, so nothing was started.');
   await f.page.locator('#asResultsClose').click();await f.page.waitForTimeout(3500);assert(!await f.page.evaluate(()=>document.querySelector('#asResults').open),'closed stays closed');delete f.servers.refuse;
   const cut=f.serverCalls.find(c=>c.body.action==='cutover');assert.deepEqual(cut.body.keys.sort(),['job:a1|j1','plan:p1|vm-10']);assert.equal(cut.body.staggerMinutes,60);assert.equal(cut.body.confirm,'2');assert(!cut.body.at,'now has no time');
+  // Lab, 2026-12-23: one ticked server job. Its Cut over, now or at a time, is the blue button on top, not one of the smaller actions under it.
+  await f.page.locator('#asColumns').click();await f.page.locator('#asSelectBy').selectOption('none');await f.page.locator('#colsClose').click();await f.page.locator('[data-as-row="job:a1|j1"]').check();
+  for(const actions of [['sync','pause','test','cutover','wave'],['resume','test','cutover','wave']]){
+   const paused=actions[0]==='resume';f.servers.rows[2]=Object.assign({},f.servers.rows[2],{actions,state:paused?'paused':'insync',stateText:paused?'Paused':'In sync'});
+   await f.page.waitForFunction(l=>!!document.querySelector('#asPane .dp-tasks [data-label="'+l+'"]'),paused?'Resume':'Pause',{timeout:15000});
+   const top=f.page.locator('#asPane .dp-tasks .dp-task-primary');assert.equal(await top.getAttribute('data-label'),'Cut over…');if(paused){await f.page.screenshot({path:out+'/one-job-cut-over.png'});}
+   await top.click();await f.page.waitForSelector('#asFormCutover:not(.hidden)');assert(await f.page.evaluate(()=>document.querySelector('#asFormCutover').open));
+   assert.equal(await f.page.locator('#asCutPreview li').count(),1);await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#asFormCutover').open);
+  }
   // Create jobs: this Hyper-V host is the default target; no receiver details to type.
   await f.page.locator('#asColumns').click();await f.page.locator('#asSelectBy').selectOption('none');await f.page.locator('#colsClose').click();await f.page.locator('[data-as-row="agent:a4"]').check();
   await viaTask(f,'[data-as-act="createjob"]');await f.page.waitForSelector('#asFormJobs:not(.hidden)');
