@@ -126,3 +126,28 @@ func TestRoleKindsMatchThePage(t *testing.T) {
 		t.Fatalf("matched %d of %d roles", seen, len(RoleKinds))
 	}
 }
+
+// A column scrolled down and then given fewer tasks must not stay scrolled
+// past its last button (the danger tasks are pinned to the bottom).
+func TestTaskListScrollFitsItsTasks(t *testing.T) {
+	many := []*Task{}
+	for i := 0; i < 20; i++ {
+		many = append(many, &Task{Text: "Task"})
+	}
+	for _, page := range []bool{false, true} {
+		l := &TaskList{Page: page, Groups: []TaskGroup{{Name: "Actions", Tasks: many}}, Danger: []*Task{{Text: "Take out of the plan"}}}
+		l.Bounds = Rect{0, 0, 220, 200}
+		l.offset = 1e6
+		l.clamp()
+		l.place()
+		last := l.spots[len(l.spots)-1].r
+		if last.Bottom() > 200 || last.Bottom() < 180 {
+			t.Fatalf("page %v: the last button ends at %.0f of 200", page, last.Bottom())
+		}
+		l.Groups[0].Tasks = many[:2]
+		l.clamp()
+		if l.offset != 0 {
+			t.Fatalf("page %v: still scrolled by %.0f", page, l.offset)
+		}
+	}
+}

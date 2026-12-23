@@ -464,7 +464,7 @@ func (l *TaskList) place() ([]taskText, float64) {
 		gap()
 		need := 9 + float64(len(l.Danger))*taskH + float64(len(l.Danger)-1)*taskGap
 		// margin-top:auto: pinned to the bottom when there is room.
-		if bottom := r.Bottom() - 10 - need; bottom > y {
+		if bottom := r.Bottom() - 10 - need - l.offset; bottom > y {
 			y = bottom
 		}
 		heads = append(heads, taskText{"\x00line", math.Round(y)})

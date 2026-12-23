@@ -1100,8 +1100,11 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		if warn {
 			col = hintWarn
 		}
-		c.Text(f, x.Theme.Text, cell.X, cell.Y+2, ui.TextFits(c, f, t, cell.W))
-		c.Text(hf, x.Theme.Themed(col, ui.TwinText), cell.X, cell.Y+cell.H/2+1, ui.TextFits(c, hf, hint, cell.W))
+		// Two lines set close, centered in the row, so neither is cut off.
+		h1 := c.MeasureText(f, t).H - 2
+		top := cell.Y + (cell.H-h1-c.MeasureText(hf, hint).H)/2
+		c.Text(f, x.Theme.Text, cell.X, top, ui.TextFits(c, f, t, cell.W))
+		c.Text(hf, x.Theme.Themed(col, ui.TwinText), cell.X, top+h1, ui.TextFits(c, hf, hint, cell.W))
 	}
 	next := &ui.ListColumn{Key: "next", Title: "Next round", Width: 121, Text: func(k string) string {
 		if a, j, ok := r.rowJob(k); ok {

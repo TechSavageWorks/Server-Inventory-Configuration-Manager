@@ -533,7 +533,7 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 	if n := float64(len(l.Danger)); n > 0 {
 		gap()
 		need := 9 + n*pageTaskH + (n-1)*6
-		if bottom := r.Bottom() - 8 - need; bottom > y {
+		if bottom := r.Bottom() - 8 - need - l.offset; bottom > y {
 			y = bottom
 		}
 		heads = append(heads, taskText{"\x00line", math.Round(y)})

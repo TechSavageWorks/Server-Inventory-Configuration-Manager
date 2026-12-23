@@ -533,7 +533,7 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 		c := plain(key, title, w, fn)
 		c.Paint = func(x *ui.Ctx, cv ui.Canvas, id string, r ui.Rect) {
 			f := x.Theme.MonoFont(11, ui.WeightBold)
-			top := ui.Rect{X: r.X, Y: r.Y + 3, W: r.W, H: 19.2}
+			top := mhLine(r, 0)
 			ui.TextCentered(cv, f, ink(x), r.X, top, ui.TextFits(cv, f, fn(m(id)), r.W))
 		}
 		return c
@@ -545,7 +545,7 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 		if nm == "" {
 			nm = v.ID
 		}
-		top := ui.Rect{X: r.X, Y: r.Y + 3.3, W: r.W, H: 19.2}
+		top := mhLine(r, 0)
 		f := x.Theme.SansFont(10.5, ui.WeightBold)
 		ui.TextCentered(c, f, ink(x), r.X, top, ui.TextFits(c, f, nm, r.W*0.6))
 		text, tone := MhState(v.State)
@@ -558,7 +558,7 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 		}
 		if len(route) > 0 {
 			sf := small(x)
-			ui.TextCentered(c, sf, x.Theme.Themed(metaLabel, ui.TwinText), r.X, ui.Rect{X: r.X, Y: top.Bottom(), W: r.W, H: 15.2}, ui.TextFits(c, sf, strings.Join(route, " → "), r.W))
+			ui.TextCentered(c, sf, x.Theme.Themed(metaLabel, ui.TwinText), r.X, mhLine(r, 1), ui.TextFits(c, sf, strings.Join(route, " → "), r.W))
 		}
 	}
 	kind := plain("kind", "Kind", 133.3, func(v Migration) string { return MhKind(v.Kind, v.Method) })
@@ -586,6 +586,16 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 	errs.Less = func(a, b string) bool { return m(a).ErrorCount < m(b).ErrorCount }
 	est := metric("est", "Est. cutover", 0, func(v Migration) string { return CeTime(h.estimate(v.ID)) })
 	return []*ui.ListColumn{name, kind, syncs, total, last, errs, est}
+}
+
+// mhLine is the first (19.2 px) or second (15.2 px) line of a history row,
+// the two centered in the row whatever the list's padding.
+func mhLine(cell ui.Rect, i int) ui.Rect {
+	y := cell.Y + (cell.H-19.2-15.2)/2
+	if i == 1 {
+		return ui.Rect{X: cell.X, Y: y + 19.2, W: cell.W, H: 15.2}
+	}
+	return ui.Rect{X: cell.X, Y: y, W: cell.W, H: 19.2}
 }
 
 func errText(n int) string {
