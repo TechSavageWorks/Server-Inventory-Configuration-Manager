@@ -610,7 +610,7 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:repl.bootDisks||[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='cutover'&&volsync.offUnsure&&!data.offStayed){send(409,{ok:false,error:'The old server is off, so nobody can tell from here whether it was used again after its last copy (shut down 2:14 AM). Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again.'});return;}
-   if(action==='job'&&data.action==='cutover'&&volsync.needPassword&&!volsync.password){send(409,{ok:false,error:'Type the password of '+volsync.plan.user+' for the drive copies first: it is not held any more, or '+volsync.plan.source+' refused it. Nothing was stopped; once it is typed, choose the cutover again.'});return;}
+   if(action==='job'&&data.action==='cutover'&&volsync.needPassword&&!volsync.password){send(409,{ok:false,error:'Type the password of '+volsync.plan.user+' for the drive copies first: it is not held any more, or '+volsync.plan.source+' refused it. '+(volsync.downText?volsync.downText+' The cutover waits for this password; once it is typed, choose Continue the cutover.':'Nothing was stopped; once it is typed, choose the cutover again.')});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address.replace(/:44380$/,'')+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};
     const jobs=repl.agents[0].live.jobs,existing=jobs.findIndex(j=>data.spec.id&&j.spec.id===data.spec.id);
     if(existing>=0){job.spec.id=data.spec.id;jobs[existing]=job;}
@@ -6744,7 +6744,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(f.replCalls.filter(c=>c.action==='jobdns'&&c.body.action==='save').length,0);
   await f.page.locator('#rpJobSave').click();
   await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails')&&document.querySelector('#rpEditor').classList.contains('hidden'));
-  assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').map(c=>c.body),[{agent:'ag1',action:'save',spec:{id:'',name:'APP01',disks:[{source:'0',target:'disk-0',size:107374182400,serial:''},{source:'1',target:'disk-1',size:536870912000,serial:''}],receiver:{address:'198.51.100.9:44380',alternates:['10.10.100.11:44380'],thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',code:'K7QMZ-2RT4X-9WBNP-H3VDA'},intervalMinutes:5,rpoMinutes:15,compress:true,compressLevel:'',throttle:{limitMbps:100,businessMbps:20,businessStart:8,businessEnd:18},stopServices:['MSSQLSERVER','W3SVC'],shutdownAfterCutover:true,keepSharesWritable:false,fullReadAtCutover:false,rescanFirst:false,allowLive:false,space:{reservePercent:10,reserveGB:20},also:[]}}]);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').map(c=>c.body),[{agent:'ag1',action:'save',spec:{id:'',name:'APP01',disks:[{source:'0',target:'disk-0',size:107374182400,serial:''},{source:'1',target:'disk-1',size:536870912000,serial:''}],receiver:{address:'198.51.100.9:44380',alternates:['10.10.100.11:44380'],thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',code:'K7QMZ-2RT4X-9WBNP-H3VDA'},intervalMinutes:5,rpoMinutes:15,compress:true,compressLevel:'',throttle:{limitMbps:100,businessMbps:20,businessStart:8,businessEnd:18},stopServices:['MSSQLSERVER','W3SVC'],shutdownAfterCutover:true,keepSharesWritable:false,keepJournalSize:false,fullReadAtCutover:false,rescanFirst:false,allowLive:false,space:{reservePercent:10,reserveGB:20},also:[]}}]);
   assert(await f.page.locator('#rpEditor').isHidden());assert.equal(await f.page.locator('#rpRecvCode').inputValue(),'','the pairing code is cleared');
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Every 5 minutes'));
   assert((await f.page.locator('#rpPane').textContent()).includes('Up to date'));
@@ -7094,7 +7094,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    {id:'shutdown',title:'Shut down the old server',state:'pending'},
    {id:'prepare',title:"Prepare the target server with the old server's Windows",about:'Drivers, IP settings, drive letters and the swap of Windows at the restart.',state:'pending'},
    {id:'restart',title:'Restart the target server as the moved server',about:"Windows Recovery swaps the old server's Windows in, then the moved server starts.",state:'pending'}];
-  f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-130000),steps:steps()};
+  f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-130000),downSince:iso(now-600000),steps:steps()};
   await f.page.setViewportSize({width:1024,height:768});
   await goTool(f,'replicate');
   const row='[data-rp-row="ag1|job-files"]';
@@ -7120,15 +7120,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await shot('running');
   assert(await f.page.locator('#rpLiveSteps').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'the timeline fits at 1024x768');
   for(const sel of [tl+' [data-lc-step="drives"]',tl+' [data-lc-drive="D"]']){const b=await f.page.locator(sel).evaluate(e=>{const r=e.getBoundingClientRect(),p=document.querySelector('#rpLiveSteps').getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;});assert(b,sel+' stays inside the panel');}
+  // Rule 437: how long the services are down, also before this run.
+  assert.match(await f.page.locator(tl+' [data-lc-down]').textContent(),/^The old server's services have been down for 1\d:\d\d, since \d{1,2}:\d\d(?: [AP]M)?\.$/);
   // The final pass without per-drive progress (an older target) still shows the step.
   const old=steps();delete old[1].drives;old[1].detail='Copying D: (1.0 GB of 4.0 GB)';
   f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-130000),steps:old};
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveSteps [data-lc-drive]')&&/Copying D:/.test(document.querySelector('#rpLiveSteps [data-lc-now]').textContent),null,{timeout:15000});
   // A stopped step: the plain error inline with exactly one fix button.
   const failed=steps();failed[1].state='failed';failed[1].finishedAt=iso(now-5000);failed[1].detail='D: has 3 files still in use after the services stopped.';delete failed[1].drives;
-  f.volsync.cutover={agent:'ag1',job:'job-files',running:false,done:false,started:iso(now-130000),finished:iso(now-5000),error:'The final copy of D: did not finish: 3 files are still in use. Close them on the old server, then choose Continue the cutover.',steps:failed};
+  f.volsync.cutover={agent:'ag1',job:'job-files',running:false,done:false,started:iso(now-130000),finished:iso(now-5000),downSince:iso(now-600000),error:'The final copy of D: did not finish: 3 files are still in use. Close them on the old server, then choose Continue the cutover.',steps:failed};
   await f.page.waitForSelector('#rpLiveSteps [data-lc-fix]',{timeout:15000});
   assert.equal(await f.page.locator('#rpLiveSteps [data-lc-fix]').count(),1,'one fix button');
+  assert.match(await f.page.locator(tl+' [data-lc-down]').textContent(),/^The old server's services are still stopped, since \d{1,2}:\d\d(?: [AP]M)?\. The cutover waits for you\.$/);await shot('waits');
   const fix=(await f.page.locator('#rpLiveSteps [data-lc-fix]').textContent()).trim();
   assert.match(fix,/^(Continue the cutover…|Roll back the move…|Check again)$/,fix);
   assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').getAttribute('class'),/lc-failed/);
@@ -11145,6 +11148,13 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpLiveForget').click();await f.page.locator('#cfmDialogGo').click();
   for(let i=0;i<60&&!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='forget-password');i++){await f.page.waitForTimeout(50);}
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='forget-password').length,1);
+  // Rule 437: a continued cutover never says that nothing was stopped.
+  f.volsync.password='';f.volsync.needPassword=true;f.volsync.downText="The old server's services have been stopped since 2026-12-23 12:14 PM.";
+  await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
+  await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutover').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpCutPass').classList.contains('hidden'),null,{timeout:10000});
+  assert.match(await f.page.locator('#rpCutStatus').textContent(),/^The cutover waits for this password while the old server's services are stopped\..*stopped since 2026-12-23 12:14 PM\. The password of OLDSRV/);
+  await f.page.screenshot({path:out+'/cutover-password-down.png'});
   assert.deepEqual(f.errors.filter(e=>!/status of 4(00|09)/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A job whose drives had their last copy says that their copies stopped, one button starts them, and Continue asks whether an old server that is off was used again',async()=>{const f=await fixture(browser);try{

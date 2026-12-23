@@ -30,6 +30,65 @@ type replShortJournal struct {
 	// help now.
 	Want int64  `json:"want,omitempty"`
 	Text string `json:"text"`
+	// now: a larger journal helps from the next round on, so the agent makes
+	// it larger by itself (rule 436).
+	now bool
+}
+
+// How large the agent makes a journal before it is ever too short (rule 436).
+const (
+	journalAutoSize = 512 << 20
+	journalAutoPart = 100 // but at most this part of the drive
+)
+
+// journalAutoWant is that size for a drive, 0 to leave its journal alone. A
+// journal never gets smaller.
+func journalAutoWant(size, total int64) int64 {
+	want := int64(journalAutoSize)
+	if most := total / journalAutoPart; want > most {
+		want = most >> 23 << 23 // whole steps of 8 MB
+	}
+	if size <= 0 || want <= size {
+		return 0
+	}
+	return want
+}
+
+// journalAutoRoom says why a drive is too full for that, "" when it is not.
+// It keeps a tenth of the drive free, or 20 GB on a large one.
+func journalAutoRoom(label string, grow, free, total int64) string {
+	keep := total / 10
+	if keep > 20<<30 {
+		keep = 20 << 30
+	}
+	if free-grow >= keep {
+		return ""
+	}
+	return fmt.Sprintf("%s has only %s free", label, vmFormatBytes(free))
+}
+
+// journalAutoText is the job's log line for it.
+func journalAutoText(label string, was, is int64, err error) string {
+	if err != nil {
+		return fmt.Sprintf("The change journal of %s stays at %s: %s.", label, journalSizeText(was), strings.TrimSuffix(err.Error(), "."))
+	}
+	return fmt.Sprintf("Made the change journal of %s larger, from %s to %s, so that Windows keeps all changes between two rounds.", label, journalSizeText(was), journalSizeText(is))
+}
+
+type replJournalKey struct{}
+
+// replWithJournal tells OpenDisks whether the job lets the agent make change
+// journals larger.
+func replWithJournal(ctx context.Context, grow bool) context.Context {
+	return context.WithValue(ctx, replJournalKey{}, grow)
+}
+
+// replMayGrowJournals says whether this round may. The last round of a cutover
+// never does: the services wait, and no round follows.
+func replMayGrowJournals(ctx context.Context) bool {
+	grow, _ := ctx.Value(replJournalKey{}).(bool)
+	kind, _ := ctx.Value(replReadKey{}).(string)
+	return grow && kind != replReadFinal
 }
 
 // journalSizeText gives a journal's size; most are well under 1 GB.
@@ -60,7 +119,7 @@ func journalWant(size int64) int64 {
 // is in use. restart: the journal starts after Windows did, so which files are
 // open is not known until the next restart, whatever its size (rule 416).
 func replShortJournalOf(mounts []string, label string, size, held int64, restart bool) replShortJournal {
-	out := replShortJournal{Size: size}
+	out := replShortJournal{Size: size, now: !restart}
 	for _, m := range mounts {
 		m = strings.TrimSuffix(m, `\`)
 		if len(m) == 2 && m[1] == ':' {
@@ -84,6 +143,12 @@ func replShortJournalOf(mounts []string, label string, size, held int64, restart
 		out.Text = list + " starts after the last start of Windows, so every round reads everything in use until the old server restarts. Nothing is missed, and no restart is needed for the cutover."
 	}
 	return out
+}
+
+// grown is what the drive says once the agent made its journal larger.
+func (s *replShortJournal) grown(is int64) {
+	s.Text += " The app has made it larger, from " + journalSizeText(s.Size) + " to " + journalSizeText(is) + "."
+	s.Size, s.Want = is, 0
 }
 
 // journalShortWant finds the size a press asks for: from the job's disks or
@@ -183,6 +248,12 @@ func replWholeDrives(status replJobStatus, took int64) []replWholeDrive {
 			continue
 		}
 		d.Text += ". The old server's change journal does not go back to its last start, so the app cannot tell which files were open all along. To shorten it: well before the cutover, "
+		if !strings.Contains(note, replOpenNoAnswer) {
+			// Agents from 3.6.57 on ask Windows which files are in use.
+			d.Text += "update the agent on the old server and let a round finish. The old server does not have to restart."
+			out = append(out, d)
+			continue
+		}
 		grown := false
 		for _, s := range status.ShortJournals {
 			if d.Drive != "" && strings.EqualFold(s.Drive, d.Drive) {
