@@ -86,6 +86,21 @@ func replFileStart(runs []replRun, clusterSize, length int64) []replRun {
 	return out
 }
 
+// replFileFrom keeps the runs from a place in a file up to the last cluster it
+// has, also those behind its end.
+func replFileFrom(runs []replRun, clusterSize, from int64) []replRun {
+	total := int64(0)
+	for _, run := range runs {
+		total += run.Count
+	}
+	return replFileRuns(runs, clusterSize, []replByteRange{{from, total*clusterSize - from}})
+}
+
+// replCommonRuns lists the clusters that are in both lists.
+func replCommonRuns(a, b []replRun) []replRun {
+	return replSubtractRuns(a, replSubtractRuns(a, b))
+}
+
 // replChangedBytes compares two byte images in pages and lists the pages that
 // differ, including any part present in only one of them.
 func replChangedBytes(previous, current []byte, page int) []replByteRange {

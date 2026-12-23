@@ -613,4 +613,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [431](rules/431-440.md#rule-431) | The preparation script is loaded while the old server shuts down |
 | [432](rules/431-440.md#rule-432) | Only a copied file that cannot be read fails the read after the restart |
 | [433](rules/431-440.md#rule-433) | The Cut over window warns when the last copy reads a whole disk |
+| [434](rules/431-440.md#rule-434) | Windows is asked which files are in use when the journal does not go back far enough |
+| [435](rules/431-440.md#rule-435) | Clusters reserved behind the change journal's last record are read |
 | [440](rules/431-440.md#rule-440) | Drive Toolkit is a separate program built from the same code |

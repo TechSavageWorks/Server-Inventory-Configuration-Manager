@@ -74,3 +74,21 @@ func TestTrackDiffRecordsAreSavedTogether(t *testing.T) {
 		t.Fatal("removed records loaded")
 	}
 }
+
+// Rule 435: clusters that NTFS reserved behind the journal's last record, or
+// gave to one of its own files since the last round, are read too.
+func TestReservedClustersOfTheJournalAreRead(t *testing.T) {
+	layout := []replRun{{replHole, 16}, {500, 16}, {900, 16}}
+	if got, want := replFileFrom(layout, 4096, 30*4096+88), []replRun{{514, 2}, {900, 16}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	if got := replFileFrom(layout, 4096, 48*4096); len(got) != 0 {
+		t.Fatalf("a journal without reserved clusters: %v", got)
+	}
+	if got, want := replCommonRuns([]replRun{{10, 10}, {40, 2}}, []replRun{{15, 100}}), []replRun{{15, 5}, {40, 2}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	if got := replCommonRuns([]replRun{{10, 10}}, []replRun{{20, 5}}); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}

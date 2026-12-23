@@ -91,7 +91,11 @@ func replLightenRuns(shadowRoot string, clusterSize int64, runs, mftRuns []replR
 	light := replSubtractRuns(runs, whole)
 	light = append(light, replFileRuns(mftRuns, clusterSize, replChangedRecords(prevHashes, hashes, recordSize))...)
 	light = append(light, replFileRuns(bitmapRuns, clusterSize, replChangedBytes(prevRaw, raw, int(clusterSize)))...)
-	light = append(light, replFileRuns(journalLayout, clusterSize, []replByteRange{{journalFrom, end - journalFrom}})...)
+	// NTFS reserves clusters behind the last record. They hold what was there
+	// before, and a later round would take that for a missed change (rule 435).
+	light = append(light, replFileFrom(journalLayout, clusterSize, journalFrom)...)
+	// So would clusters that became part of these files since the last round.
+	light = append(light, replCommonRuns(replToggled(prevRaw, raw, int64(len(raw))*8), whole)...)
 	light = replMergeRuns(light)
 	saved := (before - replRunsClusters(light)) * clusterSize
 	if saved < 0 {
