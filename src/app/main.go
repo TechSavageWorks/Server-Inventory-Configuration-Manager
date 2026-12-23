@@ -401,6 +401,7 @@ type application struct {
 	volsync       vsState
 	nativeReviews nativeReviews
 	livecut       lcRunner
+	lcReports     lcReports // the target's last report of a cutover (rule 439)
 	servers       asRuntime
 	// customers are the customer and site labels (customers.go).
 	customers *customerStore

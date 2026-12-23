@@ -14,8 +14,17 @@ import (
 // console can turn it off, and the answers Keep waiting, Force power off and
 // I turned it off myself.
 
-// offWait runs one window of the shutdown's wait.
-func (o *lcWindowsOps) offWait(probe func() string) (string, error) {
+// offWait runs one window of the shutdown's wait. beside: this server
+// restarts by itself, so the checks after the first quiet one may run beside
+// the preparation, which changes nothing on the network. The restart waits
+// for them (rules 403 and 439). Without a restart step a person restarts, so
+// every check comes first.
+func (o *lcWindowsOps) offWait(probe func() string, beside bool) (string, error) {
+	o.offMore = nil
+	var early func()
+	if beside && o.plan != nil && o.plan.Restart {
+		early = func() { o.offMore = lcOffRest(probe, lcOffEvery, time.Sleep) }
+	}
 	var (
 		saidAt time.Time
 		said   string
@@ -41,7 +50,7 @@ func (o *lcWindowsOps) offWait(probe func() string) (string, error) {
 		}
 		return said
 	}
-	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Sleep: time.Sleep, Now: time.Now}, o.offPower)
+	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Early: early, Sleep: time.Sleep, Now: time.Now}, o.offPower)
 }
 
 // offPower reads what this console knows to turn the old server off.

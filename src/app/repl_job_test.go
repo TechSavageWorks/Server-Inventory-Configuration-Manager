@@ -341,7 +341,7 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 		t.Fatal("a cut-over job accepted sync or pause")
 	}
 	// A live target's console shuts the server down after its own steps.
-	agent.shutdownDelay = 0
+	agent.shutdownDelay, agent.askedShutdownDelay = 0, 0
 	if err := agent.Action(id, "shutdown"); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestReplicationCutoverShutdownConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.shutdownDelay = 0
+	a.shutdownDelay, a.askedShutdownDelay = 0, 0
 	const id = "handoff"
 	j := &replJob{spec: replJobSpec{ID: id}, status: replJobStatus{State: replStateCutDone, CutoverAt: time.Now().UTC(), Message: "Verified."}}
 	a.jobs[id] = j

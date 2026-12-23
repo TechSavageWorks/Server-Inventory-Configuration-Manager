@@ -302,6 +302,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				info.Monitors, info.MonitorProblem = s.journal.snapshot()
 			}
 			writeJSON(w, http.StatusOK, info)
+			app.lcReports.Fetched(req.RemoteAddr, lc)
 
 		case "joblog":
 			// Rule 300: this target's lines of one job for the console's

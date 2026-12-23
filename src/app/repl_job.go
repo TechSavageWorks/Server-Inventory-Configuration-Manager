@@ -493,6 +493,9 @@ type replJobView struct {
 	// IdleSeconds is how long the running round has gone without reading
 	// or sending anything, measured on the agent's clock.
 	IdleSeconds int64 `json:"idleSeconds,omitempty"`
+	// StopAgeMs is how long ago the stop of the services began, measured on
+	// the agent's clock (rule 439).
+	StopAgeMs int64 `json:"stopAgeMs,omitempty"`
 	// FailedOverAt is when this console saw the job finish its cutover,
 	// shown when the new machine's agent cannot report it (rule 224).
 	FailedOverAt time.Time `json:"failedOverAt,omitempty"`
@@ -755,17 +758,21 @@ var replCutoverLease = 10 * time.Minute
 // replAgent runs jobs and keeps their records.
 type replAgent struct {
 	shutdownDelay time.Duration
-	sourcePin     string
-	bootDevice    string // local Windows hardware pin, independent of the copied installation
-	jobsNote      string // rule 334: the job records came from an earlier copy or were lost
-	mu            sync.Mutex
-	dir           string
-	platform      replPlatform
-	jobs          map[string]*replJob
-	alerts        []replAlert
-	alertID       int
-	now           func() time.Time
-	newSink       func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	// askedShutdownDelay is the delay of a shutdown that a live cutover asks
+	// for: that cutover waits for this server to be off, so the delay only
+	// lets the answer go out (rule 439).
+	askedShutdownDelay time.Duration
+	sourcePin          string
+	bootDevice         string // local Windows hardware pin, independent of the copied installation
+	jobsNote           string // rule 334: the job records came from an earlier copy or were lost
+	mu                 sync.Mutex
+	dir                string
+	platform           replPlatform
+	jobs               map[string]*replJob
+	alerts             []replAlert
+	alertID            int
+	now                func() time.Time
+	newSink            func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -876,7 +883,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		return nil, err
 	}
-	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second}
+	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second, askedShutdownDelay: 2 * time.Second}
 	a.newSink = func(ctx context.Context, link replReceiverLink, target string) (replSink, error) {
 		return newVMRemoteSink(ctx, link.Address, link.Thumbprint, link.Code, target)
 	}
@@ -1305,6 +1312,9 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 	}
 	if job.running && !job.status.LastProgress.IsZero() {
 		view.IdleSeconds = int64(now.Sub(job.status.LastProgress) / time.Second)
+	}
+	if p := job.status.ServiceStop; p != nil && !p.StartedAt.IsZero() && now.After(p.StartedAt) {
+		view.StopAgeMs = int64(now.Sub(p.StartedAt) / time.Millisecond)
 	}
 	return view
 }
@@ -1949,13 +1959,13 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		previous, previousAttempt := job.status.Message, job.liveAttempt
 		job.liveAttempt = ""
-		job.status.Message = replShutdownNotice(job.spec.ReturnID != "")
+		job.status.Message = replShutdownNotice(job.spec.ReturnID != "", a.askedShutdownDelay)
 		if err := a.saveLocked(); err != nil {
 			job.status.Message, job.liveAttempt = previous, previousAttempt
 			return err
 		}
 		a.logLocked(job, "The console asked to shut the source server down after its cutover.")
-		a.queueShutdownLocked(job)
+		a.queueShutdownLocked(job, a.askedShutdownDelay)
 		return nil
 	case "stop-service":
 		return a.stopOneServiceLocked(job, service)
@@ -3403,7 +3413,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	shutdown := spec.ShutdownAfterCutover && !byTarget
 	if shutdown {
 		job.liveAttempt = ""
-		job.status.Message += replShutdownNotice(spec.ReturnID != "")
+		job.status.Message += replShutdownNotice(spec.ReturnID != "", a.shutdownDelay)
 	} else if byTarget {
 		job.status.Message += "Leave this server running until the target has finished the final copy; the cutover on the target shuts it down."
 	} else {
@@ -3429,7 +3439,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	a.releaseTrackingLocked(job)
 	if shutdown {
-		a.queueShutdownLocked(job)
+		a.queueShutdownLocked(job, a.shutdownDelay)
 	}
 	a.mu.Unlock()
 }
@@ -3449,24 +3459,27 @@ func replCutoverDoneMessage(byTarget, live bool, point time.Time) string {
 	return text
 }
 
-func replShutdownNotice(returning bool) string {
+func replShutdownNotice(returning bool, delay time.Duration) string {
 	next := "Confirm the source server is off before starting its copy."
 	if returning {
 		next = "Confirm the replacement is off, then review the final comparison before starting the original."
 	}
-	return "Shutdown requested with a 30-second delay. " + next
+	if delay < 10*time.Second {
+		return "Shutdown requested. " + next
+	}
+	return fmt.Sprintf("Shutdown requested with a %d-second delay. ", int(delay.Seconds())) + next
 }
 
 // The copy result is durable before the timer starts. A queued shutdown
 // is not proof of isolation. Never transfer the timer to a different job.
 // Caller holds a.mu.
-func (a *replAgent) queueShutdownLocked(job *replJob) {
+func (a *replAgent) queueShutdownLocked(job *replJob, delay time.Duration) {
 	job.shutdownRequested = true
 	id, at := job.spec.ID, job.status.CutoverAt
 	current := func() bool {
 		return a.jobs[id] == job && !a.moved[id] && job.status.State == replStateCutDone && job.status.CutoverAt.Equal(at)
 	}
-	time.AfterFunc(a.shutdownDelay, func() {
+	time.AfterFunc(delay, func() {
 		a.mu.Lock()
 		ok := current() && !a.stopping
 		a.mu.Unlock()

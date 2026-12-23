@@ -10368,7 +10368,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
     <section class="iv-card" id="rpcoStorageCard">
       <strong>Shadow copies and Previous Versions</strong>
-      <p class="vm-note">File copies leave snapshot history on the old server. Backup snapshots do not imply a Previous Versions schedule.</p>
+      <p class="vm-note">The Previous Versions of files made so far do not come along, whether a drive is copied as a disk or as files. They stay on the old server, so keep it as long as someone may need an older version. Backup snapshots do not imply a Previous Versions schedule.</p>
       <label class="vm-field">After the replacement starts
         <select id="rpcoStorage"><option value="review">Review recommendations</option><option value="match">Match safe limits and existing schedules</option><option value="custom">Customize by drive</option><option value="skip">Leave unchanged</option><option value="later">Decide at cutover</option></select>
       </label>
@@ -10425,6 +10425,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <div class="hidden" id="rpCutLive">
               <p class="migrate-help" id="rpCutLiveText"></p>
               <label class="vm-check"><input id="rpCutShutdown" type="checkbox" checked><span>Shut down the source server after the final copy succeeds</span></label>
+              <p class="vm-note" id="rpCutBackNote">Once the old server is asked to shut down, a roll back means turning it on again.</p>
               <label class="vm-check hidden" id="rpCutSelfBox"><input id="rpCutSelf" type="checkbox"><span>I will shut down the source server before the target takes over</span></label>
               <label class="vm-check"><input id="rpCutRestart" type="checkbox"><span>Restart the target server when the copy is ready</span></label>
               <div class="vm-note vm-warn hidden" id="rpCutRecompare" role="status"></div>
@@ -34252,6 +34253,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         if(!current()){return;}
         if(error||!d.source||d.targetError){notes.push('Check volume settings after startup.');}
         else{var plan=d.plan||{},vols=vmArr(plan.volumes);
+          if(vmArr(d.source.volumes).some(function(v){return v.shadows&&v.shadows.previousVersions;})){notes.push('The Previous Versions made so far stay on the old server.');}
           if(vols.some(function(v){return v.recommended&&!v.verified;})){notes.push('Shadow copy settings need review after startup.');}
           vmArr(plan.reminders).forEach(function(r){if(r.title){notes.push(r.title);}});
         }show();

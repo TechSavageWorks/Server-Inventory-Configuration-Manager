@@ -46,6 +46,8 @@ param(
 # How long Windows PowerShell took to come this far (rule 431): no command of
 # a module runs before it, so it is not counted as the script's own time.
 $script:Loaded = ([DateTime]::Now - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalSeconds
+# Much less processor time than that means that it waited for something.
+$script:LoadedCpu = [Diagnostics.Process]::GetCurrentProcess().TotalProcessorTime.TotalSeconds
 $ErrorActionPreference = 'Stop'
 $script:Description = 'Moved server (copy)'
 $script:SwapDescription = 'Moved server (swap files)'
@@ -2566,9 +2568,9 @@ function Initialize-Commands {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     [void](Get-Date)
     $first = $clock.Elapsed.TotalSeconds
-    if (-not $WaitForGo) { return ('Windows PowerShell started in {0:N1} s and its first command took {1:N1} s.' -f $script:Loaded, $first) }
+    if (-not $WaitForGo) { return ('Windows PowerShell started in {0:N1} s ({2:N1} s of processor time) and its first command took {1:N1} s.' -f $script:Loaded, $first, $script:LoadedCpu) }
     try { [void](Get-CimInstance -ClassName Win32_OperatingSystem); [void](Get-Volume -DriveLetter $env:SystemDrive.Substring(0, 1)); [void]('{}' | ConvertFrom-Json) } catch { }
-    return ('Windows PowerShell started in {0:N1} s, its first command took {1:N1} s and the others {2:N1} s.' -f $script:Loaded, $first, ($clock.Elapsed.TotalSeconds - $first))
+    return ('Windows PowerShell started in {0:N1} s ({3:N1} s of processor time), its first command took {1:N1} s and the others {2:N1} s.' -f $script:Loaded, $first, ($clock.Elapsed.TotalSeconds - $first), $script:LoadedCpu)
 }
 
 try {
@@ -2576,7 +2578,7 @@ try {
     if ($WaitForGo) {
         [Console]::Out.WriteLine('@@ready'); [Console]::Out.Flush()
         if ([Console]::In.ReadLine() -ne 'go') { exit 0 }
-        $times += ' This ran while the old server shut down.'
+        $times += ' This ran before the script was needed.'
     }
     Write-Log $times
     if ($Mode -eq 'Check' -or $Mode -eq 'Prepare') { Read-CopyDisks }

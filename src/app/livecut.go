@@ -637,7 +637,9 @@ func lcPassWhyNot(plan *vsPlan, v *lcView, prepared, movedHere bool) string {
 const (
 	lcOffChecks = 3
 	lcOffEvery  = 10 * time.Second
-	lcOffWait   = 20 * time.Minute
+	// lcOffBusy is the time between checks while something still answers.
+	lcOffBusy = 3 * time.Second
+	lcOffWait = 20 * time.Minute
 )
 
 // lcWaitOff waits until probe finds nothing of the old server answering on

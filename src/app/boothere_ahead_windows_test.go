@@ -36,7 +36,7 @@ func TestTheCheckLoadedAheadWaitsForItsGo(t *testing.T) {
 		a.boothere.mu.Lock()
 		lines := strings.Join(a.boothere.lines, "\n")
 		a.boothere.mu.Unlock()
-		if strings.Contains(lines, "while the old server shut down") != wantAhead || strings.Contains(lines, bhReadyMark) {
+		if strings.Contains(lines, "before the script was needed") != wantAhead || strings.Contains(lines, bhReadyMark) {
 			t.Fatalf("wanted ahead %v, got:\n%s", wantAhead, lines)
 		}
 		t.Logf("ahead %v: %.1f s\n%s", wantAhead, time.Since(began).Seconds(), lines)
@@ -64,6 +64,8 @@ func TestTheCheckLoadedAheadWaitsForItsGo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(h.directory, "Result.json")); !os.IsNotExist(err) {
 		t.Fatal("it checked before its go")
 	}
+	// Rule 439: it loads when the services stop, long before it is needed.
+	h.started = time.Now().Add(-10 * bhAheadWait)
 	check(true)
 	check(false) // handed over once
 	empty()

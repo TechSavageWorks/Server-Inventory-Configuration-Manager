@@ -305,7 +305,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 			}
 		}
 		agent.now, agent.sourcePin = clock.Now, vmNormalizeThumbprint(pin)
-		agent.shutdownDelay = 0
+		agent.shutdownDelay, agent.askedShutdownDelay = 0, 0
 		server, err = startReplAgentServer("127.0.0.1:0", agent, replAgentConfig{KeyHash: replKeyHash(key)}, cert, pin, "test")
 		returnOK(t, err)
 		addr := "127.0.0.1:" + strconv.Itoa(server.Port())
