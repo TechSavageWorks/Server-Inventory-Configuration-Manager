@@ -3085,6 +3085,10 @@ func runManager() {
 	if pid := elevateWaitPID(os.Args[1:]); pid != 0 {
 		waitForProcessExit(pid, 60*time.Second)
 	}
+	// Before anything is loaded: a second copy would run the same jobs.
+	if !onlyOpenCopy() {
+		return
+	}
 
 	app, err := newApplication()
 	if err != nil {
