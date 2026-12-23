@@ -76,4 +76,41 @@ func TestTheFinalCopyNamesFilesThatStayOpen(t *testing.T) {
 	if has(final.Open) || !has(changed) {
 		t.Fatalf("after its close: open %q, changed %q", final.Open, changed)
 	}
+
+	// A program can close a file and still change it through memory.
+	if err := os.WriteFile(filepath.Join(folder, "mapped.bin"), make([]byte, 8<<20), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mapped := replTestMap(t, filepath.Join(folder, "mapped.bin"))
+	named := func(since vsCursor) (open, changed bool) {
+		t.Helper()
+		reply := vsReadFinalChanges(context.Background(), vsJournalRequest{Drive: drive, Since: since})
+		if !reply.Incremental || !reply.OpenKnown {
+			t.Fatalf("%+v", reply)
+		}
+		for _, rel := range reply.Open {
+			open = open || strings.EqualFold(rel, `logs\mapped.bin`)
+		}
+		for _, c := range reply.Changes {
+			changed = changed || strings.EqualFold(c.Path, `logs\mapped.bin`)
+		}
+		return open, changed
+	}
+	mapped.change(1)
+	for i := 0; i < 2; i++ {
+		pass = vsReadFinalChanges(context.Background(), vsJournalRequest{Drive: drive})
+		mapped.change(byte(i + 2))
+		open, changed := named(pass.Cursor)
+		t.Logf("mapped file, change %d after a pass: open %v, new record %v", i, open, changed)
+		if !open && !changed {
+			t.Fatalf("mapped file, change %d after a pass: the final copy would not hear of it", i)
+		}
+	}
+	pass = vsReadFinalChanges(context.Background(), vsJournalRequest{Drive: drive})
+	mapped.close()
+	open, changedNow := named(pass.Cursor)
+	t.Logf("mapped file after its program let go of it: open %v, new record %v", open, changedNow)
+	if !open && !changedNow {
+		t.Fatal("the mapped file is not named after its program let go of it")
+	}
 }
