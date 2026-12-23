@@ -49,16 +49,10 @@ func TestTheReadAfterTheRestartLeavesOutWhatTheCopyDidNotBring(t *testing.T) {
 	hold("DumpStack.log.tmp", false, true)
 	hold("new.txt", false, false)
 
-	root, at := vsSweepRoot, vsSweepMovedAt.Load()
+	root := vsSweepRoot
 	vsSweepRoot = func(string) string { return dir }
-	vsSweepMovedAt.Store(moved)
-	t.Cleanup(func() {
-		vsSweepRoot = root
-		if at == nil {
-			at = time.Time{}
-		}
-		vsSweepMovedAt.Store(at)
-	})
+	t.Cleanup(func() { vsSweepRoot = root })
+	sweepMovedAt(t, moved)
 	st := vsSweepStart(vsSweepRequest{Start: true, Drives: []string{"D"}})
 	for end := time.Now().Add(10 * time.Second); st.State == "running" && time.Now().Before(end); {
 		time.Sleep(20 * time.Millisecond)

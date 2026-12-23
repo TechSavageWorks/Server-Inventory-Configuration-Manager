@@ -421,6 +421,7 @@ func TestReadSweepReadsEveryCopiedFile(t *testing.T) {
 	prev := vsSweepRoot
 	vsSweepRoot = func(string) string { return dir }
 	t.Cleanup(func() { vsSweepRoot = prev })
+	sweepMovedAt(t, time.Time{}) // not a moved server: every file counts
 	st := vsSweepStart(vsSweepRequest{Start: true, Drives: []string{"E"}})
 	if st.State != "running" {
 		t.Fatalf("start %+v", st)

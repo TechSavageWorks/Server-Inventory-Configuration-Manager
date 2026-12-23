@@ -43,3 +43,12 @@ func TestOnlyFilesMadeAfterTheMoveAreNew(t *testing.T) {
 		}
 	}
 }
+
+// sweepMovedAt sets when this computer became the moved server for one test.
+// Other tests open agents that are moved servers, which leave their time.
+func sweepMovedAt(t *testing.T, at time.Time) {
+	t.Helper()
+	before, _ := vsSweepMovedAt.Load().(time.Time)
+	vsSweepMovedAt.Store(at)
+	t.Cleanup(func() { vsSweepMovedAt.Store(before) })
+}

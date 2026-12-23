@@ -184,7 +184,6 @@ const replLargeRead = 100 << 20
 // replLargeReads collects those files of one volume.
 type replLargeReads struct {
 	files []replLargeFile
-	bytes int64
 }
 
 type replLargeFile struct {
@@ -194,11 +193,10 @@ type replLargeFile struct {
 }
 
 func (l *replLargeReads) add(name string, size int64, open bool) {
-	if replIsPageFile(replMFTName{Parent: 5, Name: strings.TrimPrefix(name, `\`)}) {
+	if replIsPageFile(replMFTName{Parent: 5, Name: strings.TrimPrefix(name, `\`)}) || strings.HasSuffix(strings.ToLower(name), replDiffAreaSuffix) {
 		return // reads as free space
 	}
 	l.files = append(l.files, replLargeFile{name, size, open})
-	l.bytes += size
 }
 
 // text names the largest ones, "" when there are none.
@@ -220,5 +218,5 @@ func (l *replLargeReads) text() string {
 		}
 		names = append(names, name)
 	}
-	return fmt.Sprintf("%s of that is in large files, read whole: %s.", vmFormatBytes(l.bytes), strings.Join(names, ", "))
+	return fmt.Sprintf("the largest of the changed files, each read whole, with its size: %s.", strings.Join(names, ", "))
 }
