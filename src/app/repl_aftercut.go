@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -96,6 +97,9 @@ type acFacts struct {
 	SweepDrives []string
 	Sweep       *vsSweepStatus
 	SweepErr    string
+	// SweepWanted says that the cutover's choice included that read, so its
+	// row shows even when nothing says which drives to read (rule 429).
+	SweepWanted bool
 }
 
 // acStartTime is how long after its restart a moved server may take to answer
@@ -156,6 +160,34 @@ func acCutover(own *lcView, targets []replTargetRow, agent, job string, now time
 	return cut, false
 }
 
+// acSweepWanted says whether the job's cutover chose the read after the
+// restart and copied drives as files, so that its row has to show (rule 429).
+func acSweepWanted(v *lcView, agent, job string) bool {
+	if v == nil || v.Job != job || (agent != "" && v.Agent != "" && v.Agent != agent) || v.FinalVerify != vsVerifyAfter || !v.RolledBack.IsZero() {
+		return false
+	}
+	for _, s := range v.Steps {
+		if s.ID == "drives" {
+			return true
+		}
+	}
+	return false
+}
+
+// acDrivePlan is the job's drive plan: this console's own, or the one a
+// target last reported when the cutover ran there (rule 429).
+func acDrivePlan(own *vsPlan, targets []replTargetRow, agent, job string) *vsPlan {
+	if own != nil && own.Job == job {
+		return own
+	}
+	for _, t := range targets {
+		if t.Live.Info != nil && volSyncPlanMatchesJob(t.Live.Info.VolSyncPlan, agent, job) {
+			return t.Live.Info.VolSyncPlan
+		}
+	}
+	return nil
+}
+
 // acSweepDrives lists the drives the after-cutover checks have the moved
 // server read (the read sweep) for this console's live cutover of the job:
 // only when its final copy was checked by the changed files with the read
@@ -203,10 +235,15 @@ func acSweepStart(st vsSweepStatus, again bool) bool {
 // acSweepRow is the read sweep's row of the after-cutover checks, in plain
 // words, with Check again (fix "readsweep").
 func acSweepRow(f acFacts) (acCheck, bool) {
-	if len(f.SweepDrives) == 0 {
+	if len(f.SweepDrives) == 0 && !f.SweepWanted {
 		return acCheck{}, false
 	}
 	row := acCheck{ID: "readsweep", Area: "identity", Name: "Every copied file reads on the moved server", Fix: "readsweep"}
+	if len(f.SweepDrives) == 0 {
+		row.Result, row.Fix = "warn", ""
+		row.Evidence = "The read of every copied file after the restart was chosen, but it did not run: the cutover's record does not say which drives were copied. The copy was checked before the restart as usual. Open some files on the copied drives to be sure."
+		return row, true
+	}
 	if f.SweepErr != "" || f.Sweep == nil {
 		row.Result = "warn"
 		row.Evidence = "The moved server's agent could not start reading the copied files of " + strings.Join(lcUpperLetters(f.SweepDrives), ", ") + " (" + strings.TrimSuffix(orText(f.SweepErr, "no answer"), ".") + "). Update its agent if it is older than this console, then choose Check again."
@@ -496,6 +533,8 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 			add(id, "apps", name, "warn", "Signed in, but "+r.Text+".", "")
 		case r.Login:
 			add(id, "apps", name, "warn", "SQL Server answers, but this Windows sign-in has no SQL login, so its databases were not read: "+r.Text, "")
+		case acSQLNameLookup(r, f.Services):
+			add(id, "apps", name, "warn", "Its service runs on the moved server, but this computer could not look up the instance by name, so its databases were not read. That lookup needs the SQL Server Browser service and UDP port 1434 open in the server's firewall. If this computer could not reach it by name on the old server either, the move did not cause it. ("+strings.TrimSuffix(r.Text, ".")+".)", "")
 		default:
 			add(id, "apps", name, "fail", "Could not sign in: "+r.Text, "")
 		}
@@ -530,6 +569,16 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 	}
 	return out
 }
+
+// acSQLNameLookup says that a sign-in ended at looking up a named instance
+// (SQL Server's network error 26) while the instance's own service runs: the
+// way to the SQL Server Browser is closed, not the database (rule 430).
+func acSQLNameLookup(r acSQLResult, services map[string]string) bool {
+	_, instance, named := strings.Cut(r.Instance, `\`)
+	return named && acSQLError26.MatchString(r.Text) && strings.EqualFold(services["mssql$"+strings.ToLower(instance)], "Running")
+}
+
+var acSQLError26 = regexp.MustCompile(`(?i)\berror:? 26\b`)
 
 func acLetters(letters []string) string {
 	if len(letters) == 0 {

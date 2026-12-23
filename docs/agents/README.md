@@ -608,3 +608,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [426](rules/421-430.md#rule-426) | Page files read as free space in disk copies |
 | [427](rules/421-430.md#rule-427) | A stop during a write does not cost a round its place |
 | [428](rules/421-430.md#rule-428) | Only one open copy of the application works on a data folder |
+| [429](rules/421-430.md#rule-429) | Comparing first does not cancel the read after the restart |
+| [430](rules/421-430.md#rule-430) | A named SQL instance that cannot be looked up is not a failed instance |
