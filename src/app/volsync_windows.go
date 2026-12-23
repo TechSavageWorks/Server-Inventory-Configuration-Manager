@@ -1353,7 +1353,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 		if final {
-			q.FinalAt, q.FinalOK = passEnded, q.State == "done"
+			q.FinalBegan, q.FinalAt, q.FinalOK = passStarted, passEnded, q.State == "done"
 			if q.FinalRun != nil && !q.FinalRun.StartedAt.Before(passStarted) {
 				r := *q.FinalRun
 				r.FinishedAt, r.Seconds = passEnded, totalDur

@@ -972,6 +972,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		}
 		if carried[step.ID] && step.ID != "dns" && step.ID != "prepare" {
 			r.set(step.ID, "done", "Already done.")
+			log(step.Title + ": already done in an earlier run of this cutover.")
 			continue
 		}
 		switch step.ID {
@@ -1039,6 +1040,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			continue
 		}
 		if skip {
+			log(step.Title + ": already done.")
 			if started {
 				r.endStep(step.ID, "done", "Already done.", now())
 			} else {
@@ -1313,7 +1315,7 @@ func lcServiceSummary(states map[string]string, names []string) (bool, string) {
 }
 
 // lcDrivesFinalAfter says whether every drive of the plan that has a volume
-// here finished a clean final copy after since, the time the cutover saw the
+// here started and finished a clean final copy after since, the time the cutover saw the
 // old server's services stopped. A final copy made earlier (a rehearsal, or
 // Final copy by hand while applications still ran) never counts.
 func lcDrivesFinalAfter(plan *vsPlan, since time.Time) bool {
@@ -1324,7 +1326,7 @@ func lcDrivesFinalAfter(plan *vsPlan, since time.Time) bool {
 		if p.Dest == "" {
 			continue
 		}
-		if !p.FinalOK || p.FinalAt.Before(since) {
+		if !p.FinalOK || p.FinalBegan.Before(since) || p.FinalAt.Before(since) {
 			return false
 		}
 	}

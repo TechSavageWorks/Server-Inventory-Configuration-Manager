@@ -436,7 +436,41 @@ func vsSecSweepDue(p vsPair, now time.Time) bool {
 		return false
 	}
 	s := p.SecSweep
-	return s == nil || !s.Complete || now.Sub(s.At) >= vsSecSweepEvery
+	if s == nil || !s.Complete || now.Sub(s.At) >= vsSecSweepEvery {
+		return true
+	}
+	// Made without a journal position, or before the journal was made anew:
+	// a cutover could not go on from it (rule 438).
+	return p.Journal.ID != "" && s.Through.ID != p.Journal.ID && now.Sub(s.At) >= vsSecSweepAgain
+}
+
+// vsSecSweepAgain is how long after a comparison that no cutover can go on
+// from the next one waits.
+const vsSecSweepAgain = time.Hour
+
+// lcPermsFirst says whether a cutover compares every permission of p before
+// the old server's services stop (rule 438). usable: a comparison is there
+// and the journal reads from it. Without a journal the comparison of the
+// files method runs after the stop anyway; the disk method has only this one.
+func lcPermsFirst(p vsPair, usable, journal, files bool, mode string, now time.Time) bool {
+	if p.Dest == "" || !strings.EqualFold(p.FileSystem, "NTFS") || p.LastOK.IsZero() || p.StagePending || usable {
+		return false
+	}
+	if files {
+		return journal && vsVerifyMode(mode) != vsVerifyDowntime
+	}
+	s := p.SecSweep
+	return journal || s == nil || !s.Complete || now.Sub(s.At) >= 10*time.Minute || now.Before(s.At)
+}
+
+// lcPermsUnsure is the warning for a data drive of which only a part of the
+// permissions was checked at the cutover: what may be missing, and why.
+func lcPermsUnsure(p vsPair, why string) string {
+	L := strings.ToUpper(p.Letter) + ":"
+	if s := p.SecSweep; s != nil && s.Complete {
+		return "Permissions on " + L + " that someone changed after " + uiWhen(s.At) + " may be missing on the moved server, because " + why + ". Only the top folder and the last changes were checked after that."
+	}
+	return "Permissions on " + L + " were not compared whole, because " + why + ". Only the top folder and the last changes were checked, so others may differ."
 }
 
 // vsSecJournalPaths picks what the cutover compares from the journal read
