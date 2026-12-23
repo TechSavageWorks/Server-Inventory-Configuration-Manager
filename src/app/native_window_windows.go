@@ -34,6 +34,10 @@ const nativeWindowEnv = "SIMM_NATIVE_WINDOW"
 // native window there. SIMM_NATIVE_WINDOW=0 still opens the browser window.
 var nativeWindowDefault string
 
+// testBuild reports a signed test build. It says so, and it never offers a
+// release: that would put the browser interface back without being asked.
+func testBuild() bool { return nativeWindowDefault == "1" }
+
 func nativeWindowRequested() bool {
 	return nativeWindowOn(os.Getenv(nativeWindowEnv), nativeWindowDefault)
 }
@@ -45,6 +49,13 @@ func nativeWindowOn(env, build string) bool {
 		v = build
 	}
 	return v == "1" || v == "true"
+}
+
+func nativeWindowTitle(test bool) string {
+	if test {
+		return windowName + " (test build " + appVersion + ")"
+	}
+	return windowName
 }
 
 // openNativeWindow starts the native window on its own locked thread and
@@ -807,7 +818,7 @@ func (app *application) openNativeWindow(address string) bool {
 	go func() {
 		win32.EnableDPIAwareness()
 		err := win32.Run(win32.Options{
-			Title:        windowName,
+			Title:        nativeWindowTitle(testBuild()),
 			Width:        1366,
 			Height:       768,
 			MinWidth:     800,

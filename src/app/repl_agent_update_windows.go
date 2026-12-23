@@ -146,6 +146,13 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 			return
 		}
 	}
+	// A test build leaves the agents of real servers at the version they have:
+	// going back to the installed version wouldn't take theirs back. Update
+	// agent still works.
+	if testBuild() {
+		a.mu.Unlock()
+		return
+	}
 	row, ok := replAgentUpdateNext(rows, appVersion, &a.repl.update, time.Now())
 	if !ok {
 		a.mu.Unlock()

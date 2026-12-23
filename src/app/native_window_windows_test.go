@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,5 +79,31 @@ func TestNativeWindowOpensByDefaultInATestBuild(t *testing.T) {
 		if nativeWindowOn(c.env, c.build) != c.want {
 			t.Fatalf("%+v", c)
 		}
+	}
+}
+
+// A test build shares the installed version's folder. It must say what it
+// is and never offer the public release, which has the browser interface.
+func TestATestBuildOffersNoUpdate(t *testing.T) {
+	before := nativeWindowDefault
+	nativeWindowDefault = "1"
+	defer func() { nativeWindowDefault = before }()
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a := &application{uiReady: true}
+	if err := a.initializeUpdater(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.beginUpdateCheck(true, false); err != nil {
+		t.Fatal(err)
+	}
+	s := a.updateSnapshot()
+	if !s.TestBuild || s.Available || s.CanCheck || s.CanDownload || s.CanInstall || s.Checking || s.AutoCheck {
+		t.Fatalf("a test build offers updates: %+v", s)
+	}
+	if err := a.beginUpdateDownload(); err == nil {
+		t.Fatal("a test build must refuse a download")
+	}
+	if got := nativeWindowTitle(testBuild()); !strings.Contains(got, "test build "+appVersion) || !isApplicationTitle(got) {
+		t.Fatalf("window title %q", got)
 	}
 }

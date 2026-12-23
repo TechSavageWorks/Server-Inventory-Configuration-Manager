@@ -203,6 +203,17 @@ func TestUpdateSettingsCard(t *testing.T) {
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "upd-settings-current")
 	s.Close()
+
+	// A test build says what it is, and nothing about updates can be pressed.
+	s = OpenSettings(&u.Ctx, api, q.post, "updates", SettingsOpts{Updates: upd})
+	upd.Set(&UpdateState{Status: "idle", Title: "This is a test build", Message: "It never offers updates.", InstalledVersion: "3.6.41", TestBuild: true}, false, false)
+	u.Layout()
+	p = upd.pages[len(upd.pages)-1]
+	if p.head.title.Text != "This is a test build" || p.head.sentence.Text != "It never offers updates." || !p.check.Disabled || !p.auto.Disabled || !p.download.Hidden || !p.install.Hidden {
+		t.Fatalf("test build: %q %q", p.head.title.Text, p.head.sentence.Text)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "upd-settings-testbuild")
+	s.Close()
 }
 
 func findLink(w ui.Widget, text string) *ui.LinkButton {

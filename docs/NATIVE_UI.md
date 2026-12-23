@@ -133,3 +133,13 @@ These are page layout faults at 1366x768; the native window does not copy them.
 
 - 3.6.51 (rules 384 to 392 and 394 to 399): `screens/replicate_timed.go` (cutover times, Update target, a rollback the target was not told of), `replicate_copypass.go` (copies before a cutover that waited for its password), `replicate_cutform.go` (Schedule for live moves, Compare again), `jobs_dock.go` (the count of ticked servers and the last action's progress, Details and Stop under the Jobs list; refused servers open by themselves).
 - Rule 393 (updater look): `screens/updates_look.go` holds the shared tile, tags, notes card, bar and promises; `updates.go` the states and requests. The turning tile and moving stripes repaint 20 times a second and only while animations are allowed.
+
+## The signed test build
+
+`release.yml` with `signed_preview` sets `main.nativeWindowDefault=1`, and `testBuild()` reports it. Such a build:
+
+- opens the native window on a double-click and names itself in the title bar and under Settings, Updates;
+- never checks for, offers, downloads or installs a release, and leaves the installed version's saved update files alone;
+- never updates an agent by itself. The Update agent buttons still work.
+
+`single_copy_windows.go` is shared code and applies to every build: a second copy on the same data folder says so and stops before it loads anything. Copies that hold no lock (3.6.8 and later) are found through `Runtime\cli.json`. An older version started second can't be stopped this way.

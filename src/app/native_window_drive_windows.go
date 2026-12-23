@@ -10,4 +10,6 @@ const nativeWindowEnv = "SIMM_NATIVE_WINDOW"
 
 func nativeWindowRequested() bool { return false }
 
+func testBuild() bool { return false }
+
 func (app *application) openNativeWindow(string) bool { return false }

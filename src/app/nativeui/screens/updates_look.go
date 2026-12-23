@@ -79,6 +79,8 @@ func (s *UpdateState) kind() string {
 	switch {
 	case s == nil:
 		return "idle"
+	case s.TestBuild:
+		return "testbuild"
 	case s.Status == "installing":
 		return "installing"
 	case s.InstallFailed && s.exists():
@@ -127,6 +129,8 @@ func (s *UpdateState) titleFor(kind string) string {
 		v = s.LatestVersion
 	}
 	switch kind {
+	case "testbuild":
+		return s.Title
 	case "checking":
 		return "Checking for updates"
 	case "uptodate":
@@ -161,6 +165,8 @@ func orText(s, other string) string {
 // sentence is updSentence.
 func (s *UpdateState) sentence(kind string) string {
 	switch kind {
+	case "testbuild":
+		return s.Message
 	case "checking":
 		return "Looking for a newer version on GitHub."
 	case "uptodate":

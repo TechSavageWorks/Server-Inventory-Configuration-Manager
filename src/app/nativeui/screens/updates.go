@@ -32,6 +32,7 @@ type UpdateState struct {
 	Progress           int      `json:"progress"`
 	Notes              []string `json:"notes"`
 	ReleaseURL         string   `json:"releaseUrl"`
+	TestBuild          bool     `json:"testBuild"`
 	CanCheck           bool     `json:"canCheck"`
 	CanDownload        bool     `json:"canDownload"`
 	CanInstall         bool     `json:"canInstall"`
@@ -683,6 +684,8 @@ func (p *updPage) render() {
 	}
 	auto := "Automatic checks start once the window has opened."
 	switch {
+	case s.TestBuild:
+		auto = "A test build doesn't check for updates."
 	case !s.AutoCheck:
 		auto = "Automatic checks are turned off. Check for updates still works."
 	case s.NextCheckUnixMs > 0:
@@ -703,6 +706,10 @@ func (p *updPage) render() {
 		p.chText.Say(updChannelText(s), false)
 	}
 	p.facts.Text = "Installed version " + s.InstalledVersion + "      " + u.channelLine() + "."
+	if s.TestBuild {
+		p.facts.Text = "Test build " + s.InstalledVersion
+	}
+	p.auto.Disabled = s.TestBuild
 	p.notes.set(s)
 	p.progress.set(s)
 	p.releases.Disabled = s.ReleaseURL == ""
@@ -757,6 +764,7 @@ type aboutWin struct {
 	check   *ui.Button
 	show    *ui.Button
 	channel *ui.Label
+	how     *ui.Label
 }
 
 // OpenAbout opens About and updates (Help > About, and Check for updates
@@ -779,8 +787,8 @@ func (u *Updater) OpenAbout(appVersion, collectorVersion string, check bool) {
 		u.OpenDialog()
 	})
 	a.channel = setHelp("")
-	body := ui.VBox(8, name, vers, a.status.Box, setActions(a.check, a.show), a.channel,
-		setHelp("Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to."))
+	a.how = setHelp("Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.")
+	body := ui.VBox(8, name, vers, a.status.Box, setActions(a.check, a.show), a.channel, a.how)
 	a.dlg = webDialog("About and updates", body, 560)
 	a.dlg.OnClose = func() {
 		if u.about == a {
@@ -799,6 +807,8 @@ func (a *aboutWin) render() {
 	u := a.u
 	a.status.set(u)
 	a.check.Disabled = !u.canCheck()
+	test := u.st != nil && u.st.TestBuild
+	a.channel.Hidden, a.how.Hidden = test, test
 	a.check.Text = "Check for updates"
 	if u.st != nil && u.st.Checking {
 		a.check.Text = "Checking…"
