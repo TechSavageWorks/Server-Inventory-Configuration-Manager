@@ -594,3 +594,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [412](rules/411-420.md#rule-412) | A server restored from a checkpoint or backup is compared whole |
 | [413](rules/411-420.md#rule-413) | Tasks keep their place when a job is paused |
 | [414](rules/411-420.md#rule-414) | A cutover finishes a round that was paused in the middle |
+| [415](rules/411-420.md#rule-415) | The expected downtime ends when the services are back |

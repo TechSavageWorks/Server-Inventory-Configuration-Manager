@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -80,6 +83,7 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "replica.vhdx")
 	round := func(full bool) (*vmCopyResult, *vmCopyResult, *replOpenedDisks) {
 		t.Helper()
+		prevHashes := replTestSavedHashes(platform.TrackDir, job)
 		opened, err := platform.OpenDisks(context.Background(), job, []string{id}, false, func(s string) { t.Log(s) })
 		if err != nil {
 			t.Fatal(err)
@@ -94,11 +98,15 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 		var check *vmCopyResult
 		if full {
+			before := target + ".before"
+			replTestCopyFile(t, target, before)
 			// Same shadow copies, every chunk: nothing may have been left.
 			if check, err = vmCopyDisk(context.Background(), opened.Sources[id], target, vmCopyOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			if check.Progress.Changed != 0 {
+				replTestClusterDiff(t, letter, before, target, check)
+				replTestChangedRecords(t, replTestNewestShadow(t, letter), prevHashes)
 				replTestDiagnoseMiss(t, letter, opened.Sources[id], target, check)
 			}
 		}
@@ -202,6 +210,126 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
 	if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
 		t.Fatalf("tracking is on again but read %v and missed %d chunks", opened.Ranges[id] == nil, check.Progress.Changed)
+	}
+}
+
+// replTestSavedHashes reads the record hashes the last round left.
+func replTestSavedHashes(root, job string) []uint64 {
+	store, err := newReplTrackStore(root, job)
+	if err != nil {
+		return nil
+	}
+	for key := range store.Load().Volumes {
+		raw, err := os.ReadFile(store.recordsPath(key))
+		if err != nil {
+			continue
+		}
+		out := make([]uint64, len(raw)/8)
+		for i := range out {
+			out[i] = binary.LittleEndian.Uint64(raw[i*8:])
+		}
+		return out
+	}
+	return nil
+}
+
+// replTestChangedRecords logs which files' MFT records changed since then.
+func replTestChangedRecords(t *testing.T, device string, previous []uint64) {
+	t.Helper()
+	reader, err := newReplMFTReader(device)
+	if err != nil {
+		t.Log(err)
+		return
+	}
+	defer reader.Close()
+	changed, byParent := 0, map[int64]int{}
+	reader.Scan(context.Background(), func(index int64, record []byte) error {
+		if index < int64(len(previous)) && previous[index] == replRecordHash(record) {
+			return nil
+		}
+		names, _, err := replMFTNames(record)
+		if err != nil || len(names) == 0 {
+			return nil
+		}
+		changed++
+		byParent[names[0].Parent]++
+		if changed <= 25 {
+			t.Logf("changed MFT record %d: %s in folder %d", index, names[0].Name, names[0].Parent)
+		}
+		return nil
+	})
+	t.Logf("%d of the MFT records changed (%d known before), by folder %v", changed, len(previous), byParent)
+	raw, err := exec.Command("fsutil", "behavior", "query", "disablelastaccess").CombinedOutput()
+	t.Logf("last access: %s %v", strings.TrimSpace(string(raw)), err)
+}
+
+func replTestCopyFile(t *testing.T, from, to string) {
+	t.Helper()
+	in, err := os.Open(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	out, err := os.Create(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := io.Copy(out, in); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// replTestClusterDiff says which clusters of the missed chunks differ, where
+// in them, and whose they are.
+func replTestClusterDiff(t *testing.T, letter, before, after string, check *vmCopyResult) {
+	t.Helper()
+	was, err := openVHDX(before, true)
+	if err != nil {
+		t.Log("the copy before:", err)
+		return
+	}
+	defer was.Close()
+	is, err := openVHDX(after, true)
+	if err != nil {
+		t.Log("the copy after:", err)
+		return
+	}
+	defer is.Close()
+	offset := replTestPartitionOffset(t, letter)
+	const cluster = 4096
+	a, b := make([]byte, cluster), make([]byte, cluster)
+	shown := 0
+	for _, index := range check.ChangedChunks {
+		for at := int64(index) * check.State.ChunkSize; at < int64(index+1)*check.State.ChunkSize && at < check.State.Size; at += cluster {
+			if _, err := was.ReadAt(a, at); err != nil {
+				t.Log(err)
+				return
+			}
+			if _, err := is.ReadAt(b, at); err != nil {
+				t.Log(err)
+				return
+			}
+			if bytes.Equal(a, b) {
+				continue
+			}
+			if shown++; shown > 12 {
+				t.Log("more clusters differ")
+				return
+			}
+			places := []int{}
+			for i := range a {
+				if a[i] != b[i] && len(places) < 40 {
+					places = append(places, i)
+				}
+			}
+			t.Logf("missed cluster %d: %q then %q, differs at %v", (at-offset)/cluster, a[:4], b[:4], places)
+			if places[0]&^7 != 0 || len(places) > 8 {
+				i := places[len(places)-1] &^ 7
+				t.Logf("  %x then %x", a[i:i+8], b[i:i+8])
+			}
+			replTestNameOwners(t, replTestNewestShadow(t, letter), []int{int((at - offset) / cluster)}, cluster, 0)
+		}
 	}
 }
 

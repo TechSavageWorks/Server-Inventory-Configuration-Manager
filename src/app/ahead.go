@@ -610,7 +610,12 @@ type ahDowntimeInput struct {
 	DC     bool
 	// Measured step times from an earlier cutover of this job, 0 unknown.
 	ShutdownSec, PrepareSec, RestartSec int64
-	Rehearsal                           *lcPrepRehearsal
+	// StopSec, LastRoundSec and Apps are what ahRoundTimes and ceAppStages
+	// say (rule 415); Apps is nil without services to wait for.
+	StopSec, LastRoundSec int64
+	LastRoundWhole        bool
+	Apps                  *ceSubstep
+	Rehearsal             *lcPrepRehearsal
 	// SwapReuse: the swap check will be reused (no CheckFiles in the
 	// window); SwapWhy says why not.
 	SwapReuse bool
@@ -656,6 +661,9 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 	// 1. Stop the services and end replication; the swap check again
 	// unless the one made ahead is reused.
 	stop := ahDowntimeStep{ID: "stop", Label: "Stop the old server's services", Seconds: ahStopSec, Source: "default", Basis: "The agent stops the listed services and ends replication."}
+	if in.StopSec > 0 {
+		stop.Seconds, stop.Source, stop.Basis = in.StopSec, "measured", "Measured at this job's last cutover."
+	}
 	if vsFilesSystem(plan) && !in.SwapReuse {
 		stop.Seconds += ahSwapCheckSec * 2
 		why := strings.TrimSuffix(in.SwapWhy, ".")
@@ -668,6 +676,13 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		stop.Basis += " The Windows swap check made ahead is reused."
 	}
 	add(stop)
+	if in.LastRoundSec > 0 {
+		s := ahDowntimeStep{ID: "lastround", Label: "Send the last changes of the disks", Seconds: in.LastRoundSec, Source: "measured", Basis: "As long as this job's last round took."}
+		if in.LastRoundWhole {
+			s.Basis += " It reads a whole disk, because change tracking is off."
+		}
+		add(s)
+	}
 
 	// 2. The final copy (drives run side by side: the longest counts) and
 	// 3. the re-check of the changed set and the permissions.
@@ -810,10 +825,15 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		rs.Seconds += ceFilesWinRESwapSec
 		rs.Basis = "A typical restart, with the swap of the files in Windows Recovery."
 	}
-	if in.RestartSec > 0 {
+	// The step often ends once the restart is ordered: a few seconds say
+	// nothing about when Windows is back (rule 415).
+	if in.RestartSec > rs.Seconds {
 		rs.Seconds, rs.Source, rs.Basis = in.RestartSec, "measured", "Measured at this job's last restart."
 	}
 	add(rs)
+	if in.Apps != nil && in.Apps.Seconds > 0 {
+		add(ahDowntimeStep{ID: "services", Label: "The services start again", Seconds: in.Apps.Seconds, Source: in.Apps.Source, Basis: in.Apps.Basis})
+	}
 
 	for _, s := range out.Steps {
 		out.Total += s.Seconds
@@ -821,7 +841,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 	switch {
 	case out.Unknown:
 		out.Confidence = "low"
-	case measured >= 3:
+	case measured >= 3 && defaults == 0:
 		out.Confidence = "high"
 	case measured >= 1 || copySec > 0:
 		out.Confidence = "medium"
@@ -868,6 +888,26 @@ func ahMeasured(out *ahInput, v *lcView, agent, job string) {
 			}
 		}
 	}
+}
+
+// ahRoundTimes reads from the job's rounds how long stopping the services took
+// at its last cutover, and how long its last finished round took: the round
+// after the stop reads and sends the same way. whole: that one read a disk
+// completely, because tracking is off (rule 415).
+func ahRoundTimes(status replJobStatus) (stop, last int64, whole bool) {
+	for _, r := range status.RecentRounds {
+		if r.StopServicesSeconds > 0 {
+			stop = int64(math.Ceil(r.StopServicesSeconds))
+		}
+		if r.FinalCopyByTarget || r.Kind != "sync" || r.Status != "ok" && r.Status != "warning" || r.DurationSeconds <= 0 {
+			continue
+		}
+		last = int64(math.Ceil(r.DurationSeconds))
+	}
+	for _, n := range status.Notes {
+		whole = whole || last > 0 && strings.HasSuffix(n, replTrackOffNote(""))
+	}
+	return stop, last, whole
 }
 
 func ahNonZero(a, b time.Time) time.Time {
@@ -941,6 +981,7 @@ type ahInput struct {
 	ShutdownSec  int64
 	PrepareSec   int64
 	RestartSec   int64
+	Apps         *ceSubstep
 	Rehearsal    *lcPrepRehearsal
 	RehearsalErr string
 	PowerControl bool
@@ -1087,7 +1128,9 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 		}
 	}
 
+	stopSec, roundSec, whole := ahRoundTimes(in.View.Status)
 	v.Downtime = ahDowntimeOf(ahDowntimeInput{
+		StopSec: stopSec, LastRoundSec: roundSec, LastRoundWhole: whole, Apps: a.Apps,
 		Plan: plan, Verify: a.Verify, Now: now, DC: dc,
 		ShutdownSec: a.ShutdownSec, PrepareSec: a.PrepareSec, RestartSec: a.RestartSec,
 		Rehearsal: a.Rehearsal, SwapReuse: swapReuse.Reused, SwapWhy: swapReuse.Why,

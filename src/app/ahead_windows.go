@@ -322,8 +322,15 @@ func (a *application) ahInputFor(agent string, view replJobView, in rdyInput) *a
 		}
 	}
 	ahMeasured(out, last, agent, view.Spec.ID)
+	var past mhMigration
+	if m, ok := mhStoreForDir(a.historyDataRoot()).Find("", agent, view.Spec.ID, "", "", ""); ok {
+		past = *m
+	}
+	if start, _, ok := ceAppStages(past, ceContext{AgentJob: &view}); ok {
+		out.Apps = &start
+	}
 	if out.ShutdownSec == 0 {
-		if m, ok := mhStoreForDir(a.historyDataRoot()).Find("", agent, view.Spec.ID, "", "", ""); ok {
+		if m := &past; len(m.Cutovers) > 0 {
 			if sec, ok := ceCutoverPhaseMeasured(ceLatestUsableCutover(*m), mhPhaseTurnOffSource); ok {
 				out.ShutdownSec = sec
 			}
