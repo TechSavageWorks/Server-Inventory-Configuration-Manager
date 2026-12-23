@@ -34255,7 +34255,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     vmArr(ac.checks).forEach(function(x){
       var r=el('div','rpco-row');r.title=x.evidence||'';
       var t=el('span','',x.name);r.appendChild(t);
-      r.appendChild(el('span','rpco-badge '+({pass:'ok',warn:'check',fail:'stop',running:'auto'}[x.result]||'check'),{pass:'Pass',warn:'Warn',fail:'Fail',running:'Reading'}[x.result]||x.result));
+      r.appendChild(el('span','rpco-badge '+({pass:'ok',warn:'check',fail:'stop',running:'auto'}[x.result]||'check'),{pass:'Pass',warn:'Warn',fail:'Fail',running:x.id==='answers'?'Starting':'Reading'}[x.result]||x.result));
       r.setAttribute('data-ac-row',x.id||'');
       box.appendChild(r);box.appendChild(el('div','vm-note',x.evidence||''));
       if(x.fix==='rename'){box.appendChild(acRenameBox(c));}

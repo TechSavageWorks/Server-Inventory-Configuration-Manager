@@ -579,3 +579,19 @@ func TestAfterCutoverChecksShowTheReadSweep(t *testing.T) {
 		}
 	}
 }
+
+// Rule 422: a moved server that restarted minutes ago is starting, not failed.
+func TestAMovedServerThatIsStillStartingIsNoFailure(t *testing.T) {
+	now := time.Now()
+	view := func(ago time.Duration) *lcView {
+		return &lcView{Agent: "a1", Job: "j1", Steps: []lcStep{{ID: "restart", State: "done", StartedAt: now.Add(-ago)}}}
+	}
+	if !acStarting(view(5*time.Minute), "a1", "j1", now) || acStarting(view(time.Hour), "a1", "j1", now) ||
+		acStarting(view(time.Minute), "a1", "j2", now) || acStarting(nil, "a1", "j1", now) || acStarting(&lcView{Agent: "a1", Job: "j1"}, "a1", "j1", now) {
+		t.Fatal("wrong time")
+	}
+	c := acEvaluate(acFacts{AnswerErr: "timeout", Starting: true}, nil)
+	if len(c) != 1 || c[0].Result != "running" || !strings.Contains(c[0].Evidence, "restarts once more") {
+		t.Fatalf("%+v", c)
+	}
+}
