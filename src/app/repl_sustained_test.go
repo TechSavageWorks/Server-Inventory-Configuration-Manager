@@ -162,9 +162,19 @@ func (l *tripLoad) exercise(t *testing.T, ctx context.Context, direction string,
 	if period > 3*time.Second {
 		period = 3 * time.Second
 	}
-	tick := time.NewTicker(period)
+	// A round of a fast computer ends within one write interval. An uneven
+	// period keeps the rounds from falling between the same two writes, and
+	// the report needs client writes during at least two of them.
+	tick := time.NewTicker(period + 13*time.Millisecond)
 	defer tick.Stop()
-	for len(e.Rounds) < 3 || l.now().Sub(e.Started) < l.duration {
+	writes := func() int {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		rows, _ := loadRead(p.disk, direction)
+		return len(rows)
+	}
+	active := 0
+	for len(e.Rounds) < 3 || l.now().Sub(e.Started) < l.duration || active < 2 {
 		select {
 		case <-done:
 			returnOK(t, writeErr)
@@ -173,8 +183,12 @@ func (l *tripLoad) exercise(t *testing.T, ctx context.Context, direction string,
 		}
 		advance()
 		started := l.now()
+		had := writes()
 		returnOK(t, client.Action(ctx, job, "sync"))
 		v := round(job)
+		if writes() > had {
+			active++
+		}
 		finished := l.now()
 		history := v.Status.RecentRounds
 		if v.Spec.ID != job || len(history) == 0 || len(v.Status.Disks) != 1 {

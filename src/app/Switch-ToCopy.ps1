@@ -1072,6 +1072,8 @@ function Set-MovedServerMark([string]$Root, [string]$Job) {
 
 function Invoke-Prepare {
     $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; dc = $null; error = ''; step = 'check' }
+    Write-Stage 'check'
+    Write-Log 'Checking this computer and the copy.'
     $facts = Get-CheckFacts
     $result.facts = $facts
     if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
@@ -1177,7 +1179,7 @@ function Invoke-Prepare {
         Remove-Item -LiteralPath $driverFolder -Recurse -Force -ErrorAction SilentlyContinue
     }
     $result.step = 'boot'; Write-Stage 'boot'
-    Write-Log 'Adding a boot entry for the copy, used for the next start only.'
+    Write-Log 'Adding a boot entry for the copy. The next start uses it once; when the copy starts, it becomes the default.'
     $backup = Join-Path $WorkPath ('BCD-before-' + $stamp)
     $r = Invoke-Native $script:Bcd @('/export', $backup)
     if ($r.Code -ne 0) { throw ('The boot settings could not be saved first, so nothing was changed there: ' + $r.Text) }
@@ -1721,6 +1723,12 @@ function Invoke-Undo {
     if ($r.Code -ne 0) { $result.ok = $true; return $result }
     $expect = [regex]::Escape($ImagePath.Substring(2))
     if ($r.Text -notmatch [regex]::Escape($script:Description) -or $r.Text -notmatch $expect) { throw 'That boot entry is not the one this application added for the copy, so it was left alone.' }
+    # The copy made itself the default when it started (rule 398).
+    $r = Invoke-Native $script:Bcd @('/enum', '{bootmgr}', '/v')
+    if ($r.Text -match ('(?m)^default\s+' + [regex]::Escape($EntryId))) {
+        $r = Invoke-Native $script:Bcd @('/default', '{current}')
+        if ($r.Code -ne 0) { throw ('This computer''s own Windows could not be made the default again: ' + $r.Text) }
+    }
     $r = Invoke-Native $script:Bcd @('/delete', $EntryId)
     if ($r.Code -ne 0) { throw ('The boot entry could not be removed: ' + $r.Text) }
     $result.ok = $true; $result.removed = $true
