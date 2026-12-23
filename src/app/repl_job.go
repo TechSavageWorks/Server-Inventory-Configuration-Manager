@@ -439,6 +439,9 @@ type replJobStatus struct {
 	// not started on a copy whose latest attempt failed.
 	CutoverSetAt time.Time `json:"cutoverSetAt,omitempty"`
 	Notes        []string  `json:"notes,omitempty"`
+	// ShortJournals are the drives the last round read whole because their
+	// change journal is too short (rule 425).
+	ShortJournals []replShortJournal `json:"shortJournals,omitempty"`
 	// LastProgress is when the running round last read or sent a chunk,
 	// and Phase what it was doing (copying, finishing); the console warns
 	// when it stops moving.
@@ -502,6 +505,7 @@ type replOpenedDisks struct {
 	Sources  map[string]vmCopySource
 	Snapshot time.Time
 	Notes    []string
+	Short    []replShortJournal
 	// Ranges optionally limits a disk's round to changed areas, and Used
 	// to the areas in use (both nil: read everything).
 	Ranges map[string][]vmCopyRange
@@ -529,6 +533,15 @@ func (o *replOpenedDisks) startsOver() bool {
 		}
 	}
 	return false
+}
+
+// replDiskErrorText is what a disk's row says when its copy ends with an error.
+// A round that was stopped is no fault of the disk; the job says why it stopped.
+func replDiskErrorText(ctx context.Context, err error) string {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return ""
+	}
+	return err.Error()
 }
 
 func replStoppedText(startsOver bool) string {
@@ -890,6 +903,9 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
 		moved, movedAt := replMovedServerJobs(dir)
+		if len(moved) > 0 {
+			vsSweepMovedAt.Store(movedAt)
+		}
 		a.moved = moved
 		for _, item := range saved.Jobs {
 			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
@@ -931,6 +947,12 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.status.CutoverAttempt, job.status.Phase = 0, ""
 				job.status.NextRun, job.status.LastError = time.Time{}, ""
 				job.recovery = nil
+			}
+			// Versions up to 3.6.53 left a stopped round's own error on its disk.
+			for i := range job.status.Disks {
+				if d := &job.status.Disks[i]; strings.HasSuffix(d.Error, context.Canceled.Error()) {
+					d.Error = ""
+				}
 			}
 			// A held cutover (rule 299) does not survive an agent restart:
 			// it rolls back below like any interrupted cutover.
@@ -2135,7 +2157,10 @@ func (a *replAgent) Tick() {
 			changed = true
 		}
 		// Recovery point age.
-		if point := replDiskCopyAt(replJobView{Spec: job.spec, Status: job.status, RecoveryTracking: true}); !point.IsZero() && state != replStateHeld && !strings.HasPrefix(job.status.Message, "Rolled back") {
+		// The comparison before a cutover can take hours on purpose; its own
+		// failure or a stalled round still raises an alert (rule 424).
+		preparing := job.cutover && !job.status.CutoverAsked.IsZero()
+		if point := replDiskCopyAt(replJobView{Spec: job.spec, Status: job.status, RecoveryTracking: true}); !preparing && !point.IsZero() && state != replStateHeld && !strings.HasPrefix(job.status.Message, "Rolled back") {
 			age := now.Sub(point)
 			limit := time.Duration(job.spec.RPOMinutes) * time.Minute
 			if age > limit {
@@ -2677,6 +2702,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		// Unsaved, a restart only makes the next round compare everything.
 		a.saveLocked()
 		job.status.Notes = append(append([]string{}, opened.Notes...), leftOut...)
+		job.status.ShortJournals = opened.Short
 		// The job row's progress bar starts each round at zero; the last
 		// round's numbers would show it already done.
 		for index := range job.status.Disks {
@@ -2706,7 +2732,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
-					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, openErr.Error()
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, replDiskErrorText(roundCtx, openErr)
 					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
 						d.DurationSeconds = dd
 					}
@@ -2720,7 +2746,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
-					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, err.Error()
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, replDiskErrorText(roundCtx, err)
 					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
 						d.DurationSeconds = dd
 					}
@@ -2808,7 +2834,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				d.DurationSeconds = diskDur
 				d.Error = ""
 				if err != nil {
-					d.Error = err.Error()
+					d.Error = replDiskErrorText(roundCtx, err)
 				} else {
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
 					if job.liveNames == nil {

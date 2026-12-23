@@ -1,8 +1,17 @@
-## Compare before the stop, Starting after a cutover · 3.6.54 prepared (2026-12-23, not published yet)
+## Short change journal said, read after the restart fixed · 3.6.55 prepared (2026-12-23, not published yet)
 
-- Carries #1316 (rule 424: Cut over now on a plain replication job compares everything while the services still run and stops them only after that; Preparing the cutover with Cancel cutover) and #1312 (rule 423: after a cutover run through a Target Service, the checks say Starting instead of Fail for up to 15 minutes, also from another computer). Version 3.6.54 in `main.go` and the collector.
-- #1316 passed its lab test (13 GB in use, SQL Server stopped 3 min 14 s before the cutover finished; one run on one server). #1312's lab test runs before the batch is cut.
+- Carries #1318 (rules 425 to 432): a change journal too short is shown with one button that makes it larger; page files read as free space in disk copies; a stop during a write no longer forces a whole comparison; one open copy of the app per data folder; the read after the restart always runs when the window showed it and fails only for a copied file that can't be read; a named SQL instance that can't be looked up is a warning while its service runs; "Check the copy" loads ahead and took 2.0 s instead of 36.2 s in the lab. Version 3.6.55 in `main.go` and the collector.
+- Known issue: on a disk copied as blocks of a server that has run for a long time with a short change journal, the last round can read everything in use while the services are stopped.
+- The signed lab build of #1318 (dfdab965) passed all four lab tests.
 - The old server's agent and the Target Service need the update too.
+
+## Compare before the stop, Starting after a cutover · 3.6.54 published (2026-12-23)
+
+- [3.6.54](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.54) shipped at 13:53 UTC from [a0b776b2bfbf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0b776b2bfbf5726d0d2c290328de522210522d2) via #1319, batch #1320 and #1321. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51347146855) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51347147316) passed. See the [published verification](docs/VALIDATION.md#3654-published-verification).
+- Carries #1316 (rule 424: Cut over now on a plain replication job compares everything while the services still run and stops them only after that) and #1312 (rule 423: after a cutover run through a Target Service, the checks say Starting instead of Fail for up to 15 minutes, also from another computer). The old server's agent and the Target Service need the update too.
+- Lab: #1316 on a server with 13 GB in use, SQL Server stopped 3 min 14 s before the cutover finished; #1312 showed no false Fails and all data matched. One run each on one server.
+- Known issue, the same in 3.6.53: the chosen read of every copied file after the restart neither runs visibly nor reports. The fix is in #1318 for the next release.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51351719939) and from [3.6.53](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51351726097) to 3.6.54 each passed 46 checks.
 
 ## Open-file case for drives copied as files fixed · 3.6.53 published (2026-12-23)
 

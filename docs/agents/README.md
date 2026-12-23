@@ -604,3 +604,11 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [422](rules/421-430.md#rule-422) | A member server gets its address back a minute after its start |
 | [423](rules/421-430.md#rule-423) | The after-cutover checks go by the target's record of the cutover |
 | [424](rules/421-430.md#rule-424) | A plain job's cutover compares everything before the services stop |
+| [425](rules/421-430.md#rule-425) | A change journal that is too short says so and has one button |
+| [426](rules/421-430.md#rule-426) | Page files read as free space in disk copies |
+| [427](rules/421-430.md#rule-427) | A stop during a write does not cost a round its place |
+| [428](rules/421-430.md#rule-428) | Only one open copy of the application works on a data folder |
+| [429](rules/421-430.md#rule-429) | Comparing first does not cancel the read after the restart |
+| [430](rules/421-430.md#rule-430) | A named SQL instance that cannot be looked up is not a failed instance |
+| [431](rules/431-440.md#rule-431) | The preparation script is loaded while the old server shuts down |
+| [432](rules/431-440.md#rule-432) | Only a copied file that cannot be read fails the read after the restart |

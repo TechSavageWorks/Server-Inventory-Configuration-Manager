@@ -188,7 +188,8 @@ func lcLater(asked, now time.Time) time.Time {
 // lcCompareChoice settles which drives a cutover compares whole before
 // anything stops, and the verification that remains for the final copy. auto
 // says that the person left the choice alone: then only the drives whose
-// final copy would otherwise compare every file, listed in need.
+// final copy would otherwise compare every file, listed in need. The read
+// after the restart that the window showed stays part of it (rule 429).
 func lcCompareChoice(mode string, auto bool, all, need []string) (compare []string, final string) {
 	if !auto {
 		if vsVerifyMode(mode) == vsVerifyBefore {
@@ -196,7 +197,7 @@ func lcCompareChoice(mode string, auto bool, all, need []string) (compare []stri
 		}
 		return nil, vsVerifyMode(mode)
 	}
-	if len(need) > 0 && len(need) == len(all) {
+	if vsVerifyMode(mode) == vsVerifyBefore && len(need) > 0 && len(need) == len(all) {
 		return need, vsVerifyBefore
 	}
 	return need, vsVerifyAfter

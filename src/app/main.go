@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.54"
-	collectorVersion   = "3.6.54"
+	appVersion         = "3.6.55"
+	collectorVersion   = "3.6.55"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -49,6 +49,7 @@ const (
 	mbIconError       = 0x00000010
 	mbIconInformation = 0x00000040
 	mbTopMost         = 0x00040000
+	mbSetForeground   = 0x00010000
 	swShowNormal      = 1
 	swRestore         = 9
 
@@ -76,6 +77,8 @@ var (
 	ole32                    = syscall.NewLazyDLL("ole32.dll")
 	procMessageBoxW          = user32.NewProc("MessageBoxW")
 	procEnumWindows          = user32.NewProc("EnumWindows")
+	procFindWindowExW        = user32.NewProc("FindWindowExW")
+	procFlashWindow          = user32.NewProc("FlashWindow")
 	procIsWindowVisible      = user32.NewProc("IsWindowVisible")
 	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
 	procGetWindowTextW       = user32.NewProc("GetWindowTextW")
@@ -3066,6 +3069,10 @@ func runManager() {
 	}
 	if pid := elevateWaitPID(os.Args[1:]); pid != 0 {
 		waitForProcessExit(pid, 60*time.Second)
+	}
+	// Before anything is loaded: a second copy would run the same jobs.
+	if !onlyOpenCopy() {
+		return
 	}
 
 	app, err := newApplication()

@@ -466,6 +466,7 @@ func (o *lcWindowsOps) compareNeeded() []string {
 		cancel()
 		if vsCompareFirst(p, mark, links) {
 			need = append(need, p.Letter)
+			o.a.vsLog("Live cutover: %s: is compared whole before anything stops: %s.", strings.ToUpper(p.Letter), vsCompareFirstWhy(p, mark, links))
 		}
 	}
 	if len(need) > 0 {
@@ -900,6 +901,7 @@ func (o *lcWindowsOps) Shutdown() error {
 			return lcGatePause("swap", "Windows here cannot swap the old server in yet", err)
 		}
 	}
+	o.loadPrepareAhead()
 	if !r.ShutdownAccepted() {
 		var actionErr error
 		for n := 0; n < lcShutdownTries; n++ {
@@ -1338,6 +1340,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	took("checking and saving the cutover's start")
 	go func() {
 		defer a.endCriticalOperation()
+		defer a.bhDropAhead()
 		a.livecut.Run(ops, func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }, time.Now)
 		a.lcTimeFinish(timed, began)
 	}()

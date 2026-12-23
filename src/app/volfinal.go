@@ -83,6 +83,17 @@ func vsVerifyMode(s string) string {
 	return vsVerifyAfter
 }
 
+// vsCompareFirstWhy says why vsCompareFirst asked for it, for the log.
+func vsCompareFirstWhy(p vsPair, mark vsCursor, links bool) string {
+	if ok, why := vsFinalEligible(p, mark.Scope, links, vsVerifyAfter); !ok {
+		if p.FinalFrom.ID == "" && !p.Recompare {
+			return why + " (last pass: " + vsNoCheckpointWhy(p) + ")"
+		}
+		return why
+	}
+	return "the old drive's change journal is not the one of the last complete pass"
+}
+
 // vsVerifyFor is a cutover's verification: the person's choice, or, when none
 // was made, the default. A drive the moved server used is then compared while
 // the old server still runs, never during the downtime (rule 389).
@@ -140,6 +151,15 @@ func vsJournalFix(p vsPair) (action, label string) {
 		return "", ""
 	}
 	return "journalon", "Turn on the change journal of " + strings.ToUpper(p.Letter) + ":"
+}
+
+// vsJournalShortText says what a change journal that is too short means for a
+// cutover, "" when it is not (rule 425).
+func vsJournalShortText(p vsPair) string {
+	if p.JournalShort == 0 {
+		return ""
+	}
+	return fmt.Sprintf("So much changes on %s: that the list of changes Windows keeps for it on the old server (its change journal, %s) did not reach back to the last pass, so that pass compared every file. If that happens again before the cutover, the final copy compares every file while the services are stopped.", strings.ToUpper(p.Letter), journalSizeText(p.JournalShort))
 }
 
 // vsNoJournalText says what an unreadable change journal means for a cutover.

@@ -387,7 +387,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	caller := replConsoleID(keyHash)
 	s.agent.noteConsole(caller, request.Header.Get(replConsoleHeader))
 	action := strings.TrimPrefix(request.URL.Path, replAgentPath)
-	if replServeSnap(w, request, action) {
+	if replServeSnap(w, request.WithContext(s.agent.withRequestNote(request.Context(), caller)), action) {
 		return
 	}
 	decode := func(out interface{}) bool {

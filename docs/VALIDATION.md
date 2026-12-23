@@ -1,3 +1,15 @@
+## 3.6.54 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.54](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.54) | [a0b776b2bfbf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0b776b2bfbf5726d0d2c290328de522210522d2) | [51347146855](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51347146855) (success) | `bca4f1a9c036ebf9e5df132b3a9b0ba35d67aec3a6df0e4736965bade2f1a800` |
+
+Published 2026-12-23 at 13:53 UTC. The batch reused the passing checks of the same tree; only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 53,120,304-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.54.
+
+- **In-app update.** [3.6.44 to 3.6.54](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51351719939) and [3.6.53 to 3.6.54](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51351726097) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51349255708) passed and refreshed the demo and tour.
+- **Lab.** #1316: SQL Server stopped 3 min 14 s before the cutover finished, on a server with 13 GB in use. #1312: no false Fails after the cutover, and all data matched. One run each on one server. The chosen read of every copied file after the restart did not run visibly or report (known issue, also in 3.6.53). UAC prompts and physical desktop use were not exercised.
+
 ## 3.6.53 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
