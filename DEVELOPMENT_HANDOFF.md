@@ -1,3 +1,9 @@
+## Open-file copy fault fixed, less cutover downtime · 3.6.52 prepared (2026-12-23, not published yet)
+
+- Carries #1304 (rules 400 to 414 and the open-file copy fault fix), updater redesign #1296 (rule 393) and the lab driver fix #1291. Version 3.6.52 in `main.go` and the collector.
+- The lab passed its cutovers on 45f110ec. The old server's agent and the Target Service need the update too: the copy fixes run there.
+- No downtime number is promised until the lab measures one with change tracking on.
+
 ## Live cutovers through the target, less downtime · 3.6.51 published (2026-12-23)
 
 - [3.6.51](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.51) shipped at 01:57 UTC from [9506237afeeb](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9506237afeeb01e1a95aba7d956fd646aab8fd9b) via #1302, batch #1303 and #1305. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51220142551) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51220142896) passed. See the [published verification](docs/VALIDATION.md#3651-published-verification).
