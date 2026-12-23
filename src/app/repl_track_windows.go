@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -129,15 +128,13 @@ func replReadJournal(ctx context.Context, volume windows.Handle, id uint64, from
 }
 
 // replOpenAt finds every changed file still open at a journal position, from
-// everything the journal still holds.
+// everything the journal still holds. With errReplOpenUnknown it returns those
+// it found, which may not be all.
 func replOpenAt(ctx context.Context, volume windows.Handle, mark replMark, started time.Time) (replOpenFiles, error) {
 	open, oldest := replOpenFiles{}, time.Time{}
 	err := replWalkJournal(ctx, volume, mark.ID, mark.First, mark.Next, func(r replUsnRecord) error {
 		if oldest.IsZero() {
 			oldest = r.At
-			if !replJournalReachesStart(mark.First, oldest, started) {
-				return errReplOpenUnknown
-			}
 		}
 		open.note(r.File, r.Parent, r.Reasons)
 		if len(open) > replTrackMaxFiles {
@@ -149,7 +146,7 @@ func replOpenAt(ctx context.Context, volume windows.Handle, mark replMark, start
 		return nil, err
 	}
 	if !replJournalReachesStart(mark.First, oldest, started) {
-		return nil, errReplOpenUnknown
+		return open, errReplOpenUnknown
 	}
 	return open, nil
 }
@@ -287,14 +284,7 @@ func replRetrievalLayout(file windows.Handle) ([]replRun, error) {
 }
 
 func replOpenByID(hint windows.Handle, id uint64) (windows.Handle, error) {
-	descriptor := make([]byte, 24)
-	binary.LittleEndian.PutUint32(descriptor, 24)
-	binary.LittleEndian.PutUint64(descriptor[8:], id)
-	handle, _, err := replProcOpenFileID.Call(uintptr(hint), uintptr(unsafe.Pointer(&descriptor[0])), 0x80 /* FILE_READ_ATTRIBUTES */, uintptr(windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE), 0, uintptr(windows.FILE_FLAG_BACKUP_SEMANTICS))
-	if windows.Handle(handle) == windows.InvalidHandle {
-		return 0, err
-	}
-	return windows.Handle(handle), nil
+	return replOpenByIDWith(hint, id, windows.FILE_FLAG_BACKUP_SEMANTICS)
 }
 
 func replOpenAttributes(path string) (windows.Handle, error) {
@@ -693,7 +683,7 @@ type replTrackedVolume struct {
 
 // replPlanTrackedRound shows free clusters of each simple NTFS volume as
 // zeros and sets the round's changed ranges.
-func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []int, set *vmAgentDiskSet, marks map[string]replMark, opened *replOpenedDisks, log func(string)) error {
+func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []int, set *vmAgentDiskSet, marks map[string]replMark, idle map[string][]uint64, opened *replOpenedDisks, log func(string)) error {
 	var store *replTrackStore
 	state := replTrackState{Volumes: map[string]replVolumeTrack{}}
 	if trackDir != "" {
@@ -874,6 +864,9 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					if err != nil {
 						reason, short = err.Error(), errors.Is(err, errReplJournalShort)
 					} else {
+						for _, file := range idle[info.Name] {
+							delete(open, file) // read once more by this round
+						}
 						volume.track.Open, volume.track.OpenKnown = open.list(), true
 						runs = append(runs, scan.Moved...)
 						// A page file stays open from the start of Windows, so
@@ -945,6 +938,25 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					} else {
 						open, openErr = replOpenAt(ctx, live, mark, permOSStartedAt())
 						windows.CloseHandle(live)
+						// After the last round of a cutover nothing asks for
+						// the list, and the services wait.
+						if kind, _ := ctx.Value(replReadKey{}).(string); errors.Is(openErr, errReplOpenUnknown) && volume.locations != nil && kind != replReadFinal {
+							began, asked := time.Now(), replAskFiles(scan.Files, mark.First)
+							log(fmt.Sprintf("%s: asking Windows which of its files are in use, because %s.", volume.label, replOpenUnknownText))
+							used, unanswered, err := replFilesInUse(ctx, strings.TrimSuffix(info.Name, `\`)+`\`, asked)
+							if err == nil {
+								for _, f := range used {
+									open[f.File] = f.Parent
+								}
+								openErr = nil
+								log(fmt.Sprintf("%s: %d of %d files are in use (%d gave no answer and count as in use), found in %.1f s. The next rounds read them and what changed.", volume.label, len(used), len(asked), unanswered, time.Since(began).Seconds()))
+							} else if ctx.Err() == nil {
+								log(fmt.Sprintf("%s: asking which files are in use did not work: %v.", volume.label, err))
+							}
+						}
+					}
+					if openErr != nil {
+						open = nil
 					}
 					volume.track.Open, volume.track.OpenKnown = open.list(), openErr == nil
 					if openErr != nil {

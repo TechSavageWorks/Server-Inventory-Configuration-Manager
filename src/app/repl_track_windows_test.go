@@ -286,6 +286,67 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 	}
 
+	// Rule 434: the journal does not go back to the last start of Windows, so
+	// Windows is asked which files are in use. Each of these is written once,
+	// and that record is then cut off.
+	inUse := replTestInUse(t, filepath.Join(letter, "data"), random)
+	for i, from := 0, replTestJournal(t, letter).Next; replTestJournal(t, letter).First <= from; i++ {
+		if i == 40 {
+			t.Fatal("Windows did not cut off the records of the open files")
+		}
+		for n := 0; n < 1500; n++ {
+			write(fmt.Sprintf(`data\deep\small-%03d.txt`, n%300), random(700))
+		}
+		vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
+	}
+	state = store.Load()
+	for key, track := range state.Volumes {
+		track.Open, track.OpenKnown = nil, false
+		state.Volumes[key] = track
+	}
+	if err := store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	_, _, asking := round(false)
+	if asking.Ranges[id] != nil || len(asking.Short) != 0 || strings.Contains(strings.Join(asking.Notes, " "), replOpenUnknownText) {
+		t.Fatalf("the round that asked: read whole %v, short %v, notes %v", asking.Ranges[id] == nil, asking.Short, asking.Notes)
+	}
+	listed := func(name string) bool {
+		t.Helper()
+		for _, track := range store.Load().Volumes {
+			if !track.OpenKnown {
+				t.Fatal("the open files are not known")
+			}
+			for _, f := range track.Open {
+				if f[0] == inUse.ids[name] {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for name := range inUse.ids {
+		if got, want := listed(name), name != "closed.bin"; got != want {
+			t.Errorf("%s is on the list: %v, want %v", name, got, want)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		inUse.change(byte(i + 1))
+		if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
+			t.Fatalf("change %d to files in use: read whole %v, missed %d chunks", i, opened.Ranges[id] == nil, check.Progress.Changed)
+		}
+	}
+	inUse.close()
+	round(false)
+	for name := range inUse.ids {
+		if listed(name) {
+			t.Errorf("%s is still on the list after its close", name)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+
 	// Rule 419: a folder's list changes without a record. The journal's
 	// position is moved past the change, so nothing else tells of it.
 	folder := filepath.Join(letter, `data\deep`)

@@ -251,6 +251,49 @@ type replMFTScan struct {
 	// Folders holds the runs of every file's and folder's attributes other
 	// than its data, folder lists above all (rule 419).
 	Folders []replRun
+	// Files lists every file but the system and shadow storage files, to ask
+	// Windows which are in use (rule 434).
+	Files []replMFTFile
+}
+
+// replMFTFile is what a file's own MFT record says of it.
+type replMFTFile struct {
+	File, Parent uint64 // file references, with their sequence numbers
+	USN          int64  // its last change journal record, 0 when it has none
+}
+
+// replMFTFileOf reads that from a record in use. ok is false for a record
+// that belongs to another file, and for a folder without data of its own.
+func replMFTFileOf(index int64, record []byte) (file replMFTFile, ok bool, err error) {
+	fixed, err := replMFTFixed(record)
+	if err != nil {
+		return file, false, err
+	}
+	if base := int64(binary.LittleEndian.Uint64(fixed[32:]) & 0xFFFFFFFFFFFF); base != 0 && base != index {
+		return file, false, nil
+	}
+	ok = binary.LittleEndian.Uint16(fixed[22:])&2 == 0 // not a folder
+	file = replMFTFile{File: uint64(index) | uint64(binary.LittleEndian.Uint16(fixed[16:]))<<48, Parent: 5 | 5<<48}
+	for at := int(binary.LittleEndian.Uint16(fixed[20:])); at+24 <= len(fixed); {
+		kind, length := binary.LittleEndian.Uint32(fixed[at:]), int(binary.LittleEndian.Uint32(fixed[at+4:]))
+		if kind == 0xFFFFFFFF {
+			break
+		}
+		if length < 24 || at+length > len(fixed) {
+			return file, false, errors.New("an attribute runs past the end of the MFT record")
+		}
+		content := int(binary.LittleEndian.Uint16(fixed[at+20:]))
+		switch resident := fixed[at+8] == 0; {
+		case kind == 0x10 && resident && content+72 <= length:
+			file.USN = int64(binary.LittleEndian.Uint64(fixed[at+content+64:]))
+		case kind == 0x30 && resident && content+8 <= length:
+			file.Parent = binary.LittleEndian.Uint64(fixed[at+content:])
+		case kind == replAttrData, kind == 0x20:
+			ok = true // a folder can have named streams, also in other records
+		}
+		at += length
+	}
+	return file, ok, nil
 }
 
 // replMovedRuns compares every record's location with the last round's and
@@ -309,6 +352,13 @@ func replMovedRuns(previous []uint64, read func(each func(index int64, record []
 			system[index] = &candidate{parent: -1, runs: runs}
 			return nil
 		}
+		file, isFile, err := replMFTFileOf(index, record)
+		if err != nil {
+			return fmt.Errorf("MFT record %d: %w", index, err)
+		}
+		if isFile {
+			scan.Files = append(scan.Files, file)
+		}
 		for _, name := range names {
 			if strings.HasSuffix(strings.ToLower(name.Name), replDiffAreaSuffix) || replIsPageFile(name) {
 				diffArea[index] = runs
@@ -352,5 +402,13 @@ func replMovedRuns(previous []uint64, read func(each func(index int64, record []
 		scan.DiffArea = append(scan.DiffArea, runs...)
 		scan.DiffArea = append(scan.DiffArea, extensions[record]...)
 	}
+	files := scan.Files[:0]
+	for _, file := range scan.Files {
+		record := int64(file.File & 0xFFFFFFFFFFFF)
+		if _, storage := diffArea[record]; !storage && !isSystem(record, 0) {
+			files = append(files, file)
+		}
+	}
+	scan.Files = files
 	return locations, scan, nil
 }

@@ -68,6 +68,19 @@ func replOpenUnknownNote(label string) string {
 	return label + replReadWholeText + "because " + replOpenUnknownText + "."
 }
 
+// replAskFiles picks the files to ask Windows about when the journal does not
+// go back to the last start (rule 434): the others have a record in what the
+// journal still holds, from first on.
+func replAskFiles(files []replMFTFile, first int64) []replMFTFile {
+	out := []replMFTFile{}
+	for _, f := range files {
+		if f.USN < first {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 var errReplOpenUnknown = errors.New(replOpenUnknownText)
 
 // replMissLines says where each missed chunk lies on the disk, which of its
