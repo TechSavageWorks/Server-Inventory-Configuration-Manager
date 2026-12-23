@@ -83,6 +83,10 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	ctx := context.Background()
 	round := func(full bool) (*vmCopyResult, *vmCopyResult, *replOpenedDisks) {
 		t.Helper()
+		marks := map[string]replVolumeTrack{}
+		if store, err := newReplTrackStore(platform.TrackDir, job); err == nil {
+			marks = store.Load().Volumes
+		}
 		opened, err := platform.OpenDisks(ctx, job, []string{id}, false, func(s string) { t.Log(s) })
 		if err != nil {
 			t.Fatal(err)
@@ -93,6 +97,9 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 		if full {
 			replTestMetadataIsRead(t, letter, opened.Ranges[id])
+			for _, track := range marks {
+				replTestJournalIsRead(t, letter, track, opened.Ranges[id])
+			}
 		}
 		tracked, err := vmCopyDisk(context.Background(), opened.Sources[id], target, vmCopyOptions{Ranges: opened.Ranges[id]})
 		if err != nil {
@@ -538,6 +545,36 @@ func replTestMetadataIsRead(t *testing.T, letter string, ranges []vmCopyRange) {
 		}
 		if !covered {
 			t.Errorf("a system file's clusters %d-%d are not read", (r.Start-offset)/4096, (r.Start-offset+r.Length)/4096-1)
+		}
+	}
+}
+
+// replTestJournalIsRead checks that a tracked round reads every cluster the
+// journal has from the last round's position on, reserved ones included.
+func replTestJournalIsRead(t *testing.T, letter string, last replVolumeTrack, ranges []vmCopyRange) {
+	t.Helper()
+	if ranges == nil {
+		return // everything is read
+	}
+	root := replTestNewestShadow(t, letter) + `\`
+	layout, err := replPathLayout(root + `$Extend\$UsnJrnl:$J`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, err := replJournalEnd(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the journal: read from %d, ends at %d, %d clusters reserved behind it", last.Mark, end, replRunsClusters(replFileFrom(layout, 4096, end+4095)))
+	offset := replTestPartitionOffset(t, letter)
+	ranges = replMergeRanges(ranges)
+	for _, r := range replVolumeToDisk(offset, 4096, replFileFrom(layout, 4096, last.Mark)) {
+		covered := false
+		for _, have := range ranges {
+			covered = covered || have.Start <= r.Start && have.Start+have.Length >= r.Start+r.Length
+		}
+		if !covered {
+			t.Errorf("clusters %d to %d of the journal are not read", (r.Start-offset)/4096, (r.Start-offset+r.Length)/4096-1)
 		}
 	}
 }
