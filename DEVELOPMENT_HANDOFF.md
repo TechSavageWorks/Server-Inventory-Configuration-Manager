@@ -1,3 +1,9 @@
+## Open-file case for drives copied as files fixed · 3.6.53 prepared (2026-12-23, not published yet)
+
+- Carries #1308: every file the old server's change journal names is copied again in a full compare, and a domain server gets its old address back about a minute after its first start. Version 3.6.53 in `main.go` and the collector.
+- The lab passed a cutover on the signed build of #1308's head 0186a821 (1,476 of 1,476 files and the SQL Server tables matched; services back after 6 min 14 s, one run on one server).
+- The old server's agent and the Target Service need the update too.
+
 ## Open-file copy fault fixed, less cutover downtime · 3.6.52 published (2026-12-23)
 
 - [3.6.52](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.52) shipped at 10:03 UTC from [a6d485959aa4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a6d485959aa4a8e5ddc14a9ada4b975d5342b210) via #1307, batch #1309 and #1310. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51303026369) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51303026785) passed. See the [published verification](docs/VALIDATION.md#3652-published-verification).
