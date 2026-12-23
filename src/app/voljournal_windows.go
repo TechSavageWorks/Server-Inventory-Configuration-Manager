@@ -26,6 +26,9 @@ type vsJournalRequest struct {
 	// Final asks for every change since Since for a live cutover's final
 	// copy (rule 294, vsReadFinalChanges); older agents ignore it.
 	Final bool `json:",omitempty"`
+	// TurnOn turns the drive's change journal on first (rule 402). Only a
+	// person's press sets it; older agents ignore it.
+	TurnOn bool `json:",omitempty"`
 }
 
 func init() {
@@ -35,17 +38,58 @@ func init() {
 			vmReceiverError(w, 400, "invalid drive")
 			return
 		}
+		if req.TurnOn {
+			if err := vsTurnOnJournal(req.Drive); err != nil {
+				vmReceiverError(w, 409, "the change journal was not turned on: "+err.Error())
+				return
+			}
+		}
 		if req.Final {
 			vsServeFinalChanges(w, r, req)
 			return
 		}
 		reply, err := vsReadChanges(r.Context(), req)
+		if errors.Is(err, replErrorJournalNotActive) {
+			err = errors.New(vsJournalOff) // Windows says it in its own language
+		}
 		if err != nil {
 			vmReceiverError(w, 409, "change journal unavailable: "+err.Error())
 			return
 		}
 		json.NewEncoder(w).Encode(reply)
 	}
+}
+
+// vsTurnOnJournal makes a change journal on a drive that has none. It keeps
+// up to 64 MB, as backup and search software set it up; one that is on stays
+// as it is.
+func vsTurnOnJournal(drive string) error {
+	volume, err := replOpenVolume(`\\.\` + strings.ToUpper(drive) + ":")
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(volume)
+	if _, err = replQueryJournal(volume); !errors.Is(err, replErrorJournalNotActive) {
+		return err
+	}
+	in := make([]byte, 16)
+	binary.LittleEndian.PutUint64(in, 64<<20)
+	binary.LittleEndian.PutUint64(in[8:], 8<<20)
+	var returned uint32
+	if err = windows.DeviceIoControl(volume, replFsctlCreateUsnJournal, &in[0], 16, nil, 0, &returned, nil); err != nil {
+		return err
+	}
+	_, err = replQueryJournal(volume)
+	return err
+}
+
+// turnOnJournal asks the old server's agent for that (rule 402).
+func (c *replAgentClient) turnOnJournal(ctx context.Context, drive string) error {
+	r, err := c.snapPost(ctx, "filejournal", vsJournalRequest{Drive: drive, TurnOn: true})
+	if err != nil {
+		return err
+	}
+	return r.Body.Close()
 }
 
 func (c *replAgentClient) fileJournal(ctx context.Context, req vsJournalRequest) (vsJournalReply, error) {

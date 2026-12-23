@@ -70,6 +70,9 @@ const (
 	// asActResumeCut resumes one plan VM whose scheduled cutover is overdue
 	// (paused) so it cuts over now; the rest of its plan stays as it is.
 	asActResumeCut = "resumecutover"
+	// asActOldVM disconnects and renames the old VM of a live server job cut
+	// over before the update, as its plan says (rule 409).
+	asActOldVM = "oldvm"
 )
 
 var asStateText = map[string]string{
@@ -182,9 +185,13 @@ type asRow struct {
 	// CutoverBlocked says why a cutover whose time has passed has not
 	// started (a paused plan or VM, a lost connection).
 	CutoverBlocked string `json:"cutoverBlocked,omitempty"`
-	// CutoverMissed says why a live server move's scheduled cutover was not
-	// started, or stopped (rule 399).
+	// CutoverMissed says why a scheduled cutover was not started, or
+	// stopped (rules 399 and 408).
 	CutoverMissed string `json:"cutoverMissed,omitempty"`
+	// OldVM is the old VMware VM that waits for a person, and OldVMFix what
+	// the press does (rule 409).
+	OldVM    string `json:"oldVM,omitempty"`
+	OldVMFix string `json:"oldVMFix,omitempty"`
 	// Attention is what a plan VM's last copy round left on its source VM
 	// to clean up (mbVM.Attention).
 	Attention string `json:"attention,omitempty"`
@@ -932,9 +939,13 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		row.State = asFailed
 		row.Reason = "The last round failed"
 		if vm.Error != "" {
-			row.Reason += ": " + vm.Error
+			row.Reason += ": " + strings.TrimSuffix(vm.Error, ".")
 		}
-		row.Reason += ". It is retried on its own."
+		if strings.Contains(vm.Error, "cut over again") {
+			row.Reason += ". Its copies carry on by themselves; its cutover does not."
+		} else {
+			row.Reason += ". It is retried on its own."
+		}
 	case !vm.Seeded && mbOffline(&vm.mbVM):
 		row.State, row.Reason = asAtCutover, "Copied at its cutover, while shut down: vSphere cannot read it while it runs. Schedule or start the cutover when downtime suits."
 	case !vm.Seeded:
@@ -979,6 +990,16 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		acts = append(acts, asActWave)
 	}
 	if !vm.CutoverAt.IsZero() && vm.State != mbDone {
+		acts = append(acts, asActCancelCut)
+	}
+	if !vm.CutoverMissed.IsZero() && vm.CutoverAt.IsZero() && row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
+		row.CutoverMissed = cutoverMissedText(vm.CutoverMissed)
+		if row.State != asFailed {
+			row.Reason = row.CutoverMissed + " " + row.Reason
+		}
+		if mbCanCutOver(&vm.mbVM) == "" {
+			acts = append(acts, asActResumeCut)
+		}
 		acts = append(acts, asActCancelCut)
 	}
 	if vm.CutoverBlocked != "" {
@@ -1381,7 +1402,9 @@ type asRunner struct {
 	takeover func(ctx context.Context, c replAgentAPI, row asRow, at time.Time) (bool, error)
 	// dropTimed cancels a live server move's timed cutover where it is kept
 	// (rule 386); false when the agent keeps the time.
-	dropTimed   func(ctx context.Context, agent, job string) (bool, error)
+	dropTimed func(ctx context.Context, agent, job string) (bool, error)
+	// oldVM changes the old VM of a job (agent|job) now (rule 409).
+	oldVM       func(key string) error
 	cutoverLock *sync.RWMutex // Serialize adapter enrollment with each decision and dispatch.
 }
 
@@ -1389,7 +1412,7 @@ type asRunner struct {
 var asActionLabels = map[string]string{
 	asActInstall: "Install agents", asActCreateJob: "Create replication jobs", asActSync: "Sync now", asActPause: "Pause", asActResume: "Resume",
 	asActTest: "Test failover", asActEndTest: "End test", asActWave: "Set wave", asActCutover: "Cut over", asActCancelCut: "Cancel scheduled cutover",
-	asActResumeCut: "Resume and cut over now",
+	asActResumeCut: "Resume and cut over now", asActOldVM: "Disconnect and rename the old VM",
 }
 
 // asApplicable returns the rows of keys that accept action, in list order.
@@ -1644,6 +1667,12 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 				err = r.plans.ScheduleCutover(row.Plan, []string{row.VM}, time.Time{})
 			}
 			text = "The scheduled cutover is cancelled."
+		case asActOldVM:
+			err = errors.New("this console cannot change VMware VMs")
+			if r.oldVM != nil {
+				err = r.oldVM(row.Agent + "|" + row.Job)
+			}
+			text = "The old VM " + row.OldVM + " is changed as its plan says, or as soon as vCenter is signed in."
 		case asActWave:
 			if row.Kind == asKindPlan {
 				if err = plans(); err == nil {

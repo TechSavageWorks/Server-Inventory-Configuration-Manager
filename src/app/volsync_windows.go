@@ -1333,6 +1333,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
 				q.Journal = mark
 				if mark.ID != "" {
+					if q.FinalFrom.ID != mark.ID {
+						a.vsLog("Data drives: %s: journal checkpoint recorded, so the final copy can go by the changes since.", p.Letter)
+					}
 					q.FinalFrom = mark
 				}
 				if !incremental {
@@ -1570,6 +1573,10 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		state := map[string]any{"ok": true, "running": a.volsync.running, "error": a.volsync.lastErr, "hasPassword": a.volsync.signIns.Usable(plan, a.volsync.password, time.Now())}
+		if plan != nil {
+			_, saved := vsFindRememberedPassword(a.vcRememberStore(), plan.Source, plan.User)
+			state["passwordSaved"] = saved
+		}
 		if plan != nil {
 			copy := *plan
 			copy.Pairs = append([]vsPair(nil), plan.Pairs...)
@@ -1984,7 +1991,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusBadRequest, &userMsg{Say: "Type the password of the account the drive copies use."})
 			return
 		}
-		a.volsync.signIns.Forget(host, user) // typed by a person just now
+		a.volsync.signIns.ForgetOne(host, user, input.Password) // typed by a person just now
 		closer, err := a.volsync.signIns.Connect(host, user, input.Password, time.Now(), replConnectIPCShared)
 		if err != nil {
 			fail(http.StatusBadRequest, &userMsg{Say: "The password of " + user + " did not sign in to " + host + ".", Do: "Check it and type it again.", Details: err.Error()})
@@ -2009,6 +2016,26 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "note": "It could not be remembered on this computer, so it is kept only while the application is open."})
 			return
 		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "forget-password":
+		// Rule 405: the drives keep what they have; the next copy asks.
+		if running, _ := a.livecut.Running(); running {
+			fail(http.StatusConflict, &userMsg{Say: "A cutover is running and needs this password.", Do: "Forget it after the cutover."})
+			return
+		}
+		a.volsync.mu.Lock()
+		defer a.volsync.mu.Unlock()
+		plan := a.vsLoadLocked()
+		if plan == nil || strings.TrimSpace(plan.User) == "" {
+			fail(http.StatusConflict, &userMsg{Say: "These drive copies use no saved password."})
+			return
+		}
+		if err := vsForgetPassword(a.vcRememberStore(), plan.Source, plan.User); err != nil {
+			fail(http.StatusInternalServerError, &userMsg{Say: "The password could not be removed from this computer.", Details: err.Error()})
+			return
+		}
+		a.volsync.password = ""
+		a.vsLog("Data drives: the password of %s was forgotten. The copies wait until it is typed again.", plan.User)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "sync", "final":
 		check, err := a.vsCheckCopyJob(request.Context())

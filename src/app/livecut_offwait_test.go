@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -287,5 +288,53 @@ func TestShutdownWaitForceOffAVM(t *testing.T) {
 	}
 	if _, err := lcForceOffVM(context.Background(), nil, "OLD01", fake); err == nil {
 		t.Fatal("no VM known must be refused")
+	}
+}
+
+// Rule 403: Prepare works while the last checks run, and the restart waits
+// for them. An answer in between stops it.
+func TestTheOldServerIsStillCheckedThreeTimesBeforeTheRestart(t *testing.T) {
+	for answersAt, want := range map[int]int{0: lcOffChecks - 1, 1: 1, 2: 2} {
+		probes, slept := 0, time.Duration(0)
+		m := lcOffRest(func() string {
+			probes++
+			if probes == answersAt {
+				return "file sharing on 192.0.2.10"
+			}
+			return ""
+		}, lcOffEvery, func(d time.Duration) { slept += d })
+		got := m.Wait()
+		if (got != "") != (answersAt > 0) || probes != want || slept != time.Duration(want)*lcOffEvery {
+			t.Fatalf("answer at %d: %q after %d checks and %s", answersAt, got, probes, slept)
+		}
+	}
+	if (*lcOffMore)(nil).Wait() != "" {
+		t.Fatal("nothing left to wait for")
+	}
+}
+
+func TestTheOldServersNamesAreLookedUpAtTheSameTime(t *testing.T) {
+	both := make(chan struct{})
+	var once sync.Mutex
+	asked := 0
+	lookup := func(host string) []string {
+		once.Lock()
+		if asked++; asked == 2 {
+			close(both)
+		}
+		once.Unlock()
+		select {
+		case <-both:
+		case <-time.After(5 * time.Second):
+			t.Error("one name waited for the other")
+		}
+		return map[string][]string{"old.example.com": {"192.0.2.20", "127.0.0.1"}, "OLD": {"192.0.2.10", "192.0.2.20"}}[host]
+	}
+	if got := strings.Join(lcAddresses([]string{"old.example.com", "OLD"}, lookup), " "); got != "192.0.2.10 192.0.2.20" {
+		t.Fatal(got)
+	}
+	none := func(string) []string { return nil }
+	if got := lcAddresses([]string{"192.0.2.30", "old"}, none); len(got) != 1 || got[0] != "192.0.2.30" || lcAddresses([]string{"old", "OLD"}, none) != nil {
+		t.Fatal(got)
 	}
 }

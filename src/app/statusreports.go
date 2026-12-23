@@ -812,6 +812,9 @@ func srVMProblems(vm mbVMView, row *asRow) []string {
 	if vm.CutoverBlocked != "" {
 		add("Cutover overdue: ", vm.CutoverBlocked)
 	}
+	if vm.State != mbDone {
+		add("Needs attention: ", cutoverMissedText(vm.CutoverMissed))
+	}
 	if vm.Leftover != nil {
 		add("A VM is in the way on the Hyper-V host: ", vm.Leftover.Why)
 	}

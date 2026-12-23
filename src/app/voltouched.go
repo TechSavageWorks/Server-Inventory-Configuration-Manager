@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"strings"
 	"time"
 )
@@ -68,3 +69,55 @@ func vsTouchedNote(done, total int64) string {
 	}
 	return "Copying again what the moved server may have changed, in place: " + vmFormatBytes(done) + " of " + vmFormatBytes(total) + "."
 }
+
+// vsUsnWritten are the change journal's reasons that say a file's contents, or
+// a named stream's, changed; and that it was created.
+const vsUsnWritten = 0x1 | 0x2 | 0x4 | 0x10 | 0x20 | 0x40 | 0x100
+
+// vsJournalLook collects from a change journal which files were written since
+// Since. Windows notes the first write to an open file at once, so the journal
+// also names a file that was still open at a hard power-off, whose own times
+// say nothing (rule 401).
+type vsJournalLook struct {
+	Since time.Time
+	Files map[uint64]bool
+	// First is the oldest record's time: what happened before it is unknown.
+	First time.Time
+}
+
+// vsJournalLookMax bounds the memory one look may take.
+const vsJournalLookMax = 4 << 20
+
+// Read takes the records of one journal answer, without its leading position.
+// It answers false when they cannot be read or are too many.
+func (l *vsJournalLook) Read(buf []byte) bool {
+	le := binary.LittleEndian
+	since := l.Since.Add(-vsTouchedSlack)
+	for len(buf) > 0 {
+		if len(buf) < 60 {
+			return false
+		}
+		n := int(le.Uint32(buf))
+		if n < 60 || n > len(buf) || le.Uint16(buf[4:]) != 2 {
+			return false
+		}
+		at := time.Unix(0, (int64(le.Uint64(buf[32:]))-116444736000000000)*100)
+		if l.First.IsZero() || at.Before(l.First) {
+			l.First = at
+		}
+		if !at.Before(since) && le.Uint32(buf[40:])&vsUsnWritten != 0 {
+			if l.Files == nil {
+				l.Files = map[uint64]bool{}
+			}
+			l.Files[le.Uint64(buf[8:])] = true
+			if len(l.Files) > vsJournalLookMax {
+				return false
+			}
+		}
+		buf = buf[n:]
+	}
+	return true
+}
+
+// Whole says whether the journal reaches back to when the moved server began.
+func (l *vsJournalLook) Whole() bool { return !l.First.IsZero() && l.First.Before(l.Since) }

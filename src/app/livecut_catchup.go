@@ -44,8 +44,24 @@ func (c lcCatchUp) Resume() (bool, error) {
 	return true, nil
 }
 
+// lcOldDrives are the drives copied as files whose last pass is older than
+// lcCatchUpAge, as after a long pause (rule 406). Those in skip were compared
+// just now, and one that never finished a pass has its own checks.
+func lcOldDrives(plan *vsPlan, skip []string, now time.Time) []string {
+	if plan == nil || plan.Native != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && !p.LastPass.IsZero() && now.Sub(p.LastPass) >= lcCatchUpAge && !containsFold(skip, p.Letter) {
+			out = append(out, p.Letter)
+		}
+	}
+	return out
+}
+
 // Round sends one disk round first when the last one is older than
-// lcCatchUpAge, and waits for it.
+// lcCatchUpAge or was stopped in the middle, and waits for it.
 func (c lcCatchUp) Round() error {
 	start := c.Now()
 	var asked, lost time.Time
@@ -71,7 +87,7 @@ func (c lcCatchUp) Round() error {
 		case len(j.Spec.Disks) == 0:
 			return nil // the target copies every drive as files
 		case s.State == replStateSyncing:
-			if time.Duration(j.IdleSeconds)*time.Second >= lcCatchUpIdle {
+			if s.Phase != "finishing" && s.Phase != "verifying" && time.Duration(j.IdleSeconds)*time.Second >= lcCatchUpIdle {
 				return nil
 			}
 			c.Say("A copy round sends what changed while the old server still works. Nothing is stopped yet.")
@@ -84,7 +100,7 @@ func (c lcCatchUp) Round() error {
 			if now.Sub(asked) >= lcCatchUpStart {
 				return nil // no round may start now; the final one sends it
 			}
-		case s.State == replStateCutover || s.State == replStateCutDone || now.Sub(s.RecoveryPoint) < lcCatchUpAge:
+		case s.State == replStateCutover || s.State == replStateCutDone || now.Sub(s.RecoveryPoint) < lcCatchUpAge && !rdyPartRound(j):
 			return nil
 		default:
 			before = s.LastEnd
@@ -92,9 +108,81 @@ func (c lcCatchUp) Round() error {
 				return nil // the request right after this says why
 			}
 			asked = now
-			c.Say("The last copy round is older than " + vsSpanText(lcCatchUpAge) + ", so one runs first while the old server still works. Nothing is stopped yet.")
+			why := "The last copy round is older than " + vsSpanText(lcCatchUpAge)
+			if rdyPartRound(j) {
+				why = "The last copy round was stopped in the middle"
+			}
+			c.Say(why + ", so one runs first while the old server still works. Nothing is stopped yet.")
 		}
 	}
+}
+
+// Prove sends one round whose copy is read back whole while the old server
+// works, so that the final round reads back only what it writes itself (rule
+// 400). An agent or a job that cannot is left as it was: then the final round
+// reads the whole copy back.
+func (c lcCatchUp) Prove() error {
+	const text = "The disk copy is read back and checked while the old server still works. Nothing is stopped yet."
+	var problem string
+	start := c.Now()
+	for try := 0; try < 2; try++ {
+		var before time.Time
+		asked := time.Time{}
+		for ; ; c.Sleep() {
+			now := c.Now()
+			if now.Sub(start) >= lcCatchUpMax {
+				return errors.New("reading the copy back before the cutover did not finish within 48 hours. Nothing was stopped")
+			}
+			j, err := c.Status()
+			if err != nil {
+				if !asked.IsZero() && now.Sub(asked) < lcCatchUpStart {
+					continue
+				}
+				return nil // Round says why when it lasts
+			}
+			s := j.Status
+			if len(j.Spec.Disks) == 0 || s.State == replStateCutover || s.State == replStateCutDone {
+				return nil
+			}
+			if s.State == replStateSyncing {
+				if s.Phase != "finishing" && s.Phase != "verifying" && time.Duration(j.IdleSeconds)*time.Second >= lcCatchUpIdle {
+					return nil
+				}
+				asked = lcLater(asked, now)
+				c.Say(text)
+				continue
+			}
+			if asked.IsZero() {
+				before = s.LastEnd
+				if err := c.Act("verify-ahead"); err != nil {
+					return nil
+				}
+				asked = now
+				c.Say(text)
+				continue
+			}
+			if s.LastEnd.Equal(before) {
+				if now.Sub(asked) >= lcCatchUpStart {
+					return nil
+				}
+				continue
+			}
+			if s.LastError == "" {
+				return nil
+			}
+			problem = s.LastError
+			break
+		}
+	}
+	return fmt.Errorf("the copy could not be checked before the cutover (%s). Nothing was stopped. Fix it, then Cut over again", problem)
+}
+
+// lcLater is now once a request was made, and zero before.
+func lcLater(asked, now time.Time) time.Time {
+	if asked.IsZero() {
+		return asked
+	}
+	return now
 }
 
 // lcCompareChoice settles which drives a cutover compares whole before

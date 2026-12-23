@@ -104,6 +104,7 @@ func (r *mbRunner) AdoptLeftover(ctx context.Context, id, vmID string) error {
 	reason := vm.Leftover.CreateError
 	vm.State, vm.HyperVID, vm.CutOver, vm.CutoverAt, vm.Failures = mbDone, want, now, time.Time{}, 0
 	vm.Leftover, vm.CutoverFailed, vm.Error, vm.CutoverPoint = nil, time.Time{}, "", time.Time{}
+	vm.CutoverMissed = time.Time{}
 	where := "this host"
 	if node != "" {
 		where = node

@@ -486,7 +486,7 @@ func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbac
 				v.State = mbReadyOrWaiting(v)
 			}
 			v.Error, v.Failures = "", 0
-			v.CutoverAt, v.CutoverPoint = r.now().UTC(), time.Time{}
+			v.CutoverAt, v.CutoverPoint, v.CutoverMissed = r.now().UTC(), time.Time{}, time.Time{}
 			_ = r.saveLocked()
 		}
 	}

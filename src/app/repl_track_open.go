@@ -1,0 +1,176 @@
+package main
+
+// Files that stay open (rule 416). NTFS writes one change journal record for
+// the first write to a file and none for later ones of the same kind, until
+// the file's last handle is closed. A database, a virtual disk or a registry
+// hive that stays open can so change for days without a new record. Each
+// round therefore keeps which changed files were still open at its journal
+// position, and the next round reads those too.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+const (
+	replUsnClose = 0x80000000
+	// replOpenBootSlack: a computer's clock can be corrected shortly after
+	// it starts, so the journal has to reach back clearly further.
+	replOpenBootSlack = time.Hour
+)
+
+// replOpenUnknownText ends the reason a volume is read whole because nobody
+// can say which files were open.
+const replOpenUnknownText = "its change journal does not go back to the last start of Windows, so a file open since then could change unseen"
+
+// replOpenFiles holds the changed files not closed yet: file reference to its
+// folder's reference.
+type replOpenFiles map[uint64]uint64
+
+// note takes in one journal record.
+func (o replOpenFiles) note(file, parent uint64, reasons uint32) {
+	if reasons&replUsnClose != 0 {
+		delete(o, file)
+		return
+	}
+	o[file] = parent
+}
+
+func (o replOpenFiles) list() [][2]uint64 {
+	out := make([][2]uint64, 0, len(o))
+	for file, parent := range o {
+		out = append(out, [2]uint64{file, parent})
+	}
+	return out
+}
+
+func replOpenFrom(list [][2]uint64) replOpenFiles {
+	out := replOpenFiles{}
+	for _, f := range list {
+		out[f[0]] = f[1]
+	}
+	return out
+}
+
+// replJournalReachesStart says whether a journal holds every record since
+// Windows started, so every file open now is known: it was never cut off
+// (first is 0), or its oldest record is from clearly before that start.
+func replJournalReachesStart(first int64, oldest, started time.Time) bool {
+	return first == 0 || !oldest.IsZero() && !started.IsZero() && oldest.Before(started.Add(-replOpenBootSlack))
+}
+
+// replOpenUnknownNote is what the job says while such a volume is read whole.
+func replOpenUnknownNote(label string) string {
+	return label + replReadWholeText + "because " + replOpenUnknownText + "."
+}
+
+var errReplOpenUnknown = errors.New(replOpenUnknownText)
+
+// replMissLines says where each missed chunk lies on the disk, which of its
+// clusters differ and which files those belong to. owners is asked for a range
+// of clusters on the volume; changed knows which clusters of a range differ
+// from the last time they were read, nil when that is not known.
+func replMissLines(label string, missed []int, chunkSize, volumeStart, clusterSize int64, owners func(from, to int64) []string, changed func(from, to int64) []replRun) []string {
+	const most, mostRuns = 20, 12
+	describe := func(from, to int64) string {
+		if names := owners(from, to); len(names) > 0 {
+			return replMissNames(names)
+		}
+		return "no file (free space or the volume's own areas)"
+	}
+	lines := []string{}
+	for i, index := range missed {
+		if i == most {
+			lines = append(lines, fmt.Sprintf("%s: %d more missed chunks.", label, len(missed)-most))
+			break
+		}
+		at := int64(index) * chunkSize
+		from, to := (at-volumeStart)/clusterSize, (at-volumeStart+chunkSize)/clusterSize
+		if from < 0 {
+			from = 0
+		}
+		text := ""
+		if changed != nil {
+			for n, run := range changed(from, to) {
+				if n == mostRuns {
+					text += "; and more"
+					break
+				}
+				if n > 0 {
+					text += "; "
+				}
+				text += fmt.Sprintf("%d to %d: %s", run.Start, run.Start+run.Count-1, describe(run.Start, run.Start+run.Count))
+			}
+		}
+		if text != "" {
+			text = "changed clusters " + text
+		} else {
+			text = "which of them changed is not known. They belong to " + describe(from, to)
+		}
+		lines = append(lines, fmt.Sprintf("%s: missed chunk at disk offset %d, clusters %d to %d of the volume: %s", label, at, from, to-1, text))
+	}
+	return lines
+}
+
+func replMissNames(names []string) string {
+	const most = 8
+	text := ""
+	for i, name := range names {
+		if i == most {
+			return text + fmt.Sprintf(" and %d more", len(names)-most)
+		}
+		if i > 0 {
+			text += ", "
+		}
+		text += name
+	}
+	return text
+}
+
+// How much a round has to read (rule 417).
+const (
+	replReadAhead = "ahead" // before a cutover, with the services running: everything
+	replReadFinal = "final" // after the services stopped
+	// replWholeForFinal is how recently everything must have been compared
+	// for the last round of a cutover to read only what changed since.
+	replWholeForFinal = 2 * time.Hour
+)
+
+type replReadKey struct{}
+
+// replWithRead tells OpenDisks which round it opens the disks for.
+func replWithRead(ctx context.Context, final, ahead bool) context.Context {
+	switch {
+	case final:
+		return context.WithValue(ctx, replReadKey{}, replReadFinal)
+	case ahead:
+		return context.WithValue(ctx, replReadKey{}, replReadAhead)
+	}
+	return ctx
+}
+
+// replWholeNow says why a round reads a whole volume although change
+// tracking works, "" when it need not.
+func replWholeNow(ctx context.Context, track replVolumeTrack, now time.Time) string {
+	kind, _ := ctx.Value(replReadKey{}).(string)
+	switch {
+	case kind == replReadAhead:
+		return "to compare everything before the cutover"
+	case replFinalWhole(ctx, track, now):
+		return replFinalWholeText
+	case now.Sub(track.LastCheck) >= replTrackCheckEvery:
+		return "to check change tracking"
+	}
+	return ""
+}
+
+const replFinalWholeText = "because nothing was compared whole shortly before this cutover"
+
+// replFinalWhole says whether this is the last round of a cutover without a
+// whole comparison shortly before it.
+func replFinalWhole(ctx context.Context, track replVolumeTrack, now time.Time) bool {
+	kind, _ := ctx.Value(replReadKey{}).(string)
+	return kind == replReadFinal && (track.Whole == 0 || now.Unix() < track.Whole || now.Unix()-track.Whole > int64(replWholeForFinal/time.Second))
+}

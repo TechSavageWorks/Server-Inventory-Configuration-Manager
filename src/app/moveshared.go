@@ -13,7 +13,10 @@ package main
 // go test covers it on any platform.
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -307,6 +310,63 @@ type msOldVM struct {
 	PlanName   string
 	Disconnect bool
 	Rename     bool
+	CutoverAt  time.Time
+}
+
+// msOldVMRecord is what was done to a cut-over live server job's old VM, by
+// agent|job, so each is done once and a rollback can undo it (lmPowerOn).
+type msOldVMRecord struct {
+	Note          string `json:"note"`
+	Server        string `json:"server,omitempty"`
+	VMID          string `json:"vmId,omitempty"`
+	Name          string `json:"name,omitempty"`
+	Disconnected  bool   `json:"disconnected,omitempty"`
+	AdapterRecord string `json:"adapterRecord,omitempty"`
+	NameRecord    string `json:"nameRecord,omitempty"`
+	Done          bool   `json:"done,omitempty"`
+	// Pressed: a person asked for it, so its cutover may be older (rule 409).
+	Pressed bool `json:"pressed,omitempty"`
+}
+
+// msOldVMWaits is an old VM that waits for a person: its name in vSphere and
+// what the press does.
+type msOldVMWaits struct{ VM, Fix string }
+
+// msOldVMByItself says whether the plan's choice for w's old VM happens
+// without a press: its cutover was made since this console runs a version
+// with rule 409, a person pressed the button, or it was already begun.
+func msOldVMByItself(w msOldVM, rec msOldVMRecord, since time.Time) bool {
+	return rec.Pressed || rec.Disconnected || !w.CutoverAt.IsZero() && !w.CutoverAt.Before(since)
+}
+
+// msReadSince reads the time kept in path and writes now there the first
+// time. Without a readable time it is now.
+func msReadSince(path string, now time.Time) time.Time {
+	var kept struct {
+		Since time.Time `json:"since"`
+	}
+	raw, err := os.ReadFile(path)
+	if err == nil && json.Unmarshal(raw, &kept) == nil && !kept.Since.IsZero() && !kept.Since.After(now) {
+		return kept.Since
+	}
+	if err == nil || os.IsNotExist(err) {
+		kept.Since = now.UTC()
+		if raw, err = json.Marshal(kept); err == nil && os.MkdirAll(filepath.Dir(path), 0o700) == nil {
+			_ = replWriteFileAtomic(path, raw)
+		}
+	}
+	return now
+}
+
+// msNoteOldVMs puts the waiting old VMs on their jobs' rows.
+func msNoteOldVMs(rows []asRow, held map[string]msOldVMWaits) {
+	for i := range rows {
+		r := &rows[i]
+		if h, ok := held[r.Agent+"|"+r.Job]; ok && r.Kind == asKindJob && r.State == asCutOver {
+			r.OldVM, r.OldVMFix = h.VM, h.Fix
+			r.Actions = append(r.Actions, asActOldVM)
+		}
+	}
 }
 
 // msOldVMWork lists the cut-over live server jobs whose plan disconnects or
@@ -327,7 +387,7 @@ func msOldVMWork(groups planGroupFile, plans []mbPlanView, jobs []msJob) []msOld
 		if !s.DisconnectSource && s.KeepSourceName {
 			continue
 		}
-		out = append(out, msOldVM{Key: j.Agent + "|" + j.Job.Spec.ID, Server: j.Name, Plan: planID, PlanName: names[planID], Disconnect: s.DisconnectSource, Rename: !s.KeepSourceName})
+		out = append(out, msOldVM{Key: j.Agent + "|" + j.Job.Spec.ID, Server: j.Name, Plan: planID, PlanName: names[planID], Disconnect: s.DisconnectSource, Rename: !s.KeepSourceName, CutoverAt: j.Job.Status.CutoverAt})
 	}
 	return out
 }

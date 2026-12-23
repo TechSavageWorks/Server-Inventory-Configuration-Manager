@@ -232,3 +232,20 @@ func TestVSJournalOnNTFS(t *testing.T) {
 		t.Fatal("journal reset not detected", e)
 	}
 }
+
+// Rule 402: a journal that is on stays the same one. The test never turns one
+// on, because that would change the computer it runs on.
+func TestTurningOnAJournalKeepsOneThatIsOn(t *testing.T) {
+	drive := filepath.VolumeName(t.TempDir())[:1]
+	before, err := vsReadChanges(context.Background(), vsJournalRequest{Drive: drive})
+	if err != nil {
+		t.Skip("no readable change journal on ", drive, ": ", err)
+	}
+	if err := vsTurnOnJournal(drive); err != nil {
+		t.Fatal(err)
+	}
+	after, err := vsReadChanges(context.Background(), vsJournalRequest{Drive: drive})
+	if err != nil || after.Cursor.ID != before.Cursor.ID || after.Cursor.Next < before.Cursor.Next {
+		t.Fatalf("%+v %+v %v", before.Cursor, after.Cursor, err)
+	}
+}
