@@ -315,6 +315,15 @@ func TestExpectedDowntimeFlagsWhatWouldMakeItLong(t *testing.T) {
 	if !ok || j.Action != "refreshpass" || j.Label != "Run a refresh pass now" || j.AddsSec <= 0 || !strings.Contains(j.Text, "Journal checkpoint missing on E:") {
 		t.Fatalf("journal flag: %+v", j)
 	}
+	// A journal that is off: a refresh pass would not help, and nothing may
+	// promise that the compare runs before the services stop (rule 396).
+	plan.Pairs[1].NoJournal = "The volume change journal is not active."
+	for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now}).Flags {
+		if f.ID == "journal-E" && (f.Action != "" || f.AddsSec <= 0 || !strings.Contains(f.Text, "while its services are stopped") || !strings.Contains(f.Text, "not active.")) {
+			t.Fatalf("no journal: %+v", f)
+		}
+	}
+	plan.Pairs[1].NoJournal = ""
 	if f := flags["perms-C"]; f.Action != "secsweep" || f.AddsSec <= 0 || !strings.Contains(f.Text, "no comparison") {
 		t.Fatalf("perms C: %+v", f)
 	}

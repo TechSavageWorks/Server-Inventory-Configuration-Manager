@@ -99,6 +99,7 @@ func (a *application) lcSettleRecord(ctx context.Context, plan *vsPlan) {
 		return
 	}
 	if a.lcRollbackProof(ctx, plan.Agent, plan.Job) == "" && a.livecut.rolledBack("", plan.Job, time.Now()) {
+		a.lcTimeForget(plan.Agent, plan.Job)
 		a.vsLog("Live cutover: the old server replicates again since the cutover recorded here, so that cutover is marked as rolled back.")
 	}
 }

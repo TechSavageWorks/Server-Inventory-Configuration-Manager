@@ -162,6 +162,7 @@ func (a *application) ahTick(pressedNow bool) {
 	pressed := pressedNow || !rec.Pressed.IsZero() && now.Sub(rec.Pressed) < 30*time.Minute
 	a.volsync.mu.Lock()
 	copying := a.volsync.running
+	signIn := a.vsCanSignInLocked(plan)
 	a.volsync.mu.Unlock()
 	a.boothere.mu.Lock()
 	busy := a.boothere.running != ""
@@ -180,6 +181,9 @@ func (a *application) ahTick(pressedNow bool) {
 		ahDueRoles(read, roles.Old || a.replConsole() == nil, pressed, now),
 		ahDueJournal(plan, rec.Runs[ahKindJournal], pressedNow && rec.Runs[ahKindJournal].Started.Before(rec.Pressed), now),
 		ahDuePerms(plan, pressed, now),
+	}
+	if !signIn {
+		due = due[:2] // the other two read the old server's drives (rule 395)
 	}
 	d, _ := ahPick(sched, due, pressedNow)
 	if d.Kind == "" {

@@ -258,7 +258,7 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 
 func (a *application) vsWatchTransfer(ctx context.Context, plan *vsPlan, p vsPair, s vsSelection, user, password string) (vsDeltaCounts, error) {
 	var none vsDeltaCounts
-	closer, err := replConnectIPCShared(plan.Source, user, password)
+	closer, err := a.volsync.signIns.Connect(plan.Source, user, password, time.Now(), replConnectIPCShared)
 	if err != nil {
 		return none, err
 	}

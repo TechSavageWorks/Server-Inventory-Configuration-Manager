@@ -236,3 +236,26 @@ func TestVSPauseThroughBulkAndSingleJobActions(t *testing.T) {
 		t.Fatal("job resume did not reach the same plan", err)
 	}
 }
+
+// Rule 395: without a password an ordinary copy does not start, and the drive
+// is not marked failed, which would block the cutover.
+func TestNoCopyStartsWithoutThePassword(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	a.volsync.plan.User = `SOURCE\admin`
+	before := a.volsync.plan.Pairs[0]
+	check, err := a.vsCheckCopyJob(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.vsRunCheckedPasses([]string{"D"}, false, "scheduled", &check)
+	if p := a.volsync.plan.Pairs[0]; p.State != before.State || p.Error != "" || !p.RetryAt.IsZero() || a.volsync.running || a.volsync.lastErr != "" {
+		t.Fatalf("%+v %s", p, a.volsync.lastErr)
+	}
+	if a.vsCanSignInLocked(a.volsync.plan) {
+		t.Fatal("no password counts as one")
+	}
+	a.volsync.password = "test"
+	if !a.vsCanSignInLocked(a.volsync.plan) {
+		t.Fatal("a held password does not count")
+	}
+}

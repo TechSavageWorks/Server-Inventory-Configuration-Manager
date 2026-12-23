@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.50"
-	collectorVersion   = "3.6.50"
+	appVersion         = "3.6.51"
+	collectorVersion   = "3.6.51"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -314,6 +314,7 @@ type application struct {
 	shutdownOnce        sync.Once
 	lastClientActivity  time.Time
 	pageReads           map[*http.Request]struct{} // the page's requests being answered (rule 378)
+	lmTelling           sync.Map                   // jobs whose target is told of a rollback when it answers (rule 398)
 	moveHoldUntil       time.Time                  // a rollback of a live move goes on until then (rule 378)
 	webViewSetupRunning bool
 	elevationPending    bool
