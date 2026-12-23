@@ -2310,7 +2310,7 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 		job.recovery = a.newServiceRecovery()
 		job.status.State, job.status.Message = replStateCutover, replCuttingOverText("stopping", len(job.spec.Disks))
 	} else if job.status.State == replStateHeld {
-		job.status.Message = "Checking whether the VM started from the copy has been removed."
+		job.status.Message = "Checking whether the target has released the copy."
 	} else {
 		job.status.State, job.status.Message = replStateSyncing, "Taking snapshots."
 	}

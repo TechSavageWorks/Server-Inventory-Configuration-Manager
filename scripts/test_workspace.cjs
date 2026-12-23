@@ -553,7 +553,7 @@ async function fixture(browser,old=false){
     if(data.action==='restart'){send(200,{ok:true});return;}
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
-   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:!!V.password};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
+   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:!!V.password,passwordSaved:!!V.passwordSaved};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
     if(['retry-part','continue-anyway','stop-service-and-retry','roll-back'].includes(data.action)){(V.lcActions=V.lcActions||[]).push(data);send(200,{ok:true});return;}
     if(['keep-waiting','turned-off','force-off'].includes(data.action)){(V.lcActions=V.lcActions||[]).push(data);if(data.action==='force-off'&&V.offCert&&!data.bmcThumbprint){send(200,{ok:false,certificate:{thumbprint:V.offCert},error:'confirm the controller certificate, then choose Force power off again'});return;}send(200,{ok:true});return;}
     if(/^review/.test(data.action)){
@@ -10999,6 +10999,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await f.page.locator('#rpLivePassLabel').textContent(),'Password of OLDSRV\\Administrator');assert.equal(await f.page.locator('#rpLivePassGo').textContent(),'Use this password');
   assert.equal(await f.page.locator('#rpLivePassRemember').isChecked(),false,'nothing is remembered unless it is ticked');
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-pass]');return n&&n.textContent==='Password needed';},null,{timeout:15000});
+  await f.page.locator('#rpLivePassGo').click();assert.equal(await f.page.locator('#rpLiveStatus').textContent(),'Type the password first.');
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&(c.body.action==='sync'||c.body.action==='password')).length,0,'an empty box sends nothing');
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutPass').isHidden());
   f.repl.agents[0].live.jobs[0].status.state='syncing';await f.page.waitForFunction(()=>/round/.test(document.querySelector('#rpCutWhy').textContent)||true);await f.page.waitForTimeout(5500);
@@ -11026,6 +11028,13 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>document.querySelector('#rpLivePass').classList.contains('hidden'),null,{timeout:15000});
   await f.page.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-pass]'),null,{timeout:15000});
   assert.equal(await f.page.evaluate(()=>document.querySelector('#rpCutPassword').value+document.querySelector('#rpLivePassword').value),'','no password stays in the page');
+  // Rule 405: a saved password can be forgotten, and is then asked for again.
+  assert(await f.page.locator('#rpLiveSaved').isHidden());f.volsync.passwordSaved=true;
+  await f.page.waitForFunction(()=>!document.querySelector('#rpLiveSaved').classList.contains('hidden'),null,{timeout:15000});
+  await f.page.screenshot({path:out+'/forget-password.png'});
+  await f.page.locator('#rpLiveForget').click();
+  for(let i=0;i<60&&!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='forget-password');i++){await f.page.waitForTimeout(50);}
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='forget-password').length,1);
   assert.deepEqual(f.errors.filter(e=>!/status of 4(00|09)/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A job whose drives had their last copy says that their copies stopped, one button starts them, and Continue asks whether an old server that is off was used again',async()=>{const f=await fixture(browser);try{

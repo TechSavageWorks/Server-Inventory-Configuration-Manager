@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -103,5 +105,23 @@ func TestConsoleAddsPollsAndManagesAgentsWithoutStoringKeys(t *testing.T) {
 	}
 	if got, _ := replAgentAddress("srv01"); !strings.HasSuffix(got, ":44390") {
 		t.Fatal("the default agent port was not added")
+	}
+}
+
+// Rule 405: why a cutover was refused goes to the job's log, unchanged on its
+// way to the page.
+func TestARefusalIsKeptForTheLog(t *testing.T) {
+	seen := httptest.NewRecorder()
+	r := &replRefusal{ResponseWriter: seen}
+	r.WriteHeader(http.StatusConflict)
+	_, _ = r.Write([]byte(`{"ok":false,"error":"The cutover was not started: drive D: has not been copied yet."}`))
+	if r.Why() != "drive D: has not been copied yet." || seen.Code != http.StatusConflict || !strings.Contains(seen.Body.String(), "drive D:") {
+		t.Fatal(r.Why(), seen.Code, seen.Body)
+	}
+	r = &replRefusal{ResponseWriter: httptest.NewRecorder()}
+	r.WriteHeader(http.StatusOK)
+	_, _ = r.Write([]byte(`{"ok":true}`))
+	if r.Why() != "" {
+		t.Fatal(r.Why())
 	}
 }

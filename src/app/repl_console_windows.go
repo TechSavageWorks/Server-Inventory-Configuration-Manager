@@ -1560,6 +1560,15 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		took := func(string) {}
 		if input.Action == "cutover" {
 			took = lcPartTimes(func(line string) { a.jobLog(input.ID, "%s", line) }, "Cut over pressed", time.Now)
+			// Rule 405: a refusal is in the job's log too, not only in a
+			// window that is closed again.
+			refused := &replRefusal{ResponseWriter: response}
+			response = refused
+			defer func() {
+				if why := refused.Why(); why != "" {
+					a.jobLog(input.ID, "Cut over was not started: %s", why)
+				}
+			}()
 		}
 		var held *lcView
 		seenOff := false

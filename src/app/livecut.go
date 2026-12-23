@@ -63,6 +63,10 @@ type lcView struct {
 	Steps    []lcStep  `json:"steps"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitempty"`
+	// EarlierSeconds is how long the runs before this one took, EarlierRuns
+	// how many there were: a cutover that was continued took all of them.
+	EarlierSeconds float64 `json:"earlierSeconds,omitempty"`
+	EarlierRuns    int     `json:"earlierRuns,omitempty"`
 	// RolledBack is when Roll back returned the old server to service
 	// after this stopped cutover (rule 291): nothing of it carries on.
 	RolledBack time.Time `json:"rolledBack,omitempty"`
@@ -747,7 +751,8 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	}
 	r.carried = carried
 	r.cutConfirmed = time.Time{}
-	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, Overrides: overrides, FinalVerify: verify}
+	spent, runs := lcEarlier(r.view, agent, job)
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs}
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == "drives" {
 			r.view.Steps[i].Marks, r.view.Steps[i].Checks = marks, checks
@@ -755,6 +760,15 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	}
 	r.saveLocked()
 	return nil
+}
+
+// lcEarlier is how long the runs of the cutover that v stopped took so far,
+// and how many they were. A finished or rolled back one ends the count.
+func lcEarlier(v *lcView, agent, job string) (seconds float64, runs int) {
+	if v == nil || v.Agent != agent || v.Job != job || v.Running || v.Done || !v.RolledBack.IsZero() || v.Started.IsZero() || !v.Finished.After(v.Started) {
+		return 0, 0
+	}
+	return v.EarlierSeconds + v.Finished.Sub(v.Started).Seconds(), v.EarlierRuns + 1
 }
 
 // setParts records the drives step's parts (rule 296).

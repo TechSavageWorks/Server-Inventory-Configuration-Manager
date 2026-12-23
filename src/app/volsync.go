@@ -1752,6 +1752,28 @@ func vsFindRememberedPassword(store *vcRemember, source, user string) (string, b
 	return "", false
 }
 
+// vsForgetPassword removes every remembered password that
+// vsFindRememberedPassword could find for the account.
+func vsForgetPassword(store *vcRemember, source, user string) error {
+	if store == nil {
+		return nil
+	}
+	for _, server := range store.Servers() {
+		low := strings.ToLower(strings.TrimSpace(server))
+		for _, prefix := range []string{"volsync:", replPushRememberPrefix} {
+			if !strings.HasPrefix(low, prefix) || !ffSameServer(strings.TrimSpace(low[len(prefix):]), source) {
+				continue
+			}
+			if u, _, _, ok := store.Get(server); ok && strings.EqualFold(strings.TrimSpace(u), strings.TrimSpace(user)) {
+				if err := store.Forget(server, ""); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // vsFindRememberedAccountForSource returns the remembered username and password
 // for a drive-copy source server when the plan itself has no explicit user,
 // checking volsync: entries before repl: agent-push entries and preferring

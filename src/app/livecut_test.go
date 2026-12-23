@@ -415,3 +415,22 @@ func TestLiveCutoverCarriesOnAtPrepareFromALegacyRecord(t *testing.T) {
 		t.Fatal("an old record was restored")
 	}
 }
+
+// Lab, 2026-12-22: "Took" counted only the run after Continue.
+func TestAContinuedCutoverCountsEveryRun(t *testing.T) {
+	at := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	v := &lcView{Agent: "a", Job: "j", Started: at, Finished: at.Add(4 * time.Minute), Error: "stopped", EarlierSeconds: 60, EarlierRuns: 1}
+	if s, n := lcEarlier(v, "a", "j"); s != 300 || n != 2 {
+		t.Fatal(s, n)
+	}
+	for _, change := range []func(*lcView){func(v *lcView) { v.Done = true }, func(v *lcView) { v.RolledBack = at }, func(v *lcView) { v.Job = "other" }, func(v *lcView) { v.Finished = time.Time{} }} {
+		w := *v
+		change(&w)
+		if s, n := lcEarlier(&w, "a", "j"); s != 0 || n != 0 {
+			t.Fatal("counts a run that is not part of this cutover", w)
+		}
+	}
+	if s, n := lcEarlier(nil, "a", "j"); s != 0 || n != 0 {
+		t.Fatal(s, n)
+	}
+}

@@ -10197,7 +10197,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               <span class="vm-note" id="rpReconnectHint">Check the original folder and reuse the files already copied. The job stays paused.</span>
             </div>
             <div class="restore-alert danger hidden" id="rpDetailsError" role="status"></div>
-            <div class="hidden" id="rpHoldBox" aria-live="polite"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLiveEnded"><span class="vm-note vm-warn">Drive copies stopped: these drives had their last copy, so nothing copies them now. Cut over also copies them again.</span><button class="secondary-button" id="rpLiveStart" type="button">Start drive copies</button></div><div class="migrate-row hidden" id="rpLiveOld"><span class="vm-note vm-warn">The Target Service is older than this app. The drive copies and the cutover run there, so update it to get the latest fixes. Jobs and settings are kept.</span><button class="secondary-button" id="rpLiveOldGo" type="button">Update target</button></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="hidden" id="rpLivePassKeep"><label class="vm-check"><input type="checkbox" id="rpLivePassRemember"><span data-rp-remember>Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><div class="rp-live-steps" id="rpLiveSteps"></div></div>
+            <div class="hidden" id="rpHoldBox" aria-live="polite"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLiveEnded"><span class="vm-note vm-warn">Drive copies stopped: these drives had their last copy, so nothing copies them now. Cut over also copies them again.</span><button class="secondary-button" id="rpLiveStart" type="button">Start drive copies</button></div><div class="migrate-row hidden" id="rpLiveOld"><span class="vm-note vm-warn">The Target Service is older than this app. The drive copies and the cutover run there, so update it to get the latest fixes. Jobs and settings are kept.</span><button class="secondary-button" id="rpLiveOldGo" type="button">Update target</button></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="hidden" id="rpLivePassKeep"><label class="vm-check"><input type="checkbox" id="rpLivePassRemember"><span data-rp-remember>Remember it on this computer, encrypted by Windows, so a restart never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label></div><div class="migrate-row hidden" id="rpLiveSaved"><span class="vm-note" id="rpLiveSavedText"></span><button class="secondary-button" id="rpLiveForget" type="button">Forget password</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><div class="rp-live-steps" id="rpLiveSteps"></div></div>
             <div class="hidden" id="rpAlsoBox"><div class="rp-subhead">Other targets</div><div class="vm-table-wrap"><table class="vm-table" id="rpAlsoTable"><thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Recovery point</th><th scope="col">Sent last round</th><th scope="col">Passes on to</th></tr></thead><tbody id="rpAlsoRows"></tbody></table></div></div>
             <div class="hidden" id="rpJobOverviewHome"><div class="iv-job-overview" id="rpJobOverviewCards">
               <div class="iv-card" id="rpJobSummaryCard">
@@ -24869,7 +24869,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       request('GET','/api/repl/state',null,function(e,data){
         if(!e&&data){rpState=data;renderRp();}
         var u='';rpAgents().forEach(function(a){vmArr((a.live||{}).jobs).forEach(function(j){var jt=j.spec&&rpTargetForJob(a.id,j);if(!u&&jt&&jt.id===id){u=rpPasswordNeeded(a.id,j);}});});
-        notice('The Target Service on '+name+' is updated.'+(u?' Its drive copies need the password of '+u+' once more: open the job and type it. Tick Remember and it is not asked for again.':''),!!u);
+        notice('The Target Service on '+name+' is updated.'+(u?' Its drive copies need the password of '+u+' once more: open the job and type it. Tick Remember and it is not asked for again.':''),false);
       });
     });
   }
@@ -25128,7 +25128,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(ds.state==='waiting'){return 'Waiting';}
       if(ds.plan&&ds.plan.watch&&!rpBehind(j)){var pending=rpTransferSnapshot(j,ds).waiting;if(pending){return pending;}}
     }
-    var label=rpStateLabels[st.state]||st.state||'Unknown';if(st.state==='idle'&&rpBehind(j)){label='Behind';}if(st.pauseAfterRound&&st.state!=='paused'){label+=', pauses after this round';}return label;
+    var label=rpStateLabels[st.state]||st.state||'Unknown';if(st.state==='held'&&st.message&&!/test failover/.test(st.message)){label='Held on the target';}if(st.state==='idle'&&rpBehind(j)){label='Behind';}if(st.pauseAfterRound&&st.state!=='paused'){label+=', pauses after this round';}return label;
   }
   function rpPost(path,body,statusId,done){
     if(rpBusy){return;}
@@ -30271,7 +30271,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var ttl=el('strong','lc-tl-title',rolled?'Cutover rolled back':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
     head.appendChild(el('span','mp-chip'+(rolled?' warning':cv.done?' good':waits?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
     var startA=Date.parse(rpTime(cv.started)||''),endA=Date.parse(rpTime(cv.finished)||'');
-    var when=cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000):'');
+    var when=cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000+Number(cv.earlierSeconds||0))+(cv.earlierRuns>0?' in '+(cv.earlierRuns+1)+' runs':''):'');
     var right=el('span','lc-tl-eta',cv.running&&pr.eta>0?'Final copy '+xferDuration(pr.eta)+' left':when);if(cv.running&&pr.eta>0&&when){right.title=when;}head.appendChild(right);box.appendChild(head);
     var bar=el('div','mp-bar '+(rolled?'warning':cv.done?'good':waits?'warning':cv.error&&!cv.running?'danger':'active')),fill=el('span','mp-bar-fill');fill.style.width=pr.pct+'%';bar.appendChild(fill);
     bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pr.pct));bar.setAttribute('aria-label','Cutover progress');box.appendChild(bar);
@@ -31110,22 +31110,32 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rpLiveStart').textContent=rpCopiesOldTarget(rpDetail.agent,rpJob(rpDetail.agent,rpDetail.id))?'Update target':'Start drive copies';
     var tid=rpLiveTargetId(),st=tid?vs.remote[tid]:rpLocalVsState(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),js=j&&j.status&&j.status.state;
     var need=!!(st&&st.plan&&st.hasPassword===false&&pl.user&&vmArr(pl.pairs).some(function(p){return p.dest;})&&js!=='cut-over'&&js!=='cutting-over'),key=rpDetail.agent+'|'+rpDetail.id;
-    if(need&&rpLivePassFor!==key){rpLivePassFor=key;rpRememberLabels();byId('rpLivePassword').value='';byId('rpLivePass').classList.remove('hidden');byId('rpLivePassKeep').classList.remove('hidden');byId('rpLivePassLabel').textContent='Password of '+pl.user;byId('rpLivePassGo').textContent='Use this password';byId('rpLiveStatus').textContent='The drive copies need the password of '+pl.user+' again: it is not held any more, or the old server refused it.';}
+    var saved=!!(st&&st.plan&&st.passwordSaved&&pl.user);byId('rpLiveSaved').classList.toggle('hidden',!saved);if(saved){byId('rpLiveSavedText').textContent='The password of '+pl.user+' is saved for the drive copies, encrypted by Windows.';}
+    if(need&&rpLivePassFor!==key){rpLivePassFor=key;rpRememberLabels();byId('rpLivePassword').value='';byId('rpLivePass').classList.remove('hidden');byId('rpLivePassKeep').classList.remove('hidden');byId('rpLivePassLabel').textContent='Password of '+pl.user;byId('rpLivePassGo').textContent='Use this password';byId('rpLiveStatus').textContent='The drive copies need the password of '+pl.user+' again: it is not held any more, or the old server refused it.';renderRpAgents();}
     else if(!need&&rpLivePassFor){rpLivePassFor='';byId('rpLivePassword').value='';byId('rpLivePass').classList.add('hidden');byId('rpLivePassKeep').classList.add('hidden');byId('rpLiveStatus').textContent='';}
   }
+  // Rule 405: a saved password can be forgotten here, for this server only.
+  byId('rpLiveForget').addEventListener('click',function(){
+    var pl=rpLivePlan(),b=this;if(!pl){return;}
+    cfmAsk({title:'Forget the password of '+pl.user+'?',text:['It is removed from the computer that copies the drives. What was copied stays.','The drive copies wait until it is typed again, and so does a scheduled cutover.'],button:'Forget password'},function(){
+      b.disabled=true;request('POST',vsUrl(rpLiveTargetId(),''),{action:'forget-password'},function(err){b.disabled=false;
+        if(err){byId('rpLiveStatus').textContent=String(err);return;}
+        vmSetStatus('rpDetailsStatus','The password of '+pl.user+' was forgotten.',false);vsLoad();});
+    });
+  });
   function rpLiveKeepPassword(pw){var pl=rpLivePlan(),st=byId('rpLiveStatus');if(!pl){return;}st.textContent='Checking the password of '+pl.user+'…';
     request('POST',vsUrl(rpLiveTargetId(),''),{action:'password',password:pw||'',remember:byId('rpLivePassRemember').checked},function(err,data){byId('rpLivePassword').value='';
       if(err){st.textContent=String(err);byId('rpLivePassword').focus();return;}
       byId('rpLivePass').classList.add('hidden');byId('rpLivePassKeep').classList.add('hidden');st.textContent='';vmSetStatus('rpDetailsStatus','The password of '+pl.user+' works. '+(data&&data.note||(byId('rpLivePassRemember').checked?'It is remembered, so a restart does not ask again.':'It is kept while the application is open.')),false);byId('rpLivePassRemember').checked=false;vsLoad();syncRpButtons();});}
-  function rpLiveCopy(pw){if(rpLivePassFor&&pw){rpLiveKeepPassword(pw);return;}var pl=rpLivePlan();if(!pl){return;}var st=byId('rpLiveStatus');st.textContent='Starting the drive copies…';
+  function rpLiveCopy(pw,typed){if(rpLivePassFor&&pw){rpLiveKeepPassword(pw);return;}if(typed&&!pw){byId('rpLiveStatus').textContent='Type the password first.';byId('rpLivePassword').focus();return;}var pl=rpLivePlan();if(!pl){return;}var st=byId('rpLiveStatus');st.textContent='Starting the drive copies…';
     request('POST',vsUrl(rpLiveTargetId(),''),{action:'sync',agent:rpDetail.agent,job:rpDetail.id,password:pw||''},function(err){byId('rpLivePassword').value='';var need=!!err&&/password/i.test(String(err))&&!!pl.user;
       byId('rpLivePass').classList.toggle('hidden',!need);if(need){byId('rpLivePassLabel').textContent='Password of '+pl.user;byId('rpLivePassword').focus();}
       st.textContent=err?(need?'Type the password of '+pl.user+' to copy the drives; it is kept only while the application is open.':String(err)):'Drive copies started.';vsLoad();});}
   function rpSyncAll(){rpJobAction('sync');var pl=rpLivePlan();if(!pl){return;}
     var todo=vmArr(pl.pairs).some(function(p){return p.dest&&!p.finalOk&&p.state!=='running';});if(todo){rpLiveCopy('');}}
   byId('rpSync').addEventListener('click',rpSyncAll);
-  byId('rpLivePassGo').addEventListener('click',function(){rpLiveCopy(byId('rpLivePassword').value);});
-  byId('rpLivePassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpLiveCopy(byId('rpLivePassword').value);}});
+  byId('rpLivePassGo').addEventListener('click',function(){rpLiveCopy(byId('rpLivePassword').value,true);});
+  byId('rpLivePassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpLiveCopy(byId('rpLivePassword').value,true);}});
   // Make this computer the moved server (rule 198): a running target starts
   // from the copy it received, with Windows' own boot from a virtual disk.
   var bh={state:null,busy:false,poll:0,permDisks:{},permCfm:false};
@@ -33338,6 +33348,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function rpCutVerifySync(){
     var drives=rpCutRecompare(),note=byId('rpCutRecompare');note.classList.toggle('hidden',!drives.length);
     note.textContent=drives.length?'The moved server used '+drives.join(', ')+' before the rollback, so every file there has to be compared once. That runs first, while the old server still works, and can take hours on a large drive. Database, mail and virtual disk files there are copied again in full, in place, because their dates do not always show a change. Nothing stops until it is done.':'';
+    var again=vmArr((rpLivePlan()||{}).pairs).filter(function(p){return p.dest&&p.recompare&&p.noJournal;}).map(function(p){return String(p.letter).toUpperCase()+':';});
+    if(again.length){note.textContent+=' The change journal of '+again.join(', ')+' cannot be read, so every file there is compared once more after the services stop.';}
     if(!rpCutVerifyPicked){document.querySelector('input[name=rpCutVerify][value='+(drives.length?'before':'after')+']').checked=true;}
     else if(drives.length&&rpCutVerifyValue()!=='before'){note.textContent='The moved server used '+drives.join(', ')+' before the rollback, so every file there has to be compared once. With this choice that happens after the services stop, which can add hours of downtime.';}
   }
@@ -34325,7 +34337,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('lmPower').disabled=!canAct||!canPower||!isolated||lm.sent==='power';
     byId('lmPowerOffline').classList.toggle('hidden',!lm.offline||!off);byId('lmPowerOffline').disabled=!canAct||!off||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
-    byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
+    byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';offWhy(byId('lmLeave'),!byId('lmLeave').disabled?'':lm.sent==='leave'?'It was asked. The replacement restarts into its original Windows; Check now shows when it is done.':busy?'The server is being checked.':!reviewed?'Choose under Changes since cutover first.':'Choose Check now: the replacement and its job have to be read first.');
     byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy||!!lm.asked;
     var issue=lm.err||lm.stepErr||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&!off&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
