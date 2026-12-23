@@ -68,6 +68,20 @@ func replOpenUnknownNote(label string) string {
 	return label + replReadWholeText + "because " + replOpenUnknownText + "."
 }
 
+// replAskFiles picks the files to ask Windows about when the journal does not
+// go back to the last start (rule 434): the others have a record in what the
+// journal still held at the round's position, from first up to mark. A shadow
+// copy can give a file that is open a later one.
+func replAskFiles(files []replMFTFile, first, mark int64) []replMFTFile {
+	out := []replMFTFile{}
+	for _, f := range files {
+		if f.USN < first || f.USN >= mark {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 var errReplOpenUnknown = errors.New(replOpenUnknownText)
 
 // replMissLines says where each missed chunk lies on the disk, which of its
