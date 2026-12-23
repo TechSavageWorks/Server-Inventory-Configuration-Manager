@@ -52,6 +52,9 @@ func TestMoveReadsThisComputer(t *testing.T) {
 	if source == nil || part.Used <= 0 || part.Cluster == 0 || part.GUID == "" && source.Style == "GPT" {
 		t.Fatalf("%+v", f)
 	}
+	if f.UEFI != (source.Style == "GPT") { // Windows itself starts from GPT only with UEFI
+		t.Fatalf("UEFI %t with a %s drive", f.UEFI, source.Style)
+	}
 	for _, d := range f.Disks {
 		t.Logf("%+v", d)
 	}

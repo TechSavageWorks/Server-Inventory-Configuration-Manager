@@ -136,6 +136,7 @@ func (m *mvWindows) Read() (mvFacts, error) {
 	if out.Facts == nil {
 		return mvFacts{}, errors.New("Windows did not list any drives")
 	}
+	out.Facts.UEFI = replFirmware() == "uefi"
 	if permIsNativeVHDBoot() {
 		out.Facts.Block = "This Windows runs from a virtual disk file, which this version cannot move."
 	}

@@ -60,8 +60,6 @@ function Read-MoveDisk($Disk, [string[]]$PageDrives, $Devices) {
 function Read-MoveFacts {
     $facts = [ordered]@{ computer = $env:COMPUTERNAME; letter = $env:SystemDrive.Substring(0,1).ToUpperInvariant(); uefi = $false
         bitLocker = $false; recovery = $false; recoveryDisk = -1; recoveryPart = 0; disks = @(); block = '' }
-    $firmware = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name PEFirmwareType -ErrorAction SilentlyContinue
-    if ($firmware) { $facts.uefi = ([int]$firmware.PEFirmwareType -eq 2) }
     try {
         $query = "DriveLetter='" + $env:SystemDrive + "'"
         $ev = @(Get-CimInstance -Namespace 'root\CIMV2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter $query)
