@@ -1,3 +1,10 @@
+## Journals made larger by themselves, real downtime · 3.6.58 prepared (2026-12-23, not published yet)
+
+- Carries #1334 (rules 436 and 437): for disks copied as blocks, the agent makes a small change journal on the old server larger by itself before the first copy (up to 512 MB, then up to 1 GB if a round still finds it too small; never smaller, a drive short of space is left alone, a job setting turns it off). A cutover shows since when the old server's services are down, also while it is stopped and waits, and the checks after it have a Downtime row. Version 3.6.58 in `main.go` and the collector.
+- The signed lab build 2ac7ca82 passed its lab cutover.
+- Known issue, also in earlier versions: a permission changed shortly before a cutover can be missing on the moved server in one mixed case (data drive copied as files, Windows drive as a disk, permissions compared without a usable journal); the final copy step warns. The next release fixes it.
+- The old server's agent needs the update too.
+
 ## Quick last copy without a restart · 3.6.57 prepared (2026-12-23, not published yet)
 
 - Carries #1329 (rules 434 and 435): when the change journal of a disk copied as blocks does not go back to the old server's last start, the agent asks Windows during one full round which files are in use, and later rounds read those files and what changed, so no restart or larger journal is needed. The last round of a cutover never asks; when asking fails, everything is as before. Version 3.6.57 in `main.go` and the collector.
