@@ -21,6 +21,7 @@ type mvFakeEngine struct {
 	keep   *bool
 	moved  *mvMoved
 	here   bool
+	old    string
 	refuse error
 }
 
@@ -48,6 +49,17 @@ func (e *mvFakeEngine) Switch(keep bool) error    { e.keep = &keep; return e.ref
 func (e *mvFakeEngine) Moved() *mvMoved           { return e.moved }
 func (e *mvFakeEngine) Settle() ([]string, error) { return nil, nil }
 func (e *mvFakeEngine) StartHere() error          { e.here = true; return nil }
+func (e *mvFakeEngine) UseOld(how string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.old = how
+	for i := range e.facts.Disks {
+		if d := &e.facts.Disks[i]; d.UniqueID == e.moved.OldID {
+			d.Offline, d.ReadOnly = how == "offline", how == "read"
+		}
+	}
+	return nil
+}
 
 type mvUITest struct {
 	t *testing.T
@@ -207,14 +219,10 @@ func TestMoveWindow(t *testing.T) {
 	e.set(mvStatus{Done: true, Erased: true, Step: mvStepBoot})
 	m.until("the end", func() bool { return m.s.page == mvPageStart })
 	m.shot("4-start")
-	if !m.button("Turn off").Disabled {
-		t.Fatal("the computer can be turned off before a choice")
-	}
-	mvWalk(m.s, func(w ui.Widget) {
-		if g, ok := w.(*ui.ChoiceGrid); ok {
-			g.OnPick(1)
-		}
-	})
+	m.shows("Turn off") // a drive on a USB cable is meant to be swapped in
+	m.s.plan.Target.Bus = "NVMe"
+	m.s.progress(mvStatus{Done: true, Erased: true, Step: mvStepBoot})
+	m.shot("4-start-both")
 	e.refuse = errors.New("The firmware said no")
 	m.press("Restart from the new drive")
 	m.until("the refusal", func() bool { return !m.s.leaving })
@@ -236,11 +244,27 @@ func TestMoveWindowBlockedAndExtend(t *testing.T) {
 }
 
 func TestMoveWindowFirstStart(t *testing.T) {
-	e := &mvFakeEngine{facts: mvTestFacts(), moved: &mvMoved{Old: "Samsung SSD 980 500GB", New: "WD_BLACK SN850X 2TB", Was: true}}
+	f := mvTestFacts()
+	f.OldID = "old-id"
+	f.Disks = append(f.Disks, mvDisk{Number: 4, Name: "Samsung SSD 980 500GB", UniqueID: "old-id", Bus: "NVMe", Bytes: 4000 * growGiB, Sector: 512, Style: "GPT", Health: "Healthy", Offline: true})
+	e := &mvFakeEngine{facts: f, moved: &mvMoved{Old: "Samsung SSD 980 500GB", OldID: "old-id", New: "WD_BLACK SN850X 2TB", Was: true}}
 	m := mvUI(t, e)
 	m.until("the first start", func() bool { return !m.s.settling && m.s.facts != nil })
 	m.shows("runs from WD_BLACK SN850X 2TB", "BitLocker was on")
 	m.shot("6-first-start")
+	m.shows("It is offline", "Your old drive: Samsung SSD 980 500GB")
+	m.press("Open it read-only")
+	m.until("the old drive read-only", func() bool { return !m.s.reading && strings.Contains(m.text(), "connected read-only") })
+	m.press("Take it offline")
+	m.until("the old drive offline", func() bool { return !m.s.reading && strings.Contains(m.text(), "It is offline") })
+	if e.old != "offline" {
+		t.Fatal(e.old)
+	}
+	for _, d := range m.s.facts.Disks {
+		if d.UniqueID == "old-id" && d.Block == "" {
+			t.Fatal("the old drive can be chosen to be erased")
+		}
+	}
 	m.press("Always start from this drive")
 	m.until("the new order", func() bool { return e.here && m.s.say != "" })
 	m.shows("now starts from")

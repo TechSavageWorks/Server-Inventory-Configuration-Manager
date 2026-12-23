@@ -53,6 +53,7 @@ type mvMoved struct {
 	Old      string    `json:"old"` // the old drive's name
 	New      string    `json:"new"`
 	OldGUID  string    `json:"oldGuid"` // its Windows partition
+	OldID    string    `json:"oldId"`   // its unique ID in Windows
 	NewGUID  string    `json:"newGuid"`
 	Start    mvNewPart `json:"start"`
 	Recovery mvNewPart `json:"recovery"`
@@ -78,6 +79,9 @@ type mvEngine interface {
 	// Settle finishes the first start; the notes say what is left.
 	Settle() ([]string, error)
 	StartHere() error
+	// UseOld takes the old drive offline ("offline"), or connects it for
+	// reading only ("read") or as a normal drive ("use").
+	UseOld(how string) error
 }
 
 type mvJob struct {

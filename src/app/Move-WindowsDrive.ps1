@@ -1,10 +1,11 @@
 #Requires -Version 5.0
 # Embedded in Drive Toolkit (rule 440). Read lists the drives of this
 # computer. Prepare erases the one reviewed drive and creates the reviewed
-# partitions on it. Input is a typed plan on stdin; the copy itself, the boot
+# partitions on it. Old connects or disconnects the drive Windows was moved
+# from, after the first start from the new one. Input is a typed plan on stdin; the copy itself, the boot
 # files and everything after it is Go code.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Read','Prepare')][string]$Mode,
+    [Parameter(Mandatory=$true)][ValidateSet('Read','Prepare','Old')][string]$Mode,
     [Parameter(Mandatory=$true)][string]$ResultPath
 )
 $ErrorActionPreference = 'Stop'
@@ -23,10 +24,10 @@ function Get-MoveVolumePath($Part) {
     return [string](@($Part.AccessPaths | Where-Object { $_ -like '\\?\Volume{*' }) | Select-Object -First 1)
 }
 function Get-MoveText($Value) { return ([string]$Value).Trim() }
-function Read-MoveDisk($Disk, [string[]]$PageDrives) {
+function Read-MoveDisk($Disk, [string[]]$PageDrives, $Devices) {
     $out = [ordered]@{
         number = [int]$Disk.Number; name = (Get-MoveText $Disk.FriendlyName); serial = (Get-MoveText $Disk.SerialNumber)
-        uniqueId = (Get-MoveText $Disk.UniqueId); bus = [string]$Disk.BusType; bytes = [int64]$Disk.Size
+        uniqueId = (Get-MoveText $Disk.UniqueId); device = [string]$Devices[[int]$Disk.Number]; bus = [string]$Disk.BusType; bytes = [int64]$Disk.Size
         sector = [int64]$Disk.LogicalSectorSize; style = [string]$Disk.PartitionStyle; health = [string]$Disk.HealthStatus
         boot = [bool]$Disk.IsBoot; system = [bool]$Disk.IsSystem; offline = [bool]$Disk.IsOffline; readOnly = [bool]$Disk.IsReadOnly
         clustered = [bool]$Disk.IsClustered; pageFile = $false; parts = @()
@@ -79,8 +80,10 @@ function Read-MoveFacts {
             $facts.recoveryPart = [int]$loc.Groups[2].Value
         }
     } catch { }
+    $devices = @{}
+    try { Get-CimInstance -ClassName Win32_DiskDrive | ForEach-Object { $devices[[int]$_.Index] = [string]$_.PNPDeviceID } } catch { }
     foreach ($disk in @(Get-Disk | Where-Object { $_.Size -gt 0 } | Sort-Object Number)) {
-        $facts.disks += (Read-MoveDisk $disk $page)
+        $facts.disks += (Read-MoveDisk $disk $page $devices)
     }
     return $facts
 }
@@ -132,12 +135,31 @@ function New-MoveLayout($Plan) {
     }
     return $made
 }
+function Set-MoveOldDrive($Want) {
+    $disk = @(Get-Disk | Where-Object { [string]$Want.id -and (Get-MoveText $_.UniqueId) -ceq [string]$Want.id })
+    if ($disk.Count -ne 1) { throw 'The old drive is not connected.' }
+    if ($disk[0].IsBoot -or $disk[0].IsSystem) { throw 'Windows runs from this drive.' }
+    $number = [int]$disk[0].Number
+    if ($Want.how -eq 'use') {
+        Set-Disk -Number $number -IsReadOnly $false
+        Set-Disk -Number $number -IsOffline $false
+        return
+    }
+    # Read-only is set while Windows does not have the drive open.
+    if (-not $disk[0].IsOffline) { Set-Disk -Number $number -IsOffline $true }
+    if ($Want.how -eq 'read') {
+        Set-Disk -Number $number -IsReadOnly $true
+        Set-Disk -Number $number -IsOffline $false
+    }
+}
 $result = [ordered]@{ ok = $false; error = ''; facts = $null; parts = @() }
 try {
     $request = ConvertFrom-Json -InputObject ([Console]::In.ReadLine())
     if ($Mode -eq 'Read') {
         if ($request.rescan) { Update-HostStorageCache }
         $result.facts = Read-MoveFacts
+    } elseif ($Mode -eq 'Old') {
+        Set-MoveOldDrive $request
     } else {
         $result.parts = @(New-MoveLayout $request)
     }

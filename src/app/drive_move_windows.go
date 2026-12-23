@@ -49,6 +49,7 @@ var (
 	mvKernel        = windows.NewLazySystemDLL("kernel32.dll")
 	mvExecState     = mvKernel.NewProc("SetThreadExecutionState")
 	mvGetFirmware   = mvKernel.NewProc("GetFirmwareEnvironmentVariableW")
+	mvRegCreateKey  = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegCreateKeyExW")
 	mvSetFirmware   = mvKernel.NewProc("SetFirmwareEnvironmentVariableW")
 	errMoveNotBuilt = errors.New("The copy is not finished")
 )
@@ -136,6 +137,9 @@ func (m *mvWindows) Read() (mvFacts, error) {
 	}
 	if permIsNativeVHDBoot() {
 		out.Facts.Block = "This Windows runs from a virtual disk file, which this version cannot move."
+	}
+	if moved := m.Moved(); moved != nil {
+		out.Facts.OldID = moved.OldID
 	}
 	return mvCheckDisks(*out.Facts), nil
 }
@@ -580,11 +584,15 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 		return notes, fmt.Errorf("the start partition: %w", err)
 	}
 	_, old := facts.source()
-	record := mvMoved{Old: plan.Source.Name, New: plan.Target.Name, OldGUID: old.GUID, NewGUID: parts["windows"].GUID, Start: start,
+	record := mvMoved{Old: plan.Source.Name, New: plan.Target.Name, OldGUID: old.GUID, OldID: plan.Source.UniqueID, NewGUID: parts["windows"].GUID, Start: start,
 		Recovery: parts["recovery"], Image: image != "", Sector: plan.Target.Sector, Number: int(info.number), Was: plan.BitLocker, At: time.Now()}
 	err = mvWithLetter(parts["windows"].Volume, func(root string) error {
 		if err := mvAdjustWindows(root, plan, record); err != nil {
 			return err
+		}
+		if err := mvKeepOldOffline(root, plan.Source.Device, true); err != nil {
+			log("The old drive will not be kept offline: %v", err)
+			notes = append(notes, "The new Windows could not be told to leave the old drive alone. If both drives stay in, it opens the old drive as a normal drive.")
 		}
 		return mvWithLetter(start.Volume, func(boot string) error { return mvStartFiles(ctx, facts, root, boot, log) })
 	})
@@ -655,6 +663,63 @@ func mvWithHive(path string, do func(name string) error) (err error) {
 	return do(name)
 }
 
+// mvKeepOldOffline sets or clears, in the copy's registry, the mark with which
+// Windows keeps a disk offline over restarts (what Set-Disk -IsOffline
+// writes). With both drives in, the copy then never opens the old drive: it
+// gets no letters, no page file, no repairs and no writes of any kind.
+func mvKeepOldOffline(root, device string, offline bool) error {
+	if strings.Count(device, `\`) != 2 {
+		return fmt.Errorf("unexpected device %q", device)
+	}
+	return mvWithHive(filepath.Join(root, `Windows\System32\config\SYSTEM`), func(name string) error {
+		current, err := mvControlSet(name)
+		if err != nil {
+			return err
+		}
+		disk := name + `\` + current + `\Enum\` + device
+		if key, err := registry.OpenKey(registry.LOCAL_MACHINE, disk, registry.READ); err != nil {
+			return fmt.Errorf("the old drive is not in the copy's registry: %w", err)
+		} else {
+			key.Close()
+		}
+		value := uint32(0)
+		if offline {
+			value = diskAttributeOffline
+		}
+		return vsSecuritySession(func() error {
+			return mvSetProtected(disk+`\Device Parameters\Partmgr`, "Attributes", value)
+		})
+	})
+}
+
+// mvSetProtected writes a number to a key only Windows itself may change,
+// with the backup and restore rights an administrator has.
+func mvSetProtected(path, name string, value uint32) error {
+	const backupRestore = 4 // REG_OPTION_BACKUP_RESTORE
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	var key windows.Handle
+	if r, _, _ := mvRegCreateKey.Call(uintptr(windows.HKEY_LOCAL_MACHINE), uintptr(unsafe.Pointer(p)), 0, 0, backupRestore, registry.WRITE, 0, uintptr(unsafe.Pointer(&key)), 0); r != 0 {
+		return fmt.Errorf("opening %s: %w", path, syscall.Errno(r))
+	}
+	k := registry.Key(key)
+	defer k.Close()
+	return k.SetDWordValue(name, value)
+}
+
+// mvControlSet names the control set a loaded SYSTEM file starts with.
+func mvControlSet(hive string) (string, error) {
+	sel, err := registry.OpenKey(registry.LOCAL_MACHINE, hive+`\Select`, registry.QUERY_VALUE)
+	if err != nil {
+		return "", err
+	}
+	defer sel.Close()
+	current, _, err := sel.GetIntegerValue("Current")
+	return fmt.Sprintf("ControlSet%03d", current), err
+}
+
 func mvAdjustWindows(root string, plan mvPlan, record mvMoved) error {
 	config := filepath.Join(root, `Windows\System32\config`)
 	err := mvWithHive(filepath.Join(config, "SYSTEM"), func(name string) error {
@@ -675,19 +740,14 @@ func mvAdjustWindows(root string, plan mvPlan, record mvMoved) error {
 				return err
 			}
 		}
-		sel, err := registry.OpenKey(registry.LOCAL_MACHINE, name+`\Select`, registry.QUERY_VALUE)
-		if err != nil {
-			return err
-		}
-		defer sel.Close()
-		current, _, err := sel.GetIntegerValue("Current")
+		current, err := mvControlSet(name)
 		if err != nil {
 			return err
 		}
 		// Both kinds of internal drive must be ready at start, whichever kind
 		// Windows started from until now.
 		for _, driver := range []string{"stornvme", "storahci"} {
-			path := fmt.Sprintf(`%s\ControlSet%03d\Services\%s`, name, current, driver)
+			path := name + `\` + current + `\Services\` + driver
 			key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE)
 			if err != nil {
 				continue
@@ -858,11 +918,6 @@ func (m *mvWindows) Switch(keep bool) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if !keep {
-		// A plain /s is a full shutdown, also with Fast Startup on.
-		_, err := mvRun(ctx, "shutdown.exe", "/s", "/t", "5")
-		return err
-	}
 	facts, err := m.Read()
 	if err != nil {
 		return err
@@ -870,6 +925,21 @@ func (m *mvWindows) Switch(keep bool) error {
 	disk := facts.disk(plan.Target.Number)
 	if disk == nil || disk.UniqueID != plan.Target.UniqueID {
 		return errors.New("The new drive is no longer connected")
+	}
+	if !keep {
+		// The new drive may take the very place, and with the same model
+		// also the name, that the old one has in Windows' list of devices.
+		for _, p := range disk.Parts {
+			if win := plan.windows(); p.Offset == win.Offset && p.Volume != "" {
+				err := mvWithLetter(p.Volume, func(root string) error { return mvKeepOldOffline(root, plan.Source.Device, false) })
+				if err != nil {
+					return fmt.Errorf("The new drive could not be made ready for the swap: %w", err)
+				}
+			}
+		}
+		// A plain /s is a full shutdown, also with Fast Startup on.
+		_, err := mvRun(ctx, "shutdown.exe", "/s", "/t", "5")
+		return err
 	}
 	for _, p := range disk.Parts {
 		if p.Kind != "start" {
@@ -948,4 +1018,16 @@ func (m *mvWindows) StartHere() error {
 		return err
 	}
 	return mvFirmwareSet("BootOrder", mvBootFirst(order, slot))
+}
+
+// UseOld connects or disconnects the drive this Windows was moved from.
+func (m *mvWindows) UseOld(how string) error {
+	moved := m.Moved()
+	if moved == nil {
+		return errMoveNotBuilt
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	_, err := m.script(ctx, "Old", map[string]string{"id": moved.OldID, "how": how})
+	return err
 }

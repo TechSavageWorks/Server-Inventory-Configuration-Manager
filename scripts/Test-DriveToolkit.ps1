@@ -49,6 +49,14 @@ try {
     $before = @(Get-Hashes ($one + ':\'))
     $beforeD = @(Get-Hashes ($two + ':\'))
     $new = New-TestDisk 'new.vhdx' 12288
+    # The move keeps the old drive offline with the mark Windows itself writes.
+    Set-Disk -Number $new.Number -IsOffline $true
+    $device = (Get-CimInstance Win32_DiskDrive -Filter "Index=$($new.Number)").PNPDeviceID
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Enum\$device\Device Parameters\Partmgr"
+    Get-ItemProperty -LiteralPath $key | Out-String | Write-Output
+    if ((Get-ItemProperty -LiteralPath $key).Attributes -ne 1) { throw 'Windows does not keep an offline disk as expected' }
+    Set-Disk -Number $new.Number -IsOffline $false
+    if ((Get-ItemProperty -LiteralPath $key).Attributes -ne 0) { throw 'Windows does not keep an online disk as expected' }
     # What was on the new drive must not get in the way.
     Initialize-Disk -Number $new.Number -PartitionStyle MBR
     $null = New-Partition -DiskNumber $new.Number -Size 2000MB | Format-Volume -FileSystem NTFS -NewFileSystemLabel 'Junk' -Confirm:$false

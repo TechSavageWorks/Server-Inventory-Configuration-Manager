@@ -50,6 +50,7 @@ type mvDisk struct {
 	Name      string   `json:"name"`
 	Serial    string   `json:"serial"`
 	UniqueID  string   `json:"uniqueId"`
+	Device    string   `json:"device,omitempty"` // its key below HKLM\SYSTEM\...\Enum
 	Bus       string   `json:"bus"`
 	Bytes     int64    `json:"bytes"`
 	Sector    int64    `json:"sector"`
@@ -77,6 +78,7 @@ type mvFacts struct {
 	RecPart   int      `json:"recoveryPart"`
 	Disks     []mvDisk `json:"disks"`
 	Block     string   `json:"block,omitempty"`
+	OldID     string   `json:"-"` // after a move: the unique ID of the drive Windows came from
 }
 
 type mvNewPart struct {
@@ -186,6 +188,8 @@ func mvTargetBlock(f mvFacts, d mvDisk) string {
 	switch {
 	case d.Number == source.Number:
 		return "Windows runs from this drive"
+	case f.OldID != "" && d.UniqueID == f.OldID:
+		return "Your old Windows drive. It is kept as it was"
 	case d.Boot || d.System:
 		return "This computer starts from this drive"
 	case d.PageFile:

@@ -187,7 +187,11 @@ func (s *mvScreen) progress(st mvStatus) {
 	if !st.Running {
 		s.started = false
 		if st.Done {
-			s.page = mvPageStart
+			// Both drives stay in unless the new one hangs on a USB cable.
+			s.page, s.keep = mvPageStart, 1
+			if s.plan.Target.Bus == "USB" {
+				s.keep = 0
+			}
 		}
 		s.render()
 		return
@@ -503,7 +507,7 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 	page = append(page, mvText("How do you want to use it?", 13, ui.WeightSemibold, ui.ToneText))
 	pick := ui.NewChoiceGrid(
 		&ui.Choice{Title: "Swap the drives", Desc: "The computer turns off. Take the old drive out and put the new one in its place, then turn the computer on."},
-		&ui.Choice{Title: "Keep both drives in", Desc: "The computer restarts from the new drive once. When it works, press one button there to keep starting from it."})
+		&ui.Choice{Title: "Keep both drives in", Desc: "The computer restarts from the new drive once. When it works, press one button there to keep starting from it. The old drive is kept offline, so the new Windows cannot change it."})
 	pick.Cols, pick.Selected = 2, s.keep
 	pick.OnPick = func(i int) { s.keep = i; s.render() }
 	page = append(page, pick, mvText("Keep the old drive as it is until you have used the new one for a while. Anything you change in this Windows from now on is only on the old drive.", 12.5, ui.WeightNormal, ui.ToneMuted))
@@ -542,7 +546,10 @@ func (s *mvScreen) movedPage() (page, foot []ui.Widget) {
 	if s.moved.Was {
 		page = append(page, ui.Notice("about", "BitLocker was on for the old drive and is off here. Turn it on again in Windows under Manage BitLocker.", ui.ToneMuted))
 	}
-	page = append(page, mvText("If "+s.moved.Old+" is still in this computer, make the new drive the one it always starts from. The old drive keeps everything it had.", 13, ui.WeightNormal, ui.ToneText))
+	page = append(page, mvText("Make this the drive the computer always starts from. Until then a restart goes back to the old one.", 13, ui.WeightNormal, ui.ToneText))
+	if s.facts != nil {
+		page = append(page, s.oldDrive())
+	}
 	always := ui.PrimaryButton("Always start from this drive", nil)
 	always.OnClick = func() {
 		always.Disabled = true
@@ -560,6 +567,58 @@ func (s *mvScreen) movedPage() (page, foot []ui.Widget) {
 	}
 	done := ui.SecondaryButton("Show the drives", "", func() { s.page, s.say = mvPagePick, ""; s.render() })
 	return page, []ui.Widget{done, always}
+}
+
+// oldDrive shows how the new Windows treats the drive it came from.
+func (s *mvScreen) oldDrive() ui.Widget {
+	var old *mvDisk
+	for i, d := range s.facts.Disks {
+		if s.moved.OldID != "" && d.UniqueID == s.moved.OldID {
+			old = &s.facts.Disks[i]
+		}
+	}
+	card := mvCard(mvText("Your old drive: "+s.moved.Old, 14, ui.WeightBold, ui.ToneText))
+	if old == nil {
+		card.Children = append(card.Children, mvText("It is not connected.", 12.5, ui.WeightNormal, ui.ToneMuted))
+		return card
+	}
+	use := func(label, how string) *ui.Button {
+		b := ui.SecondaryButton(label, "", func() {
+			if s.reading {
+				return
+			}
+			s.reading = true
+			s.tell("Working…", ui.ToneMuted)
+			s.render()
+			go func() {
+				err := s.eng.UseOld(how)
+				s.Post(func() {
+					s.reading = false
+					s.read()
+					if err != nil {
+						s.tell(err.Error(), ui.ToneBad)
+						s.render()
+					}
+				})
+			}()
+		})
+		b.Disabled = s.reading
+		return b
+	}
+	state, buttons := "", []ui.Widget{}
+	switch {
+	case old.Offline:
+		state = "It is offline: this Windows does not open it and cannot change it. You can still start the old Windows from it."
+		buttons = []ui.Widget{use("Open it read-only", "read"), use("Use it as a normal drive", "use")}
+	case old.ReadOnly:
+		state = "It is connected read-only: you can open and copy its files, and nothing can change them."
+		buttons = []ui.Widget{use("Take it offline", "offline"), use("Use it as a normal drive", "use")}
+	default:
+		state = "It is connected as a normal drive, so files on it can be changed."
+		buttons = []ui.Widget{use("Take it offline", "offline"), use("Open it read-only", "read")}
+	}
+	card.Children = append(card.Children, mvText(state, 12.5, ui.WeightNormal, ui.ToneMuted), ui.HBox(8, buttons...))
+	return card
 }
 
 func (s *mvScreen) extendPage() []ui.Widget {
