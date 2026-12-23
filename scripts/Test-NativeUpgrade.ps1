@@ -25,6 +25,12 @@ function New-Data([string]$Name){
     $script:root=Join-Path $env:LOCALAPPDATA 'Server Inventory Configuration Manager'
     New-Item -ItemType Directory -Force -Path $script:root|Out-Null
     Copy-Item -Path (Join-Path $fixture '*') -Destination $script:root -Recurse -Force
+    # Agent keys sealed by Windows for this account, as on a real server.
+    Add-Type -AssemblyName System.Security
+    $agents=Join-Path $script:root 'Replication\agents.json'
+    $key=[Text.Encoding]::UTF8.GetBytes('sample-key-0123456789abcdef012345')
+    $sealed=[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($key,$null,'CurrentUser'))
+    [IO.File]::WriteAllText($agents,([IO.File]::ReadAllText($agents) -replace '("sealedKey": )"[^"]*"',('$1"'+$sealed+'"')))
 }
 function Read-Cli([string]$Exe,[string]$Command){
     $out=Join-Path $temp ('cli-'+[guid]::NewGuid().ToString('N')+'.json')
