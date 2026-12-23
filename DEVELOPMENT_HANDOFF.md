@@ -1,3 +1,9 @@
+## Open-file case for drives copied as files fixed · 3.6.53 prepared (2026-12-23, not published yet)
+
+- Carries #1308: every file the old server's change journal names is copied again in a full compare, and a domain server gets its old address back about a minute after its first start. Version 3.6.53 in `main.go` and the collector.
+- The lab passed a cutover on the signed build of #1308's head 0186a821 (1,476 of 1,476 files and the SQL Server tables matched; services back after 6 min 14 s, one run on one server).
+- The old server's agent and the Target Service need the update too.
+
 ## Open-file copy fault fixed, less cutover downtime · 3.6.52 prepared (2026-12-23, not published yet)
 
 - Carries #1304 (rules 400 to 414 and the open-file copy fault fix), updater redesign #1296 (rule 393) and the lab driver fix #1291. Version 3.6.52 in `main.go` and the collector.
