@@ -1,8 +1,10 @@
-## Open-file case for drives copied as files fixed · 3.6.53 prepared (2026-12-23, not published yet)
+## Open-file case for drives copied as files fixed · 3.6.53 published (2026-12-23)
 
-- Carries #1308: every file the old server's change journal names is copied again in a full compare, and a domain server gets its old address back about a minute after its first start. Version 3.6.53 in `main.go` and the collector.
-- The lab passed a cutover on the signed build of #1308's head 0186a821 (1,476 of 1,476 files and the SQL Server tables matched; services back after 6 min 14 s, one run on one server).
-- The old server's agent and the Target Service need the update too.
+- [3.6.53](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.53) shipped at 11:50 UTC from [c3d08da02ea2](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c3d08da02ea2a07dc09ad5fa709a8a851f07af45) via #1313, batch #1314 and #1315. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51323116046) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51323116738) passed. See the [published verification](docs/VALIDATION.md#3653-published-verification).
+- Carries #1308 (every file the old server's change journal names is copied again in a full compare; a domain server gets its old address back about a minute after its first start) and the 3.6.52 record #1311. The old server's agent and the Target Service need the update too.
+- The lab passed a cutover on the signed build of #1308's head 0186a821: 1,476 of 1,476 files and the SQL Server tables matched, and services were back after 6 min 14 s in one run on one server.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51326065423) and from [3.6.52](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51326069172) to 3.6.53 each passed 46 checks.
+- Next: #1312 (after-cutover checks show Starting instead of Fail while the moved server starts).
 
 ## Open-file copy fault fixed, less cutover downtime · 3.6.52 published (2026-12-23)
 
