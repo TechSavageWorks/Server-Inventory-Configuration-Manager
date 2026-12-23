@@ -192,7 +192,7 @@ func (r *Replicate) updateTarget(id string) {
 					}
 				}
 			}
-			r.note, r.isErr = "The Target Service on "+name+" is updated.", user != ""
+			r.note, r.isErr = "The Target Service on "+name+" is updated.", false
 			if user != "" {
 				r.note += " Its drive copies need the password of " + user + " once more: open the job and type it. Tick Remember and it is not asked for again."
 			}

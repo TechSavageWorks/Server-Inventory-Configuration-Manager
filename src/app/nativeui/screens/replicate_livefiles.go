@@ -233,6 +233,15 @@ func (r *Replicate) livePassGo(lp *rpLivePass) {
 		r.keepPassword(lp)
 		return
 	}
+	if lp.field.Value == "" {
+		lp.status = "Type the password first."
+		r.showPane()
+		r.relayout()
+		if r.ctx != nil {
+			r.ctx.Focus(lp.field)
+		}
+		return
+	}
 	r.liveCopy(lp.agent, lp.job, lp.field.Value)
 }
 

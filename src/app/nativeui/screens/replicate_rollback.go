@@ -544,6 +544,7 @@ func (w *lmWin) draw() {
 	w.powerOffline.Disabled = !canAct || !off || !isolated || w.sent == "power"
 	w.bmcLink.Hidden = !(off && st.PowerReady) && w.cert == ""
 	w.leave.Disabled = !canAct || !moved || !cut || w.sent == "leave"
+	w.leave.Tooltip = w.leaveWhy(busy, reviewed)
 	w.rollb.Disabled = !canAct || !old || !(cut || retell) || !isolated || (needTick && !w.old.Checked) || w.sent == "rollback"
 	w.check.Disabled = busy || w.asked
 	issue := w.err

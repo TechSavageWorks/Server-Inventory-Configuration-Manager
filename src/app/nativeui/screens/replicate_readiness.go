@@ -18,17 +18,18 @@ var rdyDecision = map[string]string{"ready": "Ready to cut over", "review": "Rea
 // rdyTone is RDY_STATUS's class for each status.
 var rdyTone = map[string]string{"pass": "ok", "warn": "warn", "fail": "block", "unknown": "unknown", "stale": "warn", "na": "ok", "exception": "warn", "pending": "unknown"}
 
-var rdyActions = map[string]string{"ahead": "Check before cutover", "secsweep": "Run it now", "refreshpass": "Run a refresh pass now", "swapcheck": "Check again", "swapdrivers": "Download the drivers", "rolecheck": "Check again", "rolestops": "Add them to the stop list", "dcsysvolon": "Turn it on", "dcsysvoloff": "Turn it off"}
+var rdyActions = map[string]string{"ahead": "Check before cutover", "secsweep": "Run it now", "refreshpass": "Run a refresh pass now", "journalon": "Turn on the change journal", "swapcheck": "Check again", "swapdrivers": "Download the drivers", "rolecheck": "Check again", "rolestops": "Add them to the stop list", "dcpartnerstart": "Start it", "dcsysvolon": "Turn it on", "dcsysvoloff": "Turn it off"}
 
 var rdyActionSay = map[string]string{
-	"ahead":       "Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.",
-	"secsweep":    "Comparing every item's permissions with the old server in the background. This can take a while; the result shows here.",
-	"refreshpass": "Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.",
-	"swapdrivers": "Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.",
-	"rolecheck":   "Reading the old server's roles again. The result shows here in a minute.",
-	"rolestops":   "Adding the services to the stop list.",
-	"dcsysvolon":  "Turning on Make SYSVOL authoritative on the moved server.",
-	"dcsysvoloff": "Turning off Make SYSVOL authoritative on the moved server.",
+	"ahead":          "Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.",
+	"secsweep":       "Comparing every item's permissions with the old server in the background. This can take a while; the result shows here.",
+	"refreshpass":    "Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.",
+	"swapdrivers":    "Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.",
+	"rolecheck":      "Reading the old server's roles again. The result shows here in a minute.",
+	"rolestops":      "Adding the services to the stop list.",
+	"dcpartnerstart": "Starting SYSVOL replication on the other domain controllers, then reading the roles again.",
+	"dcsysvolon":     "Turning on Make SYSVOL authoritative on the moved server.",
+	"dcsysvoloff":    "Turning off Make SYSVOL authoritative on the moved server.",
 }
 
 // nwCheckColors are .nw-check's ok, warn, block and unknown colors.
@@ -100,6 +101,58 @@ func (r *Replicate) rdyPost(body map[string]any, done func(error)) {
 	}()
 }
 
+// rdyAct makes the button of one action. item is the id of the check, the
+// prepared item or the flag it belongs to.
+type rdyAct func(action, item string) *ui.Button
+
+func (r *Replicate) rdyActor(agent, id string, say func(string, bool), redraw func()) rdyAct {
+	return func(action, item string) *ui.Button {
+		var b *ui.Button
+		b = ui.SecondaryButton(rdyActions[action], "", func() {
+			if action == "journalon" {
+				r.journalOn(b, agent, id, strings.TrimPrefix(item, "journal-"), say, redraw)
+				return
+			}
+			b.Disabled = true
+			m := rdyActionSay[action]
+			if m == "" {
+				m = "Checking the Windows swap again. The result shows here in a minute."
+			}
+			say(m, false)
+			r.rdyPost(map[string]any{"agent": agent, "id": id, "action": action}, func(err error) {
+				b.Disabled = false
+				if err != nil {
+					say(err.Error(), true)
+				}
+				redraw()
+			})
+		})
+		return b
+	}
+}
+
+// journalOn is rdyJournalOn (rule 402): a drive's change journal is turned on
+// by this press only.
+func (r *Replicate) journalOn(b *ui.Button, agent, id, drive string, say func(string, bool), redraw func()) {
+	d := drive + ":"
+	r.ask("Turn on the change journal of "+d+"?", []string{
+		"Windows on the old server then lists which files change on " + d + ", in up to 64 MB of its space. Nothing restarts and no file changes. Backup and search programs use the same list.",
+		"The next copy of " + d + " compares every file once more, while the old server works. After that the copies and the cutover read only what changed.",
+	}, "Turn it on", false, func() {
+		b.Disabled = true
+		say("Turning on the change journal of "+d+".", false)
+		r.rdyPost(map[string]any{"agent": agent, "id": id, "action": "journalon", "drive": drive}, func(err error) {
+			b.Disabled = false
+			if err != nil {
+				say(err.Error(), true)
+			} else {
+				say("The change journal of "+d+" is on. The next copy compares every file once and records its position.", false)
+			}
+			redraw()
+		})
+	})
+}
+
 // readinessCard is #rpcoReadiness: rdyDraw with its actions, Open
 // verification… and Write closeout reports. say shows what happened.
 func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, bool), redraw func()) ui.Widget {
@@ -120,25 +173,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 		if res.Summary != "" {
 			box.Children = append(box.Children, formHelp(res.Summary))
 		}
-		act := func(action string) *ui.Button {
-			var b *ui.Button
-			b = ui.SecondaryButton(rdyActions[action], "", func() {
-				b.Disabled = true
-				m := rdyActionSay[action]
-				if m == "" {
-					m = "Checking the Windows swap again. The result shows here in a minute."
-				}
-				say(m, false)
-				r.rdyPost(map[string]any{"agent": agent, "id": id, "action": action}, func(err error) {
-					b.Disabled = false
-					if err != nil {
-						say(err.Error(), true)
-					}
-					redraw()
-				})
-			})
-			return b
-		}
+		act := r.rdyActor(agent, id, say, redraw)
 		for _, c := range res.Checks {
 			c := c
 			word := rdyStatus[c.Status]
@@ -168,7 +203,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 			}
 			var buttons []ui.Widget
 			if c.Action != "" && c.Status != "pass" && c.Status != "na" && rdyActions[c.Action] != "" {
-				buttons = append(buttons, act(c.Action))
+				buttons = append(buttons, act(c.Action, c.ID))
 			}
 			if !done && !c.Required && c.Status != "pending" {
 				if c.Exception != nil {
@@ -219,9 +254,9 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 }
 
 // aheadBox is ahRender: what was checked ahead and the expected downtime.
-func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act func(string) *ui.Button, when func(string) string, say func(string, bool)) ui.Widget {
+func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act rdyAct, when func(string) string, say func(string, bool)) ui.Widget {
 	state := map[string][2]string{"valid": {"ok", "Valid"}, "stale": {"warn", "Out of date"}, "missing": {"unknown", "Not yet"}, "failed": {"block", "Fail"}, "running": {"unknown", "Checking"}, "na": {"ok", "Not needed"}}
-	go1 := act("ahead")
+	go1 := act("ahead", "")
 	if ah.Running {
 		go1.Text, go1.Disabled = "Checking…", true
 	}
@@ -240,7 +275,7 @@ func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act func(string) *u
 		}
 		var buttons []ui.Widget
 		if it.Action != "" && rdyActions[it.Action] != "" {
-			fx := act(it.Action)
+			fx := act(it.Action, it.ID)
 			if it.Label != "" {
 				fx.Text = it.Label
 			}
@@ -257,7 +292,7 @@ func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act func(string) *u
 
 // downtimeParts is ahDowntimeBox: the expected downtime by step and its
 // flags. The Cut over window shows it in the estimate's place (ahCutShow).
-func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act func(string) *ui.Button, say func(string, bool)) []ui.Widget {
+func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act rdyAct, say func(string, bool)) []ui.Widget {
 	b := ui.VBox(7)
 	if dt := ah.Downtime; dt != nil {
 		about := "About "
@@ -353,7 +388,7 @@ func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act func(strin
 				continue
 			}
 			if f.Action != "" && rdyActions[f.Action] != "" {
-				fx := act(f.Action)
+				fx := act(f.Action, f.ID)
 				if f.Label != "" {
 					fx.Text = f.Label
 				}

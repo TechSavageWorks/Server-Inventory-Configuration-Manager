@@ -116,6 +116,27 @@ func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume
 	return "Cut over…", resume
 }
 
+// rdyUnread is rdyUnread (rule 407): nothing failed, the servers' answers are
+// only too old or not here yet, as right after the application started.
+func rdyUnread(res *RdyResult) bool {
+	if res == nil || res.Decision != "blocked" {
+		return false
+	}
+	open := false
+	for _, c := range res.Checks {
+		if !c.Required {
+			continue
+		}
+		switch c.Status {
+		case "fail":
+			return false
+		case "unknown", "stale":
+			open = true
+		}
+	}
+	return open
+}
+
 // rdyBlockText is rdyBlockText.
 func rdyBlockText(res *RdyResult) string {
 	var n []string
@@ -123,6 +144,17 @@ func rdyBlockText(res *RdyResult) string {
 		for _, c := range res.Checks {
 			if c.Required && (c.Status == "fail" || c.Status == "unknown" || c.Status == "stale") {
 				n = append(n, strings.ToLower(c.Title))
+			}
+		}
+	}
+	if rdyUnread(res) {
+		for _, c := range res.Checks {
+			if c.Required && (c.Status == "unknown" || c.Status == "stale") {
+				d := c.Detail
+				if d == "" {
+					d = "not read yet."
+				}
+				return "the servers have not confirmed the job's current state yet. " + c.Title + ": " + d
 			}
 		}
 	}
@@ -572,27 +604,11 @@ func (w *cutWin) drawReadiness() {
 		w.rdy.Children = append(w.rdy.Children, formHelp(res.Summary))
 	}
 	when := func(t string) string { return FmtWhen(t, r.Now(), false, false) }
-	act := func(action string) *ui.Button {
-		var b *ui.Button
-		b = ui.SecondaryButton(rdyActions[action], "", func() {
-			b.Disabled = true
-			m := rdyActionSay[action]
-			if m == "" {
-				m = "Checking the Windows swap again. The result shows here in a minute."
-			}
-			w.say(m, false)
-			r.rdyPost(map[string]any{"agent": w.agent, "id": w.job, "action": action}, func(err error) {
-				b.Disabled = false
-				if err != nil {
-					w.say(err.Error(), true)
-				}
-				if !w.closed {
-					w.sync()
-				}
-			})
-		})
-		return b
-	}
+	act := r.rdyActor(w.agent, w.job, w.say, func() {
+		if !w.closed {
+			w.sync()
+		}
+	})
 	for _, c := range res.Checks {
 		tone := rdyTone[c.Status]
 		if tone == "ok" {
@@ -625,7 +641,7 @@ func (w *cutWin) drawReadiness() {
 		}
 		var buttons []ui.Widget
 		if c.Action != "" && rdyActions[c.Action] != "" {
-			buttons = append(buttons, act(c.Action))
+			buttons = append(buttons, act(c.Action, c.ID))
 		}
 		w.rdy.Children = append(w.rdy.Children, rdyRow(tone, word, text, strings.Join(more, "; "), buttons...))
 	}
@@ -1277,6 +1293,20 @@ func recompareDrives(pl *VSPlan) []string {
 	return out
 }
 
+// unreadJournals are the drives of recompareDrives whose change journal can't
+// be read, so they are compared twice (rule 405).
+func unreadJournals(pl *VSPlan) []string {
+	var out []string
+	if pl != nil {
+		for _, p := range pl.Pairs {
+			if p.Dest != "" && p.Recompare && p.NoJournal != "" {
+				out = append(out, strings.ToUpper(p.Letter)+":")
+			}
+		}
+	}
+	return out
+}
+
 func (w *cutWin) verifyValue() string {
 	if !w.picked {
 		return ""
@@ -1291,6 +1321,9 @@ func (w *cutWin) verifySync(pl *VSPlan) {
 	w.recompare.Hidden = len(drives) == 0
 	names := strings.Join(drives, ", ")
 	w.recompare.Text = "The moved server used " + names + " before the rollback, so every file there has to be compared once. That runs first, while the old server still works, and can take hours on a large drive. Database, mail and virtual disk files there are copied again in full, in place, because their dates do not always show a change. Nothing stops until it is done."
+	if again := unreadJournals(pl); len(again) > 0 {
+		w.recompare.Text += " The change journal of " + strings.Join(again, ", ") + " cannot be read, so every file there is compared once more after the services stop."
+	}
 	switch {
 	case !w.picked && len(drives) > 0:
 		w.verify = "before"

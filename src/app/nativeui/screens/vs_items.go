@@ -80,6 +80,7 @@ type VSPair struct {
 	// Recompare: the moved server used this drive before a rollback, so every
 	// file is compared once (rule 389).
 	Recompare     bool           `json:"recompare"`
+	NoJournal     string         `json:"noJournal"`
 	Files         int64          `json:"files"`
 	Copied        int64          `json:"copied"`
 	Bytes         int64          `json:"bytes"`
@@ -192,6 +193,8 @@ type VSState struct {
 	// HasPassword: this computer holds the plan's password; nil when an
 	// older answer does not say (rule 377).
 	HasPassword *bool `json:"hasPassword"`
+	// PasswordSaved: it is remembered there, encrypted (rule 405).
+	PasswordSaved bool `json:"passwordSaved"`
 	// Cutover is the live cutover this computer runs (lcView).
 	Cutover *LcView `json:"cutover"`
 	Running bool    `json:"running"`

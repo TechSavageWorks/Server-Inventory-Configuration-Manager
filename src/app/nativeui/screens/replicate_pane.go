@@ -346,6 +346,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	kids = append(kids, r.copiesEndedRow(agentID, jobID)...)
 	kids = append(kids, r.oldTargetRow(agentID, jobID)...)
 	kids = append(kids, r.livePassRow(agentID, jobID)...)
+	kids = append(kids, r.savedPassRow(agentID, jobID)...)
 	r.refreshInspector(agentID, jobID, items)
 	if w := r.cut; w != nil && w.agent == agentID && w.job == jobID {
 		w.sync()

@@ -396,6 +396,9 @@ func rpStateText(j RpJob) string {
 	if label == "" {
 		label = "Unknown"
 	}
+	if st.State == "held" && st.Message != "" && !strings.Contains(st.Message, "test failover") {
+		label = "Held on the target"
+	}
 	if st.State == "idle" && rpBehind(j) {
 		label = "Behind"
 	}

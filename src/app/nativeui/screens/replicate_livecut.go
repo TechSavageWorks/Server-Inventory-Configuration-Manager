@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/url"
 	"strings"
@@ -29,6 +30,9 @@ type LcView struct {
 	Finished   string   `json:"finished"`
 	RolledBack string   `json:"rolledBack"`
 	Paused     *CfPause `json:"paused"`
+	// The runs before this one of a cutover that was continued (rule 405).
+	EarlierSeconds float64 `json:"earlierSeconds"`
+	EarlierRuns    int     `json:"earlierRuns"`
 }
 
 // LcStep is lcStep.
@@ -671,7 +675,10 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		if cv.Done {
 			w = "Took "
 		}
-		when = w + lcClock(ea.Sub(sa).Seconds())
+		when = w + lcClock(ea.Sub(sa).Seconds()+cv.EarlierSeconds)
+		if cv.EarlierRuns > 0 {
+			when += fmt.Sprintf(" in %d runs", cv.EarlierRuns+1)
+		}
 	}
 	right := when
 	if cv.Running && pr.Eta > 0 {

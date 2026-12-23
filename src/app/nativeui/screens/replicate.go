@@ -120,6 +120,10 @@ type Replicate struct {
 	OpenPlan func(id string)
 	// insp is the open Drive Inspector (a drive card's click).
 	insp *DriveInspector
+	// cutWaitSeq is the newest wait for answers before Cut over opens, and
+	// savedPass what each target remembers (replicate_cutwait.go).
+	cutWaitSeq int
+	savedPass  map[string]*rpSavedPass
 	// cut is the open Cut over window; svcCache is rpcoSvcCache.
 	cut *cutWin
 	// here is the open This computer's role window.
@@ -1144,7 +1148,9 @@ func (r *Replicate) rowAction(k string) (string, bool) {
 	return "", false
 }
 
-func (r *Replicate) runRowAction(k string) {
+func (r *Replicate) runRowAction(k string) { r.rowActionNow(k, false) }
+
+func (r *Replicate) rowActionNow(k string, waited bool) {
 	kind, a, b := rpKeyParts(k)
 	if kind == "a" {
 		r.newJob(a)
@@ -1155,6 +1161,10 @@ func (r *Replicate) runRowAction(k string) {
 	// A press that cannot open the window says why (rule 398).
 	if p := r.tasks.Primary; p == nil || p.Disabled {
 		if r.busy {
+			return
+		}
+		if !waited && rdyUnread(r.rdyFor(a, b)) {
+			r.cutWait(k)
 			return
 		}
 		why := ""

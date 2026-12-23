@@ -80,7 +80,7 @@ func TestCutWindowStaysOpenWhenItsReadinessFails(t *testing.T) {
 	r.openCutForm("a1", "j1")
 	w := r.cut
 	w.tick.Checked, w.shutdown.Checked = true, true
-	r.state.Readiness = map[string]RdyResult{"a1/j1": {Decision: "blocked", Checks: []RdyCheck{{Title: "Latest sync", Status: "stale", Required: true}}}}
+	r.state.Readiness = map[string]RdyResult{"a1/j1": {Decision: "blocked", Checks: []RdyCheck{{Title: "Latest sync", Status: "fail", Required: true}}}}
 	r.showPane()
 	if w.closed || !w.cut.Disabled || !strings.Contains(w.why.Text, "have not passed: latest sync") {
 		t.Fatalf("closed %v disabled %v why %q", w.closed, w.cut.Disabled, w.why.Text)

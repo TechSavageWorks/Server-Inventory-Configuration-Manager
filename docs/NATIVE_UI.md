@@ -132,6 +132,7 @@ These are page layout faults at 1366x768; the native window does not copy them.
 ## Changes ported from the page's releases
 
 - 3.6.51 (rules 384 to 392 and 394 to 399): `screens/replicate_timed.go` (cutover times, Update target, a rollback the target was not told of), `replicate_copypass.go` (copies before a cutover that waited for its password), `replicate_cutform.go` (Schedule for live moves, Compare again), `jobs_dock.go` (the count of ticked servers and the last action's progress, Details and Stop under the Jobs list; refused servers open by themselves).
+- 3.6.52 (rules 402, 405 and 407): `screens/replicate_cutwait.go` (Cut over waits for answers, Forget password, why Switch replacement back is gray), `replicate_readiness.go` (Turn on the change journal, through one `rdyActor`).
 - Rule 393 (updater look): `screens/updates_look.go` holds the shared tile, tags, notes card, bar and promises; `updates.go` the states and requests. The turning tile and moving stripes repaint 20 times a second and only while animations are allowed.
 
 ## The signed test build
