@@ -83,6 +83,8 @@ func replLightenRuns(shadowRoot string, clusterSize int64, runs, mftRuns []replR
 	if end < journalFrom {
 		return nil, 0, fmt.Errorf("the shadow copy's journal ends at %d, before the last round's %d", end, journalFrom)
 	}
+	mftRuns = replFileStart(mftRuns, clusterSize, int64(len(hashes))*recordSize)
+	bitmapRuns = replFileStart(bitmapRuns, clusterSize, int64(len(raw)))
 	before := replRunsClusters(runs)
 	whole := append(append(append([]replRun{}, mftRuns...), bitmapRuns...), journalRuns...)
 	light := replSubtractRuns(runs, whole)

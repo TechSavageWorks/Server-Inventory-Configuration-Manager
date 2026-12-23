@@ -91,6 +91,9 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		if opened.Ranges == nil || opened.Commit == nil {
 			t.Fatal("the round has no change tracking")
 		}
+		if full {
+			replTestMetadataIsRead(t, letter, opened.Ranges[id])
+		}
 		tracked, err := vmCopyDisk(context.Background(), opened.Sources[id], target, vmCopyOptions{Ranges: opened.Ranges[id]})
 		if err != nil {
 			t.Fatal(err)
@@ -208,10 +211,12 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 			t.Fatalf("tracking of %s stayed off: %+v", key, track)
 		}
 	}
-	write(`data\on-again.bin`, random(5<<20))
-	vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
-	if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
-		t.Fatalf("tracking is on again but read %v and missed %d chunks", opened.Ranges[id] == nil, check.Progress.Changed)
+	for i := 0; i < 4; i++ {
+		write(`data\on-again.bin`, random(5<<20))
+		vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
+		if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
+			t.Fatalf("round %d after tracking came back read %v and missed %d chunks", i, opened.Ranges[id] == nil, check.Progress.Changed)
+		}
 	}
 
 	// Rule 416: a file that stays open changes again and again, and the
@@ -234,6 +239,14 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 	}
 	held.Close()
+	// A mapped file changes after its last handle is closed.
+	mapped := replTestMap(t, filepath.Join(letter, `data\mover.bin`))
+	for i := 0; i < 2; i++ {
+		mapped.change(byte(i + 1))
+		tracked, check, _ := round(true)
+		t.Logf("mapped file, change %d: %d chunks changed, %d missed", i, tracked.Progress.Changed, check.Progress.Changed)
+	}
+	mapped.close()
 	// Rule 417: ahead of a cutover everything is compared; the last round
 	// then reads what changed, and everything when that is too long ago.
 	ctx = replWithRead(context.Background(), false, true)
@@ -254,6 +267,93 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	}
 	if _, _, opened := round(false); opened.Ranges[id] != nil {
 		t.Fatal("a last round long after the last whole comparison read only what changed")
+	}
+}
+
+// replTestMetadataIsRead checks that a tracked round reads every NTFS system
+// file but the three it compares itself.
+func replTestMetadataIsRead(t *testing.T, letter string, ranges []vmCopyRange) {
+	t.Helper()
+	device := replTestNewestShadow(t, letter)
+	_, scan, err := replScanLocations(context.Background(), device, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compared := []replRun{}
+	reader, err := newReplMFTReader(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compared = append(compared, replFileStart(reader.mftRuns, reader.clusterSize, reader.validLength)...)
+	bitmap, _, err := reader.Runs(6)
+	reader.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compared = append(compared, bitmap...)
+	if journal, err := replPathRuns(device + `\$Extend\$UsnJrnl:$J`); err == nil {
+		compared = append(compared, journal...)
+	}
+	offset := replTestPartitionOffset(t, letter)
+	ranges = replMergeRanges(ranges)
+	for _, r := range replVolumeToDisk(offset, 4096, replSubtractRuns(scan.Metadata, compared)) {
+		covered := false
+		for _, have := range ranges {
+			covered = covered || have.Start <= r.Start && have.Start+have.Length >= r.Start+r.Length
+		}
+		if !covered {
+			t.Errorf("a system file's clusters %d-%d are not read", (r.Start-offset)/4096, (r.Start-offset+r.Length)/4096-1)
+		}
+	}
+}
+
+type replTestMapping struct {
+	t      *testing.T
+	view   uintptr
+	object windows.Handle
+}
+
+// replTestMap maps a file for writing and closes the file itself.
+func replTestMap(t *testing.T, path string) *replTestMapping {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	object, err := windows.CreateFileMapping(windows.Handle(file.Fd()), nil, windows.PAGE_READWRITE, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := windows.MapViewOfFile(object, windows.FILE_MAP_WRITE, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &replTestMapping{t, view, object}
+	t.Cleanup(m.close)
+	return m
+}
+
+func (m *replTestMapping) change(value byte) {
+	m.t.Helper()
+	page := make([]byte, 64<<10)
+	for i := range page {
+		page[i] = value
+	}
+	var written uintptr
+	if err := windows.WriteProcessMemory(windows.CurrentProcess(), m.view+uintptr(4<<20), &page[0], uintptr(len(page)), &written); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := windows.FlushViewOfFile(m.view, 0); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+func (m *replTestMapping) close() {
+	if m.view != 0 {
+		windows.UnmapViewOfFile(m.view)
+		windows.CloseHandle(m.object)
+		m.view = 0
 	}
 }
 
