@@ -31,18 +31,36 @@ function Check([string]$What, [bool]$Ok, $Seen) {
     if ($null -ne $Seen) { ($Seen | Out-String).Trim() | Write-Output }
 }
 function Guest([scriptblock]$Do, [object[]]$With = @()) { Invoke-Command -VMName $vm -Credential $credential -ScriptBlock $Do -ArgumentList $With }
-function Wait-Guest([int]$Minutes = 15, [datetime]$After = [datetime]::MinValue) {
+function Set-GuestMark {
+    # A key that lives in memory only: it is gone after a start, and it is not
+    # in a copy of the disk. The guest's clock moves, so it can't tell.
+    Guest { [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\DriveToolkitLab', $true, [Microsoft.Win32.RegistryOptions]::Volatile).Dispose() }
+}
+function Wait-Guest([int]$Minutes = 15) {
     $limit = (Get-Date).AddMinutes($Minutes)
+    $last = 'no answer'
     while ((Get-Date) -lt $limit) {
         try {
-            $up = Invoke-Command -VMName $vm -Credential $credential -ErrorAction Stop -ScriptBlock {
-                if (Get-Process explorer -ErrorAction SilentlyContinue) { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime() } }
-            if ($up -and $up -gt $After) { return $up }
-        } catch { }
+            $last = Invoke-Command -VMName $vm -Credential $credential -ErrorAction Stop -ScriptBlock {
+                if (Test-Path HKLM:\SOFTWARE\DriveToolkitLab) { 'not restarted yet' }
+                elseif (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { 'no desktop yet' } else { 'ready' } }
+            if ($last -eq 'ready') { return }
+        } catch { $last = [string]$_ }
         Start-Sleep 5
     }
     Save-Screen 'stuck'
-    throw 'The VM did not start Windows in time'
+    throw "The VM did not start Windows in time: $last"
+}
+function Restart-Guest {
+    Set-GuestMark
+    # The first sign-in can still be busy and refuse; ask again then.
+    for ($i = 0; $i -lt 12; $i++) {
+        $said = Guest { $o = shutdown.exe /r /f /t 1 2>&1 | Out-String; "$LASTEXITCODE $o" }
+        if ($said -match '^0 ') { break }
+        Say "Restart refused: $said"
+        Start-Sleep 10
+    }
+    Wait-Guest 15
 }
 function Get-VMObject { Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='$vm'" }
 function Save-Screen([string]$Name) {
@@ -193,7 +211,7 @@ try {
     Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 2 -Path $new
     Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 0)
     Start-VM $vm
-    $null = Wait-Guest 25
+    Wait-Guest 25
     Guest {
         $ErrorActionPreference = 'Stop'
         $data = Get-Disk | Where-Object { $_.Size -eq 10GB }
@@ -207,9 +225,7 @@ try {
         powercfg.exe /change monitor-timeout-ac 0
         reagentc.exe /enable
     }
-    $was = Guest { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime() }
-    Guest { shutdown.exe /r /t 1 }
-    $null = Wait-Guest 15 $was
+    Restart-Guest
     Guest {
         # Nearly full, as on the computer this is for.
         New-Item -ItemType Directory C:\Fill -Force | Out-Null
@@ -239,7 +255,7 @@ try {
     Guest { Get-Process Drive-Toolkit -ErrorAction SilentlyContinue | Stop-Process -Force; Unregister-ScheduledTask -TaskName Window -Confirm:$false }
 
     Say 'Moving Windows'
-    $was = Guest { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime() }
+    Set-GuestMark
     $text = Guest {
         $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
         $env:DRIVE_TOOLKIT_KEEP = '1'
@@ -252,7 +268,7 @@ try {
     if (-not $moved) { throw 'The move failed' }
 
     Say 'First start from the new disk'
-    try { $null = Wait-Guest 15 $was } catch { Save-Screen '2-no-start'; throw }
+    try { Wait-Guest 15 } catch { Save-Screen '2-no-start'; throw }
     Start-Sleep 45
     Save-Screen '2-first-start'
     $now = Read-Guest
@@ -278,7 +294,7 @@ try {
     $one = Get-DiskHash $old
     Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 2)
     Start-VM $vm
-    $null = Wait-Guest
+    Wait-Guest
     Start-Sleep 180
     Stop-Guest
     $two = Get-DiskHash $old
@@ -288,7 +304,7 @@ try {
     Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 0)
     Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 2)
     Start-VM $vm
-    $null = Wait-Guest
+    Wait-Guest
     Invoke-FirstStart 'read'
     $seen = Guest {
         $part = Get-Disk | Where-Object Size -eq 36GB | Get-Partition | Where-Object { $_.Size -gt 30GB }
@@ -301,9 +317,7 @@ try {
     Invoke-FirstStart 'offline'
     Invoke-FirstStart 'here'
     for ($i = 1; $i -le 2; $i++) {
-        $was = Guest { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime() }
-        Guest { shutdown.exe /r /t 1 }
-        $null = Wait-Guest 15 $was
+        Restart-Guest
         $now = Read-Guest
         Check "Restart $i starts from the new disk" (@($now.Disks | Where-Object { $_ -match ' 120 GB boot=True' }).Count -eq 1) $now.Disks
     }
@@ -313,7 +327,7 @@ try {
     Stop-Guest
     Remove-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0
     Start-VM $vm
-    $null = Wait-Guest
+    Wait-Guest
     $now = Read-Guest
     Check 'It starts without the old disk' (@($now.Disks | Where-Object { $_ -match ' 120 GB boot=True' }).Count -eq 1 -and $now.PageFile -like 'E:*' -and $now.Recovery -match 'harddisk') $now
 
@@ -324,7 +338,7 @@ try {
     # A computer that lost its start entries looks for \EFI\Boot\bootx64.efi.
     Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 0)
     Start-VM $vm
-    $null = Wait-Guest
+    Wait-Guest
     $now = Read-Guest
     Check 'It starts from the old disk''s place' (@($now.Disks | Where-Object { $_ -match ' 120 GB boot=True' }).Count -eq 1 -and $now.PageFile -like 'E:*' -and $now.Recovery -match 'harddisk') $now
     Save-Screen '4-swapped'
@@ -338,7 +352,7 @@ try {
     Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0 -Path $old
     Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 0)
     Start-VM $vm
-    $null = Wait-Guest
+    Wait-Guest
     $now = Read-Guest
     Check 'The old Windows still starts from its disk' (@($now.Disks | Where-Object { $_ -match ' 36 GB boot=True' }).Count -eq 1 -and $now.Recovery -match 'harddisk') $now
     Check 'Its files are the same' (-not (Compare-Object $files @(Get-GuestHashes)))
