@@ -17,6 +17,7 @@ import (
 
 // Only the explicitly requested last pass repairs security. Never propagate
 // permissions down a live tree: set one already-open, non-following handle.
+var vsGetObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("GetKernelObjectSecurity")
 var vsSetObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("SetKernelObjectSecurity")
 
 const vsSecurityMask = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION | windows.SACL_SECURITY_INFORMATION
@@ -113,12 +114,29 @@ type vsHandleFixer struct {
 }
 
 func vsReadHandleSD(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, vsSD, error) {
-	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, vsSecurityMask)
+	sd, err := vsStoredSecurity(h)
 	if err != nil {
 		return nil, vsSD{}, err
 	}
 	m, err := vsSDFromWindows(sd)
 	return sd, m, err
+}
+
+// vsStoredSecurity reads the descriptor as the volume stores it.
+// GetSecurityInfo returns another view of it: it works out again which
+// entries are inherited.
+func vsStoredSecurity(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, error) {
+	size := uint32(1024)
+	for try := 0; ; try++ {
+		buffer := make([]uint64, (size+7)/8) // a descriptor must be aligned
+		ok, _, err := vsGetObjectSecurity.Call(uintptr(h), uintptr(vsSecurityMask), uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)*8), uintptr(unsafe.Pointer(&size)))
+		if ok != 0 {
+			return (*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&buffer[0])), nil
+		}
+		if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) || size > 1<<20 || try == 4 {
+			return nil, err
+		}
+	}
 }
 
 func (f *vsHandleFixer) ReadSource() (vsSD, error) {
