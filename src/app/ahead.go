@@ -650,7 +650,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		out.Steps = append(out.Steps, s)
 	}
 	flag := func(f ahFlag) {
-		if in.Remote && f.Action != "" && f.Action != "swapcheck" && f.Action != "journalon" {
+		if in.Remote && f.Action != "" && f.Action != "swapcheck" && f.Action != "journalon" && f.Action != "journalgrow" {
 			// The fix runs where the drive plan is.
 			f.Text += " Do it on the target server, which holds the drive copies."
 			f.Action, f.Label = "", ""
@@ -708,6 +708,13 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 				continue
 			}
 			journal := vsFinalJournalLikely(p) && mode != vsVerifyDowntime
+			if text := vsJournalShortText(p); text != "" && journal {
+				f := ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "info", Text: text}
+				if journalWant(p.JournalShort) > 0 {
+					f.Action, f.Label = "journalgrow", "Make the change journal of "+L+" larger"
+				}
+				flag(f)
+			}
 			c, v := fp.TotalSec, int64(0)
 			if journal {
 				// Measured, a drive may need less than the usual time.

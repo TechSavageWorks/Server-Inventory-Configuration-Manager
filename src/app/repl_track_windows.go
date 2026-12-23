@@ -41,6 +41,14 @@ type replMark struct {
 	First  int64 // the oldest record still there
 	Lowest int64
 	Next   int64
+	Size   int64 // the most it may hold
+}
+
+// reaches says whether every record from a position on is still there. Lowest
+// is only where this journal began; what was cut off since shows in First. A
+// read from position 0 would start at First without an error (rule 425).
+func (m replMark) reaches(from int64) bool {
+	return from >= m.Lowest && from >= m.First
 }
 
 func replOpenVolume(path string) (windows.Handle, error) {
@@ -57,7 +65,7 @@ func replQueryJournal(volume windows.Handle) (replMark, error) {
 	if err := windows.DeviceIoControl(volume, replFsctlQueryUsnJournal, nil, 0, &out[0], uint32(len(out)), &returned, nil); err != nil {
 		return replMark{}, err
 	}
-	return replMark{ID: binary.LittleEndian.Uint64(out), First: int64(binary.LittleEndian.Uint64(out[8:])), Next: int64(binary.LittleEndian.Uint64(out[16:])), Lowest: int64(binary.LittleEndian.Uint64(out[24:]))}, nil
+	return replMark{ID: binary.LittleEndian.Uint64(out), First: int64(binary.LittleEndian.Uint64(out[8:])), Next: int64(binary.LittleEndian.Uint64(out[16:])), Lowest: int64(binary.LittleEndian.Uint64(out[24:])), Size: int64(binary.LittleEndian.Uint64(out[40:]))}, nil
 }
 
 // replJournalMarks reads the journal position of every simple NTFS volume
@@ -553,8 +561,11 @@ func replTrackedRuns(ctx context.Context, shadowRoot string, shadow windows.Hand
 	if err != nil {
 		return nil, 0, err
 	}
-	if now.ID != previous.JournalID || previous.Mark < now.Lowest {
-		return nil, 0, errors.New("the change journal was reset or has wrapped since the last round")
+	if now.ID != previous.JournalID {
+		return nil, 0, errors.New("the change journal was reset since the last round")
+	}
+	if !now.reaches(previous.Mark) {
+		return nil, 0, errReplJournalShort
 	}
 	before := open.list()
 	files, folders, err := replReadJournal(ctx, live, now.ID, previous.Mark, now.Next, replTrackMaxFiles, open, mark)
@@ -761,7 +772,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				previous, known = pass.Volumes[key]
 				trackKey = replPassKey(key)
 			}
-			reason := ""
+			reason, short, untilStart := "", false, false
 			switch {
 			case store == nil:
 				reason = "no tracking folder"
@@ -849,7 +860,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					runs, files, err := replTrackedRuns(ctx, device+`\`, 0, live, previous, prevBitmap, bitmap, clusters, scan.Metadata, open, mark.Next)
 					windows.CloseHandle(live)
 					if err != nil {
-						reason = err.Error()
+						reason, short = err.Error(), errors.Is(err, errReplJournalShort)
 					} else {
 						volume.track.Open, volume.track.OpenKnown = open.list(), true
 						runs = append(runs, scan.Moved...)
@@ -925,8 +936,12 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 						log(fmt.Sprintf("%s: the next round reads all of it too: %v.", volume.label, openErr))
 						if errors.Is(openErr, errReplOpenUnknown) {
 							opened.Notes = append(opened.Notes, replOpenUnknownNote(volume.label))
+							untilStart = true
 						}
 					}
+				}
+				if short || untilStart {
+					opened.Short = append(opened.Short, replShortJournalOf(info.Mounts, volume.label, mark.Size, mark.Next-mark.First, untilStart))
 				}
 				if resume && resumeWhy == "" {
 					resumeWhy = reason

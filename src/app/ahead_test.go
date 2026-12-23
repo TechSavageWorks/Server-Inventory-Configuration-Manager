@@ -339,6 +339,20 @@ func TestExpectedDowntimeFlagsWhatWouldMakeItLong(t *testing.T) {
 		}
 	}
 	plan.Pairs[1].NoJournal = ""
+	// One that is too short has its button too, and does not lengthen the
+	// estimate while the last pass left a checkpoint (rule 425).
+	was := plan.Pairs[1].FinalFrom
+	plan.Pairs[1].FinalFrom, plan.Pairs[1].JournalShort = vsCursor{ID: "00000001-0000000000000002", Next: 5}, 64<<20
+	found := false
+	for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now, Remote: true}).Flags {
+		if f.ID == "journal-E" {
+			found = f.Action == "journalgrow" && f.Severity == "info" && f.AddsSec == 0 && f.Label == "Make the change journal of E: larger" && strings.Contains(f.Text, "change journal, 64 MB)")
+		}
+	}
+	if !found {
+		t.Fatal("no button for a journal that is too short")
+	}
+	plan.Pairs[1].FinalFrom, plan.Pairs[1].JournalShort = was, 0
 	if f := flags["perms-C"]; f.Action != "secsweep" || f.AddsSec <= 0 || !strings.Contains(f.Text, "no comparison") {
 		t.Fatalf("perms C: %+v", f)
 	}

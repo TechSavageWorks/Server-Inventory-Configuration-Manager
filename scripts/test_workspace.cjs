@@ -7537,7 +7537,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
   assert.deepEqual([calls[2].action,calls[2].drive],['journalon','E']);calls.splice(2,1);
   await f.page.waitForFunction(()=>/journal of E: is on/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:5000});
-  Object.assign(jf,was);
+  // Rule 425: one that is too short has a button that makes it larger.
+  Object.assign(jf,{severity:'info',addsSec:0,text:'So much changes on E: that the list of changes Windows keeps for it did not reach back to the last pass.',action:'journalgrow',label:'Make the change journal of E: larger'});
+  await f.page.waitForSelector(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalgrow"]',{timeout:15000});
+  await f.page.locator(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalgrow"]').click();
+  for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
+  assert.deepEqual([calls[2].action,calls[2].drive],['journalgrow','E']);calls.splice(2,1);
+  await f.page.waitForFunction(()=>/journal of E: is larger now/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:5000});
+  // A drive of the job's disks says it in the job's details; without a size
+  // to ask for there is no button.
+  const jst=f.repl.agents[0].live.jobs[0].status;
+  jst.shortJournals=[{drive:'C',size:33554432,want:134217728,text:'The list of changes that Windows keeps for C: is too short.'},{drive:'F',size:134217728,text:'The list for F: starts after the last start of Windows.'}];f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpDetailsJournal [data-rp-journal]').length===2,null,{timeout:15000});
+  assert.equal(await f.page.locator('#rpDetailsJournal').evaluate(e=>e.classList.contains('hidden')),false);
+  assert.deepEqual(await f.page.locator('#rpDetailsJournal [data-rdy-act]').evaluateAll(l=>l.map(b=>[b.textContent,b.getAttribute('data-rdy-drive')])),[['Make the change journal of C: larger','C']]);
+  if(process.env.SIMM_JOURNAL_PREVIEW){await f.page.locator('#rpDetailsJournal').scrollIntoViewIfNeeded();await f.page.screenshot({path:out+'/journal.png'});}
+  delete jst.shortJournals;f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsJournal').classList.contains('hidden'),null,{timeout:15000});
+  Object.assign(jf,{severity:'long'},was);
   // Record the DC's iDRAC: needs an address, then sends it.
   await f.page.locator(dt+' [data-ah-flag="dc-shutdown"] [data-ah-bmc]').click();
   assert.equal(calls.length,2,'no address, nothing sent');

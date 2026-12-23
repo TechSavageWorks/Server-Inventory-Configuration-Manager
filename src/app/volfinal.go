@@ -142,6 +142,15 @@ func vsJournalFix(p vsPair) (action, label string) {
 	return "journalon", "Turn on the change journal of " + strings.ToUpper(p.Letter) + ":"
 }
 
+// vsJournalShortText says what a change journal that is too short means for a
+// cutover, "" when it is not (rule 425).
+func vsJournalShortText(p vsPair) string {
+	if p.JournalShort == 0 {
+		return ""
+	}
+	return fmt.Sprintf("So much changes on %s: that the list of changes Windows keeps for it on the old server (its change journal, %s) did not reach back to the last pass, so that pass compared every file. If that happens again before the cutover, the final copy compares every file while the services are stopped.", strings.ToUpper(p.Letter), journalSizeText(p.JournalShort))
+}
+
 // vsNoJournalText says what an unreadable change journal means for a cutover.
 func vsNoJournalText(p vsPair) string {
 	if vsJournalIsOff(p) {

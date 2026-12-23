@@ -10262,6 +10262,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
                 <div class="rp-tiles" id="rpHeroTiles"></div>
                 <p class="vm-note hidden" id="rpRecoverySummary"></p>
                 <div class="rp-hero-next hidden" id="rpDetailsAdvice" role="status"></div>
+                <div class="hidden" id="rpDetailsJournal"></div>
                 <p class="vm-note hidden" id="rpButtonsReason"></p>
               </div>
               <div class="iv-card hidden" id="rpTransferCard">
@@ -28628,6 +28629,18 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     d._ivText=rpJobOverviewText(facts,j);
   }
+  // Rule 425: drives read whole because their change journal is too short,
+  // each with its one button. Built again only when something changed, so a
+  // press is never lost to a refresh.
+  function rpRenderShortJournals(st){
+    var box=byId('rpDetailsJournal'),list=st.state==='cut-over'||st.state==='cutting-over'?[]:vmArr(st.shortJournals),sig=(rpDetail?rpDetail.agent+'/'+rpDetail.id:'')+JSON.stringify(list);
+    box.classList.toggle('hidden',!list.length);if(box._sig===sig){return;}box._sig=sig;box.textContent='';
+    list.forEach(function(s){
+      var row=el('div','vm-note',s.text+' ');row.setAttribute('data-rp-journal',s.drive||'');
+      if(s.want&&s.drive){var b=el('button','secondary-button','Make the change journal of '+s.drive+': larger');b.type='button';b.setAttribute('data-rdy-act','journalgrow');b.setAttribute('data-rdy-drive',s.drive);row.appendChild(b);}
+      box.appendChild(row);
+    });
+  }
   function renderRpDetails(){
     var j=rpJob(rpDetail.agent,rpDetail.id),a=rpAgent(rpDetail.agent);
     if(!j||!a){byId('rpDetails').classList.add('hidden');rpDetail=null;return;}
@@ -28642,6 +28655,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(msgEl){msgEl.textContent=msgText;msgEl.classList.toggle('hidden',!msgText);}
     var jr=rpJobRole(a,j),jrBox=byId('rpDetailsRole');jrBox.setAttribute('data-role-kind',jr.kind);byId('rpDetailsRoleText').textContent=jr.text;jrBox.classList.toggle('hidden',!jr.text);
     var adv=byId('rpDetailsAdvice'),advice=rpJobAdvice(a,j);adv.textContent=advice?'Next: '+advice:'';adv.classList.toggle('hidden',!advice);adv.setAttribute('data-rp-advice',spec.id);
+    rpRenderShortJournals(st);
     var agentErr=(a.live&&a.live.error)||'';
     var items=driveItemsForJob(rpDetail.agent,rpDetail.id,j,agentErr);
     var errBox=byId('rpDetailsError'),errNow=fs?(fs.firstError||''):(st.lastError&&!rpErrorEarlier(j)?st.lastError:'');
@@ -29897,7 +29911,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
   var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
   var rdyEx=null;
-  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',journalon:'Turn on the change journal',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
+  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',journalon:'Turn on the change journal',journalgrow:'Make the change journal larger',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
   // Rule 407: nothing failed, the servers' answers are only too old or not
   // here yet, as right after the application started.
@@ -30023,11 +30037,21 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   document.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b||!rpDetail){return;}
     var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;
+    if(act==='journalgrow'){rdyJournalGrow(b,agent,id,b.getAttribute('data-rdy-drive'));return;}
     if(act==='journalon'){rdyJournalOn(b,agent,id,b.getAttribute('data-rdy-drive'));return;}
     b.disabled=true;
     vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcpartnerstart:'Starting SYSVOL replication on the other domain controllers, then reading the roles again.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
     rdyPost({agent:agent,id:id,action:act},function(err){b.disabled=false;if(err){vmSetStatus('rpDetailsStatus',err,true);}});
   });
+  // Rule 425: its size is changed by this press only.
+  function rdyJournalGrow(b,agent,id,drive){
+    var d=drive+':';
+    cfmAsk({title:'Make the change journal of '+d+' larger?',text:['Windows on the old server then keeps a longer list of which files change on '+d+'. The list may use four times the space it uses now, at least 128 MB and at most 1 GB of '+d+'.','Nothing restarts, no file changes and nothing already copied is lost.'],button:'Make it larger'},function(){
+      var say=function(text,bad){vmSetStatus('rpDetailsStatus',text,bad);if(byId('rpCutForm').open){vmSetStatus('rpCutStatus',text,bad);}};
+      b.disabled=true;say('Making the change journal of '+d+' larger.',false);
+      rdyPost({agent:agent,id:id,action:'journalgrow',drive:drive},function(err){b.disabled=!err;say(err||'The change journal of '+d+' is larger now. The next copy shows whether it is large enough.',!!err);});
+    });
+  }
   // Rule 402: a drive's change journal is turned on by this press only.
   function rdyJournalOn(b,agent,id,drive){
     var d=drive+':';

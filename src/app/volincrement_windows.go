@@ -354,6 +354,14 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 	if p.NoJournal != "" {
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoJournal = "" })
 	}
+	if short := reply.Short && req.Since.ID != ""; short || p.JournalShort != 0 && reply.Incremental && req.Since.ID != "" {
+		size := int64(0)
+		if short {
+			size = reply.Size
+			a.vsLog("Data drives: %s: so much changed since the last pass that the change journal (%s) no longer holds all of it, comparing all files.", p.Letter, journalSizeText(size))
+		}
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.JournalShort = size })
+	}
 	mark := reply.Cursor
 	mark.Checked, mark.Scope = now, scope
 	if !reply.Incremental || req.Since.ID == "" || req.Since.ID != mark.ID || mark.Next < req.Since.Next {

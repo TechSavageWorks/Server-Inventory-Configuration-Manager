@@ -439,6 +439,9 @@ type replJobStatus struct {
 	// not started on a copy whose latest attempt failed.
 	CutoverSetAt time.Time `json:"cutoverSetAt,omitempty"`
 	Notes        []string  `json:"notes,omitempty"`
+	// ShortJournals are the drives the last round read whole because their
+	// change journal is too short (rule 425).
+	ShortJournals []replShortJournal `json:"shortJournals,omitempty"`
 	// LastProgress is when the running round last read or sent a chunk,
 	// and Phase what it was doing (copying, finishing); the console warns
 	// when it stops moving.
@@ -502,6 +505,7 @@ type replOpenedDisks struct {
 	Sources  map[string]vmCopySource
 	Snapshot time.Time
 	Notes    []string
+	Short    []replShortJournal
 	// Ranges optionally limits a disk's round to changed areas, and Used
 	// to the areas in use (both nil: read everything).
 	Ranges map[string][]vmCopyRange
@@ -2677,6 +2681,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		// Unsaved, a restart only makes the next round compare everything.
 		a.saveLocked()
 		job.status.Notes = append(append([]string{}, opened.Notes...), leftOut...)
+		job.status.ShortJournals = opened.Short
 		// The job row's progress bar starts each round at zero; the last
 		// round's numbers would show it already done.
 		for index := range job.status.Disks {

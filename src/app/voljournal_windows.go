@@ -29,6 +29,9 @@ type vsJournalRequest struct {
 	// TurnOn turns the drive's change journal on first (rule 402). Only a
 	// person's press sets it; older agents ignore it.
 	TurnOn bool `json:",omitempty"`
+	// Grow raises the journal's size limit to this many bytes first (rule
+	// 425), also only for a person's press; older agents ignore it.
+	Grow int64 `json:",omitempty"`
 }
 
 func init() {
@@ -41,6 +44,12 @@ func init() {
 		if req.TurnOn {
 			if err := vsTurnOnJournal(req.Drive); err != nil {
 				vmReceiverError(w, 409, "the change journal was not turned on: "+err.Error())
+				return
+			}
+		}
+		if req.Grow > 0 {
+			if err := vsGrowJournal(req.Drive, req.Grow); err != nil {
+				vmReceiverError(w, 409, "the change journal was not made larger: "+err.Error())
 				return
 			}
 		}
@@ -81,6 +90,65 @@ func vsTurnOnJournal(drive string) error {
 	}
 	_, err = replQueryJournal(volume)
 	return err
+}
+
+// vsGrowJournal raises the size limit of a drive's change journal. The journal
+// stays the same one with all its records, so nothing is compared again; one
+// that is large enough stays as it is.
+func vsGrowJournal(drive string, want int64) error {
+	root := strings.ToUpper(drive) + ":"
+	volume, err := replOpenVolume(`\\.\` + root)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(volume)
+	before, err := replQueryJournal(volume)
+	if errors.Is(err, replErrorJournalNotActive) {
+		return errors.New(vsJournalOff)
+	}
+	if err != nil {
+		return err
+	}
+	if want > journalGrowMost {
+		want = journalGrowMost
+	}
+	if before.Size >= want {
+		return nil
+	}
+	used, total, ok := vsSpace(root + `\`)
+	if !ok {
+		return fmt.Errorf("the free space of %s could not be read", root)
+	}
+	if need := want - before.Size + 1<<30; total-used < need {
+		return fmt.Errorf("%s has %s free and needs %s", root, vmFormatBytes(total-used), vmFormatBytes(need))
+	}
+	in := make([]byte, 16)
+	binary.LittleEndian.PutUint64(in, uint64(want))
+	binary.LittleEndian.PutUint64(in[8:], uint64(want/8))
+	var returned uint32
+	if err = windows.DeviceIoControl(volume, replFsctlCreateUsnJournal, &in[0], 16, nil, 0, &returned, nil); err != nil {
+		return err
+	}
+	after, err := replQueryJournal(volume)
+	if err != nil {
+		return err
+	}
+	if after.ID != before.ID || after.Size <= before.Size {
+		return errors.New("Windows kept its size")
+	}
+	return nil
+}
+
+// growJournal asks the old server's agent for that and returns the new size.
+func (c *replAgentClient) growJournal(ctx context.Context, drive string, want int64) (int64, error) {
+	reply, err := c.fileJournal(ctx, vsJournalRequest{Drive: drive, Grow: want})
+	if err != nil {
+		return 0, err
+	}
+	if reply.Size == 0 {
+		return 0, errors.New("the old server's agent is an older version that cannot do this; update it first")
+	}
+	return reply.Size, nil
 }
 
 // turnOnJournal asks the old server's agent for that (rule 402).
@@ -133,8 +201,13 @@ func vsReadChanges(ctx context.Context, req vsJournalRequest) (vsJournalReply, e
 		return out, err
 	}
 	out.Cursor = vsCursor{ID: fmt.Sprintf("%08x-%016x", info.VolumeSerialNumber, mark.ID), Next: mark.Next}
+	out.Size = mark.Size
 	from := req.Since.Next
-	if req.Since.ID != out.Cursor.ID || from < 0 || from < mark.Lowest || from > mark.Next {
+	if req.Since.ID != out.Cursor.ID || from < 0 || from > mark.Next {
+		return out, nil
+	}
+	if !mark.reaches(from) {
+		out.Short = true
 		return out, nil
 	}
 	parents := map[uint64]string{}

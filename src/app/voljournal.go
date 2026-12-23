@@ -27,6 +27,10 @@ type vsJournalReply struct {
 	// read, so the pending bytes can be added up; older agents never set it.
 	Sizes map[string]int64 `json:",omitempty"`
 	Sized bool             `json:",omitempty"`
+	// Size is the journal's own limit; Short says that it no longer holds
+	// everything since Since (rule 425). Older agents never set them.
+	Size  int64 `json:"size,omitempty"`
+	Short bool  `json:"short,omitempty"`
 	// Final answers a final-copy request (rule 294): every change since the
 	// checkpoint, with no small limit, folders gone since named from the
 	// journal and every name of a hard-linked file. Older agents never set
