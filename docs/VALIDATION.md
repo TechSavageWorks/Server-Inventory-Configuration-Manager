@@ -1,3 +1,15 @@
+## 3.6.51 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.51](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.51) | [9506237afeeb](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9506237afeeb01e1a95aba7d956fd646aab8fd9b) | [51220142551](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51220142551) (success) | `9cffb07ad2694c0ad7f4c78fbb3d789051a1a6e3ecb1527b8eeff0e40d615361` |
+
+Published 2026-12-23 at 01:57 UTC after the batch checks. Only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 52,895,528-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.51.
+
+- **In-app update.** [3.6.44 to 3.6.51](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51224396135) and [3.6.50 to 3.6.51](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51224400892) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51223651177) passed and refreshed the demo and tour.
+- **Lab** (signed preview [51204829804](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51204829804), same code with version 3.6.51): console, target and agent update; scheduled cutover from a paused job; Finish the rollback…; cutover after a rollback; hard-off rollback with the app open; bulk cutover from All jobs on a paused job after a hard-off rollback, 1,473 of 1,473 files matching. UAC prompts and physical desktop use were not exercised.
+
 ## 3.6.50 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
