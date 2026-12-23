@@ -2258,7 +2258,7 @@ func replAheadLead(st replJobStatus) time.Duration {
 	for _, d := range st.Disks {
 		size += d.Size
 	}
-	lead := 10*time.Minute + time.Duration(size/(100<<20))*time.Second
+	lead := 10*time.Minute + time.Duration(size/(50<<20))*time.Second // the source is read whole too (rule 417)
 	if lead > vmProofFor/2 {
 		lead = vmProofFor / 2
 	}
@@ -2625,7 +2625,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Unlock()
 			}
 		}
-		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, func(line string) {
+		opened, err := a.platform.OpenDisks(replWithRead(roundCtx, final, ahead), spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)
 		})

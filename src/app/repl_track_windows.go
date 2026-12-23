@@ -38,6 +38,7 @@ var (
 // replMark is a volume's change journal position at one moment.
 type replMark struct {
 	ID     uint64
+	First  int64 // the oldest record still there
 	Lowest int64
 	Next   int64
 }
@@ -56,7 +57,7 @@ func replQueryJournal(volume windows.Handle) (replMark, error) {
 	if err := windows.DeviceIoControl(volume, replFsctlQueryUsnJournal, nil, 0, &out[0], uint32(len(out)), &returned, nil); err != nil {
 		return replMark{}, err
 	}
-	return replMark{ID: binary.LittleEndian.Uint64(out), Next: int64(binary.LittleEndian.Uint64(out[16:])), Lowest: int64(binary.LittleEndian.Uint64(out[24:]))}, nil
+	return replMark{ID: binary.LittleEndian.Uint64(out), First: int64(binary.LittleEndian.Uint64(out[8:])), Next: int64(binary.LittleEndian.Uint64(out[16:])), Lowest: int64(binary.LittleEndian.Uint64(out[24:]))}, nil
 }
 
 // replJournalMarks reads the journal position of every simple NTFS volume
@@ -98,15 +99,70 @@ func replJournalMarks(numbers []int) map[string]replMark {
 }
 
 // replReadJournal lists the files changed between two journal positions:
-// each file reference with the reasons seen, and each parent folder.
-func replReadJournal(ctx context.Context, volume windows.Handle, id uint64, from, to int64, limit int) (files map[uint64]uint32, folders map[uint64]bool, err error) {
+// each file reference with the reasons seen, and each parent folder. open
+// follows the records before mark (rule 416).
+func replReadJournal(ctx context.Context, volume windows.Handle, id uint64, from, to int64, limit int, open replOpenFiles, mark int64) (files map[uint64]uint32, folders map[uint64]bool, err error) {
 	files, folders = map[uint64]uint32{}, map[uint64]bool{}
+	err = replWalkJournal(ctx, volume, id, from, to, func(r replUsnRecord) error {
+		files[r.File] |= r.Reasons
+		folders[r.Parent] = true
+		if r.USN < mark {
+			open.note(r.File, r.Parent, r.Reasons)
+		}
+		if len(files)+len(folders) > limit {
+			return fmt.Errorf("more than %d files changed", limit)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return files, folders, nil
+}
+
+// replOpenAt finds every changed file still open at a journal position, from
+// everything the journal still holds.
+func replOpenAt(ctx context.Context, volume windows.Handle, mark replMark, started time.Time) (replOpenFiles, error) {
+	open, oldest := replOpenFiles{}, time.Time{}
+	err := replWalkJournal(ctx, volume, mark.ID, mark.First, mark.Next, func(r replUsnRecord) error {
+		if oldest.IsZero() {
+			oldest = r.At
+			if !replJournalReachesStart(mark.First, oldest, started) {
+				return errReplOpenUnknown
+			}
+		}
+		open.note(r.File, r.Parent, r.Reasons)
+		if len(open) > replTrackMaxFiles {
+			return fmt.Errorf("more than %d files are open", replTrackMaxFiles)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !replJournalReachesStart(mark.First, oldest, started) {
+		return nil, errReplOpenUnknown
+	}
+	return open, nil
+}
+
+// replUsnRecord is what a round needs of one change journal record.
+type replUsnRecord struct {
+	USN          int64
+	File, Parent uint64
+	Reasons      uint32
+	At           time.Time
+}
+
+// replWalkJournal calls each for the records from one journal position up to
+// another.
+func replWalkJournal(ctx context.Context, volume windows.Handle, id uint64, from, to int64, each func(replUsnRecord) error) error {
 	in := make([]byte, 40)
 	out := make([]byte, 256<<10)
 	start := from
 	for start < to {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return err
 		}
 		binary.LittleEndian.PutUint64(in[0:], uint64(start))
 		binary.LittleEndian.PutUint32(in[8:], 0xFFFFFFFF)
@@ -116,7 +172,7 @@ func replReadJournal(ctx context.Context, volume windows.Handle, id uint64, from
 		binary.LittleEndian.PutUint64(in[32:], id)
 		var returned uint32
 		if err := windows.DeviceIoControl(volume, replFsctlReadUsnJournal, &in[0], uint32(len(in)), &out[0], uint32(len(out)), &returned, nil); err != nil {
-			return nil, nil, fmt.Errorf("reading the change journal: %w", err)
+			return fmt.Errorf("reading the change journal: %w", err)
 		}
 		if returned < 8 {
 			break
@@ -126,21 +182,20 @@ func replReadJournal(ctx context.Context, volume windows.Handle, id uint64, from
 		for at := uint32(8); at+60 <= returned; {
 			length := binary.LittleEndian.Uint32(out[at:])
 			if length < 60 || at+length > returned {
-				return nil, nil, errors.New("the change journal returned a malformed record")
+				return errors.New("the change journal returned a malformed record")
 			}
 			record := out[at : at+length]
 			if major := binary.LittleEndian.Uint16(record[4:]); major != 2 {
-				return nil, nil, fmt.Errorf("the change journal uses version %d records", major)
+				return fmt.Errorf("the change journal uses version %d records", major)
 			}
-			if usn := int64(binary.LittleEndian.Uint64(record[24:])); usn >= to {
+			usn := int64(binary.LittleEndian.Uint64(record[24:]))
+			if usn >= to {
 				done = true
 				break
 			}
-			file := binary.LittleEndian.Uint64(record[8:])
-			files[file] |= binary.LittleEndian.Uint32(record[40:])
-			folders[binary.LittleEndian.Uint64(record[16:])] = true
-			if len(files)+len(folders) > limit {
-				return nil, nil, fmt.Errorf("more than %d files changed", limit)
+			written := windows.Filetime{LowDateTime: binary.LittleEndian.Uint32(record[32:]), HighDateTime: binary.LittleEndian.Uint32(record[36:])}
+			if err := each(replUsnRecord{USN: usn, File: binary.LittleEndian.Uint64(record[8:]), Parent: binary.LittleEndian.Uint64(record[16:]), Reasons: binary.LittleEndian.Uint32(record[40:]), At: time.Unix(0, written.Nanoseconds())}); err != nil {
+				return err
 			}
 			at += length
 		}
@@ -149,7 +204,7 @@ func replReadJournal(ctx context.Context, volume windows.Handle, id uint64, from
 		}
 		start = next
 	}
-	return files, folders, nil
+	return nil
 }
 
 func replNTFSGeometry(volume windows.Handle) (clusterSize, clusters int64, err error) {
@@ -432,8 +487,9 @@ var replMetaOptional = []string{`$MFT::$BITMAP`, `$Volume`, `$AttrDef`, `$Boot`,
 
 // replTrackedRuns lists what changed on a shadowed volume since the last
 // round: clusters allocated or freed, metadata files and the files the
-// journal names.
-func replTrackedRuns(ctx context.Context, shadowRoot string, shadow windows.Handle, live windows.Handle, previous replVolumeTrack, prevBitmap, bitmap []byte, clusters int64, metadata []replRun) ([]replRun, int, error) {
+// journal names. open, the files open at the last round's mark, is read too
+// and becomes those open at mark.
+func replTrackedRuns(ctx context.Context, shadowRoot string, shadow windows.Handle, live windows.Handle, previous replVolumeTrack, prevBitmap, bitmap []byte, clusters int64, metadata []replRun, open replOpenFiles, mark int64) ([]replRun, int, error) {
 	runs := replToggled(prevBitmap, bitmap, clusters)
 	// Every system file, from the MFT scan: the paths below miss those
 	// Windows will not open (Access is denied for $Boot and $Bitmap on
@@ -480,9 +536,14 @@ func replTrackedRuns(ctx context.Context, shadowRoot string, shadow windows.Hand
 	if now.ID != previous.JournalID || previous.Mark < now.Lowest {
 		return nil, 0, errors.New("the change journal was reset or has wrapped since the last round")
 	}
-	files, folders, err := replReadJournal(ctx, live, now.ID, previous.Mark, now.Next, replTrackMaxFiles)
+	before := open.list()
+	files, folders, err := replReadJournal(ctx, live, now.ID, previous.Mark, now.Next, replTrackMaxFiles, open, mark)
 	if err != nil {
 		return nil, 0, err
+	}
+	for _, f := range before {
+		files[f[0]] |= replUsnNamedData // whichever stream was written
+		folders[f[1]] = true
 	}
 	hint, err := replOpenAttributes(shadowRoot)
 	if err != nil {
@@ -583,6 +644,7 @@ type replTrackedVolume struct {
 	tracked   []vmCopyRange // disk ranges tracking chose, for a check round
 	check     bool
 	disabled  string
+	device    string // the round's shadow copy
 }
 
 // replPlanTrackedRound shows free clusters of each simple NTFS volume as
@@ -665,7 +727,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				opened.Notes = append(opened.Notes, replTrackOffNote(volume.label))
 			}
 			mark, haveMark := marks[info.Name]
-			volume.mark = mark
+			volume.mark, volume.device = mark, device
 			if !haveMark {
 				passable = false
 			}
@@ -687,10 +749,14 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				reason = "first round"
 			case resume && (pass.Layout[key].Start != info.Start || pass.Layout[key].Length != info.Length):
 				reason = "a partition moved or changed size"
+			case resume && replFinalWhole(ctx, state.Volumes[key], now):
+				reason = replFinalWholeText
 			case volume.disabled != "" && resume:
 				reason = "tracking was turned off: " + volume.disabled
 			case previous.JournalID != mark.ID || previous.ClusterSize != clusterSize || previous.Clusters != clusters:
 				reason = "the volume changed size or its journal was recreated"
+			case !previous.OpenKnown:
+				reason = "which files programs held open is not known from the last round"
 			}
 			// Where every file lies, to catch data that moved without
 			// changing (the journal and bitmap miss such moves).
@@ -744,11 +810,13 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				} else if live, err := replOpenVolume(strings.TrimSuffix(info.Name, `\`)); err != nil {
 					reason = err.Error()
 				} else {
-					runs, files, err := replTrackedRuns(ctx, device+`\`, 0, live, previous, prevBitmap, bitmap, clusters, scan.Metadata)
+					open := replOpenFrom(previous.Open)
+					runs, files, err := replTrackedRuns(ctx, device+`\`, 0, live, previous, prevBitmap, bitmap, clusters, scan.Metadata, open, mark.Next)
 					windows.CloseHandle(live)
 					if err != nil {
 						reason = err.Error()
 					} else {
+						volume.track.Open, volume.track.OpenKnown = open.list(), true
 						runs = append(runs, scan.Moved...)
 						if !resume && volume.hashes != nil {
 							// Lighter rounds (rule 267): only what changed in
@@ -766,7 +834,10 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 							}
 						}
 						tracked = append(replVolumeToDisk(info.Start, clusterSize, runs), vmCopyRange{Start: info.Start + info.Length - replTrackTail, Length: replTrackTail})
-						volume.track.LastCheck = state.Volumes[key].LastCheck
+						volume.track.LastCheck, volume.track.Whole = state.Volumes[key].LastCheck, state.Volumes[key].Whole
+						if whole := volume.track.Whole; whole > 0 {
+							opened.Notes = append(opened.Notes, fmt.Sprintf("%s was last compared whole %s before this round.", volume.label, replAge(now.Sub(time.Unix(whole, 0)))))
+						}
 						if resume {
 							// A partial pass cannot discharge a periodic full check.
 							// Keep LastCheck until the next full comparison.
@@ -779,10 +850,10 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 							volume.check, volume.tracked = true, tracked
 							full = true
 							log(fmt.Sprintf("%s: reading all %s in use (tracking was turned off: %s). This round checks whether it can be used again.", volume.label, vmFormatBytes(inUse), volume.disabled))
-						} else if now.Sub(volume.track.LastCheck) >= replTrackCheckEvery {
+						} else if why := replWholeNow(ctx, previous, now); why != "" {
 							volume.check, volume.tracked = true, tracked
 							full = true
-							log(fmt.Sprintf("%s: reading all %s in use to check change tracking.", volume.label, vmFormatBytes(inUse)))
+							log(fmt.Sprintf("%s: reading all %s in use %s.", volume.label, vmFormatBytes(inUse), why))
 						} else {
 							changed = append(changed, tracked...)
 							log(fmt.Sprintf("%s: %d changed files, %s to read of %s in use.", volume.label, files, vmFormatBytes(replRangeBytes(tracked)), vmFormatBytes(inUse)))
@@ -798,6 +869,25 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					reason = "tracking was turned off: " + volume.disabled
 				}
 				volume.check, full = true, true // a full pass: a fresh starting point
+				if store != nil && haveMark {
+					open, openErr := replOpenFiles(nil), error(nil)
+					if live, err := replOpenVolume(strings.TrimSuffix(info.Name, `\`)); err != nil {
+						openErr = err
+					} else {
+						open, openErr = replOpenAt(ctx, live, mark, permOSStartedAt())
+						windows.CloseHandle(live)
+					}
+					volume.track.Open, volume.track.OpenKnown = open.list(), openErr == nil
+					if openErr != nil {
+						if ctx.Err() != nil {
+							return ctx.Err()
+						}
+						log(fmt.Sprintf("%s: the next round reads all of it too: %v.", volume.label, openErr))
+						if errors.Is(openErr, errReplOpenUnknown) {
+							opened.Notes = append(opened.Notes, replOpenUnknownNote(volume.label))
+						}
+					}
+				}
 				if resume && resumeWhy == "" {
 					resumeWhy = reason
 				}
@@ -860,7 +950,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			track := volume.track
 			track.Disabled = volume.disabled
 			if volume.check {
-				track.LastCheck = now
+				track.LastCheck, track.Whole = now, time.Now().Unix()
 			}
 			if volume.check && volume.tracked != nil {
 				result := results[strconv.Itoa(volume.disk)]
@@ -880,6 +970,12 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 						}
 					}
 					missed := replMissedChunks(volume.tracked, inVolume, result.State.ChunkSize)
+					if len(missed) > 0 {
+						track.Whole = 0
+						for _, line := range replMissLines(volume.label, missed, result.State.ChunkSize, volume.start, track.ClusterSize, replClusterOwners(volume.device)) {
+							log(line)
+						}
+					}
 					track.Disabled, track.LastCheck = replJudgeTracking(volume.label, volume.disabled, &track.replTrackRetry, len(inVolume), missed, result.State.ChunkSize, now, log)
 				}
 			}
@@ -935,7 +1031,7 @@ func replNewPass(store *replTrackStore, disk string, now time.Time, volumes []*r
 		if v.bitmap == nil || v.locations == nil || !replPassVolumeKey.MatchString(v.key) {
 			return nil
 		}
-		record.Volumes[v.key] = replVolumeTrack{JournalID: v.mark.ID, Mark: v.mark.Next, ClusterSize: v.track.ClusterSize, Clusters: v.track.Clusters}
+		record.Volumes[v.key] = replVolumeTrack{JournalID: v.mark.ID, Mark: v.mark.Next, ClusterSize: v.track.ClusterSize, Clusters: v.track.Clusters, Open: v.track.Open, OpenKnown: v.track.OpenKnown}
 		record.Layout[v.key] = replPassVolume{Start: v.start, Length: v.length}
 	}
 	return &replPassWriter{pass: record, store: store, log: log, prepare: func() error {
@@ -1017,4 +1113,54 @@ func vmSkipFreeSpace(ctx context.Context, set *vmAgentDiskSet, numbers []int, lo
 		used[number] = replMergeRanges(append(inUse, replOutside(source.Size(), handled)...))
 	}
 	return used
+}
+
+// replClusterOwners answers which files have clusters in a range of a shadow
+// copy's volume, for the log of a missed chunk. It reads the MFT once.
+func replClusterOwners(device string) func(from, to int64) []string {
+	type part struct {
+		from, to, record int64
+	}
+	parts, names := []part{}, map[int64]string{}
+	read := false
+	return func(from, to int64) []string {
+		if !read {
+			read = true
+			reader, err := newReplMFTReader(device)
+			if err != nil {
+				return []string{"unknown (" + err.Error() + ")"}
+			}
+			defer reader.Close()
+			reader.Scan(context.Background(), func(index int64, record []byte) error {
+				runs, _, err := replMFTOwnRuns(record)
+				if err != nil {
+					return nil
+				}
+				found, base, err := replMFTNames(record)
+				if err != nil {
+					return nil
+				}
+				if base == 0 {
+					base = index
+				}
+				for _, name := range found {
+					if len(name.Name) > len(names[base]) {
+						names[base] = name.Name
+					}
+				}
+				for _, run := range runs {
+					parts = append(parts, part{run.Start, run.Start + run.Count, base})
+				}
+				return nil
+			})
+		}
+		out, seen := []string{}, map[int64]bool{}
+		for _, p := range parts {
+			if p.from < to && p.to > from && !seen[p.record] {
+				seen[p.record] = true
+				out = append(out, fmt.Sprintf("%s (record %d)", names[p.record], p.record))
+			}
+		}
+		return out
+	}
 }

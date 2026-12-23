@@ -517,7 +517,7 @@ func TestTheExpectedDowntimeEndsWhenTheServicesAreBack(t *testing.T) {
 	for _, s := range d.Steps {
 		got[s.ID] = s
 	}
-	if got["stop"].Seconds != 6 || got["lastround"].Seconds != 78 || !strings.Contains(got["lastround"].Basis, "tracking is off") {
+	if got["stop"].Seconds != 6 || got["lastround"].Seconds != 78 || !strings.Contains(got["lastround"].Basis, "tracking cannot be used") {
 		t.Fatalf("%+v", d.Steps)
 	}
 	if got["restart"].Seconds != ceDefaultBootSec || got["restart"].Source != "default" || got["services"].Seconds != ceAppStartHeavySec {
