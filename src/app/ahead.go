@@ -679,7 +679,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 	if in.LastRoundSec > 0 {
 		s := ahDowntimeStep{ID: "lastround", Label: "Send the last changes of the disks", Seconds: in.LastRoundSec, Source: "measured", Basis: "As long as this job's last round took."}
 		if in.LastRoundWhole {
-			s.Basis += " It reads a whole disk, because change tracking is off."
+			s.Basis += " It reads a whole disk, because change tracking cannot be used now."
 		}
 		add(s)
 	}
@@ -905,7 +905,7 @@ func ahRoundTimes(status replJobStatus) (stop, last int64, whole bool) {
 		last = int64(math.Ceil(r.DurationSeconds))
 	}
 	for _, n := range status.Notes {
-		whole = whole || last > 0 && strings.HasSuffix(n, replTrackOffNote(""))
+		whole = whole || last > 0 && strings.Contains(n, replReadWholeText)
 	}
 	return stop, last, whole
 }

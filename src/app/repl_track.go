@@ -191,6 +191,13 @@ type replVolumeTrack struct {
 	Clusters    int64     `json:"clusters"`
 	LastCheck   time.Time `json:"lastCheck"`
 	Disabled    string    `json:"disabled,omitempty"`
+	// Open are the changed files not closed yet at Mark, each with its
+	// folder; OpenKnown says that the list is complete (rule 416).
+	Open      [][2]uint64 `json:"open,omitempty"`
+	OpenKnown bool        `json:"openKnown,omitempty"`
+	// Whole is when a round that read everything last ended without a miss,
+	// in Unix seconds (rule 417).
+	Whole int64 `json:"whole,omitempty"`
 	replTrackRetry
 }
 
@@ -251,9 +258,12 @@ func replJudgeTracking(label, disabled string, retry *replTrackRetry, changed in
 	return disabled, now
 }
 
+// replReadWholeText is in every note about a volume read whole each round.
+const replReadWholeText = " is read in full every round, "
+
 // replTrackOffNote is what the job says while a volume is read in full.
 func replTrackOffNote(label string) string {
-	return label + " is read in full every round, because a check found changes that change tracking missed. Every round checks it again, and it comes back by itself."
+	return label + replReadWholeText + "because a check found changes that change tracking missed. Every round checks it again, and it comes back by itself."
 }
 
 // replTrackMissed begins every reason that a check gave for turning tracking

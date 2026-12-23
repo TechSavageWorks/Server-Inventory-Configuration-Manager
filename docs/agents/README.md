@@ -595,3 +595,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [413](rules/411-420.md#rule-413) | Tasks keep their place when a job is paused |
 | [414](rules/411-420.md#rule-414) | A cutover finishes a round that was paused in the middle |
 | [415](rules/411-420.md#rule-415) | The expected downtime ends when the services are back |
+| [416](rules/411-420.md#rule-416) | A file that stays open is read every round |
+| [417](rules/411-420.md#rule-417) | Everything is compared shortly before a cutover, or in its last round |

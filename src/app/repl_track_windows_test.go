@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -81,10 +80,10 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	job := "0123456789abcdef"
 	id := strconv.Itoa(number)
 	target := filepath.Join(t.TempDir(), "replica.vhdx")
+	ctx := context.Background()
 	round := func(full bool) (*vmCopyResult, *vmCopyResult, *replOpenedDisks) {
 		t.Helper()
-		prevHashes := replTestSavedHashes(platform.TrackDir, job)
-		opened, err := platform.OpenDisks(context.Background(), job, []string{id}, false, func(s string) { t.Log(s) })
+		opened, err := platform.OpenDisks(ctx, job, []string{id}, false, func(s string) { t.Log(s) })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +105,10 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 			}
 			if check.Progress.Changed != 0 {
 				replTestClusterDiff(t, letter, before, target, check)
-				replTestChangedRecords(t, replTestNewestShadow(t, letter), prevHashes)
+				t.Logf("missed although it was to be read: %v", len(replMissedChunks(opened.Ranges[id], check.ChangedChunks, check.State.ChunkSize)) == 0)
+				for _, line := range replMissLines("missed", check.ChangedChunks, check.State.ChunkSize, replTestPartitionOffset(t, letter), 4096, replClusterOwners(replTestNewestShadow(t, letter))) {
+					t.Log(line)
+				}
 				replTestDiagnoseMiss(t, letter, opened.Sources[id], target, check)
 			}
 		}
@@ -211,56 +213,48 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
 		t.Fatalf("tracking is on again but read %v and missed %d chunks", opened.Ranges[id] == nil, check.Progress.Changed)
 	}
-}
 
-// replTestSavedHashes reads the record hashes the last round left.
-func replTestSavedHashes(root, job string) []uint64 {
-	store, err := newReplTrackStore(root, job)
+	// Rule 416: a file that stays open changes again and again, and the
+	// journal says so once only.
+	held, err := os.OpenFile(filepath.Join(letter, `data\database.mdf`), os.O_RDWR, 0)
 	if err != nil {
-		return nil
+		t.Fatal(err)
 	}
-	for key := range store.Load().Volumes {
-		raw, err := os.ReadFile(store.recordsPath(key))
-		if err != nil {
-			continue
+	defer held.Close()
+	for i := 0; i < 3; i++ {
+		if _, err := held.WriteAt(random(64<<10), int64(20+i*24)<<20); err != nil {
+			t.Fatal(err)
 		}
-		out := make([]uint64, len(raw)/8)
-		for i := range out {
-			out[i] = binary.LittleEndian.Uint64(raw[i*8:])
+		if err := held.Sync(); err != nil {
+			t.Fatal(err)
 		}
-		return out
+		_, check, opened := round(true)
+		if opened.Ranges[id] == nil || check.Progress.Changed != 0 {
+			t.Fatalf("write %d to a file held open: read whole %v, missed %d chunks", i, opened.Ranges[id] == nil, check.Progress.Changed)
+		}
 	}
-	return nil
-}
-
-// replTestChangedRecords logs which files' MFT records changed since then.
-func replTestChangedRecords(t *testing.T, device string, previous []uint64) {
-	t.Helper()
-	reader, err := newReplMFTReader(device)
-	if err != nil {
-		t.Log(err)
-		return
+	held.Close()
+	// Rule 417: ahead of a cutover everything is compared; the last round
+	// then reads what changed, and everything when that is too long ago.
+	ctx = replWithRead(context.Background(), false, true)
+	if _, _, opened := round(false); opened.Ranges[id] != nil {
+		t.Fatal("the round before a cutover did not compare everything")
 	}
-	defer reader.Close()
-	changed, byParent := 0, map[int64]int{}
-	reader.Scan(context.Background(), func(index int64, record []byte) error {
-		if index < int64(len(previous)) && previous[index] == replRecordHash(record) {
-			return nil
-		}
-		names, _, err := replMFTNames(record)
-		if err != nil || len(names) == 0 {
-			return nil
-		}
-		changed++
-		byParent[names[0].Parent]++
-		if changed <= 25 {
-			t.Logf("changed MFT record %d: %s in folder %d", index, names[0].Name, names[0].Parent)
-		}
-		return nil
-	})
-	t.Logf("%d of the MFT records changed (%d known before), by folder %v", changed, len(previous), byParent)
-	raw, err := exec.Command("fsutil", "behavior", "query", "disablelastaccess").CombinedOutput()
-	t.Logf("last access: %s %v", strings.TrimSpace(string(raw)), err)
+	ctx = replWithRead(context.Background(), true, false)
+	if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
+		t.Fatalf("the last round: read whole %v, missed %d chunks", opened.Ranges[id] == nil, check.Progress.Changed)
+	}
+	state = store.Load()
+	for key, track := range state.Volumes {
+		track.Whole -= int64(3 * time.Hour / time.Second)
+		state.Volumes[key] = track
+	}
+	if err := store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, opened := round(false); opened.Ranges[id] != nil {
+		t.Fatal("a last round long after the last whole comparison read only what changed")
+	}
 }
 
 func replTestCopyFile(t *testing.T, from, to string) {
