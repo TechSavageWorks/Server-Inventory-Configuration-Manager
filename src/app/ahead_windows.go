@@ -276,7 +276,7 @@ func (a *application) ahRunKind(plan *vsPlan, d ahDue) (string, error) {
 		var left []string
 		for _, L := range d.Letter {
 			if p, ok := vsPairOf(after, L); ok && !vsFinalJournalLikely(p) {
-				left = append(left, L+":")
+				left = append(left, L+": ("+vsNoCheckpointWhy(p)+")")
 			}
 		}
 		if len(left) > 0 {
@@ -312,35 +312,25 @@ func (a *application) ahInputFor(agent string, view replJobView, in rdyInput) *a
 	} else {
 		out.RehearsalErr = err.Error()
 	}
-	// Measured steps: this computer's last live cutover of the job, else
-	// the migration history (rule 290's limits).
-	if v := a.livecut.View(); v != nil && v.Job == view.Spec.ID && v.Agent == agent {
-		if v.FinalVerify != "" {
-			out.Verify = v.FinalVerify
-		}
-		for _, s := range v.Steps {
-			if s.State != "done" || s.DurationSeconds <= 0 {
-				continue
-			}
-			sec := int64(s.DurationSeconds + 0.5)
-			switch s.ID {
-			case "shutdown":
-				if sec <= ceMeasuredPhaseLimit[mhPhaseTurnOffSource] {
-					out.ShutdownSec = sec
-				}
-			case "prepare":
-				if sec <= ceMeasuredPhaseLimit[mhPhaseFinalCopyDest] {
-					out.PrepareSec = sec
-				}
-			case "restart":
-				if sec <= ceMeasuredPhaseLimit[mhPhaseRebootDest] {
-					out.RestartSec = sec
-				}
-			}
+	// Measured steps: the job's last live cutover on the computer that ran it,
+	// a paired target or this one, else the migration history (rule 290's
+	// limits).
+	last := a.livecut.View()
+	if !rdyZero(in.TargetChecked) {
+		if row, ok := a.recoveryTarget(view); ok && row.Live.Info != nil && row.Live.Info.LiveCut != nil {
+			last = row.Live.Info.LiveCut
 		}
 	}
+	ahMeasured(out, last, agent, view.Spec.ID)
+	var past mhMigration
+	if m, ok := mhStoreForDir(a.historyDataRoot()).Find("", agent, view.Spec.ID, "", "", ""); ok {
+		past = *m
+	}
+	if start, _, ok := ceAppStages(past, ceContext{AgentJob: &view}); ok {
+		out.Apps = &start
+	}
 	if out.ShutdownSec == 0 {
-		if m, ok := mhStoreForDir(a.historyDataRoot()).Find("", agent, view.Spec.ID, "", "", ""); ok {
+		if m := &past; len(m.Cutovers) > 0 {
 			if sec, ok := ceCutoverPhaseMeasured(ceLatestUsableCutover(*m), mhPhaseTurnOffSource); ok {
 				out.ShutdownSec = sec
 			}

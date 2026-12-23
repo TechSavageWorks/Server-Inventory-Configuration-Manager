@@ -610,7 +610,12 @@ type ahDowntimeInput struct {
 	DC     bool
 	// Measured step times from an earlier cutover of this job, 0 unknown.
 	ShutdownSec, PrepareSec, RestartSec int64
-	Rehearsal                           *lcPrepRehearsal
+	// StopSec, LastRoundSec and Apps are what ahRoundTimes and ceAppStages
+	// say (rule 415); Apps is nil without services to wait for.
+	StopSec, LastRoundSec int64
+	LastRoundWhole        bool
+	Apps                  *ceSubstep
+	Rehearsal             *lcPrepRehearsal
 	// SwapReuse: the swap check will be reused (no CheckFiles in the
 	// window); SwapWhy says why not.
 	SwapReuse bool
@@ -645,7 +650,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		out.Steps = append(out.Steps, s)
 	}
 	flag := func(f ahFlag) {
-		if in.Remote && f.Action != "" && f.Action != "swapcheck" {
+		if in.Remote && f.Action != "" && f.Action != "swapcheck" && f.Action != "journalon" {
 			// The fix runs where the drive plan is.
 			f.Text += " Do it on the target server, which holds the drive copies."
 			f.Action, f.Label = "", ""
@@ -656,6 +661,9 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 	// 1. Stop the services and end replication; the swap check again
 	// unless the one made ahead is reused.
 	stop := ahDowntimeStep{ID: "stop", Label: "Stop the old server's services", Seconds: ahStopSec, Source: "default", Basis: "The agent stops the listed services and ends replication."}
+	if in.StopSec > 0 {
+		stop.Seconds, stop.Source, stop.Basis = in.StopSec, "measured", "Measured at this job's last cutover."
+	}
 	if vsFilesSystem(plan) && !in.SwapReuse {
 		stop.Seconds += ahSwapCheckSec * 2
 		why := strings.TrimSuffix(in.SwapWhy, ".")
@@ -668,6 +676,13 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		stop.Basis += " The Windows swap check made ahead is reused."
 	}
 	add(stop)
+	if in.LastRoundSec > 0 {
+		s := ahDowntimeStep{ID: "lastround", Label: "Send the last changes of the disks", Seconds: in.LastRoundSec, Source: "measured", Basis: "As long as this job's last round took."}
+		if in.LastRoundWhole {
+			s.Basis += " It reads a whole disk, because change tracking cannot be used now."
+		}
+		add(s)
+	}
 
 	// 2. The final copy (drives run side by side: the longest counts) and
 	// 3. the re-check of the changed set and the permissions.
@@ -680,7 +695,13 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 				continue
 			}
 			L := strings.ToUpper(p.Letter) + ":"
-			fp := ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, plan.Every, p.UsedBytes, 0, p.Files, 0, now)
+			// What a long pause left goes over before anything stops
+			// (rule 406), so changes do not grow with its whole length.
+			at := now
+			if !p.LastPass.IsZero() && at.Sub(p.LastPass) > lcCatchUpAge {
+				at = p.LastPass.Add(lcCatchUpAge)
+			}
+			fp := ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, plan.Every, p.UsedBytes, 0, p.Files, 0, at)
 			if fp.Insufficient {
 				copyUnknown = true
 				copyBasis = append(copyBasis, L+" not enough data yet")
@@ -689,11 +710,12 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 			journal := vsFinalJournalLikely(p) && mode != vsVerifyDowntime
 			c, v := fp.TotalSec, int64(0)
 			if journal {
-				c = fp.CopySec + ceJournalOverheadSec
-				v = fp.ScanSec - ceJournalOverheadSec
-				if v < 0 {
-					v = 0
+				// Measured, a drive may need less than the usual time.
+				fixed := int64(ceJournalOverheadSec)
+				if fp.ScanSec < fixed {
+					fixed = fp.ScanSec
 				}
+				c, v = fp.CopySec+fixed, fp.ScanSec-fixed
 				copyBasis = append(copyBasis, fmt.Sprintf("%s about %s changed, from the change journal", L, vmFormatBytes(fp.ChangedBytes)))
 			} else {
 				copyBasis = append(copyBasis, L+" "+strings.TrimSuffix(fp.Basis, "."))
@@ -703,14 +725,15 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 					q := p
 					q.FinalFrom = vsCursor{ID: "estimate", Next: 1}
 					q.LastOK = ahNonZero(q.LastOK, q.LastPass)
-					jp := ceFileDriveFinalPass(mhDriveSummary{}, q, true, mhDriveSync{}, false, plan.Every, q.UsedBytes, 0, q.Files, 0, now)
+					jp := ceFileDriveFinalPass(mhDriveSummary{}, q, true, mhDriveSync{}, false, plan.Every, q.UsedBytes, 0, q.Files, 0, at)
 					adds := walk - jp.TotalSec
 					if adds < 0 {
 						adds = 0
 					}
 					if p.NoJournal != "" {
 						// A refresh pass leaves no checkpoint either (rule 396).
-						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: vsNoJournalText(p) + " This takes about " + ceShortDur(walk) + "."})
+						action, label := vsJournalFix(p)
+						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: vsNoJournalText(p) + " This takes about " + ceShortDur(walk) + ".", Action: action, Label: label})
 					} else {
 						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: "Journal checkpoint missing on " + L + " the final copy would walk every file (about " + ceShortDur(walk) + "). Unless you choose another check, the cutover does that first, while the old server still works.", Action: "refreshpass", Label: "Run a refresh pass now"})
 					}
@@ -802,10 +825,15 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		rs.Seconds += ceFilesWinRESwapSec
 		rs.Basis = "A typical restart, with the swap of the files in Windows Recovery."
 	}
-	if in.RestartSec > 0 {
+	// The step often ends once the restart is ordered: a few seconds say
+	// nothing about when Windows is back (rule 415).
+	if in.RestartSec > rs.Seconds {
 		rs.Seconds, rs.Source, rs.Basis = in.RestartSec, "measured", "Measured at this job's last restart."
 	}
 	add(rs)
+	if in.Apps != nil && in.Apps.Seconds > 0 {
+		add(ahDowntimeStep{ID: "services", Label: "The services start again", Seconds: in.Apps.Seconds, Source: in.Apps.Source, Basis: in.Apps.Basis})
+	}
 
 	for _, s := range out.Steps {
 		out.Total += s.Seconds
@@ -813,7 +841,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 	switch {
 	case out.Unknown:
 		out.Confidence = "low"
-	case measured >= 3:
+	case measured >= 3 && defaults == 0:
 		out.Confidence = "high"
 	case measured >= 1 || copySec > 0:
 		out.Confidence = "medium"
@@ -829,6 +857,57 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		return ahSeverityRank(out.Flags[i].Severity) < ahSeverityRank(out.Flags[j].Severity)
 	})
 	return out
+}
+
+// ahMeasured takes the step times of a job's last live cutover, also of one
+// that was rolled back: the same two servers took that long.
+func ahMeasured(out *ahInput, v *lcView, agent, job string) {
+	if v == nil || v.Job != job || v.Agent != agent {
+		return
+	}
+	if v.FinalVerify != "" {
+		out.Verify = v.FinalVerify
+	}
+	for _, s := range v.Steps {
+		if s.State != "done" || s.DurationSeconds <= 0 {
+			continue
+		}
+		sec := int64(s.DurationSeconds + 0.5)
+		switch s.ID {
+		case "shutdown":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseTurnOffSource] {
+				out.ShutdownSec = sec
+			}
+		case "prepare":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseFinalCopyDest] {
+				out.PrepareSec = sec
+			}
+		case "restart":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseRebootDest] {
+				out.RestartSec = sec
+			}
+		}
+	}
+}
+
+// ahRoundTimes reads from the job's rounds how long stopping the services took
+// at its last cutover, and how long its last finished round took: the round
+// after the stop reads and sends the same way. whole: that one read a disk
+// completely, because tracking is off (rule 415).
+func ahRoundTimes(status replJobStatus) (stop, last int64, whole bool) {
+	for _, r := range status.RecentRounds {
+		if r.StopServicesSeconds > 0 {
+			stop = int64(math.Ceil(r.StopServicesSeconds))
+		}
+		if r.FinalCopyByTarget || r.Kind != "sync" || r.Status != "ok" && r.Status != "warning" || r.DurationSeconds <= 0 {
+			continue
+		}
+		last = int64(math.Ceil(r.DurationSeconds))
+	}
+	for _, n := range status.Notes {
+		whole = whole || last > 0 && strings.Contains(n, replReadWholeText)
+	}
+	return stop, last, whole
 }
 
 func ahNonZero(a, b time.Time) time.Time {
@@ -902,6 +981,7 @@ type ahInput struct {
 	ShutdownSec  int64
 	PrepareSec   int64
 	RestartSec   int64
+	Apps         *ceSubstep
 	Rehearsal    *lcPrepRehearsal
 	RehearsalErr string
 	PowerControl bool
@@ -1014,7 +1094,8 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 		} else {
 			ji.State, ji.Detail, ji.Action, ji.Label = "missing", "The final copy would walk every file: "+why+".", "refreshpass", "Run a refresh pass now"
 			if p.NoJournal != "" && p.FinalFrom.ID == "" {
-				ji.Detail, ji.Action, ji.Label = vsNoJournalText(p), "", ""
+				ji.Detail = vsNoJournalText(p)
+				ji.Action, ji.Label = vsJournalFix(p)
 			}
 		}
 		v.Items = append(v.Items, ji)
@@ -1047,7 +1128,9 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 		}
 	}
 
+	stopSec, roundSec, whole := ahRoundTimes(in.View.Status)
 	v.Downtime = ahDowntimeOf(ahDowntimeInput{
+		StopSec: stopSec, LastRoundSec: roundSec, LastRoundWhole: whole, Apps: a.Apps,
 		Plan: plan, Verify: a.Verify, Now: now, DC: dc,
 		ShutdownSec: a.ShutdownSec, PrepareSec: a.PrepareSec, RestartSec: a.RestartSec,
 		Rehearsal: a.Rehearsal, SwapReuse: swapReuse.Reused, SwapWhy: swapReuse.Why,

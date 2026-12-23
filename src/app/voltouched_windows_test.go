@@ -57,7 +57,7 @@ func TestFilesTheMovedServerChangedAreCopiedAgain(t *testing.T) {
 		t.Fatal("robocopy sees the change by itself, so the test proves nothing")
 	}
 	write(dest, "pagefile.sys", "its own")
-	marked, failed, bytes, err := vsMarkTouched(context.Background(), dest, ran, false)
+	marked, failed, bytes, err := vsMarkTouched(context.Background(), dest, ran, false, nil)
 	if err != nil || failed != 0 || marked != 4 || bytes != 40 {
 		t.Fatalf("%d marked, %d failed, %d bytes: %v", marked, failed, bytes, err)
 	}
@@ -70,5 +70,45 @@ func TestFilesTheMovedServerChangedAreCopiedAgain(t *testing.T) {
 		if err != nil || string(got) != "old server" {
 			t.Errorf("%s: %q %v", rel, got, err)
 		}
+	}
+}
+
+// Rule 401: the drive's own change journal names a file of any kind that was
+// written, also while a program still has it open.
+func TestTheChangeJournalNamesAFileThatIsStillOpen(t *testing.T) {
+	dest := t.TempDir()
+	path := filepath.Join(dest, "ledger.qbw")
+	if err := os.WriteFile(path, []byte("old server"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dest, "kept.txt"), []byte("old server"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	ran := time.Now().Add(vsTouchedSlack) // the slack is taken off again
+	time.Sleep(200 * time.Millisecond)
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteAt([]byte("the target"), 0); err != nil {
+		t.Fatal(err)
+	}
+	written, err := vsJournalTouched(context.Background(), dest, ran)
+	if len(written) == 0 && err != nil {
+		t.Skip("no change journal on the test drive: ", err)
+	}
+	found := map[string]bool{}
+	err = vsReadChangeTimes(context.Background(), dest, make([]byte, 64<<10), func(_ uint32, id uint64, _ time.Time, _ int64, name string) {
+		found[name] = written[id]
+	})
+	if err != nil || !found["ledger.qbw"] || found["kept.txt"] {
+		t.Fatalf("%v %v", found, err)
+	}
+	// Even where the file's times say nothing, it is marked.
+	marked, failed, _, err := vsMarkTouched(context.Background(), dest, time.Now().Add(24*time.Hour), false, written)
+	if err != nil || failed != 0 || marked != 1 {
+		t.Fatalf("%d marked, %d failed: %v", marked, failed, err)
 	}
 }

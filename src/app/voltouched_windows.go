@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"path/filepath"
+	"strings"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -27,8 +28,9 @@ func (a *application) vsRecopyTouched(ctx context.Context, p vsPair) (bytes int6
 	}
 	a.vsSetPair(p.Letter, func(q *vsPair) { q.Note = "Looking for files that the moved server changed." })
 	var marked, failed int
+	written, jerr := vsJournalTouched(ctx, p.Dest, ran)
 	err = vsSecuritySession(func() (err error) {
-		marked, failed, bytes, err = vsMarkTouched(ctx, p.Dest, ran, p.System)
+		marked, failed, bytes, err = vsMarkTouched(ctx, p.Dest, ran, p.System, written)
 		return err
 	})
 	a.vsSetPair(p.Letter, func(q *vsPair) {
@@ -44,12 +46,71 @@ func (a *application) vsRecopyTouched(ctx context.Context, p vsPair) (bytes int6
 		return 0, err
 	}
 	a.vsLog("Data drives: %s: %s (%s) that the moved server changed or may have changed will be copied again, in place.", p.Letter+":", rdyCount(marked, "file"), vmFormatBytes(bytes))
+	if jerr != nil {
+		a.vsLog("Data drives: %s: the change journal of the target's drive could not add to that (%v). If the replacement was turned off by force, another kind of file that a program had open then may still differ.", p.Letter+":", jerr)
+	}
 	return bytes, nil
 }
 
-// vsMarkTouched gives every such file below root vsTouchedTime. Links are not
-// followed: what they point to is not part of the copy.
-func vsMarkTouched(ctx context.Context, root string, ran time.Time, system bool) (marked, failed int, bytes int64, err error) {
+// vsJournalTouched reads which files the change journal of root's own drive
+// says were written since ran (rule 401). They only add to what the files'
+// times say; the error says why they may be incomplete.
+func vsJournalTouched(ctx context.Context, root string, ran time.Time) (map[uint64]bool, error) {
+	path, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return nil, err
+	}
+	mount, name := make([]uint16, 1024), make([]uint16, 64)
+	if err = windows.GetVolumePathName(path, &mount[0], uint32(len(mount))); err != nil {
+		return nil, err
+	}
+	if err = windows.GetVolumeNameForVolumeMountPoint(&mount[0], &name[0], uint32(len(name))); err != nil {
+		return nil, err
+	}
+	volume, err := replOpenVolume(strings.TrimSuffix(windows.UTF16ToString(name), `\`))
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(volume)
+	mark, err := replQueryJournal(volume)
+	if errors.Is(err, replErrorJournalNotActive) {
+		return nil, errors.New("it is turned off")
+	}
+	if err != nil {
+		return nil, err
+	}
+	look := vsJournalLook{Since: ran}
+	in, buf := make([]byte, 40), make([]byte, 256<<10)
+	binary.LittleEndian.PutUint32(in[8:], 0xffffffff)
+	binary.LittleEndian.PutUint64(in[32:], mark.ID)
+	for from := mark.Lowest; from < mark.Next; {
+		if ctx.Err() != nil {
+			return look.Files, ctx.Err()
+		}
+		binary.LittleEndian.PutUint64(in, uint64(from))
+		var n uint32
+		if err = windows.DeviceIoControl(volume, replFsctlReadUsnJournal, &in[0], 40, &buf[0], uint32(len(buf)), &n, nil); err != nil {
+			return look.Files, err
+		}
+		if n < 8 || !look.Read(buf[8:n]) {
+			return look.Files, errors.New("its records could not all be read")
+		}
+		next := int64(binary.LittleEndian.Uint64(buf))
+		if next <= from {
+			break
+		}
+		from = next
+	}
+	if !look.Whole() {
+		return look.Files, errors.New("it does not reach back to when the replacement started as the moved server")
+	}
+	return look.Files, nil
+}
+
+// vsMarkTouched gives every such file below root vsTouchedTime, and those the
+// change journal lists in written. Links are not followed: what they point to
+// is not part of the copy.
+func vsMarkTouched(ctx context.Context, root string, ran time.Time, system bool, written map[uint64]bool) (marked, failed int, bytes int64, err error) {
 	ft := windows.NsecToFiletime(vsTouchedTime.UnixNano())
 	dirs := []string{""}
 	buf := make([]byte, 64<<10)
@@ -58,7 +119,7 @@ func vsMarkTouched(ctx context.Context, root string, ran time.Time, system bool)
 		dirs = dirs[:len(dirs)-1]
 		var files []string
 		var sizes []int64
-		err := vsReadChangeTimes(ctx, filepath.Join(root, rel), buf, func(attr uint32, changed time.Time, size int64, name string) {
+		err := vsReadChangeTimes(ctx, filepath.Join(root, rel), buf, func(attr uint32, id uint64, changed time.Time, size int64, name string) {
 			if vsNeverCopied(filepath.Join(rel, name), system) {
 				return // this computer's own, which the copy never replaces
 			}
@@ -66,7 +127,7 @@ func vsMarkTouched(ctx context.Context, root string, ran time.Time, system bool)
 			case attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
 			case attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
 				dirs = append(dirs, filepath.Join(rel, name))
-			case vsFileTouched(name, changed, ran):
+			case written[id] || vsFileTouched(name, changed, ran):
 				files, sizes = append(files, name), append(sizes, size)
 			}
 		})
@@ -105,7 +166,7 @@ func vsSetModified(path string, ft *windows.Filetime) error {
 
 // vsReadChangeTimes lists a folder with each entry's change time, which
 // programs do not set back as they do the modified time.
-func vsReadChangeTimes(ctx context.Context, dir string, buf []byte, entry func(attr uint32, changed time.Time, size int64, name string)) error {
+func vsReadChangeTimes(ctx context.Context, dir string, buf []byte, entry func(attr uint32, id uint64, changed time.Time, size int64, name string)) error {
 	path, err := windows.UTF16PtrFromString(winLongPath(dir))
 	if err != nil {
 		return err
@@ -138,7 +199,7 @@ func vsReadChangeTimes(ctx context.Context, dir string, buf []byte, entry func(a
 			}
 			if name := string(utf16.Decode(u)); name != "." && name != ".." {
 				ft := windows.Filetime{LowDateTime: le.Uint32(b[32:]), HighDateTime: le.Uint32(b[36:])}
-				entry(le.Uint32(b[56:]), time.Unix(0, ft.Nanoseconds()), int64(le.Uint64(b[40:])), name)
+				entry(le.Uint32(b[56:]), le.Uint64(b[96:]), time.Unix(0, ft.Nanoseconds()), int64(le.Uint64(b[40:])), name)
 			}
 			if next == 0 {
 				break

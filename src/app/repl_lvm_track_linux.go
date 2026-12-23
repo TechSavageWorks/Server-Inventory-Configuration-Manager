@@ -37,6 +37,8 @@ type replLinuxTracker struct {
 	now   time.Time
 	log   func(string)
 	vols  []*replLinuxTrackedLV
+	// rescanned: this round compared the receiver's own disks (rule 411).
+	rescanned bool
 	// ours: disk ranges of this agent's snapshot stores, never read (they
 	// are free space in the copy once the metadata leaves them out).
 	ours map[string][]vmCopyRange
@@ -262,7 +264,7 @@ func (t *replLinuxTracker) plan(disks map[string]replLinuxDisk, lv replLinuxLV, 
 	}
 	whole := onDisks([]vmCopyRange{{Start: 0, Length: lv.Size}})
 	t.noteStore(disks, lv.VG, round)
-	if entry.Disabled != "" {
+	if entry.Disabled != "" && !strings.HasPrefix(entry.Disabled, replTrackMissed) {
 		return whole
 	}
 	vol.keep = true
@@ -288,7 +290,7 @@ func (t *replLinuxTracker) plan(disks map[string]replLinuxDisk, lv replLinuxLV, 
 	}
 	inVolume := replLVMChangedRanges(chunk, changed, lv.Size)
 	tracked := onDisks(inVolume)
-	if t.now.Sub(entry.LastCheck) >= replTrackCheckEvery {
+	if entry.Disabled != "" || t.now.Sub(entry.LastCheck) >= replTrackCheckEvery {
 		vol.check, vol.tracked = true, tracked
 		t.log(fmt.Sprintf("%s: reading all %s to check change tracking.", label, vmFormatBytes(lv.Size)))
 		return whole
@@ -303,25 +305,29 @@ func (t *replLinuxTracker) plan(disks map[string]replLinuxDisk, lv replLinuxLV, 
 func (t *replLinuxTracker) commit(results map[string]*vmCopyResult) error {
 	for _, vol := range t.vols {
 		entry := t.state.Volumes[vol.key]
+		if vol.check {
+			entry.LastCheck = t.now
+		}
 		if vol.check && vol.tracked != nil {
-			missed := 0
+			// What differs from a copy that may have changed on the target
+			// says nothing about tracking (rule 411).
+			missed, changed, foreign, chunk := []int{}, 0, t.rescanned, int64(0)
 			for disk, list := range vol.segments {
 				result := results[disk]
 				if result == nil {
 					continue
 				}
-				missed += len(replMissedChunks(vol.tracked[disk], replChunksIn(result.ChangedChunks, result.State.ChunkSize, list), result.State.ChunkSize))
+				foreign, chunk = foreign || result.Unfamiliar, result.State.ChunkSize
+				in := replChunksIn(result.ChangedChunks, chunk, list)
+				changed += len(in)
+				missed = append(missed, replMissedChunks(vol.tracked[disk], in, chunk)...)
 			}
-			if missed > 0 {
-				entry.Disabled = fmt.Sprintf("the check on %s found %d changed chunks tracking did not report", t.now.UTC().Format(time.RFC3339), missed)
-				vol.keep = false
-				t.log(fmt.Sprintf("%s: %s, so it is read in full from now on.", vol.label, entry.Disabled))
+			if foreign {
+				t.log(fmt.Sprintf(replTrackRescanText, vol.label))
 			} else {
-				t.log(fmt.Sprintf("%s: the check found no change that tracking missed.", vol.label))
+				entry.Disabled, entry.LastCheck = replJudgeTracking(vol.label, entry.Disabled, &entry.replTrackRetry, changed, missed, chunk, t.now, t.log)
+				vol.keep = len(missed) == 0
 			}
-		}
-		if vol.check {
-			entry.LastCheck = t.now
 		}
 		old := entry.Name
 		if vol.keep {

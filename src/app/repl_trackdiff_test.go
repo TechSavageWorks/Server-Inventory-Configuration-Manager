@@ -15,6 +15,18 @@ func TestTrackDiffFileRunsMapBytesToClusters(t *testing.T) {
 	}
 }
 
+// The runs after a system file's data belong to its other streams, such as
+// $MFT's own bitmap: nothing compares those, so a round has to read them.
+func TestTheStreamsAfterASystemFilesDataAreStillRead(t *testing.T) {
+	runs := []replRun{{100, 4}, {300, 4}, {900, 2}}
+	if got, want := replFileStart(runs, 4096, 5*4096+1), []replRun{{100, 4}, {300, 2}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	if got := replFileStart(runs, 4096, 8*4096); !reflect.DeepEqual(got, runs[:2]) {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestTrackDiffChangedBytesAndRecords(t *testing.T) {
 	prev := make([]byte, 40)
 	cur := make([]byte, 44)
