@@ -1,8 +1,10 @@
-## Open-file copy fault fixed, less cutover downtime · 3.6.52 prepared (2026-12-23, not published yet)
+## Open-file copy fault fixed, less cutover downtime · 3.6.52 published (2026-12-23)
 
-- Carries #1304 (rules 400 to 414 and the open-file copy fault fix), updater redesign #1296 (rule 393) and the lab driver fix #1291. Version 3.6.52 in `main.go` and the collector.
-- The lab passed its cutovers on 45f110ec. The old server's agent and the Target Service need the update too: the copy fixes run there.
-- No downtime number is promised until the lab measures one with change tracking on.
+- [3.6.52](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.52) shipped at 10:03 UTC from [a6d485959aa4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a6d485959aa4a8e5ddc14a9ada4b975d5342b210) via #1307, batch #1309 and #1310. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51303026369) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51303026785) passed. See the [published verification](docs/VALIDATION.md#3652-published-verification).
+- Carries #1304 (rules 400 to 414 and the open-file copy fault fix), the updater redesign #1296 (rule 393), the lab driver fix #1291 and the 3.6.51 record #1306. The old server's agent and the Target Service need the update too: the copy fixes run there.
+- The lab passed its cutovers on 45f110ec, which has the same app code. No downtime number is promised.
+- Still open for drives copied as files: a full compare goes by size and time and can pass over a change that kept both; the notes say so, and 3.6.53 is planned to fix it.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51305939395) and from [3.6.51](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51305944039) to 3.6.52 each passed 46 checks.
 
 ## Live cutovers through the target, less downtime · 3.6.51 published (2026-12-23)
 
