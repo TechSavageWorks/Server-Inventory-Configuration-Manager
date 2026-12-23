@@ -24,6 +24,10 @@ func TestPermissionsAreComparedBeforeTheStopWhenTheLastComparisonCannotCount(t *
 	if vsSecSweepDue(p, now) {
 		t.Fatal("a comparison that counts is made again")
 	}
+	p.SecSweep.Through.Next = 0
+	if ok, why := vsSecSweepUsable(p, ""); !ok {
+		t.Fatal("a comparison made right after the journal was made anew does not count: " + why)
+	}
 	p.SecSweep.Through, p.SecSweep.At = vsCursor{}, now.Add(-time.Minute)
 	if vsSecSweepDue(p, now) {
 		t.Fatal("compares again after every pass")

@@ -138,7 +138,7 @@ func (f *vsHandleFixer) ReadCopy() (vsSD, error) {
 // write, as by SetFileSecurity); merge sets SE_*_AUTO_INHERIT_REQ for the
 // lists in parts, a plain write clears them so the entries are stored as
 // given.
-func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
+func (f *vsHandleFixer) Apply(want vsSD, parts vsSDParts, merge bool) error {
 	if f.raw == nil {
 		return errors.New("the old server's permissions were not read")
 	}
@@ -150,6 +150,15 @@ func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
 		if parts&vsPartSACL != 0 {
 			request |= windows.SE_SACL_AUTO_INHERIT_REQ
 		}
+	}
+	if merge && parts&vsPartSACL != 0 && vsNoAuditing(want) {
+		if err := f.applyNoAuditing(want); err != nil {
+			return err
+		}
+		if parts &^= vsPartSACL; parts == 0 {
+			return nil
+		}
+		request &^= windows.SE_SACL_AUTO_INHERIT_REQ
 	}
 	if err := f.raw.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
 		return err
@@ -174,6 +183,28 @@ func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
 	runtime.KeepAlive(f.raw)
 	if ok == 0 {
 		return fmt.Errorf("permissions could not be written: %w", err)
+	}
+	return nil
+}
+
+// applyNoAuditing removes the copy's auditing without blocking the parent
+// folder's. Windows does that only for an inheriting write of a descriptor
+// that holds no auditing list at all: with a list that is there but empty,
+// as an item has whose auditing was removed, the copy ends up blocked.
+func (f *vsHandleFixer) applyNoAuditing(want vsSD) error {
+	none, err := windows.NewSecurityDescriptor()
+	if err != nil {
+		return err
+	}
+	request := windows.SECURITY_DESCRIPTOR_CONTROL(windows.SE_SACL_AUTO_INHERIT_REQ)
+	if vsSDAutoParts(want)&vsPartDACL != 0 {
+		request |= windows.SE_DACL_AUTO_INHERIT_REQ
+	}
+	if err := none.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
+		return err
+	}
+	if err := windows.SetKernelObjectSecurity(f.dst, windows.SACL_SECURITY_INFORMATION, none); err != nil {
+		return fmt.Errorf("auditing could not be removed: %w", err)
 	}
 	return nil
 }

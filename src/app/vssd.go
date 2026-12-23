@@ -286,7 +286,10 @@ func (e *vsSecStillDiffers) Error() string {
 //     (which a plain write clears), an inheriting write of those lists
 //     follows: the copy's inherited entries now equal the old server's, so
 //     the merge it does gives exactly the old server's list with the bit;
-//  3. it is read back and compared; what still differs is reported with
+//  3. a plain write of no auditing at all leaves the copy blocking the
+//     parent folder's auditing, and drops the access list's automatically-
+//     inherited bit, so an inheriting write of no auditing follows it;
+//  4. it is read back and compared; what still differs is reported with
 //     the parts in plain words.
 //
 // Neither write walks the tree (SetKernelObjectSecurity on one open handle
@@ -316,7 +319,11 @@ func vsFixSecurity(f vsSecFixer, repair bool) (fixed bool, err error) {
 	if vsSDDiffParts(want, got) == 0 {
 		return true, nil
 	}
-	if auto := vsSDAutoParts(want) & (vsPartDACL | vsPartSACL); auto != 0 {
+	auto := vsSDAutoParts(want) & (vsPartDACL | vsPartSACL)
+	if vsNoAuditing(want) && vsSDDiffParts(want, got)&vsPartSACL != 0 {
+		auto |= vsPartSACL
+	}
+	if auto != 0 {
 		if err := f.Apply(want, auto, true); err != nil {
 			return false, err
 		}
@@ -328,6 +335,12 @@ func vsFixSecurity(f vsSecFixer, repair bool) (fixed bool, err error) {
 		}
 	}
 	return false, &vsSecStillDiffers{Parts: vsSDDiff(want, got), Fixed: true}
+}
+
+// vsNoAuditing: the item has no auditing of its own and none is blocked.
+func vsNoAuditing(sd vsSD) bool {
+	c := vsSDCanonOf(sd).SACL
+	return c.None && !c.Protected
 }
 
 // vsSecFile is one item's hash in a folder (a file, or a link that is not
@@ -422,7 +435,7 @@ func vsSecSweepUsable(p vsPair, scope string) (bool, string) {
 		return false, "no comparison of every item's permissions was made before the cutover"
 	case !s.Complete:
 		return false, "the last comparison of every item's permissions did not finish"
-	case s.Through.ID == "" || s.Through.Next <= 0:
+	case s.Through.ID == "" || s.Through.Next < 0: // a new journal is at 0 (rule 385)
 		return false, "the old drive's change journal position was not known when every item was compared"
 	case scope != "" && s.Through.Scope != "" && s.Through.Scope != scope:
 		return false, "the drive mapping changed after every item was compared"
