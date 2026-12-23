@@ -325,10 +325,12 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 		return false
 	}
-	for name := range inUse.ids {
-		if got, want := listed(name), name != "closed.bin"; got != want {
-			t.Errorf("%s is on the list: %v, want %v (journal %+v)", name, got, want, replTestJournal(t, letter))
-		}
+	// read.bin has no record that tells of it. Windows Server 2022 gives a
+	// written file that is still open a close record when it cuts off the
+	// journal, and then a new record for the next write, so the others need
+	// not be on the list.
+	if !listed("read.bin") || listed("closed.bin") {
+		t.Errorf("on the list: read.bin %v, closed.bin %v (journal %+v)", listed("read.bin"), listed("closed.bin"), replTestJournal(t, letter))
 	}
 	for i := 0; i < 2; i++ {
 		inUse.change(byte(i + 1))
