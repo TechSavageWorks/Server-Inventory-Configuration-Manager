@@ -540,6 +540,27 @@ func TestTheExpectedDowntimeEndsWhenTheServicesAreBack(t *testing.T) {
 	if d.Confidence == "high" || d.Total < 330 || d.Max < d.Total {
 		t.Fatalf("%+v", d)
 	}
+	// Rule 433: the window says why, about how long and what helps.
+	in.View.Status.Notes = []string{replOpenUnknownNote("C:"), replOpenUnknownNote("System Reserved")}
+	in.View.Status.ShortJournals = []replShortJournal{{Drive: "C", Size: 32 << 20, Want: 128 << 20}}
+	flags := map[string]ahFlag{}
+	for _, f := range ahEvaluate(in, now).Downtime.Flags {
+		flags[f.ID] = f
+	}
+	c, other := flags["whole-C"], flags["whole-"]
+	if c.Severity != "long" || c.AddsSec != 78 || c.Action != "journalgrow" || !strings.Contains(c.Text, "which took 78 s") || !strings.Contains(c.Text, "make the change journal of C: larger, restart the old server once and let a round finish.") {
+		t.Fatalf("%+v", c)
+	}
+	if other.Text == "" || other.AddsSec != 0 || other.Action != "" {
+		t.Fatalf("%+v", other)
+	}
+	in.View.Status.ShortJournals[0].Want = 0 // made larger already
+	if d := replWholeDrives(in.View.Status, 0)[0]; strings.Contains(d.Text, "larger") || strings.Contains(d.Text, "took") || !strings.Contains(d.Text, "well before the cutover, restart the old server once") {
+		t.Fatal(d.Text)
+	}
+	if w := ceEstimateMigration(mhMigration{}, ceContext{AgentJob: &in.View}, ceOptions{}, now).Warnings; len(w) != 2 || !strings.Contains(w[0], "restart the old server once") {
+		t.Fatal(w)
+	}
 	in.View.Status.Notes = nil
 	for _, s := range ahEvaluate(in, now).Downtime.Steps {
 		if s.ID == "lastround" && strings.Contains(s.Basis, "tracking") {

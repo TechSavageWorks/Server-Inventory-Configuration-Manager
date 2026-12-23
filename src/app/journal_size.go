@@ -151,3 +151,49 @@ func replNoteRequest(ctx context.Context, text string) {
 		note(text)
 	}
 }
+
+// replWholeDrive is a drive whose rounds read everything in use, so the last
+// round of a cutover does too, with the services stopped (rule 433).
+type replWholeDrive struct {
+	Drive string // letter, "" without one
+	Text  string
+	Want  int64 // the size the journal button asks for, 0 for no button
+}
+
+// replWholeDrives finds them in the notes of the job's last round, which
+// agents write since 3.6.52. took is how long that round ran, 0 unknown.
+func replWholeDrives(status replJobStatus, took int64) []replWholeDrive {
+	out := []replWholeDrive{}
+	for _, note := range status.Notes {
+		at := strings.Index(note, replReadWholeText)
+		if at < 0 {
+			continue
+		}
+		d, label := replWholeDrive{}, note[:at]
+		if len(label) == 2 && label[1] == ':' {
+			d.Drive = strings.ToUpper(label[:1])
+		}
+		d.Text = "The last copy reads everything in use on " + label + " after the services stop"
+		if took > 0 {
+			d.Text += ", like the last round, which took " + ceShortDur(took)
+		}
+		if !strings.Contains(note, replOpenUnknownText) {
+			d.Text += ". A check found changes that change tracking had missed. Tracking comes back by itself after clean checks, so a later cutover can be shorter."
+			out = append(out, d)
+			continue
+		}
+		d.Text += ". The old server's change journal does not go back to its last start, so the app cannot tell which files were open all along. To shorten it: well before the cutover, "
+		grown := false
+		for _, s := range status.ShortJournals {
+			if d.Drive != "" && strings.EqualFold(s.Drive, d.Drive) {
+				d.Want, grown = s.Want, s.Want == 0
+			}
+		}
+		if !grown {
+			d.Text += "make the change journal of " + label + " larger, "
+		}
+		d.Text += "restart the old server once and let a round finish."
+		out = append(out, d)
+	}
+	return out
+}
