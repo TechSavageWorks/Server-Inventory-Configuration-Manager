@@ -270,6 +270,9 @@ func (o *lcWindowsOps) Cutover() (err error) {
 			return err
 		}
 	}
+	if j, serr := catch.Status(); serr == nil && j.Status.State != replStateCutover && j.Status.State != replStateCutDone {
+		o.permsFirst()
+	}
 	if err := catch.Prove(); err != nil {
 		return err
 	}

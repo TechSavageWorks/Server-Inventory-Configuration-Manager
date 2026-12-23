@@ -546,7 +546,7 @@ func ahDuePerms(plan *vsPlan, pressed bool, now time.Time) ahDue {
 			continue
 		}
 		s := p.SecSweep
-		if vsSecSweepDue(p, now) || pressed && s != nil && now.Sub(s.At) >= ahSweepPressedAge {
+		if vsSecSweepDue(p, now) || pressed && s != nil && (now.Sub(s.At) >= ahSweepPressedAge || s.Through.ID == "") {
 			d.Letter = append(d.Letter, strings.ToUpper(p.Letter))
 		}
 	}
