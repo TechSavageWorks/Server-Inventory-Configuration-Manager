@@ -29727,7 +29727,10 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   var rdyEx=null;
   var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',journalon:'Turn on the change journal',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
-  function rdyBlockText(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
+  // Rule 407: nothing failed, the servers' answers are only too old or not
+  // here yet, as right after the application started.
+  function rdyUnread(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');});return !!res&&res.decision==='blocked'&&n.length>0&&!n.some(function(c){return c.status==='fail';});}
+  function rdyBlockText(res){if(rdyUnread(res)){var d=vmArr(res.checks).filter(function(c){return c.required&&(c.status==='unknown'||c.status==='stale');})[0];return 'the servers have not confirmed the job\'s current state yet. '+d.title+': '+(d.detail||'not read yet.');}var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
   function rdyDraw(box,res,opts){
     if(!box){return;}opts=opts||{};
     var sig=JSON.stringify([res,opts]);if(box.getAttribute('data-sig')===sig){return;}box.setAttribute('data-sig',sig);box.textContent='';
@@ -33356,7 +33359,19 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // An untouched choice is left to the target, which knows at that moment whether a compare is still needed (rule 396).
   function rpCutVerifyValue(){var c=document.querySelector('input[name=rpCutVerify]:checked');return !rpCutVerifyPicked?'':c?c.value:'after';}
   byId('rpCutVerify').addEventListener('change',function(){rpCutVerifyPicked=true;rpCutVerifySync();});
-  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;rpCutVerifyPicked=false;rpCutVerifySync();syncRpButtons();if(byId('rpCutOpen').disabled){if(!rpBusy){notice(byId('rpCutOpen').title||byId('rpButtonsReason').textContent||'This job cannot be cut over now. Its details say what is missing.',true);}return;}byId('rpCutForm').classList.remove('carries');cfmClear(byId('rpCutoverTyped'));rpCutPassHide();vmSetStatus('rpCutStatus','',false);
+  // Pressed before the servers answered: read again and open by itself, or
+  // say what is still missing after 20 seconds (rule 407).
+  var rpCutWaiting=null;
+  function rpCutWait(){
+    var key=rpDetail.agent+'|'+rpDetail.id,until=Date.now()+20000,asked=0;clearInterval(rpCutWaiting);
+    notice('Reading the servers again. The Cut over window opens by itself.',false);rpRefresh();
+    rpCutWaiting=setInterval(function(){
+      if(!rpDetail||rpDetail.agent+'|'+rpDetail.id!==key){clearInterval(rpCutWaiting);rpCutWaiting=null;return;}
+      if(Date.now()<until&&rdyUnread(rdyFor(rpDetail.agent,rpDetail.id))){if(++asked%8===0){rpRefresh();}return;}
+      clearInterval(rpCutWaiting);rpCutWaiting=null;byId('appNotice').classList.add('hidden');rpCutOpenForm(true);
+    },250);
+  }
+  function rpCutOpenForm(waited){byId('rpCutRehearse').checked=false;rpCutVerifyPicked=false;rpCutVerifySync();syncRpButtons();if(byId('rpCutOpen').disabled){if(!rpBusy&&waited!==true&&rpDetail&&rdyUnread(rdyFor(rpDetail.agent,rpDetail.id))){rpCutWait();return;}if(!rpBusy){notice(byId('rpCutOpen').title||byId('rpButtonsReason').textContent||'This job cannot be cut over now. Its details say what is missing.',true);}return;}byId('rpCutForm').classList.remove('carries');cfmClear(byId('rpCutoverTyped'));rpCutPassHide();vmSetStatus('rpCutStatus','',false);
     var pl=rpLivePlan();if(pl){
       // A live cutover that already started cleared the agent's own shutdownAfterCutover (the target shuts the old server down), so after one the target's plan, which keeps the last Cut over choice, decides; before one, the job's own setting does.
       var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover,lcv=rpLiveCutoverFor(rpDetail.agent,rpDetail.id),ran=!!(lcv&&((lcv.started&&String(lcv.started).indexOf('0001-')!==0)||(lcv.steps||[]).some(function(s){return s.state&&s.state!=='pending';})));

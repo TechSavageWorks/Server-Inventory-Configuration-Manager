@@ -13123,8 +13123,19 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   f.repl.readiness['ag1/jobA']={...ready,decision:'blocked',checks:[{id:'sync',title:'Latest sync',status:'stale',required:true,detail:'Read more than five minutes ago.'}]};
-  await p.waitForFunction(()=>/Cutover is off: these required checks have not passed: latest sync/.test(document.querySelector('#rpCutWhy').textContent),null,{timeout:15000});
+  await p.waitForFunction(()=>/Cutover is off: the servers have not confirmed the job's current state yet\. Latest sync: Read more than five minutes ago/.test(document.querySelector('#rpCutWhy').textContent),null,{timeout:15000});
   assert(await p.evaluate(()=>document.querySelector('#rpCutForm').open));assert(await p.locator('#rpCutover').isDisabled());
+  // Rule 407: a press before the servers answered waits for them and then opens the window; a failed check is named at once.
+  await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open);
+  const goto=p.locator('[data-rp-goto-cutover="ag1|jobA"]').first();
+  await goto.evaluate(b=>b.click());await p.waitForFunction(()=>/opens by itself/.test(document.querySelector('#appNoticeText').textContent));
+  assert(!await p.evaluate(()=>document.querySelector('#appNotice').classList.contains('error')||document.querySelector('#rpCutForm').open));
+  f.repl.readiness['ag1/jobA']=ready;await p.waitForFunction(()=>document.querySelector('#rpCutForm').open,null,{timeout:15000});
+  await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open);
+  f.repl.readiness['ag1/jobA']={...ready,decision:'blocked',checks:[{id:'sync',title:'Latest sync',status:'fail',required:true,detail:'The latest round failed.'}]};
+  await p.waitForFunction(()=>/these required checks have not passed: latest sync/.test(document.querySelector('#rpCutOpen').title),null,{timeout:15000});
+  await goto.evaluate(b=>b.click());await p.waitForFunction(()=>/these required checks have not passed: latest sync/.test(document.querySelector('#appNoticeText').textContent));
+  f.repl.readiness['ag1/jobA']=ready;await p.waitForFunction(()=>!document.querySelector('#rpCutOpen').disabled,null,{timeout:15000});await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   job.status.state='cutting-over';await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
