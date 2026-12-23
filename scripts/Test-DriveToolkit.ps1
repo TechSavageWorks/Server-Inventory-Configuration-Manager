@@ -15,7 +15,9 @@ function New-TestDisk([string]$Name, [int]$SizeMB) {
     return (Get-DiskImage -ImagePath $path | Get-Disk)
 }
 function Get-Hashes([string]$Root) {
-    Get-ChildItem -LiteralPath $Root -Recurse -File -Force | Where-Object { $_.FullName -notmatch 'System Volume Information|\$RECYCLE' } |
+    # Nobody may read System Volume Information, not even an administrator.
+    Get-ChildItem -LiteralPath $Root -Force | Where-Object { $_.Name -notmatch '^(System Volume Information|\$RECYCLE\.BIN)$' } |
+        Get-ChildItem -Recurse -File -Force |
         Sort-Object FullName | ForEach-Object { $_.FullName.Substring($Root.Length) + ' ' + (Get-FileHash -LiteralPath $_.FullName).Hash }
 }
 function Get-SpareLetter([string[]]$Not) {
