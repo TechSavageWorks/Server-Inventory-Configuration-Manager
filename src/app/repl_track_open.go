@@ -65,8 +65,11 @@ func replJournalReachesStart(first int64, oldest, started time.Time) bool {
 
 // replOpenUnknownNote is what the job says while such a volume is read whole.
 func replOpenUnknownNote(label string) string {
-	return label + replReadWholeText + "because " + replOpenUnknownText + "."
+	return label + replReadWholeText + "because " + replOpenUnknownText + ". " + replOpenNoAnswer
 }
+
+// replOpenNoAnswer tells these agents, which ask (rule 434), from older ones.
+const replOpenNoAnswer = "Windows did not say which files are in use."
 
 // replAskFiles picks the files to ask Windows about when the journal does not
 // go back to the last start (rule 434): the others have a record in what the

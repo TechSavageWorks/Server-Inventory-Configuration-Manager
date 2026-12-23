@@ -92,3 +92,60 @@ func TestTheAgentLogsWhoMadeAJournalLarger(t *testing.T) {
 		}
 	}
 }
+
+// Rule 436: the agent makes a small journal larger by itself, never smaller,
+// and leaves a drive alone that is short of space.
+func TestASmallJournalGrowsByItself(t *testing.T) {
+	const mb, gb = int64(1) << 20, int64(1) << 30
+	for _, c := range []struct{ size, total, want int64 }{
+		{32 * mb, 100 * gb, 512 * mb},
+		{32 * mb, 40 * gb, 408 * mb}, // a hundredth of the drive
+		{32 * mb, gb / 2, 0},         // a boot partition
+		{512 * mb, 100 * gb, 0},
+		{2 * gb, 100 * gb, 0},
+		{0, 100 * gb, 0}, // no journal
+	} {
+		if got := journalAutoWant(c.size, c.total); got != c.want {
+			t.Errorf("%+v: %d", c, got)
+		}
+	}
+	if full := journalAutoRoom("C:", 480*mb, 11*gb, 100*gb); full != "" {
+		t.Error(full)
+	}
+	if full := journalAutoRoom("C:", 480*mb, 10*gb, 100*gb); !strings.Contains(full, "C: has only") {
+		t.Error(full)
+	}
+	if full := journalAutoRoom("D:", 480*mb, 21*gb, 4000*gb); full != "" {
+		t.Error(full)
+	}
+	if text := journalAutoText("C:", 32*mb, 512*mb, nil); !strings.Contains(text, "from 32 MB to 512 MB") {
+		t.Error(text)
+	}
+
+	ctx := context.Background()
+	for _, c := range []struct {
+		ctx  context.Context
+		want bool
+	}{
+		{ctx, false},
+		{replWithJournal(ctx, false), false},
+		{replWithJournal(ctx, true), true},
+		{replWithJournal(replWithRead(ctx, false, true), true), true},
+		{replWithJournal(replWithRead(ctx, true, false), true), false}, // the services wait
+	} {
+		if replMayGrowJournals(c.ctx) != c.want {
+			t.Errorf("%+v", c)
+		}
+	}
+
+	short := replShortJournalOf([]string{`C:\`}, "", 32*mb, 32*mb, false)
+	if !short.now || replShortJournalOf([]string{`C:\`}, "", 32*mb, 32*mb, true).now {
+		t.Error("only a journal that was too short for the round helps at once")
+	}
+	if short.grown(128 * mb); short.Want != 0 || short.Size != 128*mb || !strings.Contains(short.Text, "made it larger, from 32 MB to 128 MB") {
+		t.Errorf("%+v", short)
+	}
+	if kept := replSettingsNotKept(replJobSpec{KeepJournalSize: true}, replJobSpec{}); len(kept) != 1 {
+		t.Error(kept)
+	}
+}

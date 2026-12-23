@@ -103,11 +103,14 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	checks = append(fixRow, checks...)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
 	checks = append(checks, acAcceptedRows(cut, input.Agent, input.Job)...)
-	if acAppsReady(facts, spec.StopServices) {
+	appsReady := acAppsReady(facts, spec.StopServices)
+	if appsReady {
 		// The first time the applications answer after a cutover measures
 		// the downtime estimate's application stages (rule 280).
 		mhStoreForDir(a.update.appDataRoot).RecordAppReady(input.Agent, input.Job, time.Now(), time.Since(began).Seconds(), len(spec.StopServices))
 	}
+	checks = append(checks, acDowntimeRows(cut, input.Agent, input.Job, appsReady && facts.Identity == "moved",
+		mhStoreForDir(a.update.appDataRoot).AppReadyAt(input.Agent, input.Job, lcDownSeen(cut, input.Agent, input.Job)))...)
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
 }
 

@@ -561,6 +561,11 @@ func TestTheExpectedDowntimeEndsWhenTheServicesAreBack(t *testing.T) {
 	if w := ceEstimateMigration(mhMigration{}, ceContext{AgentJob: &in.View}, ceOptions{}, now).Warnings; len(w) != 2 || !strings.Contains(w[0], "restart the old server once") {
 		t.Fatal(w)
 	}
+	// An agent from before rule 434 gets the fix with its update.
+	in.View.Status.Notes = []string{strings.TrimSuffix(replOpenUnknownNote("C:"), " "+replOpenNoAnswer)}
+	if d := replWholeDrives(in.View.Status, 0)[0]; d.Want != 0 || !strings.Contains(d.Text, "update the agent on the old server") || !strings.Contains(d.Text, "does not have to restart") {
+		t.Fatalf("%+v", d)
+	}
 	in.View.Status.Notes = nil
 	for _, s := range ahEvaluate(in, now).Downtime.Steps {
 		if s.ID == "lastround" && strings.Contains(s.Basis, "tracking") {

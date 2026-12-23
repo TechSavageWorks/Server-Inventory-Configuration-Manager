@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -60,5 +61,34 @@ func TestMakingAJournalLargerKeepsItsRecords(t *testing.T) {
 	}
 	if _, _, err := vsGrowJournal(drive, 1<<30); err != nil {
 		t.Log("1 GB:", err)
+	}
+}
+
+// Rule 436: before the first copy, with all records kept.
+func TestTheAgentMakesASmallJournalLarger(t *testing.T) {
+	number, letter, detach := replTestNTFSDisk(t, 40<<30)
+	defer detach()
+	replTestSmallJournal(t, letter)
+	before := replTestJournal(t, letter)
+	lines := []string{}
+	log := func(line string) { lines = append(lines, line); t.Log(line) }
+	marks := replJournalMarks([]int{number})
+	replGrowJournals("job", marks, log)
+	after := replTestJournal(t, letter)
+	if after.ID != before.ID || after.First != before.First || after.Size < 256<<20 || len(lines) != 1 || !strings.Contains(lines[0], letter[:2]) {
+		t.Fatalf("%+v %+v %v", before, after, lines)
+	}
+	for name, mark := range marks {
+		if strings.Contains(lines[0], replVolumeLabel(name)) && mark.Size != after.Size {
+			t.Fatalf("the round goes on with %+v", mark)
+		}
+	}
+	if replGrowJournals("job", replJournalMarks([]int{number}), log); len(lines) != 1 {
+		t.Fatal("made larger twice")
+	}
+	opened := &replOpenedDisks{Short: []replShortJournal{replShortJournalOf([]string{letter}, "", after.Size, after.Size, false)}}
+	replGrowShortJournals(opened, log)
+	if got := replTestJournal(t, letter); got.Size <= after.Size || got.ID != before.ID || opened.Short[0].Want != 0 {
+		t.Fatalf("%+v %+v", got, opened.Short[0])
 	}
 }
