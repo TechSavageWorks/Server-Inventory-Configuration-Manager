@@ -56,7 +56,10 @@ type mvScreen struct {
 	keep     int
 	leaving  bool
 	shift    shScreen
+	shell    *mvShell
 
+	head    *ui.Box
+	look    *ui.IconButton
 	tabs    *ui.SegSwitch
 	refresh *ui.Button
 	stepper *ui.Stepper
@@ -81,6 +84,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	head.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(12, 20)}
 	}
+	s.head = head
 	s.stepper = ui.NewStepper("Choose the new drive", "Review", "Copy", "Start from it")
 	s.content = ui.VBox(14)
 	s.content.Style.Padding = ui.Insets{Top: 16, Right: 20, Bottom: 20, Left: 20}

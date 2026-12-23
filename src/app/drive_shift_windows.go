@@ -270,7 +270,13 @@ func (m *mvWindows) shiftWith(do func(context.Context, mvLog) error) error {
 	if err != nil {
 		return errors.New("A partition is already being moved")
 	}
+	if !m.app.beginCriticalOperation() {
+		err := errors.New("An update is being installed")
+		m.shift.finish(err)
+		return err
+	}
 	go mvAwake(func() {
+		defer m.app.endCriticalOperation()
 		log, end := m.openLog(&m.shift)
 		defer end()
 		log("Drive Toolkit %s. Move a partition.", appVersion)

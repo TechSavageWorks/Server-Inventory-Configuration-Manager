@@ -86,6 +86,9 @@ type Window struct {
 	posted              []func()
 }
 
+// ClassName is the class of every window this package opens.
+const ClassName = "ServerInventoryMigrationManagerNativeWindow"
+
 var (
 	windowsMu  sync.Mutex
 	windowsBy  = map[uintptr]*Window{}
@@ -94,7 +97,7 @@ var (
 	classErr   error
 	gdipOnce   sync.Once
 	gdipErr    error
-	className  = u16("ServerInventoryMigrationManagerNativeWindow")
+	className  = u16(ClassName)
 	wndProcPtr = syscall.NewCallback(wndProc)
 )
 

@@ -158,7 +158,15 @@ func (m *mvWindows) Start(plan mvPlan) error {
 	if err != nil {
 		return err
 	}
-	go mvAwake(func() { m.run(ctx, plan) })
+	if !m.app.beginCriticalOperation() {
+		err := errors.New("An update is being installed")
+		m.job.finish(err)
+		return err
+	}
+	go mvAwake(func() {
+		defer m.app.endCriticalOperation()
+		m.run(ctx, plan)
+	})
 	return nil
 }
 
