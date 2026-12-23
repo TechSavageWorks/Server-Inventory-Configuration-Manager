@@ -279,7 +279,8 @@ func TestExpectedDowntimeBreakdown(t *testing.T) {
 	if d.Total != sum || d.Min > d.Total || d.Max <= d.Total {
 		t.Fatalf("total %d sum %d range %d-%d", d.Total, sum, d.Min, d.Max)
 	}
-	if d.Confidence != "high" {
+	// How long the services take to stop is only a guess here (rule 415).
+	if d.Confidence != "medium" {
 		t.Fatalf("three measured steps: %s", d.Confidence)
 	}
 	// Journal-based final copy: minutes, not the 2-hour walk of E:.
@@ -490,6 +491,46 @@ func TestTheEstimateUsesWhatTheLastCutoverTook(t *testing.T) {
 	p.FinalRun = &vsFinalRun{Method: "journal", FinishedAt: now, Seconds: 18, BytesDone: 1 << 20}
 	if got := est(); got.ScanSec != 18 || got.TotalSec >= fp.TotalSec {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// Lab, 2026-12-23 (rule 415): 3 minutes were expected with high confidence. The
+// services were back after 6, and nobody had counted the read of a whole disk.
+func TestTheExpectedDowntimeEndsWhenTheServicesAreBack(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	in := rdyInput{Now: now, Plan: &vsPlan{Source: "OLD01", Every: 15, Job: "job1"}, Ahead: &ahInput{ShutdownSec: 82, PrepareSec: 50, RestartSec: 4}}
+	in.View.Spec = replJobSpec{ID: "job1", StopServices: []string{"MSSQLSERVER"}}
+	in.View.Status.RecentRounds = []replRoundRecord{
+		{Kind: "initial", Status: "ok", DurationSeconds: 900},
+		{Kind: "cutover", Status: "ok", DurationSeconds: 200, StopServicesSeconds: 5.1},
+		{Kind: "sync", Status: "ok", DurationSeconds: 77.5},
+		{Kind: "sync", Status: "failed", DurationSeconds: 3},
+	}
+	in.View.Status.Notes = []string{"Something else.", replTrackOffNote("C:")}
+	start, _, ok := ceAppStages(mhMigration{}, ceContext{AgentJob: &in.View})
+	if !ok {
+		t.Fatal("no stage for a stopped SQL Server")
+	}
+	in.Ahead.Apps = &start
+	d := ahEvaluate(in, now).Downtime
+	got := map[string]ahDowntimeStep{}
+	for _, s := range d.Steps {
+		got[s.ID] = s
+	}
+	if got["stop"].Seconds != 6 || got["lastround"].Seconds != 78 || !strings.Contains(got["lastround"].Basis, "tracking is off") {
+		t.Fatalf("%+v", d.Steps)
+	}
+	if got["restart"].Seconds != ceDefaultBootSec || got["restart"].Source != "default" || got["services"].Seconds != ceAppStartHeavySec {
+		t.Fatalf("a restart that was only ordered counted as done: %+v", d.Steps)
+	}
+	if d.Confidence == "high" || d.Total < 330 || d.Max < d.Total {
+		t.Fatalf("%+v", d)
+	}
+	in.View.Status.Notes = nil
+	for _, s := range ahEvaluate(in, now).Downtime.Steps {
+		if s.ID == "lastround" && strings.Contains(s.Basis, "tracking") {
+			t.Fatal(s.Basis)
+		}
 	}
 }
 
