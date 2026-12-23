@@ -80,6 +80,14 @@ func TestReplMovedServerGetsItsAddressBackOnceAndRestarts(t *testing.T) {
 	if json.Unmarshal(raw, &rec) != nil || rec.Result != "restored" || rec.Adapter != "{NEW}" {
 		t.Fatalf("record %s", raw)
 	}
+	a.jobs["j1"] = &replJob{spec: replJobSpec{ID: "j1", Name: "APP01"}}
+	a.alertMoved("warning", "moved-network", "got its address back")
+	p.live = []replLiveNIC{{Guid: "{NEW}", Ethernet: true, Up: true, Usable: true}} // rule 437: it has an address after the restart
+	a.restoreMovedNetwork(stop)
+	if n := len(a.alerts); n != 1 || !a.alerts[0].Cleared {
+		t.Fatalf("the alert stays: %+v", a.alerts)
+	}
+	p.live = []replLiveNIC{{Guid: "{NEW}", Ethernet: true, Up: true}}
 	a.restoreMovedNetwork(stop) // at most once, even if the address is lost again
 	if len(p.set) != 1 || p.restarts != 1 {
 		t.Fatal("acted twice")

@@ -134,6 +134,13 @@ func vmVolumeExtent(name string, diskNumber int) (vmVolumeOnDisk, bool, error) {
 	if windows.GetVolumeInformation(windows.StringToUTF16Ptr(name), nil, 0, nil, nil, nil, &fileSystem[0], uint32(len(fileSystem))) == nil {
 		volume.FileSystem = windows.UTF16ToString(fileSystem)
 	}
+	volume.Mounts = vmVolumeMounts(name)
+	return volume, true, nil
+}
+
+// vmVolumeMounts lists where a volume is mounted: its drive letter, folders.
+func vmVolumeMounts(name string) []string {
+	var mounts []string
 	paths := make([]uint16, 1024)
 	var length uint32
 	if windows.GetVolumePathNamesForVolumeName(windows.StringToUTF16Ptr(name), &paths[0], uint32(len(paths)), &length) == nil {
@@ -141,13 +148,13 @@ func vmVolumeExtent(name string, diskNumber int) (vmVolumeOnDisk, bool, error) {
 		for i := 0; i < int(length) && i < len(paths); i++ {
 			if paths[i] == 0 {
 				if i > start {
-					volume.Mounts = append(volume.Mounts, windows.UTF16ToString(paths[start:i]))
+					mounts = append(mounts, windows.UTF16ToString(paths[start:i]))
 				}
 				start = i + 1
 			}
 		}
 	}
-	return volume, true, nil
+	return mounts
 }
 
 // vmLogicalToPhysical asks Windows where one volume offset lies on disk.

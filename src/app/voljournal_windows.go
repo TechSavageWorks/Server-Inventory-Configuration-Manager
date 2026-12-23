@@ -30,7 +30,7 @@ type vsJournalRequest struct {
 	// person's press sets it; older agents ignore it.
 	TurnOn bool `json:",omitempty"`
 	// Grow raises the journal's size limit to this many bytes first (rule
-	// 425), also only for a person's press; older agents ignore it.
+	// 425), also only for a person's press (rule 436 is the agent's own); older agents ignore it.
 	Grow int64 `json:",omitempty"`
 }
 
@@ -101,7 +101,12 @@ func vsTurnOnJournal(drive string) error {
 // that is large enough stays as it is. It returns the limit before and after.
 func vsGrowJournal(drive string, want int64) (was, is int64, err error) {
 	root := strings.ToUpper(drive) + ":"
-	volume, err := replOpenVolume(`\\.\` + root)
+	return vsGrowJournalAt(`\\.\`+root, root+`\`, root, want)
+}
+
+// vsGrowJournalAt does it for a volume by its device and its root folder.
+func vsGrowJournalAt(device, folder, root string, want int64) (was, is int64, err error) {
+	volume, err := replOpenVolume(device)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -119,7 +124,7 @@ func vsGrowJournal(drive string, want int64) (was, is int64, err error) {
 	if before.Size >= want {
 		return before.Size, before.Size, nil
 	}
-	used, total, ok := vsSpace(root + `\`)
+	used, total, ok := vsSpace(folder)
 	if !ok {
 		return before.Size, before.Size, fmt.Errorf("the free space of %s could not be read", root)
 	}

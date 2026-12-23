@@ -134,6 +134,9 @@ func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
 	}
 	for _, j := range jobs.Jobs {
 		if j.Spec.ID == o.job {
+			if o.a != nil {
+				o.a.livecut.sawJob(o.agent, o.job, j, time.Now())
+			}
 			return j, nil
 		}
 	}
@@ -1308,7 +1311,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	a.volsync.mu.Unlock()
 	carried := lcCarried(a.livecut.View(), agent, job)
 	if why := lcPasswordNeeded(plan, a.serviceMode, hasPassword, carried["drives"]); why != "" {
-		return errors.New(why)
+		return errors.New(lcPasswordWaits(why, lcDownCarried(a.livecut.View(), agent, job)))
 	}
 	// The record of a finished cutover ends here, and with it the only proof
 	// that the moved server used these drives when nothing was prepared.
