@@ -118,6 +118,44 @@ func acStarting(v *lcView, agent, job string, now time.Time) bool {
 	return false
 }
 
+// acCutover finds the record of a job's cutover for the after-cutover checks
+// and says whether the moved server is still starting (rule 423). A console
+// on another computer holds no record of its own: the cutover ran on the
+// target, so the record is the one its Target Service last reported. That
+// answer can be from just before the restart, because the target goes away
+// with it, so a cutover that was past the old server's shutdown when the
+// target was last heard counts as starting too.
+func acCutover(own *lcView, targets []replTargetRow, agent, job string, now time.Time) (*lcView, bool) {
+	mine := func(v *lcView) bool {
+		return v != nil && v.Job == job && (agent == "" || v.Agent == "" || v.Agent == agent)
+	}
+	var cut *lcView
+	var live replTargetLive
+	if mine(own) {
+		cut = own
+	}
+	for _, t := range targets {
+		if t.Live.Info == nil || !mine(t.Live.Info.LiveCut) {
+			continue
+		}
+		if v := t.Live.Info.LiveCut; cut == nil || v.Started.After(cut.Started) {
+			cut, live = v, t.Live
+		}
+	}
+	if acStarting(cut, agent, job, now) {
+		return cut, true
+	}
+	if cut == nil || !cut.Running || live.Reachable || !cut.RolledBack.IsZero() || now.Sub(live.LastContact) >= acStartTime {
+		return cut, false
+	}
+	for _, s := range cut.Steps {
+		if s.ID == "shutdown" && s.State == "done" {
+			return cut, true
+		}
+	}
+	return cut, false
+}
+
 // acSweepDrives lists the drives the after-cutover checks have the moved
 // server read (the read sweep) for this console's live cutover of the job:
 // only when its final copy was checked by the changed files with the read
@@ -358,6 +396,11 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 			case state == "":
 				allRunning = false
 				add("svc:"+name, "services", name, "fail", "Not found on the moved server.", "")
+			case f.Starting && f.Identity == "moved":
+				// Rule 423: the services start one after another, some
+				// only after the first start's own steps.
+				allRunning = false
+				add("svc:"+name, "services", name, "running", "Not running yet ("+strings.ToLower(state)+"). The moved server is still starting its services. This is checked again by itself.", "")
 			default:
 				allRunning = false
 				add("svc:"+name, "services", name, "fail", state+". Start it on the moved server.", "")
