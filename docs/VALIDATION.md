@@ -10,6 +10,18 @@ Published 2026-12-23 at 17:19 UTC. The batch reused the passing checks of the sa
 - **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393186052) passed and refreshed the demo and tour.
 - **Not tested.** The new warning in the Cut over window was checked by the pull request's page check only, not in a lab cutover. UAC prompts and physical desktop use were not exercised.
 
+## 3.6.55 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.55) | [fc1a8370e52a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fc1a8370e52a944f705e22998b8afdae9655973e) | [51374139424](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51374139424) (success, publish re-run once) | `1f01a290d520313f487e687cfcca46ce5464051242b26b79da8b4b58566cf3f8` |
+
+Published 2026-12-23 at 16:07 UTC. The batch reused the passing checks of the same tree; only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 53,230,384-byte application and passed the native and preview tests on it. The first publish attempt failed when GitHub answered the release creation with HTTP 500 before any release or tag existed; the re-run published the same signed build and verified the public feed and downloads. The update feed reports 3.6.55.
+
+- **In-app update.** [3.6.44 to 3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51379189955) and [3.6.54 to 3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51379195652) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51377738952) passed and refreshed the demo and tour.
+- **Lab.** The signed lab build of #1318 (dfdab965) passed all four lab tests. Known issue: a long last round on disks copied as blocks when the change journal does not go back to the old server's last start. UAC prompts and physical desktop use were not exercised.
+
 ## 3.6.54 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
