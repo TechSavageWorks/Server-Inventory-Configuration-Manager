@@ -24594,7 +24594,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('vmCompareBody').addEventListener('click',function(e){var tr=e.target.closest('tr[data-compare]');if(!tr){return;}var key=tr.getAttribute('data-compare');vmCompareOpen[key]=!vmCompareOpen[key];renderVmCompare();});
   byId('vmCompareBody').addEventListener('keydown',function(e){if((e.key==='Enter'||e.key===' ')&&e.target.getAttribute('data-compare')){e.preventDefault();var key=e.target.getAttribute('data-compare');vmCompareOpen[key]=!vmCompareOpen[key];renderVmCompare();var row=document.querySelector('[data-compare="'+key+'"]');if(row){row.focus();}}});
   // Replication tab: the central console for replication agents and jobs.
-  var rpTrusted={},rpPending={},rpState=null,rpBusy=false,rpEditing=null,rpDetail=null,rpDisks=null,rpDisksSeen=null,rpDisksAt=0,rpReceiver=null,rpLastPoll=0,rpPushSerial=-1,rpArm={},rpLogShown=false,rpCancelRunning=false;
+  var rpTrusted={},rpPending={},rpState=null,rpBusy=false,rpEditing=null,rpDetail=null,rpDisks=null,rpDisksSeen=null,rpDisksAt=0,rpReceiver=null,rpLastPoll=0,rpPushSerial=-1,rpArm={},rpLogShown=false,rpCancelRunning=false,rpCancelAsked=false;
   var rpStateLabels={'new':'Waiting for the first round',idle:'Up to date',syncing:'Sending changes',paused:'Paused',error:'Failing, will retry',held:'Paused for a test failover','cutting-over':'Cutting over','cut-over':'Cut over'};
   function rpAgents(){return vmArr(rpState&&rpState.agents);}
   function rpAgent(id){var found=null;rpAgents().forEach(function(a){if(a.id===id){found=a;}});return found;}
@@ -25272,9 +25272,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     return null;
   }
+  // Rule 424: a cutover was asked for and everything is compared first, while
+  // the services run.
+  function rpCutAsked(j){var st=(j&&j.status)||{};return st.state!=='cut-over'&&st.state!=='cutting-over'&&!!rpTime(st.cutoverAsked);}
   function rpStateText(j){
     var st=j.status||{},fs=rpFilesSummary(j);
     var hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
+    if(rpCutAsked(j)){return 'Preparing the cutover';}
     if(hold){return hold.label;}
     if(st.state==='error'){return 'Failed';}
     if(st.state==='cut-over'&&st.moveFinish){var mf=st.moveFinish;if(mf.running){return 'Finishing the move';}if(mf.result==='pass'){return 'Move finished';}}
@@ -25334,6 +25338,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpJobAdvice(a,j){var st=j.status||{},b=rpJobBucket(j),live=a.live||{},fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j);
     if(st.native){return 'Open Native copy status to check the provider before resuming this job.';}
     if(st.state!=='cut-over'&&st.state!=='cutting-over'&&rpCutMissed(j)){return rpCutMissed(j);}
+    if(rpCutAsked(j)){return 'Everything is compared while the server works. Its services stop after that, and the cutover starts by itself.';}
     if(st.state==='paused'&&rpCutAt(j)){return 'Paused. The cutover on '+rpWhen(rpCutAt(j))+' resumes it and copies what changed first.';}
     if(fs){
       if(b==='failing'){
@@ -25524,7 +25529,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var s0=seeded?'done':(err?(hardErr?'failed':'warn'):'current');
     var s1=!seeded?'todo':(cut||cutting?'done':(err?(hardErr?'failed':'warn'):(copying?'current':(rpJobBucket(j)==='behind'?'warn':'done'))));
     var s2=cut||cutting?'skip':'todo',s3=cut?'done':(cutting?'current':'todo');
-    var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':err?(hardErr?'Drive copy failed':'Files in use on old server'):copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
+    var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':rpCutAsked(j)?'Preparing the cutover':err?(hardErr?'Drive copy failed':'Files in use on old server'):copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale==='pending'?'Checking the agent':stale?'Agent not answering':rpStateText(j));
   }
   function rpLocalVsState(){
@@ -25682,7 +25687,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           var old=ended||needPass||untold?null:rpTargetOlder(a.id,j);if(old){var ob=rpButton('Update target','data-rp-target-update',old.id);ob.classList.add('dp-fix');rpTargetUpdateFace(ob,old);cell.appendChild(ob);}
           // Rule 399: a set cutover shows its time in the row, and one that did not happen says so.
           var cutOff=untold||lcRowView(a.id,j)||st.state==='cut-over'||st.state==='cutting-over'?'':rpCutMissed(j);if(cutOff){var mh=el('span','dp-hint warn',j.timedCutover.started?'Scheduled cutover stopped':'Scheduled cutover not started');mh.setAttribute('data-rp-missed',key);mh.title=cutOff;cell.appendChild(mh);}
-          if(ended||needPass||old||untold||cutOff){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
+          var prep=!stale&&!untold&&rpCutAsked(j);if(prep){var ph2=el('span','dp-hint','Preparing the cutover');ph2.setAttribute('data-rp-preparing',key);ph2.title=advice;cell.appendChild(ph2);}
+          if(ended||needPass||old||untold||cutOff||prep){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
           tr.appendChild(rpProgressCell(j,true,a.id));
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
@@ -25695,7 +25701,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':rpCutAt(j)&&st.state!=='cutting-over'?'Cutover '+rpWhen(rpCutAt(j)):st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
-          else if(!stale&&!untold&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
+          else if(!stale&&!untold&&rpSeeded(j)&&!rpCutAsked(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
           open.appendChild(oc);tr.appendChild(open);
           tr.setAttribute('data-rp-row',key);tr.setAttribute('data-dp-id',key);tbody.appendChild(tr);
         });
@@ -28582,6 +28588,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       msgText=stall||st.message||'';
     }
     if(st.state!=='cut-over'&&st.state!=='cutting-over'&&rpCutMissed(j)){msgText=rpCutMissed(j);}
+    else if(rpCutAsked(j)){msgText='Preparing the cutover: everything is compared while the server works. No service is stopped yet.';}
     else if(st.state==='paused'&&rpCutAt(j)){msgText='Paused. The cutover on '+rpWhen(rpCutAt(j))+' resumes it and copies what changed first.';}
     return {msgText:msgText,target:jobTgt,tgtPlace:tgtPlace};
   }
@@ -29059,12 +29066,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpLogButton').disabled=rpBusy||!j;byId('rpLogButton').classList.toggle('hidden',!j);
     var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lcDone(lvCv)||lvCv.running))),cutDone=done&&!resume;
-    byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||!canCut||!typed;offWhy(byId('rpCutover'),(rpBusy||rpCutAsking)&&byId('rpCutForm').open?'Waiting for the servers to answer. What happens now is said beside the buttons.':'');byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
-    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?'Continue the cutover…':(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
+    var asked=rpCutAsked(j);
+    byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||asked||!canCut||!typed;offWhy(byId('rpCutover'),(rpBusy||rpCutAsking)&&byId('rpCutForm').open?'Waiting for the servers to answer. What happens now is said beside the buttons.':'');byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
+    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?'Continue the cutover…':(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
     // The window closes by itself only when its cutover runs or there is
     // nothing left to cut over. A check that fails meanwhile is said in it.
-    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy&&!rpCutAsking&&(!j||cutDone||busy||lvMine&&lvCv.running)){actShow(byId('rpCutForm'),false);}else{rpCutCarrySync(carries,spec);byId('rpCutTitle').textContent=(carries?'Continue the cutover of ':'Cut over ')+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!canCut&&!done?byId('rpCutOpen').title:!typed?carries&&cfmStyle()==='tick'?'Tick that the old server stayed off to continue.':(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
-    var cutNote=!done&&!busy&&!!rpCutMissed(j);byId('rpUnschedule').disabled=rpBusy||!j||(!rpCutAt(j)&&!busy&&!cutNote);byId('rpUnschedule').classList.toggle('hidden',!j||(!rpCutAt(j)&&!busy&&!cutNote));byId('rpUnschedule').textContent=busy?'Cancel cutover':cutNote?'Clear missed cutover':'Cancel scheduled cutover';if(!byId('rpUnschedule').disabled){byId('rpUnschedule').title=busy?'Stops the cutover that is running.':cutNote?'Forgets the missed time and its alert. Copies carry on.':'Takes the time back. Copies carry on.';}
+    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy&&!rpCutAsking&&(!j||cutDone||busy||asked||lvMine&&lvCv.running)){actShow(byId('rpCutForm'),false);}else{rpCutCarrySync(carries,spec);byId('rpCutTitle').textContent=(carries?'Continue the cutover of ':'Cut over ')+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!canCut&&!done?byId('rpCutOpen').title:!typed?carries&&cfmStyle()==='tick'?'Tick that the old server stayed off to continue.':(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
+    var cutNote=!done&&!busy&&!!rpCutMissed(j);byId('rpUnschedule').disabled=rpBusy||!j||(!rpCutAt(j)&&!busy&&!asked&&!cutNote);byId('rpUnschedule').classList.toggle('hidden',!j||(!rpCutAt(j)&&!busy&&!asked&&!cutNote));byId('rpUnschedule').textContent=busy||asked?'Cancel cutover':cutNote?'Clear missed cutover':'Cancel scheduled cutover';if(!byId('rpUnschedule').disabled){byId('rpUnschedule').title=busy?'Stops the cutover that is running.':asked?'Takes the cutover back. No service was stopped, and copies carry on.':cutNote?'Forgets the missed time and its alert. Copies carry on.':'Takes the time back. Copies carry on.';}
     byId('rpcoChangeOpen').disabled=byId('rpEdit').disabled||!rpEditing||!rpcoSame(rpEditing);
     var postCutover=cutDone&&!(lvMine&&lvCv.running);
     byId('rpcoChecklist').disabled=rpBusy||!postCutover;byId('rpcoChecklist').classList.toggle('hidden',!postCutover);
@@ -30141,7 +30149,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(action==='delete'){if(rpLogState.open){closeRpLogDrawer();}rpDetail=null;rpPick='';byId('rpDetails').classList.add('hidden');notice('The job was deleted. The copies on the receiver were left as they are.',false);return;}
       if(action==='pause'||action==='pause-anyway'||action==='resume'){vsLoad();return;}
       if(action==='cutover'||action==='schedule'){byId('rpLiveStatus').textContent='';}
-      vmSetStatus('rpDetailsStatus',{sync:'A round starts within a few seconds.',rescan:'The next round rescans the receiver first.',clear:'Alerts cleared.',rehearse:'Rehearsal requested. Check service recovery on the paused source before resuming.','take-over-cutover':'This console now drives the cutover.',cutover:'Cutting over. Watch the state: start the new machine once it says Cut over.',schedule:'Cutover scheduled.','cancel-cutover':rpCancelRunning?'Cancelling: the final round stops and the stopped services start again. Replication carries on.':'The scheduled cutover was cancelled.'}[action]||'Done.',false);
+      vmSetStatus('rpDetailsStatus',{sync:'A round starts within a few seconds.',rescan:'The next round rescans the receiver first.',clear:'Alerts cleared.',rehearse:'Rehearsal requested. Check service recovery on the paused source before resuming.','take-over-cutover':'This console now drives the cutover.',cutover:'The cutover was asked for. Everything is compared first while the server works, unless that was done in the last 2 hours. Then its services stop. Start the new machine once it says Cut over.',schedule:'Cutover scheduled.','cancel-cutover':rpCancelRunning?'Cancelling: the final round stops and the stopped services start again. Replication carries on.':rpCancelAsked?'The cutover was canceled. No service was stopped.':'The scheduled cutover was cancelled.'}[action]||'Done.',false);
       if(inCut){cfmClear(byId('rpCutoverTyped'));actShow(byId('rpCutForm'),false);}
     });
   }
@@ -34840,7 +34848,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('rpSchedule').addEventListener('click',function(){var d=new Date(byId('rpCutoverAt').value);if(isNaN(d.getTime())){vmSetStatus('rpCutStatus','Choose the date and time to cut over.',true);return;}var n=rpJobName();
     var pl=rpLivePlan();if(pl){rpScheduleLive(pl,d,n);return;}
     cfmAsk({title:'Schedule the cutover of '+n,text:['Scheduled for '+fmtWhen(d)+'. '+svcCutSummary()],button:'Schedule cutover'},function(){rpJobAction('schedule',{at:d.toISOString(),typed:rpTyped()});});});
-  byId('rpUnschedule').addEventListener('click',function(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),running=!!(j&&j.status&&j.status.state==='cutting-over');rpCancelRunning=running;rpJobAction('cancel-cutover');});
+  byId('rpUnschedule').addEventListener('click',function(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),running=!!(j&&j.status&&j.status.state==='cutting-over');rpCancelRunning=running;rpCancelAsked=rpCutAsked(j);rpJobAction('cancel-cutover');});
   byId('rpReceiverLog').addEventListener('click',function(){request('POST','/api/open',{kind:'receiverlog'},function(err){vmSetStatus('rpDetailsStatus',err?('The receiver log could not be opened: '+err+' It is written only on the computer that receives the copies, once its receiver has started.'):'The receiver log opened.',!!err);});});
   byId('rpOpenPlans').addEventListener('click',function(){if(rpDetail&&typeof asOpenFor==='function'){asOpenFor({key:'job:'+rpDetail.agent+'|'+rpDetail.id});}});
   byId('rpDelete').addEventListener('click',function(){if(!rpDetail){return;}var d=rpDetail,n=rpJobName();

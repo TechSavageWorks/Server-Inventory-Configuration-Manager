@@ -431,6 +431,9 @@ type replJobStatus struct {
 	FinalCopyByTarget bool `json:"finalCopyByTarget,omitempty"`
 	// Public digest, never the private grant carried on the copied disk.
 	BootReceipt string `json:"bootReceipt,omitempty"`
+	// CutoverAsked is when a cutover was asked for that first compares
+	// everything while the services run (rule 424), until they are stopped.
+	CutoverAsked time.Time `json:"cutoverAsked,omitempty"`
 	// CutoverSetAt is when the scheduled cutover was set. A round that
 	// fails after it holds the schedule (AGENTS rule 260): the cutover is
 	// not started on a copy whose latest attempt failed.
@@ -709,6 +712,8 @@ type replJob struct {
 	verifyAhead bool
 	// aheadFor is the scheduled cutover that such a round was started for.
 	aheadFor time.Time
+	// ahead is the comparison before a cutover (repl_ahead.go, rule 424).
+	ahead replAhead
 	// cutoverBy is the console that drives this job's cutover (a key id,
 	// replConsoleID); only it may act on the job while its lease is fresh.
 	cutoverBy string
@@ -966,6 +971,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			a.jobs[item.Spec.ID] = job
 		}
 		a.alerts, a.alertID = saved.Alerts, saved.AlertID
+		a.dropAskedLocked()
 	}
 	return a, nil
 }
@@ -1668,6 +1674,10 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 	if job == nil {
 		return errors.New("there is no such job")
 	}
+	compareFirst := action == replActCutoverAhead
+	if compareFirst {
+		action = "cutover"
+	}
 	if err := a.cutoverOwnerCheckLocked(job, caller, action); err != nil {
 		return err
 	}
@@ -1857,7 +1867,8 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			}
 			startup = approval.parcel
 		}
-		if job.cancel != nil {
+		compareFirst = compareFirst && attempt == "" && approval == nil && job.wantsAhead(a.now())
+		if job.cancel != nil && !(compareFirst && job.running && job.ahead.running) {
 			job.cancel()
 		}
 		job.boot = startup
@@ -1872,6 +1883,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			job.cutoverBy = caller
 		}
 		a.logLocked(job, "Cutover was asked for%s.", a.consoleWordsLocked(caller))
+		if compareFirst {
+			a.askAheadLocked(job)
+		}
 	case "finish-by-hand":
 		// The operator finished the cutover themselves (the source is shut
 		// down and the new VM was started from the copies): the job stops
@@ -2116,6 +2130,10 @@ func (a *replAgent) Tick() {
 		if state == replStateCutDone || a.targetsBootDevice(job.spec) {
 			continue
 		}
+		if !job.cutover && !job.status.CutoverAsked.IsZero() {
+			job.status.CutoverAsked = time.Time{} // canceled, or stopped by Pause
+			changed = true
+		}
 		// Recovery point age.
 		if point := replDiskCopyAt(replJobView{Spec: job.spec, Status: job.status, RecoveryTracking: true}); !point.IsZero() && state != replStateHeld && !strings.HasPrefix(job.status.Message, "Rolled back") {
 			age := now.Sub(point)
@@ -2162,6 +2180,9 @@ func (a *replAgent) Tick() {
 			job.cutover = true
 			job.spec.CutoverAt = nil
 			a.logLocked(job, "The scheduled cutover time has come.")
+			if job.wantsAhead(now) {
+				a.askAheadLocked(job)
+			}
 			changed = true
 		}
 		if at := job.spec.CutoverAt; !job.cutover && at != nil && state == replStateIdle && replAheadDue(job.spec, job.status, *at, job.aheadFor, now) && !time.Now().Before(a.updateHold) {
@@ -2174,6 +2195,10 @@ func (a *replAgent) Tick() {
 			continue
 		}
 		if job.cutover {
+			if a.tickAheadLocked(job, now) {
+				changed = true
+				continue
+			}
 			a.startLocked(job, true, false)
 			changed = true
 			continue
@@ -2288,7 +2313,11 @@ func replVerifiedWords(state *vmCopyState) string {
 func replCutoverNow(ctx context.Context, c interface {
 	Action(ctx context.Context, id, action string) error
 }, id string, st *replJobStatus) error {
-	if err := c.Action(ctx, id, "cutover"); err != nil {
+	err := c.Action(ctx, id, replActCutoverAhead)
+	if err != nil && strings.Contains(err.Error(), "unknown action") {
+		err = c.Action(ctx, id, "cutover") // an agent from before rule 424
+	}
+	if err != nil {
 		return err
 	}
 	if st == nil || st.State != replStatePaused {
@@ -2329,6 +2358,7 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 	job.liveReady = false
 	ahead := job.verifyAhead && !cutover
 	job.verifyAhead = false
+	job.ahead.running = ahead
 	ctx, cancel := context.WithCancel(context.Background())
 	job.running, job.cancel = true, cancel
 	job.status.LastStart = a.now().UTC()
@@ -2336,6 +2366,7 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 	if cutover {
 		job.stopCutover = cancel
 		job.parkedAt = time.Time{}
+		job.status.CutoverAsked = time.Time{}
 		job.status.FinalCopyByTarget = false
 		job.recovery = a.newServiceRecovery()
 		job.status.State, job.status.Message = replStateCutover, replCuttingOverText("stopping", len(job.spec.Disks))
@@ -2915,6 +2946,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			job.status.Rounds++
 		}
 		job.status.Failures, job.status.LastError = 0, ""
+		if len(leftOut) == 0 && (ahead || verifyCopy) {
+			job.ahead.whole = a.now()
+		}
 		if job.status.InitialCopyAt.IsZero() && len(leftOut) == 0 {
 			job.status.InitialCopyAt = a.now().UTC()
 			if len(spec.Disks) == 0 {
