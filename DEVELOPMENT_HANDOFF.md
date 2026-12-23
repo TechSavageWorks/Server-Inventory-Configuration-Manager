@@ -1,9 +1,10 @@
-## Journals made larger by themselves, real downtime · 3.6.58 prepared (2026-12-23, not published yet)
+## Journals made larger by themselves, real downtime · 3.6.58 published (2026-12-23)
 
-- Carries #1334 (rules 436 and 437): for disks copied as blocks, the agent makes a small change journal on the old server larger by itself before the first copy (up to 512 MB, then up to 1 GB if a round still finds it too small; never smaller, a drive short of space is left alone, a job setting turns it off). A cutover shows since when the old server's services are down, also while it is stopped and waits, and the checks after it have a Downtime row. Version 3.6.58 in `main.go` and the collector.
+- [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.58) shipped at 20:35 UTC from [bd582f131275](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bd582f1312752341a7341e8ded91a0e6ccac13ba) via #1339, batch #1341 and #1342. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51430402087) passed. See the [published verification](docs/VALIDATION.md#3658-published-verification).
+- Carries #1334 (rules 436 and 437): for disks copied as blocks, the agent makes a small change journal on the old server larger by itself before the first copy (up to 512 MB, then up to 1 GB if a round still finds it too small; never smaller, a drive short of space is left alone, a job setting turns it off). A cutover shows since when the old server's services are down, also while it is stopped and waits, and the checks after it have a Downtime row. The old server's agent needs the update too.
 - The signed lab build 2ac7ca82 passed its lab cutover.
 - Known issue, also in earlier versions: a permission changed shortly before a cutover can be missing on the moved server in one mixed case (data drive copied as files, Windows drive as a disk, permissions compared without a usable journal); the final copy step warns. The next release fixes it.
-- The old server's agent needs the update too.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51432703430) and from [3.6.57](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51432707062) to 3.6.58 each passed 46 checks.
 
 ## Quick last copy without a restart · 3.6.57 published (2026-12-23)
 
