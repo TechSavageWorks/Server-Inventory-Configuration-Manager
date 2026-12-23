@@ -55,6 +55,7 @@ type mvScreen struct {
 	sayTone  ui.Tone
 	keep     int
 	leaving  bool
+	shift    shScreen
 
 	tabs    *ui.SegSwitch
 	refresh *ui.Button
@@ -73,7 +74,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.Axis = ui.AxisColumn
 	s.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Background: x.Theme.BgToken} }
 	s.typed = ui.NewTextField("Size in GB", func(string) { s.resize(); s.render() })
-	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Extend a drive"}, func(i int) { s.tab, s.say = i, ""; s.render() })
+	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Extend a drive", "Move a partition"}, func(i int) { s.tab, s.say = i, ""; s.render() })
 	s.refresh = ui.SecondaryButton("Refresh", "refresh", s.read)
 	head := ui.HBox(12, s.tabs, ui.Spacer(), s.refresh)
 	head.Style.Padding = ui.Sym(12, 20)
@@ -96,6 +97,9 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 
 // Start reads the drives, or finishes the first start on the new drive.
 func (s *mvScreen) Start() {
+	if s.shift.left, s.shift.leftErr = s.eng.Shifting(); s.shift.left != nil || s.shift.leftErr != nil {
+		s.tab = 2 // a partition waits to be finished
+	}
 	if s.moved = s.eng.Moved(); s.moved != nil && !s.moved.Finished {
 		s.page, s.settling = mvPageMoved, true
 		go func() {
@@ -140,7 +144,7 @@ func (s *mvScreen) read() {
 	}()
 }
 
-func (s *mvScreen) busy() bool { return s.st.Running }
+func (s *mvScreen) busy() bool { return s.st.Running || s.shift.st.Running }
 
 func (s *mvScreen) review() {
 	plan, err := mvMakePlan(*s.facts, s.chosen, 0)
@@ -367,8 +371,10 @@ func (s *mvScreen) render() {
 	s.tabs.Disabled = s.busy()
 	s.tabs.Off = map[int]bool{}
 	if s.busy() {
-		s.tabs.Off = map[int]bool{1 - s.tab: true}
-		s.tabs.OffTip = "Wait until the copy is finished"
+		for i := 0; i < 3; i++ {
+			s.tabs.Off[i] = i != s.tab
+		}
+		s.tabs.OffTip = "Wait until this is finished"
 	}
 	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == 0
 	s.refresh.Disabled = s.reading || s.busy()
@@ -379,6 +385,8 @@ func (s *mvScreen) render() {
 	var kids, foot []ui.Widget
 	if s.tab == 1 {
 		kids = s.extendPage()
+	} else if s.tab == 2 {
+		kids, foot = s.shiftPage()
 	} else {
 		if s.page != mvPageMoved {
 			s.stepper.Go(s.page)

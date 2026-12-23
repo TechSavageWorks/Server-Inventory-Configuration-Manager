@@ -56,8 +56,9 @@ var (
 )
 
 type mvWindows struct {
-	app *application
-	job mvJob
+	app   *application
+	job   mvJob
+	shift mvJob
 }
 
 type mvScriptResult struct {
@@ -143,6 +144,9 @@ func (m *mvWindows) Read() (mvFacts, error) {
 	if moved := m.Moved(); moved != nil {
 		out.Facts.OldID = moved.OldID
 	}
+	if j, err := m.Shifting(); err == nil && j != nil {
+		out.Facts.Hold = j.Hold
+	}
 	return mvCheckDisks(*out.Facts), nil
 }
 
@@ -154,33 +158,38 @@ func (m *mvWindows) Start(plan mvPlan) error {
 	if err != nil {
 		return err
 	}
-	go func() {
-		// Windows must not go to sleep half way.
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		const continuous, systemRequired = 0x80000000, 0x00000001
-		mvExecState.Call(continuous | systemRequired)
-		defer mvExecState.Call(continuous)
-		m.run(ctx, plan)
-	}()
+	go mvAwake(func() { m.run(ctx, plan) })
 	return nil
 }
 
-func (m *mvWindows) run(ctx context.Context, plan mvPlan) {
+// mvAwake keeps Windows from going to sleep while do runs.
+func mvAwake(do func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const continuous, systemRequired = 0x80000000, 0x00000001
+	mvExecState.Call(continuous | systemRequired)
+	defer mvExecState.Call(continuous)
+	do()
+}
+
+func (m *mvWindows) openLog(job *mvJob) (mvLog, func()) {
 	dir := filepath.Join(m.app.update.appDataRoot, "Move-Windows")
 	path := filepath.Join(dir, time.Now().Format("20060102-150405")+".txt")
 	_ = os.MkdirAll(dir, 0700)
-	file, fileErr := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	log := func(format string, args ...any) {
-		if fileErr == nil {
-			fmt.Fprintf(file, "%s  %s\r\n", uiLogStamp(time.Now()), fmt.Sprintf(format, args...))
-			_ = file.Sync()
-		}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return func(string, ...any) {}, func() {}
 	}
-	if fileErr == nil {
-		defer file.Close()
-		m.job.set(func(s *mvStatus) { s.Log = path })
-	}
+	job.set(func(s *mvStatus) { s.Log = path })
+	return func(format string, args ...any) {
+		fmt.Fprintf(file, "%s  %s\r\n", uiLogStamp(time.Now()), fmt.Sprintf(format, args...))
+		_ = file.Sync()
+	}, func() { file.Close() }
+}
+
+func (m *mvWindows) run(ctx context.Context, plan mvPlan) {
+	log, end := m.openLog(&m.job)
+	defer end()
 	log("Drive Toolkit %s. From %s (disk %d) to %s (disk %d).", appVersion, plan.Source.Name, plan.Source.Number, plan.Target.Name, plan.Target.Number)
 	err := m.move(ctx, plan, log)
 	if err != nil && ctx.Err() != nil {

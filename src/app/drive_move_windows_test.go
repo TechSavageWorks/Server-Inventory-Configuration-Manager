@@ -233,3 +233,52 @@ func mvLabModel(t *testing.T) string {
 	}
 	return out
 }
+
+// TestMovePartitionForReal moves the partition DRIVE_TOOLKIT_SHIFT (its GUID)
+// on the disk DRIVE_TOOLKIT_TARGET by DRIVE_TOOLKIT_BY bytes, or continues a
+// move with 0. With DRIVE_TOOLKIT_DIE the program ends without any clean-up
+// once so many bytes are moved.
+func TestMovePartitionForReal(t *testing.T) {
+	guid := os.Getenv("DRIVE_TOOLKIT_SHIFT")
+	if guid == "" {
+		t.Skip("only on a throwaway machine")
+	}
+	disk, m := mvLabNumber(t, "DRIVE_TOOLKIT_TARGET"), mvLabApp(t)
+	by, err := strconv.ParseInt(os.Getenv("DRIVE_TOOLKIT_BY"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	die, _ := strconv.ParseInt(os.Getenv("DRIVE_TOOLKIT_DIE"), 10, 64)
+	left, err := m.Shifting()
+	if err != nil || (left != nil) != (by == 0) {
+		t.Fatal(left != nil, err)
+	}
+	if by == 0 {
+		f, err := m.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := f.disk(disk); d == nil || !strings.Contains(d.Block, "still being moved") {
+			t.Fatalf("the drive could be erased: %+v", d)
+		}
+		err = m.ContinueShift()
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if err := m.Shift(disk, guid, by); err != nil {
+		t.Fatal(err)
+	}
+	st := m.ShiftStatus()
+	for ; st.Running; st = m.ShiftStatus() {
+		if die > 0 && st.Copied > die {
+			os.Exit(9)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if log, err := os.ReadFile(st.Log); err == nil {
+		t.Log(string(log))
+	}
+	if left, err := m.Shifting(); !st.Done || left != nil || err != nil {
+		t.Fatalf("%+v, left %t, %v", st, left != nil, err)
+	}
+}

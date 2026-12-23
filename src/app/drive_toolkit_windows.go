@@ -156,6 +156,9 @@ func runDriveToolkit() error {
 				messageBox(why, windowName, mbOK)
 				return false
 			}
+			if eng.ShiftStatus().Running {
+				return messageBox("A partition is still being moved. Pause the move and close?\n\nThe partition cannot be used until the move is finished. Open Drive Toolkit again to continue it.", windowName, 0x4|0x20) == 6 // Yes
+			}
 			if !eng.Status().Running {
 				return true
 			}
@@ -176,6 +179,7 @@ func runDriveToolkit() error {
 	}, theme(), screen)
 	// The copy and a drive extension end properly before the program does.
 	eng.job.stop(true)
+	eng.shift.stop(true)
 	a.growUI.stopAndWait()
 	if err != nil {
 		return errors.New("The window could not open: " + strings.TrimSpace(err.Error()))

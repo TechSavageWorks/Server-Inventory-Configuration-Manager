@@ -82,6 +82,14 @@ type mvEngine interface {
 	// UseOld takes the old drive offline ("offline"), or connects it for
 	// reading only ("read") or as a normal drive ("use").
 	UseOld(how string) error
+
+	// Shift moves a partition by so many bytes inside its drive; it can be
+	// paused at any moment and continued later, also after a power cut.
+	Shift(disk int, guid string, by int64) error
+	ContinueShift() error
+	PauseShift()
+	ShiftStatus() mvStatus
+	Shifting() (*shJob, error)
 }
 
 type mvJob struct {

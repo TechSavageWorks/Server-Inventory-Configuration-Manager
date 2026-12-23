@@ -23,6 +23,42 @@ type mvFakeEngine struct {
 	here   bool
 	old    string
 	refuse error
+
+	shift   mvStatus
+	shiftBy int64
+	left    *shJob
+	resumed bool
+}
+
+func (e *mvFakeEngine) Shift(_ int, _ string, by int64) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.shiftBy, e.shift = by, mvStatus{Running: true}
+	return nil
+}
+func (e *mvFakeEngine) ContinueShift() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.resumed, e.shift = true, mvStatus{Running: true}
+	return nil
+}
+func (e *mvFakeEngine) PauseShift() {
+	e.setShift(mvStatus{Canceled: true, Erased: true, Error: "context canceled"}, &shJob{Title: "D: Files", DiskName: "Example NVMe 500 GB"})
+}
+func (e *mvFakeEngine) setShift(st mvStatus, left *shJob) {
+	e.mu.Lock()
+	e.shift, e.left = st, left
+	e.mu.Unlock()
+}
+func (e *mvFakeEngine) ShiftStatus() mvStatus {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.shift
+}
+func (e *mvFakeEngine) Shifting() (*shJob, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.left, nil
 }
 
 func (e *mvFakeEngine) Read() (mvFacts, error) { return mvCheckDisks(e.facts), nil }
@@ -322,4 +358,59 @@ func mvTestFacts() mvFacts {
 	f.Disks = append(f.Disks, mvDisk{Number: 3, Name: "Example USB Stick", Serial: "EX-0003", Bus: "USB", Bytes: 32 * growGiB, Sector: 512, Style: "MBR", Health: "Healthy",
 		Parts: []mvPart{{Number: 1, Offset: growMiB, Bytes: 31 * growGiB, Kind: "data", Letter: "F", Label: "STICK", FS: "FAT32", Used: 2 * growGiB}}})
 	return f
+}
+
+func TestMoveWindowMovesAPartition(t *testing.T) {
+	f := mvTestFacts()
+	d := &f.Disks[0]
+	d.Parts[4].GUID, d.Parts[4].Offset = "files", 410*growGiB
+	d.Parts[5].Offset = 455 * growGiB
+	e := &mvFakeEngine{facts: f}
+	m := mvUI(t, e)
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	m.s.tabs.Pick(2)
+	m.shows("Windows runs from it", "D: Files")
+	m.shot("7-partitions")
+	m.press("Move…")
+	m.shows("Where should D: go?", "8.3 moves it as far")
+	if !m.button("Move D:").Disabled {
+		t.Fatal("moved without the tick")
+	}
+	m.s.shift.amount.Value = "2.5"
+	m.s.shift.amount.OnChange("2.5")
+	if m.s.shift.by != -2560*growMiB {
+		t.Fatal(m.s.shift.by)
+	}
+	m.shot("7-partition-review")
+	m.s.shift.amount.Value = "9"
+	m.s.shift.amount.OnChange("9")
+	m.shows("Type a number from 0.1 to 8.3")
+	m.s.shift.amount.Value = "8.3"
+	m.s.shift.amount.OnChange("8.3")
+	m.s.shift.agreed = true
+	m.s.render()
+	m.press("Move D:")
+	if want := -(9*growGiB - 700*growMiB); e.shiftBy != want {
+		t.Fatalf("%d, not %d", e.shiftBy, want)
+	}
+	e.setShift(mvStatus{Running: true, Erased: true, Step: shStepMove, Total: 10 * growGiB, Copied: 4 * growGiB, Rate: 300e6}, nil)
+	m.until("the progress", func() bool { return m.s.shift.bar != nil && m.s.shift.bar.Part > 0 })
+	m.shows("40%", "Pause")
+	m.shot("7-partition-moving")
+	m.press("Pause")
+	m.until("the pause", func() bool { return m.s.shift.left != nil })
+	m.shows("not completely moved yet", "Its data is safe")
+	m.shot("7-partition-paused")
+	m.until("the drives", func() bool { return !m.s.reading })
+	m.press("Continue the move")
+	if !e.resumed {
+		t.Fatal("not continued")
+	}
+	e.setShift(mvStatus{Done: true}, nil)
+	m.until("the end", func() bool { return m.s.shift.done != "" })
+	m.shows("The partition is in its new place")
+
+	// A move that a power cut stopped is the first thing the window shows.
+	m = mvUI(t, &mvFakeEngine{facts: f, left: &shJob{Title: "D: Files", DiskName: "Example"}})
+	m.shows("Continue the move")
 }

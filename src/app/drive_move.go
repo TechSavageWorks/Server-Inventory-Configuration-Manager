@@ -83,6 +83,7 @@ type mvFacts struct {
 	Disks     []mvDisk `json:"disks"`
 	Block     string   `json:"block,omitempty"`
 	OldID     string   `json:"-"` // after a move: the unique ID of the drive Windows came from
+	Hold      string   `json:"-"` // GUID of a partition whose own move is not finished
 }
 
 type mvNewPart struct {
@@ -141,6 +142,15 @@ func (f mvFacts) source() (*mvDisk, *mvPart) {
 }
 
 // identity is what must still be true of a drive when it is erased.
+func (d mvDisk) holds(guid string) bool {
+	for _, p := range d.Parts {
+		if guid != "" && p.GUID == guid {
+			return true
+		}
+	}
+	return false
+}
+
 func (d mvDisk) identity() string {
 	s := fmt.Sprintf("%d|%s|%s|%s|%d|%d|%s|%t|%t", d.Number, d.Name, d.Serial, d.UniqueID, d.Bytes, d.Sector, d.Style, d.Boot, d.System)
 	for _, p := range d.Parts {
@@ -200,6 +210,8 @@ func mvTargetBlock(f mvFacts, d mvDisk) string {
 		return "Windows runs from this drive"
 	case f.OldID != "" && d.UniqueID == f.OldID:
 		return "Your old Windows drive. It is kept as it was"
+	case d.holds(f.Hold):
+		return "A partition on this drive is still being moved. Finish that first"
 	case d.Style == "Dynamic":
 		return "In use: part of a dynamic volume, which Windows keeps outside its normal partitions"
 	case d.Boot || d.System:

@@ -85,6 +85,56 @@ try {
         Remove-PartitionAccessPath -InputObject $part -AccessPath ($letter + ':\')
         Write-Output "$label moved: $($after.Count) files, $($volume.Size) bytes, chkdsk clean."
     }
+
+    # Moving a partition: towards the end with the program killed twice, then
+    # back to the start in one go.
+    $disk = New-TestDisk 'shift.vhdx' 8192
+    Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+    $null = New-Partition -DiskNumber $disk.Number -Size 1000MB | Format-Volume -FileSystem NTFS -NewFileSystemLabel 'First' -Confirm:$false
+    $three = Get-SpareLetter @($one, $two)
+    $part = New-Partition -DiskNumber $disk.Number -Size 4000MB -DriveLetter $three
+    $null = Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'Shift' -Confirm:$false
+    $root = $three + ':\'
+    New-Item -ItemType Directory (Join-Path $root 'a\b') -Force | Out-Null
+    for ($i = 0; $i -lt 120; $i++) {
+        $data = New-Object byte[] ($random.Next(1, 40000000))
+        $random.NextBytes($data)
+        [IO.File]::WriteAllBytes((Join-Path $root ('a\b\file' + $i + '.bin')), $data)
+    }
+    1..20 | ForEach-Object { Remove-Item (Join-Path $root ('a\b\file' + ($_ * 5) + '.bin')) }
+    $files = @(Get-Hashes $root)
+    $part = Get-Partition -DriveLetter $three
+    $first = [int64]$part.Offset
+    $env:DRIVE_TOOLKIT_TARGET = [string]$disk.Number
+    $env:DRIVE_TOOLKIT_SHIFT = ([string]$part.Guid).Trim('{}').ToLowerInvariant()
+    foreach ($run in @(@(1GB, 300MB, 9, 0), @(0, 900MB, 9, 0), @(0, 0, 0, 1GB), @(-1GB, 0, 0, 0))) {
+        $by, $die, $code, $place = $run
+        $env:DRIVE_TOOLKIT_BY, $env:DRIVE_TOOLKIT_DIE = [string][int64]$by, [string][int64]$die
+        & $binary '-test.v' '-test.run' '^TestMovePartitionForReal$'
+        if ($LASTEXITCODE -ne $code) { throw "Moving a partition by $by ended with $LASTEXITCODE" }
+        Get-Partition -DiskNumber $disk.Number | Format-Table PartitionNumber, GptType, Guid, Offset, Size, DriveLetter | Out-String | Write-Output
+        if ($code -ne 0) {
+            if (Test-Path -LiteralPath $root) { throw 'Windows opened a half-moved partition' }
+            # As after a restart: Windows looks at the disk anew.
+            $path = Join-Path $Work 'shift.vhdx'
+            Dismount-DiskImage -ImagePath $path | Out-Null
+            $null = Mount-DiskImage -ImagePath $path -NoDriveLetter
+            $disk = Get-DiskImage -ImagePath $path | Get-Disk
+            $env:DRIVE_TOOLKIT_TARGET = [string]$disk.Number
+            continue
+        }
+        $now = Get-Partition -DiskNumber $disk.Number | Where-Object { ([string]$_.Guid).Trim('{}') -eq $env:DRIVE_TOOLKIT_SHIFT }
+        if ([int64]$now.Offset -ne $first + $place -or [int64]$now.Size -ne 4000MB) { throw "The partition is at $($now.Offset)" }
+        $kept = [string]$now.DriveLetter
+        Write-Output "Letter before '$three', now '$kept'"
+        if ($kept -ne $three) { Add-PartitionAccessPath -InputObject $now -AccessPath $root }
+        if (Compare-Object $files @(Get-Hashes $root)) { throw 'Files differ after moving the partition' }
+        $check = & chkdsk.exe ($three + ':')
+        if ($LASTEXITCODE -ne 0) { throw ('chkdsk: ' + ($check -join ' ')) }
+        [IO.File]::WriteAllText($root + 'new.txt', 'x')
+        Remove-Item ($root + 'new.txt')
+        Write-Output "Moved to $($now.Offset): $($files.Count) files the same, chkdsk clean."
+    }
 } finally {
-    foreach ($name in 'new.vhdx', 'old.vhdx') { Dismount-DiskImage -ImagePath (Join-Path $Work $name) -ErrorAction SilentlyContinue | Out-Null }
+    foreach ($name in 'shift.vhdx', 'new.vhdx', 'old.vhdx') { Dismount-DiskImage -ImagePath (Join-Path $Work $name) -ErrorAction SilentlyContinue | Out-Null }
 }
