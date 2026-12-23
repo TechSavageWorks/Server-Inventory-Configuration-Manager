@@ -453,6 +453,26 @@ func vsFinalSkip(path string, system bool) bool {
 	return system && vsIsSystemExcludedPath(path)
 }
 
+// vsFinalOpenOnly picks the files that only the list of open files names: the
+// journal's own changes and the files of the last pass are copied anyway.
+func vsFinalOpenOnly(open []string, changes []vsChange, extra []string, system bool) []string {
+	named := map[string]bool{}
+	for _, c := range changes {
+		named[strings.ToLower(c.Path)] = true
+	}
+	for _, rel := range extra {
+		named[strings.ToLower(rel)] = true
+	}
+	var out []string
+	for _, rel := range open {
+		if key := strings.ToLower(rel); !named[key] && vsFinalPath(rel) && !vsFinalSkip(rel, system) {
+			named[key] = true
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
 // vsUnder says whether path is inside (or is) dir.
 func vsUnder(path, dir string) bool {
 	p, d := strings.ToLower(path), strings.ToLower(dir)

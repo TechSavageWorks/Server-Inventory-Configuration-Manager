@@ -599,3 +599,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [417](rules/411-420.md#rule-417) | Everything is compared shortly before a cutover, or in its last round |
 | [418](rules/411-420.md#rule-418) | The end of a change journal that was cut off is found through its holes |
 | [419](rules/411-420.md#rule-419) | Folder lists are compared every round |
+| [420](rules/411-420.md#rule-420) | The final drive copy takes files that a running program still holds open |
