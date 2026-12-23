@@ -1,3 +1,9 @@
+## Compare before the stop, Starting after a cutover · 3.6.54 prepared (2026-12-23, not published yet)
+
+- Carries #1316 (rule 424: Cut over now on a plain replication job compares everything while the services still run and stops them only after that; Preparing the cutover with Cancel cutover) and #1312 (rule 423: after a cutover run through a Target Service, the checks say Starting instead of Fail for up to 15 minutes, also from another computer). Version 3.6.54 in `main.go` and the collector.
+- #1316 passed its lab test (13 GB in use, SQL Server stopped 3 min 14 s before the cutover finished; one run on one server). #1312's lab test runs before the batch is cut.
+- The old server's agent and the Target Service need the update too.
+
 ## Open-file case for drives copied as files fixed · 3.6.53 prepared (2026-12-23, not published yet)
 
 - Carries #1308: every file the old server's change journal names is copied again in a full compare, and a domain server gets its old address back about a minute after its first start. Version 3.6.53 in `main.go` and the collector.
