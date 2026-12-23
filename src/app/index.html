@@ -25687,7 +25687,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           var old=ended||needPass||untold?null:rpTargetOlder(a.id,j);if(old){var ob=rpButton('Update target','data-rp-target-update',old.id);ob.classList.add('dp-fix');rpTargetUpdateFace(ob,old);cell.appendChild(ob);}
           // Rule 399: a set cutover shows its time in the row, and one that did not happen says so.
           var cutOff=untold||lcRowView(a.id,j)||st.state==='cut-over'||st.state==='cutting-over'?'':rpCutMissed(j);if(cutOff){var mh=el('span','dp-hint warn',j.timedCutover.started?'Scheduled cutover stopped':'Scheduled cutover not started');mh.setAttribute('data-rp-missed',key);mh.title=cutOff;cell.appendChild(mh);}
-          if(ended||needPass||old||untold||cutOff){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
+          var prep=!stale&&!untold&&rpCutAsked(j);if(prep){var ph2=el('span','dp-hint','Preparing the cutover');ph2.setAttribute('data-rp-preparing',key);ph2.title=advice;cell.appendChild(ph2);}
+          if(ended||needPass||old||untold||cutOff||prep){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
           tr.appendChild(rpProgressCell(j,true,a.id));
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
