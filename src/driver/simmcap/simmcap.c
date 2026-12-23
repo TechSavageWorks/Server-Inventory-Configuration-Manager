@@ -294,6 +294,13 @@ VOID SimmCapWriteDone(WDFREQUEST request, WDFIOTARGET target, PWDF_REQUEST_COMPL
         if (reason != 0 && reason != SIMMCAP_DIRTY_FULL) {
             RingAppend(v, SIMMCAP_RECORD_DIRTY, w->Offset, w->Length, reason, NULL, 0);
         }
+        /*
+         * Marked again after its record: a write still in flight when the
+         * bitmap was swapped was marked only in the old bitmap, but its record
+         * (or its drop) comes after SequenceAtSwap. Marking here keeps the rule
+         * "every record after SequenceAtSwap is in the current bitmap".
+         */
+        BitmapMark(v, w->Offset, w->Length);
         InterlockedIncrement64(&v->WritesSeen);
         InterlockedAdd64(&v->BytesSeen, (LONG64)w->Length);
     }
