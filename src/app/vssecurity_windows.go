@@ -123,8 +123,10 @@ func vsReadHandleSD(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, vsSD, error
 }
 
 // vsStoredSecurity reads the descriptor as the volume stores it.
-// GetSecurityInfo returns another view of it: it works out again which
-// entries are inherited.
+// GetSecurityInfo returns another view of it: for a list without the
+// automatically-inherited bit it works out again which entries are
+// inherited, and differently once the auditing changes. A repair written
+// from that view never ended equal (rule 438).
 func vsStoredSecurity(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, error) {
 	size := uint32(1024)
 	for try := 0; ; try++ {

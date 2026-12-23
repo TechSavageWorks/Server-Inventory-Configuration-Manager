@@ -255,7 +255,7 @@ func vsReviewRead(root, rel string) (windows.Handle, windows.ByHandleFileInforma
 	return vsOpenItem(root, rel, false, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
 }
 func vsReviewKey(h windows.Handle) ([4]string, error) {
-	sd, e := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, vsSecurityMask)
+	sd, e := vsStoredSecurity(h)
 	if e != nil {
 		return [4]string{}, e
 	}

@@ -163,7 +163,8 @@ func vsSDKey(sd vsSD) string {
 // vsSecHashVersion changes whenever vsSDKey or the hash changes, so a
 // console and an agent of different versions never compare hashes made
 // differently (the console then checks over the network instead).
-const vsSecHashVersion = 1
+// 2: the descriptor is read as the volume stores it (rule 438).
+const vsSecHashVersion = 2
 
 // vsSDHash is the short hash the old server's agent sends for every item.
 func vsSDHash(sd vsSD) string {
