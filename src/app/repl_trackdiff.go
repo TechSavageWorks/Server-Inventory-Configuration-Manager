@@ -51,6 +51,25 @@ func replFileRuns(runs []replRun, clusterSize int64, ranges []replByteRange) []r
 	return out
 }
 
+// replFileStart keeps the runs that hold the first length bytes of a file. An
+// MFT record lists the runs of all its attributes one after the other: after
+// the data come $MFT's own bitmap and other streams, which no comparison
+// covers, so they stay in the round (rule 416).
+func replFileStart(runs []replRun, clusterSize, length int64) []replRun {
+	left, out := (length+clusterSize-1)/clusterSize, []replRun{}
+	for _, run := range runs {
+		if left <= 0 {
+			break
+		}
+		if run.Count > left {
+			run.Count = left
+		}
+		left -= run.Count
+		out = append(out, run)
+	}
+	return out
+}
+
 // replChangedBytes compares two byte images in pages and lists the pages that
 // differ, including any part present in only one of them.
 func replChangedBytes(previous, current []byte, page int) []replByteRange {
