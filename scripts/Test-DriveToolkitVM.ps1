@@ -106,7 +106,7 @@ function Get-DiskHash([string]$Path) {
         try {
             $buffer = New-Object byte[] 4194304
             for ($at = [int64]0; $at -lt $size;) {
-                $n = $stream.Read($buffer, 0, [int][Math]::Min($buffer.Length, $size - $at))
+                $n = $stream.Read($buffer, 0, [int][Math]::Min([int64]$buffer.Length, [int64]($size - $at)))
                 if ($n -le 0) { throw 'The disk ended early' }
                 $null = $sha.TransformBlock($buffer, 0, $n, $null, 0)
                 $at += $n
@@ -179,6 +179,8 @@ try {
     New-Item -ItemType Directory "${r}:\Recovery\WindowsRE", "${w}:\Windows\Panther", "${w}:\Lab" -Force | Out-Null
     Copy-Item "${w}:\Windows\System32\Recovery\Winre.wim" "${r}:\Recovery\WindowsRE\Winre.wim" -Force
     & "${w}:\Windows\System32\reagentc.exe" /setreimage /path "${r}:\Recovery\WindowsRE" /target "${w}:\Windows"
+    # As on a computer that was set up: the recovery partition has the only copy.
+    Remove-Item "${w}:\Windows\System32\Recovery\Winre.wim" -Force
     Copy-Item $Program, $Tests "${w}:\Lab"
     # tester is an administrator with the normal Windows questions on.
     Set-Content -LiteralPath "${w}:\Windows\Panther\unattend.xml" -Encoding UTF8 -Value @"
@@ -265,6 +267,7 @@ try {
     }
     $moved = $text -match '(?m)^--- PASS: TestMoveWholeWindows'
     Check 'The move' $moved $text
+    Check 'Windows Recovery was copied' ($text -notmatch 'could not be|were not found')
     if (-not $moved) { throw 'The move failed' }
 
     Say 'First start from the new disk'

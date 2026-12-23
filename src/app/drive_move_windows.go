@@ -626,7 +626,11 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 	}
 	image := mvRecoveryImage(facts)
 	if image != "" {
-		err := mvCopyFile(image, filepath.Join(parts["recovery"].Volume, `Recovery\WindowsRE\Winre.wim`))
+		log("Copy Windows Recovery from %s.", image)
+		// Through a letter: Go can't create folders below a \\?\Volume{...} path.
+		err := mvWithLetter(parts["recovery"].Volume, func(root string) error {
+			return mvCopyFile(image, filepath.Join(root, `Recovery\WindowsRE\Winre.wim`))
+		})
 		if err != nil {
 			log("Windows Recovery could not be copied: %v", err)
 			notes, image = append(notes, "Windows Recovery could not be copied. Windows itself is not affected."), ""
