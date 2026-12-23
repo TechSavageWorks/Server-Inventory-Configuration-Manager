@@ -91,10 +91,10 @@ function Send-Yes {
     $keyboard = Get-WmiObject -Namespace root\virtualization\v2 -Class Msvm_Keyboard -Filter "SystemName='$((Get-VMObject).Name)'"
     $null = $keyboard.PressKey(0x12); $null = $keyboard.TypeKey(0x59); $null = $keyboard.ReleaseKey(0x12)
 }
-function Stop-Guest {
-    Stop-VM -Name $vm -Force
+function Wait-Off {
     for ($i = 0; (Get-VM $vm).State -ne 'Off'; $i++) { if ($i -gt 120) { throw 'The VM did not shut down' }; Start-Sleep 2 }
 }
+function Stop-Guest { Stop-VM -Name $vm -Force; Wait-Off }
 function Get-DiskHash([string]$Path) {
     # The disk's content, not the file: Hyper-V keeps notes of its own in it.
     $null = Mount-DiskImage -ImagePath $Path -Access ReadOnly -NoDriveLetter
@@ -257,7 +257,6 @@ try {
     Guest { Get-Process Drive-Toolkit -ErrorAction SilentlyContinue | Stop-Process -Force; Unregister-ScheduledTask -TaskName Window -Confirm:$false }
 
     Say 'Moving Windows'
-    Set-GuestMark
     $text = Guest {
         $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
         $env:DRIVE_TOOLKIT_KEEP = '1'
@@ -270,7 +269,13 @@ try {
     Check 'Windows Recovery was copied' ($text -notmatch 'could not be|were not found')
     if (-not $moved) { throw 'The move failed' }
 
+    Wait-Off
+    $one = Get-DiskHash $old
+    Say "The old disk before the new Windows ever ran: $one"
+
     Say 'First start from the new disk'
+    Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 2)
+    Start-VM $vm
     try { Wait-Guest 15 } catch { Save-Screen '2-no-start'; throw }
     Start-Sleep 45
     Save-Screen '2-first-start'
@@ -292,16 +297,13 @@ try {
     Check 'chkdsk' ($scan[0] -eq 'exit 0') $scan
 
     Say 'Does the new Windows leave the old disk alone?'
-    # BootNext was for one start. Nobody pressed Always start yet.
     Stop-Guest
-    $one = Get-DiskHash $old
-    Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 2)
     Start-VM $vm
     Wait-Guest
     Start-Sleep 180
     Stop-Guest
     $two = Get-DiskHash $old
-    Check 'Not one byte of the old disk changed' ($one -eq $two) "$one`n$two"
+    Check 'Not one byte of the old disk changed in the first two starts' ($one -eq $two) "$one`n$two"
 
     Say 'The buttons'
     Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 0)
@@ -328,6 +330,8 @@ try {
 
     Say 'Taking the old disk out'
     Stop-Guest
+    $three = Get-DiskHash $old
+    Check 'Not one byte changed after opening it read-only and two restarts' ($one -eq $three) $three
     Remove-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0
     Start-VM $vm
     Wait-Guest

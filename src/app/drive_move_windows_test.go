@@ -138,8 +138,8 @@ func TestMoveVirtualDisks(t *testing.T) {
 }
 
 // TestMoveWholeWindows is the whole move in a test VM: the running Windows to
-// the disk DRIVE_TOOLKIT_VM_TARGET, then a restart from it when
-// DRIVE_TOOLKIT_KEEP is set.
+// the disk DRIVE_TOOLKIT_VM_TARGET, then the switch to it when
+// DRIVE_TOOLKIT_KEEP is set, with the VM turned off.
 func TestMoveWholeWindows(t *testing.T) {
 	target := mvLabNumber(t, "DRIVE_TOOLKIT_VM_TARGET")
 	m := mvLabApp(t)
@@ -174,6 +174,13 @@ func TestMoveWholeWindows(t *testing.T) {
 	if os.Getenv("DRIVE_TOOLKIT_KEEP") != "" {
 		if err := m.Switch(true); err != nil {
 			t.Fatal(err)
+		}
+		// Turned off instead, so the old disk can be read before the new
+		// Windows has ever run.
+		for _, args := range [][]string{{"/a"}, {"/s", "/t", "5"}} {
+			if _, err := mvRun(context.Background(), "shutdown.exe", args...); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
