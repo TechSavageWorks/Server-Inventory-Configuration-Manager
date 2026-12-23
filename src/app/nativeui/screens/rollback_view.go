@@ -460,7 +460,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 		text, primary, run := v.rbAction(r)
 		bw := 0.0
 		if run != nil {
-			bw = rowButtonW(x, c, text, false) + 8
+			bw = rowButtonW(x, text, false) + 8
 		}
 		if r.State == "running" {
 			done := 0

@@ -191,6 +191,14 @@ func TestReplicateFiltersAndViews(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-sources")
+	// In a narrow window the row's button still shows whole.
+	u.Resize(ui.Size{W: 960, H: 700})
+	cols := r.list.ColumnRects()
+	if w := cols[len(cols)-1].W; w < 70 {
+		t.Fatalf("New job has %v px at 960", w)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 960, H: 700}, "replicate-sources-narrow")
+	u.Resize(ui.Size{W: 1366, H: 768})
 	r.setView("targets")
 	if got := strings.Join(r.keys, " "); got != "t|t1 t|t2" {
 		t.Fatalf("targets %q", got)

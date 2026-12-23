@@ -848,7 +848,7 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 // and returns its rectangle.
 func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float64, cell ui.Rect) ui.Rect {
 	t := x.Theme
-	w := rowButtonW(x, c, text, primary)
+	w := rowButtonW(x, text, primary)
 	if at+w > cell.Right() {
 		at = cell.Right() - w
 	}
@@ -877,8 +877,8 @@ func rowButtonFont(x *ui.Ctx, primary bool) ui.Font {
 
 // rowButtonW is how wide paintRowButton draws text: 8 px at each side, and
 // its icon (uiIconRules) when its words have one.
-func rowButtonW(x *ui.Ctx, c ui.Canvas, text string, primary bool) float64 {
-	w := c.MeasureText(rowButtonFont(x, primary), text).W + 18
+func rowButtonW(x *ui.Ctx, text string, primary bool) float64 {
+	w := x.Measure(rowButtonFont(x, primary), text).W + 18
 	if ui.HasIcon(ui.IconFor(text)) {
 		w += 15.5
 	}
@@ -1113,13 +1113,16 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		return ""
 	}}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
+	act.Least = func(x *ui.Ctx) float64 {
+		return math.Max(rowButtonW(x, "New job", false), rowButtonW(x, "Cut over", true))
+	}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		text, primary := r.rowAction(k)
 		if text == "" {
 			delete(r.fixAt, "act:"+k)
 			return
 		}
-		w := rowButtonW(x, c, text, primary)
+		w := rowButtonW(x, text, primary)
 		r.fixAt["act:"+k] = paintRowButton(x, c, text, primary, cell.Right()-w, cell)
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
@@ -1239,8 +1242,9 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 	}
 	state.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
+	act.Least = func(x *ui.Ctx) float64 { return rowButtonW(x, "New job", false) }
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		w := rowButtonW(x, c, "New job", false)
+		w := rowButtonW(x, "New job", false)
 		r.fixAt["act:"+k] = paintRowButton(x, c, "New job", false, cell.Right()-w, cell)
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
@@ -1278,12 +1282,15 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 		paintChipAt(x, c, ui.NewChip(s, rpChipTone[tone]), cell.X, cell)
 	}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
+	act.Least = func(x *ui.Ctx) float64 {
+		return math.Max(rowButtonW(x, "Failover & prep", false), rowButtonW(x, "Set up again", false))
+	}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		text := "Failover & prep"
 		if rpTargetAgain(tg(k)) {
 			text = "Set up again"
 		}
-		w := rowButtonW(x, c, text, false)
+		w := rowButtonW(x, text, false)
 		r.fixAt["act:"+k] = paintRowButton(x, c, text, false, cell.Right()-w, cell)
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {

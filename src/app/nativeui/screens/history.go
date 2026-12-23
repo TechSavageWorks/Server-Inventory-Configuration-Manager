@@ -306,12 +306,16 @@ var mhBadge = map[string]ui.ChipColors{
 func paintBadge(x *ui.Ctx, c ui.Canvas, text, tone string, xx float64, r ui.Rect) float64 {
 	cc := mhBadge[tone].Themed(x.Theme)
 	f := x.Theme.SansFont(10.5, ui.WeightSemibold)
-	w := c.MeasureText(f, text).W + 16
+	w := badgeW(x, text)
 	b := ui.Rect{X: xx, Y: r.Y + (r.H-19.2)/2, W: w, H: 19.2}
 	c.FillRoundRect(b, 9.6, cc.Fill)
 	c.StrokeRoundRect(b, 9.6, 1, cc.Border)
 	ui.TextCentered(c, f, cc.Ink, xx+8, b, text)
 	return w
+}
+
+func badgeW(x *ui.Ctx, text string) float64 {
+	return x.Measure(x.Theme.SansFont(10.5, ui.WeightSemibold), text).W + 16
 }
 
 func newBadge(text, tone string) *ui.Chip {
@@ -535,6 +539,14 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 			f := x.Theme.MonoFont(11, ui.WeightBold)
 			ui.TextCentered(cv, f, ink(x), r.X, r, ui.TextFits(cv, f, fn(m(id)), r.W))
 		}
+		// .mh-num never wraps, so the longest one shows whole.
+		c.Least = func(x *ui.Ctx) float64 {
+			w := 0.0
+			for _, k := range h.keys {
+				w = math.Max(w, x.Measure(x.Theme.MonoFont(11, ui.WeightBold), fn(m(k))).W+2)
+			}
+			return w
+		}
 		return c
 	}
 	name := plain("name", "Migration", 171, func(v Migration) string { return v.Name })
@@ -546,18 +558,13 @@ func (h *HistoryView) columns() []*ui.ListColumn {
 		}
 		top := mhLine(r, 0)
 		f := x.Theme.SansFont(10.5, ui.WeightBold)
-		ui.TextCentered(c, f, ink(x), r.X, top, ui.TextFits(c, f, nm, r.W*0.6))
 		text, tone := MhState(v.State)
-		paintBadge(x, c, text, tone, r.X+c.MeasureText(f, ui.TextFits(c, f, nm, r.W*0.6)).W+6, top)
-		var route []string
-		for _, s := range []string{v.Source, v.Target} {
-			if s != "" {
-				route = append(route, s)
-			}
-		}
-		if len(route) > 0 {
+		nm = ui.TextFits(c, f, nm, r.W-badgeW(x, text)-6)
+		ui.TextCentered(c, f, ink(x), r.X, top, nm)
+		paintBadge(x, c, text, tone, r.X+c.MeasureText(f, nm).W+6, top)
+		if route := mhRoute(v); route != "" {
 			sf := small(x)
-			ui.TextCentered(c, sf, x.Theme.Themed(metaLabel, ui.TwinText), r.X, mhLine(r, 1), ui.TextFits(c, sf, strings.Join(route, " → "), r.W))
+			ui.TextCentered(c, sf, x.Theme.Themed(metaLabel, ui.TwinText), r.X, mhLine(r, 1), ui.TextFits(c, sf, route, r.W))
 		}
 	}
 	kind := plain("kind", "Kind", 135, func(v Migration) string { return MhKind(v.Kind, v.Method) })
@@ -867,7 +874,37 @@ func (h *HistoryView) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (h *HistoryView) Layout(x *ui.Ctx, r ui.Rect) {
 	h.ctx = x
 	h.Bounds = r
+	h.list.Columns[0].Width = h.nameW(x)
 	h.Children[0].Layout(x, r)
+}
+
+// nameW is the Migration column's width: its widest name with its state, or
+// route, as the page's table gives it, between 171 and 300 px.
+func (h *HistoryView) nameW(x *ui.Ctx) float64 {
+	bold, small := x.Theme.SansFont(10.5, ui.WeightBold), x.Theme.SansFont(10.5, ui.WeightNormal)
+	w := 171.0
+	for _, k := range h.keys {
+		v := h.byID[k]
+		nm := v.Name
+		if nm == "" {
+			nm = v.ID
+		}
+		text, _ := MhState(v.State)
+		w = math.Max(w, x.Measure(bold, nm).W+6+badgeW(x, text)+18)
+		w = math.Max(w, x.Measure(small, mhRoute(v)).W+18)
+	}
+	return math.Min(300, math.Ceil(w))
+}
+
+// mhRoute is a migration's line under its name: source → target.
+func mhRoute(v Migration) string {
+	var route []string
+	for _, s := range []string{v.Source, v.Target} {
+		if s != "" {
+			route = append(route, s)
+		}
+	}
+	return strings.Join(route, " → ")
 }
 
 func (h *HistoryView) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &h.Node) }

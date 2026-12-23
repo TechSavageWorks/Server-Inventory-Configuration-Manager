@@ -142,6 +142,8 @@ func TestHistoryDrawer(t *testing.T) {
 		t.Fatalf("drawer at %v, was %v; last line ends at %v", h.Bounds.Y, was2, h.count.Bounds.Bottom())
 	}
 	nativeuitest.Render(t, u, small, "history-small-end")
+	u.Resize(ui.Size{W: 1024, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1024, H: 768}, "history-1024")
 	u.Resize(ui.Size{W: 1366, H: 768})
 	// Export report for this migration writes the history report and
 	// opens its web page.

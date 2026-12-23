@@ -53,7 +53,8 @@ type List struct {
 	// Spread shares spare width among untouched columns, as the page's plain
 	// tables do; without it the last column takes it all.
 	Spread bool
-	// heads is the room each heading needs, measured at layout.
+	// heads is the least room each column needs (its heading, its row
+	// button), measured at layout.
 	heads []float64
 	// sized are the widths by column title once one was resized.
 	sized map[string]float64
@@ -119,6 +120,9 @@ type ListColumn struct {
 	// FitW is the width a Paint cell needs for key (less padding), for the
 	// column edge's double-click; nil leaves such a column's width alone.
 	FitW func(x *Ctx, key string) float64
+	// Least is the room the column's cells need whatever the list's width
+	// (less padding), such as its row button's.
+	Least func(x *Ctx) float64
 }
 
 type listDrag struct {
@@ -276,6 +280,9 @@ func (l *List) Layout(x *Ctx, r Rect) {
 	for i, c := range l.Columns {
 		if c.Title != "" {
 			l.heads[i] = math.Ceil(l.headWidth(x, i))
+		}
+		if c.Least != nil {
+			l.heads[i] = math.Max(l.heads[i], math.Ceil(c.Least(x)+2*l.padX()))
 		}
 	}
 	l.clampOffset()
