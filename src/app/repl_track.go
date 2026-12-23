@@ -191,6 +191,89 @@ type replVolumeTrack struct {
 	Clusters    int64     `json:"clusters"`
 	LastCheck   time.Time `json:"lastCheck"`
 	Disabled    string    `json:"disabled,omitempty"`
+	replTrackRetry
+}
+
+// replTrackRetry is how tracking that a check turned off comes back (rule
+// 411). While it is off every round still reads everything, and each round
+// also works out what tracking would have read. Tracking returns once enough
+// such rounds in a row saw changes and missed none, and is checked again an
+// hour later. A second miss keeps it off for at least a day.
+type replTrackRetry struct {
+	Clean      int   `json:"clean,omitempty"`
+	CleanSince int64 `json:"cleanSince,omitempty"` // Unix seconds; a zero time would change saved proofs
+	Strikes    int   `json:"strikes,omitempty"`    // how often a check turned tracking off
+}
+
+// judge counts one whole comparison while tracking is off, and reports
+// whether tracking may be used again.
+func (r *replTrackRetry) judge(changed, missed int, now time.Time) bool {
+	switch {
+	case missed > 0:
+		r.Clean, r.CleanSince = 0, 0
+		return false
+	case changed == 0:
+		return false // proves nothing
+	}
+	if r.Clean == 0 {
+		r.CleanSince = now.Unix()
+	}
+	r.Clean++
+	rounds, wait := 2, time.Duration(0)
+	if r.Strikes > 1 {
+		rounds, wait = 4, 24*time.Hour
+	}
+	if r.Clean < rounds || now.Unix()-r.CleanSince < int64(wait/time.Second) {
+		return false
+	}
+	r.Clean, r.CleanSince = 0, 0
+	return true
+}
+
+// replJudgeTracking takes in what a round that read the whole volume found:
+// how many chunks changed, and which of them tracking would not have read. It
+// returns why tracking is off ("" is on) and when it was last checked.
+func replJudgeTracking(label, disabled string, retry *replTrackRetry, changed int, missed []int, chunkSize int64, now time.Time, log func(string)) (string, time.Time) {
+	switch {
+	case disabled != "" && retry.judge(changed, len(missed), now):
+		log(fmt.Sprintf("%s: change tracking is on again. Whole comparisons found no change that it missed.", label))
+		return "", now.Add(time.Hour - replTrackCheckEvery)
+	case len(missed) > 0:
+		if disabled == "" {
+			retry.Strikes++
+			retry.Clean, retry.CleanSince = 0, 0
+		}
+		disabled = fmt.Sprintf(replTrackMissed+"%s found %d changed chunks tracking did not report (first at %s)", now.UTC().Format(time.RFC3339), len(missed), vmFormatBytes(int64(missed[0])*chunkSize))
+		log(fmt.Sprintf("%s: %s, so it is read in full until whole comparisons find that tracking misses nothing.", label, disabled))
+	default:
+		log(fmt.Sprintf("%s: the check found no change that tracking missed.", label))
+	}
+	return disabled, now
+}
+
+// replTrackOffNote is what the job says while a volume is read in full.
+func replTrackOffNote(label string) string {
+	return label + " is read in full every round, because a check found changes that change tracking missed. Every round checks it again, and it comes back by itself."
+}
+
+// replTrackMissed begins every reason that a check gave for turning tracking
+// off; only those can be checked again.
+const replTrackMissed = "the check on "
+
+const replTrackRescanText = "%s: this round compared the target's own copy, so what differed says nothing about change tracking."
+
+// replKnownRoundsMax bounds the rounds a job remembers trying since its last
+// whole one.
+const replKnownRoundsMax = 20
+
+// replAddKnownRound adds a round to those the target may hold: the last one
+// change tracking counts from (first) and every later try.
+func replAddKnownRound(known []string, round string) []string {
+	out := append(append([]string{}, known...), round)
+	if len(out) > replKnownRoundsMax {
+		out = append(out[:1], out[len(out)-replKnownRoundsMax+1:]...)
+	}
+	return out
 }
 
 type replTrackState struct {

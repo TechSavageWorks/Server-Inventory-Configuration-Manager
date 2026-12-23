@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,26 @@ func TestPlanCutoverMissedWhileClosedAsksFirst(t *testing.T) {
 	views, _, _ = runner.View()
 	if len(target.created) != 1 || !views[0].VMs[0].CutoverMissed.IsZero() {
 		t.Fatalf("Cut over now did not cut over: %v %+v", target.created, views[0].VMs[0].mbVM)
+	}
+}
+
+// Upgrade check, 2026-12-23: 3.6.44 opened again after this version must not
+// find the held time in the plan file and start it.
+func TestAHeldPlanCutoverIsSavedAtOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plans.json")
+	due := time.Now().UTC().Add(-3 * time.Hour)
+	raw, _ := json.Marshal([]*mbPlan{{ID: "p1", Name: "Wave 1", VMs: []*mbVM{{ID: "vm-1", Name: "APP01", State: mbReady, Seeded: true, CutoverAt: due}}}})
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := &mbRunner{path: path, now: time.Now}
+	if err := r.Load(); err != nil {
+		t.Fatal(err)
+	}
+	saved := []*mbPlan{}
+	raw, _ = os.ReadFile(path)
+	if err := json.Unmarshal(raw, &saved); err != nil || len(saved) != 1 || !saved[0].VMs[0].CutoverAt.IsZero() || !saved[0].VMs[0].CutoverMissed.Equal(due) {
+		t.Fatalf("%v %s", err, raw)
 	}
 }
 

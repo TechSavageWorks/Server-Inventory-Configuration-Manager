@@ -32,15 +32,16 @@ func cutoverMissedText(at time.Time) string {
 
 // mbHoldMissedCutovers runs when the plans are loaded. A VM whose first copy
 // has not finished is left to mbMissedCutovers, which cancels it with a note.
-func mbHoldMissedCutovers(plans []*mbPlan, now time.Time) {
+func mbHoldMissedCutovers(plans []*mbPlan, now time.Time) (held bool) {
 	for _, plan := range plans {
 		for _, vm := range plan.VMs {
 			if vm.State == mbDone || !vm.Seeded && !mbOffline(vm) || !cutoverIsMissed(vm.CutoverAt, now) {
 				continue
 			}
-			vm.CutoverMissed, vm.CutoverAt = vm.CutoverAt, time.Time{}
+			vm.CutoverMissed, vm.CutoverAt, held = vm.CutoverAt, time.Time{}, true
 		}
 	}
+	return held
 }
 
 // startMissedLocked schedules a missed cutover for now, from the recovery

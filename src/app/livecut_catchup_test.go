@@ -122,6 +122,42 @@ func TestACutoverSendsARoundFirstOnlyWhenTheLastIsOld(t *testing.T) {
 	}
 }
 
+// Lab, 2026-12-23: a job paused in the middle of a round could not be cut
+// over, also not at a set time, until someone resumed it and let the round
+// finish (rule 414).
+func TestACutoverFinishesARoundThatWasPaused(t *testing.T) {
+	now := time.Date(2026, 12, 23, 2, 45, 0, 0, time.UTC)
+	in := rdyTestInput(now)
+	in.View.RecoveryTracking, in.View.Status.Consistent = true, false
+	in.View.Status.State, in.View.Status.LastError = replStatePaused, ""
+	in.Plan = nil
+	if rdyFind(t, rdyEvaluate(in), "latest-sync").Status != rdyUnknown {
+		t.Fatal("a cutover without that round must still wait for a person")
+	}
+	in.Plan = &vsPlan{Source: "OLD01", Agent: in.Agent, Job: in.View.Spec.ID}
+	if c := rdyFind(t, rdyEvaluate(in), "latest-sync"); c.Status != rdyPass || !strings.Contains(c.Detail, "finishes that round first") {
+		t.Fatalf("%+v", c)
+	}
+	in.View.Status.LastError = "the receiver is full"
+	if rdyFind(t, rdyEvaluate(in), "latest-sync").Status == rdyPass {
+		t.Fatal("a failure is not a pause")
+	}
+
+	a := newCatchUpAgent(replStatePaused, 5*time.Minute)
+	a.job.RecoveryTracking = true
+	c := a.hooks()
+	if _, err := c.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	a.job.Status.State, a.left = replStateIdle, 0
+	if err := c.Round(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a.acts, []string{"resume", "sync"}) || !strings.Contains(strings.Join(a.said, " "), "stopped in the middle") {
+		t.Fatal(a.acts, a.said)
+	}
+}
+
 func TestOnlyDrivesThatNeedItAreComparedFirst(t *testing.T) {
 	all := []string{"D", "E"}
 	for _, c := range []struct {

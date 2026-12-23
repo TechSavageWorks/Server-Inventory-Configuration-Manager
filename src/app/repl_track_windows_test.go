@@ -171,6 +171,38 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	if second.Progress.BytesRead*2 > check.Progress.BytesRead {
 		t.Fatalf("the tracked round read %s of the %s disk", vmFormatBytes(second.Progress.BytesRead), vmFormatBytes(check.Progress.BytesRead))
 	}
+
+	// Rule 411: turned off by a check, tracking reads everything and comes
+	// back after two whole comparisons in which it missed nothing.
+	store, err := newReplTrackStore(platform.TrackDir, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := store.Load()
+	for key, track := range state.Volumes {
+		track.Disabled, track.Strikes = replTrackMissed+"a day found 2 changed chunks", 1
+		state.Volumes[key] = track
+	}
+	if err := store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		write(fmt.Sprintf(`data\off-%d.bin`, i), random(5<<20))
+		vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
+		if _, _, opened := round(false); opened.Ranges[id] != nil || opened.Passes[id] != nil || !opened.startsOver() {
+			t.Fatalf("round %d with tracking off did not read everything", i)
+		}
+	}
+	for key, track := range store.Load().Volumes {
+		if track.Disabled != "" {
+			t.Fatalf("tracking of %s stayed off: %+v", key, track)
+		}
+	}
+	write(`data\on-again.bin`, random(5<<20))
+	vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
+	if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
+		t.Fatalf("tracking is on again but read %v and missed %d chunks", opened.Ranges[id] == nil, check.Progress.Changed)
+	}
 }
 
 // replTestNameOwners logs which files hold the clusters of missed chunks,

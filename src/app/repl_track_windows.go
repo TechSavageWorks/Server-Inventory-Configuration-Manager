@@ -656,7 +656,14 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				resumeWhy = err.Error()
 				continue
 			}
-			volume.track = replVolumeTrack{ClusterSize: clusterSize, Clusters: clusters}
+			// While tracking is off, a round reads everything and is a check
+			// that may bring it back (rule 411); it is no base to resume from.
+			volume.track = replVolumeTrack{ClusterSize: clusterSize, Clusters: clusters, replTrackRetry: state.Volumes[key].replTrackRetry}
+			volume.disabled = state.Volumes[key].Disabled
+			if volume.disabled != "" {
+				passable = false
+				opened.Notes = append(opened.Notes, replTrackOffNote(volume.label))
+			}
 			mark, haveMark := marks[info.Name]
 			volume.mark = mark
 			if !haveMark {
@@ -667,9 +674,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			// it compares with the base the pass kept, not the last round.
 			trackKey := key
 			if resume {
-				disabled := previous.Disabled
 				previous, known = pass.Volumes[key]
-				previous.Disabled = disabled
 				trackKey = replPassKey(key)
 			}
 			reason := ""
@@ -682,9 +687,8 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				reason = "first round"
 			case resume && (pass.Layout[key].Start != info.Start || pass.Layout[key].Length != info.Length):
 				reason = "a partition moved or changed size"
-			case previous.Disabled != "":
-				reason = "tracking was turned off: " + previous.Disabled
-				volume.disabled = previous.Disabled
+			case volume.disabled != "" && resume:
+				reason = "tracking was turned off: " + volume.disabled
 			case previous.JournalID != mark.ID || previous.ClusterSize != clusterSize || previous.Clusters != clusters:
 				reason = "the volume changed size or its journal was recreated"
 			}
@@ -701,7 +705,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			var mftRuns []replRun
 			var recordSize int64
 			err = nil
-			if store != nil && volume.disabled == "" {
+			if store != nil {
 				locations, scan, hashes, mftRuns, recordSize, err = replScanRecords(ctx, device, prevLocations)
 			}
 			if err != nil {
@@ -771,6 +775,10 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 							} else {
 								changed = append(changed, replResumeRanges(info.Start, info.Length, pass.Offset, tracked)...)
 							}
+						} else if volume.disabled != "" {
+							volume.check, volume.tracked = true, tracked
+							full = true
+							log(fmt.Sprintf("%s: reading all %s in use (tracking was turned off: %s). This round checks whether it can be used again.", volume.label, vmFormatBytes(inUse), volume.disabled))
 						} else if now.Sub(volume.track.LastCheck) >= replTrackCheckEvery {
 							volume.check, volume.tracked = true, tracked
 							full = true
@@ -785,6 +793,9 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			if reason != "" {
 				if ctx.Err() != nil {
 					return ctx.Err()
+				}
+				if volume.disabled != "" && !strings.HasPrefix(reason, "tracking was turned off") {
+					reason = "tracking was turned off: " + volume.disabled
 				}
 				volume.check, full = true, true // a full pass: a fresh starting point
 				if resume && resumeWhy == "" {
@@ -848,29 +859,29 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 		for _, volume := range volumes {
 			track := volume.track
 			track.Disabled = volume.disabled
+			if volume.check {
+				track.LastCheck = now
+			}
 			if volume.check && volume.tracked != nil {
 				result := results[strconv.Itoa(volume.disk)]
 				if result == nil {
 					continue
 				}
-				// A chunk of this volume that changed although tracking
-				// would not have read it is a miss.
-				inVolume := []int{}
-				for _, index := range result.ChangedChunks {
-					start := int64(index) * result.State.ChunkSize
-					if start+result.State.ChunkSize > volume.start && start < volume.start+volume.length {
-						inVolume = append(inVolume, index)
-					}
-				}
-				if missed := replMissedChunks(volume.tracked, inVolume, result.State.ChunkSize); len(missed) > 0 {
-					track.Disabled = fmt.Sprintf("the check on %s found %d changed chunks tracking did not report (first at %s)", now.UTC().Format(time.RFC3339), len(missed), vmFormatBytes(int64(missed[0])*result.State.ChunkSize))
-					log(fmt.Sprintf("%s: %s, so it is read in full from now on.", volume.label, track.Disabled))
+				if opened.Rescanned || result.Unfamiliar {
+					log(fmt.Sprintf(replTrackRescanText, volume.label))
 				} else {
-					log(fmt.Sprintf("%s: the check found no change that tracking missed.", volume.label))
+					// A chunk of this volume that changed although tracking
+					// would not have read it is a miss.
+					inVolume := []int{}
+					for _, index := range result.ChangedChunks {
+						start := int64(index) * result.State.ChunkSize
+						if start+result.State.ChunkSize > volume.start && start < volume.start+volume.length {
+							inVolume = append(inVolume, index)
+						}
+					}
+					missed := replMissedChunks(volume.tracked, inVolume, result.State.ChunkSize)
+					track.Disabled, track.LastCheck = replJudgeTracking(volume.label, volume.disabled, &track.replTrackRetry, len(inVolume), missed, result.State.ChunkSize, now, log)
 				}
-			}
-			if volume.check {
-				track.LastCheck = now
 			}
 			if _, ok := marks[volume.name]; !ok {
 				delete(state.Volumes, volume.key)

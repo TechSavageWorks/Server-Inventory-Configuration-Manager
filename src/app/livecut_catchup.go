@@ -61,7 +61,7 @@ func lcOldDrives(plan *vsPlan, skip []string, now time.Time) []string {
 }
 
 // Round sends one disk round first when the last one is older than
-// lcCatchUpAge, and waits for it.
+// lcCatchUpAge or was stopped in the middle, and waits for it.
 func (c lcCatchUp) Round() error {
 	start := c.Now()
 	var asked, lost time.Time
@@ -100,7 +100,7 @@ func (c lcCatchUp) Round() error {
 			if now.Sub(asked) >= lcCatchUpStart {
 				return nil // no round may start now; the final one sends it
 			}
-		case s.State == replStateCutover || s.State == replStateCutDone || now.Sub(s.RecoveryPoint) < lcCatchUpAge:
+		case s.State == replStateCutover || s.State == replStateCutDone || now.Sub(s.RecoveryPoint) < lcCatchUpAge && !rdyPartRound(j):
 			return nil
 		default:
 			before = s.LastEnd
@@ -108,7 +108,11 @@ func (c lcCatchUp) Round() error {
 				return nil // the request right after this says why
 			}
 			asked = now
-			c.Say("The last copy round is older than " + vsSpanText(lcCatchUpAge) + ", so one runs first while the old server still works. Nothing is stopped yet.")
+			why := "The last copy round is older than " + vsSpanText(lcCatchUpAge)
+			if rdyPartRound(j) {
+				why = "The last copy round was stopped in the middle"
+			}
+			c.Say(why + ", so one runs first while the old server still works. Nothing is stopped yet.")
 		}
 	}
 }

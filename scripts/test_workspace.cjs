@@ -9258,6 +9258,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'plans');assert((await f.page.locator('#mpPause').textContent()).includes('Pause the whole plan (2 VMs, 1 scheduled cutover)'),await f.page.locator('#mpPause').textContent());await goTool(f,'servers');
   await mpPick(f,'APP01');await viaTask(f,'#asPane [data-mp-pausevm="vm-a"]');for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='pauseVMs');i++){await f.page.waitForTimeout(100);}
   const pv=f.planCalls.find(c=>c.body.action==='pauseVMs');assert(pv&&pv.body.vmIds.length===1&&pv.body.vmIds[0]==='vm-a','Pause on a row pauses that VM only');
+  // Rule 413: Pause and Resume share one place, and Sync now stays beside them.
+  const tasksOf=async word=>{await mpPick(f,'APP02');await f.page.waitForFunction(w=>document.querySelector('#asPane [data-mp-'+w.toLowerCase()+'vm="vm-b"]')&&document.querySelector('#asPane .dp-tasks [data-label="'+w+'"]'),word,{timeout:15000});await f.page.waitForTimeout(300);
+   return f.page.locator('#asPane .dp-tasks [data-label]').evaluateAll(n=>n.map(b=>[b.getAttribute('data-label'),b.disabled,b.title]));};
+  f.plans.plans[0].vms[1].paused=false;const ran=await tasksOf('Pause');f.plans.plans[0].vms[1].paused=true;const held=await tasksOf('Resume');
+  assert.deepEqual(held.map(x=>x[0]==='Resume'?'Pause':x[0]),ran.map(x=>x[0]),'no task moves when the VM is paused');
+  assert(ran.some(x=>x[0]==='Sync now'&&!x[1])&&held.some(x=>x[0]==='Sync now'&&x[1]&&x[2]==='Paused. Press Resume first.'),JSON.stringify([ran,held]));
   await mpPick(f,'APP02');await viaTask(f,'#asPane [data-mp-resumevm="vm-b"]');for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='resumeVMs');i++){await f.page.waitForTimeout(100);}
   await goTool(f,'plans');await f.page.locator('#mpPause').click();await dialog.waitFor({state:'visible'});
   assert((await dialog.innerText()).includes('1 scheduled cutover'),'pausing the whole plan says it holds the scheduled cutover');
@@ -11095,7 +11101,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(await f.page.locator('#rpLiveSaved').isHidden());f.volsync.passwordSaved=true;
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveSaved').classList.contains('hidden'),null,{timeout:15000});
   await f.page.screenshot({path:out+'/forget-password.png'});
-  await f.page.locator('#rpLiveForget').click();
+  await f.page.locator('#rpLiveForget').click();await f.page.waitForFunction(()=>document.querySelector('#cfmDialog').open);
+  assert((await f.page.locator('#cfmDialog').innerText()).includes('Forget the password of'));await f.page.locator('#cfmDialogCancel').click();await f.page.waitForTimeout(400);
+  assert(!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='forget-password'),'Cancel forgets nothing');
+  await f.page.locator('#rpLiveForget').click();await f.page.locator('#cfmDialogGo').click();
   for(let i=0;i<60&&!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='forget-password');i++){await f.page.waitForTimeout(50);}
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='forget-password').length,1);
   assert.deepEqual(f.errors.filter(e=>!/status of 4(00|09)/.test(e)),[]);assert.deepEqual(f.dialogs,[]);

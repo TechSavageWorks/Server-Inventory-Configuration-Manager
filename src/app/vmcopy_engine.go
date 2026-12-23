@@ -167,6 +167,11 @@ type vmCopyOptions struct {
 	ChangeID string
 	// Round is recorded when the pass completes (see vmCopyState.Round).
 	Round string
+	// KnownRounds are the rounds the copy may hold for Ranges to count from.
+	// A copy that holds another one comes from a time the source does not
+	// remember, or the source from one before it (either was restored from a
+	// checkpoint or a backup), so the whole disk is compared (rule 412).
+	KnownRounds []string
 	// Machine is recorded with the round (see vmCopyState.Machine).
 	Machine *vmSourceMachine
 	// PointAt is recorded when the pass completes (vmCopyState.PointAt);
@@ -192,6 +197,9 @@ type vmCopyResult struct {
 	State    vmCopyState    `json:"state"`
 	Progress vmCopyProgress `json:"progress"`
 	Resumed  bool           `json:"resumed"`
+	// Unfamiliar: the copy held a round the source does not know, so the
+	// whole disk was compared (vmCopyOptions.KnownRounds).
+	Unfamiliar bool `json:"unfamiliar,omitempty"`
 	// ChangedChunks lists the chunks whose content changed in this pass
 	// (not those copied for the first time).
 	ChangedChunks   []int     `json:"-"`
@@ -199,6 +207,18 @@ type vmCopyResult struct {
 	FinishedAt      time.Time `json:"finishedAt,omitempty"`
 	DurationSeconds float64   `json:"durationSeconds,omitempty"`
 	VerifySeconds   float64   `json:"verifySeconds,omitempty"`
+}
+
+func vmCopyKnowsRound(round string, known []string) bool {
+	if round == "" || len(known) == 0 {
+		return true
+	}
+	for _, k := range known {
+		if k == round {
+			return true
+		}
+	}
+	return false
 }
 
 func vmCopyStatePath(target string) string { return target + ".copy.json" }
@@ -604,7 +624,11 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 	result := &vmCopyResult{Resumed: resumed}
 
 	progress := vmCopyProgress{Pass: state.Passes + 1, Chunks: len(state.Hashes)}
-	if !options.resume.check(state, resumed) {
+	if options.Ranges != nil && !options.resume.proven() && !vmCopyKnowsRound(state.Round, options.KnownRounds) {
+		result.Unfamiliar = true
+		options.resume.drop(replUnfamiliarText)
+	}
+	if result.Unfamiliar || !options.resume.check(state, resumed) {
 		options.Ranges = nil
 		options.ZeroOutside = false
 		progress.ResumeFailed = true

@@ -1089,8 +1089,13 @@ func (r *mbRunner) Load() error {
 	mbLeftoverInterrupted(plans)
 	mbDiagInterrupted(plans)
 	mbMarkAdoptableAll(plans)
-	mbHoldMissedCutovers(plans, r.now())
+	held := mbHoldMissedCutovers(plans, r.now())
 	r.plans = plans
+	if held {
+		// An older version opened on these plans later must not start them
+		// either. Unsaved, this version still holds them.
+		r.saveLocked()
+	}
 	return nil
 }
 

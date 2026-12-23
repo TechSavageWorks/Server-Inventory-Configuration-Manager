@@ -409,6 +409,9 @@ type replJobStatus struct {
 	// RescanBegun: a round of that rescan already started, so the next one
 	// resumes at its checkpoint instead of comparing from 0 (rule 406).
 	RescanBegun bool `json:"rescanBegun,omitempty"`
+	// KnownRounds: the round change tracking counts from and every try since
+	// (rule 412). Saved before a round writes anything.
+	KnownRounds []string `json:"knownRounds,omitempty"`
 	// Consistent is true while the receiver's disks hold exactly the last
 	// recovery point: after a finished round and until the next one starts.
 	Consistent bool `json:"consistent"`
@@ -507,7 +510,29 @@ type replOpenedDisks struct {
 	// A checkpoint belongs only to the receiver that confirmed it.
 	Passes      map[string]*replPassWriter
 	ResumeDisks map[string]bool
-	Close       func()
+	// Rescanned: the round compared the receiver's own disks because they
+	// may have changed there (a rollback). What differed is then no proof
+	// that change tracking missed something (rule 411). Set before Commit.
+	Rescanned bool
+	Close     func()
+}
+
+// startsOver reports disks this round reads whole without a base to resume
+// from, because change tracking is off or not available for them.
+func (o *replOpenedDisks) startsOver() bool {
+	for source := range o.Sources {
+		if ranges, known := o.Ranges[source]; known && ranges == nil && o.Passes != nil && o.Passes[source] == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func replStoppedText(startsOver bool) string {
+	if startsOver {
+		return "The round was stopped. The next one compares the disk from the start, because change tracking is off or cannot be used. Only what differs is sent."
+	}
+	return "The round was stopped; the next one resumes where it stopped."
 }
 
 // releaseTrackingLocked lets the platform drop what it keeps between rounds
@@ -690,6 +715,7 @@ type replJob struct {
 	// Live capture (repl_livecap.go): liveReady says the last round began
 	// capture; liveCancel stops the stream, which closes liveDone.
 	liveReady  bool
+	startsOver bool // a stopped round cannot be resumed (replOpenedDisks.startsOver)
 	liveCancel context.CancelFunc
 	liveDone   chan struct{}
 	// liveNames is each disk's source name as the receiver recorded it.
@@ -2613,6 +2639,12 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			a.mu.Unlock()
 			return errReplStalled
 		}
+		job.startsOver = opened.startsOver()
+		knownRounds := job.status.KnownRounds
+		thisRound := spec.ID + "@" + opened.Snapshot.UTC().Format(time.RFC3339)
+		job.status.KnownRounds = replAddKnownRound(knownRounds, thisRound)
+		// Unsaved, a restart only makes the next round compare everything.
+		a.saveLocked()
 		job.status.Notes = append(append([]string{}, opened.Notes...), leftOut...)
 		// The job row's progress bar starts each round at zero; the last
 		// round's numbers would show it already done.
@@ -2695,7 +2727,6 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				writer = nil
 				ranges = opened.Used[disk.Source]
 			}
-			round := spec.ID + "@" + opened.Snapshot.UTC().Format(time.RFC3339)
 			machine := replMachineInfo()
 			a.mu.Lock()
 			if live() && index < len(job.status.Disks) {
@@ -2706,7 +2737,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			a.mu.Unlock()
 			var meters replTransferMeter
-			options := vmCopyOptions{resume: writer, keepFinished: len(spec.Disks) > 1 || len(spec.Also) > 0, Verify: final || verifyCopy || ahead, VerifyWritten: !verifyCopy, Ranges: ranges, Round: round, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
+			options := vmCopyOptions{resume: writer, keepFinished: len(spec.Disks) > 1 || len(spec.Also) > 0, Verify: final || verifyCopy || ahead, VerifyWritten: !verifyCopy, Ranges: ranges, Round: thisRound, KnownRounds: knownRounds, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
@@ -2763,6 +2794,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			if err != nil {
 				return fmt.Errorf("disk %s: %w", disk.Source, err)
 			}
+			if result.Unfamiliar && writer == nil {
+				log(fmt.Sprintf("Disk %s: %s. The whole disk was compared.", disk.Source, replUnfamiliarText))
+			}
 			results[disk.Source] = result
 			read += result.Progress.BytesRead + result.Progress.ExtraRead
 			sent += result.Progress.BytesSent
@@ -2775,19 +2809,25 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			return errReplStalled
 		}
 		if len(spec.Also) > 0 {
-			if err := a.sendToOtherTargets(roundCtx, job, spec, opened.Sources, opened.otherRanges(), opened.Used, opened.Snapshot, rescan, final, live, activity, log); err != nil {
+			if err := a.sendToOtherTargets(roundCtx, job, spec, opened.Sources, opened.otherRanges(), opened.Used, opened.Snapshot, knownRounds, rescan, final, live, activity, log); err != nil {
 				return err
 			}
 		}
+		committed := true
 		if opened.Commit != nil {
+			opened.Rescanned = rescan && !verifyCopy
 			if err := opened.Commit(results); err != nil {
 				log("Change tracking could not record this round, so the next round reads every disk: " + err.Error())
+				committed = false
 			}
 		}
 		a.mu.Lock()
 		if !live() {
 			a.mu.Unlock()
 			return errReplStalled
+		}
+		if committed {
+			job.status.KnownRounds = []string{thisRound}
 		}
 		candidate = opened.Snapshot.UTC()
 		candidateRead, candidateSent = read, sent
@@ -2993,7 +3033,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				Disks:           diskSnaps,
 			})
 		}
-		a.logLocked(job, "The round was stopped; the next one resumes where it stopped.")
+		a.logLocked(job, "%s", replStoppedText(job.startsOver))
 	default:
 		job.status.Failures++
 		job.status.LastError = err.Error()

@@ -17655,7 +17655,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(act==='passwords'){ffPassOpen(j);return;}
     if(act==='undo'){openMigrateDialog({title:'Undo the failover of '+j.name,paragraphs:['The new server stops sharing the folders, gives back the old server\'s address and name and removes any DNS change, then the old server is started again if it was shut down. The files on the new server are kept.'],label:'Old server',expected:ffShort(j.source),button:'Undo failover',understand:'I understand '+ffShort(j.source)+' takes the shares back now',path:'/api/filejobs',body:{action:'undo',id:j.id},field:'confirm',after:function(){ffLoad();}});return;}
     if(act==='delete'){openMigrateDialog({title:'Delete '+j.name,paragraphs:['The job and its kept passwords are removed. The folders already copied stay on the new server, and nothing changes on the old server.'],label:'Job',expected:j.name,button:'Delete job',understand:'I understand the job '+j.name+' is removed',path:'/api/filejobs',body:{action:'delete',id:j.id},field:'confirm',after:function(){ff.pick='';ffLoad();}});return;}
-    if(act==='forget'){cfmAsk({title:'Forget the passwords of '+j.name,text:'The job stops copying until you type them again.',button:'Forget'},function(){ffPost({action:'forget',id:id});});return;}
+    if(act==='forget'){cfmAsk({force:true,title:'Forget the passwords of '+j.name,text:'The job stops copying until you type them again.',button:'Forget'},function(){ffPost({action:'forget',id:id});});return;}
     ffPost({action:act,id:id});
   }
   // Passwords dialog.
@@ -29041,7 +29041,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     verify.classList.toggle('hidden',!eligible);
     verify.disabled=!eligible||rpBusy||!alive.reachable||st.state!=='idle'||!!(st.native||st.rehearsing||st.restoringServices||st.pauseAfterRound||rpCutAt(j));
     verify.title=verify.disabled?'Wait for the job to be idle with no scheduled cutover.':'Compare and verify the primary disks while the original server runs.';
-    byId('rpSync').disabled=rpBusy||!j||done||busy||paused;byId('rpSync').classList.toggle('hidden',!j||done||busy||paused);
+    byId('rpSync').disabled=rpBusy||!j||done||busy||paused;byId('rpSync').classList.toggle('hidden',!j||done||busy);byId('rpSync').title=paused?'The job is paused. Press Resume first.':'';
     if(j&&done){reasons.push('This job has been cut over, so it no longer replicates. Create a new job to replicate again.');}
     else if(j&&busy){reasons.push('Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.');}
     else if(j&&paused){reasons.push('Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.');}
@@ -31284,7 +31284,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Rule 405: a saved password can be forgotten here, for this server only.
   byId('rpLiveForget').addEventListener('click',function(){
     var pl=rpLivePlan(),b=this;if(!pl){return;}
-    cfmAsk({title:'Forget the password of '+pl.user+'?',text:['It is removed from the computer that copies the drives. What was copied stays.','The drive copies wait until it is typed again, and so does a scheduled cutover.'],button:'Forget password'},function(){
+    cfmAsk({force:true,title:'Forget the password of '+pl.user+'?',text:['It is removed from the computer that copies the drives. What was copied stays.','The drive copies wait until it is typed again, and so does a scheduled cutover.'],button:'Forget password'},function(){
       b.disabled=true;request('POST',vsUrl(rpLiveTargetId(),''),{action:'forget-password'},function(err){b.disabled=false;
         if(err){byId('rpLiveStatus').textContent=String(err);return;}
         vmSetStatus('rpDetailsStatus','The password of '+pl.user+' was forgotten.',false);vsLoad();});
@@ -36055,6 +36055,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return td;
   }
   // Starts an overdue cutover, or one missed while the application was closed.
+  function syncOffWhy(paused){return paused?'Paused. Press Resume first.':'Not now: a copy is already running or another step comes first.';}
   function asResumeCutButton(r){
     var late=!!r.cutoverMissed,label=late?'Cut over now':'Resume and cut over now',b=el('button','secondary-button',label+(late?'\u2026':''));
     b.type='button';b.setAttribute('data-as-resumecut',r.key);b.setAttribute('data-dp-order','15');b.setAttribute('aria-haspopup','dialog');
@@ -36106,12 +36107,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       ['wave','Set wave','Puts '+r.name+' in a cutover wave',46],
       ['cancelcutover',r.cutoverMissed?'Clear the missed time':'Cancel scheduled cutover',r.cutoverMissed?'Forgets the missed time of '+r.name+'. Copies carry on.':'Cancels the scheduled cutover of '+r.name,48]
     ].forEach(function(a){
-      if(acts.indexOf(a[0])<0){return;}
+      // Sync now keeps its place beside Pause and Resume, so no button moves
+      // under the pointer when the job is paused or a round starts (rule 413).
+      var off=a[0]==='sync'&&acts.indexOf('sync')<0&&(acts.indexOf('pause')>=0||acts.indexOf('resume')>=0);
+      if(acts.indexOf(a[0])<0&&!off){return;}
       var hasForm=!!asForms[a[0]];
-      var b=el('button','secondary-button',a[1]+(hasForm?'\u2026':''));
+      var b=el('button','secondary-button',a[1]+(hasForm?'\u2026':''));b.disabled=off;
       b.type='button';b.setAttribute('data-as-quick',a[0]);b.setAttribute('data-dp-order',String(a[3]));
       if(hasForm){b.setAttribute('aria-haspopup','dialog');}
-      b.title=a[2];
+      b.title=off?syncOffWhy(acts.indexOf('resume')>=0):a[2];
       b.addEventListener('click',function(){runAct(a[0]);});
       qa.appendChild(b);
     });
@@ -42118,7 +42122,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.seeded&&v.state!=='done'&&v.state!=='copying'&&v.state!=='cutting'&&!(v.verify&&v.verify.running)){var vf=el('button','secondary-button','Verify copy');vf.type='button';vf.setAttribute('data-mp-verify',v.id);vf.setAttribute('data-dp-order','52');vf.setAttribute('data-dp-group','Actions');vf.title='Reads every chunk of '+v.name+'\'s copies back and compares it with its record, then writes a pass or fail report. Nothing is changed; syncs of '+v.name+' wait until it ends';actions.appendChild(vf);}
     if(!v.seeded&&!v.test&&(v.state==='ready'||v.state==='failed'||v.state==='waiting')&&!(v.seed&&v.seed.running)&&!(v.verify&&v.verify.running)){var sdb=el('button','secondary-button','Start from a restored copy\u2026');sdb.type='button';sdb.setAttribute('data-mp-seed',v.id);sdb.setAttribute('aria-haspopup','dialog');sdb.setAttribute('data-dp-order','54');sdb.setAttribute('data-dp-group','Actions');sdb.title='Uses a copy of '+v.name+' already restored on the Hyper-V host (from a backup, or a disk shipped by hand), so its first copy sends only what changed instead of the whole disk';actions.appendChild(sdb);}
     if(v.state!=='done'&&v.state!=='cutting'){var held0=pp0.paused||v.paused,pz=el('button','secondary-button',held0?'Resume':'Pause');pz.type='button';pz.setAttribute(held0?'data-mp-resumevm':'data-mp-pausevm',v.id);pz.setAttribute('data-dp-order','40');pz.setAttribute('data-dp-group','Actions');pz.title=held0?'Carries on with '+v.name+' only; the rest of the plan is left as it is':'Holds syncs and any scheduled cutover of '+v.name+' only; the rest of the plan carries on';actions.appendChild(pz);}
-    if(v.seeded&&v.method!=='offline'&&(v.state==='ready'||v.state==='failed')&&!v.test&&!mpRolledBack(v)&&!v.leftover&&!(pp0.paused||v.paused)){var sn=el('button','secondary-button','Sync now');sn.type='button';sn.setAttribute('data-mp-syncnow',v.id);sn.setAttribute('data-dp-order','30');sn.setAttribute('data-dp-group','Actions');sn.title='Copies the changes of '+v.name+' now';actions.appendChild(sn);}
+    if(v.seeded&&v.method!=='offline'&&v.state!=='done'&&v.state!=='cutting'&&!v.test&&!mpRolledBack(v)&&!v.leftover){var snHeld=!!(pp0.paused||v.paused),snOff=snHeld||!(v.state==='ready'||v.state==='failed');var sn=el('button','secondary-button','Sync now');sn.type='button';sn.setAttribute('data-mp-syncnow',v.id);sn.setAttribute('data-dp-order','30');sn.setAttribute('data-dp-group','Actions');sn.disabled=snOff;sn.title=snOff?syncOffWhy(snHeld):'Copies the changes of '+v.name+' now';actions.appendChild(sn);}
     mpConsoleButtons(actions,v);
     if(actions.childNodes.length){td.appendChild(actions);}
     return td;

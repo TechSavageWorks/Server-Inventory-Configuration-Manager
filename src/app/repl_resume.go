@@ -166,6 +166,22 @@ func (s *replTrackStore) StartRescan() error {
 	return s.Save(kept)
 }
 
+const replUnfamiliarText = "the copy on the target is not from a round this server remembers, so one of them was probably restored from a checkpoint or a backup"
+
+// proven reports a pass that check compares with every hash of the copy, which
+// says more than the name of its round.
+func (w *replPassWriter) proven() bool { return w != nil && w.pass.Offset > 0 }
+
+// drop ends a pass whose base no longer fits, so nothing resumes from it.
+func (w *replPassWriter) drop(why string) {
+	if w == nil {
+		return
+	}
+	w.log(fmt.Sprintf("Disk %s: %s. Comparing the whole disk.", w.pass.Disk, why))
+	w.failed = true
+	w.store.RemovePass(w.pass.Disk)
+}
+
 func (w *replPassWriter) check(state *vmCopyState, resumed bool) bool {
 	if w == nil || w.pass.Offset == 0 {
 		return true

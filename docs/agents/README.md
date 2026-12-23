@@ -590,3 +590,7 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [408](rules/401-410.md#rule-408) | A cutover missed while the application was closed asks first |
 | [409](rules/401-410.md#rule-409) | An update never changes the old VM of an earlier cutover by itself |
 | [410](rules/401-410.md#rule-410) | A missed live cutover is an open alert |
+| [411](rules/411-420.md#rule-411) | Change tracking that a check turned off comes back by itself |
+| [412](rules/411-420.md#rule-412) | A server restored from a checkpoint or backup is compared whole |
+| [413](rules/411-420.md#rule-413) | Tasks keep their place when a job is paused |
+| [414](rules/411-420.md#rule-414) | A cutover finishes a round that was paused in the middle |

@@ -939,9 +939,13 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		row.State = asFailed
 		row.Reason = "The last round failed"
 		if vm.Error != "" {
-			row.Reason += ": " + vm.Error
+			row.Reason += ": " + strings.TrimSuffix(vm.Error, ".")
 		}
-		row.Reason += ". It is retried on its own."
+		if strings.Contains(vm.Error, "cut over again") {
+			row.Reason += ". Its copies carry on by themselves; its cutover does not."
+		} else {
+			row.Reason += ". It is retried on its own."
+		}
 	case !vm.Seeded && mbOffline(&vm.mbVM):
 		row.State, row.Reason = asAtCutover, "Copied at its cutover, while shut down: vSphere cannot read it while it runs. Schedule or start the cutover when downtime suits."
 	case !vm.Seeded:

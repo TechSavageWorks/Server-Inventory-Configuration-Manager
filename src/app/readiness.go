@@ -426,7 +426,11 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail, c.Fix = rdyFail, in.Plan.Source+" refused the account or password of the drive copies, "+rdyOr(in.Plan.User, "the current sign-in")+".", "Type the password in the job's details. The drives then copy again by themselves."
 	case rdyDiskErrors(st) > 0 || driveErrors > 0:
 		c.Status, c.Detail, c.Fix = rdyFail, rdyDrivesText(rdyDiskErrors(st)+driveErrors)+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
-	case in.View.RecoveryTracking && !spec.FilesOnly && seeded && !st.Consistent && st.State != replStateSyncing && st.State != replStateCutover && st.State != replStateCutDone:
+	case rdyPartRound(in.View) && seeded && st.State == replStatePaused && in.Plan != nil && !native && st.LastError == "":
+		// A live cutover resumes the job and runs a whole round before it
+		// stops anything (lcCatchUp, rule 414).
+		c.Status, c.Detail = rdyPass, "The job was paused in the middle of a round. The cutover finishes that round first, while the old server still works."
+	case rdyPartRound(in.View) && seeded && st.State != replStateSyncing && st.State != replStateCutover && st.State != replStateCutDone:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "The primary disks may contain a partial round.", "Resume or sync the job and wait for a full round before reviewing cutover."
 	case rdyZero(st.LastEnd) && !seeded:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "No round has finished yet.", "Let the first round finish."
@@ -739,6 +743,12 @@ func rdyCount(n int, word string) string {
 		return "1 " + word
 	}
 	return rdyItoa(n) + " " + word + "s"
+}
+
+// rdyPartRound reports a job whose last disk round did not finish, so its
+// disks hold parts of two rounds.
+func rdyPartRound(v replJobView) bool {
+	return v.RecoveryTracking && !v.Spec.FilesOnly && !v.Status.Consistent
 }
 
 // rdyGate is the console's cutover gate: a blocked decision, or approval of
