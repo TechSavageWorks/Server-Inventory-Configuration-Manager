@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -57,5 +59,36 @@ func TestTheLogSaysWhyADriveIsComparedFirst(t *testing.T) {
 	p.FinalFrom = mark
 	if vsCompareFirst(p, mark, true) {
 		t.Fatal("nothing to compare first")
+	}
+}
+
+// Rule 425: the old server's log names who pressed, both sizes, or why not.
+func TestTheAgentLogsWhoMadeAJournalLarger(t *testing.T) {
+	agent, err := newReplAgent(t.TempDir(), &replFakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := &replJob{spec: replJobSpec{ID: "job-one", Name: "one"}}
+	agent.jobs[job.spec.ID] = job
+	agent.noteConsole("c1", "ADMIN-PC")
+	ctx := agent.withRequestNote(context.Background(), "c1")
+	replNoteRequest(ctx, journalGrowText("c", 32<<20, 128<<20, nil))
+	replNoteRequest(ctx, journalGrowText("C", 128<<20, 128<<20, nil))
+	replNoteRequest(ctx, journalGrowText("C", 0, 0, errors.New("C: has 1 GB free.")))
+	replNoteRequest(ctx, journalOnText("D", nil))
+	replNoteRequest(context.Background(), "nobody")
+	want := []string{
+		"ADMIN-PC made the change journal of C: larger, from 32 MB to 128 MB.",
+		"ADMIN-PC asked to make the change journal of C: larger. It already holds up to 128 MB, so nothing changed.",
+		"ADMIN-PC asked to make the change journal of C: larger. It was not: C: has 1 GB free.",
+		"ADMIN-PC turned on the change journal of D:.",
+	}
+	if len(job.logs) != len(want) {
+		t.Fatal(job.logs)
+	}
+	for i := range want {
+		if !strings.HasSuffix(job.logs[i], want[i]) {
+			t.Fatal(job.logs[i])
+		}
 	}
 }

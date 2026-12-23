@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -105,4 +106,48 @@ func journalShortWant(status replJobStatus, plan *vsPlan, drive string) int64 {
 		}
 	}
 	return want
+}
+
+// journalGrowText is the old server's log line for a press: what was asked,
+// the limit before and after, or why nothing changed.
+func journalGrowText(drive string, before, after int64, err error) string {
+	drive = strings.ToUpper(drive) + ":"
+	switch {
+	case err != nil:
+		return "asked to make the change journal of " + drive + " larger. It was not: " + strings.TrimSuffix(err.Error(), ".") + "."
+	case after == before:
+		return "asked to make the change journal of " + drive + " larger. It already holds up to " + journalSizeText(after) + ", so nothing changed."
+	}
+	return "made the change journal of " + drive + " larger, from " + journalSizeText(before) + " to " + journalSizeText(after) + "."
+}
+
+// journalOnText is that line for the button of rule 402.
+func journalOnText(drive string, err error) string {
+	drive = strings.ToUpper(drive) + ":"
+	if err != nil {
+		return "asked to turn on the change journal of " + drive + ". It was not: " + strings.TrimSuffix(err.Error(), ".") + "."
+	}
+	return "turned on the change journal of " + drive + "."
+}
+
+type requestNoteKey struct{}
+
+// withRequestNote lets a handler that knows only the request write a line,
+// with the asking console's name, to the log of every job on this server.
+func (a *replAgent) withRequestNote(ctx context.Context, console string) context.Context {
+	return context.WithValue(ctx, requestNoteKey{}, func(text string) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, job := range a.jobs {
+			a.logLocked(job, "%s %s", a.consoleNameLocked(console), text)
+		}
+	})
+}
+
+// replNoteRequest writes that line; without an agent behind the request it
+// does nothing.
+func replNoteRequest(ctx context.Context, text string) {
+	if note, ok := ctx.Value(requestNoteKey{}).(func(string)); ok {
+		note(text)
+	}
 }

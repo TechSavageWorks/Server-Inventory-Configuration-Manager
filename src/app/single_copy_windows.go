@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -142,8 +143,60 @@ func onlyOpenCopy() bool {
 		if ok {
 			return true
 		}
-		if messageBox(openCopyText(other), displayName, mbRetryCancel|mbIconWarning) != idRetry {
+		if frontMessageBox(openCopyText(other), displayName, mbRetryCancel|mbIconWarning) != idRetry {
 			return false
 		}
+	}
+}
+
+// frontMessageBox is messageBox for a copy that has just started. Windows can
+// refuse to put a new process in front, and the message then opens behind the
+// window that is already there, so it is raised once it exists.
+func frontMessageBox(text, caption string, flags uintptr) int {
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for i := 0; i < 50; i++ {
+			select {
+			case <-done:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+			if window := ownMessageWindow(caption); window != 0 {
+				raiseMessageWindow(window)
+				return
+			}
+		}
+	}()
+	return messageBox(text, caption, flags|mbSetForeground)
+}
+
+// ownMessageWindow finds this process's open message box with that caption.
+func ownMessageWindow(caption string) uintptr {
+	var window uintptr
+	for {
+		window, _, _ = procFindWindowExW.Call(0, window, uintptr(unsafe.Pointer(utf16Ptr("#32770"))), uintptr(unsafe.Pointer(utf16Ptr(caption))))
+		if window == 0 {
+			return 0
+		}
+		var pid uint32
+		procGetWindowThreadPID.Call(window, uintptr(unsafe.Pointer(&pid)))
+		if visible, _, _ := procIsWindowVisible.Call(window); visible != 0 && pid == uint32(os.Getpid()) {
+			return window
+		}
+	}
+}
+
+// raiseMessageWindow activates it. Where Windows refuses that, it is still
+// above every other window and its taskbar button flashes.
+func raiseMessageWindow(window uintptr) {
+	const noMoveNoSize = 0x0002 | 0x0001
+	withForegroundInput(func() {
+		procSetWindowPos.Call(window, ^uintptr(0), 0, 0, 0, 0, noMoveNoSize) // HWND_TOPMOST
+		procBringWindowToTop.Call(window)
+		procSetForegroundWindow.Call(window)
+	})
+	if now, _, _ := procGetForegroundWindow.Call(); now != window {
+		procFlashWindow.Call(window, 1)
 	}
 }

@@ -45,8 +45,9 @@ func TestMakingAJournalLargerKeepsItsRecords(t *testing.T) {
 	}
 	before := read()
 	for i := 0; i < 2; i++ { // a second press changes nothing
-		if err := vsGrowJournal(drive, 256<<20); err != nil {
-			t.Fatal(err)
+		was, is, err := vsGrowJournal(drive, 256<<20)
+		if err != nil || is < 256<<20 || (i == 0) != (was == before.Size) || (i == 1 && was != is) {
+			t.Fatal(i, was, is, err)
 		}
 	}
 	after := read()
@@ -57,7 +58,7 @@ func TestMakingAJournalLargerKeepsItsRecords(t *testing.T) {
 	if err != nil || reply.Size != after.Size || reply.Short {
 		t.Fatalf("%+v %v", reply, err)
 	}
-	if err := vsGrowJournal(drive, 1<<30); err != nil {
+	if _, _, err := vsGrowJournal(drive, 1<<30); err != nil {
 		t.Log("1 GB:", err)
 	}
 }

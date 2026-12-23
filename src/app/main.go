@@ -49,6 +49,7 @@ const (
 	mbIconError       = 0x00000010
 	mbIconInformation = 0x00000040
 	mbTopMost         = 0x00040000
+	mbSetForeground   = 0x00010000
 	swShowNormal      = 1
 	swRestore         = 9
 
@@ -76,6 +77,8 @@ var (
 	ole32                    = syscall.NewLazyDLL("ole32.dll")
 	procMessageBoxW          = user32.NewProc("MessageBoxW")
 	procEnumWindows          = user32.NewProc("EnumWindows")
+	procFindWindowExW        = user32.NewProc("FindWindowExW")
+	procFlashWindow          = user32.NewProc("FlashWindow")
 	procIsWindowVisible      = user32.NewProc("IsWindowVisible")
 	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
 	procGetWindowTextW       = user32.NewProc("GetWindowTextW")

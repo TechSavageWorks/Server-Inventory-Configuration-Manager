@@ -42,13 +42,17 @@ func init() {
 			return
 		}
 		if req.TurnOn {
-			if err := vsTurnOnJournal(req.Drive); err != nil {
+			err := vsTurnOnJournal(req.Drive)
+			replNoteRequest(r.Context(), journalOnText(req.Drive, err))
+			if err != nil {
 				vmReceiverError(w, 409, "the change journal was not turned on: "+err.Error())
 				return
 			}
 		}
 		if req.Grow > 0 {
-			if err := vsGrowJournal(req.Drive, req.Grow); err != nil {
+			before, after, err := vsGrowJournal(req.Drive, req.Grow)
+			replNoteRequest(r.Context(), journalGrowText(req.Drive, before, after, err))
+			if err != nil {
 				vmReceiverError(w, 409, "the change journal was not made larger: "+err.Error())
 				return
 			}
@@ -94,49 +98,49 @@ func vsTurnOnJournal(drive string) error {
 
 // vsGrowJournal raises the size limit of a drive's change journal. The journal
 // stays the same one with all its records, so nothing is compared again; one
-// that is large enough stays as it is.
-func vsGrowJournal(drive string, want int64) error {
+// that is large enough stays as it is. It returns the limit before and after.
+func vsGrowJournal(drive string, want int64) (was, is int64, err error) {
 	root := strings.ToUpper(drive) + ":"
 	volume, err := replOpenVolume(`\\.\` + root)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	defer windows.CloseHandle(volume)
 	before, err := replQueryJournal(volume)
 	if errors.Is(err, replErrorJournalNotActive) {
-		return errors.New(vsJournalOff)
+		return 0, 0, errors.New(vsJournalOff)
 	}
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	if want > journalGrowMost {
 		want = journalGrowMost
 	}
 	if before.Size >= want {
-		return nil
+		return before.Size, before.Size, nil
 	}
 	used, total, ok := vsSpace(root + `\`)
 	if !ok {
-		return fmt.Errorf("the free space of %s could not be read", root)
+		return before.Size, before.Size, fmt.Errorf("the free space of %s could not be read", root)
 	}
 	if need := want - before.Size + 1<<30; total-used < need {
-		return fmt.Errorf("%s has %s free and needs %s", root, vmFormatBytes(total-used), vmFormatBytes(need))
+		return before.Size, before.Size, fmt.Errorf("%s has %s free and needs %s", root, vmFormatBytes(total-used), vmFormatBytes(need))
 	}
 	in := make([]byte, 16)
 	binary.LittleEndian.PutUint64(in, uint64(want))
 	binary.LittleEndian.PutUint64(in[8:], uint64(want/8))
 	var returned uint32
 	if err = windows.DeviceIoControl(volume, replFsctlCreateUsnJournal, &in[0], 16, nil, 0, &returned, nil); err != nil {
-		return err
+		return before.Size, before.Size, err
 	}
 	after, err := replQueryJournal(volume)
 	if err != nil {
-		return err
+		return before.Size, before.Size, err
 	}
 	if after.ID != before.ID || after.Size <= before.Size {
-		return errors.New("Windows kept its size")
+		return before.Size, before.Size, errors.New("Windows kept its size")
 	}
-	return nil
+	return before.Size, after.Size, nil
 }
 
 // growJournal asks the old server's agent for that and returns the new size.
