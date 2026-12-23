@@ -68,8 +68,8 @@ try {
     $parts = @(Get-Partition -DiskNumber $new.Number | Sort-Object Offset)
     $parts | Format-Table PartitionNumber, GptType, Offset, Size, DriveLetter, NoDefaultDriveLetter | Out-String | Write-Output
     $types = ($parts | ForEach-Object { ([string]$_.GptType).Trim('{}').Substring(0, 8) }) -join ' '
-    if ($types -ne 'c12a7328 e3c9e316 ebd0a0a2 de94bba4 ebd0a0a2') { throw "Unexpected partitions: $types" }
-    foreach ($want in @(@($parts[2], $before, $one, 'OldWindows'), @($parts[4], $beforeD, $two, 'Files'))) {
+    if ($types -ne 'c12a7328 e3c9e316 de94bba4 ebd0a0a2 ebd0a0a2') { throw "Unexpected partitions: $types" }
+    foreach ($want in @(@($parts[4], $before, $one, 'OldWindows'), @($parts[3], $beforeD, $two, 'Files'))) {
         $part, $hashes, $from, $label = $want
         $letter = Get-SpareLetter @($one, $two)
         Add-PartitionAccessPath -InputObject $part -AccessPath ($letter + ':\')

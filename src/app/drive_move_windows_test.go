@@ -78,7 +78,7 @@ func TestMoveVirtualDisks(t *testing.T) {
 			f.Disks[i].ReadOnly = true // never a real drive
 		}
 	}
-	plan, err := mvMakePlan(mvCheckDisks(f), target)
+	plan, err := mvMakePlan(mvCheckDisks(f), target, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,13 @@ func TestMoveWholeWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := mvMakePlan(f, target)
+	var want int64
+	if text := os.Getenv("DRIVE_TOOLKIT_SIZE"); text != "" {
+		if want, err = strconv.ParseInt(text, 10, 64); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan, err := mvMakePlan(f, target, want)
 	if err != nil {
 		t.Fatal(err)
 	}

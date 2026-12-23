@@ -190,6 +190,33 @@ func TestMoveWindow(t *testing.T) {
 	if e.plan != nil {
 		t.Fatal("erased without the tick")
 	}
+	size := func(i int) {
+		var grid *ui.ChoiceGrid
+		mvWalk(m.s, func(w ui.Widget) {
+			if g, ok := w.(*ui.ChoiceGrid); ok {
+				grid = g
+			}
+		})
+		grid.OnPick(i)
+	}
+	size(mvSizeSame)
+	m.shows("C: stays at 400 GB", "stays free")
+	m.shot("2-review-same")
+	size(mvSizeTyped)
+	m.shows("C: grows from 400 GB to 802 GB")
+	m.s.agreed = true
+	m.s.typed.Value = "12"
+	m.s.typed.OnChange("12")
+	m.shows("Type a whole number from 401 to")
+	if m.s.copyNow(); e.plan != nil || !m.button("Erase and copy").Disabled {
+		t.Fatal("a size that does not fit was accepted")
+	}
+	m.s.typed.Value = "600"
+	m.s.typed.OnChange("600")
+	m.shows("C: grows from 400 GB to 600 GB")
+	m.shot("2-review-typed")
+	m.s.agreed = false
+	m.s.render()
 	mvWalk(m.s, func(w ui.Widget) {
 		if tick, ok := w.(*ui.ConfirmTick); ok {
 			if target.Serial == "" || !strings.Contains(tick.Text, target.Serial) || !strings.Contains(tick.Text, target.Name) {
@@ -203,6 +230,9 @@ func TestMoveWindow(t *testing.T) {
 	m.press("Erase and copy")
 	if e.plan == nil || e.plan.Target.Number != target.Number {
 		t.Fatal("the copy did not start on the chosen drive")
+	}
+	if e.plan.Want != 600*growGiB || e.plan.windows().Bytes != 600*growGiB {
+		t.Fatalf("not the typed size: %+v", e.plan.windows())
 	}
 	e.set(mvStatus{Running: true, Erased: true, Step: mvStepCopy, Total: 200 * growGiB, Copied: 120 * growGiB, Rate: 900e6})
 	m.until("the progress", func() bool { return m.s.bar != nil && m.s.bar.Part > 0 })

@@ -102,7 +102,10 @@ type mvPlan struct {
 	Target    mvDisk      `json:"target"`
 	Letter    string      `json:"letter"`
 	Parts     []mvNewPart `json:"parts"`
-	Unused    int64       `json:"unused"` // left free at the end of the new drive
+	Unused    int64       `json:"unused"` // left free at the end of the new drive, right behind C:
+	Want      int64       `json:"want"`   // the size asked for C:, 0 for all the room
+	Least     int64       `json:"least"`  // C: can get this much
+	Most      int64       `json:"most"`   // up to this much
 	CopyBytes int64       `json:"copyBytes"`
 	LeftOut   []mvPart    `json:"leftOut"`
 	BitLocker bool        `json:"bitLocker"`
@@ -227,9 +230,11 @@ func mvCheckDisks(f mvFacts) mvFacts {
 	return f
 }
 
-// mvMakePlan lays out the new drive: start, reserved, Windows, recovery, then
-// the old drive's other NTFS partitions. Windows gets all the extra room.
-func mvMakePlan(f mvFacts, target int) (mvPlan, error) {
+// mvMakePlan lays out the new drive: start, reserved, recovery, the old
+// drive's other NTFS partitions, then Windows. C: gets want bytes, or all the
+// extra room when want is 0. It comes last, so the room it leaves lies right
+// behind it: for a new partition, or to extend C: with nothing in the way.
+func mvMakePlan(f mvFacts, target int, want int64) (mvPlan, error) {
 	if why := mvSourceBlock(f); why != "" {
 		return mvPlan{}, errors.New(why)
 	}
@@ -251,6 +256,12 @@ func mvMakePlan(f mvFacts, target int) (mvPlan, error) {
 			size = most
 		}
 	}
+	plan.Want, plan.Least, plan.Most = want, mvRoundUp(os.Bytes), size
+	if want > 0 {
+		if size = mvRoundUp(want); size < plan.Least || size > plan.Most {
+			return mvPlan{}, fmt.Errorf("%s: can get %s to %s on this drive", f.Letter, vmFormatBytes(plan.Least), vmFormatBytes(plan.Most))
+		}
+	}
 	at := int64(growMiB)
 	add := func(p mvNewPart) {
 		p.Offset = at
@@ -259,7 +270,6 @@ func mvMakePlan(f mvFacts, target int) (mvPlan, error) {
 	}
 	add(mvNewPart{Kind: "start", Bytes: mvEFIBytes})
 	add(mvNewPart{Kind: "reserved", Bytes: mvMSRBytes})
-	add(mvNewPart{Kind: "windows", Bytes: size, From: os.Number, Letter: os.Letter, Label: os.Label})
 	add(mvNewPart{Kind: "recovery", Bytes: mvRecoveryBytes})
 	plan.CopyBytes = os.Used
 	for _, p := range source.Parts {
@@ -272,6 +282,7 @@ func mvMakePlan(f mvFacts, target int) (mvPlan, error) {
 			plan.LeftOut = append(plan.LeftOut, p)
 		}
 	}
+	add(mvNewPart{Kind: "windows", Bytes: size, From: os.Number, Letter: os.Letter, Label: os.Label})
 	if at > end {
 		return mvPlan{}, errors.New("The new layout does not fit on the chosen drive")
 	}

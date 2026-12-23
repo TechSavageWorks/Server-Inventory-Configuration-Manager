@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: drive-toolkit-vm-${{ github.ref }}
-  cancel-in-progress: true
+  # A run takes most of an hour, so a newer commit does not stop it.
+  group: drive-toolkit-vm-${{ github.sha }}
 jobs:
   move:
     # Needs a throwaway machine with Hyper-V.

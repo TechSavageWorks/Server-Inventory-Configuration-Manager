@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,6 +42,9 @@ type mvScreen struct {
 	page     int
 	chosen   int // the picked drive's number, -1 for none
 	plan     mvPlan
+	size     int // how much C: gets: mvSizeAll, mvSizeSame or mvSizeTyped
+	typed    *ui.TextField
+	sizeErr  string
 	agreed   bool
 	st       mvStatus
 	started  bool // the copy's status is being followed
@@ -68,6 +72,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.Post, s.Relay = func(f func()) { f() }, func() {}
 	s.Axis = ui.AxisColumn
 	s.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Background: x.Theme.BgToken} }
+	s.typed = ui.NewTextField("Size in GB", func(string) { s.resize(); s.render() })
 	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Extend a drive"}, func(i int) { s.tab, s.say = i, ""; s.render() })
 	s.refresh = ui.SecondaryButton("Refresh", "refresh", s.read)
 	head := ui.HBox(12, s.tabs, ui.Spacer(), s.refresh)
@@ -138,7 +143,7 @@ func (s *mvScreen) read() {
 func (s *mvScreen) busy() bool { return s.st.Running }
 
 func (s *mvScreen) review() {
-	plan, err := mvMakePlan(*s.facts, s.chosen)
+	plan, err := mvMakePlan(*s.facts, s.chosen, 0)
 	s.agreed = false
 	if err != nil {
 		s.page = mvPagePick
@@ -146,10 +151,76 @@ func (s *mvScreen) review() {
 		return
 	}
 	s.plan, s.page = plan, mvPageReview
+	s.resize()
+}
+
+const (
+	mvSizeAll = iota
+	mvSizeSame
+	mvSizeTyped
+)
+
+// resize plans again with the size chosen for C:.
+func (s *mvScreen) resize() {
+	want := int64(0)
+	s.sizeErr = ""
+	low, high := (s.plan.Least+growGiB-1)/growGiB, s.plan.Most/growGiB
+	switch s.size {
+	case mvSizeSame:
+		want = s.plan.Least
+	case mvSizeTyped:
+		gb, err := strconv.ParseInt(strings.TrimSpace(s.typed.Value), 10, 64)
+		if err != nil || gb < low || gb > high {
+			s.sizeErr = fmt.Sprintf("Type a whole number from %d to %d.", low, high)
+			return
+		}
+		want = gb * growGiB
+	}
+	plan, err := mvMakePlan(*s.facts, s.chosen, want)
+	if err != nil {
+		s.sizeErr = err.Error()
+		return
+	}
+	s.plan = plan
+}
+
+// sizeCard asks how much of the new drive C: gets.
+func (s *mvScreen) sizeCard() ui.Widget {
+	p := s.plan
+	pick := ui.NewChoiceGrid(
+		&ui.Choice{Title: "All of it", Desc: fmt.Sprintf("%s: gets %s.", p.Letter, vmFormatBytes(p.Most))},
+		&ui.Choice{Title: "Same size as now", Desc: fmt.Sprintf("%s: stays at %s. The rest stays free for another partition.", p.Letter, vmFormatBytes(p.Least))},
+		&ui.Choice{Title: "Another size", Desc: fmt.Sprintf("Type the size of %s:. The rest stays free for another partition.", p.Letter)})
+	pick.Cols, pick.Selected = 3, s.size
+	pick.OnPick = func(i int) {
+		s.size = i
+		if i == mvSizeTyped && s.typed.Value == "" {
+			gb := 2 * (p.Least + growGiB - 1) / growGiB
+			if most := p.Most / growGiB; gb > most {
+				gb = most
+			}
+			s.typed.SetValue(fmt.Sprint(gb))
+		}
+		s.resize()
+		s.render()
+	}
+	card := mvCard(mvText("How much of the new drive should "+p.Letter+": get?", 13, ui.WeightSemibold, ui.ToneText), pick)
+	if s.size == mvSizeTyped {
+		s.typed.Invalid = s.sizeErr != ""
+		s.typed.MinW, s.typed.MaxW = 120, 120
+		note, tone := fmt.Sprintf("GB. From %d to %d.", (p.Least+growGiB-1)/growGiB, p.Most/growGiB), ui.ToneMuted
+		if s.sizeErr != "" {
+			note, tone = "GB. "+s.sizeErr, ui.ToneBad
+		}
+		hint := mvText(note, 12.5, ui.WeightNormal, tone)
+		hint.Grow, hint.Shrink = 1, true
+		card.Children = append(card.Children, ui.HBox(10, s.typed, hint))
+	}
+	return card
 }
 
 func (s *mvScreen) copyNow() {
-	if !s.agreed || s.busy() {
+	if !s.agreed || s.busy() || s.sizeErr != "" {
 		return
 	}
 	if err := s.eng.Start(s.plan); err != nil {
@@ -402,11 +473,22 @@ func (s *mvScreen) reviewPage() (page, foot []ui.Widget) {
 	p := s.plan
 	win := p.windows()
 	_, old := s.facts.source()
+	after := fmt.Sprintf("%s: grows from %s to %s.", p.Letter, vmFormatBytes(old.Bytes), vmFormatBytes(win.Bytes))
+	if win.Bytes == p.Least {
+		after = fmt.Sprintf("%s: stays at %s.", p.Letter, vmFormatBytes(win.Bytes))
+	}
+	if p.Unused >= growGiB {
+		after += fmt.Sprintf(" %s right behind it stays free. You can make a new partition there, or extend %s: later.", vmFormatBytes(p.Unused), p.Letter)
+	}
 	page = []ui.Widget{
 		mvCard(mvText("Now: "+mvDriveName(p.Source), 13, ui.WeightSemibold, ui.ToneText), mvText(mvDriveLine(p.Source), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(p.Source, p.Letter),
 			mvText("This drive is only read. It stays as it is, so you can always go back to it.", 12.5, ui.WeightNormal, ui.ToneMuted)),
+		s.sizeCard(),
 		mvCard(mvText("After: "+mvDriveName(p.Target), 13, ui.WeightSemibold, ui.ToneText), mvText(mvDriveLine(p.Target), 12.5, ui.WeightNormal, ui.ToneMuted), mvPlanBar(p),
-			mvText(fmt.Sprintf("%s: grows from %s to %s. %s is copied, then read back and compared.", p.Letter, vmFormatBytes(old.Bytes), vmFormatBytes(win.Bytes), vmFormatBytes(p.CopyBytes)), 12.5, ui.WeightNormal, ui.ToneText)),
+			mvText(fmt.Sprintf("%s %s is copied, then read back and compared.", after, vmFormatBytes(p.CopyBytes)), 12.5, ui.WeightNormal, ui.ToneText)),
+	}
+	if old.Used > win.Bytes/100*85 {
+		page = append(page, ui.Notice("safetyWarn", fmt.Sprintf("%s: is still nearly full at this size: %s of %s is used.", p.Letter, vmFormatBytes(old.Used), vmFormatBytes(win.Bytes)), ui.ToneWarn))
 	}
 	for _, l := range p.LeftOut {
 		page = append(page, ui.Notice("safetyWarn", fmt.Sprintf("%s (%s) is not copied, because Windows cannot read it as an NTFS partition.", mvPartTitle(l), vmFormatBytes(l.Bytes)), ui.ToneWarn))
@@ -418,8 +500,8 @@ func (s *mvScreen) reviewPage() (page, foot []ui.Widget) {
 	tick := ui.NewConfirmTick(fmt.Sprintf("Erase %s (%s%s)", mvDriveName(p.Target), vmFormatBytes(p.Target.Bytes), mvIf(p.Target.Serial != "", ", serial "+p.Target.Serial)), nil)
 	tick.Checked = s.agreed
 	run := ui.PrimaryButton("Erase and copy", s.copyNow)
-	run.DangerFill, run.Disabled = true, !s.agreed || s.reading
-	tick.OnChange = func(on bool) { s.agreed = on; run.Disabled = !on || s.reading; s.Relay() }
+	run.DangerFill, run.Disabled = true, !s.agreed || s.reading || s.sizeErr != ""
+	tick.OnChange = func(on bool) { s.agreed = on; run.Disabled = !on || s.reading || s.sizeErr != ""; s.Relay() }
 	page = append(page, erase, tick)
 	back := ui.SecondaryButton("Back", "", func() { s.page, s.say = mvPagePick, ""; s.render() })
 	return page, []ui.Widget{back, run}

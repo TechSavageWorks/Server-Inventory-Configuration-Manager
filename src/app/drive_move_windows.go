@@ -207,7 +207,7 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 	if err != nil {
 		return err
 	}
-	fresh, err := mvMakePlan(now, plan.Target.Number)
+	fresh, err := mvMakePlan(now, plan.Target.Number, plan.Want)
 	if err != nil {
 		return err
 	}

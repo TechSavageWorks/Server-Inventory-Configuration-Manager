@@ -25,7 +25,7 @@ func mvExample() mvFacts {
 
 func TestMovePlanGivesWindowsTheExtraRoom(t *testing.T) {
 	f := mvExample()
-	p, err := mvMakePlan(f, 2)
+	p, err := mvMakePlan(f, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestMovePlanGivesWindowsTheExtraRoom(t *testing.T) {
 		}
 		at += part.Bytes
 	}
-	if kinds != "start reserved windows recovery data " {
+	if kinds != "start reserved recovery data windows " {
 		t.Fatal(kinds)
 	}
 	if at > p.Target.Bytes-growMiB || p.Unused != 0 || p.Target.Bytes-at >= 2*growMiB {
@@ -55,18 +55,41 @@ func TestMovePlanFitsExactlyAndCapsHugeDrives(t *testing.T) {
 	f := mvExample()
 	need := mvNeed(f.Disks[0])
 	f.Disks[1].Bytes = need
-	p, err := mvMakePlan(f, 2)
+	p, err := mvMakePlan(f, 2, 0)
 	if err != nil || p.windows().Bytes != 400*growGiB+growMiB {
 		t.Fatalf("%+v %v", p.windows(), err)
 	}
 	f.Disks[1].Bytes = need - 1
-	if _, err := mvMakePlan(f, 2); err == nil || !strings.Contains(err.Error(), "Too small") {
+	if _, err := mvMakePlan(f, 2, 0); err == nil || !strings.Contains(err.Error(), "Too small") {
 		t.Fatal(err)
 	}
 	f.Disks[1].Bytes = 24 << 40
-	p, err = mvMakePlan(f, 2)
+	p, err = mvMakePlan(f, 2, 0)
 	if err != nil || p.windows().Bytes/4096 > 1<<32-1 || p.Unused < 7<<40 {
 		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestMovePlanLeavesRoomBehindWindows(t *testing.T) {
+	f := mvExample()
+	all, err := mvMakePlan(f, 2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{all.Least, 700 * growGiB, all.Most} {
+		p, err := mvMakePlan(f, 2, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := p.Parts[len(p.Parts)-1]
+		if last.Kind != "windows" || last.Bytes != want || p.Unused != all.Unused+all.Most-want {
+			t.Fatalf("%d: %+v, unused %d", want, last, p.Unused)
+		}
+	}
+	for _, want := range []int64{all.Least - growMiB, all.Most + 1} {
+		if _, err := mvMakePlan(f, 2, want); err == nil {
+			t.Fatalf("%d was accepted", want)
+		}
 	}
 }
 
@@ -91,7 +114,7 @@ func TestMoveRefusals(t *testing.T) {
 		if name == "the Windows drive" {
 			target = 0
 		}
-		if _, err := mvMakePlan(f, target); err == nil {
+		if _, err := mvMakePlan(f, target, 0); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}

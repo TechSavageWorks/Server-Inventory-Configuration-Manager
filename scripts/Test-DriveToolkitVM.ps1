@@ -260,6 +260,7 @@ try {
     $text = Guest {
         $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
         $env:DRIVE_TOOLKIT_KEEP = '1'
+        $env:DRIVE_TOOLKIT_SIZE = [string]60GB # the rest stays free for a new partition
         $env:DRIVE_TOOLKIT_EXE = 'C:\Lab\Drive-Toolkit.exe'
         $ErrorActionPreference = 'Continue'
         & C:\Lab\drive-toolkit.test.exe '-test.v' '-test.run' '^TestMoveWholeWindows$' '-test.timeout' '60m' 2>&1 | Out-String
@@ -282,7 +283,7 @@ try {
     $now = Read-Guest
     $boot = @($now.Disks | Where-Object { $_ -match 'boot=True' })
     Check 'Windows runs from the new disk' ($boot.Count -eq 1 -and $boot[0] -match ' 120 GB') $now
-    Check 'C: has the room of the new disk' ($now.Volume -gt 117GB) $now.Volume
+    Check 'C: has the 60 GB asked for' ($now.Bytes -eq 60GB -and ($now.Bytes - $now.Volume) -lt 1MB) $now.Volume
     Check 'The old disk is offline' (@($now.Disks | Where-Object { $_ -match ' 36 GB .*offline=True' }).Count -eq 1)
     Check 'The page file is still on E:' ($now.PageFile -like 'E:*')
     $after = @(Get-GuestHashes)
@@ -295,6 +296,18 @@ try {
     if ($now.Recovery -notmatch 'harddisk') { Invoke-FirstStart 'settle' }
     $scan = Guest { $o = chkdsk.exe C: /scan; "exit $LASTEXITCODE"; $o | Select-Object -Last 12 }
     Check 'chkdsk' ($scan[0] -eq 'exit 0') $scan
+
+    Say 'Using the room behind C:'
+    $room = Guest {
+        $ErrorActionPreference = 'Stop'
+        Resize-Partition -DriveLetter C -Size 80GB
+        $c = Get-Partition -DriveLetter C
+        $n = New-Partition -DiskNumber $c.DiskNumber -UseMaximumSize -DriveLetter N
+        $null = Format-Volume -Partition $n -FileSystem NTFS -NewFileSystemLabel New -Confirm:$false
+        "C: $((Get-Volume -DriveLetter C).Size) N: $((Get-Volume -DriveLetter N).Size) behind C: $($n.Offset -ge $c.Offset + $c.Size)"
+        Get-Partition -DiskNumber $c.DiskNumber | Format-Table PartitionNumber, DriveLetter, GptType, Offset, Size | Out-String
+    }
+    Check 'C: can grow, and a new partition fits behind it' ($room[0] -match 'C: 858\d+ N: 4\d{10} behind C: True') $room
 
     Say 'Does the new Windows leave the old disk alone?'
     Stop-Guest
