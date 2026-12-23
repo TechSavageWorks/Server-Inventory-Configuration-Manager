@@ -34,6 +34,7 @@ function Save-Screen([string]$Name) {
         $g = [Drawing.Graphics]::FromImage($image)
         $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
         $image.Save((Join-Path (Resolve-Path $Shots) ($Name + '.png'))); $g.Dispose(); $image.Dispose()
+        Write-Host ("PICTURE $Name " + [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path (Resolve-Path $Shots) ($Name + '.png')))))
     } catch { Write-Host "No picture ${Name}: $_" }
 }
 function Wait-For([string]$What, [int]$Seconds, [scriptblock]$Test) {

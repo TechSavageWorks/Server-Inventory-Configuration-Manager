@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
+	"serverinventory/src/app/nativeui/screens"
 )
 
 type mvFakeEngine struct {
@@ -114,6 +116,15 @@ func mvUI(t *testing.T, e *mvFakeEngine) *mvUITest {
 	m := &mvUITest{t: t, s: s, u: u, q: make(chan func(), 64)}
 	s.Post = func(f func()) { m.q <- f }
 	s.Relay, s.Ctx = u.Layout, func() *ui.Ctx { return &u.Ctx }
+	s.attach(&mvShell{Prefs: mvLoadPrefs(t.TempDir()), Upd: screens.NewUpdater(nil),
+		WindowsDark: func() bool { return os.Getenv("NATIVE_PREVIEW_DARK") != "" },
+		Show: func(dark bool) {
+			u.SetTheme(ui.Light)
+			if dark {
+				u.SetTheme(ui.Dark)
+			}
+		}, OpenLogs: func() error { return nil }, Quit: func() {}})
+	s.showTheme()
 	s.Start()
 	return m
 }

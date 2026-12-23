@@ -77,12 +77,10 @@ func TestMoveWindowThemeSettingsAndUpdate(t *testing.T) {
 	e := &mvFakeEngine{facts: mvTestFacts()}
 	m := mvUI(t, e)
 	shown, quit := []bool{}, 0
-	h := &mvShell{Prefs: mvLoadPrefs(folder), Upd: screens.NewUpdater(nil), WindowsDark: func() bool { return true },
-		Show: func(dark bool) {
-			shown = append(shown, dark)
-			m.u.SetTheme(map[bool]ui.Theme{false: ui.Light, true: ui.Dark}[dark])
-		}, OpenLogs: func() error { return nil }, Quit: func() { quit++ }}
-	m.s.attach(h)
+	h := m.s.shell
+	show := h.Show
+	h.Prefs, h.WindowsDark, h.Quit = mvLoadPrefs(folder), func() bool { return true }, func() { quit++ }
+	h.Show = func(dark bool) { shown = append(shown, dark); show(dark) }
 	m.s.showTheme()
 	m.until("the drives", func() bool { return m.s.facts != nil })
 	if shown[0] || m.s.look.Icon != "moon" {
@@ -137,8 +135,7 @@ func TestMoveWindowThemeSettingsAndUpdate(t *testing.T) {
 // Test-DriveToolkitUpdate.ps1 clicks these places in the real window.
 func TestMoveUpdateButtonsStayWhereTheUpdateTestClicks(t *testing.T) {
 	m := mvUI(t, &mvFakeEngine{facts: mvTestFacts()})
-	h := &mvShell{Prefs: mvLoadPrefs(t.TempDir()), Upd: screens.NewUpdater(nil), WindowsDark: func() bool { return false }, Show: func(bool) {}}
-	m.s.attach(h)
+	h := m.s.shell
 	m.until("the drives", func() bool { return m.s.facts != nil })
 	state := screens.UpdateState{Status: "available", Available: true, CanDownload: true, InstalledVersion: "0.0.1", LatestVersion: "0.4.0", Size: 22 << 20, Notes: []string{"One."}}
 	m.u.Resize(ui.Size{W: 964, H: 681})

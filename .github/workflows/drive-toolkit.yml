@@ -43,6 +43,18 @@ jobs:
           go test -tags drivetoolkit ./src/app -run TestMove
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           go vet -tags drivetoolkit ./src/app ./src/app/nativeui/...
+      - name: Pictures of the window, for the user page
+        shell: powershell
+        run: |
+          foreach($dark in '','1'){
+            $env:NATIVE_PREVIEW_GDI='1'; $env:NATIVE_PREVIEW_DARK=$dark
+            $env:NATIVE_PREVIEW=Join-Path $pwd "build\pictures$dark"; $null=mkdir $env:NATIVE_PREVIEW -Force
+            go test -count=1 -tags drivetoolkit ./src/app -run TestMoveWin
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          }
+          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark'){
+            'PICTURE '+(Split-Path $file -Leaf)+' '+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\$file.png"))
+          }
       - name: Move a partition to a larger virtual disk
         shell: powershell
         run: .\scripts\Test-DriveToolkit.ps1
