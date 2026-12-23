@@ -67,6 +67,9 @@ type lcView struct {
 	// how many there were: a cutover that was continued took all of them.
 	EarlierSeconds float64 `json:"earlierSeconds,omitempty"`
 	EarlierRuns    int     `json:"earlierRuns,omitempty"`
+	// DownSince is when the old server's services stopped for this cutover,
+	// kept while it is stopped and continued (rule 437).
+	DownSince time.Time `json:"downSince,omitempty"`
 	// RolledBack is when Roll back returned the old server to service
 	// after this stopped cutover (rule 291): nothing of it carries on.
 	RolledBack time.Time `json:"rolledBack,omitempty"`
@@ -315,10 +318,10 @@ func lcRecover(v *lcView, shutdownAccepted bool, now time.Time) {
 	}
 	v.Running, v.Finished = false, now
 	if at == "" {
-		v.Error = "The cutover stopped when the application closed or this computer restarted. Done steps stay done; choose Continue the cutover to carry on."
+		v.Error = "The cutover stopped when the application closed or this computer restarted. Done steps stay done; choose Continue the cutover to carry on." + lcSpaced(lcDownText(v.DownSince))
 		return
 	}
-	v.Error = "The cutover stopped at \"" + at + "\" when the application closed or this computer restarted. Done steps stay done; choose Continue the cutover to carry on from that step."
+	v.Error = "The cutover stopped at \"" + at + "\" when the application closed or this computer restarted. Done steps stay done; choose Continue the cutover to carry on from that step." + lcSpaced(lcDownText(v.DownSince))
 }
 
 // Attach reads the runner's record from path and keeps it there from now
@@ -752,7 +755,7 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	r.carried = carried
 	r.cutConfirmed = time.Time{}
 	spent, runs := lcEarlier(r.view, agent, job)
-	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs}
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs, DownSince: lcDownCarried(r.view, agent, job)}
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == "drives" {
 			r.view.Steps[i].Marks, r.view.Steps[i].Checks = marks, checks
@@ -872,6 +875,10 @@ func (r *lcRunner) endStep(id, state, detail string, at time.Time) {
 			lcFinishStages(s, state)
 			if !s.StartedAt.IsZero() && at.After(s.StartedAt) {
 				s.DurationSeconds = at.Sub(s.StartedAt).Seconds()
+			}
+			if id == "shutdown" && state == "done" && r.view.DownSince.IsZero() {
+				// No service was stopped first: the server went with this step.
+				r.view.DownSince = s.StartedAt
 			}
 		}
 	}
