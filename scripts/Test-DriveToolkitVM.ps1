@@ -155,7 +155,12 @@ try {
     $old, $data, $new = 'old.vhdx', 'data.vhdx', 'new.vhdx' | ForEach-Object { Join-Path $Work $_ }
 
     Say 'Writing Windows to the old disk'
-    $media = (Mount-DiskImage -ImagePath $image -PassThru | Get-Volume).DriveLetter
+    # Windows gives the image its letter a moment after it is mounted.
+    $null = Mount-DiskImage -ImagePath $image
+    for ($i = 0; -not ($media = [string](Get-DiskImage -ImagePath $image | Get-Volume).DriveLetter).Trim([char]0, ' '); $i++) {
+        if ($i -ge 60) { throw 'The Windows image got no drive letter.' }
+        Start-Sleep -Seconds 1
+    }
     $null = New-VHD -Path $old -SizeBytes 36GB -Dynamic
     $null = New-VHD -Path $data -SizeBytes 10GB -Dynamic
     $null = New-VHD -Path $new -SizeBytes 120GB -Dynamic
