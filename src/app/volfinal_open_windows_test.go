@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,5 +114,98 @@ func TestTheFinalCopyNamesFilesThatStayOpen(t *testing.T) {
 	t.Logf("mapped file after its program let go of it: open %v, new record %v", open, changedNow)
 	if !open && !changedNow {
 		t.Fatal("the mapped file is not named after its program let go of it")
+	}
+}
+
+// Rule 421: a program writes to a file through memory, which changes neither
+// its size nor its time. When robocopy refuses another file, the pass compares
+// every file and passes over it, and moves the journal position on.
+func TestAWholeCompareDoesNotPassOverAMappedFile(t *testing.T) {
+	_, letter, detach := replTestNTFSDisk(t, 256<<20)
+	defer detach()
+	drive := letter[:1]
+	if err := vsTurnOnJournal(drive); err != nil {
+		t.Fatal(err)
+	}
+	source, dest := filepath.Join(letter, "data"), t.TempDir()
+	os.MkdirAll(source, 0700)
+	for _, name := range []string{"mapped.bin", "held.log", "kept.bin"} {
+		if err := os.WriteFile(filepath.Join(source, name), make([]byte, 8<<20), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	compare := func() (refused []string) {
+		t.Helper()
+		out, err := exec.Command(robocopyPath(), source, dest, "/MIR", "/B", "/COPY:DAT", "/R:0", "/W:0", "/NP", "/BYTES").CombinedOutput()
+		if e, ok := err.(*exec.ExitError); err != nil && (!ok || e.ExitCode() >= 16) {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return vsInUsePaths(string(out), source)
+	}
+	same := func(name string) bool {
+		t.Helper()
+		a, err := vsOpenFinalRead(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Close()
+		old := make([]byte, 64<<10)
+		if _, err := a.ReadAt(old, 4<<20); err != nil {
+			t.Fatal(err)
+		}
+		all, err := os.ReadFile(filepath.Join(dest, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Equal(all[4<<20:4<<20+64<<10], old)
+	}
+	if refused := compare(); len(refused) != 0 {
+		t.Fatalf("first copy: %q", refused)
+	}
+	pass := vsReadFinalChanges(context.Background(), vsJournalRequest{Drive: drive})
+
+	held, err := os.OpenFile(filepath.Join(source, "held.log"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if _, err := held.WriteAt([]byte("held"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := held.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	mapped := replTestMap(t, filepath.Join(source, "mapped.bin"))
+	mapped.change(7)
+	if _, err := vsScopedCopy(context.Background(), vsSelectedArgs(source, t.TempDir(), []string{"held.log"}, false)); err == nil {
+		t.Fatal("robocopy copies a file that a program holds open, so nothing makes this pass compare every file")
+	}
+	refused := compare()
+	if same("mapped.bin") || containsFold(refused, "mapped.bin") {
+		t.Fatalf("the compare notices the mapped file by itself, so the test proves nothing (refused: %q)", refused)
+	}
+
+	reply := vsReadFinalChanges(context.Background(), vsJournalRequest{Drive: drive, Since: pass.Cursor})
+	if !reply.Incremental {
+		t.Fatalf("%+v", reply)
+	}
+	files := []string{}
+	for _, rel := range vsNamedFiles(reply, false) {
+		files = append(files, strings.TrimPrefix(rel, `data\`))
+	}
+	if !containsFold(files, "mapped.bin") || !containsFold(files, "held.log") || containsFold(files, "kept.bin") {
+		t.Fatalf("the journal names %q", files)
+	}
+	if marked, failed := vsMarkNamed(context.Background(), dest, append(files, "not-there.bin")); marked != len(files) || failed != 0 {
+		t.Fatalf("%d marked, %d failed of %q", marked, failed, files)
+	}
+	refused = compare()
+	t.Logf("refused after marking: %q", refused)
+	// Refused files come from a shadow copy.
+	if !same("mapped.bin") && !containsFold(refused, "mapped.bin") {
+		t.Error("mapped.bin is neither copied nor listed for the shadow copy")
+	}
+	if text, _ := os.ReadFile(filepath.Join(dest, "held.log")); !strings.HasPrefix(string(text), "held") && !containsFold(refused, "held.log") {
+		t.Error("held.log is neither copied nor listed for the shadow copy")
 	}
 }

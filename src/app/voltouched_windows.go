@@ -149,6 +149,76 @@ func vsMarkTouched(ctx context.Context, root string, ran time.Time, system bool,
 	return marked, failed, bytes, ctx.Err()
 }
 
+// vsRecopyNamed makes the compare that follows copy every file again that the
+// old server's change journal names since the last complete pass, whatever its
+// size and time say (rule 421). known is false when the journal could not be
+// asked: the pass must then not move the journal position on.
+func (a *application) vsRecopyNamed(ctx context.Context, p vsPair) (known bool, err error) {
+	since := vsNamedSince(p)
+	if since.ID == "" || !strings.EqualFold(p.FileSystem, "NTFS") {
+		return true, nil // nothing was copied up to a known position yet
+	}
+	raw, why := a.vsSnapReader()
+	var reply vsJournalReply
+	req := vsJournalRequest{Drive: p.Letter, Since: since}
+	switch reader := raw.(type) {
+	case vsFinalJournalReader:
+		reply, err = reader.fileJournalFinal(ctx, req)
+	case vsJournalReader:
+		reply, err = reader.fileJournal(ctx, req)
+	default:
+		err = errors.New(vmNonEmpty(why, "the old server's agent cannot be reached"))
+	}
+	if err == nil && reply.Error != "" {
+		err = errors.New(reply.Error)
+	}
+	if err != nil {
+		a.vsLog("Data drives: %s the change journal could not be asked which files changed (%v). The next copy asks again.", p.Letter+":", err)
+		return false, nil
+	}
+	if ok, why := vsFinalReplyCheck(since, reply); !ok {
+		a.vsLog("Data drives: %s files are compared by size and time only: %s.", p.Letter+":", why)
+		return true, nil
+	}
+	files := vsNamedFiles(reply, p.System)
+	var marked, failed int
+	err = vsSecuritySession(func() error {
+		marked, failed = vsMarkNamed(ctx, p.Dest, files)
+		return ctx.Err()
+	})
+	if err == nil && failed > 0 {
+		err = errors.New(rdyCount(failed, "file") + " that the old server's change journal names could not be marked")
+	}
+	if err != nil {
+		return true, err
+	}
+	if marked > 0 {
+		a.vsLog("Data drives: %s %s that the old server's change journal names will be copied again, whatever the size and time say.", p.Letter+":", rdyCount(marked, "file"))
+	}
+	return true, nil
+}
+
+// vsMarkNamed gives the target's copy of each file vsTouchedTime. A file that
+// is not there, or is under a link, is left to the compare.
+func vsMarkNamed(ctx context.Context, dest string, files []string) (marked, failed int) {
+	ft := windows.NsecToFiletime(vsTouchedTime.UnixNano())
+	for _, rel := range files {
+		if ctx.Err() != nil {
+			return marked, failed
+		}
+		path := filepath.Join(dest, rel)
+		if kind, err := vsFinalKind(path); err == nil && kind != vsEntryFile || !vsPlainPath(dest, rel) {
+			continue
+		}
+		if vsSetModified(path, &ft) != nil {
+			failed++
+		} else {
+			marked++
+		}
+	}
+	return marked, failed
+}
+
 func vsSetModified(path string, ft *windows.Filetime) error {
 	ptr, err := windows.UTF16PtrFromString(winLongPath(path))
 	if err != nil {

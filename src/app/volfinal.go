@@ -473,6 +473,39 @@ func vsFinalOpenOnly(open []string, changes []vsChange, extra []string, system b
 	return out
 }
 
+// vsNamedSince is the journal position up to which a drive's changes are on
+// the target: of its last complete pass, or of the quick copies after it.
+func vsNamedSince(p vsPair) vsCursor {
+	if p.FinalFrom.ID == "" || p.Journal.ID == p.FinalFrom.ID && p.Journal.Next > p.FinalFrom.Next {
+		return p.Journal
+	}
+	return p.FinalFrom
+}
+
+// vsNamedFiles picks the files whose contents may have changed according to
+// the journal's records, or that a program changed and still holds open.
+// Comparing size and time can pass over them (rule 421).
+func vsNamedFiles(reply vsJournalReply, system bool) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(rel string) {
+		if key := strings.ToLower(rel); !seen[key] && vsFinalPath(rel) && !vsFinalSkip(rel, system) {
+			seen[key] = true
+			out = append(out, rel)
+		}
+	}
+	for _, c := range reply.Changes {
+		if !c.Directory && c.Reason&(vsUsnWritten|vsUsnRenameNew) != 0 {
+			add(c.Path)
+		}
+	}
+	for _, rel := range reply.Open {
+		add(rel)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // vsUnder says whether path is inside (or is) dir.
 func vsUnder(path, dir string) bool {
 	p, d := strings.ToLower(path), strings.ToLower(dir)

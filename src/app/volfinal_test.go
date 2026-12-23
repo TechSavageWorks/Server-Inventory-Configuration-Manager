@@ -466,3 +466,36 @@ func TestOpenFilesAreCopiedOnce(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// Rule 421: what the journal names is copied again by a pass that compares
+// every file, from the newest position whose changes are on the target.
+func TestAWholeCompareTakesWhatTheJournalNames(t *testing.T) {
+	got := vsNamedFiles(vsJournalReply{Changes: []vsChange{
+		{Path: `data\b.bin`, Reason: vsUsnDataOverwrite | vsUsnClose},
+		{Path: `data\new.txt`, Reason: vsUsnRenameNew},
+		{Path: `data\acl.txt`, Reason: vsUsnSecurity | vsUsnClose},
+		{Path: `data\gone.txt`, Reason: vsUsnFileDelete},
+		{Path: `data\folder`, Reason: vsUsnRenameNew, Directory: true},
+		{Path: `System Volume Information\x`, Reason: vsUsnDataOverwrite},
+		{Path: "pagefile.sys", Reason: vsUsnDataOverwrite},
+	}, Open: []string{`Data\B.bin`, `data\a.log`}}, false)
+	if strings.Join(got, "|") != `data\a.log|data\b.bin|data\new.txt` {
+		t.Fatalf("%q", got)
+	}
+	full, quick := vsCursor{ID: "j", Next: 100}, vsCursor{ID: "j", Next: 150}
+	for i, c := range []struct {
+		p    vsPair
+		want vsCursor
+	}{
+		{vsPair{}, vsCursor{}},
+		{vsPair{FinalFrom: full}, full}, // the last pass failed
+		{vsPair{FinalFrom: full, Journal: quick}, quick},
+		{vsPair{FinalFrom: quick, Journal: full}, quick},
+		{vsPair{FinalFrom: full, Journal: vsCursor{ID: "k", Next: 900}}, full},
+		{vsPair{Journal: full}, full},
+	} {
+		if got := vsNamedSince(c.p); got != c.want {
+			t.Errorf("%d: %+v", i, got)
+		}
+	}
+}

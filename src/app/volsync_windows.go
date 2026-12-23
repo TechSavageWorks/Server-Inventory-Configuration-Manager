@@ -993,8 +993,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		// Whatever the moved server changed is copied again, also where size
 		// and time say that nothing did (rule 397).
 		touched, terr := a.vsRecopyTouched(ctx, p)
+		// The same goes for what the old server's journal names (rule 421).
+		known, nerr := a.vsRecopyNamed(ctx, p)
+		if !known {
+			mark = vsCursor{}
+		}
 		if terr != nil && ctx.Err() == nil {
 			err = fmt.Errorf("the files that the moved server changed on %s could not all be picked out to be copied again: %w", p.Dest, terr)
+		} else if nerr != nil && ctx.Err() == nil {
+			err = fmt.Errorf("the changed files on %s could not all be picked out to be copied again: %w", p.Dest, nerr)
 		} else if err = command.Start(); err == nil {
 			stop := func() {}
 			if touched > 0 {
