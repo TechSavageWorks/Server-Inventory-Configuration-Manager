@@ -280,6 +280,7 @@ func (s *replTrackStore) RemovePass(disk string) {
 		for key := range record.Volumes {
 			os.Remove(s.bitmapPath(replPassKey(key)))
 			os.Remove(s.locationsPath(replPassKey(key)))
+			s.RemoveFolders(replPassKey(key))
 		}
 	}
 	os.Remove(s.passPath(disk))

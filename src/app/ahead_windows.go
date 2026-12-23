@@ -276,7 +276,7 @@ func (a *application) ahRunKind(plan *vsPlan, d ahDue) (string, error) {
 		var left []string
 		for _, L := range d.Letter {
 			if p, ok := vsPairOf(after, L); ok && !vsFinalJournalLikely(p) {
-				left = append(left, L+":")
+				left = append(left, L+": ("+vsNoCheckpointWhy(p)+")")
 			}
 		}
 		if len(left) > 0 {

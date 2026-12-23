@@ -457,3 +457,12 @@ func TestCutoverEstimateUsesJournalChangesNotTheWalk(t *testing.T) {
 		t.Fatalf("journal estimate %d (%s) vs walk %d", journal.TotalSec, journal.Basis, walk.TotalSec)
 	}
 }
+
+// Rule 420: open files that nothing else names are copied, each once.
+func TestOpenFilesAreCopiedOnce(t *testing.T) {
+	got := vsFinalOpenOnly([]string{`Logs\app.log`, `logs\APP.log`, `Data\changed.db`, `Data\last.mdf`, `pagefile.sys`, `System Volume Information\x`, `bad. \x`},
+		[]vsChange{{Path: `data\Changed.db`}}, []string{`Data\LAST.mdf`}, false)
+	if len(got) != 1 || got[0] != `Logs\app.log` {
+		t.Fatalf("%q", got)
+	}
+}

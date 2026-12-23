@@ -35,6 +35,11 @@ type vsJournalReply struct {
 	Final bool   `json:"final,omitempty"`
 	Why   string `json:"why,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Open are files a program still holds open that changed before Since:
+	// what is written to them has no record until they close (rule 420).
+	// OpenKnown says that the list is complete.
+	Open      []string `json:"open,omitempty"`
+	OpenKnown bool     `json:"openKnown,omitempty"`
 }
 
 func (p vsPair) canUseJournal(scope string, now time.Time) bool {

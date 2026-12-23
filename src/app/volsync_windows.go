@@ -1333,6 +1333,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
 				q.Journal = mark
 				if mark.ID != "" {
+					if q.FinalFrom.ID != mark.ID {
+						a.vsLog("Data drives: %s: journal checkpoint recorded, so the final copy can go by the changes since.", p.Letter)
+					}
 					q.FinalFrom = mark
 				}
 				if !incremental {

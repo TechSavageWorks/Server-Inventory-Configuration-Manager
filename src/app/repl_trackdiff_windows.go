@@ -72,10 +72,11 @@ func replLightenRuns(shadowRoot string, clusterSize int64, runs, mftRuns []replR
 			return nil, 0, fmt.Errorf("$Bitmap: %w", err)
 		}
 	}
-	journalRuns, err := replPathRuns(shadowRoot + `$Extend\$UsnJrnl:$J`)
+	journalLayout, err := replPathLayout(shadowRoot + `$Extend\$UsnJrnl:$J`)
 	if err != nil {
 		return nil, 0, fmt.Errorf("$UsnJrnl: %w", err)
 	}
+	journalRuns := replWithoutHoles(journalLayout)
 	end, err := replJournalEnd(shadowRoot)
 	if err != nil {
 		return nil, 0, fmt.Errorf("$UsnJrnl: %w", err)
@@ -90,7 +91,7 @@ func replLightenRuns(shadowRoot string, clusterSize int64, runs, mftRuns []replR
 	light := replSubtractRuns(runs, whole)
 	light = append(light, replFileRuns(mftRuns, clusterSize, replChangedRecords(prevHashes, hashes, recordSize))...)
 	light = append(light, replFileRuns(bitmapRuns, clusterSize, replChangedBytes(prevRaw, raw, int(clusterSize)))...)
-	light = append(light, replFileRuns(journalRuns, clusterSize, []replByteRange{{journalFrom, end - journalFrom}})...)
+	light = append(light, replFileRuns(journalLayout, clusterSize, []replByteRange{{journalFrom, end - journalFrom}})...)
 	light = replMergeRuns(light)
 	saved := (before - replRunsClusters(light)) * clusterSize
 	if saved < 0 {

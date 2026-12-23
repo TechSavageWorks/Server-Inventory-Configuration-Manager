@@ -201,7 +201,48 @@ func vsReadFinalChanges(ctx context.Context, req vsJournalRequest) vsJournalRepl
 	}
 	out.Incremental = true
 	out.Sizes, out.Sized = vsSizeChanges(root, out.Changes, time.Now().Add(20*time.Second))
+	seen := map[uint64]bool{}
+	for _, r := range records {
+		seen[r.File] = true
+	}
+	out.Open, out.OpenKnown = vsOpenBefore(ctx, vol, mark, seen, func(id uint64) (string, error) {
+		handle, e := replOpenByID(h, id)
+		if e != nil {
+			return "", e
+		}
+		var st windows.ByHandleFileInformation
+		e = windows.GetFileInformationByHandle(handle, &st)
+		windows.CloseHandle(handle)
+		if e != nil || st.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+			return "", e
+		}
+		return open(id)
+	})
 	return out
+}
+
+// vsOpenBefore names the files whose last record says that they changed and
+// were not closed, but for those in seen. known says that the journal reaches
+// back to the last start of Windows, so that none is left out.
+func vsOpenBefore(ctx context.Context, vol windows.Handle, mark replMark, seen map[uint64]bool, path func(uint64) (string, error)) (list []string, known bool) {
+	open, oldest := replOpenFiles{}, time.Time{}
+	err := replWalkJournal(ctx, vol, mark.ID, mark.First, mark.Next, func(r replUsnRecord) error {
+		if oldest.IsZero() {
+			oldest = r.At
+		}
+		open.note(r.File, r.Parent, r.Reasons)
+		return nil
+	})
+	known = err == nil && replJournalReachesStart(mark.First, oldest, permOSStartedAt())
+	for id := range open {
+		if seen[id] {
+			continue
+		}
+		if rel, err := path(id); err == nil && rel != "" { // else deleted since, or a folder
+			list = append(list, rel)
+		}
+	}
+	return list, known
 }
 
 // vsHardLinkNames lists every name of a file, as paths from the root.
@@ -428,6 +469,35 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 			// Files a stopped program held open at the last pass can change
 			// without a journal record until they close: copy them again.
 			extra = p.SnapFiles
+			// A program that still runs can hold others open, which robocopy
+			// could read at the last pass. They come from the shadow copy.
+			if open := vsFinalOpenOnly(reply.Open, reply.Changes, extra, p.System); len(open) > 0 {
+				if snapID == "" {
+					return walk(mark, "files are open on the old server and no shadow copy could be taken")
+				}
+				run.Phase = "copying"
+				a.vsFinalSetRun(p, run)
+				a.vsLog("Data drives: %s %s still open on the old server changed before the last pass, copied from the shadow copy.", p.Letter+":", vmPlural(len(open), "file", "files"))
+				snap := vsSnapCopyWithID(ctx, reader, snapID, p.Dest, cacheRoot, open, func(line string) {
+					a.vsLog("Data drives: %s %s", p.Letter+":", line)
+				}, nil)
+				if ctx.Err() != nil {
+					return walk(mark, "stopped")
+				}
+				if len(snap.Failed) > 0 {
+					return walk(mark, "a file open on the old server could not be copied ("+snap.Failed[0]+")")
+				}
+				if _, err := vsSnapSecurity(source, p, snap.Copied); err != nil {
+					return walk(mark, "permissions of a file open on the old server ("+err.Error()+")")
+				}
+				run.FilesCopied += int64(len(snap.Copied))
+				run.BytesDone += snap.Bytes
+				snapped = append(snapped, snap.Copied...)
+				snappedBytes += snap.Bytes
+			}
+			if reply.Final && !reply.OpenKnown {
+				a.vsLog("Data drives: %s the change journal does not go back to the old server's last start, so a file open since before its oldest record cannot be seen in it.", p.Letter+":")
+			}
 		}
 		stats := vsFinalPrestat(ctx, source, p.Dest, reply.Changes, extra)
 		ops, err := vsFinalPlanOps(reply.Changes, extra, p.System, func(rel string) (vsEntryKind, vsEntryKind, error) {

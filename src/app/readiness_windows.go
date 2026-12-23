@@ -474,6 +474,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 			return
 		}
 		a.replLog("Turned on the change journal of " + drive + ": on the old server of " + view.Spec.Name + ".")
+		a.jobLog(view.Spec.ID, "The change journal of %s: was turned on with the button. The next copy of %s: records its position.", drive, drive)
 		if volSyncPlanMatchesJob(a.vsPlanCopy(), input.Agent, view.Spec.ID) {
 			a.vsSetPair(drive, func(q *vsPair) { q.NoJournal = "" })
 			if !a.ahCutoverHere(view.Spec.ID) {
