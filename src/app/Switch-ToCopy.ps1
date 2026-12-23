@@ -345,7 +345,14 @@ function Read-CopyDisks {
     $script:DiskNotes = $notes
 }
 
+# One log line that says which part of the check took how long (rule 394).
+function Add-CheckTime([string]$Part) {
+    $script:CheckTimes += ($Part + ' ' + $script:CheckClock.Elapsed.TotalSeconds.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) + ' s')
+    $script:CheckClock = [Diagnostics.Stopwatch]::StartNew()
+}
+
 function Get-CheckFacts {
+    $script:CheckTimes = @(); $script:CheckClock = [Diagnostics.Stopwatch]::StartNew()
     $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; disks = @(); memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; guestDrivers = $null; bootStorage = @(); winre = $null; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
     $notes = New-Object System.Collections.ArrayList
@@ -358,8 +365,10 @@ function Get-CheckFacts {
     $current = Get-CurrentEntry
     $facts.uefi = ($current -match 'winload\.efi')
     if ($current -match 'vhd=\[') { $facts.runningFromVhd = $true; [void]$blocks.Add('This computer already runs from a virtual disk. Switch from its own Windows.') }
+    Add-CheckTime 'Windows and its boot entry'
     $facts.guestDrivers = Get-GuestDriverFacts
     foreach ($n in (Get-GuestDriverNotes $facts.guestDrivers)) { [void]$notes.Add($n) }
+    Add-CheckTime 'devices and drivers'
     if (-not (Test-Path -LiteralPath $ImagePath)) { [void]$blocks.Add('The copy ' + $ImagePath + ' is not on this computer.'); $facts.blocks = @($blocks); $facts.notes = @($notes); return $facts }
     if ($ImagePath -notmatch '\.vhdx?$') { [void]$blocks.Add('The copy must be a .vhdx file.') }
     $image = Get-DiskImage -ImagePath $ImagePath
@@ -367,6 +376,7 @@ function Get-CheckFacts {
     $facts.virtualBytes = [int64]$image.Size
     $facts.attached = [bool]$image.Attached
     if ($image.Attached) { [void]$blocks.Add('The copy is attached on this computer. Detach it first.') }
+    Add-CheckTime 'the copy'
     $letter = ([IO.Path]::GetPathRoot($ImagePath)).Substring(0, 1)
     $facts.volume = $letter + ':'
     $vol = Get-Volume -DriveLetter $letter
@@ -377,6 +387,8 @@ function Get-CheckFacts {
         $bl = Get-CimInstance -Namespace 'root\cimv2\security\microsoftvolumeencryption' -ClassName Win32_EncryptableVolume -Filter ("DriveLetter='" + $facts.volume + "'") -ErrorAction Stop
         if ($bl -and [int]$bl.ProtectionStatus -ne 0) { $facts.bitLocker = $true; [void]$blocks.Add('BitLocker protects ' + $facts.volume + '. Windows cannot start from a virtual disk on a BitLocker volume: turn BitLocker off there first.') }
     } catch { }
+    Add-CheckTime 'its volume and BitLocker'
+    Write-Log ('The check took: ' + ($script:CheckTimes -join ', ') + '.')
     # A dynamic virtual disk grows to its full size when Windows starts from
     # it, and the page file goes on this volume.
     # Prepare sets VirtualDiskExpandOnMount to 4 in the copy, so Windows does not grow the
