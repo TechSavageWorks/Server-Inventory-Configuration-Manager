@@ -885,6 +885,12 @@ func (j *Jobs) showPane() {
 		*open = append(*open, t)
 	}
 	for _, a := range quickActions {
+		// Sync now keeps its place beside Pause and Resume, so no button moves
+		// under the pointer when the job is paused or a round starts (rule 413).
+		if a.act == "sync" && !contains(r.Actions, "sync") && (contains(r.Actions, "pause") || contains(r.Actions, "resume")) {
+			acts = append(acts, &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: syncOffWhy(contains(r.Actions, "resume"))})
+			continue
+		}
 		if contains(r.Actions, a.act) {
 			a, key, name := a, r.Key, r.Name
 			if a.act == "cancelcutover" && r.CutoverMissed != "" {
@@ -951,6 +957,14 @@ func (j *Jobs) openTask(r JobRow) *ui.Task {
 		return nil
 	}
 	return &ui.Task{Text: "Open", Tooltip: "Open " + r.Name + " in its own tool", OnClick: func() { j.OpenTask(which) }}
+}
+
+// syncOffWhy is syncOffWhy: why Sync now is off.
+func syncOffWhy(paused bool) string {
+	if paused {
+		return "Paused. Press Resume first."
+	}
+	return "Not now: a copy is already running or another step comes first."
 }
 
 // run posts one row's action, as asPost({action, keys}) does, then reads

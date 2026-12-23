@@ -66,6 +66,42 @@ func TestMissedAndOldVMRows(t *testing.T) {
 	}
 }
 
+// Sync now stays, off with the reason, while a job is paused or a round runs
+// (rule 413).
+func TestSyncNowKeepsItsPlace(t *testing.T) {
+	rows := []JobRow{
+		{Key: "plan:p1|a", Kind: "plan", Plan: "p1", Name: "A", State: "paused", StateText: "Paused", Percent: -1, Actions: []string{"resume"}},
+		{Key: "plan:p1|b", Kind: "plan", Plan: "p1", Name: "B", State: "syncing", StateText: "Syncing", Percent: 10, Actions: []string{"pause"}},
+		{Key: "plan:p1|c", Kind: "plan", Plan: "p1", Name: "C", State: "insync", StateText: "In sync", Percent: -1, Actions: []string{"sync", "pause"}},
+		{Key: "plan:p1|d", Kind: "plan", Plan: "p1", Name: "D", State: "cutover", StateText: "Cut over", Percent: -1},
+	}
+	j := NewJobs(&fakeAPI{rows: rows})
+	q := make(uiThread, 16)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == len(rows) })
+	for key, want := range map[string]string{"plan:p1|a": "Paused. Press Resume first.", "plan:p1|b": syncOffWhy(false), "plan:p1|c": "Copies the changes of C now", "plan:p1|d": ""} {
+		j.list.Selected = key
+		j.showPane()
+		got := ""
+		for _, g := range j.tasks.Groups {
+			for _, k := range g.Tasks {
+				if k.Text == "Sync now" {
+					got = k.Tooltip
+					if k.Disabled != (key != "plan:p1|c") {
+						t.Fatal(key, "Disabled", k.Disabled)
+					}
+				}
+			}
+		}
+		if got != want {
+			t.Fatalf("%s: %q", key, got)
+		}
+	}
+}
+
 func TestMissedPlanHint(t *testing.T) {
 	now := time.Date(2026, 12, 21, 15, 0, 0, 0, time.Local)
 	v := PlanVMMore{State: "ready", Seeded: true, CutoverMissed: "2026-12-20T18:00:00Z"}

@@ -403,8 +403,13 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	} else if seeded && !spec.FilesOnly && alive.Reachable && !done && !busy {
 		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
 	}
-	if !done && !busy && !paused {
-		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held, Tooltip: "Starts a round within a few seconds", OnClick: func() { r.syncAll(agentID, jobID) }})
+	if !done && !busy {
+		// Sync now keeps its place while the job is paused (rule 413).
+		tip := "Starts a round within a few seconds"
+		if paused {
+			tip = "The job is paused. Press Resume first."
+		}
+		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held || paused, Tooltip: tip, OnClick: func() { r.syncAll(agentID, jobID) }})
 	}
 	if !done && !busy {
 		text, icon := "Pause", "pause"

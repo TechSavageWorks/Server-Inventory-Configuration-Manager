@@ -686,7 +686,7 @@ func (f *ReplicateFolders) act(act, id string) {
 			After: func() { f.pick = ""; go f.load() }, Failed: f.fail})
 		return
 	case "forget":
-		cfmAsk(f.ctx, "Forget the passwords of "+j.Name, []string{"The job stops copying until you type them again."}, "Forget", func() {
+		cfmAskAlways(f.ctx, "Forget the passwords of "+j.Name, []string{"The job stops copying until you type them again."}, "Forget", func() {
 			f.postAct(map[string]any{"action": "forget", "id": id}, nil)
 		})
 		return
