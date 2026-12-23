@@ -3086,7 +3086,7 @@ func runManager() {
 		waitForProcessExit(pid, 60*time.Second)
 	}
 	// Before anything is loaded: a second copy would run the same jobs.
-	if !onlyOpenCopy() {
+	if !onlyOpenCopy(healthToken != "") {
 		return
 	}
 

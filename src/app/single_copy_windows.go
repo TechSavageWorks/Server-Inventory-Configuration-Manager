@@ -128,9 +128,18 @@ func openCopyText(other openCopy) string {
 	return text
 }
 
+// copyUpdateWait is how long the start that ends an update waits for a copy
+// that is still closing.
+const copyUpdateWait = 15 * time.Second
+
 // onlyOpenCopy asks until this is the only open copy. false means the person
 // chose Cancel.
-func onlyOpenCopy() bool {
+//
+// updated is the start that ends an update. The updater has already waited
+// for the copy it replaces, and it puts the old version back when no window
+// opens. So that start is never refused: only a second copy of an older
+// version, open beside the one that updated, can still be there.
+func onlyOpenCopy(updated bool) bool {
 	root := os.Getenv("LOCALAPPDATA")
 	if strings.TrimSpace(root) == "" {
 		return true // newApplication explains this one
@@ -138,8 +147,12 @@ func onlyOpenCopy() bool {
 	root = filepath.Join(root, dataFolder)
 	for {
 		// The lock is held until the process ends.
-		_, other, ok := claimDataFolder(root, 3*time.Second)
-		if ok {
+		wait := 3 * time.Second
+		if updated {
+			wait = copyUpdateWait
+		}
+		_, other, ok := claimDataFolder(root, wait)
+		if ok || updated {
 			return true
 		}
 		if messageBox(openCopyText(other), displayName, mbRetryCancel|mbIconWarning) != idRetry {

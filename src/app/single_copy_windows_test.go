@@ -116,3 +116,18 @@ func TestTheSecondCopySaysWhatToDo(t *testing.T) {
 		t.Errorf("closing text: %q", closing)
 	}
 }
+
+// The updater puts the old version back when the new one opens no window, so
+// its start goes on even beside a copy that is still open.
+func TestTheStartThatEndsAnUpdateIsNeverRefused(t *testing.T) {
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	release, held := takeCopyLock(filepath.Join(local, dataFolder))
+	if !held {
+		t.Fatal("lock not taken")
+	}
+	defer release()
+	if !onlyOpenCopy(true) {
+		t.Fatal("the updated version was refused")
+	}
+}
