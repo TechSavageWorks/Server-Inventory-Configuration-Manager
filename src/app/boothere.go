@@ -459,7 +459,7 @@ func bhAttachFiles() map[string]string {
 // server, which only Roll back the move or Finish the move ends.
 func replHeldMessage(err error) string {
 	if err != nil && strings.Contains(err.Error(), bhHoldReason) {
-		return "Paused: the target was prepared to start from this copy as the moved server, so it keeps the copy as it is. Roll back the move releases it, and rounds then resume by themselves."
+		return "Paused: the target was prepared to start from this copy as the moved server, so it keeps the copy as it is. Roll back the move (or Finish the rollback, when the old server already runs again) releases it, and rounds then resume by themselves."
 	}
 	return "Paused while a VM runs from the copy on the target (a test failover). Rounds resume by themselves when the test ends."
 }

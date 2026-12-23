@@ -611,8 +611,12 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		if extra := a.lmCleanTarget(input.Job); extra != "" {
 			st.Note += " " + extra
 		}
-		if extra := a.lmCleanRemoteTarget(console, record.ID, input.Agent, input.Job); extra != "" {
+		extra, untold := a.lmCleanRemoteTarget(console, record.ID, input.Agent, input.Job)
+		if extra != "" {
 			st.Note += " " + extra
+		}
+		if untold {
+			a.lmTellLater(console, record.ID, input.Agent, input.Job, st.CutoverAt)
 		}
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")

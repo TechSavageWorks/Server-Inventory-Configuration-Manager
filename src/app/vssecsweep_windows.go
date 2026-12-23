@@ -422,7 +422,7 @@ func (a *application) vsSecSweepRun(letter string, force bool) bool {
 		a.volsync.mu.Lock()
 		password := a.volsync.password
 		a.volsync.mu.Unlock()
-		closeIPC, err := replConnectIPCShared(plan.Source, plan.User, password)
+		closeIPC, err := a.volsync.signIns.Connect(plan.Source, plan.User, password, time.Now(), replConnectIPCShared)
 		if err != nil {
 			return
 		}

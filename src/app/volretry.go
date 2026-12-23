@@ -66,6 +66,17 @@ func vsConnectFailed(q *vsPair, err error, now time.Time) {
 	q.RetryAt = now.Add(wait)
 }
 
+// vsRefusedDrives are the drives whose last try failed only because the old
+// server refused the account.
+func vsRefusedDrives(plan *vsPlan) (letters []string) {
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && p.State == "failed" && strings.Contains(p.Error, "was refused by") && !p.FinalOK && !p.LastFinal {
+			letters = append(letters, p.Letter)
+		}
+	}
+	return letters
+}
+
 // vsRetryHeld says a failed drive still waits for its next try.
 func vsRetryHeld(p vsPair, now time.Time) bool {
 	return p.State == "failed" && now.Before(p.RetryAt)
