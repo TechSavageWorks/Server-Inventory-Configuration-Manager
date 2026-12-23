@@ -332,7 +332,15 @@ func (m *mvWindows) prepareShift(ctx context.Context, number int, guid string, b
 		return nil, err
 	}
 	defer vol.Close() // also gives the partition back when something fails
+	size, clusters, err := replNTFSGeometry(windows.Handle(vol.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	var used []byte
 	for try := 0; ; try++ {
+		if used, err = replVolumeBitmap(windows.Handle(vol.Fd()), clusters); err != nil {
+			return nil, err
+		}
 		if err = mvControl(vol, fsctlLockVolume, nil); err == nil {
 			break
 		}
@@ -342,7 +350,7 @@ func (m *mvWindows) prepareShift(ctx context.Context, number int, guid string, b
 		time.Sleep(500 * time.Millisecond)
 	}
 	_ = mvControl(vol, fsctlAllowExtendedDASD, nil)
-	if err := shDescribe(ctx, disk, vol, j); err != nil {
+	if err := shDescribe(ctx, disk, vol, j, used, size); err != nil {
 		return nil, err
 	}
 	total := int64(0)
@@ -382,7 +390,7 @@ func (m *mvWindows) prepareShift(ctx context.Context, number int, guid string, b
 }
 
 // shDescribe fills in what is in the locked partition.
-func shDescribe(ctx context.Context, disk, vol mvVolume, j *shJob) error {
+func shDescribe(ctx context.Context, disk, vol mvVolume, j *shJob, used []byte, cluster int64) error {
 	boot, raw := mvBuffer(mvHead), mvBuffer(mvAlign)
 	if err := mvReadFull(ctx, vol, boot, 0, "reading the partition"); err != nil {
 		return err
@@ -398,12 +406,14 @@ func shDescribe(ctx context.Context, disk, vol mvVolume, j *shJob) error {
 	if !bytes.Equal(raw, boot[:len(raw)]) || string(boot[3:11]) != "NTFS    " || sector != j.Sector || end <= mvHead || end+sector > j.Was.Bytes {
 		return errors.New("The partition does not start with an NTFS boot sector that fits")
 	}
-	size, clusters, err := replNTFSGeometry(windows.Handle(vol.Fd()))
+	bitmap, size, clusters, err := shBitmap(ctx, vol, boot)
 	if err != nil {
 		return err
 	}
-	bitmap, err := replVolumeBitmap(windows.Handle(vol.Fd()), clusters)
-	if err != nil {
+	if size != cluster {
+		return errors.New("Windows and the partition disagree about its cluster size")
+	}
+	if bitmap, err = shUsed(bitmap, used, clusters, size); err != nil {
 		return err
 	}
 	for _, r := range replAllocatedRuns(bitmap, clusters) {

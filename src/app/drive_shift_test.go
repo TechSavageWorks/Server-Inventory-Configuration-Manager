@@ -160,3 +160,39 @@ func TestMovePartitionRoomAndRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestMovePartitionReadsTheUsedSpace(t *testing.T) {
+	// 4 KiB clusters; the MFT at cluster 4, $Bitmap in two runs.
+	disk := make([]byte, 64*growMiB)
+	copy(disk[3:], "NTFS    ")
+	binary.LittleEndian.PutUint16(disk[11:], 512)
+	disk[13] = 8
+	clusters := int64(len(disk)/4096 - 1)
+	binary.LittleEndian.PutUint64(disk[40:], uint64(clusters*8+7))
+	binary.LittleEndian.PutUint64(disk[48:], 4)
+	disk[64] = 0xF6 // records of 1 KiB
+	rec := disk[4*4096+6*1024:][:1024]
+	copy(rec, "FILE")
+	rec[4], rec[6], rec[20], rec[22] = 48, 3, 56, 1
+	a := rec[56:]
+	a[0], a[4], a[8], a[32] = 0x80, 80, 1, 64
+	copy(a[64:], []byte{0x11, 1, 100, 0x11, 1, 0x9C + 20, 0}) // cluster 100, then 100-80
+	copy(rec[56+80:], []byte{0xFF, 0xFF, 0xFF, 0xFF})
+	for i := 0; i < 2048; i++ {
+		disk[100*4096+i] = byte(i) | 1
+	}
+	// The whole list fits in the first run here.
+	got, size, n, err := shBitmap(context.Background(), &mvMemory{data: disk}, disk[:512])
+	if err != nil || size != 4096 || n != clusters || !bytes.Equal(got, disk[100*4096:][:(clusters+7)/8]) {
+		t.Fatal(size, n, len(got), err)
+	}
+	other := append([]byte{}, got...)
+	other[9] ^= 0xF0
+	both, err := shUsed(got, other, clusters, size)
+	if err != nil || both[9] != got[9]|other[9] {
+		t.Fatal(err)
+	}
+	if _, err := shUsed(got, make([]byte, len(got)), clusters, 1<<20); err == nil {
+		t.Fatal("two unlike lists were accepted")
+	}
+}

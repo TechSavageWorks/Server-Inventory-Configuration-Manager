@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"time"
 )
 
@@ -157,6 +158,88 @@ func shWrite(ctx context.Context, dev mvTarget, data, back []byte, at int64) err
 			return fmt.Errorf("the disk returned other data than was written at byte %d", at)
 		}
 	}
+}
+
+// shAligned reads n bytes at any place through whole blocks.
+func shAligned(ctx context.Context, r io.ReaderAt, at, n int64) ([]byte, error) {
+	from := at / mvAlign * mvAlign
+	buf := mvBuffer((at + n - from + mvAlign - 1) / mvAlign * mvAlign)
+	if err := mvReadFull(ctx, r, buf, from, "reading the partition"); err != nil {
+		return nil, err
+	}
+	return buf[at-from:][:n], nil
+}
+
+// shBitmap reads which clusters are in use from the partition itself: once a
+// volume is locked, Windows no longer answers that question, and before that
+// the answer can change. boot is the partition's first sector.
+func shBitmap(ctx context.Context, r io.ReaderAt, boot []byte) (bitmap []byte, size, clusters int64, err error) {
+	sector, per := int64(binary.LittleEndian.Uint16(boot[11:])), int64(boot[13])
+	if per > 128 {
+		per = 1 << (256 - per)
+	}
+	record := int64(int8(boot[64]))
+	if size = sector * per; size <= 0 || size > 2<<20 {
+		return nil, 0, 0, errors.New("The partition's boot sector is damaged")
+	}
+	clusters = int64(binary.LittleEndian.Uint64(boot[40:])) / per
+	if record < 0 {
+		record = 1 << uint(-record)
+	} else {
+		record *= size
+	}
+	if record < 512 || record > 64<<10 || clusters <= 0 {
+		return nil, 0, 0, errors.New("The partition's boot sector is damaged")
+	}
+	// $Bitmap is always the seventh record of the MFT.
+	raw, err := shAligned(ctx, r, int64(binary.LittleEndian.Uint64(boot[48:]))*size+6*record, record)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	runs, _, err := replMFTRuns(raw)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("The list of used space cannot be read: %w", err)
+	}
+	need := (clusters + 7) / 8
+	for _, run := range runs {
+		n := run.Count * size
+		if left := need - int64(len(bitmap)); n > left {
+			n = left
+		}
+		if n <= 0 {
+			break
+		}
+		if run.Start+run.Count > clusters {
+			return nil, 0, 0, errors.New("The list of used space lies outside the partition")
+		}
+		part, err := shAligned(ctx, r, run.Start*size, n)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		bitmap = append(bitmap, part...)
+	}
+	if int64(len(bitmap)) != need || bitmap[0]&1 == 0 {
+		return nil, 0, 0, errors.New("The list of used space is not complete")
+	}
+	return bitmap, size, clusters, nil
+}
+
+// shUsed joins the list read from the partition with the one Windows gave
+// just before the partition was locked. The two may differ only by what
+// programs changed in between; more means one of them was misread.
+func shUsed(own, windows []byte, clusters, size int64) ([]byte, error) {
+	if len(own) != len(windows) {
+		return nil, errors.New("Windows and the partition disagree about its size")
+	}
+	both, other := make([]byte, len(own)), int64(0)
+	for i := range own {
+		both[i] = own[i] | windows[i]
+		other += int64(bits.OnesCount8(own[i] ^ windows[i]))
+	}
+	if other*size > shLeast && other > clusters/50 {
+		return nil, errors.New("Windows and the partition disagree about which space is in use. Restart the computer and try again")
+	}
+	return both, nil
 }
 
 // shReadAll reads everything that will be moved, so that a bad spot shows
