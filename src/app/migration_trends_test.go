@@ -158,7 +158,7 @@ func TestMigrationTrendCancelledAndPartialDoNotAdvance(t *testing.T) {
 	p.disks["1"] = vmTestDiskBytes(36 << 20)
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
-	if a.runRound(cancelled, job, job.spec, false, false, false) || !job.status.RecoveryPoint.Equal(first) {
+	if a.runRound(cancelled, job, job.spec, false, false, false, false) || !job.status.RecoveryPoint.Equal(first) {
 		t.Fatal("cancelled pass changed the point")
 	}
 	if job.status.Disks[0].Transfer != nil {

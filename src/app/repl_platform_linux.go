@@ -594,7 +594,15 @@ func (p replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []
 			skip := append(append([]vmCopyRange{}, handled[name]...), tracker.ours[name]...)
 			opened.Ranges[name] = replMergeRanges(append(replOutside(disks[name].Size, skip), lvRanges[name]...))
 		}
-		opened.Commit = tracker.commit
+		for _, vol := range tracker.vols {
+			if strings.HasPrefix(tracker.state.Volumes[vol.key].Disabled, replTrackMissed) {
+				opened.Notes = append(opened.Notes, replTrackOffNote(vol.label))
+			}
+		}
+		opened.Commit = func(results map[string]*vmCopyResult) error {
+			tracker.rescanned = opened.Rescanned
+			return tracker.commit(results)
+		}
 	}
 	// Flush what the kernel holds, so a partition read as it is is as
 	// current as it can be.

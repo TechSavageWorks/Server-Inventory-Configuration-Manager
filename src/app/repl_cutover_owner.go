@@ -142,7 +142,7 @@ func (a *replAgent) cutoverLeaseLocked(job *replJob) (owner string, held bool, q
 // take while it does.
 var replOwnedActions = map[string]bool{
 	"cutover": true, "pause": true, "pause-anyway": true, "pause-consistent": true, "resume": true,
-	"sync": true, "rescan": true, "verify-copy": true, "cancel-cutover": true, "rollback": true,
+	"sync": true, "rescan": true, "verify-copy": true, "verify-ahead": true, "cancel-cutover": true, "rollback": true,
 	"recover-final-pass": true, "finish-by-hand": true, "shutdown": true, "delete": true,
 	"take-over-cutover": true, "retry-part": true, "roll-back": true,
 }

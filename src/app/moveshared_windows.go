@@ -22,6 +22,7 @@ func (a *application) msTick(console *replConsole) {
 	if console == nil || a.serviceMode {
 		return
 	}
+	oldVMsSince := a.msOldVMSince() // kept from the first tick on
 	runner, _ := a.mbRunner()
 	if runner == nil {
 		return
@@ -35,6 +36,7 @@ func (a *application) msTick(console *replConsole) {
 		if receiver != nil {
 			receiver.SetCopyPoints(nil)
 		}
+		msOldVMHeld.Store(&map[string]msOldVMWaits{})
 		return
 	}
 	rows, _ := console.Rows()
@@ -52,7 +54,7 @@ func (a *application) msTick(console *replConsole) {
 		// Copies this computer receives keep their plan's recovery points.
 		receiver.SetCopyPoints(msCopyPoints(groups, plans, jobs))
 	}
-	go a.msOldVMs(msOldVMWork(groups, plans, jobs), console.path)
+	go a.msOldVMs(msOldVMWork(groups, plans, jobs), oldVMsSince, console.path)
 	store := a.lrStore()
 	roles := func(agent, job string) []string { return lrRoles(store.Get(agent, job).Facts) }
 	for _, push := range msPlan(groups, plans, jobs, roles, time.Now()) {

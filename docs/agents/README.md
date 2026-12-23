@@ -579,3 +579,18 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [397](rules/391-400.md#rule-397) | After a rollback, files the moved server may have changed are copied again |
 | [398](rules/391-400.md#rule-398) | A rollback stays finishable until the target knows of it |
 | [399](rules/391-400.md#rule-399) | A set cutover starts from a paused job too, and says so when it did not |
+| [400](rules/391-400.md#rule-400) | The copy is read back before the services stop, then only what was written since |
+| [401](rules/401-410.md#rule-401) | After a rollback the target's own change journal names files that were still open |
+| [402](rules/401-410.md#rule-402) | A press turns on the change journal of a drive on the old server |
+| [403](rules/401-410.md#rule-403) | Continue asks the old server only what it must, and Prepare starts after the first quiet check |
+| [404](rules/401-410.md#rule-404) | The expected downtime comes from what this job really took |
+| [405](rules/401-410.md#rule-405) | Every press of a password answers, and a saved one can be forgotten |
+| [406](rules/401-410.md#rule-406) | A pause costs neither the comparison after a rollback nor downtime |
+| [407](rules/401-410.md#rule-407) | Cut over waits for answers that are not there yet |
+| [408](rules/401-410.md#rule-408) | A cutover missed while the application was closed asks first |
+| [409](rules/401-410.md#rule-409) | An update never changes the old VM of an earlier cutover by itself |
+| [410](rules/401-410.md#rule-410) | A missed live cutover is an open alert |
+| [411](rules/411-420.md#rule-411) | Change tracking that a check turned off comes back by itself |
+| [412](rules/411-420.md#rule-412) | A server restored from a checkpoint or backup is compared whole |
+| [413](rules/411-420.md#rule-413) | Tasks keep their place when a job is paused |
+| [414](rules/411-420.md#rule-414) | A cutover finishes a round that was paused in the middle |

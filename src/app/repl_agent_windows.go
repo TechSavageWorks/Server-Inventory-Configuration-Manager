@@ -160,6 +160,18 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 	return opened, nil
 }
 
+// StartRescan drops what earlier rounds knew of a job's disks (rule 406).
+func (p replWindowsPlatform) StartRescan(job string) error {
+	if p.TrackDir == "" {
+		return errors.New("no tracking folder")
+	}
+	store, err := newReplTrackStore(p.TrackDir, job)
+	if err != nil {
+		return err
+	}
+	return store.StartRescan()
+}
+
 // Forget removes a deleted job's change tracking state.
 func (p replWindowsPlatform) Forget(job string) {
 	if p.TrackDir == "" {

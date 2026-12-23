@@ -125,14 +125,19 @@ type sqlDB struct {
 	Chain        []sqlBackupRef `json:"chain,omitempty"`
 	SwitchedFull bool           `json:"switchedFull,omitempty"`
 	CutoverAt    time.Time      `json:"cutoverAt"`
-	CutAt        time.Time      `json:"cutAt"`
-	TestedAt     time.Time      `json:"testedAt"`
-	Test         *sqlTest       `json:"test,omitempty"`
-	SourceHeld   string         `json:"sourceHeld,omitempty"` // restoring, readonly, secondary or review (unconfirmed)
-	RolledBackAt time.Time      `json:"rolledBackAt"`
-	Sync         string         `json:"sync,omitempty"`    // DAG synchronization state on the new server
-	QueueKB      float64        `json:"queueKB,omitempty"` // DAG log send plus redo queue
-	Note         string         `json:"note,omitempty"`
+	// CutoverPressed: a person pressed Cut over, so it starts although the
+	// plan is paused. CutoverMissed is a time that passed while the
+	// application was closed or the plan was paused (rule 408).
+	CutoverPressed bool      `json:"cutoverPressed,omitempty"`
+	CutoverMissed  time.Time `json:"cutoverMissed"`
+	CutAt          time.Time `json:"cutAt"`
+	TestedAt       time.Time `json:"testedAt"`
+	Test           *sqlTest  `json:"test,omitempty"`
+	SourceHeld     string    `json:"sourceHeld,omitempty"` // restoring, readonly, secondary or review (unconfirmed)
+	RolledBackAt   time.Time `json:"rolledBackAt"`
+	Sync           string    `json:"sync,omitempty"`    // DAG synchronization state on the new server
+	QueueKB        float64   `json:"queueKB,omitempty"` // DAG log send plus redo queue
+	Note           string    `json:"note,omitempty"`
 }
 
 func (d *sqlDB) target() string {
@@ -304,6 +309,7 @@ func (r *sqlRunner) Load() error {
 					d.SourceHeld, d.NextTry, d.Error = sqlBackupReview, time.Time{}, sqlBackupReviewMessage
 				}
 			}
+			sqlHoldMissed(d, r.now())
 		}
 	}
 	r.plans = plans
@@ -612,6 +618,9 @@ func (r *sqlRunner) dueLocked(now time.Time) []sqlWork {
 			}
 			if !d.CutoverAt.IsZero() && !now.Before(d.CutoverAt) {
 				switch {
+				case p.Paused && !d.CutoverPressed && (!d.Seeded.IsZero() || d.Method == sqlMethodBackup):
+					// A pause holds the cutover; one held too long asks first.
+					sqlHoldMissed(d, now)
 				case d.State == sqlReady || (d.Method == sqlMethodBackup && (d.State == sqlWaiting || d.State == sqlFailed && d.CutAt.IsZero())):
 					if d.Method == sqlMethodDAG {
 						dagDue[d.Facts.AG] = append(dagDue[d.Facts.AG], d)
@@ -740,7 +749,7 @@ func (r *sqlRunner) start(w sqlWork) {
 			}
 			d.Step = "Shipping the log."
 		case "cutover":
-			d.State, d.Step = sqlCutting, "Starting the cutover."
+			d.State, d.Step, d.CutoverMissed = sqlCutting, "Starting the cutover.", time.Time{}
 		}
 	}
 	go func() {
@@ -1573,6 +1582,7 @@ func (r *sqlRunner) Cutover(planID string, names []string, at time.Time) (int, e
 	}
 	for _, d := range picked {
 		d.CutoverAt, d.Note = when, ""
+		d.CutoverPressed, d.CutoverMissed = at.IsZero(), time.Time{}
 	}
 	r.saveLocked()
 	kick = at.IsZero()
@@ -1588,7 +1598,7 @@ func (r *sqlRunner) Unschedule(planID string, names []string) error {
 	}
 	for _, n := range names {
 		if d := p.db(n); d != nil && d.State != sqlCutting {
-			d.CutoverAt = time.Time{}
+			d.CutoverAt, d.CutoverMissed, d.CutoverPressed = time.Time{}, time.Time{}, false
 		}
 	}
 	return r.saveLocked()

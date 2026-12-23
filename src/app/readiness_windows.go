@@ -337,6 +337,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		Reason       string    `json:"reason"`
 		Days         int       `json:"days"`
 		Address      string    `json:"address"`
+		Drive        string    `json:"drive"`
 		Verification vrRequest `json:"verification"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
@@ -452,6 +453,39 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		}
 		a.ahPress(input.Agent, view.Spec.ID)
 		a.replLog("Checks ahead of the cutover started for " + view.Spec.Name + ".")
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "journalon":
+		// Rule 402: only this press turns a drive's change journal on. The
+		// old server's agent does it, so it works from any console.
+		drive := strings.ToUpper(strings.TrimSpace(input.Drive))
+		if !replSnapDrive.MatchString(drive) {
+			a.replFail(response, http.StatusBadRequest, "Choose the drive whose change journal is turned on.")
+			return
+		}
+		agent, ok := client.(interface {
+			turnOnJournal(context.Context, string) error
+		})
+		if !ok {
+			a.replFail(response, http.StatusConflict, "The change journal of "+drive+": cannot be turned on through this connection to the old server.")
+			return
+		}
+		if err := agent.turnOnJournal(ctx, drive); err != nil {
+			a.replFail(response, http.StatusBadGateway, "The change journal of "+drive+": was not turned on: "+strings.TrimSuffix(err.Error(), ".")+".")
+			return
+		}
+		a.replLog("Turned on the change journal of " + drive + ": on the old server of " + view.Spec.Name + ".")
+		if volSyncPlanMatchesJob(a.vsPlanCopy(), input.Agent, view.Spec.ID) {
+			a.vsSetPair(drive, func(q *vsPair) { q.NoJournal = "" })
+			if !a.ahCutoverHere(view.Spec.ID) {
+				// The pass that records the journal's first position.
+				a.ahStore().Update(input.Agent, view.Spec.ID, func(j *ahJob) {
+					r := j.Runs[ahKindJournal]
+					r.Started = time.Time{}
+					j.Runs[ahKindJournal] = r
+				})
+				a.ahPress(input.Agent, view.Spec.ID)
+			}
+		}
 		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "bmc":
 		if err := a.ahRecordBMC(input.Agent, input.Address); err != nil {

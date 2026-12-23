@@ -323,6 +323,20 @@ func TestExpectedDowntimeFlagsWhatWouldMakeItLong(t *testing.T) {
 			t.Fatalf("no journal: %+v", f)
 		}
 	}
+	// One that is only turned off has its button, also where the plan runs on
+	// another computer: the old server's agent does it (rule 402).
+	plan.Pairs[1].NoJournal = "change journal unavailable: " + vsJournalOff
+	for _, remote := range []bool{false, true} {
+		found := false
+		for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now, Remote: remote}).Flags {
+			if f.ID == "journal-E" {
+				found = f.Action == "journalon" && f.Label == "Turn on the change journal of E:" && strings.Contains(f.Text, "is turned off")
+			}
+		}
+		if !found {
+			t.Fatal("no button for a journal that is off, remote:", remote)
+		}
+	}
 	plan.Pairs[1].NoJournal = ""
 	if f := flags["perms-C"]; f.Action != "secsweep" || f.AddsSec <= 0 || !strings.Contains(f.Text, "no comparison") {
 		t.Fatalf("perms C: %+v", f)
@@ -441,5 +455,54 @@ func TestAheadStoreAndTimelineReuse(t *testing.T) {
 	lcAddReuse(&st, ahReuse{Check: "swap", Label: "Windows swap at the restart", Why: "changed"})
 	if len(st.Reused) != 2 || st.Reused[0].Reused || st.Reused[0].Why != "changed" {
 		t.Fatalf("reuse lines: %+v", st.Reused)
+	}
+}
+
+// Lab, 2026-12-23: 21 minutes were expected where 4.5 were measured twice. The
+// job's last cutover ran on its paired target, and nobody asked that target.
+func TestTheEstimateUsesWhatTheLastCutoverTook(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	ended := &lcView{Agent: "agent1", Job: "job1", RolledBack: now.Add(-time.Hour), Steps: []lcStep{
+		{ID: "shutdown", State: "done", DurationSeconds: 24.6}, {ID: "prepare", State: "done", DurationSeconds: 41}, {ID: "restart", State: "running", DurationSeconds: 70}}}
+	in := &ahInput{}
+	ahMeasured(in, ended, "agent1", "other")
+	ahMeasured(in, nil, "agent1", "job1")
+	if in.ShutdownSec != 0 {
+		t.Fatal("another job's times")
+	}
+	ahMeasured(in, ended, "agent1", "job1")
+	if in.ShutdownSec != 25 || in.PrepareSec != 41 || in.RestartSec != 0 {
+		t.Fatalf("%+v", in)
+	}
+
+	// A quiet drive: 20 MB in 4 seconds is no slower than 5 MB a second, and
+	// its own last copy replaces the usual overhead.
+	pass := int64(20 << 20)
+	p := vsPair{Letter: "D", Dest: `D:\`, FileSystem: "NTFS", State: "done", LastOK: now.Add(-time.Hour), LastPass: now.Add(-time.Hour),
+		LastDurationSeconds: 4, PassBytes: &pass, UsedBytes: 8 << 30, FinalFrom: vsCursor{ID: "0a0b0c0d-0000000000000042", Next: 99}}
+	est := func() ceFilePass {
+		return ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, 15, p.UsedBytes, 0, 1473, 0, now)
+	}
+	fp := est()
+	if fp.RateBps != float64(5<<20) || fp.CopySec > 20 {
+		t.Fatalf("%+v", fp)
+	}
+	p.FinalRun = &vsFinalRun{Method: "journal", FinishedAt: now, Seconds: 18, BytesDone: 1 << 20}
+	if got := est(); got.ScanSec != 18 || got.TotalSec >= fp.TotalSec {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Lab, 2026-12-23 (rule 406): 9 minutes of final copy for a job paused hours ago.
+func TestALongPauseDoesNotGrowTheExpectedDowntime(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	pass := int64(200 << 20)
+	total := func(ago time.Duration) int64 {
+		p := vsPair{Letter: "D", Dest: `D:\`, FileSystem: "NTFS", State: "done", LastOK: now.Add(-ago), LastPass: now.Add(-ago),
+			LastDurationSeconds: 40, PassBytes: &pass, UsedBytes: 80 << 30, FinalFrom: vsCursor{ID: "0a0b0c0d-0000000000000042", Next: 99}}
+		return ahDowntimeOf(ahDowntimeInput{Plan: &vsPlan{Source: "OLD01", Every: 15, Pairs: []vsPair{p}}, Now: now}).Total
+	}
+	if a, b := total(lcCatchUpAge), total(30*time.Hour); a != b || a == 0 {
+		t.Fatalf("%d s after 15 minutes, %d s after 30 hours", a, b)
 	}
 }

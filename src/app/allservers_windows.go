@@ -145,6 +145,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	rows, summary := asBuild(in)
 	asNoteCopiesEnded(rows, in.VolSync, cut)
 	asNotePassword(rows, in.VolSync, held)
+	asNoteOldVMs(rows)
 	if targets := a.replTargets(); targets != nil {
 		for _, t := range targets.List() {
 			if t.Live.Reachable && !t.Live.NeedsKey && t.Live.Info != nil {
@@ -316,6 +317,7 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 		cutoverGate: a.asCutoverGate,
 		takeover:    a.asTakeover,
 		dropTimed:   a.lcTimeDrop,
+		oldVM:       func(key string) error { return a.msPressOldVM(console, key) },
 		checkReceiver: func(ctx context.Context, link replReceiverLink) (bool, error) {
 			address, err := vmReceiverAddress(link.Address)
 			if err != nil {
@@ -558,6 +560,9 @@ func (a *application) asPlanTasks() []asRow {
 				if !db.CutoverAt.IsZero() && db.State != sqlDone && (row.CutoverAt.IsZero() || db.CutoverAt.Before(row.CutoverAt)) {
 					row.CutoverAt = db.CutoverAt
 				}
+				if !db.CutoverMissed.IsZero() && db.State != sqlDone && db.State != sqlCutting {
+					row.CutoverMissed = cutoverMissedText(db.CutoverMissed)
+				}
 				if !db.CutAt.IsZero() && db.CutAt.After(row.CutOver) {
 					row.CutOver = db.CutAt
 				}
@@ -610,6 +615,9 @@ func (a *application) asPlanTasks() []asRow {
 				row.State, row.Reason = asInSync, "Databases are seeded and kept in sync. Open Move SQL databases to test or cut over."
 			default:
 				row.State, row.Reason = asAtCutover, "Waiting to seed or copy at cutover. Open Move SQL databases to start."
+			}
+			if row.CutoverMissed != "" {
+				row.Reason = row.CutoverMissed + " Open Move SQL databases to cut over now or clear the time. " + row.Reason
 			}
 			row.StateText = asStateText[row.State]
 			out = append(out, row)

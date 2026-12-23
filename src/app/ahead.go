@@ -645,7 +645,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		out.Steps = append(out.Steps, s)
 	}
 	flag := func(f ahFlag) {
-		if in.Remote && f.Action != "" && f.Action != "swapcheck" {
+		if in.Remote && f.Action != "" && f.Action != "swapcheck" && f.Action != "journalon" {
 			// The fix runs where the drive plan is.
 			f.Text += " Do it on the target server, which holds the drive copies."
 			f.Action, f.Label = "", ""
@@ -680,7 +680,13 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 				continue
 			}
 			L := strings.ToUpper(p.Letter) + ":"
-			fp := ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, plan.Every, p.UsedBytes, 0, p.Files, 0, now)
+			// What a long pause left goes over before anything stops
+			// (rule 406), so changes do not grow with its whole length.
+			at := now
+			if !p.LastPass.IsZero() && at.Sub(p.LastPass) > lcCatchUpAge {
+				at = p.LastPass.Add(lcCatchUpAge)
+			}
+			fp := ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, plan.Every, p.UsedBytes, 0, p.Files, 0, at)
 			if fp.Insufficient {
 				copyUnknown = true
 				copyBasis = append(copyBasis, L+" not enough data yet")
@@ -689,11 +695,12 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 			journal := vsFinalJournalLikely(p) && mode != vsVerifyDowntime
 			c, v := fp.TotalSec, int64(0)
 			if journal {
-				c = fp.CopySec + ceJournalOverheadSec
-				v = fp.ScanSec - ceJournalOverheadSec
-				if v < 0 {
-					v = 0
+				// Measured, a drive may need less than the usual time.
+				fixed := int64(ceJournalOverheadSec)
+				if fp.ScanSec < fixed {
+					fixed = fp.ScanSec
 				}
+				c, v = fp.CopySec+fixed, fp.ScanSec-fixed
 				copyBasis = append(copyBasis, fmt.Sprintf("%s about %s changed, from the change journal", L, vmFormatBytes(fp.ChangedBytes)))
 			} else {
 				copyBasis = append(copyBasis, L+" "+strings.TrimSuffix(fp.Basis, "."))
@@ -703,14 +710,15 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 					q := p
 					q.FinalFrom = vsCursor{ID: "estimate", Next: 1}
 					q.LastOK = ahNonZero(q.LastOK, q.LastPass)
-					jp := ceFileDriveFinalPass(mhDriveSummary{}, q, true, mhDriveSync{}, false, plan.Every, q.UsedBytes, 0, q.Files, 0, now)
+					jp := ceFileDriveFinalPass(mhDriveSummary{}, q, true, mhDriveSync{}, false, plan.Every, q.UsedBytes, 0, q.Files, 0, at)
 					adds := walk - jp.TotalSec
 					if adds < 0 {
 						adds = 0
 					}
 					if p.NoJournal != "" {
 						// A refresh pass leaves no checkpoint either (rule 396).
-						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: vsNoJournalText(p) + " This takes about " + ceShortDur(walk) + "."})
+						action, label := vsJournalFix(p)
+						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: vsNoJournalText(p) + " This takes about " + ceShortDur(walk) + ".", Action: action, Label: label})
 					} else {
 						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: "Journal checkpoint missing on " + L + " the final copy would walk every file (about " + ceShortDur(walk) + "). Unless you choose another check, the cutover does that first, while the old server still works.", Action: "refreshpass", Label: "Run a refresh pass now"})
 					}
@@ -829,6 +837,37 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		return ahSeverityRank(out.Flags[i].Severity) < ahSeverityRank(out.Flags[j].Severity)
 	})
 	return out
+}
+
+// ahMeasured takes the step times of a job's last live cutover, also of one
+// that was rolled back: the same two servers took that long.
+func ahMeasured(out *ahInput, v *lcView, agent, job string) {
+	if v == nil || v.Job != job || v.Agent != agent {
+		return
+	}
+	if v.FinalVerify != "" {
+		out.Verify = v.FinalVerify
+	}
+	for _, s := range v.Steps {
+		if s.State != "done" || s.DurationSeconds <= 0 {
+			continue
+		}
+		sec := int64(s.DurationSeconds + 0.5)
+		switch s.ID {
+		case "shutdown":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseTurnOffSource] {
+				out.ShutdownSec = sec
+			}
+		case "prepare":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseFinalCopyDest] {
+				out.PrepareSec = sec
+			}
+		case "restart":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseRebootDest] {
+				out.RestartSec = sec
+			}
+		}
+	}
 }
 
 func ahNonZero(a, b time.Time) time.Time {
@@ -1014,7 +1053,8 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 		} else {
 			ji.State, ji.Detail, ji.Action, ji.Label = "missing", "The final copy would walk every file: "+why+".", "refreshpass", "Run a refresh pass now"
 			if p.NoJournal != "" && p.FinalFrom.ID == "" {
-				ji.Detail, ji.Action, ji.Label = vsNoJournalText(p), "", ""
+				ji.Detail = vsNoJournalText(p)
+				ji.Action, ji.Label = vsJournalFix(p)
 			}
 		}
 		v.Items = append(v.Items, ji)

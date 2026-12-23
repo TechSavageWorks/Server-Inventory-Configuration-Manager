@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -1309,4 +1310,37 @@ func mhHasNearbyLiveCut(f *mhFile, migID string, at time.Time) bool {
 		}
 	}
 	return false
+}
+
+// replRefusal passes an answer on and keeps why it refused.
+type replRefusal struct {
+	http.ResponseWriter
+	status int
+	body   []byte
+}
+
+func (r *replRefusal) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *replRefusal) Write(b []byte) (int, error) {
+	if r.status >= 400 && len(r.body) < 1<<20 {
+		r.body = append(r.body, b...)
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+// Why is the reason of a refusal, "" for an answer that was none.
+func (r *replRefusal) Why() string {
+	if r.status < 400 {
+		return ""
+	}
+	var said struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(r.body, &said) != nil || said.Error == "" {
+		return http.StatusText(r.status)
+	}
+	return strings.TrimPrefix(said.Error, "The cutover was not started: ")
 }
