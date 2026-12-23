@@ -17,6 +17,7 @@ import (
 
 // Only the explicitly requested last pass repairs security. Never propagate
 // permissions down a live tree: set one already-open, non-following handle.
+var vsGetObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("GetKernelObjectSecurity")
 var vsSetObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("SetKernelObjectSecurity")
 
 const vsSecurityMask = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION | windows.SACL_SECURITY_INFORMATION
@@ -113,12 +114,31 @@ type vsHandleFixer struct {
 }
 
 func vsReadHandleSD(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, vsSD, error) {
-	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, vsSecurityMask)
+	sd, err := vsStoredSecurity(h)
 	if err != nil {
 		return nil, vsSD{}, err
 	}
 	m, err := vsSDFromWindows(sd)
 	return sd, m, err
+}
+
+// vsStoredSecurity reads the descriptor as the volume stores it.
+// GetSecurityInfo returns another view of it: for a list without the
+// automatically-inherited bit it works out again which entries are
+// inherited, and differently once the auditing changes. A repair written
+// from that view never ended equal (rule 438).
+func vsStoredSecurity(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, error) {
+	size := uint32(1024)
+	for try := 0; ; try++ {
+		buffer := make([]uint64, (size+7)/8) // a descriptor must be aligned
+		ok, _, err := vsGetObjectSecurity.Call(uintptr(h), uintptr(vsSecurityMask), uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)*8), uintptr(unsafe.Pointer(&size)))
+		if ok != 0 {
+			return (*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&buffer[0])), nil
+		}
+		if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) || size > 1<<20 || try == 4 {
+			return nil, err
+		}
+	}
 }
 
 func (f *vsHandleFixer) ReadSource() (vsSD, error) {
@@ -138,7 +158,7 @@ func (f *vsHandleFixer) ReadCopy() (vsSD, error) {
 // write, as by SetFileSecurity); merge sets SE_*_AUTO_INHERIT_REQ for the
 // lists in parts, a plain write clears them so the entries are stored as
 // given.
-func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
+func (f *vsHandleFixer) Apply(want vsSD, parts vsSDParts, merge bool) error {
 	if f.raw == nil {
 		return errors.New("the old server's permissions were not read")
 	}
@@ -150,6 +170,15 @@ func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
 		if parts&vsPartSACL != 0 {
 			request |= windows.SE_SACL_AUTO_INHERIT_REQ
 		}
+	}
+	if merge && parts&vsPartSACL != 0 && vsNoAuditing(want) {
+		if err := f.applyNoAuditing(want); err != nil {
+			return err
+		}
+		if parts &^= vsPartSACL; parts == 0 {
+			return nil
+		}
+		request &^= windows.SE_SACL_AUTO_INHERIT_REQ
 	}
 	if err := f.raw.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
 		return err
@@ -174,6 +203,28 @@ func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
 	runtime.KeepAlive(f.raw)
 	if ok == 0 {
 		return fmt.Errorf("permissions could not be written: %w", err)
+	}
+	return nil
+}
+
+// applyNoAuditing removes the copy's auditing without blocking the parent
+// folder's. Windows does that only for an inheriting write of a descriptor
+// that holds no auditing list at all: with a list that is there but empty,
+// as an item has whose auditing was removed, the copy ends up blocked.
+func (f *vsHandleFixer) applyNoAuditing(want vsSD) error {
+	none, err := windows.NewSecurityDescriptor()
+	if err != nil {
+		return err
+	}
+	request := windows.SECURITY_DESCRIPTOR_CONTROL(windows.SE_SACL_AUTO_INHERIT_REQ)
+	if vsSDAutoParts(want)&vsPartDACL != 0 {
+		request |= windows.SE_DACL_AUTO_INHERIT_REQ
+	}
+	if err := none.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
+		return err
+	}
+	if err := windows.SetKernelObjectSecurity(f.dst, windows.SACL_SECURITY_INFORMATION, none); err != nil {
+		return fmt.Errorf("auditing could not be removed: %w", err)
 	}
 	return nil
 }

@@ -67,6 +67,7 @@ var lcStageLabels = map[string]string{
 	"roles":        "Check the server's roles",
 	"network":      "Check the network settings",
 	"catch-up":     "Send what is missing first",
+	"perms-first":  "Compare permissions first",
 	"verify-first": "Compare every file first",
 	"request":      "Ask the old server to stop",
 	"services":     "Stop services",
@@ -131,6 +132,7 @@ var lcStageWaits = map[string]string{
 	"restart":      "Asking Windows to restart into the moved server.",
 	"verify-first": "Comparing every file while the old server still runs.",
 	"catch-up":     "Sending what changed while the old server still runs.",
+	"perms-first":  "Comparing every owner and permission while the old server still runs. Nothing is stopped yet.",
 }
 
 // lcStageLabel is a sub-stage's label; an unknown name is shown as given.

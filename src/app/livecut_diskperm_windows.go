@@ -53,7 +53,7 @@ func (o *lcWindowsOps) lcDiskPermissions() {
 			if !usable {
 				set = rels
 				o.a.vsLog("Permissions on %s: only the top folder and the final copy's changes are checked: %s.", L, why)
-				o.warn(L + " only the top folder and the last changes had their permissions checked: " + why)
+				o.warn(lcPermsUnsure(p, why))
 			}
 			checked, fixed, left := 0, 0, 0
 			for _, rel := range append([]string{""}, set...) {

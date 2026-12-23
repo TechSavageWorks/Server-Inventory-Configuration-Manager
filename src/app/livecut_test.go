@@ -329,7 +329,11 @@ func TestLiveCutoverFinalCopyCountsOnlyAfterServicesStopped(t *testing.T) {
 	if lcDrivesFinalAfter(plan, stopped) {
 		t.Fatal("a final copy made before the services stopped counted")
 	}
-	plan.Pairs[0].FinalAt = stopped.Add(time.Minute)
+	plan.Pairs[0].FinalBegan, plan.Pairs[0].FinalAt = stopped.Add(-time.Second), stopped.Add(time.Minute)
+	if lcDrivesFinalAfter(plan, stopped) {
+		t.Fatal("a final copy that started before the services stopped counted")
+	}
+	plan.Pairs[0].FinalBegan = stopped.Add(time.Second)
 	if !lcDrivesFinalAfter(plan, stopped) {
 		t.Fatal("a final copy made after the services stopped did not count")
 	}
