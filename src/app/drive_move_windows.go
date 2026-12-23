@@ -52,6 +52,7 @@ var (
 	mvRegCreateKey  = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegCreateKeyExW")
 	mvSetFirmware   = mvKernel.NewProc("SetFirmwareEnvironmentVariableW")
 	errMoveNotBuilt = errors.New("The copy is not finished")
+	mvProgram       = os.Executable // the lab tests put the real program here
 )
 
 type mvWindows struct {
@@ -824,7 +825,7 @@ func mvAdjustWindows(root string, plan mvPlan, record mvMoved) error {
 	if err := os.Remove(filepath.Join(root, `Windows\System32\Recovery\ReAgent.xml`)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	self, err := os.Executable()
+	self, err := mvProgram()
 	if err != nil {
 		return err
 	}

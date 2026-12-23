@@ -143,6 +143,9 @@ func TestMoveWholeWindows(t *testing.T) {
 	if !strings.Contains(mvLabModel(t), "Virtual Machine") {
 		t.Fatal("this is not a virtual machine")
 	}
+	if program := os.Getenv("DRIVE_TOOLKIT_EXE"); program != "" {
+		mvProgram = func() (string, error) { return program, nil }
+	}
 	f, err := m.Read()
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +172,41 @@ func TestMoveWholeWindows(t *testing.T) {
 		if err := m.Switch(true); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// TestMoveFirstStart does in the moved Windows what the buttons of the
+// first-start page do: settle, here, offline, read or use.
+func TestMoveFirstStart(t *testing.T) {
+	do := os.Getenv("DRIVE_TOOLKIT_FIRST")
+	if do == "" {
+		t.Skip("DRIVE_TOOLKIT_FIRST is not set")
+	}
+	m := mvLabApp(t)
+	moved := m.Moved()
+	if moved == nil {
+		t.Fatal("this Windows does not know that it was moved")
+	}
+	t.Logf("%+v", *moved)
+	var notes []string
+	var err error
+	switch do {
+	case "settle":
+		notes, err = m.Settle()
+	case "here":
+		err = m.StartHere()
+	default:
+		err = m.UseOld(do)
+	}
+	if err != nil || len(notes) > 0 {
+		t.Fatal(notes, err)
+	}
+	f, err := m.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Disks {
+		t.Logf("%d %s offline=%t readonly=%t boot=%t %q", d.Number, vmFormatBytes(d.Bytes), d.Offline, d.ReadOnly, d.Boot, d.Block)
 	}
 }
 
