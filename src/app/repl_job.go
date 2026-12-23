@@ -903,6 +903,9 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
 		moved, movedAt := replMovedServerJobs(dir)
+		if len(moved) > 0 {
+			vsSweepMovedAt.Store(movedAt)
+		}
 		a.moved = moved
 		for _, item := range saved.Jobs {
 			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
