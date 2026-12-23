@@ -1,11 +1,13 @@
 name: Drive Toolkit
-# A small separate program (rule 440). It has no release of its own: a change
-# to release/DRIVE_TOOLKIT makes a signed build, kept as a run artifact.
+# A small separate program (rule 440) with releases of its own beside the main
+# application's: tag drive-toolkit-v<version>, never GitHub's latest release. A
+# change to release/DRIVE_TOOLKIT makes a signed build and tests an update to
+# it; on release/next or main that build is also published, once.
 on:
   pull_request:
-    paths: ['src/app/drive_*', 'src/app/Move-WindowsDrive.ps1', 'src/app/Expand-WindowsDrive.ps1', 'src/app/nativeui/**', 'scripts/build_drive_toolkit.py', 'scripts/Test-DriveToolkit.ps1', '.github/workflows/drive-toolkit.yml']
+    paths: ['src/app/drive_*', 'src/app/Move-WindowsDrive.ps1', 'src/app/Expand-WindowsDrive.ps1', 'src/app/nativeui/**', 'src/app/update*', 'src/app/binary_validation.go', 'scripts/build_drive_toolkit.py', 'scripts/Test-DriveToolkit*.ps1', '.github/workflows/drive-toolkit.yml']
   push:
-    branches: [main, 'claude/**']
+    branches: [main, release/next, 'claude/**']
     paths: [release/DRIVE_TOOLKIT]
 permissions:
   contents: read
@@ -92,10 +94,80 @@ jobs:
           Add-Signature @((Resolve-Path .\src\app\Move-WindowsDrive.ps1).Path,(Resolve-Path .\src\app\Expand-WindowsDrive.ps1).Path)
           python .\scripts\build_drive_toolkit.py --tests
           if($LASTEXITCODE -ne 0){throw 'The build failed'}
-          Add-Signature @((Resolve-Path .\build\Drive-Toolkit.exe).Path)
-          Get-FileHash .\build\Drive-Toolkit.exe | Format-List
+          # An older version of the same program, to test the update from it.
+          python .\scripts\build_drive_toolkit.py --version 0.0.1 --output .\build\Old-Drive-Toolkit.exe
+          if($LASTEXITCODE -ne 0){throw 'The older build failed'}
+          Add-Signature @((Resolve-Path .\build\Drive-Toolkit.exe).Path,(Resolve-Path .\build\Old-Drive-Toolkit.exe).Path)
+          python .\scripts\build_drive_toolkit.py --release .\build\Drive-Toolkit.exe
+          if($LASTEXITCODE -ne 0){throw 'The release files failed'}
       - uses: actions/upload-artifact@v4
         with:
           name: drive-toolkit-signed
-          path: build/Drive-Toolkit.exe
+          path: dist/drive-toolkit
           retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-toolkit-update-test
+          path: build/Old-Drive-Toolkit.exe
+          retention-days: 30
+      - name: Update from one signed version to the other
+        shell: powershell
+        run: .\scripts\Test-DriveToolkitUpdate.ps1 -Old .\build\Old-Drive-Toolkit.exe -OldVersion 0.0.1 -New .\build\Drive-Toolkit.exe -NewVersion (Get-Content .\release\DRIVE_TOOLKIT).Trim()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drive-toolkit-update-shots
+          path: build/update-shots
+          retention-days: 7
+  publish:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/next')
+    needs: signed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: drive-toolkit-signed
+          path: dist
+      - name: Publish beside the main application's latest release
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < release/DRIVE_TOOLKIT); tag=drive-toolkit-v$version
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag is already published; a release is never replaced."; exit 0
+          fi
+          before=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          (cd dist && sha256sum -c Drive-Toolkit.exe.sha256.txt)
+          gh release create "$tag" dist/* --draft --latest=false --target "$GITHUB_SHA" --title "Drive Toolkit $version" --notes-file "docs/drive-toolkit/$version.md"
+          gh release edit "$tag" --draft=false --latest=false
+          after=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          case "$after" in v[0-9]*) ;; *) echo "::error::The latest release is now $after (it was $before)"; exit 1;; esac
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/$tag/update-manifest.json" | cmp - dist/update-manifest.json
+          curl -fsSL -o published.exe "https://github.com/$GH_REPO/releases/download/$tag/Drive-Toolkit.exe"
+          cmp published.exe dist/Drive-Toolkit.exe
+          echo "Published $tag; the latest release is still $after."
+  live-update:
+    # An older signed copy finds, downloads and installs the published release.
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: drive-toolkit-update-test
+          path: build
+      - shell: powershell
+        run: .\scripts\Test-DriveToolkitUpdate.ps1 -Old .\build\Old-Drive-Toolkit.exe -OldVersion 0.0.1 -NewVersion (Get-Content .\release\DRIVE_TOOLKIT).Trim()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drive-toolkit-live-update-shots
+          path: build/update-shots
+          retention-days: 7

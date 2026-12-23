@@ -133,3 +133,40 @@ func TestMoveWindowThemeSettingsAndUpdate(t *testing.T) {
 		t.Fatal("Pause and close did not close")
 	}
 }
+
+// Test-DriveToolkitUpdate.ps1 clicks these places in the real window.
+func TestMoveUpdateButtonsStayWhereTheUpdateTestClicks(t *testing.T) {
+	m := mvUI(t, &mvFakeEngine{facts: mvTestFacts()})
+	h := &mvShell{Prefs: mvLoadPrefs(t.TempDir()), Upd: screens.NewUpdater(nil), WindowsDark: func() bool { return false }, Show: func(bool) {}}
+	m.s.attach(h)
+	m.until("the drives", func() bool { return m.s.facts != nil })
+	state := screens.UpdateState{Status: "available", Available: true, CanDownload: true, InstalledVersion: "0.0.1", LatestVersion: "0.4.0", Size: 22 << 20, Notes: []string{"One."}}
+	m.u.Resize(ui.Size{W: 964, H: 681})
+	at := func(name string, x, y float64) {
+		t.Helper()
+		m.u.Layout()
+		found := false
+		look := func(w ui.Widget) {
+			if b, ok := w.(*ui.Button); ok && strings.HasPrefix(b.Text, name) {
+				r := b.Base().Bounds
+				t.Log(b.Text, r)
+				found = found || r.Contains(ui.Point{X: x, Y: y})
+			}
+		}
+		mvWalk(m.s, look)
+		for _, o := range m.u.Overlays() {
+			mvWalk(o.Widget, look)
+		}
+		if !found {
+			t.Errorf("%q is not at %v, %v", name, x, y)
+		}
+	}
+	h.Upd.Set(&state, false, false)
+	at("Download update", 740, 90)
+	state.Status, state.CanDownload, state.CanInstall, state.Downloaded = "ready", false, true, true
+	h.Upd.Set(&state, false, false)
+	at("Review and restart", 740, 90)
+	m.button("Review and restart").OnClick()
+	at("Install and restart", 660, 468)
+	nativeuitest.Render(t, m.u, ui.Size{W: 964, H: 681}, "toolkit-ready")
+}

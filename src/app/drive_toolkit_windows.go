@@ -192,6 +192,9 @@ func runDriveToolkit() error {
 	if err := ui.LoadIcons(mvPage); err != nil {
 		return err
 	}
+	// An update is refused without this identity in the program, and the
+	// linker leaves out what nothing uses.
+	a.logUpdate("Drive Toolkit %s opened (%s)", appVersion, binaryIdentityMarker)
 	ui.Motion.Setting = "off"
 	look := func(dark bool) ui.Theme {
 		if dark {
