@@ -144,7 +144,7 @@ try {
     $disk = Mount-VHD -Path $old -PassThru | Get-Disk
     Initialize-Disk -Number $disk.Number -PartitionStyle GPT
     Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | Remove-Partition -Confirm:$false
-    $start = New-Partition -DiskNumber $disk.Number -Size 100MB -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+    $start = New-Partition -DiskNumber $disk.Number -Size 100MB # gets its real type when it is filled
     $null = New-Partition -DiskNumber $disk.Number -Size 16MB -GptType '{e3c9e316-0b5c-4db8-817d-f92df00215ae}'
     $os = New-Partition -DiskNumber $disk.Number -Size 34GB
     $tools = New-Partition -DiskNumber $disk.Number -Size 1GB -GptType '{de94bba4-06d1-4d40-a16a-bfd50179d6ac}'
@@ -155,7 +155,9 @@ try {
     $s, $w, $r = $start, $os, $tools | ForEach-Object { [string](Get-Partition -DiskNumber $disk.Number -PartitionNumber $_.PartitionNumber).DriveLetter }
     $wim = Get-ChildItem "${media}:\sources\install.*" | Select-Object -First 1
     $null = Expand-WindowsImage -ImagePath $wim.FullName -Index 1 -ApplyPath "${w}:\"
-    & "${w}:\Windows\System32\bcdboot.exe" "${w}:\Windows" /s "${s}:" /f UEFI
+    $said = & "$env:SystemRoot\System32\bcdboot.exe" "${w}:\Windows" /s "${s}:" /f UEFI 2>&1
+    Say "bcdboot from ${w}: to ${s}: ended with $LASTEXITCODE. $said"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path "${s}:\EFI\Microsoft\Boot\BCD") -or -not (Test-Path "${s}:\EFI\Boot\bootx64.efi")) { throw 'The old disk got no start files' }
     New-Item -ItemType Directory "${r}:\Recovery\WindowsRE", "${w}:\Windows\Panther", "${w}:\Lab" -Force | Out-Null
     Copy-Item "${w}:\Windows\System32\Recovery\Winre.wim" "${r}:\Recovery\WindowsRE\Winre.wim" -Force
     & "${w}:\Windows\System32\reagentc.exe" /setreimage /path "${r}:\Recovery\WindowsRE" /target "${w}:\Windows"
@@ -177,6 +179,8 @@ try {
 <AutoLogon><Enabled>true</Enabled><Username>$user</Username><LogonCount>50</LogonCount><Password><Value>$pass</Value><PlainText>true</PlainText></Password></AutoLogon>
 </component></settings></unattend>
 "@
+    Set-Partition -DiskNumber $disk.Number -PartitionNumber $start.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+    Get-Partition -DiskNumber $disk.Number | Format-Table PartitionNumber, DriveLetter, GptType, Offset, Size | Out-String | Write-Output
     Dismount-VHD -Path $old
     $null = Dismount-DiskImage -ImagePath $image
 
