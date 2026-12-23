@@ -689,11 +689,12 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 			journal := vsFinalJournalLikely(p) && mode != vsVerifyDowntime
 			c, v := fp.TotalSec, int64(0)
 			if journal {
-				c = fp.CopySec + ceJournalOverheadSec
-				v = fp.ScanSec - ceJournalOverheadSec
-				if v < 0 {
-					v = 0
+				// Measured, a drive may need less than the usual time.
+				fixed := int64(ceJournalOverheadSec)
+				if fp.ScanSec < fixed {
+					fixed = fp.ScanSec
 				}
+				c, v = fp.CopySec+fixed, fp.ScanSec-fixed
 				copyBasis = append(copyBasis, fmt.Sprintf("%s about %s changed, from the change journal", L, vmFormatBytes(fp.ChangedBytes)))
 			} else {
 				copyBasis = append(copyBasis, L+" "+strings.TrimSuffix(fp.Basis, "."))
@@ -830,6 +831,37 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		return ahSeverityRank(out.Flags[i].Severity) < ahSeverityRank(out.Flags[j].Severity)
 	})
 	return out
+}
+
+// ahMeasured takes the step times of a job's last live cutover, also of one
+// that was rolled back: the same two servers took that long.
+func ahMeasured(out *ahInput, v *lcView, agent, job string) {
+	if v == nil || v.Job != job || v.Agent != agent {
+		return
+	}
+	if v.FinalVerify != "" {
+		out.Verify = v.FinalVerify
+	}
+	for _, s := range v.Steps {
+		if s.State != "done" || s.DurationSeconds <= 0 {
+			continue
+		}
+		sec := int64(s.DurationSeconds + 0.5)
+		switch s.ID {
+		case "shutdown":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseTurnOffSource] {
+				out.ShutdownSec = sec
+			}
+		case "prepare":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseFinalCopyDest] {
+				out.PrepareSec = sec
+			}
+		case "restart":
+			if sec <= ceMeasuredPhaseLimit[mhPhaseRebootDest] {
+				out.RestartSec = sec
+			}
+		}
+	}
 }
 
 func ahNonZero(a, b time.Time) time.Time {

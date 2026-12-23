@@ -53,6 +53,8 @@ type lcWindowsOps struct {
 	plan   *vsPlan
 	// Keep the original addresses through a DNS change.
 	originalSource func() string
+	// offMore are the checks that still run while Prepare works (rule 403).
+	offMore *lcOffMore
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
 	sourceCutover time.Time
@@ -939,7 +941,7 @@ const wsaeConnRefused = syscall.Errno(10061)
 // answers, or nil when none of its addresses is known. The addresses are
 // read once, before the shutdown, so a DNS change later cannot hide it.
 func (o *lcWindowsOps) sourceProbe() func() string {
-	hosts := map[string]bool{}
+	var hosts []string
 	agentPort := strconv.Itoa(replAgentPort)
 	if c := o.a.replConsole(); c != nil {
 		if rec, ok := c.Record(o.agent); ok && rec.Address != "" {
@@ -949,47 +951,21 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 			} else if port != "" {
 				agentPort = port
 			}
-			hosts[strings.Trim(host, "[]")] = true
+			hosts = append(hosts, strings.Trim(host, "[]"))
 		}
 	}
-	named := ""
 	if o.plan != nil && o.plan.Source != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		addrs, err := net.DefaultResolver.LookupHost(ctx, o.plan.Source)
-		cancel()
-		if err == nil {
-			for _, a := range addrs {
-				hosts[a] = true
-			}
-			named = o.plan.Source
-		}
+		hosts = append(hosts, o.plan.Source)
 	}
-	var ips []string
-	for h := range hosts {
-		if ip := net.ParseIP(h); ip != nil {
-			if !ip.IsLoopback() {
-				ips = append(ips, h)
-			}
-			continue
-		}
-		if named != "" && strings.EqualFold(h, named) {
-			continue // looked up just above
-		}
+	ips := lcAddresses(hosts, func(host string) []string {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		addrs, err := net.DefaultResolver.LookupHost(ctx, h)
-		cancel()
-		if err == nil {
-			for _, a := range addrs {
-				if ip := net.ParseIP(a); ip != nil && !ip.IsLoopback() {
-					ips = append(ips, a)
-				}
-			}
-		}
-	}
+		defer cancel()
+		addrs, _ := net.DefaultResolver.LookupHost(ctx, host)
+		return addrs
+	})
 	if len(ips) == 0 {
 		return nil
 	}
-	sort.Strings(ips)
 	// The old server still answers: keep its adapters' hardware addresses
 	// so a rollback can wake it from this console (rule 259).
 	// A server that is off takes seconds for each address, so never wait.
@@ -1073,6 +1049,16 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		if o.originalSource == nil {
 			return errors.New("could not verify the original server address. Make sure the old server is off and does not answer on the network, then continue")
 		}
+		// Prepare changes nothing on the network, so after one quiet check
+		// the others run beside it. The restart waits for them. Without a
+		// restart step a person restarts, and all of them come first.
+		if step == "prepare" && o.plan.Restart {
+			o.stageName("guard", "Checking that nothing of the old server answers.")
+			if o.originalSource() == "" {
+				o.offMore = lcOffRest(o.originalSource, lcOffEvery, time.Sleep)
+				return nil
+			}
+		}
 		// Manual shutdown or a retry after preparation failed. Only observe
 		// the source. Never send a second shutdown from this step.
 		if o.progress != nil {
@@ -1082,7 +1068,12 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		return err
 	}
 	o.stageName("guard", "Checking once more that nothing of the old server answers before this server takes its place.")
-	if what := o.originalSource(); what != "" {
+	what := o.offMore.Wait()
+	o.offMore = nil
+	if what == "" {
+		what = o.originalSource()
+	}
+	if what != "" {
 		return fmt.Errorf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", what)
 	}
 	return nil
@@ -1259,6 +1250,11 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		wait := 15 * time.Second
 		if lcShutdownSeen(a.livecut.View(), agent, job) {
 			wait = lcOffAsk
+			if offStayed {
+				// The console asked it a moment ago, and its ports are
+				// checked again before anything takes its place.
+				wait = 2 * time.Second
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), wait)
 		view, err := (&lcWindowsOps{client: client, job: job}).status(ctx)

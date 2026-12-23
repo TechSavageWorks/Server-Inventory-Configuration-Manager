@@ -581,3 +581,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [400](rules/391-400.md#rule-400) | The copy is read back before the services stop, then only what was written since |
 | [401](rules/401-410.md#rule-401) | After a rollback the target's own change journal names files that were still open |
 | [402](rules/401-410.md#rule-402) | A press turns on the change journal of a drive on the old server |
+| [403](rules/401-410.md#rule-403) | Continue asks the old server only what it must, and Prepare starts after the first quiet check |
+| [404](rules/401-410.md#rule-404) | The expected downtime comes from what this job really took |

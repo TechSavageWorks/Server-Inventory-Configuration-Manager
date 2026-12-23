@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -517,4 +518,70 @@ func (r *lcRunner) OffAskedAt() time.Time {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.offAskedAt
+}
+
+// lcOffMore are the checks that are left once the first one found nothing of
+// the old server (rule 403). They run while Prepare works, which changes
+// nothing on the network, and must all have passed before the restart.
+type lcOffMore struct {
+	done  chan struct{}
+	found string
+}
+
+// lcOffRest starts the other checks of lcOffChecks, every apart. They end at
+// the first answer.
+func lcOffRest(probe func() string, every time.Duration, sleep func(time.Duration)) *lcOffMore {
+	m := &lcOffMore{done: make(chan struct{})}
+	go func() {
+		defer close(m.done)
+		for i := 1; i < lcOffChecks && m.found == ""; i++ {
+			sleep(every)
+			m.found = probe()
+		}
+	}()
+	return m
+}
+
+// Wait waits for them and returns what answered, "" for nothing.
+func (m *lcOffMore) Wait() string {
+	if m == nil {
+		return ""
+	}
+	<-m.done
+	return m.found
+}
+
+// lcAddresses are the addresses behind names and addresses, sorted, each once,
+// without loopback. The names are looked up at the same time:
+// one that nobody knows can take ten seconds.
+func lcAddresses(hosts []string, lookup func(string) []string) []string {
+	found := make([][]string, len(hosts))
+	var wg sync.WaitGroup
+	for i, host := range hosts {
+		if net.ParseIP(host) != nil {
+			found[i] = []string{host}
+			continue
+		}
+		if i > 0 && strings.EqualFold(host, hosts[0]) {
+			continue
+		}
+		wg.Add(1)
+		go func(i int, host string) {
+			defer wg.Done()
+			found[i] = lookup(host)
+		}(i, host)
+	}
+	wg.Wait()
+	seen := map[string]bool{}
+	var out []string
+	for _, addrs := range found {
+		for _, a := range addrs {
+			if ip := net.ParseIP(a); ip != nil && !ip.IsLoopback() && !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }

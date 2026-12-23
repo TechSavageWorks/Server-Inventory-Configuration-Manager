@@ -457,3 +457,38 @@ func TestAheadStoreAndTimelineReuse(t *testing.T) {
 		t.Fatalf("reuse lines: %+v", st.Reused)
 	}
 }
+
+// Lab, 2026-12-23: 21 minutes were expected where 4.5 were measured twice. The
+// job's last cutover ran on its paired target, and nobody asked that target.
+func TestTheEstimateUsesWhatTheLastCutoverTook(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	ended := &lcView{Agent: "agent1", Job: "job1", RolledBack: now.Add(-time.Hour), Steps: []lcStep{
+		{ID: "shutdown", State: "done", DurationSeconds: 24.6}, {ID: "prepare", State: "done", DurationSeconds: 41}, {ID: "restart", State: "running", DurationSeconds: 70}}}
+	in := &ahInput{}
+	ahMeasured(in, ended, "agent1", "other")
+	ahMeasured(in, nil, "agent1", "job1")
+	if in.ShutdownSec != 0 {
+		t.Fatal("another job's times")
+	}
+	ahMeasured(in, ended, "agent1", "job1")
+	if in.ShutdownSec != 25 || in.PrepareSec != 41 || in.RestartSec != 0 {
+		t.Fatalf("%+v", in)
+	}
+
+	// A quiet drive: 20 MB in 4 seconds is no slower than 5 MB a second, and
+	// its own last copy replaces the usual overhead.
+	pass := int64(20 << 20)
+	p := vsPair{Letter: "D", Dest: `D:\`, FileSystem: "NTFS", State: "done", LastOK: now.Add(-time.Hour), LastPass: now.Add(-time.Hour),
+		LastDurationSeconds: 4, PassBytes: &pass, UsedBytes: 8 << 30, FinalFrom: vsCursor{ID: "0a0b0c0d-0000000000000042", Next: 99}}
+	est := func() ceFilePass {
+		return ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, 15, p.UsedBytes, 0, 1473, 0, now)
+	}
+	fp := est()
+	if fp.RateBps != float64(5<<20) || fp.CopySec > 20 {
+		t.Fatalf("%+v", fp)
+	}
+	p.FinalRun = &vsFinalRun{Method: "journal", FinishedAt: now, Seconds: 18, BytesDone: 1 << 20}
+	if got := est(); got.ScanSec != 18 || got.TotalSec >= fp.TotalSec {
+		t.Fatalf("%+v", got)
+	}
+}
