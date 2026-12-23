@@ -535,6 +535,15 @@ func (o *replOpenedDisks) startsOver() bool {
 	return false
 }
 
+// replDiskErrorText is what a disk's row says when its copy ends with an error.
+// A round that was stopped is no fault of the disk; the job says why it stopped.
+func replDiskErrorText(ctx context.Context, err error) string {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return ""
+	}
+	return err.Error()
+}
+
 func replStoppedText(startsOver bool) string {
 	if startsOver {
 		return "The round was stopped. The next one compares the disk from the start, because change tracking is off or cannot be used. Only what differs is sent."
@@ -935,6 +944,12 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.status.CutoverAttempt, job.status.Phase = 0, ""
 				job.status.NextRun, job.status.LastError = time.Time{}, ""
 				job.recovery = nil
+			}
+			// Versions up to 3.6.53 left a stopped round's own error on its disk.
+			for i := range job.status.Disks {
+				if d := &job.status.Disks[i]; strings.HasSuffix(d.Error, context.Canceled.Error()) {
+					d.Error = ""
+				}
 			}
 			// A held cutover (rule 299) does not survive an agent restart:
 			// it rolls back below like any interrupted cutover.
@@ -2711,7 +2726,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
-					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, openErr.Error()
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, replDiskErrorText(roundCtx, openErr)
 					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
 						d.DurationSeconds = dd
 					}
@@ -2725,7 +2740,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
-					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, err.Error()
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, replDiskErrorText(roundCtx, err)
 					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
 						d.DurationSeconds = dd
 					}
@@ -2813,7 +2828,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				d.DurationSeconds = diskDur
 				d.Error = ""
 				if err != nil {
-					d.Error = err.Error()
+					d.Error = replDiskErrorText(roundCtx, err)
 				} else {
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
 					if job.liveNames == nil {
