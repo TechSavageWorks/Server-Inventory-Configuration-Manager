@@ -83,6 +83,17 @@ func vsVerifyMode(s string) string {
 	return vsVerifyAfter
 }
 
+// vsCompareFirstWhy says why vsCompareFirst asked for it, for the log.
+func vsCompareFirstWhy(p vsPair, mark vsCursor, links bool) string {
+	if ok, why := vsFinalEligible(p, mark.Scope, links, vsVerifyAfter); !ok {
+		if p.FinalFrom.ID == "" && !p.Recompare {
+			return why + " (last pass: " + vsNoCheckpointWhy(p) + ")"
+		}
+		return why
+	}
+	return "the old drive's change journal is not the one of the last complete pass"
+}
+
 // vsVerifyFor is a cutover's verification: the person's choice, or, when none
 // was made, the default. A drive the moved server used is then compared while
 // the old server still runs, never during the downtime (rule 389).

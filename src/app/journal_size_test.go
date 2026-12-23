@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAJournalGrowsWithinItsLimits(t *testing.T) {
@@ -39,5 +40,22 @@ func TestAPressAsksForTheSizeTheJobSaw(t *testing.T) {
 	plan := &vsPlan{Pairs: []vsPair{{Letter: "D", JournalShort: 64 << 20}, {Letter: "E"}}}
 	if c, d, e := journalShortWant(status, plan, "C"), journalShortWant(status, plan, "D"), journalShortWant(status, nil, "E"); c != 128<<20 || d != 256<<20 || e != 0 {
 		t.Fatal(c, d, e)
+	}
+}
+
+// The log says why a cutover compares a drive whole first.
+func TestTheLogSaysWhyADriveIsComparedFirst(t *testing.T) {
+	mark := vsCursor{ID: "00000001-0000000000000002", Next: 9, Scope: "s"}
+	p := vsPair{Letter: "D", Dest: `D:\`, FileSystem: "NTFS", State: "done", LastOK: time.Now(), Failed: 2}
+	if why := vsCompareFirstWhy(p, mark, true); !vsCompareFirst(p, mark, true) || !strings.Contains(why, "2 files could not be copied") {
+		t.Fatal(why)
+	}
+	p.FinalFrom = vsCursor{ID: "00000001-0000000000000001", Next: 5, Scope: "s"}
+	if why := vsCompareFirstWhy(p, mark, true); !vsCompareFirst(p, mark, true) || !strings.Contains(why, "not the one of the last") {
+		t.Fatal(why)
+	}
+	p.FinalFrom = mark
+	if vsCompareFirst(p, mark, true) {
+		t.Fatal("nothing to compare first")
 	}
 }

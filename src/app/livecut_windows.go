@@ -466,6 +466,7 @@ func (o *lcWindowsOps) compareNeeded() []string {
 		cancel()
 		if vsCompareFirst(p, mark, links) {
 			need = append(need, p.Letter)
+			o.a.vsLog("Live cutover: %s: is compared whole before anything stops: %s.", strings.ToUpper(p.Letter), vsCompareFirstWhy(p, mark, links))
 		}
 	}
 	if len(need) > 0 {
