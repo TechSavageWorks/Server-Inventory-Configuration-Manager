@@ -1,3 +1,9 @@
+## Warning before a long last copy · 3.6.56 prepared (2026-12-23, not published yet)
+
+- Carries #1324: the Cut over window says beforehand when the last copy of a disk copied as blocks has to read everything in use because the change journal does not go back to the old server's last start, with the drive, the reason, the last round's time and a button that makes the journal larger. It never blocks the cutover. Version 3.6.56 in `main.go` and the collector.
+- Only the app needs the update; the agents and the Target Service from 3.6.55 stay as they are.
+- The long last copy itself is still a known issue.
+
 ## Short change journal said, read after the restart fixed · 3.6.55 prepared (2026-12-23, not published yet)
 
 - Carries #1318 (rules 425 to 432): a change journal too short is shown with one button that makes it larger; page files read as free space in disk copies; a stop during a write no longer forces a whole comparison; one open copy of the app per data folder; the read after the restart always runs when the window showed it and fails only for a copied file that can't be read; a named SQL instance that can't be looked up is a warning while its service runs; "Check the copy" loads ahead and took 2.0 s instead of 36.2 s in the lab. Version 3.6.55 in `main.go` and the collector.
