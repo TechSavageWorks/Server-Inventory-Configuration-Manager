@@ -173,6 +173,13 @@ func ceEstimateMigration(m mhMigration, ctx ceContext, opts ceOptions, now time.
 		warnings = append(warnings, p1Warn)
 	}
 
+	if ctx.AgentJob != nil {
+		_, took, _ := ahRoundTimes(ctx.AgentJob.Status)
+		for _, d := range replWholeDrives(ctx.AgentJob.Status, took) {
+			warnings = append(warnings, d.Text)
+		}
+	}
+
 	// Phase 2: Turn off source.
 	p2 := ceEstimatePhase2(m, ctx, opts, topology, lastCut, minFactor, maxFactor)
 

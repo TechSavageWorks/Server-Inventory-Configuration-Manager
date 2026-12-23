@@ -614,6 +614,7 @@ type ahDowntimeInput struct {
 	// say (rule 415); Apps is nil without services to wait for.
 	StopSec, LastRoundSec int64
 	LastRoundWhole        bool
+	WholeDrives           []replWholeDrive
 	Apps                  *ceSubstep
 	Rehearsal             *lcPrepRehearsal
 	// SwapReuse: the swap check will be reused (no CheckFiles in the
@@ -682,6 +683,16 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 			s.Basis += " It reads a whole disk, because change tracking cannot be used now."
 		}
 		add(s)
+	}
+	for i, d := range in.WholeDrives {
+		f := ahFlag{ID: "whole-" + d.Drive, Severity: "long", Text: d.Text}
+		if i == 0 {
+			f.AddsSec = in.LastRoundSec // one round reads them all
+		}
+		if d.Want > 0 {
+			f.Action, f.Label = "journalgrow", "Make the change journal of "+d.Drive+": larger"
+		}
+		flag(f)
 	}
 
 	// 2. The final copy (drives run side by side: the longest counts) and
@@ -1137,7 +1148,7 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 
 	stopSec, roundSec, whole := ahRoundTimes(in.View.Status)
 	v.Downtime = ahDowntimeOf(ahDowntimeInput{
-		StopSec: stopSec, LastRoundSec: roundSec, LastRoundWhole: whole, Apps: a.Apps,
+		StopSec: stopSec, LastRoundSec: roundSec, LastRoundWhole: whole, WholeDrives: replWholeDrives(in.View.Status, roundSec), Apps: a.Apps,
 		Plan: plan, Verify: a.Verify, Now: now, DC: dc,
 		ShutdownSec: a.ShutdownSec, PrepareSec: a.PrepareSec, RestartSec: a.RestartSec,
 		Rehearsal: a.Rehearsal, SwapReuse: swapReuse.Reused, SwapWhy: swapReuse.Why,

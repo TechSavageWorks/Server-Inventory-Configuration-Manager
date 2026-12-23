@@ -28647,6 +28647,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpShortJournals(st){return !st||st.state==='cut-over'||st.state==='cutting-over'?[]:vmArr(st.shortJournals);}
   function rpGrownOf(agent,id,s){var g=rpGrown[agent+'|'+id+'|'+s.drive];return g&&(!g.size||g.size===s.size)?g:null;}
   function rpJournalSig(agent,id,list){return list.map(function(s){var g=rpGrownOf(agent,id,s);return g?g.state:'';}).join();}
+  // rpGrowButton: such a button outside those rows says the same after a press.
+  function rpGrowButton(b,drive){
+    var j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null,s=rpShortJournals(j&&j.status).filter(function(x){return x.drive===drive;})[0];
+    if(!s){return;}b.setAttribute('data-rdy-size',String(s.size||0));
+    var g=rpGrownOf(rpDetail.agent,rpDetail.id,s);if(!g){return;}
+    b.disabled=true;b.textContent=g.state==='done'?'Made larger':'Making it larger\u2026';
+    offWhy(b,g.state==='done'?'The change journal of '+drive+': is larger now. Restart the old server once, then let a round finish.':'Windows on the old server is making it larger now.');
+  }
   // rpJournalRows: one line for each drive, with its button, in the job's
   // details and in the panel under Jobs.
   function rpJournalRows(box,agent,id,list){
@@ -30000,7 +30008,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         li.appendChild(el('span','nw-check-text',f.text));
         if(f.action==='bmc'){var row=el('span','ah-bmc'),inp=document.createElement('input');inp.type='text';inp.spellcheck=false;inp.autocomplete='off';inp.placeholder='iDRAC or iLO address, such as 192.0.2.10';inp.setAttribute('aria-label','Controller address of the old server');inp.setAttribute('data-ah-bmc-address','');
           var b=el('button','secondary-button',f.label||'Record its controller');b.type='button';b.setAttribute('data-ah-bmc','');row.appendChild(inp);row.appendChild(b);li.appendChild(row);}
-        else if(f.action&&RDY_ACTIONS[f.action]){var fx=el('button','secondary-button',f.label||RDY_ACTIONS[f.action]);fx.type='button';fx.setAttribute('data-rdy-act',f.action);fx.setAttribute('data-rdy-drive',String(f.id).replace(/^journal-/,''));li.appendChild(fx);}
+        else if(f.action&&RDY_ACTIONS[f.action]){var fx=el('button','secondary-button',f.label||RDY_ACTIONS[f.action]);fx.type='button';fx.setAttribute('data-rdy-act',f.action);var fd=String(f.id).replace(/^(journal|whole)-/,'');fx.setAttribute('data-rdy-drive',fd);if(f.action==='journalgrow'){rpGrowButton(fx,fd);}li.appendChild(fx);}
         fl.appendChild(li);});
       box.appendChild(fl);
     }else{box.appendChild(el('p','vm-note','Nothing found that would make the downtime long.'));}
