@@ -1,6 +1,7 @@
 ## Short change journal said, read after the restart fixed · 3.6.55 prepared (2026-12-23, not published yet)
 
 - Carries #1318 (rules 425 to 432): a change journal too short is shown with one button that makes it larger; page files read as free space in disk copies; a stop during a write no longer forces a whole comparison; one open copy of the app per data folder; the read after the restart always runs when the window showed it and fails only for a copied file that can't be read; a named SQL instance that can't be looked up is a warning while its service runs; "Check the copy" loads ahead and took 2.0 s instead of 36.2 s in the lab. Version 3.6.55 in `main.go` and the collector.
+- Known issue: on a disk copied as blocks of a server that has run for a long time with a short change journal, the last round can read everything in use while the services are stopped.
 - The signed lab build of #1318 (dfdab965) passed all four lab tests.
 - The old server's agent and the Target Service need the update too.
 
