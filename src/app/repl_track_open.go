@@ -68,10 +68,18 @@ func replOpenUnknownNote(label string) string {
 
 var errReplOpenUnknown = errors.New(replOpenUnknownText)
 
-// replMissLines says where each missed chunk lies on the disk and which files
-// have clusters there. owners is asked for a chunk's clusters on the volume.
-func replMissLines(label string, missed []int, chunkSize, volumeStart, clusterSize int64, owners func(from, to int64) []string) []string {
-	const most = 20
+// replMissLines says where each missed chunk lies on the disk, which of its
+// clusters differ and which files those belong to. owners is asked for a range
+// of clusters on the volume; changed knows which clusters of a range differ
+// from the last time they were read, nil when that is not known.
+func replMissLines(label string, missed []int, chunkSize, volumeStart, clusterSize int64, owners func(from, to int64) []string, changed func(from, to int64) []replRun) []string {
+	const most, mostRuns = 20, 12
+	describe := func(from, to int64) string {
+		if names := owners(from, to); len(names) > 0 {
+			return replMissNames(names)
+		}
+		return "no file (free space or the volume's own areas)"
+	}
 	lines := []string{}
 	for i, index := range missed {
 		if i == most {
@@ -83,10 +91,23 @@ func replMissLines(label string, missed []int, chunkSize, volumeStart, clusterSi
 		if from < 0 {
 			from = 0
 		}
-		names := owners(from, to)
-		text := "no file (free space or the volume's own areas)"
-		if len(names) > 0 {
-			text = replMissNames(names)
+		text := ""
+		if changed != nil {
+			for n, run := range changed(from, to) {
+				if n == mostRuns {
+					text += "; and more"
+					break
+				}
+				if n > 0 {
+					text += "; "
+				}
+				text += fmt.Sprintf("%d to %d: %s", run.Start, run.Start+run.Count-1, describe(run.Start, run.Start+run.Count))
+			}
+		}
+		if text != "" {
+			text = "changed clusters " + text
+		} else {
+			text = "which of them changed is not known. They belong to " + describe(from, to)
 		}
 		lines = append(lines, fmt.Sprintf("%s: missed chunk at disk offset %d, clusters %d to %d of the volume: %s", label, at, from, to-1, text))
 	}

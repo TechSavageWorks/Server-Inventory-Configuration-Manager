@@ -76,8 +76,18 @@ func TestAMissedChunkIsNamed(t *testing.T) {
 			t.Fatal(from, to)
 		}
 		return []string{"master.mdf (record 99)", "b", "c", "d", "e", "f", "g", "h", "i"}
-	})
-	if len(lines) != 1 || !strings.Contains(lines[0], "disk offset 16777216, clusters 3840 to 4863 of the volume: master.mdf (record 99), b") || !strings.HasSuffix(lines[0], "and 1 more") {
+	}, nil)
+	if len(lines) != 1 || !strings.Contains(lines[0], "disk offset 16777216, clusters 3840 to 4863 of the volume: which of them changed is not known. They belong to master.mdf (record 99), b") || !strings.HasSuffix(lines[0], "and 1 more") {
+		t.Fatal(lines)
+	}
+	// Known clusters are named one by one, with their own files only.
+	lines = replMissLines("C:", []int{4}, 4<<20, 1<<20, 4096, func(from, to int64) []string {
+		if from == 3900 && to == 3902 {
+			return []string{`the folder list of Windows\msadc (record 7)`}
+		}
+		return nil
+	}, func(from, to int64) []replRun { return []replRun{{3900, 2}, {4000, 1}} })
+	if len(lines) != 1 || !strings.HasSuffix(lines[0], `changed clusters 3900 to 3901: the folder list of Windows\msadc (record 7); 4000 to 4000: no file (free space or the volume's own areas)`) {
 		t.Fatal(lines)
 	}
 }

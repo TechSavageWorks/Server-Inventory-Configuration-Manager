@@ -777,3 +777,22 @@ func vsFinalChangeVolume(p vsPair) (bytes int64, seconds float64, ok bool) {
 func vsFinalJournalLikely(p vsPair) bool {
 	return strings.EqualFold(p.FileSystem, "NTFS") && p.FinalFrom.ID != "" && p.FinalFrom.Next >= 0 && !p.LastOK.IsZero() && !p.StagePending
 }
+
+// vsNoCheckpointWhy says why a drive's last copy left no journal checkpoint.
+func vsNoCheckpointWhy(p vsPair) string {
+	switch {
+	case p.NoJournal != "":
+		return "the change journal could not be used: " + strings.TrimSuffix(p.NoJournal, ".")
+	case p.State != "done" && p.Error != "":
+		return "the copy did not finish: " + strings.TrimSuffix(p.Error, ".")
+	case p.State != "done":
+		return "the copy did not finish"
+	case p.Failed > 0:
+		return fmt.Sprintf("%d files could not be copied", p.Failed)
+	case p.SnapMissed:
+		return "files in use could not all be copied"
+	case p.Full || p.StagePending:
+		return "the copy is not complete yet"
+	}
+	return "the copy ended without the journal's position"
+}

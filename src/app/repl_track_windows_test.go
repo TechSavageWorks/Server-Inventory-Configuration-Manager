@@ -109,7 +109,7 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 			if check.Progress.Changed != 0 {
 				owners := replTestClusterDiff(t, letter, before, target, check)
 				t.Logf("missed although it was to be read: %v", len(replMissedChunks(opened.Ranges[id], check.ChangedChunks, check.State.ChunkSize)) == 0)
-				for _, line := range replMissLines("missed", check.ChangedChunks, check.State.ChunkSize, replTestPartitionOffset(t, letter), 4096, replClusterOwners(replTestNewestShadow(t, letter))) {
+				for _, line := range replMissLines("missed", check.ChangedChunks, check.State.ChunkSize, replTestPartitionOffset(t, letter), 4096, replClusterOwners(replTestNewestShadow(t, letter)), nil) {
 					t.Log(line)
 				}
 				replTestDiagnoseMiss(t, letter, opened.Sources[id], target, check)
@@ -120,7 +120,7 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 				// read, still fails.
 				onlyRepair := len(replMissedChunks(opened.Ranges[id], check.ChangedChunks, check.State.ChunkSize)) == 0
 				for owner := range owners {
-					onlyRepair = onlyRepair && strings.HasPrefix(owner, "$Repair (record ") && !strings.Contains(owner, ",")
+					onlyRepair = onlyRepair && strings.Contains(owner, `\$Repair (record `) && !strings.Contains(owner, ",")
 				}
 				if onlyRepair && len(owners) > 0 {
 					t.Log("only $Repair, which the round had read, differs in a second reading")
@@ -262,11 +262,108 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 	}
 	mapped.close()
+
+	// Rule 418: once Windows cuts off the journal's oldest records, the
+	// journal's stream begins with a hole.
+	replTestSmallJournal(t, letter)
+	cut := false
+	for i := 0; i < 12 && !cut; i++ {
+		for n := 0; n < 1500; n++ {
+			write(fmt.Sprintf(`data\deep\small-%03d.txt`, n%300), random(700))
+		}
+		vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
+		round(false)
+		cut = replTestJournal(t, letter).First > 0
+	}
+	if !cut {
+		t.Fatal("Windows did not cut off the change journal")
+	}
+	for i := 0; i < 2; i++ {
+		write(`data\after-cut.bin`, random(1<<20))
+		_, check, opened := round(true)
+		if opened.Ranges[id] == nil || check.Progress.Changed != 0 {
+			t.Fatalf("round %d with a journal that was cut off: read whole %v, missed %d chunks", i, opened.Ranges[id] == nil, check.Progress.Changed)
+		}
+	}
+
+	// Rule 419: a folder's list changes without a record. The journal's
+	// position is moved past the change, so nothing else tells of it.
+	folder := filepath.Join(letter, `data\deep`)
+	was := replTestFolderList(t, letter, folder)
+	if err := os.Chtimes(filepath.Join(folder, "keep.bin"), time.Unix(1700000000, 0), time.Unix(1700000000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
+	is := replTestFolderList(t, letter, folder)
+	changedList := []int64{}
+	for cluster, data := range is {
+		if !bytes.Equal(was[cluster], data) {
+			changedList = append(changedList, cluster)
+		}
+	}
+	if len(changedList) == 0 {
+		t.Fatal("the folder's list did not change")
+	}
+	state = store.Load()
+	for key, track := range state.Volumes {
+		track.Mark = replTestJournal(t, letter).Next
+		state.Volumes[key] = track
+	}
+	past := replTestSaveState(t, store, state)
+	silent, err := platform.OpenDisks(ctx, job, []string{id}, false, func(s string) { t.Log(s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	offset := replTestPartitionOffset(t, letter)
+	for _, cluster := range changedList {
+		covered := false
+		for _, r := range silent.Ranges[id] {
+			covered = covered || r.Start <= offset+cluster*4096 && r.Start+r.Length >= offset+(cluster+1)*4096
+		}
+		if !covered {
+			t.Errorf("cluster %d of a folder's list changed without a record and is not read", cluster)
+		}
+	}
+	if silent.Ranges[id] == nil {
+		t.Error("that round read everything, which proves nothing")
+	}
+	silent.Close()
+	past()
+	if t.Failed() {
+		t.FailNow()
+	}
+
 	// Rule 417: ahead of a cutover everything is compared; the last round
 	// then reads what changed, and everything when that is too long ago.
 	ctx = replWithRead(context.Background(), false, true)
 	if _, _, opened := round(false); opened.Ranges[id] != nil {
 		t.Fatal("the round before a cutover did not compare everything")
+	}
+	// In between: a file with two names is written through one of them and
+	// then only read through the other, whose folder's list follows late.
+	other := filepath.Join(letter, "other")
+	os.MkdirAll(other, 0700)
+	for i := 0; i < 200; i++ {
+		if err := os.Link(filepath.Join(folder, fmt.Sprintf("small-%03d.txt", i)), filepath.Join(other, fmt.Sprintf("linked-%03d.txt", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	round(false)
+	for i := 0; i < 200; i++ {
+		first, err := os.Open(filepath.Join(other, fmt.Sprintf("linked-%03d.txt", i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(fmt.Sprintf(`data\deep\small-%03d.txt`, i), random(1500))
+		first.Close()
+	}
+	if _, _, opened := round(false); opened.Ranges[id] != nil {
+		t.Fatal("the second round before a cutover did not compare everything")
+	}
+	for i := 0; i < 200; i++ {
+		if _, err := os.ReadFile(filepath.Join(other, fmt.Sprintf("linked-%03d.txt", i))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx = replWithRead(context.Background(), true, false)
 	if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
@@ -282,6 +379,66 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	}
 	if _, _, opened := round(false); opened.Ranges[id] != nil {
 		t.Fatal("a last round long after the last whole comparison read only what changed")
+	}
+}
+
+func replTestJournal(t *testing.T, letter string) replMark {
+	t.Helper()
+	volume, err := replOpenVolume(`\\.\` + letter[:2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(volume)
+	mark, err := replQueryJournal(volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mark
+}
+
+// replTestSmallJournal makes a new change journal that Windows cuts off soon.
+func replTestSmallJournal(t *testing.T, letter string) {
+	t.Helper()
+	vmPowerShell(t, "fsutil usn deletejournal /d /n "+letter[:2]+" | Out-Null; fsutil usn createjournal m=1048576 a=262144 "+letter[:2]+" | Out-Null")
+	t.Logf("a small journal: %+v", replTestJournal(t, letter))
+}
+
+// replTestFolderList reads the clusters of a folder's list from the volume.
+func replTestFolderList(t *testing.T, letter, folder string) map[int64][]byte {
+	t.Helper()
+	runs, err := replPathRuns(folder + `:$I30:$INDEX_ALLOCATION`)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("the folder's list: %v %v", runs, err)
+	}
+	volume, err := os.Open(`\\.\` + letter[:2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer volume.Close()
+	out := map[int64][]byte{}
+	for _, run := range runs {
+		for cluster := run.Start; cluster < run.Start+run.Count; cluster++ {
+			data := make([]byte, 4096)
+			if _, err := volume.ReadAt(data, cluster*4096); err != nil {
+				t.Fatal(err)
+			}
+			out[cluster] = data
+		}
+	}
+	return out
+}
+
+// replTestSaveState saves a state and returns what brings the last one back.
+func replTestSaveState(t *testing.T, store *replTrackStore, state replTrackState) func() {
+	t.Helper()
+	before := store.Load()
+	if err := store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := store.Save(before); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

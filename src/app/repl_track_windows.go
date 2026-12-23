@@ -236,6 +236,13 @@ func replVolumeBitmap(volume windows.Handle, clusters int64) ([]byte, error) {
 
 // replRetrievalRuns lists where a file stream lies on its volume.
 func replRetrievalRuns(file windows.Handle) ([]replRun, error) {
+	runs, err := replRetrievalLayout(file)
+	return replWithoutHoles(runs), err
+}
+
+// replRetrievalLayout is replRetrievalRuns with the parts that hold no
+// clusters (replHole), so that a place in the stream can be found in it.
+func replRetrievalLayout(file windows.Handle) ([]replRun, error) {
 	runs := []replRun{}
 	in := make([]byte, 8)
 	out := make([]byte, 64<<10)
@@ -256,7 +263,10 @@ func replRetrievalRuns(file windows.Handle) ([]replRun, error) {
 		for i := 0; i < count && 16+i*16+16 <= int(returned); i++ {
 			next := int64(binary.LittleEndian.Uint64(out[16+i*16:]))
 			lcn := int64(binary.LittleEndian.Uint64(out[24+i*16:]))
-			if lcn >= 0 && next > previous {
+			if lcn < 0 {
+				lcn = replHole
+			}
+			if next > previous {
 				runs = append(runs, replRun{Start: lcn, Count: next - previous})
 			}
 			previous = next
@@ -285,6 +295,16 @@ func replOpenAttributes(path string) (windows.Handle, error) {
 		return 0, err
 	}
 	return windows.CreateFile(name, 0x80, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+}
+
+// replPathLayout is replPathRuns with the stream's holes.
+func replPathLayout(path string) ([]replRun, error) {
+	handle, err := replOpenAttributes(path)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(handle)
+	return replRetrievalLayout(handle)
 }
 
 // replPathRuns opens a path on the shadow copy and lists its runs.
@@ -638,9 +658,11 @@ type replTrackedVolume struct {
 	mark      replMark
 	track     replVolumeTrack
 	bitmap    []byte
-	locations []uint64      // where each MFT record's data lies (replMFTLocation)
-	hashes    []uint64      // each MFT record's hash (lighter rounds, rule 267)
-	raw       []byte        // the bitmap as the volume holds it, shadow storage included
+	locations []uint64 // where each MFT record's data lies (replMFTLocation)
+	hashes    []uint64 // each MFT record's hash (lighter rounds, rule 267)
+	raw       []byte   // the bitmap as the volume holds it, shadow storage included
+	folders   []replFolderSum
+	sums      *replClusterSums
 	tracked   []vmCopyRange // disk ranges tracking chose, for a check round
 	check     bool
 	disabled  string
@@ -773,6 +795,13 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			err = nil
 			if store != nil {
 				locations, scan, hashes, mftRuns, recordSize, err = replScanRecords(ctx, device, prevLocations)
+				if err == nil {
+					// Folders change without a journal record (rule 419).
+					began := time.Now()
+					if volume.folders, err = replReadFolders(ctx, device, clusterSize, scan.Folders); err == nil {
+						log(fmt.Sprintf("%s: compared the lists of its folders, %s in %.1f s.", volume.label, vmFormatBytes(replRunsClusters(scan.Folders)*clusterSize), time.Since(began).Seconds()))
+					}
+				}
 			}
 			if err != nil {
 				if ctx.Err() != nil {
@@ -799,6 +828,12 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			}
 			inUse := replRangeBytes(replVolumeToDisk(info.Start, clusterSize, replAllocatedRuns(bitmap, clusters)))
 			volume.bitmap = bitmap
+			if store != nil && clusters <= replSumsMaxClusters {
+				source.WrapOverlay(info.Start, func(r io.ReaderAt) io.ReaderAt {
+					volume.sums = &replClusterSums{Reader: r, Path: store.sumsPath(key), ClusterSize: clusterSize, Clusters: clusters}
+					return volume.sums
+				})
+			}
 			handled = append(handled, vmCopyRange{Start: info.Start, Length: info.Length})
 			var tracked []vmCopyRange
 			if reason == "" {
@@ -818,6 +853,11 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					} else {
 						volume.track.Open, volume.track.OpenKnown = open.list(), true
 						runs = append(runs, scan.Moved...)
+						prevFolders, foldersErr := store.LoadFolders(trackKey)
+						if foldersErr != nil {
+							log(fmt.Sprintf("%s: reading the lists of all folders (no record yet of the last ones).", volume.label))
+						}
+						runs = append(runs, replChangedFolders(prevFolders, volume.folders)...)
 						if !resume && volume.hashes != nil {
 							// Lighter rounds (rule 267): only what changed in
 							// $MFT, $Bitmap and the journal; without the last
@@ -972,7 +1012,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					missed := replMissedChunks(volume.tracked, inVolume, result.State.ChunkSize)
 					if len(missed) > 0 {
 						track.Whole = 0
-						for _, line := range replMissLines(volume.label, missed, result.State.ChunkSize, volume.start, track.ClusterSize, replClusterOwners(volume.device)) {
+						for _, line := range replMissLines(volume.label, missed, result.State.ChunkSize, volume.start, track.ClusterSize, replClusterOwners(volume.device), volume.sums.changedIn) {
 							log(line)
 						}
 					}
@@ -996,6 +1036,11 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				if err := store.RemoveRecords(volume.key); err != nil {
 					return err
 				}
+				if err := store.RemoveFolders(volume.key); err != nil {
+					return err
+				}
+			} else if err := store.SaveFolders(volume.key, volume.folders); err != nil {
+				return err
 			} else if err := store.SaveLocations(volume.key, volume.locations); err != nil {
 				return err
 			} else if err := store.SaveRecords(volume.key, volume.hashes, volume.raw); err != nil {
@@ -1041,6 +1086,9 @@ func replNewPass(store *replTrackStore, disk string, now time.Time, volumes []*r
 				return err
 			}
 			if err := store.SaveLocations(key, v.locations); err != nil {
+				return err
+			}
+			if err := store.SaveFolders(key, v.folders); err != nil {
 				return err
 			}
 			layout := record.Layout[v.key]
@@ -1120,9 +1168,21 @@ func vmSkipFreeSpace(ctx context.Context, set *vmAgentDiskSet, numbers []int, lo
 func replClusterOwners(device string) func(from, to int64) []string {
 	type part struct {
 		from, to, record int64
+		kind             uint32
 	}
-	parts, names := []part{}, map[int64]string{}
+	parts, names := []part{}, map[int64]replMFTName{}
 	read := false
+	path := func(record int64) string {
+		text := names[record].Name
+		for at, depth := names[record].Parent, 0; at != 5 && depth < 64; depth++ {
+			parent, ok := names[at]
+			if !ok {
+				break
+			}
+			text, at = parent.Name+`\`+text, parent.Parent
+		}
+		return text
+	}
 	return func(from, to int64) []string {
 		if !read {
 			read = true
@@ -1132,10 +1192,6 @@ func replClusterOwners(device string) func(from, to int64) []string {
 			}
 			defer reader.Close()
 			reader.Scan(context.Background(), func(index int64, record []byte) error {
-				runs, _, err := replMFTOwnRuns(record)
-				if err != nil {
-					return nil
-				}
 				found, base, err := replMFTNames(record)
 				if err != nil {
 					return nil
@@ -1143,22 +1199,38 @@ func replClusterOwners(device string) func(from, to int64) []string {
 				if base == 0 {
 					base = index
 				}
-				for _, name := range found {
-					if len(name.Name) > len(names[base]) {
-						names[base] = name.Name
-					}
+				own := []part{}
+				if _, err := replMFTEachRun(record, true, func(kind uint32, run replRun) {
+					own = append(own, part{run.Start, run.Start + run.Count, base, kind})
+				}); err != nil {
+					return nil
 				}
-				for _, run := range runs {
-					parts = append(parts, part{run.Start, run.Start + run.Count, base})
+				parts = append(parts, own...)
+				for _, name := range found {
+					if len(name.Name) > len(names[base].Name) {
+						names[base] = name
+					}
 				}
 				return nil
 			})
 		}
-		out, seen := []string{}, map[int64]bool{}
+		type owner struct {
+			record int64
+			kind   uint32
+		}
+		out, seen := []string{}, map[owner]bool{}
 		for _, p := range parts {
-			if p.from < to && p.to > from && !seen[p.record] {
-				seen[p.record] = true
-				out = append(out, fmt.Sprintf("%s (record %d)", names[p.record], p.record))
+			if p.from < to && p.to > from && !seen[owner{p.record, p.kind}] {
+				seen[owner{p.record, p.kind}] = true
+				what := ""
+				switch p.kind {
+				case replAttrData:
+				case replAttrIndex:
+					what = "the folder list of "
+				default:
+					what = fmt.Sprintf("attribute 0x%X of ", p.kind)
+				}
+				out = append(out, fmt.Sprintf("%s%s (record %d)", what, path(p.record), p.record))
 			}
 		}
 		return out

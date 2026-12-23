@@ -22,8 +22,24 @@ import (
 // replByteRange is a range of bytes inside one file.
 type replByteRange struct{ Offset, Length int64 }
 
+// replHole is the Start of a part of a file that holds no clusters. The
+// change journal begins with one as soon as Windows has cut off its oldest
+// records, so its later clusters are found only by counting it (rule 418).
+const replHole = -1
+
+func replWithoutHoles(runs []replRun) []replRun {
+	out := make([]replRun, 0, len(runs))
+	for _, run := range runs {
+		if run.Start >= 0 {
+			out = append(out, run)
+		}
+	}
+	return out
+}
+
 // replFileRuns maps byte ranges of a file onto the volume clusters that hold
-// them. runs are the file's runs in order (its virtual clusters).
+// them. runs are the file's runs in order (its virtual clusters), holes
+// included.
 func replFileRuns(runs []replRun, clusterSize int64, ranges []replByteRange) []replRun {
 	out := []replRun{}
 	for _, r := range ranges {
@@ -35,7 +51,7 @@ func replFileRuns(runs []replRun, clusterSize int64, ranges []replByteRange) []r
 		for _, run := range runs {
 			lo, hi := vcn, vcn+run.Count-1
 			vcn += run.Count
-			if hi < first || lo > last {
+			if hi < first || lo > last || run.Start < 0 {
 				continue
 			}
 			from, to := first, last
