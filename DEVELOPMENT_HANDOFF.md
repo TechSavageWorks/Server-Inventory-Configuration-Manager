@@ -1,8 +1,9 @@
-## Permissions compared before the stop · 3.6.59 prepared (2026-12-23, not published yet)
+## Permissions compared before the stop · 3.6.59 published (2026-12-23)
 
-- Carries #1340: when the last permission comparison of a data drive copied as files was made without a usable change journal, the app makes it again within hours, and at a cutover with still none it compares every owner, permission and audit setting before the services stop. Audit settings only the copy had are now repaired. The last copy of a drive counts only if it started after the services stopped. Closes the known issue of 3.6.58. Version 3.6.59 in `main.go` and the collector.
+- [3.6.59](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.59) shipped at 22:55 UTC from [c9a2ae7b667e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c9a2ae7b667ef6c20fcd94a4623f2decf6c8bb5e) via #1344, batch #1345 and #1346. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51456580110) passed. See the [published verification](docs/VALIDATION.md#3659-published-verification).
+- Carries #1340: when the last permission comparison of a data drive copied as files was made without a usable change journal, the app makes it again within hours, and at a cutover with still none it compares every owner, permission and audit setting before the services stop. Audit settings only the copy had are now repaired. The last copy of a drive counts only if it started after the services stopped. Closes the known issue of 3.6.58. The app, the Target Service and the old server's agent need the update.
 - The signed build of #1340's head 0a5297d0 passed a full lab cutover; access, owner and audit changes made in the last two minutes before the stop all arrived.
-- The app, the Target Service and the old server's agent need the update.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458868081) and from [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458873442) to 3.6.59 each passed 46 checks.
 
 ## Journals made larger by themselves, real downtime · 3.6.58 published (2026-12-23)
 
