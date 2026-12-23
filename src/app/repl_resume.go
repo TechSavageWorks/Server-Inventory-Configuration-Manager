@@ -70,20 +70,45 @@ func replResumeIdentity(spec replJobSpec, disk replDiskMap) string {
 }
 
 func (p replPassRecord) proof(identity string, state *vmCopyState) string {
+	return p.proofAs("pass-v3", identity, state)
+}
+
+// proves says whether the copy is still what the pass left. Versions up to
+// 3.6.53 saved the older form.
+func (p replPassRecord) proves(identity string, state *vmCopyState) bool {
+	return p.Proof != "" && (p.proof(identity, state) == p.Proof || p.proofAs("pass-v2", identity, state) == p.Proof)
+}
+
+// proofAs leaves the chunks a resumed pass reads again anyway out of pass-v3:
+// a stop can cut off a write the receiver already made, and its hash then
+// differs from the saved one without anything being wrong (rule 427).
+func (p replPassRecord) proofAs(version, identity string, state *vmCopyState) string {
 	if identity == "" || state == nil || state.ChunkSize <= 0 || state.Size <= 0 || p.Offset <= 0 || p.Offset > state.Size ||
 		(p.Offset != state.Size && p.Offset%state.ChunkSize != 0) || int64(len(state.Hashes)) != (state.Size-1)/state.ChunkSize+1 {
 		return ""
 	}
 	p.Proof, p.Rounds = "", 0
 	h := sha256.New()
-	if err := json.NewEncoder(h).Encode([]any{"pass-v2", identity, state.Source, state.Size, state.ChunkSize, p}); err != nil {
+	if err := json.NewEncoder(h).Encode([]any{version, identity, state.Source, state.Size, state.ChunkSize, p}); err != nil {
 		return ""
 	}
 	limit := (p.Offset-1)/state.ChunkSize + 1
 	if p.Incremental {
 		limit = int64(len(state.Hashes))
 	}
+	pending, next := []vmCopyRange(nil), 0
+	if p.Incremental && version != "pass-v2" {
+		pending = replMergeRanges(p.pending())
+	}
 	for i, hash := range state.Hashes[:limit] {
+		start := int64(i) * state.ChunkSize
+		for next < len(pending) && pending[next].Start+pending[next].Length <= start {
+			next++
+		}
+		if next < len(pending) && pending[next].Start < start+state.ChunkSize && start >= p.Offset {
+			h.Write([]byte{1})
+			continue
+		}
 		if hash == "" && int64(i)*state.ChunkSize < p.Offset {
 			return ""
 		}
@@ -186,7 +211,7 @@ func (w *replPassWriter) check(state *vmCopyState, resumed bool) bool {
 	if w == nil || w.pass.Offset == 0 {
 		return true
 	}
-	if resumed && w.pass.valid(state.Size) && w.pass.proof(w.identity, state) == w.pass.Proof {
+	if resumed && w.pass.valid(state.Size) && w.pass.proves(w.identity, state) {
 		w.log(fmt.Sprintf("Disk %s: matched the receiver checkpoint at %s. Checking newer changes.", w.pass.Disk, vmFormatBytes(w.pass.Offset)))
 		return true
 	}

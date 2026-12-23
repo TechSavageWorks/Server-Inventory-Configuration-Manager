@@ -632,6 +632,20 @@ func TestAStartingMovedServerIsSeenFromAnotherComputer(t *testing.T) {
 	if got := acSweepDrives(cut, nil, "a1", "j1"); len(got) != 1 || got[0] != "D" {
 		t.Fatalf("the read after the restart is skipped: %v", got)
 	}
+	// Rule 429: without the drives in that record, the target's plan names
+	// them, and when nothing does the row says that the read did not run.
+	bare := &lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter, Steps: []lcStep{{ID: "drives", State: "done"}}}
+	rows := row(bare, time.Hour, false)
+	rows[1].Live.Info.VolSyncPlan = &vsPlan{Agent: "a1", Job: "j1", Pairs: []vsPair{{Letter: "D", Dest: `E:\`}}}
+	if got := acSweepDrives(bare, acDrivePlan(&vsPlan{Job: "other"}, rows, "a1", "j1"), "a1", "j1"); len(got) != 1 || got[0] != "D" {
+		t.Fatalf("the target's plan was not used: %v", got)
+	}
+	if !acSweepWanted(bare, "a1", "j1") || acSweepWanted(&lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter}, "a1", "j1") || acSweepWanted(bare, "a1", "j2") {
+		t.Fatal("wanted")
+	}
+	if c, ok := acSweepRow(acFacts{SweepWanted: true}); !ok || c.Result != "warn" || !strings.Contains(c.Evidence, "did not run") {
+		t.Fatalf("a chosen read that did not run is not shown: %+v", c)
+	}
 	// This console's own newer record wins.
 	own := &lcView{Agent: "a1", Job: "j1", Started: now}
 	if cut, _ := acCutover(own, row(restarted, time.Minute, false), "a1", "j1", now); cut != own {
@@ -662,6 +676,31 @@ func TestAServiceOfAStartingMovedServerIsNoFailure(t *testing.T) {
 		{true, "Running", "moved", "pass"}, {true, "Stopped", "old", "fail"},
 	} {
 		if got := result(c.starting, c.state, c.identity); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}
+
+// Rule 430: network error 26 is the lookup of the instance's name, not the
+// instance, so it is no failure while the instance's service runs.
+func TestAnInstanceThatCannotBeLookedUpIsAWarning(t *testing.T) {
+	lookup := "a network-related error occurred (provider: SQL Network Interfaces, error: 26 - Error Locating Server/Instance Specified)"
+	for _, c := range []struct{ instance, text, state, want string }{
+		{`REH-SRC\REPORTS`, lookup, "Running", "warn"},
+		{`REH-SRC\REPORTS`, lookup, "Stopped", "fail"},
+		{`REH-SRC\REPORTS`, lookup, "", "fail"},
+		{`REH-SRC`, lookup, "Running", "fail"},
+		{`REH-SRC\REPORTS`, "error: 40 - Could not open a connection", "Running", "fail"},
+		{`REH-SRC\REPORTS`, "error: 260", "Running", "fail"},
+	} {
+		f := acFacts{Answered: true, Identity: "moved", Services: map[string]string{"mssql$reports": c.state}, SQL: []acSQLResult{{Instance: c.instance, Text: c.text}}}
+		got := ""
+		for _, r := range acEvaluate(f, nil) {
+			if strings.HasPrefix(r.ID, "sql:") {
+				got = r.Result
+			}
+		}
+		if got != c.want {
 			t.Errorf("%+v: %s", c, got)
 		}
 	}

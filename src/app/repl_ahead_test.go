@@ -188,3 +188,39 @@ func TestAnOlderAgentStillCutsOver(t *testing.T) {
 		t.Fatal(err, old.asked)
 	}
 }
+
+// Lab, 2026-12-23: the comparison before a cutover raised an alert that the
+// recovery point is old, although the app takes that time on purpose.
+func TestTheComparisonBeforeACutoverRaisesNoAgeAlert(t *testing.T) {
+	agent, _, clock, id := aheadStart(t)
+	aged := func() bool {
+		agent.mu.Lock()
+		defer agent.mu.Unlock()
+		for _, alert := range agent.alerts {
+			if alert.Kind == "rpo" && !alert.Cleared {
+				return true
+			}
+		}
+		return false
+	}
+	agent.mu.Lock()
+	job := agent.jobs[id]
+	job.cutover, job.status.CutoverAsked = true, clock.Now()
+	job.running = true // the comparison runs
+	agent.mu.Unlock()
+	clock.Add(3 * time.Hour)
+	agent.Tick()
+	if aged() {
+		t.Fatal("an alert for the comparison")
+	}
+	agent.mu.Lock()
+	job.cutover = false // canceled
+	agent.mu.Unlock()
+	agent.Tick()
+	if !aged() {
+		t.Fatal("no alert after the cutover was canceled")
+	}
+	agent.mu.Lock()
+	job.running = false
+	agent.mu.Unlock()
+}

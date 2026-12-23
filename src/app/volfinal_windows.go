@@ -111,7 +111,7 @@ func vsReadFinalChanges(ctx context.Context, req vsJournalRequest) vsJournalRepl
 	case from < 0:
 		out.Why = "missing"
 		return out
-	case from < mark.Lowest:
+	case !mark.reaches(from):
 		out.Why = "wrapped"
 		return out
 	case from > mark.Next:

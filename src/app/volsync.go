@@ -136,6 +136,9 @@ type vsPair struct {
 	// NoJournal is why the last complete pass could not read the old drive's
 	// change journal, "" when it could (rule 396).
 	NoJournal string `json:"noJournal,omitempty"`
+	// JournalShort is the size of the old drive's change journal when it no
+	// longer held everything since the last pass, 0 when it did (rule 425).
+	JournalShort int64 `json:"journalShort,omitempty"`
 	// FinalRun is what the last final copy did, or is doing.
 	FinalRun *vsFinalRun `json:"finalRun,omitempty"`
 	// SecSweep is the last comparison of every item's security made while
@@ -1193,7 +1196,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
-	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", time.Time{}
+	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.JournalShort, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", 0, time.Time{}
 	q.SecSweep, q.NoAudit = nil, false
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0

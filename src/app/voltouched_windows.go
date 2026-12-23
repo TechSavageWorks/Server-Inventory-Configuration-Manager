@@ -83,7 +83,11 @@ func vsJournalTouched(ctx context.Context, root string, ran time.Time) (map[uint
 	in, buf := make([]byte, 40), make([]byte, 256<<10)
 	binary.LittleEndian.PutUint32(in[8:], 0xffffffff)
 	binary.LittleEndian.PutUint64(in[32:], mark.ID)
-	for from := mark.Lowest; from < mark.Next; {
+	from := mark.Lowest
+	if from < mark.First {
+		from = mark.First // what was before it is cut off
+	}
+	for from < mark.Next {
 		if ctx.Err() != nil {
 			return look.Files, ctx.Err()
 		}

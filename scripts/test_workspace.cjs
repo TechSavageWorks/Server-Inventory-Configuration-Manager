@@ -7537,7 +7537,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
   assert.deepEqual([calls[2].action,calls[2].drive],['journalon','E']);calls.splice(2,1);
   await f.page.waitForFunction(()=>/journal of E: is on/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:5000});
-  Object.assign(jf,was);
+  // Rule 425: one that is too short has a button that makes it larger.
+  Object.assign(jf,{severity:'info',addsSec:0,text:'So much changes on E: that the list of changes Windows keeps for it did not reach back to the last pass.',action:'journalgrow',label:'Make the change journal of E: larger'});
+  await f.page.waitForSelector(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalgrow"]',{timeout:15000});
+  await f.page.locator(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalgrow"]').click();
+  for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
+  assert.deepEqual([calls[2].action,calls[2].drive],['journalgrow','E']);calls.splice(2,1);
+  await f.page.waitForFunction(()=>/journal of E: is larger now/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:5000});
+  // A drive of the job's disks says it in the job's details; without a size
+  // to ask for there is no button.
+  const jst=f.repl.agents[0].live.jobs[0].status;
+  jst.shortJournals=[{drive:'C',size:33554432,want:134217728,text:'The list of changes that Windows keeps for C: is too short.'},{drive:'F',size:134217728,text:'The list for F: starts after the last start of Windows.'}];f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpDetailsJournal [data-rp-journal]').length===2,null,{timeout:15000});
+  assert.equal(await f.page.locator('#rpDetailsJournal').evaluate(e=>e.classList.contains('hidden')),false);
+  assert.deepEqual(await f.page.locator('#rpDetailsJournal [data-rdy-act]').evaluateAll(l=>l.map(b=>[b.textContent,b.getAttribute('data-rdy-drive')])),[['Make the change journal of C: larger','C']]);
+  // While it works and afterwards the row says so, also after a redraw, until
+  // a round reports the new size.
+  await f.page.locator('#rpDetailsJournal [data-rdy-act]').click();
+  for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
+  assert.deepEqual([calls[2].action,calls[2].drive,calls[2].agent,calls[2].id],['journalgrow','C','ag1','job-files']);calls.splice(2,1);
+  assert.equal(await f.page.locator('#rpPane #rpPaneJournal [data-rp-journal]').count(),2,'the panel under the list has the lines too');
+  const jrow=f.page.locator('#rpDetailsJournal [data-rp-journal="C"]');
+  await f.page.waitForFunction(()=>/journal of C: is larger now.*the next one shows/.test(document.querySelector('#rpDetailsJournal').textContent),null,{timeout:5000});
+  assert.equal(await jrow.locator('button').count(),0);
+  jst.shortJournals[0]=Object.assign({},jst.shortJournals[0],{size:134217728,want:536870912});f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpDetailsJournal [data-rdy-act]').length===1,null,{timeout:15000});
+  if(process.env.SIMM_JOURNAL_PREVIEW){await f.page.locator('#rpDetailsJournal').scrollIntoViewIfNeeded();await f.page.screenshot({path:out+'/journal.png'});}
+  delete jst.shortJournals;f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsJournal').classList.contains('hidden'),null,{timeout:15000});
+  Object.assign(jf,{severity:'long'},was);
   // Record the DC's iDRAC: needs an address, then sends it.
   await f.page.locator(dt+' [data-ah-flag="dc-shutdown"] [data-ah-bmc]').click();
   assert.equal(calls.length,2,'no address, nothing sent');
@@ -11987,6 +12015,16 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForSelector('#asPane [data-as-disks] .rp-card[data-drive-key="file:C"]');
   assert.equal(await asPane.locator('[data-usable]').count(),0,'Plans hides Usable copy badge when a drive is failed');
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('4 files not copied'),'Plans drive summary says 4 files not copied for error 5');
+  // Rule 425: a short change journal has its line and button in this panel too, without the job open elsewhere.
+  assert.equal(await asPane.locator('[data-rp-journal]').count(),0);
+  const grew=[];await f.page.route('**/api/repl/readiness',r=>{grew.push(r.request().postDataJSON());return r.fulfill({json:{readiness:{}}});});
+  f.servers.rows[0]=Object.assign({},f.servers.rows[0],{jobStatus:Object.assign({},st,{shortJournals:[{drive:'C',size:33554432,want:134217728,text:'The list of changes that Windows keeps for C: is too short.'}]})});
+  await f.page.waitForSelector('#asPane [data-rp-journal="C"] [data-rdy-act="journalgrow"]',{timeout:15000});
+  if(process.env.SIMM_JOURNAL_PREVIEW){await f.page.screenshot({path:out+'/journal-jobs.png'});}
+  await asPane.locator('[data-rdy-act="journalgrow"]').click();
+  await f.page.waitForFunction(()=>/journal of C: is larger now/.test(document.querySelector('#asPane [data-rp-journal="C"]').textContent),null,{timeout:15000});
+  assert.deepEqual(grew.map(c=>[c.action,c.agent,c.id,c.drive]),[['journalgrow','ag1','job-files','C']]);
+  assert.equal(await asPane.locator('[data-rdy-act="journalgrow"]').count(),0);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: file pause distinguishes stopping, unconfirmed and paused drives',async()=>{const f=await fixture(browser);try{

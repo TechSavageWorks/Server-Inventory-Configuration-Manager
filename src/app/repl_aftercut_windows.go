@@ -88,7 +88,8 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	if facts.Identity == "moved" {
 		// Rule 294's "after" choice: the moved server's agent reads every
 		// copied file once; the checks start it and show how far it got.
-		if drives := acSweepDrives(cut, a.vsPlanCopy(), input.Agent, input.Job); len(drives) > 0 {
+		facts.SweepWanted = acSweepWanted(cut, input.Agent, input.Job)
+		if drives := acSweepDrives(cut, acDrivePlan(a.vsPlanCopy(), targets, input.Agent, input.Job), input.Agent, input.Job); len(drives) > 0 {
 			facts.SweepDrives = drives
 			facts.Sweep, facts.SweepErr = acReadSweep(ctx, console, record.ID, drives, input.Action == "readsweep")
 		}
