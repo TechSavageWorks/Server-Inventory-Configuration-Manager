@@ -225,6 +225,13 @@ func replMFTNames(record []byte) ([]replMFTName, int64, error) {
 // (System Volume Information\{id}{3808876b-...}).
 const replDiffAreaSuffix = "{3808876b-c176-4e48-b7ae-04046e6cc752}"
 
+// replIsPageFile knows Windows' own page files, which lie in the root folder.
+// Windows writes to them without a change journal record and starts them anew
+// at every start.
+func replIsPageFile(name replMFTName) bool {
+	return name.Parent == 5 && (strings.EqualFold(name.Name, "pagefile.sys") || strings.EqualFold(name.Name, "swapfile.sys"))
+}
+
 // replMFTScan is what one pass over a shadow copy's MFT finds.
 type replMFTScan struct {
 	// Moved holds the runs of every record whose location changed.
@@ -238,7 +245,8 @@ type replMFTScan struct {
 	// DiffArea holds the runs of shadow copy storage files. Each round's
 	// new one reuses the clusters of the last with no change journal entry
 	// and no bitmap change, and their content is meaningless on a copy, so
-	// they are read as free space.
+	// they are read as free space. The page files are here for the same
+	// reasons (rule 426).
 	DiffArea []replRun
 	// Folders holds the runs of every file's and folder's attributes other
 	// than its data, folder lists above all (rule 419).
@@ -302,7 +310,7 @@ func replMovedRuns(previous []uint64, read func(each func(index int64, record []
 			return nil
 		}
 		for _, name := range names {
-			if strings.HasSuffix(strings.ToLower(name.Name), replDiffAreaSuffix) {
+			if strings.HasSuffix(strings.ToLower(name.Name), replDiffAreaSuffix) || replIsPageFile(name) {
 				diffArea[index] = runs
 				return nil
 			}
