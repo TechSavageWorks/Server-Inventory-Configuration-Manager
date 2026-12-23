@@ -40,8 +40,12 @@ param(
     [Parameter(Mandatory = $true)][string]$WorkPath,
     [string]$EntryId = '',
     [string]$ImageList = '',
-    [switch]$FilesFromInput
+    [switch]$FilesFromInput,
+    [switch]$WaitForGo
 )
+# How long Windows PowerShell took to come this far (rule 431): no command of
+# a module runs before it, so it is not counted as the script's own time.
+$script:Loaded = ([DateTime]::Now - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalSeconds
 $ErrorActionPreference = 'Stop'
 $script:Description = 'Moved server (copy)'
 $script:SwapDescription = 'Moved server (swap files)'
@@ -2556,7 +2560,25 @@ function Invoke-CleanupPermanent {
     return $result
 }
 
+# Rule 431: loads what the steps use, so that a script started ahead is ready.
+# It only reads this computer's own Windows and never looks at a copy.
+function Initialize-Commands {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    [void](Get-Date)
+    $first = $clock.Elapsed.TotalSeconds
+    if (-not $WaitForGo) { return ('Windows PowerShell started in {0:N1} s and its first command took {1:N1} s.' -f $script:Loaded, $first) }
+    try { [void](Get-CimInstance -ClassName Win32_OperatingSystem); [void](Get-Volume -DriveLetter $env:SystemDrive.Substring(0, 1)); [void]('{}' | ConvertFrom-Json) } catch { }
+    return ('Windows PowerShell started in {0:N1} s, its first command took {1:N1} s and the others {2:N1} s.' -f $script:Loaded, $first, ($clock.Elapsed.TotalSeconds - $first))
+}
+
 try {
+    $times = Initialize-Commands
+    if ($WaitForGo) {
+        [Console]::Out.WriteLine('@@ready'); [Console]::Out.Flush()
+        if ([Console]::In.ReadLine() -ne 'go') { exit 0 }
+        $times += ' This ran while the old server shut down.'
+    }
+    Write-Log $times
     if ($Mode -eq 'Check' -or $Mode -eq 'Prepare') { Read-CopyDisks }
     switch ($Mode) {
         'Check' { $f = Get-CheckFacts; Write-Result ([ordered]@{ ok = $true; facts = $f }) }

@@ -610,3 +610,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [428](rules/421-430.md#rule-428) | Only one open copy of the application works on a data folder |
 | [429](rules/421-430.md#rule-429) | Comparing first does not cancel the read after the restart |
 | [430](rules/421-430.md#rule-430) | A named SQL instance that cannot be looked up is not a failed instance |
+| [431](rules/431-440.md#rule-431) | The preparation script is loaded while the old server shuts down |
