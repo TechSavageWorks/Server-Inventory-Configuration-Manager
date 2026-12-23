@@ -1,3 +1,9 @@
+## Quick last copy without a restart · 3.6.57 prepared (2026-12-23, not published yet)
+
+- Carries #1329 (rules 434 and 435): when the change journal of a disk copied as blocks does not go back to the old server's last start, the agent asks Windows during one full round which files are in use, and later rounds read those files and what changed, so no restart or larger journal is needed. The last round of a cutover never asks; when asking fails, everything is as before. Version 3.6.57 in `main.go` and the collector.
+- The signed lab build 5be60213 passed its lab cutover.
+- The old server's agent needs the update too.
+
 ## Warning before a long last copy · 3.6.56 published (2026-12-23)
 
 - [3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.56) shipped at 17:19 UTC from [7551c0d25229](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7551c0d25229c34631c9d996c11c43057b1a64a2) via #1328, batch #1330 and #1331. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390346123) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390347242) passed. See the [published verification](docs/VALIDATION.md#3656-published-verification).
