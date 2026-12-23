@@ -135,6 +135,7 @@ func TestFilesWithoutARecordAreAskedAbout(t *testing.T) {
 		44: number(replTestMFTRecord(pairs, standard(100), replTestFileName(11, "$UsnJrnl")), 7, 1),
 		45: number(replTestMFTRecord(pairs, standard(100), replTestFileName(5, "folder with a stream")), 8, 3),
 		46: number(replTestMFTRecord(pairs), 9, 1),
+		48: number(replTestMFTRecord(pairs, standard(10000), replTestFileName(5, "written since")), 11, 1),
 		47: number(replTestMFTRecord(pairs, standard(100), replTestFileName(5, "deleted")), 10, 0),
 	}
 	binary.LittleEndian.PutUint64(records[46][32:], 40|3<<48) // more of old.mdf
@@ -152,13 +153,13 @@ func TestFilesWithoutARecordAreAskedAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := []uint64{}
-	for _, f := range replAskFiles(scan.Files, 4096) {
+	for _, f := range replAskFiles(scan.Files, 4096, 10000) {
 		got = append(got, f.File)
 		if f.Parent&0xFFFFFFFFFFFF != 5 {
 			t.Errorf("the folder of %x is %x", f.File, f.Parent)
 		}
 	}
-	if want := []uint64{40 | 3<<48, 42 | 5<<48, 45 | 8<<48}; !reflect.DeepEqual(got, want) {
+	if want := []uint64{40 | 3<<48, 42 | 5<<48, 45 | 8<<48, 48 | 11<<48}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("%x, want %x", got, want)
 	}
 }

@@ -327,7 +327,7 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	}
 	for name := range inUse.ids {
 		if got, want := listed(name), name != "closed.bin"; got != want {
-			t.Errorf("%s is on the list: %v, want %v", name, got, want)
+			t.Errorf("%s is on the list: %v, want %v (journal %+v)", name, got, want, replTestJournal(t, letter))
 		}
 	}
 	for i := 0; i < 2; i++ {

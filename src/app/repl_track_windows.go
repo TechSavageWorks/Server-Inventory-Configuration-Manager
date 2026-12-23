@@ -941,7 +941,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 						// After the last round of a cutover nothing asks for
 						// the list, and the services wait.
 						if kind, _ := ctx.Value(replReadKey{}).(string); errors.Is(openErr, errReplOpenUnknown) && volume.locations != nil && kind != replReadFinal {
-							began, asked := time.Now(), replAskFiles(scan.Files, mark.First)
+							began, asked := time.Now(), replAskFiles(scan.Files, mark.First, mark.Next)
 							log(fmt.Sprintf("%s: asking Windows which of its files are in use, because %s.", volume.label, replOpenUnknownText))
 							used, unanswered, err := replFilesInUse(ctx, strings.TrimSuffix(info.Name, `\`)+`\`, asked)
 							if err == nil {
