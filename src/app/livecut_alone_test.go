@@ -143,7 +143,7 @@ func TestABulkCutoverRunsALiveMoveOnItsTarget(t *testing.T) {
 		}
 	}
 	runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: []string{key}}, rows, nil)
-	if got := agents["a1"].calls; len(got) != 3 || got[1] != "cutover j1" || got[2] != "resume j1" {
+	if got := agents["a1"].calls; len(got) != 3 || got[1] != "cutover-ahead j1" || got[2] != "resume j1" {
 		t.Fatal(got)
 	}
 }

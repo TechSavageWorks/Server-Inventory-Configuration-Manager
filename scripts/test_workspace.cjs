@@ -11042,6 +11042,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const stuck=await f.page.evaluate(async()=>{const b=document.querySelector('#rpUnschedule'),wait=()=>new Promise(r=>setTimeout(r,80));b.disabled=true;await wait();b.disabled=false;b.title='A new title';await wait();return b.title;});assert.equal(stuck,'A new title');
   timedJob.timedCutover.started=true;await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover stopped';},null,{timeout:15000});
   delete timedJob.timedCutover;
+  // Rule 424: a cutover that still compares everything says so and can be taken back.
+  timedJob.status.cutoverAsked=new Date().toISOString();
+  await f.page.waitForFunction(()=>{const row=document.querySelector('#rpRows .rp-job-row'),b=document.querySelector('#rpUnschedule');return row&&/Preparing the cutover/.test(row.textContent)&&!row.querySelector('[data-rp-goto-cutover]')&&b.textContent==='Cancel cutover'&&!b.classList.contains('hidden')&&/No service was stopped/.test(b.title)&&document.querySelector('#rpCutOpen').classList.contains('hidden')&&/services stop after that/.test(document.querySelector('#rpDetailsAdvice').textContent);},null,{timeout:15000});
+  await f.page.screenshot({path:out+'/cutover-preparing.png'});
+  delete timedJob.status.cutoverAsked;await f.page.waitForFunction(()=>!document.querySelector('#rpCutOpen').classList.contains('hidden'),null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   await f.page.locator('#rpCutShutdown').uncheck();assert(await f.page.locator('#rpCutSelfBox').isVisible());
   await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpCutStatus').textContent.includes('shut OLDSRV down yourself'));
