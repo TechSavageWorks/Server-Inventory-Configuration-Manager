@@ -29,6 +29,7 @@ const (
 	asNotConfigured = "notconfigured" // in the inventory, nothing moves it
 	asAgent         = "agent"         // agent installed, no job yet
 	asUnreachable   = "unreachable"   // the agent does not answer
+	asChecking      = "checking"      // the agent was not asked yet since the application started
 	asSeeding       = "seeding"       // the first full copy is not finished
 	asAtCutover     = "atcutover"     // copied only at its cutover, while shut down
 	asInSync        = "insync"        // a whole copy exists and is current
@@ -75,6 +76,7 @@ var asStateText = map[string]string{
 	asNotConfigured: "Not configured",
 	asAgent:         "Agent installed, no job",
 	asUnreachable:   "Agent not answering",
+	asChecking:      "Checking the agent",
 	asSeeding:       "Initial copy",
 	asAtCutover:     "Copies at cutover",
 	asInSync:        "In sync",
@@ -180,6 +182,9 @@ type asRow struct {
 	// CutoverBlocked says why a cutover whose time has passed has not
 	// started (a paused plan or VM, a lost connection).
 	CutoverBlocked string `json:"cutoverBlocked,omitempty"`
+	// CutoverMissed says why a live server move's scheduled cutover was not
+	// started, or stopped (rule 399).
+	CutoverMissed string `json:"cutoverMissed,omitempty"`
 	// Attention is what a plan VM's last copy round left on its source VM
 	// to clean up (mbVM.Attention).
 	Attention string `json:"attention,omitempty"`
@@ -635,6 +640,10 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	row.LagSeconds, row.Overdue = recovery.AgeSeconds, recovery.Overdue
 	if job.Spec.CutoverAt != nil {
 		row.CutoverAt = *job.Spec.CutoverAt
+	} else if job.TimedCutover.Waiting() {
+		row.CutoverAt = job.TimedCutover.At
+	} else if st.State != replStateCutDone {
+		row.CutoverMissed = job.TimedCutover.MissedText()
 	}
 	seeded := asSeeded(st)
 	if filesOnly {
@@ -674,6 +683,8 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason = asCutOver, "The final round finished. The new machine can take over; nothing more runs for this job."
 	case st.State == replStateCutover:
 		row.State, row.Reason = asCuttingOver, "Services are stopped and the final round is running."
+	case agent.Live.Pending:
+		row.State, row.Reason = asChecking, "The application just started and is asking the agent on "+name+". What is shown is from before."
 	case !agent.Live.Reachable:
 		row.State, row.Reason = asUnreachable, "The agent on "+name+" does not answer, so no rounds run. "+agent.Live.Hint
 	case in.Testing[job.Spec.ID] || st.State == replStateHeld:
@@ -703,13 +714,13 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			row.State, row.Reason = asSeeding, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
 		} else {
 			row.State, row.Reason = asSyncing, asDriveSyncingReason(vs)
-			if row.LagSeconds > int64(limit)*60 {
+			if recovery.Overdue {
 				row.Overdue = true
 			}
 		}
 	case filesOnly && !seeded:
 		row.State, row.Reason = asSeeding, "Waiting for the first file copy of the drives to finish."
-	case filesOnly && row.LagSeconds > int64(limit)*60:
+	case filesOnly && recovery.Overdue:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute recovery point limit. Sync now to bring it up to date.", limit), true
 	case filesOnly:
 		row.State, row.Reason = asInSync, "Every mapped drive finished a clean file pass."
@@ -720,18 +731,18 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		}
 	case st.State == replStateSyncing:
 		row.State, row.Reason = asSyncing, "A round is copying changes since the last complete copy."
-		if row.LagSeconds > int64(limit)*60 {
+		if recovery.Overdue {
 			row.Overdue = true
 			row.Reason += fmt.Sprintf(" The recovery point is older than the %d-minute recovery point limit; this round brings it up to date.", limit)
 		}
-	case row.LagSeconds > int64(limit)*60:
+	case recovery.Overdue:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The newest copy is older than the %d-minute recovery point limit. Rounds may be too slow for the changes: raise the bandwidth limit or Sync now.", limit), true
 	default:
 		row.State, row.Reason = asInSync, "The last complete copy is within the configured age limit."
 	}
 	if !filesOnly && hasDrives {
 		switch row.State {
-		case asCutOver, asCuttingOver, asUnreachable, asTesting, asRolledBack, asPaused:
+		case asCutOver, asCuttingOver, asUnreachable, asChecking, asTesting, asRolledBack, asPaused:
 		default:
 			switch {
 			case vs.issueCount > 0:
@@ -762,13 +773,16 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	if job.RecoveryTracking && !st.Consistent && !filesOnly {
 		row.UsableAt = time.Time{}
 	}
+	if row.CutoverMissed != "" {
+		row.Reason = strings.TrimSpace(row.CutoverMissed + " " + row.Reason)
+	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
 	switch row.State {
 	case asCutOver, asCuttingOver:
 	case asRolledBack:
 		acts = append(acts, asActResume)
-	case asUnreachable:
+	case asUnreachable, asChecking:
 		acts = append(acts, asActWave)
 	default:
 		if row.State != asTesting && row.State != asAtCutover && st.State != replStatePaused {
@@ -1046,6 +1060,8 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			row.SourceSupport = &mcSourceSupport{Version: agent.Live.Version, LastContact: agent.Live.LastContact, Reachable: agent.Live.Reachable, Features: agent.Features}
 			if agent.Live.Reachable {
 				row.State, row.Reason, row.Actions = asAgent, "The agent answers. Create a replication job to start copying.", []string{asActCreateJob}
+			} else if agent.Live.Pending {
+				row.State, row.Reason = asChecking, "The application just started and is asking the agent."
 			} else {
 				row.State, row.Reason = asUnreachable, "The agent does not answer. "+agent.Live.Hint
 			}
@@ -1358,6 +1374,14 @@ type asRunner struct {
 	// blocked (AGENTS rule 260): the same check Cut over and Schedule
 	// cutover make on the job's own page.
 	cutoverGate func(ctx context.Context, c replAgentAPI, row asRow) error
+	// takeover, when set, runs a live server move's cutover where its drive
+	// plan is (rule 384) and says whether it did; false leaves the job to its
+	// agent. With now false it starts nothing and only refuses a job whose
+	// agent must not cut over by itself at that time.
+	takeover func(ctx context.Context, c replAgentAPI, row asRow, at time.Time) (bool, error)
+	// dropTimed cancels a live server move's timed cutover where it is kept
+	// (rule 386); false when the agent keeps the time.
+	dropTimed   func(ctx context.Context, agent, job string) (bool, error)
 	cutoverLock *sync.RWMutex // Serialize adapter enrollment with each decision and dispatch.
 }
 
@@ -1558,13 +1582,29 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					r.cutoverLock.RLock()
 				}
 				var c replAgentAPI
+				started := false
 				if c, err = client(row); err == nil && r.cutoverGate != nil {
 					err = r.cutoverGate(callCtx, c, row)
 				}
-				if err == nil {
+				if err == nil && r.takeover != nil {
+					// Starting it on another computer has its own time.
+					cancel()
+					callCtx, cancel = context.WithTimeout(ctx, time.Minute)
+					when := at
 					if immediate {
-						err, text = c.Action(callCtx, row.Job, "cutover"), "Cutting over now."
-					} else {
+						when = time.Time{}
+					}
+					started, err = r.takeover(callCtx, c, row, when)
+				}
+				if err == nil {
+					switch {
+					case started && immediate:
+						text = "Cutting over now, with the last copy of its drives."
+					case started:
+						text = "Cuts over at " + uiWhen(at) + ", with the last copy of its drives."
+					case immediate:
+						err, text = replCutoverNow(callCtx, c, row.Job, row.JobStatus), "Cutting over now."
+					default:
 						err, text = c.Schedule(callCtx, row.Job, &at), "Cuts over at "+uiWhen(at)+"."
 					}
 				}
@@ -1591,8 +1631,14 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 		case asActCancelCut:
 			if row.Kind == asKindJob {
 				var c replAgentAPI
-				if c, err = client(row); err == nil {
-					err = c.Schedule(callCtx, row.Job, nil)
+				held := false
+				if r.dropTimed != nil {
+					held, err = r.dropTimed(callCtx, row.Agent, row.Job)
+				}
+				if !held && err == nil {
+					if c, err = client(row); err == nil {
+						err = c.Schedule(callCtx, row.Job, nil)
+					}
 				}
 			} else if err = plans(); err == nil {
 				err = r.plans.ScheduleCutover(row.Plan, []string{row.VM}, time.Time{})
@@ -1846,7 +1892,7 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 			continue
 		}
 		switch r.State {
-		case asFinished, asCutOver, asCuttingOver, asPaused, asUnreachable, asTesting, asRolledBack:
+		case asFinished, asCutOver, asCuttingOver, asPaused, asUnreachable, asChecking, asTesting, asRolledBack:
 			continue
 		}
 		r.CopiesEnded = true
@@ -1864,12 +1910,12 @@ func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
 	}
 	for i := range rows {
 		r := &rows[i]
-		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver {
+		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver || r.CopiesEnded {
 			continue
 		}
 		r.PasswordFor = strings.TrimSpace(plan.User)
 		if r.Reason == "" {
-			r.Reason = "The drive copies need the password of " + r.PasswordFor + " again: the application restarted and keeps it only in memory. Type it in the job's details."
+			r.Reason = "The drive copies need the password of " + r.PasswordFor + " again: it is not held any more, or the old server refused it. Type it in the job's details."
 		}
 	}
 }

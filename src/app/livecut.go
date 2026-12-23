@@ -217,6 +217,8 @@ type lcRunner struct {
 	cutConfirmed time.Time
 	// stageSaved is when a sub-stage's counts were last written to disk.
 	stageSaved time.Time
+	// log is the running cutover's log (rule 394).
+	log func(string)
 	// Rule 305: when the old server accepted the shutdown, what the next
 	// shutdown wait does (a person's answer) and the evidence of the wait
 	// that ended before it.
@@ -539,10 +541,47 @@ func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, off
 			return false, "The old server was started again after its last copy, so what it saved since is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
 		}
 		if !offStayed {
-			return false, lcOffUnsure + " (shut down " + uiWhen(s.FinishedAt) + "). Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
+			when := ""
+			if !rdyZero(s.FinishedAt) { // a second Continue does not keep the time
+				when = " (shut down " + uiWhen(s.FinishedAt) + ")"
+			}
+			return false, lcOffUnsure + when + ". Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
 		}
 	}
 	return false, ""
+}
+
+// lcShutdownSeen says whether a cutover of this job stopped after it saw the
+// old server off. That server's agent does not answer then, by design, so
+// nothing waits for it and the record here says how the job stands.
+func lcShutdownSeen(v *lcView, agent, job string) bool {
+	if v == nil || v.Running || v.Done || !v.RolledBack.IsZero() || job == "" || v.Job != job || v.Agent != "" && agent != "" && v.Agent != agent {
+		return false
+	}
+	for _, s := range v.Steps {
+		if s.ID == "shutdown" {
+			return s.State == "done"
+		}
+	}
+	return false
+}
+
+// lcOffJobs is the job list to continue a cutover with while the old server
+// does not answer: the jobs as last read, and false when nothing proves that
+// this one was cut over. seen is lcShutdownSeen of the target's record; the
+// last reading can be older than the cutover.
+func lcOffJobs(cached []replJobView, job string, holdsPlan, seen bool) ([]replJobView, bool) {
+	out := append([]replJobView(nil), cached...)
+	for i := range out {
+		if out[i].Spec.ID != job {
+			continue
+		}
+		if seen {
+			out[i].Status.State = replStateCutDone
+		}
+		return out, seen || holdsPlan && out[i].Status.State == replStateCutDone
+	}
+	return out, false
 }
 
 // lcCopiesWhyNot says why the regular drive copies of a job must not start
@@ -806,12 +845,15 @@ func (r *lcRunner) startStep(id string, at time.Time) {
 }
 
 func (r *lcRunner) endStep(id, state, detail string, at time.Time) {
+	said := ""
+	defer func() { r.say(said) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	at = at.UTC()
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == id {
 			s := &r.view.Steps[i]
+			said = lcStageTook(s, at)
 			s.State, s.Detail, s.FinishedAt = state, detail, at
 			lcFinishStages(s, state)
 			if !s.StartedAt.IsZero() && at.After(s.StartedAt) {
@@ -852,6 +894,7 @@ func (r *lcRunner) emitHistory(ops lcOps, final bool) {
 func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	steps := r.View().Steps
 	r.mu.Lock()
+	r.log = log
 	carried := r.carried
 	failover := r.mode == "failover"
 	r.mu.Unlock()
@@ -1332,7 +1375,7 @@ func lcPasswordNeeded(plan *vsPlan, serviceMode, hasPassword, drivesCarried bool
 	if strings.TrimSpace(plan.User) == "" {
 		return "The background receiver service needs a saved Windows account for " + plan.Source + " to copy the drives a last time. Open the application on this server and save an administrator account for " + plan.Source + " with Remember sign-ins turned on, then choose Continue the cutover."
 	}
-	return "Type the password of " + plan.User + " for the drive copies first: the application restarted and keeps it only in memory. Nothing was stopped; once it is typed, choose the cutover again."
+	return "Type the password of " + plan.User + " for the drive copies first: it is not held any more, or " + plan.Source + " refused it. Nothing was stopped; once it is typed, choose the cutover again."
 }
 
 // lcBackoff is the wait before retry n (from 0): 5, 10, 20, then 30 seconds.

@@ -855,10 +855,41 @@ func TestAJobSaysThatItsPasswordIsNeeded(t *testing.T) {
 		"current sign-in": func(r []asRow) { p := *plan; p.User = ""; asNotePassword(r, &p, false) },
 		"block only":      func(r []asRow) { p := *plan; p.Pairs = nil; asNotePassword(r, &p, false) },
 		"cut over":        func(r []asRow) { r[0].State = asCutOver; asNotePassword(r, plan, false) },
+		"copies ended":    func(r []asRow) { r[0].CopiesEnded = true; asNotePassword(r, plan, false) },
 	} {
 		got := rows(asInSync)
 		if run(got); got[0].PasswordFor != "" {
 			t.Errorf("%s: a password was asked for", name)
 		}
+	}
+}
+
+// Right after a start no agent was asked yet: its rows say that it is being
+// checked, and offer nothing that needs its answer (rule 381).
+func TestAnAgentNotAskedYetIsBeingChecked(t *testing.T) {
+	in := asTestInput(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC))
+	jobs := 0
+	for i := range in.Agents {
+		in.Agents[i].Live.Reachable, in.Agents[i].Live.Pending = false, true
+		jobs += len(in.Agents[i].Live.Jobs)
+	}
+	if jobs == 0 {
+		t.Fatal("no job to look at")
+	}
+	rows, summary := asBuild(in)
+	checked := 0
+	for _, r := range rows {
+		if r.Kind != asKindJob && r.Kind != asKindAgent {
+			continue
+		}
+		if r.State == asUnreachable || asHas(r, asActCutover) || asHas(r, asActSync) || asHas(r, asActCreateJob) {
+			t.Errorf("%s: %s %v", r.Name, r.State, r.Actions)
+		}
+		if r.State == asChecking && r.StateText == "Checking the agent" {
+			checked++
+		}
+	}
+	if checked == 0 || summary.States[asUnreachable] != 0 {
+		t.Fatalf("checked %d, %+v", checked, summary.States)
 	}
 }

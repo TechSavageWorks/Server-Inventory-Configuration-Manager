@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -165,17 +166,45 @@ func scopedBrowserWindows(profile string) []uintptr {
 		pids[p.PID] = true
 	}
 	var windows []uintptr
-	callback := syscall.NewCallback(func(hwnd, lparam uintptr) uintptr {
+	if len(pids) == 0 {
+		return nil
+	}
+	// The idle close asks again and again, and Go never frees a callback, so
+	// every call shares one.
+	browserWindowsMu.Lock()
+	defer browserWindowsMu.Unlock()
+	browserWindowsFound = func(hwnd uintptr) {
 		var pid uint32
 		procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 		visible, _, _ := procIsWindowVisible.Call(hwnd)
 		if visible != 0 && pids[pid] && strings.Contains(strings.ToLower(windowClass(hwnd)), "chrome_widgetwin") {
 			windows = append(windows, hwnd)
 		}
-		return 1
+	}
+	browserWindowsOnce.Do(func() {
+		browserWindowsCallback = syscall.NewCallback(func(hwnd, lparam uintptr) uintptr {
+			browserWindowsFound(hwnd)
+			return 1
+		})
 	})
-	procEnumWindows.Call(callback, 0)
+	procEnumWindows.Call(browserWindowsCallback, 0)
 	return windows
+}
+
+var (
+	browserWindowsMu       sync.Mutex
+	browserWindowsOnce     sync.Once
+	browserWindowsCallback uintptr
+	browserWindowsFound    func(hwnd uintptr)
+)
+
+// browserWindowOpen says whether the application's own browser window is
+// still there, minimized or behind another one too.
+func (a *application) browserWindowOpen() bool {
+	a.mu.Lock()
+	profile := a.browserProfileDirectory
+	a.mu.Unlock()
+	return profile != "" && len(scopedBrowserWindows(profile)) > 0
 }
 func closeScopedBrowser(profile string) error {
 	if !ownedBrowserProfile(profile) {

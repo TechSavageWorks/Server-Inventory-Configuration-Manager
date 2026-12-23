@@ -108,7 +108,7 @@ func vsReadFinalChanges(ctx context.Context, req vsJournalRequest) vsJournalRepl
 	case req.Since.ID != out.Cursor.ID:
 		out.Why = "id"
 		return out
-	case from <= 0:
+	case from < 0:
 		out.Why = "missing"
 		return out
 	case from < mark.Lowest:
@@ -277,7 +277,7 @@ func (a *application) vsJournalMark(ctx context.Context, source string, p vsPair
 		return vsCursor{}
 	}
 	reply, err := reader.fileJournal(ctx, vsJournalRequest{Drive: p.Letter})
-	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next <= 0 {
+	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next < 0 {
 		return vsCursor{}
 	}
 	mark := reply.Cursor
@@ -346,7 +346,7 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 		a.vsFinalSetRun(p, run)
 		vsFinalScopeSet(p.Letter, nil, false)
 		if ctx.Err() == nil {
-			a.vsLog("Data drives: %s: the final copy compares every file: %s.", p.Letter+":", why)
+			a.vsLog("Data drives: %s the final copy compares every file: %s.", p.Letter+":", why)
 		}
 		return vsFinalOutcome{Mark: mark, Reason: why}
 	}
@@ -386,7 +386,7 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 		defer reader.SnapClose(context.Background(), snapID)
 	} else {
 		snapID = ""
-		a.vsLog("Data drives: %s: the final copy's shadow copy could not be taken: %v", p.Letter+":", snapErr)
+		a.vsLog("Data drives: %s the final copy's shadow copy could not be taken: %v", p.Letter+":", snapErr)
 	}
 	if ctx.Err() != nil {
 		return walk(mark, "stopped")
@@ -485,7 +485,7 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 	scopeRels = append(scopeRels, mirrored...)
 	vsFinalScopeSet(p.Letter, scopeRels, true)
 	note := vsFinalSummary(run)
-	a.vsLog("Data drives: %s: %s", p.Letter+":", note)
+	a.vsLog("Data drives: %s %s", p.Letter+":", note)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		if q.Dest == p.Dest {
 			q.Copied, q.Bytes, q.SnapBytes = run.FilesCopied, run.BytesDone, 0
@@ -799,7 +799,7 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			return res, fmt.Errorf("%d files are still in use on the old server and no shadow copy could be taken", len(fromSnap))
 		}
 		snap := vsSnapCopyWithID(ctx, reader, snapID, p.Dest, cacheRoot, fromSnap, func(line string) {
-			a.vsLog("Data drives: %s: %s", p.Letter+":", line)
+			a.vsLog("Data drives: %s %s", p.Letter+":", line)
 		}, nil)
 		if len(snap.Failed) > 0 {
 			return res, errors.New(snap.Failed[0])

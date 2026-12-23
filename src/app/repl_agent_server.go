@@ -755,10 +755,10 @@ func replPinnedClient(thumbprint string, timeout time.Duration) (*http.Client, e
 	}
 	transport := &http.Transport{
 		Proxy: nil,
-		DialContext: (&net.Dialer{
+		DialContext: replDialAny((&net.Dialer{
 			Timeout:   30 * time.Second,
 			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		}).DialContext, net.DefaultResolver.LookupIPAddr, time.Second),
 		IdleConnTimeout:       45 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: time.Second,

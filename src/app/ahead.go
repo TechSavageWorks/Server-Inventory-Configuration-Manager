@@ -708,7 +708,12 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 					if adds < 0 {
 						adds = 0
 					}
-					flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: "Journal checkpoint missing on " + L + " the final copy would walk every file (about " + ceShortDur(walk) + ").", Action: "refreshpass", Label: "Run a refresh pass now"})
+					if p.NoJournal != "" {
+						// A refresh pass leaves no checkpoint either (rule 396).
+						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: vsNoJournalText(p) + " This takes about " + ceShortDur(walk) + "."})
+					} else {
+						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: "Journal checkpoint missing on " + L + " the final copy would walk every file (about " + ceShortDur(walk) + "). Unless you choose another check, the cutover does that first, while the old server still works.", Action: "refreshpass", Label: "Run a refresh pass now"})
+					}
 				}
 			}
 			if c > copySec {
@@ -1008,6 +1013,9 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 			ji.State, ji.Detail = "valid", "The final copy reads only what changed since the last complete pass."
 		} else {
 			ji.State, ji.Detail, ji.Action, ji.Label = "missing", "The final copy would walk every file: "+why+".", "refreshpass", "Run a refresh pass now"
+			if p.NoJournal != "" && p.FinalFrom.ID == "" {
+				ji.Detail, ji.Action, ji.Label = vsNoJournalText(p), "", ""
+			}
 		}
 		v.Items = append(v.Items, ji)
 		pi := ahItem{ID: "perms-" + strings.ToUpper(p.Letter), Title: "Permissions of " + L, Action: "secsweep", Label: "Run it now"}

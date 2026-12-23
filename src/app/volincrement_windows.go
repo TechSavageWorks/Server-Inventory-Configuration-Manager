@@ -342,9 +342,17 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 		req.Since = p.Journal
 	}
 	reply, err := reader.fileJournal(ctx, req)
-	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next <= 0 {
-		a.vsLog("Data drives: %s: journal unavailable, comparing all files.", p.Letter)
+	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next < 0 {
+		why := "its answer does not belong to this drive"
+		if err != nil {
+			why = err.Error()
+		}
+		a.vsLog("Data drives: %s: journal unavailable, comparing all files (%s).", p.Letter, why)
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoJournal = why })
 		return vsCursor{}, false
+	}
+	if p.NoJournal != "" {
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoJournal = "" })
 	}
 	mark := reply.Cursor
 	mark.Checked, mark.Scope = now, scope

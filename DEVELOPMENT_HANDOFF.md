@@ -1,3 +1,15 @@
+## Live cutovers through the target, less downtime · 3.6.51 prepared (2026-12-23, not published yet)
+
+- Carries #1297 (rules 384 to 399): bulk and scheduled cutovers of live server moves through the target, catch-up before the old server stops (paused jobs resumed), drive passwords after a target update, finishing a rollback when the target comes back, and the turned-off replacement warning. Version 3.6.51 in `main.go` and the collector.
+- Signed preview build: [release run 51204829804](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51204829804) on 8eb758ac, EXE SHA-256 `bb6a0988587ba5e6563801c79975d80ec38403941618ba7bd8db349aa9f0a6ae`, published nothing. Waits for the lab before the batch.
+
+## App stays usable while a server is away · 3.6.50 published (2026-12-22)
+
+- [3.6.50](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.50) shipped at 21:39 UTC from [62679bfe8103](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/62679bfe81036348d4988283eda932f8aa6af5af) via #1298, batch #1299 and #1300. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51174551374) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51174551928) passed. See the [published verification](docs/VALIDATION.md#3650-published-verification).
+- Carries #1294 (rules 378 to 383: the application stays usable while a server is away, Cut over and Roll back the move answer every press, bulk and scheduled cutovers of live server moves refused, full compare after a rolled-back move), #1272 (3.6.44 record) and #1295 (3.6.49 record). The `ui` CI jobs now have 30 minutes.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51177235955) and from [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51177241169) to 3.6.50 each passed 46 checks.
+- Known: a drive password that was not remembered is lost when the Target Service restarts, so after updating a target, type it once in the job with Remember ticked (fix in 3.6.51, rule 395). Bulk and scheduled cutovers of live server moves return in 3.6.51.
+
 ## Shared plan settings finished, one-press agent update · 3.6.49 published (2026-12-22)
 
 - [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.49) shipped at 15:53 UTC from [1705b1e8dd3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1705b1e8dd3c7eab1636364522c450350eab4dbc) via #1290, batch #1292 and #1293. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563142) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563651) passed. See the [published verification](docs/VALIDATION.md#3649-published-verification).
@@ -38,7 +50,9 @@ The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory
 
 ## Update size limit 128 MiB · 3.6.44 published (2026-12-22)
 
-- **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+- **3.6.44** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.44)): app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+- #1263, batch #1268, publish #1269. Tag `v3.6.44` on `646bb6cb`, Publish Release run 50990666617, published 06:40 UTC. EXE SHA-256 `c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277`.
+- The first CI run of #1269 failed once in `TestRecoveryConfigurationTwoDisks`: two test receivers were given the same random port, and an agent refuses a second job to the same address and disk. The test now keeps the ports apart (`listenApart`); the app was not at fault.
 
 ## Reconnect, new job and Disk details fixes · 3.6.43 published (2026-12-22)
 

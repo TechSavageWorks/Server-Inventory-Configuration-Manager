@@ -61,10 +61,12 @@ type replTargetInfo struct {
 	// StartupChecks is set by a Target Service that holds an agent pairing
 	// for background startup and application checks (rule 316): a console
 	// opening as administrator must leave it running.
-	StartupChecks   bool               `json:"startupChecks,omitempty"`
-	VolSyncHasCreds bool               `json:"volSyncHasCreds,omitempty"`
-	VolSyncPlan     *vsPlan            `json:"volSyncPlan,omitempty"`
-	LiveCut         *lcView            `json:"liveCut,omitempty"`
+	StartupChecks   bool    `json:"startupChecks,omitempty"`
+	VolSyncHasCreds bool    `json:"volSyncHasCreds,omitempty"`
+	VolSyncPlan     *vsPlan `json:"volSyncPlan,omitempty"`
+	LiveCut         *lcView `json:"liveCut,omitempty"`
+	// LiveCutAt is a cutover set for a time (rule 386).
+	LiveCutAt       *lcTimed           `json:"liveCutAt,omitempty"`
 	BootHereRecord  *bhRecord          `json:"bootHereRecord,omitempty"`
 	PermanentRecord *bhPermanentRecord `json:"permanentRecord,omitempty"`
 	FailoverCount   int                `json:"failoverCount,omitempty"`
@@ -147,7 +149,9 @@ func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, e
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
+			// A server that restarts answers no connection at all; the page
+			// must not wait half a minute for each read (rule 378).
+			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
 		IdleConnTimeout:       45 * time.Second,
@@ -294,6 +298,47 @@ type replTargetConsole struct {
 	describe  func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
 	refreshMu sync.Mutex
 	liveSaved time.Time
+	// away holds, for a target that did not answer, when a page's read
+	// may ask it again (rule 378).
+	away map[string]time.Time
+}
+
+// replTargetAwayFor is how long the page's reads leave a target alone after
+// it did not answer. Actions always go to it.
+const replTargetAwayFor = 10 * time.Second
+
+// noteAnswer records whether a target answered just now. A read the page
+// itself dropped says nothing about the target.
+func (c *replTargetConsole) noteAnswer(id string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		delete(c.away, id)
+		return
+	}
+	if c.away == nil {
+		c.away = map[string]time.Time{}
+	}
+	c.away[id] = time.Now().Add(replTargetAwayFor)
+}
+
+// awayText says why a read of a target is not sent now, or "".
+func (c *replTargetConsole) awayText(id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !time.Now().Before(c.away[id]) {
+		return ""
+	}
+	name := "The target server"
+	for _, record := range c.targets {
+		if record.ID == id {
+			name = targetDisplayName(*record)
+		}
+	}
+	return name + " is not answering. It may be restarting. This is asked again every few seconds."
 }
 
 func replTargetLiveCachePath(path string) string {
@@ -819,6 +864,54 @@ func (c *replTargetConsole) FindByReceiver(address, thumbprint string) (replTarg
 	return replTargetRow{}, false
 }
 
+func volSyncPlanMatchesJob(plan *vsPlan, agentID, jobID string) bool {
+	return plan != nil && plan.Job != "" && plan.Job == jobID && (plan.Agent == "" || plan.Agent == agentID)
+}
+
+// lcPlanAsk is how long a target is asked whether it holds a job's drives.
+const lcPlanAsk = 15 * time.Second
+
+func lcHoldsDrives(name string) string {
+	return "Nothing was stopped. The drives of this server are copied to " + name + ", which makes their last copy and takes over. Open the job in Replicate servers and choose Cut over there."
+}
+
+// lcPlanWhyNot reads a target's answer for agentAloneWhyNot. No answer is not
+// the same as no drives.
+func lcPlanWhyNot(name string, info replTargetInfo, err error, agentID, jobID string) string {
+	if err != nil {
+		return "Nothing was stopped. " + name + " did not say whether it copies this server's drives (" + strings.TrimSuffix(err.Error(), ".") + "). Without its last copy, changes would be missing on the new server. Check that it is on and connected, then choose Cut over again."
+	}
+	if volSyncPlanMatchesJob(info.VolSyncPlan, agentID, jobID) {
+		return lcHoldsDrives(name)
+	}
+	return ""
+}
+
+// agentAloneWhyNot asks the targets a job can belong to, the chosen one and
+// the one that receives its copies, whether they hold its drive plan. A plan
+// seen before on any target counts without asking.
+func (c *replTargetConsole) agentAloneWhyNot(ctx context.Context, targetID, agentID, jobID, address, thumbprint string, ask func(context.Context, string) (replTargetInfo, error)) string {
+	receiver, _ := c.FindByReceiver(address, thumbprint)
+	rows := c.List()
+	for _, row := range rows {
+		if row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agentID, jobID) {
+			return lcHoldsDrives(row.Name)
+		}
+	}
+	for _, row := range rows {
+		if row.ID == "" || row.ID != targetID && row.ID != receiver.ID {
+			continue
+		}
+		askCtx, cancel := context.WithTimeout(ctx, lcPlanAsk)
+		info, err := ask(askCtx, row.ID)
+		cancel()
+		if why := lcPlanWhyNot(row.Name, info, err, agentID, jobID); why != "" {
+			return why
+		}
+	}
+	return ""
+}
+
 func (c *replTargetConsole) VolSyncPlans() []*vsPlan {
 	rows := c.List()
 	var plans []*vsPlan
@@ -889,9 +982,15 @@ func (c *replTargetConsole) fetchOneNetUse(ctx context.Context, targetID string)
 			Error:      err.Error(),
 		}, rec, false
 	}
+	if why := c.awayText(targetID); why != "" {
+		return nuView{At: now, Scope: "target", TargetID: rec.ID, TargetName: name, Error: why}, rec, false
+	}
 	callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	view, unsupported, fErr := fetchTargetNetUse(callCtx, client)
 	cancel()
+	if ctx.Err() == nil && errors.Is(fErr, context.DeadlineExceeded) {
+		c.noteAnswer(targetID, fErr)
+	}
 	if unsupported {
 		return nuView{
 			At:          now,

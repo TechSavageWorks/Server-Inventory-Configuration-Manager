@@ -122,6 +122,20 @@ type vsPair struct {
 	// pass began; the live cutover's final copy reads changes from it
 	// (rule 294). Quick copies never move it; a failed pass leaves it.
 	FinalFrom vsCursor `json:"finalFrom,omitempty"`
+	// WholeAt is when the last complete pass that compared every file began.
+	// A copy from the journal never moves it, so it alone proves what is on
+	// the drive (rule 383). Versions before 3.6.50 did not record it.
+	WholeAt time.Time `json:"wholeAt,omitempty"`
+	// Recompare says that the moved server used this drive and no pass has
+	// compared every file since: a cutover does that before the old server
+	// stops (rule 389). The page reads it.
+	Recompare bool `json:"recompare,omitempty"`
+	// TouchedFor is the run of the moved server whose changed files were
+	// already picked out to be copied again (rule 397).
+	TouchedFor time.Time `json:"touchedFor,omitempty"`
+	// NoJournal is why the last complete pass could not read the old drive's
+	// change journal, "" when it could (rule 396).
+	NoJournal string `json:"noJournal,omitempty"`
 	// FinalRun is what the last final copy did, or is doing.
 	FinalRun *vsFinalRun `json:"finalRun,omitempty"`
 	// SecSweep is the last comparison of every item's security made while
@@ -1179,7 +1193,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
-	q.FinalFrom, q.FinalRun = vsCursor{}, nil
+	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", time.Time{}
 	q.SecSweep, q.NoAudit = nil, false
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0

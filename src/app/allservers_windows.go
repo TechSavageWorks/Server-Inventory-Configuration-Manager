@@ -124,7 +124,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	in.Testing = a.asTestingJobs(console)
 	in.VolSync = a.vsPlanCopy()
 	a.volsync.mu.Lock()
-	held := a.volsync.password != ""
+	held := a.volsync.signIns.Usable(in.VolSync, a.volsync.password, time.Now())
 	a.volsync.mu.Unlock()
 	cut := a.livecut.View()
 	if loc, ok := a.localTargetServiceClient(); ok {
@@ -313,18 +313,9 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
 		cutoverLock: &a.reverse.operation,
 		copyAction:  a.replCopyAction,
-		cutoverGate: func(ctx context.Context, c replAgentAPI, row asRow) error {
-			jobs, err := c.Jobs(ctx)
-			if err != nil {
-				return errors.New("the source agent did not answer, so the job's readiness could not be checked: " + err.Error())
-			}
-			for _, view := range jobs.Jobs {
-				if view.Spec.ID == row.Job {
-					return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "")
-				}
-			}
-			return errors.New("that job no longer exists")
-		},
+		cutoverGate: a.asCutoverGate,
+		takeover:    a.asTakeover,
+		dropTimed:   a.lcTimeDrop,
 		checkReceiver: func(ctx context.Context, link replReceiverLink) (bool, error) {
 			address, err := vmReceiverAddress(link.Address)
 			if err != nil {
@@ -783,4 +774,47 @@ func (a *application) handlePlanGroupAction(response http.ResponseWriter, input 
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	}
+}
+
+// asCutoverGate decides on one job of a bulk cutover from what its agent
+// answers now. Only the agent cuts over here, so a job whose drives a target
+// copies is refused (rule 382).
+func (a *application) asCutoverGate(ctx context.Context, c replAgentAPI, row asRow) error {
+	jobs, err := c.Jobs(ctx)
+	if err != nil {
+		return errors.New("the source agent did not answer, so the job's readiness could not be checked: " + err.Error())
+	}
+	for _, view := range jobs.Jobs {
+		if view.Spec.ID == row.Job {
+			return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "")
+		}
+	}
+	return errors.New("that job no longer exists")
+}
+
+// asTakeover cuts one job of a bulk cutover over where its drive plan is, as
+// its Cut over window does, with the choices saved in the job (rule 384); at
+// a set time that computer keeps the time (rule 386).
+func (a *application) asTakeover(ctx context.Context, c replAgentAPI, row asRow, at time.Time) (bool, error) {
+	jobs, err := c.Jobs(ctx)
+	if err != nil {
+		return false, errors.New("the source agent did not answer, so nothing was started: " + err.Error())
+	}
+	for _, view := range jobs.Jobs {
+		if view.Spec.ID != row.Job {
+			continue
+		}
+		var when []time.Time
+		if !at.IsZero() {
+			when = []time.Time{at}
+		}
+		if started, _, _, err := a.startJobTakeover(ctx, c, row.Agent, view.Spec, "", "", false, when...); started || err != nil {
+			return started, err
+		}
+		if why := a.lcAgentAloneWhyNot(ctx, "", row.Agent, view.Spec); why != "" {
+			return false, errors.New(why)
+		}
+		return false, nil
+	}
+	return false, errors.New("that job no longer exists")
 }

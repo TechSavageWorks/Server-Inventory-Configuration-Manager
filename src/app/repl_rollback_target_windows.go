@@ -50,6 +50,9 @@ func (a *application) lmCleanTarget(job string) string {
 		}
 	}
 	if a.livecut.rolledBack("", job, time.Now()) { // job IDs are unique; the agent record may have been paired again
+		if t := a.lcTimeNow(); t != nil {
+			a.lcTimeForget(t.Agent, job)
+		}
 		if note != "" {
 			note += " "
 		}
@@ -79,7 +82,74 @@ func (a *application) vsEndFinal(job string) bool {
 			resumed = true
 		}
 	}
+	a.vsDropOldMarks(job)
 	return resumed
+}
+
+// vsRanAsMoved is when this computer was last ready to start as a job's old
+// server, zero when it never was. A person can restart it by hand, so being
+// prepared counts, and so does a cutover that finished here.
+func (a *application) vsRanAsMoved(job string) time.Time {
+	var last time.Time
+	if job == "" {
+		return last
+	}
+	later := func(times ...time.Time) {
+		for _, t := range times {
+			if t.After(last) {
+				last = t
+			}
+		}
+	}
+	if r := a.sfLoadRecord(); r != nil && r.Job == job {
+		later(r.PreparedAt, r.RestartAt)
+	}
+	if r := a.bhLoadRecord(); r != nil && r.Job == job {
+		later(r.PreparedAt, r.RestartAt)
+	}
+	if v := a.livecut.View(); v != nil && v.Job == job && v.Done {
+		later(v.Finished)
+	}
+	return last
+}
+
+// vsDropOldMarks makes the next copy of every drive of a job compare every
+// file when this computer ran as the moved server since its last one.
+func (a *application) vsDropOldMarks(job string) {
+	plan, ran := a.vsPlanCopy(), a.vsRanAsMoved(job)
+	if plan == nil || plan.Job != job || ran.IsZero() {
+		return
+	}
+	for _, p := range plan.Pairs {
+		files, perms := vsDropMarksBefore(&p, ran)
+		if say := vsDroppedMarksSay(p.Letter, files, perms); say != "" {
+			a.vsSetPair(p.Letter, func(q *vsPair) { vsDropMarksBefore(q, ran) })
+			a.vsLog("%s", say)
+		}
+	}
+}
+
+// vsMarkRecompare does it ahead of the next copy, so that the page and a
+// cutover know that every file has to be compared (rule 389). While this
+// computer is prepared or runs a cutover the drives' last copy counts.
+func (a *application) vsMarkRecompare() {
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Job == "" || a.vsCuttingOver(plan) || a.lcPreparedFor(plan.Job) || permIsNativeVHDBoot() {
+		return
+	}
+	a.vsDropOldMarks(plan.Job)
+}
+
+// vsPassPair is the pair a pass works with, a final copy's too, without what
+// the moved server made worthless. It is asked at every pass: a rollback may
+// have ended without this computer being told, or in an older version that
+// kept the marks.
+func (a *application) vsPassPair(p vsPair) vsPair {
+	if plan := a.vsPlanCopy(); plan != nil {
+		a.vsDropOldMarks(plan.Job)
+		vsDropMarksBefore(&p, a.vsRanAsMoved(plan.Job))
+	}
+	return p
 }
 
 // lmCleanRemoteTarget asks the paired Target Service that received the job
@@ -88,10 +158,10 @@ func (a *application) vsEndFinal(job string) bool {
 // entry and its hold on the copy, so the copied disk never replicates
 // again. It returns what happened, in plain words ("" when no paired target
 // holds this job).
-func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, job string) string {
+func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, job string) (note string, untold bool) {
 	targets := a.replTargets()
 	if targets == nil || console == nil || job == "" {
-		return ""
+		return "", false
 	}
 	var spec *replJobSpec
 	if rows, _ := console.Rows(); rows != nil {
@@ -121,14 +191,14 @@ func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, 
 		}
 	}
 	if !found {
-		return ""
+		return "", false
 	}
 	if info := target.Live.Info; info != nil && !lmHasCapability(info.Capabilities, "rollback-release") {
-		return "The target " + target.Name + " runs an older version and still holds the copy. Update its Target Service, then choose Roll back again."
+		return "The target " + target.Name + " runs an older version and still holds the copy. Update its Target Service, then choose Roll back again.", false
 	}
 	client, err := targets.Client(target.ID)
 	if err != nil {
-		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). Choose Roll back again."
+		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). " + lmUntoldSay, true
 	}
 	body, _ := json.Marshal(map[string]string{"job": job})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -143,13 +213,53 @@ func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, 
 		err = errors.New(firstNonEmpty(answer.Error, fmt.Sprintf("HTTP %d", status)))
 	}
 	if err != nil {
-		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). Choose Roll back again."
+		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). " + lmUntoldSay, true
 	}
 	go targets.RefreshOne(context.Background(), target.ID)
 	if answer.Note == "" {
-		return ""
+		return "", false
 	}
-	return "On " + target.Name + ": " + answer.Note
+	return "On " + target.Name + ": " + answer.Note, false
+}
+
+const lmUntoldSay = "It is told by itself when it answers, as long as this application stays open. Until then the job shows Finish the rollback."
+
+// lmTellLater tells a target that did not answer during a rollback as soon
+// as it does (rule 398). Until it knows, it holds the copy and its record
+// says that the cutover finished.
+func (a *application) lmTellLater(console *replConsole, agentID, agent, job string, at time.Time) {
+	if at.IsZero() {
+		return
+	}
+	if _, waiting := a.lmTelling.LoadOrStore(job, true); waiting {
+		return
+	}
+	go func() {
+		defer a.lmTelling.Delete(job)
+		for end := time.Now().Add(24 * time.Hour); time.Now().Before(end); {
+			time.Sleep(30 * time.Second)
+			client, err := console.Client(agentID)
+			if err != nil {
+				return // no longer in the list
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			st := lmReadState(ctx, client, job)
+			cancel()
+			tell, stop := lmTellNow(st, at)
+			if stop {
+				return
+			}
+			if !tell {
+				continue
+			}
+			note, untold := a.lmCleanRemoteTarget(console, agentID, agent, job)
+			if untold {
+				continue
+			}
+			a.replLog("The target of " + job + " was told about the rollback now that it answers. " + note)
+			return
+		}
+	}()
 }
 
 func lmHasCapability(caps []string, want string) bool {

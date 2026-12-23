@@ -606,10 +606,13 @@ func lmPickOwnEntry(entries []permBootEntry, current string) (string, error) {
 
 // lmState is what a live move's rollback sees at the server's address.
 type lmState struct {
-	Review        string            `json:"review,omitempty"`
-	CutoverAt     time.Time         `json:"cutoverAt,omitempty"`
-	Restoring     bool              `json:"restoring,omitempty"`
-	PowerReady    bool              `json:"powerReady,omitempty"`
+	Review     string    `json:"review,omitempty"`
+	CutoverAt  time.Time `json:"cutoverAt,omitempty"`
+	Restoring  bool      `json:"restoring,omitempty"`
+	PowerReady bool      `json:"powerReady,omitempty"`
+	// PowerWay is how this console can turn the old server on now: "vm",
+	// "wake" or "none". It is no part of the review.
+	PowerWay      string            `json:"powerWay,omitempty"`
 	OtherMove     bool              `json:"otherMove,omitempty"`
 	Answering     bool              `json:"answering"`
 	Error         string            `json:"error,omitempty"`
@@ -696,9 +699,24 @@ func lmRollbackRefusal(st lmState, oldConfirmed bool) string {
 // with the cutover it rolled back on record), so Roll back again only tells
 // the target servers again, which the first try's note asks for. Rule 358:
 // the lab's first try found the target's receiver off, and the repeat was
-// refused as "not cut over", so the target never learned of it.
+// refused as "not cut over", so the target never learned of it. A job that
+// was resumed meanwhile counts too: its target still holds the copy, so no
+// round can finish until it is told (rule 398).
 func lmRollbackRetry(st lmState) bool {
-	return st.Answering && !st.Moved && !st.OtherMove && st.JobState == replStatePaused && !st.CutoverAt.IsZero()
+	return st.Answering && !st.Moved && !st.OtherMove && (st.JobState == replStatePaused || st.JobState == replStateHeld || lcReplicates(st.JobState)) && !st.CutoverAt.IsZero()
+}
+
+// lmTellNow says whether a target that did not answer during a rollback is
+// told of it now, and whether to stop trying: only while the old server
+// itself still says that the very cutover at was rolled back.
+func lmTellNow(st lmState, at time.Time) (tell, stop bool) {
+	if !st.Answering || st.Error != "" {
+		return false, false
+	}
+	if lmRollbackRetry(st) && st.CutoverAt.Equal(at) {
+		return true, false
+	}
+	return false, true
 }
 
 // lmNewAgent: agents from 3.5.84 report movedFor in hello, so silence means

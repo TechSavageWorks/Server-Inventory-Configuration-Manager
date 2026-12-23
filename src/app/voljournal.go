@@ -41,7 +41,46 @@ func (p vsPair) canUseJournal(scope string, now time.Time) bool {
 	return !p.StagePending && p.Journal.usable(scope, now) && p.State == "done" && !p.LastOK.IsZero() && p.LastPass.Equal(p.LastOK) && !p.Resume && !p.Full && !p.SnapMissed && p.Failed == 0
 }
 
+// vsDropMarksBefore forgets a drive's journal positions unless every file was
+// compared after ran, when this computer was prepared to start as the old server (rule 383).
+// The moved server may have written on the drive since, and the old server's
+// journal knows nothing of that: only comparing every file brings it back.
+// files says that a journal position went, so the next copy compares every
+// file; perms that only the older comparison of the permissions may have.
+func vsDropMarksBefore(q *vsPair, ran time.Time) (files, perms bool) {
+	if ran.IsZero() {
+		return false, false
+	}
+	// The position's own time is no proof: a final copy from the journal
+	// gives it a new one, and versions before 3.6.50 made such copies from a
+	// position older than the rollback.
+	// A drive without a position is marked too, once: a copy must have run.
+	if !q.WholeAt.After(ran) && (q.Journal.ID != "" || q.FinalFrom.ID != "" || !q.Recompare && q.Dest != "" && !q.LastOK.IsZero()) {
+		q.Journal, q.FinalFrom, q.Recompare, files = vsCursor{}, vsCursor{}, true, true
+	}
+	if q.SecSweep != nil && !q.SecSweep.At.After(ran) {
+		q.SecSweep, perms = nil, true
+	}
+	return files, perms
+}
+
+// vsDroppedMarksSay is the log line for what vsDropMarksBefore forgot, "" for
+// nothing. A drive that was compared whole since then keeps its position, and
+// its next copy rightly goes by the change journal: the line must not promise
+// otherwise (lab, 2026-12-22).
+func vsDroppedMarksSay(letter string, files, perms bool) string {
+	switch {
+	case files:
+		return "Data drives: " + letter + ": was used by the moved server, so its next copy compares every file."
+	case perms:
+		return "Data drives: " + letter + ": every file was compared since the moved server used it, but the permissions were not. The cutover compares them all again."
+	}
+	return ""
+}
+
+// A new change journal starts at position 0, which is as good as any other: a
+// position is missing when its ID is empty (rule 385).
 func (c vsCursor) usable(scope string, now time.Time) bool {
 	age := now.Sub(c.Checked)
-	return c.ID != "" && c.Next > 0 && c.Scope == scope && age >= 0 && age < 24*time.Hour
+	return c.ID != "" && c.Next >= 0 && c.Scope == scope && age >= 0 && age < 24*time.Hour
 }

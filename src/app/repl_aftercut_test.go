@@ -323,7 +323,16 @@ func TestRollbackAgainOnlyRetellsTheTargets(t *testing.T) {
 	if !lmRollbackRetry(done) {
 		t.Fatal("a rolled-back job must allow telling the targets again")
 	}
+	for _, state := range []string{replStateIdle, replStateSyncing, replStateError, replStateHeld} {
+		if st := done; true {
+			st.JobState = state
+			if !lmRollbackRetry(st) {
+				t.Errorf("a resumed job (%s) still has a target to tell", state)
+			}
+		}
+	}
 	for name, st := range map[string]lmState{
+		"cutting over":      {Answering: true, JobState: replStateCutover, CutoverAt: at},
 		"never cut over":    {Answering: true, JobState: replStatePaused},
 		"still cut over":    {Answering: true, JobState: replStateCutDone, CutoverAt: at},
 		"moved server":      {Answering: true, Moved: true, JobState: replStatePaused, CutoverAt: at},
@@ -332,6 +341,37 @@ func TestRollbackAgainOnlyRetellsTheTargets(t *testing.T) {
 	} {
 		if lmRollbackRetry(st) {
 			t.Errorf("%s: must not count as a retry", name)
+		}
+	}
+}
+
+// Rule 398: a target that was off is told later, but never of another
+// cutover than the one that was rolled back.
+func TestATargetIsToldOfARollbackOnlyWhileItStands(t *testing.T) {
+	at := time.Date(2026, 12, 22, 22, 50, 0, 0, time.UTC)
+	back := lmState{Answering: true, Computer: "OLDSRV", JobState: replStatePaused, CutoverAt: at}
+	if tell, stop := lmTellNow(back, at); !tell || stop {
+		t.Fatal("told while the rollback stands")
+	}
+	for name, st := range map[string]lmState{
+		"no answer":       {},
+		"unreadable jobs": {Answering: true, Error: "timeout"},
+	} {
+		if tell, stop := lmTellNow(st, at); tell || stop {
+			t.Errorf("%s: must be asked again later", name)
+		}
+	}
+	again := back
+	again.JobState = replStateCutDone
+	other := back
+	other.CutoverAt = at.Add(time.Hour)
+	for name, st := range map[string]lmState{
+		"cut over again":  again,
+		"another cutover": other,
+		"moved server":    {Answering: true, Moved: true, JobState: replStatePaused, CutoverAt: at},
+	} {
+		if tell, stop := lmTellNow(st, at); tell || !stop {
+			t.Errorf("%s: must end it", name)
 		}
 	}
 }

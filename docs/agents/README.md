@@ -557,4 +557,25 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [375](rules/371-380.md#rule-375) | One press of Update agent ends in an updated agent, also while a job copies continuously |
 | [376](rules/371-380.md#rule-376) | Ask the service itself before saying that its update failed |
 | [377](rules/371-380.md#rule-377) | A password the cutover needs is asked for early, and in the Cut over window |
+| [378](rules/371-380.md#rule-378) | A server that is away never stalls the page or closes the application |
+| [379](rules/371-380.md#rule-379) | A press is answered at once, and a background check never takes a button away |
+| [380](rules/371-380.md#rule-380) | Every agent update restarts within seconds, and an old recovery point says why |
+| [381](rules/381-390.md#rule-381) | A row never hides what a job needs, and never guesses about an agent |
+| [382](rules/381-390.md#rule-382) | The old server's agent never cuts a live move over alone |
+| [383](rules/381-390.md#rule-383) | After a rollback the next copy compares every file |
+| [384](rules/381-390.md#rule-384) | A bulk Cut over runs a live server move where its drives are |
+| [385](rules/381-390.md#rule-385) | Position 0 of a change journal is a position |
+| [386](rules/381-390.md#rule-386) | A live move's target keeps the time of its cutover |
+| [387](rules/381-390.md#rule-387) | A drive that quick copies keep current is never "Behind" |
+| [388](rules/381-390.md#rule-388) | An older Target Service is updated with one press on the job |
+| [389](rules/381-390.md#rule-389) | After a rollback the whole compare runs before the old server stops |
+| [390](rules/381-390.md#rule-390) | An answer about the replacement holds while only the original server changes |
+| [391](rules/391-400.md#rule-391) | A cutover of several servers says why one did not start |
+| [392](rules/391-400.md#rule-392) | A live cutover lets the running round finish before anything stops |
 | [393](rules/391-400.md#rule-393) | The updater looks and works like NoCap's |
+| [394](rules/391-400.md#rule-394) | The log says where a cutover's time goes |
+| [395](rules/391-400.md#rule-395) | The drive copies never send a missing or refused password |
+| [396](rules/391-400.md#rule-396) | A cutover sends and compares what is missing before anything stops |
+| [397](rules/391-400.md#rule-397) | After a rollback, files the moved server may have changed are copied again |
+| [398](rules/391-400.md#rule-398) | A rollback stays finishable until the target knows of it |
+| [399](rules/391-400.md#rule-399) | A set cutover starts from a paused job too, and says so when it did not |

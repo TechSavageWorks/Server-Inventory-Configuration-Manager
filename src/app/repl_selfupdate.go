@@ -36,6 +36,13 @@ const (
 	replUpdateHoldLimit             = 15 * time.Minute // rounds go on by themselves after this
 )
 
+// replSelfUpdateRestartDelays are the waits before Windows starts the updated
+// agent. Windows counts every stop of the last 24 hours and takes the next
+// wait in the list, so all three are the same: the third update of a day must
+// not wait longer than the first (rule 380). The new agent restores the
+// standard schedule as soon as it starts.
+var replSelfUpdateRestartDelays = [3]time.Duration{2 * time.Second, 2 * time.Second, 2 * time.Second}
+
 var (
 	errReplAgentNoDirectUpdate = errors.New("the agent does not support direct updates")
 	errReplAgentUpdateBusy     = errors.New("the agent is busy and cannot update right now")
