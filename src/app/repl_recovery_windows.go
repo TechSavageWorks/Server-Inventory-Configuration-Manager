@@ -68,7 +68,7 @@ func (a *application) decorateRecovery(rows []replAgentRow, summary *replSummary
 		summary.Healthy, summary.Behind = 0, 0
 	}
 	local := a.vsPlanCopy()
-	for _, row := range rows {
+	for n, row := range rows {
 		for i, j := range row.Live.Jobs {
 			var plan *vsPlan
 			if volSyncPlanMatchesJob(local, row.ID, j.Spec.ID) {
@@ -78,7 +78,15 @@ func (a *application) decorateRecovery(rows []replAgentRow, summary *replSummary
 			r := recoveryAtTarget(row, j, plan, target, paired, now)
 			row.Live.Jobs[i].Recovery = &r
 			timed, _ := a.lcTimeHeld(row.ID, j.Spec.ID)
-			row.Live.Jobs[i].TimedCutover = timed.Shown(j.Status.State, now)
+			shown := timed.Shown(j.Status.State, now)
+			row.Live.Jobs[i].TimedCutover = shown
+			if alert, ok := lcMissedAlert(shown, j); ok {
+				// A new list: the console keeps the agent's own.
+				rows[n].Live.Alerts = append([]replAlert{alert}, rows[n].Live.Alerts...)
+				if summary != nil {
+					summary.Alerts++
+				}
+			}
 			row.Live.Jobs[i].RPOSecond = r.AgeSeconds
 			if summary == nil || !row.Live.Reachable {
 				continue

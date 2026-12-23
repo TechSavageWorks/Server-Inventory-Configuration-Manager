@@ -109,6 +109,11 @@ func (r *dcRunner) Load() error {
 				p.Steps[id] = s
 			}
 		}
+		if p.Schedule != nil && cutoverIsMissed(p.Schedule.At, r.now()) {
+			// Never run late (rule 408), as the schedule window says.
+			p.Note = "The scheduled " + strings.ToLower(dcPhaseNames[p.Schedule.Phase]) + " at " + uiWhen(p.Schedule.At) + " did not start: the application was closed at that time."
+			p.Schedule = nil
+		}
 	}
 	r.plans = plans
 	return nil

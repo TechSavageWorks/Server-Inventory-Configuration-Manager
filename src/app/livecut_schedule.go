@@ -76,6 +76,18 @@ func lcTimeEnded(t *lcTimed, v *lcView, started, now time.Time) *lcTimed {
 	return &out
 }
 
+// lcMissedAlert is the open alert of a cutover that was not started at its
+// time, or stopped (rule 410). It comes from the target's record, so it is
+// there once, also when this application was closed at the time, until the
+// missed time is cleared or the job is cut over.
+func lcMissedAlert(t *lcTimed, job replJobView) (replAlert, bool) {
+	text := t.MissedText()
+	if text == "" || job.Status.State == replStateCutDone {
+		return replAlert{}, false
+	}
+	return replAlert{Time: t.Missed, Job: job.Spec.ID, JobName: job.Spec.Name, Level: "warning", Kind: "missed", Text: text}, true
+}
+
 const (
 	// lcTimeTellFor is how old a missed cutover may be when its alert is
 	// sent: the application that sends it may have been closed all night.

@@ -462,7 +462,7 @@ type replAlert struct {
 	Job     string    `json:"job"`
 	JobName string    `json:"jobName"`
 	Level   string    `json:"level"` // warning or error
-	Kind    string    `json:"kind"`  // rpo, failing, cutover, stopped
+	Kind    string    `json:"kind"`  // rpo, failing, cutover, stopped, missed
 	Text    string    `json:"text"`
 	Cleared bool      `json:"cleared"`
 }

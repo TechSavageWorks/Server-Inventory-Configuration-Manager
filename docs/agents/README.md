@@ -587,3 +587,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [405](rules/401-410.md#rule-405) | Every press of a password answers, and a saved one can be forgotten |
 | [406](rules/401-410.md#rule-406) | A pause costs neither the comparison after a rollback nor downtime |
 | [407](rules/401-410.md#rule-407) | Cut over waits for answers that are not there yet |
+| [408](rules/401-410.md#rule-408) | A cutover missed while the application was closed asks first |
+| [409](rules/401-410.md#rule-409) | An update never changes the old VM of an earlier cutover by itself |
+| [410](rules/401-410.md#rule-410) | A missed live cutover is an open alert |

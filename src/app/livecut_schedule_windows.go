@@ -403,6 +403,7 @@ func (a *application) lcTimeAlert(now time.Time) {
 		} else if !first {
 			return
 		}
+		a.jobLog(t.Job, "%s", t.MissedText())
 		name := "a live server move"
 		if plan != nil && plan.Source != "" {
 			name = plan.Source

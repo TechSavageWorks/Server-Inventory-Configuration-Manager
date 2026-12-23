@@ -9669,6 +9669,45 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert(await f.page.evaluate(()=>{const d=document.querySelector('#settingsDialog').getBoundingClientRect();return d.bottom<=innerHeight&&d.right<=innerWidth;}),'Settings fits at 1024x768');await f.page.locator('#settingsClose').click();}
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A cutover missed while the application was closed asks first: the row says so, one button cuts over now and one clears the time, for plan VMs, SQL databases and the old VM of an earlier cutover',async()=>{const f=await fixture(browser);try{
+  const missed=new Date(Date.now()-8*3600000).toISOString();
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:1,testing:0,scheduled:0,done:0,failed:0},vms:[
+   {id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0,cutoverMissed:missed}]}];
+  await goPlanVms(f);const row=f.page.locator('#asRows tr[data-dp-id]').filter({hasText:'APP01'});await row.waitFor();
+  assert.match(await row.innerText(),/Cutover missed/,'the row says the time was missed');
+  await mpPick(f,'APP01');await f.page.waitForFunction(()=>/was not started: the application was closed/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  await row.locator('[data-mp-misscut="vm-a"]').click();const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
+  assert(!f.planCalls.some(c=>c.body.action==='resumeCutover'),'nothing starts before the confirmation');
+  await f.page.locator('#migrateConfirmInput').fill('Wave 1');await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='resumeCutover');i++){await f.page.waitForTimeout(100);}
+  assert(f.planCalls.some(c=>c.body.action==='resumeCutover'&&c.body.vmIds[0]==='vm-a'),'Cut over now starts it');
+  await f.page.locator('#asPane [data-mp-missclear="vm-a"]').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='cancelCutover');i++){await f.page.waitForTimeout(100);}
+  assert(f.planCalls.some(c=>c.body.action==='cancelCutover'&&c.body.vmIds[0]==='vm-a'),'Clear the missed time clears it');
+  await f.page.screenshot({path:out+'/missed-cutover-plan.png'});
+  // SQL databases.
+  f.sqlFix.plans[0].databases[0].cutoverMissed=missed;
+  await goTool(f,'sqlmove');const db=f.page.locator('.sq-plan-table tr[data-dp-id="q1|Payroll"]');await db.locator('[data-sq-misscut="Payroll"]').waitFor();
+  assert.match(await db.innerText(),/Cutover missed/);
+  await db.locator('[data-sq-misscut="Payroll"]').click();await f.page.waitForFunction(()=>document.querySelector('#sqCutForm').open);
+  assert.match(await f.page.locator('#sqCutWho').textContent(),/1 database: Payroll/);assert(await f.page.locator('#sqCutRun').isDisabled(),'it is confirmed like every cutover');
+  await f.page.locator('#sqCutCancel').click();
+  await f.page.screenshot({path:out+'/missed-cutover-sql.png'});
+  await f.page.evaluate(()=>{const b=document.querySelector('[data-sq-row="q1"]:checked');if(b){b.click();}});
+  await f.page.locator('#sqPane [data-sq-missclear="Payroll"]').click();
+  for(let i=0;i<50&&!f.sqlCalls.some(c=>c.body.action==='unschedule');i++){await f.page.waitForTimeout(100);}
+  const un=f.sqlCalls.find(c=>c.body.action==='unschedule');assert(un&&un.body.names[0]==='Payroll',JSON.stringify(un));
+  // The old VM of a job cut over before the update changes only on a press (rule 409).
+  f.plans.plans=[];f.servers.rows=[{percent:-1,lagSeconds:-1,wave:0,detail:'',reason:'',key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP09',agent:'a1',job:'j1',state:'cutover',stateText:'Cut over',actions:['oldvm'],oldVM:'APP09-vm',oldVMFix:'Disconnect and rename the old VM now'}];
+  f.servers.summary={total:1,states:{cutover:1},plans:[]};
+  await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-dp-id="job:a1|j1"]');await asPick(f,'job:a1|j1');
+  await viaTask(f,'#asPane [data-as-oldvm="job:a1|j1"]');
+  await f.page.waitForFunction(()=>Array.from(document.querySelectorAll('dialog[open]')).some(d=>/old VMware VM APP09-vm as the plan chose/.test(d.textContent)));
+  assert(!f.serverCalls.some(c=>c.body.action==='oldvm'),'nothing changes before the confirmation');
+  await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<50&&!f.serverCalls.some(c=>c.body.action==='oldvm');i++){await f.page.waitForTimeout(100);}
+  assert.deepEqual(f.serverCalls.find(c=>c.body.action==='oldvm').body.keys,['job:a1|j1']);
+ }finally{await f.close();}});
  await check('Move SQL databases: both servers are read, each database shows its suggested way with the reason, a changed way is marked Set by you, Start sends the plan confirmed, and a plan lists every database with its track and actions',async()=>{const f=await fixture(browser);try{
   await goTool(f,'sqlmove');await f.page.waitForSelector('#sqDbRows [data-sq-db="Sales"]');
   assert.equal(await f.page.locator('[data-sq-method="Sales"]').inputValue(),'logship');
@@ -10992,6 +11031,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   Object.assign(timedJob.timedCutover,{missed:keptAt,problem:"the old server's agent did not answer"});
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover not started'&&/agent did not answer/.test(n.title)&&/Not started/.test(document.querySelector('#rpHeroTiles').textContent)&&/agent did not answer/.test(document.querySelector('#rpDetailsAdvice').textContent)&&document.querySelector('#rpUnschedule').textContent==='Clear missed cutover';},null,{timeout:15000});
   await f.page.screenshot({path:out+'/cutover-missed.png'});
+  // Rule 410: a button that can be pressed never says why it could not be.
+  await f.page.waitForFunction(()=>{const t=Array.from(document.querySelectorAll('.dp-tasks button')).find(b=>b.getAttribute('data-label')==='Clear missed cutover');return /Forgets the missed time/.test(document.querySelector('#rpUnschedule').title)&&t&&!t.disabled&&/Forgets the missed time/.test(t.title);},null,{timeout:15000});
+  const stuck=await f.page.evaluate(async()=>{const b=document.querySelector('#rpUnschedule'),wait=()=>new Promise(r=>setTimeout(r,80));b.disabled=true;await wait();b.disabled=false;b.title='A new title';await wait();return b.title;});assert.equal(stuck,'A new title');
   timedJob.timedCutover.started=true;await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover stopped';},null,{timeout:15000});
   delete timedJob.timedCutover;
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);

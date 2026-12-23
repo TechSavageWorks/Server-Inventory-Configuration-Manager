@@ -212,7 +212,10 @@ type mbVM struct {
 	CopyFolder string    `json:"copyFolder"`
 	Disks      []string  `json:"disks,omitempty"`
 	CutoverAt  time.Time `json:"cutoverAt,omitempty"`
-	Test       *mbTest   `json:"test,omitempty"`
+	// CutoverMissed is a cutover time that passed while the application was
+	// closed; it waits for a person (rule 408).
+	CutoverMissed time.Time `json:"cutoverMissed,omitempty"`
+	Test          *mbTest   `json:"test,omitempty"`
 	// TestedAt is when the operator last ended a test VM of this VM, so the
 	// status track and the go/no-go check can say it was tested.
 	TestedAt time.Time `json:"testedAt,omitempty"`
@@ -1086,6 +1089,7 @@ func (r *mbRunner) Load() error {
 	mbLeftoverInterrupted(plans)
 	mbDiagInterrupted(plans)
 	mbMarkAdoptableAll(plans)
+	mbHoldMissedCutovers(plans, r.now())
 	r.plans = plans
 	return nil
 }
@@ -1669,7 +1673,7 @@ func (r *mbRunner) ScheduleCutoverAt(id string, ids []string, at, point time.Tim
 		}
 	}
 	for _, vm := range chosen {
-		vm.CutoverAt, vm.CutoverPoint = at.UTC(), point.UTC()
+		vm.CutoverAt, vm.CutoverPoint, vm.CutoverMissed = at.UTC(), point.UTC(), time.Time{}
 		if at.IsZero() {
 			vm.CutoverAt, vm.CutoverPoint = time.Time{}, time.Time{}
 		}
@@ -2239,7 +2243,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			vm.Notes = append(vm.Notes, "Started from the recovery point of "+uiWhen(vm.CutoverPoint)+".")
 		}
 		vm.State, vm.HyperVID, vm.CutOver, vm.CutoverAt, vm.Failures = mbDone, created, finished.UTC(), time.Time{}, 0
-		vm.CutoverPoint = time.Time{}
+		vm.CutoverPoint, vm.CutoverMissed = time.Time{}, time.Time{}
 		vm.Leftover, vm.CutoverFailed = nil, time.Time{}
 		vm.NeedsYou = nil
 		vm.Disks = result.Disks

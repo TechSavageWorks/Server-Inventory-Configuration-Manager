@@ -124,7 +124,8 @@ func (r *mbRunner) SetVMPaused(id string, ids []string, paused bool) ([]string, 
 
 // ResumeCutover lets one VM's overdue cutover start now: it resumes that
 // VM alone (rule above) and keeps its scheduled time, which has passed, so
-// the next sweep cuts it over. It refuses a VM with no cutover scheduled.
+// the next sweep cuts it over. A missed cutover (rule 408) starts now as
+// well. It refuses a VM with no cutover scheduled.
 func (r *mbRunner) ResumeCutover(id, vmID string) error {
 	r.mu.Lock()
 	plan, err := r.planLocked(id)
@@ -137,7 +138,7 @@ func (r *mbRunner) ResumeCutover(id, vmID string) error {
 	case vm == nil:
 		r.mu.Unlock()
 		return errors.New("the VM is no longer in the plan")
-	case vm.CutoverAt.IsZero():
+	case vm.CutoverAt.IsZero() && vm.CutoverMissed.IsZero():
 		r.mu.Unlock()
 		return errors.New(vm.Name + " has no cutover scheduled; use Cut over")
 	case vm.State == mbDone || vm.State == mbCutting:
@@ -148,7 +149,12 @@ func (r *mbRunner) ResumeCutover(id, vmID string) error {
 		r.mu.Unlock()
 		return errors.New(why)
 	}
-	if vm.CutoverAt.After(r.now()) {
+	if vm.CutoverAt.IsZero() {
+		if err := r.startMissedLocked(vm); err != nil {
+			r.mu.Unlock()
+			return err
+		}
+	} else if vm.CutoverAt.After(r.now()) {
 		vm.CutoverAt = r.now()
 	}
 	r.mu.Unlock()
