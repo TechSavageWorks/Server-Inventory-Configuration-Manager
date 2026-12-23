@@ -34,6 +34,13 @@ func (a *application) replCopyAction(ctx context.Context, client replAgentAPI, a
 			return msg
 		}
 	}
+	if action == "cancel-cutover" {
+		// Rule 386: a time kept by the target. A cutover that runs already
+		// has none, and the agent stops it.
+		if held, err := a.lcTimeDrop(ctx, agent, job); held {
+			return err
+		}
+	}
 	if err := client.Action(ctx, job, action); err != nil {
 		return err
 	}

@@ -1,3 +1,8 @@
+## Live cutovers through the target, less downtime · 3.6.51 prepared (2026-12-23, not published yet)
+
+- Carries #1297 (rules 384 to 399): bulk and scheduled cutovers of live server moves through the target, catch-up before the old server stops (paused jobs resumed), drive passwords after a target update, finishing a rollback when the target comes back, and the turned-off replacement warning. Version 3.6.51 in `main.go` and the collector.
+- Signed preview build: [release run 51204829804](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51204829804) on 8eb758ac, EXE SHA-256 `bb6a0988587ba5e6563801c79975d80ec38403941618ba7bd8db349aa9f0a6ae`, published nothing. Waits for the lab before the batch.
+
 ## App stays usable while a server is away · 3.6.50 published (2026-12-22)
 
 - [3.6.50](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.50) shipped at 21:39 UTC from [62679bfe8103](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/62679bfe81036348d4988283eda932f8aa6af5af) via #1298, batch #1299 and #1300. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51174551374) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51174551928) passed. See the [published verification](docs/VALIDATION.md#3650-published-verification).

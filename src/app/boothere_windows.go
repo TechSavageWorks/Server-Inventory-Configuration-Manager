@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 //go:embed Switch-ToCopy.ps1
@@ -393,6 +395,23 @@ func (a *application) bhLine(line string) {
 	a.boothere.mu.Unlock()
 }
 
+// bhThisHardware is this computer's maker, model and firmware as Windows
+// read them at start.
+func bhThisHardware() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `HARDWARE\DESCRIPTION\System\BIOS`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	var parts []string
+	for _, name := range []string{"SystemManufacturer", "SystemProductName", "BIOSVendor", "BIOSVersion"} {
+		if v, _, err := k.GetStringValue(name); err == nil {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
 func (a *application) bhRun(action, folder string, picks []replCopyInfo, receiver *vmReceiver) {
 	copy := picks[0]
 	image := filepath.Join(folder, copy.Name)
@@ -439,7 +458,16 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 		return
 	}
 	input := map[string]any{"files": files, "letters": vsDriveLetters(a.vsPlanCopy()), "agentJob": copy.Job}
-	if check, checkErr := a.bhScript("Check", image, "", list, nil); checkErr == nil && bhWantsVirtIODownload(check.Facts) {
+	// Rule 394: this check reads the copy like Prepare does right after it,
+	// so it runs only where VirtIO drivers can be missing.
+	var check *bhResult
+	if bhMayNeedVirtIO(bhThisHardware()) {
+		a.bhLine("Checking whether this computer needs VirtIO drivers.")
+		if result, err := a.bhScript("Check", image, "", list, nil); err == nil {
+			check = result
+		}
+	}
+	if check != nil && bhWantsVirtIODownload(check.Facts) {
 		iso, downloadErr := a.virtioWinISO(context.Background(), a.bhLine)
 		if downloadErr != nil {
 			release()

@@ -217,6 +217,8 @@ type lcRunner struct {
 	cutConfirmed time.Time
 	// stageSaved is when a sub-stage's counts were last written to disk.
 	stageSaved time.Time
+	// log is the running cutover's log (rule 394).
+	log func(string)
 	// Rule 305: when the old server accepted the shutdown, what the next
 	// shutdown wait does (a person's answer) and the evidence of the wait
 	// that ended before it.
@@ -843,12 +845,15 @@ func (r *lcRunner) startStep(id string, at time.Time) {
 }
 
 func (r *lcRunner) endStep(id, state, detail string, at time.Time) {
+	said := ""
+	defer func() { r.say(said) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	at = at.UTC()
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == id {
 			s := &r.view.Steps[i]
+			said = lcStageTook(s, at)
 			s.State, s.Detail, s.FinishedAt = state, detail, at
 			lcFinishStages(s, state)
 			if !s.StartedAt.IsZero() && at.After(s.StartedAt) {
@@ -889,6 +894,7 @@ func (r *lcRunner) emitHistory(ops lcOps, final bool) {
 func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	steps := r.View().Steps
 	r.mu.Lock()
+	r.log = log
 	carried := r.carried
 	failover := r.mode == "failover"
 	r.mu.Unlock()
@@ -1369,7 +1375,7 @@ func lcPasswordNeeded(plan *vsPlan, serviceMode, hasPassword, drivesCarried bool
 	if strings.TrimSpace(plan.User) == "" {
 		return "The background receiver service needs a saved Windows account for " + plan.Source + " to copy the drives a last time. Open the application on this server and save an administrator account for " + plan.Source + " with Remember sign-ins turned on, then choose Continue the cutover."
 	}
-	return "Type the password of " + plan.User + " for the drive copies first: the application restarted and keeps it only in memory. Nothing was stopped; once it is typed, choose the cutover again."
+	return "Type the password of " + plan.User + " for the drive copies first: it is not held any more, or " + plan.Source + " refused it. Nothing was stopped; once it is typed, choose the cutover again."
 }
 
 // lcBackoff is the wait before retry n (from 0): 5, 10, 20, then 30 seconds.
