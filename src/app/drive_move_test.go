@@ -197,3 +197,21 @@ func TestMoveIdentifiers(t *testing.T) {
 		t.Fatalf("%x", got)
 	}
 }
+
+func TestMoveNeedsRoomForTheSnapshot(t *testing.T) {
+	f := mvExample()
+	_, c := f.source()
+	c.Used = c.Bytes - 22*growGiB // nearly full, with room enough
+	if why := mvSourceBlock(f); why != "" {
+		t.Fatal(why)
+	}
+	c.Used = c.Bytes - 2*growGiB
+	if why := mvSourceBlock(f); !strings.Contains(why, "Free at least") {
+		t.Fatal(why)
+	}
+	f = mvExample()
+	f.Disks[1].Style = "Dynamic"
+	if why := mvTargetBlock(f, f.Disks[1]); !strings.Contains(why, "dynamic volume") {
+		t.Fatal(why)
+	}
+}

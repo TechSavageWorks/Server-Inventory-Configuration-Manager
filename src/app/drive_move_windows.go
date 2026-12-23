@@ -226,6 +226,9 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 		return fmt.Errorf("Windows could not take a snapshot. Nothing was erased. %w", err)
 	}
 	defer set.Close()
+	copying, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	go mvWatchRoom(copying, stop, plan.Letter+`:\`)
 	copies := map[int]*mvCopy{}
 	defer func() {
 		for _, c := range copies {
@@ -286,7 +289,13 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 		if p.From == 0 || c == nil {
 			continue
 		}
-		if err := mvWriteCopy(ctx, c, p, m.job.moved); err != nil {
+		if err := mvWriteCopy(copying, c, p, m.job.moved); err != nil {
+			if cause := context.Cause(copying); cause != nil && !errors.Is(cause, context.Canceled) {
+				return cause
+			}
+			if ctx.Err() == nil && !mvSnapshotAlive(c.device) {
+				return fmt.Errorf("Windows dropped its snapshot of C: during the copy, which happens when it runs out of room. Free some room on C:, close programs that write a lot, and start again. (%w)", err)
+			}
 			return err
 		}
 		if err := mvExtend(p, plan.Target.Sector); err != nil {
@@ -303,6 +312,38 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 	return err
 }
 
+// mvWatchRoom stops the copy before the snapshot fills the Windows drive.
+func mvWatchRoom(ctx context.Context, stop context.CancelCauseFunc, root string) {
+	name, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return
+	}
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			var free uint64
+			if windows.GetDiskFreeSpaceEx(name, nil, nil, &free) == nil && free < uint64(mvSnapshotLeft) {
+				stop(fmt.Errorf("%s is almost full (%s free), so the copy was stopped before Windows ran out of room. Free some room there, close programs that write a lot, and start again", root, vmFormatBytes(int64(free))))
+				return
+			}
+		}
+	}
+}
+
+func mvSnapshotAlive(device string) bool {
+	h, err := replOpenVolume(device)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	_, _, err = replNTFSGeometry(h)
+	return err == nil
+}
+
 func mvPartName(p mvPart) string {
 	if p.Letter != "" {
 		return p.Letter + ":"
@@ -316,6 +357,7 @@ type mvCopy struct {
 	reader io.ReaderAt
 	ranges []vmCopyRange
 	bytes  int64
+	device string
 }
 
 func mvOpenCopy(ctx context.Context, device string) (*mvCopy, error) {
@@ -338,7 +380,7 @@ func mvOpenCopy(ctx context.Context, device string) (*mvCopy, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &mvCopy{}
+	c := &mvCopy{device: device}
 	for _, r := range replAllocatedRuns(bitmap, clusters) {
 		c.ranges = append(c.ranges, vmCopyRange{Start: r.Start * size, Length: r.Count * size})
 	}

@@ -85,6 +85,18 @@ function Read-MoveFacts {
     foreach ($disk in @(Get-Disk | Where-Object { $_.Size -gt 0 } | Sort-Object Number)) {
         $facts.disks += (Read-MoveDisk $disk $page $devices)
     }
+    # Get-Disk leaves out dynamic disks. They are shown, and never offered.
+    try {
+        $known = @($facts.disks | ForEach-Object { $_.number })
+        $kinds = @{}
+        Get-PhysicalDisk | ForEach-Object { $kinds[[string]$_.DeviceId] = [string]$_.BusType }
+        foreach ($disk in @(Get-CimInstance -ClassName Win32_DiskDrive | Where-Object { $_.Size -gt 0 -and $known -notcontains [int]$_.Index } | Sort-Object Index)) {
+            $facts.disks += [ordered]@{ number = [int]$disk.Index; name = (Get-MoveText $disk.Model); serial = (Get-MoveText $disk.SerialNumber)
+                uniqueId = ''; device = [string]$disk.PNPDeviceID; bus = [string]$kinds[[string]$disk.Index]; bytes = [int64]$disk.Size
+                sector = [int64]$disk.BytesPerSector; style = 'Dynamic'; health = ''; boot = $false; system = $false; offline = $false
+                readOnly = $false; clustered = $false; pageFile = $false; parts = @() }
+        }
+    } catch { }
     return $facts
 }
 function Confirm-MoveTarget($Want) {

@@ -29,6 +29,10 @@ const (
 	mvChunk         = 4 * growMiB
 	mvHead          = int64(64 << 10) // written last, so a half-done copy never looks finished
 	mvAlign         = 4096
+	// C: is often nearly full when somebody moves it. The snapshot takes room
+	// there only for what programs change during the copy.
+	mvSnapshotRoom = 3 * growGiB
+	mvSnapshotLeft = growGiB // the copy stops before C: gets fuller than this
 )
 
 type mvPart struct {
@@ -175,6 +179,9 @@ func mvSourceBlock(f mvFacts) string {
 	case disk.Bus == "Spaces" || disk.Bus == "File Backed Virtual":
 		return "Windows runs from Storage Spaces or a virtual disk file, which this version cannot move."
 	}
+	if free := part.Bytes - part.Used; free < mvSnapshotRoom {
+		return fmt.Sprintf("%s: has only %s free. Windows keeps its snapshot there while it is copied. Free at least %s first.", part.Letter, vmFormatBytes(free), vmFormatBytes(mvSnapshotRoom))
+	}
 	return ""
 }
 
@@ -190,6 +197,8 @@ func mvTargetBlock(f mvFacts, d mvDisk) string {
 		return "Windows runs from this drive"
 	case f.OldID != "" && d.UniqueID == f.OldID:
 		return "Your old Windows drive. It is kept as it was"
+	case d.Style == "Dynamic":
+		return "In use: part of a dynamic volume, which Windows keeps outside its normal partitions"
 	case d.Boot || d.System:
 		return "This computer starts from this drive"
 	case d.PageFile:
