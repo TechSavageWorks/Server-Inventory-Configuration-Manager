@@ -1,0 +1,271 @@
+//go:build drivetoolkit
+
+package main
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
+)
+
+type mvFakeEngine struct {
+	mu     sync.Mutex
+	facts  mvFacts
+	st     mvStatus
+	plan   *mvPlan
+	keep   *bool
+	moved  *mvMoved
+	here   bool
+	refuse error
+}
+
+func (e *mvFakeEngine) Read() (mvFacts, error) { return mvCheckDisks(e.facts), nil }
+func (e *mvFakeEngine) Start(p mvPlan) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.plan, e.st = &p, mvStatus{Running: true}
+	return nil
+}
+func (e *mvFakeEngine) Status() mvStatus {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.st
+}
+func (e *mvFakeEngine) set(st mvStatus) {
+	e.mu.Lock()
+	e.st = st
+	e.mu.Unlock()
+}
+func (e *mvFakeEngine) Cancel() {
+	e.set(mvStatus{Canceled: true, Error: "context canceled", Erased: true})
+}
+func (e *mvFakeEngine) Switch(keep bool) error    { e.keep = &keep; return e.refuse }
+func (e *mvFakeEngine) Moved() *mvMoved           { return e.moved }
+func (e *mvFakeEngine) Settle() ([]string, error) { return nil, nil }
+func (e *mvFakeEngine) StartHere() error          { e.here = true; return nil }
+
+type mvUITest struct {
+	t *testing.T
+	s *mvScreen
+	u *ui.UI
+	q chan func()
+}
+
+func mvUI(t *testing.T, e *mvFakeEngine) *mvUITest {
+	t.Helper()
+	nativeuitest.LoadIcons(t)
+	ui.Motion.Setting = "off"
+	s := newMoveScreen(e, nil)
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), s)
+	u.Resize(ui.Size{W: 980, H: 720})
+	m := &mvUITest{t: t, s: s, u: u, q: make(chan func(), 64)}
+	s.Post = func(f func()) { m.q <- f }
+	s.Relay, s.Ctx = u.Layout, func() *ui.Ctx { return &u.Ctx }
+	s.Start()
+	return m
+}
+
+func (m *mvUITest) until(what string, ok func() bool) {
+	m.t.Helper()
+	limit := time.After(10 * time.Second)
+	for !ok() {
+		select {
+		case f := <-m.q:
+			f()
+		case <-limit:
+			m.t.Fatalf("%s never happened; the window shows:\n%s", what, m.text())
+		}
+	}
+}
+
+func mvWalk(w ui.Widget, f func(ui.Widget)) {
+	if !ui.Visible(w) {
+		return
+	}
+	f(w)
+	for _, c := range w.Base().Children {
+		mvWalk(c, f)
+	}
+	if s, ok := w.(*ui.Scroll); ok && len(s.Children) == 0 {
+		mvWalk(s.Content, f)
+	}
+}
+
+func (m *mvUITest) text() string {
+	var out []string
+	mvWalk(m.s, func(w ui.Widget) {
+		switch v := w.(type) {
+		case *ui.Label:
+			out = append(out, v.Text)
+		case *ui.Button:
+			out = append(out, "["+v.Text+"]")
+		}
+	})
+	return strings.Join(out, "\n")
+}
+
+func (m *mvUITest) button(name string) *ui.Button {
+	m.t.Helper()
+	var found *ui.Button
+	mvWalk(m.s, func(w ui.Widget) {
+		if b, ok := w.(*ui.Button); ok && b.Text == name {
+			found = b
+		}
+	})
+	if found == nil {
+		m.t.Fatalf("no button %q in:\n%s", name, m.text())
+	}
+	return found
+}
+
+func (m *mvUITest) press(name string) {
+	m.t.Helper()
+	b := m.button(name)
+	if b.Disabled {
+		m.t.Fatalf("%q is off", name)
+	}
+	b.OnClick()
+}
+
+func (m *mvUITest) shows(words ...string) {
+	m.t.Helper()
+	for _, w := range words {
+		if !strings.Contains(m.text(), w) {
+			m.t.Fatalf("missing %q in:\n%s", w, m.text())
+		}
+	}
+}
+
+func (m *mvUITest) shot(name string) {
+	nativeuitest.Render(m.t, m.u, ui.Size{W: 980, H: 720}, name)
+}
+
+func TestMoveWindow(t *testing.T) {
+	f := mvTestFacts()
+	e := &mvFakeEngine{facts: f}
+	m := mvUI(t, e)
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	m.shot("1-choose")
+	if !m.button("Review").Disabled {
+		t.Fatal("Review is on with no drive chosen")
+	}
+	var target mvDisk
+	for _, d := range m.s.facts.Disks {
+		if d.Block == "" {
+			target = d
+		}
+	}
+	mvWalk(m.s, func(w ui.Widget) {
+		if b, ok := w.(*ui.Box); ok && b.OnClick != nil {
+			b.OnClick()
+		}
+	})
+	if m.s.chosen != target.Number {
+		t.Fatalf("chose %d, not %d", m.s.chosen, target.Number)
+	}
+	m.shot("1-chosen")
+	m.press("Review")
+	m.shows("Everything on " + target.Name + " is erased")
+	if !m.button("Erase and copy").Disabled {
+		t.Fatal("the drive can be erased without the tick")
+	}
+	m.s.copyNow()
+	if e.plan != nil {
+		t.Fatal("erased without the tick")
+	}
+	mvWalk(m.s, func(w ui.Widget) {
+		if tick, ok := w.(*ui.ConfirmTick); ok {
+			if target.Serial == "" || !strings.Contains(tick.Text, target.Serial) || !strings.Contains(tick.Text, target.Name) {
+				t.Fatalf("the tick does not name the drive: %s", tick.Text)
+			}
+			tick.Checked = true
+			tick.OnChange(true)
+		}
+	})
+	m.shot("2-review")
+	m.press("Erase and copy")
+	if e.plan == nil || e.plan.Target.Number != target.Number {
+		t.Fatal("the copy did not start on the chosen drive")
+	}
+	e.set(mvStatus{Running: true, Erased: true, Step: mvStepCopy, Total: 200 * growGiB, Copied: 120 * growGiB, Rate: 900e6})
+	m.until("the progress", func() bool { return m.s.bar != nil && m.s.bar.Part > 0 })
+	m.shows("30%", "Cancel the copy")
+	m.shot("3-copy")
+	m.press("Cancel the copy")
+	m.until("the stop", func() bool { return !m.s.st.Running })
+	m.shows("You canceled the copy", "Your Windows drive was not changed", "not usable yet")
+	m.press("Start again")
+	m.until("the drive list", func() bool { return !m.s.reading })
+	m.press("Review")
+	m.s.agreed = true
+	m.s.copyNow()
+	e.set(mvStatus{Done: true, Erased: true, Step: mvStepBoot})
+	m.until("the end", func() bool { return m.s.page == mvPageStart })
+	m.shot("4-start")
+	if !m.button("Turn off").Disabled {
+		t.Fatal("the computer can be turned off before a choice")
+	}
+	mvWalk(m.s, func(w ui.Widget) {
+		if g, ok := w.(*ui.ChoiceGrid); ok {
+			g.OnPick(1)
+		}
+	})
+	e.refuse = errors.New("The firmware said no")
+	m.press("Restart from the new drive")
+	m.until("the refusal", func() bool { return !m.s.leaving })
+	if e.keep == nil || !*e.keep {
+		t.Fatal("not a restart from the new drive")
+	}
+	m.shows("The firmware said no")
+}
+
+func TestMoveWindowBlockedAndExtend(t *testing.T) {
+	f := mvTestFacts()
+	f.UEFI = false
+	m := mvUI(t, &mvFakeEngine{facts: f})
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	m.shows("older BIOS mode")
+	m.s.tabs.Pick(1)
+	m.shows("Extend…")
+	m.shot("5-extend")
+}
+
+func TestMoveWindowFirstStart(t *testing.T) {
+	e := &mvFakeEngine{facts: mvTestFacts(), moved: &mvMoved{Old: "Samsung SSD 980 500GB", New: "WD_BLACK SN850X 2TB", Was: true}}
+	m := mvUI(t, e)
+	m.until("the first start", func() bool { return !m.s.settling && m.s.facts != nil })
+	m.shows("runs from WD_BLACK SN850X 2TB", "BitLocker was on")
+	m.shot("6-first-start")
+	m.press("Always start from this drive")
+	m.until("the new order", func() bool { return e.here && m.s.say != "" })
+	m.shows("now starts from")
+}
+
+func TestMoveLayoutKeepsSmallPartitionsVisible(t *testing.T) {
+	l := &mvLayout{blocks: []mvBlock{{bytes: 300 * growMiB}, {bytes: 900 * growGiB}, {bytes: growGiB}, {bytes: 900 * growGiB}}}
+	sum := 0.0
+	for _, w := range l.widths(809) {
+		if w < 56 {
+			t.Fatalf("%.1f px wide", w)
+		}
+		sum += w
+	}
+	if sum < 799 || sum > 801 {
+		t.Fatalf("%.1f px of 800 used", sum)
+	}
+}
+
+// mvTestFacts is mvExample with a used new drive and a stick that is too small.
+func mvTestFacts() mvFacts {
+	f := mvExample()
+	f.Disks[1].Style = "GPT"
+	f.Disks[1].Parts = []mvPart{{Number: 1, Offset: growMiB, Bytes: 900 * growGiB, Kind: "data", Letter: "E", Label: "Backup", FS: "NTFS", Used: 120 * growGiB, Volume: "v9"}}
+	f.Disks = append(f.Disks, mvDisk{Number: 3, Name: "Example USB Stick", Serial: "EX-0003", Bus: "USB", Bytes: 32 * growGiB, Sector: 512, Style: "MBR", Health: "Healthy",
+		Parts: []mvPart{{Number: 1, Offset: growMiB, Bytes: 31 * growGiB, Kind: "data", Letter: "F", Label: "STICK", FS: "FAT32", Used: 2 * growGiB}}})
+	return f
+}

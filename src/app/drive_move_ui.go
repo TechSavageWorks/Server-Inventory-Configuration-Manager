@@ -1,0 +1,755 @@
+//go:build drivetoolkit
+
+package main
+
+// The Drive Toolkit window (rule 440): Move Windows and Extend a drive, drawn
+// by the native toolkit. It asks mvEngine for everything, so tests run it
+// without Windows.
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/screens"
+)
+
+const (
+	mvPagePick = iota
+	mvPageReview
+	mvPageCopy
+	mvPageStart
+	mvPageMoved // the first start from the new drive
+)
+
+type mvScreen struct {
+	ui.Box
+	eng  mvEngine
+	grow screens.API
+	// Post runs f on the window's thread; Relay lays the window out again.
+	Post  func(func())
+	Relay func()
+	Ctx   func() *ui.Ctx
+
+	facts    *mvFacts
+	reading  bool
+	readErr  string
+	tab      int
+	page     int
+	chosen   int // the picked drive's number, -1 for none
+	plan     mvPlan
+	agreed   bool
+	st       mvStatus
+	started  bool // the copy's status is being followed
+	moved    *mvMoved
+	settling bool
+	notes    []string
+	say      string
+	sayTone  ui.Tone
+	keep     int
+	leaving  bool
+
+	tabs    *ui.SegSwitch
+	refresh *ui.Button
+	stepper *ui.Stepper
+	content *ui.Box
+	scroll  *ui.Scroll
+	foot    *ui.Box
+	bar     *mvBar
+	pct     *ui.Label
+	amount  *ui.Label
+}
+
+func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
+	s := &mvScreen{eng: eng, grow: grow, chosen: -1, keep: -1}
+	s.Post, s.Relay = func(f func()) { f() }, func() {}
+	s.Axis = ui.AxisColumn
+	s.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Background: x.Theme.BgToken} }
+	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Extend a drive"}, func(i int) { s.tab, s.say = i, ""; s.render() })
+	s.refresh = ui.SecondaryButton("Refresh", "refresh", s.read)
+	head := ui.HBox(12, s.tabs, ui.Spacer(), s.refresh)
+	head.Style.Padding = ui.Sym(12, 20)
+	head.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(12, 20)}
+	}
+	s.stepper = ui.NewStepper("Choose the new drive", "Review", "Copy", "Start from it")
+	s.content = ui.VBox(14)
+	s.content.Style.Padding = ui.Insets{Top: 16, Right: 20, Bottom: 20, Left: 20}
+	s.scroll = ui.NewScroll(s.content)
+	s.scroll.Base().Grow = 1
+	s.scroll.Base().Shrink = true
+	s.foot = ui.HBox(8)
+	s.foot.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(12, 20)}
+	}
+	s.Children = []ui.Widget{head, s.scroll, s.foot}
+	return s
+}
+
+// Start reads the drives, or finishes the first start on the new drive.
+func (s *mvScreen) Start() {
+	if s.moved = s.eng.Moved(); s.moved != nil && !s.moved.Finished {
+		s.page, s.settling = mvPageMoved, true
+		go func() {
+			notes, err := s.eng.Settle()
+			s.Post(func() {
+				s.settling, s.notes = false, notes
+				if err != nil {
+					s.tell(err.Error(), ui.ToneBad)
+				}
+				s.render()
+			})
+		}()
+	}
+	s.read()
+}
+
+func (s *mvScreen) tell(text string, tone ui.Tone) { s.say, s.sayTone = text, tone }
+
+func (s *mvScreen) read() {
+	if s.reading || s.busy() {
+		return
+	}
+	s.reading, s.readErr, s.say = true, "", ""
+	s.render()
+	go func() {
+		facts, err := s.eng.Read()
+		s.Post(func() {
+			s.reading = false
+			if err != nil {
+				s.readErr = err.Error()
+			} else {
+				s.facts = &facts
+				if d := facts.disk(s.chosen); d == nil || d.Block != "" {
+					s.chosen = -1
+				}
+				if s.page == mvPageReview {
+					s.review()
+				}
+			}
+			s.render()
+		})
+	}()
+}
+
+func (s *mvScreen) busy() bool { return s.st.Running }
+
+func (s *mvScreen) review() {
+	plan, err := mvMakePlan(*s.facts, s.chosen)
+	s.agreed = false
+	if err != nil {
+		s.page = mvPagePick
+		s.tell(err.Error(), ui.ToneBad)
+		return
+	}
+	s.plan, s.page = plan, mvPageReview
+}
+
+func (s *mvScreen) copyNow() {
+	if !s.agreed || s.busy() {
+		return
+	}
+	if err := s.eng.Start(s.plan); err != nil {
+		s.tell(err.Error(), ui.ToneBad)
+		s.render()
+		return
+	}
+	s.page, s.say = mvPageCopy, ""
+	s.st = mvStatus{Running: true}
+	s.follow()
+	s.render()
+}
+
+// follow shows the copy's progress until it ends.
+func (s *mvScreen) follow() {
+	if s.started {
+		return
+	}
+	s.started = true
+	go func() {
+		for {
+			time.Sleep(400 * time.Millisecond)
+			st := s.eng.Status()
+			s.Post(func() { s.progress(st) })
+			if !st.Running {
+				return
+			}
+		}
+	}()
+}
+
+func (s *mvScreen) progress(st mvStatus) {
+	was := s.st
+	s.st = st
+	if !st.Running {
+		s.started = false
+		if st.Done {
+			s.page = mvPageStart
+		}
+		s.render()
+		return
+	}
+	if was.Step != st.Step || was.Total != st.Total || s.bar == nil {
+		s.render()
+		return
+	}
+	s.numbers()
+	s.Relay()
+}
+
+func (s *mvScreen) numbers() {
+	if s.bar == nil {
+		return
+	}
+	done, all := s.st.Copied+s.st.Checked, 2*s.st.Total
+	s.bar.Part = 0
+	if all > 0 {
+		s.bar.Part = math.Min(1, float64(done)/float64(all))
+	}
+	s.pct.Text = fmt.Sprintf("%d%%", int(s.bar.Part*100))
+	what := "Copying: " + vmFormatBytes(s.st.Copied) + " of " + vmFormatBytes(s.st.Total)
+	if s.st.Checked > 0 {
+		what = "Reading the copy back: " + vmFormatBytes(s.st.Checked) + " of " + vmFormatBytes(s.st.Total)
+	}
+	if s.st.Rate > 0 && all > done {
+		what += "  ·  " + vmFormatBytes(int64(s.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(all-done)/s.st.Rate) + " left"
+	}
+	s.amount.Text = what
+}
+
+func mvTimeLeft(seconds float64) string {
+	switch m := int(math.Ceil(seconds / 60)); {
+	case m <= 1:
+		return "1 minute"
+	case m < 60:
+		return fmt.Sprintf("%d minutes", m)
+	default:
+		return fmt.Sprintf("%d h %02d min", m/60, m%60)
+	}
+}
+
+func mvText(text string, size float64, weight int, tone ui.Tone) *ui.Label {
+	l := ui.Text(text, size, weight, tone)
+	l.Wrap = true
+	return l
+}
+
+func mvCard(kids ...ui.Widget) *ui.Box {
+	b := ui.VBox(10, kids...)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, Radius: 8, Padding: ui.Uniform(14)}
+	}
+	return b
+}
+
+func mvDriveName(d mvDisk) string { return vmNonEmpty(d.Name, fmt.Sprintf("Drive %d", d.Number)) }
+
+func mvDriveLine(d mvDisk) string {
+	parts := []string{vmFormatBytes(d.Bytes)}
+	if d.Bus != "" {
+		parts = append(parts, d.Bus)
+	}
+	if d.Serial != "" {
+		parts = append(parts, "serial "+d.Serial)
+	}
+	return strings.Join(append(parts, fmt.Sprintf("disk %d in Windows", d.Number)), "  ·  ")
+}
+
+// mvHolds says what is on a drive, for the person about to erase it.
+func mvHolds(d mvDisk) string {
+	var out []string
+	for _, p := range d.Parts {
+		if p.Kind != "data" && p.Kind != "other" {
+			continue
+		}
+		name := p.Label
+		if p.Letter != "" {
+			name = strings.TrimSpace(p.Letter + ": " + p.Label)
+		}
+		if name == "" {
+			name = "a partition without a letter"
+		}
+		switch {
+		case p.FS != "" && p.Used > 0:
+			name += " (" + vmFormatBytes(p.Used) + " used)"
+		case p.FS == "":
+			name += " (" + vmFormatBytes(p.Bytes) + ", not readable by Windows)"
+		}
+		out = append(out, name)
+	}
+	if len(out) == 0 {
+		return "Empty"
+	}
+	return strings.Join(out, ", ")
+}
+
+func (s *mvScreen) render() {
+	s.bar = nil
+	s.tabs.Active = s.tab
+	s.tabs.Disabled = s.busy()
+	s.tabs.Off = map[int]bool{}
+	if s.busy() {
+		s.tabs.Off = map[int]bool{1 - s.tab: true}
+		s.tabs.OffTip = "Wait until the copy is finished"
+	}
+	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == 0
+	s.refresh.Disabled = s.reading || s.busy()
+	s.refresh.Text = "Refresh"
+	if s.reading {
+		s.refresh.Text = "Reading drives…"
+	}
+	var kids, foot []ui.Widget
+	if s.tab == 1 {
+		kids = s.extendPage()
+	} else {
+		if s.page != mvPageMoved {
+			s.stepper.Go(s.page)
+			kids = append(kids, s.stepper)
+		}
+		var page []ui.Widget
+		switch s.page {
+		case mvPagePick:
+			page, foot = s.pickPage()
+		case mvPageReview:
+			page, foot = s.reviewPage()
+		case mvPageCopy:
+			page, foot = s.copyPage()
+		case mvPageStart:
+			page, foot = s.startPage()
+		case mvPageMoved:
+			page, foot = s.movedPage()
+		}
+		kids = append(kids, page...)
+	}
+	s.content.Children = kids
+	status := mvText(s.say, 12.5, ui.WeightNormal, s.sayTone)
+	status.Grow, status.Shrink = 1, true
+	s.foot.Children = append([]ui.Widget{status}, foot...)
+	s.foot.Hidden = len(foot) == 0 && s.say == ""
+	s.Relay()
+}
+
+// waiting is what every page shows while the drives are not known.
+func (s *mvScreen) waiting() ui.Widget {
+	if s.readErr != "" {
+		return ui.Notice("safetyWarn", "Windows could not list the drives. "+s.readErr, ui.ToneBad)
+	}
+	return mvText("Reading the drives of this computer…", 13, ui.WeightNormal, ui.ToneMuted)
+}
+
+func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
+	if s.facts == nil || s.readErr != "" {
+		return []ui.Widget{s.waiting()}, nil
+	}
+	if source, part := s.facts.source(); source != nil {
+		used := mvText(fmt.Sprintf("%s: uses %s of %s.", part.Letter, vmFormatBytes(part.Used), vmFormatBytes(part.Bytes)), 12.5, ui.WeightNormal, ui.ToneMuted)
+		page = append(page, mvText("Windows runs from this drive", 13, ui.WeightSemibold, ui.ToneText),
+			mvCard(mvText(mvDriveName(*source), 14, ui.WeightBold, ui.ToneText), mvText(mvDriveLine(*source), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(*source, s.facts.Letter), used))
+	}
+	if s.facts.Block != "" {
+		return append(page, ui.Notice("safetyWarn", s.facts.Block, ui.ToneBad)), nil
+	}
+	page = append(page, mvText("Move it to", 13, ui.WeightSemibold, ui.ToneText))
+	disks := []mvDisk{}
+	for _, d := range s.facts.Disks {
+		if !d.Source {
+			disks = append(disks, d)
+		}
+	}
+	sort.SliceStable(disks, func(a, b int) bool { return disks[a].Block == "" && disks[b].Block != "" })
+	if len(disks) == 0 {
+		page = append(page, ui.Notice("about", "No other drive is connected. Put the new drive in this computer, or in a USB enclosure, then press Refresh.", ui.ToneMuted))
+	}
+	for _, d := range disks {
+		page = append(page, s.driveCard(d))
+	}
+	next := ui.PrimaryButton("Review", func() { s.say = ""; s.review(); s.render() })
+	next.Disabled = s.chosen < 0 || s.reading
+	return page, []ui.Widget{next}
+}
+
+func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
+	name := mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText)
+	line := mvText(mvDriveLine(d), 12.5, ui.WeightNormal, ui.ToneMuted)
+	card := mvCard(name, line, mvLayoutOf(d, s.facts.Letter))
+	number := d.Number
+	if d.Block != "" {
+		name.Tone = ui.ToneMuted
+		card.Children = append(card.Children, mvText(d.Block, 12.5, ui.WeightNormal, ui.ToneWarn))
+		return card
+	}
+	card.Children = append(card.Children, mvText("On it now: "+mvHolds(d), 12.5, ui.WeightNormal, ui.ToneText))
+	card.Cursor = ui.CursorHand
+	card.OnClick = func() { s.chosen, s.say = number, ""; s.render() }
+	card.StyleFn = func(x *ui.Ctx) ui.Style {
+		st := ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineStrong, BorderW: 1, Radius: 8, Padding: ui.Uniform(14)}
+		if s.chosen == number {
+			st.Border, st.BorderW, st.Background = x.Theme.Primary, 2, x.Theme.RowSelected
+		}
+		return st
+	}
+	return card
+}
+
+func (s *mvScreen) reviewPage() (page, foot []ui.Widget) {
+	p := s.plan
+	win := p.windows()
+	_, old := s.facts.source()
+	page = []ui.Widget{
+		mvCard(mvText("Now: "+mvDriveName(p.Source), 13, ui.WeightSemibold, ui.ToneText), mvText(mvDriveLine(p.Source), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(p.Source, p.Letter),
+			mvText("This drive is only read. It stays as it is, so you can always go back to it.", 12.5, ui.WeightNormal, ui.ToneMuted)),
+		mvCard(mvText("After: "+mvDriveName(p.Target), 13, ui.WeightSemibold, ui.ToneText), mvText(mvDriveLine(p.Target), 12.5, ui.WeightNormal, ui.ToneMuted), mvPlanBar(p),
+			mvText(fmt.Sprintf("%s: grows from %s to %s. %s is copied, then read back and compared.", p.Letter, vmFormatBytes(old.Bytes), vmFormatBytes(win.Bytes), vmFormatBytes(p.CopyBytes)), 12.5, ui.WeightNormal, ui.ToneText)),
+	}
+	for _, l := range p.LeftOut {
+		page = append(page, ui.Notice("safetyWarn", fmt.Sprintf("%s (%s) is not copied, because Windows cannot read it as an NTFS partition.", mvPartTitle(l), vmFormatBytes(l.Bytes)), ui.ToneWarn))
+	}
+	if p.BitLocker {
+		page = append(page, ui.Notice("about", "BitLocker protects this Windows drive. The copy is written without it. Turn BitLocker on again after you start from the new drive.", ui.ToneMuted))
+	}
+	erase := ui.Notice("safetyWarn", fmt.Sprintf("Everything on %s is erased: %s.", mvDriveName(p.Target), mvHolds(p.Target)), ui.ToneBad)
+	tick := ui.NewConfirmTick(fmt.Sprintf("Erase %s (%s%s)", mvDriveName(p.Target), vmFormatBytes(p.Target.Bytes), mvIf(p.Target.Serial != "", ", serial "+p.Target.Serial)), nil)
+	tick.Checked = s.agreed
+	run := ui.PrimaryButton("Erase and copy", s.copyNow)
+	run.DangerFill, run.Disabled = true, !s.agreed || s.reading
+	tick.OnChange = func(on bool) { s.agreed = on; run.Disabled = !on || s.reading; s.Relay() }
+	page = append(page, erase, tick)
+	back := ui.SecondaryButton("Back", "", func() { s.page, s.say = mvPagePick, ""; s.render() })
+	return page, []ui.Widget{back, run}
+}
+
+func mvIf(on bool, text string) string {
+	if on {
+		return text
+	}
+	return ""
+}
+
+func mvPartTitle(p mvPart) string {
+	if p.Letter != "" {
+		return strings.TrimSpace(p.Letter + ": " + p.Label)
+	}
+	return vmNonEmpty(p.Label, fmt.Sprintf("Partition %d", p.Number))
+}
+
+func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
+	title := "Copying Windows to " + mvDriveName(s.plan.Target)
+	if !s.st.Running {
+		title = "The copy stopped"
+	}
+	s.bar = &mvBar{}
+	s.pct = ui.Text("", 14, ui.WeightBold, ui.ToneText)
+	s.amount = mvText("", 12.5, ui.WeightNormal, ui.ToneMuted)
+	steps := ui.VBox(8)
+	for i, name := range mvStepNames {
+		icon, tone := "", ui.ToneMuted
+		switch {
+		case i < s.st.Step:
+			icon, tone = "check", ui.ToneGood
+		case i == s.st.Step && s.st.Running:
+			icon, tone = "refresh", ui.ToneAccent
+		case i == s.st.Step:
+			icon, tone = "safetyWarn", ui.ToneBad
+		}
+		ink := ui.ToneMuted
+		weight := ui.WeightNormal
+		if i == s.st.Step {
+			ink, weight = ui.ToneText, ui.WeightSemibold
+		}
+		steps.Children = append(steps.Children, ui.HBox(9, mvIcon(icon, tone), mvText(name, 13, weight, ink)))
+	}
+	card := mvCard(ui.HBox(12, mvText(title, 14, ui.WeightBold, ui.ToneText), ui.Spacer(), s.pct), s.bar, s.amount, steps)
+	page = []ui.Widget{card}
+	s.numbers()
+	if s.st.Running {
+		page = append(page, mvText("You can keep using this computer. Files you change from now on are not on the new drive, so finish and start from it soon.", 12.5, ui.WeightNormal, ui.ToneMuted))
+		stop := ui.SecondaryButton("Cancel the copy", "", nil)
+		stop.OnClick = func() {
+			stop.Disabled = true
+			s.tell("Stopping…", ui.ToneMuted)
+			s.eng.Cancel()
+			s.render()
+		}
+		stop.Disabled = s.say == "Stopping…"
+		return page, []ui.Widget{stop}
+	}
+	s.say = ""
+	what := "Your Windows drive was not changed."
+	if s.st.Erased {
+		what += " The new drive is erased and not usable yet. Start again to use it."
+	} else {
+		what += " Neither was the new drive."
+	}
+	if s.st.Canceled {
+		page = append(page, ui.Notice("about", "You canceled the copy. "+what, ui.ToneMuted))
+	} else {
+		page = append(page, ui.Notice("safetyWarn", s.st.Error+"\n"+what, ui.ToneBad))
+	}
+	if s.st.Log != "" {
+		page = append(page, mvText("Log: "+s.st.Log, 12, ui.WeightNormal, ui.ToneMuted))
+	}
+	return page, []ui.Widget{ui.PrimaryButton("Start again", func() { s.page, s.st = mvPagePick, mvStatus{}; s.read() })}
+}
+
+func (s *mvScreen) startPage() (page, foot []ui.Widget) {
+	name := mvDriveName(s.plan.Target)
+	page = []ui.Widget{ui.Notice("check", "Windows is on "+name+". Every copied part was read back and matched.", ui.ToneGood)}
+	for _, n := range s.st.Notes {
+		page = append(page, ui.Notice("safetyWarn", n, ui.ToneWarn))
+	}
+	page = append(page, mvText("How do you want to use it?", 13, ui.WeightSemibold, ui.ToneText))
+	pick := ui.NewChoiceGrid(
+		&ui.Choice{Title: "Swap the drives", Desc: "The computer turns off. Take the old drive out and put the new one in its place, then turn the computer on."},
+		&ui.Choice{Title: "Keep both drives in", Desc: "The computer restarts from the new drive once. When it works, press one button there to keep starting from it."})
+	pick.Cols, pick.Selected = 2, s.keep
+	pick.OnPick = func(i int) { s.keep = i; s.render() }
+	page = append(page, pick, mvText("Keep the old drive as it is until you have used the new one for a while. Anything you change in this Windows from now on is only on the old drive.", 12.5, ui.WeightNormal, ui.ToneMuted))
+	label := "Turn off"
+	if s.keep == 1 {
+		label = "Restart from the new drive"
+	}
+	run := ui.PrimaryButton(label, func() {
+		s.leaving = true
+		s.tell(mvIf(s.keep == 0, "Turning off…")+mvIf(s.keep == 1, "Restarting…"), ui.ToneMuted)
+		s.render()
+		keep := s.keep == 1
+		go func() {
+			err := s.eng.Switch(keep)
+			s.Post(func() {
+				if err != nil {
+					s.leaving = false
+					s.tell(err.Error()+". You can also choose the new drive in the computer's own start menu.", ui.ToneBad)
+				}
+				s.render()
+			})
+		}()
+	})
+	run.Disabled = s.keep < 0 || s.leaving
+	return page, []ui.Widget{run}
+}
+
+func (s *mvScreen) movedPage() (page, foot []ui.Widget) {
+	page = []ui.Widget{ui.Notice("check", "This Windows runs from "+s.moved.New+". The move worked.", ui.ToneGood)}
+	if s.settling {
+		page = append(page, mvText("Turning Windows Recovery on for the new drive…", 13, ui.WeightNormal, ui.ToneMuted))
+	}
+	for _, n := range s.notes {
+		page = append(page, ui.Notice("safetyWarn", n, ui.ToneWarn))
+	}
+	if s.moved.Was {
+		page = append(page, ui.Notice("about", "BitLocker was on for the old drive and is off here. Turn it on again in Windows under Manage BitLocker.", ui.ToneMuted))
+	}
+	page = append(page, mvText("If "+s.moved.Old+" is still in this computer, make the new drive the one it always starts from. The old drive keeps everything it had.", 13, ui.WeightNormal, ui.ToneText))
+	always := ui.PrimaryButton("Always start from this drive", nil)
+	always.OnClick = func() {
+		always.Disabled = true
+		go func() {
+			err := s.eng.StartHere()
+			s.Post(func() {
+				if err != nil {
+					s.tell(err.Error(), ui.ToneBad)
+				} else {
+					s.tell("This computer now starts from "+s.moved.New+".", ui.ToneGood)
+				}
+				s.render()
+			})
+		}()
+	}
+	done := ui.SecondaryButton("Show the drives", "", func() { s.page, s.say = mvPagePick, ""; s.render() })
+	return page, []ui.Widget{done, always}
+}
+
+func (s *mvScreen) extendPage() []ui.Widget {
+	if s.facts == nil || s.readErr != "" {
+		return []ui.Widget{s.waiting()}
+	}
+	kids := []ui.Widget{mvText("Choose a drive to make larger. Windows Recovery is moved out of the way when it stands behind C:.", 13, ui.WeightNormal, ui.ToneMuted)}
+	for _, d := range s.facts.Disks {
+		card := mvCard(mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText), mvText(mvDriveLine(d), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(d, s.facts.Letter))
+		for _, p := range d.Parts {
+			if p.Letter == "" || p.Kind != "data" {
+				continue
+			}
+			letter := p.Letter
+			row := ui.HBox(10, mvText(mvPartTitle(p), 13, ui.WeightSemibold, ui.ToneText), mvText(vmFormatBytes(p.Used)+" of "+vmFormatBytes(p.Bytes)+" used", 12.5, ui.WeightNormal, ui.ToneMuted), ui.Spacer())
+			if p.FS == "NTFS" {
+				row.Children = append(row.Children, ui.SecondaryButton("Extend…", "", func() {
+					screens.OpenGrowWindow(s.Ctx(), s.grow, s.Post, s.Relay, screens.GrowOpts{Target: "_local", Letter: letter,
+						Context: "Choose the new size of " + letter + ":. Review the plan before anything changes.", OnDone: func(screens.GrowActivity) { s.read() }})
+				}))
+			} else {
+				row.Children = append(row.Children, mvText("Only NTFS can be extended", 12.5, ui.WeightNormal, ui.ToneMuted))
+			}
+			card.Children = append(card.Children, row)
+		}
+		kids = append(kids, card)
+	}
+	return kids
+}
+
+func mvIcon(name string, tone ui.Tone) ui.Widget {
+	return &ui.Fixed{Node: ui.Node{FixedW: 16, FixedH: 16}, PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
+		if name == "" {
+			c.StrokeRoundRect(r.Inset(ui.Uniform(4)), 4, 1, x.Theme.LineStrong)
+			return
+		}
+		ui.Icon(c, name, r, tone.Color(x.Theme))
+	}}
+}
+
+// mvBar is the progress bar.
+type mvBar struct {
+	ui.Node
+	Part float64
+}
+
+func (b *mvBar) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: 8} }
+func (b *mvBar) Layout(_ *ui.Ctx, r ui.Rect)          { b.Bounds = r }
+func (b *mvBar) Event(*ui.Ctx, *ui.Event) bool        { return false }
+func (b *mvBar) Paint(x *ui.Ctx, c ui.Canvas) {
+	c.FillRoundRect(b.Bounds, 4, x.Theme.Surface3)
+	if r := b.Bounds; b.Part > 0 {
+		r.W = math.Max(8, r.W*b.Part)
+		c.FillRoundRect(r, 4, x.Theme.Primary)
+	}
+}
+
+// mvBlock is one partition of a drawn drive.
+type mvBlock struct {
+	title, size string
+	kind        string
+	bytes, used int64
+}
+
+// mvLayout draws a drive's partitions side by side, each wide enough to see.
+type mvLayout struct {
+	ui.Node
+	blocks []mvBlock
+}
+
+func (l *mvLayout) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: 46} }
+func (l *mvLayout) Layout(_ *ui.Ctx, r ui.Rect)          { l.Bounds = r }
+func (l *mvLayout) Event(*ui.Ctx, *ui.Event) bool        { return false }
+
+// widths shares the bar's width: small partitions keep a least width and the
+// others share the rest by size.
+func (l *mvLayout) widths(total float64) []float64 {
+	const gap, least = 3, 56
+	room := total - gap*float64(len(l.blocks)-1)
+	out := make([]float64, len(l.blocks))
+	small := make([]bool, len(l.blocks))
+	low := math.Min(least, room/float64(len(l.blocks)))
+	for again := true; again; {
+		again = false
+		sum, left := int64(0), room
+		for i, b := range l.blocks {
+			if small[i] {
+				left -= low
+			} else {
+				sum += b.bytes
+			}
+		}
+		for i, b := range l.blocks {
+			switch {
+			case small[i]:
+				out[i] = low
+			case sum > 0:
+				out[i] = left * float64(b.bytes) / float64(sum)
+				if out[i] < low {
+					small[i], again = true, true
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (l *mvLayout) Paint(x *ui.Ctx, c ui.Canvas) {
+	t := x.Theme
+	if len(l.blocks) == 0 {
+		c.StrokeRoundRect(l.Bounds, 6, 1, t.LineStrong)
+		return
+	}
+	at := l.Bounds.X
+	for i, w := range l.widths(l.Bounds.W) {
+		b := l.blocks[i]
+		r := ui.Rect{X: at, Y: l.Bounds.Y, W: w, H: l.Bounds.H}
+		at += w + 3
+		fill, edge := t.Surface3, t.LineStrong
+		switch b.kind {
+		case "windows":
+			fill, edge = ui.Mix(t.Primary, 0.16, t.Surface), t.Primary
+		case "data":
+			fill, edge = ui.Mix(t.Success, 0.14, t.Surface), t.Success
+		case "free":
+			fill = t.Surface
+		}
+		c.FillRoundRect(r, 6, fill)
+		if b.used > 0 && b.bytes > 0 {
+			u := r
+			u.H = 4
+			u.Y = r.Bottom() - 4
+			u.W = r.W * math.Min(1, float64(b.used)/float64(b.bytes))
+			c.PushClip(r.Inset(ui.Uniform(1)))
+			c.FillRect(u, edge)
+			c.PopClip()
+		}
+		c.StrokeRoundRect(r, 6, 1, edge)
+		title, small := t.SansFont(12, ui.WeightSemibold), t.SansFont(11, ui.WeightNormal)
+		c.Text(title, t.Ink, r.X+7, r.Y+5, ui.TextFits(c, title, b.title, r.W-12))
+		c.Text(small, t.Ink2, r.X+7, r.Y+22, ui.TextFits(c, small, b.size, r.W-12))
+	}
+}
+
+var mvKindTitles = map[string]string{"start": "Start", "reserved": "Reserved", "recovery": "Recovery", "other": "Other"}
+
+// mvLayoutOf draws a drive as it is; system is the letter Windows runs from.
+func mvLayoutOf(d mvDisk, system string) ui.Widget {
+	l := &mvLayout{}
+	at, free := int64(0), int64(0)
+	gap := func(to int64) {
+		if free = to - at; free >= growGiB {
+			l.blocks = append(l.blocks, mvBlock{title: "Free", size: vmFormatBytes(free), kind: "free", bytes: free})
+		}
+	}
+	for _, p := range d.Parts {
+		gap(p.Offset)
+		at = p.Offset + p.Bytes
+		if p.Kind == "reserved" {
+			continue // 16 MB nobody needs to see
+		}
+		b := mvBlock{title: mvKindTitles[p.Kind], size: vmFormatBytes(p.Bytes), kind: p.Kind, bytes: p.Bytes, used: p.Used}
+		if p.Kind == "data" {
+			b.title = mvPartTitle(p)
+			if d.Source && p.Letter == system {
+				b.kind = "windows"
+			}
+		}
+		l.blocks = append(l.blocks, b)
+	}
+	gap(d.Bytes)
+	return l
+}
+
+func mvPlanBar(p mvPlan) ui.Widget {
+	l := &mvLayout{}
+	for _, n := range p.Parts {
+		if n.Kind == "reserved" {
+			continue
+		}
+		b := mvBlock{title: mvKindTitles[n.Kind], size: vmFormatBytes(n.Bytes), kind: n.Kind, bytes: n.Bytes}
+		for _, old := range p.Source.Parts {
+			if n.From == old.Number && n.From != 0 {
+				b.title, b.used = mvPartTitle(old), old.Used
+			}
+		}
+		l.blocks = append(l.blocks, b)
+	}
+	if p.Unused >= growGiB {
+		l.blocks = append(l.blocks, mvBlock{title: "Free", size: vmFormatBytes(p.Unused), kind: "free", bytes: p.Unused})
+	}
+	return l
+}

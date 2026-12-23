@@ -1,0 +1,101 @@
+name: Drive Toolkit
+# A small separate program (rule 440). It has no release of its own: a change
+# to release/DRIVE_TOOLKIT makes a signed build, kept as a run artifact.
+on:
+  pull_request:
+    paths: ['src/app/drive_*', 'src/app/Move-WindowsDrive.ps1', 'src/app/Expand-WindowsDrive.ps1', 'src/app/nativeui/**', 'scripts/build_drive_toolkit.py', 'scripts/Test-DriveToolkit.ps1', '.github/workflows/drive-toolkit.yml']
+  push:
+    branches: [main, 'claude/**']
+    paths: [release/DRIVE_TOOLKIT]
+permissions:
+  contents: read
+concurrency:
+  group: drive-toolkit-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SIGN_ENDPOINT: https://eus.codesigning.azure.net
+  SIGN_ACCOUNT: networktoolkit-signing
+  SIGN_PROFILE: jpaull-codesign
+  SIGN_TOOL_VERSION: '0.9.1-beta.26552.4'
+  SIGN_TIMESTAMP_URL: http://timestamp.acs.microsoft.com
+jobs:
+  test:
+    # Creates and erases virtual disks, so it needs a throwaway machine.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          python .\scripts\build_drive_toolkit.py --tests
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Window and plan checks
+        run: |
+          go test -tags drivetoolkit ./src/app -run TestMove
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          go vet -tags drivetoolkit ./src/app ./src/app/nativeui/...
+      - name: Move a partition to a larger virtual disk
+        shell: powershell
+        run: .\scripts\Test-DriveToolkit.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-toolkit-unsigned
+          path: |
+            build/Drive-Toolkit.exe
+            build/drive-toolkit.test.exe
+          retention-days: 7
+  signed:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: release # the name the signing account's trust is tied to
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the signing client
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          dotnet tool install --global sign --version $env:SIGN_TOOL_VERSION
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the scripts, build, and sign the program
+        shell: powershell
+        run: |
+          function Add-Signature([string[]]$Files){
+            sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Drive Toolkit' --description-url 'https://github.com/${{ github.repository }}' @Files
+            if($LASTEXITCODE -ne 0){throw 'Signing failed'}
+            foreach($file in $Files){
+              $signature=Get-AuthenticodeSignature -FilePath $file
+              if($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate){throw "$file is not validly signed: $($signature.StatusMessage)"}
+            }
+          }
+          Add-Signature @((Resolve-Path .\src\app\Move-WindowsDrive.ps1).Path,(Resolve-Path .\src\app\Expand-WindowsDrive.ps1).Path)
+          python .\scripts\build_drive_toolkit.py --tests
+          if($LASTEXITCODE -ne 0){throw 'The build failed'}
+          Add-Signature @((Resolve-Path .\build\Drive-Toolkit.exe).Path)
+          Get-FileHash .\build\Drive-Toolkit.exe | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-toolkit-signed
+          path: build/Drive-Toolkit.exe
+          retention-days: 30
