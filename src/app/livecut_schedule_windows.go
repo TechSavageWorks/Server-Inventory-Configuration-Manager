@@ -23,6 +23,9 @@ var (
 	lcTimeDNS sync.Map
 	// lcTimeTold holds those whose missed start was alerted.
 	lcTimeTold sync.Map
+	// lcTimeProved holds when a timed cutover's copy was last looked at to be
+	// read back ahead, or its own time once that round was started.
+	lcTimeProved sync.Map
 )
 
 // lcTimeNow is this computer's timed cutover, nil when there is none.
@@ -142,6 +145,9 @@ func (a *application) lcTimeTick(now time.Time) {
 	a.lcTimeWatchDNS(now)
 	a.lcTimeAlert(now)
 	t := a.lcTimeNow()
+	if t.Waiting() && now.Before(t.At) {
+		a.lcTimeAhead(t, now)
+	}
 	if !t.Waiting() || now.Before(t.At) {
 		return
 	}
@@ -173,6 +179,45 @@ func (a *application) lcTimeTick(now time.Time) {
 	}
 	if err := a.lcTimePut(t); err != nil {
 		a.jobLog(t.Job, "Scheduled live cutover: its state could not be saved: %v", err)
+	}
+}
+
+// lcTimeAhead has the disk copy read back before the set time, once, while
+// the old server works (rule 400): the cutover then starts at its time and
+// reads back only what was written since. A job that is paused or busy, and
+// one without disks, is left alone; the cutover does it itself then.
+func (a *application) lcTimeAhead(t *lcTimed, now time.Time) {
+	if t.At.Sub(now) > vmProofFor/2 {
+		return
+	}
+	key := t.Job + "|" + t.Set.String()
+	if last, ok := lcTimeProved.Load(key); ok && now.Sub(last.(time.Time)) < 5*time.Minute {
+		return
+	}
+	lcTimeProved.Store(key, now)
+	console := a.replConsole()
+	if console == nil {
+		return
+	}
+	client, err := console.Client(t.Agent)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	jobs, err := client.Jobs(ctx)
+	if err != nil {
+		return
+	}
+	for _, view := range jobs.Jobs {
+		if view.Spec.ID != t.Job || view.Status.State != replStateIdle || !replAheadDue(view.Spec, view.Status, t.At, time.Time{}, now) {
+			continue
+		}
+		if err := client.Action(ctx, t.Job, "verify-ahead"); err != nil {
+			return // busy, or an older agent: looked at again in five minutes
+		}
+		lcTimeProved.Store(key, t.At)
+		a.jobLog(t.Job, "The cutover is scheduled for %s. The disk copy is read back before that, while the old server works.", uiWhen(t.At))
 	}
 }
 

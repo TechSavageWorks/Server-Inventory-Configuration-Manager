@@ -676,6 +676,11 @@ type replJob struct {
 	// pauseAfterRollback: Pause anyway stopped a running cutover; the job
 	// is paused, not resumed, once the services are started again.
 	pauseAfterRollback bool
+	// verifyAhead: the round that starts reads its copy back too, so that a
+	// cutover's last round reads back only what was written since (rule 400).
+	verifyAhead bool
+	// aheadFor is the scheduled cutover that such a round was started for.
+	aheadFor time.Time
 	// cutoverBy is the console that drives this job's cutover (a key id,
 	// replConsoleID); only it may act on the job while its lease is fresh.
 	cutoverBy string
@@ -1785,6 +1790,18 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		a.logLocked(job, "The operator requested a full comparison and verification of the primary disks.")
 		return a.startLocked(job, false, true)
+	case "verify-ahead":
+		// A round before a cutover, with the services running (rule 400).
+		if job.spec.FilesOnly || len(job.spec.Disks) == 0 {
+			return errors.New("this job copies no disks")
+		}
+		if job.running || job.cutover || job.recovering || job.restartServices || job.status.Native != nil || job.status.RecoveryPoint.IsZero() || job.status.PauseAfterRound || a.nativeHeldLocked() || a.rehearsingLocked() ||
+			job.status.State != replStateIdle && job.status.State != replStateError {
+			return errors.New("wait for an idle, fully copied disk job")
+		}
+		a.logLocked(job, "A round before the cutover sends what changed and reads the copy back, while the services run.")
+		job.verifyAhead = true
+		return a.startLocked(job, false, false)
 	case "rescan":
 		if done {
 			return errors.New("the job has been cut over")
@@ -2117,6 +2134,15 @@ func (a *replAgent) Tick() {
 			a.logLocked(job, "The scheduled cutover time has come.")
 			changed = true
 		}
+		if at := job.spec.CutoverAt; !job.cutover && at != nil && state == replStateIdle && replAheadDue(job.spec, job.status, *at, job.aheadFor, now) && !time.Now().Before(a.updateHold) {
+			// The copy is read back before the time, so that the cutover
+			// starts at its time and still is short (rule 400).
+			job.aheadFor, job.verifyAhead = *at, true
+			a.logLocked(job, "The cutover is scheduled for %s UTC. This round reads the copy back before that, while the services run.", at.UTC().Format("2006-01-02 15:04"))
+			a.startLocked(job, false, false)
+			changed = true
+			continue
+		}
 		if job.cutover {
 			a.startLocked(job, true, false)
 			changed = true
@@ -2188,11 +2214,42 @@ func (a *replAgent) tickPausedCutoverLocked(job *replJob, now time.Time) bool {
 		return true
 	}
 	a.logLocked(job, "The scheduled cutover time has come and the job is paused. It is resumed, and one round sends what changed before any service stops.")
-	job.status.PauseAfterRound = false
+	job.status.PauseAfterRound, job.verifyAhead = false, true
 	if err := a.startLocked(job, false, false); err != nil {
 		a.logLocked(job, "The round before the scheduled cutover could not start: %v", err)
 	}
 	return true
+}
+
+// replAheadLead is how long before a scheduled cutover the copy is read back:
+// its size at 100 MB a second, and ten minutes more.
+func replAheadLead(st replJobStatus) time.Duration {
+	var size int64
+	for _, d := range st.Disks {
+		size += d.Size
+	}
+	lead := 10*time.Minute + time.Duration(size/(100<<20))*time.Second
+	if lead > vmProofFor/2 {
+		lead = vmProofFor / 2
+	}
+	return lead
+}
+
+// replAheadDue says whether the round that reads the copy back before the
+// cutover at that time starts now. It runs once for each time.
+func replAheadDue(spec replJobSpec, st replJobStatus, at, done, now time.Time) bool {
+	return len(spec.Disks) > 0 && !st.RecoveryPoint.IsZero() && !done.Equal(at) && now.Before(at) && !now.Before(at.Add(-replAheadLead(st)))
+}
+
+// replVerifiedWords says for a round's log what was read back (rule 400).
+func replVerifiedWords(state *vmCopyState) string {
+	switch {
+	case !state.Verified:
+		return ""
+	case state.Proof != nil && state.Proof.Checked < len(state.Hashes):
+		return fmt.Sprintf(", verified: the whole copy was read back at %s UTC, and now the %d chunks written since", state.Proof.Whole.UTC().Format("2006-01-02 15:04"), state.Proof.Checked)
+	}
+	return ", verified: the whole copy was read back"
 }
 
 // replCutoverNow asks an agent to cut a job over now. A paused job never
@@ -2240,6 +2297,8 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 		job.liveCancel()
 	}
 	job.liveReady = false
+	ahead := job.verifyAhead && !cutover
+	job.verifyAhead = false
 	ctx, cancel := context.WithCancel(context.Background())
 	job.running, job.cancel = true, cancel
 	job.status.LastStart = a.now().UTC()
@@ -2336,7 +2395,7 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 		if cutover {
 			a.runCutover(ctx, job, spec, rescan)
 		} else {
-			a.runRound(ctx, job, spec, rescan || verifyCopy, false, verifyCopy)
+			a.runRound(ctx, job, spec, rescan || verifyCopy, false, verifyCopy, ahead)
 		}
 	}()
 	return nil
@@ -2362,8 +2421,9 @@ func (a *replAgent) jobLog(job *replJob) func(string) {
 }
 
 // runRound runs one round and records its outcome. final rounds verify
-// every disk. It returns whether the round succeeded.
-func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec, rescan, final, verifyCopy bool) bool {
+// every disk, and so do the ones run ahead of a cutover (rule 400). It
+// returns whether the round succeeded.
+func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec, rescan, final, verifyCopy, ahead bool) bool {
 	log := a.jobLog(job)
 	// Disks no longer attached, or whose number now belongs to another
 	// disk, are left out of this round (rule 196); a cutover copies every
@@ -2622,7 +2682,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			a.mu.Unlock()
 			var meters replTransferMeter
-			options := vmCopyOptions{resume: writer, keepFinished: len(spec.Disks) > 1 || len(spec.Also) > 0, Verify: final || verifyCopy, Ranges: ranges, Round: round, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
+			options := vmCopyOptions{resume: writer, keepFinished: len(spec.Disks) > 1 || len(spec.Also) > 0, Verify: final || verifyCopy || ahead, VerifyWritten: !verifyCopy, Ranges: ranges, Round: round, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
@@ -2682,7 +2742,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			results[disk.Source] = result
 			read += result.Progress.BytesRead + result.Progress.ExtraRead
 			sent += result.Progress.BytesSent
-			log(fmt.Sprintf("Disk %s to %s: %s read, %s sent, %d chunks changed%s.", disk.Source, disk.Target, vmFormatBytes(result.Progress.BytesRead+result.Progress.ExtraRead), vmFormatBytes(result.Progress.BytesSent), result.Progress.Changed, map[bool]string{true: ", verified", false: ""}[result.State.Verified]))
+			log(fmt.Sprintf("Disk %s to %s: %s read, %s sent, %d chunks changed%s.", disk.Source, disk.Target, vmFormatBytes(result.Progress.BytesRead+result.Progress.ExtraRead), vmFormatBytes(result.Progress.BytesSent), result.Progress.Changed, replVerifiedWords(&result.State)))
 		}
 		a.mu.Lock()
 		owned := live()
@@ -3144,7 +3204,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		}
 		job.running = true
 		a.mu.Unlock()
-		ok := a.runRound(ctx, job, spec, rescan, true, false)
+		ok := a.runRound(ctx, job, spec, rescan, true, false, false)
 		a.mu.Lock()
 		if n := len(job.status.RecentRounds); n > 0 && job.status.RecentRounds[n-1].Final {
 			job.status.RecentRounds[n-1].CutoverAttempt = attempt

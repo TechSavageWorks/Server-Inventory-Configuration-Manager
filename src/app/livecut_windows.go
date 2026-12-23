@@ -265,6 +265,9 @@ func (o *lcWindowsOps) Cutover() (err error) {
 			return err
 		}
 	}
+	if err := catch.Prove(); err != nil {
+		return err
+	}
 	if err := catch.Round(); err != nil {
 		return err
 	}

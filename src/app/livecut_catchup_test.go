@@ -184,3 +184,38 @@ func TestARollbackMarksADriveWithoutAPosition(t *testing.T) {
 		t.Fatal("compared since")
 	}
 }
+
+// Rule 400: the copy is read back before anything stops, and an agent that
+// cannot do that does not hold the cutover up.
+func TestACutoverChecksTheCopyBeforeItStopsAnything(t *testing.T) {
+	a := newCatchUpAgent(replStateIdle, 5*time.Minute)
+	if err := a.hooks().Prove(); err != nil || !reflect.DeepEqual(a.acts, []string{"verify-ahead"}) || a.left != 0 || !strings.Contains(a.said[0], "Nothing is stopped yet") {
+		t.Fatal(err, a.acts, a.said)
+	}
+	a = newCatchUpAgent(replStateIdle, 5*time.Minute)
+	a.fail = "chunk 7 differs"
+	if err := a.hooks().Prove(); err == nil || !strings.Contains(err.Error(), "Nothing was stopped") || len(a.acts) != 2 {
+		t.Fatal("it is tried once more, then the cutover ends before the stop", err, a.acts)
+	}
+	old := newCatchUpAgent(replStateIdle, 5*time.Minute)
+	c := old.hooks()
+	c.Act = func(string) error { return errors.New("unknown action") }
+	if err := c.Prove(); err != nil {
+		t.Fatal(err)
+	}
+	files := newCatchUpAgent(replStateIdle, 5*time.Minute)
+	files.job.Spec.Disks = nil
+	if err := files.hooks().Prove(); err != nil || len(files.acts) != 0 {
+		t.Fatal(err, files.acts)
+	}
+	carried := newCatchUpAgent(replStateCutDone, 5*time.Minute)
+	if err := carried.hooks().Prove(); err != nil || len(carried.acts) != 0 {
+		t.Fatal(err, carried.acts)
+	}
+	// Reading a large copy back takes long and sends nothing.
+	busy := newCatchUpAgent(replStateSyncing, time.Hour)
+	busy.left, busy.job.IdleSeconds, busy.job.Status.Phase = 40, int64(lcCatchUpIdle/time.Second), "finishing"
+	if err := busy.hooks().Prove(); err != nil || len(busy.acts) != 1 {
+		t.Fatal(err, busy.acts)
+	}
+}

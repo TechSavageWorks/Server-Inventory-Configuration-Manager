@@ -63,6 +63,8 @@ type vmCopyState struct {
 	// began changing the copy since its last recovery point; zero when
 	// none did. Their journal stays open until it is sealed.
 	LiveSince time.Time `json:"liveSince,omitempty"`
+	// Proof is what was read back of the copy (vmcopy_proof.go).
+	Proof *vmCopyProof `json:"proof,omitempty"`
 }
 
 type vmCopyProgress struct {
@@ -147,8 +149,11 @@ type vmCopyOptions struct {
 	keepFinished bool
 	ChunkSize    int64
 	// Verify reads the finished VHDX back and compares every chunk hash.
-	Verify   bool
-	Progress func(vmCopyProgress)
+	Verify bool
+	// VerifyWritten lets Verify read back only what was written since the
+	// whole copy was last read back and matched (vmcopy_proof.go).
+	VerifyWritten bool
+	Progress      func(vmCopyProgress)
 	// Ranges limits a delta pass to these byte ranges (from changed block
 	// tracking); nil means read the whole disk.
 	Ranges []vmCopyRange
@@ -265,6 +270,10 @@ type vmLocalSink struct {
 	// live takes live capture batches (vmcopy_live.go): they keep one
 	// journal open across batches instead of a point each.
 	live bool
+	// proof is the record's proof while the copy is open, and unproven the
+	// chunks written since (vmcopy_proof.go).
+	proof    *vmCopyProof
+	unproven map[int]bool
 }
 
 // startPoints decides, once a copy is open, whether this round keeps the
@@ -389,6 +398,7 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	_, targetErr := os.Stat(target)
 	switch {
 	case targetErr == nil && stateErr == nil:
+		s.takeProof(state) // before opening, which changes the file's time
 		rehash := false
 		if vmIsSeedRecord(state) {
 			if rehash, err = vmSeedAdoptSource(state, source, size, chunkSize); err != nil {
@@ -475,6 +485,9 @@ func (s *vmLocalSink) Write(index int, data []byte, hash string) (int64, error) 
 	if int64(len(data)) != want {
 		return 0, fmt.Errorf("chunk %d is %d bytes, not %d", index, len(data), want)
 	}
+	if err := s.markUnproven(index); err != nil {
+		return 0, err
+	}
 	if err := s.keepOriginal(index, offset, want, hash); err != nil {
 		return 0, err
 	}
@@ -517,7 +530,7 @@ func (s *vmLocalSink) Finish(ctx context.Context, state *vmCopyState, verify boo
 		s.state.PointAt = time.Now().UTC()
 	}
 	if verify {
-		if err := vmVerifyCopy(ctx, s.disk, s.state); err != nil {
+		if err := s.readBack(ctx); err != nil {
 			saveVMCopyState(s.state)
 			return nil, err
 		}
@@ -529,6 +542,7 @@ func (s *vmLocalSink) Finish(ctx context.Context, state *vmCopyState, verify boo
 	if err != nil {
 		return nil, err
 	}
+	s.keepProof()
 	if err := saveVMCopyState(s.state); err != nil {
 		return nil, err
 	}
@@ -802,6 +816,9 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 	}
 	finishCtx := ctx
 	if options.Verify {
+		if options.VerifyWritten {
+			ctx = vmWithProof(ctx)
+		}
 		lastReport := time.Time{}
 		finishCtx = vmWithVerifyProgress(ctx, func(done, total int) {
 			if options.Activity != nil {
@@ -1029,19 +1046,29 @@ func vmReadFull(ctx context.Context, source io.ReaderAt, p []byte, offset int64,
 // loses its hash and the record is marked unfinished, so the next pass reads
 // it from the source again even when change tracking reports no change.
 func vmVerifyCopy(ctx context.Context, disk io.ReaderAt, state *vmCopyState) error {
+	all := make([]int, len(state.Hashes))
+	for index := range all {
+		all[index] = index
+	}
+	return vmVerifyChunks(ctx, disk, state, all)
+}
+
+// vmVerifyChunks does it for the given chunks only.
+func vmVerifyChunks(ctx context.Context, disk io.ReaderAt, state *vmCopyState, chunks []int) error {
 	buffer := make([]byte, state.ChunkSize)
 	report, _ := ctx.Value(vmVerifyProgressKey{}).(func(done, total int))
-	total := len(state.Hashes)
+	total := len(chunks)
 	if report != nil {
 		report(0, total)
 	}
 	bad, first := 0, int64(0)
-	for index, want := range state.Hashes {
+	for done, index := range chunks {
+		want := state.Hashes[index]
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if report != nil && index > 0 && index%16 == 0 {
-			report(index, total)
+		if report != nil && done > 0 && done%16 == 0 {
+			report(done, total)
 		}
 		offset := int64(index) * state.ChunkSize
 		length := state.ChunkSize
