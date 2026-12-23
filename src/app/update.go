@@ -105,6 +105,8 @@ type updateStateResponse struct {
 	Remind            string   `json:"remind,omitempty"` // Remind me tomorrow: the hidden offer
 	RemindUntilUnixMs int64    `json:"remindUntilUnixMs,omitempty"`
 	JustUpdatedFrom   string   `json:"justUpdatedFrom,omitempty"` // this start follows an update from this version
+	// Size is the offered download's size in bytes, shown before it downloads (NoCap-style window).
+	Size int64 `json:"size,omitempty"`
 }
 
 type updateRuntime struct {
@@ -646,7 +648,9 @@ func (a *application) applyManifestState(stable, test *updateManifest, logResult
 		a.update.state.Notes = updatePlainNotes(manifest.Notes)
 		a.update.state.Details = updatePlainNotes(manifest.Details)
 		a.update.state.ReadMore = manifest.ReadMore
+		a.update.state.Size = manifest.Asset.Size
 	} else {
+		a.update.state.Size = 0
 		a.update.state.Notes = nil
 		a.update.state.Details = nil
 		a.update.state.ReadMore = false
