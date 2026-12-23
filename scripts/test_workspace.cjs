@@ -7544,6 +7544,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
   assert.deepEqual([calls[2].action,calls[2].drive],['journalgrow','E']);calls.splice(2,1);
   await f.page.waitForFunction(()=>/journal of E: is larger now/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:5000});
+  // Rule 433: a disk whose last copy reads everything says so, with the same button.
+  Object.assign(jf,{id:'whole-E',severity:'long',addsSec:88,text:'The last copy reads everything in use on E: after the services stop.'});
+  await f.page.waitForSelector(dt+' [data-ah-flag="whole-E"] [data-rdy-act="journalgrow"][data-rdy-drive="E"]',{timeout:15000});
+  assert.match(await f.page.locator(dt+' [data-ah-flag="whole-E"]').textContent(),/^Adds about 1 min.*after the services stop/);
+  jf.id='journal-E';
   // A drive of the job's disks says it in the job's details; without a size
   // to ask for there is no button.
   const jst=f.repl.agents[0].live.jobs[0].status;
