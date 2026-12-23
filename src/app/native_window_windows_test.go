@@ -69,3 +69,14 @@ func TestNativeWindowOpensAndCloses(t *testing.T) {
 		t.Fatal("the native window did not close within 15 seconds")
 	}
 }
+
+func TestNativeWindowOpensByDefaultInATestBuild(t *testing.T) {
+	for _, c := range []struct {
+		env, build string
+		want       bool
+	}{{"", "", false}, {"1", "", true}, {"", "1", true}, {"0", "1", false}, {" TRUE ", "", true}} {
+		if nativeWindowOn(c.env, c.build) != c.want {
+			t.Fatalf("%+v", c)
+		}
+	}
+}

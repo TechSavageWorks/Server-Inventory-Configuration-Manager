@@ -13,6 +13,10 @@ type LinkButton struct {
 	Fold bool
 	// Strong is a fold in semibold (.vm-options' summary).
 	Strong bool
+	// Quiet, when set, gives the words their color (.upd-quiet).
+	Quiet func(x *Ctx) Color
+	// Flush starts the words at the left edge (padding-left:0).
+	Flush bool
 }
 
 // NewLinkButton makes a link-styled button.
@@ -34,6 +38,9 @@ func (b *LinkButton) Measure(x *Ctx, _ Size) Size {
 	if b.Fold {
 		return Size{m.W + 6 + x.Measure(x.Theme.SansFont(x.FzSize(12, 10.5), WeightHeavy), "›").W, m.H}
 	}
+	if b.Flush {
+		return Size{m.W + 4*x.Sp(), m.H + 4}
+	}
 	return Size{m.W + 8*x.Sp(), m.H + 4}
 }
 
@@ -45,6 +52,12 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 		col = Hex("#123f85")
 	}
 	col = x.Theme.Themed(col, TwinText)
+	if b.Quiet != nil && !x.Hovered(b) {
+		col = b.Quiet(x)
+	}
+	if b.Disabled {
+		col = col.WithAlpha(0.45)
+	}
 	f := b.font(x)
 	if b.Fold {
 		TextCentered(c, f, col, b.Bounds.X, b.Bounds, b.Text)
@@ -56,7 +69,10 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 		}
 		return
 	}
-	tx := b.Bounds.X + 4*x.Sp()
+	tx := b.Bounds.X
+	if !b.Flush {
+		tx += 4 * x.Sp()
+	}
 	TextCentered(c, f, col, tx, b.Bounds, b.Text)
 	w := c.MeasureText(f, b.Text).W
 	y := b.Bounds.Y + b.Bounds.H/2 + f.Size*0.62
@@ -78,6 +94,9 @@ func PaintLink(x *Ctx, c Canvas, f Font, at float64, row Rect, s string, w float
 }
 
 func (b *LinkButton) Event(x *Ctx, e *Event) bool {
+	if b.Disabled {
+		return false
+	}
 	switch e.Kind {
 	case MouseDown:
 		return true

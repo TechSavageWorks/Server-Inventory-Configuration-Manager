@@ -28,6 +28,10 @@ on:
         default: '"windows-latest"'
 permissions:
   contents: read
+env:
+  # These checks drive the browser window, also in a signed test build that
+  # opens the native one by default (docs/NATIVE_UI.md).
+  SIMM_NATIVE_WINDOW: '0'
 jobs:
   go:
     # scripts/ci_go_shards.py fills four shards longest first from

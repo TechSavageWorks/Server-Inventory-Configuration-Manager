@@ -30,6 +30,9 @@ type Dialog struct {
 	// head holds widgets shown in the header before Close (.vss-head-actions).
 	head      []Widget
 	headRight float64
+	// Plain leaves out the header with its line and Close: the body starts
+	// with the dialog's own title (.upd-dialog-head).
+	Plain bool
 	// closeText replaces the × with a bordered "Close" button
 	// (.ux-command-close); see UseCloseText.
 	closeText *Button
@@ -94,6 +97,9 @@ func (d *Dialog) SetFootStart(ws ...Widget) {
 }
 
 func (d *Dialog) headH() float64 {
+	if d.Plain {
+		return 1
+	}
 	if d.HeadH > 0 {
 		return d.HeadH
 	}
@@ -136,6 +142,7 @@ func (d *Dialog) Measure(x *Ctx, avail Size) Size {
 
 func (d *Dialog) Layout(x *Ctx, r Rect) {
 	d.Bounds = r
+	d.close.Hidden = d.Plain
 	if d.closeText != nil {
 		s := MeasureOf(x, d.closeText, Size{r.W, math.Inf(1)})
 		d.closeText.Layout(x, Rect{r.Right() - d.padX() - s.W, r.Y + (d.headH()-s.H)/2, s.W, s.H})
@@ -177,16 +184,20 @@ func (d *Dialog) Paint(x *Ctx, c Canvas) {
 	BoxShadow(c, r, 14, 18, 50, Color{15, 23, 42, 71}) // 0 18px 50px rgba(15,23,42,.28)
 	c.FillRoundRect(r, 14, t.Panel)
 	c.StrokeRoundRect(r, 14, 1, t.Border)
-	c.FillRect(Rect{r.X, r.Y + d.headH() - 1, r.W, 1}, t.Line)
+	if !d.Plain {
+		c.FillRect(Rect{r.X, r.Y + d.headH() - 1, r.W, 1}, t.Line)
+	}
 	if !d.foot.Hidden {
 		c.FillRect(Rect{r.X, d.foot.Bounds.Y - 1, r.W, 1}, t.Line)
 	}
-	ts := 16.0
-	if d.TitleSize > 0 {
-		ts = d.TitleSize
+	if !d.Plain {
+		ts := 16.0
+		if d.TitleSize > 0 {
+			ts = d.TitleSize
+		}
+		f := t.SansFont(ts, WeightBold)
+		TextCentered(c, f, t.Text, r.X+d.padX(), Rect{r.X, r.Y, r.W, d.headH()}, TextFits(c, f, d.Title, d.titleW()))
 	}
-	f := t.SansFont(ts, WeightBold)
-	TextCentered(c, f, t.Text, r.X+d.padX(), Rect{r.X, r.Y, r.W, d.headH()}, TextFits(c, f, d.Title, d.titleW()))
 	c.PushClip(r)
 	PaintChildren(x, c, &d.Node)
 	c.PopClip()

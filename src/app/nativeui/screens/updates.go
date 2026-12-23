@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strings"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
 
-// The updater's windows, like Network Toolkit's (rule 332): the update bar
+// The updater's windows, like Network Toolkit's (rule 332) with
+// NoCap's look (rule 393, updates_look.go): the update bar
 // above the top bar, About and updates, the update window that shows
 // what's new and asks before downloading and before installing, and Help >
 // Settings > Updates. Nothing downloads or installs until the person
@@ -52,6 +52,8 @@ type UpdateState struct {
 	Remind             string   `json:"remind"`
 	RemindUntilUnixMs  int64    `json:"remindUntilUnixMs"`
 	JustUpdatedFrom    string   `json:"justUpdatedFrom"`
+	// Size is the offered download's size, known before it downloads.
+	Size int64 `json:"size"`
 }
 
 // exists is updateExists.
@@ -75,37 +77,51 @@ func (u *UpdateState) snoozed() bool {
 	return u != nil && u.Remind != "" && u.Remind == u.remindKey() && !u.Downloading && !u.InstallFailed && u.Status != "installing"
 }
 
-// updProgress is updProgressText: label, detail, percent (-1 runs on), hint.
+// updProgress is updProgressText: label, detail, percent (-1 runs on) and
+// the note under the bar; done turns the bar green.
 type updProgress struct {
-	label, detail, hint string
+	label, detail, note string
 	pct                 int
+	done                bool
 }
 
 func updProgressOf(u *UpdateState) *updProgress {
-	switch {
-	case u == nil:
-		return nil
-	case u.Status == "installing":
-		return &updProgress{label: "Installing and restarting", pct: -1, hint: "A small Installing update window stays open until the new version opens."}
-	case u.Downloading && u.Phase == "verifying":
-		return &updProgress{label: "Verifying the update", pct: -1}
-	case u.Downloading:
-		pct := u.Progress
-		if u.Total > 0 {
-			pct = int(math.Min(100, math.Floor(float64(u.Received)*100/float64(u.Total))))
-			return &updProgress{label: "Downloading the update", detail: fmt.Sprintf("%s of %s (%d%%)", updBytes(u.Received), updBytes(u.Total), pct), pct: pct}
+	switch u.kind() {
+	case "installing":
+		return &updProgress{label: "Installing and restarting", pct: -1, note: "A small Installing update window stays open until the new version opens."}
+	case "verifying":
+		p := &updProgress{label: "Checking the download", pct: 100, done: true}
+		if n := u.updTotal(); n > 0 {
+			p.detail = updBytes(n)
 		}
-		return &updProgress{label: "Downloading the update", detail: fmt.Sprintf("%d%%", pct), pct: pct}
-	case u.CanInstall:
-		return &updProgress{label: "Update downloaded and verified", pct: 100}
+		return p
+	case "downloading":
+		p := &updProgress{label: "Downloading", pct: u.Progress}
+		if n := u.updTotal(); n > 0 {
+			p.label = updBytes(u.Received) + " of " + updBytes(n)
+			p.pct = int(math.Min(100, math.Floor(float64(u.Received)*100/float64(n))))
+		}
+		p.detail = fmt.Sprintf("%d%%", p.pct)
+		return p
 	}
 	return nil
+}
+
+// updTotal is the running download's size.
+func (u *UpdateState) updTotal() int64 {
+	if u.Total > 0 {
+		return u.Total
+	}
+	return u.Size
 }
 
 // updBytes is the page's updBytes.
 func updBytes(n int64) string {
 	if n < 0 {
 		n = 0
+	}
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
 	}
 	if n < 1048576 {
 		return fmt.Sprintf("%d KB", int64(math.Round(float64(n)/1024)))
@@ -149,7 +165,6 @@ type Updater struct {
 	busy     bool
 	closing  bool
 	welcomed bool
-	told     string
 
 	pages  []*updPage
 	about  *aboutWin
@@ -271,25 +286,15 @@ func (u *Updater) render() {
 	u.relayout()
 }
 
-// announce is updAnnounce: once per version that an update was found, and
-// once after an update that the new version runs.
+// announce is updAnnounce: once after an update that the new version runs.
+// The bar itself announces a new version (rule 393).
 func (u *Updater) announce() {
 	s := u.st
-	if u.Notice == nil {
+	if u.Notice == nil || s.JustUpdatedFrom == "" || u.welcomed {
 		return
 	}
-	if s.JustUpdatedFrom != "" && !u.welcomed {
-		u.welcomed = true
-		u.Notice("Now running version "+s.InstalledVersion+" (was "+s.JustUpdatedFrom+"). Your settings and jobs are kept.", false)
-	}
-	key := ""
-	if s.Available && !s.CanInstall && !s.Downloading {
-		key = s.remindKey()
-	}
-	if key != "" && key != u.told && !s.snoozed() && s.Status == "available" {
-		u.told = key
-		u.Notice("Version "+s.LatestVersion+" is available. See what's new in the update bar at the top.", false)
-	}
+	u.welcomed = true
+	u.Notice("Now running version "+s.InstalledVersion+" (was "+s.JustUpdatedFrom+"). Your settings and jobs are kept.", false)
 }
 
 func (u *Updater) unwatch(p *updPage) {
@@ -421,7 +426,7 @@ func (u *Updater) SavePrefs(body map[string]any, done func(err error)) {
 	})
 }
 
-// RemindTomorrow is the bar's Remind me tomorrow.
+// RemindTomorrow is the bar's Later and Settings' Not now.
 func (u *Updater) RemindTomorrow() {
 	key := u.st.remindKey()
 	if key == "" {
@@ -430,7 +435,7 @@ func (u *Updater) RemindTomorrow() {
 	v := u.st.LatestVersion
 	u.SavePrefs(map[string]any{"remind": key}, func(err error) {
 		if err == nil && u.Notice != nil {
-			u.Notice("The update bar hides "+v+" until this time tomorrow. Help, Settings, Updates still shows it.", false)
+			u.Notice("The update bar hides "+v+" until this time tomorrow. Settings, Updates still shows it.", false)
 		}
 	})
 }
@@ -549,118 +554,6 @@ func (b *updStatusBox) set(u *Updater) {
 	b.kind, b.title.Text, b.text.Text = u.statusKind(), u.statusTitle(), u.statusText()
 }
 
-// updNotes is .upd-notes: What's new with installed → new version pills,
-// every note, then the release's other notes.
-type updNotes struct {
-	*ui.Box
-}
-
-func newUpdNotes() *updNotes {
-	n := &updNotes{Box: ui.VBox(4)}
-	n.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, Radius: 9, Padding: ui.Insets{Top: 10, Right: 14, Bottom: 10, Left: 16}}
-	}
-	n.Hidden = true
-	return n
-}
-
-func (n *updNotes) Paint(x *ui.Ctx, c ui.Canvas) {
-	n.Box.Paint(x, c)
-	r := n.Bounds
-	c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: 3, H: r.H}, 1.5, x.Theme.Primary)
-}
-
-func (n *updNotes) set(s *UpdateState) {
-	n.Hidden = s == nil || !s.Available || s.LatestVersion == ""
-	n.Children = nil
-	if n.Hidden {
-		return
-	}
-	pill := func(t string, isNew bool) ui.Widget {
-		l := ui.Text(t, 11.5, ui.WeightNormal, ui.ToneText)
-		b := ui.HBox(0, l)
-		b.StyleFn = func(x *ui.Ctx) ui.Style {
-			if isNew {
-				return ui.Style{Background: x.Theme.PrimarySoft, Radius: 6, Padding: ui.Sym(2, 8)}
-			}
-			return ui.Style{Border: x.Theme.LineToken, BorderW: 1, Radius: 6, Padding: ui.Sym(2, 8)}
-		}
-		return b
-	}
-	vs := ui.HBox(6)
-	vs.Align = ui.AlignCenter
-	if s.InstalledVersion != "" && s.InstalledVersion != s.LatestVersion {
-		vs.Children = append(vs.Children, pill(s.InstalledVersion, false), ui.Text("→", 11.5, ui.WeightNormal, ui.ToneMuted))
-	}
-	vs.Children = append(vs.Children, pill(s.LatestVersion, true))
-	head := ui.HBox(12, ui.Text("What's new", 13, 650, ui.ToneText), ui.Spacer(), vs)
-	head.Align = ui.AlignCenter
-	n.Children = append(n.Children, head)
-	list := func(items []string) ui.Widget {
-		b := ui.VBox(3)
-		for _, it := range items {
-			l := ui.Text(it, 12.5, ui.WeightNormal, ui.ToneText)
-			l.Wrap, l.LineHeight = true, 1.55
-			dot := ui.Text("•", 12.5, ui.WeightNormal, ui.ToneText)
-			row := ui.HBox(8, dot, l)
-			l.Grow, l.Shrink = 1, true
-			b.Children = append(b.Children, row)
-		}
-		b.Style.Padding = ui.Insets{Top: 3, Left: 6}
-		return b
-	}
-	if len(s.Notes) > 0 {
-		n.Children = append(n.Children, list(s.Notes))
-	} else {
-		n.Children = append(n.Children, setHelp("This release has no notes in the update feed. Open release notes in browser shows its page."))
-	}
-	if len(s.Details) > 0 {
-		h := ui.Text("Also in this release", 12, 650, ui.ToneText)
-		h.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Ink2 }
-		n.Children = append(n.Children, &ui.Fixed{Node: ui.Node{FixedH: 4}}, h, list(s.Details))
-	}
-}
-
-// updProgressView is .upd-progress: the label and detail over a 6 px bar.
-type updProgressView struct {
-	*ui.Box
-	label, detail, hint *ui.Label
-	bar                 *ui.Fixed
-	pct                 int
-}
-
-func newUpdProgressView() *updProgressView {
-	p := &updProgressView{}
-	p.label = ui.Text("", 12, ui.WeightNormal, ui.ToneText)
-	p.detail = ui.Text("", 12, ui.WeightNormal, ui.ToneText)
-	p.hint = setHelp("")
-	row := ui.HBox(8, p.label, ui.Spacer(), p.detail)
-	p.bar = &ui.Fixed{Node: ui.Node{FixedH: 6}, PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
-		c.FillRoundRect(r, 3, x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill))
-		if p.pct < 0 {
-			c.FillRoundRect(r, 3, ui.Mix(x.Theme.Primary, 0.5, x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill)))
-			return
-		}
-		w := r.W * float64(p.pct) / 100
-		if w > 0 {
-			c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, 3, x.Theme.Primary)
-		}
-	}}
-	p.Box = ui.VBox(4, row, p.bar, p.hint)
-	p.Hidden = true
-	return p
-}
-
-func (p *updProgressView) set(s *UpdateState) {
-	pr := updProgressOf(s)
-	p.Hidden = pr == nil
-	if pr == nil {
-		return
-	}
-	p.label.Text, p.detail.Text, p.pct = pr.label, pr.detail, pr.pct
-	p.hint.Text, p.hint.Hidden = pr.hint, pr.hint == ""
-}
-
 // --- Help > Settings > Updates (#updPage) ---
 
 type updPage struct {
@@ -674,12 +567,15 @@ type updPage struct {
 	chBox    *ui.Box
 	facts    *ui.Label
 	check    *ui.Button
-	releases *ui.Button
-	status   *updStatusBox
+	releases *ui.LinkButton
+	card     *updCardBox
+	head     *updHead
+	tags     *updTags
 	notes    *updNotes
 	progress *updProgressView
 	download *ui.Button
 	install  *ui.Button
+	later    *ui.Button
 	chBusy   bool
 }
 
@@ -702,18 +598,29 @@ func newUpdPage(u *Updater, s *Settings) *updPage {
 	p.chBox = ui.VBox(6, p.channel, p.chText)
 	p.facts = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
 	p.facts.Wrap = true
-	p.check = setButton("Check for updates", false, u.Check)
-	p.releases = setButton("Open release notes in browser", false, u.OpenReleases)
-	p.status = newUpdStatusBox()
-	p.notes = newUpdNotes()
-	p.progress = newUpdProgressView()
 	open := func() {
 		s.Close()
 		u.OpenDialog()
 	}
-	p.download = setButton("Download update…", true, open)
-	p.install = setButton("Install and restart…", true, open)
-	p.box = ui.VBox(7, p.auto, p.autoText, p.chBox, p.facts, setActions(p.check, p.releases), p.status.Box, p.notes, p.progress.Box, setActions(p.download, p.install),
+	p.download = updButton("Download update", "download", true, u.Download)
+	p.install = updButton("Review and restart", "refresh", true, open)
+	p.later = setButton("Not now", false, u.RemindTomorrow)
+	p.later.Tooltip = "Hides the update bar for this version until this time tomorrow. It stays here."
+	p.check = updButton("Check for updates", "refresh", false, u.Check)
+	p.releases = updLink("Release notes", u.OpenReleases)
+	p.head = newUpdHead("Server Inventory and Migration Manager")
+	p.tags = newUpdTags()
+	p.tags.Style.Padding = ui.Insets{Top: 7, Left: 52}
+	p.notes = newUpdNotes(4, open)
+	p.progress = newUpdProgressView()
+	gap := func(top float64, w ui.Widget) ui.Widget {
+		b := &updGap{ui.VBox(0, w)}
+		b.Style.Padding.Top = top
+		return b
+	}
+	p.card = &updCardBox{Box: ui.VBox(0, p.head.Box, p.tags, gap(8.4, p.progress.Box), gap(8.4, p.notes), gap(9.8, setActions(p.download, p.install, p.later, p.check, p.releases)))}
+	p.card.Style.Padding = ui.Insets{Top: 12.8, Right: 12.2, Bottom: 10.8, Left: 12.2}
+	p.box = ui.VBox(7, p.auto, p.autoText, p.chBox, p.card, p.facts,
 		setHelp("Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why."))
 	u.pages = append(u.pages, p)
 	p.render()
@@ -749,7 +656,16 @@ func (p *updPage) setChannel(on bool) {
 func (p *updPage) render() {
 	u := p.u
 	s := u.st
-	p.status.set(u)
+	k, shown := s.kind(), s
+	if u.checkErr != "" {
+		k, shown = "checkerror", &UpdateState{Message: u.checkErr}
+	}
+	p.card.kind = k
+	p.head.set(shown, k)
+	p.tags.set(s)
+	if s != nil && s.LastCheckUnixMs > 0 && (k == "uptodate" || k == "idle") {
+		p.head.sentence.Text += " Last checked " + updClock(s.LastCheckUnixMs, false) + "."
+	}
 	can := u.canCheck()
 	p.check.Disabled = !can
 	p.check.Text = "Check for updates"
@@ -758,7 +674,7 @@ func (p *updPage) render() {
 	}
 	if s == nil {
 		p.facts.Text = ""
-		p.download.Hidden, p.install.Hidden = true, true
+		p.download.Hidden, p.install.Hidden, p.later.Hidden = true, true, true
 		p.chBox.Hidden = true
 		return
 	}
@@ -778,7 +694,7 @@ func (p *updPage) render() {
 		if until.Local().YearDay() == time.Now().YearDay() {
 			when = ""
 		}
-		auto += " The update bar hides " + s.LatestVersion + " until " + when + updClock(s.RemindUntilUnixMs, false) + " (Remind me tomorrow)."
+		auto += " The update bar hides " + s.LatestVersion + " until " + when + updClock(s.RemindUntilUnixMs, false) + "."
 	}
 	p.autoText.Say(auto, false)
 	p.chBox.Hidden = !s.TestChannelOffered
@@ -791,13 +707,25 @@ func (p *updPage) render() {
 	p.progress.set(s)
 	p.releases.Disabled = s.ReleaseURL == ""
 	p.download.Hidden = !(s.Available && !s.CanInstall)
-	p.download.Disabled = !s.CanDownload || s.Downloading
-	p.download.Text = "Download update…"
-	if s.Downloading {
-		p.download.Text = "Downloading…"
-	}
+	p.download.Disabled = !s.CanDownload || s.Downloading || s.Checking || u.busy
+	p.download.Text = s.downloadWords()
 	p.install.Hidden = !s.CanInstall
 	p.install.Disabled = s.Checking || s.Downloading || s.Status == "installing"
+	p.install.Text = "Review and restart"
+	if s.InstallFailed {
+		p.install.Text = "Try again"
+	}
+	p.later.Hidden = !(s.Available && !s.Downloading && !s.snoozed() && s.Status != "installing")
+}
+
+// updGap keeps the room above a part, and none while the part is hidden.
+type updGap struct{ *ui.Box }
+
+func (g *updGap) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if g.Children[0].Base().Hidden {
+		return ui.Size{}
+	}
+	return g.Box.Measure(x, avail)
 }
 
 // updChannelText is channelText.
@@ -899,19 +827,23 @@ func webDialog(title string, body ui.Widget, w float64, foot ...ui.Widget) *ui.D
 // --- the update window (#updateDialog) ---
 
 type updDialog struct {
-	u        *Updater
-	dlg      *ui.Dialog
-	mode     string
-	notes    *updNotes
-	ask      *ui.Label
-	stop     *setCard
-	progress *updProgressView
-	errBox   *ui.Box
-	errText  *ui.Label
-	err      string
-	releases *ui.Button
-	cancel   *ui.Button
-	goBtn    *ui.Button
+	u          *Updater
+	dlg        *ui.Dialog
+	mode       string
+	title, sub *ui.Label
+	tags       *updTags
+	notes      *updNotes
+	assure     *ui.Box
+	ask        *ui.Label
+	stop       *setCard
+	progress   *updProgressView
+	errBox     *ui.Box
+	errText    *ui.Label
+	err        string
+	releases   *ui.LinkButton
+	cancel     *ui.Button
+	download   *ui.Button
+	install    *ui.Button
 }
 
 // OpenDialog is openUpdateDialog: what's new, then Download update; once
@@ -929,31 +861,36 @@ func (u *Updater) OpenDialog() {
 	if s.CanInstall {
 		d.mode = "install"
 	}
-	d.notes = newUpdNotes()
-	d.ask = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
+	d.title = ui.Text("", 18, 650, ui.ToneText)
+	d.title.FzMin, d.title.Wrap = 13, true
+	d.title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Ink }
+	d.sub = updSmall("", 12.5, ui.WeightNormal)
+	d.sub.Wrap = true
+	d.tags = newUpdTags()
+	d.notes = newUpdNotes(0, nil)
+	d.progress = newUpdProgressView()
+	d.assure = ui.VBox(5)
+	d.assure.Style.Padding.Left = 12.6
+	d.ask = updSmall("", 12, ui.WeightNormal)
 	d.ask.Wrap = true
 	d.stop = newSetCard("Stop the running copies for me", "Migration plan copies stop safely (never a cutover) and carry on from where they stopped after the restart.", false, nil)
-	d.stop.Hidden = !u.planCopy
-	d.progress = newUpdProgressView()
 	d.errText = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	d.errText.Wrap = true
 	d.errBox = ui.VBox(0, d.errText)
 	d.errBox.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Themed(ui.Hex("#fef3f2"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#fda29b"), ui.TwinFill), BorderW: 1, Radius: 8, Padding: ui.Sym(8, 10)}
 	}
-	d.releases = setButton("Open release notes in browser", false, u.OpenReleases)
+	d.releases = updLink("Release notes", u.OpenReleases)
 	d.cancel = setButton("Not now", false, func() { d.dlg.Close() })
-	d.goBtn = setButton("Download update", true, func() {
-		if d.mode == "install" {
-			u.Install(d.stop.Checked)
-		} else {
-			u.Download()
-		}
-	})
-	body := ui.VBox(8, d.notes, d.ask, d.stop, d.progress.Box, d.errBox)
-	d.dlg = ui.NewDialog("Update", body, d.cancel, d.goBtn)
-	d.dlg.Width, d.dlg.HeadH, d.dlg.TitleSize, d.dlg.PadX = 640, 53, 13.12, 18
-	d.dlg.SetPadding(ui.Insets{Top: 14, Right: 18, Bottom: 14, Left: 18}, ui.Insets{Top: 12, Right: 18, Bottom: 14, Left: 18})
+	d.download = updButton("Download update", "download", true, u.Download)
+	d.install = updButton("Install and restart", "refresh", true, func() { u.Install(d.stop.Checked) })
+	head := ui.VBox(2, d.title, d.sub)
+	top := ui.VBox(7, head, d.tags)
+	top.Style.Padding = ui.Sym(0, 2.8)
+	body := ui.VBox(6, ui.VBox(2.8, top, d.notes), d.progress.Box, d.assure, d.stop, d.ask, d.errBox)
+	d.dlg = ui.NewDialog("Update", body, d.cancel, d.download, d.install)
+	d.dlg.Plain, d.dlg.Width = true, 560
+	d.dlg.SetPadding(ui.Insets{Top: 12.6, Right: 12.6, Bottom: 16, Left: 12.6}, ui.Insets{Top: 7, Right: 12.6, Bottom: 9.8, Left: 12.6})
 	d.dlg.SetFootStart(d.releases)
 	d.dlg.OnClose = func() {
 		if u.dlg == d {
@@ -963,11 +900,19 @@ func (u *Updater) OpenDialog() {
 	u.dlg = d
 	d.render()
 	d.dlg.Show(x)
-	if d.goBtn.Disabled {
+	if b := d.goBtn(); b.Disabled {
 		x.Focus(d.cancel)
 	} else {
-		x.Focus(d.goBtn)
+		x.Focus(b)
 	}
+}
+
+// goBtn is #updDialogGo: the button of the step the window is at.
+func (d *updDialog) goBtn() *ui.Button {
+	if d.mode == "install" {
+		return d.install
+	}
+	return d.download
 }
 
 // render is updRenderDialog.
@@ -977,57 +922,72 @@ func (d *updDialog) render() {
 	if s == nil {
 		return
 	}
+	// A finished download moves straight on to the install question.
 	if d.mode == "download" && s.CanInstall && !s.Downloading {
 		d.mode = "install"
 	}
-	install := d.mode == "install"
-	v := s.LatestVersion
-	if install {
-		d.dlg.Title = "Install version " + v
-	} else {
-		d.dlg.Title = "Update to version " + v
+	const name = "Server Inventory and Migration Manager "
+	install, k, v := d.mode == "install", s.kind(), s.LatestVersion
+	switch {
+	case k == "failed":
+		d.title.Text, d.sub.Text = "Update not installed", s.sentence(k)
+	case k == "installing":
+		d.title.Text, d.sub.Text = "Installing "+name+v, "The app closes and opens again by itself."
+	case install:
+		d.title.Text, d.sub.Text = "Install "+name+v+"?", "Review the update before restarting"
+	case k == "downloading" || k == "verifying":
+		d.title.Text, d.sub.Text = "Downloading "+name+v, s.sentence(k)
+	case k == "error":
+		d.title.Text, d.sub.Text = "Download "+name+v+"?", orText(s.Message, "The download did not finish.")
+	default:
+		d.title.Text, d.sub.Text = s.what()+v+" is available", "Review what’s new. Nothing changes until you choose to install."
 	}
+	d.dlg.Title = d.title.Text
+	d.tags.set(s)
 	d.notes.set(s)
 	d.progress.set(s)
-	ask := "Download and check this update now? The app keeps working. Installing and restarting is a separate step you choose."
-	switch {
-	case install:
-		ask = "Replace the current app with version " + v + " and restart? It closes and opens again by itself; your settings, jobs and saved sign-ins are kept."
-		if u.running {
-			ask += " A collection is running: finish or cancel it first."
-		}
-	case s.Downloading:
-		ask = "Downloading and checking the update. The app keeps working while it downloads."
+	promises := []string{
+		"Downloads in the background while you keep working.",
+		"Checked against the release’s SHA-256 and publisher signature before it can be installed.",
+		"Nothing is installed or restarted until you choose Install and restart.",
 	}
-	if s.Status == "installing" {
-		if d.stop.Checked {
-			ask = "Stopping the copies safely, then installing and restarting..."
-		} else {
-			ask = "Installing update and restarting..."
+	if install {
+		promises = []string{
+			"The app closes, installs the verified update and opens again by itself.",
+			"Your settings, jobs and saved sign-ins are kept, and this version is kept as a rollback copy.",
+			"If the new version does not open, the previous version is put back and the reason is shown.",
 		}
 	}
-	d.ask.Text = ask
+	d.assure.Children = nil
+	for _, p := range promises {
+		l := updSmall(p, 12.5, ui.WeightNormal)
+		l.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText) }
+		d.assure.Children = append(d.assure.Children, updTick(l))
+	}
 	d.stop.Hidden = !install || !(u.planCopy || u.stopOff)
-	switch {
-	case install && s.InstallFailed:
-		d.goBtn.Text = "Try again"
-	case install:
-		d.goBtn.Text = "Install and restart"
-	case s.Downloading:
-		d.goBtn.Text = "Downloading…"
-	default:
-		d.goBtn.Text = "Download update"
+	d.ask.Hidden = !install
+	d.ask.Text = "Finish any collection or restore in progress first."
+	if u.running {
+		d.ask.Text = "A collection is running: finish or cancel it first."
 	}
-	dis := u.busy || s.Status == "installing" || s.Checking
-	if install {
-		dis = dis || !s.CanInstall || s.Downloading
-	} else {
-		dis = dis || !s.CanDownload || s.Downloading
+	dis := u.busy || s.Status == "installing" || s.Checking || s.Downloading
+	d.download.Hidden, d.install.Hidden = install, !install
+	d.download.Text = s.downloadWords()
+	d.download.Disabled = dis || !s.CanDownload
+	d.install.Text = "Install and restart"
+	switch k {
+	case "failed":
+		d.install.Text = "Try again"
+	case "installing":
+		d.install.Text = "Installing…"
 	}
-	d.goBtn.Disabled = dis
+	d.install.Disabled = dis || !s.CanInstall
 	d.cancel.Text = "Not now"
-	if install {
+	switch {
+	case install:
 		d.cancel.Text = "Cancel"
+	case s.Downloading:
+		d.cancel.Text = "Close"
 	}
 	d.releases.Disabled = s.ReleaseURL == ""
 	d.errText.Text = d.err
@@ -1036,29 +996,41 @@ func (d *updDialog) render() {
 
 // --- the update bar (#updateBanner) ---
 
-// UpdBanner is the 37 px bar above the top bar: what is offered, its
-// state, and Remind me tomorrow, See what's new or Install and restart.
-// It shows only while an update exists and is not hidden for the day.
+// UpdBanner is the card above the top bar: the state's tile, title, tags and
+// line, with Download update, Details and Later, or Review and restart. It
+// shows only while an update exists and is not hidden for the day.
 type UpdBanner struct {
 	ui.Node
 	u              *Updater
 	kind           string
+	tile           *updTile
 	title, status  *ui.Label
-	later, see, in *ui.Button
-	pct            int
-	downloading    bool
+	tags           *updTags
+	download, in   *ui.Button
+	details, later *ui.LinkButton
+	progress       *updProgressView
+	card           ui.Rect
 }
 
 func newUpdBanner(u *Updater) *UpdBanner {
-	b := &UpdBanner{u: u}
-	b.title = ui.Text("", 10.66, ui.WeightBold, ui.ToneText)
-	b.status = ui.Text("", 10.5, ui.WeightNormal, ui.ToneMuted)
-	b.status.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#667085"), ui.TwinText) }
-	b.later = setButton("Remind me tomorrow", false, u.RemindTomorrow)
-	b.later.Tooltip = "Hides this update for 24 hours. Help, Settings, Updates still shows it."
-	b.see = setButton("See what's new", true, u.OpenDialog)
-	b.in = setButton("Install and restart", true, u.OpenDialog)
-	b.Children = []ui.Widget{b.title, b.status, b.later, b.see, b.in}
+	b := &UpdBanner{u: u, tile: &updTile{size: 28, radius: 9}, tags: newUpdTags(), progress: newUpdProgressView()}
+	b.title = ui.Text("", 14, 650, ui.ToneText)
+	b.title.FzMin = 11
+	b.title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Ink }
+	b.status = updSmall("", 12.5, ui.WeightNormal)
+	b.status.ColorFn = func(x *ui.Ctx) ui.Color {
+		if updBad(b.kind) {
+			return x.Theme.DangerInk
+		}
+		return x.Theme.Ink2
+	}
+	b.download = updButton("Download update", "download", true, u.Download)
+	b.in = updButton("Review and restart", "refresh", true, u.OpenDialog)
+	b.details = updLink("Details", u.OpenDialog)
+	b.details.Tooltip = "Opens the update window with every change in this release"
+	b.later = updLink("Later", u.RemindTomorrow)
+	b.later.Tooltip = "Hides this update until this time tomorrow. Settings, Updates still shows it. A newer version shows straight away."
+	b.Children = []ui.Widget{b.tile, b.title, b.tags, b.status, b.download, b.in, b.details, b.later, b.progress.Box}
 	b.Hidden = true
 	return b
 }
@@ -1067,133 +1039,125 @@ func newUpdBanner(u *Updater) *UpdBanner {
 func (b *UpdBanner) render() {
 	u := b.u
 	s := u.st
-	failed := s != nil && s.InstallFailed && s.exists() && s.Status != "installing"
-	show := s.exists() && !s.snoozed()
-	b.Hidden = !show
-	if !show {
+	b.Hidden = !(s.exists() && !s.snoozed())
+	if b.Hidden {
 		return
 	}
-	switch {
-	case failed:
-		b.kind = "warning"
-	case s.Status == "available" || s.Status == "ready" || s.Downloading:
-		b.kind = "available"
-	case s.Status == "error" || s.Status == "offline":
-		b.kind = "error"
-	case s.Status == "cooldown" || s.Status == "rollback":
-		b.kind = "warning"
-	default:
-		b.kind = ""
+	b.kind = s.kind()
+	b.title.Text, b.status.Text = s.titleFor(b.kind), s.sentence(b.kind)
+	// The first note while an update waits, otherwise what is happening.
+	if b.kind == "available" && !s.ToStable && len(s.Notes) > 0 && s.Notes[0] != "" {
+		b.status.Text = plainNote(s.Notes[0])
 	}
-	v := s.LatestVersion
-	what := "Version "
-	if s.ToStable {
-		what = "Stable version "
-	} else if updTestBuild.MatchString(v) {
-		what = "Test build "
+	b.tags.set(s)
+	b.progress.set(s)
+	if b.kind != "downloading" && b.kind != "verifying" {
+		b.progress.Hidden = true
 	}
-	var title, status string
-	switch {
-	case u.uiErr != "":
-		title, status = "Update action unavailable", u.uiErr
-		b.kind = "error"
-	case failed:
-		title = "Update not installed"
-		status = strings.TrimSpace(s.Message + " " + s.Notice)
-	case s.Status == "installing":
-		title, status = "Installing "+v, "The app closes and opens again by itself. Your settings and jobs are kept."
-	case s.Downloading:
-		p := updProgressOf(s)
-		title = "Downloading " + v
-		status = p.label
-		if p.detail != "" {
-			status += ": " + p.detail
-		}
-		status += ". The app keeps working."
-	case s.CanInstall:
-		title, status = what+v+" is downloaded and verified", "Install when you are ready. Your settings and jobs are kept."
-	case s.Status == "error":
-		title = s.Title
-		if title == "" {
-			title = "Update download failed"
-		}
-		status = s.Message + " See what's new to try again."
-	default:
-		title = what + v + " is available"
-		status = "See what's new before updating."
-		if s.ToStable {
-			status = s.Message
-		}
-	}
-	b.title.Text, b.status.Text = title, status
-	b.see.Hidden = !(s.Available && !s.CanInstall && s.Status != "installing")
-	b.see.Disabled = s.Checking
-	b.see.Text = "See what's new"
-	if s.Downloading {
-		b.see.Text = "Show progress"
-	}
+	b.download.Hidden = !(s.Available && !s.CanInstall && s.Status != "installing")
+	b.download.Disabled = s.Checking || s.Downloading || !s.CanDownload || u.busy
+	b.download.Text = s.downloadWords()
 	b.in.Hidden = !s.CanInstall
-	b.in.Text = "Install and restart"
-	if failed {
+	b.in.Text = "Review and restart"
+	if b.kind == "failed" {
 		b.in.Text = "Try again"
 	}
-	b.in.Disabled = !s.CanInstall || u.running || s.Checking || s.Downloading
+	b.in.Disabled = !s.CanInstall || s.Checking || s.Downloading || s.Status == "installing"
 	b.in.Tooltip = ""
 	if u.running {
 		b.in.Tooltip = "Finish or cancel the current operation before installing."
 	}
-	b.later.Hidden = !(s.Available && !s.Downloading && !failed && s.Status != "installing")
-	b.downloading, b.pct = s.Downloading, s.Progress
+	b.later.Hidden = !(s.Available && !s.Downloading && b.kind != "failed" && s.Status != "installing")
+	if u.uiErr != "" {
+		// showUpdateActionError
+		b.kind, b.title.Text, b.status.Text = "error", "Update action unavailable", u.uiErr
+	}
+	b.tile.kind = b.kind
+	b.status.Wrap, b.status.Tooltip = updBad(b.kind), b.status.Text
 }
 
-// UpdBannerH is the bar's height; the frame keeps 6 px under it.
-const UpdBannerH = 37.0
+// place lays the bar's parts out in w pixels from r's top left and returns
+// the card's height; with draw false it only measures.
+func (b *UpdBanner) place(x *ui.Ctx, r ui.Rect, draw bool) float64 {
+	sp := x.Sp()
+	padX, gap := 1+14*sp, 12*sp
+	in := ui.Rect{X: r.X + padX, Y: r.Y + 3 + 9*sp, W: r.W - 2*padX}
+	size := func(w ui.Widget, width float64) ui.Size {
+		return ui.MeasureOf(x, w, ui.Size{W: width, H: math.Inf(1)})
+	}
+	set := func(w ui.Widget, q ui.Rect) {
+		if draw {
+			w.Layout(x, q)
+		}
+	}
+	// The buttons, 6 px apart, end at the right edge, or stand on their own
+	// row in a narrow window.
+	acts, actsW := []ui.Widget{b.download, b.in, b.details, b.later}, -6*sp
+	for _, w := range acts {
+		if !w.Base().Hidden {
+			actsW += size(w, in.W).W + 6*sp
+		}
+	}
+	narrow := x.WindowSize().W <= 900
+	tx := in.X + b.tile.size + gap
+	tw := in.Right() - tx
+	if !narrow {
+		tw -= actsW + gap
+	}
+	tag := size(b.tags, tw)
+	title := size(b.title, tw)
+	title.W = math.Min(title.W, math.Max(40, tw-tag.W-10*sp))
+	line := math.Max(title.H, tag.H)
+	st := size(b.status, tw)
+	copyH := line + 2 + st.H
+	row := math.Max(copyH, b.tile.size)
+	if !narrow {
+		row = math.Max(row, 28)
+	}
+	set(b.tile, ui.Rect{X: in.X, Y: in.Y + (row-b.tile.size)/2, W: b.tile.size, H: b.tile.size})
+	cy := in.Y + (row-copyH)/2
+	set(b.title, ui.Rect{X: tx, Y: cy + (line-title.H)/2, W: title.W, H: title.H})
+	set(b.tags, ui.Rect{X: tx + title.W + 10*sp, Y: cy + (line-tag.H)/2, W: tag.W, H: tag.H})
+	set(b.status, ui.Rect{X: tx, Y: cy + line + 2, W: tw, H: st.H})
+	ax, ay, ah := in.Right()-actsW, in.Y, row
+	y := in.Y + row
+	if narrow {
+		ax, ay, ah = in.X, y+6*sp, 28
+		y = ay + ah
+	}
+	for _, w := range acts {
+		if w.Base().Hidden {
+			continue
+		}
+		s := size(w, in.W)
+		set(w, ui.Rect{X: ax, Y: ay + (ah-s.H)/2, W: s.W, H: s.H})
+		ax += s.W + 6*sp
+	}
+	if !b.progress.Hidden {
+		s := size(b.progress.Box, in.W)
+		set(b.progress.Box, ui.Rect{X: in.X, Y: y + 6*sp, W: in.W, H: s.H})
+		y += 6*sp + s.H
+	}
+	return y + 9*sp + 1 - r.Y
+}
 
-func (b *UpdBanner) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
-	return ui.Size{W: avail.W, H: UpdBannerH}
+// updBannerTop is the bar's room above its card (margin 8px*var(--sp)); the
+// frame keeps as much under it.
+const updBannerTop = 6
+
+func (b *UpdBanner) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	return ui.Size{W: avail.W, H: updBannerTop + math.Ceil(b.place(x, ui.Rect{W: avail.W}, false))}
 }
 
 func (b *UpdBanner) Layout(x *ui.Ctx, r ui.Rect) {
 	b.Bounds = r
-	right := r.Right() - 1 - 9.4
-	for _, btn := range []*ui.Button{b.in, b.see, b.later} {
-		if btn.Hidden {
-			continue
-		}
-		s := ui.MeasureOf(x, btn, ui.Size{W: r.W, H: math.Inf(1)})
-		right -= s.W
-		btn.Layout(x, ui.Rect{X: right, Y: r.Y + math.Round((r.H-s.H)/2), W: s.W, H: s.H})
-		right -= 5
-	}
-	tx := r.X + 9.4
-	tw := ui.MeasureOf(x, b.title, ui.Size{W: r.W, H: math.Inf(1)}).W
-	tw = math.Min(tw, math.Max(0, right-8-tx))
-	b.title.Layout(x, ui.Rect{X: tx, Y: r.Y + 11, W: tw, H: 15})
-	sx := tx + tw + 8
-	b.status.Layout(x, ui.Rect{X: sx, Y: r.Y + 11, W: math.Max(0, right-8-sx), H: 15})
+	b.card = ui.Rect{X: r.X, Y: r.Y + updBannerTop, W: r.W, H: r.H - updBannerTop}
+	b.place(x, b.card, true)
 }
 
 func (b *UpdBanner) Paint(x *ui.Ctx, c ui.Canvas) {
-	t := x.Theme
-	fill, line := "#ffffff", "#d7dee7"
-	switch b.kind {
-	case "available":
-		fill, line = "#eff6ff", "#93c5fd"
-	case "warning":
-		fill, line = "#fffaeb", "#fec84b"
-	case "error":
-		fill, line = "#fef3f2", "#fda29b"
-	}
-	r := b.Bounds
-	c.FillRoundRect(r, 9, t.Themed(ui.Hex(fill), ui.TwinFill))
-	c.StrokeRoundRect(r, 9, 1, t.Themed(ui.Hex(line), ui.TwinFill))
-	if b.downloading {
-		bar := ui.Rect{X: r.X + 9, Y: r.Bottom() - 5, W: r.W - 18, H: 3}
-		c.FillRoundRect(bar, 1.5, t.Themed(ui.Hex("#dbe3ed"), ui.TwinFill))
-		if b.pct > 0 {
-			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(b.pct) / 100, H: bar.H}, 1.5, t.Primary)
-		}
-	}
+	ui.BoxShadow(c, b.card, 12, 2, 10, ui.Color{R: 16, G: 24, B: 40, A: 18})
+	updCard(x, c, b.card, updTopColor(x, b.kind))
 	ui.PaintChildren(x, c, &b.Node)
 }
 

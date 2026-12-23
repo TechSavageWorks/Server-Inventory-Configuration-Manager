@@ -29,9 +29,22 @@ import (
 // every /api/ route stay the same.
 const nativeWindowEnv = "SIMM_NATIVE_WINDOW"
 
+// nativeWindowDefault is "1" in a signed test build of the native interface
+// (release.yml sets it for signed_preview), so a plain double-click opens the
+// native window there. SIMM_NATIVE_WINDOW=0 still opens the browser window.
+var nativeWindowDefault string
+
 func nativeWindowRequested() bool {
-	v := strings.TrimSpace(os.Getenv(nativeWindowEnv))
-	return v == "1" || strings.EqualFold(v, "true")
+	return nativeWindowOn(os.Getenv(nativeWindowEnv), nativeWindowDefault)
+}
+
+// nativeWindowOn lets the environment decide, then the build.
+func nativeWindowOn(env, build string) bool {
+	v := strings.ToLower(strings.TrimSpace(env))
+	if v == "" {
+		v = build
+	}
+	return v == "1" || v == "true"
 }
 
 // openNativeWindow starts the native window on its own locked thread and

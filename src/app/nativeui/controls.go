@@ -254,6 +254,8 @@ type Button struct {
 	// IconSize and Gap override the icon's size and its gap to the text
 	// (.table-width-reset: 11 px, 4 px).
 	IconSize, Gap float64
+	// IconFn draws the icon in place of a named one (the updater's own).
+	IconFn func(c Canvas, r Rect, col Color)
 	// DangerFill is a primary button's .danger-primary look (#c2412d,
 	// #a63523 on hover) for steps that shut a server down.
 	DangerFill bool
@@ -315,17 +317,19 @@ func (b *Button) baseMetrics() (padV, padH, minH, gap, icon float64) {
 	return 8, 12, h, 7, 18
 }
 
+func (b *Button) hasIcon() bool { return b.IconFn != nil || HasIcon(b.Icon) }
+
 func (b *Button) Measure(x *Ctx, _ Size) Size {
 	padV, padH, minH, gap, icon := b.metrics()
 	w := 2*padH + 2
 	if b.IconOnly && b.PreserveTextWidth {
 		w += x.Measure(b.font(x), b.Text).W
 	} else {
-		if HasIcon(b.Icon) {
+		if b.hasIcon() {
 			w += icon
 		}
 		if b.Text != "" && !b.IconOnly {
-			if HasIcon(b.Icon) {
+			if b.hasIcon() {
 				w += gap
 			}
 			w += x.Measure(b.font(x), b.Text).W
@@ -423,13 +427,13 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 	_, _, _, gap, icon := b.metrics()
 	f := b.font(x)
 	content := 0.0
-	if HasIcon(b.Icon) {
+	if b.hasIcon() {
 		content += icon
 	}
 	tw := 0.0
 	if b.Text != "" && !b.IconOnly {
 		tw = c.MeasureText(f, b.Text).W
-		if HasIcon(b.Icon) {
+		if b.hasIcon() {
 			content += gap
 		}
 		content += tw
@@ -438,8 +442,13 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		content += 5 + 14
 	}
 	px := r.X + math.Max(1, (r.W-content)/2)
-	if HasIcon(b.Icon) {
-		Icon(c, b.Icon, Rect{px, r.Y + (r.H-icon)/2, icon, icon}, fg)
+	if b.hasIcon() {
+		ir := Rect{px, r.Y + (r.H-icon)/2, icon, icon}
+		if b.IconFn != nil {
+			b.IconFn(c, ir, fg)
+		} else {
+			Icon(c, b.Icon, ir, fg)
+		}
 		px += icon + gap
 	}
 	if tw > 0 {

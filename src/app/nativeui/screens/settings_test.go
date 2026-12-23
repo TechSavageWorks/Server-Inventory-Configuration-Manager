@@ -205,7 +205,7 @@ func TestUpdaterWindows(t *testing.T) {
 	go upd.Poll()
 	q.drain(func() bool { return upd.st != nil })
 	u.Layout()
-	if upd.Banner.Hidden || upd.Banner.title.Text != "Version 3.6.41 is available" || upd.Banner.see.Hidden || upd.Banner.later.Hidden {
+	if upd.Banner.Hidden || upd.Banner.title.Text != "Version 3.6.41 is available" || upd.Banner.download.Hidden || upd.Banner.later.Hidden {
 		t.Fatal("bar", upd.Banner.Hidden, upd.Banner.title.Text)
 	}
 	// A refused update action says so as the page does (showUpdateActionError).
@@ -216,19 +216,19 @@ func TestUpdaterWindows(t *testing.T) {
 	}
 	upd.uiErr = ""
 	upd.Banner.render()
-	if r, ok := frame.SpotRect("settings"); !ok || r.Y < UpdBannerH {
+	if r, ok := frame.SpotRect("settings"); !ok || r.Y < upd.Banner.Bounds.Bottom() {
 		t.Fatal("the top bar moves under the bar", r)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "update-bar")
 
-	// See what's new: the notes, then Download update posts the download.
+	// Details: the notes, then Download update posts the download.
 	upd.OpenDialog()
 	u.Layout()
-	if upd.dlg == nil || upd.dlg.dlg.Title != "Update to version 3.6.41" || upd.dlg.goBtn.Text != "Download update" {
+	if upd.dlg == nil || upd.dlg.dlg.Title != "Version 3.6.41 is available" || upd.dlg.goBtn().Text != "Download update" {
 		t.Fatal("dialog")
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "update-window")
-	upd.dlg.goBtn.OnClick()
+	upd.dlg.goBtn().OnClick()
 	q.drain(func() bool { p, _ := api.last(); return p == "/api/update/download" })
 	// Downloaded and verified: the window moves on to the install question.
 	api.mu.Lock()
@@ -237,12 +237,12 @@ func TestUpdaterWindows(t *testing.T) {
 	go upd.Poll()
 	q.drain(func() bool { return upd.st.CanInstall && upd.dlg != nil && upd.dlg.mode == "install" })
 	u.Layout()
-	if upd.dlg.goBtn.Text != "Install and restart" || upd.dlg.stop.Hidden || upd.Banner.in.Hidden {
-		t.Fatal("install", upd.dlg.goBtn.Text, upd.dlg.stop.Hidden)
+	if upd.dlg.goBtn().Text != "Install and restart" || upd.dlg.stop.Hidden || upd.Banner.in.Hidden {
+		t.Fatal("install", upd.dlg.goBtn().Text, upd.dlg.stop.Hidden)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "update-install")
 	upd.dlg.stop.Checked = true
-	upd.dlg.goBtn.OnClick()
+	upd.dlg.goBtn().OnClick()
 	q.drain(func() bool { p, _ := api.last(); return p == "/api/update/install" })
 	if _, b := api.last(); b["stopCopies"] != true {
 		t.Fatal(b)
