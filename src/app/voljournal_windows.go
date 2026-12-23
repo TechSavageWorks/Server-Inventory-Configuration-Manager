@@ -90,7 +90,7 @@ func vsReadChanges(ctx context.Context, req vsJournalRequest) (vsJournalReply, e
 	}
 	out.Cursor = vsCursor{ID: fmt.Sprintf("%08x-%016x", info.VolumeSerialNumber, mark.ID), Next: mark.Next}
 	from := req.Since.Next
-	if req.Since.ID != out.Cursor.ID || from <= 0 || from < mark.Lowest || from > mark.Next {
+	if req.Since.ID != out.Cursor.ID || from < 0 || from < mark.Lowest || from > mark.Next {
 		return out, nil
 	}
 	parents := map[uint64]string{}

@@ -61,10 +61,12 @@ type replTargetInfo struct {
 	// StartupChecks is set by a Target Service that holds an agent pairing
 	// for background startup and application checks (rule 316): a console
 	// opening as administrator must leave it running.
-	StartupChecks   bool               `json:"startupChecks,omitempty"`
-	VolSyncHasCreds bool               `json:"volSyncHasCreds,omitempty"`
-	VolSyncPlan     *vsPlan            `json:"volSyncPlan,omitempty"`
-	LiveCut         *lcView            `json:"liveCut,omitempty"`
+	StartupChecks   bool    `json:"startupChecks,omitempty"`
+	VolSyncHasCreds bool    `json:"volSyncHasCreds,omitempty"`
+	VolSyncPlan     *vsPlan `json:"volSyncPlan,omitempty"`
+	LiveCut         *lcView `json:"liveCut,omitempty"`
+	// LiveCutAt is a cutover set for a time (rule 386).
+	LiveCutAt       *lcTimed           `json:"liveCutAt,omitempty"`
 	BootHereRecord  *bhRecord          `json:"bootHereRecord,omitempty"`
 	PermanentRecord *bhPermanentRecord `json:"permanentRecord,omitempty"`
 	FailoverCount   int                `json:"failoverCount,omitempty"`

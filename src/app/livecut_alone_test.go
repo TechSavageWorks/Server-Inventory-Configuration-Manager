@@ -94,3 +94,56 @@ func TestAStoppedCutoverKnowsThatTheOldServerIsOff(t *testing.T) {
 		t.Fatalf("a time that is not known is shown: %s", why)
 	}
 }
+
+// Rule 384: a live server move in a bulk Cut over runs where its drive plan
+// is, its agent never gets a cutover of its own, and one with a time is
+// refused before anything is asked of it.
+func TestABulkCutoverRunsALiveMoveOnItsTarget(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	rows, _ := asBuild(asTestInput(now))
+	key := asByName(rows)["APP01"].Key
+	agents := asFakeJobs{"a1": {}, "a2": {}, "a3": {}, "a4": {}}
+	started, gated, refuse, when := 0, 0, false, now
+	runner := &asRunner{jobs: agents, plans: &asFakePlans{}, now: func() time.Time { return now }}
+	runner.cutoverGate = func(context.Context, replAgentAPI, asRow) error { gated++; return nil }
+	runner.takeover = func(_ context.Context, _ replAgentAPI, row asRow, at time.Time) (bool, error) {
+		if refuse {
+			return false, errors.New(lcHoldsDrives("BIRCH"))
+		}
+		when = at
+		started++
+		return true, nil
+	}
+	results := runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: []string{key}}, rows, nil)
+	if len(results) != 1 || !results[0].OK || !strings.Contains(results[0].Text, "last copy of its drives") || started != 1 || gated != 1 || !when.IsZero() {
+		t.Fatal(results, started, gated, when)
+	}
+	results = runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: []string{key}, At: now.Add(time.Hour)}, rows, nil)
+	if len(results) != 1 || !results[0].OK || !strings.Contains(results[0].Text, "Cuts over at") || started != 2 || !when.Equal(now.Add(time.Hour)) {
+		t.Fatal(results, started, when)
+	}
+	refuse = true
+	results = runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: []string{key}, At: now.Add(time.Hour)}, rows, nil)
+	if len(results) != 1 || results[0].OK || !strings.Contains(results[0].Text, "BIRCH") || started != 2 {
+		t.Fatal(results, started)
+	}
+	if len(agents["a1"].calls) != 0 {
+		t.Fatal("the agent was asked to cut over by itself", agents["a1"].calls)
+	}
+	// A job nobody holds drives for still cuts over on its agent.
+	runner.takeover = func(context.Context, replAgentAPI, asRow, time.Time) (bool, error) { return false, nil }
+	runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: []string{key}}, rows, nil)
+	if len(agents["a1"].calls) != 1 {
+		t.Fatal(agents["a1"].calls)
+	}
+	// Rule 399: a paused job is resumed, or its cutover would never start.
+	for i := range rows {
+		if rows[i].Key == key {
+			rows[i].JobStatus = &replJobStatus{State: replStatePaused}
+		}
+	}
+	runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: []string{key}}, rows, nil)
+	if got := agents["a1"].calls; len(got) != 3 || got[1] != "cutover j1" || got[2] != "resume j1" {
+		t.Fatal(got)
+	}
+}

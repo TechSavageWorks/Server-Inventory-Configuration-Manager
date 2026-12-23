@@ -34,6 +34,26 @@ func TestMarksFromBeforeTheMovedServerRanAreForgotten(t *testing.T) {
 	}
 }
 
+// Rule 385: a change journal that was just created is at position 0.
+func TestANewJournalIsReadable(t *testing.T) {
+	now := time.Now()
+	c := vsCursor{ID: "0a1b2c3d-01d00000000000ff", Scope: "s", Checked: now.Add(-time.Minute)}
+	if !c.usable("s", now) || (vsCursor{Scope: "s", Checked: c.Checked}).usable("s", now) {
+		t.Fatal("position 0 is a position, an empty ID is none")
+	}
+	p := vsPair{FileSystem: "NTFS", LastOK: now, FinalFrom: c}
+	if ok, why := vsFinalEligible(p, "s", true, ""); !ok || !vsFinalJournalLikely(p) {
+		t.Fatal(why)
+	}
+	if ok, why := vsFinalReplyCheck(c, vsJournalReply{Cursor: c, Incremental: true}); !ok {
+		t.Fatal(why)
+	}
+	p.FinalFrom = vsCursor{}
+	if ok, _ := vsFinalEligible(p, "s", true, ""); ok {
+		t.Fatal("no position was recorded")
+	}
+}
+
 // A drive that was compared whole after the rollback keeps its position; only
 // the older comparison of its permissions goes, and the log must not say that
 // every file is compared (lab, 2026-12-22).
@@ -74,5 +94,32 @@ func TestANewerPositionAloneIsNoProofAfterARollback(t *testing.T) {
 	}
 	if files, _ := vsDropMarksBefore(&p, time.Time{}); files {
 		t.Fatal("a job that was never rolled back keeps its position")
+	}
+}
+
+// Rule 389: the whole compare after a rollback runs before the old server
+// stops unless the person chose otherwise.
+func TestACutoverAfterARollbackComparesFirst(t *testing.T) {
+	c := vsCursor{ID: "journal", Next: 10, Scope: "s"}
+	p := vsPair{Letter: "d", Dest: "X:\\", FileSystem: "NTFS", State: "done", LastOK: time.Now(), Journal: c, FinalFrom: c}
+	plan := &vsPlan{Pairs: []vsPair{p}}
+	if vsVerifyFor("", plan) != vsVerifyAfter || len(vsRecompareDrives(plan)) != 0 {
+		t.Fatal("nothing to compare again")
+	}
+	vsDropMarksBefore(&plan.Pairs[0], time.Now())
+	if got := vsRecompareDrives(plan); len(got) != 1 || got[0] != "D:" {
+		t.Fatal(got)
+	}
+	if ok, why := vsFinalEligible(plan.Pairs[0], "s", true, ""); ok || !strings.Contains(why, "moved server") {
+		t.Fatal(ok, why)
+	}
+	for choice, want := range map[string]string{"": vsVerifyBefore, "after": vsVerifyAfter, "changed": vsVerifyChanged, "downtime": vsVerifyDowntime} {
+		if got := vsVerifyFor(choice, plan); got != want {
+			t.Fatalf("%q: %s", choice, got)
+		}
+	}
+	vsResetPairProgress(&plan.Pairs[0], "Y:\\")
+	if len(vsRecompareDrives(plan)) != 0 {
+		t.Fatal("a new destination starts afresh")
 	}
 }

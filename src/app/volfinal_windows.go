@@ -108,7 +108,7 @@ func vsReadFinalChanges(ctx context.Context, req vsJournalRequest) vsJournalRepl
 	case req.Since.ID != out.Cursor.ID:
 		out.Why = "id"
 		return out
-	case from <= 0:
+	case from < 0:
 		out.Why = "missing"
 		return out
 	case from < mark.Lowest:
@@ -277,7 +277,7 @@ func (a *application) vsJournalMark(ctx context.Context, source string, p vsPair
 		return vsCursor{}
 	}
 	reply, err := reader.fileJournal(ctx, vsJournalRequest{Drive: p.Letter})
-	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next <= 0 {
+	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next < 0 {
 		return vsCursor{}
 	}
 	mark := reply.Cursor

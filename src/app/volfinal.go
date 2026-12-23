@@ -83,6 +83,54 @@ func vsVerifyMode(s string) string {
 	return vsVerifyAfter
 }
 
+// vsVerifyFor is a cutover's verification: the person's choice, or, when none
+// was made, the default. A drive the moved server used is then compared while
+// the old server still runs, never during the downtime (rule 389).
+func vsVerifyFor(choice string, plan *vsPlan) string {
+	if strings.TrimSpace(choice) == "" && len(vsRecompareDrives(plan)) > 0 {
+		return vsVerifyBefore
+	}
+	return vsVerifyMode(choice)
+}
+
+// vsRecompareDrives lists the drives whose next copy compares every file
+// because the moved server used them.
+func vsRecompareDrives(plan *vsPlan) []string {
+	var out []string
+	if plan != nil {
+		for _, p := range plan.Pairs {
+			if p.Dest != "" && p.Recompare {
+				out = append(out, strings.ToUpper(p.Letter)+":")
+			}
+		}
+	}
+	return out
+}
+
+// vsCompareFirst says whether a cutover compares a drive's files before
+// anything stops because its final copy would otherwise compare them all
+// during the downtime (rule 396). mark is the old drive's journal position as
+// read now; without one a compare leaves no position either, so it would only
+// be done twice.
+func vsCompareFirst(p vsPair, mark vsCursor, links bool) bool {
+	if p.Dest == "" {
+		return false
+	}
+	if p.Recompare {
+		return true
+	}
+	if mark.ID == "" || !strings.EqualFold(p.FileSystem, "NTFS") || p.System && !links {
+		return false
+	}
+	ok, _ := vsFinalEligible(p, mark.Scope, links, vsVerifyAfter)
+	return !ok || p.FinalFrom.ID != mark.ID
+}
+
+// vsNoJournalText says what an unreadable change journal means for a cutover.
+func vsNoJournalText(p vsPair) string {
+	return "The change journal of " + strings.ToUpper(p.Letter) + ": on the old server cannot be read, so the final copy compares every file while its services are stopped. Windows says: " + strings.TrimSuffix(p.NoJournal, ".") + "."
+}
+
 // vsVerifyText says in plain words what a choice does.
 func vsVerifyText(mode string) string {
 	switch vsVerifyMode(mode) {
@@ -135,7 +183,9 @@ func vsFinalEligible(p vsPair, scope string, links bool, mode string) (bool, str
 		return false, "this computer's robocopy cannot copy Windows links, so the system drive is compared whole"
 	case p.StagePending:
 		return false, "the staging folder has not had a complete pass yet"
-	case p.FinalFrom.ID == "" || p.FinalFrom.Next <= 0:
+	case p.Recompare:
+		return false, "the moved server used this drive before the rollback, and every file was not compared since"
+	case p.FinalFrom.ID == "" || p.FinalFrom.Next < 0:
 		return false, "no journal checkpoint was recorded by a complete pass yet"
 	case p.FinalFrom.Scope != scope:
 		return false, "the drive's source or destination changed since the checkpoint was recorded"
@@ -151,7 +201,7 @@ func vsFinalReplyCheck(cp vsCursor, reply vsJournalReply) (bool, string) {
 	if reply.Error != "" {
 		return false, "the old server could not read its change journal (" + reply.Error + ")"
 	}
-	if reply.Cursor.ID == "" || reply.Cursor.Next <= 0 {
+	if reply.Cursor.ID == "" || reply.Cursor.Next < 0 {
 		return false, "the old server did not report its change journal"
 	}
 	if reply.Cursor.ID != cp.ID {
@@ -706,5 +756,5 @@ func vsFinalChangeVolume(p vsPair) (bytes int64, seconds float64, ok bool) {
 // journal as far as the estimate can tell (the identities and the agent
 // are checked only when it runs).
 func vsFinalJournalLikely(p vsPair) bool {
-	return strings.EqualFold(p.FileSystem, "NTFS") && p.FinalFrom.ID != "" && p.FinalFrom.Next > 0 && !p.LastOK.IsZero() && !p.StagePending
+	return strings.EqualFold(p.FileSystem, "NTFS") && p.FinalFrom.ID != "" && p.FinalFrom.Next >= 0 && !p.LastOK.IsZero() && !p.StagePending
 }

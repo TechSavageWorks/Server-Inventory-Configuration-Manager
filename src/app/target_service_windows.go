@@ -253,7 +253,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.volsync.mu.Lock()
 			vsRunning := app.volsync.running
 			loadedPlan := app.vsLoadLocked()
-			hasCreds := vsServiceCanRunPlan(true, loadedPlan, app.volsync.password)
+			hasCreds := vsServiceCanRunPlan(true, loadedPlan, app.volsync.password) && app.volsync.signIns.Usable(loadedPlan, app.volsync.password, time.Now())
 			app.volsync.mu.Unlock()
 
 			app.boothere.mu.Lock()
@@ -287,7 +287,8 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				PermanentRecord: app.bhRefreshPermanentRecord(),
 				FailoverCount:   failoverCount,
 			}
-			info.Capabilities = append(info.Capabilities, "swap-precheck")
+			info.Capabilities = append(info.Capabilities, "swap-precheck", lcTimeCapability)
+			info.LiveCutAt = app.lcTimeNow()
 			if vsFilesSystem(info.VolSyncPlan) {
 				app.sfCheckKick()
 				info.SwapCheck = app.sfCheckLoad()
@@ -497,7 +498,15 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Update the console and source agent. A rehearsal cannot start a live cutover."})
 				return
 			}
-			if liveReq.Action != "" {
+			if liveReq.Action == lcActUnschedule {
+				if err := app.lcTimeCancel(strings.TrimSpace(liveReq.Agent), strings.TrimSpace(liveReq.Job)); err != nil {
+					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
+			if liveReq.Action != "" && liveReq.Action != lcActSchedule {
 				if !lcActionKnown(liveReq.Action) {
 					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown action."})
 					return
@@ -549,6 +558,18 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			plan := app.lcBoundPlan(agentID, jobID)
 			if plan == nil {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "No live drive copy plan on this target is linked to that job."})
+				return
+			}
+			if liveReq.Action == lcActSchedule {
+				if liveReq.At == nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The time is missing."})
+					return
+				}
+				if err := app.lcTimeSet(agentID, jobID, plan, *liveReq.At, liveReq.FinalVerify); err != nil {
+					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "live": true})
 				return
 			}
 			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse, liveReq.OffStayed, liveReq.FinalVerify); err != nil {

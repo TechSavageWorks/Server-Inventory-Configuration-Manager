@@ -1557,17 +1557,23 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		// Changing steps need the job's name typed, as elsewhere.
+		took := func(string) {}
+		if input.Action == "cutover" {
+			took = lcPartTimes(func(line string) { a.jobLog(input.ID, "%s", line) }, "Cut over pressed", time.Now)
+		}
 		var held *lcView
 		seenOff := false
 		jctx, jcancel := ctx, context.CancelFunc(func() {})
 		if input.Action == "cutover" {
 			held = a.lcHeldCutover(ctx, input.Target, input.ID)
+			took("reading the cutover's record")
 			if seenOff = lcShutdownSeen(held, input.Agent, input.ID); seenOff {
 				jctx, jcancel = context.WithTimeout(ctx, lcOffAsk)
 			}
 		}
 		jobs, err := client.Jobs(jctx)
 		jcancel()
+		took("asking the old server's agent")
 		if err != nil {
 			// A live target move whose old server is already off: its agent
 			// cannot answer, so Finish the cutover uses the job as last
@@ -1630,13 +1636,14 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				if errors.As(err, &refusal) {
 					// The page draws the readiness read just now and what
 					// changed (rule 292).
-					writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The cutover was not started: " + err.Error() + ".", "readiness": refusal.Result, "changed": refusal.Changed})
+					writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The cutover was not started: " + err.Error() + ".", "say": "The cutover was not started.", "do": rdySentence(err.Error()), "readiness": refusal.Result, "changed": refusal.Changed})
 					return
 				}
 				a.replFail(response, http.StatusConflict, "The cutover was not started: "+err.Error()+".")
 				return
 			}
 		}
+		took("checking the job and its readiness")
 		if input.Action == "cutover" {
 			if !a.reverse.operation.TryLock() {
 				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
@@ -1668,125 +1675,32 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 				return
 			}
-			// Remote Target Service live-target move: trigger and run cutover
-			// directly on the paired Target Service when it holds the live plan.
-			targets := a.replTargets()
-			targetID := strings.TrimSpace(input.Target)
-			if targets != nil {
-				rows := targets.List()
-				var matchedRow replTargetRow
-				hasRow := false
-				if targetID != "" {
-					for _, row := range rows {
-						if row.ID == targetID {
-							matchedRow, hasRow = row, true
-							break
-						}
-					}
-					if !hasRow {
-						a.replFail(response, http.StatusBadRequest, "That target service is not listed.")
-						return
-					}
-				} else if row, ok := targets.FindByReceiver(matchedJob.Spec.Receiver.Address, matchedJob.Spec.Receiver.Thumbprint); ok && row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, input.Agent, input.ID) {
-					matchedRow, hasRow = row, true
-				} else {
-					for _, row := range rows {
-						if row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, input.Agent, input.ID) {
-							matchedRow, hasRow = row, true
-							break
-						}
-					}
-				}
-				if hasRow {
-					tClient, tErr := targets.Client(matchedRow.ID)
-					if tErr != nil {
-						a.replFail(response, http.StatusConflict, tErr.Error())
-						return
-					}
-					ownsPlan := matchedRow.Live.Info != nil && volSyncPlanMatchesJob(matchedRow.Live.Info.VolSyncPlan, input.Agent, input.ID)
-					if !ownsPlan && targetID != "" {
-						if liveInfo, iErr := tClient.Info(ctx); iErr == nil {
-							ownsPlan = volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID)
-						}
-					}
-					if ownsPlan || matchedJob.Spec.FilesOnly {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify, OffStayed: input.OffStayed}
-						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
-							req.SourceLink = &link
-						}
-						cStatus, cBody, cErr := tClient.StartLiveCutover(ctx, req)
-						if req.SourceLink != nil {
-							req.SourceLink.Key = ""
-						}
-						if cErr != nil {
-							a.replFail(response, http.StatusBadGateway, "The target service did not start the cutover: "+cErr.Error())
-							return
-						}
-						if cStatus < 200 || cStatus >= 300 {
-							var problem struct {
-								Error string `json:"error"`
-							}
-							_ = json.Unmarshal(cBody, &problem)
-							msg := problem.Error
-							if msg == "" {
-								msg = "The target service refused the cutover."
-							}
-							a.replFail(response, cStatus, msg)
-							return
-						}
-						go targets.RefreshOne(context.Background(), matchedRow.ID)
-						if entry := a.jobDNS().Get(input.Agent, input.ID); entry != nil && entry.Settings.Enabled {
-							go a.watchRemoteLiveCutDNS(matchedRow.ID, input.Agent, input.ID)
-						}
-						writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true, "target": matchedRow.ID})
-						return
-					}
-				}
+			// A live target move: whoever holds the job's drive plan runs the
+			// whole cutover.
+			live, target, status, err := a.startJobTakeover(ctx, client, input.Agent, matchedJob.Spec, input.Target, input.FinalVerify, input.OffStayed)
+			took("starting it where the drives are")
+			if err != nil {
+				a.replFail(response, status, err.Error())
+				return
 			}
-			// Local SIMMReceiver service live-target move when this window is running alongside SIMMReceiver.
-			if targetID == "" {
-				if loc, ok := a.localTargetServiceClient(); ok {
-					if liveInfo, iErr := loc.Info(ctx); iErr == nil && volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID) {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify, OffStayed: input.OffStayed}
-						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
-							req.SourceLink = &link
-						}
-						cStatus, cBody, cErr := loc.StartLiveCutover(ctx, req)
-						if req.SourceLink != nil {
-							req.SourceLink.Key = ""
-						}
-						if cErr != nil {
-							a.replFail(response, http.StatusBadGateway, "The local receiver service did not start the cutover: "+cErr.Error())
-							return
-						}
-						if cStatus < 200 || cStatus >= 300 {
-							var problem struct {
-								Error string `json:"error"`
-							}
-							_ = json.Unmarshal(cBody, &problem)
-							msg := problem.Error
-							if msg == "" {
-								msg = "The local receiver service refused the cutover."
-							}
-							a.replFail(response, cStatus, msg)
-							return
-						}
-						if entry := a.jobDNS().Get(input.Agent, input.ID); entry != nil && entry.Settings.Enabled {
-							go a.watchTargetClientLiveCutDNS(loc, input.Agent, input.ID)
-						}
-						writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true})
-						return
-					}
+			if live {
+				answer := map[string]any{"ok": true, "live": true}
+				if target != "" {
+					answer["target"] = target
 				}
+				writeJSON(response, http.StatusOK, answer)
+				return
 			}
-			// A live target move: the whole cutover runs on this computer
-			// (livecut_windows.go), the job's final round first.
-			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
-				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false, input.OffStayed, input.FinalVerify); err != nil {
-					a.replFail(response, http.StatusConflict, err.Error())
-					return
-				}
-				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true})
+		}
+		if input.Action == "schedule" && input.At != nil {
+			// Rule 386: the computer with the drive plan keeps the time.
+			live, target, status, err := a.startJobTakeover(ctx, client, input.Agent, matchedJob.Spec, input.Target, input.FinalVerify, false, *input.At)
+			if err != nil {
+				a.replFail(response, status, err.Error())
+				return
+			}
+			if live {
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true, "target": target})
 				return
 			}
 		}
@@ -1803,8 +1717,16 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				return
 			}
 		}
-		if input.Action == "schedule" {
+		timed := false
+		if input.Action == "schedule" && input.At == nil {
+			timed, err = a.lcTimeDrop(ctx, input.Agent, input.ID)
+		}
+		if timed {
+			// Its time was kept by the target.
+		} else if input.Action == "schedule" {
 			err = client.Schedule(ctx, input.ID, input.At)
+		} else if input.Action == "cutover" {
+			err = replCutoverNow(ctx, client, input.ID, &matchedJob.Status)
 		} else {
 			err = client.Action(ctx, input.ID, input.Action)
 		}

@@ -13,6 +13,7 @@ import (
 func TestADriveIsTriedAgainAfterANetworkCut(t *testing.T) {
 	for _, user := range []string{"", `EXAMPLE\admin`} { // the pass itself fails; the connection fails
 		a, _ := pauseTestApp(t)
+		a.serviceMode = user != "" // the service never copies without an account
 		a.volsync.password = "synthetic"
 		p := &a.volsync.plan.Pairs[0]
 		a.volsync.plan.Source, a.volsync.plan.User, a.volsync.plan.Every = "no-such-server.invalid", user, 1440

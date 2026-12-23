@@ -66,6 +66,7 @@ var lcStageLabels = map[string]string{
 	"swap":         "Check the Windows swap",
 	"roles":        "Check the server's roles",
 	"network":      "Check the network settings",
+	"catch-up":     "Send what is missing first",
 	"verify-first": "Compare every file first",
 	"request":      "Ask the old server to stop",
 	"services":     "Stop services",
@@ -129,6 +130,7 @@ var lcStageWaits = map[string]string{
 	"dns":          "Changing the old server's DNS records to this server's address.",
 	"restart":      "Asking Windows to restart into the moved server.",
 	"verify-first": "Comparing every file while the old server still runs.",
+	"catch-up":     "Sending what changed while the old server still runs.",
 }
 
 // lcStageLabel is a sub-stage's label; an unknown name is shown as given.
@@ -195,7 +197,7 @@ func lcStageDefs(id string, plan *vsPlan) []lcStageItem {
 		if files {
 			return lcItems("check", "drivers", "guestdrivers", "adddrivers", "bootdrivers", "stage", "recovery", "boot")
 		}
-		return lcItems("drivers", "mount", "guestdrivers", "adddrivers", "bootdrivers", "stage", "boot")
+		return lcItems("check", "drivers", "mount", "guestdrivers", "adddrivers", "bootdrivers", "stage", "boot")
 	case "dns":
 		return lcItems("dns")
 	case "restart":
@@ -335,6 +337,8 @@ type lcStager interface {
 // memory; it is written to disk when the sub-stage changes and otherwise at
 // most every lcStageEvery.
 func (r *lcRunner) setStage(id string, st lcStage, now time.Time) {
+	said := ""
+	defer func() { r.say(said) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.view == nil {
@@ -345,10 +349,49 @@ func (r *lcRunner) setStage(id string, st lcStage, now time.Time) {
 		if s.ID != id || s.State != "running" {
 			continue
 		}
+		if !st.Ran && s.Stage != nil && s.Stage.Name != st.Name {
+			said = lcStageTook(s, now)
+		}
 		if lcApplyStage(s, st, now) || now.Sub(r.stageSaved) >= lcStageEvery || now.Before(r.stageSaved) {
 			r.stageSaved = now
 			r.saveLocked()
 		}
+	}
+}
+
+// say writes a line to the running cutover's log. Never call it with r.mu
+// held.
+func (r *lcRunner) say(line string) {
+	r.mu.Lock()
+	log := r.log
+	r.mu.Unlock()
+	if line != "" && log != nil {
+		log(line)
+	}
+}
+
+// lcStageTook is the log line of a sub-stage that ends now, so that the log
+// shows where a cutover's time goes (rule 394). The drives step moves between
+// its sub-stages with every drive and has its own lines.
+func lcStageTook(s *lcStep, now time.Time) string {
+	if s.Stage == nil || s.Stage.StartedAt.IsZero() || s.ID == "drives" {
+		return ""
+	}
+	took := now.Sub(s.Stage.StartedAt)
+	if took < 0 {
+		took = 0
+	}
+	return fmt.Sprintf("%s took %.1f s.", vmNonEmpty(s.Stage.Label, s.Stage.Name), took.Seconds())
+}
+
+// lcPartTimes logs what each part of a request took: call the function it returns
+// when a part ends (rule 394).
+func lcPartTimes(log func(string), what string, now func() time.Time) func(part string) {
+	last := now()
+	return func(part string) {
+		at := now()
+		log(fmt.Sprintf("%s: %s took %.1f s.", what, part, at.Sub(last).Seconds()))
+		last = at
 	}
 }
 
@@ -652,4 +695,21 @@ func lcStageOfLine(line string) string {
 		return ""
 	}
 	return name
+}
+
+const (
+	// lcRoundWaitMax is how long a cutover lets a running round finish
+	// before it is cut short; lcRoundIdleMax is how long that round may
+	// send nothing meanwhile.
+	lcRoundWaitMax = 10 * time.Minute
+	lcRoundIdleMax = time.Minute
+)
+
+// lcRoundWait says whether a cutover still waits for the old server's
+// running round, and for how much longer at most.
+func lcRoundWait(j replJobView, waited time.Duration) (time.Duration, bool) {
+	if j.Status.State != replStateSyncing || waited >= lcRoundWaitMax || time.Duration(j.IdleSeconds)*time.Second >= lcRoundIdleMax {
+		return 0, false
+	}
+	return lcRoundWaitMax - waited, true
 }

@@ -60,3 +60,24 @@ func TestAFinalCopyFirstAfterARollbackComparesEveryFile(t *testing.T) {
 		}
 	}
 }
+
+// Rule 389: the page and the cutover know it before the next copy, but never
+// while this computer is prepared to start as the old server.
+func TestARollbackIsMarkedAheadOfTheNextCopy(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	mark := vsCursor{ID: "journal", Next: 10, Scope: "s", Checked: at}
+	a.volsync.plan.Pairs[0].Journal, a.volsync.plan.Pairs[0].FinalFrom = mark, mark
+	for _, removed := range []bool{false, true} {
+		if err := a.sfSaveRecord(sfRecord{Job: "j", Entry: "{x}", Marker: "a1b2c3d4e5f60718a1b2c3d4e5f60718", PreparedAt: at.Add(time.Minute), Removed: removed}); err != nil {
+			t.Fatal(err)
+		}
+		if a.lcPreparedFor("j") == removed {
+			t.Fatal("the record does not say what the test needs")
+		}
+		a.vsMarkRecompare()
+		if got := a.vsPlanCopy().Pairs[0].Recompare; got != removed {
+			t.Fatalf("removed %v, marked %v", removed, got)
+		}
+	}
+}

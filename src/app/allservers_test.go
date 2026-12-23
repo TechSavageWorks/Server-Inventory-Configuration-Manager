@@ -855,6 +855,7 @@ func TestAJobSaysThatItsPasswordIsNeeded(t *testing.T) {
 		"current sign-in": func(r []asRow) { p := *plan; p.User = ""; asNotePassword(r, &p, false) },
 		"block only":      func(r []asRow) { p := *plan; p.Pairs = nil; asNotePassword(r, &p, false) },
 		"cut over":        func(r []asRow) { r[0].State = asCutOver; asNotePassword(r, plan, false) },
+		"copies ended":    func(r []asRow) { r[0].CopiesEnded = true; asNotePassword(r, plan, false) },
 	} {
 		got := rows(asInSync)
 		if run(got); got[0].PasswordFor != "" {
