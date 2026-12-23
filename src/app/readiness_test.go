@@ -242,6 +242,8 @@ func TestScheduledCutoverHeldWhenARoundFailsAfterScheduling(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.Add(2 * time.Minute)
+	agent.Tick() // everything is compared first (rule 424)
+	replWaitIdle(t, agent, id)
 	agent.Tick()
 	if v := replWaitIdle(t, agent, id); v.Status.State != replStateCutDone {
 		t.Fatalf("the rescheduled cutover did not run: %+v", v.Status)

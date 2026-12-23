@@ -273,7 +273,7 @@ func TestAllServersBulkActionsUseEachMethodAndSkipWhatDoesNotApply(t *testing.T)
 	}
 	// Now: the first group cuts over at once, the next waits its gap.
 	results = runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: keys("APP01", "SQL01"), StaggerMinutes: 60}, rows, nil)
-	if agents["a1"].calls[2] != "cutover j1" || agents["a2"].calls[1] != "schedule j2 13:00" {
+	if agents["a1"].calls[2] != "cutover-ahead j1" || agents["a2"].calls[1] != "schedule j2 13:00" {
 		t.Fatalf("now: %v %v %+v", agents["a1"].calls, agents["a2"].calls, results)
 	}
 

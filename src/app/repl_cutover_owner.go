@@ -26,7 +26,7 @@ const replConsoleHeader = "X-Replication-Console"
 
 const (
 	replPauseDuringCutover = "The cutover of this server is running: its services are stopped and the last changes are being sent. Pausing now stops the cutover and starts the services again. Wait for the cutover to finish, or press Pause anyway."
-	replPauseQueuedCutover = "A cutover of this job was just asked for and starts in a moment. Wait for it, or press Pause anyway to cancel it."
+	replPauseQueuedCutover = "A cutover of this job was asked for and has not stopped any service yet. Wait for it, or press Pause anyway to cancel it."
 )
 
 type replConsoleSeen struct {

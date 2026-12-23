@@ -1,8 +1,16 @@
-## Open-file case for drives copied as files fixed · 3.6.53 prepared (2026-12-23, not published yet)
+## Compare before the stop, Starting after a cutover · 3.6.54 prepared (2026-12-23, not published yet)
 
-- Carries #1308: every file the old server's change journal names is copied again in a full compare, and a domain server gets its old address back about a minute after its first start. Version 3.6.53 in `main.go` and the collector.
-- The lab passed a cutover on the signed build of #1308's head 0186a821 (1,476 of 1,476 files and the SQL Server tables matched; services back after 6 min 14 s, one run on one server).
+- Carries #1316 (rule 424: Cut over now on a plain replication job compares everything while the services still run and stops them only after that; Preparing the cutover with Cancel cutover) and #1312 (rule 423: after a cutover run through a Target Service, the checks say Starting instead of Fail for up to 15 minutes, also from another computer). Version 3.6.54 in `main.go` and the collector.
+- #1316 passed its lab test (13 GB in use, SQL Server stopped 3 min 14 s before the cutover finished; one run on one server). #1312's lab test runs before the batch is cut.
 - The old server's agent and the Target Service need the update too.
+
+## Open-file case for drives copied as files fixed · 3.6.53 published (2026-12-23)
+
+- [3.6.53](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.53) shipped at 11:50 UTC from [c3d08da02ea2](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c3d08da02ea2a07dc09ad5fa709a8a851f07af45) via #1313, batch #1314 and #1315. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51323116046) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51323116738) passed. See the [published verification](docs/VALIDATION.md#3653-published-verification).
+- Carries #1308 (every file the old server's change journal names is copied again in a full compare; a domain server gets its old address back about a minute after its first start) and the 3.6.52 record #1311. The old server's agent and the Target Service need the update too.
+- The lab passed a cutover on the signed build of #1308's head 0186a821: 1,476 of 1,476 files and the SQL Server tables matched, and services were back after 6 min 14 s in one run on one server.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51326065423) and from [3.6.52](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51326069172) to 3.6.53 each passed 46 checks.
+- Next: #1312 (after-cutover checks show Starting instead of Fail while the moved server starts).
 
 ## Open-file copy fault fixed, less cutover downtime · 3.6.52 published (2026-12-23)
 

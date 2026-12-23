@@ -6826,11 +6826,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpCutIsolation').classList.contains('hidden'),null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();
   await f.page.waitForSelector('#cfmDialog[open]');await f.page.locator('#cfmDialogGo').click();
-  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cutting over')&&!document.querySelector('#rpCutForm').open);
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Everything is compared first')&&!document.querySelector('#rpCutForm').open);
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01',isolation:'rv9',accessVersion:4}],'an isolated cutover sends the current client access version');
   delete f.repl.isolation;f.repl.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#rpCutIsolation').classList.contains('hidden'),null,{timeout:15000});
-  await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cutting over')&&!document.querySelector('#rpCutForm').open);
+  await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Everything is compared first')&&!document.querySelector('#rpCutForm').open);
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body).slice(1),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01'}]);
   // Rule 295: the agent's cut-over flag alone never opens the checklist
   // (it was set by a cutover that never ran); the moved server's own stop
@@ -11042,6 +11042,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const stuck=await f.page.evaluate(async()=>{const b=document.querySelector('#rpUnschedule'),wait=()=>new Promise(r=>setTimeout(r,80));b.disabled=true;await wait();b.disabled=false;b.title='A new title';await wait();return b.title;});assert.equal(stuck,'A new title');
   timedJob.timedCutover.started=true;await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover stopped';},null,{timeout:15000});
   delete timedJob.timedCutover;
+  // Rule 424: a cutover that still compares everything says so and can be taken back.
+  timedJob.status.cutoverAsked=new Date().toISOString();
+  await f.page.waitForFunction(()=>{const row=document.querySelector('#rpRows .rp-job-row'),b=document.querySelector('#rpUnschedule');const hint=row&&row.querySelector('[data-rp-preparing]'),task=n=>Array.from(document.querySelectorAll('.dp-tasks button')).some(b=>b.getAttribute('data-label')===n&&b.offsetParent);return hint&&hint.offsetParent&&hint.scrollWidth<=hint.clientWidth+1&&task('Cancel cutover')&&!task('Cut over…')&&!row.querySelector('[data-rp-goto-cutover]')&&b.textContent==='Cancel cutover'&&!b.classList.contains('hidden')&&/No service was stopped/.test(b.title)&&document.querySelector('#rpCutOpen').classList.contains('hidden')&&/services stop after that/.test(document.querySelector('#rpDetailsAdvice').textContent);},null,{timeout:15000});
+  await f.page.screenshot({path:out+'/cutover-preparing.png'});
+  delete timedJob.status.cutoverAsked;await f.page.waitForFunction(()=>!document.querySelector('#rpCutOpen').classList.contains('hidden'),null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   await f.page.locator('#rpCutShutdown').uncheck();assert(await f.page.locator('#rpCutSelfBox').isVisible());
   await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpCutStatus').textContent.includes('shut OLDSRV down yourself'));

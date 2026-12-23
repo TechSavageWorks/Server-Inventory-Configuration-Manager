@@ -78,12 +78,17 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	defer cancel()
 	began := time.Now()
 	facts := a.acGather(ctx, console, record, spec, rename)
-	facts.Starting = acStarting(a.livecut.View(), input.Agent, input.Job, time.Now())
-	facts.OldOff = lcOldOffNote(a.livecut.View(), input.Agent, input.Job)
+	var targets []replTargetRow
+	if t := a.replTargets(); t != nil {
+		targets = t.List()
+	}
+	cut, starting := acCutover(a.livecut.View(), targets, input.Agent, input.Job, time.Now())
+	facts.Starting = starting
+	facts.OldOff = lcOldOffNote(cut, input.Agent, input.Job)
 	if facts.Identity == "moved" {
 		// Rule 294's "after" choice: the moved server's agent reads every
 		// copied file once; the checks start it and show how far it got.
-		if drives := acSweepDrives(a.livecut.View(), a.vsPlanCopy(), input.Agent, input.Job); len(drives) > 0 {
+		if drives := acSweepDrives(cut, a.vsPlanCopy(), input.Agent, input.Job); len(drives) > 0 {
 			facts.SweepDrives = drives
 			facts.Sweep, facts.SweepErr = acReadSweep(ctx, console, record.ID, drives, input.Action == "readsweep")
 		}
@@ -96,7 +101,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	checks := acEvaluate(facts, spec.StopServices)
 	checks = append(fixRow, checks...)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
-	checks = append(checks, acAcceptedRows(a.livecut.View(), input.Agent, input.Job)...)
+	checks = append(checks, acAcceptedRows(cut, input.Agent, input.Job)...)
 	if acAppsReady(facts, spec.StopServices) {
 		// The first time the applications answer after a cutover measures
 		// the downtime estimate's application stages (rule 280).
