@@ -606,3 +606,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [424](rules/421-430.md#rule-424) | A plain job's cutover compares everything before the services stop |
 | [425](rules/421-430.md#rule-425) | A change journal that is too short says so and has one button |
 | [426](rules/421-430.md#rule-426) | Page files read as free space in disk copies |
+| [427](rules/421-430.md#rule-427) | A stop during a write does not cost a round its place |
