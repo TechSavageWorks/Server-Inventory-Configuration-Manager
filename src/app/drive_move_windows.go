@@ -438,7 +438,8 @@ func mvExtend(p mvNewPart, sector int64) error {
 type mvPartInfo struct {
 	offset, bytes int64
 	number        uint32
-	id            windows.GUID
+	id, kind      windows.GUID
+	attributes    uint64
 	name          [72]byte
 }
 
@@ -462,6 +463,8 @@ func mvPartitionInfo(volume string) (mvPartInfo, error) {
 	out.offset, out.bytes = int64(binary.LittleEndian.Uint64(raw[8:])), int64(binary.LittleEndian.Uint64(raw[16:]))
 	out.number = binary.LittleEndian.Uint32(raw[24:])
 	out.id = *(*windows.GUID)(unsafe.Pointer(&raw[48]))
+	out.kind = *(*windows.GUID)(unsafe.Pointer(&raw[32]))
+	out.attributes = binary.LittleEndian.Uint64(raw[64:])
 	copy(out.name[:], raw[72:])
 	return out, nil
 }
@@ -491,7 +494,16 @@ func mvSetType(p mvNewPart, kind string, attributes uint64) error {
 	*(*windows.GUID)(unsafe.Pointer(&in[24])) = info.id
 	binary.LittleEndian.PutUint64(in[40:], attributes)
 	copy(in[48:], info.name[:])
-	return mvControl(v, ioctlSetPartitionInfoEx, in)
+	if err := mvControl(v, ioctlSetPartitionInfoEx, in); err != nil {
+		return err
+	}
+	if info, err = mvPartitionInfo(p.Volume); err != nil {
+		return err
+	}
+	if info.kind != guid || info.attributes != attributes || info.guid() != p.GUID {
+		return fmt.Errorf("the partition is now %s with attributes %x", info.kind, info.attributes)
+	}
+	return nil
 }
 
 // mvWithLetter gives a partition a spare drive letter while do runs.

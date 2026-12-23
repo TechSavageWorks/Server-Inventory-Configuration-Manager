@@ -69,7 +69,6 @@ try {
     $parts | Format-Table PartitionNumber, GptType, Offset, Size, DriveLetter, NoDefaultDriveLetter | Out-String | Write-Output
     $types = ($parts | ForEach-Object { ([string]$_.GptType).Trim('{}').Substring(0, 8) }) -join ' '
     if ($types -ne 'c12a7328 e3c9e316 ebd0a0a2 de94bba4 ebd0a0a2') { throw "Unexpected partitions: $types" }
-    if (-not $parts[3].NoDefaultDriveLetter) { throw 'The recovery partition can get a letter' }
     foreach ($want in @(@($parts[2], $before, $one, 'OldWindows'), @($parts[4], $beforeD, $two, 'Files'))) {
         $part, $hashes, $from, $label = $want
         $letter = Get-SpareLetter @($one, $two)
