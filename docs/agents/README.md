@@ -579,3 +579,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [398](rules/391-400.md#rule-398) | A rollback stays finishable until the target knows of it |
 | [399](rules/391-400.md#rule-399) | A set cutover starts from a paused job too, and says so when it did not |
 | [400](rules/391-400.md#rule-400) | The copy is read back before the services stop, then only what was written since |
+| [401](rules/401-410.md#rule-401) | After a rollback the target's own change journal names files that were still open |
+| [402](rules/401-410.md#rule-402) | A press turns on the change journal of a drive on the old server |

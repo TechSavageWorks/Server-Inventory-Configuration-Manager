@@ -126,8 +126,27 @@ func vsCompareFirst(p vsPair, mark vsCursor, links bool) bool {
 	return !ok || p.FinalFrom.ID != mark.ID
 }
 
+// vsJournalOff is an agent's answer for a drive without a change journal. An
+// agent that says it can also turn it on (rule 402).
+const vsJournalOff = "the change journal is turned off on this drive"
+
+// vsJournalIsOff says whether a press can turn the drive's journal on.
+func vsJournalIsOff(p vsPair) bool { return strings.Contains(p.NoJournal, vsJournalOff) }
+
+// vsJournalFix is that press as an action and its label; empty when it would
+// not help.
+func vsJournalFix(p vsPair) (action, label string) {
+	if !vsJournalIsOff(p) {
+		return "", ""
+	}
+	return "journalon", "Turn on the change journal of " + strings.ToUpper(p.Letter) + ":"
+}
+
 // vsNoJournalText says what an unreadable change journal means for a cutover.
 func vsNoJournalText(p vsPair) string {
+	if vsJournalIsOff(p) {
+		return "The change journal of " + strings.ToUpper(p.Letter) + ": on the old server is turned off, so the final copy compares every file while its services are stopped."
+	}
 	return "The change journal of " + strings.ToUpper(p.Letter) + ": on the old server cannot be read, so the final copy compares every file while its services are stopped. Windows says: " + strings.TrimSuffix(p.NoJournal, ".") + "."
 }
 

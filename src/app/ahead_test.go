@@ -323,6 +323,20 @@ func TestExpectedDowntimeFlagsWhatWouldMakeItLong(t *testing.T) {
 			t.Fatalf("no journal: %+v", f)
 		}
 	}
+	// One that is only turned off has its button, also where the plan runs on
+	// another computer: the old server's agent does it (rule 402).
+	plan.Pairs[1].NoJournal = "change journal unavailable: " + vsJournalOff
+	for _, remote := range []bool{false, true} {
+		found := false
+		for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now, Remote: remote}).Flags {
+			if f.ID == "journal-E" {
+				found = f.Action == "journalon" && f.Label == "Turn on the change journal of E:" && strings.Contains(f.Text, "is turned off")
+			}
+		}
+		if !found {
+			t.Fatal("no button for a journal that is off, remote:", remote)
+		}
+	}
 	plan.Pairs[1].NoJournal = ""
 	if f := flags["perms-C"]; f.Action != "secsweep" || f.AddsSec <= 0 || !strings.Contains(f.Text, "no comparison") {
 		t.Fatalf("perms C: %+v", f)

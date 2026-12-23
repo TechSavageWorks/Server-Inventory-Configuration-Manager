@@ -186,3 +186,33 @@ func TestAScheduledCutoverResumesAPausedJob(t *testing.T) {
 		t.Fatalf("%+v", v.Status)
 	}
 }
+
+// Lab, 2026-12-23: after a scheduled cutover the row still offered Cancel
+// scheduled cutover, because the target was off and could not say otherwise.
+func TestATimeThatHasRunIsNeitherShownNorStartedAgain(t *testing.T) {
+	at := time.Date(2026, 12, 23, 5, 42, 0, 0, time.UTC)
+	timed := &lcTimed{Agent: "ag", Job: "j", At: at, Set: at.Add(-time.Hour)}
+	if timed.Shown(replStateIdle, at.Add(-time.Minute)) == nil || timed.Shown(replStatePaused, at.Add(10*time.Minute)) == nil {
+		t.Fatal("a time to come, or one that may still start, is shown")
+	}
+	for _, state := range []string{replStateCutDone, replStateCutover} {
+		if timed.Shown(state, at.Add(time.Minute)) != nil {
+			t.Fatal("shown while the job is", state)
+		}
+	}
+	if timed.Shown(replStatePaused, at.Add(time.Hour)) != nil {
+		t.Fatal("shown long after it could start")
+	}
+	missed := *timed
+	missed.Missed = at.Add(time.Hour)
+	if missed.Shown(replStatePaused, at.Add(9*time.Hour)) == nil || (*lcTimed)(nil).Shown(replStateIdle, at) != nil {
+		t.Fatal("a missed time is told until it is cleared")
+	}
+	began := &lcView{Agent: "ag", Job: "j", Started: at.Add(time.Second), RolledBack: at.Add(5 * time.Minute)}
+	if !timed.Ran(began) || missed.Ran(began) || timed.Ran(nil) {
+		t.Fatal("a cutover that began uses up its time, also after a rollback")
+	}
+	if timed.Ran(&lcView{Agent: "ag", Job: "j", Started: at.Add(-2 * time.Hour)}) || timed.Ran(&lcView{Agent: "ag", Job: "other", Started: at}) {
+		t.Fatal("an earlier cutover, or another job's, does not")
+	}
+}

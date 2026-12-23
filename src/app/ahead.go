@@ -645,7 +645,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		out.Steps = append(out.Steps, s)
 	}
 	flag := func(f ahFlag) {
-		if in.Remote && f.Action != "" && f.Action != "swapcheck" {
+		if in.Remote && f.Action != "" && f.Action != "swapcheck" && f.Action != "journalon" {
 			// The fix runs where the drive plan is.
 			f.Text += " Do it on the target server, which holds the drive copies."
 			f.Action, f.Label = "", ""
@@ -710,7 +710,8 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 					}
 					if p.NoJournal != "" {
 						// A refresh pass leaves no checkpoint either (rule 396).
-						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: vsNoJournalText(p) + " This takes about " + ceShortDur(walk) + "."})
+						action, label := vsJournalFix(p)
+						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: vsNoJournalText(p) + " This takes about " + ceShortDur(walk) + ".", Action: action, Label: label})
 					} else {
 						flag(ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "long", AddsSec: adds, Text: "Journal checkpoint missing on " + L + " the final copy would walk every file (about " + ceShortDur(walk) + "). Unless you choose another check, the cutover does that first, while the old server still works.", Action: "refreshpass", Label: "Run a refresh pass now"})
 					}
@@ -1014,7 +1015,8 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 		} else {
 			ji.State, ji.Detail, ji.Action, ji.Label = "missing", "The final copy would walk every file: "+why+".", "refreshpass", "Run a refresh pass now"
 			if p.NoJournal != "" && p.FinalFrom.ID == "" {
-				ji.Detail, ji.Action, ji.Label = vsNoJournalText(p), "", ""
+				ji.Detail = vsNoJournalText(p)
+				ji.Action, ji.Label = vsJournalFix(p)
 			}
 		}
 		v.Items = append(v.Items, ji)

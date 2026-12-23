@@ -29725,7 +29725,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
   var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
   var rdyEx=null;
-  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
+  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',journalon:'Turn on the change journal',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
   function rdyBlockText(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
   function rdyDraw(box,res,opts){
@@ -29790,7 +29790,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         li.appendChild(el('span','nw-check-text',f.text));
         if(f.action==='bmc'){var row=el('span','ah-bmc'),inp=document.createElement('input');inp.type='text';inp.spellcheck=false;inp.autocomplete='off';inp.placeholder='iDRAC or iLO address, such as 192.0.2.10';inp.setAttribute('aria-label','Controller address of the old server');inp.setAttribute('data-ah-bmc-address','');
           var b=el('button','secondary-button',f.label||'Record its controller');b.type='button';b.setAttribute('data-ah-bmc','');row.appendChild(inp);row.appendChild(b);li.appendChild(row);}
-        else if(f.action&&RDY_ACTIONS[f.action]){var fx=el('button','secondary-button',f.label||RDY_ACTIONS[f.action]);fx.type='button';fx.setAttribute('data-rdy-act',f.action);li.appendChild(fx);}
+        else if(f.action&&RDY_ACTIONS[f.action]){var fx=el('button','secondary-button',f.label||RDY_ACTIONS[f.action]);fx.type='button';fx.setAttribute('data-rdy-act',f.action);fx.setAttribute('data-rdy-drive',String(f.id).replace(/^journal-/,''));li.appendChild(fx);}
         fl.appendChild(li);});
       box.appendChild(fl);
     }else{box.appendChild(el('p','vm-note','Nothing found that would make the downtime long.'));}
@@ -29806,7 +29806,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       vmArr(ah.items).forEach(function(it){var s=AH_STATE[it.state]||['unknown',it.state],li=el('li','nw-check '+s[0]);li.setAttribute('data-ah-item',it.id);
         li.appendChild(el('strong','',s[1]));li.appendChild(el('span','nw-check-text',it.title+': '+(it.detail||'')));
         if(rpTime(it.at)){li.appendChild(el('span','nw-check-more vm-note','Checked '+rpWhen(it.at)));}
-        if(it.action&&RDY_ACTIONS[it.action]){var fx=el('button','secondary-button',it.label||RDY_ACTIONS[it.action]);fx.type='button';fx.setAttribute('data-rdy-act',it.action);li.appendChild(fx);}
+        if(it.action&&RDY_ACTIONS[it.action]){var fx=el('button','secondary-button',it.label||RDY_ACTIONS[it.action]);fx.type='button';fx.setAttribute('data-rdy-act',it.action);fx.setAttribute('data-rdy-drive',String(it.id).replace(/^journal-/,''));li.appendChild(fx);}
         ul.appendChild(li);});
       box.appendChild(ul);
       if(rpTime(ah.pressed)){box.appendChild(el('p','vm-note','Check before cutover last pressed '+rpWhen(ah.pressed)+'.'));}
@@ -29847,10 +29847,21 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   });
   document.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b||!rpDetail){return;}
-    var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;b.disabled=true;
+    var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;
+    if(act==='journalon'){rdyJournalOn(b,agent,id,b.getAttribute('data-rdy-drive'));return;}
+    b.disabled=true;
     vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcpartnerstart:'Starting SYSVOL replication on the other domain controllers, then reading the roles again.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
     rdyPost({agent:agent,id:id,action:act},function(err){b.disabled=false;if(err){vmSetStatus('rpDetailsStatus',err,true);}});
   });
+  // Rule 402: a drive's change journal is turned on by this press only.
+  function rdyJournalOn(b,agent,id,drive){
+    var d=drive+':';
+    cfmAsk({title:'Turn on the change journal of '+d+'?',text:['Windows on the old server then lists which files change on '+d+', in up to 64 MB of its space. Nothing restarts and no file changes. Backup and search programs use the same list.','The next copy of '+d+' compares every file once more, while the old server works. After that the copies and the cutover read only what changed.'],button:'Turn it on'},function(){
+      var say=function(text,bad){vmSetStatus('rpDetailsStatus',text,bad);if(byId('rpCutForm').open){vmSetStatus('rpCutStatus',text,bad);}};
+      b.disabled=true;say('Turning on the change journal of '+d+'.',false);
+      rdyPost({agent:agent,id:id,action:'journalon',drive:drive},function(err){b.disabled=false;say(err||'The change journal of '+d+' is on. The next copy compares every file once and records its position.',!!err);});
+    });
+  }
   function rdyExHide(){rdyEx=null;actShow(byId('rdyExForm'),false);}
   byId('rdyExClose').addEventListener('click',rdyExHide);byId('rdyExCancel').addEventListener('click',rdyExHide);
   byId('rdyExSave').addEventListener('click',function(){

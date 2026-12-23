@@ -77,7 +77,8 @@ func (a *application) decorateRecovery(rows []replAgentRow, summary *replSummary
 			target, paired := a.recoveryTarget(j)
 			r := recoveryAtTarget(row, j, plan, target, paired, now)
 			row.Live.Jobs[i].Recovery = &r
-			row.Live.Jobs[i].TimedCutover, _ = a.lcTimeHeld(row.ID, j.Spec.ID)
+			timed, _ := a.lcTimeHeld(row.ID, j.Spec.ID)
+			row.Live.Jobs[i].TimedCutover = timed.Shown(j.Status.State, now)
 			row.Live.Jobs[i].RPOSecond = r.AgeSeconds
 			if summary == nil || !row.Live.Reachable {
 				continue

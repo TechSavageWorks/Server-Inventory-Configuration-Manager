@@ -145,6 +145,10 @@ func (a *application) lcTimeTick(now time.Time) {
 	a.lcTimeWatchDNS(now)
 	a.lcTimeAlert(now)
 	t := a.lcTimeNow()
+	if t.Ran(a.livecut.View()) {
+		_ = a.lcTimePut(nil) // tried again at every look until it is gone
+		return
+	}
 	if t.Waiting() && now.Before(t.At) {
 		a.lcTimeAhead(t, now)
 	}

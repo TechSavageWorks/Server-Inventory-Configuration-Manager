@@ -116,6 +116,23 @@ func lcTimeTellOnce(path, key string, now time.Time) (bool, error) {
 // Waiting says whether the cutover is still to come.
 func (t *lcTimed) Waiting() bool { return t != nil && !t.At.IsZero() && t.Missed.IsZero() }
 
+// Shown is the record as the job's row shows it. A target that is off, or runs
+// as the moved server, cannot say that its time is gone, so the console still
+// holds its last answer: a time that waits is not shown for a job that is cut
+// over or cutting over, nor once it is too late to start.
+func (t *lcTimed) Shown(state string, now time.Time) *lcTimed {
+	if t.Waiting() && (state == replStateCutDone || state == replStateCutover || now.Sub(t.At) > lcTimeGrace+time.Minute) {
+		return nil
+	}
+	return t
+}
+
+// Ran says whether the cutover this time was set for has begun already, also
+// when its record could not be removed then: it never starts a second one.
+func (t *lcTimed) Ran(v *lcView) bool {
+	return t.Waiting() && v != nil && t.For(v.Agent, v.Job) && v.Started.After(t.Set)
+}
+
 // For says whether the record is this job's.
 func (t *lcTimed) For(agent, job string) bool {
 	return t != nil && t.Agent == agent && t.Job == job

@@ -7517,6 +7517,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rdyBox .ah-head [data-rdy-act="ahead"]').click();
   for(let i=0;i<60&&calls.length<2;i++){await f.page.waitForTimeout(50);}
   assert.equal(calls[1].action,'ahead');
+  // Rule 402: a journal that is turned off has its own button, which names the drive.
+  const jf=flags.find(x=>x.id==='journal-E'),was=Object.assign({},jf);
+  Object.assign(jf,{text:'The change journal of E: on the old server is turned off, so the final copy compares every file while its services are stopped.',action:'journalon',label:'Turn on the change journal of E:'});
+  await f.page.waitForSelector(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalon"]',{timeout:15000});
+  await f.page.locator(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalon"]').click();
+  for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
+  assert.deepEqual([calls[2].action,calls[2].drive],['journalon','E']);calls.splice(2,1);
+  await f.page.waitForFunction(()=>/journal of E: is on/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:5000});
+  Object.assign(jf,was);
   // Record the DC's iDRAC: needs an address, then sends it.
   await f.page.locator(dt+' [data-ah-flag="dc-shutdown"] [data-ah-bmc]').click();
   assert.equal(calls.length,2,'no address, nothing sent');
