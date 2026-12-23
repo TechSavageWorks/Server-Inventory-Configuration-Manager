@@ -617,3 +617,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [435](rules/431-440.md#rule-435) | Clusters reserved behind the change journal's last record are read |
 | [436](rules/431-440.md#rule-436) | The agent makes a small change journal larger by itself |
 | [437](rules/431-440.md#rule-437) | The app says how long the old server's services are down |
+| [438](rules/431-440.md#rule-438) | Permissions are compared before the stop when the last comparison cannot count |

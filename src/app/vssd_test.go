@@ -180,6 +180,14 @@ func (f *vsFakeWindows) Apply(want vsSD, parts vsSDParts, merge bool) error {
 		if !merge {
 			*have = vsCopyACL(give)
 			f.dst.Control &^= auto
+			if part == vsPartSACL {
+				// A plain write of the auditing also drops the access
+				// list's bit, and one of no auditing blocks the parent's.
+				f.dst.Control &^= vsSEDaclAutoInherited
+				if give == nil || len(give.Entries) == 0 {
+					f.dst.Control |= vsSESaclProtected
+				}
+			}
 			return
 		}
 		merged := &vsACL{}
@@ -234,6 +242,14 @@ func TestExactPermissionFixThenCheckAgain(t *testing.T) {
 	}
 	if vsSDKey(f.dst) != vsSDKey(src) || f.dst.Control&vsSESaclAutoInherited == 0 || f.dst.Control&vsSEDaclAutoInherited == 0 {
 		t.Fatalf("copy is not exact: %s", vsSDKey(f.dst))
+	}
+
+	// Auditing that only the copy has (rule 438): removed, not blocked, and
+	// the access entries stay as they are.
+	none := vsTestSDDL(t, "O:BAG:SYD:AI(A;OICIID;FA;;;BA)")
+	f = &vsFakeWindows{src: none, dst: vsTestSDDL(t, "O:BAG:SYD:AI(A;OICIID;FA;;;BA)S:(AU;SA;FA;;;WD)")}
+	if fixed, err := vsFixSecurity(f, true); err != nil || !fixed || f.dst.Control&vsSESaclProtected != 0 {
+		t.Fatalf("auditing only on the copy: %v %v", fixed, err)
 	}
 
 	// A protected list needs no inheriting write.
