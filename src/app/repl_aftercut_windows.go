@@ -78,6 +78,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	defer cancel()
 	began := time.Now()
 	facts := a.acGather(ctx, console, record, spec, rename)
+	facts.Starting = acStarting(a.livecut.View(), input.Agent, input.Job, time.Now())
 	facts.OldOff = lcOldOffNote(a.livecut.View(), input.Agent, input.Job)
 	if facts.Identity == "moved" {
 		// Rule 294's "after" choice: the moved server's agent reads every
