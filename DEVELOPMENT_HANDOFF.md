@@ -1,3 +1,9 @@
+## Permissions compared before the stop · 3.6.59 prepared (2026-12-23, not published yet)
+
+- Carries #1340: when the last permission comparison of a data drive copied as files was made without a usable change journal, the app makes it again within hours, and at a cutover with still none it compares every owner, permission and audit setting before the services stop. Audit settings only the copy had are now repaired. The last copy of a drive counts only if it started after the services stopped. Closes the known issue of 3.6.58. Version 3.6.59 in `main.go` and the collector.
+- The signed build of #1340's head 0a5297d0 passed a full lab cutover; access, owner and audit changes made in the last two minutes before the stop all arrived.
+- The app, the Target Service and the old server's agent need the update.
+
 ## Journals made larger by themselves, real downtime · 3.6.58 published (2026-12-23)
 
 - [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.58) shipped at 20:35 UTC from [bd582f131275](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bd582f1312752341a7341e8ded91a0e6ccac13ba) via #1339, batch #1341 and #1342. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51430402087) passed. See the [published verification](docs/VALIDATION.md#3658-published-verification).
