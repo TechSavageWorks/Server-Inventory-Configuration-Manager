@@ -20,7 +20,9 @@ permissions:
 # tested on Windows again: `plan` fingerprints the tree without the files no
 # test reads (release/VERSION, the README and handoff, the tour, demo and
 # screenshots) and looks for the windows-passed-<fingerprint> marker that
-# `windows-finish` leaves after a full pass. So the batch pull request to main,
+# `windows-finish` leaves after a full pass. The version lines and the release
+# notes do not count either (rule 439), so a release's preparation reuses the
+# pass of the tree it came from. So the batch pull request to main,
 # the push to main after it merges and the release/VERSION pull request reuse
 # the result instead of running the same tests again. A newer push to the same
 # pull request or branch cancels the run it replaces; pushes to main finish.
@@ -105,6 +107,7 @@ jobs:
           python3 scripts/verify_baseline.py
           python3 -m unittest discover -s tests -p 'test_ci_go_shards.py'
           python3 -m unittest discover -s tests -p 'test_driver_ring.py'
+          python3 -m unittest discover -s tests -p 'test_ci_fingerprint.py'
       - name: Go format, vet and Windows cross-build
         run: |
           go mod download
