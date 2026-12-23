@@ -219,3 +219,18 @@ func TestACutoverChecksTheCopyBeforeItStopsAnything(t *testing.T) {
 		t.Fatal(err, busy.acts)
 	}
 }
+
+// Rule 406.
+func TestOnlyDrivesWithAnOldCopyAreCopiedAgainFirst(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	old, fresh := now.Add(-3*time.Hour), now.Add(-2*time.Minute)
+	plan := &vsPlan{Pairs: []vsPair{
+		{Letter: "D", Dest: `D:\`, LastPass: old}, {Letter: "E", Dest: `E:\`, LastPass: fresh},
+		{Letter: "F", LastPass: old}, {Letter: "G", Dest: `G:\`}, {Letter: "H", Dest: `H:\`, LastPass: old}}}
+	if got := lcOldDrives(plan, []string{"h"}, now); len(got) != 1 || got[0] != "D" {
+		t.Fatal(got)
+	}
+	if got := lcOldDrives(nil, nil, now); got != nil {
+		t.Fatal(got)
+	}
+}

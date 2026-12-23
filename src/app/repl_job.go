@@ -406,6 +406,9 @@ type replJobStatus struct {
 	// RescanNext makes the next round rebuild the receiver's records from
 	// the targets first (after a test failover booted them).
 	RescanNext bool `json:"rescanNext"`
+	// RescanBegun: a round of that rescan already started, so the next one
+	// resumes at its checkpoint instead of comparing from 0 (rule 406).
+	RescanBegun bool `json:"rescanBegun,omitempty"`
 	// Consistent is true while the receiver's disks hold exactly the last
 	// recovery point: after a finished round and until the next one starts.
 	Consistent bool `json:"consistent"`
@@ -1548,7 +1551,7 @@ func replStagedJob(existing *replJob, spec replJobSpec) *replJob {
 	} else {
 		job = *existing
 		if job.status.Rounds == 0 && job.spec.RescanFirst != spec.RescanFirst {
-			job.status.RescanNext = spec.RescanFirst
+			job.status.RescanNext, job.status.RescanBegun = spec.RescanFirst, false
 		}
 		if replCopyIdentity(existing.spec) != replCopyIdentity(spec) {
 			job.status.clearCopyMilestones()
@@ -1806,7 +1809,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		if done {
 			return errors.New("the job has been cut over")
 		}
-		job.status.RescanNext = true
+		job.status.RescanNext, job.status.RescanBegun = true, false
 		a.logLocked(job, "The next round rescans the receiver's disks first, so only what differs is sent.")
 	case "cutover":
 		if job.cutover {
@@ -1942,6 +1945,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		oldShutdown := job.shutdownRequested
 		job.shutdownRequested = false
 		job.status.State, job.status.NextRun, job.status.RescanNext = replStatePaused, time.Time{}, true
+		job.status.RescanBegun = false // its checkpoints are from before the moved server ran
 		job.status.FinalCopyByTarget = false
 		job.status.Message = "Rolled back. The job is paused. Verify the source services and keep the replacement offline. Resume to compare the copies before replicating again."
 		if err := a.saveLocked(); err != nil {
@@ -2575,6 +2579,26 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			a.mu.Unlock()
 		}
+		// Rule 406: a rescan after a rollback drops every earlier base once.
+		// Its own checkpoints then resume it, however often it is paused.
+		rescanKeeps := false
+		if starter, ok := a.platform.(replRescanStarter); ok && rescan && !final && !verifyCopy {
+			a.mu.Lock()
+			begun := job.status.RescanBegun
+			a.mu.Unlock()
+			if begun {
+				rescanKeeps = true
+			} else if err := starter.StartRescan(spec.ID); err != nil {
+				log("This rescan starts again if it is interrupted: " + err.Error())
+			} else {
+				a.mu.Lock()
+				if live() {
+					job.status.RescanBegun, rescanKeeps = true, true
+					a.saveLocked()
+				}
+				a.mu.Unlock()
+			}
+		}
 		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)
@@ -2659,12 +2683,12 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				remote.Forward = replForwardFor(spec.Receiver.Then)
 				remote.Waiting = func(string) { activity("waiting for the receiver to pass the last copy on") }
 			}
-			if rescan {
+			if rescan && !(rescanKeeps && resuming) {
 				log(fmt.Sprintf("Disk %s: rescanning %s on the receiver.", disk.Source, disk.Target))
 			}
 			ranges := opened.Ranges[disk.Source]
 			switch {
-			case rescan || resuming && writer == nil:
+			case rescan && !(rescanKeeps && writer.wholeCompare()) || resuming && writer == nil:
 				writer = nil
 				ranges = nil // compare the whole receiver disk
 			case final && spec.FullReadAtCutover:
@@ -2860,7 +2884,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 		}
 		if rescan {
-			job.status.RescanNext = false
+			job.status.RescanNext, job.status.RescanBegun = false, false
 		}
 		a.clearAlertsLocked(job, "failing")
 		a.clearAlertsLocked(job, "stopped")

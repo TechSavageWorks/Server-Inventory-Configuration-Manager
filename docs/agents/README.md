@@ -584,3 +584,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [403](rules/401-410.md#rule-403) | Continue asks the old server only what it must, and Prepare starts after the first quiet check |
 | [404](rules/401-410.md#rule-404) | The expected downtime comes from what this job really took |
 | [405](rules/401-410.md#rule-405) | Every press of a password answers, and a saved one can be forgotten |
+| [406](rules/401-410.md#rule-406) | A pause costs neither the comparison after a rollback nor downtime |

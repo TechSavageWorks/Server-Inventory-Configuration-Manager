@@ -273,6 +273,9 @@ func (o *lcWindowsOps) Cutover() (err error) {
 	if err := catch.Round(); err != nil {
 		return err
 	}
+	if j, serr := catch.Status(); serr == nil && j.Status.State != replStateCutover && j.Status.State != replStateCutDone {
+		o.copyOldDrives(compare)
+	}
 	// A last copy made before this cutover (a rehearsal while the old
 	// server's applications still ran) is not the last copy: the drives are
 	// copied again once the old server's final round has finished.
@@ -378,6 +381,26 @@ func (o *lcWindowsOps) Cutover() (err error) {
 		}
 	}
 	return errors.New("the old server's final round did not finish within 6 hours")
+}
+
+// copyOldDrives copies the drives whose last pass is old once more while the
+// old server still works (rule 406). It never holds the cutover back: what it
+// could not copy goes over in the final copy.
+func (o *lcWindowsOps) copyOldDrives(compared []string) {
+	for start := time.Now(); time.Since(start) < lcCatchUpMax; time.Sleep(lcPoll) {
+		letters := lcOldDrives(o.a.vsPlanCopy(), compared, time.Now().UTC())
+		if len(letters) == 0 {
+			return
+		}
+		o.stageName("catch-up", "The last copy of "+strings.Join(lcUpperLetters(letters), ", ")+" is older than "+vsSpanText(lcCatchUpAge)+", so what changed is copied while the old server still works. Nothing is stopped yet.")
+		o.a.volsync.mu.Lock()
+		busy := o.a.volsync.running
+		o.a.volsync.mu.Unlock()
+		if !busy {
+			o.a.vsRunPassesWithTrigger(letters, false, "before the cutover")
+			return
+		}
+	}
 }
 
 // waitRound lets a copy round that runs finish while the old server still

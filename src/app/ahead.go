@@ -680,7 +680,13 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 				continue
 			}
 			L := strings.ToUpper(p.Letter) + ":"
-			fp := ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, plan.Every, p.UsedBytes, 0, p.Files, 0, now)
+			// What a long pause left goes over before anything stops
+			// (rule 406), so changes do not grow with its whole length.
+			at := now
+			if !p.LastPass.IsZero() && at.Sub(p.LastPass) > lcCatchUpAge {
+				at = p.LastPass.Add(lcCatchUpAge)
+			}
+			fp := ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, plan.Every, p.UsedBytes, 0, p.Files, 0, at)
 			if fp.Insufficient {
 				copyUnknown = true
 				copyBasis = append(copyBasis, L+" not enough data yet")
@@ -704,7 +710,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 					q := p
 					q.FinalFrom = vsCursor{ID: "estimate", Next: 1}
 					q.LastOK = ahNonZero(q.LastOK, q.LastPass)
-					jp := ceFileDriveFinalPass(mhDriveSummary{}, q, true, mhDriveSync{}, false, plan.Every, q.UsedBytes, 0, q.Files, 0, now)
+					jp := ceFileDriveFinalPass(mhDriveSummary{}, q, true, mhDriveSync{}, false, plan.Every, q.UsedBytes, 0, q.Files, 0, at)
 					adds := walk - jp.TotalSec
 					if adds < 0 {
 						adds = 0

@@ -492,3 +492,17 @@ func TestTheEstimateUsesWhatTheLastCutoverTook(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Lab, 2026-12-23 (rule 406): 9 minutes of final copy for a job paused hours ago.
+func TestALongPauseDoesNotGrowTheExpectedDowntime(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	pass := int64(200 << 20)
+	total := func(ago time.Duration) int64 {
+		p := vsPair{Letter: "D", Dest: `D:\`, FileSystem: "NTFS", State: "done", LastOK: now.Add(-ago), LastPass: now.Add(-ago),
+			LastDurationSeconds: 40, PassBytes: &pass, UsedBytes: 80 << 30, FinalFrom: vsCursor{ID: "0a0b0c0d-0000000000000042", Next: 99}}
+		return ahDowntimeOf(ahDowntimeInput{Plan: &vsPlan{Source: "OLD01", Every: 15, Pairs: []vsPair{p}}, Now: now}).Total
+	}
+	if a, b := total(lcCatchUpAge), total(30*time.Hour); a != b || a == 0 {
+		t.Fatalf("%d s after 15 minutes, %d s after 30 hours", a, b)
+	}
+}

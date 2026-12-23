@@ -44,6 +44,22 @@ func (c lcCatchUp) Resume() (bool, error) {
 	return true, nil
 }
 
+// lcOldDrives are the drives copied as files whose last pass is older than
+// lcCatchUpAge, as after a long pause (rule 406). Those in skip were compared
+// just now, and one that never finished a pass has its own checks.
+func lcOldDrives(plan *vsPlan, skip []string, now time.Time) []string {
+	if plan == nil || plan.Native != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && !p.LastPass.IsZero() && now.Sub(p.LastPass) >= lcCatchUpAge && !containsFold(skip, p.Letter) {
+			out = append(out, p.Letter)
+		}
+	}
+	return out
+}
+
 // Round sends one disk round first when the last one is older than
 // lcCatchUpAge, and waits for it.
 func (c lcCatchUp) Round() error {
