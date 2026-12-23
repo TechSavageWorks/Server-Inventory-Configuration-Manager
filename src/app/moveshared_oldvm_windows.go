@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,21 +13,16 @@ import (
 	"time"
 )
 
-// msOldVMRecord is what was done to a cut-over live server job's old VM, by
-// agent|job, so each is done once and a rollback can undo it (lmPowerOn).
-type msOldVMRecord struct {
-	Note          string `json:"note"`
-	Server        string `json:"server,omitempty"`
-	VMID          string `json:"vmId,omitempty"`
-	Name          string `json:"name,omitempty"`
-	Disconnected  bool   `json:"disconnected,omitempty"`
-	AdapterRecord string `json:"adapterRecord,omitempty"`
-	NameRecord    string `json:"nameRecord,omitempty"`
-	Done          bool   `json:"done,omitempty"`
-}
-
 func (a *application) msOldVMDonePath() string {
 	return filepath.Join(a.update.appDataRoot, "Replication", "plan-old-vms.json")
+}
+
+// msOldVMSince is when this console first ran a version that changes old VMs
+// by itself only for cutovers made from then on (rule 409). A file that
+// cannot be read or written counts as now, so nothing older is changed.
+func (a *application) msOldVMSince() time.Time {
+	path := filepath.Join(a.update.appDataRoot, "Replication", "plan-old-vms-since.json")
+	return msReadSince(path, time.Now())
 }
 
 func (a *application) msOldVMDone() map[string]msOldVMRecord {
@@ -54,19 +50,58 @@ func (a *application) msSaveOldVMDone(done map[string]msOldVMRecord) {
 // for now (roleChecksHoldSource) and is tried again later.
 var msOldVMBusy atomic.Bool
 
-func (a *application) msOldVMs(work []msOldVM, consolePath string) {
-	if len(work) == 0 || !msOldVMBusy.CompareAndSwap(false, true) {
+// msOldVMHeld are the old VMs of cutovers from before the update, by
+// agent|job: only a person's press changes them (rule 409).
+var msOldVMHeld atomic.Pointer[map[string]msOldVMWaits]
+
+// asNoteOldVMs offers those old VMs' fix on their job's row.
+func asNoteOldVMs(rows []asRow) {
+	held := msOldVMHeld.Load()
+	if held == nil {
+		return
+	}
+	msNoteOldVMs(rows, *held)
+}
+
+// msPressOldVM lets the plan's choice for the old VM of agent|job happen.
+func (a *application) msPressOldVM(console *replConsole, key string) error {
+	held := msOldVMHeld.Load()
+	if held == nil || (*held)[key].VM == "" {
+		return errors.New("its old VM was already changed, or is not found powered off in the open VMware inventory any more")
+	}
+	if !msOldVMBusy.CompareAndSwap(false, true) {
+		return errors.New("an old VM is being changed now; press again in a moment")
+	}
+	done := a.msOldVMDone()
+	rec := done[key]
+	rec.Pressed = true
+	done[key] = rec
+	a.msSaveOldVMDone(done)
+	msOldVMBusy.Store(false)
+	a.msTick(console)
+	return nil
+}
+
+func (a *application) msOldVMs(work []msOldVM, since time.Time, consolePath string) {
+	if len(work) == 0 {
+		msOldVMHeld.Store(&map[string]msOldVMWaits{})
+		return
+	}
+	if !msOldVMBusy.CompareAndSwap(false, true) {
 		return
 	}
 	defer msOldVMBusy.Store(false)
 	done := a.msOldVMDone()
 	seen := lmLoadPower(consolePath)
 	changed := false
+	held := map[string]msOldVMWaits{}
+	defer func() { msOldVMHeld.Store(&held) }()
 	for _, w := range work {
 		rec := done[w.Key]
 		if rec.Done {
 			continue
 		}
+		byItself := msOldVMByItself(w, rec, since)
 		a.mu.Lock()
 		inventory := a.vmware.inventory
 		var connect vmConnectOptions
@@ -80,7 +115,7 @@ func (a *application) msOldVMs(work []msOldVM, consolePath string) {
 		if vm == nil {
 			// A physical source has no VM. Anything else is logged once and
 			// tried again, so a newer inventory can still confirm it.
-			if why != rec.Note && inventory != nil {
+			if byItself && why != rec.Note && inventory != nil {
 				rec.Note, changed = why, true
 				done[w.Key] = rec
 				a.vmwareLog("Plan %s: the old VM of the live server job for %s was left as it is: %s.", w.PlanName, w.Server, why)
@@ -89,6 +124,10 @@ func (a *application) msOldVMs(work []msOldVM, consolePath string) {
 		}
 		if rec.VMID != "" && rec.VMID != vm.ID {
 			continue // a different VM than the one already changed
+		}
+		if !byItself {
+			held[w.Key] = msOldVMWaits{VM: vm.Name, Fix: mbOldVMFixName(w.Disconnect, w.Rename)}
+			continue
 		}
 		rec.Server, rec.VMID, rec.Name = inventory.Server, vm.ID, vm.Name
 		if !signed {

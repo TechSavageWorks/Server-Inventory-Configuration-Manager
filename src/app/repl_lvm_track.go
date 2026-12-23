@@ -177,6 +177,7 @@ type replLVMBase struct {
 	Size      int64     `json:"size"` // the volume's size when it was taken
 	LastCheck time.Time `json:"lastCheck"`
 	Disabled  string    `json:"disabled,omitempty"`
+	replTrackRetry
 }
 
 type replLVMTrackState struct {

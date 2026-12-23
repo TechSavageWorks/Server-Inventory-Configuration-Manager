@@ -139,6 +139,49 @@ type replPassWriter struct {
 	failed   bool
 }
 
+// wholeCompare reports a pass that began by reading the whole disk, so its
+// checkpoint says that everything before it was compared.
+func (w *replPassWriter) wholeCompare() bool { return w != nil && !w.pass.Incremental }
+
+// replRescanStarter is a platform whose rescans can resume (rule 406).
+type replRescanStarter interface{ StartRescan(job string) error }
+
+// StartRescan forgets what earlier rounds knew, so the next round reads every
+// disk whole and its checkpoints belong to this rescan alone. A volume whose
+// tracking was turned off stays that way.
+func (s *replTrackStore) StartRescan() error {
+	old := s.Load()
+	if err := s.Forget(); err != nil {
+		return err
+	}
+	kept := replTrackState{Volumes: map[string]replVolumeTrack{}}
+	for key, volume := range old.Volumes {
+		if volume.Disabled != "" {
+			kept.Volumes[key] = volume
+		}
+	}
+	if len(kept.Volumes) == 0 {
+		return nil
+	}
+	return s.Save(kept)
+}
+
+const replUnfamiliarText = "the copy on the target is not from a round this server remembers, so one of them was probably restored from a checkpoint or a backup"
+
+// proven reports a pass that check compares with every hash of the copy, which
+// says more than the name of its round.
+func (w *replPassWriter) proven() bool { return w != nil && w.pass.Offset > 0 }
+
+// drop ends a pass whose base no longer fits, so nothing resumes from it.
+func (w *replPassWriter) drop(why string) {
+	if w == nil {
+		return
+	}
+	w.log(fmt.Sprintf("Disk %s: %s. Comparing the whole disk.", w.pass.Disk, why))
+	w.failed = true
+	w.store.RemovePass(w.pass.Disk)
+}
+
 func (w *replPassWriter) check(state *vmCopyState, resumed bool) bool {
 	if w == nil || w.pass.Offset == 0 {
 		return true
@@ -237,6 +280,7 @@ func (s *replTrackStore) RemovePass(disk string) {
 		for key := range record.Volumes {
 			os.Remove(s.bitmapPath(replPassKey(key)))
 			os.Remove(s.locationsPath(replPassKey(key)))
+			s.RemoveFolders(replPassKey(key))
 		}
 	}
 	os.Remove(s.passPath(disk))

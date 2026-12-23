@@ -501,6 +501,9 @@ type vmReceiverFinish struct {
 	Session string       `json:"session"`
 	State   *vmCopyState `json:"state"`
 	Verify  bool         `json:"verify"`
+	// Written lets Verify read back only what was written since the whole
+	// copy was read back (vmcopy_proof.go). An older receiver reads it all.
+	Written bool `json:"written,omitempty"`
 }
 
 // vmPairingCode is 20 random characters in groups of five, easy to read out.
@@ -1337,7 +1340,7 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 		}
 		raw, _ := json.Marshal(body.State)
 		sum := sha256.Sum256(raw)
-		key := fmt.Sprintf("%x %t", sum, body.Verify)
+		key := fmt.Sprintf("%x %t %t", sum, body.Verify, body.Written)
 		if session.finishedKey == key && session.finishedState != nil {
 			// The same finish again (the sender stopped waiting for the
 			// first): answer with its result.
@@ -1346,7 +1349,11 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 			break
 		}
 		if body.Verify {
-			r.log(fmt.Sprintf("Verifying %s: reading the whole copy back.", session.name))
+			r.log(fmt.Sprintf("Verifying %s: %s.", session.name, map[bool]string{true: "reading back what was written since the whole copy was read back, or all of it when that is not known", false: "reading the whole copy back"}[body.Written]))
+		}
+		finishCtx := r.stopping
+		if body.Written {
+			finishCtx = vmWithProof(finishCtx)
 		}
 		shown := session.snapshot(time.Now())
 		shown.Label = "Verifying the copy (reading it back)"
@@ -1355,7 +1362,7 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 		// Not the request's context: a sender that stops waiting must not
 		// throw away a verification that is nearly done. Only stopping the
 		// receiver ends it.
-		state, err = session.sink.Finish(r.stopping, body.State, body.Verify)
+		state, err = session.sink.Finish(finishCtx, body.State, body.Verify)
 		session.finishing.Store(false)
 		session.seen = time.Now()
 		if err != nil {
@@ -1907,7 +1914,7 @@ func (s *vmRemoteSink) reopen() error {
 const vmRemoteMaxReopens = 5
 
 func (s *vmRemoteSink) Finish(ctx context.Context, state *vmCopyState, verify bool) (*vmCopyState, error) {
-	raw, _ := json.Marshal(vmReceiverFinish{Session: s.session, State: state, Verify: verify})
+	raw, _ := json.Marshal(vmReceiverFinish{Session: s.session, State: state, Verify: verify, Written: vmProofAccepted(ctx)})
 	var answer struct {
 		State *vmCopyState `json:"state"`
 	}

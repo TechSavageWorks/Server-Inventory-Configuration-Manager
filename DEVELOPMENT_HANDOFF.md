@@ -1,7 +1,16 @@
-## Live cutovers through the target, less downtime · 3.6.51 prepared (2026-12-23, not published yet)
+## Open-file copy fault fixed, less cutover downtime · 3.6.52 prepared (2026-12-23, not published yet)
 
-- Carries #1297 (rules 384 to 399): bulk and scheduled cutovers of live server moves through the target, catch-up before the old server stops (paused jobs resumed), drive passwords after a target update, finishing a rollback when the target comes back, and the turned-off replacement warning. Version 3.6.51 in `main.go` and the collector.
-- Signed preview build: [release run 51204829804](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51204829804) on 8eb758ac, EXE SHA-256 `bb6a0988587ba5e6563801c79975d80ec38403941618ba7bd8db349aa9f0a6ae`, published nothing. Waits for the lab before the batch.
+- Carries #1304 (rules 400 to 414 and the open-file copy fault fix), updater redesign #1296 (rule 393) and the lab driver fix #1291. Version 3.6.52 in `main.go` and the collector.
+- The lab passed its cutovers on 45f110ec. The old server's agent and the Target Service need the update too: the copy fixes run there.
+- No downtime number is promised until the lab measures one with change tracking on.
+
+## Live cutovers through the target, less downtime · 3.6.51 published (2026-12-23)
+
+- [3.6.51](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.51) shipped at 01:57 UTC from [9506237afeeb](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9506237afeeb01e1a95aba7d956fd646aab8fd9b) via #1302, batch #1303 and #1305. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51220142551) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51220142896) passed. See the [published verification](docs/VALIDATION.md#3651-published-verification).
+- Carries #1297 through #1302 (rules 384 to 399): bulk and scheduled cutovers of live server moves through the target, less downtime at cutover, drive passwords after a target update, catch-up before the old server stops (paused jobs resumed), Finish the rollback…, the turned-off replacement warning, and #1301 (3.6.50 record).
+- Lab on the signed preview build ([run 51204829804](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51204829804), same code): console, target and agent update; a scheduled cutover from a paused job; Finish the rollback…; a cutover after a rollback; a hard-off rollback with the app open; and a bulk cutover from All jobs on a paused job after a hard-off rollback (1,473 of 1,473 files match).
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51224396135) and from [3.6.50](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51224400892) to 3.6.51 each passed 46 checks.
+- Next: 3.6.52 (new updater #1296, shorter cutover downtime #1304); notes drafted on `claude/prepare-3.6.52`.
 
 ## App stays usable while a server is away · 3.6.50 published (2026-12-22)
 

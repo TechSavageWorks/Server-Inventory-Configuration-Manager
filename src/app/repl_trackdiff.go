@@ -22,8 +22,24 @@ import (
 // replByteRange is a range of bytes inside one file.
 type replByteRange struct{ Offset, Length int64 }
 
+// replHole is the Start of a part of a file that holds no clusters. The
+// change journal begins with one as soon as Windows has cut off its oldest
+// records, so its later clusters are found only by counting it (rule 418).
+const replHole = -1
+
+func replWithoutHoles(runs []replRun) []replRun {
+	out := make([]replRun, 0, len(runs))
+	for _, run := range runs {
+		if run.Start >= 0 {
+			out = append(out, run)
+		}
+	}
+	return out
+}
+
 // replFileRuns maps byte ranges of a file onto the volume clusters that hold
-// them. runs are the file's runs in order (its virtual clusters).
+// them. runs are the file's runs in order (its virtual clusters), holes
+// included.
 func replFileRuns(runs []replRun, clusterSize int64, ranges []replByteRange) []replRun {
 	out := []replRun{}
 	for _, r := range ranges {
@@ -35,7 +51,7 @@ func replFileRuns(runs []replRun, clusterSize int64, ranges []replByteRange) []r
 		for _, run := range runs {
 			lo, hi := vcn, vcn+run.Count-1
 			vcn += run.Count
-			if hi < first || lo > last {
+			if hi < first || lo > last || run.Start < 0 {
 				continue
 			}
 			from, to := first, last
@@ -47,6 +63,25 @@ func replFileRuns(runs []replRun, clusterSize int64, ranges []replByteRange) []r
 			}
 			out = append(out, replRun{Start: run.Start + from - lo, Count: to - from + 1})
 		}
+	}
+	return out
+}
+
+// replFileStart keeps the runs that hold the first length bytes of a file. An
+// MFT record lists the runs of all its attributes one after the other: after
+// the data come $MFT's own bitmap and other streams, which no comparison
+// covers, so they stay in the round (rule 416).
+func replFileStart(runs []replRun, clusterSize, length int64) []replRun {
+	left, out := (length+clusterSize-1)/clusterSize, []replRun{}
+	for _, run := range runs {
+		if left <= 0 {
+			break
+		}
+		if run.Count > left {
+			run.Count = left
+		}
+		left -= run.Count
+		out = append(out, run)
 	}
 	return out
 }

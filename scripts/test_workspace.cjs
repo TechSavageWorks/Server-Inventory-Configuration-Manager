@@ -553,7 +553,7 @@ async function fixture(browser,old=false){
     if(data.action==='restart'){send(200,{ok:true});return;}
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
-   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:!!V.password};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
+   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:!!V.password,passwordSaved:!!V.passwordSaved};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
     if(['retry-part','continue-anyway','stop-service-and-retry','roll-back'].includes(data.action)){(V.lcActions=V.lcActions||[]).push(data);send(200,{ok:true});return;}
     if(['keep-waiting','turned-off','force-off'].includes(data.action)){(V.lcActions=V.lcActions||[]).push(data);if(data.action==='force-off'&&V.offCert&&!data.bmcThumbprint){send(200,{ok:false,certificate:{thumbprint:V.offCert},error:'confirm the controller certificate, then choose Force power off again'});return;}send(200,{ok:true});return;}
     if(/^review/.test(data.action)){
@@ -1464,30 +1464,40 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,notes:['First note']};await f.page.waitForTimeout(1100);
   assert(await f.page.locator('#aboutShowUpdate').isVisible());await f.page.locator('#aboutShowUpdate').click();assert(!await f.page.locator('#aboutDialog').isVisible());assert(await f.page.locator('#updateBanner').isVisible());
   // Show update opens the update window with the release notes (rule 332).
-  assert(await f.page.locator('#updateDialog').isVisible());assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Update to version 99.0.0');assert(/First note/.test(await f.page.locator('#updDialogNotes').textContent()));await f.page.locator('#updDialogCancel').click();assert(!await f.page.locator('#updateDialog').isVisible());
+  assert(await f.page.locator('#updateDialog').isVisible());assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Version 99.0.0 is available');assert(/First note/.test(await f.page.locator('#updDialogNotes').textContent()));await f.page.locator('#updDialogCancel').click();assert(!await f.page.locator('#updateDialog').isVisible());
   f.state.update={...f.state.update,status:'error',title:'Update download failed',message:'Hash mismatch.'};await f.page.waitForTimeout(1100);assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('error'));
   // A failed install names itself, gives the reason and the manual fallback, and offers Try again instead of looping silently.
   f.state.update={status:'ready',title:'Update ready',message:'Installed 3.2.35. Version 3.2.36 is downloaded and verified.',latestVersion:'3.2.36',available:true,canInstall:true,canDownload:true,installFailed:true,notice:'Version 3.2.36 was not installed. The installed executable could not be replaced because another program held it open or access was denied. To install it by hand, close this application and copy C:\\Ready\\x.exe over C:\\Tools\\x.exe.'};await f.page.waitForTimeout(1100);
-  assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('warning'));assert.equal(await f.page.locator('#updateTitle').textContent(),'Update not installed');assert(/could not be replaced.*To install it by hand/.test(await f.page.locator('#updateStatus').textContent()));assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Try again');
-  f.state.update={...f.state.update,installFailed:false,notice:''};await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Install and restart');assert.equal(await f.page.locator('#updateTitle').textContent(),'Version 3.2.36 is downloaded and verified');
+  assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('error'));assert.equal(await f.page.locator('#updateTitle').textContent(),'Update not installed');assert(await f.page.locator('#updateTile.bad').count(),'the red ! tile marks a failed install');assert(/could not be replaced.*To install it by hand/.test(await f.page.locator('#updateStatus').textContent()));assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Try again');
+  f.state.update={...f.state.update,installFailed:false,notice:''};await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Review and restart');assert.equal(await f.page.locator('#updateTitle').textContent(),'Ready to install 3.2.36');assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('ready'));
   f.state.update={status:'current',title:'Up to date',message:'Installed.',canCheck:true};await f.page.waitForTimeout(1100);assert(!await f.page.locator('#updateBanner').isVisible());assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Updater works like Network Toolkit: See what\'s new, Remind me tomorrow, live download progress, install window with Stop copies, Settings Updates page (rule 332)',async()=>{const f=await fixture(browser);try{
-  f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',installedVersion:'3.2.10',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,autoCheck:true,releaseUrl:'https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v99.0.0',notes:['One','Two','Three','Four'],details:['Technical detail']};await f.page.waitForTimeout(1100);
+ await check('Updater works like NoCap: bar with version tags and size, Download update straight from the bar, Details window with What\'s new, striped progress, install window with promises and Stop copies (rules 332, 393)',async()=>{const f=await fixture(browser);try{
+  f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',installedVersion:'3.2.10',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,autoCheck:true,releaseUrl:'https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v99.0.0',size:25165824,notes:['**One** with `code`','Two','Three','Four'],details:['Technical detail']};await f.page.waitForTimeout(1100);
   assert(await f.page.locator('#updateBanner').isVisible());assert.equal(await f.page.locator('#updateTitle').textContent(),'Version 99.0.0 is available');
-  assert.equal(await f.page.locator('#updateDownloadButton').textContent(),"See what's new");assert(await f.page.locator('#updateLaterButton').isVisible());
-  // Every note shows in full (not only three), with the installed and new versions and the other notes.
-  await f.page.locator('#updateDownloadButton').click();assert(await f.page.locator('#updateDialog').isVisible());
+  assert.deepEqual(await f.page.locator('#updateTags .upd-tag').allTextContents(),['3.2.10','99.0.0','24.0 MB'],'installed -> new and the download size');
+  assert.equal(await f.page.locator('#updateStatus').textContent(),'One with code','the first note, without Markdown marks');
+  assert.equal(await f.page.locator('#updateDownloadButton').textContent(),'Download update');assert(await f.page.locator('#updateDetailsButton').isVisible());assert(await f.page.locator('#updateLaterButton').isVisible());
+  // Details: every note shows in full, **bold** and `code` as elements (never markup), with the tags and the promises.
+  await f.page.locator('#updateDetailsButton').click();assert(await f.page.locator('#updateDialog').isVisible());
   assert.equal(await f.page.locator('#updDialogNotes li').count(),5);assert(/Also in this release/.test(await f.page.locator('#updDialogNotes').textContent()));
-  assert.deepEqual(await f.page.locator('#updDialogNotes .upd-pill').allTextContents(),['3.2.10','99.0.0']);
+  assert.equal(await f.page.locator('#updDialogNotes li strong').first().textContent(),'One');assert.equal(await f.page.locator('#updDialogNotes li code').first().textContent(),'code');
+  assert.deepEqual(await f.page.locator('#updDialogTags .upd-tag').allTextContents(),['3.2.10','99.0.0','24.0 MB']);
+  assert.equal(await f.page.locator('#updDialogAssure li').count(),3);assert(/Nothing is installed or restarted until you choose Install and restart/.test(await f.page.locator('#updDialogAssure').textContent()));
   assert.equal(await f.page.locator('#updDialogGo').textContent(),'Download update');assert.equal(await f.page.locator('#updDialogCancel').textContent(),'Not now');
-  await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(1300);
+  await f.page.locator('#updDialogCancel').click();
+  // Download update on the bar downloads straight away (it never installs).
+  await f.page.locator('#updateDownloadButton').click();await f.page.waitForTimeout(1300);
   assert.deepEqual(f.updateCalls.map(c=>c.path),['/api/update/download']);
-  assert(/12\.0 MB of 24\.0 MB \(50%\)/.test(await f.page.locator('#updDialogProgress').textContent()),await f.page.locator('#updDialogProgress').textContent());
+  assert(/12\.0 MB of 24\.0 MB/.test(await f.page.locator('#updateProgress').textContent()),await f.page.locator('#updateProgress').textContent());
+  assert.equal(await f.page.locator('#updateProgress .upd-progress-row strong').textContent(),'50%');assert.equal(await f.page.locator('#updateProgress .upd-bar').getAttribute('aria-valuenow'),'50');
+  assert(/SHA-256/.test(await f.page.locator('#updateProgress .upd-check-note').textContent()));
+  await f.page.locator('#updateDetailsButton').click();assert(/12\.0 MB of 24\.0 MB/.test(await f.page.locator('#updDialogProgress').textContent()));
   assert(/Downloading 99\.0\.0/.test(await f.page.locator('#updateTitle').textContent()));assert(!await f.page.locator('#updateLaterButton').isVisible(),'no Remind me tomorrow while downloading');
   // A finished download moves the same window on to the install question.
   f.state.update={...f.state.update,downloading:false,canInstall:true,downloaded:true,status:'ready',phase:'ready',progress:100};await f.page.waitForTimeout(1300);
-  assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Install version 99.0.0');assert.equal(await f.page.locator('#updDialogGo').textContent(),'Install and restart');assert(/Replace the current app/.test(await f.page.locator('#updDialogAsk').textContent()));
+  assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Install Server Inventory and Migration Manager 99.0.0?');assert.equal(await f.page.locator('#updDialogSub').textContent(),'Review the update before restarting');assert.equal(await f.page.locator('#updDialogGo').textContent(),'Install and restart');assert.equal(await f.page.locator('#updDialogCancel').textContent(),'Cancel');
+  assert(/closes, installs the verified update and opens again by itself/.test(await f.page.locator('#updDialogAssure').textContent()));assert(/rollback copy/.test(await f.page.locator('#updDialogAssure').textContent()));
   // Running copies: the install says so in the window and offers the Stop copies tick box; ticked, the install goes ahead.
   await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(1300);
   assert(/Wave 1/.test(await f.page.locator('#updDialogError').textContent()));assert(await f.page.locator('#updStopCopiesRow').isVisible());
@@ -1503,11 +1513,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   f.state.update={...f.state.update,canInstall:true,status:'ready'};await f.page.waitForTimeout(1300);assert(await f.page.locator('#updateBanner').isVisible());
   f.state.update={...f.state.update,canInstall:false,status:'available'};await f.page.waitForTimeout(1300);
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'updates');
-  assert(await f.page.locator('#updAutoCheck').isChecked());assert(/Next automatic check/.test(await f.page.locator('#updAutoStatus').textContent()));assert(/Remind me tomorrow/.test(await f.page.locator('#updAutoStatus').textContent()));
+  assert(await f.page.locator('#updAutoCheck').isChecked());assert(/Next automatic check/.test(await f.page.locator('#updAutoStatus').textContent()));assert(/The update bar hides 99\.0\.0 until/.test(await f.page.locator('#updAutoStatus').textContent()));
   assert(/One/.test(await f.page.locator('#updPageNotes').textContent()));assert(await f.page.locator('#updPageDownload').isVisible());assert.equal(await f.page.locator('#updInstalled').textContent(),'3.2.10');
+  assert.equal(await f.page.locator('#updPageHead .upd-head-title').textContent(),'Version 99.0.0 is available');assert.equal(await f.page.locator('#updPageHead .upd-kicker').textContent(),'Server Inventory and Migration Manager');
+  assert(await f.page.locator('#updPageReleases').isVisible());assert(!await f.page.locator('#updPageLater').isVisible(),'Not now hides while the version is already put off');
   await f.page.locator('#updAutoCheck').uncheck();await f.page.waitForTimeout(1300);
   assert.deepEqual(f.updateCalls.at(-1).body,{autoCheck:false});assert(/turned off/.test(await f.page.locator('#updAutoStatus').textContent()));
-  await f.page.locator('#updPageDownload').click();assert(await f.page.locator('#updateDialog').isVisible(),'Download update opens the update window');
+  await f.page.locator('#updPageDownload').click();await f.page.waitForTimeout(400);assert.deepEqual(f.updateCalls.at(-1).path,'/api/update/download','Download update in Settings downloads straight away');
  }finally{await f.close();}});
  await check('Fluid density: text and spacing are full size on a 1440p screen, smaller at 1080p and smaller windows, and never below 10.5 px',async()=>{const f=await fixture(browser);try{
   const read=()=>f.page.evaluate(()=>{const cs=s=>getComputedStyle(document.querySelector(s));return {body:parseFloat(cs('body').fontSize),pad:parseFloat(cs('.card-body').paddingTop),tab:document.querySelector('.tab-button').getBoundingClientRect().height,small:Array.from(document.querySelectorAll('body *')).filter(e=>e.offsetParent&&Array.from(e.childNodes).some(x=>x.nodeType===3&&x.nodeValue.trim())&&parseFloat(getComputedStyle(e).fontSize)<10.5).length};});
@@ -7517,6 +7529,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rdyBox .ah-head [data-rdy-act="ahead"]').click();
   for(let i=0;i<60&&calls.length<2;i++){await f.page.waitForTimeout(50);}
   assert.equal(calls[1].action,'ahead');
+  // Rule 402: a journal that is turned off has its own button, which names the drive.
+  const jf=flags.find(x=>x.id==='journal-E'),was=Object.assign({},jf);
+  Object.assign(jf,{text:'The change journal of E: on the old server is turned off, so the final copy compares every file while its services are stopped.',action:'journalon',label:'Turn on the change journal of E:'});
+  await f.page.waitForSelector(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalon"]',{timeout:15000});
+  await f.page.locator(dt+' [data-ah-flag="journal-E"] [data-rdy-act="journalon"]').click();
+  for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
+  assert.deepEqual([calls[2].action,calls[2].drive],['journalon','E']);calls.splice(2,1);
+  await f.page.waitForFunction(()=>/journal of E: is on/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:5000});
+  Object.assign(jf,was);
   // Record the DC's iDRAC: needs an address, then sends it.
   await f.page.locator(dt+' [data-ah-flag="dc-shutdown"] [data-ah-bmc]').click();
   assert.equal(calls.length,2,'no address, nothing sent');
@@ -9237,6 +9258,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'plans');assert((await f.page.locator('#mpPause').textContent()).includes('Pause the whole plan (2 VMs, 1 scheduled cutover)'),await f.page.locator('#mpPause').textContent());await goTool(f,'servers');
   await mpPick(f,'APP01');await viaTask(f,'#asPane [data-mp-pausevm="vm-a"]');for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='pauseVMs');i++){await f.page.waitForTimeout(100);}
   const pv=f.planCalls.find(c=>c.body.action==='pauseVMs');assert(pv&&pv.body.vmIds.length===1&&pv.body.vmIds[0]==='vm-a','Pause on a row pauses that VM only');
+  // Rule 413: Pause and Resume share one place, and Sync now stays beside them.
+  const tasksOf=async word=>{await mpPick(f,'APP02');await f.page.waitForFunction(w=>document.querySelector('#asPane [data-mp-'+w.toLowerCase()+'vm="vm-b"]')&&document.querySelector('#asPane .dp-tasks [data-label="'+w+'"]'),word,{timeout:15000});await f.page.waitForTimeout(300);
+   return f.page.locator('#asPane .dp-tasks [data-label]').evaluateAll(n=>n.map(b=>[b.getAttribute('data-label'),b.disabled,b.title]));};
+  f.plans.plans[0].vms[1].paused=false;const ran=await tasksOf('Pause');f.plans.plans[0].vms[1].paused=true;const held=await tasksOf('Resume');
+  assert.deepEqual(held.map(x=>x[0]==='Resume'?'Pause':x[0]),ran.map(x=>x[0]),'no task moves when the VM is paused');
+  assert(ran.some(x=>x[0]==='Sync now'&&!x[1])&&held.some(x=>x[0]==='Sync now'&&x[1]&&x[2]==='Paused. Press Resume first.'),JSON.stringify([ran,held]));
   await mpPick(f,'APP02');await viaTask(f,'#asPane [data-mp-resumevm="vm-b"]');for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='resumeVMs');i++){await f.page.waitForTimeout(100);}
   await goTool(f,'plans');await f.page.locator('#mpPause').click();await dialog.waitFor({state:'visible'});
   assert((await dialog.innerText()).includes('1 scheduled cutover'),'pausing the whole plan says it holds the scheduled cutover');
@@ -9647,6 +9674,45 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(const size of [{width:1008,height:690}]){await f.page.setViewportSize(size);await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
    assert(await f.page.evaluate(()=>{const d=document.querySelector('#settingsDialog').getBoundingClientRect();return d.bottom<=innerHeight&&d.right<=innerWidth;}),'Settings fits at 1024x768');await f.page.locator('#settingsClose').click();}
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A cutover missed while the application was closed asks first: the row says so, one button cuts over now and one clears the time, for plan VMs, SQL databases and the old VM of an earlier cutover',async()=>{const f=await fixture(browser);try{
+  const missed=new Date(Date.now()-8*3600000).toISOString();
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:1,testing:0,scheduled:0,done:0,failed:0},vms:[
+   {id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0,cutoverMissed:missed}]}];
+  await goPlanVms(f);const row=f.page.locator('#asRows tr[data-dp-id]').filter({hasText:'APP01'});await row.waitFor();
+  assert.match(await row.innerText(),/Cutover missed/,'the row says the time was missed');
+  await mpPick(f,'APP01');await f.page.waitForFunction(()=>/was not started: the application was closed/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  await row.locator('[data-mp-misscut="vm-a"]').click();const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
+  assert(!f.planCalls.some(c=>c.body.action==='resumeCutover'),'nothing starts before the confirmation');
+  await f.page.locator('#migrateConfirmInput').fill('Wave 1');await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='resumeCutover');i++){await f.page.waitForTimeout(100);}
+  assert(f.planCalls.some(c=>c.body.action==='resumeCutover'&&c.body.vmIds[0]==='vm-a'),'Cut over now starts it');
+  await f.page.locator('#asPane [data-mp-missclear="vm-a"]').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='cancelCutover');i++){await f.page.waitForTimeout(100);}
+  assert(f.planCalls.some(c=>c.body.action==='cancelCutover'&&c.body.vmIds[0]==='vm-a'),'Clear the missed time clears it');
+  await f.page.screenshot({path:out+'/missed-cutover-plan.png'});
+  // SQL databases.
+  f.sqlFix.plans[0].databases[0].cutoverMissed=missed;
+  await goTool(f,'sqlmove');const db=f.page.locator('.sq-plan-table tr[data-dp-id="q1|Payroll"]');await db.locator('[data-sq-misscut="Payroll"]').waitFor();
+  assert.match(await db.innerText(),/Cutover missed/);
+  await db.locator('[data-sq-misscut="Payroll"]').click();await f.page.waitForFunction(()=>document.querySelector('#sqCutForm').open);
+  assert.match(await f.page.locator('#sqCutWho').textContent(),/1 database: Payroll/);assert(await f.page.locator('#sqCutRun').isDisabled(),'it is confirmed like every cutover');
+  await f.page.locator('#sqCutCancel').click();
+  await f.page.screenshot({path:out+'/missed-cutover-sql.png'});
+  await f.page.evaluate(()=>{const b=document.querySelector('[data-sq-row="q1"]:checked');if(b){b.click();}});
+  await f.page.locator('#sqPane [data-sq-missclear="Payroll"]').click();
+  for(let i=0;i<50&&!f.sqlCalls.some(c=>c.body.action==='unschedule');i++){await f.page.waitForTimeout(100);}
+  const un=f.sqlCalls.find(c=>c.body.action==='unschedule');assert(un&&un.body.names[0]==='Payroll',JSON.stringify(un));
+  // The old VM of a job cut over before the update changes only on a press (rule 409).
+  f.plans.plans=[];f.servers.rows=[{percent:-1,lagSeconds:-1,wave:0,detail:'',reason:'',key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP09',agent:'a1',job:'j1',state:'cutover',stateText:'Cut over',actions:['oldvm'],oldVM:'APP09-vm',oldVMFix:'Disconnect and rename the old VM now'}];
+  f.servers.summary={total:1,states:{cutover:1},plans:[]};
+  await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-dp-id="job:a1|j1"]');await asPick(f,'job:a1|j1');
+  await viaTask(f,'#asPane [data-as-oldvm="job:a1|j1"]');
+  await f.page.waitForFunction(()=>Array.from(document.querySelectorAll('dialog[open]')).some(d=>/old VMware VM APP09-vm as the plan chose/.test(d.textContent)));
+  assert(!f.serverCalls.some(c=>c.body.action==='oldvm'),'nothing changes before the confirmation');
+  await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<50&&!f.serverCalls.some(c=>c.body.action==='oldvm');i++){await f.page.waitForTimeout(100);}
+  assert.deepEqual(f.serverCalls.find(c=>c.body.action==='oldvm').body.keys,['job:a1|j1']);
  }finally{await f.close();}});
  await check('Move SQL databases: both servers are read, each database shows its suggested way with the reason, a changed way is marked Set by you, Start sends the plan confirmed, and a plan lists every database with its track and actions',async()=>{const f=await fixture(browser);try{
   await goTool(f,'sqlmove');await f.page.waitForSelector('#sqDbRows [data-sq-db="Sales"]');
@@ -10707,6 +10773,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#asBulkList li').first().textContent(),'APP01: The target server does not answer, so nothing was started.');
   await f.page.locator('#asResultsClose').click();await f.page.waitForTimeout(3500);assert(!await f.page.evaluate(()=>document.querySelector('#asResults').open),'closed stays closed');delete f.servers.refuse;
   const cut=f.serverCalls.find(c=>c.body.action==='cutover');assert.deepEqual(cut.body.keys.sort(),['job:a1|j1','plan:p1|vm-10']);assert.equal(cut.body.staggerMinutes,60);assert.equal(cut.body.confirm,'2');assert(!cut.body.at,'now has no time');
+  // Lab, 2026-12-23: one ticked server job. Its Cut over, now or at a time, is the blue button on top, not one of the smaller actions under it.
+  await f.page.locator('#asColumns').click();await f.page.locator('#asSelectBy').selectOption('none');await f.page.locator('#colsClose').click();await f.page.locator('[data-as-row="job:a1|j1"]').check();
+  for(const actions of [['sync','pause','test','cutover','wave'],['resume','test','cutover','wave']]){
+   const paused=actions[0]==='resume';f.servers.rows[2]=Object.assign({},f.servers.rows[2],{actions,state:paused?'paused':'insync',stateText:paused?'Paused':'In sync'});
+   await f.page.waitForFunction(l=>!!document.querySelector('#asPane .dp-tasks [data-label="'+l+'"]'),paused?'Resume':'Pause',{timeout:15000});
+   const top=f.page.locator('#asPane .dp-tasks .dp-task-primary');assert.equal(await top.getAttribute('data-label'),'Cut over…');if(paused){await f.page.screenshot({path:out+'/one-job-cut-over.png'});}
+   await top.click();await f.page.waitForSelector('#asFormCutover:not(.hidden)');assert(await f.page.evaluate(()=>document.querySelector('#asFormCutover').open));
+   assert.equal(await f.page.locator('#asCutPreview li').count(),1);await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#asFormCutover').open);
+  }
   // Create jobs: this Hyper-V host is the default target; no receiver details to type.
   await f.page.locator('#asColumns').click();await f.page.locator('#asSelectBy').selectOption('none');await f.page.locator('#colsClose').click();await f.page.locator('[data-as-row="agent:a4"]').check();
   await viaTask(f,'[data-as-act="createjob"]');await f.page.waitForSelector('#asFormJobs:not(.hidden)');
@@ -10962,6 +11037,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   Object.assign(timedJob.timedCutover,{missed:keptAt,problem:"the old server's agent did not answer"});
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover not started'&&/agent did not answer/.test(n.title)&&/Not started/.test(document.querySelector('#rpHeroTiles').textContent)&&/agent did not answer/.test(document.querySelector('#rpDetailsAdvice').textContent)&&document.querySelector('#rpUnschedule').textContent==='Clear missed cutover';},null,{timeout:15000});
   await f.page.screenshot({path:out+'/cutover-missed.png'});
+  // Rule 410: a button that can be pressed never says why it could not be.
+  await f.page.waitForFunction(()=>{const t=Array.from(document.querySelectorAll('.dp-tasks button')).find(b=>b.getAttribute('data-label')==='Clear missed cutover');return /Forgets the missed time/.test(document.querySelector('#rpUnschedule').title)&&t&&!t.disabled&&/Forgets the missed time/.test(t.title);},null,{timeout:15000});
+  const stuck=await f.page.evaluate(async()=>{const b=document.querySelector('#rpUnschedule'),wait=()=>new Promise(r=>setTimeout(r,80));b.disabled=true;await wait();b.disabled=false;b.title='A new title';await wait();return b.title;});assert.equal(stuck,'A new title');
   timedJob.timedCutover.started=true;await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover stopped';},null,{timeout:15000});
   delete timedJob.timedCutover;
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
@@ -10990,6 +11068,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await f.page.locator('#rpLivePassLabel').textContent(),'Password of OLDSRV\\Administrator');assert.equal(await f.page.locator('#rpLivePassGo').textContent(),'Use this password');
   assert.equal(await f.page.locator('#rpLivePassRemember').isChecked(),false,'nothing is remembered unless it is ticked');
   await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-pass]');return n&&n.textContent==='Password needed';},null,{timeout:15000});
+  await f.page.locator('#rpLivePassGo').click();assert.equal(await f.page.locator('#rpLiveStatus').textContent(),'Type the password first.');
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&(c.body.action==='sync'||c.body.action==='password')).length,0,'an empty box sends nothing');
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutPass').isHidden());
   f.repl.agents[0].live.jobs[0].status.state='syncing';await f.page.waitForFunction(()=>/round/.test(document.querySelector('#rpCutWhy').textContent)||true);await f.page.waitForTimeout(5500);
@@ -11017,6 +11097,16 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>document.querySelector('#rpLivePass').classList.contains('hidden'),null,{timeout:15000});
   await f.page.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-pass]'),null,{timeout:15000});
   assert.equal(await f.page.evaluate(()=>document.querySelector('#rpCutPassword').value+document.querySelector('#rpLivePassword').value),'','no password stays in the page');
+  // Rule 405: a saved password can be forgotten, and is then asked for again.
+  assert(await f.page.locator('#rpLiveSaved').isHidden());f.volsync.passwordSaved=true;
+  await f.page.waitForFunction(()=>!document.querySelector('#rpLiveSaved').classList.contains('hidden'),null,{timeout:15000});
+  await f.page.screenshot({path:out+'/forget-password.png'});
+  await f.page.locator('#rpLiveForget').click();await f.page.waitForFunction(()=>document.querySelector('#cfmDialog').open);
+  assert((await f.page.locator('#cfmDialog').innerText()).includes('Forget the password of'));await f.page.locator('#cfmDialogCancel').click();await f.page.waitForTimeout(400);
+  assert(!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='forget-password'),'Cancel forgets nothing');
+  await f.page.locator('#rpLiveForget').click();await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='forget-password');i++){await f.page.waitForTimeout(50);}
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='forget-password').length,1);
   assert.deepEqual(f.errors.filter(e=>!/status of 4(00|09)/.test(e)),[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A job whose drives had their last copy says that their copies stopped, one button starts them, and Continue asks whether an old server that is off was used again',async()=>{const f=await fixture(browser);try{
@@ -13096,8 +13186,19 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   f.repl.readiness['ag1/jobA']={...ready,decision:'blocked',checks:[{id:'sync',title:'Latest sync',status:'stale',required:true,detail:'Read more than five minutes ago.'}]};
-  await p.waitForFunction(()=>/Cutover is off: these required checks have not passed: latest sync/.test(document.querySelector('#rpCutWhy').textContent),null,{timeout:15000});
+  await p.waitForFunction(()=>/Cutover is off: the servers have not confirmed the job's current state yet\. Latest sync: Read more than five minutes ago/.test(document.querySelector('#rpCutWhy').textContent),null,{timeout:15000});
   assert(await p.evaluate(()=>document.querySelector('#rpCutForm').open));assert(await p.locator('#rpCutover').isDisabled());
+  // Rule 407: a press before the servers answered waits for them and then opens the window; a failed check is named at once.
+  await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open);
+  const goto=p.locator('[data-rp-goto-cutover="ag1|jobA"]').first();
+  await goto.evaluate(b=>b.click());await p.waitForFunction(()=>/opens by itself/.test(document.querySelector('#appNoticeText').textContent));
+  assert(!await p.evaluate(()=>document.querySelector('#appNotice').classList.contains('error')||document.querySelector('#rpCutForm').open));
+  f.repl.readiness['ag1/jobA']=ready;await p.waitForFunction(()=>document.querySelector('#rpCutForm').open,null,{timeout:15000});
+  await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open);
+  f.repl.readiness['ag1/jobA']={...ready,decision:'blocked',checks:[{id:'sync',title:'Latest sync',status:'fail',required:true,detail:'The latest round failed.'}]};
+  await p.waitForFunction(()=>/these required checks have not passed: latest sync/.test(document.querySelector('#rpCutOpen').title),null,{timeout:15000});
+  await goto.evaluate(b=>b.click());await p.waitForFunction(()=>/these required checks have not passed: latest sync/.test(document.querySelector('#appNoticeText').textContent));
+  f.repl.readiness['ag1/jobA']=ready;await p.waitForFunction(()=>!document.querySelector('#rpCutOpen').disabled,null,{timeout:15000});await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   job.status.state='cutting-over';await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});

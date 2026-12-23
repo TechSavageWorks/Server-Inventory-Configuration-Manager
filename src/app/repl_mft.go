@@ -52,15 +52,31 @@ func replMFTFixed(record []byte) ([]byte, error) {
 }
 
 func replMFTRecordRuns(record []byte, allowList bool) ([]replRun, uint16, error) {
+	runs := []replRun{}
+	sequence, err := replMFTEachRun(record, allowList, func(_ uint32, run replRun) { runs = append(runs, run) })
+	if err != nil {
+		return nil, sequence, err
+	}
+	return runs, sequence, nil
+}
+
+// The NTFS attribute types that the change tracking tells apart.
+const (
+	replAttrData  = 0x80
+	replAttrIndex = 0xA0 // a folder's list of its files
+)
+
+// replMFTEachRun calls each for every run of a record's non-resident
+// attributes, with the attribute's type.
+func replMFTEachRun(record []byte, allowList bool, each func(kind uint32, run replRun)) (uint16, error) {
 	fixed, err := replMFTFixed(record)
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	sequence := binary.LittleEndian.Uint16(fixed[16:])
 	if binary.LittleEndian.Uint16(fixed[22:])&1 == 0 {
-		return nil, sequence, errReplMFTUnused
+		return sequence, errReplMFTUnused
 	}
-	runs := []replRun{}
 	at := int(binary.LittleEndian.Uint16(fixed[20:]))
 	for at+16 <= len(fixed) {
 		kind := binary.LittleEndian.Uint32(fixed[at:])
@@ -69,15 +85,15 @@ func replMFTRecordRuns(record []byte, allowList bool) ([]replRun, uint16, error)
 		}
 		length := int(binary.LittleEndian.Uint32(fixed[at+4:]))
 		if length < 16 || at+length > len(fixed) {
-			return nil, sequence, errors.New("an attribute runs past the end of the MFT record")
+			return sequence, errors.New("an attribute runs past the end of the MFT record")
 		}
 		attribute := fixed[at : at+length]
 		if kind == 0x20 && !allowList {
-			return nil, sequence, errors.New("the file keeps its attributes in other MFT records")
+			return sequence, errors.New("the file keeps its attributes in other MFT records")
 		}
 		if attribute[8] != 0 { // non-resident
 			if length < 64 {
-				return nil, sequence, errors.New("a non-resident attribute is too short")
+				return sequence, errors.New("a non-resident attribute is too short")
 			}
 			pairs := int(binary.LittleEndian.Uint16(attribute[32:]))
 			lcn := int64(0)
@@ -85,7 +101,7 @@ func replMFTRecordRuns(record []byte, allowList bool) ([]replRun, uint16, error)
 				header := attribute[p]
 				lengthSize, offsetSize := int(header&0x0F), int(header>>4)
 				if lengthSize == 0 || lengthSize > 8 || offsetSize > 8 || p+1+lengthSize+offsetSize > length {
-					return nil, sequence, errors.New("a run list is damaged")
+					return sequence, errors.New("a run list is damaged")
 				}
 				count := int64(0)
 				for i := lengthSize - 1; i >= 0; i-- {
@@ -98,16 +114,16 @@ func replMFTRecordRuns(record []byte, allowList bool) ([]replRun, uint16, error)
 					}
 					lcn += delta
 					if lcn < 0 || count <= 0 {
-						return nil, sequence, errors.New("a run points outside the volume")
+						return sequence, errors.New("a run points outside the volume")
 					}
-					runs = append(runs, replRun{Start: lcn, Count: count})
+					each(kind, replRun{Start: lcn, Count: count})
 				}
 				p += 1 + lengthSize + offsetSize
 			}
 		}
 		at += length
 	}
-	return runs, sequence, nil
+	return sequence, nil
 }
 
 var errReplMFTUnused = errors.New("the MFT record is not in use")
@@ -224,6 +240,9 @@ type replMFTScan struct {
 	// and no bitmap change, and their content is meaningless on a copy, so
 	// they are read as free space.
 	DiffArea []replRun
+	// Folders holds the runs of every file's and folder's attributes other
+	// than its data, folder lists above all (rule 419).
+	Folders []replRun
 }
 
 // replMovedRuns compares every record's location with the last round's and
@@ -254,6 +273,15 @@ func replMovedRuns(previous []uint64, read func(each func(index int64, record []
 		}
 		if location == 0 {
 			return nil
+		}
+		if len(runs) > 0 {
+			if _, err := replMFTEachRun(record, true, func(kind uint32, run replRun) {
+				if kind != replAttrData {
+					scan.Folders = append(scan.Folders, run)
+				}
+			}); err != nil {
+				return fmt.Errorf("MFT record %d: %w", index, err)
+			}
 		}
 		names, base, err := replMFTNames(record)
 		if err != nil {
