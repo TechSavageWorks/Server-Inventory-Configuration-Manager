@@ -6826,11 +6826,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpCutIsolation').classList.contains('hidden'),null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();
   await f.page.waitForSelector('#cfmDialog[open]');await f.page.locator('#cfmDialogGo').click();
-  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cutting over')&&!document.querySelector('#rpCutForm').open);
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Everything is compared first')&&!document.querySelector('#rpCutForm').open);
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01',isolation:'rv9',accessVersion:4}],'an isolated cutover sends the current client access version');
   delete f.repl.isolation;f.repl.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#rpCutIsolation').classList.contains('hidden'),null,{timeout:15000});
-  await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cutting over')&&!document.querySelector('#rpCutForm').open);
+  await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Everything is compared first')&&!document.querySelector('#rpCutForm').open);
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body).slice(1),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01'}]);
   // Rule 295: the agent's cut-over flag alone never opens the checklist
   // (it was set by a cutover that never ran); the moved server's own stop
