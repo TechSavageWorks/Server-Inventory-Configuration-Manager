@@ -2,6 +2,8 @@ package main
 
 import (
 	"net"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -25,10 +27,11 @@ type lcReports struct {
 	hosts map[string]bool // true: it has the report of the finished cutover
 }
 
-// Fetched notes that the computer at remote was given v.
-func (t *lcReports) Fetched(remote string, v *lcView) {
+// Fetched notes that the computer at remote was given v. It returns the line
+// for the log when that is its first report of this cutover or its last.
+func (t *lcReports) Fetched(remote string, v *lcView) string {
 	if v == nil || !v.Running && !v.Done {
-		return
+		return ""
 	}
 	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
@@ -39,7 +42,15 @@ func (t *lcReports) Fetched(remote string, v *lcView) {
 	if t.hosts == nil || !t.run.Equal(v.Started) {
 		t.run, t.hosts = v.Started, map[string]bool{}
 	}
-	t.hosts[host] = t.hosts[host] || v.Done
+	had, known := t.hosts[host]
+	t.hosts[host] = had || v.Done
+	switch {
+	case v.Done && !had:
+		return "The application on " + host + " has the last report of this cutover."
+	case !known:
+		return "The application on " + host + " follows this cutover."
+	}
+	return ""
 }
 
 // Told says whether every computer that followed the cutover started at run
@@ -56,6 +67,47 @@ func (t *lcReports) Told(run time.Time) bool {
 		}
 	}
 	return true
+}
+
+// Missing names the computers without the last report, for the log.
+func (t *lcReports) Missing() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var hosts []string
+	for host, done := range t.hosts {
+		if !done {
+			hosts = append(hosts, host)
+		}
+	}
+	if len(hosts) == 0 {
+		return " (none followed it)"
+	}
+	sort.Strings(hosts)
+	return " (missing: " + strings.Join(hosts, ", ") + ")"
+}
+
+// A console reads its targets one round after another, and a round takes half
+// a minute while the old server is off and does not answer. A target that cuts
+// over is therefore read by itself, every lcFollowEvery, until the cutover
+// ended or the target has been away for lcFollowAway.
+const (
+	lcFollowEvery = 2 * time.Second
+	lcFollowAway  = 2 * time.Minute
+)
+
+func (l replTargetLive) cutting() bool {
+	return l.Info != nil && l.Info.LiveCut != nil && l.Info.LiveCut.Running
+}
+
+// lcFollow calls read until the cutover it shows ended.
+func lcFollow(read func() replTargetLive, sleep func(time.Duration), now func() time.Time) {
+	for {
+		sleep(lcFollowEvery)
+		l := read()
+		if l.Reachable && !l.cutting() || !l.Reachable && now().Sub(l.LastContact) >= lcFollowAway {
+			return
+		}
+	}
 }
 
 // lcWaitTold waits up to max for told.

@@ -295,17 +295,25 @@ func TestShutdownWaitForceOffAVM(t *testing.T) {
 // for them. An answer in between stops it.
 func TestTheOldServerIsStillCheckedThreeTimesBeforeTheRestart(t *testing.T) {
 	for answersAt, want := range map[int]int{0: lcOffChecks - 1, 1: 1, 2: 2} {
-		probes, slept := 0, time.Duration(0)
+		// Each check starts 10 seconds after the one before, whose own four
+		// seconds count (rule 439).
+		first := time.Date(2026, 12, 24, 0, 0, 48, 0, time.UTC)
+		c := &lcQuickClock{at: first.Add(4 * time.Second)}
+		probes := 0
 		m := lcOffRest(func() string {
 			probes++
+			if !c.at.Equal(first.Add(time.Duration(probes) * lcOffEvery)) {
+				t.Errorf("check %d at %s", probes, c.at.Sub(first))
+			}
+			c.Sleep(4 * time.Second)
 			if probes == answersAt {
 				return "file sharing on 192.0.2.10"
 			}
 			return ""
-		}, lcOffEvery, func(d time.Duration) { slept += d })
+		}, first, lcOffEvery, c.Sleep, c.Now)
 		got := m.Wait()
-		if (got != "") != (answersAt > 0) || probes != want || slept != time.Duration(want)*lcOffEvery {
-			t.Fatalf("answer at %d: %q after %d checks and %s", answersAt, got, probes, slept)
+		if (got != "") != (answersAt > 0) || probes != want {
+			t.Fatalf("answer at %d: %q after %d checks", answersAt, got, probes)
 		}
 	}
 	if (*lcOffMore)(nil).Wait() != "" {

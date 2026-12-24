@@ -1089,8 +1089,8 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		// restart step a person restarts, and all of them come first.
 		if step == "prepare" && o.plan.Restart {
 			o.stageName("guard", "Checking that nothing of the old server answers.")
-			if o.originalSource() == "" {
-				o.offMore = lcOffRest(o.originalSource, lcOffEvery, time.Sleep)
+			if first := time.Now(); o.originalSource() == "" {
+				o.offMore = lcOffRest(o.originalSource, first, lcOffEvery, time.Sleep, time.Now)
 				return nil
 			}
 		}
@@ -1199,7 +1199,7 @@ func (o *lcWindowsOps) finishRestart(log func(string)) {
 	if lcWaitTold(func() bool { return o.a.lcReports.Told(v.Started) }, lcReportWait, time.Sleep, time.Now) {
 		log("The application that follows this cutover has its last report. Windows restarts in 10 seconds.")
 	} else {
-		log("Not every application that followed this cutover fetched its last report. Windows restarts in 10 seconds.")
+		log("Not every application that followed this cutover fetched its last report" + o.a.lcReports.Missing() + ". Windows restarts in 10 seconds.")
 	}
 	if now := r.View(); now == nil || !now.Done || !now.Started.Equal(v.Started) || !now.RolledBack.IsZero() {
 		log("The cutover was rolled back, so this computer does not restart.")

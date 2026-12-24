@@ -30,13 +30,16 @@ func TestTheFirstQuietCheckLetsThePreparationStart(t *testing.T) {
 		}
 		return ""
 	}
-	early := 0
+	early, firstAt := 0, time.Time{}
 	watch := func() lcOffWatch {
-		return lcOffWatch{Probe: probe, Sleep: c.Sleep, Now: c.Now, Early: func() { early++ }}
+		return lcOffWatch{Probe: probe, Sleep: c.Sleep, Now: c.Now, Early: func(first time.Time) { early++; firstAt = first }}
 	}
 	note, err := r.offWait(watch(), nil)
 	if err != nil || early != 1 || c.at.Sub(begun) != 6*time.Second || strings.Contains(strings.ToLower(note), "confirmed off") {
 		t.Fatalf("%q %v after %s, early %d", note, err, c.at.Sub(begun), early)
+	}
+	if !firstAt.Equal(begun.Add(6 * time.Second)) {
+		t.Fatal("the first quiet check began", firstAt)
 	}
 	// Somebody says it is off: every check comes first.
 	for _, mode := range []string{"turned-off", "forced"} {
@@ -85,7 +88,7 @@ func TestAnAnswerDuringThePreparationStopsTheTakeover(t *testing.T) {
 				return ""
 			}
 			release := make(chan struct{})
-			m := lcOffRest(probe, lcOffEvery, func(time.Duration) { <-release })
+			m := lcOffRest(probe, time.Now(), lcOffEvery, func(time.Duration) { <-release }, time.Now)
 			if tc.finished {
 				close(release)
 				m.Wait()
@@ -165,7 +168,16 @@ func TestTheRestartWaitsForTheLastReport(t *testing.T) {
 			if waited := c.at.Sub(start); got != tc.told || waited != tc.waited {
 				t.Fatalf("told %v after %s", got, waited)
 			}
+			if tc.name == "one of two is lost" && reports.Missing() != " (missing: 192.0.2.50)" {
+				t.Fatal(reports.Missing())
+			}
 		})
+	}
+	// The log says who followed the cutover and who has the last report, once.
+	var reports lcReports
+	lines := []string{reports.Fetched(console, running), reports.Fetched(console, running), reports.Fetched(console, done), reports.Fetched(console, done), reports.Fetched(other, &lcView{Started: start})}
+	if got := strings.Join(lines, "|"); got != "The application on 192.0.2.50 follows this cutover.||The application on 192.0.2.50 has the last report of this cutover.||" {
+		t.Fatal(got)
 	}
 	if lcReportWait+lcRestartDelay*time.Second < 30*time.Second {
 		t.Fatal("a lost connection gets less time than before")
@@ -215,5 +227,40 @@ func TestTheShutdownNoticeSaysTheRealDelay(t *testing.T) {
 	}
 	if got := replShutdownNotice(false, a.shutdownDelay); !strings.HasPrefix(got, fmt.Sprintf("Shutdown requested with a %d-second delay. ", 30)) {
 		t.Fatal(got)
+	}
+}
+
+// Lab, 2026-12-24: a console reads all agents before it reads its targets, and
+// the old server that is off held that up for longer than the restart waited.
+// A target that cuts over is read by itself.
+func TestTheConsoleFollowsARunningCutover(t *testing.T) {
+	start := time.Date(2026, 12, 24, 0, 0, 42, 0, time.UTC)
+	c := &lcQuickClock{at: start}
+	var reports lcReports
+	doneAt, lostFrom, lostTo := start.Add(38*time.Second), start.Add(35*time.Second), start.Add(45*time.Second)
+	live := replTargetLive{}
+	told := time.Time{}
+	lcFollow(func() replTargetLive {
+		if c.at.After(lostFrom) && c.at.Before(lostTo) {
+			live.Reachable = false // the network is away for ten seconds
+			return live
+		}
+		v := &lcView{Started: start, Running: c.at.Before(doneAt), Done: !c.at.Before(doneAt)}
+		reports.Fetched("192.0.2.50:50001", v)
+		if told.IsZero() && reports.Told(start) {
+			told = c.at
+		}
+		live = replTargetLive{Reachable: true, LastContact: c.at, Info: &replTargetInfo{LiveCut: v}}
+		return live
+	}, c.Sleep, c.Now)
+	if told.IsZero() || told.Sub(lostTo) > lcFollowEvery || !c.at.Equal(told) {
+		t.Fatalf("told at %s, followed until %s", told, c.at)
+	}
+	// A target that stays away is left to the ordinary rounds.
+	live = replTargetLive{LastContact: c.at, Info: &replTargetInfo{LiveCut: &lcView{Running: true}}}
+	gone := c.at
+	lcFollow(func() replTargetLive { return live }, c.Sleep, c.Now)
+	if got := c.at.Sub(gone); got != lcFollowAway {
+		t.Fatal("followed for", got)
 	}
 }

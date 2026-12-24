@@ -21,9 +21,9 @@ import (
 // every check comes first.
 func (o *lcWindowsOps) offWait(probe func() string, beside bool) (string, error) {
 	o.offMore = nil
-	var early func()
+	var early func(time.Time)
 	if beside && o.plan != nil && o.plan.Restart {
-		early = func() { o.offMore = lcOffRest(probe, lcOffEvery, time.Sleep) }
+		early = func(first time.Time) { o.offMore = lcOffRest(probe, first, lcOffEvery, time.Sleep, time.Now) }
 	}
 	var (
 		saidAt time.Time

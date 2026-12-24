@@ -142,7 +142,7 @@ type lcOffWatch struct {
 	// Early, when set, takes over after the first quiet check of a server
 	// that was asked to shut down: it starts the other checks, which run
 	// beside the preparation (rule 439).
-	Early   func()
+	Early   func(first time.Time)
 	AskedAt time.Time
 	Sleep   func(time.Duration)
 	Now     func() time.Time
@@ -191,7 +191,7 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 			if quiet >= need {
 				secs := int(w.Now().Sub(start).Seconds() + 0.5)
 				if need < lcOffChecks {
-					w.Early()
+					w.Early(at)
 					return fmt.Sprintf("Nothing of it answers any more (%s after the request). The other checks run beside the preparation", lcDurationText(secs)), nil
 				}
 				return fmt.Sprintf("Confirmed off: nothing answered on %d checks in a row (%s after the request)", lcOffChecks, lcDurationText(secs)), nil
@@ -557,14 +557,18 @@ type lcOffMore struct {
 	check int // the check that found it, counted from the first quiet one
 }
 
-// lcOffRest starts the other checks of lcOffChecks, every apart. They end at
-// the first answer.
-func lcOffRest(probe func() string, every time.Duration, sleep func(time.Duration)) *lcOffMore {
+// lcOffRest starts the other checks of lcOffChecks, each every after the
+// start of the one before; the first one started at first. A check of a server
+// that is off takes four seconds itself, which count too. They end at the first
+// answer.
+func lcOffRest(probe func() string, first time.Time, every time.Duration, sleep func(time.Duration), now func() time.Time) *lcOffMore {
 	m := &lcOffMore{done: make(chan struct{})}
 	go func() {
 		defer close(m.done)
 		for i := 1; i < lcOffChecks && m.found == ""; i++ {
-			sleep(every)
+			if d := first.Add(time.Duration(i) * every).Sub(now()); d > 0 {
+				sleep(d)
+			}
 			m.found, m.check = probe(), i+1
 		}
 	}()
@@ -614,6 +618,7 @@ func lcOffSettle(m *lcOffMore, probe func() string, wait func() (string, error),
 // ConfirmOff replaces the shutdown step's note once the checks that ran
 // beside the preparation were quiet too.
 func (r *lcRunner) ConfirmOff(note string) {
+	defer r.say(note + ".")
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.view == nil {

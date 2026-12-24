@@ -25,12 +25,26 @@ func (a *application) refreshLocalTarget(ctx context.Context) {
 	defer a.mu.Unlock()
 	t := replTargetRow{Thumbprint: client.thumbprint, Address: client.address}
 	if err == nil {
-		t.Live = replTargetLive{Checked: time.Now().UTC(), Reachable: true, Info: &info}
+		t.Live = replTargetLive{Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Reachable: true, Info: &info}
 	} else if old := a.repl.localTarget; old.Thumbprint == t.Thumbprint {
 		t.Live = old.Live
 		t.Live.Reachable = false
 	}
 	a.repl.localTarget = t
+	if t.Live.Reachable && t.Live.cutting() && !a.repl.localFollowed {
+		a.repl.localFollowed = true
+		go func() { // read by itself until the cutover ended (rule 439)
+			lcFollow(func() replTargetLive {
+				a.refreshLocalTarget(context.Background())
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				return a.repl.localTarget.Live
+			}, time.Sleep, time.Now)
+			a.mu.Lock()
+			a.repl.localFollowed = false
+			a.mu.Unlock()
+		}()
+	}
 }
 
 func (a *application) recoveryTarget(view replJobView) (replTargetRow, bool) {
