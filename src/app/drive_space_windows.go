@@ -292,7 +292,8 @@ func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 		seen   = map[int64]struct{}{} // file IDs, so a file with several names counts once
 		first  error
 	)
-	store := strings.ToLower(`\\?\` + mvSystemDrive() + `Windows\WinSxS\`)
+	system := strings.ToLower(`\\?\` + mvSystemDrive() + `Windows\`)
+	store := system + `winsxs\`
 	var workers sync.WaitGroup
 	// The workers mostly wait for the drive, which answers several at once.
 	count := 2 * runtime.NumCPU()
@@ -329,9 +330,21 @@ func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 				mu.Unlock()
 
 				entries, err := spList(folder.path, buffer)
+				// A folder's note of a size is brought up to date only for the
+				// name a file was opened by. Most of Windows' own files have
+				// several names and many were packed later, so they are asked.
+				stale := strings.HasPrefix(strings.ToLower(folder.path), system)
 				for i := range entries {
-					if entries[i].packed && !quit.Load() {
-						entries[i].bytes = spPacked(folder.path + entries[i].name)
+					e := &entries[i]
+					if quit.Load() {
+						break
+					}
+					if e.packed {
+						e.bytes = spPacked(folder.path + e.name)
+					} else if stale && !e.dir && e.bytes >= 32<<10 {
+						if n := spPacked(folder.path + e.name); n > 0 {
+							e.bytes = n
+						}
 					}
 				}
 

@@ -477,7 +477,7 @@ func TestMoveSpaceKnowsWhatCountingEveryNameGivesForReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.finish(0)
-	naive := int64(0)
+	naive, named := int64(0), int64(0)
 	cluster := spCluster(windir[:1])
 	if cluster < 512 {
 		t.Fatal("no cluster size", cluster)
@@ -490,6 +490,34 @@ func TestMoveSpaceKnowsWhatCountingEveryNameGivesForReal(t *testing.T) {
 		}
 		return nil
 	})
+	// How far the folders' own notes of the sizes are from the files.
+	buffer := make([]uint64, 64<<10/8)
+	more, less, shown := int64(0), int64(0), 0
+	_ = filepath.WalkDir(`\\?\`+windir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		entries, _ := spList(path+`\`, buffer)
+		for _, e := range entries {
+			if e.dir || e.packed {
+				continue
+			}
+			named += e.bytes
+			n := spPacked(path + `\` + e.name)
+			if off := e.bytes - n; off > cluster && n > 700 {
+				more += off
+				if shown++; shown <= 15 {
+					t.Logf("the folder says %d, the file %d of %d: %s", e.bytes, n, e.long, path+`\`+e.name)
+				}
+			} else if off < -cluster {
+				less -= off
+			} else if n == 0 && e.bytes > growMiB {
+				t.Logf("not told, the folder says %d: %s", e.bytes, path+`\`+e.name)
+			}
+		}
+		return nil
+	})
+	t.Logf("the folders say %s, too much %s, too little %s", spSize(named), spSize(more), spSize(less))
 	once := x.nodes[x.root].Bytes
 	t.Logf("once %s, further names %s, every name counted %s", spSize(once), spSize(x.again), spSize(naive))
 	if x.again < 100*growMiB {
