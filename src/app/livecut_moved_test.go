@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestAClosedCutoverStaysClosed(t *testing.T) {
 	if !before[0].Live.Info.LiveCut.Running {
 		t.Fatal("a row handed out before changed under its reader")
 	}
-	c.refreshOne(t.Context(), "tg1", true)
+	c.refreshOne(context.Background(), "tg1", true)
 	live := c.List()[0].Live
 	if live.Reachable || live.Info == nil || live.Info.LiveCutRunning || !live.Info.LiveCut.Done {
 		t.Fatalf("a failed reading brought the old state back: %+v", live)
