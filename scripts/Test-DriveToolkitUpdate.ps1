@@ -125,7 +125,9 @@ try {
         $null = Wait-For 'the old version to close' 60 { $started.HasExited }
         $id = Assert-Updated
     }
-    # Closing without a question, as nothing runs.
+    # A moved window keeps its place. It closes without a question, as nothing runs.
+    $null = [DT.Win]::MoveWindow((Get-Window), 20, 10, 960, 700, $true)
+    Start-Sleep 1
     $null = [DT.Win]::PostMessage((Get-Window), 0x10, [IntPtr]0, [IntPtr]0)
     $null = Wait-For 'the window to close' 30 { -not (Get-Process -Id $id -ErrorAction SilentlyContinue) }
     $settings = Get-Content -Raw "$data\Settings\window.json" | ConvertFrom-Json

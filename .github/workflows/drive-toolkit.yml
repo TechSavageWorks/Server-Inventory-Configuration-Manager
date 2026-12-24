@@ -8,7 +8,7 @@ on:
     paths: ['src/app/drive_*', 'src/app/Move-WindowsDrive.ps1', 'src/app/Expand-WindowsDrive.ps1', 'src/app/nativeui/**', 'src/app/update*', 'src/app/binary_validation.go', 'scripts/build_drive_toolkit.py', 'scripts/Test-DriveToolkit*.ps1', '.github/workflows/drive-toolkit.yml']
   push:
     branches: [main, release/next, 'claude/**']
-    paths: [release/DRIVE_TOOLKIT]
+    paths: [release/DRIVE_TOOLKIT, scripts/Test-DriveToolkitUpdate.ps1]
 permissions:
   contents: read
 concurrency:
