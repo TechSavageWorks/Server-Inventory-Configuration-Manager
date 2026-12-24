@@ -34590,14 +34590,19 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The check every 15 seconds is quiet (rule 379): the buttons stay usable
   // while it runs, and a step pressed meanwhile goes on when it has ended
   // with the same state.
+  // A roll back tells the target too, and this page hears of that a few
+  // seconds later. Until then nothing says that it was not told.
+  var lmTold={};
+  function lmTelling(){return (lmTold[lm.agent+'|'+lm.job]||0)>Date.now();}
   function lmCall(action,quiet){
     if(lm.busy&&lm.quiet&&!quiet){lm.next=action;lm.quiet=false;lmDraw();return;}
     if(lm.busy||!lm.agent||!lm.job){return;}
     var who=lm,review=lm.st&&lm.st.review;
     var body={agent:lm.agent,job:lm.job,computer:lm.computer,action:action,reviewed:review||'',writes:byId('lmWrites').value,isolated:byId('lmIsolated').checked,oldConfirmed:byId('lmOld').checked};
     if(action==='power'){body.power={bmc:byId('lmBmc').value.trim(),bmcUser:byId('lmBmcUser').value.trim(),bmcPassword:byId('lmBmcPass').value,bmcThumbprint:(byId('lmCert').checked&&lm.cert)?lm.cert.thumbprint:''};if(lm.noNetwork){body.power.noNetwork=true;}byId('lmBmcPass').value='';}
-    clearTimeout(lm.timer);lm.busy=true;lm.quiet=!!quiet;if(!quiet){lm.err='';lm.stepErr='';lmDraw();}
+    clearTimeout(lm.timer);lm.busy=true;lm.quiet=!!quiet;if(action==='rollback'){lmTold[lm.agent+'|'+lm.job]=Date.now()+150000;}if(!quiet){lm.err='';lm.stepErr='';lmDraw();}
     request('POST','/api/repl/livetarget-rollback',body,function(err,data){
+      if(action==='rollback'){lmTold[body.agent+'|'+body.job]=err||data&&data.state&&data.state.untold?0:Date.now()+30000;}
       if(who!==lm||!byId('lmDialog').open){return;}
       var next=lm.next;lm.next='';
       // Rule 371: adapters that would not reconnect change nothing on the server, so the checks stand.
@@ -34632,7 +34637,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         lm.offline=!!(err&&data&&data.noNetwork);lm.noNetwork=false;
         if(lm.cert){byId('lmCertBox').classList.remove('hidden');byId('lmCertText').textContent='Verify the controller certificate ('+lm.cert.thumbprint+'), check the server again and re-enter the password.';}
       }
-      if(action!=='state'&&!err){lm.sent=action;if(action==='leave'){lm.left=true;}rpRefresh();}
+      if(action!=='state'&&!err){lm.sent=action==='rollback'&&now&&now.untold?'':action;if(action==='leave'){lm.left=true;}rpRefresh();}
       lmDraw();
       if(next&&(next==='state'||lm.st&&lm.st.review===review)){lmCall(next);return;}
       if(next){lm.noNetwork=false;lmChanged();}
@@ -34652,7 +34657,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(cv&&cv.job!==lm.job){cv=null;}
     return {cv:cv,runs:!!(cv&&cv.running),done:!!(cv&&cv.done),silent:!!(t&&!t.isLocal&&t.live&&!t.live.reachable)};
   }
-  function lmLiveSig(){var x=lmLive();return JSON.stringify([x.runs,x.done,x.silent,x.cv&&rpTime(x.cv.stopAsked),x.cv?lcStopSay(lm.agent,x.cv):null]);}
+  function lmLiveSig(){var x=lmLive();return JSON.stringify([lmTelling(),rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job)),x.runs,x.done,x.silent,x.cv&&rpTime(x.cv.stopAsked),x.cv?lcStopSay(lm.agent,x.cv):null]);}
   function lmSync(){if(lm.agent&&byId('lmDialog').open&&lm.liveSig!==lmLiveSig()){lmDraw();}}
   function lmDraw(){
     lm.liveSig=lmLiveSig();
@@ -34673,7 +34678,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
     rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(live.runs?'Wait until the cutover has stopped':!canPower?'Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.':st.powerWay==='wake'&&!bmc?'Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.':'Verify isolation, then choose Turn on original server'):missing,old?'ok':'check');
-    rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':untold?'Done, but the target was not told':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
+    rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':untold?(lmTelling()?'Done. Telling the target…':'Done, but the target was not told'):paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
     byId('lmIsolationBox').classList.toggle('hidden',!st||moved||settled);byId('lmWritesBox').classList.toggle('hidden',never);byId('lmWriteHelp').classList.toggle('hidden',never);byId('lmAsk').classList.toggle('hidden',never&&settled);byId('lmNever').classList.toggle('hidden',!never);byId('lmIsolated').disabled=busy||moved;

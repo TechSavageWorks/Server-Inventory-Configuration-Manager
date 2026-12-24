@@ -749,6 +749,8 @@ type lmState struct {
 	// (rule 442).
 	NeverStarted bool `json:"neverStarted,omitempty"`
 	Settled      bool `json:"settled,omitempty"`
+	// Untold: this roll back could not tell the target.
+	Untold bool `json:"untold,omitempty"`
 	// CutRuns: the cutover still runs on the target and would restart it.
 	CutRuns bool `json:"cutRuns,omitempty"`
 }

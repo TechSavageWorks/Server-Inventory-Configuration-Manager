@@ -13151,8 +13151,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
    summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:1,cutOver:0,alerts:0}});
   f.volsync.plan=plan;f.volsync.cutover=info.liveCut;
-  const calls=[],state={answering:true,version:'3.6.51',computer:'OAK',moved:false,jobState:'paused',cutoverAt:cutAt,review:'untold'};
-  await p.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){info.liveCut.rolledBack=iso(1000);Object.assign(job.status,{state:'idle',message:''});plan.pairs[1].finalOk=plan.pairs[1].lastFinal=false;}await r.fulfill({json:{ok:true,state}});});
+  let fails=true;const calls=[],state={answering:true,version:'3.6.51',computer:'OAK',moved:false,jobState:'paused',cutoverAt:cutAt,review:'untold'};
+  await p.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){if(fails){await r.fulfill({json:{ok:true,state:Object.assign({untold:true},state)}});return;}setTimeout(()=>{info.liveCut.rolledBack=iso(1000);},6000);Object.assign(job.status,{state:'idle',message:''});plan.pairs[1].finalOk=plan.pairs[1].lastFinal=false;}await r.fulfill({json:{ok:true,state}});});
   await goTool(f,'replicate');const b=p.locator('#rpRows [data-rp-lm="ag1|jobA"]');await b.waitFor({timeout:15000});
   assert.match(await b.textContent(),/Finish the rollback/);assert.equal(await p.locator('#rpRows [data-rp-untold]').textContent(),'Rollback not finished');
   assert.equal(await p.locator('#rpRows [data-rp-goto-cutover]').count(),0,'no Cut over that cannot work');
@@ -13170,8 +13170,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.locator('#lmWrites').selectOption('none');await p.locator('#lmIsolated').check();await p.screenshot({path:out+'/rollback-not-finished.png'});
   assert.match(await p.locator('#lmSteps').textContent(),/the target was not told/);assert.equal(await p.locator('#lmRollback').textContent(),'Finish the rollback');
   await p.locator('#lmRollback').click();assert.match(await p.locator('#cfmDialog').textContent(),/Nothing changes on the original server/);await p.locator('#cfmDialogGo').click();
-  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-untold]'),null,{timeout:20000});
-  assert.equal(calls.filter(c=>c.action==='rollback').length,1);
+  // Told or not is said once it is known: a target that did not answer, then one that did while this page still holds its last word.
+  await p.waitForFunction(()=>!document.querySelector('#lmRollback').disabled,null,{timeout:10000});assert.match(await p.locator('#lmSteps').textContent(),/the target was not told/);
+  fails=false;await p.locator('#lmRollback').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>/Telling the target/.test(document.querySelector('#lmSteps').textContent),null,{timeout:10000});assert(!/not told/.test(await p.locator('#lmSteps').textContent()));
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-untold]')&&!/Telling|not told/.test(document.querySelector('#lmSteps').textContent),null,{timeout:20000});
+  assert.equal(calls.filter(c=>c.action==='rollback').length,2);
   // While the replacement still runs as the moved server, step 1 is the way and nothing warns.
   Object.assign(state,{moved:true,jobState:'cut-over',review:'moved'});await p.locator('#lmCheck').click();await p.waitForFunction(()=>document.querySelector('#lmStartWarn').classList.contains('hidden'),null,{timeout:10000});
   await p.locator('#lmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);

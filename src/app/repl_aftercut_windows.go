@@ -628,7 +628,7 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		if extra != "" {
 			st.Note += " " + extra
 		}
-		if untold {
+		if st.Untold = untold; untold {
 			a.lmTellLater(console, record.ID, input.Agent, input.Job, st.CutoverAt)
 		}
 	default:
