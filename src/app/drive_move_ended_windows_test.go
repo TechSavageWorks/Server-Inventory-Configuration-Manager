@@ -38,7 +38,7 @@ func TestMoveFilesEndedChild(t *testing.T) {
 		if do == "move" {
 			p, err = flPlanMove(l, flGuard{Drive: "C"}, dest, flThere{Together: w.Together(root, dest)}, nil, time.Now())
 		} else {
-			p, err = flPlanRename(l, flGuard{Drive: "C"}, flRule{Number: true, Name: "Photo", Deep: true})
+			p, err = flPlanRename(l, flGuard{Drive: "C"}, flRule{Changes: []flChange{{Do: flcName, Text: "Photo"}, {Do: flcNumber, Where: flBehind, Start: 1}}, Deep: true}, nil, time.Now())
 		}
 		if err != nil {
 			t.Fatal(err)

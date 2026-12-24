@@ -72,7 +72,7 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 
 - **Move to another place:** a folder, or only the files you name, also to another drive. There each file is copied, read back and compared before the original is removed.
 - **Sort into folders:** the loose files of a folder, by kind, ending, year, month or size.
-- **Rename many files:** replace words, add words, or number them. The ending of a name stays.
+- **Rename files and folders:** pick files, folders or both, then add changes one after the other: replace, add or remove words, upper and lower case, tidy up, numbers, dates (also when a photo was taken), the folder's name, or the ending. The list shows every new name while you type, and each has a tick. Sets of changes can be saved.
 - **Find duplicates:** files with the same content. The extra ones go into the folder **Duplicates set aside**. Nothing is deleted.
 - **Find empty folders** and remove them.
 - **A list first, an undo after.** You see every change before it happens, and what is left alone and why.

@@ -76,6 +76,16 @@ func (flWindows) Guard() flGuard {
 	if f := os.Getenv("PUBLIC"); filepath.IsAbs(f) {
 		g.Profile = filepath.Dir(f)
 	}
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Desktop, windows.FOLDERID_Documents, windows.FOLDERID_Downloads, windows.FOLDERID_Music, windows.FOLDERID_Pictures, windows.FOLDERID_Videos, windows.FOLDERID_Screenshots, windows.FOLDERID_CameraRoll} {
+		if f, err := windows.KnownFolderPath(id, windows.KF_FLAG_DONT_VERIFY); err == nil && filepath.IsAbs(f) {
+			g.Shell = append(g.Shell, f)
+		}
+	}
+	for _, name := range []string{"OneDrive", "OneDriveConsumer", "OneDriveCommercial"} {
+		if f := os.Getenv(name); filepath.IsAbs(f) {
+			g.Shell = append(g.Shell, f)
+		}
+	}
 	return g
 }
 
@@ -154,6 +164,9 @@ func flList(path string, buffer []uint64) ([]flItem, error) {
 				Hidden: attributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM) != 0,
 				Bytes:  int64(binary.LittleEndian.Uint64(b[40:])), ID: int64(binary.LittleEndian.Uint64(b[96:])),
 				When: time.Unix(int64(ntTime(binary.LittleEndian.Uint64(b[24:]))), 0)}
+			if born := ntTime(binary.LittleEndian.Uint64(b[8:])); born > 0 {
+				i.Born = time.Unix(int64(born), 0)
+			}
 			switch {
 			case attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && tag&spNameSurrogate != 0:
 				i.Why = "It is a link to another place"
@@ -338,6 +351,23 @@ func (r *flReader) next() ([]byte, error) {
 			return r.buf[:at], nil
 		}
 	}
+}
+
+func (flWindows) Head(path string, most int) ([]byte, error) {
+	h, _, err := flOpen(path, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(h)
+	out := make([]byte, most)
+	for at := 0; at < most; {
+		var n uint32
+		if err := windows.ReadFile(h, out[at:], &n, nil); err != nil || n == 0 {
+			return out[:at], nil
+		}
+		at += int(n)
+	}
+	return out, nil
 }
 
 func (flWindows) Hash(ctx context.Context, path string, most int64, count func(int64)) (string, error) {

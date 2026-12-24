@@ -19,13 +19,13 @@ import (
 const (
 	flMove   = iota // a folder to another place, also on another drive
 	flSort          // the loose files of a folder into folders
-	flRename        // many files at once
+	flRename        // many files and folders at once
 	flTwins         // files with the same content
 	flEmpty         // folders with nothing in them
 	flToolCount
 )
 
-var flToolNames = [flToolCount]string{"Move to another place", "Sort into folders", "Rename many files", "Find duplicates", "Find empty folders"}
+var flToolNames = [flToolCount]string{"Move to another place", "Sort into folders", "Rename files and folders", "Find duplicates", "Find empty folders"}
 
 const (
 	flMostFiles = 500000 // more than this is not looked at in one go
@@ -36,7 +36,9 @@ const (
 type flItem struct {
 	Path  string
 	Bytes int64
-	When  time.Time
+	When  time.Time // last changed
+	Born  time.Time
+	Taken time.Time // a photo, when it was asked for
 	Dir   bool
 	ID    int64  // the same for two names of one file, 0 when not known
 	Why   string // why it is left alone, "" when it may be changed
@@ -71,6 +73,7 @@ type flPlan struct {
 	Dest  string
 	Steps []flStep
 	Skips []flSkip
+	Shown []flStep // new names in the order of the list; To is empty when not ticked
 	Bytes int64
 	// Folders are made even when nothing goes into them, and Old ones are
 	// removed when nothing is left in them, deepest first.
@@ -113,6 +116,7 @@ type flGuard struct {
 	Folders []string // Windows, Program Files, ProgramData
 	Drive   string   // the letter Windows runs from
 	Profile string   // the folder of all users, C:\Users
+	Shell   []string // Documents, Pictures and the like, wherever they were put
 }
 
 // flAside is the folder duplicates are put into, in the folder looked at. The
@@ -155,6 +159,11 @@ func (g flGuard) fixed(place string) string {
 			return "This is a user's own folder. Choose a folder in it"
 		} else if name := strings.ToLower(rest[strings.IndexByte(rest, '\\')+1:]); flShell[name] {
 			return "Windows keeps this folder here. To move what is in it, choose Only some files"
+		}
+	}
+	for _, f := range g.Shell {
+		if flInside(f, place) {
+			return "Windows looks for " + flBase(f) + " here. Choose a folder in it"
 		}
 	}
 	for _, f := range append([]string{g.Profile}, g.Folders...) {
@@ -362,50 +371,15 @@ func flTaken(items []flItem) map[string]int {
 	return taken
 }
 
-// flRule is how files are renamed. The ending always stays.
-type flRule struct {
-	Find, With    string
-	Before, After string
-	Number        bool // 001, 002, … instead of the old name
-	Name          string
-	Deep          bool // also the files in folders in it
-}
-
-func (r flRule) name(old string, n, digits int) string {
-	end := path.Ext(old)
-	stem := strings.TrimSuffix(old, end)
-	if stem == "" {
-		stem, end = old, ""
-	}
-	if r.Number {
-		stem = strings.TrimSpace(r.Name + fmt.Sprintf(" %0*d", digits, n))
-	} else if r.Find != "" {
-		stem = flReplace(stem, r.Find, r.With)
-	}
-	return r.Before + stem + r.After + end
-}
-
-// flReplace replaces without regard to upper and lower case.
-func flReplace(s, find, with string) string {
-	runes, look := []rune(s), []rune(strings.ToLower(find))
-	var out strings.Builder
-	for i := 0; i < len(runes); {
-		if i+len(look) <= len(runes) && strings.EqualFold(string(runes[i:i+len(look)]), string(look)) {
-			out.WriteString(with)
-			i += len(look)
-			continue
-		}
-		out.WriteRune(runes[i])
-		i++
-	}
-	return out.String()
-}
-
 // flBadName says why Windows does not take a file name, or "".
-func flBadName(name string) string {
+func flBadName(name string, dir bool) string {
+	bare := name
+	if !dir {
+		bare = strings.TrimSuffix(name, path.Ext(name))
+	}
 	stem := strings.ToLower(strings.TrimSpace(strings.SplitN(name, ".", 2)[0]))
 	switch {
-	case strings.TrimSpace(strings.TrimSuffix(name, path.Ext(name))) == "":
+	case strings.TrimSpace(bare) == "":
 		return "The new name is empty"
 	case strings.ContainsAny(name, `<>:"/\|?*`) || strings.IndexFunc(name, func(r rune) bool { return r < 32 }) >= 0:
 		return `A name cannot hold < > : " / \ | ? *`
@@ -417,77 +391,6 @@ func flBadName(name string) string {
 		return "Windows keeps this name for itself"
 	}
 	return ""
-}
-
-// flPlanRename gives files new names in an order in which no name is taken
-// at any moment.
-func flPlanRename(l flLook, g flGuard, r flRule) (flPlan, error) {
-	p := flPlan{Do: flRename, Root: l.Root, Dest: l.Root}
-	if why := g.loose(l.Root); why != "" {
-		return p, fmt.Errorf("%s", why)
-	}
-	if flProgram(l.Items) {
-		return p, fmt.Errorf(flHoldsProgram)
-	}
-	files := []flItem{}
-	for _, i := range l.Items {
-		if i.Dir || i.Hidden || i.folder() != "" && !r.Deep {
-			continue
-		}
-		if i.Why != "" {
-			p.Skips = append(p.Skips, flSkip{i.Path, i.Why})
-			continue
-		}
-		files = append(files, i)
-	}
-	sort.SliceStable(files, func(a, b int) bool { return flNatural(files[a].Path, files[b].Path) })
-	digits := maxInt(3, len(fmt.Sprint(len(files))))
-	taken := flTaken(l.Items)
-	type change struct {
-		item flItem
-		to   string
-	}
-	open, wanted := []change{}, map[string]int{}
-	for n, i := range files {
-		to := r.name(i.name(), n+1, digits)
-		if to == i.name() {
-			continue
-		}
-		if why := flBadName(to); why != "" {
-			p.Skips = append(p.Skips, flSkip{i.Path, why})
-			continue
-		}
-		if f := i.folder(); f != "" {
-			to = f + `\` + to
-		}
-		open = append(open, change{i, to})
-		wanted[strings.ToLower(to)]++
-	}
-	// A file whose new name another one still has waits for that one.
-	for more := true; more && len(open) > 0; {
-		more = false
-		rest := open[:0:0]
-		for _, c := range open {
-			from, to := strings.ToLower(c.item.Path), strings.ToLower(c.to)
-			if wanted[to] > 1 || taken[to] != 0 && from != to {
-				rest = append(rest, c)
-				continue
-			}
-			delete(taken, from)
-			taken[to] = flIsFile
-			p.add(flStep{From: flJoin(l.Root, c.item.Path), To: flJoin(l.Root, c.to), Bytes: 0})
-			more = true
-		}
-		open = rest
-	}
-	for _, c := range open {
-		why := "There is already a file with this name"
-		if wanted[strings.ToLower(c.to)] > 1 {
-			why = "Several files would get this name"
-		}
-		p.Skips = append(p.Skips, flSkip{c.item.Path, why + ": " + (flItem{Path: c.to}).name()})
-	}
-	return p, nil
 }
 
 // flNatural sorts "2" before "10".

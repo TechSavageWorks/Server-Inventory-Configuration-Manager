@@ -23,7 +23,10 @@ type flScreen struct {
 	filter  spFilter
 	by      int
 	rule    flRule
-	numbers bool
+	lastID  int               // of the changes in it
+	changes *ui.Scroll        // the list of them
+	names   *ui.List          // the names now and then
+	shown   map[string]flStep // what stands in it, by path
 	keep    int
 	least   int
 	asked   flAsk // what the listing at hand is for
@@ -52,7 +55,7 @@ type flScreen struct {
 var flToolAbout = [flToolCount]string{
 	"A folder, or only some files in it, also to another drive",
 	"Loose files by kind, date, ending or size",
-	"Replace words, add words, or number them",
+	"Many at once: words, numbers, dates, letters",
 	"Set aside files that are there more than once",
 	"Remove folders with nothing in them",
 }
@@ -93,6 +96,7 @@ func (s *mvScreen) openFiles() {
 	h := &s.files
 	if h.fields == nil {
 		h.fields, h.off = map[string]*ui.TextField{}, map[string]bool{}
+		h.rule.Changes = []flChange{s.newChange(flcReplace)}
 	}
 	h.last, h.lastDo, h.lastN = s.eng.FilesLast()
 }
@@ -114,13 +118,24 @@ func (s *mvScreen) pickRoot(root string) {
 }
 
 func (h *flScreen) wants() flAsk {
-	return flAsk{Root: h.root, Do: h.do, Least: flLeast[h.least].Bytes, Whole: h.do == flMove && !h.some}
+	ask := flAsk{Root: h.root, Do: h.do, Least: flLeast[h.least].Bytes, Whole: h.do == flMove && !h.some}
+	if h.do == flRename {
+		ask.Taken = h.rule.wants()
+	}
+	return ask
+}
+
+// covers says whether a listing made for one ask also does for another.
+func (a flAsk) covers(b flAsk) bool {
+	enough := a.Taken >= b.Taken
+	a.Taken = b.Taken
+	return enough && a == b
 }
 
 // lookFiles lists the folder when what is known does not fit anymore.
 func (s *mvScreen) lookFiles() {
 	h := &s.files
-	h.look, h.groups, h.missed, h.plan, h.planErr, h.off, h.why = nil, nil, nil, flPlan{}, "", map[string]bool{}, false
+	h.look, h.groups, h.missed, h.plan, h.planErr, h.off, h.why, h.names = nil, nil, nil, flPlan{}, "", map[string]bool{}, false, nil
 	s.say = ""
 	if h.st.Running && h.st.Looking {
 		s.eng.FilesStop()
@@ -180,7 +195,7 @@ func (s *mvScreen) filesProgress(st flStatus) (rest bool) {
 	h.watched = !rest
 	if rest {
 		if st.Looking {
-			if h.look, h.groups, h.missed = st.Look, st.Groups, st.Failed; st.Done && h.asked == h.wants() {
+			if h.look, h.groups, h.missed = st.Look, st.Groups, st.Failed; st.Done && h.asked.covers(h.wants()) {
 				s.planFiles()
 			}
 		} else {
@@ -212,6 +227,8 @@ func (s *mvScreen) filesNumbers() {
 	switch {
 	case h.st.Looking && h.st.OfBytes > 0:
 		h.note.Text = fmt.Sprintf("Comparing files: %s of %s read", spSize(h.st.Bytes), spSize(h.st.OfBytes))
+	case h.st.Looking && h.st.Of > 0:
+		h.note.Text = fmt.Sprintf("Reading when the photos were taken: %s of %s", hpNumber(int64(h.st.Steps)), hpNumber(int64(h.st.Of)))
 	case h.st.Looking:
 		h.note.Text = spCount(int64(h.st.Seen), "file") + " found so far"
 	default:
@@ -225,7 +242,10 @@ func (s *mvScreen) filesNumbers() {
 // planFiles works the plan out again from the listing and the choices.
 func (s *mvScreen) planFiles() {
 	h := &s.files
-	h.plan, h.planErr, h.off, h.why = flPlan{}, "", map[string]bool{}, false
+	h.plan, h.planErr = flPlan{}, ""
+	if h.do != flRename {
+		h.off, h.why = map[string]bool{}, false
+	}
 	if h.look == nil {
 		return
 	}
@@ -245,7 +265,7 @@ func (s *mvScreen) planFiles() {
 	case flSort:
 		h.plan, err = flPlanSort(*h.look, g, h.by)
 	case flRename:
-		h.plan, err = flPlanRename(*h.look, g, h.rule)
+		h.plan, err = flPlanRename(*h.look, g, h.rule, h.off, now)
 	case flEmpty:
 		h.plan, err = flPlanEmpty(*h.look, g)
 	case flTwins:
@@ -365,24 +385,13 @@ func (s *mvScreen) filesOptions() []ui.Widget {
 			s.flOption("What", flSeg([]string{"The whole folder", "Only some files"}, map[bool]int{true: 1}[h.some], func(i int) { h.some = i == 1; s.lookFiles() })),
 		}
 		if h.some {
-			out = append(out, s.flFilter())
+			out = append(out, s.flFilter(&h.filter))
 		}
 		return out
 	case flSort:
 		return []ui.Widget{s.flOption("By", flSeg(flByNames[:], h.by, func(i int) { h.by = i; s.replan() }))}
 	case flRename:
-		out := []ui.Widget{s.flOption("How", flSeg([]string{"Change the names", "Number them"}, map[bool]int{true: 1}[h.rule.Number], func(i int) { h.rule.Number = i == 1; s.replan() }))}
-		arrow := func(t string) ui.Widget { return mvText(t, 12.5, ui.WeightNormal, ui.ToneMuted) }
-		if h.rule.Number {
-			out = append(out, s.flOption("New name", s.flText("name", "Holiday", h.rule.Name, 220, func(v string) { h.rule.Name = strings.TrimSpace(v); s.replan() }), arrow("then 001, 002, 003 and so on, in the order of the names now")))
-		} else {
-			out = append(out, s.flOption("Replace", s.flText("find", "These words", h.rule.Find, 180, func(v string) { h.rule.Find = v; s.replan() }), arrow("with"),
-				s.flText("with", "Nothing", h.rule.With, 180, func(v string) { h.rule.With = v; s.replan() })))
-		}
-		out = append(out, s.flOption("Add", s.flText("before", "In front", h.rule.Before, 180, func(v string) { h.rule.Before = v; s.replan() }), arrow("and"),
-			s.flText("after", "Behind", h.rule.After, 180, func(v string) { h.rule.After = v; s.replan() }),
-			ui.NewCheckbox("Also in the folders in it", h.rule.Deep, func(on bool) { h.rule.Deep = on; s.replan() })))
-		return out
+		return s.nameOptions()
 	case flTwins:
 		var names []string
 		for _, l := range flLeast {
@@ -396,9 +405,8 @@ func (s *mvScreen) filesOptions() []ui.Widget {
 	return nil
 }
 
-// flFilter names the files that move, and keeps filters for later.
-func (s *mvScreen) flFilter() ui.Widget {
-	h := &s.files
+// flFilter names the files that a tool is about, and keeps filters for later.
+func (s *mvScreen) flFilter(f *spFilter) ui.Widget {
 	kinds, ages := []ui.Option{{Value: "0", Text: "All kinds"}}, []ui.Option{{Value: "0", Text: "Any age"}}
 	for i, k := range spKindNames {
 		kinds = append(kinds, ui.Option{Value: strconv.Itoa(i + 1), Text: k})
@@ -406,15 +414,15 @@ func (s *mvScreen) flFilter() ui.Widget {
 	for i, a := range spAges {
 		ages = append(ages, ui.Option{Value: strconv.Itoa(i + 1), Text: a.Name})
 	}
-	kind := ui.NewSelect(kinds, strconv.Itoa(h.filter.Kind), func(v string) { h.filter.Kind, _ = strconv.Atoi(v); s.replan() })
-	age := ui.NewSelect(ages, strconv.Itoa(h.filter.Age), func(v string) { h.filter.Age, _ = strconv.Atoi(v); s.replan() })
+	kind := ui.NewSelect(kinds, strconv.Itoa(f.Kind), func(v string) { f.Kind, _ = strconv.Atoi(v); s.replan() })
+	age := ui.NewSelect(ages, strconv.Itoa(f.Age), func(v string) { f.Age, _ = strconv.Atoi(v); s.replan() })
 	kind.FixedW, kind.PageLook = 150, true
 	age.FixedW, age.PageLook = 170, true
-	text := s.flText("filter", "Name, or *.jpg", h.filter.Text, 180, func(v string) { h.filter.Text = v; s.replan() })
+	text := s.flText(fmt.Sprintf("filter %d", s.files.do), "Name, or *.jpg", f.Text, 180, func(v string) { f.Text = v; s.replan() })
 	row := []ui.Widget{text, kind, age}
 	var kept []flSaved
 	s.shell.Prefs.get(flPrefFilters, &kept)
-	now := flSaved{strings.TrimSpace(h.filter.Text), h.filter.Kind, h.filter.Age}
+	now := flSaved{strings.TrimSpace(f.Text), f.Kind, f.Age}
 	at := -1
 	saved := []ui.Option{{Value: "", Text: "Saved filters"}}
 	for i, k := range kept {
@@ -426,7 +434,7 @@ func (s *mvScreen) flFilter() ui.Widget {
 	if len(kept) > 0 {
 		pick := ui.NewSelect(saved, "", func(v string) {
 			if i, err := strconv.Atoi(v); err == nil && i < len(kept) {
-				h.filter = spFilter{Text: kept[i].Text, Kind: kept[i].Kind, Age: kept[i].Age}
+				*f = spFilter{Text: kept[i].Text, Kind: kept[i].Kind, Age: kept[i].Age}
 				text.SetValue(kept[i].Text)
 				s.replan()
 			}
@@ -439,7 +447,7 @@ func (s *mvScreen) flFilter() ui.Widget {
 	} else if at >= 0 {
 		row = append(row, ui.NewLinkButton("Remove filter", func() { s.keepPref(flPrefFilters, append(kept[:at:at], kept[at+1:]...)) }))
 	}
-	return s.flOption("Files", row...)
+	return s.flOption(map[bool]string{true: "Which", false: "Files"}[f != &s.files.filter], row...)
 }
 
 func (s *mvScreen) filesPage() (page, foot []ui.Widget) {
@@ -475,7 +483,7 @@ func (s *mvScreen) filesPage() (page, foot []ui.Widget) {
 		h.bar, h.note = &mvBar{}, mvText("", 13, ui.WeightNormal, ui.ToneMuted)
 		s.filesNumbers()
 		card := mvCard(mvText("Looking at the files. Nothing is changed.", 13, ui.WeightSemibold, ui.ToneText))
-		if h.st.OfBytes > 0 {
+		if h.st.OfBytes > 0 || h.st.Of > 0 {
 			card.Children = append(card.Children, h.bar)
 		}
 		card.Children = append(card.Children, h.note)
@@ -484,13 +492,16 @@ func (s *mvScreen) filesPage() (page, foot []ui.Widget) {
 	switch {
 	case h.st.Looking && h.st.Error != "":
 		return append(page, ui.Notice("safetyWarn", h.st.Error, ui.ToneBad)), nil
-	case h.planErr != "":
+	case h.planErr != "" && !(h.do == flRename && h.look != nil):
 		return append(page, ui.Notice("safetyWarn", h.planErr+".", ui.ToneWarn)), nil
 	case h.look == nil:
 		again := ui.SecondaryButton("Look again", "refresh", func() { h.st = flStatus{}; s.lookFiles() })
 		return append(page, ui.HBox(8, again)), nil
 	case h.do == flMove && h.dest == "":
 		return append(page, mvText("Choose the new place to see what would be moved.", 13, ui.WeightNormal, ui.ToneMuted)), nil
+	}
+	if h.do == flRename {
+		return append(page, s.namesPage()), s.filesFoot()
 	}
 	return append(page, s.filesPlan()...), s.filesFoot()
 }
@@ -539,7 +550,7 @@ func flDone(st flStatus, head flLine) string {
 	case flSort:
 		return "Finished. " + n + " sorted into folders."
 	case flRename:
-		return "Finished. " + n + " renamed."
+		return "Finished. " + spCount(int64(st.Of), "name") + " changed."
 	case flTwins:
 		return fmt.Sprintf(`Finished. %s set aside in the folder "%s" in %s. Delete that folder when you do not miss anything, that frees the room.`, n, flAside, head.Root)
 	}
@@ -563,6 +574,9 @@ func flWhat(l flLine, steps int) string {
 func (s *mvScreen) filesPlan() []ui.Widget {
 	h := &s.files
 	var out []ui.Widget
+	if h.planErr != "" {
+		return []ui.Widget{ui.Notice("safetyWarn", h.planErr+".", ui.ToneWarn)}
+	}
 	if h.do == flTwins {
 		out = append(out, ui.Notice("about", `Nothing is deleted. The others go into the folder "`+flAside+`" in this folder, with their old folders, and each is compared once more, byte by byte, before it goes there.`, ui.ToneMuted))
 	} else if h.do == flMove && !h.there.Together {
@@ -577,10 +591,13 @@ func (s *mvScreen) filesPlan() []ui.Widget {
 	} else {
 		h.why = false
 	}
-	if len(h.plan.Steps) == 0 && !h.why {
-		text := map[int]string{flMove: "No file fits.", flSort: "There are no loose files to sort in this folder.", flRename: "No name changes. Fill in what to change above.",
+	if len(h.plan.Steps) == 0 && len(h.plan.Shown) == 0 && !h.why {
+		text := map[int]string{flMove: "No file fits.", flSort: "There are no loose files to sort in this folder.", flRename: "No name changes yet. Fill in a change at the left.",
 			flTwins: "No file is there more than once.", flEmpty: "There are no empty folders."}[h.do]
 		return append(out, ui.Notice("check", text, ui.ToneMuted))
+	}
+	if h.do == flRename && !h.why {
+		return append(out, s.namesList())
 	}
 	return append(out, s.filesList())
 }
@@ -617,23 +634,18 @@ func (s *mvScreen) filesList() ui.Widget {
 		cols = append(cols, size, &ui.ListColumn{Key: "same", Title: "The same as this one, which stays", Width: 420, Text: func(k string) string { return flShort(p.Steps[at(k)].Same, p.Root) }})
 	case h.do == flEmpty:
 		first.Title = "Empty folder"
-	case h.do == flRename:
-		cols = append(cols, &ui.ListColumn{Key: "to", Title: "New name", Width: 420, Text: func(k string) string { return flBase(p.Steps[at(k)].To) }})
 	default:
 		cols = append(cols, size, &ui.ListColumn{Key: "to", Title: "New place", Width: 420, Text: func(k string) string { return flShort(p.Steps[at(k)].To, p.Dest) }})
 	}
 	l := ui.NewList(cols, func() []string { return keys })
 	l.RowH, l.Squeeze = 28, 0.5
-	if !h.why && h.do != flMove && h.do != flRename {
-		// Leaving out one step of a chain of new names could block another.
+	if !h.why && h.do != flMove {
 		l.Checks, l.Checked = true, map[string]bool{}
 		for _, k := range keys {
 			l.Checked[k] = !h.off[p.Steps[at(k)].From]
 		}
 		l.OnChecked = func() {
-			for _, k := range keys {
-				h.off[p.Steps[at(k)].From] = !l.Checked[k]
-			}
+			h.tick(l, keys, func(k string) string { return p.Steps[at(k)].From }, p.Steps)
 			s.filesTotal()
 			s.Relay()
 		}
@@ -648,25 +660,52 @@ func (s *mvScreen) filesList() ui.Widget {
 		} else {
 			place = p.Steps[i].From
 		}
-		ui.OpenRowMenu(s.Ctx(), at2, []ui.MenuItem{
-			{Text: "Show in Explorer", Icon: "external", Action: func() {
-				if err := s.eng.Show(place); err != nil {
-					s.tell(err.Error(), ui.ToneBad)
-					s.render()
-				}
-			}},
-			{Text: "Copy path", Icon: "copy", Action: func() { ui.CopyNotice(s.Ctx(), place, "Path") }}}, nil)
+		s.fileMenu(place, at2)
 	}
 	h.list = l
 	l.Base().Grow, l.Base().Shrink = 1, true
 	l.Base().FixedH = 190
-	if n > flMostRows {
-		more := mvText(fmt.Sprintf("The first %s of %s are shown. The others are handled the same way.", hpNumber(flMostRows), hpNumber(int64(n))), 12.5, ui.WeightNormal, ui.ToneMuted)
-		box := ui.VBox(8, l, more)
-		box.Grow = 1
-		return box
+	return s.flMore(l, n)
+}
+
+func (s *mvScreen) fileMenu(place string, at ui.Point) {
+	ui.OpenRowMenu(s.Ctx(), at, []ui.MenuItem{
+		{Text: "Show in Explorer", Icon: "external", Action: func() {
+			if err := s.eng.Show(place); err != nil {
+				s.tell(err.Error(), ui.ToneBad)
+				s.render()
+			}
+		}},
+		{Text: "Copy path", Icon: "copy", Action: func() { ui.CopyNotice(s.Ctx(), place, "Path") }}}, nil)
+}
+
+// flMore says so when a list does not show everything.
+func (s *mvScreen) flMore(l *ui.List, n int) ui.Widget {
+	if n <= flMostRows {
+		return l
 	}
-	return l
+	more := mvText(fmt.Sprintf("The first %s of %s are shown. The others are handled the same way.", hpNumber(flMostRows), hpNumber(int64(n))), 12.5, ui.WeightNormal, ui.ToneMuted)
+	box := ui.VBox(8, l, more)
+	box.Grow = 1
+	return box
+}
+
+// tick notes what is not ticked. Ticking or clearing all of a list that does
+// not show everything counts for the rest too.
+func (h *flScreen) tick(l *ui.List, keys []string, from func(string) string, all []flStep) {
+	on := 0
+	for _, k := range keys {
+		if h.off[from(k)] = !l.Checked[k]; l.Checked[k] {
+			on++
+		}
+	}
+	if on == len(keys) {
+		h.off = map[string]bool{}
+	} else if on == 0 {
+		for _, s := range all {
+			h.off[s.From] = true
+		}
+	}
 }
 
 func (s *mvScreen) filesFoot() []ui.Widget {
@@ -688,6 +727,9 @@ func (s *mvScreen) filesTotal() {
 	}
 	p := h.plan.without(h.off)
 	noun := "file"
+	if h.do == flRename {
+		noun = "new name"
+	}
 	if h.do == flEmpty || h.do == flMove && len(p.Steps) == 1 && p.Steps[0].Dir {
 		noun = "folder"
 	}
