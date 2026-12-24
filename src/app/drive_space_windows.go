@@ -156,11 +156,12 @@ func spRead(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 	)
 	store := strings.ToLower(`\\?\` + mvSystemDrive() + `Windows\WinSxS\`)
 	var workers sync.WaitGroup
-	count := runtime.NumCPU()
-	if count > 8 {
+	// The workers mostly wait for the drive, which answers several at once.
+	count := 2 * runtime.NumCPU()
+	if count > 16 {
+		count = 16
+	} else if count < 8 {
 		count = 8
-	} else if count < 2 {
-		count = 2
 	}
 	for i := 0; i < count; i++ {
 		workers.Add(1)

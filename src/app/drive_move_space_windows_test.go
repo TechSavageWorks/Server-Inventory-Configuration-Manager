@@ -6,12 +6,19 @@ package main
 // of file there. Runs only when asked to, on a throwaway machine.
 
 import (
+	"context"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func spLab(t *testing.T) *mvWindows {
@@ -62,8 +69,46 @@ func TestMoveSpaceReadsFoldersForReal(t *testing.T) {
 	}
 }
 
+// spKept is what Windows keeps on a drive outside every folder: the unused
+// part of its reserve for updates, and the table of all files.
+func spKept(t *testing.T, letter string) int64 {
+	t.Helper()
+	kept := int64(0)
+	reserve, err := mvRun(context.Background(), "fsutil.exe", "storagereserve", "query", letter+":")
+	t.Logf("%v\n%s", err, reserve)
+	for _, block := range strings.Split(reserve, "Reserve ID")[1:] {
+		size := map[string]int64{}
+		for _, m := range regexp.MustCompile(`Space (Guarantee|Used)\s*:\s*0x([0-9a-fA-F]+)`).FindAllStringSubmatch(block, -1) {
+			size[m[1]], _ = strconv.ParseInt(m[2], 16, 64)
+		}
+		if left := size["Guarantee"] - size["Used"]; left > 0 {
+			kept += left
+		}
+	}
+	report, err := mvRun(context.Background(), "fsutil.exe", "volume", "allocationreport", letter+":")
+	t.Logf("%v\n%s", err, report)
+
+	path, _ := windows.UTF16PtrFromString(`\\.\` + letter + `:`)
+	h, err := windows.CreateFile(path, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	raw := make([]byte, 128) // NTFS_VOLUME_DATA_BUFFER
+	var got uint32
+	if err := windows.DeviceIoControl(h, replFsctlGetNtfsVolumeData, nil, 0, &raw[0], uint32(len(raw)), &got, nil); err != nil {
+		t.Fatal(err)
+	}
+	table := int64(binary.LittleEndian.Uint64(raw[56:]))
+	t.Logf("reserve %s, file table %s", spSize(kept), spSize(table))
+	return kept + table
+}
+
 func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
 	m := spLab(t)
+	for number := 0; number < 4; number++ {
+		t.Logf("health of disk %d: %+v", number, hpReadDrive(number))
+	}
 	letter := mvSystemDrive()[:1]
 	began := time.Now()
 	if err := m.Scan(letter); err != nil {
@@ -90,8 +135,11 @@ func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
 		}
 	}
 	// The sizes must be believable: neither twice what is used nor half.
-	if missing > st.Used/10 || st.Bytes > st.Used/100*105 {
-		t.Fatalf("found %s, %s not listed, but %s is used", spSize(st.Bytes), spSize(missing), spSize(st.Used))
+	// Windows counts its reserve and its file table as used, and no folder
+	// lists them.
+	kept := spKept(t, letter)
+	if missing-kept > st.Used/20 || missing < kept/2 || st.Bytes > st.Used/100*105 {
+		t.Fatalf("found %s, %s not listed (Windows keeps %s), but %s is used", spSize(st.Bytes), spSize(missing), spSize(kept), spSize(st.Used))
 	}
 	if err := m.Scan(letter); err != nil {
 		t.Fatal(err)
@@ -99,9 +147,6 @@ func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
 	m.StopScan()
 	if m.ScanStatus().Running {
 		t.Fatal("the scan does not stop")
-	}
-	for number := 0; number < 4; number++ {
-		t.Logf("health of disk %d: %+v", number, hpReadDrive(number))
 	}
 }
 
