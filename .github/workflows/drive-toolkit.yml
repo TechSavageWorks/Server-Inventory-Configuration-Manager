@@ -1,0 +1,185 @@
+name: Drive Toolkit
+# A small separate program (rule 440) with releases of its own beside the main
+# application's: tag drive-toolkit-v<version>, never GitHub's latest release. A
+# change to release/DRIVE_TOOLKIT makes a signed build and tests an update to
+# it; on release/next or main that build is also published, once.
+on:
+  pull_request:
+    paths: ['src/app/drive_*', 'src/app/Move-WindowsDrive.ps1', 'src/app/Expand-WindowsDrive.ps1', 'src/app/nativeui/**', 'src/app/update*', 'src/app/binary_validation.go', 'scripts/build_drive_toolkit.py', 'scripts/Test-DriveToolkit*.ps1', '.github/workflows/drive-toolkit.yml']
+  push:
+    branches: [main, release/next, 'claude/**']
+    paths: [release/DRIVE_TOOLKIT, scripts/Test-DriveToolkitUpdate.ps1]
+permissions:
+  contents: read
+concurrency:
+  group: drive-toolkit-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SIGN_ENDPOINT: https://eus.codesigning.azure.net
+  SIGN_ACCOUNT: networktoolkit-signing
+  SIGN_PROFILE: jpaull-codesign
+  SIGN_TOOL_VERSION: '0.9.1-beta.26552.4'
+  SIGN_TIMESTAMP_URL: http://timestamp.acs.microsoft.com
+jobs:
+  test:
+    # Creates and erases virtual disks, so it needs a throwaway machine.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          python .\scripts\build_drive_toolkit.py --tests
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Window and plan checks
+        run: |
+          go test -tags drivetoolkit ./src/app -run TestMove
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          go vet -tags drivetoolkit ./src/app ./src/app/nativeui/...
+      - name: Pictures of the window, for the user page
+        shell: powershell
+        run: |
+          foreach($dark in '','1'){
+            $env:NATIVE_PREVIEW_GDI='1'; $env:NATIVE_PREVIEW_DARK=$dark
+            $env:NATIVE_PREVIEW=Join-Path $pwd "build\pictures$dark"; $null=mkdir $env:NATIVE_PREVIEW -Force
+            go test -count=1 -tags drivetoolkit ./src/app -run TestMoveWin
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          }
+          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark'){
+            'PICTURE '+(Split-Path $file -Leaf)+' '+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\$file.png"))
+          }
+      - name: Move a partition to a larger virtual disk
+        shell: powershell
+        run: .\scripts\Test-DriveToolkit.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-toolkit-unsigned
+          path: |
+            build/Drive-Toolkit.exe
+            build/drive-toolkit.test.exe
+          retention-days: 7
+  signed:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: release # the name the signing account's trust is tied to
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the signing client
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          dotnet tool install --global sign --version $env:SIGN_TOOL_VERSION
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the scripts, build, and sign the program
+        shell: powershell
+        run: |
+          function Add-Signature([string[]]$Files){
+            sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Drive Toolkit' --description-url 'https://github.com/${{ github.repository }}' @Files
+            if($LASTEXITCODE -ne 0){throw 'Signing failed'}
+            foreach($file in $Files){
+              $signature=Get-AuthenticodeSignature -FilePath $file
+              if($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate){throw "$file is not validly signed: $($signature.StatusMessage)"}
+            }
+          }
+          Add-Signature @((Resolve-Path .\src\app\Move-WindowsDrive.ps1).Path,(Resolve-Path .\src\app\Expand-WindowsDrive.ps1).Path)
+          python .\scripts\build_drive_toolkit.py --tests
+          if($LASTEXITCODE -ne 0){throw 'The build failed'}
+          # An older version of the same program, to test the update from it.
+          python .\scripts\build_drive_toolkit.py --version 0.0.1 --output .\build\Old-Drive-Toolkit.exe
+          if($LASTEXITCODE -ne 0){throw 'The older build failed'}
+          Add-Signature @((Resolve-Path .\build\Drive-Toolkit.exe).Path,(Resolve-Path .\build\Old-Drive-Toolkit.exe).Path)
+          python .\scripts\build_drive_toolkit.py --release .\build\Drive-Toolkit.exe
+          if($LASTEXITCODE -ne 0){throw 'The release files failed'}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-toolkit-signed
+          path: dist/drive-toolkit
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-toolkit-update-test
+          path: build/Old-Drive-Toolkit.exe
+          retention-days: 30
+      - name: Update from one signed version to the other
+        shell: powershell
+        run: .\scripts\Test-DriveToolkitUpdate.ps1 -Old .\build\Old-Drive-Toolkit.exe -OldVersion 0.0.1 -New .\build\Drive-Toolkit.exe -NewVersion (Get-Content .\release\DRIVE_TOOLKIT).Trim()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drive-toolkit-update-shots
+          path: build/update-shots
+          retention-days: 7
+  publish:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/next')
+    needs: signed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: drive-toolkit-signed
+          path: dist
+      - name: Publish beside the main application's latest release
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < release/DRIVE_TOOLKIT); tag=drive-toolkit-v$version
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag is already published; a release is never replaced."; exit 0
+          fi
+          before=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          (cd dist && sha256sum -c Drive-Toolkit.exe.sha256.txt)
+          gh release create "$tag" dist/* --draft --latest=false --target "$GITHUB_SHA" --title "Drive Toolkit $version" --notes-file "docs/drive-toolkit/$version.md"
+          gh release edit "$tag" --draft=false --latest=false
+          after=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          case "$after" in v[0-9]*) ;; *) echo "::error::The latest release is now $after (it was $before)"; exit 1;; esac
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/$tag/update-manifest.json" | cmp - dist/update-manifest.json
+          curl -fsSL -o published.exe "https://github.com/$GH_REPO/releases/download/$tag/Drive-Toolkit.exe"
+          cmp published.exe dist/Drive-Toolkit.exe
+          echo "Published $tag; the latest release is still $after."
+  live-update:
+    # An older signed copy finds, downloads and installs the published release.
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: drive-toolkit-update-test
+          path: build
+      - shell: powershell
+        run: .\scripts\Test-DriveToolkitUpdate.ps1 -Old .\build\Old-Drive-Toolkit.exe -OldVersion 0.0.1 -NewVersion (Get-Content .\release\DRIVE_TOOLKIT).Trim()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drive-toolkit-live-update-shots
+          path: build/update-shots
+          retention-days: 7

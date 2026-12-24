@@ -16,9 +16,6 @@ import (
 // file has no Windows build tag so its checks run in the Linux tests
 // (update_feed_test.go); update.go drives it on Windows.
 const (
-	applicationID        = "Server-Inventory-Configuration-Manager"
-	stableExecutableName = "Server-Inventory-Configuration-Manager.exe"
-	updateFeedURL        = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json"
 	// 128 MiB: the coming native Windows window makes the EXE about 70 MB
 	// (this release is about 52 MB), so installs must accept it before a
 	// release that carries it ships.
@@ -66,7 +63,7 @@ func validateManifest(manifest *updateManifest) error {
 	if strings.TrimSpace(manifest.ReleaseURL) == "" {
 		return errors.New("update manifest release URL is missing")
 	}
-	releaseOwner, ok := repositoryURLOwner(manifest.ReleaseURL, "/releases/tag/v"+manifest.Version)
+	releaseOwner, ok := repositoryURLOwner(manifest.ReleaseURL, "/releases/tag/"+releaseTagPrefix+manifest.Version)
 	if !ok {
 		return errors.New("release URL does not match the expected repository/version")
 	}
@@ -78,7 +75,7 @@ func validateManifest(manifest *updateManifest) error {
 	}
 	// Either accepted owner (repositoryOwners), but the same one as the
 	// release URL: one manifest describes one release.
-	if assetOwner, ok := repositoryURLOwner(manifest.Asset.URL, "/releases/download/v"+manifest.Version+"/"+stableExecutableName); !ok || assetOwner != releaseOwner {
+	if assetOwner, ok := repositoryURLOwner(manifest.Asset.URL, "/releases/download/"+releaseTagPrefix+manifest.Version+"/"+stableExecutableName); !ok || assetOwner != releaseOwner {
 		return errors.New("asset URL does not match the expected repository/version")
 	}
 	if err := validateHTTPSURL(manifest.Asset.URL); err != nil {

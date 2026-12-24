@@ -48,14 +48,16 @@ func (d *tripDisk) listen(t *testing.T, overwrite bool) (replReceiverLink, func(
 	return d.listenAt(t, overwrite, "127.0.0.1:0")
 }
 
-// listenApart is listen on a port other than taken's. Windows and Linux can
+// listenApart is listen on another port than those of taken. Windows and Linux can
 // hand a random port out again as soon as its receiver stops, and an agent
 // refuses a second job to the same address and disk: the saved job of the
 // earlier leg still names that receiver.
-func (d *tripDisk) listenApart(t *testing.T, overwrite bool, taken string) (replReceiverLink, func()) {
+func (d *tripDisk) listenApart(t *testing.T, overwrite bool, taken ...string) (replReceiverLink, func()) {
 	t.Helper()
-	if hold, err := net.Listen("tcp", taken); err == nil {
-		defer hold.Close()
+	for _, address := range taken {
+		if hold, err := net.Listen("tcp", address); err == nil {
+			defer hold.Close()
+		}
 	}
 	return d.listen(t, overwrite)
 }
@@ -718,7 +720,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 
 	// Only a new verified forward point after that write can close the return.
 	advance()
-	forward.Receiver, stopB = b.listenApart(t, true, toA.Address)
+	forward.Receiver, stopB = b.listenApart(t, true, toA.Address, saved.Spec.Receiver.Address)
 	forward.RescanFirst = true
 	fresh, err := client.SaveJob(ctx, forward)
 	returnOK(t, err)

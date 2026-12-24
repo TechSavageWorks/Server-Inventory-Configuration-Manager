@@ -15,7 +15,7 @@ import (
 // the application window: the command line and the update installer.
 func loadStrictSecurity() {
 	if root := os.Getenv("LOCALAPPDATA"); root != "" {
-		strictSecurity.Store(loadUISettings(filepath.Join(root, "Server Inventory Configuration Manager", "Settings")).StrictSecurity)
+		strictSecurity.Store(loadUISettings(filepath.Join(root, updateDataFolder, "Settings")).StrictSecurity)
 	}
 }
 

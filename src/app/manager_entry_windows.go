@@ -1,4 +1,4 @@
-//go:build !driveextender
+//go:build !driveextender && !drivetoolkit
 
 package main
 
