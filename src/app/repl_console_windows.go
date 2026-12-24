@@ -143,6 +143,9 @@ func (a *application) replConsoleLocked() *replConsole {
 		console.onHistory = func(agent replAgentRecord, prev, cur *replAgentLive) {
 			mhIngestReplLive(mhStoreForDir(a.update.appDataRoot), agent, prev, cur)
 		}
+		if !a.serviceMode {
+			console.onMoved = a.lcMovedAnswers
+		}
 		a.repl.console = console
 		if !a.serviceMode {
 			go a.replPoll()

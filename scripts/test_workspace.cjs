@@ -13097,6 +13097,24 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // A target that restarts at the end of a cutover: its last step is not shown as running.
   Object.assign(info.liveCut,{done:false,running:true,rolledBack:'',error:'',steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'running'}]});f.repl.targets[0].live.reachable=false;job.status.state='cut-over';
   await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-lc-away]');return n&&/Target restarting or away/.test(n.textContent)&&!/Step/.test(n.textContent);},null,{timeout:20000});
+  // Rule 443: silent for longer, the clocks stop, and it says what it does not know with one button.
+  const live=f.repl.targets[0].live,ag=f.repl.agents[0].live;info.liveCut.downSince=iso(6e5);live.lastContact=iso(3e5);
+  await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('dialog[open]'));const lost=p.locator('#rpLiveSteps [data-lc-lost]');await lost.waitFor({timeout:20000});
+  assert.match(await lost.textContent(),/cannot tell whether the cutover is finished.*BIRCH has not answered since.*Nothing answers at OAK|cannot tell whether the cutover is finished.*A server answers at OAK/);
+  assert.equal(await lost.locator('button').count(),1);
+  const tl=()=>p.evaluate(()=>document.querySelector('#rpLiveSteps [data-lc-timeline]').textContent);
+  assert.match(await tl(),/last heard at step 2 of 2/);assert(!/Running for|have been down for/.test(await tl()));
+  const still=await tl();await p.waitForTimeout(2500);assert.equal(await tl(),still,'no counter runs on');
+  ag.tellsMoved=true;await lost.locator('[data-lc-check]').click();
+  await p.waitForFunction(()=>/The old server OAK answers, not the moved one/.test((document.querySelector('#rpLiveSteps [data-lc-lost]')||{}).textContent||''),null,{timeout:20000});
+  if(process.env.SIMM_LM_SHOT){await p.locator('#rpLiveSteps').screenshot({path:process.env.SIMM_LM_SHOT+'/lost.png'});}
+  // The moved server answers: this computer's record is closed, also while the page still holds the target's last word.
+  f.volsync.cutover=JSON.parse(JSON.stringify(info.liveCut));const kept=info.liveCut.steps;
+  Object.assign(info.liveCut,{done:true,running:false,heardLater:true,finished:iso(1e3),steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'done'}]});ag.movedFor=['jobA'];
+  await p.waitForFunction(()=>{const n=document.querySelector('#rpLiveSteps [data-lc-timeline]');return n&&/Cutover finished/.test(n.textContent)&&/Finished before/.test(n.textContent)&&!/Took|were down for/.test(n.textContent)&&!document.querySelector('[data-lc-lost]');},null,{timeout:20000});
+  await p.waitForFunction(()=>{const d=document.querySelector('#rpcoDialog');return d&&d.open&&/Post-cutover checklist/.test(d.textContent);},null,{timeout:20000});
+  await p.locator('#rpcoClose').click();
+  info.liveCut.steps=kept;delete info.liveCut.heardLater;delete info.liveCut.downSince;delete live.lastContact;delete ag.movedFor;delete ag.tellsMoved;f.volsync.cutover=info.liveCut;
   Object.assign(info.liveCut,{done:true,running:false,rolledBack:iso(88e6)});f.repl.targets[0].live.reachable=true;job.status.state='idle';
   await p.waitForFunction(()=>!document.querySelector('#rpRows [data-lc-away]'),null,{timeout:20000});
   // An older target of a job that replicates is offered too, and updates with one press.

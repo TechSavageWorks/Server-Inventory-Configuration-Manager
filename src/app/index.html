@@ -25093,6 +25093,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(!rc||!lc){return rc||lc;}
       // The page reads one itself and the other comes with the target's state: the later cutover counts, then the newer reading of it.
       var ra=Date.parse(rpTime(rc.started))||0,la=Date.parse(rpTime(lc.started))||0;
+      // A finished cutover never runs again: the reading that knows it wins, also when the other came from a target that is gone now (rule 443).
+      if(la===ra&&!!rc.done!==!!lc.done&&!rpTime(rc.rolledBack)&&!rpTime(lc.rolledBack)){return rc.done?rc:lc;}
       return la>ra||la===ra&&vsPlanNewer(li.volSyncPlan,rSt.plan)?lc:rc;
     }
     if(vs&&!vs.target&&vs.state&&vs.state.cutover&&(!vs.state.cutover.job||vs.state.cutover.job===jobId)){return vs.state.cutover;}
@@ -28748,7 +28750,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     tiles.appendChild(copyTile);
     var cutVal,cutTone='',cutTitle='';
     var run=ds&&rpLiveCutoverFor(rpDetail.agent,spec.id);
-    if(run&&run.job===spec.id&&run.running){cutVal='In progress';cutTone='active';}
+    if(run&&run.job===spec.id&&run.running){var lostT=lcAway(rpDetail.agent,run);cutVal=lostT?'No answer':'In progress';cutTone=lostT?'warning':'active';if(lostT){cutTitle=lostT.name+' has not answered since '+fmtClock(lostT.at)+'. '+lostT.say;}}
     else if(run&&run.job===spec.id&&run.error){cutVal='Failed';cutTone='danger';cutTitle=run.error;}
     else if(st.state==='cut-over'&&ds&&!(run&&run.job===spec.id&&lcDone(run))){cutVal='Confirm target';cutTone='warning';cutTitle='Source replication ended. Check the final drive copies and target startup.';}
     else if(st.state==='cut-over'){cutVal='Done';cutTone='good';}
@@ -30507,6 +30509,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // the cutover and the waits between them.
   function lcDownNote(cv,o,rolled){
     var at=Date.parse(rpTime(cv.downSince)||'');if(!at||rolled){return '';}
+    // When it ended is not known here, so no length is claimed (rule 443).
+    if(cv.heardLater){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'. This computer did not hear when the moved server took over.';}
+    if(o&&o.away){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'.';}
     var j=o&&o.agent?rpJob(o.agent,cv.job):null,s=j&&j.status&&j.status.state,end=Date.parse(rpTime(cv.finished)||'');
     if(cv.done){return end>at?'The old server\'s services were down for '+lcClock((end-at)/1000)+' up to the restart, from '+fmtClock(cv.downSince)+' on.':'';}
     if(cv.running){return 'The old server\'s services have been down for '+lcClock(Math.max(0,Date.now()-at)/1000)+', since '+fmtClock(cv.downSince)+'.';}
@@ -30514,17 +30519,47 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(s&&s!=='cut-over'&&s!=='cutting-over'){return '';}
     return 'The old server\'s services are still stopped, since '+fmtClock(cv.downSince)+'. The cutover waits for you.';
   }
+  // lcAway: what is known of a cutover whose target went silent while it ran
+  // (rule 443). Its clocks stop at the last word, and Check now asks the
+  // target and the server at the old address again. null while all is well:
+  // the restart at the end takes a while.
+  var lcAwayAfter=120000,lcAsking={};
+  function lcAway(agentId,cv){
+    if(!cv||!cv.running||!agentId){return null;}
+    var a=rpAgent(agentId),j=rpJob(agentId,cv.job),t=j?rpTargetForJob(agentId,j):null;
+    if(!t||t.isLocal||!t.live||t.live.reachable){return null;}
+    var at=rpTime(t.live.lastContact),heard=Date.parse(at||'');if(!heard||Date.now()-heard<lcAwayAfter){return null;}
+    var live=(a&&a.live)||{},old=(a&&(a.name||a.address))||'the old server',tg=t.name||t.address,say;
+    if(!live.reachable){say='Nothing answers at '+old+' either. The moved server can still be starting. If this stays so, look at the console of '+tg+'.';}
+    else if(vmArr(live.movedFor).length){say='A server that was moved by another job answers at '+old+'. Check that address.';}
+    else if(live.tellsMoved){say='The old server '+old+' answers, not the moved one, so the move is not finished. Look at the console of '+tg+' to see where it stopped.';}
+    else{say='A server answers at '+old+', but its agent is too old to say whether it is the moved one. Update its agent, then check again.';}
+    return {id:t.id,name:tg,at:at,say:say};
+  }
+  function lcAwayBox(agentId,job,aw){
+    var box=el('div','lc-now needs-you'),k=agentId+'|'+job;box.setAttribute('data-lc-lost','');
+    box.appendChild(el('div','lc-now-title','This computer cannot tell whether the cutover is finished'));
+    box.appendChild(el('div','lc-now-about vm-note',aw.name+' has not answered since '+fmtClock(aw.at)+'. '+aw.say+' Once the moved server answers, this closes by itself.'));
+    var row=el('div','about-actions'),b=el('button','primary-button',lcAsking[k]?'Checking…':'Check now');b.type='button';b.disabled=!!lcAsking[k];b.setAttribute('data-lc-check','');
+    b.addEventListener('click',function(){
+      if(lcAsking[k]){return;}
+      lcAsking[k]=true;b.disabled=true;b.textContent='Checking…';
+      var left=2,done=function(err){if(err){notice(String(err),true);}if(--left){return;}delete lcAsking[k];rpRefresh();};
+      request('POST','/api/repl/agent',{action:'refresh',id:agentId},done);request('POST','/api/repl/targets',{action:'refresh',id:aw.id},done);
+    });
+    row.appendChild(b);box.appendChild(row);return box;
+  }
   function lcTimeline(cv,o){
     o=o||{};var box=el('div','lc-tl'+(o.compact?' compact':'')),steps=vmArr(cv.steps),pr=lcProgress(cv);box.setAttribute('data-lc-timeline','');
-    var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack));
-    var head=el('div','lc-tl-head'),rolled=!cv.running&&!!rpTime(cv.rolledBack),state=cv.running?'Running':rolled?'Rolled back':cv.done?'Finished':waits?'Needs you':cv.error?'Stopped':'Not started';
-    var ttl=el('strong','lc-tl-title',rolled?'Cutover rolled back':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
-    head.appendChild(el('span','mp-chip'+(rolled?' warning':cv.done?' good':waits?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
+    var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack)),lost=lcAway(o.agent,cv);
+    var head=el('div','lc-tl-head'),rolled=!cv.running&&!!rpTime(cv.rolledBack),state=lost?'No answer':cv.running?'Running':rolled?'Rolled back':cv.done?'Finished':waits?'Needs you':cv.error?'Stopped':'Not started';
+    var ttl=el('strong','lc-tl-title',lost?'Cutover: last heard at step '+(pr.index+1)+' of '+pr.total:rolled?'Cutover rolled back':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
+    head.appendChild(el('span','mp-chip'+(rolled?' warning':cv.done?' good':waits||lost?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
     var startA=Date.parse(rpTime(cv.started)||''),endA=Date.parse(rpTime(cv.finished)||'');
-    var when=cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000+Number(cv.earlierSeconds||0))+(cv.earlierRuns>0?' in '+(cv.earlierRuns+1)+' runs':''):'');
-    var right=el('span','lc-tl-eta',cv.running&&pr.eta>0?'Final copy '+xferDuration(pr.eta)+' left':when);if(cv.running&&pr.eta>0&&when){right.title=when;}head.appendChild(right);box.appendChild(head);
-    var down=lcDownNote(cv,o,rolled);if(down){var dn=el('div','lc-down vm-note'+(cv.done||cv.running?'':' xfer-error'),down);dn.setAttribute('data-lc-down','');box.appendChild(dn);}
-    var bar=el('div','mp-bar '+(rolled?'warning':cv.done?'good':waits?'warning':cv.error&&!cv.running?'danger':'active')),fill=el('span','mp-bar-fill');fill.style.width=pr.pct+'%';bar.appendChild(fill);
+    var when=lost?'Last heard '+fmtClock(lost.at):cv.heardLater?'Finished before '+fmtClock(cv.finished):cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000+Number(cv.earlierSeconds||0))+(cv.earlierRuns>0?' in '+(cv.earlierRuns+1)+' runs':''):'');
+    var right=el('span','lc-tl-eta',cv.running&&!lost&&pr.eta>0?'Final copy '+xferDuration(pr.eta)+' left':when);if(cv.running&&!lost&&pr.eta>0&&when){right.title=when;}head.appendChild(right);box.appendChild(head);
+    var down=lcDownNote(cv,{agent:o.agent,away:!!lost},rolled);if(down){var dn=el('div','lc-down vm-note'+(cv.done||cv.running?'':' xfer-error'),down);dn.setAttribute('data-lc-down','');box.appendChild(dn);}
+    var bar=el('div','mp-bar '+(rolled?'warning':cv.done?'good':waits||lost?'warning':cv.error&&!cv.running?'danger':'active')),fill=el('span','mp-bar-fill');fill.style.width=pr.pct+'%';bar.appendChild(fill);
     bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pr.pct));bar.setAttribute('aria-label','Cutover progress');box.appendChild(bar);
     var ol=el('ol','wz-stepper lc-tl-steps');ol.setAttribute('aria-label','Cutover steps');var nextSeen=false;
     steps.forEach(function(st,i){
@@ -30534,12 +30569,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var pill=el('span','wz-stepper-button');pill.title=st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'');
       pill.appendChild(el('span','wz-stepper-num',st.state==='done'?'✓':st.state==='failed'||st.state==='needs-you'?'!':String(i+1)));
       var words=el('span','wz-stepper-words');words.appendChild(el('span','',lcShort(st)));
-      var secs=lcStepSecs(st),sum=(st.state==='running'?lcStageShort(st):lcStateText(st,next))+(secs>=0&&st.state!=='skipped'?' · '+lcClock(secs):'');words.appendChild(el('span','wz-stepper-sum',sum));
+      var secs=lost&&st.state==='running'?-1:lcStepSecs(st),sum=(lost&&st.state==='running'?'Last heard here':st.state==='running'?lcStageShort(st):lcStateText(st,next))+(secs>=0&&st.state!=='skipped'?' · '+lcClock(secs):'');words.appendChild(el('span','wz-stepper-sum',sum));
       pill.appendChild(words);li.appendChild(pill);ol.appendChild(li);
     });
     box.appendChild(ol);
     var run=pr.run;
-    if(run){
+    if(lost){box.appendChild(lcAwayBox(o.agent,cv.job,lost));}
+    else if(run){
       var now=el('div','lc-now '+run.state);now.setAttribute('data-lc-now',run.id);
       now.appendChild(el('div','lc-now-title',run.title));
       if(run.about){now.appendChild(el('div','lc-now-about vm-note',run.about));}
@@ -30582,7 +30618,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(cv.running){
       // A target that restarts says nothing more: what it said last is not what happens now.
       var tg=rpTargetForJob(agentId,j);
-      return tg&&!tg.isLocal&&tg.live&&!tg.live.reachable?Object.assign({},cv,{away:tg.name||tg.address}):cv;
+      return tg&&!tg.isLocal&&tg.live&&!tg.live.reachable?Object.assign({},cv,{away:tg.name||tg.address,lost:lcAway(agentId,cv)}):cv;
     }
     var s=(j.status||{}).state;
     if(cv.error&&!cv.done&&!rpTime(cv.rolledBack)&&(s==='cut-over'||s==='cutting-over'||s==='paused')){return cv;}
@@ -30593,6 +30629,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(cv.away){
       var ac=el('div','dp-cell'),last=pr.run?lcShort(pr.run):'starting';ac.setAttribute('data-lc-row','');ac.setAttribute('data-lc-away','');
       td.title=cv.away+' does not answer now. It restarts at the end of a cutover and then runs as the moved server. The last it said was: '+last+'.';
+      if(cv.lost){td.title=cv.away+' has not answered since '+fmtClock(cv.lost.at)+'. '+cv.lost.say;ac.appendChild(el('span','rp-progress-text',short?'Cutover: no answer':'Cutover: no answer since '+fmtClock(cv.lost.at)+'. Open the job and press Check now'));td.appendChild(ac);return td;}
       ac.appendChild(el('span','rp-progress-text',short?'Target restarting or away':'The target restarts or is away. Last step: '+last));td.appendChild(ac);return td;
     }
     var waits=!!(cv.paused&&stopped&&!cv.done),sub=pr.run&&!stopped?lcStageOf(pr.run):null,label=waits?'Cutover needs you':stopped?'Cutover stopped':'Cutover: '+(pr.run?lcShort(pr.run):'starting'),text=stopped?'Stopped at '+(pr.run?pr.run.title:'a step')+'. '+(cv.error||''):(pr.run?pr.run.title+(sub?' · '+sub.label:'')+(sub&&sub.detail?': '+sub.detail:pr.run.detail?': '+pr.run.detail:''):'Starting the cutover');
@@ -30626,7 +30663,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);
     // Rebuilt only when what it shows changes (a running clock ticks with
     // each poll), so an opened fold and the focus stay where they are.
-    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lcSig=mine?JSON.stringify([cv,fixNow,cv.running?Math.floor(Date.now()/1000):0]):'';
+    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
     if(list.getAttribute('data-sig')!==lcSig){list.setAttribute('data-sig',lcSig);list.textContent='';if(mine){list.appendChild(lcTimeline(cv,{agent:rpDetail.agent}));}}
     var cutSteps=byId('rpCutSteps'),showCut=!!(mine&&cv.error&&!cv.running&&!cv.done);cutSteps.classList.toggle('hidden',!showCut);
     if(cutSteps.getAttribute('data-sig')!==(showCut?lcSig:'')){cutSteps.setAttribute('data-sig',showCut?lcSig:'');cutSteps.textContent='';if(showCut){cutSteps.appendChild(lcTimeline(cv,{compact:true,noFix:true}));}}

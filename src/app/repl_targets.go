@@ -824,6 +824,9 @@ func (c *replTargetConsole) refreshOne(ctx context.Context, id string, following
 		c.mu.Unlock() // a later reading was quicker
 		return
 	}
+	if prev := c.live[id]; !live.Reachable && prev != nil {
+		live.Info = prev.Info // it may have been closed meanwhile (rule 443)
+	}
 	c.live[id] = live
 	if live.Reachable {
 		c.saveLiveCacheLocked(false)

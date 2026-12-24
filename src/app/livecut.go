@@ -63,6 +63,10 @@ type lcView struct {
 	Steps    []lcStep  `json:"steps"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitempty"`
+	// HeardLater: the target's last report never arrived, and the moved
+	// server's own answer ended this record (rule 443). Finished is when it
+	// answered, not when the cutover ended.
+	HeardLater bool `json:"heardLater,omitempty"`
 	// EarlierSeconds is how long the runs before this one took, EarlierRuns
 	// how many there were: a cutover that was continued took all of them.
 	EarlierSeconds float64 `json:"earlierSeconds,omitempty"`
