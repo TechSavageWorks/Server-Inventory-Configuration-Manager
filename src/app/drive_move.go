@@ -70,6 +70,8 @@ type mvDisk struct {
 	// Set by mvCheckDisks for the page.
 	Source bool   `json:"source"`
 	Block  string `json:"block,omitempty"`
+	// What the drive says about its own condition.
+	Check *hpCheck `json:"-"`
 }
 
 type mvFacts struct {

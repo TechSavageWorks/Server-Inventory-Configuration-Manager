@@ -253,6 +253,7 @@ func (s *mvScreen) shiftReview(page []ui.Widget, d mvDisk, p mvPart, room shRoom
 		mvCard(mvText("After", 13, ui.WeightSemibold, ui.ToneText), mvLayoutOf(after, s.facts.Letter)),
 		ui.Notice("about", short+" cannot be used while it is moved, so close the programs that use it. If the power fails, open Drive Toolkit again and the move goes on where it was.", ui.ToneMuted),
 		ui.Notice("safetyWarn", "The data itself is moved, there is no second copy of it. Have a backup of "+short+" on another drive.", ui.ToneWarn))
+	page = append(page, hpNotice(d, true)...)
 	tick := ui.NewConfirmTick("I have a backup of what I need from "+title, nil)
 	tick.Checked = h.agreed
 	run := ui.PrimaryButton("Move "+short, func() {
