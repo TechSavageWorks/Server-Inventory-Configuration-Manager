@@ -1,0 +1,186 @@
+//go:build drivetoolkit
+
+package main
+
+// Reads the folders of the build machine and lets Windows clean up one kind
+// of file there. Runs only when asked to, on a throwaway machine.
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func spLab(t *testing.T) *mvWindows {
+	t.Helper()
+	if os.Getenv("DRIVE_TOOLKIT_SPACE") == "" {
+		t.Skip("DRIVE_TOOLKIT_SPACE is not set")
+	}
+	return mvLabApp(t)
+}
+
+func TestMoveSpaceReadsFoldersForReal(t *testing.T) {
+	spLab(t)
+	dir := t.TempDir()
+	write := func(name string, size int64) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, make([]byte, size), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`a\large.bin`, 3*growMiB)
+	write(`a\b\other.bin`, 2*growMiB)
+	for _, n := range []string{"1", "2", "3"} {
+		write(`a\b\small`+n, 8192)
+	}
+	if err := os.Link(filepath.Join(dir, `a\large.bin`), filepath.Join(dir, `a\b\same.bin`)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", filepath.Join(dir, "elsewhere"), `C:\Windows`).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	root, err := spRead(dir, &atomic.Bool{}, func(int64, int64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.sum()
+	if root.Bytes != 5*growMiB+3*8192 || root.Files != 5 {
+		t.Fatalf("%d bytes in %d files", root.Bytes, root.Files)
+	}
+	if got := root.Kids[0].path(); got != filepath.Join(dir, "a") || len(root.Kids) != 1 {
+		t.Fatalf("%s, %d entries", got, len(root.Kids))
+	}
+	if _, err := spRead(filepath.Join(dir, "missing"), &atomic.Bool{}, func(int64, int64) {}); err == nil {
+		t.Fatal("a missing folder reads as empty")
+	}
+}
+
+func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
+	m := spLab(t)
+	letter := mvSystemDrive()[:1]
+	began := time.Now()
+	if err := m.Scan(letter); err != nil {
+		t.Fatal(err)
+	}
+	st := m.ScanStatus()
+	for ; st.Running; st = m.ScanStatus() {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if st.Error != "" || st.Root == nil {
+		t.Fatalf("%+v", st)
+	}
+	t.Logf("%s in %d files, %s", spSize(st.Bytes), st.Files, time.Since(began).Round(time.Millisecond))
+	missing := int64(0)
+	for _, k := range st.Root.Kids {
+		t.Logf("%10s  %s (shut %t)", spSize(k.Bytes), k.path(), k.Shut)
+		if k.Rest && k.Files == 0 {
+			missing = k.Bytes
+		}
+		if k.Name == "Windows" {
+			for _, w := range k.Kids[:6] {
+				t.Logf("            %10s  %s", spSize(w.Bytes), w.path())
+			}
+		}
+	}
+	// The sizes must be believable: neither twice what is used nor half.
+	if missing > st.Used/10 || st.Bytes > st.Used/100*105 {
+		t.Fatalf("found %s, %s not listed, but %s is used", spSize(st.Bytes), spSize(missing), spSize(st.Used))
+	}
+	if err := m.Scan(letter); err != nil {
+		t.Fatal(err)
+	}
+	m.StopScan()
+	if m.ScanStatus().Running {
+		t.Fatal("the scan does not stop")
+	}
+	for number := 0; number < 4; number++ {
+		t.Logf("health of disk %d: %+v", number, hpReadDrive(number))
+	}
+}
+
+func TestMoveSpaceCleansOnlyWhatIsTickedForReal(t *testing.T) {
+	m := spLab(t)
+	letter := mvSystemDrive()[:1]
+	old := time.Now().Add(-60 * 24 * time.Hour)
+	make1 := func(path string, when time.Time) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, make([]byte, 5*growMiB), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, when, when); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	windir := os.Getenv("SystemRoot")
+	gone := make1(filepath.Join(windir, "Temp", "drive-toolkit-old.tmp"), old)
+	fresh := make1(filepath.Join(windir, "Temp", "drive-toolkit-new.tmp"), time.Now())
+	kept := make1(filepath.Join(windir, "Minidump", "drive-toolkit.dmp"), old)
+	mine := make1(filepath.Join(mvSystemDrive(), "drive-toolkit-own", "file.tmp"), old)
+	defer os.RemoveAll(filepath.Dir(mine))
+	defer os.Remove(fresh)
+
+	wait := func(limit time.Duration, ready func(spCleanStatus) bool) spCleanStatus {
+		t.Helper()
+		for end := time.Now().Add(limit); ; time.Sleep(200 * time.Millisecond) {
+			st := m.CleanStatus()
+			if ready(st) {
+				return st
+			}
+			if time.Now().After(end) {
+				t.Fatalf("still busy: %+v", st)
+			}
+		}
+	}
+	began := time.Now()
+	if err := m.Measure(letter); err != nil {
+		t.Fatal(err)
+	}
+	st := wait(8*time.Minute, func(st spCleanStatus) bool { return !st.Running })
+	t.Logf("measured in %s", time.Since(began).Round(time.Millisecond))
+	sizes := map[string]int64{}
+	for _, i := range st.Items {
+		t.Logf("%-32s state %d, %d bytes %s", i.Key, i.State, i.Bytes, i.Error)
+		sizes[i.Key] = i.Bytes
+	}
+	if sizes["Temporary Files"] < 5*growMiB {
+		t.Fatal("the old temporary file was not found")
+	}
+	if err := m.Clean(letter, []string{"Temporary Files"}); err != nil {
+		t.Fatal(err)
+	}
+	st = wait(5*time.Minute, func(st spCleanStatus) bool { return !st.Running })
+	for _, i := range st.Items {
+		if (i.State == spCleaned) != (i.Key == "Temporary Files") {
+			t.Fatalf("%+v", i)
+		}
+	}
+	if !st.Done || st.Cleaning {
+		t.Fatalf("%+v", st)
+	}
+	t.Logf("freed %d, free %d", st.Freed, st.Free)
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatalf("the old temporary file is still there: %v", err)
+	}
+	for _, path := range []string{fresh, kept, mine} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("removed something nobody ticked: %v", err)
+		}
+	}
+	os.Remove(kept)
+	if m.app.beginCriticalOperation() {
+		m.app.endCriticalOperation()
+	} else {
+		t.Fatal("an update can never be installed after a clean-up")
+	}
+}

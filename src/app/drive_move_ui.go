@@ -56,6 +56,7 @@ type mvScreen struct {
 	keep     int
 	leaving  bool
 	shift    shScreen
+	space    spScreen
 	shell    *mvShell
 
 	head    *ui.Box
@@ -77,8 +78,21 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.Axis = ui.AxisColumn
 	s.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Background: x.Theme.BgToken} }
 	s.typed = ui.NewTextField("Size in GB", func(string) { s.resize(); s.render() })
-	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Extend a drive", "Move a partition"}, func(i int) { s.tab, s.say = i, ""; s.render() })
-	s.refresh = ui.SecondaryButton("Refresh", "refresh", s.read)
+	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Extend a drive", "Move a partition", "Drive health", "Space"}, func(i int) {
+		s.tab, s.say = i, ""
+		if h := &s.space; i == 4 && (len(h.volumes) == 0 || h.at == nil && !h.scan.Running) {
+			s.openSpace()
+		}
+		s.render()
+	})
+	s.refresh = ui.SecondaryButton("Refresh", "refresh", func() {
+		if s.tab == 4 {
+			s.openSpace()
+			s.render()
+			return
+		}
+		s.read()
+	})
 	head := ui.HBox(12, s.tabs, ui.Spacer(), s.refresh)
 	head.Style.Padding = ui.Sym(12, 20)
 	head.StyleFn = func(x *ui.Ctx) ui.Style {
@@ -148,7 +162,7 @@ func (s *mvScreen) read() {
 	}()
 }
 
-func (s *mvScreen) busy() bool { return s.st.Running || s.shift.st.Running }
+func (s *mvScreen) busy() bool { return s.st.Running || s.shift.st.Running || s.space.clean.Cleaning }
 
 func (s *mvScreen) review() {
 	plan, err := mvMakePlan(*s.facts, s.chosen, 0)
@@ -231,6 +245,7 @@ func (s *mvScreen) copyNow() {
 	if !s.agreed || s.busy() || s.sizeErr != "" {
 		return
 	}
+	s.eng.StopScan() // the copy needs the drive
 	if err := s.eng.Start(s.plan); err != nil {
 		s.tell(err.Error(), ui.ToneBad)
 		s.render()
@@ -375,13 +390,13 @@ func (s *mvScreen) render() {
 	s.tabs.Disabled = s.busy()
 	s.tabs.Off = map[int]bool{}
 	if s.busy() {
-		for i := 0; i < 3; i++ {
+		for i := range s.tabs.Items {
 			s.tabs.Off[i] = i != s.tab
 		}
 		s.tabs.OffTip = "Wait until this is finished"
 	}
 	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == 0
-	s.refresh.Disabled = s.reading || s.busy()
+	s.refresh.Disabled = s.reading || s.busy() || s.space.loading
 	s.refresh.Text = "Refresh"
 	if s.reading {
 		s.refresh.Text = "Reading drives…"
@@ -391,6 +406,10 @@ func (s *mvScreen) render() {
 		kids = s.extendPage()
 	} else if s.tab == 2 {
 		kids, foot = s.shiftPage()
+	} else if s.tab == 3 {
+		kids = s.healthPage()
+	} else if s.tab == 4 {
+		kids, foot = s.spacePage()
 	} else {
 		if s.page != mvPageMoved {
 			s.stepper.Go(s.page)
@@ -435,6 +454,7 @@ func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
 		used := mvText(fmt.Sprintf("%s: uses %s of %s.", part.Letter, vmFormatBytes(part.Used), vmFormatBytes(part.Bytes)), 12.5, ui.WeightNormal, ui.ToneMuted)
 		page = append(page, mvText("Windows runs from this drive", 13, ui.WeightSemibold, ui.ToneText),
 			mvCard(mvText(mvDriveName(*source), 14, ui.WeightBold, ui.ToneText), mvText(mvDriveLine(*source), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(*source, s.facts.Letter), used))
+		page = append(page, hpNotice(*source, true)...)
 	}
 	if s.facts.Block != "" {
 		return append(page, ui.Notice("safetyWarn", s.facts.Block, ui.ToneBad)), nil
@@ -469,6 +489,7 @@ func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 		return card
 	}
 	card.Children = append(card.Children, mvText("On it now: "+mvHolds(d), 12.5, ui.WeightNormal, ui.ToneText))
+	card.Children = append(card.Children, hpNotice(d, false)...)
 	card.Cursor = ui.CursorHand
 	card.OnClick = func() { s.chosen, s.say = number, ""; s.render() }
 	card.StyleFn = func(x *ui.Ctx) ui.Style {
@@ -499,6 +520,8 @@ func (s *mvScreen) reviewPage() (page, foot []ui.Widget) {
 		mvCard(mvText("After: "+mvDriveName(p.Target), 13, ui.WeightSemibold, ui.ToneText), mvText(mvDriveLine(p.Target), 12.5, ui.WeightNormal, ui.ToneMuted), mvPlanBar(p),
 			mvText(fmt.Sprintf("%s %s is copied, then read back and compared.", after, vmFormatBytes(p.CopyBytes)), 12.5, ui.WeightNormal, ui.ToneText)),
 	}
+	page = append(page, hpNotice(p.Source, true)...)
+	page = append(page, hpNotice(p.Target, false)...)
 	if old.Used > win.Bytes/100*85 {
 		page = append(page, ui.Notice("safetyWarn", fmt.Sprintf("%s: is still nearly full at this size: %s of %s is used.", p.Letter, vmFormatBytes(old.Used), vmFormatBytes(win.Bytes)), ui.ToneWarn))
 	}

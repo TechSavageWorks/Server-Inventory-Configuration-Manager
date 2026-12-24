@@ -218,7 +218,7 @@ func runDriveToolkit() error {
 	at, _ = win32.FitPlacement(at)
 	win32.EnableDPIAwareness()
 	err = win32.Run(win32.Options{
-		Title: windowName, Width: 980, Height: 720, MinWidth: 720, MinHeight: 520, IconResource: 1, Dark: shell.dark(),
+		Title: windowName, Width: 980, Height: 720, MinWidth: 760, MinHeight: 520, IconResource: 1, Dark: shell.dark(),
 		Placement:   at,
 		OnPlacement: func(p win32.Placement) { _ = prefs.set("placement", p) },
 		OnClose:     func() bool { return leave || screen.mayClose(a.closeRefusal()) },

@@ -90,6 +90,19 @@ type mvEngine interface {
 	PauseShift()
 	ShiftStatus() mvStatus
 	Shifting() (*shJob, error)
+
+	// Scan finds what uses a volume's space; it only reads.
+	Volumes() ([]spVolume, error)
+	Scan(letter string) error
+	ScanStatus() spScan
+	StopScan()
+	Show(path string) error
+	// Measure finds what Windows can clean up on a volume and how much
+	// that frees; Clean removes only the named ones.
+	Measure(letter string) error
+	Clean(letter string, keys []string) error
+	StopClean()
+	CleanStatus() spCleanStatus
 }
 
 type mvJob struct {
