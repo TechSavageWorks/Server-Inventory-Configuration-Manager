@@ -1367,7 +1367,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		log := func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }
 		a.livecut.Run(ops, log, time.Now)
 		if v := a.livecut.View(); v != nil && !v.Done {
-			// Rule 446: one that did not finish leaves this computer's next
+			// Rule 447: one that did not finish leaves this computer's next
 			// start alone. Continue the cutover arms it again.
 			a.lcDisarmKept(job)
 		}

@@ -17,7 +17,7 @@ func lcMovedCase(began time.Time) *lcView {
 }
 
 // A console that was cut off closes the cutover on the moved server's word
-// only, and only on one given after the target's last (rule 445).
+// only, and only on one given after the target's last (rule 446).
 func TestTheMovedServerEndsACutoverItsTargetNeverReported(t *testing.T) {
 	began := time.Date(2026, 12, 24, 1, 50, 0, 0, time.UTC)
 	heard, at := began.Add(10*time.Minute), began.Add(20*time.Minute)

@@ -33,7 +33,7 @@ func (o *lcWindowsOps) offWait(probe func() string, beside bool) (string, error)
 // answers, and whether its Windows started again since it was asked to shut
 // down (rule 441). An agent older than 3.6.60 doesn't know the second. Both
 // use one reading, taken again after five seconds. It is taken beside the
-// checks (rule 444): the network often goes away during such a question, and
+// checks (rule 445): the network often goes away during such a question, and
 // waiting for its answer made the downtime up to seven seconds longer.
 func (o *lcWindowsOps) askOldAgent() (func(string) string, func(string) (bool, bool)) {
 	asked := &lcBeside{Ask: func() (replJobView, error) {

@@ -825,7 +825,7 @@ func (c *replTargetConsole) refreshOne(ctx context.Context, id string, following
 		return
 	}
 	if prev := c.live[id]; !live.Reachable && prev != nil {
-		live.Info = prev.Info // it may have been closed meanwhile (rule 445)
+		live.Info = prev.Info // it may have been closed meanwhile (rule 446)
 	}
 	c.live[id] = live
 	if live.Reachable {

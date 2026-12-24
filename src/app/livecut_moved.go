@@ -7,7 +7,7 @@ import "time"
 // answers as that target again (lab, 2026-12-24). The console then showed the
 // last step it knew as running for good. The moved server itself settles it:
 // its agent answers at the old server's address and names the job it was
-// moved for (rule 445).
+// moved for (rule 446).
 
 // lcMovedDNSFor is how long after its start a cutover that this console only
 // hears of afterwards still changes the job's DNS records by itself.

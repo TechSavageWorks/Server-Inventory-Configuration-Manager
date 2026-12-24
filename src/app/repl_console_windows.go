@@ -1644,7 +1644,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		finishLive := input.Action == "cutover" && matchedJob.Status.State == replStateCutDone
 		if finishLive && err == nil {
 			// The target refuses it too, but only after it has asked the
-			// old server itself (rule 444).
+			// old server itself (rule 445).
 			if _, why := lcCarriedState(held, input.Agent, input.ID, matchedJob.Status.State, matchedJob.Status.CutoverAt, input.OffStayed); why != "" {
 				a.replFail(response, http.StatusConflict, why)
 				return

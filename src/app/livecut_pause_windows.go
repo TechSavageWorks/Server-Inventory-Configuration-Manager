@@ -515,7 +515,7 @@ func vsShareRootsFor(plan *vsPlan) map[string]string {
 	return out
 }
 
-// lcStop is Stop the cutover (rule 446). It needs nothing of the old server
+// lcStop is Stop the cutover (rule 447). It needs nothing of the old server
 // and waits for nothing: a yes says that this computer will not restart as
 // the moved server.
 func (a *application) lcStop(req lcActionRequest) (map[string]any, *userMsg) {

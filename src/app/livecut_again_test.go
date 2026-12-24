@@ -147,7 +147,7 @@ func TestARollbackEndsTheRunningCutover(t *testing.T) {
 	}
 }
 
-// Rule 444: the question how long the old server's Windows runs never holds
+// Rule 445: the question how long the old server's Windows runs never holds
 // up the checks, also when the network goes away during it.
 func TestAskingTheOldAgentNeverHoldsUpTheChecks(t *testing.T) {
 	release, asked := make(chan struct{}), 0
@@ -276,7 +276,7 @@ func TestTheLogSaysWhenTheOldServerLastAnswered(t *testing.T) {
 	}
 }
 
-// Rule 446: Stop the cutover works in every step up to the restart, and says
+// Rule 447: Stop the cutover works in every step up to the restart, and says
 // no once the restart was given out.
 func TestAPersonStopsTheCutoverBeforeTheRestart(t *testing.T) {
 	now := time.Date(2026, 12, 24, 3, 27, 0, 0, time.UTC)

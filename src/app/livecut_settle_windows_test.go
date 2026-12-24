@@ -177,7 +177,7 @@ func TestARollbackEndsTheCutoverThatRunsHere(t *testing.T) {
 	}
 }
 
-// Rule 444: a target that was prepared but never restarted is taken off its
+// Rule 445: a target that was prepared but never restarted is taken off its
 // next start at once, and its next copies do not compare every file.
 func TestARollbackBeforeTheRestartKeepsTheDriveMarks(t *testing.T) {
 	a, _ := pauseTestApp(t)
@@ -230,7 +230,7 @@ func TestARollbackBeforeTheRestartKeepsTheDriveMarks(t *testing.T) {
 	}
 }
 
-// Rule 446: a stopped cutover leaves the next start of this computer alone,
+// Rule 447: a stopped cutover leaves the next start of this computer alone,
 // says so, and Continue arms it again right before the restart.
 func TestAStoppedCutoverSetsTheNextStartBack(t *testing.T) {
 	a, _ := pauseTestApp(t)

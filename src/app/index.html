@@ -25095,7 +25095,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(!rc||!lc){return rc||lc;}
       // The page reads one itself and the other comes with the target's state: the later cutover counts, then the newer reading of it.
       var ra=Date.parse(rpTime(rc.started))||0,la=Date.parse(rpTime(lc.started))||0;
-      // A finished cutover never runs again: the reading that knows it wins, also when the other came from a target that is gone now (rule 445).
+      // A finished cutover never runs again: the reading that knows it wins, also when the other came from a target that is gone now (rule 446).
       if(la===ra&&!!rc.done!==!!lc.done&&!rpTime(rc.rolledBack)&&!rpTime(lc.rolledBack)){return rc.done?rc:lc;}
       return la>ra||la===ra&&vsPlanNewer(li.volSyncPlan,rSt.plan)?lc:rc;
     }
@@ -30512,7 +30512,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // the cutover and the waits between them.
   function lcDownNote(cv,o,rolled){
     var at=Date.parse(rpTime(cv.downSince)||'');if(!at||rolled){return '';}
-    // When it ended is not known here, so no length is claimed (rule 445).
+    // When it ended is not known here, so no length is claimed (rule 446).
     if(rpTime(cv.heardAt)){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'. This computer did not hear when the moved server took over.';}
     if(o&&o.away){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'.';}
     var j=o&&o.agent?rpJob(o.agent,cv.job):null,s=j&&j.status&&j.status.state,end=Date.parse(rpTime(cv.finished)||'');
@@ -30523,7 +30523,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return 'The old server\'s services are still stopped, since '+fmtClock(cv.downSince)+'. The cutover waits for you.';
   }
   // lcAway: what is known of a cutover whose target went silent while it ran
-  // (rule 445). Its clocks stop at the last word, and Check now asks the
+  // (rule 446). Its clocks stop at the last word, and Check now asks the
   // target and the server at the old address again. null while all is well:
   // the restart at the end takes a while.
   var lcAwayAfter=120000,lcAsking={};
@@ -30552,7 +30552,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
     row.appendChild(b);box.appendChild(row);return box;
   }
-  // Rule 446: Stop the cutover, on the card and in Roll back the move. It
+  // Rule 447: Stop the cutover, on the card and in Roll back the move. It
   // asks only the target, works at once without the old server, and says
   // that the target won't restart only once the target answered so.
   var lcStops={};
@@ -34696,7 +34696,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var retell=!!(old&&['paused','idle','syncing','error','held'].indexOf(st.jobState)>=0&&rpTime(st.cutoverAt)&&!st.restoring);
     // Rule 398: only the target is left to tell; the button says so.
     var untold=retell&&rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job));lm.untold=untold;byId('lmRollback').textContent=untold?'Finish the rollback':'Restore services';
-    // Only while nothing says otherwise: a target that is silent, still cuts over or finished may be the moved server by now (rule 446).
+    // Only while nothing says otherwise: a target that is silent, still cuts over or finished may be the moved server by now (rule 447).
     var never=!!(verified&&st.neverStarted&&!moved&&!live.runs&&!live.done&&!live.silent),settled=never&&!!st.settled;
     var reviewed=never||!!byId('lmWrites').value,isolated=settled||byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
@@ -34720,7 +34720,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';offWhy(byId('lmLeave'),!byId('lmLeave').disabled?'':lm.sent==='leave'?'It was asked. The replacement restarts into its original Windows; Check now shows when it is done.':busy?'The server is being checked.':!reviewed?'Choose under Changes since cutover first.':'Choose Check now: the replacement and its job have to be read first.');
     byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy||!!lm.asked;
-    // Rule 444: the first answer that is still missing is marked and named.
+    // Rule 445: the first answer that is still missing is marked and named.
     var need='',step=!!(verified&&!live.runs&&!busy&&!st.restoring&&!lm.sent&&(old&&(cut||retell)||canPower||moved&&cut));
     if(step){need=!reviewed?'lmWritesBox':!moved&&!isolated?'lmIsolationBox':needTick&&!byId('lmOld').checked?'lmOldBox':'';}
     ['lmWritesBox','lmIsolationBox','lmOldBox'].forEach(function(id){byId(id).classList.toggle('lm-next',id===need);});
@@ -34924,7 +34924,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!j||!j.spec){return null;}
     var id=j.spec.id,st=j.status||{};
     if(cv&&cv.job===id&&(!cv.agent||cv.agent===agent)&&cv.done&&!cv.running&&!cv.error&&!rpTime(cv.rolledBack)){
-      // Heard of afterwards (rule 445): new to this computer from then on.
+      // Heard of afterwards (rule 446): new to this computer from then on.
       var rs=vmArr(cv.steps).filter(function(x){return x.id==='restart';})[0];
       if(rs&&rs.state==='done'&&rpTime(cv.finished)){return {key:'lc|'+cv.finished,at:rpTime(cv.heardAt)||cv.finished};}
     }

@@ -13097,7 +13097,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // A target that restarts at the end of a cutover: its last step is not shown as running.
   Object.assign(info.liveCut,{done:false,running:true,rolledBack:'',error:'',steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'running'}]});f.repl.targets[0].live.reachable=false;job.status.state='cut-over';
   await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-lc-away]');return n&&/Target restarting or away/.test(n.textContent)&&!/Step/.test(n.textContent);},null,{timeout:20000});
-  // Rule 445: silent for longer, the clocks stop, and it says what it does not know with one button.
+  // Rule 446: silent for longer, the clocks stop, and it says what it does not know with one button.
   const live=f.repl.targets[0].live,ag=f.repl.agents[0].live;info.liveCut.downSince=iso(6e5);live.lastContact=iso(3e5);
   await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('dialog[open]'));const lost=p.locator('#rpLiveSteps [data-lc-lost]');await lost.waitFor({timeout:20000});
   assert.match(await lost.textContent(),/cannot tell whether the cutover is finished.*BIRCH has not answered since.*Nothing answers at OAK|cannot tell whether the cutover is finished.*A server answers at OAK/);
@@ -14026,7 +14026,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Live rollback marks the answer that is still missing, and asks nothing the target knows itself (rule 444)',async()=>{const f=await fixture(browser);try{
+ await check('Live rollback marks the answer that is still missing, and asks nothing the target knows itself (rule 445)',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
    agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
@@ -14050,7 +14050,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await $('lmRollback').click();await $('cfmDialogGo').click();for(let i=0;i<100&&!calls.some(c=>c.action==='rollback');i++){await p.waitForTimeout(20);}
   assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Stop the cutover works on the card and in Roll back the move, and says stopped only on the word of the target (rule 446)',async()=>{const f=await fixture(browser);try{
+ await check('Stop the cutover works on the card and in Roll back the move, and says stopped only on the word of the target (rule 447)',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,disks:[]}};
   const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'}]};

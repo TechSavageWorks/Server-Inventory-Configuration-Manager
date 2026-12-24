@@ -623,6 +623,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [441](rules/441-450.md#rule-441) | A live cutover spends no time on waits of its own |
 | [442](rules/441-450.md#rule-442) | Drive Toolkit asks each drive for its own health report and warns before copying |
 | [443](rules/441-450.md#rule-443) | Drive Toolkit shows what uses a drive's space and cleans up only what is ticked |
-| [444](rules/441-450.md#rule-444) | A roll back asks only what nobody knows, and takes effect at once |
-| [445](rules/441-450.md#rule-445) | A cutover whose last report never arrived ends on the moved server's own word |
-| [446](rules/441-450.md#rule-446) | A person can stop a cutover at any moment before the restart |
+| [445](rules/441-450.md#rule-445) | A roll back asks only what nobody knows, and takes effect at once |
+| [446](rules/441-450.md#rule-446) | A cutover whose last report never arrived ends on the moved server's own word |
+| [447](rules/441-450.md#rule-447) | A person can stop a cutover at any moment before the restart |

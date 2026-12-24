@@ -124,7 +124,7 @@ func (r *lcRunner) StopFor(job string) bool {
 	return true
 }
 
-// lcActStop is a person's Stop the cutover (rule 446).
+// lcActStop is a person's Stop the cutover (rule 447).
 const lcActStop = "stop"
 
 // errLcHeld ends a cutover that a person stopped before the restart.
