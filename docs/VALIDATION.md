@@ -1,3 +1,15 @@
+## 3.6.60 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.60](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.60) | [7a97aaf56eaf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7a97aaf56eafd7cf7c4e3a6127015add9c650099) | [51497787470](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51497787470) (success) | `9e0e33053477d82d151035722689be96f633df82d8a0bd88cf92fa3aa20c20f5` |
+
+Published 2026-12-24 at 03:22 UTC. The prep and batch reused the passing checks of the same tree (rule 439); only `release/VERSION` changed between the tested tree and the tag. The batch also ran the Drive Toolkit whole-Windows VM test, which passed. The release run built and signed the 53,335,848-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.60.
+
+- **In-app update.** [3.6.44 to 3.6.60](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51500031402) and [3.6.59 to 3.6.60](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51500036296) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51500080527) passed and refreshed the demo and tour.
+- **Lab.** SQL Server was down a little over 4 minutes in one lab cutover, against about 5 and a half with 3.6.59. UAC prompts and physical desktop use were not exercised.
+
 ## 3.6.59 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
