@@ -900,7 +900,7 @@ func TestMoveSpaceKeepsItsScans(t *testing.T) {
 
 // A folder is looked through like a drive (rule 454): it gets a card, keeps
 // its scan, and is shown from the drive's own scan where there is one.
-func TestMoveSpaceLooksThroughFolders(t *testing.T) {
+func TestMoveWindowSpaceOfFolders(t *testing.T) {
 	e := &mvFakeEngine{facts: hpExampleFacts()}
 	m := mvUI(t, e)
 	m.until("the drive list", func() bool { return m.s.facts != nil })
@@ -977,7 +977,7 @@ func TestMoveSpaceLooksThroughFolders(t *testing.T) {
 }
 
 // The page shows what each person wants to see (rule 456), and remembers it.
-func TestMoveSpaceOptions(t *testing.T) {
+func TestMoveWindowSpaceOptions(t *testing.T) {
 	defer spUnit.Store("")
 	e := &mvFakeEngine{facts: hpExampleFacts()}
 	m := mvUI(t, e)
