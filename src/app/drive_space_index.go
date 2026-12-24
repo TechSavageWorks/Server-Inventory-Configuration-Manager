@@ -135,13 +135,13 @@ func (x *spIndex) find(path string) int32 {
 // finish adds everything up. used is what the drive says is used; what no
 // folder lists of it gets an entry of its own, so the sizes add up.
 func (x *spIndex) finish(used int64) {
-	total := int64(0)
+	total, drive := int64(0), len(x.name(x.root)) == len(`C:\`)
 	for i := range x.nodes {
 		if n := &x.nodes[i]; n.Flags&spUsed != 0 {
 			total += n.Bytes
 			if n.Flags&(spDir|spGroup) == 0 {
 				n.Files, n.Kind = 1, spKindOf(x.raw(int32(i)))
-				if n.Up == x.root && n.Kind == spProgram && n.Bytes >= growMiB {
+				if drive && n.Up == x.root && n.Kind == spProgram && n.Bytes >= growMiB {
 					n.Kind = spOther // the page file and the like
 				}
 			}
@@ -473,8 +473,11 @@ func spExplain(x *spIndex, id int32) string {
 		}
 		return "Used on the drive, but listed in no folder: room Windows sets aside for updates, and its own records."
 	}
-	path := strings.ToLower(strings.TrimPrefix(x.path(id), x.name(x.root)))
-	return spKnown[path]
+	path := x.path(id)
+	if len(path) < 3 || path[1] != ':' {
+		return "" // a folder on another computer
+	}
+	return spKnown[strings.ToLower(path[3:])]
 }
 
 var spKnown = map[string]string{

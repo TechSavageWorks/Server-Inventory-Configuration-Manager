@@ -414,3 +414,44 @@ func TestMoveSpaceCleansOnlyWhatIsTickedForReal(t *testing.T) {
 		t.Fatal("an update can never be installed after a clean-up")
 	}
 }
+
+// A folder is found by its local and by its network path (rule 454), also
+// when names in it are longer than Windows' old limit.
+func TestMoveSpaceScansOneFolderForReal(t *testing.T) {
+	m := spLab(t)
+	root := filepath.Join(mvSystemDrive(), "drive-toolkit-folder")
+	defer os.RemoveAll(`\\?\` + root)
+	deep := `\\?\` + filepath.Join(root, strings.Repeat("a", 120), strings.Repeat("b", 120), strings.Repeat("c", 60))
+	if err := os.MkdirAll(deep, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, size := range map[string]int64{deep + `\long.bin`: 3 * growMiB, `\\?\` + root + `\setup.exe`: 2 * growMiB} {
+		if err := os.WriteFile(path, make([]byte, size), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, place := range []string{root, `\\localhost\` + root[:1] + `$` + root[2:]} {
+		if err := m.Scan(place); err != nil {
+			t.Fatal(err)
+		}
+		st := m.ScanStatus()
+		for end := time.Now().Add(time.Minute); st.Running && time.Now().Before(end); st = m.ScanStatus() {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if st.Index == nil || st.Letter != place || st.Files != 2 || st.Bytes != 5*growMiB {
+			t.Fatalf("%s: %+v", place, st)
+		}
+		if id := st.Index.find(place + `\setup.exe`); id < 0 || st.Index.path(id) != place+`\setup.exe` {
+			t.Fatal(place, id)
+		}
+	}
+	if err := m.Scan(root + `\not there`); err != nil {
+		t.Fatal(err)
+	}
+	for m.ScanStatus().Running {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st := m.ScanStatus(); st.Error == "" || st.Index != nil {
+		t.Fatalf("a missing folder: %+v", st)
+	}
+}

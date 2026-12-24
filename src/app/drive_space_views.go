@@ -189,7 +189,7 @@ func (s *mvScreen) export() {
 			return
 		}
 	}
-	name := "Space on " + h.letter + " " + time.Now().Format("2006-01-02") + ".csv"
+	name := "Space on " + strings.ReplaceAll(spFolderName(h.letter), ":", "") + " " + time.Now().Format("2006-01-02") + ".csv"
 	go func() {
 		path, err := s.eng.SaveTable(name, func(w io.Writer) error { return x.export(w, at, only) })
 		s.Post(func() {
@@ -206,12 +206,17 @@ func (s *mvScreen) export() {
 func (s *mvScreen) viewPage() (page, foot []ui.Widget) {
 	h := &s.space
 	if h.scan.Error != "" {
-		return []ui.Widget{ui.Notice("safetyWarn", h.letter+": could not be read. "+h.scan.Error, ui.ToneBad)}, nil
+		return []ui.Widget{ui.Notice("safetyWarn", spPlace(h.letter)+" could not be read. "+h.scan.Error, ui.ToneBad)}, nil
 	}
 	if h.x == nil {
 		h.bar, h.note = &mvBar{}, mvText("", 12.5, ui.WeightNormal, ui.ToneMuted)
 		s.spaceNumbers()
-		return []ui.Widget{mvCard(mvText("Looking through "+h.letter+":", 14, ui.WeightBold, ui.ToneText), h.bar, h.note)}, nil
+		card := mvCard(mvText("Looking through "+spPlace(h.letter), 14, ui.WeightBold, ui.ToneText))
+		if !spIsFolder(h.letter) { // nobody knows beforehand how much is in a folder
+			card.Children = append(card.Children, h.bar)
+		}
+		card.Children = append(card.Children, h.note)
+		return []ui.Widget{card}, nil
 	}
 	s.scroll.MinH = 480
 	page = []ui.Widget{s.trail()}
@@ -1048,7 +1053,7 @@ func (s *mvScreen) changePage(fill func(ui.Widget) ui.Widget) []ui.Widget {
 	h := &s.space
 	past := h.scan.Past
 	if len(past) == 0 {
-		return []ui.Widget{ui.Notice("about", "This is the first look at "+h.letter+":. Drive Toolkit remembers it. When you open this page again another day, it shows what grew and what shrank since.", ui.ToneMuted)}
+		return []ui.Widget{ui.Notice("about", "This is the first look at "+spPlace(h.letter)+". Drive Toolkit remembers it. When you open this page again another day, it shows what grew and what shrank since.", ui.ToneMuted)}
 	}
 	var options []ui.Option
 	for i := len(past) - 1; i >= 0; i-- {
@@ -1058,11 +1063,11 @@ func (s *mvScreen) changePage(fill func(ui.Widget) ui.Widget) []ui.Widget {
 	when := ui.NewSelect(options, strconv.Itoa(with), func(v string) { h.past, _ = strconv.Atoi(v); s.render() })
 	when.PageLook, when.FixedW = true, 200
 	by := h.x.nodes[h.x.root].Bytes - past[with].Used
-	text := fmt.Sprintf("%s: uses %s more now.", h.letter, spSize(by))
+	text := fmt.Sprintf("%s uses %s more now.", spPlace(h.letter), spSize(by))
 	if by < 0 {
-		text = fmt.Sprintf("%s: uses %s less now.", h.letter, spSize(-by))
+		text = fmt.Sprintf("%s uses %s less now.", spPlace(h.letter), spSize(-by))
 	} else if by < growMiB {
-		text = h.letter + ": uses as much as then."
+		text = spPlace(h.letter) + " uses as much as then."
 	}
 	note := mvText(text+" A folder's number counts what is in it.", 12.5, ui.WeightNormal, ui.ToneMuted)
 	note.Grow, note.Shrink = 1, true

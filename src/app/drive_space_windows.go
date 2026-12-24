@@ -6,6 +6,7 @@ package main
 // not opened and files kept online are not downloaded.
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -104,7 +105,8 @@ func (m *mvWindows) ScanStatus() spScan {
 	return st
 }
 
-// Scan reads one volume in the background. A scan of another one ends.
+// Scan reads one volume, or one folder given by its path, in the background.
+// A scan of another one ends.
 func (m *mvWindows) Scan(letter string) error {
 	m.StopScan()
 	j := &m.space
@@ -122,10 +124,13 @@ func (m *mvWindows) Scan(letter string) error {
 				j.files.Add(files)
 			}
 		}
-		v, err := m.volume(letter)
+		var v spVolume
+		var err error
 		var x *spIndex
 		table := false
-		if err == nil {
+		if spIsFolder(letter) {
+			x, err = spWalk(letter, quit, found)
+		} else if v, err = m.volume(letter); err == nil {
 			j.mu.Lock()
 			if !quit.Load() {
 				j.st.Used = v.used()
@@ -200,13 +205,21 @@ func spTable(letter string, quit *atomic.Bool, found func(bytes, files int64)) (
 
 // keepPast adds a scan to a drive's earlier ones and returns those.
 func (m *mvWindows) keepPast(letter string, now spPast) []spPast {
-	root, _ := windows.UTF16PtrFromString(letter + `:\`)
+	on, folderID := letter+":", ""
+	if spIsFolder(letter) {
+		sum := sha256.Sum256([]byte(strings.ToLower(letter)))
+		on, folderID = filepath.VolumeName(letter), fmt.Sprintf("-%x", sum[:6])
+	}
+	root, err := windows.UTF16PtrFromString(on + `\`)
+	if err != nil {
+		return nil
+	}
 	var serial uint32
 	if err := windows.GetVolumeInformation(root, nil, 0, &serial, nil, nil, nil, 0); err != nil {
 		return nil
 	}
 	folder := filepath.Join(m.app.update.appDataRoot, "Space")
-	path := filepath.Join(folder, fmt.Sprintf("%08x.json", serial))
+	path := filepath.Join(folder, fmt.Sprintf("%08x%s.json", serial, folderID))
 	var all []spPast
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &all) != nil {
 		all = nil
@@ -226,7 +239,7 @@ func (m *mvWindows) keepPast(letter string, now spPast) []spPast {
 		err = os.Rename(path+".new", path)
 	}
 	if err != nil {
-		m.app.logUpdate("This look at %s: was not kept to compare with later: %v", letter, err)
+		m.app.logUpdate("This look at %s was not kept to compare with later: %v", spPlace(letter), err)
 	}
 	return all
 }
@@ -236,14 +249,24 @@ type spFolder struct {
 	path string
 }
 
+// spLongPath is a folder's path without a limit on its length.
+func spLongPath(path string) string {
+	path = strings.TrimRight(path, `\`) + `\`
+	if strings.HasPrefix(path, `\\`) {
+		return `\\?\UNC\` + path[2:]
+	}
+	return `\\?\` + path
+}
+
 // spWalk lists a folder and everything below it with several workers.
 func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*spIndex, error) {
 	vsEnableBackupRestorePrivileges()
 	x := newSpIndex(root)
+	long := spLongPath(root)
 	var (
 		mu     sync.Mutex
 		wake   = sync.NewCond(&mu)
-		queue  = []spFolder{{x.root, `\\?\` + strings.TrimSuffix(root, `\`) + `\`}}
+		queue  = []spFolder{{x.root, long}}
 		later  []spFolder // Windows' store of its own files
 		active int
 		seen   = map[int64]struct{}{} // file IDs, so a file with several names counts once

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -21,13 +22,38 @@ type spVolume struct {
 	Free   int64
 }
 
-func (v spVolume) title() string { return mvPartTitle(mvPart{Letter: v.Letter, Label: v.Label}) }
-func (v spVolume) used() int64   { return v.Bytes - v.Free }
+func (v spVolume) title() string {
+	if spIsFolder(v.Letter) {
+		return v.Letter
+	}
+	return mvPartTitle(mvPart{Letter: v.Letter, Label: v.Label})
+}
+func (v spVolume) used() int64 { return v.Bytes - v.Free }
+
+// What the Space page looks at is named by a drive's letter, or by a folder's
+// full path (rule 454).
+func spIsFolder(place string) bool { return len(place) > 1 }
+
+func spPlace(place string) string {
+	if spIsFolder(place) {
+		return place
+	}
+	return place + ":"
+}
+
+// spFolderName is a folder's own name, for its card and for file names.
+func spFolderName(path string) string {
+	path = strings.TrimRight(path, `\`)
+	if name := path[strings.LastIndexByte(path, '\\')+1:]; name != "" {
+		return name
+	}
+	return path
+}
 
 type spScan struct {
 	Running bool
-	Letter  string
-	Bytes   int64 // found so far
+	Letter  string // or a folder's path
+	Bytes   int64  // found so far
 	Files   int64
 	Used    int64 // what the volume says is used
 	Index   *spIndex

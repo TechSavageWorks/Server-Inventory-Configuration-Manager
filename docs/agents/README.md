@@ -633,3 +633,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [451](rules/451-460.md#rule-451) | A button in Tasks never moves because the state changed |
 | [452](rules/451-460.md#rule-452) | Drive Toolkit finishes a copy that stopped: the last step repeats itself, and Continue keeps what was copied |
 | [453](rules/451-460.md#rule-453) | Drive Toolkit's map: two levels, whole names, one Everything else block; a drive is scanned once while the app is open |
+| [454](rules/451-460.md#rule-454) | Drive Toolkit's Space page looks through folders too, kept and shown like drives |
+| [455](rules/451-460.md#rule-455) | Drive Toolkit opens without administrator rights; Restart as administrator, and a setting to always start that way |

@@ -60,7 +60,7 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 ### Health and space
 
 - **Drive health** is what the drive itself reports. Drives behind common ASMedia, Realtek and JMicron USB adapters are asked through the adapter. Others pass no report on, and then it says so. Not yet tested with a physical USB adapter.
-- **One look, seven views:** a map of the largest folders, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked. A drive is scanned once while the app is open; **Refresh** scans it again.
+- **One look, seven views:** a map of the largest folders, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked. A drive is scanned once while the app is open; **Refresh** scans it again. **Scan a folder…** does the same for one folder.
 - **Fast:** on NTFS drives Drive Toolkit reads the drive's own list of files. Other drives are read folder by folder, which takes longer.
 - **Explained:** click the page file, WinSxS and other large things of Windows to see what they are for and whether they can go.
 - **The Space page only looks.** It deletes nothing and does not download files that are kept online.
@@ -111,7 +111,7 @@ These are drawn by the app's own window on Windows, with example drives.
 
 ## Requirements
 
-- Windows x64, started as administrator.
+- Windows x64. **Space** and **Organize** work without administrator rights; everything else needs them.
 - To move Windows: a computer that starts with UEFI, a GPT system drive, and a new drive with room for the whole C: partition as large as it is now.
 - To move a partition: an NTFS data partition on a GPT drive, with free space next to it. C: of the running Windows cannot be moved.
 - Tested on Windows Server 2025 with virtual drives, and with a whole Windows 11 in a virtual machine. **Not yet tested on physical drives.**
@@ -120,8 +120,8 @@ These are drawn by the app's own window on Windows, with example drives.
 
 1. Make a backup of anything you cannot lose.
 2. Connect the new drive, inside the computer or over USB.
-3. Run `Drive-Toolkit.exe` and allow it to run as administrator.
-4. On **Move Windows**, pick the new drive and press **Review**.
+3. Run `Drive-Toolkit.exe`, open **Move Windows**, press **Restart as administrator** and allow it.
+4. Pick the new drive and press **Review**.
 5. Choose how much C: gets, check the drive's name and serial number, tick the box and press **Erase and copy**. Everything on the new drive is erased.
 6. When the copy is done, choose **Keep both drives in** or **Swap the drives**. For a drive in a USB enclosure the choices are **Put the new drive inside, keep the old one** or **Swap the drives**. Save your work, close your programs and press **Catch up and restart** or **Catch up and turn off**.
 
@@ -134,7 +134,9 @@ These are drawn by the app's own window on Windows, with example drives.
 - **Change a partition:** open **Partitions**, click it in the drawing and choose what to do at the bottom, such as **Extend…**, **Shrink…** or **Format…**.
 - **Make a new partition:** click free room and press **New partition…**. On a new drive press **Set up this drive…** first.
 - **Move a partition:** click it and press **Move…**. **Pause** stops it safely. The partition can be used again once the move is finished.
+- **Start as administrator:** press **Restart as administrator** where it is offered, or in **Settings**. Tick **Always start as administrator** there to start that way every time; Windows still asks for your permission.
 - **See what fills a drive:** open **Space** and pick the drive. Click anything to see what it is; double-click a folder to open it. Right-click for more, such as **Show in Explorer**.
+- **Look through one folder:** on **Space**, press **Scan a folder…**. Network folders work too. The folder gets a card beside the drives.
 - **Find files:** on **Space**, open **Largest files** and type part of a name, or an ending such as `*.mp4`. Pick a kind or an age to narrow it down.
 - **See what grew:** open **Space** now and again another day. **What grew** lists what changed in between.
 - **Keep a list:** **Export…** saves what is shown as a table for Excel.
@@ -150,7 +152,7 @@ Drive Toolkit checks GitHub when it opens, every 5 minutes while it is open, and
 
 | What | Where |
 | --- | --- |
-| Look, window size and place | `%LOCALAPPDATA%\Drive Toolkit\Settings` |
+| Look, window size and place, start as administrator | `%LOCALAPPDATA%\Drive Toolkit\Settings` |
 | Earlier looks at a drive, for **What grew** | `%LOCALAPPDATA%\Drive Toolkit\Space` |
 | Logs of copies, moves, clean-ups and updates | `%LOCALAPPDATA%\Drive Toolkit\Logs` |
 | What **Undo** needs, for the last 20 changes | `%LOCALAPPDATA%\Drive Toolkit\Organize` |
@@ -165,7 +167,7 @@ Drive Toolkit checks GitHub when it opens, every 5 minutes while it is open, and
 
 ## Development
 
-Read [AGENTS.md](../AGENTS.md) and rules [440](agents/rules/431-440.md#rule-440), [442 to 450](agents/rules/441-450.md#rule-442) and [452](agents/rules/451-460.md#rule-452) first.
+Read [AGENTS.md](../AGENTS.md) and rules [440](agents/rules/431-440.md#rule-440), [442 to 450](agents/rules/441-450.md#rule-442) and [452 to 455](agents/rules/451-460.md#rule-452) first.
 
 ```powershell
 npm ci --prefix .\scripts\icon-tools
