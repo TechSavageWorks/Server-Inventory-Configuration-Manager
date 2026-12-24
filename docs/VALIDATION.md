@@ -1,3 +1,27 @@
+## 3.6.62 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.62) | [5b7d6b23a903](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5b7d6b23a903b49c53ac63b5f00066b69d977e3e) | [51536083023](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51536083023) (success) | `0938881e5a0e3e39beb4a098b4504a6569dc47f53c7c48380b1b7b723a4846a2` |
+
+Published 2026-12-24 at 07:37 UTC. The prep and batch reused the passing checks of the same tree (rule 439); only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 53,396,272-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.62.
+
+- **In-app update.** [3.6.44 to 3.6.62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51538429006) and [3.6.61 to 3.6.62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51538432778) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51538181445) passed; the demo is rebuilt from the 3.6.62 page in this record.
+- **Lab.** A page change only, covered by the browser checks in CI. UAC prompts and physical desktop use were not exercised.
+
+## 3.6.61 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.61](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.61) | [cfd8753c83b6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cfd8753c83b6d3c7a9d8ee5e8afb695dbc5ca6f4) | [51530522117](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51530522117) (success) | `2722af5ea2d44809f39ff6fe8f20ce8955099a340477d528217e726c91a97491` |
+
+Published 2026-12-24 at 07:04 UTC. The prep and batch reused the passing checks of the same tree (rule 439); only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 53,395,240-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.61.
+
+- **In-app update.** [3.6.44 to 3.6.61](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51532608747) and [3.6.60 to 3.6.61](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51532612642) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51532758187) passed and refreshed the demo and tour.
+- **Lab.** #1351 passed a normal cutover, stop then roll back, stop then continue, a roll back after the restart, and a lost connection at the end. UAC prompts and physical desktop use were not exercised.
+
 ## 3.6.60 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |

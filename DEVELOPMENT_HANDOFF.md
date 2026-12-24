@@ -1,15 +1,19 @@
-## Tasks buttons stay in place · 3.6.62 prepared (2026-12-24, not published yet)
+## Tasks buttons stay in place · 3.6.62 published (2026-12-24)
 
-- Carries #1360 (rule 451, merged as 055770bb): the buttons under a job's Tasks stay in place when a server needs a fix. Version 3.6.62 in `main.go` and the collector.
+- [3.6.62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.62) shipped at 07:37 UTC from [5b7d6b23a903](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5b7d6b23a903b49c53ac63b5f00066b69d977e3e) (prep #1363, batch #1365, publish #1366; [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51536083023)). EXE SHA-256 `0938881e5a0e3e39beb4a098b4504a6569dc47f53c7c48380b1b7b723a4846a2`, 53,396,272 bytes.
+- Carries #1360 (rule 451): the buttons under a job's Tasks stay in place when a server needs a fix.
 - Page change only; the agent and the Target Service do not need this update.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51538429006) and from [3.6.61](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51538432778) to 3.6.62 each passed 46 checks.
 
-## Stop the cutover and a simpler roll back · 3.6.61 prepared (2026-12-24, not published yet)
+## Stop the cutover and a simpler roll back · 3.6.61 published (2026-12-24)
 
-- Carries #1351 (merged as d9b0d933): Stop the cutover ends a running cutover at any point before the new server restarts, and Continue the cutover carries on afterwards. Roll back the move asks less and no longer asks about new data when the new server never started as the moved one. A cutover no longer shows as Running for good when the computer running it loses its connection at the end. Version 3.6.61 in `main.go` and the collector.
+- [3.6.61](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.61) shipped at 07:04 UTC from [cfd8753c83b6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cfd8753c83b6d3c7a9d8ee5e8afb695dbc5ca6f4) (prep #1359, batch #1361, publish #1362; [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51530522117)). EXE SHA-256 `2722af5ea2d44809f39ff6fe8f20ce8955099a340477d528217e726c91a97491`, 53,395,240 bytes.
+- Carries #1351: Stop the cutover ends a running cutover at any point before the new server restarts, and Continue the cutover carries on afterwards. Roll back the move asks less and no longer asks about new data when the new server never started as the moved one. A cutover no longer shows as Running for good when the computer running it loses its connection at the end. Version 3.6.61 in `main.go` and the collector.
 - Lab passed every step: a normal cutover, stop then roll back, stop then continue, a roll back after the restart, and the lost connection.
 - One page test ("A Target Service that is too old…") has a race in the test itself; its fix comes with the next PR from the build thread.
-- The batch also carries Drive Toolkit 0.5.0 (#1355) and 0.6.0 (#1357), which publish as their own releases; they are not in these notes.
+- The batch also carried Drive Toolkit 0.5.0 (#1355) and 0.6.0 (#1357), which publish as their own releases; they are not in these notes.
 - The app and the new server's Target Service need the update.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51532608747) and from [3.6.60](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51532612642) to 3.6.61 each passed 46 checks.
 
 ## Shorter live cutover downtime · 3.6.60 published (2026-12-24)
 
