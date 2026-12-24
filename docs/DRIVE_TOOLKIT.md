@@ -93,6 +93,8 @@ These are drawn by the app's own window on Windows, with example drives.
 
 <details><summary><b>What uses the space</b></summary><br><img src="images/drive-toolkit/space.png" width="900" alt="A map of the largest folders on C:, each with its name and size"></details>
 
+<details><summary><b>Folders with a map beside them</b></summary><br><img src="images/drive-toolkit/space-folders.png" width="900" alt="The folders of C: with their share and size, and a map of the picked folder beside them"></details>
+
 <details><summary><b>Clean up</b></summary><br><img src="images/drive-toolkit/clean.png" width="900" alt="What Windows can remove, with the size of each and two of them ticked"></details>
 
 <details><summary><b>Sort into folders</b></summary><br><img src="images/drive-toolkit/organize.png" width="900" alt="The loose files of a folder with the folder each would go into, and a tick for each"></details>
