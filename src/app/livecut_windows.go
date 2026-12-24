@@ -1020,35 +1020,21 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 // lcAnswering tries every address and port at once and names what answered:
 // a connection or a refusal both mean the computer is up.
 func lcAnswering(ips, ports []string, agentPort string) string {
-	type hit struct{ ip, port string }
-	var (
-		mu   sync.Mutex
-		hits []hit
-		wg   sync.WaitGroup
-	)
+	type door struct{ ip, port string }
+	var doors []door
 	for _, ip := range ips {
 		for _, port := range ports {
-			wg.Add(1)
-			go func(ip, port string) {
-				defer wg.Done()
-				conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, port), 4*time.Second)
-				up := err == nil
-				if conn != nil {
-					conn.Close()
-				}
-				var errno syscall.Errno
-				if err != nil && errors.As(err, &errno) && errno == wsaeConnRefused {
-					up = true
-				}
-				if up {
-					mu.Lock()
-					hits = append(hits, hit{ip, port})
-					mu.Unlock()
-				}
-			}(ip, port)
+			doors = append(doors, door{ip, port})
 		}
 	}
-	wg.Wait()
+	hits := lcWhoAnswers(doors, func(d door) bool {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(d.ip, d.port), 4*time.Second)
+		if conn != nil {
+			conn.Close()
+		}
+		var errno syscall.Errno
+		return err == nil || errors.As(err, &errno) && errno == wsaeConnRefused
+	}, lcAnswerGrace)
 	if len(hits) == 0 {
 		return ""
 	}
@@ -1100,7 +1086,7 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		if o.progress != nil {
 			o.progress("Waiting for the original server to be turned off.")
 		}
-		_, err := o.guardWait(false)
+		_, err := o.guardWait(false, time.Time{})
 		return o.noteBack(err)
 	}
 	if step == "prepare" && o.offMore != nil {
@@ -1109,7 +1095,7 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 	o.stageName("guard", "Checking once more that nothing of the old server answers before this server takes its place.")
 	more := o.offMore
 	o.offMore = nil
-	return o.noteBack(lcOffSettle(more, o.originalSource, func() (string, error) { return o.guardWait(true) }, o.a.livecut.ConfirmOff))
+	return o.noteBack(lcOffSettle(more, o.originalSource, func(back time.Time) (string, error) { return o.guardWait(true, back) }, o.a.livecut.ConfirmOff))
 }
 
 func (o *lcWindowsOps) Prepared() bool {
@@ -1123,6 +1109,7 @@ func (o *lcWindowsOps) Prepared() bool {
 
 func (o *lcWindowsOps) Prepare() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	lcPreparedHere.Store(o.job, true)
 	if err := o.checkNICBinding(); err != nil {
 		return err
 	}
@@ -1277,7 +1264,7 @@ func (a *application) lcHeldCutover(ctx context.Context, targetID, job string) *
 			return mine(&info)
 		}
 	}
-	return a.livecut.View()
+	return a.lcViewNow()
 }
 
 // startLiveCutover runs the whole cutover in the background. It is a
@@ -1379,7 +1366,12 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		defer a.bhDropAhead()
 		log := func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }
 		a.livecut.Run(ops, log, time.Now)
-		if a.livecut.Stopped() {
+		if v := a.livecut.View(); v != nil && !v.Done {
+			// Rule 447: one that did not finish leaves this computer's next
+			// start alone. Continue the cutover arms it again.
+			a.lcDisarmKept(job)
+		}
+		if a.livecut.RolledBackNow() {
 			// Rolled back while it ran: what it prepared last goes too.
 			if note := a.lmCleanTarget(job); note != "" {
 				log(note)

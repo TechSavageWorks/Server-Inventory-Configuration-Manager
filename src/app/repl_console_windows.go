@@ -143,6 +143,9 @@ func (a *application) replConsoleLocked() *replConsole {
 		console.onHistory = func(agent replAgentRecord, prev, cur *replAgentLive) {
 			mhIngestReplLive(mhStoreForDir(a.update.appDataRoot), agent, prev, cur)
 		}
+		if !a.serviceMode {
+			console.onMoved = a.lcMovedAnswers
+		}
 		a.repl.console = console
 		if !a.serviceMode {
 			go a.replPoll()
@@ -1639,6 +1642,14 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		// needs a live plan bound to the job; without one the agent refuses
 		// a cut-over job itself.
 		finishLive := input.Action == "cutover" && matchedJob.Status.State == replStateCutDone
+		if finishLive && err == nil {
+			// The target refuses it too, but only after it has asked the
+			// old server itself (rule 445).
+			if _, why := lcCarriedState(held, input.Agent, input.ID, matchedJob.Status.State, matchedJob.Status.CutoverAt, input.OffStayed); why != "" {
+				a.replFail(response, http.StatusConflict, why)
+				return
+			}
+		}
 		if !finishLive && (input.Action == "cutover" || (input.Action == "schedule" && input.At != nil)) {
 			// One readiness decision for immediate, scheduled and bulk
 			// cutovers, read from the agent's answer just now.

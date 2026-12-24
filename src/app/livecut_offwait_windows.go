@@ -26,31 +26,31 @@ func (o *lcWindowsOps) offWait(probe func() string, beside bool) (string, error)
 		early = func(first time.Time) { o.offMore = lcOffRest(probe, first, lcOffEvery, time.Sleep, time.Now) }
 	}
 	agent, restarted := o.askOldAgent()
-	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Restarted: restarted, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Early: early, Sleep: time.Sleep, Now: time.Now}, o.offPower)
+	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Restarted: restarted, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Log: func(line string) { o.a.vmwareLog("Live cutover of job %s. %s", o.job, line) }, Early: early, Sleep: time.Sleep, Now: time.Now}, o.offPower)
 }
 
 // askOldAgent returns what the old server's agent says while it still
 // answers, and whether its Windows started again since it was asked to shut
 // down (rule 441). An agent older than 3.6.60 doesn't know the second. Both
-// use one reading, taken again after five seconds.
+// use one reading, taken again after five seconds. It is taken beside the
+// checks (rule 445): the network often goes away during such a question, and
+// waiting for its answer made the downtime up to seven seconds longer.
 func (o *lcWindowsOps) askOldAgent() (func(string) string, func(string) (bool, bool)) {
+	asked := &lcBeside{Ask: func() (replJobView, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return o.status(ctx)
+	}}
 	var (
 		at   time.Time
 		view replJobView
-		ok   bool
 	)
 	read := func(answering string) bool {
 		if !strings.Contains(answering, "the agent on ") {
 			return false
 		}
-		if !at.IsZero() && time.Since(at) < 5*time.Second {
-			return ok
-		}
-		at = time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		j, err := o.status(ctx)
-		view, ok = j, err == nil
+		var ok bool
+		view, at, ok = asked.Last(time.Now())
 		return ok
 	}
 	says := func(answering string) string {
@@ -73,10 +73,11 @@ func (o *lcWindowsOps) askOldAgent() (func(string) string, func(string) (bool, b
 }
 
 // guardWait waits until nothing of the old server answers before this
-// computer takes its place. gone: it had stopped answering before.
-func (o *lcWindowsOps) guardWait(gone bool) (string, error) {
+// computer takes its place. gone: it had stopped answering before; back: it
+// has answered again since then.
+func (o *lcWindowsOps) guardWait(gone bool, back time.Time) (string, error) {
 	_, restarted := o.askOldAgent()
-	note, still := lcWaitOffWatch(lcOffWatch{Probe: o.originalSource, Progress: o.progress, Stage: o.stageFn, Name: "guard", Window: lcOffWait, Every: lcOffEvery, Gone: gone, Restarted: restarted, Stopped: o.a.livecut.Stopped, Sleep: time.Sleep, Now: time.Now})
+	note, still := lcWaitOffWatch(lcOffWatch{Probe: o.originalSource, Progress: o.progress, Stage: o.stageFn, Name: "guard", Window: lcOffWait, Every: lcOffEvery, Gone: gone, BackAt: back, Restarted: restarted, Stopped: o.a.livecut.Stopped, Sleep: time.Sleep, Now: time.Now})
 	if still != nil {
 		return "", still
 	}

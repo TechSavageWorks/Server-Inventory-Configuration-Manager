@@ -743,6 +743,27 @@ type lmState struct {
 	Note          string            `json:"note,omitempty"`
 	// RunsFromCopy: it runs from a virtual disk copy (rule 346).
 	RunsFromCopy bool `json:"runsFromCopy,omitempty"`
+	// NeverStarted: the target says that it never started as the moved
+	// server, so there is no new data on it. Settled: it cannot start as
+	// that server by itself either, so nobody has to check that it is off
+	// (rule 445).
+	NeverStarted bool `json:"neverStarted,omitempty"`
+	Settled      bool `json:"settled,omitempty"`
+	// Untold: this roll back could not tell the target.
+	Untold bool `json:"untold,omitempty"`
+	// CutRuns: the cutover still runs on the target and would restart it.
+	CutRuns bool `json:"cutRuns,omitempty"`
+}
+
+// lmSettle takes over what the target knows of itself, v as read just now.
+// A target that still works on the cutover, or would start as the moved
+// server next, can be that server a moment later, so it settles nothing (lab,
+// 2026-12-24: "never started" was shown while it started).
+func (st *lmState) lmSettle(v *lcView, job string) {
+	mine := v != nil && v.Job == job && !st.Moved && !st.OtherMove
+	st.CutRuns = mine && v.Running
+	st.NeverStarted = mine && v.NeverStarted && !v.Running && !v.Armed
+	st.Settled = st.NeverStarted
 }
 
 // Bind the review to the endpoint, role and cutover observed in this
@@ -772,10 +793,13 @@ func lmReview(action, writes string, isolated bool, st lmState) string {
 	if action == "power" && (!st.PowerReady || st.Answering) {
 		return "Verify the previous cutover and confirm the old server is still off before starting it."
 	}
-	if writes != "none" && writes != "saved" {
+	if action == "power" && st.CutRuns {
+		return "The cutover still runs on the target and restarts it as the moved server. Choose Stop the cutover first."
+	}
+	if writes != "none" && writes != "saved" && !st.NeverStarted {
 		return "Account for writes on the moved server first. A rollback does not copy them back."
 	}
-	if (action == "power" || action == "rollback") && !isolated {
+	if (action == "power" || action == "rollback") && !isolated && !st.Settled {
 		return "Confirm at the console that the moved server is off or isolated. A missing reply is not enough."
 	}
 	if action == "leave" && st.JobState != replStateCutDone {

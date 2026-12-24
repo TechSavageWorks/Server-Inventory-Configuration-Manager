@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -29,6 +31,48 @@ var errLcRolledBack = errors.New("the move was rolled back, so this cutover ende
 // by one clock each, so the two computers' clocks don't have to agree.
 func lcStartedAgain(awake time.Duration, asked, at time.Time) bool {
 	return awake > 0 && !asked.IsZero() && awake < at.Sub(asked)
+}
+
+// lcBeside keeps the last answer to a question that is asked beside other
+// work, at most every five seconds and one at a time.
+type lcBeside struct {
+	Ask func() (replJobView, error)
+
+	mu    sync.Mutex
+	busy  bool
+	asked time.Time
+	at    time.Time
+	view  replJobView
+	ok    bool
+}
+
+// lcBesideAge is how long an answer counts.
+const lcBesideAge = 10 * time.Second
+
+// Last returns the last answer and when it was asked for, and asks again.
+// It never waits for longer than a moment, which is enough for a computer
+// that answers.
+func (b *lcBeside) Last(now time.Time) (replJobView, time.Time, bool) {
+	b.mu.Lock()
+	if !b.busy && (b.asked.IsZero() || now.Sub(b.asked) >= 5*time.Second) {
+		b.busy, b.asked = true, now
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			view, err := b.Ask()
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.busy, b.at, b.view, b.ok = false, now, view, err == nil
+		}()
+		b.mu.Unlock()
+		select {
+		case <-done:
+		case <-time.After(300 * time.Millisecond):
+		}
+		b.mu.Lock()
+	}
+	defer b.mu.Unlock()
+	return b.view, b.at, b.ok && now.Sub(b.at) < lcBesideAge
 }
 
 // lcBackText is why a cutover stops when the old server came back.
@@ -76,13 +120,77 @@ func (r *lcRunner) StopFor(job string) bool {
 	if r.view == nil || !r.view.Running || r.view.Job != job || r.mode == "failover" {
 		return false
 	}
-	r.stopAsked = true
+	r.stopAsked, r.stopWhy = true, errLcRolledBack
 	return true
 }
 
-// Stopped says whether StopFor ended this run.
+// lcActStop is a person's Stop the cutover (rule 447).
+const lcActStop = "stop"
+
+// errLcHeld ends a cutover that a person stopped before the restart.
+var errLcHeld = errors.New("it was stopped as asked, before this computer restarted as the moved server. This computer stays as it is. Choose Continue the cutover to carry on, or Roll back the move")
+
+// Hold is Stop the cutover: this job's running cutover ends after the part it
+// works on. A yes means that it cannot restart this computer any more; a no,
+// that nothing runs or that the restart was already given out.
+func (r *lcRunner) Hold(job string, at time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil || !r.view.Running || r.view.Job != job || r.mode == "failover" || r.restarting {
+		return false
+	}
+	if !r.stopAsked {
+		r.stopAsked, r.stopWhy, r.view.StopAsked = true, errLcHeld, at.UTC()
+		r.saveLocked()
+	}
+	return true
+}
+
+// takeRestart is the last moment at which the cutover can still be stopped.
+func (r *lcRunner) takeRestart() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restarting = !r.stopAsked
+	return r.restarting
+}
+
+// StopWhy is why this run was stopped.
+func (r *lcRunner) StopWhy() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopWhy == nil {
+		return errLcRolledBack
+	}
+	return r.stopWhy
+}
+
+// RolledBackNow says whether a roll back stopped this run.
+func (r *lcRunner) RolledBackNow() bool {
+	return r.Stopped() && r.StopWhy() == errLcRolledBack
+}
+
+// Stopped says whether StopFor or Hold ended this run.
 func (r *lcRunner) Stopped() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.stopAsked
+}
+
+// lcStopHeard is what the target answered to Stop the cutover, for the log of
+// the computer where it was chosen.
+func lcStopHeard(status int, body []byte, err error) string {
+	if err != nil {
+		return "The target did not answer (" + err.Error() + "), so it is not confirmed as stopped."
+	}
+	if status/100 == 2 {
+		return "The target confirmed: it does not restart as the moved server."
+	}
+	var said struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &said)
+	if said.Error == "" {
+		said.Error = fmt.Sprintf("HTTP %d", status)
+	}
+	return "Not stopped: " + said.Error
 }

@@ -13097,6 +13097,27 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // A target that restarts at the end of a cutover: its last step is not shown as running.
   Object.assign(info.liveCut,{done:false,running:true,rolledBack:'',error:'',steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'running'}]});f.repl.targets[0].live.reachable=false;job.status.state='cut-over';
   await p.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-lc-away]');return n&&/Target restarting or away/.test(n.textContent)&&!/Step/.test(n.textContent);},null,{timeout:20000});
+  // Rule 446: silent for longer, the clocks stop, and it says what it does not know with one button.
+  const live=f.repl.targets[0].live,ag=f.repl.agents[0].live;info.liveCut.downSince=iso(6e5);live.lastContact=iso(3e5);
+  await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('dialog[open]'));const lost=p.locator('#rpLiveSteps [data-lc-lost]');await lost.waitFor({timeout:20000});
+  assert.match(await lost.textContent(),/cannot tell whether the cutover is finished.*BIRCH has not answered since.*Nothing answers at OAK|cannot tell whether the cutover is finished.*A server answers at OAK/);
+  assert.equal(await lost.locator('button').count(),1);
+  const tl=()=>p.evaluate(()=>document.querySelector('#rpLiveSteps [data-lc-timeline]').textContent);
+  assert.match(await tl(),/last heard at step 2 of 2/);assert(!/Running for|have been down for/.test(await tl()));
+  const still=await tl();await p.waitForTimeout(2500);assert.equal(await tl(),still,'no counter runs on');
+  ag.tellsMoved=true;await lost.locator('[data-lc-check]').click();
+  await p.waitForFunction(()=>/The old server OAK answers, not the moved one/.test((document.querySelector('#rpLiveSteps [data-lc-lost]')||{}).textContent||''),null,{timeout:20000});
+  if(process.env.SIMM_LM_SHOT){await p.locator('#rpLiveSteps').screenshot({path:process.env.SIMM_LM_SHOT+'/lost.png'});}
+  // The moved server answers: this computer's record is closed, also while the page still holds the target's last word.
+  f.volsync.cutover=JSON.parse(JSON.stringify(info.liveCut));const kept=info.liveCut.steps;
+  const silent=r=>r.request().method()==='GET'?r.fulfill({status:502,json:{ok:false,error:'BIRCH is not answering. It may be restarting. This is asked again every few seconds.'}}):r.fallback();await p.route('**/api/repl/volsync*',silent);
+  await p.waitForFunction(()=>/BIRCH is not answering/.test(document.querySelector('#rpPlanReadStatus').textContent),null,{timeout:20000});
+  Object.assign(info.liveCut,{done:true,running:false,heardAt:iso(1e3),finished:iso(1e3),steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'done'}]});ag.movedFor=['jobA'];
+  await p.waitForFunction(()=>{const n=document.querySelector('#rpLiveSteps [data-lc-timeline]');return n&&/Cutover finished/.test(n.textContent)&&/Finished before/.test(n.textContent)&&!/Took|were down for/.test(n.textContent)&&!document.querySelector('[data-lc-lost]');},null,{timeout:20000});
+  await p.waitForFunction(()=>{const d=document.querySelector('#rpcoDialog');return d&&d.open&&/Post-cutover checklist/.test(d.textContent);},null,{timeout:20000});
+  await p.waitForFunction(()=>!document.querySelector('#rpPlanReadStatus').textContent,null,{timeout:10000});await p.unroute('**/api/repl/volsync*',silent);
+  await p.locator('#rpcoClose').click();
+  info.liveCut.steps=kept;delete info.liveCut.heardAt;delete info.liveCut.downSince;delete live.lastContact;delete ag.movedFor;delete ag.tellsMoved;f.volsync.cutover=info.liveCut;
   Object.assign(info.liveCut,{done:true,running:false,rolledBack:iso(88e6)});f.repl.targets[0].live.reachable=true;job.status.state='idle';
   await p.waitForFunction(()=>!document.querySelector('#rpRows [data-lc-away]'),null,{timeout:20000});
   // An older target of a job that replicates is offered too, and updates with one press.
@@ -13130,8 +13151,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
    summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:1,cutOver:0,alerts:0}});
   f.volsync.plan=plan;f.volsync.cutover=info.liveCut;
-  const calls=[],state={answering:true,version:'3.6.51',computer:'OAK',moved:false,jobState:'paused',cutoverAt:cutAt,review:'untold'};
-  await p.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){info.liveCut.rolledBack=iso(1000);Object.assign(job.status,{state:'idle',message:''});plan.pairs[1].finalOk=plan.pairs[1].lastFinal=false;}await r.fulfill({json:{ok:true,state}});});
+  let fails=true;const calls=[],state={answering:true,version:'3.6.51',computer:'OAK',moved:false,jobState:'paused',cutoverAt:cutAt,review:'untold'};
+  await p.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){if(fails){await r.fulfill({json:{ok:true,state:Object.assign({untold:true},state)}});return;}setTimeout(()=>{info.liveCut.rolledBack=iso(1000);},6000);Object.assign(job.status,{state:'idle',message:''});plan.pairs[1].finalOk=plan.pairs[1].lastFinal=false;}await r.fulfill({json:{ok:true,state}});});
   await goTool(f,'replicate');const b=p.locator('#rpRows [data-rp-lm="ag1|jobA"]');await b.waitFor({timeout:15000});
   assert.match(await b.textContent(),/Finish the rollback/);assert.equal(await p.locator('#rpRows [data-rp-untold]').textContent(),'Rollback not finished');
   assert.equal(await p.locator('#rpRows [data-rp-goto-cutover]').count(),0,'no Cut over that cannot work');
@@ -13149,8 +13170,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.locator('#lmWrites').selectOption('none');await p.locator('#lmIsolated').check();await p.screenshot({path:out+'/rollback-not-finished.png'});
   assert.match(await p.locator('#lmSteps').textContent(),/the target was not told/);assert.equal(await p.locator('#lmRollback').textContent(),'Finish the rollback');
   await p.locator('#lmRollback').click();assert.match(await p.locator('#cfmDialog').textContent(),/Nothing changes on the original server/);await p.locator('#cfmDialogGo').click();
-  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-untold]'),null,{timeout:20000});
-  assert.equal(calls.filter(c=>c.action==='rollback').length,1);
+  // Told or not is said once it is known: a target that did not answer, then one that did while this page still holds its last word.
+  await p.waitForFunction(()=>!document.querySelector('#lmRollback').disabled,null,{timeout:10000});assert.match(await p.locator('#lmSteps').textContent(),/the target was not told/);
+  fails=false;await p.locator('#lmRollback').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>/Telling the target/.test(document.querySelector('#lmSteps').textContent),null,{timeout:10000});assert(!/not told/.test(await p.locator('#lmSteps').textContent()));
+  await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-untold]')&&!/Telling|not told/.test(document.querySelector('#lmSteps').textContent),null,{timeout:20000});
+  assert.equal(calls.filter(c=>c.action==='rollback').length,2);
   // While the replacement still runs as the moved server, step 1 is the way and nothing warns.
   Object.assign(state,{moved:true,jobState:'cut-over',review:'moved'});await p.locator('#lmCheck').click();await p.waitForFunction(()=>document.querySelector('#lmStartWarn').classList.contains('hidden'),null,{timeout:10000});
   await p.locator('#lmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
@@ -14000,6 +14025,88 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await click('lmRollback');await click('cfmDialogGo');await p.waitForFunction(()=>document.querySelector('#lmRollback').disabled);
   assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Live rollback marks the answer that is still missing, and asks nothing the target knows itself (rule 445)',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:true,version:'3.6.61',computer:'OLDSRV',moved:false,jobState:'cut-over',review:'old',cutoverAt:'2026-12-24T01:00:00Z'};
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){Object.assign(state,{jobState:'paused',review:'done'});}await r.fulfill({json:{ok:true,state}});});
+  await goTool(f,'replicate');const p=f.page,$=id=>p.locator('#'+id),marked=()=>p.locator('#lmDialog .lm-next').evaluateAll(a=>a.map(x=>x.id).join());
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  const read=async s=>{Object.assign(state,s);const n=calls.length;await $('lmCheck').click();for(let i=0;i<100&&calls.length===n;i++){await p.waitForTimeout(20);}await p.waitForSelector('#lmCheck:enabled');};
+  assert.equal(await marked(),'lmWritesBox');assert.match(await $('lmStatus').textContent(),/Next: choose an answer under Changes since cutover/);
+  if(process.env.SIMM_LM_SHOT){await $('lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'-ask.png'});}
+  await $('lmWrites').selectOption('none');assert.equal(await marked(),'lmIsolationBox');assert.match(await $('lmStatus').textContent(),/tick the box above/);assert(await $('lmRollback').isDisabled());
+  await $('lmIsolated').check();assert.equal(await marked(),'');assert(await $('lmRollback').isEnabled());assert(!/Next:/.test(await $('lmStatus').textContent()));
+  // Off, still prepared: only the isolation has to be checked.
+  await read({answering:false,computer:'',powerReady:true,powerWay:'vm',review:'off',neverStarted:true,settled:false});
+  assert(await $('lmWritesBox').isHidden());assert(await $('lmNever').isVisible());assert.equal(await marked(),'lmIsolationBox');assert(await $('lmPower').isDisabled());
+  // The old server answers and the target never started as the moved one: nothing is left to answer.
+  await read({answering:true,computer:'OLDSRV',powerReady:false,review:'old',settled:true});
+  assert(await $('lmAsk').isHidden());assert.equal(await marked(),'');assert(!/questions above/.test(await $('lmStatus').textContent()));assert(await $('lmRollback').isEnabled());
+  if(process.env.SIMM_LM_SHOT){await $('lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'-settled.png'});}
+  await $('lmRollback').click();await $('cfmDialogGo').click();for(let i=0;i<100&&!calls.some(c=>c.action==='rollback');i++){await p.waitForTimeout(20);}
+  assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Stop the cutover works on the card and in Roll back the move, and says stopped only on the word of the target (rule 447)',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'}]};
+  ['D','E','F','G','H'].forEach(letter=>plan.pairs.push({letter,dest:letter+':\\',state:'done',finalOk:true,lastFinal:true}));
+  const cut={agent:'ag1',job:'jobA',running:true,started:iso(3e5),neverStarted:true,steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'running'},{id:'restart',title:'Restart',state:'pending'}]};
+  const info={computer:'BIRCH',capabilities:['volsync'],volSyncPlan:plan,liveCut:cut};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.volsync.plan=plan;f.volsync.cutover=cut;
+  const stops=[];let refuse='';await p.route('**/api/repl/volsync*',async r=>{const q=r.request();if(q.method()!=='POST'||q.postDataJSON().action!=='stop'){return r.fallback();}
+   stops.push([new URL(q.url()).searchParams.get('target'),q.postDataJSON()]);if(refuse){return r.fulfill({status:502,json:{ok:false,error:refuse}});}cut.stopAsked=iso(0);await r.fulfill({json:{ok:true,cutover:cut}});});
+  let slow;const state={answering:false,version:'3.6.61',computer:'',moved:false,jobState:'cut-over',review:'off',powerReady:true,powerWay:'vm',cutoverAt:iso(3e5),neverStarted:true,settled:true};
+  await p.route('**/api/repl/livetarget-rollback',async r=>{if(slow){await slow;}await r.fulfill({json:{ok:true,state}});});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await p.locator('#rpLiveSteps [data-lc-timeline]').waitFor({timeout:20000});
+  assert.equal(await p.locator('[data-lc-stop-go]').count(),0,'a Target Service that cannot stop is never asked');
+  info.capabilities.push('stop-cutover');
+  const card=p.locator('.dp-pane .dp-stop');await card.locator('[data-lc-stop-go]').waitFor({timeout:20000});
+  // In view without scrolling, and still in view at the end of the pane, on a small screen too.
+  const seen=(end)=>p.evaluate(end=>{const b=document.querySelector('.dp-pane [data-lc-stop-go]');const s=b.closest('.dp-pane').querySelector('.dp-body');{s.scrollTop=end?s.scrollHeight:0;}const r=b.getBoundingClientRect(),top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {ok:top===b&&r.bottom<=innerHeight&&s.scrollHeight>s.clientHeight,pane:s&&(s.id||s.className),room:s&&s.scrollHeight-s.clientHeight,top:r.top,paneTop:s&&s.getBoundingClientRect().top,paneBottom:s&&s.getBoundingClientRect().bottom};},end);
+  for(const [width,height] of [[1366,768],[1024,768]]){await p.setViewportSize({width,height});await p.waitForTimeout(400);if(process.env.SIMM_LM_SHOT){await seen(false);await p.screenshot({path:process.env.SIMM_LM_SHOT+'/stop-'+width+'.png'});}
+   for(const end of [false,true]){const at=await seen(end);assert(at.ok,width+' '+end+' '+JSON.stringify(at));}}
+  // Roll back the move while its own check still waits: the button is there, and nothing claims that the target never started.
+  let go;slow=new Promise(x=>{go=x;});await viaTask(f,'[data-rp-lm="ag1|jobA"]');await p.waitForSelector('#lmDialog[open]');
+  const dlg=p.locator('#lmStop');await dlg.locator('[data-lc-stop-go]:enabled').waitFor({timeout:5000});assert.equal(stops.length,0,'opening the window stops nothing');
+  go();slow=null;await p.waitForSelector('#lmCheck:enabled');
+  assert(await p.locator('#lmNever').isHidden());assert(await p.locator('#lmPower').isDisabled());
+  if(process.env.SIMM_LM_SHOT){await p.locator('#lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'/stop-dialog.png'});}
+  // No answer: not stopped, and said so.
+  refuse='BIRCH is not answering.';await dlg.locator('[data-lc-stop-go]').click();
+  await p.waitForFunction(()=>/Not confirmed as stopped: BIRCH is not answering\. BIRCH may still restart/.test(document.querySelector('#lmStop').textContent),null,{timeout:10000});
+  assert(!/confirmed: it does not restart/.test(await dlg.textContent()));
+  refuse='';await dlg.locator('[data-lc-stop-go]').click();
+  await p.waitForFunction(()=>/BIRCH confirmed: it does not restart as the moved server/.test(document.querySelector('#lmStop').textContent),null,{timeout:10000});
+  assert.equal(stops.length,2);assert.equal(stops[1][0],'tg1');assert.deepEqual(stops[1][1],{action:'stop',agent:'ag1',job:'jobA'});
+  assert(await p.locator('#lmNever').isHidden(),'it still runs');
+  // The run ended: the text comes, without a press. The target goes silent or finishes: it goes, without a press.
+  const sees=(v)=>p.waitForFunction(x=>document.querySelector('#lmNever').classList.contains('hidden')!==x,v,{timeout:20000});
+  Object.assign(cut,{running:false,error:'it was stopped as asked'});cut.steps[1].state='failed';await sees(true);assert(await p.locator('#lmPower').isEnabled()||await p.locator('#lmIsolated').isVisible());
+  f.repl.targets[0].live.reachable=false;await sees(false);f.repl.targets[0].live.reachable=true;await sees(true);
+  Object.assign(cut,{done:true,error:''});await sees(false);
+  // On the card, with an old server that does not answer.
+  await p.locator('#lmClose').click();Object.assign(cut,{done:false,running:true,started:iso(1e3)});delete cut.stopAsked;cut.steps[1].state='running';f.repl.agents[0].live.reachable=false;
+  await card.locator('[data-lc-stop-go]').waitFor({timeout:20000});if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'/stop-card.png'});}
+  await card.locator('[data-lc-stop-go]').click();await p.waitForFunction(()=>/confirmed: it does not restart/.test((document.querySelector('#rpLiveSteps [data-lc-stop-note]')||{}).textContent||''),null,{timeout:10000});
+  assert.equal(stops.length,3);assert.equal(await card.locator('[data-lc-stop-go]').count(),0);
+  // Too late: the answer stays on the finished card.
+  refuse='The target service did not answer: reset.';Object.assign(cut,{started:iso(500)});delete cut.stopAsked;await card.locator('[data-lc-stop-go]').click({timeout:20000});
+  await p.waitForFunction(()=>/Not confirmed as stopped/.test((document.querySelector('#rpLiveSteps [data-lc-stop-note]')||{}).textContent||''),null,{timeout:10000});
+  cut.steps[1].state='done';cut.steps[2].state='running';await p.waitForFunction(()=>/came too late: BIRCH was already restarting/.test((document.querySelector('#rpLiveSteps [data-lc-stop-note]')||{}).textContent||'')&&!document.querySelector('.dp-pane [data-lc-stop-go]'),null,{timeout:20000});
+  cut.steps[2].state='done';Object.assign(cut,{done:true,running:false,finished:iso(0)});
+  await p.waitForFunction(()=>/Cutover finished/.test(document.querySelector('#rpLiveSteps').textContent)&&/Stop the cutover came too late/.test((document.querySelector('#rpLiveSteps [data-lc-stop-note]')||{}).textContent||''),null,{timeout:20000});
+  await p.waitForFunction(()=>{const d=document.querySelector('#rpcoDialog');return d.open&&/^Stop the cutover came too late/.test(document.querySelector('#rpcoIntro').textContent);},null,{timeout:20000});
+  assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live rollback: an old VM whose adapters will not connect again can start without its network in one press (rule 371)',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';

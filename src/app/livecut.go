@@ -63,6 +63,11 @@ type lcView struct {
 	Steps    []lcStep  `json:"steps"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitempty"`
+	// HeardAt is set when the target's last report never arrived and the
+	// moved server's own answer ended this record (rule 446). Finished is
+	// then when that Windows started, or else when it answered: the cutover
+	// ended before.
+	HeardAt time.Time `json:"heardAt,omitempty"`
 	// EarlierSeconds is how long the runs before this one took, EarlierRuns
 	// how many there were: a cutover that was continued took all of them.
 	EarlierSeconds float64 `json:"earlierSeconds,omitempty"`
@@ -76,6 +81,14 @@ type lcView struct {
 	// CameBack is when the old server was found running again during this
 	// cutover (rule 441): it may have been written to since its last copy.
 	CameBack time.Time `json:"cameBack,omitempty"`
+	// StopAsked is when a person asked this running cutover to stop (rule
+	// 447). From then on it never restarts this computer.
+	StopAsked time.Time `json:"stopAsked,omitempty"`
+	// NeverStarted: this computer is known not to have started as the moved
+	// server, so nothing new is on it. Armed: its next start would be that
+	// one. Both are worked out when the record is read (rule 445).
+	NeverStarted bool `json:"neverStarted,omitempty"`
+	Armed        bool `json:"armed,omitempty"`
 	// FinalVerify is the verification chosen for the final drive copy
 	// (rule 294: after, changed, before or downtime).
 	FinalVerify string `json:"finalVerify,omitempty"`
@@ -239,6 +252,8 @@ type lcRunner struct {
 	// this run was rolled back while it worked (livecut_again.go).
 	offFirstAt time.Time
 	stopAsked  bool
+	stopWhy    error // errLcRolledBack or errLcHeld
+	restarting bool  // the restart was given out: nothing here stops it
 }
 
 // lcSaved is the runner's record on disk.
@@ -649,7 +664,7 @@ const (
 	lcOffChecks = 3
 	lcOffEvery  = 10 * time.Second
 	// lcOffBusy is the time between checks while something still answers.
-	lcOffBusy = 3 * time.Second
+	lcOffBusy = time.Second
 	lcOffWait = 20 * time.Minute
 )
 
@@ -749,7 +764,7 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 		return errors.New("the drive, network or shutdown plan changed after the source shutdown step. Restore the original plan and review the cutover before retrying")
 	}
 	r.binding = binding
-	r.offPrev, r.stopAsked = nil, false
+	r.offPrev, r.stopAsked, r.stopWhy, r.restarting = nil, false, nil, false
 	if !carried["askedShutdown"] {
 		r.shutdownAccepted, r.shutdownTried = false, false
 		r.offAskedAt, r.offNext, r.offFirstAt = time.Time{}, nil, time.Time{}
@@ -944,14 +959,16 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		r.mu.Unlock()
 		r.emitHistory(ops, true)
 	}
-	// Rule 441: a roll back ends the run here, before the next part of it.
+	// Rules 441 and 447: a roll back or a person ends the run here, before
+	// the next part of it.
 	stopped := func(step lcStep) bool {
 		if !r.Stopped() {
 			return false
 		}
-		r.endStep(step.ID, "failed", errLcRolledBack.Error(), now())
-		log(step.Title + " stopped: " + errLcRolledBack.Error())
-		finish(errLcRolledBack)
+		why := r.StopWhy()
+		r.endStep(step.ID, "failed", why.Error(), now())
+		log(step.Title + " stopped: " + why.Error())
+		finish(why)
 		return true
 	}
 	for _, step := range steps {
@@ -1079,6 +1096,10 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		}
 		start()
 		if step.ID == "restart" {
+			if !r.takeRestart() {
+				stopped(step)
+				return
+			}
 			// Persist all completed cutover phases synchronously before OS
 			// restart can terminate the process.
 			r.emitHistory(ops, false)
