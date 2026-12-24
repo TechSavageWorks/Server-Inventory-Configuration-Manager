@@ -511,7 +511,7 @@ func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 	card.Children = append(card.Children, mvText("On it now: "+mvHolds(d), 12.5, ui.WeightNormal, ui.ToneText))
 	card.Children = append(card.Children, hpNotice(d, false)...)
 	if d.Copy != nil {
-		when := d.Copy.At.Local().Format("January 2, 3:04 PM")
+		when := uiWhen(d.Copy.At)
 		if d.Copy.Used {
 			card.Children = append(card.Children, mvText("It holds a copy of this Windows from "+when+" that has already been used, so changes cannot be brought over anymore.", 12.5, ui.WeightNormal, ui.ToneMuted))
 		} else {
@@ -663,7 +663,7 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 	if s.st.Catching && s.st.Done {
 		text = "The copy on " + name + " is up to date. " + spSize(s.st.Changed) + " had changed and was read back after copying."
 	} else if s.target.Copy != nil {
-		text = "Windows was copied to " + name + " on " + s.target.Copy.At.Local().Format("January 2, 3:04 PM") + "."
+		text = "Windows was copied to " + name + " on " + uiWhen(s.target.Copy.At) + "."
 	}
 	page = []ui.Widget{ui.Notice("check", text, ui.ToneGood)}
 	if s.catchErr != "" {
