@@ -10826,6 +10826,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await top.click();await f.page.waitForSelector('#asFormCutover:not(.hidden)');assert(await f.page.evaluate(()=>document.querySelector('#asFormCutover').open));
    assert.equal(await f.page.locator('#asCutPreview li').count(),1);await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#asFormCutover').open);
   }
+  // Rule 451: a fix or a new main action never pushes Sync now or Pause away under the pointer.
+  const places=()=>f.page.evaluate(()=>['Sync now','Pause','Test failover…','Test failover'].map(l=>{const n=document.querySelector('#asPane .dp-tasks [data-label="'+l+'"]');return n?Math.round(n.getBoundingClientRect().top-document.querySelector('#asPane .dp-tasks').getBoundingClientRect().top):null;}));
+  const calm={actions:['sync','pause','test','cutover','wave'],state:'insync',stateText:'In sync',cutoverMissed:'',copiesEnded:false,reason:''},base=Object.assign({},f.servers.rows[2]),show=async(s,want)=>{f.servers.rows[2]=Object.assign({},base,calm,s);await f.page.waitForFunction(l=>!!document.querySelector('#asPane .dp-tasks [data-label="'+l+'"]')===true,want,{timeout:15000});await f.page.waitForTimeout(300);};
+  await f.page.locator('[data-as-row="job:a1|j1"]').uncheck();await f.page.locator('#asRows tr[data-dp-key="job:a1|j1"] td').nth(1).click().catch(()=>{});await show({},'Pause');
+  const before=await places();assert(before[0]!==null&&before[1]!==null,JSON.stringify(before));
+  await show({actions:calm.actions.concat('resumecutover'),cutoverMissed:'It did not start.'},'Cut over now…');if(process.env.SIMM_LM_SHOT){await f.page.screenshot({path:process.env.SIMM_LM_SHOT+'/tasks.png'});}assert.deepEqual(await places(),before,'a missed cutover');
+  await show({actions:['sync','pause','test','wave']},'Pause');await f.page.waitForFunction(()=>!document.querySelector('#asPane .dp-tasks [data-label="Cut over…"]'));assert.deepEqual(await places(),before,'no main action');
+  f.servers.rows[2]=base;await f.page.locator('[data-as-row="job:a1|j1"]').check();
   // Create jobs: this Hyper-V host is the default target; no receiver details to type.
   await f.page.locator('#asColumns').click();await f.page.locator('#asSelectBy').selectOption('none');await f.page.locator('#colsClose').click();await f.page.locator('[data-as-row="agent:a4"]').check();
   await viaTask(f,'[data-as-act="createjob"]');await f.page.waitForSelector('#asFormJobs:not(.hidden)');
@@ -13104,6 +13112,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await lost.locator('button').count(),1);
   const tl=()=>p.evaluate(()=>document.querySelector('#rpLiveSteps [data-lc-timeline]').textContent);
   assert.match(await tl(),/last heard at step 2 of 2/);assert(!/Running for|have been down for/.test(await tl()));
+  // The cutover comes from two readings, so wait until the one with this has arrived.
+  await p.waitForFunction(()=>/services stopped at/.test(document.querySelector('#rpLiveSteps [data-lc-timeline]').textContent),null,{timeout:20000});
   const still=await tl();await p.waitForTimeout(2500);assert.equal(await tl(),still,'no counter runs on');
   ag.tellsMoved=true;await lost.locator('[data-lc-check]').click();
   await p.waitForFunction(()=>/The old server OAK answers, not the moved one/.test((document.querySelector('#rpLiveSteps [data-lc-lost]')||{}).textContent||''),null,{timeout:20000});
