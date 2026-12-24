@@ -10,6 +10,7 @@ package main
 // Recovery are written new.
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -72,6 +73,8 @@ type mvDisk struct {
 	Block  string `json:"block,omitempty"`
 	// What the drive says about its own condition.
 	Check *hpCheck `json:"-"`
+	// The record of a finished copy of this Windows on it.
+	Copy *mvMoved `json:"-"`
 }
 
 type mvFacts struct {
@@ -93,8 +96,10 @@ type mvNewPart struct {
 	Offset int64  `json:"offset"`
 	Bytes  int64  `json:"bytes"`
 	From   int    `json:"from,omitempty"` // the old drive's partition number
-	Letter string `json:"letter,omitempty"`
-	Label  string `json:"label,omitempty"`
+	// Its GUID, in the record of a finished copy.
+	FromGUID string `json:"fromGuid,omitempty"`
+	Letter   string `json:"letter,omitempty"`
+	Label    string `json:"label,omitempty"`
 	// Filled in once the partition exists.
 	GUID   string `json:"guid,omitempty"`
 	Volume string `json:"volume,omitempty"`
@@ -112,6 +117,27 @@ type mvPlan struct {
 	CopyBytes int64       `json:"copyBytes"`
 	LeftOut   []mvPart    `json:"leftOut"`
 	BitLocker bool        `json:"bitLocker"`
+}
+
+// mvMoved is the record on the new drive (moved.json). The copy of Windows
+// reads it on its first start.
+type mvMoved struct {
+	Old      string    `json:"old"` // the old drive's name
+	New      string    `json:"new"`
+	OldGUID  string    `json:"oldGuid"` // its Windows partition
+	OldID    string    `json:"oldId"`   // its unique ID in Windows
+	NewGUID  string    `json:"newGuid"`
+	Start    mvNewPart `json:"start"`
+	Recovery mvNewPart `json:"recovery"`
+	Image    bool      `json:"image"` // Recovery holds Winre.wim
+	Sector   int64     `json:"sector"`
+	Number   int       `json:"number"` // the start partition's number
+	Was      bool      `json:"wasBitLocker"`
+	At       time.Time `json:"at"`
+	Finished bool      `json:"finished"`
+	// Every partition of the copy, to bring later changes over.
+	Parts []mvNewPart `json:"parts,omitempty"`
+	Used  bool        `json:"-"` // Windows has run from it
 }
 
 func (p mvPlan) windows() *mvNewPart {
@@ -491,6 +517,158 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 		step("check", r.Length)
 	}
 	return nil
+}
+
+const mvCompare = 64 << 10 // what differs is copied in blocks of this size
+
+// mvDiffer reads the ranges of both volumes side by side and returns the
+// parts that differ. It writes nothing, so it can be stopped at any moment.
+func mvDiffer(ctx context.Context, src, dst io.ReaderAt, ranges []vmCopyRange, step func(half string, bytes int64)) ([]vmCopyRange, error) {
+	head, rest := mvPieces(ranges)
+	pieces := append(head, rest...)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type block struct {
+		buf []byte
+		err error
+	}
+	// Each drive has a reader of its own that stays a few blocks ahead.
+	reader := func(r io.ReaderAt, what string) (<-chan block, chan<- []byte) {
+		free, out := make(chan []byte, 3), make(chan block, 3)
+		for i := 0; i < cap(free); i++ {
+			free <- mvBuffer(mvChunk)
+		}
+		go func() {
+			defer close(out)
+			for _, p := range pieces {
+				select {
+				case buf := <-free:
+					err := mvReadFull(ctx, r, buf[:p.Length], p.Start, what)
+					select {
+					case out <- block{buf, err}:
+					case <-ctx.Done():
+						return
+					}
+					if err != nil {
+						return
+					}
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		return out, free
+	}
+	a, freeA := reader(src, "reading the Windows drive")
+	b, freeB := reader(dst, "reading the new drive")
+	var out []vmCopyRange
+	for _, p := range pieces {
+		one, okA := <-a
+		two, okB := <-b
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !okA || !okB {
+			return nil, errors.New("the comparison ended early")
+		}
+		if one.err != nil {
+			return nil, one.err
+		}
+		if two.err != nil {
+			return nil, two.err
+		}
+		for at := int64(0); at < p.Length; {
+			end := at + mvCompare - (p.Start+at)%mvCompare
+			if end > p.Length {
+				end = p.Length
+			}
+			if !bytes.Equal(one.buf[at:end], two.buf[at:end]) {
+				out = append(out, vmCopyRange{Start: p.Start + at, Length: end - at})
+			}
+			at = end
+		}
+		freeA <- one.buf
+		freeB <- two.buf
+		step("copy", p.Length)
+	}
+	return replMergeRanges(out), nil
+}
+
+// mvUpdateVolume makes a copied volume equal to src again by writing the
+// ranges that differ. The volume has no boot sector until everything else
+// was read back, so Windows never opens a half-updated copy.
+func mvUpdateVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, all, differ []vmCopyRange, step func(half string, bytes int64)) error {
+	head, _ := mvPieces(all)
+	if len(head) == 0 || head[0].Start != 0 {
+		return errors.New("the start of the volume is not part of the copy")
+	}
+	if err := mvWriteFull(ctx, dst, mvBuffer(mvAlign), 0); err != nil {
+		return err
+	}
+	if err := dst.Flush(); err != nil {
+		return fmt.Errorf("saving the new drive's cache: %w", err)
+	}
+	return mvCopyVolume(ctx, src, dst, mvWithHead(all, differ), step)
+}
+
+// mvWithHead is what an update writes: what differs and always the start.
+func mvWithHead(all, differ []vmCopyRange) []vmCopyRange {
+	head, _ := mvPieces(all)
+	return replMergeRanges(append(append([]vmCopyRange{}, head...), differ...))
+}
+
+// mvCopyPlan is the plan of a finished copy as both drives are now, or why
+// the changes since then cannot simply be brought over.
+func mvCopyPlan(f mvFacts, number int) (mvPlan, error) {
+	again := ". Copy Windows to it again"
+	d := f.disk(number)
+	source, win := f.source()
+	if d == nil || d.Copy == nil {
+		return mvPlan{}, errors.New("The new drive with the copy of Windows is no longer connected")
+	}
+	c := d.Copy
+	if source == nil || source.Number == d.Number || win.GUID != c.OldGUID || len(c.Parts) == 0 {
+		return mvPlan{}, errors.New("The copy on this drive was not made from this Windows" + again)
+	}
+	if c.Used {
+		return mvPlan{}, errors.New("Windows has already run from this drive, so it has changes of its own" + again)
+	}
+	plan := mvPlan{Source: *source, Target: *d, Letter: f.Letter, BitLocker: f.BitLocker, LeftOut: []mvPart{}}
+	from := map[int]bool{}
+	for _, p := range c.Parts {
+		p.Volume = ""
+		for _, now := range d.Parts {
+			if now.GUID == p.GUID && now.Offset == p.Offset && now.Bytes == p.Bytes {
+				p.Volume = now.Volume
+			}
+		}
+		if p.Volume == "" && p.Kind != "reserved" {
+			return mvPlan{}, errors.New("The partitions of the new drive were changed since the copy" + again)
+		}
+		if p.From != 0 {
+			from[p.From] = true
+			ok := false
+			for _, old := range source.Parts {
+				if old.Number == p.From && mvCopied(old) && old.GUID == p.FromGUID && old.Bytes <= p.Bytes {
+					plan.CopyBytes += old.Used
+					ok = true
+				}
+			}
+			if !ok {
+				return mvPlan{}, errors.New("The partitions of the Windows drive were changed since the copy" + again)
+			}
+		}
+		plan.Parts = append(plan.Parts, p)
+	}
+	for _, old := range source.Parts {
+		if mvCopied(old) && !from[old.Number] {
+			return mvPlan{}, errors.New("The Windows drive has a new partition since the copy" + again)
+		}
+	}
+	if plan.windows() == nil {
+		return mvPlan{}, errors.New("The copy has no Windows partition" + again)
+	}
+	return plan, nil
 }
 
 // mvMountedID is what \DosDevices\X: holds in MountedDevices for a GPT

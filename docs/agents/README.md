@@ -623,3 +623,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [441](rules/441-450.md#rule-441) | A live cutover spends no time on waits of its own |
 | [442](rules/441-450.md#rule-442) | Drive Toolkit asks each drive for its own health report and warns before copying |
 | [443](rules/441-450.md#rule-443) | Drive Toolkit shows what uses a drive's space and cleans up only what is ticked |
+| [444](rules/441-450.md#rule-444) | Drive Toolkit brings what changed since the copy over before it switches drives |

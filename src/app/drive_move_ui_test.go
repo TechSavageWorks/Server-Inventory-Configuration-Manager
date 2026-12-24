@@ -34,6 +34,8 @@ type mvFakeEngine struct {
 	scan    spScan
 	clean   spCleanStatus
 	cleaned []string
+	from    int
+	caught  []int
 	shown   string
 }
 
@@ -133,7 +135,16 @@ func (e *mvFakeEngine) set(st mvStatus) {
 func (e *mvFakeEngine) Cancel() {
 	e.set(mvStatus{Canceled: true, Error: "context canceled", Erased: true})
 }
-func (e *mvFakeEngine) Switch(keep bool) error    { e.keep = &keep; return e.refuse }
+func (e *mvFakeEngine) Switch(disk int, keep bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.keep, e.from = &keep, disk
+	return e.refuse
+}
+func (e *mvFakeEngine) CatchUp(disk int) error {
+	e.with(func() { e.caught, e.st = append(e.caught, disk), mvStatus{Running: true, Catching: true} })
+	return nil
+}
 func (e *mvFakeEngine) Moved() *mvMoved           { return e.moved }
 func (e *mvFakeEngine) Settle() ([]string, error) { return nil, nil }
 func (e *mvFakeEngine) StartHere() error          { e.here = true; return nil }
@@ -337,7 +348,7 @@ func TestMoveWindow(t *testing.T) {
 	m.shot("3-copy")
 	m.press("Cancel the copy")
 	m.until("the stop", func() bool { return !m.s.st.Running })
-	m.shows("You canceled the copy", "Your Windows drive was not changed", "not usable yet")
+	m.shows("You stopped it", "Your Windows drive was not changed", "not usable yet")
 	m.press("Start again")
 	m.until("the drive list", func() bool { return !m.s.reading })
 	m.press("Review")
@@ -346,12 +357,13 @@ func TestMoveWindow(t *testing.T) {
 	e.set(mvStatus{Done: true, Erased: true, Step: mvStepBoot})
 	m.until("the end", func() bool { return m.s.page == mvPageStart })
 	m.shot("4-start")
-	m.shows("Turn off") // a drive on a USB cable is meant to be swapped in
+	m.shows("Catch up and turn off") // a drive on a USB cable is meant to be swapped in
 	m.s.plan.Target.Bus = "NVMe"
+	m.s.st.Running = true
 	m.s.progress(mvStatus{Done: true, Erased: true, Step: mvStepBoot})
 	m.shot("4-start-both")
 	e.refuse = errors.New("The firmware said no")
-	m.press("Restart from the new drive")
+	m.press("Restart without the changes")
 	m.until("the refusal", func() bool { return !m.s.leaving })
 	if e.keep == nil || !*e.keep {
 		t.Fatal("not a restart from the new drive")
