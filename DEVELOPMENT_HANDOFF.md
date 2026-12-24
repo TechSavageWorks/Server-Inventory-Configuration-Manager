@@ -1,7 +1,9 @@
-## Tasks buttons stay in place · 3.6.62 prepared (2026-12-24, not published yet)
+## Tasks buttons stay in place · 3.6.62 published (2026-12-24)
 
-- Carries #1360 (rule 451, merged as 055770bb): the buttons under a job's Tasks stay in place when a server needs a fix. Version 3.6.62 in `main.go` and the collector.
+- [3.6.62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.62) shipped at 07:37 UTC from [5b7d6b23a903](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5b7d6b23a903b49c53ac63b5f00066b69d977e3e) (prep #1363, batch #1365, publish #1366; [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51536083023)). EXE SHA-256 `0938881e5a0e3e39beb4a098b4504a6569dc47f53c7c48380b1b7b723a4846a2`, 53,396,272 bytes.
+- Carries #1360 (rule 451): the buttons under a job's Tasks stay in place when a server needs a fix.
 - Page change only; the agent and the Target Service do not need this update.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51538429006) and from [3.6.61](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51538432778) to 3.6.62 each passed 46 checks.
 
 ## Stop the cutover and a simpler roll back · 3.6.61 published (2026-12-24)
 
