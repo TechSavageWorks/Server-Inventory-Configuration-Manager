@@ -14001,6 +14001,30 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Live rollback marks the answer that is still missing, and asks nothing the target knows itself (rule 442)',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:true,version:'3.6.61',computer:'OLDSRV',moved:false,jobState:'cut-over',review:'old',cutoverAt:'2026-12-24T01:00:00Z'};
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){Object.assign(state,{jobState:'paused',review:'done'});}await r.fulfill({json:{ok:true,state}});});
+  await goTool(f,'replicate');const p=f.page,$=id=>p.locator('#'+id),marked=()=>p.locator('#lmDialog .lm-next').evaluateAll(a=>a.map(x=>x.id).join());
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  const read=async s=>{Object.assign(state,s);const n=calls.length;await $('lmCheck').click();for(let i=0;i<100&&calls.length===n;i++){await p.waitForTimeout(20);}await p.waitForSelector('#lmCheck:enabled');};
+  assert.equal(await marked(),'lmWritesBox');assert.match(await $('lmStatus').textContent(),/Next: choose an answer under Changes since cutover/);
+  if(process.env.SIMM_LM_SHOT){await $('lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'-ask.png'});}
+  await $('lmWrites').selectOption('none');assert.equal(await marked(),'lmIsolationBox');assert.match(await $('lmStatus').textContent(),/tick the box above/);assert(await $('lmRollback').isDisabled());
+  await $('lmIsolated').check();assert.equal(await marked(),'');assert(await $('lmRollback').isEnabled());assert(!/Next:/.test(await $('lmStatus').textContent()));
+  // Off, still prepared: only the isolation has to be checked.
+  await read({answering:false,computer:'',powerReady:true,powerWay:'vm',review:'off',neverStarted:true,settled:false});
+  assert(await $('lmWritesBox').isHidden());assert(await $('lmNever').isVisible());assert.equal(await marked(),'lmIsolationBox');assert(await $('lmPower').isDisabled());
+  // The old server answers and the target never started as the moved one: nothing is left to answer.
+  await read({answering:true,computer:'OLDSRV',powerReady:false,review:'old',settled:true});
+  assert(await $('lmAsk').isHidden());assert.equal(await marked(),'');assert(!/questions above/.test(await $('lmStatus').textContent()));assert(await $('lmRollback').isEnabled());
+  if(process.env.SIMM_LM_SHOT){await $('lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'-settled.png'});}
+  await $('lmRollback').click();await $('cfmDialogGo').click();for(let i=0;i<100&&!calls.some(c=>c.action==='rollback');i++){await p.waitForTimeout(20);}
+  assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Live rollback: an old VM whose adapters will not connect again can start without its network in one press (rule 371)',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},

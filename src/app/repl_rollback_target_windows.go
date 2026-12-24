@@ -35,6 +35,8 @@ func (a *application) lmCleanTarget(job string) string {
 	if job == "" || permIsNativeVHDBoot() {
 		return ""
 	}
+	a.lcDisarm(job)
+	neverRan := a.lcNeverStarted(job)
 	// Rule 441: a cutover of the job that still runs here ends first, or it
 	// would restart this computer as soon as the old server goes off again.
 	if a.livecut.StopFor(job) {
@@ -47,6 +49,10 @@ func (a *application) lmCleanTarget(job string) string {
 	}
 	lcCleanMu.Lock()
 	defer lcCleanMu.Unlock()
+	a.lcDisarm(job) // a cutover that ended just now may have set it again
+	if neverRan {
+		a.lcKeepNeverRan(job)
+	}
 	note, ends := "", ""
 	if running, _ := a.livecut.Running(); running && a.livecut.Stopped() {
 		ends = "The cutover here ends after the part it works on and does not restart this computer. "
@@ -90,7 +96,83 @@ func (a *application) lmCleanTarget(job string) string {
 		}
 		note += "The drive copies run again between rounds."
 	}
-	return strings.TrimSpace(ends + note)
+	note = strings.TrimSpace(ends + note)
+	if note != "" {
+		a.vsLog("Live cutover: this computer was told that the move was rolled back. %s", note)
+	}
+	return note
+}
+
+// lcPreparedHere are the jobs this process prepared this computer for. A
+// restart ends the process, so while it is here the computer cannot have
+// started as the moved server since (rule 442).
+var lcPreparedHere sync.Map
+
+// lcNeverStarted says whether this computer is known not to have started as
+// the moved server of the job's last cutover. What it does not know counts as
+// started: a person can restart a prepared computer by hand.
+func (a *application) lcNeverStarted(job string) bool {
+	v := a.livecut.View()
+	if job == "" || v == nil || v.Job != job || v.Done || permIsNativeVHDBoot() {
+		return false
+	}
+	files, disk := a.sfLoadRecord(), a.bhLoadRecord()
+	if files != nil && files.Job == job && !files.Removed && !files.RestartAt.IsZero() ||
+		disk != nil && disk.Job == job && !disk.Removed && !disk.RestartAt.IsZero() {
+		return false
+	}
+	if _, here := lcPreparedHere.Load(job); here {
+		return true
+	}
+	// Never prepared at all.
+	for _, s := range v.Steps {
+		if s.ID == "prepare" {
+			return s.State == "pending" && !a.lcPreparedFor(job)
+		}
+	}
+	return false
+}
+
+// lcKeepNeverRan keeps that on the records of what was prepared, so the next
+// copies of the drives don't compare every file.
+func (a *application) lcKeepNeverRan(job string) {
+	if r := a.sfLoadRecord(); r != nil && r.Job == job && !r.Removed {
+		r.NeverRan = true
+		_ = a.sfSaveRecord(*r)
+	}
+	if r := a.bhLoadRecord(); r != nil && r.Job == job && !r.Removed {
+		r.NeverRan = true
+		_ = a.bhSaveRecord(*r)
+	}
+}
+
+// lcDisarm takes the moved server off this computer's next start at once,
+// with bcdedit alone. Removing the whole preparation runs a script, and
+// PowerShell took 30 seconds to start in the lab (rule 442).
+func (a *application) lcDisarm(job string) {
+	entry := ""
+	if r := a.sfLoadRecord(); r != nil && !r.Removed && r.Job == job && r.RestartAt.IsZero() {
+		entry = r.Entry
+	} else if r := a.bhLoadRecord(); bhRollbackReleases(r, job) {
+		entry = r.Entry
+	}
+	if entry == "" {
+		return
+	}
+	if err := swapArmBoot(entry, false); err != nil {
+		a.vsLog("Live cutover: the next start could not be set back at once (%v). Removing the preparation does it.", err)
+		return
+	}
+	a.vsLog("Live cutover: this computer's next start is its own Windows again.")
+}
+
+// lcViewNow is the cutover's record with what this computer knows of itself.
+func (a *application) lcViewNow() *lcView {
+	v := a.livecut.View()
+	if v != nil {
+		v.NeverStarted, v.Armed = a.lcNeverStarted(v.Job), a.lcPreparedFor(v.Job)
+	}
+	return v
 }
 
 // vsEndFinal lets the drives of a job that was rolled back copy between
@@ -125,10 +207,10 @@ func (a *application) vsRanAsMoved(job string) time.Time {
 			}
 		}
 	}
-	if r := a.sfLoadRecord(); r != nil && r.Job == job {
+	if r := a.sfLoadRecord(); r != nil && r.Job == job && !r.NeverRan {
 		later(r.PreparedAt, r.RestartAt)
 	}
-	if r := a.bhLoadRecord(); r != nil && r.Job == job {
+	if r := a.bhLoadRecord(); r != nil && r.Job == job && !r.NeverRan {
 		later(r.PreparedAt, r.RestartAt)
 	}
 	if v := a.livecut.View(); v != nil && v.Job == job && v.Done {
@@ -183,37 +265,7 @@ func (a *application) vsPassPair(p vsPair) vsPair {
 // again. It returns what happened, in plain words ("" when no paired target
 // holds this job).
 func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, job string) (note string, untold bool) {
-	targets := a.replTargets()
-	if targets == nil || console == nil || job == "" {
-		return "", false
-	}
-	var spec *replJobSpec
-	if rows, _ := console.Rows(); rows != nil {
-		for _, row := range rows {
-			if row.ID != agentID {
-				continue
-			}
-			for i := range row.Live.Jobs {
-				if row.Live.Jobs[i].Spec.ID == job {
-					s := row.Live.Jobs[i].Spec
-					spec = &s
-				}
-			}
-		}
-	}
-	var target replTargetRow
-	found := false
-	if spec != nil {
-		target, found = targets.FindByReceiver(spec.Receiver.Address, spec.Receiver.Thumbprint)
-	}
-	if !found {
-		for _, row := range targets.List() {
-			if row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agent, job) {
-				target, found = row, true
-				break
-			}
-		}
-	}
+	target, targets, found := a.lmTargetOf(console, agentID, agent, job)
 	if !found {
 		return "", false
 	}
@@ -244,6 +296,40 @@ func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, 
 		return "", false
 	}
 	return "On " + target.Name + ": " + answer.Note, false
+}
+
+// lmTargetOf is the paired Target Service that received the job.
+func (a *application) lmTargetOf(console *replConsole, agentID, agent, job string) (target replTargetRow, targets *replTargetConsole, found bool) {
+	targets = a.replTargets()
+	if targets == nil || console == nil || job == "" {
+		return target, targets, false
+	}
+	var spec *replJobSpec
+	if rows, _ := console.Rows(); rows != nil {
+		for _, row := range rows {
+			if row.ID != agentID {
+				continue
+			}
+			for i := range row.Live.Jobs {
+				if row.Live.Jobs[i].Spec.ID == job {
+					s := row.Live.Jobs[i].Spec
+					spec = &s
+				}
+			}
+		}
+	}
+	if spec != nil {
+		target, found = targets.FindByReceiver(spec.Receiver.Address, spec.Receiver.Thumbprint)
+	}
+	if !found {
+		for _, row := range targets.List() {
+			if row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agent, job) {
+				target, found = row, true
+				break
+			}
+		}
+	}
+	return target, targets, found
 }
 
 const lmUntoldSay = "It is told by itself when it answers, as long as this application stays open. Until then the job shows Finish the rollback."

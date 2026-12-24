@@ -145,3 +145,77 @@ func TestARollbackEndsTheRunningCutover(t *testing.T) {
 		t.Fatal("the next cutover must run")
 	}
 }
+
+// Rule 442: the question how long the old server's Windows runs never holds
+// up the checks, also when the network goes away during it.
+func TestAskingTheOldAgentNeverHoldsUpTheChecks(t *testing.T) {
+	release, asked := make(chan struct{}), 0
+	b := &lcBeside{Ask: func() (replJobView, error) {
+		if asked++; asked == 2 {
+			<-release
+		}
+		return replJobView{AwakeMs: int64(asked)}, nil
+	}}
+	at := time.Now()
+	if v, when, ok := b.Last(at); !ok || v.AwakeMs != 1 || !when.Equal(at) {
+		t.Fatalf("a quick answer counts at once: %+v %v", v, ok)
+	}
+	begun := time.Now()
+	if v, when, ok := b.Last(at.Add(6 * time.Second)); !ok || v.AwakeMs != 1 || !when.Equal(at) {
+		t.Fatalf("the earlier answer counts meanwhile, with its own time: %+v %v", v, ok)
+	}
+	if _, _, ok := b.Last(at.Add(12 * time.Second)); ok {
+		t.Fatal("an answer that old no longer counts")
+	}
+	if took := time.Since(begun); took > 2*time.Second {
+		t.Fatalf("waited %s", took)
+	}
+	close(release)
+	for i := 0; i < 200; i++ {
+		if v, _, ok := b.Last(at.Add(7 * time.Second)); ok && v.AwakeMs == 2 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the late answer never counted")
+}
+
+// The 20 seconds count from when the check beside the preparation found it.
+func TestTheTimeItAnswersCountsFromTheFirstAnswer(t *testing.T) {
+	at := time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)
+	begun := at
+	_, still := lcWaitOffWatch(lcOffWatch{Window: lcOffWait, Every: lcOffEvery, Busy: lcOffBusy, Gone: true, BackAt: at.Add(-15 * time.Second),
+		Probe: lcAlways("file sharing on 192.0.2.10"), Now: func() time.Time { return at }, Sleep: func(d time.Duration) { at = at.Add(d) }})
+	if still == nil || !still.Back || at.Sub(begun) > 8*time.Second {
+		t.Fatalf("%+v after %s", still, at.Sub(begun))
+	}
+}
+
+// What the target knows of itself needs no answer from a person.
+func TestARollbackAsksOnlyWhatNobodyKnows(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		answering      bool
+		v              *lcView
+		restore, power bool
+		moved          bool
+	}{
+		{name: "never started, prepared", answering: true, v: &lcView{Job: "j", NeverStarted: true, Armed: true}, restore: true},
+		{name: "old server off, target still prepared", v: &lcView{Job: "j", NeverStarted: true, Armed: true}},
+		{name: "old server off, cutover still runs", v: &lcView{Job: "j", NeverStarted: true, Running: true}},
+		{name: "old server off, nothing prepared", v: &lcView{Job: "j", NeverStarted: true}, power: true},
+		{name: "may have started", answering: true, v: &lcView{Job: "j", Armed: true}},
+		{name: "the target does not answer", answering: true},
+		{name: "the moved server answers", answering: true, moved: true, v: &lcView{Job: "j", NeverStarted: true}},
+		{name: "another job's record", answering: true, v: &lcView{Job: "k", NeverStarted: true}},
+	} {
+		st := lmState{Answering: tc.answering, Computer: "OLDSRV", Moved: tc.moved, JobState: replStateCutDone, PowerReady: !tc.answering}
+		st.lmSettle(tc.v, "j")
+		if got := lmReview("rollback", "", false, st) == ""; tc.answering && got != tc.restore {
+			t.Errorf("%s: restoring without an answer allowed: %v", tc.name, got)
+		}
+		if got := lmReview("power", "", false, st) == ""; !tc.answering && got != tc.power {
+			t.Errorf("%s: turning it on without an answer allowed: %v", tc.name, got)
+		}
+	}
+}

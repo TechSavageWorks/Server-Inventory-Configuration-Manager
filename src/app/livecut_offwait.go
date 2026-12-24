@@ -155,7 +155,9 @@ type lcOffWatch struct {
 	// Gone: it had stopped answering before this wait. Restarted, when set,
 	// says whether its Windows started again since the shutdown request, and
 	// whether that is known. Stopped ends the wait (a roll back).
-	Gone      bool
+	Gone bool
+	// BackAt is when it was found answering again before this wait.
+	BackAt    time.Time
 	Restarted func(answering string) (yes, known bool)
 	Stopped   func() bool
 	AskedAt   time.Time
@@ -176,8 +178,8 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 		need = 1
 	}
 	quiet, last, checks, agent := 0, "", 0, ""
-	var since, back time.Time
-	gone := w.Gone
+	var since time.Time
+	gone, back := w.Gone, w.BackAt
 	for {
 		still := func(what string) *lcStillOn {
 			return &lcStillOn{Last: what, Since: since, Checks: checks, Window: w.Window, Agent: agent, Start: start, End: w.Now()}
@@ -599,6 +601,7 @@ type lcOffMore struct {
 	done  chan struct{}
 	found string
 	check int // the check that found it, counted from the first quiet one
+	at    time.Time
 }
 
 // lcOffRest starts the other checks of lcOffChecks, each every after the
@@ -614,6 +617,7 @@ func lcOffRest(probe func() string, first time.Time, every time.Duration, sleep 
 				sleep(d)
 			}
 			m.found, m.check = probe(), i+1
+			m.at = now()
 		}
 	}()
 	return m
@@ -636,12 +640,12 @@ func (m *lcOffMore) Wait() string {
 // (livecut_again.go). An answer later on stops the cutover. confirmed gets
 // the note once every check was quiet. Checks that ended a while ago are
 // followed by one more.
-func lcOffSettle(m *lcOffMore, probe func() string, wait func() (string, error), confirmed func(string)) error {
+func lcOffSettle(m *lcOffMore, probe func() string, wait func(back time.Time) (string, error), confirmed func(string)) error {
 	justNow := m.Running()
 	what := m.Wait()
 	switch {
 	case what != "" && m.check == 2:
-		note, err := wait()
+		note, err := wait(m.at)
 		if err != nil {
 			return err
 		}

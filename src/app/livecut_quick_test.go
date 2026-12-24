@@ -95,7 +95,7 @@ func TestAnAnswerDuringThePreparationStopsTheTakeover(t *testing.T) {
 			} else {
 				time.AfterFunc(20*time.Millisecond, func() { close(release) })
 			}
-			err := lcOffSettle(m, probe, func() (string, error) { waits++; return "Confirmed off: waited", tc.again }, func(n string) { confirmed = n })
+			err := lcOffSettle(m, probe, func(time.Time) (string, error) { waits++; return "Confirmed off: waited", tc.again }, func(n string) { confirmed = n })
 			if (err != nil) != tc.stops || waits != tc.waits || check-1 != tc.probes {
 				t.Fatalf("%v, %d waits, %d checks", err, waits, check-1)
 			}

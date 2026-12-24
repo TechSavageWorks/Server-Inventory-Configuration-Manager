@@ -621,3 +621,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [439](rules/431-440.md#rule-439) | A version-only change reuses the Windows pass of the tree it came from |
 | [440](rules/431-440.md#rule-440) | Drive Toolkit, a separate program: moves Windows to a new drive, extends drives, moves partitions |
 | [441](rules/441-450.md#rule-441) | A live cutover spends no time on waits of its own |
+| [442](rules/441-450.md#rule-442) | A roll back asks only what nobody knows, and takes effect at once |

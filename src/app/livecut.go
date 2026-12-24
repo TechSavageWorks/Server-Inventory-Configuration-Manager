@@ -76,6 +76,11 @@ type lcView struct {
 	// CameBack is when the old server was found running again during this
 	// cutover (rule 441): it may have been written to since its last copy.
 	CameBack time.Time `json:"cameBack,omitempty"`
+	// NeverStarted: this computer is known not to have started as the moved
+	// server, so nothing new is on it. Armed: its next start would be that
+	// one. Both are worked out when the record is read (rule 442).
+	NeverStarted bool `json:"neverStarted,omitempty"`
+	Armed        bool `json:"armed,omitempty"`
 	// FinalVerify is the verification chosen for the final drive copy
 	// (rule 294: after, changed, before or downtime).
 	FinalVerify string `json:"finalVerify,omitempty"`

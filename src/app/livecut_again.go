@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -29,6 +30,48 @@ var errLcRolledBack = errors.New("the move was rolled back, so this cutover ende
 // by one clock each, so the two computers' clocks don't have to agree.
 func lcStartedAgain(awake time.Duration, asked, at time.Time) bool {
 	return awake > 0 && !asked.IsZero() && awake < at.Sub(asked)
+}
+
+// lcBeside keeps the last answer to a question that is asked beside other
+// work, at most every five seconds and one at a time.
+type lcBeside struct {
+	Ask func() (replJobView, error)
+
+	mu    sync.Mutex
+	busy  bool
+	asked time.Time
+	at    time.Time
+	view  replJobView
+	ok    bool
+}
+
+// lcBesideAge is how long an answer counts.
+const lcBesideAge = 10 * time.Second
+
+// Last returns the last answer and when it was asked for, and asks again.
+// It never waits for longer than a moment, which is enough for a computer
+// that answers.
+func (b *lcBeside) Last(now time.Time) (replJobView, time.Time, bool) {
+	b.mu.Lock()
+	if !b.busy && (b.asked.IsZero() || now.Sub(b.asked) >= 5*time.Second) {
+		b.busy, b.asked = true, now
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			view, err := b.Ask()
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.busy, b.at, b.view, b.ok = false, now, view, err == nil
+		}()
+		b.mu.Unlock()
+		select {
+		case <-done:
+		case <-time.After(300 * time.Millisecond):
+		}
+		b.mu.Lock()
+	}
+	defer b.mu.Unlock()
+	return b.view, b.at, b.ok && now.Sub(b.at) < lcBesideAge
 }
 
 // lcBackText is why a cutover stops when the old server came back.

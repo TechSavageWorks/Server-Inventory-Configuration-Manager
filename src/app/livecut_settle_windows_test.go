@@ -175,3 +175,56 @@ func TestARollbackEndsTheCutoverThatRunsHere(t *testing.T) {
 		t.Fatalf("%q %+v", note, v)
 	}
 }
+
+// Rule 442: a target that was prepared but never restarted is taken off its
+// next start at once, and its next copies do not compare every file.
+func TestARollbackBeforeTheRestartKeepsTheDriveMarks(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	was := swapArmBoot
+	defer func() { swapArmBoot = was; lcPreparedHere.Delete("j") }()
+	var disarmed []string
+	swapArmBoot = func(entry string, arm bool) error {
+		if arm {
+			t.Error("a roll back armed " + entry)
+		}
+		disarmed = append(disarmed, entry)
+		return nil
+	}
+	const entry = "{11111111-2222-3333-4444-555555555555}"
+	at := time.Now().UTC().Add(-time.Minute)
+	set := func() {
+		if err := a.bhSaveRecord(bhRecord{Job: "j", Entry: entry, PreparedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+		a.livecut.mu.Lock()
+		a.livecut.view = &lcView{Agent: "a", Job: "j", Steps: []lcStep{{ID: "prepare", State: "done"}, {ID: "restart", State: "failed"}}}
+		a.livecut.mu.Unlock()
+	}
+	set()
+	if a.lcNeverStarted("j") {
+		t.Fatal("prepared by an earlier run of the application: a restart since then is possible")
+	}
+	if a.vsRanAsMoved("j").IsZero() {
+		t.Fatal("what is not known counts as started")
+	}
+	lcPreparedHere.Store("j", true)
+	if v := a.lcViewNow(); !v.NeverStarted || !v.Armed {
+		t.Fatalf("%+v", v)
+	}
+	a.lcDisarm("j")
+	a.lcKeepNeverRan("j")
+	if len(disarmed) != 1 || disarmed[0] != entry || !a.vsRanAsMoved("j").IsZero() {
+		t.Fatal(disarmed, a.vsRanAsMoved("j"))
+	}
+	a.lcDisarm("other")
+	if len(disarmed) != 1 {
+		t.Fatal("another job's entry")
+	}
+	set()
+	rec := a.bhLoadRecord()
+	rec.RestartAt = time.Now().UTC()
+	_ = a.bhSaveRecord(*rec)
+	if a.lcNeverStarted("j") {
+		t.Fatal("it was asked to restart")
+	}
+}

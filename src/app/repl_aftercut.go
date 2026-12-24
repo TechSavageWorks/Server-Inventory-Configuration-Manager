@@ -743,6 +743,20 @@ type lmState struct {
 	Note          string            `json:"note,omitempty"`
 	// RunsFromCopy: it runs from a virtual disk copy (rule 346).
 	RunsFromCopy bool `json:"runsFromCopy,omitempty"`
+	// NeverStarted: the target says that it never started as the moved
+	// server, so there is no new data on it. Settled: it cannot start as
+	// that server by itself either, so nobody has to check that it is off
+	// (rule 442).
+	NeverStarted bool `json:"neverStarted,omitempty"`
+	Settled      bool `json:"settled,omitempty"`
+}
+
+// lmSettle takes over what the target knows of itself, v as read just now.
+// Restoring the old server's services takes its next start back first; to
+// turn the old server on, nothing may be prepared or running there.
+func (st *lmState) lmSettle(v *lcView, job string) {
+	st.NeverStarted = v != nil && v.Job == job && v.NeverStarted && !st.Moved && !st.OtherMove
+	st.Settled = st.NeverStarted && (st.Answering || !v.Armed && !v.Running)
 }
 
 // Bind the review to the endpoint, role and cutover observed in this
@@ -772,10 +786,10 @@ func lmReview(action, writes string, isolated bool, st lmState) string {
 	if action == "power" && (!st.PowerReady || st.Answering) {
 		return "Verify the previous cutover and confirm the old server is still off before starting it."
 	}
-	if writes != "none" && writes != "saved" {
+	if writes != "none" && writes != "saved" && !st.NeverStarted {
 		return "Account for writes on the moved server first. A rollback does not copy them back."
 	}
-	if (action == "power" || action == "rollback") && !isolated {
+	if (action == "power" || action == "rollback") && !isolated && !st.Settled {
 		return "Confirm at the console that the moved server is off or isolated. A missing reply is not enough."
 	}
 	if action == "leave" && st.JobState != replStateCutDone {

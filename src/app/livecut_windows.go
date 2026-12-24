@@ -1100,7 +1100,7 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		if o.progress != nil {
 			o.progress("Waiting for the original server to be turned off.")
 		}
-		_, err := o.guardWait(false)
+		_, err := o.guardWait(false, time.Time{})
 		return o.noteBack(err)
 	}
 	if step == "prepare" && o.offMore != nil {
@@ -1109,7 +1109,7 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 	o.stageName("guard", "Checking once more that nothing of the old server answers before this server takes its place.")
 	more := o.offMore
 	o.offMore = nil
-	return o.noteBack(lcOffSettle(more, o.originalSource, func() (string, error) { return o.guardWait(true) }, o.a.livecut.ConfirmOff))
+	return o.noteBack(lcOffSettle(more, o.originalSource, func(back time.Time) (string, error) { return o.guardWait(true, back) }, o.a.livecut.ConfirmOff))
 }
 
 func (o *lcWindowsOps) Prepared() bool {
@@ -1123,6 +1123,7 @@ func (o *lcWindowsOps) Prepared() bool {
 
 func (o *lcWindowsOps) Prepare() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	lcPreparedHere.Store(o.job, true)
 	if err := o.checkNICBinding(); err != nil {
 		return err
 	}
@@ -1277,7 +1278,7 @@ func (a *application) lcHeldCutover(ctx context.Context, targetID, job string) *
 			return mine(&info)
 		}
 	}
-	return a.livecut.View()
+	return a.lcViewNow()
 }
 
 // startLiveCutover runs the whole cutover in the background. It is a

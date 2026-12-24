@@ -6786,6 +6786,7 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 #lmDialog .migrate-help,#lmDialog .vm-note{font-size:max(12px,calc(13 * var(--fz)));line-height:1.45}
 .lm-review{display:grid;gap:10px;margin-block:4px 12px;padding:14px;background:var(--accent-soft);border:1px solid var(--border);border-radius:12px}
 .lm-review .vm-field{gap:5px}.lm-review select{width:100%}.lm-review .vm-check{align-items:flex-start}.lm-review p{margin:0}
+.lm-next{outline:2px solid var(--accent);outline-offset:5px;border-radius:6px}
 .lm-bmc{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end}
 [data-theme="dark"] .rpco-badge{background:#293749;color:#dbe6f5}
 [data-theme="dark"] .rpco-badge.ok{background:#153e36;color:#94efd1}
@@ -10532,11 +10533,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="lmDialog" aria-labelledby="lmTitle">
             <div class="shortcuts-head"><h2 id="lmTitle">Roll back the move</h2><button class="secondary-button" id="lmClose" type="button">Close</button></div><div class="about-body">
-            <div class="lm-review">
-              <label class="vm-field">Changes since cutover<select id="lmWrites" aria-describedby="lmWriteHelp"><option value="">Review new data on the replacement</option><option value="none">There have been no new writes</option><option value="saved">I saved the new data separately</option></select></label>
+            <div class="lm-review" id="lmAsk">
+              <label class="vm-field" id="lmWritesBox">Changes since cutover<select id="lmWrites" aria-describedby="lmWriteHelp"><option value="">Review new data on the replacement</option><option value="none">There have been no new writes</option><option value="saved">I saved the new data separately</option></select></label>
               <p class="migrate-help" id="lmWriteHelp">Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access.</p>
               <label class="vm-check" id="lmIsolationBox"><input type="checkbox" id="lmIsolated"> I checked at the console that the replacement is off or isolated from clients and the original server.</label>
             </div>
+            <p class="vm-note hidden" id="lmNever">The replacement never started as the moved server, so there is no new data on it.</p>
             <div id="lmSteps" aria-live="polite"></div>
             <div class="restore-alert danger hidden" id="lmStartWarn"></div>
             <details class="hidden" id="lmBmcBox"><summary>Only for a physical server: its iDRAC or iLO</summary><div class="migrate-help">A VM needs nothing here: Turn on original server starts it when its host is open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover.</div>
@@ -34579,19 +34581,20 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var retell=!!(old&&['paused','idle','syncing','error','held'].indexOf(st.jobState)>=0&&rpTime(st.cutoverAt)&&!st.restoring);
     // Rule 398: only the target is left to tell; the button says so.
     var untold=retell&&rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job));lm.untold=untold;byId('lmRollback').textContent=untold?'Finish the rollback':'Restore services';
-    var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
+    var never=!!(verified&&st.neverStarted&&!moved),settled=never&&!!st.settled;
+    var reviewed=never||!!byId('lmWrites').value,isolated=settled||byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
     rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(!canPower?'Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.':st.powerWay==='wake'&&!bmc?'Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.':'Verify isolation, then choose Turn on original server'):missing,old?'ok':'check');
     rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':untold?'Done, but the target was not told':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
-    byId('lmIsolationBox').classList.toggle('hidden',!st||moved);byId('lmIsolated').disabled=busy||moved;
+    byId('lmIsolationBox').classList.toggle('hidden',!st||moved||settled);byId('lmWritesBox').classList.toggle('hidden',never);byId('lmWriteHelp').classList.toggle('hidden',never);byId('lmAsk').classList.toggle('hidden',never&&settled);byId('lmNever').classList.toggle('hidden',!never);byId('lmIsolated').disabled=busy||moved;
     byId('lmWrites').disabled=busy;byId('lmOld').disabled=busy;
     byId('lmPower').classList.toggle('hidden',!canPower);
     // Rule 398: only step 1 changes what the replacement starts next. One
     // that was turned off instead starts the moved server again.
-    byId('lmStartWarn').classList.toggle('hidden',!st||moved||!!lm.left);
+    byId('lmStartWarn').classList.toggle('hidden',!st||moved||!!lm.left||settled);
     var lpl=rpLivePlanFor(lm.agent,lm.job),swap=!!(lpl&&lpl.systemMethod==='files');
     byId('lmStartWarn').textContent='If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. '+(swap?'Keep it off. To get its own Windows back, turn the original server off first, start the replacement and use step 1.':'Before you turn it on, disconnect its network. Then choose its own Windows in the boot menu, not \u201cMoved server (copy)\u201d, and connect the network again.');
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
@@ -34601,9 +34604,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';offWhy(byId('lmLeave'),!byId('lmLeave').disabled?'':lm.sent==='leave'?'It was asked. The replacement restarts into its original Windows; Check now shows when it is done.':busy?'The server is being checked.':!reviewed?'Choose under Changes since cutover first.':'Choose Check now: the replacement and its job have to be read first.');
     byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy||!!lm.asked;
+    // Rule 442: the first answer that is still missing is marked and named.
+    var need='',step=!!(verified&&!busy&&!st.restoring&&!lm.sent&&(old&&(cut||retell)||canPower||moved&&cut));
+    if(step){need=!reviewed?'lmWritesBox':!moved&&!isolated?'lmIsolationBox':needTick&&!byId('lmOld').checked?'lmOldBox':'';}
+    ['lmWritesBox','lmIsolationBox','lmOldBox'].forEach(function(id){byId(id).classList.toggle('lm-next',id===need);});
+    var needSay={lmWritesBox:'Next: choose an answer under Changes since cutover.',lmIsolationBox:'Next: check the replacement at the console and tick the box above.',lmOldBox:'Next: tick that the original server is the one that answers.'}[need]||'';
+    if(needSay){if(!byId('lmRollback').classList.contains('hidden')){offWhy(byId('lmRollback'),needSay);}offWhy(byId('lmPower'),needSay);}else{offWhy(byId('lmRollback'),'');offWhy(byId('lmPower'),'');}
     var issue=lm.err||lm.stepErr||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&!off&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
-    stat.textContent=busy||lm.asked?'Checking the server and job…':issue||(lm.cleared?'The server\u2019s state changed, so answer the questions above again.':'')||(lm.held?'The last check got no answer. It is asked again every 15 seconds.':'')||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
+    stat.textContent=busy||lm.asked?'Checking the server and job…':issue||(lm.cleared&&!(reviewed&&isolated)?'The server\u2019s state changed, so answer the questions above again.':'')||(lm.held?'The last check got no answer. It is asked again every 15 seconds.':'')||needSay||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
   }
   function lmNewAgent(v){var a=String(v).replace(/^v/,'').split('.').map(Number),b=[3,5,84];for(var i=0;i<3;i++){if((a[i]||0)!==b[i]){return (a[i]||0)>b[i];}}return true;}
   byId('lmClose').addEventListener('click',function(){lmReset();actShow(byId('lmDialog'),false);});

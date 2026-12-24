@@ -543,6 +543,9 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 				}
 			}
 		}
+		if !st.Moved && !st.OtherMove && !st.CutoverAt.IsZero() && !lmRollbackRetry(*st) {
+			st.lmSettle(a.lmTargetView(ctx, console, record.ID, input.Agent, input.Job), input.Job)
+		}
 		st.Review = lmRevision(record, input.Job, *st)
 	}
 	prepare(&st)
@@ -636,6 +639,30 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		a.replLog(fmt.Sprintf("Rollback of %s on %s: %s. Operator reported writes: %s. Replacement isolation confirmed: %t.", input.Job, record.Name, input.Action, input.Writes, input.Isolated))
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "state": st})
+}
+
+// lmTargetView is the cutover's record as the target has it now, nil when it
+// does not answer. An earlier reading proves nothing: it may have restarted.
+func (a *application) lmTargetView(ctx context.Context, console *replConsole, agentID, agent, job string) *lcView {
+	ictx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if target, targets, found := a.lmTargetOf(console, agentID, agent, job); found {
+		client, err := targets.Client(target.ID)
+		if err != nil {
+			return nil
+		}
+		info, err := client.Info(ictx)
+		if err != nil {
+			return nil
+		}
+		return info.LiveCut
+	}
+	if client, ok := a.localTargetServiceClient(); ok {
+		if info, err := client.Info(ictx); err == nil && info.LiveCut != nil && info.LiveCut.Job == job {
+			return info.LiveCut
+		}
+	}
+	return a.lcViewNow()
 }
 
 func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {

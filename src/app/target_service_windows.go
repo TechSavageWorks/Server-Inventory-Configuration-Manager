@@ -260,7 +260,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			bhRunning := app.boothere.running != ""
 			app.boothere.mu.Unlock()
 
-			lc := app.livecut.View()
+			lc := app.lcViewNow()
 			lcRunning := lc != nil && lc.Running
 
 			failoverCount := 0
