@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 )
@@ -80,12 +81,12 @@ type mvEngine interface {
 	Start(mvPlan) error
 	Status() mvStatus
 	Cancel()
-	// CatchUp brings a finished copy on a drive up to date. Status and
-	// Cancel are those of the copy.
+	// CatchUp brings a finished copy on a drive up to date, or finishes one
+	// that stopped. Status and Cancel are those of the copy.
 	CatchUp(disk int) error
 	// Switch turns the computer off to swap the drives, or with keep
 	// restarts it once from the drive with the finished copy.
-	Switch(disk int, keep bool) error
+	Switch(disk int, keep, off bool) error
 	// Moved is the record when this Windows runs from a finished copy.
 	Moved() *mvMoved
 	// Settle finishes the first start; the notes say what is left.
@@ -109,6 +110,7 @@ type mvEngine interface {
 	ScanStatus() spScan
 	StopScan()
 	Show(path string) error
+	SaveTable(name string, write func(io.Writer) error) (path string, err error)
 	// Measure finds what Windows can clean up on a volume and how much
 	// that frees; Clean removes only the named ones.
 	Measure(letter string) error

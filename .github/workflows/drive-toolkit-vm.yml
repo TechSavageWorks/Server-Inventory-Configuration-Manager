@@ -4,7 +4,7 @@ name: Drive Toolkit in a VM
 # and a new version, which also carries what changed in the shared code.
 on:
   pull_request:
-    paths: [release/DRIVE_TOOLKIT, 'src/app/drive_move*', 'src/app/Move-WindowsDrive.ps1', 'src/app/drive_toolkit_windows.go', 'scripts/Test-DriveToolkitVM.ps1', '.github/workflows/drive-toolkit-vm.yml']
+    paths: [release/DRIVE_TOOLKIT, 'src/app/drive_move*', 'src/app/Move-WindowsDrive.ps1', 'src/app/drive_toolkit_windows.go', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
 permissions:
   contents: read
 concurrency:
@@ -15,6 +15,13 @@ jobs:
     # The batch from release/next to main holds only code tested on its way
     # into release/next, and a release waits for its checks.
     if: github.event_name != 'pull_request' || github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: move, step: Move Windows in a VM, options: '' }
+          - { what: drives, step: Check drives that must be left alone, options: '-Drives' }
+    name: ${{ matrix.what }}
     # Needs a throwaway machine with Hyper-V.
     runs-on: windows-2025
     timeout-minutes: 120
@@ -31,12 +38,12 @@ jobs:
           npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
           python .\scripts\build_drive_toolkit.py --tests
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-      - name: Move Windows in a VM
+      - name: ${{ matrix.step }}
         shell: powershell
-        run: .\scripts\Test-DriveToolkitVM.ps1
+        run: .\scripts\Test-DriveToolkitVM.ps1 ${{ matrix.options }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: drive-toolkit-vm-pictures
+          name: drive-toolkit-vm-${{ matrix.what }}
           path: build/vm
           retention-days: 7

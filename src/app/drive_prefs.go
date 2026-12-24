@@ -174,11 +174,11 @@ func (s *mvScreen) mayClose(refusal string) bool {
 		title, yes = "Stop the catch-up and close?", "Stop and close"
 		text = "The new drive is still being brought up to date. Your Windows drive is not changed."
 		if s.eng.Status().Erased {
-			text += " The new drive cannot start until you copy Windows to it again."
+			text += " The new drive cannot start until you open Drive Toolkit again and press Continue."
 		}
 	case s.eng.Status().Running:
 		title, yes = "Stop the copy and close?", "Stop and close"
-		text = "Windows is still being copied. Your Windows drive is not changed. The new drive stays unusable until you copy again."
+		text = "Windows is still being copied. Your Windows drive is not changed. The new drive cannot start yet. To finish it, open Drive Toolkit again and press Continue."
 	case s.eng.CleanStatus().Cleaning:
 		title, yes = "Stop the clean-up and close?", "Stop and close"
 		text = "Windows is still removing files. What is already removed stays removed."

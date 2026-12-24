@@ -20,6 +20,13 @@ $script:kinds = @{
     'de94bba4-06d1-4d40-a16a-bfd50179d6ac' = 'recovery'
     'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' = 'data'
 }
+# Dynamic volumes and Storage Spaces keep their own book of what lies where.
+# A drive that carries either must never look like an ordinary or empty one.
+function Get-MoveSpanned($Part) {
+    if (([string]$Part.GptType).Trim('{}').ToLowerInvariant() -in @('5808c8aa-7e8f-42e0-85d2-e1e90434cfb3','af9b60a0-1431-4f62-bc68-3311714a69ad') -or [int]$Part.MbrType -eq 0x42) { return 'Dynamic' }
+    if (([string]$Part.GptType).Trim('{}').ToLowerInvariant() -eq 'e75caf8f-f680-4cee-afa3-b001e56efc2d') { return 'Spaces' }
+    return ''
+}
 function Get-MoveVolumePath($Part) {
     return [string](@($Part.AccessPaths | Where-Object { $_ -like '\\?\Volume{*' }) | Select-Object -First 1)
 }
@@ -33,6 +40,7 @@ function Read-MoveDisk($Disk, [string[]]$PageDrives, $Devices) {
         clustered = [bool]$Disk.IsClustered; pageFile = $false; parts = @()
     }
     foreach ($part in @(Get-Partition -DiskNumber $Disk.Number -ErrorAction SilentlyContinue | Sort-Object Offset)) {
+        switch (Get-MoveSpanned $part) { 'Dynamic' { $out.style = 'Dynamic' } 'Spaces' { $out.bus = 'Spaces' } }
         $kind = 'other'
         if ($Disk.PartitionStyle -eq 'GPT') {
             $type = ([string]$part.GptType).Trim('{}').ToLowerInvariant()
@@ -55,6 +63,7 @@ function Read-MoveDisk($Disk, [string[]]$PageDrives, $Devices) {
         }
         $out.parts += $row
     }
+    if ($out.style -eq 'Dynamic') { $out.parts = @() }
     return $out
 }
 function Read-MoveFacts {
@@ -104,6 +113,9 @@ function Confirm-MoveTarget($Want) {
         throw 'A different drive now has this number. Nothing was erased. Refresh the list and choose the drive again.'
     }
     if ($disk.IsBoot -or $disk.IsSystem -or $disk.IsClustered) { throw 'Windows is using this drive. Nothing was erased.' }
+    foreach ($part in @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue)) {
+        if (Get-MoveSpanned $part) { throw 'This drive is part of a dynamic volume or a storage pool. Nothing was erased.' }
+    }
     $windows = Get-Partition -DriveLetter $env:SystemDrive.Substring(0,1)
     if (@($windows).DiskNumber -contains $disk.Number) { throw 'Windows runs from this drive. Nothing was erased.' }
     return $disk

@@ -7,7 +7,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -18,10 +17,18 @@ type spScreen struct {
 	loading bool
 	err     string
 	letter  string
-	part    int // 0 the map, 1 the clean-up
+	view    int
 	scan    spScan
-	at      *spItem // the folder shown
-	all     bool    // the whole list, not only the first rows
+	x       *spIndex
+	at      int32 // the folder shown
+	sel     int32 // the file or folder picked in any view, -1 for none
+	opened  map[int32]bool
+	lists   map[int]*ui.List
+	find    spFilter
+	field   *ui.TextField
+	past    int // the earlier scan compared with, -1 for the usual one
+	res     spResult
+	asked   string
 	clean   spCleanStatus
 	chosen  map[string]bool
 	watched bool
@@ -30,8 +37,6 @@ type spScreen struct {
 	total   *ui.Label
 	run     *ui.Button
 }
-
-const spRows = 14
 
 // openSpace is called when the tab opens and for Refresh. Asking for the free
 // space can wake a sleeping drive, so the window does not wait for it.
@@ -64,7 +69,8 @@ func (s *mvScreen) openSpace() {
 
 func (s *mvScreen) pickVolume(letter string) {
 	h := &s.space
-	h.letter, h.at, h.all, h.chosen, s.say = letter, nil, false, map[string]bool{}, ""
+	h.letter, h.chosen, s.say = letter, map[string]bool{}, ""
+	s.showIndex(nil)
 	h.scan, h.clean = spScan{Letter: letter}, spCleanStatus{}
 	s.eng.StopClean()
 	if err := s.eng.Scan(letter); err != nil {
@@ -72,7 +78,7 @@ func (s *mvScreen) pickVolume(letter string) {
 	} else {
 		h.scan.Running = true
 	}
-	if h.part == 1 {
+	if h.view == spViewClean {
 		s.measure()
 	}
 	s.watchSpace()
@@ -121,8 +127,8 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 	was, had := h.scan, h.clean
 	if scan.Letter == h.letter {
 		h.scan = scan
-		if scan.Root != nil && was.Root != scan.Root {
-			h.at = scan.Root
+		if scan.Index != nil && h.x != scan.Index {
+			s.showIndex(scan.Index)
 		}
 	}
 	if clean.Letter == h.letter && h.clean.Letter == h.letter {
@@ -141,7 +147,8 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 			}
 		}
 		if err := s.eng.Scan(h.letter); err == nil {
-			h.scan, h.at = spScan{Running: true, Letter: h.letter}, nil
+			h.scan = spScan{Running: true, Letter: h.letter}
+			s.showIndex(nil)
 		}
 	}
 	rest = !h.scan.Running && !h.clean.Running
@@ -149,10 +156,10 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 	if s.tab != 4 {
 		return rest
 	}
-	if h.part == 0 && h.scan.Running && was.Running && h.bar != nil {
+	if h.view != spViewClean && h.scan.Running && was.Running && h.bar != nil {
 		s.spaceNumbers()
 		s.Relay()
-	} else if h.part == 0 && (h.scan.Running != was.Running || h.at == nil) || h.part == 1 && spDiffers(had, h.clean) {
+	} else if h.view != spViewClean && (h.scan.Running != was.Running || h.x == nil) || h.view == spViewClean && spDiffers(had, h.clean) {
 		s.render()
 	}
 	return rest
@@ -202,234 +209,21 @@ func (s *mvScreen) spacePage() (page, foot []ui.Widget) {
 	drives := ui.NewChoiceGrid(cards...)
 	drives.MinW, drives.Selected = 170, at
 	drives.OnPick = func(i int) { s.pickVolume(h.volumes[i].Letter); s.render() }
-	parts := ui.NewSegSwitch([]string{"Largest folders and files", "Clean up"}, func(i int) {
-		h.part = i
-		if i == 1 {
+	views := ui.NewSegSwitch(spViewNames[:], func(i int) {
+		h.view, s.say = i, ""
+		if i == spViewClean {
 			s.measure()
 		}
 		s.render()
 	})
-	parts.Active, parts.Disabled = h.part, h.clean.Cleaning
-	page = []ui.Widget{drives, ui.HBox(12, parts, ui.Spacer())}
-	if h.part == 1 {
+	views.Active, views.Disabled = h.view, h.clean.Cleaning
+	page = []ui.Widget{drives, ui.HBox(12, views, ui.Spacer())}
+	if h.view == spViewClean {
 		more, foot := s.cleanPage()
 		return append(page, more...), foot
 	}
-	return append(page, s.mapPage()...), nil
-}
-
-func (s *mvScreen) mapPage() []ui.Widget {
-	h := &s.space
-	if h.scan.Error != "" {
-		return []ui.Widget{ui.Notice("safetyWarn", h.letter+": could not be read. "+h.scan.Error, ui.ToneBad)}
-	}
-	if h.at == nil {
-		h.bar, h.note = &mvBar{}, mvText("", 12.5, ui.WeightNormal, ui.ToneMuted)
-		s.spaceNumbers()
-		return []ui.Widget{mvCard(mvText("Looking through "+h.letter+":", 14, ui.WeightBold, ui.ToneText), h.bar, h.note)}
-	}
-	open := func(i *spItem) { h.at, h.all, s.say = i, false, ""; s.scroll.Offset = 0; s.render() }
-	trail := ui.HBox(6)
-	trail.Wrap = true
-	var ups []*spItem
-	for i := h.at; i != nil; i = i.Up {
-		ups = append([]*spItem{i}, ups...)
-	}
-	for n, i := range ups {
-		i, name := i, strings.TrimSuffix(i.Name, `\`)
-		if n == 0 {
-			name = s.volume().title()
-		}
-		if n == len(ups)-1 {
-			trail.Children = append(trail.Children, ui.Text(name, 13, ui.WeightBold, ui.ToneText))
-		} else {
-			trail.Children = append(trail.Children, ui.NewLinkButton(name, func() { open(i) }), ui.Text("›", 13, ui.WeightNormal, ui.ToneMuted))
-		}
-	}
-	trail.Children = append(trail.Children, ui.Text(fmt.Sprintf("%s in %s files", spSize(h.at.Bytes), hpNumber(h.at.Files)), 12.5, ui.WeightNormal, ui.ToneMuted))
-	list := ui.VBox(0)
-	for n, k := range h.at.Kids {
-		if n == spRows && !h.all && len(h.at.Kids) > spRows+3 {
-			more := ui.NewLinkButton(fmt.Sprintf("Show all %s", hpNumber(int64(len(h.at.Kids)))), func() { h.all = true; s.render() })
-			list.Children = append(list.Children, ui.HBox(0, more))
-			break
-		}
-		if n == 500 {
-			break // nobody reads further; the largest come first
-		}
-		list.Children = append(list.Children, s.spaceRow(k, open))
-	}
-	if len(h.at.Kids) == 0 {
-		text := "This folder is empty."
-		if h.at.Shut {
-			text = "Windows did not let Drive Toolkit look into this folder."
-		}
-		return []ui.Widget{trail, mvText(text, 13, ui.WeightNormal, ui.ToneMuted)}
-	}
-	return []ui.Widget{trail, &spTree{items: h.at.Kids, open: open, hover: -1}, mvCard(list)}
-}
-
-func (s *mvScreen) spaceRow(k *spItem, open func(*spItem)) ui.Widget {
-	var name ui.Widget
-	if k.Dir {
-		name = ui.NewLinkButton(k.Name, func() { open(k) })
-	} else {
-		tone := ui.ToneText
-		if k.Rest {
-			tone = ui.ToneMuted
-		}
-		text := k.Name
-		if k.Rest && k.Files > 0 {
-			text = fmt.Sprintf("%s small files", hpNumber(k.Files))
-		}
-		l := ui.Text(text, 12.5, ui.WeightNormal, tone)
-		l.Shrink = true
-		name = l
-	}
-	if k.Shut {
-		name = ui.HBox(8, name, ui.Text("could not be opened", 12, ui.WeightNormal, ui.ToneMuted))
-	}
-	first := ui.HBox(0, name)
-	first.Grow, first.Shrink = 1, true
-	share := &mvBar{Part: float64(k.Bytes) / math.Max(1, float64(k.Up.Bytes))}
-	share.FixedW = 120
-	size := ui.Text(spSize(k.Bytes), 12.5, ui.WeightSemibold, ui.ToneText)
-	room := ui.HBox(0, ui.Spacer(), size)
-	room.FixedW = 74
-	show := ui.Widget(ui.HBox(0))
-	if !k.Rest {
-		show = ui.NewLinkButton("Show in Explorer", func() {
-			if err := s.eng.Show(k.path()); err != nil {
-				s.tell(err.Error(), ui.ToneBad)
-				s.render()
-			}
-		})
-	}
-	last := ui.HBox(0, ui.Spacer(), show)
-	last.FixedW = 116
-	row := ui.HBox(12, first, share, room, last)
-	row.FixedH = 30
-	return row
-}
-
-// spTree draws a folder as a map: every entry gets its share of the area,
-// folders with their own largest entries inside.
-type spTree struct {
-	ui.Node
-	items []*spItem
-	open  func(*spItem)
-	boxes []ui.Rect
-	hover int
-}
-
-func (t *spTree) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: 270} }
-
-func spSizes(items []*spItem) []float64 {
-	out := make([]float64, 0, len(items))
-	for _, i := range items {
-		out = append(out, float64(i.Bytes))
-	}
-	return out
-}
-
-func (t *spTree) Layout(_ *ui.Ctx, r ui.Rect) {
-	t.Bounds = r
-	t.boxes = spMap(spSizes(t.items), r)
-}
-
-func (t *spTree) at(p ui.Point) int {
-	for i, b := range t.boxes {
-		if b.W >= 3 && b.H >= 3 && b.Contains(p) {
-			return i
-		}
-	}
-	return -1
-}
-
-func (t *spTree) Event(x *ui.Ctx, e *ui.Event) bool {
-	switch e.Kind {
-	case ui.MouseMove:
-		if n := t.at(e.Pos); n != t.hover {
-			t.hover, t.Tooltip, t.Cursor = n, "", ui.CursorArrow
-			if n >= 0 {
-				k := t.items[n]
-				t.Tooltip = k.Name + ": " + spSize(k.Bytes)
-				if k.Dir {
-					t.Cursor = ui.CursorHand
-				}
-			}
-			x.Invalidate()
-		}
-	case ui.MouseLeave:
-		t.hover = -1
-		x.Invalidate()
-	case ui.MouseDown:
-		return e.Button == ui.ButtonLeft && t.at(e.Pos) >= 0
-	case ui.MouseUp:
-		if n := t.at(e.Pos); e.Button == ui.ButtonLeft && n >= 0 && t.items[n].Dir {
-			t.open(t.items[n])
-			return true
-		}
-	}
-	return false
-}
-
-func (t *spTree) Paint(x *ui.Ctx, c ui.Canvas) {
-	c.PushClip(t.Bounds)
-	defer c.PopClip()
-	c.FillRect(t.Bounds, x.Theme.Surface3)
-	for i, b := range t.boxes {
-		if b.W < 3 || b.H < 3 {
-			continue
-		}
-		spPaint(x, c, t.items[i], b, i == t.hover)
-	}
-}
-
-func spPaint(x *ui.Ctx, c ui.Canvas, k *spItem, b ui.Rect, hover bool) {
-	t := x.Theme
-	b.W, b.H = b.W-2, b.H-2
-	tint, part := t.Primary, 0.16
-	switch {
-	case k.Rest:
-		tint, part = t.LineStrong, 0.35
-	case !k.Dir:
-		tint, part = t.Success, 0.16
-	}
-	if hover {
-		part += 0.1
-	}
-	c.FillRoundRect(b, 4, ui.Mix(tint, part, t.Surface))
-	c.StrokeRoundRect(b, 4, 1, ui.Mix(tint, 0.6, t.Surface))
-	if b.W < 44 || b.H < 18 {
-		return
-	}
-	bold, small := t.SansFont(12, ui.WeightSemibold), t.SansFont(11, ui.WeightNormal)
-	c.Text(bold, t.Ink, b.X+6, b.Y+3, ui.TextFits(c, bold, k.Name, b.W-10))
-	if b.H < 36 {
-		return
-	}
-	c.Text(small, t.Ink2, b.X+6, b.Y+19, ui.TextFits(c, small, spSize(k.Bytes), b.W-10))
-	if !k.Dir || b.W < 70 || b.H < 70 {
-		return
-	}
-	in := ui.Rect{X: b.X + 5, Y: b.Y + 37, W: b.W - 8, H: b.H - 41}
-	for i, r := range spMap(spSizes(k.Kids), in) {
-		if r.W < 5 || r.H < 5 {
-			continue
-		}
-		r.W, r.H = r.W-2, r.H-2
-		inner := t.Primary
-		if k.Kids[i].Rest {
-			inner = t.LineStrong
-		} else if !k.Kids[i].Dir {
-			inner = t.Success
-		}
-		c.FillRoundRect(r, 3, ui.Mix(inner, part+0.12, t.Surface))
-		if r.W >= 50 && r.H >= 17 {
-			c.Text(small, t.Ink, r.X+4, r.Y+1, ui.TextFits(c, small, k.Kids[i].Name, r.W-7))
-		}
-	}
+	more, foot := s.viewPage()
+	return append(page, more...), foot
 }
 
 func (s *mvScreen) cleanPage() (page, foot []ui.Widget) {

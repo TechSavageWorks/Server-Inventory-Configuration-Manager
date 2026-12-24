@@ -168,7 +168,8 @@ func TestMoveWindowCatchUp(t *testing.T) {
 	m.shows("Windows was copied to it on")
 	m.shot("10-found")
 	m.press("Start from it…")
-	m.s.keep = 1
+	m.shows("Catch up and turn off") // it still hangs on a USB cable
+	m.s.target.Bus = "NVMe"
 	m.s.render()
 	m.shows("Bring the latest changes over first", "Restart without the changes")
 	m.shot("10-start")
@@ -207,4 +208,85 @@ func TestMoveWindowCatchUp(t *testing.T) {
 	}
 	m.shows("900 MB had changed")
 	m.shot("10-done")
+}
+
+// mvHalfFacts is a computer with a copy that stopped at its last step: all
+// partitions are there, the start partition is still an ordinary one.
+func mvHalfFacts() mvFacts {
+	f := mvCopiedFacts()
+	d := mvHalfDisk(&f)
+	d.Copy = nil
+	for i := range d.Parts {
+		if d.Parts[i].Kind != "reserved" {
+			d.Parts[i].Kind = "data"
+		}
+	}
+	return f
+}
+
+func mvHalfDisk(f *mvFacts) *mvDisk {
+	source, _ := f.source()
+	for i := range f.Disks {
+		if d := &f.Disks[i]; d.Number != source.Number && len(d.Parts) > 0 && strings.HasPrefix(d.Parts[0].GUID, "new-") {
+			return d
+		}
+	}
+	panic("no copy")
+}
+
+func TestMoveFindsAnUnfinishedCopy(t *testing.T) {
+	f := mvHalfFacts()
+	d := mvHalfDisk(&f)
+	plan, err := mvHalfPlan(f, d.Number)
+	if err != nil || plan.windows() == nil || plan.windows().GUID != d.Parts[len(d.Parts)-1].GUID || plan.windows().Volume == "" {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	for i, p := range plan.Parts {
+		if p.GUID != d.Parts[i].GUID || p.Offset != d.Parts[i].Offset || p.Bytes != d.Parts[i].Bytes {
+			t.Fatalf("%+v is not %+v", p, d.Parts[i])
+		}
+	}
+	// A slot inside gives it another number, name, serial and bus, and
+	// Windows may give it a letter.
+	d.Name, d.Serial, d.UniqueID, d.Bus, d.Number = "The same SSD", "real serial", "eui.1", "NVMe", 42
+	d.Parts[len(d.Parts)-1].Letter = "Q"
+	if _, err := mvHalfPlan(f, 42); err != nil {
+		t.Fatal(err)
+	}
+	// Gone for a moment, it is followed by its partitions.
+	d.Parts[len(d.Parts)-1].Volume = `\\?\Volume{another}\`
+	found, ok := mvFollow(f, plan)
+	if !ok || found.Target.Number != 42 || found.windows().Volume != `\\?\Volume{another}\` || plan.windows().Volume == found.windows().Volume {
+		t.Fatalf("%t %+v", ok, found)
+	}
+	d.Offline = true
+	if _, ok := mvFollow(f, plan); ok {
+		t.Fatal("an offline drive was used")
+	}
+	for name, change := range map[string]func(f *mvFacts, d *mvDisk){
+		"finished":        func(f *mvFacts, d *mvDisk) { d.Parts[0].Kind = "start" },
+		"offline":         func(f *mvFacts, d *mvDisk) { d.Offline = true },
+		"a partition out": func(f *mvFacts, d *mvDisk) { d.Parts = d.Parts[:len(d.Parts)-1] },
+		"one more":        func(f *mvFacts, d *mvDisk) { d.Parts = append(d.Parts, mvPart{Kind: "data", GUID: "x"}) },
+		"moved":           func(f *mvFacts, d *mvDisk) { d.Parts[2].Offset += growMiB },
+		"resized":         func(f *mvFacts, d *mvDisk) { d.Parts[2].Bytes += growMiB },
+		"too small":       func(f *mvFacts, d *mvDisk) { d.Parts[len(d.Parts)-1].Bytes = growGiB },
+		"MBR":             func(f *mvFacts, d *mvDisk) { d.Style = "MBR" },
+		"another purpose": func(f *mvFacts, d *mvDisk) { d.Parts[len(d.Parts)-1].Kind = "other" },
+		"page file":       func(f *mvFacts, d *mvDisk) { d.PageFile = true },
+		"other sectors":   func(f *mvFacts, d *mvDisk) { d.Sector = 4096 },
+	} {
+		f := mvHalfFacts()
+		d := mvHalfDisk(&f)
+		change(&f, d)
+		if _, err := mvHalfPlan(f, d.Number); err == nil {
+			t.Errorf("%s: taken for an unfinished copy", name)
+		}
+	}
+	f = mvTestFacts()
+	for _, d := range f.Disks {
+		if _, err := mvHalfPlan(f, d.Number); err == nil {
+			t.Errorf("%s has no copy", d.Name)
+		}
+	}
 }

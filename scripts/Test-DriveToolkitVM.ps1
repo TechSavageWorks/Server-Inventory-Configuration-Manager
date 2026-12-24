@@ -3,7 +3,11 @@
 # one in its place (rule 440). The VM is set up like the computer it is meant
 # for: C: nearly full, recovery behind it, the page file on another drive.
 # Needs a throwaway machine with Hyper-V; everything goes below -Work.
+# With -Drives it instead gives the VM drives that must be left alone, and
+# runs Test-DriveToolkitDrives.ps1 in it: Windows refuses to make dynamic
+# drives of mounted disk files, but not of a VM's own.
 param(
+    [switch]$Drives,
     [string]$Program = '.\build\Drive-Toolkit.exe',
     [string]$Tests = '.\build\drive-toolkit.test.exe',
     [string]$Work = 'D:\drive-toolkit-vm',
@@ -151,7 +155,7 @@ function Get-GuestHashes {
 try {
     Say 'Getting Windows 11'
     $image = Join-Path $Work 'windows.iso'
-    if (-not (Test-Path $image)) { & curl.exe -sSL --retry 5 -o $image $Iso; if ($LASTEXITCODE -ne 0) { throw 'The download failed' } }
+    if (-not (Test-Path $image)) { & curl.exe -sSL --retry 8 --retry-all-errors -C - -o $image $Iso; if ($LASTEXITCODE -ne 0) { throw 'The download failed' } }
     $old, $data, $new = 'old.vhdx', 'data.vhdx', 'new.vhdx' | ForEach-Object { Join-Path $Work $_ }
 
     Say 'Writing Windows to the old disk'
@@ -215,8 +219,11 @@ try {
     Set-VMVideo -VMName $vm -ResolutionType Single -HorizontalResolution 1024 -VerticalResolution 768
     Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0 -Path $old
     Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 1 -Path $data
-    Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 2 -Path $new
-    Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 0)
+    # The new disk is moved to another connection later, like a drive that was
+    # copied in a USB enclosure and then put inside.
+    Add-VMScsiController -VMName $vm
+    Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 1 -ControllerLocation 5 -Path $new
+    Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerNumber 0 -ControllerLocation 0)
     Start-VM $vm
     Wait-Guest 25
     Guest {
@@ -233,6 +240,28 @@ try {
         reagentc.exe /enable
     }
     Restart-Guest
+    if ($Drives) {
+        $extra = @{ 'dynamic-a' = 3GB; 'dynamic-b' = 4GB; 'pool-a' = 8GB; 'pool-b' = 9GB }
+        $at = 3
+        foreach ($name in $extra.Keys) {
+            $path = Join-Path $Work "$name.vhdx"
+            $null = New-VHD -Path $path -SizeBytes $extra[$name] -Dynamic
+            Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation $at -Path $path
+            $at++
+        }
+        Start-Sleep 10
+        $text = Guest {
+            param($script)
+            Set-Content -LiteralPath C:\Lab\Test-Drives.ps1 -Encoding UTF8 -Value $script
+            $ErrorActionPreference = 'Continue'
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Lab\Test-Drives.ps1 -TestBinary C:\Lab\drive-toolkit.test.exe 2>&1 | Out-String -Width 400
+        } @([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Test-DriveToolkitDrives.ps1')))
+        Check 'Drives that must be left alone' ($text -match '(?m)^All drives checked') $text
+        # The VM is removed below either way.
+        if ($script:problems) { exit 1 }
+        Say 'Everything passed'
+        return
+    }
     Guest {
         # Nearly full, as on the computer this is for.
         New-Item -ItemType Directory C:\Fill -Force | Out-Null
@@ -261,18 +290,57 @@ try {
     Save-Screen '1-window'
     Guest { Get-Process Drive-Toolkit -ErrorAction SilentlyContinue | Stop-Process -Force; Unregister-ScheduledTask -TaskName Window -Confirm:$false }
 
-    Say 'Moving Windows'
+    Say 'Moving Windows; the new disk goes away at the last step'
     $text = Guest {
         $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
         $env:DRIVE_TOOLKIT_SIZE = [string]60GB # the rest stays free for a new partition
+        $env:DRIVE_TOOLKIT_DROP = '1'
         $env:DRIVE_TOOLKIT_EXE = 'C:\Lab\Drive-Toolkit.exe'
         $ErrorActionPreference = 'Continue'
         & C:\Lab\drive-toolkit.test.exe '-test.v' '-test.run' '^TestMoveWholeWindows$' '-test.timeout' '60m' 2>&1 | Out-String
     }
     $moved = $text -match '(?m)^--- PASS: TestMoveWholeWindows'
-    Check 'The move' $moved $text
+    Check 'The move stops with the copy kept' $moved $text
     Check 'Windows Recovery was copied' ($text -notmatch 'could not be|were not found')
     if (-not $moved) { throw 'The move failed' }
+
+    Say 'Moving the new disk to another connection, and writing to both'
+    Stop-Guest
+    Remove-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 1 -ControllerLocation 5
+    Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 2 -Path $new
+    Start-VM $vm
+    try { Wait-Guest 15 } catch { Save-Screen '1-old-no-start'; throw }
+    $now = Read-Guest
+    Check 'The computer still starts from the old disk by itself' (@($now.Disks | Where-Object { $_ -match ' 36 GB boot=True' }).Count -eq 1) $now.Disks
+    $wrote = Guest {
+        # Windows sees the unfinished copy as an ordinary partition, so
+        # something can write to it. None of that may be in the result.
+        $ErrorActionPreference = 'Stop'
+        $disk = Get-Disk | Where-Object { $_.Size -eq 120GB }
+        if ($disk.IsOffline) { Set-Disk -Number $disk.Number -IsOffline $false }
+        $part = $disk | Get-Partition | Where-Object { $_.Size -eq 60GB }
+        if (-not ([string]$part.DriveLetter).Trim([char]0, ' ')) { $part | Set-Partition -NewDriveLetter Q }
+        $q = [string]($disk | Get-Partition | Where-Object { $_.Size -eq 60GB }).DriveLetter
+        Set-Content -LiteralPath "${q}:\Fill\stranger.txt" -Value 'not from the old Windows'
+        $stream = [IO.File]::OpenWrite("${q}:\Fill\file3.bin")
+        $stream.Position = 100MB
+        $stream.Write((New-Object byte[] 70000), 0, 70000)
+        $stream.Dispose()
+        Remove-Item -LiteralPath "${q}:\Fill\file4.bin"
+        Set-Content -LiteralPath C:\Fill\saved-between.txt -Value 'Saved before Continue'
+        "${q}: on disk $($disk.Number)"
+    }
+    Say "Wrote to the unfinished copy as $wrote"
+    Say 'Continuing the copy'
+    $text = Guest {
+        $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
+        $env:DRIVE_TOOLKIT_EXE = 'C:\Lab\Drive-Toolkit.exe'
+        $ErrorActionPreference = 'Continue'
+        & C:\Lab\drive-toolkit.test.exe '-test.v' '-test.run' '^TestMoveContinueWindows$' '-test.timeout' '60m' 2>&1 | Out-String
+    }
+    $finished = $text -match '(?m)^--- PASS: TestMoveContinueWindows'
+    Check 'Continue finishes the copy, with the disk gone for a moment' $finished $text
+    if (-not $finished) { throw 'Continue failed' }
 
     Say 'Working on in the old Windows, then catching up'
     Restart-Guest

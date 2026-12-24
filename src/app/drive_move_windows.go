@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -150,8 +151,49 @@ func (m *mvWindows) Read() (mvFacts, error) {
 		out.Facts.Hold = j.Hold
 	}
 	hpReadAll(out.Facts.Disks)
+	m.dynamicVolumes(out.Facts.Disks)
 	mvFindCopies(out.Facts)
 	return mvCheckDisks(*out.Facts), nil
+}
+
+// dynamicVolumes notes which volumes a dynamic disk holds a part of. Windows
+// lists no partitions for one, but it is anything but empty.
+func (m *mvWindows) dynamicVolumes(disks []mvDisk) {
+	any := false
+	for _, d := range disks {
+		any = any || d.Style == "Dynamic"
+	}
+	if !any {
+		return
+	}
+	volumes, _ := m.Volumes()
+	for _, v := range volumes {
+		on := mvDisksOf(v.Letter)
+		for i := range disks {
+			if disks[i].Style == "Dynamic" && on[disks[i].Number] {
+				disks[i].Volumes = append(disks[i].Volumes, fmt.Sprintf("%s (%s of %s used)", strings.TrimSpace(v.Letter+": "+v.Label), vmFormatBytes(v.Bytes-v.Free), vmFormatBytes(v.Bytes)))
+			}
+		}
+	}
+}
+
+// mvDisksOf gives the numbers of all disks a volume lies on.
+func mvDisksOf(letter string) map[int]bool {
+	on := map[int]bool{}
+	name, _ := windows.UTF16PtrFromString(`\\.\` + letter + ":")
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return on
+	}
+	defer windows.CloseHandle(h)
+	extents := make([]byte, 8+24*64)
+	if _, err := vmDeviceIoControl(h, ioctlVolumeGetVolumeDiskExtents, nil, extents); err != nil {
+		return on
+	}
+	for i, n := 0, int(binary.LittleEndian.Uint32(extents)); i < n && i < 64; i++ {
+		on[int(binary.LittleEndian.Uint32(extents[8+24*i:]))] = true
+	}
+	return on
 }
 
 func (m *mvWindows) Status() mvStatus { return m.job.status() }
@@ -304,9 +346,83 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 		return err
 	}
 	m.step(mvStepBoot, log)
-	notes, err := mvMakeBootable(ctx, now, plan, log)
-	m.job.set(func(s *mvStatus) { s.Notes = notes })
+	return m.makeStart(ctx, now, plan, log)
+}
+
+// mvBootTries is how often the last step is done before it counts as failed.
+var mvBootTries = 4
+
+// mvBootHook lets a test take the new drive away in the middle of it.
+var mvBootHook = func() {}
+
+// makeStart makes the new drive start. The copy itself is written out and
+// compared by then, and this step can be done any number of times. So when
+// the drive goes away for a moment, as one on a USB adapter can, it is found
+// again and the step starts over.
+func (m *mvWindows) makeStart(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) error {
+	var err error
+	for try := 0; try < mvBootTries; try++ {
+		if try > 0 {
+			log("This step failed: %v. Looking for the new drive again (try %d of %d).", err, try+1, mvBootTries)
+			found, lost := m.await(ctx, plan, 2*time.Minute)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if lost != nil {
+				return fmt.Errorf("The new drive stopped answering and did not come back: %w. Check its cable or adapter, then press Continue", err)
+			}
+			plan = found
+		}
+		notes := []string{}
+		// Windows gives a start partition no letter, and an earlier try may
+		// have come as far as setting its type.
+		if err = mvReopen(plan); err == nil {
+			notes, err = mvMakeBootable(ctx, facts, plan, log)
+		}
+		m.job.set(func(s *mvStatus) { s.Notes = notes })
+		if err == nil {
+			for _, p := range plan.Parts {
+				// A letter Windows gave it meanwhile, so nothing writes to the copy.
+				if root := mvLetterOf(p.Volume); p.Volume != "" && root != "" {
+					permRemoveMountPoint(root)
+				}
+			}
+		}
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+	}
 	return err
+}
+
+// await finds the new drive of a plan again.
+func (m *mvWindows) await(ctx context.Context, plan mvPlan, most time.Duration) (mvPlan, error) {
+	until := time.Now().Add(most)
+	for wait := 5 * time.Second; ; {
+		select {
+		case <-ctx.Done():
+			return plan, ctx.Err()
+		case <-time.After(wait):
+		}
+		if f, err := m.Read(); err == nil {
+			if found, ok := mvFollow(f, plan); ok {
+				return found, nil
+			}
+		}
+		if time.Now().After(until) {
+			return plan, errors.New("the new drive did not come back")
+		}
+	}
+}
+
+// mvGone says whether an error means that a drive went away.
+func mvGone(err error) bool {
+	for _, e := range []windows.Errno{windows.ERROR_NOT_READY, windows.ERROR_DEVICE_NOT_CONNECTED, windows.ERROR_NO_SUCH_DEVICE, windows.ERROR_DEV_NOT_EXIST, windows.ERROR_GEN_FAILURE, windows.ERROR_IO_DEVICE, windows.ERROR_NO_MEDIA_IN_DRIVE, windows.ERROR_FILE_INVALID, windows.ERROR_UNRECOGNIZED_VOLUME} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // mvSnap is one shadow copy of every partition that comes along.
@@ -489,6 +605,9 @@ func mvWriteCopy(ctx context.Context, c *mvCopy, p mvNewPart, step func(string, 
 	if err := mvCopyVolume(ctx, c.reader, dst, c.ranges, step); err != nil {
 		return err
 	}
+	if err := dst.Flush(); err != nil {
+		return fmt.Errorf("saving the new drive's cache: %w", err)
+	}
 	return mvRelease(dst)
 }
 
@@ -610,8 +729,30 @@ func mvSetType(p mvNewPart, kind string, attributes uint64) error {
 	return nil
 }
 
+// mvLetterOf is the root of the drive letter a volume has, or "".
+func mvLetterOf(volume string) string {
+	name, err := windows.UTF16PtrFromString(strings.TrimSuffix(volume, `\`) + `\`)
+	if err != nil {
+		return ""
+	}
+	var n uint32
+	list := make([]uint16, 4096)
+	if windows.GetVolumePathNamesForVolumeName(name, &list[0], uint32(len(list)), &n) != nil {
+		return ""
+	}
+	for _, p := range strings.Split(string(utf16.Decode(list[:n])), "\x00") {
+		if len(p) == 3 && p[1] == ':' {
+			return p
+		}
+	}
+	return ""
+}
+
 // mvWithLetter gives a partition a spare drive letter while do runs.
 func mvWithLetter(volume string, do func(root string) error) error {
+	if root := mvLetterOf(volume); root != "" {
+		return do(root) // Windows gives a volume one letter only
+	}
 	letter := strings.TrimRight(permFreeDriveLetter(), `:\`)
 	if letter == "" {
 		return errors.New("no drive letter is free")
@@ -691,6 +832,9 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 		err := mvWithLetter(parts["recovery"].Volume, func(root string) error {
 			return mvCopyFile(image, filepath.Join(root, `Recovery\WindowsRE\Winre.wim`))
 		})
+		if mvGone(err) {
+			return notes, fmt.Errorf("copying Windows Recovery: %w", err)
+		}
 		if err != nil {
 			log("Windows Recovery could not be copied: %v", err)
 			notes, image = append(notes, "Windows Recovery could not be copied. Windows itself is not affected."), ""
@@ -895,6 +1039,7 @@ func mvAdjustWindows(root string, plan mvPlan, record mvMoved) error {
 	if err != nil {
 		return fmt.Errorf("preparing the copy's registry: %w", err)
 	}
+	mvBootHook()
 	// Names the old drive's recovery partition; the first start writes it new.
 	if err := os.Remove(filepath.Join(root, `Windows\System32\Recovery\ReAgent.xml`)); err != nil && !os.IsNotExist(err) {
 		return err
@@ -1038,7 +1183,7 @@ func mvFirmwareEntry(label string, start mvNewPart, number int, sector int64) (u
 	return 0, errors.New("the firmware has no free start entry")
 }
 
-func (m *mvWindows) Switch(number int, keep bool) error {
+func (m *mvWindows) Switch(number int, keep, off bool) error {
 	if m.job.status().Running {
 		return errMoveNotBuilt
 	}
@@ -1079,7 +1224,9 @@ func (m *mvWindows) Switch(number int, keep bool) error {
 		if err := mvFirmwareSet("BootNext", []byte{byte(slot), byte(slot >> 8)}); err != nil {
 			return err
 		}
-		_, err = mvRun(ctx, "shutdown.exe", "/r", "/t", "5")
+		// The entry names the partition, not the port, so it still fits after
+		// the drive moved from a USB enclosure into the computer.
+		_, err = mvRun(ctx, "shutdown.exe", mvIf(off, "/s")+mvIf(!off, "/r"), "/t", "5")
 		return err
 	}
 	return errors.New("The new drive's start partition was not found")

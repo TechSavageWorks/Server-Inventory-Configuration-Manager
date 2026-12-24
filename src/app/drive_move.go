@@ -75,6 +75,10 @@ type mvDisk struct {
 	Check *hpCheck `json:"-"`
 	// The record of a finished copy of this Windows on it.
 	Copy *mvMoved `json:"-"`
+	// It has the partitions of a copy of this Windows that was not finished.
+	Half bool `json:"-"`
+	// Volumes are what a dynamic disk holds a part of.
+	Volumes []string `json:"-"`
 }
 
 type mvFacts struct {
@@ -669,6 +673,73 @@ func mvCopyPlan(f mvFacts, number int) (mvPlan, error) {
 		return mvPlan{}, errors.New("The copy has no Windows partition" + again)
 	}
 	return plan, nil
+}
+
+// mvHalfPlan is the plan of a copy that stopped before it was finished. Such
+// a drive has no record yet, so its partitions must lie exactly where a copy
+// of this Windows puts them. What they hold is compared later. The drive may
+// have been moved from a USB adapter to a slot inside since, which changes its
+// number, name, serial and bus, so none of these is asked. Windows may also
+// have given a partition a letter then.
+func mvHalfPlan(f mvFacts, number int) (mvPlan, error) {
+	no := errors.New("The new drive holds no unfinished copy of this Windows")
+	d := f.disk(number)
+	if d == nil {
+		return mvPlan{}, errors.New("The new drive is no longer connected")
+	}
+	source, _ := f.source()
+	if source == nil || d.Style != "GPT" || d.Offline || len(d.Parts) < 4 {
+		return mvPlan{}, no
+	}
+	plan, err := mvMakePlan(f, number, d.Parts[len(d.Parts)-1].Bytes)
+	if err != nil {
+		return mvPlan{}, err
+	}
+	if len(plan.Parts) != len(d.Parts) {
+		return mvPlan{}, no
+	}
+	for i := range plan.Parts {
+		p, now := &plan.Parts[i], d.Parts[i]
+		// The start partition gets its own type last of all, so with that
+		// type the copy is a finished one.
+		kind := now.Kind == "data"
+		if p.Kind == "reserved" {
+			kind = now.Kind == "reserved"
+		} else if p.Kind == "recovery" {
+			kind = kind || now.Kind == "recovery"
+		}
+		if now.Offset != p.Offset || now.Bytes != p.Bytes || !kind || now.GUID == "" || now.Volume == "" && p.Kind != "reserved" {
+			return mvPlan{}, no
+		}
+		p.GUID, p.Volume = now.GUID, now.Volume
+	}
+	return plan, nil
+}
+
+// mvFollow finds the drive of a plan again after it was gone for a moment:
+// its number and the paths of its volumes can be new, its partitions not.
+func mvFollow(f mvFacts, plan mvPlan) (mvPlan, bool) {
+	for _, d := range f.Disks {
+		if d.Offline || d.Sector != plan.Target.Sector {
+			continue
+		}
+		out := plan
+		out.Target, out.Parts = d, append([]mvNewPart{}, plan.Parts...)
+		all := true
+		for i := range out.Parts {
+			p, found := &out.Parts[i], false
+			for _, now := range d.Parts {
+				if now.GUID == p.GUID && now.Offset == p.Offset && now.Bytes == p.Bytes && (now.Volume != "" || p.Kind == "reserved") {
+					p.Volume, found = now.Volume, true
+				}
+			}
+			all = all && found
+		}
+		if all {
+			return out, true
+		}
+	}
+	return plan, false
 }
 
 // mvMountedID is what \DosDevices\X: holds in MountedDevices for a GPT

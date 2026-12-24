@@ -31,7 +31,7 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 </tr>
 <tr>
 <td width="33%" valign="top"><h3>🩺 Drive health</h3>Shows wear, temperature and errors, and warns before you copy from or to a failing drive.</td>
-<td width="33%" valign="top"><h3>🗺️ What uses the space</h3>A map of the largest folders and files.</td>
+<td width="33%" valign="top"><h3>🗺️ What uses the space</h3>Map, rings, folders, largest files, types, age, and what grew since last time.</td>
 <td width="33%" valign="top"><h3>🧹 Clean up</h3>Lets Windows remove temporary files, old updates and more. Only what you tick.</td>
 </tr>
 </table>
@@ -51,7 +51,10 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 ### Health and space
 
 - **Drive health** is what the drive itself reports. Many USB adapters pass no report on, and then it says so.
-- **The map only looks.** It deletes nothing and does not download files that are kept online.
+- **One look, seven views:** a map of all files, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked.
+- **Fast:** on NTFS drives Drive Toolkit reads the drive's own list of files. Other drives are read folder by folder, which takes longer.
+- **Explained:** click the page file, WinSxS and other large things of Windows to see what they are for and whether they can go.
+- **The Space page only looks.** It deletes nothing and does not download files that are kept online.
 - **Clean up** uses Windows' own Disk Cleanup. Nothing is ticked in advance, and each entry says what cannot be undone.
 
 ## Screenshots
@@ -96,16 +99,20 @@ These are drawn by the app's own window on Windows, with example drives.
 3. Run `Drive-Toolkit.exe` and allow it to run as administrator.
 4. On **Move Windows**, pick the new drive and press **Review**.
 5. Choose how much C: gets, check the drive's name and serial number, tick the box and press **Erase and copy**. Everything on the new drive is erased.
-6. When the copy is done, choose **Keep both drives in** or **Swap the drives**. Save your work, close your programs and press **Catch up and restart** or **Catch up and turn off**.
+6. When the copy is done, choose **Keep both drives in** or **Swap the drives**. For a drive in a USB enclosure the choices are **Put the new drive inside, keep the old one** or **Swap the drives**. Save your work, close your programs and press **Catch up and restart** or **Catch up and turn off**.
 
 ## How to use
 
 - **Keep both drives in:** press **Catch up and restart**. When Windows runs from it, open Drive Toolkit and press **Always start from this drive**.
 - **Switch on another day:** open Drive Toolkit again and press **Start from it…** on the new drive. This works until the new Windows has started once.
+- **Finish a copy that stopped:** press **Continue**, or open Drive Toolkit later and press **Continue…** on the new drive. What is already copied is compared and kept. This also works after you moved the new drive from USB to a slot inside.
 - **Use the old drive again:** in the new Windows, press **Open it read-only** or **Use it as a normal drive**.
 - **Extend a drive:** open **Extend a drive** and press **Extend…** next to it.
 - **Move a partition:** open **Move a partition** and press **Move…** next to it. **Pause** stops it safely. The partition can be used again once the move is finished.
-- **See what fills a drive:** open **Space** and pick the drive. Click a folder in the map or the list to look inside it.
+- **See what fills a drive:** open **Space** and pick the drive. Click anything to see what it is; double-click a folder to open it. Right-click for more, such as **Show in Explorer**.
+- **Find files:** on **Space**, open **Largest files** and type part of a name, or an ending such as `*.mp4`. Pick a kind or an age to narrow it down.
+- **See what grew:** open **Space** now and again another day. **What grew** lists what changed in between.
+- **Keep a list:** **Export…** saves what is shown as a table for Excel.
 - **Free space:** on **Space**, open **Clean up**, tick what you want gone and press **Clean up**. Old Windows updates can take several minutes.
 
 ## Updates and settings
@@ -115,18 +122,20 @@ Drive Toolkit checks GitHub when it opens, every 5 minutes while it is open, and
 | What | Where |
 | --- | --- |
 | Look, window size and place | `%LOCALAPPDATA%\Drive Toolkit\Settings` |
+| Earlier looks at a drive, for **What grew** | `%LOCALAPPDATA%\Drive Toolkit\Space` |
 | Logs of copies, moves, clean-ups and updates | `%LOCALAPPDATA%\Drive Toolkit\Logs` |
 | Previous version | `%LOCALAPPDATA%\Drive Toolkit\Rollback` |
 
 ## Troubleshooting
 
 - **A partition is missing after a crash during a move:** open Drive Toolkit. It shows the unfinished move and continues it. Do not create or format anything on that drive first.
+- **The copy of Windows stopped:** your Windows drive is not changed. Leave the new drive as it is and press **Continue**. Do not format it or change its partitions.
 - **The computer still starts from the old drive:** choose the new drive in the firmware's start menu, then press **Always start from this drive** in Drive Toolkit.
 - **BitLocker was on:** the copy is written without it. Turn it on again after you start from the new drive.
 
 ## Development
 
-Read [AGENTS.md](../AGENTS.md) and rules [440](agents/rules/431-440.md#rule-440), [442 to 444](agents/rules/441-450.md#rule-442) first.
+Read [AGENTS.md](../AGENTS.md) and rules [452](agents/rules/451-460.md#rule-452), [440](agents/rules/431-440.md#rule-440), [442 to 444](agents/rules/441-450.md#rule-442) first.
 
 ```powershell
 npm ci --prefix .\scripts\icon-tools
