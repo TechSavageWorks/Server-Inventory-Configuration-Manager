@@ -23,7 +23,7 @@ Add-Type -Namespace DT -Name Win -MemberDefinition @'
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
 [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool p);
-[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 '@
 $null = [DT.Win]::SetProcessDPIAware()
@@ -103,6 +103,7 @@ try {
     } else {
         $started = Start-Process $target -PassThru
         $window = Wait-For 'the old version to open' 60 { Get-Window }
+        $null = [DT.Win]::ShowWindow($window, 9)
         $null = [DT.Win]::MoveWindow($window, 0, 0, 980, 720, $true)
         $rect = New-Object DT.Win+RECT
         $null = [DT.Win]::GetClientRect($window, [ref]$rect)
@@ -126,6 +127,8 @@ try {
         $id = Assert-Updated
     }
     # A moved window keeps its place. It closes without a question, as nothing runs.
+    # On a small screen it opened maximized.
+    $null = [DT.Win]::ShowWindow((Get-Window), 9)
     $null = [DT.Win]::MoveWindow((Get-Window), 20, 10, 960, 700, $true)
     Start-Sleep 1
     $null = [DT.Win]::PostMessage((Get-Window), 0x10, [IntPtr]0, [IntPtr]0)
