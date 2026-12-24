@@ -59,6 +59,7 @@ type mvWindows struct {
 	app   *application
 	job   mvJob
 	shift mvJob
+	space spJob
 }
 
 type mvScriptResult struct {
@@ -147,6 +148,7 @@ func (m *mvWindows) Read() (mvFacts, error) {
 	if j, err := m.Shifting(); err == nil && j != nil {
 		out.Facts.Hold = j.Hold
 	}
+	hpReadAll(out.Facts.Disks)
 	return mvCheckDisks(*out.Facts), nil
 }
 
@@ -188,7 +190,9 @@ func (m *mvWindows) openLog(job *mvJob) (mvLog, func()) {
 	if err != nil {
 		return func(string, ...any) {}, func() {}
 	}
-	job.set(func(s *mvStatus) { s.Log = path })
+	if job != nil {
+		job.set(func(s *mvStatus) { s.Log = path })
+	}
 	return func(format string, args ...any) {
 		fmt.Fprintf(file, "%s  %s\r\n", uiLogStamp(time.Now()), fmt.Sprintf(format, args...))
 		_ = file.Sync()

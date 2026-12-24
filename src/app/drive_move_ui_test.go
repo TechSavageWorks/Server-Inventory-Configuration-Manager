@@ -30,6 +30,56 @@ type mvFakeEngine struct {
 	shiftBy int64
 	left    *shJob
 	resumed bool
+
+	scan    spScan
+	clean   spCleanStatus
+	cleaned []string
+	shown   string
+}
+
+func (e *mvFakeEngine) Volumes() ([]spVolume, error) {
+	return []spVolume{{"C", "Windows", 476 * growGiB, 22 * growGiB}, {"E", "Games", 1863 * growGiB, 640 * growGiB}}, nil
+}
+func (e *mvFakeEngine) Scan(letter string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.scan = spScan{Running: true, Letter: letter, Used: 454 * growGiB, Bytes: 120 * growGiB, Files: 412034}
+	return nil
+}
+func (e *mvFakeEngine) ScanStatus() spScan {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.scan
+}
+func (e *mvFakeEngine) StopScan()              { e.with(func() { e.scan.Running = false }) }
+func (e *mvFakeEngine) Show(path string) error { e.shown = path; return nil }
+func (e *mvFakeEngine) with(do func()) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	do()
+}
+func (e *mvFakeEngine) Measure(letter string) error {
+	e.with(func() {
+		e.clean = spCleanStatus{Running: true, Letter: letter}
+		for _, k := range spKinds {
+			e.clean.Items = append(e.clean.Items, spClean{spKind: k})
+		}
+	})
+	return nil
+}
+func (e *mvFakeEngine) Clean(_ string, keys []string) error {
+	e.with(func() { e.cleaned, e.clean.Running, e.clean.Cleaning = keys, true, true })
+	return nil
+}
+func (e *mvFakeEngine) StopClean() {
+	e.with(func() { e.clean.Running, e.clean.Cleaning = false, false })
+}
+func (e *mvFakeEngine) CleanStatus() spCleanStatus {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st := e.clean
+	st.Items = append([]spClean(nil), st.Items...)
+	return st
 }
 
 func (e *mvFakeEngine) Shift(_ int, _ string, by int64) error {

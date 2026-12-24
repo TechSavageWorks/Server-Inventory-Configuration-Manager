@@ -27,7 +27,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository
     # Creates and erases virtual disks, so it needs a throwaway machine.
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -55,9 +55,15 @@ jobs:
             go test -count=1 -tags drivetoolkit ./src/app -run TestMoveWin
             if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           }
-          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark'){
+          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark','pictures\8-health','pictures\9-space','pictures1\9-space','pictures\9-clean'){
             'PICTURE '+(Split-Path $file -Leaf)+' '+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\$file.png"))
           }
+      - name: Read the space of this machine and clean up temporary files
+        shell: powershell
+        run: |
+          $env:DRIVE_TOOLKIT_SPACE='1'
+          & .\build\drive-toolkit.test.exe '-test.run=TestMoveSpace.*ForReal' '-test.v' '-test.timeout=25m'
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Move a partition to a larger virtual disk
         shell: powershell
         run: .\scripts\Test-DriveToolkit.ps1

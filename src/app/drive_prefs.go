@@ -173,6 +173,9 @@ func (s *mvScreen) mayClose(refusal string) bool {
 	case s.eng.Status().Running:
 		title, yes = "Stop the copy and close?", "Stop and close"
 		text = "Windows is still being copied. Your Windows drive is not changed. The new drive stays unusable until you copy again."
+	case s.eng.CleanStatus().Cleaning:
+		title, yes = "Stop the clean-up and close?", "Stop and close"
+		text = "Windows is still removing files. What is already removed stays removed."
 	default:
 		return true
 	}
@@ -197,7 +200,7 @@ func (s *mvScreen) mayClose(refusal string) bool {
 
 // mvInstallBlock says why an update cannot be installed now.
 func mvInstallBlock(eng mvEngine, refusal string) error {
-	if refusal != "" || eng.Status().Running || eng.ShiftStatus().Running {
+	if refusal != "" || eng.Status().Running || eng.ShiftStatus().Running || eng.CleanStatus().Cleaning {
 		return errors.New(screens.UpdBusy)
 	}
 	return nil
