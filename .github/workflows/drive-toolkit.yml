@@ -5,7 +5,7 @@ name: Drive Toolkit
 # it; on release/next or main that build is also published, once.
 on:
   pull_request:
-    paths: ['src/app/drive_*', 'src/app/Move-WindowsDrive.ps1', 'src/app/Expand-WindowsDrive.ps1', 'src/app/nativeui/**', 'src/app/update*', 'src/app/binary_validation.go', 'scripts/build_drive_toolkit.py', 'scripts/Test-DriveToolkit*.ps1', '.github/workflows/drive-toolkit.yml']
+    paths: [release/DRIVE_TOOLKIT, 'src/app/drive_*', 'src/app/Move-WindowsDrive.ps1', 'src/app/Expand-WindowsDrive.ps1', 'src/app/nativeui/**', 'src/app/update*', 'src/app/binary_validation.go', 'scripts/build_drive_toolkit.py', 'scripts/Test-DriveToolkit*.ps1', '.github/workflows/drive-toolkit.yml']
   push:
     branches: [main, release/next, 'claude/**']
     paths: [release/DRIVE_TOOLKIT, scripts/Test-DriveToolkitUpdate.ps1]
