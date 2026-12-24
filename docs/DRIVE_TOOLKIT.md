@@ -64,7 +64,7 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 - **Fast:** on NTFS drives Drive Toolkit reads the drive's own list of files. Other drives are read folder by folder, which takes longer.
 - **Explained:** click the page file, WinSxS and other large things of Windows to see what they are for and whether they can go.
 - **Your choice of view:** press the button beside **Scan a folder…** for a more detailed map, the free space in it, the map beside or below the folder list, the columns of that list, and the unit of sizes.
-- **Counts files once:** Windows gives many of its files several names. Programs that count every name show more than is really in use; click **Other programs may show more** to see how much.
+- **Counts files once:** Windows gives many of its files several names. Programs that count every name show more than is really in use; click **Other programs may show more** to see how much. A folder that shares files with another one shows both sizes when you click it. **Count a file at each of its names** in the page's options makes all sizes comparable with such a program.
 - **The Space page only looks.** It deletes nothing and does not download files that are kept online.
 - **Clean up** uses Windows' own Disk Cleanup. Nothing is ticked in advance, and each entry says what cannot be undone.
 

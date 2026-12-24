@@ -101,6 +101,8 @@ func (s *mvScreen) adminStrip() ui.Widget {
 	text := "Not running as administrator: scans take longer and leave out folders that are closed to you."
 	if s.tab == mvTabFiles {
 		text = "Not running as administrator: folders that are closed to you are left out."
+	} else if h := &s.space; h.x != nil && h.x.unseen > 0 && !h.scan.Running {
+		text = "Not running as administrator: " + spSize(h.x.unseen) + " on " + spPlace(h.letter) + " is in folders that are closed to you."
 	}
 	l := mvText(text, 12.5, ui.WeightNormal, ui.ToneMuted)
 	l.Grow, l.Shrink = 1, true

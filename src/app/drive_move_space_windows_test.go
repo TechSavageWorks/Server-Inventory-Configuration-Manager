@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -525,5 +526,94 @@ func TestMoveSpaceKnowsWhatCountingEveryNameGivesForReal(t *testing.T) {
 	}
 	if off := once + x.again - naive; off > naive/25 || off < -naive/25 {
 		t.Fatalf("off by %d MB", off/growMiB)
+	}
+}
+
+// everyName is the plain way of other programs: each name of each file under a
+// folder counts. The result is by the folder's own entries.
+func everyName(root string, cluster int64) (sum map[string]int64, missed int64) {
+	type found struct{ top, path string }
+	var (
+		work = make(chan found, 1024)
+		mu   sync.Mutex
+		wait sync.WaitGroup
+	)
+	sum = map[string]int64{}
+	for i := 0; i < 16; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			own := map[string]int64{}
+			for f := range work {
+				if n := spPacked(f.path); n > 700 { // less is kept in the file table
+					own[f.top] += (n + cluster - 1) / cluster * cluster
+				}
+			}
+			mu.Lock()
+			for k, n := range own {
+				sum[k] += n
+			}
+			mu.Unlock()
+		}()
+	}
+	long := `\\?\` + root
+	_ = filepath.WalkDir(long, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			missed++
+		} else if d.Type().IsRegular() {
+			work <- found{strings.SplitN(path[len(long)+1:], `\`, 2)[0], path}
+		}
+		return nil
+	})
+	close(work)
+	wait.Wait()
+	return sum, missed
+}
+
+// James, 2026-12-24: "treesize and toolkit show different sizes for the same
+// directories". Folder by folder, what the app shows with every name counted
+// is what a plain count of every name finds, so no file is missed and none is
+// in a wrong folder (rule 457).
+func TestMoveSpaceExplainsEachFolderForReal(t *testing.T) {
+	spLab(t)
+	letter := os.Getenv("SystemDrive")[:1]
+	x, err := spTable(letter, &atomic.Bool{}, func(int64, int64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.finish(0)
+	y := x.every()
+	if y.nodes[y.root].Bytes != x.nodes[x.root].Bytes+x.again || y.nodes[y.root].Files != x.nodes[x.root].Files+int32(len(x.links)) {
+		t.Fatalf("every name: %+v, once: %+v, %d", y.nodes[y.root], x.nodes[x.root], x.again)
+	}
+	for _, name := range []string{"Program Files (x86)", "Windows", "Program Files"} {
+		root := letter + `:\` + name
+		id := x.find(root)
+		if id < 0 {
+			t.Error("missing:", root)
+			continue
+		}
+		start := time.Now()
+		plain, missed := everyName(root, spCluster(letter))
+		sum := int64(0)
+		for top, want := range plain {
+			sum += want
+			at := y.find(root + `\` + top)
+			if at < 0 {
+				t.Errorf("%s\\%s is missing", root, top)
+				continue
+			}
+			if off := y.nodes[at].Bytes - want; off > 64*growMiB || off < -64*growMiB {
+				t.Logf("%s\\%s: %s, a plain count %s", root, top, spSize(y.nodes[at].Bytes), spSize(want))
+			}
+		}
+		once, every := x.nodes[id].Bytes, y.nodes[id].Bytes
+		t.Logf("%s: once %s, every name %s, a plain count %s (%d not opened, %d s)", root, spSize(once), spSize(every), spSize(sum), missed, int(time.Since(start).Seconds()))
+		if every != once+x.further(id) {
+			t.Errorf("%s: two ways to count differ: %d and %d", root, every, once+x.further(id))
+		}
+		if off := every - sum; off > sum/50 || off < -sum/50 {
+			t.Errorf("%s is off by %d MB", root, off/growMiB)
+		}
 	}
 }

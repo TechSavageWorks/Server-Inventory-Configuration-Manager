@@ -354,7 +354,7 @@ func ntScan(r io.ReaderAt, v ntVolume, root string, quit *atomic.Bool, found fun
 		}
 		links = append(links, o.links...)
 	}
-	x.link(links)
+	x.firstNames(links)
 	x.rename(ntRoot, root)
 	x.nodes[ntRoot].Up = ntRoot
 	// NTFS keeps its own records as files of the first folder, whose names
@@ -378,9 +378,9 @@ func ntScan(r io.ReaderAt, v ntVolume, root string, quit *atomic.Bool, found fun
 	return x, nil
 }
 
-// link gives files with several names the one people know: not the one in
+// firstNames gives files with several names the one people know: not the one in
 // Windows' store of its own files.
-func (x *spIndex) link(links []ntLink) {
+func (x *spIndex) firstNames(links []ntLink) {
 	store := map[int32]bool{}
 	inStore := func(up int32) bool {
 		var way []int32
@@ -406,12 +406,16 @@ func (x *spIndex) link(links []ntLink) {
 		if l.id < 0 || int(l.id) >= len(x.nodes) || x.nodes[l.id].Flags&spUsed == 0 {
 			continue
 		}
-		if n := &x.nodes[l.id]; n.long != 0 && n.Flags&spDir == 0 {
-			x.again += n.Bytes
-		}
-		if n := &x.nodes[l.id]; n.long == 0 || inStore(n.Up) && !inStore(l.up) {
+		n := &x.nodes[l.id]
+		if n.long == 0 || inStore(n.Up) && !inStore(l.up) {
+			was := *n
 			x.rename(l.id, l.name)
-			n.Up = l.up
+			if n.Up = l.up; was.long != 0 && n.Flags&spDir == 0 {
+				x.link(l.id, was.Up, was.name, was.long)
+			}
+		} else if n.Flags&spDir == 0 {
+			x.link(l.id, l.up, uint32(len(x.names)), uint16(len(l.name)))
+			x.names = append(x.names, l.name...)
 		}
 	}
 }

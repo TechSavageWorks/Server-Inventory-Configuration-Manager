@@ -74,7 +74,9 @@ func (t *spTree) Layout(c *ui.Ctx, r ui.Rect) {
 		if name+18 > b.r.W {
 			continue // its name needs two lines
 		}
-		deep := t.chain(c, &b)
+		title := c.Theme.SansFont(13, ui.WeightSemibold)
+		deep, long := spChain(c, t.x, title, b.id, b.r.W-34-c.Measure(c.Theme.SansFont(12.5, ui.WeightNormal), spSize(b.bytes)).W)
+		b.title = long
 		// The size stands beside the name, or below it when there is no room.
 		b.high = spMapHead
 		if c.Measure(c.Theme.SansFont(13, ui.WeightSemibold), b.title).W+c.Measure(c.Theme.SansFont(12.5, ui.WeightNormal), spSize(b.bytes)).W+34 > b.r.W {
@@ -94,22 +96,20 @@ func (t *spTree) Layout(c *ui.Ctx, r ui.Rect) {
 	}
 }
 
-// chain leads through folders that hold hardly more than one other folder,
+// spChain leads through folders that hold hardly more than one other folder,
 // and puts their names in the block's title while there is room.
-func (t *spTree) chain(c *ui.Ctx, b *spBox) int32 {
-	f, size := c.Theme.SansFont(13, ui.WeightSemibold), c.Theme.SansFont(12.5, ui.WeightNormal)
-	room := b.r.W - 34 - c.Measure(size, spSize(b.bytes)).W
-	at := b.id
+func spChain(c *ui.Ctx, x *spIndex, f ui.Font, at int32, room float64) (int32, string) {
+	title := x.name(at)
 	for {
-		next := t.x.only(at)
+		next := x.only(at)
 		if next < 0 {
-			return at
+			return at, title
 		}
-		title := b.title + " › " + t.x.name(next)
-		if c.Measure(f, title).W > room {
-			return at
+		longer := title + " › " + x.name(next)
+		if c.Measure(f, longer).W > room {
+			return at, title
 		}
-		at, b.title = next, title
+		at, title = next, longer
 	}
 }
 

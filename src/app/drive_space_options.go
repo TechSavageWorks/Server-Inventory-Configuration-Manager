@@ -32,6 +32,7 @@ type spOptions struct {
 	Free    bool     `json:"free,omitempty"`   // the map shows a drive's free space too
 	Beside  int      `json:"beside,omitempty"` // where the map stands in the view of folders
 	Unit    string   `json:"unit,omitempty"`
+	Every   bool     `json:"every,omitempty"` // a file with several names counts at each
 	Columns []string `json:"columns,omitempty"`
 }
 
@@ -89,6 +90,7 @@ func (s *mvScreen) spaceOptions() {
 			s.shell.toast.Notice("The choice could not be saved: "+err.Error(), true)
 		}
 		delete(h.lists, spViewFolders) // its columns may be others
+		s.countNames()
 		s.render()
 	}
 	pick := func(names []string, at int, on func(int)) ui.Widget {
@@ -106,6 +108,8 @@ func (s *mvScreen) spaceOptions() {
 		}
 	}
 	free := ui.NewCheckbox("Show the free space of a drive too", o.Free, func(on bool) { o.Free = on; changed() })
+	every := ui.NewCheckbox("Count a file at each of its names, as some other programs do", o.Every, func(on bool) { o.Every = on; changed() })
+	every.Tooltip = "Folders then show more than they really take. Use it to compare sizes with such a program."
 	left, right := ui.VBox(6), ui.VBox(6)
 	for i, c := range spColumns {
 		key := c.Key
@@ -134,7 +138,7 @@ func (s *mvScreen) spaceOptions() {
 		head("Map"), pick([]string{"Simple", "More blocks", "Every file"}, o.Detail, func(i int) { o.Detail = i }), free,
 		head("Map in the Folders view"), pick([]string{"On the right", "Below", "Hidden"}, o.Beside, func(i int) { o.Beside = i }),
 		head("Columns in the Folders view"), ui.HBox(12, left, right),
-		head("Sizes"), pick([]string{"Fitting unit", "GB", "MB", "KB"}, unit, func(i int) { o.Unit = units[i] })), done)
+		head("Sizes"), pick([]string{"Fitting unit", "GB", "MB", "KB"}, unit, func(i int) { o.Unit = units[i] }), every), done)
 	done.OnClick = d.Close
 	d.Width = 560
 	d.Show(s.Ctx())
@@ -320,10 +324,18 @@ func (s *mvScreen) spaceNote(title string, body ...ui.Widget) *ui.Dialog {
 // showAgain explains why the sum differs from other programs' one.
 func (s *mvScreen) showAgain() {
 	x := s.space.x
-	all := x.nodes[x.root].Bytes
+	all := x.base().nodes[x.root].Bytes
+	count := ui.NewCheckbox("Count every name here too, to compare", s.space.opt.Every, func(on bool) {
+		s.space.opt.Every = on
+		if err := s.shell.Prefs.set(mvPrefSpace, &s.space.opt); err != nil {
+			s.shell.toast.Notice("The choice could not be saved: "+err.Error(), true)
+		}
+		s.countNames()
+		s.render()
+	})
 	s.spaceNote("Why other programs can show more",
-		mvText(fmt.Sprintf("Windows gives many of its files several names, mostly in the WinSxS folder. They are on the drive once, so Drive Toolkit counts them once: %s.", spSize(all)), 13, ui.WeightNormal, ui.ToneText),
-		mvText(fmt.Sprintf("A program that counts each name shows about %s more here, %s in all. That room is not really in use.", spSize(x.again), spSize(all+x.again)), 13, ui.WeightNormal, ui.ToneText))
+		mvText(fmt.Sprintf("Windows and some programs give one file several names, for example in WinSxS, WindowsApps and Microsoft Edge. It is on the drive once, so Drive Toolkit counts it once, in one of those folders: %s.", spSize(all)), 13, ui.WeightNormal, ui.ToneText),
+		mvText(fmt.Sprintf("A program that counts each name shows about %s more here, %s in all. That room is not really in use. Click a folder to see both sizes of it.", spSize(x.again), spSize(all+x.again)), 13, ui.WeightNormal, ui.ToneText), count)
 }
 
 const spMostShut = 1000

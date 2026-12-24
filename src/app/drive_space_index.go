@@ -41,17 +41,32 @@ type spNode struct {
 }
 
 type spIndex struct {
-	nodes []spNode
-	names []byte
-	sizes []int64 // how long each file is, whatever room it takes; added up like Bytes
-	root  int32
-	again int64   // what the further names of files would add if each counted
-	shut  int32   // folders Windows did not let the scan look into
-	first []int32 // where a folder's entries start in kids, largest first
-	kids  []int32
-	tour  []int32 // every folder directly before all that is in it
-	at    []int32 // an entry's place in tour
-	in    []int32 // how many entries of tour belong to it, itself included
+	nodes  []spNode
+	names  []byte
+	sizes  []int64 // how long each file is, whatever room it takes; added up like Bytes
+	root   int32
+	unseen int64 // what closed folders hold, with a little that Windows reserves
+	links  []spLink
+	once   *spIndex // of an index that counts every name: the usual one
+	again  int64    // what the further names of files would add if each counted
+	shut   int32    // folders Windows did not let the scan look into
+	first  []int32  // where a folder's entries start in kids, largest first
+	kids   []int32
+	tour   []int32 // every folder directly before all that is in it
+	at     []int32 // an entry's place in tour
+	in     []int32 // how many entries of tour belong to it, itself included
+}
+
+// spLink is a further name of a file. The file counts at its first name only.
+type spLink struct {
+	id, up int32
+	name   uint32
+	long   uint16
+}
+
+func (x *spIndex) link(id, up int32, name uint32, long uint16) {
+	x.links = append(x.links, spLink{id, up, name, long})
+	x.again += x.nodes[id].Bytes
 }
 
 func newSpIndex(root string) *spIndex {
@@ -156,8 +171,18 @@ func (x *spIndex) finish(used int64) {
 		}
 	}
 	if left := used - total; left >= 64*growMiB {
-		x.add(x.root, spKeptName, spGroup, left, 0)
+		// What closed folders hold cannot be told from what Windows keeps.
+		name := spKeptName
+		if x.shut > 0 {
+			name, x.unseen = spShutName, left
+		}
+		x.add(x.root, name, spGroup, left, 0)
 	}
+	x.arrange(true)
+}
+
+// arrange puts every entry into its folder and, if asked, adds the folders up.
+func (x *spIndex) arrange(sum bool) {
 	count := int32(len(x.nodes))
 	x.first = make([]int32, count+1)
 	for i := range x.nodes {
@@ -193,13 +218,16 @@ func (x *spIndex) finish(used int64) {
 	for i := len(order) - 1; i > 0; i-- {
 		n := &x.nodes[order[i]]
 		up := &x.nodes[n.Up]
+		x.in[n.Up] += x.in[order[i]]
+		if !sum {
+			continue
+		}
 		up.Bytes += n.Bytes
 		up.Files += n.Files
 		x.sizes[n.Up] += x.sizes[order[i]]
 		if up.Dirs += n.Dirs; n.Flags&spDir != 0 {
 			up.Dirs++
 		}
-		x.in[n.Up] += x.in[order[i]]
 		if up.When < n.When {
 			up.When = n.When // a folder is as new as the newest in it
 		}
@@ -228,6 +256,72 @@ func (x *spIndex) finish(used int64) {
 		}
 	}
 	x.tour = tour
+}
+
+// every is the same scan with each file counted at each of its names, the way
+// some other programs do. Entries keep their numbers; the further names come
+// after them.
+func (x *spIndex) every() *spIndex {
+	y := &spIndex{names: x.names, root: x.root, unseen: x.unseen, again: x.again, shut: x.shut, links: x.links, once: x}
+	y.nodes = append(make([]spNode, 0, len(x.nodes)+len(x.links)), x.nodes...)
+	y.sizes = append(make([]int64, 0, len(x.nodes)+len(x.links)), x.sizes...)
+	for _, l := range x.links {
+		n := x.nodes[l.id]
+		n.Up, n.name, n.long = l.up, l.name, l.long
+		if l.up < 0 || int(l.up) >= len(x.nodes) || x.at[l.up] < 0 || !x.has(l.up, spDir) {
+			n.Up = x.root // its folder is gone
+		}
+		y.nodes, y.sizes = append(y.nodes, n), append(y.sizes, x.sizes[l.id])
+		for at := n.Up; ; at = y.nodes[at].Up {
+			y.nodes[at].Bytes += n.Bytes
+			y.nodes[at].Files++
+			y.sizes[at] += x.sizes[l.id]
+			if at == y.root {
+				break
+			}
+		}
+	}
+	y.arrange(false)
+	return y
+}
+
+// base is the index in which every file counts once.
+func (x *spIndex) base() *spIndex {
+	if x != nil && x.once != nil {
+		return x.once
+	}
+	return x
+}
+
+// further is what the further names in a folder add when each counts.
+func (x *spIndex) further(folder int32) (bytes int64) {
+	x = x.base()
+	if x.at[folder] < 0 {
+		return 0
+	}
+	from, to := x.at[folder], x.at[folder]+x.in[folder]
+	for _, l := range x.links {
+		if l.up >= 0 && int(l.up) < len(x.at) && x.at[l.up] >= from && x.at[l.up] < to {
+			bytes += x.nodes[l.id].Bytes
+		}
+	}
+	return bytes
+}
+
+// also lists the other names of a file.
+func (x *spIndex) also(id int32) (paths []string) {
+	b, first := x.base(), id
+	if int(id) >= len(b.nodes) {
+		first = b.links[int(id)-len(b.nodes)].id
+		paths = append(paths, b.path(first))
+	}
+	for i, l := range b.links {
+		if l.id == first && len(b.nodes)+i != int(id) && l.up >= 0 && int(l.up) < len(b.at) && b.at[l.up] >= 0 {
+			up := strings.TrimSuffix(b.path(l.up), `\`)
+			paths = append(paths, up+`\`+string(b.names[l.name:l.name+uint32(l.long)]))
+		}
+	}
+	return paths
 }
 
 // under is everything in a folder, at any depth.
@@ -473,17 +567,21 @@ func spFold(name []byte, word string) bool {
 }
 
 const (
-	spKeptName    = "Kept by Windows, not in any folder"
+	spKeptName    = "Reserved by Windows"
+	spShutName    = "In folders that could not be opened"
 	spRecordsName = "Windows' own records of the drive"
 )
 
 // spExplain says what an entry is, for the ones people wonder about.
 func spExplain(x *spIndex, id int32) string {
 	if x.has(id, spGroup) {
-		if x.name(id) == spRecordsName {
+		switch x.name(id) {
+		case spRecordsName:
 			return "The list of all files, the change journal and the like. Windows needs them and manages their size."
+		case spShutName:
+			return "Windows did not let Drive Toolkit look into " + spCount(int64(x.shut), "folder") + ", so what is in there is known only as one sum. A small part of it is room Windows reserves for itself."
 		}
-		return "Used on the drive, but listed in no folder: room Windows sets aside for updates, and its own records."
+		return "Room Windows holds ready for its updates and needs to manage the drive. It is not one of your files, and there is nothing to delete."
 	}
 	path := x.path(id)
 	if len(path) < 3 || path[1] != ':' {
@@ -556,6 +654,19 @@ type spPast struct {
 	When  time.Time        `json:"when"`
 	Used  int64            `json:"used"`
 	Items map[string]int64 `json:"items"`
+	Told  bool             `json:"told,omitempty"` // scans with closed folders are kept apart from this one
+}
+
+// partly says that much of the drive is missing in a scan from the days when
+// scans with closed folders were kept among the others.
+func (p spPast) partly() bool {
+	top := int64(0)
+	for path, n := range p.Items {
+		if strings.Count(path, `\`) == 1 {
+			top += n
+		}
+	}
+	return !p.Told && top < p.Used/100*92
 }
 
 const (
@@ -566,7 +677,7 @@ const (
 )
 
 func (x *spIndex) past(now time.Time) spPast {
-	p := spPast{When: now, Used: x.nodes[x.root].Bytes, Items: map[string]int64{}}
+	p := spPast{Told: true, When: now, Used: x.nodes[x.root].Bytes, Items: map[string]int64{}}
 	for i := range x.nodes {
 		if n := &x.nodes[i]; n.Flags&spUsed != 0 && n.Flags&spGroup == 0 && n.Bytes >= spPastLeast && x.at[i] >= 0 {
 			p.Items[x.path(int32(i))] = n.Bytes

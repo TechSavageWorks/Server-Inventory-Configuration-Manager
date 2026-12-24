@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -43,6 +44,21 @@ func TestMoveWindowWithoutAdministratorRights(t *testing.T) {
 	m.until("the scan", func() bool { return m.s.space.scan.Files > 0 })
 	m.shows("Looking through C:", "Not running as administrator: scans take longer", "[Restart as administrator]")
 	m.shot("0-plain-space")
+	// What closed folders hold is not called Windows' own.
+	x := spExampleOf(true)
+	e.with(func() { e.scan = spScan{Letter: "C", Index: x, When: time.Now()} })
+	m.until("the map", func() bool { return m.s.space.x == x })
+	m.shows("70 GB on C: is in folders that are closed to you")
+	if spExample().find(`C:\`+spKeptName) < 0 || x.find(`C:\`+spKeptName) >= 0 {
+		t.Fatal("closed folders and what Windows keeps are not told apart")
+	}
+	m.s.space.sel = x.find(`C:\` + spShutName)
+	m.s.render()
+	m.shows(spShutName, "Windows did not let Drive Toolkit look into 1 folder", "[Show these folders]")
+	m.shot("0-plain-closed")
+	m.s.space.view = spViewFolders
+	m.s.render()
+	m.shot("0-plain-closed-folders")
 	m.s.space.view = spViewClean
 	m.s.render()
 	m.shows("Cleaning up Windows needs administrator rights")

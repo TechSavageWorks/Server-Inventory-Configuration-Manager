@@ -21,9 +21,10 @@ type spScreen struct {
 	folders []string // chosen while the app is open, the newest first
 	view    int
 	scan    spScan
-	x       *spIndex
-	at      int32 // the folder shown
-	sel     int32 // the file or folder picked in any view, -1 for none
+	x       *spIndex // the scan as it is shown
+	every   *spIndex // the last one that counts every name
+	at      int32    // the folder shown
+	sel     int32    // the file or folder picked in any view, -1 for none
 	opened  map[int32]bool
 	lists   map[int]*ui.List
 	find    spFilter
@@ -57,7 +58,7 @@ func (h *spScreen) keep() {
 	if h.kept == nil {
 		h.kept = map[string]*spSeen{}
 	}
-	if h.x != nil && h.scan.Index == h.x {
+	if h.x != nil && h.scan.Index == h.x.base() {
 		k := h.of(h.letter)
 		k.scan, k.at = h.scan, h.at
 	}
@@ -290,7 +291,7 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 	was, had := h.scan, h.clean
 	if scan.Letter == h.letter {
 		h.scan = scan
-		if scan.Index != nil && h.x != scan.Index {
+		if scan.Index != nil && h.x.base() != scan.Index {
 			s.showIndex(scan.Index)
 		}
 	} else if scan.Index != nil && !scan.Running && h.kept != nil {

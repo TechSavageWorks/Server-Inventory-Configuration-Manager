@@ -210,6 +210,24 @@ func TestMoveSpaceReadsTheFileTable(t *testing.T) {
 		if x.again != 5*c || x.sizes[x.find(`C:\large.iso`)] != 700*c || x.sizes[x.find(`C:\small.txt`)] != 17 || x.nodes[x.find(`C:\Windows`)].Dirs != 3 {
 			t.Errorf("again %d, %+v", x.again, x.nodes[x.find(`C:\Windows`)])
 		}
+		// With every name counted the store has it too, and nothing else changes.
+		y, dll, part := x.every(), x.find(`C:\Windows\System32\shared.dll`), x.find(`C:\Windows\WinSxS\amd64_part`)
+		if x.further(part) != 5*c || x.further(x.find(`C:\Windows`)) != 5*c || x.further(x.find(`C:\Windows\System32`)) != 0 {
+			t.Error("further names:", x.further(part))
+		}
+		if got := x.also(dll); len(got) != 1 || got[0] != `C:\Windows\WinSxS\amd64_part\shared.dll` {
+			t.Error(got)
+		}
+		twin := y.find(`C:\Windows\WinSxS\amd64_part\shared.dll`)
+		if twin < 0 || y.nodes[twin].Bytes != 5*c || y.nodes[part].Bytes != 5*c || y.nodes[part].Files != 1 || y.find(`C:\Windows\System32\shared.dll`) != dll {
+			t.Fatalf("every name: %d, %+v", twin, y.nodes[part])
+		}
+		if got := y.also(twin); len(got) != 1 || got[0] != `C:\Windows\System32\shared.dll` {
+			t.Error(got)
+		}
+		if y.nodes[y.root].Bytes != x.nodes[x.root].Bytes+5*c || y.nodes[y.root].Files != 9 || y.nodes[y.root].Dirs != x.nodes[x.root].Dirs || y.base() != x {
+			t.Errorf("%+v", y.nodes[y.root])
+		}
 		if n := x.nodes[x.find(`C:\large.iso`)]; n.When != 1700086400 || n.Files != 1 {
 			t.Errorf("%+v", n)
 		}

@@ -161,7 +161,10 @@ func TestMoveWindowDriveHealth(t *testing.T) {
 
 // spExample is a drive with believable files. Every path is a file and its
 // size in MB; n more small ones share a folder's size.
-func spExample() *spIndex {
+func spExample() *spIndex { return spExampleOf(false) }
+
+// spExampleOf can have a folder that Windows keeps closed.
+func spExampleOf(closed bool) *spIndex {
 	x := newSpIndex(`C:\`)
 	folders := map[string]int32{"": x.root}
 	var dir func(path string) int32
@@ -221,7 +224,9 @@ func spExample() *spIndex {
 	file(`Example Data\archive.vhdx`, 92000, 1500)
 	file(`hiberfil.sys`, 13000, 0)
 	file(`pagefile.sys`, 9700, 0)
-	x.nodes[dir("Locked")].Flags |= spShut
+	if locked := dir("Locked"); closed {
+		x.nodes[locked].Flags |= spShut
+	}
 	x.finish(454 * growGiB)
 	return x
 }
@@ -355,6 +360,13 @@ func TestMoveSpaceSaysWhatGrew(t *testing.T) {
 	}
 	if want := []string{`C:\Users\new.mp4 +9.0 GB false`, `C:\Old\big.iso −4.0 GB true`}; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("%q", got)
+	}
+	// A scan that could not open every folder must not count as an earlier
+	// one, or all it missed looks new (scans of 0.8.2 did not say so).
+	part := spPast{Used: 453 * growGiB, Items: map[string]int64{`C:\Users`: 165 * growGiB, `C:\Users\Alex`: 165 * growGiB, `C:\Program Files`: 123 * growGiB, `C:\Windows`: 112 * growGiB}}
+	full := spPast{Used: 454 * growGiB, Items: map[string]int64{`C:\Users`: 168 * growGiB, `C:\Program Files`: 164 * growGiB, `C:\Windows`: 112 * growGiB}}
+	if told := now.past(time.Now()); !part.partly() || full.partly() || !told.Told || told.partly() {
+		t.Fatal("scans with closed folders are not told apart")
 	}
 	var all []spPast
 	at := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -990,7 +1002,16 @@ func TestMoveWindowSpaceOptions(t *testing.T) {
 	m.press("Scan again")
 	m.until("another scan", func() bool { return e.ScanStatus().Running })
 	x := spBusyExample()
-	x.again, x.shut = 20*growGiB, 3
+	x.shut = 3
+	office := x.find(`C:\Program Files`)
+	for i := range x.nodes {
+		if n := x.nodes[i]; n.Flags&spDir == 0 && n.Bytes >= 512*growMiB && x.again < 20*growGiB && !strings.HasPrefix(x.path(int32(i)), `C:\Program Files\`) {
+			x.link(int32(i), office, n.name, n.long)
+		}
+	}
+	if x.again < growGiB || office < 0 {
+		t.Fatal("the example has no files with several names")
+	}
 	for i, n := 0, 0; n < 3; i++ {
 		if x.has(int32(i), spDir) && int32(i) != x.root {
 			x.nodes[i].Flags |= spShut
@@ -1015,6 +1036,29 @@ func TestMoveWindowSpaceOptions(t *testing.T) {
 	m.shot("10-closed")
 	closeAll()
 
+	// Both sizes of a folder that shares files, and the other way to count.
+	h.sel = office
+	m.s.render()
+	m.shows("With every name counted, as in some other programs: " + spSize(x.nodes[office].Bytes+x.again))
+	m.shot("10-shared")
+	h.opt.Every = true
+	m.s.countNames()
+	m.until("every name", func() bool { return h.x != x })
+	if h.x.base() != x || h.sel != office || h.x.nodes[office].Bytes != x.nodes[office].Bytes+x.again {
+		t.Fatal("not every name is counted")
+	}
+	m.shows("with every name counted, "+spSize(x.nodes[x.root].Bytes)+" in use", "Each file counted once: "+spSize(x.nodes[office].Bytes))
+	m.shot("10-every-name")
+	h.sel = int32(len(h.x.nodes) - 1)
+	m.s.render()
+	m.shows("The same file is also")
+	m.s.pickVolume("C") // the choice stays
+	m.until("every name again", func() bool { return h.x != nil && h.x != x && h.x.base() == x })
+	h.opt.Every = false
+	m.s.countNames()
+	if h.x != x || h.kept["C"].scan.Index != x {
+		t.Fatal("the usual count is gone")
+	}
 	h.opt.Free = true
 	h.opt.Detail = spDetailMore
 	m.s.render()
@@ -1022,7 +1066,49 @@ func TestMoveWindowSpaceOptions(t *testing.T) {
 	h.opt.Detail = spDetailAll
 	m.s.render()
 	m.shot("10-map-all")
-	h.opt = spOptions{}
+	// Every level of detail has one look: what is in a folder has its color,
+	// stays inside it, and leaves a gap to its neighbors.
+	every := m.s.mapOf(x.root, false).(*spDeep)
+	every.Layout(m.s.Ctx(), ui.Rect{W: 960, H: 420})
+	var in []spDeepBox
+	for _, b := range every.boxes {
+		for len(in) > b.depth {
+			in = in[:len(in)-1]
+		}
+		if len(in) > 0 {
+			up := in[len(in)-1]
+			if !up.head || b.hue != up.hue || b.r.X < up.r.X+2 || b.r.Y < up.r.Y+20 || b.r.Right() > up.r.Right()-2 || b.r.Bottom() > up.r.Bottom()-2 {
+				t.Fatalf("%s in %s: %+v, %+v", b.title, up.title, b, up)
+			}
+		} else if b.id >= 0 && b.hue != x.rank(x.root, b.id) {
+			t.Fatal("another color than on the simple map:", b.title)
+		}
+		in = append(in, b)
+	}
+	if len(every.boxes) < 100 {
+		t.Fatal("only", len(every.boxes), "entries")
+	}
+	// A cache of like files is one color, not seven and then gray.
+	like := newSpIndex(`C:\Cache`)
+	for i := 0; i < 90; i++ {
+		like.add(like.root, fmt.Sprintf("f_%06d", i), 0, 5*growMiB, 0)
+	}
+	like.add(like.root, "data_3", 0, 20*growMiB, 0)
+	like.finish(0)
+	flat := &spDeep{s: m.s, x: like, root: like.root, hover: -1}
+	flat.Layout(m.s.Ctx(), ui.Rect{W: 500, H: 420})
+	for _, b := range flat.boxes {
+		if b.id >= 0 && b.hue != 1 {
+			t.Fatal(b)
+		}
+	}
+	h.opt = spOptions{Detail: spDetailAll}
+	h.view = spViewFolders
+	m.s.openLevels(3)
+	h.sel = x.find(`C:\Users\Alex\AppData`)
+	m.s.render()
+	m.shot("10-folders-all")
+	h.opt, h.sel = spOptions{}, -1
 
 	h.view = spViewFolders
 	m.s.openLevels(2)
