@@ -638,3 +638,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [456](rules/451-460.md#rule-456) | Drive Toolkit's Space page: choices for map, columns and units in one place; files with several names count once, and the app explains it |
 | [457](rules/451-460.md#rule-457) | Drive Toolkit's Space page: closed folders are named as such; a folder shows its size with each file once and with every name |
 | [458](rules/451-460.md#rule-458) | Drive Toolkit renames files and folders with a list of changes, a tick for each name, and what lies deeper first |
+| [459](rules/451-460.md#rule-459) | Drive Toolkit has Windows write out its settings right before every snapshot |

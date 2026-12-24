@@ -444,12 +444,65 @@ func (s *mvSnap) close() {
 	s.set.Close()
 }
 
+// mvFlushRegistry has Windows write out its settings, which it otherwise keeps
+// in memory for up to a minute or more. The snapshot is taken without asking
+// programs and services to get ready, so it would miss what was set just
+// before (rule 459).
+func mvFlushRegistry() (done, left []string) {
+	list, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\hivelist`, registry.QUERY_VALUE)
+	if err != nil {
+		return nil, []string{err.Error()}
+	}
+	defer list.Close()
+	names, err := list.ReadValueNames(-1)
+	if err != nil {
+		return nil, []string{err.Error()}
+	}
+	for _, name := range names {
+		if file, _, err := list.GetStringValue(name); err != nil || file == "" {
+			continue // only in memory
+		}
+		root, path := registry.LOCAL_MACHINE, ""
+		if upper := strings.ToUpper(name); strings.HasPrefix(upper, `\REGISTRY\MACHINE\`) {
+			path = name[len(`\REGISTRY\MACHINE\`):]
+		} else if strings.HasPrefix(upper, `\REGISTRY\USER\`) {
+			root, path = registry.USERS, name[len(`\REGISTRY\USER\`):]
+		} else {
+			continue // of an app from the store, which writes its own
+		}
+		if up := strings.ToUpper(path); root == registry.LOCAL_MACHINE && (up == "SAM" || up == "SECURITY") {
+			continue // the accounts: opening these looks like stealing passwords to security software
+		}
+		key, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+		if err == nil {
+			if code, _, _ := mvRegFlush.Call(uintptr(key)); code != 0 {
+				err = windows.Errno(code)
+			}
+			key.Close()
+		}
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			continue // the person signed out meanwhile
+		}
+		if err != nil {
+			left = append(left, path+": "+err.Error())
+		} else {
+			done = append(done, path)
+		}
+	}
+	return done, left
+}
+
+var mvRegFlush = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegFlushKey")
+
 func mvSnapshot(ctx context.Context, plan mvPlan, log mvLog) (*mvSnap, error) {
 	volumes, sources := []string{}, map[int]mvPart{}
 	for _, p := range plan.Source.Parts {
 		if mvCopied(p) {
 			volumes, sources[p.Number] = append(volumes, p.Volume), p
 		}
+	}
+	if _, left := mvFlushRegistry(); len(left) > 0 {
+		log("Windows did not write out these settings right away: %s", strings.Join(left, "; "))
 	}
 	set, err := vssCreateSnapshotSet(volumes)
 	if err != nil {

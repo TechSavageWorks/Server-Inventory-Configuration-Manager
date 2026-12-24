@@ -355,13 +355,14 @@ try {
         $stream.Dispose()
         New-Item -ItemType Directory C:\Fill\Later | Out-Null
         1..500 | ForEach-Object { Set-Content -LiteralPath "C:\Fill\Later\note$_.txt" -Value "Saved after the copy $_" }
-        reg.exe add HKLM\SOFTWARE\DriveToolkitLater /v Saved /d after-the-copy /f | Out-Null
-        reg.exe add HKCU\Software\DriveToolkitLater /v Saved /d after-the-copy /f | Out-Null
     }
     $files = @(Get-GuestHashes)
     $text = Guest {
         $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
         $env:DRIVE_TOOLKIT_EXE = 'C:\Lab\Drive-Toolkit.exe'
+        # Set right before: Windows may still have these only in memory (rule 459).
+        reg.exe add HKLM\SOFTWARE\DriveToolkitLater /v Saved /d after-the-copy /f | Out-Null
+        reg.exe add HKCU\Software\DriveToolkitLater /v Saved /d after-the-copy /f | Out-Null
         $ErrorActionPreference = 'Continue'
         & C:\Lab\drive-toolkit.test.exe '-test.v' '-test.run' '^TestMoveCatchUpWindows$' '-test.timeout' '60m' 2>&1 | Out-String
     }
