@@ -170,7 +170,7 @@ func (m *mvWindows) Scan(letter string) error {
 		var past []spPast
 		if err == nil && !quit.Load() {
 			x.finish(v.used())
-			past = m.keepPast(letter, x.past(time.Now()))
+			past = m.keepPast(letter, x.past(time.Now()), x.unseen > 0)
 		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
@@ -223,12 +223,16 @@ func spTable(letter string, quit *atomic.Bool, found func(bytes, files int64)) (
 	return ntScan(volume, v, letter+`:\`, quit, found)
 }
 
-// keepPast adds a scan to a drive's earlier ones and returns those.
-func (m *mvWindows) keepPast(letter string, now spPast) []spPast {
+// keepPast adds a scan to a drive's earlier ones and returns those. One that
+// could not open every folder is only compared with others like it: what it
+// did not see would look like something that grew.
+func (m *mvWindows) keepPast(letter string, now spPast, partly bool) []spPast {
 	on, folderID := letter+":", ""
 	if spIsFolder(letter) {
 		sum := sha256.Sum256([]byte(strings.ToLower(letter)))
 		on, folderID = filepath.VolumeName(letter), fmt.Sprintf("-%x", sum[:6])
+	} else if partly {
+		folderID = "-partly"
 	}
 	root, err := windows.UTF16PtrFromString(on + `\`)
 	if err != nil {
@@ -243,6 +247,15 @@ func (m *mvWindows) keepPast(letter string, now spPast) []spPast {
 	var all []spPast
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &all) != nil {
 		all = nil
+	}
+	if !spIsFolder(letter) && !partly {
+		whole := all[:0]
+		for _, p := range all {
+			if !p.partly() {
+				whole = append(whole, p)
+			}
+		}
+		all = whole
 	}
 	next, changed := spRemember(all, now)
 	if !changed {
@@ -289,7 +302,7 @@ func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 		queue  = []spFolder{{x.root, long}}
 		later  []spFolder // Windows' store of its own files
 		active int
-		seen   = map[int64]struct{}{} // file IDs, so a file with several names counts once
+		seen   = map[int64]int32{} // file IDs, so a file with several names counts once
 		first  error
 	)
 	system := strings.ToLower(`\\?\` + mvSystemDrive() + `Windows\`)
@@ -367,11 +380,12 @@ func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 						continue
 					}
 					if e.id != 0 && e.bytes > 0 {
-						if _, twice := seen[e.id]; twice {
-							x.again += e.bytes
+						if first, twice := seen[e.id]; twice {
+							x.link(first, folder.id, uint32(len(x.names)), uint16(len(e.name)))
+							x.names = append(x.names, e.name...)
 							continue
 						}
-						seen[e.id] = struct{}{}
+						seen[e.id] = int32(len(x.nodes)) // the entry added below
 					}
 					bytes += e.bytes
 					files++

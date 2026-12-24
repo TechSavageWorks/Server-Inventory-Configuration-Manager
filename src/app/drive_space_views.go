@@ -71,6 +71,48 @@ func (s *mvScreen) showIndex(x *spIndex) {
 	h.opened, h.lists = map[int32]bool{}, map[int]*ui.List{}
 	if x != nil {
 		h.at = x.root
+		s.countNames()
+	}
+}
+
+// countNames shows the scan the way that was chosen: each file once, or at
+// each of its names (rule 457). The second way is worked out when it is asked
+// for the first time. Every place in the window stays.
+func (s *mvScreen) countNames() {
+	h := &s.space
+	base := h.x.base()
+	if base == nil {
+		return
+	}
+	show := func(x *spIndex) {
+		if x == h.x {
+			return
+		}
+		h.x, h.res, h.asked, h.lists = x, spResult{}, "", map[int]*ui.List{}
+		if int(h.sel) >= len(x.nodes) {
+			h.sel = -1
+		}
+		if int(h.side) >= len(x.nodes) {
+			h.side = -1
+		}
+	}
+	switch {
+	case !h.opt.Every || len(base.links) == 0:
+		show(base)
+	case h.every != nil && h.every.once == base:
+		show(h.every)
+	default:
+		show(base)
+		go func() {
+			x := base.every()
+			s.Post(func() {
+				if h.x.base() == base && h.opt.Every {
+					h.every = x
+					show(x)
+					s.render()
+				}
+			})
+		}()
 	}
 }
 
@@ -85,7 +127,7 @@ func (s *mvScreen) ask() (ready bool) {
 	}
 	if h.asked != key {
 		h.asked = key
-		scans := h.scan.Past
+		scans, once := h.scan.Past, h.x.base()
 		go func() {
 			r := spResult{key: key, view: view}
 			switch now := time.Now(); view {
@@ -96,7 +138,7 @@ func (s *mvScreen) ask() (ready bool) {
 			case spViewAge:
 				r.ages = x.ages(at, now)
 			case spViewChanges:
-				r.changes = x.changes(at, scans[past])
+				r.changes = once.changes(at, scans[past]) // earlier scans count each file once
 			}
 			s.Post(func() {
 				if h.x == x && h.asked == key {
@@ -238,9 +280,6 @@ func (s *mvScreen) viewPage() (page, foot []ui.Widget) {
 		add(mvText("This folder is empty.", 13, ui.WeightNormal, ui.ToneMuted))
 	case h.view == spViewMap:
 		add(fill(s.mapOf(h.at, false)))
-		if h.opt.Detail == spDetailAll {
-			add(spLegend())
-		}
 	case h.view == spViewRings:
 		rings := &spRings{s: s, x: h.x, root: h.at, hover: -1}
 		rings.Grow, rings.Shrink = 11, true
@@ -301,6 +340,9 @@ func (s *mvScreen) trail() ui.Widget {
 	}
 	n := h.x.nodes[h.at]
 	text := spSize(n.Bytes) + " in " + spCount(int64(n.Files), "file")
+	if h.x.once != nil {
+		text = spSize(n.Bytes) + " with every name counted, " + spSize(h.x.once.nodes[h.at].Bytes) + " in use"
+	}
 	if h.at == h.x.root && !h.scan.When.IsZero() {
 		text += ", scanned " + uiWhen(h.scan.When)
 		if h.scan.Took >= time.Second {
@@ -357,11 +399,31 @@ func (s *mvScreen) details() []ui.Widget {
 	if why := spExplain(x, id); why != "" {
 		text += ". " + why
 	}
+	if n.Flags&(spDir|spGroup) == spDir {
+		if more := x.further(id); more >= 16*growMiB && x.once != nil {
+			text += ". Each file counted once: " + spSize(n.Bytes-more) + "."
+		} else if more >= 16*growMiB {
+			text += ". Some files in it have more names, here or in other folders, and count once. With every name counted, as in some other programs: " + spSize(n.Bytes+more) + "."
+		}
+	} else if n.Flags&spGroup == 0 {
+		if also := x.also(id); len(also) > 0 {
+			text += ". The same file is also " + also[0]
+			if len(also) > 1 {
+				text += " and has " + spCount(int64(len(also)-1), "more name")
+			}
+		}
+	}
 	col := ui.VBox(1, name, mvText(text, 12.5, ui.WeightNormal, ui.ToneMuted))
 	col.Grow, col.Shrink = 1, true
 	out := []ui.Widget{col}
 	if x.has(id, spDir) && (h.view == spViewMap || h.view == spViewRings) {
 		out = append(out, ui.SecondaryButton("Open", "folder", func() { s.dive(id) }))
+	}
+	if x.has(id, spGroup) && x.name(id) == spShutName {
+		out = append(out, ui.SecondaryButton("Show these folders", "", s.showShut))
+		if s.shell != nil && s.shell.Limited {
+			out = append(out, s.adminButton(true))
+		}
 	}
 	if x.real(id) {
 		out = append(out, ui.SecondaryButton("Copy path", "copy", func() { ui.CopyNotice(s.Ctx(), path, "Path") }),
