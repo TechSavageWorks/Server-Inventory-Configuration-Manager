@@ -65,6 +65,10 @@ try {
     $env:DRIVE_TOOLKIT_TARGET = [string]$new.Number
     & $binary '-test.v' '-test.run' '^TestMove(ReadsThisComputer|VirtualDisks|CopyWritesTheStartLastAndReadsBack)$'
     if ($LASTEXITCODE -ne 0) { throw 'The move failed' }
+    # The test also changed files after the copy and caught up.
+    $before = @(Get-Hashes ($one + ':\'))
+    $beforeD = @(Get-Hashes ($two + ':\'))
+    if (-not ($before -match 'later\\deeper\\new.bin')) { throw 'Nothing changed after the copy' }
     $parts = @(Get-Partition -DiskNumber $new.Number | Sort-Object Offset)
     $parts | Format-Table PartitionNumber, GptType, Offset, Size, DriveLetter, NoDefaultDriveLetter | Out-String | Write-Output
     $types = ($parts | ForEach-Object { ([string]$_.GptType).Trim('{}').Substring(0, 8) }) -join ' '

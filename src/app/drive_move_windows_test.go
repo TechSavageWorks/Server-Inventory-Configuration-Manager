@@ -135,6 +135,85 @@ func TestMoveVirtualDisks(t *testing.T) {
 			t.Fatalf("%s %+v %v", p.Kind, info, err)
 		}
 	}
+
+	// Files change on both sides; the catch-up makes the copy equal again.
+	plan.Parts = made.Parts
+	for _, p := range plan.Source.Parts {
+		if mvCopied(p) {
+			mvLabChange(t, p.Letter+`:\`)
+		}
+	}
+	for _, p := range plan.Parts {
+		if p.From != 0 {
+			if err := mvWithLetter(p.Volume, func(root string) error { return os.WriteFile(root+"only on the copy.txt", []byte("x"), 0644) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	steps := []int{}
+	if err := m.syncCopy(ctx, &plan, func(n int) { steps = append(steps, n) }, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	st := m.Status()
+	if len(steps) != 3 || !st.Erased || st.Changed == 0 || st.Changed > 400*growMiB {
+		t.Fatalf("%v %+v", steps, st)
+	}
+	t.Logf("%s changed", vmFormatBytes(st.Changed))
+	if err := mvReopen(plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range plan.Parts {
+		if p.Kind != "start" && p.Kind != "recovery" {
+			continue
+		}
+		if err := mvWithLetter(p.Volume, func(root string) error { return os.WriteFile(root+"again.txt", []byte("x"), 0644) }); err != nil {
+			t.Fatalf("%s cannot be written again: %v", p.Kind, err)
+		}
+		kind, attributes := mvEFIType, uint64(0)
+		if p.Kind == "recovery" {
+			kind, attributes = mvRecoveryType, mvNoLetter|mvRequired
+		}
+		if err := mvSetType(p, kind, attributes); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// mvLabChange does to a volume what a person does between copy and switch.
+func mvLabChange(t *testing.T, root string) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := make([]byte, 7*growMiB+123)
+	for i := range data {
+		data[i] = byte(i * 31 >> 3)
+	}
+	must(os.MkdirAll(root+`later\deeper`, 0755))
+	must(os.WriteFile(root+`later\deeper\new.bin`, data, 0644))
+	for i := 0; i < 300; i++ { // enough to make the file table grow
+		must(os.WriteFile(root+`later\small`+strconv.Itoa(i)+`.txt`, []byte("saved after the copy "+strconv.Itoa(i)), 0644))
+	}
+	var files []string
+	entries, err := os.ReadDir(root + `a\b`)
+	must(err)
+	for _, e := range entries {
+		files = append(files, root+`a\b\`+e.Name())
+	}
+	if len(files) < 10 {
+		t.Fatal("too few files to change")
+	}
+	must(os.Remove(files[0]))
+	must(os.Rename(files[1], root+`later\renamed.bin`))
+	must(os.Truncate(files[2], 100))
+	f, err := os.OpenFile(files[3], os.O_WRONLY, 0)
+	must(err)
+	_, err = f.WriteAt([]byte("changed in place"), 0)
+	must(err)
+	must(f.Close())
 }
 
 // TestMoveWholeWindows is the whole move in a test VM: the running Windows to
@@ -178,15 +257,75 @@ func TestMoveWholeWindows(t *testing.T) {
 	}
 	t.Logf("%+v", st)
 	if os.Getenv("DRIVE_TOOLKIT_KEEP") != "" {
-		if err := m.Switch(true); err != nil {
+		mvLabSwitch(t, m, target)
+	}
+}
+
+// TestMoveCatchUpWindows brings the finished copy on DRIVE_TOOLKIT_VM_TARGET up
+// to date with a program that knows nothing of the first copy, as after a
+// restart. DRIVE_TOOLKIT_USED says the copy has run and must be refused.
+func TestMoveCatchUpWindows(t *testing.T) {
+	target := mvLabNumber(t, "DRIVE_TOOLKIT_VM_TARGET")
+	m := mvLabApp(t)
+	if !strings.Contains(mvLabModel(t), "Virtual Machine") {
+		t.Fatal("this is not a virtual machine")
+	}
+	if program := os.Getenv("DRIVE_TOOLKIT_EXE"); program != "" {
+		mvProgram = func() (string, error) { return program, nil }
+	}
+	f, err := m.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := f.disk(target)
+	if d == nil || d.Copy == nil {
+		t.Fatalf("the copy is not recognized: %+v", d)
+	}
+	if used := os.Getenv("DRIVE_TOOLKIT_USED") != ""; d.Copy.Used != used {
+		t.Fatalf("used: %t", d.Copy.Used)
+	} else if used {
+		if _, err := mvCopyPlan(f, target); err == nil {
+			t.Fatal("changes of the new Windows would be lost")
+		}
+		return
+	}
+	run := func(stopAt int) mvStatus {
+		if err := m.CatchUp(target); err != nil {
 			t.Fatal(err)
 		}
-		// Turned off instead, so the old disk can be read before the new
-		// Windows has ever run.
-		for _, args := range [][]string{{"/a"}, {"/s", "/t", "5"}} {
-			if _, err := mvRun(context.Background(), "shutdown.exe", args...); err != nil {
-				t.Fatal(err)
+		for m.Status().Running {
+			if st := m.Status(); st.Step == stopAt && st.Copied > 0 {
+				m.Cancel()
 			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return m.Status()
+	}
+	if st := run(mvCatchCompare); !st.Canceled || st.Erased {
+		t.Fatalf("a comparison that was stopped changed the copy: %+v", st)
+	}
+	began := time.Now()
+	st := run(-1)
+	if log, err := os.ReadFile(st.Log); err == nil {
+		t.Log(string(log))
+	}
+	if !st.Done || len(st.Notes) > 0 || st.Changed == 0 {
+		t.Fatalf("%+v", st)
+	}
+	t.Logf("%s changed, %s", vmFormatBytes(st.Changed), time.Since(began).Round(time.Second))
+	mvLabSwitch(t, m, target)
+}
+
+// mvLabSwitch switches to the new disk, but turns the VM off instead of
+// restarting it, so the old disk can be read before the new Windows has run.
+func mvLabSwitch(t *testing.T, m *mvWindows, target int) {
+	t.Helper()
+	if err := m.Switch(target, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"/a"}, {"/s", "/t", "5"}} {
+		if _, err := mvRun(context.Background(), "shutdown.exe", args...); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
