@@ -635,3 +635,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [453](rules/451-460.md#rule-453) | Drive Toolkit's map: two levels, whole names, one Everything else block; a drive is scanned once while the app is open |
 | [454](rules/451-460.md#rule-454) | Drive Toolkit's Space page looks through folders too, kept and shown like drives |
 | [455](rules/451-460.md#rule-455) | Drive Toolkit opens without administrator rights; Restart as administrator, and a setting to always start that way |
+| [456](rules/451-460.md#rule-456) | Drive Toolkit's Space page: choices for map, columns and units in one place; files with several names count once, and the app explains it |

@@ -34,6 +34,25 @@ const (
 
 var spCompressedSize = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetCompressedFileSizeW")
 
+var spDiskSpace = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetDiskFreeSpaceW")
+
+// spCluster is the size of the pieces files are kept in, 0 when unknown.
+func spCluster(place string) int64 {
+	on := place + ":"
+	if spIsFolder(place) {
+		on = filepath.VolumeName(place)
+	}
+	root, err := windows.UTF16PtrFromString(on + `\`)
+	if err != nil {
+		return 0
+	}
+	var sectors, bytes, free, all uint32
+	if ok, _, _ := spDiskSpace.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&sectors)), uintptr(unsafe.Pointer(&bytes)), uintptr(unsafe.Pointer(&free)), uintptr(unsafe.Pointer(&all))); ok == 0 {
+		return 0
+	}
+	return int64(sectors) * int64(bytes)
+}
+
 type spJob struct {
 	mu    sync.Mutex
 	st    spScan
@@ -163,6 +182,7 @@ func (m *mvWindows) Scan(letter string) error {
 			j.st.Error = err.Error()
 			return
 		}
+		j.st.Cluster = spCluster(letter)
 		j.st.Index, j.st.Table, j.st.Past, j.st.Took, j.st.When = x, table, past, time.Since(began), time.Now()
 		j.st.Bytes, j.st.Files = x.nodes[x.root].Bytes, int64(x.nodes[x.root].Files)
 	}()
@@ -335,13 +355,14 @@ func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 					}
 					if e.id != 0 && e.bytes > 0 {
 						if _, twice := seen[e.id]; twice {
+							x.again += e.bytes
 							continue
 						}
 						seen[e.id] = struct{}{}
 					}
 					bytes += e.bytes
 					files++
-					x.add(folder.id, e.name, 0, e.bytes, e.when)
+					x.sizes[x.add(folder.id, e.name, 0, e.bytes, e.when)] = e.long
 				}
 				active--
 				wake.Broadcast()
@@ -361,6 +382,7 @@ type spEntry struct {
 	name  string
 	dir   bool
 	bytes int64
+	long  int64 // the file's length
 	id    int64
 	when  uint32
 	// The folder says that a file with content takes no room. Windows packs
@@ -410,7 +432,7 @@ func spList(path string, buffer []uint64) ([]spEntry, error) {
 			attributes, tag := binary.LittleEndian.Uint32(b[56:]), binary.LittleEndian.Uint32(b[64:])
 			chars := unsafe.Slice((*uint16)(unsafe.Pointer(&b[104])), binary.LittleEndian.Uint32(b[60:])/2)
 			e := spEntry{name: windows.UTF16ToString(chars), dir: attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
-				bytes: int64(binary.LittleEndian.Uint64(b[48:])), id: int64(binary.LittleEndian.Uint64(b[96:])),
+				bytes: int64(binary.LittleEndian.Uint64(b[48:])), long: int64(binary.LittleEndian.Uint64(b[40:])), id: int64(binary.LittleEndian.Uint64(b[96:])),
 				when: ntTime(binary.LittleEndian.Uint64(b[24:]))}
 			// Content this small is kept in the file table itself.
 			e.packed = !e.dir && e.bytes == 0 && binary.LittleEndian.Uint64(b[40:]) > 1024 &&

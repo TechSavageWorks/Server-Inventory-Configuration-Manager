@@ -139,6 +139,7 @@ func (s *mvScreen) openSettings() {
 // attach puts the theme button, Settings and the update bar in the window.
 func (s *mvScreen) attach(h *mvShell) {
 	s.shell = h
+	s.space.opt.load(h.Prefs)
 	h.toast = screens.NewToaster(func() *ui.Ctx { return s.Ctx() })
 	h.Upd.Post = func(f func()) { s.Post(f) }
 	h.Upd.Relayout = func() { s.Relay() }

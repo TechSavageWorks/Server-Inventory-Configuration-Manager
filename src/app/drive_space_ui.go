@@ -35,6 +35,9 @@ type spScreen struct {
 	kept    map[string]*spSeen // what is known of the drives, by letter
 	chosen  map[string]bool
 	watched bool
+	opt     spOptions
+	side    int32 // the folder in the map beside the list, -1 for the one shown
+	stopped bool  // the person ended the scan
 	bar     *mvBar
 	note    *ui.Label
 	total   *ui.Label
@@ -90,6 +93,14 @@ func (s *mvScreen) forget(letters ...string) {
 			h.scan, h.clean = spScan{Letter: h.letter}, spCleanStatus{}
 		}
 	}
+}
+
+// stopScan ends the scan of the shown drive or folder.
+func (s *mvScreen) stopScan() {
+	h := &s.space
+	s.eng.StopScan()
+	h.scan, h.stopped = spScan{Letter: h.letter}, true
+	s.render()
 }
 
 const spMostFolders = 4
@@ -211,7 +222,7 @@ func (s *mvScreen) openSpace(again bool) {
 func (s *mvScreen) pickVolume(letter string) {
 	h := &s.space
 	h.keep()
-	h.letter, h.chosen, s.say = letter, map[string]bool{}, ""
+	h.letter, h.chosen, h.stopped, s.say = letter, map[string]bool{}, false, ""
 	s.showIndex(nil)
 	h.scan, h.clean = spScan{Letter: letter}, spCleanStatus{}
 	s.eng.StopClean()
@@ -389,7 +400,9 @@ func (s *mvScreen) spacePage() (page, foot []ui.Widget) {
 	views.Active, views.Disabled = h.view, h.clean.Cleaning
 	folder := ui.SecondaryButton("Scan a folder…", "folder", s.pickFolder)
 	folder.Disabled = h.clean.Cleaning
-	page = []ui.Widget{drives, ui.HBox(12, views, ui.Spacer(), folder)}
+	options := ui.NewIconButton("customize", "Choose what this page shows", s.spaceOptions)
+	options.Size, options.Radius = 32, 6
+	page = []ui.Widget{drives, ui.HBox(8, views, ui.Spacer(), folder, options)}
 	if h.view == spViewClean {
 		more, foot := s.cleanPage()
 		return append(page, more...), foot

@@ -62,6 +62,9 @@ func TestMoveSpaceReadsFoldersForReal(t *testing.T) {
 	if n := x.nodes[x.root]; n.Bytes != 5*growMiB+3*8192 || n.Files != 5 {
 		t.Fatalf("%d bytes in %d files", n.Bytes, n.Files)
 	}
+	if x.again != 3*growMiB || x.sizes[x.root] != x.nodes[x.root].Bytes || x.nodes[x.root].Dirs != 2 {
+		t.Fatalf("again %d, length %d, %d folders", x.again, x.sizes[x.root], x.nodes[x.root].Dirs)
+	}
 	if kids := x.items(x.root); len(kids) != 1 || x.path(kids[0]) != filepath.Join(dir, "a") {
 		t.Fatalf("%d entries", len(kids))
 	}
@@ -188,6 +191,14 @@ func TestMoveSpaceReadsTheFileTableForReal(t *testing.T) {
 		if off := got - want; off < -8192 || off > 8192 {
 			t.Errorf("%s takes %d, not %d", path, got, want)
 		}
+	}
+	for path, want := range map[string]int64{shown: 6 * growMiB, wof: 8 * growMiB, squeezed: 7 * growMiB, sparse: 512 * growMiB, tiny: 17, streams: 1} {
+		if got := x.sizes[x.find(path)]; got != want {
+			t.Errorf("%s is %d long, not %d", path, got, want)
+		}
+	}
+	if x.again < 6*growMiB {
+		t.Errorf("further names would add %d", x.again)
 	}
 	if x.find(gone) >= 0 || x.find(other) >= 0 {
 		t.Error("a deleted file or a second name is counted")
@@ -453,5 +464,38 @@ func TestMoveSpaceScansOneFolderForReal(t *testing.T) {
 	}
 	if st := m.ScanStatus(); st.Error == "" || st.Index != nil {
 		t.Fatalf("a missing folder: %+v", st)
+	}
+}
+
+// What the app says other programs show more is what counting every name of
+// every file gives (rule 456).
+func TestMoveSpaceKnowsWhatCountingEveryNameGivesForReal(t *testing.T) {
+	spLab(t)
+	windir := os.Getenv("SystemRoot")
+	x, err := spWalk(windir, &atomic.Bool{}, func(int64, int64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.finish(0)
+	naive := int64(0)
+	cluster := spCluster(windir[:1])
+	if cluster < 512 {
+		t.Fatal("no cluster size", cluster)
+	}
+	_ = filepath.WalkDir(`\\?\`+windir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if n := spPacked(path); n > 700 { // less is kept in the file table
+				naive += (n + cluster - 1) / cluster * cluster
+			}
+		}
+		return nil
+	})
+	once := x.nodes[x.root].Bytes
+	t.Logf("once %s, further names %s, every name counted %s", spSize(once), spSize(x.again), spSize(naive))
+	if x.again < 100*growMiB {
+		t.Fatal("hardly any file of Windows has several names")
+	}
+	if off := once + x.again - naive; off > naive/25 || off < -naive/25 {
+		t.Fatalf("off by %d MB", off/growMiB)
 	}
 }

@@ -206,6 +206,10 @@ func TestMoveSpaceReadsTheFileTable(t *testing.T) {
 				t.Errorf("%s is shown", path)
 			}
 		}
+		// The dll has a second name; the text is kept in the table.
+		if x.again != 5*c || x.sizes[x.find(`C:\large.iso`)] != 700*c || x.sizes[x.find(`C:\small.txt`)] != 17 || x.nodes[x.find(`C:\Windows`)].Dirs != 3 {
+			t.Errorf("again %d, %+v", x.again, x.nodes[x.find(`C:\Windows`)])
+		}
 		if n := x.nodes[x.find(`C:\large.iso`)]; n.When != 1700086400 || n.Files != 1 {
 			t.Errorf("%+v", n)
 		}

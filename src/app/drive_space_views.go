@@ -67,7 +67,7 @@ type spResult struct {
 
 func (s *mvScreen) showIndex(x *spIndex) {
 	h := &s.space
-	h.x, h.at, h.sel, h.res, h.asked, h.past = x, 0, -1, spResult{}, "", -1
+	h.x, h.at, h.sel, h.side, h.res, h.asked, h.past = x, 0, -1, -1, spResult{}, "", -1
 	h.opened, h.lists = map[int32]bool{}, map[int]*ui.List{}
 	if x != nil {
 		h.at = x.root
@@ -132,7 +132,7 @@ func (s *mvScreen) enter(id int32) {
 	if !h.x.has(id, spDir) {
 		return
 	}
-	h.at, h.sel, s.say = id, -1, ""
+	h.at, h.sel, h.side, s.say = id, -1, -1, ""
 	for _, l := range h.lists {
 		l.ToStart()
 	}
@@ -211,11 +211,16 @@ func (s *mvScreen) viewPage() (page, foot []ui.Widget) {
 	if h.x == nil {
 		h.bar, h.note = &mvBar{}, mvText("", 12.5, ui.WeightNormal, ui.ToneMuted)
 		s.spaceNumbers()
+		if h.stopped {
+			again := ui.SecondaryButton("Scan again", "refresh", func() { s.pickVolume(h.letter); s.render() })
+			return []ui.Widget{mvCard(mvText("The scan of "+spPlace(h.letter)+" was stopped", 14, ui.WeightBold, ui.ToneText), ui.HBox(0, again, ui.Spacer()))}, nil
+		}
 		card := mvCard(mvText("Looking through "+spPlace(h.letter), 14, ui.WeightBold, ui.ToneText))
 		if !spIsFolder(h.letter) { // nobody knows beforehand how much is in a folder
 			card.Children = append(card.Children, h.bar)
 		}
-		card.Children = append(card.Children, h.note)
+		h.note.Grow, h.note.Shrink = 1, true
+		card.Children = append(card.Children, ui.HBox(12, h.note, ui.SecondaryButton("Stop", "", s.stopScan)))
 		return []ui.Widget{card}, nil
 	}
 	s.scroll.MinH = 480
@@ -232,7 +237,10 @@ func (s *mvScreen) viewPage() (page, foot []ui.Widget) {
 	case empty:
 		add(mvText("This folder is empty.", 13, ui.WeightNormal, ui.ToneMuted))
 	case h.view == spViewMap:
-		add(fill(&spTree{s: s, x: h.x, root: h.at, hover: -1}))
+		add(fill(s.mapOf(h.at, false)))
+		if h.opt.Detail == spDetailAll {
+			add(spLegend())
+		}
 	case h.view == spViewRings:
 		rings := &spRings{s: s, x: h.x, root: h.at, hover: -1}
 		rings.Grow, rings.Shrink = 11, true
@@ -242,7 +250,7 @@ func (s *mvScreen) viewPage() (page, foot []ui.Widget) {
 		row.Align = ui.AlignStretch
 		add(fill(row))
 	case h.view == spViewFolders:
-		add(fill(s.folderList()))
+		add(fill(s.foldersView()))
 	case h.view == spViewFiles:
 		add(s.fileFilter())
 		if s.ask() {
@@ -302,6 +310,9 @@ func (s *mvScreen) trail() ui.Widget {
 	trail.Children = append(trail.Children, ui.Text(text, 12.5, ui.WeightNormal, ui.ToneMuted))
 	save := ui.SecondaryButton("Export…", "", s.export)
 	save.Tooltip = "Save this list as a table for Excel"
+	if h.view == spViewFolders {
+		return ui.HBox(8, trail, s.levelPick(), save)
+	}
 	return ui.HBox(12, trail, save)
 }
 
@@ -317,8 +328,9 @@ func (s *mvScreen) details() []ui.Widget {
 			tip = "Click anything to see what it is. Double-click a folder to open it."
 		}
 		l := mvText(tip, 12.5, ui.WeightNormal, ui.ToneMuted)
-		line := ui.HBox(0, l) // as tall as the details, so nothing moves
-		line.Grow, line.Shrink, line.FixedH = 1, true, 36
+		facts := ui.HBox(12, s.scanFacts()...)
+		line := ui.VBox(1, facts, l)
+		line.Grow, line.Shrink = 1, true
 		return []ui.Widget{line}
 	}
 	x, id := h.x, h.sel
@@ -534,13 +546,36 @@ func (s *mvScreen) folderList() *ui.List {
 			toggle(id)
 			return true
 		}}
-	cols := append([]*ui.ListColumn{name}, s.sizeColumns(func(id int32) int64 { return x.nodes[x.nodes[id].Up].Bytes })...)
-	cols = append(cols, &ui.ListColumn{Key: "files", Title: "Files", Width: 80, Right: true, Text: func(key string) string { return hpNumber(int64(x.nodes[spID(key)].Files)) }}, s.whenColumn())
+	all := append(s.sizeColumns(func(id int32) int64 { return x.nodes[x.nodes[id].Up].Bytes }),
+		&ui.ListColumn{Key: "long", Title: "File size", Width: 84, Right: true, Text: func(key string) string { return spSize(x.sizes[spID(key)]) }},
+		&ui.ListColumn{Key: "files", Title: "Files", Width: 80, Right: true, Text: func(key string) string { return hpNumber(int64(x.nodes[spID(key)].Files)) }},
+		&ui.ListColumn{Key: "dirs", Title: "Folders", Width: 80, Right: true, Text: func(key string) string { return hpNumber(int64(x.nodes[spID(key)].Dirs)) }}, s.whenColumn())
+	cols := []*ui.ListColumn{name}
+	for _, c := range all {
+		if h.opt.shows(c.Key) {
+			cols = append(cols, c)
+		}
+	}
+	if h.opt.Beside == spBesideRight {
+		name.Width = 240
+	}
+	for _, c := range cols {
+		if (c.Key == "size" || c.Key == "long") && h.opt.Unit != "" {
+			c.Width = 116
+		}
+	}
 	for _, c := range cols {
 		c.Less = keep
 	}
 	l = s.list(spViewFolders, rows, cols...)
 	l.OnOpen = func(key string) { toggle(spID(key)) }
+	l.OnSelect = func(key string) {
+		id := spID(key)
+		if h.side = id; !x.has(id, spDir) {
+			h.side = x.nodes[id].Up
+		}
+		s.pick(id)
+	}
 	return l
 }
 
@@ -550,6 +585,10 @@ func spSort(x *spIndex, ids []int32, by string, down bool) {
 	switch by {
 	case "name":
 		less = x.before
+	case "long":
+		less = func(a, b int32) bool { return x.sizes[a] < x.sizes[b] }
+	case "dirs":
+		less = func(a, b int32) bool { return x.nodes[a].Dirs < x.nodes[b].Dirs }
 	case "files":
 		less = func(a, b int32) bool { return x.nodes[a].Files < x.nodes[b].Files }
 	case "when":

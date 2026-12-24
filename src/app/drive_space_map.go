@@ -43,6 +43,12 @@ type spTree struct {
 	root  int32
 	boxes []spBox
 	hover int
+	side  bool // beside the list of folders
+	free  int64
+	spare ui.Rect // the free space
+
+	blocks, inside int  // the most of each
+	cuts           bool // more blocks, and some long names are cut
 }
 
 func (t *spTree) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: math.Min(a.H, 420)} }
@@ -52,9 +58,10 @@ func (t *spTree) Layout(c *ui.Ctx, r ui.Rect) {
 		return
 	}
 	t.Bounds, t.boxes = r, []spBox{}
+	r, t.spare = spFreePart(r, t.x.nodes[t.root].Bytes, t.free)
 	// The gap is taken from every block, so the outer edge gets it back.
 	area := ui.Rect{X: r.X, Y: r.Y, W: r.W + spMapGap, H: r.H + spMapGap}
-	for _, b := range t.share(c, t.root, t.x.nodes[t.root].Bytes, area, spMapBlocks, spMapGap, 34) {
+	for _, b := range t.share(c, t.root, t.x.nodes[t.root].Bytes, area, t.blocks, spMapGap, 34) {
 		if b.id >= 0 {
 			b.hue = t.x.rank(t.root, b.id)
 		}
@@ -74,7 +81,7 @@ func (t *spTree) Layout(c *ui.Ctx, r ui.Rect) {
 			b.high = 44
 		}
 		inside := ui.Rect{X: b.r.X + 6, Y: b.r.Y + b.high, W: b.r.W - 12 + 3, H: b.r.H - b.high - 6 + 3}
-		tiles := t.share(c, deep, b.bytes, inside, spMapInside, 3, 22)
+		tiles := t.share(c, deep, b.bytes, inside, t.inside, 3, 22)
 		if len(tiles) == 0 || len(tiles) == 1 && tiles[0].id < 0 {
 			continue
 		}
@@ -129,6 +136,9 @@ func (t *spTree) share(c *ui.Ctx, folder int32, all int64, r ui.Rect, most int, 
 	var best []spBox
 	for n := most; n > 0; n-- {
 		boxes, cut := t.try(c, folder, kids[:n], all, r, gap, low)
+		if t.cuts && boxes != nil && cut <= 1+n/3 {
+			return boxes
+		}
 		if boxes == nil || cut > 1 {
 			continue
 		}
@@ -221,7 +231,7 @@ func (t *spTree) at(p ui.Point) int {
 
 func (t *spTree) tip(b *spBox) string {
 	if b.id < 0 {
-		return spMapRest + " in " + t.x.name(b.in) + ": " + spSize(b.bytes) + ". Click to see it as a list."
+		return spMapRest + " in " + t.x.name(b.in) + ": " + spSize(b.bytes) + mvIf(!t.side, ". Click to see it as a list.")
 	}
 	if t.x.has(b.id, spDir) {
 		return spTip(t.x, b.id) + ". Double-click to open."
@@ -247,7 +257,9 @@ func (t *spTree) Event(x *ui.Ctx, e *ui.Event) bool {
 	case ui.MouseUp:
 		if n := t.at(e.Pos); n >= 0 {
 			if b := t.boxes[n]; b.id >= 0 {
-				t.s.clicked(b.id, e)
+				t.s.clickedMap(t.side, b.id, e)
+			} else if t.side {
+				t.s.clickedMap(true, b.in, e)
 			} else if e.Button == ui.ButtonLeft && e.Clicks < 2 {
 				t.s.listed(b.in)
 			}
@@ -277,6 +289,7 @@ func (s *mvScreen) dive(id int32) {
 func (t *spTree) Paint(x *ui.Ctx, c ui.Canvas) {
 	th := &x.Theme
 	sel := t.s.space.sel
+	spPaintFree(x, c, t.spare, t.free)
 	block, tile, small := th.SansFont(13, ui.WeightSemibold), th.SansFont(12.5, ui.WeightSemibold), th.SansFont(12.5, ui.WeightNormal)
 	for i := range t.boxes {
 		b := &t.boxes[i]

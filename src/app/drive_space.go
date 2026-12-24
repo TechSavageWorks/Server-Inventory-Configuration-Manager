@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -60,13 +61,29 @@ type spScan struct {
 	Table   bool          // read from the drive's own table of files
 	Took    time.Duration // until everything was added up
 	When    time.Time     // it finished
+	Cluster int64         // the pieces files are kept in
 	Past    []spPast      // earlier scans, the oldest first
 	Error   string
 }
 
 var errSpaceStopped = errors.New("stopped")
 
+// spUnit is the unit every size on the page is written in: "" picks one by
+// the size. Lists are also written in the background.
+var spUnit atomic.Value
+
 func spSize(n int64) string {
+	switch u, _ := spUnit.Load().(string); u {
+	case "GB":
+		if n > 0 && n < growGiB/100 {
+			return "< 0.01 GB"
+		}
+		return fmt.Sprintf("%.2f GB", float64(n)/float64(growGiB))
+	case "MB":
+		return hpNumber((n+growMiB/2)/growMiB) + " MB"
+	case "KB":
+		return hpNumber((n+1023)/1024) + " KB"
+	}
 	switch {
 	case n >= growGiB:
 		return vmFormatBytes(n)
