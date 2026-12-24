@@ -158,7 +158,7 @@ func (m *mvWindows) Scan(letter string) error {
 			j.st.Error = err.Error()
 			return
 		}
-		j.st.Index, j.st.Table, j.st.Past, j.st.Took = x, table, past, time.Since(began)
+		j.st.Index, j.st.Table, j.st.Past, j.st.Took, j.st.When = x, table, past, time.Since(began), time.Now()
 		j.st.Bytes, j.st.Files = x.nodes[x.root].Bytes, int64(x.nodes[x.root].Files)
 	}()
 	return nil

@@ -60,7 +60,7 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 ### Health and space
 
 - **Drive health** is what the drive itself reports. Drives behind common ASMedia, Realtek and JMicron USB adapters are asked through the adapter. Others pass no report on, and then it says so. Not yet tested with a physical USB adapter.
-- **One look, seven views:** a map of all files, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked.
+- **One look, seven views:** a map of the largest folders, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked. A drive is scanned once while the app is open; **Refresh** scans it again.
 - **Fast:** on NTFS drives Drive Toolkit reads the drive's own list of files. Other drives are read folder by folder, which takes longer.
 - **Explained:** click the page file, WinSxS and other large things of Windows to see what they are for and whether they can go.
 - **The Space page only looks.** It deletes nothing and does not download files that are kept online.
@@ -89,7 +89,7 @@ These are drawn by the app's own window on Windows, with example drives.
 
 <details><summary><b>Drive health</b></summary><br><img src="images/drive-toolkit/health.png" width="900" alt="Each drive with its condition, life used, temperature and errors"></details>
 
-<details><summary><b>What uses the space</b></summary><br><img src="images/drive-toolkit/space.png" width="900" alt="A map of the largest folders on C: with a list below it"></details>
+<details><summary><b>What uses the space</b></summary><br><img src="images/drive-toolkit/space.png" width="900" alt="A map of the largest folders on C:, each with its name and size"></details>
 
 <details><summary><b>Clean up</b></summary><br><img src="images/drive-toolkit/clean.png" width="900" alt="What Windows can remove, with the size of each and two of them ticked"></details>
 

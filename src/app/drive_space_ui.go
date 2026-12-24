@@ -30,6 +30,7 @@ type spScreen struct {
 	res     spResult
 	asked   string
 	clean   spCleanStatus
+	kept    map[string]*spSeen // what is known of the drives, by letter
 	chosen  map[string]bool
 	watched bool
 	bar     *mvBar
@@ -38,9 +39,53 @@ type spScreen struct {
 	run     *ui.Button
 }
 
-// openSpace is called when the tab opens and for Refresh. Asking for the free
-// space can wake a sleeping drive, so the window does not wait for it.
-func (s *mvScreen) openSpace() {
+// spSeen is what the page found out about a drive while the app is open.
+// Another look is only taken for Refresh, or when the app itself changed
+// something on the drive (rule 453).
+type spSeen struct {
+	scan  spScan
+	at    int32 // the folder that was open
+	clean spCleanStatus
+}
+
+func (h *spScreen) keep() {
+	if h.kept == nil {
+		h.kept = map[string]*spSeen{}
+	}
+	if h.x != nil && h.scan.Index == h.x {
+		k := h.of(h.letter)
+		k.scan, k.at = h.scan, h.at
+	}
+	if c := h.clean; c.Letter != "" && c.Letter == h.letter && !c.Running && !c.Cleaning && c.Error == "" {
+		h.of(h.letter).clean = c
+	}
+}
+
+func (h *spScreen) of(letter string) *spSeen {
+	k := h.kept[letter]
+	if k == nil {
+		k = &spSeen{}
+		h.kept[letter] = k
+	}
+	return k
+}
+
+// forget is for drives whose content the app changed.
+func (s *mvScreen) forget(letters ...string) {
+	h := &s.space
+	for _, l := range letters {
+		delete(h.kept, l)
+		if l == h.letter && !h.scan.Running {
+			s.showIndex(nil)
+			h.scan, h.clean = spScan{Letter: l}, spCleanStatus{}
+		}
+	}
+}
+
+// openSpace is called when the tab opens and for Refresh, which looks at the
+// shown drive again. Asking for the free space can wake a sleeping drive, so
+// the window does not wait for it.
+func (s *mvScreen) openSpace(again bool) {
 	h := &s.space
 	if h.loading {
 		return
@@ -49,6 +94,15 @@ func (s *mvScreen) openSpace() {
 	go func() {
 		all, err := s.eng.Volumes()
 		s.Post(func() {
+			for _, was := range h.volumes {
+				same := false
+				for _, v := range all {
+					same = same || v.Letter == was.Letter && v.Label == was.Label && v.Bytes == was.Bytes
+				}
+				if !same && err == nil {
+					s.forget(was.Letter) // another drive has this letter now, or none
+				}
+			}
 			h.loading, h.volumes = false, all
 			if err != nil {
 				h.err = err.Error()
@@ -60,6 +114,9 @@ func (s *mvScreen) openSpace() {
 				}
 			}
 			if pick != "" {
+				if again {
+					s.forget(pick)
+				}
 				s.pickVolume(pick)
 			}
 			s.render()
@@ -69,11 +126,22 @@ func (s *mvScreen) openSpace() {
 
 func (s *mvScreen) pickVolume(letter string) {
 	h := &s.space
+	h.keep()
 	h.letter, h.chosen, s.say = letter, map[string]bool{}, ""
 	s.showIndex(nil)
 	h.scan, h.clean = spScan{Letter: letter}, spCleanStatus{}
 	s.eng.StopClean()
-	if err := s.eng.Scan(letter); err != nil {
+	k := h.of(letter)
+	h.clean = k.clean
+	h.clean.Done = false // its news was read
+	if now := s.eng.ScanStatus(); k.scan.Index != nil {
+		// A scan of another drive goes on meanwhile.
+		h.scan = k.scan
+		s.showIndex(k.scan.Index)
+		h.at = k.at
+	} else if now.Running && now.Letter == letter {
+		h.scan = now
+	} else if err := s.eng.Scan(letter); err != nil {
 		h.scan.Error = err.Error()
 	} else {
 		h.scan.Running = true
@@ -130,6 +198,10 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 		if scan.Index != nil && h.x != scan.Index {
 			s.showIndex(scan.Index)
 		}
+	} else if scan.Index != nil && !scan.Running && h.kept != nil {
+		if k := h.of(scan.Letter); k.scan.Index == nil {
+			k.scan, k.at = scan, scan.Index.root // finished while another drive was shown
+		}
 	}
 	if clean.Letter == h.letter && h.clean.Letter == h.letter {
 		h.clean = clean
@@ -146,12 +218,13 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 				h.volumes[i].Free = h.clean.Free
 			}
 		}
+		delete(h.kept, h.letter)
 		if err := s.eng.Scan(h.letter); err == nil {
 			h.scan = spScan{Running: true, Letter: h.letter}
 			s.showIndex(nil)
 		}
 	}
-	rest = !h.scan.Running && !h.clean.Running
+	rest = !scan.Running && !h.scan.Running && !h.clean.Running
 	h.watched = !rest
 	if s.tab != mvTabSpace {
 		return rest
