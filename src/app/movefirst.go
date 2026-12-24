@@ -29,7 +29,7 @@ const mfCmd = "@echo off\r\n\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\p
 
 // mfFiles is the "moveFirst" input of Prepare: the script, its startup
 // command and the plan, each base64. The script goes byte for byte: anything
-// added to it, also a byte order mark, breaks its signature (rule 439).
+// added to it, also a byte order mark, breaks its signature (rule 441).
 func mfFiles(script []byte, job string, services []string, sourceName string, sourceIPs []string) map[string]string {
 	var keep []string
 	seen := map[string]bool{}

@@ -14,7 +14,7 @@ type lcQuickClock struct{ at time.Time }
 func (c *lcQuickClock) Now() time.Time        { return c.at }
 func (c *lcQuickClock) Sleep(d time.Duration) { c.at = c.at.Add(d) }
 
-// Rule 439: while the old server still answers it is asked every 3 seconds,
+// Rule 441: while the old server still answers it is asked every 3 seconds,
 // its first quiet check starts the others, and the 20 minutes stay.
 func TestTheFirstQuietCheckLetsThePreparationStart(t *testing.T) {
 	c := &lcQuickClock{at: time.Date(2026, 12, 23, 21, 53, 26, 0, time.UTC)}
@@ -59,7 +59,7 @@ func TestTheFirstQuietCheckLetsThePreparationStart(t *testing.T) {
 	}
 }
 
-// Rule 439: what the checks beside the preparation find decides before this
+// Rule 441: what the checks beside the preparation find decides before this
 // server takes the old one's place.
 func TestAnAnswerDuringThePreparationStopsTheTakeover(t *testing.T) {
 	const up = "file sharing on 192.0.2.10"
@@ -125,7 +125,7 @@ func TestTheShutdownStepSaysWhenItIsConfirmed(t *testing.T) {
 	}
 }
 
-// Rule 439: the restart waits for the last report. On a slow connection it
+// Rule 441: the restart waits for the last report. On a slow connection it
 // goes as soon as the report is out; a lost one gets the time it always had.
 func TestTheRestartWaitsForTheLastReport(t *testing.T) {
 	start := time.Date(2026, 12, 23, 22, 0, 0, 0, time.UTC)
@@ -192,7 +192,7 @@ func TestARefusedRestartIsAFailedCutover(t *testing.T) {
 	}
 }
 
-// Rule 439: the services stopped when the old server says, on this clock.
+// Rule 441: the services stopped when the old server says, on this clock.
 func TestTheDowntimeStartsWithTheStop(t *testing.T) {
 	seen := time.Date(2026, 12, 23, 21, 50, 5, 0, time.UTC)
 	j := replJobView{StopAgeMs: 2400}
@@ -212,7 +212,7 @@ func TestTheDowntimeStartsWithTheStop(t *testing.T) {
 	}
 }
 
-// Rule 439: only a live cutover waits for the server to be off, so only its
+// Rule 441: only a live cutover waits for the server to be off, so only its
 // shutdown goes at once.
 func TestTheShutdownNoticeSaysTheRealDelay(t *testing.T) {
 	a, err := newReplAgent(t.TempDir(), nil)

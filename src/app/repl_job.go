@@ -494,7 +494,7 @@ type replJobView struct {
 	// or sending anything, measured on the agent's clock.
 	IdleSeconds int64 `json:"idleSeconds,omitempty"`
 	// StopAgeMs is how long ago the stop of the services began, measured on
-	// the agent's clock (rule 439).
+	// the agent's clock (rule 441).
 	StopAgeMs int64 `json:"stopAgeMs,omitempty"`
 	// FailedOverAt is when this console saw the job finish its cutover,
 	// shown when the new machine's agent cannot report it (rule 224).
@@ -760,7 +760,7 @@ type replAgent struct {
 	shutdownDelay time.Duration
 	// askedShutdownDelay is the delay of a shutdown that a live cutover asks
 	// for: that cutover waits for this server to be off, so the delay only
-	// lets the answer go out (rule 439).
+	// lets the answer go out (rule 441).
 	askedShutdownDelay time.Duration
 	sourcePin          string
 	bootDevice         string // local Windows hardware pin, independent of the copied installation

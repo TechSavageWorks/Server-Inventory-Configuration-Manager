@@ -17,7 +17,7 @@ import (
 // offWait runs one window of the shutdown's wait. beside: this server
 // restarts by itself, so the checks after the first quiet one may run beside
 // the preparation, which changes nothing on the network. The restart waits
-// for them (rules 403 and 439). Without a restart step a person restarts, so
+// for them (rules 403 and 441). Without a restart step a person restarts, so
 // every check comes first.
 func (o *lcWindowsOps) offWait(probe func() string, beside bool) (string, error) {
 	o.offMore = nil

@@ -9,7 +9,7 @@ import (
 )
 
 // The end of a live cutover on a target that a console on another computer
-// follows (rule 439). That console changes the DNS records once it hears that
+// follows (rule 441). That console changes the DNS records once it hears that
 // the cutover is done, and the target goes away with its restart. So the
 // restart waits until every computer that followed this cutover fetched the
 // report that says so, lcReportWait at most, and then lets lcRestartDelay

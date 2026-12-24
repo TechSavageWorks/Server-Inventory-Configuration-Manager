@@ -296,7 +296,7 @@ func TestShutdownWaitForceOffAVM(t *testing.T) {
 func TestTheOldServerIsStillCheckedThreeTimesBeforeTheRestart(t *testing.T) {
 	for answersAt, want := range map[int]int{0: lcOffChecks - 1, 1: 1, 2: 2} {
 		// Each check starts 10 seconds after the one before, whose own four
-		// seconds count (rule 439).
+		// seconds count (rule 441).
 		first := time.Date(2026, 12, 24, 0, 0, 48, 0, time.UTC)
 		c := &lcQuickClock{at: first.Add(4 * time.Second)}
 		probes := 0

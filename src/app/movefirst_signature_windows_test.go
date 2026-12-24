@@ -11,7 +11,7 @@ import (
 
 // Lab, 2026-12-23: the script on a moved server read HashMismatch. The
 // application had put a byte order mark in front of the signed bytes, so a
-// policy that wants signed scripts would refuse it (rule 439).
+// policy that wants signed scripts would refuse it (rule 441).
 func TestTheScriptsOnAMovedServerKeepTheirSignature(t *testing.T) {
 	for name, handed := range map[string]func(signed []byte) string{
 		"Complete-Move.ps1": func(signed []byte) string {

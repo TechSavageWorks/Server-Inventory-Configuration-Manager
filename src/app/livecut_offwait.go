@@ -141,7 +141,7 @@ type lcOffWatch struct {
 	Busy time.Duration
 	// Early, when set, takes over after the first quiet check of a server
 	// that was asked to shut down: it starts the other checks, which run
-	// beside the preparation (rule 439).
+	// beside the preparation (rule 441).
 	Early   func(first time.Time)
 	AskedAt time.Time
 	Sleep   func(time.Duration)

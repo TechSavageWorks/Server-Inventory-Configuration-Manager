@@ -33,7 +33,7 @@ func (a *application) refreshLocalTarget(ctx context.Context) {
 	a.repl.localTarget = t
 	if t.Live.Reachable && t.Live.cutting() && !a.repl.localFollowed {
 		a.repl.localFollowed = true
-		go func() { // read by itself until the cutover ended (rule 439)
+		go func() { // read by itself until the cutover ended (rule 441)
 			lcFollow(func() replTargetLive {
 				a.refreshLocalTarget(context.Background())
 				a.mu.Lock()

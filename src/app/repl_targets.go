@@ -841,7 +841,7 @@ func (c *replTargetConsole) refreshOne(ctx context.Context, id string, following
 	}
 }
 
-// follow reads a target that cuts over until its cutover ended (rule 439).
+// follow reads a target that cuts over until its cutover ended (rule 441).
 func (c *replTargetConsole) follow(id string) {
 	defer func() {
 		c.mu.Lock()

@@ -55,7 +55,7 @@ type lcWindowsOps struct {
 	originalSource func() string
 	// offMore are the checks that still run while Prepare works (rule 403).
 	offMore *lcOffMore
-	// restartLast restarts this computer after the last report (rule 439).
+	// restartLast restarts this computer after the last report (rule 441).
 	restartLast func(delay int) *userMsg
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
@@ -290,7 +290,7 @@ func (o *lcWindowsOps) Cutover() (err error) {
 	for _, letter := range o.letters() {
 		o.a.vsSetPair(letter, func(q *vsPair) { q.FinalOK = false })
 	}
-	// The scripts of the Prepare step load while the services stop (rule 439).
+	// The scripts of the Prepare step load while the services stop (rule 441).
 	o.loadPrepareAhead()
 	o.stageName("request", "")
 	o.waitRound()
@@ -1103,7 +1103,7 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		return err
 	}
 	if step == "prepare" && o.offMore != nil {
-		return nil // the other checks run beside it (rule 439)
+		return nil // the other checks run beside it (rule 441)
 	}
 	o.stageName("guard", "Checking once more that nothing of the old server answers before this server takes its place.")
 	more := o.offMore
@@ -1178,7 +1178,7 @@ func (o *lcWindowsOps) Restart() error {
 	}
 	if o.a.serviceMode {
 		// A console on another computer still has to hear that the cutover
-		// is done (rule 439), so finishRestart asks for the restart.
+		// is done (rule 441), so finishRestart asks for the restart.
 		o.restartLast = restart
 		return nil
 	}

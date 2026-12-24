@@ -618,4 +618,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [436](rules/431-440.md#rule-436) | The agent makes a small change journal larger by itself |
 | [437](rules/431-440.md#rule-437) | The app says how long the old server's services are down |
 | [438](rules/431-440.md#rule-438) | Permissions are compared before the stop when the last comparison cannot count |
-| [439](rules/431-440.md#rule-439) | A live cutover spends no time on waits of its own |
+| [439](rules/431-440.md#rule-439) | A version-only change reuses the Windows pass of the tree it came from |
+| [441](rules/441-450.md#rule-441) | A live cutover spends no time on waits of its own |

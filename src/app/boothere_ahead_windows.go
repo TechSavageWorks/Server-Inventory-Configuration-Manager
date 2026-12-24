@@ -138,7 +138,7 @@ func (a *application) bhTakeAhead(key string) *bhAhead {
 	case <-h.ended:
 	case <-timer.C:
 	}
-	// Loaded long ago, it is ready and its time is over (rule 439).
+	// Loaded long ago, it is ready and its time is over (rule 441).
 	select {
 	case <-h.ended:
 	case <-h.ready:

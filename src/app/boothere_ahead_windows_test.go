@@ -64,7 +64,7 @@ func TestTheCheckLoadedAheadWaitsForItsGo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(h.directory, "Result.json")); !os.IsNotExist(err) {
 		t.Fatal("it checked before its go")
 	}
-	// Rule 439: it loads when the services stop, long before it is needed.
+	// Rule 441: it loads when the services stop, long before it is needed.
 	h.started = time.Now().Add(-10 * bhAheadWait)
 	check(true)
 	check(false) // handed over once
