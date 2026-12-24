@@ -61,6 +61,8 @@ type mvWindows struct {
 	job   mvJob
 	shift mvJob
 	space spJob
+	part  ptJob
+	files flJob
 	half  *mvPlan // a copy whose catch-up stopped while it was written
 }
 
@@ -69,6 +71,9 @@ type mvScriptResult struct {
 	Error string      `json:"error"`
 	Facts *mvFacts    `json:"facts"`
 	Parts []mvNewPart `json:"parts"`
+	// What a check said, and how small a partition can get.
+	Text   string    `json:"text"`
+	Limits *ptLimits `json:"limits"`
 }
 
 func mvSystemDrive() string { return vmNonEmpty(os.Getenv("SystemDrive"), "C:") + `\` }

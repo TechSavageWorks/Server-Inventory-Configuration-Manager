@@ -26,6 +26,15 @@ const (
 	mvPageMoved // the first start from the new drive
 )
 
+// The window's tabs.
+const (
+	mvTabMove = iota
+	mvTabParts
+	mvTabHealth
+	mvTabSpace
+	mvTabFiles
+)
+
 type mvScreen struct {
 	ui.Box
 	eng  mvEngine
@@ -61,6 +70,8 @@ type mvScreen struct {
 	stay     bool // finish it without starting from it
 	shift    shScreen
 	space    spScreen
+	part     ptScreen
+	files    flScreen
 	shell    *mvShell
 
 	head    *ui.Box
@@ -78,21 +89,30 @@ type mvScreen struct {
 
 func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s := &mvScreen{eng: eng, grow: grow, chosen: -1, keep: -1}
+	s.part.do = ptPick
 	s.Post, s.Relay = func(f func()) { f() }, func() {}
 	s.Axis = ui.AxisColumn
 	s.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Background: x.Theme.BgToken} }
 	s.typed = ui.NewTextField("Size in GB", func(string) { s.resize(); s.render() })
-	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Extend a drive", "Move a partition", "Drive health", "Space"}, func(i int) {
+	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Partitions", "Drive health", "Space", "Organize"}, func(i int) {
 		s.tab, s.say = i, ""
-		if h := &s.space; i == 4 && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
+		if h := &s.space; i == mvTabSpace && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
 			s.openSpace()
+		}
+		if i == mvTabFiles {
+			s.openFiles()
 		}
 		s.render()
 	})
 	s.refresh = ui.SecondaryButton("Refresh", "refresh", func() {
-		if s.tab == 4 {
+		if s.tab == mvTabSpace {
 			s.openSpace()
 			s.render()
+			return
+		}
+		if s.tab == mvTabFiles {
+			s.files.st = flStatus{}
+			s.lookFiles()
 			return
 		}
 		s.read()
@@ -120,7 +140,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 // Start reads the drives, or finishes the first start on the new drive.
 func (s *mvScreen) Start() {
 	if s.shift.left, s.shift.leftErr = s.eng.Shifting(); s.shift.left != nil || s.shift.leftErr != nil {
-		s.tab = 2 // a partition waits to be finished
+		s.tab = mvTabParts // a partition waits to be finished
 	}
 	if s.moved = s.eng.Moved(); s.moved != nil && !s.moved.Finished {
 		s.page, s.settling = mvPageMoved, true
@@ -166,7 +186,9 @@ func (s *mvScreen) read() {
 	}()
 }
 
-func (s *mvScreen) busy() bool { return s.st.Running || s.shift.st.Running || s.space.clean.Cleaning }
+func (s *mvScreen) busy() bool {
+	return s.st.Running || s.shift.st.Running || s.part.st.Running || s.space.clean.Cleaning || s.files.st.changing()
+}
 
 func (s *mvScreen) review() {
 	plan, err := mvMakePlan(*s.facts, s.chosen, 0)
@@ -389,7 +411,7 @@ func mvHolds(d mvDisk) string {
 			name = strings.TrimSpace(p.Letter + ": " + p.Label)
 		}
 		if name == "" {
-			name = "a partition without a letter"
+			name = vmNonEmpty(p.About, "a partition without a letter")
 		}
 		switch {
 		case p.FS != "" && p.Used > 0:
@@ -416,21 +438,21 @@ func (s *mvScreen) render() {
 		}
 		s.tabs.OffTip = "Wait until this is finished"
 	}
-	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == 0
+	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == mvTabMove
 	s.refresh.Disabled = s.reading || s.busy() || s.space.loading
 	s.refresh.Text = "Refresh"
 	if s.reading {
 		s.refresh.Text = "Reading drives…"
 	}
 	var kids, foot []ui.Widget
-	if s.tab == 1 {
-		kids = s.extendPage()
-	} else if s.tab == 2 {
-		kids, foot = s.shiftPage()
-	} else if s.tab == 3 {
+	if s.tab == mvTabParts {
+		kids, foot = s.partsPage()
+	} else if s.tab == mvTabHealth {
 		kids = s.healthPage()
-	} else if s.tab == 4 {
+	} else if s.tab == mvTabSpace {
 		kids, foot = s.spacePage()
+	} else if s.tab == mvTabFiles {
+		kids, foot = s.filesPage()
 	} else {
 		if s.page != mvPageMoved {
 			s.stepper.Go(s.page)
@@ -454,7 +476,8 @@ func (s *mvScreen) render() {
 	s.content.Children = kids
 	status := mvText(s.say, 12.5, ui.WeightNormal, s.sayTone)
 	status.Grow, status.Shrink = 1, true
-	status.Hidden = s.say == "" && s.tab == 4 && s.space.view != spViewClean
+	// These pages tell about what is picked there.
+	status.Hidden = s.say == "" && (s.tab == mvTabSpace && s.space.view != spViewClean || s.tab == mvTabFiles || s.tab == mvTabParts && s.part.do == ptPick && s.shift.guid == "")
 	s.foot.Children = append([]ui.Widget{status}, foot...)
 	s.foot.Hidden = len(foot) == 0 && s.say == ""
 	s.Relay()
@@ -888,37 +911,6 @@ func (s *mvScreen) oldDrive() ui.Widget {
 	return card
 }
 
-func (s *mvScreen) extendPage() []ui.Widget {
-	if s.facts == nil || s.readErr != "" {
-		return []ui.Widget{s.waiting()}
-	}
-	kids := []ui.Widget{mvText("Choose a drive to make larger. Windows Recovery is moved out of the way when it stands behind C:.", 13, ui.WeightNormal, ui.ToneMuted)}
-	for _, d := range s.facts.Disks {
-		card := mvCard(mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText), mvText(mvDriveLine(d), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(d, s.facts.Letter))
-		for _, p := range d.Parts {
-			if p.Letter == "" || p.Kind != "data" {
-				continue
-			}
-			letter := p.Letter
-			row := ui.HBox(10, mvText(mvPartTitle(p), 13, ui.WeightSemibold, ui.ToneText), mvText(vmFormatBytes(p.Used)+" of "+vmFormatBytes(p.Bytes)+" used", 12.5, ui.WeightNormal, ui.ToneMuted), ui.Spacer())
-			if why := shNoExtend(d, p); why != "" {
-				row.Children = append(row.Children, mvText(why, 12.5, ui.WeightNormal, ui.ToneMuted))
-			} else {
-				row.Children = append(row.Children, ui.SecondaryButton("Extend…", "", func() {
-					screens.OpenGrowWindow(s.Ctx(), s.grow, s.Post, s.Relay, screens.GrowOpts{Target: "_local", Letter: letter,
-						Context: "Choose the new size of " + letter + ":. Review the plan before anything changes.", OnDone: func(screens.GrowActivity) { s.read() }})
-				}))
-			}
-			card.Children = append(card.Children, row)
-		}
-		if d.Style == "Dynamic" {
-			card.Children = append(card.Children, mvText(shNothing(d), 12.5, ui.WeightNormal, ui.ToneMuted))
-		}
-		kids = append(kids, card)
-	}
-	return kids
-}
-
 func mvIcon(name string, tone ui.Tone) ui.Widget {
 	return &ui.Fixed{Node: ui.Node{FixedW: 16, FixedH: 16}, PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
 		if name == "" {
@@ -951,17 +943,65 @@ type mvBlock struct {
 	title, size string
 	kind        string
 	bytes, used int64
+	part        mvPart // what it stands for; Offset 0 for nothing that can be picked
 }
 
 // mvLayout draws a drive's partitions side by side, each wide enough to see.
 type mvLayout struct {
 	ui.Node
 	blocks []mvBlock
+	pick   func(mvPart) // set where a click picks one
+	sel    int64        // the picked one's offset
+	hover  int          // 1 for the first
 }
 
 func (l *mvLayout) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: 46} }
 func (l *mvLayout) Layout(_ *ui.Ctx, r ui.Rect)          { l.Bounds = r }
-func (l *mvLayout) Event(*ui.Ctx, *ui.Event) bool        { return false }
+
+func (l *mvLayout) at(p ui.Point) int {
+	if !l.Bounds.Contains(p) || len(l.blocks) == 0 {
+		return -1
+	}
+	x := l.Bounds.X
+	for i, w := range l.widths(l.Bounds.W) {
+		if p.X >= x && p.X < x+w && l.blocks[i].part.Offset > 0 {
+			return i
+		}
+		x += w + 3
+	}
+	return -1
+}
+
+func (l *mvLayout) Event(x *ui.Ctx, e *ui.Event) bool {
+	switch e.Kind {
+	case ui.MouseMove:
+		if n := l.at(e.Pos); n+1 != l.hover {
+			l.hover, l.Tooltip, l.Cursor = n+1, "", ui.CursorArrow
+			if n >= 0 {
+				b := l.blocks[n]
+				l.Tooltip = b.title + ", " + b.size
+				if b.used > 0 {
+					l.Tooltip += ", " + vmFormatBytes(b.used) + " used"
+				}
+				if l.pick != nil {
+					l.Cursor = ui.CursorHand
+				}
+			}
+			x.Invalidate()
+		}
+	case ui.MouseLeave:
+		l.hover = 0
+		x.Invalidate()
+	case ui.MouseDown:
+		return l.pick != nil && l.at(e.Pos) >= 0
+	case ui.MouseUp:
+		if n := l.at(e.Pos); l.pick != nil && n >= 0 {
+			l.pick(l.blocks[n].part)
+			return true
+		}
+	}
+	return false
+}
 
 // widths shares the bar's width: small partitions keep a least width and the
 // others share the rest by size.
@@ -1016,6 +1056,9 @@ func (l *mvLayout) Paint(x *ui.Ctx, c ui.Canvas) {
 		case "free":
 			fill = t.Surface
 		}
+		if l.pick != nil && i+1 == l.hover {
+			fill = ui.Mix(t.Ink, 0.06, fill)
+		}
 		c.FillRoundRect(r, 6, fill)
 		if b.used > 0 && b.bytes > 0 {
 			u := r
@@ -1027,6 +1070,9 @@ func (l *mvLayout) Paint(x *ui.Ctx, c ui.Canvas) {
 			c.PopClip()
 		}
 		c.StrokeRoundRect(r, 6, 1, edge)
+		if l.sel > 0 && b.part.Offset == l.sel {
+			c.StrokeRoundRect(r, 6, 2.5, t.Ink)
+		}
 		title, small := t.SansFont(12, ui.WeightSemibold), t.SansFont(11, ui.WeightNormal)
 		c.Text(title, t.Ink, r.X+7, r.Y+5, ui.TextFits(c, title, b.title, r.W-12))
 		c.Text(small, t.Ink2, r.X+7, r.Y+22, ui.TextFits(c, small, b.size, r.W-12))
@@ -1036,16 +1082,23 @@ func (l *mvLayout) Paint(x *ui.Ctx, c ui.Canvas) {
 var mvKindTitles = map[string]string{"start": "Start", "reserved": "Reserved", "recovery": "Recovery", "other": "Other"}
 
 // mvLayoutOf draws a drive as it is; system is the letter Windows runs from.
-func mvLayoutOf(d mvDisk, system string) ui.Widget {
+func mvLayoutOf(d mvDisk, system string) *mvLayout {
 	l := &mvLayout{}
 	if d.Style == "Dynamic" {
 		l.blocks = []mvBlock{{title: vmNonEmpty(strings.Join(d.Volumes, ", "), "In use"), size: "Part of a dynamic volume", kind: "other", bytes: d.Bytes}}
 		return l
 	}
-	at, free := int64(0), int64(0)
+	if d.empty() {
+		l.blocks = []mvBlock{{title: "Empty", size: vmFormatBytes(d.Bytes), kind: "free", bytes: d.Bytes, part: mvPart{Kind: "empty", Offset: growMiB, Bytes: d.Bytes}}}
+		return l
+	}
+	at := int64(0)
+	open := ptFree(d)
 	gap := func(to int64) {
-		if free = to - at; free >= growGiB {
-			l.blocks = append(l.blocks, mvBlock{title: "Free", size: vmFormatBytes(free), kind: "free", bytes: free})
+		for _, f := range open {
+			if f.Offset >= at && f.Offset < to {
+				l.blocks = append(l.blocks, mvBlock{title: "Free", size: vmFormatBytes(f.Bytes), kind: "free", bytes: f.Bytes, part: f})
+			}
 		}
 	}
 	for _, p := range d.Parts {
@@ -1054,7 +1107,10 @@ func mvLayoutOf(d mvDisk, system string) ui.Widget {
 		if p.Kind == "reserved" {
 			continue // 16 MB nobody needs to see
 		}
-		b := mvBlock{title: mvKindTitles[p.Kind], size: vmFormatBytes(p.Bytes), kind: p.Kind, bytes: p.Bytes, used: p.Used}
+		b := mvBlock{title: mvKindTitles[p.Kind], size: vmFormatBytes(p.Bytes), kind: p.Kind, bytes: p.Bytes, used: p.Used, part: p}
+		if p.Kind == "other" && p.About != "" {
+			b.title = p.About
+		}
 		if p.Kind == "data" {
 			b.title = mvPartTitle(p)
 			if d.Source && p.Letter == system {

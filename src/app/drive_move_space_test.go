@@ -130,7 +130,7 @@ func TestMoveWindowDriveHealth(t *testing.T) {
 	if strings.Contains(m.text(), "failing") {
 		t.Fatal("a warning about good drives")
 	}
-	m.s.tabs.Pick(3)
+	m.s.tabs.Pick(mvTabHealth)
 	m.shows("Good", "41 °C / 105 °F", "No report", "39.6 TB")
 	m.shot("8-health")
 	warm, _ := hpNVMe(hpExampleLog(func(b []byte) { b[5] = 94 }))
@@ -437,7 +437,7 @@ func TestMoveWindowSpace(t *testing.T) {
 	e := &mvFakeEngine{facts: hpExampleFacts()}
 	m := mvUI(t, e)
 	m.until("the drive list", func() bool { return m.s.facts != nil })
-	m.s.tabs.Pick(4)
+	m.s.tabs.Pick(mvTabSpace)
 	m.until("the scan", func() bool { return m.s.space.scan.Files > 0 })
 	m.shows("Looking through C:", "412,034 files so far")
 	m.shot("9-space-reading")
