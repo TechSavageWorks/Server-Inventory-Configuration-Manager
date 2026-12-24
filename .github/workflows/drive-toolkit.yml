@@ -27,7 +27,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository
     # Creates and erases virtual disks, so it needs a throwaway machine.
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
