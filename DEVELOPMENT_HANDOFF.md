@@ -1,3 +1,8 @@
+## Tasks buttons stay in place · 3.6.62 prepared (2026-12-24, not published yet)
+
+- Carries #1360 (rule 451, merged as 055770bb): the buttons under a job's Tasks stay in place when a server needs a fix. Version 3.6.62 in `main.go` and the collector.
+- Page change only; the agent and the Target Service do not need this update.
+
 ## Stop the cutover and a simpler roll back · 3.6.61 prepared (2026-12-24, not published yet)
 
 - Carries #1351 (merged as d9b0d933): Stop the cutover ends a running cutover at any point before the new server restarts, and Continue the cutover carries on afterwards. Roll back the move asks less and no longer asks about new data when the new server never started as the moved one. A cutover no longer shows as Running for good when the computer running it loses its connection at the end. Version 3.6.61 in `main.go` and the collector.
