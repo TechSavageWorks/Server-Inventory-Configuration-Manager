@@ -1,3 +1,11 @@
+## Stop the cutover and a simpler roll back · 3.6.61 prepared (2026-12-24, not published yet)
+
+- Carries #1351 (merged as d9b0d933): Stop the cutover ends a running cutover at any point before the new server restarts, and Continue the cutover carries on afterwards. Roll back the move asks less and no longer asks about new data when the new server never started as the moved one. A cutover no longer shows as Running for good when the computer running it loses its connection at the end. Version 3.6.61 in `main.go` and the collector.
+- Lab passed every step: a normal cutover, stop then roll back, stop then continue, a roll back after the restart, and the lost connection.
+- One page test ("A Target Service that is too old…") has a race in the test itself; its fix comes with the next PR from the build thread.
+- The batch also carries Drive Toolkit 0.5.0 (#1355) and 0.6.0 (#1357), which publish as their own releases; they are not in these notes.
+- The app and the new server's Target Service need the update.
+
 ## Shorter live cutover downtime · 3.6.60 published (2026-12-24)
 
 - [3.6.60](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.60) shipped at 03:22 UTC from [7a97aaf56eaf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7a97aaf56eafd7cf7c4e3a6127015add9c650099) (prep #1350, batch #1352, publish #1354; [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51497787470)). EXE SHA-256 `9e0e33053477d82d151035722689be96f633df82d8a0bd88cf92fa3aa20c20f5`, 53,335,848 bytes.
