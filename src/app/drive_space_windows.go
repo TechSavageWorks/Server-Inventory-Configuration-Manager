@@ -21,8 +21,11 @@ import (
 
 const (
 	spRecallOnOpen  = 0x00040000 // FILE_ATTRIBUTE_RECALL_ON_OPEN
+	spRecallOnRead  = 0x00400000 // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
 	spNameSurrogate = 0x20000000 // the bit of a link's reparse tag
 )
+
+var spCompressedSize = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetCompressedFileSizeW")
 
 type spJob struct {
 	mu    sync.Mutex
@@ -191,6 +194,11 @@ func spRead(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 				mu.Unlock()
 
 				entries, err := spList(folder.path, buffer)
+				for i := range entries {
+					if entries[i].packed && !quit.Load() {
+						entries[i].bytes = spPacked(folder.path + entries[i].name)
+					}
+				}
 
 				var bytes, files int64
 				mu.Lock()
@@ -251,6 +259,24 @@ type spEntry struct {
 	dir   bool
 	bytes int64
 	id    int64
+	// The folder says that a file with content takes no room. Windows packs
+	// its own and some programs' files that way and keeps the data elsewhere
+	// in the file, so the file itself has to be asked.
+	packed bool
+}
+
+// spPacked is the room a packed file takes. It reads no content.
+func spPacked(path string) int64 {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0
+	}
+	var high uint32
+	low, _, err := spCompressedSize.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&high)))
+	if uint32(low) == 0xFFFFFFFF && !errors.Is(err, windows.ERROR_SUCCESS) {
+		return 0
+	}
+	return int64(high)<<32 | int64(uint32(low))
 }
 
 // spList lists one folder with the sizes and IDs its directory keeps.
@@ -281,6 +307,9 @@ func spList(path string, buffer []uint64) ([]spEntry, error) {
 			chars := unsafe.Slice((*uint16)(unsafe.Pointer(&b[104])), binary.LittleEndian.Uint32(b[60:])/2)
 			e := spEntry{name: windows.UTF16ToString(chars), dir: attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
 				bytes: int64(binary.LittleEndian.Uint64(b[48:])), id: int64(binary.LittleEndian.Uint64(b[96:]))}
+			// Content this small is kept in the file table itself.
+			e.packed = !e.dir && e.bytes == 0 && binary.LittleEndian.Uint64(b[40:]) > 1024 &&
+				attributes&(spRecallOnOpen|spRecallOnRead|windows.FILE_ATTRIBUTE_OFFLINE) == 0
 			link := attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && tag&spNameSurrogate != 0
 			switch {
 			case e.name == "." || e.name == "..":

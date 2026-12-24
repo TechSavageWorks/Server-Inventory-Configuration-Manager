@@ -62,7 +62,7 @@ jobs:
         shell: powershell
         run: |
           $env:DRIVE_TOOLKIT_SPACE='1'
-          & .\build\drive-toolkit.test.exe '-test.run=TestMoveSpace.*ForReal' '-test.v' '-test.timeout=16m'
+          & .\build\drive-toolkit.test.exe '-test.run=TestMoveSpace.*ForReal' '-test.v' '-test.timeout=25m'
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Move a partition to a larger virtual disk
         shell: powershell

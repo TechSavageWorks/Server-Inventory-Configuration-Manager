@@ -8,10 +8,12 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -66,6 +68,36 @@ func TestMoveSpaceReadsFoldersForReal(t *testing.T) {
 	}
 	if _, err := spRead(filepath.Join(dir, "missing"), &atomic.Bool{}, func(int64, int64) {}); err == nil {
 		t.Fatal("a missing folder reads as empty")
+	}
+}
+
+// Windows keeps many of its own files packed, with the data out of the
+// folder's sight.
+func TestMoveSpaceCountsPackedFilesForReal(t *testing.T) {
+	spLab(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "packed.bin")
+	data := make([]byte, 8*growMiB)
+	rand.New(rand.NewSource(5)).Read(data[:4*growMiB])
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := mvRun(context.Background(), "compact.exe", "/c", "/exe:xpress16k", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := spList(`\\?\`+dir+`\`, make([]uint64, 8<<10))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("%+v %v", entries, err)
+	}
+	root, err := spRead(dir, &atomic.Bool{}, func(int64, int64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.sum()
+	t.Logf("%sthe folder says %+v, the file %d, counted %d", out, entries[0], spPacked(path), root.Bytes)
+	if root.Bytes < 4*growMiB || root.Bytes > 5*growMiB {
+		t.Fatalf("%d bytes counted for 4 MB of content that cannot be packed", root.Bytes)
 	}
 }
 
@@ -138,7 +170,31 @@ func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
 	// Windows counts its reserve and its file table as used, and no folder
 	// lists them.
 	kept := spKept(t, letter)
-	if missing-kept > st.Used/20 || missing < kept/2 || st.Bytes > st.Used/100*105 {
+	listed := st.Bytes - missing
+	type file struct {
+		path         string
+		bytes, takes int64
+	}
+	var wrong []file
+	var walk func(*spItem)
+	walk = func(i *spItem) {
+		for _, k := range i.Kids {
+			walk(k)
+		}
+		if !i.Dir && !i.Rest {
+			if takes := spPacked(i.path()); takes != i.Bytes {
+				wrong = append(wrong, file{i.path(), i.Bytes, takes})
+			}
+		}
+	}
+	walk(st.Root)
+	sort.Slice(wrong, func(a, b int) bool { return wrong[a].bytes-wrong[a].takes > wrong[b].bytes-wrong[b].takes })
+	for i, w := range wrong {
+		if i < 10 || i > len(wrong)-10 {
+			t.Logf("listed as %d, takes %d: %s", w.bytes, w.takes, w.path)
+		}
+	}
+	if off := listed + kept - st.Used; off > st.Used/20 || off < -st.Used/20 {
 		t.Fatalf("found %s, %s not listed (Windows keeps %s), but %s is used", spSize(st.Bytes), spSize(missing), spSize(kept), spSize(st.Used))
 	}
 	if err := m.Scan(letter); err != nil {
