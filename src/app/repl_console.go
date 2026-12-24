@@ -135,7 +135,7 @@ type replConsole struct {
 	// onHistory, when set, is called after RefreshOne updates a reachable
 	// agent (outside c.mu) so completed rounds and cutovers are recorded.
 	onHistory func(agent replAgentRecord, prev, cur *replAgentLive)
-	// onMoved is told of every answer of a moved server (rule 443).
+	// onMoved is told of every answer of a moved server (rule 445).
 	onMoved func(agent string, movedFor []string, at, booted time.Time)
 }
 

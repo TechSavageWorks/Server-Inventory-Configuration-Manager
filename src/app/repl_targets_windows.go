@@ -401,7 +401,7 @@ func (a *application) watchRemoteLiveCutDNS(targetID, agentID, jobID string) {
 
 // lcMovedAnswers closes the cutovers that this console still shows as running
 // once their moved server answers, and does the DNS step it would have done
-// on the target's last report (rule 443).
+// on the target's last report (rule 445).
 func (a *application) lcMovedAnswers(agentID string, movedFor []string, at, booted time.Time) {
 	targets := a.replTargets()
 	if targets == nil {

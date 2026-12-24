@@ -105,7 +105,7 @@ func (a *application) lmCleanTarget(job string) string {
 
 // lcPreparedHere are the jobs this process prepared this computer for. A
 // restart ends the process, so while it is here the computer cannot have
-// started as the moved server since (rule 442).
+// started as the moved server since (rule 444).
 var lcPreparedHere sync.Map
 
 // lcNeverStarted says whether this computer is known not to have started as
@@ -148,7 +148,7 @@ func (a *application) lcKeepNeverRan(job string) {
 
 // lcDisarm takes the moved server off this computer's next start at once,
 // with bcdedit alone. Removing the whole preparation runs a script, and
-// PowerShell took 30 seconds to start in the lab (rule 442).
+// PowerShell took 30 seconds to start in the lab (rule 444).
 func (a *application) lcDisarm(job string) bool {
 	entry := ""
 	if r := a.sfLoadRecord(); r != nil && !r.Removed && r.Job == job && r.RestartAt.IsZero() {

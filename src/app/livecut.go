@@ -64,7 +64,7 @@ type lcView struct {
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitempty"`
 	// HeardAt is set when the target's last report never arrived and the
-	// moved server's own answer ended this record (rule 443). Finished is
+	// moved server's own answer ended this record (rule 445). Finished is
 	// then when that Windows started, or else when it answered: the cutover
 	// ended before.
 	HeardAt time.Time `json:"heardAt,omitempty"`
@@ -82,11 +82,11 @@ type lcView struct {
 	// cutover (rule 441): it may have been written to since its last copy.
 	CameBack time.Time `json:"cameBack,omitempty"`
 	// StopAsked is when a person asked this running cutover to stop (rule
-	// 444). From then on it never restarts this computer.
+	// 446). From then on it never restarts this computer.
 	StopAsked time.Time `json:"stopAsked,omitempty"`
 	// NeverStarted: this computer is known not to have started as the moved
 	// server, so nothing new is on it. Armed: its next start would be that
-	// one. Both are worked out when the record is read (rule 442).
+	// one. Both are worked out when the record is read (rule 444).
 	NeverStarted bool `json:"neverStarted,omitempty"`
 	Armed        bool `json:"armed,omitempty"`
 	// FinalVerify is the verification chosen for the final drive copy
@@ -959,7 +959,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		r.mu.Unlock()
 		r.emitHistory(ops, true)
 	}
-	// Rules 441 and 444: a roll back or a person ends the run here, before
+	// Rules 441 and 446: a roll back or a person ends the run here, before
 	// the next part of it.
 	stopped := func(step lcStep) bool {
 		if !r.Stopped() {

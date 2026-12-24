@@ -746,7 +746,7 @@ type lmState struct {
 	// NeverStarted: the target says that it never started as the moved
 	// server, so there is no new data on it. Settled: it cannot start as
 	// that server by itself either, so nobody has to check that it is off
-	// (rule 442).
+	// (rule 444).
 	NeverStarted bool `json:"neverStarted,omitempty"`
 	Settled      bool `json:"settled,omitempty"`
 	// Untold: this roll back could not tell the target.

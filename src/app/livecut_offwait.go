@@ -176,7 +176,7 @@ const lcAnswerGrace = 500 * time.Millisecond
 // lcWhoAnswers asks all of them at once and returns those that answer. Only a
 // check that hears nothing takes the whole time of ask: once one answers the
 // server is known to be on, and waiting for its silent ports took 4 seconds
-// more of every check that ran while the server shut down (rule 442).
+// more of every check that ran while the server shut down (rule 444).
 func lcWhoAnswers[T any](all []T, ask func(T) bool, grace time.Duration) []T {
 	type answer struct {
 		who T
