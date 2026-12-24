@@ -1,8 +1,22 @@
-## Permissions compared before the stop · 3.6.59 prepared (2026-12-23, not published yet)
+## Shorter live cutover downtime · 3.6.60 prepared (2026-12-24, not published yet)
 
-- Carries #1340: when the last permission comparison of a data drive copied as files was made without a usable change journal, the app makes it again within hours, and at a cutover with still none it compares every owner, permission and audit setting before the services stop. Audit settings only the copy had are now repaired. The last copy of a drive counts only if it started after the services stopped. Closes the known issue of 3.6.58. Version 3.6.59 in `main.go` and the collector.
-- The signed build of #1340's head 0a5297d0 passed a full lab cutover; access, owner and audit changes made in the last two minutes before the stop all arrived.
+- Carries #1349: the app's own waits are taken out of a live cutover's downtime (the old server shuts down 2 seconds after the request instead of 40, off-checks every 3 seconds, the target restarts 10 seconds after the cutover instead of 30, downtime counted from the moment the services stop). An old server that starts again during a cutover now stops it; Roll back the move ends a cutover still waiting on the target; the two first-start scripts are signed correctly again (broken in 3.6.8 to 3.6.59). Version 3.6.60 in `main.go` and the collector.
+- Lab: SQL Server was down a little over 4 minutes, against about 5 and a half with 3.6.59.
+- Known gap, also in earlier versions: if the computer that runs the cutover loses its connection at the end, the cutover can keep showing Running there.
+- The batch also carries Drive Toolkit 0.4.0 (#1333), which publishes as its own release; it is not in these notes.
 - The app, the Target Service and the old server's agent need the update.
+
+## Permissions compared before the stop · 3.6.59 published (2026-12-23)
+
+- [3.6.59](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.59) shipped at 22:55 UTC from [c9a2ae7b667e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c9a2ae7b667ef6c20fcd94a4623f2decf6c8bb5e) via #1344, batch #1345 and #1346. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51456580110) passed. See the [published verification](docs/VALIDATION.md#3659-published-verification).
+- Carries #1340: when the last permission comparison of a data drive copied as files was made without a usable change journal, the app makes it again within hours, and at a cutover with still none it compares every owner, permission and audit setting before the services stop. Audit settings only the copy had are now repaired. The last copy of a drive counts only if it started after the services stopped. Closes the known issue of 3.6.58. The app, the Target Service and the old server's agent need the update.
+- The signed build of #1340's head 0a5297d0 passed a full lab cutover; access, owner and audit changes made in the last two minutes before the stop all arrived.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458868081) and from [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458873442) to 3.6.59 each passed 46 checks.
+
+## Drive Toolkit, a separate program (2026-12-23)
+
+- [User page](docs/DRIVE_TOOLKIT.md), rule 440. Own version in `release/DRIVE_TOOLKIT`, own releases under `drive-toolkit-v…` tags, never GitHub's latest release. Build with `python scripts/build_drive_toolkit.py --tests`.
+- Tested with virtual disks and a whole Windows 11 in a virtual machine. Not yet tested on physical drives.
 
 ## Journals made larger by themselves, real downtime · 3.6.58 published (2026-12-23)
 

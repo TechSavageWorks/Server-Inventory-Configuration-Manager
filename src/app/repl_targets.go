@@ -301,6 +301,8 @@ type replTargetConsole struct {
 	// away holds, for a target that did not answer, when a page's read
 	// may ask it again (rule 378).
 	away map[string]time.Time
+	// following holds the targets lcFollow reads now.
+	following map[string]bool
 }
 
 // replTargetAwayFor is how long the page's reads leave a target alone after
@@ -744,10 +746,20 @@ func (c *replTargetConsole) Refresh(ctx context.Context) {
 }
 
 func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
+	c.refreshOne(ctx, id, false)
+}
+
+// refreshOne reads one target. following: it cuts over and is read again in a
+// moment, so a lost answer is not waited for as long.
+func (c *replTargetConsole) refreshOne(ctx context.Context, id string, following bool) {
+	limit := 15 * time.Second
+	if following {
+		limit = 8 * time.Second
+	}
 	live := &replTargetLive{Checked: time.Now().UTC()}
 	client, err := c.Client(id)
 	if err == nil {
-		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		callCtx, cancel := context.WithTimeout(ctx, limit)
 		var info replTargetInfo
 		info, err = client.Info(callCtx)
 		cancel()
@@ -757,7 +769,7 @@ func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 			live.Info = &info
 		}
 	}
-	if row, ok := c.Record(id); err != nil && ok && row.code != "" && c.describe != nil {
+	if row, ok := c.Record(id); err != nil && ok && row.code != "" && c.describe != nil && !following {
 		// It may still receive disks: a target that needs its key, boot
 		// media or an older receiver. The last known details stay.
 		needsKey := errors.Is(err, errTargetNeedsKey)
@@ -808,11 +820,43 @@ func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 			}
 		}
 	}
+	if prev := c.live[id]; prev != nil && prev.Reachable && prev.Checked.After(live.Checked) {
+		c.mu.Unlock() // a later reading was quicker
+		return
+	}
 	c.live[id] = live
 	if live.Reachable {
 		c.saveLiveCacheLocked(false)
 	}
+	follow := live.Reachable && live.cutting() && !c.following[id]
+	if follow {
+		if c.following == nil {
+			c.following = map[string]bool{}
+		}
+		c.following[id] = true
+	}
 	c.mu.Unlock()
+	if follow {
+		go c.follow(id)
+	}
+}
+
+// follow reads a target that cuts over until its cutover ended (rule 441).
+func (c *replTargetConsole) follow(id string) {
+	defer func() {
+		c.mu.Lock()
+		delete(c.following, id)
+		c.mu.Unlock()
+	}()
+	lcFollow(func() replTargetLive {
+		c.refreshOne(context.Background(), id, true)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if live := c.live[id]; live != nil {
+			return *live
+		}
+		return replTargetLive{Reachable: true} // removed from the list
+	}, time.Sleep, time.Now)
 }
 
 func (c *replTargetConsole) List() []replTargetRow {

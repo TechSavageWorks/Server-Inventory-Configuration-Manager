@@ -90,7 +90,7 @@ func validateVersionedManifestURL(rawURL, version string) error {
 	if _, err := parseVersion(version); err != nil || isTestVersion(version) {
 		return fmt.Errorf("%q is not a stable version", version)
 	}
-	if _, ok := repositoryURLOwner(rawURL, "/releases/download/v"+version+"/"+testManifestName); !ok {
+	if _, ok := repositoryURLOwner(rawURL, "/releases/download/"+releaseTagPrefix+version+"/"+testManifestName); !ok {
 		return errors.New("the release manifest address does not match the expected repository/version")
 	}
 	return validateHTTPSURL(rawURL)
@@ -280,7 +280,7 @@ func fetchLatestReleaseTag(client *http.Client, installed string) (string, time.
 // fetchVersionedManifest reads a stable tag's own manifest and checks that
 // it describes that exact version.
 func fetchVersionedManifest(client *http.Client, tag, installed string) (*updateManifest, error) {
-	version := strings.TrimPrefix(tag, "v")
+	version := strings.TrimPrefix(tag, releaseTagPrefix)
 	rawURL := versionedManifestURL(tag)
 	if err := validateVersionedManifestURL(rawURL, version); err != nil {
 		return nil, err

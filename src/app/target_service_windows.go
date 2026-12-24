@@ -302,6 +302,9 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				info.Monitors, info.MonitorProblem = s.journal.snapshot()
 			}
 			writeJSON(w, http.StatusOK, info)
+			if line := app.lcReports.Fetched(req.RemoteAddr, lc); line != "" {
+				app.jobLog(lc.Job, "Live cutover: %s", line)
+			}
 
 		case "joblog":
 			// Rule 300: this target's lines of one job for the console's

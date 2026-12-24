@@ -83,6 +83,8 @@ type replRuntime struct {
 	monitor     *rmStore
 	service     *rmWindowsService
 	localTarget replTargetRow
+	// localFollowed: lcFollow reads localTarget now.
+	localFollowed bool
 	// targets holds paired target services (repl_targets_windows.go).
 	targets        *replTargetConsole
 	targetsLoadErr string

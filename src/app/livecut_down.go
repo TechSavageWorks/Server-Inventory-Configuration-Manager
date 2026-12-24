@@ -13,23 +13,31 @@ import (
 // lcDownFrom is when the old server's services stopped for this cutover, as
 // far as j shows it, or zero while they run. prev is what was known before;
 // seen is this computer's time now. A stop that this computer watched counts
-// by its own clock; one it only hears of later counts by the old server's.
+// by its own clock, less the age the old server gives for it; one it only
+// hears of later counts by the old server's, too.
 func lcDownFrom(prev time.Time, j replJobView, seen time.Time) time.Time {
 	if len(j.Spec.StopServices) == 0 {
 		return time.Time{}
 	}
 	stop := j.Status.ServiceStop
+	age := time.Duration(j.StopAgeMs) * time.Millisecond
+	if stop == nil || age < 0 || age >= 24*time.Hour {
+		age = 0
+	}
 	switch j.Status.State {
 	case replStateCutover:
 		if !prev.IsZero() {
 			return prev
 		}
 		if j.Status.CutoverAttempt > 0 || stop != nil && stop.Done < stop.Total && (stop.Done > 0 || stop.Current != "") {
-			return seen.UTC()
+			return seen.Add(-age).UTC()
 		}
 	case replStateCutDone:
 		if !prev.IsZero() {
 			return prev
+		}
+		if age > 0 {
+			return seen.Add(-age).UTC()
 		}
 		at := j.Status.CutoverAt
 		if stop != nil && !stop.StartedAt.IsZero() && stop.StartedAt.Before(at) && at.Sub(stop.StartedAt) < 24*time.Hour {

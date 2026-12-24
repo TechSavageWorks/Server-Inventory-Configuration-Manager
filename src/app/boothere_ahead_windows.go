@@ -77,10 +77,19 @@ func (h *bhAhead) drop() {
 func (a *application) bhStartAhead(mode, image, entry, list string, input bool) {
 	key := bhAheadKey(mode, image, entry, list)
 	a.boothere.mu.Lock()
-	_, there := a.boothere.ahead[key]
+	old := a.boothere.ahead[key]
+	if old != nil {
+		select {
+		case <-old.ended: // it cannot be used any more
+			delete(a.boothere.ahead, key)
+		default:
+			a.boothere.mu.Unlock()
+			return
+		}
+	}
 	a.boothere.mu.Unlock()
-	if there {
-		return
+	if old != nil {
+		old.drop()
 	}
 	directory, command, err := a.bhCommand(mode, image, entry, list, input, true)
 	if err != nil {
@@ -126,9 +135,15 @@ func (a *application) bhTakeAhead(key string) *bhAhead {
 	defer timer.Stop()
 	select {
 	case <-h.ready:
-		return h
 	case <-h.ended:
 	case <-timer.C:
+	}
+	// Loaded long ago, it is ready and its time is over (rule 441).
+	select {
+	case <-h.ended:
+	case <-h.ready:
+		return h
+	default:
 	}
 	a.vmwareLog("Start from copy: the check loaded ahead was not ready, so it starts again.")
 	go h.drop()
@@ -203,7 +218,7 @@ func (a *application) bhWorkPath() string {
 }
 
 // loadPrepareAhead starts the scripts of the Prepare step while the old
-// server shuts down.
+// server's services stop, or while it shuts down when a cutover goes on there.
 func (o *lcWindowsOps) loadPrepareAhead() {
 	if vsFilesSystem(o.plan) {
 		if p := vsSystemPair(o.a.vsPlanCopy()); p != nil {

@@ -1,0 +1,553 @@
+package main
+
+// Move Windows to another drive (Drive Toolkit, rule 440): the plan and the
+// copy, without any Windows call, so both are tested everywhere. The Windows
+// side is drive_move_windows.go, built only with the drivetoolkit tag.
+//
+// The new drive gets a fresh partition table, so the two drives never share
+// an identifier. Only volumes are copied: C: and the other NTFS partitions of
+// the same drive come from one shadow copy; the start partition and Windows
+// Recovery are written new.
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/maphash"
+	"io"
+	"strings"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+)
+
+const (
+	mvEFIBytes      = 300 * growMiB
+	mvMSRBytes      = 16 * growMiB
+	mvRecoveryBytes = growGiB
+	mvChunk         = 4 * growMiB
+	mvHead          = int64(64 << 10) // written last, so a half-done copy never looks finished
+	mvAlign         = 4096
+	// C: is often nearly full when somebody moves it. The snapshot takes room
+	// there only for what programs change during the copy.
+	mvSnapshotRoom = 3 * growGiB
+	mvSnapshotLeft = growGiB // the copy stops before C: gets fuller than this
+)
+
+type mvPart struct {
+	Number  int    `json:"number"`
+	Offset  int64  `json:"offset"`
+	Bytes   int64  `json:"bytes"`
+	Kind    string `json:"kind"` // start, reserved, recovery, data, other
+	Letter  string `json:"letter,omitempty"`
+	Label   string `json:"label,omitempty"`
+	FS      string `json:"fs,omitempty"`
+	Used    int64  `json:"used"`
+	Cluster int64  `json:"cluster,omitempty"`
+	GUID    string `json:"guid,omitempty"`
+	Volume  string `json:"volume,omitempty"`
+}
+
+type mvDisk struct {
+	Number    int      `json:"number"`
+	Name      string   `json:"name"`
+	Serial    string   `json:"serial"`
+	UniqueID  string   `json:"uniqueId"`
+	Device    string   `json:"device,omitempty"` // its key below HKLM\SYSTEM\...\Enum
+	Bus       string   `json:"bus"`
+	Bytes     int64    `json:"bytes"`
+	Sector    int64    `json:"sector"`
+	Style     string   `json:"style"`
+	Health    string   `json:"health"`
+	Boot      bool     `json:"boot"`
+	System    bool     `json:"system"`
+	Offline   bool     `json:"offline"`
+	ReadOnly  bool     `json:"readOnly"`
+	Clustered bool     `json:"clustered"`
+	PageFile  bool     `json:"pageFile"`
+	Parts     []mvPart `json:"parts"`
+	// Set by mvCheckDisks for the page.
+	Source bool   `json:"source"`
+	Block  string `json:"block,omitempty"`
+}
+
+type mvFacts struct {
+	Computer  string   `json:"computer"`
+	Letter    string   `json:"letter"` // the running Windows' drive
+	UEFI      bool     `json:"uefi"`
+	BitLocker bool     `json:"bitLocker"`
+	Recovery  bool     `json:"recovery"` // Windows Recovery is on, from this partition:
+	RecDisk   int      `json:"recoveryDisk"`
+	RecPart   int      `json:"recoveryPart"`
+	Disks     []mvDisk `json:"disks"`
+	Block     string   `json:"block,omitempty"`
+	OldID     string   `json:"-"` // after a move: the unique ID of the drive Windows came from
+	Hold      string   `json:"-"` // GUID of a partition whose own move is not finished
+}
+
+type mvNewPart struct {
+	Kind   string `json:"kind"` // start, reserved, windows, data, recovery
+	Offset int64  `json:"offset"`
+	Bytes  int64  `json:"bytes"`
+	From   int    `json:"from,omitempty"` // the old drive's partition number
+	Letter string `json:"letter,omitempty"`
+	Label  string `json:"label,omitempty"`
+	// Filled in once the partition exists.
+	GUID   string `json:"guid,omitempty"`
+	Volume string `json:"volume,omitempty"`
+}
+
+type mvPlan struct {
+	Source    mvDisk      `json:"source"`
+	Target    mvDisk      `json:"target"`
+	Letter    string      `json:"letter"`
+	Parts     []mvNewPart `json:"parts"`
+	Unused    int64       `json:"unused"` // left free at the end of the new drive, right behind C:
+	Want      int64       `json:"want"`   // the size asked for C:, 0 for all the room
+	Least     int64       `json:"least"`  // C: can get this much
+	Most      int64       `json:"most"`   // up to this much
+	CopyBytes int64       `json:"copyBytes"`
+	LeftOut   []mvPart    `json:"leftOut"`
+	BitLocker bool        `json:"bitLocker"`
+}
+
+func (p mvPlan) windows() *mvNewPart {
+	for i := range p.Parts {
+		if p.Parts[i].Kind == "windows" {
+			return &p.Parts[i]
+		}
+	}
+	return nil
+}
+
+func (f mvFacts) disk(number int) *mvDisk {
+	for i := range f.Disks {
+		if f.Disks[i].Number == number {
+			return &f.Disks[i]
+		}
+	}
+	return nil
+}
+
+func (f mvFacts) source() (*mvDisk, *mvPart) {
+	for i := range f.Disks {
+		for j := range f.Disks[i].Parts {
+			if f.Letter != "" && f.Disks[i].Parts[j].Letter == f.Letter {
+				return &f.Disks[i], &f.Disks[i].Parts[j]
+			}
+		}
+	}
+	return nil, nil
+}
+
+// identity is what must still be true of a drive when it is erased.
+func (d mvDisk) holds(guid string) bool {
+	for _, p := range d.Parts {
+		if guid != "" && p.GUID == guid {
+			return true
+		}
+	}
+	return false
+}
+
+func (d mvDisk) identity() string {
+	s := fmt.Sprintf("%d|%s|%s|%s|%d|%d|%s|%t|%t", d.Number, d.Name, d.Serial, d.UniqueID, d.Bytes, d.Sector, d.Style, d.Boot, d.System)
+	for _, p := range d.Parts {
+		s += fmt.Sprintf("|%d:%d:%d:%s:%s", p.Number, p.Offset, p.Bytes, p.GUID, p.Letter)
+	}
+	return s
+}
+
+func mvRoundUp(n int64) int64 { return (n + growMiB - 1) / growMiB * growMiB }
+
+// mvCopied says whether a partition of the old drive comes along.
+func mvCopied(p mvPart) bool { return p.Kind == "data" && p.FS == "NTFS" && p.Volume != "" }
+
+// mvNeed is the smallest drive that holds the old one's partitions.
+func mvNeed(source mvDisk) int64 {
+	need := growMiB + mvEFIBytes + mvMSRBytes + mvRecoveryBytes + growMiB
+	for _, p := range source.Parts {
+		if mvCopied(p) {
+			need += mvRoundUp(p.Bytes)
+		}
+	}
+	return need
+}
+
+func mvSourceBlock(f mvFacts) string {
+	if f.Block != "" {
+		return f.Block
+	}
+	disk, part := f.source()
+	switch {
+	case disk == nil:
+		return "Windows did not say which drive it runs from."
+	case !f.UEFI:
+		return "This computer starts in the older BIOS mode. This version moves Windows only on computers that start with UEFI."
+	case disk.Style != "GPT":
+		return "The Windows drive does not use a GPT partition table."
+	case !mvCopied(*part):
+		return "C: is not a plain NTFS partition on one drive."
+	case disk.Bus == "Spaces" || disk.Bus == "File Backed Virtual":
+		return "Windows runs from Storage Spaces or a virtual disk file, which this version cannot move."
+	}
+	if free := part.Bytes - part.Used; free < mvSnapshotRoom {
+		return fmt.Sprintf("%s: has only %s free. Windows keeps its snapshot there while it is copied. Free at least %s first.", part.Letter, vmFormatBytes(free), vmFormatBytes(mvSnapshotRoom))
+	}
+	return ""
+}
+
+// mvTargetBlock says why a drive cannot take the copy, or "".
+func mvTargetBlock(f mvFacts, d mvDisk) string {
+	source, _ := f.source()
+	if source == nil {
+		return "The Windows drive was not found"
+	}
+	need := mvNeed(*source)
+	switch {
+	case d.Number == source.Number:
+		return "Windows runs from this drive"
+	case f.OldID != "" && d.UniqueID == f.OldID:
+		return "Your old Windows drive. It is kept as it was"
+	case d.holds(f.Hold):
+		return "A partition on this drive is still being moved. Finish that first"
+	case d.Style == "Dynamic":
+		return "In use: part of a dynamic volume, which Windows keeps outside its normal partitions"
+	case d.Boot || d.System:
+		return "This computer starts from this drive"
+	case d.PageFile:
+		return "Windows keeps a page file on this drive"
+	case d.Clustered || d.Bus == "Spaces" || d.Bus == "iSCSI" || d.Bus == "Fibre Channel":
+		return "Only a drive in or on this computer can be used"
+	case d.ReadOnly:
+		return "This drive is read-only"
+	case d.Health != "" && d.Health != "Healthy":
+		return "Windows reports a problem with this drive (" + d.Health + ")"
+	case d.Sector != source.Sector:
+		return fmt.Sprintf("This drive uses %d-byte sectors and the Windows drive %d-byte ones", d.Sector, source.Sector)
+	case d.Bytes < need:
+		return fmt.Sprintf("Too small: %s needed", vmFormatBytes(need))
+	}
+	return ""
+}
+
+func mvCheckDisks(f mvFacts) mvFacts {
+	source, _ := f.source()
+	for i := range f.Disks {
+		f.Disks[i].Source = source != nil && f.Disks[i].Number == source.Number
+		f.Disks[i].Block = mvTargetBlock(f, f.Disks[i])
+	}
+	f.Block = mvSourceBlock(f)
+	return f
+}
+
+// mvMakePlan lays out the new drive: start, reserved, recovery, the old
+// drive's other NTFS partitions, then Windows. C: gets want bytes, or all the
+// extra room when want is 0. It comes last, so the room it leaves lies right
+// behind it: for a new partition, or to extend C: with nothing in the way.
+func mvMakePlan(f mvFacts, target int, want int64) (mvPlan, error) {
+	if why := mvSourceBlock(f); why != "" {
+		return mvPlan{}, errors.New(why)
+	}
+	d := f.disk(target)
+	if d == nil {
+		return mvPlan{}, errors.New("The chosen drive is no longer connected. Press Refresh")
+	}
+	if why := mvTargetBlock(f, *d); why != "" {
+		return mvPlan{}, errors.New(why)
+	}
+	source, os := f.source()
+	plan := mvPlan{Source: *source, Target: *d, Letter: f.Letter, BitLocker: f.BitLocker, LeftOut: []mvPart{}}
+	end := d.Bytes/growMiB*growMiB - growMiB // the copy of the partition table lies behind it
+	size := mvRoundUp(os.Bytes) + d.Bytes/growMiB*growMiB - mvNeed(*source)
+	// NTFS holds at most 2^32-1 clusters, so C: cannot use all of a very
+	// large drive with small clusters.
+	if os.Cluster > 0 {
+		if most := (os.Cluster * (1<<32 - 1)) / growMiB * growMiB; size > most {
+			size = most
+		}
+	}
+	plan.Want, plan.Least, plan.Most = want, mvRoundUp(os.Bytes), size
+	if want > 0 {
+		if size = mvRoundUp(want); size < plan.Least || size > plan.Most {
+			return mvPlan{}, fmt.Errorf("%s: can get %s to %s on this drive", f.Letter, vmFormatBytes(plan.Least), vmFormatBytes(plan.Most))
+		}
+	}
+	at := int64(growMiB)
+	add := func(p mvNewPart) {
+		p.Offset = at
+		at += p.Bytes
+		plan.Parts = append(plan.Parts, p)
+	}
+	add(mvNewPart{Kind: "start", Bytes: mvEFIBytes})
+	add(mvNewPart{Kind: "reserved", Bytes: mvMSRBytes})
+	add(mvNewPart{Kind: "recovery", Bytes: mvRecoveryBytes})
+	plan.CopyBytes = os.Used
+	for _, p := range source.Parts {
+		switch {
+		case p.Number == os.Number || p.Kind == "start" || p.Kind == "reserved" || p.Kind == "recovery":
+		case mvCopied(p):
+			add(mvNewPart{Kind: "data", Bytes: mvRoundUp(p.Bytes), From: p.Number, Letter: p.Letter, Label: p.Label})
+			plan.CopyBytes += p.Used
+		default:
+			plan.LeftOut = append(plan.LeftOut, p)
+		}
+	}
+	add(mvNewPart{Kind: "windows", Bytes: size, From: os.Number, Letter: os.Letter, Label: os.Label})
+	if at > end {
+		return mvPlan{}, errors.New("The new layout does not fit on the chosen drive")
+	}
+	plan.Unused = end - at
+	return plan, nil
+}
+
+// mvTarget is the new drive's partition.
+type mvTarget interface {
+	io.ReaderAt
+	io.WriterAt
+	Flush() error
+}
+
+// mvBuffer returns a buffer that starts on a sector boundary, which reads
+// and writes past the file cache need.
+func mvBuffer(size int64) []byte {
+	raw := make([]byte, size+mvAlign)
+	skip := (mvAlign - int(uintptr(unsafe.Pointer(&raw[0]))%mvAlign)) % mvAlign
+	return raw[skip : int64(skip)+size : int64(skip)+size]
+}
+
+type mvSum struct {
+	start, length int64
+	sum           uint64
+}
+
+// mvPieces cuts ranges into pieces of at most mvChunk. The first mvHead bytes
+// of the volume become a piece of their own.
+func mvPieces(ranges []vmCopyRange) (head []vmCopyRange, rest []vmCopyRange) {
+	for _, r := range replMergeRanges(ranges) {
+		if r.Start < mvHead {
+			n := r.Length
+			if r.Start+n > mvHead {
+				n = mvHead - r.Start
+			}
+			head = append(head, vmCopyRange{Start: r.Start, Length: n})
+			r.Start, r.Length = r.Start+n, r.Length-n
+		}
+		for r.Length > 0 {
+			n := int64(mvChunk) - r.Start%mvChunk
+			if n > r.Length {
+				n = r.Length
+			}
+			rest = append(rest, vmCopyRange{Start: r.Start, Length: n})
+			r.Start, r.Length = r.Start+n, r.Length-n
+		}
+	}
+	return head, rest
+}
+
+// mvRetry tries a read or write again before the copy gives up: a USB
+// adapter can miss a beat.
+func mvRetry(ctx context.Context, what string, at int64, wait time.Duration, do func() error) error {
+	var err error
+	for try := 0; try < 4; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(wait * time.Duration(try)):
+			}
+		}
+		if err = do(); err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s at byte %d: %w", what, at, err)
+}
+
+var mvRetryWait = 2 * time.Second
+
+func mvReadFull(ctx context.Context, r io.ReaderAt, buf []byte, at int64, what string) error {
+	return mvRetry(ctx, what, at, mvRetryWait, func() error {
+		n, err := r.ReadAt(buf, at)
+		if n == len(buf) {
+			return nil
+		}
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		return err
+	})
+}
+
+func mvWriteFull(ctx context.Context, w io.WriterAt, buf []byte, at int64) error {
+	return mvRetry(ctx, "writing the new drive", at, mvRetryWait, func() error {
+		_, err := w.WriteAt(buf, at)
+		return err
+	})
+}
+
+// mvCopyVolume copies the ranges of one volume and reads all of them back
+// from the new drive. step gets the bytes done of each half ("copy",
+// "check"). The volume's first bytes are written last, after everything else
+// compared equal, so Windows never opens a copy that stopped part way.
+func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []vmCopyRange, step func(half string, bytes int64)) error {
+	head, rest := mvPieces(ranges)
+	if len(head) == 0 || head[0].Start != 0 {
+		return errors.New("the start of the volume is not part of the copy")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	seed := maphash.MakeSeed()
+
+	type block struct {
+		buf []byte
+		mvSum
+		err error
+	}
+	free := make(chan []byte, 4)
+	for i := 0; i < cap(free); i++ {
+		free <- mvBuffer(mvChunk)
+	}
+	read := make(chan block, cap(free))
+	go func() {
+		defer close(read)
+		for _, r := range rest {
+			var buf []byte
+			select {
+			case buf = <-free:
+			case <-ctx.Done():
+				return
+			}
+			b := block{buf: buf, mvSum: mvSum{start: r.Start, length: r.Length}}
+			b.err = mvReadFull(ctx, src, buf[:r.Length], r.Start, "reading the Windows drive")
+			b.sum = maphash.Bytes(seed, buf[:r.Length])
+			select {
+			case read <- b:
+			case <-ctx.Done():
+				return
+			}
+			if b.err != nil {
+				return
+			}
+		}
+	}()
+	sums := make([]mvSum, 0, len(rest))
+	for b := range read {
+		if b.err != nil {
+			return b.err
+		}
+		if err := mvWriteFull(ctx, dst, b.buf[:b.length], b.start); err != nil {
+			return err
+		}
+		sums = append(sums, b.mvSum)
+		step("copy", b.length)
+		free <- b.buf
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(sums) != len(rest) {
+		return errors.New("the copy ended early")
+	}
+	if err := dst.Flush(); err != nil {
+		return fmt.Errorf("saving the new drive's cache: %w", err)
+	}
+	buf := mvBuffer(mvChunk)
+	check := func(s mvSum) error {
+		if err := mvReadFull(ctx, dst, buf[:s.length], s.start, "reading the new drive back"); err != nil {
+			return err
+		}
+		if maphash.Bytes(seed, buf[:s.length]) != s.sum {
+			return fmt.Errorf("the new drive returned different data than was written, at byte %d. Don't use this drive or its cable", s.start)
+		}
+		return ctx.Err()
+	}
+	for _, s := range sums {
+		if err := check(s); err != nil {
+			return err
+		}
+		step("check", s.length)
+	}
+	// Last of all, and backwards: the boot sector is the very last write.
+	for i := len(head) - 1; i >= 0; i-- {
+		r := head[i]
+		if err := mvReadFull(ctx, src, buf[:r.Length], r.Start, "reading the Windows drive"); err != nil {
+			return err
+		}
+		sum := maphash.Bytes(seed, buf[:r.Length])
+		if err := mvWriteFull(ctx, dst, buf[:r.Length], r.Start); err != nil {
+			return err
+		}
+		if err := dst.Flush(); err != nil {
+			return fmt.Errorf("saving the new drive's cache: %w", err)
+		}
+		if err := check(mvSum{r.Start, r.Length, sum}); err != nil {
+			return err
+		}
+		step("copy", r.Length)
+		step("check", r.Length)
+	}
+	return nil
+}
+
+// mvMountedID is what \DosDevices\X: holds in MountedDevices for a GPT
+// partition: "DMIO:ID:" and the partition GUID in its on-disk byte order.
+func mvMountedID(guid string) ([]byte, error) {
+	hex := strings.ReplaceAll(strings.Trim(strings.TrimSpace(guid), "{}"), "-", "")
+	raw := make([]byte, 16)
+	if len(hex) != 32 {
+		return nil, fmt.Errorf("unexpected partition ID %q", guid)
+	}
+	for i := range raw {
+		if _, err := fmt.Sscanf(hex[i*2:i*2+2], "%02x", &raw[i]); err != nil {
+			return nil, fmt.Errorf("unexpected partition ID %q", guid)
+		}
+	}
+	for _, r := range [][2]int{{0, 3}, {1, 2}, {4, 5}, {6, 7}} {
+		raw[r[0]], raw[r[1]] = raw[r[1]], raw[r[0]]
+	}
+	return append([]byte("DMIO:ID:"), raw...), nil
+}
+
+// mvBootOption is a UEFI Boot#### variable that starts Windows from the
+// new drive's start partition: found by its partition ID, so it works in
+// whichever slot the drive ends up.
+func mvBootOption(name string, start mvNewPart, number int, sector int64) ([]byte, error) {
+	id, err := mvMountedID(start.GUID)
+	if err != nil {
+		return nil, err
+	}
+	node := func(kind, sub byte, body []byte) []byte {
+		out := []byte{kind, sub, 0, 0}
+		binary.LittleEndian.PutUint16(out[2:], uint16(4+len(body)))
+		return append(out, body...)
+	}
+	wide := func(s string) []byte {
+		var out []byte
+		for _, u := range append(utf16.Encode([]rune(s)), 0) {
+			out = append(out, byte(u), byte(u>>8))
+		}
+		return out
+	}
+	disk := make([]byte, 20, 38)
+	binary.LittleEndian.PutUint32(disk, uint32(number))
+	binary.LittleEndian.PutUint64(disk[4:], uint64(start.Offset/sector))
+	binary.LittleEndian.PutUint64(disk[12:], uint64(start.Bytes/sector))
+	disk = append(append(disk, id[8:]...), 2, 2) // a GPT drive, named by its partition GUID
+	path := append(node(4, 1, disk), node(4, 4, wide(`\EFI\Microsoft\Boot\bootmgfw.efi`))...)
+	path = append(path, 0x7F, 0xFF, 4, 0)
+	out := []byte{1, 0, 0, 0, byte(len(path)), byte(len(path) >> 8)}
+	return append(append(out, wide(name)...), path...), nil
+}
+
+// mvBootFirst puts one entry at the front of the firmware's BootOrder.
+func mvBootFirst(order []byte, entry uint16) []byte {
+	out := []byte{byte(entry), byte(entry >> 8)}
+	for i := 0; i+1 < len(order); i += 2 {
+		if order[i] != out[0] || order[i+1] != out[1] {
+			out = append(out, order[i], order[i+1])
+		}
+	}
+	return out
+}

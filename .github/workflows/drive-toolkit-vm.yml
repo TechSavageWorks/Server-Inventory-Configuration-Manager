@@ -1,0 +1,38 @@
+name: Drive Toolkit in a VM
+# Moves a whole Windows 11 in a Hyper-V VM and starts it from the new disk
+# (rule 440). Takes most of an hour, so only a change to the move runs it.
+on:
+  pull_request:
+    paths: ['src/app/drive_move*', 'src/app/Move-WindowsDrive.ps1', 'src/app/drive_toolkit_windows.go', 'scripts/Test-DriveToolkitVM.ps1', '.github/workflows/drive-toolkit-vm.yml']
+permissions:
+  contents: read
+concurrency:
+  # A run takes most of an hour, so a newer commit does not stop it.
+  group: drive-toolkit-vm-${{ github.sha }}
+jobs:
+  move:
+    # Needs a throwaway machine with Hyper-V.
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          python .\scripts\build_drive_toolkit.py --tests
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Move Windows in a VM
+        shell: powershell
+        run: .\scripts\Test-DriveToolkitVM.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drive-toolkit-vm-pictures
+          path: build/vm
+          retention-days: 7
