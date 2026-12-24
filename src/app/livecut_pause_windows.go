@@ -377,7 +377,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		req.Agent = view.Agent
 	}
 	if req.Action == lcActStop {
-		return a.lcStop(req, view)
+		return a.lcStop(req)
 	}
 	if view.Running {
 		return nil, &userMsg{Say: "The cutover is running now.", Do: "Wait until it asks for you."}
@@ -518,15 +518,16 @@ func vsShareRootsFor(plan *vsPlan) map[string]string {
 // lcStop is Stop the cutover (rule 444). It needs nothing of the old server
 // and waits for nothing: a yes says that this computer will not restart as
 // the moved server.
-func (a *application) lcStop(req lcActionRequest, view *lcView) (map[string]any, *userMsg) {
+func (a *application) lcStop(req lcActionRequest) (map[string]any, *userMsg) {
+	who := vmNonEmpty(req.By, signedInAccountName()) + " on " + vmNonEmpty(req.Console, a.computerName)
 	if !a.livecut.Hold(req.Job, time.Now()) {
 		now := a.livecut.View()
 		if now != nil && (now.Running || now.Done) {
+			a.jobLog(req.Job, "Live cutover: %s chose Stop the cutover, too late: the restart was already given out.", who)
 			return nil, &userMsg{Say: "It is too late to stop: " + a.computerName + " is restarting as the moved server, or already did.", Do: "Keep the old server off, then choose Roll back the move."}
 		}
 		return nil, &userMsg{Say: "The cutover does not run any more.", Do: "Continue the cutover, or choose Roll back the move."}
 	}
-	who := vmNonEmpty(req.By, signedInAccountName()) + " on " + vmNonEmpty(req.Console, a.computerName)
-	a.jobLog(req.Job, "Live cutover of %s: %s chose Stop the cutover. It ends after the part it works on, and this computer does not restart.", vmNonEmpty(view.Agent, req.Job), who)
+	a.jobLog(req.Job, "Live cutover: %s chose Stop the cutover. It ends after the part it works on, and this computer does not restart.", who)
 	return map[string]any{"ok": true, "cutover": a.lcViewNow()}, nil
 }

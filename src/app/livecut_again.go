@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -173,4 +174,23 @@ func (r *lcRunner) Stopped() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.stopAsked
+}
+
+// lcStopHeard is what the target answered to Stop the cutover, for the log of
+// the computer where it was chosen.
+func lcStopHeard(status int, body []byte, err error) string {
+	if err != nil {
+		return "The target did not answer (" + err.Error() + "), so it is not confirmed as stopped."
+	}
+	if status/100 == 2 {
+		return "The target confirmed: it does not restart as the moved server."
+	}
+	var said struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &said)
+	if said.Error == "" {
+		said.Error = fmt.Sprintf("HTTP %d", status)
+	}
+	return "Not stopped: " + said.Error
 }

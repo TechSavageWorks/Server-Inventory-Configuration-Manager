@@ -164,6 +164,7 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 		return true
 	}
 	var body []byte
+	stopJob := "" // the cutover that a person stops with this request
 	timeout := 30 * time.Second
 	if subPath == "volsync" && request.Method == http.MethodGet && request.URL.Query().Get("dests") == "1" {
 		timeout = replLayoutTimeout
@@ -187,6 +188,7 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 					modified = true
 					if fields["action"] == lcActStop {
 						timeout = 20 * time.Second // the target answers at once or restarts
+						stopJob = strings.TrimSpace(fmt.Sprint(fields["job"]))
 					}
 				}
 				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
@@ -287,6 +289,9 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	status, ct, respBody, pErr := client.Proxy(ctx, request.Method, subPath, q.Encode(), body)
 	if targetID != "" && targets != nil && timeout != replLayoutTimeout {
 		targets.noteAnswer(targetID, pErr)
+	}
+	if stopJob != "" {
+		a.jobLog(stopJob, "Live cutover: Stop the cutover was chosen here. %s", lcStopHeard(status, respBody, pErr))
 	}
 	if pErr != nil {
 		writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": "The target service did not answer: " + pErr.Error()})

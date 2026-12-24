@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -336,3 +337,16 @@ func (f *lcHoldFake) FinalPass() error          { return f.step("drives") }
 func (f *lcHoldFake) Shutdown() error           { return f.step("shutdown") }
 func (f *lcHoldFake) Prepare() error            { return f.step("prepare") }
 func (f *lcHoldFake) Restart() error            { return f.step("restart") }
+
+func TestTheLogSaysWhatTheTargetAnsweredToAStop(t *testing.T) {
+	for want, got := range map[string]string{
+		"confirmed":     lcStopHeard(200, []byte(`{"ok":true}`), nil),
+		"too late":      lcStopHeard(409, []byte(`{"error":"It is too late to stop"}`), nil),
+		"HTTP 502":      lcStopHeard(502, nil, nil),
+		"not confirmed": lcStopHeard(0, nil, errors.New("timed out")),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q: %s", want, got)
+		}
+	}
+}
