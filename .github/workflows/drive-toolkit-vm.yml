@@ -11,6 +11,9 @@ concurrency:
   group: drive-toolkit-vm-${{ github.sha }}
 jobs:
   move:
+    # The batch from release/next to main holds only code tested on its way
+    # into release/next, and a release waits for its checks.
+    if: github.event_name != 'pull_request' || github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository
     # Needs a throwaway machine with Hyper-V.
     runs-on: windows-2025
     timeout-minutes: 120
