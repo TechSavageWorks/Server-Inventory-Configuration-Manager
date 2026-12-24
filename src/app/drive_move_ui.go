@@ -139,6 +139,26 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 
 // Start reads the drives, or finishes the first start on the new drive.
 func (s *mvScreen) Start() {
+	first := s.shell.First - 1
+	if s.shell.Limited {
+		if first < 0 {
+			first = mvTabSpace // what works without administrator rights
+		}
+		if s.shell.Pending > 0 {
+			first = s.shell.Pending - 1
+		}
+		if first == s.tab {
+			s.render()
+		} else {
+			s.tabs.Pick(first)
+		}
+		return
+	}
+	defer func() {
+		if first > mvTabMove && s.tab == mvTabMove && s.moved == nil {
+			s.tabs.Pick(first)
+		}
+	}()
 	if s.shift.left, s.shift.leftErr = s.eng.Shifting(); s.shift.left != nil || s.shift.leftErr != nil {
 		s.tab = mvTabParts // a partition waits to be finished
 	}
@@ -161,7 +181,7 @@ func (s *mvScreen) Start() {
 func (s *mvScreen) tell(text string, tone ui.Tone) { s.say, s.sayTone = text, tone }
 
 func (s *mvScreen) read() {
-	if s.reading || s.busy() {
+	if s.reading || s.busy() || s.shell.Limited {
 		return
 	}
 	s.reading, s.readErr, s.say = true, "", ""
@@ -438,14 +458,17 @@ func (s *mvScreen) render() {
 		}
 		s.tabs.OffTip = "Wait until this is finished"
 	}
-	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == mvTabMove
+	closed := s.shell != nil && s.shell.Limited && (mvNeedsAdmin(s.tab) || s.tab == mvTabSpace && s.space.view == spViewClean)
+	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
 	s.refresh.Disabled = s.reading || s.busy() || s.space.loading
 	s.refresh.Text = "Refresh"
 	if s.reading {
 		s.refresh.Text = "Reading drives…"
 	}
 	var kids, foot []ui.Widget
-	if s.tab == mvTabParts {
+	if closed && s.tab != mvTabSpace {
+		kids = s.adminPage()
+	} else if s.tab == mvTabParts {
 		kids, foot = s.partsPage()
 	} else if s.tab == mvTabHealth {
 		kids = s.healthPage()
@@ -472,6 +495,9 @@ func (s *mvScreen) render() {
 			page, foot = s.movedPage()
 		}
 		kids = append(kids, page...)
+	}
+	if s.shell != nil && s.shell.Limited && !closed {
+		kids = append([]ui.Widget{s.adminStrip()}, kids...)
 	}
 	s.content.Children = kids
 	status := mvText(s.say, 12.5, ui.WeightNormal, s.sayTone)

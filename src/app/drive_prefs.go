@@ -81,7 +81,15 @@ type mvShell struct {
 	OpenLogs    func() error
 	// Quit closes the window without asking again.
 	Quit func()
+	// Limited says that this copy has no administrator rights. Elevate opens
+	// another one that has them; it answers when Windows started that copy.
+	Limited bool
+	Elevate func(args ...string) error
+	// First is the page to open with, Pending one where something waits to be
+	// finished; both count from 1, and 0 is none.
+	First, Pending int
 
+	asked  bool // Windows is asking the person now
 	toast  *screens.Toaster
 	asking *ui.Dialog
 }
@@ -117,7 +125,11 @@ func (s *mvScreen) setTheme(theme string) {
 
 func (s *mvScreen) openSettings() {
 	h := s.shell
-	screens.OpenDriveSettings(s.Ctx(), h.Upd, h.Prefs.theme(), s.setTheme, func() {
+	start := screens.DriveStart{Always: h.Prefs.alwaysAdmin(), OnAlways: s.setAlwaysAdmin}
+	if h.Limited {
+		start.Restart = func() { s.elevate() }
+	}
+	screens.OpenDriveSettings(s.Ctx(), h.Upd, h.Prefs.theme(), s.setTheme, start, func() {
 		if err := h.OpenLogs(); err != nil {
 			h.toast.Notice(err.Error(), true)
 		}
@@ -127,6 +139,7 @@ func (s *mvScreen) openSettings() {
 // attach puts the theme button, Settings and the update bar in the window.
 func (s *mvScreen) attach(h *mvShell) {
 	s.shell = h
+	s.space.opt.load(h.Prefs)
 	h.toast = screens.NewToaster(func() *ui.Ctx { return s.Ctx() })
 	h.Upd.Post = func(f func()) { s.Post(f) }
 	h.Upd.Relayout = func() { s.Relay() }

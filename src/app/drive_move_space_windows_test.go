@@ -62,6 +62,9 @@ func TestMoveSpaceReadsFoldersForReal(t *testing.T) {
 	if n := x.nodes[x.root]; n.Bytes != 5*growMiB+3*8192 || n.Files != 5 {
 		t.Fatalf("%d bytes in %d files", n.Bytes, n.Files)
 	}
+	if x.again != 3*growMiB || x.sizes[x.root] != x.nodes[x.root].Bytes || x.nodes[x.root].Dirs != 2 {
+		t.Fatalf("again %d, length %d, %d folders", x.again, x.sizes[x.root], x.nodes[x.root].Dirs)
+	}
 	if kids := x.items(x.root); len(kids) != 1 || x.path(kids[0]) != filepath.Join(dir, "a") {
 		t.Fatalf("%d entries", len(kids))
 	}
@@ -188,6 +191,14 @@ func TestMoveSpaceReadsTheFileTableForReal(t *testing.T) {
 		if off := got - want; off < -8192 || off > 8192 {
 			t.Errorf("%s takes %d, not %d", path, got, want)
 		}
+	}
+	for path, want := range map[string]int64{shown: 6 * growMiB, wof: 8 * growMiB, squeezed: 7 * growMiB, sparse: 512 * growMiB, tiny: 17, streams: 1} {
+		if got := x.sizes[x.find(path)]; got != want {
+			t.Errorf("%s is %d long, not %d", path, got, want)
+		}
+	}
+	if x.again < 6*growMiB {
+		t.Errorf("further names would add %d", x.again)
 	}
 	if x.find(gone) >= 0 || x.find(other) >= 0 {
 		t.Error("a deleted file or a second name is counted")
@@ -412,5 +423,107 @@ func TestMoveSpaceCleansOnlyWhatIsTickedForReal(t *testing.T) {
 		m.app.endCriticalOperation()
 	} else {
 		t.Fatal("an update can never be installed after a clean-up")
+	}
+}
+
+// A folder is found by its local and by its network path (rule 454), also
+// when names in it are longer than Windows' old limit.
+func TestMoveSpaceScansOneFolderForReal(t *testing.T) {
+	m := spLab(t)
+	root := filepath.Join(mvSystemDrive(), "drive-toolkit-folder")
+	defer os.RemoveAll(`\\?\` + root)
+	deep := `\\?\` + filepath.Join(root, strings.Repeat("a", 120), strings.Repeat("b", 120), strings.Repeat("c", 60))
+	if err := os.MkdirAll(deep, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, size := range map[string]int64{deep + `\long.bin`: 3 * growMiB, `\\?\` + root + `\setup.exe`: 2 * growMiB} {
+		if err := os.WriteFile(path, make([]byte, size), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, place := range []string{root, `\\localhost\` + root[:1] + `$` + root[2:]} {
+		if err := m.Scan(place); err != nil {
+			t.Fatal(err)
+		}
+		st := m.ScanStatus()
+		for end := time.Now().Add(time.Minute); st.Running && time.Now().Before(end); st = m.ScanStatus() {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if st.Index == nil || st.Letter != place || st.Files != 2 || st.Bytes != 5*growMiB {
+			t.Fatalf("%s: %+v", place, st)
+		}
+		if id := st.Index.find(place + `\setup.exe`); id < 0 || st.Index.path(id) != place+`\setup.exe` {
+			t.Fatal(place, id)
+		}
+	}
+	if err := m.Scan(root + `\not there`); err != nil {
+		t.Fatal(err)
+	}
+	for m.ScanStatus().Running {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st := m.ScanStatus(); st.Error == "" || st.Index != nil {
+		t.Fatalf("a missing folder: %+v", st)
+	}
+}
+
+// What the app says other programs show more is what counting every name of
+// every file gives (rule 456).
+func TestMoveSpaceKnowsWhatCountingEveryNameGivesForReal(t *testing.T) {
+	spLab(t)
+	windir := os.Getenv("SystemRoot")
+	x, err := spWalk(windir, &atomic.Bool{}, func(int64, int64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.finish(0)
+	naive, named := int64(0), int64(0)
+	cluster := spCluster(windir[:1])
+	if cluster < 512 {
+		t.Fatal("no cluster size", cluster)
+	}
+	_ = filepath.WalkDir(`\\?\`+windir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if n := spPacked(path); n > 700 { // less is kept in the file table
+				naive += (n + cluster - 1) / cluster * cluster
+			}
+		}
+		return nil
+	})
+	// How far the folders' own notes of the sizes are from the files.
+	buffer := make([]uint64, 64<<10/8)
+	more, less, shown := int64(0), int64(0), 0
+	_ = filepath.WalkDir(`\\?\`+windir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		entries, _ := spList(path+`\`, buffer)
+		for _, e := range entries {
+			if e.dir || e.packed {
+				continue
+			}
+			named += e.bytes
+			n := spPacked(path + `\` + e.name)
+			if off := e.bytes - n; off > cluster && n > 700 {
+				more += off
+				if shown++; shown <= 15 {
+					t.Logf("the folder says %d, the file %d of %d: %s", e.bytes, n, e.long, path+`\`+e.name)
+				}
+			} else if off < -cluster {
+				less -= off
+			} else if n == 0 && e.bytes > growMiB {
+				t.Logf("not told, the folder says %d: %s", e.bytes, path+`\`+e.name)
+			}
+		}
+		return nil
+	})
+	t.Logf("the folders say %s, too much %s, too little %s", spSize(named), spSize(more), spSize(less))
+	once := x.nodes[x.root].Bytes
+	t.Logf("once %s, further names %s, every name counted %s", spSize(once), spSize(x.again), spSize(naive))
+	if x.again < 100*growMiB {
+		t.Fatal("hardly any file of Windows has several names")
+	}
+	if off := once + x.again - naive; off > naive/25 || off < -naive/25 {
+		t.Fatalf("off by %d MB", off/growMiB)
 	}
 }

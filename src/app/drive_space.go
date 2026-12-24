@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -21,26 +23,67 @@ type spVolume struct {
 	Free   int64
 }
 
-func (v spVolume) title() string { return mvPartTitle(mvPart{Letter: v.Letter, Label: v.Label}) }
-func (v spVolume) used() int64   { return v.Bytes - v.Free }
+func (v spVolume) title() string {
+	if spIsFolder(v.Letter) {
+		return v.Letter
+	}
+	return mvPartTitle(mvPart{Letter: v.Letter, Label: v.Label})
+}
+func (v spVolume) used() int64 { return v.Bytes - v.Free }
+
+// What the Space page looks at is named by a drive's letter, or by a folder's
+// full path (rule 454).
+func spIsFolder(place string) bool { return len(place) > 1 }
+
+func spPlace(place string) string {
+	if spIsFolder(place) {
+		return place
+	}
+	return place + ":"
+}
+
+// spFolderName is a folder's own name, for its card and for file names.
+func spFolderName(path string) string {
+	path = strings.TrimRight(path, `\`)
+	if name := path[strings.LastIndexByte(path, '\\')+1:]; name != "" {
+		return name
+	}
+	return path
+}
 
 type spScan struct {
 	Running bool
-	Letter  string
-	Bytes   int64 // found so far
+	Letter  string // or a folder's path
+	Bytes   int64  // found so far
 	Files   int64
 	Used    int64 // what the volume says is used
 	Index   *spIndex
 	Table   bool          // read from the drive's own table of files
 	Took    time.Duration // until everything was added up
 	When    time.Time     // it finished
+	Cluster int64         // the pieces files are kept in
 	Past    []spPast      // earlier scans, the oldest first
 	Error   string
 }
 
 var errSpaceStopped = errors.New("stopped")
 
+// spUnit is the unit every size on the page is written in: "" picks one by
+// the size. Lists are also written in the background.
+var spUnit atomic.Value
+
 func spSize(n int64) string {
+	switch u, _ := spUnit.Load().(string); u {
+	case "GB":
+		if n > 0 && n < growGiB/100 {
+			return "< 0.01 GB"
+		}
+		return fmt.Sprintf("%.2f GB", float64(n)/float64(growGiB))
+	case "MB":
+		return hpNumber((n+growMiB/2)/growMiB) + " MB"
+	case "KB":
+		return hpNumber((n+1023)/1024) + " KB"
+	}
 	switch {
 	case n >= growGiB:
 		return vmFormatBytes(n)

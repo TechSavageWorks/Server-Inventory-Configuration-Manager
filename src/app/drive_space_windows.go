@@ -6,6 +6,7 @@ package main
 // not opened and files kept online are not downloaded.
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,25 @@ const (
 )
 
 var spCompressedSize = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetCompressedFileSizeW")
+
+var spDiskSpace = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetDiskFreeSpaceW")
+
+// spCluster is the size of the pieces files are kept in, 0 when unknown.
+func spCluster(place string) int64 {
+	on := place + ":"
+	if spIsFolder(place) {
+		on = filepath.VolumeName(place)
+	}
+	root, err := windows.UTF16PtrFromString(on + `\`)
+	if err != nil {
+		return 0
+	}
+	var sectors, bytes, free, all uint32
+	if ok, _, _ := spDiskSpace.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&sectors)), uintptr(unsafe.Pointer(&bytes)), uintptr(unsafe.Pointer(&free)), uintptr(unsafe.Pointer(&all))); ok == 0 {
+		return 0
+	}
+	return int64(sectors) * int64(bytes)
+}
 
 type spJob struct {
 	mu    sync.Mutex
@@ -104,7 +124,8 @@ func (m *mvWindows) ScanStatus() spScan {
 	return st
 }
 
-// Scan reads one volume in the background. A scan of another one ends.
+// Scan reads one volume, or one folder given by its path, in the background.
+// A scan of another one ends.
 func (m *mvWindows) Scan(letter string) error {
 	m.StopScan()
 	j := &m.space
@@ -122,10 +143,13 @@ func (m *mvWindows) Scan(letter string) error {
 				j.files.Add(files)
 			}
 		}
-		v, err := m.volume(letter)
+		var v spVolume
+		var err error
 		var x *spIndex
 		table := false
-		if err == nil {
+		if spIsFolder(letter) {
+			x, err = spWalk(letter, quit, found)
+		} else if v, err = m.volume(letter); err == nil {
 			j.mu.Lock()
 			if !quit.Load() {
 				j.st.Used = v.used()
@@ -158,6 +182,7 @@ func (m *mvWindows) Scan(letter string) error {
 			j.st.Error = err.Error()
 			return
 		}
+		j.st.Cluster = spCluster(letter)
 		j.st.Index, j.st.Table, j.st.Past, j.st.Took, j.st.When = x, table, past, time.Since(began), time.Now()
 		j.st.Bytes, j.st.Files = x.nodes[x.root].Bytes, int64(x.nodes[x.root].Files)
 	}()
@@ -200,13 +225,21 @@ func spTable(letter string, quit *atomic.Bool, found func(bytes, files int64)) (
 
 // keepPast adds a scan to a drive's earlier ones and returns those.
 func (m *mvWindows) keepPast(letter string, now spPast) []spPast {
-	root, _ := windows.UTF16PtrFromString(letter + `:\`)
+	on, folderID := letter+":", ""
+	if spIsFolder(letter) {
+		sum := sha256.Sum256([]byte(strings.ToLower(letter)))
+		on, folderID = filepath.VolumeName(letter), fmt.Sprintf("-%x", sum[:6])
+	}
+	root, err := windows.UTF16PtrFromString(on + `\`)
+	if err != nil {
+		return nil
+	}
 	var serial uint32
 	if err := windows.GetVolumeInformation(root, nil, 0, &serial, nil, nil, nil, 0); err != nil {
 		return nil
 	}
 	folder := filepath.Join(m.app.update.appDataRoot, "Space")
-	path := filepath.Join(folder, fmt.Sprintf("%08x.json", serial))
+	path := filepath.Join(folder, fmt.Sprintf("%08x%s.json", serial, folderID))
 	var all []spPast
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &all) != nil {
 		all = nil
@@ -226,7 +259,7 @@ func (m *mvWindows) keepPast(letter string, now spPast) []spPast {
 		err = os.Rename(path+".new", path)
 	}
 	if err != nil {
-		m.app.logUpdate("This look at %s: was not kept to compare with later: %v", letter, err)
+		m.app.logUpdate("This look at %s was not kept to compare with later: %v", spPlace(letter), err)
 	}
 	return all
 }
@@ -236,20 +269,31 @@ type spFolder struct {
 	path string
 }
 
+// spLongPath is a folder's path without a limit on its length.
+func spLongPath(path string) string {
+	path = strings.TrimRight(path, `\`) + `\`
+	if strings.HasPrefix(path, `\\`) {
+		return `\\?\UNC\` + path[2:]
+	}
+	return `\\?\` + path
+}
+
 // spWalk lists a folder and everything below it with several workers.
 func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*spIndex, error) {
 	vsEnableBackupRestorePrivileges()
 	x := newSpIndex(root)
+	long := spLongPath(root)
 	var (
 		mu     sync.Mutex
 		wake   = sync.NewCond(&mu)
-		queue  = []spFolder{{x.root, `\\?\` + strings.TrimSuffix(root, `\`) + `\`}}
+		queue  = []spFolder{{x.root, long}}
 		later  []spFolder // Windows' store of its own files
 		active int
 		seen   = map[int64]struct{}{} // file IDs, so a file with several names counts once
 		first  error
 	)
-	store := strings.ToLower(`\\?\` + mvSystemDrive() + `Windows\WinSxS\`)
+	system := strings.ToLower(`\\?\` + mvSystemDrive() + `Windows\`)
+	store := system + `winsxs\`
 	var workers sync.WaitGroup
 	// The workers mostly wait for the drive, which answers several at once.
 	count := 2 * runtime.NumCPU()
@@ -286,9 +330,21 @@ func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 				mu.Unlock()
 
 				entries, err := spList(folder.path, buffer)
+				// A folder's note of a size is brought up to date only for the
+				// name a file was opened by. Most of Windows' own files have
+				// several names and many were packed later, so they are asked.
+				stale := strings.HasPrefix(strings.ToLower(folder.path), system)
 				for i := range entries {
-					if entries[i].packed && !quit.Load() {
-						entries[i].bytes = spPacked(folder.path + entries[i].name)
+					e := &entries[i]
+					if quit.Load() {
+						break
+					}
+					if e.packed {
+						e.bytes = spPacked(folder.path + e.name)
+					} else if stale && !e.dir && e.bytes >= 32<<10 {
+						if n := spPacked(folder.path + e.name); n > 0 {
+							e.bytes = n
+						}
 					}
 				}
 
@@ -312,13 +368,14 @@ func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 					}
 					if e.id != 0 && e.bytes > 0 {
 						if _, twice := seen[e.id]; twice {
+							x.again += e.bytes
 							continue
 						}
 						seen[e.id] = struct{}{}
 					}
 					bytes += e.bytes
 					files++
-					x.add(folder.id, e.name, 0, e.bytes, e.when)
+					x.sizes[x.add(folder.id, e.name, 0, e.bytes, e.when)] = e.long
 				}
 				active--
 				wake.Broadcast()
@@ -338,6 +395,7 @@ type spEntry struct {
 	name  string
 	dir   bool
 	bytes int64
+	long  int64 // the file's length
 	id    int64
 	when  uint32
 	// The folder says that a file with content takes no room. Windows packs
@@ -387,7 +445,7 @@ func spList(path string, buffer []uint64) ([]spEntry, error) {
 			attributes, tag := binary.LittleEndian.Uint32(b[56:]), binary.LittleEndian.Uint32(b[64:])
 			chars := unsafe.Slice((*uint16)(unsafe.Pointer(&b[104])), binary.LittleEndian.Uint32(b[60:])/2)
 			e := spEntry{name: windows.UTF16ToString(chars), dir: attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
-				bytes: int64(binary.LittleEndian.Uint64(b[48:])), id: int64(binary.LittleEndian.Uint64(b[96:])),
+				bytes: int64(binary.LittleEndian.Uint64(b[48:])), long: int64(binary.LittleEndian.Uint64(b[40:])), id: int64(binary.LittleEndian.Uint64(b[96:])),
 				when: ntTime(binary.LittleEndian.Uint64(b[24:]))}
 			// Content this small is kept in the file table itself.
 			e.packed = !e.dir && e.bytes == 0 && binary.LittleEndian.Uint64(b[40:]) > 1024 &&

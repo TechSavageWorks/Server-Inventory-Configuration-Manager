@@ -31,6 +31,7 @@ const (
 type spNode struct {
 	Bytes int64
 	Files int32
+	Dirs  int32 // folders in it, at any depth
 	Up    int32
 	name  uint32 // where its name starts
 	When  uint32 // last changed, Unix time, 0 when unknown
@@ -42,7 +43,10 @@ type spNode struct {
 type spIndex struct {
 	nodes []spNode
 	names []byte
+	sizes []int64 // how long each file is, whatever room it takes; added up like Bytes
 	root  int32
+	again int64   // what the further names of files would add if each counted
+	shut  int32   // folders Windows did not let the scan look into
 	first []int32 // where a folder's entries start in kids, largest first
 	kids  []int32
 	tour  []int32 // every folder directly before all that is in it
@@ -64,6 +68,7 @@ func (x *spIndex) add(up int32, name string, flags uint8, bytes int64, when uint
 	n := spNode{Bytes: bytes, Up: up, name: uint32(len(x.names)), long: uint16(len(name)), When: when, Flags: flags | spUsed}
 	x.names = append(x.names, name...)
 	x.nodes = append(x.nodes, n)
+	x.sizes = append(x.sizes, bytes)
 	return int32(len(x.nodes) - 1)
 }
 
@@ -135,13 +140,16 @@ func (x *spIndex) find(path string) int32 {
 // finish adds everything up. used is what the drive says is used; what no
 // folder lists of it gets an entry of its own, so the sizes add up.
 func (x *spIndex) finish(used int64) {
-	total := int64(0)
+	total, drive := int64(0), len(x.name(x.root)) == len(`C:\`)
 	for i := range x.nodes {
 		if n := &x.nodes[i]; n.Flags&spUsed != 0 {
 			total += n.Bytes
+			if n.Flags&spShut != 0 {
+				x.shut++
+			}
 			if n.Flags&(spDir|spGroup) == 0 {
 				n.Files, n.Kind = 1, spKindOf(x.raw(int32(i)))
-				if n.Up == x.root && n.Kind == spProgram && n.Bytes >= growMiB {
+				if drive && n.Up == x.root && n.Kind == spProgram && n.Bytes >= growMiB {
 					n.Kind = spOther // the page file and the like
 				}
 			}
@@ -187,6 +195,10 @@ func (x *spIndex) finish(used int64) {
 		up := &x.nodes[n.Up]
 		up.Bytes += n.Bytes
 		up.Files += n.Files
+		x.sizes[n.Up] += x.sizes[order[i]]
+		if up.Dirs += n.Dirs; n.Flags&spDir != 0 {
+			up.Dirs++
+		}
 		x.in[n.Up] += x.in[order[i]]
 		if up.When < n.When {
 			up.When = n.When // a folder is as new as the newest in it
@@ -473,8 +485,11 @@ func spExplain(x *spIndex, id int32) string {
 		}
 		return "Used on the drive, but listed in no folder: room Windows sets aside for updates, and its own records."
 	}
-	path := strings.ToLower(strings.TrimPrefix(x.path(id), x.name(x.root)))
-	return spKnown[path]
+	path := x.path(id)
+	if len(path) < 3 || path[1] != ':' {
+		return "" // a folder on another computer
+	}
+	return spKnown[strings.ToLower(path[3:])]
 }
 
 var spKnown = map[string]string{
@@ -502,7 +517,7 @@ func (x *spIndex) export(w io.Writer, id int32, only []int32) error {
 	b := bufio.NewWriter(w)
 	_, _ = b.WriteString("\ufeff") // so Excel reads the letters right
 	c := csv.NewWriter(b)
-	_ = c.Write([]string{"Path", "Type", "Size (bytes)", "Size", "Files", "Last changed"})
+	_ = c.Write([]string{"Path", "Type", "Size (bytes)", "Size", "File length (bytes)", "Files", "Folders", "Last changed"})
 	ids := only
 	if ids == nil {
 		ids = append([]int32{id}, x.under(id)...)
@@ -518,7 +533,7 @@ func (x *spIndex) export(w io.Writer, id int32, only []int32) error {
 		} else if n.Flags&spGroup != 0 {
 			what, path = "Other", x.name(i)
 		}
-		if err := c.Write([]string{path, what, strconv.FormatInt(n.Bytes, 10), spSize(n.Bytes), strconv.Itoa(int(n.Files)), spWhen(n.When)}); err != nil {
+		if err := c.Write([]string{path, what, strconv.FormatInt(n.Bytes, 10), spSize(n.Bytes), strconv.FormatInt(x.sizes[i], 10), strconv.Itoa(int(n.Files)), strconv.Itoa(int(n.Dirs)), spWhen(n.When)}); err != nil {
 			return err
 		}
 	}

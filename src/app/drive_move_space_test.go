@@ -7,6 +7,8 @@ import (
 	"encoding/csv"
 	"fmt"
 	"math"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -893,5 +895,202 @@ func TestMoveSpaceKeepsItsScans(t *testing.T) {
 	m.s.pickVolume("E")
 	if h.x != g || e.scans != scans+2 {
 		t.Fatal("E: was not touched, but is scanned again")
+	}
+}
+
+// A folder is looked through like a drive (rule 454): it gets a card, keeps
+// its scan, and is shown from the drive's own scan where there is one.
+func TestMoveWindowSpaceOfFolders(t *testing.T) {
+	e := &mvFakeEngine{facts: hpExampleFacts()}
+	m := mvUI(t, e)
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	h := &m.s.space
+	finish := func(place string, x *spIndex) {
+		t.Helper()
+		m.until("a scan of "+place, func() bool { return e.ScanStatus().Running && e.ScanStatus().Letter == place })
+		m.s.render()
+		e.with(func() { e.scan = spScan{Letter: place, Index: x, Files: 700, When: time.Now()} })
+		m.until("the map of "+place, func() bool { return h.x == x })
+	}
+	folder := func(root string) *spIndex {
+		x := newSpIndex(root)
+		x.add(x.add(0, "Raw", spDir, 0, 0), "one.mov", 0, 30*growGiB, 1)
+		x.add(0, "setup.exe", 0, 2*growGiB, 1)
+		x.finish(0)
+		return x
+	}
+	m.s.tabs.Pick(mvTabSpace)
+	c := spExample()
+	finish("C", c)
+	e.picks = []string{`E:\Video projects\`, `C:\Windows`, `\\nas\media\2026`, `C:\`, `C:\New`, `E:\1`, `E:\2`, `E:\3`}
+	m.press("Scan a folder…")
+	m.until("the folder's scan", func() bool { return h.scan.Running && h.letter == `E:\Video projects` })
+	m.shows(`Looking through E:\Video projects`, "files so far")
+	m.shot("9-space-folder-reading")
+	video := folder(`E:\Video projects`)
+	finish(`E:\Video projects`, video)
+	m.shows("Video projects", "32 GB in 2 files")
+	m.shot("9-space-folder")
+	if video.nodes[2].Kind != spVideo || video.nodes[3].Kind != spProgram || video.path(2) != `E:\Video projects\Raw\one.mov` {
+		t.Fatal(video.nodes, video.path(2))
+	}
+	h.view = spViewClean
+	m.s.render()
+	m.shows("Clean up works on a whole drive")
+	h.view = spViewMap
+	scans := e.scans
+	m.press("Scan a folder…") // on C:, which was looked through
+	m.until("the folder on C", func() bool { return h.x == c && h.at == c.find(`C:\Windows`) })
+	m.s.pickVolume(`E:\Video projects`)
+	if h.x != video || e.scans != scans {
+		t.Fatal("something was scanned again only to be shown")
+	}
+	m.press("Scan a folder…")
+	finish(`\\nas\media\2026`, folder(`\\nas\media\2026`))
+	m.shows(`\\nas\media\2026`)
+	scans = e.scans
+	m.press("Scan a folder…") // the drive itself
+	m.until("C", func() bool { return h.x == c })
+	m.press("Scan a folder…") // newer than the scan of C:
+	m.until("the new folder", func() bool { return h.letter == `C:\New` && h.scan.Running && e.scans == scans+1 })
+	finish(`C:\New`, folder(`C:\New`))
+	// Refresh looks at the shown folder only.
+	m.press("Refresh")
+	m.until("another scan", func() bool { return e.scans == scans+2 && e.ScanStatus().Letter == `C:\New` })
+	finish(`C:\New`, folder(`C:\New`))
+	if h.kept["C"] == nil {
+		t.Fatal("Refresh of a folder forgot its drive")
+	}
+	m.s.forget("E")
+	if h.kept[`E:\Video projects`] != nil {
+		t.Fatal("the folder is shown as it was before the drive changed")
+	}
+	for i := 1; i <= 3; i++ {
+		m.press("Scan a folder…")
+		m.until("one more", func() bool { return h.letter == `E:\`+strconv.Itoa(i) })
+	}
+	if len(h.folders) != spMostFolders || h.folders[0] != `E:\3` || h.folders[3] != `C:\New` {
+		t.Fatal(h.folders)
+	}
+	m.s.render()
+	m.shot("9-space-folder-cards")
+}
+
+// The page shows what each person wants to see (rule 456), and remembers it.
+func TestMoveWindowSpaceOptions(t *testing.T) {
+	defer spUnit.Store("")
+	e := &mvFakeEngine{facts: hpExampleFacts()}
+	m := mvUI(t, e)
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	h := &m.s.space
+	m.s.tabs.Pick(mvTabSpace)
+	m.until("the scan", func() bool { return h.scan.Files > 0 })
+	m.press("Stop")
+	m.shows("The scan of C: was stopped")
+	m.press("Scan again")
+	m.until("another scan", func() bool { return e.ScanStatus().Running })
+	x := spBusyExample()
+	x.again, x.shut = 20*growGiB, 3
+	for i, n := 0, 0; n < 3; i++ {
+		if x.has(int32(i), spDir) && int32(i) != x.root {
+			x.nodes[i].Flags |= spShut
+			n++
+		}
+	}
+	e.with(func() { e.scan = spScan{Letter: "C", Index: x, Cluster: 4096, When: time.Now()} })
+	m.until("the map", func() bool { return h.x == x })
+	m.shows("22 GB free of 476 GB", "clusters of 4 KB")
+	m.shot("10-map")
+	m.s.showAgain()
+	m.u.Layout()
+	m.shot("10-again")
+	closeAll := func() {
+		for len(m.u.Overlays()) > 0 {
+			m.u.CloseOverlay(m.u.Overlays()[0])
+		}
+	}
+	closeAll()
+	m.s.showShut()
+	m.u.Layout()
+	m.shot("10-closed")
+	closeAll()
+
+	h.opt.Free = true
+	h.opt.Detail = spDetailMore
+	m.s.render()
+	m.shot("10-map-more")
+	h.opt.Detail = spDetailAll
+	m.s.render()
+	m.shot("10-map-all")
+	h.opt = spOptions{}
+
+	h.view = spViewFolders
+	m.s.openLevels(2)
+	m.shot("10-folders")
+	var tree *spTree
+	find := func() *spTree {
+		tree = nil
+		mvWalk(m.s, func(w ui.Widget) {
+			if v, ok := w.(*spTree); ok {
+				tree = v
+			}
+		})
+		return tree
+	}
+	users := x.find(`C:\Users`)
+	if find() == nil || tree.root != h.at || !h.opened[users] {
+		t.Fatal("no map beside the list, or the list is not open")
+	}
+	h.lists[spViewFolders].OnSelect(spKey(users))
+	if find().root != users || h.sel != users {
+		t.Fatal("the map does not follow the list")
+	}
+	// A click in the map opens the way to it in the list; the map stays.
+	deep := tree.boxes[len(tree.boxes)-1]
+	for _, b := range tree.boxes {
+		if b.id >= 0 && b.inner {
+			deep = b
+		}
+	}
+	m.s.openLevels(1)
+	m.s.clickedMap(true, deep.id, &ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Clicks: 1})
+	if h.sel != deep.id || find().root != users || !h.opened[x.nodes[deep.id].Up] {
+		t.Fatal("the list does not follow the map")
+	}
+	h.lists[spViewFolders].Order()
+	m.shot("10-folders-picked")
+
+	m.s.spaceOptions()
+	m.u.Layout()
+	m.shot("10-options")
+	closeAll()
+	h.opt = spOptions{Beside: spBesideBelow, Unit: "MB", Columns: []string{"size", "long", "files", "dirs"}}
+	spUnit.Store("MB")
+	delete(h.lists, spViewFolders)
+	m.s.render()
+	m.shot("10-folders-below")
+	if err := m.s.shell.Prefs.set(mvPrefSpace, h.opt); err != nil {
+		t.Fatal(err)
+	}
+	var again spOptions
+	again.load(mvLoadPrefs(filepath.Dir(m.s.shell.Prefs.path)))
+	if !reflect.DeepEqual(again, h.opt) || again.shows("when") || !again.shows("dirs") {
+		t.Fatalf("%+v", again)
+	}
+	for unit, want := range map[string]string{"": "2.0 GB", "GB": "2.00 GB", "MB": "2,048 MB", "KB": "2,097,152 KB"} {
+		spUnit.Store(unit)
+		if got := spSize(2 * growGiB); got != want {
+			t.Error(unit, got)
+		}
+	}
+	n := x.nodes[x.root]
+	dirs := 0
+	for i := range x.nodes {
+		if x.nodes[i].Flags&(spUsed|spDir) == spUsed|spDir && int32(i) != x.root {
+			dirs++
+		}
+	}
+	if int(n.Dirs) != dirs || x.sizes[x.root] <= 0 {
+		t.Fatal(n.Dirs, dirs)
 	}
 }

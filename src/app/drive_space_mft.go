@@ -264,6 +264,7 @@ type ntLink struct {
 type ntAdd struct {
 	id    int32
 	bytes int64
+	long  int64 // the file's length, when this record tells it
 }
 
 const spMaxRecords = 1<<31 - 1024
@@ -277,7 +278,7 @@ func ntScan(r io.ReaderAt, v ntVolume, root string, quit *atomic.Bool, found fun
 	if err != nil {
 		return nil, err
 	}
-	x := &spIndex{root: ntRoot, nodes: make([]spNode, v.Length/v.Record)}
+	x := &spIndex{root: ntRoot, nodes: make([]spNode, v.Length/v.Record), sizes: make([]int64, v.Length/v.Record)}
 	step := int(4 << 20 / v.Record)
 	outs := make([]ntOut, (len(x.nodes)+step-1)/step)
 	var (
@@ -311,7 +312,7 @@ func ntScan(r io.ReaderAt, v ntVolume, root string, quit *atomic.Bool, found fun
 				}
 				for i := o.from; i < o.to; i++ {
 					at := int64(i-o.from) * v.Record
-					ntRecord(p[at:at+v.Record], int32(i), x.nodes, o)
+					ntRecord(p[at:at+v.Record], int32(i), x, o)
 				}
 				found(o.bytes, o.files)
 			}
@@ -348,6 +349,7 @@ func ntScan(r io.ReaderAt, v ntVolume, root string, quit *atomic.Bool, found fun
 		for _, a := range o.adds {
 			if int(a.id) < len(x.nodes) && x.nodes[a.id].Flags&spUsed != 0 && a.id != ntBad {
 				x.nodes[a.id].Bytes += a.bytes
+				x.sizes[a.id] += a.long
 			}
 		}
 		links = append(links, o.links...)
@@ -404,6 +406,9 @@ func (x *spIndex) link(links []ntLink) {
 		if l.id < 0 || int(l.id) >= len(x.nodes) || x.nodes[l.id].Flags&spUsed == 0 {
 			continue
 		}
+		if n := &x.nodes[l.id]; n.long != 0 && n.Flags&spDir == 0 {
+			x.again += n.Bytes
+		}
 		if n := &x.nodes[l.id]; n.long == 0 || inStore(n.Up) && !inStore(l.up) {
 			x.rename(l.id, l.name)
 			n.Up = l.up
@@ -412,7 +417,8 @@ func (x *spIndex) link(links []ntLink) {
 }
 
 // ntRecord reads one record of the table into its entry.
-func ntRecord(rec []byte, number int32, nodes []spNode, o *ntOut) {
+func ntRecord(rec []byte, number int32, x *spIndex, o *ntOut) {
+	nodes := x.nodes
 	if !ntFix(rec) {
 		return
 	}
@@ -436,12 +442,15 @@ func ntRecord(rec []byte, number int32, nodes []spNode, o *ntOut) {
 	} else if base >= uint64(len(nodes)) {
 		return
 	}
-	room := int64(0)
+	room, long := int64(0), int64(0)
 	ntEach(rec, func(kind uint32, a []byte) {
 		if a[8] != 0 { // outside of the record
 			// Later parts of the same attribute repeat no size.
 			if len(a) < 64 || binary.LittleEndian.Uint64(a[16:]) != 0 {
 				return
+			}
+			if whole := binary.LittleEndian.Uint64(a[48:]); kind == 0x80 && a[9] == 0 && whole < 1<<60 {
+				long = int64(whole)
 			}
 			size := binary.LittleEndian.Uint64(a[40:])
 			if binary.LittleEndian.Uint16(a[12:])&0x80FF != 0 && len(a) >= 72 && binary.LittleEndian.Uint16(a[32:]) >= 72 {
@@ -454,6 +463,8 @@ func ntRecord(rec []byte, number int32, nodes []spNode, o *ntOut) {
 		}
 		c := ntInside(a)
 		switch {
+		case kind == 0x80 && a[9] == 0:
+			long = int64(len(c))
 		case kind == 0x10 && n != nil && len(c) >= 32:
 			n.When = ntTime(binary.LittleEndian.Uint64(c[8:]))
 		case kind == 0x30 && len(c) >= 66 && c[65] != 2 && len(c) >= 66+2*int(c[64]):
@@ -480,8 +491,9 @@ func ntRecord(rec []byte, number int32, nodes []spNode, o *ntOut) {
 	}
 	if n != nil {
 		n.Bytes = room
-	} else if room > 0 {
-		o.adds = append(o.adds, ntAdd{int32(base), room})
+		x.sizes[number] = long
+	} else if room > 0 || long > 0 {
+		o.adds = append(o.adds, ntAdd{int32(base), room, long})
 	}
 	o.bytes += room
 }

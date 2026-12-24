@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -16,7 +17,8 @@ type spScreen struct {
 	volumes []spVolume
 	loading bool
 	err     string
-	letter  string
+	letter  string   // or a folder's path
+	folders []string // chosen while the app is open, the newest first
 	view    int
 	scan    spScan
 	x       *spIndex
@@ -33,6 +35,9 @@ type spScreen struct {
 	kept    map[string]*spSeen // what is known of the drives, by letter
 	chosen  map[string]bool
 	watched bool
+	opt     spOptions
+	side    int32 // the folder in the map beside the list, -1 for the one shown
+	stopped bool  // the person ended the scan
 	bar     *mvBar
 	note    *ui.Label
 	total   *ui.Label
@@ -70,16 +75,100 @@ func (h *spScreen) of(letter string) *spSeen {
 	return k
 }
 
-// forget is for drives whose content the app changed.
+// forget is for drives whose content the app changed. A drive's letter takes
+// the folders on it along.
 func (s *mvScreen) forget(letters ...string) {
 	h := &s.space
 	for _, l := range letters {
-		delete(h.kept, l)
-		if l == h.letter && !h.scan.Running {
+		gone := func(place string) bool {
+			return place == l || len(l) == 1 && len(place) > 0 && strings.EqualFold(place[:1], l)
+		}
+		for place := range h.kept {
+			if gone(place) {
+				delete(h.kept, place)
+			}
+		}
+		if gone(h.letter) && !h.scan.Running {
 			s.showIndex(nil)
-			h.scan, h.clean = spScan{Letter: l}, spCleanStatus{}
+			h.scan, h.clean = spScan{Letter: h.letter}, spCleanStatus{}
 		}
 	}
+}
+
+// stopScan ends the scan of the shown drive or folder.
+func (s *mvScreen) stopScan() {
+	h := &s.space
+	s.eng.StopScan()
+	h.scan, h.stopped = spScan{Letter: h.letter}, true
+	s.render()
+}
+
+const spMostFolders = 4
+
+// pickFolder asks for a folder and shows what is in it. A folder on a drive
+// that was already looked through is shown from that (rule 453).
+func (s *mvScreen) pickFolder() {
+	h := &s.space
+	at := ""
+	if spIsFolder(h.letter) {
+		at = h.letter
+	} else if h.x != nil && h.x.real(h.at) {
+		at = h.x.path(h.at)
+	}
+	go func() {
+		path, err := s.eng.PickFolder("Choose the folder to look through", at)
+		s.Post(func() {
+			if err != nil {
+				s.tell(err.Error(), ui.ToneBad)
+			} else if path != "" && !h.clean.Cleaning {
+				s.showFolder(path)
+			}
+			s.render()
+		})
+	}()
+}
+
+func (s *mvScreen) showFolder(path string) {
+	h := &s.space
+	if h.view == spViewClean {
+		h.view = spViewMap
+	}
+	if path = strings.TrimRight(path, `\`); len(path) == 2 {
+		path += `\`
+	}
+	h.keep()
+	if len(path) > 2 && path[1] == ':' {
+		letter := strings.ToUpper(path[:1])
+		known := h.kept[letter]
+		for _, v := range h.volumes {
+			if v.Letter != letter || len(path) > 3 && (known == nil || known.scan.Index == nil) {
+				continue
+			}
+			id := int32(-1)
+			if len(path) > 3 {
+				if id = known.scan.Index.find(path); id < 0 {
+					continue // newer than that look
+				}
+			}
+			s.pickVolume(letter)
+			if id >= 0 {
+				s.enter(id)
+			}
+			return
+		}
+	}
+	list := []string{path}
+	for _, f := range h.folders {
+		if strings.EqualFold(f, path) {
+			list[0] = f
+		} else if len(list) < spMostFolders {
+			list = append(list, f)
+		} else {
+			delete(h.kept, f)
+		}
+	}
+	h.folders = list
+	s.pickVolume(list[0])
 }
 
 // openSpace is called when the tab opens and for Refresh, which looks at the
@@ -108,7 +197,13 @@ func (s *mvScreen) openSpace(again bool) {
 				h.err = err.Error()
 			}
 			pick := ""
+			if spIsFolder(h.letter) {
+				pick = h.letter
+			}
 			for _, v := range all {
+				if spIsFolder(pick) {
+					break
+				}
 				if v.Letter == h.letter || pick == "" || pick != h.letter && s.facts != nil && v.Letter == s.facts.Letter {
 					pick = v.Letter
 				}
@@ -127,7 +222,7 @@ func (s *mvScreen) openSpace(again bool) {
 func (s *mvScreen) pickVolume(letter string) {
 	h := &s.space
 	h.keep()
-	h.letter, h.chosen, s.say = letter, map[string]bool{}, ""
+	h.letter, h.chosen, h.stopped, s.say = letter, map[string]bool{}, false, ""
 	s.showIndex(nil)
 	h.scan, h.clean = spScan{Letter: letter}, spCleanStatus{}
 	s.eng.StopClean()
@@ -154,7 +249,7 @@ func (s *mvScreen) pickVolume(letter string) {
 
 func (s *mvScreen) measure() {
 	h := &s.space
-	if h.clean.Letter == h.letter {
+	if h.clean.Letter == h.letter || spIsFolder(h.letter) || s.shell.Limited {
 		return
 	}
 	h.clean = spCleanStatus{Running: true, Letter: h.letter}
@@ -279,9 +374,22 @@ func (s *mvScreen) spacePage() (page, foot []ui.Widget) {
 		}
 		cards = append(cards, &ui.Choice{Title: v.title(), Desc: vmFormatBytes(v.Free) + " free of " + vmFormatBytes(v.Bytes), Disabled: h.clean.Cleaning})
 	}
+	for i, f := range h.folders {
+		if f == h.letter {
+			at = len(h.volumes) + i
+		}
+		cards = append(cards, &ui.Choice{Title: spFolderName(f), Desc: f, Disabled: h.clean.Cleaning})
+	}
 	drives := ui.NewChoiceGrid(cards...)
 	drives.MinW, drives.Selected = 170, at
-	drives.OnPick = func(i int) { s.pickVolume(h.volumes[i].Letter); s.render() }
+	drives.OnPick = func(i int) {
+		if i < len(h.volumes) {
+			s.pickVolume(h.volumes[i].Letter)
+		} else {
+			s.pickVolume(h.folders[i-len(h.volumes)])
+		}
+		s.render()
+	}
 	views := ui.NewSegSwitch(spViewNames[:], func(i int) {
 		h.view, s.say = i, ""
 		if i == spViewClean {
@@ -290,7 +398,11 @@ func (s *mvScreen) spacePage() (page, foot []ui.Widget) {
 		s.render()
 	})
 	views.Active, views.Disabled = h.view, h.clean.Cleaning
-	page = []ui.Widget{drives, ui.HBox(12, views, ui.Spacer())}
+	folder := ui.SecondaryButton("Scan a folder…", "folder", s.pickFolder)
+	folder.Disabled = h.clean.Cleaning
+	options := ui.NewIconButton("customize", "Choose what this page shows", s.spaceOptions)
+	options.Size, options.Radius = 32, 6
+	page = []ui.Widget{drives, ui.HBox(8, views, ui.Spacer(), folder, options)}
 	if h.view == spViewClean {
 		more, foot := s.cleanPage()
 		return append(page, more...), foot
@@ -301,6 +413,12 @@ func (s *mvScreen) spacePage() (page, foot []ui.Widget) {
 
 func (s *mvScreen) cleanPage() (page, foot []ui.Widget) {
 	h := &s.space
+	if spIsFolder(h.letter) {
+		return []ui.Widget{ui.Notice("about", "Clean up works on a whole drive. Choose a drive above.", ui.ToneMuted)}, nil
+	}
+	if s.shell.Limited {
+		return s.adminPage(), nil
+	}
 	if h.clean.Error != "" {
 		return []ui.Widget{ui.Notice("safetyWarn", h.clean.Error, ui.ToneBad)}, nil
 	}
