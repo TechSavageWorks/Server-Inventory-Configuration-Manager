@@ -189,12 +189,9 @@ func (s *mvScreen) shiftPage() (page, foot []ui.Widget) {
 	}
 	page = append(page, mvText("Move a partition into the free space next to it, for example to make room behind another one.", 13, ui.WeightNormal, ui.ToneMuted))
 	for _, d := range s.facts.Disks {
-		if d.Style != "GPT" {
-			continue
-		}
 		card := mvCard(mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText), mvText(mvDriveLine(d), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(d, s.facts.Letter))
 		for _, p := range d.Parts {
-			if p.Kind != "data" {
+			if p.Kind != "data" && p.Kind != "other" || d.Style != "GPT" {
 				continue
 			}
 			disk, part := d, p
@@ -205,6 +202,9 @@ func (s *mvScreen) shiftPage() (page, foot []ui.Widget) {
 				row.Children = append(row.Children, ui.SecondaryButton("Move…", "", func() { h.st = mvStatus{}; s.pickShift(disk, part); s.render() }))
 			}
 			card.Children = append(card.Children, row)
+		}
+		if why := shNothing(d); why != "" {
+			card.Children = append(card.Children, mvText(why, 12.5, ui.WeightNormal, ui.ToneMuted))
 		}
 		page = append(page, card)
 	}

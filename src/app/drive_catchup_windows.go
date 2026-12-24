@@ -6,12 +6,15 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 const mvBasicType = "{EBD0A0A2-B9E5-4433-87C0-68B6B72699C7}"
@@ -50,7 +53,50 @@ func mvFindCopies(f *mvFacts) {
 			}
 			d.Copy = &c
 		}
+		if d.Copy == nil {
+			plan, err := mvHalfPlan(*f, d.Number)
+			d.Half = err == nil && mvHalfHolds(*source, plan)
+		}
 	}
+}
+
+// mvHalfHolds says whether the partitions of an unfinished copy hold nothing
+// but what the copy wrote: each is still unreadable, or is the old one's
+// file system with its serial number.
+func mvHalfHolds(source mvDisk, plan mvPlan) bool {
+	for _, p := range plan.Parts {
+		if p.From == 0 {
+			continue
+		}
+		for _, old := range source.Parts {
+			if old.Number != p.From {
+				continue
+			}
+			was, err := mvSerial(old.Volume)
+			if err != nil {
+				return false
+			}
+			if now, err := mvSerial(p.Volume); err == nil && now != was {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// mvSerial is the serial number of an NTFS volume, which its copy has too.
+func mvSerial(volume string) (uint64, error) {
+	raw := make([]byte, 128)
+	v, err := mvOpenVolume(volume, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer v.Close()
+	n, err := vmDeviceIoControl(windows.Handle(v.Fd()), 0x00090064, nil, raw) // FSCTL_GET_NTFS_VOLUME_DATA
+	if err != nil || n < 8 {
+		return 0, fmt.Errorf("not NTFS: %v", err)
+	}
+	return binary.LittleEndian.Uint64(raw), nil
 }
 
 // mvHasRun says whether a Windows has started since its record was written.
@@ -107,7 +153,17 @@ func (m *mvWindows) catchUp(ctx context.Context, number int, log mvLog) error {
 	}
 	plan := m.half
 	if d := now.disk(number); plan == nil || d == nil || d.identity() != plan.Target.identity() {
-		p, err := mvCopyPlan(now, number)
+		if number, err = mvFindCopy(now, number); err != nil {
+			return err
+		}
+		half := now.disk(number).Half
+		var p mvPlan
+		if half {
+			p, err = mvHalfPlan(now, number)
+			log("The copy on disk %d was not finished. What is there is compared and kept.", number)
+		} else {
+			p, err = mvCopyPlan(now, number)
+		}
 		if err != nil {
 			return err
 		}
@@ -121,15 +177,32 @@ func (m *mvWindows) catchUp(ctx context.Context, number int, log mvLog) error {
 	}
 
 	step(mvCatchBoot)
-	if err := mvReopen(*plan); err != nil {
-		return err
-	}
-	notes, err := mvMakeBootable(ctx, now, *plan, log)
-	m.job.set(func(s *mvStatus) { s.Notes = notes })
+	err = m.makeStart(ctx, now, *plan, log)
 	if err == nil {
 		m.half = nil
 	}
 	return err
+}
+
+// mvFindCopy is the drive to continue on: the one asked for, or the only one
+// with an unfinished copy when Windows gave it another number since.
+func mvFindCopy(f mvFacts, number int) (int, error) {
+	if d := f.disk(number); d != nil && (d.Copy != nil || d.Half) {
+		return number, nil
+	}
+	found := -1
+	for _, d := range f.Disks {
+		if d.Half && found >= 0 {
+			return number, errors.New("Two drives hold an unfinished copy. Choose one under Choose the new drive")
+		}
+		if d.Half {
+			found = d.Number
+		}
+	}
+	if found < 0 {
+		return number, errors.New("The new drive with the copy of Windows was not found. Check that it is connected, then try again")
+	}
+	return found, nil
 }
 
 // mvReopen makes the start and recovery partitions ordinary ones again while
@@ -206,6 +279,9 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), 
 	// kept, so another try does not have to begin from nothing.
 	m.half = plan
 	m.job.set(func(s *mvStatus) { s.Erased, s.Total, s.Changed = true, changed, changed })
+	if err := mvReopen(*plan); err != nil { // no longer a finished copy
+		return err
+	}
 	for _, v := range volumes {
 		if err := mvWriteEnd(copying, v.copied, v.dst, v.part); err != nil {
 			return why(err)

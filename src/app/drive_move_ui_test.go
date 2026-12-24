@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ type mvFakeEngine struct {
 	st     mvStatus
 	plan   *mvPlan
 	keep   *bool
+	off    bool
 	moved  *mvMoved
 	here   bool
 	old    string
@@ -37,6 +39,7 @@ type mvFakeEngine struct {
 	from    int
 	caught  []int
 	shown   string
+	saved   string
 }
 
 func (e *mvFakeEngine) Volumes() ([]spVolume, error) {
@@ -55,6 +58,12 @@ func (e *mvFakeEngine) ScanStatus() spScan {
 }
 func (e *mvFakeEngine) StopScan()              { e.with(func() { e.scan.Running = false }) }
 func (e *mvFakeEngine) Show(path string) error { e.shown = path; return nil }
+func (e *mvFakeEngine) SaveTable(name string, write func(io.Writer) error) (string, error) {
+	var b strings.Builder
+	err := write(&b)
+	e.saved = b.String()
+	return `C:\Users\Alex\Documents\` + name, err
+}
 func (e *mvFakeEngine) with(do func()) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -133,12 +142,12 @@ func (e *mvFakeEngine) set(st mvStatus) {
 	e.mu.Unlock()
 }
 func (e *mvFakeEngine) Cancel() {
-	e.set(mvStatus{Canceled: true, Error: "context canceled", Erased: true})
+	e.set(mvStatus{Canceled: true, Error: "context canceled", Erased: true, Step: mvStepCopy})
 }
-func (e *mvFakeEngine) Switch(disk int, keep bool) error {
+func (e *mvFakeEngine) Switch(disk int, keep, off bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.keep, e.from = &keep, disk
+	e.keep, e.off, e.from = &keep, off, disk
 	return e.refuse
 }
 func (e *mvFakeEngine) CatchUp(disk int) error {
@@ -348,8 +357,9 @@ func TestMoveWindow(t *testing.T) {
 	m.shot("3-copy")
 	m.press("Cancel the copy")
 	m.until("the stop", func() bool { return !m.s.st.Running })
-	m.shows("You stopped it", "Your Windows drive was not changed", "not usable yet")
-	m.press("Start again")
+	m.shows("You stopped it", "Your Windows drive was not changed", "what is already copied is compared and kept")
+	m.button("Continue")
+	m.press("Choose a drive again")
 	m.until("the drive list", func() bool { return !m.s.reading })
 	m.press("Review")
 	m.s.agreed = true
@@ -357,7 +367,14 @@ func TestMoveWindow(t *testing.T) {
 	e.set(mvStatus{Done: true, Erased: true, Step: mvStepBoot})
 	m.until("the end", func() bool { return m.s.page == mvPageStart })
 	m.shot("4-start")
-	m.shows("Catch up and turn off") // a drive on a USB cable is meant to be swapped in
+	// A drive on a USB cable has to go inside the computer first.
+	m.shows("Catch up and turn off")
+	m.press("Turn off without the changes")
+	m.until("the order", func() bool { e.mu.Lock(); defer e.mu.Unlock(); return e.keep != nil })
+	if !*e.keep || !e.off {
+		t.Fatalf("keep %t, off %t", *e.keep, e.off)
+	}
+	e.keep, m.s.leaving = nil, false
 	m.s.plan.Target.Bus = "NVMe"
 	m.s.st.Running = true
 	m.s.progress(mvStatus{Done: true, Erased: true, Step: mvStepBoot})
@@ -365,7 +382,7 @@ func TestMoveWindow(t *testing.T) {
 	e.refuse = errors.New("The firmware said no")
 	m.press("Restart without the changes")
 	m.until("the refusal", func() bool { return !m.s.leaving })
-	if e.keep == nil || !*e.keep {
+	if e.keep == nil || !*e.keep || e.off {
 		t.Fatal("not a restart from the new drive")
 	}
 	m.shows("The firmware said no")
@@ -380,6 +397,27 @@ func TestMoveWindowBlockedAndExtend(t *testing.T) {
 	m.s.tabs.Pick(1)
 	m.shows("Extend…")
 	m.shot("5-extend")
+	m.s.facts.Disks = append(m.s.facts.Disks, mvDisk{Number: 8, Name: "Example pair", Style: "Dynamic", Bytes: 4000 * growGiB, Volumes: []string{"H: Games (1.0 TB of 8.0 TB used)"}})
+	m.s.facts.Disks = m.s.facts.Disks[2:]
+	m.s.render()
+	m.shows("Only NTFS can be extended", "Part of a dynamic volume")
+	m.shot("5-extend-dynamic")
+}
+
+// A drive that offers nothing says why, whatever cable it hangs on.
+func TestMoveWindowSaysWhyNothingCanBeMoved(t *testing.T) {
+	f := mvTestFacts()
+	f.Disks = append(f.Disks, mvDisk{Number: 6, Name: "Example 4TB", Bus: "USB", Bytes: 4000 * growGiB, Sector: 512, Style: "GPT", Health: "Healthy",
+		Parts: []mvPart{{Number: 1, Kind: "start", Offset: growMiB, Bytes: 200 * growMiB, FS: "FAT32"}, {Number: 2, Kind: "other", Offset: 201 * growMiB, Bytes: 3900 * growGiB}}},
+		mvDisk{Number: 7, Name: "Example old drive", Bus: "USB", Bytes: 100 * growGiB, Sector: 512, Style: "MBR", Health: "Healthy", Parts: []mvPart{{Number: 1, Kind: "data", Offset: growMiB, Bytes: 90 * growGiB, FS: "NTFS"}}})
+	if why := mvTargetBlock(f, f.Disks[len(f.Disks)-2]); why != "" {
+		t.Fatalf("Windows cannot be moved to it: %s", why)
+	}
+	m := mvUI(t, &mvFakeEngine{facts: f})
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	m.s.tabs.Pick(2)
+	m.shows("It may come from a Mac, Linux or another system", "This one has an older MBR table")
+	m.shot("8-shift-why")
 }
 
 func TestMoveWindowFirstStart(t *testing.T) {
@@ -486,4 +524,40 @@ func TestMoveWindowMovesAPartition(t *testing.T) {
 	// A move that a power cut stopped is the first thing the window shows.
 	m = mvUI(t, &mvFakeEngine{facts: f, left: &shJob{Title: "D: Files", DiskName: "Example"}})
 	m.shows("Continue the move")
+}
+
+func TestMoveWindowContinuesAnUnfinishedCopy(t *testing.T) {
+	f := mvHalfFacts()
+	target := mvHalfDisk(&f)
+	target.Half = true
+	number := target.Number
+	e := &mvFakeEngine{facts: f}
+	m := mvUI(t, e)
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	m.shows("was not finished. What is there can be kept")
+	m.shot("9-unfinished")
+	m.press("Continue…")
+	m.shows("The copy on", "was not finished", "[Finish only]")
+	m.shot("9-continue")
+	m.press("Finish only")
+	if !m.s.st.Catching || !m.s.stay || m.s.target.Number != number {
+		t.Fatalf("not continued: %+v", m.s.st)
+	}
+	m.s.st.Running = true
+	m.s.progress(mvStatus{Catching: true, Step: mvCatchBoot, Erased: true, Error: "The new drive stopped answering"})
+	m.shows("The new drive stopped answering", "Press Continue to finish it", "[Continue]")
+	if strings.Contains(m.text(), "erased and not usable") {
+		t.Fatal("it tells to begin again")
+	}
+	m.shot("9-stopped")
+	// Even when it stops before it wrote anything, it is still unfinished.
+	m.s.progress(mvStatus{Catching: true, Step: mvCatchCheck, Error: "no"})
+	m.shows("[Continue]")
+	m.press("Continue")
+	m.s.stay = true
+	m.s.progress(mvStatus{Catching: true, Done: true, Erased: true, Step: mvCatchBoot, Changed: 5 * growMiB})
+	m.shows("is up to date", "Catch up and")
+	if m.s.leaving || e.keep != nil {
+		t.Fatal("Finish only started from the new drive")
+	}
 }

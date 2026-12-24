@@ -627,4 +627,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [445](rules/441-450.md#rule-445) | A roll back asks only what nobody knows, and takes effect at once |
 | [446](rules/441-450.md#rule-446) | A cutover whose last report never arrived ends on the moved server's own word |
 | [447](rules/441-450.md#rule-447) | A person can stop a cutover at any moment before the restart |
+| [448](rules/441-450.md#rule-448) | Drive Toolkit reads the drive's file table and shows one scan as map, rings, folders, files, types, age and changes |
 | [451](rules/451-460.md#rule-451) | A button in Tasks never moves because the state changed |
+| [452](rules/451-460.md#rule-452) | Drive Toolkit finishes a copy that stopped: the last step repeats itself, and Continue keeps what was copied |

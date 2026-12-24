@@ -4,9 +4,13 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/csv"
+	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -152,61 +156,231 @@ func TestMoveWindowDriveHealth(t *testing.T) {
 	}
 }
 
-func spExample() *spItem {
-	dir := func(name string, kids ...*spItem) *spItem {
-		d := &spItem{Name: name, Dir: true, Kids: kids}
-		for _, k := range kids {
-			k.Up = d
+// spExample is a drive with believable files. Every path is a file and its
+// size in MB; n more small ones share a folder's size.
+func spExample() *spIndex {
+	x := newSpIndex(`C:\`)
+	folders := map[string]int32{"": x.root}
+	var dir func(path string) int32
+	dir = func(path string) int32 {
+		if id, ok := folders[path]; ok {
+			return id
 		}
-		return d
+		up, name := "", path
+		if i := strings.LastIndex(path, `\`); i >= 0 {
+			up, name = path[:i], path[i+1:]
+		}
+		id := x.add(dir(up), name, spDir, 0, 0)
+		folders[path] = id
+		return id
 	}
-	file := func(name string, mb int64) *spItem { return &spItem{Name: name, Bytes: mb * growMiB, Files: 1} }
-	tiny := func(n, mb int64) *spItem { return &spItem{Rest: true, Files: n, Bytes: mb * growMiB} }
-	root := dir(`C:\`,
-		dir("Users", dir("Alex", dir("Videos", file("Holiday 2025.mp4", 48210), file("Garden.mp4", 9120)), dir("Downloads", file("setup.iso", 5800), file("photos.zip", 14100)), dir("AppData", dir("Local", tiny(210000, 38000)))),
-			dir("Public", tiny(20, 1))),
-		dir("Windows", dir("WinSxS", tiny(90000, 9800)), dir("System32", tiny(16000, 7400), file("large.dll", 160)), dir("Installer", tiny(300, 11200)), dir("Temp", tiny(900, 3100))),
-		dir("Program Files", dir("Example Studio", tiny(18000, 42000)), dir("Example Office", tiny(9000, 5200))),
-		dir("Program Files (x86)", dir("Games", file("world.pak", 61000), file("sound.pak", 22000), tiny(400, 900))),
-		dir("Example Data", file("archive.vhdx", 92000)),
-		dir("Locked"),
-		file("hiberfil.sys", 13000), file("pagefile.sys", 9700))
-	root.Kids[5].Shut = true
-	return root
+	now := time.Now()
+	day := func(ago int) uint32 { return uint32(now.Add(-time.Duration(ago) * 24 * time.Hour).Unix()) }
+	file := func(path string, mb int64, ago int) {
+		i := strings.LastIndex(path, `\`)
+		up := ""
+		if i > 0 {
+			up = path[:i]
+		}
+		x.add(dir(up), path[i+1:], 0, mb*growMiB, day(ago))
+	}
+	many := func(folder, name string, n int, mb int64, ago int) {
+		// Halving sizes look like a real folder.
+		left := mb * growMiB
+		for i := 0; i < n; i++ {
+			size := left / int64(5)
+			if i == n-1 {
+				size = left
+			}
+			left -= size
+			x.add(dir(folder), fmt.Sprintf(name, i+1), 0, size, day(ago+i*9))
+		}
+	}
+	file(`Users\Alex\Videos\Holiday 2025.mp4`, 48210, 140)
+	file(`Users\Alex\Videos\Garden.mp4`, 9120, 420)
+	file(`Users\Alex\Downloads\setup.iso`, 5800, 900)
+	file(`Users\Alex\Downloads\photos.zip`, 14100, 2100)
+	many(`Users\Alex\Pictures\2024`, "IMG_%04d.jpg", 60, 9800, 300)
+	many(`Users\Alex\Pictures\2025`, "IMG_%04d.jpg", 80, 7100, 20)
+	many(`Users\Alex\Music`, "Track %02d.flac", 40, 5200, 1000)
+	many(`Users\Alex\Documents`, "Report %d.docx", 30, 900, 60)
+	many(`Users\Alex\AppData\Local\Example Browser`, "data_%d", 50, 11000, 0)
+	many(`Users\Alex\AppData\Local\Example Chat`, "cache%d.bin", 50, 6000, 3)
+	many(`Windows\WinSxS\amd64_example`, "part%d.dll", 60, 9800, 200)
+	many(`Windows\System32`, "library%d.dll", 90, 7400, 100)
+	many(`Windows\Installer`, "%x.msi", 40, 11200, 500)
+	many(`Windows\Temp`, "tmp%d.tmp", 30, 3100, 40)
+	many(`Program Files\Example Studio`, "module%d.dll", 60, 22000, 250)
+	file(`Program Files\Example Studio\library.pak`, 20000, 250)
+	many(`Program Files\Example Office`, "office%d.dll", 40, 5200, 80)
+	file(`Program Files (x86)\Games\world.pak`, 61000, 800)
+	file(`Program Files (x86)\Games\sound.pak`, 22000, 800)
+	file(`Example Data\archive.vhdx`, 92000, 1500)
+	file(`hiberfil.sys`, 13000, 0)
+	file(`pagefile.sys`, 9700, 0)
+	x.nodes[dir("Locked")].Flags |= spShut
+	x.finish(454 * growGiB)
+	return x
 }
 
 func TestMoveSpaceAddsUp(t *testing.T) {
-	root := spExample()
-	spFinish(root, 454*growGiB)
-	if root.Bytes != 454*growGiB {
-		t.Fatalf("the drive's sizes do not add up: %d", root.Bytes)
+	x := spExample()
+	if x.nodes[x.root].Bytes != 454*growGiB {
+		t.Fatalf("the drive's sizes do not add up: %d", x.nodes[x.root].Bytes)
 	}
-	var check func(*spItem)
-	check = func(i *spItem) {
-		sum, files := int64(0), int64(0)
-		for n, k := range i.Kids {
-			if n > 0 && i.Kids[n-1].Bytes < k.Bytes {
-				t.Fatalf("%s: not the largest first", i.Name)
+	seen := 0
+	var check func(int32)
+	check = func(id int32) {
+		seen++
+		sum, files, in := int64(0), int32(0), int32(1)
+		kids := x.items(id)
+		for n, k := range kids {
+			if n > 0 && x.nodes[kids[n-1]].Bytes < x.nodes[k].Bytes {
+				t.Fatalf("%s: not the largest first", x.path(id))
 			}
-			if k.Up != i {
-				t.Fatalf("%s lost its folder", k.Name)
+			if x.nodes[k].Up != id {
+				t.Fatalf("%s lost its folder", x.path(k))
 			}
-			sum, files = sum+k.Bytes, files+k.Files
+			sum, files, in = sum+x.nodes[k].Bytes, files+x.nodes[k].Files, in+x.in[k]
 			check(k)
 		}
-		if len(i.Kids) > 0 && (sum != i.Bytes || files != i.Files) {
-			t.Fatalf("%s: %d of %d bytes, %d of %d files", i.Name, sum, i.Bytes, files, i.Files)
+		if len(kids) > 0 && (sum != x.nodes[id].Bytes || files != x.nodes[id].Files) || in != x.in[id] || len(x.under(id)) != int(in)-1 {
+			t.Fatalf("%s: %d of %d bytes, %d of %d files", x.path(id), sum, x.nodes[id].Bytes, files, x.nodes[id].Files)
+		}
+		for _, u := range x.under(id) {
+			if !strings.HasPrefix(x.path(u), x.path(id)) {
+				t.Fatalf("%s is counted in %s", x.path(u), x.path(id))
+			}
+		}
+		if x.find(x.path(id)) != id {
+			t.Fatalf("%s is not found", x.path(id))
 		}
 	}
-	check(root)
-	last := root.Kids[len(root.Kids)-1]
-	if !last.Shut || last.Name != "Locked" {
-		t.Fatalf("a folder Windows kept shut is not shown: %+v", last)
+	check(x.root)
+	if seen != len(x.nodes) {
+		t.Fatalf("%d of %d entries are shown", seen, len(x.nodes))
 	}
-	small := &spItem{Name: `D:\`, Dir: true, Kids: []*spItem{{Name: "a", Dir: true, Kids: []*spItem{{Rest: true, Bytes: 5, Files: 2}}}}}
-	small.sum()
-	if small.Bytes != 5 || small.Files != 2 || len(small.Kids) != 1 || !small.Kids[0].Rest {
-		t.Fatalf("a tiny folder is not counted with the small files: %+v", small)
+	if x.find(`c:\USERS\alex`) < 0 || x.find(`C:\Users\Nobody`) >= 0 || x.find(`D:\Users`) >= 0 {
+		t.Fatal("finds the wrong folders")
+	}
+	// A file whose folder is gone, and one in a file, land in the first folder.
+	x = newSpIndex(`D:\`)
+	a := x.add(77, "lost", 0, 5, 9)
+	x.add(a, "odd", 0, 7, 3)
+	x.finish(0)
+	if n := x.nodes[x.root]; n.Bytes != 12 || n.Files != 2 || n.When != 9 || len(x.items(x.root)) != 2 {
+		t.Fatalf("%+v", n)
+	}
+}
+
+func TestMoveSpaceSearchTypesAndAge(t *testing.T) {
+	x, now := spExample(), time.Now()
+	names := func(f spFilter, at string, most int) string {
+		var out []string
+		for _, id := range x.search(x.find(at), f, most, now).IDs {
+			out = append(out, x.name(id))
+		}
+		return strings.Join(out, ",")
+	}
+	for _, c := range []struct {
+		f    spFilter
+		at   string
+		most int
+		want string
+	}{
+		{spFilter{}, `C:\`, 3, "archive.vhdx,world.pak,Holiday 2025.mp4"},
+		{spFilter{Text: "*.MP4"}, `C:\`, 9, "Holiday 2025.mp4,Garden.mp4"},
+		{spFilter{Text: "2025 hol"}, `C:\`, 9, "Holiday 2025.mp4"},
+		{spFilter{Text: "games"}, `C:\`, 9, "Games"},
+		{spFilter{Kind: spVideo + 1}, `C:\Users\Alex`, 1, "Holiday 2025.mp4"},
+		{spFilter{Kind: spVideo + 1}, `C:\Windows`, 9, ""},
+		{spFilter{Age: 6}, `C:\Users\Alex\Downloads`, 9, "photos.zip"},
+		{spFilter{Text: "garden", Age: 1}, `C:\`, 9, ""},
+	} {
+		if got := names(c.f, c.at, c.most); got != c.want {
+			t.Errorf("%+v in %s: %s, not %s", c.f, c.at, got, c.want)
+		}
+	}
+	if f := x.search(x.root, spFilter{Text: "*.mp4"}, 1, now); f.Files != 2 || f.Bytes != 57330*growMiB {
+		t.Fatalf("counts only what it lists: %+v", f)
+	}
+	if !spNamed([]byte("Überweisung.PDF"), []string{"überw", ".pdf"}) || spNamed([]byte("Überweisung"), []string{"xber"}) {
+		t.Fatal("letters beyond a to z")
+	}
+	types := x.types(x.root)
+	kinds, ends, ages := spSum{}, spSum{}, spSum{}
+	for _, k := range types.Kinds {
+		kinds.Bytes, kinds.Files = kinds.Bytes+k.Bytes, kinds.Files+k.Files
+	}
+	for _, k := range types.Extensions {
+		ends.Bytes, ends.Files = ends.Bytes+k.Bytes, ends.Files+k.Files
+	}
+	for _, k := range x.ages(x.root, now) {
+		ages.Bytes, ages.Files = ages.Bytes+k.Bytes, ages.Files+k.Files
+	}
+	if kinds != ends || ages != ends || kinds.Files != int64(x.nodes[x.root].Files) {
+		t.Fatalf("kinds %+v, endings %+v, ages %+v", kinds, ends, ages)
+	}
+	if types.Extensions[0].Name != "pak" || types.Kinds[spVideo].Bytes != 57330*growMiB || types.Kinds[spImage].Files != 2 {
+		t.Fatalf("%+v %+v", types.Extensions[0], types.Kinds)
+	}
+	for name, kind := range map[string]uint8{"a.JPG": spPicture, "a.b.docx": spDocument, ".gitignore": spOther, "README": spOther, "x.averylongendingindeed": spOther, "k.ZIP": spArchive} {
+		if got := spKindOf([]byte(name)); got != kind {
+			t.Errorf("%s is %s", name, spKindNames[got])
+		}
+	}
+}
+
+func TestMoveSpaceSaysWhatGrew(t *testing.T) {
+	was, now := spExample(), spExample()
+	old := was.past(time.Now().Add(-48 * time.Hour))
+	if old.Used != 454*growGiB || old.Items[`C:\Users\Alex\Videos\Garden.mp4`] != 9120*growMiB {
+		t.Fatalf("%+v", old.Used)
+	}
+	if c := now.changes(now.root, old); len(c) != 0 {
+		t.Fatalf("nothing changed, but %+v", c)
+	}
+	now = newSpIndex(`C:\`)
+	users := now.add(now.root, "Users", spDir, 0, 0)
+	now.add(users, "new.mp4", 0, 9*growGiB, 5)
+	now.add(users, "small.txt", 0, growMiB, 5)
+	now.add(now.root, "pagefile.sys", 0, 9690*growMiB, 5)
+	now.finish(0)
+	var got []string
+	for _, c := range now.changes(now.root, spPast{Items: map[string]int64{`C:\Users`: 20 * growMiB, `C:\pagefile.sys`: 9700 * growMiB, `C:\Old`: 4 * growGiB, `C:\Old\big.iso`: 4 * growGiB}}) {
+		got = append(got, fmt.Sprintf("%s %s %t", c.Path, spMore(c.by()), c.ID < 0))
+	}
+	if want := []string{`C:\Users\new.mp4 +9.0 GB false`, `C:\Old\big.iso −4.0 GB true`}; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("%q", got)
+	}
+	var all []spPast
+	at := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 40; i++ {
+		all, _ = spRemember(all, spPast{When: at.Add(time.Duration(i) * 40 * time.Minute)})
+	}
+	if len(all) != spPastKeep || all[1].When.Sub(all[0].When) < spPastPause {
+		t.Fatalf("%d kept", len(all))
+	}
+}
+
+func TestMoveSpaceSavesATable(t *testing.T) {
+	x := spExample()
+	var b strings.Builder
+	if err := x.export(&b, x.find(`C:\Users`), nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(b.String(), "\ufeff"))).ReadAll()
+	if err != nil || rows[1][0] != `C:\Users` || rows[1][1] != "Folder" {
+		t.Fatalf("%v %q", err, rows[:2])
+	}
+	for _, r := range rows[1:] {
+		if n, err := strconv.ParseInt(r[2], 10, 64); err != nil || n < growMiB || !strings.HasPrefix(r[0], `C:\Users`) {
+			t.Fatalf("%q", r)
+		}
+	}
+	b.Reset()
+	if err := x.export(&b, x.root, []int32{x.find(`C:\hiberfil.sys`)}); err != nil || strings.Count(b.String(), "\n") != 2 {
+		t.Fatalf("%v %q", err, b.String())
 	}
 }
 
@@ -267,39 +441,180 @@ func TestMoveWindowSpace(t *testing.T) {
 	m.until("the scan", func() bool { return m.s.space.scan.Files > 0 })
 	m.shows("Looking through C:", "412,034 files so far")
 	m.shot("9-space-reading")
-	root := spExample()
-	spFinish(root, 454*growGiB)
+	x := spExample()
+	old := x.past(time.Now().Add(-9 * 24 * time.Hour))
+	old.Used -= 21 * growGiB
+	old.Items[`C:\Users\Alex\Videos\Holiday 2025.mp4`] = 0
+	old.Items[`C:\Windows\Temp`] -= 1900 * growMiB
+	old.Items[`C:\Windows\MEMORY.DMP`] = 7 * growGiB
+	old.Items[`C:\Program Files (x86)\Games\world.pak`] -= 12 * growGiB
 	e.with(func() {
-		e.scan = spScan{Letter: "C", Root: root, Bytes: root.Bytes, Files: root.Files, Used: root.Bytes}
+		e.scan = spScan{Letter: "C", Index: x, Bytes: 454 * growGiB, Files: 700, Used: 454 * growGiB, Took: 4 * time.Second, Past: []spPast{old}}
 	})
-	m.until("the map", func() bool { return m.s.space.at != nil })
-	m.shows("454 GB in", "hiberfil.sys", "Kept by Windows, not in any folder", "could not be opened")
-	m.shot("9-space")
+	m.until("the map", func() bool { return m.s.space.x != nil })
+	m.shows("454 GB in", "read in 4 s", "Click anything to see what it is")
+	m.shot("9-space-map")
 	var tree *spTree
-	mvWalk(m.s, func(w ui.Widget) {
-		if v, ok := w.(*spTree); ok {
-			tree = v
-		}
-	})
-	if box := tree.boxes[0]; !tree.items[0].Dir || !tree.Event(&m.u.Ctx, &ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: ui.Point{X: box.X + 9, Y: box.Y + 9}}) || m.s.space.at != tree.items[0] {
-		t.Fatal("a click on the map did not open the folder")
+	var parts *ui.SegSwitch
+	look := func() {
+		tree = nil
+		mvWalk(m.s, func(w ui.Widget) {
+			if v, ok := w.(*spTree); ok {
+				tree = v
+			}
+			if v, ok := w.(*ui.SegSwitch); ok && v != m.s.tabs {
+				parts = v
+			}
+		})
 	}
-	m.link("C: Windows")
-	m.link("Users")
-	m.link("Alex")
-	m.link("Videos")
-	m.shows("Holiday 2025.mp4")
-	m.link("Show in Explorer")
-	if e.shown != strings.Join([]string{`C:\`, "Users", "Alex", "Videos", "Holiday 2025.mp4"}, "/") && e.shown != `C:\Users\Alex\Videos\Holiday 2025.mp4` {
+	look()
+	h := &m.s.space
+	click := func(path string, clicks int) {
+		t.Helper()
+		look()
+		id := x.find(path)
+		for i := len(tree.boxes) - 1; i >= 0; i-- {
+			if b := tree.boxes[i]; b.id == id {
+				p := ui.Point{X: b.r.X + 1.5, Y: b.r.Y + 1.5}
+				tree.Event(&m.u.Ctx, &ui.Event{Kind: ui.MouseMove, Pos: p})
+				if !strings.HasPrefix(tree.Tooltip, x.name(id)) {
+					t.Fatalf("%s says %q", path, tree.Tooltip)
+				}
+				tree.Event(&m.u.Ctx, &ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p, Clicks: clicks})
+				tree.Event(&m.u.Ctx, &ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p, Clicks: clicks})
+				return
+			}
+		}
+		t.Fatalf("%s is not on the map", path)
+	}
+	click(`C:\pagefile.sys`, 1)
+	m.shows(`C:\pagefile.sys`, "extra memory")
+	click(`C:\Users\Alex\Videos\Garden.mp4`, 1)
+	m.shows("8.9 GB · Videos · changed")
+	m.shot("9-space-map-picked")
+	m.press("Show in Explorer")
+	if e.shown != `C:\Users\Alex\Videos\Garden.mp4` {
 		t.Fatalf("shows %q", e.shown)
 	}
-	var parts *ui.SegSwitch
+	click(`C:\Users\Alex\Videos\Garden.mp4`, 2)
+	if h.at != x.find(`C:\Users`) {
+		t.Fatal("a double-click did not go one step in")
+	}
+	click(`C:\Users\Alex`, 2)
+	m.link("Users")
+	m.link("C: Windows")
+
+	parts.Pick(spViewRings)
+	h.sel = -1
+	m.s.pick(x.find(`C:\Users\Alex\Videos`))
+	m.shot("9-space-rings")
+	var rings *spRings
 	mvWalk(m.s, func(w ui.Widget) {
-		if v, ok := w.(*ui.SegSwitch); ok && v != m.s.tabs {
-			parts = v
+		if v, ok := w.(*spRings); ok {
+			rings = v
 		}
 	})
-	parts.Pick(1)
+	turn := 0.0
+	for _, a := range rings.arcs {
+		if a.ring == 0 {
+			turn += a.to - a.from
+		}
+		mid, far := (a.from+a.to)/2*2*math.Pi, rings.hole+rings.deep*(float64(a.ring)+0.5)
+		if n := rings.at(ui.Point{X: rings.mid.X + far*math.Sin(mid), Y: rings.mid.Y - far*math.Cos(mid)}); n < 0 || rings.arcs[n].id != a.id {
+			t.Fatalf("%s is not where it is drawn", x.path(a.id))
+		}
+	}
+	if turn < 0.98 || turn > 1.0001 {
+		t.Fatalf("the inner ring is %f of a circle", turn)
+	}
+	m.s.enter(x.find(`C:\Users`))
+	look()
+	mvWalk(m.s, func(w ui.Widget) {
+		if v, ok := w.(*spRings); ok {
+			rings = v
+		}
+	})
+	rings.Event(&m.u.Ctx, &ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: rings.mid})
+	if h.at != x.root {
+		t.Fatal("the middle does not lead up")
+	}
+
+	parts.Pick(spViewFolders)
+	list := h.lists[spViewFolders]
+	for _, path := range []string{`C:\Users`, `C:\Users\Alex`} {
+		list.OnOpen(spKey(x.find(path)))
+	}
+	list.Select(spKey(x.find(`C:\Users\Alex\Videos`)))
+	rows := strings.Join(list.Order(), " ")
+	if !strings.Contains(rows, strings.Join([]string{spKey(x.find(`C:\Users`)), spKey(x.find(`C:\Users\Alex`)), spKey(x.find(`C:\Users\Alex\Videos`))}, " ")) {
+		t.Fatalf("the tree is not in order: %s", rows)
+	}
+	m.shot("9-space-folders")
+	for _, key := range []string{"name", "files", "when", "size"} {
+		for _, down := range []bool{false, true} {
+			list.SortKey, list.SortDesc = key, down
+			order := list.Order()
+			for i, k := range order {
+				if up := x.nodes[spID(k)].Up; up != x.root && (i == 0 || !strings.Contains(strings.Join(order[:i], " "), spKey(up))) {
+					t.Fatalf("sorted by %s, %s comes before its folder", key, x.path(spID(k)))
+				}
+			}
+			if key == "name" && !down && x.name(spID(order[0])) != "Example Data" {
+				t.Fatalf("%s is first by name", x.name(spID(order[0])))
+			}
+		}
+	}
+
+	parts.Pick(spViewFiles)
+	m.until("the files", func() bool { return h.res.view == spViewFiles })
+	m.shows("384 GB in 640 files", "changed")
+	m.s.pick(x.find(`C:\Example Data\archive.vhdx`))
+	m.shot("9-space-files")
+	h.field.OnChange("*.mp4")
+	m.until("the search", func() bool { return len(h.res.found.IDs) == 2 })
+	m.shows("56 GB in 2 files")
+	m.press("Export…")
+	m.until("the table", func() bool { return strings.Contains(m.text(), "Saved as") })
+	if !strings.Contains(e.saved, "Garden.mp4") || strings.Contains(e.saved, "archive") {
+		t.Fatalf("saved %q", e.saved)
+	}
+
+	parts.Pick(spViewTypes)
+	m.until("the types", func() bool { return h.res.view == spViewTypes })
+	m.shot("9-space-types")
+	h.lists[spViewTypes].OnOpen("0")
+	m.until("the files of a type", func() bool { return h.res.view == spViewFiles })
+	if h.field.Value != "*.pak" || h.find.Text != "*.pak" || len(h.res.found.IDs) != 3 {
+		t.Fatalf("%q %+v", h.field.Value, h.find)
+	}
+
+	parts.Pick(spViewAge)
+	m.until("the ages", func() bool { return h.res.view == spViewAge })
+	m.shows("have not changed for two years or more")
+	m.shot("9-space-age")
+	mvWalk(m.s, func(w ui.Widget) {
+		if v, ok := w.(*spBars); ok {
+			v.open(5)
+		}
+	})
+	m.until("the old files", func() bool { return h.res.view == spViewFiles })
+	if h.find.Age != 6 || h.find.Text != "" || x.name(h.res.found.IDs[0]) != "photos.zip" {
+		t.Fatalf("%+v", h.find)
+	}
+
+	parts.Pick(spViewChanges)
+	m.until("the changes", func() bool { return h.res.view == spViewChanges })
+	m.shows("C: uses 21 GB more now.")
+	if c := h.res.changes; len(c) != 4 || c[2].ID >= 0 || c[2].Path != `C:\Windows\MEMORY.DMP` {
+		t.Fatalf("%+v", c)
+	}
+	m.shot("9-space-grew")
+	h.lists[spViewChanges].OnOpen("1")
+	if h.view != spViewFolders || h.at != x.find(`C:\Program Files (x86)\Games`) {
+		t.Fatal("a change does not lead to its folder")
+	}
+	m.s.enter(x.root)
+	parts.Pick(spViewClean)
 	m.shows("Finding out how much")
 	e.with(func() {
 		for i, mb := range []int64{6200, 21400, 1900, 3300, 0, 0, 2100, 0, 0, 12, 0, 640, 90} {

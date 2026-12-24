@@ -55,7 +55,7 @@ jobs:
             go test -count=1 -tags drivetoolkit ./src/app -run TestMoveWin
             if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           }
-          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark','pictures\8-health','pictures\9-space','pictures1\9-space','pictures\9-clean'){
+          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark','pictures\8-health','pictures\9-space-map','pictures1\9-space-rings','pictures\9-space-folders','pictures\9-space-files','pictures\9-space-types','pictures\9-space-grew','pictures\9-clean'){
             'PICTURE '+(Split-Path $file -Leaf)+' '+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\$file.png"))
           }
       - name: Read the space of this machine and clean up temporary files
