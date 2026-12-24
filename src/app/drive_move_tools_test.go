@@ -9,7 +9,7 @@ func TestMoveDynamicDisksShowWhatTheyHold(t *testing.T) {
 	d := mvDisk{Style: "Dynamic", Bytes: 4000 * growGiB, Volumes: []string{"H: Games (1.0 TB of 8.0 TB used)"}}
 	for _, volumes := range [][]string{d.Volumes, nil} {
 		d.Volumes = volumes
-		blocks := mvLayoutOf(d, "C").(*mvLayout).blocks
+		blocks := mvLayoutOf(d, "C").blocks
 		if len(blocks) != 1 || blocks[0].kind == "free" || mvHolds(d) == "Empty" {
 			t.Fatalf("%+v %s", blocks, mvHolds(d))
 		}

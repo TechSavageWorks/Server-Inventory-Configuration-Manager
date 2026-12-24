@@ -104,6 +104,23 @@ type mvEngine interface {
 	ShiftStatus() mvStatus
 	Shifting() (*shJob, error)
 
+	// Part makes one reviewed change to a partition; Limits says how small
+	// one can get, which takes a while.
+	Part(ptChange) error
+	PartStatus() ptStatus
+	Limits(ptChange) (ptLimits, error)
+
+	// The organizing tools: look, then carry a plan out or undo one.
+	FilesLook(flAsk) error
+	FilesRun(flPlan) error
+	FilesUndo(journal string) error
+	FilesStatus() flStatus
+	FilesStop()
+	FilesLast() (journal string, head flLine, steps int)
+	FilesGuard() flGuard
+	FilesThere(root, dest string) flThere
+	PickFolder(title, at string) (string, error)
+
 	// Scan finds what uses a volume's space; it only reads.
 	Volumes() ([]spVolume, error)
 	Scan(letter string) error

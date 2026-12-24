@@ -206,7 +206,7 @@ func (s *mvScreen) mayClose(refusal string) bool {
 
 // mvInstallBlock says why an update cannot be installed now.
 func mvInstallBlock(eng mvEngine, refusal string) error {
-	if refusal != "" || eng.Status().Running || eng.ShiftStatus().Running || eng.CleanStatus().Cleaning {
+	if refusal != "" || eng.Status().Running || eng.ShiftStatus().Running || eng.PartStatus().Running || eng.CleanStatus().Cleaning || eng.FilesStatus().changing() {
 		return errors.New(screens.UpdBusy)
 	}
 	return nil

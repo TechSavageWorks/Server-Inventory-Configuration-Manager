@@ -395,24 +395,6 @@ func shNoExtend(d mvDisk, p mvPart) string {
 	return ""
 }
 
-// shNothing says why a drive lists no partition that could be moved, or "".
-func shNothing(d mvDisk) string {
-	switch {
-	case d.Style == "Dynamic":
-		return "Part of a dynamic volume, which Windows keeps outside its normal partitions"
-	case d.Style == "MBR":
-		return "Only drives with a GPT partition table. This one has an older MBR table"
-	case d.Style != "GPT" || len(d.Parts) == 0:
-		return "There are no partitions on this drive"
-	}
-	for _, p := range d.Parts {
-		if p.Kind == "data" || p.Kind == "other" {
-			return ""
-		}
-	}
-	return "There is no partition with files on this drive"
-}
-
 // shPlace checks a wanted move and gives the partition's new offset.
 func shPlace(f mvFacts, disk int, guid string, by int64) (mvDisk, mvPart, int64, error) {
 	d := f.disk(disk)

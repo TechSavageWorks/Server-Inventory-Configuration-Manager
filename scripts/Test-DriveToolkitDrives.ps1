@@ -34,4 +34,24 @@ $env:DRIVE_TOOLKIT_DYNAMIC, $env:DRIVE_TOOLKIT_LETTER = "$a,$b", 'S'
 Invoke-Test 'TestMoveDynamicDisksAreNeverOffered'
 if ([IO.File]::ReadAllText('S:\keep.txt') -ne 'keep this') { throw 'The dynamic volume was changed' }
 Write-Output 'Dynamic drives: shown with their volume, refused and unchanged.'
+
+# Two drives in a storage pool, and the drive Windows makes of them.
+$pooled = (Get-TestDisk 8GB), (Get-TestDisk 9GB)
+$members = @(Get-PhysicalDisk | Where-Object { [int]$_.DeviceId -in $pooled -and $_.CanPool })
+if ($members.Count -ne 2) { throw 'The drives cannot be pooled' }
+$null = New-StoragePool -FriendlyName 'TestPool' -StorageSubSystemFriendlyName (Get-StorageSubSystem | Select-Object -First 1).FriendlyName -PhysicalDisks $members
+$null = New-VirtualDisk -StoragePoolFriendlyName 'TestPool' -FriendlyName 'TestSpace' -ResiliencySettingName Simple -Size 2GB -ProvisioningType Fixed
+$number = [int](Get-VirtualDisk -FriendlyName 'TestSpace' | Get-Disk).Number
+Initialize-Disk -Number $number -PartitionStyle GPT
+$null = Format-Volume -Partition (New-Partition -DiskNumber $number -Size 1500MB -DriveLetter T) -FileSystem NTFS -NewFileSystemLabel 'Space' -Confirm:$false
+[IO.File]::WriteAllText('T:\keep.txt', 'keep this')
+$env:DRIVE_TOOLKIT_POOL, $env:DRIVE_TOOLKIT_POOLED = [string]$number, ($pooled -join ',')
+Invoke-Test 'TestMoveStorageSpacesAreNeverOffered'
+if ([IO.File]::ReadAllText('T:\keep.txt') -ne 'keep this' -or (Get-StoragePool -FriendlyName 'TestPool').HealthStatus -ne 'Healthy') { throw 'The storage pool was changed' }
+Write-Output 'Storage Spaces: refused and unchanged.'
+
+# The drive Windows runs from and the one with its page file (E:). The rules
+# are asked about them; nothing is ever requested for them.
+Invoke-Test 'TestMoveWindowsAndPageFileAreProtected'
+Write-Output 'Windows and its page file: protected.'
 Write-Output 'All drives checked'

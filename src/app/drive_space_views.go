@@ -101,7 +101,7 @@ func (s *mvScreen) ask() (ready bool) {
 			s.Post(func() {
 				if h.x == x && h.asked == key {
 					h.res = r
-					if s.tab == 4 && h.view == view {
+					if s.tab == mvTabSpace && h.view == view {
 						s.render()
 					}
 				}
@@ -161,6 +161,11 @@ func (s *mvScreen) rowMenu(id int32, p ui.Point) {
 		items = append(items, ui.MenuItem{Text: "Go to its folder", Icon: "folder", Action: func() { s.enter(up); s.pick(id) }})
 	}
 	if x.real(id) {
+		if x.has(id, spDir) && s.eng.FilesGuard().fixed(x.path(id)) == "" {
+			root := x.path(id)
+			items = append(items, ui.MenuItem{Text: "Move to another place…", Icon: "forward", Action: func() { s.organize(flMove, root) }},
+				ui.MenuItem{Text: "Find duplicates in it", Icon: "copy", Action: func() { s.organize(flTwins, root) }})
+		}
 		items = append(items, ui.MenuItem{Divider: true},
 			ui.MenuItem{Text: "Show in Explorer", Icon: "external", Action: func() { s.explore(id) }},
 			ui.MenuItem{Text: "Copy path", Icon: "copy", Action: func() { ui.CopyNotice(s.Ctx(), x.path(id), "Path") }})

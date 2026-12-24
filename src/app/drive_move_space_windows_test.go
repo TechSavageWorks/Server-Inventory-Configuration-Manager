@@ -238,7 +238,7 @@ func spKept(t *testing.T, letter string) int64 {
 func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
 	m := spLab(t)
 	for number := 0; number < 4; number++ {
-		t.Logf("health of disk %d: %+v", number, hpReadDrive(number))
+		t.Logf("health of disk %d: %+v", number, hpReadDrive(number, "", ""))
 	}
 	letter := mvSystemDrive()[:1]
 	scan := func() spScan {

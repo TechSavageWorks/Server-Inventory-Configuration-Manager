@@ -2,7 +2,7 @@
 
 package main
 
-// The window's Move a partition page (rule 440).
+// Moving a partition, on the window's Partitions page (rule 440).
 
 import (
 	"fmt"
@@ -174,41 +174,25 @@ func (s *mvScreen) shiftPage() (page, foot []ui.Widget) {
 	if h.left != nil || h.leftErr != nil {
 		return s.shiftLeft()
 	}
-	if h.done != "" {
-		page = append(page, ui.Notice("check", h.done, ui.ToneGood))
-	} else if h.st.Canceled {
-		page = append(page, ui.Notice("about", "You stopped before anything was moved. The partition is as it was.", ui.ToneMuted))
-	} else if h.st.Error != "" {
-		page = append(page, ui.Notice("safetyWarn", h.st.Error, ui.ToneBad))
-	}
-	if s.facts == nil || s.readErr != "" {
-		return append(page, s.waiting()), nil
-	}
 	if d, p, room, ok := s.picked(); ok {
-		return s.shiftReview(page, d, p, room)
+		return s.shiftReview(nil, d, p, room)
 	}
-	page = append(page, mvText("Move a partition into the free space next to it, for example to make room behind another one.", 13, ui.WeightNormal, ui.ToneMuted))
-	for _, d := range s.facts.Disks {
-		card := mvCard(mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText), mvText(mvDriveLine(d), 12.5, ui.WeightNormal, ui.ToneMuted), mvLayoutOf(d, s.facts.Letter))
-		for _, p := range d.Parts {
-			if p.Kind != "data" && p.Kind != "other" || d.Style != "GPT" {
-				continue
-			}
-			disk, part := d, p
-			row := ui.HBox(10, mvText(mvPartTitle(p), 13, ui.WeightSemibold, ui.ToneText), mvText(vmFormatBytes(p.Bytes), 12.5, ui.WeightNormal, ui.ToneMuted), ui.Spacer())
-			if why := shBlock(*s.facts, d, p); why != "" {
-				row.Children = append(row.Children, mvText(why, 12.5, ui.WeightNormal, ui.ToneMuted))
-			} else {
-				row.Children = append(row.Children, ui.SecondaryButton("Move…", "", func() { h.st = mvStatus{}; s.pickShift(disk, part); s.render() }))
-			}
-			card.Children = append(card.Children, row)
-		}
-		if why := shNothing(d); why != "" {
-			card.Children = append(card.Children, mvText(why, 12.5, ui.WeightNormal, ui.ToneMuted))
-		}
-		page = append(page, card)
+	h.guid = "" // it is gone, or can no longer be moved
+	return s.partsPage()
+}
+
+// shiftNews says how the last move ended.
+func (s *mvScreen) shiftNews() []ui.Widget {
+	h := &s.shift
+	switch {
+	case h.done != "":
+		return []ui.Widget{ui.Notice("check", h.done, ui.ToneGood)}
+	case h.st.Canceled:
+		return []ui.Widget{ui.Notice("about", "You stopped before anything was moved. The partition is as it was.", ui.ToneMuted)}
+	case h.st.Error != "":
+		return []ui.Widget{ui.Notice("safetyWarn", h.st.Error, ui.ToneBad)}
 	}
-	return page, nil
+	return nil
 }
 
 func (s *mvScreen) shiftReview(page []ui.Widget, d mvDisk, p mvPart, room shRoom) (_, foot []ui.Widget) {

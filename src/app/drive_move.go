@@ -48,6 +48,11 @@ type mvPart struct {
 	Cluster int64  `json:"cluster,omitempty"`
 	GUID    string `json:"guid,omitempty"`
 	Volume  string `json:"volume,omitempty"`
+	About   string `json:"about,omitempty"` // whose it is, when Windows cannot read it
+	// What the partition tools must leave alone.
+	Needed    bool `json:"needed,omitempty"` // the computer starts with it
+	PageFile  bool `json:"pageFile,omitempty"`
+	BitLocker bool `json:"bitLocker,omitempty"`
 }
 
 type mvDisk struct {

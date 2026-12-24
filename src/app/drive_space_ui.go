@@ -153,7 +153,7 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 	}
 	rest = !h.scan.Running && !h.clean.Running
 	h.watched = !rest
-	if s.tab != 4 {
+	if s.tab != mvTabSpace {
 		return rest
 	}
 	if h.view != spViewClean && h.scan.Running && was.Running && h.bar != nil {

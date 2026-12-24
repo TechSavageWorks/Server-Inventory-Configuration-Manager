@@ -23,6 +23,10 @@ type mvFakeEngine struct {
 	plan   *mvPlan
 	keep   *bool
 	off    bool
+	change *ptChange
+	part   ptStatus
+	limits ptLimits
+	limErr error
 	moved  *mvMoved
 	here   bool
 	old    string
@@ -40,6 +44,44 @@ type mvFakeEngine struct {
 	caught  []int
 	shown   string
 	saved   string
+
+	files    flStatus
+	ask      flAsk
+	ran      *flPlan
+	undone   string
+	last     flLine
+	lastPath string
+	picks    []string
+}
+
+func (e *mvFakeEngine) FilesLook(ask flAsk) error {
+	e.ask, e.files = ask, flStatus{Running: true, Looking: true, Do: ask.Do}
+	return nil
+}
+func (e *mvFakeEngine) FilesRun(p flPlan) error {
+	e.ran, e.files = &p, flStatus{Running: true, Do: p.Do, Of: len(p.Steps), OfBytes: 2 * p.Bytes}
+	return nil
+}
+func (e *mvFakeEngine) FilesUndo(journal string) error {
+	e.undone, e.files = journal, flStatus{Running: true, Undoing: true}
+	return nil
+}
+func (e *mvFakeEngine) FilesStatus() flStatus { return e.files }
+func (e *mvFakeEngine) FilesStop()            { e.files.Running, e.files.Canceled = false, true }
+func (e *mvFakeEngine) FilesLast() (string, flLine, int) {
+	return e.lastPath, e.last, len(e.lastPath)
+}
+func (e *mvFakeEngine) FilesGuard() flGuard { return flTestGuard() }
+func (e *mvFakeEngine) FilesThere(root, dest string) flThere {
+	return flThere{Together: root[0] == dest[0]}
+}
+func (e *mvFakeEngine) PickFolder(string, string) (string, error) {
+	if len(e.picks) == 0 {
+		return "", nil
+	}
+	p := e.picks[0]
+	e.picks = e.picks[1:]
+	return p, nil
 }
 
 func (e *mvFakeEngine) Volumes() ([]spVolume, error) {
@@ -113,6 +155,21 @@ func (e *mvFakeEngine) setShift(st mvStatus, left *shJob) {
 	e.shift, e.left = st, left
 	e.mu.Unlock()
 }
+func (e *mvFakeEngine) Part(c ptChange) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.change, e.part = &c, ptStatus{Running: true, Do: c.Do}
+	return nil
+}
+
+func (e *mvFakeEngine) PartStatus() ptStatus {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.part
+}
+
+func (e *mvFakeEngine) Limits(ptChange) (ptLimits, error) { return e.limits, e.limErr }
+
 func (e *mvFakeEngine) ShiftStatus() mvStatus {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -394,30 +451,8 @@ func TestMoveWindowBlockedAndExtend(t *testing.T) {
 	m := mvUI(t, &mvFakeEngine{facts: f})
 	m.until("the drive list", func() bool { return m.s.facts != nil })
 	m.shows("older BIOS mode")
-	m.s.tabs.Pick(1)
-	m.shows("Extend…")
-	m.shot("5-extend")
-	m.s.facts.Disks = append(m.s.facts.Disks, mvDisk{Number: 8, Name: "Example pair", Style: "Dynamic", Bytes: 4000 * growGiB, Volumes: []string{"H: Games (1.0 TB of 8.0 TB used)"}})
-	m.s.facts.Disks = m.s.facts.Disks[2:]
-	m.s.render()
-	m.shows("Only NTFS can be extended", "Part of a dynamic volume")
-	m.shot("5-extend-dynamic")
-}
-
-// A drive that offers nothing says why, whatever cable it hangs on.
-func TestMoveWindowSaysWhyNothingCanBeMoved(t *testing.T) {
-	f := mvTestFacts()
-	f.Disks = append(f.Disks, mvDisk{Number: 6, Name: "Example 4TB", Bus: "USB", Bytes: 4000 * growGiB, Sector: 512, Style: "GPT", Health: "Healthy",
-		Parts: []mvPart{{Number: 1, Kind: "start", Offset: growMiB, Bytes: 200 * growMiB, FS: "FAT32"}, {Number: 2, Kind: "other", Offset: 201 * growMiB, Bytes: 3900 * growGiB}}},
-		mvDisk{Number: 7, Name: "Example old drive", Bus: "USB", Bytes: 100 * growGiB, Sector: 512, Style: "MBR", Health: "Healthy", Parts: []mvPart{{Number: 1, Kind: "data", Offset: growMiB, Bytes: 90 * growGiB, FS: "NTFS"}}})
-	if why := mvTargetBlock(f, f.Disks[len(f.Disks)-2]); why != "" {
-		t.Fatalf("Windows cannot be moved to it: %s", why)
-	}
-	m := mvUI(t, &mvFakeEngine{facts: f})
-	m.until("the drive list", func() bool { return m.s.facts != nil })
-	m.s.tabs.Pick(2)
-	m.shows("It may come from a Mac, Linux or another system", "This one has an older MBR table")
-	m.shot("8-shift-why")
+	m.s.tabs.Pick(mvTabParts)
+	m.shows("Click a partition or free room")
 }
 
 func TestMoveWindowFirstStart(t *testing.T) {
@@ -479,8 +514,9 @@ func TestMoveWindowMovesAPartition(t *testing.T) {
 	e := &mvFakeEngine{facts: f}
 	m := mvUI(t, e)
 	m.until("the drive list", func() bool { return m.s.facts != nil })
-	m.s.tabs.Pick(2)
-	m.shows("Windows runs from it", "D: Files")
+	m.s.tabs.Pick(mvTabParts)
+	m.pick(0, d.Parts[4].Offset)
+	m.shows("D: Files", "10 GB used")
 	m.shot("7-partitions")
 	m.press("Move…")
 	m.shows("Where should D: go?", "8.3 moves it as far")

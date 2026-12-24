@@ -89,7 +89,11 @@ func (s *mvScreen) healthPage() []ui.Widget {
 		if row := hpFigures(h); len(row.Children) > 0 {
 			card.Children = append(card.Children, row)
 		} else if h.Level == hpUnknown {
-			card.Children = append(card.Children, mvText("This drive gives no report. That is normal for virtual drives and for many USB adapters.", 12.5, ui.WeightNormal, ui.ToneMuted))
+			why := "This drive gives no report. That is normal for virtual drives."
+			if h.Adapter != "" {
+				why = "The USB adapter (" + h.Adapter + ") passes no health report on, as many do. Inside the computer the drive can be asked directly."
+			}
+			card.Children = append(card.Children, mvText(why, 12.5, ui.WeightNormal, ui.ToneMuted))
 		}
 		page = append(page, card)
 	}
