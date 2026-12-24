@@ -8,11 +8,14 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func mvLabApp(t *testing.T) *mvWindows {
@@ -242,6 +245,10 @@ func TestMoveWholeWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	drop := os.Getenv("DRIVE_TOOLKIT_DROP") != ""
+	if drop { // the new drive goes away at the last step and stays away
+		mvBootHook = func() { mvLabOffline(t, target, true) }
+	}
 	if err := m.Start(plan); err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +259,14 @@ func TestMoveWholeWindows(t *testing.T) {
 	if log, err := os.ReadFile(st.Log); err == nil {
 		t.Log(string(log))
 	}
+	if drop {
+		mvLabOffline(t, target, false)
+		if st.Done || st.Step != mvStepBoot || st.Checked != st.Total || !strings.Contains(st.Error, "press Continue") {
+			t.Fatalf("%+v", st)
+		}
+		t.Logf("%+v", st)
+		return
+	}
 	if !st.Done || st.Copied != st.Total || st.Checked != st.Total {
 		t.Fatalf("%+v", st)
 	}
@@ -259,6 +274,84 @@ func TestMoveWholeWindows(t *testing.T) {
 	if os.Getenv("DRIVE_TOOLKIT_KEEP") != "" {
 		mvLabSwitch(t, m, target)
 	}
+}
+
+// mvLabOffline takes a disk of a test VM away as when its cable is pulled:
+// its volumes are gone at once, whatever has them open.
+func mvLabOffline(t *testing.T, number int, off bool) {
+	t.Helper()
+	h, err := vmOpenDiskHandle(number, true)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer windows.CloseHandle(h)
+	set := make([]byte, 40)
+	binary.LittleEndian.PutUint32(set, 40)
+	if off {
+		binary.LittleEndian.PutUint64(set[8:], diskAttributeOffline)
+	}
+	binary.LittleEndian.PutUint64(set[16:], diskAttributeOffline)
+	if _, err := vmDeviceIoControl(h, ioctlDiskSetDiskAttributes, set, nil); err != nil {
+		t.Errorf("offline %t: %v", off, err)
+		return
+	}
+	_, _ = vmDeviceIoControl(h, 0x00070140, nil, nil) // IOCTL_DISK_UPDATE_PROPERTIES
+	t.Logf("disk %d offline: %t", number, off)
+}
+
+// TestMoveContinueWindows finishes the copy on DRIVE_TOOLKIT_VM_TARGET that
+// stopped at its last step, with a program that knows nothing of it. At that
+// step the drive goes away for some seconds again, and this time comes back.
+func TestMoveContinueWindows(t *testing.T) {
+	target := mvLabNumber(t, "DRIVE_TOOLKIT_VM_TARGET")
+	m := mvLabApp(t)
+	if !strings.Contains(mvLabModel(t), "Virtual Machine") {
+		t.Fatal("this is not a virtual machine")
+	}
+	if program := os.Getenv("DRIVE_TOOLKIT_EXE"); program != "" {
+		mvProgram = func() (string, error) { return program, nil }
+	}
+	f, err := m.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Disks {
+		if d.Half != (d.Number == target) || d.Copy != nil {
+			t.Fatalf("disk %d: unfinished %t, copy %+v\n%+v", d.Number, d.Half, d.Copy, d.Parts)
+		}
+	}
+	dropped := 0
+	mvBootHook = func() {
+		if dropped++; dropped == 1 {
+			mvLabOffline(t, target, true)
+			time.AfterFunc(12*time.Second, func() { mvLabOffline(t, target, false) })
+		}
+	}
+	// The number it had before is another drive's or nobody's now.
+	if err := m.CatchUp(99); err != nil {
+		t.Fatal(err)
+	}
+	for m.Status().Running {
+		time.Sleep(time.Second)
+	}
+	st := m.Status()
+	if log, err := os.ReadFile(st.Log); err == nil {
+		t.Log(string(log))
+	}
+	if !st.Done || len(st.Notes) > 0 || st.Changed == 0 || dropped != 2 {
+		t.Fatalf("dropped %d times: %+v", dropped, st)
+	}
+	if st.Changed > 6*growGiB {
+		t.Fatalf("%s was copied again", vmFormatBytes(st.Changed))
+	}
+	if f, err = m.Read(); err != nil {
+		t.Fatal(err)
+	}
+	if d := f.disk(target); d == nil || d.Half || d.Copy == nil || d.Copy.Used {
+		t.Fatalf("not a finished copy: %+v", d)
+	}
+	t.Logf("%s changed", vmFormatBytes(st.Changed))
 }
 
 // TestMoveCatchUpWindows brings the finished copy on DRIVE_TOOLKIT_VM_TARGET up
@@ -320,7 +413,7 @@ func TestMoveCatchUpWindows(t *testing.T) {
 // restarting it, so the old disk can be read before the new Windows has run.
 func mvLabSwitch(t *testing.T, m *mvWindows, target int) {
 	t.Helper()
-	if err := m.Switch(target, true); err != nil {
+	if err := m.Switch(target, true, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"/a"}, {"/s", "/t", "5"}} {

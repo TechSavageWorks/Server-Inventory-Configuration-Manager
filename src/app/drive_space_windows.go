@@ -7,13 +7,19 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -44,11 +50,14 @@ func (m *mvWindows) Volumes() ([]spVolume, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An empty card reader must not make Windows ask for a card.
+	defer windows.SetErrorMode(windows.SetErrorMode(windows.SEM_FAILCRITICALERRORS))
 	var out []spVolume
 	for i := 0; i < 26; i++ {
 		letter := string(rune('A' + i))
 		root, _ := windows.UTF16PtrFromString(letter + `:\`)
-		if mask&(1<<i) == 0 || windows.GetDriveType(root) != windows.DRIVE_FIXED {
+		kind := windows.GetDriveType(root)
+		if mask&(1<<i) == 0 || kind != windows.DRIVE_FIXED && kind != windows.DRIVE_REMOVABLE {
 			continue
 		}
 		var free, size uint64
@@ -106,23 +115,38 @@ func (m *mvWindows) Scan(letter string) error {
 	j.files.Store(0)
 	j.mu.Unlock()
 	go func() {
+		began := time.Now()
+		found := func(bytes, files int64) {
+			if !quit.Load() {
+				j.bytes.Add(bytes)
+				j.files.Add(files)
+			}
+		}
 		v, err := m.volume(letter)
-		var root *spItem
+		var x *spIndex
+		table := false
 		if err == nil {
 			j.mu.Lock()
 			if !quit.Load() {
 				j.st.Used = v.used()
 			}
 			j.mu.Unlock()
-			root, err = spRead(letter+`:\`, quit, func(bytes, files int64) {
-				if !quit.Load() {
-					j.bytes.Add(bytes)
-					j.files.Add(files)
+			if x, err = spTable(letter, quit, found); err == nil {
+				table = true
+			} else if !quit.Load() {
+				// Not NTFS, or Windows keeps the table shut: ask folder by folder.
+				if !errors.Is(err, windows.ERROR_INVALID_FUNCTION) && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+					m.app.logUpdate("%s: is read folder by folder: %v", letter, err)
 				}
-			})
+				j.bytes.Store(0)
+				j.files.Store(0)
+				x, err = spWalk(letter+`:\`, quit, found)
+			}
 		}
-		if err == nil {
-			spFinish(root, v.used())
+		var past []spPast
+		if err == nil && !quit.Load() {
+			x.finish(v.used())
+			past = m.keepPast(letter, x.past(time.Now()))
 		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
@@ -134,24 +158,92 @@ func (m *mvWindows) Scan(letter string) error {
 			j.st.Error = err.Error()
 			return
 		}
-		j.st.Root, j.st.Bytes, j.st.Files = root, root.Bytes, root.Files
+		j.st.Index, j.st.Table, j.st.Past, j.st.Took = x, table, past, time.Since(began)
+		j.st.Bytes, j.st.Files = x.nodes[x.root].Bytes, int64(x.nodes[x.root].Files)
 	}()
 	return nil
 }
 
+// spTable reads an NTFS volume's own table of all files. The volume is
+// opened for reading only.
+func spTable(letter string, quit *atomic.Bool, found func(bytes, files int64)) (*spIndex, error) {
+	p, err := windows.UTF16PtrFromString(`\\.\` + letter + `:`)
+	if err != nil {
+		return nil, err
+	}
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
+	// Windows writes changes of the last seconds down first. Without that the
+	// scan works too, only those files can be missing or have an old size.
+	if h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, share, nil, windows.OPEN_EXISTING, 0, 0); err == nil {
+		_ = windows.FlushFileBuffers(h)
+		windows.CloseHandle(h)
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	volume := os.NewFile(uintptr(h), letter+":")
+	defer volume.Close()
+	var raw [96]byte // NTFS_VOLUME_DATA_BUFFER
+	var got uint32
+	if err := windows.DeviceIoControl(h, replFsctlGetNtfsVolumeData, nil, 0, &raw[0], uint32(len(raw)), &got, nil); err != nil {
+		return nil, err
+	}
+	v := ntVolume{
+		Cluster: int64(binary.LittleEndian.Uint32(raw[44:])),
+		Record:  int64(binary.LittleEndian.Uint32(raw[48:])),
+		Length:  int64(binary.LittleEndian.Uint64(raw[56:])),
+	}
+	v.Table = int64(binary.LittleEndian.Uint64(raw[64:])) * v.Cluster
+	return ntScan(volume, v, letter+`:\`, quit, found)
+}
+
+// keepPast adds a scan to a drive's earlier ones and returns those.
+func (m *mvWindows) keepPast(letter string, now spPast) []spPast {
+	root, _ := windows.UTF16PtrFromString(letter + `:\`)
+	var serial uint32
+	if err := windows.GetVolumeInformation(root, nil, 0, &serial, nil, nil, nil, 0); err != nil {
+		return nil
+	}
+	folder := filepath.Join(m.app.update.appDataRoot, "Space")
+	path := filepath.Join(folder, fmt.Sprintf("%08x.json", serial))
+	var all []spPast
+	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &all) != nil {
+		all = nil
+	}
+	next, changed := spRemember(all, now)
+	if !changed {
+		return all
+	}
+	data, err := json.Marshal(next)
+	if err == nil {
+		err = os.MkdirAll(folder, 0700)
+	}
+	if err == nil {
+		err = os.WriteFile(path+".new", data, 0600)
+	}
+	if err == nil {
+		err = os.Rename(path+".new", path)
+	}
+	if err != nil {
+		m.app.logUpdate("This look at %s: was not kept to compare with later: %v", letter, err)
+	}
+	return all
+}
+
 type spFolder struct {
-	item *spItem
+	id   int32
 	path string
 }
 
-// spRead lists a folder and everything below it with several workers.
-func spRead(root string, quit *atomic.Bool, found func(bytes, files int64)) (*spItem, error) {
+// spWalk lists a folder and everything below it with several workers.
+func spWalk(root string, quit *atomic.Bool, found func(bytes, files int64)) (*spIndex, error) {
 	vsEnableBackupRestorePrivileges()
-	top := &spItem{Name: root, Dir: true}
+	x := newSpIndex(root)
 	var (
 		mu     sync.Mutex
 		wake   = sync.NewCond(&mu)
-		queue  = []spFolder{{top, `\\?\` + strings.TrimSuffix(root, `\`) + `\`}}
+		queue  = []spFolder{{x.root, `\\?\` + strings.TrimSuffix(root, `\`) + `\`}}
 		later  []spFolder // Windows' store of its own files
 		active int
 		seen   = map[int64]struct{}{} // file IDs, so a file with several names counts once
@@ -203,17 +295,14 @@ func spRead(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 				var bytes, files int64
 				mu.Lock()
 				if err != nil {
-					folder.item.Shut = true
-					if folder.item == top {
+					x.nodes[folder.id].Flags |= spShut
+					if folder.id == x.root {
 						first = err
 					}
 				}
-				var small *spItem
 				for _, e := range entries {
 					if e.dir {
-						kid := &spItem{Name: e.name, Dir: true, Up: folder.item}
-						folder.item.Kids = append(folder.item.Kids, kid)
-						next := spFolder{kid, folder.path + e.name + `\`}
+						next := spFolder{x.add(folder.id, e.name, spDir, 0, 0), folder.path + e.name + `\`}
 						if strings.ToLower(next.path) == store {
 							later = append(later, next)
 						} else {
@@ -229,16 +318,7 @@ func spRead(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 					}
 					bytes += e.bytes
 					files++
-					if e.bytes >= spSmall {
-						folder.item.Kids = append(folder.item.Kids, &spItem{Name: e.name, Bytes: e.bytes, Files: 1, Up: folder.item})
-						continue
-					}
-					if small == nil {
-						small = &spItem{Rest: true, Up: folder.item}
-						folder.item.Kids = append(folder.item.Kids, small)
-					}
-					small.Bytes += e.bytes
-					small.Files++
+					x.add(folder.id, e.name, 0, e.bytes, e.when)
 				}
 				active--
 				wake.Broadcast()
@@ -249,9 +329,9 @@ func spRead(root string, quit *atomic.Bool, found func(bytes, files int64)) (*sp
 	}
 	workers.Wait()
 	if quit.Load() {
-		return nil, errors.New("stopped")
+		return nil, errSpaceStopped
 	}
-	return top, first
+	return x, first
 }
 
 type spEntry struct {
@@ -259,6 +339,7 @@ type spEntry struct {
 	dir   bool
 	bytes int64
 	id    int64
+	when  uint32
 	// The folder says that a file with content takes no room. Windows packs
 	// its own and some programs' files that way and keeps the data elsewhere
 	// in the file, so the file itself has to be asked.
@@ -306,7 +387,8 @@ func spList(path string, buffer []uint64) ([]spEntry, error) {
 			attributes, tag := binary.LittleEndian.Uint32(b[56:]), binary.LittleEndian.Uint32(b[64:])
 			chars := unsafe.Slice((*uint16)(unsafe.Pointer(&b[104])), binary.LittleEndian.Uint32(b[60:])/2)
 			e := spEntry{name: windows.UTF16ToString(chars), dir: attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
-				bytes: int64(binary.LittleEndian.Uint64(b[48:])), id: int64(binary.LittleEndian.Uint64(b[96:]))}
+				bytes: int64(binary.LittleEndian.Uint64(b[48:])), id: int64(binary.LittleEndian.Uint64(b[96:])),
+				when: ntTime(binary.LittleEndian.Uint64(b[24:]))}
 			// Content this small is kept in the file table itself.
 			e.packed = !e.dir && e.bytes == 0 && binary.LittleEndian.Uint64(b[40:]) > 1024 &&
 				attributes&(spRecallOnOpen|spRecallOnRead|windows.FILE_ATTRIBUTE_OFFLINE) == 0
@@ -339,4 +421,22 @@ func (m *mvWindows) Show(path string) error {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// SaveTable asks where to and writes a table there. It returns "" when
+// nothing was chosen.
+func (m *mvWindows) SaveTable(name string, write func(io.Writer) error) (string, error) {
+	path, ok, err := chooseSaveFile("Save the list", "Table for Excel (*.csv)\x00*.csv\x00\x00", "", name, "csv")
+	if err != nil || !ok {
+		return "", err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	err = write(f)
+	if closing := f.Close(); err == nil {
+		err = closing
+	}
+	return path, err
 }

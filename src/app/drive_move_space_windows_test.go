@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -55,18 +54,21 @@ func TestMoveSpaceReadsFoldersForReal(t *testing.T) {
 	if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", filepath.Join(dir, "elsewhere"), `C:\Windows`).CombinedOutput(); err != nil {
 		t.Fatal(string(out))
 	}
-	root, err := spRead(dir, &atomic.Bool{}, func(int64, int64) {})
+	x, err := spWalk(dir, &atomic.Bool{}, func(int64, int64) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	root.sum()
-	if root.Bytes != 5*growMiB+3*8192 || root.Files != 5 {
-		t.Fatalf("%d bytes in %d files", root.Bytes, root.Files)
+	x.finish(0)
+	if n := x.nodes[x.root]; n.Bytes != 5*growMiB+3*8192 || n.Files != 5 {
+		t.Fatalf("%d bytes in %d files", n.Bytes, n.Files)
 	}
-	if got := root.Kids[0].path(); got != filepath.Join(dir, "a") || len(root.Kids) != 1 {
-		t.Fatalf("%s, %d entries", got, len(root.Kids))
+	if kids := x.items(x.root); len(kids) != 1 || x.path(kids[0]) != filepath.Join(dir, "a") {
+		t.Fatalf("%d entries", len(kids))
 	}
-	if _, err := spRead(filepath.Join(dir, "missing"), &atomic.Bool{}, func(int64, int64) {}); err == nil {
+	if n := x.nodes[x.find(filepath.Join(dir, `a\b\other.bin`))]; time.Since(time.Unix(int64(n.When), 0)) > time.Hour {
+		t.Fatalf("changed %d", n.When)
+	}
+	if _, err := spWalk(filepath.Join(dir, "missing"), &atomic.Bool{}, func(int64, int64) {}); err == nil {
 		t.Fatal("a missing folder reads as empty")
 	}
 }
@@ -90,19 +92,116 @@ func TestMoveSpaceCountsPackedFilesForReal(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("%+v %v", entries, err)
 	}
-	root, err := spRead(dir, &atomic.Bool{}, func(int64, int64) {})
+	x, err := spWalk(dir, &atomic.Bool{}, func(int64, int64) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	root.sum()
-	t.Logf("%sthe folder says %+v, the file %d, counted %d", out, entries[0], spPacked(path), root.Bytes)
-	if root.Bytes < 4*growMiB || root.Bytes > 5*growMiB {
-		t.Fatalf("%d bytes counted for 4 MB of content that cannot be packed", root.Bytes)
+	x.finish(0)
+	got := x.nodes[x.root].Bytes
+	t.Logf("%sthe folder says %+v, the file %d, counted %d", out, entries[0], spPacked(path), got)
+	if got < 4*growMiB || got > 5*growMiB {
+		t.Fatalf("%d bytes counted for 4 MB of content that cannot be packed", got)
+	}
+}
+
+func spLongName(t *testing.T, path string) string {
+	t.Helper()
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := make([]uint16, windows.MAX_LONG_PATH)
+	if _, err := windows.GetLongPathName(p, &long[0], uint32(len(long))); err != nil {
+		t.Fatal(err)
+	}
+	return windows.UTF16ToString(long)
+}
+
+// The file table must say the same about files with several names, packed
+// ones, holes, further streams and links to other places.
+func TestMoveSpaceReadsTheFileTableForReal(t *testing.T) {
+	spLab(t)
+	dir := spLongName(t, t.TempDir()) // the table knows no short names
+	run := func(program string, arguments ...string) {
+		t.Helper()
+		if out, err := mvRun(context.Background(), program, arguments...); err != nil {
+			t.Fatalf("%s: %v %s", program, err, out)
+		}
+	}
+	noise := make([]byte, 6*growMiB)
+	rand.New(rand.NewSource(6)).Read(noise)
+	files := map[string]int64{}
+	write := func(name string, content []byte) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, content, 0600); err != nil {
+			t.Fatal(err)
+		}
+		files[path] = 0
+		return path
+	}
+	plain := write(`plain ünit 日本.bin`, noise)
+	wof := write(`packed.bin`, append(noise[:2*growMiB:2*growMiB], make([]byte, 6*growMiB)...))
+	run("compact.exe", "/c", "/exe:lzx", wof)
+	squeezed := write(`compressed.bin`, append(noise[:growMiB:growMiB], make([]byte, 6*growMiB)...))
+	run("compact.exe", "/c", squeezed)
+	sparse := write(`holes.bin`, noise[:growMiB])
+	run("fsutil.exe", "sparse", "setflag", sparse)
+	run("fsutil.exe", "file", "seteof", sparse, strconv.FormatInt(512*growMiB, 10))
+	tiny := write(`sub\tiny.txt`, []byte("kept in the table"))
+	named := filepath.Join(dir, `sub\second name.bin`)
+	if err := os.Link(plain, named); err != nil {
+		t.Fatal(err)
+	}
+	streams := write(`streams.txt`, []byte("x"))
+	if err := os.WriteFile(streams+":more", noise[:3*growMiB], 0600); err != nil {
+		t.Fatal(err)
+	}
+	gone := write(`gone.bin`, noise)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", filepath.Join(dir, "elsewhere"), `C:\Windows`).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	letter := dir[:1]
+	x, err := spTable(letter, &atomic.Bool{}, func(int64, int64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.finish(0)
+	// NTFS sorts a file's names itself, so either may come first.
+	shown, other := plain, named
+	if x.find(plain) < 0 {
+		shown, other = named, plain
+	}
+	for path, want := range map[string]int64{shown: 6 * growMiB, wof: spPacked(wof), squeezed: spPacked(squeezed), sparse: spPacked(sparse), tiny: 0, streams: 3 * growMiB} {
+		id := x.find(path)
+		if id < 0 {
+			t.Fatalf("%s is missing", path)
+		}
+		got := x.nodes[id].Bytes
+		t.Logf("%s: %d, Windows says %d", path, got, want)
+		if off := got - want; off < -8192 || off > 8192 {
+			t.Errorf("%s takes %d, not %d", path, got, want)
+		}
+	}
+	if x.find(gone) >= 0 || x.find(other) >= 0 {
+		t.Error("a deleted file or a second name is counted")
+	}
+	if id := x.find(filepath.Join(dir, "elsewhere")); id < 0 || x.nodes[id].Files != 0 {
+		t.Error("the link counts what it leads to")
+	}
+	if id := x.find(dir); x.nodes[id].Files != 6 {
+		t.Errorf("%d files", x.nodes[id].Files)
 	}
 }
 
 // spKept is what Windows keeps on a drive outside every folder: the unused
-// part of its reserve for updates, and the table of all files.
+// part of its reserve for updates.
 func spKept(t *testing.T, letter string) int64 {
 	t.Helper()
 	kept := int64(0)
@@ -133,7 +232,7 @@ func spKept(t *testing.T, letter string) int64 {
 	}
 	table := int64(binary.LittleEndian.Uint64(raw[56:]))
 	t.Logf("reserve %s, file table %s", spSize(kept), spSize(table))
-	return kept + table
+	return kept
 }
 
 func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
@@ -142,58 +241,88 @@ func TestMoveSpaceOfTheWindowsDriveForReal(t *testing.T) {
 		t.Logf("health of disk %d: %+v", number, hpReadDrive(number))
 	}
 	letter := mvSystemDrive()[:1]
+	scan := func() spScan {
+		t.Helper()
+		if err := m.Scan(letter); err != nil {
+			t.Fatal(err)
+		}
+		st := m.ScanStatus()
+		for ; st.Running; st = m.ScanStatus() {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if st.Error != "" || st.Index == nil {
+			t.Fatalf("%+v", st)
+		}
+		t.Logf("from the file table: %t, %s in %d files, %s", st.Table, spSize(st.Bytes), st.Files, st.Took.Round(time.Millisecond))
+		return st
+	}
+	st := scan()
+	x := st.Index
+	if !st.Table {
+		t.Fatal("the file table was not read")
+	}
+	if again := scan(); len(st.Past) != 0 || len(again.Past) != 1 || again.Past[0].Used == 0 {
+		t.Fatalf("%d and %d earlier scans", len(st.Past), len(again.Past))
+	}
+	missing := int64(0)
+	for _, k := range x.items(x.root) {
+		t.Logf("%10s  %s (shut %t)", spSize(x.nodes[k].Bytes), x.path(k), x.has(k, spShut))
+		if x.name(k) == spKeptName {
+			missing = x.nodes[k].Bytes
+		}
+	}
+	for _, f := range []func(){func() { x.search(x.root, spFilter{Text: "e"}, spMostFiles, time.Now()) }, func() { x.types(x.root) }, func() { x.ages(x.root, time.Now()) }} {
+		began := time.Now()
+		f()
+		t.Logf("a view takes %s", time.Since(began).Round(time.Millisecond))
+	}
+
+	// The largest folder again, folder by folder as before 0.7.0. The whole
+	// drive took 6 min 24 s that way and 3.5 s from the table.
+	part := x.find(letter + `:\Program Files`)
+	if part < 0 {
+		t.Fatal("no Program Files")
+	}
 	began := time.Now()
-	if err := m.Scan(letter); err != nil {
+	w, err := spWalk(letter+`:\Program Files`, &atomic.Bool{}, func(int64, int64) {})
+	if err != nil {
 		t.Fatal(err)
 	}
-	st := m.ScanStatus()
-	for ; st.Running; st = m.ScanStatus() {
-		time.Sleep(200 * time.Millisecond)
+	w.finish(0)
+	t.Logf("folder by folder: %s in %d files, %s", spSize(w.nodes[w.root].Bytes), w.nodes[w.root].Files, time.Since(began).Round(time.Millisecond))
+	if a, b := int64(x.nodes[part].Files), int64(w.nodes[w.root].Files); a < b-b/50 || a > b+b/50 {
+		t.Errorf("%d files, folder by folder %d", a, b)
 	}
-	if st.Error != "" || st.Root == nil {
-		t.Fatalf("%+v", st)
-	}
-	t.Logf("%s in %d files, %s", spSize(st.Bytes), st.Files, time.Since(began).Round(time.Millisecond))
-	missing := int64(0)
-	for _, k := range st.Root.Kids {
-		t.Logf("%10s  %s (shut %t)", spSize(k.Bytes), k.path(), k.Shut)
-		if k.Rest && k.Files == 0 {
-			missing = k.Bytes
+	// Every large file must be there with the size Windows tells for it.
+	checked, wrong := 0, 0
+	for _, i := range w.search(w.root, spFilter{}, 3000, time.Now()).IDs {
+		path := w.path(i)
+		takes := spPacked(path)
+		if takes == 0 {
+			continue // Windows keeps it shut, or it is gone
 		}
-		if k.Name == "Windows" {
-			for _, w := range k.Kids[:6] {
-				t.Logf("            %10s  %s", spSize(w.Bytes), w.path())
-			}
+		checked++
+		at := x.find(path)
+		if at >= 0 && spAbs(x.nodes[at].Bytes-takes) <= takes/50+64<<10 {
+			continue
+		}
+		got := int64(-1)
+		if at >= 0 {
+			got = x.nodes[at].Bytes
+		}
+		if wrong++; wrong <= 20 {
+			t.Logf("%d, Windows says %d: %s", got, takes, path)
 		}
 	}
+	t.Logf("%d of the %d largest files differ", wrong, checked)
+	if checked < 1000 || wrong > checked/50 {
+		t.Errorf("%d of %d large files differ", wrong, checked)
+	}
+
 	// The sizes must be believable: neither twice what is used nor half.
-	// Windows counts its reserve and its file table as used, and no folder
-	// lists them.
+	// Windows counts its reserve as used, and no folder lists it.
 	kept := spKept(t, letter)
 	listed := st.Bytes - missing
-	type file struct {
-		path         string
-		bytes, takes int64
-	}
-	var wrong []file
-	var walk func(*spItem)
-	walk = func(i *spItem) {
-		for _, k := range i.Kids {
-			walk(k)
-		}
-		if !i.Dir && !i.Rest {
-			if takes := spPacked(i.path()); takes != i.Bytes {
-				wrong = append(wrong, file{i.path(), i.Bytes, takes})
-			}
-		}
-	}
-	walk(st.Root)
-	sort.Slice(wrong, func(a, b int) bool { return wrong[a].bytes-wrong[a].takes > wrong[b].bytes-wrong[b].takes })
-	for i, w := range wrong {
-		if i < 10 || i > len(wrong)-10 {
-			t.Logf("listed as %d, takes %d: %s", w.bytes, w.takes, w.path)
-		}
-	}
 	if off := listed + kept - st.Used; off > st.Used/20 || off < -st.Used/20 {
 		t.Fatalf("found %s, %s not listed (Windows keeps %s), but %s is used", spSize(st.Bytes), spSize(missing), spSize(kept), spSize(st.Used))
 	}

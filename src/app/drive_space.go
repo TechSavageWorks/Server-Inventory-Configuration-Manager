@@ -6,16 +6,13 @@ package main
 // things Windows can clean up. Sizes are the room files take on the drive.
 
 import (
+	"errors"
 	"fmt"
 	"math"
-	"path/filepath"
-	"sort"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
-
-// spSmall is the size below which files and folders are only counted.
-const spSmall = growMiB
 
 type spVolume struct {
 	Letter string
@@ -27,71 +24,20 @@ type spVolume struct {
 func (v spVolume) title() string { return mvPartTitle(mvPart{Letter: v.Letter, Label: v.Label}) }
 func (v spVolume) used() int64   { return v.Bytes - v.Free }
 
-// spItem is a folder or a file. The small ones of a folder share one item
-// without a path.
-type spItem struct {
-	Name  string
-	Bytes int64
-	Files int64 // in it, 1 for a file
-	Dir   bool
-	Rest  bool // several things together, or what Windows does not list
-	Shut  bool // Windows did not let the scan look inside
-	Up    *spItem
-	Kids  []*spItem
-}
-
-func (i *spItem) path() string {
-	if i.Up == nil {
-		return i.Name
-	}
-	return filepath.Join(i.Up.path(), i.Name)
-}
-
-// spSum adds up a folder once everything in it was read. files and room are
-// its own small files. The largest come first.
-func (i *spItem) sum() {
-	var rest spItem
-	kids := i.Kids[:0]
-	for _, k := range i.Kids {
-		if k.Dir {
-			k.sum()
-		}
-		i.Bytes += k.Bytes
-		i.Files += k.Files
-		if k.Rest || k.Bytes < spSmall && !k.Shut {
-			rest.Bytes += k.Bytes
-			rest.Files += k.Files
-			continue
-		}
-		kids = append(kids, k)
-	}
-	if rest.Files > 0 {
-		kids = append(kids, &spItem{Name: "Small files", Bytes: rest.Bytes, Files: rest.Files, Rest: true, Up: i})
-	}
-	i.Kids = append([]*spItem(nil), kids...)
-	sort.SliceStable(i.Kids, func(a, b int) bool { return i.Kids[a].Bytes > i.Kids[b].Bytes })
-}
-
-// spFinish closes the tree of a whole volume: what the volume uses beyond
-// the files Windows listed is shown too, so the sizes add up.
-func spFinish(root *spItem, used int64) {
-	root.sum()
-	if left := used - root.Bytes; left >= 64*growMiB {
-		root.Bytes = used
-		root.Kids = append(root.Kids, &spItem{Name: "Kept by Windows, not in any folder", Bytes: left, Rest: true, Up: root})
-		sort.SliceStable(root.Kids, func(a, b int) bool { return root.Kids[a].Bytes > root.Kids[b].Bytes })
-	}
-}
-
 type spScan struct {
 	Running bool
 	Letter  string
 	Bytes   int64 // found so far
 	Files   int64
 	Used    int64 // what the volume says is used
-	Root    *spItem
+	Index   *spIndex
+	Table   bool          // read from the drive's own table of files
+	Took    time.Duration // until everything was added up
+	Past    []spPast      // earlier scans, the oldest first
 	Error   string
 }
+
+var errSpaceStopped = errors.New("stopped")
 
 func spSize(n int64) string {
 	switch {
