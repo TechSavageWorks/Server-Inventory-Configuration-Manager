@@ -472,7 +472,7 @@ func (s *mvScreen) startPart() {
 					h.at = 0
 				}
 				// The Space page lists the drives anew.
-				s.space.volumes = nil
+				s.space.volumes, s.space.kept = nil, nil
 				s.showIndex(nil)
 				s.read()
 			})

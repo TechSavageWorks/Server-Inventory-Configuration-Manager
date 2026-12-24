@@ -37,6 +37,7 @@ type mvFakeEngine struct {
 	left    *shJob
 	resumed bool
 
+	scans   int
 	scan    spScan
 	clean   spCleanStatus
 	cleaned []string
@@ -90,6 +91,7 @@ func (e *mvFakeEngine) Volumes() ([]spVolume, error) {
 func (e *mvFakeEngine) Scan(letter string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.scans++
 	e.scan = spScan{Running: true, Letter: letter, Used: 454 * growGiB, Bytes: 120 * growGiB, Files: 412034}
 	return nil
 }

@@ -97,7 +97,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Partitions", "Drive health", "Space", "Organize"}, func(i int) {
 		s.tab, s.say = i, ""
 		if h := &s.space; i == mvTabSpace && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
-			s.openSpace()
+			s.openSpace(false)
 		}
 		if i == mvTabFiles {
 			s.openFiles()
@@ -106,7 +106,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	})
 	s.refresh = ui.SecondaryButton("Refresh", "refresh", func() {
 		if s.tab == mvTabSpace {
-			s.openSpace()
+			s.openSpace(true)
 			s.render()
 			return
 		}

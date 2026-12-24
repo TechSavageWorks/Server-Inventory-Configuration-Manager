@@ -13,6 +13,7 @@ import (
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
 )
 
 func hpExampleLog(change func([]byte)) []byte {
@@ -449,10 +450,10 @@ func TestMoveWindowSpace(t *testing.T) {
 	old.Items[`C:\Windows\MEMORY.DMP`] = 7 * growGiB
 	old.Items[`C:\Program Files (x86)\Games\world.pak`] -= 12 * growGiB
 	e.with(func() {
-		e.scan = spScan{Letter: "C", Index: x, Bytes: 454 * growGiB, Files: 700, Used: 454 * growGiB, Took: 4 * time.Second, Past: []spPast{old}}
+		e.scan = spScan{Letter: "C", Index: x, Bytes: 454 * growGiB, Files: 700, Used: 454 * growGiB, Took: 4 * time.Second, When: time.Now(), Past: []spPast{old}}
 	})
 	m.until("the map", func() bool { return m.s.space.x != nil })
-	m.shows("454 GB in", "read in 4 s", "Click anything to see what it is")
+	m.shows("454 GB in", "scanned 20", " in 4 s", "Click anything to see what it is")
 	m.shot("9-space-map")
 	var tree *spTree
 	var parts *ui.SegSwitch
@@ -487,22 +488,53 @@ func TestMoveWindowSpace(t *testing.T) {
 		}
 		t.Fatalf("%s is not on the map", path)
 	}
-	click(`C:\pagefile.sys`, 1)
+	click(`C:\Example Data\archive.vhdx`, 1)
+	m.shows("90 GB · Disk images and virtual disks")
+	m.s.pick(x.find(`C:\pagefile.sys`))
 	m.shows(`C:\pagefile.sys`, "extra memory")
-	click(`C:\Users\Alex\Videos\Garden.mp4`, 1)
-	m.shows("8.9 GB · Videos · changed")
+	click(`C:\Users\Alex\Videos`, 1)
+	m.shows("56 GB · 2 files · changed")
 	m.shot("9-space-map-picked")
 	m.press("Show in Explorer")
-	if e.shown != `C:\Users\Alex\Videos\Garden.mp4` {
+	if e.shown != `C:\Users\Alex\Videos` {
 		t.Fatalf("shows %q", e.shown)
 	}
-	click(`C:\Users\Alex\Videos\Garden.mp4`, 2)
-	if h.at != x.find(`C:\Users`) {
-		t.Fatal("a double-click did not go one step in")
+	click(`C:\Users\Alex\Videos`, 2)
+	if h.at != x.find(`C:\Users\Alex\Videos`) {
+		t.Fatal("a double-click did not open the folder")
 	}
-	click(`C:\Users\Alex`, 2)
+	click(`C:\Users\Alex\Videos\Garden.mp4`, 1)
+	m.shows("8.9 GB · Videos · changed")
 	m.link("Users")
+	// A folder with nothing but one other folder in it is passed.
+	click(`C:\Users\Alex`, 1)
+	m.press("Open")
+	if h.at != x.find(`C:\Users\Alex`) {
+		t.Fatal("Open did not open the folder")
+	}
 	m.link("C: Windows")
+	click(`C:\Users`, 2)
+	if h.at != x.find(`C:\Users\Alex`) {
+		t.Fatalf("a double-click on Users opened %s", x.path(h.at))
+	}
+	m.link("C: Windows")
+
+	// The small things together open as a list.
+	m.s.enter(x.root)
+	look()
+	for _, b := range tree.boxes {
+		if b.id < 0 && !b.inner {
+			p := ui.Point{X: b.r.X + 9, Y: b.r.Y + 9}
+			tree.Event(&m.u.Ctx, &ui.Event{Kind: ui.MouseMove, Pos: p})
+			if !strings.Contains(tree.Tooltip, "Click to see it as a list") {
+				t.Fatalf("%q", tree.Tooltip)
+			}
+			tree.Event(&m.u.Ctx, &ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p, Clicks: 1})
+		}
+	}
+	if h.view != spViewFolders || h.at != x.root {
+		t.Fatal("Everything else does not open as a list")
+	}
 
 	parts.Pick(spViewRings)
 	h.sel = -1
@@ -520,8 +552,8 @@ func TestMoveWindowSpace(t *testing.T) {
 			turn += a.to - a.from
 		}
 		mid, far := (a.from+a.to)/2*2*math.Pi, rings.hole+rings.deep*(float64(a.ring)+0.5)
-		if n := rings.at(ui.Point{X: rings.mid.X + far*math.Sin(mid), Y: rings.mid.Y - far*math.Cos(mid)}); n < 0 || rings.arcs[n].id != a.id {
-			t.Fatalf("%s is not where it is drawn", x.path(a.id))
+		if n := rings.at(ui.Point{X: rings.mid.X + far*math.Sin(mid), Y: rings.mid.Y - far*math.Cos(mid)}); n < 0 || rings.arcs[n].id != a.id || rings.arcs[n].in != a.in {
+			t.Fatalf("%d in %s is not where it is drawn", a.id, x.path(a.in))
 		}
 	}
 	if turn < 0.98 || turn > 1.0001 {
@@ -668,4 +700,198 @@ func TestMoveWindowSpace(t *testing.T) {
 	m.until("the end", func() bool { return !m.s.busy() })
 	m.shows("C: has 8.0 GB more free space, 30 GB in all", "Cleaned", "Nothing is ticked")
 	m.shot("9-cleaned")
+}
+
+// spBusyExample is as large and as deep as the drives people really have:
+// thousands of folders, most of the room in long tails of small things.
+func spBusyExample() *spIndex {
+	x := newSpIndex(`C:\`)
+	seed := uint32(7)
+	next := func(n int) int { seed = seed*1664525 + 1013904223; return int(seed>>8) % n }
+	when := func() uint32 { return uint32(time.Now().Add(-time.Duration(next(1500)) * 24 * time.Hour).Unix()) }
+	words := []string{"Example Studio 2026", "Common Files", "Example Office", "bin", "resources", "cache", "data", "Media Encoder", "lib", "packages", "Render Engine", "en-US", "plugins", "Support Files", "Photo Editor 2025", "models", "x64", "Update"}
+	ends := []string{".dll", ".dat", ".exe", ".jpg", ".zip", ".bin", ".mp4", ".pdf"}
+	var fill func(up int32, bytes int64, deep int)
+	fill = func(up int32, bytes int64, deep int) {
+		left := bytes
+		for i := 0; i < 14+next(30) && left > 0; i++ {
+			size := left/int64(5+next(6)) + 1
+			left -= size
+			name := words[next(len(words))]
+			if deep > 0 && next(5) > 0 {
+				fill(x.add(up, fmt.Sprintf("%s %d", name, i), spDir, 0, 0), size, deep-1)
+			} else {
+				x.add(up, fmt.Sprintf("%s-%d%s", name, i, ends[next(len(ends))]), 0, size, when())
+			}
+		}
+		x.add(up, "rest.dat", 0, left, when())
+	}
+	folder := func(up int32, name string, gb int64) int32 {
+		id := x.add(up, name, spDir, 0, 0)
+		if gb > 0 {
+			fill(id, gb*growGiB, 3)
+		}
+		return id
+	}
+	r := x.root
+	alex := folder(folder(r, "Users", 0), "Alex", 0)
+	data := folder(alex, "AppData", 0)
+	local := folder(data, "Local", 0)
+	for i, n := range []string{"Microsoft", "Example Browser", "Packages", "Example CAD", "Example Linux", "Programs", "Temp", "Build Cache", "Example Chat", "Example Mail", "Game Launcher", "NuGet"} {
+		folder(local, n, int64(18-i))
+	}
+	roaming := folder(data, "Roaming", 0)
+	for i, n := range []string{"Example Slicer", "Example Blocks", "Example 3D", "Example Player", "Code"} {
+		folder(roaming, n, int64(10-i))
+	}
+	folder(alex, "Documents", 5)
+	folder(alex, ".tools", 3)
+	folder(folder(r, "Users (old)", 0), "Public", 1)
+	apps := folder(r, "Program Files", 0)
+	for i, n := range []string{"Example Creative Suite", "WindowsApps", "Windows Kits", "Common Files", "Sculpt 2026", "Example Office", "Sculpt 2025", "Renderer A", "Renderer B", "Containers", "Example Player", "Example Notes", "Example Mail"} {
+		folder(apps, n, int64(36/(1+i/2)))
+	}
+	win := folder(r, "Windows", 0)
+	folder(win, "Installer", 20)
+	folder(win, "System32", 13)
+	folder(win, "WinSxS", 10)
+	folder(win, "SoftwareDistribution", 4)
+	folder(win, "assembly", 3)
+	folder(win, "Fonts", 1)
+	share := folder(r, "ProgramData", 0)
+	for i, n := range []string{"Example Backup", "Example Upscaler", "Graphics Driver", "Microsoft", "Package Cache"} {
+		folder(share, n, int64(12-2*i))
+	}
+	folder(r, "Program Files (x86)", 20)
+	folder(r, "Example Drivers", 2)
+	folder(r, "Recovery", 1)
+	x.add(r, "pagefile.sys", 0, 2*growGiB, when())
+	x.finish(454 * growGiB)
+	return x
+}
+
+func TestMoveSpaceMapStaysReadable(t *testing.T) {
+	x := spBusyExample()
+	e := &mvFakeEngine{facts: hpExampleFacts()}
+	m := mvUI(t, e)
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	m.s.tabs.Pick(mvTabSpace)
+	m.until("the scan", func() bool { return m.s.space.scan.Files > 0 })
+	e.with(func() {
+		e.scan = spScan{Letter: "C", Index: x, Bytes: 454 * growGiB, Files: int64(x.nodes[x.root].Files), Used: 454 * growGiB, Took: 3 * time.Second, When: time.Now()}
+	})
+	m.until("the map", func() bool { return m.s.space.x != nil })
+	h := &m.s.space
+	for _, size := range []ui.Size{{W: 980, H: 1000}, {W: 1600, H: 900}, {W: 800, H: 600}} {
+		m.u.Resize(size)
+		for _, path := range []string{`C:\`, `C:\Users`, `C:\Users\Alex\AppData`, `C:\Program Files`, `C:\Windows`, `C:\Program Files\Example Creative Suite`} {
+			h.view, h.sel = spViewMap, -1
+			m.s.enter(x.find(path))
+			m.u.Layout()
+			var tree *spTree
+			mvWalk(m.s, func(w ui.Widget) {
+				if v, ok := w.(*spTree); ok {
+					tree = v
+				}
+			})
+			at := fmt.Sprintf("%s at %.0f x %.0f", path, size.W, size.H)
+			blocks, tiles, cut, sum := 0, 0, 0, int64(0)
+			for _, b := range tree.boxes {
+				if b.id >= 0 && len(b.lines) == 0 {
+					t.Fatalf("%s: %s is drawn without its name", at, x.name(b.id))
+				}
+				if b.r.X < tree.Bounds.X-0.1 || b.r.Y < tree.Bounds.Y-0.1 || b.r.Right() > tree.Bounds.Right()+0.1 || b.r.Bottom() > tree.Bounds.Bottom()+0.1 {
+					t.Fatalf("%s: %s lies outside", at, b.title)
+				}
+				if b.cut {
+					cut++
+				}
+				if b.inner {
+					tiles++
+				} else {
+					blocks++
+					sum += b.bytes
+				}
+			}
+			t.Logf("%s: %d blocks, %d tiles, %d names cut", at, blocks, tiles, cut)
+			if blocks < 1 || blocks > spMapBlocks+1 || tiles > blocks*(spMapInside+1) || cut > blocks/2+1 {
+				t.Errorf("%s is cluttered or empty", at)
+			}
+			if sum != x.nodes[tree.root].Bytes {
+				t.Errorf("%s adds up to %d, not %d", at, sum, x.nodes[tree.root].Bytes)
+			}
+			nativeuitest.Render(t, m.u, size, fmt.Sprintf("9-busy-%.0f-%s", size.W, strings.NewReplacer(`\`, "", ":", "", " ", "").Replace(path)))
+		}
+	}
+	m.u.Resize(ui.Size{W: 980, H: 1000})
+	m.s.enter(x.root)
+	for v, name := range spViewNames[:spViewChanges] {
+		h.view = v
+		m.s.render()
+		m.until(name, func() bool { return v < spViewFiles || h.res.view == v })
+		m.u.Layout()
+		nativeuitest.Render(t, m.u, ui.Size{W: 980, H: 1000}, fmt.Sprintf("9-busyview-%d", v))
+	}
+}
+
+func TestMoveSpaceKeepsItsScans(t *testing.T) {
+	e := &mvFakeEngine{facts: hpExampleFacts()}
+	m := mvUI(t, e)
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	h := &m.s.space
+	finish := func(letter string) *spIndex {
+		t.Helper()
+		m.until("a scan of "+letter, func() bool { return e.ScanStatus().Running && e.ScanStatus().Letter == letter })
+		x := spExample()
+		e.with(func() { e.scan = spScan{Letter: letter, Index: x, Files: 700, When: time.Now()} })
+		return x
+	}
+	m.s.tabs.Pick(mvTabSpace)
+	c := finish("C")
+	m.until("the map of C", func() bool { return h.x == c })
+	m.s.enter(c.find(`C:\Windows`))
+	m.s.pickVolume("E")
+	g := finish("E")
+	m.until("the map of E", func() bool { return h.x == g })
+	scans := e.scans
+	for i := 0; i < 2; i++ {
+		m.s.pickVolume("C")
+		if h.x != c || h.at != c.find(`C:\Windows`) || h.scan.Running {
+			t.Fatal("C: is not shown as it was left")
+		}
+		m.s.pickVolume("E")
+		if h.x != g || h.scan.Running {
+			t.Fatal("E: is not shown as it was left")
+		}
+	}
+	m.s.tabs.Pick(mvTabHealth)
+	m.s.tabs.Pick(mvTabSpace)
+	if e.scans != scans {
+		t.Fatal("a drive was scanned again only to be shown")
+	}
+	// Refresh scans the shown drive again, and only that one.
+	m.press("Refresh")
+	m.until("another scan of E", func() bool { return e.scans == scans+1 && h.scan.Running })
+	// It goes on while a drive that is known is shown.
+	m.s.pickVolume("C")
+	if h.x != c || !e.ScanStatus().Running || e.scans != scans+1 {
+		t.Fatal("showing C: stopped the scan of E:")
+	}
+	g = finish("E")
+	m.until("the scan in the background", func() bool { return h.kept["E"] != nil && h.kept["E"].scan.Index == g })
+	m.s.pickVolume("E")
+	if h.x != g || e.scans != scans+1 {
+		t.Fatal("the scan that finished meanwhile is not shown")
+	}
+	// What Organize changed is looked at again.
+	m.s.files.touched = []string{`C:\Users\Alex`, ""}
+	m.s.filesProgress(flStatus{Done: true})
+	m.s.pickVolume("C")
+	if e.scans != scans+2 || h.x != nil {
+		t.Fatal("C: is shown as it was before the files were moved")
+	}
+	m.s.pickVolume("E")
+	if h.x != g || e.scans != scans+2 {
+		t.Fatal("E: was not touched, but is scanned again")
+	}
 }

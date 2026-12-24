@@ -227,7 +227,7 @@ func (s *mvScreen) viewPage() (page, foot []ui.Widget) {
 	case empty:
 		add(mvText("This folder is empty.", 13, ui.WeightNormal, ui.ToneMuted))
 	case h.view == spViewMap:
-		add(fill(&spTree{s: s, x: h.x, root: h.at, hover: -1}), spLegend())
+		add(fill(&spTree{s: s, x: h.x, root: h.at, hover: -1}))
 	case h.view == spViewRings:
 		rings := &spRings{s: s, x: h.x, root: h.at, hover: -1}
 		rings.Grow, rings.Shrink = 11, true
@@ -288,8 +288,11 @@ func (s *mvScreen) trail() ui.Widget {
 	}
 	n := h.x.nodes[h.at]
 	text := spSize(n.Bytes) + " in " + spCount(int64(n.Files), "file")
-	if h.at == h.x.root && h.scan.Took >= time.Second {
-		text += fmt.Sprintf(", read in %d s", int(h.scan.Took.Seconds()+0.5))
+	if h.at == h.x.root && !h.scan.When.IsZero() {
+		text += ", scanned " + uiWhen(h.scan.When)
+		if h.scan.Took >= time.Second {
+			text += fmt.Sprintf(" in %d s", int(h.scan.Took.Seconds()+0.5))
+		}
 	}
 	trail.Children = append(trail.Children, ui.Text(text, 12.5, ui.WeightNormal, ui.ToneMuted))
 	save := ui.SecondaryButton("Export…", "", s.export)
@@ -340,6 +343,9 @@ func (s *mvScreen) details() []ui.Widget {
 	col := ui.VBox(1, name, mvText(text, 12.5, ui.WeightNormal, ui.ToneMuted))
 	col.Grow, col.Shrink = 1, true
 	out := []ui.Widget{col}
+	if x.has(id, spDir) && (h.view == spViewMap || h.view == spViewRings) {
+		out = append(out, ui.SecondaryButton("Open", "folder", func() { s.dive(id) }))
+	}
 	if x.real(id) {
 		out = append(out, ui.SecondaryButton("Copy path", "copy", func() { ui.CopyNotice(s.Ctx(), path, "Path") }),
 			ui.SecondaryButton("Show in Explorer", "", func() { s.explore(id) }))
@@ -653,7 +659,8 @@ func (x *spIndex) rank(folder, id int32) int {
 }
 
 type spArc struct {
-	id       int32
+	id       int32 // -1 for the small things together
+	in       int32 // the folder they are in
 	ring     int
 	from, to float64 // 0 to 1, clockwise from the top
 	hue      int
@@ -673,7 +680,10 @@ type spRings struct {
 	hover int
 }
 
-const spRingCount = 4
+const (
+	spRingCount = 3
+	spRingLeast = 9.0 // pixels along the ring; what is smaller is drawn together
+)
 
 func (g *spRings) Measure(_ *ui.Ctx, a ui.Size) ui.Size {
 	return ui.Size{W: a.W, H: math.Min(a.H, 420)}
@@ -695,8 +705,12 @@ func (g *spRings) Layout(_ *ui.Ctx, r ui.Rect) {
 		at := from
 		for i, k := range g.x.items(folder) {
 			end := at + (to-from)*float64(g.x.nodes[k].Bytes)/all
-			if (end-at)*2*math.Pi*(g.hole+g.deep*float64(ring+1)) < 3 {
-				break // too thin to see or hit, and so is all that follows
+			if (end-at)*2*math.Pi*(g.hole+g.deep*float64(ring+1)) < spRingLeast {
+				// Too thin to see or hit, and so is all that follows.
+				if (to-at)*2*math.Pi*(g.hole+g.deep*float64(ring+1)) >= 2 {
+					g.arcs = append(g.arcs, spArc{-1, folder, ring, at, to, hue})
+				}
+				break
 			}
 			h := hue
 			if ring == 0 {
@@ -705,7 +719,7 @@ func (g *spRings) Layout(_ *ui.Ctx, r ui.Rect) {
 					h = i + 1
 				}
 			}
-			g.arcs = append(g.arcs, spArc{k, ring, at, end, h})
+			g.arcs = append(g.arcs, spArc{k, folder, ring, at, end, h})
 			if ring+1 < spRingCount {
 				add(k, ring+1, at, end, h)
 			}
@@ -749,7 +763,11 @@ func (g *spRings) Event(x *ui.Ctx, e *ui.Event) bool {
 		if n != g.hover {
 			g.hover, g.Tooltip = n, ""
 			if n >= 0 {
-				g.Tooltip = spTip(g.x, g.arcs[n].id)
+				if a := g.arcs[n]; a.id >= 0 {
+					g.Tooltip = spTip(g.x, a.id)
+				} else {
+					g.Tooltip = spMapRest + " in " + g.x.name(a.in) + ". Click to see it as a list."
+				}
 			}
 			x.Invalidate()
 		}
@@ -762,7 +780,11 @@ func (g *spRings) Event(x *ui.Ctx, e *ui.Event) bool {
 		if g.inHole(e.Pos) && e.Button == ui.ButtonLeft {
 			g.s.enter(g.x.nodes[g.root].Up)
 		} else if n := g.at(e.Pos); n >= 0 {
-			g.s.clicked(g.arcs[n].id, e)
+			if a := g.arcs[n]; a.id >= 0 {
+				g.s.clicked(a.id, e)
+			} else if e.Button == ui.ButtonLeft && e.Clicks < 2 {
+				g.s.listed(a.in)
+			}
 		}
 		return true
 	}
@@ -777,7 +799,7 @@ func (s *mvScreen) clicked(id int32, e *ui.Event) {
 	case e.Button == ui.ButtonRight:
 		s.rowMenu(id, e.Pos)
 	case e.Clicks >= 2 && s.space.x.has(id, spDir):
-		s.enter(id)
+		s.dive(id)
 	default:
 		s.pick(id)
 	}
@@ -788,13 +810,16 @@ func (g *spRings) Paint(x *ui.Ctx, c ui.Canvas) {
 	for i, a := range g.arcs {
 		in := g.hole + g.deep*float64(a.ring) + 1
 		out := in + g.deep - 2
-		color := ui.Mix(spHue(t, a.hue), 0.9-0.17*float64(a.ring), t.Surface)
+		color := ui.Mix(spHue(t, a.hue), 0.9-0.2*float64(a.ring), t.Surface)
+		if a.id < 0 {
+			color = ui.Mix(spHue(t, a.hue), 0.16, t.Surface)
+		}
 		if i == g.hover {
 			color = ui.Mix(t.Ink, 0.18, color)
 		}
 		shape := spSector(g.mid, in, out, a.from, a.to)
 		c.FillPath([][]ui.Point{shape}, color)
-		if a.id == g.s.space.sel {
+		if a.id >= 0 && a.id == g.s.space.sel {
 			c.StrokePath([][]ui.Point{append(shape, shape[0])}, 2.5, t.Ink)
 		}
 	}
@@ -833,224 +858,6 @@ func spSector(mid ui.Point, in, out, from, to float64) []ui.Point {
 	arc(out, from, to)
 	arc(in, to, from)
 	return shape
-}
-
-// The map.
-
-type spBox struct {
-	id    int32 // -1 for several small ones together
-	in    int32 // the folder they are in
-	r     ui.Rect
-	title bool // a folder whose content is drawn below its name
-}
-
-// spTree draws a folder as a map: every file and folder gets its share of
-// the area, folders with what is in them inside. Files have the color of
-// their kind.
-type spTree struct {
-	ui.Node
-	s     *mvScreen
-	x     *spIndex
-	root  int32
-	boxes []spBox
-	hover int
-}
-
-const (
-	spMapDepth = 6
-	spMapLeast = 40 // square pixels, below which entries are drawn together
-)
-
-func (t *spTree) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: math.Min(a.H, 420)} }
-
-func (t *spTree) Layout(_ *ui.Ctx, r ui.Rect) {
-	if t.Bounds == r && t.boxes != nil {
-		return
-	}
-	t.Bounds, t.boxes = r, t.boxes[:0]
-	t.fill(t.root, r, 0)
-}
-
-func (t *spTree) fill(folder int32, r ui.Rect, depth int) {
-	kids, all := t.x.items(folder), float64(t.x.nodes[folder].Bytes)
-	if all <= 0 || r.W < 4 || r.H < 4 {
-		return
-	}
-	least := all * spMapLeast / (r.W * r.H)
-	var sizes []float64
-	left := 0.0
-	n := 0
-	for ; n < len(kids) && float64(t.x.nodes[kids[n]].Bytes) >= least; n++ {
-		sizes = append(sizes, float64(t.x.nodes[kids[n]].Bytes))
-	}
-	for _, k := range kids[n:] {
-		left += float64(t.x.nodes[k].Bytes)
-	}
-	if left > 0 {
-		sizes = append(sizes, left)
-	}
-	// The small ones together can be large; the map needs the largest first.
-	place := len(sizes) - 1
-	if left > 0 {
-		for place > 0 && sizes[place-1] < left {
-			sizes[place], place = sizes[place-1], place-1
-		}
-		sizes[place] = left
-	}
-	for i, b := range spMap(sizes, r) {
-		if b.W < 2 || b.H < 2 {
-			continue
-		}
-		if left > 0 && i == place {
-			t.boxes = append(t.boxes, spBox{id: -1, in: folder, r: b})
-			continue
-		}
-		if left > 0 && i > place {
-			i--
-		}
-		id := kids[i]
-		box := spBox{id: id, in: folder, r: b}
-		if !t.x.has(id, spDir) || len(t.x.items(id)) == 0 || depth+1 >= spMapDepth || b.W < 12 || b.H < 12 {
-			t.boxes = append(t.boxes, box)
-			continue
-		}
-		box.title = b.W >= 56 && b.H >= 40
-		t.boxes = append(t.boxes, box)
-		inside := ui.Rect{X: b.X + 2, Y: b.Y + 2, W: b.W - 5, H: b.H - 5}
-		if box.title {
-			inside.Y, inside.H = inside.Y+17, inside.H-17
-		}
-		t.fill(id, inside, depth+1)
-	}
-}
-
-func (t *spTree) at(p ui.Point) int {
-	for i := len(t.boxes) - 1; i >= 0; i-- { // the innermost come last
-		if t.boxes[i].r.Contains(p) {
-			return i
-		}
-	}
-	return -1
-}
-
-func (t *spTree) Event(x *ui.Ctx, e *ui.Event) bool {
-	switch e.Kind {
-	case ui.MouseMove:
-		if n := t.at(e.Pos); n != t.hover {
-			t.hover, t.Tooltip = n, ""
-			if n >= 0 {
-				if b := t.boxes[n]; b.id >= 0 {
-					t.Tooltip = spTip(t.x, b.id)
-				} else {
-					t.Tooltip = "Small things in " + t.x.name(b.in)
-				}
-			}
-			x.Invalidate()
-		}
-	case ui.MouseLeave:
-		t.hover = -1
-		x.Invalidate()
-	case ui.MouseDown:
-		return true
-	case ui.MouseUp:
-		if n := t.at(e.Pos); n >= 0 {
-			id := t.boxes[n].id
-			if id < 0 {
-				id = t.boxes[n].in
-			}
-			if e.Clicks >= 2 && e.Button == ui.ButtonLeft {
-				// Open the outermost folder under the pointer that is not
-				// open yet, so each double-click goes one step in.
-				for id != t.root && t.x.nodes[id].Up != t.root {
-					id = t.x.nodes[id].Up
-				}
-			}
-			if id != t.root {
-				t.s.clicked(id, e)
-			}
-		}
-		return true
-	}
-	return false
-}
-
-func (t *spTree) Paint(x *ui.Ctx, c ui.Canvas) {
-	th := &x.Theme
-	c.PushClip(t.Bounds)
-	defer c.PopClip()
-	bold, small := th.SansFont(12, ui.WeightSemibold), th.SansFont(11, ui.WeightNormal)
-	sel := t.s.space.sel
-	var mark *ui.Rect
-	for i := range t.boxes {
-		b := &t.boxes[i]
-		r := ui.Rect{X: b.r.X, Y: b.r.Y, W: b.r.W - 1, H: b.r.H - 1}
-		if b.id < 0 {
-			c.FillRect(r, ui.Mix(th.LineStrong, 0.45, th.Surface))
-			continue
-		}
-		n := &t.x.nodes[b.id]
-		if b.id == sel {
-			mark = &r
-		}
-		over := 0.0
-		if i == t.hover {
-			over = 0.12
-		}
-		if n.Flags&spDir != 0 {
-			fill := ui.Mix(th.LineStrong, 0.22+over, th.Surface)
-			c.FillRect(r, fill)
-			if r.W >= 20 && r.H >= 20 {
-				c.StrokeRoundRect(r, 0, 1, th.LineStrong)
-			}
-			if b.title {
-				size := spSize(n.Bytes)
-				room := r.W - 10
-				if w := c.MeasureText(small, size).W; room > w+60 {
-					c.Text(small, th.Ink2, r.Right()-6-w, r.Y+2.5, size)
-					room -= w + 8
-				}
-				c.Text(bold, th.Ink, r.X+5, r.Y+1.5, ui.TextFits(c, bold, t.x.name(b.id), room))
-			}
-			continue
-		}
-		part := 0.42
-		if n.Flags&spGroup != 0 {
-			part = 0.3
-		}
-		c.FillRect(r, ui.Mix(spMark(x, n), part+over, th.Surface))
-		if n.Flags&spGroup != 0 {
-			c.StrokeRoundRect(r, 0, 1, th.LineStrong)
-		}
-		if r.W < 46 || r.H < 17 {
-			continue
-		}
-		c.Text(small, th.Ink, r.X+4, r.Y+1.5, ui.TextFits(c, small, t.x.name(b.id), r.W-8))
-		if r.H >= 32 {
-			c.Text(small, th.Ink2, r.X+4, r.Y+16, ui.TextFits(c, small, spSize(n.Bytes), r.W-8))
-		}
-	}
-	if mark != nil {
-		c.StrokeRoundRect(*mark, 0, 2, th.Ink)
-	}
-}
-
-type spLegendRow struct{ ui.Node }
-
-func spLegend() ui.Widget { return &spLegendRow{} }
-
-func (l *spLegendRow) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: 16} }
-func (l *spLegendRow) Layout(_ *ui.Ctx, r ui.Rect)          { l.Bounds = r }
-func (l *spLegendRow) Event(*ui.Ctx, *ui.Event) bool        { return false }
-func (l *spLegendRow) Paint(x *ui.Ctx, c ui.Canvas) {
-	f := x.Theme.SansFont(11.5, ui.WeightNormal)
-	at := l.Bounds.X
-	for n := 1; n <= spKindCount; n++ {
-		k := n % spKindCount // "Other files" last
-		c.FillRoundRect(ui.Rect{X: at, Y: l.Bounds.Y + 3, W: 10, H: 10}, 3, spHue(&x.Theme, k))
-		name := spKindNames[k]
-		ui.TextCentered(c, f, x.Theme.Ink2, at+15, l.Bounds, name)
-		at += 15 + c.MeasureText(f, name).W + 14
-	}
 }
 
 // Types, age and changes.

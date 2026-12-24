@@ -38,6 +38,7 @@ type flScreen struct {
 	st      flStatus        // what runs, or how it ended
 	last    string          // the journal of the newest change
 	lastDo  flLine
+	touched []string // folders on the drives that the running change is about
 	lastN   int
 	watched bool
 	list    *ui.List
@@ -183,7 +184,12 @@ func (s *mvScreen) filesProgress(st flStatus) (rest bool) {
 				s.planFiles()
 			}
 		} else {
-			h.look, h.plan = nil, flPlan{}
+			for _, path := range h.touched {
+				if len(path) > 0 {
+					s.forget(strings.ToUpper(path[:1])) // the Space page looks at it again
+				}
+			}
+			h.look, h.plan, h.touched = nil, flPlan{}, nil
 			h.last, h.lastDo, h.lastN = s.eng.FilesLast()
 		}
 		s.render()
@@ -699,6 +705,7 @@ func (s *mvScreen) runFiles() {
 	if len(p.Steps) == 0 || s.busy() {
 		return
 	}
+	h.touched = []string{p.Root, p.Dest}
 	s.startFiles(func() error { return s.eng.FilesRun(p) })
 }
 
@@ -713,6 +720,7 @@ func (s *mvScreen) undoFiles() {
 		s.render()
 		return
 	}
+	h.touched = []string{h.lastDo.Root, h.lastDo.Dest}
 	s.startFiles(func() error { return s.eng.FilesUndo(h.last) })
 }
 

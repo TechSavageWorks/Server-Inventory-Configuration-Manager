@@ -33,6 +33,7 @@ type spScan struct {
 	Index   *spIndex
 	Table   bool          // read from the drive's own table of files
 	Took    time.Duration // until everything was added up
+	When    time.Time     // it finished
 	Past    []spPast      // earlier scans, the oldest first
 	Error   string
 }
