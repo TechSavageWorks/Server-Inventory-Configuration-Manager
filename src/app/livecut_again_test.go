@@ -1,0 +1,147 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Rule 441, lab cutover 2 (2026-12-24): the old server was started again in
+// the seconds after it went off. The cutover took it for one that was still
+// shutting down and would have carried on once it was off again.
+func TestAnOldServerThatStartsAgainStopsTheCutover(t *testing.T) {
+	const agentUp, filesUp = "the agent on 192.0.2.10", "file sharing on 192.0.2.10"
+	const old = 9 * time.Hour // how long a Windows that was not restarted runs
+	start := time.Date(2026, 12, 24, 0, 57, 26, 0, time.UTC)
+	for _, tc := range []struct {
+		name    string
+		answers func(since time.Duration) string
+		awake   func(since time.Duration) time.Duration // 0: not known
+		gone    bool
+		off     bool // ends as confirmed off
+		started bool
+		within  time.Duration
+	}{
+		{name: "started again, its agent answers", gone: true, answers: func(time.Duration) string { return agentUp },
+			awake: func(s time.Duration) time.Duration { return s + 5*time.Second }, started: true, within: 5 * time.Second},
+		{name: "started so fast that it was never seen off", answers: func(time.Duration) string { return agentUp },
+			awake: func(s time.Duration) time.Duration { return s + 5*time.Second }, started: true, within: 5 * time.Second},
+		{name: "started again, nothing from its agent", gone: true, answers: func(time.Duration) string { return filesUp }, within: lcOffBackFor + 5*time.Second},
+		{name: "one answer while it shuts down", gone: true, off: true, answers: func(s time.Duration) string {
+			if s < 8*time.Second {
+				return filesUp
+			}
+			return ""
+		}, within: time.Minute},
+		{name: "slow to shut down, its agent still answers", gone: true, off: true, answers: func(s time.Duration) string {
+			if s < 15*time.Minute {
+				return agentUp
+			}
+			return ""
+		}, awake: func(s time.Duration) time.Duration { return old + s }, within: 16 * time.Minute},
+		{name: "slow to shut down, never seen off", off: true, answers: func(s time.Duration) string {
+			if s < 15*time.Minute {
+				return filesUp
+			}
+			return ""
+		}, within: 16 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := start.Add(20 * time.Second) // 20 seconds after the request
+			begun := at
+			now := func() time.Time { return at }
+			w := lcOffWatch{Window: lcOffWait, Every: lcOffEvery, Busy: lcOffBusy, Gone: tc.gone, Now: now, Sleep: func(d time.Duration) { at = at.Add(d) },
+				Probe: func() string { return tc.answers(at.Sub(begun)) }}
+			w.Restarted = func(what string) (bool, bool) {
+				if tc.awake == nil || !strings.Contains(what, "the agent") {
+					return false, false
+				}
+				return lcStartedAgain(tc.awake(at.Sub(begun)), start, at), true
+			}
+			note, still := lcWaitOffWatch(w)
+			if (still == nil) != tc.off || at.Sub(begun) > tc.within {
+				t.Fatalf("%q %+v after %s", note, still, at.Sub(begun))
+			}
+			if still != nil && (!still.Back || still.Started != tc.started || !strings.Contains(still.Error(), "again")) {
+				t.Fatalf("%+v: %v", still, still)
+			}
+		})
+	}
+	if lcStartedAgain(0, start, start.Add(time.Hour)) || lcStartedAgain(time.Minute, time.Time{}, start) {
+		t.Fatal("an agent that does not say it, or a server that was never asked, proves nothing")
+	}
+}
+
+// Carrying on after that asks first whether the old server was used, also
+// when the shutdown step itself never finished, and across a restart here.
+func TestACutoverWhoseOldServerCameBackAsksBeforeItCarriesOn(t *testing.T) {
+	file, now := filepath.Join(t.TempDir(), "livecut.json"), time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)
+	var r lcRunner
+	r.Attach(file, now)
+	if err := r.Begin("a1", "j1", lcTestPlan(), now); err != nil {
+		t.Fatal(err)
+	}
+	r.AskShutdown(now)
+	r.AskShutdown(now.Add(time.Hour)) // the first request counts
+	r.AcceptShutdownAt(now)
+	f := &lcOffFake{r: &r, clock: &now, probe: lcAlways("file sharing on 192.0.2.10"), restarted: true}
+	r.Run(f, func(string) {}, func() time.Time { return now })
+	v := r.View()
+	if v.Running || v.Paused != nil || v.Done || !strings.Contains(v.Error, "started again") || lcShutdownSeen(v, "a1", "j1") {
+		t.Fatalf("%+v", v)
+	}
+	r.cameBack(now)
+	var again lcRunner
+	again.Attach(file, now)
+	v = again.View()
+	if !again.OffFirstAt().Equal(time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)) || !lcShutdownSeen(v, "a1", "j1") {
+		t.Fatalf("lost across a restart: %v %+v", again.OffFirstAt(), v)
+	}
+	if _, why := lcCarriedState(v, "a1", "j1", replStateCutDone, time.Time{}, true); !strings.Contains(why, "started again after its last copy") {
+		t.Fatal("it runs, so nothing may carry on:", why)
+	}
+	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, false); !strings.HasPrefix(why, lcOffUnsure) || !strings.Contains(why, "had started again") {
+		t.Fatal("off again, but it may have been used:", why)
+	}
+	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, true); why != "" {
+		t.Fatal("a person said that it was not used:", why)
+	}
+}
+
+// A roll back ends the cutover that still runs on the target: nothing is
+// prepared or restarted afterwards, whatever becomes of the old server.
+func TestARollbackEndsTheRunningCutover(t *testing.T) {
+	now := time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)
+	var r lcRunner
+	if r.StopFor("j1") {
+		t.Fatal("nothing runs")
+	}
+	_ = r.Begin("a1", "j1", lcTestPlan(), now)
+	if r.StopFor("other") || r.Stopped() {
+		t.Fatal("another job's cutover ended")
+	}
+	n := 0
+	f := &lcOffFake{r: &r, clock: &now}
+	f.probe = func() string {
+		if n++; n == 3 && !r.StopFor("j1") {
+			t.Error("the running cutover was not ended")
+		}
+		if n > 3 {
+			return "" // off again after the roll back
+		}
+		return "file sharing on 192.0.2.10"
+	}
+	r.Run(f, func(string) {}, func() time.Time { return now })
+	v := r.View()
+	if got := strings.Join(f.calls, ","); got != "cutover,drives,shutdown,send" || v.Running || v.Done || v.Paused != nil || n != 3 {
+		t.Fatalf("ran %s, %d checks, %+v", got, n, v)
+	}
+	if !r.rolledBack("", "j1", now) || r.View().RolledBack.IsZero() {
+		t.Fatal("not marked as rolled back")
+	}
+	_ = r.Begin("a1", "j1", lcTestPlan(), now)
+	if r.Stopped() {
+		t.Fatal("the next cutover must run")
+	}
+}

@@ -9,8 +9,17 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 )
+
+// lcStopWait is how long a roll back waits for the cutover here to end; a
+// check of the old server and a preparation both fit. lcCleanMu keeps the
+// ended cutover and the roll back from cleaning up at once.
+const lcStopWait = time.Minute
+
+var lcCleanMu sync.Mutex
 
 // lmCleanTarget runs after Roll back returned the old server to service
 // (rule 291). When this computer is the target of that job's stopped live
@@ -26,7 +35,22 @@ func (a *application) lmCleanTarget(job string) string {
 	if job == "" || permIsNativeVHDBoot() {
 		return ""
 	}
-	note := ""
+	// Rule 441: a cutover of the job that still runs here ends first, or it
+	// would restart this computer as soon as the old server goes off again.
+	if a.livecut.StopFor(job) {
+		a.vsLog("Live cutover: the move was rolled back, so the cutover that runs here ends.")
+		for end := time.Now().Add(lcStopWait); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+			if running, _ := a.livecut.Running(); !running {
+				break
+			}
+		}
+	}
+	lcCleanMu.Lock()
+	defer lcCleanMu.Unlock()
+	note, ends := "", ""
+	if running, _ := a.livecut.Running(); running && a.livecut.Stopped() {
+		ends = "The cutover here ends after the part it works on and does not restart this computer. "
+	}
 	if r := a.sfLoadRecord(); r != nil && !r.Removed && r.Job == job && r.RestartAt.IsZero() {
 		if m := a.sfUndo(); m != nil {
 			note = "This computer is still set to swap in the old server's files at its next restart (" + m.Say + "). Do not restart it; choose Roll back again as an administrator."
@@ -66,7 +90,7 @@ func (a *application) lmCleanTarget(job string) string {
 		}
 		note += "The drive copies run again between rounds."
 	}
-	return note
+	return strings.TrimSpace(ends + note)
 }
 
 // vsEndFinal lets the drives of a job that was rolled back copy between

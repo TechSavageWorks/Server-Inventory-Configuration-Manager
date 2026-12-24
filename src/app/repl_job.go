@@ -496,6 +496,9 @@ type replJobView struct {
 	// StopAgeMs is how long ago the stop of the services began, measured on
 	// the agent's clock (rule 441).
 	StopAgeMs int64 `json:"stopAgeMs,omitempty"`
+	// AwakeMs is how long the agent's Windows runs since it started: a
+	// cutover sees by it that the old server was started again (rule 441).
+	AwakeMs int64 `json:"awakeMs,omitempty"`
 	// FailedOverAt is when this console saw the job finish its cutover,
 	// shown when the new machine's agent cannot report it (rule 224).
 	FailedOverAt time.Time `json:"failedOverAt,omitempty"`
@@ -1315,6 +1318,9 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 	}
 	if p := job.status.ServiceStop; p != nil && !p.StartedAt.IsZero() && now.After(p.StartedAt) {
 		view.StopAgeMs = int64(now.Sub(p.StartedAt) / time.Millisecond)
+	}
+	if p, ok := a.platform.(interface{ Uptime() time.Duration }); ok {
+		view.AwakeMs = int64(p.Uptime() / time.Millisecond)
 	}
 	return view
 }

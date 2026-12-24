@@ -21,6 +21,8 @@ type lcOffFake struct {
 	agent  string
 	stages []lcStage
 	notes  string
+	// restarted: the agent says that Windows started again.
+	restarted bool
 }
 
 func (f *lcOffFake) Shutdown() error {
@@ -32,7 +34,7 @@ func (f *lcOffFake) Shutdown() error {
 	now := func() time.Time { return *f.clock }
 	sleep := func(d time.Duration) { *f.clock = f.clock.Add(d) }
 	agent := func(string) string { return f.agent }
-	note, err := f.r.offWait(lcOffWatch{Probe: f.probe, Agent: agent, Stage: func(s lcStage) { f.stages = append(f.stages, s) }, Sleep: sleep, Now: now}, func() lcOffPower { return f.power })
+	note, err := f.r.offWait(lcOffWatch{Probe: f.probe, Agent: agent, Restarted: func(string) (bool, bool) { return f.restarted, f.restarted }, Stage: func(s lcStage) { f.stages = append(f.stages, s) }, Sleep: sleep, Now: now}, func() lcOffPower { return f.power })
 	if err == nil {
 		f.notes = note
 	}

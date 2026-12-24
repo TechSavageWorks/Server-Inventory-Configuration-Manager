@@ -118,9 +118,18 @@ type lcStillOn struct {
 	Agent  string
 	Start  time.Time
 	End    time.Time
+	// Back: it came back (rule 441), Started: its agent says that Windows
+	// started again. Ended: the move was rolled back during the wait.
+	Back, Started, Ended bool
 }
 
 func (e *lcStillOn) Error() string {
+	switch {
+	case e.Ended:
+		return errLcRolledBack.Error()
+	case e.Back:
+		return lcBackText(e.Started, e.Last)
+	}
 	return fmt.Sprintf("the old server still answers (%s) %s after it was asked to shut down. This computer has not taken the old server's name or address yet. Turn the old server off, then choose Cut over again", e.Last, lcDurationText(int(e.Window.Seconds())))
 }
 
@@ -142,10 +151,16 @@ type lcOffWatch struct {
 	// Early, when set, takes over after the first quiet check of a server
 	// that was asked to shut down: it starts the other checks, which run
 	// beside the preparation (rule 441).
-	Early   func(first time.Time)
-	AskedAt time.Time
-	Sleep   func(time.Duration)
-	Now     func() time.Time
+	Early func(first time.Time)
+	// Gone: it had stopped answering before this wait. Restarted, when set,
+	// says whether its Windows started again since the shutdown request, and
+	// whether that is known. Stopped ends the wait (a roll back).
+	Gone      bool
+	Restarted func(answering string) (yes, known bool)
+	Stopped   func() bool
+	AskedAt   time.Time
+	Sleep     func(time.Duration)
+	Now       func() time.Time
 }
 
 // lcOffKinds are what lcAnswering names, for the stage's list.
@@ -161,8 +176,17 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 		need = 1
 	}
 	quiet, last, checks, agent := 0, "", 0, ""
-	var since time.Time
+	var since, back time.Time
+	gone := w.Gone
 	for {
+		still := func(what string) *lcStillOn {
+			return &lcStillOn{Last: what, Since: since, Checks: checks, Window: w.Window, Agent: agent, Start: start, End: w.Now()}
+		}
+		if w.Stopped != nil && w.Stopped() {
+			e := still(last)
+			e.Ended = true
+			return "", e
+		}
 		at := w.Now()
 		what := w.Probe()
 		checks++
@@ -183,11 +207,27 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 				since = at
 			}
 			quiet, last = 0, what
+			if back.IsZero() {
+				back = at
+			}
+			yes, known := false, false
+			if w.Restarted != nil {
+				yes, known = w.Restarted(what)
+			}
+			if known && !yes {
+				back = time.Time{} // still the Windows that shuts down
+			}
+			if yes || gone && !known && w.Now().Sub(back) >= lcOffBackFor {
+				e := still(what)
+				e.Back, e.Started = true, yes
+				return "", e
+			}
 			if w.Progress != nil {
 				w.Progress("Waiting for it to turn off. Still answering: " + what + ".")
 			}
 		} else {
 			quiet++
+			gone, back = true, time.Time{}
 			if quiet >= need {
 				secs := int(w.Now().Sub(start).Seconds() + 0.5)
 				if need < lcOffChecks {
@@ -204,7 +244,7 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 			if last == "" {
 				last = "nothing for the last check, but not " + fmt.Sprint(lcOffChecks) + " checks in a row"
 			}
-			return "", &lcStillOn{Last: last, Since: since, Checks: checks, Window: w.Window, Agent: agent, Start: start, End: w.Now()}
+			return "", still(last)
 		}
 		if what != "" && w.Busy > 0 {
 			w.Sleep(w.Busy)
@@ -510,7 +550,11 @@ func (r *lcRunner) offWait(w lcOffWatch, power func() lcOffPower) (string, error
 		w.Name = "wait-off"
 	}
 	w.AskedAt = asked
+	w.Stopped = r.Stopped
 	note, still := lcWaitOffWatch(w)
+	if still != nil && (still.Back || still.Ended) {
+		return "", still
+	}
 	if still == nil {
 		switch mode {
 		case "turned-off":
@@ -587,9 +631,9 @@ func (m *lcOffMore) Wait() string {
 // lcOffSettle is the last look before this server takes the old one's place.
 // m are the checks that ran beside the preparation (nil: they were all made
 // before). An answer on the second check, seconds after the first quiet one,
-// is a server that is still shutting down: nothing starts that fast, so wait
-// goes on waiting as if it had never been quiet. An answer later on can be a
-// server that was turned on again, and it stops the cutover. confirmed gets
+// can be a server that is still shutting down, but a small virtual machine
+// also starts that fast. wait goes on and finds out which of the two it is
+// (livecut_again.go). An answer later on stops the cutover. confirmed gets
 // the note once every check was quiet. Checks that ended a while ago are
 // followed by one more.
 func lcOffSettle(m *lcOffMore, probe func() string, wait func() (string, error), confirmed func(string)) error {
@@ -610,7 +654,7 @@ func lcOffSettle(m *lcOffMore, probe func() string, wait func() (string, error),
 		what = probe()
 	}
 	if what != "" {
-		return fmt.Errorf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", what)
+		return &lcStillOn{Last: what, Back: true}
 	}
 	return nil
 }

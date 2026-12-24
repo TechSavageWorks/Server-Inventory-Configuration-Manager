@@ -914,6 +914,7 @@ func (o *lcWindowsOps) Shutdown() error {
 	o.loadPrepareAhead()
 	if !r.ShutdownAccepted() {
 		var actionErr error
+		r.AskShutdown(time.Now())
 		for n := 0; n < lcShutdownTries; n++ {
 			if n > 0 {
 				d := lcBackoff(n)
@@ -943,7 +944,7 @@ func (o *lcWindowsOps) Shutdown() error {
 				}
 				note, err := o.offWait(probe, false)
 				if err != nil {
-					return err
+					return o.noteBack(err)
 				}
 				o.note("shutdown", "It did not take the shutdown request; "+strings.ToLower(note[:1])+note[1:])
 				return nil
@@ -958,7 +959,7 @@ func (o *lcWindowsOps) Shutdown() error {
 	// back) instead of failing the step.
 	note, err := o.offWait(probe, true)
 	if err != nil {
-		return err
+		return o.noteBack(err)
 	}
 	o.note("shutdown", note)
 	return nil
@@ -1099,8 +1100,8 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		if o.progress != nil {
 			o.progress("Waiting for the original server to be turned off.")
 		}
-		_, err := lcWaitOffStaged(o.originalSource, o.progress, o.stageFn, "guard", lcOffWait, lcOffEvery, time.Sleep, time.Now)
-		return err
+		_, err := o.guardWait(false)
+		return o.noteBack(err)
 	}
 	if step == "prepare" && o.offMore != nil {
 		return nil // the other checks run beside it (rule 441)
@@ -1108,9 +1109,7 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 	o.stageName("guard", "Checking once more that nothing of the old server answers before this server takes its place.")
 	more := o.offMore
 	o.offMore = nil
-	return lcOffSettle(more, o.originalSource, func() (string, error) {
-		return lcWaitOffStaged(o.originalSource, o.progress, o.stageFn, "guard", lcOffWait, lcOffEvery, time.Sleep, time.Now)
-	}, o.a.livecut.ConfirmOff)
+	return o.noteBack(lcOffSettle(more, o.originalSource, func() (string, error) { return o.guardWait(true) }, o.a.livecut.ConfirmOff))
 }
 
 func (o *lcWindowsOps) Prepared() bool {
@@ -1380,6 +1379,12 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		defer a.bhDropAhead()
 		log := func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }
 		a.livecut.Run(ops, log, time.Now)
+		if a.livecut.Stopped() {
+			// Rolled back while it ran: what it prepared last goes too.
+			if note := a.lmCleanTarget(job); note != "" {
+				log(note)
+			}
+		}
 		ops.finishRestart(log)
 		a.lcTimeFinish(timed, began)
 	}()
