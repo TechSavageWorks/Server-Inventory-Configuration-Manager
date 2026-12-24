@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -143,5 +144,209 @@ func TestARollbackEndsTheRunningCutover(t *testing.T) {
 	_ = r.Begin("a1", "j1", lcTestPlan(), now)
 	if r.Stopped() {
 		t.Fatal("the next cutover must run")
+	}
+}
+
+// Rule 445: the question how long the old server's Windows runs never holds
+// up the checks, also when the network goes away during it.
+func TestAskingTheOldAgentNeverHoldsUpTheChecks(t *testing.T) {
+	release, asked := make(chan struct{}), 0
+	b := &lcBeside{Ask: func() (replJobView, error) {
+		if asked++; asked == 2 {
+			<-release
+		}
+		return replJobView{AwakeMs: int64(asked)}, nil
+	}}
+	at := time.Now()
+	if v, when, ok := b.Last(at); !ok || v.AwakeMs != 1 || !when.Equal(at) {
+		t.Fatalf("a quick answer counts at once: %+v %v", v, ok)
+	}
+	begun := time.Now()
+	if v, when, ok := b.Last(at.Add(6 * time.Second)); !ok || v.AwakeMs != 1 || !when.Equal(at) {
+		t.Fatalf("the earlier answer counts meanwhile, with its own time: %+v %v", v, ok)
+	}
+	if _, _, ok := b.Last(at.Add(12 * time.Second)); ok {
+		t.Fatal("an answer that old no longer counts")
+	}
+	if took := time.Since(begun); took > 2*time.Second {
+		t.Fatalf("waited %s", took)
+	}
+	close(release)
+	for i := 0; i < 200; i++ {
+		if v, _, ok := b.Last(at.Add(7 * time.Second)); ok && v.AwakeMs == 2 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the late answer never counted")
+}
+
+// The 20 seconds count from when the check beside the preparation found it.
+func TestTheTimeItAnswersCountsFromTheFirstAnswer(t *testing.T) {
+	at := time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)
+	begun := at
+	_, still := lcWaitOffWatch(lcOffWatch{Window: lcOffWait, Every: lcOffEvery, Busy: lcOffBusy, Gone: true, BackAt: at.Add(-15 * time.Second),
+		Probe: lcAlways("file sharing on 192.0.2.10"), Now: func() time.Time { return at }, Sleep: func(d time.Duration) { at = at.Add(d) }})
+	if still == nil || !still.Back || at.Sub(begun) > 8*time.Second {
+		t.Fatalf("%+v after %s", still, at.Sub(begun))
+	}
+}
+
+// What the target knows of itself needs no answer from a person.
+func TestARollbackAsksOnlyWhatNobodyKnows(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		answering      bool
+		v              *lcView
+		restore, power bool
+		moved          bool
+	}{
+		{name: "never started, set back", answering: true, v: &lcView{Job: "j", NeverStarted: true}, restore: true},
+		{name: "would start as the moved server next", answering: true, v: &lcView{Job: "j", NeverStarted: true, Armed: true}},
+		{name: "its cutover still runs", answering: true, v: &lcView{Job: "j", NeverStarted: true, Running: true}},
+		{name: "old server off, target still prepared", v: &lcView{Job: "j", NeverStarted: true, Armed: true}},
+		{name: "old server off, cutover still runs", v: &lcView{Job: "j", NeverStarted: true, Running: true}},
+		{name: "old server off, nothing prepared", v: &lcView{Job: "j", NeverStarted: true}, power: true},
+		{name: "may have started", answering: true, v: &lcView{Job: "j", Armed: true}},
+		{name: "the target does not answer", answering: true},
+		{name: "the moved server answers", answering: true, moved: true, v: &lcView{Job: "j", NeverStarted: true}},
+		{name: "another job's record", answering: true, v: &lcView{Job: "k", NeverStarted: true}},
+	} {
+		st := lmState{Answering: tc.answering, Computer: "OLDSRV", Moved: tc.moved, JobState: replStateCutDone, PowerReady: !tc.answering}
+		st.lmSettle(tc.v, "j")
+		if got := lmReview("rollback", "", false, st) == ""; tc.answering && got != tc.restore {
+			t.Errorf("%s: restoring without an answer allowed: %v", tc.name, got)
+		}
+		if got := lmReview("power", "", false, st) == ""; !tc.answering && got != tc.power {
+			t.Errorf("%s: turning it on without an answer allowed: %v", tc.name, got)
+		}
+	}
+}
+
+// Lab, 2026-12-24: the server was off after 7 seconds and the step took 17. A
+// check that ran while it went down heard one port and then waited 4 seconds
+// for the silent ones, and the next check came 3 seconds later.
+func TestACheckThatHearsAnAnswerDoesNotWaitForSilentPorts(t *testing.T) {
+	silent := make(chan struct{})
+	defer close(silent)
+	ask := func(up bool) bool {
+		if !up {
+			<-silent
+		}
+		return up
+	}
+	began := time.Now()
+	if got := lcWhoAnswers([]bool{false, true, false, true}, ask, 200*time.Millisecond); len(got) != 2 {
+		t.Fatalf("%d answers", len(got))
+	}
+	if took := time.Since(began); took < 150*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("took %v", took)
+	}
+	if got := lcWhoAnswers([]int{1, 2, 3}, func(int) bool { return false }, 0); len(got) != 0 {
+		t.Fatal("nothing answered, and all three were asked to the end")
+	}
+}
+
+func TestTheLogSaysWhenTheOldServerLastAnswered(t *testing.T) {
+	at := time.Date(2026, 12, 24, 3, 1, 30, 0, time.UTC)
+	start, off := at, 7*time.Second
+	var line string
+	probe := func() string {
+		if at.Sub(start) < off {
+			at = at.Add(lcAnswerGrace)
+			return "RPC on 192.0.2.10"
+		}
+		at = at.Add(4 * time.Second)
+		return ""
+	}
+	_, still := lcWaitOffWatch(lcOffWatch{Probe: probe, Window: lcOffWait, Every: lcOffEvery, Busy: lcOffBusy, Early: func(time.Time) {},
+		Log: func(s string) { line = s }, Sleep: func(d time.Duration) { at = at.Add(d) }, Now: func() time.Time { return at }})
+	if took := at.Sub(start); still != nil || took > 13*time.Second {
+		t.Fatalf("a server that was off after 7 s took %v: %+v", took, still)
+	}
+	if !strings.Contains(line, "at 6.0 s for 0.5 s: RPC on 192.0.2.10") || !strings.HasSuffix(line, "for 4.0 s: nothing.") {
+		t.Fatal(line)
+	}
+	var many lcCheckTimes
+	for i := 0; i < 40; i++ {
+		many.add(time.Duration(i)*time.Second, time.Second, "RPC")
+	}
+	if s := many.text(); strings.Count(s, "RPC") != 8 || !strings.Contains(s, "(32 more)") || !strings.Contains(s, "at 39.0 s") {
+		t.Fatal(s)
+	}
+}
+
+// Rule 447: Stop the cutover works in every step up to the restart, and says
+// no once the restart was given out.
+func TestAPersonStopsTheCutoverBeforeTheRestart(t *testing.T) {
+	now := time.Date(2026, 12, 24, 3, 27, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	for _, at := range []string{"cutover", "drives", "shutdown", "prepare"} {
+		var r lcRunner
+		_ = r.Begin("a1", "j1", lcTestPlan(), now)
+		if r.Hold("other", now) {
+			t.Fatal("another job's cutover was stopped")
+		}
+		f := &lcHoldFake{r: &r, at: at}
+		r.Run(f, func(string) {}, clock)
+		v := r.View()
+		if !f.held || v.Running || v.Done || v.StopAsked.IsZero() || r.RolledBackNow() || !strings.Contains(v.Error, "Continue the cutover") {
+			t.Fatalf("%s: held %v, %+v", at, f.held, v)
+		}
+		if last := f.calls[len(f.calls)-1]; last != at {
+			t.Fatalf("stopped in %s, and then ran %s", at, last)
+		}
+		if err := r.Begin("a1", "j1", lcTestPlan(), now); err != nil || r.Stopped() || !r.View().StopAsked.IsZero() {
+			t.Fatal("it cannot be continued:", err)
+		}
+	}
+	var r lcRunner
+	_ = r.Begin("a1", "j1", lcTestPlan(), now)
+	f := &lcHoldFake{r: &r, at: "restart"}
+	r.Run(f, func(string) {}, clock)
+	if v := r.View(); f.held || !v.Done || !v.StopAsked.IsZero() {
+		t.Fatalf("the restart was given out, so nothing may claim to have stopped it: %v %+v", f.held, v)
+	}
+	// A roll back wins over a stop: its reason is the one that is kept.
+	_ = r.Begin("a1", "j2", lcTestPlan(), now)
+	if !r.Hold("j2", now) || !r.StopFor("j2") || !r.RolledBackNow() {
+		t.Fatal("a roll back after a stop")
+	}
+}
+
+// lcHoldFake presses Stop the cutover while the step at runs.
+type lcHoldFake struct {
+	lcFake
+	r    *lcRunner
+	at   string
+	held bool
+}
+
+func (f *lcHoldFake) step(name string) error {
+	f.calls = append(f.calls, name)
+	if name == f.at {
+		f.held = f.r.Hold("j1", time.Now())
+	}
+	return nil
+}
+func (f *lcHoldFake) JobCutDone() (bool, error) { return false, nil }
+func (f *lcHoldFake) DrivesDone(time.Time) bool { return false }
+func (f *lcHoldFake) Prepared() bool            { return false }
+func (f *lcHoldFake) Cutover() error            { return f.step("cutover") }
+func (f *lcHoldFake) FinalPass() error          { return f.step("drives") }
+func (f *lcHoldFake) Shutdown() error           { return f.step("shutdown") }
+func (f *lcHoldFake) Prepare() error            { return f.step("prepare") }
+func (f *lcHoldFake) Restart() error            { return f.step("restart") }
+
+func TestTheLogSaysWhatTheTargetAnsweredToAStop(t *testing.T) {
+	for want, got := range map[string]string{
+		"confirmed":     lcStopHeard(200, []byte(`{"ok":true}`), nil),
+		"too late":      lcStopHeard(409, []byte(`{"error":"It is too late to stop"}`), nil),
+		"HTTP 502":      lcStopHeard(502, nil, nil),
+		"not confirmed": lcStopHeard(0, nil, errors.New("timed out")),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q: %s", want, got)
+		}
 	}
 }

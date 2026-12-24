@@ -121,10 +121,13 @@ type lcStillOn struct {
 	// Back: it came back (rule 441), Started: its agent says that Windows
 	// started again. Ended: the move was rolled back during the wait.
 	Back, Started, Ended bool
+	Why                  error // what ended it
 }
 
 func (e *lcStillOn) Error() string {
 	switch {
+	case e.Ended && e.Why != nil:
+		return e.Why.Error()
 	case e.Ended:
 		return errLcRolledBack.Error()
 	case e.Back:
@@ -145,6 +148,8 @@ type lcOffWatch struct {
 	Name     string
 	Window   time.Duration
 	Every    time.Duration
+	// Log gets one line with the times of the checks when the wait ends.
+	Log func(string)
 	// Busy is the time to the next check while something still answers
 	// (0: Every). The quiet checks stay Every apart.
 	Busy time.Duration
@@ -155,12 +160,50 @@ type lcOffWatch struct {
 	// Gone: it had stopped answering before this wait. Restarted, when set,
 	// says whether its Windows started again since the shutdown request, and
 	// whether that is known. Stopped ends the wait (a roll back).
-	Gone      bool
+	Gone bool
+	// BackAt is when it was found answering again before this wait.
+	BackAt    time.Time
 	Restarted func(answering string) (yes, known bool)
 	Stopped   func() bool
 	AskedAt   time.Time
 	Sleep     func(time.Duration)
 	Now       func() time.Time
+}
+
+// lcAnswerGrace is how long a check still listens once something answered.
+const lcAnswerGrace = 500 * time.Millisecond
+
+// lcWhoAnswers asks all of them at once and returns those that answer. Only a
+// check that hears nothing takes the whole time of ask: once one answers the
+// server is known to be on, and waiting for its silent ports took 4 seconds
+// more of every check that ran while the server shut down (rule 445).
+func lcWhoAnswers[T any](all []T, ask func(T) bool, grace time.Duration) []T {
+	type answer struct {
+		who T
+		up  bool
+	}
+	answers := make(chan answer, len(all))
+	for _, one := range all {
+		go func(one T) { answers <- answer{one, ask(one)} }(one)
+	}
+	var (
+		up  []T
+		end <-chan time.Time
+	)
+	for range all {
+		select {
+		case a := <-answers:
+			if a.up {
+				up = append(up, a.who)
+				if end == nil {
+					end = time.After(grace)
+				}
+			}
+		case <-end:
+			return up
+		}
+	}
+	return up
 }
 
 // lcOffKinds are what lcAnswering names, for the stage's list.
@@ -176,8 +219,12 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 		need = 1
 	}
 	quiet, last, checks, agent := 0, "", 0, ""
-	var since, back time.Time
-	gone := w.Gone
+	var since time.Time
+	gone, back := w.Gone, w.BackAt
+	var times lcCheckTimes
+	if w.Log != nil {
+		defer func() { w.Log(times.text()) }()
+	}
 	for {
 		still := func(what string) *lcStillOn {
 			return &lcStillOn{Last: what, Since: since, Checks: checks, Window: w.Window, Agent: agent, Start: start, End: w.Now()}
@@ -190,6 +237,7 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 		at := w.Now()
 		what := w.Probe()
 		checks++
+		times.add(at.Sub(start), w.Now().Sub(at), what)
 		if what != "" && w.Agent != nil {
 			agent = w.Agent(what)
 		} else if what == "" {
@@ -252,6 +300,31 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 			w.Sleep(w.Every)
 		}
 	}
+}
+
+// lcCheckTimes keeps the first and the last checks of a wait for the log.
+type lcCheckTimes struct {
+	lines []string
+	left  int
+}
+
+func (t *lcCheckTimes) add(at, took time.Duration, what string) {
+	if what == "" {
+		what = "nothing"
+	}
+	if len(t.lines) == 8 {
+		t.lines = append(t.lines[:2], t.lines[3:]...)
+		t.left++
+	}
+	t.lines = append(t.lines, fmt.Sprintf("at %.1f s for %.1f s: %s", at.Seconds(), took.Seconds(), what))
+}
+
+func (t *lcCheckTimes) text() string {
+	lines := append([]string(nil), t.lines...)
+	if t.left > 0 {
+		lines[1] += fmt.Sprintf("; (%d more)", t.left)
+	}
+	return "Checks whether the old server still answers: " + strings.Join(lines, "; ") + "."
 }
 
 // lcOffRollback says what the shutdown request changes for a rollback.
@@ -553,6 +626,9 @@ func (r *lcRunner) offWait(w lcOffWatch, power func() lcOffPower) (string, error
 	w.Stopped = r.Stopped
 	note, still := lcWaitOffWatch(w)
 	if still != nil && (still.Back || still.Ended) {
+		if still.Ended {
+			still.Why = r.StopWhy()
+		}
 		return "", still
 	}
 	if still == nil {
@@ -599,6 +675,7 @@ type lcOffMore struct {
 	done  chan struct{}
 	found string
 	check int // the check that found it, counted from the first quiet one
+	at    time.Time
 }
 
 // lcOffRest starts the other checks of lcOffChecks, each every after the
@@ -614,6 +691,7 @@ func lcOffRest(probe func() string, first time.Time, every time.Duration, sleep 
 				sleep(d)
 			}
 			m.found, m.check = probe(), i+1
+			m.at = now()
 		}
 	}()
 	return m
@@ -636,12 +714,12 @@ func (m *lcOffMore) Wait() string {
 // (livecut_again.go). An answer later on stops the cutover. confirmed gets
 // the note once every check was quiet. Checks that ended a while ago are
 // followed by one more.
-func lcOffSettle(m *lcOffMore, probe func() string, wait func() (string, error), confirmed func(string)) error {
+func lcOffSettle(m *lcOffMore, probe func() string, wait func(back time.Time) (string, error), confirmed func(string)) error {
 	justNow := m.Running()
 	what := m.Wait()
 	switch {
 	case what != "" && m.check == 2:
-		note, err := wait()
+		note, err := wait(m.at)
 		if err != nil {
 			return err
 		}

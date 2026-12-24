@@ -164,6 +164,7 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 		return true
 	}
 	var body []byte
+	stopJob := "" // the cutover that a person stops with this request
 	timeout := 30 * time.Second
 	if subPath == "volsync" && request.Method == http.MethodGet && request.URL.Query().Get("dests") == "1" {
 		timeout = replLayoutTimeout
@@ -185,6 +186,10 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 					// paused cutover, from this console.
 					fields["by"], fields["console"] = signedInAccountName(), a.computerName
 					modified = true
+					if fields["action"] == lcActStop {
+						timeout = 20 * time.Second // the target answers at once or restarts
+						stopJob = strings.TrimSpace(fmt.Sprint(fields["job"]))
+					}
 				}
 				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
 					if link, ok := a.sourceLinkForAgent(agentVal); ok {
@@ -284,6 +289,9 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	status, ct, respBody, pErr := client.Proxy(ctx, request.Method, subPath, q.Encode(), body)
 	if targetID != "" && targets != nil && timeout != replLayoutTimeout {
 		targets.noteAnswer(targetID, pErr)
+	}
+	if stopJob != "" {
+		a.jobLog(stopJob, "Live cutover: Stop the cutover was chosen here. %s", lcStopHeard(status, respBody, pErr))
 	}
 	if pErr != nil {
 		writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": "The target service did not answer: " + pErr.Error()})
@@ -388,6 +396,38 @@ func (a *application) watchRemoteLiveCutDNS(targetID, agentID, jobID string) {
 			return
 		}
 		time.Sleep(3 * time.Second)
+	}
+}
+
+// lcMovedAnswers closes the cutovers that this console still shows as running
+// once their moved server answers, and does the DNS step it would have done
+// on the target's last report (rule 446).
+func (a *application) lcMovedAnswers(agentID string, movedFor []string, at, booted time.Time) {
+	targets := a.replTargets()
+	if targets == nil {
+		return
+	}
+	for _, v := range targets.CloseMoved(agentID, movedFor, at, booted) {
+		a.vmwareLog("Live cutover of job %s: the target's last report did not arrive, but the moved server answers. The cutover is finished.", v.Job)
+		store := a.jobDNS()
+		if store == nil {
+			continue
+		}
+		entry := store.Get(agentID, v.Job)
+		if entry == nil {
+			continue
+		}
+		apply, wait := lcMovedDNS(v, entry.Settings.Enabled, entry.Status, time.Now())
+		if wait != "" {
+			store.Change(agentID, v.Job, func(s *jdStatus) { s.State, s.Message, s.At = cxWaiting, wait, time.Now().UTC() })
+			a.vmwareLog("Live cutover DNS step for job %s: %s", v.Job, wait)
+		}
+		if apply {
+			go func(job string) {
+				state, detail := a.jdAtCutover(agentID, job, "")
+				a.vmwareLog("Live cutover DNS step for job %s: %s %s", job, state, detail)
+			}(v.Job)
+		}
 	}
 }
 

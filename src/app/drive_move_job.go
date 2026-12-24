@@ -32,11 +32,38 @@ var mvStepNames = [mvStepCount]string{
 	"Make the new drive start",
 }
 
+// The steps of a catch-up. Until the fourth one the copy stays as it was.
+const (
+	mvCatchCheck = iota
+	mvCatchSnapshot
+	mvCatchCompare
+	mvCatchCopy
+	mvCatchBoot
+	mvCatchCount
+)
+
+var mvCatchNames = [mvCatchCount]string{
+	"Check both drives",
+	"Take a new snapshot of Windows",
+	"Compare both drives",
+	"Copy what changed and read it back",
+	"Make the new drive start",
+}
+
+func (s mvStatus) steps() []string {
+	if s.Catching {
+		return mvCatchNames[:]
+	}
+	return mvStepNames[:]
+}
+
 type mvStatus struct {
 	Running  bool
 	Done     bool
 	Canceled bool
-	Erased   bool // the new drive no longer holds what it held
+	Erased   bool  // the new drive no longer holds what it held
+	Catching bool  // bringing changes over to a finished copy
+	Changed  int64 // bytes a catch-up found changed
 	Step     int
 	Copied   int64
 	Checked  int64
@@ -47,33 +74,18 @@ type mvStatus struct {
 	Log      string
 }
 
-// mvMoved is the record on the new drive (moved.json). The copy of Windows
-// reads it on its first start.
-type mvMoved struct {
-	Old      string    `json:"old"` // the old drive's name
-	New      string    `json:"new"`
-	OldGUID  string    `json:"oldGuid"` // its Windows partition
-	OldID    string    `json:"oldId"`   // its unique ID in Windows
-	NewGUID  string    `json:"newGuid"`
-	Start    mvNewPart `json:"start"`
-	Recovery mvNewPart `json:"recovery"`
-	Image    bool      `json:"image"` // Recovery holds Winre.wim
-	Sector   int64     `json:"sector"`
-	Number   int       `json:"number"` // the start partition's number
-	Was      bool      `json:"wasBitLocker"`
-	At       time.Time `json:"at"`
-	Finished bool      `json:"finished"`
-}
-
 // mvEngine is everything the window asks of Windows.
 type mvEngine interface {
 	Read() (mvFacts, error)
 	Start(mvPlan) error
 	Status() mvStatus
 	Cancel()
+	// CatchUp brings a finished copy on a drive up to date. Status and
+	// Cancel are those of the copy.
+	CatchUp(disk int) error
 	// Switch turns the computer off to swap the drives, or with keep
-	// restarts it once from the new drive.
-	Switch(keep bool) error
+	// restarts it once from the drive with the finished copy.
+	Switch(disk int, keep bool) error
 	// Moved is the record when this Windows runs from a finished copy.
 	Moved() *mvMoved
 	// Settle finishes the first start; the notes say what is left.
@@ -90,6 +102,19 @@ type mvEngine interface {
 	PauseShift()
 	ShiftStatus() mvStatus
 	Shifting() (*shJob, error)
+
+	// Scan finds what uses a volume's space; it only reads.
+	Volumes() ([]spVolume, error)
+	Scan(letter string) error
+	ScanStatus() spScan
+	StopScan()
+	Show(path string) error
+	// Measure finds what Windows can clean up on a volume and how much
+	// that frees; Clean removes only the named ones.
+	Measure(letter string) error
+	Clean(letter string, keys []string) error
+	StopClean()
+	CleanStatus() spCleanStatus
 }
 
 type mvJob struct {

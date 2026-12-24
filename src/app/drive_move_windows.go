@@ -59,6 +59,8 @@ type mvWindows struct {
 	app   *application
 	job   mvJob
 	shift mvJob
+	space spJob
+	half  *mvPlan // a copy whose catch-up stopped while it was written
 }
 
 type mvScriptResult struct {
@@ -147,6 +149,8 @@ func (m *mvWindows) Read() (mvFacts, error) {
 	if j, err := m.Shifting(); err == nil && j != nil {
 		out.Facts.Hold = j.Hold
 	}
+	hpReadAll(out.Facts.Disks)
+	mvFindCopies(out.Facts)
 	return mvCheckDisks(*out.Facts), nil
 }
 
@@ -188,7 +192,9 @@ func (m *mvWindows) openLog(job *mvJob) (mvLog, func()) {
 	if err != nil {
 		return func(string, ...any) {}, func() {}
 	}
-	job.set(func(s *mvStatus) { s.Log = path })
+	if job != nil {
+		job.set(func(s *mvStatus) { s.Log = path })
+	}
 	return func(format string, args ...any) {
 		fmt.Fprintf(file, "%s  %s\r\n", uiLogStamp(time.Now()), fmt.Sprintf(format, args...))
 		_ = file.Sync()
@@ -234,44 +240,16 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 	plan = fresh
 
 	m.step(mvStepSnapshot, log)
-	volumes, sources := []string{}, map[int]mvPart{}
-	for _, p := range plan.Source.Parts {
-		if mvCopied(p) {
-			volumes, sources[p.Number] = append(volumes, p.Volume), p
-		}
-	}
-	set, err := vssCreateSnapshotSet(volumes)
+	snap, err := mvSnapshot(ctx, plan, log)
 	if err != nil {
-		return fmt.Errorf("Windows could not take a snapshot. Nothing was erased. %w", err)
+		return err
 	}
-	defer set.Close()
+	defer snap.close()
+	copies := snap.copies
 	copying, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go mvWatchRoom(copying, stop, plan.Letter+`:\`)
-	copies := map[int]*mvCopy{}
-	defer func() {
-		for _, c := range copies {
-			c.src.Close()
-		}
-	}()
-	total := int64(0)
-	for _, p := range plan.Parts {
-		if p.From == 0 {
-			continue
-		}
-		from := sources[p.From]
-		if err := set.Failed[from.Volume]; err != nil || set.Devices[from.Volume] == "" {
-			return fmt.Errorf("Windows could not take a snapshot of %s. Nothing was erased. %v", mvPartName(from), err)
-		}
-		c, err := mvOpenCopy(ctx, set.Devices[from.Volume])
-		if err != nil {
-			return fmt.Errorf("%s could not be read. Nothing was erased. %w", mvPartName(from), err)
-		}
-		copies[p.From] = c
-		total += c.bytes
-		log("%s: %s to copy.", mvPartName(from), vmFormatBytes(c.bytes))
-	}
-	m.job.set(func(s *mvStatus) { s.Total = total })
+	m.job.set(func(s *mvStatus) { s.Total = snap.bytes })
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -329,6 +307,53 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 	notes, err := mvMakeBootable(ctx, now, plan, log)
 	m.job.set(func(s *mvStatus) { s.Notes = notes })
 	return err
+}
+
+// mvSnap is one shadow copy of every partition that comes along.
+type mvSnap struct {
+	set    *vssSnapshotSet
+	copies map[int]*mvCopy // by the old drive's partition number
+	bytes  int64
+}
+
+func (s *mvSnap) close() {
+	for _, c := range s.copies {
+		c.src.Close()
+	}
+	s.set.Close()
+}
+
+func mvSnapshot(ctx context.Context, plan mvPlan, log mvLog) (*mvSnap, error) {
+	volumes, sources := []string{}, map[int]mvPart{}
+	for _, p := range plan.Source.Parts {
+		if mvCopied(p) {
+			volumes, sources[p.Number] = append(volumes, p.Volume), p
+		}
+	}
+	set, err := vssCreateSnapshotSet(volumes)
+	if err != nil {
+		return nil, fmt.Errorf("Windows could not take a snapshot. The new drive was not changed. %w", err)
+	}
+	snap := &mvSnap{set: set, copies: map[int]*mvCopy{}}
+	for _, p := range plan.Parts {
+		if p.From == 0 {
+			continue
+		}
+		from := sources[p.From]
+		if err := set.Failed[from.Volume]; err != nil || set.Devices[from.Volume] == "" {
+			snap.close()
+			return nil, fmt.Errorf("Windows could not take a snapshot of %s. The new drive was not changed. %v", mvPartName(from), err)
+		}
+		c, err := mvOpenCopy(ctx, set.Devices[from.Volume])
+		if err != nil {
+			snap.close()
+			return nil, fmt.Errorf("%s could not be read. The new drive was not changed. %w", mvPartName(from), err)
+		}
+		snap.copies[p.From] = c
+		snap.bytes += c.bytes
+		log("%s: %s in use.", mvPartName(from), vmFormatBytes(c.bytes))
+	}
+	return snap, nil
 }
 
 // mvWatchRoom stops the copy before the snapshot fills the Windows drive.
@@ -432,23 +457,43 @@ func mvControl(v mvVolume, code uint32, in []byte) error {
 	return err
 }
 
-func mvWriteCopy(ctx context.Context, c *mvCopy, p mvNewPart, step func(string, int64)) error {
+// mvLockVolume opens a partition of the new drive for itself.
+func mvLockVolume(p mvNewPart) (mvVolume, error) {
 	dst, err := mvOpenVolume(p.Volume, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_WRITE_THROUGH)
 	if err != nil {
-		return fmt.Errorf("opening the new partition: %w", err)
+		return dst, fmt.Errorf("opening the new partition: %w", err)
 	}
-	defer dst.Close()
 	for try := 0; ; try++ {
 		if err = mvControl(dst, fsctlLockVolume, nil); err == nil {
 			break
 		}
 		if try == 20 {
-			return fmt.Errorf("another program is using the new drive: %w", err)
+			dst.Close()
+			return mvVolume{}, fmt.Errorf("another program is using the new drive: %w", err)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 	_ = mvControl(dst, fsctlAllowExtendedDASD, nil)
-	// NTFS keeps a second boot sector behind its last cluster.
+	return dst, nil
+}
+
+func mvWriteCopy(ctx context.Context, c *mvCopy, p mvNewPart, step func(string, int64)) error {
+	dst, err := mvLockVolume(p)
+	if err != nil {
+		return err
+	}
+	defer dst.Close()
+	if err := mvWriteEnd(ctx, c, dst, p); err != nil {
+		return err
+	}
+	if err := mvCopyVolume(ctx, c.reader, dst, c.ranges, step); err != nil {
+		return err
+	}
+	return mvRelease(dst)
+}
+
+// mvWriteEnd writes the second boot sector, which NTFS keeps behind its last cluster.
+func mvWriteEnd(ctx context.Context, c *mvCopy, dst mvVolume, p mvNewPart) error {
 	boot := mvBuffer(mvAlign)
 	if err := mvReadFull(ctx, c.reader, boot, 0, "reading the Windows drive"); err != nil {
 		return err
@@ -458,13 +503,11 @@ func mvWriteCopy(ctx context.Context, c *mvCopy, p mvNewPart, step func(string, 
 	if string(boot[3:11]) != "NTFS    " || sector < 512 || sector > mvAlign || at <= 0 || at+sector > p.Bytes {
 		return errors.New("the snapshot does not start with an NTFS boot sector that fits")
 	}
-	if err := mvWriteFull(ctx, dst, boot[:sector], at); err != nil {
-		return err
-	}
-	if err := mvCopyVolume(ctx, c.reader, dst, c.ranges, step); err != nil {
-		return err
-	}
-	// Windows looks at the partition anew and finds the copied NTFS.
+	return mvWriteFull(ctx, dst, boot[:sector], at)
+}
+
+// mvRelease lets Windows look at the partition anew and find the copied NTFS.
+func mvRelease(dst mvVolume) error {
 	if err := mvControl(dst, fsctlDismountVolume, nil); err != nil {
 		return fmt.Errorf("releasing the new partition: %w", err)
 	}
@@ -663,6 +706,14 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 	_, old := facts.source()
 	record := mvMoved{Old: plan.Source.Name, New: plan.Target.Name, OldGUID: old.GUID, OldID: plan.Source.UniqueID, NewGUID: parts["windows"].GUID, Start: start,
 		Recovery: parts["recovery"], Image: image != "", Sector: plan.Target.Sector, Number: int(info.number), Was: plan.BitLocker, At: time.Now()}
+	for _, p := range plan.Parts {
+		for _, from := range plan.Source.Parts {
+			if p.From != 0 && p.From == from.Number {
+				p.FromGUID = from.GUID
+			}
+		}
+		record.Parts = append(record.Parts, p)
+	}
 	err = mvWithLetter(parts["windows"].Volume, func(root string) error {
 		if err := mvAdjustWindows(root, plan, record); err != nil {
 			return err
@@ -675,9 +726,6 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 	})
 	if err != nil {
 		return notes, err
-	}
-	if err := mvSetType(start, mvEFIType, 0); err != nil {
-		return notes, fmt.Errorf("marking the start partition: %w", err)
 	}
 	if err := mvSetType(parts["recovery"], mvRecoveryType, mvNoLetter|mvRequired); err != nil {
 		return notes, fmt.Errorf("marking the recovery partition: %w", err)
@@ -695,6 +743,10 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 		if err != nil {
 			return notes, fmt.Errorf("saving the new drive's cache: %w", err)
 		}
+	}
+	// The last step: a drive without a start partition is not a finished copy.
+	if err := mvSetType(start, mvEFIType, 0); err != nil {
+		return notes, fmt.Errorf("marking the start partition: %w", err)
 	}
 	return notes, nil
 }
@@ -986,11 +1038,8 @@ func mvFirmwareEntry(label string, start mvNewPart, number int, sector int64) (u
 	return 0, errors.New("the firmware has no free start entry")
 }
 
-func (m *mvWindows) Switch(keep bool) error {
-	m.job.mu.Lock()
-	done, plan := m.job.st.Done, m.job.plan
-	m.job.mu.Unlock()
-	if !done {
+func (m *mvWindows) Switch(number int, keep bool) error {
+	if m.job.status().Running {
 		return errMoveNotBuilt
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -999,16 +1048,17 @@ func (m *mvWindows) Switch(keep bool) error {
 	if err != nil {
 		return err
 	}
-	disk := facts.disk(plan.Target.Number)
-	if disk == nil || disk.UniqueID != plan.Target.UniqueID {
-		return errors.New("The new drive is no longer connected")
+	disk := facts.disk(number)
+	if disk == nil || disk.Copy == nil {
+		return errors.New("The new drive with the copy of Windows is no longer connected")
 	}
+	source, _ := facts.source()
 	if !keep {
 		// The new drive may take the very place, and with the same model
 		// also the name, that the old one has in Windows' list of devices.
 		for _, p := range disk.Parts {
-			if win := plan.windows(); p.Offset == win.Offset && p.Volume != "" {
-				err := mvWithLetter(p.Volume, func(root string) error { return mvKeepOldOffline(root, plan.Source.Device, false) })
+			if p.GUID == disk.Copy.NewGUID && p.Volume != "" {
+				err := mvWithLetter(p.Volume, func(root string) error { return mvKeepOldOffline(root, source.Device, false) })
 				if err != nil {
 					return fmt.Errorf("The new drive could not be made ready for the swap: %w", err)
 				}

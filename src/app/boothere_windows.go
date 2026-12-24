@@ -355,6 +355,11 @@ func (a *application) bhRestart(delay int) *userMsg {
 	if !permReady && (rec == nil || rec.Removed) {
 		return &userMsg{Say: "This computer has no boot entry for a copy yet.", Do: "Prepare it first."}
 	}
+	if !permReady {
+		if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil {
+			return m
+		}
+	}
 	msg := "Starting as the moved server from its copy."
 	if permReady {
 		msg = "Moving the running server onto its physical disks."

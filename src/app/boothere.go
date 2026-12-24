@@ -129,6 +129,11 @@ type bhRecord struct {
 	PreparedBy string    `json:"preparedBy,omitempty"`
 	RestartAt  time.Time `json:"restartAt,omitempty"`
 	Removed    bool      `json:"removed,omitempty"`
+	// NeverRan: rolled back before this computer started from the copy.
+	NeverRan bool `json:"neverRan,omitempty"`
+	// Disarmed: its cutover was stopped, so the next start is this computer's
+	// own Windows until the cutover is continued (rule 447).
+	Disarmed bool `json:"disarmed,omitempty"`
 	// Data are the server's other disks, attached at every start of the
 	// moved server (AGENTS.md rule 214).
 	Data []string `json:"data,omitempty"`
