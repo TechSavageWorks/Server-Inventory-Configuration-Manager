@@ -619,3 +619,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [437](rules/431-440.md#rule-437) | The app says how long the old server's services are down |
 | [438](rules/431-440.md#rule-438) | Permissions are compared before the stop when the last comparison cannot count |
 | [439](rules/431-440.md#rule-439) | A version-only change reuses the Windows pass of the tree it came from |
+| [440](rules/431-440.md#rule-440) | Drive Toolkit, a separate program: moves Windows to a new drive, extends drives, moves partitions |

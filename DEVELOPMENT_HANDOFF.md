@@ -5,6 +5,11 @@
 - The signed build of #1340's head 0a5297d0 passed a full lab cutover; access, owner and audit changes made in the last two minutes before the stop all arrived.
 - In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458868081) and from [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458873442) to 3.6.59 each passed 46 checks.
 
+## Drive Toolkit, a separate program (2026-12-23)
+
+- [User page](docs/DRIVE_TOOLKIT.md), rule 440. Own version in `release/DRIVE_TOOLKIT`, own releases under `drive-toolkit-v…` tags, never GitHub's latest release. Build with `python scripts/build_drive_toolkit.py --tests`.
+- Tested with virtual disks and a whole Windows 11 in a virtual machine. Not yet tested on physical drives.
+
 ## Journals made larger by themselves, real downtime · 3.6.58 published (2026-12-23)
 
 - [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.58) shipped at 20:35 UTC from [bd582f131275](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bd582f1312752341a7341e8ded91a0e6ccac13ba) via #1339, batch #1341 and #1342. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51430402087) passed. See the [published verification](docs/VALIDATION.md#3658-published-verification).

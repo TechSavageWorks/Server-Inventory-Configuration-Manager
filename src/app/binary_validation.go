@@ -147,7 +147,7 @@ func validateVersionResource(file *pe.File, expectedVersion string) error {
 	if binary.LittleEndian.Uint32(blob[fixed+8:]) != ms || binary.LittleEndian.Uint32(blob[fixed+12:]) != ls || binary.LittleEndian.Uint32(blob[fixed+16:]) != ms || binary.LittleEndian.Uint32(blob[fixed+20:]) != ls {
 		return errors.New("Windows file/product version does not match the manifest")
 	}
-	for key, value := range map[string]string{"ProductName": "Server Inventory Configuration Manager", "OriginalFilename": stableExecutableName, "FileVersion": expectedVersion, "ProductVersion": expectedVersion} {
+	for key, value := range map[string]string{"ProductName": updateProductName, "OriginalFilename": stableExecutableName, "FileVersion": expectedVersion, "ProductVersion": expectedVersion} {
 		needle := append(utf16Bytes(key), 0, 0)
 		// String value begins on a DWORD boundary after its key.
 		keyBytes := utf16Bytes(key)

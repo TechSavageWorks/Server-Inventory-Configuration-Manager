@@ -1,0 +1,284 @@
+//go:build drivetoolkit
+
+package main
+
+// Runs on real Windows storage, only when asked to: with virtual disks on a
+// throwaway build machine (scripts/Test-DriveToolkit.ps1), or as a whole move
+// inside a test VM. Both erase the named disk.
+
+import (
+	"context"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func mvLabApp(t *testing.T) *mvWindows {
+	t.Helper()
+	if !isAdministrator() {
+		t.Fatal("run this as administrator")
+	}
+	dir := t.TempDir()
+	a := &application{admin: true, powerShellPath: powershellPath(), shutdown: make(chan struct{})}
+	a.update.appDataRoot, a.update.logsDir = dir, dir
+	a.update.updateLogPath = dir + `\window.log`
+	return &mvWindows{app: a}
+}
+
+func mvLabNumber(t *testing.T, name string) int {
+	t.Helper()
+	v := os.Getenv(name)
+	if v == "" {
+		t.Skip(name + " is not set")
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestMoveReadsThisComputer(t *testing.T) {
+	if os.Getenv("DRIVE_TOOLKIT_READ") == "" {
+		t.Skip("DRIVE_TOOLKIT_READ is not set")
+	}
+	f, err := mvLabApp(t).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, part := f.source()
+	if source == nil || part.Used <= 0 || part.Cluster == 0 || part.GUID == "" && source.Style == "GPT" {
+		t.Fatalf("%+v", f)
+	}
+	if f.UEFI != (source.Style == "GPT") { // Windows itself starts from GPT only with UEFI
+		t.Fatalf("UEFI %t with a %s drive", f.UEFI, source.Style)
+	}
+	for _, d := range f.Disks {
+		t.Logf("%+v", d)
+	}
+}
+
+// TestMoveVirtualDisks moves drive letter DRIVE_TOOLKIT_LETTER of one virtual
+// disk to the disk DRIVE_TOOLKIT_TARGET, as a move of Windows does up to the
+// start files, which need a Windows.
+func TestMoveVirtualDisks(t *testing.T) {
+	target := mvLabNumber(t, "DRIVE_TOOLKIT_TARGET")
+	m, ctx := mvLabApp(t), context.Background()
+	f, err := m.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Letter, f.UEFI, f.Block = os.Getenv("DRIVE_TOOLKIT_LETTER"), true, ""
+	for i := range f.Disks {
+		if f.Disks[i].Bus == "File Backed Virtual" {
+			f.Disks[i].Bus = "NVMe"
+		} else {
+			f.Disks[i].ReadOnly = true // never a real drive
+		}
+	}
+	plan, err := mvMakePlan(mvCheckDisks(f), target, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	volumes := []string{}
+	for _, p := range plan.Source.Parts {
+		if mvCopied(p) {
+			volumes = append(volumes, p.Volume)
+		}
+	}
+	set, err := vssCreateSnapshotSet(volumes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+	made, err := m.script(ctx, "Prepare", map[string]any{"target": plan.Target, "parts": plan.Parts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range made.Parts {
+		if p.Offset != plan.Parts[i].Offset || p.Bytes != plan.Parts[i].Bytes || p.GUID == "" || (p.Volume == "") != (p.Kind == "reserved") {
+			t.Fatalf("%+v", p)
+		}
+		if p.From != 0 {
+			var volume string
+			for _, old := range plan.Source.Parts {
+				if old.Number == p.From {
+					volume = old.Volume
+				}
+			}
+			c, err := mvOpenCopy(ctx, set.Devices[volume])
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = mvWriteCopy(ctx, c, p, func(string, int64) {})
+			c.src.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := mvExtend(p, plan.Target.Sector); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%s %s from %s", p.Kind, p.Volume, volume)
+		}
+		switch p.Kind {
+		case "start":
+			err = mvSetType(p, mvEFIType, 0)
+		case "recovery":
+			err = mvSetType(p, mvRecoveryType, mvNoLetter|mvRequired)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", p.Kind, err)
+		}
+		if info, err := mvPartitionInfo(p.Volume); p.Volume != "" && (err != nil || info.guid() != p.GUID) {
+			t.Fatalf("%s %+v %v", p.Kind, info, err)
+		}
+	}
+}
+
+// TestMoveWholeWindows is the whole move in a test VM: the running Windows to
+// the disk DRIVE_TOOLKIT_VM_TARGET, then the switch to it when
+// DRIVE_TOOLKIT_KEEP is set, with the VM turned off.
+func TestMoveWholeWindows(t *testing.T) {
+	target := mvLabNumber(t, "DRIVE_TOOLKIT_VM_TARGET")
+	m := mvLabApp(t)
+	if !strings.Contains(mvLabModel(t), "Virtual Machine") {
+		t.Fatal("this is not a virtual machine")
+	}
+	if program := os.Getenv("DRIVE_TOOLKIT_EXE"); program != "" {
+		mvProgram = func() (string, error) { return program, nil }
+	}
+	f, err := m.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want int64
+	if text := os.Getenv("DRIVE_TOOLKIT_SIZE"); text != "" {
+		if want, err = strconv.ParseInt(text, 10, 64); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan, err := mvMakePlan(f, target, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(plan); err != nil {
+		t.Fatal(err)
+	}
+	for m.Status().Running {
+		time.Sleep(time.Second)
+	}
+	st := m.Status()
+	if log, err := os.ReadFile(st.Log); err == nil {
+		t.Log(string(log))
+	}
+	if !st.Done || st.Copied != st.Total || st.Checked != st.Total {
+		t.Fatalf("%+v", st)
+	}
+	t.Logf("%+v", st)
+	if os.Getenv("DRIVE_TOOLKIT_KEEP") != "" {
+		if err := m.Switch(true); err != nil {
+			t.Fatal(err)
+		}
+		// Turned off instead, so the old disk can be read before the new
+		// Windows has ever run.
+		for _, args := range [][]string{{"/a"}, {"/s", "/t", "5"}} {
+			if _, err := mvRun(context.Background(), "shutdown.exe", args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// TestMoveFirstStart does in the moved Windows what the buttons of the
+// first-start page do: settle, here, offline, read or use.
+func TestMoveFirstStart(t *testing.T) {
+	do := os.Getenv("DRIVE_TOOLKIT_FIRST")
+	if do == "" {
+		t.Skip("DRIVE_TOOLKIT_FIRST is not set")
+	}
+	m := mvLabApp(t)
+	moved := m.Moved()
+	if moved == nil {
+		t.Fatal("this Windows does not know that it was moved")
+	}
+	t.Logf("%+v", *moved)
+	var notes []string
+	var err error
+	switch do {
+	case "settle":
+		notes, err = m.Settle()
+	case "here":
+		err = m.StartHere()
+	default:
+		err = m.UseOld(do)
+	}
+	if err != nil || len(notes) > 0 {
+		t.Fatal(notes, err)
+	}
+	f, err := m.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Disks {
+		t.Logf("%d %s offline=%t readonly=%t boot=%t %q", d.Number, vmFormatBytes(d.Bytes), d.Offline, d.ReadOnly, d.Boot, d.Block)
+	}
+}
+
+func mvLabModel(t *testing.T) string {
+	out, err := mvRun(context.Background(), "reg.exe", "query", `HKLM\HARDWARE\DESCRIPTION\System\BIOS`, "/v", "SystemProductName")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestMovePartitionForReal moves the partition DRIVE_TOOLKIT_SHIFT (its GUID)
+// on the disk DRIVE_TOOLKIT_TARGET by DRIVE_TOOLKIT_BY bytes, or continues a
+// move with 0. With DRIVE_TOOLKIT_DIE the program ends without any clean-up
+// once so many bytes are moved.
+func TestMovePartitionForReal(t *testing.T) {
+	guid := os.Getenv("DRIVE_TOOLKIT_SHIFT")
+	if guid == "" {
+		t.Skip("only on a throwaway machine")
+	}
+	disk, m := mvLabNumber(t, "DRIVE_TOOLKIT_TARGET"), mvLabApp(t)
+	by, err := strconv.ParseInt(os.Getenv("DRIVE_TOOLKIT_BY"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	die, _ := strconv.ParseInt(os.Getenv("DRIVE_TOOLKIT_DIE"), 10, 64)
+	left, err := m.Shifting()
+	if err != nil || (left != nil) != (by == 0) {
+		t.Fatal(left != nil, err)
+	}
+	if by == 0 {
+		f, err := m.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := f.disk(disk); d == nil || !strings.Contains(d.Block, "still being moved") {
+			t.Fatalf("the drive could be erased: %+v", d)
+		}
+		err = m.ContinueShift()
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if err := m.Shift(disk, guid, by); err != nil {
+		t.Fatal(err)
+	}
+	st := m.ShiftStatus()
+	for ; st.Running; st = m.ShiftStatus() {
+		if die > 0 && st.Copied > die {
+			os.Exit(9)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if log, err := os.ReadFile(st.Log); err == nil {
+		t.Log(string(log))
+	}
+	if left, err := m.Shifting(); !st.Done || left != nil || err != nil {
+		t.Fatalf("%+v, left %t, %v", st, left != nil, err)
+	}
+}

@@ -1,0 +1,240 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"math/rand"
+	"strings"
+	"testing"
+)
+
+func mvExample() mvFacts {
+	return mvFacts{Computer: "DESK-01", Letter: "C", UEFI: true, Recovery: true, Disks: []mvDisk{
+		{Number: 0, Name: "Example NVMe 500 GB", Serial: "EX-0001", Bus: "NVMe", Bytes: 500_107_862_016, Sector: 512, Style: "GPT", Health: "Healthy", Boot: true, System: true, Parts: []mvPart{
+			{Number: 1, Offset: growMiB, Bytes: 100 * growMiB, Kind: "start", FS: "FAT32"},
+			{Number: 2, Offset: 101 * growMiB, Bytes: 16 * growMiB, Kind: "reserved"},
+			{Number: 3, Offset: 117 * growMiB, Bytes: 400*growGiB + 512, Kind: "data", Letter: "C", FS: "NTFS", Used: 200 * growGiB, Cluster: 4096, Volume: "v3"},
+			{Number: 4, Offset: 401 * growGiB, Bytes: 700 * growMiB, Kind: "recovery", FS: "NTFS", Volume: "v4"},
+			{Number: 5, Offset: 402 * growGiB, Bytes: 40 * growGiB, Kind: "data", Letter: "D", Label: "Files", FS: "NTFS", Used: 10 * growGiB, Volume: "v5"},
+			{Number: 6, Offset: 442 * growGiB, Bytes: 10 * growGiB, Kind: "other"},
+		}},
+		{Number: 2, Name: "Example NVMe 2 TB", Serial: "EX-0002", Bus: "USB", Bytes: 2_000_398_934_016, Sector: 512, Style: "RAW", Health: "Healthy"},
+	}}
+}
+
+func TestMovePlanGivesWindowsTheExtraRoom(t *testing.T) {
+	f := mvExample()
+	p, err := mvMakePlan(f, 2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds, at := "", int64(growMiB)
+	for _, part := range p.Parts {
+		kinds += part.Kind + " "
+		if part.Offset != at || part.Offset%growMiB != 0 || part.Bytes%growMiB != 0 {
+			t.Fatalf("gap or odd size: %+v", part)
+		}
+		at += part.Bytes
+	}
+	if kinds != "start reserved recovery data windows " {
+		t.Fatal(kinds)
+	}
+	if at > p.Target.Bytes-growMiB || p.Unused != 0 || p.Target.Bytes-at >= 2*growMiB {
+		t.Fatalf("the drive is not filled: ends at %d of %d, unused %d", at, p.Target.Bytes, p.Unused)
+	}
+	if w := p.windows(); w.Bytes < 1700*growGiB || w.From != 3 || w.Letter != "C" {
+		t.Fatalf("%+v", w)
+	}
+	if len(p.LeftOut) != 1 || p.LeftOut[0].Number != 6 || p.CopyBytes != 210*growGiB {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestMovePlanFitsExactlyAndCapsHugeDrives(t *testing.T) {
+	f := mvExample()
+	need := mvNeed(f.Disks[0])
+	f.Disks[1].Bytes = need
+	p, err := mvMakePlan(f, 2, 0)
+	if err != nil || p.windows().Bytes != 400*growGiB+growMiB {
+		t.Fatalf("%+v %v", p.windows(), err)
+	}
+	f.Disks[1].Bytes = need - 1
+	if _, err := mvMakePlan(f, 2, 0); err == nil || !strings.Contains(err.Error(), "Too small") {
+		t.Fatal(err)
+	}
+	f.Disks[1].Bytes = 24 << 40
+	p, err = mvMakePlan(f, 2, 0)
+	if err != nil || p.windows().Bytes/4096 > 1<<32-1 || p.Unused < 7<<40 {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestMovePlanLeavesRoomBehindWindows(t *testing.T) {
+	f := mvExample()
+	all, err := mvMakePlan(f, 2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{all.Least, 700 * growGiB, all.Most} {
+		p, err := mvMakePlan(f, 2, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := p.Parts[len(p.Parts)-1]
+		if last.Kind != "windows" || last.Bytes != want || p.Unused != all.Unused+all.Most-want {
+			t.Fatalf("%d: %+v, unused %d", want, last, p.Unused)
+		}
+	}
+	for _, want := range []int64{all.Least - growMiB, all.Most + 1} {
+		if _, err := mvMakePlan(f, 2, want); err == nil {
+			t.Fatalf("%d was accepted", want)
+		}
+	}
+}
+
+func TestMoveRefusals(t *testing.T) {
+	for name, change := range map[string]func(*mvFacts){
+		"the Windows drive":   func(f *mvFacts) { f.Disks[1].Number = 0; f.Disks = f.Disks[:1] },
+		"a start drive":       func(f *mvFacts) { f.Disks[1].System = true },
+		"a page file":         func(f *mvFacts) { f.Disks[1].PageFile = true },
+		"read only":           func(f *mvFacts) { f.Disks[1].ReadOnly = true },
+		"other sectors":       func(f *mvFacts) { f.Disks[1].Sector = 4096 },
+		"failing":             func(f *mvFacts) { f.Disks[1].Health = "Warning" },
+		"network storage":     func(f *mvFacts) { f.Disks[1].Bus = "iSCSI" },
+		"BIOS":                func(f *mvFacts) { f.UEFI = false },
+		"MBR":                 func(f *mvFacts) { f.Disks[0].Style = "MBR" },
+		"not NTFS":            func(f *mvFacts) { f.Disks[0].Parts[2].FS = "ReFS" },
+		"a virtual disk file": func(f *mvFacts) { f.Disks[0].Bus = "File Backed Virtual" },
+		"no Windows drive":    func(f *mvFacts) { f.Letter = "" },
+	} {
+		f := mvExample()
+		change(&f)
+		target := 2
+		if name == "the Windows drive" {
+			target = 0
+		}
+		if _, err := mvMakePlan(f, target, 0); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	// A swapped or repartitioned drive is not the reviewed one.
+	a, b := mvExample().Disks[1], mvExample().Disks[1]
+	b.Parts = []mvPart{{Number: 1, Bytes: growGiB}}
+	if a.identity() == b.identity() {
+		t.Fatal("new content was not noticed")
+	}
+}
+
+type mvMemory struct {
+	data    []byte
+	writes  []int64
+	flaky   int
+	damage  int64
+	flushes int
+}
+
+func (m *mvMemory) ReadAt(p []byte, off int64) (int, error) {
+	if m.flaky > 0 {
+		m.flaky--
+		return 0, errors.New("the device is not ready")
+	}
+	n := copy(p, m.data[off:])
+	if m.damage >= off && m.damage < off+int64(n) && m.damage > 0 {
+		p[m.damage-off] ^= 1
+	}
+	return n, nil
+}
+func (m *mvMemory) WriteAt(p []byte, off int64) (int, error) {
+	m.writes = append(m.writes, off)
+	return copy(m.data[off:], p), nil
+}
+func (m *mvMemory) Flush() error { m.flushes++; return nil }
+
+func TestMoveCopyWritesTheStartLastAndReadsBack(t *testing.T) {
+	mvRetryWait = 0
+	size := 3*mvChunk + 8192
+	src := &mvMemory{data: make([]byte, size), flaky: 2}
+	rand.New(rand.NewSource(1)).Read(src.data)
+	ranges := []vmCopyRange{{Start: 0, Length: 8192}, {Start: 32768, Length: 2 * mvChunk}, {Start: size - 4096, Length: 4096}}
+	run := func(ctx context.Context, dst *mvMemory) (map[string]int64, error) {
+		done := map[string]int64{}
+		err := mvCopyVolume(ctx, src, dst, ranges, func(half string, n int64) { done[half] += n })
+		return done, err
+	}
+	dst := &mvMemory{data: make([]byte, size)}
+	done, err := run(context.Background(), dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make([]byte, size)
+	for _, r := range ranges {
+		copy(want[r.Start:r.Start+r.Length], src.data[r.Start:])
+	}
+	if !bytes.Equal(dst.data, want) {
+		t.Fatal("the copy differs")
+	}
+	if last := dst.writes[len(dst.writes)-1]; last != 0 || dst.flushes < 2 {
+		t.Fatalf("last write at %d, %d flushes", last, dst.flushes)
+	}
+	if total := replRangeBytes(ranges); done["copy"] != total || done["check"] != total {
+		t.Fatalf("%v of %d", done, total)
+	}
+
+	bad := &mvMemory{data: make([]byte, size), damage: mvChunk + 5}
+	if _, err := run(context.Background(), bad); err == nil || !strings.Contains(err.Error(), "different data") {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(bad.data[:8192], make([]byte, 8192)) {
+		t.Fatal("a copy that failed its check looks finished")
+	}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := run(stopped, &mvMemory{data: make([]byte, size)}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func TestMoveIdentifiers(t *testing.T) {
+	id, err := mvMountedID("{00112233-4455-6677-8899-AABBCCDDEEFF}")
+	if err != nil || !bytes.Equal(id, append([]byte("DMIO:ID:"), 0x33, 0x22, 0x11, 0, 0x55, 0x44, 0x77, 0x66, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff)) {
+		t.Fatalf("%x %v", id, err)
+	}
+	if _, err := mvMountedID("C:"); err == nil {
+		t.Fatal("not a partition ID")
+	}
+	start := mvNewPart{GUID: "00112233-4455-6677-8899-aabbccddeeff", Offset: 1 << 20, Bytes: 300 << 20}
+	entry, err := mvBootOption("AB", start, 1, 512)
+	want := append([]byte{1, 0, 0, 0, 0, 0, 'A', 0, 'B', 0, 0, 0,
+		4, 1, 42, 0, 1, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0x60, 9, 0, 0, 0, 0, 0}, id[8:]...)
+	want = append(want, 2, 2, 4, 4, 70, 0)
+	for _, c := range `\EFI\Microsoft\Boot\bootmgfw.efi` + "\x00" {
+		want = append(want, byte(c), 0)
+	}
+	want = append(want, 0x7f, 0xff, 4, 0)
+	want[4] = byte(len(want) - 12)
+	if err != nil || !bytes.Equal(entry, want) {
+		t.Fatalf("%v\n%x\n%x", err, entry, want)
+	}
+	if got := mvBootFirst([]byte{0, 0, 5, 0, 1, 0x20}, 5); !bytes.Equal(got, []byte{5, 0, 0, 0, 1, 0x20}) {
+		t.Fatalf("%x", got)
+	}
+}
+
+func TestMoveNeedsRoomForTheSnapshot(t *testing.T) {
+	f := mvExample()
+	_, c := f.source()
+	c.Used = c.Bytes - 22*growGiB // nearly full, with room enough
+	if why := mvSourceBlock(f); why != "" {
+		t.Fatal(why)
+	}
+	c.Used = c.Bytes - 2*growGiB
+	if why := mvSourceBlock(f); !strings.Contains(why, "Free at least") {
+		t.Fatal(why)
+	}
+	f = mvExample()
+	f.Disks[1].Style = "Dynamic"
+	if why := mvTargetBlock(f, f.Disks[1]); !strings.Contains(why, "dynamic volume") {
+		t.Fatal(why)
+	}
+}
