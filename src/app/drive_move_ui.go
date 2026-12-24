@@ -55,6 +55,8 @@ type mvScreen struct {
 	sayTone  ui.Tone
 	keep     int
 	leaving  bool
+	target   mvDisk // the drive with the copy, on the last page
+	catchErr string
 	shift    shScreen
 	space    spScreen
 	shell    *mvShell
@@ -280,7 +282,12 @@ func (s *mvScreen) progress(st mvStatus) {
 	s.st = st
 	if !st.Running {
 		s.started = false
+		if st.Catching {
+			s.caughtUp(st)
+			return
+		}
 		if st.Done {
+			s.target, s.catchErr = s.plan.Target, ""
 			// Both drives stay in unless the new one hangs on a USB cable.
 			s.page, s.keep = mvPageStart, 1
 			if s.plan.Target.Bus == "USB" {
@@ -303,14 +310,27 @@ func (s *mvScreen) numbers() {
 		return
 	}
 	done, all := s.st.Copied+s.st.Checked, 2*s.st.Total
+	comparing := s.st.Catching && s.st.Step < mvCatchCopy
+	if comparing {
+		all = s.st.Total
+	}
 	s.bar.Part = 0
 	if all > 0 {
 		s.bar.Part = math.Min(1, float64(done)/float64(all))
 	}
 	s.pct.Text = fmt.Sprintf("%d%%", int(s.bar.Part*100))
+	if s.st.Catching && s.st.Total == 0 {
+		s.pct.Text, s.amount.Text = "", ""
+		return
+	}
 	what := "Copying: " + vmFormatBytes(s.st.Copied) + " of " + vmFormatBytes(s.st.Total)
 	if s.st.Checked > 0 {
 		what = "Reading the copy back: " + vmFormatBytes(s.st.Checked) + " of " + vmFormatBytes(s.st.Total)
+	}
+	if comparing {
+		what = "Compared " + vmFormatBytes(s.st.Copied) + " of " + vmFormatBytes(s.st.Total)
+	} else if s.st.Catching {
+		what = "Changed since the copy: " + spSize(s.st.Changed)
 	}
 	if s.st.Rate > 0 && all > done {
 		what += "  ·  " + vmFormatBytes(int64(s.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(all-done)/s.st.Rate) + " left"
@@ -490,6 +510,14 @@ func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 	}
 	card.Children = append(card.Children, mvText("On it now: "+mvHolds(d), 12.5, ui.WeightNormal, ui.ToneText))
 	card.Children = append(card.Children, hpNotice(d, false)...)
+	if d.Copy != nil {
+		when := d.Copy.At.Local().Format("January 2, 3:04 PM")
+		if d.Copy.Used {
+			card.Children = append(card.Children, mvText("It holds a copy of this Windows from "+when+" that has already been used, so changes cannot be brought over anymore.", 12.5, ui.WeightNormal, ui.ToneMuted))
+		} else {
+			card.Children = append(card.Children, ui.HBox(10, mvText("Windows was copied to it on "+when+".", 12.5, ui.WeightSemibold, ui.ToneGood), ui.Spacer(), ui.SecondaryButton("Start from it…", "", func() { s.useCopy(d) })))
+		}
+	}
 	card.Cursor = ui.CursorHand
 	card.OnClick = func() { s.chosen, s.say = number, ""; s.render() }
 	card.StyleFn = func(x *ui.Ctx) ui.Style {
@@ -558,6 +586,9 @@ func mvPartTitle(p mvPart) string {
 
 func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	title := "Copying Windows to " + mvDriveName(s.plan.Target)
+	if s.st.Catching {
+		title = "Catching up " + mvDriveName(s.target)
+	}
 	if !s.st.Running {
 		title = "The copy stopped"
 	}
@@ -565,7 +596,7 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	s.pct = ui.Text("", 14, ui.WeightBold, ui.ToneText)
 	s.amount = mvText("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	steps := ui.VBox(8)
-	for i, name := range mvStepNames {
+	for i, name := range s.st.steps() {
 		icon, tone := "", ui.ToneMuted
 		switch {
 		case i < s.st.Step:
@@ -586,8 +617,12 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	page = []ui.Widget{card}
 	s.numbers()
 	if s.st.Running {
-		page = append(page, mvText("You can keep using this computer. Files you change from now on are not on the new drive, so finish and start from it soon.", 12.5, ui.WeightNormal, ui.ToneMuted))
-		stop := ui.SecondaryButton("Cancel the copy", "", nil)
+		hint, label := "You can keep using this computer. What you change meanwhile is brought over before the computer starts from the new drive.", "Cancel the copy"
+		if s.st.Catching {
+			hint, label = "Leave the computer alone until this is done. What you save from now on is only on the old drive.", "Cancel"
+		}
+		page = append(page, mvText(hint, 12.5, ui.WeightNormal, ui.ToneMuted))
+		stop := ui.SecondaryButton(label, "", nil)
 		stop.OnClick = func() {
 			stop.Disabled = true
 			s.tell("Stopping…", ui.ToneMuted)
@@ -604,20 +639,36 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	} else {
 		what += " Neither was the new drive."
 	}
+	if s.st.Catching {
+		what = "Your Windows drive was not changed. The new drive cannot start until the catch-up is finished."
+	}
 	if s.st.Canceled {
-		page = append(page, ui.Notice("about", "You canceled the copy. "+what, ui.ToneMuted))
+		page = append(page, ui.Notice("about", "You stopped it. "+what, ui.ToneMuted))
 	} else {
 		page = append(page, ui.Notice("safetyWarn", s.st.Error+"\n"+what, ui.ToneBad))
 	}
 	if s.st.Log != "" {
 		page = append(page, mvText("Log: "+s.st.Log, 12, ui.WeightNormal, ui.ToneMuted))
 	}
-	return page, []ui.Widget{ui.PrimaryButton("Start again", func() { s.page, s.st = mvPagePick, mvStatus{}; s.read() })}
+	again := func() { s.page, s.st = mvPagePick, mvStatus{}; s.read() }
+	if s.st.Catching {
+		return page, []ui.Widget{ui.SecondaryButton("Copy everything again", "", again), ui.PrimaryButton("Try the catch-up again", s.catchUp)}
+	}
+	return page, []ui.Widget{ui.PrimaryButton("Start again", again)}
 }
 
 func (s *mvScreen) startPage() (page, foot []ui.Widget) {
-	name := mvDriveName(s.plan.Target)
-	page = []ui.Widget{ui.Notice("check", "Windows is on "+name+". Every copied part was read back and matched.", ui.ToneGood)}
+	name := mvDriveName(s.target)
+	text := "Windows is on " + name + ". Every copied part was read back and matched."
+	if s.st.Catching && s.st.Done {
+		text = "The copy on " + name + " is up to date. " + spSize(s.st.Changed) + " had changed and was read back after copying."
+	} else if s.target.Copy != nil {
+		text = "Windows was copied to " + name + " on " + s.target.Copy.At.Local().Format("January 2, 3:04 PM") + "."
+	}
+	page = []ui.Widget{ui.Notice("check", text, ui.ToneGood)}
+	if s.catchErr != "" {
+		page = append(page, ui.Notice("safetyWarn", s.catchErr+"\nThe copy on the new drive is as it was before.", ui.ToneBad))
+	}
 	for _, n := range s.st.Notes {
 		page = append(page, ui.Notice("safetyWarn", n, ui.ToneWarn))
 	}
@@ -627,29 +678,85 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 		&ui.Choice{Title: "Keep both drives in", Desc: "The computer restarts from the new drive once. When it works, press one button there to keep starting from it. The old drive is kept offline, so the new Windows cannot change it."})
 	pick.Cols, pick.Selected = 2, s.keep
 	pick.OnPick = func(i int) { s.keep = i; s.render() }
-	page = append(page, pick, mvText("Keep the old drive as it is until you have used the new one for a while. Anything you change in this Windows from now on is only on the old drive.", 12.5, ui.WeightNormal, ui.ToneMuted))
-	label := "Turn off"
-	if s.keep == 1 {
-		label = "Restart from the new drive"
+	page = append(page, pick)
+	off := s.keep == 0
+	do := mvIf(off, "turn off") + mvIf(!off, "restart")
+	page = append(page, mvCard(mvText("Bring the latest changes over first", 13, ui.WeightSemibold, ui.ToneText),
+		mvText("Files you saved since the copy began are not on the new drive yet. Catch up compares both drives, copies only what changed, and then the computer "+mvIf(off, "turns off")+mvIf(!off, "restarts")+". It reads both drives completely, which takes about as long as reading the old drive once.", 12.5, ui.WeightNormal, ui.ToneMuted),
+		mvText("Save your work and close your programs before you press it, and leave the computer alone until it is done.", 12.5, ui.WeightNormal, ui.ToneText)),
+		mvText("Keep the old drive as it is until you have used the new one for a while.", 12.5, ui.WeightNormal, ui.ToneMuted))
+	skip := ui.SecondaryButton(mvIf(off, "Turn off")+mvIf(!off, "Restart")+" without the changes", "", s.switchNow)
+	run := ui.PrimaryButton("Catch up and "+do, s.catchUp)
+	skip.Disabled, run.Disabled = s.leaving, s.leaving
+	return page, []ui.Widget{skip, run}
+}
+
+func (s *mvScreen) switchNow() {
+	if s.leaving {
+		return
 	}
-	run := ui.PrimaryButton(label, func() {
-		s.leaving = true
-		s.tell(mvIf(s.keep == 0, "Turning off…")+mvIf(s.keep == 1, "Restarting…"), ui.ToneMuted)
+	s.leaving = true
+	s.tell(mvIf(s.keep == 0, "Turning off…")+mvIf(s.keep != 0, "Restarting…"), ui.ToneMuted)
+	s.render()
+	keep, disk := s.keep != 0, s.target.Number
+	go func() {
+		err := s.eng.Switch(disk, keep)
+		s.Post(func() {
+			if err != nil {
+				s.leaving = false
+				s.tell(err.Error()+". You can also choose the new drive in the computer's own start menu.", ui.ToneBad)
+			}
+			s.render()
+		})
+	}()
+}
+
+// catchUp brings the changes over and then does what the page says.
+func (s *mvScreen) catchUp() {
+	if s.busy() || s.leaving {
+		return
+	}
+	s.eng.StopScan()
+	if err := s.eng.CatchUp(s.target.Number); err != nil {
+		s.tell(err.Error(), ui.ToneBad)
 		s.render()
-		keep := s.keep == 1
-		go func() {
-			err := s.eng.Switch(keep)
-			s.Post(func() {
-				if err != nil {
-					s.leaving = false
-					s.tell(err.Error()+". You can also choose the new drive in the computer's own start menu.", ui.ToneBad)
-				}
-				s.render()
-			})
-		}()
-	})
-	run.Disabled = s.keep < 0 || s.leaving
-	return page, []ui.Widget{run}
+		return
+	}
+	s.page, s.say, s.catchErr = mvPageCopy, "", ""
+	s.st = mvStatus{Running: true, Catching: true}
+	s.follow()
+	s.render()
+}
+
+// caughtUp ends a catch-up: a finished one goes on with the switch; one that
+// stopped before it wrote anything leaves the earlier copy usable.
+func (s *mvScreen) caughtUp(st mvStatus) {
+	s.say = ""
+	switch {
+	case st.Done:
+		s.page = mvPageStart
+		if len(st.Notes) == 0 {
+			s.switchNow()
+			return
+		}
+	case !st.Erased:
+		s.page = mvPageStart
+		s.catchErr = st.Error
+		if st.Canceled {
+			s.catchErr = "You stopped the catch-up."
+		}
+	}
+	s.render()
+}
+
+// useCopy opens the last page for a drive that was copied earlier.
+func (s *mvScreen) useCopy(d mvDisk) {
+	s.target, s.st, s.say, s.catchErr = d, mvStatus{}, "", ""
+	s.page, s.keep = mvPageStart, 1
+	if d.Bus == "USB" {
+		s.keep = 0
+	}
+	s.render()
 }
 
 func (s *mvScreen) movedPage() (page, foot []ui.Widget) {

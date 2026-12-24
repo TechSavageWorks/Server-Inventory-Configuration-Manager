@@ -40,7 +40,8 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 
 - **Choose the size:** C: gets all of the new drive, the same size as now, or a size you type. The rest stays free right behind C: for another partition.
 - **Keep both drives in, or swap them.** With both in, the new Windows keeps the old drive offline until you press a button.
-- **You can keep working** during the copy. Files you change after it starts are not on the new drive.
+- **You can keep working** during the copy, and for days after it.
+- **Catch up before you switch:** Drive Toolkit compares both drives and copies only what changed since the copy, then restarts or turns the computer off.
 
 ### Partitions
 
@@ -95,11 +96,12 @@ These are drawn by the app's own window on Windows, with example drives.
 3. Run `Drive-Toolkit.exe` and allow it to run as administrator.
 4. On **Move Windows**, pick the new drive and press **Review**.
 5. Choose how much C: gets, check the drive's name and serial number, tick the box and press **Erase and copy**. Everything on the new drive is erased.
-6. When the copy is done, choose **Keep both drives in** or **Swap the drives**.
+6. When the copy is done, choose **Keep both drives in** or **Swap the drives**. Save your work, close your programs and press **Catch up and restart** or **Catch up and turn off**.
 
 ## How to use
 
-- **Keep both drives in:** press **Restart from the new drive**. When Windows runs from it, open Drive Toolkit and press **Always start from this drive**.
+- **Keep both drives in:** press **Catch up and restart**. When Windows runs from it, open Drive Toolkit and press **Always start from this drive**.
+- **Switch on another day:** open Drive Toolkit again and press **Start from it…** on the new drive. This works until the new Windows has started once.
 - **Use the old drive again:** in the new Windows, press **Open it read-only** or **Use it as a normal drive**.
 - **Extend a drive:** open **Extend a drive** and press **Extend…** next to it.
 - **Move a partition:** open **Move a partition** and press **Move…** next to it. **Pause** stops it safely. The partition can be used again once the move is finished.
@@ -124,7 +126,7 @@ Drive Toolkit checks GitHub when it opens, every 5 minutes while it is open, and
 
 ## Development
 
-Read [AGENTS.md](../AGENTS.md) and rules [440](agents/rules/431-440.md#rule-440), [442 and 443](agents/rules/441-450.md#rule-442) first.
+Read [AGENTS.md](../AGENTS.md) and rules [440](agents/rules/431-440.md#rule-440), [442 to 444](agents/rules/441-450.md#rule-442) first.
 
 ```powershell
 npm ci --prefix .\scripts\icon-tools

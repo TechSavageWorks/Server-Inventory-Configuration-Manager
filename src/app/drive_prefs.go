@@ -170,6 +170,12 @@ func (s *mvScreen) mayClose(refusal string) bool {
 	case s.eng.ShiftStatus().Running:
 		title, yes = "Pause the move and close?", "Pause and close"
 		text = "A partition is still being moved. It cannot be used until the move is finished. Open Drive Toolkit again to continue where it stopped."
+	case s.eng.Status().Running && s.eng.Status().Catching:
+		title, yes = "Stop the catch-up and close?", "Stop and close"
+		text = "The new drive is still being brought up to date. Your Windows drive is not changed."
+		if s.eng.Status().Erased {
+			text += " The new drive cannot start until you copy Windows to it again."
+		}
 	case s.eng.Status().Running:
 		title, yes = "Stop the copy and close?", "Stop and close"
 		text = "Windows is still being copied. Your Windows drive is not changed. The new drive stays unusable until you copy again."

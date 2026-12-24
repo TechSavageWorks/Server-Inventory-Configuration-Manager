@@ -264,7 +264,6 @@ try {
     Say 'Moving Windows'
     $text = Guest {
         $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
-        $env:DRIVE_TOOLKIT_KEEP = '1'
         $env:DRIVE_TOOLKIT_SIZE = [string]60GB # the rest stays free for a new partition
         $env:DRIVE_TOOLKIT_EXE = 'C:\Lab\Drive-Toolkit.exe'
         $ErrorActionPreference = 'Continue'
@@ -274,6 +273,33 @@ try {
     Check 'The move' $moved $text
     Check 'Windows Recovery was copied' ($text -notmatch 'could not be|were not found')
     if (-not $moved) { throw 'The move failed' }
+
+    Say 'Working on in the old Windows, then catching up'
+    Restart-Guest
+    Guest {
+        $ErrorActionPreference = 'Stop'
+        $first = @(Get-ChildItem C:\Fill | Sort-Object Name)
+        Remove-Item $first[0].FullName
+        Rename-Item $first[1].FullName 'renamed.bin'
+        $stream = [IO.File]::OpenWrite($first[2].FullName)
+        $stream.Position = 200MB
+        $stream.Write((New-Object byte[] 5000), 0, 5000)
+        $stream.Dispose()
+        New-Item -ItemType Directory C:\Fill\Later | Out-Null
+        1..500 | ForEach-Object { Set-Content -LiteralPath "C:\Fill\Later\note$_.txt" -Value "Saved after the copy $_" }
+        reg.exe add HKLM\SOFTWARE\DriveToolkitLater /v Saved /d after-the-copy /f | Out-Null
+        reg.exe add HKCU\Software\DriveToolkitLater /v Saved /d after-the-copy /f | Out-Null
+    }
+    $files = @(Get-GuestHashes)
+    $text = Guest {
+        $env:DRIVE_TOOLKIT_VM_TARGET = [string](Get-Disk | Where-Object { $_.Size -eq 120GB }).Number
+        $env:DRIVE_TOOLKIT_EXE = 'C:\Lab\Drive-Toolkit.exe'
+        $ErrorActionPreference = 'Continue'
+        & C:\Lab\drive-toolkit.test.exe '-test.v' '-test.run' '^TestMoveCatchUpWindows$' '-test.timeout' '60m' 2>&1 | Out-String
+    }
+    $caught = $text -match '(?m)^--- PASS: TestMoveCatchUpWindows'
+    Check 'The catch-up' $caught $text
+    if (-not $caught) { throw 'The catch-up failed' }
 
     Wait-Off
     $one = Get-DiskHash $old
@@ -293,6 +319,8 @@ try {
     Check 'The page file is still on E:' ($now.PageFile -like 'E:*')
     $after = @(Get-GuestHashes)
     Check 'Every file is the same' (-not (Compare-Object $files $after)) (Compare-Object $files $after | Select-Object -First 20)
+    $later = Guest { (Get-ItemProperty HKLM:\SOFTWARE\DriveToolkitLater, HKCU:\Software\DriveToolkitLater).Saved; (Get-Content C:\Fill\Later\note500.txt) }
+    Check 'What was saved after the copy is there' (($later -join '|') -eq 'after-the-copy|after-the-copy|Saved after the copy 500') $later
     Send-Yes
     Start-Sleep 60
     Save-Screen '3-first-start-page'
@@ -381,6 +409,22 @@ try {
     $now = Read-Guest
     Check 'The old Windows still starts from its disk' (@($now.Disks | Where-Object { $_ -match ' 36 GB boot=True' }).Count -eq 1 -and $now.Recovery -match 'harddisk') $now
     Check 'Its files are the same' (-not (Compare-Object $files @(Get-GuestHashes)))
+
+    Say 'A new Windows that was used is never caught up'
+    Stop-Guest
+    Add-VMHardDiskDrive -VMName $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 2 -Path $new
+    Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMHardDiskDrive -VMName $vm -ControllerLocation 0)
+    Start-VM $vm
+    Wait-Guest
+    $text = Guest {
+        $new = Get-Disk | Where-Object { $_.Size -eq 120GB }
+        if ($new.IsOffline) { Set-Disk -Number $new.Number -IsOffline $false }
+        $env:DRIVE_TOOLKIT_VM_TARGET = [string]$new.Number
+        $env:DRIVE_TOOLKIT_USED = '1'
+        $ErrorActionPreference = 'Continue'
+        & C:\Lab\drive-toolkit.test.exe '-test.v' '-test.run' '^TestMoveCatchUpWindows$' 2>&1 | Out-String
+    }
+    Check 'It is refused' ($text -match '(?m)^--- PASS: TestMoveCatchUpWindows') $text
 } catch {
     $script:problems += [string]$_
     Say "STOPPED  $_"
