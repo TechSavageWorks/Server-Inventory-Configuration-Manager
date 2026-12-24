@@ -30510,7 +30510,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function lcDownNote(cv,o,rolled){
     var at=Date.parse(rpTime(cv.downSince)||'');if(!at||rolled){return '';}
     // When it ended is not known here, so no length is claimed (rule 443).
-    if(cv.heardLater){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'. This computer did not hear when the moved server took over.';}
+    if(rpTime(cv.heardAt)){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'. This computer did not hear when the moved server took over.';}
     if(o&&o.away){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'.';}
     var j=o&&o.agent?rpJob(o.agent,cv.job):null,s=j&&j.status&&j.status.state,end=Date.parse(rpTime(cv.finished)||'');
     if(cv.done){return end>at?'The old server\'s services were down for '+lcClock((end-at)/1000)+' up to the restart, from '+fmtClock(cv.downSince)+' on.':'';}
@@ -30556,7 +30556,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var ttl=el('strong','lc-tl-title',lost?'Cutover: last heard at step '+(pr.index+1)+' of '+pr.total:rolled?'Cutover rolled back':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
     head.appendChild(el('span','mp-chip'+(rolled?' warning':cv.done?' good':waits||lost?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
     var startA=Date.parse(rpTime(cv.started)||''),endA=Date.parse(rpTime(cv.finished)||'');
-    var when=lost?'Last heard '+fmtClock(lost.at):cv.heardLater?'Finished before '+fmtClock(cv.finished):cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000+Number(cv.earlierSeconds||0))+(cv.earlierRuns>0?' in '+(cv.earlierRuns+1)+' runs':''):'');
+    var when=lost?'Last heard '+fmtClock(lost.at):rpTime(cv.heardAt)?'Finished before '+fmtClock(cv.finished):cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000+Number(cv.earlierSeconds||0))+(cv.earlierRuns>0?' in '+(cv.earlierRuns+1)+' runs':''):'');
     var right=el('span','lc-tl-eta',cv.running&&!lost&&pr.eta>0?'Final copy '+xferDuration(pr.eta)+' left':when);if(cv.running&&!lost&&pr.eta>0&&when){right.title=when;}head.appendChild(right);box.appendChild(head);
     var down=lcDownNote(cv,{agent:o.agent,away:!!lost},rolled);if(down){var dn=el('div','lc-down vm-note'+(cv.done||cv.running?'':' xfer-error'),down);dn.setAttribute('data-lc-down','');box.appendChild(dn);}
     var bar=el('div','mp-bar '+(rolled?'warning':cv.done?'good':waits||lost?'warning':cv.error&&!cv.running?'danger':'active')),fill=el('span','mp-bar-fill');fill.style.width=pr.pct+'%';bar.appendChild(fill);
@@ -32539,7 +32539,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // a save, a pause or a cutover. A status poll cannot clear a failed
       // destination inventory in the editor.
       var status=full?'rpDestReadStatus':'rpPlanReadStatus';
-      if(here&&edit===rpEditing){vmSetStatus(status,err||'',!!err);}
+      // A target whose cutover is done runs as the moved server now: nothing answers as that target again, and nothing is wrong.
+      var dcv=err&&!full&&rpDetail&&!edit?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,gone=!!(dcv&&dcv.done&&!dcv.running&&!rpTime(dcv.rolledBack));
+      if(here&&edit===rpEditing){vmSetStatus(status,gone?'':err||'',!!err&&!gone);}
       if(err){return;}
       var obj=data||{};
       if(!full&&prior){obj.dests=prior.dests;obj.blankDisks=prior.blankDisks;}
@@ -34843,8 +34845,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!j||!j.spec){return null;}
     var id=j.spec.id,st=j.status||{};
     if(cv&&cv.job===id&&(!cv.agent||cv.agent===agent)&&cv.done&&!cv.running&&!cv.error&&!rpTime(cv.rolledBack)){
+      // Heard of afterwards (rule 443): new to this computer from then on.
       var rs=vmArr(cv.steps).filter(function(x){return x.id==='restart';})[0];
-      if(rs&&rs.state==='done'&&rpTime(cv.finished)){return {key:'lc|'+cv.finished,at:cv.finished};}
+      if(rs&&rs.state==='done'&&rpTime(cv.finished)){return {key:'lc|'+cv.finished,at:rpTime(cv.heardAt)||cv.finished};}
     }
     if(st.state==='cut-over'&&st.stopReceipt&&rpTime(st.stopReceipt.mark)){return {key:'mv|'+st.stopReceipt.mark,at:rpTime(st.cutoverDone)||st.stopReceipt.mark};}
     // A VM cutover: the automatic startup verified the new VM's boot and

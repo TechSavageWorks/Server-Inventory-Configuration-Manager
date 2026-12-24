@@ -63,10 +63,11 @@ type lcView struct {
 	Steps    []lcStep  `json:"steps"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitempty"`
-	// HeardLater: the target's last report never arrived, and the moved
-	// server's own answer ended this record (rule 443). Finished is when it
-	// answered, not when the cutover ended.
-	HeardLater bool `json:"heardLater,omitempty"`
+	// HeardAt is set when the target's last report never arrived and the
+	// moved server's own answer ended this record (rule 443). Finished is
+	// then when that Windows started, or else when it answered: the cutover
+	// ended before.
+	HeardAt time.Time `json:"heardAt,omitempty"`
 	// EarlierSeconds is how long the runs before this one took, EarlierRuns
 	// how many there were: a cutover that was continued took all of them.
 	EarlierSeconds float64 `json:"earlierSeconds,omitempty"`
@@ -658,7 +659,7 @@ const (
 	lcOffChecks = 3
 	lcOffEvery  = 10 * time.Second
 	// lcOffBusy is the time between checks while something still answers.
-	lcOffBusy = 3 * time.Second
+	lcOffBusy = time.Second
 	lcOffWait = 20 * time.Minute
 )
 

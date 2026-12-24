@@ -13110,11 +13110,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   if(process.env.SIMM_LM_SHOT){await p.locator('#rpLiveSteps').screenshot({path:process.env.SIMM_LM_SHOT+'/lost.png'});}
   // The moved server answers: this computer's record is closed, also while the page still holds the target's last word.
   f.volsync.cutover=JSON.parse(JSON.stringify(info.liveCut));const kept=info.liveCut.steps;
-  Object.assign(info.liveCut,{done:true,running:false,heardLater:true,finished:iso(1e3),steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'done'}]});ag.movedFor=['jobA'];
+  const silent=r=>r.request().method()==='GET'?r.fulfill({status:502,json:{ok:false,error:'BIRCH is not answering. It may be restarting. This is asked again every few seconds.'}}):r.fallback();await p.route('**/api/repl/volsync*',silent);
+  await p.waitForFunction(()=>/BIRCH is not answering/.test(document.querySelector('#rpPlanReadStatus').textContent),null,{timeout:20000});
+  Object.assign(info.liveCut,{done:true,running:false,heardAt:iso(1e3),finished:iso(1e3),steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'done'}]});ag.movedFor=['jobA'];
   await p.waitForFunction(()=>{const n=document.querySelector('#rpLiveSteps [data-lc-timeline]');return n&&/Cutover finished/.test(n.textContent)&&/Finished before/.test(n.textContent)&&!/Took|were down for/.test(n.textContent)&&!document.querySelector('[data-lc-lost]');},null,{timeout:20000});
   await p.waitForFunction(()=>{const d=document.querySelector('#rpcoDialog');return d&&d.open&&/Post-cutover checklist/.test(d.textContent);},null,{timeout:20000});
+  await p.waitForFunction(()=>!document.querySelector('#rpPlanReadStatus').textContent,null,{timeout:10000});await p.unroute('**/api/repl/volsync*',silent);
   await p.locator('#rpcoClose').click();
-  info.liveCut.steps=kept;delete info.liveCut.heardLater;delete info.liveCut.downSince;delete live.lastContact;delete ag.movedFor;delete ag.tellsMoved;f.volsync.cutover=info.liveCut;
+  info.liveCut.steps=kept;delete info.liveCut.heardAt;delete info.liveCut.downSince;delete live.lastContact;delete ag.movedFor;delete ag.tellsMoved;f.volsync.cutover=info.liveCut;
   Object.assign(info.liveCut,{done:true,running:false,rolledBack:iso(88e6)});f.repl.targets[0].live.reachable=true;job.status.state='idle';
   await p.waitForFunction(()=>!document.querySelector('#rpRows [data-lc-away]'),null,{timeout:20000});
   // An older target of a job that replicates is offered too, and updates with one press.

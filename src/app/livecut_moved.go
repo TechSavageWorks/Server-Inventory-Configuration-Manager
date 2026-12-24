@@ -15,8 +15,8 @@ const lcMovedDNSFor = 6 * time.Hour
 
 // lcClosedByMove is the finished record of v, whose target last answered at
 // heard, once agent said at that it runs as the moved server of the jobs in
-// movedFor. It is nil when that settles nothing. v itself stays as it is.
-func lcClosedByMove(v *lcView, heard time.Time, agent string, movedFor []string, at time.Time) *lcView {
+// movedFor, whose Windows started at booted (zero: unknown). It is nil when that settles nothing. v itself stays as it is.
+func lcClosedByMove(v *lcView, heard time.Time, agent string, movedFor []string, at, booted time.Time) *lcView {
 	if v == nil || v.Done || !v.RolledBack.IsZero() || v.Agent != agent || v.Job == "" || !at.After(heard) || !at.After(v.Started) {
 		return nil
 	}
@@ -29,7 +29,10 @@ func lcClosedByMove(v *lcView, heard time.Time, agent string, movedFor []string,
 	}
 	out := *v
 	out.Running, out.Done, out.Error, out.Paused = false, true, "", nil
-	out.Finished, out.HeardLater = at, true
+	out.Finished, out.HeardAt = at, at
+	if booted.After(heard) && booted.Before(at) {
+		out.Finished = booted
+	}
 	out.Steps = append([]lcStep(nil), v.Steps...)
 	for i := range out.Steps {
 		if s := &out.Steps[i]; s.State != "done" && s.State != "skipped" {
@@ -45,7 +48,7 @@ func lcClosedByMove(v *lcView, heard time.Time, agent string, movedFor []string,
 
 // CloseMoved ends every cutover of agent that is still shown as unfinished
 // although its moved server answers, and returns them.
-func (c *replTargetConsole) CloseMoved(agent string, movedFor []string, at time.Time) []lcView {
+func (c *replTargetConsole) CloseMoved(agent string, movedFor []string, at, booted time.Time) []lcView {
 	if len(movedFor) == 0 {
 		return nil
 	}
@@ -56,7 +59,7 @@ func (c *replTargetConsole) CloseMoved(agent string, movedFor []string, at time.
 		if live == nil || live.Info == nil {
 			continue
 		}
-		v := lcClosedByMove(live.Info.LiveCut, live.LastContact, agent, movedFor, at)
+		v := lcClosedByMove(live.Info.LiveCut, live.LastContact, agent, movedFor, at, booted)
 		if v == nil {
 			continue
 		}

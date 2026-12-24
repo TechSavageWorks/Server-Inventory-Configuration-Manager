@@ -136,7 +136,7 @@ type replConsole struct {
 	// agent (outside c.mu) so completed rounds and cutovers are recorded.
 	onHistory func(agent replAgentRecord, prev, cur *replAgentLive)
 	// onMoved is told of every answer of a moved server (rule 443).
-	onMoved func(agent string, movedFor []string, at time.Time)
+	onMoved func(agent string, movedFor []string, at, booted time.Time)
 }
 
 // replLiveCachePath is where the last known jobs of each agent are kept,
@@ -691,7 +691,11 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 	cb, moved := c.onHistory, c.onMoved
 	c.mu.Unlock()
 	if live.Reachable && moved != nil && len(live.MovedFor) > 0 {
-		moved(id, live.MovedFor, live.LastContact)
+		booted := time.Time{} // an agent from before 3.6.60 doesn't say
+		if len(live.Jobs) > 0 && live.Jobs[0].AwakeMs > 0 {
+			booted = live.Observed.Add(-time.Duration(live.Jobs[0].AwakeMs) * time.Millisecond)
+		}
+		moved(id, live.MovedFor, live.LastContact, booted)
 	}
 	if live.Reachable && cb != nil {
 		cb(recCopy, prev, live)

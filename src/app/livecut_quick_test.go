@@ -35,10 +35,10 @@ func TestTheFirstQuietCheckLetsThePreparationStart(t *testing.T) {
 		return lcOffWatch{Probe: probe, Sleep: c.Sleep, Now: c.Now, Early: func(first time.Time) { early++; firstAt = first }}
 	}
 	note, err := r.offWait(watch(), nil)
-	if err != nil || early != 1 || c.at.Sub(begun) != 6*time.Second || strings.Contains(strings.ToLower(note), "confirmed off") {
+	if err != nil || early != 1 || c.at.Sub(begun) != 5*time.Second || strings.Contains(strings.ToLower(note), "confirmed off") {
 		t.Fatalf("%q %v after %s, early %d", note, err, c.at.Sub(begun), early)
 	}
-	if !firstAt.Equal(begun.Add(6 * time.Second)) {
+	if !firstAt.Equal(begun.Add(5 * time.Second)) {
 		t.Fatal("the first quiet check began", firstAt)
 	}
 	// Somebody says it is off: every check comes first.

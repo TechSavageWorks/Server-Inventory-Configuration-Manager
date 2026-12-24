@@ -1020,35 +1020,21 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 // lcAnswering tries every address and port at once and names what answered:
 // a connection or a refusal both mean the computer is up.
 func lcAnswering(ips, ports []string, agentPort string) string {
-	type hit struct{ ip, port string }
-	var (
-		mu   sync.Mutex
-		hits []hit
-		wg   sync.WaitGroup
-	)
+	type door struct{ ip, port string }
+	var doors []door
 	for _, ip := range ips {
 		for _, port := range ports {
-			wg.Add(1)
-			go func(ip, port string) {
-				defer wg.Done()
-				conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, port), 4*time.Second)
-				up := err == nil
-				if conn != nil {
-					conn.Close()
-				}
-				var errno syscall.Errno
-				if err != nil && errors.As(err, &errno) && errno == wsaeConnRefused {
-					up = true
-				}
-				if up {
-					mu.Lock()
-					hits = append(hits, hit{ip, port})
-					mu.Unlock()
-				}
-			}(ip, port)
+			doors = append(doors, door{ip, port})
 		}
 	}
-	wg.Wait()
+	hits := lcWhoAnswers(doors, func(d door) bool {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(d.ip, d.port), 4*time.Second)
+		if conn != nil {
+			conn.Close()
+		}
+		var errno syscall.Errno
+		return err == nil || errors.As(err, &errno) && errno == wsaeConnRefused
+	}, lcAnswerGrace)
 	if len(hits) == 0 {
 		return ""
 	}

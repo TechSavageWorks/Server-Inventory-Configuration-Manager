@@ -23,20 +23,26 @@ func TestTheMovedServerEndsACutoverItsTargetNeverReported(t *testing.T) {
 	heard, at := began.Add(10*time.Minute), began.Add(20*time.Minute)
 	v := lcMovedCase(began)
 	for name, got := range map[string]*lcView{
-		"the old server":          lcClosedByMove(v, heard, "ag1", nil, at),
-		"another job's server":    lcClosedByMove(v, heard, "ag1", []string{"jobB"}, at),
-		"another agent":           lcClosedByMove(v, heard, "ag2", []string{"jobA"}, at),
-		"an answer from before":   lcClosedByMove(v, heard, "ag1", []string{"jobA"}, heard.Add(-time.Second)),
-		"a cutover rolled back":   lcClosedByMove(&lcView{Agent: "ag1", Job: "jobA", RolledBack: heard, Started: began}, heard, "ag1", []string{"jobA"}, at),
-		"a cutover known as done": lcClosedByMove(&lcView{Agent: "ag1", Job: "jobA", Done: true, Started: began}, heard, "ag1", []string{"jobA"}, at),
+		"the old server":          lcClosedByMove(v, heard, "ag1", nil, at, time.Time{}),
+		"another job's server":    lcClosedByMove(v, heard, "ag1", []string{"jobB"}, at, time.Time{}),
+		"another agent":           lcClosedByMove(v, heard, "ag2", []string{"jobA"}, at, time.Time{}),
+		"an answer from before":   lcClosedByMove(v, heard, "ag1", []string{"jobA"}, heard.Add(-time.Second), time.Time{}),
+		"a cutover rolled back":   lcClosedByMove(&lcView{Agent: "ag1", Job: "jobA", RolledBack: heard, Started: began}, heard, "ag1", []string{"jobA"}, at, time.Time{}),
+		"a cutover known as done": lcClosedByMove(&lcView{Agent: "ag1", Job: "jobA", Done: true, Started: began}, heard, "ag1", []string{"jobA"}, at, time.Time{}),
 	} {
 		if got != nil {
 			t.Fatalf("%s closed the cutover: %+v", name, got)
 		}
 	}
-	got := lcClosedByMove(v, heard, "ag1", []string{"jobB", "jobA"}, at)
-	if got == nil || got.Running || !got.Done || !got.HeardLater || !got.Finished.Equal(at) || got.DownSince != v.DownSince {
+	got := lcClosedByMove(v, heard, "ag1", []string{"jobB", "jobA"}, at, time.Time{})
+	if got == nil || got.Running || !got.Done || !got.HeardAt.Equal(at) || !got.Finished.Equal(at) || got.DownSince != v.DownSince {
 		t.Fatalf("the moved server did not close it: %+v", got)
+	}
+	if up := lcClosedByMove(v, heard, "ag1", []string{"jobA"}, at, heard.Add(time.Minute)); !up.Finished.Equal(heard.Add(time.Minute)) || !up.HeardAt.Equal(at) {
+		t.Fatalf("the start of the moved server's Windows is known: %+v", up)
+	}
+	if up := lcClosedByMove(v, heard, "ag1", []string{"jobA"}, at, heard.Add(-time.Minute)); !up.Finished.Equal(at) {
+		t.Fatal("a start from before the target's last answer cannot be this one")
 	}
 	for _, s := range got.Steps {
 		want := "done"
@@ -64,10 +70,10 @@ func TestAClosedCutoverStaysClosed(t *testing.T) {
 	if !before[0].Live.cutting() {
 		t.Fatal("the case does not start as a running cutover")
 	}
-	if got := c.CloseMoved("ag1", []string{"jobA"}, time.Now().UTC()); len(got) != 1 || got[0].Job != "jobA" {
+	if got := c.CloseMoved("ag1", []string{"jobA"}, time.Now().UTC(), time.Time{}); len(got) != 1 || got[0].Job != "jobA" {
 		t.Fatalf("closed %+v", got)
 	}
-	if again := c.CloseMoved("ag1", []string{"jobA"}, time.Now().UTC()); len(again) != 0 {
+	if again := c.CloseMoved("ag1", []string{"jobA"}, time.Now().UTC(), time.Time{}); len(again) != 0 {
 		t.Fatal("it was closed twice")
 	}
 	if !before[0].Live.Info.LiveCut.Running {
@@ -80,7 +86,7 @@ func TestAClosedCutoverStaysClosed(t *testing.T) {
 	}
 	next := &replTargetConsole{path: path, targets: c.targets, live: map[string]*replTargetLive{}}
 	next.loadLiveCache()
-	if l := next.live["tg1"]; l == nil || l.Info == nil || !l.Info.LiveCut.Done || !l.Info.LiveCut.HeardLater {
+	if l := next.live["tg1"]; l == nil || l.Info == nil || !l.Info.LiveCut.Done || l.Info.LiveCut.HeardAt.IsZero() {
 		t.Fatal("the closed cutover was not saved")
 	}
 }

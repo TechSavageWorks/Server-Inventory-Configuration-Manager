@@ -219,3 +219,56 @@ func TestARollbackAsksOnlyWhatNobodyKnows(t *testing.T) {
 		}
 	}
 }
+
+// Lab, 2026-12-24: the server was off after 7 seconds and the step took 17. A
+// check that ran while it went down heard one port and then waited 4 seconds
+// for the silent ones, and the next check came 3 seconds later.
+func TestACheckThatHearsAnAnswerDoesNotWaitForSilentPorts(t *testing.T) {
+	silent := make(chan struct{})
+	defer close(silent)
+	ask := func(up bool) bool {
+		if !up {
+			<-silent
+		}
+		return up
+	}
+	began := time.Now()
+	if got := lcWhoAnswers([]bool{false, true, false, true}, ask, 200*time.Millisecond); len(got) != 2 {
+		t.Fatalf("%d answers", len(got))
+	}
+	if took := time.Since(began); took < 150*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("took %v", took)
+	}
+	if got := lcWhoAnswers([]int{1, 2, 3}, func(int) bool { return false }, 0); len(got) != 0 {
+		t.Fatal("nothing answered, and all three were asked to the end")
+	}
+}
+
+func TestTheLogSaysWhenTheOldServerLastAnswered(t *testing.T) {
+	at := time.Date(2026, 12, 24, 3, 1, 30, 0, time.UTC)
+	start, off := at, 7*time.Second
+	var line string
+	probe := func() string {
+		if at.Sub(start) < off {
+			at = at.Add(lcAnswerGrace)
+			return "RPC on 192.0.2.10"
+		}
+		at = at.Add(4 * time.Second)
+		return ""
+	}
+	_, still := lcWaitOffWatch(lcOffWatch{Probe: probe, Window: lcOffWait, Every: lcOffEvery, Busy: lcOffBusy, Early: func(time.Time) {},
+		Log: func(s string) { line = s }, Sleep: func(d time.Duration) { at = at.Add(d) }, Now: func() time.Time { return at }})
+	if took := at.Sub(start); still != nil || took > 13*time.Second {
+		t.Fatalf("a server that was off after 7 s took %v: %+v", took, still)
+	}
+	if !strings.Contains(line, "at 6.0 s for 0.5 s: RPC on 192.0.2.10") || !strings.HasSuffix(line, "for 4.0 s: nothing.") {
+		t.Fatal(line)
+	}
+	var many lcCheckTimes
+	for i := 0; i < 40; i++ {
+		many.add(time.Duration(i)*time.Second, time.Second, "RPC")
+	}
+	if s := many.text(); strings.Count(s, "RPC") != 8 || !strings.Contains(s, "(32 more)") || !strings.Contains(s, "at 39.0 s") {
+		t.Fatal(s)
+	}
+}

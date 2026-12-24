@@ -145,6 +145,8 @@ type lcOffWatch struct {
 	Name     string
 	Window   time.Duration
 	Every    time.Duration
+	// Log gets one line with the times of the checks when the wait ends.
+	Log func(string)
 	// Busy is the time to the next check while something still answers
 	// (0: Every). The quiet checks stay Every apart.
 	Busy time.Duration
@@ -165,6 +167,42 @@ type lcOffWatch struct {
 	Now       func() time.Time
 }
 
+// lcAnswerGrace is how long a check still listens once something answered.
+const lcAnswerGrace = 500 * time.Millisecond
+
+// lcWhoAnswers asks all of them at once and returns those that answer. Only a
+// check that hears nothing takes the whole time of ask: once one answers the
+// server is known to be on, and waiting for its silent ports took 4 seconds
+// more of every check that ran while the server shut down (rule 442).
+func lcWhoAnswers[T any](all []T, ask func(T) bool, grace time.Duration) []T {
+	type answer struct {
+		who T
+		up  bool
+	}
+	answers := make(chan answer, len(all))
+	for _, one := range all {
+		go func(one T) { answers <- answer{one, ask(one)} }(one)
+	}
+	var (
+		up  []T
+		end <-chan time.Time
+	)
+	for range all {
+		select {
+		case a := <-answers:
+			if a.up {
+				up = append(up, a.who)
+				if end == nil {
+					end = time.After(grace)
+				}
+			}
+		case <-end:
+			return up
+		}
+	}
+	return up
+}
+
 // lcOffKinds are what lcAnswering names, for the stage's list.
 var lcOffKinds = []struct{ key, label string }{{"the agent", "The agent"}, {"file sharing", "File sharing"}, {"RPC", "RPC"}, {"remote desktop", "Remote desktop"}}
 
@@ -180,6 +218,10 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 	quiet, last, checks, agent := 0, "", 0, ""
 	var since time.Time
 	gone, back := w.Gone, w.BackAt
+	var times lcCheckTimes
+	if w.Log != nil {
+		defer func() { w.Log(times.text()) }()
+	}
 	for {
 		still := func(what string) *lcStillOn {
 			return &lcStillOn{Last: what, Since: since, Checks: checks, Window: w.Window, Agent: agent, Start: start, End: w.Now()}
@@ -192,6 +234,7 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 		at := w.Now()
 		what := w.Probe()
 		checks++
+		times.add(at.Sub(start), w.Now().Sub(at), what)
 		if what != "" && w.Agent != nil {
 			agent = w.Agent(what)
 		} else if what == "" {
@@ -254,6 +297,31 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 			w.Sleep(w.Every)
 		}
 	}
+}
+
+// lcCheckTimes keeps the first and the last checks of a wait for the log.
+type lcCheckTimes struct {
+	lines []string
+	left  int
+}
+
+func (t *lcCheckTimes) add(at, took time.Duration, what string) {
+	if what == "" {
+		what = "nothing"
+	}
+	if len(t.lines) == 8 {
+		t.lines = append(t.lines[:2], t.lines[3:]...)
+		t.left++
+	}
+	t.lines = append(t.lines, fmt.Sprintf("at %.1f s for %.1f s: %s", at.Seconds(), took.Seconds(), what))
+}
+
+func (t *lcCheckTimes) text() string {
+	lines := append([]string(nil), t.lines...)
+	if t.left > 0 {
+		lines[1] += fmt.Sprintf("; (%d more)", t.left)
+	}
+	return "Checks whether the old server still answers: " + strings.Join(lines, "; ") + "."
 }
 
 // lcOffRollback says what the shutdown request changes for a rollback.

@@ -26,7 +26,7 @@ func (o *lcWindowsOps) offWait(probe func() string, beside bool) (string, error)
 		early = func(first time.Time) { o.offMore = lcOffRest(probe, first, lcOffEvery, time.Sleep, time.Now) }
 	}
 	agent, restarted := o.askOldAgent()
-	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Restarted: restarted, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Early: early, Sleep: time.Sleep, Now: time.Now}, o.offPower)
+	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Restarted: restarted, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Log: func(line string) { o.a.vmwareLog("Live cutover of job %s. %s", o.job, line) }, Early: early, Sleep: time.Sleep, Now: time.Now}, o.offPower)
 }
 
 // askOldAgent returns what the old server's agent says while it still

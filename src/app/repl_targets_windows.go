@@ -394,12 +394,12 @@ func (a *application) watchRemoteLiveCutDNS(targetID, agentID, jobID string) {
 // lcMovedAnswers closes the cutovers that this console still shows as running
 // once their moved server answers, and does the DNS step it would have done
 // on the target's last report (rule 443).
-func (a *application) lcMovedAnswers(agentID string, movedFor []string, at time.Time) {
+func (a *application) lcMovedAnswers(agentID string, movedFor []string, at, booted time.Time) {
 	targets := a.replTargets()
 	if targets == nil {
 		return
 	}
-	for _, v := range targets.CloseMoved(agentID, movedFor, at) {
+	for _, v := range targets.CloseMoved(agentID, movedFor, at, booted) {
 		a.vmwareLog("Live cutover of job %s: the target's last report did not arrive, but the moved server answers. The cutover is finished.", v.Job)
 		store := a.jobDNS()
 		if store == nil {
