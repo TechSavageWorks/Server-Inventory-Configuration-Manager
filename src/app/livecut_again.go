@@ -119,11 +119,56 @@ func (r *lcRunner) StopFor(job string) bool {
 	if r.view == nil || !r.view.Running || r.view.Job != job || r.mode == "failover" {
 		return false
 	}
-	r.stopAsked = true
+	r.stopAsked, r.stopWhy = true, errLcRolledBack
 	return true
 }
 
-// Stopped says whether StopFor ended this run.
+// lcActStop is a person's Stop the cutover (rule 444).
+const lcActStop = "stop"
+
+// errLcHeld ends a cutover that a person stopped before the restart.
+var errLcHeld = errors.New("it was stopped as asked, before this computer restarted as the moved server. This computer stays as it is. Choose Continue the cutover to carry on, or Roll back the move")
+
+// Hold is Stop the cutover: this job's running cutover ends after the part it
+// works on. A yes means that it cannot restart this computer any more; a no,
+// that nothing runs or that the restart was already given out.
+func (r *lcRunner) Hold(job string, at time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil || !r.view.Running || r.view.Job != job || r.mode == "failover" || r.restarting {
+		return false
+	}
+	if !r.stopAsked {
+		r.stopAsked, r.stopWhy, r.view.StopAsked = true, errLcHeld, at.UTC()
+		r.saveLocked()
+	}
+	return true
+}
+
+// takeRestart is the last moment at which the cutover can still be stopped.
+func (r *lcRunner) takeRestart() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restarting = !r.stopAsked
+	return r.restarting
+}
+
+// StopWhy is why this run was stopped.
+func (r *lcRunner) StopWhy() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopWhy == nil {
+		return errLcRolledBack
+	}
+	return r.stopWhy
+}
+
+// RolledBackNow says whether a roll back stopped this run.
+func (r *lcRunner) RolledBackNow() bool {
+	return r.Stopped() && r.StopWhy() == errLcRolledBack
+}
+
+// Stopped says whether StopFor or Hold ended this run.
 func (r *lcRunner) Stopped() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

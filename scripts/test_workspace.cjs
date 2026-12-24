@@ -14046,6 +14046,51 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await $('lmRollback').click();await $('cfmDialogGo').click();for(let i=0;i<100&&!calls.some(c=>c.action==='rollback');i++){await p.waitForTimeout(20);}
   assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Stop the cutover works on the card and in Roll back the move, and says stopped only on the word of the target (rule 444)',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'}]};
+  const cut={agent:'ag1',job:'jobA',running:true,started:iso(3e5),neverStarted:true,steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'running'},{id:'restart',title:'Restart',state:'pending'}]};
+  const info={computer:'BIRCH',capabilities:['volsync'],volSyncPlan:plan,liveCut:cut};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.volsync.plan=plan;f.volsync.cutover=cut;
+  const stops=[];let refuse='';await p.route('**/api/repl/volsync*',async r=>{const q=r.request();if(q.method()!=='POST'||q.postDataJSON().action!=='stop'){return r.fallback();}
+   stops.push([new URL(q.url()).searchParams.get('target'),q.postDataJSON()]);if(refuse){return r.fulfill({status:502,json:{ok:false,error:refuse}});}cut.stopAsked=iso(0);await r.fulfill({json:{ok:true,cutover:cut}});});
+  let slow;const state={answering:false,version:'3.6.61',computer:'',moved:false,jobState:'cut-over',review:'off',powerReady:true,powerWay:'vm',cutoverAt:iso(3e5),neverStarted:true,settled:true};
+  await p.route('**/api/repl/livetarget-rollback',async r=>{if(slow){await slow;}await r.fulfill({json:{ok:true,state}});});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await p.locator('#rpLiveSteps [data-lc-timeline]').waitFor({timeout:20000});
+  assert.equal(await p.locator('[data-lc-stop]').count(),0,'a Target Service that cannot stop is never asked');
+  info.capabilities.push('stop-cutover');
+  const card=p.locator('#rpLiveSteps [data-lc-stop]');await card.waitFor({timeout:20000});
+  // Roll back the move while its own check still waits: the button is there, and nothing claims that the target never started.
+  let go;slow=new Promise(x=>{go=x;});await viaTask(f,'[data-rp-lm="ag1|jobA"]');await p.waitForSelector('#lmDialog[open]');
+  const dlg=p.locator('#lmStop');await dlg.locator('[data-lc-stop-go]:enabled').waitFor({timeout:5000});assert.equal(stops.length,0,'opening the window stops nothing');
+  go();slow=null;await p.waitForSelector('#lmCheck:enabled');
+  assert(await p.locator('#lmNever').isHidden());assert(await p.locator('#lmPower').isDisabled());
+  if(process.env.SIMM_LM_SHOT){await p.locator('#lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'/stop-dialog.png'});}
+  // No answer: not stopped, and said so.
+  refuse='BIRCH is not answering.';await dlg.locator('[data-lc-stop-go]').click();
+  await p.waitForFunction(()=>/Not confirmed as stopped: BIRCH is not answering\. BIRCH may still restart/.test(document.querySelector('#lmStop').textContent),null,{timeout:10000});
+  assert(!/confirmed: it does not restart/.test(await dlg.textContent()));
+  refuse='';await dlg.locator('[data-lc-stop-go]').click();
+  await p.waitForFunction(()=>/BIRCH confirmed: it does not restart as the moved server/.test(document.querySelector('#lmStop').textContent),null,{timeout:10000});
+  assert.equal(stops.length,2);assert.equal(stops[1][0],'tg1');assert.deepEqual(stops[1][1],{action:'stop',agent:'ag1',job:'jobA'});
+  assert(await p.locator('#lmNever').isHidden(),'it still runs');
+  // The run ended: the text comes, without a press. The target goes silent or finishes: it goes, without a press.
+  const sees=(v)=>p.waitForFunction(x=>document.querySelector('#lmNever').classList.contains('hidden')!==x,v,{timeout:20000});
+  Object.assign(cut,{running:false,error:'it was stopped as asked'});cut.steps[1].state='failed';await sees(true);assert(await p.locator('#lmPower').isEnabled()||await p.locator('#lmIsolated').isVisible());
+  f.repl.targets[0].live.reachable=false;await sees(false);f.repl.targets[0].live.reachable=true;await sees(true);
+  Object.assign(cut,{done:true,error:''});await sees(false);
+  // On the card, with an old server that does not answer.
+  await p.locator('#lmClose').click();Object.assign(cut,{done:false,running:true,started:iso(1e3)});delete cut.stopAsked;cut.steps[1].state='running';f.repl.agents[0].live.reachable=false;
+  await card.locator('[data-lc-stop-go]').waitFor({timeout:20000});if(process.env.SIMM_LM_SHOT){await p.locator('#rpLiveSteps').screenshot({path:process.env.SIMM_LM_SHOT+'/stop-card.png'});}
+  await card.locator('[data-lc-stop-go]').click();await p.waitForFunction(()=>/confirmed: it does not restart/.test((document.querySelector('#rpLiveSteps [data-lc-stop]')||{}).textContent||''),null,{timeout:10000});
+  assert.equal(stops.length,3);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Live rollback: an old VM whose adapters will not connect again can start without its network in one press (rule 371)',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},

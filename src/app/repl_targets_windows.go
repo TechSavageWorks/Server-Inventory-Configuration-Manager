@@ -185,6 +185,9 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 					// paused cutover, from this console.
 					fields["by"], fields["console"] = signedInAccountName(), a.computerName
 					modified = true
+					if fields["action"] == lcActStop {
+						timeout = 20 * time.Second // the target answers at once or restarts
+					}
 				}
 				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
 					if link, ok := a.sourceLinkForAgent(agentVal); ok {

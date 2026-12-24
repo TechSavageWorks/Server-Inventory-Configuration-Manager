@@ -149,7 +149,7 @@ func (a *application) lcKeepNeverRan(job string) {
 // lcDisarm takes the moved server off this computer's next start at once,
 // with bcdedit alone. Removing the whole preparation runs a script, and
 // PowerShell took 30 seconds to start in the lab (rule 442).
-func (a *application) lcDisarm(job string) {
+func (a *application) lcDisarm(job string) bool {
 	entry := ""
 	if r := a.sfLoadRecord(); r != nil && !r.Removed && r.Job == job && r.RestartAt.IsZero() {
 		entry = r.Entry
@@ -157,20 +157,59 @@ func (a *application) lcDisarm(job string) {
 		entry = r.Entry
 	}
 	if entry == "" {
-		return
+		return false
 	}
 	if err := swapArmBoot(entry, false); err != nil {
 		a.vsLog("Live cutover: the next start could not be set back at once (%v). Removing the preparation does it.", err)
-		return
+		return false
 	}
 	a.vsLog("Live cutover: this computer's next start is its own Windows again.")
+	return true
+}
+
+// lcDisarmKept does that for a preparation that stays, so the cutover can be
+// continued: the restart sets the next start again (lcArmAgain).
+func (a *application) lcDisarmKept(job string) {
+	lcCleanMu.Lock()
+	defer lcCleanMu.Unlock()
+	if !a.lcPreparedFor(job) || !a.lcArmed(job) || !a.lcDisarm(job) {
+		return
+	}
+	if r := a.sfLoadRecord(); sfReady(r) && r.Job == job {
+		r.Disarmed = true
+		_ = a.sfSaveRecord(*r)
+	}
+	if r := a.bhLoadRecord(); r != nil && r.Job == job && !r.Removed {
+		r.Disarmed = true
+		_ = a.bhSaveRecord(*r)
+	}
+}
+
+// lcArmed says whether this computer's next start would be the moved server
+// of the job.
+func (a *application) lcArmed(job string) bool {
+	files, disk := a.sfLoadRecord(), a.bhLoadRecord()
+	return sfReady(files) && files.Job == job && !files.Disarmed || disk != nil && !disk.Removed && disk.Job == job && !disk.Disarmed
+}
+
+// lcArmAgain sets the next start of a preparation that a stopped cutover had
+// set back, right before the restart.
+func lcArmAgain(entry string, disarmed *bool) *userMsg {
+	if !*disarmed {
+		return nil
+	}
+	if err := swapArmBoot(entry, true); err != nil {
+		return &userMsg{Say: "Windows did not take the moved server as its next start.", Do: "Choose Continue the cutover to try again.", Details: err.Error()}
+	}
+	*disarmed = false
+	return nil
 }
 
 // lcViewNow is the cutover's record with what this computer knows of itself.
 func (a *application) lcViewNow() *lcView {
 	v := a.livecut.View()
 	if v != nil {
-		v.NeverStarted, v.Armed = a.lcNeverStarted(v.Job), a.lcPreparedFor(v.Job)
+		v.NeverStarted, v.Armed = a.lcNeverStarted(v.Job), a.lcArmed(v.Job)
 	}
 	return v
 }

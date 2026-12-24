@@ -121,10 +121,13 @@ type lcStillOn struct {
 	// Back: it came back (rule 441), Started: its agent says that Windows
 	// started again. Ended: the move was rolled back during the wait.
 	Back, Started, Ended bool
+	Why                  error // what ended it
 }
 
 func (e *lcStillOn) Error() string {
 	switch {
+	case e.Ended && e.Why != nil:
+		return e.Why.Error()
 	case e.Ended:
 		return errLcRolledBack.Error()
 	case e.Back:
@@ -623,6 +626,9 @@ func (r *lcRunner) offWait(w lcOffWatch, power func() lcOffPower) (string, error
 	w.Stopped = r.Stopped
 	note, still := lcWaitOffWatch(w)
 	if still != nil && (still.Back || still.Ended) {
+		if still.Ended {
+			still.Why = r.StopWhy()
+		}
 		return "", still
 	}
 	if still == nil {

@@ -10533,6 +10533,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="lmDialog" aria-labelledby="lmTitle">
             <div class="shortcuts-head"><h2 id="lmTitle">Roll back the move</h2><button class="secondary-button" id="lmClose" type="button">Close</button></div><div class="about-body">
+            <div class="hidden" id="lmStop" aria-live="polite"></div>
             <div class="lm-review" id="lmAsk">
               <label class="vm-field" id="lmWritesBox">Changes since cutover<select id="lmWrites" aria-describedby="lmWriteHelp"><option value="">Review new data on the replacement</option><option value="none">There have been no new writes</option><option value="saved">I saved the new data separately</option></select></label>
               <p class="migrate-help" id="lmWriteHelp">Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access.</p>
@@ -25380,7 +25381,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     renderRp();
     var box=byId('rpAgents');if(box.scrollIntoView){box.scrollIntoView({block:'start'});}
   }
-  function renderRp(){rpHereRenderBar();renderRoleChip();bwDrawSoon('rpBwBox');
+  function renderRp(){lmSync();rpHereRenderBar();renderRoleChip();bwDrawSoon('rpBwBox');
     var s=rpState||{},rawSum=s.summary||{},sum=Object.assign({},rawSum),agentsList=rpAgents();
     var isolated=vmArr(s.isolation).length;byId('rpIsolatedJobs').classList.toggle('hidden',!isolated);byId('rpIsolatedJobs').textContent='Isolated jobs ('+isolated+')…';
     if(agentsList.length){
@@ -30549,6 +30550,39 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
     row.appendChild(b);box.appendChild(row);return box;
   }
+  // Rule 444: Stop the cutover, on the card and in Roll back the move. It
+  // asks only the target, works at once without the old server, and says
+  // that the target won't restart only once the target answered so.
+  var lcStops={};
+  function lcStopTarget(agent,cv){
+    if(!agent||!cv||!cv.running){return null;}
+    var j=rpJob(agent,cv.job),t=j?rpTargetForJob(agent,j):null,info=t&&t.live&&t.live.info;
+    if(t&&!t.isLocal&&vmArr(info&&info.capabilities).indexOf('stop-cutover')<0){return null;}
+    return {id:t?t.id:'',name:(t&&(t.name||t.address))||'This computer',away:!!(t&&!t.isLocal&&t.live&&!t.live.reachable)};
+  }
+  function lcStopKey(agent,cv){return agent+'|'+cv.job+'|'+rpTime(cv.started);}
+  function lcStopSay(agent,cv){return lcStops[lcStopKey(agent,cv)]||null;}
+  function lcStop(agent,cv,t){
+    var k=lcStopKey(agent,cv);if(lcStops[k]&&(lcStops[k].busy||lcStops[k].ok)){return;}
+    lcStops[k]={busy:true};lcStopDraw();
+    request('POST',vsUrl(t.id,''),{action:'stop',agent:agent,job:cv.job},function(err){
+      lcStops[k]=err?{err:String(err)}:{ok:true};
+      vsLoad(t.id||undefined);lcStopDraw();rpRefresh();
+    });
+  }
+  function lcStopDraw(){if(rpDetail){renderRpLive();}lmSync();}
+  function lcStopBox(agent,cv){
+    var t=lcStopTarget(agent,cv);if(!t){return null;}
+    var s=lcStopSay(agent,cv)||{},told=!!rpTime(cv.stopAsked)||s.ok,box=el('div','lc-stop');box.setAttribute('data-lc-stop','');
+    if(told){
+      box.appendChild(el('div','vm-note',t.name+' confirmed: it does not restart as the moved server. The cutover ends after the part it works on now.'));
+      return box;
+    }
+    var row=el('div','about-actions'),b=el('button','secondary-button danger-button',s.busy?'Stopping…':'Stop the cutover');b.type='button';b.disabled=!!s.busy;b.setAttribute('data-lc-stop-go','');
+    b.addEventListener('click',function(){lcStop(agent,cv,t);});row.appendChild(b);box.appendChild(row);
+    box.appendChild(el('div','vm-note'+(s.err?' xfer-error':''),s.err?'Not confirmed as stopped: '+s.err+' '+t.name+' may still restart as the moved server.':t.away?t.name+' does not answer now. It may be restarting as the moved server.':'Ends it before '+t.name+' restarts. You can continue or roll back afterwards.'));
+    return box;
+  }
   function lcTimeline(cv,o){
     o=o||{};var box=el('div','lc-tl'+(o.compact?' compact':'')),steps=vmArr(cv.steps),pr=lcProgress(cv);box.setAttribute('data-lc-timeline','');
     var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack)),lost=lcAway(o.agent,cv);
@@ -30602,6 +30636,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       box.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+cv.error));
       if(!o.noFix&&o.agent){var fx2=lcFix(o.agent,cv.job),b2=el('button','primary-button',fx2.text);b2.type='button';b2.setAttribute('data-lc-fix',fx2.id);b2.addEventListener('click',fx2.go);var row2=el('div','about-actions');row2.appendChild(b2);box.appendChild(row2);}
     }
+    var stopBox=!o.compact&&!lost?lcStopBox(o.agent,cv):null;if(stopBox){box.appendChild(stopBox);}
     if(!o.compact){
       var more=keepOpen(document.createElement('details'),'lcsteps:'+(cv.job||'')),sm=document.createElement('summary');sm.textContent='Every step in full';more.className='lc-more';more.appendChild(sm);
       var full=el('ol','vm-findings');steps.forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.appendChild(el('span','vs-state '+({done:'ok',failed:'fail',running:'run'}[st.state]||''),lcStateText(st,false)));li.appendChild(el('span','',' '+st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'')));full.appendChild(li);});
@@ -30663,7 +30698,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);
     // Rebuilt only when what it shows changes (a running clock ticks with
     // each poll), so an opened fold and the focus stay where they are.
-    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
+    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,rpDetail?lcStopSay(rpDetail.agent,cv):null,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
     if(list.getAttribute('data-sig')!==lcSig){list.setAttribute('data-sig',lcSig);list.textContent='';if(mine){list.appendChild(lcTimeline(cv,{agent:rpDetail.agent}));}}
     var cutSteps=byId('rpCutSteps'),showCut=!!(mine&&cv.error&&!cv.running&&!cv.done);cutSteps.classList.toggle('hidden',!showCut);
     if(cutSteps.getAttribute('data-sig')!==(showCut?lcSig:'')){cutSteps.setAttribute('data-sig',showCut?lcSig:'');cutSteps.textContent='';if(showCut){cutSteps.appendChild(lcTimeline(cv,{compact:true,noFix:true}));}}
@@ -34610,21 +34645,34 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function lmChanged(){
     lm.stepErr='Nothing was sent: the server or its job changed while it was checked. Check the steps and press again.';lm.stepReview=lm.st&&lm.st.review;lmDraw();
   }
+  // What the target says now, as this page reads it every few seconds: the
+  // server's check in this window is up to 15 seconds old.
+  function lmLive(){
+    var cv=lm.agent?rpLiveCutoverFor(lm.agent,lm.job):null,j=rpJob(lm.agent,lm.job),t=j?rpTargetForJob(lm.agent,j):null;
+    if(cv&&cv.job!==lm.job){cv=null;}
+    return {cv:cv,runs:!!(cv&&cv.running),done:!!(cv&&cv.done),silent:!!(t&&!t.isLocal&&t.live&&!t.live.reachable)};
+  }
+  function lmLiveSig(){var x=lmLive();return JSON.stringify([x.runs,x.done,x.silent,x.cv&&rpTime(x.cv.stopAsked),x.cv?lcStopSay(lm.agent,x.cv):null]);}
+  function lmSync(){if(lm.agent&&byId('lmDialog').open&&lm.liveSig!==lmLiveSig()){lmDraw();}}
   function lmDraw(){
-    var busy=lm.busy&&!lm.quiet;
+    lm.liveSig=lmLiveSig();
+    var busy=lm.busy&&!lm.quiet,live=lmLive(),stopBox=byId('lmStop'),stopIn=live.runs?lcStopBox(lm.agent,live.cv):null;
+    stopBox.textContent='';stopBox.classList.toggle('hidden',!stopIn);
+    if(stopIn){stopBox.appendChild(el('strong','','The cutover still runs and restarts the target as the moved server when it is ready.'));stopBox.appendChild(stopIn);}
     var box=byId('lmSteps'),st=lm.st,stat=byId('lmStatus');box.textContent='';
     var verified=!!(st&&st.review&&!st.otherMove&&lm.computer),answered=!!(verified&&st.answering&&st.computer&&!st.error);
     var moved=!!(answered&&st.moved),old=!!(answered&&!st.moved),cut=!!(answered&&st.jobState==='cut-over');
-    var off=!!(verified&&!st.answering),bmc=!!byId('lmBmc').value.trim(),canPower=off&&st.powerReady&&(st.powerWay!=='none'||bmc),paused=!!(old&&st.jobState==='paused'),missing=busy?'Checking…':'Check again';
+    var off=!!(verified&&!st.answering),bmc=!!byId('lmBmc').value.trim(),canPower=off&&!live.runs&&st.powerReady&&(st.powerWay!=='none'||bmc),paused=!!(old&&st.jobState==='paused'),missing=busy?'Checking…':'Check again';
     // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
     var retell=!!(old&&['paused','idle','syncing','error','held'].indexOf(st.jobState)>=0&&rpTime(st.cutoverAt)&&!st.restoring);
     // Rule 398: only the target is left to tell; the button says so.
     var untold=retell&&rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job));lm.untold=untold;byId('lmRollback').textContent=untold?'Finish the rollback':'Restore services';
-    var never=!!(verified&&st.neverStarted&&!moved),settled=never&&!!st.settled;
+    // Only while nothing says otherwise: a target that is silent, still cuts over or finished may be the moved server by now (rule 444).
+    var never=!!(verified&&st.neverStarted&&!moved&&!live.runs&&!live.done&&!live.silent),settled=never&&!!st.settled;
     var reviewed=never||!!byId('lmWrites').value,isolated=settled||byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
-    rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(!canPower?'Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.':st.powerWay==='wake'&&!bmc?'Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.':'Verify isolation, then choose Turn on original server'):missing,old?'ok':'check');
+    rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(live.runs?'Wait until the cutover has stopped':!canPower?'Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.':st.powerWay==='wake'&&!bmc?'Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.':'Verify isolation, then choose Turn on original server'):missing,old?'ok':'check');
     rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':untold?'Done, but the target was not told':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
@@ -34644,14 +34692,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';offWhy(byId('lmLeave'),!byId('lmLeave').disabled?'':lm.sent==='leave'?'It was asked. The replacement restarts into its original Windows; Check now shows when it is done.':busy?'The server is being checked.':!reviewed?'Choose under Changes since cutover first.':'Choose Check now: the replacement and its job have to be read first.');
     byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=busy||!!lm.asked;
     // Rule 442: the first answer that is still missing is marked and named.
-    var need='',step=!!(verified&&!busy&&!st.restoring&&!lm.sent&&(old&&(cut||retell)||canPower||moved&&cut));
+    var need='',step=!!(verified&&!live.runs&&!busy&&!st.restoring&&!lm.sent&&(old&&(cut||retell)||canPower||moved&&cut));
     if(step){need=!reviewed?'lmWritesBox':!moved&&!isolated?'lmIsolationBox':needTick&&!byId('lmOld').checked?'lmOldBox':'';}
     ['lmWritesBox','lmIsolationBox','lmOldBox'].forEach(function(id){byId(id).classList.toggle('lm-next',id===need);});
     var needSay={lmWritesBox:'Next: choose an answer under Changes since cutover.',lmIsolationBox:'Next: check the replacement at the console and tick the box above.',lmOldBox:'Next: tick that the original server is the one that answers.'}[need]||'';
     if(needSay){if(!byId('lmRollback').classList.contains('hidden')){offWhy(byId('lmRollback'),needSay);}offWhy(byId('lmPower'),needSay);}else{offWhy(byId('lmRollback'),'');offWhy(byId('lmPower'),'');}
     var issue=lm.err||lm.stepErr||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&!off&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
-    stat.textContent=busy||lm.asked?'Checking the server and job…':issue||(lm.cleared&&!(reviewed&&isolated)?'The server\u2019s state changed, so answer the questions above again.':'')||(lm.held?'The last check got no answer. It is asked again every 15 seconds.':'')||needSay||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
+    stat.textContent=busy||lm.asked?'Checking the server and job…':issue||(lm.cleared&&!(reviewed&&isolated)?'The server\u2019s state changed, so answer the questions above again.':'')||(live.runs?(stopIn&&!rpTime(live.cv.stopAsked)?'Next: choose Stop the cutover above.':'The cutover on the target still runs.'):'')||(lm.held?'The last check got no answer. It is asked again every 15 seconds.':'')||needSay||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
   }
   function lmNewAgent(v){var a=String(v).replace(/^v/,'').split('.').map(Number),b=[3,5,84];for(var i=0;i<3;i++){if((a[i]||0)!==b[i]){return (a[i]||0)>b[i];}}return true;}
   byId('lmClose').addEventListener('click',function(){lmReset();actShow(byId('lmDialog'),false);});

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -226,5 +227,61 @@ func TestARollbackBeforeTheRestartKeepsTheDriveMarks(t *testing.T) {
 	_ = a.bhSaveRecord(*rec)
 	if a.lcNeverStarted("j") {
 		t.Fatal("it was asked to restart")
+	}
+}
+
+// Rule 444: a stopped cutover leaves the next start of this computer alone,
+// says so, and Continue arms it again right before the restart.
+func TestAStoppedCutoverSetsTheNextStartBack(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	was := swapArmBoot
+	defer func() { swapArmBoot = was; lcPreparedHere.Delete("j") }()
+	var calls []bool
+	var fails error
+	swapArmBoot = func(_ string, arm bool) error {
+		calls = append(calls, arm)
+		return fails
+	}
+	if err := a.bhSaveRecord(bhRecord{Job: "j", Entry: "{11111111-2222-3333-4444-555555555555}", PreparedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	a.livecut.mu.Lock()
+	a.livecut.view = &lcView{Agent: "a", Job: "j", Running: true, Steps: []lcStep{{ID: "prepare", State: "running"}, {ID: "restart", State: "pending"}}}
+	a.livecut.mu.Unlock()
+	lcPreparedHere.Store("j", true)
+	if out, m := a.lcAction(lcActionRequest{Action: lcActStop, Agent: "a", Job: "j", By: "LAB\\admin", Console: "ADMINPC"}); m != nil || out["ok"] != true || !a.livecut.Stopped() || a.livecut.RolledBackNow() {
+		t.Fatal(m, out)
+	}
+	a.livecut.mu.Lock()
+	a.livecut.view.Running = false
+	a.livecut.mu.Unlock()
+	if v := a.lcViewNow(); !v.Armed {
+		t.Fatal("not set back yet")
+	}
+	fails = errors.New("refused")
+	if a.lcDisarmKept("j"); !a.lcViewNow().Armed {
+		t.Fatal("Windows refused, so it is still armed")
+	}
+	fails = nil
+	a.lcDisarmKept("j")
+	if v := a.lcViewNow(); v.Armed || !v.NeverStarted || !a.lcPreparedFor("j") {
+		t.Fatalf("the preparation stays, the next start does not: %+v", v)
+	}
+	a.lcDisarmKept("j")
+	rec := a.bhLoadRecord()
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || rec.Disarmed || len(calls) != 3 || calls[0] || calls[1] || !calls[2] {
+		t.Fatal(m, calls)
+	}
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || len(calls) != 3 {
+		t.Fatal("armed once")
+	}
+	if _, m := a.lcAction(lcActionRequest{Action: lcActStop, Agent: "a", Job: "j"}); m == nil {
+		t.Fatal("nothing runs, so nothing was stopped")
+	}
+	a.livecut.mu.Lock()
+	a.livecut.view.Done = true
+	a.livecut.mu.Unlock()
+	if _, m := a.lcAction(lcActionRequest{Action: lcActStop, Agent: "a", Job: "j"}); m == nil || !strings.Contains(m.Say, "too late") {
+		t.Fatal(m)
 	}
 }

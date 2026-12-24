@@ -334,6 +334,9 @@ func (a *application) sfRestart(delay int) *userMsg {
 	if !sfReady(rec) {
 		return &userMsg{Say: "The old server's files are not ready to be swapped in yet.", Do: "Run Cut over again."}
 	}
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil {
+		return m
+	}
 	shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
 	command := exec.Command(shutdown, "/r", "/t", strconv.Itoa(delay), "/d", "p:4:2", "/c", "Swapping in the moved server's files.")
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}

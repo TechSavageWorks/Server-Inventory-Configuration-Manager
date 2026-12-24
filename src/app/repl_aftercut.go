@@ -749,14 +749,19 @@ type lmState struct {
 	// (rule 442).
 	NeverStarted bool `json:"neverStarted,omitempty"`
 	Settled      bool `json:"settled,omitempty"`
+	// CutRuns: the cutover still runs on the target and would restart it.
+	CutRuns bool `json:"cutRuns,omitempty"`
 }
 
 // lmSettle takes over what the target knows of itself, v as read just now.
-// Restoring the old server's services takes its next start back first; to
-// turn the old server on, nothing may be prepared or running there.
+// A target that still works on the cutover, or would start as the moved
+// server next, can be that server a moment later, so it settles nothing (lab,
+// 2026-12-24: "never started" was shown while it started).
 func (st *lmState) lmSettle(v *lcView, job string) {
-	st.NeverStarted = v != nil && v.Job == job && v.NeverStarted && !st.Moved && !st.OtherMove
-	st.Settled = st.NeverStarted && (st.Answering || !v.Armed && !v.Running)
+	mine := v != nil && v.Job == job && !st.Moved && !st.OtherMove
+	st.CutRuns = mine && v.Running
+	st.NeverStarted = mine && v.NeverStarted && !v.Running && !v.Armed
+	st.Settled = st.NeverStarted
 }
 
 // Bind the review to the endpoint, role and cutover observed in this
@@ -785,6 +790,9 @@ func lmReview(action, writes string, isolated bool, st lmState) string {
 	}
 	if action == "power" && (!st.PowerReady || st.Answering) {
 		return "Verify the previous cutover and confirm the old server is still off before starting it."
+	}
+	if action == "power" && st.CutRuns {
+		return "The cutover still runs on the target and restarts it as the moved server. Choose Stop the cutover first."
 	}
 	if writes != "none" && writes != "saved" && !st.NeverStarted {
 		return "Account for writes on the moved server first. A rollback does not copy them back."

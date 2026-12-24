@@ -200,7 +200,9 @@ func TestARollbackAsksOnlyWhatNobodyKnows(t *testing.T) {
 		restore, power bool
 		moved          bool
 	}{
-		{name: "never started, prepared", answering: true, v: &lcView{Job: "j", NeverStarted: true, Armed: true}, restore: true},
+		{name: "never started, set back", answering: true, v: &lcView{Job: "j", NeverStarted: true}, restore: true},
+		{name: "would start as the moved server next", answering: true, v: &lcView{Job: "j", NeverStarted: true, Armed: true}},
+		{name: "its cutover still runs", answering: true, v: &lcView{Job: "j", NeverStarted: true, Running: true}},
 		{name: "old server off, target still prepared", v: &lcView{Job: "j", NeverStarted: true, Armed: true}},
 		{name: "old server off, cutover still runs", v: &lcView{Job: "j", NeverStarted: true, Running: true}},
 		{name: "old server off, nothing prepared", v: &lcView{Job: "j", NeverStarted: true}, power: true},
@@ -272,3 +274,65 @@ func TestTheLogSaysWhenTheOldServerLastAnswered(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// Rule 444: Stop the cutover works in every step up to the restart, and says
+// no once the restart was given out.
+func TestAPersonStopsTheCutoverBeforeTheRestart(t *testing.T) {
+	now := time.Date(2026, 12, 24, 3, 27, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	for _, at := range []string{"cutover", "drives", "shutdown", "prepare"} {
+		var r lcRunner
+		_ = r.Begin("a1", "j1", lcTestPlan(), now)
+		if r.Hold("other", now) {
+			t.Fatal("another job's cutover was stopped")
+		}
+		f := &lcHoldFake{r: &r, at: at}
+		r.Run(f, func(string) {}, clock)
+		v := r.View()
+		if !f.held || v.Running || v.Done || v.StopAsked.IsZero() || r.RolledBackNow() || !strings.Contains(v.Error, "Continue the cutover") {
+			t.Fatalf("%s: held %v, %+v", at, f.held, v)
+		}
+		if last := f.calls[len(f.calls)-1]; last != at {
+			t.Fatalf("stopped in %s, and then ran %s", at, last)
+		}
+		if err := r.Begin("a1", "j1", lcTestPlan(), now); err != nil || r.Stopped() || !r.View().StopAsked.IsZero() {
+			t.Fatal("it cannot be continued:", err)
+		}
+	}
+	var r lcRunner
+	_ = r.Begin("a1", "j1", lcTestPlan(), now)
+	f := &lcHoldFake{r: &r, at: "restart"}
+	r.Run(f, func(string) {}, clock)
+	if v := r.View(); f.held || !v.Done || !v.StopAsked.IsZero() {
+		t.Fatalf("the restart was given out, so nothing may claim to have stopped it: %v %+v", f.held, v)
+	}
+	// A roll back wins over a stop: its reason is the one that is kept.
+	_ = r.Begin("a1", "j2", lcTestPlan(), now)
+	if !r.Hold("j2", now) || !r.StopFor("j2") || !r.RolledBackNow() {
+		t.Fatal("a roll back after a stop")
+	}
+}
+
+// lcHoldFake presses Stop the cutover while the step at runs.
+type lcHoldFake struct {
+	lcFake
+	r    *lcRunner
+	at   string
+	held bool
+}
+
+func (f *lcHoldFake) step(name string) error {
+	f.calls = append(f.calls, name)
+	if name == f.at {
+		f.held = f.r.Hold("j1", time.Now())
+	}
+	return nil
+}
+func (f *lcHoldFake) JobCutDone() (bool, error) { return false, nil }
+func (f *lcHoldFake) DrivesDone(time.Time) bool { return false }
+func (f *lcHoldFake) Prepared() bool            { return false }
+func (f *lcHoldFake) Cutover() error            { return f.step("cutover") }
+func (f *lcHoldFake) FinalPass() error          { return f.step("drives") }
+func (f *lcHoldFake) Shutdown() error           { return f.step("shutdown") }
+func (f *lcHoldFake) Prepare() error            { return f.step("prepare") }
+func (f *lcHoldFake) Restart() error            { return f.step("restart") }

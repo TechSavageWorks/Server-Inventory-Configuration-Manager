@@ -1366,7 +1366,12 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		defer a.bhDropAhead()
 		log := func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }
 		a.livecut.Run(ops, log, time.Now)
-		if a.livecut.Stopped() {
+		if v := a.livecut.View(); v != nil && !v.Done {
+			// Rule 444: one that did not finish leaves this computer's next
+			// start alone. Continue the cutover arms it again.
+			a.lcDisarmKept(job)
+		}
+		if a.livecut.RolledBackNow() {
 			// Rolled back while it ran: what it prepared last goes too.
 			if note := a.lmCleanTarget(job); note != "" {
 				log(note)
