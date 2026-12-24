@@ -382,7 +382,8 @@ func (replWindowsPlatform) StartServices(names []string, log func(string)) error
 
 func (replWindowsPlatform) Shutdown(log func(string)) error {
 	log("Shutting this server down after cutover.")
-	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/s", "/t", "10", "/d", "p:4:1", "/c", "Replication cutover finished; the new server takes over.")
+	// Any time above 0 also closes programs that would hold the shutdown up.
+	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/s", "/t", "2", "/d", "p:4:1", "/c", "Replication cutover finished; the new server takes over.")
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	out, err := command.CombinedOutput()
 	if err != nil {

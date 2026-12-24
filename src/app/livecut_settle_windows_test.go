@@ -146,3 +146,32 @@ func TestNoQuickCopyRunsAfterAFinishedCutover(t *testing.T) {
 		t.Fatal("no quick copy ran after the rollback, so the refusals prove nothing")
 	}
 }
+
+// Rule 441 (lab, 2026-12-24): Roll back came while the cutover here still
+// waited for the old server. The wait went on, and would have restarted this
+// computer once that server was off again.
+func TestARollbackEndsTheCutoverThatRunsHere(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	if err := a.livecut.Begin("a", "j", a.vsPlanCopy(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if note := a.lmCleanTarget("other"); note != "" || a.livecut.Stopped() {
+		t.Fatal("another job's roll back ended it:", note)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for !a.livecut.Stopped() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		a.livecut.mu.Lock()
+		a.livecut.view.Running = false
+		a.livecut.mu.Unlock()
+	}()
+	note := a.lmCleanTarget("j")
+	<-ended
+	if v := a.livecut.View(); v.Running || v.RolledBack.IsZero() || !strings.Contains(note, "runs every step again") {
+		t.Fatalf("%q %+v", note, v)
+	}
+}

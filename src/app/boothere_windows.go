@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -274,7 +275,7 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with this computer's name, " + computer + "."})
 			return
 		}
-		if m := a.bhRestart(); m != nil {
+		if m := a.bhRestart(30); m != nil {
 			fail(http.StatusBadRequest, m)
 			return
 		}
@@ -345,9 +346,9 @@ func (a *application) bhStartPrepare(copyName string) (int, *userMsg) {
 	return 0, nil
 }
 
-// bhRestart restarts this computer in 30 seconds; it starts from the copy
+// bhRestart restarts this computer after delay seconds; it starts from the copy
 // or the permanent-move Windows Recovery image once (/bootsequence).
-func (a *application) bhRestart() *userMsg {
+func (a *application) bhRestart(delay int) *userMsg {
 	perm := a.bhRefreshPermanentRecord()
 	permReady := perm != nil && perm.State == "prepared" && !perm.Removed
 	rec := a.bhLoadRecord()
@@ -359,7 +360,7 @@ func (a *application) bhRestart() *userMsg {
 		msg = "Moving the running server onto its physical disks."
 	}
 	shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
-	command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", msg)
+	command := exec.Command(shutdown, "/r", "/t", strconv.Itoa(delay), "/d", "p:4:2", "/c", msg)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if out, err := command.CombinedOutput(); err != nil {
 		return &userMsg{Say: "Windows did not accept the restart.", Do: "Restart this computer yourself; it starts from the copy once.", Details: strings.TrimSpace(string(out))}

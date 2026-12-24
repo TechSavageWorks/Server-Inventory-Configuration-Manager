@@ -73,6 +73,9 @@ type lcView struct {
 	// RolledBack is when Roll back returned the old server to service
 	// after this stopped cutover (rule 291): nothing of it carries on.
 	RolledBack time.Time `json:"rolledBack,omitempty"`
+	// CameBack is when the old server was found running again during this
+	// cutover (rule 441): it may have been written to since its last copy.
+	CameBack time.Time `json:"cameBack,omitempty"`
 	// FinalVerify is the verification chosen for the final drive copy
 	// (rule 294: after, changed, before or downtime).
 	FinalVerify string `json:"finalVerify,omitempty"`
@@ -232,6 +235,10 @@ type lcRunner struct {
 	offAskedAt time.Time
 	offNext    *lcOffNext
 	offPrev    *lcOffWaitInfo
+	// Rule 441: when the old server was first asked to shut down, and that
+	// this run was rolled back while it worked (livecut_again.go).
+	offFirstAt time.Time
+	stopAsked  bool
 }
 
 // lcSaved is the runner's record on disk.
@@ -245,6 +252,7 @@ type lcSaved struct {
 	Mode             string  `json:"mode,omitempty"`
 	// Rule 305: the shutdown wait.
 	OffAskedAt time.Time  `json:"offAskedAt,omitempty"`
+	OffFirstAt time.Time  `json:"offFirstAt,omitempty"`
 	OffNext    *lcOffNext `json:"offNext,omitempty"`
 }
 
@@ -346,7 +354,7 @@ func (r *lcRunner) Attach(path string, now time.Time) {
 	r.view = saved.View
 	r.binding, r.shutdownAccepted, r.shutdownTried = saved.Binding, saved.ShutdownAccepted, saved.ShutdownTried
 	r.source, r.target, r.mode = saved.Source, saved.Target, saved.Mode
-	r.offAskedAt, r.offNext = saved.OffAskedAt, saved.OffNext
+	r.offAskedAt, r.offNext, r.offFirstAt = saved.OffAskedAt, saved.OffNext, saved.OffFirstAt
 	if interrupted {
 		r.saveLocked()
 	}
@@ -358,7 +366,7 @@ func (r *lcRunner) saveLocked() {
 	if r.file == "" || r.view == nil {
 		return
 	}
-	data, err := json.MarshalIndent(lcSaved{View: r.view, Binding: r.binding, ShutdownAccepted: r.shutdownAccepted, ShutdownTried: r.shutdownTried, Source: r.source, Target: r.target, Mode: r.mode, OffAskedAt: r.offAskedAt, OffNext: r.offNext}, "", "  ")
+	data, err := json.MarshalIndent(lcSaved{View: r.view, Binding: r.binding, ShutdownAccepted: r.shutdownAccepted, ShutdownTried: r.shutdownTried, Source: r.source, Target: r.target, Mode: r.mode, OffAskedAt: r.offAskedAt, OffFirstAt: r.offFirstAt, OffNext: r.offNext}, "", "  ")
 	if err != nil {
 		return
 	}
@@ -541,7 +549,7 @@ func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, off
 		return true, ""
 	}
 	for _, s := range prev.Steps {
-		if s.ID != "shutdown" || s.State != "done" {
+		if s.ID != "shutdown" || s.State != "done" && prev.CameBack.IsZero() {
 			continue
 		}
 		if state != "" {
@@ -549,8 +557,11 @@ func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, off
 		}
 		if !offStayed {
 			when := ""
-			if !rdyZero(s.FinishedAt) { // a second Continue does not keep the time
+			if s.State == "done" && !rdyZero(s.FinishedAt) { // a second Continue does not keep the time
 				when = " (shut down " + uiWhen(s.FinishedAt) + ")"
+			}
+			if !prev.CameBack.IsZero() {
+				when = " (it had started again " + uiWhen(prev.CameBack) + ")"
 			}
 			return false, lcOffUnsure + when + ". Nothing was changed. If it stayed off, tick that below and continue. If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
 		}
@@ -567,7 +578,7 @@ func lcShutdownSeen(v *lcView, agent, job string) bool {
 	}
 	for _, s := range v.Steps {
 		if s.ID == "shutdown" {
-			return s.State == "done"
+			return s.State == "done" || !v.CameBack.IsZero()
 		}
 	}
 	return false
@@ -637,7 +648,9 @@ func lcPassWhyNot(plan *vsPlan, v *lcView, prepared, movedHere bool) string {
 const (
 	lcOffChecks = 3
 	lcOffEvery  = 10 * time.Second
-	lcOffWait   = 20 * time.Minute
+	// lcOffBusy is the time between checks while something still answers.
+	lcOffBusy = 3 * time.Second
+	lcOffWait = 20 * time.Minute
 )
 
 // lcWaitOff waits until probe finds nothing of the old server answering on
@@ -736,10 +749,10 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 		return errors.New("the drive, network or shutdown plan changed after the source shutdown step. Restore the original plan and review the cutover before retrying")
 	}
 	r.binding = binding
-	r.offPrev = nil
+	r.offPrev, r.stopAsked = nil, false
 	if !carried["askedShutdown"] {
 		r.shutdownAccepted, r.shutdownTried = false, false
-		r.offAskedAt, r.offNext = time.Time{}, nil
+		r.offAskedAt, r.offNext, r.offFirstAt = time.Time{}, nil, time.Time{}
 	} else if r.view != nil && r.view.Paused != nil && r.view.Paused.OffWait != nil {
 		info := *r.view.Paused.OffWait
 		r.offPrev = &info
@@ -931,7 +944,20 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		r.mu.Unlock()
 		r.emitHistory(ops, true)
 	}
+	// Rule 441: a roll back ends the run here, before the next part of it.
+	stopped := func(step lcStep) bool {
+		if !r.Stopped() {
+			return false
+		}
+		r.endStep(step.ID, "failed", errLcRolledBack.Error(), now())
+		log(step.Title + " stopped: " + errLcRolledBack.Error())
+		finish(errLcRolledBack)
+		return true
+	}
 	for _, step := range steps {
+		if stopped(step) {
+			return
+		}
 		var skip bool
 		var run func() error
 		started := false
@@ -966,6 +992,9 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 					r.endStep(step.ID, "failed", err.Error(), now())
 					log(step.Title + " stopped: " + err.Error())
 					finish(err)
+					return
+				}
+				if stopped(step) {
 					return
 				}
 			}

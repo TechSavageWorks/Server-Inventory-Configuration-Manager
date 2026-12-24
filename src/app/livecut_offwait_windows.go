@@ -14,34 +14,82 @@ import (
 // console can turn it off, and the answers Keep waiting, Force power off and
 // I turned it off myself.
 
-// offWait runs one window of the shutdown's wait.
-func (o *lcWindowsOps) offWait(probe func() string) (string, error) {
-	var (
-		saidAt time.Time
-		said   string
-	)
-	agent := func(answering string) string {
-		if !strings.Contains(answering, "the agent on ") {
-			return ""
-		}
-		if !saidAt.IsZero() && time.Since(saidAt) < 30*time.Second {
-			return said
-		}
-		saidAt = time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		j, err := o.status(ctx)
-		cancel()
-		switch {
-		case err != nil:
-			said = ""
-		case strings.HasPrefix(j.Status.Message, "Shutdown requested"):
-			said = "shutting down (its shutdown was requested)"
-		default:
-			said = "still running; it has not started shutting down"
-		}
-		return said
+// offWait runs one window of the shutdown's wait. beside: this server
+// restarts by itself, so the checks after the first quiet one may run beside
+// the preparation, which changes nothing on the network. The restart waits
+// for them (rules 403 and 441). Without a restart step a person restarts, so
+// every check comes first.
+func (o *lcWindowsOps) offWait(probe func() string, beside bool) (string, error) {
+	o.offMore = nil
+	var early func(time.Time)
+	if beside && o.plan != nil && o.plan.Restart {
+		early = func(first time.Time) { o.offMore = lcOffRest(probe, first, lcOffEvery, time.Sleep, time.Now) }
 	}
-	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Sleep: time.Sleep, Now: time.Now}, o.offPower)
+	agent, restarted := o.askOldAgent()
+	return o.a.livecut.offWait(lcOffWatch{Probe: probe, Agent: agent, Restarted: restarted, Progress: o.progress, Stage: o.stageFn, Name: "wait-off", Early: early, Sleep: time.Sleep, Now: time.Now}, o.offPower)
+}
+
+// askOldAgent returns what the old server's agent says while it still
+// answers, and whether its Windows started again since it was asked to shut
+// down (rule 441). An agent older than 3.6.60 doesn't know the second. Both
+// use one reading, taken again after five seconds.
+func (o *lcWindowsOps) askOldAgent() (func(string) string, func(string) (bool, bool)) {
+	var (
+		at   time.Time
+		view replJobView
+		ok   bool
+	)
+	read := func(answering string) bool {
+		if !strings.Contains(answering, "the agent on ") {
+			return false
+		}
+		if !at.IsZero() && time.Since(at) < 5*time.Second {
+			return ok
+		}
+		at = time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		j, err := o.status(ctx)
+		view, ok = j, err == nil
+		return ok
+	}
+	says := func(answering string) string {
+		switch {
+		case !read(answering):
+			return ""
+		case strings.HasPrefix(view.Status.Message, "Shutdown requested"):
+			return "shutting down (its shutdown was requested)"
+		}
+		return "still running; it has not started shutting down"
+	}
+	restarted := func(answering string) (bool, bool) {
+		first := o.a.livecut.OffFirstAt()
+		if !read(answering) || view.AwakeMs <= 0 || first.IsZero() {
+			return false, false
+		}
+		return lcStartedAgain(time.Duration(view.AwakeMs)*time.Millisecond, first, at), true
+	}
+	return says, restarted
+}
+
+// guardWait waits until nothing of the old server answers before this
+// computer takes its place. gone: it had stopped answering before.
+func (o *lcWindowsOps) guardWait(gone bool) (string, error) {
+	_, restarted := o.askOldAgent()
+	note, still := lcWaitOffWatch(lcOffWatch{Probe: o.originalSource, Progress: o.progress, Stage: o.stageFn, Name: "guard", Window: lcOffWait, Every: lcOffEvery, Gone: gone, Restarted: restarted, Stopped: o.a.livecut.Stopped, Sleep: time.Sleep, Now: time.Now})
+	if still != nil {
+		return "", still
+	}
+	return note, nil
+}
+
+// noteBack records in the cutover that the old server came back.
+func (o *lcWindowsOps) noteBack(err error) error {
+	var still *lcStillOn
+	if errors.As(err, &still) && still.Back {
+		o.a.livecut.cameBack(time.Now())
+	}
+	return err
 }
 
 // offPower reads what this console knows to turn the old server off.
