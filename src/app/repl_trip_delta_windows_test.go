@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 type tripBlockFixture struct {
@@ -35,9 +37,26 @@ func tripBlockFile(t *testing.T, path string, data []byte) {
 		t.Fatal(err)
 	}
 }
+
+// Hosted Windows runners can use an 8.3 alias for the user in TEMP.
+// Give the good fixture its long path. Plans must still reject aliases.
+func tripBlockTempDir(t *testing.T) string {
+	t.Helper()
+	name, err := windows.UTF16PtrFromString(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(name, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || n >= uint32(len(buf)) {
+		t.Fatalf("expand recovery test directory: length %d, error %v", n, err)
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
 func newTripBlockFixture(t *testing.T, blocks int) tripBlockFixture {
 	t.Helper()
-	root := t.TempDir()
+	root := tripBlockTempDir(t)
 	base := filepath.Join(root, "base.vhdx")
 	src := filepath.Join(root, "input.vhdx")
 	r := rand.New(rand.NewSource(97))
@@ -75,12 +94,18 @@ func TestP7BlockOptions(t *testing.T) {
 	if (tripPlan{}).delta() || (tripPlan{FallbackZIPMiB: 4}).delta() {
 		t.Fatal("implicit opt-in")
 	}
+	// A real folder with an alias-like name must still be refused.
+	alias := filepath.Join(filepath.Dir(p.FallbackBase), "USER~1")
+	if err := os.Mkdir(alias, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, change := range []func(*tripPlan){
 		func(p *tripPlan) { p.FallbackZIPMiB = 0 }, func(p *tripPlan) { p.FallbackBaseSHA = "" },
 		func(p *tripPlan) { p.FallbackBaseSHA = strings.Repeat("0", 64) }, func(p *tripPlan) { p.FallbackBaseSHA = strings.ToUpper(p.FallbackBaseSHA) },
 		func(p *tripPlan) { p.FallbackBase = "" }, func(p *tripPlan) { p.FallbackBase = "..\\disk.vhdx" },
 		func(p *tripPlan) { p.FallbackBase = "\\\\lab.invalid\\share\\sample.vhdx" },
 		func(p *tripPlan) { p.FallbackBase += ":stream.vhdx" }, func(p *tripPlan) { p.FallbackBase = filepath.Join(filepath.Dir(p.FallbackBase), "short~1.vhdx") },
+		func(p *tripPlan) { p.FallbackBase = filepath.Join(alias, "base.vhdx") },
 	} {
 		q := p
 		change(&q)
