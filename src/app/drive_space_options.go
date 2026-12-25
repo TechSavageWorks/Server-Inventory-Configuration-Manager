@@ -135,7 +135,7 @@ func (s *mvScreen) spaceOptions() {
 	left.Grow, right.Grow = 1, 1
 	done := ui.PrimaryButton("Done", nil)
 	d := ui.NewDialog("What the Space page shows", ui.VBox(9,
-		head("Map"), pick([]string{"Simple", "More blocks", "Every file"}, o.Detail, func(i int) { o.Detail = i }), free,
+		head("Map"), pick([]string{"Simple", "More blocks", "All that fits"}, o.Detail, func(i int) { o.Detail = i }), free,
 		head("Map in the Folders view"), pick([]string{"On the right", "Below", "Hidden"}, o.Beside, func(i int) { o.Beside = i }),
 		head("Columns in the Folders view"), ui.HBox(12, left, right),
 		head("Sizes"), pick([]string{"Fitting unit", "GB", "MB", "KB"}, unit, func(i int) { o.Unit = units[i] }), every), done)
@@ -184,6 +184,7 @@ func spPaintFree(x *ui.Ctx, c ui.Canvas, r ui.Rect, free int64) {
 func (s *mvScreen) mapOf(root int32, side bool) ui.Widget {
 	h := &s.space
 	if h.opt.Detail == spDetailAll {
+		// Down to single files, as small as can still be pointed at.
 		return &spDeep{s: s, x: h.x, root: root, side: side, free: s.freeRoom(root), hover: -1}
 	}
 	t := &spTree{s: s, x: h.x, root: root, side: side, free: s.freeRoom(root), hover: -1, blocks: spMapBlocks, inside: spMapInside}
@@ -196,6 +197,7 @@ func (s *mvScreen) mapOf(root int32, side bool) ui.Widget {
 // clickedMap is a click in a map. In the view of folders the list follows it.
 func (s *mvScreen) clickedMap(side bool, id int32, e *ui.Event) {
 	h := &s.space
+	h.rest = nil
 	if !side {
 		s.clicked(id, e)
 		return
@@ -210,6 +212,28 @@ func (s *mvScreen) clickedMap(side bool, id int32, e *ui.Event) {
 	default:
 		s.pick(id)
 	}
+}
+
+// spRest is what a map shows as one block, because each thing in it is too
+// small to draw there.
+type spRest struct {
+	in    int32 // the folder
+	bytes int64
+	n     int
+}
+
+// pickRest shows below the map what a block of small things stands for.
+func (s *mvScreen) pickRest(r spRest) {
+	h := &s.space
+	if h.rest != nil && *h.rest == r {
+		return
+	}
+	h.rest, h.sel, s.say = &r, -1, ""
+	s.render()
+}
+
+func (r spRest) tip(x *spIndex) string {
+	return spMapRest + " in " + x.name(r.in) + ": " + spSize(r.bytes) + " in " + spCount(int64(r.n), "item")
 }
 
 // reveal opens the folders above an entry in the list.

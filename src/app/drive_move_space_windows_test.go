@@ -21,6 +21,9 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/win32"
 )
 
 func spLab(t *testing.T) *mvWindows {
@@ -614,6 +617,67 @@ func TestMoveSpaceExplainsEachFolderForReal(t *testing.T) {
 		}
 		if off := every - sum; off > sum/50 || off < -sum/50 {
 			t.Errorf("%s is off by %d MB", root, off/growMiB)
+		}
+	}
+}
+
+// The letters are known without asking any drive (rule 461), and the finest
+// map of a real Windows drive is drawn quickly (rule 462).
+func TestMoveSpaceDrawsTheFinestMapForReal(t *testing.T) {
+	m := spLab(t)
+	letters, err := m.Volumes(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, err := m.Volumes(true)
+	if err != nil || len(asked) == 0 || len(asked) > len(letters) {
+		t.Fatal(asked, letters, err)
+	}
+	for _, v := range letters {
+		if v.Letter == "" || v.Label != "" || v.Bytes != 0 {
+			t.Fatalf("%+v", v)
+		}
+	}
+	for _, v := range asked {
+		if v.Bytes == 0 {
+			t.Fatalf("%+v", v)
+		}
+	}
+	letter := mvSystemDrive()[:1]
+	if err := m.Scan(letter); err != nil {
+		t.Fatal(err)
+	}
+	st := m.ScanStatus()
+	for ; st.Running; st = m.ScanStatus() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st.Index == nil || st.Volume.Letter != letter || st.Volume.Bytes == 0 {
+		t.Fatalf("%+v", st)
+	}
+	b, err := win32.NewBitmap(1900, 1000, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	s := newMoveScreen(m, nil)
+	x := &ui.Ctx{Theme: ui.Light}
+	for _, detail := range []int{spDetailMore, spDetailAll} {
+		s.space.x, s.space.opt.Detail, s.space.sel = st.Index, detail, -1
+		w := s.mapOf(st.Index.root, false)
+		var layout, took time.Duration
+		b.Paint(func(c ui.Canvas) {
+			began := time.Now()
+			w.Layout(x, ui.Rect{W: 1900, H: 1000})
+			layout, began = time.Since(began), time.Now()
+			w.Paint(x, c)
+			took = time.Since(began)
+		})
+		t.Logf("detail %d: laid out in %s, drawn in %s", detail, layout, took)
+		if d, ok := w.(*spDeep); ok {
+			t.Logf("%d blocks, the smallest of %.0f square pixels", len(d.boxes), d.least)
+			if took > 700*time.Millisecond || len(d.boxes) < 500 {
+				t.Fatal("too slow, or hardly anything is drawn")
+			}
 		}
 	}
 }

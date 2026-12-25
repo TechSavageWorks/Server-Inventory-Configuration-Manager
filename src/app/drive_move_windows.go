@@ -171,7 +171,7 @@ func (m *mvWindows) dynamicVolumes(disks []mvDisk) {
 	if !any {
 		return
 	}
-	volumes, _ := m.Volumes()
+	volumes, _ := m.Volumes(true)
 	for _, v := range volumes {
 		on := mvDisksOf(v.Letter)
 		for i := range disks {

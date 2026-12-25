@@ -124,8 +124,10 @@ type mvEngine interface {
 	FilesThere(root, dest string) flThere
 	PickFolder(title, at string) (string, error)
 
+	// Volumes lists the drive letters. Only with read are the drives asked
+	// for their names and sizes, which can wake one that sleeps.
+	Volumes(read bool) ([]spVolume, error)
 	// Scan finds what uses a volume's space; it only reads.
-	Volumes() ([]spVolume, error)
 	Scan(letter string) error
 	ScanStatus() spScan
 	StopScan()

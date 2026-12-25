@@ -37,14 +37,16 @@ type mvFakeEngine struct {
 	left    *shJob
 	resumed bool
 
-	scans   int
-	scan    spScan
-	clean   spCleanStatus
-	cleaned []string
-	from    int
-	caught  []int
-	shown   string
-	saved   string
+	reads    int // how often drives were asked for anything
+	measured int
+	scans    int
+	scan     spScan
+	clean    spCleanStatus
+	cleaned  []string
+	from     int
+	caught   []int
+	shown    string
+	saved    string
 
 	files    flStatus
 	ask      flAsk
@@ -91,7 +93,11 @@ func (e *mvFakeEngine) PickFolder(string, string) (string, error) {
 	return p, nil
 }
 
-func (e *mvFakeEngine) Volumes() ([]spVolume, error) {
+func (e *mvFakeEngine) Volumes(read bool) ([]spVolume, error) {
+	if !read {
+		return []spVolume{{Letter: "C"}, {Letter: "E"}}, nil
+	}
+	e.with(func() { e.reads++ })
 	return []spVolume{{"C", "Windows", 476 * growGiB, 22 * growGiB}, {"E", "Games", 1863 * growGiB, 640 * growGiB}}, nil
 }
 func (e *mvFakeEngine) Scan(letter string) error {
@@ -104,7 +110,14 @@ func (e *mvFakeEngine) Scan(letter string) error {
 func (e *mvFakeEngine) ScanStatus() spScan {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.scan
+	st := e.scan
+	switch st.Letter {
+	case "C":
+		st.Volume = spVolume{"C", "Windows", 476 * growGiB, 22 * growGiB}
+	case "E":
+		st.Volume = spVolume{"E", "Games", 1863 * growGiB, 640 * growGiB}
+	}
+	return st
 }
 func (e *mvFakeEngine) StopScan()              { e.with(func() { e.scan.Running = false }) }
 func (e *mvFakeEngine) Show(path string) error { e.shown = path; return nil }
@@ -121,6 +134,7 @@ func (e *mvFakeEngine) with(do func()) {
 }
 func (e *mvFakeEngine) Measure(letter string) error {
 	e.with(func() {
+		e.measured++
 		e.clean = spCleanStatus{Running: true, Letter: letter}
 		for _, k := range spKinds {
 			e.clean.Items = append(e.clean.Items, spClean{spKind: k})
@@ -189,7 +203,10 @@ func (e *mvFakeEngine) Shifting() (*shJob, error) {
 	return e.left, nil
 }
 
-func (e *mvFakeEngine) Read() (mvFacts, error) { return mvCheckDisks(e.facts), nil }
+func (e *mvFakeEngine) Read() (mvFacts, error) {
+	e.with(func() { e.reads++ })
+	return mvCheckDisks(e.facts), nil
+}
 func (e *mvFakeEngine) Start(p mvPlan) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -241,7 +258,15 @@ type mvUITest struct {
 	q chan func()
 }
 
+// mvUI opens the window and presses the button that reads the drives.
 func mvUI(t *testing.T, e *mvFakeEngine) *mvUITest {
+	t.Helper()
+	m := mvOpen(t, e)
+	m.s.read()
+	return m
+}
+
+func mvOpen(t *testing.T, e *mvFakeEngine) *mvUITest {
 	t.Helper()
 	nativeuitest.LoadIcons(t)
 	ui.Motion.Setting = "off"
@@ -604,4 +629,56 @@ func TestMoveWindowContinuesAnUnfinishedCopy(t *testing.T) {
 	if m.s.leaving || e.keep != nil {
 		t.Fatal("Finish only started from the new drive")
 	}
+}
+
+// scan opens the Space page and presses the button that scans a drive.
+func (m *mvUITest) scan(letter string) {
+	m.t.Helper()
+	m.s.tabs.Pick(mvTabSpace)
+	m.until("the drives", func() bool { return m.s.space.letter != "" })
+	m.s.pickVolume(letter)
+	m.s.render()
+	m.press("Scan " + letter + ":")
+}
+
+// No drive is read until a button is pressed (rule 461).
+func TestMoveWindowReadsNothingByItself(t *testing.T) {
+	e := &mvFakeEngine{facts: hpExampleFacts()}
+	m := mvOpen(t, e)
+	quiet := func(when string) {
+		t.Helper()
+		for until := time.Now().Add(500 * time.Millisecond); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+			for len(m.q) > 0 {
+				(<-m.q)()
+			}
+		}
+		if e.reads != 0 || e.scans != 0 || e.measured != 0 || m.s.facts != nil {
+			t.Fatalf("%s, %d times read, %d times scanned, %d times measured", when, e.reads, e.scans, e.measured)
+		}
+	}
+	quiet("at the start")
+	m.shows("The drives have not been read yet", "[Read the drives]", "[Read drives]")
+	m.shot("0-start")
+	for _, tab := range []int{mvTabParts, mvTabHealth, mvTabSpace, mvTabFiles, mvTabSpace} {
+		m.s.tabs.Pick(tab)
+		quiet("on page " + m.s.tabs.Items[tab])
+	}
+	m.shows("See what uses the space on C:", "[Scan C:]")
+	m.shot("0-start-space")
+	m.s.pickVolume("E")
+	m.s.space.view = spViewClean
+	m.s.render()
+	quiet("on another drive")
+	m.shows("[Check E:]")
+	m.s.space.view = spViewMap
+	m.press("Read drives") // names and free space, no scan
+	m.until("the names", func() bool { return m.s.space.sized })
+	if e.scans != 0 || m.s.space.volumes[1].Label != "Games" {
+		t.Fatal(e.scans, m.s.space.volumes)
+	}
+	m.shows("[Refresh]", "[Scan E:]")
+	m.s.tabs.Pick(mvTabMove)
+	m.press("Read the drives")
+	m.until("the drive list", func() bool { return m.s.facts != nil })
+	m.shows("Windows runs from this drive")
 }

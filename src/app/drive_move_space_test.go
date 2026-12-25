@@ -452,7 +452,7 @@ func TestMoveWindowSpace(t *testing.T) {
 	e := &mvFakeEngine{facts: hpExampleFacts()}
 	m := mvUI(t, e)
 	m.until("the drive list", func() bool { return m.s.facts != nil })
-	m.s.tabs.Pick(mvTabSpace)
+	m.scan("C")
 	m.until("the scan", func() bool { return m.s.space.scan.Files > 0 })
 	m.shows("Looking through C:", "412,034 files so far")
 	m.shot("9-space-reading")
@@ -661,6 +661,10 @@ func TestMoveWindowSpace(t *testing.T) {
 	}
 	m.s.enter(x.root)
 	parts.Pick(spViewClean)
+	if e.measured != 0 {
+		t.Fatal("the clean-up looks without a press")
+	}
+	m.press("Check C:")
 	m.shows("Finding out how much")
 	e.with(func() {
 		for i, mb := range []int64{6200, 21400, 1900, 3300, 0, 0, 2100, 0, 0, 12, 0, 640, 90} {
@@ -789,7 +793,7 @@ func TestMoveSpaceMapStaysReadable(t *testing.T) {
 	e := &mvFakeEngine{facts: hpExampleFacts()}
 	m := mvUI(t, e)
 	m.until("the drive list", func() bool { return m.s.facts != nil })
-	m.s.tabs.Pick(mvTabSpace)
+	m.scan("C")
 	m.until("the scan", func() bool { return m.s.space.scan.Files > 0 })
 	e.with(func() {
 		e.scan = spScan{Letter: "C", Index: x, Bytes: 454 * growGiB, Files: int64(x.nodes[x.root].Files), Used: 454 * growGiB, Took: 3 * time.Second, When: time.Now()}
@@ -860,11 +864,16 @@ func TestMoveSpaceKeepsItsScans(t *testing.T) {
 		e.with(func() { e.scan = spScan{Letter: letter, Index: x, Files: 700, When: time.Now()} })
 		return x
 	}
-	m.s.tabs.Pick(mvTabSpace)
+	m.scan("C")
 	c := finish("C")
 	m.until("the map of C", func() bool { return h.x == c })
 	m.s.enter(c.find(`C:\Windows`))
 	m.s.pickVolume("E")
+	if e.scans != 1 || h.scan.Running {
+		t.Fatal("E: is scanned without a press")
+	}
+	m.s.render()
+	m.press("Scan E:")
 	g := finish("E")
 	m.until("the map of E", func() bool { return h.x == g })
 	scans := e.scans
@@ -901,9 +910,15 @@ func TestMoveSpaceKeepsItsScans(t *testing.T) {
 	m.s.files.touched = []string{`C:\Users\Alex`, ""}
 	m.s.filesProgress(flStatus{Done: true})
 	m.s.pickVolume("C")
-	if e.scans != scans+2 || h.x != nil {
+	time.Sleep(700 * time.Millisecond)
+	for len(m.q) > 0 {
+		(<-m.q)()
+	}
+	if e.scans != scans+1 || h.x != nil || h.scan.Running {
 		t.Fatal("C: is shown as it was before the files were moved")
 	}
+	m.s.render()
+	m.press("Scan C:")
 	m.s.pickVolume("E")
 	if h.x != g || e.scans != scans+2 {
 		t.Fatal("E: was not touched, but is scanned again")
@@ -931,7 +946,7 @@ func TestMoveWindowSpaceOfFolders(t *testing.T) {
 		x.finish(0)
 		return x
 	}
-	m.s.tabs.Pick(mvTabSpace)
+	m.scan("C")
 	c := spExample()
 	finish("C", c)
 	e.picks = []string{`E:\Video projects\`, `C:\Windows`, `\\nas\media\2026`, `C:\`, `C:\New`, `E:\1`, `E:\2`, `E:\3`}
@@ -995,7 +1010,7 @@ func TestMoveWindowSpaceOptions(t *testing.T) {
 	m := mvUI(t, e)
 	m.until("the drive list", func() bool { return m.s.facts != nil })
 	h := &m.s.space
-	m.s.tabs.Pick(mvTabSpace)
+	m.scan("C")
 	m.until("the scan", func() bool { return h.scan.Files > 0 })
 	m.press("Stop")
 	m.shows("The scan of C: was stopped")
@@ -1077,7 +1092,7 @@ func TestMoveWindowSpaceOptions(t *testing.T) {
 		}
 		if len(in) > 0 {
 			up := in[len(in)-1]
-			if !up.head || b.hue != up.hue || b.r.X < up.r.X+2 || b.r.Y < up.r.Y+20 || b.r.Right() > up.r.Right()-2 || b.r.Bottom() > up.r.Bottom()-2 {
+			if !up.head && !up.bare || b.hue != up.hue || b.r.X < up.r.X+2 || !up.bare && b.r.Y < up.r.Y+20 || b.r.Right() > up.r.Right()-1.9 || b.r.Bottom() > up.r.Bottom()-1.9 {
 				t.Fatalf("%s in %s: %+v, %+v", b.title, up.title, b, up)
 			}
 		} else if b.id >= 0 && b.hue != x.rank(x.root, b.id) {
@@ -1085,8 +1100,29 @@ func TestMoveWindowSpaceOptions(t *testing.T) {
 		}
 		in = append(in, b)
 	}
-	if len(every.boxes) < 100 {
-		t.Fatal("only", len(every.boxes), "entries")
+	if len(every.boxes) < 1500 || len(every.boxes) > spMapMost {
+		t.Fatal(len(every.boxes), "entries")
+	}
+	// A block of small things says what it is when it is clicked.
+	for i := range every.boxes {
+		b := every.boxes[i]
+		if b.id >= 0 || b.in == x.root || every.at(ui.Point{X: b.r.X + b.r.W/2, Y: b.r.Y + b.r.H/2}) != i {
+			continue
+		}
+		at := ui.Point{X: b.r.X + b.r.W/2, Y: b.r.Y + b.r.H/2}
+		every.Event(m.s.Ctx(), &ui.Event{Kind: ui.MouseMove, Pos: at})
+		every.Event(m.s.Ctx(), &ui.Event{Kind: ui.MouseUp, Pos: at, Button: ui.ButtonLeft, Clicks: 1})
+		m.shows("Everything else in "+x.path(b.in), spSize(b.bytes)+" in "+spCount(int64(b.n), "item")+", too small to draw", "[Show as a list]")
+		if b.n < 1 || !strings.Contains(every.Tooltip, "too small to draw here") {
+			t.Fatal(b, every.Tooltip)
+		}
+		m.shot("10-map-rest")
+		m.s.pick(b.in)
+		if h.rest != nil {
+			t.Fatal("the folder is picked, but the small things are still explained")
+		}
+		h.sel = -1
+		break
 	}
 	// A cache of like files is one color, not seven and then gray.
 	like := newSpIndex(`C:\Cache`)
