@@ -52,6 +52,7 @@ type tripReview struct {
 }
 type tripRun struct {
 	warm                                    *tripBootPin
+	returnProof                             *tripReturnProof
 	early                                   *tripEarlyProof
 	moveSum                                 string
 	confirmation                            *tripConfirmation
@@ -129,6 +130,9 @@ func tripDecide(r tripReview, hash string, flags []string, now time.Time) error 
 	return nil
 }
 func (t *tripRun) service() error {
+	if err := t.returnStatus(); err != nil {
+		return err
+	}
 	if err := t.pinStatus(); err != nil {
 		return err
 	}

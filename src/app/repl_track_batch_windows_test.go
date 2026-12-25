@@ -4,12 +4,46 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 )
+
+func TestP7DiagnosticOnlineRound(t *testing.T) {
+	ctx := context.Background()
+	final := replWithRead(ctx, true, false)
+	if !replBatchDiagnostics(ctx) || !replBatchDiagnostics(replWithRead(ctx, false, true)) ||
+		replBatchDiagnostics(final) || !replBatchDiagnostics(context.WithValue(final, replReviewedReadKey{}, true)) {
+		t.Fatal("online and reviewed rounds only")
+	}
+	// Model 80 GiB of sequential reads with 4 KiB clusters and 4 MiB
+	// chunks. Only the 20 MiB diagnostic stream is needed here.
+	const chunks, per = 20480, 1024
+	c := &replClusterSums{batch: replBatchDiagnostics(ctx), Path: filepath.Join(t.TempDir(), "online.sums")}
+	buf := make([]byte, per)
+	for i := 0; i < chunks; i++ {
+		buf[0] = byte(i%255 + 1)
+		c.keep(int64(i*per), buf)
+	}
+	c.keep(chunks*per, []byte{7})
+	if c.failed || c.groups != 160 || len(c.pending) != 1 {
+		t.Fatal("unexpected diagnostic I/O", c.groups, c.failed, len(c.pending))
+	}
+	c.flush()
+	got, err := os.ReadFile(c.Path)
+	if err != nil || len(got) != chunks*per+1 || got[chunks*per] != 7 || c.groups != 161 || c.failed {
+		t.Fatal("last partial group", err, c.groups)
+	}
+	for i := 0; i < chunks; i++ {
+		buf[0] = byte(i%255 + 1)
+		if !bytes.Equal(got[i*per:(i+1)*per], buf) {
+			t.Fatal("diagnostic bytes changed", i)
+		}
+	}
+}
 
 // The index records one byte for each cluster. It is used only to explain
 // missed changes. Different I/O boundaries must not change the result.
