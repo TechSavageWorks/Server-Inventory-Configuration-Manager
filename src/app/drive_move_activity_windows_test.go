@@ -31,7 +31,7 @@ func TestMoveActivityForReal(t *testing.T) {
 		t.Fatal(a, b, c)
 	}
 	m := &mvWindows{}
-	dir := t.TempDir()
+	dir := spLongName(t, t.TempDir()) // Windows reports the long name
 	block := make([]byte, 4<<20)
 	for i := range block {
 		block[i] = byte(i * 7)

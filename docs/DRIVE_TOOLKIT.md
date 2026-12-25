@@ -123,6 +123,8 @@ These are drawn by the app's own window on Windows, with example drives.
 
 <details><summary><b>Rename files and folders</b></summary><br><img src="images/drive-toolkit/rename.png" width="900" alt="Three changes on the left, and each name now and after with a tick on the right"></details>
 
+<details><summary><b>What uses the drives right now</b></summary><br><img src="images/drive-toolkit/activity.png" width="900" alt="Each drive with how busy it is, and the programs using them with their share of the work and the reason"></details>
+
 <details><summary><b>Copying, in the dark look</b></summary><br><img src="images/drive-toolkit/copy-dark.png" width="900" alt="The copy with its progress and steps in the dark look"></details>
 
 <details><summary><b>Settings and updates</b></summary><br><img src="images/drive-toolkit/settings.png" width="900" alt="Settings with the look and the update page"></details>
