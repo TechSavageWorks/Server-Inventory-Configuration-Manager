@@ -549,7 +549,7 @@ func (j *flJob) tripBack(ctx context.Context, d flDisk, journal string, head flL
 		}
 		return forget()
 	}
-	if d.Exists(t.away()) {
+	if head.Phase == flSwapping && d.Exists(t.away()) { // later the old folder is already being emptied
 		_ = d.Dress(t.away(), t.to)
 	}
 	if err := t.phase(flCleaning); err != nil {

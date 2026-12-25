@@ -233,6 +233,10 @@ func TestMoveLinksFolderForReal(t *testing.T) {
 					}
 				}
 				names = nil
+				then := windows.NsecToFiletime(1500000000 * 1e9)
+				if err := flStamp(root, &then, &then); err != nil {
+					t.Fatal(err)
+				}
 			}
 			before := flWhole(t, root, true)
 			folder := t.TempDir()
