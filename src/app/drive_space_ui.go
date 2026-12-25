@@ -195,7 +195,11 @@ func (s *mvScreen) openSpace(read, again bool) {
 	}
 	h.loading, h.err = true, ""
 	go func() {
-		all, err := s.eng.Volumes(read)
+		list := s.eng.Letters
+		if read {
+			list = s.eng.Volumes
+		}
+		all, err := list()
 		s.Post(func() {
 			for _, was := range h.volumes {
 				same := false

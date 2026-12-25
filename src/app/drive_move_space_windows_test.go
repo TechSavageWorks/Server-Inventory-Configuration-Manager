@@ -625,11 +625,11 @@ func TestMoveSpaceExplainsEachFolderForReal(t *testing.T) {
 // map of a real Windows drive is drawn quickly (rule 462).
 func TestMoveSpaceDrawsTheFinestMapForReal(t *testing.T) {
 	m := spLab(t)
-	letters, err := m.Volumes(false)
+	letters, err := m.Letters()
 	if err != nil {
 		t.Fatal(err)
 	}
-	asked, err := m.Volumes(true)
+	asked, err := m.Volumes()
 	if err != nil || len(asked) == 0 || len(asked) > len(letters) {
 		t.Fatal(asked, letters, err)
 	}

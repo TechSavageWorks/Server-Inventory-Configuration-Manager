@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"sync"
 	"time"
 )
@@ -73,72 +72,6 @@ type mvStatus struct {
 	Error    string
 	Notes    []string
 	Log      string
-}
-
-// mvEngine is everything the window asks of Windows.
-type mvEngine interface {
-	Read() (mvFacts, error)
-	Start(mvPlan) error
-	Status() mvStatus
-	Cancel()
-	// CatchUp brings a finished copy on a drive up to date, or finishes one
-	// that stopped. Status and Cancel are those of the copy.
-	CatchUp(disk int) error
-	// Switch turns the computer off to swap the drives, or with keep
-	// restarts it once from the drive with the finished copy.
-	Switch(disk int, keep, off bool) error
-	// Moved is the record when this Windows runs from a finished copy.
-	Moved() *mvMoved
-	// Settle finishes the first start; the notes say what is left.
-	Settle() ([]string, error)
-	StartHere() error
-	// UseOld takes the old drive offline ("offline"), or connects it for
-	// reading only ("read") or as a normal drive ("use").
-	UseOld(how string) error
-
-	// Shift moves a partition by so many bytes inside its drive; it can be
-	// paused at any moment and continued later, also after a power cut.
-	Shift(disk int, guid string, by int64) error
-	ContinueShift() error
-	PauseShift()
-	ShiftStatus() mvStatus
-	Shifting() (*shJob, error)
-
-	// Part makes one reviewed change to a partition; Limits says how small
-	// one can get, which takes a while.
-	Part(ptChange) error
-	PartStatus() ptStatus
-	Limits(ptChange) (ptLimits, error)
-
-	// The organizing tools: look, then carry a plan out or undo one.
-	FilesLook(flAsk) error
-	FilesRun(flPlan) error
-	FilesUndo(journal string) error
-	FilesStatus() flStatus
-	FilesStop()
-	FilesLast() (journal string, head flLine, steps int)
-	FilesGuard() flGuard
-	LinkSpot(at, to string) flSpot
-	PathThere(path string) bool
-	PickFile(title, at string) (string, error)
-	FilesThere(root, dest string) flThere
-	PickFolder(title, at string) (string, error)
-
-	// Volumes lists the drive letters. Only with read are the drives asked
-	// for their names and sizes, which can wake one that sleeps.
-	Volumes(read bool) ([]spVolume, error)
-	// Scan finds what uses a volume's space; it only reads.
-	Scan(letter string) error
-	ScanStatus() spScan
-	StopScan()
-	Show(path string) error
-	SaveTable(name string, write func(io.Writer) error) (path string, err error)
-	// Measure finds what Windows can clean up on a volume and how much
-	// that frees; Clean removes only the named ones.
-	Measure(letter string) error
-	Clean(letter string, keys []string) error
-	StopClean()
-	CleanStatus() spCleanStatus
 }
 
 type mvJob struct {

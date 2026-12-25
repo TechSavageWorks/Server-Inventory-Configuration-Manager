@@ -93,10 +93,10 @@ func (e *mvFakeEngine) PickFolder(string, string) (string, error) {
 	return p, nil
 }
 
-func (e *mvFakeEngine) Volumes(read bool) ([]spVolume, error) {
-	if !read {
-		return []spVolume{{Letter: "C"}, {Letter: "E"}}, nil
-	}
+func (e *mvFakeEngine) Letters() ([]spVolume, error) {
+	return []spVolume{{Letter: "C"}, {Letter: "E"}}, nil
+}
+func (e *mvFakeEngine) Volumes() ([]spVolume, error) {
 	e.with(func() { e.reads++ })
 	return []spVolume{{"C", "Windows", 476 * growGiB, 22 * growGiB}, {"E", "Games", 1863 * growGiB, 640 * growGiB}}, nil
 }

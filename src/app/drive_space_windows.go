@@ -65,7 +65,10 @@ type spJob struct {
 	cleanStop *atomic.Bool
 }
 
-func (m *mvWindows) Volumes(read bool) ([]spVolume, error) {
+func (m *mvWindows) Letters() ([]spVolume, error) { return spVolumes(false, m.volume) }
+func (m *mvWindows) Volumes() ([]spVolume, error) { return spVolumes(true, m.volume) }
+
+func spVolumes(read bool, ask func(string) (spVolume, error)) ([]spVolume, error) {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {
 		return nil, err
@@ -80,7 +83,7 @@ func (m *mvWindows) Volumes(read bool) ([]spVolume, error) {
 		}
 		v := spVolume{Letter: letter}
 		if read {
-			if v, err = m.volume(letter); err != nil {
+			if v, err = ask(letter); err != nil {
 				continue // locked by BitLocker, offline, or an empty card reader
 			}
 		}
