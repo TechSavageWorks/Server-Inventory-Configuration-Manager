@@ -91,15 +91,21 @@ func flTestTrip(t *testing.T, w flWindows, root, dest string) flPlan {
 	return p
 }
 
-func flRunTest(t *testing.T, p flPlan, folder string) flStatus {
+// flApart is a drive on which every place counts as another drive, so that
+// folders are copied there too.
+type flApart struct{ flWindows }
+
+func (flApart) Together(string, string) bool { return false }
+
+func flRunTest(t *testing.T, w flDisk, p flPlan, folder string) flStatus {
 	t.Helper()
 	j := &flJob{}
 	ctx, _ := j.begin(flStatus{})
-	j.finish(ctx, j.run(ctx, flWindows{}, p, folder, time.Now()))
+	j.finish(ctx, j.run(ctx, w, p, folder, time.Now()))
 	return j.status()
 }
 
-func flUndoTest(t *testing.T, folder string) flStatus {
+func flUndoTest(t *testing.T, w flDisk, folder string) flStatus {
 	t.Helper()
 	journal, _, _ := flLast(folder)
 	if journal == "" {
@@ -107,7 +113,7 @@ func flUndoTest(t *testing.T, folder string) flStatus {
 	}
 	j := &flJob{}
 	ctx, _ := j.begin(flStatus{Undoing: true})
-	j.finish(ctx, j.undo(ctx, flWindows{}, journal))
+	j.finish(ctx, j.undo(ctx, w, journal))
 	return j.status()
 }
 
@@ -198,14 +204,14 @@ func flTestFolder(t *testing.T, root string, rights bool) {
 func TestMoveLinksFolderForReal(t *testing.T) {
 	w := flWindows{}
 	own := flTestHome(t)
-	places := []string{filepath.Join(own, "New place")}
+	places := []string{filepath.Join(own, "New place"), filepath.Join(own, "Copied")}
 	for _, letter := range strings.Split(os.Getenv("DRIVE_TOOLKIT_OTHER"), ",") {
 		if letter != "" {
 			places = append(places, letter+`:\Linked`)
 		}
 	}
 	for n, dest := range places {
-		t.Run(dest[:1], func(t *testing.T) {
+		t.Run(dest[:1]+flBase(dest), func(t *testing.T) {
 			root := filepath.Join(own, fmt.Sprintf("Program %d", n))
 			if err := os.MkdirAll(dest, 0700); err != nil {
 				t.Fatal(err)
@@ -230,24 +236,38 @@ func TestMoveLinksFolderForReal(t *testing.T) {
 			}
 			before := flWhole(t, root, true)
 			folder := t.TempDir()
+			var disk flDisk = w
+			if n == 1 {
+				disk = flApart{w}
+			}
+			test := root + " rights"
+			if err := w.MakeDir(test); err != nil {
+				t.Fatal(err)
+			}
+			if err := flSameRights(root, test, true); err != nil {
+				a, _ := flReadRights(root)
+				b, _ := flReadRights(test)
+				t.Fatalf("%v\n%s\n%s\n%s\n%s", err, a.sd, b.sd, a.entries, b.entries)
+			}
+			_ = os.Remove(test)
 
 			// Nothing moves while a program has a file open.
 			held, err := os.Open(filepath.Join(root, "game.exe"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			st := flRunTest(t, flTestTrip(t, w, root, dest), folder)
+			st := flRunTest(t, disk, flTestTrip(t, w, root, dest), folder)
 			held.Close()
 			if n > 0 && st.Error == "" {
 				t.Fatalf("moved under a program that uses it: %+v", st)
 			}
 			if st.Error == "" { // a rename within a drive may pass
-				flUndoTest(t, folder)
+				flUndoTest(t, disk, folder)
 			}
 			flEqual(t, "with a file open", before, flWhole(t, root, true))
 
 			p := flTestTrip(t, w, root, dest)
-			if st := flRunTest(t, p, folder); !st.Done || st.Error != "" {
+			if st := flRunTest(t, disk, p, folder); !st.Done || st.Error != "" {
 				t.Fatalf("%+v", st)
 			}
 			l, err := w.ReadLink(root)
@@ -293,7 +313,7 @@ func TestMoveLinksFolderForReal(t *testing.T) {
 			if !seen {
 				t.Fatalf("%+v", found)
 			}
-			if st := flUndoTest(t, folder); !st.Done || st.Error != "" {
+			if st := flUndoTest(t, disk, folder); !st.Done || st.Error != "" {
 				t.Fatalf("%+v", st)
 			}
 			if there.NoRights {
@@ -344,14 +364,14 @@ func TestMoveLinksForReal(t *testing.T) {
 			t.Fatal(x.name, err)
 		}
 		for round := 0; round < 2; round++ { // made, taken back, made again
-			if st := flRunTest(t, p, folder); !st.Done || len(st.Failed) != 0 {
+			if st := flRunTest(t, w, p, folder); !st.Done || len(st.Failed) != 0 {
 				t.Fatalf("%s: %+v", x.name, st)
 			}
 			if !w.Exists(at) {
 				t.Fatal(at, " is not there")
 			}
 			if round == 0 {
-				if st := flUndoTest(t, folder); !st.Done || len(st.Failed) != 0 || w.Exists(at) {
+				if st := flUndoTest(t, w, folder); !st.Done || len(st.Failed) != 0 || w.Exists(at) {
 					t.Fatalf("%s: %+v", x.name, st)
 				}
 			}
@@ -414,7 +434,7 @@ func TestMoveLinksForReal(t *testing.T) {
 	if err != nil || len(p.Steps) != 5 {
 		t.Fatalf("%+v %v", p, err)
 	}
-	if st := flRunTest(t, p, folder); !st.Done || len(st.Failed) != 0 {
+	if st := flRunTest(t, w, p, folder); !st.Done || len(st.Failed) != 0 {
 		t.Fatalf("%+v", st)
 	}
 	for name, f := range list() {
@@ -430,7 +450,7 @@ func TestMoveLinksForReal(t *testing.T) {
 	if got := target("shortcut Größe 日本.lnk"); !strings.EqualFold(got, filepath.Join(own, `new\Photos\one.txt`)) {
 		t.Fatalf("Windows reads %q", got)
 	}
-	if st := flUndoTest(t, folder); !st.Done || len(st.Failed) != 0 {
+	if st := flUndoTest(t, w, folder); !st.Done || len(st.Failed) != 0 {
 		t.Fatalf("%+v", st)
 	}
 	if err := os.Rename(filepath.Join(own, "gone"), filepath.Join(own, "old")); err != nil {
@@ -452,7 +472,7 @@ func TestMoveLinksForReal(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(in, "folder", "mine"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if st := flRunTest(t, p, folder); len(st.Failed) != 1 || !strings.Contains(st.Failed[0].Path, "folder") {
+	if st := flRunTest(t, w, p, folder); len(st.Failed) != 1 || !strings.Contains(st.Failed[0].Path, "folder") {
 		t.Fatalf("%+v", st)
 	}
 	if left := list(); len(left) != 0 || !w.Exists(filepath.Join(in, `folder\mine`)) {
@@ -461,7 +481,7 @@ func TestMoveLinksForReal(t *testing.T) {
 	if raw, err := os.ReadFile(one); err != nil || string(raw) != `old\Photos` {
 		t.Fatal(string(raw), err)
 	}
-	if st := flUndoTest(t, folder); !st.Done || len(st.Failed) != 0 || len(list()) != 4 {
+	if st := flUndoTest(t, w, folder); !st.Done || len(st.Failed) != 0 || len(list()) != 4 {
 		t.Fatalf("%+v %+v", st, list())
 	}
 	// A second name only goes while the file has another one.
@@ -554,7 +574,7 @@ func TestMoveLinksEndedForReal(t *testing.T) {
 	order := func(what string) bool {
 		t.Helper()
 		if journal, head, _ := flLast(folder); journal != "" && head.Phase != flDoneTrip {
-			if st := flUndoTest(t, folder); !st.Done || st.Error != "" {
+			if st := flUndoTest(t, w, folder); !st.Done || st.Error != "" {
 				t.Fatalf("%s: %+v", what, st)
 			}
 		}
@@ -592,7 +612,7 @@ func TestMoveLinksEndedForReal(t *testing.T) {
 		child("undo", time.Duration(random.Int63n(int64(back))))
 		note()
 		if order(what + ", undo") {
-			if st := flUndoTest(t, folder); !st.Done || st.Error != "" || order(what+", back") {
+			if st := flUndoTest(t, w, folder); !st.Done || st.Error != "" || order(what+", back") {
 				t.Fatalf("%+v", st)
 			}
 		}

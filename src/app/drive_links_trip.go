@@ -137,6 +137,9 @@ func (j *flJob) trip(ctx context.Context, d flDisk, p flPlan, folder string, now
 		if err = t.phase(flSwapping); err == nil {
 			err = t.turn(t.stage())
 		}
+		if err == nil {
+			_ = d.Dress(t.away(), t.to) // some drives note the new name as a change
+		}
 		if err != nil {
 			if e := t.unturn(t.stage()); e != nil {
 				return fmt.Errorf("%w. It could not be put back at once: %v. Press Finish to try again", err, e)
@@ -545,6 +548,9 @@ func (j *flJob) tripBack(ctx context.Context, d flDisk, journal string, head flL
 			return err
 		}
 		return forget()
+	}
+	if d.Exists(t.away()) {
+		_ = d.Dress(t.away(), t.to)
 	}
 	if err := t.phase(flCleaning); err != nil {
 		return err
