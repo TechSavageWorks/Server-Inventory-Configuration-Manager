@@ -307,7 +307,34 @@ Repeat with an interrupted copy and a lost acknowledgement. Retain the failed at
 
 ### Unattended Windows round trip
 
-**Two verified runs.** The [December 19 run](#december-19-verified-unattended-round-trip) on the private 3.6.15 build and the [December 18 run](#december-18-verified-unattended-round-trip) on the private 3.6.13 build each completed both directions in one foreground invocation. These results apply to the recorded lab builds. The public releases have different hashes. Keep the earlier holds and use the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook) for the remaining qualification work.
+#### December 25 standard Windows integration
+
+**Windows x64 development build.** [Source 20373a0aac0d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/20373a0aac0d4bace65a6eba37099170f4be7492) is based on [release/next at 6170c7a19c63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6170c7a19c63ba70546b46395d208ab3c82d6772). The Windows lab built the portable executable with Go 1.20.14, normal GUI flags, the original resources and no lab tag. Its development version is 3.6.62. The published 3.6.62 has a different hash.
+
+| Item | Result |
+| --- | --- |
+| File | `Server-Inventory-Configuration-Manager.exe`, 53,073,408 bytes |
+| SHA-256 | `9919b9613b005221f47ac81dbf1c74d0b07901c1ec5c514fe8c6700899ba474a` |
+| Source | All 2,172 tracked files matched Git. The offline modules matched the pinned inputs. Baseline, embedded renderer, synthetic reports, layout, formatting, source checks and Go vet passed. |
+| Executable | Windows GUI, x64, version, original filename and identity checks passed. The updater refused the unsigned file. Five direct invocations refused incomplete operations, accounts, plans or approvals. Six offline measurement checks reported the expected gaps in both directions and withheld a downtime value for missing or altered first writes. |
+| Windows tests | 625 distinct cases passed out of 2,399 listed for the Windows application. The selection included all 87 new cases, simulated move and return under load, interrupted writes, damaged recovery data, startup ownership, access decisions and file share restoration. |
+| Provider checks | Synthetic SQL Server, Exchange and Storage Replica checks passed. |
+
+Two initial checks exposed a compressed temporary folder. Windows refused to mount the disposable journal disk and SIMM correctly routed a compressed file to a whole-file copy. Both cases passed individually on fresh, uncompressed fixtures with the same test binary. Three additional checks opened a Windows-created VHDX, compared a mounted copy with its input and copied to a new blank virtual disk. The second pass changed one block. Removing its record caused SIMM to refuse an overwrite. The guest disk inventory and online states matched afterward.
+
+**Live qualification remains open.** The saved lab pair contains 93 paused jobs. The standard agent allows 64 and the [isolated rehearsal](PHASE7_ISOLATED_ROUND_TRIP.md#space-and-workload-options) needs three free slots. Keep the saved plans intact. Start a new qualification on a separate disposable fixture with a verified guided return and at most 61 jobs. Match the controller, service and agent to the same executable. Obtain a fresh review and separate decisions for each restart, test admission and reopening. Stop on stale evidence, an uncertain write or unclear ownership. This verification covers the unsigned build and selected tests. It excludes live takeover by this exact executable, interactive upgrade, signing and publication.
+
+**Earlier private build under load.** In one unattended Hyper-V rehearsal on a private build based on `087b7b9cbbaf`, a synthetic client offered a file and SQL request every four seconds. During both closures it queued requests and acknowledged none. All 1,167 requests completed exactly once, 252 on the original, 538 on the replacement and 377 on the original after return. Both directions passed trusted SQL, database consistency and share checks. The final writer had all 13,960 pairs from 17 workloads. An independent read-only check covered the standby files and both database files. Only the live owners served row queries.
+
+| Seconds measured on consecutive private builds | Previous move | Move | Previous return | Return |
+| --- | ---: | ---: | ---: | ---: |
+| Initial copy with writes | 783.189 | 891.529 | 590.210 | 626.533 |
+| Final copy request to verified receipt | 340.306 | 280.202 | 340.321 | 290.298 |
+| Last acknowledged pair to next acknowledged pair | 1,372.864 | 1,368.193 | 1,339.399 | 1,298.457 |
+
+Final copies saved 110.127 seconds combined. The two write gaps fell by 45.613 seconds in total. Longer initial copies and other steps brought the whole rehearsal, including renewed protection, from 106 min 03.614 s to 109 min 02.351 s. Each destination read all 20,480 blocks and rechecked changes after flushing. A separate reader reconstructed 19,331,547,136 bytes from the recovery base and delta and matched the original hash. These measurements describe one pair and its private binaries. They establish no timing guarantee for the standard build.
+
+**Earlier runs.** The [December 19 run](#december-19-verified-unattended-round-trip) on the private 3.6.15 build and the [December 18 run](#december-18-verified-unattended-round-trip) on the private 3.6.13 build each completed both directions in one foreground invocation. These results apply to the recorded lab builds. The public releases have different hashes. Keep the earlier holds and use the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook) for the remaining qualification work.
 
 #### December 19 verified unattended round trip
 

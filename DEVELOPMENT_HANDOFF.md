@@ -1,3 +1,9 @@
+## Phase 7 · Standard Windows cutover and return build (2026-12-25)
+
+- [Source 20373a0aac0d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/20373a0aac0d4bace65a6eba37099170f4be7492) brings the isolated controller changes onto the standard Windows build based on `release/next` at `6170c7a19c63`. The final copy overlaps verification and checks changes again after flushing. Setup checks saved jobs, recovery data, client receipts and the identities of both servers. The reviewed destination restores the original share permissions once. Keep separate restart, test admission and open decisions on each leg.
+- [Windows results](docs/VALIDATION.md#december-25-standard-windows-integration) include 625 selected Go tests and 11 direct executable checks. The build uses the development version 3.6.62 and remains unsigned. Earlier live timings came from a private build. The published executable is unchanged.
+- Keep the previous pair and its 93 paused jobs. The standard limit is 64. Qualify the same binary on a separate disposable pair with three free job slots and fresh approvals. See [fixture and recovery options](docs/PHASE7_ISOLATED_ROUND_TRIP.md#space-and-workload-options). Follow rule 57 for integration. These local results do not satisfy the pull request checks.
+
 ## Tasks buttons stay in place · 3.6.62 published (2026-12-24)
 
 - [3.6.62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.62) shipped at 07:37 UTC from [5b7d6b23a903](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5b7d6b23a903b49c53ac63b5f00066b69d977e3e) (prep #1363, batch #1365, publish #1366; [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51536083023)). EXE SHA-256 `0938881e5a0e3e39beb4a098b4504a6569dc47f53c7c48380b1b7b723a4846a2`, 53,396,272 bytes.
