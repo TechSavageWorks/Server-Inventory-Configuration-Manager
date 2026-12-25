@@ -97,7 +97,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Partitions", "Drive health", "Space", "Organize"}, func(i int) {
 		s.tab, s.say = i, ""
 		if h := &s.space; i == mvTabSpace && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
-			s.openSpace(false)
+			s.openSpace(false, false)
 		}
 		if i == mvTabFiles {
 			s.openFiles()
@@ -106,7 +106,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	})
 	s.refresh = ui.SecondaryButton("Refresh", "refresh", func() {
 		if s.tab == mvTabSpace {
-			s.openSpace(true)
+			s.openSpace(true, true)
 			s.render()
 			return
 		}
@@ -137,7 +137,8 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	return s
 }
 
-// Start reads the drives, or finishes the first start on the new drive.
+// Start opens the page that waits for something, and finishes the first start
+// on the new drive. No drive is read until a button is pressed (rule 461).
 func (s *mvScreen) Start() {
 	first := s.shell.First - 1
 	if s.shell.Limited {
@@ -175,7 +176,7 @@ func (s *mvScreen) Start() {
 			})
 		}()
 	}
-	s.read()
+	s.render()
 }
 
 func (s *mvScreen) tell(text string, tone ui.Tone) { s.say, s.sayTone = text, tone }
@@ -186,12 +187,23 @@ func (s *mvScreen) read() {
 	}
 	s.reading, s.readErr, s.say = true, "", ""
 	s.render()
+	old := s.facts
 	go func() {
-		facts, err := s.eng.Read()
+		// Nothing can be started while s.reading is set, so what is shown
+		// early is only looked at.
+		facts, err := s.eng.Look(old != nil, func(sofar mvFacts) {
+			s.Post(func() {
+				if s.reading {
+					lkKeep(old, &sofar)
+					s.facts = &sofar
+					s.render()
+				}
+			})
+		})
 		s.Post(func() {
 			s.reading = false
 			if err != nil {
-				s.readErr = err.Error()
+				s.readErr, s.facts = err.Error(), old
 			} else {
 				s.facts = &facts
 				if d := facts.disk(s.chosen); d == nil || d.Block != "" {
@@ -288,7 +300,7 @@ func (s *mvScreen) sizeCard() ui.Widget {
 }
 
 func (s *mvScreen) copyNow() {
-	if !s.agreed || s.busy() || s.sizeErr != "" {
+	if !s.agreed || s.reading || s.busy() || s.sizeErr != "" {
 		return
 	}
 	s.eng.StopScan() // the copy needs the drive
@@ -462,6 +474,9 @@ func (s *mvScreen) render() {
 	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
 	s.refresh.Disabled = s.reading || s.busy() || s.space.loading
 	s.refresh.Text = "Refresh"
+	if s.tab == mvTabSpace && !s.space.sized && s.space.x == nil || s.tab != mvTabSpace && s.tab != mvTabFiles && s.facts == nil {
+		s.refresh.Text = "Read drives"
+	}
 	if s.reading {
 		s.refresh.Text = "Reading drives…"
 	}
@@ -514,7 +529,16 @@ func (s *mvScreen) waiting() ui.Widget {
 	if s.readErr != "" {
 		return ui.Notice("safetyWarn", "Windows could not list the drives. "+s.readErr, ui.ToneBad)
 	}
-	return mvText("Reading the drives of this computer…", 13, ui.WeightNormal, ui.ToneMuted)
+	if s.reading {
+		return mvText("Reading the drives of this computer…", 13, ui.WeightNormal, ui.ToneMuted)
+	}
+	return s.askFirst("The drives have not been read yet", "Drive Toolkit reads them only when you ask for it. This looks at each drive's partitions, free space and health, and changes nothing.", "Read the drives", s.read)
+}
+
+// askFirst stands where something is shown once its button was pressed.
+func (s *mvScreen) askFirst(title, text, name string, do func()) ui.Widget {
+	return mvCard(mvText(title, 14, ui.WeightBold, ui.ToneText), mvText(text, 13, ui.WeightNormal, ui.ToneMuted),
+		ui.HBox(0, ui.PrimaryButton(name, do), ui.Spacer()))
 }
 
 func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
@@ -549,6 +573,14 @@ func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
 	return page, []ui.Widget{next}
 }
 
+// whenRead keeps b off until everything about the drives is known.
+func (s *mvScreen) whenRead(b *ui.Button) *ui.Button {
+	if s.reading {
+		b.Disabled, b.Tooltip = true, "The drives are still being read"
+	}
+	return b
+}
+
 func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 	name := mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText)
 	line := mvText(mvDriveLine(d), 12.5, ui.WeightNormal, ui.ToneMuted)
@@ -562,14 +594,14 @@ func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 	card.Children = append(card.Children, mvText("On it now: "+mvHolds(d), 12.5, ui.WeightNormal, ui.ToneText))
 	card.Children = append(card.Children, hpNotice(d, false)...)
 	if d.Half {
-		card.Children = append(card.Children, ui.HBox(10, mvText("A copy of this Windows on it was not finished. What is there can be kept.", 12.5, ui.WeightSemibold, ui.ToneWarn), ui.Spacer(), ui.PrimaryButton("Continue…", func() { s.finish(d) })))
+		card.Children = append(card.Children, ui.HBox(10, mvText("A copy of this Windows on it was not finished. What is there can be kept.", 12.5, ui.WeightSemibold, ui.ToneWarn), ui.Spacer(), s.whenRead(ui.PrimaryButton("Continue…", func() { s.finish(d) }))))
 	}
 	if d.Copy != nil {
 		when := uiWhen(d.Copy.At)
 		if d.Copy.Used {
 			card.Children = append(card.Children, mvText("It holds a copy of this Windows from "+when+" that has already been used, so changes cannot be brought over anymore.", 12.5, ui.WeightNormal, ui.ToneMuted))
 		} else {
-			card.Children = append(card.Children, ui.HBox(10, mvText("Windows was copied to it on "+when+".", 12.5, ui.WeightSemibold, ui.ToneGood), ui.Spacer(), ui.SecondaryButton("Start from it…", "", func() { s.useCopy(d) })))
+			card.Children = append(card.Children, ui.HBox(10, mvText("Windows was copied to it on "+when+".", 12.5, ui.WeightSemibold, ui.ToneGood), ui.Spacer(), s.whenRead(ui.SecondaryButton("Start from it…", "", func() { s.useCopy(d) }))))
 		}
 	}
 	card.Cursor = ui.CursorHand
@@ -865,6 +897,8 @@ func (s *mvScreen) movedPage() (page, foot []ui.Widget) {
 	page = append(page, mvText("Make this the drive the computer always starts from. Until then a restart goes back to the old one.", 13, ui.WeightNormal, ui.ToneText))
 	if s.facts != nil {
 		page = append(page, s.oldDrive())
+	} else {
+		page = append(page, s.waiting())
 	}
 	always := ui.PrimaryButton("Always start from this drive", nil)
 	always.OnClick = func() {

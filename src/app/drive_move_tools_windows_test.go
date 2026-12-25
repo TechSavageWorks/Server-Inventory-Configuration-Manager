@@ -19,10 +19,7 @@ func TestMoveDynamicDisksAreNeverOffered(t *testing.T) {
 		t.Skip("only on a throwaway machine")
 	}
 	m := mvLabApp(t)
-	f, err := m.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := lkSame(t, m)
 	for _, text := range strings.Split(list, ",") {
 		n, err := strconv.Atoi(text)
 		if err != nil {
@@ -91,10 +88,7 @@ func TestMoveStorageSpacesAreNeverOffered(t *testing.T) {
 		t.Skip("only on a throwaway machine")
 	}
 	m, space := mvLabApp(t), mvLabNumber(t, "DRIVE_TOOLKIT_POOL")
-	f, err := m.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := lkSame(t, m)
 	d := f.disk(space)
 	if d == nil || d.Bus != "Spaces" || d.inUse() || d.Block == "" || len(ptData(*d)) != 1 {
 		t.Fatalf("%+v", d)

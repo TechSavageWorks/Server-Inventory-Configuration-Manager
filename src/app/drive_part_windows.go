@@ -74,7 +74,7 @@ func (m *mvWindows) change(c ptChange) ptStatus {
 		st.Error = strings.TrimSpace(err.Error())
 		return st
 	}
-	now, err := m.Read()
+	now, err := m.fresh()
 	if err != nil {
 		return fail(err)
 	}

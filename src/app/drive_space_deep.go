@@ -20,6 +20,8 @@ type spDeepBox struct {
 	hue   int
 	depth int
 	bytes int64
+	n     int      // how many small things
+	bare  bool     // a folder too small for its name, its content is drawn
 	head  bool     // a folder whose content is drawn below its name
 	title string   // of a folder, such as "Users › Alex"
 	lines []string // the name as it is drawn, none when there is no room
@@ -35,11 +37,13 @@ type spDeep struct {
 	spare ui.Rect // the free space
 	boxes []spDeepBox
 	hover int
+	least float64 // square pixels, below which entries are drawn together
 }
 
 const (
-	spMapDepth = 6
-	spMapLeast = 260 // square pixels, below which entries are drawn together
+	spMapDepth = 14
+	spMapLeast = 20   // square pixels an entry needs to be drawn on its own
+	spMapMost  = 6000 // blocks, so that the map stays quick
 )
 
 func (t *spDeep) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: math.Min(a.H, 420)} }
@@ -50,7 +54,13 @@ func (t *spDeep) Layout(c *ui.Ctx, r ui.Rect) {
 	}
 	t.Bounds, t.boxes = r, []spDeepBox{}
 	r, t.spare = spFreePart(r, t.x.nodes[t.root].Bytes, t.free)
-	t.fill(c, t.root, r, 0, 0)
+	for t.least = spMapLeast; ; t.least *= 1.5 {
+		t.boxes = t.boxes[:0]
+		t.fill(c, t.root, r, 0, 0)
+		if len(t.boxes) <= spMapMost {
+			return
+		}
+	}
 }
 
 // alike says that a folder holds many files of much the same size. Seven of
@@ -75,9 +85,12 @@ func (t *spDeep) fill(c *ui.Ctx, folder int32, r ui.Rect, depth, hue int) {
 		return
 	}
 	gap := [...]float64{spMapGap, 3, 2}[int(math.Min(float64(depth), 2))]
+	if r.W*r.H < 2500 {
+		gap = 1
+	}
 	// The gap is taken from every block, so the outer edge gets it back.
 	r.W, r.H = r.W+gap, r.H+gap
-	least := all * spMapLeast / (r.W * r.H)
+	least := all * t.least / (r.W * r.H)
 	n := 0
 	for n < len(kids) && float64(t.x.nodes[kids[n]].Bytes) >= least {
 		n++
@@ -99,7 +112,7 @@ func (t *spDeep) fill(c *ui.Ctx, folder int32, r ui.Rect, depth, hue int) {
 		}
 		boxes = append(boxes, spDeepBox{})
 		copy(boxes[at+1:], boxes[at:])
-		boxes[at] = spDeepBox{id: -1, in: folder, hue: hue, depth: depth, bytes: left, title: spMapRest}
+		boxes[at] = spDeepBox{id: -1, in: folder, hue: hue, depth: depth, bytes: left, n: len(kids) - n, title: spMapRest}
 	}
 	sizes := make([]float64, len(boxes))
 	for i := range boxes {
@@ -114,7 +127,7 @@ func (t *spDeep) fill(c *ui.Ctx, folder int32, r ui.Rect, depth, hue int) {
 	for i, p := range spMap(sizes, r) {
 		b := boxes[i]
 		b.r = ui.Rect{X: p.X, Y: p.Y, W: p.W - gap, H: p.H - gap}
-		if b.r.W < 2 || b.r.H < 2 {
+		if b.r.W < 1.5 || b.r.H < 1.5 {
 			continue
 		}
 		if depth == 0 && b.id >= 0 {
@@ -122,12 +135,19 @@ func (t *spDeep) fill(c *ui.Ctx, folder int32, r ui.Rect, depth, hue int) {
 				b.hue = 1
 			}
 		}
-		if b.id >= 0 && t.x.has(b.id, spDir) && len(t.x.items(b.id)) > 0 && depth+1 < spMapDepth && b.r.W >= 72 && b.r.H >= high+34 {
+		open := b.id >= 0 && t.x.has(b.id, spDir) && len(t.x.items(b.id)) > 0 && depth+1 < spMapDepth
+		if open && b.r.W >= 48 && b.r.H >= high+22 {
 			b.head = true
 			deep, title := spChain(c, t.x, name, b.id, b.r.W-34-c.Measure(small, spSize(b.bytes)).W)
 			b.title = title
 			t.boxes = append(t.boxes, b)
 			t.fill(c, deep, ui.Rect{X: b.r.X + edge, Y: b.r.Y + high, W: b.r.W - 2*edge, H: b.r.H - high - edge}, depth+1, b.hue)
+			continue
+		}
+		if open && b.r.W >= 12 && b.r.H >= 12 {
+			b.bare = true
+			t.boxes = append(t.boxes, b)
+			t.fill(c, b.id, ui.Rect{X: b.r.X + 2, Y: b.r.Y + 2, W: b.r.W - 4, H: b.r.H - 4}, depth+1, b.hue)
 			continue
 		}
 		if wide := b.r.W - 14; b.r.H >= 21 && wide >= 26 {
@@ -157,9 +177,10 @@ func (t *spDeep) Event(x *ui.Ctx, e *ui.Event) bool {
 			if n >= 0 {
 				t.Cursor = ui.CursorHand
 				if b := t.boxes[n]; b.id >= 0 {
-					t.Tooltip = spTip(t.x, b.id)
+					t.Tooltip = t.x.path(b.id) + ": " + spSize(b.bytes)
 				} else {
-					t.Tooltip = "Small things in " + t.x.name(b.in) + ": " + spSize(b.bytes)
+					r := spRest{b.in, b.bytes, b.n}
+					t.Tooltip = r.tip(t.x) + ", too small to draw here"
 				}
 			}
 			x.Invalidate()
@@ -174,6 +195,10 @@ func (t *spDeep) Event(x *ui.Ctx, e *ui.Event) bool {
 			id := t.boxes[n].id
 			if id < 0 {
 				id = t.boxes[n].in
+			}
+			if b := t.boxes[n]; b.id < 0 && e.Clicks < 2 && e.Button == ui.ButtonLeft {
+				t.s.pickRest(spRest{b.in, b.bytes, b.n})
+				return true
 			}
 			if e.Clicks >= 2 && e.Button == ui.ButtonLeft {
 				// Open the outermost folder under the pointer that is not
@@ -195,34 +220,38 @@ func (t *spDeep) Paint(x *ui.Ctx, c ui.Canvas) {
 	th := &x.Theme
 	c.PushClip(t.Bounds)
 	defer c.PopClip()
-	sel := t.s.space.sel
+	sel, rest := t.s.space.sel, t.s.space.rest
 	spPaintFree(x, c, t.spare, t.free)
 	first, name, small := th.SansFont(13, ui.WeightSemibold), th.SansFont(12.5, ui.WeightSemibold), th.SansFont(12.5, ui.WeightNormal)
 	for i := range t.boxes {
 		b := &t.boxes[i]
 		// A folder is as dark as it is deep, and what is in it darker.
-		color, part, round := spHue(th, b.hue), 0.16+0.07*float64(b.depth), 4.0
+		color, part, round := spHue(th, b.hue), 0.16+0.07*math.Min(float64(b.depth), 5), 4.0
 		if b.depth == 0 {
 			round = 8
 		}
 		switch {
-		case b.head:
+		case b.head || b.bare:
 		case b.id < 0 && b.depth == 0:
 			color, part = th.LineStrong, 0.40
 		case b.id < 0:
 			// Hardly darker than the folder it is in.
 			part -= 0.02
 		case b.hue == 0:
-			part = 0.26 + 0.07*float64(b.depth)
+			part = 0.26 + 0.07*math.Min(float64(b.depth), 5)
 		default:
-			part = math.Min(0.58, 0.40+0.05*float64(b.depth))
+			part = math.Min(0.62, 0.40+0.05*float64(b.depth))
 		}
 		if i == t.hover {
 			part += 0.12
 		}
 		round = math.Min(round, math.Min(b.r.W, b.r.H)/3)
-		c.FillRoundRect(b.r, round, ui.Mix(color, part, th.Surface))
-		if b.id >= 0 && b.id == sel {
+		if fill := ui.Mix(color, part, th.Surface); b.r.W < 7 || b.r.H < 7 {
+			c.FillRect(b.r, fill) // corners do not show at this size
+		} else {
+			c.FillRoundRect(b.r, round, fill)
+		}
+		if b.id >= 0 && b.id == sel || b.id < 0 && rest != nil && rest.in == b.in {
 			c.StrokeRoundRect(b.r, round, 2, th.Ink)
 		}
 		f := name
@@ -251,6 +280,9 @@ func (t *spDeep) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 		if len(b.lines) > 0 && y+18 <= b.r.Bottom() && c.MeasureText(small, size).W <= b.r.W-12 {
 			c.Text(small, th.Ink2, b.r.X+7, y, size)
+			if n := spCount(int64(b.n), "item"); b.id < 0 && y+34 <= b.r.Bottom() && c.MeasureText(small, n).W <= b.r.W-12 {
+				c.Text(small, th.Ink2, b.r.X+7, y+16, n)
+			}
 		}
 	}
 }
