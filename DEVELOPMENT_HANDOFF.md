@@ -1,8 +1,13 @@
+## Phase 7 · Standard Windows workload results (2026-12-25)
+
+- [#1380](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1380) merged into `release/next` at [f6bd3583](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f6bd3583d64b266b4eff0318a30799b08b1cfabf) after all 26 checks passed. The [standard Windows round trip](docs/VALIDATION.md#december-25-standard-windows-round-trip) completed unattended with 3,090 new file and SQL pairs and a verified standby. The update feed still served the earlier public 3.6.62.
+- The online copies took 78 and 75 minutes. Write gaps grew to 24 min 04.534 s and 22 min 16.367 s. Investigate diagnostic tracking I/O and time spent during access checks independently. Repeat the same synthetic workload on the standard executable. Keep full comparisons, separate approvals and existing manual plans. The [runbook](docs/MIGRATION_PLAN.md#phase-7-recovery-runbook) describes the remaining limits.
+
 ## Phase 7 · Standard Windows cutover and return build (2026-12-25)
 
 - [Source 20373a0aac0d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/20373a0aac0d4bace65a6eba37099170f4be7492) brings the isolated controller changes onto the standard Windows build based on `release/next` at `6170c7a19c63`. The integration also includes the subsequent `release/next` change at `32adf1707c7f`. The final copy overlaps verification and checks changes again after flushing. Setup checks saved jobs, recovery data, client receipts and the identities of both servers. The reviewed destination restores the original share permissions once. Keep separate restart, test admission and open decisions on each leg.
 - [Windows results](docs/VALIDATION.md#december-25-standard-windows-integration) include 625 selected Go tests and 11 direct executable checks. The build uses the development version 3.6.62 and remains unsigned. Earlier live timings came from a private build. The published executable is unchanged.
-- Keep the previous pair and its 93 paused jobs. The standard limit is 64. Qualify the same binary on a separate disposable pair with three free job slots and fresh approvals. See [fixture and recovery options](docs/PHASE7_ISOLATED_ROUND_TRIP.md#space-and-workload-options). Follow rule 57 for integration. These local results do not satisfy the pull request checks.
+- The first build check predated live qualification. The later [standard Windows run](docs/VALIDATION.md#december-25-standard-windows-round-trip) preserved all 93 prior jobs and used a separate store with 60 retained definitions. Follow [fixture and recovery options](docs/PHASE7_ISOLATED_ROUND_TRIP.md#space-and-workload-options) before each fresh run.
 
 ## Tasks buttons stay in place · 3.6.62 published (2026-12-24)
 
