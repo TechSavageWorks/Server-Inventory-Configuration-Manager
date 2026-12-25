@@ -42,7 +42,7 @@ var (
 )
 
 func (w flWindows) Carry(ctx context.Context, from, to string, count func(int64)) error {
-	was, err := w.copy(ctx, from, to, count)
+	was, err := w.copy(ctx, from, to, true, count)
 	if err != nil {
 		return err
 	}

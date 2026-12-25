@@ -135,7 +135,10 @@ func (j *flJob) trip(ctx context.Context, d flDisk, p flPlan, folder string, now
 	}
 	old, err := j.tripCopy(ctx, t, p.Bytes)
 	if err == nil {
-		if err = t.phase(flSwapping); err == nil {
+		if err = d.Settle(t.stage()); err == nil {
+			err = t.phase(flSwapping)
+		}
+		if err == nil {
 			err = t.turn(t.stage())
 		}
 		if err == nil {

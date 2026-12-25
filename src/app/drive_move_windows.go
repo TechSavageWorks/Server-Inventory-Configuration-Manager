@@ -641,7 +641,55 @@ func mvOpenWide(device string) ([]*os.File, error) {
 	return out, nil
 }
 
-type mvVolume struct{ *os.File }
+type mvVolume struct {
+	*os.File
+	wide bool // opened with FILE_FLAG_OVERLAPPED
+}
+
+// Lanes: only one handle can have the lock, so a drive that should answer
+// several requests at a time gets them all through that one (rule 465).
+func (v mvVolume) Lanes() int {
+	if v.wide {
+		return mvAhead
+	}
+	return 1
+}
+
+func (v mvVolume) ReadAt(p []byte, off int64) (int, error) {
+	if !v.wide {
+		return v.File.ReadAt(p, off)
+	}
+	return v.transfer(windows.ReadFile, p, off)
+}
+
+func (v mvVolume) WriteAt(p []byte, off int64) (int, error) {
+	if !v.wide {
+		return v.File.WriteAt(p, off)
+	}
+	return v.transfer(windows.WriteFile, p, off)
+}
+
+// transfer always waits for its request, so the buffer is never in use
+// afterwards.
+func (v mvVolume) transfer(do func(windows.Handle, []byte, *uint32, *windows.Overlapped) error, p []byte, off int64) (int, error) {
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(event)
+	h := windows.Handle(v.Fd())
+	o := &windows.Overlapped{Offset: uint32(off), OffsetHigh: uint32(off >> 32), HEvent: event}
+	var n uint32
+	if err = do(h, p, nil, o); err == nil || errors.Is(err, windows.ERROR_IO_PENDING) {
+		err = windows.GetOverlappedResult(h, o, &n, true)
+	}
+	runtime.KeepAlive(p)
+	runtime.KeepAlive(o)
+	if err == nil && int(n) < len(p) {
+		err = io.ErrUnexpectedEOF
+	}
+	return int(n), err
+}
 
 func (v mvVolume) Flush() error { return windows.FlushFileBuffers(windows.Handle(v.Fd())) }
 
@@ -654,17 +702,29 @@ func mvOpenVolume(volume string, flags uint32) (mvVolume, error) {
 	if err != nil {
 		return mvVolume{}, err
 	}
-	return mvVolume{os.NewFile(uintptr(h), volume)}, nil
+	return mvVolume{os.NewFile(uintptr(h), volume), flags&windows.FILE_FLAG_OVERLAPPED != 0}, nil
 }
 
 func mvControl(v mvVolume, code uint32, in []byte) error {
-	_, err := vmDeviceIoControl(windows.Handle(v.Fd()), code, in, nil)
+	if !v.wide {
+		_, err := vmDeviceIoControl(windows.Handle(v.Fd()), code, in, nil)
+		return err
+	}
+	_, err := v.transfer(func(h windows.Handle, _ []byte, n *uint32, o *windows.Overlapped) error {
+		var first *byte
+		if len(in) > 0 {
+			first = &in[0]
+		}
+		return windows.DeviceIoControl(h, code, first, uint32(len(in)), nil, 0, n, o)
+	}, nil, 0)
 	return err
 }
 
-// mvLockVolume opens a partition of the new drive for itself.
+// mvLockVolume opens a partition of the new drive for itself. The drive may
+// use its own cache: everything is flushed before it is read back, and around
+// each write of the start.
 func mvLockVolume(p mvNewPart) (mvVolume, error) {
-	dst, err := mvOpenVolume(p.Volume, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_WRITE_THROUGH)
+	dst, err := mvOpenVolume(p.Volume, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_OVERLAPPED)
 	if err != nil {
 		return dst, fmt.Errorf("opening the new partition: %w", err)
 	}

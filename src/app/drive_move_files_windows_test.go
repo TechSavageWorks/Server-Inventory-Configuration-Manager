@@ -334,18 +334,30 @@ func TestMoveFilesSpeedForReal(t *testing.T) {
 		}
 	}
 	want := flTreeOf(t, from)
-	for _, lanes := range []int{1, 8, 1, 8} {
+	for _, way := range []struct {
+		lanes int
+		more  bool // wait for the drive once, not after each file
+	}{{1, false}, {1, true}, {4, true}, {8, true}, {8, false}, {1, false}} {
 		to, err := os.MkdirTemp(letters[0]+`:\`, "speed ")
 		if err != nil {
 			t.Fatal(err)
 		}
 		start := time.Now()
-		if err := flAtOnce(ctx, lanes, many, func(ctx context.Context, n int) error {
-			return w.Carry(ctx, filepath.Join(from, names[n]), filepath.Join(to, names[n]), func(int64) {})
+		if err := flAtOnce(ctx, way.lanes, many, func(ctx context.Context, n int) error {
+			_, err := w.copy(ctx, filepath.Join(from, names[n]), filepath.Join(to, names[n]), way.more, func(int64) {})
+			return err
 		}); err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("TIME %d small files, %d at once: %5d ms (this drive would get %d)", many, lanes, time.Since(start).Milliseconds(), w.Lanes(from, to))
+		if way.more {
+			if !flCanSettle(to) {
+				t.Fatal("no journal on an NTFS drive")
+			}
+			if err := w.Settle(filepath.Join(to, "all")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("TIME %d small files, %d at once, one wait %-5v: %5d ms (this drive would get %d)", many, way.lanes, way.more, time.Since(start).Milliseconds(), w.Lanes(from, to))
 		flEqual(t, "copied", want, flTreeOf(t, to))
 		if err := os.RemoveAll(to); err != nil {
 			t.Fatal(err)

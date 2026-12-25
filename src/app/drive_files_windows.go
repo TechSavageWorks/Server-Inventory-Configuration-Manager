@@ -484,7 +484,7 @@ func flStreams(path string) (string, error) {
 // compares it byte by byte and gives it its name. Only then the original goes,
 // and only when it is still the very file that was copied.
 func (w flWindows) Across(ctx context.Context, from, to string, count func(int64)) error {
-	was, err := w.copy(ctx, from, to, count)
+	was, err := w.copy(ctx, from, to, false, count)
 	if err != nil {
 		return err
 	}
@@ -503,7 +503,8 @@ func (w flWindows) Across(ctx context.Context, from, to string, count func(int64
 }
 
 // copy leaves the original where it is and gives what it was when it was read.
-func (w flWindows) copy(ctx context.Context, from, to string, count func(int64)) (was windows.ByHandleFileInformation, err error) {
+// With more, further files follow and Settle makes all of them last.
+func (w flWindows) copy(ctx context.Context, from, to string, more bool, count func(int64)) (was windows.ByHandleFileInformation, err error) {
 	src, was, err := flOpen(from, windows.FILE_FLAG_SEQUENTIAL_SCAN)
 	if err != nil {
 		return was, err
@@ -550,7 +551,11 @@ func (w flWindows) copy(ctx context.Context, from, to string, count func(int64))
 		}
 		return was, flUse(fault)
 	}
-	if err := flProve(ctx, src, part, to+flPartial, was, count); err != nil {
+	flush, through := windows.FlushFileBuffers, uint32(windows.MOVEFILE_WRITE_THROUGH)
+	if more && flCanSettle(to) {
+		flush, through = flPass, 0
+	}
+	if err := flProve(ctx, src, part, to+flPartial, was, flush, count); err != nil {
 		drop(part)
 		return was, err
 	}
@@ -558,7 +563,7 @@ func (w flWindows) copy(ctx context.Context, from, to string, count func(int64))
 		drop(part)
 		return was, errors.New("Its extra data did not arrive on the new drive")
 	}
-	if err := windows.MoveFileEx(part, b, windows.MOVEFILE_WRITE_THROUGH); err != nil {
+	if err := windows.MoveFileEx(part, b, through); err != nil {
 		drop(part)
 		return was, err
 	}
@@ -566,7 +571,7 @@ func (w flWindows) copy(ctx context.Context, from, to string, count func(int64))
 }
 
 // flProve writes a copy out to its drive and compares what the drive holds.
-func flProve(ctx context.Context, src windows.Handle, part *uint16, path string, was windows.ByHandleFileInformation, count func(int64)) error {
+func flProve(ctx context.Context, src windows.Handle, part *uint16, path string, was windows.ByHandleFileInformation, flush func(windows.Handle) error, count func(int64)) error {
 	if was.FileAttributes&windows.FILE_ATTRIBUTE_READONLY != 0 {
 		if err := windows.SetFileAttributes(part, was.FileAttributes&^windows.FILE_ATTRIBUTE_READONLY); err != nil {
 			return err
@@ -576,7 +581,7 @@ func flProve(ctx context.Context, src windows.Handle, part *uint16, path string,
 	if err != nil {
 		return err
 	}
-	err = windows.FlushFileBuffers(h)
+	err = flush(h)
 	if err == nil {
 		// The date of the last change stays that of the original.
 		err = windows.SetFileTime(h, nil, nil, &was.LastWriteTime)

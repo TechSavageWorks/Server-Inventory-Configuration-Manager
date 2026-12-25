@@ -53,8 +53,11 @@ type flDisk interface {
 	RemoveDir(path string) error // only an empty one
 
 	// Carry is Across with the original left in place, and with the rights
-	// people have on the file.
+	// people have on the file. It lasts, even without power, after Settle.
 	Carry(ctx context.Context, from, to string, count func(int64)) error
+	// Settle comes after the last Carry to a folder and before any original
+	// goes.
+	Settle(folder string) error
 	// Mirror makes a folder with the rights of another, Dress gives it the
 	// marks and dates once everything is in it.
 	Mirror(from, to string) error

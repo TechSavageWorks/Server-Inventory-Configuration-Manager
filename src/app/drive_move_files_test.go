@@ -187,6 +187,7 @@ type flFake struct {
 	fail  string // no step may touch a path with this in it
 	free  int64
 	after func() // called after each change
+	loose bool   // the drive has not confirmed the last copies
 }
 
 func (f *flFake) key(p string) string {
@@ -368,14 +369,19 @@ func (f *flFake) Carry(_ context.Context, from, to string, count func(int64)) er
 	}
 	f.all[to] = f.all[f.key(from)]
 	count(2 * int64(len(f.all[to])))
+	f.loose = true
 	return f.did()
 }
+func (f *flFake) Settle(string) error        { f.loose = false; return f.did() }
 func (f *flFake) Mirror(_, to string) error  { return f.MakeDir(to) }
 func (f *flFake) Dress(string, string) error { return nil }
 func (f *flFake) Delete(p string) error {
 	k := f.key(p)
 	if k == "" || strings.HasPrefix(f.all[k], "@") || f.all[k] == "/" {
 		return os.ErrNotExist
+	}
+	if f.loose && strings.Contains(k, flAway) {
+		return errors.New("an original would go before its copy lasts")
 	}
 	delete(f.all, k)
 	return f.did()
@@ -804,6 +810,9 @@ func (c *flCrash) Relink(at string, was, now *flLink) error {
 }
 func (c *flCrash) Carry(ctx context.Context, a, b string, count func(int64)) error {
 	return c.end(func() error { return c.flFake.Carry(ctx, a, b, count) }, nil)
+}
+func (c *flCrash) Settle(p string) error {
+	return c.end(func() error { return c.flFake.Settle(p) }, nil)
 }
 func (c *flCrash) Mirror(a, b string) error {
 	return c.end(func() error { return c.flFake.Mirror(a, b) }, nil)

@@ -4,9 +4,11 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -86,4 +88,60 @@ func flSolid(disk int) bool {
 	}
 	trim, known := ask(8)
 	return known && trim
+}
+
+var flFlushEx = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtFlushBuffersFileEx")
+
+// flCanSettle says whether a place is on a drive of this computer that keeps
+// a journal. There one flush at the end makes everything before it last.
+func flCanSettle(place string) bool {
+	root, _ := flVolume(place)
+	p, err := windows.UTF16PtrFromString(root)
+	if err != nil || root == "" || windows.GetDriveType(p) == windows.DRIVE_REMOTE || flFlushEx.Find() != nil {
+		return false
+	}
+	kind := make([]uint16, windows.MAX_PATH)
+	if windows.GetVolumeInformation(p, nil, 0, nil, nil, nil, &kind[0], uint32(len(kind))) != nil {
+		return false
+	}
+	return windows.UTF16ToString(kind) == "NTFS"
+}
+
+// flPass hands everything of a file to its drive, without the wait until the
+// drive has emptied its own cache. Settle asks for that once.
+func flPass(h windows.Handle) error {
+	const noSync = 2 // FLUSH_FLAGS_NO_SYNC, since Windows 8
+	var status windows.IO_STATUS_BLOCK
+	if code, _, _ := flFlushEx.Call(uintptr(h), noSync, 0, 0, uintptr(unsafe.Pointer(&status))); code != 0 {
+		return windows.FlushFileBuffers(h)
+	}
+	return nil
+}
+
+// Settle writes one more file and waits for the drive to have it for good.
+// The journal keeps its order, so all that Carry did before lasts as well.
+func (flWindows) Settle(place string) error {
+	if !flCanSettle(place) {
+		return nil // Carry waited for each file
+	}
+	p, err := flLong(place + ".settle")
+	if err != nil {
+		return err
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_WRITE|windows.DELETE, 0, nil, windows.CREATE_NEW, windows.FILE_FLAG_DELETE_ON_CLOSE, 0)
+	if err != nil {
+		return err
+	}
+	var n uint32
+	err = windows.WriteFile(h, []byte("done"), &n, nil)
+	if err == nil {
+		err = windows.FlushFileBuffers(h)
+	}
+	if e := windows.CloseHandle(h); err == nil {
+		err = e
+	}
+	if err != nil {
+		return errors.New("The new drive did not confirm that it has written everything: " + flWords(err))
+	}
+	return nil
 }
