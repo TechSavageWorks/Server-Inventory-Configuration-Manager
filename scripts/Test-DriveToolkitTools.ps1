@@ -46,6 +46,12 @@ try {
     Invoke-Test 'TestMoveFilesForReal'
     Invoke-Test 'TestMoveFilesEndedForReal'
 
+    # Folders moved with a link left behind, links of every kind, and moves
+    # ended halfway.
+    Invoke-Test 'TestMoveLinksFolderForReal'
+    Invoke-Test 'TestMoveLinksForReal'
+    Invoke-Test 'TestMoveLinksEndedForReal'
+
     # The program ends halfway through a shrink: the files must be the same
     # and the drive sound.
     $random = New-Object Random 11

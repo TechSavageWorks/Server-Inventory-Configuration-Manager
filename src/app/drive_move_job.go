@@ -118,6 +118,9 @@ type mvEngine interface {
 	FilesStop()
 	FilesLast() (journal string, head flLine, steps int)
 	FilesGuard() flGuard
+	LinkSpot(at, to string) flSpot
+	PathThere(path string) bool
+	PickFile(title, at string) (string, error)
 	FilesThere(root, dest string) flThere
 	PickFolder(title, at string) (string, error)
 

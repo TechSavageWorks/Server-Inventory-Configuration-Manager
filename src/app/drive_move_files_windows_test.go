@@ -46,7 +46,9 @@ func flEqual(t *testing.T, what string, a, b map[string]string) {
 	var bad []string
 	for k, v := range a {
 		if w, ok := b[k]; !ok || v != w {
-			bad = append(bad, k)
+			if bad = append(bad, k); len(w) < 300 {
+				t.Logf("%s: %q was %q and is %q", what, k, v, w)
+			}
 		}
 	}
 	for k := range b {

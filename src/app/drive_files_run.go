@@ -47,6 +47,22 @@ type flDisk interface {
 	Drop(ctx context.Context, copied, original string) error
 	MakeDir(path string) error
 	RemoveDir(path string) error // only an empty one
+
+	// Carry is Across with the original left in place, and with the rights
+	// people have on the file.
+	Carry(ctx context.Context, from, to string, count func(int64)) error
+	// Mirror makes a folder with the rights of another, Dress gives it the
+	// marks and dates once everything is in it.
+	Mirror(from, to string) error
+	Dress(from, to string) error
+	Delete(path string) error // one file
+	// ReadLink gives nil when a place holds something else than a link.
+	ReadLink(path string) (*flLink, error)
+	// Relink makes a link, removes it, or lets it point elsewhere. It fails
+	// when the place does not hold what it is said to hold.
+	Relink(at string, was, now *flLink) error
+	// Links finds the links and shortcuts under a folder.
+	Links(ctx context.Context, root string, count func(files int)) ([]flFound, error)
 }
 
 type flStatus struct {
@@ -66,6 +82,7 @@ type flStatus struct {
 	Journal  string // what Undo needs, "" when nothing can be undone
 	Look     *flLook
 	Groups   []flGroup
+	Links    []flFound
 }
 
 // changing says whether files are being given new places right now.
@@ -132,6 +149,7 @@ type flAsk struct {
 	Least int64 // the smallest duplicates that matter
 	Whole bool  // the whole folder moves, with everything in it
 	Taken int   // the photos to ask when they were taken
+	Links bool  // only the links
 }
 
 const flHead = 64 << 10
@@ -139,6 +157,14 @@ const flHead = 64 << 10
 // look lists a folder and, for duplicates, compares what has the same size:
 // first how the files begin, then all of those that begin the same.
 func (j *flJob) look(ctx context.Context, d flDisk, ask flAsk) error {
+	if ask.Links {
+		found, err := d.Links(ctx, ask.Root, func(n int) { j.set(func(st *flStatus) { st.Seen = n }) })
+		if err != nil {
+			return err
+		}
+		j.set(func(st *flStatus) { st.Links = found })
+		return ctx.Err()
+	}
 	root, closed := ask.Root, d.Guard().closed
 	if ask.Whole {
 		closed = func(string) string { return "" }
@@ -247,6 +273,11 @@ type flLine struct {
 	Made string `json:"made,omitempty"` // a folder that is made
 	Not  bool   `json:"not,omitempty"`  // the step before failed and changed nothing
 	Back int    `json:"back,omitempty"` // undoing the step with this number begins
+	// Of a folder that moves as a whole: how, how far it came, and the record
+	// of the move that it undoes.
+	Trip  int    `json:"trip,omitempty"`
+	Phase string `json:"phase,omitempty"`
+	Of    string `json:"of,omitempty"`
 
 	undone, half bool // half: the program ended while it undid this one
 }
@@ -268,7 +299,7 @@ func (n *flJournal) write(l flLine) error {
 
 const flMostJournals = 20
 
-func flOpenJournal(folder string, p flPlan, now time.Time) (*flJournal, error) {
+func flOpenJournal(folder string, p flPlan, now time.Time, more ...flLine) (*flJournal, error) {
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		return nil, err
 	}
@@ -278,12 +309,23 @@ func flOpenJournal(folder string, p flPlan, now time.Time) (*flJournal, error) {
 		_ = os.Remove(old[0])
 		old = old[1:]
 	}
-	f, err := os.OpenFile(filepath.Join(folder, now.UTC().Format("20060102-150405.000")+".jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0600)
+	open := func(at time.Time) (*os.File, error) {
+		return os.OpenFile(filepath.Join(folder, at.UTC().Format("20060102-150405.000")+".jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0600)
+	}
+	f, err := open(now)
+	for n := 1; n < 100 && errors.Is(err, os.ErrExist); n++ { // two changes within one tick of the clock
+		f, err = open(now.Add(time.Duration(n) * time.Millisecond))
+	}
 	if err != nil {
 		return nil, err
 	}
 	n := &flJournal{f}
-	if err := n.write(flLine{Do: &p.Do, Root: p.Root, Dest: p.Dest, At: now.UTC().Format(time.RFC3339)}); err != nil {
+	head := flLine{}
+	if len(more) > 0 {
+		head = more[0]
+	}
+	head.Do, head.Root, head.Dest, head.At = &p.Do, p.Root, p.Dest, now.UTC().Format(time.RFC3339)
+	if err := n.write(head); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -305,6 +347,8 @@ func flReadJournal(path string) (head flLine, steps []flLine, err error) {
 		}
 		if l.Do != nil {
 			head = l
+		} else if l.Phase != "" {
+			head.Phase = l.Phase
 		} else if l.Back > 0 {
 			if l.Back <= len(steps) {
 				for i := range steps {
@@ -332,6 +376,9 @@ func flLast(folder string) (path string, head flLine, steps int) {
 	sort.Strings(all)
 	for i := len(all) - 1; i >= 0; i-- {
 		if head, lines, err := flReadJournal(all[i]); err == nil {
+			if head.Trip != 0 {
+				return all[i], head, 1
+			}
 			folders := 0
 			for _, l := range lines {
 				if l.undone && !l.half {
@@ -356,6 +403,9 @@ func flLast(folder string) (path string, head flLine, steps int) {
 
 // run carries a plan out. A step that fails is noted and the others go on.
 func (j *flJob) run(ctx context.Context, d flDisk, p flPlan, folder string, now time.Time) error {
+	if p.Trip != 0 {
+		return j.trip(ctx, d, p, folder, now, "")
+	}
 	across := p.Do == flMove && !d.Together(p.Root, p.Dest)
 	j.set(func(st *flStatus) {
 		st.Of = len(p.Steps)
@@ -417,7 +467,7 @@ func (j *flJob) run(ctx context.Context, d flDisk, p flPlan, folder string, now 
 				err = errors.New("It has changed since and is no longer the same")
 			}
 		}
-		if err == nil && s.To != "" {
+		if err == nil && s.To != "" && s.Now == nil {
 			err = folderFor(flParent(s.To))
 		}
 		if err == nil {
@@ -425,6 +475,8 @@ func (j *flJob) run(ctx context.Context, d flDisk, p flPlan, folder string, now 
 				return fmt.Errorf("The record for undoing could not be written, so it stopped here: %w", err)
 			}
 			switch {
+			case s.Was != nil || s.Now != nil:
+				err = d.Relink(s.From, s.Was, s.Now)
 			case p.Do == flEmpty:
 				err = d.RemoveDir(s.From)
 			case across:
@@ -467,9 +519,12 @@ func (j *flJob) run(ctx context.Context, d flDisk, p flPlan, folder string, now 
 // undo puts everything a journal names back, the last step first. What
 // changed since is left where it is.
 func (j *flJob) undo(ctx context.Context, d flDisk, journal string) error {
-	_, lines, err := flReadJournal(journal)
+	head, lines, err := flReadJournal(journal)
 	if err != nil {
 		return err
+	}
+	if head.Trip != 0 {
+		return j.tripBack(ctx, d, journal, head)
 	}
 	f, err := os.OpenFile(journal, os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
@@ -526,6 +581,12 @@ func flBack(ctx context.Context, d flDisk, l flLine, last bool) error {
 			return nil
 		}
 		return d.RemoveDir(l.Made)
+	}
+	if l.Was != nil || l.Now != nil {
+		if l.Was != nil && !d.Exists(l.From) { // removed, or ended between the old and the new one
+			return d.Relink(l.From, nil, l.Was)
+		}
+		return d.Relink(l.From, l.Now, l.Was)
 	}
 	from := d.Exists(l.From)
 	if l.Dir && l.To == "" {

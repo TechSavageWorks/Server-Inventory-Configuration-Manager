@@ -163,13 +163,13 @@ func flList(path string, buffer []uint64) ([]flItem, error) {
 			i := flItem{Path: windows.UTF16ToString(chars), Dir: attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
 				Hidden: attributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM) != 0,
 				Bytes:  int64(binary.LittleEndian.Uint64(b[40:])), ID: int64(binary.LittleEndian.Uint64(b[96:])),
-				When: time.Unix(int64(ntTime(binary.LittleEndian.Uint64(b[24:]))), 0)}
+				When: time.Unix(int64(ntTime(binary.LittleEndian.Uint64(b[24:]))), 0), Write: int64(binary.LittleEndian.Uint64(b[24:]))}
 			if born := ntTime(binary.LittleEndian.Uint64(b[8:])); born > 0 {
 				i.Born = time.Unix(int64(born), 0)
 			}
 			switch {
 			case attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && tag&spNameSurrogate != 0:
-				i.Why = "It is a link to another place"
+				i.Why = flWhyLink
 			case attributes&(spRecallOnOpen|spRecallOnRead|windows.FILE_ATTRIBUTE_OFFLINE) != 0:
 				i.Why = "It is kept online only"
 			}
@@ -478,38 +478,53 @@ func flStreams(path string) (string, error) {
 // Across copies, writes to the drive, reads the copy back past the cache,
 // compares it byte by byte and gives it its name. Only then the original goes,
 // and only when it is still the very file that was copied.
-func (w flWindows) Across(ctx context.Context, from, to string, count func(int64)) (err error) {
-	src, was, err := flOpen(from, windows.FILE_FLAG_SEQUENTIAL_SCAN)
+func (w flWindows) Across(ctx context.Context, from, to string, count func(int64)) error {
+	was, err := w.copy(ctx, from, to, count)
 	if err != nil {
 		return err
-	}
-	open := true
-	defer func() {
-		if open {
-			windows.CloseHandle(src)
-		}
-	}()
-	if w.Exists(to) {
-		return os.ErrExist
-	}
-	extra, err := flStreams(from)
-	if err != nil {
-		return err
-	}
-	if _, can := flVolume(to); extra != "" && can&flNamedData == 0 {
-		return errors.New("It holds extra data that the new drive cannot keep")
 	}
 	a, err := flLong(from)
 	if err != nil {
 		return err
 	}
+	if err := flRemove(a, was); err != nil {
+		if b, e := flLong(to); e == nil { // the original is still there, and complete
+			_ = windows.SetFileAttributes(b, windows.FILE_ATTRIBUTE_NORMAL)
+			_ = windows.DeleteFile(b)
+		}
+		return err
+	}
+	return nil
+}
+
+// copy leaves the original where it is and gives what it was when it was read.
+func (w flWindows) copy(ctx context.Context, from, to string, count func(int64)) (was windows.ByHandleFileInformation, err error) {
+	src, was, err := flOpen(from, windows.FILE_FLAG_SEQUENTIAL_SCAN)
+	if err != nil {
+		return was, err
+	}
+	defer windows.CloseHandle(src)
+	if w.Exists(to) {
+		return was, os.ErrExist
+	}
+	extra, err := flStreams(from)
+	if err != nil {
+		return was, err
+	}
+	if _, can := flVolume(to); extra != "" && can&flNamedData == 0 {
+		return was, errors.New("It holds extra data that the new drive cannot keep")
+	}
+	a, err := flLong(from)
+	if err != nil {
+		return was, err
+	}
 	part, err := flLong(to + flPartial)
 	if err != nil {
-		return err
+		return was, err
 	}
 	b, err := flLong(to)
 	if err != nil {
-		return err
+		return was, err
 	}
 	drop := func(p *uint16) {
 		_ = windows.SetFileAttributes(p, windows.FILE_ATTRIBUTE_NORMAL)
@@ -523,32 +538,26 @@ func (w flWindows) Across(ctx context.Context, from, to string, count func(int64
 	if ok == 0 {
 		drop(part)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return was, ctx.Err()
 		}
 		if errors.Is(fault, windows.ERROR_DISK_FULL) {
-			return errors.New("The new drive is full")
+			return was, errors.New("The new drive is full")
 		}
-		return flUse(fault)
+		return was, flUse(fault)
 	}
 	if err := flProve(ctx, src, part, to+flPartial, was, count); err != nil {
 		drop(part)
-		return err
+		return was, err
 	}
 	if have, err := flStreams(to + flPartial); err != nil || extra != have {
 		drop(part)
-		return errors.New("Its extra data did not arrive on the new drive")
+		return was, errors.New("Its extra data did not arrive on the new drive")
 	}
 	if err := windows.MoveFileEx(part, b, windows.MOVEFILE_WRITE_THROUGH); err != nil {
 		drop(part)
-		return err
+		return was, err
 	}
-	open = false
-	windows.CloseHandle(src)
-	if err := flRemove(a, was); err != nil {
-		drop(b) // the original is still there, and complete
-		return err
-	}
-	return nil
+	return was, nil
 }
 
 // flProve writes a copy out to its drive and compares what the drive holds.
@@ -676,7 +685,18 @@ func (m *mvWindows) FilesLast() (journal string, head flLine, steps int) { retur
 func (m *mvWindows) FilesGuard() flGuard                                 { return flWindows{}.Guard() }
 func (m *mvWindows) FilesThere(root, dest string) flThere {
 	w := flWindows{}
-	return flThere{Together: w.Together(root, dest), Exists: w.Exists(flJoin(dest, flBase(root)))}
+	there := flThere{Together: w.Together(root, dest), Exists: w.Exists(flJoin(dest, flBase(root)))}
+	_, old := flVolume(flParent(root))
+	drive, can := flVolume(dest)
+	there.NoLinks, there.NoRights = old&flReparse == 0, can&windows.FILE_PERSISTENT_ACLS == 0
+	there.Plain = can&flReparse == 0
+	there.Loose = flUnplugged(drive)
+	if l, err := w.ReadLink(root); l != nil {
+		there.Link = l
+	} else if err != nil && w.Exists(root) {
+		there.Link = &flLink{To: "another drive"}
+	}
+	return there
 }
 
 // PickFolder asks for a folder, "" when nothing was chosen.
