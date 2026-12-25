@@ -287,6 +287,7 @@ func runDriveToolkit() error {
 	// The copy and a drive extension end properly before the program does.
 	eng.job.stop(true)
 	eng.shift.stop(true)
+	acOnly.stop()
 	a.growUI.stopAndWait()
 	if err != nil {
 		return errors.New("The window could not open: " + strings.TrimSpace(err.Error()))

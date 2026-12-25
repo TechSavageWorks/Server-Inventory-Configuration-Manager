@@ -645,3 +645,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [463](rules/461-470.md#rule-463) | A Drive Toolkit release tests what changed: no Windows move in a VM for other changes, nothing twice |
 | [464](rules/461-470.md#rule-464) | Drive Toolkit asks Windows for all drives at once and shows them before their details; changes are checked fresh |
 | [465](rules/461-470.md#rule-465) | Drive Toolkit reads and copies several things at once where the drive gains from it; every check stays |
+| [466](rules/461-470.md#rule-466) | Drive Toolkit's Activity page shows live which drive is busy, with which programs and files, and why |
