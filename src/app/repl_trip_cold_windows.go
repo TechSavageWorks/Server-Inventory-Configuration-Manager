@@ -197,48 +197,105 @@ func (t *tripRun) coldPair(tag string, d tripData) (tripCold, error) {
 }
 
 func tripFallback(ctx context.Context, src, dst string) (string, error) {
-	f, err := os.Open(src)
+	return (tripPlan{}).saveFallback(ctx, src, dst)
+}
+
+func (p tripPlan) saveFallback(ctx context.Context, src, dst string) (string, error) {
+	index, err := p.buildIndex(ctx)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return "", errors.New("unavailable fallback source")
+	return p.savePrepared(ctx, src, dst, index)
+}
+func (p tripPlan) savePrepared(ctx context.Context, src, dst string, index *tripDeltaIndex) (string, error) {
+	return p.saveForBoot(ctx, src, dst, index, nil)
+}
+func (p tripPlan) saveForBoot(ctx context.Context, src, dst string, index *tripDeltaIndex, keep *tripBootPin) (string, error) {
+	if keep != nil && (!p.ClientDrain || !p.delta() || keep.locked != nil || keep.src != nil || keep.plan != p) {
+		return "", errTripDelta
 	}
+	if p.delta() != (index != nil) {
+		return "", errTripDelta
+	}
+	if err := p.checkBase(); err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	f, err := tripReadDisk(src, false)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if f != nil {
+			f.file.Close()
+		}
+	}()
 	d, err := windows.UTF16PtrFromString(filepath.Dir(dst))
 	if err != nil {
 		return "", err
 	}
+	need := uint64(f.size)
+	if p.delta() {
+		need = uint64(p.FallbackZIPMiB) << 20
+	}
 	var free uint64
-	if windows.GetDiskFreeSpaceEx(d, &free, nil, nil) != nil || free < uint64(info.Size())+(3<<30) {
+	if windows.GetDiskFreeSpaceEx(d, &free, nil, nil) != nil || free < need+(3<<30) {
 		return "", errors.New("insufficient capacity for an independent fallback")
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	name, err := windows.UTF16PtrFromString(dst)
 	if err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	size, err := io.CopyBuffer(io.MultiWriter(out, h), f, make([]byte, 4<<20))
+	h, err := windows.CreateFile(name, windows.GENERIC_WRITE|windows.GENERIC_READ, 0, nil, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_SEQUENTIAL_SCAN, 0)
+	if err != nil {
+		return "", err
+	}
+	out := os.NewFile(uintptr(h), dst)
+	want, err := p.writeFallback(ctx, f, out, index)
 	if err == nil {
 		err = out.Sync()
 	}
+	created, statErr := out.Stat()
 	end := out.Close()
-	if err != nil || end != nil || ctx.Err() != nil || size != info.Size() {
+	if err != nil {
+		return "", err
+	}
+	if statErr != nil || end != nil || !p.fallbackSizeOK(created.Size(), f.size) {
 		return "", errors.New("fallback copy incomplete")
 	}
-	want := hex.EncodeToString(h.Sum(nil))
-	got, err := tripDigest(dst)
-	if err != nil || got != want {
-		return "", errors.New("fallback failed read-back verification")
+	path, err := os.Lstat(dst)
+	if err != nil || !path.Mode().IsRegular() || !os.SameFile(created, path) {
+		return "", errors.New("fallback identity changed")
 	}
 	if err = os.Chmod(dst, 0400); err != nil {
+		return "", err
+	}
+	// Durably close the writer first. Read the entire independent file back
+	// through a new handle before admitting the replacement.
+	if keep != nil {
+		if index != nil && index.pin != nil {
+			err = keep.receiveIndex(ctx, p, f, dst, want, index)
+		} else {
+			err = keep.receive(ctx, p, f, dst, want)
+		}
+		if err != nil {
+			return "", err
+		}
+		f = nil // ownership transferred to the pinned proof
+		return want, nil
+	}
+	if err = p.requireFallback(ctx, dst, want, nil); err != nil {
+		return "", err
+	}
+	if err = f.valid(); err != nil {
 		return "", err
 	}
 	return want, nil
 }
 
-func (t *tripRun) preserve() (string, error) {
+func (t *tripRun) preserve(index *tripDeltaIndex) (string, error) {
 	h, err := t.machine()
 	if err != nil {
 		return "", err
@@ -249,34 +306,60 @@ func (t *tripRun) preserve() (string, error) {
 	if err = t.intent("fallback", h.Pair.Original.Disk); err != nil {
 		return "", err
 	}
-	sum, err := tripFallback(t.ctx, h.SourcePath, filepath.Join(t.dir, "original.vhdx"))
+	var keep *tripBootPin
+	if t.plan.ClientDrain {
+		if !index.fresh(t.plan, t.review.ID, nativeHash(t.review)) {
+			return "", errTripDelta
+		}
+		if t.confirmation != nil || t.warm != nil || t.early != nil || t.moveSum != "" {
+			return "", errTripDelta
+		}
+		keep = &tripBootPin{run: t.review.ID, plan: t.plan, scope: nativeHash(t.review)}
+	}
+	sum, err := t.plan.saveForBoot(t.ctx, h.SourcePath, filepath.Join(t.dir, t.plan.fallbackName()), index, keep)
 	if err != nil {
+		return "", err
+	}
+	t.warm = keep
+	if err = t.recordIndexedProof(index, sum); err != nil {
 		return "", err
 	}
 	return sum, t.mark("fallback-verified", sum)
 }
 func (t *tripRun) fallbackReady(sum string, source bool) error {
-	path := filepath.Join(t.priorDirectory(), "original.vhdx")
-	info, e := os.Lstat(path)
-	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0200 != 0 {
-		return errors.New("protected fallback no longer read-only")
+	path := filepath.Join(t.priorDirectory(), t.plan.fallbackName())
+	if !source {
+		return t.plan.requireFallback(t.ctx, path, sum, nil)
 	}
-	digest, e := tripDigest(path)
-	if e != nil || digest != sum {
-		return errors.New("the original protected fallback changed")
+	h, e := t.machine()
+	if e != nil {
+		return e
 	}
-	if source {
-		h, e := t.machine()
-		if e != nil {
-			return e
+	if !h.Pair.permits(accessReplacement) {
+		return errAccessDrift
+	}
+	if t.plan.delta() {
+		return t.takeProof(h.SourcePath, path, sum)
+	}
+	original, e := tripReadDisk(h.SourcePath, false)
+	if e != nil {
+		return e
+	}
+	defer original.file.Close()
+	if e = t.plan.requireFallback(t.ctx, path, sum, func(ctx context.Context) error {
+		digest, err := original.digest(ctx, nil)
+		if err != nil {
+			return err
 		}
-		if !h.Pair.permits(accessReplacement) {
-			return errAccessDrift
-		}
-		digest, e = tripDigest(h.SourcePath)
-		if e != nil || digest != sum {
+		if digest != sum {
 			return errors.New("the isolated original diverged before reverse copy")
 		}
+		return nil
+	}); e != nil {
+		return e
+	}
+	if e = original.valid(); e != nil {
+		return e
 	}
 	return nil
 }

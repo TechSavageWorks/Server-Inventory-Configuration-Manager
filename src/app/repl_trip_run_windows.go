@@ -132,6 +132,7 @@ func (t *tripRun) prepare() (rvRecord, error) {
 }
 
 func (t *tripRun) run() error {
+	defer t.closeEarly()
 	r, err := t.prepare()
 	if err != nil {
 		return err
@@ -154,8 +155,12 @@ func (t *tripRun) run() error {
 	if err != nil {
 		return err
 	}
-	first, err := t.idle(move, v.Spec.ID, 1)
+	first, index, err := t.waitIndexed(move, v.Spec.ID)
+	defer index.release()
 	if err != nil {
+		return err
+	}
+	if err = t.clientQuiet(move, first); err != nil {
 		return err
 	}
 	r, err = t.isolate(first)
@@ -172,10 +177,11 @@ func (t *tripRun) run() error {
 	if _, err = t.coldPair("move", t.baseline); err != nil {
 		return err
 	}
-	fallback, err := t.preserve()
+	fallback, err := t.preserve(index)
 	if err != nil {
 		return err
 	}
+	t.moveSum = fallback
 	r, err = t.startOwner("move", r, false, rvConfirmation{})
 	if err != nil {
 		return err

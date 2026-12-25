@@ -35,6 +35,7 @@ type tripMedia struct {
 	WIM     string
 	Volume  string
 	Boot    map[string]string
+	Zone    string
 }
 
 type tripPE struct {
@@ -43,6 +44,49 @@ type tripPE struct {
 	Prefix                                                  int
 	Port                                                    int
 	NotAfter                                                time.Time
+}
+
+// PE reads the virtual hardware clock as local time. Keep its time zone
+// aligned with the controller without changing the clock or any deadline.
+func tripValidZone(zone string) bool {
+	if len(zone) == 0 || len(zone) > 127 || zone != strings.TrimSpace(zone) || strings.Contains(zone, "  ") {
+		return false
+	}
+	for i, r := range zone {
+		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || i > 0 && (r >= '0' && r <= '9' || strings.ContainsRune(" .-+()", r)) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func tripControllerZone() (string, error) {
+	program := filepath.Join(os.Getenv("SystemRoot"), "System32", "tzutil.exe")
+	raw, err := exec.Command(program, "/g").Output()
+	zone := strings.TrimRight(string(raw), "\r\n")
+	if err != nil || !tripValidZone(zone) {
+		return "", errors.New("check the isolated controller time zone before preparing the receiver")
+	}
+	return zone, nil
+}
+
+func tripImageZone(s, zone string) bool {
+	if !tripValidZone(zone) {
+		return false
+	}
+	ok := false
+	for _, line := range strings.Split(s, "\n") {
+		k, v, sep := strings.Cut(line, ":")
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "time zone", "current time zone", "default time zone":
+			if !sep || ok || strings.TrimSpace(v) != zone {
+				return false
+			}
+			ok = true
+		}
+	}
+	return ok
 }
 
 func tripDigest(file string) (string, error) {
@@ -194,6 +238,10 @@ func tripPreparePE(dvd, dir string) (err error) {
 	if err = os.Mkdir(scratch, 0700); err != nil {
 		return err
 	}
+	zone, err := tripControllerZone()
+	if err != nil {
+		return err
+	}
 	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
 	dism := func(stage string, args ...string) error {
 		args = append(args, "/English", "/ScratchDir:"+scratch, "/LogPath:"+filepath.Join(dir, stage+".log"))
@@ -217,6 +265,13 @@ func tripPreparePE(dvd, dir string) (err error) {
 			}
 		}
 	}()
+	if err = dism("timezone", "/Image:"+mount, "/Set-TimeZone:"+zone); err != nil {
+		return err
+	}
+	proof, ze := exec.Command(filepath.Join(system, "dism.exe"), "/Image:"+mount, "/Get-Intl", "/English", "/ScratchDir:"+scratch, "/LogPath:"+filepath.Join(dir, "intl.log")).Output()
+	if ze != nil || !tripImageZone(string(proof), zone) {
+		return errors.New("could not confirm the controller time zone in the new isolated receiver image")
+	}
 	sys := filepath.Join(mount, "Windows", "System32")
 	if _, err = os.Stat(filepath.Join(sys, "wpeinit.exe")); err != nil {
 		return err
@@ -274,7 +329,7 @@ func tripPreparePE(dvd, dir string) (err error) {
 	if err != nil {
 		return err
 	}
-	return tripSave(filepath.Join(dir, "media.json"), tripMedia{appVersion, want, sum, dvd, boot})
+	return tripSave(filepath.Join(dir, "media.json"), tripMedia{Version: appVersion, Program: want, WIM: sum, Volume: dvd, Boot: boot, Zone: zone})
 }
 
 func tripOpenMedia(dir string) (tripMedia, error) {
@@ -282,6 +337,10 @@ func tripOpenMedia(dir string) (tripMedia, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "media.json"))
 	if err != nil || json.Unmarshal(b, &m) != nil || m.Version != appVersion {
 		return m, errors.New("receiver media not prepared for this version")
+	}
+	zone, err := tripControllerZone()
+	if err != nil || zone != m.Zone {
+		return m, errors.New("prepare receiver media for the current controller time zone")
 	}
 	self, err := os.Executable()
 	if err != nil {

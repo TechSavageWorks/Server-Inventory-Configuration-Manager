@@ -107,6 +107,12 @@ func tripOriginalReview(folder, path, ref string, p tripPlan) (tripReview, tripM
 	if e != nil || recoveryDecode(data, &m) != nil || nativeHash(m) != old.Media || m.Version != appVersion || !recoveryDigest(m.Program) {
 		return old, m, bad
 	}
+	if p.ConfirmedReturn != "" {
+		if !p.returnMapping(prev, old) {
+			return old, m, bad
+		}
+		return old, m, nil
+	}
 	if prev.Prior == p.Prior || p.Retirement != "" || p.Name == prev.Name || p.ProtectionIP == prev.ProtectionIP {
 		return old, m, bad
 	}
@@ -121,7 +127,12 @@ func (t *tripRun) reviewClientReturn(old tripReview, agentProgram, pin string) (
 	var original, live tripData
 	bad := errors.New("inspect the protected return, the paired device, matching job receipts and the original fallback")
 	p, h := t.plan, t.initial
-	if old.Hardware != t.hardware || old.Service != t.svc || h.Observer.ID != old.Observer || h.Observer.State != "Off" ||
+	observed := p.ConfirmedReturn != ""
+	observerState := "Off"
+	if observed {
+		observerState = "Running"
+	}
+	if old.Hardware != t.hardware || old.Service != t.svc || h.Observer.ID != old.Observer || h.Observer.State != observerState ||
 		old.Original != h.Pair.Original.VM || old.Replacement != h.Pair.Replacement.VM || !h.Pair.permits(accessOriginal) {
 		return live, bad
 	}
@@ -156,9 +167,7 @@ func (t *tripRun) reviewClientReturn(old tripReview, agentProgram, pin string) (
 	}
 	for _, v := range files {
 		s := strings.ToLower(v.Name())
-		if strings.HasPrefix(s, "return-observer") || strings.HasPrefix(s, "return-confirmed") || strings.HasPrefix(s, "return-before-probe") ||
-			strings.HasPrefix(s, "approve-return-test") || strings.HasPrefix(s, "return-test") || strings.HasPrefix(s, "return-confirm-client") || strings.HasPrefix(s, "return-ordinary") ||
-			strings.HasPrefix(s, "approve-return-open") || strings.HasPrefix(s, "approve-protect") || strings.HasPrefix(s, "protect-") || s == "complete.json" || s == "move.iso" {
+		if tripUnexpectedReturnFile(s, observed) {
 			return live, errors.New("an earlier client or protection request needs reconciliation")
 		}
 	}
@@ -180,7 +189,15 @@ func (t *tripRun) reviewClientReturn(old tripReview, agentProgram, pin string) (
 			return live, e
 		}
 	}
-	if held.Last != "return-startup" || held.Reason != errBootChanged.Error() || start != p.Original || r.Media != filepath.Join(dir, rvMediaName(r.ID)) ||
+	reason := errBootChanged.Error()
+	if observed {
+		reason = tripShareInventoryHold
+		if e = t.checkReturnedObserver(r, old, dir, h); e != nil {
+			return live, e
+		}
+		t.observedReturn = &old
+	}
+	if held.Last != "return-startup" || held.Reason != reason || start != p.Original || r.Media != filepath.Join(dir, rvMediaName(r.ID)) ||
 		!recoveryDigest(backup) || backup != r.Return.Takeover.Rollback || !recoveryDigest(pin) || pin == move.Identity || pin == back.Identity ||
 		move.Address != p.MoveIP || back.Address != p.ReturnIP || move.Identity != r.Return.Boundary.Target || back.Identity != r.Return.Reverse.Target ||
 		first.Job != r.Job || second.Job != r.ReverseJob || first.Revision != r.Return.Boundary.Revision || second.Revision != r.Return.ReverseRevision ||
