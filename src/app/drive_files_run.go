@@ -29,8 +29,8 @@ type flDisk interface {
 	Guard() flGuard
 	// Together says whether two places are on the same volume.
 	Together(a, b string) bool
-	// Lanes is how many files to read or copy at the same time. A drive with
-	// a moving head gets slower by it.
+	// Lanes is how many files to read at the same time. A drive with a moving
+	// head gets slower by it.
 	Lanes(places ...string) int
 	Free(folder string) (int64, error)
 	Exists(path string) bool

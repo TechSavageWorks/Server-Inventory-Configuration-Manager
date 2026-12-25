@@ -306,8 +306,8 @@ func TestMoveFilesForReal(t *testing.T) {
 	}
 }
 
-// TestMoveFilesSpeedForReal times copying many small files and one large one,
-// one at a time and several at once, and wants the same result from both.
+// TestMoveFilesSpeedForReal times copying many small files in several ways,
+// and reading files whole for the duplicate search.
 func TestMoveFilesSpeedForReal(t *testing.T) {
 	letters := strings.Split(os.Getenv("DRIVE_TOOLKIT_OTHER"), ",")
 	if letters[0] == "" {
@@ -333,11 +333,29 @@ func TestMoveFilesSpeedForReal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	large := t.TempDir()
+	block := make([]byte, 32<<20)
+	for n := 0; n < 12; n++ {
+		random.Read(block)
+		if err := os.WriteFile(filepath.Join(large, strconv.Itoa(n)), block, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, lanes := range []int{1, 4, 1, 4} {
+		start := time.Now()
+		if err := flAtOnce(ctx, lanes, 12, func(ctx context.Context, n int) error {
+			_, err := w.Hash(ctx, filepath.Join(large, strconv.Itoa(n)), 0, func(int64) {})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("TIME 12 files of 32 MB read whole, %d at once: %5d ms", lanes, time.Since(start).Milliseconds())
+	}
 	want := flTreeOf(t, from)
 	for _, way := range []struct {
 		lanes int
 		more  bool // wait for the drive once, not after each file
-	}{{1, false}, {1, true}, {4, true}, {8, true}, {8, false}, {1, false}} {
+	}{{1, false}, {1, true}, {4, true}, {1, false}, {1, true}} {
 		to, err := os.MkdirTemp(letters[0]+`:\`, "speed ")
 		if err != nil {
 			t.Fatal(err)
