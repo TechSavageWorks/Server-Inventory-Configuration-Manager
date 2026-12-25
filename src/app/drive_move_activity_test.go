@@ -132,6 +132,26 @@ func TestMoveActivityCounts(t *testing.T) {
 	}
 }
 
+// Windows names the parts of a file by themselves; people know only the file.
+func TestMoveActivityPartsOfAFile(t *testing.T) {
+	tr := newACTrack()
+	tr.place = func(s string) string { return strings.Replace(s, `\Device\HarddiskVolume3`, "C:", 1) }
+	a := acTold{tr}
+	a.process(700, "one.exe")
+	const v = `\Device\HarddiskVolume3`
+	a.name(1, v+`\Windows\app.dll`, 0, false)
+	a.disk(0, 700, 1, 4096, 1, false)
+	a.name(2, v+`\Windows\app.dll:WofCompressedData`, 0, false)
+	a.disk(0, 700, 2, 8192, 1, false)
+	a.disk(0, 700, 3, 4096, 1, false) // its name comes after the reading
+	a.name(3, v+`\Windows\app.dll:notes:$DATA`, 36, true)
+	tr.tick()
+	rows, _ := tr.rows(acAsk{Disk: -1, Files: true, Span: acSpanAll})
+	if len(rows) != 1 || rows[0].Path != `C:\Windows\app.dll` || rows[0].Name != "app.dll" || rows[0].Read != 16384 {
+		t.Fatalf("%+v", rows)
+	}
+}
+
 func TestMoveActivityStaysSmall(t *testing.T) {
 	tr := newACTrack()
 	a := acTold{tr}

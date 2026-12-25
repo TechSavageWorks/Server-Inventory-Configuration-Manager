@@ -160,6 +160,12 @@ func (t *acTrack) intern(path string) int32 {
 // named says what file a number stands for. An older list never replaces what
 // is known already.
 func (t *acTrack) named(key uint64, path string, older bool) {
+	// A part of a file, such as the packed data Windows keeps in
+	// app.dll:WofCompressedData, counts as the file.
+	name := strings.LastIndexByte(path, '\\') + 1
+	if i := strings.IndexByte(path[name:], ':'); i > 0 {
+		path = path[:name+i]
+	}
 	if key == 0 || path == "" {
 		return
 	}
