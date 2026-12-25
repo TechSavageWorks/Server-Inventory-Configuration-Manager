@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -119,6 +120,7 @@ func TestMoveFilesForReal(t *testing.T) {
 				}
 			}
 			write(`empty.txt`, nil, 3)
+			write(`sub\photo.jpg`, flPhoto("2024:08:15 18:22:01", binary.LittleEndian, false), 3)
 			write(`block.bin`, noise[:flBlock], 3)
 			write(strings.Repeat("long folder name ", 9)+`x\`+strings.Repeat("and a long file ", 9)+`.txt`, []byte("deep"), 3)
 			locked := write(`read only.txt`, []byte("keep the mark"), 3)
@@ -204,8 +206,25 @@ func TestMoveFilesForReal(t *testing.T) {
 
 			carry(flPlanSort(listed(), guard, flByMonth))
 			back("sorting")
-			carry(flPlanRename(listed(), guard, flRule{Number: true, Name: "Ünit", Deep: true}))
+			carry(flPlanRename(listed(), guard, flRule{Changes: []flChange{{Do: flcName, Text: "Ünit"}, {Do: flcNumber, Where: flBehind, Start: 1}}, Deep: true, What: flBoth}, nil, time.Now()))
 			back("renaming")
+			// Only other letters, folders too, and a photo's own date.
+			large := flRule{What: flBoth, Deep: true, Changes: []flChange{{Do: flcCase, Where: flUpper}}}
+			carry(flPlanRename(listed(), guard, large, nil, time.Now()))
+			if l := listed(); l.Items[0].Path != strings.ToUpper(l.Items[0].Path) && l.Items[0].Dir {
+				t.Error(l.Items[0].Path)
+			}
+			back("other letters")
+			dated := flRule{Deep: true, Changes: []flChange{{Do: flcDate, Date: flShot}, {Do: flcDate, Date: flBorn, Form: 3}}}
+			look := &flJob{}
+			seen, _ := look.begin(flStatus{Looking: true})
+			look.finish(seen, look.look(seen, w, flAsk{Root: root, Do: flRename, Taken: dated.wants()}))
+			named, err := flPlanRename(*look.status().Look, guard, dated, nil, time.Now())
+			if err != nil || len(named.Steps) != 1 || flBase(named.Steps[0].To) != time.Now().Format("2006")+" 2024-08-15 photo.jpg" {
+				t.Fatalf("%+v %v", named.Steps, err)
+			}
+			carry(named, err)
+			back("a photo's date")
 			carry(flPlanEmpty(listed(), guard))
 			if w.Exists(filepath.Join(root, "void")) {
 				t.Error("the empty folder is still there")

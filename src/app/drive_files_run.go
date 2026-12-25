@@ -38,6 +38,8 @@ type flDisk interface {
 	Across(ctx context.Context, from, to string, count func(int64)) error
 	// Twin compares two files byte by byte.
 	Twin(ctx context.Context, a, b string, count func(int64)) (bool, error)
+	// Head is the beginning of a file.
+	Head(path string, most int) ([]byte, error)
 	// Hash reads a file, only its first bytes when most is not 0.
 	Hash(ctx context.Context, path string, most int64, count func(int64)) (string, error)
 	// Drop removes what an ended program left of a copy: the unfinished
@@ -129,6 +131,7 @@ type flAsk struct {
 	Do    int
 	Least int64 // the smallest duplicates that matter
 	Whole bool  // the whole folder moves, with everything in it
+	Taken int   // the photos to ask when they were taken
 }
 
 const flHead = 64 << 10
@@ -143,6 +146,9 @@ func (j *flJob) look(ctx context.Context, d flDisk, ask flAsk) error {
 	l, err := d.Look(ctx, root, closed, func(n int) { j.set(func(st *flStatus) { st.Seen = n }) })
 	if err != nil {
 		return err
+	}
+	if ask.Taken != flTakenNone {
+		j.taken(ctx, d, l, ask.Taken == flTakenAll)
 	}
 	var groups []flGroup
 	if ask.Do == flTwins {
@@ -195,6 +201,39 @@ func (j *flJob) look(ctx context.Context, d flDisk, ask flAsk) error {
 	}
 	j.set(func(st *flStatus) { st.Look, st.Groups = &l, groups })
 	return ctx.Err()
+}
+
+// taken asks the photos of a listing when they were taken.
+func (j *flJob) taken(ctx context.Context, d flDisk, l flLook, deep bool) {
+	var photos []int
+	for n, i := range l.Items {
+		if !i.Dir && !i.Hidden && i.Why == "" && (deep || i.folder() == "") && flPhotos[strings.ToLower(filepath.Ext(i.name()))] {
+			photos = append(photos, n)
+		}
+	}
+	j.set(func(st *flStatus) { st.Of = len(photos) })
+	next, wait := make(chan int), sync.WaitGroup{}
+	for n := 0; n < 8; n++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for n := range next {
+				i := &l.Items[n]
+				if head, err := d.Head(flJoin(l.Root, i.Path), flPhotoHead); err == nil {
+					i.Taken = flPhotoDate(head)
+				}
+				j.set(func(st *flStatus) { st.Steps++ })
+			}
+		}()
+	}
+	for _, n := range photos {
+		if ctx.Err() != nil {
+			break
+		}
+		next <- n
+	}
+	close(next)
+	wait.Wait()
 }
 
 // flLine is one line of a journal: the plan first, then each step before it is
@@ -403,6 +442,9 @@ func (j *flJob) run(ctx context.Context, d flDisk, p flPlan, folder string, now 
 			return ctx.Err()
 		}
 		if err != nil {
+			if p.Do == flRename && s.Dir && errors.Is(err, os.ErrPermission) {
+				err = errors.New("A program is using something in it, or Windows does not allow it")
+			}
 			fail(s.From, err)
 		}
 		j.set(func(st *flStatus) { st.Steps++ })

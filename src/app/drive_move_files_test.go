@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
 )
 
 var flNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
@@ -49,7 +52,10 @@ func TestMoveFilesProtectsWindows(t *testing.T) {
 	}
 	for _, f := range []func(flLook) error{
 		func(l flLook) error { _, err := flPlanSort(l, g, flByKind); return err },
-		func(l flLook) error { _, err := flPlanRename(l, g, flRule{Before: "x"}); return err },
+		func(l flLook) error {
+			_, err := flPlanRename(l, g, flRule{Changes: []flChange{{Do: flcAdd, Text: "x"}}}, nil, flNow)
+			return err
+		},
 	} {
 		if f(flLook{Root: `C:\Windows\System32`}) == nil || f(flLook{Root: `D:\App`, Items: []flItem{flFile("app.exe", 1, 0), flFile("core.dll", 1, 0)}}) == nil {
 			t.Error("a program's files would be changed")
@@ -109,24 +115,25 @@ func TestMoveFilesPlansNames(t *testing.T) {
 	l := flLook{Root: `D:\P`, Items: []flItem{flFile("IMG_10.jpg", 1, 0), flFile("IMG_2.jpg", 1, 0), flFile("img_x.JPG", 1, 0), {Path: "s", Dir: true}, flFile(`s\IMG_1.jpg`, 1, 0)}}
 	plan := func(l flLook, r flRule) flPlan {
 		t.Helper()
-		p, err := flPlanRename(l, flTestGuard(), r)
+		p, err := flPlanRename(l, flTestGuard(), r, nil, flNow)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	if got := flMoves(plan(l, flRule{Number: true, Name: "Trip"})); got != "IMG_2.jpg > Trip 001.jpg, IMG_10.jpg > Trip 002.jpg, img_x.JPG > Trip 003.JPG" {
+	trip := []flChange{{Do: flcName, Text: "Trip"}, {Do: flcNumber, Where: flBehind, Start: 1}}
+	if got := flMoves(plan(l, flRule{Changes: trip})); got != "IMG_2.jpg > Trip 001.jpg, IMG_10.jpg > Trip 002.jpg, img_x.JPG > Trip 003.JPG" {
 		t.Error(got)
 	}
-	if got := flMoves(plan(l, flRule{Find: "img_", With: "Trip ", After: "!", Deep: true})); got != `IMG_2.jpg > Trip 2!.jpg, IMG_10.jpg > Trip 10!.jpg, img_x.JPG > Trip x!.JPG, s\IMG_1.jpg > s\Trip 1!.jpg` {
+	if got := flMoves(plan(l, flRule{Changes: []flChange{{Do: flcReplace, Find: "img_", Text: "Trip "}, {Do: flcAdd, Where: flBehind, Text: "!"}}, Deep: true})); got != `s\IMG_1.jpg > s\Trip 1!.jpg, IMG_2.jpg > Trip 2!.jpg, IMG_10.jpg > Trip 10!.jpg, img_x.JPG > Trip x!.JPG` {
 		t.Error(got)
 	}
 	// 1 becomes 2 only after 2 has become 3.
 	chain := flLook{Root: `D:\P`, Items: []flItem{flFile("a.txt", 1, 0), flFile("aa.txt", 1, 0), flFile("aaa.txt", 1, 0)}}
-	if got := flMoves(plan(chain, flRule{After: "a"})); got != "aaa.txt > aaaa.txt, aa.txt > aaa.txt, a.txt > aa.txt" {
+	if got := flMoves(plan(chain, flRule{Changes: []flChange{{Do: flcAdd, Where: flBehind, Text: "a"}}})); got != "aaa.txt > aaaa.txt, aa.txt > aaa.txt, a.txt > aa.txt" {
 		t.Error(got)
 	}
-	for name, r := range map[string]flRule{"one name for all": {Find: "10", With: "2"}, "bad sign": {Before: "a:b"}} {
+	for name, r := range map[string]flRule{"one name for all": {Changes: []flChange{{Do: flcReplace, Find: "10", Text: "2"}}}, "bad sign": {Changes: []flChange{{Do: flcAdd, Text: "a:b"}}}} {
 		p := plan(flLook{Root: `D:\P`, Items: []flItem{flFile("IMG_10.jpg", 1, 0), flFile("IMG_2.jpg", 1, 0)}}, r)
 		if len(p.Skips) == 0 {
 			t.Errorf("%s: %+v", name, p)
@@ -137,11 +144,11 @@ func TestMoveFilesPlansNames(t *testing.T) {
 			}
 		}
 	}
-	if p := plan(l, flRule{Find: "IMG_10", With: "Img_10"}); flMoves(p) != "IMG_10.jpg > Img_10.jpg" {
+	if p := plan(l, flRule{Changes: []flChange{{Do: flcReplace, Find: "IMG_10", Text: "Img_10"}}}); flMoves(p) != "IMG_10.jpg > Img_10.jpg" {
 		t.Errorf("only upper and lower case: %+v", p)
 	}
 	for name, good := range map[string]bool{"a.txt": true, "con.txt": false, "COM1": false, "comet.txt": true, "a.": false, "a?.txt": false, ".txt": false, strings.Repeat("x", 256): false, "ünit 日本.txt": true} {
-		if why := flBadName(name); good != (why == "") {
+		if why := flBadName(name, false); good != (why == "") {
 			t.Errorf("%s: %q", name, why)
 		}
 	}
@@ -272,6 +279,13 @@ func (f *flFake) Twin(_ context.Context, a, b string, count func(int64)) (bool, 
 	count(int64(len(f.all[a])))
 	return f.key(b) != "" && f.all[f.key(a)] == f.all[f.key(b)], nil
 }
+func (f *flFake) Head(p string, most int) ([]byte, error) {
+	c := f.all[f.key(p)]
+	if len(c) > most {
+		c = c[:most]
+	}
+	return []byte(c), nil
+}
 func (f *flFake) Hash(_ context.Context, p string, most int64, count func(int64)) (string, error) {
 	c := f.all[f.key(p)]
 	if most > 0 && int64(len(c)) > most {
@@ -381,7 +395,7 @@ func TestMoveFilesEveryToolCanBeUndone(t *testing.T) {
 		},
 		"sort": func(f *flFake) (flPlan, error) { return flPlanSort(*look(f, flSort).Look, g, flByKind) },
 		"rename": func(f *flFake) (flPlan, error) {
-			return flPlanRename(*look(f, flRename).Look, g, flRule{Number: true, Name: "N", Deep: true})
+			return flPlanRename(*look(f, flRename).Look, g, flRule{Changes: []flChange{{Do: flcName, Text: "N"}, {Do: flcNumber, Where: flBehind, Start: 1}}, Deep: true, What: flBoth}, nil, flNow)
 		},
 		"empty": func(f *flFake) (flPlan, error) { return flPlanEmpty(*look(f, flEmpty).Look, g) },
 		"twins": func(f *flFake) (flPlan, error) {
@@ -401,6 +415,11 @@ func TestMoveFilesEveryToolCanBeUndone(t *testing.T) {
 				t.Fatalf("%+v", st)
 			}
 			for _, s := range p.Steps {
+				for _, later := range p.Steps { // a folder it lies in got a new name too
+					if later.Dir && later.To != "" && s.To != later.To && flInside(s.To, later.From) {
+						s.To = later.To + s.To[len(later.From):]
+					}
+				}
 				if f.key(s.From) != "" && !strings.EqualFold(s.From, s.To) || s.To != "" && f.key(s.To) == "" {
 					t.Errorf("not done: %+v", s)
 				}
@@ -605,9 +624,64 @@ func TestMoveWindowOrganize(t *testing.T) {
 	pick(flRename)
 	give(nil)
 	m.shows("No name changes")
-	h.rule = flRule{Number: true, Name: "Trip"}
+	h.rule.Changes = []flChange{m.s.newChange(flcName), m.s.newChange(flcNumber)}
+	h.rule.Changes[0].Text = "Trip"
 	m.s.replan()
+	m.shows("8 new names")
+	if got := h.names.RowText(root + `\Beach.mp4`); !strings.Contains(got, "Trip 001.mp4") {
+		t.Fatal(got)
+	}
 	m.shot("9-rename")
+	// What is not ticked keeps its name; the others close the gap.
+	list := h.names
+	list.Checked[root+`\Beach.mp4`] = false
+	list.OnChecked()
+	if m.shows("7 new names"); !strings.Contains(list.RowText(root+`\Beach.mp4`), "Stays as it is") || h.names != list || flBase(h.plan.Steps[0].To) != "Trip 001.mp4" {
+		t.Fatalf("%+v", h.plan.Steps[0])
+	}
+	h.rule.What, h.rule.Deep, h.rule.Twice = flBoth, true, true
+	h.rule.Changes = []flChange{m.s.newChange(flcReplace), m.s.newChange(flcCase), m.s.newChange(flcDate)}
+	h.rule.Changes[0].Find, h.rule.Changes[0].Text = "the ", "a "
+	m.s.renames()
+	m.shows("Shortcuts and programs that point to a renamed folder")
+	m.link("Save")
+	var sets [][]flChange
+	if m.s.shell.Prefs.get(flPrefNames, &sets); len(sets) != 1 || flSummary(sets[0]) != `Replace "the ", upper and lower case, date` || sets[0][2].Start != 1 {
+		t.Fatalf("%+v", sets)
+	}
+	m.shot("9-rename-both")
+	// Photos are asked for their date once, and only when it is needed.
+	h.rule.Changes[2].Date = flShot
+	m.s.renames()
+	give(nil)
+	if e.ask.Taken != flTakenAll || !h.off[root+`\Beach.mp4`] {
+		t.Fatalf("%+v", e.ask)
+	}
+	h.why = true
+	m.s.render()
+	if !strings.Contains(h.list.RowText("0"), flNoPhotoDate) {
+		t.Fatal(h.list.RowText("0"))
+	}
+	h.why = false
+	h.rule.Changes[2].Date = 0
+	m.s.renames()
+	if h.st.Running {
+		t.Fatal("listed again without need")
+	}
+	h.rule.Changes[0].Find, h.rule.Changes[0].Pattern = "(", true
+	m.s.renames()
+	m.shows("The pattern ( cannot be read")
+	h.rule.Changes = nil
+	for i := range flcNames {
+		h.rule.Changes = append(h.rule.Changes, m.s.newChange(i))
+	}
+	m.s.renames()
+	for name, size := range map[string]ui.Size{"9-rename-all": {W: 980, H: 1800}, "9-rename-small": {W: 800, H: 600}} {
+		m.u.Resize(size)
+		m.u.Layout()
+		nativeuitest.Render(t, m.u, size, name)
+	}
+	m.u.Resize(ui.Size{W: 980, H: 720})
 	pick(flTwins)
 	give([]flGroup{{900 * growMiB, []flItem{items[1], items[9]}}})
 	m.shows("Nothing is deleted", "1 file, 137 MB")
@@ -680,7 +754,7 @@ func TestMoveFilesSurviveAnEndAnywhere(t *testing.T) {
 		},
 		"sort": func(l flLook) (flPlan, error) { return flPlanSort(l, flTestGuard(), flByMonth) },
 		"rename": func(l flLook) (flPlan, error) {
-			return flPlanRename(l, flTestGuard(), flRule{Number: true, Deep: true})
+			return flPlanRename(l, flTestGuard(), flRule{Changes: []flChange{{Do: flcNumber, Where: flInstead, Start: 1}}, Deep: true, What: flBoth}, nil, flNow)
 		},
 		"empty": func(l flLook) (flPlan, error) { return flPlanEmpty(l, flTestGuard()) },
 	}

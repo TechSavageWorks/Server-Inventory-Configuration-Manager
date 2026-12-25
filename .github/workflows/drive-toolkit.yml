@@ -55,7 +55,7 @@ jobs:
             go test -count=1 -tags drivetoolkit ./src/app -run TestMoveWin
             if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           }
-          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\8-mac','pictures\8-new','pictures\8-shrink','pictures\8-delete','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark','pictures\8-health','pictures\9-space-map','pictures\9-space-folder','pictures\0-plain-partitions','pictures1\9-space-rings','pictures\9-space-folders','pictures\9-space-files','pictures\9-space-types','pictures\9-space-grew','pictures\9-clean','pictures\9-sort','pictures\9-move'){
+          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\8-mac','pictures\8-new','pictures\8-shrink','pictures\8-delete','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark','pictures\8-health','pictures\9-space-map','pictures\9-space-folder','pictures\0-plain-partitions','pictures1\9-space-rings','pictures\9-space-folders','pictures\9-space-files','pictures\9-space-types','pictures\9-space-grew','pictures\9-clean','pictures\9-sort','pictures\9-move','pictures\9-rename-both','pictures\10-map-all'){
             'PICTURE '+(Split-Path $file -Leaf)+' '+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\$file.png"))
           }
       - name: Open the window without administrator rights
