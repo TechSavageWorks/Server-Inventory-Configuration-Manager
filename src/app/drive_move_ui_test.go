@@ -53,6 +53,7 @@ type mvFakeEngine struct {
 	last     flLine
 	lastPath string
 	picks    []string
+	spot     flSpot
 }
 
 func (e *mvFakeEngine) FilesLook(ask flAsk) error {
@@ -75,6 +76,11 @@ func (e *mvFakeEngine) FilesLast() (string, flLine, int) {
 func (e *mvFakeEngine) FilesGuard() flGuard { return flTestGuard() }
 func (e *mvFakeEngine) FilesThere(root, dest string) flThere {
 	return flThere{Together: root[0] == dest[0]}
+}
+func (e *mvFakeEngine) LinkSpot(at, to string) flSpot { return e.spot }
+func (e *mvFakeEngine) PathThere(string) bool         { return true }
+func (e *mvFakeEngine) PickFile(title, at string) (string, error) {
+	return e.PickFolder(title, at)
 }
 func (e *mvFakeEngine) PickFolder(string, string) (string, error) {
 	if len(e.picks) == 0 {

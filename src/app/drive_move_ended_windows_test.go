@@ -30,6 +30,13 @@ func TestMoveFilesEndedChild(t *testing.T) {
 		journal, _, _ := flLast(folder)
 		j.finish(ctx, j.undo(ctx, w, journal))
 	} else {
+		if do == "leave" {
+			j.finish(ctx, j.run(ctx, w, flTestTrip(t, w, root, dest), folder, time.Now()))
+			if st := j.status(); !st.Done {
+				t.Fatalf("%+v", st)
+			}
+			return
+		}
 		l, err := w.Look(ctx, root, func(string) string { return "" }, func(int) {})
 		if err != nil {
 			t.Fatal(err)

@@ -71,12 +71,15 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 ### Organize
 
 - **Move to another place:** a folder, or only the files you name, also to another drive. There each file is copied, read back and compared before the original is removed.
+- **Leave a link:** when a whole folder moves, a link can take its old place, so programs and shortcuts still find it. For the folder of a program or a game this is chosen for you. The whole folder is copied and compared first, with who may use it, its dates and the links in it. Only then the two change places and the old files are removed. **Undo** or **Move the folder back here…** brings it back.
+- **Create a link:** choose a folder or a file, where the link goes and its name. Drive Toolkit picks the kind that fits, and you can choose another: a folder link, a symbolic link, a second name of a file, or a shortcut.
+- **Links in a folder:** every link and shortcut in a folder or on a drive, where it points, and whether it still works. Remove the ones you tick, or let them point to a new place, for example after a drive letter has changed. The files they point to are never touched.
 - **Sort into folders:** the loose files of a folder, by kind, ending, year, month or size.
 - **Rename files and folders:** pick files, folders or both, then add changes one after the other: replace, add or remove words, upper and lower case, tidy up, numbers, dates (also when a photo was taken), the folder's name, or the ending. The list shows every new name while you type, and each has a tick. Sets of changes can be saved.
 - **Find duplicates:** files with the same content. The extra ones go into the folder **Duplicates set aside**. Nothing is deleted.
 - **Find empty folders** and remove them.
 - **A list first, an undo after.** You see every change before it happens, and what is left alone and why.
-- **Protected:** folders of Windows and of programs, links, and files that are kept online.
+- **Protected:** folders of Windows, folders of programs (these only move with a link), and files that are kept online.
 - **Favorites and saved filters** for folders and files you come back to.
 
 ## Screenshots

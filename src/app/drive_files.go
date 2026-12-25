@@ -25,6 +25,14 @@ const (
 	flToolCount
 )
 
+// What is done to links; their page belongs to moving.
+const (
+	flMakeLink = flToolCount + iota
+	flDropLinks
+	flAimLinks
+	flDoCount
+)
+
 var flToolNames = [flToolCount]string{"Move to another place", "Sort into folders", "Rename files and folders", "Find duplicates", "Find empty folders"}
 
 const (
@@ -39,6 +47,7 @@ type flItem struct {
 	When  time.Time // last changed
 	Born  time.Time
 	Taken time.Time // a photo, when it was asked for
+	Write int64     // when it was last written, as exact as Windows knows it
 	Dir   bool
 	ID    int64  // the same for two names of one file, 0 when not known
 	Why   string // why it is left alone, "" when it may be changed
@@ -63,6 +72,9 @@ type flStep struct {
 	Bytes int64  `json:"bytes,omitempty"`
 	Dir   bool   `json:"dir,omitempty"`
 	Same  string `json:"same,omitempty"` // the file with the same content that stays
+	// A link at From: what it was and what it becomes, nil for none.
+	Was *flLink `json:"was,omitempty"`
+	Now *flLink `json:"now,omitempty"`
 }
 
 type flSkip struct{ Path, Why string }
@@ -79,6 +91,11 @@ type flPlan struct {
 	// removed when nothing is left in them, deepest first.
 	Folders []string
 	Old     []string
+	// A move that leaves a link behind, or puts a folder back in the place of
+	// one, goes as a whole (drive_links_trip.go). To is the folder's new place.
+	Trip int
+	To   string
+	Was  *flLink // the link that is there now
 }
 
 func (p *flPlan) add(s flStep) {
@@ -202,8 +219,13 @@ const flHoldsProgram = "This folder holds a program, which would no longer work"
 
 // flThere is what the new place of a folder is like.
 type flThere struct {
-	Together bool // on the same volume, where the folder itself can move
-	Exists   bool // it has a file or folder of that name already
+	Together bool    // on the same volume, where the folder itself can move
+	Exists   bool    // it has a file or folder of that name already
+	NoLinks  bool    // the drive the folder is on now cannot keep a link
+	Plain    bool    // the new drive cannot keep links
+	NoRights bool    // the new drive does not keep who may read and change files
+	Loose    bool    // the new drive can be unplugged
+	Link     *flLink // the folder is a link itself
 }
 
 // flPlanMove moves a folder into another one, with only the files the filter

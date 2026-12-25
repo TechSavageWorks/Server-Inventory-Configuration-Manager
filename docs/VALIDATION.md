@@ -311,6 +311,8 @@ Repeat with an interrupted copy and a lost acknowledgement. Retain the failed at
 
 **Windows x64 development build.** [Source 20373a0aac0d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/20373a0aac0d4bace65a6eba37099170f4be7492) is based on [release/next at 6170c7a19c63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6170c7a19c63ba70546b46395d208ab3c82d6772). The Windows lab built the portable executable with Go 1.20.14, normal GUI flags, the original resources and no lab tag. Its development version is 3.6.62. The published 3.6.62 has a different hash.
 
+After [the next development change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/32adf1707c7f201f1c555291bb24803c9fb1c142), the Go tool selected the same 1,323 source, resource, embedded and test file references for the Windows application. All 16 Go files in that update require the separate Drive Toolkit build tag. The combined source produced identical Windows application and test binaries. The results below apply to those exact bytes.
+
 | Item | Result |
 | --- | --- |
 | File | `Server-Inventory-Configuration-Manager.exe`, 53,073,408 bytes |
