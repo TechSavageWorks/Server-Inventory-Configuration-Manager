@@ -102,6 +102,10 @@ These are drawn by the app's own window on Windows, with example drives.
 
 <details><summary><b>Clean up</b></summary><br><img src="images/drive-toolkit/clean.png" width="900" alt="What Windows can remove, with the size of each and two of them ticked"></details>
 
+<details><summary><b>Move a folder and leave a link</b></summary><br><img src="images/drive-toolkit/move-with-link.png" width="900" alt="The folder of a game with its new place on another drive, and Leave a link chosen for the old place"></details>
+
+<details><summary><b>Links in a folder</b></summary><br><img src="images/drive-toolkit/links.png" width="900" alt="Each link and shortcut in a folder with its kind, where it points and whether it works"></details>
+
 <details><summary><b>Sort into folders</b></summary><br><img src="images/drive-toolkit/organize.png" width="900" alt="The loose files of a folder with the folder each would go into, and a tick for each"></details>
 
 <details><summary><b>Rename files and folders</b></summary><br><img src="images/drive-toolkit/rename.png" width="900" alt="Three changes on the left, and each name now and after with a tick on the right"></details>
@@ -154,6 +158,7 @@ These are drawn by the app's own window on Windows, with example drives.
 - **Keep a list:** **Export…** saves what is shown as a table for Excel.
 - **Free space:** on **Space**, open **Clean up**, tick what you want gone and press **Clean up**. Old Windows updates can take several minutes.
 - **Move a folder to another drive:** open **Organize**, choose the folder and the new place, look at the list and press **Move**. Or right-click the folder on **Space** and choose **Move to another place…**.
+- **Make room on C: for a game or a program:** close it, open **Organize**, choose its folder and the new place. **Leave a link** is chosen for you. Press **Move**. To bring it back, open **Links in a folder**, pick the link and press **Move the folder back here…**.
 - **Tidy a folder:** on **Organize**, pick what to do and choose the folder. Take the tick off what you want to keep as it is.
 - **Get rid of duplicates:** press **Set aside**, check that you miss nothing, then delete the folder **Duplicates set aside** in Explorer. That frees the room.
 - **Take a change back:** press **Undo** at the top of **Organize**. Undoing again takes back the change before it.
