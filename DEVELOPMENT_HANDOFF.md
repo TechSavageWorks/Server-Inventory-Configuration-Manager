@@ -1,3 +1,9 @@
+## Phase 7 · Online copy and access checks (2026-12-25)
+
+- [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) tracks the [standard Windows regression](docs/VALIDATION.md#december-25-standard-windows-round-trip). The standard build grouped adjacent diagnostic writes only during a reviewed final copy. The online passes now use the same bounded buffer. A manual final copy keeps its existing behavior.
+- A fresh isolated workload can verify the full fallback during the first return pass. Keep the sealed files locked through confirmed startup. Both powered-off disks still need independent checks. The blocked client checks can overlap the startup inventory before either test approval.
+- Run the Windows regression tests, then measure a new unattended round trip. Preserve the previous claims and recovery files. Keep synthetic evidence in the lab. Report aggregate counts, write gaps and online copy times separately. Publication remains pending.
+
 ## Phase 7 · Standard Windows workload results (2026-12-25)
 
 - [#1380](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1380) merged into `release/next` at [f6bd3583](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f6bd3583d64b266b4eff0318a30799b08b1cfabf) after all 26 checks passed. The [standard Windows round trip](docs/VALIDATION.md#december-25-standard-windows-round-trip) completed unattended with 3,090 new file and SQL pairs and a verified standby. The update feed still served the earlier public 3.6.62.

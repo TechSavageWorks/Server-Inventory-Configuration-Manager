@@ -129,8 +129,8 @@ type replClusterSums struct {
 	mu      sync.Mutex
 	failed  bool
 	changed []replRun
-	// Only the isolated build opts into coalescing. Never keep the
-	// tracking folder open while the source waits on the receiver.
+	// Coalesce adjacent bytes only within this volume and round. Never
+	// keep the tracking folder open while waiting on the receiver.
 	batch   bool
 	start   int64
 	pending []byte

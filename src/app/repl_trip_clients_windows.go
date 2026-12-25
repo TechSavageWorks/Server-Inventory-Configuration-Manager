@@ -179,11 +179,22 @@ func (t *tripRun) portsWithInspection(tag, window, role string, r rvRecord, fina
 	if final != nil && window != "open" {
 		return errAccessDrift
 	}
+	finish, err := t.readClientPorts(tag, window, role, r, checked)
+	if err != nil {
+		return err
+	}
+	return finish(final)
+}
+
+// Only the closed window can join an ongoing server inventory. Keep the
+// observations private to this call until both reads have succeeded. Check
+// the pair again before any approval, even after a successful observation.
+func (t *tripRun) readClientPorts(tag, window, role string, r rvRecord, checked *tripPortInspection) (func(*tripHost) error, error) {
 	p := t.plan
 	obs := t.initial.Observer
 	expected := map[string]string{"closed": accessClosed, "test": "test-" + role, "open": role}[window]
 	if expected == "" || !r.Access.at(expected) || (role != accessOriginal && role != accessReplacement) {
-		return errAccessDrift
+		return nil, errAccessDrift
 	}
 
 	var h tripHost
@@ -193,15 +204,15 @@ func (t *tripRun) portsWithInspection(tag, window, role string, r rvRecord, fina
 	} else {
 		cur, ok := t.app.rvStoreGet().Get(r.ID)
 		if !ok {
-			return errAccessDrift
+			return nil, errAccessDrift
 		}
 		h, e = checked.take(time.Now(), t.review.ID, t.hardware, window, r, cur)
 	}
 	if e != nil {
-		return e
+		return nil, e
 	}
 	if !h.Pair.permits(role) || !r.Access.exact(h.Pair, r.ID, r.Access.State) || h.Observer.State != "Running" {
-		return errAccessDrift
+		return nil, errAccessDrift
 	}
 	args := map[string]any{"key": t.keys.Observer, "vm": obs.ID, "name": obs.Name, "mac": obs.MAC, "ip": p.ObserverIP, "server": p.ServerIP}
 	var wait func() error
@@ -216,25 +227,42 @@ func (t *tripRun) portsWithInspection(tag, window, role string, r rvRecord, fina
 		return result, err
 	}, wait)
 	if e != nil {
-		return e
+		return nil, e
 	}
-	if e = t.mark(tag+"-"+window+"-ports", []tripObservation{test, ordinary}); e != nil {
-		return e
-	}
-	if !tripPorts(test, ordinary, p, window) {
-		return errors.New("client reachability disagrees with admission. Keep the current policy and inspect both ports")
-	}
-	h, e = t.machine()
-	if e != nil {
-		return e
-	}
-	if !h.Pair.permits(role) || !r.Access.exact(h.Pair, r.ID, r.Access.State) || h.Observer.State != "Running" {
+	at := time.Now()
+	return func(final *tripHost) error {
+		if final != nil && window != "open" {
+			return errAccessDrift
+		}
+		if e := tripPortDeadline(t.ctx, at, time.Now()); e != nil {
+			return e
+		}
+		at = time.Time{}
+		if e := t.mark(tag+"-"+window+"-ports", []tripObservation{test, ordinary}); e != nil {
+			return e
+		}
+		if !tripPorts(test, ordinary, p, window) {
+			return errors.New("client reachability disagrees with admission. Keep the current policy and inspect both ports")
+		}
+		h, e := t.machine()
+		if e != nil {
+			return e
+		}
+		if !h.Pair.permits(role) || !r.Access.exact(h.Pair, r.ID, r.Access.State) || h.Observer.State != "Running" {
+			return errAccessDrift
+		}
+		if final != nil {
+			*final = h
+		}
+		return nil
+	}, nil
+}
+
+func tripPortDeadline(ctx context.Context, at, now time.Time) error {
+	if at.IsZero() || now.Before(at) || now.Sub(at) > 5*time.Second {
 		return errAccessDrift
 	}
-	if final != nil {
-		*final = h
-	}
-	return nil
+	return ctx.Err()
 }
 func tripPorts(test, ordinary tripObservation, p tripPlan, window string) bool {
 	a, b := "timeout", "timeout"
@@ -507,9 +535,11 @@ func (t *tripRun) admit(r rvRecord, back bool, before tripData, previous string)
 	}
 	var live tripData
 	var h tripHost
-	// With access closed, the server inventory and the independent
-	// observer check can run together. Both must end before the port
-	// checks. No intent, signature, policy edit or probe runs here.
+	// The closed-port observations need a confirmed owner and a live
+	// observer. They can overlap the read-only inventory in a fresh
+	// client-drain run. No admission or application write runs here.
+	var closed func(*tripHost) error
+	overlap := t.clientOverlap()
 	err := tripJoinChecks(t.ctx, true, func() error {
 		var e error
 		live, e = t.data(!back, true, true)
@@ -533,7 +563,14 @@ func (t *tripRun) admit(r rvRecord, back bool, before tripData, previous string)
 		if e = t.confirmedOwner(r, back); e != nil {
 			return e
 		}
-		return t.pulse(tag+"-observer", o.ID, o.Name)
+		if e = t.pulse(tag+"-observer", o.ID, o.Name); e != nil || !overlap {
+			return e
+		}
+		if e = t.confirmedOwner(r, back); e != nil {
+			return e
+		}
+		closed, e = t.readClientPorts(tag, "closed", role, r, nil)
+		return e
 	})
 	if err != nil {
 		return r, empty, none, err
@@ -545,7 +582,15 @@ func (t *tripRun) admit(r rvRecord, back bool, before tripData, previous string)
 		return r, empty, none, err
 	}
 	o := h.Observer
-	if err = t.ports(tag, "closed", role, r); err != nil {
+	if overlap {
+		if closed == nil {
+			return r, empty, none, errAccessDrift
+		}
+		err = closed(nil)
+	} else {
+		err = t.ports(tag, "closed", role, r)
+	}
+	if err != nil {
 		return r, empty, none, err
 	}
 	if !back && t.plan.ClientDrain {

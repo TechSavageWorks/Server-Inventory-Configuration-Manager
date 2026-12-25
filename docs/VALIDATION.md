@@ -307,6 +307,12 @@ Repeat with an interrupted copy and a lost acknowledgement. Retain the failed at
 
 ### Unattended Windows round trip
 
+#### Windows copy and cutover regression checks
+
+On a disposable Windows build, run `go test ./src/app -run "^TestP7(Diagnostic|ReturnProof|ClosedObservations)" -count=1 -v`. Compare the saved diagnostic bytes and changed ranges. The 80 GiB model writes only the diagnostic stream. It expects 160 full groups for 20,480 sequential chunks and one final short group. It does not measure disk copy speed.
+
+Check that failed monitoring, a damaged backup, lost locks, changed approvals, stale results and cancellation all prevent further action. In the isolated lab, use a fresh review and the standard executable. Keep the request rate and data sizes fixed. Compare the first copy, final sync, gap between completed file and SQL pairs, reconnect time and standby read-back with the [December 25 baseline](#december-25-standard-windows-round-trip).
+
 #### December 25 standard Windows round trip
 
 **Passed on one isolated Hyper-V pair.** The unsigned 3.6.62 development executable from [the standard build](#december-25-standard-windows-integration) matched the application inputs in [the merge of #1380](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f6bd3583d64b266b4eff0318a30799b08b1cfabf). All [25 CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51753430988) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51753430972) passed before integration. The published 3.6.62 predates this change.

@@ -429,7 +429,23 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if err != nil {
 		return r, err
 	}
-	v, err := t.idle(d, job.Spec.ID, 1)
+	var v replJobView
+	online := t.clientOverlap()
+	if online {
+		err = t.verifyReturn(sum, func(ctx context.Context) error {
+			monitor := *t
+			monitor.ctx = ctx
+			var e error
+			v, e = monitor.idle(d, job.Spec.ID, 1)
+			t.step = monitor.step
+			return e
+		})
+		if err == nil {
+			defer t.closeReturnProof()
+		}
+	} else {
+		v, err = t.idle(d, job.Spec.ID, 1)
+	}
 	if err != nil {
 		return r, err
 	}
@@ -443,12 +459,23 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if err = t.endDisc(d, r); err != nil {
 		return r, err
 	}
-	// A fresh full fallback read can run during the two independent
-	// read-only disk inspections. Join before any restart approval.
-	err = t.plan.requireFallback(t.ctx, filepath.Join(t.priorDirectory(), t.plan.fallbackName()), sum, func(_ context.Context) error {
-		_, e := t.coldPair("return", serving)
-		return e
-	})
+	// Both server disks must still be inspected cold, after final sync.
+	if online {
+		if t.returnProof == nil || t.returnProof.sum != sum {
+			return r, errTripDelta
+		}
+		if err = t.returnStatus(); err == nil {
+			_, err = t.coldPair("return", serving)
+		}
+		if err == nil {
+			err = t.returnStatus()
+		}
+	} else {
+		err = t.plan.requireFallback(t.ctx, filepath.Join(t.priorDirectory(), t.plan.fallbackName()), sum, func(_ context.Context) error {
+			_, e := t.coldPair("return", serving)
+			return e
+		})
+	}
 	if err != nil {
 		return r, err
 	}
@@ -467,7 +494,14 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if e != nil || digest != d.digest {
 		return r, errors.New("reserved return media changed")
 	}
-	return t.startOwner("return", r, true, q)
+	r, err = t.startOwner("return", r, true, q)
+	if err == nil && online {
+		if t.returnProof == nil {
+			return r, errTripDelta
+		}
+		err = t.returnStatus()
+	}
+	return r, err
 }
 
 func (t *tripRun) complete(r rvRecord, sum string, final tripData) error {

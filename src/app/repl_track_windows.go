@@ -681,10 +681,16 @@ type replTrackedVolume struct {
 	device    string // the round's shadow copy
 }
 
+// Coalesce adjacent diagnostic bytes during online copies, including the
+// first pass. This does not opt the job into the reviewed final disk sweep.
+func replBatchDiagnostics(ctx context.Context) bool {
+	return ctx.Value(replReadKey{}) != replReadFinal || ctx.Value(replReviewedReadKey{}) == true
+}
+
 // replPlanTrackedRound shows free clusters of each simple NTFS volume as
 // zeros and sets the round's changed ranges.
 func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []int, set *vmAgentDiskSet, marks map[string]replMark, idle map[string][]uint64, opened *replOpenedDisks, log func(string)) error {
-	batch := ctx.Value(replReviewedReadKey{}) == true && ctx.Value(replReadKey{}) == replReadFinal
+	batch := replBatchDiagnostics(ctx)
 	var store *replTrackStore
 	state := replTrackState{Volumes: map[string]replVolumeTrack{}}
 	if trackDir != "" {
