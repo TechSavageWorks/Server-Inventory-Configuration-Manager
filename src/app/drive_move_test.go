@@ -309,3 +309,36 @@ func TestMoveReadsASnapshotWide(t *testing.T) {
 		t.Fatal(differ, err)
 	}
 }
+
+func TestMoveKeepsTheFastestPace(t *testing.T) {
+	now := time.Unix(0, 0)
+	a, b, single := &mvReader{most: 8}, &mvReader{most: 8}, &mvReader{most: 1}
+	for _, r := range []*mvReader{a, b, single} {
+		r.allow, r.ready.L = r.most, &r.mu
+	}
+	p := mvNewPace(func() time.Time { return now }, a, single, b)
+	best := [2]int{8, 1} // this pair moves twice as much
+	run := func(d time.Duration) (good time.Duration) {
+		for end := now.Add(d); now.Before(end); {
+			now = now.Add(100 * time.Millisecond)
+			bytes := int64(growMiB)
+			if [2]int{a.allow, b.allow} == best {
+				bytes *= 2
+				good += 100 * time.Millisecond
+			}
+			p.moved(bytes)
+		}
+		return good
+	}
+	if good := run(13 * time.Second); a.allow != 8 || b.allow != 1 || single.allow != 1 || good < 3*time.Second {
+		t.Fatal(a.allow, b.allow, single.allow, good)
+	}
+	run(50 * time.Second)
+	best = [2]int{1, 1} // other places of the drives are different
+	if good := run(30 * time.Second); a.allow != 1 || b.allow != 1 || good < 10*time.Second {
+		t.Fatal(a.allow, b.allow, good)
+	}
+	if one := mvNewPace(time.Now, single); len(one.readers) != 0 {
+		t.Fatal("nothing to choose")
+	}
+}
