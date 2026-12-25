@@ -115,7 +115,8 @@ func TestMoveVirtualDisks(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = mvWriteCopy(ctx, c, p, func(string, int64) {})
-			c.src.Close()
+			lkWide(t, c, set.Devices[volume])
+			c.close()
 			if err != nil {
 				t.Fatal(err)
 			}

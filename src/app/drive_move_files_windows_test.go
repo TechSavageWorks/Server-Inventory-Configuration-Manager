@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -302,5 +303,82 @@ func TestMoveFilesForReal(t *testing.T) {
 			_ = windows.GetVolumeInformation(p, nil, 0, nil, nil, nil, &name[0], uint32(len(name)))
 			t.Logf("%s passed on %s", place, windows.UTF16ToString(name[:]))
 		})
+	}
+}
+
+// TestMoveFilesSpeedForReal times copying many small files in several ways,
+// and reading files whole for the duplicate search.
+func TestMoveFilesSpeedForReal(t *testing.T) {
+	letters := strings.Split(os.Getenv("DRIVE_TOOLKIT_OTHER"), ",")
+	if letters[0] == "" {
+		t.Skip("needs the test's virtual drives")
+	}
+	w, ctx := flWindows{}, context.Background()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, err := os.MkdirTemp(home, "Drive Toolkit speed ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(from)
+	const many = 2000
+	random, raw := rand.New(rand.NewSource(5)), make([]byte, 40<<10)
+	names := make([]string, many)
+	for n := range names {
+		names[n] = strconv.Itoa(n)
+		random.Read(raw)
+		if err := os.WriteFile(filepath.Join(from, names[n]), raw[:1+random.Intn(len(raw))], 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	large := t.TempDir()
+	block := make([]byte, 32<<20)
+	for n := 0; n < 12; n++ {
+		random.Read(block)
+		if err := os.WriteFile(filepath.Join(large, strconv.Itoa(n)), block, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, lanes := range []int{1, 4, 1, 4} {
+		start := time.Now()
+		if err := flAtOnce(ctx, lanes, 12, func(ctx context.Context, n int) error {
+			_, err := w.Hash(ctx, filepath.Join(large, strconv.Itoa(n)), 0, func(int64) {})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("TIME 12 files of 32 MB read whole, %d at once: %5d ms", lanes, time.Since(start).Milliseconds())
+	}
+	want := flTreeOf(t, from)
+	for _, way := range []struct {
+		lanes int
+		more  bool // wait for the drive once, not after each file
+	}{{1, false}, {1, true}, {4, true}, {1, false}, {1, true}} {
+		to, err := os.MkdirTemp(letters[0]+`:\`, "speed ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if err := flAtOnce(ctx, way.lanes, many, func(ctx context.Context, n int) error {
+			_, err := w.copy(ctx, filepath.Join(from, names[n]), filepath.Join(to, names[n]), way.more, func(int64) {})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if way.more {
+			if !flCanSettle(to) {
+				t.Fatal("no journal on an NTFS drive")
+			}
+			if err := w.Settle(filepath.Join(to, "all")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("TIME %d small files, %d at once, one wait %-5v: %5d ms (this drive would get %d)", many, way.lanes, way.more, time.Since(start).Milliseconds(), w.Lanes(from, to))
+		flEqual(t, "copied", want, flTreeOf(t, to))
+		if err := os.RemoveAll(to); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

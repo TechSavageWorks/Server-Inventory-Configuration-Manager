@@ -44,6 +44,7 @@ try {
     }
     $env:DRIVE_TOOLKIT_OTHER = $other -join ','
     Invoke-Test 'TestMoveFilesForReal'
+    Invoke-Test 'TestMoveFilesSpeedForReal'
     Invoke-Test 'TestMoveFilesEndedForReal'
 
     # Folders moved with a link left behind, links of every kind, and moves

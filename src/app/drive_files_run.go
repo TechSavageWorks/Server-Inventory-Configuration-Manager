@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,6 +29,9 @@ type flDisk interface {
 	Guard() flGuard
 	// Together says whether two places are on the same volume.
 	Together(a, b string) bool
+	// Lanes is how many files to read at the same time. A drive with a moving
+	// head gets slower by it.
+	Lanes(places ...string) int
 	Free(folder string) (int64, error)
 	Exists(path string) bool
 	// Rename gives a file or folder a new place on its volume. It fails when
@@ -49,8 +53,11 @@ type flDisk interface {
 	RemoveDir(path string) error // only an empty one
 
 	// Carry is Across with the original left in place, and with the rights
-	// people have on the file.
+	// people have on the file. It lasts, even without power, after Settle.
 	Carry(ctx context.Context, from, to string, count func(int64)) error
+	// Settle comes after the last Carry to a folder and before any original
+	// goes.
+	Settle(folder string) error
 	// Mirror makes a folder with the rights of another, Dress gives it the
 	// marks and dates once everything is in it.
 	Mirror(from, to string) error
@@ -192,6 +199,20 @@ func (j *flJob) look(ctx context.Context, d flDisk, ask flAsk) error {
 				all += int64(len(files)) * each
 			}
 			j.set(func(st *flStatus) { st.Bytes, st.OfBytes = 0, all })
+			var each []flItem
+			for _, files := range same {
+				if most > 0 || files[0].Bytes > flHead {
+					each = append(each, files...)
+				}
+			}
+			sums, faults := make([]string, len(each)), make([]error, len(each))
+			if err := flAtOnce(ctx, d.Lanes(root), len(each), func(ctx context.Context, i int) error {
+				sums[i], faults[i] = d.Hash(ctx, flJoin(root, each[i].Path), most, count)
+				return ctx.Err()
+			}); err != nil {
+				return err
+			}
+			at := 0
 			var next [][]flItem
 			for _, files := range same {
 				if most == 0 && files[0].Bytes <= flHead {
@@ -200,10 +221,8 @@ func (j *flJob) look(ctx context.Context, d flDisk, ask flAsk) error {
 				}
 				by, order := map[string][]flItem{}, []string{}
 				for _, f := range files {
-					if ctx.Err() != nil {
-						return ctx.Err()
-					}
-					sum, err := d.Hash(ctx, flJoin(root, f.Path), most, count)
+					sum, err := sums[at], faults[at]
+					at++
 					if err != nil {
 						j.set(func(st *flStatus) { st.Failed = append(st.Failed, flSkip{f.Path, flWords(err)}) })
 						continue
@@ -227,6 +246,52 @@ func (j *flJob) look(ctx context.Context, d flDisk, ask flAsk) error {
 	}
 	j.set(func(st *flStatus) { st.Look, st.Groups = &l, groups })
 	return ctx.Err()
+}
+
+// flAtOnce does n things, a few at a time. The first that fails ends the
+// others, and nothing goes on when it returns.
+func flAtOnce(ctx context.Context, lanes, n int, do func(ctx context.Context, i int) error) error {
+	if lanes > n {
+		lanes = n
+	}
+	if lanes <= 1 {
+		for i := 0; i < n; i++ {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err := do(ctx, i); err != nil {
+				return err
+			}
+		}
+		return ctx.Err()
+	}
+	own, stop := context.WithCancel(ctx)
+	defer stop()
+	var next atomic.Int64
+	var wait sync.WaitGroup
+	var once sync.Once
+	var first error
+	for l := 0; l < lanes; l++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for own.Err() == nil {
+				i := int(next.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				if err := do(own, i); err != nil {
+					once.Do(func() { first = err; stop() })
+					return
+				}
+			}
+		}()
+	}
+	wait.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return first
 }
 
 // taken asks the photos of a listing when they were taken.

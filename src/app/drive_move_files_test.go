@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,6 +187,7 @@ type flFake struct {
 	fail  string // no step may touch a path with this in it
 	free  int64
 	after func() // called after each change
+	loose bool   // the drive has not confirmed the last copies
 }
 
 func (f *flFake) key(p string) string {
@@ -235,6 +237,7 @@ func (f *flFake) Look(_ context.Context, root string, closed func(string) string
 }
 func (f *flFake) Guard() flGuard             { return flTestGuard() }
 func (f *flFake) Together(a, b string) bool  { return a[0] == b[0] }
+func (f *flFake) Lanes(...string) int        { return 1 }
 func (f *flFake) Free(string) (int64, error) { return f.free, nil }
 func (f *flFake) Exists(p string) bool       { return len(p) <= 3 || f.key(p) != "" }
 func (f *flFake) refuse(p ...string) error {
@@ -366,14 +369,19 @@ func (f *flFake) Carry(_ context.Context, from, to string, count func(int64)) er
 	}
 	f.all[to] = f.all[f.key(from)]
 	count(2 * int64(len(f.all[to])))
+	f.loose = true
 	return f.did()
 }
+func (f *flFake) Settle(string) error        { f.loose = false; return f.did() }
 func (f *flFake) Mirror(_, to string) error  { return f.MakeDir(to) }
 func (f *flFake) Dress(string, string) error { return nil }
 func (f *flFake) Delete(p string) error {
 	k := f.key(p)
 	if k == "" || strings.HasPrefix(f.all[k], "@") || f.all[k] == "/" {
 		return os.ErrNotExist
+	}
+	if f.loose && strings.Contains(k, flAway) {
+		return errors.New("an original would go before its copy lasts")
 	}
 	delete(f.all, k)
 	return f.did()
@@ -803,6 +811,9 @@ func (c *flCrash) Relink(at string, was, now *flLink) error {
 func (c *flCrash) Carry(ctx context.Context, a, b string, count func(int64)) error {
 	return c.end(func() error { return c.flFake.Carry(ctx, a, b, count) }, nil)
 }
+func (c *flCrash) Settle(p string) error {
+	return c.end(func() error { return c.flFake.Settle(p) }, nil)
+}
 func (c *flCrash) Mirror(a, b string) error {
 	return c.end(func() error { return c.flFake.Mirror(a, b) }, nil)
 }
@@ -928,5 +939,35 @@ func TestMoveFilesSurviveAnEndAnywhere(t *testing.T) {
 			}
 		}
 		t.Logf("%s: ended in %d ways", name, ends)
+	}
+}
+
+func TestMoveAFewAtATime(t *testing.T) {
+	for _, lanes := range []int{1, 5} {
+		var done atomic.Int64
+		if err := flAtOnce(context.Background(), lanes, 100, func(context.Context, int) error { done.Add(1); return nil }); err != nil || done.Load() != 100 {
+			t.Fatal(lanes, done.Load(), err)
+		}
+		// The first that fails ends the rest, and its own words are kept.
+		var busy atomic.Int64
+		err := flAtOnce(context.Background(), lanes, 1000, func(ctx context.Context, i int) error {
+			busy.Add(1)
+			defer busy.Add(-1)
+			if i == 3 {
+				return errors.New("full")
+			}
+			if lanes > 1 && i > 3 {
+				<-ctx.Done()
+			}
+			return ctx.Err()
+		})
+		if err == nil || err.Error() != "full" || busy.Load() != 0 {
+			t.Fatal(lanes, err, busy.Load())
+		}
+		ctx, stop := context.WithCancel(context.Background())
+		stop()
+		if err := flAtOnce(ctx, lanes, 5, func(context.Context, int) error { return nil }); !errors.Is(err, context.Canceled) {
+			t.Fatal(lanes, err)
+		}
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"hash/maphash"
 	"io"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -355,8 +356,211 @@ func mvBuffer(size int64) []byte {
 }
 
 type mvSum struct {
-	start, length int64
-	sum           uint64
+	mvPiece
+	sum uint64
+}
+
+// mvPiece is what is read and written in one go: ranges that lie close
+// together, with the free room between them.
+type mvPiece struct {
+	vmCopyRange
+	parts []vmCopyRange
+}
+
+func (p mvPiece) data() int64 { return replRangeBytes(p.parts) }
+
+const (
+	mvGap   = 256 << 10 // free room up to this size does not split a piece
+	mvAhead = 8         // pieces that a drive may be read ahead
+)
+
+// mvJoin puts neighbors within the same mvChunk together. A nearly full drive
+// has its data in very many small parts, and each request costs time.
+func mvJoin(parts []vmCopyRange) []mvPiece {
+	var out []mvPiece
+	for _, r := range parts {
+		if n := len(out); n > 0 {
+			last := &out[n-1]
+			end := last.Start + last.Length
+			if r.Start-end <= mvGap && r.Start/mvChunk == last.Start/mvChunk {
+				last.Length = r.Start + r.Length - last.Start
+				last.parts = append(last.parts, r)
+				continue
+			}
+		}
+		out = append(out, mvPiece{r, []vmCopyRange{r}})
+	}
+	return out
+}
+
+type mvLoad struct {
+	mvSum
+	buf []byte
+	err error
+}
+
+// mvReader reads pieces ahead and gives them in their order. A reader that
+// can answer several requests at a time says so with Lanes. Each buffer has
+// to be given back.
+type mvReader struct {
+	order chan chan mvLoad
+	free  chan []byte
+	done  sync.WaitGroup
+
+	most  int // requests this reader can have at a time
+	mu    sync.Mutex
+	ready sync.Cond
+	allow int // requests it may have now
+	busy  int
+}
+
+func (q *mvReader) limit(n int) {
+	q.mu.Lock()
+	q.allow = n
+	q.mu.Unlock()
+	q.ready.Broadcast()
+}
+
+// mvPace finds out how many requests at a time are fastest. No drive says:
+// some give twice as much to several, and some less (rule 465). It tries each
+// way for a moment, keeps the best one, and looks again later.
+type mvPace struct {
+	readers []*mvReader
+	now     func() time.Time
+	way     int // a bit for each reader: set means one request at a time
+	rates   []float64
+	from    time.Time
+	bytes   int64
+}
+
+const (
+	mvPaceTry  = 3 * time.Second
+	mvPaceHold = time.Minute
+)
+
+func mvNewPace(now func() time.Time, readers ...*mvReader) *mvPace {
+	p := &mvPace{now: now, from: now()}
+	for _, r := range readers {
+		if r.most > 1 {
+			p.readers = append(p.readers, r)
+		}
+	}
+	return p
+}
+
+func (p *mvPace) set(way int) {
+	p.way = way
+	for i, r := range p.readers {
+		n := r.most
+		if way>>i&1 == 1 {
+			n = 1
+		}
+		r.limit(n)
+	}
+}
+
+// moved is told of every piece that all readers have delivered.
+func (p *mvPace) moved(bytes int64) {
+	ways := 1 << len(p.readers)
+	if ways == 1 {
+		return
+	}
+	p.bytes += bytes
+	now := p.now()
+	took := now.Sub(p.from)
+	if len(p.rates) == ways { // it goes the best way
+		if took >= mvPaceHold {
+			p.rates, p.from, p.bytes = nil, now, 0
+			p.set(0)
+		}
+		return
+	}
+	if took < mvPaceTry {
+		return
+	}
+	p.rates = append(p.rates, float64(p.bytes)/took.Seconds())
+	p.from, p.bytes = now, 0
+	next := len(p.rates)
+	if next == ways {
+		next = 0
+		for w, rate := range p.rates {
+			if rate > p.rates[next] {
+				next = w
+			}
+		}
+	}
+	p.set(next)
+}
+
+func mvReadAhead(ctx context.Context, r io.ReaderAt, pieces []mvPiece, what string, sum func([]byte) uint64) *mvReader {
+	lanes := 1
+	if w, ok := r.(interface{ Lanes() int }); ok {
+		lanes = w.Lanes()
+	}
+	q := &mvReader{order: make(chan chan mvLoad, mvAhead), free: make(chan []byte, mvAhead), most: lanes, allow: lanes}
+	q.ready.L = &q.mu
+	for i := 0; i < cap(q.free); i++ {
+		q.free <- mvBuffer(mvChunk)
+	}
+	type task struct {
+		mvLoad
+		to chan mvLoad
+	}
+	tasks := make(chan task)
+	q.done.Add(lanes + 1)
+	for i := 0; i < lanes; i++ {
+		go func() {
+			defer q.done.Done()
+			for t := range tasks {
+				b := t.mvLoad
+				b.err = mvReadFull(ctx, r, b.buf[:b.Length], b.Start, what)
+				if b.err == nil && sum != nil {
+					b.sum = sum(b.buf[:b.Length])
+				}
+				q.mu.Lock()
+				q.busy--
+				q.mu.Unlock()
+				q.ready.Signal()
+				t.to <- b
+			}
+		}()
+	}
+	go func() {
+		defer q.done.Done()
+		defer close(q.order)
+		defer close(tasks)
+		for _, p := range pieces {
+			t := task{to: make(chan mvLoad, 1)}
+			t.mvPiece = p
+			select {
+			case t.buf = <-q.free:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case q.order <- t.to:
+			case <-ctx.Done():
+				return
+			}
+			q.mu.Lock()
+			for q.busy >= q.allow {
+				q.ready.Wait()
+			}
+			q.busy++
+			q.mu.Unlock()
+			tasks <- t // its reader always takes the next one
+		}
+	}()
+	return q
+}
+
+// next is the next piece; ok is false behind the last one, or once stopped.
+func (q *mvReader) next(ctx context.Context) (b mvLoad, ok bool) {
+	to, ok := <-q.order
+	if !ok || ctx.Err() != nil {
+		return b, false
+	}
+	return <-to, true
 }
 
 // mvPieces cuts ranges into pieces of at most mvChunk. The first mvHead bytes
@@ -436,75 +640,63 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	seed := maphash.MakeSeed()
-
-	type block struct {
-		buf []byte
-		mvSum
-		err error
-	}
-	free := make(chan []byte, 4)
-	for i := 0; i < cap(free); i++ {
-		free <- mvBuffer(mvChunk)
-	}
-	read := make(chan block, cap(free))
-	go func() {
-		defer close(read)
-		for _, r := range rest {
-			var buf []byte
-			select {
-			case buf = <-free:
-			case <-ctx.Done():
-				return
-			}
-			b := block{buf: buf, mvSum: mvSum{start: r.Start, length: r.Length}}
-			b.err = mvReadFull(ctx, src, buf[:r.Length], r.Start, "reading the Windows drive")
-			b.sum = maphash.Bytes(seed, buf[:r.Length])
-			select {
-			case read <- b:
-			case <-ctx.Done():
-				return
-			}
-			if b.err != nil {
-				return
-			}
+	sum := func(b []byte) uint64 { return maphash.Bytes(seed, b) }
+	pieces := mvJoin(rest)
+	read := mvReadAhead(ctx, src, pieces, "reading the Windows drive", sum)
+	defer read.done.Wait()
+	defer cancel()
+	pace := mvNewPace(time.Now, read)
+	sums := make([]mvSum, 0, len(pieces))
+	for {
+		b, ok := read.next(ctx)
+		if !ok {
+			break
 		}
-	}()
-	sums := make([]mvSum, 0, len(rest))
-	for b := range read {
 		if b.err != nil {
 			return b.err
 		}
-		if err := mvWriteFull(ctx, dst, b.buf[:b.length], b.start); err != nil {
+		if err := mvWriteFull(ctx, dst, b.buf[:b.Length], b.Start); err != nil {
 			return err
 		}
 		sums = append(sums, b.mvSum)
-		step("copy", b.length)
-		free <- b.buf
+		step("copy", b.data())
+		pace.moved(b.Length)
+		read.free <- b.buf
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(sums) != len(rest) {
+	if len(sums) != len(pieces) {
 		return errors.New("the copy ended early")
 	}
 	if err := dst.Flush(); err != nil {
 		return fmt.Errorf("saving the new drive's cache: %w", err)
 	}
 	buf := mvBuffer(mvChunk)
-	check := func(s mvSum) error {
-		if err := mvReadFull(ctx, dst, buf[:s.length], s.start, "reading the new drive back"); err != nil {
-			return err
-		}
-		if maphash.Bytes(seed, buf[:s.length]) != s.sum {
-			return fmt.Errorf("the new drive returned different data than was written, at byte %d. Don't use this drive or its cable", s.start)
-		}
-		return ctx.Err()
+	bad := func(at int64) error {
+		return fmt.Errorf("the new drive returned different data than was written, at byte %d. Don't use this drive or its cable", at)
 	}
+	back := mvReadAhead(ctx, dst, pieces, "reading the new drive back", sum)
+	defer back.done.Wait()
+	defer cancel()
+	pace = mvNewPace(time.Now, back)
 	for _, s := range sums {
-		if err := check(s); err != nil {
+		b, ok := back.next(ctx)
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		step("check", s.length)
+		if !ok {
+			return errors.New("the check ended early")
+		}
+		if b.err != nil {
+			return b.err
+		}
+		if b.Start != s.Start || b.Length != s.Length || b.sum != s.sum {
+			return bad(s.Start)
+		}
+		step("check", s.data())
+		pace.moved(s.Length)
+		back.free <- b.buf
 	}
 	// Last of all, and backwards: the boot sector is the very last write.
 	for i := len(head) - 1; i >= 0; i-- {
@@ -512,14 +704,20 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 		if err := mvReadFull(ctx, src, buf[:r.Length], r.Start, "reading the Windows drive"); err != nil {
 			return err
 		}
-		sum := maphash.Bytes(seed, buf[:r.Length])
+		was := sum(buf[:r.Length])
 		if err := mvWriteFull(ctx, dst, buf[:r.Length], r.Start); err != nil {
 			return err
 		}
 		if err := dst.Flush(); err != nil {
 			return fmt.Errorf("saving the new drive's cache: %w", err)
 		}
-		if err := check(mvSum{r.Start, r.Length, sum}); err != nil {
+		if err := mvReadFull(ctx, dst, buf[:r.Length], r.Start, "reading the new drive back"); err != nil {
+			return err
+		}
+		if sum(buf[:r.Length]) != was {
+			return bad(r.Start)
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		step("copy", r.Length)
@@ -534,46 +732,21 @@ const mvCompare = 64 << 10 // what differs is copied in blocks of this size
 // parts that differ. It writes nothing, so it can be stopped at any moment.
 func mvDiffer(ctx context.Context, src, dst io.ReaderAt, ranges []vmCopyRange, step func(half string, bytes int64)) ([]vmCopyRange, error) {
 	head, rest := mvPieces(ranges)
-	pieces := append(head, rest...)
+	pieces := append(mvJoin(head), mvJoin(rest)...)
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	type block struct {
-		buf []byte
-		err error
-	}
-	// Each drive has a reader of its own that stays a few blocks ahead.
-	reader := func(r io.ReaderAt, what string) (<-chan block, chan<- []byte) {
-		free, out := make(chan []byte, 3), make(chan block, 3)
-		for i := 0; i < cap(free); i++ {
-			free <- mvBuffer(mvChunk)
-		}
-		go func() {
-			defer close(out)
-			for _, p := range pieces {
-				select {
-				case buf := <-free:
-					err := mvReadFull(ctx, r, buf[:p.Length], p.Start, what)
-					select {
-					case out <- block{buf, err}:
-					case <-ctx.Done():
-						return
-					}
-					if err != nil {
-						return
-					}
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-		return out, free
-	}
-	a, freeA := reader(src, "reading the Windows drive")
-	b, freeB := reader(dst, "reading the new drive")
+	// Each drive has a reader of its own that stays a few pieces ahead.
+	a := mvReadAhead(ctx, src, pieces, "reading the Windows drive", nil)
+	b := mvReadAhead(ctx, dst, pieces, "reading the new drive", nil)
+	defer func() {
+		cancel()
+		a.done.Wait()
+		b.done.Wait()
+	}()
+	pace := mvNewPace(time.Now, a, b)
 	var out []vmCopyRange
 	for _, p := range pieces {
-		one, okA := <-a
-		two, okB := <-b
+		one, okA := a.next(ctx)
+		two, okB := b.next(ctx)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -586,21 +759,79 @@ func mvDiffer(ctx context.Context, src, dst io.ReaderAt, ranges []vmCopyRange, s
 		if two.err != nil {
 			return nil, two.err
 		}
-		for at := int64(0); at < p.Length; {
-			end := at + mvCompare - (p.Start+at)%mvCompare
-			if end > p.Length {
-				end = p.Length
+		for _, r := range p.parts { // the room between them may hold anything
+			for at := r.Start; at < r.Start+r.Length; {
+				end := at + mvCompare - at%mvCompare
+				if end > r.Start+r.Length {
+					end = r.Start + r.Length
+				}
+				if !bytes.Equal(one.buf[at-p.Start:end-p.Start], two.buf[at-p.Start:end-p.Start]) {
+					out = append(out, vmCopyRange{Start: at, Length: end - at})
+				}
+				at = end
 			}
-			if !bytes.Equal(one.buf[at:end], two.buf[at:end]) {
-				out = append(out, vmCopyRange{Start: p.Start + at, Length: end - at})
-			}
-			at = end
 		}
-		freeA <- one.buf
-		freeB <- two.buf
-		step("copy", p.Length)
+		a.free <- one.buf
+		b.free <- two.buf
+		step("copy", p.data())
+		pace.moved(p.Length)
 	}
 	return replMergeRanges(out), nil
+}
+
+// mvWide reads a snapshot through several handles at the same time: Windows
+// answers one request after the other on each, and that, not the drive, set
+// the pace (rule 465). Free room between data is read in the same go and
+// comes out as zeros, as vmFreeZeroReader does it for one part at a time.
+type mvWide struct {
+	free  chan io.ReaderAt
+	lanes int
+	zero  *vmFreeZeroReader
+}
+
+func mvNewWide(handles []io.ReaderAt, zero *vmFreeZeroReader) *mvWide {
+	w := &mvWide{make(chan io.ReaderAt, len(handles)), len(handles), zero}
+	for _, h := range handles {
+		w.free <- h
+	}
+	return w
+}
+
+func (w *mvWide) Lanes() int { return w.lanes }
+
+func (w *mvWide) ReadAt(p []byte, off int64) (int, error) {
+	h := <-w.free
+	defer func() { w.free <- h }()
+	z := *w.zero
+	z.Reader = h
+	size, end := z.ClusterSize, z.Clusters*z.ClusterSize
+	n := int64(len(p))
+	if off%size != 0 || n%size != 0 || off+n > end {
+		return z.ReadAt(p, off)
+	}
+	used := int64(0)
+	for c := off / size; c < (off+n)/size; c++ {
+		if z.used(c) {
+			used++
+		}
+	}
+	if used*size*2 < n { // mostly free, such as a page file
+		return z.ReadAt(p, off)
+	}
+	if got, err := h.ReadAt(p, off); got < len(p) || err != nil {
+		return z.ReadAt(p, off)
+	}
+	if used*size < n {
+		for c := int64(0); c < n/size; c++ {
+			if !z.used(off/size + c) {
+				part := p[c*size:][:size]
+				for i := range part {
+					part[i] = 0
+				}
+			}
+		}
+	}
+	return len(p), nil
 }
 
 // mvUpdateVolume makes a copied volume equal to src again by writing the
