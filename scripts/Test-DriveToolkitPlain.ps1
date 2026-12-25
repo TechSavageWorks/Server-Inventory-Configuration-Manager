@@ -46,8 +46,11 @@ try {
     # A person without rights of an administrator has these folders for themselves.
     $null = & icacls.exe $work /grant '*S-1-5-32-545:(OI)(CI)F' /T
     & "$env:SystemRoot\System32\runas.exe" /trustlevel:0x20000 "`"$target`""
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $plain = Wait-For 'the copy without administrator rights' 60 { Get-Opened 0 }
+    $clock.Stop()
     Start-Sleep 8
+    Write-Host ('TIME open after {0} ms or less, {1} MB of memory' -f $clock.ElapsedMilliseconds, [int]((Get-Process -Id $plain).PrivateMemorySize64 / 1MB))
     Save-Screen 'plain-space'
     if ((Get-Content -Raw $log) -notmatch 'without administrator rights') { throw 'The copy has administrator rights, so this proves nothing' }
     $second = Start-Process $target "--wait-for-pid $plain --tab 1" -PassThru

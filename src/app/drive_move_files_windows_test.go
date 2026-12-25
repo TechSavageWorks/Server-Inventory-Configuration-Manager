@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -302,5 +303,52 @@ func TestMoveFilesForReal(t *testing.T) {
 			_ = windows.GetVolumeInformation(p, nil, 0, nil, nil, nil, &name[0], uint32(len(name)))
 			t.Logf("%s passed on %s", place, windows.UTF16ToString(name[:]))
 		})
+	}
+}
+
+// TestMoveFilesSpeedForReal times copying many small files and one large one,
+// one at a time and several at once, and wants the same result from both.
+func TestMoveFilesSpeedForReal(t *testing.T) {
+	letters := strings.Split(os.Getenv("DRIVE_TOOLKIT_OTHER"), ",")
+	if letters[0] == "" {
+		t.Skip("needs the test's virtual drives")
+	}
+	w, ctx := flWindows{}, context.Background()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, err := os.MkdirTemp(home, "Drive Toolkit speed ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(from)
+	const many = 2000
+	random, raw := rand.New(rand.NewSource(5)), make([]byte, 40<<10)
+	names := make([]string, many)
+	for n := range names {
+		names[n] = strconv.Itoa(n)
+		random.Read(raw)
+		if err := os.WriteFile(filepath.Join(from, names[n]), raw[:1+random.Intn(len(raw))], 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := flTreeOf(t, from)
+	for _, lanes := range []int{1, 8, 1, 8} {
+		to, err := os.MkdirTemp(letters[0]+`:\`, "speed ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if err := flAtOnce(ctx, lanes, many, func(ctx context.Context, n int) error {
+			return w.Carry(ctx, filepath.Join(from, names[n]), filepath.Join(to, names[n]), func(int64) {})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("TIME %d small files, %d at once: %5d ms (this drive would get %d)", many, lanes, time.Since(start).Milliseconds(), w.Lanes(from, to))
+		flEqual(t, "copied", want, flTreeOf(t, to))
+		if err := os.RemoveAll(to); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

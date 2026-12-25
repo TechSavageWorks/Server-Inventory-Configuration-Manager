@@ -644,3 +644,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [462](rules/461-470.md#rule-462) | Drive Toolkit's finest map draws all that fits, and its pale blocks say what they stand for |
 | [463](rules/461-470.md#rule-463) | A Drive Toolkit release tests what changed: no Windows move in a VM for other changes, nothing twice |
 | [464](rules/461-470.md#rule-464) | Drive Toolkit asks Windows for all drives at once and shows them before their details; changes are checked fresh |
+| [465](rules/461-470.md#rule-465) | Drive Toolkit reads and copies several things at once where the drive gains from it; every check stays |
