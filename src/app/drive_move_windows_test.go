@@ -47,10 +47,9 @@ func TestMoveReadsThisComputer(t *testing.T) {
 	if os.Getenv("DRIVE_TOOLKIT_READ") == "" {
 		t.Skip("DRIVE_TOOLKIT_READ is not set")
 	}
-	f, err := mvLabApp(t).Read()
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := mvLabApp(t)
+	lkTimes(t, m)
+	f := lkSame(t, m)
 	source, part := f.source()
 	if source == nil || part.Used <= 0 || part.Cluster == 0 || part.GUID == "" && source.Style == "GPT" {
 		t.Fatalf("%+v", f)

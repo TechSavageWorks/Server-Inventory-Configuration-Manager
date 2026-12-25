@@ -6,7 +6,10 @@ import "io"
 
 // mvEngine is everything the window asks of Windows.
 type mvEngine interface {
-	Read() (mvFacts, error)
+	// Look reads the drives. show gets what is known so far, which may be
+	// used for nothing but showing it. With again Windows looks for changes
+	// first.
+	Look(again bool, show func(mvFacts)) (mvFacts, error)
 	Start(mvPlan) error
 	Status() mvStatus
 	Cancel()

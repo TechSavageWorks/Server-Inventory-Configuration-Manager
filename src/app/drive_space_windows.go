@@ -68,12 +68,15 @@ type spJob struct {
 func (m *mvWindows) Letters() ([]spVolume, error) { return spVolumes(false, m.volume) }
 func (m *mvWindows) Volumes() ([]spVolume, error) { return spVolumes(true, m.volume) }
 
+var spQuiet sync.Once
+
 func spVolumes(read bool, ask func(string) (spVolume, error)) ([]spVolume, error) {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {
 		return nil, err
 	}
 	var out []spVolume
+	answers := []chan *spVolume{}
 	for i := 0; i < 26; i++ {
 		letter := string(rune('A' + i))
 		root, _ := windows.UTF16PtrFromString(letter + `:\`)
@@ -81,20 +84,32 @@ func spVolumes(read bool, ask func(string) (spVolume, error)) ([]spVolume, error
 		if mask&(1<<i) == 0 || kind != windows.DRIVE_FIXED && kind != windows.DRIVE_REMOVABLE {
 			continue
 		}
-		v := spVolume{Letter: letter}
-		if read {
-			if v, err = ask(letter); err != nil {
-				continue // locked by BitLocker, offline, or an empty card reader
-			}
+		if !read {
+			out = append(out, spVolume{Letter: letter})
+			continue
 		}
-		out = append(out, v)
+		// All at the same time: one that sleeps takes seconds to answer.
+		c := make(chan *spVolume, 1)
+		answers = append(answers, c)
+		go func() {
+			if v, err := ask(letter); err == nil {
+				c <- &v
+			} else {
+				c <- nil // locked by BitLocker, offline, or an empty card reader
+			}
+		}()
+	}
+	for _, c := range answers {
+		if v := <-c; v != nil {
+			out = append(out, *v)
+		}
 	}
 	return out, nil
 }
 
 func (m *mvWindows) volume(letter string) (spVolume, error) {
 	// An empty card reader must not make Windows ask for a card.
-	defer windows.SetErrorMode(windows.SetErrorMode(windows.SEM_FAILCRITICALERRORS))
+	spQuiet.Do(func() { windows.SetErrorMode(windows.SEM_FAILCRITICALERRORS) })
 	root, err := windows.UTF16PtrFromString(letter + `:\`)
 	if err != nil {
 		return spVolume{}, err

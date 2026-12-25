@@ -38,6 +38,8 @@ type mvFakeEngine struct {
 	resumed bool
 
 	reads    int // how often drives were asked for anything
+	again    bool
+	slow     chan bool // when set, the drives show first and the rest waits for it
 	measured int
 	scans    int
 	scan     spScan
@@ -203,9 +205,18 @@ func (e *mvFakeEngine) Shifting() (*shJob, error) {
 	return e.left, nil
 }
 
-func (e *mvFakeEngine) Read() (mvFacts, error) {
-	e.with(func() { e.reads++ })
-	return mvCheckDisks(e.facts), nil
+func (e *mvFakeEngine) Look(again bool, show func(mvFacts)) (mvFacts, error) {
+	var slow chan bool
+	e.with(func() { e.reads++; e.again, slow = again, e.slow })
+	if slow != nil {
+		early := lkCopy(e.facts)
+		for i := range early.Disks {
+			early.Disks[i].Check, early.Disks[i].Copy, early.Disks[i].Half = nil, nil, false
+		}
+		show(mvCheckDisks(early))
+		<-slow
+	}
+	return mvCheckDisks(lkCopy(e.facts)), nil
 }
 func (e *mvFakeEngine) Start(p mvPlan) error {
 	e.mu.Lock()

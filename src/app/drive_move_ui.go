@@ -187,12 +187,23 @@ func (s *mvScreen) read() {
 	}
 	s.reading, s.readErr, s.say = true, "", ""
 	s.render()
+	old := s.facts
 	go func() {
-		facts, err := s.eng.Read()
+		// Nothing can be started while s.reading is set, so what is shown
+		// early is only looked at.
+		facts, err := s.eng.Look(old != nil, func(sofar mvFacts) {
+			s.Post(func() {
+				if s.reading {
+					lkKeep(old, &sofar)
+					s.facts = &sofar
+					s.render()
+				}
+			})
+		})
 		s.Post(func() {
 			s.reading = false
 			if err != nil {
-				s.readErr = err.Error()
+				s.readErr, s.facts = err.Error(), old
 			} else {
 				s.facts = &facts
 				if d := facts.disk(s.chosen); d == nil || d.Block != "" {
@@ -289,7 +300,7 @@ func (s *mvScreen) sizeCard() ui.Widget {
 }
 
 func (s *mvScreen) copyNow() {
-	if !s.agreed || s.busy() || s.sizeErr != "" {
+	if !s.agreed || s.reading || s.busy() || s.sizeErr != "" {
 		return
 	}
 	s.eng.StopScan() // the copy needs the drive
@@ -562,6 +573,14 @@ func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
 	return page, []ui.Widget{next}
 }
 
+// whenRead keeps b off until everything about the drives is known.
+func (s *mvScreen) whenRead(b *ui.Button) *ui.Button {
+	if s.reading {
+		b.Disabled, b.Tooltip = true, "The drives are still being read"
+	}
+	return b
+}
+
 func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 	name := mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText)
 	line := mvText(mvDriveLine(d), 12.5, ui.WeightNormal, ui.ToneMuted)
@@ -575,14 +594,14 @@ func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 	card.Children = append(card.Children, mvText("On it now: "+mvHolds(d), 12.5, ui.WeightNormal, ui.ToneText))
 	card.Children = append(card.Children, hpNotice(d, false)...)
 	if d.Half {
-		card.Children = append(card.Children, ui.HBox(10, mvText("A copy of this Windows on it was not finished. What is there can be kept.", 12.5, ui.WeightSemibold, ui.ToneWarn), ui.Spacer(), ui.PrimaryButton("Continue…", func() { s.finish(d) })))
+		card.Children = append(card.Children, ui.HBox(10, mvText("A copy of this Windows on it was not finished. What is there can be kept.", 12.5, ui.WeightSemibold, ui.ToneWarn), ui.Spacer(), s.whenRead(ui.PrimaryButton("Continue…", func() { s.finish(d) }))))
 	}
 	if d.Copy != nil {
 		when := uiWhen(d.Copy.At)
 		if d.Copy.Used {
 			card.Children = append(card.Children, mvText("It holds a copy of this Windows from "+when+" that has already been used, so changes cannot be brought over anymore.", 12.5, ui.WeightNormal, ui.ToneMuted))
 		} else {
-			card.Children = append(card.Children, ui.HBox(10, mvText("Windows was copied to it on "+when+".", 12.5, ui.WeightSemibold, ui.ToneGood), ui.Spacer(), ui.SecondaryButton("Start from it…", "", func() { s.useCopy(d) })))
+			card.Children = append(card.Children, ui.HBox(10, mvText("Windows was copied to it on "+when+".", 12.5, ui.WeightSemibold, ui.ToneGood), ui.Spacer(), s.whenRead(ui.SecondaryButton("Start from it…", "", func() { s.useCopy(d) }))))
 		}
 	}
 	card.Cursor = ui.CursorHand
