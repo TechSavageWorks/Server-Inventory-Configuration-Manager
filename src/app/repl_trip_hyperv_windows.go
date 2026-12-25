@@ -182,7 +182,9 @@ try{
    if($v.State -ne 'Off' -or $v.DvdDrives[0].Path){throw 'not offline'}
    if($v.Id -ne $o.Id){
     if($peer.State -ne 'Off' -or $o.State -ne 'Off' -or !((Hyper-V\Get-VMFirmware -VM $v).BootOrder|Where-Object {$_.Device.Id -eq $v.HardDrives[0].Id})){throw 'boot'}
-   }elseif(($a.State -eq 'Running') -eq ($b.State -eq 'Running')){throw 'owner'}
+ }elseif(($a.State -eq 'Running') -eq ($b.State -eq 'Running') -or
+   ($a.State -ne 'Off' -and $b.State -ne 'Off') -or
+   (Hyper-V\Get-VMNetworkAdapterExtendedAcl -VMName $v.Name) -or (Hyper-V\Get-VMNetworkAdapterAcl -VMName $v.Name)){throw 'observer owner or client policy'}
    Confirm-AccessPair (Read-AccessPair) $q.before
    $phase='approved Windows start'
    Hyper-V\Start-VM -VM $v -Confirm:$false|Out-Null

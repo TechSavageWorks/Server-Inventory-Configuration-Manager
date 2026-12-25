@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,47 +25,178 @@ type tripObservation struct {
 const tripObservePS = tripDirectPS + `
  $phase='independent client policy'
  if((Hyper-V\Get-VMNetworkAdapterExtendedAcl -VMName $v.Name) -or (Hyper-V\Get-VMNetworkAdapterAcl -VMName $v.Name)){throw 'client policy'}
- $phase='ordinary client observation'
- $r=Invoke-Command -VMId $v.Id -Credential $cred -ArgumentList $q.mac,$q.ip,$q.server -ScriptBlock {
+ $phase='ordinary client session'
+ $clientSession=New-PSSession -VMId $v.Id -Credential $cred -ErrorAction Stop
+ try{
+ $phase='ordinary client session identity'
+ if(!$clientSession -or $clientSession.VMId -ne $v.Id -or $clientSession.State -ne 'Opened'){throw 'observer'}
+ $phase='ordinary client route and sockets'
+ $r=Invoke-Command -Session $clientSession -ErrorAction Stop -ArgumentList $q.mac,$q.ip,$q.server -ScriptBlock {
   param($mac,$ip,$server)
   $ErrorActionPreference='Stop'
   $nics=@(Get-NetAdapter|Where-Object Status -eq 'Up')
   if($nics.Count -ne 1 -or $nics[0].MacAddress.Replace('-','') -cne $mac -or (Get-NetIPAddress -InterfaceIndex $nics[0].ifIndex -IPAddress $ip).AddressState -ne 'Preferred' -or (Get-NetRoute|Where-Object DestinationPrefix -in '0.0.0.0/0','::/0')){throw 'client changed'}
-  $result=@{IP=$ip}
-  foreach($port in 445,1433){
-   $sock=[Net.Sockets.TcpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Parse($ip),0))
-   try{
-    $op=$sock.ConnectAsync([string]$server,[int]$port)
-    $status=if(!$op.Wait(8000)){'timeout'}elseif($sock.Connected){'open'}else{'unknown'}
-    if($port -eq 445){$result.SMB=$status}else{$result.SQL=$status}
-   }finally{$sock.Dispose()}
-  }
-  $result|ConvertTo-Json -Compress
+$clients=@()
+try{
+ $tasks=foreach($port in 445,1433){
+  $client=[Net.Sockets.TcpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Parse($ip),0))
+  $clients+=$client
+  $client.ConnectAsync([string]$server,[int]$port)
+ }
+ # Begin the full denial interval after both attempts have been submitted.
+ $null=[Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$tasks,8000)
+ $result=@{IP=$ip}
+ for($i=0;$i -lt 2;$i++){
+  $task=$tasks[$i]
+  $key=@('SMB','SQL')[$i]
+  if(!$task.IsCompleted){$result[$key]='timeout'}
+  elseif($task.Status -eq 'RanToCompletion' -and $clients[$i].Connected){$result[$key]='open'}
+  else{throw 'inconclusive port'}
+ }
+ $result|ConvertTo-Json -Compress
+}finally{foreach($client in $clients){$client.Dispose()}}
  }
  [Console]::WriteLine([string]$r)
+ }finally{
+  if($clientSession){Remove-PSSession -Session $clientSession -ErrorAction Stop}
+ }
 }catch{@{TripError=$phase}|ConvertTo-Json -Compress}
 `
 
-func tripSocket(ip, dst string, port int) string {
+func tripSocket(ctx context.Context, ip, dst string, port int) string {
 	d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(ip)}, Timeout: 8 * time.Second}
-	c, err := d.Dial("tcp4", net.JoinHostPort(dst, strconv.Itoa(port)))
+	c, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(dst, strconv.Itoa(port)))
 	if err == nil {
 		c.Close()
 		return "open"
 	}
-	if e, ok := err.(net.Error); ok && e.Timeout() {
+	if e, ok := err.(net.Error); ok && e.Timeout() && ctx.Err() == nil {
 		return "timeout"
 	}
 	return "failed"
 }
 
+// Each client makes one independent observation of each port. Join every
+// reader, including on a failed application result or cancelled operation.
+// Only the foreground caller observes the application service and journals.
+func tripObserveBoth(ctx context.Context, p tripPlan, dial func(context.Context, string, string, int) string, observe func(context.Context) (tripObservation, error), application func() error) (tripObservation, tripObservation, error) {
+	return tripObserveWithin(ctx, p, dial, observe, application, 2*time.Minute)
+}
+
+// The socket budget covers the three reads. Completing the independent
+// service verdict does not restart that budget, or turn a timely socket
+// result into an I/O timeout. Check the parent and the overall window too.
+func tripObserveWithin(ctx context.Context, p tripPlan, dial func(context.Context, string, string, int) string, observe func(context.Context) (tripObservation, error), application func() error, budget time.Duration) (tripObservation, tripObservation, error) {
+	if err := ctx.Err(); err != nil {
+		return tripObservation{}, tripObservation{}, err
+	}
+	if budget <= 0 || budget > 2*time.Minute {
+		return tripObservation{}, tripObservation{}, context.DeadlineExceeded
+	}
+	started := time.Now()
+	probe, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	test := tripObservation{IP: p.TestIP}
+	var ordinary tripObservation
+	var smb, sql, observed error
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() { defer wg.Done(); test.SMB = dial(probe, p.TestIP, p.ServerIP, 445); smb = probe.Err() }()
+	go func() { defer wg.Done(); test.SQL = dial(probe, p.TestIP, p.ServerIP, 1433); sql = probe.Err() }()
+	go func() {
+		defer wg.Done()
+		ordinary, observed = observe(probe)
+		observed = errors.Join(observed, probe.Err())
+	}()
+	var proof error
+	if application != nil {
+		proof = application()
+		if proof != nil {
+			cancel()
+		}
+	}
+	wg.Wait()
+	limit := budget
+	if application != nil {
+		limit = isolatedApplicationBudget
+	}
+	if time.Since(started) > limit {
+		proof = errors.Join(proof, context.DeadlineExceeded)
+	}
+	if err := errors.Join(proof, observed, smb, sql, ctx.Err()); err != nil {
+		return test, ordinary, err
+	}
+	return test, ordinary, nil
+}
+
 func (t *tripRun) ports(tag, window, role string, r rvRecord) error {
+	return t.portsSnapshot(tag, window, role, r, nil)
+}
+
+// Only the immediate socket observation may consume the inspection
+// already made by currentPortState. It cannot authorize a mutation.
+type tripPortInspection struct {
+	host              tripHost
+	at                time.Time
+	run, record, seen string
+}
+
+func (p *tripPortInspection) take(now time.Time, run, hardware, window string, r, current rvRecord) (tripHost, error) {
+	x := *p
+	*p = tripPortInspection{}
+	if x.at.IsZero() || now.Before(x.at) || now.Sub(x.at) > 5*time.Second ||
+		run == "" || x.run != run || hardware == "" || x.host.key() != hardware || x.seen != nativeHash(x.host) ||
+		r.ID == "" || r.Access == nil || r.Access.Pending != "" || x.record != nativeHash(r) || x.record != nativeHash(current) ||
+		window != "test" && window != "open" {
+		return tripHost{}, errAccessDrift
+	}
+	return x.host, nil
+}
+
+// Join both read-only operations on success, failure and cancellation.
+func tripJoinChecks(ctx context.Context, both bool, left, right func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !both {
+		if err := left(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return right()
+	}
+	done := make(chan error, 1)
+	go func() { done <- left() }()
+	err := right()
+	return errors.Join(<-done, err, ctx.Err())
+}
+func (t *tripRun) portsSnapshot(tag, window, role string, r rvRecord, final *tripHost) error {
+	return t.portsWithInspection(tag, window, role, r, final, nil)
+}
+func (t *tripRun) portsWithInspection(tag, window, role string, r rvRecord, final *tripHost, checked *tripPortInspection) error {
+	if final != nil && window != "open" {
+		return errAccessDrift
+	}
 	p := t.plan
 	obs := t.initial.Observer
-	var ordinary tripObservation
-	ctx, cancel := context.WithTimeout(t.ctx, 2*time.Minute)
-	defer cancel()
-	h, e := t.machine()
+	expected := map[string]string{"closed": accessClosed, "test": "test-" + role, "open": role}[window]
+	if expected == "" || !r.Access.at(expected) || (role != accessOriginal && role != accessReplacement) {
+		return errAccessDrift
+	}
+
+	var h tripHost
+	var e error
+	if checked == nil {
+		h, e = t.machine()
+	} else {
+		cur, ok := t.app.rvStoreGet().Get(r.ID)
+		if !ok {
+			return errAccessDrift
+		}
+		h, e = checked.take(time.Now(), t.review.ID, t.hardware, window, r, cur)
+	}
 	if e != nil {
 		return e
 	}
@@ -72,10 +204,20 @@ func (t *tripRun) ports(tag, window, role string, r rvRecord) error {
 		return errAccessDrift
 	}
 	args := map[string]any{"key": t.keys.Observer, "vm": obs.ID, "name": obs.Name, "mac": obs.MAC, "ip": p.ObserverIP, "server": p.ServerIP}
-	if e = tripPS(ctx, tripObservePS, args, &ordinary); e != nil {
+	var wait func() error
+	if window == "test" {
+		// The service already owns the single probe. Socket reads can run while
+		// waiting for its result. A new admission still requires both results.
+		wait = func() error { return t.appProof(tag, r) }
+	}
+	test, ordinary, e := tripObserveBoth(t.ctx, p, tripSocket, func(ctx context.Context) (tripObservation, error) {
+		var result tripObservation
+		err := tripPS(ctx, tripObservePS, args, &result)
+		return result, err
+	}, wait)
+	if e != nil {
 		return e
 	}
-	test := tripObservation{p.TestIP, tripSocket(p.TestIP, p.ServerIP, 445), tripSocket(p.TestIP, p.ServerIP, 1433)}
 	if e = t.mark(tag+"-"+window+"-ports", []tripObservation{test, ordinary}); e != nil {
 		return e
 	}
@@ -88,6 +230,9 @@ func (t *tripRun) ports(tag, window, role string, r rvRecord) error {
 	}
 	if !h.Pair.permits(role) || !r.Access.exact(h.Pair, r.ID, r.Access.State) || h.Observer.State != "Running" {
 		return errAccessDrift
+	}
+	if final != nil {
+		*final = h
 	}
 	return nil
 }
@@ -270,32 +415,39 @@ func (t *tripRun) checkClient(tag string, v tripData) error {
 const tripPulsePS = tripPSInput + `
 try{
  $v=Hyper-V\Get-VM -Id ([guid]$q.id)
- if($v.State -ne 'Running' -or $v.Name -ine $q.name -or $v.DvdDrives[0].Path){throw 'vm'}
- @{OK=($v.Heartbeat -like 'Ok*')}|ConvertTo-Json -Compress
+if($v.Name -ine $q.name -or $v.DvdDrives[0].Path -or $v.NetworkAdapters.Count -ne 1 -or !$v.NetworkAdapters[0].Connected -or $v.NetworkAdapters[0].MacAddress -ine $q.mac -or $v.State -notin 'Starting','Running'){throw 'vm'}
+$ips=@($v.NetworkAdapters[0].IPAddresses|Where-Object {$_ -match '^[0-9]+\.'})
+if($ips.Count -and ($ips.Count -ne 1 -or $ips[0] -ne $q.ip)){throw 'address'}
+@{OK=($v.State -eq 'Running' -and $v.Heartbeat -like 'Ok*' -and $ips.Count -eq 1)}|ConvertTo-Json -Compress
 }catch{@{TripError='unexpected guest power'}|ConvertTo-Json -Compress}
 `
 
 func (t *tripRun) pulse(tag, id, name string) error {
-	err := t.await(tag+"-heartbeat", 8*time.Minute, 6*time.Second, func() (bool, error) {
-		var r struct{ OK bool }
-		e := tripPS(t.ctx, tripPulsePS, map[string]string{"id": id, "name": name}, &r)
-		return r.OK, e
+	// Integration data only replaces the fixed startup delay. Actual service
+	// reachability and the identity check inside the guest remain mandatory.
+	ip, mac := t.plan.ObserverIP, t.initial.Observer.MAC
+	if tag == "setup" {
+		if id != t.initial.Pair.Original.VM || name != t.plan.Original {
+			return errAccessDrift
+		}
+		ip, mac = t.plan.ServerIP, t.initial.Pair.Original.MAC
+	} else if (tag != "move-observer" && tag != "return-observer") || id != t.initial.Observer.ID || name != t.initial.Observer.Name {
+		return errAccessDrift
+	}
+	if accessMAC(mac) == "" || ip == "" {
+		return errAccessDrift
+	}
+	args := map[string]string{"id": id, "name": name, "ip": ip, "mac": mac}
+	return t.await(tag+"-heartbeat", 8*time.Minute, 3*time.Second, func() (bool, error) {
+		var result struct{ OK bool }
+		e := tripPS(t.ctx, tripPulsePS, args, &result)
+		return result.OK, e
 	})
-	if err != nil {
-		return err
-	}
-	// Wait for guest startup to settle. Only the next read can prove readiness.
-	select {
-	case <-t.ctx.Done():
-		return t.ctx.Err()
-	case <-time.After(25 * time.Second):
-		return nil
-	}
 }
 
 func (t *tripRun) appProof(tag string, r rvRecord) error {
 	path := applicationPath(applicationDir(vmReceiverServiceDataDir()), r)
-	err := t.await(tag+"-application-result", 8*time.Minute, 5*time.Second, func() (bool, error) {
+	err := t.await(tag+"-application-result", 8*time.Minute, 2*time.Second, func() (bool, error) {
 		_, e := os.Stat(path + ".result")
 		if os.IsNotExist(e) {
 			return false, nil
@@ -353,45 +505,71 @@ func (t *tripRun) admit(r rvRecord, back bool, before tripData, previous string)
 	if _, err := r.accessServing(t.ctx, t.c, t.app.accessDriver(), role, accessClosed); err != nil {
 		return r, empty, none, err
 	}
-	live, err := t.data(!back, true, true)
+	var live tripData
+	var h tripHost
+	// With access closed, the server inventory and the independent
+	// observer check can run together. Both must end before the port
+	// checks. No intent, signature, policy edit or probe runs here.
+	err := tripJoinChecks(t.ctx, true, func() error {
+		var e error
+		live, e = t.data(!back, true, true)
+		if e != nil {
+			return e
+		}
+		if nativeHash(live) != nativeHash(before) {
+			return errors.New("live data at startup does not match the outgoing server")
+		}
+		return nil
+	}, func() error {
+		var e error
+		h, e = t.machine()
+		if e != nil {
+			return e
+		}
+		o := h.Observer
+		if !h.Pair.permits(role) || o.State != "Running" || !r.Access.at(accessClosed) || !r.Access.exact(h.Pair, r.ID, accessClosed) || t.checkObserverStart(tag, r, h) != nil {
+			return errAccessDrift
+		}
+		if e = t.confirmedOwner(r, back); e != nil {
+			return e
+		}
+		return t.pulse(tag+"-observer", o.ID, o.Name)
+	})
 	if err != nil {
 		return r, empty, none, err
 	}
-	if nativeHash(live) != nativeHash(before) {
-		return r, empty, none, errors.New("live data at startup does not match the outgoing server")
+	if err = t.confirmedOwner(r, back); err != nil {
+		return r, empty, none, err
 	}
 	if err = t.mark(tag+"-before-probe", live); err != nil {
 		return r, empty, none, err
 	}
-	h, err := t.machine()
-	if err != nil {
-		return r, empty, none, err
-	}
 	o := h.Observer
-	if !h.Pair.permits(role) || o.State != "Off" || !r.Access.exact(h.Pair, r.ID, accessClosed) {
-		return r, empty, none, errAccessDrift
-	}
-	if err = t.device(tag+"-observer", "start", o.Name, "", "", h); err != nil {
-		return r, empty, none, err
-	}
-	if err = t.pulse(tag+"-observer", o.ID, o.Name); err != nil {
-		return r, empty, none, err
-	}
 	if err = t.ports(tag, "closed", role, r); err != nil {
 		return r, empty, none, err
+	}
+	if !back && t.plan.ClientDrain {
+		// Detect lost locks before using even the test-only authorization.
+		if t.warm == nil || t.early != nil || t.pinStatus() != nil {
+			return r, empty, none, errTripDelta
+		}
 	}
 	if err = t.authorize(tag+"-test", r); err != nil {
 		return r, empty, none, err
 	}
-	r, err = t.access(tag+"-test-only", r, "access-test", "test-"+role)
+	var testView tripPortInspection
+	r, err = t.accessPortState(tag+"-test-only", r, "access-test", "test-"+role, &testView)
 	if err != nil {
 		return r, empty, none, err
 	}
-	if err = t.appProof(tag, r); err != nil {
+
+	if err = t.portsWithInspection(tag, "test", role, r, nil, &testView); err != nil {
 		return r, empty, none, err
 	}
-	if err = t.ports(tag, "test", role, r); err != nil {
-		return r, empty, none, err
+	if !back && t.plan.ClientDrain {
+		if err = t.startAfterTest(tag, h.SourcePath, nativeHash(applicationRequest(r)), applicationResult(r), time.Now().UTC()); err != nil {
+			return r, empty, none, err
+		}
 	}
 	after, err := t.data(!back, true, true)
 	if err != nil {
@@ -404,10 +582,7 @@ func (t *tripRun) admit(r rvRecord, back bool, before tripData, previous string)
 	if err = t.mark(tag+"-after-probe", after); err != nil {
 		return r, empty, none, err
 	}
-	if err = t.checkClient(tag, after); err != nil {
-		return r, empty, none, err
-	}
-	if err = t.discover(""); err != nil {
+	if err = tripJoinChecks(t.ctx, true, func() error { return t.checkClient(tag, after) }, func() error { return t.discover("") }); err != nil {
 		return r, empty, none, err
 	}
 	if back {
@@ -430,15 +605,15 @@ func (t *tripRun) admit(r rvRecord, back bool, before tripData, previous string)
 	if err = t.authorize(tag+"-open", r); err != nil {
 		return r, empty, none, err
 	}
-	r, err = t.access(tag+"-ordinary", r, "access-open", role)
+	var openView tripPortInspection
+	r, err = t.accessPortState(tag+"-ordinary", r, "access-open", role, &openView)
 	if err != nil {
 		return r, empty, none, err
 	}
-	if err = t.ports(tag, "open", role, r); err != nil {
-		return r, empty, none, err
-	}
-	h, err = t.machine()
-	if err != nil {
+	// The fresh post-probe inspection is the very next operation's
+	// preflight. The stop still reads the pair again under the Hyper-V
+	// mutex and must compare every disk, access rule, NIC and VM.
+	if err = t.portsWithInspection(tag, "open", role, r, &h, &openView); err != nil {
 		return r, empty, none, err
 	}
 	if !h.Pair.permits(role) || !r.Access.exact(h.Pair, r.ID, role) {

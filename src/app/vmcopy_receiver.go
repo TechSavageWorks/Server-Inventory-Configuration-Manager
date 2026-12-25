@@ -67,12 +67,13 @@ func (s *vmLocalSink) State() *vmCopyState { return s.state }
 
 // vmReceiverDisk is a raw disk the receiver may write, named disk-N.
 type vmReceiverDisk struct {
-	Device     string `json:"device,omitempty"` // Stable receiver hardware, independent of the table overwritten by a copy.
-	Name       string `json:"name"`
-	Label      string `json:"label"`
-	Size       int64  `json:"size"`
-	SectorSize int64  `json:"sectorSize"`
-	Overwrite  bool   `json:"overwrite"`
+	openForCheck func() (vmBlockDevice, error)
+	Device       string `json:"device,omitempty"` // Stable receiver hardware, independent of the table overwritten by a copy.
+	Name         string `json:"name"`
+	Label        string `json:"label"`
+	Size         int64  `json:"size"`
+	SectorSize   int64  `json:"sectorSize"`
+	Overwrite    bool   `json:"overwrite"`
 	// Identity is the disk's partition table identity when the receiver
 	// read one, so failback can match its disks (rule 215).
 	Identity string `json:"identity,omitempty"`
@@ -466,10 +467,11 @@ func vmCopyHeld(st *vmCopyState) (int64, int) {
 }
 
 type vmReceiverOpen struct {
-	Name      string `json:"name"`
-	Source    string `json:"source"`
-	Size      int64  `json:"size"`
-	ChunkSize int64  `json:"chunkSize"`
+	FinalDevice string `json:"finalDevice,omitempty"`
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Size        int64  `json:"size"`
+	ChunkSize   int64  `json:"chunkSize"`
 	// Rescan rebuilds the copy record from the target's content before any
 	// chunk is accepted (after a test failover, or for a failback).
 	Rescan bool `json:"rescan,omitempty"`
@@ -489,9 +491,10 @@ type vmReceiverOpen struct {
 }
 
 type vmReceiverOpened struct {
-	Session string       `json:"session"`
-	Resumed bool         `json:"resumed"`
-	State   *vmCopyState `json:"state"`
+	FinalRead bool         `json:"finalRead,omitempty"`
+	Session   string       `json:"session"`
+	Resumed   bool         `json:"resumed"`
+	State     *vmCopyState `json:"state"`
 	// Forward says how the last pass on to the next receiver went; nil when
 	// the copy is not passed on (or the receiver is older).
 	Forward *vmForwardStatus `json:"forward,omitempty"`
@@ -979,7 +982,28 @@ retry:
 		vmReceiverError(w, http.StatusLocked, body.Name+" is held: "+reason+". Copies resume when that ends.")
 		return
 	}
+	// An ordinary receiver keeps its normal full post-flush comparison.
+	// A device pin is binding even when the peer has no overlap capability.
+	if body.FinalDevice != "" && (!raw || disk.Device != body.FinalDevice || disk.Size != body.Size) {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "the final disk does not match the reviewed device")
+		return
+	}
+	finalCheck := body.FinalDevice != "" && r.leavePE != nil
+	if finalCheck && (r.restart != nil ||
+		body.Name != "disk-0" || len(r.disks) != 1 || disk.openForCheck == nil || disk.Device != body.FinalDevice ||
+		body.Owner == "" || body.Source == "" || body.Size != disk.Size || body.ChunkSize != vmCopyChunkSize ||
+		body.Rescan || body.Live || body.Fixed || body.Forward != nil) {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "the final read requires one matching offline disk on isolated receiver media")
+		return
+	}
 	if id, busy := r.names[key]; busy {
+		if body.FinalDevice != "" {
+			r.mu.Unlock()
+			vmReceiverError(w, http.StatusConflict, "the disk still belongs to a previous session")
+			return
+		}
 		// A sender that vanished (lost connection, closed application)
 		// leaves its session open; after two idle minutes a new sender may
 		// take over, resuming from the saved record.
@@ -1055,7 +1079,11 @@ claim:
 	var err error
 	if raw {
 		var device vmBlockDevice
-		device, err = disk.open()
+		open := disk.open
+		if finalCheck {
+			open = disk.openForCheck
+		}
+		device, err = open()
 		if err == nil {
 			rawSink := vmReceiverRawTarget{newVMRawSink(device, r.records, disk.Overwrite)}
 			state, resumed, err = rawSink.Open(body.Source, body.Size, body.ChunkSize)
@@ -1094,6 +1122,16 @@ claim:
 		// Mark the record unfinished before any chunk lands, so a copy whose
 		// round stops part-way is never taken as a whole copy.
 		if err = sink.Checkpoint(&vmCopyState{Passes: state.Passes}); err != nil {
+			sink.Close()
+		}
+	}
+	if err == nil && finalCheck {
+		if !resumed || !state.Complete {
+			err = errors.New("the last copy is no longer complete")
+		} else {
+			err = sink.(vmReceiverRawTarget).beginFinalRead(r.stopping, state)
+		}
+		if err != nil {
 			sink.Close()
 		}
 	}
@@ -1190,7 +1228,7 @@ claim:
 	r.mu.Unlock()
 	r.log(fmt.Sprintf("Receiving %s (%s%s%s).", body.Name, vmFormatBytes(body.Size), map[bool]string{true: ", carrying on where the last copy stopped", false: ""}[resumed], map[bool]string{true: ", rereading what is already here first", false: ""}[body.Rescan]))
 	state.Target = body.Name
-	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state, Forward: forward})
+	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state, Forward: forward, FinalRead: finalCheck})
 }
 
 func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
@@ -1397,15 +1435,18 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 // The sender side.
 
 type vmRemoteSink struct {
-	ctx     context.Context
-	client  *http.Client
-	base    *url.URL
-	code    string
-	name    string
-	session string
-	retries int
-	delay   time.Duration
-	size    int64 // the disk being copied, for the finish time limit
+	finalDevice   string
+	measuredFinal bool
+	singleAttempt bool
+	ctx           context.Context
+	client        *http.Client
+	base          *url.URL
+	code          string
+	name          string
+	session       string
+	retries       int
+	delay         time.Duration
+	size          int64 // the disk being copied, for the finish time limit
 
 	// Owner is sent when a copy opens (see vmReceiverOpen.Owner).
 	Owner string
@@ -1719,14 +1760,14 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
 	s.openSource, s.openChunk = source, chunkSize
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed, Live: s.Live})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed, Live: s.Live, FinalDevice: s.finalDevice})
 	var opened vmReceiverOpened
 	for {
 		err := s.call(http.MethodPost, "open", nil, raw, &opened)
 		if err == nil {
 			break
 		}
-		if !vmIsForwardHold(err) {
+		if s.singleAttempt || !vmIsForwardHold(err) {
 			return nil, false, err
 		}
 		// The receiver is passing the last copy on to the next one: wait,
@@ -1744,7 +1785,12 @@ func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState,
 	if opened.State == nil || opened.State.Size != size || int64(len(opened.State.Hashes)) != (size+chunkSize-1)/chunkSize {
 		return nil, false, errors.New("the receiver returned a copy record that does not match this disk")
 	}
+	if s.finalDevice != "" && (opened.Session == "" || !opened.Resumed || !opened.State.Complete ||
+		opened.State.Source != source || opened.State.ChunkSize != chunkSize || opened.State.Version != vmCopyStateVersion) {
+		return nil, false, errors.New("the final read needs the same completed source and target")
+	}
 	s.session = opened.Session
+	s.measuredFinal = opened.FinalRead
 	if s.Rescan {
 		state, err := s.waitRescan()
 		if err != nil {
@@ -1879,7 +1925,7 @@ func (s *vmRemoteSink) Checkpoint(state *vmCopyState) error {
 // restarted for an update or a reboot). Keep the receiver's record to
 // identify chunks missing from the interrupted session before finishing.
 func (s *vmRemoteSink) reopen() error {
-	if s.openSource == "" || s.reopens >= vmRemoteMaxReopens {
+	if s.singleAttempt || s.openSource == "" || s.reopens >= vmRemoteMaxReopens {
 		return errVMReceiverNotOpen
 	}
 	s.reopens++
@@ -1914,7 +1960,7 @@ func (s *vmRemoteSink) reopen() error {
 const vmRemoteMaxReopens = 5
 
 func (s *vmRemoteSink) Finish(ctx context.Context, state *vmCopyState, verify bool) (*vmCopyState, error) {
-	raw, _ := json.Marshal(vmReceiverFinish{Session: s.session, State: state, Verify: verify, Written: vmProofAccepted(ctx)})
+	raw, _ := json.Marshal(vmReceiverFinish{Session: s.session, State: state, Verify: verify, Written: vmProofAccepted(ctx) && s.finalDevice == ""})
 	var answer struct {
 		State *vmCopyState `json:"state"`
 	}
@@ -1924,7 +1970,26 @@ func (s *vmRemoteSink) Finish(ctx context.Context, state *vmCopyState, verify bo
 	if answer.State == nil {
 		return nil, errors.New("the receiver did not return the finished copy record")
 	}
+	if s.finalDevice != "" && (!verify || !vmFinalReceipt(state, answer.State, s.measuredFinal)) {
+		return nil, errors.New("the receiver did not confirm a complete final read")
+	}
 	return answer.State, nil
+}
+
+// Never use timing or a success flag alone as proof of a final copy.
+func vmFinalReceipt(sent, got *vmCopyState, measured bool) bool {
+	if sent == nil || got == nil || !got.Verified || !got.Complete || got.Version != vmCopyStateVersion ||
+		got.Size != sent.Size || got.ChunkSize != sent.ChunkSize || got.Source != sent.Source ||
+		got.Round != sent.Round || got.Passes != sent.Passes || len(got.Hashes) == 0 || len(got.Hashes) != len(sent.Hashes) ||
+		measured && (got.RawRead == nil || got.RawRead.Checked != len(sent.Hashes)) {
+		return false
+	}
+	for i, want := range sent.Hashes {
+		if want == "" || got.Hashes[i] != want {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *vmRemoteSink) Close() error {

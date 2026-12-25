@@ -287,7 +287,10 @@ func (a *replAgent) checkSpace(spec replJobSpec, sources []string) error {
 	return nil
 }
 
+type replReviewedReadKey struct{}
+
 type replDiskStatus struct {
+	RawRead  *vmFinalMeasure    `json:"rawRead,omitempty"`
 	Transfer *replTransferStats `json:"transfer,omitempty"`
 	Source   string             `json:"source"`
 	Target   string             `json:"target"`
@@ -2560,12 +2563,18 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	a.mu.Lock()
 	job.generation++
 	generation := job.generation
+	singleFinal := final && job.boot != nil && job.boot.Grant.Rehearsal != ""
+	var lockedShares []replShareLock
+	if singleFinal && job.boot.reviewedFinal(spec, a.now()) && job.boot.matchesShares(job.status.ShareLocks) {
+		lockedShares = append([]replShareLock(nil), job.status.ShareLocks...)
+	}
 	job.status.LastProgress, job.status.Phase = a.now().UTC(), "opening"
 	// A failure before opening the first disk must never inherit the
 	// preceding pass's counters or verify result.
 	for i := range job.status.Disks {
 		d := &job.status.Disks[i]
 		d.Done, d.Read, d.Sent, d.Changed, d.Error = 0, 0, 0, 0, ""
+		d.RawRead = nil
 		d.StartedAt, d.FinishedAt, d.DurationSeconds, d.VerifySeconds = time.Time{}, time.Time{}, 0, 0
 		d.Verified, d.Transfer = false, nil
 		d.WorkDone, d.WorkTotal = 0, 0
@@ -2700,7 +2709,28 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Unlock()
 			}
 		}
-		opened, err := a.platform.OpenDisks(replWithJournal(replWithRead(roundCtx, final, ahead), !spec.KeepJournalSize), spec.ID, sources, spec.AllowLive, func(line string) {
+		// Read the locked set again and flush its registry hive before VSS.
+		// Never fall back to a different permission set or an unbound copy.
+		if singleFinal {
+			p, ok := a.platform.(interface {
+				commitShareSettings(context.Context, []replShareLock) error
+			})
+			if !ok || len(lockedShares) == 0 {
+				return errBootChanged
+			}
+			for i := range lockedShares {
+				lockedShares[i].SDDL = replShareReadOnlySDDL(lockedShares[i].SDDL)
+			}
+			if err := p.commitShareSettings(roundCtx, lockedShares); err != nil {
+				return fmt.Errorf("share settings before final snapshot: %w", err)
+			}
+			log("Verified and flushed the share definitions before the final snapshot.")
+		}
+		openCtx := replWithJournal(replWithRead(roundCtx, final, ahead), !spec.KeepJournalSize)
+		if singleFinal {
+			openCtx = context.WithValue(openCtx, replReviewedReadKey{}, true)
+		}
+		opened, err := a.platform.OpenDisks(openCtx, spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)
 		})
@@ -2783,6 +2813,13 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			sink.Configure(spec.Compress, job.throttle, rescan || resuming)
 			if remote, ok := sink.(*vmRemoteSink); ok {
 				remote.Owner = spec.ID
+				if singleFinal {
+					remote.singleAttempt = true
+					remote.retries = 1
+					if !rescan && !resuming && !spec.FixedDisks {
+						remote.finalDevice = disk.TargetDevice
+					}
+				}
 				remote.Fixed = spec.FixedDisks
 				// A rescan of a large disk takes minutes: its progress is
 				// activity, so the stall watch never stops a working rescan.
@@ -2863,6 +2900,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = result.Progress.Chunks, result.Progress.Done, result.Progress.BytesRead+result.Progress.ExtraRead, result.Progress.BytesSent, result.Progress.Changed
 					d.WorkTotal, d.WorkDone = result.Progress.WorkTotal, result.Progress.WorkDone
 					d.VerifySeconds = result.VerifySeconds
+					if singleFinal {
+						d.RawRead = result.State.RawRead
+					}
 					d.Transfer = meters.sample(result.Progress, diskEnd, true)
 				}
 			}
@@ -3332,6 +3372,16 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		}
 		a.mu.Lock()
 		job.status.CutoverAttempt = attempt
+		// Save the original descriptors and their grant binding together.
+		// The destination only consumes this copy of the protected store.
+		if p := job.boot; p != nil && p.Grant.Rehearsal != "" {
+			if attempt != 1 || !p.reviewedFinal(spec, a.now()) || p.ShareSeal != "" || len(job.status.ShareLocks) == 0 {
+				a.mu.Unlock()
+				fail("the reviewed startup or saved file share permissions changed")
+				return
+			}
+			p.ShareSeal = p.Grant.shareSeal(job.status.ShareLocks)
+		}
 		// The live disk-plus-files path copies Windows during this round.
 		// Persist completion of the entire stop order before its snapshot.
 		if job.boot != nil || attempt == 1 && job.liveAttempt != "" && job.recovery != nil && len(job.recovery.Names) > 0 && len(spec.Disks) > 0 {
@@ -3362,6 +3412,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		}
 		a.mu.Lock()
 		err, text, cancelled := job.lastErr, job.status.LastError, job.cancelCutover
+		stopAfterAttempt := job.boot != nil && job.boot.Grant.Rehearsal != ""
 		// Between attempts the job still counts as running, so no
 		// ordinary round starts in the gap.
 		job.running = true
@@ -3370,9 +3421,9 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			text = "the last round was stopped"
 		}
 		waiting, _ := replReceiverWait(err, spec.Receiver.Address)
-		retry := !spec.ReviewOnInterrupt && !cancelled && ctx.Err() == nil && attempt < replCutoverAttempts && (errors.Is(err, errReplStalled) || waiting)
+		retry := !stopAfterAttempt && !spec.ReviewOnInterrupt && !cancelled && ctx.Err() == nil && attempt < replCutoverAttempts && (errors.Is(err, errReplStalled) || waiting)
 		if !retry {
-			if !cancelled && ctx.Err() == nil && !spec.ReviewOnInterrupt && a.holdCutover(ctx, job, spec, text) {
+			if !stopAfterAttempt && !cancelled && ctx.Err() == nil && !spec.ReviewOnInterrupt && a.holdCutover(ctx, job, spec, text) {
 				continue
 			}
 			fail(text)

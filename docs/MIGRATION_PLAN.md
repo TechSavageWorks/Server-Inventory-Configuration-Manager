@@ -83,6 +83,7 @@ Use a disposable pair, independent recovery media and one dedicated Hyper-V host
 
 ## Resume here
 
+- **2026-12-25 · Phase 7.** The [standard Windows build and selected tests](VALIDATION.md#december-25-standard-windows-integration) passed on [20373a0aac0d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/20373a0aac0d4bace65a6eba37099170f4be7492). Keep the 93 paused jobs and earlier holds. The [isolated rehearsal](PHASE7_ISOLATED_ROUND_TRIP.md#space-and-workload-options) needs a fresh fixture with a verified guided return and three available job slots. Use matching binaries, synthetic shares and trusted SQL. Recheck ownership and obtain separate restart, test and ordinary access approvals in both directions. The earlier measurements apply to the private build only.
 - **2026-12-20 · Phase 7.** [Measured move and assisted return](VALIDATION.md#december-20-file-share-and-sql-workload) verified. All 41 jobs were paused. The single-pair workload is complete. Two simultaneous pairs and split hosts have software coverage only. A live split-host pair is unsupported. Use a separate fixture to repeat the earlier server-local SQL writer test. Never resume the held invocation.
 - **2026-12-19 · Phase 7.** [Background checks completed on both legs](VALIDATION.md#december-19-closed-console-exercise). A separate review resolved a test console hold. Preserve the original held attempt. Verify the current writer, paused jobs and protected disk again before new work.
 

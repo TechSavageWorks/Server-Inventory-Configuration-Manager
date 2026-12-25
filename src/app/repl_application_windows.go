@@ -83,8 +83,28 @@ func (s *rmWindowsService) applicationLoop(dir string) {
 	}
 }
 
+// A reviewed rehearsal reads the paired guest and Hyper-V afresh for each step. Allow
+// for a slow cold guest while preserving the independent per-step grants,
+// expiry checks, single-use claims and the shorter normal service limit.
+const isolatedApplicationBudget = 4 * time.Minute
+
+func applicationCheckTimeout(isolated bool) time.Duration {
+	if isolated {
+		return isolatedApplicationBudget
+	}
+	return 2 * time.Minute
+}
+
+func isolatedApplication(r rvRecord, now time.Time) bool {
+	a := r.Access
+	role := accessRole(r)
+	return a != nil && a.Choice.Background && a.Choice.Applications && a.Choice.Restore &&
+		a.at("test-"+role) && a.startupOK(role) && a.applicationCurrent(now) &&
+		a.Startup.Grant.Operation == r.ID && a.Startup.Grant.Rehearsal != ""
+}
+
 func (s *rmWindowsService) checkApplication(path string, r rvRecord) {
-	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(s.ctx, applicationCheckTimeout(isolatedApplication(r, time.Now())))
 	defer cancel()
 	if !s.app.serviceMode {
 		return

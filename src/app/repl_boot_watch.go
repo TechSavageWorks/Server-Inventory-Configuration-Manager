@@ -13,11 +13,12 @@ import (
 // intent. Only the local Target Service updates it. The console never uses
 // the service's credentials or opens the service's general job history.
 type bootWatch struct {
-	Plan    rvRecord     `json:"plan"`
-	Pair    string       `json:"pair"`
-	Startup bootAttempt  `json:"startup"`
-	Receipt *replSeenJob `json:"receipt,omitempty"`
-	Review  *bootReview  `json:"review,omitempty"`
+	Plan      rvRecord       `json:"plan"`
+	Pair      string         `json:"pair"`
+	Startup   bootAttempt    `json:"startup"`
+	Receipt   *replSeenJob   `json:"receipt,omitempty"`
+	Review    *bootReview    `json:"review,omitempty"`
+	FinalDisk *vmFinalTiming `json:"finalDisk,omitempty"`
 }
 
 // A return can be watched during final copy, but no network response can
@@ -171,6 +172,12 @@ func (w *bootWatch) observe(host string, jobs []replJobView, now time.Time) erro
 		return errBootReceipt
 	}
 	w.Receipt = candidate.Receipt
+	if g.Rehearsal != "" && len(found.Status.Disks) == 1 {
+		d := found.Status.Disks[0]
+		if d.RawRead != nil && d.Verified && d.RawRead.Checked == d.Chunks && d.Chunks > 0 {
+			w.FinalDisk = &vmFinalTiming{Measure: *d.RawRead, Read: d.Read, Sent: d.Sent, Changed: d.Changed, CopySeconds: d.DurationSeconds, VerifySeconds: d.VerifySeconds}
+		}
+	}
 	return nil
 }
 
