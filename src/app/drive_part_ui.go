@@ -189,7 +189,7 @@ func (s *mvScreen) partTools() []ui.Widget {
 func (s *mvScreen) openPart(do int) {
 	h := &s.part
 	d, p, ok := s.chosenPart()
-	if !ok || s.busy() || ptBlock(*s.facts, d, p, do) != "" {
+	if !ok || s.busy() || s.reading || ptBlock(*s.facts, d, p, do) != "" {
 		return
 	}
 	h.st, h.agreed, h.bad, s.say, s.shift.done = ptStatus{}, false, "", "", ""
@@ -437,7 +437,7 @@ func (s *mvScreen) partForm(d mvDisk, p mvPart) (page, foot []ui.Widget) {
 
 func (s *mvScreen) startPart() {
 	h := &s.part
-	if s.busy() {
+	if s.busy() || s.reading {
 		return
 	}
 	if (h.c.Do == ptFormat || h.c.Do == ptDelete || h.c.Do == ptSetUp || h.c.Do == ptErase) && !h.agreed {

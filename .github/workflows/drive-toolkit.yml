@@ -45,7 +45,7 @@ jobs:
           if [ -n "$tag" ]; then
             git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
             changed=$(git diff --name-only "$tag" HEAD)
-            if ! grep -E '^(src/app/(drive_(shift|expand|part|files|links|health|clean|catchup)[a-z_]*|drive_move|drive_move_windows)\.go|src/app/(Move|Expand)-WindowsDrive\.ps1|scripts/Test-DriveToolkit(Tools)?\.ps1)$' <<<"$changed"; then disks=false; fi
+            if ! grep -E '^(src/app/(drive_(shift|expand|part|files|links|look|health|clean|catchup)[a-z_]*|drive_move|drive_move_windows)\.go|src/app/(Move|Expand)-WindowsDrive\.ps1|scripts/Test-DriveToolkit(Tools)?\.ps1)$' <<<"$changed"; then disks=false; fi
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/release/next ]; then
             tree=$(git rev-parse 'HEAD^{tree}')

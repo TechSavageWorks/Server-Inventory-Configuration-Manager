@@ -1,26 +1,46 @@
 name: Drive Toolkit in a VM
 # Moves a whole Windows 11 in a Hyper-V VM and starts it from the new disk
 # (rule 440). Takes most of an hour, so only a change to the move itself runs
-# it (rule 463).
+# that part (rule 463).
 on:
   pull_request:
-    paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
+    paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/drive_look.go', 'src/app/drive_look_windows.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
 permissions:
   contents: read
 concurrency:
   # A run takes most of an hour, so a newer commit does not stop it.
   group: drive-toolkit-vm-${{ github.sha }}
 jobs:
+  # A change to how the window reads the drives needs only the short check with
+  # dynamic disks and Storage Spaces, not a whole move (rules 463, 464).
+  needed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.look.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: look
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          runs='{"what":"drives","step":"Check drives that must be left alone","options":"-Drives"}'
+          if [ -z "$BASE" ] || git diff --name-only "$BASE...HEAD" | grep -E '^(src/app/(drive_move|drive_move_job|drive_move_windows|drive_catchup_windows)\.go|src/app/Move-WindowsDrive\.ps1|scripts/Test-DriveToolkitVM\.ps1)$'; then
+            runs="$runs,"'{"what":"move","step":"Move Windows in a VM","options":""}'
+          fi
+          echo "runs=[$runs]" | tee -a "$GITHUB_OUTPUT"
   move:
+    needs: needed
     # The batch from release/next to main holds only code tested on its way
     # into release/next, and a release waits for its checks.
     if: github.event_name != 'pull_request' || github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { what: move, step: Move Windows in a VM, options: '' }
-          - { what: drives, step: Check drives that must be left alone, options: '-Drives' }
+        include: ${{ fromJSON(needs.needed.outputs.runs) }}
     name: ${{ matrix.what }}
     # Needs a throwaway machine with Hyper-V.
     runs-on: windows-2025

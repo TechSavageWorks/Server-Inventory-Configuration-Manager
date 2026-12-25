@@ -59,7 +59,7 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 
 ### Health and space
 
-- **Drives are read only when you press a button.** Opening the app or a page, or picking a drive, reads nothing.
+- **Drives are read only when you press a button.** Opening the app or a page, or picking a drive, reads nothing. After the press the drives show first; their health and what is on them follow, also when a drive has to wake up.
 - **Drive health** is what the drive itself reports. Drives behind common ASMedia, Realtek and JMicron USB adapters are asked through the adapter. Others pass no report on, and then it says so. Not yet tested with a physical USB adapter.
 - **One look, seven views:** a map of the largest folders, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked. Press **Scan C:** to look through a drive. The result stays while the app is open; **Refresh** scans it again. **Scan a folder…** does the same for one folder.
 - **Fast:** on NTFS drives Drive Toolkit reads the drive's own list of files. Other drives are read folder by folder, which takes longer.
