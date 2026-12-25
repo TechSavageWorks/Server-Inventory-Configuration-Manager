@@ -150,9 +150,15 @@ func flReadRights(path string) (r flRights, err error) {
 		r.closed = strings.Contains(text, "P")
 	}
 	plain := func(t string) string {
+		// An entry that comes twice, once from the folder above, says nothing
+		// new the second time, and Windows leaves it out when it sets them.
 		var out strings.Builder
+		seen := map[string]bool{}
 		for _, e := range flEntry.FindAllString(t, -1) {
-			out.WriteString(flInherited.ReplaceAllString(e, "$1$2"))
+			if e = flInherited.ReplaceAllString(e, "$1$2"); !seen[e] {
+				seen[e] = true
+				out.WriteString(e)
+			}
 		}
 		return out.String()
 	}
