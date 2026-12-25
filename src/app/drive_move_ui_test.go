@@ -58,6 +58,22 @@ type mvFakeEngine struct {
 	lastPath string
 	picks    []string
 	spot     flSpot
+
+	watch   acView
+	watched int
+	asked   acAsk
+}
+
+func (e *mvFakeEngine) WatchStart() error {
+	e.with(func() { e.watched++; e.watch.Running = true })
+	return nil
+}
+func (e *mvFakeEngine) WatchStop() { e.with(func() { e.watch.Running = false }) }
+func (e *mvFakeEngine) Watch(ask acAsk) acView {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.asked = ask
+	return e.watch
 }
 
 func (e *mvFakeEngine) FilesLook(ask flAsk) error {
@@ -663,14 +679,14 @@ func TestMoveWindowReadsNothingByItself(t *testing.T) {
 				(<-m.q)()
 			}
 		}
-		if e.reads != 0 || e.scans != 0 || e.measured != 0 || m.s.facts != nil {
+		if e.reads != 0 || e.scans != 0 || e.measured != 0 || e.watched != 0 || m.s.facts != nil {
 			t.Fatalf("%s, %d times read, %d times scanned, %d times measured", when, e.reads, e.scans, e.measured)
 		}
 	}
 	quiet("at the start")
 	m.shows("The drives have not been read yet", "[Read the drives]", "[Read drives]")
 	m.shot("0-start")
-	for _, tab := range []int{mvTabParts, mvTabHealth, mvTabSpace, mvTabFiles, mvTabSpace} {
+	for _, tab := range []int{mvTabParts, mvTabHealth, mvTabSpace, mvTabFiles, mvTabLive, mvTabSpace} {
 		m.s.tabs.Pick(tab)
 		quiet("on page " + m.s.tabs.Items[tab])
 	}

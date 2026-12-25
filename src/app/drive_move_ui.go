@@ -33,6 +33,7 @@ const (
 	mvTabHealth
 	mvTabSpace
 	mvTabFiles
+	mvTabLive
 )
 
 type mvScreen struct {
@@ -72,6 +73,7 @@ type mvScreen struct {
 	space    spScreen
 	part     ptScreen
 	files    flScreen
+	live     acScreen
 	shell    *mvShell
 
 	head    *ui.Box
@@ -89,12 +91,12 @@ type mvScreen struct {
 
 func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s := &mvScreen{eng: eng, grow: grow, chosen: -1, keep: -1}
-	s.part.do = ptPick
+	s.part.do, s.live.disk = ptPick, -1
 	s.Post, s.Relay = func(f func()) { f() }, func() {}
 	s.Axis = ui.AxisColumn
 	s.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Background: x.Theme.BgToken} }
 	s.typed = ui.NewTextField("Size in GB", func(string) { s.resize(); s.render() })
-	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Partitions", "Drive health", "Space", "Organize"}, func(i int) {
+	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Partitions", "Drive health", "Space", "Organize", "Activity"}, func(i int) {
 		s.tab, s.say = i, ""
 		if h := &s.space; i == mvTabSpace && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
 			s.openSpace(false, false)
@@ -471,7 +473,7 @@ func (s *mvScreen) render() {
 		s.tabs.OffTip = "Wait until this is finished"
 	}
 	closed := s.shell != nil && s.shell.Limited && (mvNeedsAdmin(s.tab) || s.tab == mvTabSpace && s.space.view == spViewClean)
-	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
+	s.refresh.Hidden = s.tab == mvTabLive || s.page >= mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
 	s.refresh.Disabled = s.reading || s.busy() || s.space.loading
 	s.refresh.Text = "Refresh"
 	if s.tab == mvTabSpace && !s.space.sized && s.space.x == nil || s.tab != mvTabSpace && s.tab != mvTabFiles && s.facts == nil {
@@ -491,6 +493,8 @@ func (s *mvScreen) render() {
 		kids, foot = s.spacePage()
 	} else if s.tab == mvTabFiles {
 		kids, foot = s.filesPage()
+	} else if s.tab == mvTabLive {
+		kids, foot = s.activityPage()
 	} else {
 		if s.page != mvPageMoved {
 			s.stepper.Go(s.page)
@@ -518,7 +522,7 @@ func (s *mvScreen) render() {
 	status := mvText(s.say, 12.5, ui.WeightNormal, s.sayTone)
 	status.Grow, status.Shrink = 1, true
 	// These pages tell about what is picked there.
-	status.Hidden = s.say == "" && (s.tab == mvTabSpace && s.space.view != spViewClean || s.tab == mvTabFiles || s.tab == mvTabParts && s.part.do == ptPick && s.shift.guid == "")
+	status.Hidden = s.say == "" && (s.tab == mvTabSpace && s.space.view != spViewClean || s.tab == mvTabFiles || s.tab == mvTabLive || s.tab == mvTabParts && s.part.do == ptPick && s.shift.guid == "")
 	s.foot.Children = append([]ui.Widget{status}, foot...)
 	s.foot.Hidden = len(foot) == 0 && s.say == ""
 	s.Relay()

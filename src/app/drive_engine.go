@@ -72,4 +72,10 @@ type mvEngine interface {
 	Clean(letter string, keys []string) error
 	StopClean()
 	CleanStatus() spCleanStatus
+
+	// WatchStart begins to watch what the drives do (rule 466), WatchStop
+	// ends it. Watching reads nothing from a drive. Watch is what was seen.
+	WatchStart() error
+	WatchStop()
+	Watch(acAsk) acView
 }

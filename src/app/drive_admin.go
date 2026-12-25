@@ -28,7 +28,7 @@ func (p *mvPrefs) alwaysAdmin() bool {
 func mvTabFrom(args []string) int {
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == mvTabArg {
-			if n, err := strconv.Atoi(args[i+1]); err == nil && n >= mvTabMove && n <= mvTabFiles {
+			if n, err := strconv.Atoi(args[i+1]); err == nil && n >= mvTabMove && n <= mvTabLive {
 				return n
 			}
 		}
@@ -101,6 +101,8 @@ func (s *mvScreen) adminStrip() ui.Widget {
 	text := "Not running as administrator: scans take longer and leave out folders that are closed to you."
 	if s.tab == mvTabFiles {
 		text = "Not running as administrator: folders that are closed to you are left out."
+	} else if s.tab == mvTabLive {
+		text = "Not running as administrator: only the drives are shown, not the programs and files that use them."
 	} else if h := &s.space; h.x != nil && h.x.unseen > 0 && !h.scan.Running {
 		text = "Not running as administrator: " + spSize(h.x.unseen) + " on " + spPlace(h.letter) + " is in folders that are closed to you."
 	}

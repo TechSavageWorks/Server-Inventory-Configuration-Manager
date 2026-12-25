@@ -39,6 +39,9 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 <td width="33%" valign="top"><h3>👯 Duplicates</h3>Finds files that are there more than once and sets the extra ones aside.</td>
 <td width="33%" valign="top"><h3>↩️ Undo</h3>Takes a change to your files back, also one that was stopped halfway.</td>
 </tr>
+<tr>
+<td width="33%" valign="top"><h3>📈 Live activity</h3>Shows which drive is busy now, which programs and files cause it, and why.</td>
+</tr>
 </table>
 
 ### Move Windows
@@ -68,6 +71,15 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 - **Counts files once:** Windows gives many of its files several names. Programs that count every name show more than is really in use; click **Other programs may show more** to see how much. A folder that shares files with another one shows both sizes when you click it. **Count a file at each of its names** in the page's options makes all sizes comparable with such a program.
 - **The Space page only looks.** It deletes nothing and does not download files that are kept online.
 - **Clean up** uses Windows' own Disk Cleanup. Nothing is ticked in advance, and each entry says what cannot be undone.
+
+### Activity
+
+- **Press Start watching** to see how busy each drive is, now and in the last minute. Watching reads nothing from the drives and changes nothing.
+- **A plain answer first:** which drive is busiest, the program behind most of it, and why. It also says when a drive is slow to answer.
+- **Programs or Files,** now, in the last minute, or since you started. **Share of the work** is the time the drive needed for it, so many tiny requests count for what they cost.
+- **The program that made a change counts,** also when Windows writes it to the drive a few seconds later.
+- **Click a drive** to see only that one. **Click a program or file** to see what it uses, or who uses it, and to show it in Explorer.
+- Without administrator rights only the drives are shown.
 
 ### Organize
 
@@ -111,6 +123,8 @@ These are drawn by the app's own window on Windows, with example drives.
 
 <details><summary><b>Rename files and folders</b></summary><br><img src="images/drive-toolkit/rename.png" width="900" alt="Three changes on the left, and each name now and after with a tick on the right"></details>
 
+<details><summary><b>What uses the drives right now</b></summary><br><img src="images/drive-toolkit/activity.png" width="900" alt="Each drive with how busy it is, and the programs using them with their share of the work and the reason"></details>
+
 <details><summary><b>Copying, in the dark look</b></summary><br><img src="images/drive-toolkit/copy-dark.png" width="900" alt="The copy with its progress and steps in the dark look"></details>
 
 <details><summary><b>Settings and updates</b></summary><br><img src="images/drive-toolkit/settings.png" width="900" alt="Settings with the look and the update page"></details>
@@ -127,7 +141,7 @@ These are drawn by the app's own window on Windows, with example drives.
 
 ## Requirements
 
-- Windows x64. **Space** and **Organize** work without administrator rights; everything else needs them.
+- Windows x64. **Space** and **Organize** work without administrator rights, and **Activity** shows the drives; everything else needs them.
 - To move Windows: a computer that starts with UEFI, a GPT system drive, and a new drive with room for the whole C: partition as large as it is now.
 - To move a partition: an NTFS data partition on a GPT drive, with free space next to it. C: of the running Windows cannot be moved.
 - Tested on Windows Server 2025 with virtual drives, and with a whole Windows 11 in a virtual machine. **Not yet tested on physical drives.**
