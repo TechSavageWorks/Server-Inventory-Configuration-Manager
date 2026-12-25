@@ -4,7 +4,7 @@ name: Drive Toolkit in a VM
 # that part (rule 463).
 on:
   pull_request:
-    paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/drive_look.go', 'src/app/drive_look_windows.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
+    paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/drive_look.go', 'src/app/drive_look_windows.go', 'src/app/drive_move_look_windows_test.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
 permissions:
   contents: read
 concurrency:
