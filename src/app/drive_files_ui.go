@@ -50,10 +50,13 @@ type flScreen struct {
 	note    *ui.Label
 	total   *ui.Label
 	run     *ui.Button
+	links   flLinks
+	ended   bool // what runs brings a move to an end
+	trip    bool // it moves a folder as a whole
 }
 
 var flToolAbout = [flToolCount]string{
-	"A folder, or only some files in it, also to another drive",
+	"Also to another drive, with a link in the old place. Creates and repairs links",
 	"Loose files by kind, date, ending or size",
 	"Many at once: words, numbers, dates, letters",
 	"Set aside files that are there more than once",
@@ -106,6 +109,9 @@ func (s *mvScreen) organize(do int, root string) {
 	s.tabs.Pick(mvTabFiles)
 	if !s.busy() {
 		s.files.do = do
+		if do == flMove {
+			s.files.links.way = flwMove
+		}
 		s.pickRoot(root)
 	}
 }
@@ -113,11 +119,15 @@ func (s *mvScreen) organize(do int, root string) {
 func (s *mvScreen) pickRoot(root string) {
 	h := &s.files
 	h.root = root
+	h.links.back, h.links.stay, h.links.picked = nil, 0, ""
 	h.st = flStatus{}
 	s.lookFiles()
 }
 
 func (h *flScreen) wants() flAsk {
+	if h.at(flwLinks) {
+		return flAsk{Root: h.root, Do: h.do, Links: true}
+	}
 	ask := flAsk{Root: h.root, Do: h.do, Least: flLeast[h.least].Bytes, Whole: h.do == flMove && !h.some}
 	if h.do == flRename {
 		ask.Taken = h.rule.wants()
@@ -139,6 +149,13 @@ func (s *mvScreen) lookFiles() {
 	s.say = ""
 	if h.st.Running && h.st.Looking {
 		s.eng.FilesStop()
+	}
+	h.links.found = nil
+	if h.at(flwMake) && !s.busy() {
+		h.st = flStatus{}
+		s.planFiles()
+		s.render()
+		return
 	}
 	if h.root == "" || s.busy() {
 		s.render()
@@ -196,6 +213,7 @@ func (s *mvScreen) filesProgress(st flStatus) (rest bool) {
 	if rest {
 		if st.Looking {
 			if h.look, h.groups, h.missed = st.Look, st.Groups, st.Failed; st.Done && h.asked.covers(h.wants()) {
+				h.links.found = st.Links
 				s.planFiles()
 			}
 		} else {
@@ -205,6 +223,10 @@ func (s *mvScreen) filesProgress(st flStatus) (rest bool) {
 				}
 			}
 			h.look, h.plan, h.touched = nil, flPlan{}, nil
+			h.links.found, h.links.back, h.links.spotFor = nil, nil, ""
+			if st.Do == flMakeLink && st.Done && !st.Undoing {
+				h.links.to = ""
+			}
 			h.last, h.lastDo, h.lastN = s.eng.FilesLast()
 		}
 		s.render()
@@ -246,22 +268,22 @@ func (s *mvScreen) planFiles() {
 	if h.do != flRename {
 		h.off, h.why = map[string]bool{}, false
 	}
-	if h.look == nil {
-		return
-	}
 	var err error
 	g, now := s.eng.FilesGuard(), time.Now()
+	if h.at(flwMake) {
+		h.plan, err = s.planLink(g)
+	} else if h.at(flwLinks) {
+		h.plan, err = s.planLinks()
+	}
+	if err != nil {
+		h.planErr = err.Error()
+	}
+	if h.look == nil || h.do == flMove && h.links.way != flwMove {
+		return
+	}
 	switch h.do {
 	case flMove:
-		if h.dest == "" {
-			return
-		}
-		h.there = s.eng.FilesThere(h.root, h.dest)
-		var f *spFilter
-		if h.some {
-			f = &h.filter
-		}
-		h.plan, err = flPlanMove(*h.look, g, h.dest, h.there, f, now)
+		h.plan, err = s.planMove(g)
 	case flSort:
 		h.plan, err = flPlanSort(*h.look, g, h.by)
 	case flRename:
@@ -380,14 +402,7 @@ func (s *mvScreen) filesOptions() []ui.Widget {
 	h := &s.files
 	switch h.do {
 	case flMove:
-		out := []ui.Widget{
-			s.flPlace("New place", h.dest, "Choose the folder to move it into", func(p string) { h.dest = p; s.planFiles() }),
-			s.flOption("What", flSeg([]string{"The whole folder", "Only some files"}, map[bool]int{true: 1}[h.some], func(i int) { h.some = i == 1; s.lookFiles() })),
-		}
-		if h.some {
-			out = append(out, s.flFilter(&h.filter))
-		}
-		return out
+		return s.moveOptions()
 	case flSort:
 		return []ui.Widget{s.flOption("By", flSeg(flByNames[:], h.by, func(i int) { h.by = i; s.replan() }))}
 	case flRename:
@@ -456,14 +471,20 @@ func (s *mvScreen) filesPage() (page, foot []ui.Widget) {
 	if h.st.changing() {
 		head := "Working on " + h.root
 		if h.st.Undoing {
-			head = "Undoing the last change"
+			if head = "Undoing the last change"; h.ended {
+				head = "Finishing the move"
+			}
 		}
 		h.bar, h.note = &mvBar{}, mvText("", 13, ui.WeightNormal, ui.ToneMuted)
 		s.filesNumbers()
 		stop := ui.SecondaryButton("Stop", "", nil)
 		stop.OnClick = func() { s.eng.FilesStop(); stop.Disabled, stop.Text = true, "Stopping…"; s.Relay() }
+		about := "You can stop at any moment. What is done stays done and can be undone."
+		if h.trip {
+			about = "You can stop at any moment. Until every file is compared, the folder stays where it is."
+		}
 		return []ui.Widget{mvCard(mvText(head, 16, ui.WeightBold, ui.ToneText), h.bar, h.note,
-			mvText("You can stop at any moment. What is done stays done and can be undone.", 12.5, ui.WeightNormal, ui.ToneMuted))}, []ui.Widget{ui.Spacer(), stop}
+			mvText(about, 12.5, ui.WeightNormal, ui.ToneMuted))}, []ui.Widget{ui.Spacer(), stop}
 	}
 	page = append(page, s.filesNews()...)
 	var cards []*ui.Choice
@@ -472,10 +493,17 @@ func (s *mvScreen) filesPage() (page, foot []ui.Widget) {
 	}
 	tools := ui.NewChoiceGrid(cards...)
 	tools.MinW, tools.Selected = 170, h.do
-	tools.OnPick = func(i int) { h.do, h.st = i, flStatus{}; s.lookFiles() }
-	choose := mvCard(s.flPlace("Folder", h.root, "Choose the folder to organize", s.pickRoot))
+	tools.OnPick = func(i int) { h.do, h.st, h.links.back = i, flStatus{}, nil; s.lookFiles() }
+	choose := mvCard()
+	if h.do != flMove {
+		choose.Children = append(choose.Children, s.flPlace("Folder", h.root, "Choose the folder to organize", s.pickRoot))
+	}
 	choose.Children = append(choose.Children, s.filesOptions()...)
 	page = append(page, tools, choose)
+	if h.at(flwMake) {
+		more, foot := s.makePage()
+		return append(page, more...), foot
+	}
 	if h.root == "" {
 		return page, nil
 	}
@@ -492,12 +520,19 @@ func (s *mvScreen) filesPage() (page, foot []ui.Widget) {
 	switch {
 	case h.st.Looking && h.st.Error != "":
 		return append(page, ui.Notice("safetyWarn", h.st.Error, ui.ToneBad)), nil
+	case h.at(flwLinks) && h.st.Looking && h.st.Done:
+		more, foot := s.linksPage()
+		return append(page, more...), foot
 	case h.planErr != "" && !(h.do == flRename && h.look != nil):
-		return append(page, ui.Notice("safetyWarn", h.planErr+".", ui.ToneWarn)), nil
-	case h.look == nil:
+		page = append(page, ui.Notice("safetyWarn", h.planErr+".", ui.ToneWarn))
+		if l := h.there.Link; h.do == flMove && l != nil && l.Kind != 0 && h.look != nil {
+			page = append(page, ui.HBox(8, ui.SecondaryButton("Move that folder back here…", "", func() { s.moveBack(flFound{At: h.root, Link: *l}) })))
+		}
+		return page, nil
+	case h.look == nil || h.at(flwLinks):
 		again := ui.SecondaryButton("Look again", "refresh", func() { h.st = flStatus{}; s.lookFiles() })
 		return append(page, ui.HBox(8, again)), nil
-	case h.do == flMove && h.dest == "":
+	case h.do == flMove && h.dest == "" && h.links.back == nil:
 		return append(page, mvText("Choose the new place to see what would be moved.", 13, ui.WeightNormal, ui.ToneMuted)), nil
 	}
 	if h.do == flRename {
@@ -510,6 +545,9 @@ func (s *mvScreen) filesPage() (page, foot []ui.Widget) {
 func (s *mvScreen) filesNews() []ui.Widget {
 	h := &s.files
 	var out []ui.Widget
+	if h.st.Looking && !h.st.Running && h.unfinished() {
+		return []ui.Widget{s.tripNews()}
+	}
 	if h.st.changing() || h.st.Looking {
 		return nil
 	}
@@ -518,6 +556,8 @@ func (s *mvScreen) filesNews() []ui.Widget {
 		left = fmt.Sprintf(" %s could not be done. The first: %s. %s.", spCount(int64(n), "item"), h.st.Failed[0].Path, h.st.Failed[0].Why)
 	}
 	switch {
+	case h.st.Done && h.ended:
+		out = append(out, ui.Notice("check", "Finished. Everything is in order again.", ui.ToneGood))
 	case h.st.Error != "":
 		out = append(out, ui.Notice("safetyWarn", h.st.Error, ui.ToneBad))
 	case h.st.Canceled:
@@ -529,7 +569,9 @@ func (s *mvScreen) filesNews() []ui.Widget {
 	case h.st.Done:
 		out = append(out, ui.Notice("check", flDone(h.st, h.lastDo), ui.ToneGood))
 	}
-	if h.last != "" {
+	if h.unfinished() {
+		out = append(out, s.tripNews())
+	} else if h.last != "" {
 		what := mvText("Last change: "+flWhat(h.lastDo, h.lastN), 12.5, ui.WeightNormal, ui.ToneMuted)
 		what.Grow, what.Shrink = 1, true
 		undo := ui.SecondaryButton("Undo", "", s.undoFiles)
@@ -540,6 +582,9 @@ func (s *mvScreen) filesNews() []ui.Widget {
 }
 
 func flDone(st flStatus, head flLine) string {
+	if text := flLinkDone(st, head); text != "" {
+		return text
+	}
 	n := spCount(int64(st.Of), "file")
 	switch st.Do {
 	case flMove:
@@ -558,12 +603,14 @@ func flDone(st flStatus, head flLine) string {
 }
 
 func flWhat(l flLine, steps int) string {
-	if l.Do == nil || *l.Do < 0 || *l.Do >= flToolCount {
+	if l.Do == nil || *l.Do < 0 || *l.Do >= flDoCount {
 		return ""
 	}
-	text := flToolNames[*l.Do] + ", " + l.Root
-	if *l.Do == flMove {
+	text := flLinkWhat(l)
+	if text == "" && *l.Do == flMove {
 		text = "Moved from " + l.Root + " to " + l.Dest
+	} else if text == "" {
+		text = flToolNames[*l.Do] + ", " + l.Root
 	}
 	if at, err := time.Parse(time.RFC3339, l.At); err == nil {
 		text += "  ·  " + uiWhen(at.Local())
@@ -579,6 +626,8 @@ func (s *mvScreen) filesPlan() []ui.Widget {
 	}
 	if h.do == flTwins {
 		out = append(out, ui.Notice("about", `Nothing is deleted. The others go into the folder "`+flAside+`" in this folder, with their old folders, and each is compared once more, byte by byte, before it goes there.`, ui.ToneMuted))
+	} else if h.plan.Trip != 0 {
+		out = append(out, s.tripNotes()...)
 	} else if h.do == flMove && !h.there.Together {
 		out = append(out, ui.Notice("about", "This goes to another drive. Each file is copied, read back from the new drive and compared. Only then the original is removed.", ui.ToneMuted))
 	}
@@ -635,7 +684,12 @@ func (s *mvScreen) filesList() ui.Widget {
 	case h.do == flEmpty:
 		first.Title = "Empty folder"
 	default:
-		cols = append(cols, size, &ui.ListColumn{Key: "to", Title: "New place", Width: 420, Text: func(k string) string { return flShort(p.Steps[at(k)].To, p.Dest) }})
+		cols = append(cols, size, &ui.ListColumn{Key: "to", Title: "New place", Width: 420, Text: func(k string) string {
+			if p.Trip != 0 {
+				return p.To
+			}
+			return flShort(p.Steps[at(k)].To, p.Dest)
+		}})
 	}
 	l := ui.NewList(cols, func() []string { return keys })
 	l.RowH, l.Squeeze = 28, 0.5
@@ -715,7 +769,7 @@ func (s *mvScreen) filesFoot() []ui.Widget {
 	}
 	h.total = mvText("", 13, ui.WeightSemibold, ui.ToneText)
 	h.total.Grow, h.total.Shrink = 1, true
-	h.run = ui.PrimaryButton([]string{"Move", "Sort", "Rename", "Set aside", "Remove"}[h.do], s.runFiles)
+	h.run = ui.PrimaryButton(h.verb(), s.runFiles)
 	s.filesTotal()
 	return []ui.Widget{h.total, h.run}
 }
@@ -733,21 +787,30 @@ func (s *mvScreen) filesTotal() {
 	if h.do == flEmpty || h.do == flMove && len(p.Steps) == 1 && p.Steps[0].Dir {
 		noun = "folder"
 	}
+	if h.plan.Do > flToolCount-1 {
+		noun = "link"
+	}
 	h.total.Text = spCount(int64(len(p.Steps)), noun)
 	if p.Bytes > 0 {
 		h.total.Text += ", " + spSize(p.Bytes)
 	}
 	h.total.Text += ". This can be undone."
-	h.run.Disabled = len(p.Steps) == 0 || s.busy()
+	if h.unfinished() {
+		h.total.Text = "First bring the last move to an end, at the top of this page."
+	}
+	h.run.Disabled = len(p.Steps) == 0 || s.busy() || h.unfinished()
 }
 
 func (s *mvScreen) runFiles() {
 	h := &s.files
 	p := h.plan.without(h.off)
-	if len(p.Steps) == 0 || s.busy() {
+	if len(p.Steps) == 0 || s.busy() || h.unfinished() {
 		return
 	}
-	h.touched = []string{p.Root, p.Dest}
+	h.touched, h.ended, h.trip = []string{p.Root, p.Dest}, false, p.Trip != 0
+	if p.Do >= flToolCount {
+		h.touched = h.touched[:1]
+	}
 	s.startFiles(func() error { return s.eng.FilesRun(p) })
 }
 
@@ -762,7 +825,7 @@ func (s *mvScreen) undoFiles() {
 		s.render()
 		return
 	}
-	h.touched = []string{h.lastDo.Root, h.lastDo.Dest}
+	h.touched, h.ended, h.trip = []string{h.lastDo.Root, h.lastDo.Dest}, h.unfinished(), h.lastDo.Trip != 0
 	s.startFiles(func() error { return s.eng.FilesUndo(h.last) })
 }
 

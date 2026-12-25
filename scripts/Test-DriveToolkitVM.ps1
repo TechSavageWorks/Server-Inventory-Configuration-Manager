@@ -274,6 +274,14 @@ try {
             $stream.Dispose()
         }
     }
+    Guest {
+        # A folder on E: that C: only has links to (rule 460).
+        $ErrorActionPreference = 'Stop'
+        $null = New-Item -ItemType Directory E:\Games\Harbor -Force
+        Set-Content -LiteralPath E:\Games\Harbor\save.txt -Value 'on the other drive'
+        $null = New-Item -ItemType Junction -Path C:\Harbor -Target E:\Games\Harbor
+        $null = New-Item -ItemType SymbolicLink -Path C:\Harbor.txt -Target E:\Games\Harbor\save.txt
+    }
     $before = Read-Guest
     Check 'The old Windows is set up' ($before.PageFile -like 'E:*' -and $before.Recovery -match 'harddisk') $before
     $files = @(Get-GuestHashes)
@@ -390,6 +398,8 @@ try {
     Check 'Every file is the same' (-not (Compare-Object $files $after)) (Compare-Object $files $after | Select-Object -First 20)
     $later = Guest { (Get-ItemProperty HKLM:\SOFTWARE\DriveToolkitLater, HKCU:\Software\DriveToolkitLater).Saved; (Get-Content C:\Fill\Later\note500.txt) }
     Check 'What was saved after the copy is there' (($later -join '|') -eq 'after-the-copy|after-the-copy|Saved after the copy 500') $later
+    $links = Guest { foreach ($at in 'C:\Harbor', 'C:\Harbor.txt') { $i = Get-Item -LiteralPath $at -Force; "$($i.LinkType) $($i.Target)" }; Get-Content C:\Harbor\save.txt; Get-Content C:\Harbor.txt }
+    Check 'Links to the other drive still work' (($links -join '|') -eq 'Junction E:\Games\Harbor|SymbolicLink E:\Games\Harbor\save.txt|on the other drive|on the other drive') $links
     Send-Yes
     Start-Sleep 60
     Save-Screen '3-first-start-page'

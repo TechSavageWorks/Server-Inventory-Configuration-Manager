@@ -218,8 +218,13 @@ func (f *flFake) Look(_ context.Context, root string, closed func(string) string
 	l := flLook{Root: root}
 	for _, k := range f.under(root) {
 		i := flItem{Path: k[len(root)+1:], Dir: f.all[k] == "/", When: flNow}
-		if !i.Dir {
+		if l, _ := f.ReadLink(k); l != nil {
+			i.Dir, i.Why = l.Dir, flWhyLink
+		} else if !i.Dir {
 			i.Bytes = int64(len(f.all[k]))
+			for _, c := range f.all[k] {
+				i.Write = i.Write*31 + int64(c)
+			}
 		}
 		if closed(k) == "" {
 			l.Items = append(l.Items, i)
@@ -317,6 +322,58 @@ func (f *flFake) RemoveDir(p string) error {
 	k := f.key(p)
 	if k == "" || len(f.under(k)) > 0 {
 		return errors.New("There is something in it now")
+	}
+	delete(f.all, k)
+	return f.did()
+}
+
+func (f *flFake) ReadLink(p string) (*flLink, error) {
+	if c := f.all[f.key(p)]; strings.HasPrefix(c, "@") {
+		return &flLink{Kind: flkFolder, To: c[1:], Dir: true}, nil
+	}
+	return nil, nil
+}
+func (f *flFake) Relink(at string, was, now *flLink) error {
+	if err := f.refuse("link " + at); err != nil {
+		return err
+	}
+	cur, _ := f.ReadLink(at)
+	if f.key(at) != "" && cur != nil && now != nil && cur.same(now) || f.key(at) == "" && was != nil && now == nil {
+		return nil
+	}
+	if k := f.key(at); k != "" && cur == nil || !cur.same(was) {
+		return errors.New("It is no longer the link it was")
+	}
+	delete(f.all, f.key(at))
+	if now != nil {
+		if !f.Exists(flParent(at)) {
+			return os.ErrNotExist
+		}
+		f.all[at] = "@" + now.To
+	}
+	return f.did()
+}
+func (f *flFake) Links(context.Context, string, func(int)) ([]flFound, error) { return nil, nil }
+func (f *flFake) Carry(_ context.Context, from, to string, count func(int64)) error {
+	if err := f.refuse(from, to); err != nil {
+		return err
+	}
+	if f.key(from) == "" || !f.Exists(flParent(to)) {
+		return os.ErrNotExist
+	}
+	if f.key(to) != "" {
+		return os.ErrExist
+	}
+	f.all[to] = f.all[f.key(from)]
+	count(2 * int64(len(f.all[to])))
+	return f.did()
+}
+func (f *flFake) Mirror(_, to string) error  { return f.MakeDir(to) }
+func (f *flFake) Dress(string, string) error { return nil }
+func (f *flFake) Delete(p string) error {
+	k := f.key(p)
+	if k == "" || strings.HasPrefix(f.all[k], "@") || f.all[k] == "/" {
+		return os.ErrNotExist
 	}
 	delete(f.all, k)
 	return f.did()
@@ -736,6 +793,22 @@ func (c *flCrash) MakeDir(p string) error {
 func (c *flCrash) RemoveDir(p string) error {
 	return c.end(func() error { return c.flFake.RemoveDir(p) }, nil)
 }
+func (c *flCrash) Relink(at string, was, now *flLink) error {
+	return c.end(func() error { return c.flFake.Relink(at, was, now) }, func() {
+		if was != nil && now != nil {
+			_ = c.flFake.Relink(at, was, nil)
+		}
+	})
+}
+func (c *flCrash) Carry(ctx context.Context, a, b string, count func(int64)) error {
+	return c.end(func() error { return c.flFake.Carry(ctx, a, b, count) }, nil)
+}
+func (c *flCrash) Mirror(a, b string) error {
+	return c.end(func() error { return c.flFake.Mirror(a, b) }, nil)
+}
+func (c *flCrash) Delete(p string) error {
+	return c.end(func() error { return c.flFake.Delete(p) }, nil)
+}
 func (c *flCrash) Drop(ctx context.Context, a, b string) error {
 	return c.end(func() error { return c.flFake.Drop(ctx, a, b) }, nil)
 }
@@ -757,6 +830,18 @@ func TestMoveFilesSurviveAnEndAnywhere(t *testing.T) {
 			return flPlanRename(l, flTestGuard(), flRule{Changes: []flChange{{Do: flcNumber, Where: flInstead, Start: 1}}, Deep: true, What: flBoth}, nil, flNow)
 		},
 		"empty": func(l flLook) (flPlan, error) { return flPlanEmpty(l, flTestGuard()) },
+		"links": func(l flLook) (flPlan, error) {
+			p := flPlan{Do: flAimLinks, Root: l.Root}
+			for at, to := range map[string]string{`D:\S\l1`: `E:\x`, `D:\S\l2`: ""} {
+				s := flStep{From: at, Was: &flLink{Kind: flkFolder, To: `D:\old`, Dir: true}}
+				if to != "" {
+					s.Now = &flLink{Kind: flkFolder, To: to, Dir: true}
+				}
+				p.add(s)
+			}
+			p.add(flStep{From: `D:\S\l3`, Now: &flLink{Kind: flkFolder, To: `D:\new`, Dir: true}})
+			return p, nil
+		},
 	}
 	for name, make := range plans {
 		ends := 0
@@ -765,10 +850,13 @@ func TestMoveFilesSurviveAnEndAnywhere(t *testing.T) {
 			for how := 0; how < 3; how++ {
 				for again := 0; ; again++ { // 0: the undo is not ended
 					f := flStart(start...)
+					if name == "links" {
+						f = flStart(append(start, `D:\S\l1=@D:\old`, `D:\S\l2=@D:\old`)...)
+					}
 					before, folder := f.copy(), t.TempDir()
 					want := map[string]int{}
 					for _, v := range before {
-						if v != "/" {
+						if v != "/" && v[0] != '@' {
 							want[v]++
 						}
 					}
