@@ -97,7 +97,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Partitions", "Drive health", "Space", "Organize"}, func(i int) {
 		s.tab, s.say = i, ""
 		if h := &s.space; i == mvTabSpace && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
-			s.openSpace(false)
+			s.openSpace(false, false)
 		}
 		if i == mvTabFiles {
 			s.openFiles()
@@ -106,7 +106,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	})
 	s.refresh = ui.SecondaryButton("Refresh", "refresh", func() {
 		if s.tab == mvTabSpace {
-			s.openSpace(true)
+			s.openSpace(true, true)
 			s.render()
 			return
 		}
@@ -137,7 +137,8 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	return s
 }
 
-// Start reads the drives, or finishes the first start on the new drive.
+// Start opens the page that waits for something, and finishes the first start
+// on the new drive. No drive is read until a button is pressed (rule 461).
 func (s *mvScreen) Start() {
 	first := s.shell.First - 1
 	if s.shell.Limited {
@@ -175,7 +176,7 @@ func (s *mvScreen) Start() {
 			})
 		}()
 	}
-	s.read()
+	s.render()
 }
 
 func (s *mvScreen) tell(text string, tone ui.Tone) { s.say, s.sayTone = text, tone }
@@ -462,6 +463,9 @@ func (s *mvScreen) render() {
 	s.refresh.Hidden = s.page >= mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
 	s.refresh.Disabled = s.reading || s.busy() || s.space.loading
 	s.refresh.Text = "Refresh"
+	if s.tab == mvTabSpace && !s.space.sized && s.space.x == nil || s.tab != mvTabSpace && s.tab != mvTabFiles && s.facts == nil {
+		s.refresh.Text = "Read drives"
+	}
 	if s.reading {
 		s.refresh.Text = "Reading drives…"
 	}
@@ -514,7 +518,16 @@ func (s *mvScreen) waiting() ui.Widget {
 	if s.readErr != "" {
 		return ui.Notice("safetyWarn", "Windows could not list the drives. "+s.readErr, ui.ToneBad)
 	}
-	return mvText("Reading the drives of this computer…", 13, ui.WeightNormal, ui.ToneMuted)
+	if s.reading {
+		return mvText("Reading the drives of this computer…", 13, ui.WeightNormal, ui.ToneMuted)
+	}
+	return s.askFirst("The drives have not been read yet", "Drive Toolkit reads them only when you ask for it. This looks at each drive's partitions, free space and health, and changes nothing.", "Read the drives", s.read)
+}
+
+// askFirst stands where something is shown once its button was pressed.
+func (s *mvScreen) askFirst(title, text, name string, do func()) ui.Widget {
+	return mvCard(mvText(title, 14, ui.WeightBold, ui.ToneText), mvText(text, 13, ui.WeightNormal, ui.ToneMuted),
+		ui.HBox(0, ui.PrimaryButton(name, do), ui.Spacer()))
 }
 
 func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
@@ -865,6 +878,8 @@ func (s *mvScreen) movedPage() (page, foot []ui.Widget) {
 	page = append(page, mvText("Make this the drive the computer always starts from. Until then a restart goes back to the old one.", 13, ui.WeightNormal, ui.ToneText))
 	if s.facts != nil {
 		page = append(page, s.oldDrive())
+	} else {
+		page = append(page, s.waiting())
 	}
 	always := ui.PrimaryButton("Always start from this drive", nil)
 	always.OnClick = func() {

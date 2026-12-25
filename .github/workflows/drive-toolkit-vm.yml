@@ -1,10 +1,10 @@
 name: Drive Toolkit in a VM
 # Moves a whole Windows 11 in a Hyper-V VM and starts it from the new disk
-# (rule 440). Takes most of an hour, so only a change to the move runs it,
-# and a new version, which also carries what changed in the shared code.
+# (rule 440). Takes most of an hour, so only a change to the move itself runs
+# it (rule 463).
 on:
   pull_request:
-    paths: [release/DRIVE_TOOLKIT, 'src/app/drive_move*', 'src/app/Move-WindowsDrive.ps1', 'src/app/drive_toolkit_windows.go', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
+    paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
 permissions:
   contents: read
 concurrency:

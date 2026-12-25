@@ -67,6 +67,7 @@ type spResult struct {
 
 func (s *mvScreen) showIndex(x *spIndex) {
 	h := &s.space
+	h.rest = nil
 	h.x, h.at, h.sel, h.side, h.res, h.asked, h.past = x, 0, -1, -1, spResult{}, "", -1
 	h.opened, h.lists = map[int32]bool{}, map[int]*ui.List{}
 	if x != nil {
@@ -174,7 +175,7 @@ func (s *mvScreen) enter(id int32) {
 	if !h.x.has(id, spDir) {
 		return
 	}
-	h.at, h.sel, h.side, s.say = id, -1, -1, ""
+	h.rest, h.at, h.sel, h.side, s.say = nil, id, -1, -1, ""
 	for _, l := range h.lists {
 		l.ToStart()
 	}
@@ -182,8 +183,8 @@ func (s *mvScreen) enter(id int32) {
 }
 
 func (s *mvScreen) pick(id int32) {
-	if h := &s.space; h.sel != id {
-		h.sel, s.say = id, ""
+	if h := &s.space; h.sel != id || h.rest != nil {
+		h.rest, h.sel, s.say = nil, id, ""
 		s.render()
 	}
 }
@@ -256,8 +257,12 @@ func (s *mvScreen) viewPage() (page, foot []ui.Widget) {
 		h.bar, h.note = &mvBar{}, mvText("", 12.5, ui.WeightNormal, ui.ToneMuted)
 		s.spaceNumbers()
 		if h.stopped {
-			again := ui.SecondaryButton("Scan again", "refresh", func() { s.pickVolume(h.letter); s.render() })
+			again := ui.SecondaryButton("Scan again", "refresh", s.scanNow)
 			return []ui.Widget{mvCard(mvText("The scan of "+spPlace(h.letter)+" was stopped", 14, ui.WeightBold, ui.ToneText), ui.HBox(0, again, ui.Spacer()))}, nil
+		}
+		if !h.scan.Running {
+			text := "Drive Toolkit reads a drive only when you ask for it. The result stays here until you close the app."
+			return []ui.Widget{s.askFirst("See what uses the space on "+spPlace(h.letter), text, "Scan "+spPlace(h.letter), s.scanNow)}, nil
 		}
 		card := mvCard(mvText("Looking through "+spPlace(h.letter), 14, ui.WeightBold, ui.ToneText))
 		if !spIsFolder(h.letter) { // nobody knows beforehand how much is in a folder
@@ -366,10 +371,27 @@ func (s *mvScreen) details() []ui.Widget {
 	if s.say != "" {
 		return []ui.Widget{ui.HBox(0)}
 	}
+	if r := h.rest; r != nil && (h.view == spViewMap || h.view == spViewFolders) {
+		name := ui.Text(spMapRest+" in "+h.x.path(r.in), 13, ui.WeightSemibold, ui.ToneText)
+		name.Shrink, name.Tooltip = true, name.Text
+		col := ui.VBox(1, name, mvText(spSize(r.bytes)+" in "+spCount(int64(r.n), "item")+", too small to draw at this size. Open the folder to see more of them.", 12.5, ui.WeightNormal, ui.ToneMuted))
+		col.Grow, col.Shrink = 1, true
+		out := []ui.Widget{col}
+		if h.view == spViewMap {
+			if r.in != h.at {
+				out = append(out, ui.SecondaryButton("Open", "folder", func() { s.dive(r.in) }))
+			}
+			out = append(out, ui.SecondaryButton("Show as a list", "", func() { s.listed(r.in) }))
+		}
+		return out
+	}
 	if h.sel < 0 {
 		tip := map[int]string{spViewFiles: "Click a file to see more about it.", spViewTypes: "Double-click a type to see its files.", spViewAge: "Click a bar to see its files."}[h.view]
 		if tip == "" {
 			tip = "Click anything to see what it is. Double-click a folder to open it."
+			if h.view == spViewMap {
+				tip += " The palest blocks are everything too small to draw."
+			}
 		}
 		l := mvText(tip, 12.5, ui.WeightNormal, ui.ToneMuted)
 		facts := ui.HBox(12, s.scanFacts()...)

@@ -41,6 +41,8 @@ func TestMoveWindowWithoutAdministratorRights(t *testing.T) {
 		h.Quit = func() { quit++ }
 	})
 	// Space works without them, and says what it misses.
+	m.until("the drives", func() bool { return m.s.space.letter == "C" })
+	m.press("Scan C:")
 	m.until("the scan", func() bool { return m.s.space.scan.Files > 0 })
 	m.shows("Looking through C:", "Not running as administrator: scans take longer", "[Restart as administrator]")
 	m.shot("0-plain-space")
@@ -106,7 +108,7 @@ func TestMoveWindowWithoutAdministratorRights(t *testing.T) {
 
 	// The new copy opens on the same page and has the rights.
 	m.reopen(func(h *mvShell) { h.Limited, h.First = false, mvTabParts+1 })
-	m.until("the drives", func() bool { return m.s.facts != nil })
+	m.shows("The drives have not been read yet")
 	if m.s.tab != mvTabParts {
 		t.Fatal(m.s.tab)
 	}

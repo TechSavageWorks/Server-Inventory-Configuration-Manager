@@ -59,11 +59,12 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 
 ### Health and space
 
+- **Drives are read only when you press a button.** Opening the app or a page, or picking a drive, reads nothing.
 - **Drive health** is what the drive itself reports. Drives behind common ASMedia, Realtek and JMicron USB adapters are asked through the adapter. Others pass no report on, and then it says so. Not yet tested with a physical USB adapter.
-- **One look, seven views:** a map of the largest folders, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked. A drive is scanned once while the app is open; **Refresh** scans it again. **Scan a folder…** does the same for one folder.
+- **One look, seven views:** a map of the largest folders, rings, a folder tree, the largest files with a search, file types, age, and what grew. They all show the folder you opened and the file you picked. Press **Scan C:** to look through a drive. The result stays while the app is open; **Refresh** scans it again. **Scan a folder…** does the same for one folder.
 - **Fast:** on NTFS drives Drive Toolkit reads the drive's own list of files. Other drives are read folder by folder, which takes longer.
 - **Explained:** click the page file, WinSxS and other large things of Windows to see what they are for and whether they can go.
-- **Your choice of view:** press the button beside **Scan a folder…** for a more detailed map, the free space in it, the map beside or below the folder list, the columns of that list, and the unit of sizes.
+- **Your choice of view:** press the button beside **Scan a folder…** for a more detailed map (**All that fits** draws single files, as many as there is room for; the palest blocks are everything too small to draw), the free space in it, the map beside or below the folder list, the columns of that list, and the unit of sizes.
 - **Counts files once:** Windows gives many of its files several names. Programs that count every name show more than is really in use; click **Other programs may show more** to see how much. A folder that shares files with another one shows both sizes when you click it. **Count a file at each of its names** in the page's options makes all sizes comparable with such a program.
 - **The Space page only looks.** It deletes nothing and does not download files that are kept online.
 - **Clean up** uses Windows' own Disk Cleanup. Nothing is ticked in advance, and each entry says what cannot be undone.
@@ -96,7 +97,7 @@ These are drawn by the app's own window on Windows, with example drives.
 
 <details><summary><b>What uses the space</b></summary><br><img src="images/drive-toolkit/space.png" width="900" alt="A map of the largest folders on C:, each with its name and size"></details>
 
-<details><summary><b>A map with every file</b></summary><br><img src="images/drive-toolkit/space-every-file.png" width="900" alt="The same map with the folders and files inside each main folder, one color for each"></details>
+<details><summary><b>A map with as many files as fit</b></summary><br><img src="images/drive-toolkit/space-every-file.png" width="900" alt="The same map with the folders and files inside each main folder, one color for each"></details>
 
 <details><summary><b>Folders with a map beside them</b></summary><br><img src="images/drive-toolkit/space-folders.png" width="900" alt="The folders of C: with their share and size, and a map of the picked folder beside them"></details>
 

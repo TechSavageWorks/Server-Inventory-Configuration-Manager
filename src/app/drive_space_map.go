@@ -31,6 +31,7 @@ type spBox struct {
 	head  bool    // a block with tiles below its name
 	title string  // of a block, such as "Users › Alex"
 	bytes int64
+	n     int      // how many small things
 	cut   bool     // the name is longer than the block
 	lines []string // the name as it is drawn, none when there is no room
 }
@@ -172,7 +173,7 @@ func (t *spTree) try(c *ui.Ctx, folder int32, kids []int32, all int64, r ui.Rect
 		}
 		boxes = append(boxes, spBox{})
 		copy(boxes[at+1:], boxes[at:])
-		boxes[at] = spBox{id: -1, in: folder, title: spMapRest, bytes: left}
+		boxes[at] = spBox{id: -1, in: folder, title: spMapRest, bytes: left, n: len(t.x.items(folder)) - len(kids)}
 	}
 	sizes := make([]float64, len(boxes))
 	for i, b := range boxes {
@@ -231,7 +232,8 @@ func (t *spTree) at(p ui.Point) int {
 
 func (t *spTree) tip(b *spBox) string {
 	if b.id < 0 {
-		return spMapRest + " in " + t.x.name(b.in) + ": " + spSize(b.bytes) + mvIf(!t.side, ". Click to see it as a list.")
+		r := spRest{b.in, b.bytes, b.n}
+		return r.tip(t.x) + ", too small to draw here" + mvIf(!t.side, ". Click to see it as a list.")
 	}
 	if t.x.has(b.id, spDir) {
 		return spTip(t.x, b.id) + ". Double-click to open."

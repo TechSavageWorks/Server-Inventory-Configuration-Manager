@@ -65,13 +65,14 @@ type spJob struct {
 	cleanStop *atomic.Bool
 }
 
-func (m *mvWindows) Volumes() ([]spVolume, error) {
+func (m *mvWindows) Letters() ([]spVolume, error) { return spVolumes(false, m.volume) }
+func (m *mvWindows) Volumes() ([]spVolume, error) { return spVolumes(true, m.volume) }
+
+func spVolumes(read bool, ask func(string) (spVolume, error)) ([]spVolume, error) {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {
 		return nil, err
 	}
-	// An empty card reader must not make Windows ask for a card.
-	defer windows.SetErrorMode(windows.SetErrorMode(windows.SEM_FAILCRITICALERRORS))
 	var out []spVolume
 	for i := 0; i < 26; i++ {
 		letter := string(rune('A' + i))
@@ -80,28 +81,31 @@ func (m *mvWindows) Volumes() ([]spVolume, error) {
 		if mask&(1<<i) == 0 || kind != windows.DRIVE_FIXED && kind != windows.DRIVE_REMOVABLE {
 			continue
 		}
-		var free, size uint64
-		if windows.GetDiskFreeSpaceEx(root, nil, &size, &free) != nil || size == 0 {
-			continue // locked by BitLocker, or offline
+		v := spVolume{Letter: letter}
+		if read {
+			if v, err = ask(letter); err != nil {
+				continue // locked by BitLocker, offline, or an empty card reader
+			}
 		}
-		var label [windows.MAX_PATH + 1]uint16
-		_ = windows.GetVolumeInformation(root, &label[0], uint32(len(label)), nil, nil, nil, nil, 0)
-		out = append(out, spVolume{Letter: letter, Label: windows.UTF16ToString(label[:]), Bytes: int64(size), Free: int64(free)})
+		out = append(out, v)
 	}
 	return out, nil
 }
 
 func (m *mvWindows) volume(letter string) (spVolume, error) {
-	all, err := m.Volumes()
+	// An empty card reader must not make Windows ask for a card.
+	defer windows.SetErrorMode(windows.SetErrorMode(windows.SEM_FAILCRITICALERRORS))
+	root, err := windows.UTF16PtrFromString(letter + `:\`)
 	if err != nil {
 		return spVolume{}, err
 	}
-	for _, v := range all {
-		if v.Letter == letter {
-			return v, nil
-		}
+	var free, size uint64
+	if windows.GetDiskFreeSpaceEx(root, nil, &size, &free) != nil || size == 0 {
+		return spVolume{}, errors.New("It is empty, locked or no longer connected.")
 	}
-	return spVolume{}, errors.New(letter + ": is no longer connected")
+	var label [windows.MAX_PATH + 1]uint16
+	_ = windows.GetVolumeInformation(root, &label[0], uint32(len(label)), nil, nil, nil, nil, 0)
+	return spVolume{Letter: letter, Label: windows.UTF16ToString(label[:]), Bytes: int64(size), Free: int64(free)}, nil
 }
 
 func (m *mvWindows) StopScan() {
@@ -152,7 +156,7 @@ func (m *mvWindows) Scan(letter string) error {
 		} else if v, err = m.volume(letter); err == nil {
 			j.mu.Lock()
 			if !quit.Load() {
-				j.st.Used = v.used()
+				j.st.Used, j.st.Volume = v.used(), v
 			}
 			j.mu.Unlock()
 			if x, err = spTable(letter, quit, found); err == nil {

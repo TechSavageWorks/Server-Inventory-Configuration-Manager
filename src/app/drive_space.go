@@ -30,6 +30,12 @@ func (v spVolume) title() string {
 	return mvPartTitle(mvPart{Letter: v.Letter, Label: v.Label})
 }
 func (v spVolume) used() int64 { return v.Bytes - v.Free }
+func (v spVolume) room() string {
+	if v.Bytes == 0 {
+		return "Not read yet"
+	}
+	return vmFormatBytes(v.Free) + " free of " + vmFormatBytes(v.Bytes)
+}
 
 // What the Space page looks at is named by a drive's letter, or by a folder's
 // full path (rule 454).
@@ -53,8 +59,9 @@ func spFolderName(path string) string {
 
 type spScan struct {
 	Running bool
-	Letter  string // or a folder's path
-	Bytes   int64  // found so far
+	Letter  string   // or a folder's path
+	Volume  spVolume // the drive, once it was asked
+	Bytes   int64    // found so far
 	Files   int64
 	Used    int64 // what the volume says is used
 	Index   *spIndex
