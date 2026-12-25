@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -288,6 +289,7 @@ func (j *flJob) tripSync(ctx context.Context, t *flTrip, l flLook, have map[stri
 	}
 	count := func(n int64) { j.set(func(st *flStatus) { st.Bytes += n }) }
 	var folders []string
+	var files []flItem
 	for _, i := range l.Items {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -309,7 +311,8 @@ func (j *flJob) tripSync(ctx context.Context, t *flTrip, l flLook, have map[stri
 		case i.Dir:
 			err = d.Mirror(from, to)
 		default:
-			err = d.Carry(ctx, from, to, count)
+			files = append(files, i) // once every folder is there
+			continue
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -318,6 +321,19 @@ func (j *flJob) tripSync(ctx context.Context, t *flTrip, l flLook, have map[stri
 			return fmt.Errorf("%s could not be copied: %s. Nothing was changed", from, flWords(err))
 		}
 		have[i.Path] = i
+	}
+	var mu sync.Mutex // guards have
+	if err := flAtOnce(ctx, d.Lanes(t.from, flParent(t.to)), len(files), func(ctx context.Context, n int) error {
+		from := flJoin(t.from, files[n].Path)
+		if err := d.Carry(ctx, from, flJoin(t.stage(), files[n].Path), count); err != nil {
+			return fmt.Errorf("%s could not be copied: %s. Nothing was changed", from, flWords(err))
+		}
+		mu.Lock()
+		have[files[n].Path] = files[n]
+		mu.Unlock()
+		return nil
+	}); err != nil {
+		return err
 	}
 	flDeepest(folders)
 	for _, path := range append(folders, "") {

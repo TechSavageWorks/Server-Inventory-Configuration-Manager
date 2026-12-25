@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -235,6 +236,7 @@ func (f *flFake) Look(_ context.Context, root string, closed func(string) string
 }
 func (f *flFake) Guard() flGuard             { return flTestGuard() }
 func (f *flFake) Together(a, b string) bool  { return a[0] == b[0] }
+func (f *flFake) Lanes(...string) int        { return 1 }
 func (f *flFake) Free(string) (int64, error) { return f.free, nil }
 func (f *flFake) Exists(p string) bool       { return len(p) <= 3 || f.key(p) != "" }
 func (f *flFake) refuse(p ...string) error {
@@ -928,5 +930,35 @@ func TestMoveFilesSurviveAnEndAnywhere(t *testing.T) {
 			}
 		}
 		t.Logf("%s: ended in %d ways", name, ends)
+	}
+}
+
+func TestMoveAFewAtATime(t *testing.T) {
+	for _, lanes := range []int{1, 5} {
+		var done atomic.Int64
+		if err := flAtOnce(context.Background(), lanes, 100, func(context.Context, int) error { done.Add(1); return nil }); err != nil || done.Load() != 100 {
+			t.Fatal(lanes, done.Load(), err)
+		}
+		// The first that fails ends the rest, and its own words are kept.
+		var busy atomic.Int64
+		err := flAtOnce(context.Background(), lanes, 1000, func(ctx context.Context, i int) error {
+			busy.Add(1)
+			defer busy.Add(-1)
+			if i == 3 {
+				return errors.New("full")
+			}
+			if lanes > 1 && i > 3 {
+				<-ctx.Done()
+			}
+			return ctx.Err()
+		})
+		if err == nil || err.Error() != "full" || busy.Load() != 0 {
+			t.Fatal(lanes, err, busy.Load())
+		}
+		ctx, stop := context.WithCancel(context.Background())
+		stop()
+		if err := flAtOnce(ctx, lanes, 5, func(context.Context, int) error { return nil }); !errors.Is(err, context.Canceled) {
+			t.Fatal(lanes, err)
+		}
 	}
 }

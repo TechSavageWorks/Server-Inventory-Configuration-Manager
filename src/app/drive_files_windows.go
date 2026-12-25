@@ -422,8 +422,13 @@ func (flWindows) Twin(ctx context.Context, a, b string, count func(int64)) (bool
 func flSame(ctx context.Context, x, y windows.Handle, count func(int64)) (bool, error) {
 	p, q := newFlReader(x), newFlReader(y)
 	for ctx.Err() == nil {
-		one, e1 := p.next()
+		// Both drives read at the same time.
+		var one []byte
+		var e1 error
+		read := make(chan bool)
+		go func() { one, e1 = p.next(); close(read) }()
 		two, e2 := q.next()
+		<-read
 		for _, err := range []error{e1, e2} {
 			if err != nil && !errors.Is(err, io.EOF) {
 				return false, err
