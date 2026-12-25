@@ -439,7 +439,7 @@ type mvSnap struct {
 
 func (s *mvSnap) close() {
 	for _, c := range s.copies {
-		c.src.Close()
+		c.close()
 	}
 	s.set.Close()
 }
@@ -571,7 +571,7 @@ func mvPartName(p mvPart) string {
 
 // mvCopy is one volume of the snapshot with the parts of it that hold data.
 type mvCopy struct {
-	src    *os.File
+	src    []*os.File
 	reader io.ReaderAt
 	ranges []vmCopyRange
 	bytes  int64
@@ -603,11 +603,42 @@ func mvOpenCopy(ctx context.Context, device string) (*mvCopy, error) {
 		c.ranges = append(c.ranges, vmCopyRange{Start: r.Start * size, Length: r.Count * size})
 	}
 	c.bytes = replRangeBytes(c.ranges)
-	if c.src, err = vmOpenDevice(device); err != nil {
+	if c.src, err = mvOpenWide(device); err != nil {
 		return nil, err
 	}
-	c.reader = &vmFreeZeroReader{Reader: c.src, Bitmap: replClearRuns(bitmap, clusters, scan.DiffArea), ClusterSize: size, Clusters: clusters}
+	handles := []io.ReaderAt{}
+	for _, f := range c.src {
+		handles = append(handles, f)
+	}
+	c.reader = mvNewWide(handles, &vmFreeZeroReader{Bitmap: replClearRuns(bitmap, clusters, scan.DiffArea), ClusterSize: size, Clusters: clusters})
 	return c, nil
+}
+
+func (c *mvCopy) close() {
+	for _, f := range c.src {
+		f.Close()
+	}
+}
+
+// mvOpenWide opens a snapshot several times, past the file cache: each file
+// answers only one request at a time. All reads use mvBuffer.
+func mvOpenWide(device string) ([]*os.File, error) {
+	name, err := windows.UTF16PtrFromString(device)
+	if err != nil {
+		return nil, err
+	}
+	var out []*os.File
+	for len(out) < mvAhead {
+		h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_NO_BUFFERING, 0)
+		if err != nil {
+			for _, f := range out {
+				f.Close()
+			}
+			return nil, fmt.Errorf("%s: %w", device, err)
+		}
+		out = append(out, os.NewFile(uintptr(h), device))
+	}
+	return out, nil
 }
 
 type mvVolume struct{ *os.File }

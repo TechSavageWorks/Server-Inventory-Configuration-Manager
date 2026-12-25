@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"reflect"
 	"testing"
 	"time"
@@ -86,4 +87,43 @@ func lkTimes(t *testing.T, m *mvWindows) {
 		})
 	}
 	time1("reagentc", func() { _, _ = mvRun(context.Background(), "reagentc.exe", "/info") })
+}
+
+// lkWide times reading a snapshot as before and through several handles.
+func lkWide(t *testing.T, c *mvCopy, device string) {
+	t.Helper()
+	_, rest := mvPieces(c.ranges)
+	whole := []mvPiece{}
+	for _, r := range rest {
+		whole = append(whole, mvPiece{r, []vmCopyRange{r}})
+	}
+	old, err := vmOpenDevice(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	z := *c.reader.(*mvWide).zero
+	z.Reader = old
+	for _, way := range []struct {
+		name   string
+		r      io.ReaderAt
+		pieces []mvPiece
+	}{{"one at a time", &z, whole}, {"wide", c.reader, mvJoin(rest)}, {"wide again", c.reader, mvJoin(rest)}, {"one at a time again", &z, whole}} {
+		start, ctx := time.Now(), context.Background()
+		q := mvReadAhead(ctx, way.r, way.pieces, "reading", nil)
+		n := int64(0)
+		for {
+			b, ok := q.next(ctx)
+			if !ok {
+				break
+			}
+			if b.err != nil {
+				t.Fatal(b.err)
+			}
+			n += b.data()
+			q.free <- b.buf
+		}
+		q.done.Wait()
+		t.Logf("TIME snapshot %-20s %5d MB in %5d pieces, %5d ms", way.name, n>>20, len(way.pieces), time.Since(start).Milliseconds())
+	}
 }
