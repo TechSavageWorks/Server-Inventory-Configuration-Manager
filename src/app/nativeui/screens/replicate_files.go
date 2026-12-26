@@ -642,6 +642,10 @@ func (f *rpFiles) show() {
 		}
 		f.load(tid, false)
 	}
+	if !on && e.job != nil && !e.touched && e.supportsFiles() && f.state() == nil {
+		// The drive plan says which drives a saved job copies as files.
+		f.load(tid, true)
+	}
 	f.box.Hidden = !on
 	files, blocks := false, false
 	for _, d := range e.disks {

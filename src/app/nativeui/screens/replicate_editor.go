@@ -905,6 +905,12 @@ func (e *rpEditor) renderDisks() {
 		}
 	}
 	listed := map[string]bool{}
+	// Until the person changes a row, each showing starts from the saved job
+	// and the drive plan as they are now: the plan often arrives after the
+	// disk list, and decides which drives the job copies as files.
+	if !e.touched {
+		e.picks = map[string]*rpDiskPick{}
+	}
 	switch {
 	case e.disks == nil && !e.readFailed:
 		kids = append(kids, note("Asking the server for its disks.", ui.ToneMuted))
@@ -932,7 +938,7 @@ func (e *rpEditor) renderDisks() {
 		if pk == nil {
 			on := !d.Removable
 			if e.job != nil {
-				on = sv != nil
+				on = sv != nil || e.filesDefault(d, false)
 			}
 			if isNew || changed != "" {
 				on = false

@@ -144,6 +144,7 @@ type Jobs struct {
 	// plansMore and after are the plans (/api/plans) and the fix-ups and
 	// role checks behind plan VM rows (asMpVm, rowWork, mpRowHint).
 	plansMore *PlansMore
+	planBtn   *ui.Button
 	after     *AfterCutover
 	// acBusy holds the after-cutover buttons whose request is out.
 	acBusy map[string]bool
@@ -189,8 +190,10 @@ func NewJobs(api API) *Jobs {
 	j.stateSel.PageLook, j.stateSel.FixedW = true, 64
 	j.movedSel = ui.NewSelect(movedOptions, "", func(v string) { j.method = v; j.refresh() })
 	j.movedSel.PageLook, j.movedSel.FixedW = true, 90
+	// Plan settings has nothing to show without a plan.
+	j.planBtn = ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() })
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
-		ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() }), ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
+		j.planBtn, ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
 		ui.Spacer(), ui.SecondaryButton("Columns…", "columns", func() { j.openColumns() }), reportsBtn(func() { j.openReports() }))
 	bar.Align = ui.AlignCenter
 	// Wrap is only for a window narrower than the page's own toolbar needs.
@@ -485,6 +488,7 @@ func (j *Jobs) load() {
 		}
 		if pmErr == nil {
 			j.plansMore = pm
+			j.planBtn.Hidden = pm != nil && len(pm.Plans) == 0
 		}
 		if err != nil {
 			j.loadErr = err.Error()

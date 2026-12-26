@@ -541,25 +541,59 @@ var (
 	readWarn = ui.Hex("#b26b00")
 )
 
+// lastHint is the Last copy cell's second line: how far a recovery point
+// was verified, or why its age can't be trusted.
+func lastHint(r JobRow) (text string, warn bool) {
+	rc := r.Recovery
+	switch {
+	case rc == nil || r.State == "cutover":
+		return "", false
+	case rc.ClockError:
+		return "Check clocks", true
+	case rc.Stale:
+		return "Last known", true
+	case rc.VerifiedAgeSeconds < 0:
+		return "Verification unknown", false
+	case rc.VerifiedCurrent:
+		return "Verified " + rpAge(float64(rc.VerifiedAgeSeconds)) + " ago", false
+	}
+	return "Last verified " + rpAge(float64(rc.VerifiedAgeSeconds)) + " ago", false
+}
+
 // paintLast draws the Last copy cell: the time, then a check (changed
-// blocks) or "!" (a full or slow read) as the page's .dp-read.
+// blocks) or "!" (a full or slow read) as the page's .dp-read, the age of a
+// copy past its limit, and lastHint under them.
 func paintLast(x *ui.Ctx, c ui.Canvas, r JobRow, text string, cell ui.Rect) {
 	t := x.Theme
 	f := t.MonoFont(12.5, ui.WeightNormal)
+	hf := t.SansFont(10.5, ui.WeightNormal)
+	if hint, warn := lastHint(r); hint != "" {
+		h1, h2 := c.MeasureText(f, "Ag").H-2, c.MeasureText(hf, hint).H
+		top, ink := cell.Y+(cell.H-h1-h2)/2, hintInk
+		if warn {
+			ink = hintWarn
+		}
+		c.Text(hf, t.Themed(ink, ui.TwinText), cell.X, top+h1, ui.TextFits(c, hf, hint, cell.W))
+		cell.Y, cell.H = top, h1
+	}
 	ui.TextCentered(c, f, t.Ink, cell.X, cell, ui.TextFits(c, f, text, cell.W))
-	if r.LastRound == nil {
-		return
+	at := cell.X + c.MeasureText(f, text).W + 4
+	if r.LastRound != nil {
+		mark, col := "", readGood
+		switch _, kind := ViaText(r.LastRound.Via, r.LastRound.Mode); kind {
+		case "":
+		case "good":
+			mark = "✓"
+		default:
+			mark, col = "!", readWarn
+		}
+		if mark != "" && at < cell.Right() {
+			bf := t.MonoFont(12.5, ui.WeightBold)
+			ui.TextCentered(c, bf, t.Themed(col, ui.TwinText), at, cell, mark)
+			at += c.MeasureText(bf, mark).W + 4
+		}
 	}
-	_, kind := ViaText(r.LastRound.Via, r.LastRound.Mode)
-	if kind == "" {
-		return
-	}
-	mark, col := "✓", readGood
-	if kind != "good" {
-		mark, col = "!", readWarn
-	}
-	xx := cell.X + c.MeasureText(f, text).W + 4
-	if xx < cell.Right() {
-		ui.TextCentered(c, t.MonoFont(12.5, ui.WeightBold), t.Themed(col, ui.TwinText), xx, cell, mark)
+	if r.State != "cutover" && r.LimitMinutes > 0 && r.LagSeconds > int64(r.LimitMinutes)*60 && at < cell.Right() {
+		ui.TextCentered(c, hf, t.Themed(hintWarn, ui.TwinText), at, cell, ui.TextFits(c, hf, asAge(float64(r.LagSeconds))+" old", cell.Right()-at))
 	}
 }

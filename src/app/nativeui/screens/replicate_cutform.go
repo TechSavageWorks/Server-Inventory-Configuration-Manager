@@ -78,6 +78,7 @@ type cutWin struct {
 	tick        *ui.ConfirmTick
 	rdy         *ui.Box
 	why         *ui.Label
+	steps       *ui.Box
 	iso         *ui.Label
 	status      *ui.Label
 	more        *failDetails
@@ -301,6 +302,7 @@ func (w *cutWin) build(j RpJob) {
 		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.Line, BorderW: 1, Radius: 8, Padding: ui.Uniform(12)}
 	}
 
+	w.steps = ui.VBox(0)
 	w.liveText = formHelp("")
 	w.shutdown = ui.NewCheckbox("Shut down the source server after the final copy succeeds", true, func(bool) { w.sync(); w.loadEstimate() })
 	w.self = ui.NewCheckbox("I will shut down the source server before the target takes over", false, func(bool) { w.sync() })
@@ -339,7 +341,7 @@ func (w *cutWin) build(j RpJob) {
 	w.buildPass()
 	w.carryText = formHelp("")
 	w.first = []ui.Widget{banner, help, reviewCard, w.est, atF, w.rdy}
-	body := ui.VBox(14, banner, w.carryText, help, reviewCard, w.live, w.est, atF, w.tick, w.rdy, w.why, w.iso, w.status, w.more.w, w.offRow, w.pass.box)
+	body := ui.VBox(14, banner, w.carryText, help, reviewCard, w.steps, w.live, w.est, atF, w.tick, w.rdy, w.why, w.iso, w.status, w.more.w, w.offRow, w.pass.box)
 
 	w.cut = ui.PrimaryButton("Cut over now", w.doCut)
 	w.sched = ui.SecondaryButton("Schedule cutover", "", w.doSchedule)
@@ -426,6 +428,12 @@ func (w *cutWin) sync() {
 		w.d.SetTitle("Continue the cutover of " + spec.Name)
 	} else {
 		w.d.SetTitle("Cut over " + spec.Name)
+	}
+
+	// A cutover that stopped shows its steps here too (#rpCutSteps).
+	w.steps.Children, w.steps.Hidden = nil, true
+	if mine && cv.Error != "" && !cv.Running && !cv.Done {
+		w.steps.Children, w.steps.Hidden = []ui.Widget{r.lcTimeline(cv, lcOpts{Compact: true, NoFix: true})}, false
 	}
 
 	w.live.Hidden = pl == nil || w.carries

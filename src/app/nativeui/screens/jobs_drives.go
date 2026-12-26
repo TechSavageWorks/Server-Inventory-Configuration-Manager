@@ -153,31 +153,43 @@ func (m *MetaStrip) fonts(x *ui.Ctx) (ui.Font, ui.Font) {
 	return x.Theme.SansFont(11, ui.WeightNormal), x.Theme.SansFont(11, ui.WeightSemibold)
 }
 
+// lines splits the pairs over as many lines as w needs, as the page's
+// wrapping row does, and gives each line's width.
+func (m *MetaStrip) lines(measure func(ui.Font, string) float64, x *ui.Ctx, w float64) (rows [][][2]string, widths []float64) {
+	lf, vf := m.fonts(x)
+	for _, p := range m.Pairs {
+		pw := measure(lf, p[0]+" ") + measure(vf, p[1])
+		if n := len(rows) - 1; n >= 0 && widths[n]+10+pw <= w {
+			rows[n], widths[n] = append(rows[n], p), widths[n]+10+pw
+			continue
+		}
+		rows, widths = append(rows, [][2]string{p}), append(widths, pw)
+	}
+	return rows, widths
+}
+
 func (m *MetaStrip) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
-	return ui.Size{W: avail.W, H: 19.9}
+	rows, _ := m.lines(func(f ui.Font, s string) float64 { return x.Measure(f, s).W }, x, avail.W)
+	return ui.Size{W: avail.W, H: 4 + 15.9*math.Max(1, float64(len(rows)))}
 }
 
 func (m *MetaStrip) Layout(_ *ui.Ctx, r ui.Rect) { m.Bounds = r }
 
 func (m *MetaStrip) Paint(x *ui.Ctx, c ui.Canvas) {
 	lf, vf := m.fonts(x)
-	w := 0.0
-	for i, p := range m.Pairs {
-		if i > 0 {
-			w += 10
+	rows, widths := m.lines(func(f ui.Font, s string) float64 { return c.MeasureText(f, s).W }, x, m.Bounds.W)
+	for n, pairs := range rows {
+		xx := math.Max(m.Bounds.X, m.Bounds.Right()-widths[n])
+		row := ui.Rect{X: m.Bounds.X, Y: m.Bounds.Y + 15.9*float64(n), W: m.Bounds.W, H: 15.9}
+		for i, p := range pairs {
+			if i > 0 {
+				xx += 10
+			}
+			ui.TextCentered(c, lf, x.Theme.Themed(metaLabel, ui.TwinText), xx, row, p[0]+" ")
+			xx += c.MeasureText(lf, p[0]+" ").W
+			ui.TextCentered(c, vf, x.Theme.Themed(metaValue, ui.TwinText), xx, row, p[1])
+			xx += c.MeasureText(vf, p[1]).W
 		}
-		w += c.MeasureText(lf, p[0]+" ").W + c.MeasureText(vf, p[1]).W
-	}
-	xx := m.Bounds.Right() - w
-	row := ui.Rect{X: m.Bounds.X, Y: m.Bounds.Y, W: m.Bounds.W, H: 15.9}
-	for i, p := range m.Pairs {
-		if i > 0 {
-			xx += 10
-		}
-		ui.TextCentered(c, lf, x.Theme.Themed(metaLabel, ui.TwinText), xx, row, p[0]+" ")
-		xx += c.MeasureText(lf, p[0]+" ").W
-		ui.TextCentered(c, vf, x.Theme.Themed(metaValue, ui.TwinText), xx, row, p[1])
-		xx += c.MeasureText(vf, p[1]).W
 	}
 }
 
