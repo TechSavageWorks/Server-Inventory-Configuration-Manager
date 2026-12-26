@@ -9006,7 +9006,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  // James 2026-12-17: "I don't really think there is a purpose for the customer features": each run serves one customer's own infrastructure.
  await check('No customer features: no customer filter, cards, label button, column or report choice',async()=>{const f=await fixture(browser);try{
   await goTool(f,'servers');
-  for(const sel of ['#asCustomers','#asCustomer','#asLabel','#mpCustomer','#vmCustomerButton']){assert(!await f.page.locator(sel).isVisible(),sel+' is not shown');}
+  for(const sel of ['#asCustomers','#asCustomer','#mpCustomer','#vmCustomerButton']){assert(!await f.page.locator(sel).isVisible(),sel+' is not shown');}
+  assert.equal(await f.page.locator('#asLabel').count(),0,'Tasks has no Set customer');
   assert(!(await f.page.content()).split('\n').some(l=>/#asCustomers.*display: none/.test(l)&&/:has/.test(l)),'an older Edge drops the whole rule when it has :has');
   assert.equal(await f.page.locator('#asTable [data-col="customer"]').count(),0,'no Customer column');
   await f.page.locator('#asColumns').click();assert(!/Customer/.test(await f.page.locator('dialog[open]').last().textContent()),'Columns… offers no customer');await f.page.keyboard.press('Escape');

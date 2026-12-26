@@ -7881,7 +7881,7 @@ html body details.sd-fold-drawer[open] > summary::after {
   font: 500 12px/22px var(--sd-ui, inherit); color: var(--ink, #1b2430); background: var(--surface, #fff); }
 
 /* No customer features (James 2026-12-17): every run serves one customer's own infrastructure. Saved labels still load. */
-html body #asCustomers, html body label.as-cust-filter, html body #asLabel, html body #mpCustomer, html body #vmCustomerButton, html body .as-cust-tag, html body .vm-conn-cust { display: none !important; }
+html body #asCustomers, html body label.as-cust-filter, html body #mpCustomer, html body #vmCustomerButton, html body .as-cust-tag, html body .vm-conn-cust { display: none !important; }
 /* Plan settings and History: one home, a drawer over the Jobs list (James 2026-12-17). */
 html body .sd-pd-head { display: none; }
 html body .tool-pane.sd-under { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
@@ -9934,7 +9934,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <pre class="as-log hidden" id="asPushLog"></pre>
           </div></dialog>
           <div class="dock-bar" id="asBar" aria-label="Actions on the selected servers">
-            <div class="hidden" id="asBulkHome"><div class="dp-actions as-bulk-acts" id="asBulkActs"><button class="secondary-button" id="asLabel" type="button" disabled title="Label the selected servers with the customer or site they belong to, to group and filter them">Set customer…</button><button class="secondary-button" id="asPlanButton" type="button" disabled aria-haspopup="dialog" title="Put the selected servers, jobs or tasks in a plan, so they are listed, waved and cut over together">Add to plan…</button></div></div>
+            <div class="hidden" id="asBulkHome"><div class="dp-actions as-bulk-acts" id="asBulkActs"><button class="secondary-button" id="asPlanButton" type="button" disabled aria-haspopup="dialog" title="Put the selected servers, jobs or tasks in a plan, so they are listed, waved and cut over together">Add to plan…</button></div></div>
             <div class="dock-row"><span class="dock-count" id="asSelCount">No servers selected.</span><div class="as-actions dock-actions" id="asActions" aria-label="Actions on the selected servers"><div class="dock-note as-why" id="asWhy"></div><div class="dock-note dock-status"><span class="act-line hidden" id="asBulkLine"><span class="as-bar active" id="asBulkMini" aria-hidden="true"><span class="as-bar-fill"></span></span><span class="act-line-text" id="asBulkText" role="status" aria-live="polite"></span><button class="secondary-button act-line-button" id="asBulkDetails" type="button" aria-haspopup="dialog">Details…</button><button class="secondary-button act-line-button hidden" id="asBulkStop" type="button">Stop after this server</button></span><div class="migrate-inline-status" id="asStatus" role="status" aria-live="polite"></div></div></div></div>
           </div>
         </div>
@@ -36132,7 +36132,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function asShown(){return asRows().filter(asMatches);}
   function asSelected(){return asRows().filter(function(r){return asChosen[r.key];});}
-  function asApplies(action,list){if(action==='customer'){return (list||asSelected()).filter(function(r){return !!r.customerTag;});}return (list||asSelected()).filter(function(r){return vmArr(r.actions).indexOf(action)>=0;});}
+  function asApplies(action,list){return (list||asSelected()).filter(function(r){return vmArr(r.actions).indexOf(action)>=0;});}
   function asBulkRunning(){return !!(asState&&asState.bulk&&asState.bulk.running);}
   function asLoad(){asLastPoll=Date.now();request('GET','/api/servers',null,function(err,data){if(err){return;}asState=data||{};renderAs();renderActivity();asTellRefused();});if(asPushWatch){rpRefresh();}}
   function asOpen(){asLoad();custLoad();if(!rpState){rpRefresh();}if(!mpState){mpLoad();}}
@@ -36630,9 +36630,6 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     Array.prototype.forEach.call(box.querySelectorAll('[data-mp-delnew]'),function(b){b.removeAttribute('data-mp-delnew');b.setAttribute('data-as-delnew',r.key);b.addEventListener('click',function(){ask(false);});});
     return box;
   }
-  // asCustomerAsk labels the selected rows' owners: plans, agents and
-  // Discovery servers (a row's label belongs to one of those).
-  byId('asLabel').addEventListener('click',function(){asCustomerAsk();});
   byId('asPlanButton').addEventListener('click',asPlanOpen);byId('asPlanPick').addEventListener('change',asPlanSync);byId('asPlanName').addEventListener('input',asPlanSync);byId('asPlanName').addEventListener('keydown',function(e){if(e.key==='Enter'&&!byId('asPlanRun').disabled){asPlanRun();}});byId('asPlanRun').addEventListener('click',asPlanRun);
   Array.prototype.forEach.call(document.querySelectorAll('[data-asp-cancel]'),function(b){b.addEventListener('click',function(){actShow(byId('asFormPlan'),false);});});
   // Column choice (comparison report UX idea 3): a list chooses the columns
@@ -36657,12 +36654,6 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('colsReset').addEventListener('click',function(){if(place.cols){delete place.cols[colsOpenKey];}colsApply(colsOpenKey);placeSave();colsDraw();});
   byId('asColumns').addEventListener('click',function(){colsOpen('as');});
   colsApplyAll();
-  function asCustomerAsk(){
-    var list=asApplies('customer'),tags=[],names={};
-    list.forEach(function(r){if(tags.indexOf(r.customerTag)<0){tags.push(r.customerTag);}if(r.customer){names[r.customer]=true;}});
-    if(!tags.length){return;}var current=Object.keys(names);
-    custOpen({title:'Customer or site of '+vmPlural(list.length,'server'),tags:tags,current:current.length===1?current[0]:'',text:[custDescribe(tags),current.length>1?'They now belong to '+current.join(', ')+'.':'']});
-  }
   // Retry one failed plan row: its plan's own Sync now.
   function asRetryRow(r){asPost({action:'sync',keys:[r.key]});}
   // Hyper-V hosts that migration plans run against wait for their
@@ -37054,7 +37045,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // Actions on the ticked rows live in the details pane's Tasks (rule 207:
     // the top bar makes and finds, Tasks acts on the selection), so the
     // bottom bar keeps only the count, the reason and the status line.
-    var acts=byId('asBulkActs'),keep=[byId('asLabel'),byId('asPlanButton')];acts.textContent='';var why=[];
+    var acts=byId('asBulkActs'),keep=[byId('asPlanButton')];acts.textContent='';var why=[];
     asActs.forEach(function(a){
       var n=asApplies(a[0],sel).length,b=el('button',a[0]==='cutover'&&n?'primary-button':'secondary-button',a[1]+(asForms[a[0]]?'\u2026':'')+' ('+n+')');b.type='button';b.setAttribute('data-as-act',a[0]);b.title=a[2];if(asForms[a[0]]){b.setAttribute('aria-haspopup','dialog');}
       b.disabled=!n||asBusy||running;if(!n){b.setAttribute('data-dp-skip','1');}b.setAttribute('aria-pressed',asForm===a[0]?'true':'false');acts.appendChild(b);
@@ -37067,7 +37058,6 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(sel.some(function(r){return r.state==='seeding';})){why.push('Servers still on their initial copy cannot be tested or cut over yet.');}
     }
     byId('asWhy').textContent=why.join(' ');byId('asWhy').title=why.join(' ');
-    var hasCust=!!asApplies('customer',sel).length;byId('asLabel').disabled=!hasCust||running;if(hasCust){byId('asLabel').removeAttribute('data-dp-skip');}else{byId('asLabel').setAttribute('data-dp-skip','1');}
     byId('asPlanButton').disabled=!asPlanJobs().length||running;offWhy(byId('asPlanButton'),byId('asPlanButton').disabled?(running?'A bulk action is running.':'Select one or more servers, jobs or tasks. VMs of a migration plan stay in their own plan.'):'');
     if(asForm&&!asApplies(asForm,sel).length&&!running){asShowForm('');}
     asFormSync();
@@ -45095,7 +45085,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   (function navIcons(){Array.prototype.forEach.call(document.querySelectorAll('.tool-nav .tool-item[data-tool]'),function(it){if(it.querySelector('.tool-ico')){return;}var id=it.getAttribute('data-tool'),ic=uiIcon(tbIcons[id]||'go');ic.classList.add('tool-ico');ic.setAttribute('aria-hidden','true');it.insertBefore(ic,it.firstChild);var d=it.querySelector('.tool-desc');if(d&&!it.title){it.title=d.textContent.replace(/\s+/g,' ').trim();}});})();
   var tbDefault=['servers','wizard','replicate','environment','rollback'];
   var tbContextFor={plans:[['mpNewButton','new'],['mpSyncAll','sync'],['mpPause','pause'],['mpCutoverButton','actions'],['mpRckButton','replicacheck'],['mpEdit','edit']],
-    servers:[['asReport','report'],['asColumns','columns'],['asLabel','tag']],replicate:[['rpAdd','new']],hosts:[['haScan','scan']],others:[['rdPickButton','new']],environment:[['vmNewConsoleButton','newconsole',1],['vmPlanRowButton','locate',1]],
+    servers:[['asReport','report'],['asColumns','columns']],replicate:[['rpAdd','new']],hosts:[['haScan','scan']],others:[['rdPickButton','new']],environment:[['vmNewConsoleButton','newconsole',1],['vmPlanRowButton','locate',1]],
     alerts:[['alAddRule','new'],['alSave','save']],sqlmove:[['sqCheck','recheck']],hvbuild:[['hbSave','save'],['hbCheckAll','recheck'],['hbVerifyAll','verify']],convert:[['cvInspect','inspect']]};
   function tbCatalog(){var out=[];['discovery','migration'].forEach(function(tab){var nav=byId(tab+'Nav');if(!nav){return;}
     Array.prototype.forEach.call(nav.querySelectorAll('.tool-item[data-tool]'),function(it){var id=it.getAttribute('data-tool'),nm=it.querySelector('.tool-name');if(!tools[id]||out.some(function(x){return x.id===id;})){return;}
