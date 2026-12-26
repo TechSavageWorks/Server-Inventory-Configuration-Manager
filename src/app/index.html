@@ -33572,7 +33572,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('vsWhy').textContent=why;
     rpRenderChecks();
   }
-  byId('vsRead').addEventListener('click',function(){var a=vsAccount(),src=trimText(byId('vsSource').value);if(!src){vmSetStatus(vsStatusId(),'Type the old server\'s name.',true);return;}vmSetStatus(vsStatusId(),'Reading '+src+'…',false);byId('vsRead').disabled=true;vsPost({action:'read',source:src,agent:rpEditing?rpEditing.agent:'',user:a.user,password:a.password});});
+  byId('vsRead').addEventListener('click',function(){var a=vsAccount(),src=trimText(byId('vsSource').value);if(!src){vmSetStatus(vsStatusId(),'Type the old server\'s name.',true);return;}vmSetStatus(vsStatusId(),'Reading '+src+'…',false);byId('vsRead').disabled=true;var tid=vsCurrentTargetId(),body={action:'read',source:src,agent:rpEditing?rpEditing.agent:'',user:a.user,password:a.password};
+    vsPost(body,function(err){
+      // Another server's drives are set up on this target (rule 486).
+      if(!err||String(err).indexOf('are set up on this target')<0){return;}
+      cfmAsk({title:'Replace the drives on this target?',text:[String(err),'Files that were already copied stay where they are.'],button:'Replace them',force:true},function(){body.replace=true;vmSetStatus(vsStatusId(),'Reading '+src+'…',false);vsPost(body,null,tid);});
+    },tid);});
   byId('vsBody').addEventListener('change',function(e){var sel=e.target.closest('[data-vs-dest]');if(!sel){return;}var letter=sel.getAttribute('data-vs-dest'),v=sel.value,tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer';
     if(v.indexOf('disk:')===0){var n=Number(v.slice(5)),p=vmArr(vs.state.plan.pairs).filter(function(x){return x.letter===letter;})[0]||{};sel.value=p.dest||'';
       openMigrateDialog({title:'Format disk '+n+' for '+letter+':',paragraphs:['Disk '+n+' of '+tName+' is empty. It is set up as one NTFS volume with the label '+(p.label||'(none)')+' and the same cluster size as '+letter+': on the old server, then the old drive\'s files are copied onto it. Nothing else on '+tName+' changes.'],understand:'I understand disk '+n+' is formatted',path:vsUrl(tid,''),field:'confirm',body:{action:'create',letter:letter,disk:n},expected:'Disk '+n,label:'Type Disk '+n,button:'Format',after:function(){vsLoad(tid);}});return;}

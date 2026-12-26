@@ -565,6 +565,7 @@ async function fixture(browser,old=false){
       V.review={ID:'fixture',Agent:data.agent,Job:data.job,Source:'LAB',Running:run,Mode:run?'Full':repair?'Repair':'Quick',Status:data.action==='reviewCancel'?'Cancelled':'Observation',Checked:3,Pending:1,Unreadable:0,Differences:1,Eligible:repair?0:1,Repaired:repair?1:0,Drives:{C:1,D:1,Shares:1},Rows:[{Drive:'C',Path:'Apps',State:'Different',Detail:'owner'},{Drive:'D',Path:'Folder',State:'Pending',Detail:'Missing'}]};
       send(200,{ok:true,review:V.review});return;
     }
+    if(data.action==='read'&&V.refuseRead&&!data.replace){send(409,{error:V.refuseRead});return;}
     if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,systemMethod:V.sysAuto||'vhdx',systemWhy:V.sysAuto==='files'?'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.':'This computer has no Windows Recovery image to start for the swap.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85899345920,totalBytes:2199023255552,dest:V.sysAuto==='files'?'C:\\Moved server\\C\\':'',state:''},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='reconnect-system'){
       if(V.reconnectError){send(409,{error:V.reconnectError});return;}
@@ -11108,7 +11109,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(await f.page.locator('#rpLocalFolder').isHidden(),'a computer that is not a Hyper-V host picks its own receive folder');assert((await f.page.locator('#rpLocalNote').textContent()).startsWith('The copies are kept in D:\\Received'));
   assert(await f.page.locator('#vsBlock').isVisible());assert.equal(await f.page.locator('#vsSource').inputValue(),'OLDSRV');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpJobStatus').textContent.includes('Read the old server'));
-  await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
+  // Rule 486: another server's drives are replaced only after a question.
+  f.volsync.refuseRead='The drives of OLD1 are set up on this target (D:). A target copies the drives of one server at a time.';
+  await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>/OLD1 are set up/.test(document.querySelector('#cfmDialogText').textContent)&&document.querySelector('#cfmDialog').open);
+  assert(!f.replCalls.some(c=>c.action==='volsync'&&c.body.replace),'nothing is replaced before the answer');
+  await f.page.locator('#cfmDialog button:has-text("Replace them")').click();await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop().body.agent,'ag1');
   assert(await f.page.locator('[data-vs-dest="D"] option[value="C:\\\\"]').isDisabled(),'the volume holding Windows is never offered');
   await f.page.waitForFunction(()=>/Choose for me: a copy of the disk/.test(document.querySelector('[data-rp-how="0"] option[value="auto"]').textContent)&&/no Windows Recovery image/.test(document.querySelector('[data-rp-sys-why]').textContent),null,{timeout:10000});

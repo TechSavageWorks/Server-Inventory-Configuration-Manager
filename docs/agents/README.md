@@ -665,3 +665,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [483](rules/481-490.md#rule-483) | The last shadow copy has the last settings of Windows |
 | [484](rules/481-490.md#rule-484) | A share keeps its comment when its permissions change |
 | [485](rules/481-490.md#rule-485) | A cutover waits for a running copy, and a stopped one says that the old server is still down |
+| [486](rules/481-490.md#rule-486) | Another server's drives on a target are replaced only after a question |
