@@ -313,6 +313,33 @@ On a disposable Windows build, run `go test ./src/app -run "^TestP7(Diagnostic|R
 
 Check that failed monitoring, a damaged backup, lost locks, changed approvals, stale results and cancellation all prevent further action. In the isolated lab, use a fresh review and the standard executable. Keep the request rate and data sizes fixed. Compare the first copy, final sync, gap between completed file and SQL pairs, reconnect time and standby read-back with the [December 25 baseline](#december-25-standard-windows-round-trip).
 
+#### December 26 Windows System Writer callback
+
+[The two isolated moves](#december-26-windows-3663-round-trip) each logged eight Windows VSS event 8194 errors for the System Writer. A later count of stable writers did not establish whether the System Writer answered each earlier request.
+
+The [diagnostic](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3015faed04535cac4e4c05205461211033fb231b) ran the same SIMM writer inventory twice in separate processes on one disposable GitHub-hosted Windows machine. Both queries read metadata and status only. The trial made no snapshots or registry changes. The [Windows test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595797/job/160521682306) passed in 10.28 seconds. [All 25 source checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595797) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595784) passed.
+
+| Callback permissions in the process | Writers returned | Stable System Writer | New System Writer access error |
+| --- | ---: | --- | --- |
+| Windows defaults | 12 | No response | Yes |
+| Local calls from standard Windows backup identities | 14 | One response | No |
+
+The default query returned successfully even though it missed the System Writer. The scoped query returned one stable System Writer without a new access denial. This test does not identify the second additional writer or establish that a complete Windows system-state backup can be restored.
+
+[Microsoft documents the identities used for VSS callbacks](https://learn.microsoft.com/en-us/windows/win32/vss/security-considerations-for-requestors) and [the role of the System Writer](https://learn.microsoft.com/en-us/windows/win32/vss/in-box-vss-writers). The Windows replication agent in the 3.6.64 candidate allows local callbacks inside its own process and reads the existing Windows VSS access list. It makes no machine-wide permission changes.
+
+##### Installed Windows agent on a disposable disk
+
+All [25 source checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991) passed for [69a3692c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/69a3692c24efdf601ebff8a0a37fabb9c0252e7f). In the [two-process comparison](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991/job/160542442366), Windows returned 12 writers with the defaults and missed the System Writer. Windows logged a new event 8194. Unlike the earlier diagnostic, the last event in this check did not confirm a System Writer access denial. The production callback settings returned 14, including one stable System Writer. There was no new event 8194.
+
+The [installed agent](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991/job/160542442339) reported 13 writers, including one stable System Writer, over its paired connection. It took a snapshot of a disposable NTFS volume and returned the original file after its contents changed on the live volume. The service test found no new event 8194. The separate failure checks held the snapshot and declined a live read when callback permissions could not be set up.
+
+The service test used a 4 GiB NTFS virtual disk and a synthetic file. It checked the paired certificate and key, read the live file after changing it, streamed the original bytes through the snapshot and confirmed release of the snapshot. The service and two-process tests ran on different machines. Compare the System Writer response and the change in the event log for each test. Total writer counts can vary by machine.
+
+The permission checks cover standard Windows identities, named accounts and services, explicit denial and refusal of broad grants. A simulated setup error blocked inventory and snapshot creation. A separate [disk test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991/job/160542442376) copied and cut over a disposable volume through a receiver on the same Windows runner.
+
+This checks a real Windows agent and a synthetic disk. It does not verify a full Windows system-state restore. The [two-server round trip](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/71b897df21787308a9f8db6a473af4b0c02816eb/docs/VALIDATION.md#december-26-windows-3663-round-trip) used the earlier development build. Keep those timings and warnings with that build.
+
 #### December 26 Windows 3.6.63 round trip
 
 **File and SQL checks passed on one isolated pair.** The unsigned Windows x64 development build of SIMM 3.6.63 moved the server to the replacement, returned it to the original and renewed standby protection in one unattended run. The controller took 1 h 54 min 0.178 s. All 1,274 new file and SQL pairs matched. The first online copies took 18 min 4.293 s and 14 min 27.012 s. The client went 25 min 31.409 s between confirmed writes on the move and 18 min 58.228 s on return.
@@ -380,6 +407,20 @@ Each pass examined 20,480 blocks on the 80 GiB disk. Transfer rates use the byte
 **Final state.** The original was the sole writer at closeout. The replacement and observer were off. All 63 jobs were paused. The 60 retained definitions, including manual plans, matched. Three retired lab jobs joined 39 archived earlier. The temporary network rule was removed and 201 other rules matched. All 189 previous alerts matched. The three new entries recorded successful copies. Hyper-V logged two switch warnings during removal of old rules. The saved result and both adapters confirmed removal. No change was retried. Windows logged 4 shutdown notices on the copied images. The guest startup records and 13 VM lifecycle events accounted for them. No forced shutdown occurred.
 
 **Next measurement.** Check the System Writer callback independently in an isolated Windows process. Before any new timing run, verify adequate free storage and memory and keep scheduled disk optimization outside the measurement window. Record the amount of changed data, time to start Windows and SQL, time to open ordinary access and time to confirm a client write separately. Keep the full disk comparison and recovery checks.
+
+##### Signed Windows update for 3.6.63
+
+[SIMM 3.6.63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.63) went live at 09:02:10 UTC on 2026-12-26. The [publication change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1395) at [73832f87](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/73832f879f92405ccaefa34abea0362466886152) advanced `release/VERSION` while preserving the previously merged application code and tests. The [checks on the publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51923579671) matched the Windows and Linux results from the [source tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51910740514). The [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51923579381) signed the embedded scripts and Windows executable. It verified the visible Windows launch, install, rejection of a modified update, previews and public downloads.
+
+The [release batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1387) brought in [prechecks for the isolated round trip](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1380), [grouped disk records and earlier recovery verification](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1384) and [the incomplete-read safeguard](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1388). [Source checks on main](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51919041277) passed before publication. The [comparison with 3.6.62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/compare/v3.6.62...v3.6.63) includes the fixes and their tests.
+
+The release and latest update feeds matched the Git tag. GitHub listed all 18 expected files and the executable matched its published checksum. Windows x64 SHA-256 `e74160eca130919a0fe4d4c3832fe38bb1b6a54258a0c4b138a0ee904e849f09`. All eight published checksum files matched the corresponding GitHub asset digests.
+
+The [release workflow](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51923579381) took 19 min 47 s from creation to completion (08:44:48 to 09:04:35 UTC). The first runner waited 5 min 11 s. The Windows build started 6 min 23 s after creation and took 7 min 25 s, including 21 s for script signing and checks, 1 min 3 s to build SIMM and 4 s to sign it. The signed tests waited 3 s and ran for 1 min 58 s in parallel. Publication waited 4 s. The publication job took 3 min 53 s, including 20 s to publish and 2 min 17 s to check the public feed and downloads.
+
+The [published upgrade](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51926114264) from 3.6.44 to 3.6.63 passed all 46 checks in 13 min 35 s on a separate Windows runner. It used the full two-minute focus and five-minute automatic checks. The application kept the shortcut and settings, showed its own window after installation and restored the previous executable on an unsuccessful start. The saved report matched the job log.
+
+The [two-server measurements](#december-26-windows-3663-round-trip) above came from the standard development build. The signed update was checked separately. The System Writer callback and a complete Windows system-state restore require separate evidence.
 
 #### December 26 incomplete target reads
 
