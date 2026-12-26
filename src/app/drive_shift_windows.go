@@ -364,7 +364,7 @@ func (m *mvWindows) prepareShift(ctx context.Context, number int, guid string, b
 	}
 	m.shift.set(func(s *mvStatus) { s.Total = total })
 	m.shiftStep(shStepRead, log)
-	if err := shReadAll(ctx, vol, j, m.shift.moved); err != nil {
+	if err := shReadAll(ctx, vol, j, m.shift.count); err != nil {
 		if ctx.Err() != nil {
 			return nil, err
 		}
@@ -498,7 +498,7 @@ func (m *mvWindows) finishShift(ctx context.Context, j *shJob, log mvLog) error 
 	}
 	_ = mvControl(dev, fsctlLockVolume, nil)
 	_ = mvControl(dev, fsctlAllowExtendedDASD, nil)
-	err = shMove(ctx, dev, j, done, count.save, m.shift.moved)
+	err = shMove(ctx, dev, j, done, count.save, m.shift.count)
 	if err == nil {
 		m.shiftStep(shStepShow, log)
 		err = shReplace(disk, j.DiskID, j.Hold, j.finalEntry())

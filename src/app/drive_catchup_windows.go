@@ -262,7 +262,7 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), 
 		}
 		v := &volume{part: p, copied: c, dst: dst}
 		volumes = append(volumes, v)
-		if v.differ, err = mvDiffer(copying, c.reader, dst, c.ranges, m.job.moved); err != nil {
+		if v.differ, err = mvDiffer(copying, c.reader, dst, c.ranges, m.moved(log)); err != nil {
 			return why(err)
 		}
 		v.differ = mvWithHead(c.ranges, v.differ)
@@ -285,7 +285,7 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), 
 		if err := mvWriteEnd(copying, v.copied, v.dst, v.part); err != nil {
 			return why(err)
 		}
-		if err := mvUpdateVolume(copying, v.copied.reader, v.dst, v.copied.ranges, v.differ, m.job.moved); err != nil {
+		if err := mvUpdateVolume(copying, v.copied.reader, v.dst, v.copied.ranges, v.differ, m.moved(log)); err != nil {
 			return why(err)
 		}
 		if err := mvRelease(v.dst); err != nil {

@@ -253,6 +253,15 @@ func (m *mvWindows) openLog(job *mvJob, title string, args ...any) (mvLog, func(
 	return log, end
 }
 
+// moved counts what was copied and logs when the new drive stopped answering.
+func (m *mvWindows) moved(log mvLog) func(string, int64) {
+	return func(half string, bytes int64) {
+		if m.job.moved(half, bytes) {
+			log("The new drive stopped answering for a while (%d). It is asked for one thing at a time from here on.", m.job.status().Stalls)
+		}
+	}
+}
+
 // noted writes down a short action and how it ended.
 func (m *mvWindows) noted(what string, err error) error {
 	if err != nil {
@@ -345,7 +354,7 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 		if p.From == 0 || c == nil {
 			continue
 		}
-		if err := mvWriteCopy(copying, c, p, m.job.moved); err != nil {
+		if err := mvWriteCopy(copying, c, p, m.moved(log)); err != nil {
 			if cause := context.Cause(copying); cause != nil && !errors.Is(cause, context.Canceled) {
 				return cause
 			}

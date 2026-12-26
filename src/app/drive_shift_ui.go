@@ -161,7 +161,7 @@ func (s *mvScreen) shiftNumbers() {
 	h.pct.Text = fmt.Sprintf("%d%%", int(h.bar.Part*100))
 	h.note.Text = what + vmFormatBytes(done) + " of " + vmFormatBytes(h.st.Total)
 	if h.st.Rate > 0 && h.st.Total > done {
-		h.note.Text += "  ·  " + vmFormatBytes(int64(h.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(h.st.Total-done)/h.st.Rate) + " left"
+		h.note.Text += "  ·  " + spSize(int64(h.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(h.st.Total-done)/h.st.Rate) + " left"
 	}
 }
 

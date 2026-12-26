@@ -362,7 +362,7 @@ func (s *mvScreen) progress(st mvStatus) {
 		s.render()
 		return
 	}
-	if was.Step != st.Step || was.Total != st.Total || s.bar == nil {
+	if was.Step != st.Step || was.Total != st.Total || was.Stalls != st.Stalls || s.bar == nil {
 		s.render()
 		return
 	}
@@ -398,7 +398,7 @@ func (s *mvScreen) numbers() {
 		what = "Changed since the copy: " + spSize(s.st.Changed)
 	}
 	if s.st.Rate > 0 && all > done {
-		what += "  ·  " + vmFormatBytes(int64(s.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(all-done)/s.st.Rate) + " left"
+		what += "  ·  " + spSize(int64(s.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(all-done)/s.st.Rate) + " left"
 	}
 	s.amount.Text = what
 }
@@ -718,6 +718,23 @@ func mvPartTitle(p mvPart) string {
 	return vmNonEmpty(p.Label, fmt.Sprintf("Partition %d", p.Number))
 }
 
+// freezes explains why the work is slow: a drive that keeps going silent is
+// reset by Windows each time (rule 471).
+func (s *mvScreen) freezes() string {
+	if s.st.Stalls < 2 {
+		return ""
+	}
+	d := s.plan.Target
+	if s.st.Catching {
+		d = s.target
+	}
+	text := fmt.Sprintf("%s stopped answering %d times. Each time everything waits until Windows has reset it, so this takes much longer than it should.", mvDriveName(d), s.st.Stalls)
+	if d.Bus == "USB" {
+		text += " The cause is often the USB connection. If it goes on, cancel, plug the drive straight into the computer instead of a USB hub, with another cable if you have one, and start again."
+	}
+	return text
+}
+
 func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	title := "Copying Windows to " + mvDriveName(s.plan.Target)
 	if s.st.Catching {
@@ -753,6 +770,9 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	card := mvCard(ui.HBox(12, mvText(title, 14, ui.WeightBold, ui.ToneText), ui.Spacer(), s.pct), s.bar, s.amount, steps)
 	page = []ui.Widget{card}
 	s.numbers()
+	if text := s.freezes(); text != "" {
+		page = append(page, ui.Notice("safetyWarn", text, ui.ToneWarn))
+	}
 	if s.st.Running {
 		hint, label := "You can keep using this computer. What you change meanwhile is brought over before the computer starts from the new drive.", "Cancel the copy"
 		if s.st.Catching {

@@ -110,7 +110,7 @@ func lkWide(t *testing.T, c *mvCopy, device string) {
 		pieces []mvPiece
 	}{{"one at a time", &z, whole}, {"wide", c.reader, mvJoin(rest)}, {"wide again", c.reader, mvJoin(rest)}, {"one at a time again", &z, whole}} {
 		start, ctx := time.Now(), context.Background()
-		q := mvReadAhead(ctx, way.r, way.pieces, "reading", nil)
+		q := mvReadAhead(ctx, way.r, way.pieces, "reading", nil, nil)
 		n := int64(0)
 		for {
 			b, ok := q.next(ctx)
