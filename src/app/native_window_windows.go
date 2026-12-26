@@ -828,7 +828,7 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	// Ctrl+K and the top bar's Search open the command palette (#cmdDialog).
 	appMenu.Act["toggleTheme"] = toggleTheme
-	nav := &screens.CmdNav{Go: appMenu.Go, Act: appMenu.Act, Jobs: jobs, Reports: reports, Disc: disc, Now: time.Now, Ctx: ctxOf, Notice: toasts.Notice}
+	nav := &screens.CmdNav{API: api, Go: appMenu.Go, Act: appMenu.Act, Jobs: jobs, Reports: reports, Disc: disc, Now: time.Now, Ctx: ctxOf, Notice: toasts.Notice}
 	var palette *screens.CmdPalette
 	openPalette := func() { palette = nav.Open(ctxOf(), palette) }
 	// The status bar's "N active" pill and popover (renderActivity).

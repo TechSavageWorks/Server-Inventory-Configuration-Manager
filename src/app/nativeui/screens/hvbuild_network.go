@@ -324,7 +324,9 @@ func (h *HvBuild) adapterPicker(plan, node map[string]any, ni int, sw map[string
 		}
 		rb := ui.SecondaryButton("Read nodes", "", h.readNodes)
 		rb.Disabled = name == ""
-		line := ui.HBox(10, grow(formHelpWrap(t)), rb)
+		say := formHelpWrap(t)
+		say.Shrink = true
+		line := ui.HBox(8, say, rb, ui.Spacer())
 		line.Align = ui.AlignCenter
 		box.Children = append(box.Children, line, typed())
 		return box

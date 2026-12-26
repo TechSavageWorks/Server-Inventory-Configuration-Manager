@@ -428,7 +428,7 @@ func (h *HvBuild) verify(step string) {
 // state change (renderVerifyBody).
 func (h *HvBuild) renderVerify() *ui.Box {
 	box := hbSectionBox("7. Verify", "Read only", "Built-in checks read each node, the existing nodes and the cluster, and say Pass, Review or Fail with the value expected, the value found and the evidence. They never change anything. A check that fails before a step stops it from being applied; one that fails after a step keeps it from Done. A Fix opens the step that fixes it, to preview and approve as usual.")
-	h.verifyBox = ui.VBox(14)
+	h.verifyBox = ui.VBox(7)
 	h.renderVerifyBody()
 	box.Children = append(box.Children, h.verifyBox)
 	return box
@@ -463,13 +463,18 @@ func (h *HvBuild) renderVerifyBody() {
 	} else {
 		b.Children = append(b.Children, hbLine("Not verified yet. Verify everything reads every node and existing node, and the cluster when there is one.", ui.ToneMuted))
 	}
-	b.Children = append(b.Children, hbFoldLink("Compare the nodes side by side", func() {
+	cmp := ui.NewLinkButton("Compare the nodes side by side", func() {
 		h.openFold("Compare the nodes side by side", h.compareView(), ui.DrawerWide+200)
-	}))
+	})
+	cmp.Fold, cmp.Strong, cmp.Quiet = true, true, func(x *ui.Ctx) ui.Color { return x.Theme.Text }
+	b.Children = append(b.Children, ui.HBox(0, cmp, ui.Spacer()))
 	if h.plan != nil && hbClusterPlan(h.plan) {
 		b.Children = append(b.Children, hbCard(hbHead("Make a VM highly available"), formHelpWrap("Keep the VM configuration and virtual disks on storage accessible to every node. In Failover Cluster Manager, open Roles, select Configure Role, then Virtual Machine and choose the VM. Confirm its role is Running and check the Owner Node. For a planned move, use a test VM in the live migration test below.")))
 	}
-	b.Children = append(b.Children, h.lmTestCard(), h.watchCard(), h.reportCard())
+	if h.showAll || h.plan != nil && hbClusterPlan(h.plan) {
+		b.Children = append(b.Children, h.lmTestCard())
+	}
+	b.Children = append(b.Children, h.watchCard(), h.reportCard())
 }
 
 var hbCompareIDs = []string{"identity", "updates", "adapters", "mpio", "host-settings", "svm-certs"}
@@ -811,6 +816,24 @@ func hbLmReport(res map[string]any) []string {
 	return lines
 }
 
+// hbPart is .hb-lmtest and .hb-watch: a bold line and what belongs to it.
+func hbPart(title string, kids ...ui.Widget) *ui.Box {
+	return ui.VBox(5, append([]ui.Widget{ui.Text(title, 12.5, ui.WeightBold, ui.ToneText)}, kids...)...)
+}
+
+// hbActions is .hb-actions: buttons and lists in a row that wraps.
+func hbActions(kids ...ui.Widget) *ui.Box {
+	row := ui.HBox(8, kids...)
+	row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
+	return row
+}
+
+// upTo280 is a list of the Verify step (max-width:280px).
+func upTo280(s *ui.Select) ui.Widget {
+	s.FixedW = 280
+	return s
+}
+
 // lmTestCard is hbRenderLmTest.
 func (h *HvBuild) lmTestCard() ui.Widget {
 	s := h.s
@@ -956,11 +979,9 @@ func (h *HvBuild) lmTestCard() ui.Widget {
 	if warn {
 		st.Tone = ui.ToneWarn
 	}
-	sels := newEqualCols(2, 10)
-	sels.Children = []ui.Widget{vmSel, nodeSel}
 	why := dcWhy()
 	why.Text = "Moves one running clustered VM to a node of this plan and back while pinging it, then reports each move. Nothing else changes."
-	card := hbCard(hbHead("Live migration test"), why, sels, ui.HBox(8, stay, ui.Spacer(), pv, ap), st)
+	card := hbPart("Live migration test", why, hbActions(upTo280(vmSel), upTo280(nodeSel), stay, pv, ap), st)
 	if lm := hbCheckRun(s, id); id != "" && lm != nil {
 		card.Children = append(card.Children, h.checksBox(lm, id, "Live migration test"))
 	}
@@ -1027,9 +1048,7 @@ func (h *HvBuild) watchCard() ui.Widget {
 	if w != nil && len(hbArr(w, "new")) > 0 {
 		st.Tone = ui.ToneWarn
 	}
-	sels := newEqualCols(2, 10)
-	sels.Children = []ui.Widget{days, mins}
-	card := hbCard(hbHead("Keep checking after the build"), ui.HBox(8, grow(sels), save), st)
+	card := hbPart("Keep checking after the build", hbActions(upTo280(days), upTo280(mins), save), st)
 	if run := hbCheckRun(s, "watch"); run != nil {
 		card.Children = append(card.Children, h.checksBox(run, "watch", "Last watch run"))
 	}
@@ -1079,10 +1098,7 @@ func (h *HvBuild) reportCard() ui.Widget {
 	wd := ui.SecondaryButton("Open in Word", "", func() { h.open("hvcheckreportdocx") })
 	pd := ui.SecondaryButton("Open PDF", "", func() { h.open("hvcheckreportpdf") })
 	ob.Disabled, wd.Disabled, pd.Disabled = vr, vr, vr
-	scope.Base().FixedW = 240
-	row := ui.HBox(8, scope, wb, ob, wd, pd, nb, ui.Spacer())
-	row.Align, row.Wrap = ui.AlignCenter, true
-	card := hbCard(hbHead("Verification report"), row)
+	card := ui.VBox(5, hbActions(upTo280(scope), wb, ob, wd, pd, nb))
 	if h.reportMsg != "" {
 		card.Children = append(card.Children, hbLine(h.reportMsg, ui.ToneMuted))
 	}

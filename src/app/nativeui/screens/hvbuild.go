@@ -568,11 +568,20 @@ func (h *HvBuild) updateGuide() {
 	}
 	h.stepper.Hidden = h.showAll
 	for i, b := range h.sections {
-		b.Hidden = !h.showAll && i != h.page
+		b.Hidden = !h.showAll && i != h.page || len(b.Children) == 0
+		b.StyleFn = nil
+		if h.showAll {
+			b.StyleFn = hbSectionLook
+		}
+		hbHeadSize(b, map[bool]float64{true: 13, false: 14}[h.showAll])
 		// The step bar has the numbers already.
 		if n := hbSecNum(b); n != nil {
 			n.Hidden = !h.showAll || n.Text == ""
 		}
+	}
+	h.editor.Gap = 18
+	if h.showAll {
+		h.editor.Gap = 7
 	}
 	starting := h.plan == nil && len(h.startSlot.Children) > 0
 	h.back.Hidden = h.showAll || h.page == 0
@@ -667,6 +676,17 @@ func (h *HvBuild) startWhy() string {
 
 // section is hbSection: a numbered section with where it runs and its help.
 func hbSectionBox(title, where, help string) *ui.Box {
+	b := ui.VBox(10, hbSectionHead(title, where))
+	if help != "" {
+		l := formHelp(help)
+		l.Wrap = true
+		b.Children[0] = ui.VBox(3, b.Children[0], l)
+	}
+	return b
+}
+
+// hbSectionHead is .hb-section-head.
+func hbSectionHead(title, where string) *ui.Box {
 	num := bodyText("", 14, ui.WeightBold, "#1b2942")
 	name := bodyText(title, 14, ui.WeightBold, "#1b2942")
 	if i := strings.Index(title, ". "); i == 1 {
@@ -679,13 +699,30 @@ func hbSectionBox(title, where, help string) *ui.Box {
 		head.Children = append(head.Children, &mvPill{text: where, bg: "#e6eefb", ink: "#1d4ed8", weight: ui.WeightBold})
 	}
 	head.Children = append(head.Children, ui.Spacer())
-	b := ui.VBox(10, head)
-	if help != "" {
-		l := formHelp(help)
-		l.Wrap = true
-		b.Children = append(b.Children, l)
+	return head
+}
+
+// hbSectionLook is .hb-section while every step is on one page: a card.
+// In the guided steps the section is the page itself.
+func hbSectionLook(x *ui.Ctx) ui.Style {
+	return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), BorderW: 1, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Radius: 10, Padding: ui.Uniform(1 + 12*x.Sp())}
+}
+
+// hbHeadSize sets a section title's size: 14 px as the page's own title in
+// the guided steps, 13 px in a card.
+func hbHeadSize(b *ui.Box, size float64) {
+	if len(b.Children) == 0 {
+		return
 	}
-	return b
+	if head, ok := b.Children[0].(*ui.Box); ok && len(head.Children) > 0 {
+		if t, ok := head.Children[0].(*ui.Box); ok {
+			for _, c := range t.Children {
+				if l, ok := c.(*ui.Label); ok {
+					l.Size = size
+				}
+			}
+		}
+	}
 }
 
 // hbSecNum is a section's number (.hb-sec-num), nil where it has none.
@@ -720,9 +757,9 @@ func (h *HvBuild) renderEditor() {
 		h.sections[2] = h.renderNetworking()
 		h.sections[3] = h.renderStorage()
 		h.sections[4] = h.renderSettings()
-		h.sections[5] = h.renderBuild()
-		h.sections[6] = h.renderVerify()
 	}
+	h.sections[5] = h.renderBuild()
+	h.sections[6] = h.renderVerify()
 	h.editor.Children = nil
 	for i, b := range h.sections {
 		if b == nil {
@@ -731,6 +768,9 @@ func (h *HvBuild) renderEditor() {
 			h.sections[i] = b
 		}
 		h.editor.Children = append(h.editor.Children, b)
+		if i == 4 && h.showAll {
+			h.editor.Children = append(h.editor.Children, h.connectorsOpen())
+		}
 	}
 	h.updateGuide()
 }
@@ -1026,7 +1066,15 @@ func (h *HvBuild) renderStart() *ui.Box {
 			case p["existing"] != nil:
 				title = "What the existing Hyper-V and VMware data says"
 			}
-			start.Children = append(start.Children, ui.HBox(0, ui.NewLinkButton(title, func() { h.openList(title, notes) }), ui.Spacer()))
+			if h.showAll {
+				list := ui.VBox(3, hbLine(title, ui.ToneText))
+				for _, n := range notes {
+					list.Children = append(list.Children, formHelpWrap("• "+n))
+				}
+				start.Children = append(start.Children, list)
+			} else {
+				start.Children = append(start.Children, ui.HBox(0, ui.NewLinkButton(title, func() { h.openList(title, notes) }), ui.Spacer()))
+			}
 		}
 	}
 	return start

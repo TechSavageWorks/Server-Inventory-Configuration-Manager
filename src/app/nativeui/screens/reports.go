@@ -843,6 +843,7 @@ func (r *Reports) stepPreview() {
 		r.preview = chosen[0].ID
 	}
 	tabs := ui.HBox(6)
+	tabs.Wrap, tabs.RowGap = true, 6
 	for _, k := range chosen {
 		k := k
 		var b *ui.Button
@@ -854,7 +855,6 @@ func (r *Reports) stepPreview() {
 		b.OnClick = func() { r.preview = k.ID; r.render(); r.relayout() }
 		tabs.Children = append(tabs.Children, b)
 	}
-	tabs.Children = append(tabs.Children, ui.Spacer())
 	kids := []ui.Widget{tabs}
 	if s := r.shapes[r.preview]; s != nil && len(s.parts)+len(s.cols) > 0 {
 		kids = append(kids, hbFoldLink("Sections and columns", r.openShape))

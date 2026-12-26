@@ -29,6 +29,8 @@ type installSignIn struct {
 	// admin is the note under My current sign-in; empty is the Install
 	// agent form's "on each server".
 	admin string
+	// noAdmin leaves that note out where the page shows none.
+	noAdmin bool
 	// label is the choice's name ("Connect as" when empty).
 	label string
 	// nearby is a sign-in that is not for another computer of this
@@ -114,7 +116,9 @@ func (s *installSignIn) apply() {
 		if admin == "" {
 			admin = "Your account needs administrator rights on each server."
 		}
-		notes = append(notes, admin)
+		if !s.noAdmin {
+			notes = append(notes, admin)
+		}
 	}
 	s.note.Text = strings.Join(notes, " ")
 	s.note.Hidden = s.note.Text == ""

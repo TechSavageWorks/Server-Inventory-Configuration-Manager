@@ -45,6 +45,21 @@ func (h *HvBuild) openConnectors() {
 	h.conn.load()
 }
 
+// connectorsOpen is #hbConnectors while every step is on one page: the
+// section itself instead of the link to its drawer.
+func (h *HvBuild) connectorsOpen() ui.Widget {
+	if h.conn == nil {
+		h.conn = &hbConn{h: h, sw: map[string]any{}, san: map[string]any{}}
+	}
+	b := h.conn.build().(*ui.Box)
+	b.Gap = 8
+	sec := ui.VBox(4, hbSectionHead("Switches and storage array", "Read only, optional"), b)
+	sec.StyleFn = hbSectionLook
+	hbHeadSize(sec, 13)
+	h.conn.load()
+	return ui.VBox(10, hbLine("Check physical switch ports or storage array access (optional)", ui.ToneText), sec)
+}
+
 func (c *hbConn) status(l *ui.Label, text string, bad bool) {
 	l.Text, l.Hidden = text, text == ""
 	l.Tone = ui.ToneMuted
@@ -106,9 +121,7 @@ func (c *hbConn) form(kind string) ui.Widget {
 	}
 	vsel := ui.NewSelect(opts, hbStr(f, "vendor"), func(v string) { f["vendor"] = v })
 	vsel.PageLook = true
-	grid := newEqualCols(4, 10)
-	grid.Top = true
-	grid.Children = []ui.Widget{in("host", addr, ph, 260, false), ui.VBox(4, dcLabel(vendorLabel), vsel), in("user", "Account", "", 128, false), in("password", "Password", "", 256, true)}
+	grid := hbGrid(in("host", addr, ph, 260, false), ui.VBox(4, dcLabel(vendorLabel), vsel), in("user", "Account", "", 128, false), in("password", "Password", "", 256, true))
 	st := ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	st.Wrap, st.Hidden = true, true
 	trust := ui.VBox(6)
@@ -127,7 +140,7 @@ func (c *hbConn) build() ui.Widget {
 	c.log = hbLine("", ui.ToneMuted)
 	c.log.Mono = true
 	help := formHelpWrap("Read the switch ports and the iSCSI array so the checks can compare each new node with the existing ones. Switches are only read: when a port is wrong, the check shows the exact commands to run yourself. Changes on the array are made only after you preview and approve them. Passwords are kept in Windows Credential Manager on this computer, never in a plan or file.")
-	c.body = ui.VBox(12, help, c.form("switch"), c.form("san"), c.devices, hbFoldLink("Connector messages", func() {
+	c.body = ui.VBox(12, help, c.form("switch"), c.form("san"), c.devices, logRow("Connector messages", func() {
 		l := hbLine(strings.Join(hbStrs(c.st, "log"), "\n"), ui.ToneText)
 		l.Mono = true
 		c.h.openFold("Connector messages", l, ui.DrawerWide)

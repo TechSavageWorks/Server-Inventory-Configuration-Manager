@@ -224,7 +224,9 @@ func (h *HvBuild) renderStorage() *ui.Box {
 		}
 		box.Children = append(box.Children, rows, caps)
 	}
-	box.Children = append(box.Children, h.connectorsLink())
+	if !h.showAll {
+		box.Children = append(box.Children, h.connectorsLink())
+	}
 	box.Children = append(box.Children, hbHead("Disks to prepare", nonNil(h.tagFor(plan, "disks"))...))
 	cl := hbObj(plan, "cluster")
 	if hbBool(cl, "join") {

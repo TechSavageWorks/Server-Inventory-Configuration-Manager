@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -207,20 +208,61 @@ func (h *HvBuild) check(obj map[string]any, key, label string, change func()) *u
 	return cb
 }
 
-// grid is the page's hb-grid: fields in columns of three, top-aligned.
+// hbGrid is the page's .hb-grid: fields side by side, each 200 to 340 px
+// wide, on as many lines as they need.
 func hbGrid(ws ...ui.Widget) ui.Widget {
-	for len(ws)%3 != 0 {
-		ws = append(ws, ui.Spacer())
-	}
-	if len(ws) == 3 {
-		return dcThree(ws...)
-	}
-	rows := ui.VBox(10)
-	for i := 0; i < len(ws); i += 3 {
-		rows.Children = append(rows.Children, dcThree(ws[i:i+3]...))
-	}
-	return rows
+	g := &flexFields{}
+	g.Children = ws
+	return g
 }
+
+// flexFields is display:flex;flex-wrap:wrap with fields of flex:1 1 200px
+// and max-width:340px, lined up at the top.
+type flexFields struct{ ui.Node }
+
+func (g *flexFields) place(x *ui.Ctx, r ui.Rect, lay bool) float64 {
+	gap, rowGap := 12*x.Sp(), 4*x.Sp()
+	var ws []ui.Widget
+	for _, c := range g.Children {
+		if !c.Base().Hidden {
+			ws = append(ws, c)
+		}
+	}
+	y := r.Y
+	for len(ws) > 0 {
+		n := int((r.W + gap) / (200 + gap))
+		if n < 1 {
+			n = 1
+		}
+		if n > len(ws) {
+			n = len(ws)
+		}
+		w := math.Min(340, (r.W-gap*float64(n-1))/float64(n))
+		if y > r.Y {
+			y += rowGap
+		}
+		h := 0.0
+		for _, c := range ws[:n] {
+			h = math.Max(h, ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)}).H)
+		}
+		if lay {
+			for i, c := range ws[:n] {
+				ch := ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)}).H
+				c.Layout(x, ui.Rect{X: r.X + float64(i)*(w+gap), Y: y, W: w, H: ch})
+			}
+		}
+		y += h
+		ws = ws[n:]
+	}
+	return y - r.Y
+}
+
+func (g *flexFields) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	return ui.Size{W: avail.W, H: g.place(x, ui.Rect{W: avail.W}, false)}
+}
+func (g *flexFields) Layout(x *ui.Ctx, r ui.Rect)   { g.Bounds = r; g.place(x, r, true) }
+func (g *flexFields) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &g.Node) }
+func (g *flexFields) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // hbCard is the page's hb-card: a bordered box with a head line.
 func hbCard(head ui.Widget, kids ...ui.Widget) *ui.Box {

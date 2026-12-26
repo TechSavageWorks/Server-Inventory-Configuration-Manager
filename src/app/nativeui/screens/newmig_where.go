@@ -239,7 +239,7 @@ func (m *NewMigration) renderWhere() {
 			if m.as != nil && !m.srvHere() {
 				c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs.", true
 			}
-		} else if id == "here" && !v.HyperVHere {
+		} else if id == "here" && m.source == "vms" && !v.HyperVHere {
 			c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host.", true
 			if m.invType() == "vmware" {
 				c.Needs += " Choose Another Hyper-V host or cluster to run the migration from here."

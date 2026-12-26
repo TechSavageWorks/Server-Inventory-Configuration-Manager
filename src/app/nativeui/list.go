@@ -60,7 +60,7 @@ type List struct {
 	// button), measured at layout.
 	// carded: EmptyCard is laid out.
 	carded bool
-	heads []float64
+	heads  []float64
 	// sized are the widths by column title once one was resized.
 	sized map[string]float64
 

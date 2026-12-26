@@ -621,8 +621,9 @@ type Checkbox struct {
 	// Side, Gap and Height override the box side, the gap before the label
 	// and the row height of the ordinary look (0 keeps 16, 9 and 20).
 	Side, Gap, Height float64
-	// Wrap breaks a long label at spaces to the width it is given, the box
-	// beside its first line (.mp-checks labels).
+	// A label too long for its width breaks at spaces, the box beside its
+	// first line, as the page's labels do; Wrap says so for one whose
+	// height is not asked again.
 	Wrap bool
 	// Weight and ColorFn replace the label's weight and color, and FzMin
 	// scales its size as Label.FzMin does (.vm-check labels).
@@ -677,7 +678,7 @@ func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float6
 
 func (cb *Checkbox) Measure(x *Ctx, avail Size) Size {
 	side, gap, f, _, h := cb.look(x)
-	if cb.Wrap && cb.Text != "" && avail.W > side+gap && !math.IsInf(avail.W, 1) {
+	if cb.Text != "" && avail.W > side+gap && !math.IsInf(avail.W, 1) && (cb.Wrap || side+gap+x.Measure(f, cb.Text).W > avail.W+0.5) {
 		lines := wrapText(x, f, cb.Text, avail.W-side-gap)
 		widest := 0.0
 		for _, s := range lines {
@@ -696,8 +697,7 @@ func (cb *Checkbox) lineH(f Font) float64 { return math.Ceil(LineHeight(f)) }
 
 func (cb *Checkbox) Layout(x *Ctx, r Rect) {
 	cb.Bounds, cb.lines = r, nil
-	if cb.Wrap && cb.Text != "" {
-		side, gap, f, _, _ := cb.look(x)
+	if side, gap, f, _, h := cb.look(x); cb.Text != "" && (cb.Wrap || r.H > h) {
 		if l := wrapText(x, f, cb.Text, r.W-side-gap); len(l) > 1 {
 			cb.lines = l
 		}

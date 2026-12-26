@@ -34,6 +34,9 @@ func (m *NewMigration) renderWhat() {
 			btns = append(btns, b)
 		}
 		if len(btns) > 0 {
+			if m.OpenJobs != nil {
+				btns = append(btns, ui.NewLinkButton("Open in Jobs", func() { m.OpenJobs("", "", "") }))
+			}
 			head := ui.Text("Migrations running on this host", 12.5, ui.WeightBold, ui.ToneText)
 			row := ui.HBox(8, append([]ui.Widget{head}, btns...)...)
 			row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
@@ -187,12 +190,15 @@ func (m *NewMigration) hereFacts() ui.Widget {
 		}
 		kids = append(kids, b)
 	}
-	row := ui.HBox(6, kids...)
-	row.Wrap, row.RowGap = true, 6
+	row := ui.HBox(9.8, kids...)
+	row.Wrap, row.RowGap = true, 4
+	row.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#f8fafc"), ui.TwinFill), Padding: ui.Insets{Top: 1 + 8*x.Sp(), Right: 1 + 12*x.Sp(), Bottom: 1 + 8*x.Sp(), Left: 1 + 12*x.Sp()}}
+	}
 	return row
 }
 
-// gdFact is .gd-fact: a bold label and its value in a light pill that opens
+// gdFact is .gd-fact: a bold label and its value in the facts bar; it opens
 // the tool it names.
 type gdFact struct {
 	ui.Node
@@ -201,31 +207,29 @@ type gdFact struct {
 	hover        bool
 }
 
-func (g *gdFact) fonts() (ui.Font, ui.Font) {
-	return ui.Font{Family: "Segoe UI", Size: 12, Weight: ui.WeightBold}, ui.Font{Family: "Segoe UI", Size: 12, Weight: ui.WeightNormal}
+func (g *gdFact) fonts(x *ui.Ctx) (ui.Font, ui.Font) {
+	z := x.FzSize(12.5, 10.5)
+	return x.Theme.SansFont(z, ui.WeightBold), x.Theme.SansFont(z, ui.WeightNormal)
 }
 
 func (g *gdFact) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
-	b, n := g.fonts()
-	return ui.Size{W: x.Measure(b, g.label).W + x.Measure(n, g.value).W + 20, H: 26}
+	b, n := g.fonts(x)
+	return ui.Size{W: x.Measure(b, g.label).W + x.Measure(n, g.value).W + 10, H: 21}
 }
 func (g *gdFact) Layout(_ *ui.Ctx, r ui.Rect) { g.Bounds = r }
 func (g *gdFact) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
-	c.FillRoundRect(g.Bounds, 13, t.Themed(ui.Hex("#f8fafc"), ui.TwinFill))
-	line := t.Line
 	if g.hover {
-		line = t.Themed(ui.Hex("#9db8e6"), ui.TwinFill)
+		c.StrokeRoundRect(g.Bounds, 6, 1, t.Themed(ui.Hex("#9db8e6"), ui.TwinFill))
 	}
-	c.StrokeRoundRect(g.Bounds, 13, 1, line)
 	if x.FocusVisible(g) {
-		c.StrokeRoundRect(g.Bounds, 13, 2, t.Themed(ui.Hex("#2d6fd6"), ui.TwinFill))
+		c.StrokeRoundRect(g.Bounds, 6, 2, t.Themed(ui.Hex("#2d6fd6"), ui.TwinFill))
 	}
-	b, n := g.fonts()
+	b, n := g.fonts(x)
 	w := x.Measure(b, g.label).W
 	y := g.Bounds.Y + (g.Bounds.H-c.MeasureText(b, "Ag").H)/2
-	c.Text(b, t.Text, g.Bounds.X+10, y, g.label)
-	c.Text(n, t.Text, g.Bounds.X+10+w, y, g.value)
+	c.Text(b, t.Themed(ui.Hex("#1f2a3a"), ui.TwinText), g.Bounds.X+5, y, g.label)
+	c.Text(n, t.Themed(ui.Hex("#334156"), ui.TwinText), g.Bounds.X+5+w, y, g.value)
 }
 func (g *gdFact) Event(x *ui.Ctx, e *ui.Event) bool {
 	click := false

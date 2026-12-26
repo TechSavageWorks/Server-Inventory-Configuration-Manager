@@ -27,6 +27,16 @@ func (m *NewMigration) renderTaskWhen() {
 		"images":  "From Jobs you can open Convert disk images to run the conversion, apply Windows fix-ups and send disks to a host.",
 		"servers": "",
 	}[m.source]
+	if m.source == "dcs" {
+		switch m.o().DCKind {
+		case "forest":
+			note = "From Jobs you can open Domain controllers to check the server and create the forest."
+		case "add":
+			note = "From Jobs you can open Domain controllers to check the domain and build the new DC."
+		default:
+			note = "From Jobs you can open Domain controllers to promote the new DC, transfer FSMO roles and retire the old DC step by step."
+		}
+	}
 	if note != "" {
 		m.add(formHelp(note))
 	}

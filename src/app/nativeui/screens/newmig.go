@@ -618,7 +618,7 @@ func (m *NewMigration) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail 
 func (m *NewMigration) Layout(x *ui.Ctx, r ui.Rect) {
 	m.Bounds = r
 	m.ctx = x
-	m.card.Layout(x, r)
+	m.card.Layout(x, r.Inset(ui.Uniform(8)))
 }
 func (m *NewMigration) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &m.Node) }
 func (m *NewMigration) Event(*ui.Ctx, *ui.Event) bool { return false }

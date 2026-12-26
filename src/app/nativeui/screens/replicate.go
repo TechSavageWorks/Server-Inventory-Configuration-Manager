@@ -103,18 +103,21 @@ type Replicate struct {
 	tiles   *StatTiles
 	views   *ViewPills
 	runbook *ui.Button
-	errLine *ui.Label
-	fbar    *NoteBox
-	fbarTxt *ui.Label
-	list    *ui.List
-	pane    *ui.DetailsPane
-	body    *ui.Box
-	tasks   *ui.TaskList
-	count   *ui.Label
-	keys    []string
-	stop    chan struct{}
-	ctx     *ui.Ctx
-	fixAt   map[string]ui.Rect
+	// runbookOpen are Open runbook, Open in Word and Open PDF, shown once
+	// a runbook was written.
+	runbookOpen []*ui.Button
+	errLine     *ui.Label
+	fbar        *NoteBox
+	fbarTxt     *ui.Label
+	list        *ui.List
+	pane        *ui.DetailsPane
+	body        *ui.Box
+	tasks       *ui.TaskList
+	count       *ui.Label
+	keys        []string
+	stop        chan struct{}
+	ctx         *ui.Ctx
+	fixAt       map[string]ui.Rect
 	// lastDrawer is the last confirmation opened (tests).
 	lastDrawer *rpConfirmUI
 	// add is the open Add a server drawer.
@@ -188,10 +191,16 @@ func NewReplicate(api API) *Replicate {
 	barButtons(newJob, add)
 	r.runbook = ui.SecondaryButton("Write runbook", "", func() { r.writeRunbook() })
 	r.runbook.Tooltip = "Writes the replication runbook (HTML and Word) for every job into the output folder"
+	open := func(text, kind string) *ui.Button {
+		b := ui.SecondaryButton(text, "", func() { r.openKind(kind) })
+		b.Hidden = true
+		return b
+	}
+	r.runbookOpen = []*ui.Button{open("Open runbook", "replrunbook"), open("Open in Word", "replrunbookdocx"), open("Open PDF", "replrunbookpdf")}
 	r.isoJobs = ui.SecondaryButton("Isolated jobs…", "", func() { r.openIsolation("", "", nil) })
 	r.isoJobs.Hidden = true
 	r.net = newRpNet(r)
-	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.isoJobs, ui.Spacer(), r.net.w)
+	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.runbookOpen[0], r.runbookOpen[1], r.runbookOpen[2], r.isoJobs, ui.Spacer(), r.net.w)
 	bar.Align = ui.AlignCenter
 	// The page's toolbar wraps (dock-row), so the Network now meter moves
 	// to its own line on a narrow window rather than being cut off.
@@ -1213,6 +1222,20 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		}
 		return ""
 	}}
+	next.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
+		t := next.Text(k)
+		lines := ui.WrapText(x, f, t, cell.W)
+		if len(lines) < 2 {
+			ui.TextCentered(c, f, x.Theme.Text, cell.X, cell, t)
+			return
+		}
+		// Longer words take a second line, as in the page's cell.
+		h := c.MeasureText(f, "Ag").H - 2
+		top := cell.Y + (cell.H-2*h)/2 - 1
+		c.Text(f, x.Theme.Text, cell.X, top, lines[0])
+		c.Text(f, x.Theme.Text, cell.X, top+h, ui.TextFits(c, f, strings.Join(lines[1:], " "), cell.W))
+	}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Least = func(x *ui.Ctx) float64 {
 		return math.Max(rowButtonW(x, "New job", false), rowButtonW(x, "Cut over", true))

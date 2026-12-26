@@ -138,9 +138,16 @@ func (m *NewMigration) otherField(ph string, val *string, nav bool) *ui.TextFiel
 }
 
 func (m *NewMigration) two(a, b ui.Widget) {
-	l, r := ui.VBox(4, a), ui.VBox(4, b)
-	l.Grow, r.Grow = 1, 1
-	m.add(ui.HBox(12, l, r))
+	// .rp-two: two equal columns, an input no wider than 520 px.
+	c := newEqualCols(2, 8)
+	c.Top = true
+	for _, w := range []ui.Widget{a, b} {
+		if f, ok := w.(*ui.Box); ok && len(f.Children) > 1 {
+			f.Children[1] = upTo(520, f.Children[1])
+		}
+		c.Children = append(c.Children, w)
+	}
+	m.add(c)
 }
 
 // readRow is a read button with its answer beside it.

@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -24,6 +25,10 @@ type CmdNav struct {
 	// shows a short pop-up notice (#appNotice).
 	Ctx    func() *ui.Ctx
 	Notice func(text string, bad bool)
+	// API reads the migration plans' platform and VM count each time the
+	// palette opens.
+	API   API
+	plans []Plan
 }
 
 func (n *CmdNav) goTo(area, tool string) func() {
@@ -133,7 +138,13 @@ func (n *CmdNav) Catalog() []CmdItem {
 				if name == "" {
 					name = "Migration plan"
 				}
-				push(CmdPlans, name, "", "Open plan", "plans", "plan", func() {
+				sub := ""
+				for _, q := range n.plans {
+					if q.ID == p.ID {
+						sub = q.Server + " · " + formatCount(q.Summary.Total) + " VMs"
+					}
+				}
+				push(CmdPlans, name, sub, "Open plan", "plans", "plan", func() {
 					mig("servers")()
 					n.Jobs.OpenFor(p.ID, p.Name, "")
 				})
@@ -300,8 +311,28 @@ func (n *CmdNav) Open(x *ui.Ctx, open *CmdPalette) *CmdPalette {
 	if open != nil && open.Open() {
 		return open
 	}
-	if n.Reports != nil && n.Reports.Post != nil && !n.Reports.lib.loaded {
-		n.Reports.loadLib(false)
+	p := OpenCmdPalette(x, n.Catalog)
+	again := func() {
+		if p.Open() {
+			p.query(p.field.Value)
+		}
 	}
-	return OpenCmdPalette(x, n.Catalog)
+	// The saved reports are read again each time, so one written since
+	// (a runbook) is found.
+	if n.Reports != nil && n.Reports.Post != nil {
+		n.Reports.onLib = again
+		n.Reports.loadLib(true)
+		if api := n.API; api != nil {
+			post := n.Reports.Post
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				var out PlansState
+				if api.Get(ctx, "/api/plans", &out) == nil {
+					post(func() { n.plans = out.Plans; again() })
+				}
+			}()
+		}
+	}
+	return p
 }

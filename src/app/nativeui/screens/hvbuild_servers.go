@@ -30,7 +30,7 @@ func (h *HvBuild) renderServers() *ui.Box {
 	}
 	help += "Enter each server name below, then select Read nodes to find its network adapters and disks."
 	box := hbSectionBox(title, "On the servers", help)
-	box.Children = append(box.Children, hbGrid(h.input(plan, "name", "Plan name", hbOpt{max: 64, placeholder: "HVCLU01 build"})))
+	box.Children = append(box.Children, upTo(520, h.input(plan, "name", "Plan name", hbOpt{max: 64, placeholder: "HVCLU01 build"})))
 	if ex := hbObjOf(plan["existing"]); join && ex != nil {
 		var m []string
 		for _, x := range hbMaps(ex, "members") {
@@ -127,28 +127,28 @@ func (h *HvBuild) nodeRow(plan, node map[string]any, index, count int, join bool
 	if !hbBool(node, "later") {
 		read = h.hbFacts(name)
 	}
-	var chip *ui.Chip
+	var chip ui.Widget
 	switch {
 	case hbBool(node, "later"):
-		chip = ui.NewChip("Still ESXi: waits", ui.ChipNeutral)
+		chip = hbRunChip("Still ESXi: waits", "skipped")
 	case name == "":
-		chip = ui.NewChip("Name not typed", ui.ChipNeutral)
+		chip = hbRunChip("Name not typed", "skipped")
 	case read == nil:
-		chip = ui.NewChip("Not read yet", ui.ChipNeutral)
+		chip = hbRunChip("Not read yet", "skipped")
 	case !hbBool(read, "ok"):
-		chip = ui.NewChip("Did not answer", ui.ChipDanger)
+		chip = hbRunChip("Did not answer", "failed")
 	default:
 		t := "Read"
 		if hbStr(hbObjOf(hbObjOf(read["facts"])["features"]), "Hyper-V") == "Installed" {
 			t += ": Hyper-V installed"
 		}
-		chip = ui.NewChip(t, ui.ChipGood)
+		chip = hbRunChip(t, "done")
 	}
-	row := ui.HBox(10, grow(field), ui.VBox(0, ui.Spacer(), chip))
-	row.Align = ui.AlignEnd
-	row.Children[1].Base().Grow = 0
+	field.Base().MaxW = 420
+	row := ui.HBox(8, grow(field), chip)
+	row.Align = ui.AlignCenter
 	if hbBool(node, "existingHost") {
-		row.Children = append(row.Children, ui.NewChip("Already a Hyper-V host", ui.ChipActive))
+		row.Children = append(row.Children, hbRunChip("Already a Hyper-V host", "copying"))
 	}
 	if hbStr(node, "esxi") != "" || hbBool(node, "later") {
 		v := "ready"
@@ -401,7 +401,7 @@ func (h *HvBuild) accountBox(s map[string]any) ui.Widget {
 			})
 		})
 		h.acctFields = ui.VBox(8, hbGrid(userF, passF, ui.VBox(4, ui.Spacer(), use)))
-		h.acct = &installSignIn{user: h.acctUser, pass: h.acctPass, userF: h.acctFields, passF: ui.VBox(0), relayout: h.relayout}
+		h.acct = &installSignIn{noAdmin: true, user: h.acctUser, pass: h.acctPass, userF: h.acctFields, passF: ui.VBox(0), relayout: h.relayout}
 		h.acct.held = user != ""
 		h.acct.st = h.signSt
 		h.acct.onCurrent = func() {
@@ -1068,4 +1068,10 @@ func (h *HvBuild) rollingStage(host string) (map[string]any, int) {
 		}
 	}
 	return nil, 0
+}
+
+// hbRunChip is .run-chip with its run- class.
+func hbRunChip(text, kind string) ui.Widget {
+	c := map[string][2]string{"skipped": {"#fff1d8", "#8a5612"}, "failed": {"#fceceb", "#a33b3b"}, "done": {"#e8f7ef", "#1d6b43"}, "copying": {"#e8f0fe", "#245eae"}}[kind]
+	return &mvPill{text: text, bg: c[0], ink: c[1], weight: ui.WeightBold}
 }

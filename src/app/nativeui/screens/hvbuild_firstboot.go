@@ -226,7 +226,7 @@ func (h *HvBuild) firstBootCard(plan map[string]any) ui.Widget {
 
 func (h *HvBuild) firstBootInner(plan map[string]any) ui.Widget {
 	box := ui.VBox(10)
-	head := hbHead("Install Windows hands-off (optional)", ui.NewChip("Answer ISO written on this computer; the server installs itself", ui.ChipNeutral))
+	head := hbHead("Install Windows hands-off (optional)", &mvPill{text: "Answer ISO written on this computer; the server installs itself", bg: "#e6eefb", ink: "#1d4ed8", weight: ui.WeightBold})
 	box.Children = append(box.Children, head, hbLine("For a server that is about to get Windows: an answer ISO, attached beside the Windows Server ISO, installs Windows and gives the server its name, management port (found by MAC address), VLAN, address, DNS servers, time zone, Remote Desktop, WinRM, the iSCSI service and, when asked, its domain membership. Then Read nodes works without anyone at the console.", ui.ToneMuted))
 	var names []map[string]any
 	for _, n := range hbMaps(plan, "nodes") {

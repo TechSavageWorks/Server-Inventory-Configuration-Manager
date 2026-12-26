@@ -22,6 +22,8 @@ import (
 // Compare before & after holds Discovery's compare view (Compare, set by
 // the Discovery screens).
 type ReportsArea struct {
+	// onLib runs after the saved reports were read (the Search window).
+	onLib  func()
 	chosen bool // a view was asked for, so the remembered one stays out
 	ui.Node
 	api      API
@@ -754,6 +756,9 @@ func (a *ReportsArea) loadLib(force bool) {
 			a.libPane.dirty = true
 			a.render()
 			a.relayout()
+			if a.onLib != nil {
+				a.onLib()
+			}
 		})
 	}()
 }
@@ -923,6 +928,10 @@ func (a *ReportsArea) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
 // Layout: the head (49 px) over the view, 8 px apart; the viewer is the
 // 260 px library and the canvas (toolbar over the reader or empty state).
 func (a *ReportsArea) Layout(x *ui.Ctx, r ui.Rect) {
+	if a.ctx == nil && a.View == "generate" {
+		// Chosen before the area was ever shown (Ctrl+K, a link).
+		defer func() { a.gen.Open(x) }()
+	}
 	a.ctx = x
 	a.Bounds = r
 	in := r.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 8, Left: 8})

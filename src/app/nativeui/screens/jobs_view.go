@@ -284,6 +284,37 @@ var stateOptions = func() []ui.Option {
 	return o
 }()
 
+// stateCounts is asSyncStateFilter: each state with how many servers are
+// in it.
+func stateCounts(rows []JobRow) []ui.Option {
+	o := append([]ui.Option(nil), stateOptions...)
+	for i := range o[1:] {
+		v, n := &o[i+1], 0
+		for _, r := range rows {
+			var on bool
+			switch {
+			case v.Value == "bucket:attention":
+				on = NeedsYou(r)
+			case strings.HasPrefix(v.Value, "stage:"):
+				on = StageOf(r) == v.Value[6:]
+			case strings.HasPrefix(v.Value, "bucket:"):
+				on = BucketMatches(v.Value[7:], r)
+			case v.Value == "scheduled":
+				on = Scheduled(r)
+			default:
+				on = r.State == v.Value
+			}
+			if on {
+				n++
+			}
+		}
+		if n > 0 {
+			v.Text += " (" + formatCount(n) + ")"
+		}
+	}
+	return o
+}
+
 var movedOptions = []ui.Option{{Value: "", Text: "Moved by"}, {Value: "job", Text: "Agent replication"}, {Value: "plan", Text: "Migration plans"}, {Value: "move", Text: "Move VMs"}, {Value: "vm", Text: "Not configured"}, {Value: "task", Text: "Conversions, restores, shares, SQL and DC"}}
 
 // stateTone is asStateClass: the state chip's color.
@@ -591,6 +622,7 @@ func (j *Jobs) refresh() {
 		j.fbarLabel.Text = label + ":"
 		j.fbarText.Text = plural(len(j.keys), "server") + " of " + formatCount(len(rows)) + "."
 	}
+	j.stateSel.Options = stateCounts(rows)
 	j.showNone(len(rows))
 	if j.list.Selected == "" || j.byKey[j.list.Selected].Key == "" || !contains(j.keys, j.list.Selected) {
 		j.list.Selected = j.firstPick()

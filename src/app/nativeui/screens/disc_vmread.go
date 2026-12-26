@@ -725,7 +725,17 @@ type vmReadUI struct {
 
 // vmSection is .migrate-section: a white box with a title and help.
 func vmReadSection(title *ui.Label, kids ...ui.Widget) *ui.Box {
-	b := ui.VBox(8, append([]ui.Widget{title}, kids...)...)
+	// Help paragraphs follow the title and each other closely
+	// (.migrate-help's 3 px).
+	head := ui.VBox(3, title)
+	for len(kids) > 0 {
+		l, ok := kids[0].(*ui.Label)
+		if !ok || l.Text == "" {
+			break
+		}
+		head.Children, kids = append(head.Children, l), kids[1:]
+	}
+	b := ui.VBox(8, append([]ui.Widget{head}, kids...)...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Padding: ui.Uniform(10)}
 	}
@@ -734,9 +744,8 @@ func vmReadSection(title *ui.Label, kids ...ui.Widget) *ui.Box {
 
 func vmField(ph string, max int) *ui.TextField {
 	f := ui.NewTextField(ph, nil)
-	// .migrate-row input: flex 1 1 220px, at most 360 px, 34*fz high,
-	// max(10.5px, 13*fz) text.
-	f.Height, f.Grow, f.MaxW, f.FzMin = 28, 1, 360, 10.5
+	// .migrate-row input: flex 1 1 220px, at most 360 px, 28 px high.
+	f.Height, f.Grow, f.MaxW = 28, 1, 360
 	return f
 }
 
@@ -887,6 +896,7 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 		vmRow(grow(r.out), browse), r.outStatus, r.tidyRow)
 
 	r.box = ui.VBox(8, &readPair{r: r}, save)
+	r.box.Style.Padding.Top = 8
 	r.setTidy(-1, "")
 	r.kvmSync()
 	return r

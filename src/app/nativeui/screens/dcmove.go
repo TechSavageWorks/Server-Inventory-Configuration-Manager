@@ -514,7 +514,7 @@ func dcWhy() *ui.Label {
 	return l
 }
 
-func dcLabel(s string) *ui.Label { return ui.Text(s, 12.5, ui.WeightSemibold, ui.ToneText) }
+func dcLabel(s string) *ui.Label { return ui.Text(s, 12.5, ui.WeightNormal, ui.ToneText) }
 
 // tickWith is a tick box with its tag beside it and its why under it.
 func (d *DomainControllers) tickWith(cb *ui.Checkbox, key string) ui.Widget {

@@ -786,14 +786,22 @@ func (r *Replicate) writeRunbook() {
 			r.note, r.isErr = "The runbook could not be written: "+err.Error(), true
 			return
 		}
-		r.note, r.isErr = "Wrote the runbook. It opens in the output folder.", false
-		api := r.api
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			_ = api.Post(ctx, "/api/open", map[string]any{"kind": "replrunbook"}, nil)
-		}()
+		r.note, r.isErr = "Wrote the runbook.", false
+		for _, b := range r.runbookOpen {
+			b.Hidden = false
+		}
+		r.openKind("replrunbook")
 	})
+}
+
+// openKind opens one of the app's files (openKind).
+func (r *Replicate) openKind(kind string) {
+	api := r.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = api.Post(ctx, "/api/open", map[string]any{"kind": kind}, nil)
+	}()
 }
 
 // newJob is rpNewJob: the job editor for the picked server (or the only
