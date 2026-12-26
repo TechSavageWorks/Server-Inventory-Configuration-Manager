@@ -48,9 +48,11 @@ jobs:
             if ! grep -E '^(src/app/(drive_(shift|expand|part|files|links|look|health|clean|catchup)[a-z_]*|drive_move|drive_move_windows)\.go|src/app/(Move|Expand)-WindowsDrive\.ps1|scripts/Test-DriveToolkit(Tools)?\.ps1)$' <<<"$changed"; then disks=false; fi
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/release/next ]; then
-            tree=$(git rev-parse 'HEAD^{tree}')
+            # Records of the main application's releases are no part of it.
             for head in $(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[]|select(.merged_at!=null)|.head.sha'); do
-              [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" -q .tree.sha)" = "$tree" ] || continue
+              git fetch -q --depth=1 origin "$head"
+              other=$(git diff --name-only "$head" HEAD | grep -vE '^(DEVELOPMENT_HANDOFF\.md|docs/(VALIDATION|MIGRATION_PLAN)\.md|docs/release-notes/[^/]+)$' || true)
+              if [ -n "$other" ]; then echo "Differs from the tested $head: $other"; continue; fi
               passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=test&per_page=100" -q '[.check_runs[]|select(.conclusion=="success" and .app.slug=="github-actions")]|length')
               if [ "$passed" -gt 0 ]; then tested=true; fi
             done
