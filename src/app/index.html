@@ -17565,7 +17565,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(j.state==='failed'||j.state==='failoverfailed'){return 'Failed';}
     if(j.state==='undofailed'){return 'Undo failed';}
     if(j.state==='new'){return 'Not copied yet';}
-    if(j.state==='paused'){return 'Paused';}
+    if(j.state==='paused'){return j.copyHeld?'Off since the undo':'Paused';}
     if(j.state==='failedover'){return 'Running on '+ffShort(ffTargetName(j));}
     return '';
   }
@@ -17574,6 +17574,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(j.state==='failed'){return ['sync','Copy again'];}
     if(j.state==='failoverfailed'||j.state==='undofailed'){return ['undo','Undo failover\u2026'];}
     if(j.state==='new'){return ['sync','Start copying'];}
+    if(j.copyHeld&&j.state==='paused'){return ['resume','Start copying\u2026'];}
     return null;
   }
   function ffActButton(act,label,j,primary){var b=el('button',primary?'primary-button':'secondary-button',label);b.type='button';b.setAttribute('data-ff-act',act);b.setAttribute('data-ff-id',j.id);if(/\u2026$/.test(label)){b.setAttribute('aria-haspopup','dialog');}return b;}
@@ -17617,6 +17618,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var fx=ffFixAct(j);if(fx&&!ffBusy(j)){lead.appendChild(ffActButton(fx[0],fx[1],j,true));}
       var split=el('div','dp-split'),main=el('div','dp-main');
       var w=ffWork(j);if(w){var wl=el('div','dp-cell ff-live');dpWork(wl,w,j.name);main.appendChild(wl);}
+      if(j.copyHeld){var ch=el('div','migrate-detail warning','The failover was undone and the copies are off. '+j.copyRisk+' Save those files elsewhere before you start copying again.');ch.setAttribute('data-ff-held','');main.appendChild(ch);}
       if(j.lastError){main.appendChild(errLine(j.lastError,'migrate-detail danger','fferr:'+j.id));}
       if(j.failoverError&&(j.state==='failoverfailed'||j.state==='undofailed')){main.appendChild(errLine(j.failoverError,'migrate-detail danger','fffo:'+j.id));}
       // Folders.
@@ -17640,7 +17642,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       function add(act,label){var b=ffActButton(act,label,j);acts.appendChild(b);return b;}
       if(!busy&&!j.paused&&!fo){add('sync','Copy now');}
       if(!busy&&!fo){add('check','Check');}
-      if(j.paused&&!fo){add('resume','Resume');}else if(!j.paused&&!fo&&j.state!=='failingover'&&j.state!=='undoing'){add('pause','Pause');}
+      if(j.paused&&!fo&&!j.copyHeld){add('resume','Resume');}else if(!j.paused&&!fo&&j.state!=='failingover'&&j.state!=='undoing'){add('pause','Pause');}
       if(busy&&j.activity&&j.activity.kind!=='failover'&&j.activity.kind!=='undo'){add('stop','Stop');}
       if(!busy&&j.state!=='failedover'&&j.state!=='undofailed'&&ffSynced(j)){add('failover',j.state==='failoverfailed'?'Fail over again\u2026':'Fail over\u2026');}
       if(!busy&&j.undo){add('undo','Undo failover\u2026');}
@@ -17661,9 +17663,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(act==='edit'){ffWizardOpen(j);return;}
     if(act==='failover'){ffFoOpen(j);return;}
     if(act==='passwords'){ffPassOpen(j);return;}
-    if(act==='undo'){openMigrateDialog({title:'Undo the failover of '+j.name,paragraphs:['The new server stops sharing the folders, gives back the old server\'s address and name and removes any DNS change, then the old server is started again if it was shut down. The files on the new server are kept.'],label:'Old server',expected:ffShort(j.source),button:'Undo failover',understand:'I understand '+ffShort(j.source)+' takes the shares back now',path:'/api/filejobs',body:{action:'undo',id:j.id},field:'confirm',after:function(){ffLoad();}});return;}
+    if(act==='undo'){openMigrateDialog({title:'Undo the failover of '+j.name,paragraphs:['The new server stops sharing the folders, gives back the old server\'s address and name and removes any DNS change, then you start '+ffShort(j.source)+' again if it was shut down. Files saved on '+ffShort(ffTargetName(j))+' since the failover stay there, but they are not copied to '+ffShort(j.source)+'. The copies stay off until you start them again.'],label:'Old server',expected:ffShort(j.source),button:'Undo failover',understand:'I understand '+ffShort(j.source)+' takes the shares back now',path:'/api/filejobs',body:{action:'undo',id:j.id},field:'confirm',after:function(){ffLoad();}});return;}
     if(act==='delete'){openMigrateDialog({title:'Delete '+j.name,paragraphs:['The job and its kept passwords are removed. The folders already copied stay on the new server, and nothing changes on the old server.'],label:'Job',expected:j.name,button:'Delete job',understand:'I understand the job '+j.name+' is removed',path:'/api/filejobs',body:{action:'delete',id:j.id},field:'confirm',after:function(){ff.pick='';ffLoad();}});return;}
     if(act==='forget'){cfmAsk({force:true,title:'Forget the passwords of '+j.name,text:'The job stops copying until you type them again.',button:'Forget'},function(){ffPost({action:'forget',id:id});});return;}
+    if(j.copyHeld&&(act==='resume'||act==='sync')){cfmAsk({force:true,title:'Start copying '+j.name+' again',alert:j.copyRisk,text:['Copying makes the folders on '+ffShort(ffTargetName(j))+' match '+ffShort(j.source)+' again. First save every file you still need from there to a folder outside this job.'],button:'Start copying'},function(){ffPost({action:act,id:id,confirm:ffShort(j.source)});});return;}
     ffPost({action:act,id:id});
   }
   // Passwords dialog.
@@ -17682,7 +17685,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     ff.fo={id:j.id,preview:null};var f=j.failover||{},more=[];
     if(f.shutdown){more.push('shuts '+ffShort(j.source)+' down');}if(f.takeAddress){more.push('gives this address to '+ffShort(ffTargetName(j))+': '+ipMaskText(f.address));}if(f.name==='alias'){more.push('makes '+ffShort(ffTargetName(j))+' answer to the old name');}if(f.name==='dns'){more.push('points the old name\'s DNS record at the new server');}
     byId('ffFoTitle').textContent='Fail over '+j.name;
-    byId('ffFoSay').textContent='Disconnect users from '+ffShort(j.source)+' and stop them writing to it first: the application does not close its shares, and changes made after the last copy stay there. A last copy is made, then '+ffShort(ffTargetName(j))+' shares the folders with the old names and permissions'+(more.length?', and '+more.join(', '):'')+'. Undo puts everything back.';
+    byId('ffFoSay').textContent='Disconnect users from '+ffShort(j.source)+' and stop them writing to it first: the application does not close its shares, and changes made after the last copy stay there. A last copy is made, then '+ffShort(ffTargetName(j))+' shares the folders with the old names and permissions'+(more.length?', and '+more.join(', '):'')+'. Undo puts the old server back; files saved on the new server by then stay on the new server.';
     byId('ffFoDown').checked=false;byId('ffFoPlan').textContent='';byId('ffFoConfirmBox').classList.add('hidden');byId('ffFoError').classList.add('hidden');byId('ffFoWhy').textContent='';byId('ffFoConfirm').value='';
     var tick=byId('ffFoConfirmTick');if(tick){tick.checked=false;}
     ffFoSync();actShow(byId('ffFoForm'),true);

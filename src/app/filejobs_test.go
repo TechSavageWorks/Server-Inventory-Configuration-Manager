@@ -1304,7 +1304,7 @@ func TestFileJobChangedOutsideTheApplicationNeverRuns(t *testing.T) {
 	if due := r2.Due(); len(due) != 0 {
 		t.Fatalf("a changed job must not be due: %v", due)
 	}
-	if err := r2.SetPaused(saved.ID, false); err != nil {
+	if err := r2.SetPaused(saved.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := r2.RunSync(saved.ID); err == nil || !strings.Contains(err.Error(), "no longer passes its checks") {
@@ -1476,5 +1476,126 @@ func TestFileJobUndoInterruptedByARestartIsUndoFailed(t *testing.T) {
 		if got := ffStateOf(*j, nil, false); got != "undofailed" {
 			t.Fatalf("%s: state %q, want undofailed", name, got)
 		}
+	}
+}
+
+// ffFailOver runs a job's failover to its end.
+func ffFailOver(t *testing.T, r *ffRunner, id string, down bool) {
+	t.Helper()
+	p, err := r.Preview(id, down)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(id, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+}
+
+// Rule 481: a copy after an Undo mirrors the old server over the files users
+// saved on the new one (lab, 2026-12-26). None starts by itself, also after a
+// restart, and every way to start one needs a person's confirmation.
+func TestFileJobNothingCopiesAfterAnUndoUntilAllowed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file-jobs.json")
+	fake := &ffFake{}
+	r := newFFRunner(path, fake)
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	ffFailOver(t, r, saved.ID, false)
+	done := make(chan struct{})
+	if err := r.StartUndo(saved.ID, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	copies := len(fake.plans)
+	held := func(r *ffRunner, when string) {
+		t.Helper()
+		v := r.View()[0]
+		if v.State != "paused" || !v.CopyHeld || v.CopyRisk == "" || len(r.Due()) != 0 {
+			t.Fatalf("%s: state %s held %v due %v", when, v.State, v.CopyHeld, r.Due())
+		}
+		for _, name := range []string{"", "FS09"} {
+			if r.SetPaused(saved.ID, false, name) == nil || r.SyncNow(saved.ID, name) == nil {
+				t.Fatalf("%s: copying started with confirmation %q", when, name)
+			}
+		}
+		if r.RunSync(saved.ID) == nil {
+			t.Fatalf("%s: a copy ran", when)
+		}
+		if _, err := r.Preview(saved.ID, false); err == nil || !strings.Contains(err.Error(), "deleted or replaced") {
+			t.Fatalf("%s: a new failover's final copy must be refused: %v", when, err)
+		}
+		if _, err := r.Preview(saved.ID, true); err != nil {
+			t.Fatalf("%s: sharing the folders as they are copies nothing: %v", when, err)
+		}
+		if len(fake.plans) != copies {
+			t.Fatalf("%s: the engine ran", when)
+		}
+	}
+	held(r, "after the undo")
+	r = newFFRunner(path, fake)
+	held(r, "after a restart")
+	// A change of the job keeps the hold and cannot lift it.
+	edit := r.View()[0].ffJob
+	edit.Minutes, edit.Paused, edit.UndoneAt, edit.CopyBackAt = 30, false, time.Time{}, time.Now().Add(time.Hour)
+	if _, err := r.Save(edit, nil, "ADMIN01"); err != nil {
+		t.Fatal(err)
+	}
+	held(r, "after a change")
+	// An Undo by an earlier version left the job due at once.
+	r.mu.Lock()
+	r.jobs[0].Paused, r.jobs[0].NextSync = false, time.Now()
+	r.mu.Unlock()
+	held(r, "undone by an earlier version")
+	if err := r.SetPaused(saved.ID, false, "fs01"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Due()) != 1 || r.View()[0].CopyHeld {
+		t.Fatal("a confirmed start must copy")
+	}
+	if err := r.RunSync(saved.ID); err != nil || len(fake.plans) != copies+1 {
+		t.Fatalf("the allowed copy did not run: %v", err)
+	}
+	if v := r.View()[0]; v.State != "insync" || v.CopyHeld {
+		t.Fatalf("after the allowed copy: %+v", v.State)
+	}
+}
+
+// Rule 481: once a try has copied and shared the folders, failing over again
+// must not copy over what users saved since.
+func TestFileJobRetriedFailoverNeverCopiesAgain(t *testing.T) {
+	fake := &ffFake{aliasFails: 1}
+	r := newFFRunner(filepath.Join(t.TempDir(), "file-jobs.json"), fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "alias"}
+	saved, err := r.Save(job, &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	ffFailOver(t, r, saved.ID, false)
+	copies := len(fake.plans)
+	if v := r.View()[0]; v.State != "failoverfailed" || v.Undo == nil || !v.Undo.Copied {
+		t.Fatalf("the first try should stop at the name: %s %+v", v.State, v.Undo)
+	}
+	// Saved by a version that did not note it.
+	r.mu.Lock()
+	r.jobs[0].Undo.Copied = false
+	r.mu.Unlock()
+	ffFailOver(t, r, saved.ID, false)
+	if v := r.View()[0]; v.State != "failedover" || len(v.Undo.Shares) == 0 {
+		t.Fatalf("the second try: %s %+v", v.State, v.Undo)
+	}
+	if len(fake.plans) != copies {
+		t.Fatal("the second try copied over the shared folders")
 	}
 }

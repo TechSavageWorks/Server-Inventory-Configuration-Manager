@@ -401,12 +401,12 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 		ok(nil)
 		return
 	case "sync":
-		err = r.SyncNow(in.ID)
+		err = r.SyncNow(in.ID, in.Confirm)
 		if err == nil {
 			go a.runFileSync(r, in.ID)
 		}
 	case "pause", "resume":
-		err = r.SetPaused(in.ID, in.Action == "pause")
+		err = r.SetPaused(in.ID, in.Action == "pause", in.Confirm)
 	case "stop":
 		err = r.Stop(in.ID)
 	case "passwords":

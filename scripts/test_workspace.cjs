@@ -10110,6 +10110,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
   assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
  }finally{await f.close();}});
+ await check('Replicate folders: after an undo nothing copies until the person has read what a copy removes',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.state.ui={schema:1,confirmStyle:'none'};
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to FS02',source:'FS01.corp.example.com',target:'FS02',state:'paused',paused:true,copyHeld:true,copyRisk:'Files saved on FS02 since the failover would be deleted or replaced by the versions on FS01.corp.example.com.',lastSync:'2026-12-09T10:00:00Z',minutes:15,items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',synced:true,status:'done'}]}];
+  await goTool(f,'files');
+  await p.waitForSelector('tr[data-ff-job="fj1"]');
+  assert((await p.locator('#ffPane [data-ff-held]').innerText()).includes('deleted or replaced'),'the pane says what a copy removes');
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'-held.png'});}
+  const calls=()=>f.filejobs.calls.filter(c=>c.body&&(c.body.action==='resume'||c.body.action==='sync'));
+  await p.locator('tr[data-ff-job="fj1"] [data-ff-act="resume"]').click();
+  await p.waitForSelector('#cfmDialog[open]');
+  assert((await p.locator('#cfmDialog').innerText()).includes('deleted or replaced'),'the question says it too, also with confirmations off');
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ask.png'});}
+  await p.locator('#cfmDialogCancel').click();assert.equal(calls().length,0,'Cancel starts nothing');
+  await p.locator('tr[data-ff-job="fj1"] [data-ff-act="resume"]').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#cfmDialog[open]'));await p.waitForTimeout(200);
+  assert.equal(calls().length,1);assert.equal(calls()[0].body.confirm,'FS01');
+ }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   await goTool(f,'files');
