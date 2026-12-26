@@ -1690,7 +1690,7 @@ func (r *Replicate) rpAlsoBox(j RpJob) []ui.Widget {
 		}
 		rows = append(rows, []ui.Widget{who, stc, ui.Text(rp, 12, ui.WeightNormal, ui.ToneText), ui.Text(sent, 12, ui.WeightNormal, ui.ToneText), fw})
 	}
-	return []ui.Widget{ui.Text("Other targets", 13, ui.WeightBold, ui.ToneText), simpleTable([]string{"Target", "State", "Recovery point", "Sent last round", "Passes on to"}, []float64{170, 170, 130, 110, 0}, rows)}
+	return []ui.Widget{ui.Text("Other targets", 13, ui.WeightBold, ui.ToneText), simpleTable([]string{"Target", "State", "Recovery point", "Sent last round", "Passes on to"}, rows)}
 }
 
 // lcRowView is lcRowView: the live cutover a job row shows, while it runs

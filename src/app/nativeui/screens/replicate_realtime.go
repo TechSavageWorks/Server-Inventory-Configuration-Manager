@@ -97,12 +97,9 @@ func (f *rpFiles) vsPostRaw(body map[string]any, done func(error, json.RawMessag
 	}()
 }
 
-// openRealtime is the Real-time copy fold.
-func (f *rpFiles) openRealtime() {
+// fillRealtime is what the Real-time copy fold holds.
+func (f *rpFiles) fillRealtime() {
 	e := f.e
-	if e.r.ctx == nil {
-		return
-	}
 	status := formHelp("")
 	table := ui.VBox(6)
 	apps := ui.VBox(6)
@@ -145,12 +142,9 @@ func (f *rpFiles) openRealtime() {
 	native.Tooltip = "Review a saved file job and set up a Windows, SQL Server or Exchange copy."
 	row := ui.HBox(8, check, native, grow(status))
 	row.Align = ui.AlignCenter
-	body := ui.VBox(12,
+	f.realtime.body.Children = []ui.Widget{
 		formHelp("Check both servers without changing the job. Quick file copies can follow the Windows journal automatically. Open Native replication to review a saved file job and set up a Windows, SQL Server or Exchange copy."),
-		row, table, apps)
-	d := ui.NewDrawer("Real-time copy", body)
-	d.Width = 760
-	d.Open(e.r.ctx)
+		row, table, apps}
 	if f.rt != nil {
 		f.drawRealtime(table, apps, status)
 	}
@@ -207,7 +201,7 @@ func (f *rpFiles) drawRealtime(table, apps *ui.Box, status *ui.Label) {
 	}
 	table.Children = nil
 	if len(rows) > 0 {
-		table.Children = []ui.Widget{simpleTable([]string{"Drive", "Now", "Storage Replica", "Checks"}, []float64{70, 150, 0, 120}, rows)}
+		table.Children = []ui.Widget{simpleTable([]string{"Drive", "Now", "Storage Replica", "Checks"}, rows)}
 	}
 	apps.Children = nil
 	for _, m := range r.Server {
@@ -224,7 +218,7 @@ func (f *rpFiles) drawRealtime(table, apps *ui.Box, status *ui.Label) {
 			sum += " · Check Storage Replica setup for " + plural(sr, "drive")
 		}
 	}
-	f.realtime.Text = "Real-time copy: " + sum + "…"
+	f.rtNote.Text = sum
 	st := ""
 	if r.Source.Error != "" {
 		st = r.Source.Error + " "
@@ -338,15 +332,21 @@ func (f *rpFiles) netKey(pl *VSPlan) string {
 	return string(b)
 }
 
-// netLabel is the button's words (vsNetMode).
+// netLabel is the fold's note (vsNetMode).
 func (f *rpFiles) netLabel() {
 	pl := f.netPlan()
-	f.network.Tooltip = "Pair each static IPv4 adapter with the target's adapter."
 	mode := "Automatic"
 	if pl != nil && len(pl.Network) > 0 {
 		mode = itoa(len(pl.Network)) + " mapped"
 	}
-	f.network.Text = "Network adapters at cutover: " + mode + "…"
+	f.netNote.Text = mode
+	if len(f.network.body.Children) > 0 && f.netKeyAt != f.netKey(pl) {
+		// Another plan: what was read belongs to the one before.
+		f.network.body.Children = nil
+		if f.network.open() {
+			f.fillNetwork()
+		}
+	}
 }
 
 type nicRow struct {
@@ -356,13 +356,10 @@ type nicRow struct {
 	note   *ui.Label
 }
 
-// openNetwork is the Network adapters at cutover fold.
-func (f *rpFiles) openNetwork() {
+// fillNetwork is what the Network adapters at cutover fold holds.
+func (f *rpFiles) fillNetwork() {
 	e := f.e
 	pl := f.netPlan()
-	if e.r.ctx == nil {
-		return
-	}
 	// Without the drives read, only the explanation shows and Read adapters
 	// is off, as on the page.
 	mapped := pl != nil && len(pl.Network) > 0
@@ -516,7 +513,7 @@ func (f *rpFiles) openNetwork() {
 		}
 		grid.Children = nil
 		if len(trs) > 0 {
-			grid.Children = []ui.Widget{simpleTable([]string{"Source settings", "Target adapter now", "At cutover"}, []float64{220, 260, 0}, trs)}
+			grid.Children = []ui.Widget{simpleTable([]string{"Source settings", "Target adapter now", "At cutover"}, trs)}
 		}
 		save.Hidden = len(rows) == 0
 		valid := check()
@@ -600,19 +597,16 @@ func (f *rpFiles) openNetwork() {
 	if pl == nil {
 		read.Disabled, read.Tooltip = true, "Read this source server's drives first."
 	}
-	save = ui.PrimaryButton("Save adapter choices", func() { action("saveAdapters") })
+	save = ui.SecondaryButton("Save adapter choices", "", func() { action("saveAdapters") })
 	save.Hidden = true
 	if mapped {
 		msg.Text = "Saved on the target. Read adapters to review the mapping."
 	}
-	body := ui.VBox(12,
+	saveRow := ui.HBox(8, save, grow(msg))
+	saveRow.Align = ui.AlignCenter
+	f.network.body.Children = []ui.Widget{
 		formHelp("Automatic matching uses the original MAC or a single available adapter. If the server has several networks, pair each static IPv4 adapter with the correct target. The moved server applies the settings on first boot."),
-		ui.HBox(8, read, reset, ui.Spacer()), grid, msg)
-	cl := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("Network adapters at cutover", body, save, cl)
-	d.Width = 860
-	closeFn := d.Open(e.r.ctx)
-	cl.OnClick = func() { closeFn() }
+		ui.HBox(8, read, reset, ui.Spacer()), grid, saveRow}
 	if f.netInv != nil {
 		populate(f.netInv)
 	}
@@ -630,10 +624,10 @@ func (f *rpFiles) netCheck(pl *VSPlan, add func(level, title, detail string, foc
 	}
 	switch {
 	case review != "":
-		add("warn", "Network plan", review, f.network, "")
+		add("warn", "Network plan", review, f.network.link, "")
 	case mapped > 0:
-		add("pass", "Network plan", plural(mapped, "adapter")+" mapped. The settings will be checked again at cutover.", f.network, "")
+		add("pass", "Network plan", plural(mapped, "adapter")+" mapped. The settings will be checked again at cutover.", f.network.link, "")
 	default:
-		add("unknown", "Network plan", "Automatic matching. Review static addresses if the server has multiple networks.", f.network, "")
+		add("unknown", "Network plan", "Automatic matching. Review static addresses if the server has multiple networks.", f.network.link, "")
 	}
 }

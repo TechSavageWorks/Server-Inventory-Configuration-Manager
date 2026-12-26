@@ -80,7 +80,7 @@ func (r *Replicate) targetPane(id string) {
 		role = "This computer (target)"
 	}
 	kind, statusTone := "Windows target", "warning"
-	if t.Live.Info.IsHyperV {
+	if t.Live.Info != nil && t.Live.Info.IsHyperV {
 		kind = "Hyper-V host"
 	}
 	if tone == "good" {
@@ -418,7 +418,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		add(&ui.Task{Text: "Application recovery tests…", Icon: "verify", Disabled: r.busy, Tooltip: "Record an application owner's recovery test for this file job", OnClick: func() { r.openTrial(agentID, jobID) }})
 	}
 	if seeded && !platformTest && !spec.FilesOnly && alive.Reachable && !done && !busy {
-		add(&ui.Task{Text: "Test failover", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
+		// Not on a platform with its own test: Start VMs from copies.
+		add(&ui.Task{Text: "Test failover", Icon: "test", Disabled: off, OnClick: r.openFailover})
 	}
 	if done {
 		fin := "Finish the move…"

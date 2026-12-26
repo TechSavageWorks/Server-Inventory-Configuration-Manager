@@ -19,9 +19,12 @@ import (
 
 // rpAdd is the open drawer.
 type rpAdd struct {
-	r     *Replicate
-	d     *ui.Drawer
-	close func()
+	// The folds under the form: setup on the server itself, and an agent by key.
+	setup, manual *foldHere
+	keyAddr       *ui.TextField
+	r             *Replicate
+	d             *ui.Drawer
+	close         func()
 	// onClosed runs once the drawer has closed.
 	onClosed func()
 	role     string
@@ -187,10 +190,7 @@ func (a *rpAdd) build() {
 	a.log = &ui.TextArea{ReadOnly: true, Mono: true, FontSize: 12, Radius: 8, Fill: logFill, Line: logLine, Ink: logInk}
 	a.log.MinH, a.log.Rows = 120, 8
 	a.log.Hidden = true
-	manual := ui.HBox(16,
-		ui.NewLinkButton("Or set up an agent on the server itself", func() { a.openSetupHere("") }),
-		ui.NewLinkButton("Or add an agent by its key", func() { a.openAddByKey("") }))
-	manual.Wrap = true
+	a.setup, a.manual = a.setupFold(), a.keyFold()
 	install := card("Install the agent on the servers you are copying",
 		withTip(formHelp("Only the source servers get the agent."), "The new machines run a receiver instead, which a job starts for you under Where the copy goes."),
 		find,
@@ -200,7 +200,7 @@ func (a *rpAdd) build() {
 		a.sign.box,
 		ui.HBox(12, a.userF, passF),
 		ui.HBox(12, portF, a.sshF),
-		a.results, a.log, manual)
+		a.results, a.log, underLine(a.setup.box), underLine(a.manual.box))
 	a.srcPane = ui.VBox(10, install)
 
 	// Target: start the service over PowerShell remoting.
@@ -743,9 +743,30 @@ func (r *Replicate) OpenAgentSetup(host string) {
 	}
 }
 
-// openSetupHere is the "Or set up an agent on the server itself" fold as a
-// right-side drawer: the Windows and Linux commands with Copy.
+// openSetupHere is rpOpenSetup's local setup: both folds open, with the
+// server's name filled in.
 func (a *rpAdd) openSetupHere(host string) {
+	a.setup.set(true)
+	a.manual.set(true)
+	if host != "" {
+		a.keyAddr.SetValue(host)
+		a.keyAddr.OnChange(host)
+	}
+	a.d.Reveal(a.r.ctx, a.setup.link)
+}
+
+// underLine is .rp-manual: a fold under a thin line.
+func underLine(w ui.Widget) *ui.Box {
+	b := ui.VBox(0, w)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#e3e8f0"), ui.TwinFill), BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 8}}
+	}
+	return b
+}
+
+// setupFold is "Or set up an agent on the server itself": the Windows and
+// Linux commands with Copy.
+func (a *rpAdd) setupFold() *foldHere {
 	r := a.r
 	status := formHelp("")
 	copyCmd := func(text string) func() {
@@ -759,51 +780,55 @@ func (a *rpAdd) openSetupHere(host string) {
 		}
 	}
 	code := func(t string) *ui.TextArea {
-		c := &ui.TextArea{ReadOnly: true, Mono: true, FontSize: 12, Radius: 8, Fill: logFill, Line: logLine, Ink: logInk}
+		// .rp-setup-command: plain words that can be selected, no box.
+		th := ui.Light
+		if r.ctx != nil {
+			th = r.ctx.Theme
+		}
+		c := &ui.TextArea{ReadOnly: true, Mono: true, FontSize: 12, Fill: th.Panel, Line: th.Panel, Ink: th.Muted}
 		c.SetValue(t)
 		c.Rows = strings.Count(t, "\n") + 1
 		return c
 	}
 	winCmd := `.\Server-Inventory-Configuration-Manager.exe --agent-install`
 	linCmd := "chmod u+x ./simm-agent-linux-amd64\nsudo ./simm-agent-linux-amd64 --agent-install"
-	wrap := func(t string) *ui.Label { l := formHelp(t); l.Tone = ui.ToneText; return l }
-	win := card("Windows source server",
+	wrap := formHelp
+	inner := func(title string, kids ...ui.Widget) ui.Widget {
+		return linedBox(9, ui.Insets{Top: 11, Right: 11, Bottom: 11, Left: 11}, newFoldHere(title, 13, true, "#23334b", 8, r.relayout, kids...).box)
+	}
+	win := inner("Windows source server",
 		wrap("Easiest: open this application on the source server and click this computer's role chip at the top of the window (or Set up this computer… below). Or open a terminal as administrator in the folder containing the signed application and run:"),
 		code(winCmd), ui.HBox(0, ui.SecondaryButton("Copy Windows command", "", copyCmd(winCmd)), ui.Spacer()),
-		wrap("Find agents then lists it, and Pair adds it. To pair by hand instead, keep the agent key and certificate thumbprint it prints and add it by its key; --agent-pair prints a new key for an agent already installed. Installation creates the service on that server only."))
-	lin := card("Linux source server",
+		wrap("Find agents then lists it, and Pair adds it. To pair by hand instead, keep the agent key and certificate thumbprint it prints and add it below; --agent-pair prints a new key for an agent already installed. Installation creates the service on that server only."))
+	lin := inner("Linux source server",
 		wrap("On the source server, use the Linux agent from this same release and run:"),
 		code(linCmd), ui.HBox(0, ui.SecondaryButton("Copy Linux commands", "", copyCmd(linCmd)), ui.Spacer()),
-		wrap("Keep the agent key and certificate thumbprint it prints. Add that server by its key. LVM volumes use snapshots; other mounted partitions need the job's explicit live-read choice."))
-	byKey := ui.SecondaryButton("Add an agent by its key…", "", func() { a.openAddByKey(host) })
-	d := ui.NewDrawer("Set up an agent on the server itself", ui.VBox(10, win, lin, status), byKey)
-	d.Kind = ui.DrawerFold
-	d.Open(r.ctx)
+		wrap("Keep the agent key and certificate thumbprint it prints. Add that server below. LVM volumes use snapshots; other mounted partitions need the job's explicit live-read choice."))
+	cards := ui.VBox(7, win, lin)
+	cards.Style.Padding = ui.Insets{Top: 10, Right: 10, Bottom: 10, Left: 10}
+	return newFoldHere("Or set up an agent on the server itself", 12.5, true, "#23334b", 8, r.relayout, cards, status)
 }
 
-// openAddByKey is the "Or add an agent by its key" fold as a right-side
-// drawer: POST /api/repl/agent {action: add, address, thumbprint, key}.
-func (a *rpAdd) openAddByKey(host string) {
+// keyFold is "Or add an agent by its key": POST /api/repl/agent {action:
+// add, address, thumbprint, key}.
+func (a *rpAdd) keyFold() *foldHere {
 	r := a.r
 	addr := formInput("", 0)
-	addr.SetValue(host)
+	a.keyAddr = addr
 	thumb := formInput("", 0)
 	key := formInput("", 0)
 	key.Password = true
 	status := formHelp("")
-	run := ui.PrimaryButton("Add agent", nil)
+	run := ui.SecondaryButton("Add agent", "", nil)
 	sync := func(string) {
 		run.Disabled = r.busy || strings.TrimSpace(addr.Value) == "" || strings.TrimSpace(thumb.Value) == "" || strings.TrimSpace(key.Value) == ""
 		r.relayout()
 	}
 	addr.OnChange, thumb.OnChange, key.OnChange = sync, sync, sync
-	d := ui.NewDrawer("Add an agent by its key", ui.VBox(10,
+	fold := newFoldHere("Or add an agent by its key", 12.5, true, "#23334b", 8, r.relayout,
 		smallField("Server (name or address, with :port if not 44390)", addr),
 		smallField("Certificate thumbprint", thumb),
-		smallField("Agent key", key), status), run)
-	d.Kind = ui.DrawerFold
-	closeFn := d.Open(r.ctx)
-	d.OnClose = func() { key.SetValue("") }
+		smallField("Agent key", key), ui.HBox(0, run, ui.Spacer()), status)
 	run.OnClick = func() {
 		body := map[string]any{"action": "add", "address": strings.TrimSpace(addr.Value), "thumbprint": thumbHex(thumb.Value), "key": strings.TrimSpace(key.Value)}
 		run.Disabled = true
@@ -827,13 +852,15 @@ func (a *rpAdd) openAddByKey(host string) {
 				if name == "" {
 					name = "the agent"
 				}
-				closeFn()
-				a.say("Added "+name+".", false)
+				a.setup.set(false)
+				status.Text, status.Tone = "Added "+name+".", ui.ToneMuted
+				sync("")
 			})
 			r.load()
 		}()
 	}
 	sync("")
+	return fold
 }
 
 // openPicker is rpOpenPicker for #rpPickServers: the shared server picker,

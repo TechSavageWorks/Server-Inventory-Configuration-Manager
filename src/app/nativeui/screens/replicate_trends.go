@@ -532,12 +532,11 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 	choose(n - 1)
 	out = append(out, v.vrDetailsLink("Readings table · "+strconv.Itoa(n), "Readings table", func() ui.Widget {
 		heads := []string{"Observed", "State"}
-		widths := []float64{150, 190}
 		for _, s := range series {
-			heads, widths = append(heads, s.name), append(widths, 100)
+			heads = append(heads, s.name)
 		}
 		if mode == "pending" {
-			heads, widths = append(heads, "Change"), append(widths, 90)
+			heads = append(heads, "Change")
 		}
 		var body [][]ui.Widget
 		cell := func(s string) ui.Widget { return ui.Text(s, 12, ui.WeightNormal, ui.ToneText) }
@@ -552,7 +551,7 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 			}
 			body = append(body, r)
 		}
-		return simpleTable(heads, widths, body)
+		return simpleTable(heads, body)
 	}))
 	return out
 }

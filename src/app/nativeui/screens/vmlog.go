@@ -40,6 +40,7 @@ type VMLogWindow struct {
 	path   *ui.Label
 	status *ui.Label
 	follow *ui.Checkbox
+	fold   *foldHere
 	acts   *ui.LinkButton
 	list   []VMLogAction
 	loaded bool
@@ -77,10 +78,12 @@ func (j *Jobs) openVMLog(name string) *VMLogWindow {
 	})
 	bar := ui.HBox(8, copyB, save, folder, w.follow, w.status)
 	bar.Wrap, bar.RowGap, bar.Align = true, 8, ui.AlignCenter
-	w.acts = ui.NewLinkButton("Recent actions", w.openActions)
+	fold := newFoldHere("Recent actions", 12.5, true, "#334156", 8, j.relayout)
+	fold.fill = w.drawActions
+	w.fold, w.acts = fold, fold.link
 	kids := []ui.Widget{bar, w.path}
 	if name != "" {
-		kids = append(kids, ui.HBox(0, w.acts))
+		kids = append(kids, noteFrame(fold.box))
 	}
 	kids = append(kids, w.text)
 	title := "Log"
@@ -167,8 +170,16 @@ func (w *VMLogWindow) load() {
 	}()
 }
 
-// setActions is vmLogActions' summary; the table opens in its own drawer
-// (no folds, rule 330).
+// noteFrame is .nw-advanced: a fold in its own pale card.
+func noteFrame(w ui.Widget) *ui.Box {
+	b := ui.VBox(0, w)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#fbfcfe"), ui.TwinFill), Padding: ui.Insets{Top: 7, Right: 11, Bottom: 7, Left: 11}}
+	}
+	return b
+}
+
+// setActions is vmLogActions.
 func (w *VMLogWindow) setActions(list []VMLogAction) {
 	w.list = list
 	failed := 0
@@ -182,13 +193,16 @@ func (w *VMLogWindow) setActions(list []VMLogAction) {
 		t += ", " + formatCount(failed) + " failed"
 	}
 	w.acts.Text = t + ")"
+	if w.fold.open() {
+		w.drawActions()
+	}
 }
 
 var vlResult = map[string]string{"done": "Done", "failed": "Failed", "started": "Started"}
 var vlResultInk = map[string]string{"done": "#1f6a3a", "failed": "#9b2c22", "started": "#1f4fa8"}
 
-// openActions shows the recent actions table.
-func (w *VMLogWindow) openActions() {
+// drawActions fills the recent actions table.
+func (w *VMLogWindow) drawActions() {
 	cell := func(s string, wd float64, wrap bool) *ui.Label {
 		l := ui.Text(s, 12, ui.WeightNormal, ui.ToneText)
 		l.Wrap = wrap
@@ -234,9 +248,7 @@ func (w *VMLogWindow) openActions() {
 		}
 		rows = append(rows, line(ui.HBox(12, cell(FmtWhen(a.At, now, false), 150, false), cell(act, 200, true), cell(a.By, 140, true), res, cell(a.Text, 0, true))))
 	}
-	d := ui.NewDrawer(w.acts.Text+": "+w.name, ui.VBox(0, rows...))
-	d.Width = ui.DrawerWide
-	d.Open(w.j.ctx)
+	w.fold.body.Children = []ui.Widget{newCapBox(0.3, ui.VBox(0, rows...))}
 }
 
 // copyAll is vmLogCopy.

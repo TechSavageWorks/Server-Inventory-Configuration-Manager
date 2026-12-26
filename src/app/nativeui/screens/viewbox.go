@@ -26,3 +26,25 @@ func (b *viewBox) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	}
 	return ui.Size{W: avail.W, H: h}
 }
+
+// capBox scrolls by itself once its content is taller than a share of the
+// window (max-height in vh).
+type capBox struct {
+	ui.Box
+	list  ui.Widget
+	share float64
+}
+
+func newCapBox(share float64, list ui.Widget) *capBox {
+	b := &capBox{list: list, share: share}
+	b.Children = []ui.Widget{ui.NewScroll(list)}
+	return b
+}
+
+func (b *capBox) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	h := b.list.Measure(x, ui.Size{W: avail.W, H: 1e6}).H
+	if x.UI != nil {
+		h = math.Min(h, x.UI.WindowSize().H*b.share)
+	}
+	return ui.Size{W: avail.W, H: h}
+}

@@ -128,8 +128,11 @@ type rpEditor struct {
 	fanList *ui.Box
 	fanAdd  *ui.Button
 	fanWhy  *ui.Label
-	fanOpen *ui.LinkButton
-	fanNote *ui.Label
+	fanFold *foldHere
+	// The editor's other folds open in place too.
+	features, checks, methodFold *foldHere
+	checksMore                   *ui.LinkButton
+	fanNote                      *ui.Label
 
 	// Checks (rpRenderChecks, mcRender).
 	compat      *rpCompat
@@ -144,7 +147,6 @@ type rpEditor struct {
 	hidePassed  *ui.Checkbox
 	checkedAt   *ui.Label
 	checkList   *ui.Box
-	checksClose func()
 	featList    *ui.Box
 
 	// fv is the drive copy block (drives copied as files).
@@ -303,8 +305,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 		chkRow)
 
 	e.fanLoad(spec)
-	fanRow := ui.HBox(6, e.fanOpen, e.fanNote)
-	fanRow.Align = ui.AlignCenter
+	fanRow := e.fanFold.box
 
 	// Disks.
 	e.refresh = ui.SecondaryButton("Refresh disks", "", func() { e.readDisks(true) })
@@ -380,26 +381,34 @@ func (e *rpEditor) build(a RpAgentRow) {
 	help := formHelp("Runs on " + host + ": its agent takes the snapshots and sends the disks straight to the receiver.")
 	e.compat = &rpCompat{}
 	e.mcPeers = &rpPeersW{}
-	e.mcSummary = foldText("Check selected features", 14, true, "#2563eb", e.openFeatures)
+	e.features = newFoldHere("Check selected features", 14, true, "#2563eb", 6, r.relayout)
+	e.mcSummary, e.featList = e.features.link, e.features.body
+	e.features.fill = e.drawFeatures
 	e.mcCheck = ui.NewLinkButton("Check versions", e.mcRefresh)
 	e.mcMessage = bodyText("", 14, ui.WeightNormal, "#1b2333")
 	e.mcMessage.Hidden = true
 	mcLinks := ui.HBox(8, e.mcSummary, ui.Spacer(), e.mcCheck)
 	mcLinks.Align = ui.AlignCenter
-	mcFoot := ui.VBox(6, mcLinks, e.mcMessage)
+	mcFoot := ui.VBox(6, mcLinks, e.featList, e.mcMessage)
 	mcFoot.Style.Padding = ui.Insets{Top: 7, Right: 12, Bottom: 7, Left: 12}
 	health := linedBox(11, ui.Insets{Top: 1, Right: 1, Bottom: 1, Left: 1}, e.mcPeers, mcFoot)
 	e.checkTotals = ui.HBox(5)
-	checksLink := ui.NewLinkButton("Job checks", e.openChecks)
-	checksLink.Bare = true
-	more := ui.NewLinkButton("›", e.openChecks)
+	e.checks = newFoldHere("Job checks", 12, true, "#1f5fbf", 7, r.relayout)
+	e.checks.fill, e.checks.gone = e.fillChecks, e.leaveChecks
+	checksLink := e.checks.link
+	checksLink.Bare, checksLink.Fold = true, false
+	toggle := func() { e.checks.set(!e.checks.open()) }
+	more := ui.NewLinkButton("›", toggle)
 	more.Bare, more.Label = true, "Open Job checks"
+	e.checksMore = more
 	checksRow := ui.HBox(5, checksLink, e.checkTotals, more)
 	checksRow.Align = ui.AlignCenter
-	checksBox := linedBox(8, ui.Insets{Top: 5.6, Right: 8.4, Bottom: 5.6, Left: 8.4}, checksRow)
+	checksBox := linedBox(8, ui.Insets{Top: 5.6, Right: 8.4, Bottom: 5.6, Left: 8.4}, checksRow, e.checks.body)
 	e.buildFiles()
-	e.method = foldText("Settings this copy method uses", 12, false, "#52647c", e.openMethod)
-	methodCard := linedBox(9, ui.Insets{Top: 11, Right: 11, Bottom: 11, Left: 11}, e.method)
+	e.methodFold = newFoldHere("Settings this copy method uses", 12, false, "#52647c", 7, r.relayout)
+	e.method, e.methodBox = e.methodFold.link, e.methodFold.body
+	e.methodFold.fill = e.drawMethod
+	methodCard := linedBox(9, ui.Insets{Top: 11, Right: 11, Bottom: 11, Left: 11}, e.methodFold.box)
 	intervalF := grow(formField("Replicate", e.interval))
 	e.fv.intervalF = intervalF
 	recvHelp := richHelp("The copies are written by a **receiver**: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.")
@@ -1311,6 +1320,7 @@ func (e *rpEditor) saveJob() {
 	if c := e.firstError(); c != nil {
 		e.openChecks()
 		e.say(c.Detail, true)
+		e.d.Reveal(e.r.ctx, e.checks.link)
 		return
 	}
 	agent, isNew, draft := e.agent, e.job == nil, e.cutover
@@ -1412,14 +1422,16 @@ func (e *rpEditor) newLink(link *RpReceiver, what string) *rpLink {
 	l := &rpLink{fields: NewRecvFields()}
 	f := l.fields
 	f.Address.Placeholder = "Paste the copied connection details, or type the address"
+	codeHint := ""
 	if link != nil {
 		f.Address.SetValue(link.Address)
 		f.Thumb.SetValue(link.Thumbprint)
 		f.SetAlternates(link.Alternates)
 		if link.Address != "" {
-			f.Code.Placeholder = "Unchanged unless you type a new code"
+			codeHint = "Unchanged unless you type a new code"
 		}
 	}
+	f.Thumb.Placeholder, f.Code.Placeholder = "", codeHint
 	f.Changed = e.fanCount
 	f.AcceptPaste(r.api, r.onUI)
 	finder := NewReceiverFinder(r.api, r.onUI, r.relayout, f)
@@ -1471,8 +1483,18 @@ func (e *rpEditor) fanLoad(spec RpSpec) {
 	}
 	e.fanAdd = ui.SecondaryButton("Add another target", "", func() { e.addAlso(rpAlsoSpec{}) })
 	e.fanWhy = formHelp("")
-	e.fanOpen = foldText("More targets and chains", 12, true, "#1f5fbf", e.openFan)
 	e.fanNote = formHelp("")
+	addRow := ui.HBox(8, e.fanAdd, e.fanWhy)
+	addRow.Align = ui.AlignCenter
+	e.fanFold = newFoldHere("More targets and chains", 12, true, "#1f5fbf", 5, e.r.relayout,
+		formHelp("Each round goes to every target from the same snapshot, so all of them hold the same recovery point. A receiver can also pass its copies on to the next one (A to B to C), so the server sends each change once. A target that misses a round catches up by itself. Cut over and test failover use the main receiver."),
+		spaceOver(4, 0, subhead("The main receiver passes its copies on to")), e.fanThen.box,
+		spaceOver(4, 0, subhead("Also send to")), e.fanList, addRow)
+	line := ui.HBox(6, e.fanFold.link, e.fanNote)
+	line.Align = ui.AlignCenter
+	e.fanFold.box.Children[0] = line
+	// A job that already sends on opens with its targets shown.
+	e.fanFold.set(e.fanThen.get() != nil || len(e.fanAlso) > 0)
 	e.fanCount()
 }
 
@@ -1542,19 +1564,6 @@ func (e *rpEditor) fanCount() {
 	}
 	e.fanAdd.Tooltip = e.fanWhy.Text
 	e.r.relayout()
-}
-
-// openFan opens More targets and chains as a right-side drawer.
-func (e *rpEditor) openFan() {
-	addRow := ui.HBox(8, e.fanAdd, e.fanWhy)
-	addRow.Align = ui.AlignCenter
-	body := ui.VBox(10,
-		formHelp("Each round goes to every target from the same snapshot, so all of them hold the same recovery point. A receiver can also pass its copies on to the next one (A to B to C), so the server sends each change once. A target that misses a round catches up by itself. Cut over and test failover use the main receiver."),
-		subhead("The main receiver passes its copies on to"), e.fanThen.box,
-		subhead("Also send to"), e.fanList, addRow)
-	d := ui.NewDrawer("More targets and chains", body)
-	d.Kind = ui.DrawerFold
-	d.Open(e.r.ctx)
 }
 
 // fanSpec is rpFanSpec.

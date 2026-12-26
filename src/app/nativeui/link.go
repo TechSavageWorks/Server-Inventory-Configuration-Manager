@@ -11,6 +11,9 @@ type LinkButton struct {
 	// Fold is a page's <summary>, whose words open in a drawer (rule 330):
 	// plain text with a small arrow after it.
 	Fold bool
+	// Opened is a fold shown in place whose words follow under it: the page
+	// drops the arrow then.
+	Opened bool
 	// Strong is a fold in semibold (.vm-options' summary).
 	Strong bool
 	// Quiet, when set, gives the words their color (.upd-quiet).
@@ -60,6 +63,9 @@ func (b *LinkButton) font(x *Ctx) Font {
 
 func (b *LinkButton) Measure(x *Ctx, _ Size) Size {
 	m := x.Measure(b.font(x), b.Text)
+	if b.Fold && b.Opened {
+		return m
+	}
 	if b.Fold {
 		return Size{m.W + 6 + x.Measure(x.Theme.SansFont(b.font(x).Size, WeightBold), "›").W, m.H}
 	}
@@ -97,7 +103,9 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 		}
 		TextCentered(c, f, col, b.Bounds.X, b.Bounds, b.Text)
 		af := x.Theme.SansFont(f.Size, WeightBold)
-		TextCentered(c, af, arrow, b.Bounds.X+c.MeasureText(f, b.Text).W+6, b.Bounds, "›")
+		if !b.Opened {
+			TextCentered(c, af, arrow, b.Bounds.X+c.MeasureText(f, b.Text).W+6, b.Bounds, "›")
+		}
 		if x.FocusVisible(b) {
 			// The ring stands clear of the words and the arrow.
 			putRing(c, x, focusMark{b.Bounds.Inset(Insets{Top: -2, Right: -4, Bottom: -2, Left: -4}), 5, x.Theme.Themed(Hex("#2563eb"), TwinText)})

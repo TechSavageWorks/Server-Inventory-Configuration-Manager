@@ -99,7 +99,7 @@ func (e *rpEditor) renderMethod(files, vhdx bool) {
 	}
 	e.method.Text = t
 	e.methodRows = rows
-	if e.methodBox != nil {
+	if e.methodFold.open() {
 		e.drawMethod()
 	}
 }
@@ -121,20 +121,7 @@ func (e *rpEditor) drawMethod() {
 		rows = append(rows, []ui.Widget{n, u, w})
 	}
 	e.methodBox.Children = []ui.Widget{
-		simpleTable([]string{"Setting", "Used", "Why"}, []float64{200, 70, 0}, rows),
+		simpleTable([]string{"Setting", "Used", "Why"}, rows),
 		formHelp("An agent older than this console may not keep newer settings. Save names any setting it did not keep."),
 	}
-}
-
-// openMethod opens the table.
-func (e *rpEditor) openMethod() {
-	if e.r.ctx == nil {
-		return
-	}
-	e.methodBox = ui.VBox(10)
-	e.drawMethod()
-	d := ui.NewDrawer(e.method.Text, e.methodBox)
-	d.Kind = ui.DrawerFold
-	d.OnClose = func() { e.methodBox = nil }
-	d.Open(e.r.ctx)
 }

@@ -567,7 +567,7 @@ func vrHero(title, detail, status, label string) *ui.Box {
 	}
 	b := ui.VBox(4, vrLine(true, line...), vrNote(detail))
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.AccentBg, Border: x.Theme.Border, BorderW: 1, Radius: 12, Padding: ui.Insets{Top: 13, Right: 15, Bottom: 13, Left: 15}}
+		return ui.Style{Background: x.Theme.AccentBg, GradTo: x.Theme.Panel, Deg: 105, Border: x.Theme.Border, BorderW: 1, Radius: 12, Padding: ui.Insets{Top: 13, Right: 15, Bottom: 13, Left: 15}}
 	}
 	return b
 }

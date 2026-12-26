@@ -100,6 +100,11 @@ func TestDiagnoseStartProblem(t *testing.T) {
 	if w.acts.Text != "Recent actions (2, 1 failed)" || !w.text.ReadOnly || w.path.Text == "" {
 		t.Fatal(w.acts.Text, w.path.Text)
 	}
+	// The actions open in place, under their line.
+	w.acts.OnClick()
+	if !w.fold.open() || len(w.fold.body.Children) == 0 {
+		t.Fatal("actions stay closed")
+	}
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "vm-log")
 	w.copyAll()

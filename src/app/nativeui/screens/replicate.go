@@ -994,11 +994,17 @@ func rowButtonW(x *ui.Ctx, text string, primary bool) float64 {
 	return w
 }
 
-// paintChipAt draws a chip at x, centered in cell, and returns its width.
+// paintChipAt draws a chip at x, centered in cell, and returns its width. A
+// chip wider than its room is drawn narrower with its words cut, so a cell
+// never hides a state; it draws nothing only where another part of the cell
+// left no room worth using.
 func paintChipAt(x *ui.Ctx, c ui.Canvas, ch *ui.Chip, at float64, cell ui.Rect) float64 {
 	s := ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
-	if at+s.W > cell.Right() {
-		return 0
+	if room := cell.Right() - at; s.W > room {
+		if room < 28 && at > cell.X+0.5 {
+			return 0
+		}
+		s.W = math.Max(0, room)
 	}
 	ch.Layout(x, ui.Rect{X: at, Y: cell.Y + (cell.H-s.H)/2, W: s.W, H: s.H})
 	ch.Paint(x, c)
@@ -1563,6 +1569,17 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 	status.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		s, tone := rpTargetStatus(tg(k))
 		paintChipAt(x, c, ui.NewChip(s, rpChipTone[tone]), cell.X, cell)
+	}
+	// The page's column is as wide as its widest badge.
+	status.Least = func(x *ui.Ctx) float64 {
+		w := 0.0
+		if r.state != nil {
+			for _, t := range r.state.Targets {
+				s, tone := rpTargetStatus(t)
+				w = math.Max(w, ui.NewChip(s, rpChipTone[tone]).Measure(x, ui.Size{W: 400, H: 30}).W)
+			}
+		}
+		return w
 	}
 	status.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
 		if t := tg(k); !t.Live.Reachable || t.Live.NeedsKey {

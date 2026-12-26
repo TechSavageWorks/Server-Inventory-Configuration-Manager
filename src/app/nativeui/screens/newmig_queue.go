@@ -88,7 +88,7 @@ func (m *NewMigration) renderTaskHow() {
 		_ = t
 		rows = append(rows, []ui.Widget{cellText(vm.Name, ui.ToneText), cellText(label, ui.ToneText), cellText(st, tone)})
 	}
-	m.add(simpleTable([]string{"VM", "Target", "State"}, []float64{260, 260, 0}, rows))
+	m.add(simpleTable([]string{"VM", "Target", "State"}, rows))
 }
 
 func cellText(s string, tone ui.Tone) *ui.Label {
@@ -97,36 +97,17 @@ func cellText(s string, tone ui.Tone) *ui.Label {
 	return l
 }
 
-// simpleTable is the page's .vm-table: a header row and one line per row;
-// a zero width grows.
-func simpleTable(heads []string, widths []float64, rows [][]ui.Widget) ui.Widget {
-	cell := func(w float64, kid ui.Widget) *ui.Box {
-		b := ui.HBox(0, kid)
-		b.Align = ui.AlignCenter
-		if w > 0 {
-			b.FixedW = w
-		} else {
-			b.Grow = 1
-		}
-		return b
-	}
-	var hs []ui.Widget
-	for i, h := range heads {
-		hs = append(hs, cell(widths[i], ui.Text(strings.ToUpper(h), 11, ui.WeightSemibold, ui.ToneMuted)))
-	}
-	out := []ui.Widget{ui.HBox(10, hs...)}
+// simpleTable is the page's .vm-table with widgets as cells.
+func simpleTable(heads []string, rows [][]ui.Widget) ui.Widget {
+	var out [][]any
 	for _, r := range rows {
-		var cs []ui.Widget
+		line := make([]any, len(r))
 		for i, w := range r {
-			cs = append(cs, cell(widths[i], w))
+			line[i] = w
 		}
-		out = append(out, ui.HBox(10, cs...))
+		out = append(out, line)
 	}
-	t := ui.VBox(8, out...)
-	t.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Uniform(10)}
-	}
-	return t
+	return vmTable(heads, out)
 }
 
 // tbRowState is nwTbRowState.
@@ -339,7 +320,7 @@ func (m *NewMigration) renderQueue() {
 		open.Tooltip = "Open " + vm.Name + "'s Move panel in Move VMs"
 		rows = append(rows, []ui.Widget{cellText(name, ui.ToneText), cellText(text, tone), cellText(res, ui.ToneText), ui.HBox(0, open, ui.Spacer())})
 	}
-	m.add(simpleTable([]string{"VM", "State", "Last result", ""}, []float64{240, 220, 0, 90}, rows))
+	m.add(simpleTable([]string{"VM", "State", "Last result", ""}, rows))
 }
 
 // tbSettings is the queue's "Settings for the new VMs" (a fold on the page,

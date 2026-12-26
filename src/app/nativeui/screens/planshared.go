@@ -92,7 +92,7 @@ func (f *PlanForm) openShared() {
 		n.Wrap, w.Wrap = true, true
 		rows = append(rows, []ui.Widget{n, use, w})
 	}
-	d := ui.NewDrawer("Which settings change them", simpleTable([]string{"Setting", "Live server jobs", "Why"}, []float64{200, 110, 0}, rows))
+	d := ui.NewDrawer("Which settings change them", simpleTable([]string{"Setting", "Live server jobs", "Why"}, rows))
 	d.Kind = ui.DrawerFold
 	d.Open(f.s.ctx)
 }

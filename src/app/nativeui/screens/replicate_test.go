@@ -516,7 +516,7 @@ func TestReplicateEditorMoreTargets(t *testing.T) {
 	if !e.picks["0"].On || e.picks["1"].On {
 		t.Fatal("a saved job ticks only its own disks")
 	}
-	e.openFan()
+	e.fanFold.set(true)
 	e.addAlso(rpAlsoSpec{})
 	e.saveJob()
 	if !strings.Contains(e.status.Text, "Type or find the receiver of the other target") {
@@ -992,8 +992,8 @@ func TestReplicateRealtimeAndAdapters(t *testing.T) {
 	q.drain(func() bool { return e.disks != nil && e.fv.at[""] != nil })
 	f := e.fv
 	f.render()
-	if f.network.Disabled || f.network.Text != "Network adapters at cutover: Automatic…" {
-		t.Fatalf("network %v %q", f.network.Disabled, f.network.Text)
+	if f.network.link.Disabled || f.netNote.Text != "Automatic" {
+		t.Fatalf("network %v %q", f.network.link.Disabled, f.netNote.Text)
 	}
 	// The feature check asks for what the ticked drives use, as the page.
 	feats := func(add func(string)) {
@@ -1028,16 +1028,16 @@ func TestReplicateRealtimeAndAdapters(t *testing.T) {
 		e.picks[id].How = h
 	}
 	// Real-time copy reads both servers and grades each drive.
-	f.openRealtime()
+	f.realtime.set(true)
 	findButtonUI(u, "Check now").OnClick()
 	q.drain(func() bool { return f.rt != nil })
-	if f.realtime.Text != "Real-time copy: 1 of 1 within seconds…" {
-		t.Fatalf("realtime %q", f.realtime.Text)
+	if f.rtNote.Text != "1 of 1 within seconds" {
+		t.Fatalf("realtime %q", f.rtNote.Text)
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-realtime")
 	// The adapters: one static adapter to pair, DHCP stays automatic.
-	f.openNetwork()
+	f.network.set(true)
 	findButtonUI(u, "Read adapters").OnClick()
 	q.drain(func() bool { return f.netInv != nil })
 	save := findButtonUI(u, "Save adapter choices")
@@ -1068,7 +1068,7 @@ func TestReplicateRealtimeAndAdapters(t *testing.T) {
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-adapters")
 	save.OnClick()
-	q.drain(func() bool { return strings.Contains(f.network.Text, "1 mapped") })
+	q.drain(func() bool { return strings.Contains(f.netNote.Text, "1 mapped") })
 	var saw bool
 	for _, p := range api.posted() {
 		if p["action"] == "saveAdapters" && p["revision"] == "v1" {

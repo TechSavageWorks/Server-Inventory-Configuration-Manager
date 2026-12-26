@@ -518,7 +518,7 @@ func (e *rpEditor) renderChecks() []rpCheck {
 	if e.checkList != nil {
 		e.drawCheckList()
 	}
-	if e.featList != nil {
+	if e.features.open() {
 		e.drawFeatures()
 	}
 	return checks
@@ -652,27 +652,32 @@ func (e *rpEditor) mcRefresh() {
 	}()
 }
 
-// openChecks opens Job checks as a right-side drawer.
-func (e *rpEditor) openChecks() {
-	r := e.r
-	e.hidePassed = ui.NewCheckbox("Hide passed checks", false, func(bool) { e.drawCheckList() })
+// openChecks shows Job checks under its line.
+func (e *rpEditor) openChecks() { e.checks.set(true) }
+
+func (e *rpEditor) fillChecks() {
+	if e.hidePassed == nil {
+		e.hidePassed = ui.NewCheckbox("Hide passed checks", false, func(bool) { e.drawCheckList() })
+	}
 	save := ui.SecondaryButton("Save checklist", "", e.saveChecklist)
 	recheck := ui.SecondaryButton("Recheck", "", func() { e.readDisks(true) })
 	tools := ui.HBox(8, e.hidePassed, ui.Spacer(), save, recheck)
 	tools.Align = ui.AlignCenter
 	e.checkedAt = formHelp("")
 	e.checkList = ui.VBox(6)
-	d := ui.NewDrawer("Job checks", ui.VBox(10, tools, e.checkedAt, e.pfCard(), e.checkList, e.reviewCard()))
-	d.Kind = ui.DrawerFold
-	d.OnClose = func() {
-		e.checkList, e.checksClose, e.pf.box = nil, nil, nil
-		if e.review != nil {
-			e.review.seq++
-			e.review.box = nil
-		}
-	}
-	e.checksClose = d.Open(r.ctx)
+	e.checksMore.Hidden = true
+	e.checks.body.Children = []ui.Widget{tools, e.checkedAt, e.pfCard(), e.checkList, e.reviewCard()}
 	e.drawCheckList()
+}
+
+func (e *rpEditor) leaveChecks() {
+	e.checksMore.Hidden = false
+	e.checks.body.Children = nil
+	e.checkList, e.pf.box = nil, nil
+	if e.review != nil {
+		e.review.seq++
+		e.review.box = nil
+	}
 }
 
 // cutHintText is #rpShutdownHint: which computer takes over at the cutover.
@@ -744,12 +749,8 @@ func (e *rpEditor) drawCheckList() {
 	e.r.relayout()
 }
 
-// focusCheck is rpCheckFocus: the drawer closes and the editor shows the
-// setting the check names.
+// focusCheck is rpCheckFocus: the editor shows the setting the check names.
 func (e *rpEditor) focusCheck(c rpCheck) {
-	if e.checksClose != nil {
-		e.checksClose()
-	}
 	if c.Focus == e.mcCheck {
 		e.mcRefresh()
 		return
@@ -803,18 +804,8 @@ func (e *rpEditor) saveChecklist() {
 	}()
 }
 
-// featuresDrawer is Check selected features as a right-side drawer.
-func (e *rpEditor) openFeatures() {
-	e.featList = ui.VBox(6)
-	d := ui.NewDrawer("Selected features", e.featList)
-	d.Kind = ui.DrawerFold
-	d.OnClose = func() { e.featList = nil }
-	d.Open(e.r.ctx)
-	e.drawFeatures()
-}
-
 func (e *rpEditor) drawFeatures() {
-	if e.featList == nil || e.compat == nil {
+	if !e.features.open() || e.compat == nil {
 		return
 	}
 	var rows []ui.Widget

@@ -66,8 +66,10 @@ type rpFiles struct {
 	stopBtn    *ui.Button
 	keep       *ui.Select
 	watchHint  *ui.Label
-	realtime   *ui.Button
-	network    *ui.Button
+	realtime   *foldHere
+	network    *foldHere
+	rtNote     *ui.Label
+	netNote    *ui.Label
 	rt         *RtReadiness
 	netKeyAt   string
 	netWarn    string
@@ -134,12 +136,22 @@ func (e *rpEditor) buildFiles() {
 	actions.Align = ui.AlignEnd
 	f.watchHint = formHelp("Choose a copy interval first.")
 
-	// The page's Real-time copy and Network adapters at cutover folds open
-	// as right-side drawers (rule 330).
-	f.realtime = ui.SecondaryButton("Real-time copy: Not checked…", "", f.openRealtime)
-	f.realtime.Tooltip = "Check both servers for Storage Replica, SQL Server and Exchange copies."
-	f.network = ui.SecondaryButton("Network adapters at cutover: Automatic…", "", f.openNetwork)
-	more := ui.HBox(8, f.realtime, f.network)
+	optFold := func(title, note string, fill func()) (*foldHere, *ui.Label) {
+		d := newFoldHere(title, 12.5, true, "#1f5fbf", 6, f.e.r.relayout)
+		d.fill = func() {
+			if len(d.body.Children) == 0 {
+				fill()
+			}
+		}
+		n := formHelp(note)
+		line := ui.HBox(6, d.link, n)
+		line.Align = ui.AlignCenter
+		d.box.Children[0] = line
+		return d, n
+	}
+	f.realtime, f.rtNote = optFold("Real-time copy", "Not checked", f.fillRealtime)
+	f.network, f.netNote = optFold("Network adapters at cutover", "Automatic", f.fillNetwork)
+	more := ui.VBox(8, f.realtime.box, f.network.box)
 	f.why = formHelp("")
 
 	f.box = ui.VBox(10, f.readStatus, subhead("Where each drive's files go"), help, srcRow, f.sign.box, acct, f.table, actions, f.watchHint, more, f.why)
@@ -801,9 +813,9 @@ func (f *rpFiles) render() {
 		if pl != nil {
 			t = "The old server has no other drives with data."
 		}
-		f.table.Children = []ui.Widget{simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, []float64{56, 96, 0, 160, 84}, nil), formHelp(t)}
+		f.table.Children = []ui.Widget{simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, nil), formHelp(t)}
 	} else {
-		f.table.Children = []ui.Widget{simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, []float64{56, 96, 0, 160, 84}, rows)}
+		f.table.Children = []ui.Widget{simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, rows)}
 	}
 	ready := false
 	for _, p := range pairs {
