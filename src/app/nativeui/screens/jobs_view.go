@@ -23,6 +23,7 @@ type API interface {
 // Jobs is the native Build & Move > Jobs screen (#tabServers, allservers.go):
 // the stage tiles, the toolbar, the one-line list and the pinned details pane.
 type Jobs struct {
+	planHeads map[string]*planHeadRow // the headings of the list (planHead)
 	ui.Node
 	api API
 	// Post runs fn on the UI thread (win32.Window.Post).
@@ -198,6 +199,7 @@ func NewJobs(api API) *Jobs {
 	remember(j.list, "asTable", func() *Places { return j.Places })
 	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
 	j.list.Empty = "Nothing here yet."
+	j.attachPlans()
 	j.list.OnSelect = func(string) { j.actErr, j.note = "", ""; j.showPane() }
 	j.list.OnChecked = func() { j.showPane(); j.relayout() }
 	j.srv = ui.NewList(j.serverColumns(), func() []string {
@@ -592,8 +594,10 @@ func (j *Jobs) firstPick() string {
 			return k
 		}
 	}
-	if o := j.list.Order(); len(o) > 0 {
-		return o[0]
+	for _, k := range j.list.Order() {
+		if !ui.IsGroupRow(k) {
+			return k
+		}
 	}
 	if len(j.keys) > 0 {
 		return j.keys[0]
@@ -1191,6 +1195,8 @@ func (j *Jobs) applyOpenFor(o jobsOpen) {
 		if j.list.OnChecked != nil {
 			j.list.OnChecked()
 		}
+	} else if o.Plan != "" && j.list != nil {
+		j.list.ShowGroup(o.Plan)
 	}
 }
 

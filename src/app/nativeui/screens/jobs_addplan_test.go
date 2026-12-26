@@ -21,11 +21,7 @@ func TestJobsAddToPlan(t *testing.T) {
 	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
 	u.Resize(ui.Size{W: 1366, H: 768})
 	j.SetState(&JobsState{OK: true, Rows: sampleRows()})
-	j.state.Summary.Plans = append(j.state.Summary.Plans, struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		Kind string `json:"kind"`
-	}{"p1", "Branch office", "replication"})
+	j.state.Summary.Plans = append(j.state.Summary.Plans, JobsPlan{ID: "p1", Name: "Branch office", Kind: "replication"})
 	u.Layout()
 	var rows []JobRow
 	for _, r := range sampleRows() {

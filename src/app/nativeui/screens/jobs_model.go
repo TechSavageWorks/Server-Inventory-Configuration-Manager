@@ -111,13 +111,22 @@ type JobsState struct {
 	Bulk            *JobsBulk `json:"bulk"`
 	Summary         struct {
 		Total int `json:"total"`
-		Plans []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-			// Kind is replication or migration (asPlanOpen).
-			Kind string `json:"kind"`
-		} `json:"plans"`
+		// Plans are the groups of the list (rule 207).
+		Plans []JobsPlan `json:"plans"`
 	} `json:"summary"`
+}
+
+// JobsPlan is one plan of the list (asPlanGroup): migration plans come
+// first, then replication plans by name.
+type JobsPlan struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Kind is replication or migration (asPlanOpen).
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
+	Done  int    `json:"done"`
+	// Worst is the state of the plan's row that needs attention first.
+	Worst string `json:"worst"`
 }
 
 // Stage is one tile of the stage strip (AS_STAGES).

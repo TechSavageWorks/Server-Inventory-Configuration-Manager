@@ -72,6 +72,16 @@ type List struct {
 	// only while more than one group has rows, as the page draws them.
 	GroupOf    func(key string) string
 	GroupTitle func(group string) string
+	// GroupNames, when set, names the groups to show in their order, also
+	// one alone or without rows (the Jobs list's plans, asDrawGrouped); no
+	// names leaves the list ungrouped.
+	GroupNames func() []string
+	// GroupHead is a group's heading as a widget with its own buttons,
+	// instead of GroupTitle's text. It is asked for at every paint, so the
+	// screen keeps the widget and makes a new one only when it changes.
+	GroupHead func(group string) Widget
+	// OnGroupContext is a right-click on a heading.
+	OnGroupContext func(group string, p Point)
 
 	offset float64
 	// scrollX moves the columns sideways when they are wider than the
@@ -207,6 +217,43 @@ const groupPrefix = "\x00group:"
 // IsGroupRow reports whether key is a group heading row.
 func IsGroupRow(key string) bool { return strings.HasPrefix(key, groupPrefix) }
 
+// groupHeadBox holds one heading's widget, cut to the rows' area so that a
+// heading half under the header takes no press there.
+type groupHeadBox struct {
+	Node
+	row Rect
+}
+
+func (b *groupHeadBox) Measure(*Ctx, Size) Size { return Size{b.row.W, b.row.H} }
+func (b *groupHeadBox) Layout(*Ctx, Rect)       {}
+func (b *groupHeadBox) Paint(x *Ctx, c Canvas) {
+	c.PushClip(b.Bounds)
+	PaintChildren(x, c, &b.Node)
+	c.PopClip()
+}
+func (b *groupHeadBox) Event(*Ctx, *Event) bool { return false }
+
+// placeHeads lays out the headings in view (GroupHead).
+func (l *List) placeHeads(x *Ctx) {
+	if l.GroupHead == nil {
+		return
+	}
+	l.Children = l.Children[:0]
+	body := l.body()
+	for _, i := range l.groupAt {
+		row := Rect{l.Bounds.X, body.Y + l.rowTop(i) - l.offset, l.Bounds.W - l.gutter(), l.groupH()}
+		in := row.Intersect(body)
+		if in.Empty() {
+			continue
+		}
+		w := l.GroupHead(strings.TrimPrefix(l.order[i], groupPrefix))
+		b := &groupHeadBox{row: row}
+		b.Bounds, b.Children = in, []Widget{w}
+		w.Layout(x, Rect{row.X + 8, row.Y, row.W - 16, row.H - 1})
+		l.Children = append(l.Children, b)
+	}
+}
+
 func (l *List) grouped(rows []string) []string {
 	var names []string
 	by := map[string][]string{}
@@ -217,7 +264,12 @@ func (l *List) grouped(rows []string) []string {
 		}
 		by[g] = append(by[g], k)
 	}
-	if l.Rows != nil {
+	always := l.GroupNames != nil
+	if always {
+		if names = l.GroupNames(); len(names) == 0 {
+			return rows
+		}
+	} else if l.Rows != nil {
 		// Groups keep their natural order, whatever the sort.
 		seen := map[string]bool{}
 		names = names[:0]
@@ -230,7 +282,7 @@ func (l *List) grouped(rows []string) []string {
 	}
 	out := make([]string, 0, len(rows)+len(names))
 	for _, g := range names {
-		if len(names) > 1 {
+		if always || len(names) > 1 {
 			out = append(out, groupPrefix+g)
 		}
 		out = append(out, by[g]...)
@@ -291,6 +343,7 @@ func (l *List) Layout(x *Ctx, r Rect) {
 	}
 	l.clampOffset()
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
+	l.placeHeads(x)
 }
 
 // viewW is the width the columns show in (the vertical bar's room left
@@ -468,6 +521,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	c.FillRect(r, t.Surface)
 	cols := l.colRects()
 	body := l.body()
+	l.placeHeads(x)
 
 	// Rows (only those in view).
 	c.PushClip(body)
@@ -481,6 +535,10 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		row := Rect{r.X, y, r.W - l.gutter(), l.RowH}
 		if IsGroupRow(key) {
 			row.H = l.groupH()
+			if l.GroupHead != nil {
+				c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
+				continue // PaintChildren below draws it
+			}
 			c.FillRect(row, t.Surface2)
 			c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
 			title := strings.TrimPrefix(key, groupPrefix)
@@ -529,6 +587,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			c.FillRect(Rect{row.X, row.Y, 3, row.H}, t.Primary)
 		}
 	}
+	PaintChildren(x, c, &l.Node)
 	if len(l.order) == 0 && l.Empty != "" {
 		if l.EmptyTitle != "" {
 			l.paintEmptyState(x, c, body)
@@ -612,7 +671,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 }
 
 func (l *List) allChecked() bool {
-	if len(l.order) == 0 {
+	if len(l.order) == len(l.groupAt) {
 		return false
 	}
 	for _, k := range l.order {
@@ -836,6 +895,9 @@ func (l *List) click(x *Ctx, e *Event) {
 	}
 	key := l.order[i]
 	if IsGroupRow(key) {
+		if e.Button == ButtonRight && l.OnGroupContext != nil {
+			l.OnGroupContext(strings.TrimPrefix(key, groupPrefix), p)
+		}
 		return
 	}
 	if l.Checks && p.X < l.Bounds.X-l.scrollX+ListCheckW && e.Button == ButtonLeft {
@@ -1120,4 +1182,15 @@ func (l *List) fitWidth(x *Ctx, i int) float64 {
 		w = math.Max(w, cw+2*l.padX())
 	}
 	return math.Max(col.minW(), math.Ceil(w))
+}
+
+// ShowGroup scrolls the group's heading to the middle of the list.
+func (l *List) ShowGroup(group string) {
+	for i, k := range l.Order() {
+		if k == groupPrefix+group {
+			l.offset = l.rowTop(i) - (l.body().H-l.groupH())/2
+			l.clampOffset()
+			return
+		}
+	}
 }

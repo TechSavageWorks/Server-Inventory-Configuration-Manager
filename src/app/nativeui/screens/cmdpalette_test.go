@@ -53,11 +53,7 @@ func TestCmdPalette(t *testing.T) {
 	}
 	j := NewJobs(&fakeAPI{rows: sampleRows()})
 	j.SetState(&JobsState{OK: true, Rows: sampleRows()})
-	j.state.Summary.Plans = append(j.state.Summary.Plans, struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		Kind string `json:"kind"`
-	}{"p1", "Branch office", "migration"})
+	j.state.Summary.Plans = append(j.state.Summary.Plans, JobsPlan{ID: "p1", Name: "Branch office", Kind: "migration"})
 	var went []string
 	acted := ""
 	nav := &CmdNav{Jobs: j,
