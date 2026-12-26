@@ -870,7 +870,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	// Without its drive, the folder a drive is mounted in is a folder on this
 	// computer's Windows drive: never copy into it (rule 476).
 	if !p.System && len(p.Dest) > 3 {
-		if err := vsGuardPair(p, os.Getenv("SystemDrive")); err != nil {
+		if err := vsPassGuard(p); err != nil {
 			reason := "Nothing was copied: " + err.Error() + ". Bring the disk online in Disk Management on this computer, then sync again."
 			a.vsSetPair(p.Letter, func(q *vsPair) {
 				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0

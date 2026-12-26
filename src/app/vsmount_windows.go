@@ -56,3 +56,7 @@ func vsCheckCopiedPath(plan *vsPlan, path string) error {
 
 // vsCheckDest is the check the cutover's first step makes.
 func vsCheckDest(p vsPair) error { return vsGuardPair(p, os.Getenv("SystemDrive")) }
+
+// vsPassGuard is that check before a pass; a test without a second drive
+// replaces it.
+var vsPassGuard = vsCheckDest
