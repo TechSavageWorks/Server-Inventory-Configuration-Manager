@@ -322,6 +322,7 @@ type mvFrozen struct {
 	io.ReaderAt
 	busy, most *atomic.Int64
 	freeze     func(at int64)
+	longest    *atomic.Int64
 }
 
 func (f mvFrozen) Lanes() int { return 8 }
@@ -332,6 +333,9 @@ func (f mvFrozen) ReadAt(p []byte, off int64) (int, error) {
 	for was := f.most.Load(); n > was && !f.most.CompareAndSwap(was, n); was = f.most.Load() {
 	}
 	f.freeze(off)
+	if n := int64(len(p)); n > f.longest.Load() {
+		f.longest.Store(n)
+	}
 	return f.ReaderAt.ReadAt(p, off)
 }
 
@@ -342,6 +346,7 @@ func TestMoveFreezingDrive(t *testing.T) {
 	data := make([]byte, 40*mvChunk)
 	ranges := []vmCopyRange{{Start: 0, Length: int64(len(data))}}
 	busy, most := &atomic.Int64{}, &atomic.Int64{}
+	longest := &atomic.Int64{}
 	calm := int64(20 * mvChunk) // by here the requests from before the freeze are answered
 	dst := mvFrozen{&mvMemory{data: append([]byte{}, data...)}, busy, most, func(at int64) {
 		if at == 2*mvChunk {
@@ -349,8 +354,9 @@ func TestMoveFreezingDrive(t *testing.T) {
 		}
 		if at == calm {
 			most.Store(1)
+			longest.Store(0)
 		}
-	}}
+	}, longest}
 	j := &mvJob{}
 	differ, err := mvDiffer(context.Background(), &mvMemory{data: data}, dst, ranges, func(half string, n int64) { j.moved(half, n) })
 	if err != nil || len(differ) != 0 {
@@ -358,6 +364,9 @@ func TestMoveFreezingDrive(t *testing.T) {
 	}
 	if st := j.status(); st.Stalls != 1 || st.Copied != int64(len(data)) {
 		t.Errorf("%d freezes, %d bytes", st.Stalls, st.Copied)
+	}
+	if longest.Load() != mvGentle {
+		t.Errorf("%d bytes at a time after the freeze", longest.Load())
 	}
 	if most.Load() != 1 {
 		t.Errorf("%d requests at a time after the freeze", most.Load())

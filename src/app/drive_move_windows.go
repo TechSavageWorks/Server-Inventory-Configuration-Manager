@@ -257,7 +257,7 @@ func (m *mvWindows) openLog(job *mvJob, title string, args ...any) (mvLog, func(
 func (m *mvWindows) moved(log mvLog) func(string, int64) {
 	return func(half string, bytes int64) {
 		if m.job.moved(half, bytes) {
-			log("The new drive stopped answering for a while (%d). It is asked for one thing at a time from here on.", m.job.status().Stalls)
+			log("The new drive stopped answering for a while (%d). It is asked for less at a time from here on.", m.job.status().Stalls)
 		}
 	}
 }

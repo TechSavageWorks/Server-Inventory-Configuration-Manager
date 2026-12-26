@@ -420,6 +420,24 @@ type mvReader struct {
 // asks again (rule 471).
 const mvStall = 5 * time.Second
 
+// mvGentle is the most that a drive which froze is asked for at a time.
+const mvGentle = 512 << 10
+
+// mvBySteps calls do for buf in parts of at most step bytes.
+func mvBySteps(buf []byte, at int64, step int64, do func([]byte, int64) error) error {
+	for len(buf) > 0 {
+		n := step
+		if n > int64(len(buf)) {
+			n = int64(len(buf))
+		}
+		if err := do(buf[:n], at); err != nil {
+			return err
+		}
+		buf, at = buf[n:], at+n
+	}
+	return nil
+}
+
 func (q *mvReader) limit(n int) {
 	q.mu.Lock()
 	if q.slow {
@@ -526,8 +544,15 @@ func mvReadAhead(ctx context.Context, r io.ReaderAt, pieces []mvPiece, what stri
 		go func() {
 			defer q.done.Done()
 			for t := range tasks {
-				b, from := t.mvLoad, mvNow()
-				b.err = mvReadFull(ctx, r, b.buf[:b.Length], b.Start, what)
+				b, from, step := t.mvLoad, mvNow(), int64(mvChunk)
+				q.mu.Lock()
+				if q.slow {
+					step = mvGentle
+				}
+				q.mu.Unlock()
+				b.err = mvBySteps(b.buf[:b.Length], b.Start, step, func(part []byte, at int64) error {
+					return mvReadFull(ctx, r, part, at, what)
+				})
 				if mvNow().Sub(from) >= mvStall {
 					q.mu.Lock()
 					q.slow, q.allow = true, 1
@@ -669,6 +694,7 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 	defer cancel()
 	pace := mvNewPace(time.Now, read)
 	sums := make([]mvSum, 0, len(pieces))
+	most := int64(mvChunk) // in one write
 	for {
 		b, ok := read.next(ctx)
 		if !ok {
@@ -678,10 +704,13 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 			return b.err
 		}
 		from := mvNow()
-		if err := mvWriteFull(ctx, dst, b.buf[:b.Length], b.Start); err != nil {
+		if err := mvBySteps(b.buf[:b.Length], b.Start, most, func(part []byte, at int64) error {
+			return mvWriteFull(ctx, dst, part, at)
+		}); err != nil {
 			return err
 		}
 		if mvNow().Sub(from) >= mvStall {
+			most = mvGentle
 			step("stall", 0)
 		}
 		sums = append(sums, b.mvSum)
