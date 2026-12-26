@@ -17033,14 +17033,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     logo.setAttribute('aria-label','Company logo');
     var colours=[['','Default (teal)']].concat(vmArr(al.state.alerts.accents).map(function(a){return [a.id,a.name];}));
     var accent=alSelect(colours,c.accent||'',function(v){c.accent=v;});
-    body.appendChild(alField('Company name',company,'bk-path'));body.appendChild(alField('Accent colour',accent));
+    body.appendChild(alField('Company name',company,'bk-path'));body.appendChild(alField('Accent color',accent));
     body.appendChild(alField('Company logo (PNG or JPEG, up to 1 MB)',logo,'bk-path'));
     pathBrowse(logo,{kind:'file',filter:'image',title:'Choose the company logo for this email channel'});
     function apply(name,path,colour){company.value=c.company=name;logo.value=c.logoPath=path;accent.value=c.accent=colour;c.reloadLogo=true;alSetDirty();}
     copy.disabled=!(report.preparedBy||report.logo||report.accent);
     copy.addEventListener('click',function(){apply(report.preparedBy||'',report.logo||'',report.accent||'blue');});
     clear.addEventListener('click',function(){apply('','','');});
-    panel.appendChild(el('div','al-why',copy.disabled?'Choose branding here or set a logo, colour or Prepared by in Reports first.':'Copy the logo, colour and Prepared by from Reports, or enter your own.'));
+    panel.appendChild(el('div','al-why',copy.disabled?'Choose branding here or set a logo, color or Prepared by in Reports first.':'Copy the logo, color and Prepared by from Reports, or enter your own.'));
     panel.appendChild(actions);panel.appendChild(body);
     panel.appendChild(el('div','al-why','Saving keeps a copy for every email on this channel. Later edits to reports will not change it.'));
     return panel;
@@ -36856,7 +36856,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     srField(g3,'Prepared for',srText('srFor','preparedFor',120));
     srField(g3,'Prepared by',srText('srBy','preparedBy',120));
     srField(g3,'Web page theme',srSelect('srTheme',c.themes,sr.opt.theme,function(v){sr.opt.theme=v;}),'Word and PDF are always light, for printing.');
-    srField(g3,'Colour',srSelect('srAccent',[{id:'',name:'Report default'}].concat(vmArr(c.accents)),sr.opt.accent,function(v){sr.opt.accent=v;}));
+    srField(g3,'Color',srSelect('srAccent',[{id:'',name:'Report default'}].concat(vmArr(c.accents)),sr.opt.accent,function(v){sr.opt.accent=v;}));
     var logo=srText('srLogo','logo',1024,'C:\\Logos\\company.png');var ll=srField(g3,'Logo (PNG or JPEG, up to 1 MB)',logo);ll.classList.add('sr-wide');pathBrowse(logo,{kind:'file',filter:'image',title:'Choose the logo for the reports'});
     box.appendChild(g3);
     var nl=el('label','vm-field sr-notes');nl.appendChild(el('span','','Notes at the start of every report'));var ta=el('textarea','');ta.id='srNotes';ta.maxLength=2000;ta.rows=3;ta.value=sr.opt.notes||'';ta.addEventListener('input',function(){sr.opt.notes=ta.value;sr.docs={};});ta.addEventListener('change',srRemember);nl.appendChild(ta);box.appendChild(nl);
