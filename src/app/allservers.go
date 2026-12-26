@@ -1382,9 +1382,12 @@ type asJobs interface {
 
 type asRunner struct {
 	copyAction func(context.Context, replAgentAPI, string, string, string) error
-	jobs       asJobs
-	plans      asPlans
-	waves      *asWaveStore
+	// driveSync starts the drives a job copies as files and says whether
+	// it has any; the agent's round leaves them out.
+	driveSync func(ctx context.Context, agent, job string) (bool, error)
+	jobs      asJobs
+	plans     asPlans
+	waves     *asWaveStore
 	// checkReceiver answers whether the receiver saves VHDX files in a
 	// folder (Create replication jobs needs one).
 	checkReceiver func(ctx context.Context, link replReceiverLink) (bool, error)
@@ -1583,6 +1586,12 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					}
 				}
 				text = map[string]string{asActSync: "A round starts now.", asActPause: "Paused.", asActResume: "Resumed."}[req.Action]
+				if err == nil && req.Action == asActSync && r.driveSync != nil {
+					var drives bool
+					if drives, err = r.driveSync(callCtx, row.Agent, row.Job); drives {
+						text = "The copies start now."
+					}
+				}
 			} else if err = plans(); err == nil {
 				if req.Action == asActSync {
 					var answer mbSyncAnswer

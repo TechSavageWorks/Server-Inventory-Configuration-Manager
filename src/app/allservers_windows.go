@@ -314,6 +314,7 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
 		cutoverLock: &a.reverse.operation,
 		copyAction:  a.replCopyAction,
+		driveSync:   a.replDriveSync,
 		cutoverGate: a.asCutoverGate,
 		takeover:    a.asTakeover,
 		dropTimed:   a.lcTimeDrop,
