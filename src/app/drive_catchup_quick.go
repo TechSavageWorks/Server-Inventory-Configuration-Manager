@@ -309,6 +309,40 @@ func mvWithout(a, b []vmCopyRange) []vmCopyRange {
 	return mvOverlap(a, replOutside(last.Start+last.Length, b))
 }
 
+// mvExact narrows ranges that mvDiffer found down to the pieces of size bytes
+// that really differ: a block that differs may do so in one place only.
+func mvExact(ctx context.Context, src, dst io.ReaderAt, ranges []vmCopyRange, size int64) ([]vmCopyRange, error) {
+	a, b := mvBuffer(mvCompare), mvBuffer(mvCompare)
+	var out []vmCopyRange
+	for _, r := range ranges {
+		for at := r.Start; at < r.Start+r.Length; at += mvCompare {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			n := r.Start + r.Length - at
+			if n > mvCompare {
+				n = mvCompare
+			}
+			if _, err := (mvAligned{src}).ReadAt(a[:n], at); err != nil {
+				return nil, fmt.Errorf("reading the Windows drive: %w", err)
+			}
+			if _, err := (mvAligned{dst}).ReadAt(b[:n], at); err != nil {
+				return nil, fmt.Errorf("reading the new drive: %w", err)
+			}
+			for i := int64(0); i < n; i += size {
+				end := i + size
+				if end > n {
+					end = n
+				}
+				if !bytes.Equal(a[i:end], b[i:end]) {
+					out = append(out, vmCopyRange{Start: at + i, Length: end - i})
+				}
+			}
+		}
+	}
+	return replMergeRanges(out), nil
+}
+
 // mvBases is the file that lies on the copy, by the partition's own ID.
 type mvBases struct {
 	Version int
