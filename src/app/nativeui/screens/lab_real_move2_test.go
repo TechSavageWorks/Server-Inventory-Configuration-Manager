@@ -99,3 +99,18 @@ func TestStoppedStepsInCutForm(t *testing.T) {
 	}
 	r.cut.closeFn()
 }
+
+// Both answers to "Which computer is this?" show at every window size; at a
+// large one the second card was cut off.
+func TestDiskRoleCardsAtEverySize(t *testing.T) {
+	d := NewDiskCopy(&rpAPI{})
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), d)
+	for _, s := range []ui.Size{{W: 800, H: 600}, {W: 1024, H: 768}, {W: 1366, H: 768}, {W: 1920, H: 1080}, {W: 2560, H: 1392}, {W: 3840, H: 2160}} {
+		u.Resize(s)
+		u.Layout()
+		g := d.roleGrid
+		if m := g.Measure(&u.Ctx, ui.Size{W: g.Bounds.W}); m.H > g.Bounds.H+1 {
+			t.Errorf("%v: cards need %.0f, have %.0f", s, m.H, g.Bounds.H)
+		}
+	}
+}

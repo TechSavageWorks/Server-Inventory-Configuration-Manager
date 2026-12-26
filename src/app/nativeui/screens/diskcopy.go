@@ -253,8 +253,9 @@ func NewDiskCopy(api API) *DiskCopy {
 	d.roleGrid = ui.NewChoiceGrid(&ui.Choice{Title: "The machine being moved", Desc: "Send its disks"},
 		&ui.Choice{Title: "The computer receiving the disks", Desc: "Usually the new Hyper-V host"})
 	d.roleGrid.OnPick = func(i int) { d.SetRole([]string{"send", "receive"}[i]) }
-	// .vm-role-pick: the question and its two cards in one row.
-	d.roleGrid.Pair, d.roleGrid.MinW = true, 200
+	// .vm-role-pick: the question and its two cards in one row. The gap
+	// grows with the window, so the least width leaves room for it.
+	d.roleGrid.Pair, d.roleGrid.MinW = true, 196
 	ask := bodyText("Which computer is this?", 12, ui.WeightBold, "#1b2942")
 	ask.Wrap = false
 	d.roleGrid.MaxW = 405.6
