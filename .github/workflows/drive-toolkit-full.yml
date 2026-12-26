@@ -41,7 +41,7 @@ jobs:
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Get the published program
         shell: powershell
-        run: .\scripts\Get-DriveToolkitRelease.ps1
+        run: .\scripts\Get-DriveToolkitRelease.ps1 ${{ github.event_name == 'pull_request' && '-Last' || '' }}
       - name: Open the published program, without and with administrator rights
         shell: powershell
         run: .\scripts\Test-DriveToolkitPlain.ps1

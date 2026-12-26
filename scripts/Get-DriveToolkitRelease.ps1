@@ -1,9 +1,15 @@
 # Downloads a published Drive Toolkit release the way the program's own update
 # does, checks it, and puts it where the tests look (rule 469). Without
-# -Version it is the version this source would publish.
-param([string]$Version = (Get-Content "$PSScriptRoot\..\release\DRIVE_TOOLKIT").Trim(), [string]$Out = '.\build\Drive-Toolkit.exe')
+# -Version it is the version of this source, and with -Last the one that was
+# published last.
+param([switch]$Last, [string]$Version = (Get-Content "$PSScriptRoot\..\release\DRIVE_TOOLKIT").Trim(), [string]$Out = '.\build\Drive-Toolkit.exe')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($Last) {
+    $tag = git ls-remote --tags --sort=-v:refname origin 'drive-toolkit-v*' | Select-Object -First 1
+    if ($tag -notmatch 'refs/tags/drive-toolkit-v(\d+\.\d+\.\d+)') { throw "No published version was found: $tag" }
+    $Version = $Matches[1]
+}
 $from = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/drive-toolkit-v$Version"
 $null = New-Item -ItemType Directory (Split-Path $Out) -Force
 $manifest = Invoke-RestMethod "$from/update-manifest.json" -UseBasicParsing

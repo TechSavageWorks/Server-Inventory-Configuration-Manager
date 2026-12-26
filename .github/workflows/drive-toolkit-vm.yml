@@ -67,7 +67,7 @@ jobs:
       - name: Get the published program
         if: inputs.published
         shell: powershell
-        run: .\scripts\Get-DriveToolkitRelease.ps1
+        run: .\scripts\Get-DriveToolkitRelease.ps1 ${{ github.event_name == 'pull_request' && '-Last' || '' }}
       - name: ${{ matrix.step }}
         shell: powershell
         run: .\scripts\Test-DriveToolkitVM.ps1 ${{ matrix.options }}
