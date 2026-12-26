@@ -86,17 +86,34 @@ func TestSourcePicker(t *testing.T) {
 	q.drain(func() bool {
 		return p.msg == "Showing esx02.example.com." && p.sel.Value == "vsphere:esx02.example.com"
 	})
-	// A recorded host asks for its sign-in; Read again and Connect use the same window.
-	var calls []string
-	s.SignIn = func(server, kind string, again, choose bool, done func()) {
-		calls = append(calls, server+"|"+kind+"|"+map[bool]string{true: "again", false: ""}[again]+"|"+map[bool]string{true: "choose", false: ""}[choose])
-	}
+	// A recorded host asks for its sign-in in the picker, filled in.
 	p.sel.OnChange("hyperv:hv01.example.com")
-	p.again.OnClick()
-	p.add.OnClick()
-	if len(calls) != 3 || calls[0] != "hv01.example.com|hyperv||" || calls[1] != "esx02.example.com|vsphere|again|" || calls[2] != "|||choose" {
-		t.Fatal(calls)
+	if !p.connect || p.signIn.kind != "hyperv" || p.signIn.host != "hv01.example.com" || p.add.Text != "Close" || len(p.Children) != 5 {
+		t.Fatal(p.connect, p.signIn.kind, p.signIn.host, p.add.Text)
 	}
+	p.add.OnClick()
+	if p.connect || p.add.Text != "Connect to another host or vCenter…" || len(p.Children) != 3 {
+		t.Fatal("Close keeps the sign-in open")
+	}
+	// Read again without a sign-in held asks for it here.
+	p.again.OnClick()
+	if !p.connect || p.signIn.host != "esx02.example.com" || p.msg != "Sign in to read esx02.example.com again." {
+		t.Fatal(p.signIn.host, p.msg)
+	}
+	form := p.signIn.form
+	p.poll(false)
+	q.drain(func() bool { return true })
+	p.signIn.user, p.signIn.pass = "root", "example-only"
+	if p.signIn.form != form {
+		t.Fatal("a read of the state builds the form again")
+	}
+	p.signIn.readVCenter("")
+	q.drain(func() bool { return p.from && p.msg == "" })
+	sent := api.posted()[len(api.posted())-1]
+	if sent["_path"] != "/api/vmware/connect" || sent["server"] != "esx02.example.com" || sent["user"] != "root" {
+		t.Fatal(sent)
+	}
+	q.drain(func() bool { return !p.connect && p.signIn.pass == "" })
 	// Saved only: opens its saved read.
 	api.mu.Lock()
 	api.active = ""

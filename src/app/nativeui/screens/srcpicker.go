@@ -15,8 +15,9 @@ import (
 // Discovery connections from GET /api/state, then the saved reads and
 // recorded hosts of GET /api/vmware/sources; choosing one shows it
 // (/api/vmware/switch), opens its saved read (/api/vmware/open-inventory)
-// or asks for its sign-in in the Sign in window. Read again and Connect to
-// another host or vCenter use the same window.
+// or asks for its sign-in in the picker itself, as Read again and Connect
+// to another host or vCenter do. With nothing to choose the sign-in shows
+// by itself.
 
 // SourceEntry is one entry of GET /api/vmware/sources (vmSourceEntry).
 type SourceEntry struct {
@@ -165,8 +166,6 @@ type SourcePicker struct {
 	why   string
 	kinds []string
 	now   func() time.Time
-	// SignIn opens the Sign in window (Jobs.openSignInWith).
-	SignIn func(server, kind string, again, choose bool, done func())
 	// Changed runs when the source shown changed or was read again, so the
 	// screen reads its VMs again.
 	Changed func()
@@ -188,6 +187,14 @@ type SourcePicker struct {
 	mu       sync.Mutex
 	lastSig  string
 
+	// signIn is the sign-in form (srcConnectPanel), shown while connect is
+	// set; from says a read was started here, so its failure and the
+	// certificate it met show here.
+	signIn  *SignInWindow
+	connect bool
+	from    bool
+	filled  bool // the last server read was filled in
+
 	sel    *ui.Select
 	again  *ui.Button
 	add    *ui.Button
@@ -202,6 +209,10 @@ func NewSourcePicker(api API, post func(func()), label, why string, kinds []stri
 	}
 	p := &SourcePicker{api: api, post: post, label: label, why: why, kinds: kinds, now: time.Now, stop: make(chan struct{})}
 	p.Axis, p.Gap = ui.AxisColumn, 6
+	p.signIn = &SignInWindow{in: p, kind: "vsphere", current: true, remember: true, chooseKind: len(kinds) != 1}
+	if len(kinds) == 1 {
+		p.signIn.kind = kinds[0]
+	}
 	p.build()
 	p.poll(true)
 	go func() {
@@ -279,6 +290,10 @@ func (p *SourcePicker) poll(first bool) {
 			if err != nil {
 				return
 			}
+			p.watch(st.VMware)
+			if !p.read && st.LocalNote() != "" {
+				p.signIn.current = false
+			}
 			changed := p.read && (st.VMware.InventorySerial != p.serial)
 			p.st, p.read, p.serial = st, true, st.VMware.InventorySerial
 			if first || sig != p.sig {
@@ -297,6 +312,59 @@ func (p *SourcePicker) poll(first bool) {
 			p.relayout()
 		})
 	}()
+}
+
+// watch is srcWatch for a read that ended: the password is dropped, and
+// the sign-in closes when it worked.
+func (p *SourcePicker) watch(v VMwareNow) {
+	was := p.st.VMware
+	if !p.read || v.Running || !was.Running || v.Certificate != nil {
+		return
+	}
+	p.signIn.pass, p.signIn.form = "", nil
+	if v.Status != "connectfailed" && (was.Action == "connect" || was.Action == "hyperv") {
+		p.connect, p.from = false, false
+	}
+}
+
+// send posts a read the sign-in started.
+func (p *SourcePicker) send(path string, body map[string]any, after func()) {
+	p.from = true
+	api := p.api
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
+		defer c()
+		err := api.Post(ctx, path, body, nil)
+		p.post(func() {
+			if after != nil {
+				after()
+			}
+			if err != nil {
+				p.signIn.pass = ""
+				p.say(err.Error(), true)
+				return
+			}
+			v := &p.st.VMware
+			v.Running, v.Action, v.Status, v.Message = true, "connect", "connecting", "Reading "+hbStr(body, "server")+"."
+			if path != "/api/vmware/connect" {
+				v.Action, v.Message = "hyperv", "Reading "+hbStr(body, "host")+"."
+				p.connect = false
+			}
+			p.say("", false)
+		})
+	}()
+}
+
+// ask opens the sign-in in the picker, filled in.
+func (p *SourcePicker) ask(server, kind string) {
+	w := p.signIn
+	p.connect, w.form = true, nil
+	if server != "" {
+		w.kind, w.host = "vsphere", server
+		if kind == "hyperv" {
+			w.kind = "hyperv"
+		}
+	}
 }
 
 func (p *SourcePicker) peekSig() string {
@@ -382,9 +450,19 @@ func (p *SourcePicker) build() {
 		}
 	}
 	p.again = ui.SecondaryButton("Read again", "", func() {
-		if active != nil && p.SignIn != nil {
-			p.SignIn(active.Server, active.Kind, true, false, p.Changed)
+		if active == nil {
+			return
 		}
+		c := p.st.ConnFor(active.Server)
+		if c == nil {
+			c = &VMConn{Server: active.Server, Kind: active.Kind, ServerType: active.ServerType}
+		}
+		w := p.signIn
+		w.server, w.form = active.Server, nil
+		p.connect = !(kvmPlatforms[c.ServerType] != "" ||
+			c.Kind == "hyperv" && (c.Account == "" || strings.EqualFold(c.Account, p.st.SignedInAccount)) ||
+			c.Kind != "hyperv" && c.Account != "" && (c.SignedIn || p.st.RememberedFor(active.Server, c.Account)))
+		w.readAgain(*c)
 	})
 	p.again.Disabled = active == nil || reading || busy
 	switch {
@@ -400,10 +478,16 @@ func (p *SourcePicker) build() {
 			p.again.Tooltip += " (last read " + p.when(active.ReadAt) + ")"
 		}
 	}
-	p.add = ui.SecondaryButton("Connect to another host or vCenter…", "", func() {
-		if p.SignIn != nil {
-			p.SignIn("", "", false, true, p.Changed)
+	addText := "Connect to another host or vCenter…"
+	if p.connect {
+		addText = "Close"
+	}
+	p.add = ui.SecondaryButton(addText, "", func() {
+		if p.connect = !p.connect; p.connect {
+			p.ask("", "")
 		}
+		p.build()
+		p.relayout()
 	})
 	p.add.Disabled = reading
 	lab := ui.Text(p.label, 12.5, ui.WeightSemibold, ui.ToneText)
@@ -432,12 +516,26 @@ func (p *SourcePicker) build() {
 		}
 	}
 	p.info = formHelp(strings.TrimSpace(info))
-	p.status = ui.Text(p.msg, 12, ui.WeightNormal, ui.ToneMuted)
-	p.status.Wrap, p.status.Hidden, p.status.Label = true, p.msg == "", "status"
-	if p.msgErr {
+	msg, bad := p.msg, p.msgErr
+	if p.from && v.Status == "connectfailed" && !v.Running {
+		msg, bad = v.Message, true
+	}
+	p.status = ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)
+	p.status.Wrap, p.status.Hidden, p.status.Label = true, msg == "", "status"
+	if bad {
 		p.status.Tone = ui.ToneBad
 	}
-	p.Children = []ui.Widget{row, p.info, p.status}
+	p.Children = []ui.Widget{row, p.info}
+	// With nothing open, the sign-in shows by itself.
+	if p.read && (p.connect || len(list) == 0 && !reading || v.Certificate != nil && p.from) {
+		w := p.signIn
+		w.st, w.read = p.st, true
+		if !p.filled && w.host == "" && w.user == "" && w.kind != "hyperv" && v.LastServer != "" && p.st.ConnFor(v.LastServer) == nil {
+			w.host, w.user, w.form, p.filled = v.LastServer, v.LastUser, nil, true
+		}
+		p.Children = append(p.Children, &ruleLine{}, w.formNow())
+	}
+	p.Children = append(p.Children, p.status)
 	if !p.read {
 		p.info.Text = "Reading what this computer holds…"
 	}
@@ -481,8 +579,8 @@ func (p *SourcePicker) choose(e *SourceEntry) {
 	default:
 		// Only recorded: sign in to read it, here.
 		p.build()
-		if p.SignIn != nil {
-			p.SignIn(e.Server, e.Kind, false, false, p.Changed)
-		}
+		p.ask(e.Server, e.Kind)
+		p.build()
+		p.relayout()
 	}
 }

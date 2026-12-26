@@ -213,7 +213,10 @@ func (r *radioOpt) Event(_ *ui.Ctx, e *ui.Event) bool {
 
 // SignInWindow is #siDialog.
 type SignInWindow struct {
-	j       *Jobs
+	j *Jobs
+	// in is the source picker that shows this sign-in in itself instead of
+	// a window (srcConnectPanel in srcDraw).
+	in      *SourcePicker
 	server  string
 	kind    string
 	again   bool
@@ -395,14 +398,21 @@ func (w *SignInWindow) fill() {
 }
 
 func (w *SignInWindow) say(text string, bad bool) {
+	if w.in != nil {
+		w.in.say(text, bad)
+		return
+	}
 	w.msg, w.msgErr = text, bad
-	w.draw()
-	w.j.relayout()
+	w.redraw()
 }
 
 // post sends a read and marks the window as waiting for it.
 func (w *SignInWindow) post(path string, body map[string]any, after func()) {
 	w.started = true
+	if w.in != nil {
+		w.in.send(path, body, after)
+		return
+	}
 	api := w.j.api
 	go func() {
 		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
@@ -509,6 +519,29 @@ func (w *SignInWindow) readVCenter(thumbprint string) {
 	w.post("/api/vmware/connect", body, nil)
 }
 
+// redraw shows a changed choice, in the window or in the picker.
+func (w *SignInWindow) redraw() {
+	if w.in != nil {
+		w.in.build()
+		w.in.relayout()
+		return
+	}
+	w.draw()
+	w.j.relayout()
+}
+
+// formNow is the sign-in form. It keeps what the person is typing: the form
+// is built again only when its shape changes (the kind, the account choice,
+// a certificate).
+func (w *SignInWindow) formNow() ui.Widget {
+	v := w.st.VMware
+	sig := fmt.Sprint(w.kind, w.current, v.Certificate != nil, v.Remember.Enabled, w.st.LocalNote())
+	if w.form == nil || sig != w.formSig {
+		w.form, w.formSig = w.panel(), sig
+	}
+	return w.form
+}
+
 // draw is siDraw.
 func (w *SignInWindow) draw() {
 	if w.closed {
@@ -560,13 +593,7 @@ func (w *SignInWindow) draw() {
 		w.body.Children = []ui.Widget{formHelp("Reading what this computer holds…")}
 		return
 	}
-	// Keep what the person is typing: the form is built again only when
-	// its shape changes (the kind, the account choice, a certificate).
-	sig := fmt.Sprint(w.kind, w.current, v.Certificate != nil, v.Remember.Enabled, w.st.LocalNote())
-	if w.form == nil || sig != w.formSig {
-		w.form, w.formSig = w.panel(), sig
-	}
-	w.body.Children = []ui.Widget{w.form}
+	w.body.Children = []ui.Widget{w.formNow()}
 }
 
 // panel is srcConnectPanel: the kind's choice cards when the picker asked
@@ -586,8 +613,7 @@ func (w *SignInWindow) panel() ui.Widget {
 		if i == 1 {
 			w.kind = "hyperv"
 		}
-		w.draw()
-		w.j.relayout()
+		w.redraw()
 	}
 	return ui.VBox(12, g, form)
 }
@@ -604,14 +630,13 @@ func (w *SignInWindow) kindPanel() ui.Widget {
 	if w.kind == "hyperv" {
 		cur := &radioOpt{Text: w.st.SignInLabel(), On: w.current}
 		oth := &radioOpt{Text: "A different account", On: !w.current}
-		cur.OnPick = func() { w.current, w.picked, w.hvUser, w.pass = true, true, "", ""; w.draw(); w.j.relayout() }
+		cur.OnPick = func() { w.current, w.picked, w.hvUser, w.pass = true, true, "", ""; w.redraw() }
 		oth.OnPick = func() {
 			w.current, w.picked = false, true
 			if w.hvUser == "" {
 				w.hvUser = w.st.SignedInAccount
 			}
-			w.draw()
-			w.j.relayout()
+			w.redraw()
 		}
 		choice := ui.HBox(16, ui.Text("Connect as", 12.5, ui.WeightSemibold, ui.ToneText), cur, oth)
 		choice.Align, choice.Wrap = ui.AlignCenter, true

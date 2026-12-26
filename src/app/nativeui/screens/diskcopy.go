@@ -561,7 +561,7 @@ func (d *DiskCopy) buildSend() {
 	d.targetBox = ui.VBox(8)
 	d.compress = ui.NewCheckbox("Compress data on the network", true, nil)
 	d.level = ui.NewSelect([]ui.Option{{Value: "", Text: "Fast: least processor time"}, {Value: "normal", Text: "Normal: smaller on slow links"}, {Value: "best", Text: "Best: smallest, for slow WAN links"}}, "", nil)
-	d.level.Height = 30
+	d.level.Height = 28
 	d.limit = formInput("", 120)
 	d.limit.SetValue("0")
 	d.verify = ui.NewCheckbox("Check every disk against its recorded hashes when it is done", true, nil)
@@ -892,7 +892,7 @@ func (d *DiskCopy) renderTargets() {
 			val = r.Disks[i].Name
 		}
 		s := ui.NewSelect(opts, val, nil)
-		s.Height = 32
+		s.Height = 28
 		d.targetSel[n] = s
 		d.targetBox.Children = append(d.targetBox.Children, cardField(fmt.Sprintf("Disk %d goes to", n), s))
 	}

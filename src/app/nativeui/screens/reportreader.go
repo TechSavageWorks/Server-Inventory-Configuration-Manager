@@ -69,7 +69,7 @@ type ReportReader struct {
 func NewReportReader(doc *RDoc) *ReportReader {
 	r := &ReportReader{Doc: doc, Current: -1}
 	r.filter = ui.NewTextField("Filter sections and datasets", func(string) { r.nav.dirty = true })
-	r.filter.Height = 32
+	r.filter.Height = 28
 	r.nav = &readerNav{r: r}
 	r.label = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	r.label.ColorFn = func(*ui.Ctx) ui.Color { return rpFaint }

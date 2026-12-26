@@ -718,7 +718,7 @@ func (w *VSSWindow) volCard(v VSSVolPlan, src, tgtName string) ui.Widget {
 	}
 	custom := ui.NewTextField("", nil)
 	custom.SetValue(w.custom[k])
-	custom.Height, custom.FixedW = 30, 88
+	custom.Height, custom.FixedW = 28, 88
 	sel := pageSelect([]ui.Option{{Value: "rec", Text: rec}, {Value: "pct5", Text: "5%"}, {Value: "pct10", Text: "10%"}, {Value: "pct15", Text: "15%"}, {Value: "pct20", Text: "20%"}, {Value: "custom", Text: "Custom (GB)..."}}, w.preset[k])
 	custom.Hidden = sel.Value != "custom"
 	sel.OnChange = func(v string) {

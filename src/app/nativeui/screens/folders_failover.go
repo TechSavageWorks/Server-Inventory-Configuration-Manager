@@ -232,7 +232,7 @@ func (f *ReplicateFolders) openPasswords(j FfJob) {
 		return u
 	}
 	sp, tp := formInput("", 0), formInput("", 0)
-	sp.Password, tp.Password, sp.Height, tp.Height = true, true, 32, 32
+	sp.Password, tp.Password, sp.Height, tp.Height = true, true, 28, 28
 	srcF := formField("Password of "+who(j.SourceUser)+" on "+ffShort(j.Source), sp)
 	tgtF := formField("Password of "+who(j.TargetUser)+" on "+ffShort(ffTargetName(j, f.this())), tp)
 	srcF.Base().Hidden, tgtF.Base().Hidden = !needSrc, !needTgt

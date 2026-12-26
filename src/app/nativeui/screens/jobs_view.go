@@ -195,9 +195,9 @@ func NewJobs(api API) *Jobs {
 	j.search = ui.NewTextField("Filter servers", func(s string) { j.text = strings.TrimSpace(s); j.refresh() })
 	j.search.Search, j.search.FixedW = true, 200
 	j.stateSel = ui.NewSelect(stateOptions, "", func(v string) { j.filter = v; j.refresh() })
-	j.stateSel.PageLook, j.stateSel.FixedW = true, 64
+	j.stateSel.PageLook, j.stateSel.Medium, j.stateSel.FixedW = true, true, 64
 	j.movedSel = ui.NewSelect(movedOptions, "", func(v string) { j.method = v; j.refresh() })
-	j.movedSel.PageLook, j.movedSel.FixedW = true, 90
+	j.movedSel.PageLook, j.movedSel.Medium, j.movedSel.FixedW = true, true, 90
 	// Plan settings has nothing to show without a plan.
 	j.planBtn = ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() })
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
@@ -1239,9 +1239,6 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 	}
 	s := OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
 	s.OpenRunbook = j.OpenRunbook
-	s.SignIn = func(server, kind string, again, choose bool, done func()) {
-		j.openSignInWith(server, kind, again, choose, done)
-	}
 	// Cut over wave: the wave's VMs show in the list and the Cut over
 	// form opens for them (mpCutOpenForm).
 	s.CutOver = func(keys map[string]bool) {
@@ -1276,9 +1273,6 @@ func (j *Jobs) openReports() *Reports {
 		return nil
 	}
 	r := OpenReports(j.ctx, j.api, j.Places, j.onUI)
-	r.SignIn = func(server, kind string, again, choose bool, done func()) {
-		j.openSignInWith(server, kind, again, choose, done)
-	}
 	return r
 }
 

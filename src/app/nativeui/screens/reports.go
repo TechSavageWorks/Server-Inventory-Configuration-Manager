@@ -130,8 +130,6 @@ type Reports struct {
 	closed bool
 	// src chooses or opens the source environment reports read (#sr-src).
 	src *SourcePicker
-	// SignIn opens the Sign in window for it.
-	SignIn func(server, kind string, again, choose bool, done func())
 	// OnDone is the embedded wizard's Done (back to the Report Viewer).
 	OnDone func()
 }
@@ -388,11 +386,6 @@ func (r *Reports) sourcePicker(changed func()) *SourcePicker {
 		// ends that.
 		r.src.Live = func() bool {
 			return r.step == 1 && !r.closed
-		}
-		r.src.SignIn = func(server, kind string, again, choose bool, done func()) {
-			if r.SignIn != nil {
-				r.SignIn(server, kind, again, choose, done)
-			}
 		}
 	}
 	return r.src

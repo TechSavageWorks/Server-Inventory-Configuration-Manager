@@ -54,8 +54,8 @@ func formHelp(s string) *ui.Label {
 }
 
 func formField(label string, w ui.Widget) ui.Widget {
-	l := ui.Text(label, 12, ui.WeightSemibold, ui.ToneText)
-	l.Wrap = true
+	l := ui.Text(label, 11.5, ui.WeightNormal, ui.ToneText)
+	l.Wrap, l.FzMin = true, 10.5
 	return ui.VBox(4, l, w)
 }
 

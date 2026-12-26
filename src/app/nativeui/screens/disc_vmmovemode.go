@@ -56,11 +56,6 @@ func (s *VmPlatforms) startMove() {
 	}
 	stop := s.stop
 	p := NewSourcePicker(s.api, s.onUI, "VMs from", "", nil)
-	p.SignIn = func(server, kind string, again, choose bool, done func()) {
-		if s.SignIn != nil {
-			s.SignIn(server, kind, again, choose, done)
-		}
-	}
 	p.Changed = func() { go s.load() }
 	p.Relayout = s.relayout
 	p.Live = func() bool { return s.stop != nil && s.stop == stop }

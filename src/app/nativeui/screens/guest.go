@@ -657,25 +657,25 @@ func (g *GuestFix) openAbout() {
 
 func (g *GuestFix) buildSignIn() *ui.Box {
 	g.vmPick = ui.NewSelect([]ui.Option{{Value: "", Text: "Looking for VMs…"}}, "", func(n string) { g.vmPicked(n) })
-	g.vmPick.Height = 32
+	g.vmPick.Height = 28
 	g.vmPickNote = formHelp("")
 	g.vmPickF = ui.VBox(4, formField("Hyper-V VM", g.vmPick), g.vmPickNote)
 	g.vmName = formInput("", 0)
-	g.vmName.Height = 32
+	g.vmName.Height = 28
 	g.vmNameF = formField("Hyper-V VM name (pick above, or type it)", g.vmName)
 	g.host = ui.NewSelect(nil, "", func(v string) {
 		g.touched = true
 		g.form.Host = v
 	})
-	g.host.Height = 32
+	g.host.Height = 28
 	g.hostF = formField("Hyper-V host", g.host)
 	g.computer = formInput("", 0)
-	g.computer.Height = 32
+	g.computer.Height = 28
 	g.computerF = formField("Computer (DNS name or IP address)", g.computer)
 	g.user = formInput(`.\Administrator or DOMAIN\admin`, 0)
-	g.user.Height = 32
+	g.user.Height = 28
 	g.pass = formInput("", 0)
-	g.pass.Height, g.pass.Password = 32, true
+	g.pass.Height, g.pass.Password = 28, true
 	userF := formField("Administrator account of the machine", g.user)
 	passF := formField("Password (kept in memory only)", g.pass)
 	for _, f := range []*ui.TextField{g.vmName, g.computer, g.user, g.pass} {
@@ -737,18 +737,18 @@ func (g *GuestFix) buildSignIn() *ui.Box {
 
 	// Linux (lxSection).
 	g.lxVm = ui.NewSelect(nil, "", func(string) { g.lxVmChanged() })
-	g.lxVm.Height = 32
+	g.lxVm.Height = 28
 	g.lxAddress = formInput("", 0)
-	g.lxAddress.Height = 32
+	g.lxAddress.Height = 28
 	g.lxAddressL = ui.Text("Address of the machine (DNS name or IP address)", 12, ui.WeightSemibold, ui.ToneText)
 	g.lxAddressL.Wrap = true
 	g.lxPort = formInput("", 0)
-	g.lxPort.Height = 32
+	g.lxPort.Height = 28
 	g.lxPort.SetValue("22")
 	g.lxUser = formInput("root", 0)
-	g.lxUser.Height = 32
+	g.lxUser.Height = 28
 	g.lxPass = formInput("", 0)
-	g.lxPass.Height, g.lxPass.Password = 32, true
+	g.lxPass.Height, g.lxPass.Password = 28, true
 	for _, f := range []*ui.TextField{g.lxAddress, g.lxPort, g.lxUser, g.lxPass} {
 		f.OnChange = func(string) { g.lxSync(); g.relayout() }
 	}
@@ -1320,7 +1320,7 @@ func (g *GuestFix) openIdentity() {
 		opts = append(opts, o)
 	}
 	sel := ui.NewSelect(opts, "", nil)
-	sel.Height = 32
+	sel.Height = 28
 	msg := mgStatus()
 	if g.identityMsg != "" {
 		mgSay(msg, g.identityMsg, g.identityBad)

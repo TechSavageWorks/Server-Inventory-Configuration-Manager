@@ -149,9 +149,7 @@ type HvBuild struct {
 	// Post runs fn on the UI thread; Relayout lays the window out again.
 	Post     func(func())
 	Relayout func()
-	// SignIn opens the Sign in window for the source picker.
-	SignIn func(server, kind string, again, choose bool, done func())
-	Now    func() time.Time
+	Now      func() time.Time
 
 	ctx  *ui.Ctx
 	stop chan struct{}
@@ -883,7 +881,6 @@ func (h *HvBuild) renderStart() *ui.Box {
 	} else if h.imp {
 		if h.src == nil {
 			h.src = NewSourcePicker(h.api, h.Post, "VMware server", "Choose the vCenter or ESXi to copy the settings from, or sign in to one. Clear the option above to enter the Windows servers yourself.", []string{"vsphere"})
-			h.src.SignIn = h.SignIn
 			h.src.Relayout = h.relayout
 			h.src.Changed = func() { h.invKey = ""; go h.load() }
 		}

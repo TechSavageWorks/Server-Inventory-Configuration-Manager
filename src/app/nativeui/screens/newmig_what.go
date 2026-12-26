@@ -119,11 +119,6 @@ func (m *NewMigration) renderWhat() {
 		m.source2.Changed = func() { m.load(false) }
 		m.source2.Relayout = m.relayout
 		m.source2.Live = func() bool { return m.stop != nil }
-		m.source2.SignIn = func(server, kind string, again, choose bool, done func()) {
-			if m.SignIn != nil {
-				m.SignIn(server, kind, again, choose, done)
-			}
-		}
 	}
 	m.add(m.source2)
 	if m.inv == nil {

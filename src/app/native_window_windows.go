@@ -125,11 +125,6 @@ func (app *application) openNativeWindow(address string) bool {
 	rst.Relayout = relayout
 	reports := screens.NewReportsArea(api, jobs.Places)
 	reports.Relayout = relayout
-	reports.SignIn = func(server, kind string, again, choose bool, done func()) {
-		if win != nil {
-			jobs.OpenSignIn(&win.UI.Ctx, server, kind, again, choose, done)
-		}
-	}
 	// Compare before & after (screens/vmcompare.go) is Reports' third view.
 	vc := screens.NewVmCompare(api)
 	vc.Relayout = relayout
@@ -149,9 +144,6 @@ func (app *application) openNativeWindow(address string) bool {
 		if win != nil {
 			jobs.OpenCheckpoints(&win.UI.Ctx)
 		}
-	}
-	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
-		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
 	shares := screens.NewMoveShares(api)
 	shares.Relayout = relayout

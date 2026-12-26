@@ -313,11 +313,6 @@ func newPlanVMPicker(f *PlanForm) *PlanVMPicker {
 	p.source.Changed = func() { p.load() }
 	p.source.Relayout = func() { f.s.relayout() }
 	p.source.Live = func() bool { return !f.s.closed && f.s.form == f }
-	p.source.SignIn = func(server, kind string, again, choose bool, done func()) {
-		if f.s.SignIn != nil {
-			f.s.SignIn(server, kind, again, choose, done)
-		}
-	}
 	p.Children = []ui.Widget{ui.VBox(8,
 		p.source,
 		formField("Take the VMs from a list (CSV: a Name column, and optionally Wave and Copy method)", listRow),

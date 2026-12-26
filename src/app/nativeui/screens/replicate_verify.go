@@ -614,7 +614,7 @@ func vrField(title, value string, opts [][2]string, hint string, onChange func()
 		}
 		in.sel = pageSelect(o, value)
 		in.sel.Label = title
-		in.sel.Height = 36
+		in.sel.Height = 28
 		in.sel.OnChange = func(string) {
 			if onChange != nil {
 				onChange()
@@ -629,7 +629,7 @@ func vrField(title, value string, opts [][2]string, hint string, onChange func()
 		})
 		in.tf.Value = value
 		in.tf.Label = title
-		in.tf.Search, in.tf.Height = false, 36
+		in.tf.Search = false
 		w = in.tf
 	}
 	w.Base().Grow = 1

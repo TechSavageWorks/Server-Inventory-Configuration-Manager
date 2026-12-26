@@ -821,7 +821,7 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 
 	r.kvTitle = vmText("Or read Proxmox VE, KVM, Nutanix or HyperCore", 13, ui.WeightBold, ui.ToneText)
 	r.kvPlat = ui.NewSelect([]ui.Option{{Value: "proxmox", Text: "Proxmox VE"}, {Value: "kvm", Text: "KVM host (libvirt)"}, {Value: "nutanix", Text: "Nutanix AHV (Prism Central)"}, {Value: "hypercore", Text: "Scale Computing HyperCore"}}, "proxmox", func(string) { r.kvmSync(); s.relayout() })
-	r.kvPlat.Height, r.kvPlat.FixedW = 30, 220
+	r.kvPlat.Height, r.kvPlat.FixedW = 28, 220
 	r.kvHost = vmField("Proxmox node, for example pve1.example.com", 253)
 	r.kvHost.OnChange = sync
 	r.kvUser = vmField("Account, for example root (or one with sudo)", 64)

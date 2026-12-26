@@ -23,8 +23,6 @@ import (
 // the Discovery screens).
 type ReportsArea struct {
 	chosen bool // a view was asked for, so the remembered one stays out
-	// SignIn opens the Sign in window (Generate reports' source picker).
-	SignIn func(server, kind string, again, choose bool, done func())
 	ui.Node
 	api      API
 	Places   *Places
@@ -237,11 +235,6 @@ func NewReportsArea(api API, places *Places) *ReportsArea {
 
 	// Generate reports (#repViewGenerate).
 	a.gen = NewEmbeddedReports(api, places, func(fn func()) { a.onUI(fn) })
-	a.gen.SignIn = func(server, kind string, again, choose bool, done func()) {
-		if a.SignIn != nil {
-			a.SignIn(server, kind, again, choose, done)
-		}
-	}
 	a.gen.OnDone = func() { a.SetView("viewer"); a.loadLib(true) }
 	a.genCard = ui.NewToolCard("Generate reports", a.openGenAbout, a.gen.Frame())
 	a.genCard.Grow = 1

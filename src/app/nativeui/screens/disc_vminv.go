@@ -114,7 +114,7 @@ func newVmInv(s *VmPlatforms) *vmInv {
 	vn := ui.VBox(0, v.viewName)
 	vn.Style.Padding = ui.Insets{Top: 8, Right: 8, Left: 8}
 	v.find = ui.NewTextField("Filter by name, guest OS or IP", func(t string) { v.q = strings.ToLower(strings.TrimSpace(t)); v.draw() })
-	v.find.Clear, v.find.Height = true, 30
+	v.find.Clear = true
 	fbox := ui.VBox(0, v.find)
 	fbox.Style.Padding = ui.Insets{Top: 6, Right: 8, Bottom: 6, Left: 8}
 	v.tree = ui.NewTree(func() []ui.TreeRow { return v.rows })
@@ -969,7 +969,7 @@ func (v *vmInv) Paint(x *ui.Ctx, c ui.Canvas) {
 
 func (v *vmInv) buildList() {
 	v.search = ui.NewTextField("Search VMs, guest OS, host or IP", func(string) { v.renderList(); v.s.relayout() })
-	v.search.Clear, v.search.Height = true, 30
+	v.search.Clear = true
 	v.search.FixedW = 280
 	v.listNote = vmText("", 12, ui.WeightNormal, ui.ToneMuted)
 	v.listNote.Shrink = true

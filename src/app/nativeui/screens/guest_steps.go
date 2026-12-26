@@ -55,9 +55,9 @@ func (g *GuestFix) buildRecord() *ui.Box {
 		modes = append(modes, ui.Option{Value: m.value, Text: m.text})
 	}
 	g.lxMode = ui.NewSelect(modes, "check", func(string) { g.lxSync(); g.relayout() })
-	g.lxMode.Height = 32
+	g.lxMode.Height = 28
 	g.lxDisk = formInput("/dev/sdb", 0)
-	g.lxDisk.Height = 32
+	g.lxDisk.Height = 28
 	g.lxDisk.OnChange = func(string) { g.lxSync(); g.relayout() }
 	g.lxTools = ui.NewCheckbox("Remove VMware Tools (open-vm-tools) once it runs on Hyper-V", true, nil)
 	g.lxDaemons = ui.NewCheckbox("Install the Hyper-V daemons from the distribution's repositories", true, nil)
@@ -109,7 +109,7 @@ func (g *GuestFix) buildCheck() *ui.Box {
 	g.ghostsB = ui.SecondaryButton("Remove selected…", "", g.askGhosts)
 	g.disksB = ui.SecondaryButton("Bring online…", "", g.askDisks)
 	g.key = formInput("XXXXX-XXXXX-XXXXX-XXXXX-XXXXX", 0)
-	g.key.Height = 32
+	g.key.Height = 28
 	g.key.OnChange = func(string) { g.syncButtons(); g.relayout() }
 	g.avmaB = ui.SecondaryButton("Use the AVMA key", "", func() {
 		if a := g.activation(); a != nil && a.AvmaKey != "" {
@@ -317,7 +317,7 @@ func (g *GuestFix) renderResult() {
 			g.syncButtons()
 			g.relayout()
 		})
-		sel.Height = 30
+		sel.Height = 28
 		head := ui.Text(a.Name+" ("+mac+")", 12.5, ui.WeightSemibold, ui.ToneText)
 		head.Wrap = true
 		g.ipRows.Children = append(g.ipRows.Children, ui.VBox(4, head, formHelp(sub), sel,
@@ -684,7 +684,7 @@ func (g *GuestFix) openVcenter() {
 		rec.Disabled = g.locked("") || v == ""
 		g.relayout()
 	})
-	sel.Height = 32
+	sel.Height = 28
 	g.vcPicked = val
 	rec = ui.SecondaryButton("Record from vCenter", "", func() {
 		if sel.Value == "" {

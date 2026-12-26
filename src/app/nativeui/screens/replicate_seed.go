@@ -372,7 +372,7 @@ func (w *SdWin) render() {
 		if p == nil {
 			p = &sdPick{inPlace: true}
 			p.from = ui.NewTextField(`D:\Restore\`+w.o.Name+".vhdx", func(string) { w.buttons() })
-			p.from.Search, p.from.Height = false, 30
+			p.from.Search, p.from.Height = false, 28
 			p.from.Label = "Restored copy for " + strings.ToLower(dk.Label)
 			w.picks[dk.Index] = p
 		}

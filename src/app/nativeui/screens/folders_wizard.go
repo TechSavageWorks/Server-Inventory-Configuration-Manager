@@ -293,7 +293,7 @@ func (wz *ffWizard) nav() {
 // field is ffWzField: a labeled box that calls on and checks the footer.
 func (wz *ffWizard) field(label, value, placeholder string, password bool, on func(string)) (ui.Widget, *ui.TextField) {
 	in := formInput(placeholder, 0)
-	in.Height, in.Password = 32, password
+	in.Height, in.Password = 28, password
 	in.SetValue(value)
 	in.OnChange = func(v string) { on(v); wz.nav() }
 	return formField(label, in), in
@@ -720,7 +720,7 @@ func (wz *ffWizard) where() []ui.Widget {
 		d := wz.destOf(c)
 		p := formInput("", 0)
 		n := formInput("Not shared", 0)
-		p.Height, n.Height = 32, 32
+		p.Height, n.Height = 28, 28
 		p.SetValue(d.path)
 		n.SetValue(d.name)
 		edit := func(k int) func(string) {

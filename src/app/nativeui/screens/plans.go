@@ -812,9 +812,6 @@ type PlanSettings struct {
 	ShowInJobs func(label string, keys map[string]bool)
 	// Close closes the drawer.
 	Close func()
-	// SignIn opens the Sign in window (Jobs.openSignInWith) for New plan's
-	// source picker.
-	SignIn func(server, kind string, again, choose bool, done func())
 	// CutOver opens the Cut over form for these Jobs rows (Cut over wave).
 	CutOver func(keys map[string]bool)
 

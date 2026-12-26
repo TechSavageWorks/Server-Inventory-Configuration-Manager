@@ -16,12 +16,12 @@ type TextField struct {
 	Mono        bool
 	Password    bool
 	ReadOnly    bool
-	// FontSize defaults to 13 (the page's input font).
+	// FontSize defaults to 12 (the page's input font).
 	FontSize float64
 	// FzMin scales FontSize with the window as the page's
 	// max(FzMin px, calc(FontSize*var(--fz))) does; 0 keeps it fixed.
 	FzMin float64
-	// Height overrides the default 38 px (the target bar's 40 px field).
+	// Height overrides the default 28 px (the target bar's 40 px field).
 	Height float64
 	// Clear shows the in-field Clear button while there is text (input-clear.js).
 	Clear bool
@@ -36,7 +36,7 @@ type TextField struct {
 	Choices []Option
 	// Invalid draws the border in the bad color (aria-invalid=true).
 	Invalid bool
-	// Pad overrides the 12 px side padding (the color picker's 7 px).
+	// Pad overrides the 7 px side padding (the color picker's 7 px).
 	Pad float64
 	// Search is the stage toolbar's search box (#asToolbar
 	// input[type=search]): 28 px, 6 px radius, surface fill, line-strong
@@ -103,7 +103,7 @@ func (f *TextField) font(x *Ctx) Font {
 	}
 	size := f.FontSize
 	if size == 0 {
-		size = 13
+		size = 12
 	}
 	if f.FzMin > 0 {
 		size = x.FzSize(size, f.FzMin)
@@ -124,7 +124,7 @@ func (f *TextField) height() float64 {
 	if f.Compact {
 		return 27
 	}
-	return 38
+	return 28
 }
 
 func (f *TextField) Measure(x *Ctx, avail Size) Size {
@@ -145,7 +145,7 @@ func (f *TextField) shown() []rune {
 }
 
 func (f *TextField) inner() Rect {
-	pad := 12.0
+	pad := 7.0
 	if f.Compact {
 		pad = 6
 	}
@@ -178,14 +178,12 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	r := f.Bounds
 	focused := x.Focused(f)
 	border := t.FieldLine
-	rad := 7.0
-	if f.Compact {
-		rad = 6
-	}
+	rad := 6.0
 	if focused {
 		border = t.Accent
 		if !f.Compact && !f.Bare {
-			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
+			// outline: 2px solid var(--primary), outside the border.
+			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, rad+2, t.Accent)
 		}
 	}
 	if f.Invalid {
