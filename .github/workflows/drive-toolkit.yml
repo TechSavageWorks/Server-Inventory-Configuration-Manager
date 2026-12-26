@@ -21,10 +21,47 @@ env:
   SIGN_TOOL_VERSION: '0.9.1-beta.26552.4'
   SIGN_TIMESTAMP_URL: http://timestamp.acs.microsoft.com
 jobs:
+  # What has to be tested (rule 463): nothing again that passed on the same
+  # files, and the long checks on virtual disks only when their part changed.
+  needed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      tested: ${{ steps.look.outputs.tested }}
+      disks: ${{ steps.look.outputs.disks }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        run: |
+          set -euo pipefail
+          tested=false disks=true
+          tag=$(git ls-remote --tags --sort=-v:refname origin 'drive-toolkit-v*' | head -1 | sed 's#.*refs/tags/##;s#\^{}$##')
+          if [ -n "$tag" ]; then
+            git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+            changed=$(git diff --name-only "$tag" HEAD)
+            if ! grep -E '^(src/app/(drive_(shift|expand|part|files|links|look|health|clean|catchup)[a-z_]*|drive_move|drive_move_windows)\.go|src/app/(Move|Expand)-WindowsDrive\.ps1|scripts/Test-DriveToolkit(Tools)?\.ps1)$' <<<"$changed"; then disks=false; fi
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/release/next ]; then
+            tree=$(git rev-parse 'HEAD^{tree}')
+            for head in $(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[]|select(.merged_at!=null)|.head.sha'); do
+              [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" -q .tree.sha)" = "$tree" ] || continue
+              passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=test&per_page=100" -q '[.check_runs[]|select(.conclusion=="success" and .app.slug=="github-actions")]|length')
+              if [ "$passed" -gt 0 ]; then tested=true; fi
+            done
+          fi
+          echo "Since $tag: checks on virtual disks $disks. Passed on the same files: $tested."
+          echo "tested=$tested" >>"$GITHUB_OUTPUT"; echo "disks=$disks" >>"$GITHUB_OUTPUT"
   test:
+    needs: needed
     # The batch from release/next to main holds only code tested on its way
     # into release/next, and a release waits for its checks.
-    if: github.event_name != 'pull_request' || github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository
+    if: needs.needed.outputs.tested != 'true' && (github.event_name != 'pull_request' || github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository)
     # Creates and erases virtual disks, so it needs a throwaway machine.
     runs-on: windows-2025
     timeout-minutes: 45
@@ -55,18 +92,26 @@ jobs:
             go test -count=1 -tags drivetoolkit ./src/app -run TestMoveWin
             if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           }
-          foreach($file in 'pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark','pictures\8-health','pictures\9-space','pictures1\9-space','pictures\9-clean'){
+          foreach($file in 'pictures\0-start','pictures\0-start-space','pictures\10-map-rest','pictures\1-chosen','pictures\2-review','pictures\7-partitions','pictures\8-mac','pictures\8-new','pictures\8-shrink','pictures\8-delete','pictures\toolkit-settings-light','pictures1\3-copy','pictures\toolkit-update-dark','pictures\8-health','pictures\9-space-map','pictures\9-space-folder','pictures\0-plain-partitions','pictures1\9-space-rings','pictures\9-space-folders','pictures\9-space-files','pictures\9-space-types','pictures\9-space-grew','pictures\9-clean','pictures\9-sort','pictures\9-move','pictures\9-rename-both','pictures\10-map-all','pictures\10-move','pictures\10-create','pictures\10-links','pictures1\10-moved','pictures\10-aim','pictures\11-activity-picked','pictures\11-activity-files','pictures1\11-activity','pictures\11-activity-plain'){
             'PICTURE '+(Split-Path $file -Leaf)+' '+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\$file.png"))
           }
-      - name: Read the space of this machine and clean up temporary files
+      - name: Open the window without administrator rights
+        shell: powershell
+        run: .\scripts\Test-DriveToolkitPlain.ps1
+      - name: Read the space of this machine, clean up temporary files, and watch the drives
         shell: powershell
         run: |
           $env:DRIVE_TOOLKIT_SPACE='1'
-          & .\build\drive-toolkit.test.exe '-test.run=TestMoveSpace.*ForReal' '-test.v' '-test.timeout=25m'
+          & .\build\drive-toolkit.test.exe '-test.run=TestMoveSpace.*ForReal|TestMoveActivityForReal' '-test.v' '-test.timeout=25m'
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Move a partition to a larger virtual disk
+        if: needs.needed.outputs.disks != 'false'
         shell: powershell
         run: .\scripts\Test-DriveToolkit.ps1
+      - name: Check the tools for partitions and files on virtual disks
+        if: needs.needed.outputs.disks != 'false'
+        shell: powershell
+        run: .\scripts\Test-DriveToolkitTools.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: drive-toolkit-unsigned
@@ -75,8 +120,8 @@ jobs:
             build/drive-toolkit.test.exe
           retention-days: 7
   signed:
-    if: github.event_name == 'push'
-    needs: test
+    if: ${{ !cancelled() && github.event_name == 'push' && (needs.test.result == 'success' || needs.needed.outputs.tested == 'true') }}
+    needs: [needed, test]
     runs-on: windows-2025
     timeout-minutes: 20
     environment: release # the name the signing account's trust is tied to
@@ -141,12 +186,14 @@ jobs:
           path: build/update-shots
           retention-days: 7
   publish:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/next')
+    if: ${{ !cancelled() && needs.signed.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/next') }}
     needs: signed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      new: ${{ steps.publish.outputs.new }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -157,6 +204,7 @@ jobs:
           name: drive-toolkit-signed
           path: dist
       - name: Publish beside the main application's latest release
+        id: publish
         run: |
           set -euo pipefail
           version=$(tr -d '[:space:]' < release/DRIVE_TOOLKIT); tag=drive-toolkit-v$version
@@ -173,8 +221,10 @@ jobs:
           curl -fsSL -o published.exe "https://github.com/$GH_REPO/releases/download/$tag/Drive-Toolkit.exe"
           cmp published.exe dist/Drive-Toolkit.exe
           echo "Published $tag; the latest release is still $after."
+          echo new=true >>"$GITHUB_OUTPUT"
   live-update:
     # An older signed copy finds, downloads and installs the published release.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     needs: publish
     runs-on: windows-2025
     timeout-minutes: 15
@@ -192,3 +242,8 @@ jobs:
           name: drive-toolkit-live-update-shots
           path: build/update-shots
           retention-days: 7
+  full:
+    # Every button and every feature of what was just published (rule 469).
+    if: ${{ !cancelled() && needs.publish.outputs.new == 'true' }}
+    needs: publish
+    uses: ./.github/workflows/drive-toolkit-full.yml

@@ -16,8 +16,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -56,11 +58,15 @@ var (
 )
 
 type mvWindows struct {
-	app   *application
-	job   mvJob
-	shift mvJob
-	space spJob
-	half  *mvPlan // a copy whose catch-up stopped while it was written
+	app    *application
+	booked sync.Once
+	book   dlBook
+	job    mvJob
+	shift  mvJob
+	space  spJob
+	part   ptJob
+	files  flJob
+	half   *mvPlan // a copy whose catch-up stopped while it was written
 }
 
 type mvScriptResult struct {
@@ -68,6 +74,9 @@ type mvScriptResult struct {
 	Error string      `json:"error"`
 	Facts *mvFacts    `json:"facts"`
 	Parts []mvNewPart `json:"parts"`
+	// What a check said, and how small a partition can get.
+	Text   string    `json:"text"`
+	Limits *ptLimits `json:"limits"`
 }
 
 func mvSystemDrive() string { return vmNonEmpty(os.Getenv("SystemDrive"), "C:") + `\` }
@@ -150,8 +159,49 @@ func (m *mvWindows) Read() (mvFacts, error) {
 		out.Facts.Hold = j.Hold
 	}
 	hpReadAll(out.Facts.Disks)
+	m.dynamicVolumes(out.Facts.Disks)
 	mvFindCopies(out.Facts)
 	return mvCheckDisks(*out.Facts), nil
+}
+
+// dynamicVolumes notes which volumes a dynamic disk holds a part of. Windows
+// lists no partitions for one, but it is anything but empty.
+func (m *mvWindows) dynamicVolumes(disks []mvDisk) {
+	any := false
+	for _, d := range disks {
+		any = any || d.Style == "Dynamic"
+	}
+	if !any {
+		return
+	}
+	volumes, _ := m.Volumes()
+	for _, v := range volumes {
+		on := mvDisksOf(v.Letter)
+		for i := range disks {
+			if disks[i].Style == "Dynamic" && on[disks[i].Number] {
+				disks[i].Volumes = append(disks[i].Volumes, fmt.Sprintf("%s (%s of %s used)", strings.TrimSpace(v.Letter+": "+v.Label), vmFormatBytes(v.Bytes-v.Free), vmFormatBytes(v.Bytes)))
+			}
+		}
+	}
+}
+
+// mvDisksOf gives the numbers of all disks a volume lies on.
+func mvDisksOf(letter string) map[int]bool {
+	on := map[int]bool{}
+	name, _ := windows.UTF16PtrFromString(`\\.\` + letter + ":")
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return on
+	}
+	defer windows.CloseHandle(h)
+	extents := make([]byte, 8+24*64)
+	if _, err := vmDeviceIoControl(h, ioctlVolumeGetVolumeDiskExtents, nil, extents); err != nil {
+		return on
+	}
+	for i, n := 0, int(binary.LittleEndian.Uint32(extents)); i < n && i < 64; i++ {
+		on[int(binary.LittleEndian.Uint32(extents[8+24*i:]))] = true
+	}
+	return on
 }
 
 func (m *mvWindows) Status() mvStatus { return m.job.status() }
@@ -184,27 +234,47 @@ func mvAwake(do func()) {
 	do()
 }
 
-func (m *mvWindows) openLog(job *mvJob) (mvLog, func()) {
-	dir := filepath.Join(m.app.update.appDataRoot, "Move-Windows")
-	path := filepath.Join(dir, time.Now().Format("20060102-150405")+".txt")
-	_ = os.MkdirAll(dir, 0700)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return func(string, ...any) {}, func() {}
-	}
+// record is the readable log of everything that was done (rule 470).
+func (m *mvWindows) record() *dlBook {
+	m.booked.Do(func() {
+		if m.app != nil {
+			m.book.dir, m.book.version = m.app.update.logsDir, appVersion
+		}
+	})
+	return &m.book
+}
+
+// openLog begins one piece of work in the record, with a file for its details.
+func (m *mvWindows) openLog(job *mvJob, title string, args ...any) (mvLog, func()) {
+	log, path, end := m.record().open(fmt.Sprintf(title, args...))
 	if job != nil {
 		job.set(func(s *mvStatus) { s.Log = path })
 	}
-	return func(format string, args ...any) {
-		fmt.Fprintf(file, "%s  %s\r\n", uiLogStamp(time.Now()), fmt.Sprintf(format, args...))
-		_ = file.Sync()
-	}, func() { file.Close() }
+	return log, end
+}
+
+// moved counts what was copied and logs when the new drive stopped answering.
+func (m *mvWindows) moved(log mvLog) func(string, int64) {
+	return func(half string, bytes int64) {
+		if m.job.moved(half, bytes) {
+			log("The new drive stopped answering for a while (%d). It is asked for less at a time from here on.", m.job.status().Stalls)
+		}
+	}
+}
+
+// noted writes down a short action and how it ended.
+func (m *mvWindows) noted(what string, err error) error {
+	if err != nil {
+		m.record().note("%s: failed. %v", what, err)
+	} else {
+		m.record().note("%s: done.", what)
+	}
+	return err
 }
 
 func (m *mvWindows) run(ctx context.Context, plan mvPlan) {
-	log, end := m.openLog(&m.job)
+	log, end := m.openLog(&m.job, "Copy Windows from %s (disk %d) to %s (disk %d)", plan.Source.Name, plan.Source.Number, plan.Target.Name, plan.Target.Number)
 	defer end()
-	log("Drive Toolkit %s. From %s (disk %d) to %s (disk %d).", appVersion, plan.Source.Name, plan.Source.Number, plan.Target.Name, plan.Target.Number)
 	err := m.move(ctx, plan, log)
 	if err != nil && ctx.Err() != nil {
 		err = context.Canceled
@@ -216,8 +286,6 @@ func (m *mvWindows) run(ctx context.Context, plan mvPlan) {
 	}
 	m.job.finish(err)
 }
-
-type mvLog func(string, ...any)
 
 func (m *mvWindows) step(n int, log mvLog) {
 	m.job.set(func(s *mvStatus) { s.Step = n })
@@ -286,7 +354,7 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 		if p.From == 0 || c == nil {
 			continue
 		}
-		if err := mvWriteCopy(copying, c, p, m.job.moved); err != nil {
+		if err := mvWriteCopy(copying, c, p, m.moved(log)); err != nil {
 			if cause := context.Cause(copying); cause != nil && !errors.Is(cause, context.Canceled) {
 				return cause
 			}
@@ -304,9 +372,83 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 		return err
 	}
 	m.step(mvStepBoot, log)
-	notes, err := mvMakeBootable(ctx, now, plan, log)
-	m.job.set(func(s *mvStatus) { s.Notes = notes })
+	return m.makeStart(ctx, now, plan, log)
+}
+
+// mvBootTries is how often the last step is done before it counts as failed.
+var mvBootTries = 4
+
+// mvBootHook lets a test take the new drive away in the middle of it.
+var mvBootHook = func() {}
+
+// makeStart makes the new drive start. The copy itself is written out and
+// compared by then, and this step can be done any number of times. So when
+// the drive goes away for a moment, as one on a USB adapter can, it is found
+// again and the step starts over.
+func (m *mvWindows) makeStart(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) error {
+	var err error
+	for try := 0; try < mvBootTries; try++ {
+		if try > 0 {
+			log("This step failed: %v. Looking for the new drive again (try %d of %d).", err, try+1, mvBootTries)
+			found, lost := m.await(ctx, plan, 2*time.Minute)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if lost != nil {
+				return fmt.Errorf("The new drive stopped answering and did not come back: %w. Check its cable or adapter, then press Continue", err)
+			}
+			plan = found
+		}
+		notes := []string{}
+		// Windows gives a start partition no letter, and an earlier try may
+		// have come as far as setting its type.
+		if err = mvReopen(plan); err == nil {
+			notes, err = mvMakeBootable(ctx, facts, plan, log)
+		}
+		m.job.set(func(s *mvStatus) { s.Notes = notes })
+		if err == nil {
+			for _, p := range plan.Parts {
+				// A letter Windows gave it meanwhile, so nothing writes to the copy.
+				if root := mvLetterOf(p.Volume); p.Volume != "" && root != "" {
+					permRemoveMountPoint(root)
+				}
+			}
+		}
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+	}
 	return err
+}
+
+// await finds the new drive of a plan again.
+func (m *mvWindows) await(ctx context.Context, plan mvPlan, most time.Duration) (mvPlan, error) {
+	until := time.Now().Add(most)
+	for wait := 5 * time.Second; ; {
+		select {
+		case <-ctx.Done():
+			return plan, ctx.Err()
+		case <-time.After(wait):
+		}
+		if f, err := m.Read(); err == nil {
+			if found, ok := mvFollow(f, plan); ok {
+				return found, nil
+			}
+		}
+		if time.Now().After(until) {
+			return plan, errors.New("the new drive did not come back")
+		}
+	}
+}
+
+// mvGone says whether an error means that a drive went away.
+func mvGone(err error) bool {
+	for _, e := range []windows.Errno{windows.ERROR_NOT_READY, windows.ERROR_DEVICE_NOT_CONNECTED, windows.ERROR_NO_SUCH_DEVICE, windows.ERROR_DEV_NOT_EXIST, windows.ERROR_GEN_FAILURE, windows.ERROR_IO_DEVICE, windows.ERROR_NO_MEDIA_IN_DRIVE, windows.ERROR_FILE_INVALID, windows.ERROR_UNRECOGNIZED_VOLUME} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // mvSnap is one shadow copy of every partition that comes along.
@@ -318,10 +460,60 @@ type mvSnap struct {
 
 func (s *mvSnap) close() {
 	for _, c := range s.copies {
-		c.src.Close()
+		c.close()
 	}
 	s.set.Close()
 }
+
+// mvFlushRegistry has Windows write out its settings, which it otherwise keeps
+// in memory for up to a minute or more. The snapshot is taken without asking
+// programs and services to get ready, so it would miss what was set just
+// before (rule 459).
+func mvFlushRegistry() (done, left []string) {
+	list, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\hivelist`, registry.QUERY_VALUE)
+	if err != nil {
+		return nil, []string{err.Error()}
+	}
+	defer list.Close()
+	names, err := list.ReadValueNames(-1)
+	if err != nil {
+		return nil, []string{err.Error()}
+	}
+	for _, name := range names {
+		if file, _, err := list.GetStringValue(name); err != nil || file == "" {
+			continue // only in memory
+		}
+		root, path := registry.LOCAL_MACHINE, ""
+		if upper := strings.ToUpper(name); strings.HasPrefix(upper, `\REGISTRY\MACHINE\`) {
+			path = name[len(`\REGISTRY\MACHINE\`):]
+		} else if strings.HasPrefix(upper, `\REGISTRY\USER\`) {
+			root, path = registry.USERS, name[len(`\REGISTRY\USER\`):]
+		} else {
+			continue // of an app from the store, which writes its own
+		}
+		if up := strings.ToUpper(path); root == registry.LOCAL_MACHINE && (up == "SAM" || up == "SECURITY") {
+			continue // the accounts: opening these looks like stealing passwords to security software
+		}
+		key, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+		if err == nil {
+			if code, _, _ := mvRegFlush.Call(uintptr(key)); code != 0 {
+				err = windows.Errno(code)
+			}
+			key.Close()
+		}
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			continue // the person signed out meanwhile
+		}
+		if err != nil {
+			left = append(left, path+": "+err.Error())
+		} else {
+			done = append(done, path)
+		}
+	}
+	return done, left
+}
+
+var mvRegFlush = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegFlushKey")
 
 func mvSnapshot(ctx context.Context, plan mvPlan, log mvLog) (*mvSnap, error) {
 	volumes, sources := []string{}, map[int]mvPart{}
@@ -329,6 +521,9 @@ func mvSnapshot(ctx context.Context, plan mvPlan, log mvLog) (*mvSnap, error) {
 		if mvCopied(p) {
 			volumes, sources[p.Number] = append(volumes, p.Volume), p
 		}
+	}
+	if _, left := mvFlushRegistry(); len(left) > 0 {
+		log("Windows did not write out these settings right away: %s", strings.Join(left, "; "))
 	}
 	set, err := vssCreateSnapshotSet(volumes)
 	if err != nil {
@@ -397,7 +592,7 @@ func mvPartName(p mvPart) string {
 
 // mvCopy is one volume of the snapshot with the parts of it that hold data.
 type mvCopy struct {
-	src    *os.File
+	src    []*os.File
 	reader io.ReaderAt
 	ranges []vmCopyRange
 	bytes  int64
@@ -429,14 +624,93 @@ func mvOpenCopy(ctx context.Context, device string) (*mvCopy, error) {
 		c.ranges = append(c.ranges, vmCopyRange{Start: r.Start * size, Length: r.Count * size})
 	}
 	c.bytes = replRangeBytes(c.ranges)
-	if c.src, err = vmOpenDevice(device); err != nil {
+	if c.src, err = mvOpenWide(device); err != nil {
 		return nil, err
 	}
-	c.reader = &vmFreeZeroReader{Reader: c.src, Bitmap: replClearRuns(bitmap, clusters, scan.DiffArea), ClusterSize: size, Clusters: clusters}
+	handles := []io.ReaderAt{}
+	for _, f := range c.src {
+		handles = append(handles, f)
+	}
+	c.reader = mvNewWide(handles, &vmFreeZeroReader{Bitmap: replClearRuns(bitmap, clusters, scan.DiffArea), ClusterSize: size, Clusters: clusters})
 	return c, nil
 }
 
-type mvVolume struct{ *os.File }
+func (c *mvCopy) close() {
+	for _, f := range c.src {
+		f.Close()
+	}
+}
+
+// mvOpenWide opens a snapshot several times, past the file cache: each file
+// answers only one request at a time. All reads use mvBuffer.
+func mvOpenWide(device string) ([]*os.File, error) {
+	name, err := windows.UTF16PtrFromString(device)
+	if err != nil {
+		return nil, err
+	}
+	var out []*os.File
+	for len(out) < mvAhead {
+		h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_NO_BUFFERING, 0)
+		if err != nil {
+			for _, f := range out {
+				f.Close()
+			}
+			return nil, fmt.Errorf("%s: %w", device, err)
+		}
+		out = append(out, os.NewFile(uintptr(h), device))
+	}
+	return out, nil
+}
+
+type mvVolume struct {
+	*os.File
+	wide bool // opened with FILE_FLAG_OVERLAPPED
+}
+
+// Lanes: only one handle can have the lock, so a drive that should answer
+// several requests at a time gets them all through that one (rule 465).
+func (v mvVolume) Lanes() int {
+	if v.wide {
+		return mvAhead
+	}
+	return 1
+}
+
+func (v mvVolume) ReadAt(p []byte, off int64) (int, error) {
+	if !v.wide {
+		return v.File.ReadAt(p, off)
+	}
+	return v.transfer(windows.ReadFile, p, off)
+}
+
+func (v mvVolume) WriteAt(p []byte, off int64) (int, error) {
+	if !v.wide {
+		return v.File.WriteAt(p, off)
+	}
+	return v.transfer(windows.WriteFile, p, off)
+}
+
+// transfer always waits for its request, so the buffer is never in use
+// afterwards.
+func (v mvVolume) transfer(do func(windows.Handle, []byte, *uint32, *windows.Overlapped) error, p []byte, off int64) (int, error) {
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(event)
+	h := windows.Handle(v.Fd())
+	o := &windows.Overlapped{Offset: uint32(off), OffsetHigh: uint32(off >> 32), HEvent: event}
+	var n uint32
+	if err = do(h, p, nil, o); err == nil || errors.Is(err, windows.ERROR_IO_PENDING) {
+		err = windows.GetOverlappedResult(h, o, &n, true)
+	}
+	runtime.KeepAlive(p)
+	runtime.KeepAlive(o)
+	if err == nil && int(n) < len(p) {
+		err = io.ErrUnexpectedEOF
+	}
+	return int(n), err
+}
 
 func (v mvVolume) Flush() error { return windows.FlushFileBuffers(windows.Handle(v.Fd())) }
 
@@ -449,17 +723,29 @@ func mvOpenVolume(volume string, flags uint32) (mvVolume, error) {
 	if err != nil {
 		return mvVolume{}, err
 	}
-	return mvVolume{os.NewFile(uintptr(h), volume)}, nil
+	return mvVolume{os.NewFile(uintptr(h), volume), flags&windows.FILE_FLAG_OVERLAPPED != 0}, nil
 }
 
 func mvControl(v mvVolume, code uint32, in []byte) error {
-	_, err := vmDeviceIoControl(windows.Handle(v.Fd()), code, in, nil)
+	if !v.wide {
+		_, err := vmDeviceIoControl(windows.Handle(v.Fd()), code, in, nil)
+		return err
+	}
+	_, err := v.transfer(func(h windows.Handle, _ []byte, n *uint32, o *windows.Overlapped) error {
+		var first *byte
+		if len(in) > 0 {
+			first = &in[0]
+		}
+		return windows.DeviceIoControl(h, code, first, uint32(len(in)), nil, 0, n, o)
+	}, nil, 0)
 	return err
 }
 
-// mvLockVolume opens a partition of the new drive for itself.
+// mvLockVolume opens a partition of the new drive for itself. The drive may
+// use its own cache: everything is flushed before it is read back, and around
+// each write of the start.
 func mvLockVolume(p mvNewPart) (mvVolume, error) {
-	dst, err := mvOpenVolume(p.Volume, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_WRITE_THROUGH)
+	dst, err := mvOpenVolume(p.Volume, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_OVERLAPPED)
 	if err != nil {
 		return dst, fmt.Errorf("opening the new partition: %w", err)
 	}
@@ -488,6 +774,9 @@ func mvWriteCopy(ctx context.Context, c *mvCopy, p mvNewPart, step func(string, 
 	}
 	if err := mvCopyVolume(ctx, c.reader, dst, c.ranges, step); err != nil {
 		return err
+	}
+	if err := dst.Flush(); err != nil {
+		return fmt.Errorf("saving the new drive's cache: %w", err)
 	}
 	return mvRelease(dst)
 }
@@ -610,8 +899,30 @@ func mvSetType(p mvNewPart, kind string, attributes uint64) error {
 	return nil
 }
 
+// mvLetterOf is the root of the drive letter a volume has, or "".
+func mvLetterOf(volume string) string {
+	name, err := windows.UTF16PtrFromString(strings.TrimSuffix(volume, `\`) + `\`)
+	if err != nil {
+		return ""
+	}
+	var n uint32
+	list := make([]uint16, 4096)
+	if windows.GetVolumePathNamesForVolumeName(name, &list[0], uint32(len(list)), &n) != nil {
+		return ""
+	}
+	for _, p := range strings.Split(string(utf16.Decode(list[:n])), "\x00") {
+		if len(p) == 3 && p[1] == ':' {
+			return p
+		}
+	}
+	return ""
+}
+
 // mvWithLetter gives a partition a spare drive letter while do runs.
 func mvWithLetter(volume string, do func(root string) error) error {
+	if root := mvLetterOf(volume); root != "" {
+		return do(root) // Windows gives a volume one letter only
+	}
 	letter := strings.TrimRight(permFreeDriveLetter(), `:\`)
 	if letter == "" {
 		return errors.New("no drive letter is free")
@@ -691,6 +1002,9 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 		err := mvWithLetter(parts["recovery"].Volume, func(root string) error {
 			return mvCopyFile(image, filepath.Join(root, `Recovery\WindowsRE\Winre.wim`))
 		})
+		if mvGone(err) {
+			return notes, fmt.Errorf("copying Windows Recovery: %w", err)
+		}
 		if err != nil {
 			log("Windows Recovery could not be copied: %v", err)
 			notes, image = append(notes, "Windows Recovery could not be copied. Windows itself is not affected."), ""
@@ -895,6 +1209,7 @@ func mvAdjustWindows(root string, plan mvPlan, record mvMoved) error {
 	if err != nil {
 		return fmt.Errorf("preparing the copy's registry: %w", err)
 	}
+	mvBootHook()
 	// Names the old drive's recovery partition; the first start writes it new.
 	if err := os.Remove(filepath.Join(root, `Windows\System32\Recovery\ReAgent.xml`)); err != nil && !os.IsNotExist(err) {
 		return err
@@ -1038,7 +1353,17 @@ func mvFirmwareEntry(label string, start mvNewPart, number int, sector int64) (u
 	return 0, errors.New("the firmware has no free start entry")
 }
 
-func (m *mvWindows) Switch(number int, keep bool) error {
+func (m *mvWindows) Switch(number int, keep, off bool) error {
+	what := "Turn off to swap the drives"
+	if keep && off {
+		what = "Turn off, and start from the new drive next time"
+	} else if keep {
+		what = "Restart from the new drive"
+	}
+	return m.noted(what, m.switchTo(number, keep, off))
+}
+
+func (m *mvWindows) switchTo(number int, keep, off bool) error {
 	if m.job.status().Running {
 		return errMoveNotBuilt
 	}
@@ -1079,7 +1404,9 @@ func (m *mvWindows) Switch(number int, keep bool) error {
 		if err := mvFirmwareSet("BootNext", []byte{byte(slot), byte(slot >> 8)}); err != nil {
 			return err
 		}
-		_, err = mvRun(ctx, "shutdown.exe", "/r", "/t", "5")
+		// The entry names the partition, not the port, so it still fits after
+		// the drive moved from a USB enclosure into the computer.
+		_, err = mvRun(ctx, "shutdown.exe", mvIf(off, "/s")+mvIf(!off, "/r"), "/t", "5")
 		return err
 	}
 	return errors.New("The new drive's start partition was not found")
@@ -1118,13 +1445,14 @@ func (m *mvWindows) Settle() ([]string, error) {
 			return err
 		})
 		if err != nil {
-			m.app.logUpdate("Windows Recovery could not be turned on: %v", err)
+			_ = m.noted("Turn on Windows Recovery on the new drive", err)
 			notes = append(notes, "Windows Recovery could not be turned on: "+err.Error())
 		}
 	}
 	if len(notes) > 0 {
 		return notes, nil // tried again at the next start of this program
 	}
+	m.record().note("Windows runs from its new drive, %s.", moved.New)
 	moved.Finished = true
 	raw, _ := json.MarshalIndent(moved, "", "  ")
 	return notes, os.WriteFile(mvRecordPath(), raw, 0644)
@@ -1132,6 +1460,10 @@ func (m *mvWindows) Settle() ([]string, error) {
 
 // StartHere makes the firmware start from this drive from now on.
 func (m *mvWindows) StartHere() error {
+	return m.noted("Always start from this drive", m.startHere())
+}
+
+func (m *mvWindows) startHere() error {
 	moved := m.Moved()
 	if moved == nil {
 		return errMoveNotBuilt
@@ -1149,6 +1481,11 @@ func (m *mvWindows) StartHere() error {
 
 // UseOld connects or disconnects the drive this Windows was moved from.
 func (m *mvWindows) UseOld(how string) error {
+	what := map[string]string{"offline": "Disconnect the old drive", "read": "Connect the old drive for reading only", "use": "Connect the old drive as a normal drive"}[how]
+	return m.noted(what, m.useOld(how))
+}
+
+func (m *mvWindows) useOld(how string) error {
 	moved := m.Moved()
 	if moved == nil {
 		return errMoveNotBuilt

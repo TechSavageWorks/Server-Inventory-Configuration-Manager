@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"math/rand"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func mvExample() mvFacts {
@@ -236,5 +239,106 @@ func TestMoveNeedsRoomForTheSnapshot(t *testing.T) {
 	f.Disks[1].Style = "Dynamic"
 	if why := mvTargetBlock(f, f.Disks[1]); !strings.Contains(why, "dynamic volume") {
 		t.Fatal(why)
+	}
+}
+
+// mvSlowMemory counts how many requests it is asked at the same time.
+type mvSlowMemory struct {
+	data        []byte
+	reads       *atomic.Int64
+	busy, most  *atomic.Int64
+	failsAcross int64 // a request over this place fails
+}
+
+func (m mvSlowMemory) ReadAt(p []byte, off int64) (int, error) {
+	n := m.busy.Add(1)
+	defer m.busy.Add(-1)
+	for old := m.most.Load(); n > old && !m.most.CompareAndSwap(old, n); old = m.most.Load() {
+	}
+	m.reads.Add(1)
+	time.Sleep(time.Millisecond)
+	if m.failsAcross > 0 && off < m.failsAcross && off+int64(len(p)) > m.failsAcross {
+		return 0, errors.New("not in one go")
+	}
+	return copy(p, m.data[off:]), nil
+}
+
+func TestMoveReadsASnapshotWide(t *testing.T) {
+	const cluster, clusters = 4096, 8192 // 8 pieces
+	data := make([]byte, cluster*clusters)
+	rand.New(rand.NewSource(2)).Read(data)
+	bitmap := make([]byte, clusters/8)
+	var ranges []vmCopyRange
+	want := make([]byte, len(data))
+	for c := 0; c < clusters; c++ {
+		// Scattered at first, then a part that is almost free.
+		if c < clusters/2 && c%3 != 0 || c == 0 || c >= clusters/2 && c%64 == 0 {
+			bitmap[c/8] |= 1 << (c % 8)
+			ranges = append(ranges, vmCopyRange{Start: int64(c) * cluster, Length: cluster})
+			copy(want[c*cluster:(c+1)*cluster], data[c*cluster:])
+		}
+	}
+	reads, busy, most := &atomic.Int64{}, &atomic.Int64{}, &atomic.Int64{}
+	one := mvSlowMemory{data: data, reads: reads, busy: busy, most: most, failsAcross: 2559 * cluster}
+	handles := []io.ReaderAt{one, one, one, one}
+	src := mvNewWide(handles, &vmFreeZeroReader{Bitmap: bitmap, ClusterSize: cluster, Clusters: clusters})
+	dst := &mvMemory{data: make([]byte, len(data))}
+	total := int64(0)
+	if err := mvCopyVolume(context.Background(), src, dst, ranges, func(half string, n int64) { total += n }); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(dst.data, want) {
+		t.Fatal("the copy differs, or free room was not written as zeros")
+	}
+	if total != 2*replRangeBytes(ranges) {
+		t.Fatalf("%d of %d", total, 2*replRangeBytes(ranges))
+	}
+	if most.Load() < 2 || most.Load() > 4 {
+		t.Errorf("%d requests at a time", most.Load())
+	}
+	if writes := len(dst.writes); writes > 300 {
+		t.Errorf("%d writes for %d scattered parts", writes, len(ranges))
+	}
+	// Room that is free now may hold anything on the copy: no difference.
+	for c := 3; c < clusters/2; c += 3 {
+		dst.data[c*cluster] = 7
+	}
+	dst.data[4*cluster+1] ^= 1 // 4 and 5 are one part
+	differ, err := mvDiffer(context.Background(), src, dst, ranges, func(string, int64) {})
+	if err != nil || len(differ) != 1 || differ[0].Start != 4*cluster || differ[0].Length != 2*cluster {
+		t.Fatal(differ, err)
+	}
+}
+
+func TestMoveKeepsTheFastestPace(t *testing.T) {
+	now := time.Unix(0, 0)
+	a, b, single := &mvReader{most: 8}, &mvReader{most: 8}, &mvReader{most: 1}
+	for _, r := range []*mvReader{a, b, single} {
+		r.allow, r.ready.L = r.most, &r.mu
+	}
+	p := mvNewPace(func() time.Time { return now }, a, single, b)
+	best := [2]int{8, 1} // this pair moves twice as much
+	run := func(d time.Duration) (good time.Duration) {
+		for end := now.Add(d); now.Before(end); {
+			now = now.Add(100 * time.Millisecond)
+			bytes := int64(growMiB)
+			if [2]int{a.allow, b.allow} == best {
+				bytes *= 2
+				good += 100 * time.Millisecond
+			}
+			p.moved(bytes)
+		}
+		return good
+	}
+	if good := run(13 * time.Second); a.allow != 8 || b.allow != 1 || single.allow != 1 || good < 3*time.Second {
+		t.Fatal(a.allow, b.allow, single.allow, good)
+	}
+	run(50 * time.Second)
+	best = [2]int{1, 1} // other places of the drives are different
+	if good := run(30 * time.Second); a.allow != 1 || b.allow != 1 || good < 10*time.Second {
+		t.Fatal(a.allow, b.allow, good)
+	}
+	if one := mvNewPace(time.Now, single); len(one.readers) != 0 {
+		t.Fatal("nothing to choose")
 	}
 }

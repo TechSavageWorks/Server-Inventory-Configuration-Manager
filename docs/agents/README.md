@@ -627,4 +627,28 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [445](rules/441-450.md#rule-445) | A roll back asks only what nobody knows, and takes effect at once |
 | [446](rules/441-450.md#rule-446) | A cutover whose last report never arrived ends on the moved server's own word |
 | [447](rules/441-450.md#rule-447) | A person can stop a cutover at any moment before the restart |
+| [448](rules/441-450.md#rule-448) | Drive Toolkit reads the drive's file table and shows one scan as map, rings, folders, files, types, age and changes |
+| [449](rules/441-450.md#rule-449) | Drive Toolkit's partition tools: one page, a preview, protected partitions, tested on virtual disks |
+| [450](rules/441-450.md#rule-450) | Drive Toolkit's organizing tools: a list first, checked moves, always an undo, protected folders |
 | [451](rules/451-460.md#rule-451) | A button in Tasks never moves because the state changed |
+| [452](rules/451-460.md#rule-452) | Drive Toolkit finishes a copy that stopped: the last step repeats itself, and Continue keeps what was copied |
+| [453](rules/451-460.md#rule-453) | Drive Toolkit's map: two levels, whole names, one Everything else block; a drive is scanned once while the app is open |
+| [454](rules/451-460.md#rule-454) | Drive Toolkit's Space page looks through folders too, kept and shown like drives |
+| [455](rules/451-460.md#rule-455) | Drive Toolkit opens without administrator rights; Restart as administrator, and a setting to always start that way |
+| [456](rules/451-460.md#rule-456) | Drive Toolkit's Space page: choices for map, columns and units in one place; files with several names count once, and the app explains it |
+| [457](rules/451-460.md#rule-457) | Drive Toolkit's Space page: closed folders are named as such; a folder shows its size with each file once and with every name |
+| [458](rules/451-460.md#rule-458) | Drive Toolkit renames files and folders with a list of changes, a tick for each name, and what lies deeper first |
+| [459](rules/451-460.md#rule-459) | Drive Toolkit has Windows write out its settings right before every snapshot |
+| [460](rules/451-460.md#rule-460) | Drive Toolkit moves a folder and leaves a link, whole or not at all; creates, finds, repairs and removes links |
+| [461](rules/461-470.md#rule-461) | Drive Toolkit reads a drive only after a button is pressed: no scan or list at startup |
+| [462](rules/461-470.md#rule-462) | Drive Toolkit's finest map draws all that fits, and its pale blocks say what they stand for |
+| [463](rules/461-470.md#rule-463) | A Drive Toolkit release tests what changed: no Windows move in a VM for other changes, nothing twice |
+| [464](rules/461-470.md#rule-464) | Drive Toolkit asks Windows for all drives at once and shows them before their details; changes are checked fresh |
+| [465](rules/461-470.md#rule-465) | Drive Toolkit reads and copies several things at once where the drive gains from it; every check stays |
+| [466](rules/461-470.md#rule-466) | Drive Toolkit's Activity page shows live which drive is busy, with which programs and files, and why |
+| [467](rules/461-470.md#rule-467) | Publish verified SIMM fixes as stable updates when ready |
+| [468](rules/461-470.md#rule-468) | A drive that already holds a copy of this Windows leads with keeping it |
+| [469](rules/461-470.md#rule-469) | Every Drive Toolkit release is published first and then tested in full |
+| [470](rules/461-470.md#rule-470) | Drive Toolkit keeps one readable log of everything it did |
+| [471](rules/471-480.md#rule-471) | Drive Toolkit says when a drive keeps freezing |
+| [472](rules/471-480.md#rule-472) | Every page of Drive Toolkit has a way back |

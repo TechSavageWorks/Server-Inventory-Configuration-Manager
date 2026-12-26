@@ -1,6 +1,6 @@
 # Isolated Windows cutover and return
 
-[Scope](#scope) · [Fixture](#fixture) · [Plan](#plan) · [Review](#review) · [Run](#run) · [Evidence and holds](#evidence-and-holds) · [Windows results](VALIDATION.md#december-19-verified-unattended-round-trip) · [Closed-console exercise](VALIDATION.md#december-19-closed-console-exercise)
+[Scope](#scope) · [Fixture](#fixture) · [Plan](#plan) · [Space and workload options](#space-and-workload-options) · [Review](#review) · [Run](#run) · [Evidence and holds](#evidence-and-holds) · [Standard Windows checks](VALIDATION.md#december-25-standard-windows-integration) · [Earlier rehearsal](VALIDATION.md#december-19-verified-unattended-round-trip) · [Closed-console exercise](VALIDATION.md#december-19-closed-console-exercise)
 
 ## Scope
 
@@ -52,6 +52,29 @@ Use a new job name, the paired agent ID and the completed operation ID from the 
 
 Create the parent and work directories. Leave the new media directory absent. Mount the matching x64 Windows installation DVD inside the controller VM and keep it mounted. The following examples show executable arguments. Use a launcher that can wait for the Windows process, supply standard input in memory and collect its output and exit code.
 
+### Space and workload options
+
+Leave the optional fields out for the usual independent VHDX copy. Review the disk space and available job slots before authorizing a run. The move, return and new protection each need one free slot. With the standard limit of 64, start with at most 61 saved jobs. A paused job still counts. Use a fresh disposable fixture when the agent is full. Retain the earlier jobs and their evidence.
+
+| Optional plan setting | Effect and conditions |
+| --- | --- |
+| `FallbackZIPMiB` | A positive limit requests a compressed recovery file. The run stops if the archive would exceed this many MiB. Without a base it contains the complete original disk. |
+| `FallbackBase` and `FallbackBaseSHA` | Use both with a ZIP limit for a two-file recovery set. Give the absolute path of a separate, offline local VHDX and its lowercase SHA-256. The base and source VHDX files must be nonempty multiples of 64 KiB, each at most 128 GiB. Retain the base and the delta together. Losing either prevents reconstruction. Keep the independent recovery copy as well. |
+| `ClientDrain` | Enable only with the verified base and a cooperating synthetic client. Before each final copy the client must stop issuing writes, close open handles, settle every outstanding result and provide the current receipt. Keep generating demand in the client queue. The application does not generate the workload. |
+| `ProtectOnMediaVolume` | With client drain and a separate media volume, place the last protection ISO there. This leaves space for the reviewed return image. The return image stays in its operation folder. |
+
+Prepare receiver media again when the executable or the controller's Windows time zone changes. SIMM sets the zone on the new Windows PE image and checks it before reuse. It does not change the controller's clock. An unrecognized zone or an unverified image stops preparation.
+
+For each direction, the controller writes `move-client-drain-intent.json` or `return-client-drain-intent.json`. The client supplies the matching `.receipt` file in the run folder, for example `move-client-drain.receipt`. It must name this run, review, direction, job, owner and request digest. The controller allows three minutes for the response, checks the time and last acknowledgement, then rereads the checkpoint, settings, request and receipt. An earlier receipt, a pending write or an error stops the run. Keep workload and administration identities separate.
+
+An approved writer can resume while SIMM prepares return media. The two writer notices record the reviewed owner. Neither notice opens access. Check ordinary access on that owner and verify a fresh file and trusted SQL write before counting a successful reconnection. Measure downtime between acknowledged writes, including the wait for the application and client. Record final copy time separately.
+
+### What SIMM verifies before opening access
+
+SIMM verifies and flushes the locked share definitions before taking the final snapshot. Only the matching destination can restore the saved permissions. A changed share name, path, permission or owner stops the handoff. Keep clients blocked if the restoration result is uncertain.
+
+For a matching offline receiver, SIMM can read the destination as the final copy runs. It reads all destination blocks and rereads every changed block after flushing. If exclusive access is unavailable at open, SIMM checks the entire disk after flushing. Losing a reservation during the copy stops the run. Keep the disk, journals and recovery files for review. Never use a previous timing entry as a receipt.
+
 ## Review
 
 1. Prepare Windows PE from the local installation DVD. The command exports a new image, adds this build and verifies the boot files. The reusable image contains no pairing.
@@ -83,6 +106,10 @@ Server-Inventory-Configuration-Manager.exe --isolated-round-trip run D:\Lab\plan
 | `protect` | Verify a fresh forward recovery point after the returned client's write. Pause the new job, check the offline image and recheck the fallback. |
 
 ## Evidence and holds
+
+Compare the [first standard Windows timings](VALIDATION.md#december-25-standard-windows-round-trip) and the [retest](VALIDATION.md#december-26-online-copy-and-cutover-results). Record the online copy time separately from the gap between acknowledged writes. Keep queued requests separate from submitted ones. If a client cannot confirm that writes have stopped, hold the move and reconcile the last submitted request on the confirmed owner.
+
+Preserve each failed run. A new review after retiring a hold must verify the old receipts and job definitions against the current hardware, isolation and owner. A stopped attempt cannot be resumed by repeating the old command.
 
 The [December 18 run](VALIDATION.md#december-18-verified-unattended-round-trip) and [December 19 run](VALIDATION.md#december-19-verified-unattended-round-trip) used this command from start to finish. The [December 19 exercise](VALIDATION.md#december-19-closed-console-exercise) used short-lived test operators to observe the service while the console was closed. Keep the foreground process open for this procedure. Do not interrupt it to reproduce the separate service exercise.
 

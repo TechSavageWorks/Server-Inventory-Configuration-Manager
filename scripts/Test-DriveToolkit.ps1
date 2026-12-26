@@ -46,6 +46,11 @@ try {
         & compact.exe /c (Join-Path $root 'a\b\file3.bin') | Out-Null
         1..10 | ForEach-Object { Remove-Item (Join-Path $root ('a\b\file' + ($_ * 5) + '.bin')) }
     }
+    # Data in very many small parts, as on a drive that was full for a long time.
+    $small = (New-Item -ItemType Directory (Join-Path ($one + ':\') 'small')).FullName
+    $data = New-Object byte[] 8192
+    for ($i = 0; $i -lt 12000; $i++) { $random.NextBytes($data); [IO.File]::WriteAllBytes("$small\$i", $data) }
+    for ($i = 0; $i -lt 12000; $i += 2) { [IO.File]::Delete("$small\$i") }
     $before = @(Get-Hashes ($one + ':\'))
     $beforeD = @(Get-Hashes ($two + ':\'))
     $new = New-TestDisk 'new.vhdx' 12288

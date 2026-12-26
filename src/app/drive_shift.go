@@ -365,12 +365,32 @@ func shBlock(f mvFacts, d mvDisk, p mvPart) string {
 		return "Windows reports a problem with this drive (" + d.Health + ")"
 	case p.Letter != "" && p.Letter == f.Letter:
 		return "Windows runs from it"
+	case p.Kind == "other":
+		return "Windows cannot read it. It may come from a Mac, Linux or another system"
 	case p.Kind != "data" || p.FS != "NTFS" || p.Volume == "" || p.GUID == "":
 		return "Only NTFS partitions can be moved"
 	case p.Offset%growMiB != 0 || p.Bytes%growMiB != 0:
 		return "It does not start and end on a whole MB"
 	case room.Before == 0 && room.After == 0:
 		return "No free room next to it"
+	}
+	return ""
+}
+
+// shNoExtend says why a partition cannot be made larger, or "". Windows
+// Recovery right behind it is moved, so room behind that counts too.
+func shNoExtend(d mvDisk, p mvPart) string {
+	if p.FS != "NTFS" {
+		return "Only NTFS can be extended"
+	}
+	behind := shRoomOf(d, p).After > 0
+	for i, o := range d.Parts {
+		if o.Offset == p.Offset && i+1 < len(d.Parts) && d.Parts[i+1].Kind == "recovery" {
+			behind = behind || shRoomOf(d, d.Parts[i+1]).After > 0
+		}
+	}
+	if !behind {
+		return "No free room behind it"
 	}
 	return ""
 }

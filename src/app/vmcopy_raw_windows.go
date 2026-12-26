@@ -86,6 +86,9 @@ func vmDeviceIoControl(handle windows.Handle, code uint32, in []byte, out []byte
 }
 
 func vmOpenDiskHandle(number int, write bool) (windows.Handle, error) {
+	return vmOpenDiskShared(number, write, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
+}
+func vmOpenDiskShared(number int, write bool, share uint32) (windows.Handle, error) {
 	path, err := windows.UTF16PtrFromString(fmt.Sprintf("%s%d", vmPhysicalDiskPath, number))
 	if err != nil {
 		return windows.InvalidHandle, err
@@ -96,7 +99,7 @@ func vmOpenDiskHandle(number int, write bool) (windows.Handle, error) {
 		access |= windows.GENERIC_WRITE
 		flags = windows.FILE_FLAG_WRITE_THROUGH
 	}
-	return windows.CreateFile(path, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
+	return windows.CreateFile(path, access, share, nil, windows.OPEN_EXISTING, flags, 0)
 }
 
 func vmCString(buffer []byte, offset uint32) string {
@@ -251,8 +254,9 @@ func vmListPhysicalDisks(records string) []vmWindowsDiskInfo {
 
 // vmWindowsDisk is an open physical disk.
 type vmWindowsDisk struct {
-	file *os.File
-	info vmWindowsDiskInfo
+	guarded bool
+	file    *os.File
+	info    vmWindowsDiskInfo
 }
 
 // openVMPhysicalDisk opens disk number for writing after checking it is not
@@ -262,10 +266,25 @@ func openVMPhysicalDisk(number int, records string) (*vmWindowsDisk, error) {
 }
 
 func vmOpenReviewedDisk(number int, records, want string) (*vmWindowsDisk, error) {
+	return vmReviewedDiskAccess(number, records, want, false)
+}
+func vmReviewedDiskAccess(number int, records, want string, guard bool) (*vmWindowsDisk, error) {
 	if reason, protected := vmProtectedDisks(records)[number]; protected {
 		return nil, fmt.Errorf("disk %d cannot be a copy target because %s", number, reason)
 	}
-	handle, err := vmOpenDiskHandle(number, true)
+	var handle windows.Handle
+	var err error
+	if guard {
+		handle, err = vmOpenDiskShared(number, true, windows.FILE_SHARE_READ)
+		// No handle was acquired and nothing was changed. A disk Windows
+		// cannot reserve gets an ordinary, full post-flush readback.
+		if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			guard = false
+		}
+	}
+	if !guard {
+		handle, err = vmOpenDiskHandle(number, true)
+	}
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 			return nil, fmt.Errorf("disk %d needs administrator rights to write: %w", number, err)
@@ -292,9 +311,23 @@ func vmOpenReviewedDisk(number int, records, want string) (*vmWindowsDisk, error
 		return nil, fmt.Errorf("taking disk %d offline before writing: %w", number, err)
 	}
 	info.Offline = true
-	return &vmWindowsDisk{file: os.NewFile(uintptr(handle), fmt.Sprintf("%s%d", vmPhysicalDiskPath, number)), info: info}, nil
+	return &vmWindowsDisk{guarded: guard, file: os.NewFile(uintptr(handle), fmt.Sprintf("%s%d", vmPhysicalDiskPath, number)), info: info}, nil
 }
 
+func (d *vmWindowsDisk) guardedRead() bool { return d.guarded }
+func (d *vmWindowsDisk) checkReadGuard() error {
+	if !d.guarded || d.file == nil {
+		return errors.New("the offline write reservation ended")
+	}
+	info, err := vmQueryDiskInfo(windows.Handle(d.file.Fd()), d.info.Number)
+	if err != nil {
+		return err
+	}
+	if !info.Offline || info.Size != d.info.Size || info.SectorSize != d.info.SectorSize || info.deviceID() == "" || info.deviceID() != d.info.deviceID() {
+		return errors.New("offline disk or hardware changed during the final read")
+	}
+	return nil
+}
 func (d *vmWindowsDisk) ReadAt(p []byte, off int64) (int, error)  { return d.file.ReadAt(p, off) }
 func (d *vmWindowsDisk) WriteAt(p []byte, off int64) (int, error) { return d.file.WriteAt(p, off) }
 func (d *vmWindowsDisk) Size() int64                              { return d.info.Size }
@@ -335,7 +368,8 @@ func vmReceiverPhysicalDisks(numbers []int, overwrite map[int]bool, records stri
 		device := info.deviceID()
 		disks = append(disks, vmReceiverDisk{
 			Device: device, Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
-			open: func() (vmBlockDevice, error) { return vmOpenReviewedDisk(number, records, device) },
+			open:         func() (vmBlockDevice, error) { return vmOpenReviewedDisk(number, records, device) },
+			openForCheck: func() (vmBlockDevice, error) { return vmReviewedDiskAccess(number, records, device, true) },
 		})
 	}
 	return disks, nil

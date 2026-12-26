@@ -10,11 +10,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -41,7 +44,14 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--update-helper" {
 		os.Exit(runUpdateHelper(os.Args[2:]))
 	}
+	// The copy that asked for this one closes first.
+	if pid := elevateWaitPID(os.Args[1:]); pid != 0 {
+		waitForProcessExit(pid, 60*time.Second)
+	}
 	if mvAlreadyOpen() {
+		return
+	}
+	if !isAdministrator() && mvAlwaysAdmin() && mvElevate(os.Args[1:]...) == nil {
 		return
 	}
 	if err := runDriveToolkit(); err != nil {
@@ -50,9 +60,6 @@ func main() {
 }
 
 func newDriveToolkit() (*application, error) {
-	if !isAdministrator() {
-		return nil, errors.New("Run Drive Toolkit as administrator to work with this computer's drives")
-	}
 	base := os.Getenv("LOCALAPPDATA")
 	if !filepath.IsAbs(base) {
 		return nil, errors.New("Windows could not locate the current user's local application folder")
@@ -61,7 +68,7 @@ func newDriveToolkit() (*application, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &application{token: token, computerName: os.Getenv("COMPUTERNAME"), admin: true, powerShellPath: powershellPath(), shutdown: make(chan struct{})}
+	a := &application{token: token, computerName: os.Getenv("COMPUTERNAME"), admin: isAdministrator(), powerShellPath: powershellPath(), shutdown: make(chan struct{})}
 	if err := a.initializeUpdater(); err != nil {
 		return nil, err
 	}
@@ -78,6 +85,8 @@ func newDriveToolkit() (*application, error) {
 type mvGrowAPI struct {
 	app *application
 	eng mvEngine
+	// elevate opens the app again as administrator to get an update.
+	elevate func()
 }
 
 type mvAnswer struct {
@@ -114,17 +123,31 @@ func (g mvGrowAPI) Get(_ context.Context, path string, out any) error {
 	return mvInto(map[string]any{"running": busy, "update": g.app.updateSnapshot()}, out)
 }
 
+func (g mvGrowAPI) install() error {
+	if err := mvInstallBlock(g.eng, g.app.closeRefusal()); err != nil {
+		return err
+	}
+	return g.app.installReadyUpdate()
+}
+
 func (g mvGrowAPI) update(path string, body, out any) error {
 	switch path {
 	case "/api/update/check":
 		return g.app.beginUpdateCheck(true, false)
-	case "/api/update/download":
-		return g.app.beginUpdateDownload()
-	case "/api/update/install":
-		if err := mvInstallBlock(g.eng, g.app.closeRefusal()); err != nil {
-			return err
+	case "/api/update/download", "/api/update/install":
+		if !g.app.admin {
+			// Only an administrator can keep the downloaded program safe
+			// until it is installed, so that copy does both.
+			g.elevate()
+			if path == "/api/update/install" {
+				return errors.New("Drive Toolkit opens again as administrator. Install the update there.")
+			}
+			return nil
 		}
-		return g.app.installReadyUpdate()
+		if path == "/api/update/install" {
+			return g.install()
+		}
+		return g.app.beginUpdateDownload()
 	case "/api/update/prefs":
 		var in struct {
 			AutoCheck *bool   `json:"autoCheck"`
@@ -194,7 +217,11 @@ func runDriveToolkit() error {
 	}
 	// An update is refused without this identity in the program, and the
 	// linker leaves out what nothing uses.
-	a.logUpdate("Drive Toolkit %s opened (%s)", appVersion, binaryIdentityMarker)
+	rights := "as administrator"
+	if !a.admin {
+		rights = "without administrator rights"
+	}
+	a.logUpdate("Drive Toolkit %s opened %s (%s)", appVersion, rights, binaryIdentityMarker)
 	ui.Motion.Setting = "off"
 	look := func(dark bool) ui.Theme {
 		if dark {
@@ -203,15 +230,24 @@ func runDriveToolkit() error {
 		return ui.Light
 	}
 	eng := &mvWindows{app: a}
-	api := mvGrowAPI{a, eng}
-	screen := newMoveScreen(eng, api)
+	eng.record().bringOver(a.update.appDataRoot)
+	eng.record().note("Drive Toolkit %s opened %s.", appVersion, rights)
+	growSeen = eng.extended
+	var screen *mvScreen
+	api := mvGrowAPI{a, eng, func() { screen.Post(func() { screen.elevate(mvUpdateArg) }) }}
+	screen = newMoveScreen(eng, api)
 	var win *win32.Window
 	leave := false
 	quit := func() { leave = true; win.Close() }
 	prefs := mvLoadPrefs(a.update.settingsDir)
 	shell := &mvShell{Prefs: prefs, Upd: screens.NewUpdater(api), WindowsDark: mvDark, Quit: quit,
+		Limited: !a.admin, First: mvTabFrom(os.Args[1:]) + 1,
+		Elevate:  func(args ...string) error { return mvElevate(args...) },
 		Show:     func(dark bool) { win.SetDark(dark); win.UI.SetTheme(look(dark)) },
-		OpenLogs: func() error { return shellOpen(a.update.logsDir) }}
+		OpenLogs: eng.showLog}
+	if shell.Limited {
+		shell.Pending = mvPending()
+	}
 	screen.attach(shell)
 	var at win32.Placement
 	prefs.get("placement", &at)
@@ -245,6 +281,9 @@ func runDriveToolkit() error {
 			go a.cleanupAfterHealthyUpdate()
 			a.startUpdateScheduler()
 			shell.Upd.Start()
+			if a.admin && hasArgument(os.Args[1:], mvUpdateArg) {
+				go a.mvFetchUpdate()
+			}
 		},
 	}, look(shell.dark()), screen)
 	shell.Upd.Stop()
@@ -252,11 +291,69 @@ func runDriveToolkit() error {
 	// The copy and a drive extension end properly before the program does.
 	eng.job.stop(true)
 	eng.shift.stop(true)
+	acOnly.stop()
 	a.growUI.stopAndWait()
 	if err != nil {
 		return errors.New("The window could not open: " + strings.TrimSpace(err.Error()))
 	}
 	return nil
+}
+
+// extended adds an extension of a drive to the record.
+func (m *mvWindows) extended(p growPlan, log string, out growTargetResult) {
+	what := fmt.Sprintf("Extend %s: from %s to %s", p.Facts.Letter, spSize(p.Facts.Bytes), spSize(p.Bytes))
+	switch {
+	case !out.OK:
+		m.record().note("%s: failed. %s Details: %s", what, dlSentence(out.Error), log)
+	default:
+		m.record().note("%s: done. Details: %s", what, log)
+	}
+}
+
+func mvAlwaysAdmin() bool {
+	base := os.Getenv("LOCALAPPDATA")
+	return filepath.IsAbs(base) && mvLoadPrefs(filepath.Join(base, updateDataFolder, "Settings")).alwaysAdmin()
+}
+
+// mvElevate starts another copy through Windows' question for permission. It
+// waits for this one to end.
+func mvElevate(args ...string) error {
+	args = append([]string{elevateWaitArg, strconv.Itoa(os.Getpid())}, args...)
+	code, err := relaunchElevatedWith(windows.ComposeCommandLine(args))
+	if err != nil {
+		return errors.New(elevateRefusedText(code, err))
+	}
+	return nil
+}
+
+// mvPending is the page, counted from 1, where something started earlier
+// waits to be finished. Without administrator rights only its record is seen.
+func mvPending() int {
+	if _, err := os.Stat(shRecordPath()); err == nil {
+		return mvTabParts + 1
+	}
+	var moved mvMoved
+	if raw, err := os.ReadFile(mvRecordPath()); err == nil && json.Unmarshal(raw, &moved) == nil && !moved.Finished {
+		return mvTabMove + 1
+	}
+	return 0
+}
+
+// mvFetchUpdate goes on with the Download update that was pressed in the copy
+// without administrator rights.
+func (a *application) mvFetchUpdate() {
+	_ = a.beginUpdateCheck(true, false)
+	for i := 0; i < 120; i++ {
+		time.Sleep(500 * time.Millisecond)
+		if st := a.updateSnapshot(); st.CanInstall || st.Downloading {
+			return
+		} else if st.CanDownload {
+			if err := a.beginUpdateDownload(); err != nil {
+				a.logUpdate("The update was not downloaded: %v", err)
+			}
+			return
+		}
+	}
 }
 
 var mvOnlyCopy windows.Handle // held until the program ends

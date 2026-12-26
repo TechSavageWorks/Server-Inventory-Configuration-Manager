@@ -25,13 +25,21 @@ import (
 )
 
 type tripPlan struct {
-	Retirement                      string `json:",omitempty"`
-	Name, Agent, Prior              string
-	Original, Replacement, Observer string
-	TestIP, ObserverIP, ServerIP    string
-	MoveIP, ReturnIP, ProtectionIP  string
-	Prefix, Port                    int
-	MediaDir, Work                  string
+	ProtectOnMediaVolume                  bool   `json:",omitempty"`
+	ClientDrain                           bool   `json:",omitempty"`
+	ConfirmedReturn                       string `json:",omitempty"`
+	Retirement                            string `json:",omitempty"`
+	ReconciledOperation, ReconciledDigest string `json:",omitempty"`
+	ClosedHistory                         string `json:",omitempty"`
+	StoppedHistory, StoppedProof          string `json:",omitempty"`
+	Name, Agent, Prior                    string
+	Original, Replacement, Observer       string
+	TestIP, ObserverIP, ServerIP          string
+	MoveIP, ReturnIP, ProtectionIP        string
+	Prefix, Port                          int
+	MediaDir, Work                        string
+	FallbackZIPMiB                        uint32 `json:",omitempty"`
+	FallbackBase, FallbackBaseSHA         string `json:",omitempty"`
 }
 type tripAccount struct{ User, Password string }
 type tripAccounts struct{ Server, Observer, Discovery, Test tripAccount }
@@ -43,7 +51,12 @@ type tripReview struct {
 	Decisions                                             []string
 }
 type tripRun struct {
+	warm                                    *tripBootPin
+	returnProof                             *tripReturnProof
+	early                                   *tripEarlyProof
+	moveSum                                 string
 	confirmation                            *tripConfirmation
+	observedReturn                          *tripReview
 	ctx                                     context.Context
 	plan                                    tripPlan
 	media                                   tripMedia
@@ -72,6 +85,9 @@ func (t *tripRun) newPE(node accessNode, device, address string) tripPE {
 }
 func (p tripPlan) validate() error {
 	bad := errors.New("choose distinct private endpoints and a prior verified, isolated recovery on this local Hyper-V host")
+	if !p.validProtectionVolume() || (p.ConfirmedReturn != "" && !p.observeConfirmedReturn()) || !p.reconciledShape() || !p.stoppedShape() || (p.ClientDrain && (!p.delta() || p.Retirement != "" && p.ReconciledOperation == "" && p.StoppedHistory == "")) {
+		return bad
+	}
 	if !accessName(p.Original) || !accessName(p.Replacement) || !accessName(p.Observer) || !trialTag.MatchString(p.Name) || len(p.Name) > 40 || p.Agent == "" || p.Prior == "" {
 		return bad
 	}
@@ -94,6 +110,9 @@ func (p tripPlan) validate() error {
 			return err
 		}
 	}
+	if err := p.checkBase(); err != nil {
+		return err
+	}
 	if strings.EqualFold(p.MediaDir, p.Work) {
 		return bad
 	}
@@ -111,6 +130,15 @@ func tripDecide(r tripReview, hash string, flags []string, now time.Time) error 
 	return nil
 }
 func (t *tripRun) service() error {
+	if err := t.returnStatus(); err != nil {
+		return err
+	}
+	if err := t.pinStatus(); err != nil {
+		return err
+	}
+	if err := t.early.status(); err != nil {
+		return err
+	}
 	rec, ok := t.c.bootPairs()[t.plan.Agent]
 	if !ok || bootPairID(rec) != t.svc || t.app.bootServiceReady(rec) != nil {
 		return errBootService
@@ -211,6 +239,9 @@ func tripOpen(ctx context.Context, path string) (*tripRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.plan.ConfirmedReturn != "" {
+		return nil, errAccessDrift
+	}
 	p := t.plan
 	rec, ok := t.c.bootPairs()[p.Agent]
 	if !ok {
@@ -251,6 +282,9 @@ func (p tripPlan) priorState() string {
 	return accessOriginal
 }
 func tripPreparedMatch(old, current tripReview, used string, a *clientAccess) bool {
+	return old.Jobs == current.Jobs && tripMatchRetired(old, current, used, a)
+}
+func tripMatchRetired(old, current tripReview, used string, a *clientAccess) bool {
 	if a == nil || len(a.Events) < 2 || !a.at(accessRemoved) || a.bootBlocked() || used == "" || old.ID != used || old.ID == current.ID || old.At.IsZero() || !current.At.After(old.At) {
 		return false
 	}
@@ -259,7 +293,7 @@ func tripPreparedMatch(old, current tripReview, used string, a *clientAccess) bo
 		prev.At.Before(old.At) || last.At.Before(prev.At) || last.At.After(current.At) {
 		return false
 	}
-	return old.Hardware != "" && old.Hardware == current.Hardware && old.Service != "" && old.Service == current.Service && old.Live != "" && old.Live == current.Live && old.Jobs != "" && old.Jobs == current.Jobs &&
+	return old.Hardware != "" && old.Hardware == current.Hardware && old.Service != "" && old.Service == current.Service && old.Live != "" && old.Live == current.Live && old.Jobs != "" && current.Jobs != "" &&
 		old.Original == current.Original && old.Replacement == current.Replacement && old.Observer == current.Observer && old.Server == current.Server && old.PriorPoint.Equal(current.PriorPoint) &&
 		nativeHash(old.Decisions) == nativeHash(tripDecisions) && old.Plan != current.Plan
 }
@@ -289,7 +323,16 @@ func (t *tripRun) verifyRetirement() error {
 		return bad
 	}
 	var original tripReview
-	if recoveryDecode(raw, &original) != nil || nativeHash(original) != ref || !tripPreparedMatch(original, t.review, string(used), t.prior.Access) {
+	if recoveryDecode(raw, &original) != nil || nativeHash(original) != ref {
+		return bad
+	}
+	if t.plan.StoppedHistory != "" {
+		return t.verifyStopped(original, string(used))
+	}
+	if t.plan.ReconciledOperation != "" {
+		return t.verifyReconciled(original, string(used))
+	}
+	if !tripPreparedMatch(original, t.review, string(used), t.prior.Access) {
 		return bad
 	}
 	return nil
@@ -303,6 +346,9 @@ func (t *tripRun) observePrior() error {
 	list, err := t.agent.Jobs(t.ctx)
 	if err != nil {
 		return errAccessPeer
+	}
+	if err := tripCapacity(t.ctx, t.agent, len(list.Jobs), tripJobsRequired); err != nil {
+		return err
 	}
 	t.jobs = map[string]string{}
 	found := false

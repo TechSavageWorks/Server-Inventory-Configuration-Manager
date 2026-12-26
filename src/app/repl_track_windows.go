@@ -681,9 +681,16 @@ type replTrackedVolume struct {
 	device    string // the round's shadow copy
 }
 
+// Coalesce adjacent diagnostic bytes during online copies, including the
+// first pass. This does not opt the job into the reviewed final disk sweep.
+func replBatchDiagnostics(ctx context.Context) bool {
+	return ctx.Value(replReadKey{}) != replReadFinal || ctx.Value(replReviewedReadKey{}) == true
+}
+
 // replPlanTrackedRound shows free clusters of each simple NTFS volume as
 // zeros and sets the round's changed ranges.
 func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []int, set *vmAgentDiskSet, marks map[string]replMark, idle map[string][]uint64, opened *replOpenedDisks, log func(string)) error {
+	batch := replBatchDiagnostics(ctx)
 	var store *replTrackStore
 	state := replTrackState{Volumes: map[string]replVolumeTrack{}}
 	if trackDir != "" {
@@ -842,7 +849,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			volume.bitmap = bitmap
 			if store != nil && clusters <= replSumsMaxClusters {
 				source.WrapOverlay(info.Start, func(r io.ReaderAt) io.ReaderAt {
-					volume.sums = &replClusterSums{Reader: r, Path: store.sumsPath(key), ClusterSize: clusterSize, Clusters: clusters}
+					volume.sums = &replClusterSums{batch: batch, Reader: r, Path: store.sumsPath(key), ClusterSize: clusterSize, Clusters: clusters}
 					return volume.sums
 				})
 			}
@@ -1027,7 +1034,21 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 		}
 	}
 	opened.ResumeDisks = carried
+	// Persist the tail before comparing or publishing tracking state.
+	// Close also runs on cancellation. No diagnostic I/O is used as evidence.
+	flushSums := func() {
+		for _, v := range volumes {
+			v.sums.flush()
+		}
+	}
+	if batch && opened.Close != nil {
+		closeDisk := opened.Close
+		opened.Close = func() { defer closeDisk(); flushSums() }
+	}
 	opened.Commit = func(results map[string]*vmCopyResult) error {
+		if batch {
+			flushSums()
+		}
 		if store == nil {
 			return nil
 		}

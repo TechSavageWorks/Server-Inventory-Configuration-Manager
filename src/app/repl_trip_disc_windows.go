@@ -88,7 +88,7 @@ func (t *tripRun) mediaFor(tag, operation string, identity *vmReceiverIdentity) 
 		return nil, errAccessDrift
 	}
 	node, disk := t.owner(tag != "return")
-	path := filepath.Join(t.dir, tag+".iso")
+	var path string
 	if tag == "return" {
 		if !trialTag.MatchString(operation) {
 			return nil, errAccessDrift
@@ -97,6 +97,13 @@ func (t *tripRun) mediaFor(tag, operation string, identity *vmReceiverIdentity) 
 	}
 	if err := t.intent(tag+"-image", map[string]string{"adapter": node.MAC, "target": disk, "address": ip}); err != nil {
 		return nil, err
+	}
+	if tag != "return" {
+		var pathErr error
+		path, pathErr = t.disposablePath(tag, true)
+		if pathErr != nil {
+			return nil, pathErr
+		}
 	}
 	raw, err := vmEncodeReceiverIdentity(identity.forDiskTransfer(), tripRaw)
 	if err != nil {
@@ -285,7 +292,8 @@ func (t *tripRun) endDisc(d *tripDisc, r rvRecord) error {
 	return nil
 }
 func (t *tripRun) removeDisc(d *tripDisc) error {
-	if d.tag != "move" && d.tag != "protect" || d.file != filepath.Join(t.dir, d.tag+".iso") {
+	expected, err := t.disposablePath(d.tag, false)
+	if err != nil || d.file != expected {
 		return errors.New("manual or foreign receiver media")
 	}
 	if _, err := t.machine(); err != nil {

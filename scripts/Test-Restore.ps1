@@ -339,7 +339,8 @@ foreach ($name in @('Bundle.json', 'Secrets.simmsec', 'Passphrase-Check.simmsec'
 $sealed = [IO.File]::ReadAllBytes((Join-Path $bundleFolder 'Secrets.simmsec'))
 Assert ([Text.Encoding]::ASCII.GetString($sealed, 0, 8) -eq 'SIMMSEC1') 'Secrets file is a sealed envelope'
 $sealedText = [Text.Encoding]::ASCII.GetString($sealed)
-Assert (-not $sealedText.Contains($passphrase) -and -not $sealedText.Contains('MII')) 'Secrets file holds neither the passphrase nor readable PFX data'
+# A readable PFX starts with MII and goes on as Base64. The three letters alone also turn up in encrypted bytes now and then.
+Assert (-not $sealedText.Contains($passphrase) -and $sealedText -cnotmatch 'MII[A-Za-z0-9+/]{40}') 'Secrets file holds neither the passphrase nor readable PFX data'
 $bundleText = Get-Content -LiteralPath (Join-Path $bundleFolder 'Bundle.json') -Raw
 Assert (-not $bundleText.Contains($passphrase) -and -not $bundleText.Contains($userPassword)) 'Bundle settings hold no passphrase or password'
 # Not -Include: Windows PowerShell 5.1 ignores it together with -LiteralPath.

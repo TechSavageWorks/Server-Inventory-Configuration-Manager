@@ -72,10 +72,15 @@ func (s *mvScreen) healthPage() []ui.Widget {
 	page := []ui.Widget{mvText("What each drive says about its own condition. Nothing on the drives is changed.", 13, ui.WeightNormal, ui.ToneMuted)}
 	for _, d := range s.facts.Disks {
 		h := hpEmpty()
+		word := hpWords[h.Level]
+		asking := s.reading && d.Check == nil
 		if d.Check != nil {
 			h = *d.Check
+			word = hpWords[h.Level]
 		}
-		word := hpWords[h.Level]
+		if asking {
+			word.text = "Asking the drive…"
+		}
 		name := mvText(mvDriveName(d), 14, ui.WeightBold, ui.ToneText)
 		name.Grow, name.Shrink = 1, true
 		card := mvCard(ui.HBox(8, name, mvIcon(word.icon, word.tone), ui.Text(word.text, 13, ui.WeightSemibold, word.tone)),
@@ -88,8 +93,12 @@ func (s *mvScreen) healthPage() []ui.Widget {
 		}
 		if row := hpFigures(h); len(row.Children) > 0 {
 			card.Children = append(card.Children, row)
-		} else if h.Level == hpUnknown {
-			card.Children = append(card.Children, mvText("This drive gives no report. That is normal for virtual drives and for many USB adapters.", 12.5, ui.WeightNormal, ui.ToneMuted))
+		} else if h.Level == hpUnknown && !asking {
+			why := "This drive gives no report. That is normal for virtual drives."
+			if h.Adapter != "" {
+				why = "The USB adapter (" + h.Adapter + ") passes no health report on, as many do. Inside the computer the drive can be asked directly."
+			}
+			card.Children = append(card.Children, mvText(why, 12.5, ui.WeightNormal, ui.ToneMuted))
 		}
 		page = append(page, card)
 	}

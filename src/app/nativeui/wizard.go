@@ -23,6 +23,7 @@ type WizardStep struct {
 	Name  string
 	Sum   string
 	State StepState
+	Off   bool // it cannot be gone to now, whatever its state
 }
 
 type stepLook struct {
@@ -175,7 +176,7 @@ func (s *Stepper) at(p Point) int {
 }
 
 func (s *Stepper) reachable(i int) bool {
-	return i >= 0 && i < len(s.Steps) && s.Steps[i].State != StepTodo && s.Steps[i].State != StepCurrent
+	return i >= 0 && i < len(s.Steps) && !s.Steps[i].Off && s.Steps[i].State != StepTodo && s.Steps[i].State != StepCurrent
 }
 
 func (s *Stepper) Event(x *Ctx, e *Event) bool {

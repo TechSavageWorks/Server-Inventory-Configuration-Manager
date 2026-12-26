@@ -374,10 +374,14 @@ func (a *application) startGrowth(in growInput) error {
 	return nil
 }
 
+// growSeen is told how each extension ended, for Drive Toolkit's own log.
+var growSeen func(p growPlan, log string, out growTargetResult)
+
 func (a *application) runGrowth(p growPreview, backup bool) {
 	ui := &a.growUI
 	var out growTargetResult
 	var file *os.File
+	path := ""
 	log := func(message string) {
 		line := uiLogStamp(time.Now()) + "  " + message
 		ui.mu.Lock()
@@ -406,12 +410,15 @@ func (a *application) runGrowth(p growPreview, backup bool) {
 		}
 		ui.mu.Unlock()
 	}()
+	if growSeen != nil {
+		defer func() { growSeen(p.plan, path, out) }()
+	}
 	root := filepath.Join(a.update.appDataRoot, "Drive-Expansion")
 	if os.MkdirAll(root, 0700) != nil || vsCheckPlainPath(root) != nil {
 		out.Error = "Could not create the operation log. Nothing was changed."
 		return
 	}
-	path := filepath.Join(root, time.Now().UTC().Format("20060102-150405")+"-"+p.id[:10]+".txt")
+	path = filepath.Join(root, time.Now().UTC().Format("20060102-150405")+"-"+p.id[:10]+".txt")
 	var err error
 	file, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +71,14 @@ func (t *tripRun) confirmedOwner(r rvRecord, back bool) error {
 	return nil
 }
 
+func (t *tripRun) observerStartAllowed(h tripHost, r rvRecord, back bool, tag string) bool {
+	role, leg := accessReplacement, "move"
+	if back {
+		role, leg = accessOriginal, "return"
+	}
+	return tag == leg && r.ID != "" && t.hardware != "" && h.key() == t.hardware && h.Observer.State == "Off" && h.Observer.ID != "" && h.Pair.permits(role) && r.Access.at(accessClosed) && r.Access.exact(h.Pair, r.ID, accessClosed)
+}
+
 func (t *tripRun) startOwner(tag string, r rvRecord, back bool, q rvConfirmation) (rvRecord, error) {
 	h, err := t.machine()
 	if err != nil {
@@ -112,10 +121,24 @@ func (t *tripRun) startOwner(tag string, r rvRecord, back bool, q rvConfirmation
 	if back {
 		a, b = b, a
 	}
-	if _, err = t.waitPower(tag+"-windows", a, b, "Off"); err != nil {
+	h, err = t.waitPower(tag+"-windows", a, b, "Off")
+	if err != nil {
 		return r, err
 	}
-	err = t.await(tag+"-startup", 25*time.Minute, 8*time.Second, func() (bool, error) {
+	// Start the independent ordinary client once, during the owner's boot.
+	// Both sides must still deny client traffic. No admission is spent here.
+	if !t.observerStartAllowed(h, r, back, tag) || !r.bootBound(h.Pair) || !r.Access.Startup.Grant.fresh(time.Now()) || r.Access.Startup.Grant.Original != back {
+		return r, errAccessDrift
+	}
+	if !back && !t.plan.ClientDrain {
+		if err = t.beginReturnCheck(h.SourcePath); err != nil {
+			return r, err
+		}
+	}
+	if err = t.device(tag+"-observer", "start", h.Observer.Name, "", "", h); err != nil {
+		return r, err
+	}
+	err = t.await(tag+"-startup", 25*time.Minute, 2*time.Second, func() (bool, error) {
 		_, w, e := t.app.matchedWatch(t.c, r)
 		if e != nil {
 			return false, e
@@ -152,7 +175,19 @@ func (t *tripRun) startOwner(tag string, r rvRecord, back bool, q rvConfirmation
 	if _, err = t.list(""); err != nil {
 		return r, err
 	}
-	return r, t.mark(tag+"-confirmed", map[string]any{"grant": nativeHash(current.Grant), "startup": current.Evidence, "confirmed": current.At})
+	if err = t.mark(tag+"-confirmed", map[string]any{"grant": nativeHash(current.Grant), "startup": current.Evidence, "confirmed": current.At}); err != nil {
+		return r, err
+	}
+	// Keep the disk locks until the independent client has proved
+	// isolation. Starting the second full read here can delay its first
+	// PowerShell Direct session on a storage-constrained host.
+	if !back && t.plan.ClientDrain {
+		if t.warm == nil || t.early != nil {
+			return r, errTripDelta
+		}
+		return r, t.pinStatus()
+	}
+	return r, nil
 }
 
 // Scope a preview to the same freshly verified, frozen reverse boundary
@@ -221,15 +256,22 @@ func (t *tripRun) takeover(r rvRecord, before, serving tripData, write recoveryW
 	if err := t.authorize("return-copy", r); err != nil {
 		return r, nil, empty, err
 	}
-	if err := t.fallbackReady(sum, true); err != nil {
-		return r, nil, empty, err
-	}
-	live, err := t.data(true, true, false)
+	// The live inventory reads the replacement. The other branch verifies
+	// the original and the locked recovery copy. No intent can intervene.
+	err := tripJoinWriterChecks(t.ctx, t.clientOverlap(), func() error {
+		return t.fallbackReady(sum, true)
+	}, func() error {
+		live, err := t.data(true, true, false)
+		if err != nil {
+			return err
+		}
+		if nativeHash(serving) != nativeHash(live) {
+			return errors.New("new writer changed before takeover")
+		}
+		return nil
+	})
 	if err != nil {
 		return r, nil, empty, err
-	}
-	if nativeHash(serving) != nativeHash(live) {
-		return r, nil, empty, errors.New("new writer changed before takeover")
 	}
 	if _, err = r.accessServing(t.ctx, t.c, t.app.accessDriver(), accessReplacement, accessReplacement); err != nil {
 		return r, nil, empty, err
@@ -290,6 +332,9 @@ func (t *tripRun) takeover(r rvRecord, before, serving tripData, write recoveryW
 	if err = s.Put(r); err != nil {
 		return r, nil, empty, err
 	}
+	if err = t.announceWriter(r, nil); err != nil {
+		return r, nil, empty, err
+	}
 	identity, err := vmNewReceiverIdentity(t.plan.Original)
 	if err != nil {
 		return r, nil, empty, err
@@ -311,6 +356,9 @@ func (t *tripRun) takeover(r rvRecord, before, serving tripData, write recoveryW
 	}
 	r.Thumbprint, r.Media = identity.Thumbprint, d.file
 	if err = s.Put(r); err != nil {
+		return r, nil, empty, err
+	}
+	if err = t.announceWriter(r, d); err != nil {
 		return r, nil, empty, err
 	}
 	if err = t.bootDisc(d, r); err != nil {
@@ -381,8 +429,27 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if err != nil {
 		return r, err
 	}
-	v, err := t.idle(d, job.Spec.ID, 1)
+	var v replJobView
+	online := t.clientOverlap()
+	if online {
+		err = t.verifyReturn(sum, func(ctx context.Context) error {
+			monitor := *t
+			monitor.ctx = ctx
+			var e error
+			v, e = monitor.idle(d, job.Spec.ID, 1)
+			t.step = monitor.step
+			return e
+		})
+		if err == nil {
+			defer t.closeReturnProof()
+		}
+	} else {
+		v, err = t.idle(d, job.Spec.ID, 1)
+	}
 	if err != nil {
+		return r, err
+	}
+	if err = t.clientQuiet(d, v); err != nil {
 		return r, err
 	}
 	r, err = t.dispatch(d, r, v, serving)
@@ -392,10 +459,24 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if err = t.endDisc(d, r); err != nil {
 		return r, err
 	}
-	if _, err = t.coldPair("return", serving); err != nil {
-		return r, err
+	// Both server disks must still be inspected cold, after final sync.
+	if online {
+		if t.returnProof == nil || t.returnProof.sum != sum {
+			return r, errTripDelta
+		}
+		if err = t.returnStatus(); err == nil {
+			_, err = t.coldPair("return", serving)
+		}
+		if err == nil {
+			err = t.returnStatus()
+		}
+	} else {
+		err = t.plan.requireFallback(t.ctx, filepath.Join(t.priorDirectory(), t.plan.fallbackName()), sum, func(_ context.Context) error {
+			_, e := t.coldPair("return", serving)
+			return e
+		})
 	}
-	if err = t.fallbackReady(sum, false); err != nil {
+	if err != nil {
 		return r, err
 	}
 	review, err := tripFinalPreview(r, t.c.Seen(r.Agent, r.ReverseJob), time.Now().UTC())
@@ -413,7 +494,14 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if e != nil || digest != d.digest {
 		return r, errors.New("reserved return media changed")
 	}
-	return t.startOwner("return", r, true, q)
+	r, err = t.startOwner("return", r, true, q)
+	if err == nil && online {
+		if t.returnProof == nil {
+			return r, errTripDelta
+		}
+		err = t.returnStatus()
+	}
+	return r, err
 }
 
 func (t *tripRun) complete(r rvRecord, sum string, final tripData) error {

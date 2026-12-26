@@ -129,6 +129,12 @@ type replClusterSums struct {
 	mu      sync.Mutex
 	failed  bool
 	changed []replRun
+	// Coalesce adjacent bytes only within this volume and round. Never
+	// keep the tracking folder open while waiting on the receiver.
+	batch   bool
+	start   int64
+	pending []byte
+	groups  int
 }
 
 var replSumTable = crc32.MakeTable(crc32.Castagnoli)
@@ -151,13 +157,53 @@ func (c *replClusterSums) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
+const replSumBatch = 128 << 10
+
 func (c *replClusterSums) keep(first int64, now []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.failed {
+	if c.failed || len(now) == 0 {
 		return
 	}
-	// Opened for each piece, so the folder can be removed at any time.
+	if !c.batch {
+		c.persist(first, now)
+		return
+	}
+	if len(c.pending) > 0 && (first != c.start+int64(len(c.pending)) || len(now) > replSumBatch-len(c.pending)) {
+		c.flushLocked()
+		if c.failed {
+			return
+		}
+	}
+	if len(now) >= replSumBatch {
+		c.persist(first, now)
+		return
+	}
+	if len(c.pending) == 0 {
+		c.start = first
+	}
+	c.pending = append(c.pending, now...)
+	if len(c.pending) == replSumBatch {
+		c.flushLocked()
+	}
+}
+func (c *replClusterSums) flushLocked() {
+	if len(c.pending) > 0 && !c.failed {
+		c.persist(c.start, c.pending)
+	}
+	c.pending = c.pending[:0]
+}
+func (c *replClusterSums) flush() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.flushLocked()
+}
+func (c *replClusterSums) persist(first int64, now []byte) {
+	// Diagnostic only. The data and its SHA-256 follow the normal copy path.
+	c.groups++
 	file, err := os.OpenFile(c.Path, os.O_RDWR|os.O_CREATE, 0600)
 	if os.IsNotExist(err) {
 		os.MkdirAll(filepath.Dir(c.Path), 0700)
@@ -200,6 +246,7 @@ func (c *replClusterSums) changedIn(from, to int64) []replRun {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.flushLocked()
 	out := []replRun{}
 	for _, run := range c.changed {
 		start, end := run.Start, run.Start+run.Count
