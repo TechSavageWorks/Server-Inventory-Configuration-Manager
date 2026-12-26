@@ -172,7 +172,7 @@ func (s *mvScreen) tryLook(ask flAsk) {
 	h := &s.files
 	if s.eng.FilesStatus().Running {
 		go func() {
-			time.Sleep(50 * time.Millisecond)
+			mvRest(50 * time.Millisecond)
 			s.Post(func() {
 				if h.asked == ask && h.st.Looking {
 					s.tryLook(ask)
@@ -197,7 +197,7 @@ func (s *mvScreen) watchFiles() {
 	h.watched = true
 	go func() {
 		for rest := false; !rest; {
-			time.Sleep(200 * time.Millisecond)
+			mvRest(200 * time.Millisecond)
 			answer := make(chan bool, 1)
 			s.Post(func() { answer <- s.filesProgress(s.eng.FilesStatus()) })
 			rest = <-answer

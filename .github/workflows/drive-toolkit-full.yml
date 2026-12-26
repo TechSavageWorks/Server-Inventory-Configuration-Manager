@@ -1,0 +1,70 @@
+name: Drive Toolkit, every button and feature
+# Tests a published Drive Toolkit in full, also what did not change (rule 469).
+# drive-toolkit.yml starts it after each release; a change to these tests runs
+# them on the version published last. Nothing here is needed to publish.
+on:
+  workflow_call:
+  pull_request:
+    paths: ['src/app/drive_move_every_test.go', 'scripts/test_drive_toolkit_buttons.sh', 'scripts/Get-DriveToolkitRelease.ps1', '.github/workflows/drive-toolkit-full.yml']
+permissions:
+  contents: read
+jobs:
+  buttons:
+    # The batch from release/next to main holds only what was tested there.
+    if: github.event_name != 'pull_request' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - name: Press every button on every page
+        run: scripts/test_drive_toolkit_buttons.sh
+  features:
+    if: github.event_name != 'pull_request' || github.head_ref != 'release/next'
+    # Creates and erases virtual disks, so it needs a throwaway machine.
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the checks
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          python .\scripts\build_drive_toolkit.py --tests
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Get the published program
+        shell: powershell
+        run: .\scripts\Get-DriveToolkitRelease.ps1 ${{ github.event_name == 'pull_request' && '-Last' || '' }}
+      - name: Open the published program, without and with administrator rights
+        shell: powershell
+        run: .\scripts\Test-DriveToolkitPlain.ps1
+      - name: Every page and plan
+        if: ${{ !cancelled() }}
+        run: go test -tags drivetoolkit ./src/app -run TestMove
+      - name: Space, clean-up, Explorer and activity on this machine
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $env:DRIVE_TOOLKIT_SPACE='1'
+          & .\build\drive-toolkit.test.exe '-test.run=TestMoveSpace.*ForReal|TestMoveActivityForReal' '-test.v' '-test.timeout=25m'
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Move a partition to a larger virtual disk
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: .\scripts\Test-DriveToolkit.ps1
+      - name: Partitions, files, folders and links on virtual disks
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: .\scripts\Test-DriveToolkitTools.ps1
+  move:
+    if: github.event_name != 'pull_request' || github.head_ref != 'release/next'
+    uses: ./.github/workflows/drive-toolkit-vm.yml
+    with:
+      published: true

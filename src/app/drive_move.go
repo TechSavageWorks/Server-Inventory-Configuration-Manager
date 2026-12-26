@@ -412,10 +412,37 @@ type mvReader struct {
 	ready sync.Cond
 	allow int // requests it may have now
 	busy  int
+	slow  bool // it stopped answering: one request at a time from here on
+}
+
+// mvStall is how long a drive may take for one piece. A drive that takes
+// longer stopped answering: Windows resets a USB drive after about 20 s and
+// asks again (rule 471).
+const mvStall = 5 * time.Second
+
+// mvGentle is the most that a drive which froze is asked for at a time.
+const mvGentle = 512 << 10
+
+// mvBySteps calls do for buf in parts of at most step bytes.
+func mvBySteps(buf []byte, at int64, step int64, do func([]byte, int64) error) error {
+	for len(buf) > 0 {
+		n := step
+		if n > int64(len(buf)) {
+			n = int64(len(buf))
+		}
+		if err := do(buf[:n], at); err != nil {
+			return err
+		}
+		buf, at = buf[n:], at+n
+	}
+	return nil
 }
 
 func (q *mvReader) limit(n int) {
 	q.mu.Lock()
+	if q.slow {
+		n = 1
+	}
 	q.allow = n
 	q.mu.Unlock()
 	q.ready.Broadcast()
@@ -492,7 +519,12 @@ func (p *mvPace) moved(bytes int64) {
 	p.set(next)
 }
 
-func mvReadAhead(ctx context.Context, r io.ReaderAt, pieces []mvPiece, what string, sum func([]byte) uint64) *mvReader {
+var mvNow = time.Now
+
+// mvStalled tells step that the new drive stopped answering.
+func mvStalled(step func(string, int64)) func() { return func() { step("stall", 0) } }
+
+func mvReadAhead(ctx context.Context, r io.ReaderAt, pieces []mvPiece, what string, sum func([]byte) uint64, stalled func()) *mvReader {
 	lanes := 1
 	if w, ok := r.(interface{ Lanes() int }); ok {
 		lanes = w.Lanes()
@@ -512,8 +544,23 @@ func mvReadAhead(ctx context.Context, r io.ReaderAt, pieces []mvPiece, what stri
 		go func() {
 			defer q.done.Done()
 			for t := range tasks {
-				b := t.mvLoad
-				b.err = mvReadFull(ctx, r, b.buf[:b.Length], b.Start, what)
+				b, from, step := t.mvLoad, mvNow(), int64(mvChunk)
+				q.mu.Lock()
+				if q.slow {
+					step = mvGentle
+				}
+				q.mu.Unlock()
+				b.err = mvBySteps(b.buf[:b.Length], b.Start, step, func(part []byte, at int64) error {
+					return mvReadFull(ctx, r, part, at, what)
+				})
+				if mvNow().Sub(from) >= mvStall {
+					q.mu.Lock()
+					q.slow, q.allow = true, 1
+					q.mu.Unlock()
+					if stalled != nil {
+						stalled()
+					}
+				}
 				if b.err == nil && sum != nil {
 					b.sum = sum(b.buf[:b.Length])
 				}
@@ -642,11 +689,12 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 	seed := maphash.MakeSeed()
 	sum := func(b []byte) uint64 { return maphash.Bytes(seed, b) }
 	pieces := mvJoin(rest)
-	read := mvReadAhead(ctx, src, pieces, "reading the Windows drive", sum)
+	read := mvReadAhead(ctx, src, pieces, "reading the Windows drive", sum, nil)
 	defer read.done.Wait()
 	defer cancel()
 	pace := mvNewPace(time.Now, read)
 	sums := make([]mvSum, 0, len(pieces))
+	most := int64(mvChunk) // in one write
 	for {
 		b, ok := read.next(ctx)
 		if !ok {
@@ -655,8 +703,15 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 		if b.err != nil {
 			return b.err
 		}
-		if err := mvWriteFull(ctx, dst, b.buf[:b.Length], b.Start); err != nil {
+		from := mvNow()
+		if err := mvBySteps(b.buf[:b.Length], b.Start, most, func(part []byte, at int64) error {
+			return mvWriteFull(ctx, dst, part, at)
+		}); err != nil {
 			return err
+		}
+		if mvNow().Sub(from) >= mvStall {
+			most = mvGentle
+			step("stall", 0)
 		}
 		sums = append(sums, b.mvSum)
 		step("copy", b.data())
@@ -676,7 +731,7 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 	bad := func(at int64) error {
 		return fmt.Errorf("the new drive returned different data than was written, at byte %d. Don't use this drive or its cable", at)
 	}
-	back := mvReadAhead(ctx, dst, pieces, "reading the new drive back", sum)
+	back := mvReadAhead(ctx, dst, pieces, "reading the new drive back", sum, mvStalled(step))
 	defer back.done.Wait()
 	defer cancel()
 	pace = mvNewPace(time.Now, back)
@@ -735,8 +790,8 @@ func mvDiffer(ctx context.Context, src, dst io.ReaderAt, ranges []vmCopyRange, s
 	pieces := append(mvJoin(head), mvJoin(rest)...)
 	ctx, cancel := context.WithCancel(ctx)
 	// Each drive has a reader of its own that stays a few pieces ahead.
-	a := mvReadAhead(ctx, src, pieces, "reading the Windows drive", nil)
-	b := mvReadAhead(ctx, dst, pieces, "reading the new drive", nil)
+	a := mvReadAhead(ctx, src, pieces, "reading the Windows drive", nil, nil)
+	b := mvReadAhead(ctx, dst, pieces, "reading the new drive", nil, mvStalled(step))
 	defer func() {
 		cancel()
 		a.done.Wait()

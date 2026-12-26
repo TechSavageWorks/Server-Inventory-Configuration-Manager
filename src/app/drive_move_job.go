@@ -69,6 +69,7 @@ type mvStatus struct {
 	Checked  int64
 	Total    int64
 	Rate     float64 // bytes a second, copy and check together
+	Stalls   int     // times the new drive stopped answering for a while
 	Error    string
 	Notes    []string
 	Log      string
@@ -82,6 +83,7 @@ type mvJob struct {
 	done   chan struct{}
 	mark   time.Time
 	marked int64
+	froze  time.Time
 }
 
 func (j *mvJob) begin(plan mvPlan) (context.Context, error) {
@@ -103,10 +105,17 @@ func (j *mvJob) set(f func(*mvStatus)) {
 }
 
 // moved counts copied or checked bytes and keeps the speed of the last few
-// seconds.
-func (j *mvJob) moved(half string, bytes int64) {
+// seconds. It says when the new drive stopped answering once more.
+func (j *mvJob) moved(half string, bytes int64) (froze bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if half == "stall" {
+		if now := mvNow(); now.Sub(j.froze) > 2*time.Second { // several requests can wait for the same one
+			j.st.Stalls++
+			j.froze, froze = now, true
+		}
+		return froze
+	}
 	if half == "check" {
 		j.st.Checked += bytes
 	} else {
@@ -115,7 +124,7 @@ func (j *mvJob) moved(half string, bytes int64) {
 	now := time.Now()
 	if j.mark.IsZero() {
 		j.mark = now
-		return
+		return false
 	}
 	j.marked += bytes
 	if took := now.Sub(j.mark).Seconds(); took >= 3 {
@@ -125,6 +134,7 @@ func (j *mvJob) moved(half string, bytes int64) {
 		}
 		j.st.Rate, j.mark, j.marked = rate, now, 0
 	}
+	return false
 }
 
 func (j *mvJob) finish(err error) {
@@ -162,3 +172,6 @@ func (j *mvJob) stop(wait bool) {
 		<-done
 	}
 }
+
+// count is moved for work that does not look for a drive that freezes.
+func (j *mvJob) count(half string, bytes int64) { j.moved(half, bytes) }

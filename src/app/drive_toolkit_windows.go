@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -229,6 +230,9 @@ func runDriveToolkit() error {
 		return ui.Light
 	}
 	eng := &mvWindows{app: a}
+	eng.record().bringOver(a.update.appDataRoot)
+	eng.record().note("Drive Toolkit %s opened %s.", appVersion, rights)
+	growSeen = eng.extended
 	var screen *mvScreen
 	api := mvGrowAPI{a, eng, func() { screen.Post(func() { screen.elevate(mvUpdateArg) }) }}
 	screen = newMoveScreen(eng, api)
@@ -240,7 +244,7 @@ func runDriveToolkit() error {
 		Limited: !a.admin, First: mvTabFrom(os.Args[1:]) + 1,
 		Elevate:  func(args ...string) error { return mvElevate(args...) },
 		Show:     func(dark bool) { win.SetDark(dark); win.UI.SetTheme(look(dark)) },
-		OpenLogs: func() error { return mvOpenFolder(a.update.logsDir) }}
+		OpenLogs: eng.showLog}
 	if shell.Limited {
 		shell.Pending = mvPending()
 	}
@@ -293,6 +297,17 @@ func runDriveToolkit() error {
 		return errors.New("The window could not open: " + strings.TrimSpace(err.Error()))
 	}
 	return nil
+}
+
+// extended adds an extension of a drive to the record.
+func (m *mvWindows) extended(p growPlan, log string, out growTargetResult) {
+	what := fmt.Sprintf("Extend %s: from %s to %s", p.Facts.Letter, spSize(p.Facts.Bytes), spSize(p.Bytes))
+	switch {
+	case !out.OK:
+		m.record().note("%s: failed. %s Details: %s", what, dlSentence(out.Error), log)
+	default:
+		m.record().note("%s: done. Details: %s", what, log)
+	}
 }
 
 func mvAlwaysAdmin() bool {

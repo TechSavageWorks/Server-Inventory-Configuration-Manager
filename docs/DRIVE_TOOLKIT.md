@@ -186,7 +186,8 @@ Drive Toolkit checks GitHub when it opens, every 5 minutes while it is open, and
 | --- | --- |
 | Look, window size and place, start as administrator | `%LOCALAPPDATA%\Drive Toolkit\Settings` |
 | Earlier looks at a drive, for **What grew** | `%LOCALAPPDATA%\Drive Toolkit\Space` |
-| Logs of copies, moves, clean-ups and updates | `%LOCALAPPDATA%\Drive Toolkit\Logs` |
+| Log of everything the app did | `%LOCALAPPDATA%\Drive Toolkit\Logs\Drive Toolkit log.txt`, with a file for each piece of work in `Details` |
+| Log of updates | `%LOCALAPPDATA%\Drive Toolkit\Logs\Updates.log` |
 | What **Undo** needs, for the last 20 changes | `%LOCALAPPDATA%\Drive Toolkit\Organize` |
 | Previous version | `%LOCALAPPDATA%\Drive Toolkit\Rollback` |
 

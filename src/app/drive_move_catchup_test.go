@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"math/rand"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -312,5 +314,77 @@ func TestMoveFindsAnUnfinishedCopy(t *testing.T) {
 		if _, err := mvHalfPlan(f, d.Number); err == nil {
 			t.Errorf("%s has no copy", d.Name)
 		}
+	}
+}
+
+// frozen answers nothing for a while, as a USB drive that Windows resets.
+type mvFrozen struct {
+	io.ReaderAt
+	busy, most *atomic.Int64
+	freeze     func(at int64)
+	longest    *atomic.Int64
+}
+
+func (f mvFrozen) Lanes() int { return 8 }
+
+func (f mvFrozen) ReadAt(p []byte, off int64) (int, error) {
+	n := f.busy.Add(1)
+	defer f.busy.Add(-1)
+	for was := f.most.Load(); n > was && !f.most.CompareAndSwap(was, n); was = f.most.Load() {
+	}
+	f.freeze(off)
+	if n := int64(len(p)); n > f.longest.Load() {
+		f.longest.Store(n)
+	}
+	return f.ReaderAt.ReadAt(p, off)
+}
+
+func TestMoveFreezingDrive(t *testing.T) {
+	var clock atomic.Int64
+	mvNow = func() time.Time { return time.Unix(clock.Load(), 0) }
+	defer func() { mvNow = time.Now }()
+	data := make([]byte, 40*mvChunk)
+	ranges := []vmCopyRange{{Start: 0, Length: int64(len(data))}}
+	busy, most := &atomic.Int64{}, &atomic.Int64{}
+	longest := &atomic.Int64{}
+	calm := int64(20 * mvChunk) // by here the requests from before the freeze are answered
+	dst := mvFrozen{&mvMemory{data: append([]byte{}, data...)}, busy, most, func(at int64) {
+		if at == 2*mvChunk {
+			clock.Add(21)
+		}
+		if at == calm {
+			most.Store(1)
+			longest.Store(0)
+		}
+	}, longest}
+	j := &mvJob{}
+	differ, err := mvDiffer(context.Background(), &mvMemory{data: data}, dst, ranges, func(half string, n int64) { j.moved(half, n) })
+	if err != nil || len(differ) != 0 {
+		t.Fatal(differ, err)
+	}
+	if st := j.status(); st.Stalls != 1 || st.Copied != int64(len(data)) {
+		t.Errorf("%d freezes, %d bytes", st.Stalls, st.Copied)
+	}
+	if longest.Load() != mvGentle {
+		t.Errorf("%d bytes at a time after the freeze", longest.Load())
+	}
+	if most.Load() != 1 {
+		t.Errorf("%d requests at a time after the freeze", most.Load())
+	}
+}
+
+func TestMoveWindowSaysTheDriveFreezes(t *testing.T) {
+	s := &mvScreen{target: mvDisk{Name: "Example USB 4 TB", Bus: "USB"}}
+	s.st = mvStatus{Running: true, Catching: true, Stalls: 1}
+	if got := s.freezes(); got != "" {
+		t.Error(got)
+	}
+	s.st.Stalls = 3
+	if got := s.freezes(); !strings.Contains(got, "Example USB 4 TB stopped answering 3 times") || !strings.Contains(got, "USB hub") {
+		t.Error(got)
+	}
+	s.target.Bus = "NVMe"
+	if got := s.freezes(); got == "" || strings.Contains(got, "USB hub") {
+		t.Error(got)
 	}
 }

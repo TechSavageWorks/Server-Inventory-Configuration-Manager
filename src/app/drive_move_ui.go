@@ -89,6 +89,9 @@ type mvScreen struct {
 	amount  *ui.Label
 }
 
+// mvRest waits before the window asks again how work is going.
+var mvRest = time.Sleep
+
 func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s := &mvScreen{eng: eng, grow: grow, chosen: -1, keep: -1}
 	s.part.do, s.live.disk = ptPick, -1
@@ -113,7 +116,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 			return
 		}
 		if s.tab == mvTabFiles {
-			s.files.st = flStatus{}
+			s.files.st, s.files.links.spotFor = flStatus{}, ""
 			s.lookFiles()
 			return
 		}
@@ -126,6 +129,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	}
 	s.head = head
 	s.stepper = ui.NewStepper("Choose the new drive", "Review", "Copy", "Start from it")
+	s.stepper.OnPick = s.goStep
 	s.content = ui.VBox(14)
 	s.content.Style.Padding = ui.Insets{Top: 16, Right: 20, Bottom: 20, Left: 20}
 	s.scroll = ui.NewScroll(s.content)
@@ -221,6 +225,9 @@ func (s *mvScreen) read() {
 				}
 				if s.page == mvPageReview {
 					s.review()
+				}
+				if s.page == mvPageStart {
+					s.findTarget()
 				}
 			}
 			s.render()
@@ -333,7 +340,7 @@ func (s *mvScreen) follow() {
 	s.started = true
 	go func() {
 		for {
-			time.Sleep(400 * time.Millisecond)
+			mvRest(400 * time.Millisecond)
 			st := s.eng.Status()
 			s.Post(func() { s.progress(st) })
 			if !st.Running {
@@ -359,7 +366,7 @@ func (s *mvScreen) progress(st mvStatus) {
 		s.render()
 		return
 	}
-	if was.Step != st.Step || was.Total != st.Total || s.bar == nil {
+	if was.Step != st.Step || was.Total != st.Total || was.Stalls != st.Stalls || s.bar == nil {
 		s.render()
 		return
 	}
@@ -395,7 +402,7 @@ func (s *mvScreen) numbers() {
 		what = "Changed since the copy: " + spSize(s.st.Changed)
 	}
 	if s.st.Rate > 0 && all > done {
-		what += "  ·  " + vmFormatBytes(int64(s.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(all-done)/s.st.Rate) + " left"
+		what += "  ·  " + spSize(int64(s.st.Rate)) + "/s  ·  about " + mvTimeLeft(float64(all-done)/s.st.Rate) + " left"
 	}
 	s.amount.Text = what
 }
@@ -481,8 +488,8 @@ func (s *mvScreen) render() {
 		s.tabs.OffTip = "Wait until this is finished"
 	}
 	closed := s.shell != nil && s.shell.Limited && (mvNeedsAdmin(s.tab) || s.tab == mvTabSpace && s.space.view == spViewClean)
-	s.refresh.Hidden = s.tab == mvTabLive || s.page >= mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
-	s.refresh.Disabled = s.reading || s.busy() || s.space.loading
+	s.refresh.Hidden = s.tab == mvTabLive || s.page == mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
+	s.refresh.Disabled = s.reading || s.busy() || s.leaving || s.space.loading
 	s.refresh.Text = "Refresh"
 	if s.tab == mvTabSpace && !s.space.sized && s.space.x == nil || s.tab != mvTabSpace && s.tab != mvTabFiles && s.facts == nil {
 		s.refresh.Text = "Read drives"
@@ -506,6 +513,12 @@ func (s *mvScreen) render() {
 	} else {
 		if s.page != mvPageMoved {
 			s.stepper.Go(s.page)
+			for i, step := range s.stepper.Steps {
+				step.Off = !s.canGo(i)
+				if step.Off && i > s.page {
+					step.State = ui.StepTodo
+				}
+			}
 			kids = append(kids, s.stepper)
 		}
 		var page []ui.Widget
@@ -534,6 +547,106 @@ func (s *mvScreen) render() {
 	s.foot.Children = append([]ui.Widget{status}, foot...)
 	s.foot.Hidden = len(foot) == 0 && s.say == ""
 	s.Relay()
+}
+
+// canGo says whether a press on a step of Move Windows leads somewhere now
+// (rule 472). The copy itself is only shown while there is one.
+func (s *mvScreen) canGo(step int) bool {
+	if s.busy() || s.leaving || s.reading {
+		return false
+	}
+	switch step {
+	case mvPagePick:
+		return true
+	case mvPageReview:
+		return s.facts != nil && !s.changed() && s.canMoveTo(s.onto())
+	case mvPageStart:
+		return s.earlier(s.onto()) != nil
+	}
+	return false
+}
+
+// onto is the drive that the steps are about.
+func (s *mvScreen) onto() int {
+	if s.page == mvPageStart {
+		return s.target.Number
+	}
+	return s.chosen
+}
+
+func (s *mvScreen) canMoveTo(number int) bool {
+	d := s.facts.disk(number)
+	return d != nil && d.Block == "" && !d.Source
+}
+
+// changed says that the drives are no longer as they were read.
+func (s *mvScreen) changed() bool { return s.st.Erased || s.st.Done }
+
+func (s *mvScreen) goStep(step int) {
+	if !s.canGo(step) {
+		return
+	}
+	switch step {
+	case mvPagePick:
+		s.toDrives()
+	case mvPageReview:
+		s.chosen, s.st, s.say = s.onto(), mvStatus{}, ""
+		s.review()
+		s.render()
+	case mvPageStart:
+		if d := *s.earlier(s.onto()); d.Half {
+			s.finish(d)
+		} else {
+			s.useCopy(d)
+		}
+	}
+}
+
+// toDrives goes back to the first step. After a copy the drives are read
+// again, because that list shows its result.
+func (s *mvScreen) toDrives() {
+	if s.busy() || s.leaving {
+		return
+	}
+	again := s.changed()
+	s.page, s.st, s.say, s.catchErr = mvPagePick, mvStatus{}, "", ""
+	if again {
+		s.read()
+		return
+	}
+	s.render()
+}
+
+// back is the button of every page behind the first one.
+func (s *mvScreen) back() *ui.Button {
+	b := ui.SecondaryButton("Back", "", s.toDrives)
+	b.Disabled = s.leaving
+	return b
+}
+
+// findTarget looks for the drive with the copy after the drives were read
+// again: another port or slot gives it another number.
+func (s *mvScreen) findTarget() {
+	var same, any []mvDisk
+	for _, d := range s.facts.Disks {
+		if s.earlier(d.Number) == nil {
+			continue
+		}
+		any = append(any, d)
+		if d.Serial != "" && d.Serial == s.target.Serial || d.UniqueID != "" && d.UniqueID == s.target.UniqueID {
+			same = append(same, d)
+		}
+	}
+	if len(same) == 0 {
+		same = any // a USB enclosure can give a drive a name of its own
+	}
+	if len(same) != 1 {
+		s.page, s.st, s.catchErr = mvPagePick, mvStatus{}, ""
+		s.tell(mvDriveName(s.target)+" with the copy of Windows is not connected, or can't be told apart. Choose the drive again.", ui.ToneMuted)
+		return
+	}
+	s.target, s.half = same[0], same[0].Half
+	s.chosen = s.target.Number
 }
 
 // waiting is what every page shows while the drives are not known.
@@ -565,6 +678,10 @@ func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
 	}
 	if s.facts.Block != "" {
 		return append(page, ui.Notice("safetyWarn", s.facts.Block, ui.ToneBad)), nil
+	}
+	if s.moved != nil {
+		page = append(page, mvCard(ui.HBox(12, mvText("Windows was moved to this drive.", 13, ui.WeightNormal, ui.ToneText), ui.Spacer(),
+			ui.SecondaryButton("Start order and the old drive", "", func() { s.page, s.say = mvPageMoved, ""; s.render() }))))
 	}
 	page = append(page, mvText("Move it to", 13, ui.WeightSemibold, ui.ToneText))
 	disks := []mvDisk{}
@@ -697,8 +814,7 @@ func (s *mvScreen) reviewPage() (page, foot []ui.Widget) {
 	run.DangerFill, run.Disabled = true, !s.agreed || s.reading || s.sizeErr != ""
 	tick.OnChange = func(on bool) { s.agreed = on; run.Disabled = !on || s.reading || s.sizeErr != ""; s.Relay() }
 	page = append(page, erase, tick)
-	back := ui.SecondaryButton("Back", "", func() { s.page, s.say = mvPagePick, ""; s.render() })
-	return page, []ui.Widget{back, run}
+	return page, []ui.Widget{s.back(), run}
 }
 
 func mvIf(on bool, text string) string {
@@ -713,6 +829,23 @@ func mvPartTitle(p mvPart) string {
 		return strings.TrimSpace(p.Letter + ": " + p.Label)
 	}
 	return vmNonEmpty(p.Label, fmt.Sprintf("Partition %d", p.Number))
+}
+
+// freezes explains why the work is slow: a drive that keeps going silent is
+// reset by Windows each time (rule 471).
+func (s *mvScreen) freezes() string {
+	if s.st.Stalls < 2 {
+		return ""
+	}
+	d := s.plan.Target
+	if s.st.Catching {
+		d = s.target
+	}
+	text := fmt.Sprintf("%s stopped answering %d times. Each time everything waits until Windows has reset it, so this takes much longer than it should.", mvDriveName(d), s.st.Stalls)
+	if d.Bus == "USB" {
+		text += " The cause is often the USB connection. If it goes on, cancel, plug the drive straight into the computer instead of a USB hub, with another cable if you have one, and start again."
+	}
+	return text
 }
 
 func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
@@ -750,6 +883,9 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	card := mvCard(ui.HBox(12, mvText(title, 14, ui.WeightBold, ui.ToneText), ui.Spacer(), s.pct), s.bar, s.amount, steps)
 	page = []ui.Widget{card}
 	s.numbers()
+	if text := s.freezes(); text != "" {
+		page = append(page, ui.Notice("safetyWarn", text, ui.ToneWarn))
+	}
 	if s.st.Running {
 		hint, label := "You can keep using this computer. What you change meanwhile is brought over before the computer starts from the new drive.", "Cancel the copy"
 		if s.st.Catching {
@@ -790,7 +926,7 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 	if s.st.Log != "" {
 		page = append(page, mvText("Log: "+s.st.Log, 12, ui.WeightNormal, ui.ToneMuted))
 	}
-	again := func() { s.page, s.st = mvPagePick, mvStatus{}; s.read() }
+	again := s.toDrives
 	if kept {
 		d := s.target
 		if !s.st.Catching {
@@ -841,7 +977,9 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 			mvText("To keep working meanwhile, press Finish only. You choose later when to start from the new drive.", 12.5, ui.WeightNormal, ui.ToneMuted)),
 			mvText("Keep the old drive as it is until you have used the new one for a while.", 12.5, ui.WeightNormal, ui.ToneMuted))
 		only := ui.SecondaryButton("Finish only", "", func() { s.stay = true; s.catchUp() })
-		return page, []ui.Widget{only, ui.PrimaryButton("Finish and "+do, func() { s.stay = false; s.catchUp() })}
+		run := ui.PrimaryButton("Finish and "+do, func() { s.stay = false; s.catchUp() })
+		only.Disabled, run.Disabled = s.reading, s.reading
+		return page, []ui.Widget{s.back(), only, run}
 	}
 	page = append(page, mvCard(mvText("Bring the latest changes over first", 13, ui.WeightSemibold, ui.ToneText),
 		mvText("Files you saved since the copy began are not on the new drive yet. Catch up compares both drives, copies only what changed, and then the computer "+mvIf(off, "turns off")+mvIf(!off, "restarts")+". It reads both drives completely, which takes about as long as reading the old drive once.", 12.5, ui.WeightNormal, ui.ToneMuted),
@@ -851,8 +989,10 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 	skip := ui.SecondaryButton(mvIf(off, "Turn off")+mvIf(!off, "Restart")+" without the changes", "", s.switchNow)
 	only := ui.SecondaryButton("Catch up only", "", func() { s.stay = true; s.catchUp() })
 	run := ui.PrimaryButton("Catch up and "+do, func() { s.stay = false; s.catchUp() })
-	skip.Disabled, only.Disabled, run.Disabled = s.leaving, s.leaving, s.leaving
-	return page, []ui.Widget{skip, only, run}
+	for _, b := range []*ui.Button{skip, only, run} {
+		b.Disabled = s.leaving || s.reading
+	}
+	return page, []ui.Widget{s.back(), skip, only, run}
 }
 
 // turnsOff says whether a drive has to be moved by hand before the new start.
@@ -875,12 +1015,21 @@ func (s *mvScreen) switchNow() {
 			}
 			s.render()
 		})
+		if err != nil {
+			return
+		}
+		mvRest(2 * time.Minute) // a program can keep Windows from closing
+		s.Post(func() {
+			s.leaving = false
+			s.tell("Windows is still running. A program may have kept it from closing. Close your programs, then try again.", ui.ToneBad)
+			s.render()
+		})
 	}()
 }
 
 // catchUp brings the changes over and then does what the page says.
 func (s *mvScreen) catchUp() {
-	if s.busy() || s.leaving {
+	if s.busy() || s.leaving || s.reading {
 		return
 	}
 	s.eng.StopScan()

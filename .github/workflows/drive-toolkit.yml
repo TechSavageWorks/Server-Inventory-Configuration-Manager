@@ -192,6 +192,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      new: ${{ steps.publish.outputs.new }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -202,6 +204,7 @@ jobs:
           name: drive-toolkit-signed
           path: dist
       - name: Publish beside the main application's latest release
+        id: publish
         run: |
           set -euo pipefail
           version=$(tr -d '[:space:]' < release/DRIVE_TOOLKIT); tag=drive-toolkit-v$version
@@ -218,6 +221,7 @@ jobs:
           curl -fsSL -o published.exe "https://github.com/$GH_REPO/releases/download/$tag/Drive-Toolkit.exe"
           cmp published.exe dist/Drive-Toolkit.exe
           echo "Published $tag; the latest release is still $after."
+          echo new=true >>"$GITHUB_OUTPUT"
   live-update:
     # An older signed copy finds, downloads and installs the published release.
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
@@ -238,3 +242,8 @@ jobs:
           name: drive-toolkit-live-update-shots
           path: build/update-shots
           retention-days: 7
+  full:
+    # Every button and every feature of what was just published (rule 469).
+    if: ${{ !cancelled() && needs.publish.outputs.new == 'true' }}
+    needs: publish
+    uses: ./.github/workflows/drive-toolkit-full.yml

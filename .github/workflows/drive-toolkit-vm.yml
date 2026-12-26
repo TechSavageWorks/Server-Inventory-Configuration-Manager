@@ -1,15 +1,21 @@
 name: Drive Toolkit in a VM
 # Moves a whole Windows 11 in a Hyper-V VM and starts it from the new disk
 # (rule 440). Takes most of an hour, so only a change to the move itself runs
-# that part (rule 463).
+# that part (rule 463). After a release, all of it runs with the published
+# program (rule 469).
 on:
+  workflow_call:
+    inputs:
+      published:
+        type: boolean
+        default: false
   pull_request:
     paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/drive_look.go', 'src/app/drive_look_windows.go', 'src/app/drive_move_look_windows_test.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
 permissions:
   contents: read
 concurrency:
   # A run takes most of an hour, so a newer commit does not stop it.
-  group: drive-toolkit-vm-${{ github.sha }}
+  group: drive-toolkit-vm-${{ github.sha }}-${{ inputs.published }}
 jobs:
   # A change to how the window reads the drives needs only the short check with
   # dynamic disks and Storage Spaces, not a whole move (rules 463, 464).
@@ -24,7 +30,7 @@ jobs:
           fetch-depth: 0
       - id: look
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ !inputs.published && github.event.pull_request.base.sha || '' }}
         run: |
           set -euo pipefail
           runs='{"what":"drives","step":"Check drives that must be left alone","options":"-Drives"}'
@@ -58,12 +64,16 @@ jobs:
           npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
           python .\scripts\build_drive_toolkit.py --tests
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Get the published program
+        if: inputs.published
+        shell: powershell
+        run: .\scripts\Get-DriveToolkitRelease.ps1 ${{ github.event_name == 'pull_request' && '-Last' || '' }}
       - name: ${{ matrix.step }}
         shell: powershell
         run: .\scripts\Test-DriveToolkitVM.ps1 ${{ matrix.options }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: drive-toolkit-vm-${{ matrix.what }}
+          name: drive-toolkit-vm-${{ matrix.what }}${{ inputs.published && '-published' || '' }}
           path: build/vm
           retention-days: 7

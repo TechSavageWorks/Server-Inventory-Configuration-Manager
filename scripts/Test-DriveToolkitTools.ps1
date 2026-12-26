@@ -80,13 +80,15 @@ try {
     Get-Content "$sign.txt" | Write-Output
     Write-Output $(if ($done) { 'The shrink was already finished.' } else { 'The program was ended halfway.' })
     Start-Sleep -Seconds 20 # what Windows had begun may still end
+    # The files first: a chkdsk that finds something ends the script.
+    $after = & $files
+    if ($before.Count -lt 60 -or (Compare-Object $before $after)) { throw 'Files differ after the interrupted shrink' }
+    Write-Output "Shrink: $($after.Count) files the same."
     # Without /f it reads a snapshot, which Windows drops while it still moves
     # files. With /f it has the drive to itself, and 0 says nothing was wrong.
     $check = & chkdsk.exe ($letter + ':') /f /x
     if ($LASTEXITCODE -ne 0) { throw ("chkdsk ended with ${LASTEXITCODE}: " + ($check -join ' ')) }
-    $after = & $files
-    if ($before.Count -lt 60 -or (Compare-Object $before $after)) { throw 'Files differ after the interrupted shrink' }
-    Write-Output "Shrink: $($after.Count) files the same, chkdsk clean, $([int]((Get-Partition -DriveLetter $letter).Size / 1MB)) MB."
+    Write-Output "Shrink: chkdsk clean, $([int]((Get-Partition -DriveLetter $letter).Size / 1MB)) MB."
 } finally {
     foreach ($path in $images) { Dismount-DiskImage -ImagePath $path -ErrorAction SilentlyContinue | Out-Null }
 }

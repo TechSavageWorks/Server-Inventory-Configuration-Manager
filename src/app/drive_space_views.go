@@ -475,7 +475,13 @@ func (s *mvScreen) list(view int, rows func() []string, cols ...*ui.ListColumn) 
 		l.SortKey, l.SortDesc, l.SortFixed = "size", true, true
 		h.lists[view] = l
 		l.OnSelect = func(key string) { s.pick(spID(key)) }
-		l.OnOpen = func(key string) { s.enter(spID(key)) }
+		l.OnOpen = func(key string) {
+			if id := spID(key); h.x.has(id, spDir) {
+				s.enter(id)
+			} else {
+				s.explore(id)
+			}
+		}
 		l.OnContext = func(key string, p ui.Point) { s.rowMenu(spID(key), p) }
 	}
 	l.Rows = rows
