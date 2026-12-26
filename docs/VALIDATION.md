@@ -313,6 +313,23 @@ On a disposable Windows build, run `go test ./src/app -run "^TestP7(Diagnostic|R
 
 Check that failed monitoring, a damaged backup, lost locks, changed approvals, stale results and cancellation all prevent further action. In the isolated lab, use a fresh review and the standard executable. Keep the request rate and data sizes fixed. Compare the first copy, final sync, gap between completed file and SQL pairs, reconnect time and standby read-back with the [December 25 baseline](#december-25-standard-windows-round-trip).
 
+#### December 26 Windows System Writer callback
+
+[The two isolated moves](#december-26-windows-3663-round-trip) each logged eight Windows VSS event 8194 errors for the System Writer. A later count of stable writers did not establish whether the System Writer answered each earlier request.
+
+The [diagnostic](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3015faed04535cac4e4c05205461211033fb231b) ran the same SIMM writer inventory twice in separate processes on one disposable GitHub-hosted Windows machine. Both queries read metadata and status only. The trial made no snapshots or registry changes. The [Windows test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595797/job/160521682306) passed in 10.28 seconds. [All 25 source checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595797) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595784) passed.
+
+| Callback permissions in the process | Writers returned | Stable System Writer | New System Writer access error |
+| --- | ---: | --- | --- |
+| Windows defaults | 12 | No response | Yes |
+| Local calls from standard Windows backup identities | 14 | One response | No |
+
+The default query returned successfully even though it missed the System Writer. The scoped query returned one stable System Writer without a new access denial. This test does not identify the second additional writer or establish that a complete Windows system-state backup can be restored.
+
+[Microsoft documents the identities used for VSS callbacks](https://learn.microsoft.com/en-us/windows/win32/vss/security-considerations-for-requestors) and [the role of the System Writer](https://learn.microsoft.com/en-us/windows/win32/vss/in-box-vss-writers). The Windows replication agent in the 3.6.64 candidate allows local callbacks inside its own process and reads the existing Windows VSS access list. It makes no machine-wide permission changes.
+
+The installed service must return a stable System Writer through the paired connection. On a disposable NTFS test disk, the agent must return the original file from its snapshot after the live file has changed. Check the Windows Application log for any new event 8194. Check that an invalid permission list holds both writer inventory and snapshot creation. Keep the Windows system-state restore test separate.
+
 #### December 26 Windows 3.6.63 round trip
 
 **File and SQL checks passed on one isolated pair.** The unsigned Windows x64 development build of SIMM 3.6.63 moved the server to the replacement, returned it to the original and renewed standby protection in one unattended run. The controller took 1 h 54 min 0.178 s. All 1,274 new file and SQL pairs matched. The first online copies took 18 min 4.293 s and 14 min 27.012 s. The client went 25 min 31.409 s between confirmed writes on the move and 18 min 58.228 s on return.

@@ -25,6 +25,8 @@ Start with [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Conf
 
 ## Phase 7 recovery runbook
 
+**Windows System Writer.** The [hosted comparison](VALIDATION.md#december-26-windows-system-writer-callback) reproduced a missing response to a snapshot request. Check the installed agent on a disposable Windows runner. Continue to verify file data and SQL independently. Preserve the earlier Windows warnings with their original builds.
+
 Choose how closely to supervise the move before reviewing a new plan. In the [guided console workflow](USER_GUIDE.md#optional-background-checks), SIMM can keep checking the final copy, Windows startup and the fixed addresses while the console is closed. It waits for separate decisions to restart, admit the test client and allow ordinary access. Existing manual plans keep their settings.
 
 For a healthy rehearsal on this one isolated pair, the [foreground controller](PHASE7_ISOLATED_ROUND_TRIP.md) can finish the move, return and renewed protection without another prompt. Keep it running. The administrator records each decision in advance, separately for each direction and only for this reviewed run. A new plan or an unresolved failure requires another review.

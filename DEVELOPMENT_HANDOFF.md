@@ -1,3 +1,8 @@
+## Phase 7 · Windows System Writer (2026-12-26)
+
+- The [isolated comparison](docs/VALIDATION.md#december-26-windows-system-writer-callback) reproduced the access error in [a Windows test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595797/job/160521682306). The default query returned 12 writers and missed the System Writer. The local callback permissions returned 14 writers, including one stable System Writer, without a new access error.
+- [The follow-up](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1394) applies the local permissions in the Windows replication agent. It leaves Windows settings and other SIMM processes alone. The installed service must return a stable System Writer through the paired connection. On a disposable NTFS test disk, the agent must return the original file from its snapshot after the live file has changed. Check the Windows Application log for any new event 8194. Check that an invalid permission list holds both writer inventory and snapshot creation. Keep the Windows system-state restore test separate.
+
 ## Phase 7 · Windows 3.6.63 round trip (2026-12-26)
 
 - [The standard development build](docs/VALIDATION.md#december-26-windows-3663-round-trip) completed the move, return and standby refresh. The first online copies took 18 min 4.293 s and 14 min 27.012 s. The client went 25 min 31.409 s between confirmed writes on the move and 18 min 58.228 s on return. The 1,274 new file and SQL pairs matched. The final workload had 19,755 pairs, plus 172 older pairs. Both live owners passed database consistency checks. The offline standby and recovery copy passed separate checks.

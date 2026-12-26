@@ -480,6 +480,8 @@ func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(str
 		return err
 	}
 	eventlog.InstallAsEventCreate(replEventSource, eventlog.Error|eventlog.Warning|eventlog.Info) // fails harmlessly when it exists
+	releaseWriters := startAgentWriters(log)
+	defer releaseWriters()
 	if err := replAddFirewallRule(config.Port); err != nil {
 		log("The firewall rule could not be added: " + err.Error())
 	}
@@ -798,6 +800,8 @@ func runReplAgentCommand(args []string) int {
 		defer stop()
 		var mu sync.Mutex
 		log := func(text string) { mu.Lock(); fmt.Println(uiClockSec(time.Now()), text); mu.Unlock() }
+		releaseWriters := startAgentWriters(log)
+		defer releaseWriters()
 		if err := runReplAgentWith(ctx, replAgentDataDir(), replWindowsPlatform{TrackDir: filepath.Join(replAgentDataDir(), "Tracking")}, replAgentVersion(), log, func(alert replAlert) { log("ALERT: " + alert.Text) }); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
