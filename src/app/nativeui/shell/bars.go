@@ -24,6 +24,16 @@ type spot struct {
 	// tipRight opens the tooltip at tipX, beside the left bar.
 	tipRight bool
 	tipX     float64
+	// role and on are what a screen reader is told: a tab, and the open one.
+	role ui.AccRole
+	on   func() bool
+}
+
+func (s *spot) AccParts(*ui.Ctx) []ui.AccPart {
+	if s.on == nil {
+		return nil
+	}
+	return []ui.AccPart{{Role: s.role, Name: s.Label, Help: s.Tooltip, At: s.Bounds, Picked: s.on(), Disabled: s.Disabled}}
 }
 
 func (s *spot) activate(x *ui.Ctx) {
@@ -173,6 +183,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 				t.f.Do.SelectArea(a.ID)
 			}
 		})
+		s.role, s.on = ui.AccTab, func() bool { return t.f.State.Area == a.ID }
 		s.after = t.f.contentEntered
 		s.mover, s.at = t.movable(), n
 		t.tabs = append(t.tabs, s)
@@ -383,6 +394,7 @@ func (b *railBar) Layout(x *ui.Ctx, r ui.Rect) {
 			if s.Tooltip = tool.Tip; s.Tooltip == "" && !open {
 				s.Tooltip = tool.Label
 			}
+			s.role, s.on = ui.AccTab, func() bool { return b.f.State.Tool[area] == tool.ID }
 			s.after = b.f.contentEntered
 			s.tipRight, s.tipX = true, r.Right()
 			s.Layout(x, ui.Rect{X: r.X + 5, Y: y, W: inner, H: h})

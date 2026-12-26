@@ -71,7 +71,9 @@ func TextFits(c Canvas, f Font, s string, w float64) string {
 	if lo == 0 {
 		return ""
 	}
-	return string(r[:lo]) + "…"
+	short := string(r[:lo]) + "…"
+	hearCut(c, short, s)
+	return short
 }
 
 // TextCentered draws s vertically centered in r at x.

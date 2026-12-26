@@ -58,6 +58,7 @@ type Window struct {
 	dropTarget     *oleFileTarget
 	dropApartment  bool
 	dropRegistered bool
+	acc            accState
 	UI             *nativeui.UI
 	opts           Options
 	// painted is set once the window has shown its first picture.
@@ -560,6 +561,9 @@ func (w *Window) onPaint() {
 		}
 	}()
 	w.UI.Layout()
+	if c.hear != nil {
+		c.hear.Reset()
+	}
 	w.UI.Paint(c)
 	c.end()
 	whole, w.painted = true, true
@@ -663,7 +667,12 @@ func (w *Window) message(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 	case wmPaint:
 		w.onPaint()
+		w.afterPaint()
 		return 0
+	case wmGetObject:
+		if r, ok := w.getObject(wp, lp); ok {
+			return r
+		}
 	case wmEraseBkgnd:
 		return 1
 	case wmSize:
@@ -832,6 +841,7 @@ func (w *Window) message(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		w.closeAccess()
 		w.revokeOLEDrop()
 		w.trackPlacement()
 		w.reportPlacement()

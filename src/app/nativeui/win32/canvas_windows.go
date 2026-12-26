@@ -51,6 +51,23 @@ type canvas struct {
 	fonts map[fontKey]*gdiFont
 	alpha []float64 // PushOpacity stack; the top is the product
 	crisp bool      // antialiasing is off (smooth)
+	// hear notes the text drawn while a screen reader is there.
+	hear *nativeui.Hearing
+}
+
+// Hearing is what listens to the text drawn (nil: nobody).
+func (c *canvas) Hearing() *nativeui.Hearing { return c.hear }
+
+// note tells hear of a text about to be drawn.
+func (c *canvas) note(f nativeui.Font, x, y float64, s string, spacing float64) {
+	m := c.MeasureText(f, s)
+	r := nativeui.Rect{X: x, Y: y, W: m.W + spacing*float64(len([]rune(s))), H: m.H}
+	seen := r
+	if n := len(c.clips); n > 0 {
+		k := c.clips[n-1]
+		seen = r.Intersect(nativeui.Rect{X: float64(k.Left) / c.scale, Y: float64(k.Top) / c.scale, W: float64(k.Right-k.Left) / c.scale, H: float64(k.Bottom-k.Top) / c.scale})
+	}
+	c.hear.Text(s, r, seen)
 }
 
 // PushOpacity and PopOpacity implement nativeui.Layered.
@@ -629,6 +646,11 @@ func (c *canvas) TextSpaced(f nativeui.Font, orig nativeui.Color, x, y float64, 
 	u = u[:len(u)-1]
 	if len(u) == 0 {
 		return
+	}
+	if h := c.hear; h != nil {
+		c.note(f, x, y, s, spacing)
+		c.hear = nil // the pieces below are the same text
+		defer func() { c.hear = h }()
 	}
 	g := c.font(f)
 	if _, ok := c.advances(c.dc, g, u); spacing != 0 && !ok {

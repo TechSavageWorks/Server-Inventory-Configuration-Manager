@@ -188,7 +188,9 @@ func putRing(c Canvas, x *Ctx, m focusMark) {
 // the ring off.
 func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	u.painting, u.ring = true, nil
+	hearLayer(c, layer)
 	layer.Paint(x, c)
+	hearLayer(c, nil)
 	m := u.ring
 	u.painting, u.ring = false, nil
 	if u.focus != nil && x.FocusVisible(u.focus) && contains(layer, u.focus) {

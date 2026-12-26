@@ -280,7 +280,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 			d.render()
 			d.relayout()
 		})
-		sel.PageLook = true
+		sel.PageLook, sel.Label = true, "Step to schedule"
 		at := d.passField(p.ID, "schedAt")
 		at.Password = false
 		asWhen(at)
