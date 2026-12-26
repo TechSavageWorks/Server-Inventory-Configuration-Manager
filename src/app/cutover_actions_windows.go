@@ -367,7 +367,7 @@ func (a *application) cxReadDNS(server string, items []cxDNSItem) ([]cxDNSPrevie
 }
 
 func (a *application) cxApplyChanges(server string, changes []cxDNSChange) ([]cxDNSChange, error) {
-	raw, err := a.runCxDNS("Apply", map[string]any{"server": server, "changes": changes})
+	raw, err := a.runCxDNS("Apply", map[string]any{"server": server, "changes": cxDNSOrder(changes)})
 	if err != nil {
 		return nil, err
 	}

@@ -561,6 +561,25 @@ func cxDNSHash(key string, changes []cxDNSChange) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// cxDNSOrder puts the removal of a reverse record before the removal of the A
+// record: Windows' DNS server deletes the PTR together with its A record, so
+// after it the PTR counted as already gone and Undo never put it back (rule
+// 490). An add still comes before what follows it.
+func cxDNSOrder(changes []cxDNSChange) []cxDNSChange {
+	rank := func(c cxDNSChange) int {
+		switch {
+		case c.Op == "add":
+			return 0
+		case c.Type == "PTR":
+			return 1
+		}
+		return 2
+	}
+	out := append([]cxDNSChange(nil), changes...)
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
+}
+
 // cxDNSUndo is the change list that puts back what the applied changes did,
 // newest first.
 func cxDNSUndo(applied []cxDNSChange) []cxDNSChange {
