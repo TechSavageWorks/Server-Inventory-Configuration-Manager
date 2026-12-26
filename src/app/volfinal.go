@@ -667,6 +667,26 @@ func vsDataOnly(reason uint32) bool {
 	return reason&^uint32(vsUsnClose|vsUsnDataOverwrite|vsUsnDataExtend|vsUsnDataTruncation) == 0 && reason&7 != 0
 }
 
+// vsFinalStraight splits off the files that a program held open at the last
+// pass and that are still there: they come from the shadow copy at once.
+// Robocopy tries each open file three times, five seconds apart, and Windows
+// never closes its event logs, so in the lab that was six of the ten minutes
+// the services were down (2026-12-26, rule 477).
+func vsFinalStraight(files []vsChange, held []string, there func(rel string) bool) (named []vsChange, straight []string) {
+	open := map[string]bool{}
+	for _, rel := range held {
+		open[strings.ToLower(rel)] = true
+	}
+	for _, c := range files {
+		if open[strings.ToLower(c.Path)] && there(c.Path) {
+			straight = append(straight, c.Path)
+		} else {
+			named = append(named, c)
+		}
+	}
+	return named, straight
+}
+
 // vsFileFacts is what verification compares of a copied file.
 type vsFileFacts struct {
 	Exists   bool

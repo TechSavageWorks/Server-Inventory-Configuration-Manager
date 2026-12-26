@@ -811,9 +811,15 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 	if err := parallel(jobs); err != nil {
 		return res, err
 	}
+	files, large := ops.Files, []string(nil)
+	if snapID != "" {
+		files, large = vsFinalStraight(ops.Files, p.SnapFiles, func(rel string) bool {
+			st, err := os.Lstat(filepath.Join(source, rel))
+			return err == nil && st.Mode().IsRegular()
+		})
+	}
 	var named []vsChange
-	var large []string
-	for _, c := range ops.Files {
+	for _, c := range files {
 		src, dst := filepath.Join(source, c.Path), filepath.Join(p.Dest, c.Path)
 		if snapID != "" && vsDataOnly(c.Reason) {
 			if st, err := os.Lstat(src); err == nil && st.Size() >= 64<<20 && vsDeltaEligible(src) && vsDeltaEligible(dst) {
