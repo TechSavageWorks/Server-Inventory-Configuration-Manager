@@ -7881,7 +7881,7 @@ html body details.sd-fold-drawer[open] > summary::after {
   font: 500 12px/22px var(--sd-ui, inherit); color: var(--ink, #1b2430); background: var(--surface, #fff); }
 
 /* No customer features (James 2026-12-17): every run serves one customer's own infrastructure. Saved labels still load. */
-html body #asCustomers, html body label.as-inline:has(> #asCustomer), html body #asLabel, html body #mpCustomer, html body #vmCustomerButton, html body .as-cust-tag, html body .vm-conn-cust { display: none !important; }
+html body #asCustomers, html body label.as-cust-filter, html body #asLabel, html body #mpCustomer, html body #vmCustomerButton, html body .as-cust-tag, html body .vm-conn-cust { display: none !important; }
 /* Plan settings and History: one home, a drawer over the Jobs list (James 2026-12-17). */
 html body .sd-pd-head { display: none; }
 html body .tool-pane.sd-under { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
@@ -9839,7 +9839,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
                 </optgroup>
               </select></label>
               <label class="as-inline"><span class="as-inline-t">Moved by</span><select id="asMethod" aria-label="Filter by how it moves"><option value="">Moved by</option><option value="job">Agent replication</option><option value="plan">Migration plans</option><option value="move">Move VMs</option><option value="vm">Not configured</option><option value="task">Conversions, restores, shares, SQL and DC</option></select></label>
-              <label class="as-inline"><span class="as-inline-t">Customer</span><select id="asCustomer" aria-label="Filter by customer or site"><option value="">Customer</option></select></label>
+              <label class="as-inline as-cust-filter"><span class="as-inline-t">Customer</span><select id="asCustomer" aria-label="Filter by customer or site"><option value="">Customer</option></select></label>
               <div class="bw-host as-bw-inline" id="asBwBox" data-bw="as"></div>
               <button class="secondary-button" id="asPlanSettings" type="button" data-sd-drawer="plans" aria-haspopup="dialog" title="Waves, cutover actions, boot order and replica checks of each migration plan"><span class="sd-btn-t">Plan settings</span></button>
               <button class="secondary-button" id="asHistory" type="button" data-sd-drawer="history" aria-haspopup="dialog" title="Every migration that ran, with its steps, times and report"><span class="sd-btn-t">History</span></button>
@@ -17158,7 +17158,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var head=el('div','al-head');head.appendChild(el('strong','',r.name||'Rule'));head.appendChild(alTick('On',r.enabled,function(v){r.enabled=v;card.classList.toggle('off',!v);}));
     var rm=el('button','secondary-button','Remove');rm.type='button';rm.setAttribute('data-al-remove-rule',r.id);head.appendChild(rm);card.appendChild(head);
     var g=el('div','hb-grid field-row');g.appendChild(alField('Name',alInput('text',r.name,function(v){r.name=v;head.firstChild.textContent=v||'Rule';if(dpPanes.al){dpPanes.al.title.textContent=v||'Rule';}},{max:80})));
-    g.appendChild(alField('Only servers, VMs or plans whose name contains (optional)',alInput('text',r.match,function(v){r.match=v;},{max:80,placeholder:'A customer name or prefix'})));card.appendChild(g);
+    g.appendChild(alField('Only servers, VMs or plans whose name contains (optional)',alInput('text',r.match,function(v){r.match=v;},{max:80,placeholder:'A name or prefix'})));card.appendChild(g);
     card.appendChild(el('div','al-sub','Events'));var ev=el('div','al-ticks');var cat=al.state&&al.state.alerts?vmArr(al.state.alerts.events):[];
     for(var i=0;i<cat.length;i++){(function(e){ev.appendChild(alTick(e.title,r.events.indexOf(e.id)>=0,function(v){var at=r.events.indexOf(e.id);if(v&&at<0){r.events.push(e.id);}if(!v&&at>=0){r.events.splice(at,1);}},{title:e.desc}));})(cat[i]);}
     card.appendChild(ev);

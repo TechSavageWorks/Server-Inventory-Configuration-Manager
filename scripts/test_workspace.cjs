@@ -9007,6 +9007,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  await check('No customer features: no customer filter, cards, label button, column or report choice',async()=>{const f=await fixture(browser);try{
   await goTool(f,'servers');
   for(const sel of ['#asCustomers','#asCustomer','#asLabel','#mpCustomer','#vmCustomerButton']){assert(!await f.page.locator(sel).isVisible(),sel+' is not shown');}
+  assert(!(await f.page.content()).split('\n').some(l=>/#asCustomers.*display: none/.test(l)&&/:has/.test(l)),'an older Edge drops the whole rule when it has :has');
   assert.equal(await f.page.locator('#asTable [data-col="customer"]').count(),0,'no Customer column');
   await f.page.locator('#asColumns').click();assert(!/Customer/.test(await f.page.locator('dialog[open]').last().textContent()),'Columns… offers no customer');await f.page.keyboard.press('Escape');
   await f.page.locator('#asReport').click();await f.page.waitForTimeout(300);assert.equal(await f.page.locator('#srCustomer').count(),0,'reports ask for no customer');
