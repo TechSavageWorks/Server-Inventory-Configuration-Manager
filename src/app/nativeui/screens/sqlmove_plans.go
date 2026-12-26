@@ -249,7 +249,8 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	del := ui.SecondaryButton("Delete this plan…", "", func() { s.runAction(p, "delete", nil, "") })
 	del.Kind = ui.BtnDanger
 	acts.Children = append(acts.Children, del)
-	head := ui.HBox(10, grow(ui.VBox(2, ui.Text(title, 13.5, ui.WeightBold, ui.ToneText), sub)), acts)
+	acts.Gap = 4
+	head := ui.HBox(8, grow(planTitle(title, sub)), acts)
 	head.Align = ui.AlignCenter
 	kids := []ui.Widget{head}
 
@@ -348,7 +349,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 			}
 			btn, act = "Move the alias now", "alias"
 		}
-		row := ui.HBox(10, grow(formHelp(text)), ui.SecondaryButton(btn, "", func() { s.runAction(p, act, nil, "") }))
+		row := ui.HBox(8, hugText(formHelp(text)), ui.SecondaryButton(btn, "", func() { s.runAction(p, act, nil, "") }))
 		row.Align = ui.AlignCenter
 		kids = append(kids, row)
 	}
@@ -357,7 +358,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 			continue
 		}
 		ag := g.SourceAG
-		row := ui.HBox(10, grow(formHelp("The distributed availability group "+g.Name+" still links the old and new availability groups, so Roll back can fail back. Remove it once the new server is kept.")),
+		row := ui.HBox(8, hugText(formHelp("The distributed availability group "+g.Name+" still links the old and new availability groups, so Roll back can fail back. Remove it once the new server is kept.")),
 			ui.SecondaryButton("Remove "+g.Name, "", func() { s.runAction(p, "finishdag", nil, ag) }))
 		row.Align = ui.AlignCenter
 		kids = append(kids, row)
@@ -365,7 +366,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	if p.ObjectsNote != "" {
 		items := p.ObjectItems
 		note := p.ObjectsNote
-		kids = append(kids, ui.HBox(0, ui.NewLinkButton(note, func() {
+		kids = append(kids, ui.HBox(0, foldText(note, 12, false, "#52647c", func() {
 			if s.ctx == nil {
 				return
 			}
@@ -387,11 +388,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	if p.Note != "" {
 		kids = append(kids, s.longLine(p.Note, ui.ToneMuted))
 	}
-	box := ui.VBox(10, kids...)
-	box.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 10, Padding: ui.Uniform(14)}
-	}
-	return box
+	return cardLook(ui.VBox(5.6, kids...))
 }
 
 // db finds a plan's database by name.
@@ -454,7 +451,7 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 		at := cell.X + w + 6
 		hint, tone := sqRowHint(d), x.Theme.Ink2
 		if d.Step != "" && d.Error == "" && d.Test == nil {
-			hint, tone = sqStepShort(d.Step), x.Theme.Ink
+			hint = ""
 		}
 		delete(fixAt, k)
 		if d.missed() {
@@ -468,6 +465,12 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 				b := paintFix(x, c, sqMissedFix, cell.Right()-w, cell)
 				fixAt[k], cell.W = b, b.X-6-cell.X
 			}
+		}
+		if d.Step != "" && d.Error == "" && d.Test == nil {
+			if room := cell.Right() - at; room > 60 {
+				paintStack(x, c, NowCell{Top: sqStepShort(d.Step), Sub: "Working…", Busy: true, Hint: hint}, false, ui.Rect{X: at, Y: cell.Y, W: room, H: cell.H})
+			}
+			return
 		}
 		if hint == "" || at+8 > cell.Right() {
 			return
@@ -704,6 +707,7 @@ func (s *SqlMove) dbActions(p *SqPlan, dbs []SqDB, forSel, multi bool) []dpBtn {
 		why = "Roll back is available after cutover."
 	}
 	add("Roll back…", "rollback", false, !anyDone, why, openCut("rollback"))
+	out[len(out)-1].Danger = true
 	return out
 }
 

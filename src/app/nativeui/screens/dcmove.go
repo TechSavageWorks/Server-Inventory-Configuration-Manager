@@ -346,11 +346,11 @@ func NewDomainControllers(api API) *DomainControllers {
 		schedPhase: map[string]string{}, schedAt: map[string]string{}, rbNew: map[string]bool{}, rbPass: map[string]string{}}
 	d.notice = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	d.notice.Wrap, d.notice.Hidden = true, true
-	d.plans = ui.VBox(12)
+	d.plans = ui.VBox(8.4)
 	d.plans.Hidden = true
 	d.build()
-	logRow := logRow("Activity", d.openLog)
-	body := ui.VBox(11, d.plans, d.newBox, logRow)
+	activity := ui.HBox(0, foldText("Activity", 14, false, "#1b2333", d.openLog), ui.Spacer())
+	body := ui.VBox(7, d.plans, d.newBox, activity)
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 	card := ui.NewToolCard("Domain controllers", d.openAbout, d.notice, sc)
@@ -514,7 +514,7 @@ func dcWhy() *ui.Label {
 	return l
 }
 
-func dcLabel(s string) *ui.Label { return ui.Text(s, 12.5, ui.WeightNormal, ui.ToneText) }
+func dcLabel(s string) *ui.Label { return bodyText(s, 12, ui.WeightNormal, "#52647c") }
 
 // tickWith is a tick box with its tag beside it and its why under it.
 func (d *DomainControllers) tickWith(cb *ui.Checkbox, key string) ui.Widget {
@@ -542,7 +542,7 @@ func (d *DomainControllers) touch(key string) func(string) {
 }
 
 func (d *DomainControllers) build() {
-	d.title = ui.Text("New domain controller plan", 14, ui.WeightBold, ui.ToneText)
+	d.title = bodyText("New domain controller plan", 13, ui.WeightBold, "#1b2942")
 	d.editTxt = formHelp("")
 	d.editTxt.Wrap = true
 	d.editing = ui.VBox(4, d.editTxt, ui.HBox(0, ui.NewLinkButton("Stop changing it", func() {
@@ -570,10 +570,10 @@ func (d *DomainControllers) build() {
 	d.srcF = formInput("DC01 or dc01.corp.example.com", 0)
 	d.dstF = formInput("DC03", 0)
 	d.srcL, d.dstL = dcLabel("Domain controller you are replacing"), dcLabel("New server (Windows Server 2016 or later, static address)")
-	d.srcBox = ui.VBox(4, d.srcL, d.srcF)
-	servers := newEqualCols(2, 12)
+	d.srcBox = ui.VBox(4, d.srcL, upTo(520, d.srcF))
+	servers := newEqualCols(2, 8.4)
 	servers.Top = true
-	servers.Children = []ui.Widget{d.srcBox, ui.VBox(4, d.dstL, d.dstF)}
+	servers.Children = []ui.Widget{d.srcBox, ui.VBox(4, d.dstL, upTo(520, d.dstF))}
 	d.user, d.pass = formInput(`CORP\admin`, 0), formInput("", 0)
 	d.pass.Password = true
 	d.userL = dcLabel("Domain Admin account")
@@ -602,7 +602,7 @@ func (d *DomainControllers) build() {
 	d.readStatus.Wrap, d.readStatus.Hidden = true, true
 	readRow := ui.HBox(10, d.readB, grow(d.readStatus))
 	readRow.Align = ui.AlignCenter
-	p0 := ui.VBox(12, bodyText("1. What, servers and account", 14, ui.WeightBold, "#1b2942"), d.kinds, servers, d.sign.box, acct, d.forestNote, readRow)
+	p0 := ui.VBox(8, stepHead(bodyText("1. What, servers and account", 14, ui.WeightBold, "#1b2942"), d.kinds), servers, d.sign.box, acct, d.forestNote, readRow)
 
 	// 2. The new domain controller.
 	d.newDcTitle = bodyText("2. The new domain controller", 14, ui.WeightBold, "#1b2942")
@@ -732,20 +732,13 @@ func (d *DomainControllers) build() {
 			d.goStep(i)
 		}
 	})
-	foot := ui.HBox(8, d.back, d.viewB, grow(d.why), d.next)
-	foot.Align = ui.AlignCenter
-	foot.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
-	}
-	kids := []ui.Widget{d.title, d.editing, d.stepper, p0, d.facts}
+	kids := []ui.Widget{d.title, d.editing, stepBar(d.stepper), p0, d.facts}
 	for _, p := range d.panes[1:] {
 		kids = append(kids, p)
 	}
-	kids = append(kids, foot)
-	d.newBox = ui.VBox(14, kids...)
-	d.newBox.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 10, Padding: ui.Uniform(14)}
-	}
+	d.newBox = wizardCard(append(kids, wizardFoot(d.back, d.viewB, d.why, d.next))...)
+	d.applyKind()
+	d.syncStepper()
 }
 
 func (d *DomainControllers) setIPMode(m string) {
@@ -1447,7 +1440,6 @@ func (d *DomainControllers) syncStepper() {
 			st.State = ui.StepOpen
 		}
 	}
-	d.stepper.Hidden = d.showAll
 	for i, p := range d.panes {
 		p.Hidden = !d.showAll && i != d.step
 		if i > 0 && f == nil {

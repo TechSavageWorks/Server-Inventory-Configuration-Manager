@@ -527,7 +527,7 @@ func (s *MoveShares) sync() {
 	} else {
 		s.accountDetail.Text = "An administrator on the old server. Used only to reach the old server, for every step. The password is kept in memory until you close the application or start over, and is never saved."
 	}
-	s.aCur.Disabled, s.aOther.Disabled = locked || remote, locked
+	s.aCur.Disabled, s.aOther.Disabled, s.aCur.Dim = locked || remote, locked, remote
 	s.user.Disabled, s.pass.Disabled = locked, locked
 	s.aFields.Hidden = !s.aOther.On
 	held := m.Account != "" && s.aOther.On && strings.EqualFold(strings.TrimSpace(s.user.Value), m.Account)
@@ -688,7 +688,6 @@ func (s *MoveShares) syncStepper() {
 	if d == nil && s.step > 0 {
 		s.step = 0
 	}
-	s.stepper.Hidden = s.showAll
 	for i, p := range s.panes {
 		p.Hidden = !s.showAll && i != s.step
 	}

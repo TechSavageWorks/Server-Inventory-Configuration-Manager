@@ -137,13 +137,27 @@ type radioOpt struct {
 	Wrap bool
 	// Quiet is the muted text of a .vm-check.
 	Quiet bool
+	// Dim fades the words of a choice that can't be picked here
+	// (label.disabled); otherwise only the button turns gray.
+	Dim bool
+}
+
+// lead is the button and the space after it.
+func (r *radioOpt) lead(x *ui.Ctx) float64 { return 15 + 6*x.Sp() }
+
+// least is the least height: a .vm-check's button stands in a 2 px margin.
+func (r *radioOpt) least() float64 {
+	if r.Quiet {
+		return 20
+	}
+	return 15
 }
 
 func (r *radioOpt) lines(x *ui.Ctx, w float64) []string {
-	if !r.Wrap || w <= 22 {
+	if !r.Wrap || w <= r.lead(x) {
 		return []string{r.Text}
 	}
-	return ui.WrapText(x, r.font(x), r.Text, w-22)
+	return ui.WrapText(x, r.font(x), r.Text, w-r.lead(x))
 }
 
 func (r *radioOpt) font(x *ui.Ctx) ui.Font {
@@ -157,9 +171,9 @@ func (r *radioOpt) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 		for _, l := range ls {
 			w = math.Max(w, x.Measure(f, l).W)
 		}
-		return ui.Size{W: 22 + math.Ceil(w), H: math.Max(20, math.Ceil(ui.LineHeight(f)*float64(len(ls))))}
+		return ui.Size{W: r.lead(x) + math.Ceil(w), H: math.Max(r.least(), math.Ceil(ui.LineHeight(f)*float64(len(ls))))}
 	}
-	return ui.Size{W: 15 + 7 + math.Ceil(x.Measure(f, r.Text).W), H: math.Max(20, math.Ceil(ui.LineHeight(f)))}
+	return ui.Size{W: r.lead(x) + math.Ceil(x.Measure(f, r.Text).W), H: math.Max(r.least(), math.Ceil(ui.LineHeight(f)))}
 }
 func (r *radioOpt) Layout(_ *ui.Ctx, b ui.Rect) { r.Bounds = b }
 func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -174,20 +188,24 @@ func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
 	if r.On {
 		line = t.Accent
 	}
+	fill := t.Accent
+	if r.Disabled {
+		line, fill = t.Themed(ui.Hex("#c5ccd6"), ui.TwinFill), t.Themed(ui.Hex("#c5ccd6"), ui.TwinFill)
+	}
 	c.FillRoundRect(dot, 7.5, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
 	c.StrokeRoundRect(dot, 7.5, 1, line)
 	if r.On {
-		c.FillRoundRect(dot.Inset(ui.Uniform(4)), 3.5, t.Accent)
+		c.FillRoundRect(dot.Inset(ui.Uniform(4)), 3.5, fill)
 	}
 	ink := t.Themed(ui.Hex("#101828"), ui.TwinText)
 	if r.Quiet {
 		ink = t.Themed(ui.Hex("#52647c"), ui.TwinText)
 	}
-	if r.Disabled {
-		ink = ink.WithAlpha(0.5)
+	if r.Disabled && (r.Dim || r.Quiet) {
+		ink = ink.WithAlpha(0.55)
 	}
 	for i, l := range ls {
-		c.Text(f, ink, b.X+22, cy-ui.LineHeight(f)/2+float64(i)*ui.LineHeight(f), l)
+		c.Text(f, ink, b.X+r.lead(x), cy-ui.LineHeight(f)/2+float64(i)*ui.LineHeight(f), l)
 	}
 }
 func (r *radioOpt) Event(_ *ui.Ctx, e *ui.Event) bool {

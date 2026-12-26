@@ -663,7 +663,7 @@ func (l *TaskList) paintPageTask(x *Ctx, c Canvas, s taskSpot) {
 			ink, ic = t.Themed(Hex("#101828"), TwinText), t.Primary
 		}
 	}
-	if off {
+	if off && !s.danger { // the page keeps these red
 		back := t.Themed(Hex("#f6f8fc"), TwinFill)
 		ink, ic = Mix(ink, 0.45, back), Mix(ic, 0.45, back)
 	}

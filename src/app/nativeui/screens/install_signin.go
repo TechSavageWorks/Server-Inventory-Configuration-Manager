@@ -68,11 +68,11 @@ func (s *installSignIn) build() {
 	if label == "" {
 		label = "Connect as"
 	}
-	choice := ui.HBox(16, ui.Text(label, 12.5, ui.WeightSemibold, ui.ToneText), s.cur, s.oth)
+	choice := ui.HBox(11.2, mgLabel(label), s.cur, s.oth)
 	choice.Align, choice.Wrap = ui.AlignCenter, true
 	s.why = formHelp("")
 	s.note = formHelp("")
-	s.box = ui.VBox(6, choice, s.why, s.note)
+	s.box = ui.VBox(2.8, choice, s.why, s.note)
 	s.apply()
 }
 
@@ -97,7 +97,7 @@ func (s *installSignIn) apply() {
 	}
 	r, c := s.reason(), s.isCurrent()
 	s.cur.On, s.oth.On = c, !c
-	s.cur.Disabled = r != ""
+	s.cur.Disabled, s.cur.Dim = r != "", true
 	s.cur.Text = s.st.SignInLabel()
 	s.why.Text, s.why.Hidden = "", r == ""
 	if r != "" {

@@ -17,6 +17,10 @@ type LinkButton struct {
 	Quiet func(x *Ctx) Color
 	// Flush starts the words at the left edge (padding-left:0).
 	Flush bool
+	// Ink and InkSize are a fold's words where its section has a color and
+	// size of its own; the arrow stays blue.
+	Ink     Color
+	InkSize float64
 	// Size, when set, is the text size, with no room around the words.
 	Size float64
 }
@@ -32,6 +36,13 @@ func (b *LinkButton) font(x *Ctx) Font {
 	if b.Size > 0 {
 		return x.Theme.SansFont(b.Size, WeightSemibold)
 	}
+	if b.Fold && b.InkSize > 0 {
+		w := WeightNormal
+		if b.Strong {
+			w = WeightSemibold
+		}
+		return x.Theme.SansFont(x.FzSize(b.InkSize, 10.5), w)
+	}
 	if b.Fold && !b.Strong {
 		return x.Theme.SansFont(x.FzSize(12, 10.5), WeightNormal)
 	}
@@ -41,7 +52,7 @@ func (b *LinkButton) font(x *Ctx) Font {
 func (b *LinkButton) Measure(x *Ctx, _ Size) Size {
 	m := x.Measure(b.font(x), b.Text)
 	if b.Fold {
-		return Size{m.W + 6 + x.Measure(x.Theme.SansFont(x.FzSize(12, 10.5), WeightHeavy), "›").W, m.H}
+		return Size{m.W + 6 + x.Measure(x.Theme.SansFont(b.font(x).Size, WeightBold), "›").W, m.H}
 	}
 	if b.Size > 0 {
 		return m
@@ -68,9 +79,16 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 	}
 	f := b.font(x)
 	if b.Fold {
+		arrow := x.Theme.Themed(Hex("#2563eb"), TwinText)
+		if b.Ink.A > 0 {
+			col = x.Theme.Themed(b.Ink, TwinText)
+		}
+		if b.Disabled {
+			col, arrow = col.WithAlpha(0.45), arrow.WithAlpha(0.45)
+		}
 		TextCentered(c, f, col, b.Bounds.X, b.Bounds, b.Text)
-		af := x.Theme.SansFont(f.Size, WeightHeavy)
-		TextCentered(c, af, col, b.Bounds.X+c.MeasureText(f, b.Text).W+6, b.Bounds, "›")
+		af := x.Theme.SansFont(f.Size, WeightBold)
+		TextCentered(c, af, arrow, b.Bounds.X+c.MeasureText(f, b.Text).W+6, b.Bounds, "›")
 		if x.FocusVisible(b) {
 			// The ring stands clear of the words and the arrow.
 			putRing(c, x, focusMark{b.Bounds.Inset(Insets{Top: -2, Right: -4, Bottom: -2, Left: -4}), 5, x.Theme.Themed(Hex("#2563eb"), TwinText)})

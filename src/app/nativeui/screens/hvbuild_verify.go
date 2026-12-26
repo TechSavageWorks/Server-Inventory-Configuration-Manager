@@ -125,7 +125,7 @@ func (h *HvBuild) checksBox(run map[string]any, key, label string) ui.Widget {
 		l.Weight = ui.WeightSemibold
 		return ui.VBox(6, l, body())
 	}
-	return hbFoldLink(sum, func() { h.openFold(label, ui.VBox(8, hbLine(sum, ui.ToneMuted), body()), ui.DrawerWide+120) })
+	return hbFold(sum, 12, false, "#334156", func() { h.openFold(label, ui.VBox(8, hbLine(sum, ui.ToneMuted), body()), ui.DrawerWide+120) })
 }
 
 func hbCell(w ui.Widget, width float64) ui.Widget {

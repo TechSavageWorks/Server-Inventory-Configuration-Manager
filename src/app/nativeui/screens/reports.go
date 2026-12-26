@@ -668,6 +668,8 @@ type equalCols struct {
 	// Top lines the columns up at the top (a grid's align-items:start)
 	// instead of the bottom, where inputs line up.
 	Top bool
+	// Stretch makes every column as tall as the row (align-items:stretch).
+	Stretch bool
 }
 
 func (e *equalCols) span(i int) float64 {
@@ -711,6 +713,9 @@ func (e *equalCols) Layout(x *ui.Ctx, r ui.Rect) {
 		y := r.Y + r.H - h
 		if e.Top {
 			y = r.Y
+		}
+		if e.Stretch {
+			y, h = r.Y, r.H
 		}
 		c.Layout(x, ui.Rect{X: px, Y: y, W: w, H: h})
 		px += w + e.gap

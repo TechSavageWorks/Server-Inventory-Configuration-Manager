@@ -429,42 +429,49 @@ var (
 	barBad   = ui.Hex("#c2413a")
 )
 
+// paintStack draws a running step in one row (dpStack): its label, a thin
+// bar and what is left under it.
+func paintStack(x *ui.Ctx, c ui.Canvas, n NowCell, failed bool, cell ui.Rect) {
+	t, fs := x.Theme, math.Max(10.5, 12*x.Fz())
+	small := t.SansFont(10.5, ui.WeightNormal)
+	top := t.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold)
+	w := c.MeasureText(top, n.Top).W
+	w = math.Max(w, c.MeasureText(small, n.Sub).W)
+	w = math.Min(cell.W, math.Max(w, math.Max(90, math.Min(150, 0.08*x.ViewW()))))
+	f := t.SansFont(fs, ui.WeightNormal)
+	if n.Hint != "" {
+		w = math.Min(w, math.Max(60, cell.W-c.MeasureText(f, n.Hint).W-8))
+		at := cell.X + w + 8
+		ui.TextCentered(c, f, t.Themed(hintWarn, ui.TwinText), at, cell, ui.TextFits(c, f, n.Hint, math.Max(0, cell.Right()-at)))
+	}
+	lh := math.Min(12.075, (cell.H-8)/2)
+	h := lh*2 + 4 + 4
+	y := cell.Y + (cell.H-h)/2
+	ui.TextCentered(c, top, t.Themed(stackTop, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: y, W: w, H: lh}, ui.TextFits(c, top, n.Top, w))
+	bar := ui.Rect{X: cell.X, Y: y + lh + 2, W: w, H: 4}
+	c.FillRoundRect(bar, 2, t.Themed(barTrack, ui.TwinFill))
+	fill := barFill
+	switch {
+	case n.Verify:
+		fill = barCheck
+	case failed:
+		fill = barBad
+	}
+	if n.Busy {
+		c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * 0.3, H: 4}, 2, fill)
+	} else if n.Pct > 0 {
+		c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(n.Pct) / 100, H: 4}, 2, fill)
+	}
+	ui.TextCentered(c, small, t.Themed(hintInk, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: bar.Bottom() + 2, W: w, H: lh}, ui.TextFits(c, small, n.Sub, w))
+}
+
 // paintNow draws the Now cell (rule 245: progress shows in the row).
 func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Rect, bool) {
 	t := x.Theme
 	n := Now(r)
 	fs := math.Max(10.5, 12*x.Fz())
 	if n.Stack {
-		small := t.SansFont(10.5, ui.WeightNormal)
-		top := t.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold)
-		w := c.MeasureText(top, n.Top).W
-		w = math.Max(w, c.MeasureText(small, n.Sub).W)
-		w = math.Min(cell.W, math.Max(w, math.Max(90, math.Min(150, 0.08*x.ViewW()))))
-		f := t.SansFont(fs, ui.WeightNormal)
-		if n.Hint != "" {
-			w = math.Min(w, math.Max(60, cell.W-c.MeasureText(f, n.Hint).W-8))
-			at := cell.X + w + 8
-			ui.TextCentered(c, f, t.Themed(hintWarn, ui.TwinText), at, cell, ui.TextFits(c, f, n.Hint, math.Max(0, cell.Right()-at)))
-		}
-		lh := 12.075
-		h := lh*2 + 4 + 4
-		y := cell.Y + (cell.H-h)/2
-		ui.TextCentered(c, top, t.Themed(stackTop, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: y, W: w, H: lh}, ui.TextFits(c, top, n.Top, w))
-		bar := ui.Rect{X: cell.X, Y: y + lh + 2, W: w, H: 4}
-		c.FillRoundRect(bar, 2, t.Themed(barTrack, ui.TwinFill))
-		fill := barFill
-		switch {
-		case n.Verify:
-			fill = barCheck
-		case r.State == "failed":
-			fill = barBad
-		}
-		if n.Busy {
-			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * 0.3, H: 4}, 2, fill)
-		} else if n.Pct > 0 {
-			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(n.Pct) / 100, H: 4}, 2, fill)
-		}
-		ui.TextCentered(c, small, t.Themed(hintInk, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: bar.Bottom() + 2, W: w, H: lh}, ui.TextFits(c, small, n.Sub, w))
+		paintStack(x, c, n, r.State == "failed", cell)
 		return ui.Rect{}, false
 	}
 	xx := cell.X

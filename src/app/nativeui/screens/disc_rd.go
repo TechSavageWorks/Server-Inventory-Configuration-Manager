@@ -197,7 +197,9 @@ func discInfoBox(w ui.Widget) ui.Widget {
 type dpBtn struct {
 	Label, Tooltip    string
 	Primary, Disabled bool
-	OnClick           func()
+	// Danger is a .danger-button: it stands with the destructive ones.
+	Danger  bool
+	OnClick func()
 	// Group names the task's section ("" is Next step); Source is the
 	// button it stands for.
 	Group  string
@@ -227,7 +229,7 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 				continue
 			}
 			selSeen[k] = true
-			list = append(list, item{b: b, sel: true, danger: dpDestructive.MatchString(b.Label)})
+			list = append(list, item{b: b, sel: true, danger: b.Danger || b.Source != nil && b.Source.Kind == ui.BtnDanger || dpDestructive.MatchString(b.Label)})
 		}
 	}
 	for _, b := range lead {
@@ -236,7 +238,7 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 			continue
 		}
 		seen[k] = true
-		list = append(list, item{b: b, danger: dpDestructive.MatchString(b.Label)})
+		list = append(list, item{b: b, danger: b.Danger || b.Source != nil && b.Source.Kind == ui.BtnDanger || dpDestructive.MatchString(b.Label)})
 	}
 	task := func(x item) *ui.Task {
 		return &ui.Task{Text: x.b.Label, Disabled: x.b.Disabled, Tooltip: x.b.Tooltip, OnClick: x.b.OnClick, Source: x.b.Source, Sel: x.sel}

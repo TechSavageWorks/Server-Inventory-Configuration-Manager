@@ -108,14 +108,14 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 	}
 	sub := formHelp(what)
 	sub.Wrap = true
-	kids := []ui.Widget{ui.VBox(2, ui.Text(p.Name, 13.5, ui.WeightBold, ui.ToneText), sub)}
+	kids := []ui.Widget{planTitle(p.Name, sub)}
 
 	// The phases and their steps.
-	phases := newEqualCols(len(s.phasesOf(p)), 8)
-	phases.Top = true
+	phases := newEqualCols(len(s.phasesOf(p)), 5.6)
+	phases.Stretch = true
 	for _, ph := range s.phasesOf(p) {
-		head := ui.Text(s.phaseName(p, ph), 12.5, ui.WeightBold, ui.ToneText)
-		list := ui.VBox(4)
+		head := bodyText(s.phaseName(p, ph), 12, ui.WeightBold, "#52647c")
+		list := ui.VBox(2.8)
 		for _, id := range s.PhaseSteps[ph] {
 			st, ok := p.Steps[id]
 			if !ok {
@@ -137,7 +137,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 			if txt == "" {
 				txt = st.State
 			}
-			row := ui.HBox(8, ui.NewChip(txt, tone), ui.Text(s.stepName(p, id), 12.5, ui.WeightNormal, ui.ToneText))
+			row := ui.HBox(4.2, ui.NewChip(txt, tone), bodyText(s.stepName(p, id), 12, ui.WeightNormal, "#52647c"))
 			row.Align = ui.AlignCenter
 			item := ui.VBox(2, row)
 			if st.Message != "" {
@@ -149,14 +149,14 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 			}
 			list.Children = append(list.Children, item)
 		}
-		box := ui.VBox(6, head, list)
+		box := ui.VBox(2.8, head, list)
 		cur := ph == next
 		box.StyleFn = func(x *ui.Ctx) ui.Style {
 			line := x.Theme.Themed(ui.Hex("#d9e1ec"), ui.TwinFill)
 			if cur {
 				line = x.Theme.Themed(ui.Hex("#7aa7e8"), ui.TwinFill)
 			}
-			return ui.Style{BorderW: 1, Border: line, Radius: 8, Padding: ui.Uniform(8)}
+			return ui.Style{BorderW: 1, Border: line, Radius: 8, Padding: ui.Uniform(6.6)}
 		}
 		phases.Children = append(phases.Children, box)
 	}
@@ -176,7 +176,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 		}
 		list := checks
 		title := p.Name + ": checks"
-		kids = append(kids, ui.HBox(0, ui.NewLinkButton(text, func() { d.openFindings(title, list) }), ui.Spacer()))
+		kids = append(kids, ui.HBox(0, foldText(text, 12, true, "#52647c", func() { d.openFindings(title, list) }), ui.Spacer()))
 	}
 	if len(p.Health) > 0 {
 		var parts []string
@@ -259,7 +259,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 	stop := ui.SecondaryButton("Stop", "", func() { d.post("stop", map[string]any{"id": p.ID}, d.setPlanStatus(p.ID), nil) })
 	stop.Kind = ui.BtnDanger
 	btn(stop, !busy, "Nothing is running.")
-	kids = append(kids, acts)
+	kids = []ui.Widget{ui.VBox(4.2, kids...), acts}
 	if t := d.planStatus[p.ID]; t != "" {
 		tone := ui.ToneMuted
 		if d.planStatusBad[p.ID] {
@@ -286,7 +286,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 		at := d.passField(p.ID, "schedAt")
 		at.Password = false
 		at.Placeholder = "2026-12-22 6:00 PM"
-		at.FixedW = 220
+		at.FixedW = 180
 		sb := ui.SecondaryButton("Schedule", "", func() { d.doSchedule(p, sel.Value, at.Value) })
 		sb.Disabled = busy || next == "" || next == "build"
 		cb := ui.SecondaryButton("Clear schedule", "", func() {
@@ -303,17 +303,17 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 	_ = hasWhy
 	if kind != "forest" {
 		off := busy || rbWhy != ""
-		row := ui.HBox(10)
-		row.Align, row.Wrap = ui.AlignEnd, true
+		row := ui.HBox(8)
+		row.Align, row.Wrap = ui.AlignStart, true
 		if kind != "add" {
 			cbx := ui.NewCheckbox("Also demote the new DC", d.rbNew[p.ID], func(on bool) { d.rbNew[p.ID] = on })
 			cbx.Disabled = off
-			row.Children = append(row.Children, cbx)
+			row.Children = append(row.Children, under8(cbx))
 		}
 		rp := d.passField(p.ID, "rbPass")
 		rp.Disabled = off
-		rp.FixedW = 240
-		row.Children = append(row.Children, ui.VBox(4, dcLabel("Its new local Administrator password"), rp))
+		rp.FixedW = 198
+		row.Children = append(row.Children, under8(ui.VBox(4, dcLabel("Its new local Administrator password"), rp)))
 		text := "Roll back…"
 		if kind == "add" {
 			text = "Roll back (demote the new DC)…"
@@ -347,13 +347,13 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 				title = "What Roll back does"
 			}
 			g := guide
-			kids = append(kids, ui.HBox(0, ui.NewLinkButton(title, func() { d.openGuide(title, g) }), ui.Spacer()))
+			kids = append(kids, ui.HBox(0, foldText(title, 12, false, "#52647c", func() { d.openGuide(title, g) }), ui.Spacer()))
 		}
 	}
 	if p.Note != "" {
 		kids = append(kids, d.longLine(p.Note, ui.ToneMuted))
 	}
-	links := ui.HBox(14)
+	links := ui.HBox(8)
 	if d.OpenJobs != nil {
 		links.Children = append(links.Children, ui.NewLinkButton("Open in Jobs", func() { d.OpenJobs("task:dc:" + p.ID) }))
 	}
@@ -364,11 +364,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 	links.Children = append(links.Children, ed, del, ui.Spacer())
 	kids = append(kids, links)
 
-	box := ui.VBox(10, kids...)
-	box.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 10, Padding: ui.Uniform(14)}
-	}
-	return box
+	return cardLook(ui.VBox(8, kids...))
 }
 
 // openFindings shows a plan's checks in a right-side drawer (the page's

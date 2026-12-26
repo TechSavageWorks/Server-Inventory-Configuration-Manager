@@ -23,6 +23,54 @@ func foldLink(text string, open func()) *ui.LinkButton {
 	return b
 }
 
+// foldText is a <summary> with its section's own size, weight and color,
+// and the blue › after it.
+func foldText(text string, size float64, strong bool, ink string, open func()) *ui.LinkButton {
+	b := ui.NewLinkButton(text, open)
+	b.Fold, b.Strong, b.InkSize, b.Ink = true, strong, size, ui.Hex(ink)
+	return b
+}
+
+// stepBar is .wz-stepper-bar: the step pills over a thin line.
+func stepBar(s *ui.Stepper) *ui.Box {
+	b := ui.VBox(0, s)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#eef1f5"), ui.TwinFill), BorderSides: ui.Sides(false, false, true, false), Padding: ui.Insets{Bottom: 9}}
+	}
+	return b
+}
+
+// wizardFoot is .wz-foot: Back, the view button, why and Next under a line.
+func wizardFoot(back, view *ui.Button, why *ui.Label, next *ui.Button) *ui.Box {
+	row := ui.HBox(8, back, view, grow(why), next)
+	row.Align = ui.AlignCenter
+	line := ui.VBox(0, row)
+	line.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 8}}
+	}
+	foot := ui.VBox(0, line)
+	foot.Style.Padding.Top = 8
+	return foot
+}
+
+// wizardCard is .migrate-card.wz-card-host around a tool's guided steps.
+func wizardCard(kids ...ui.Widget) *ui.Box { return cardLook(ui.VBox(8, kids...)) }
+
+// cardLook gives b the look of a tool's .migrate-card.
+func cardLook(b *ui.Box) *ui.Box {
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Radius: 10, Padding: ui.Uniform(11)}
+	}
+	return b
+}
+
+// stepHead is h5.mp-heading with what follows right under it.
+func stepHead(title *ui.Label, under ui.Widget) *ui.Box {
+	b := ui.VBox(0, title, under)
+	b.Style.Padding.Top = 2.8
+	return b
+}
+
 // upTo keeps w no wider than px, as an input's max-width does; more follows
 // it in the same row.
 func upTo(px float64, w ui.Widget, more ...ui.Widget) *ui.Box {
@@ -131,3 +179,45 @@ func (f *foldRow) Event(_ *ui.Ctx, e *ui.Event) bool {
 	}
 	return false
 }
+
+// planTitle is .sq-plan-head: a plan's name with its line beside it, under it
+// where there is no room.
+func planTitle(name string, sub *ui.Label) *ui.Box {
+	b := ui.HBox(8, bodyText(name, 12, ui.WeightBold, "#52647c"), hugText(sub))
+	b.Align, b.Wrap, b.RowGap = ui.AlignCenter, true, 2.8
+	return b
+}
+
+// hugText is a text as wide as its words, so what follows stands right
+// after it; it wraps only where the row has no room.
+func hugText(l *ui.Label) *ui.Label {
+	l.Shrink = true
+	return l
+}
+
+// under8 is a field 8 px under the row's top (.vm-field's margin).
+func under8(w ui.Widget) ui.Widget {
+	b := ui.VBox(0, w)
+	b.Style.Padding.Top = 8
+	return b
+}
+
+// fadeBox is .locked: what is in it fades while it can't be used.
+type fadeBox struct {
+	ui.Node
+	on func() bool
+}
+
+func (f *fadeBox) Measure(x *ui.Ctx, a ui.Size) ui.Size { return ui.MeasureOf(x, f.Children[0], a) }
+func (f *fadeBox) Layout(x *ui.Ctx, r ui.Rect) {
+	f.Bounds = r
+	f.Children[0].Layout(x, r)
+}
+func (f *fadeBox) Paint(x *ui.Ctx, c ui.Canvas) {
+	a := 1.0
+	if f.on() {
+		a = 0.64
+	}
+	ui.WithOpacity(c, a, func() { ui.PaintChildren(x, c, &f.Node) })
+}
+func (f *fadeBox) Event(*ui.Ctx, *ui.Event) bool { return false }

@@ -362,7 +362,10 @@ func (h *HvBuild) openFold(title string, body ui.Widget, width float64) {
 }
 
 func hbFoldLink(text string, fn func()) ui.Widget {
-	b := ui.NewLinkButton(text, fn)
-	b.Fold = true
-	return ui.HBox(0, b, ui.Spacer())
+	return hbFold(text, 14, true, "#1b2333", fn)
+}
+
+// hbFold is hbFoldLink with the fold's own size, weight and color.
+func hbFold(text string, size float64, strong bool, ink string, fn func()) ui.Widget {
+	return ui.HBox(0, foldText(text, size, strong, ink, fn), ui.Spacer())
 }

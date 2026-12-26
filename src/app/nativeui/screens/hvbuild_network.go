@@ -297,7 +297,7 @@ func (h *HvBuild) adapterPicker(plan, node map[string]any, ni int, sw map[string
 			hbMine(node, key)
 			h.touch()
 		}
-		return hbFoldLink("Type port names instead", func() {
+		return hbFold("Type port names instead", 11.5, false, "#52647c", func() {
 			h.openFold("Port names on "+h.nodeLabel(node, ni)+" for "+swName, ui.VBox(8, formHelpWrap("Separate the names with commas."), f), ui.DrawerNarrow)
 		})
 	}

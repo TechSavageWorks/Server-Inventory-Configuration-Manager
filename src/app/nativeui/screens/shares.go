@@ -320,7 +320,7 @@ func (s *MoveShares) planDirty() bool {
 	return false
 }
 
-func mgLabel(t string) *ui.Label { return ui.Text(t, 12.5, ui.WeightSemibold, ui.ToneText) }
+func mgLabel(t string) *ui.Label { return bodyText(t, 12, ui.WeightSemibold, "#334156") }
 
 func mgTitle(t string) *ui.Label { return bodyText(t, 14, ui.WeightBold, "#1b2942") }
 
@@ -350,8 +350,8 @@ func mgRadioRow(label string, opts ...*radioOpt) *ui.Box {
 	for _, o := range opts {
 		kids = append(kids, o)
 	}
-	b := ui.HBox(16, kids...)
-	b.Align, b.Wrap, b.RowGap = ui.AlignCenter, true, 6
+	b := ui.HBox(11.2, kids...)
+	b.Align, b.Wrap, b.RowGap = ui.AlignCenter, true, 4
 	return b
 }
 
@@ -368,12 +368,40 @@ func mgDangerBox(kids ...ui.Widget) *NoteBox {
 	return nb
 }
 
+// mgHead is a section's title with its help close under it.
+func mgHead(title string, help ui.Widget) ui.Widget { return ui.VBox(2.8, mgTitle(title), help) }
+
+// section is .migrate-section: a card, grayer until its step can be used.
+func (s *MoveShares) section(i int, kids ...ui.Widget) *ui.Box {
+	b := ui.VBox(8, kids...)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		fill := ui.Hex("#ffffff")
+		if s.inactive(i) {
+			fill = ui.Hex("#f8fafc")
+		}
+		sp := x.Sp()
+		return ui.Style{Background: x.Theme.Themed(fill, ui.TwinFill), BorderW: 1, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Radius: 10,
+			Padding: ui.Insets{Top: 1 + 12*sp, Right: 1 + 14*sp, Bottom: 1 + 12*sp, Left: 1 + 14*sp}}
+	}
+	return b
+}
+
+// inactive is a step's .inactive: nothing in it can be done yet.
+func (s *MoveShares) inactive(i int) bool {
+	switch i {
+	case 1:
+		return s.discovery() == nil
+	case 2:
+		return !s.mig().CanCopy
+	case 3:
+		return !s.mig().CanCutover
+	}
+	return false
+}
+
 func (s *MoveShares) build() {
-	strong := ui.Text("Run the application as administrator to move shares to this computer.", 12.5, ui.WeightBold, ui.ToneText)
-	strong.Wrap = true
-	adminTxt := ui.Text("Every step needs administrator rights here and on the old server. To move them to another server instead, choose Another server below: then this computer only directs the move.", 12.5, ui.WeightNormal, ui.ToneText)
-	adminTxt.Wrap = true
-	s.admin = mgDangerBox(strong, adminTxt, ui.HBox(0, ui.SecondaryButton("Restart as administrator", "", s.elevate), ui.Spacer()))
+	adminTxt := mvRich("", "", "**Run the application as administrator to move shares to this computer.** Every step needs administrator rights here and on the old server. To move them to another server instead, choose Another server below: then this computer only directs the move.", "#8c2626", ui.SecondaryButton("Restart as administrator", "", s.elevate))
+	s.admin = mgDangerBox(adminTxt)
 	s.admin.Hidden = true
 	s.message = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	s.message.Wrap, s.message.Hidden = true, true
@@ -384,7 +412,8 @@ func (s *MoveShares) build() {
 	s.source.OnEnter = s.connect
 	s.connectB = ui.PrimaryButton("Connect", s.connect)
 	s.resetB = ui.SecondaryButton("Start over", "", s.reset)
-	srcRow := ui.HBox(8, grow(s.source), s.connectB, s.resetB)
+	srcRow := upTo(360, s.source, s.connectB, s.resetB)
+	srcRow.Gap = 8
 	srcRow.Align = ui.AlignCenter
 	s.tHere = &radioOpt{Text: "This computer", On: true}
 	s.tOther = &radioOpt{Text: "Another server"}
@@ -412,8 +441,10 @@ func (s *MoveShares) build() {
 	s.tPass = formInput("Password", 0)
 	s.tPass.Password = true
 	s.tUser.OnEnter, s.tPass.OnEnter = s.connect, s.connect
-	s.taFields = ui.HBox(8, grow(s.tUser), grow(s.tPass))
-	s.targetBox = ui.VBox(8, ui.HBox(0, grow(s.target)), howBox, mgRadioRow("New server account", s.taSame, s.taCur, s.taOther), s.taFields,
+	s.taFields = upTo(360, s.tUser, s.tPass)
+	s.taFields.Gap, s.tPass.MaxW = 8, 360
+	grow(s.tPass)
+	s.targetBox = ui.VBox(8, upTo(360, s.target), howBox, mgRadioRow("New server account", s.taSame, s.taCur, s.taOther), s.taFields,
 		mgDetail("An administrator on the new server. Passwords are kept in memory until you close the application or start over, and are never saved."))
 	s.aCur = &radioOpt{Text: "My current sign-in", On: true}
 	s.aOther = &radioOpt{Text: "A different account"}
@@ -437,15 +468,17 @@ func (s *MoveShares) build() {
 	s.pass.Password = true
 	s.user.OnEnter, s.pass.OnEnter = s.connect, s.connect
 	s.accountDetail = mgDetail("")
-	s.aFields = ui.VBox(6, ui.HBox(8, grow(s.user), grow(s.pass)), s.accountDetail)
+	signRow := upTo(360, s.user, grow(s.pass))
+	signRow.Gap, s.pass.MaxW = 8, 360
+	s.aFields = ui.VBox(6, signRow, s.accountDetail)
 	s.connectStatus = mgStatus()
 	s.factSource, s.factTarget, s.factShares, s.factCopies = mgFact(), mgFact(), mgFact(), mgFact()
 	s.facts = ui.HBox(20, mgFactBox("Old server", s.factSource), mgFactBox("New server", s.factTarget), mgFactBox("Shares found", s.factShares), mgFactBox("Shares copied", s.factCopies))
 	s.facts.Wrap, s.facts.RowGap, s.facts.Hidden = true, 8, true
 	s.sourceWarn = ui.VBox(4)
 	s.sourceWarn.Hidden = true
-	p0 := ui.VBox(10, mgTitle("1. Connect to the old and new servers"),
-		formHelp("Type the name of the server the shares are on now, and choose the new server they go to."),
+	p0 := s.section(0, mgHead("1. Connect to the old and new servers",
+		formHelp("Type the name of the server the shares are on now, and choose the new server they go to.")),
 		srcRow, mgRadioRow("New server", s.tHere, s.tOther), s.targetBox,
 		mgRadioRow("Connect to the old server as", s.aCur, s.aOther), s.accountWhy, s.aFields,
 		s.connectStatus, s.facts, s.sourceWarn)
@@ -459,7 +492,7 @@ func (s *MoveShares) build() {
 	s.checkB = ui.SecondaryButton("Check plan", "", s.checkPlan)
 	s.selSummary = formHelp("")
 	s.checkStatus = mgStatus()
-	p1 := ui.VBox(10, mgTitle("2. Choose shares"), s.chooseHelp, s.parentRow, s.shares, s.space, mgRow2(s.checkB, grow(s.selSummary)), s.checkStatus)
+	p1 := s.section(1, mgHead("2. Choose shares", s.chooseHelp), s.parentRow, s.shares, s.space, mgRow2(s.checkB, grow(s.selSummary)), s.checkStatus)
 
 	// 3. Copy.
 	s.run = ui.VBox(8)
@@ -487,15 +520,15 @@ func (s *MoveShares) build() {
 	s.bwSave = ui.SecondaryButton("Save limit", "", s.saveBw)
 	s.bwNote = formHelp("")
 	s.bwRow = mgRow2(mgLabel("Limit copies to"), s.bwBiz, formHelp("Mbps from"), s.bwStart, formHelp("to"), s.bwEnd, formHelp("on weekdays, and"), s.bwOff, formHelp("Mbps otherwise (0 for none)"), s.bwSave, s.bwNote)
-	p2 := ui.VBox(10, mgTitle("3. Copy"),
-		formHelp("Users can keep working on the old server while you copy. Each copy after the first brings over only what changed, so copy again as often as you like."),
+	p2 := s.section(2, mgHead("3. Copy",
+		formHelp("Users can keep working on the old server while you copy. Each copy after the first brings over only what changed, so copy again as often as you like.")),
 		s.run, ui.HBox(0, s.copyB, ui.Spacer()), s.autoRow, s.bwRow,
 		mgDetail("Copies files, folders, timestamps and NTFS permissions with Robocopy. Files removed from the old share are also removed from the copy. Automatic copies keep the new server minutes behind the old one, so the cutover's final copy is short; they run while this application stays open."))
 
 	// 4. Cut over, and the optional steps after it.
 	s.cutRun = ui.VBox(8)
 	s.cutB = ui.PrimaryButton("Cut over…", s.cutover)
-	s.cutB.Kind = ui.BtnDanger
+	s.cutB.DangerFill = true
 	s.roText = formHelp("")
 	s.roB = ui.SecondaryButton("Make read-only…", "", s.readOnly)
 	s.roUndo = ui.SecondaryButton("Undo", "", func() {
@@ -532,17 +565,19 @@ func (s *MoveShares) build() {
 	s.after = ui.VBox(10, mgTitle("After cutover (optional)"), cards,
 		formHelp("Then update mapped drives, logon scripts, Group Policy drive maps and shortcuts that use the old server's name, unless you gave the new server that name."))
 	s.after.Hidden = true
-	p3 := ui.VBox(10, mgTitle("4. Cut over"),
-		formHelp("Ask users to stop using the old shares first. Cutover makes a final copy, creates the shares on the new server with the old share settings and permissions, and compares the old and new files."),
+	p3 := s.section(3, mgHead("4. Cut over",
+		formHelp("Ask users to stop using the old shares first. Cutover makes a final copy, creates the shares on the new server with the old share settings and permissions, and compares the old and new files.")),
 		s.cutRun, ui.HBox(0, s.cutB, ui.Spacer()), s.after)
 	s.panes = []*ui.Box{p0, p1, p2, p3}
 
 	s.stepper = ui.NewStepper(mgStepNames...)
 	s.stepper.OnPick = s.goStep
 	logRow := logRow("Migration log", s.openLog)
-	body := ui.VBox(18, s.admin, s.message, p0, p1, p2, p3, logRow)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
-	sc := ui.NewScroll(body)
+	body := ui.VBox(15.4, s.admin, s.message, p0, p1, p2, p3, logRow)
+	body.Style.Padding = ui.Insets{Top: 8, Right: 3, Bottom: 8}
+	fade := &fadeBox{on: func() bool { return s.locked() && !s.running() && s.isAdmin() }}
+	fade.Children = []ui.Widget{body}
+	sc := ui.NewScroll(fade)
 	sc.Grow = 1
 	s.back = ui.SecondaryButton("Back", "", func() { s.goStep(s.step - 1) })
 	s.viewB = ui.SecondaryButton("Show all steps", "", func() {
@@ -552,11 +587,7 @@ func (s *MoveShares) build() {
 	})
 	s.why = formHelp("")
 	s.next = ui.PrimaryButton("Next: Choose shares", func() { s.goStep(s.step + 1) })
-	foot := ui.HBox(8, s.back, s.viewB, grow(s.why), s.next)
-	foot.Align = ui.AlignCenter
-	foot.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
-	}
+	foot := wizardFoot(s.back, s.viewB, s.why, s.next)
 	s.openJobsB = ui.SecondaryButton("Open in Jobs", "", func() {
 		if s.OpenJobs != nil {
 			s.OpenJobs("task:shares")
@@ -566,7 +597,7 @@ func (s *MoveShares) build() {
 	s.stopB.Kind = ui.BtnDanger
 	s.logsB = ui.SecondaryButton("Open logs folder", "", func() { s.post("/api/open", map[string]any{"kind": "migrationlogs"}, nil, nil) })
 	bar := ui.HBox(8, grow(formHelp("The old server is not changed unless you choose an optional step.")), s.openJobsB, s.stopB, s.logsB)
-	card := ui.NewToolCard("Move file shares", s.openAbout, s.stepper, sc, foot)
+	card := ui.NewToolCard("Move file shares", s.openAbout, stepBar(s.stepper), sc, foot)
 	card.SetFoot(bar)
 	card.Grow = 1
 	top := ui.HBox(0, grow(s.switcher))

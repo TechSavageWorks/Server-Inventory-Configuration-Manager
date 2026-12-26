@@ -230,7 +230,7 @@ func newSqAuth(signed func() string, relayout func()) *sqAuth {
 	a.fields = newEqualCols(3, 12).box(cardField("Account", a.user), cardField("Password", a.pass), ui.Spacer())
 	a.why = formHelp("")
 	a.why.Wrap = true
-	head := ui.HBox(14, ui.Text("Connect as", 12, ui.WeightSemibold, ui.ToneText), a.cur, a.win, a.sql)
+	head := ui.HBox(11.2, mgLabel("Connect as"), a.cur, a.win, a.sql)
 	head.Align, head.Wrap = ui.AlignCenter, true
 	a.box = ui.VBox(8, head, a.fields, a.why)
 	a.sync()
@@ -383,11 +383,11 @@ func NewSqlMove(api API) *SqlMove {
 		planStatus: map[string]string{}, planBad: map[string]bool{}, planPass: map[string]map[string]*ui.TextField{}}
 	s.notice = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	s.notice.Wrap, s.notice.Hidden = true, true
-	s.plans = ui.VBox(12)
+	s.plans = ui.VBox(8.4)
 	s.plans.Hidden = true
 	s.build()
-	logRow := logRow("Activity", s.openLog)
-	body := ui.VBox(11, s.plans, s.newBox, logRow)
+	activity := ui.HBox(0, foldText("Activity", 14, false, "#1b2333", s.openLog), ui.Spacer())
+	body := ui.VBox(7, s.plans, s.newBox, activity)
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 	s.paneBody = ui.VBox(8)
@@ -547,6 +547,15 @@ func (s *SqlMove) view() *SqRead {
 
 func sqHeading(t string) *ui.Label { return bodyText(t, 14, ui.WeightBold, "#1b2942") }
 
+// sqServer is .sq-server: one server's name and sign-in in a card.
+func sqServer(label string, f *ui.TextField, a *sqAuth) ui.Widget {
+	b := ui.VBox(8, boxField(label, f), a.box)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#d9e1ec"), ui.TwinFill), Radius: 8, Padding: ui.Insets{Top: 16, Right: 8, Bottom: 8, Left: 8}}
+	}
+	return b
+}
+
 func (s *SqlMove) build() {
 	s.stepper = ui.NewStepper("Servers", "Databases", "Server objects", "Copy and cutover", "Review and start")
 	s.stepper.OnPick = func(i int) { s.goStep(i) }
@@ -556,15 +565,15 @@ func (s *SqlMove) build() {
 	s.dstF = formInput(`NEWSQL or NEWSQL\INSTANCE`, 0)
 	s.srcA = newSqAuth(s.signed, s.relayout)
 	s.dstA = newSqAuth(s.signed, s.relayout)
-	servers := newEqualCols(2, 16)
-	servers.Top = true
-	servers.Children = []ui.Widget{ui.VBox(8, cardField("Old SQL Server", s.srcF), s.srcA.box), ui.VBox(8, cardField("New SQL Server", s.dstF), s.dstA.box)}
+	servers := newEqualCols(2, 8.4)
+	servers.Stretch = true
+	servers.Children = []ui.Widget{sqServer("Old SQL Server", s.srcF, s.srcA), sqServer("New SQL Server", s.dstF, s.dstA)}
 	s.readB = ui.PrimaryButton("Read both servers", s.doRead)
 	s.readStatus = formHelp("")
 	s.readStatus.Hidden = true
 	readRow := ui.HBox(10, s.readB, grow(s.readStatus))
 	readRow.Align = ui.AlignCenter
-	p0 := ui.VBox(12, sqHeading("1. Servers"), servers, readRow)
+	p0 := ui.VBox(8, stepHead(sqHeading("1. Servers"), servers), readRow)
 
 	// 2. Databases.
 	s.pickAll = ui.NewCheckbox("Tick every database that can move", false, func(on bool) {
@@ -667,20 +676,11 @@ func (s *SqlMove) build() {
 	})
 	s.why = formHelp("")
 	s.next = ui.PrimaryButton("Next: Databases", func() { s.goStep(s.step + 1) })
-	foot := ui.HBox(8, s.back, s.viewB, grow(s.why), s.next)
-	foot.Align = ui.AlignCenter
-	foot.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 10}}
-	}
-	kids := []ui.Widget{ui.Text("New SQL migration", 14, ui.WeightBold, ui.ToneText), s.stepper, p0, s.facts}
+	kids := []ui.Widget{bodyText("New SQL migration", 13, ui.WeightBold, "#1b2942"), stepBar(s.stepper), p0, s.facts}
 	for _, p := range s.panes[1:] {
 		kids = append(kids, p)
 	}
-	kids = append(kids, foot)
-	s.newBox = ui.VBox(14, kids...)
-	s.newBox.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 10, Padding: ui.Uniform(14)}
-	}
+	s.newBox = wizardCard(append(kids, wizardFoot(s.back, s.viewB, s.why, s.next))...)
 	s.syncConfirm()
 	s.syncAlias()
 	s.syncStepper()
@@ -1282,7 +1282,6 @@ func (s *SqlMove) syncStepper() {
 			st.State = ui.StepOpen
 		}
 	}
-	s.stepper.Hidden = s.showAll
 	for i, p := range s.panes {
 		p.Hidden = !s.showAll && i != s.step
 		if i > 0 && !has {
