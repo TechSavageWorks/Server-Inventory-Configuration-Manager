@@ -23,17 +23,23 @@ func rpcoRowW(title, label, tone string) ui.Widget {
 
 // rpcoRowSize is rpcoRow with the size its window's text has.
 func rpcoRowSize(title, label, tone string, size, least float64) ui.Widget {
+	b := rpcoBadge(label, tone)
+	t := ui.Text(title, size, ui.WeightNormal, ui.ToneText)
+	t.FzMin, t.Wrap = least, true
+	r := &rpcoLine{name: t, badge: b}
+	r.Children = []ui.Widget{t, b}
+	return r
+}
+
+// rpcoBadge is .rpco-badge: a word on a soft fill with square-ish corners.
+func rpcoBadge(label, tone string) *ui.Box {
 	col := rpcoBadgeColors[tone]
 	l := &ui.Label{Text: label, Size: 12, FzMin: 12, Weight: ui.WeightSemibold, Wrap: true, ColorFn: func(x *ui.Ctx) ui.Color { return x.Theme.Themed(col.Ink, ui.TwinText) }}
 	b := ui.VBox(0, l)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Themed(col.Fill, ui.TwinFill), Radius: 6, Padding: ui.Insets{Top: 3, Right: 8, Bottom: 3, Left: 8}}
 	}
-	t := ui.Text(title, size, ui.WeightNormal, ui.ToneText)
-	t.FzMin, t.Wrap = least, true
-	r := &rpcoLine{name: t, badge: b}
-	r.Children = []ui.Widget{t, b}
-	return r
+	return b
 }
 
 // parts are the two parts' sizes at width w and whether they stack.

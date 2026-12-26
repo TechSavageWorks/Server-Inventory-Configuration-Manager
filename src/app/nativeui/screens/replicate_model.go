@@ -856,6 +856,12 @@ func rpRecoveryCell(j RpJob) (text, hint string, warn bool) {
 		}
 		return
 	}
+	if d := j.files; d != nil {
+		if d.seeded && d.oldestPass != "" && d.oldestSec >= 0 {
+			return rpAge(float64(d.oldestSec)) + " old", "", false
+		}
+		return "None yet", "", false
+	}
 	if j.RPOSeconds >= 0 && rpTime(j.Status.RecoveryPoint) != "" {
 		return rpAge(float64(j.RPOSeconds)) + " old", "", false
 	}
@@ -874,6 +880,16 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 		return "Cutover " + FmtWhen(rpCutAt(j), now, false)
 	case st.State == "paused":
 		return "On resume"
+	case j.files != nil:
+		switch pl := j.files.plan; {
+		case pl != nil && (pl.Paused || pl.JobUnavailable):
+			return "On hold"
+		case j.files.state == "syncing":
+			return "Now"
+		case pl != nil && pl.Every > 0:
+			return "Every " + strconv.Itoa(pl.Every) + " min"
+		}
+		return "When you choose"
 	case st.State == "syncing":
 		return "Now"
 	}

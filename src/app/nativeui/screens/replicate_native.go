@@ -145,9 +145,10 @@ func (r *Replicate) openNative(agent, job string) *nrpWin {
 	v := &nrpWin{r: r, agent: agent, job: job, tgt: target, name: j.Spec.Name, inputs: map[string]map[string]string{}}
 	v.stepper = ui.NewHeadSteps("Setup", "Review", "Status")
 	v.stepper.Dot, v.stepper.Line = 21, 0
-	v.route = ui.HBox(12)
+	v.route = ui.HBox(15)
 	v.route.Align = ui.AlignCenter
-	v.content = ui.VBox(10)
+	v.route.StyleFn = nrpRouteStyle
+	v.content = ui.VBox(13)
 	v.note = formHelp("")
 	v.next = ui.PrimaryButton("Check setup", func() {
 		if v.onNext != nil && !v.busy {
@@ -160,8 +161,9 @@ func (r *Replicate) openNative(agent, job string) *nrpWin {
 		}
 	})
 	v.back.Hidden = true
-	head := ui.Text(v.name+" · Saved live migration", 12.5, ui.WeightSemibold, ui.ToneMuted)
-	v.d = ui.NewDrawer("Native replication", ui.VBox(12, head, v.route, v.content), v.back, v.next).Center(760)
+	head := ui.Text(v.name+" · Saved live migration", 12.09, ui.WeightNormal, ui.ToneMuted)
+	head.Wrap = true
+	v.d = ui.NewDrawer("Native replication", ui.VBox(9, head, spaceOver(0, 7, v.route), v.content), v.back, v.next).Center(760)
 	v.d.SetLook(ui.DrawerLook{Mark: "M3 7h17l-4-4M21 17H4l4 4M8 12h8", Title: 19, TitleMin: 17, SubSize: 12,
 		PadX: [3]float64{14, 2, 22}, HeadTop: 13, HeadBottom: 13, BodyTop: 14, BodyBottom: 18, FootY: 12, Steps: v.stepper})
 	v.d.SetFootLead(grow(v.note), nil)
@@ -192,10 +194,7 @@ func (v *nrpWin) step(n int, src, dst string) {
 	v.content.Children = nil
 	v.route.Children = nil
 	if src != "" && dst != "" {
-		side := func(cap, name string) ui.Widget {
-			return ui.VBox(1, ui.Text(cap, 11, ui.WeightNormal, ui.ToneMuted), ui.Text(name, 13, ui.WeightSemibold, ui.ToneText))
-		}
-		v.route.Children = []ui.Widget{side("Source", src), ui.Text("→", 16, ui.WeightNormal, ui.ToneMuted), side("Destination", dst)}
+		v.route.Children = nrpRoute(src, dst)
 	}
 	v.route.Hidden = len(v.route.Children) == 0
 }
@@ -320,29 +319,41 @@ func (v *nrpWin) routeOf() (string, string) {
 
 // nrpCallout is .nrp-callout: a title and text in a tinted box.
 func nrpCallout(title, text, tone string) ui.Widget {
-	kids := []ui.Widget{ui.Text(title, 12.5, ui.WeightSemibold, ui.ToneText)}
-	if text != "" {
-		kids = append(kids, rdyText(text, ui.ToneText))
-	}
-	box := ui.VBox(4, kids...)
-	fill, line := ui.Hex("#f5f8fd"), ui.Hex("#c9d6ea")
+	fill, ink := ui.Hex("#eff6ff"), ui.Color{}
 	switch tone {
 	case "warn":
-		fill, line = ui.Hex("#fff8e6"), ui.Hex("#f1d38a")
+		fill, ink = ui.Hex("#fff5e5"), ui.Hex("#854709")
 	case "good":
-		fill, line = ui.Hex("#eef8f1"), ui.Hex("#a7d8b8")
+		fill, ink = ui.Hex("#e6f7ef"), ui.Hex("#06735d")
 	}
+	colored := func(l *ui.Label) *ui.Label {
+		if ink.A > 0 {
+			l.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ink, ui.TwinText) }
+		}
+		return l
+	}
+	kids := []ui.Widget{colored(nrpStrong(title, 13))}
+	if text != "" {
+		p := ui.Text(text, 12.48, ui.WeightNormal, ui.ToneText)
+		p.Wrap = true
+		kids = append(kids, colored(p))
+	}
+	box := ui.VBox(3, kids...)
 	box.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Themed(fill, ui.TwinFill), Border: x.Theme.Themed(line, ui.TwinFill), BorderW: 1, Radius: 8, Padding: ui.Uniform(10)}
+		return ui.Style{Background: x.Theme.Themed(fill, ui.TwinFill), Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
 	}
 	return box
 }
 
 // nrpStats is .nrp-counters: small label, strong value, in a row.
 func nrpStats(items [][2]string) ui.Widget {
-	g := newEqualCols(len(items), 10)
+	g := newAutoGrid(148, 9)
 	for _, it := range items {
-		g.Children = append(g.Children, ui.VBox(2, ui.Text(it[0], 11, ui.WeightNormal, ui.ToneMuted), ui.Text(it[1], 13, ui.WeightSemibold, ui.ToneText)))
+		cell := ui.VBox(4, nrpSmall(it[0]), nrpStrong(it[1], 15.08))
+		cell.StyleFn = func(x *ui.Ctx) ui.Style {
+			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 13, Right: 15, Bottom: 13, Left: 15}}
+		}
+		g.Children = append(g.Children, cell)
 	}
 	return g
 }
@@ -367,11 +378,28 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 		return no
 	}
 	methods := []string{"storage-replica", "sql", "exchange"}
-	grid := ui.NewChoiceGrid(
-		&ui.Choice{Title: "Storage Replica", Desc: desc(len(usable) > 0, rpPlural(int64(len(usable)), "data drive")+" to check", "No eligible drive")},
-		&ui.Choice{Title: "SQL Server", Desc: desc(hasSQL, "Always On group", "Check both instances")},
-		&ui.Choice{Title: "Exchange", Desc: desc(menu.Exch, "Passive mailbox copy", "Check both servers")})
-	form := ui.VBox(10)
+	cards := []*nrpChoice{
+		{title: "Storage Replica", desc: desc(len(usable) > 0, rpPlural(int64(len(usable)), "data drive")+" to check", "No eligible drive")},
+		{title: "SQL Server", desc: desc(hasSQL, "Always On group", "Check both instances")},
+		{title: "Exchange", desc: desc(menu.Exch, "Passive mailbox copy", "Check both servers")}}
+	grid := newEqualCols(len(cards), 9)
+	for i, m := range methods {
+		cards[i].path = nrpMarks[m]
+		grid.Children = append(grid.Children, cards[i])
+	}
+	// The fields stand two in a row; the first of Storage Replica takes one
+	// by itself.
+	form, pairs := ui.VBox(12), newEqualCols(2, 12)
+	add := func(w ui.Widget, wide bool) {
+		if wide {
+			form.Children = append(form.Children, w)
+			return
+		}
+		if len(pairs.Children) == 0 {
+			form.Children = append(form.Children, pairs)
+		}
+		pairs.Children = append(pairs.Children, w)
+	}
 	help := ui.VBox(8)
 	v.content.Children = []ui.Widget{grid, form, help}
 	chosen := v.choice
@@ -391,10 +419,9 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 	choose = func(k string) {
 		v.choice = k
 		for i, m := range methods {
-			if m == k {
-				grid.Selected = i
-			}
+			cards[i].on = m == k
 		}
+		pairs.Children = nil
 		form.Children, help.Children, v.validate = nil, nil, nil
 		prev := v.inputs[k]
 		c := map[string]string{}
@@ -421,7 +448,8 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 					v.validate()
 				}
 			}
-			form.Children = append(form.Children, wideField(label, s))
+			s.Height, s.FontSize, s.Pad = 37, 12.48, 10
+			add(nrpField(label, s), key == "drive")
 			return s
 		}
 		bindIn := func(label, key, ph string) {
@@ -436,7 +464,8 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 					v.validate()
 				}
 			}
-			form.Children = append(form.Children, wideField(label, in))
+			in.Height, in.FontSize, in.Pad = 37, 12.48, 10
+			add(nrpField(label, in), false)
 		}
 		blocked := func(msg string) {
 			help.Children = append(help.Children, nrpCallout("Keep using file copies", msg, "warn"))
@@ -480,12 +509,12 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 			}
 			var opts []ui.Option
 			for _, d := range usable {
-				opts = append(opts, ui.Option{Value: d.Drive, Text: d.Drive + ":  →  " + d.Destination + ":     ·     " + nrpBytes(fp(d.Size))})
+				opts = append(opts, ui.Option{Value: d.Drive, Text: d.Drive + ": → " + d.Destination + ": · " + nrpBytes(fp(d.Size))})
 			}
 			sel := bindSel("Data drive and destination", "drive", opts)
 			logs := func() {
 				v.validate = nil
-				form.Children = form.Children[:1]
+				form.Children, pairs.Children = form.Children[:1], nil
 				help.Children = nil
 				var d NrpDrive
 				for _, x := range usable {
@@ -560,7 +589,10 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 		ready()
 		v.r.relayout()
 	}
-	grid.OnPick = func(i int) { choose(methods[i]) }
+	for i, m := range methods {
+		m := m
+		cards[i].onPick = func() { choose(m) }
+	}
 	choose(chosen)
 }
 
@@ -613,7 +645,7 @@ func (v *nrpWin) review(data nrpReply, release bool) {
 	kids := []ui.Widget{nrpSelection(p), nrpCallout(title, text, tone)}
 	if !release && sr && e.Topology != "" {
 		topo := e.Topology
-		kids = append(kids, ui.NewLinkButton("Windows topology report", func() { openDetails(v.r.ctx, "Windows topology report", topo) }))
+		kids = append(kids, nrpFold("Windows topology report", func() { openDetails(v.r.ctx, "Windows topology report", topo) }))
 	}
 	f := rcFields{}
 	nameTick := rcNameTick(f, p.Target)
@@ -629,6 +661,8 @@ func (v *nrpWin) review(data nrpReply, release bool) {
 		accept = "I confirmed backups, free space and permission for this group to create the secondary database."
 	}
 	tick := ui.NewCheckbox(accept, false, nil)
+	tick.FontSize, tick.Wrap = 13, true
+	nameTick.FontSize, nameTick.Wrap = 13, true
 	kids = append(kids, tick, nameTick)
 	v.content.Children = append(v.content.Children, kids...)
 	act := "Add passive copy"
@@ -760,7 +794,7 @@ func (v *nrpWin) result(data nrpReply) {
 	}
 	lines = append(lines, "File copies and cutover are paused.")
 	detail := strings.Join(lines, "\n")
-	kids = append(kids, ui.NewLinkButton("Saved copy details", func() { openDetails(v.r.ctx, "Saved copy details", detail) }))
+	kids = append(kids, nrpFold("Saved copy details", func() { openDetails(v.r.ctx, "Saved copy details", detail) }))
 	v.content.Children = append(v.content.Children, kids...)
 	auto := state == "copying" || state == "healthy"
 	checked := "Check the current state"

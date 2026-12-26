@@ -233,6 +233,7 @@ func rcInput(f rcFields, key, label string) ui.Widget {
 	in := formInput("", 0)
 	in.Value = f.str(key)
 	in.OnChange = func(v string) { f[key] = v }
+	in.Height = 34
 	return formField(label, in)
 }
 
@@ -260,19 +261,19 @@ func rcNameTick(f rcFields, name string) *ui.Checkbox {
 func rcGrid(kids ...ui.Widget) ui.Widget {
 	var rows []ui.Widget
 	for i := 0; i < len(kids); i += 2 {
-		row := newEqualCols(2, 10)
+		row := newEqualCols(2, 14)
 		row.Children = append(row.Children, kids[i])
 		if i+1 < len(kids) {
 			row.Children = append(row.Children, kids[i+1])
 		}
 		rows = append(rows, row)
 	}
-	return ui.VBox(8, rows...)
+	return spaceOver(8, 0, ui.VBox(18, rows...))
 }
 
 func rcProblem(s string) ui.Widget { return rdyText(s, ui.ToneBad) }
 
-func rcHead(s string) ui.Widget { return ui.Text(s, 13.5, ui.WeightSemibold, ui.ToneText) }
+func rcHead(s string) ui.Widget { return ui.Text(s, 14, ui.WeightBold, ui.ToneText) }
 
 // isoWin is the Client isolation drawer.
 type isoWin struct {
@@ -304,10 +305,12 @@ func (r *Replicate) openIsolation(agent, job string, guide *RvRecord) *isoWin {
 	if agent != "" {
 		v.ref = &[2]string{agent, job}
 	}
-	v.body = ui.VBox(10)
+	v.body = ui.VBox(12)
 	v.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	v.status.Wrap = true
 	v.d = ui.NewDrawer("Client isolation", v.body).Center(730)
+	v.d.SetLook(ui.DrawerLook{Plain: true, Title: 16, TitleMin: 10.5, SubSize: 12, PadX: [3]float64{18, 1, 18},
+		HeadTop: 14, HeadBottom: 14, BodyTop: 18, BodyBottom: 18, FootY: 10, NoFootLine: true})
 	v.d.SetFootLead(grow(v.status), nil)
 	v.d.OnClose = func() {
 		v.closed = true
@@ -337,14 +340,26 @@ func (v *isoWin) say(s string, bad bool) {
 	if bad {
 		v.status.Tone = ui.ToneBad
 	}
+	v.d.ShowFoot(s != "")
 	v.r.relayout()
+}
+
+// isoBar is the row of buttons a page of this window has among its parts.
+func isoBar(buttons ...ui.Widget) *ui.Box {
+	b := ui.HBox(8, buttons...)
+	b.Wrap, b.Align = true, ui.AlignCenter
+	b.Style.Padding.Top = 8
+	return b
 }
 
 func (v *isoWin) page(title string, kids []ui.Widget, buttons ...ui.Widget) {
 	v.d.SetTitle(title)
+	if len(buttons) > 0 {
+		kids = append(kids, isoBar(buttons...))
+	}
 	v.body.Children = kids
-	v.d.SetButtons(buttons...)
 	v.status.Text = ""
+	v.d.ShowFoot(false)
 	v.r.relayout()
 }
 
@@ -568,11 +583,11 @@ func (v *isoWin) setup() {
 		}
 		v.r.relayout()
 	}
-	kids = append(kids, rcTick(f, "applications", "Run disposable share and SQL Server checks in the local Target Service after test admission", show),
+	kids = append(kids, spaceOver(8, 0, rcTick(f, "applications", "Run disposable share and SQL Server checks in the local Target Service after test admission", show)),
 		formHelp("Lab only. Use this Hyper-V host as the dedicated test client, automatic startup, TCP 445 and 1433, and the SIMMRecovery fixtures."), effect,
-		rcTick(f, "restore", "Confirm Windows startup and restore fixed network addresses automatically", nil),
+		spaceOver(8, 0, rcTick(f, "restore", "Confirm Windows startup and restore fixed network addresses automatically", nil)),
 		formHelp("Start the new owner only after the previous owner is off. Keep Hyper-V Data Exchange enabled. For DHCP or custom routes, clear this option and handle the network settings manually."),
-		rcTick(f, "background", "Continue final copy and startup checks in the local Target Service when this console closes", nil),
+		spaceOver(8, 0, rcTick(f, "background", "Continue final copy and startup checks in the local Target Service when this console closes", nil)),
 		formHelp("Requires automatic startup and the same paired agent in the service. On the move and return, approve each restart, test access and ordinary access separately."))
 	show()
 	review := ui.PrimaryButton("Review isolation", func() {
@@ -612,6 +627,11 @@ func (v *isoWin) setup() {
 	v.page("Client isolation", kids, review)
 }
 
+// isoFold is a <summary> of this window, opened as a right-side drawer.
+func isoFold(text string, open func()) ui.Widget {
+	return ui.HBox(0, foldText(text, 14, true, "#172033", open), ui.Spacer())
+}
+
 func isoStartupKids(a *IsoAccess, now time.Time, r *Replicate) []ui.Widget {
 	if a == nil || !a.Choice.Restore {
 		return nil
@@ -635,7 +655,7 @@ func isoStartupKids(a *IsoAccess, now time.Time, r *Replicate) []ui.Widget {
 			}
 			kids = append(kids, formHelp(t))
 			if b.Evidence != nil && b.Evidence.Started != "" {
-				kids = append(kids, kvGrid([][2]string{{"Windows started", FmtWhen(b.Evidence.Started, now, true)}, {"Network verified", FmtWhen(b.At, now, true)}}))
+				kids = append(kids, discFacts([][2]string{{"Windows started", FmtWhen(b.Evidence.Started, now, true)}, {"Network verified", FmtWhen(b.At, now, true)}}))
 			}
 		case "manual":
 			kids = append(kids, formHelp(b.Message))
@@ -684,10 +704,12 @@ func isoStartupKids(a *IsoAccess, now time.Time, r *Replicate) []ui.Widget {
 	}
 	if b == nil {
 		// The page opens this fold when there is no startup yet.
-		kids = append(kids, rcHead(title), kvGrid(facts), formHelp(note))
+		fold := newFoldHere(title, 14, true, "#172033", 3, r.relayout, spaceOver(5, 0, discFacts(facts)), formHelp(note))
+		fold.set(true)
+		kids = append(kids, fold.box)
 	} else {
-		kids = append(kids, ui.NewLinkButton(title, func() {
-			d := ui.NewDrawer(title, ui.VBox(10, kvGrid(facts), formHelp(note)))
+		kids = append(kids, isoFold(title, func() {
+			d := ui.NewDrawer(title, ui.VBox(10, discFacts(facts), formHelp(note)))
 			d.Width = 520
 			d.Open(r.ctx)
 		}))
@@ -703,7 +725,7 @@ func (v *isoWin) facts(a *IsoAccess) []ui.Widget {
 		}
 		return s
 	}
-	kids := []ui.Widget{kvGrid([][2]string{{"Hyper-V host", a.Host}, {"Switch", a.Network}, {"Original", c.Original}, {"Replacement", c.Replacement}, {"TCP", none(c.TCP)}, {"UDP", none(c.UDP)}, {"Test client", c.TestIP}})}
+	kids := []ui.Widget{discFacts([][2]string{{"Hyper-V host", a.Host}, {"Switch", a.Network}, {"Original", c.Original}, {"Replacement", c.Replacement}, {"TCP", none(c.TCP)}, {"UDP", none(c.UDP)}, {"Test client", c.TestIP}})}
 	if c.Applications {
 		kids = append(kids, formHelp("Admitting the test client authorizes the local Target Service to check LanmanServer and MSSQLSERVER, check file permissions and write synthetic values to SIMMRecovery$ and the SIMMRecovery database. Review the saved result before opening access."))
 	}
@@ -748,7 +770,8 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 		}
 		kids = append(kids, formHelp(t))
 	}
-	var bar []ui.Widget
+	bar := isoBar()
+	kids = append(kids, bar)
 	option := func(key, label string, primary bool) {
 		var b *ui.Button
 		if primary {
@@ -756,9 +779,9 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 		} else {
 			b = ui.SecondaryButton(label, "", func() { v.confirm(key, label) })
 		}
-		bar = append(bar, b)
+		bar.Children = append(bar.Children, b)
 	}
-	bar = append(bar, ui.SecondaryButton("Check both adapters", "", func() {
+	bar.Children = append(bar.Children, ui.SecondaryButton("Check both adapters", "", func() {
 		v.send(map[string]any{"action": "access-check", "id": r.ID, "accessVersion": a.Version}, func(p rvReply) {
 			if p.Record != nil {
 				v.statusPage(p.Record, &p)
@@ -766,7 +789,7 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 		})
 	}))
 	if isoWaiting(a) || a.Choice.Applications && testing {
-		bar = append(bar, ui.CheckNowButton(func() { v.watchFor(r, 0, true) }))
+		bar.Children = append(bar.Children, ui.CheckNowButton(func() { v.watchFor(r, 0, true) }))
 	}
 	needBoot := a.Choice.Restore && (a.Startup == nil || a.Startup.State != "confirmed" && a.Startup.State != "manual")
 	step := ""
@@ -807,7 +830,7 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 	}
 	option("block", "Block both", false)
 	events := a.Events
-	kids = append(kids, ui.NewLinkButton("Access history", func() {
+	kids = append(kids, isoFold("Access history", func() {
 		var lines []ui.Widget
 		for i := len(events) - 1; i >= 0; i-- {
 			e := events[i]
@@ -841,7 +864,7 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 		option("remove", "Remove isolation", false)
 	}
 	name := r.Name
-	v.page("Client isolation · "+name, kids, bar...)
+	v.page("Client isolation · "+name, kids)
 }
 
 // watchFor is isoWatch: read this job again every 5 s while startup or
@@ -882,7 +905,7 @@ func (v *isoWin) watchFor(r *RvRecord, attempt int, now bool) {
 					kids := []ui.Widget{rcProblem(t), formHelp("Keep clients isolated. Checking status never repeats a restart, network change or client approval.")}
 					if err != nil {
 						e := err.Error()
-						kids = append(kids, ui.NewLinkButton("Details", func() {
+						kids = append(kids, isoFold("Details", func() {
 							d := ui.NewDrawer("Details", rdyText(e, ui.ToneText))
 							d.Open(v.r.ctx)
 						}))
@@ -981,7 +1004,9 @@ func (v *isoWin) confirm(action, label string) {
 	case "open":
 		services = "The application, endpoint and client test passed."
 	}
-	kids = append(kids, rcTick(f, "sole", sole, nil), rcTick(f, "services", services, nil), rcInput(f, "reference", "Ticket or report reference"), rcNameTick(f, name))
+	nameTick := rcNameTick(f, name)
+	nameTick.Text, nameTick.Wrap = "I understand "+label+" acts on "+name+" now", true
+	kids = append(kids, spaceOver(8, 0, rcTick(f, "sole", sole, nil)), spaceOver(8, 0, rcTick(f, "services", services, nil)), rcGrid(rcInput(f, "reference", "Ticket or report reference"), nameTick))
 	back := ui.SecondaryButton("Back", "", func() {
 		if r != nil {
 			v.statusPage(r, nil)

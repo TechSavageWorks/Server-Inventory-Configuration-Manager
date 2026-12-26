@@ -22,8 +22,12 @@ type DrawerLook struct {
 	HeadTop, HeadBottom, BodyTop, BodyBottom, FootY float64
 	// NoLine leaves out the line under the head.
 	NoLine bool
+	// NoFootLine leaves out the line over the footer.
+	NoFootLine bool
 	// FootFill is the footer's own fill, when it has one.
 	FootFill string
+	// Plain is a window without a mark whose title keeps its spacing.
+	Plain bool
 	// Steps are shown in the head before Close.
 	Steps *HeadSteps
 }
@@ -33,9 +37,12 @@ type DrawerLook struct {
 func (d *Drawer) SetLook(l DrawerLook) *Drawer {
 	d.look = &l
 	d.dynHead = true
-	d.title.Spacing = -0.02 * l.Title * 0.82
-	mark := &headMark{path: l.Mark}
-	d.head.Children = []Widget{mark, d.text}
+	if l.Plain {
+		d.head.Children = []Widget{d.text}
+	} else {
+		d.title.Spacing = -0.02 * l.Title * 0.82
+		d.head.Children = []Widget{&headMark{path: l.Mark}, d.text}
+	}
 	if l.Steps != nil {
 		d.head.Children = append(d.head.Children, l.Steps)
 	}
@@ -64,6 +71,7 @@ func (d *Drawer) lookStyle() {
 	px := clamp(win*l.PadX[1]/100, l.PadX[0], l.PadX[2])
 	d.title.Size, d.title.FzMin, d.title.Weight = l.Title, l.TitleMin, WeightBold
 	d.sub.Size, d.sub.FzMin = l.SubSize, 0
+	d.title.LineHeight, d.sub.LineHeight = 1.25, 1.4
 	d.head.Style.Padding = Insets{Top: l.HeadTop, Right: px, Bottom: l.HeadBottom, Left: px}
 	d.body.Style.Padding = Insets{Top: l.BodyTop, Right: px, Bottom: l.BodyBottom, Left: px}
 	d.foot.Style.Padding = Insets{Top: l.FootY, Right: px, Bottom: l.FootY, Left: px}

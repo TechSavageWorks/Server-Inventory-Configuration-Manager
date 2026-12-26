@@ -323,6 +323,9 @@ func (d *Drawer) SetButtons(b ...Widget) {
 	d.foot.Hidden = len(b) == 0
 }
 
+// ShowFoot shows the footer or leaves it out, whatever buttons it has.
+func (d *Drawer) ShowFoot(on bool) { d.foot.Hidden = !on }
+
 // Place puts the drawer at the window's right edge.
 func (d *Drawer) Place(x *Ctx, win Rect) Rect {
 	top := 40.0
@@ -621,7 +624,9 @@ func (d *Drawer) paintCenter(x *Ctx, c Canvas) {
 		if d.look.FootFill != "" {
 			FillGradient(c, Rect{r.X + 1, fb.Y, r.W - 2, r.Bottom() - fb.Y - 1}, 0, 0, 13, 13, 0, t.Themed(Hex(d.look.FootFill), TwinFill), t.Themed(Hex(d.look.FootFill), TwinFill))
 		}
-		c.FillRect(Rect{r.X + 1, fb.Y, r.W - 2, 1}, line)
+		if !d.look.NoFootLine {
+			c.FillRect(Rect{r.X + 1, fb.Y, r.W - 2, 1}, line)
+		}
 	}
 	c.PushClip(r)
 	PaintChildren(x, c, &d.Node)

@@ -58,6 +58,7 @@ type Replicate struct {
 	// (rvComparisonRead).
 	rvRedraw     func()
 	isoJobs      *ui.Button
+	isoRow       *ui.Box
 	unRedraw     func()
 	unTimer      bool
 	lcRestarting map[string]bool // agent|job|start: Restart was pressed
@@ -216,8 +217,10 @@ func NewReplicate(api API) *Replicate {
 	r.runbookOpen = []*ui.Button{open("Open runbook", "replrunbook"), open("Open in Word", "replrunbookdocx"), open("Open PDF", "replrunbookpdf")}
 	r.isoJobs = ui.SecondaryButton("Isolated jobs…", "", func() { r.openIsolation("", "", nil) })
 	r.isoJobs.Hidden = true
+	r.isoRow = spaceOver(0, 14, r.isoJobs)
+	r.isoRow.Hidden = true
 	r.net = newRpNet(r)
-	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.runbookOpen[0], r.runbookOpen[1], r.runbookOpen[2], r.isoJobs, ui.Spacer(), r.net.w)
+	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.runbookOpen[0], r.runbookOpen[1], r.runbookOpen[2], ui.Spacer(), r.net.w)
 	bar.Align = ui.AlignCenter
 	// The page's toolbar wraps (dock-row), so the Network now meter moves
 	// to its own line on a narrow window rather than being cut off.
@@ -266,7 +269,7 @@ func NewReplicate(api API) *Replicate {
 	r.none.Style.Padding.Top = 7 // .vm-empty's margin
 	r.none.Hidden = true
 	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden, r.emptyGap.Base().Hidden = true, true, true
-	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.errLine, r.fbar, r.emptyTop, r.emptyT, r.none, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.isoRow, r.errLine, r.fbar, r.emptyTop, r.emptyT, r.none, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
 	card.Grow = 1
 	r.card = card
 	r.Children = []ui.Widget{card}
@@ -601,6 +604,7 @@ func (r *Replicate) refresh() {
 			n = len(r.state.Isolation)
 		}
 		r.isoJobs.Hidden, r.isoJobs.Text = n == 0, "Isolated jobs ("+itoa(n)+")…"
+		r.isoRow.Hidden = n == 0
 	}
 	if r.rvRedraw != nil {
 		r.rvRedraw()

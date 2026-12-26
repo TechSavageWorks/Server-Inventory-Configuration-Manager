@@ -338,10 +338,7 @@ func (v *vrWin) dashboard(box *ui.Box, data *TrendSummary) {
 			default:
 				label = strconv.Itoa(m/60) + " hours"
 			}
-			b := ui.SecondaryButton(label, "", func() { v.trendWindow = m; redraw() })
-			b.Small = true
-			b.Selected = period.Minutes == m
-			opts = append(opts, b)
+			opts = append(opts, &trWindow{text: label, on: period.Minutes == m, onClick: func() { v.trendWindow = m; redraw() }})
 		}
 		count := len(samples)
 		unit := map[bool]string{true: " reading", false: " readings"}[count == 1]
@@ -350,8 +347,10 @@ func (v *vrWin) dashboard(box *ui.Box, data *TrendSummary) {
 			unit = map[bool]string{true: " pass", false: " passes"}[count == 1]
 		}
 		row := ui.HBox(2, opts...)
-		w := vrLine(true, row, vrNote(strconv.Itoa(count)+unit))
-		row.Base().Grow = 1
+		row.StyleFn = func(x *ui.Ctx) ui.Style {
+			return ui.Style{Background: softBlue(x), Radius: 9, Padding: ui.Uniform(3)}
+		}
+		w := vrLine(false, row, ui.Spacer(), trNote(strconv.Itoa(count)+unit))
 		chart.Children = append(chart.Children, w)
 	}
 	if mode == "age" {
@@ -373,7 +372,7 @@ func (v *vrWin) dashboard(box *ui.Box, data *TrendSummary) {
 			if obs > 0 {
 				o = trendDuration(over)
 			}
-			chart.Children = append(chart.Children, vrNote(o+" above goal  ·  "+trendDuration(obs)+" observed  ·  "+trendDuration(unk)+" unknown"))
+			chart.Children = append(chart.Children, trNote(o+" above goal · "+trendDuration(obs)+" observed · "+trendDuration(unk)+" unknown"))
 		}
 	}
 	rows := samples
@@ -458,7 +457,7 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 	readBox := ui.HBox(18)
 	readBox.Align = ui.AlignStart
 	readBox.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.AccentBg, Radius: 9, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
+		return ui.Style{Background: softBlue(x), Radius: 9, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
 	}
 	stamp := ui.Text("", 13, ui.WeightBold, ui.ToneText)
 	var slider *ui.Slider
@@ -474,9 +473,9 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 		slider.Value = float64(i)
 		prev.Disabled, next.Disabled = i == 0, i == n-1
 		p := rows[i]
-		stamp.Text = trendTime(p.At, now) + "  ·  " + strconv.Itoa(i+1) + " / " + strconv.Itoa(n)
+		stamp.Text = trendTime(p.At, now) + " · " + strconv.Itoa(i+1) + " / " + strconv.Itoa(n)
 		entry := func(label, text string) ui.Widget {
-			e := ui.VBox(3, ui.Text(label, 11.5, ui.WeightNormal, ui.ToneMuted), ui.Text(text, 13, ui.WeightBold, ui.ToneText))
+			e := ui.VBox(3, trNote(label), ui.Text(text, 13, ui.WeightBold, ui.ToneText))
 			e.Grow = 1
 			return e
 		}
@@ -504,12 +503,12 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 	}
 	pl.onPick = choose
 	if known {
-		band := ui.HBox(5, vrNote("0 – "+format(&top)), ui.Spacer(), vrNote(map[bool]string{true: "One group per pass", false: "Time of observation"}[passes]))
-		ends := []ui.Widget{vrNote(trendTime(rows[0].At, now)), ui.Spacer()}
+		band := ui.HBox(5, trNote("0 – "+format(&top)), ui.Spacer(), trNote(map[bool]string{true: "One group per pass", false: "Time of observation"}[passes]))
+		ends := []ui.Widget{trNote(trendTime(rows[0].At, now)), ui.Spacer()}
 		if n > 1 {
-			ends = append(ends, vrNote(trendTime(rows[n-1].At, now)))
+			ends = append(ends, trNote(trendTime(rows[n-1].At, now)))
 		}
-		out = append(out, band, pl, ui.HBox(5, ends...))
+		out = append(out, band, spaceOver(6, 0, pl), ui.HBox(5, ends...))
 	} else {
 		n := "No confirmed measurements in this period. A missing value stays unknown."
 		if mode == "pending" {
@@ -518,6 +517,7 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 		out = append(out, vrNote(n))
 	}
 	slider = ui.NewSlider(0, float64(n-1), float64(n-1), func(x float64) { choose(int(math.Round(x))) })
+	slider.Thick = true
 	slider.Disabled = n < 2
 	slider.Label = "Inspect a recovery reading"
 	if passes {
@@ -528,7 +528,7 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 	prev.Label, next.Label = "Previous reading", "Next reading"
 	scrub := ui.HBox(5, prev, ui.Spacer(), stamp, ui.Spacer(), next)
 	scrub.Align = ui.AlignCenter
-	out = append(out, slider, scrub, readBox)
+	out = append(out, slider, spaceOver(5, 5, scrub), readBox)
 	choose(n - 1)
 	out = append(out, v.vrDetailsLink("Readings table · "+strconv.Itoa(n), "Readings table", func() ui.Widget {
 		heads := []string{"Observed", "State"}
@@ -556,6 +556,53 @@ func (v *vrWin) plot(rows []TrendPoint, mode string, filtered bool) []ui.Widget 
 	return out
 }
 
+// trNote is .tr-measure and a reading's small label.
+func trNote(text string) *ui.Label {
+	l := vrNote(text)
+	l.Size, l.LineHeight = 11.7, 1.38
+	return l
+}
+
+// trWindow is one .tr-window button: a time range.
+type trWindow struct {
+	ui.Node
+	text    string
+	on      bool
+	onClick func()
+}
+
+func (b *trWindow) font(x *ui.Ctx) ui.Font { return x.Theme.SansFont(11.96, ui.WeightSemibold) }
+func (b *trWindow) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+	pad := math.Min(11, math.Max(5, x.WindowSize().W*0.014))
+	return ui.Size{W: math.Ceil(x.Measure(b.font(x), b.text).W) + 2*pad + 2, H: 26}
+}
+func (b *trWindow) Layout(_ *ui.Ctx, r ui.Rect) { b.Bounds = r }
+
+func (b *trWindow) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, r := x.Theme, b.Bounds
+	ink := vrMuted(x)
+	if x.Hovered(b) {
+		ink = t.Text
+	}
+	if b.on {
+		c.FillRoundRect(r, 7, t.Panel)
+		c.StrokeRoundRect(r, 7, 1, t.Border)
+		ink = t.Themed(ui.Hex("#164fc0"), ui.TwinText)
+	}
+	ui.TextCentered(c, b.font(x), ink, r.X+(r.W-c.MeasureText(b.font(x), b.text).W)/2, r, b.text)
+}
+
+func (b *trWindow) Event(x *ui.Ctx, e *ui.Event) bool {
+	if e.Kind == ui.MouseDown && b.onClick != nil {
+		b.onClick()
+		return true
+	}
+	return false
+}
+
+// KeyParts is the button itself.
+func (b *trWindow) KeyParts() []ui.Rect { return []ui.Rect{b.Bounds} }
+
 // trChoice is .tr-choice: a view's label, value and detail.
 type trChoice struct {
 	ui.Node
@@ -564,7 +611,7 @@ type trChoice struct {
 	onClick              func()
 }
 
-func (c *trChoice) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: 150, H: 86} }
+func (c *trChoice) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: 150, H: 100} }
 func (c *trChoice) Layout(x *ui.Ctx, r ui.Rect)              { c.Bounds = r }
 
 func (c *trChoice) Paint(x *ui.Ctx, cv ui.Canvas) {
@@ -572,7 +619,7 @@ func (c *trChoice) Paint(x *ui.Ctx, cv ui.Canvas) {
 	r := c.Bounds
 	fill, line := t.Panel, t.Border
 	if c.on || c.hover {
-		fill, line = t.AccentBg, t.Themed(trBlue, ui.TwinText)
+		fill, line = softBlue(x), t.Themed(trBlue, ui.TwinText)
 	}
 	cv.FillRoundRect(r, 11, fill)
 	cv.StrokeRoundRect(r, 11, 1, line)
@@ -580,10 +627,10 @@ func (c *trChoice) Paint(x *ui.Ctx, cv ui.Canvas) {
 		cv.StrokeRoundRect(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, 10, 1, line)
 	}
 	w := r.W - 24
-	lf, vf, df := t.SansFont(12.5, ui.WeightSemibold), t.SansFont(20, ui.WeightBold), t.SansFont(11.5, ui.WeightNormal)
-	ui.TextCentered(cv, lf, t.Text, r.X+12, ui.Rect{X: r.X, Y: r.Y + 10, W: r.W, H: 17}, ui.TextFits(cv, lf, c.label, w))
-	ui.TextCentered(cv, vf, t.Text, r.X+12, ui.Rect{X: r.X, Y: r.Y + 30, W: r.W, H: 27}, ui.TextFits(cv, vf, c.value, w))
-	ui.TextCentered(cv, df, t.Themed(ui.Hex("#495d75"), ui.TwinText), r.X+12, ui.Rect{X: r.X, Y: r.Y + 60, W: r.W, H: 16}, ui.TextFits(cv, df, c.detail, w))
+	lf, vf, df := t.SansFont(12.22, ui.WeightSemibold), t.SansFont(math.Min(22, math.Max(16, x.WindowSize().W*0.021)), ui.WeightBold), t.SansFont(11.7, ui.WeightNormal)
+	ui.TextCentered(cv, lf, t.Text, r.X+12, ui.Rect{X: r.X, Y: r.Y + 13, W: r.W, H: 18}, ui.TextFits(cv, lf, c.label, w))
+	ui.TextCentered(cv, vf, t.Text, r.X+12, ui.Rect{X: r.X, Y: r.Y + 35, W: r.W, H: 32}, ui.TextFits(cv, vf, c.value, w))
+	ui.TextCentered(cv, df, t.Themed(ui.Hex("#495d75"), ui.TwinText), r.X+12, ui.Rect{X: r.X, Y: r.Y + 71, W: r.W, H: 16}, ui.TextFits(cv, df, c.detail, w))
 }
 
 func (c *trChoice) Event(x *ui.Ctx, e *ui.Event) bool {
@@ -703,7 +750,7 @@ func (p *trPlot) y(v float64) float64 {
 func (p *trPlot) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	r := p.Bounds
-	c.FillRoundRect(r, 7, t.AccentBg)
+	ui.FillGradient(c, r, 7, 7, 7, 7, 180, t.Panel, softBlue(x))
 	bottom := r.Y + r.H - trPad
 	for k := 0; k <= 4; k++ {
 		y := r.Y + trPad + (r.H-2*trPad)*float64(k)/4

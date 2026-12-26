@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -290,8 +291,10 @@ func (r *Replicate) openVerification(agent, id, tab string) *vrWin {
 	if name == "" {
 		name = "Saved migration"
 	}
-	v.d = ui.NewDrawer("Verification", ui.VBox(13, v.nav, v.body), v.refresh).Center(800)
+	outer := ui.VBox(0, v.nav, spaceOver(16, 0, v.body))
+	v.d = ui.NewDrawer("Verification", outer, v.refresh).Center(800)
 	v.d.SetSub(name)
+	outer.Bleed = 21
 	v.d.SetLook(ui.DrawerLook{Mark: "M8 5H5v16h14V5h-3M8 3h8v4H8zM8 14l3 3 5-6", Title: 19, TitleMin: 17, SubSize: 12,
 		PadX: [3]float64{13, 2, 21}, HeadTop: 14, HeadBottom: 11, BodyBottom: 20, FootY: 11, NoLine: true})
 	v.d.SetFootLead(grow(v.msg), nil)
@@ -437,7 +440,7 @@ func (n *vrNav) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	if len(n.items) == 0 {
 		return ui.Size{W: avail.W, H: 1}
 	}
-	return ui.Size{W: avail.W, H: 36}
+	return ui.Size{W: avail.W, H: 35}
 }
 
 func (n *vrNav) Layout(x *ui.Ctx, r ui.Rect) {
@@ -455,16 +458,18 @@ func (n *vrNav) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	blue := t.Themed(ui.Hex("#164fc0"), ui.TwinText)
 	line := t.Themed(ui.Hex("#245edb"), ui.TwinText)
-	c.FillRect(ui.Rect{X: n.Bounds.X, Y: n.Bounds.Bottom() - 1, W: n.Bounds.W, H: 1}, t.Border)
+	// The line runs through the window's side padding.
+	pad := math.Min(21, math.Max(13, x.WindowSize().W*0.02))
+	c.FillRect(ui.Rect{X: n.Bounds.X - pad, Y: n.Bounds.Bottom() - 1, W: n.Bounds.W + 2*pad, H: 1}, t.Border)
 	for i, it := range n.items {
 		r := n.rects[i]
 		on := it[0] == n.active || i == n.hover
 		col := t.Themed(ui.Hex("#495d75"), ui.TwinText)
 		if on {
 			col = blue
-			c.FillRect(ui.Rect{X: r.X, Y: r.Bottom() - 3, W: r.W, H: 3}, line)
+			c.FillRect(ui.Rect{X: r.X, Y: r.Bottom() - 4, W: r.W, H: 3}, line)
 		}
-		ui.TextCentered(c, n.font(x), col, r.X+2, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H - 6}, it[1])
+		ui.TextCentered(c, n.font(x), col, r.X+2, ui.Rect{X: r.X, Y: r.Y + 5, W: r.W, H: 17}, it[1])
 	}
 }
 
@@ -506,7 +511,7 @@ var rpcoBadgeColors = map[string]ui.ChipColors{
 }
 
 // vrStatus is vrStatus: a status badge.
-func vrStatus(status, label string) *ui.Chip {
+func vrStatus(status, label string) *ui.Box {
 	col := map[string]string{"pass": "ok", "fail": "stop", "warn": "check", "stale": "check", "exception": "check", "pending": "auto"}[status]
 	if label == "" {
 		label = rdyStatus[status]
@@ -514,17 +519,25 @@ func vrStatus(status, label string) *ui.Chip {
 			label = status
 		}
 	}
-	ch := ui.NewChip(label, ui.ChipNeutral)
-	ch.Colors = rpcoBadgeColors[col]
-	return ch
+	b := rpcoBadge(label, col)
+	l := b.Children[0].(*ui.Label)
+	l.LineHeight, l.Wrap = 1.46, false
+	return b
 }
+
+// softBlue is the page's --accent-soft: the light fill of a summary, a
+// picked choice and a reading.
+func softBlue(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#eff6ff"), ui.TwinFill) }
 
 // vrNote is .vr-note.
 func vrNote(text string) *ui.Label {
-	l := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneMuted)
-	l.Wrap = true
+	l := ui.Text(text, 12.22, ui.WeightNormal, ui.ToneMuted)
+	l.Wrap, l.ColorFn = true, vrMuted
 	return l
 }
+
+// vrMuted is #vrDialog's --muted.
+func vrMuted(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#495d75"), ui.TwinText) }
 
 func vrText(text string) *ui.Label {
 	l := ui.Text(text, 13, ui.WeightNormal, ui.ToneText)
@@ -567,7 +580,7 @@ func vrHero(title, detail, status, label string) *ui.Box {
 	}
 	b := ui.VBox(4, vrLine(true, line...), vrNote(detail))
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.AccentBg, GradTo: x.Theme.Panel, Deg: 105, Border: x.Theme.Border, BorderW: 1, Radius: 12, Padding: ui.Insets{Top: 13, Right: 15, Bottom: 13, Left: 15}}
+		return ui.Style{Background: softBlue(x), GradTo: x.Theme.Panel, Deg: 105, Border: x.Theme.Border, BorderW: 1, Radius: 12, Padding: ui.Insets{Top: 13, Right: 15, Bottom: 13, Left: 15}}
 	}
 	return b
 }
@@ -583,20 +596,13 @@ func vrEntry(kids ...ui.Widget) *ui.Box {
 
 // vrActions is .vr-actions: buttons at the right.
 func vrActions(kids ...ui.Widget) *ui.Box {
-	b := ui.HBox(8, append([]ui.Widget{ui.Spacer()}, kids...)...)
+	b := ui.HBox(0, ui.Spacer(), ui.HBox(10, kids...))
 	b.Align = ui.AlignCenter
 	return b
 }
 
 // vrFields is .vr-fields: fields side by side.
-func vrFields(kids ...ui.Widget) *ui.Box {
-	for _, k := range kids {
-		k.Base().Grow, k.Base().MinW = 1, 0
-	}
-	b := ui.HBox(10, kids...)
-	b.Align = ui.AlignStart
-	return b
-}
+func vrFields(kids ...ui.Widget) ui.Widget { return newAutoGrid(190, 10, kids...) }
 
 // vrIn is one .vr-field's input: a text field or a select.
 type vrIn struct {
@@ -626,7 +632,7 @@ func vrField(title, value string, opts [][2]string, hint string, onChange func()
 		}
 		in.sel = pageSelect(o, value)
 		in.sel.Label = title
-		in.sel.Height = 28
+		in.sel.Height, in.sel.FontSize, in.sel.Pad = 35, 12.22, 10
 		in.sel.OnChange = func(string) {
 			if onChange != nil {
 				onChange()
@@ -642,10 +648,11 @@ func vrField(title, value string, opts [][2]string, hint string, onChange func()
 		in.tf.Value = value
 		in.tf.Label = title
 		in.tf.Search = false
+		in.tf.Height, in.tf.FontSize, in.tf.Pad = 35.8, 12.22, 10
 		w = in.tf
 	}
 	w.Base().Grow = 1
-	in.box = ui.VBox(4, ui.Text(title, 12.5, ui.WeightSemibold, ui.ToneText), w)
+	in.box = ui.VBox(4, ui.Text(title, 12.22, 550, ui.ToneText), w)
 	return in
 }
 
@@ -689,13 +696,36 @@ func (v *vrWin) editFinding(id string, link *VrLink) {
 	v.message("", false)
 }
 
-// vrDetailsLink opens a fold's content as a right-side drawer (rule 330).
-func (v *vrWin) vrDetailsLink(label, title string, body func() ui.Widget) ui.Widget {
-	return ui.NewLinkButton(label, func() {
+// vrTick gives a tick box this window's size of text.
+func vrTick(c *ui.Checkbox) *ui.Checkbox {
+	c.FontSize, c.Side, c.Gap = 13, 13, 8
+	return c
+}
+
+// vrFold is a <summary> of this window, whose content opens as a right-side
+// drawer (rule 330).
+func (v *vrWin) vrFold(label, title string, body func() ui.Widget) *ui.LinkButton {
+	b := ui.NewLinkButton(label, func() {
 		d := ui.NewDrawer(title, body())
 		d.Width = 560
 		d.Open(v.r.ctx)
 	})
+	b.Fold, b.Size, b.Ink = true, 13, ui.Hex("#164fc0")
+	return b
+}
+
+// vrDetailsLink is a fold inside a panel, under a line of its own.
+func (v *vrWin) vrDetailsLink(label, title string, body func() ui.Widget) ui.Widget {
+	b := ui.VBox(0, ui.HBox(0, v.vrFold(label, title, body), ui.Spacer()))
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Insets{Top: 12, Bottom: 3}, Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
+	}
+	return b
+}
+
+// vrFoldPanel is a fold that is a panel itself.
+func (v *vrWin) vrFoldPanel(label, title string, body func() ui.Widget) ui.Widget {
+	return vrPanel(spaceOver(3, 12, ui.HBox(0, v.vrFold(label, title, body), ui.Spacer())))
 }
 
 // KeyParts are the sections.

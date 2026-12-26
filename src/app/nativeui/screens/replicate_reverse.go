@@ -128,7 +128,7 @@ func (r *Replicate) openReverse(agent, job string) *rvWin {
 	step.Between = wizardStepH
 	foot := ui.NewWizardFooter(v.next)
 	foot.Children = []ui.Widget{v.back, grow(v.why), v.next}
-	v.d = ui.NewDrawer("Protect in reverse", ui.VBox(8.4, v.stepper, step, foot)).Center(960)
+	v.d = ui.NewDrawer("Protect in reverse", ui.VBox(8.4, v.stepper, spaceOver(8, 0, step), foot)).Center(960)
 	v.d.OnClose = func() {
 		v.closed = true
 		if v.timer != nil {

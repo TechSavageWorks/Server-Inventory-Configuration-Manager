@@ -229,7 +229,7 @@ func (r *Replicate) openPostChecklist(agent, id string) *rpcoCtx {
 func (c *rpcoCtx) postCard() *ui.Box {
 	p := c.post
 	p.verify = ui.SecondaryButton("Verify again", "", func() { c.inspect(true) })
-	head := ui.HBox(8, ui.Text("After startup", 12.5, ui.WeightBold, ui.ToneText), ui.Spacer(), p.verify)
+	head := ui.HBox(8, ui.Text("After startup", 14, ui.WeightBold, ui.ToneText), ui.Spacer(), p.verify)
 	head.Align = ui.AlignCenter
 	adv := ui.SecondaryButton("DNS records and rollback", "", func() {
 		if c.dirty {
@@ -238,12 +238,12 @@ func (c *rpcoCtx) postCard() *ui.Box {
 		}
 		c.r.openJobDNS(c.agent, c.id)
 	})
-	p.auto = ui.VBox(4)
+	p.auto = ui.VBox(0)
 	p.rows = ui.VBox(0)
-	p.results = ui.VBox(6, p.auto, p.rows)
-	p.manual = ui.VBox(6)
+	p.results = ui.VBox(0, p.auto, p.rows)
+	p.manual = ui.VBox(8)
 	p.ticks, p.byApp = map[string]*ui.Checkbox{}, map[string]bool{}
-	p.card = rpcoCard(head, ui.HBox(0, adv, ui.Spacer()), p.results,
+	p.card = rpcoCard(head, adv, p.results,
 		formHelp("Confirm each item after testing the replacement. A responding computer alone does not confirm that the right server started."),
 		p.manual)
 	return p.card
@@ -299,7 +299,7 @@ func (c *rpcoCtx) drawPost(d VSSAnswer) {
 	}
 	loop()
 	row := func(title, label, tone string) {
-		p.rows.Children = append(p.rows.Children, rpcoRowW(title, label, tone))
+		p.rows.Children = append(p.rows.Children, postRow(title, label, tone))
 	}
 	if d.Target != nil && d.Target.Computer != "" {
 		row("Target management", "Responded - "+d.Target.Computer, "ok")
@@ -342,7 +342,7 @@ func (c *rpcoCtx) drawPost(d VSSAnswer) {
 			case x.b("match"):
 				label, tone = "Matches new IP", "ok"
 			}
-			p.rows.Children[idx] = rpcoRowW("DNS resolution", label, tone)
+			p.rows.Children[idx] = postRow("DNS resolution", label, tone)
 			c.r.relayout()
 		})
 	}
@@ -420,6 +420,7 @@ func (c *rpcoCtx) drawPost(d VSSAnswer) {
 	for _, it := range items {
 		it := it
 		cb := ui.NewCheckbox(it.text, checked[it.key], func(bool) { c.dirty = true })
+		cb.Height, cb.FontSize, cb.Side = 25, 14, 15
 		p.ticks[it.key] = cb
 		if covered[it.key] && !cb.Checked {
 			cb.Checked = true
@@ -429,6 +430,9 @@ func (c *rpcoCtx) drawPost(d VSSAnswer) {
 	}
 	c.r.relayout()
 }
+
+// postRow is a row of the checklist, in its window's own text size.
+func postRow(title, label, tone string) ui.Widget { return rpcoRowSize(title, label, tone, 14, 11) }
 
 // tickRow is a manual tick, with "(checked by the app)" when a passing
 // check ticked it.
@@ -450,11 +454,15 @@ func (c *rpcoCtx) acDraw(a *acAnswer) {
 	if a != nil {
 		when = "Last checked " + FmtWhen(a.At.UTC().Format(time.RFC3339), c.r.Now(), true)
 	}
-	head := ui.HBox(8, ui.Text("Checked by the app", 12.5, ui.WeightBold, ui.ToneText), formHelp(when), ui.Spacer())
-	head.Align = ui.AlignCenter
+	row := ui.HBox(8, ui.Text("Checked by the app", 14, ui.WeightBold, ui.ToneText), ui.Spacer(), formHelp(when))
+	row.Align = ui.AlignCenter
+	head := ui.VBox(0, row)
+	head.StyleFn = func(*ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Insets{Top: 6, Bottom: 7}, Border: ui.Color{R: 130, G: 145, B: 165, A: 56}, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
+	}
 	kids := []ui.Widget{head}
 	if a != nil && a.Err != "" {
-		kids = append(kids, rpcoRowW("Moved server", "Could not check: "+a.Err, "check"))
+		kids = append(kids, postRow("Moved server", "Could not check: "+a.Err, "check"))
 	} else if a != nil {
 		cutFix := false
 		var rows []ui.Widget
@@ -471,7 +479,7 @@ func (c *rpcoCtx) acDraw(a *acAnswer) {
 			if word == "" {
 				word = x.Result
 			}
-			rw := rpcoRowW(x.Name, word, tone)
+			rw := postRow(x.Name, word, tone)
 			rw.Base().Tooltip = x.Evidence
 			rows = append(rows, rw)
 			if x.Evidence != "" {

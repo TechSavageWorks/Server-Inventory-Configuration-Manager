@@ -41,7 +41,7 @@ func OpenMigHistoryDrawer(x *ui.Ctx, api API, post func(func()), o MhOpts) *MhDr
 	w := &MhDrawer{H: h}
 	w.Body = ui.VBox(10, formHelp("Loading migration history…"))
 	w.Status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	w.Status.Wrap, w.Status.Hidden = true, true
+	w.Status.Wrap = true
 	w.Export = ui.SecondaryButton("Export report…", "", nil)
 	w.Export.Tooltip = "Write this migration's history and cutover estimate as a web page, PDF, Word and Excel report"
 	w.Export.OnClick = func() {

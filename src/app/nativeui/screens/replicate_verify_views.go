@@ -12,15 +12,34 @@ import (
 
 // vrGuide is .vr-guide: numbered steps.
 func vrGuide(steps ...string) *ui.Box {
-	b := ui.VBox(10)
+	b := ui.VBox(14)
+	b.Style.Padding = ui.Insets{Top: 4, Bottom: 4}
 	for i, s := range steps {
-		n := ui.Text(strconv.Itoa(i+1), 12, ui.WeightBold, ui.ToneAccent)
-		n.Base().FixedW = 24
+		n := &vrNumber{n: strconv.Itoa(i + 1)}
 		row := ui.HBox(10, n, grow(vrText(s)))
 		row.Align = ui.AlignStart
+		if len(s) < 60 {
+			row.Align = ui.AlignCenter
+		}
 		b.Children = append(b.Children, row)
 	}
 	return b
+}
+
+// vrNumber is a step's number in its round badge.
+type vrNumber struct {
+	ui.Node
+	n string
+}
+
+func (b *vrNumber) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 24, H: 24} }
+func (b *vrNumber) Layout(_ *ui.Ctx, r ui.Rect)      { b.Bounds = r }
+func (b *vrNumber) Event(*ui.Ctx, *ui.Event) bool    { return false }
+func (b *vrNumber) Paint(x *ui.Ctx, c ui.Canvas) {
+	r := ui.Rect{X: b.Bounds.X, Y: b.Bounds.Y, W: 24, H: 24}
+	c.FillRoundRect(r, 12, softBlue(x))
+	f := x.Theme.SansFont(13, ui.WeightSemibold)
+	ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#164fc0"), ui.TwinText), r.X+(r.W-c.MeasureText(f, b.n).W)/2, r, b.n)
 }
 
 func nonEmpty(parts ...string) string {
@@ -136,7 +155,7 @@ func (v *vrWin) testEntry(t VrTest) ui.Widget {
 	who = vrField("Checked by", "", nil, "Operator name", ready)
 	result = vrField("Result", "", [][2]string{{"", "Choose a result"}, {"pass", "Passed"}, {"fail", "Failed"}}, "", ready)
 	note = vrField("What did you observe?", "", nil, "Leave out credentials and personal data", ready)
-	check = ui.NewCheckbox("I verified this isolated copy is the intended receiver and recovery point.", false, func(bool) { ready() })
+	check = vrTick(ui.NewCheckbox("I verified this isolated copy is the intended receiver and recovery point.", false, func(bool) { ready() }))
 	b = ui.PrimaryButton("Record result", func() {
 		v.send(map[string]any{"action": "test", "id": t.ID, "owner": who.val(), "status": result.val(), "note": note.val(), "confirmed": check.Checked}, "Test result recorded.")
 	})
@@ -180,7 +199,7 @@ func (v *vrWin) appEditor(apps []VrApp, current int) ui.Widget {
 	if kindV == "" {
 		kindV = "https"
 	}
-	details := vrFields()
+	details := newAutoGrid(190, 10)
 	desc := vrNote("")
 	var target, expected *vrIn
 	var kind *vrIn
@@ -197,7 +216,6 @@ func (v *vrWin) appEditor(apps []VrApp, current int) ui.Widget {
 			expected = vrField(spec[2], ev, nil, spec[3], nil)
 			details.Children = append(details.Children, expected.box)
 		}
-		vrFields(details.Children...)
 		desc.Text = spec[4]
 		v.relayout()
 	}
@@ -255,7 +273,7 @@ func (v *vrWin) ownerEntry(index int, phase string) ui.Widget {
 	fields = append(fields, who.box, result.box)
 	note = vrField("Observed outcome", "", nil, "Briefly describe the result without sensitive details", ready)
 	where := map[string]string{"source": "the source", "rehearsal": "an isolated rehearsal", "moved": "the moved server"}[phase]
-	confirm = ui.NewCheckbox("The owner checked this on "+where+".", false, func(bool) { ready() })
+	confirm = vrTick(ui.NewCheckbox("The owner checked this on "+where+".", false, func(bool) { ready() }))
 	record = ui.PrimaryButton("Record observation", func() {
 		v.send(map[string]any{"action": "observe", "phase": phase, "index": index, "id": copyIn.val(), "owner": who.val(), "status": result.val(), "note": note.val(), "confirmed": confirm.Checked}, "Owner observation recorded.")
 	})
@@ -313,7 +331,7 @@ func (v *vrWin) apps() []ui.Widget {
 		if actual == "source" {
 			which := vrField("Checking", phase, [][2]string{{"source", "Source before move"}, {"rehearsal", "Isolated rehearsal"}}, "", nil)
 			which.sel.OnChange = func(val string) { v.rehearse = val == "rehearsal"; v.owner = nil; v.draw() }
-			which.box.Base().FixedW = 240
+			which.box.Base().FixedW = 159
 			bar = append(bar, which.box)
 		} else {
 			bar = append(bar, ui.Text("Moved server", 13, ui.WeightBold, ui.ToneText))
@@ -327,7 +345,7 @@ func (v *vrWin) apps() []ui.Widget {
 			}))
 		}
 		line := ui.HBox(10, bar...)
-		line.Align = ui.AlignEnd
+		line.Align = ui.AlignCenter
 		out = append(out, line)
 		n := "The paired agent must confirm it is the moved server for this job."
 		switch {
@@ -426,7 +444,7 @@ func (v *vrWin) apps() []ui.Widget {
 		out = append(out, panel)
 	}
 	if len(runs) > 0 {
-		out = append(out, v.vrDetailsLink("Application history · "+strconv.Itoa(len(runs)), "Application history", func() ui.Widget {
+		out = append(out, v.vrFoldPanel("Application history · "+strconv.Itoa(len(runs)), "Application history", func() ui.Widget {
 			b := ui.VBox(9)
 			for _, r := range runs {
 				old := r.Revision != d.Readiness.Revision || r.Phase == "moved" && r.Cutover != d.Cutover
@@ -445,7 +463,7 @@ func (v *vrWin) ownerGoal() ui.Widget {
 	if rec.RTO > 0 {
 		label = "Access goal (RTO) · " + trendDuration(float64(rec.RTO*60))
 	}
-	return v.vrDetailsLink(label, "Recovery time goal", func() ui.Widget {
+	return v.vrFoldPanel(label, "Recovery time goal", func() ui.Widget {
 		b := ui.VBox(10, vrNote("Trends measures when the application owner confirms all selected workflows on the moved server. A successful boot alone cannot confirm access."))
 		if v.data.Phase == "moved" {
 			b.Children = append(b.Children, vrNote("The original goal stays with the completed move."))
@@ -580,7 +598,7 @@ func (v *vrWin) services() []ui.Widget {
 		if it.Plan.Mode == "start" {
 			t = "Startup"
 		}
-		var badge *ui.Chip
+		var badge *ui.Box
 		switch it.State {
 		case "running":
 			badge = vrStatus("pending", "In progress")
@@ -740,7 +758,7 @@ func (v *vrWin) editStep(id string, allowed []string) ui.Widget {
 		note = vrField("Observation", "", nil, prompts[a], validate)
 		fields.Children = []ui.Widget{owner.box, note.box}
 		if t := confirms[a]; t != "" {
-			confirmed = ui.NewCheckbox(t, false, func(bool) { validate() })
+			confirmed = vrTick(ui.NewCheckbox(t, false, func(bool) { validate() }))
 			fields.Children = append(fields.Children, confirmed)
 		}
 		if title != nil {
@@ -945,7 +963,7 @@ type vrFilter struct {
 	onClick func()
 }
 
-func (b *vrFilter) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: 120, H: 46} }
+func (b *vrFilter) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: 120, H: 44.5} }
 func (b *vrFilter) Layout(x *ui.Ctx, r ui.Rect)              { b.Bounds = r }
 
 func (b *vrFilter) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -953,7 +971,7 @@ func (b *vrFilter) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := b.Bounds
 	fill, line, ink := t.Panel, t.Border, t.Text
 	if b.on {
-		fill, line, ink = t.AccentBg, t.Themed(ui.Hex("#245edb"), ui.TwinText), t.Themed(ui.Hex("#164fc0"), ui.TwinText)
+		fill, line, ink = softBlue(x), t.Themed(ui.Hex("#245edb"), ui.TwinText), t.Themed(ui.Hex("#164fc0"), ui.TwinText)
 	} else if b.hover && !b.Disabled {
 		fill = t.Hover
 	}
@@ -962,7 +980,7 @@ func (b *vrFilter) Paint(x *ui.Ctx, c ui.Canvas) {
 	if b.Disabled {
 		ink = t.Muted
 	}
-	nf, lf := t.SansFont(19, ui.WeightBold), t.SansFont(12.5, ui.WeightNormal)
+	nf, lf := t.SansFont(18, ui.WeightBold), t.SansFont(11.28, ui.WeightNormal)
 	n := strconv.Itoa(b.n)
 	nw := c.MeasureText(nf, n).W
 	ui.TextCentered(c, nf, ink, r.X+10, r, n)
