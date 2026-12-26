@@ -686,6 +686,7 @@ async function fixture(browser,old=false){
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};consoleCalls.push({action,body:data,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
    if(action==='open'){
+    if(consoleOpt.error){send(400,{ok:false,error:consoleOpt.error});return;}
     if(consoleOpt.needSignIn){send(400,{ok:false,needSignIn:consoleOpt.needSignIn,error:'Sign in to vCenter or ESXi in Discovery first; the console uses that session.'});return;}
     const caps=consoleOpt.caps||{display:'live',keyboard:true,mouse:true,typeText:true,clipToGuest:true,clipFrom:true,clipFromWhy:'Text the VM copies arrives here when VMware Tools passes it on.',filesTo:true,filesFrom:true,filesHow:'Through VMware Tools, with an account in the VM.',native:['vmrc'],notes:['Nothing is installed in the VM.']};
     consoleStreams.view={id:'cn1',target:data,platform:'VMware',where:'esx01.example.com (WebMKS)',caps,status:'connected',message:'',typing:false};
@@ -3200,7 +3201,12 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.consoleOpt.needSignIn='vmware';await viaTask(f,'#vmConsoleButton');
   await f.page.waitForFunction(()=>/could not open/.test(document.querySelector('#cnOverlayBox').textContent));
   assert((await f.page.locator('#cnOverlayBox').textContent()).includes('Sign in to vCenter or ESXi'));
-  f.consoleOpt.needSignIn='';await f.page.locator('#cnOverlayBox button',{hasText:'Try again'}).click();
+  // Windows' own paragraph is explained, and kept whole under Details (rule 479).
+  f.consoleOpt.needSignIn='';f.consoleOpt.error='Could not connect to vm-host.example.com: The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting.';
+  await f.page.locator('#cnOverlayBox button',{hasText:'Try again'}).click();await f.page.waitForFunction(()=>/This computer cannot sign in/.test(document.querySelector('#cnOverlayBox').textContent));
+  assert(!(await f.page.locator('#cnOverlayBox p').allTextContents()).join(' ').includes('TrustedHosts'));assert.equal(await f.page.locator('#cnOverlayBox .err-detail pre').textContent(),f.consoleOpt.error);
+  if(process.env.SIMM_LM_SHOT){await f.page.locator('#cnOverlayBox .err-detail summary').click();await f.page.screenshot({path:process.env.SIMM_LM_SHOT+'/console-error.png'});}
+  f.consoleOpt.error='';await f.page.locator('#cnOverlayBox button',{hasText:'Try again'}).click();
   await f.page.waitForFunction(()=>document.querySelector('#cnOverlay').classList.contains('hidden'));
   const open=f.consoleCalls.filter(c=>c.action==='open').at(-1);assert.deepEqual({p:open.body.platform,id:open.body.id,name:open.body.name},{p:'vmware',id:'vm-app01',name:'APP01'});
   await f.page.waitForFunction(()=>{const c=document.querySelector('#cnScreen canvas');if(!c||c.width!==640)return false;const d=c.getContext('2d').getImageData(10,10,1,1).data;return d[1]===200&&d[0]===30;});
@@ -8490,10 +8496,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  }finally{await f.close();}});
  await check('A plan waiting for its Hyper-V host connects right there, and failed copies have Retry',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString(),host='192.0.2.45',blocked='Connect to the Hyper-V host '+host+' below: connecting with your current sign-in failed (Access is denied). Use an account that is an administrator on '+host+'.';
-  f.state.vmware=Object.assign(vmwareIdle(),{server:'vc01.example.com',account:'admin@vsphere.local',hvRemote:{connected:false,serial:1,waiting:[{host,text:blocked}]}});
+  f.state.vmware=Object.assign(vmwareIdle(),{server:'vc01.example.com',account:'admin@vsphere.local',hvRemote:{connected:false,serial:1,waiting:[{host,text:blocked,details:'Connecting to remote server failed: Access is denied.'}]}});
   f.plans.plans.push({id:'p1',name:'Remote wave',server:'vc01.example.com',paused:false,blocked,settings:{syncMinutes:60,concurrency:2,copyRoot:'C:\\ClusterStorage\\Volume1\\Copies',vmFolder:'C:\\ClusterStorage\\Volume1\\VMs',startAt:now,remoteHost:host},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:1},vms:[{id:'vm-app01',name:'APP01',wave:1,state:'failed',seeded:false,failures:1,error:'Post "https://vc01.example.com/sdk": read tcp 192.0.2.32:57663->192.0.2.35:443: wsarecv: A connection attempt failed because the connected party did not properly respond after a period of time.'}]});
   await goTool(f,'plans');await f.page.waitForSelector('#mpHvConnect:not(.hidden)');
-  const text=await f.page.locator('#mpHvConnect').textContent();assert(text.includes('Connect to the Hyper-V host '+host+' so the plans that use it can copy'),text);assert(!/Move VMs|New migration/.test(text),'no trip to another tool');
+  const text=await f.page.locator('#mpHvConnect').textContent();assert(text.includes('Connect to the Hyper-V host '+host+' so the plans that use it can copy'),text);assert(!/Move VMs|New migration/.test(text),'no trip to another tool');assert.equal(await f.page.locator('#mpHvConnect .err-detail pre').textContent(),'Connecting to remote server failed: Access is denied.');
   assert(await f.page.locator('#mpBlocked').isHidden(),'the reason is said once, in the box');
   // The failed copy offers one-click retry (the error catalog's fix).
   await goPlanVms(f);const retry=f.page.locator('#asPane [data-err-fix="retry"]').first();await retry.waitFor();await retry.click();

@@ -658,3 +658,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [476](rules/471-480.md#rule-476) | A drive the application mounted in its own folder is a receiving drive like any other |
 | [477](rules/471-480.md#rule-477) | The final copy doesn't wait for files that Windows holds open |
 | [478](rules/471-480.md#rule-478) | The target server restarts by itself only when the person chose that |
+| [479](rules/471-480.md#rule-479) | A Windows error is explained first and kept whole under Details |

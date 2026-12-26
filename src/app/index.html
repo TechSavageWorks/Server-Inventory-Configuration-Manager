@@ -36661,7 +36661,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     list.forEach(function(w,i){
       var part=el('div','hv-wait');part.setAttribute('data-hv-wait-host',w.host);
       part.appendChild(el('strong','mp-signin-title',(w.connecting?'Connecting to ':'Connect to ')+'the Hyper-V host '+w.host+' so the plans that use it can copy'));
-      var t=el('span','vm-note',w.text);t.setAttribute('data-hv-wait-text',w.host);part.appendChild(t);
+      var t=el('span','vm-note',w.text);t.setAttribute('data-hv-wait-text',w.host);part.appendChild(t);if(w.details){detailFold(part,w.details,'hvwait:'+w.host);}
       if(!w.connecting){
         var idp=where+'Hv'+i,f=hvWaitForm[w.host]=hvWaitForm[w.host]||{user:w.user||'',other:!!w.user},fields=el('div','mp-signin-row');
         var user=document.createElement('input');user.type='text';user.id=idp+'User';user.autocomplete='off';user.spellcheck=false;user.maxLength=256;user.placeholder='Account, for example EXAMPLE\\admin';user.setAttribute('aria-label','Account for '+w.host);user.value=f.user;user.addEventListener('input',function(){f.user=user.value;});
@@ -44462,7 +44462,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!s){box.appendChild(el('h3','','No console is open'));box.appendChild(el('p','','Open a console from a VM\'s page, a migration plan, Jobs or Start VMs from copies.'));}
     else if(s.pending){box.appendChild(el('h3','','Opening the console of '+(s.target.name||s.target.id)));box.appendChild(el('p','','Connecting to '+cnPlatformName(s.target.platform)+(s.target.host?' on '+s.target.host:'')+'.'));}
     else if(s.error){
-      box.appendChild(el('h3','','The console could not open'));box.appendChild(el('p','selectable',s.error));
+      box.appendChild(el('h3','','The console could not open'));var em=msgParts(s.error),eh=(s.target&&s.target.host)||'';[em.say,em.todo].forEach(function(t){if(t){box.appendChild(el('p','selectable',eh?t.replace('that server',eh):t));}});if(em.details&&em.details!==em.say){detailFold(box,em.details,'cn:'+s.key);}
       action('Try again',true,function(){openConsole(s.target);});
       if(s.needSignIn){action(s.needSignIn==='vmware'?'Sign in to vCenter or ESXi':'Connect to '+cnPlatformName(s.needSignIn),false,function(){cnHide();showTool(s.needSignIn==='vmware'?'environment':'movevms');});}
       action('Close',false,function(){cnCloseSession(s);});
