@@ -174,6 +174,7 @@ type rpcoCtx struct {
 	drives                     *ui.Box
 	driveGB                    map[string]*ui.TextField
 	driveSched                 map[string]*ui.Checkbox
+	driveRows                  []*ui.Box
 	auditNote                  *ui.Label
 	status                     *ui.Label
 	save                       *ui.Button
@@ -340,9 +341,9 @@ func (c *rpcoCtx) build() {
 	if c.sourceIP != "" {
 		src = "Source connection - " + c.sourceIP
 	}
-	head := ui.HBox(8, ui.Text("Network and DNS", 12.5, ui.WeightBold, ui.ToneText), ui.Spacer(), formHelp(src))
+	head := ui.HBox(8, ui.Text("Network and DNS", 14, ui.WeightBold, ui.ToneText), ui.Spacer(), formHelp(src))
 	head.Align = ui.AlignCenter
-	netKids := []ui.Widget{head, wideField("Will the server keep its IP address?", c.network), c.changeBox, c.netNote, c.nameBox}
+	netKids := []ui.Widget{head, spaceOver(8, 0, wideField("Will the server keep its IP address?", c.network)), c.changeBox, c.netNote, c.nameBox}
 	if c.editor == nil {
 		jd := ui.SecondaryButton("Review DNS records and rollback", "", func() {
 			if c.dirty {
@@ -351,22 +352,22 @@ func (c *rpcoCtx) build() {
 			}
 			c.r.openJobDNS(c.agent, c.id)
 		})
-		netKids = append(netKids, jd)
+		netKids = append(netKids, ui.HBox(0, jd, ui.Spacer()))
 	}
 	netCard := rpcoCard(netKids...)
 
 	// Shadow copies and Previous Versions.
 	c.storage = pageSelect([]ui.Option{{Value: "review", Text: "Review recommendations"}, {Value: "match", Text: "Match safe limits and existing schedules"}, {Value: "custom", Text: "Customize by drive"}, {Value: "skip", Text: "Leave unchanged"}, {Value: "later", Text: "Decide at cutover"}}, "review")
 	c.drives = ui.VBox(8)
-	c.storageF = wideField("After the replacement starts", c.storage)
+	c.storageF = spaceOver(8, 0, wideField("After the replacement starts", c.storage))
 	c.storageF.Base().Hidden = c.post != nil
 	c.auditNote = formHelp("")
-	stKids := []ui.Widget{ui.Text("Shadow copies and Previous Versions", 12.5, ui.WeightBold, ui.ToneText),
+	stKids := []ui.Widget{ui.Text("Shadow copies and Previous Versions", 14, ui.WeightBold, ui.ToneText),
 		formHelp("The Previous Versions of files made so far do not come along, whether a drive is copied as a disk or as files. They stay on the old server, so keep it as long as someone may need an older version. Backup snapshots do not imply a Previous Versions schedule."),
 		c.storageF, c.drives, c.auditNote}
 	if c.editor == nil {
 		adv := ui.SecondaryButton("Advanced shadow copy settings", "", c.openAdvanced)
-		stKids = append(stKids, adv)
+		stKids = append(stKids, ui.HBox(0, adv, ui.Spacer()))
 	}
 	c.storageCard = rpcoCard(stKids...)
 	c.storageCard.Hidden = c.linux
@@ -406,10 +407,13 @@ func (c *rpcoCtx) build() {
 	r.rpco = c
 }
 
+// rpcoLineCol is rgba(128,147,172,.3), the lines of #rpcoDialog's cards.
+var rpcoLineCol = ui.Color{R: 128, G: 147, B: 172, A: 77}
+
 func rpcoCard(kids ...ui.Widget) *ui.Box {
 	b := ui.VBox(8, kids...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Uniform(12)}
+		return ui.Style{BorderW: 1, Radius: 9, Border: rpcoLineCol, Background: ui.Color{R: 128, G: 147, B: 172, A: 18}, Padding: ui.Insets{Top: 11, Right: 13, Bottom: 11, Left: 13}}
 	}
 	return b
 }
@@ -522,11 +526,8 @@ func (c *rpcoCtx) sync() {
 	}
 	st := c.storage.Value
 	c.drives.Hidden = st == "later" || st == "skip"
-	for k, f := range c.driveGB {
-		f.Base().Hidden = st != "custom"
-		if cb := c.driveSched[k]; cb != nil {
-			cb.Base().Hidden = st != "custom"
-		}
+	for _, row := range c.driveRows {
+		row.Hidden = st != "custom"
 	}
 	c.r.relayout()
 }
@@ -584,7 +585,7 @@ func (c *rpcoCtx) inspect(refresh bool) {
 // space on the target and, for Customize by drive, a limit and schedule.
 func (c *rpcoCtx) drawDrives(d VSSAnswer) {
 	var kids []ui.Widget
-	c.driveGB, c.driveSched = map[string]*ui.TextField{}, map[string]*ui.Checkbox{}
+	c.driveGB, c.driveSched, c.driveRows = map[string]*ui.TextField{}, map[string]*ui.Checkbox{}, nil
 	var vols []VSSVolPlan
 	if d.Plan != nil {
 		vols = d.Plan.Volumes
@@ -657,20 +658,17 @@ func (c *rpcoCtx) drawDrives(d VSSAnswer) {
 		gbF := wideField("Maximum GB", gb)
 		gbRow := ui.HBox(12, gbF, sched)
 		gbRow.Align = ui.AlignEnd
-		title := ui.Text(k+":  "+tagText, 12.5, ui.WeightSemibold, ui.ToneText)
+		c.driveRows = append(c.driveRows, gbRow)
+		title := ui.Text(k+": "+tagText, 14, ui.WeightBold, ui.ToneText)
 		title.Wrap = true
-		kids = append(kids, ui.VBox(4, title, formHelp(info), formHelp(advice), gbRow))
-		// The row's custom fields follow the storage choice.
-		gbF.Base().Hidden = false
+		row := ui.VBox(5, title, formHelp(info), formHelp(advice), gbRow)
+		row.StyleFn = func(x *ui.Ctx) ui.Style {
+			return ui.Style{BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Border: rpcoLineCol, Padding: ui.Insets{Top: 9, Bottom: 8}}
+		}
+		kids = append(kids, row)
 	}
 	c.drives.Children = kids
 	c.sync()
-	for k := range c.driveGB {
-		hide := c.storage.Value != "custom"
-		c.driveGB[k].Base().Hidden = hide
-		c.driveSched[k].Base().Hidden = hide
-	}
-	c.r.relayout()
 }
 
 // doSave is rpcoSave.
@@ -847,12 +845,21 @@ func (c *rpcoCtx) openAdvanced() {
 }
 
 // openCutover is the editor's Cutover settings… (rpcoEditor) and, for a
-// saved job, rpcoChangeOpen: a new destination is still a draft, so the
-// plan is never saved against the old target from here.
+// saved job, rpcoChangeOpen, whose settings are saved at once. A new
+// destination is still a draft: its plan is never saved against the old
+// target from here.
 func (e *rpEditor) openCutover() {
-	id := ""
-	if e.job != nil {
-		id = e.job.Spec.ID
+	if e.job == nil {
+		e.r.openCutoverSettings(e.agent, "", e)
+		return
 	}
-	e.r.openCutoverSettings(e.agent, id, e)
+	to := "local"
+	if addr, _, _ := e.fields.Values(); !e.useLocal && !e.r.state.isLocal(addr) {
+		to = vssHostOf(addr)
+	}
+	if e.cutover == nil && to == e.r.vssTarget(*e.job) {
+		e.r.openCutoverSettings(e.agent, e.job.Spec.ID, nil)
+		return
+	}
+	e.r.openCutoverSettings(e.agent, e.job.Spec.ID, e)
 }

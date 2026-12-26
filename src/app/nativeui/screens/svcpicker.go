@@ -241,7 +241,7 @@ func (j *Jobs) openServices(src JobRow, current string, use func(string)) *SvcPi
 	})
 	cancel := ui.SecondaryButton("Cancel", "", func() { p.dlg.Close() })
 	p.apply = ui.PrimaryButton("Use selected services", p.use)
-	p.dlg = actDialog(j.ctx, "Select services to stop at cutover", ui.VBox(10, ui.VBox(2, host, note), tools, p.count, p.list, p.impactL))
+	p.dlg = actDialog(j.ctx, "Select services to stop at cutover", ui.VBox(10, ui.VBox(2, host, note), tools, p.count, newViewBox(p.list), p.impactL))
 	p.dlg.Width = 790
 	p.dlg.SetPadding(ui.Insets{Top: 12, Right: 14, Bottom: 14, Left: 14}, ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14})
 	p.dlg.Foot = []ui.Widget{p.clear, cancel, p.apply}
@@ -394,6 +394,7 @@ func (p *SvcPicker) draw() {
 			st := ui.Style{Padding: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
 			if sel {
 				// .svc-row.is-selected: inset 3px 0 var(--accent).
+				st.Background = x.Theme.AccentBg
 				st.Border, st.BorderW, st.BorderSides = x.Theme.Accent, 3, ui.Sides(false, false, false, true)
 			}
 			return st
@@ -415,7 +416,9 @@ func (p *SvcPicker) draw() {
 		} else if d.err != "" {
 			t = "Close this window to enter service names manually. Confirm them on the source before cutover."
 		}
-		rows = append(rows, formHelp(t))
+		none := ui.VBox(0, formHelp(t))
+		none.Style.Padding = ui.Uniform(12)
+		rows = append(rows, none)
 	}
 	p.list.Children = rows
 	p.recom.Disabled = recommended == 0 || d.loading || d.err != ""

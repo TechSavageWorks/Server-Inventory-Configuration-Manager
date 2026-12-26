@@ -834,8 +834,13 @@ func TestReplicateCutoverSettings(t *testing.T) {
 	_, j, _ := r.job("a1", "j1")
 	e := r.openEditor("a1", &j)
 	q.drain(func() bool { return e.disks != nil })
+	// A saved job's settings are saved at once; a draft stays in the editor.
 	e.openCutover()
-	c := r.rpco
+	if c := r.rpco; c.editor != nil || c.save.Text != "Save settings" {
+		t.Fatalf("saved job opened a draft: %q", c.save.Text)
+	}
+	r.rpco.close()
+	c := r.openCutoverSettings("a1", "j1", e)
 	q.drain(func() bool { return !c.save.Disabled && len(c.driveGB) == 1 })
 	if c.network.Value != "keep" || c.storage.Value != "review" || !c.changeBox.Hidden {
 		t.Fatalf("filled %q %q %v", c.network.Value, c.storage.Value, c.changeBox.Hidden)
@@ -855,7 +860,7 @@ func TestReplicateCutoverSettings(t *testing.T) {
 	c.host.SetValue("sql01.example.com")
 	c.storage.Value = "custom"
 	c.storage.OnChange("custom")
-	if c.driveGB["D"].Base().Hidden {
+	if len(c.driveRows) != 1 || c.driveRows[0].Hidden {
 		t.Fatal("custom limit hidden")
 	}
 	c.driveGB["D"].SetValue("12")

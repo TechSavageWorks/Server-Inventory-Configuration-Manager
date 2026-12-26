@@ -260,7 +260,8 @@ func NewJobs(api API) *Jobs {
 	j.tasks = &ui.TaskList{}
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
 	j.pane.Remember(&placePane{places: func() *Places { return j.Places }, key: "as"}, j.relayout)
-	rowMenus{ctx: func() *ui.Ctx { return j.ctx }, list: j.list, pane: j.pane, std: stdJobs, def: regexp.MustCompile(`^Open\b`), consoles: j.Consoles}.attach()
+	rowMenus{ctx: func() *ui.Ctx { return j.ctx }, list: j.list, pane: j.pane, std: stdJobs, def: regexp.MustCompile(`^Open\b`), consoles: j.Consoles,
+		fix: func(key string) (string, func()) { return j.rowFix(j.row(key)) }}.attach()
 
 	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
 	j.cpb = newCpBanner(func() { j.OpenCheckpoints(j.ctx) })

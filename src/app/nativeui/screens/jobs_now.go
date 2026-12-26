@@ -629,7 +629,8 @@ func lastW(x *ui.Ctx, r JobRow, text string) float64 {
 	if hint, _ := lastHint(r); hint != "" {
 		w = math.Max(w, x.Measure(hf, hint).W)
 	}
-	return w
+	// A hair of room: at 150% the parts' widths round up one by one.
+	return w + 3
 }
 
 // paintLast draws the Last copy cell: the time, then a check (changed

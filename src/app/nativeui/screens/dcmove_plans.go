@@ -203,9 +203,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 		kids = append(kids, hl)
 	}
 	if ready := s.Ready[p.ID]; ready != "" && running == "" {
-		w := ui.Text(ready, 12.5, ui.WeightNormal, ui.ToneWarn)
-		w.Wrap = true
-		kids = append(kids, card("", w))
+		kids = append(kids, warnAlert(ready))
 	}
 	if next != "" {
 		if need := d.planPasswords(p, next); len(need) > 0 {

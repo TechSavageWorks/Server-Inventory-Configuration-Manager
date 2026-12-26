@@ -315,9 +315,9 @@ func (w *cutWin) build(j RpJob) {
 
 	w.steps = ui.VBox(0)
 	w.liveText = formHelp("")
-	w.shutdown = ui.NewCheckbox("Shut down the source server after the final copy succeeds", true, func(bool) { w.sync(); w.loadEstimate() })
+	w.shutdown = ui.NewCheckbox("Shut down the source server after the final copy succeeds", true, func(bool) { w.sync(); w.loadEstimate(); w.drawReview(w.reviewEntry) })
 	w.self = ui.NewCheckbox("I will shut down the source server before the target takes over", false, func(bool) { w.sync() })
-	w.restart = ui.NewCheckbox("Restart the target server when the copy is ready", false, func(bool) { w.sync(); w.loadEstimate() })
+	w.restart = ui.NewCheckbox("Restart the target server when the copy is ready", false, func(bool) { w.sync(); w.loadEstimate(); w.drawReview(w.reviewEntry) })
 	vb := ui.VBox(6, ui.Text("Final copy and check", 12.5, ui.WeightSemibold, ui.ToneText))
 	for _, v := range cutVerify {
 		v := v

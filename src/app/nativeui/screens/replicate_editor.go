@@ -262,7 +262,12 @@ func (e *rpEditor) build(a RpAgentRow) {
 	recvStartHelp := richHelp("Starts the receiver on that Windows computer through PowerShell remoting, as Install agents does, and fills in the receiver below. A receiver already running, or receiver media on a new machine, can be picked with **Find receivers** instead.")
 	two := newEqualCols(2, 10)
 	two.Children = []ui.Widget{rc, rf}
-	startBox := ui.VBox(8, two, e.recvSign.box, ui.HBox(10, ru, rp), startRow, recvStartHelp)
+	for _, f := range []ui.Widget{ru, rp} {
+		if b, ok := f.(*ui.Box); ok {
+			b.Style.Padding.Top = 8
+		}
+	}
+	startBox := ui.VBox(8, spaceOver(8, 0, two), ui.VBox(0, e.recvSign.box, ui.HBox(10, ru, rp)), ui.VBox(4, startRow, recvStartHelp))
 
 	e.targetSel = pageSelect(nil, "")
 	e.targetSel.OnChange = func(string) { e.pickTarget() }
@@ -307,7 +312,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.readNote = formHelp("")
 	diskHead := ui.HBox(10, subhead("Disks to replicate"), e.refresh, e.readNote)
 	diskHead.Align = ui.AlignCenter
-	e.disksBox = ui.VBox(8)
+	e.disksBox = ui.VBox(0)
 	e.fixed = pageSelect([]ui.Option{{Value: "", Text: "Grow as data is written (dynamic, recommended)"}, {Value: "fixed", Text: "Take their full size now (fixed)"}}, "")
 	if spec.FixedDisks {
 		e.fixed.Value = "fixed"
@@ -393,30 +398,34 @@ func (e *rpEditor) build(a RpAgentRow) {
 	checksRow.Align = ui.AlignCenter
 	checksBox := linedBox(8, ui.Insets{Top: 5.6, Right: 8.4, Bottom: 5.6, Left: 8.4}, checksRow)
 	e.buildFiles()
-	e.method = ui.NewLinkButton("Settings this copy method uses", e.openMethod)
+	e.method = foldText("Settings this copy method uses", 12, false, "#52647c", e.openMethod)
+	methodCard := linedBox(9, ui.Insets{Top: 11, Right: 11, Bottom: 11, Left: 11}, e.method)
 	intervalF := grow(formField("Replicate", e.interval))
 	e.fv.intervalF = intervalF
 	recvHelp := richHelp("The copies are written by a **receiver**: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.")
-	body := ui.VBox(10,
-		help, health, checksBox,
-		formField("Job name", e.name),
-		subhead("Where the copy goes"), recvHelp,
-		ui.VBox(6, e.localOpt, e.remoteOpt),
-		e.localBox, e.remoteBox, fanRow,
-		diskHead,
-		formHelp("Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked."),
-		e.disksBox, e.fixedBox, e.fv.box, e.method,
-		subhead("Schedule and network"),
+	over := func(top float64, w ui.Widget) ui.Widget { return spaceOver(top, 0, w) }
+	targets := ui.VBox(8, e.localOpt, e.remoteOpt)
+	targets.Style.Padding = ui.Insets{Top: 10, Bottom: 4.2}
+	body := ui.VBox(8,
+		over(2.8, help), spaceOver(0, 8, health), over(8, checksBox),
+		over(8, formField("Job name", e.name)),
+		over(8.4, subhead("Where the copy goes")), over(2.8, recvHelp),
+		targets,
+		e.localBox, e.remoteBox, over(8, fanRow),
+		over(8.4, diskHead),
+		over(2.8, formHelp("Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked.")),
+		e.disksBox, e.fixedBox, e.fv.box, methodCard,
+		over(8.4, subhead("Schedule and network")),
 		e.planNote, e.fv.intervalNote,
-		endRow(intervalF, grow(formField("Alert when the recovery point is older than (minutes)", e.rpo))),
-		compRow,
-		endRow(grow(formField("Bandwidth limit in Mbps (0 for no limit)", e.limit)), grow(formField("During business hours, in Mbps (0 for no limit)", e.bizLimit))),
-		endRow(grow(formField("Business hours start (hour, 0 to 24)", e.bizStart)), grow(formField("Business hours end (same as start for none)", e.bizEnd))),
-		endRow(grow(formField("Keep free on a Windows server's volumes (% of each, 0 and 0 for no check)", e.spacePct)), grow(formField("and at least (GB)", e.spaceGB))),
-		formHelp("A round waits, instead of taking its shadow copies, while a volume it reads has less free space than this, and checks again every 5 minutes. Waiting is not a failure."),
-		subhead("Cutover"),
-		ui.VBox(4, svcLabel, svcRow), e.noStops, e.shutdown, e.lockShares, e.cutHint,
-		e.rescanFirst, e.growJournal, e.fullRead, e.liveCp, coRow)
+		over(8, endRow(intervalF, grow(formField("Alert when the recovery point is older than (minutes)", e.rpo)))),
+		over(8, compRow),
+		over(8, endRow(grow(formField("Bandwidth limit in Mbps (0 for no limit)", e.limit)), grow(formField("During business hours, in Mbps (0 for no limit)", e.bizLimit)))),
+		over(8, endRow(grow(formField("Business hours start (hour, 0 to 24)", e.bizStart)), grow(formField("Business hours end (same as start for none)", e.bizEnd)))),
+		over(8, endRow(grow(formField("Keep free on a Windows server's volumes (% of each, 0 and 0 for no check)", e.spacePct)), grow(formField("and at least (GB)", e.spaceGB)))),
+		over(8.4, formHelp("A round waits, instead of taking its shadow copies, while a volume it reads has less free space than this, and checks again every 5 minutes. Waiting is not a failure.")),
+		over(8.4, subhead("Cutover")),
+		over(8, ui.VBox(4, svcLabel, svcRow)), e.noStops, over(8, e.shutdown), over(8, e.lockShares), e.cutHint,
+		over(8, e.rescanFirst), over(8, e.growJournal), over(8, e.fullRead), over(8, e.liveCp), coRow)
 
 	title := "New replication job on " + host
 	saveText := "Save and start"
@@ -1071,29 +1080,23 @@ func (e *rpEditor) renderDisks() {
 			tf.OnChange = func(v string) { pk.Target = v; e.touched = true; e.sync() }
 			field = tf
 		}
-		goesKids := []ui.Widget{ui.Text("Goes to", 12, ui.WeightSemibold, ui.ToneText)}
-		var why *ui.Label
+		field.Base().Hidden = false
+		goes := wideField("Goes to", field).(*ui.Box)
+		goes.Gap = 2.8
 		if e.supportsFiles() {
-			how, w := e.howSelect(d, pk, sv != nil)
-			why = w
+			how, why := e.howSelect(d, pk, sv != nil)
 			mode := e.howMode(pk.How)
 			field.Base().Hidden = mode == "files" || mode == "sysfiles"
-			goesKids = append(goesKids, grow(ui.VBox(6, how, field)))
-		} else {
-			field.Base().Hidden = false
-			goesKids = append(goesKids, grow(field))
+			parts := []ui.Widget{goes.Children[0], how}
+			if why != nil {
+				why.Base().Hidden = why.Text == ""
+				parts = append(parts, why)
+			}
+			goes.Children = append(parts, field)
 		}
-		goes := ui.HBox(8, goesKids...)
-		goes.Align = ui.AlignCenter
-		goes.Style.Padding = ui.Insets{Left: 24}
-		row = append(row, goes)
-		if why != nil {
-			why.Base().Hidden = why.Text == ""
-			wrap := ui.VBox(0, why)
-			wrap.Style.Padding = ui.Insets{Left: 24}
-			row = append(row, wrap)
-		}
-		box := ui.VBox(4, row...)
+		goes.Style.Padding = ui.Insets{Top: 2, Bottom: 4.2}
+		box := &rpDiskRow{}
+		box.Children = append(row, goes)
 		kids = append(kids, box)
 	}
 	if e.job != nil {
@@ -1468,7 +1471,7 @@ func (e *rpEditor) fanLoad(spec RpSpec) {
 	}
 	e.fanAdd = ui.SecondaryButton("Add another target", "", func() { e.addAlso(rpAlsoSpec{}) })
 	e.fanWhy = formHelp("")
-	e.fanOpen = ui.NewLinkButton("More targets and chains", e.openFan)
+	e.fanOpen = foldText("More targets and chains", 12, true, "#1f5fbf", e.openFan)
 	e.fanNote = formHelp("")
 	e.fanCount()
 }

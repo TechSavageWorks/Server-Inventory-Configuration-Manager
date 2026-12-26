@@ -62,7 +62,7 @@ func (r *Replicate) openJobLog(agent, id string, fromCutover bool) *rpLogWin {
 	save := ui.SecondaryButton("Save as…", "", w.save)
 	refresh := ui.SecondaryButton("Refresh", "", func() { w.setStatus("Refreshing…", false); w.fetch(false, false) })
 	bar := ui.HBox(8, copyB, save, refresh, w.follow, w.onlyC, w.filter)
-	bar.Wrap, bar.RowGap, bar.Align = true, 8, ui.AlignCenter
+	bar.Align = ui.AlignCenter
 	w.count = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	meta := ui.HBox(8, w.count, ui.Spacer(), w.status)
