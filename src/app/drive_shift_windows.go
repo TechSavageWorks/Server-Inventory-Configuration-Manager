@@ -245,7 +245,7 @@ func (m *mvWindows) Shifting() (*shJob, error) {
 }
 
 func (m *mvWindows) Shift(disk int, guid string, by int64) error {
-	return m.shiftWith(func(ctx context.Context, log mvLog) error {
+	return m.shiftWith(fmt.Sprintf("Move a partition on disk %d", disk), func(ctx context.Context, log mvLog) error {
 		j, err := m.prepareShift(ctx, disk, guid, by, log)
 		if err != nil {
 			return err
@@ -256,7 +256,7 @@ func (m *mvWindows) Shift(disk int, guid string, by int64) error {
 
 // ContinueShift goes on with a move that was paused or cut off.
 func (m *mvWindows) ContinueShift() error {
-	return m.shiftWith(func(ctx context.Context, log mvLog) error {
+	return m.shiftWith("Continue moving a partition", func(ctx context.Context, log mvLog) error {
 		j, err := shLoadJob()
 		if err != nil {
 			return err
@@ -265,7 +265,7 @@ func (m *mvWindows) ContinueShift() error {
 	})
 }
 
-func (m *mvWindows) shiftWith(do func(context.Context, mvLog) error) error {
+func (m *mvWindows) shiftWith(title string, do func(context.Context, mvLog) error) error {
 	ctx, err := m.shift.begin(mvPlan{})
 	if err != nil {
 		return errors.New("A partition is already being moved")
@@ -277,9 +277,8 @@ func (m *mvWindows) shiftWith(do func(context.Context, mvLog) error) error {
 	}
 	go mvAwake(func() {
 		defer m.app.endCriticalOperation()
-		log, end := m.openLog(&m.shift)
+		log, end := m.openLog(&m.shift, "%s", title)
 		defer end()
-		log("Drive Toolkit %s. Move a partition.", appVersion)
 		err := do(ctx, log)
 		if err != nil {
 			log("Stopped. %v", err)

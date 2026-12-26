@@ -661,18 +661,22 @@ func (m *mvWindows) FilesLook(ask flAsk) error {
 }
 
 func (m *mvWindows) FilesRun(p flPlan) error {
-	return m.changeFiles(flStatus{Do: p.Do}, func(ctx context.Context) error {
+	return m.changeFiles(dlFiles(p), dlSteps(p), flStatus{Do: p.Do}, func(ctx context.Context) error {
 		return m.files.run(ctx, flWindows{}, p, m.journals(), time.Now())
 	})
 }
 
 func (m *mvWindows) FilesUndo(journal string) error {
-	return m.changeFiles(flStatus{Undoing: true}, func(ctx context.Context) error {
+	what := "Undo the last change to files"
+	if head, _, err := flReadJournal(journal); err == nil {
+		what = "Undo: " + dlFiles(flPlan{Do: *head.Do, Root: head.Root, Dest: head.Dest})
+	}
+	return m.changeFiles(what, "", flStatus{Undoing: true}, func(ctx context.Context) error {
 		return m.files.undo(ctx, flWindows{}, journal)
 	})
 }
 
-func (m *mvWindows) changeFiles(st flStatus, work func(context.Context) error) error {
+func (m *mvWindows) changeFiles(what, plan string, st flStatus, work func(context.Context) error) error {
 	if m.Status().Running || m.ShiftStatus().Running || m.PartStatus().Running {
 		return errors.New("Wait until the other work on the drives is finished")
 	}
@@ -686,7 +690,17 @@ func (m *mvWindows) changeFiles(st flStatus, work func(context.Context) error) e
 	}
 	go mvAwake(func() {
 		defer m.app.endCriticalOperation()
+		log, end := m.openLog(nil, "%s", what)
+		defer end()
+		if plan != "" {
+			log("%s", plan)
+		}
 		m.files.finish(ctx, work(ctx))
+		failed, ended := dlEnd(m.files.status())
+		if failed != "" {
+			log("Not done:%s", failed)
+		}
+		log("%s", ended)
 	})
 	return nil
 }

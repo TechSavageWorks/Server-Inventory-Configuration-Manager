@@ -649,3 +649,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [467](rules/461-470.md#rule-467) | Publish verified SIMM fixes as stable updates when ready |
 | [468](rules/461-470.md#rule-468) | A drive that already holds a copy of this Windows leads with keeping it |
 | [469](rules/461-470.md#rule-469) | Every Drive Toolkit release is published first and then tested in full |
+| [470](rules/461-470.md#rule-470) | Drive Toolkit keeps one readable log of everything it did |

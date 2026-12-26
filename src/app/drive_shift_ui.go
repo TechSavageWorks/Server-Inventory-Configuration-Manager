@@ -110,7 +110,7 @@ func (s *mvScreen) startShift(do func() error) {
 	h.watched = true
 	go func() {
 		for {
-			time.Sleep(400 * time.Millisecond)
+			mvRest(400 * time.Millisecond)
 			st := s.eng.ShiftStatus()
 			left, err := (*shJob)(nil), error(nil)
 			if !st.Running {

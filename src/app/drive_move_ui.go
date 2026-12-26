@@ -89,6 +89,9 @@ type mvScreen struct {
 	amount  *ui.Label
 }
 
+// mvRest waits before the window asks again how work is going.
+var mvRest = time.Sleep
+
 func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s := &mvScreen{eng: eng, grow: grow, chosen: -1, keep: -1}
 	s.part.do, s.live.disk = ptPick, -1
@@ -113,7 +116,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 			return
 		}
 		if s.tab == mvTabFiles {
-			s.files.st = flStatus{}
+			s.files.st, s.files.links.spotFor = flStatus{}, ""
 			s.lookFiles()
 			return
 		}
@@ -333,7 +336,7 @@ func (s *mvScreen) follow() {
 	s.started = true
 	go func() {
 		for {
-			time.Sleep(400 * time.Millisecond)
+			mvRest(400 * time.Millisecond)
 			st := s.eng.Status()
 			s.Post(func() { s.progress(st) })
 			if !st.Running {

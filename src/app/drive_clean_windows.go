@@ -287,17 +287,22 @@ func (i *spClean) size(bytes int64, known bool, err error) {
 }
 
 func (m *mvWindows) cleanChosen(letter string, chosen map[string]bool, stop *atomic.Bool, mine func(func(*spCleanStatus)) bool) {
-	log, end := m.openLog(nil)
+	log, end := m.openLog(nil, "Clean up %s:", letter)
 	defer end()
-	log("Drive Toolkit %s. Clean up %s:", appVersion, letter)
 	before, _ := m.volume(letter)
+	failed := 0
 	for i, k := range spKinds {
 		if !chosen[k.Key] || stop.Load() {
 			continue
 		}
 		mine(func(c *spCleanStatus) { c.Items[i].State = spCleaning })
 		bytes, _, err := spHandler(k.Key, letter, true, stop)
-		log("%s: %d bytes, %v", k.Key, bytes, err)
+		if err != nil {
+			failed++
+			log("%s: failed. %v", k.Name, err)
+		} else {
+			log("%s: %s removed.", k.Name, spSize(bytes))
+		}
 		mine(func(c *spCleanStatus) {
 			switch {
 			case errors.Is(err, context.Canceled):
@@ -310,7 +315,14 @@ func (m *mvWindows) cleanChosen(letter string, chosen map[string]bool, stop *ato
 		})
 	}
 	after, err := m.volume(letter)
-	log("Free: %d before, %d after.", before.Free, after.Free)
+	room := fmt.Sprintf("%s free before, %s after.", spSize(before.Free), spSize(after.Free))
+	if stop.Load() {
+		log("Stopped by you. %s", room)
+	} else if failed > 0 {
+		log("Finished, %s failed. %s", dlCount(failed, "kind"), room)
+	} else {
+		log("Finished. %s", room)
+	}
 	mine(func(c *spCleanStatus) {
 		c.Cleaning, c.Done = false, true
 		if err == nil && before.Bytes > 0 {

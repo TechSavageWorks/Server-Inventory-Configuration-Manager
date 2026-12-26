@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -57,13 +58,15 @@ var (
 )
 
 type mvWindows struct {
-	app   *application
-	job   mvJob
-	shift mvJob
-	space spJob
-	part  ptJob
-	files flJob
-	half  *mvPlan // a copy whose catch-up stopped while it was written
+	app    *application
+	booked sync.Once
+	book   dlBook
+	job    mvJob
+	shift  mvJob
+	space  spJob
+	part   ptJob
+	files  flJob
+	half   *mvPlan // a copy whose catch-up stopped while it was written
 }
 
 type mvScriptResult struct {
@@ -231,27 +234,38 @@ func mvAwake(do func()) {
 	do()
 }
 
-func (m *mvWindows) openLog(job *mvJob) (mvLog, func()) {
-	dir := filepath.Join(m.app.update.appDataRoot, "Move-Windows")
-	path := filepath.Join(dir, time.Now().Format("20060102-150405")+".txt")
-	_ = os.MkdirAll(dir, 0700)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return func(string, ...any) {}, func() {}
-	}
+// record is the readable log of everything that was done (rule 470).
+func (m *mvWindows) record() *dlBook {
+	m.booked.Do(func() {
+		if m.app != nil {
+			m.book.dir, m.book.version = m.app.update.logsDir, appVersion
+		}
+	})
+	return &m.book
+}
+
+// openLog begins one piece of work in the record, with a file for its details.
+func (m *mvWindows) openLog(job *mvJob, title string, args ...any) (mvLog, func()) {
+	log, path, end := m.record().open(fmt.Sprintf(title, args...))
 	if job != nil {
 		job.set(func(s *mvStatus) { s.Log = path })
 	}
-	return func(format string, args ...any) {
-		fmt.Fprintf(file, "%s  %s\r\n", uiLogStamp(time.Now()), fmt.Sprintf(format, args...))
-		_ = file.Sync()
-	}, func() { file.Close() }
+	return log, end
+}
+
+// noted writes down a short action and how it ended.
+func (m *mvWindows) noted(what string, err error) error {
+	if err != nil {
+		m.record().note("%s: failed. %v", what, err)
+	} else {
+		m.record().note("%s: done.", what)
+	}
+	return err
 }
 
 func (m *mvWindows) run(ctx context.Context, plan mvPlan) {
-	log, end := m.openLog(&m.job)
+	log, end := m.openLog(&m.job, "Copy Windows from %s (disk %d) to %s (disk %d)", plan.Source.Name, plan.Source.Number, plan.Target.Name, plan.Target.Number)
 	defer end()
-	log("Drive Toolkit %s. From %s (disk %d) to %s (disk %d).", appVersion, plan.Source.Name, plan.Source.Number, plan.Target.Name, plan.Target.Number)
 	err := m.move(ctx, plan, log)
 	if err != nil && ctx.Err() != nil {
 		err = context.Canceled
@@ -263,8 +277,6 @@ func (m *mvWindows) run(ctx context.Context, plan mvPlan) {
 	}
 	m.job.finish(err)
 }
-
-type mvLog func(string, ...any)
 
 func (m *mvWindows) step(n int, log mvLog) {
 	m.job.set(func(s *mvStatus) { s.Step = n })
@@ -1333,6 +1345,16 @@ func mvFirmwareEntry(label string, start mvNewPart, number int, sector int64) (u
 }
 
 func (m *mvWindows) Switch(number int, keep, off bool) error {
+	what := "Turn off to swap the drives"
+	if keep && off {
+		what = "Turn off, and start from the new drive next time"
+	} else if keep {
+		what = "Restart from the new drive"
+	}
+	return m.noted(what, m.switchTo(number, keep, off))
+}
+
+func (m *mvWindows) switchTo(number int, keep, off bool) error {
 	if m.job.status().Running {
 		return errMoveNotBuilt
 	}
@@ -1414,13 +1436,14 @@ func (m *mvWindows) Settle() ([]string, error) {
 			return err
 		})
 		if err != nil {
-			m.app.logUpdate("Windows Recovery could not be turned on: %v", err)
+			_ = m.noted("Turn on Windows Recovery on the new drive", err)
 			notes = append(notes, "Windows Recovery could not be turned on: "+err.Error())
 		}
 	}
 	if len(notes) > 0 {
 		return notes, nil // tried again at the next start of this program
 	}
+	m.record().note("Windows runs from its new drive, %s.", moved.New)
 	moved.Finished = true
 	raw, _ := json.MarshalIndent(moved, "", "  ")
 	return notes, os.WriteFile(mvRecordPath(), raw, 0644)
@@ -1428,6 +1451,10 @@ func (m *mvWindows) Settle() ([]string, error) {
 
 // StartHere makes the firmware start from this drive from now on.
 func (m *mvWindows) StartHere() error {
+	return m.noted("Always start from this drive", m.startHere())
+}
+
+func (m *mvWindows) startHere() error {
 	moved := m.Moved()
 	if moved == nil {
 		return errMoveNotBuilt
@@ -1445,6 +1472,11 @@ func (m *mvWindows) StartHere() error {
 
 // UseOld connects or disconnects the drive this Windows was moved from.
 func (m *mvWindows) UseOld(how string) error {
+	what := map[string]string{"offline": "Disconnect the old drive", "read": "Connect the old drive for reading only", "use": "Connect the old drive as a normal drive"}[how]
+	return m.noted(what, m.useOld(how))
+}
+
+func (m *mvWindows) useOld(how string) error {
 	moved := m.Moved()
 	if moved == nil {
 		return errMoveNotBuilt

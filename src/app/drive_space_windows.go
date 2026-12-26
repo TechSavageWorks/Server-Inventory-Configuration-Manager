@@ -179,7 +179,7 @@ func (m *mvWindows) Scan(letter string) error {
 			} else if !quit.Load() {
 				// Not NTFS, or Windows keeps the table shut: ask folder by folder.
 				if !errors.Is(err, windows.ERROR_INVALID_FUNCTION) && !errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-					m.app.logUpdate("%s: is read folder by folder: %v", letter, err)
+					m.record().note("%s: is read folder by folder: %v", letter, err)
 				}
 				j.bytes.Store(0)
 				j.files.Store(0)
@@ -199,11 +199,13 @@ func (m *mvWindows) Scan(letter string) error {
 		j.st.Running = false
 		if err != nil {
 			j.st.Error = err.Error()
+			_ = m.noted("Look at what uses the space of "+spPlace(letter), err)
 			return
 		}
 		j.st.Cluster = spCluster(letter)
 		j.st.Index, j.st.Table, j.st.Past, j.st.Took, j.st.When = x, table, past, time.Since(began), time.Now()
 		j.st.Bytes, j.st.Files = x.nodes[x.root].Bytes, int64(x.nodes[x.root].Files)
+		m.record().note("Look at what uses the space of %s: %s, %s. Took %s.", spPlace(letter), dlCount(int(j.st.Files), "file"), spSize(j.st.Bytes), dlTook(j.st.Took))
 	}()
 	return nil
 }
@@ -502,15 +504,13 @@ func spList(path string, buffer []uint64) ([]spEntry, error) {
 // Show opens Explorer with the file or folder selected.
 func (m *mvWindows) Show(path string) error { return mvExplorer(`/select,"` + path + `"`) }
 
-// mvOpenFolder opens a folder in Explorer itself. On a computer where another
-// program changed what opens a folder, Windows may refuse to pick one.
-func mvOpenFolder(path string) error {
-	if err := os.MkdirAll(path, 0700); err != nil {
-		return err
-	}
-	return mvExplorer(`"` + path + `"`)
+// showLog opens the folder with the logs, the readable one selected.
+func (m *mvWindows) showLog() error {
+	return m.Show(m.record().path())
 }
 
+// mvExplorer starts Explorer itself. On a computer where another program
+// changed what opens a folder, Windows may refuse to pick one.
 func mvExplorer(what string) error {
 	windir, err := windows.GetWindowsDirectory()
 	if err != nil {

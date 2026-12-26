@@ -105,7 +105,7 @@ func (s *mvScreen) followActivity() {
 			if !<-on {
 				return
 			}
-			time.Sleep(time.Second)
+			mvRest(time.Second)
 		}
 	}()
 }

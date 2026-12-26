@@ -316,7 +316,7 @@ func (s *mvScreen) watchSpace() {
 	h.watched = true
 	go func() {
 		for rest := false; !rest; {
-			time.Sleep(300 * time.Millisecond)
+			mvRest(300 * time.Millisecond)
 			answer := make(chan bool, 1)
 			s.Post(func() { answer <- s.spaceProgress(s.eng.ScanStatus(), s.eng.CleanStatus()) })
 			rest = <-answer

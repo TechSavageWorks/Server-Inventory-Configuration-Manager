@@ -111,15 +111,66 @@ func TestMoveSpaceCountsPackedFilesForReal(t *testing.T) {
 	}
 }
 
-// Open logs: also a folder that is not there yet opens in Explorer.
-func TestMoveSpaceOpensAFolderForReal(t *testing.T) {
+// Everything done is in one log, and Open logs shows it in Explorer (rules
+// 468, 470).
+func TestMoveSpaceLogForReal(t *testing.T) {
 	spLab(t)
 	// Explorer keeps the folder open, so it stays on the throwaway machine.
-	dir := filepath.Join(os.TempDir(), "Drive Toolkit test", "Logs, new")
-	if err := mvOpenFolder(dir); err != nil {
+	base := filepath.Join(os.TempDir(), "Drive Toolkit test", strconv.FormatInt(time.Now().UnixNano(), 36))
+	a := &application{admin: isAdministrator(), powerShellPath: powershellPath(), shutdown: make(chan struct{})}
+	a.update.appDataRoot, a.update.logsDir = base, filepath.Join(base, "Logs, new")
+	m := &mvWindows{app: a}
+	media := filepath.Join(base, "Media")
+	if err := os.MkdirAll(media, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	for _, n := range []string{"a.jpg", "b.pdf"} {
+		if err := os.WriteFile(filepath.Join(media, n), []byte(n), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rest := func() {
+		t.Helper()
+		for limit := time.Now().Add(20 * time.Second); m.FilesStatus().Running; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(limit) {
+				t.Fatal("it does not end")
+			}
+		}
+		time.Sleep(200 * time.Millisecond) // the log follows
+	}
+	plan := flPlan{Do: flSort, Root: media, Steps: []flStep{{From: filepath.Join(media, "a.jpg"), To: filepath.Join(media, "Pictures", "a.jpg")}, {From: filepath.Join(media, "gone.pdf"), To: filepath.Join(media, "Documents", "gone.pdf")}}}
+	if err := m.FilesRun(plan); err != nil {
+		t.Fatal(err)
+	}
+	rest()
+	journal, _, _ := m.FilesLast()
+	if err := m.FilesUndo(journal); err != nil {
+		t.Fatal(err)
+	}
+	rest()
+	if err := m.Scan(media); err != nil {
+		t.Fatal(err)
+	}
+	for limit := time.Now().Add(20 * time.Second); m.ScanStatus().Running && time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
+	}
+	raw, err := os.ReadFile(m.record().path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%s", raw)
+	for _, want := range []string{"Sort into folders: " + media, "Finished, 1 item done, 1 not.", "Undo: Sort into folders", "Look at what uses the space of " + media} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("%q is missing", want)
+		}
+	}
+	all, _ := filepath.Glob(filepath.Join(a.update.logsDir, dlDetails, "*Sort into folders*.txt"))
+	if len(all) != 2 {
+		t.Fatal(all)
+	}
+	if raw, _ := os.ReadFile(all[0]); !strings.Contains(string(raw), "gone.pdf") || !strings.Contains(string(raw), "a.jpg") {
+		t.Errorf("%s", raw)
+	}
+	if err := m.showLog(); err != nil {
 		t.Fatal(err)
 	}
 }

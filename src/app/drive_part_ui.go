@@ -461,7 +461,7 @@ func (s *mvScreen) startPart() {
 	h.watched = true
 	go func() {
 		for {
-			time.Sleep(300 * time.Millisecond)
+			mvRest(300 * time.Millisecond)
 			st := s.eng.PartStatus()
 			if st.Running {
 				continue

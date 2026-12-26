@@ -124,9 +124,8 @@ func (m *mvWindows) CatchUp(number int) error {
 	}
 	go mvAwake(func() {
 		defer m.app.endCriticalOperation()
-		log, end := m.openLog(&m.job)
+		log, end := m.openLog(&m.job, "Catch up the copy of Windows on disk %d", number)
 		defer end()
-		log("Drive Toolkit %s. Catch up the copy on disk %d.", appVersion, number)
 		err := m.catchUp(ctx, number, log)
 		if err != nil && ctx.Err() != nil {
 			err = context.Canceled

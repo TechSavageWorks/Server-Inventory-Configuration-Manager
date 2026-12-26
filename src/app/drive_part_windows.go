@@ -62,13 +62,13 @@ func (m *mvWindows) Part(c ptChange) error {
 func (m *mvWindows) change(c ptChange) ptStatus {
 	st := ptStatus{Do: c.Do}
 	m.StopScan()
-	log, end := m.openLog(nil)
-	defer end()
 	what := mvDriveName(c.Disk)
 	if c.Do != ptSetUp && c.Do != ptErase && c.Do != ptCreate {
 		what = ptWhat(c.Disk, c.Part)
 	}
-	log("Drive Toolkit %s. %s: %s. Size %d, letter %q, name %q, %s.", appVersion, ptNames[c.Do], what, c.Bytes, c.Letter, c.Label, c.FS)
+	log, end := m.openLog(nil, "%s: %s", ptNames[c.Do], what)
+	defer end()
+	log("Size %d, letter %q, name %q, %s.", c.Bytes, c.Letter, c.Label, c.FS)
 	fail := func(err error) ptStatus {
 		log("Stopped. %v", err)
 		st.Error = strings.TrimSpace(err.Error())

@@ -283,6 +283,7 @@ type mvUITest struct {
 	s *mvScreen
 	u *ui.UI
 	q chan func()
+	h *nativeuitest.Host
 }
 
 // mvUI opens the window and presses the button that reads the drives.
@@ -295,22 +296,30 @@ func mvUI(t *testing.T, e *mvFakeEngine) *mvUITest {
 
 func mvOpen(t *testing.T, e *mvFakeEngine) *mvUITest {
 	t.Helper()
+	return mvOpenWith(t, e, func(*mvShell) {})
+}
+
+func mvOpenWith(t *testing.T, e mvEngine, change func(*mvShell)) *mvUITest {
+	t.Helper()
 	nativeuitest.LoadIcons(t)
 	ui.Motion.Setting = "off"
 	s := newMoveScreen(e, nil)
-	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), s)
+	h := nativeuitest.NewHost()
+	u := ui.NewUI(ui.Light, h, s)
 	u.Resize(ui.Size{W: 980, H: 720})
-	m := &mvUITest{t: t, s: s, u: u, q: make(chan func(), 64)}
+	m := &mvUITest{t: t, s: s, u: u, q: make(chan func(), 64), h: h}
 	s.Post = func(f func()) { m.q <- f }
 	s.Relay, s.Ctx = u.Layout, func() *ui.Ctx { return &u.Ctx }
-	s.attach(&mvShell{Prefs: mvLoadPrefs(t.TempDir()), Upd: screens.NewUpdater(nil),
+	shell := &mvShell{Prefs: mvLoadPrefs(t.TempDir()), Upd: screens.NewUpdater(nil),
 		WindowsDark: func() bool { return os.Getenv("NATIVE_PREVIEW_DARK") != "" },
 		Show: func(dark bool) {
 			u.SetTheme(ui.Light)
 			if dark {
 				u.SetTheme(ui.Dark)
 			}
-		}, OpenLogs: func() error { return nil }, Quit: func() {}})
+		}, OpenLogs: func() error { return nil }, Quit: func() {}}
+	change(shell)
+	s.attach(shell)
 	s.showTheme()
 	s.Start()
 	return m
