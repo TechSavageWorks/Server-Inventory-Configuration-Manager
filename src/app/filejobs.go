@@ -1850,6 +1850,11 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 		}
 		p.Notes = append(p.Notes, "No final copy: changes made on the old server since "+uiWhen(job.LastSync)+" are not on the new server.")
 	} else {
+		if job.Undo != nil && len(job.Undo.Shares) > 0 {
+			// The last try made shares but its copy did not match, so only
+			// another copy can finish it. Say what that costs first.
+			p.Notes = append(p.Notes, "The last try already shared "+strings.Join(job.Undo.Shares, ", ")+" on the new server. This final copy deletes or replaces files saved there since. Save the ones you still need to another folder first.")
+		}
 		p.Notes = append(p.Notes, "Ask users to save and close their files first: changes made after the final copy stay on the old server.")
 	}
 	if job.Failover.Name == "dns" {

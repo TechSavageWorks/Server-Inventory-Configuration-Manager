@@ -1599,3 +1599,34 @@ func TestFileJobRetriedFailoverNeverCopiesAgain(t *testing.T) {
 		t.Fatal("the second try copied over the shared folders")
 	}
 }
+
+// Rule 481: a try that made shares but whose copy did not match needs another
+// copy, and the preview says what that removes before anyone confirms.
+func TestFileJobRetryAfterADifferenceWarnsAboutSharedFolders(t *testing.T) {
+	r := newFFRunner(filepath.Join(t.TempDir(), "file-jobs.json"), &ffFake{})
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	warned := func() bool {
+		p, err := r.Preview(saved.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(strings.Join(p.Notes, " "), "deletes or replaces files saved there")
+	}
+	if warned() {
+		t.Fatal("a first failover has nothing to lose there")
+	}
+	r.mu.Lock()
+	r.jobs[0].Undo = &ffUndo{Shares: []string{"Data"}}
+	r.jobs[0].FailoverError, r.jobs[0].StepsKind = "These folders still differ", "failover"
+	r.jobs[0].Steps = []ffStep{{ID: "copy", State: "failed"}}
+	r.mu.Unlock()
+	if !warned() {
+		t.Fatal("the preview must say what the second copy removes")
+	}
+}
