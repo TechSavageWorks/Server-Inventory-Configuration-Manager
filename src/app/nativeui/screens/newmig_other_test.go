@@ -135,3 +135,23 @@ func TestNewMigrationNewForest(t *testing.T) {
 		t.Fatal("plan", plan, opened)
 	}
 }
+
+// Checking a disk image file sends what the converter reads: path and format.
+func TestNewMigrationChecksADiskImage(t *testing.T) {
+	api := &cvAPI{}
+	m := NewNewMigration(api)
+	q := make(uiThread, 8)
+	m.Post = q.post
+	o := m.o()
+	o.ImgSource = ` D:\VMs\app01\app01.vmdk `
+	m.inspectImage()
+	(<-q)()
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if len(api.posts) != 1 || api.posts[0]["path"] != `D:\VMs\app01\app01.vmdk` || api.posts[0]["format"] != "vhdx" {
+		t.Fatalf("sent %v", api.posts)
+	}
+	if o.bad["img"] || o.msg["img"] != "VMDK ready." {
+		t.Fatalf("message %q", o.msg["img"])
+	}
+}

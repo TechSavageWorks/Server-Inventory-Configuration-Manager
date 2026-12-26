@@ -402,7 +402,8 @@ func (m *NewMigration) readShares() {
 	m.otherPost("share", "/api/migrate/discover", map[string]any{"source": src, "user": strings.TrimSpace(o.ShareUser)}, func(json.RawMessage) string { return "Read " + src + "." }, nil)
 }
 
-// inspectImage is nwInspectImage.
+// inspectImage is nwInspectImage. The page sent the file as "source", which
+// the engine does not read, so there its check always failed.
 func (m *NewMigration) inspectImage() {
 	o := m.o()
 	src := strings.TrimSpace(o.ImgSource)
@@ -411,13 +412,15 @@ func (m *NewMigration) inspectImage() {
 		return
 	}
 	m.otherStart("img", "Checking disk…")
-	m.otherPost("img", "/api/convert/inspect", map[string]any{"source": src}, func(raw json.RawMessage) string {
+	m.otherPost("img", "/api/convert/inspect", map[string]any{"path": src, "format": o.ImgFormat}, func(raw json.RawMessage) string {
 		var v struct {
-			Format string `json:"format"`
+			Info struct {
+				Format string `json:"format"`
+			} `json:"info"`
 		}
 		_ = json.Unmarshal(raw, &v)
-		if v.Format != "" {
-			return strings.ToUpper(v.Format) + " ready."
+		if v.Info.Format != "" {
+			return strings.ToUpper(v.Info.Format) + " ready."
 		}
 		return "Disk ready."
 	}, nil)
@@ -933,7 +936,7 @@ func (m *NewMigration) startOther(pname string, commit func(keys []string, focus
 		})
 		return true
 	case m.source == "roles" && m.method == "restorepkg" && strings.TrimSpace(o.RolePkg) != "":
-		run("/api/restore/scan", map[string]any{"path": strings.TrimSpace(o.RolePkg)}, func(json.RawMessage) {
+		run("/api/restore/scan", map[string]any{"packagePath": strings.TrimSpace(o.RolePkg)}, func(json.RawMessage) {
 			commit([]string{"task:restore"}, "task:restore")
 		})
 		return true
