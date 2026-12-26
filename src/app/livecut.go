@@ -185,7 +185,9 @@ func lcStepsBare(plan *vsPlan) []lcStep {
 		if plan.DNS {
 			steps = append(steps, dns)
 		}
-		steps = append(steps, lcStep{ID: "restart", Title: "Restart the target server as the moved server", About: "Windows Recovery swaps the old server's Windows in, then the moved server starts."})
+		if plan.Restart {
+			steps = append(steps, lcRestartStep(true))
+		}
 		return steps
 	}
 	steps = append(steps, lcStep{ID: "prepare", Title: "Prepare the target server to start as the old server", About: "Drivers, IP settings and drive letters, from the copy of the old server's system disk."})
@@ -193,9 +195,17 @@ func lcStepsBare(plan *vsPlan) []lcStep {
 		steps = append(steps, dns)
 	}
 	if plan != nil && plan.Restart {
-		steps = append(steps, lcStep{ID: "restart", Title: "Restart the target server as the moved server", About: "It starts from the copy of the old server's system disk."})
+		steps = append(steps, lcRestartStep(false))
 	}
 	return steps
+}
+
+func lcRestartStep(files bool) lcStep {
+	s := lcStep{ID: "restart", Title: "Restart the target server as the moved server", About: "It starts from the copy of the old server's system disk."}
+	if files {
+		s.About = "Windows Recovery swaps the old server's Windows in, then the moved server starts."
+	}
+	return s
 }
 
 // vsDriveNames lists the drives that get a volume of this computer, "D:, E:".
@@ -230,6 +240,9 @@ type lcRunner struct {
 	// them, because an old server that is off can no longer answer for its
 	// own final round (lcCarried).
 	carried map[string]bool
+	// behind lists the steps that ended before a person chose Restart on a
+	// prepared cutover (AddRestart): the run leaves them as they are.
+	behind map[string]bool
 	// file keeps the cutover's record on disk (lcSaved), so a cutover the
 	// application's exit, a crash, a restart or a power cut interrupted
 	// shows where it stopped when the application opens again, and
@@ -780,7 +793,7 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 			r.mode = "files"
 		}
 	}
-	r.carried = carried
+	r.carried, r.behind = carried, nil
 	r.cutConfirmed = time.Time{}
 	spent, runs := lcEarlier(r.view, agent, job)
 	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs, DownSince: lcDownCarried(r.view, agent, job)}
@@ -944,7 +957,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	steps := r.View().Steps
 	r.mu.Lock()
 	r.log = log
-	carried := r.carried
+	carried, behind := r.carried, r.behind
 	failover := r.mode == "failover"
 	r.mu.Unlock()
 	finish := func(err error) {
@@ -972,6 +985,9 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		return true
 	}
 	for _, step := range steps {
+		if behind[step.ID] {
+			continue
+		}
 		if stopped(step) {
 			return
 		}

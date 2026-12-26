@@ -170,9 +170,9 @@ func TestSystemSpaceUsesOnlyMatchingVolumeAndKeepsActiveStage(t *testing.T) {
 }
 
 func TestFilesOnlySystemDriveCutoverRestartsAndSwaps(t *testing.T) {
-	plan := &vsPlan{SystemMethod: "files", Pairs: []vsPair{{Letter: "C", System: true, Dest: `C:\Moved server\C\`}, {Letter: "D", Dest: `E:\`}}}
+	plan := &vsPlan{SystemMethod: "files", Restart: true, Pairs: []vsPair{{Letter: "C", System: true, Dest: `C:\Moved server\C\`}, {Letter: "D", Dest: `E:\`}}}
 	if !vsFilesSystem(plan) {
-		t.Fatal("files plan not recognised")
+		t.Fatal("files plan not recognized")
 	}
 	steps := lcSteps(plan)
 	var titles []string

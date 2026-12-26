@@ -501,16 +501,24 @@ func TestAWholeCompareTakesWhatTheJournalNames(t *testing.T) {
 	}
 }
 
-// Files Windows always holds open skip robocopy's retries at the cutover; a
-// file that is gone, or was never held, is still copied by name (rule 477).
-func TestVSFinalSendsHeldFilesStraightToTheShadowCopy(t *testing.T) {
-	files := []vsChange{{Path: `Windows\System32\winevt\Logs\System.evtx`}, {Path: `Data\new.txt`}, {Path: `Data\gone.mdf`}}
-	held := []string{`windows\system32\winevt\logs\system.evtx`, `Data\gone.mdf`, `Data\unchanged.mdf`}
-	named, straight := vsFinalStraight(files, held, func(rel string) bool { return rel != `Data\gone.mdf` })
-	if len(straight) != 1 || straight[0] != files[0].Path || len(named) != 2 || named[0].Path != `Data\new.txt` || named[1].Path != `Data\gone.mdf` {
-		t.Fatalf("named %+v straight %v", named, straight)
+// With a shadow copy open, a file held open is tried once; anything else that
+// fails still gets robocopy's retries (rule 477).
+func TestVSFinalTriesHeldFilesOnce(t *testing.T) {
+	args := []string{`\\OLD\C$\Logs`, `C:\New\Logs`, "System.evtx", "/B", "/R:3", "/W:5"}
+	quick := vsFinalNoRetries(args)
+	if strings.Join(quick, " ") != strings.Replace(strings.Join(args, " "), "/R:3", "/R:0", 1) || args[4] != "/R:3" {
+		t.Fatalf("quick %v, own call %v", quick, args)
 	}
-	if named, straight = vsFinalStraight(files, nil, func(string) bool { return true }); len(named) != 3 || straight != nil {
-		t.Fatalf("nothing was held: named %+v straight %v", named, straight)
+	s := vsRobocopySummary{Found: true}
+	s.Files[4] = 12
+	if vsFinalNeedsRetries(s, 8, 12) {
+		t.Fatal("twelve held files do not need retries")
+	}
+	if !vsFinalNeedsRetries(s, 8, 11) || !vsFinalNeedsRetries(s, 16, 12) || !vsFinalNeedsRetries(vsRobocopySummary{}, 0, 0) || !vsFinalNeedsRetries(s, -1, 12) {
+		t.Fatal("another failure must be tried again")
+	}
+	s.Dirs[4] = 1
+	if !vsFinalNeedsRetries(s, 8, 12) {
+		t.Fatal("a folder that failed must be tried again")
 	}
 }

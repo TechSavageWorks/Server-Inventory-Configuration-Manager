@@ -30516,6 +30516,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(rpTime(cv.heardAt)){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'. This computer did not hear when the moved server took over.';}
     if(o&&o.away){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'.';}
     var j=o&&o.agent?rpJob(o.agent,cv.job):null,s=j&&j.status&&j.status.state,end=Date.parse(rpTime(cv.finished)||'');
+    if(lcRestartOf(o&&o.agent,cv)){return 'The old server\'s services have been stopped since '+fmtClock(cv.downSince)+'. The move ends once the target restarts.';}
     if(cv.done){return end>at?'The old server\'s services were down for '+lcClock((end-at)/1000)+' up to the restart, from '+fmtClock(cv.downSince)+' on.':'';}
     if(cv.running){return 'The old server\'s services have been down for '+lcClock(Math.max(0,Date.now()-at)/1000)+', since '+fmtClock(cv.downSince)+'.';}
     // Once the job replicates again, its services run again.
@@ -30602,10 +30603,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function lcStopNote(part){var n=el('div','vm-note lc-stop-note'+(part.bad?' xfer-error':''),part.text);n.setAttribute('data-lc-stop-note','');return n;}
   function lcTimeline(cv,o){
     o=o||{};var box=el('div','lc-tl'+(o.compact?' compact':'')),steps=vmArr(cv.steps),pr=lcProgress(cv);box.setAttribute('data-lc-timeline','');
-    var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack)),lost=lcAway(o.agent,cv);
-    var head=el('div','lc-tl-head'),rolled=!cv.running&&!!rpTime(cv.rolledBack),state=lost?'No answer':cv.running?'Running':rolled?'Rolled back':cv.done?'Finished':waits?'Needs you':cv.error?'Stopped':'Not started';
-    var ttl=el('strong','lc-tl-title',lost?'Cutover: last heard at step '+(pr.index+1)+' of '+pr.total:rolled?'Cutover rolled back':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
-    head.appendChild(el('span','mp-chip'+(rolled?' warning':cv.done?' good':waits||lost?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
+    var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack)),lost=lcAway(o.agent,cv),ready=lcRestartOf(o.agent,cv);
+    var head=el('div','lc-tl-head'),rolled=!cv.running&&!!rpTime(cv.rolledBack),state=lost?'No answer':cv.running?'Running':rolled?'Rolled back':ready?'Needs you':cv.done?'Finished':waits?'Needs you':cv.error?'Stopped':'Not started';
+    var ttl=el('strong','lc-tl-title',lost?'Cutover: last heard at step '+(pr.index+1)+' of '+pr.total:rolled?'Cutover rolled back':ready?'Prepared: waits for your restart':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
+    head.appendChild(el('span','mp-chip'+(rolled||ready?' warning':cv.done?' good':waits||lost?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
     var startA=Date.parse(rpTime(cv.started)||''),endA=Date.parse(rpTime(cv.finished)||'');
     var when=lost?'Last heard '+fmtClock(lost.at):rpTime(cv.heardAt)?'Finished before '+fmtClock(cv.finished):cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000+Number(cv.earlierSeconds||0))+(cv.earlierRuns>0?' in '+(cv.earlierRuns+1)+' runs':''):'');
     // The button itself is in the head of the pane, which never scrolls (lcStopHead).
@@ -30629,6 +30630,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     box.appendChild(ol);
     var run=pr.run;
     if(lost){box.appendChild(lcAwayBox(o.agent,cv.job,lost));}
+    else if(ready&&!o.compact){box.appendChild(lcRestartBox(o.agent,cv,ready));}
     else if(run){
       var now=el('div','lc-now '+run.state);now.setAttribute('data-lc-now',run.id);
       now.appendChild(el('div','lc-now-title',run.title));
@@ -30674,9 +30676,33 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var tg=rpTargetForJob(agentId,j);
       return tg&&!tg.isLocal&&tg.live&&!tg.live.reachable?Object.assign({},cv,{away:tg.name||tg.address,lost:lcAway(agentId,cv)}):cv;
     }
+    var rs=lcRestartOf(agentId,cv);if(rs){return Object.assign({},cv,{restartName:rs.name});}
     var s=(j.status||{}).state;
     if(cv.error&&!cv.done&&!rpTime(cv.rolledBack)&&(s==='cut-over'||s==='cutting-over'||s==='paused')){return cv;}
     return null;
+  }
+  // Rule 478: the cutover left the target prepared and its restart to a
+  // person. Null once it restarted, or while the target does not answer.
+  var lcRestarting={};
+  function lcRestartOf(agent,cv){
+    if(!agent||!cv||cv.running||!cv.done||cv.error||rpTime(cv.rolledBack)){return null;}
+    var steps=vmArr(cv.steps);if(steps.some(function(s){return s.id==='restart';})||!steps.some(function(s){return s.id==='prepare'&&s.state==='done';})){return null;}
+    var j=rpJob(agent,cv.job),t=j?rpTargetForJob(agent,j):null,remote=!!(t&&!t.isLocal),live=(t&&t.live)||{},st=j&&j.status&&j.status.state;
+    if(st!=='cut-over'||(remote&&(!live.reachable||vmArr(live.info&&live.info.capabilities).indexOf('restart-prepared')<0))||!cv.armed){return null;}
+    return {name:(t&&(t.name||t.address))||'This computer'};
+  }
+  function lcRestartBox(agent,cv,rs){
+    var k=lcStopKey(agent,cv),box=el('div','lc-now needs-you');box.setAttribute('data-lc-restart','');
+    box.appendChild(el('div','lc-now-title',rs.name+' is ready. Restart it to finish the move'));
+    box.appendChild(el('div','lc-now-about vm-note','It then starts as the old server, with its name and address. The old server\'s services stay stopped until then. Restarting '+rs.name+' in Windows does the same.'));
+    var row=el('div','about-actions'),b=el('button','primary-button',lcRestarting[k]?'Restarting…':'Restart '+rs.name+'…');b.type='button';b.disabled=!!lcRestarting[k];b.setAttribute('data-lc-restart-go','');
+    b.addEventListener('click',function(){
+      cfmAsk({title:'Restart '+rs.name,text:[rs.name+' restarts now and starts as the old server. This computer first checks once more that the old server is off.'],button:'Restart now',force:true},function(){
+        if(lcRestarting[k]){return;}lcRestarting[k]=true;lcStopDraw();
+        lcPost(agent,cv.job)({action:'restart-prepared'},function(err){delete lcRestarting[k];if(err){notice(String(err),true);}rpRefresh();lcStopDraw();});
+      });
+    });
+    row.appendChild(b);box.appendChild(row);return box;
   }
   function lcRowCell(cv,j,short){
     var td=el('td','rp-progress'),pr=lcProgress(cv),stopped=!cv.running,lbl=(j.spec&&j.spec.name||'Job')+' cutover';
@@ -30685,6 +30711,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       td.title=cv.away+' does not answer now. It restarts at the end of a cutover and then runs as the moved server. The last it said was: '+last+'.';
       if(cv.lost){td.title=cv.away+' has not answered since '+fmtClock(cv.lost.at)+'. '+cv.lost.say;ac.appendChild(el('span','rp-progress-text',short?'Cutover: no answer':'Cutover: no answer since '+fmtClock(cv.lost.at)+'. Open the job and press Check now'));td.appendChild(ac);return td;}
       ac.appendChild(el('span','rp-progress-text',short?'Target restarting or away':'The target restarts or is away. Last step: '+last));td.appendChild(ac);return td;
+    }
+    if(cv.restartName){
+      var rc=el('div','dp-cell');rc.setAttribute('data-lc-row','');rc.setAttribute('data-lc-row-restart','');td.title=cv.restartName+' is prepared to start as the old server. Open the job and choose Restart.';
+      rc.appendChild(el('span','rp-progress-text',short?'Restart target to finish':'Prepared. Restart '+cv.restartName+' to finish the move'));td.appendChild(rc);return td;
     }
     var waits=!!(cv.paused&&stopped&&!cv.done),sub=pr.run&&!stopped?lcStageOf(pr.run):null,label=waits?'Cutover needs you':stopped?'Cutover stopped':'Cutover: '+(pr.run?lcShort(pr.run):'starting'),text=stopped?'Stopped at '+(pr.run?pr.run.title:'a step')+'. '+(cv.error||''):(pr.run?pr.run.title+(sub?' · '+sub.label:'')+(sub&&sub.detail?': '+sub.detail:pr.run.detail?': '+pr.run.detail:''):'Starting the cutover');
     var bits=['Step '+(pr.index+1)+' of '+pr.total];if(sub){bits.push(sub.label);var sf=lcStageFrac(sub);if(sf>=0){bits.push(lcOf(sub));}}if(!stopped&&pr.eta>0){bits.push(xferDuration(pr.eta)+' left');}
@@ -30719,7 +30749,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);
     // Rebuilt only when what it shows changes (a running clock ticks with
     // each poll), so an opened fold and the focus stay where they are.
-    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,rpDetail?lcStopSay(rpDetail.agent,cv):null,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
+    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,rpDetail?[lcRestartOf(rpDetail.agent,cv),!!lcRestarting[lcStopKey(rpDetail.agent,cv)]]:0,rpDetail?lcStopSay(rpDetail.agent,cv):null,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
     if(list.getAttribute('data-sig')!==lcSig){list.setAttribute('data-sig',lcSig);list.textContent='';if(mine){list.appendChild(lcTimeline(cv,{agent:rpDetail.agent}));}}
     var cutSteps=byId('rpCutSteps'),showCut=!!(mine&&cv.error&&!cv.running&&!cv.done);cutSteps.classList.toggle('hidden',!showCut);
     if(cutSteps.getAttribute('data-sig')!==(showCut?lcSig:'')){cutSteps.setAttribute('data-sig',showCut?lcSig:'');cutSteps.textContent='';if(showCut){cutSteps.appendChild(lcTimeline(cv,{compact:true,noFix:true}));}}

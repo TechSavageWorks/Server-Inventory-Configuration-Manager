@@ -14134,6 +14134,33 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>{const d=document.querySelector('#rpcoDialog');return d.open&&/^Stop the cutover came too late/.test(document.querySelector('#rpcoIntro').textContent);},null,{timeout:20000});
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A cutover with its restart left to a person says so and restarts the target in one press (rule 478)',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();f.state.ui.confirmStyle='tick';
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'cut-over',rounds:9,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true,lastFinal:true}]};
+  const cut={agent:'ag1',job:'jobA',done:true,armed:true,started:iso(3e5),downSince:iso(29e4),finished:iso(1e4),steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'done'}]};
+  const info={computer:'BIRCH',capabilities:['volsync','stop-cutover'],volSyncPlan:plan,liveCut:cut};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:false,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
+   summary:{agents:1,unreachable:1,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.volsync.plan=plan;f.volsync.cutover=cut;
+  const asked=[];let refuse='The old server answers again.';await p.route('**/api/repl/volsync*',async r=>{const q=r.request();if(q.method()!=='POST'||q.postDataJSON().action!=='restart-prepared'){return r.fallback();}
+   asked.push([new URL(q.url()).searchParams.get('target'),q.postDataJSON()]);if(refuse){return r.fulfill({status:409,json:{ok:false,error:refuse}});}cut.steps.push({id:'restart',title:'Restart',state:'running'});Object.assign(cut,{done:false,running:true});await r.fulfill({json:{ok:true,cutover:cut}});});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await p.locator('#rpLiveSteps [data-lc-timeline]').waitFor({timeout:20000});
+  assert.equal(await p.locator('[data-lc-restart]').count(),0,'a Target Service that does not know Restart is never asked');
+  info.capabilities.push('restart-prepared');
+  const go=p.locator('#rpLiveSteps [data-lc-restart-go]');await go.waitFor({timeout:20000});
+  const text=await p.locator('#rpLiveSteps').textContent();assert.match(text,/Prepared: waits for your restart/);assert.match(text,/BIRCH is ready\. Restart it to finish the move/);assert.match(text,/The move ends once the target restarts/);assert(!/Cutover finished/.test(text));
+  assert.match(await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-row-restart]').textContent(),/Restart target to finish/);
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'/restart-prepared.png'});}
+  await go.click();await p.locator('#cfmDialog[open]').waitFor();assert.equal(asked.length,0,'nothing restarts before the confirmation');
+  await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/The old server answers again/.test(document.body.textContent),null,{timeout:10000});
+  refuse='';await go.click();await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/Cutover step 3 of 3/.test(document.querySelector('#rpLiveSteps').textContent),null,{timeout:20000});
+  assert.equal(asked.length,2);assert.equal(asked[1][0],'tg1');assert.deepEqual(asked[1][1],{action:'restart-prepared',agent:'ag1',job:'jobA'});assert.equal(await go.count(),0);
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Live rollback: an old VM whose adapters will not connect again can start without its network in one press (rule 371)',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},

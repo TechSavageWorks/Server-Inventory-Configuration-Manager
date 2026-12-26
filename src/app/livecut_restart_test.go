@@ -1,0 +1,69 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// With the restart left to a person, a move of Windows as files stops after
+// Prepare like a disk copy does, and Restart runs the one step that is left
+// (rule 478).
+func TestLiveCutoverWaitsForAPersonsRestart(t *testing.T) {
+	for _, method := range []string{"files", "vhdx"} {
+		plan := lcTestPlan()
+		plan.SystemMethod, plan.Restart = method, false
+		for _, s := range lcSteps(plan) {
+			if s.ID == "restart" {
+				t.Fatalf("%s: restarts although nobody asked for it", method)
+			}
+		}
+		var r lcRunner
+		if err := r.AddRestart("a1", "j1"); err == nil {
+			t.Fatal("nothing was cut over")
+		}
+		if err := r.Begin("a1", "j1", plan, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.AddRestart("a1", "j1"); err == nil {
+			t.Fatal("it still runs")
+		}
+		f := &lcFake{}
+		r.Run(f, func(string) {}, time.Now)
+		v, before := r.View(), len(f.calls)
+		if !lcWaitsForRestart(v) || strings.Contains(strings.Join(f.calls, " "), "restart") {
+			t.Fatalf("%s: view %+v calls %v", method, v, f.calls)
+		}
+		if err := r.AddRestart("a1", "other"); err == nil {
+			t.Fatal("another job's restart")
+		}
+		if err := r.AddRestart("a1", "j1"); err != nil {
+			t.Fatal(err)
+		}
+		if lcWaitsForRestart(r.View()) || r.AddRestart("a1", "j1") == nil {
+			t.Fatal("a second press started a second restart")
+		}
+		r.Run(f, func(string) {}, time.Now)
+		v = r.View()
+		last := v.Steps[len(v.Steps)-1]
+		if got := f.calls[before:]; len(got) != 1 || got[0] != "restart" || !v.Done || last.ID != "restart" || last.State != "done" || !v.Started.Equal(r.View().Started) {
+			t.Fatalf("%s: calls %v view %+v", method, f.calls[before:], v)
+		}
+	}
+	if lcWaitsForRestart(&lcView{Done: true, RolledBack: time.Now(), Steps: []lcStep{{ID: "prepare", State: "done"}}}) {
+		t.Fatal("rolled back")
+	}
+}
+
+func TestLiveCutoverReportsAgainAfterRestart(t *testing.T) {
+	var reports lcReports
+	v := &lcView{Started: time.Now(), Done: true}
+	reports.Fetched("192.0.2.9:5000", v)
+	if !reports.Told(v.Started) {
+		t.Fatal("it has the report")
+	}
+	reports.Again(v.Started)
+	if reports.Told(v.Started) {
+		t.Fatal("the cutover runs on, so that was not its last report")
+	}
+}

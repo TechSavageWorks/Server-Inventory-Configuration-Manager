@@ -448,6 +448,27 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 	through := vsCursor{}
 	var copied, snapped, mirrored, removed []string
 	var snappedBytes int64
+	// fromSnapshot copies files that a program holds open on the old server
+	// from the shadow copy, and says why when it cannot.
+	fromSnapshot := func(files []string) string {
+		snap := vsSnapCopyWithID(ctx, reader, snapID, p.Dest, cacheRoot, files, func(line string) {
+			a.vsLog("Data drives: %s %s", p.Letter+":", line)
+		}, nil)
+		if ctx.Err() != nil {
+			return "stopped"
+		}
+		if len(snap.Failed) > 0 {
+			return "a file open on the old server could not be copied (" + snap.Failed[0] + ")"
+		}
+		if _, err := vsSnapSecurity(source, p, snap.Copied); err != nil {
+			return "permissions of a file open on the old server (" + err.Error() + ")"
+		}
+		run.FilesCopied += int64(len(snap.Copied))
+		run.BytesDone += snap.Bytes
+		snapped = append(snapped, snap.Copied...)
+		snappedBytes += snap.Bytes
+		return ""
+	}
 	for round := 1; round <= vsFinalRounds; round++ {
 		run.Phase, run.Rounds = "reading", round
 		a.vsFinalSetRun(p, run)
@@ -478,22 +499,9 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 				run.Phase = "copying"
 				a.vsFinalSetRun(p, run)
 				a.vsLog("Data drives: %s %s still open on the old server changed before the last pass, copied from the shadow copy.", p.Letter+":", vmPlural(len(open), "file", "files"))
-				snap := vsSnapCopyWithID(ctx, reader, snapID, p.Dest, cacheRoot, open, func(line string) {
-					a.vsLog("Data drives: %s %s", p.Letter+":", line)
-				}, nil)
-				if ctx.Err() != nil {
-					return walk(mark, "stopped")
+				if why := fromSnapshot(open); why != "" {
+					return walk(mark, why)
 				}
-				if len(snap.Failed) > 0 {
-					return walk(mark, "a file open on the old server could not be copied ("+snap.Failed[0]+")")
-				}
-				if _, err := vsSnapSecurity(source, p, snap.Copied); err != nil {
-					return walk(mark, "permissions of a file open on the old server ("+err.Error()+")")
-				}
-				run.FilesCopied += int64(len(snap.Copied))
-				run.BytesDone += snap.Bytes
-				snapped = append(snapped, snap.Copied...)
-				snappedBytes += snap.Bytes
 			}
 			if reply.Final && !reply.OpenKnown {
 				a.vsLog("Data drives: %s the change journal does not go back to the old server's last start, so a file open since before its oldest record cannot be seen in it.", p.Letter+":")
@@ -543,7 +551,17 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 	// Check exactly what changed against the old server.
 	run.Phase = "verifying"
 	a.vsFinalSetRun(p, run)
-	verified, hashed, problem := vsFinalVerify(ctx, source, p, links, copied, snapped, mirrored, removed)
+	verified, hashed, held, problem := vsFinalVerify(ctx, source, p, links, copied, snapped, mirrored, removed)
+	if ctx.Err() == nil && problem == "" && len(held) > 0 {
+		// A program opened these since they were copied (rule 477).
+		if snapID == "" {
+			return walk(mark, "files were opened on the old server during the check and no shadow copy could be taken")
+		}
+		if why := fromSnapshot(held); why != "" {
+			return walk(mark, why)
+		}
+		verified += int64(len(held))
+	}
 	run.Verified, run.Hashed = verified, hashed
 	if ctx.Err() != nil {
 		return walk(mark, "stopped")
@@ -748,7 +766,14 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 		if p.NoAudit {
 			args = vsNoAuditArgs(args) // rule 301: auditing is written by the check
 		}
-		summary, text, code := vsFinalRobocopy(ctx, args)
+		quick := args
+		if snapID != "" {
+			quick = vsFinalNoRetries(args)
+		}
+		summary, text, code := vsFinalRobocopy(ctx, quick)
+		if ctx.Err() == nil && snapID != "" && vsFinalNeedsRetries(summary, code, len(vsInUsePaths(text, source))) {
+			summary, text, code = vsFinalRobocopy(ctx, args)
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -811,15 +836,9 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 	if err := parallel(jobs); err != nil {
 		return res, err
 	}
-	files, large := ops.Files, []string(nil)
-	if snapID != "" {
-		files, large = vsFinalStraight(ops.Files, p.SnapFiles, func(rel string) bool {
-			st, err := os.Lstat(filepath.Join(source, rel))
-			return err == nil && st.Mode().IsRegular()
-		})
-	}
 	var named []vsChange
-	for _, c := range files {
+	var large []string
+	for _, c := range ops.Files {
 		src, dst := filepath.Join(source, c.Path), filepath.Join(p.Dest, c.Path)
 		if snapID != "" && vsDataOnly(c.Reason) {
 			if st, err := os.Lstat(src); err == nil && st.Size() >= 64<<20 && vsDeltaEligible(src) && vsDeltaEligible(dst) {
@@ -939,7 +958,7 @@ func vsOpenFinalRead(path string) (*os.File, error) {
 // removed path is gone. Files from the shadow copy were checked block by
 // block as they came. It returns how many were checked and the first
 // difference.
-func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, copied, snapped, mirrored, removed []string) (verified, hashed int64, problem string) {
+func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, copied, snapped, mirrored, removed []string) (verified, hashed int64, held []string, problem string) {
 	var mu sync.Mutex
 	var budget int64 = vsFinalHashBudget
 	work := make(chan string)
@@ -951,6 +970,15 @@ func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, cop
 		}
 		mu.Unlock()
 	}
+	unread := func(rel string, err error) {
+		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+			fail(rel + ": " + err.Error())
+			return
+		}
+		mu.Lock()
+		held = append(held, rel)
+		mu.Unlock()
+	}
 	for i := 0; i < vsFinalWorkers*2; i++ {
 		wg.Add(1)
 		go func() {
@@ -959,7 +987,7 @@ func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, cop
 				src, dst := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
 				facts, err := vsFileFactsOf(src, false)
 				if err != nil {
-					fail(rel + ": " + err.Error())
+					unread(rel, err)
 					continue
 				}
 				hash := false
@@ -971,7 +999,7 @@ func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, cop
 				mu.Unlock()
 				if hash {
 					if facts, err = vsFileFactsOf(src, true); err != nil {
-						fail(rel + ": " + err.Error())
+						unread(rel, err)
 						continue
 					}
 				}
@@ -1006,13 +1034,13 @@ func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, cop
 	}
 	for _, rel := range snapped {
 		if st, err := os.Lstat(filepath.Join(p.Dest, rel)); err != nil || !st.Mode().IsRegular() {
-			return verified, hashed, rel + " is missing here"
+			return verified, hashed, held, rel + " is missing here"
 		}
 		verified++
 	}
 	for _, rel := range removed {
 		if _, err := os.Lstat(filepath.Join(p.Dest, rel)); !os.IsNotExist(err) {
-			return verified, hashed, rel + " is still here but was removed from the old server"
+			return verified, hashed, held, rel + " is still here but was removed from the old server"
 		}
 		verified++
 	}
@@ -1023,10 +1051,10 @@ func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, cop
 		args := append(vsFinalMirrorArgs(source, p.Dest, rel, links, p.System), "/L")
 		summary, _, code := vsFinalRobocopy(ctx, args)
 		if !summary.Found || code < 0 || code >= 8 {
-			return verified, hashed, rel + " could not be listed (robocopy code " + strconv.Itoa(code) + ")"
+			return verified, hashed, held, rel + " could not be listed (robocopy code " + strconv.Itoa(code) + ")"
 		}
 		if summary.Files[1] != 0 || summary.Files[5] != 0 || summary.Dirs[5] != 0 {
-			return verified, hashed, fmt.Sprintf("%s still differs in %d files", rel, summary.Files[1]+summary.Files[5])
+			return verified, hashed, held, fmt.Sprintf("%s still differs in %d files", rel, summary.Files[1]+summary.Files[5])
 		}
 		verified += summary.Files[0]
 	}
