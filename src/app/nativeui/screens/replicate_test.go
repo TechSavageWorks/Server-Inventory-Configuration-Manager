@@ -1735,7 +1735,7 @@ func TestReplicateNative(t *testing.T) {
 		t.Fatalf("review: %q off %v", w.next.Text, w.next.Disabled)
 	}
 	w.next.OnClick()
-	if strings.Contains(fmt.Sprint(api.posted()), "action:apply") {
+	if w.busy || strings.Contains(fmt.Sprint(api.posted()), "action:apply") {
 		t.Fatal("applied without the confirmations")
 	}
 	w.ask("refresh", nil)

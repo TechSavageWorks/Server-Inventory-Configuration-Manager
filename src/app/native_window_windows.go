@@ -525,6 +525,7 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		hvb.BuildFromStages(cluster)
 	}
+	disc.Vm.OpenTool = mv.OpenTool
 	fv.OpenTool, gf.OpenTool, dk.OpenTool, vc.OpenTool = mv.OpenTool, mv.OpenTool, mv.OpenTool, mv.OpenTool
 	vc.OpenLog = func(name string) { jobs.OpenVMLog(name) }
 	rb.OpenLive = func(agent, job string) {

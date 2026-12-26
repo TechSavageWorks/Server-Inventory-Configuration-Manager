@@ -649,6 +649,9 @@ func (v *nrpWin) review(data nrpReply, release bool) {
 		what = "return"
 	}
 	v.actions(act, func() {
+		if v.next.Disabled {
+			return // nothing is written without both confirmations
+		}
 		v.ask(what, map[string]any{"token": data.Token, "confirm": f.str("confirm"), "acknowledge": tick.Checked})
 	}, "Back", func() { v.ask("options", nil) })
 	v.validate = func() {
