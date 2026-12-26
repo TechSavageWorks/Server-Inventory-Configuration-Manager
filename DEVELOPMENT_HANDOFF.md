@@ -1,7 +1,7 @@
-## Shorter final copy, restart on request, and 3.6.67 (2026-12-26)
+## Shorter final copy, restart on request, and 3.6.68 (2026-12-26)
 
 - In the lab the final copy took 13 min 50 s, and about 8 minutes of it was four tries, five seconds apart, for each open event log. With a shadow copy open, a held file is now tried once and then read from the shadow copy ([rule 477](docs/agents/rules/471-480.md#rule-477)).
-- A move of Windows as files restarted the target even with the option off. It now waits behind a Restart button unless the option is on (rule 478). A Target Service from before 3.6.67 still restarts by itself.
+- A move of Windows as files restarted the target even with the option off. It now waits behind a Restart button unless the option is on (rule 478). A Target Service from before 3.6.68 still restarts by itself.
 - Hyper-V host sign-in errors are explained in plain words with the original text under Details (rule 479), the domain trust is tried again before it is called broken (rule 480), empty files left in place of app shortcuts are removed (rule 474), and History counts the migrations with errors.
 - Before it is published, a signed preview goes to the lab: time a cutover, check the restart option off and on, and look for the empty shortcut files after a pass.
 
