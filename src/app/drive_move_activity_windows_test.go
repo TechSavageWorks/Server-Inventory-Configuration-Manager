@@ -83,7 +83,8 @@ func TestMoveActivityForReal(t *testing.T) {
 	for until := time.Now().Add(40 * time.Second); time.Now().Before(until); time.Sleep(time.Second) {
 		v = m.Watch(acAsk{Disk: -1, Files: true, Span: acSpanAll})
 		first, second = find(v.Rows, "early.bin"), find(v.Rows, "late.bin")
-		if first != nil && second != nil && len(v.Drives) > 0 && len(v.Drives[0].Past) > 5 {
+		// Windows may write it in several parts, some seconds apart.
+		if first != nil && second != nil && second.Write >= int64(len(block)) && len(v.Drives) > 0 && len(v.Drives[0].Past) > 5 {
 			break
 		}
 	}

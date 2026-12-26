@@ -277,6 +277,11 @@ func (s *mvScreen) pickVolume(letter string) {
 // scanNow looks through the shown drive or folder.
 func (s *mvScreen) scanNow() {
 	h := &s.space
+	if s.partWork() {
+		s.tell("Wait until the partition is changed, then scan.", ui.ToneMuted)
+		s.render()
+		return
+	}
 	h.stopped, h.scan = false, spScan{Running: true, Letter: h.letter}
 	if err := s.eng.Scan(h.letter); err != nil {
 		h.scan.Running, h.scan.Error = false, err.Error()
@@ -287,7 +292,7 @@ func (s *mvScreen) scanNow() {
 
 func (s *mvScreen) measure() {
 	h := &s.space
-	if h.clean.Letter == h.letter || spIsFolder(h.letter) || s.shell.Limited {
+	if h.clean.Letter == h.letter || s.partWork() || spIsFolder(h.letter) || s.shell.Limited {
 		return
 	}
 	h.clean = spCleanStatus{Running: true, Letter: h.letter}
@@ -370,7 +375,13 @@ func (s *mvScreen) spaceProgress(scan spScan, clean spCleanStatus) (rest bool) {
 	}
 	rest = !scan.Running && !h.scan.Running && !h.clean.Running
 	h.watched = !rest
+	if had.Cleaning && !h.clean.Cleaning {
+		s.ends(mvTabSpace, "Clean up", h.clean.Error, false)
+	}
 	if s.tab != mvTabSpace {
+		if had.Cleaning != h.clean.Cleaning {
+			s.render()
+		}
 		return rest
 	}
 	if h.view != spViewClean && h.scan.Running && was.Running && h.bar != nil {
@@ -552,6 +563,7 @@ func (s *mvScreen) cleanTotal() {
 		}
 	}
 	h.run.Disabled = n == 0
+	s.hold(h.run)
 	h.total.Text = "Nothing is ticked"
 	if n > 0 {
 		h.total.Text = "Frees about " + spSize(bytes)

@@ -731,6 +731,18 @@ Use this option from the Windows console on the Hyper-V host that manages **both
 6. To return, use **Protect in reverse** on the forward job. Keep a separate rollback copy. Give the original’s temporary receiver an address and port combination that no saved job uses. If isolation was not set up before the move, you can enable it while the reverse job catches up, before freezing writes. This time the original is the standby.
 7. Drain the replacement and choose **Block both and record the freeze**. Complete the reverse copy and verify the replacement is off. Review the final report and approve a single restart of the original. The client test becomes available once SIMM verifies startup and the network on the original. Admit only the test client, verify the client report, then **Open original to clients**. Establish a fresh verified forward copy before closing the return. Keep the former owner on receiver media and its application ports blocked.
 
+#### Rehearse a Windows move and return
+
+Use this rehearsal only with **disposable, isolated Hyper-V VMs and synthetic data**. It writes whole disks and shuts down guests. First complete a guided return on the same pair, verify the recovery copy and pause the jobs. Keep an independent backup.
+
+The Windows executable includes a separate `--isolated-round-trip` command. Follow the [setup and plan review](PHASE7_ISOLATED_ROUND_TRIP.md#scope) before using it. The administrator reviews ten decisions in advance, including a separate restart, test admission and return to ordinary access for each direction. Manual jobs keep their settings.
+
+Leave the command open. On a healthy run, SIMM moves the server, checks the test shares and SQL data, returns the server and verifies a new standby copy without another prompt. Clients can keep writing during the online copies. They must stop submitting writes during each switch. A cooperating test client can queue new requests while it waits.
+
+In [one rehearsal](VALIDATION.md#december-26-windows-3663-round-trip), confirmed writes paused for about 26 minutes on the move and 19 minutes on return. Allow a maintenance window and measure your own systems.
+
+If a check fails or an answer is missing, keep clients blocked. [Save the evidence](PHASE7_ISOLATED_ROUND_TRIP.md#evidence-and-holds), confirm which server owns the data and reconcile the last submitted write. Never repeat an uncertain write, network change or restart.
+
 #### Optional background checks
 
 For a new isolated job, keep automatic startup selected and choose **Continue final copy and startup checks in the local Target Service** before reviewing isolation. Use the same build on the host and paired agent. Start the host’s Target Service with that agent already paired. If SIMM cannot confirm a current connection record in the service, check the pairing and service version before interrupting the serving VM. Existing plans keep their original settings.

@@ -112,7 +112,7 @@ func (s *mvScreen) planMove(g flGuard) (plan flPlan, err error) {
 // moveBack opens the move of a folder back to where the link to it is.
 func (s *mvScreen) moveBack(f flFound) {
 	h := &s.files
-	if s.busy() {
+	if h.st.changing() {
 		return
 	}
 	h.do, h.links.way, h.links.back, h.some = flMove, flwMove, &f, false
@@ -123,7 +123,7 @@ func (s *mvScreen) moveBack(f flFound) {
 // linkTo opens the page that makes a link, from another page.
 func (s *mvScreen) linkTo(to string) {
 	s.tabs.Pick(mvTabFiles)
-	if h := &s.files; !s.busy() {
+	if h := &s.files; !h.st.changing() {
 		h.do, h.st, h.links.way, h.links.back = flMove, flStatus{}, flwMake, nil
 		s.pointTo(to)
 		s.render()
@@ -294,7 +294,6 @@ func (s *mvScreen) makeOptions() []ui.Widget {
 			})
 		}()
 	})
-	file.Disabled = s.busy()
 	row := to.(*ui.Box)
 	row.Children = append(row.Children, file)
 	name := s.flText("link name", "", k.name, 320, func(v string) { k.name = v; s.replan() })
@@ -585,7 +584,7 @@ func (s *mvScreen) tripNews() ui.Widget {
 	about := ui.VBox(4, mvText(head, 13, ui.WeightSemibold, ui.ToneText), mvText(text, 12.5, ui.WeightNormal, ui.ToneMuted))
 	about.Grow, about.Shrink = 1, true
 	do := ui.PrimaryButton(verb, s.undoFiles)
-	do.Disabled = s.busy()
+	s.hold(do)
 	return mvCard(ui.HBox(10, about, do))
 }
 
