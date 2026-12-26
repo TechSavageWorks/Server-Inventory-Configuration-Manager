@@ -1,3 +1,9 @@
+## Phase 7 · Standard Windows copy follow-up and 3.6.63 preparation (2026-12-26)
+
+- [#1384](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1384) passed 26 checks and merged into `release/next` at [0875469c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0875469cd976be82f762d3d8cc9af02313e5bd0f). The [live results](docs/VALIDATION.md#december-26-online-copy-and-cutover-results) cover the standard development executable from that source. The version changes here follow the live test. The signed public build remains separate.
+- SIMM moved the server and returned it unattended. All 1,165 new file and SQL pairs matched, together with the 17,316 earlier pairs. Online copies fell from 78 and 75 minutes to about 14 and 15 minutes. The two write interruptions shrank by 6 min 8.775 s combined. On the forward move, the wait after ordinary access opened grew by 12.220 s. Follow up on the remaining recovery check before the test client starts writing. Keep the earlier client hold and separate recovery in the history for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847).
+- Keep the manual plans, full comparisons, recovery files and separate approval steps. Check the new version metadata through source CI. The batch still needs review before publication. Retain signing, updater checks and published-upgrade verification in the release process.
+
 ## Phase 7 · Online copy and access checks (2026-12-25)
 
 - [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) tracks the [standard Windows regression](docs/VALIDATION.md#december-25-standard-windows-round-trip). The standard build grouped adjacent diagnostic writes only during a reviewed final copy. The online passes now use the same bounded buffer. A manual final copy keeps its existing behavior.
