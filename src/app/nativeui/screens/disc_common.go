@@ -365,3 +365,11 @@ func workLine(label, long string, pct int) ui.Widget {
 	top.Align = ui.AlignCenter
 	return ui.VBox(4, top, bar)
 }
+
+// orAll is the tile that stands for a list's filter: none shows all.
+func orAll(filter string) string {
+	if filter == "" {
+		return "all"
+	}
+	return filter
+}

@@ -239,7 +239,7 @@ func NewReplicate(api API) *Replicate {
 		emptyAction{Label: "This computer’s role", Run: func() { r.OpenHere() }})
 	r.emptyGap = ui.Spacer()
 	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden, r.emptyGap.Base().Hidden = true, true, true
-	card := ui.NewToolCard("Replicate whole servers", r.openAbout, r.tiles, bar, r.errLine, r.fbar, r.emptyTop, r.emptyT, r.emptyGap, r.list, r.pane, r.count)
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.errLine, r.fbar, r.emptyTop, r.emptyT, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
 	card.Grow = 1
 	r.card = card
 	r.Children = []ui.Widget{card}

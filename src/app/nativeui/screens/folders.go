@@ -100,7 +100,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.pane = ui.NewDetailsPane(f.body, f.tasks)
 	pagePane(f.pane, "ff", func() *Places { return f.Places }, f.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return f.ctx }, list: f.list, pane: f.pane, fix: f.rowFix}.attach()
-	card := ui.NewToolCard("Replicate folders", f.openAbout, f.tiles, bar, f.errLine, f.empty, f.list, f.pane)
+	card := ui.NewToolCard("Replicate folders", f.openAbout, ui.NewDockTop(f.tiles, bar), f.errLine, f.empty, f.list, ui.NewDockBar(f.pane)).AsDock(0)
 	card.Grow = 1
 	top := ui.HBox(0, grow(f.switcher))
 	f.Children = []ui.Widget{ui.VBox(8, top, grow(card))}

@@ -502,7 +502,6 @@ func (s *SqlMove) paneRender() {
 		}
 	}
 	s.pane.Hidden = len(rows) == 0
-	s.paneGap.Base().Hidden = s.pane.Hidden
 	want := s.paneKey
 	found := false
 	for _, r := range rows {

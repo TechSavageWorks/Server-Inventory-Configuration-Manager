@@ -272,8 +272,7 @@ func NewHosts(api API) *Hosts {
 	pagePane(h.pane, "ha", func() *Places { return h.Places }, h.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return h.ctx }, list: h.list, pane: h.pane}.attach()
 
-	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
-	card := ui.NewToolCard("Discovered systems", h.openAbout, h.errLine, h.tiles, gap(4), bar, gap(4), h.list, gap(8), h.pane)
+	card := ui.NewToolCard("Discovered systems", h.openAbout, h.errLine, h.tiles, bar, listWrap(h.list), ui.NewDockBar(h.pane)).AsDock(0)
 	card.Grow = 1
 	card.Body().LeftFrom = h.tiles
 	h.Children = []ui.Widget{card}
@@ -542,6 +541,7 @@ func (h *Hosts) render() {
 		}
 		return n
 	}
+	h.tiles.Pressed = orAll(h.filter)
 	h.tiles.Counts = map[string]int{
 		"all":       len(all),
 		"hosts":     count(func(d *haDevice) bool { return d.Rec != nil && d.Rec.Kind == "host" }),

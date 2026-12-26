@@ -16,7 +16,9 @@ type SegSwitch struct {
 	Off    map[int]bool
 	OffTip string
 	// Tips are each item's own tooltip (the page's title per button).
-	Tips  []string
+	Tips []string
+	// Solid fills the picked item in blue (the page's .dx-mode).
+	Solid bool
 	rects []Rect
 	hover int
 	press int
@@ -77,6 +79,10 @@ func (s *SegSwitch) Paint(x *Ctx, c Canvas) {
 		if i == s.Active {
 			c.FillRect(b, t.PrimarySoft)
 			f.Weight, col = WeightSemibold, t.OnPrimarySoft
+			if s.Solid {
+				c.FillRect(b, Hex("#1d4ed8"))
+				f.Weight, col = WeightMedium, Hex("#ffffff")
+			}
 		} else if s.Off[i] {
 			col = col.WithAlpha(0.45)
 		} else if i == s.hover {

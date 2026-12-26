@@ -302,7 +302,7 @@ func NewBackups(api API) *Backups {
 	pagePane(b.pane, "bk", func() *Places { return b.Places }, b.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return b.ctx }, list: b.list, pane: b.pane, fix: b.rowFix}.attach()
 	b.card = ui.NewToolCard("Backups and identity", b.openAbout, b.errLine, acronis,
-		bodyText("Migrated VMs", 14, ui.WeightBold, "#1b2942"), b.stats, b.notes, b.list, rmm, b.pane)
+		bodyText("Migrated VMs", 14, ui.WeightBold, "#1b2942"), b.stats, b.notes, b.list, rmm, ui.NewDockBar(b.pane)).AsDock(10)
 	b.card.Body().LeftFrom = acronis
 	b.Children = []ui.Widget{b.card}
 	b.Grow = 1

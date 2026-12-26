@@ -357,6 +357,7 @@ func NewDirectory(api API) *Directory {
 	d.add = ui.SecondaryButton("Sign in to Exchange Online…", "", func() { d.openAdd("online", nil) })
 	barButtons(d.add)
 	d.mode = ui.NewSegSwitch([]string{"Sources", "Directory"}, func(i int) { d.setTree(i == 1, "") })
+	d.mode.Solid = true
 	bar := ui.HBox(8, d.addAD, d.addEx, d.add, ui.Spacer(), d.mode)
 	bar.Align = ui.AlignCenter
 
@@ -374,12 +375,12 @@ func NewDirectory(api API) *Directory {
 	foot := ui.HBox(10, d.count, d.why, ui.Spacer())
 	foot.Align = ui.AlignCenter
 
-	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
-	d.sources = ui.VBox(0, d.list, gap(8), d.pane, gap(6), foot)
+	d.sources = ui.VBox(0, newHugSplit(d.list, ui.NewDockBar(d.pane, foot)))
 	d.sources.Grow = 1
+	d.sources.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Top: 8 * x.Sp()}} }
 	d.tree = newDxTree(d)
 	d.tree.Hidden = true
-	card := ui.NewToolCard("Directory and Exchange", d.openAbout, d.errLine, d.tiles, gap(4), bar, gap(4), d.sources, d.tree)
+	card := ui.NewToolCard("Directory and Exchange", d.openAbout, d.errLine, ui.NewDockTop(d.tiles, bar), d.sources, d.tree).AsDock(0)
 	card.Grow = 1
 	d.Children = []ui.Widget{card}
 	d.Grow = 1
@@ -558,6 +559,7 @@ func (d *Directory) render() {
 		return n
 	}
 	bad := func(r DxSource) bool { return r.Bad > 0 || r.State == "failed" }
+	d.tiles.Pressed = orAll(d.filter)
 	d.tiles.Counts = map[string]int{"all": len(d.rows), "ad": cnt(func(r DxSource) bool { return r.Kind == "ad" }),
 		"exchange": cnt(func(r DxSource) bool { return r.Kind == "exchange" }), "online": cnt(func(r DxSource) bool { return r.Kind == "online" }), "bad": cnt(bad)}
 	d.byID = map[string]DxSource{}
@@ -732,15 +734,17 @@ func (d *Directory) show(key string, byHand bool) {
 	if summary == "" && r.State == "failed" {
 		summary = "Not read yet"
 	}
-	kids = append(kids, discKids(discFacts([][2]string{{"Kind", r.KindName}, {"Read from", from}, {"Account", acct}, {"Last read", discTime(r.LastRead, now)}, {"Summary", summary}}))...)
-	if r.Folder != "" {
-		kids = append(kids, d.pathRow(r.Folder))
+	facts := &factGrid{}
+	if f, ok := discFacts([][2]string{{"Kind", r.KindName}, {"Read from", from}, {"Account", acct}, {"Last read", discTime(r.LastRead, now)}, {"Summary", summary}}).(*factGrid); ok {
+		facts = f
 	}
+	if r.Folder != "" {
+		facts.Children = append(facts.Children, d.pathFact(r.Folder))
+	}
+	kids = append(kids, facts)
 	switch {
 	case res != nil && res.Error != "":
-		e := ui.Text(res.Error, 12.5, ui.WeightNormal, ui.ToneBad)
-		e.Wrap = true
-		kids = append(kids, e)
+		kids = append(kids, dangerAlert(res.Error))
 	case res != nil:
 		kids = append(kids, d.resultBody(res, r)...)
 	case r.LastRead != "":
@@ -817,23 +821,23 @@ func (d *Directory) failBox(r DxSource) ui.Widget {
 	return b
 }
 
-// pathRow is dxPathEl: the folder's last two parts with Copy.
-func (d *Directory) pathRow(p string) ui.Widget {
+// pathFact is dxPathEl under its name: the folder's last two parts with Copy.
+func (d *Directory) pathFact(p string) ui.Widget {
 	parts := strings.FieldsFunc(p, func(r rune) bool { return r == '\\' || r == '/' })
 	short := p
 	if len(parts) > 2 {
 		short = "…\\" + strings.Join(parts[len(parts)-2:], "\\")
 	}
-	t := ui.Text(short, 12.5, ui.WeightNormal, ui.ToneText)
-	t.Tooltip = p
+	t := ui.Text(short, 12, ui.WeightNormal, ui.ToneText)
+	t.Mono, t.Tooltip, t.Shrink = true, p, true
 	var cp *ui.LinkButton
 	cp = ui.NewLinkButton("Copy", func() {
 		discCopy(d.ctx, p)
 		cp.Text = "Copied"
 	})
-	row := ui.HBox(8, ui.Text("Saved in", 11, ui.WeightNormal, ui.ToneMuted), t, cp, ui.Spacer())
+	row := ui.HBox(8, t, cp)
 	row.Align = ui.AlignCenter
-	return row
+	return ui.VBox(2, bodyText("Saved in", 11, ui.WeightNormal, "#52647c"), row)
 }
 
 // stats is dxStats: the read's key numbers, each opening the Directory

@@ -132,7 +132,7 @@ func NewRollback(api API) *RollbackView {
 	}}.attach()
 	v.list.Hidden, v.pane.Hidden = true, true
 	why := hbFoldLink("Why the original still works", func() { v.openFold("Why the original still works", discHelp(rbWhy)) })
-	v.card = ui.NewToolCard("Roll back", v.openAbout, why, v.errLine, v.noteLine, head, v.list, v.empty, v.liveBox, guide, v.pane)
+	v.card = ui.NewToolCard("Roll back", v.openAbout, why, v.errLine, v.noteLine, head, v.list, v.empty, v.liveBox, guide, ui.NewDockBar(v.pane)).AsDock(10)
 	v.card.Body().LeftFrom = head
 	v.Children = []ui.Widget{v.card}
 	v.Grow = 1

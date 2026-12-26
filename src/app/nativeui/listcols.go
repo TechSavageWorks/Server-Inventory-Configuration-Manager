@@ -81,18 +81,14 @@ func (l *List) colWidths(w float64) []float64 {
 		return out
 	}
 	if l.Spread && sum > 0 && sum < w {
-		for i := range out {
-			out[i] = math.Floor(out[i] * w / sum)
-		}
+		l.share(out, w)
 		return out
 	}
 	// Width to spare goes to every column in proportion, as in the page's
 	// tables; the last one asks for no more than its own content.
-	if all := sum - at(out, last) + math.Max(at(out, last), l.lastW); all > 0 && all < w && last > 0 {
+	if last >= 0 && sum-out[last]+math.Max(out[last], l.lastW) < w {
 		out[last] = math.Max(out[last], l.lastW)
-		for i := range out {
-			out[i] = math.Floor(out[i] * w / all)
-		}
+		l.share(out, w)
 		return out
 	}
 	// A heading is never cut (the page's th don't wrap): a column that would
@@ -264,10 +260,37 @@ func (l *List) sortBy(col *ListColumn) {
 	}
 }
 
-// at is v[i], 0 outside.
-func at(v []float64, i int) float64 {
-	if i < 0 || i >= len(v) {
-		return 0
+// share widens out to fill w in proportion; a heading's width is the least.
+func (l *List) share(out []float64, w float64) {
+	kept := make([]bool, len(out))
+	for {
+		held, rest := 0.0, 0.0
+		for i := range out {
+			if kept[i] {
+				held += l.heads[i]
+			} else {
+				rest += out[i]
+			}
+		}
+		k, again := 1.0, false
+		if rest > 0 {
+			k = (w - held) / rest
+		}
+		for i := range out {
+			if !kept[i] && out[i] > 0 && i < len(l.heads) && math.Floor(out[i]*k) < l.heads[i] {
+				kept[i], again = true, true
+			}
+		}
+		if again {
+			continue
+		}
+		for i := range out {
+			if kept[i] {
+				out[i] = l.heads[i]
+			} else {
+				out[i] = math.Floor(out[i] * k)
+			}
+		}
+		return
 	}
-	return v[i]
 }

@@ -18,6 +18,16 @@ type ToolCard struct {
 	// NoHead leaves the header out now, whatever the window's height, and
 	// halves the gaps: there is little room.
 	NoHead bool
+	// Dock is a list tool's card (.dock-list): wider padding, and DockGap
+	// (scaled; 8 px when 0) between its parts.
+	Dock    bool
+	DockGap float64
+}
+
+// AsDock marks the card a list tool's, with gap between its parts.
+func (k *ToolCard) AsDock(gap float64) *ToolCard {
+	k.Dock, k.DockGap = true, gap
+	return k
 }
 
 // NewToolCard makes the card; onAbout opens the tool's About drawer.
@@ -66,6 +76,19 @@ func (k *ToolCard) Layout(x *Ctx, r Rect) {
 	k.body.Style.Padding = Insets{Top: 10 * sp, Right: 12 * sp, Bottom: 10 * sp, Left: 12 * sp}
 	if k.NoHead {
 		k.body.Gap = 6 * sp
+	}
+	for _, w := range k.body.Children {
+		if b, ok := w.(*DockBand); ok {
+			b.Hidden = !anyShown(b.Children)
+		}
+	}
+	if k.Dock {
+		top, side := dockPad(x)
+		k.body.Gap = 8
+		if k.DockGap > 0 {
+			k.body.Gap = k.DockGap * sp
+		}
+		k.body.Style.Padding = Insets{Top: top, Right: side, Bottom: top, Left: side}
 	}
 	fh := 0.0
 	if k.foot != nil && !k.foot.Hidden {
@@ -185,4 +208,83 @@ func (k *ToolCard) AddHead(ws ...Widget) {
 	kids = append(kids, ws...)
 	k.head.Children = append(kids, k.head.Children[n-1])
 	k.head.Align = AlignCenter
+}
+
+// dockPad is the .dock-list body's padding: 19 px scaled, less in short and
+// narrow windows (the page's media rules).
+func dockPad(x *Ctx) (top, side float64) {
+	top = 19 * x.Sp()
+	side = top
+	w := x.WindowSize()
+	if w.W > 0 && w.W <= 800 {
+		top, side = 13, 13
+	}
+	if w.H > 0 && w.H <= 720 {
+		top, side = 12, 14
+	}
+	if w.H > 0 && w.H <= 560 {
+		top = 9
+	}
+	return top, side
+}
+
+// DockBand is a band across a .dock-list card: .dock-top (the summary and
+// the tools, a line under it) or .dock-bar (the details pane and the
+// selection's actions, a line over it).
+type DockBand struct {
+	Box
+	bar bool
+}
+
+// NewDockTop makes the band over the list.
+func NewDockTop(kids ...Widget) *DockBand {
+	b := &DockBand{Box: *VBox(8, kids...)}
+	b.Style.Padding = Insets{Top: 8, Bottom: 9}
+	return b
+}
+
+// NewDockBar makes the band under it.
+func NewDockBar(kids ...Widget) *DockBand {
+	b := &DockBand{Box: *VBox(8, kids...), bar: true}
+	b.Style.Padding = Insets{Top: 9}
+	return b
+}
+
+// HeldPane is the details pane in a .dock-bar.
+func (b *DockBand) HeldPane() *DetailsPane {
+	if !b.bar {
+		return nil
+	}
+	return b.paneOf()
+}
+
+func (b *DockBand) Layout(x *Ctx, r Rect) {
+	b.beside = b.bar
+	b.Box.Layout(x, r)
+	b.beside = false
+}
+
+func (b *DockBand) Paint(x *Ctx, c Canvas) {
+	if b.beside {
+		b.Box.Paint(x, c)
+		return
+	}
+	t := x.Theme
+	_, side := dockPad(x)
+	line := Rect{b.Bounds.X - side, b.Bounds.Bottom() - 1, b.Bounds.W + 2*side, 1}
+	col := Hex("#e6ebf2")
+	if b.bar {
+		line.Y, col = b.Bounds.Y, Hex("#d5deea")
+	}
+	c.FillRect(line, t.Themed(col, TwinFill))
+	b.Box.Paint(x, c)
+}
+
+func anyShown(kids []Widget) bool {
+	for _, w := range kids {
+		if !w.Base().Hidden {
+			return true
+		}
+	}
+	return false
 }

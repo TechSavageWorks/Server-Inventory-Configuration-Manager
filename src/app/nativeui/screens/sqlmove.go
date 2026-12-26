@@ -368,7 +368,6 @@ type SqlMove struct {
 	planStatus map[string]string
 	planBad    map[string]bool
 	planPass   map[string]map[string]*ui.TextField
-	paneGap    ui.Widget
 	pane       *ui.DetailsPane
 	paneBody   *ui.Box
 	tasks      *ui.TaskList
@@ -395,11 +394,8 @@ func NewSqlMove(api API) *SqlMove {
 	s.tasks = &ui.TaskList{}
 	s.pane = ui.NewDetailsPane(s.paneBody, s.tasks)
 	pagePane(s.pane, "sq", func() *Places { return s.Places }, s.relayout)
-	gap := ui.Spacer()
-	gap.Base().Grow, gap.Base().FixedH = 0, 8
-	s.paneGap = gap
-	gap.Base().Hidden, s.pane.Hidden = true, true
-	card := ui.NewToolCard("Move SQL databases", s.openAbout, s.notice, sc, gap, s.pane)
+	s.pane.Hidden = true
+	card := ui.NewToolCard("Move SQL databases", s.openAbout, s.notice, sc, ui.NewDockBar(s.pane)).AsDock(10)
 	card.Grow = 1
 	s.Children = []ui.Widget{card}
 	s.Grow = 1

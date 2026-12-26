@@ -389,7 +389,7 @@ func (p *DetailsPane) gripKey(k Key) bool {
 func (b *Box) layoutBeside(x *Ctx, in Rect, p *DetailsPane) {
 	at, pane := -1, -1
 	for i, c := range b.Children {
-		if c == Widget(p) {
+		if h, ok := c.(interface{ HeldPane() *DetailsPane }); ok && h.HeldPane() == p {
 			pane = i
 		}
 		if at < 0 && (c == b.LeftFrom || b.LeftFrom == nil && c.Base().Grow > 0 && Visible(c)) {
@@ -414,16 +414,33 @@ func (b *Box) layoutBeside(x *Ctx, in Rect, p *DetailsPane) {
 	}
 	w := p.rightW()
 	col(b.Children[at:pane], Rect{in.X, in.Y, math.Max(0, in.W-w-8), in.H})
+	right := b.Children[pane:]
+	if band, ok := right[0].(*DockBand); ok {
+		// The band stands beside the list, so it has no line over it.
+		band.Bounds = Rect{in.Right() - w, in.Y, w, in.H}
+		band.beside = true
+		right = append(append([]Widget(nil), band.Children...), right[1:]...)
+	}
 	p.Grow = 1
-	col(b.Children[pane:], Rect{in.Right() - w, in.Y, w, in.H})
+	col(right, Rect{in.Right() - w, in.Y, w, in.H})
 	p.Grow = 0
+}
+
+// HeldPane is the pane itself, for the column that places it.
+func (p *DetailsPane) HeldPane() *DetailsPane {
+	if p.paged() {
+		return p
+	}
+	return nil
 }
 
 // paneOf is the details pane among a column's children, if any.
 func (b *Box) paneOf() *DetailsPane {
 	for _, c := range b.Children {
-		if p, ok := c.(*DetailsPane); ok && p.paged() {
-			return p
+		if h, ok := c.(interface{ HeldPane() *DetailsPane }); ok {
+			if p := h.HeldPane(); p != nil {
+				return p
+			}
 		}
 	}
 	return nil
