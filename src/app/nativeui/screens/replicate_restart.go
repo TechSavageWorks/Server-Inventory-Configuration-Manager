@@ -39,12 +39,22 @@ func (r *Replicate) lcRestartOf(agent string, cv *LcView) string {
 	return "This computer"
 }
 
+// lcInText is a computer's name inside a sentence.
+func lcInText(name string) string {
+	if name == "This computer" {
+		return "this computer"
+	}
+	return name
+}
+
 // lcRestartBox is lcRestartBox: what is left, and Restart.
 func (r *Replicate) lcRestartBox(agent string, cv *LcView, name string) ui.Widget {
 	k, job := lcStopKey(agent, cv), cv.Job
+	start := name
+	name = lcInText(name)
 	b := ui.PrimaryButton("Restart "+name+"…", nil)
 	b.OnClick = func() {
-		r.ask("Restart "+name, []string{name + " restarts now and starts as the old server. This computer first checks once more that the old server is off."}, "Restart now", false, func() {
+		r.ask("Restart "+name, []string{start + " restarts now and starts as the old server. This computer first checks once more that the old server is off."}, "Restart now", false, func() {
 			if r.lcRestarting[k] {
 				return
 			}
@@ -64,7 +74,7 @@ func (r *Replicate) lcRestartBox(agent string, cv *LcView, name string) ui.Widge
 	if r.lcRestarting[k] {
 		b.Text, b.Disabled = "Restarting…", true
 	}
-	title := ui.Text(name+" is ready. Restart it to finish the move", 13, ui.WeightSemibold, ui.ToneText)
+	title := ui.Text(start+" is ready. Restart it to finish the move", 13, ui.WeightSemibold, ui.ToneText)
 	title.Wrap = true
 	box := ui.VBox(8, title,
 		formHelp("It then starts as the old server, with its name and address. The old server's services stay stopped until then. Restarting "+name+" in Windows does the same."), ui.HBox(8, b))

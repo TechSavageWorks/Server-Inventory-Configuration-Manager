@@ -533,7 +533,7 @@ func (a *Alerts) ruleCard(r *AlRule) ui.Widget {
 		}
 		a.pane.SetHead(t, "")
 	})
-	match := a.alText(r.Match, "A customer name or prefix", func(v string) { r.Match = v })
+	match := a.alText(r.Match, "A name or prefix", func(v string) { r.Match = v })
 	kids := []ui.Widget{setGrid(2, setField("Name", name), setField("Only servers, VMs or plans whose name contains (optional)", match))}
 	kids = append(kids, alSub("Events"))
 	var ev []ui.Widget

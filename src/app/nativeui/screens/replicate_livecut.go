@@ -795,6 +795,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 			nb.Children = append(nb.Children, r.cfPauseCard(cv.Paused, cfOpts{ReadOnly: o.NoFix || o.Agent == "", Agent: o.Agent, Job: cv.Job, Post: func(body map[string]any, done func(error, map[string]any)) {
 				r.lcPost(o.Agent, cv.Job, body, done)
 			}}))
+		} else if run.State == "failed" && rolled {
+			nb.Children = append(nb.Children, formHelp("Rolled back "+FmtWhen(cv.RolledBack, now, false)+": the old server runs again. The next Cut over runs every step from the start."))
 		} else if run.State == "failed" && cv.Error != "" && !cv.Running {
 			msg := "Cut over stopped: " + cv.Error
 			if !strings.Contains(cv.Error, "Continue the cutover") {

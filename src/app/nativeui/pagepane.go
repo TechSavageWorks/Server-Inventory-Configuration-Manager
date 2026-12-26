@@ -185,7 +185,7 @@ func (p *DetailsPane) heights() (max, def float64) {
 	}
 	max = math.Max(110, math.Round(h*0.62))
 	if h < 600 {
-		def = math.Max(paneBodyMin, math.Round(h*0.2))
+		def = math.Max(paneBodyMin, math.Min(230, h-355))
 	} else {
 		def = math.Max(110, math.Min(340, math.Round(h*0.34)))
 	}

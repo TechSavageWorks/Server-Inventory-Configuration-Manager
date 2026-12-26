@@ -285,6 +285,31 @@ func (e *rpEditor) editPlan() *VSPlan {
 	return nil
 }
 
+// otherJob is vsOtherJob: whether plan is of another job than the one on the
+// form (rule 487).
+func (e *rpEditor) otherJob(plan *VSPlan) bool {
+	if plan == nil || plan.Agent == "" || e.editPlan() != nil {
+		return false
+	}
+	if plan.Agent != e.agent {
+		return true
+	}
+	if plan.Job == "" {
+		return false
+	}
+	_, _, ok := e.r.job(plan.Agent, plan.Job)
+	return ok
+}
+
+// formPlan is rpFormPlan: the target's drive plan, or nil while it holds
+// another job's drives.
+func (e *rpEditor) formPlan() *VSPlan {
+	if pl := e.fv.statePlan(); !e.otherJob(pl) {
+		return pl
+	}
+	return nil
+}
+
 // filesPair is rpFilesPair: the drive copy of one of this disk's volumes.
 func (e *rpEditor) filesPair(d RpSrcDisk) *VSPair {
 	pl := e.editPlan()
@@ -341,17 +366,17 @@ func sysAutoText(pl *VSPlan) string {
 
 // sysFiles is rpSysFiles.
 func (e *rpEditor) sysFiles(v string) bool {
-	st := e.fv.state()
-	return v == "sysfiles" || (v == "auto" && st != nil && st.Plan != nil && st.Plan.SystemMethod == "files")
+	pl := e.formPlan()
+	return v == "sysfiles" || (v == "auto" && pl != nil && pl.SystemMethod == "files")
 }
 
 // howMode is a ticked disk's resolved choice: files, sysfiles or vhdx.
 func (e *rpEditor) howMode(how string) string {
 	if how == "auto" {
-		if st := e.fv.state(); st != nil && st.Plan != nil && st.Plan.SystemMethod == "files" {
-			return "sysfiles"
-		}
-		if st := e.fv.state(); st != nil && st.Plan != nil && st.Plan.SystemMethod != "" {
+		if pl := e.formPlan(); pl != nil && pl.SystemMethod != "" {
+			if pl.SystemMethod == "files" {
+				return "sysfiles"
+			}
 			return "vhdx"
 		}
 		return "auto"
@@ -375,12 +400,9 @@ func (e *rpEditor) filesWanted() bool {
 // howSelect is the disk row's "how it goes" choice.
 func (e *rpEditor) howSelect(d RpSrcDisk, pk *rpDiskPick, saved bool) (*ui.Select, *ui.Label) {
 	name, tid := e.targetName(), e.tid()
-	pl := e.fv.state()
-	var pl0 *VSPlan
+	pl0 := e.formPlan()
 	if e.job != nil {
 		pl0 = e.editPlan()
-	} else if pl != nil {
-		pl0 = pl.Plan
 	}
 	var opts []ui.Option
 	var why *ui.Label
@@ -467,11 +489,7 @@ func (e *rpEditor) howSelect(d RpSrcDisk, pk *rpDiskPick, saved bool) (*ui.Selec
 func (f *rpFiles) sysChoose(pk *rpDiskPick, v string) {
 	e := f.e
 	prev := pk.How
-	st := f.state()
-	var pl *VSPlan
-	if st != nil {
-		pl = st.Plan
-	}
+	pl, held := e.formPlan(), f.statePlan()
 	back := func() {
 		pk.How = "auto"
 		if pl != nil && pl.SystemSet {
@@ -494,6 +512,9 @@ func (f *rpFiles) sysChoose(pk *rpDiskPick, v string) {
 			pk.How = prev
 			back()
 			f.sysErr = "Read the old server's drives first: click Read its drives below, then choose again."
+			if pl == nil && held != nil {
+				f.sysErr = "This target is set up for the drives of " + held.Source + ", in another job. Choose another target for this job."
+			}
 		}
 		e.renderDisks()
 		return
@@ -611,7 +632,11 @@ func (f *rpFiles) load(tid string, poll bool) {
 
 // post is vsPost: a change to the plan, then the plan read again.
 func (f *rpFiles) post(body map[string]any, after func(error, json.RawMessage)) {
-	e, tid := f.e, f.e.tid()
+	f.postTo(f.e.tid(), body, after)
+}
+
+func (f *rpFiles) postTo(tid string, body map[string]any, after func(error, json.RawMessage)) {
+	e := f.e
 	if a, ok := body["action"].(string); ok && a != "bind" && a != "options" {
 		e.say("", false)
 	}
@@ -723,8 +748,15 @@ func (f *rpFiles) render() {
 		}
 		f.sign.apply()
 	}
+	// Rule 487: the target may hold the drives of another job's server. This
+	// job's form never shows them as its own.
+	other := e.otherJob(pl)
+	mine := pl
+	if other {
+		mine = nil
+	}
 	var pairs []VSPair
-	if pl != nil {
+	if mine != nil {
 		pairs = pl.Pairs
 	}
 	tName := e.targetName()
@@ -810,7 +842,9 @@ func (f *rpFiles) render() {
 	}
 	if len(pairs) == 0 {
 		t := "Read the old server's drives first."
-		if pl != nil {
+		if other {
+			t = "This target is set up for the drives of " + pl.Source + ", in another job. A target copies the drives of one server at a time, so choose another target for this job."
+		} else if pl != nil {
 			t = "The old server has no other drives with data."
 		}
 		f.table.Children = []ui.Widget{simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, nil), formHelp(t)}
@@ -822,15 +856,16 @@ func (f *rpFiles) render() {
 		ready = ready || p.Dest != ""
 	}
 	native := pl != nil && len(pl.Native) > 0 && string(pl.Native) != "null"
-	f.renderKeep(pl)
-	f.renderWatch(pl)
+	f.renderKeep(mine)
+	f.renderWatch(mine)
 	f.read.Disabled = running || native
-	f.forget.Disabled = running || pl == nil || native
+	f.forget.Disabled = running || pl == nil || native || other
 	f.final.Disabled = running || !ready || (pl != nil && pl.Paused)
-	f.stopBtn.Disabled = !running
+	f.stopBtn.Disabled = !running || other
 	f.table.Disabled = native
 	why := ""
 	switch {
+	case other:
 	case native:
 		why = "File copies are paused for native replication. Check the copy before making changes."
 	case running:
@@ -1018,10 +1053,24 @@ func (f *rpFiles) readDrives() {
 	e.say("Reading "+src+"…", false)
 	f.read.Disabled = true
 	e.r.relayout()
-	f.post(map[string]any{"action": "read", "source": src, "agent": e.agent, "user": user, "password": pass}, func(err error, _ json.RawMessage) {
+	tid := e.tid()
+	body := map[string]any{"action": "read", "source": src, "agent": e.agent, "user": user, "password": pass}
+	done := func(err error, _ json.RawMessage) {
 		if err == nil && !e.closed {
 			e.say("", false)
 		}
+	}
+	f.postTo(tid, body, func(err error, raw json.RawMessage) {
+		done(err, raw)
+		// Another server's drives are set up on this target (rule 486).
+		if err == nil || e.closed || !strings.Contains(err.Error(), "are set up on this target") {
+			return
+		}
+		e.r.ask("Replace the drives on this target?", []string{err.Error(), "Files that were already copied stay where they are."}, "Replace them", false, func() {
+			body["replace"] = true
+			e.say("Reading "+src+"…", false)
+			f.postTo(tid, body, done)
+		})
 	})
 }
 
@@ -1180,11 +1229,7 @@ func (f *rpFiles) bindWatch(agent, job, tid string, choice, set bool) {
 // as files, says what is missing, and reports whether the job is files only.
 func (e *rpEditor) filesSave(disks []map[string]any) (out []map[string]any, filesOnly, files bool, msg string) {
 	files = e.filesWanted()
-	st := e.fv.state()
-	var plan *VSPlan
-	if st != nil {
-		plan = st.Plan
-	}
+	plan := e.formPlan()
 	sysAsFiles, sysPending := false, false
 	byID := map[string]map[string]any{}
 	for _, d := range disks {
