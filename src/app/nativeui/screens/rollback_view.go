@@ -534,6 +534,17 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 		}
 		return false
 	}
+	state.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		r := rec(k)
+		if at, ok := v.fixAt[k]; ok && at.Contains(p) {
+			if r.State == "running" {
+				return ""
+			}
+			return "Turn the new VM off and start the original " + r.Source.Name + " again"
+		}
+		hint, _ := v.rbHint(r)
+		return hint
+	}
 	how := &ui.ListColumn{Key: "how", Title: "How it moved", Width: 250, NoSort: true, Text: func(k string) string { return rec(k).how() }}
 	cut := &ui.ListColumn{Key: "cut", Title: "Cut over", NoSort: true, Text: func(k string) string { return v.when(rec(k).CutoverAt) }}
 	return []*ui.ListColumn{name, state, how, cut}

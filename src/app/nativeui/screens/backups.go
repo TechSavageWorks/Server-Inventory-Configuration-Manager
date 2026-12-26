@@ -524,6 +524,17 @@ func (b *Backups) columns() []*ui.ListColumn {
 		return t
 	}}
 	withRoles(name, func(k string) vmRoles { return bkRoles(row(k).vm()) })
+	roleTip := name.Tip
+	name.Tip = func(k string, p ui.Point, in ui.Rect) string {
+		v := row(k).vm()
+		if t := roleTip(k, p, in); t != name.Text(k) {
+			return t
+		}
+		if v.CutoverAt == "" {
+			return v.shown()
+		}
+		return v.shown() + ". Cut over " + b.when(v.CutoverAt) + "."
+	}
 	name.Less = func(a, c string) bool {
 		return naturalLess(strings.ToLower(row(a).vm().shown()), strings.ToLower(row(c).vm().shown()))
 	}
@@ -543,6 +554,13 @@ func (b *Backups) columns() []*ui.ListColumn {
 		w := paintChipAt(x, c, bkChip(r.Check.Status), cell.X, cell)
 		ui.TextCentered(c, f, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, f, BkHint(*r), math.Max(0, cell.W-w-6)))
 	}
+	backup.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		r := row(k).cov
+		if r == nil {
+			return ""
+		}
+		return joinNonEmpty(" ", append([]string{r.Check.Actual}, r.Problems...)...)
+	}
 	last := &ui.ListColumn{Key: "last", Title: "Last backup", Width: 200, Text: func(k string) string { return b.lastBackup(row(k).cov) }}
 	recs := &ui.ListColumn{Key: "records", Title: "Records", Width: 180, Text: func(k string) string {
 		if id := row(k).id; id != nil {
@@ -558,6 +576,12 @@ func (b *Backups) columns() []*ui.ListColumn {
 		f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
 		w := paintChipAt(x, c, bkChip(id.Check.Status), cell.X, cell)
 		ui.TextCentered(c, f, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, f, bkRecords(len(id.Entries)), math.Max(0, cell.W-w-6)))
+	}
+	recs.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		if id := row(k).id; id != nil {
+			return strings.Join(id.Notes, " ")
+		}
+		return ""
 	}
 	fix := &ui.ListColumn{Key: "fix", Title: "Fix", Width: 190, Text: func(k string) string {
 		if r := row(k).cov; r != nil && len(r.Fixes) > 0 && (b.st == nil || !b.st.Fixing) {

@@ -733,9 +733,9 @@ func (h *HvBuild) buildActions() {
 	if h.dirty {
 		saveB.Text = "Save plan (changed)"
 	}
-	saveB.Disabled = h.locked()
+	saveB.Disabled = h.locked() || h.plan == nil
 	checkB := ui.SecondaryButton("Check every step", "", h.checkAll)
-	checkB.Disabled = h.locked()
+	checkB.Disabled = h.locked() || h.plan == nil
 	row := ui.HBox(8, saveB, checkB)
 	if h.running() && !hbBool(h.vm, "cancelRequested") {
 		row.Children = append(row.Children, ui.SecondaryButton("Stop", "", func() {

@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"math"
+	"strings"
 	"time"
 )
 
@@ -466,7 +467,7 @@ func (u *UI) Dispatch(e *Event) {
 			u.bubble(target, e)
 		}
 		if x.Host != nil {
-			x.Host.SetCursor(u.cursorAt(u.hover))
+			u.showCursor(x)
 		}
 	case MouseDown:
 		u.clearCopyDragHint()
@@ -709,6 +710,18 @@ func (u *UI) hideTooltip() {
 	}
 }
 
+// showCursor gives the pointer the shape or picture of what it is over.
+func (u *UI) showCursor(x *Ctx) {
+	if u.hover != nil && !u.hover.Base().Disabled {
+		if p := u.hover.Base().CursorPic; p != nil {
+			if h, ok := x.Host.(CursorImageHost); ok && h.SetCursorImage(p) {
+				return
+			}
+		}
+	}
+	x.Host.SetCursor(u.cursorAt(u.hover))
+}
+
 func (u *UI) cursorAt(w Widget) Cursor {
 	if w == nil {
 		return CursorArrow
@@ -823,9 +836,13 @@ const tooltipMaxW = 420.0
 func paintTooltip(x *Ctx, c Canvas, s string, at Point, win Rect) {
 	f := x.Theme.SansFont(11, WeightNormal)
 	maxW := math.Min(tooltipMaxW, win.W-24)
-	lines := []string{s}
-	if c.MeasureText(f, s).W > maxW {
-		lines = wrapText(x, f, s, maxW)
+	var lines []string
+	for _, s := range strings.Split(s, "\n") {
+		if c.MeasureText(f, s).W > maxW {
+			lines = append(lines, wrapText(x, f, s, maxW)...)
+		} else {
+			lines = append(lines, s)
+		}
 	}
 	lh := c.MeasureText(f, "Ag").H
 	w := 0.0

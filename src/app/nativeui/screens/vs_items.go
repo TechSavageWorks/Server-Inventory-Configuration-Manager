@@ -77,6 +77,7 @@ type VSPair struct {
 	LastOK             string `json:"lastOk"`
 	LastFinal          bool   `json:"lastFinal"`
 	FinalOK            bool   `json:"finalOk"`
+	FinalAt            string `json:"finalAt"`
 	// Recompare: the moved server used this drive before a rollback, so every
 	// file is compared once (rule 389).
 	Recompare     bool           `json:"recompare"`

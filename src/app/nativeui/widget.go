@@ -35,6 +35,10 @@ type Node struct {
 	Label string
 	// Cursor is the pointer shape over the control.
 	Cursor Cursor
+	// CursorPic, when set, is the pointer's own picture over the control (a
+	// VM console shows the VM's pointer); a host that can't draw it keeps
+	// Cursor.
+	CursorPic *CursorImage
 	// ID names the control for tests and for code that looks it up.
 	ID string
 }
@@ -43,6 +47,16 @@ func (n *Node) Base() *Node { return n }
 
 // Visible reports whether the widget takes part in layout and painting.
 func Visible(w Widget) bool { return w != nil && !w.Base().Hidden }
+
+// CursorImage is a pointer picture with its hot spot, in picture pixels.
+// Pix is BGRA with straight alpha.
+type CursorImage struct {
+	W, H, HotX, HotY int
+	Pix              []byte
+}
+
+// CursorImageHost is a Host that can show a pointer picture.
+type CursorImageHost interface{ SetCursorImage(*CursorImage) bool }
 
 // Cursor is a pointer shape.
 type Cursor int

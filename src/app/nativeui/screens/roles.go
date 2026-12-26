@@ -165,7 +165,7 @@ func roleSpace(x *ui.Ctx, roles vmRoles) float64 {
 
 // paintRolesAt paints the short badges from px on, as many as fit the cell
 // (roleAfter in a list row), and returns where the next thing starts.
-func paintRolesAt(x *ui.Ctx, c ui.Canvas, roles vmRoles, px float64, cell ui.Rect) float64 {
+func paintRolesAt(x *ui.Ctx, c ui.Canvas, roles vmRoles, px float64, cell ui.Rect, spot func(ui.Rect, string)) float64 {
 	for _, h := range roles.hits {
 		ch := ui.NewRoleBadge(h.role, false)
 		s := ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
@@ -174,24 +174,85 @@ func paintRolesAt(x *ui.Ctx, c ui.Canvas, roles vmRoles, px float64, cell ui.Rec
 		}
 		ch.Layout(x, ui.Rect{X: px, Y: cell.Y + (cell.H-s.H)/2, W: s.W, H: s.H})
 		ch.Paint(x, c)
+		if spot != nil {
+			spot(ch.Bounds, roles.tip(h))
+		}
 		px += s.W + 6
 	}
 	return px
 }
 
+// tip is what a role badge says: the role, what showed it and why it counts.
+func (r vmRoles) tip(h vmRoleHit) string {
+	t := ui.RoleKinds[h.role].Name
+	if h.evidence != "" {
+		t += ": " + h.evidence
+	}
+	if r.why != "" {
+		t += ". " + r.why
+	}
+	return t
+}
+
+// tipSpots remembers what the parts of a column's painted cells say.
+type tipSpots map[string][]tipSpot
+
+type tipSpot struct {
+	at   ui.Rect
+	text string
+}
+
+func (s tipSpots) add(key string, at ui.Rect, text string) {
+	s[key] = append(s[key], tipSpot{at, text})
+}
+
+// under is the text of the part of key's cell at p.
+func (s tipSpots) under(key string, p ui.Point) string {
+	for _, t := range s[key] {
+		if t.at.Contains(p) {
+			return t.text
+		}
+	}
+	return ""
+}
+
 // withRoles draws a name column as the name with its role badges after it.
-func withRoles(col *ui.ListColumn, roles func(key string) vmRoles) *ui.ListColumn {
+func withRoles(col *ui.ListColumn, roles func(key string) vmRoles, after ...func(key string) *ui.Chip) *ui.ListColumn {
 	font := func(x *ui.Ctx) ui.Font {
 		if col.Mono {
 			return x.Theme.MonoFont(12.5, col.Weight)
 		}
 		return x.Theme.SansFont(x.FzSize(12.5, 10.5), col.Weight)
 	}
+	spots := tipSpots{}
+	col.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		if t := spots.under(k, p); t != "" {
+			return t
+		}
+		return col.Text(k)
+	}
 	col.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		delete(spots, k)
 		f, r := font(x), roles(k)
-		name := ui.TextFits(c, f, col.Text(k), math.Max(40, cell.W-roleSpace(x, r)-4))
+		// What stands after the badges keeps its room; the name gives way.
+		var ends []*ui.Chip
+		room := cell.W - roleSpace(x, r) - 4
+		for _, a := range after {
+			if ch := a(k); ch != nil {
+				ends = append(ends, ch)
+				room -= ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W + 6
+			}
+		}
+		name := ui.TextFits(c, f, col.Text(k), math.Max(40, room))
 		ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
-		paintRolesAt(x, c, r, cell.X+c.MeasureText(f, name).W+6, cell)
+		px := paintRolesAt(x, c, r, cell.X+c.MeasureText(f, name).W+6, cell, func(at ui.Rect, t string) { spots.add(k, at, t) })
+		for _, ch := range ends {
+			w := paintChipAt(x, c, ch, px, cell)
+			if w > 0 {
+				spots.add(k, ch.Bounds, ch.Tooltip)
+				px += w + 6
+			}
+		}
 	}
 	return col
 }

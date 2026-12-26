@@ -33,12 +33,16 @@ type JobRow struct {
 	Live           any            `json:"live"`
 	SourceSupport  *SourceSupport `json:"sourceSupport"`
 	LastSync       string         `json:"lastSync"`
-	NextSync       string         `json:"nextSync"`
-	Wave           int            `json:"wave"`
-	CutoverAt      string         `json:"cutoverAt"`
-	CutOver        string         `json:"cutOver"`
-	CutoverBlocked string         `json:"cutoverBlocked"`
-	Attention      string         `json:"attention"`
+	// Failover is an agent job's failover monitoring when it needs to be
+	// seen (Network check, Server unreachable), FailoverWhy the sentence.
+	Failover       string `json:"failover"`
+	FailoverWhy    string `json:"failoverWhy"`
+	NextSync       string `json:"nextSync"`
+	Wave           int    `json:"wave"`
+	CutoverAt      string `json:"cutoverAt"`
+	CutOver        string `json:"cutOver"`
+	CutoverBlocked string `json:"cutoverBlocked"`
+	Attention      string `json:"attention"`
 	// PasswordFor is the account whose password the drive copies need again;
 	// CopiesEnded says the drives had their last copy (rule 377).
 	PasswordFor string `json:"passwordFor"`

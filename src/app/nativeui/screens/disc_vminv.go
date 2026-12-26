@@ -1152,6 +1152,15 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		}
 		ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, ui.TextFits(c, f, first.Text(k), right-cell.X))
 	}
+	first.Tip = func(k string, p ui.Point, in ui.Rect) string {
+		if link := v.ackLabel(k); link != "" && p.X >= in.Right()-90 {
+			if link == "Open again" {
+				return "Put " + vm(k).s("name") + " back in Review first"
+			}
+			return "I have reviewed these items for " + vm(k).s("name") + ": count it as ready"
+		}
+		return first.Text(k)
+	}
 	first.Click = func(k string, p ui.Point, in ui.Rect) bool {
 		link := v.ackLabel(k)
 		if link == "" || p.X < in.Right()-90 {
@@ -1160,6 +1169,12 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		x := vm(k)
 		v.acknowledge([]jv{x}, !m().readiness(x).b("acknowledged"))
 		return true
+	}
+	// A cell without words of its own says what the row shows (tr.title).
+	for _, c := range []*ui.ListColumn{power, os, size, disks, ready} {
+		c.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+			return "Show " + vm(k).s("name") + ": readiness, disks, networks and actions"
+		}
 	}
 	return []*ui.ListColumn{name, power, os, size, disks, ready, first}
 }

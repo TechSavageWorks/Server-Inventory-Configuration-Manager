@@ -484,6 +484,13 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 		f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 		ui.TextCentered(c, f, tone, at, cell, ui.TextFits(c, f, hint, cell.Right()-at))
 	}
+	state.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		d := row(k)
+		if at, ok := fixAt[k]; !(ok && at.Contains(p)) && d.missed() && (d.Step+d.Error+d.Note) == "" {
+			return missedCutText(d.CutoverMissed, s.Now())
+		}
+		return joinNonEmpty(" ", d.Step, d.Error, d.Note)
+	}
 	state.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		b, ok := fixAt[k]
 		if !ok || !b.Contains(p) {

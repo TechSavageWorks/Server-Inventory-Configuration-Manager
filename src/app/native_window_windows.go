@@ -254,6 +254,10 @@ func (app *application) openNativeWindow(address string) bool {
 			dk.ShowReceive()
 		}
 	}
+	rep.OpenFailover = func(target string) {
+		rep.OpenTool("failover")
+		fv.ShowTarget(target)
+	}
 	rep.OpenPlan = func(id string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()

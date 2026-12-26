@@ -662,14 +662,7 @@ func (r vmRoles) badges(full bool) *ui.Box {
 	b.Align = ui.AlignCenter
 	for _, h := range r.hits {
 		c := ui.NewRoleBadge(h.role, full)
-		tip := ui.RoleKinds[h.role].Name
-		if h.evidence != "" {
-			tip += ": " + h.evidence
-		}
-		if r.why != "" {
-			tip += ". " + r.why
-		}
-		c.Tooltip = tip
+		c.Tooltip = r.tip(h)
 		b.Children = append(b.Children, c)
 	}
 	if full {

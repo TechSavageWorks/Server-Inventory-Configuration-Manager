@@ -310,7 +310,9 @@ func (r *Replicate) watchChip(k string) *ui.Chip {
 	if s := v.Status.State; s == "failedover" || s == "back" || s == "failing" {
 		tone = ui.ChipWarning
 	}
-	return ui.NewChip(v.Short, tone)
+	ch := ui.NewChip(v.Short, tone)
+	ch.Tooltip = v.Summary
+	return ch
 }
 
 // rememberText is rpRememberLabels: the tick names the computer that runs

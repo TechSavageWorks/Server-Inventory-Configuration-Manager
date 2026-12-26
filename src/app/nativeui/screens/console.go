@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"math"
@@ -118,6 +119,7 @@ type cnSession struct {
 	err        string
 	needSignIn string
 	fb         *ui.Image
+	cursor     *ui.CursorImage // the VM's own pointer
 	cancel     context.CancelFunc
 	pressed    map[ui.Key]uint32
 	held       []uint32
@@ -386,6 +388,27 @@ type cnTile struct {
 	bgra       []byte
 }
 
+// cnDecodeCursor reads the VM's pointer picture; nil when it can't be read.
+func cnDecodeCursor(b64 string, hotX, hotY int) *ui.CursorImage {
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil
+	}
+	b := img.Bounds()
+	c := &ui.CursorImage{W: b.Dx(), H: b.Dy(), HotX: hotX, HotY: hotY}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			p := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			c.Pix = append(c.Pix, p.B, p.G, p.R, p.A)
+		}
+	}
+	return c
+}
+
 // cnDecodeTile turns a PNG piece of the screen into BGRA rows.
 func cnDecodeTile(x, y int, b64 string) (cnTile, bool) {
 	raw, err := base64.StdEncoding.DecodeString(b64)
@@ -486,6 +509,16 @@ func (c *Consoles) streamEvent(s *cnSession, event string, data []byte) bool {
 				d.blit(s.fb)
 			}
 		})
+	case "cursor":
+		var d struct {
+			PNG  string `json:"png"`
+			HotX int    `json:"hotX"`
+			HotY int    `json:"hotY"`
+		}
+		if json.Unmarshal(data, &d) == nil {
+			cur := cnDecodeCursor(d.PNG, d.HotX, d.HotY)
+			c.onUI(func() { s.cursor = cur })
+		}
 	case "clip":
 		var d struct {
 			Text string `json:"text"`

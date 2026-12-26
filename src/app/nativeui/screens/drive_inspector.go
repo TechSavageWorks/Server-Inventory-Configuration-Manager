@@ -782,8 +782,16 @@ func mhChip(tone string) ui.ChipTone {
 // ReceiverNow is vmReceiverState: this computer's receiver and the copies
 // it takes in.
 type ReceiverNow struct {
-	Running   bool `json:"running"`
-	Transfers []struct {
+	Running        bool   `json:"running"`
+	ServiceRunning bool   `json:"serviceRunning"`
+	Port           int    `json:"port"`
+	Folder         string `json:"folder"`
+	Transfers      []struct {
+		// Peer is the sender's address, Updated when it last sent.
+		Peer           string  `json:"peer"`
+		Updated        string  `json:"updated"`
+		BytesPerSecond float64 `json:"bytesPerSecond"`
+
 		Label    string `json:"label"`
 		Target   string `json:"target"`
 		State    string `json:"state"`

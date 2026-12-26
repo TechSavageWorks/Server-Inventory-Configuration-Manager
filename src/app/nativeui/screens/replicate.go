@@ -81,6 +81,9 @@ type Replicate struct {
 	OpenHistory func(key string)
 	// OpenTool opens another tool (Start VMs from copies).
 	OpenTool func(tool string)
+	// OpenFailover opens Start VMs from copies on a target ("" is this
+	// computer).
+	OpenFailover func(target string)
 	// NewMigration starts New migration with servers picked (nwStartWith).
 	NewMigration func()
 
@@ -99,6 +102,8 @@ type Replicate struct {
 	// vs is this computer's live move plan (GET /api/repl/volsync), for the
 	// drives a job copies as files.
 	vs *VSState
+	// rx is this computer's receiver, with what it takes in now.
+	rx *ReceiverNow
 
 	tiles   *StatTiles
 	views   *ViewPills
@@ -118,6 +123,8 @@ type Replicate struct {
 	stop        chan struct{}
 	ctx         *ui.Ctx
 	fixAt       map[string]ui.Rect
+	// tips are what the badges of the Server cells say.
+	tips tipSpots
 	// lastDrawer is the last confirmation opened (tests).
 	lastDrawer *rpConfirmUI
 	// add is the open Add a server drawer.
@@ -181,7 +188,7 @@ var rpFilterNames = map[string]string{"alerts": "Jobs with open alerts", "agents
 
 // NewReplicate builds the screen; Start begins reading.
 func NewReplicate(api API) *Replicate {
-	r := &Replicate{api: api, Now: time.Now, view: "jobs", arm: map[string]bool{}, meter: &RateMeter{}, fixAt: map[string]ui.Rect{}}
+	r := &Replicate{api: api, Now: time.Now, view: "jobs", arm: map[string]bool{}, meter: &RateMeter{}, fixAt: map[string]ui.Rect{}, tips: tipSpots{}}
 	r.tiles = &StatTiles{Tiles: RpTiles, Counts: map[string]int{}, hover: -1, Tips: rpTips}
 	r.tiles.OnPick = r.setFilter
 	r.views = &ViewPills{Items: [][2]string{{"jobs", "Jobs"}, {"agents", "Sources"}, {"targets", "Targets"}}, Selected: "jobs"}
@@ -314,7 +321,17 @@ func (r *Replicate) load() {
 	var st RpFull
 	err := r.api.Get(ctx, "/api/repl/state", &st)
 	var vs *VSState
-	if err == nil && st.Summary.Jobs+rpJobCount(&st) > 0 {
+	var now struct {
+		VMware struct {
+			Receiver *ReceiverNow `json:"receiver"`
+		} `json:"vmware"`
+	}
+	if err == nil {
+		_ = r.api.Get(ctx, "/api/state", &now) // without it nothing arrives here
+	}
+	rx := now.VMware.Receiver
+	receives := err == nil && (st.localReceiver().Running || rx != nil && (rx.Running || rx.ServiceRunning))
+	if err == nil && (receives || st.Summary.Jobs+rpJobCount(&st) > 0) {
 		var v VSState
 		if r.api.Get(ctx, "/api/repl/volsync", &v) == nil {
 			vs = &v
@@ -322,7 +339,7 @@ func (r *Replicate) load() {
 	}
 	r.onUI(func() {
 		r.loaded = true
-		r.vs = vs
+		r.vs, r.rx = vs, rx
 		if err != nil {
 			r.loadErr = err.Error()
 		} else {
@@ -437,6 +454,12 @@ func (r *Replicate) job(agentID, jobID string) (RpAgentRow, RpJob, bool) {
 }
 
 func (r *Replicate) target(id string) (RpTargetRow, bool) {
+	if id == localTargetID {
+		if t := r.localTarget(); t != nil {
+			return *t, true
+		}
+		return RpTargetRow{}, false
+	}
 	if r.state != nil {
 		for _, t := range r.state.Targets {
 			if t.ID == id {
@@ -484,6 +507,7 @@ func (r *Replicate) jobMatches(j RpJob, alerts map[string]bool) bool {
 
 // refresh recomputes the tiles, the rows and the pane.
 func (r *Replicate) refresh() {
+	r.attachFlows()
 	r.attachDrives()
 	st := r.state
 	if w := r.here; w != nil && !w.closed {
@@ -537,10 +561,7 @@ func (r *Replicate) refresh() {
 	default:
 		r.list.Empty = "No jobs yet. New job picks a server and what to copy."
 	}
-	nt := 0
-	if st != nil {
-		nt = len(st.Targets)
-	}
+	nt := len(r.allTargets())
 	noServers := r.loaded && len(r.agents()) == 0
 	r.noServers = noServers && r.view != "targets"
 	r.emptyTop.Base().Hidden = !r.noServers
@@ -612,10 +633,8 @@ func (r *Replicate) filterCount() string {
 func (r *Replicate) rowKeys() []string {
 	var keys []string
 	if r.view == "targets" {
-		if r.state != nil {
-			for _, t := range r.state.Targets {
-				keys = append(keys, "t|"+t.ID)
-			}
+		for _, t := range r.allTargets() {
+			keys = append(keys, "t|"+t.ID)
 		}
 		return keys
 	}
@@ -1011,6 +1030,17 @@ func (r *Replicate) agentFix(a RpAgentRow) (text string, run func()) {
 func (r *Replicate) agentChips(a RpAgentRow) []*ui.Chip {
 	st := rpAgentState(a)
 	chips := []*ui.Chip{ui.NewChip(st.Text, rpChipTone[st.Tone])}
+	if !a.Live.Reachable && a.Live.Error != "" {
+		chips[0].Tooltip = a.Live.Error
+		if st.Flow {
+			chips[0].Tooltip = "Its data arrives at this receiver, but its status did not answer this console: " + a.Live.Error
+		}
+	}
+	add := func(text string, tone ui.ChipTone, tip string) {
+		ch := ui.NewChip(text, tone)
+		ch.Tooltip = tip
+		chips = append(chips, ch)
+	}
 	if r.state == nil {
 		return chips
 	}
@@ -1023,11 +1053,11 @@ func (r *Replicate) agentChips(a RpAgentRow) []*ui.Chip {
 		} else if st.Start {
 			t = "Starting agent…"
 		}
-		chips = append(chips, ui.NewChip(t, ui.ChipNeutral))
+		add(t, ui.ChipNeutral, "Installing or pairing the agent on "+agentName(a)+". Each server takes about a minute.")
 	case hasKey(up.Waiting, a.ID):
-		chips = append(chips, ui.NewChip("Update queued", ui.ChipNeutral))
+		add("Update queued", ui.ChipNeutral, "Waits until the current copy round finishes, then updates by itself.")
 	case rpNeedsUpdate(a, r.state.ConsoleVersion):
-		chips = append(chips, ui.NewChip("Out of date", ui.ChipWarning))
+		add("Out of date", ui.ChipWarning, "Agent "+a.Live.Version+"; this console is "+r.state.ConsoleVersion+".")
 	}
 	return chips
 }
@@ -1040,7 +1070,9 @@ func (r *Replicate) paintServer(x *ui.Ctx, c ui.Canvas, key string, a RpAgentRow
 	f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold)
 	name := ui.TextFits(c, f, agentName(a), math.Max(60, cell.W*0.45))
 	ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
-	px := paintRolesAt(x, c, roleNames.of(a.Name), cell.X+c.MeasureText(f, name).W+8, cell)
+	delete(r.tips, key)
+	spot := func(at ui.Rect, t string) { r.tips.add(key, at, t) }
+	px := paintRolesAt(x, c, roleNames.of(a.Name), cell.X+c.MeasureText(f, name).W+8, cell, spot)
 	for i, ch := range r.agentChips(a) {
 		if i == 0 && r.anyNeeds && rpAgentState(a).Tone == "good" && x.WindowSize().W <= 1200 {
 			continue
@@ -1048,6 +1080,9 @@ func (r *Replicate) paintServer(x *ui.Ctx, c ui.Canvas, key string, a RpAgentRow
 		w := paintChipAt(x, c, ch, px, cell)
 		if w == 0 {
 			break
+		}
+		if ch.Tooltip != "" {
+			spot(ch.Bounds, ch.Tooltip)
 		}
 		px += w + 4
 	}
@@ -1133,6 +1168,32 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		}
 	}
 	server.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
+	server.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		if t := r.tips.under(k, p); t != "" {
+			return t
+		}
+		a, ok := r.rowAgent(k)
+		if !ok {
+			return ""
+		}
+		t := a.Address
+		if a.Live.Platform != "" {
+			t += ", " + a.Live.Platform
+		}
+		if a.Live.Version != "" {
+			t += ", agent " + a.Live.Version
+		}
+		if !a.Live.Reachable && len(a.Live.Jobs) > 0 {
+			t += ", last known state"
+		}
+		return t
+	}
+	name.Tip = func(k string, p ui.Point, in ui.Rect) string {
+		if ch := r.watchChip(k); ch != nil && ch.Tooltip != "" && p.X > in.X+in.W/2 {
+			return ch.Tooltip
+		}
+		return jobText(k)
+	}
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 206, Text: func(k string) string {
 		if a, j, ok := r.rowJob(k); ok {
 			if a.Live.Pending && !a.Live.Reachable {
@@ -1162,6 +1223,16 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		}
 		return w
 	}
+	state.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		a, j, ok := r.rowJob(k)
+		if !ok {
+			return ""
+		}
+		if n := r.rowNeed(a, j); n.Tip != "" {
+			return n.Tip
+		}
+		return rpJobAdvice(a, j, r.passwordNeeded(a.ID, j), r.copiesEnded(a.ID, j), r.Now())
+	}
 	state.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		b, ok := r.fixAt["copies:"+k]
 		if !ok || !b.Contains(p) {
@@ -1186,6 +1257,12 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 			return
 		}
 		r.paintProgress(x, c, r.progressFor(a.ID, j, r.meter), cell)
+	}
+	progress.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		if a, j, ok := r.rowJob(k); ok {
+			return r.progressFor(a.ID, j, nil).Line
+		}
+		return ""
 	}
 	rec := &ui.ListColumn{Key: "recovery", Title: "Recovery point", Width: 108, Text: func(k string) string {
 		if _, j, ok := r.rowJob(k); ok {
@@ -1215,6 +1292,12 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		top := cell.Y + (cell.H-h1-c.MeasureText(hf, hint).H)/2
 		c.Text(f, x.Theme.Text, cell.X, top, ui.TextFits(c, f, t, cell.W))
 		c.Text(hf, x.Theme.Themed(col, ui.TwinText), cell.X, top+h1, ui.TextFits(c, hf, hint, cell.W))
+	}
+	rec.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		if _, j, ok := r.rowJob(k); ok && j.Recovery != nil {
+			return j.Recovery.Summary
+		}
+		return ""
 	}
 	next := &ui.ListColumn{Key: "next", Title: "Next round", Width: 121, Text: func(k string) string {
 		if a, j, ok := r.rowJob(k); ok {
@@ -1369,6 +1452,17 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 		}
 	}
 	state.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
+	state.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		if b, ok := r.fixAt[k]; ok && b.Contains(p) {
+			return ""
+		}
+		for _, ch := range r.agentChips(agent(k)) {
+			if ch.Tooltip != "" {
+				return ch.Tooltip
+			}
+		}
+		return ""
+	}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Least = func(x *ui.Ctx) float64 { return rowButtonW(x, "New job", false) }
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
@@ -1404,10 +1498,23 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 		}
 		return t.Address
 	}
+	target := &ui.ListColumn{Key: "target", Title: "Target", Width: 220, Weight: ui.WeightSemibold, Text: func(k string) string { return name(tg(k)) }}
+	withRoles(target, func(string) vmRoles { return vmRoles{} }, func(k string) *ui.Chip {
+		if tg(k).IsLocal {
+			return ui.NewChip("This computer", ui.ChipNeutral)
+		}
+		return nil
+	})
 	status := &ui.ListColumn{Key: "status", Title: "Status", Width: 150, Text: func(k string) string { s, _ := rpTargetStatus(tg(k)); return s }}
 	status.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		s, tone := rpTargetStatus(tg(k))
 		paintChipAt(x, c, ui.NewChip(s, rpChipTone[tone]), cell.X, cell)
+	}
+	status.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		if t := tg(k); !t.Live.Reachable || t.Live.NeedsKey {
+			return t.Live.Error
+		}
+		return ""
 	}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Least = func(x *ui.Ctx) float64 {
@@ -1426,27 +1533,20 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 			if t := tg(k); rpTargetAgain(t) {
 				r.openTargetAgain(t.ID, "")
 			} else {
-				r.openFailover()
+				r.openFailoverOn(t.ID)
 			}
 			return true
 		}
 		return false
 	}
 	return []*ui.ListColumn{
-		{Key: "target", Title: "Target", Width: 220, Weight: ui.WeightSemibold, Text: func(k string) string { return name(tg(k)) }},
+		target,
 		{Key: "address", Title: "Address", Width: 200, Text: func(k string) string { return tg(k).Address }},
 		{Key: "type", Title: "Type", Width: 150, Text: func(k string) string { return rpTargetType(tg(k)) }},
 		status,
-		{Key: "folder", Title: "Destinations", Width: 220, Text: func(k string) string {
-			t := tg(k)
-			if t.Live.Info != nil && t.Live.Info.Folder != "" {
-				return t.Live.Info.Folder
-			}
-			if t.Folder != "" {
-				return t.Folder
-			}
-			return "Default"
-		}},
+		{Key: "folder", Title: "Destinations", Width: 220,
+			Text: func(k string) string { return rpTargetStorage(r.state, tg(k)).Summary },
+			Tip:  func(k string, _ ui.Point, _ ui.Rect) string { return rpTargetStorage(r.state, tg(k)).Tip }},
 		{Key: "jobs", Title: "Jobs", Width: 60, Text: func(k string) string {
 			if r.state == nil {
 				return "0"

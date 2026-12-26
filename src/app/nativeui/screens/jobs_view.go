@@ -328,7 +328,21 @@ func (j *Jobs) row(k string) JobRow { return j.byKey[k] }
 func (j *Jobs) columns() []*ui.ListColumn {
 	text := func(f func(JobRow) string) func(string) string { return func(k string) string { return f(j.row(k)) } }
 	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 188, Mono: true, Weight: ui.WeightSemibold, Text: text(func(r JobRow) string { return r.Name })}
-	withRoles(server, func(k string) vmRoles { return rolesOfRow(j.row(k)) })
+	withRoles(server, func(k string) vmRoles { return rolesOfRow(j.row(k)) }, func(k string) *ui.Chip { return failoverChip(j.row(k)) })
+	badgeTip := server.Tip
+	server.Tip = func(k string, p ui.Point, in ui.Rect) string {
+		r := j.row(k)
+		if t := badgeTip(k, p, in); t != r.Name {
+			return t
+		}
+		t := r.Name
+		for _, s := range []string{r.Method, r.Detail} {
+			if s != "" {
+				t += "\n" + s
+			}
+		}
+		return t
+	}
 
 	stage := &ui.ListColumn{Key: "stage", Title: "Stage", Width: 202,
 		Text: text(func(r JobRow) string { return StageLabel[StageOf(r)] }),
@@ -366,6 +380,12 @@ func (j *Jobs) columns() []*ui.ListColumn {
 			delete(j.fixAt, k)
 		}
 	}
+	now.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		if b, ok := j.fixAt[k]; ok && b.Contains(p) {
+			return ""
+		}
+		return Now(j.row(k)).tip()
+	}
 	now.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		b, ok := j.fixAt[k]
 		if !ok || !b.Contains(p) {
@@ -382,9 +402,23 @@ func (j *Jobs) columns() []*ui.ListColumn {
 		row := j.row(k)
 		paintLast(x, c, row, LastText(row, j.Now()), r)
 	}
+	last.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		r := j.row(k)
+		if r.Recovery != nil && r.State != "cutover" && r.Recovery.Summary != "" {
+			return r.Recovery.Summary
+		}
+		if r.LastRound == nil {
+			return ""
+		}
+		t, kind := ViaText(r.LastRound.Via, r.LastRound.Mode)
+		if kind == "" {
+			return ""
+		}
+		return t
+	}
 	return []*ui.ListColumn{
 		server,
-		{Key: "method", Title: "How it moves", Width: 169, Text: text(HowText)},
+		{Key: "method", Title: "How it moves", Width: 169, Text: text(HowText), Tip: func(k string, _ ui.Point, _ ui.Rect) string { return j.row(k).Method }},
 		stage,
 		now,
 		last,
@@ -392,6 +426,21 @@ func (j *Jobs) columns() []*ui.ListColumn {
 		{Key: "next", Title: "Next", Width: 150, Hidden: true, Text: text(func(r JobRow) string { return j.nextText(r) })},
 		j.cutoverColumn(),
 	}
+}
+
+// failoverChip is what a job's failover monitoring wants seen beside its
+// server's name: Network check, Server unreachable, Failed over.
+func failoverChip(r JobRow) *ui.Chip {
+	if r.Failover == "" {
+		return nil
+	}
+	c := ui.NewChip(r.Failover, ui.ChipWarning)
+	if l := strings.ToLower(r.Failover); strings.Contains(l, "down") || strings.HasSuffix(l, "failed") {
+		// .rp-chip has no error colors, so the page draws this one plain.
+		c = ui.NewChip(r.Failover, rpChipTone[""])
+	}
+	c.Tooltip = r.FailoverWhy
+	return c
 }
 
 // cutoverColumn is the Cutover column: when the row was cut over, or a

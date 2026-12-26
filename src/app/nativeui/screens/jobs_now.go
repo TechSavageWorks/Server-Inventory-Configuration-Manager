@@ -279,6 +279,23 @@ func needTitle(r JobRow) string {
 	return r.Reason
 }
 
+// tip is the title of the cell's words: the whole step with its figures,
+// or the sentence behind a short hint.
+func (n NowCell) tip() string {
+	hint := n.HintTitle
+	if hint == "" {
+		hint = n.Hint
+	}
+	if !n.Stack {
+		return hint
+	}
+	t := n.Title
+	if hint != "" {
+		t += "\n" + hint
+	}
+	return t
+}
+
 // ReadyHint is asReadyHint: a job's shared cutover readiness (rule 260).
 func ReadyHint(r JobRow) (text, tone, title string) {
 	x := r.Readiness

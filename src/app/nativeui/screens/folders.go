@@ -303,6 +303,10 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		note := " " + ffShort(j.Source) + " → " + ffShort(ffTargetName(j, f.this()))
 		ui.TextCentered(c, nf, x.Theme.Ink2, px, cell, ui.TextFits(c, nf, note, cell.Right()-px))
 	}
+	name.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		j := row(k)
+		return j.Name + ": " + j.Source + " to " + ffTargetName(j, f.this())
+	}
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 190, Text: func(k string) string {
 		j := row(k)
 		return FfStates[j.State][0]
@@ -318,6 +322,13 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 			hf := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
 			ui.TextCentered(c, hf, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, hf, h, cell.W-w-6))
 		}
+	}
+	state.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		j := row(k)
+		if _, long, _, ok := ffWork(j); ok {
+			return long
+		}
+		return j.LastError
 	}
 	last := &ui.ListColumn{Key: "last", Title: "Last copy", Width: 230, Text: func(k string) string {
 		if t := FmtWhen(row(k).LastSync, f.Now(), false); t != "" {

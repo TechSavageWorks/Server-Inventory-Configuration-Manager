@@ -16,10 +16,10 @@ func (r *Replicate) inspEnv(agent, job string) *inspEnv {
 		api: func() API { return r.api }, ctx: func() *ui.Ctx { return r.ctx },
 		Now: func() time.Time { return r.Now() }, onUI: r.onUI, relayout: r.relayout, showPane: r.showPane,
 		rx: func() *ReceiverNow {
-			if r.Jobs != nil {
+			if r.rx == nil && r.Jobs != nil {
 				return r.Jobs.rx
 			}
-			return nil
+			return r.rx
 		},
 		vs:          func() *VSState { return r.vs },
 		loadVolsync: func() { go r.load() },

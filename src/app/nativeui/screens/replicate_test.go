@@ -1374,18 +1374,7 @@ func TestReplicateLiveCutover(t *testing.T) {
 		if r.state.Targets[i].ID == "t1" {
 			tg := &r.state.Targets[i]
 			if tg.Live.Info == nil {
-				tg.Live.Info = &struct {
-					Computer        string   `json:"computer"`
-					Version         string   `json:"version"`
-					IsHyperV        bool     `json:"isHyperV"`
-					Folder          string   `json:"folder"`
-					VolSyncRunning  bool     `json:"volSyncRunning"`
-					LiveCutRunning  bool     `json:"liveCutRunning"`
-					LiveCut         *LcView  `json:"liveCut"`
-					VolSyncPlan     *VSPlan  `json:"volSyncPlan"`
-					VolSyncHasCreds bool     `json:"volSyncHasCreds"`
-					Capabilities    []string `json:"capabilities"`
-				}{}
+				tg.Live.Info = &RpTargetInfo{}
 			}
 			var cv LcView
 			if err := json.Unmarshal([]byte(lcRunJSON), &cv); err != nil {

@@ -116,8 +116,10 @@ type List struct {
 	order    []string
 	groupAt  []int // the group rows in order, ascending
 	hoverRow int
-	drag     *listDrag
-	memo     sortMemo
+	// cut are the painted cells whose text did not fit.
+	cut  map[cellID]bool
+	drag *listDrag
+	memo sortMemo
 }
 
 // ListColumn is one column.
@@ -143,6 +145,10 @@ type ListColumn struct {
 	// its padding, as Paint gets it), such as the row's fix button
 	// (dpFixButton). Returning true keeps the click from selecting the row.
 	Click func(key string, p Point, in Rect) bool
+	// Tip is what resting the pointer at p in key's cell says (the page's
+	// title on a cell and its parts); "" and columns without it show a cut
+	// cell's whole text.
+	Tip func(key string, p Point, in Rect) string
 	// Hidden leaves the column out (Columns…); sorting by it still works.
 	Hidden bool
 	// FitW is the width a Paint cell needs for key (less padding), for the
@@ -151,6 +157,11 @@ type ListColumn struct {
 	// Least is the room the column's cells need whatever the list's width
 	// (less padding), such as its row button's.
 	Least func(x *Ctx) float64
+}
+
+type cellID struct {
+	key string
+	col int
 }
 
 type listDrag struct {
@@ -630,6 +641,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	cols := l.colRects()
 	body := l.body()
 	l.placeHeads(x)
+	l.cut = map[cellID]bool{}
 
 	// Rows (only those in view).
 	c.PushClip(body)
@@ -682,7 +694,11 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				col.Paint(x, c, key, in)
 			case col.Text != nil:
 				f := l.rowFont(col)
-				s := TextFits(c, f, col.Text(key), in.W)
+				whole := col.Text(key)
+				s := TextFits(c, f, whole, in.W)
+				if s != whole {
+					l.cut[cellID{key, ci}] = true
+				}
 				tx := in.X
 				if col.Right {
 					tx = in.Right() - c.MeasureText(f, s).W
@@ -1286,10 +1302,32 @@ func (l *List) ShrinkFloor(least bool) float64 {
 	return h
 }
 
-// TipAt is the page's .tc-grip title on a column edge in the header.
+// TipAt is the page's .tc-grip title on a column edge in the header, and
+// what a cell says about itself: its own words, or all of a cut text.
 func (l *List) TipAt(p Point) string {
 	if l.gripAt(p) >= 0 {
 		return "Drag to resize. Double-click for its own width."
+	}
+	i := l.rowAt(p)
+	if i < 0 || IsGroupRow(l.order[i]) {
+		return ""
+	}
+	key := l.order[i]
+	for ci, r := range l.colRects() {
+		col := l.Columns[ci]
+		if col.Hidden || p.X < r.X || p.X >= r.Right() {
+			continue
+		}
+		if col.Tip != nil {
+			cell := Rect{r.X, l.body().Y + l.rowTop(i) - l.offset, r.W, l.rowHOf(key)}
+			if t := col.Tip(key, p, cell.Inset(l.cellPad())); t != "" {
+				return t
+			}
+		}
+		if l.cut[cellID{key, ci}] {
+			return col.Text(key)
+		}
+		return ""
 	}
 	return ""
 }

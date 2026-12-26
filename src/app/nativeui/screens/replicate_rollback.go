@@ -832,7 +832,7 @@ func (w *fmWin) call(action string) {
 				// Rule 346: Make it permanent goes on in Failover & prep,
 				// on the moved server's own target page.
 				w.closed = true
-				w.r.openFailover()
+				w.r.openFailoverOn(out.TargetID)
 				return
 			}
 			if action != "state" && err == nil {

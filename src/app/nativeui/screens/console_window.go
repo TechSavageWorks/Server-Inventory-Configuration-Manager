@@ -982,6 +982,13 @@ func cnButtonBit(b int) byte {
 func (sc *cnScreen) Event(x *ui.Ctx, e *ui.Event) bool {
 	c := sc.c
 	s := c.current()
+	if e.Kind == ui.MouseMove {
+		// Over the picture the pointer is the VM's own.
+		sc.CursorPic = nil
+		if s != nil && s.live() && sc.box == nil && sc.pic.Contains(e.Pos) {
+			sc.CursorPic = s.cursor
+		}
+	}
 	if sc.box != nil && (e.Kind == ui.MouseDown || e.Kind == ui.MouseUp || e.Kind == ui.MouseMove) {
 		return false
 	}

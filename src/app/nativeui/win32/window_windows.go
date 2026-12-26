@@ -78,6 +78,7 @@ type Window struct {
 	timers    map[uintptr]func()
 	nextTimer uintptr
 	cursor    nativeui.Cursor
+	pic       cursorPic
 	tracking  bool
 	buttons   int
 	lastClick struct {
@@ -412,6 +413,7 @@ func (w *Window) Invalidate() { call(pInvalidateRect, w.hwnd, 0, 0) }
 func (w *Window) SetCursor(c nativeui.Cursor) {
 	w.cursor = c
 	call(pSetCursor, cursorHandle(c))
+	w.pic.drop()
 }
 
 func cursorHandle(c nativeui.Cursor) uintptr {
@@ -717,7 +719,11 @@ func (w *Window) message(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmSetCursor:
 		if lp&0xFFFF == htClient {
-			call(pSetCursor, cursorHandle(w.cursor))
+			if w.pic.handle != 0 {
+				call(pSetCursor, w.pic.handle)
+			} else {
+				call(pSetCursor, cursorHandle(w.cursor))
+			}
 			return 1
 		}
 	case wmMouseMove:

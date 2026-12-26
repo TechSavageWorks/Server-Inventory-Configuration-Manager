@@ -502,6 +502,21 @@ func (f *CopiesFailover) syncTargets() {
 	f.targetSel.Value = f.target
 }
 
+// ShowTarget picks the target server another screen opens this one for (""
+// is this computer).
+func (f *CopiesFailover) ShowTarget(id string) {
+	if f.rp != nil && id != "" {
+		known := false
+		for _, t := range f.rp.Targets {
+			known = known || t.ID == id
+		}
+		if !known {
+			f.rp = nil // added since the last read
+		}
+	}
+	f.setTarget(id)
+}
+
 // setTarget is the Manage target server choice.
 func (f *CopiesFailover) setTarget(id string) {
 	f.target, f.lastSeen, f.st, f.touched = id, "", nil, false

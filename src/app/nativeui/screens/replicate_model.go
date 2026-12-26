@@ -103,6 +103,9 @@ type RpAgentRow struct {
 	Live         RpLive `json:"live"`
 	// Features are the settings this agent supports (mcFeature).
 	Features []RpFeature `json:"features"`
+
+	// flow is what this computer's receiver takes in from it (attachFlows).
+	flow *rpFlow
 }
 
 // RpFeature is mcFeature: a setting, the version that first had it and
@@ -171,6 +174,8 @@ type RpJob struct {
 
 	// files and mixed are the drive plan's summary (attachDrives).
 	files, mixed *rpDrives
+	// flow is what arrives from its server now (attachFlows).
+	flow *rpFlow
 }
 
 // RpSpec is replJobSpec.
@@ -290,6 +295,24 @@ type RpRecovery struct {
 	Rate               *int64 `json:"rate"`
 }
 
+// RpTargetInfo is what a Target Service says about itself.
+type RpTargetInfo struct {
+	Computer       string `json:"computer"`
+	Version        string `json:"version"`
+	IsHyperV       bool   `json:"isHyperV"`
+	Folder         string `json:"folder"`
+	VolSyncRunning bool   `json:"volSyncRunning"`
+	LiveCutRunning bool   `json:"liveCutRunning"`
+	// LiveCut and VolSyncPlan are the target's live cutover and
+	// drive plan (lcView, vsPlan).
+	LiveCut     *LcView `json:"liveCut"`
+	VolSyncPlan *VSPlan `json:"volSyncPlan"`
+	// VolSyncHasCreds: the target holds the plan's password (rule 377).
+	VolSyncHasCreds bool `json:"volSyncHasCreds"`
+	// Capabilities are what this Target Service can do.
+	Capabilities []string `json:"capabilities"`
+}
+
 // RpTargetRow is replTargetRow: a paired Target Service.
 type RpTargetRow struct {
 	ID      string `json:"id"`
@@ -304,26 +327,11 @@ type RpTargetRow struct {
 	Live     struct {
 		// NeedsKey: it takes only its own key, which this console does not
 		// have; starting its service once from here fixes it (rule 372).
-		NeedsKey    bool   `json:"needsKey"`
-		LastContact string `json:"lastContact"`
-		Reachable   bool   `json:"reachable"`
-		Error       string `json:"error"`
-		Info        *struct {
-			Computer       string `json:"computer"`
-			Version        string `json:"version"`
-			IsHyperV       bool   `json:"isHyperV"`
-			Folder         string `json:"folder"`
-			VolSyncRunning bool   `json:"volSyncRunning"`
-			LiveCutRunning bool   `json:"liveCutRunning"`
-			// LiveCut and VolSyncPlan are the target's live cutover and
-			// drive plan (lcView, vsPlan).
-			LiveCut     *LcView `json:"liveCut"`
-			VolSyncPlan *VSPlan `json:"volSyncPlan"`
-			// VolSyncHasCreds: the target holds the plan's password (rule 377).
-			VolSyncHasCreds bool `json:"volSyncHasCreds"`
-			// Capabilities are what this Target Service can do.
-			Capabilities []string `json:"capabilities"`
-		} `json:"info"`
+		NeedsKey    bool          `json:"needsKey"`
+		LastContact string        `json:"lastContact"`
+		Reachable   bool          `json:"reachable"`
+		Error       string        `json:"error"`
+		Info        *RpTargetInfo `json:"info"`
 	} `json:"live"`
 }
 
@@ -775,6 +783,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		}
 		if speed != "measuring speed" && speed != "" {
 			p.Keep = append(p.Keep, speed)
+		} else if j.flow != nil && j.flow.bps >= 1024 {
+			p.Keep = append(p.Keep, BytesShort(j.flow.bps)+"/s at the receiver")
 		}
 		if left != "" {
 			p.Keep = append(p.Keep, left+" left")
@@ -794,7 +804,7 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 // rpStallText is rpStallText: what a running round does while not moving.
 func rpStallText(j RpJob) string {
 	st := j.Status
-	if st.State != "syncing" && st.State != "cutting-over" {
+	if st.State != "syncing" && st.State != "cutting-over" || j.flow != nil {
 		return ""
 	}
 	attempt := ""
@@ -878,6 +888,8 @@ type rpAgentChip struct {
 	Text, Tone string
 	Pair       bool
 	Start      bool
+	// Flow: its data arrives here while its status does not answer.
+	Flow bool
 }
 
 var reRefused = regexp.MustCompile(`(?i)actively refused|connection refused`)
@@ -896,6 +908,8 @@ func rpAgentState(a RpAgentRow) rpAgentChip {
 	switch {
 	case a.Live.Reachable:
 		return rpAgentChip{Text: "Agent OK", Tone: "good"}
+	case a.flow != nil:
+		return rpAgentChip{Text: "Sending data", Tone: "good", Flow: true}
 	case a.Live.Pending:
 		return rpAgentChip{Text: "Checking…"}
 	case reAgentKey.MatchString(a.Live.Error):
@@ -1099,20 +1113,24 @@ func rpTargetByReceiver(targets []RpTargetRow, rc RpReceiver) *RpTargetRow {
 }
 
 // rpTargetJobsCount is how many jobs send to t.
-func rpTargetJobsCount(st *RpFull, t RpTargetRow) int {
-	n := 0
+func rpTargetJobsCount(st *RpFull, t RpTargetRow) int { return len(rpTargetJobs(st, t)) }
+
+// rpTargetJobs is rpTargetJobs: the jobs whose copies go to t.
+func rpTargetJobs(st *RpFull, t RpTargetRow) []RpJob {
+	if st == nil {
+		return nil
+	}
+	var out []RpJob
 	for _, a := range st.Agents {
 		for _, j := range a.Live.Jobs {
 			if t.IsLocal {
 				if j.Spec.Local || st.isLocal(j.Spec.Receiver.Address) {
-					n++
+					out = append(out, j)
 				}
-				continue
-			}
-			if x := rpTargetForJob(st, j); x != nil && x.ID == t.ID {
-				n++
+			} else if x := rpTargetForJob(st, j); x != nil && x.ID == t.ID {
+				out = append(out, j)
 			}
 		}
 	}
-	return n
+	return out
 }

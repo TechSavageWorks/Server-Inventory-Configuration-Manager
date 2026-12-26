@@ -253,7 +253,7 @@ func rpTransferSnapshot(j RpJob, plan *VSPlan, offline bool, now time.Time) rpTr
 		for _, p := range pairs {
 			ok := rpTime(p.LastOK)
 			if ok == "" && p.FinalOK {
-				ok = rpTime(p.LastPass)
+				ok = rpTime(p.FinalAt)
 			}
 			if ok == "" && p.State == "done" && p.Failed == 0 && !p.SnapMissed && !p.Full && p.Error == "" {
 				ok = rpTime(p.LastPass)

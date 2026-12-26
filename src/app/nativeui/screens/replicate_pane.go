@@ -75,21 +75,37 @@ func (r *Replicate) targetPane(id string) {
 	if r.state != nil {
 		jc = rpTargetJobsCount(r.state, t)
 	}
-	folder := "Default"
-	if t.Live.Info != nil && t.Live.Info.Folder != "" {
-		folder = t.Live.Info.Folder
-	} else if t.Folder != "" {
-		folder = t.Folder
+	store := rpTargetStorage(r.state, t)
+	folder, role := store.ImageFolder, "Paired target"
+	if folder == "" {
+		folder = "Default"
 	}
-	kids := []ui.Widget{rpTileRow([3]string{"Role", "Paired target"}, [3]string{"Type", rpTargetType(t)}, [3]string{"Status", status}, [3]string{"Address", t.Address}, [3]string{"Image folder", folder}, [3]string{"Jobs", fmt.Sprint(jc)})}
+	if t.IsLocal {
+		role = "This computer (target)"
+	}
+	kids := []ui.Widget{rpTileRow([3]string{"Role", role}, [3]string{"Type", rpTargetType(t)}, [3]string{"Status", status}, [3]string{"Address", t.Address}, [3]string{"Image folder", folder}, [3]string{"Jobs", fmt.Sprint(jc)})}
+	if len(store.Drives) > 0 {
+		kids = append(kids, newDrivePills(store))
+	}
 	if (!t.Live.Reachable || t.Live.NeedsKey) && t.Live.Error != "" {
 		l := ui.Text(t.Live.Error, 12, ui.WeightNormal, ui.ToneWarn)
 		kids = append(kids, ui.NewErrLine(l))
 	}
 	r.body.Children = append(kids, r.noteLine()...)
-	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: r.openFailover}
+	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: func() { r.openFailoverOn(t.ID) }}
 	if rpTargetAgain(t) {
 		r.tasks.Primary = &ui.Task{Text: "Set up again", Icon: "settings", OnClick: func() { r.openTargetAgain(t.ID, "") }}
+	}
+	if t.IsLocal {
+		r.tasks.Groups = []ui.TaskGroup{{Tasks: []*ui.Task{
+			{Text: "Open Receive and send disks", Icon: "disks", OnClick: func() {
+				if r.OpenTool != nil {
+					r.OpenTool("diskcopy")
+				}
+			}},
+			{Text: "This computer’s role", Icon: "settings", OnClick: func() { r.OpenHere() }},
+		}}}
+		return
 	}
 	r.tasks.Groups = []ui.TaskGroup{{Tasks: []*ui.Task{
 		{Text: "Refresh", Icon: "sync", Disabled: r.busy, OnClick: func() { r.targetsPost(map[string]any{"action": "refresh"}, "") }},
