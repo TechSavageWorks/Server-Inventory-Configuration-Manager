@@ -273,6 +273,7 @@ func NewBackups(api API) *Backups {
 	}
 	b.notes = ui.VBox(6)
 	b.list = ui.NewList(b.columns(), func() []string { return b.keys })
+	b.list.Whole = true
 	remember(b.list, "bkTable", func() *Places { return b.Places })
 	b.list.RowH, b.list.Dense = 28, true
 	b.list.Empty = "Loading…"

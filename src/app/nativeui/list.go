@@ -33,6 +33,8 @@ type List struct {
 	Tall func(key string) bool
 	// TallBy is what a Tall row adds; 0 is a second small line.
 	TallBy float64
+	// More, when set, is what each row adds instead of Tall and TallBy.
+	More func(key string) float64
 	// Dense is the page's .vm-table, every list but Jobs: headings as they
 	// are written, 10.5px text that grows with the window (--fz) and tighter
 	// cells (--sp).
@@ -231,7 +233,7 @@ const denseGroupH = 21.8
 func (l *List) rowTop(i int) float64 {
 	n := sort.SearchInts(l.groupAt, i)
 	top := float64(i)*l.RowH - float64(n)*(l.RowH-l.groupH())
-	if l.Tall != nil {
+	if l.Tall != nil || l.More != nil {
 		for _, k := range l.order[:i] {
 			top += l.tallBy(k)
 		}
@@ -241,6 +243,9 @@ func (l *List) rowTop(i int) float64 {
 
 // tallBy is what a second line adds to key's row.
 func (l *List) tallBy(key string) float64 {
+	if l.More != nil && !IsGroupRow(key) {
+		return l.More(key)
+	}
 	if l.Tall == nil || IsGroupRow(key) || !l.Tall(key) {
 		return 0
 	}
@@ -259,7 +264,7 @@ func (l *List) rowsH() float64 { return l.rowTop(len(l.order)) }
 // rowUnder is the row that holds y (as rowTop counts), which may be past
 // the last one.
 func (l *List) rowUnder(y float64) int {
-	if l.groupH() == l.RowH && l.Tall == nil {
+	if l.groupH() == l.RowH && l.Tall == nil && l.More == nil {
 		return int(math.Floor(y / l.RowH))
 	}
 	if y < 0 {

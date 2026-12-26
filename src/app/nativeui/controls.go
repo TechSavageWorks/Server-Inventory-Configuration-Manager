@@ -446,9 +446,9 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 			bg, fg = DarkTwin(Hex("#c3cbd8"), TwinFill), DarkTwin(Hex("#ffffff"), TwinText)
 		}
 	} else if b.Disabled {
-		// opacity:.45 on the whole button: the text fades into what is
+		// opacity:.5 on the whole button: the text fades into what is
 		// behind the button (a panel), not into the button's own fill.
-		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), Mix(fg, 0.45, x.Theme.Panel)
+		bg, border, fg = bg.WithAlpha(0.5), border.WithAlpha(0.5), Mix(fg, 0.5, x.Theme.Panel)
 	}
 	r := b.Bounds
 	rad := 7.0
@@ -744,10 +744,6 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		c.StrokeRoundRect(box, 3, 1, border)
 	}
 	if cb.Text != "" {
-		// A text with its own color keeps it, as the page's label does.
-		if cb.Disabled && cb.ColorFn == nil {
-			col = col.WithAlpha(0.45)
-		}
 		if cb.lines != nil {
 			lh := cb.lineH(f)
 			for i, s := range cb.lines {

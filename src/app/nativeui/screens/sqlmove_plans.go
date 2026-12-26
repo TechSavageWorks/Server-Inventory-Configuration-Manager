@@ -2,6 +2,7 @@ package screens
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -298,6 +299,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	if l == nil {
 		l = ui.NewList(s.columns(p.ID), nil)
 		remember(l, "sq-plan-table.dp-table||Database|How it moves|Wave|Progress|Last log shipped|State", func() *Places { return s.Places })
+		l.Whole = true
 		l.RowH, l.Checks, l.Dense, l.Frame = 29, true, true, 10
 		l.Empty = "This plan has no databases."
 		rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: l, pane: s.pane, ticked: func() int { return len(s.allChosen()) }}.attach()
@@ -309,7 +311,15 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	for _, d := range p.Databases {
 		working[d.Name] = d.Step != "" && d.Error == "" && d.Test == nil
 	}
-	l.Tall, l.TallBy = func(k string) bool { return working[k] }, 9
+	l.More = func(k string) float64 {
+		if _, d, _ := s.db(p.ID, k); s.ctx != nil && sqWraps(s.ctx, d) {
+			return 17
+		}
+		if working[k] {
+			return 9
+		}
+		return 0
+	}
 	names := make([]string, 0, len(p.Databases))
 	for _, d := range p.Databases {
 		names = append(names, d.Name)
@@ -411,6 +421,17 @@ func (s *SqlMove) db(planID, name string) (*SqPlan, SqDB, bool) {
 	return p, SqDB{}, false
 }
 
+// sqWraps says whether the Progress cell's next step goes under its track:
+// the page's cell is at most clamp(220px, 28vw, 520px) wide.
+func sqWraps(x *ui.Ctx, d SqDB) bool {
+	states, next := sqTrack(d)
+	if next == "" {
+		return false
+	}
+	f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
+	return trackWidth(x, states)+6+x.Measure(f, next).W > math.Max(220, math.Min(520, 0.28*x.ViewW()))
+}
+
 // columns are the plan table's columns: Database, How it moves, Wave,
 // Progress, Last log shipped and State.
 func (s *SqlMove) columns(planID string) []*ui.ListColumn {
@@ -432,8 +453,23 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 	wave := &ui.ListColumn{Key: "wave", Title: "Wave", Width: 60, Text: func(k string) string { return strconv.Itoa(row(k).Wave) },
 		Less: func(a, b string) bool { return row(a).Wave < row(b).Wave }}
 	prog := &ui.ListColumn{Key: "progress", Title: "Progress", Width: 400, Text: func(k string) string { _, n := sqTrack(row(k)); return n }}
+	prog.FitW = func(x *ui.Ctx, k string) float64 {
+		states, next := sqTrack(row(k))
+		w := trackWidth(x, states)
+		if next != "" && !sqWraps(x, row(k)) {
+			w += 6 + x.Measure(x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal), next).W
+		}
+		return w
+	}
 	prog.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		states, next := sqTrack(row(k))
+		if sqWraps(x, row(k)) {
+			f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
+			top := ui.Rect{X: cell.X, Y: cell.Y + cell.H/2 - 18, W: cell.W, H: 18}
+			paintTrack(x, c, states, cell.X, top)
+			ui.TextCentered(c, f, x.Theme.Ink2, cell.X+4, ui.Rect{X: cell.X, Y: top.Bottom() + 1, W: cell.W, H: 16}, ui.TextFits(c, f, next, cell.W-4))
+			return
+		}
 		at := paintTrack(x, c, states, cell.X, cell)
 		if next != "" && at+8 < cell.Right() {
 			f := x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
@@ -451,6 +487,18 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 	}
 	fixAt := map[string]ui.Rect{}
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: stateW, Text: func(k string) string { return sqStateText[row(k).State] }}
+	state.FitW = func(x *ui.Ctx, k string) float64 {
+		d := row(k)
+		w := sqChip(d).Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W
+		if d.Step != "" && d.Error == "" && d.Test == nil {
+			top := x.Theme.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold)
+			return w + 6 + math.Max(stackLeast(x), x.Measure(top, sqStepShort(d.Step)).W)
+		}
+		if h := sqRowHint(d); h != "" {
+			w += 6 + math.Min(320, x.Measure(x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal), h).W)
+		}
+		return w
+	}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		d := row(k)
 		w := paintChipAt(x, c, sqChip(d), cell.X, cell)

@@ -3,6 +3,7 @@ package screens
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -363,7 +364,7 @@ func NewDirectory(api API) *Directory {
 	bar.Align = ui.AlignCenter
 
 	d.list = ui.NewList(d.columns(), func() []string { return d.ids })
-	d.list.Frame = 10
+	d.list.Frame, d.list.Whole = 10, true
 	remember(d.list, "dxTable", func() *Places { return d.Places })
 	d.nothingRead = emptyCell("Nothing read yet", "Read a domain, an Exchange organization or a Microsoft 365 tenant.",
 		emptyAction{Label: "Read Active Directory…", Run: func() { d.openAdd("ad", nil) }}, emptyAction{Label: "Sign in to Exchange Online…", Run: func() { d.openAdd("online", nil) }})
@@ -632,6 +633,17 @@ func (d *Directory) columns() []*ui.ListColumn {
 		ui.TextCentered(c, sf, x.Theme.Ink2, cell.X, under, ui.TextFits(c, sf, r.Name, cell.W))
 	}
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 260, Text: func(k string) string { return row(k).State }}
+	state.FitW = func(x *ui.Ctx, k string) float64 {
+		r := row(k)
+		if _, _, _, ok := dxWork(r); ok {
+			return stackLeast(x)
+		}
+		w := dxChip(r).Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W
+		if h := dxHint(r); h != "" {
+			w += 8 + x.Measure(x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal), h).W
+		}
+		return w
+	}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k)
 		if label, _, pct, ok := dxWork(r); ok {

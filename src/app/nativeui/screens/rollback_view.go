@@ -100,6 +100,7 @@ func NewRollback(api API) *RollbackView {
 	head := ui.HBox(8, bodyText("Cutovers you can roll back", 14, ui.WeightBold, "#1b2942"), ui.Spacer(), sortRow)
 	head.Align = ui.AlignCenter
 	v.list = ui.NewList(v.columns(), func() []string { return v.keys })
+	v.list.Whole = true
 	remember(v.list, "rbList", func() *Places { return v.Places })
 	v.list.RowH, v.list.Dense = 29, true
 	v.list.Tall, v.list.TallBy = func(k string) bool { return v.byID[k].State == "running" }, workRowMore

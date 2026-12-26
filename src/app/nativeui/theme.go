@@ -26,8 +26,11 @@ type Theme struct {
 	Bg, Side, Panel, Panel2, Input, Hover Color
 	Border, Line                          Color
 	Text, Muted, Faint                    Color
-	Accent, Accent2, AccentBg             Color
-	Good, Warn, Bad                       Color
+	// Placeholder is the browser's own color for an empty field's hint,
+	// the same in both looks.
+	Placeholder               Color
+	Accent, Accent2, AccentBg Color
+	Good, Warn, Bad           Color
 	// FieldInk and FieldLine are a field's text and edge; its fill is Input.
 	FieldInk, FieldLine Color
 	// ButtonInk is a secondary button's text.
@@ -68,6 +71,7 @@ func stageTheme(name string, tok map[string]string) Theme {
 func (t *Theme) roles() {
 	t.Panel, t.Panel2, t.Hover = t.Surface, t.Surface2, t.Surface3
 	t.Border, t.Line = t.LineStrong, t.LineToken
+	t.Placeholder = Hex("#757575")
 	t.Text, t.Muted, t.Faint = t.Ink, t.Ink2, t.Ink2
 	t.Accent, t.Accent2, t.AccentBg = t.Primary, t.PrimaryHover, t.PrimarySoft
 	t.Good, t.Warn, t.Bad = t.Success, t.Warning, t.Danger

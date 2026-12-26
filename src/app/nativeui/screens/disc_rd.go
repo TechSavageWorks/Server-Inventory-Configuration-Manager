@@ -157,6 +157,7 @@ func NewServerList(api API) *ServerList {
 	s.empty = emptyCell("Add other servers", "Type server names above, or add servers found in Discovery.", emptyAction{Label: "Add from Discovery or the domain…", Run: s.openPicker})
 
 	s.list = ui.NewList(s.columns(), func() []string { return s.keys })
+	s.list.Whole = true
 	s.list.Frame = 10
 	remember(s.list, "rdTable", func() *Places { return s.Places })
 	s.list.RowH, s.list.Grow, s.list.Checks, s.list.Dense = 30, 1, true, true

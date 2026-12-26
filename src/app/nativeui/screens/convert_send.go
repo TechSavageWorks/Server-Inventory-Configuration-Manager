@@ -102,8 +102,9 @@ type cvSendWin struct {
 	connBox, nodeF, cert, vm, run  *ui.Box
 	dcF, compF, storF, impF        *ui.Box
 	vlanF, busF, nicF              ui.Widget
+	runDot                         *statusDot
 	runTitle, runMsg               *ui.Label
-	bar                            *progressBar
+	bar                            *liveBar
 
 	built, pathEdited, nameEdited bool
 	bootSet                       bool
@@ -223,13 +224,13 @@ func newCvSend(c *Convert) *cvSendWin {
 	s.runTitle = bodyText("Sending", 14, ui.WeightBold, "#1b2942")
 	s.runMsg = formHelp("")
 	s.runMsg.Wrap = true
-	s.bar = &progressBar{Known: true}
+	s.runDot, s.bar = &statusDot{}, &liveBar{}
 	s.openJobs = ui.SecondaryButton("Open in Jobs", "", func() {
 		if c.OpenJobs != nil {
 			c.OpenJobs()
 		}
 	})
-	s.run = ui.VBox(8, s.runTitle, s.runMsg, s.bar, ui.HBox(0, s.openJobs, ui.Spacer()))
+	s.run = ui.VBox(8, runHead(s.runDot, s.runTitle, s.runMsg, nil), s.bar, ui.HBox(0, s.openJobs, ui.Spacer()))
 	s.run.Hidden = true
 
 	intro := formHelp("Converts the disk to the destination's format, uploads it and creates a new VM from it. An image or VM name that is already used there stops the send before anything is uploaded, and nothing on the destination is replaced. The new VM stays off unless you tick Start. For a Windows disk moving to another hypervisor, run the fix-ups above on a VHDX first and send that VHDX.")
@@ -677,7 +678,11 @@ func (s *cvSendWin) render(st *CvState, busy, elsewhere bool) {
 		} else if send.Total > 0 {
 			pct = int(send.Done * 100 / send.Total)
 		}
-		s.bar.Pct, s.bar.Tone = pct, map[string]string{"success": "good", "failed": "danger"}[cv.Status]
+		s.runDot.State = runDot(cv.Status)
+		if running {
+			s.runDot.State = "running"
+		}
+		s.bar.Pct, s.bar.State = pct, s.runDot.State
 		if running {
 			t := send.Stage
 			if t == "" {

@@ -256,7 +256,7 @@ type Restore struct {
 	chooserBox   *ui.Box
 	progress     *ui.Box
 	runTitle     *ui.Label
-	runChip      *ui.Chip
+	runDot       *statusDot
 	runMsg       *ui.Label
 	elapsed      *ui.Label
 	restart      ui.Widget
@@ -490,19 +490,17 @@ func (r *Restore) build() {
 	r.chooserBox = ui.VBox(7, from, r.pkgBox, r.liveUI.box, r.whatBox, r.liveUI.after, r.status, r.summary)
 
 	// The progress view.
-	r.runTitle = ui.Text("Restoring configuration", 14, ui.WeightBold, ui.ToneText)
-	r.runChip = ui.NewChip("Running", ui.ChipActive)
+	r.runTitle = bodyText("Restoring configuration", 14, ui.WeightBold, "#243249")
+	r.runDot = &statusDot{State: "running"}
 	r.runMsg = formHelp("")
 	r.runMsg.Wrap = true
-	r.elapsed = ui.Text("00:00:00", 13, ui.WeightSemibold, ui.ToneMuted)
-	runHead := ui.HBox(10, r.runChip, ui.VBox(2, r.runTitle, r.runMsg), ui.Spacer(), r.elapsed)
-	runHead.Align = ui.AlignCenter
-	runHead.Base().Children[1].Base().Grow = 1
+	r.elapsed = bodyText("00:00:00", 12, ui.WeightNormal, "#5f6d80")
+	runTop := runHead(r.runDot, r.runTitle, r.runMsg, r.elapsed)
 	r.restart = warnAlert("Restart this server to finish. Roles and features were installed that Windows completes at the next restart. Restart when it suits you, then check the restored roles.")
 	r.runItems = ui.VBox(4)
 	r.runLog = &ui.TextArea{ReadOnly: true, Mono: true, FontSize: 12, Radius: 8, Fill: logFill, Line: logLine, Ink: logInk}
 	r.runLog.MinH, r.runLog.Rows = 220, 12
-	r.progress = ui.VBox(12, runHead, r.restart, r.runItems, ui.Text("Restore log", 12.5, ui.WeightSemibold, ui.ToneText), r.runLog)
+	r.progress = ui.VBox(12, runTop, r.restart, r.runItems, ui.Text("Restore log", 12.5, ui.WeightSemibold, ui.ToneText), r.runLog)
 	r.progress.Hidden = true
 }
 
@@ -1643,14 +1641,7 @@ func (r *Restore) renderProgress(rs *RsRestore) {
 	titles := map[string]string{"running": "Restoring configuration", "succeeded": "Restore complete", "failed": "Restore finished with failures", "canceled": "Restore stopped"}
 	r.runTitle.Text = firstNonEmpty(titles[rs.Status], "Restore")
 	r.runMsg.Text, r.runMsg.Hidden = rs.Message, rs.Message == ""
-	chip := map[string]struct {
-		t    string
-		tone ui.ChipTone
-	}{"running": {"Running", ui.ChipActive}, "succeeded": {"Done", ui.ChipGood}, "failed": {"Failed", ui.ChipDanger}, "canceled": {"Stopped", ui.ChipWarning}}[rs.Status]
-	if chip.t == "" {
-		chip.t, chip.tone = "Restore", ui.ChipNeutral
-	}
-	r.runChip.Text, r.runChip.Colors = chip.t, ui.NewChip("", chip.tone).Colors
+	r.runDot.State = runDot(rs.Status)
 	r.elapsed.Text = "00:00:00"
 	if rs.StartedAtUnixMs > 0 {
 		end := rs.EndedAtUnixMs

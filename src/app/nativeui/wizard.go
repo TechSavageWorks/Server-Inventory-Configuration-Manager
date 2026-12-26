@@ -224,7 +224,10 @@ type Choice struct {
 	Title    string
 	Desc     string
 	Disabled bool
-	Tooltip  string
+	// Faded shows a radio card at 0.6 (.cv-format.unavailable,
+	// .vm-scenario.off); it can still be clicked unless Disabled.
+	Faded   bool
+	Tooltip string
 	// For is a muted line under the description (.sr-choice-for) and
 	// Needs an amber one (.sr-needs), both 11.5 px.
 	For, Needs string
@@ -402,6 +405,15 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 			break
 		}
 		r := g.rects[i]
+		if g.Radio {
+			// Only the radio button of a disabled card goes gray.
+			if ch.Faded {
+				WithOpacity(c, 0.6, func() { g.paintCard(x, c, i, ch, r, title, desc) })
+			} else {
+				g.paintCard(x, c, i, ch, r, title, desc)
+			}
+			continue
+		}
 		if ch.Disabled {
 			// .nw-choice:disabled: the whole card at 0.7 on a gray fill.
 			WithOpacity(c, 0.7, func() { g.paintCard(x, c, i, ch, r, title, desc) })
@@ -423,7 +435,7 @@ func (g *ChoiceGrid) paintCard(x *Ctx, c Canvas, i int, ch *Choice, r Rect, titl
 		case i == g.hover && !ch.Disabled:
 			look = choiceHover
 		}
-		if ch.Disabled {
+		if ch.Disabled && !g.Radio {
 			look.Fill = Hex("#f6f8fb")
 		}
 		col := look.Themed(t)
@@ -437,14 +449,17 @@ func (g *ChoiceGrid) paintCard(x *Ctx, c Canvas, i int, ch *Choice, r Rect, titl
 		in := r.Inset(Insets{Top: 1 + top, Right: 1 + side, Bottom: 1 + top, Left: 1 + side + radio})
 		if g.Radio {
 			dot := Rect{r.X + 4 + side, r.Y + 1 + top + 2, 13, 13}
-			ring := t.Themed(Hex("#767676"), TwinFill)
-			if g.IsPicked(i) {
-				ring = t.Accent
+			ring, on, bg := t.Themed(Hex("#767676"), TwinFill), t.Accent, t.Themed(Hex("#ffffff"), TwinFill)
+			if ch.Disabled {
+				ring, on = t.Themed(Hex("#c5ccd6"), TwinFill), t.Themed(Hex("#b8c0cc"), TwinFill)
+				bg = t.Themed(Hex("#f5f6f8"), TwinFill)
+			} else if g.IsPicked(i) {
+				ring = on
 			}
-			c.FillRoundRect(dot, 6.5, t.Themed(Hex("#ffffff"), TwinFill))
+			c.FillRoundRect(dot, 6.5, bg)
 			c.StrokeRoundRect(dot, 6.5, 1, ring)
 			if g.IsPicked(i) {
-				c.FillRoundRect(dot.Inset(Uniform(3)), 3.5, t.Accent)
+				c.FillRoundRect(dot.Inset(Uniform(3)), 3.5, on)
 			}
 			titleInk = Hex("#1b2942")
 		}

@@ -409,6 +409,30 @@ func (d *statusDot) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRoundRect(in, in.W/2, dotColors[d.State])
 }
 
+// runHead is .status-header: the status dot, the run's title over its
+// message, and its running time at the right (nil leaves that out).
+func runHead(dot *statusDot, title, msg, age *ui.Label) ui.Widget {
+	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#243249"), ui.TwinText) }
+	h := ui.HBox(5, dot, grow(ui.VBox(2, title, msg)))
+	if age != nil {
+		age.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#5f6d80"), ui.TwinText) }
+		h.Children = append(h.Children, age)
+	}
+	h.Align = ui.AlignCenter
+	return h
+}
+
+// runDot is the dot's (and the bar's) state for a run's status.
+func runDot(status string) string {
+	switch status {
+	case "running", "failed", "success":
+		return status
+	case "succeeded":
+		return "success"
+	}
+	return ""
+}
+
 // liveBar is .progress-track with its fill: blue while running, green on
 // success, red on failure.
 type liveBar struct {

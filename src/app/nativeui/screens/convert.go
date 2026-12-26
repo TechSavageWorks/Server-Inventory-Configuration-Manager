@@ -142,7 +142,8 @@ type Convert struct {
 	verify                   *ui.Checkbox
 	prog                     *ui.Box
 	runTitle, runMsg, runAge *ui.Label
-	bar                      *progressBar
+	runDot                   *statusDot
+	bar                      *liveBar
 	stats                    *ui.Label
 	summary                  *ui.Label
 	stopB, openFolder        *ui.Button
@@ -194,11 +195,10 @@ func NewConvert(api API) *Convert {
 	c.runTitle = bodyText("Converting", 14, ui.WeightBold, "#1b2942")
 	c.runMsg = formHelp("")
 	c.runMsg.Wrap = true
-	c.runAge = ui.Text("00:00:00", 12.5, ui.WeightSemibold, ui.ToneMuted)
-	c.runAge.Mono = true
-	head := ui.HBox(10, grow(ui.VBox(2, c.runTitle, c.runMsg)), c.runAge)
-	head.Align = ui.AlignCenter
-	c.bar = &progressBar{Known: true}
+	c.runAge = bodyText("00:00:00", 12, ui.WeightNormal, "#5f6d80")
+	c.runDot = &statusDot{}
+	head := runHead(c.runDot, c.runTitle, c.runMsg, c.runAge)
+	c.bar = &liveBar{}
 	c.stats = formHelp("")
 	c.stats.Wrap = true
 	c.prog = ui.VBox(8, head, c.bar, c.stats)
@@ -610,7 +610,7 @@ func (c *Convert) render() {
 	for i, f := range c.formats {
 		ch := &ui.Choice{Title: f.Name, Desc: f.Use, Disabled: busy}
 		if size > 0 && f.Limit > 0 && size > f.Limit {
-			ch.Disabled = true
+			ch.Faded = true
 			ch.Tooltip = f.Name + " holds at most " + BytesShort(float64(f.Limit)) + "."
 			if f.ID == c.format {
 				limitReason = f.Name + " holds at most " + BytesShort(float64(f.Limit)) + "; this disk is " + BytesShort(float64(size)) + ". Choose another format."
@@ -686,13 +686,8 @@ func (c *Convert) render() {
 		if status == "success" {
 			pct = 100
 		}
-		c.bar.Pct, c.bar.Tone = pct, ""
-		switch status {
-		case "success":
-			c.bar.Tone = "good"
-		case "failed":
-			c.bar.Tone = "danger"
-		}
+		c.runDot.State = runDot(status)
+		c.bar.Pct, c.bar.State = pct, c.runDot.State
 		if running {
 			c.runTitle.Text = fmt.Sprintf("Converting %d%%", pct)
 		} else {

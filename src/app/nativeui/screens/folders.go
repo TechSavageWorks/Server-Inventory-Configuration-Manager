@@ -86,6 +86,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.empty = ui.VBox(10)
 	f.empty.Hidden = true
 	f.list = ui.NewList(f.columns(), func() []string { return f.keys })
+	f.list.Whole = true
 	remember(f.list, "ffTable", func() *Places { return f.Places })
 	f.list.RowH, f.list.Dense = 29, true
 	f.list.Tall, f.list.TallBy = func(k string) bool { j, _ := f.job(k); return j.Activity != nil }, workRowMore

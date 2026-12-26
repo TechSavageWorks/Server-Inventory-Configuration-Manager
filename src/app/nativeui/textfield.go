@@ -198,9 +198,9 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	if f.Invalid {
 		border = t.Bad
 	}
-	fill, faint := t.Input, t.Faint
+	fill, faint := t.Input, t.Placeholder
 	if f.Search {
-		rad, fill, faint = 6, t.Input, t.Ink2
+		rad = 6
 		if !focused && !f.Invalid {
 			border = t.FieldLine
 		}
@@ -250,14 +250,8 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 			x1 := in.X - f.scroll + c.MeasureText(fnt, string(s[:hi])).W
 			c.FillRect(Rect{x0, ty, x1 - x0, c.MeasureText(fnt, "Ag").H}, Mix(t.Accent, 0.35, Transparent))
 		}
-		col := t.FieldInk
-		if f.Search {
-			col = t.FieldInk
-		}
-		if f.Disabled {
-			col = col.WithAlpha(0.45)
-		}
-		c.Text(fnt, col, in.X-f.scroll, ty, string(s))
+		// A disabled input keeps its ink: the page gives it a color.
+		c.Text(fnt, t.FieldInk, in.X-f.scroll, ty, string(s))
 	}
 	if focused && !f.blink && !f.ReadOnly {
 		cx := in.X - f.scroll + c.MeasureText(fnt, string(f.shown()[:f.caret])).W

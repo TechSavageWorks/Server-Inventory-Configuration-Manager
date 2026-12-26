@@ -76,7 +76,7 @@ func TestConvert(t *testing.T) {
 		t.Fatalf("after check %q %v %q", c.target.Value, c.start.Disabled, c.summary.Text)
 	}
 	// VHD holds at most 2 TB; this disk is 3 TB.
-	if !c.grid.Choices[1].Disabled || !strings.HasPrefix(c.grid.Choices[1].Tooltip, "VHD holds at most") {
+	if !c.grid.Choices[1].Faded || !strings.HasPrefix(c.grid.Choices[1].Tooltip, "VHD holds at most") {
 		t.Fatalf("vhd %+v", c.grid.Choices[1])
 	}
 	c.chooseFormat("qcow2")

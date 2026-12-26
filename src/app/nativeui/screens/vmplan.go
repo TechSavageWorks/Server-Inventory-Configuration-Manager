@@ -586,7 +586,7 @@ func (p *VmPlan) renderScenario() {
 		if !ok {
 			desc = "Not for " + vmTargetName(p.tgt()) + ": it does not run on your own servers."
 		}
-		g.Choices = append(g.Choices, &ui.Choice{Title: sc.s("name"), Desc: desc, Disabled: !ok && !on})
+		g.Choices = append(g.Choices, &ui.Choice{Title: sc.s("name"), Desc: desc, Disabled: !ok && !on, Faded: !ok})
 		if on {
 			g.Selected = i
 		}

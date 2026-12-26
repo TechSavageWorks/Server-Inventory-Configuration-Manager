@@ -484,6 +484,7 @@ func NewHistory(api API) *HistoryView {
 	h.errLine.Wrap = true
 	h.errLine.Hidden = true
 	h.list = ui.NewList(h.columns(), func() []string { return h.keys })
+	h.list.Whole = true
 	h.list.RowH, h.list.Grow, h.list.Spread = 41, 1, true
 	remember(h.list, "mhTable", func() *Places { return h.Places })
 	h.list.Empty = "Loading migration history…"

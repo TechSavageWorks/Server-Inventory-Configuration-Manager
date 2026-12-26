@@ -117,7 +117,7 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 	f := s.font(x)
 	col := t.FieldInk
 	if s.Disabled {
-		col = col.WithAlpha(0.45)
+		col = col.WithAlpha(0.7)
 	}
 	pad, arrow := 8.0, 22.0
 	if s.Pad > 0 {
@@ -139,7 +139,7 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 	f := s.font(x)
 	col := t.FieldInk
 	if s.Disabled {
-		col = col.WithAlpha(0.45)
+		col = col.WithAlpha(0.7)
 	}
 	TextCentered(c, f, col, r.X+6, r, TextFits(c, f, s.text(), r.W-6-20))
 	PaintChevronDown(c, Rect{r.Right() - 7 - 10, r.Y + (r.H-6)/2, 10, 6}, col)
@@ -162,7 +162,7 @@ func (s *Select) paintPage(x *Ctx, c Canvas) {
 	if s.Disabled && s.SolidOff {
 		col = t.Themed(Hex("#354866"), TwinText)
 	} else if s.Disabled {
-		col = col.WithAlpha(0.45)
+		col = col.WithAlpha(0.7)
 	}
 	TextCentered(c, f, col, r.X+10, r, TextFits(c, f, s.text(), r.W-10-21))
 	PaintChevronDown(c, Rect{r.Right() - 8 - 10, r.Y + (r.H-6)/2, 10, 6}, t.Themed(Hex("#667085"), TwinText))
