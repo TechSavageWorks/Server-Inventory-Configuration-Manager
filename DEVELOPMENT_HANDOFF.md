@@ -1,3 +1,11 @@
+## Undo of a folder failover, and 3.6.67 (2026-12-26)
+
+- **Data loss up to 3.6.66:** after Undo, a folder job copied at once and mirrored the old server over what users had saved on the new server. The lab saw a new file deleted and an edit overwritten after about 35 seconds.
+- The job is now held until a person starts it, and a retried failover never copies over folders that are already shared ([rule 481](docs/agents/rules/481-490.md#rule-481)).
+- Still to do: list the files that are newer or only on the new server, and keep a copy of them. In a domain, moving the old name by DNS does not work for shares, because the old server's computer account keeps the name (Kerberos); the alternate computer name is the way to test.
+- The one-time share migration asks before it copies or cuts over again onto shares that are live, and its automatic copies stay off then. Checked and already safe: rolling back a live server move, a rolled-back VM in a plan, and protecting in reverse.
+- The eight fixes from the lab's cutover (rules 477 to 480) moved to 3.6.68.
+
 ## Cutover to a drive the application mounted, and 3.6.66 (2026-12-26)
 
 - The first step of a cutover refused every data drive on an empty disk that the application had formatted, because it accepted only a drive root ([rule 476](docs/agents/rules/471-480.md#rule-476)). The guard, the readiness, the share checks and each pass now ask Windows which drive is mounted in the application's folder.
