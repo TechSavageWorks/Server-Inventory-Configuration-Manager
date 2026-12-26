@@ -25,7 +25,7 @@ Start with [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Conf
 
 ## Phase 7 recovery runbook
 
-**Windows System Writer.** The [hosted comparison](VALIDATION.md#december-26-windows-system-writer-callback) reproduced a missing response to a snapshot request. Check the installed agent on a disposable Windows runner. Continue to verify file data and SQL independently. Preserve the earlier Windows warnings with their original builds.
+**Windows System Writer.** The [installed service check](VALIDATION.md#installed-windows-agent-on-a-disposable-disk) verified one stable System Writer and the original snapshot bytes with the 3.6.64 agent code. Check the version of the running agent on every source. If Windows cannot set up the local writer permissions, keep the operation on hold and review the VSS access list. Verify file and SQL data independently. Retain a tested backup of Windows system state.
 
 Choose how closely to supervise the move before reviewing a new plan. In the [guided console workflow](USER_GUIDE.md#optional-background-checks), SIMM can keep checking the final copy, Windows startup and the fixed addresses while the console is closed. It waits for separate decisions to restart, admit the test client and allow ordinary access. Existing manual plans keep their settings.
 

@@ -328,7 +328,17 @@ The default query returned successfully even though it missed the System Writer.
 
 [Microsoft documents the identities used for VSS callbacks](https://learn.microsoft.com/en-us/windows/win32/vss/security-considerations-for-requestors) and [the role of the System Writer](https://learn.microsoft.com/en-us/windows/win32/vss/in-box-vss-writers). The Windows replication agent in the 3.6.64 candidate allows local callbacks inside its own process and reads the existing Windows VSS access list. It makes no machine-wide permission changes.
 
-The installed service must return a stable System Writer through the paired connection. On a disposable NTFS test disk, the agent must return the original file from its snapshot after the live file has changed. Check the Windows Application log for any new event 8194. Check that an invalid permission list holds both writer inventory and snapshot creation. Keep the Windows system-state restore test separate.
+##### Installed Windows agent on a disposable disk
+
+All [25 source checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991) passed for [69a3692c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/69a3692c24efdf601ebff8a0a37fabb9c0252e7f). In the [two-process comparison](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991/job/160542442366), Windows returned 12 writers with the defaults and missed the System Writer. Windows logged a new event 8194. Unlike the earlier diagnostic, the last event in this check did not confirm a System Writer access denial. The production callback settings returned 14, including one stable System Writer. There was no new event 8194.
+
+The [installed agent](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991/job/160542442339) reported 13 writers, including one stable System Writer, over its paired connection. It took a snapshot of a disposable NTFS volume and returned the original file after its contents changed on the live volume. The service test found no new event 8194. The separate failure checks held the snapshot and declined a live read when callback permissions could not be set up.
+
+The service test used a 4 GiB NTFS virtual disk and a synthetic file. It checked the paired certificate and key, read the live file after changing it, streamed the original bytes through the snapshot and confirmed release of the snapshot. The service and two-process tests ran on different machines. Compare the System Writer response and the change in the event log for each test. Total writer counts can vary by machine.
+
+The permission checks cover standard Windows identities, named accounts and services, explicit denial and refusal of broad grants. A simulated setup error blocked inventory and snapshot creation. A separate [disk test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991/job/160542442376) copied and cut over a disposable volume through a receiver on the same Windows runner.
+
+This checks a real Windows agent and a synthetic disk. It does not verify a full Windows system-state restore. The [two-server round trip](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/71b897df21787308a9f8db6a473af4b0c02816eb/docs/VALIDATION.md#december-26-windows-3663-round-trip) used the earlier development build. Keep those timings and warnings with that build.
 
 #### December 26 Windows 3.6.63 round trip
 
