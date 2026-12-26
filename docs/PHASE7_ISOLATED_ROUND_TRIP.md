@@ -73,6 +73,10 @@ An approved writer can resume while SIMM prepares return media. The two writer n
 
 SIMM verifies and flushes the locked share definitions before taking the final snapshot. Only the matching destination can restore the saved permissions. A changed share name, path, permission or owner stops the handoff. Keep clients blocked if the restoration result is uncertain.
 
+For a fresh forward rehearsal with `ClientDrain` and a recovery base, SIMM checks the original disk read-only and detaches it. It then saves the original while checking the replacement. Both servers stay off. SIMM requires matching files, permissions and SQL files, a clean detach and a verified recovery copy before asking for the separate restart decision. The `timing` entry in `fallback-readback.json` records when each operation started and finished. It cannot authorize a restart.
+
+If either operation fails, keep both servers off and preserve the work folder. An archive in that folder may be incomplete. Check both disk identities, the inspection mount and the last recorded intent before planning recovery. Do not repeat the command.
+
 For a matching offline receiver, SIMM can read the destination as the final copy runs. It reads all destination blocks and rereads every changed block after flushing. If exclusive access is unavailable at open, SIMM checks the entire disk after flushing. Losing a reservation during the copy stops the run. Keep the disk, journals and recovery files for review. Never use a previous timing entry as a receipt.
 
 ## Review

@@ -142,6 +142,12 @@ func (t *tripRun) cold(tag string, second bool, d tripData) (out tripCold, err e
 	if err = t.intent(tag+"-read", node.VM); err != nil {
 		return out, err
 	}
+	return t.readCold(tag, node, path, d)
+}
+
+// The caller has reserved this read. The mount checks the exact offline
+// image again and the deferred detach completes before the read returns.
+func (t *tripRun) readCold(tag string, node accessNode, path string, d tripData) (out tripCold, err error) {
 	input := map[string]any{"vm": node.VM, "path": path, "disk": node.Disk, "size": node.Size, "guid": "{" + strings.TrimPrefix(strings.ToLower(t.table), "gpt:") + "}"}
 	var m tripMount
 	if err = tripPS(t.ctx, tripMountPS, input, &m); err != nil {
@@ -190,10 +196,14 @@ func (t *tripRun) coldPair(tag string, d tripData) (tripCold, error) {
 	if err != nil {
 		return second, err
 	}
+	return first, t.equalCold(tag, d, first, second)
+}
+
+func (t *tripRun) equalCold(tag string, d tripData, first, second tripCold) error {
 	if nativeHash(first) != nativeHash(second) {
-		return first, errors.New("the two frozen images differ")
+		return errors.New("the two frozen images differ")
 	}
-	return first, t.mark(tag+"-equal", map[string]any{"hash": nativeHash(first), "files": d.files(), "SQLFiles": len(first.Database)})
+	return t.mark(tag+"-equal", map[string]any{"hash": nativeHash(first), "files": d.files(), "SQLFiles": len(first.Database)})
 }
 
 func tripFallback(ctx context.Context, src, dst string) (string, error) {
@@ -295,7 +305,31 @@ func (p tripPlan) saveForBoot(ctx context.Context, src, dst string, index *tripD
 	return want, nil
 }
 
-func (t *tripRun) preserve(index *tripDeltaIndex) (string, error) {
+func (t *tripRun) overlapColdCopy() bool {
+	p := t.plan
+	return t.clientOverlap() && p.Retirement == "" && p.ReconciledOperation == "" && p.ReconciledDigest == "" &&
+		p.ClosedHistory == "" && p.StoppedHistory == "" && p.StoppedProof == "" && t.observedReturn == nil
+}
+
+func tripSameColdPair(before, current tripHost) bool {
+	return current.Pair.permits(accessRemoved) && current.Observer.State == "Off" && nativeHash(before) == nativeHash(current)
+}
+
+// Only the forward move of a fresh client-drain rehearsal can overlap
+// these operations. The original must have been read and detached first.
+// Only the replacement occupies W: while the archive reads the original.
+func (t *tripRun) checkAndPreserve(index *tripDeltaIndex) (string, error) {
+	overlap := t.overlapColdCopy()
+	var first tripCold
+	var err error
+	if overlap {
+		first, err = t.cold("move-original", false, t.baseline)
+	} else {
+		_, err = t.coldPair("move", t.baseline)
+	}
+	if err != nil {
+		return "", err
+	}
 	h, err := t.machine()
 	if err != nil {
 		return "", err
@@ -316,16 +350,89 @@ func (t *tripRun) preserve(index *tripDeltaIndex) (string, error) {
 		}
 		keep = &tripBootPin{run: t.review.ID, plan: t.plan, scope: nativeHash(t.review)}
 	}
-	sum, err := t.plan.saveForBoot(t.ctx, h.SourcePath, filepath.Join(t.dir, t.plan.fallbackName()), index, keep)
+	var times *tripColdTimes
+	var inspect func() error
+	if overlap {
+		// Reserve both operations before starting either one. A missing
+		// intent or changed pair cannot cause a second archive attempt.
+		current, e := t.machine()
+		if e != nil {
+			return "", e
+		}
+		if !tripSameColdPair(h, current) {
+			return "", errAccessDrift
+		}
+		if e = t.intent("move-replacement-read", current.Pair.Replacement.VM); e != nil {
+			return "", e
+		}
+		times = new(tripColdTimes)
+		inspect = func() error {
+			times.InspectionStarted = time.Now().UTC()
+			second, e := t.readCold("move-replacement", current.Pair.Replacement, current.TargetPath, t.baseline)
+			times.InspectionFinished = time.Now().UTC()
+			if e != nil {
+				return fmt.Errorf("checking the replacement disk: %w", e)
+			}
+			return t.equalCold("move", t.baseline, first, second)
+		}
+	}
+	plan, path := t.plan, filepath.Join(t.dir, t.plan.fallbackName())
+	sum, err := tripSaveWithInspection(t.ctx, keep, inspect, func(ctx context.Context) (string, error) {
+		if times != nil {
+			times.CopyStarted = time.Now().UTC()
+			defer func() { times.CopyFinished = time.Now().UTC() }()
+		}
+		return plan.saveForBoot(ctx, h.SourcePath, path, index, keep)
+	})
 	if err != nil {
 		return "", err
 	}
 	t.warm = keep
-	if err = t.recordIndexedProof(index, sum); err != nil {
+	if err = t.recordIndexedProof(index, sum, times); err != nil {
 		return "", err
 	}
 	return sum, t.mark("fallback-verified", sum)
 }
+
+// A failed inspection cancels the new archive. An archive error must
+// never interrupt a mount or its cleanup. Always join the worker before
+// releasing the pinned handles or publishing any recovery proof.
+func tripSaveWithInspection(ctx context.Context, keep *tripBootPin, inspect func() error, save func(context.Context) (string, error)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if inspect == nil {
+		return save(ctx)
+	}
+	if keep == nil || keep.src != nil || keep.locked != nil {
+		return "", errTripDelta
+	}
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan tripDigestResult, 1)
+	go func() {
+		value, err := save(child)
+		done <- tripDigestResult{value, err}
+	}()
+	check := inspect()
+	if check != nil {
+		cancel()
+	}
+	saved := <-done
+	if saved.err != nil {
+		saved.err = fmt.Errorf("saving the recovery copy: %w", saved.err)
+	}
+	if err := errors.Join(check, saved.err, ctx.Err()); err != nil {
+		keep.close()
+		return "", err
+	}
+	if saved.value != keep.sum || keep.check() != nil {
+		keep.close()
+		return "", errTripDelta
+	}
+	return saved.value, nil
+}
+
 func (t *tripRun) fallbackReady(sum string, source bool) error {
 	path := filepath.Join(t.priorDirectory(), t.plan.fallbackName())
 	if !source {
