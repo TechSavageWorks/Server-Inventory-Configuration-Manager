@@ -826,6 +826,20 @@ Each demo link opens a fresh example. Use fictional names, notes and IDs. Reload
 
 ![Disk and snapshot preflight for SQL01 with both disks mapped, D encrypted with protection off and the SQL Writer timed out](images/windows-job-preflight.png)
 
+##### Check the Windows System Writer
+
+A snapshot check can return a list even when one writer could not answer. Look for **System Writer** by name.
+
+1. In **Build & Move → Replicate servers**, check each Windows server that can send a copy, including the one that sends the return copy. Each needs **agent 3.6.64 or later** for this fix. Updating the console alone leaves an older remote agent unchanged.
+2. If a reachable Windows source shows **Out of date**, choose **Update agent** from a console running 3.6.64 or later when the jobs are idle. After the agent reconnects, open the job with **Change** and choose **Check versions** to confirm the running version.
+3. Open **Job checks**. Choose **Read Windows** or **Refresh Windows**, expand **VSS writers** and confirm that **System Writer** is listed and stable. Check the writers for your applications separately.
+
+If the System Writer is missing, treat its status as unknown. Check the source server’s Windows Application log for VSS event 8194 at the time of the request.
+
+If the agent cannot set up writer permissions, it stops the snapshot request even when the job normally allows a live read. Have the Windows administrator review the VSS access list for unrecognized accounts or explicit denials. After any correction, restart the agent when safe and refresh the checks.
+
+Keep an independent, tested backup of Windows system state. If a copy or cutover lost contact, check the existing job and confirm which server owns the data before continuing. Never repeat a change just because its reply was lost.
+
 #### Record an isolated test
 
 Start a test from the appropriate receiver or host. Confirm that its network is isolated. Open **Verification → Test failover** and expand **Copy details**. Compare the original receiver, clone identity and recovery point with the platform.
