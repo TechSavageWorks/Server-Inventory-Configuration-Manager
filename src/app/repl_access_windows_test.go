@@ -120,8 +120,8 @@ func TestClientIsolationConsoleForward(t *testing.T) {
 		t.Fatal("standby not isolated")
 	}
 	accessPost(t, a, map[string]any{"action": "cancel", "id": r.ID}, 400)
-	returnRefuse(t, a.rdyGateCutover(r.Agent, forward, "bulk-cutover", ""))
-	returnRefuse(t, a.rdyGateCutover(r.Agent, forward, "schedule", ""))
+	returnRefuse(t, a.rdyGateCutover(r.Agent, forward, "bulk-cutover", "", nil))
+	returnRefuse(t, a.rdyGateCutover(r.Agent, forward, "schedule", "", nil))
 	if _, ok := s.accessFor(r.Agent, ""); !ok {
 		t.Fatal("active pairing could be forgotten")
 	}

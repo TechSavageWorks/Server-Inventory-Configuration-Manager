@@ -58,6 +58,14 @@ $onServer = {
     function Get-Ptr { param([string]$Zone, [string]$Name)
         @(Get-DnsServerResourceRecord -ZoneName $Zone -Name $Name -RRType Ptr -ErrorAction SilentlyContinue | ForEach-Object { ([string]$_.RecordData.PtrDomainName).TrimEnd('.') })
     }
+    # The record's own lifetime in seconds, so Undo can put it back.
+    function Get-Ttl { param([string]$Zone, [string]$Name, [string]$Type, [string]$Data)
+        foreach ($record in @(Get-DnsServerResourceRecord -ZoneName $Zone -Name $Name -RRType $Type -ErrorAction SilentlyContinue)) {
+            if ($Type -eq 'A') { $value = [string]$record.RecordData.IPv4Address.IPAddressToString } else { $value = [string]$record.RecordData.PtrDomainName }
+            if (Test-Same $value $Data) { return [int]$record.TimeToLive.TotalSeconds }
+        }
+        return 0
+    }
     function Test-Same { param([string]$A, [string]$B) return ($A.TrimEnd('.') -ieq $B.TrimEnd('.')) }
     if ($Mode -eq 'Read') {
         $out = @()
@@ -80,13 +88,17 @@ $onServer = {
     foreach ($change in @($request.changes)) {
         $r = @{ op = [string]$change.op; type = [string]$change.type; zone = [string]$change.zone; name = [string]$change.name; data = [string]$change.data; state = ''; message = '' }
         if ($stopped) { $r.state = 'skipped'; $r.message = 'Not made because an earlier change failed.'; $results += $r; continue }
+        $life = @{}
+        if ($r.op -eq 'add' -and [int]$change.ttl -gt 0) { $r.ttl = [int]$change.ttl; $life.TimeToLive = [TimeSpan]::FromSeconds($r.ttl) }
         try {
             if ($r.type -eq 'A') { $now = @(Get-A $r.zone $r.name) } else { $now = @(Get-Ptr $r.zone $r.name) }
             $has = @($now | Where-Object { Test-Same $_ $r.data }).Count -gt 0
             if ($r.op -eq 'add' -and $has) { $r.state = 'met'; $r.message = 'Already there.' }
             elseif ($r.op -eq 'remove' -and -not $has) { $r.state = 'met'; $r.message = 'Already gone.' }
-            elseif ($r.op -eq 'add' -and $r.type -eq 'A') { Add-DnsServerResourceRecordA -ZoneName $r.zone -Name $r.name -IPv4Address $r.data -ErrorAction Stop; $r.state = 'done' }
-            elseif ($r.op -eq 'add') { Add-DnsServerResourceRecordPtr -ZoneName $r.zone -Name $r.name -PtrDomainName ($r.data.TrimEnd('.') + '.') -ErrorAction Stop; $r.state = 'done' }
+            elseif ($r.op -eq 'remove') { $r.ttl = Get-Ttl $r.zone $r.name $r.type $r.data }
+            if ($r.state) { }
+            elseif ($r.op -eq 'add' -and $r.type -eq 'A') { Add-DnsServerResourceRecordA -ZoneName $r.zone -Name $r.name -IPv4Address $r.data @life -ErrorAction Stop; $r.state = 'done' }
+            elseif ($r.op -eq 'add') { Add-DnsServerResourceRecordPtr -ZoneName $r.zone -Name $r.name -PtrDomainName ($r.data.TrimEnd('.') + '.') @life -ErrorAction Stop; $r.state = 'done' }
             elseif ($r.type -eq 'A') { Remove-DnsServerResourceRecord -ZoneName $r.zone -Name $r.name -RRType A -RecordData $r.data -Force -ErrorAction Stop; $r.state = 'done' }
             else { Remove-DnsServerResourceRecord -ZoneName $r.zone -Name $r.name -RRType Ptr -RecordData ($r.data.TrimEnd('.') + '.') -Force -ErrorAction Stop; $r.state = 'done' }
         } catch { $r.state = 'failed'; $r.message = $_.Exception.Message; $stopped = $true }

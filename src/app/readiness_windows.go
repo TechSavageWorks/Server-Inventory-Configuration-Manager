@@ -216,7 +216,7 @@ func (a *application) rdyForRows(rows []replAgentRow) map[string]rdyResult {
 // evidence is current) and refuses a blocked cutover, or one confirmed on
 // settings that changed since they were reviewed. A cutover that already
 // started (a resume) is not gated again.
-func (a *application) rdyGateCutover(agent string, job replJobView, action, reviewed string) error {
+func (a *application) rdyGateCutover(agent string, job replJobView, action, reviewed string, chosen *rdyChosen) error {
 	if err := a.rvStoreGet().accessCutover(agent, job.Spec, action); err != nil {
 		return err
 	}
@@ -232,6 +232,9 @@ func (a *application) rdyGateCutover(agent string, job replJobView, action, revi
 	now := time.Now().UTC()
 	in := a.rdyInputFor(agent, job, true, now, now)
 	res := rdyEvaluate(in)
+	if reviewed != "" && reviewed != res.Revision && rdyOnlyChosen(a.readiness().partsOf(reviewed), rdyRevisionParts(in), in.Plan, chosen) {
+		reviewed = res.Revision
+	}
 	if err := rdyGate(res, reviewed); err != nil {
 		// Read again what may be stale before refusing (rule 292), and say
 		// what changed when the page showed other settings.

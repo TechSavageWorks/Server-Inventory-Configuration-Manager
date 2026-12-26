@@ -1651,3 +1651,18 @@ func TestFileJobRetryAfterADifferenceWarnsAboutSharedFolders(t *testing.T) {
 		t.Fatal("the preview must say what the second copy removes")
 	}
 }
+
+// A failover's DNS record lives 5 minutes, and Undo gives the old record its
+// own lifetime back (rule 489).
+func TestAFailoverDNSRecordIsShortLived(t *testing.T) {
+	plan := []cxDNSChange{{Op: "add", Type: "A", Name: "fs01", Data: "10.0.20.12"}, {Op: "remove", Type: "A", Name: "fs01", Data: "10.0.20.11"}}
+	sent := ffShortDNS(plan)
+	if sent[0].TTL != ffDNSTTL || sent[1].TTL != 0 || plan[0].TTL != 0 {
+		t.Fatalf("sent %+v, plan %+v", sent, plan)
+	}
+	sent[0].State, sent[1].State, sent[1].TTL = "done", "done", 1200
+	undo := cxDNSUndo(sent)
+	if len(undo) != 2 || undo[0].Op != "add" || undo[0].TTL != 1200 || undo[1].Op != "remove" || undo[1].TTL != 0 {
+		t.Fatalf("undo %+v", undo)
+	}
+}
