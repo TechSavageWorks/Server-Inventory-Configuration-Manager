@@ -41,7 +41,11 @@ func (u *UI) keepFocus() {
 		}
 	}
 	if best != nil {
+		// Every paint lays the window out, so a repaint asked for here
+		// would never end while a bar makes its buttons anew each time.
+		u.adopting = true
 		u.SetFocus(best)
+		u.adopting = false
 	}
 }
 

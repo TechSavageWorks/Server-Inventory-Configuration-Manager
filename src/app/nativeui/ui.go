@@ -29,6 +29,9 @@ type Ctx struct {
 
 // Invalidate requests a repaint.
 func (x *Ctx) Invalidate() {
+	if x.UI != nil && x.UI.adopting {
+		return
+	}
 	if x.Host != nil {
 		x.Host.Invalidate()
 	}
@@ -175,6 +178,9 @@ type UI struct {
 	// browser zooms the page with it (the Interface size).
 	CtrlWheel func(x *Ctx, e *Event)
 
+	// adopting is true while keepFocus hands the focus to a control's new
+	// copy: nothing looks different, so nothing is drawn again.
+	adopting     bool
 	tooltip      string
 	tooltipAt    Point
 	tooltipTimer func()

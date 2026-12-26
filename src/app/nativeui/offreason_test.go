@@ -43,4 +43,14 @@ func TestDisabledButtonsSayWhy(t *testing.T) {
 	if got := task.tip(); got != offInPane {
 		t.Fatalf("task: %q", got)
 	}
+	// The tip is the task's under the pointer, not the one before it.
+	list := &TaskList{Groups: []TaskGroup{{Name: "Actions", Tasks: []*Task{task, {Text: "Log", Tooltip: "Open the log of this server"}}}}}
+	list.Layout(&Ctx{}, Rect{0, 0, 250, 300})
+	list.place()
+	for i, want := range []string{offInPane, "Open the log of this server"} {
+		r := list.spots[i].r
+		if got := list.TipAt(Point{r.X + 5, r.Y + 5}); got != want {
+			t.Fatalf("task %d: %q", i, got)
+		}
+	}
 }

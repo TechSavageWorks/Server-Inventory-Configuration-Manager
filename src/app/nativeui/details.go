@@ -634,6 +634,14 @@ func (l *TaskList) at(p Point) *Task {
 	return nil
 }
 
+// TipAt is the tooltip of the task under p; one that is off says why.
+func (l *TaskList) TipAt(p Point) string {
+	if t := l.at(p); t != nil {
+		return t.tip()
+	}
+	return ""
+}
+
 func (l *TaskList) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseMove:
@@ -642,15 +650,9 @@ func (l *TaskList) Event(x *Ctx, e *Event) bool {
 			l.hover = h
 			x.Invalidate()
 		}
+		l.Cursor = CursorArrow
 		if h != nil && !h.off() {
 			l.Cursor = CursorHand
-			l.Tooltip = h.tip()
-		} else {
-			l.Cursor = CursorArrow
-			l.Tooltip = ""
-			if h != nil {
-				l.Tooltip = h.tip()
-			}
 		}
 	case MouseLeave:
 		l.hover = nil

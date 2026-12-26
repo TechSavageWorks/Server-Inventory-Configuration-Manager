@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -932,7 +933,7 @@ func (app *application) openNativeWindow(address string) bool {
 			// A fault in a screen is logged and said; the window and every
 			// running copy carry on.
 			OnFault: func(fault any, stack []byte) {
-				go app.logLauncher("The native window had a fault: %v\n%s", fault, stack)
+				go app.logWindowFault(fault, stack)
 				if win == nil || time.Since(faultSaid) < 10*time.Second {
 					return
 				}
@@ -1113,4 +1114,22 @@ func windowsAppsDark() bool {
 	defer k.Close()
 	v, _, err := k.GetIntegerValue("AppsUseLightTheme")
 	return err == nil && v == 0
+}
+
+// logWindowFault keeps a fault in the native window in the launcher log,
+// which is on disk only during a Discovery read, and always in
+// Logs\Native-Window.log, which the support bundle includes.
+func (a *application) logWindowFault(fault any, stack []byte) {
+	a.logLauncher("The native window had a fault: %v\n%s", fault, stack)
+	path := filepath.Join(a.update.logsDir, "Native-Window.log")
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if info, err := os.Stat(path); err == nil && info.Size() > 1<<20 {
+		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flags, 0600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s Version %s. The native window had a fault: %v\r\n%s\r\n", time.Now().Format("2006-01-02 15:04:05"), appVersion, fault, stack)
 }
