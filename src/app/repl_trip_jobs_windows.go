@@ -263,7 +263,7 @@ func (t *tripRun) dispatch(d *tripDisc, r rvRecord, v replJobView, pre tripData)
 			return r, err
 		}
 	}
-	if err = t.app.rdyGateCutover(r.Agent, job, "cutover", ready.Revision); err != nil {
+	if err = t.app.rdyGateCutover(r.Agent, job, "cutover", ready.Revision, nil); err != nil {
 		return r, err
 	}
 	if err = t.intent(d.tag+"-cutover", map[string]string{"id": job.Spec.ID, "revision": ready.Revision, "operation": r.ID}); err != nil {

@@ -797,7 +797,7 @@ func (a *application) asCutoverGate(ctx context.Context, c replAgentAPI, row asR
 	}
 	for _, view := range jobs.Jobs {
 		if view.Spec.ID == row.Job {
-			return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "")
+			return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "", nil)
 		}
 	}
 	return errors.New("that job no longer exists")

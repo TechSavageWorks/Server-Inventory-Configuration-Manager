@@ -92,6 +92,8 @@ type lcWindowsOps struct {
 	// passWait is what the final copy waits on before it starts (a
 	// scheduled pass that still runs), under marksMu.
 	passWait string
+	// lastStage is the running step's part, under marksMu.
+	lastStage string
 }
 
 func (o *lcWindowsOps) SetCheckpoint(cp lcCheckpoint) { o.checkpoint = cp }

@@ -58,7 +58,6 @@ const (
 	vssBackupTypeCopy    = 5
 	vssAsyncFinished     = 0x0004230A
 	vssAsyncPending      = 0x00042309
-	vssErrSetInProgress  = 0x80042316
 	vssAsyncTimeout      = 10 * time.Minute
 	vssSetInProgressWait = 15 * time.Second
 )
@@ -190,7 +189,7 @@ func vssCreateSnapshotSet(volumes []string) (*vssSnapshotSet, error) {
 		}
 		lastErr = err
 		var verr vssError
-		if !errors.As(err, &verr) || verr.code != vssErrSetInProgress {
+		if !errors.As(err, &verr) || attempt >= vssRetries(verr.code) {
 			break
 		}
 	}

@@ -1410,9 +1410,11 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		DriveFiles bool   `json:"driveFiles"`
 		// Reviewed is the readiness revision the page showed when the
 		// operator confirmed a cutover (AGENTS rule 260).
-		Reviewed      string `json:"reviewed"`
-		Isolation     string `json:"isolation"`
-		AccessVersion int    `json:"accessVersion"`
+		Reviewed string `json:"reviewed"`
+		// Chosen is the shutdown and restart choice confirmed with it.
+		Chosen        *rdyChosen `json:"chosen"`
+		Isolation     string     `json:"isolation"`
+		AccessVersion int        `json:"accessVersion"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1653,7 +1655,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		if !finishLive && (input.Action == "cutover" || (input.Action == "schedule" && input.At != nil)) {
 			// One readiness decision for immediate, scheduled and bulk
 			// cutovers, read from the agent's answer just now.
-			if err := a.rdyGateCutover(input.Agent, matchedJob, input.Action, strings.TrimSpace(input.Reviewed)); err != nil {
+			if err := a.rdyGateCutover(input.Agent, matchedJob, input.Action, strings.TrimSpace(input.Reviewed), input.Chosen); err != nil {
 				var refusal *rdyGateError
 				if errors.As(err, &refusal) {
 					// The page draws the readiness read just now and what

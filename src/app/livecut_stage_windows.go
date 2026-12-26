@@ -19,6 +19,9 @@ func (o *lcWindowsOps) SetWarn(fn func(string)) { o.warnFn = fn }
 // stage reports the running step's sub-stage. A sub-stage with no detail
 // says what it waits on.
 func (o *lcWindowsOps) stage(st lcStage) {
+	o.marksMu.Lock()
+	o.lastStage = st.Name
+	o.marksMu.Unlock()
 	if o.stageFn == nil {
 		return
 	}

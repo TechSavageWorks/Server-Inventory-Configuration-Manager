@@ -32,7 +32,28 @@ var vssErrorText = map[uint32]string{
 	0x800423F3: "The writer reported a temporary failure",
 	0x800423F4: "The writer reported a failure that needs attention before retrying",
 	0x800423F5: "The writer could not complete recovery",
+	0x800706BA: "The Volume Shadow Copy service of Windows is not running",
+	0x800706BE: "The Volume Shadow Copy service of Windows stopped unexpectedly",
+	0x800706BF: "The Volume Shadow Copy service of Windows stopped unexpectedly",
+	0x80010108: "The Volume Shadow Copy service of Windows stopped unexpectedly",
 	0x80070005: "Access denied (the agent must run as SYSTEM or an administrator)",
+}
+
+// vssErrSetInProgress is VSS_E_SNAPSHOT_SET_IN_PROGRESS.
+const vssErrSetInProgress = 0x80042316
+
+// vssRetries says how often a shadow copy that failed with code is tried
+// again. A set that is being taken ends within a minute. When the Volume
+// Shadow Copy service itself stopped or crashed, Windows starts it again for
+// the next request, so that one is asked for once more (rule 491).
+func vssRetries(code uint32) int {
+	switch code {
+	case vssErrSetInProgress:
+		return 3
+	case 0x800706BA, 0x800706BE, 0x800706BF, 0x80010108: // the service went away
+		return 1
+	}
+	return 0
 }
 
 func vssProblem(code uint32, fallback string) string {

@@ -1033,6 +1033,33 @@ func rdyChanged(before, after map[string]string) []string {
 	return out
 }
 
+// rdyChosen is the shutdown and restart choice a person confirmed together
+// with the cutover (rule 488). The page saves it on the target right before
+// it asks for the cutover, so the readiness it had shown is older.
+type rdyChosen struct {
+	Shutdown bool `json:"shutdown"`
+	Restart  bool `json:"restart"`
+}
+
+// rdyOnlyChosen: nothing but that choice changed since the review, and the
+// plan holds what was confirmed.
+func rdyOnlyChosen(before, after map[string]string, plan *vsPlan, chosen *rdyChosen) bool {
+	if before == nil || plan == nil || chosen == nil || plan.Shutdown != chosen.Shutdown || plan.Restart != chosen.Restart {
+		return false
+	}
+	for key := range before {
+		if key != "options" && before[key] != after[key] {
+			return false
+		}
+	}
+	for key := range after {
+		if key != "options" && before[key] != after[key] {
+			return false
+		}
+	}
+	return before["options"] != after["options"]
+}
+
 // rdyGateError is a refused cutover with the readiness read again just now
 // (rule 292), so the page shows the current checks instead of a bare
 // refusal.
