@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"strings"
@@ -232,4 +233,23 @@ func TestMoveWindowQuickCatchUp(t *testing.T) {
 		t.Fatal("it went on with a drive that loses data")
 	}
 	m.shot("16-stray")
+}
+
+// A block that differs in one changed file holds others that do not: those
+// are no sign of a drive that loses data.
+func TestMoveQuickCatchUpNamesOnlyWhatReallyDiffers(t *testing.T) {
+	src, dst := make([]byte, 4*mvCompare), make([]byte, 4*mvCompare)
+	src[mvCompare+5*4096] = 1   // a file that changed
+	src[3*mvCompare+2*4096] = 1 // nothing changed here
+	all := []vmCopyRange{{Start: 0, Length: int64(len(src))}}
+	may := []vmCopyRange{{Start: mvCompare + 5*4096, Length: 4096}}
+	differ, err := mvDiffer(context.Background(), bytes.NewReader(src), bytes.NewReader(dst), all, func(string, int64) {})
+	if err != nil || replRangeBytes(differ) != 2*mvCompare {
+		t.Fatalf("%v %v", differ, err)
+	}
+	odd, err := mvExact(context.Background(), bytes.NewReader(src), bytes.NewReader(dst), mvWithout(differ, may), 4096)
+	want := vmCopyRange{Start: 3*mvCompare + 2*4096, Length: 4096}
+	if err != nil || len(odd) != 1 || odd[0] != want {
+		t.Fatalf("%v %v", odd, err)
+	}
 }

@@ -253,3 +253,25 @@ func mvWriteBases(folder string, bases *mvBases) (string, error) {
 	}
 	return sum, nil
 }
+
+// owner names the file that holds a place of the volume, by its number.
+func (c *mvCopy) owner(at int64) string {
+	at /= c.cluster
+	for i := range c.table.first {
+		for _, r := range c.table.runsOf(i) {
+			if at < r.Start || at >= r.Start+r.Count {
+				continue
+			}
+			if of, ok := c.table.owner[i]; ok {
+				i = of
+			}
+			for _, f := range c.files {
+				if int(f.File&ntNumbers) == i {
+					return fmt.Sprintf("0x%016x", f.File)
+				}
+			}
+			return fmt.Sprintf("0x%x", i)
+		}
+	}
+	return "unknown"
+}

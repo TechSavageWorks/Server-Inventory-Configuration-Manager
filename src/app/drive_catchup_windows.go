@@ -322,14 +322,17 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, copied *mvMoved,
 		}
 		if v.why != "" && v.may != nil {
 			// Nothing should differ elsewhere: neither Windows wrote there.
-			odd := mvWithout(v.differ, v.may)
+			odd, err := mvExact(copying, v.copied.reader, v.dst, mvWithout(v.differ, v.may), v.copied.cluster)
+			if err != nil {
+				return cause(err)
+			}
 			stray += replRangeBytes(odd)
 			for i, r := range odd {
 				if i == 20 {
 					log("And %d more places.", len(odd)-i)
 					break
 				}
-				log("%s at %d of the partition at %s differ although nothing changed there.", vmFormatBytes(r.Length), r.Start, vmFormatBytes(v.part.Offset))
+				log("%s at %d of the partition at %s (file %s) differ although nothing changed there.", vmFormatBytes(r.Length), r.Start, vmFormatBytes(v.part.Offset), v.copied.owner(r.Start))
 			}
 		}
 		v.differ = mvWithHead(v.copied.ranges, v.differ)

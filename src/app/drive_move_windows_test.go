@@ -11,6 +11,8 @@ import (
 	"context"
 	"encoding/binary"
 	"os"
+	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -562,6 +564,12 @@ func TestMoveCatchUpWindows(t *testing.T) {
 		st := run(-1, whole)
 		if log, err := os.ReadFile(st.Log); err == nil {
 			t.Log(string(log))
+			if st.Stray != 0 {
+				for _, id := range regexp.MustCompile(`file (0x[0-9a-f]{16})`).FindAllStringSubmatch(string(log), -1) {
+					name, _ := exec.Command("fsutil", "file", "queryFileNameById", `C:\`, id[1]).CombinedOutput()
+					t.Logf("%s: %s", id[1], name)
+				}
+			}
 		}
 		if !st.Done || len(st.Notes) > 0 || st.Changed == 0 || st.Quick == whole || st.Stray != 0 {
 			t.Fatalf("%+v", st)
