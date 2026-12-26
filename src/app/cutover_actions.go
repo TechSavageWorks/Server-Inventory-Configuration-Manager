@@ -457,6 +457,9 @@ type cxDNSChange struct {
 	Zone string `json:"zone"`
 	Name string `json:"name"`
 	Data string `json:"data"`
+	// TTL is the record's lifetime in seconds: what an added record gets
+	// (0 = the zone's own), and what a removed record had (rule 489).
+	TTL int `json:"ttl,omitempty"`
 	// State and Message are filled when it is applied: done, met (already
 	// so), failed or skipped.
 	State   string `json:"state,omitempty"`
@@ -570,6 +573,8 @@ func cxDNSUndo(applied []cxDNSChange) []cxDNSChange {
 		back := cxDNSChange{Type: c.Type, Zone: c.Zone, Name: c.Name, Data: c.Data, Op: "add"}
 		if c.Op == "add" {
 			back.Op = "remove"
+		} else {
+			back.TTL = c.TTL
 		}
 		undo = append(undo, back)
 	}

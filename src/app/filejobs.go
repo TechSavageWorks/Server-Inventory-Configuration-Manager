@@ -2431,7 +2431,7 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		}); err != nil {
 			return "", errors.New("Nothing was changed: the DNS changes' Undo record could not be saved. " + err.Error())
 		}
-		applied, err := r.engine.DNSApply(j.Failover.DNSServer, p.DNS)
+		applied, err := r.engine.DNSApply(j.Failover.DNSServer, ffShortDNS(p.DNS))
 		if err == nil || len(applied) > 0 {
 			// A retry adds to what an earlier try changed: the newer
 			// changes are put back first.
@@ -2605,6 +2605,21 @@ func (r *ffRunner) Busy() bool {
 		}
 	}
 	return false
+}
+
+// ffDNSTTL is the lifetime of a record a failover adds, in seconds. With the
+// zone's own hour, clients would keep going to the new server long after Undo.
+const ffDNSTTL = 300
+
+// ffShortDNS gives the records a failover adds the short lifetime (rule 489).
+func ffShortDNS(changes []cxDNSChange) []cxDNSChange {
+	out := append([]cxDNSChange(nil), changes...)
+	for i := range out {
+		if out[i].Op == "add" {
+			out[i].TTL = ffDNSTTL
+		}
+	}
+	return out
 }
 
 // ffDNSRecordName is the old server's record name inside its DNS zone:
