@@ -394,7 +394,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .help-button{height:calc(32*var(--fz));padding:0 calc(12*var(--sp));border-radius:7px;border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.08);color:#fff;font-weight:600;font-size:max(10.5px,calc(13*var(--fz)));white-space:nowrap}
 .help-button:hover,.help-button[aria-expanded="true"]{background:rgba(255,255,255,.17)}
 .help-button::after{content:"";display:inline-block;margin-left:calc(7*var(--sp));border:4px solid transparent;border-top-color:#cfd9ea;vertical-align:-2px}
-.tm-menu{right:auto;z-index:200}.tm-item.tm-before{box-shadow:inset 3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-after{box-shadow:inset -3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-dragging{opacity:.55}
+.help-list.tm-menu{right:auto;z-index:200}.tm-item.tm-before{box-shadow:inset 3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-after{box-shadow:inset -3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-dragging{opacity:.55}
 .help-list{position:absolute;right:0;top:38px;z-index:60;min-width:215px;padding:calc(5*var(--sp));background:#fff;border:1px solid #cfd8e4;border-radius:9px;box-shadow:0 10px 28px rgba(15,23,42,.24)}
 .help-list button{display:block;width:100%;text-align:left;border:0;background:transparent;color:#1b2942;padding:calc(8*var(--sp)) calc(11*var(--sp));border-radius:6px;font-size:max(10.5px,calc(13*var(--fz)));white-space:nowrap}
 .help-list button:hover,.help-list button:focus{background:#eaf1fc;outline:none}
@@ -46782,6 +46782,27 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return Math.max(1, count + 1);
   }
 
+  // The bar on the right starts under the lines that go across. Placed while
+  // its page was still hidden, or before such a line came or went, it held
+  // their rows and pushed them and the list far down (rule 492). So the row is
+  // worked out again whenever one of those lines appears, goes or is added.
+  function dpWatchRightRow(list) {
+    if (list._dpRowWatch) { list._dpRowWatch(); return; }
+    var set = function () {
+      if (!list.classList.contains('dp-dock-right') || !list.getClientRects().length) { return; }
+      var row = String(dpRightStartRow(list));
+      if (list.style.getPropertyValue('--dp-right-row') !== row) { list.style.setProperty('--dp-right-row', row); }
+    };
+    var ro = window.ResizeObserver ? new ResizeObserver(set) : null;
+    var watch = function () {
+      if (ro) { Array.prototype.forEach.call(list.children, function (c) { ro.observe(c); }); }
+      set();
+    };
+    list._dpRowWatch = set;
+    if (window.MutationObserver) { new MutationObserver(watch).observe(list, { childList: true }); }
+    watch();
+  }
+
   function dpSyncDockButton(d, isRight, canRight) {
     if (!d.dockBtn) { return; }
     d.dockBtn.classList.toggle('hidden', !canRight);
@@ -46959,6 +46980,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         var w = Math.max(wLim.min, Math.min(wLim.max, Number(s.w) || wLim.def));
         list.style.setProperty('--dp-w', w + 'px');
         list.style.setProperty('--dp-right-row', String(dpRightStartRow(list)));
+        dpWatchRightRow(list);
         d.grip.setAttribute('aria-orientation', 'vertical');
         d.grip.setAttribute('aria-valuenow', String(w));
         d.grip.setAttribute('aria-valuemin', String(wLim.min));

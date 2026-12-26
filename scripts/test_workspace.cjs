@@ -2595,7 +2595,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.keyboard.press('Control+Shift+ArrowRight');assert.equal((await order())[2],'vc01.example.com','the last tab never passes the Add tab');
   // The right-click menu: Move to the start; at the start Move left is off.
   await f.page.locator(row+' [data-conn-server="esx02.example.com"]').click({button:'right'});
-  const menu=f.page.locator('.tm-menu');await menu.waitFor();
+  const menu=f.page.locator('.tm-menu');await menu.waitFor();{const w=(await menu.boundingBox()).width;assert(w<330,'the menu is as wide as its text, '+w);}
   assert.deepEqual(await menu.locator('button').evaluateAll(l=>l.map(b=>[b.textContent,b.disabled])),[['Move left',false],['Move right',false],['Move to the start',false],['Move to the end',false],['Put back the original order',false]]);
   await menu.locator('[data-tm-action="Move to the start"]').click();assert.equal(await menu.count(),0,'the menu closes');
   assert.deepEqual(await order(),['esx02.example.com','esx03.example.com','vc01.example.com','add']);
@@ -11862,6 +11862,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(rightGrip.width<=14&&rightGrip.height>100,'right-docked grip moves to left vertical edge');
   const rightXs=await f.page.locator('#rpPane #rpCardsGrid .rp-card').evaluateAll(ns=>[...new Set(ns.map(n=>Math.round(n.getBoundingClientRect().left)))]);
   assert.equal(rightXs.length,1,'right-docked panel stacks drive cards in 1 column');
+  // A line that appears above the list later, or a page placed while hidden, never pushes the list under the pane (rule 492).
+  const rowGap=()=>f.page.evaluate(()=>{const l=document.querySelector('#tabReplication .dock-list'),k=[...l.children].filter(c=>!c.matches('.dock-bar,dialog')&&c.getClientRects().length).map(c=>c.getBoundingClientRect()).sort((x,y)=>x.top-y.top);let g=0;for(let i=1;i<k.length;i++){g=Math.max(g,k[i].top-k[i-1].bottom);}return {gap:g,bar:l.querySelector('.dock-bar').getBoundingClientRect().top,line:(document.querySelector('#rowProbe')||l.children[0]).getBoundingClientRect().bottom};});
+  await f.page.evaluate(()=>{const l=document.querySelector('#tabReplication .dock-list'),b=document.createElement('div');b.id='rowProbe';b.className='cp-banner';b.textContent='A line that came later';l.insertBefore(b,l.querySelector('.dock-top').nextSibling);});
+  await f.page.waitForTimeout(150);const later=await rowGap();assert(later.gap<40,'no blank area above the list: '+JSON.stringify(later));assert(later.bar>=later.line-1,'the pane starts under the new line: '+JSON.stringify(later));
+  await f.page.evaluate(()=>{const l=document.querySelector('#tabReplication .dock-list');document.querySelector('#rowProbe').remove();l.style.display='none';l.style.setProperty('--dp-right-row','1');});await f.page.waitForTimeout(60);
+  await f.page.evaluate(()=>{document.querySelector('#tabReplication .dock-list').style.display='';});await f.page.waitForTimeout(150);const shown=await rowGap();assert(shown.gap<40,'no blank area after the page is shown: '+JSON.stringify(shown));
   await f.page.locator('#rpPane .dp-dock-btn').click();
   await f.page.waitForFunction(()=>!document.querySelector('#tabReplication .dock-list.dp-dock-right'));
   await f.page.locator('#rpPane [data-dp-hide="rp"]').click();
