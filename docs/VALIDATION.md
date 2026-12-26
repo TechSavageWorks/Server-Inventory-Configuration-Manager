@@ -10,7 +10,8 @@ Published 2026-12-26 at 14:13 UTC. The application has 53,805,864 bytes, and the
 - **Lab, on the signed build of e6007ec.** After Undo, a new, an edited, a renamed and a deleted file stayed as users left them for more than two copy intervals, also after the application was restarted and for a job that 3.6.64 had undone. A failover that stopped at the old name was retried without a copy. **Start copying…** warned first and then mirrored 603 files. Copy again and Cut over again in the one-time share migration warned and did nothing after Cancel.
 - **Lab, on the published file.** The preview of a second failover, after a real difference between the servers, warned that the final copy removes files saved on the new server.
 - **Not tested.** An old server that is really off, confirming the share migration's warning, and a remote computer as its new server.
-%UP%
+- **Upgrade from a published version.** The [published-upgrade check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51959160420) passed on its second attempt. The first one ran while 3.6.67 was being published.
+
 ## 3.6.66 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
