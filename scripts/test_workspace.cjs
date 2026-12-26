@@ -565,6 +565,7 @@ async function fixture(browser,old=false){
       V.review={ID:'fixture',Agent:data.agent,Job:data.job,Source:'LAB',Running:run,Mode:run?'Full':repair?'Repair':'Quick',Status:data.action==='reviewCancel'?'Cancelled':'Observation',Checked:3,Pending:1,Unreadable:0,Differences:1,Eligible:repair?0:1,Repaired:repair?1:0,Drives:{C:1,D:1,Shares:1},Rows:[{Drive:'C',Path:'Apps',State:'Different',Detail:'owner'},{Drive:'D',Path:'Folder',State:'Pending',Detail:'Missing'}]};
       send(200,{ok:true,review:V.review});return;
     }
+    if(data.action==='read'&&V.refuseRead&&!data.replace){send(409,{error:V.refuseRead});return;}
     if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,systemMethod:V.sysAuto||'vhdx',systemWhy:V.sysAuto==='files'?'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.':'This computer has no Windows Recovery image to start for the swap.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85899345920,totalBytes:2199023255552,dest:V.sysAuto==='files'?'C:\\Moved server\\C\\':'',state:''},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='reconnect-system'){
       if(V.reconnectError){send(409,{error:V.reconnectError});return;}
@@ -9006,7 +9007,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  // James 2026-12-17: "I don't really think there is a purpose for the customer features": each run serves one customer's own infrastructure.
  await check('No customer features: no customer filter, cards, label button, column or report choice',async()=>{const f=await fixture(browser);try{
   await goTool(f,'servers');
-  for(const sel of ['#asCustomers','#asCustomer','#asLabel','#mpCustomer','#vmCustomerButton']){assert(!await f.page.locator(sel).isVisible(),sel+' is not shown');}
+  for(const sel of ['#asCustomers','#asCustomer','#mpCustomer','#vmCustomerButton']){assert(!await f.page.locator(sel).isVisible(),sel+' is not shown');}
+  assert.equal(await f.page.locator('#asLabel').count(),0,'Tasks has no Set customer');
+  assert(!(await f.page.content()).split('\n').some(l=>/#asCustomers.*display: none/.test(l)&&/:has/.test(l)),'an older Edge drops the whole rule when it has :has');
   assert.equal(await f.page.locator('#asTable [data-col="customer"]').count(),0,'no Customer column');
   await f.page.locator('#asColumns').click();assert(!/Customer/.test(await f.page.locator('dialog[open]').last().textContent()),'Columns… offers no customer');await f.page.keyboard.press('Escape');
   await f.page.locator('#asReport').click();await f.page.waitForTimeout(300);assert.equal(await f.page.locator('#srCustomer').count(),0,'reports ask for no customer');
@@ -10127,7 +10130,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await open.click();await p.waitForSelector('#ivDialog[open]');
   const text=await p.locator('#ivDialog').innerText();
   assert(text.includes('open.xlsx: The file is in use.')&&text.includes('locked.db: Windows error 33'),text);
-  if(process.env.SIMM_LM_SHOT){await p.keyboard.press('Escape');await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ff.png'});}
+  await p.keyboard.press('Escape');
+  await p.locator('tr[data-ff-job="fj1"]').click({button:'right'});await p.waitForSelector('.ctx-menu');
+  const menu=await p.locator('.ctx-menu').innerText();
+  assert(/Copy now/.test(menu)&&!/Goes to|Shared as|Last copy/.test(menu),'the menu has the job\'s actions and no table headings: '+menu);
+  await p.keyboard.press('Escape');
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ff.png'});}
  }finally{await f.close();}});
  await check('Replicate folders: after an undo nothing copies until the person has read what a copy removes',async()=>{const f=await fixture(browser);try{
   const p=f.page;
@@ -11091,6 +11099,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  await check('A live target move is one replication job: the system disk goes as a copy, the other drives as files into smaller volumes, and one Cut over shuts the old server down and prepares this computer',async()=>{const f=await fixture(browser);try{
   f.repl.local={hyperV:false,computer:'NEWSRV',running:true,folder:'D:\\Received',defaultFolder:'D:\\Received',port:44380,addresses:['192.0.2.41']};
   f.repl.agents=[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
+  f.volsync.plan={source:'OLD1',agent:'agX',job:'jX',user:'',every:15,systemMethod:'vhdx',pairs:[{letter:'D',label:'Data',fileSystem:'NTFS',usedBytes:1e9,totalBytes:2e9,dest:'X:\\',finalOk:false}]};
   await goTool(f,'replicate');await f.page.evaluate(()=>{document.querySelector('#vsSource').value='OTHERSRV';});// left by the last job; the check below wants this job's own server, never the last job's
 await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
@@ -11101,7 +11110,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(await f.page.locator('#rpLocalFolder').isHidden(),'a computer that is not a Hyper-V host picks its own receive folder');assert((await f.page.locator('#rpLocalNote').textContent()).startsWith('The copies are kept in D:\\Received'));
   assert(await f.page.locator('#vsBlock').isVisible());assert.equal(await f.page.locator('#vsSource').inputValue(),'OLDSRV');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpJobStatus').textContent.includes('Read the old server'));
-  await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
+  // Rule 486: another server's drives are replaced only after a question.
+  // Rule 487: the form never shows another job's drives as this job's own.
+  assert(/set up for the drives of OLD1, in another job/.test(await f.page.locator('#vsBody').textContent()),await f.page.locator('#vsBody').textContent());
+  assert(await f.page.locator('#vsFinal').isDisabled()&&await f.page.locator('#vsForget').isDisabled()&&await f.page.locator('#vsKeep').isDisabled()&&await f.page.locator('[data-vs-dest]').count()===0,'nothing of the other job can be started or changed here');
+  f.volsync.refuseRead='The drives of OLD1 are set up on this target (D:). A target copies the drives of one server at a time.';
+  await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>/OLD1 are set up/.test(document.querySelector('#cfmDialogText').textContent)&&document.querySelector('#cfmDialog').open);
+  assert(!f.replCalls.some(c=>c.action==='volsync'&&c.body.replace),'nothing is replaced before the answer');
+  await f.page.locator('#cfmDialog button:has-text("Replace them")').click();await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop().body.agent,'ag1');
   assert(await f.page.locator('[data-vs-dest="D"] option[value="C:\\\\"]').isDisabled(),'the volume holding Windows is never offered');
   await f.page.waitForFunction(()=>/Choose for me: a copy of the disk/.test(document.querySelector('[data-rp-how="0"] option[value="auto"]').textContent)&&/no Windows Recovery image/.test(document.querySelector('[data-rp-sys-why]').textContent),null,{timeout:10000});
@@ -11786,6 +11802,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await goTool(f,'replicate');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
   await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:C"]');
+  // A short window keeps the drive cards readable and the picked row in view (it left a strip of 88 to 115 pixels).
+  for(const [w,h,least] of [[1366,650,175],[1280,600,125],[1097,520,80],[1024,690,200],[1440,900,250]]){
+   await f.page.setViewportSize({width:w,height:h});await f.page.waitForTimeout(400);
+   const m=await f.page.evaluate(()=>({body:document.querySelector('#rpPane .dp-body').getBoundingClientRect().height,pane:document.querySelector('#rpPane').getBoundingClientRect().top,row:document.querySelector('#rpAgents tr[data-rp-row="ag1|j1"]').getBoundingClientRect().bottom}));
+   assert(m.body>=least&&m.row<=m.pane,`details at ${w}x${h}: ${JSON.stringify(m)}`);
+  }
   await f.page.waitForSelector('#rpDock .rp-toolbar #rpBwBox details > summary');
   // 3 equal-height cards in 1 row at 1440px, zero inline buttons/error walls inside cards or above them.
   const rpLayout=await f.page.evaluate(()=>{

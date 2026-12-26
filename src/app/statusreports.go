@@ -29,7 +29,6 @@ const (
 	srKindChanges   = "changes"
 	srKindExecutive = "executive"
 	srKindSchedule  = "schedule"
-	srKindCustomers = "customers"
 	// The environment as it is now (statusreports_env.go).
 	srKindAsBuilt   = "asbuilt"
 	srKindCapacity  = "capacity"
@@ -76,7 +75,6 @@ var srKinds = []srKindInfo{
 	{ID: srKindCutovers, Title: "Cutover outcomes", What: "Each cutover with when it happened, where the new VM runs, its fix-up and role checks, and any roll back.", For: "Change records", Group: srGroupMigration},
 	{ID: srKindRisks, Title: "Readiness and risks", What: "Everything that needs a decision or a fix before or after a cutover, with what to do.", For: "Review meetings", Group: srGroupMigration},
 	{ID: srKindChanges, Title: "Before and after", What: "What each cutover changed: the old VM and the new one, renames, network and DNS changes.", For: "Audits and tickets", Group: srGroupMigration},
-	{ID: srKindCustomers, Title: "Customers and sites", What: "Each customer or site with how many servers it has, how many moved and what needs attention.", For: "Account reviews", Group: srGroupMigration},
 	{ID: srKindAsBuilt, Title: "As-built environment", What: "The environment as it runs now: clusters, hosts, storage, networks and every VM with its role, host, backups and health.", For: "Handover and documentation", Group: srGroupEnvironment, Needs: "environment"},
 	{ID: srKindCapacity, Title: "Capacity and headroom", What: "Processors, memory and storage in use against what the hosts have, and whether a host can be lost.", For: "Planning and sizing", Group: srGroupEnvironment, Needs: "environment"},
 	{ID: srKindHardware, Title: "Host hardware and firmware", What: "Each host's model, serial number, BIOS, processors, memory, network and storage adapters with their drivers.", For: "Hardware and support records", Group: srGroupEnvironment, Needs: "environment"},
@@ -398,8 +396,6 @@ func srBuild(kind string, in srInput) (srDoc, error) {
 	switch kind {
 	case srKindSchedule:
 		srBuildSchedule(&doc, s)
-	case srKindCustomers:
-		srBuildCustomers(&doc, s)
 	case srKindAsBuilt, srKindCapacity, srKindHardware, srKindStorage, srKindNetwork, srKindLicensing:
 		srBuildEnvironment(&doc, s, kind)
 	case srKindDirectory:
@@ -554,24 +550,7 @@ func srStatusTable(id string, rows []asRow, withCustomer bool) *srTable {
 func srBuildStatus(doc *srDoc, s *srScope) {
 	doc.Tiles = srStateTiles(s.rows, "status-rows")
 	sections := []srSection{}
-	if s.in.Customer == "" {
-		sums := asCustomerSummaries(s.rows)
-		if len(sums) > 0 {
-			t := &srTable{ID: "status-customers", Columns: []string{"Customer or site", "Servers and VMs", "Needs attention first"}, Weights: []int{40, 20, 40}}
-			for _, c := range sums {
-				name := c.Name
-				if name == "" {
-					name = "No customer"
-				}
-				text := c.WorstText
-				if c.Total > 1 {
-					text += fmt.Sprintf(" (%d)", c.WorstN)
-				}
-				t.Rows = append(t.Rows, srRow{Cells: []srCell{{Text: name, Bold: true}, {Text: fmt.Sprint(c.Total)}, {Text: text, Tone: srToneOf(c.Worst)}}})
-			}
-			sections = append(sections, srSection{ID: "customers", Title: "By customer or site", Level: 1, Lead: "Each customer with the state that needs attention first.", Blocks: []srBlock{{Kind: "table", Table: t}}})
-		}
-	}
+
 	sections = append(sections, srSection{ID: "servers", Title: "Every server and VM", Level: 1, Wide: true, Lead: "Sorted with what needs attention first. Times are this computer's local time.", Blocks: []srBlock{{Kind: "table", Table: srStatusTable("status-rows", s.rows, s.in.Customer == "")}}})
 	doc.Sections = sections
 }
@@ -1143,26 +1122,14 @@ func srBuildExecutive(doc *srDoc, s *srScope) {
 		}
 	}
 	sections = append(sections, srSection{ID: "moved", Title: "Moved so far", Level: 1, Blocks: []srBlock{{Kind: "table", Table: done}}})
-	if s.in.Customer == "" {
-		if sums := asCustomerSummaries(s.rows); len(sums) > 0 {
-			t := &srTable{ID: "exec-customers", Columns: []string{"Customer or site", "Servers", "Moved"}, Weights: []int{50, 25, 25}}
-			for _, c := range sums {
-				name := c.Name
-				if name == "" {
-					name = "No customer"
-				}
-				t.Rows = append(t.Rows, srRow{Cells: []srCell{{Text: name, Bold: true}, {Text: fmt.Sprint(c.Total)}, {Text: fmt.Sprint(c.States[asCutOver])}}})
-			}
-			sections = append(sections, srSection{ID: "customers", Title: "By customer or site", Level: 1, Blocks: []srBlock{{Kind: "table", Table: t}}})
-		}
-	}
+
 	doc.Sections = sections
 }
 
 // srFileName is the base name of one report file.
 func srFileName(kind, customer string, now time.Time) string {
 	name := map[string]string{srKindStatus: "Status", srKindVMs: "VM-Detail", srKindCutovers: "Cutovers", srKindRisks: "Risks", srKindChanges: "Changes", srKindExecutive: "Executive-Summary",
-		srKindSchedule: "Cutover-Schedule", srKindCustomers: "Customers", srKindAsBuilt: "As-Built", srKindCapacity: "Capacity", srKindHardware: "Hardware", srKindStorage: "Storage", srKindNetwork: "Networks",
+		srKindSchedule: "Cutover-Schedule", srKindAsBuilt: "As-Built", srKindCapacity: "Capacity", srKindHardware: "Hardware", srKindStorage: "Storage", srKindNetwork: "Networks",
 		srKindLicensing: "Licensing", srKindBackups: "Backups", srKindRoles: "Role-Health", srKindRollbacks: "Rollbacks", srKindChangeLog: "Change-Log", srKindDirectory: "Directory", srKindHistory: "Migration-History"}[kind]
 	return name + strings.TrimPrefix(asReportFileName(customer, now), "Status")
 }
