@@ -28,9 +28,7 @@ type VmPlan struct {
 	OpenTool func(tool string)
 	// OpenVMLog opens the whole log window (openVmLog).
 	OpenVMLog func(name string)
-	busyBox   *NoteBox
-	busyText  *ui.Label
-	busyOpen  *ui.Button
+	busyBox   *vmNotice
 	log       *vmToolLog
 	// BuildFromStages opens Build Hyper-V hosts drafted from the stages.
 	BuildFromStages func(cluster string)
@@ -195,7 +193,7 @@ func (p *VmPlan) build() {
 	p.message = bodyText("", 12, ui.WeightNormal, "#52647c")
 	p.message.Hidden = true
 	p.empty = dashedNote(dashedText("Read a vCenter or ESXi inventory, or open a saved one, to plan the move."))
-	p.busyBox, p.busyText, p.busyOpen = vmBusyNotice()
+	p.busyBox = vmBusyNotice(true)
 	p.log = newVMToolLog(p.api, p.onUI, p.relayout, func() *ui.Ctx { return p.ctx })
 	p.log.OpenWhole = func() {
 		if p.OpenVMLog != nil {
@@ -403,7 +401,7 @@ func (p *VmPlan) syncBusy(other vmOtherRuns) {
 			why = ""
 		}
 	}
-	showBusy(p.busyBox, p.busyText, p.busyOpen, why, label, tool, p.OpenTool)
+	p.busyBox.show(vmLater(why), label, tool, p.OpenTool)
 	p.log.sync(p.v.b("running"), p.v.s("action"), p.v.b("cancelRequested"), vmLogLines(p.v))
 }
 

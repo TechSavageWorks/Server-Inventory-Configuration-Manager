@@ -15,13 +15,11 @@ import (
 
 // vmMoveHead is what the Move VMs card shows above the inventory.
 type vmMoveHead struct {
-	busy     *NoteBox
-	busyText *ui.Label
-	busyOpen *ui.Button
-	intro    *NoteBox
-	picker   *SourcePicker
-	log      *vmToolLog
-	batch    *mvLive
+	busy   *vmNotice
+	intro  *NoteBox
+	picker *SourcePicker
+	log    *vmToolLog
+	batch  *mvLive
 }
 
 // NewMoveVMs builds the Move VMs screen; Start begins reading.
@@ -42,7 +40,7 @@ func vmLogLines(v jv) []VmLogLine {
 
 func (s *VmPlatforms) buildMoveHead() *vmMoveHead {
 	h := &vmMoveHead{}
-	h.busy, h.busyText, h.busyOpen = vmBusyNotice()
+	h.busy = vmBusyNotice(true)
 	h.intro = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 9, Right: 12, Bottom: 9, Left: 12}}
 	h.intro.Hidden = true
 	h.log = s.log
@@ -174,7 +172,7 @@ func (s *VmPlatforms) renderMove() {
 	if !s.busy && s.locked() && !(v.b("running") && vmActionTool(v.s("action")) == "movevms") {
 		why, label, tool = s.busyWhy()
 	}
-	showBusy(h.busy, h.busyText, h.busyOpen, why, label, tool, s.OpenTool)
+	h.busy.show(vmLater(why), label, tool, s.OpenTool)
 	h.batch.refill(false)
 	if s.mv != nil {
 		s.mv.tick()

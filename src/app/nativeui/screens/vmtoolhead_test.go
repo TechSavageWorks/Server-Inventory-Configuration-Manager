@@ -64,10 +64,10 @@ func TestVMToolHeadBusy(t *testing.T) {
 	h.OpenTool = func(tool string) { opened = tool }
 	convert := json.RawMessage(`{"convert":{"running":true},"vmware":{}}`)
 	h.sync(convert, false)
-	if h.Busy.Hidden || !strings.HasPrefix(h.busyText.Text, "A disk conversion is running.") || h.busyOpen.Text != "Open Convert disk images" {
-		t.Fatal(h.Busy.Hidden, h.busyText.Text, h.busyOpen.Text)
+	if h.Busy.Hidden || !strings.HasPrefix(h.Busy.Full, "A disk conversion is running.") || h.Busy.open.Text != "Open Convert disk images" {
+		t.Fatal(h.Busy.Hidden, h.Busy.Full, h.Busy.open.Text)
 	}
-	h.busyOpen.OnClick()
+	h.Busy.open.OnClick()
 	if opened != "convert" {
 		t.Fatal(opened)
 	}

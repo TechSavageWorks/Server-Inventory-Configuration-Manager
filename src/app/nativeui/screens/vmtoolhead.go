@@ -24,17 +24,15 @@ type vmToolHead struct {
 
 	Target  *ui.Box
 	Message *ui.Label
-	Busy    *NoteBox
+	Busy    *vmNotice
 
-	sel      *ui.Select
-	busyText *ui.Label
-	busyOpen *ui.Button
-	plan     jv
-	loaded   bool
-	loading  bool
-	saving   bool
-	serial   float64
-	saveErr  string
+	sel     *ui.Select
+	plan    jv
+	loaded  bool
+	loading bool
+	saving  bool
+	serial  float64
+	saveErr string
 }
 
 func newVMToolHead(api API, tool string, onUI func(func()), relayout func()) *vmToolHead {
@@ -43,7 +41,7 @@ func newVMToolHead(api API, tool string, onUI func(func()), relayout func()) *vm
 	h.Target = movingToRow(h.sel)
 	h.Message = bodyText("", 12, ui.WeightNormal, "#52647c")
 	h.Message.Hidden = true
-	h.Busy, h.busyText, h.busyOpen = vmBusyNotice()
+	h.Busy = vmBusyNotice(true)
 	return h
 }
 
@@ -62,29 +60,67 @@ func movingToRow(s *ui.Select) *ui.Box {
 	return r
 }
 
-// vmBusyNotice is #vmBusyNotice, hidden until something runs.
-func vmBusyNotice() (*NoteBox, *ui.Label, *ui.Button) {
-	text := bodyText("", 12.5, ui.WeightNormal, "#1f4f86")
-	text.Shrink = true
-	open := ui.SecondaryButton("", "", nil)
-	row := ui.HBox(10, grow(text), open)
-	row.Align = ui.AlignCenter
-	b := &NoteBox{Fill: ui.Hex("#f1f7ff"), Line: ui.Hex("#b9d3f2"), Pad: ui.Insets{Top: 7, Right: 8.4, Bottom: 7, Left: 8.4}}
-	b.Children = []ui.Widget{row}
-	b.Hidden = true
-	return b, text, open
+// vmNotice is a .busy-notice: what runs, with Details when it is long, and
+// the button that shows it.
+type vmNotice struct {
+	NoteBox
+	// Full is the whole text; the line shows its first sentence (shortInto).
+	Full string
+	text *ui.Label
+	more *ui.LinkButton
+	open *ui.Button
+	ctx  *ui.Ctx
 }
 
-// showBusy is renderBusyNotice.
-func showBusy(b *NoteBox, text *ui.Label, open *ui.Button, why, label, tool string, openTool func(string)) {
-	b.Hidden = why == ""
+func (n *vmNotice) Layout(x *ui.Ctx, r ui.Rect) {
+	n.ctx = x
+	n.NoteBox.Layout(x, r)
+}
+
+// vmBusyNotice is #vmBusyNotice (info, blue) or #vmReadNotice (yellow),
+// hidden until something runs.
+func vmBusyNotice(info bool) *vmNotice {
+	n := &vmNotice{}
+	fill, line, ink := "#fff9ea", "#f0cf8a", "#74551f"
+	if info {
+		fill, line, ink = "#f1f7ff", "#b9d3f2", "#1f4f86"
+	}
+	n.text = bodyText("", 12.5, ui.WeightNormal, ink)
+	n.text.Shrink = true
+	n.more = ui.NewLinkButton("Details", nil)
+	n.open = ui.SecondaryButton("", "", nil)
+	say := ui.HBox(4, n.text, n.more)
+	say.Align, say.Shrink = ui.AlignCenter, true
+	row := ui.HBox(10, grow(say), n.open)
+	row.Align = ui.AlignCenter
+	n.Fill, n.Line, n.Pad = ui.Hex(fill), ui.Hex(line), ui.Insets{Top: 7, Right: 8.4, Bottom: 7, Left: 8.4}
+	n.Children = []ui.Widget{row}
+	n.Hidden = true
+	return n
+}
+
+// show is renderBusyNotice; an empty why hides the notice.
+func (n *vmNotice) show(why, label, tool string, openTool func(string)) {
+	n.Hidden, n.Full = why == "", why
 	if why == "" {
 		return
 	}
-	text.Text = why + " Steps here that change VMs or this computer are available again when it finishes."
-	open.Text = label
-	open.Hidden = openTool == nil
-	open.OnClick = func() { openTool(tool) }
+	n.text.Text, n.more.Hidden = why, true
+	if len([]rune(why)) > 120 {
+		n.text.Text, n.more.Hidden = errHead(why), false
+		n.more.OnClick = func() { openDetails(n.ctx, "Details", why) }
+	}
+	n.open.Text = label
+	n.open.Hidden = openTool == nil || label == ""
+	n.open.OnClick = func() { openTool(tool) }
+}
+
+// vmLater is what the VM tools add to the reason.
+func vmLater(why string) string {
+	if why == "" {
+		return ""
+	}
+	return why + " Steps here that change VMs or this computer are available again when it finishes."
 }
 
 // vmBusyWhy is busyWhy: the first other operation that holds things up,
@@ -134,7 +170,7 @@ func (h *vmToolHead) sync(state json.RawMessage, busy bool) {
 		why, label, tool = vmBusyWhy(v, other)
 	}
 	h.sel.Disabled = busy || h.saving || v.b("running")
-	showBusy(h.Busy, h.busyText, h.busyOpen, why, label, tool, h.OpenTool)
+	h.Busy.show(vmLater(why), label, tool, h.OpenTool)
 	if n := v.n("inventorySerial"); !h.Target.Hidden && !h.loading && !h.saving && (!h.loaded || n != h.serial) {
 		h.loadPlan(n)
 	}

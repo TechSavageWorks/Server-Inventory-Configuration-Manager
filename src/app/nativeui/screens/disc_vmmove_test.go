@@ -517,10 +517,10 @@ func TestMoveVMsBusyAndPlace(t *testing.T) {
 	x.set(`{"planCopy":{"plans":["Head Office"],"servers":["vcenter.example.com"],"vms":2,"cutover":false}}`)
 	x.load()
 	h := x.s.head
-	if h.busy.Hidden || h.busyText.Text != "Migration plan “Head Office” is copying 2 VMs from vcenter.example.com. Steps here that change VMs or this computer are available again when it finishes." {
-		t.Fatalf("busy %v %q", h.busy.Hidden, h.busyText.Text)
+	if h.busy.Hidden || h.busy.Full != "Migration plan “Head Office” is copying 2 VMs from vcenter.example.com. Steps here that change VMs or this computer are available again when it finishes." {
+		t.Fatalf("busy %v %q", h.busy.Hidden, h.busy.Full)
 	}
-	h.busyOpen.OnClick()
+	h.busy.open.OnClick()
 	if opened != "servers" {
 		t.Fatalf("opened %q", opened)
 	}

@@ -711,12 +711,20 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		box.Y = cb.Bounds.Y + 1 + (cb.lineH(f)-side)/2
 	}
 	if cb.Checked {
-		c.FillRoundRect(box, 3, t.Accent)
+		fill := t.Accent
+		if cb.Disabled {
+			fill = t.Themed(Hex("#b8c0cc"), TwinFill)
+		}
+		c.FillRoundRect(box, 3, fill)
 		Icon(c, "check", box.Inset(Uniform(1)), t.PrimaryText)
 	} else {
-		c.FillRoundRect(box, 3, t.Input)
-		border := t.Faint
-		if x.Hovered(cb) {
+		bg, border := t.Input, t.Faint
+		if cb.Disabled {
+			// A box that can't be ticked is gray, as the browser draws it.
+			bg, border = t.Themed(Hex("#f5f6f8"), TwinFill), t.Themed(Hex("#c5ccd6"), TwinFill)
+		}
+		c.FillRoundRect(box, 3, bg)
+		if !cb.Disabled && x.Hovered(cb) {
 			border = t.Muted
 		}
 		c.StrokeRoundRect(box, 3, 1, border)

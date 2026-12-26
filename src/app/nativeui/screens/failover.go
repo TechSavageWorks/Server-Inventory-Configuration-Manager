@@ -83,12 +83,14 @@ type CopiesFailover struct {
 	sourceOff *ui.Checkbox
 	startVM   *ui.Checkbox
 	tick      *ui.ConfirmTick
-	startBtn  *ui.Button
-	why       *ui.Label
-	status    *ui.Label
-	running   *ui.Box
-	runList   *ui.Box
-	next      *ui.Box
+	// autoTicked is the page's data-auto: the tick was filled in for a test.
+	autoTicked bool
+	startBtn   *ui.Button
+	why        *ui.Label
+	status     *ui.Label
+	running    *ui.Box
+	runList    *ui.Box
+	next       *ui.Box
 
 	bh *bootHere
 }
@@ -144,7 +146,7 @@ func (f *CopiesFailover) build() {
 	folderRow := ui.HBox(10, grow(f.folder), f.refresh)
 	folderRow.Align = ui.AlignCenter
 	// The line the answer takes, so nothing moves when it comes.
-	f.copiesBox = ui.VBox(6, formHelp("Reading the copies…"))
+	f.copiesBox = ui.VBox(0, formHelp("Reading the copies…"))
 
 	f.testMode = &radioOpt{Text: "Test failover (differencing disks)", Quiet: true, On: true, OnPick: func() { f.pickMode(false) }}
 	f.prodMode = &radioOpt{Text: "Production, after cutover", Quiet: true, OnPick: func() { f.pickMode(true) }}
@@ -167,7 +169,7 @@ func (f *CopiesFailover) build() {
 	f.memory.OnChange = func(string) { f.sync() }
 	f.secure = fvSelect([]ui.Option{{Value: "windows", Text: "On, Windows"}, {Value: "linux", Text: "On, Linux (Microsoft UEFI CA)"}, {Value: "off", Text: "Off"}}, "windows", nil)
 	f.tpm = ui.NewCheckbox("Add a virtual TPM", false, nil)
-	f.uefiRow = fvTwo(boxField("Secure boot", f.secure), ui.VBox(0, ui.Spacer(), f.tpm))
+	f.uefiRow = fvTwo(boxField("Secure boot", f.secure), tallAs(f.tpm))
 	f.netLabel = bodyText("Network", 12, ui.WeightNormal, "#52647c")
 	f.sw = fvSelect([]ui.Option{{Value: "", Text: "Not connected"}}, "", func(string) { f.fillNetwork(); f.sync() })
 	f.vlan = formInput("", 0)
@@ -198,15 +200,16 @@ func (f *CopiesFailover) build() {
 	f.startBtn = ui.PrimaryButton("Create the VM", f.askStart)
 	f.why = formHelp("")
 	btnRow := ui.HBox(0, f.startBtn, ui.Spacer())
-	f.form = ui.VBox(10,
-		fvTwo(f.testMode, f.prodMode), f.source,
-		fvTwo(boxField("VM name", f.name), boxField("Firmware", f.gen)), f.genWarn,
-		fvTwo(boxField("Virtual processors", f.cpus), boxField("Memory in GB", f.memory)),
-		f.uefiRow,
-		fvTwo(ui.VBox(4, f.netLabel, upTo(520, f.sw)), boxField("VLAN (blank for none)", f.vlan)),
-		f.moreNets, f.netSource, f.netWarn,
-		fvTwo(boxField("Network adapters", f.adapters), ui.VBox(0, ui.Spacer(), f.cluster)),
-		f.sizeWarn, f.sourceOff, f.startVM, f.tick, btnRow, f.why)
+	// Each row stands 8 px under the one before, a note 10 px.
+	f.form = ui.VBox(0,
+		mvTopPx(10, fvTwo(f.testMode, f.prodMode)), mvTopPx(10, f.source),
+		mvTopPx(10, fvTwo(boxField("VM name", f.name), boxField("Firmware", f.gen))), mvTopPx(10, f.genWarn),
+		mvTopPx(8, fvTwo(boxField("Virtual processors", f.cpus), boxField("Memory in GB", f.memory))),
+		mvTopPx(8, f.uefiRow),
+		mvTopPx(8, fvTwo(ui.VBox(4, f.netLabel, upTo(520, f.sw)), boxField("VLAN (blank for none)", f.vlan))),
+		f.moreNets, mvTopPx(10, f.netSource), mvTopPx(10, f.netWarn),
+		mvTopPx(10, fvTwo(boxField("Network adapters", f.adapters), tallAs(f.cluster))),
+		mvTopPx(10, f.sizeWarn), mvTopPx(8, f.sourceOff), mvTopPx(8, f.startVM), mvTopPx(6, f.tick), mvTopPx(8, btnRow), mvTopPx(3, f.why))
 	f.form.Hidden = true
 	f.status = formHelp("")
 	f.status.Hidden = true
@@ -220,6 +223,10 @@ func (f *CopiesFailover) build() {
 	f.next.Hidden = true
 
 	quietTick(f.tpm, f.cluster, f.sourceOff, f.startVM)
+	for _, c := range []*ui.Checkbox{f.tpm, f.cluster, f.sourceOff, f.startVM} {
+		c.Side, c.Gap, c.Height = 15, 8, 17
+	}
+	f.prodMode.Bright = true
 	card := mgCard("Start a VM from the copies",
 		richHelp("A **test failover** starts a VM on new differencing disks whose parents are the copies, so nothing the test VM writes reaches the copies. Replication pauses for those copies while the test runs (the source keeps running) and catches up by itself when you end the test. Leave the network not connected, or choose an isolated switch, so the test VM never meets the real server on the network. Use **production** after the job's cutover: the VM runs from the copies themselves and they stay held."),
 		folderRow, f.copiesBox, f.form, f.status, f.running, f.next)
@@ -238,7 +245,7 @@ func (f *CopiesFailover) build() {
 			f.Jobs.openVMLog("")
 		}
 	}
-	sc := ui.NewScroll(ui.VBox(8, f.head.Message, f.head.Busy, bar, card, f.bh.card, f.log.Link))
+	sc := ui.NewScroll(ui.VBox(8, f.head.Message, f.head.Busy, mvTopPx(8, bar), card, f.bh.card, f.log.Link))
 	sc.Grow = 1
 	tc := ui.NewToolCard("Start VMs from copies", f.openAbout, sc)
 	tc.SetFoot(f.log.Bar)
@@ -247,7 +254,9 @@ func (f *CopiesFailover) build() {
 	f.Grow = 1
 }
 
-// fvTwo is the page's rp-two: two equal columns.
+// tallAs stands a tick box at the top of a row of fields, not at its foot.
+func tallAs(w ui.Widget) ui.Widget { return ui.VBox(0, w, mvGap(30)) }
+
 // fvTwo is the page's two-column form row: equal halves, the inputs'
 // bottoms lined up.
 func fvTwo(a, b ui.Widget) *ui.Box {
@@ -677,15 +686,18 @@ func (f *CopiesFailover) modeChanged(prod bool) {
 }
 
 // prefillConfirm is fvPrefillConfirm: a test VM is confirmed for you (it
-// never touches the copies); a production start is confirmed by hand.
+// never touches the copies); a production start is confirmed by hand. A
+// confirmation filled in for a test goes with it (data-auto).
 func (f *CopiesFailover) prefillConfirm() {
 	name := strings.TrimSpace(f.name.Value)
+	test := !f.prod()
 	f.tick.Expected = name
-	if !f.prod() && name != "" && f.tick.Typed() {
+	if test && name != "" {
 		f.tick.Checked = true
-	} else if f.prod() && f.tick.Typed() {
+	} else if !test && f.autoTicked {
 		f.tick.Checked = false
 	}
+	f.autoTicked = test
 }
 
 // fillFromSource is fvFillFromSource.
@@ -792,7 +804,7 @@ func (f *CopiesFailover) renderMoreNets() {
 		vl.SetValue(keepVl[i])
 		vl.OnChange = func(string) { f.sync() }
 		f.moreSw, f.moreVlan = append(f.moreSw, sel), append(f.moreVlan, vl)
-		f.moreNets.Children = append(f.moreNets.Children, fvTwo(cardField("Network adapter "+strconv.Itoa(i), sel), cardField("VLAN (blank for none)", vl)))
+		f.moreNets.Children = append(f.moreNets.Children, mvTopPx(8, fvTwo(cardField("Network adapter "+strconv.Itoa(i), sel), cardField("VLAN (blank for none)", vl))))
 	}
 	f.moreNets.Hidden = len(f.moreNets.Children) == 0
 }
@@ -1039,6 +1051,10 @@ func (f *CopiesFailover) whyDisabled() string {
 // sync is syncFv: what is on, off and warned about.
 func (f *CopiesFailover) sync() {
 	f.refresh.Disabled = f.busy
+	// A tick given for another name is cleared (cfmOk).
+	if n := strings.TrimSpace(f.name.Value); !cfmSame(n, f.tick.Expected) || n == "" {
+		f.tick.Checked, f.tick.Expected = false, n
+	}
 	why := f.whyDisabled()
 	f.startBtn.Disabled = f.busy || why != ""
 	f.why.Text, f.why.Hidden = why, why == ""
@@ -1047,7 +1063,6 @@ func (f *CopiesFailover) sync() {
 		name = "the VM"
 	}
 	f.tick.Text = "I understand " + name + " is created on this Hyper-V host from the ticked copies"
-	f.tick.Expected = strings.TrimSpace(f.name.Value)
 	f.tick.Hidden = ui.ConfirmStyle == "none" || ui.ConfirmStyle == "prompt"
 	gen2 := f.gen.Value == "2"
 	f.uefiRow.Hidden = !gen2
@@ -1162,8 +1177,8 @@ func (f *CopiesFailover) render() {
 		c := c
 		why := FvCopyWhy(c)
 		text := c.Name + " (" + formatBytesShort(c.Size) + ", " + FvGenText(c.Generation)
-		if c.RecoveryPoint != "" {
-			text += ", recovery point " + FmtWhen(c.RecoveryPoint, f.Now(), false)
+		if when := FmtWhen(c.RecoveryPoint, f.Now(), false); when != "" {
+			text += ", recovery point " + when
 		}
 		if c.Verified {
 			text += ", verified"
@@ -1184,10 +1199,15 @@ func (f *CopiesFailover) render() {
 		})
 		cb.Wrap, cb.Disabled = true, why != ""
 		quietTick(cb)
-		kids = append(kids, cb)
+		cb.Side, cb.Gap, cb.Height = 15, 8, 17
+		gap := 8.0
+		if len(kids) == 0 {
+			gap = 0 // the row's own gap stands above it
+		}
+		kids = append(kids, mvTopPx(gap, cb))
 	}
 	if len(s.Copies) > 0 {
-		kids = append(kids, formHelp("Tick every disk of the server, boot disk first in the list. All of them must come from the same round. Finished disks are ticked for you, and a disk that is still being written unlocks by itself when its round finishes."))
+		kids = append(kids, mvTopPx(10, formHelp("Tick every disk of the server, boot disk first in the list. All of them must come from the same round. Finished disks are ticked for you, and a disk that is still being written unlocks by itself when its round finishes.")))
 	}
 	f.copiesBox.Children = kids
 	f.form.Hidden = len(s.Copies) == 0 || noHV

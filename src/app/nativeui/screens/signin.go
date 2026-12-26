@@ -140,6 +140,9 @@ type radioOpt struct {
 	// Dim fades the words of a choice that can't be picked here
 	// (label.disabled); otherwise only the button turns gray.
 	Dim bool
+	// Bright keeps the words of a Quiet choice as they are while it can't be
+	// picked (a radio disabled without label.disabled).
+	Bright bool
 }
 
 // lead is the button and the space after it.
@@ -201,7 +204,7 @@ func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
 	if r.Quiet {
 		ink = t.Themed(ui.Hex("#52647c"), ui.TwinText)
 	}
-	if r.Disabled && (r.Dim || r.Quiet) {
+	if r.Disabled && (r.Dim || r.Quiet) && !r.Bright {
 		ink = ink.WithAlpha(0.55)
 	}
 	for i, l := range ls {

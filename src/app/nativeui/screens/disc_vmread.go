@@ -217,9 +217,10 @@ func (t *vmConnTabs) Paint(x *ui.Ctx, c ui.Canvas) {
 		hov := i == t.hover && !sp.disabled
 		if sp.add != "" {
 			// Dashed, no fill (.vm-conn-add).
-			col := th.Themed(ui.Hex("#2f5e9e"), ui.TwinText)
+			col, note, dash := th.Themed(ui.Hex("#2f5e9e"), ui.TwinText), muted, th.Themed(ui.Hex("#b9c6d8"), ui.TwinFill)
 			if sp.disabled {
-				col = th.Faint
+				// button:disabled, .5
+				col, note, dash = col.WithAlpha(0.5), muted.WithAlpha(0.5), dash.WithAlpha(0.5)
 			}
 			if sp.sel {
 				// The chosen add tab is a solid tab joined to the read
@@ -233,7 +234,7 @@ func (t *vmConnTabs) Paint(x *ui.Ctx, c ui.Canvas) {
 				if hov {
 					c.FillRoundRect(r, 8, th.Themed(ui.Hex("#f2f5f9"), ui.TwinFill))
 				}
-				vmDashRect(c, r, th.Themed(ui.Hex("#b9c6d8"), ui.TwinFill))
+				vmDashRect(c, r, dash)
 			}
 			pf := th.SansFont(18*fz, ui.WeightSemibold)
 			ui.TextCentered(c, pf, col, r.X+1+10*x.Sp(), r, "+")
@@ -257,7 +258,7 @@ func (t *vmConnTabs) Paint(x *ui.Ctx, c ui.Canvas) {
 					sub = "Opens in a new tab"
 				}
 			}
-			ui.TextCentered(c, subf, muted, tx, ui.Rect{X: tx, Y: y, W: t.addTextW(x), H: lh}, ui.TextFits(c, subf, sub, t.addTextW(x)))
+			ui.TextCentered(c, subf, note, tx, ui.Rect{X: tx, Y: y, W: t.addTextW(x), H: lh}, ui.TextFits(c, subf, sub, t.addTextW(x)))
 			continue
 		}
 		fill := th.Themed(ui.Hex("#f2f5f9"), ui.TwinFill)

@@ -130,7 +130,7 @@ type VmPlatforms struct {
 	pendingVM   string
 	pendingSel  []string
 	message     *ui.Label
-	readNotice  *ui.Label
+	readNotice  *vmNotice
 	readBar     *ui.Box
 	readBarText *ui.Label
 	readToggle  *ui.Button
@@ -171,8 +171,7 @@ func newVmPlatforms(api API, moving bool) *VmPlatforms {
 
 	s.conn = newVmConnTabs(s)
 	s.message = discHelp("")
-	s.readNotice = discHelp("")
-	s.readNotice.Hidden = true
+	s.readNotice = vmBusyNotice(false)
 	s.readBarText = vmText("", 12, ui.WeightNormal, ui.ToneText)
 	s.readBarText.Wrap, s.readBarText.Shrink = true, true
 	s.readToggle = ui.SecondaryButton("Change or read again", "", func() {
@@ -527,11 +526,16 @@ func (s *VmPlatforms) render() {
 	discSay(s.message, msg)
 	s.target.Disabled = s.busy || v.b("running")
 	// Another VMware step that is not a read holds the reads.
-	why := ""
+	why, tool := "", ""
 	if v.b("running") && !vmIsReadAction(v.s("action")) {
-		why = "A VMware step is running: " + vmActionName(v.s("action")) + ". Reading waits until it ends; Servers and the reports below stay available."
+		why = "A VMware step is running: " + vmBusyName(v.s("action")) + ". Reading waits until it ends; Servers and the reports below stay available."
+		tool = vmActionTool(v.s("action"))
 	}
-	discSay(s.readNotice, why)
+	open := s.OpenTool
+	if tool == "environment" {
+		open = nil
+	}
+	s.readNotice.show(why, "Open it", tool, open)
 	if s.moving {
 		s.renderSummary()
 		s.renderMove()
@@ -541,15 +545,6 @@ func (s *VmPlatforms) render() {
 	s.syncPanels()
 	s.renderSummary()
 	s.read.sync()
-}
-
-func vmActionName(a string) string {
-	n := map[string]string{"connect": "reading vCenter or ESXi", "hyperv": "reading a Hyper-V host", "kvmread": "reading a KVM platform", "prepare": "preparing VMs", "move": "moving a VM",
-		"send": "sending disks", "guest-fixup": "fixing up a guest", "compare": "comparing", "plancopy": "a migration plan copy"}[a]
-	if n == "" {
-		n = a
-	}
-	return n
 }
 
 // syncPanels is syncVmReadPanels.
