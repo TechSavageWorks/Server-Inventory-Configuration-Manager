@@ -1,3 +1,38 @@
+## 3.6.67 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.67](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.67) | [0c9c91563bc6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0c9c91563bc6138e8e69eba5a4e260ea82eb1fd0) | [51958479625](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51958479625) (success) | `612c361da1e77214fae7af812033af07e68db4bcf281bf18cbc20b7b98325b94` |
+
+Published 2026-12-26 at 14:13 UTC. The application has 53,805,864 bytes, and the update feed reported 3.6.67 with the same hash after publication. The [demo and tour run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51959821200) passed.
+
+- **Tests.** All Linux and Windows jobs passed on [#1410](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1410) at a4b28dd. The batch and publication changes reused that Windows result.
+- **Lab, on the signed build of e6007ec.** After Undo, a new, an edited, a renamed and a deleted file stayed as users left them for more than two copy intervals, also after the application was restarted and for a job that 3.6.64 had undone. A failover that stopped at the old name was retried without a copy. **Start copying…** warned first and then mirrored 603 files. Copy again and Cut over again in the one-time share migration warned and did nothing after Cancel.
+- **Lab, on the published file.** The preview of a second failover, after a real difference between the servers, warned that the final copy removes files saved on the new server.
+- **Not tested.** An old server that is really off, confirming the share migration's warning, and a remote computer as its new server.
+%UP%
+## 3.6.66 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.66](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.66) | [7595d4e67cbe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7595d4e67cbec32ed37a167e72a06e25714c8b39) | [51950556020](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51950556020) (success) | `ec981f14c2e295d2968fc70e8261333ffadcbb9f8ae90dfb888a3afd82e9df77` |
+
+Published 2026-12-26 at 13:06 UTC. The application has 53,786,408 bytes, and the update feed reported 3.6.66 with the same hash after publication. The [demo and tour run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51952216550) passed.
+
+- **Tests.** Required jobs passed on [#1402](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1402). The hour-long Drive Toolkit move check had passed on identical Drive Toolkit files and was not repeated (rule 463).
+- **Lab, on a [signed preview](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51939539846).** A real cutover passed with a data drive on an empty disk the application had formatted. With that disk offline the copy was refused and nothing went to the target's Windows drive. Extend Windows drive worked on a Windows Server 2012 R2 VM.
+- **Not tested.** A disk that goes offline during a copy, Windows Server 2012 without R2, and MBR disks.
+
+## 3.6.65 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.65](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.65) | [1f787ca0dc8c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1f787ca0dc8ca06bd515234f15f547a52ee19ce1) | [51944918101](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51944918101) (success) | `71ef2e4c86c2b7c60f95e08d560c67a2645c99096f2671b7841b578e056340fd` |
+
+Published 2026-12-26 at 12:18 UTC. The application has 53,764,400 bytes, and the update feed reported 3.6.65 with the same hash after publication. The [demo and tour run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51946874231) passed.
+
+- **Change.** Check disk and the restored copy scan in New migration send the field names the application reads. Browser checks in CI cover both.
+
 ## 3.6.64 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
