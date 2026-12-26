@@ -2,7 +2,7 @@ package main
 
 // Rule 338: the source's file shares are made read-only for clients during
 // the final copy through the Server service's own API (NetShareEnum,
-// NetShareSetInfo level 1501, NetFileEnum, NetFileClose): no PowerShell,
+// NetShareSetInfo levels 1501 and 1004, NetShareGetInfo, NetFileEnum, NetFileClose): no PowerShell,
 // no net.exe, nothing an endpoint product would flag (rule 185).
 
 import (
@@ -19,6 +19,7 @@ var (
 	rsNetapi        = windows.NewLazySystemDLL("netapi32.dll")
 	rsNetShareEnum  = rsNetapi.NewProc("NetShareEnum")
 	rsNetShareSet   = rsNetapi.NewProc("NetShareSetInfo")
+	rsNetShareGet   = rsNetapi.NewProc("NetShareGetInfo")
 	rsNetFileEnum   = rsNetapi.NewProc("NetFileEnum")
 	rsNetFileClose  = rsNetapi.NewProc("NetFileClose")
 	rsNetBufferFree = rsNetapi.NewProc("NetApiBufferFree")
@@ -42,6 +43,18 @@ type rsShareInfo502 struct {
 type rsShareInfo1501 struct {
 	Reserved uint32
 	Security *windows.SECURITY_DESCRIPTOR
+}
+
+// rsShareInfo1 is SHARE_INFO_1.
+type rsShareInfo1 struct {
+	Name   *uint16
+	Type   uint32
+	Remark *uint16
+}
+
+// rsShareInfo1004 is SHARE_INFO_1004.
+type rsShareInfo1004 struct {
+	Remark *uint16
 }
 
 // rsFileInfo3 is FILE_INFO_3.
@@ -100,7 +113,69 @@ func (replWindowsPlatform) ShareLocks() ([]replShareLock, error) {
 	}
 }
 
-func rsSetShareSDDL(name, sddl string) error {
+func rsShareComment(name string) (string, error) {
+	netname, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return "", err
+	}
+	var buf *byte
+	rc, _, _ := rsNetShareGet.Call(0, uintptr(unsafe.Pointer(netname)), 1, uintptr(unsafe.Pointer(&buf)))
+	if buf != nil {
+		defer rsNetBufferFree.Call(uintptr(unsafe.Pointer(buf)))
+	}
+	if rc != 0 {
+		return "", rsNetErr("NetShareGetInfo for "+name, rc)
+	}
+	if buf == nil {
+		return "", errors.New("NetShareGetInfo for " + name + " answered nothing")
+	}
+	return windows.UTF16PtrToString((*rsShareInfo1)(unsafe.Pointer(buf)).Remark), nil
+}
+
+func rsSetShareComment(name, comment string) error {
+	netname, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	remark, err := windows.UTF16PtrFromString(comment)
+	if err != nil {
+		return err
+	}
+	info := rsShareInfo1004{Remark: remark}
+	var parmErr uint32
+	rc, _, _ := rsNetShareSet.Call(0, uintptr(unsafe.Pointer(netname)), 1004, uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&parmErr)))
+	if rc != 0 {
+		return rsNetErr("NetShareSetInfo for "+name, rc)
+	}
+	return nil
+}
+
+// rsSetShareSDDL gives a share its permissions and keeps its comment, which
+// Windows empties when only the permissions are set (rule 484). A comment that
+// can't be kept is reported and never stops the change.
+func rsSetShareSDDL(name, sddl string, log func(string)) error {
+	comment, readErr := rsShareComment(name)
+	if err := rsSetSharePermissions(name, sddl); err != nil {
+		return err
+	}
+	if readErr != nil {
+		log("The comment of the share " + name + " could not be read, so it may be empty now: " + readErr.Error())
+		return nil
+	}
+	if comment == "" {
+		return nil
+	}
+	err := rsSetShareComment(name, comment)
+	if err != nil {
+		err = rsSetShareComment(name, comment)
+	}
+	if err != nil {
+		log("The share " + name + " lost its comment. It was: " + comment + ". Windows answered: " + err.Error())
+	}
+	return nil
+}
+
+func rsSetSharePermissions(name, sddl string) error {
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return fmt.Errorf("the permissions of %s could not be built: %w", name, err)
@@ -120,7 +195,7 @@ func rsSetShareSDDL(name, sddl string) error {
 
 func (replWindowsPlatform) LockShares(locks []replShareLock, log func(string)) (int, error) {
 	for _, l := range locks {
-		if err := rsSetShareSDDL(l.Name, replShareReadOnlySDDL(l.SDDL)); err != nil {
+		if err := rsSetShareSDDL(l.Name, replShareReadOnlySDDL(l.SDDL), log); err != nil {
 			return 0, err
 		}
 	}
@@ -187,7 +262,7 @@ func rsCloseWriters(path string) (int, error) {
 func (replWindowsPlatform) UnlockShares(locks []replShareLock, log func(string)) error {
 	var failed []string
 	for _, l := range locks {
-		err := rsSetShareSDDL(l.Name, l.SDDL)
+		err := rsSetShareSDDL(l.Name, l.SDDL, log)
 		if err == nil {
 			continue
 		}
