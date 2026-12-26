@@ -232,7 +232,31 @@ func TestMoveWindowQuickCatchUp(t *testing.T) {
 	if e.keep != nil || m.s.leaving || m.s.whole {
 		t.Fatal("it went on with a drive that loses data")
 	}
+	m.shows("was not", "press "+mvIf(m.s.turnsOff(), "Turn off now")+mvIf(!m.s.turnsOff(), "Restart now"))
 	m.shot("16-stray")
+	m.press(mvIf(m.s.turnsOff(), "Turn off now") + mvIf(!m.s.turnsOff(), "Restart now"))
+	if !m.s.leaving {
+		t.Fatal("the button does nothing")
+	}
+}
+
+// A warning that changes nothing about the start does not keep the computer
+// on, and one that does says so (James, 2026-12-26: "catch up and turn off
+// did not turn off my pc").
+func TestMoveCatchUpHoldsOnlyForWhatMatters(t *testing.T) {
+	for _, c := range []struct {
+		st   mvStatus
+		want bool
+	}{
+		{mvStatus{}, false},
+		{mvStatus{Notes: []string{mvNoRecovery + "'s files were not found."}}, false},
+		{mvStatus{Notes: []string{mvNoRecovery + " could not be copied.", "The new Windows could not be told to leave the old drive alone."}}, true},
+		{mvStatus{Stray: 4096}, true},
+	} {
+		if got := mvWarns(c.st); got != c.want {
+			t.Errorf("%+v: %t", c.st, got)
+		}
+	}
 }
 
 // A block that differs in one changed file holds others that do not: those
@@ -251,5 +275,21 @@ func TestMoveQuickCatchUpNamesOnlyWhatReallyDiffers(t *testing.T) {
 	want := vmCopyRange{Start: 3*mvCompare + 2*4096, Length: 4096}
 	if err != nil || len(odd) != 1 || odd[0] != want {
 		t.Fatalf("%v %v", odd, err)
+	}
+}
+
+// The recovery tools of a real computer were left out because of their size,
+// although the partition for them had the room (James, 2026-12-26).
+func TestMoveRecoveryToolsFit(t *testing.T) {
+	if !mvRecoveryFits(930<<20, mvRecoveryBytes) || mvRecoveryFits(1020<<20, mvRecoveryBytes) || mvRecoveryFits(1<<20, mvRecoveryBytes) {
+		t.Fatal("the wrong size is left out")
+	}
+	d := mvDisk{Parts: []mvPart{{Kind: "recovery", Bytes: 500 * growMiB}}}
+	if got := mvRecoverySize(d); got != mvRecoveryBytes {
+		t.Fatalf("%d", got)
+	}
+	d.Parts[0].Bytes = 1085276160
+	if got := mvRecoverySize(d); got != 1035*growMiB {
+		t.Fatalf("%d", got)
 	}
 }

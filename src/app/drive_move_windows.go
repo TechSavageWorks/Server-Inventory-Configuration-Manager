@@ -991,22 +991,27 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, bases *mvBa
 			parts[p.Kind] = p
 		}
 	}
-	image := mvRecoveryImage(facts)
+	image := mvRecoveryImage(facts, parts["recovery"].Bytes, log)
 	if image != "" {
 		log("Copy Windows Recovery from %s.", image)
 		// Through a letter: Go can't create folders below a \\?\Volume{...} path.
 		err := mvWithLetter(parts["recovery"].Volume, func(root string) error {
-			return mvCopyFile(image, filepath.Join(root, `Recovery\WindowsRE\Winre.wim`))
+			to := filepath.Join(root, `Recovery\WindowsRE\Winre.wim`)
+			err := mvCopyFile(image, to)
+			if err != nil && !mvGone(err) {
+				os.Remove(to) // half a file is of no use
+			}
+			return err
 		})
 		if mvGone(err) {
 			return notes, fmt.Errorf("copying Windows Recovery: %w", err)
 		}
 		if err != nil {
 			log("Windows Recovery could not be copied: %v", err)
-			notes, image = append(notes, "Windows Recovery could not be copied. Windows itself is not affected."), ""
+			notes, image = append(notes, mvNoRecovery+" could not be copied. Windows itself is not affected."), ""
 		}
 	} else if facts.Recovery {
-		notes = append(notes, "Windows Recovery's files were not found, so the new drive has no recovery tools.")
+		notes = append(notes, mvNoRecovery+"'s files were not found, so the new drive has no recovery tools. Windows starts without them.")
 	}
 	start := parts["start"]
 	info, err := mvPartitionInfo(start.Volume)
@@ -1062,7 +1067,7 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, bases *mvBa
 }
 
 // mvRecoveryImage finds Winre.wim of the running Windows, or "".
-func mvRecoveryImage(f mvFacts) string {
+func mvRecoveryImage(f mvFacts, room int64, log mvLog) string {
 	list := []string{}
 	if d := f.disk(f.RecDisk); f.Recovery && d != nil {
 		for _, p := range d.Parts {
@@ -1073,8 +1078,14 @@ func mvRecoveryImage(f mvFacts) string {
 	}
 	list = append(list, filepath.Join(mvSystemDrive(), `Recovery\WindowsRE\Winre.wim`), mvSystemTool(`Recovery\Winre.wim`))
 	for _, path := range list {
-		if info, err := os.Stat(path); err == nil && info.Size() > 16<<20 && info.Size() < mvRecoveryBytes*8/10 {
+		info, err := os.Stat(path)
+		if err == nil && mvRecoveryFits(info.Size(), room) {
 			return path
+		}
+		if err == nil {
+			log("Windows Recovery at %s has %s and does not fit into %s.", path, vmFormatBytes(info.Size()), vmFormatBytes(room))
+		} else if f.Recovery {
+			log("Windows Recovery is not at %s: %v", path, err)
 		}
 	}
 	return ""

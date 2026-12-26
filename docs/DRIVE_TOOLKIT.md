@@ -153,7 +153,7 @@ These are drawn by the app's own window on Windows, with example drives.
 3. Run `Drive-Toolkit.exe`, open **Move Windows**, press **Restart as administrator** and allow it.
 4. Pick the new drive and press **Review**.
 5. Choose how much C: gets, check the drive's name and serial number, tick the box and press **Erase and copy**. Everything on the new drive is erased.
-6. When the copy is done, choose **Keep both drives in** or **Swap the drives**. For a drive in a USB enclosure the choices are **Put the new drive inside, keep the old one** or **Swap the drives**. Save your work, close your programs and press **Catch up and restart** or **Catch up and turn off**.
+6. When the copy is done, choose **Keep both drives in** or **Swap the drives**. For a drive in a USB enclosure the choices are **Put the new drive inside, keep the old one** or **Swap the drives**. Save your work, close your programs and press **Catch up and restart** or **Catch up and turn off**. When there is a warning to read first, the computer stays on, and **Restart now** or **Turn off now** goes on.
 
 ## How to use
 
