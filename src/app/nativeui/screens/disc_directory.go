@@ -367,9 +367,11 @@ func NewDirectory(api API) *Directory {
 	d.nothingRead = emptyCell("Nothing read yet", "Read a domain, an Exchange organization or a Microsoft 365 tenant.",
 		emptyAction{Label: "Read Active Directory…", Run: func() { d.openAdd("ad", nil) }}, emptyAction{Label: "Sign in to Exchange Online…", Run: func() { d.openAdd("online", nil) }})
 	d.list.RowH, d.list.Grow, d.list.Dense = 28, 1, true
+	d.list.Tall = func(k string) bool { return dxTwoNames(d.byID[k]) }
 	d.list.OnSelect = func(k string) { d.show(k, true) }
 	d.body = ui.VBox(10)
 	d.pane = ui.NewDetailsPane(d.body, nil)
+	d.pane.Fill = true // #dxBar > #dxPane fills the tool
 	d.pane.UsePage(&placePane{places: func() *Places { return d.Places }, key: "dx"}, true, d.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return d.ctx }, list: d.list, pane: d.pane, def: regexp.MustCompile(`^(Read|Read again|Sign in and read)$`), more: func() []*ui.Button { return d.paneActs }}.attach()
 	d.count = ui.Text("No sources yet.", 12.5, ui.WeightSemibold, ui.ToneText)
@@ -604,6 +606,11 @@ func (d *Directory) render() {
 	d.show(want, false)
 }
 
+// dxTwoNames says whether a source shows its own name under its title.
+func dxTwoNames(r DxSource) bool {
+	return r.Title != "" && r.Name != "" && r.Name != "organizations" && !strings.EqualFold(r.Name, r.Title)
+}
+
 func (d *Directory) columns() []*ui.ListColumn {
 	row := func(k string) DxSource { return d.byID[k] }
 	name := &ui.ListColumn{Key: "source", Title: "Source", Width: 260, Text: func(k string) string { return dxName(row(k)) }}
@@ -611,13 +618,15 @@ func (d *Directory) columns() []*ui.ListColumn {
 		r := row(k)
 		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, dxName(r), cell.W)
-		ui.PaintLink(x, c, f, cell.X, cell, nm, cell.W)
-		if r.Title != "" && r.Name != "" && r.Name != "organizations" && !strings.EqualFold(r.Name, r.Title) {
-			at := cell.X + c.MeasureText(f, nm).W + 6
-			if at < cell.Right()-20 {
-				ui.TextCentered(c, sf, x.Theme.Ink2, at, cell, ui.TextFits(c, sf, r.Name, cell.Right()-at))
-			}
+		if !dxTwoNames(r) {
+			ui.PaintLink(x, c, f, cell.X, cell, nm, cell.W)
+			return
 		}
+		top, under := cell, cell
+		top.H = cell.H / 2
+		under.Y, under.H = top.Bottom(), top.H
+		ui.PaintLink(x, c, f, cell.X, top, nm, cell.W)
+		ui.TextCentered(c, sf, x.Theme.Ink2, cell.X, under, ui.TextFits(c, sf, r.Name, cell.W))
 	}
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 260, Text: func(k string) string { return row(k).State }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {

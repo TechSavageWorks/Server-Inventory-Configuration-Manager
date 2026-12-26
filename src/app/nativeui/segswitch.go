@@ -31,12 +31,21 @@ func NewSegSwitch(items []string, onPick func(int)) *SegSwitch {
 	return s
 }
 
-func (s *SegSwitch) itemW(x *Ctx, i int) float64 {
-	f := x.Theme.SansFont(12, WeightMedium)
+// look is item i's font, the space beside its words and the button height.
+func (s *SegSwitch) look(x *Ctx, i int) (f Font, pad, h float64) {
+	if s.Solid {
+		return x.Theme.SansFont(x.FzSize(13, 10.5), WeightNormal), 14 * x.Sp(), 12*x.Sp() + math.Ceil(1.45*x.FzSize(13, 10.5))
+	}
+	f = x.Theme.SansFont(12, WeightMedium)
 	if i == s.Active {
 		f.Weight = WeightSemibold
 	}
-	return math.Ceil(x.Measure(f, s.Items[i]).W) + 20
+	return f, 10, 26
+}
+
+func (s *SegSwitch) itemW(x *Ctx, i int) float64 {
+	f, pad, _ := s.look(x, i)
+	return math.Ceil(x.Measure(f, s.Items[i]).W) + 2*pad
 }
 
 func (s *SegSwitch) Measure(x *Ctx, _ Size) Size {
@@ -47,7 +56,8 @@ func (s *SegSwitch) Measure(x *Ctx, _ Size) Size {
 			w++
 		}
 	}
-	return Size{w, 28}
+	_, _, h := s.look(x, 0)
+	return Size{w, h + 2}
 }
 
 func (s *SegSwitch) Layout(x *Ctx, r Rect) {
@@ -59,7 +69,7 @@ func (s *SegSwitch) Layout(x *Ctx, r Rect) {
 			px++
 		}
 		w := s.itemW(x, i)
-		s.rects = append(s.rects, Rect{px, r.Y + 1, w, 26})
+		s.rects = append(s.rects, Rect{px, r.Y + 1, w, r.H - 2})
 		px += w
 	}
 }
@@ -74,14 +84,14 @@ func (s *SegSwitch) Paint(x *Ctx, c Canvas) {
 			break
 		}
 		b := s.rects[i]
-		f := t.SansFont(12, WeightMedium)
+		f, pad, _ := s.look(x, i)
 		col := t.Ink2
 		if i == s.Active {
 			c.FillRect(b, t.PrimarySoft)
-			f.Weight, col = WeightSemibold, t.OnPrimarySoft
+			col = t.OnPrimarySoft
 			if s.Solid {
 				c.FillRect(b, Hex("#1d4ed8"))
-				f.Weight, col = WeightMedium, Hex("#ffffff")
+				col = Hex("#ffffff")
 			}
 		} else if s.Off[i] {
 			col = col.WithAlpha(0.45)
@@ -91,7 +101,7 @@ func (s *SegSwitch) Paint(x *Ctx, c Canvas) {
 		if i > 0 {
 			c.FillRect(Rect{b.X - 1, r.Y, 1, r.H}, t.LineStrong)
 		}
-		TextCentered(c, f, col, b.X+10, b, it)
+		TextCentered(c, f, col, b.X+pad, b, it)
 	}
 	c.PopClip()
 	c.StrokeRoundRect(r, 6, 1, t.LineStrong)

@@ -279,7 +279,7 @@ func NewHosts(api API) *Hosts {
 	pagePane(h.pane, "ha", func() *Places { return h.Places }, h.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return h.ctx }, list: h.list, pane: h.pane}.attach()
 
-	card := ui.NewToolCard("Discovered systems", h.openAbout, h.errLine, h.tiles, bar, listWrap(h.list), ui.NewDockBar(h.pane)).AsDock(0)
+	card := ui.NewToolCard("Discovered systems", h.openAbout, h.errLine, h.tiles, mvTopPx(7, bar), listWrap(h.list), ui.NewDockBar(h.pane)).AsDock(0)
 	card.Grow = 1
 	card.Body().LeftFrom = h.tiles
 	h.Children = []ui.Widget{card}
@@ -621,7 +621,7 @@ func (h *Hosts) columns() []*ui.ListColumn {
 		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, dv.Name, cell.W)
 		ui.PaintLink(x, c, f, cell.X, cell, nm, cell.W)
-		at := cell.X + c.MeasureText(f, nm).W + 6
+		at := cell.X + c.MeasureText(f, nm).W + 8
 		if at < cell.Right()-20 {
 			ui.TextCentered(c, sf, x.Theme.Ink2, at, cell, ui.TextFits(c, sf, dv.KindText, cell.Right()-at))
 		}

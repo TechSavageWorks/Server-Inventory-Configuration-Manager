@@ -53,7 +53,7 @@ type ReportsArea struct {
 
 	head     *ui.Box
 	libBtn   *ui.Button
-	tabs     *ui.SegSwitch
+	tabs     *srvSwitch
 	libPane  *repLibPane
 	toolbar  *ui.Box
 	name     *ui.Label
@@ -146,10 +146,11 @@ func NewReportsArea(api API, places *Places) *ReportsArea {
 	a.libBtn = ui.SecondaryButton("Hide library", "collapseSidebar", func() { a.setCollapsed(!a.collapsed) })
 	a.libBtn.Height, a.libBtn.ExactHeight, a.libBtn.Gap = 28, true, 6
 	title := ui.Text("Reports", 13.5, 650, ui.ToneText)
-	a.tabs = ui.NewSegSwitch([]string{"Report Viewer", "Generate reports", "Compare before & after"}, func(i int) {
+	a.tabs = &srvSwitch{Items: []string{"Report Viewer", "Generate reports", "Compare before & after"}, ItemH: 24, hover: -1, OnIndex: func(i int) {
 		a.SetView([]string{"viewer", "generate", "compare"}[i])
-	})
-	a.head = ui.HBox(8, a.libBtn, title, ui.Spacer(), a.tabs)
+	}}
+	a.tabs.Focusable, a.tabs.Cursor = true, ui.CursorHand
+	a.head = ui.HBox(7, a.libBtn, title, ui.Spacer(), a.tabs)
 	a.head.Align = ui.AlignCenter
 	a.head.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 5.6, Right: 9.8, Bottom: 5.6, Left: 9.8}}
@@ -238,13 +239,21 @@ func NewReportsArea(api API, places *Places) *ReportsArea {
 	// Generate reports (#repViewGenerate).
 	a.gen = NewEmbeddedReports(api, places, func(fn func()) { a.onUI(fn) })
 	a.gen.OnDone = func() { a.SetView("viewer"); a.loadLib(true) }
-	a.genCard = ui.NewToolCard("Generate reports", a.openGenAbout, a.gen.Frame())
+	a.genCard = ui.NewToolCard("Generate reports", a.openGenAbout, genFrame(a.gen.Frame()))
 	a.genCard.Grow = 1
 
 	a.cmpHold = ui.VBox(8)
 	a.Grow = 1
 	a.render()
 	return a
+}
+
+// genFrame is the wizard's own 10 px inside the card (.wz-body).
+func genFrame(w ui.Widget) ui.Widget {
+	b := ui.VBox(0, grow(w))
+	b.Grow = 1
+	b.Style.Padding = ui.Uniform(10)
+	return b
 }
 
 func centered(w ui.Widget) ui.Widget {
@@ -400,6 +409,7 @@ func (a *ReportsArea) readReport(force bool) {
 			a.reading = false
 			if err != nil {
 				a.readErr = "The report could not be read: " + err.Error()
+				a.sStatus.Text = "The report could not be opened. Load it again."
 			} else {
 				a.readSerial = serial
 				a.reader = NewReportReader(doc)
@@ -934,7 +944,7 @@ func (a *ReportsArea) Layout(x *ui.Ctx, r ui.Rect) {
 	}
 	a.ctx = x
 	a.Bounds = r
-	in := r.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 8, Left: 8})
+	in := r // .rep-pillar-shell reaches the window's edges
 	// A short window (the page's @media (max-height:580px)): a lower head
 	// and toolbar, and an empty state without its icon and note.
 	win := x.WindowSize()
@@ -952,6 +962,7 @@ func (a *ReportsArea) Layout(x *ui.Ctx, r ui.Rect) {
 	body := ui.Rect{X: in.X, Y: in.Y + hh + 8, W: in.W, H: math.Max(0, in.H-hh-8)}
 	switch a.View {
 	case "generate":
+		body.H -= 10
 		a.genCard.Layout(x, body)
 		return
 	case "compare":
@@ -1288,7 +1299,7 @@ func (p *repLibPane) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 	}
 	gf := t.SansFont(10.5, 650)
-	nf := t.SansFont(11, ui.WeightSemibold)
+	nf := t.MonoFont(11, ui.WeightSemibold)
 	mf := t.SansFont(10.5, ui.WeightNormal)
 	monoF := t.MonoFont(10.5, ui.WeightNormal)
 	cur := ""
@@ -1302,7 +1313,7 @@ func (p *repLibPane) Paint(x *ui.Ctx, c ui.Canvas) {
 			continue
 		}
 		if row.report == nil {
-			ui.TextSpaced(c, gf, t.Faint, lr.X+6+8, y+7, row.group, 0.63)
+			ui.TextSpaced(c, gf, t.Themed(ui.Hex("#8a95a6"), ui.TwinText), lr.X+6+8, y+7, row.group, 0.63)
 			continue
 		}
 		r := row.report

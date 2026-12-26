@@ -121,7 +121,7 @@ func NewServerList(api API) *ServerList {
 	s.addName = formInput("APP01, app02.example.com, 10.0.0.15", 0)
 	s.addName.OnEnter = func() { s.addTyped() }
 	addF := listField("Add servers by name or address", s.addName)
-	addF.Base().Grow = 1
+	addF.Base().Grow, addF.Base().MaxW = 1, 520
 	add := ui.SecondaryButton("Add", "", s.addTyped)
 	pick := ui.SecondaryButton("Add from Discovery or the domain…", "", s.openPicker)
 	s.atOnce = ui.NewSelect([]ui.Option{{Value: "1", Text: "1"}, {Value: "2", Text: "2"}, {Value: "3", Text: "3"}, {Value: "4", Text: "4"}}, "2", func(v string) {
@@ -176,7 +176,7 @@ func NewServerList(api API) *ServerList {
 	s.removeB = ui.SecondaryButton("Remove from the list", "", func() { s.remove(namesOf(s.pickedRemote(false))) })
 	s.why = formHelp("")
 
-	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, ui.NewDockTop(s.tiles, tools), s.sign.box, s.acctWhy, listWrap(s.list), ui.NewDockBar(s.pane, s.selN, s.why)).AsDock(0)
+	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, ui.NewDockTop(s.tiles, mvTopPx(8, tools), mvTopPx(8, s.sign.box), ui.HBox(0, s.acctWhy, mvGap(15.2))), listWrap(s.list), ui.NewDockBar(s.pane, s.selN, s.why)).AsDock(0)
 	card.Grow, card.ShortHead = 1, true
 	s.card = card
 	s.Children = []ui.Widget{card}

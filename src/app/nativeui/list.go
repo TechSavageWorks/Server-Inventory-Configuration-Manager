@@ -28,6 +28,9 @@ type List struct {
 	Checked map[string]bool
 	// RowH is the row height (the page's rows are 33 to 37 px tall).
 	RowH float64
+	// Tall says which rows hold a second small line under the name
+	// (.vm-count-sub); nil means none.
+	Tall func(key string) bool
 	// Dense is the page's .vm-table, every list but Jobs: headings as they
 	// are written, 10.5px text that grows with the window (--fz) and tighter
 	// cells (--sp).
@@ -202,8 +205,25 @@ const denseGroupH = 21.8
 // rowTop is where row i starts under the header, before scrolling.
 func (l *List) rowTop(i int) float64 {
 	n := sort.SearchInts(l.groupAt, i)
-	return float64(i)*l.RowH - float64(n)*(l.RowH-l.groupH())
+	top := float64(i)*l.RowH - float64(n)*(l.RowH-l.groupH())
+	if l.Tall != nil {
+		for _, k := range l.order[:i] {
+			top += l.tallBy(k)
+		}
+	}
+	return top
 }
+
+// tallBy is what a second line adds to key's row.
+func (l *List) tallBy(key string) float64 {
+	if l.Tall == nil || IsGroupRow(key) || !l.Tall(key) {
+		return 0
+	}
+	return 1.45 * math.Max(10.5, 11*l.fz)
+}
+
+// rowHOf is the height of key's row.
+func (l *List) rowHOf(key string) float64 { return l.RowH + l.tallBy(key) }
 
 // rowsH is the height of every row.
 func (l *List) rowsH() float64 { return l.rowTop(len(l.order)) }
@@ -211,7 +231,7 @@ func (l *List) rowsH() float64 { return l.rowTop(len(l.order)) }
 // rowUnder is the row that holds y (as rowTop counts), which may be past
 // the last one.
 func (l *List) rowUnder(y float64) int {
-	if l.groupH() == l.RowH {
+	if l.groupH() == l.RowH && l.Tall == nil {
 		return int(math.Floor(y / l.RowH))
 	}
 	if y < 0 {
@@ -599,7 +619,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			break
 		}
 		key := l.order[i]
-		row := Rect{r.X, y, r.W - l.gutter(), l.RowH}
+		row := Rect{r.X, y, r.W - l.gutter(), l.rowHOf(key)}
 		if IsGroupRow(key) {
 			row.H = l.groupH()
 			if l.GroupHead != nil {
@@ -829,12 +849,12 @@ func (l *List) Select(key string) {
 			b := l.body()
 			if top < l.offset {
 				l.offset = top
-			} else if top+l.RowH > l.offset+b.H {
-				l.offset = top + l.RowH - b.H
+			} else if h := l.rowHOf(key); top+h > l.offset+b.H {
+				l.offset = top + h - b.H
 			}
 			l.clampOffset()
 			if s := l.Pin; s != nil {
-				s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.RowH)
+				s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.rowHOf(key))
 			}
 		}
 	}
@@ -1009,7 +1029,7 @@ func (l *List) click(x *Ctx, e *Event) {
 		cols := l.colRects()
 		y := l.body().Y + l.rowTop(i) - l.offset
 		for ci, col := range l.Columns {
-			cell := Rect{cols[ci].X, y, cols[ci].W, l.RowH}
+			cell := Rect{cols[ci].X, y, cols[ci].W, l.rowHOf(key)}
 			if col.Click != nil && !col.Hidden && cell.Contains(p) && col.Click(key, p, cell.Inset(l.cellPad())) {
 				x.Invalidate()
 				return
@@ -1060,7 +1080,7 @@ func (l *List) key(x *Ctx, e *Event) bool {
 			return false
 		}
 		y := l.body().Y + l.rowTop(i) - l.offset
-		l.context(x, l.Selected, Point{X: l.Bounds.X + 24, Y: y + l.RowH + 2})
+		l.context(x, l.Selected, Point{X: l.Bounds.X + 24, Y: y + l.rowHOf(l.Selected) + 2})
 		return true
 	}
 	page := int(math.Max(1, l.body().H/l.RowH-1))

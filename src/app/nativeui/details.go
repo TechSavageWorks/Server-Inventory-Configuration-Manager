@@ -38,6 +38,8 @@ type DetailsPane struct {
 	// BodyLeast is the least default height of the page look's body (the
 	// page's 255 px while it shows drive cards).
 	BodyLeast float64
+	// Fill gives the pane the room its tool leaves.
+	Fill bool
 	// InDialog is a pane in a drawer, which never docks right.
 	InDialog bool
 	page     *pagePane
@@ -122,6 +124,12 @@ func (p *DetailsPane) Measure(_ *Ctx, avail Size) Size {
 	w := avail.W
 	if math.IsInf(w, 1) {
 		w = 800
+	}
+	if p.Fill {
+		p.Grow = 1
+		if p.Hides() {
+			p.Grow = 0
+		}
 	}
 	if p.paged() {
 		return Size{w, p.pageHeight()}

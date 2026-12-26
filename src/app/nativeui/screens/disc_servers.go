@@ -232,7 +232,7 @@ func (s *Servers) Layout(x *ui.Ctx, rc ui.Rect) {
 	s.Bounds = rc
 	in := rc.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7})
 	sz := s.sw.Measure(x, ui.Size{W: in.W, H: in.H})
-	s.sw.Layout(x, ui.Rect{X: in.X, Y: in.Y, W: sz.W, H: sz.H})
+	s.sw.Layout(x, ui.Rect{X: in.X, Y: in.Y, W: in.W, H: sz.H})
 	top := sz.H + 8
 	s.Children[1].Layout(x, ui.Rect{X: in.X, Y: in.Y + top, W: in.W, H: in.H - top})
 }
@@ -251,16 +251,20 @@ type srvSwitch struct {
 	Badges []string
 	Active int
 	OnPick func(id string)
-	rects  []ui.Rect
-	hover  int
+	// OnIndex, when set, takes the pick by its place (.rep-subtabs).
+	OnIndex func(i int)
+	// ItemH is a button's height; 0 is 26.
+	ItemH float64
+	rects []ui.Rect
+	hover int
 }
 
 func (w *srvSwitch) fonts(x *ui.Ctx, i int) (ui.Font, ui.Font) {
-	f := x.Theme.SansFont(12, ui.WeightMedium)
+	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightMedium)
 	if i == w.Active {
 		f.Weight = ui.WeightSemibold
 	}
-	return f, x.Theme.SansFont(11, ui.WeightMedium)
+	return f, x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightMedium)
 }
 
 func (w *srvSwitch) itemW(x *ui.Ctx, i int) float64 {
@@ -269,7 +273,7 @@ func (w *srvSwitch) itemW(x *ui.Ctx, i int) float64 {
 	if i < len(w.Badges) && w.Badges[i] != "" {
 		tw += 4 + 4 + x.Measure(bf, w.Badges[i]).W
 	}
-	return math.Ceil(tw) + 22 + 2
+	return math.Ceil(tw) + 22*x.Sp() + 2
 }
 
 func (w *srvSwitch) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
@@ -280,7 +284,11 @@ func (w *srvSwitch) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
 			tw += 6
 		}
 	}
-	return ui.Size{W: tw, H: 26 + 10 + 2}
+	h := w.ItemH
+	if h == 0 {
+		h = 26
+	}
+	return ui.Size{W: tw, H: h + 10 + 2}
 }
 
 func (w *srvSwitch) Layout(x *ui.Ctx, r ui.Rect) {
@@ -316,7 +324,7 @@ func (w *srvSwitch) Paint(x *ui.Ctx, c ui.Canvas) {
 		} else if i == w.hover && x.Hovered(w) {
 			col = t.Themed(ui.Hex("#101828"), ui.TwinText)
 		}
-		px := b.X + 12
+		px := b.X + 11*x.Sp() + 1
 		ui.TextCentered(c, f, col, px, b, it)
 		if i < len(w.Badges) && w.Badges[i] != "" {
 			px += c.MeasureText(f, it).W + 4 + 2
@@ -338,10 +346,13 @@ func (w *srvSwitch) at(p ui.Point) int {
 }
 
 func (w *srvSwitch) pick(i int) {
-	if i < 0 || i >= len(srvModes) || i == w.Active {
+	if i < 0 || i >= len(w.Items) || i == w.Active {
 		return
 	}
 	w.Active = i
+	if w.OnIndex != nil {
+		w.OnIndex(i)
+	}
 	if w.OnPick != nil {
 		w.OnPick(srvModes[i].id)
 	}
