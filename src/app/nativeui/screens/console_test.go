@@ -338,3 +338,16 @@ func TestConsoleReconnects(t *testing.T) {
 	}
 	s.cancel()
 }
+
+// The window's wiring asks for the consoles before it has a Post; their
+// answers must still wait for the window's thread.
+func TestConsolesMadeBeforeTheWindowStillPost(t *testing.T) {
+	j := &Jobs{}
+	c := j.Consoles()
+	waiting, ran := 0, false
+	j.Post = func(func()) { waiting++ }
+	c.onUI(func() { ran = true })
+	if ran || waiting != 1 {
+		t.Fatalf("ran at once: %v, waiting: %d", ran, waiting)
+	}
+}

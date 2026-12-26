@@ -14,7 +14,16 @@ import (
 // Consoles returns the app's console holder, made on first use.
 func (j *Jobs) Consoles() *Consoles {
 	if j.consoles == nil {
-		j.consoles = NewConsoles(j.api, j.Post)
+		// The window asks for the consoles before it is open and has a Post,
+		// so read Post at each use: without it every answer would change the
+		// screen from its own thread.
+		j.consoles = NewConsoles(j.api, func(fn func()) {
+			if j.Post != nil {
+				j.Post(fn)
+				return
+			}
+			fn()
+		})
 		j.consoles.Now = j.Now
 	}
 	return j.consoles
