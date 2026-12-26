@@ -394,7 +394,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .help-button{height:calc(32*var(--fz));padding:0 calc(12*var(--sp));border-radius:7px;border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.08);color:#fff;font-weight:600;font-size:max(10.5px,calc(13*var(--fz)));white-space:nowrap}
 .help-button:hover,.help-button[aria-expanded="true"]{background:rgba(255,255,255,.17)}
 .help-button::after{content:"";display:inline-block;margin-left:calc(7*var(--sp));border:4px solid transparent;border-top-color:#cfd9ea;vertical-align:-2px}
-.tm-menu{right:auto;z-index:200}.tm-item.tm-before{box-shadow:inset 3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-after{box-shadow:inset -3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-dragging{opacity:.55}
+.help-list.tm-menu{right:auto;z-index:200}.tm-item.tm-before{box-shadow:inset 3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-after{box-shadow:inset -3px 0 0 var(--accent,#2563eb)!important}.tm-item.tm-dragging{opacity:.55}
 .help-list{position:absolute;right:0;top:38px;z-index:60;min-width:215px;padding:calc(5*var(--sp));background:#fff;border:1px solid #cfd8e4;border-radius:9px;box-shadow:0 10px 28px rgba(15,23,42,.24)}
 .help-list button{display:block;width:100%;text-align:left;border:0;background:transparent;color:#1b2942;padding:calc(8*var(--sp)) calc(11*var(--sp));border-radius:6px;font-size:max(10.5px,calc(13*var(--fz)));white-space:nowrap}
 .help-list button:hover,.help-list button:focus{background:#eaf1fc;outline:none}
@@ -30306,7 +30306,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(cv&&cv.done){done=n;part=0;}
     return {pct:Math.max(0,Math.min(100,Math.round((done+part)*100/n))),eta:eta,run:run,index:run?cur:(cv&&cv.done?n-1:Math.min(done,n-1)),total:steps.length};
   }
-  function lcStateText(st,next){return {done:'Done',failed:'Failed',running:'Running',skipped:'Skipped','needs-you':'Needs you'}[st.state]||(next?'Next':'Not started');}
+  // A step that a person's Stop the cutover ended is stopped, not failed (rule 493).
+  function lcStopAsked(st){return st.state==='failed'&&/^it was stopped as asked/.test(st.detail||'');}
+  function lcStateText(st,next){if(lcStopAsked(st)){return 'Stopped';}return {done:'Done',failed:'Failed',running:'Running',skipped:'Skipped','needs-you':'Needs you'}[st.state]||(next?'Next':'Not started');}
   // lcFix: the one button a stopped cutover offers, in order: Continue the
   // cutover when it can carry on, Roll back the move once the job is cut
   // over, otherwise Check again (read both servers again).
@@ -30643,7 +30645,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var ol=el('ol','wz-stepper lc-tl-steps');ol.setAttribute('aria-label','Cutover steps');var nextSeen=false;
     steps.forEach(function(st,i){
       var next=!nextSeen&&(!st.state||st.state==='pending')&&!cv.error;if(next){nextSeen=true;}
-      var cls={done:' done',skipped:' lc-skipped',running:' current',failed:' lc-failed','needs-you':' lc-needs'}[st.state]||'';
+      var cls={done:' done',skipped:' lc-skipped',running:' current',failed:' lc-failed','needs-you':' lc-needs'}[lcStopAsked(st)?'needs-you':st.state]||'';
       var li=el('li','wz-stepper-item'+cls);li.setAttribute('data-lc-step',st.id);
       var pill=el('span','wz-stepper-button');pill.title=st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'');
       pill.appendChild(el('span','wz-stepper-num',st.state==='done'?'✓':st.state==='failed'||st.state==='needs-you'?'!':String(i+1)));
@@ -30686,7 +30688,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     if(!o.compact){
       var more=keepOpen(document.createElement('details'),'lcsteps:'+(cv.job||'')),sm=document.createElement('summary');sm.textContent='Every step in full';more.className='lc-more';more.appendChild(sm);
-      var full=el('ol','vm-findings');steps.forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.appendChild(el('span','vs-state '+({done:'ok',failed:'fail',running:'run'}[st.state]||''),lcStateText(st,false)));li.appendChild(el('span','',' '+st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'')));full.appendChild(li);});
+      var full=el('ol','vm-findings');steps.forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.appendChild(el('span','vs-state '+({done:'ok',failed:lcStopAsked(st)?'':'fail',running:'run'}[st.state]||''),lcStateText(st,false)));li.appendChild(el('span','',' '+st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'')));full.appendChild(li);});
       more.appendChild(full);box.appendChild(more);
     }
     return box;
@@ -46782,6 +46784,27 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return Math.max(1, count + 1);
   }
 
+  // The bar on the right starts under the lines that go across. Placed while
+  // its page was still hidden, or before such a line came or went, it held
+  // their rows and pushed them and the list far down (rule 492). So the row is
+  // worked out again whenever one of those lines appears, goes or is added.
+  function dpWatchRightRow(list) {
+    if (list._dpRowWatch) { list._dpRowWatch(); return; }
+    var set = function () {
+      if (!list.classList.contains('dp-dock-right') || !list.getClientRects().length) { return; }
+      var row = String(dpRightStartRow(list));
+      if (list.style.getPropertyValue('--dp-right-row') !== row) { list.style.setProperty('--dp-right-row', row); }
+    };
+    var ro = window.ResizeObserver ? new ResizeObserver(set) : null;
+    var watch = function () {
+      if (ro) { Array.prototype.forEach.call(list.children, function (c) { ro.observe(c); }); }
+      set();
+    };
+    list._dpRowWatch = set;
+    if (window.MutationObserver) { new MutationObserver(watch).observe(list, { childList: true }); }
+    watch();
+  }
+
   function dpSyncDockButton(d, isRight, canRight) {
     if (!d.dockBtn) { return; }
     d.dockBtn.classList.toggle('hidden', !canRight);
@@ -46959,6 +46982,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         var w = Math.max(wLim.min, Math.min(wLim.max, Number(s.w) || wLim.def));
         list.style.setProperty('--dp-w', w + 'px');
         list.style.setProperty('--dp-right-row', String(dpRightStartRow(list)));
+        dpWatchRightRow(list);
         d.grip.setAttribute('aria-orientation', 'vertical');
         d.grip.setAttribute('aria-valuenow', String(w));
         d.grip.setAttribute('aria-valuemin', String(wLim.min));
