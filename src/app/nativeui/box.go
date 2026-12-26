@@ -446,6 +446,9 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 		items[i] = wrapItem{w: c, spacer: sp}
 		if !sp {
 			s := MeasureOf(x, c, Size{w, math.Inf(1)})
+			if wrapGrows(c) {
+				s.W = c.Base().MinW
+			}
 			s.W = math.Min(s.W, w)
 			items[i].s = s
 		}
@@ -466,14 +469,28 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 	return lines
 }
 
+// wrapGrows says c takes a share of its line's spare room (flex: 1 1 with a
+// min-width, which is what it needs to stay on the line).
+func wrapGrows(c Widget) bool { return c.Base().Grow > 0 && c.Base().MinW > 0 }
+
 func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 	py := in.Y
 	for _, l := range b.wrapLines(x, kids, in.W) {
-		spacers := 0
+		spacers, grow := 0, 0.0
 		for _, it := range l.items {
 			if it.spacer {
 				spacers++
+			} else if wrapGrows(it.w) {
+				grow += it.w.Base().Grow
 			}
+		}
+		if free := in.W - l.used; spacers == 0 && grow > 0 && free > 0 {
+			for i, it := range l.items {
+				if wrapGrows(it.w) {
+					l.items[i].s.W += free * it.w.Base().Grow / grow
+				}
+			}
+			l.used = in.W
 		}
 		px := in.X
 		if free := in.W - l.used; spacers == 0 && free > 0 {

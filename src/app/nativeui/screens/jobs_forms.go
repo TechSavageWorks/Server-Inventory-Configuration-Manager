@@ -59,6 +59,14 @@ func formField(label string, w ui.Widget) ui.Widget {
 	return ui.VBox(4, l, w)
 }
 
+// pageField is .vm-field on a tool's own page: its name in the page's ink,
+// 8 px under what is above.
+func pageField(label string, w ui.Widget) ui.Widget {
+	b := ui.VBox(4, bodyText(label, 14, ui.WeightNormal, "#1b2333"), w)
+	b.Style.Padding.Top = 8
+	return b
+}
+
 // openWave is #asFormWave: a wave number from 0 to 99 for the rows.
 func (j *Jobs) openWave(x *ui.Ctx, rows []JobRow) {
 	num := ui.NewTextField("", nil)

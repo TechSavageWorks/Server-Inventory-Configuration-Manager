@@ -154,20 +154,25 @@ func (m *NewMigration) otherWays() []otherWay {
 func (m *NewMigration) methodCard(id string, first bool) ui.Widget {
 	md := ModeByID(id)
 	picked := m.method == id
-	name := ui.Text(md.Name, 13, ui.WeightBold, ui.ToneText)
-	top := []ui.Widget{name}
+	name := bodyText(md.Name, 13.5, ui.WeightBold, "#1f2a3a")
+	name.Wrap = false
+	badge := func(text, bg, ink string) ui.Widget {
+		return &vmPillW{text: text, bg: ui.Hex(bg), fg: ui.Hex(ink), weight: ui.WeightBold}
+	}
+	top := []ui.Widget{name, ui.Spacer()}
 	if first {
-		top = append(top, ui.NewChip("Recommended", ui.ChipActive))
+		top = append(top, badge("Recommended", "#e8f0fe", "#1f4f9d"))
 	}
 	whole := (id == "plans" && m.source == "vms" && (m.target == "here" || (m.target == "hvremote" && m.invType() == "vmware"))) || (id == "replicate" && m.source == "servers" && m.target != "")
 	if whole {
-		top = append(top, ui.NewChip("Runs from here, start to finish", ui.ChipGood))
+		top = append(top, badge("Runs from here, start to finish", "#e9f6ee", "#1d6b43"))
 	} else {
-		top = append(top, ui.NewChip("Ends in Jobs", ui.ChipNeutral))
+		top = append(top, badge("Ends in Jobs", "#e8f0fe", "#1f4f9d"))
 	}
-	head := ui.HBox(8, top...)
-	head.Align, head.Wrap, head.RowGap = ui.AlignCenter, true, 4
-	when := &richLine{bold: "Pick this when", text: " " + md.When}
+	head := ui.HBox(4.2, top...)
+	head.Align = ui.AlignCenter
+	when := mvRich("Pick this when", "#14532d", md.When, "#24324a", nil)
+	when.leadGap = 2
 	note := formHelp(md.Note)
 	var tags []ui.Widget
 	for _, t := range []string{md.Agent, md.Live} {
@@ -176,15 +181,22 @@ func (m *NewMigration) methodCard(id string, first bool) ui.Widget {
 			if n == "" {
 				n = t
 			}
-			tags = append(tags, ui.NewChip(n, ui.ChipNeutral))
+			p := &mvPill{text: n, bg: "#f5f8fd", line: "#c9d6ea", ink: "#2b4a7a", weight: ui.WeightSemibold}
+			switch t {
+			case "agent":
+				p.bg, p.line, p.ink = "#fff8e8", "#e7c98b", "#7a5410"
+			case "offline":
+				p.bg, p.line, p.ink = "#faf5fe", "#d7c3e8", "#5b3a7a"
+			}
+			tags = append(tags, p)
 		}
 	}
-	tagRow := ui.HBox(6, tags...)
-	b := ui.VBox(6, head, when, note, tagRow)
+	tagRow := ui.HBox(2.8, tags...)
+	b := ui.VBox(3.5, head, mvTopPx(2, when), mvTopPx(2, note), tagRow)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		st := ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}, Background: x.Theme.Surface}
+		st := ui.Style{BorderW: 1, Radius: 9, Border: x.Theme.Themed(ui.Hex("#cfd8e4"), ui.TwinFill), Padding: ui.Insets{Top: 1 + 10*x.Sp(), Right: 1 + 12*x.Sp(), Bottom: 1 + 10*x.Sp(), Left: 1 + 12*x.Sp()}, Background: x.Theme.Surface}
 		if picked {
-			st.BorderW, st.Border, st.Background = 2, ui.Hex("#2563eb"), x.Theme.Themed(ui.Hex("#eff6ff"), ui.TwinFill)
+			st.BorderW, st.Border, st.Background = 2, ui.Hex("#2563eb"), x.Theme.Themed(ui.Hex("#eef4ff"), ui.TwinFill)
 		}
 		return st
 	}
@@ -262,7 +274,7 @@ func (r *richLine) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // drawerButton opens a fold's content as a right-side drawer (rule 330).
 func (m *NewMigration) drawerButton(title string, body func() ui.Widget) ui.Widget {
-	b := ui.SecondaryButton(title+"…", "", func() {
+	b := foldText(title, 12.5, true, "#334156", func() {
 		if m.ctx == nil {
 			return
 		}
@@ -275,7 +287,13 @@ func (m *NewMigration) drawerButton(title string, body func() ui.Widget) ui.Widg
 			m.relayout()
 		}
 	})
-	return ui.HBox(0, b, ui.Spacer())
+	row := ui.HBox(0, b, ui.Spacer())
+	// .nw-advanced: a box of its own.
+	row.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#fbfcfe"), ui.TwinFill),
+			Padding: ui.Insets{Top: 1 + 6*x.Sp(), Right: 1 + 10*x.Sp(), Bottom: 1 + 6*x.Sp(), Left: 1 + 10*x.Sp()}}
+	}
+	return row
 }
 
 // renderHow is renderNwHow.
@@ -287,20 +305,23 @@ func (m *NewMigration) renderHow() {
 			m.method = ids[0]
 		}
 	}
-	m.add(nwHeading("How should it move?"))
+	m.heading("How should it move?")
+	cards := newEqualCols(3, 8)
+	cards.Fill, cards.Stretch = 320, true
 	for i, id := range ids {
 		if ModeByID(id) != nil {
-			m.add(m.methodCard(id, i == 0))
+			cards.Children = append(cards.Children, m.methodCard(id, i == 0))
 		}
 	}
+	m.add(cards)
 	if others := m.otherWays(); len(others) > 0 {
-		m.add(m.drawerButton("Other ways ("+strconv.Itoa(len(others))+")", func() ui.Widget {
+		m.add(mvTop(10, m.drawerButton("Other ways ("+strconv.Itoa(len(others))+")", func() ui.Widget {
 			var kids []ui.Widget
 			for _, o := range others {
 				kids = append(kids, &richLine{bold: o.mode.Name, text: ": " + o.reason})
 			}
 			return ui.VBox(10, kids...)
-		}))
+		})))
 	}
 	if !m.isBatchPlan() {
 		switch m.source {
@@ -320,9 +341,12 @@ func (m *NewMigration) renderHow() {
 
 // renderPlanOptions is the "Options for a migration plan" part.
 func (m *NewMigration) renderPlanOptions() {
+	if m.cx == nil {
+		m.cx = NewCx() // Review lists them from here on, also with none chosen
+	}
 	o := &m.opts
 	isVMware := m.invType() == "vmware"
-	m.add(nwHeading("Options for a migration plan"))
+	m.heading("Options for a migration plan")
 	m.add(nwCheck("Keep each adapter's MAC address", o.KeepMac, func(on bool) { o.KeepMac = on }))
 	id := nwCheck("Give the new VM the old VM's BIOS UUID and serial number, so RMM, monitoring and remote access agents (ScreenConnect and the like) may see the same machine instead of a new one. Off by default: Hyper-V's own values always start safely, and an RMM that still lists the VM twice just needs the old record removed (test VMs always get new ones)", o.KeepIdentity, func(on bool) { o.KeepIdentity = on })
 	var picked []PickVM
@@ -334,12 +358,18 @@ func (m *NewMigration) renderPlanOptions() {
 		id.Disabled, id.Checked = true, false
 		o.KeepIdentity = false
 	}
-	m.add(id)
 	if why != "" {
 		if none {
 			why = "Not offered: " + why
 		}
-		m.add(formHelp(why))
+		// The note stands beside the tick's words, in the same label.
+		note := formHelp(why)
+		id.Grow, note.Grow = 1.6, 1
+		row := ui.HBox(8, id, note)
+		row.Align = ui.AlignStart
+		m.add(under8(row))
+	} else {
+		m.add(id)
 	}
 	m.add(m.drawerButton("SQL Server and domain controllers: read in full, check the old server, time sync", func() ui.Widget {
 		return ui.VBox(10,
@@ -369,9 +399,9 @@ func (m *NewMigration) renderPlanOptions() {
 		rw := pageSelect([]ui.Option{{Value: "0", Text: "Once it checks out (no wait)"}, {Value: "24", Text: "1 day after the cutover"}, {Value: "48", Text: "2 days after the cutover"}, {Value: "72", Text: "3 days after the cutover"}, {Value: "168", Text: "1 week after the cutover"}}, strconv.Itoa(o.RenameAfterHours))
 		rw.Disabled = !o.MarkSource
 		rw.OnChange = func(v string) { o.RenameAfterHours, _ = strconv.Atoi(v) }
-		rw.FixedW = 300
+		rw.MaxW, rw.Grow = 520, 1
 		m.add(nwCheck(`After cutover, rename the old VMware VM "MIGRATED - DO NOT POWER ON - name" and add a note saying where it moved (Roll back renames it back)`, o.MarkSource, func(on bool) { o.MarkSource = on; rw.Disabled = !on }))
-		m.add(formField("Rename the old VM", ui.HBox(0, rw, ui.Spacer())), formHelp("Rollback window: until it ends the old VM keeps its own name, so it stays the obvious way back."))
+		m.add(pageField("Rename the old VM", ui.HBox(0, rw, ui.Spacer())), formHelp("Rollback window: until it ends the old VM keeps its own name, so it stays the obvious way back."))
 	}
 	if isVMware || m.invType() == "hyperv" {
 		fix := "Fix each new VM up once Windows starts: put back the IP settings, gateway and DNS the Hyper-V host recorded from the running VM, remove the old hidden adapters, bring data disks online and check activation (needs Start)"
@@ -386,7 +416,7 @@ func (m *NewMigration) renderPlanOptions() {
 			m.relayout()
 		}), offline)
 		if o.FixUp {
-			ga := NewGuestAutoPanel(m.api, m.Post, m.st.VMware.GuestAuto, m.st.SignedInAccount)
+			ga := NewGuestAutoPanel(m.api, m.Post, m.st.VMware.GuestAuto, m.st.SignedInAccount).StackPage()
 			ga.Changed = m.relayout
 			m.add(ga)
 		}
@@ -504,10 +534,10 @@ func (m *NewMigration) advancedBody() ui.Widget {
 	wc := pageSelect([]ui.Option{{Value: "0", Text: "As many as above"}, {Value: "1", Text: "1"}, {Value: "2", Text: "2"}, {Value: "3", Text: "3"}}, strconv.Itoa(o.WaveConc))
 	wc.OnChange = func(v string) { o.WaveConc, _ = strconv.Atoi(v) }
 	kids := []ui.Widget{
-		formField("Sync each VM every", sync), formField("VMs copied at once", conc), formField("Network for test VMs", test),
-		formField("Limit during business hours (Mbps, 0 for none)", biz), formField("Limit at other times (Mbps, 0 for none)", off),
-		formField("Business hours, Monday to Friday", ui.HBox(8, hs, he)),
-		formField("VMs of one wave copied at once", wc),
+		pageField("Sync each VM every", sync), pageField("VMs copied at once", conc), pageField("Network for test VMs", test),
+		pageField("Limit during business hours (Mbps, 0 for none)", biz), pageField("Limit at other times (Mbps, 0 for none)", off),
+		pageField("Business hours, Monday to Friday", ui.HBox(8, hs, he)),
+		pageField("VMs of one wave copied at once", wc),
 		m.protectNote(),
 	}
 	if m.invType() == "vmware" {
@@ -582,6 +612,7 @@ func (m *NewMigration) cutoverBody() ui.Widget {
 // nwCheck is a tick box whose long label wraps beside it (nwCheck).
 func nwCheck(text string, on bool, fn func(bool)) *ui.Checkbox {
 	c := ui.NewCheckbox(text, on, fn)
-	c.Wrap = true
+	c.Side, c.Gap, c.Height, c.Wrap = 15, 8, 17, true
+	c.FontSize, c.FzMin, c.Weight, c.ColorFn = 14, 10.5, ui.WeightNormal, mvColor("#1b2333")
 	return c
 }

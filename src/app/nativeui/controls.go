@@ -685,7 +685,7 @@ func (cb *Checkbox) Measure(x *Ctx, avail Size) Size {
 			widest = math.Max(widest, x.Measure(f, s).W)
 		}
 		lh := cb.lineH(f)
-		return Size{math.Ceil(side + gap + widest), math.Max(h, lh*float64(len(lines))+2)}
+		return Size{math.Ceil(side + gap + widest), math.Max(h, lh*float64(len(lines)))}
 	}
 	w := side
 	if cb.Text != "" {

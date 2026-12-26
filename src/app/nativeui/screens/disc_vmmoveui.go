@@ -127,6 +127,7 @@ type mvRichW struct {
 	lead, text       string
 	leadHex, textHex string
 	leadGap          float64
+	size             float64 // 0 is 12
 	words            []richWord
 	tailX, tailY     float64
 	tailW, tailH     float64
@@ -142,6 +143,9 @@ func mvRich(lead, leadHex, text, textHex string, tail ui.Widget) *mvRichW {
 
 func (r *mvRichW) fonts(x *ui.Ctx) (ui.Font, ui.Font) {
 	s := x.FzSize(12, 10.5)
+	if r.size > 0 {
+		s = x.FzSize(r.size, 10.5)
+	}
 	return x.Theme.SansFont(s, ui.WeightBold), x.Theme.SansFont(s, ui.WeightNormal)
 }
 

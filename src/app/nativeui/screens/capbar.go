@@ -58,12 +58,29 @@ func (b *capSeg) Paint(x *ui.Ctx, c ui.Canvas) {
 type swatch struct {
 	ui.Node
 	col ui.Color
+	// line is the reserve's: 2 px wide, 10 high; edge is a border.
+	line bool
+	edge bool
 }
 
-func (s *swatch) Measure(_ *ui.Ctx, _ ui.Size) ui.Size { return ui.Size{W: 8, H: 8} }
-func (s *swatch) Layout(_ *ui.Ctx, r ui.Rect)          { s.Bounds = r }
-func (s *swatch) Event(*ui.Ctx, *ui.Event) bool        { return false }
-func (s *swatch) Paint(_ *ui.Ctx, c ui.Canvas)         { c.FillRoundRect(s.Bounds, 2, s.col) }
+func (s *swatch) Measure(_ *ui.Ctx, _ ui.Size) ui.Size {
+	if s.line {
+		return ui.Size{W: 2, H: 10}
+	}
+	return ui.Size{W: 8, H: 8}
+}
+func (s *swatch) Layout(_ *ui.Ctx, r ui.Rect)   { s.Bounds = r }
+func (s *swatch) Event(*ui.Ctx, *ui.Event) bool { return false }
+func (s *swatch) Paint(x *ui.Ctx, c ui.Canvas) {
+	if s.line {
+		c.FillRect(s.Bounds, s.col)
+		return
+	}
+	c.FillRoundRect(s.Bounds, 2, s.col)
+	if s.edge {
+		c.StrokeRoundRect(s.Bounds, 2, 1, x.Theme.Themed(ui.Hex("#a7d7b8"), ui.TwinFill))
+	}
+}
 
 // CapBar is renderCapBar: the label and free space, the segmented bar and
 // its legend.
@@ -90,7 +107,7 @@ func CapBar(o CapBarOpts) ui.Widget {
 	head.Align = ui.AlignCenter
 	bar := &capSeg{used: used, growth: growth, free: free, total: total, reserve: reserve, over: used+growth > total}
 	item := func(col, text string) ui.Widget {
-		r := ui.HBox(5, &swatch{col: ui.Hex(col)}, ui.Text(text, 11.5, ui.WeightNormal, ui.ToneMuted))
+		r := ui.HBox(5, &swatch{col: ui.Hex(col), line: col == "#c2413a", edge: col == "#e9f6ee"}, ui.Text(text, 11.5, ui.WeightNormal, ui.ToneMuted))
 		r.Align = ui.AlignCenter
 		return r
 	}

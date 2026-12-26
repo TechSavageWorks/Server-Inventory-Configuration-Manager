@@ -308,7 +308,7 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 		t.Fatal(m.foot.Why.Text, m.next.Text)
 	}
 	rows := m.summaryRows()
-	if rows[0][1] != "3 VMs from vcenter.example.com: WEB01, WEB02, SQL02 (about 280 GB)" || !strings.Contains(rows[4][1], "Wave 2 (1): cut over at ") {
+	if rows[0][1] != "3 VMs from vcenter.example.com: WEB01, WEB02, SQL02 (about 280 GB)" || !strings.Contains(rows[5][1], "Wave 2 (1): cut over at ") {
 		t.Fatal(rows)
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -143,7 +144,7 @@ type nwPlan struct {
 type NwVolume struct {
 	Path      string  `json:"path"`
 	FreeBytes float64 `json:"freeBytes"`
-	SizeBytes float64 `json:"sizeBytes"`
+	SizeBytes float64 `json:"totalBytes"`
 	CSV       bool    `json:"csv"`
 }
 
@@ -618,6 +619,17 @@ func (m *NewMigration) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail 
 func (m *NewMigration) Layout(x *ui.Ctx, r ui.Rect) {
 	m.Bounds = r
 	m.ctx = x
+	m.body.Gap = 10 * x.Sp()
+	for _, w := range m.body.Children {
+		// Two fields that are both hidden leave no gap either.
+		if c, ok := w.(*equalCols); ok {
+			all := len(c.Children) > 0
+			for _, k := range c.Children {
+				all = all && k.Base().Hidden
+			}
+			c.Hidden = all
+		}
+	}
 	m.card.Layout(x, r.Inset(ui.Uniform(8)))
 }
 func (m *NewMigration) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &m.Node) }
@@ -724,7 +736,56 @@ func (m *NewMigration) render() {
 	m.draftAutosave()
 }
 
-func (m *NewMigration) add(w ...ui.Widget) { m.body.Children = append(m.body.Children, w...) }
+func (m *NewMigration) add(ws ...ui.Widget) {
+	for _, w := range ws {
+		if _, ok := w.(*ui.Checkbox); ok {
+			w = under8(w) // .vm-check's margin
+		}
+		m.body.Children = append(m.body.Children, w)
+	}
+}
+
+// note adds a p.vm-note: a quiet line with a paragraph's space around it.
+func (m *NewMigration) note(text string) {
+	b := ui.VBox(0, formHelp(text))
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		em := x.FzSize(12, 10.5)
+		return ui.Style{Padding: ui.Insets{Top: em, Bottom: em}}
+	}
+	m.add(b)
+}
+
+// summary adds dl.nw-summary: what each step holds, with Change right after
+// its words.
+func (m *NewMigration) summary(rows [][3]string) {
+	in := ui.VBox(4.2)
+	keyW := 0.0
+	if m.ctx != nil {
+		f := m.ctx.Theme.SansFont(m.ctx.FzSize(12.5, 10.5), ui.WeightBold)
+		for _, r := range rows {
+			keyW = maxF(keyW, m.ctx.Measure(f, r[0]).W+1)
+		}
+	}
+	for _, r := range rows {
+		k := bodyText(r[0], 12.5, ui.WeightBold, "#334156")
+		k.Wrap, k.FixedW = false, maxF(keyW, 81.2)
+		step, _ := strconv.Atoi(r[2])
+		v := mvRich("", "", r[1], "#3d4c61", nil)
+		if step >= 0 {
+			v.Children = []ui.Widget{ui.NewLinkButton("Change", func() { m.goStep(step) })}
+		}
+		v.size = 12.5
+		row := ui.HBox(9.8, k, grow(v))
+		row.Align = ui.AlignStart
+		in.Children = append(in.Children, row)
+	}
+	b := &NoteBox{Fill: ui.Hex("#fbfcfe"), Line: ui.Hex("#dbe3ed"), Pad: ui.Insets{Top: 7, Right: 8.4, Bottom: 7, Left: 8.4}}
+	b.Children = []ui.Widget{in}
+	m.add(b)
+}
+
+// heading adds an .nw-heading, 4*sp under the step's own gap.
+func (m *NewMigration) heading(text string) { m.add(mvTop(4, nwHeading(text))) }
 
 func nwHeading(text string) *ui.Label {
 	l := ui.Text(text, 14, ui.WeightSemibold, ui.ToneText)

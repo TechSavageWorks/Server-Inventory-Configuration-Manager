@@ -297,7 +297,7 @@ func (m *NewMigration) renderHvConnect() bool {
 			}
 			m.rerender()
 		}
-		m.add(formField("Node that runs the new VMs", ui.HBox(8, sel, ui.Spacer())), formHelp("Each VM is created on this node. With high availability the cluster can move it afterwards."))
+		m.add(pageField("Node that runs the new VMs", ui.HBox(8, sel, ui.Spacer())), formHelp("Each VM is created on this node. With high availability the cluster can move it afterwards."))
 	}
 	return true
 }

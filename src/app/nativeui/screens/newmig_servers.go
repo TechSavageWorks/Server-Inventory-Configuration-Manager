@@ -396,8 +396,8 @@ func (m *NewMigration) srvWidgets(s *nwSrv) {
 	w.user = tf("EXAMPLE\\admin", s.User, func(v string) { s.User = v })
 	w.pass = tf("", "", nil)
 	w.pass.Password = true
-	w.userF = formField("Administrator account (DOMAIN\\user)", w.user)
-	w.passF = ui.VBox(4, formField("Password", w.pass), formHelp("Used for this install only; it is not kept."))
+	w.userF = pageField("Administrator account (DOMAIN\\user)", w.user)
+	w.passF = ui.VBox(4, pageField("Password", w.pass), formHelp("Used for this install only; it is not kept."))
 	w.userF.Base().Grow, w.passF.Base().Grow = 1, 1
 	w.sign = &installSignIn{user: w.user, pass: w.pass, userF: w.userF, passF: w.passF, platform: w.platform, relayout: m.relayout}
 	w.sign.st = SignInState{ComputerName: m.st.ComputerName, SignedInAccount: m.st.SignedInAccount}
@@ -409,8 +409,8 @@ func (m *NewMigration) srvWidgets(s *nwSrv) {
 	w.recvUser = tf("EXAMPLE\\admin", s.RecvUser, func(v string) { s.RecvUser = v })
 	w.recvPass = tf("", "", nil)
 	w.recvPass.Password = true
-	w.recvUserF = formField("Administrator account (DOMAIN\\user)", w.recvUser)
-	w.recvPassF = ui.VBox(4, formField("Password", w.recvPass), formHelp("Used for this setup only; it is not kept."))
+	w.recvUserF = pageField("Administrator account (DOMAIN\\user)", w.recvUser)
+	w.recvPassF = ui.VBox(4, pageField("Password", w.recvPass), formHelp("Used for this setup only; it is not kept."))
 	w.recvUserF.Base().Grow, w.recvPassF.Base().Grow = 1, 1
 	fixed := pageSelect([]ui.Option{{Value: "windows", Text: "Windows"}}, "windows")
 	w.recvSign = &installSignIn{user: w.recvUser, pass: w.recvPass, userF: w.recvUserF, passF: w.recvPassF, platform: fixed, relayout: m.relayout,
@@ -508,7 +508,7 @@ func (m *NewMigration) renderSrvWhat() {
 	}
 	lin := s.Platform == "linux"
 	cands := m.srvCandidates()
-	m.add(nwHeading("Servers ready to replicate"))
+	m.heading("Servers ready to replicate")
 	m.add(formHelp("Tick the servers to replicate, or add servers below to set them up in this flow. Each server gets a job that copies every disk while the server keeps running; later rounds send only what changed."))
 	if len(cands) > 0 {
 		all := ui.SecondaryButton("Tick every server shown that is ready", "", func() {
@@ -520,7 +520,7 @@ func (m *NewMigration) renderSrvWhat() {
 			m.rerender()
 		})
 		none := ui.NewLinkButton("Clear", func() { s.Picks = map[string]bool{}; m.rerender() })
-		head := ui.HBox(10, all, none, ui.Spacer())
+		head := ui.HBox(7, all, none, ui.Spacer())
 		head.Align = ui.AlignCenter
 		m.add(head)
 		list := ui.VBox(0)
@@ -556,17 +556,19 @@ func (m *NewMigration) renderSrvWhat() {
 			row := ui.HBox(10, cb, name, grow(formHelp(note)))
 			row.Align = ui.AlignCenter
 			row.StyleFn = func(x *ui.Ctx) ui.Style {
-				return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: &[4]bool{false, false, true, false}, Padding: ui.Insets{Top: 6, Right: 4, Bottom: 6, Left: 4}}
+				return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: &[4]bool{false, false, true, false}, Padding: ui.Insets{Top: 2.8, Right: 4, Bottom: 2.8, Left: 4}}
 			}
 			list.Children = append(list.Children, row)
 		}
-		m.add(list)
+		in := &NoteBox{Fill: ui.Hex("#ffffff"), Line: ui.Hex("#dbe3ed"), Pad: ui.Insets{Top: 0.01}}
+		in.Children = []ui.Widget{list}
+		m.add(in)
 		m.add(formHelp(plural(len(m.srvPicked()), "server") + " ticked."))
 	} else {
 		m.add(formHelp("No server has the agent yet. Add servers below."))
 	}
 
-	m.add(nwHeading("Add Windows or Linux servers"))
+	m.heading("Add Windows or Linux servers")
 	if lin {
 		m.add(formHelp("Installs the Linux agent over SSH and checks its host key; pair it below or on the next screen."))
 	} else {
@@ -579,9 +581,9 @@ func (m *NewMigration) renderSrvWhat() {
 	}
 	find := ui.SecondaryButton(ft, "", m.srvFindAgents)
 	find.Disabled = s.findBusy
-	prow := ui.HBox(10, pick, find, grow(formHelp("From Active Directory, Discovery, recorded hosts and agents on this network.")))
+	prow := ui.HBox(8, pick, find, grow(formHelp("From Active Directory, Discovery, recorded hosts and agents on this network.")))
 	prow.Align = ui.AlignCenter
-	m.add(prow)
+	m.add(under8(prow))
 	if s.findMsg != "" {
 		l := formHelp(s.findMsg)
 		if s.findErr {
@@ -626,13 +628,11 @@ func (m *NewMigration) renderSrvWhat() {
 		w.hosts.Placeholder = "app01, app02.example.com, 10.0.0.15"
 		w.user.Placeholder = "EXAMPLE\\admin"
 	}
-	hf := formField("Servers (names or addresses, separated by commas)", w.hosts)
-	hf.Base().Grow = 2
-	of := formField("Operating system", w.platform)
-	of.Base().Grow = 1
-	m.add(endRow(hf, of))
+	hf := pageField("Servers (names or addresses, separated by commas)", w.hosts)
+	of := pageField("Operating system", w.platform)
+	m.two(hf, of)
 	if lin {
-		m.add(formField("SSH port", ui.HBox(0, w.sshPort, ui.Spacer())))
+		m.add(pageField("SSH port", ui.HBox(0, w.sshPort, ui.Spacer())))
 	}
 	userLabel := "Administrator account (DOMAIN\\user)"
 	if lin {
@@ -644,7 +644,7 @@ func (m *NewMigration) renderSrvWhat() {
 		}
 	}
 	m.add(w.sign.box)
-	m.add(endRow(w.userF, w.passF))
+	m.two(w.userF, w.passF)
 	it := "Install or pair the agent"
 	if m.srvPushing() && s.Watch {
 		it = "Installing…"
@@ -661,9 +661,9 @@ func (m *NewMigration) renderSrvWhat() {
 			m.OpenJobs("", "", "")
 		}
 	})
-	r2 := ui.HBox(12, w.inst, setup, jobs, ui.Spacer())
+	r2 := ui.HBox(8, w.inst, setup, jobs, ui.Spacer())
 	r2.Align = ui.AlignCenter
-	m.add(r2)
+	m.add(under8(r2))
 	if s.instErr != "" {
 		l := formHelp(s.instErr)
 		l.Tone = ui.ToneBad
@@ -1258,7 +1258,7 @@ func (m *NewMigration) renderSrvWhere() {
 			m.add(m.alert("This computer (" + comp + ") is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs, or choose another target."))
 			return
 		}
-		m.add(nwHeading("Folder for the copies on this host"))
+		m.heading("Folder for the copies on this host")
 		def := l.DefaultFolder
 		if l.Running {
 			w.folder.Disabled = true
@@ -1268,7 +1268,7 @@ func (m *NewMigration) renderSrvWhere() {
 				w.folder.SetValue(l.Folder)
 				w.folder.OnChange = cb
 			}
-			m.add(formField("Copies are saved in", w.folder), formHelp("This computer already saves copies here, so every job to this host uses this folder."))
+			m.add(pageField("Copies are saved in", w.folder), formHelp("This computer already saves copies here, so every job to this host uses this folder."))
 		} else {
 			w.folder.Disabled = false
 			if def == "" {
@@ -1281,7 +1281,7 @@ func (m *NewMigration) renderSrvWhere() {
 				hf = "the host's default folder"
 			}
 			note := formHelp("Empty uses " + hf + ". A Cluster Shared Volume lets the new VMs be highly available.")
-			m.add(formField("Copies are saved in", ui.HBox(8, grow(w.folder), PathBrowse(m.api, m.Post, w.folder, note, PathPick{Title: "Choose the folder for the copies"}))), note)
+			m.add(pageField("Copies are saved in", ui.HBox(8, grow(w.folder), PathBrowse(m.api, m.Post, w.folder, note, PathPick{Title: "Choose the folder for the copies"}))), note)
 		}
 		on := l.Computer
 		if on == "" {
@@ -1294,14 +1294,14 @@ func (m *NewMigration) renderSrvWhere() {
 	if m.target == "physical" {
 		tgt = "the new physical server"
 	}
-	m.add(nwHeading("Target machine on " + tgt))
+	m.heading("Target machine on " + tgt)
 	if m.target == "physical" {
 		m.add(formHelp("Set up a running Windows server below to receive copies, or boot the physical server from media and enter its connection details under Technical details."))
 	} else {
 		m.add(formHelp("Set up a running Windows VM on " + tgt + " below to receive copies, or boot a new VM there from media and enter its connection details under Technical details."))
 	}
-	cf := formField("Target Windows computer (name or address)", w.recvComputer)
-	ff := formField("Folder on it for copies (optional)", w.recvFolder)
+	cf := pageField("Target Windows computer (name or address)", w.recvComputer)
+	ff := pageField("Folder on it for copies (optional)", w.recvFolder)
 	cf.Base().Grow, ff.Base().Grow = 1, 1
 	m.add(endRow(cf, ff))
 	m.add(w.recvSign.box)
@@ -1364,12 +1364,12 @@ func (m *NewMigration) srvTechBody() ui.Widget {
 			m.OpenTool("diskcopy")
 		}
 	})
-	tf, cf := formField("Certificate thumbprint", w.recv.Thumb), formField("Pairing code", w.recv.Code)
+	tf, cf := pageField("Certificate thumbprint", w.recv.Thumb), pageField("Pairing code", w.recv.Code)
 	tf.Base().Grow, cf.Base().Grow = 1, 1
 	row := ui.HBox(12, check, media, ui.Spacer())
 	row.Align = ui.AlignCenter
 	return ui.VBox(10,
-		formField("Receiver address (with :port if not 44380)", w.recv.Address),
+		pageField("Receiver address (with :port if not 44380)", w.recv.Address),
 		w.finder.Widget(),
 		endRow(tf, cf),
 		row)
@@ -1378,7 +1378,7 @@ func (m *NewMigration) srvTechBody() ui.Widget {
 // renderSrvDiskMap is renderNwDiskMap.
 func (m *NewMigration) renderSrvDiskMap() {
 	s := m.srv()
-	m.add(nwHeading("Disk mapping"))
+	m.heading("Disk mapping")
 	m.add(formHelp("Each selected target disk will be overwritten. Match the full source disk size, even when only part of the disk is used."))
 	_, planErr, issues := m.srvDiskPlan(s.diskTargets)
 	for len(s.diskTargets) < len(s.agentDisks) {
@@ -1443,7 +1443,7 @@ func (m *NewMigration) renderSrvDiskMap() {
 		}
 		fl := formHelp(fit)
 		fl.Tone = tone
-		dest := ui.VBox(4, formField("Destination disk", sel), fl)
+		dest := ui.VBox(4, pageField("Destination disk", sel), fl)
 		dest.Grow = 1
 		row := ui.HBox(16, src, dest)
 		row.StyleFn = func(x *ui.Ctx) ui.Style {
@@ -1576,10 +1576,10 @@ func (m *NewMigration) srvHowWhy() string {
 func (m *NewMigration) renderSrvHow() {
 	s := m.srv()
 	w := s.w
-	m.add(nwHeading("Options for the replication jobs"))
+	m.heading("Options for the replication jobs")
 	iv := pageSelect(srvIntervals, strconv.Itoa(s.Interval))
 	iv.OnChange = func(v string) { s.Interval, _ = strconv.Atoi(v); m.renderNav() }
-	a, b := formField("Replicate", iv), formField("Alert when the copy is older than (minutes)", w.rpo)
+	a, b := pageField("Replicate", iv), pageField("Alert when the copy is older than (minutes)", w.rpo)
 	a.Base().Grow, b.Base().Grow = 1, 1
 	m.add(endRow(a, b))
 
@@ -1669,8 +1669,8 @@ func (m *NewMigration) renderSrvHow() {
 		hs.Label, he.Label = "Business hours start", "Business hours end"
 		hs.OnChange = func(v string) { s.BizStart, _ = strconv.Atoi(v) }
 		he.OnChange = func(v string) { s.BizEnd, _ = strconv.Atoi(v) }
-		lf, bf := formField("Bandwidth limit, Mbps (0 for none)", w.limit), formField("During business hours, Mbps (0 for none)", w.biz)
-		hf := formField("Business hours (each server's own time)", ui.HBox(8, grow(hs), grow(he)))
+		lf, bf := pageField("Bandwidth limit, Mbps (0 for none)", w.limit), pageField("During business hours, Mbps (0 for none)", w.biz)
+		hf := pageField("Business hours (each server's own time)", ui.HBox(8, grow(hs), grow(he)))
 		lf.Base().Grow, bf.Base().Grow, hf.Base().Grow = 1, 1, 1
 		return ui.VBox(12, endRow(lf, bf, hf),
 			nwCheck("Read every used block in the last round (safest, takes longer)", s.FullRead, func(on bool) { s.FullRead = on }),
@@ -1694,9 +1694,9 @@ func (m *NewMigration) renderSrvWhen() {
 	if every == "" {
 		every = "on its schedule"
 	}
-	m.add(nwHeading("When does copying start?"))
+	m.heading("When does copying start?")
 	m.add(formHelp("As soon as you press Start. Each server's first full copy starts within a few seconds while it keeps running; after that it replicates " + every + ", and you are alerted when a copy is older than " + s.RPO + " minutes."))
-	m.add(nwHeading("When does each server cut over?"))
+	m.heading("When does each server cut over?")
 	m.add(formHelp("When you choose, from Status, once its first copy has finished (In sync): Cut over now, or at a time you set, for the servers you select. Test failover first if you like: it starts a test VM on differencing disks, disconnected from the network, while replication carries on."))
 	m.add(formHelp("At cutover, each source stops its selected services before the final copy. Review the choices for each server before starting."))
 }
@@ -2001,20 +2001,9 @@ func (m *NewMigration) renderSrvReview() {
 	if comp == "" {
 		comp = m.st.ComputerName
 	}
-	m.add(nwHeading("Check and start"))
-	sum := ui.VBox(6)
-	row := func(k, v string, step int) {
-		kl := ui.Text(k, 12.5, ui.WeightSemibold, ui.ToneMuted)
-		kl.FixedW = 120
-		kl.Wrap = true
-		vl := ui.Text(v, 12.5, ui.WeightNormal, ui.ToneText)
-		vl.Wrap = true
-		r := ui.HBox(10, kl, grow(vl))
-		if step >= 0 {
-			r.Children = append(r.Children, ui.NewLinkButton("Change", func() { m.goStep(step) }))
-		}
-		sum.Children = append(sum.Children, r)
-	}
+	m.heading("Check and start")
+	var sum [][3]string
+	row := func(k, v string, step int) { sum = append(sum, [3]string{k, v, strconv.Itoa(step)}) }
 	row("What", plural(len(picked), "server")+": "+srvNames(picked, 12), 0)
 	if m.target == "here" {
 		f := l.Folder
@@ -2066,12 +2055,12 @@ func (m *NewMigration) renderSrvReview() {
 	row("Services to stop", st, 2)
 	row("When", "Copying starts now; each server cuts over when you choose in Status.", 3)
 	row("Plan", m.srvPlanSummary(), -1)
-	m.add(sum)
+	m.summary(sum)
 
-	m.add(nwHeading("Checks"))
+	m.heading("Checks")
 	checks := m.reviewChecks()
 	m.reviewHeader(checks)
-	list := ui.VBox(0)
+	list := ui.VBox(3.5)
 	shown := 0
 	for _, c := range checks {
 		if m.issuesOnly && c.S == "ok" {
@@ -2083,7 +2072,7 @@ func (m *NewMigration) renderSrvReview() {
 	if shown == 0 && m.issuesOnly {
 		m.add(formHelp("No issues to show. Clear Hide passed checks to see all results."))
 	} else {
-		m.add(list)
+		m.add(mvTopPx(5.6, list))
 	}
 
 	opts := []ui.Option{{Value: "new", Text: "Create a new replication plan"}}
@@ -2097,11 +2086,11 @@ func (m *NewMigration) renderSrvReview() {
 		s.PlanChoice, s.confirmed = v, false
 		m.rerender()
 	}
-	left := ui.VBox(4, formField("Plan", w.planPick), formHelp("Groups these servers in Jobs so you can watch, sync and cut them over together."))
+	left := ui.VBox(4, pageField("Plan", w.planPick), formHelp("Groups these servers in Jobs so you can watch, sync and cut them over together."))
 	left.Grow = 1
 	two := ui.HBox(12, left)
 	if s.PlanChoice == "new" {
-		right := formField("Name of the new plan", w.planName)
+		right := pageField("Name of the new plan", w.planName)
 		right.Base().Grow = 1
 		two.Children = append(two.Children, right)
 	} else {
@@ -2115,7 +2104,7 @@ func (m *NewMigration) renderSrvReview() {
 		})
 		typedAs(w.reviewTick, strconv.Itoa(len(picked)), countLabel(len(picked), "replication jobs"))
 		w.reviewTick.Checked = s.confirmed
-		m.add(formField("Confirm starting the servers", w.reviewTick))
+		m.add(pageField("Confirm starting the servers", w.reviewTick))
 	}
 	m.add(formHelp("Start creates one replication job per server and starts its first copy. Copies only read the servers; nothing is shut down until a cutover."))
 	if m.reviewErr != "" && !m.rechecking {

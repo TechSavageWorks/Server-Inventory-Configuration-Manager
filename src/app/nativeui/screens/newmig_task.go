@@ -17,7 +17,7 @@ import (
 
 // renderTaskWhen is renderNwTaskWhen.
 func (m *NewMigration) renderTaskWhen() {
-	m.add(nwHeading("When does this plan run?"))
+	m.heading("When does this plan run?")
 	m.add(formHelp("Your plan is created in Jobs right when you press Start on the next screen. Nothing runs against the servers until you start the copies, test or cut over from Jobs."))
 	note := map[string]string{
 		"vms":     "Each VM keeps its own state under this plan in Jobs: copy while it runs, cut over one by one, or open its Move VMs panel when you are ready.",
@@ -296,21 +296,16 @@ func (m *NewMigration) renderTaskReview() {
 	if (m.planChoice == "" || m.planChoice == "new") && m.name == "" {
 		m.name = m.defaultTaskPlanName()
 	}
-	m.add(nwHeading("Check and start"))
-	sum := ui.VBox(6)
+	m.heading("Check and start")
+	var sum [][3]string
 	for i, k := range []string{"What", "Where", "How", "When"} {
-		step := i
-		kl := ui.Text(k, 12.5, ui.WeightSemibold, ui.ToneMuted)
-		kl.FixedW = 120
-		v := ui.Text(m.taskSummary(i), 12.5, ui.WeightNormal, ui.ToneText)
-		v.Wrap = true
-		sum.Children = append(sum.Children, ui.HBox(10, kl, grow(v), ui.NewLinkButton("Change", func() { m.goStep(step) })))
+		sum = append(sum, [3]string{k, m.taskSummary(i), strconv.Itoa(i)})
 	}
-	m.add(sum)
-	m.add(nwHeading("Checks"))
+	m.summary(sum)
+	m.heading("Checks")
 	checks := m.reviewChecks()
 	m.reviewHeader(checks)
-	list := ui.VBox(0)
+	list := ui.VBox(3.5)
 	shown := 0
 	for _, c := range checks {
 		if m.issuesOnly && c.S == "ok" {
@@ -322,7 +317,7 @@ func (m *NewMigration) renderTaskReview() {
 	if shown == 0 && m.issuesOnly {
 		m.add(formHelp("No issues to show. Clear Hide passed checks to see all results."))
 	} else {
-		m.add(list)
+		m.add(mvTopPx(5.6, list))
 	}
 
 	opts := []ui.Option{{Value: "new", Text: "Create a new plan"}}
@@ -340,11 +335,11 @@ func (m *NewMigration) renderTaskReview() {
 		m.planChoice, m.confirmed = v, false
 		m.rerender()
 	}
-	left := ui.VBox(4, formField("Plan", pick), formHelp("Every job lives under its plan in Jobs so you can watch, sync and cut over together."))
+	left := ui.VBox(4, pageField("Plan", pick), formHelp("Every job lives under its plan in Jobs so you can watch, sync and cut over together."))
 	left.Grow = 1
 	two := ui.HBox(12, left)
 	if choice == "new" {
-		right := ui.VBox(4, formField("Name of this plan", m.nameField()), formHelp("Shown in Jobs."))
+		right := ui.VBox(4, pageField("Name of this plan", m.nameField()), formHelp("Shown in Jobs."))
 		right.Grow = 1
 		m.nameF.FixedW = 0
 		m.nameF.Grow = 1
@@ -365,7 +360,7 @@ func (m *NewMigration) renderTaskReview() {
 		typedAs(tick, exp, "Type the plan name to confirm")
 		tick.Checked = m.confirmed
 		m.tick = tick
-		m.add(formField("Confirm starting this plan", tick))
+		m.add(pageField("Confirm starting this plan", tick))
 	}
 	m.add(formHelp("Start adds this work to Jobs and opens it there, ready to run and track."))
 	if m.reviewErr != "" && !m.rechecking {

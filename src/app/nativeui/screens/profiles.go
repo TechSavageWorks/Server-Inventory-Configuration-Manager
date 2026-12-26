@@ -209,7 +209,7 @@ func (b *ProfileBar) build() {
 	}
 	b.sel = pageSelect(opts, pick)
 	b.sel.Label = "Saved defaults"
-	b.sel.FixedW = 240
+	b.sel.FixedW = 280
 	b.sel.OnChange = func(v string) {
 		b.keep.pick = v
 		b.sync()
@@ -231,11 +231,11 @@ func (b *ProfileBar) build() {
 	b.imp.Tooltip = "Add defaults saved as a template file on another computer."
 	b.name = ui.NewTextField("For example: Main site", func(v string) { b.keep.name = v })
 	b.name.SetValue(b.keep.name)
-	b.name.Height, b.name.FixedW = 28, 220
+	b.name.Height, b.name.FixedW = 28, 280
 	b.save = ui.SecondaryButton("Save as defaults", "", func() { b.saveNow() })
-	row := ui.HBox(10,
-		formField("Saved defaults", b.sel), b.useB, b.del, b.exp, b.imp,
-		formField("Save what is set here as", b.name), b.save)
+	row := ui.HBox(8,
+		pageField("Saved defaults", b.sel), b.useB, b.del, b.exp, b.imp,
+		pageField("Save what is set here as", b.name), b.save)
 	row.Align, row.Wrap, row.RowGap = ui.AlignEnd, true, 8
 	b.note = formHelp("")
 	b.status = ui.Text(b.keep.msg, 12, ui.WeightNormal, ui.ToneMuted)

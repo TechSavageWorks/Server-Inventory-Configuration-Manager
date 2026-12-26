@@ -92,7 +92,9 @@ func radioRow(value string, opts [][2]string, disabled map[string]bool, pick fun
 		r.OnPick = func() { pick(o[0]) }
 		kids = append(kids, r)
 	}
-	b := ui.VBox(6, kids...)
+	b := ui.HBox(18, kids...)
+	b.Wrap, b.RowGap, b.Align = true, 4.2, ui.AlignCenter
+	b.Style.Padding = ui.Insets{Top: 1.5, Bottom: 2, Left: 5}
 	return b
 }
 
@@ -119,16 +121,16 @@ func (m *NewMigration) renderWhen() {
 		}
 	}
 	redraw := func() { m.render(); m.relayout() }
-	m.add(nwHeading("When do the first copies start?"))
+	m.heading("When do the first copies start?")
 	m.add(radioRow(m.startMode, [][2]string{{"now", "Now"}, {"at", "At a time I choose"}}, nil, func(v string) { m.startMode = v; redraw() }))
 	if m.startMode == "at" {
 		at := formInput("2026-12-22 6:00 PM", 280)
 		at.SetValue(m.startAt)
 		at.OnChange = func(s string) { m.startAt = s; m.renderNav() }
-		m.add(formField("Start at (this computer's time)", ui.HBox(0, at, ui.Spacer())))
+		m.add(pageField("Start at (this computer's time)", ui.HBox(0, at, ui.Spacer())))
 	}
-	m.add(formHelp("Copies run while the VMs keep running. Each VM is then kept in sync every " + mpDuration(float64(m.opts.SyncMinutes*60)) + " until it is cut over."))
-	m.add(nwHeading("Waves"))
+	m.note("Copies run while the VMs keep running. Each VM is then kept in sync every " + mpDuration(float64(m.opts.SyncMinutes*60)) + " until it is cut over.")
+	m.heading("Waves")
 	planText := "The waves in the plan (none yet)"
 	if planWaves > 0 {
 		planText = "The waves in the plan (" + plural(planWaves, "VM") + " placed)"
@@ -152,7 +154,7 @@ func (m *NewMigration) renderWhen() {
 			redraw()
 		}
 	}))
-	m.add(formHelp("A suggestion puts domain controllers, databases and application servers in sensible waves, with a reason for each. Change any VM's wave below."))
+	m.note("A suggestion puts domain controllers, databases and application servers in sensible waves, with a reason for each. Change any VM's wave below.")
 	if m.waveMode == "rolling" {
 		m.renderRolling()
 	}
@@ -171,27 +173,13 @@ func (m *NewMigration) renderWhen() {
 		}
 		waveOpts = append(waveOpts, ui.Option{Value: strconv.Itoa(i), Text: t})
 	}
-	head := func(t string, w float64) ui.Widget {
-		l := ui.Text(t, 11, ui.WeightSemibold, ui.ToneMuted)
-		b := ui.HBox(0, l)
-		if w > 0 {
-			b.FixedW = w
-		} else {
-			b.Grow = 1
-		}
-		return b
-	}
-	rows := []ui.Widget{ui.HBox(10, head("WAVE", 180), head("VMS", 0), head("CUT OVER", 300))}
+	var rows [][]any
 	for _, w := range waves {
 		w := w
 		title := "Wave " + strconv.Itoa(w)
 		if m.inv != nil && m.inv.Plan != nil && (m.waveMode == "plan" || m.waveMode == "rolling") {
 			title = m.waveTitle(w)
 		}
-		tl := ui.Text(title, 12.5, ui.WeightSemibold, ui.ToneText)
-		tl.Wrap = true
-		tc := ui.HBox(0, tl)
-		tc.FixedW = 180
 		var chips []ui.Widget
 		for _, vm := range m.pickedVMs() {
 			if m.waveOf(vm.ID) != w {
@@ -200,21 +188,23 @@ func (m *NewMigration) renderWhen() {
 			vm := vm
 			sel := pageSelect(waveOpts, strconv.Itoa(w))
 			sel.Label = "Wave of " + vm.Name
-			sel.FixedW = 130
+			sel.FixedW = 96
 			sel.OnChange = func(v string) {
 				n, _ := strconv.Atoi(v)
 				m.waves[vm.ID] = n
 				redraw()
 			}
-			chip := ui.HBox(6, ui.Text(vm.Name, 12.5, ui.WeightNormal, ui.ToneText), sel)
+			name := bodyText(vm.Name, 12, ui.WeightNormal, "#23334b")
+			name.Wrap = false
+			chip := ui.HBox(2.8, name, sel)
 			chip.Align = ui.AlignCenter
 			chip.StyleFn = func(x *ui.Ctx) ui.Style {
-				return ui.Style{BorderW: 1, Radius: 6, Border: x.Theme.Line, Padding: ui.Insets{Top: 2, Right: 4, Bottom: 2, Left: 8}}
+				return ui.Style{BorderW: 1, Radius: 17, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#f8fafc"), ui.TwinFill), Padding: ui.Insets{Top: 3, Right: 3.8, Bottom: 3, Left: 6.6}}
 			}
 			chips = append(chips, chip)
 		}
-		vc := ui.HBox(6, chips...)
-		vc.Wrap, vc.RowGap, vc.Grow = true, 6, 1
+		vc := ui.HBox(4.2, chips...)
+		vc.Wrap, vc.RowGap = true, 2.8
 		c := m.cut[w]
 		if c == nil {
 			c = &nwCut{Mode: "manual"}
@@ -222,35 +212,29 @@ func (m *NewMigration) renderWhen() {
 		}
 		cs := pageSelect([]ui.Option{{Value: "manual", Text: "When I press Cut over"}, {Value: "at", Text: "At a time"}}, c.Mode)
 		cs.Label = "Cutover of wave " + strconv.Itoa(w)
+		cs.FixedW = 148
 		cs.OnChange = func(v string) { c.Mode = v; redraw() }
 		cut := ui.VBox(6, cs)
 		if c.Mode == "at" {
-			ci := formInput("2026-12-22 6:00 PM", 0)
+			ci := formInput("2026-12-22 6:00 PM", 180)
 			ci.SetValue(c.At)
 			ci.Label = "Cutover time of wave " + strconv.Itoa(w)
 			ci.OnChange = func(s string) { c.At = s; m.renderNav() }
 			cut.Children = append(cut.Children, ci)
 		}
-		cut.FixedW = 300
-		row := ui.HBox(10, tc, vc, cut)
-		row.Align = ui.AlignStart
-		rows = append(rows, row)
+		rows = append(rows, []any{title, vc, ui.HBox(0, cut, ui.Spacer())})
 	}
-	t := ui.VBox(8, rows...)
-	t.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Uniform(10)}
-	}
-	m.add(t)
+	m.add(mvTopPx(5.6, vmTable([]string{"Wave", "VMs", "Cut over"}, rows)))
 	where := "this host"
 	if m.remote() {
 		where = "this computer"
 	}
-	m.add(formHelp("A cutover shuts each guest down through its tools, copies the last changes, checks them and creates the new VM. A timed cutover whose VM has not finished its first copy by then does not run, and the status says so. Leave this application open on " + where + "."))
+	m.note("A cutover shuts each guest down through its tools, copies the last changes, checks them and creates the new VM. A timed cutover whose VM has not finished its first copy by then does not run, and the status says so. Leave this application open on " + where + ".")
 }
 
 // renderRolling is renderNwRolling.
 func (m *NewMigration) renderRolling() {
-	m.add(nwHeading("Stages"))
+	m.heading("Stages")
 	if !m.planRolling() || len(m.inv.Plan.Rolling.Stages) == 0 {
 		if m.busy {
 			m.add(formHelp("Drafting one stage per host…"))

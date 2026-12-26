@@ -39,8 +39,8 @@ func (m *NewMigration) renderWhat() {
 			}
 			head := ui.Text("Migrations running on this host", 12.5, ui.WeightBold, ui.ToneText)
 			row := ui.HBox(8, append([]ui.Widget{head}, btns...)...)
-			row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
-			nb := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+			row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 4.2
+			nb := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
 			nb.Children = []ui.Widget{row}
 			m.add(nb)
 		}
@@ -57,14 +57,14 @@ func (m *NewMigration) renderWhat() {
 		})
 		row := ui.HBox(8, head, b)
 		row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
-		nb := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+		nb := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
 		nb.Children = []ui.Widget{row}
 		m.add(nb)
 	}
 	m.renderDrafts()
-	m.add(m.hereFacts())
+	m.add(m.hereFacts(), mvGap(1.4))
 
-	m.add(nwHeading("Set up replication"))
+	m.heading("Set up replication")
 	rep := ui.NewChoiceGrid(
 		&ui.Choice{Title: "Full Windows server", Desc: "Move Windows, apps and data to another running Windows server."},
 		&ui.Choice{Title: "Files and folders", Desc: "Sync selected folders and shares until failover. No agent required."},
@@ -85,7 +85,7 @@ func (m *NewMigration) renderWhat() {
 	}
 	m.add(rep)
 
-	m.add(nwHeading("What do you want to move in a migration plan?"))
+	m.heading("What do you want to move in a migration plan?")
 	var cs []*ui.Choice
 	sel := -1
 	for i, s := range NwSources {
@@ -116,14 +116,17 @@ func (m *NewMigration) renderWhat() {
 		}
 		return
 	}
-	m.add(nwHeading("Where are the VMs now?"))
+	m.heading("Where are the VMs now?")
 	if m.source2 == nil {
 		m.source2 = NewSourcePicker(m.api, m.Post, "Moving from", "Choose where the VMs are: an open read, a saved read, or connect to a host or vCenter.", nil)
 		m.source2.Changed = func() { m.load(false) }
 		m.source2.Relayout = m.relayout
 		m.source2.Live = func() bool { return m.stop != nil }
 	}
-	m.add(m.source2)
+	// .src-picker is a box of its own.
+	in := &NoteBox{Fill: ui.Hex("#fbfcfe"), Line: ui.Hex("#cfd8e4"), Pad: ui.Insets{Top: 10, Right: 8.4, Bottom: 10, Left: 8.4}}
+	in.Children = []ui.Widget{m.source2}
+	m.add(in, mvGap(1))
 	if m.inv == nil {
 		if m.invErr != "" {
 			l := formHelp("The inventory could not be read: " + m.invErr)
@@ -289,16 +292,16 @@ func (m *NewMigration) vmColumns(off map[string]string) []*ui.ListColumn {
 	}
 	rank := map[string]int{"ready": 1, "review": 2, "blocked": 3}
 	return []*ui.ListColumn{
-		withRoles(&ui.ListColumn{Key: "name", Title: "VM", Width: 220, Weight: ui.WeightSemibold, Text: func(k string) string { return byID[k].Name }}, func(k string) vmRoles { return roleNames.ofVM(byID[k].ID) }),
-		{Key: "host", Title: "Host", Width: 170, Text: func(k string) string { return byID[k].Host }},
-		{Key: "power", Title: "Power", Width: 80, Text: func(k string) string { return nwPower(byID[k].PowerState) }},
-		{Key: "size", Title: "Used", Width: 90, Right: true, Text: func(k string) string {
+		withRoles(&ui.ListColumn{Key: "name", Title: "VM", Width: 160, Weight: ui.WeightSemibold, Text: func(k string) string { return byID[k].Name }}, func(k string) vmRoles { return roleNames.ofVM(byID[k].ID) }),
+		{Key: "host", Title: "Host", Width: 180, Text: func(k string) string { return byID[k].Host }},
+		{Key: "power", Title: "Power", Width: 66, Text: func(k string) string { return nwPower(byID[k].PowerState) }},
+		{Key: "size", Title: "Used", Width: 75, Right: true, Text: func(k string) string {
 			if byID[k].UsedBytes == 0 {
 				return ""
 			}
 			return BytesShort(byID[k].UsedBytes)
 		}, Less: func(a, b string) bool { return byID[a].UsedBytes < byID[b].UsedBytes }},
-		{Key: "ready", Title: "Readiness", Width: 110, Text: func(k string) string { return StatusLabels[nwReadiness(byID[k]).Status] },
+		{Key: "ready", Title: "Readiness", Width: 120, Text: func(k string) string { return StatusLabels[nwReadiness(byID[k]).Status] },
 			Less: func(a, b string) bool {
 				ra, rb := rank[nwReadiness(byID[a]).Status], rank[nwReadiness(byID[b]).Status]
 				if ra == 0 {
@@ -315,7 +318,9 @@ func (m *NewMigration) vmColumns(off map[string]string) []*ui.ListColumn {
 				if label == "" {
 					label = st
 				}
-				ch := ui.NewChip(label, pickChip[st])
+				ch := vmChip(st)
+				ch.text = label
+				ch.minW = 0
 				s := ch.Measure(x, ui.Size{W: cell.W, H: cell.H})
 				ch.Layout(x, ui.Rect{X: cell.X, Y: cell.Y + (cell.H-s.H)/2, W: s.W, H: s.H})
 				ch.Paint(x, c)
@@ -359,7 +364,7 @@ func (m *NewMigration) renderVMList() {
 		m.relayout()
 	})
 	search.SetValue(m.filter)
-	search.FixedW, search.Label = 260, "Search VMs"
+	search.Grow, search.MinW, search.Label = 1, 200, "Search VMs"
 	by := pageSelect(m.pickByOptions(), "")
 	by.Label = "Select by"
 	by.OnChange = func(v string) {
@@ -382,8 +387,9 @@ func (m *NewMigration) renderVMList() {
 		m.render()
 		m.relayout()
 	})
-	row := ui.HBox(8, head, search, by, ready, clear)
-	row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
+	by.FixedW = 184
+	row := ui.HBox(7, head, search, by, ready, clear)
+	row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 4.2
 	m.add(row)
 
 	used := m.inPlans()
@@ -409,12 +415,13 @@ func (m *NewMigration) renderVMList() {
 			free = append(free, vm.ID)
 		}
 	}
+	var table []ui.Widget
 	if len(free) > 0 {
 		l := ui.NewList(m.vmColumns(why), func() []string { return free })
 		l.Checks, l.Checked, l.SortKey = true, m.picks, m.sortKey
 		l.SortDesc, l.SortFixed, l.Memory = m.sortDir < 0, true, &m.vmMem
-		l.Grow = 0
-		l.FixedH = minF(maxF(float64(len(free))*33+ui.ListHeadH+2, 120), 380)
+		l.Grow, l.Dense, l.RowH = 0, true, 25.8
+		l.FixedH = minF(float64(len(free))*l.RowH+l.HeadH(), 420)
 		l.OnChecked = func() {
 			m.sortKey, m.sortDir = l.SortKey, 1
 			if l.SortDesc {
@@ -426,24 +433,34 @@ func (m *NewMigration) renderVMList() {
 			m.relayout()
 		}
 		m.vmList = l
-		m.add(l)
+		table = append(table, l)
 	} else if shown > 0 {
 		m.add(formHelp("None of these VMs can be moved here. The reasons are below."))
 	}
 	if len(off) > 0 {
 		offIDs := off
-		link := ui.NewLinkButton(plural(len(off), "VM")+" cannot be ticked (already in a plan, blocked or not moved). Show why", func() {
+		link := foldText(plural(len(off), "VM")+" cannot be ticked (already in a plan, blocked or not moved). Show why", 12, false, "#52647c", func() {
 			if m.ctx == nil {
 				return
 			}
 			l := ui.NewList(m.vmColumns(why), func() []string { return offIDs })
-			l.FixedH = minF(float64(len(offIDs))*33+ui.ListHeadH+2, 600)
+			l.Dense, l.RowH = true, 25.8
+			l.FixedH = minF(float64(len(offIDs))*l.RowH+l.HeadH(), 600)
 			d := ui.NewDrawer("VMs that cannot be ticked", ui.VBox(8, formHelp("Already in a plan, blocked or not moved. The reason is in Notes."), l))
 			d.Width = 900
 			close := d.Open(m.ctx)
 			d.OnClose = close
 		})
-		m.add(ui.HBox(0, link, ui.Spacer()))
+		off := ui.HBox(0, link, ui.Spacer())
+		off.StyleFn = func(x *ui.Ctx) ui.Style {
+			return ui.Style{Padding: ui.Insets{Top: 4.2, Right: 7, Bottom: 4.2, Left: 7}}
+		}
+		table = append(table, off)
+	}
+	if len(table) > 0 {
+		b := &NoteBox{Fill: ui.Hex("#ffffff"), Line: ui.Hex("#dbe3ed"), Pad: ui.Insets{Top: 0.01}}
+		b.Children = []ui.Widget{ui.VBox(0, table...)}
+		m.add(b)
 	}
 	if shown > nwRowLimit {
 		m.add(formHelp(fmt.Sprintf("Showing the first %d of %d. Search to narrow the list.", nwRowLimit, shown)))

@@ -51,6 +51,8 @@ type GuestAutoPanel struct {
 	// stacked puts the password under the account, as the page's panel does
 	// in a VM's Move tab, and scales the text with the window.
 	stacked bool
+	// page is stacked on a tool's own page: the page's fields.
+	page bool
 	// Changed runs after the panel redraws itself (the parent lays out).
 	Changed func()
 }
@@ -101,7 +103,9 @@ func (g *GuestAutoPanel) build() {
 		grid.Children = []ui.Widget{formField("Guest administrator account", g.user), formField("Password", g.pass)}
 		if g.stacked {
 			for _, f := range []*ui.TextField{g.user, g.pass} {
-				mvInput(f)
+				if !g.page {
+					mvInput(f)
+				}
 			}
 			kids = append(kids, mvField("Guest administrator account", g.user, nil, nil), mvField("Password", g.pass, nil, nil))
 		} else {
@@ -125,6 +129,12 @@ func (g *GuestAutoPanel) build() {
 
 // Held is the account as the panel shows it now.
 func (g *GuestAutoPanel) Held() GuestAutoState { return g.ga }
+
+// StackPage is Stack on a tool's own page.
+func (g *GuestAutoPanel) StackPage() *GuestAutoPanel {
+	g.page = true
+	return g.Stack()
+}
 
 // Stack makes the panel the Move tab's: one column, window-scaled text.
 func (g *GuestAutoPanel) Stack() *GuestAutoPanel {

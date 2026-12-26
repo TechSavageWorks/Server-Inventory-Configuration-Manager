@@ -816,25 +816,14 @@ func (m *NewMigration) renderReview() {
 	if m.name == "" {
 		m.name = "Migration " + m.Now().Format("2006-01-02")
 	}
-	m.add(nwHeading("Check and start"))
-	sum := ui.VBox(6)
-	for _, r := range m.summaryRows() {
-		k := ui.Text(r[0], 12.5, ui.WeightSemibold, ui.ToneMuted)
-		k.FixedW = 120
-		v := ui.Text(r[1], 12.5, ui.WeightNormal, ui.ToneText)
-		v.Wrap = true
-		step, _ := strconv.Atoi(r[2])
-		ch := ui.NewLinkButton("Change", func() { m.goStep(step) })
-		row := ui.HBox(10, k, grow(v), ch)
-		sum.Children = append(sum.Children, row)
-	}
-	m.add(sum)
+	m.heading("Check and start")
+	m.summary(m.summaryRows())
 
-	m.add(nwHeading("Checks"))
+	m.heading("Checks")
 	checks := m.reviewChecks()
 	m.reviewHeader(checks)
 	shown := 0
-	list := ui.VBox(0)
+	list := ui.VBox(3.5)
 	for _, c := range checks {
 		if m.issuesOnly && c.S == "ok" {
 			continue
@@ -845,10 +834,10 @@ func (m *NewMigration) renderReview() {
 	if shown == 0 && m.issuesOnly {
 		m.add(formHelp("No issues to show. Clear Hide passed checks to see all results."))
 	} else {
-		m.add(list)
+		m.add(mvTopPx(5.6, list))
 	}
 
-	m.add(nwHeading("Dry run"))
+	m.heading("Dry run")
 	m.add(DryRunPanel(m.api, m.post, func() *ui.Ctx { return m.ctx }, &m.dry, DryOpts{Body: m.dryBody}, m.rerender))
 	if bp := m.batchPanel(); bp != nil {
 		m.add(bp)
@@ -857,8 +846,8 @@ func (m *NewMigration) renderReview() {
 	m.preflightRow()
 
 	name := m.nameField()
-	name.FixedW, name.Grow = 480, 0
-	m.add(formField("Name of this migration", ui.HBox(0, name, ui.Spacer())), formHelp("Shown in the status and in Migration plans."))
+	name.FixedW = 0
+	m.add(ui.VBox(4, pageField("Name of this migration", upTo(520, name)), formHelp("Shown in the status and in Migration plans.")))
 	if m.needBox() {
 		if m.confirmedFor != m.planName() {
 			m.confirmed = false
@@ -872,7 +861,7 @@ func (m *NewMigration) renderReview() {
 		m.tick = tick
 		m.add(tick)
 	}
-	m.add(formHelp("Start saves the network map and waves, creates the migration and schedules the timed cutovers. Copies only read the VMs; nothing is shut down until a cutover."))
+	m.note("Start saves the network map and waves, creates the migration and schedules the timed cutovers. Copies only read the VMs; nothing is shut down until a cutover.")
 }
 
 // nameField keeps one text field for the name so typing is never interrupted.
@@ -904,7 +893,7 @@ func (m *NewMigration) nameField() *ui.TextField {
 // reviewHeader is nwReviewHeader.
 func (m *NewMigration) reviewHeader(checks []nwChk) {
 	count := ui.Text(reviewCounts(checks), 12.5, ui.WeightSemibold, ui.ToneText)
-	hide := ui.NewCheckbox("Hide passed checks", m.issuesOnly, func(on bool) { m.issuesOnly = on; m.rerender() })
+	hide := nwCheck("Hide passed checks", m.issuesOnly, func(on bool) { m.issuesOnly = on; m.rerender() })
 	save := ui.SecondaryButton("Save checklist", "", m.saveChecklist)
 	save.Disabled = m.rechecking || m.savingChecks || m.busy
 	rt := "Recheck"
@@ -922,8 +911,8 @@ func (m *NewMigration) reviewHeader(checks []nwChk) {
 	fa.Disabled = len(safe) == 0 || m.locked() || m.vddkBusy || m.rechecking
 	fa.Tooltip = "Review eligible fixes below. Snapshot removal still needs confirmation."
 	fa.Hidden = !m.isBatchPlan()
-	row := ui.HBox(8, count, ui.Spacer(), hide, save, re, fa)
-	row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
+	row := ui.HBox(6.3, count, ui.Spacer(), hide, save, re, fa)
+	row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 4.2
 	m.add(row)
 	var notes []string
 	if len(safe) > 0 {
@@ -955,18 +944,51 @@ func (m *NewMigration) reviewHeader(checks []nwChk) {
 	}
 }
 
+// dashedBox is a box with a dashed line around it.
+type dashedBox struct {
+	ui.Box
+	ink string
+}
+
+func (d *dashedBox) Paint(x *ui.Ctx, c ui.Canvas) {
+	d.Box.Paint(x, c)
+	ui.DashedBorder(c, d.Bounds, 7, 1, x.Theme.Themed(ui.Hex(d.ink), ui.TwinText))
+}
+
+// foldLine is a summary of its own line: Details, opening a drawer.
+func foldLine(open func()) ui.Widget {
+	return ui.HBox(0, foldText("Details", 12, false, "#1f5fbf", open), ui.Spacer())
+}
+
 // checkRow is one check: its label, first sentence, Details and its fix.
-func (m *NewMigration) checkRow(c nwChk) ui.Widget {
-	tone := map[string]ui.ChipTone{"block": ui.ChipDanger, "warn": ui.ChipWarning, "unknown": ui.ChipNeutral, "ok": ui.ChipGood}[c.S]
-	chip := ui.HBox(0, ui.NewChip(nwCheckLabels[c.S], tone), ui.Spacer())
-	chip.FixedW = 84
+func (m *NewMigration) checkRow(c nwChk) (out ui.Widget) {
+	look := map[string][2]string{"block": {"#fdecec", "#8f2f2f"}, "warn": {"#fff4e2", "#8a5610"}, "ok": {"#e9f6ee", "#1d6b43"}}[c.S]
+	if look[0] == "" {
+		look = [2]string{"#f1f4f8", "#334156"}
+	}
+	label := bodyText(strings.ToUpper(nwCheckLabels[c.S]), 11, ui.WeightBold, look[1])
+	label.Wrap, label.MinW = false, 34
 	head, rest := nwCheckLine(c.T)
-	text := ui.Text(head, 12.5, ui.WeightNormal, ui.ToneText)
-	text.Wrap = true
-	line := ui.HBox(10, chip, grow(text))
+	text := bodyText(head, 12.5, ui.WeightNormal, look[1])
+	line := ui.HBox(7, label, grow(text))
+	line.Align = ui.AlignCenter
+	if fix := m.fixFor(c); fix != nil {
+		if _, button := fix.(*ui.Button); button {
+			line.Children = append(line.Children, fix)
+		} else {
+			defer func() {
+				b := out.Base()
+				if d, ok := out.(*dashedBox); ok {
+					b = d.Children[0].Base()
+				}
+				b.Children = append(b.Children, fix)
+			}()
+		}
+	}
+	kids := []ui.Widget{line}
 	if rest != "" {
 		full := c.T
-		line.Children = append(line.Children, ui.NewLinkButton("Details", func() {
+		kids = append(kids, foldLine(func() {
 			if m.ctx == nil {
 				return
 			}
@@ -975,15 +997,17 @@ func (m *NewMigration) checkRow(c nwChk) ui.Widget {
 			ui.NewDrawer(nwCheckLabels[c.S]+": "+head, l).Open(m.ctx)
 		}))
 	}
-	kids := []ui.Widget{line}
-	if fix := m.fixFor(c); fix != nil {
-		fb := ui.HBox(0, fix)
-		fb.Style.Padding = ui.Insets{Left: 94}
-		kids = append(kids, fb)
-	}
-	row := ui.VBox(6, kids...)
+	row := ui.VBox(4.2, kids...)
 	row.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: &[4]bool{false, false, true, false}, Padding: ui.Insets{Top: 7, Bottom: 7}}
+		st := ui.Style{Radius: 7, Background: x.Theme.Themed(ui.Hex(look[0]), ui.TwinFill), Padding: ui.Insets{Top: 6 * x.Sp(), Right: 9 * x.Sp(), Bottom: 6 * x.Sp(), Left: 9 * x.Sp()}}
+		return st
+	}
+	if c.S == "unknown" {
+		// .nw-check.unknown: a dashed line around it.
+		d := &dashedBox{ink: look[1]}
+		d.Axis = ui.AxisColumn
+		d.Children = []ui.Widget{row}
+		return d
 	}
 	return row
 }
@@ -1090,7 +1114,7 @@ func (m *NewMigration) fixFor(c nwChk) ui.Widget {
 					where = "the Hyper-V node"
 				}
 			}
-			box.Children = append(box.Children, formField("Host disk number for "+label+" (optional)", f), formHelp("The number Disk Management shows for the LUN on "+where+"."))
+			box.Children = append(box.Children, pageField("Host disk number for "+label+" (optional)", f), formHelp("The number Disk Management shows for the LUN on "+where+"."))
 		}
 		id := vm.ID
 		box.Children = append(box.Children, ui.NewLinkButton("Choose again", func() { delete(m.rdm, id); m.rerender() }))
@@ -1126,7 +1150,7 @@ func (m *NewMigration) vtpmFix() ui.Widget {
 	save.Disabled = m.vddkBusy
 	row := ui.HBox(8, grow(f), browse, save)
 	row.Align = ui.AlignCenter
-	kids := []ui.Widget{formField("VDDK folder (copies them while they run)", row), formHelp("VMware does not let this application include VDDK: download VDDK 7.0.3, 8 or 9 for Windows from Broadcom, extract it on this computer and choose its folder. Saved for every copy, as in Help > Settings."), note}
+	kids := []ui.Widget{pageField("VDDK folder (copies them while they run)", row), formHelp("VMware does not let this application include VDDK: download VDDK 7.0.3, 8 or 9 for Windows from Broadcom, extract it on this computer and choose its folder. Saved for every copy, as in Help > Settings."), note}
 	msg := m.vddkMsg
 	if msg == "" && m.vddk != nil && m.vddk.Folder != "" && !m.vddk.Ready {
 		msg = m.vddk.Message
@@ -1702,17 +1726,12 @@ func (m *NewMigration) preflightRow() {
 			likelyOpen = true
 		}
 	}
-	m.add(nwHeading("Optional: check domain controllers and SQL Servers first"))
-	t := plural(checked, "VM") + " of " + strconv.Itoa(len(vms)) + " checked."
+	open := foldText("Optional: check domain controllers and SQL Servers first ("+plural(checked, "VM")+" of "+strconv.Itoa(len(vms))+" checked)", 13, true, "#1b2942", m.openPreflight)
+	row := ui.VBox(4, ui.HBox(0, open, ui.Spacer()))
+	row.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Top: 4, Bottom: 4}} }
 	if likelyOpen {
-		t += " Some VMs are named like a domain controller or SQL Server and were not checked yet."
+		row.Children = append(row.Children, mpNote("Some VMs are named like a domain controller or SQL Server and were not checked yet.", ui.ToneWarn))
 	}
-	open := ui.SecondaryButton("Check domain controllers and SQL Servers…", "", m.openPreflight)
-	if likelyOpen {
-		open = ui.PrimaryButton("Check domain controllers and SQL Servers…", m.openPreflight)
-	}
-	row := ui.HBox(10, open, grow(formHelp(t)))
-	row.Align = ui.AlignCenter
 	m.add(row)
 }
 

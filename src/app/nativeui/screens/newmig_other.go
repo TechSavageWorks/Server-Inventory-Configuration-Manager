@@ -139,15 +139,34 @@ func (m *NewMigration) otherField(ph string, val *string, nav bool) *ui.TextFiel
 
 func (m *NewMigration) two(a, b ui.Widget) {
 	// .rp-two: two equal columns, an input no wider than 520 px.
-	c := newEqualCols(2, 8)
+	c := newEqualCols(2, 10)
 	c.Top = true
 	for _, w := range []ui.Widget{a, b} {
-		if f, ok := w.(*ui.Box); ok && len(f.Children) > 1 {
-			f.Children[1] = upTo(520, f.Children[1])
-		}
+		cap520(w)
 		c.Children = append(c.Children, w)
 	}
 	m.add(c)
+}
+
+// cap520 keeps a field's input at most 520 px wide; a field kept between
+// renders is only wrapped once.
+func cap520(w ui.Widget) {
+	f, ok := w.(*ui.Box)
+	if !ok || len(f.Children) < 2 {
+		return
+	}
+	if in, ok := f.Children[0].(*ui.Box); ok {
+		cap520(in)
+		return
+	}
+	if b, ok := f.Children[1].(*ui.Box); ok && len(b.Children) == 1 && b.Children[0].Base().MaxW == 520 {
+		return
+	}
+	if b, ok := f.Children[1].(*ui.Box); ok && len(b.Children) > 1 && b.Axis == ui.AxisRow {
+		b.Children[0].Base().MaxW = 520 // its button follows it
+		return
+	}
+	f.Children[1] = upTo(520, f.Children[1])
 }
 
 // readRow is a read button with its answer beside it.
@@ -166,7 +185,7 @@ func (m *NewMigration) readRow(key, text, busyText string, fn func()) {
 	}
 	row := ui.HBox(10, b, grow(msg))
 	row.Align = ui.AlignCenter
-	m.add(row)
+	m.add(under8(row))
 }
 
 // otherPost runs one of What's reads and shows its answer.
@@ -270,52 +289,52 @@ func (m *NewMigration) renderTaskWhat() {
 	o := m.o()
 	switch m.source {
 	case "shares":
-		m.add(nwHeading("Old file server"))
-		m.two(formField("Old file server (name or address)", m.otherField("FS01.example.com", &o.ShareSource, true)),
-			formField("Administrator account (optional)", m.otherField(`EXAMPLE\admin`, &o.ShareUser, false)))
+		m.heading("Old file server")
+		m.two(pageField("Old file server (name or address)", m.otherField("FS01.example.com", &o.ShareSource, true)),
+			pageField("Administrator account (optional)", m.otherField(`EXAMPLE\admin`, &o.ShareUser, false)))
 		if ms := m.st.Migrate; ms.Source != "" && o.msg["share"] == "" {
 			o.msg["share"] = "Read " + ms.Source + "."
 		}
 		m.readRow("share", "Read shares", "Reading…", m.readShares)
 		m.add(formHelp("Next: choose where the shares go, create the plan and track it in Jobs."))
 	case "images":
-		m.add(nwHeading("Disk image file"))
+		m.heading("Disk image file")
 		f := m.otherField(`D:\Exports\server.vmdk`, &o.ImgSource, true)
 		note := formHelp("")
 		note.Hidden = true
 		row := ui.HBox(8, f, PathBrowse(m.api, m.Post, f, note, PathPick{Kind: "file", Title: "Choose a disk image file"}))
 		row.Align = ui.AlignCenter
-		m.add(formField("Source disk image (optional)", row), formHelp("VMDK, VHD, VHDX, qcow2 or raw file."), note)
+		m.add(pageField("Source disk image (optional)", row), formHelp("VMDK, VHD, VHDX, qcow2 or raw file."), note)
 		m.readRow("img", "Check disk", "Checking…", m.inspectImage)
 	case "sqldbs":
 		if m.sq == nil && !m.sqAsked {
 			m.sqAsked = true
 			m.loadSQL()
 		}
-		m.add(nwHeading("SQL Servers"))
-		m.two(formField("Old SQL Server", m.otherField("OLDSQL.example.com", &o.SQLOld, true)),
-			formField("New SQL Server", m.otherField("NEWSQL.example.com", &o.SQLNew, true)))
+		m.heading("SQL Servers")
+		m.two(pageField("Old SQL Server", m.otherField("OLDSQL.example.com", &o.SQLOld, true)),
+			pageField("New SQL Server", m.otherField("NEWSQL.example.com", &o.SQLNew, true)))
 		if m.sqlRead() && o.msg["sql"] == "" {
 			r := m.sq.Read
 			o.msg["sql"] = "Read " + r.Source.Server + " and " + r.Target.Server + " (" + plural(len(r.Source.Databases), "database") + ")."
 		}
 		m.readRow("sql", "Read SQL Servers", "Reading…", m.readSQL)
 	case "roles":
-		m.add(nwHeading("Windows server or collected package"))
+		m.heading("Windows server or collected package")
 		pk := m.otherField(`C:\Reports\SRV-DEMO-01`, &o.RolePkg, true)
 		note := formHelp("")
 		note.Hidden = true
 		prow := ui.HBox(8, pk, PathBrowse(m.api, m.Post, pk, note, PathPick{Title: "Choose the collected package folder"}))
 		prow.Align = ui.AlignCenter
-		m.two(formField("Old Windows server (for a live move)", m.otherField("WEB01.example.com", &o.RoleOld, true)),
-			ui.VBox(4, formField("Or collected package folder", prow), note))
+		m.two(pageField("Old Windows server (for a live move)", m.otherField("WEB01.example.com", &o.RoleOld, true)),
+			ui.VBox(4, pageField("Or collected package folder", prow), note))
 		m.readRow("role", "Read old server", "Reading…", m.discoverServerMove)
 	case "dcs":
 		if m.dc == nil && !m.dcAsked {
 			m.dcAsked = true
 			m.loadDC()
 		}
-		m.add(nwHeading("Domain controllers"))
+		m.heading("Domain controllers")
 		var cs []*ui.Choice
 		sel := -1
 		for i, k := range dcKindCards {
@@ -335,22 +354,22 @@ func (m *NewMigration) renderTaskWhat() {
 		m.add(g)
 		forest := o.DCKind == "forest"
 		if forest {
-			m.two(formField("Server for the new forest (workgroup)", m.otherField("DC01 or 192.0.2.10", &o.DCNew, true)),
-				formField("New domain name", m.dcDomainField()))
-			m.two(formField("NetBIOS name", m.dcNetbiosField()), ui.Spacer())
+			m.two(pageField("Server for the new forest (workgroup)", m.otherField("DC01 or 192.0.2.10", &o.DCNew, true)),
+				pageField("New domain name", m.dcDomainField()))
+			m.two(pageField("NetBIOS name", m.dcNetbiosField()), ui.Spacer())
 			pass := formInput("", 0)
 			pass.Grow, pass.Password = 1, true
 			pass.SetValue(o.dcPass)
 			pass.OnChange = func(s string) { o.dcPass = s }
-			m.two(formField("The server's built-in Administrator", m.otherField(`DC01\Administrator`, &o.DCUser, false)), formField("Password", pass))
+			m.two(pageField("The server's built-in Administrator", m.otherField(`DC01\Administrator`, &o.DCUser, false)), pageField("Password", pass))
 			m.add(formHelp("It creates the forest and becomes the new domain's Administrator with the same password. Run this from another computer: the server restarts during the build."))
 		} else {
 			lab := "Old domain controller"
 			if o.DCKind == "add" {
 				lab = "A domain controller of the domain"
 			}
-			m.two(formField(lab, m.otherField("DC01.corp.example.com", &o.DCOld, true)),
-				formField("New Windows server", m.otherField("DC03.corp.example.com", &o.DCNew, true)))
+			m.two(pageField(lab, m.otherField("DC01.corp.example.com", &o.DCOld, true)),
+				pageField("New Windows server", m.otherField("DC03.corp.example.com", &o.DCNew, true)))
 		}
 		if m.dcRead() && o.msg["dc"] == "" {
 			if forest {
@@ -514,11 +533,11 @@ func (m *NewMigration) renderTaskWhere() {
 	case "shares":
 		remote := m.target == "fileremote"
 		if remote {
-			m.add(nwHeading("New file server"))
-			m.two(formField("New file server (name or address)", m.otherField("FS02.example.com", &o.ShareTarget, true)),
-				formField("Administrator account (optional)", m.otherField(`EXAMPLE\admin`, &o.ShareTargetUser, false)))
+			m.heading("New file server")
+			m.two(pageField("New file server (name or address)", m.otherField("FS02.example.com", &o.ShareTarget, true)),
+				pageField("Administrator account (optional)", m.otherField(`EXAMPLE\admin`, &o.ShareTargetUser, false)))
 		} else {
-			m.add(nwHeading("Destination folder on this server"))
+			m.heading("Destination folder on this server")
 		}
 		f := m.otherField(`D:\Shares`, &o.ShareFolder, false)
 		var w ui.Widget = f
@@ -529,25 +548,25 @@ func (m *NewMigration) renderTaskWhere() {
 			row.Align = ui.AlignCenter
 			w = row
 		}
-		m.add(formField("Folder for copied shares (optional)", w), formHelp("Leave empty to choose folders per share after reading."), note)
+		m.add(pageField("Folder for copied shares (optional)", w), formHelp("Leave empty to choose folders per share after reading."), note)
 	case "images":
-		m.add(nwHeading("Where the converted disk goes"))
+		m.heading("Where the converted disk goes")
 		f := m.otherField(`E:\Converted\server.vhdx`, &o.ImgTarget, false)
 		note := formHelp("")
 		note.Hidden = true
 		row := ui.HBox(8, f, PathBrowse(m.api, m.Post, f, note, PathPick{Title: "Choose the folder for the converted disk"}))
 		row.Align = ui.AlignCenter
-		m.add(formField("Destination path (optional)", row), formHelp("Leave empty to choose the file name in Convert disk images."), note)
+		m.add(pageField("Destination path (optional)", row), formHelp("Leave empty to choose the file name in Convert disk images."), note)
 	case "sqldbs":
-		m.add(nwHeading("Target SQL Server and backup share"))
-		m.two(formField("New SQL Server", m.otherField("NEWSQL.example.com", &o.SQLNew, true)),
-			formField("Shared backup folder (optional)", m.otherField(`\\NEWSQL\SQLBackup`, &o.SQLBackup, false)))
+		m.heading("Target SQL Server and backup share")
+		m.two(pageField("New SQL Server", m.otherField("NEWSQL.example.com", &o.SQLNew, true)),
+			pageField("Shared backup folder (optional)", m.otherField(`\\NEWSQL\SQLBackup`, &o.SQLBackup, false)))
 	case "roles":
-		m.add(nwHeading("New Windows server"))
-		m.add(formField("Target Windows server (empty uses this computer)", m.otherField("NEWSERVER01", &o.RoleNew, true)))
+		m.heading("New Windows server")
+		m.add(pageField("Target Windows server (empty uses this computer)", m.otherField("NEWSERVER01", &o.RoleNew, true)))
 	case "dcs":
-		m.add(nwHeading("New domain controller"))
-		m.add(formField("Windows server to promote", m.otherField("DC03.example.com", &o.DCNew, true)))
+		m.heading("New domain controller")
+		m.add(pageField("Windows server to promote", m.otherField("DC03.example.com", &o.DCNew, true)))
 	}
 }
 
@@ -557,7 +576,7 @@ func (m *NewMigration) renderOtherHow() {
 	md := ModeByID(m.method)
 	switch m.source {
 	case "shares":
-		m.add(nwHeading("Options for moving file shares"))
+		m.heading("Options for moving file shares")
 		var opts []ui.Option
 		for _, x := range [][2]string{{"0", "Copy once when I run Copy"}, {"15", "Keep copying every 15 minutes"}, {"30", "Keep copying every 30 minutes"}, {"60", "Keep copying every hour"}, {"240", "Keep copying every 4 hours"}, {"1440", "Keep copying once a day"}} {
 			opts = append(opts, ui.Option{Value: x[0], Text: x[1]})
@@ -565,10 +584,10 @@ func (m *NewMigration) renderOtherHow() {
 		s := pageSelect(opts, strconv.Itoa(o.ShareAuto))
 		s.FixedW = 320
 		s.OnChange = func(v string) { o.ShareAuto, _ = strconv.Atoi(v) }
-		m.add(formField("Repeat copy schedule", ui.HBox(0, s, ui.Spacer())), formHelp("Copies changed files while users keep working until you cut over."))
+		m.add(pageField("Repeat copy schedule", ui.HBox(0, s, ui.Spacer())), formHelp("Copies changed files while users keep working until you cut over."))
 		return
 	case "images":
-		m.add(nwHeading("Options for converting the disk image"))
+		m.heading("Options for converting the disk image")
 		var opts []ui.Option
 		for _, x := range [][2]string{{"vhdx", "VHDX (Hyper-V)"}, {"vhd", "VHD (older Hyper-V / legacy)"}, {"vmdk", "VMDK (VMware)"}, {"qcow2", "qcow2 (Proxmox / KVM)"}, {"raw", "raw (img)"}} {
 			opts = append(opts, ui.Option{Value: x[0], Text: x[1]})
@@ -580,11 +599,11 @@ func (m *NewMigration) renderOtherHow() {
 		s := pageSelect(opts, f)
 		s.FixedW = 320
 		s.OnChange = func(v string) { o.ImgFormat = v }
-		m.add(formField("Output format", ui.HBox(0, s, ui.Spacer())))
+		m.add(pageField("Output format", ui.HBox(0, s, ui.Spacer())))
 		m.add(nwCheck("Verify the output disk after writing", o.ImgVerify, func(on bool) { o.ImgVerify = on }))
 		return
 	case "sqldbs":
-		m.add(nwHeading("Databases and migration ways"))
+		m.heading("Databases and migration ways")
 		if m.sqlRead() && len(m.sq.Read.Source.Databases) > 0 {
 			m.add(formHelp("Each database gets a suggested method (log shipping, backup and restore, or distributed availability group) you can adjust in Move SQL databases from Jobs."))
 			dbs := m.sq.Read.Source.Databases
@@ -607,19 +626,24 @@ func (m *NewMigration) renderOtherHow() {
 		return
 	case "roles":
 		if m.method == "servermove" {
-			m.add(nwHeading("Live server role move"), formHelp("Reads IIS sites, certificates, local accounts, shares, scheduled tasks and roles over PowerShell remoting, copies them to the new server and restores with automatic rollback."))
+			m.heading("Live server role move")
+			m.add(formHelp("Reads IIS sites, certificates, local accounts, shares, scheduled tasks and roles over PowerShell remoting, copies them to the new server and restores with automatic rollback."))
 		} else {
-			m.add(nwHeading("Restore from a collected package"), formHelp("Checks every file against its SHA-256 manifest, backs up current configuration before changing each item, and restores roles onto this server."))
+			m.heading("Restore from a collected package")
+			m.add(formHelp("Checks every file against its SHA-256 manifest, backs up current configuration before changing each item, and restores roles onto this server."))
 		}
 		return
 	case "dcs":
 		switch o.DCKind {
 		case "forest":
-			m.add(nwHeading("How the forest is created"), formHelp("Checks that the names are free, adds the domain controller and DNS roles, creates the forest at functional level Windows Server 2016, restarts the server and checks that the domain, DNS, SYSVOL and NETLOGON work. The time source and DNS forwarders are set on it."))
+			m.heading("How the forest is created")
+			m.add(formHelp("Checks that the names are free, adds the domain controller and DNS roles, creates the forest at functional level Windows Server 2016, restarts the server and checks that the domain, DNS, SYSVOL and NETLOGON work. The time source and DNS forwarders are set on it."))
 		case "add":
-			m.add(nwHeading("How the domain controller is added"), formHelp("Joins the new Windows server to the domain if needed, promotes it with the site and folders suggested from the domain, and checks AD replication, SYSVOL and NETLOGON. Nothing else in the domain changes."))
+			m.heading("How the domain controller is added")
+			m.add(formHelp("Joins the new Windows server to the domain if needed, promotes it with the site and folders suggested from the domain, and checks AD replication, SYSVOL and NETLOGON. Nothing else in the domain changes."))
 		default:
-			m.add(nwHeading("How the domain controller moves"), formHelp(dcMoveHow))
+			m.heading("How the domain controller moves")
+			m.add(formHelp(dcMoveHow))
 		}
 		return
 	}
@@ -628,7 +652,8 @@ func (m *NewMigration) renderOtherHow() {
 		if note == "" {
 			note = "Added to Jobs so you can pair, copy and monitor from one place."
 		}
-		m.add(nwHeading(md.Name), formHelp(note))
+		m.heading(md.Name)
+		m.add(formHelp(note))
 	}
 }
 

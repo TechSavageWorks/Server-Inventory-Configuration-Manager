@@ -69,7 +69,7 @@ func (m *NewMigration) renderTaskHow() {
 	} else if m.target == "here" || m.target == "hvremote" {
 		label = NwTargetInfo[m.target][0]
 	}
-	m.add(nwHeading("VMs in this plan"))
+	m.heading("VMs in this plan")
 	m.add(formHelp("These VMs are added to one plan in Jobs using " + name + ". Copy and cut over each VM from Jobs (or open its Move VMs panel directly from its row)."))
 	last := m.st.VMware.Move
 	var rows [][]ui.Widget
@@ -206,7 +206,7 @@ func (m *NewMigration) renderQueue() {
 	if m.tb == nil {
 		m.tb = &nwTb{Bus: "virtio", NIC: "virtio", Quiesce: true, Map: map[string]nwTbNet{}}
 	}
-	m.add(nwHeading("Move these VMs to " + label))
+	m.heading("Move these VMs to " + label)
 	steps := []string{
 		"Build the receiver media once (Windows ADK and its Windows PE add-on, with the VirtIO drivers), then upload it to " + label + ".",
 		"Create and pair: each new VM starts from the receiver media with a pairing disc of its own, so it pairs with this computer by itself. Nothing is typed from its console. The disc is deleted at the cutover.",
@@ -372,7 +372,7 @@ func (m *NewMigration) tbSettings() ui.Widget {
 			if m.target == "nutanix" {
 				first = "Default container"
 			}
-			kids = append(kids, formField("Storage for the disks", sel(append([]NwChoice{{ID: "", Name: first}}, storages...), tb.Storage, func(x string) { tb.Storage = x })))
+			kids = append(kids, pageField("Storage for the disks", sel(append([]NwChoice{{ID: "", Name: first}}, storages...), tb.Storage, func(x string) { tb.Storage = x })))
 		} else {
 			ph := "Container UUID"
 			if m.target == "proxmox" {
@@ -382,12 +382,12 @@ func (m *NewMigration) tbSettings() ui.Widget {
 			f.Grow = 1
 			f.SetValue(tb.Storage)
 			f.OnChange = func(s string) { tb.Storage = strings.TrimSpace(s) }
-			kids = append(kids, formField("Storage for the disks", f))
+			kids = append(kids, pageField("Storage for the disks", f))
 		}
 	}
 	kids = append(kids,
-		formField("Disk bus", sel([]NwChoice{{"virtio", "VirtIO"}, {"scsi", "SCSI"}, {"sata", "SATA"}, {"ide", "IDE"}}, tb.Bus, func(x string) { tb.Bus = x })),
-		formField("Network adapter", sel([]NwChoice{{"virtio", "VirtIO"}, {"e1000", "Intel E1000"}}, tb.NIC, func(x string) { tb.NIC = x })))
+		pageField("Disk bus", sel([]NwChoice{{"virtio", "VirtIO"}, {"scsi", "SCSI"}, {"sata", "SATA"}, {"ide", "IDE"}}, tb.Bus, func(x string) { tb.Bus = x })),
+		pageField("Network adapter", sel([]NwChoice{{"virtio", "VirtIO"}, {"e1000", "Intel E1000"}}, tb.NIC, func(x string) { tb.NIC = x })))
 	nets := map[string]bool{}
 	for _, vm := range m.pickedVMs() {
 		for _, n := range vm.NICs {
@@ -411,7 +411,7 @@ func (m *NewMigration) tbSettings() ui.Widget {
 			lab = shown + ": VLAN"
 		}
 		if len(networks) > 0 {
-			kids = append(kids, formField(lab, sel(append([]NwChoice{{ID: "", Name: "Choose a network"}}, networks...), cur.Network, func(x string) {
+			kids = append(kids, pageField(lab, sel(append([]NwChoice{{ID: "", Name: "Choose a network"}}, networks...), cur.Network, func(x string) {
 				c := tb.Map[n]
 				c.Network = x
 				tb.Map[n] = c
@@ -429,7 +429,7 @@ func (m *NewMigration) tbSettings() ui.Widget {
 				c.Network = strings.TrimSpace(s)
 				tb.Map[n] = c
 			}
-			kids = append(kids, formField(lab, f))
+			kids = append(kids, pageField(lab, f))
 		}
 		if m.target == "proxmox" {
 			f := formInput("0", 0)
@@ -440,7 +440,7 @@ func (m *NewMigration) tbSettings() ui.Widget {
 				c.VLAN, _ = strconv.Atoi(strings.TrimSpace(s))
 				tb.Map[n] = c
 			}
-			kids = append(kids, formField(shown+": VLAN tag", f))
+			kids = append(kids, pageField(shown+": VLAN tag", f))
 		}
 	}
 	kids = append(kids,

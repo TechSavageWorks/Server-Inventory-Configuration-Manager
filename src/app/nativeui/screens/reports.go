@@ -670,6 +670,15 @@ type equalCols struct {
 	Top bool
 	// Stretch makes every column as tall as the row (align-items:stretch).
 	Stretch bool
+	// Fill, when set, makes as many columns as fit at this least width
+	// (repeat(auto-fill,minmax(Fill,1fr))).
+	Fill float64
+}
+
+func (e *equalCols) fill(w float64) {
+	if e.Fill > 0 {
+		e.n = int(math.Max(1, math.Floor((w+e.gap)/(e.Fill+e.gap))))
+	}
 }
 
 func (e *equalCols) span(i int) float64 {
@@ -689,6 +698,7 @@ func (e *equalCols) colW(w float64) float64 {
 }
 
 func (e *equalCols) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	e.fill(avail.W)
 	cw, h := e.colW(avail.W), 0.0
 	for i, c := range e.Children {
 		w := cw*e.span(i) + e.gap*(e.span(i)-1)
@@ -701,6 +711,7 @@ func (e *equalCols) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 }
 
 func (e *equalCols) Layout(x *ui.Ctx, r ui.Rect) {
+	e.fill(r.W)
 	e.Bounds = r
 	cw := e.colW(r.W)
 	px := r.X
