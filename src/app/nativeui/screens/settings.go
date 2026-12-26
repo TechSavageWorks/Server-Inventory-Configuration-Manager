@@ -356,7 +356,7 @@ func (s *Settings) build() {
 	s.vddk = newVddkPanel(s)
 	s.auto = newAutoPanel(s)
 	if s.o.Updates != nil {
-		s.upd = newUpdPage(s.o.Updates, s)
+		s.upd = newUpdPage(s.o.Updates, s.Close)
 	}
 	bodies := map[string]ui.Widget{
 		"general":    s.buildGeneral(),

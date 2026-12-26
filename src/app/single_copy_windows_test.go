@@ -131,3 +131,41 @@ func TestTheStartThatEndsAnUpdateIsNeverRefused(t *testing.T) {
 		t.Fatal("the updated version was refused")
 	}
 }
+
+// Rule 428: the message of a second copy stays above every other window, and
+// only this process's own message is raised.
+func TestTheSecondCopysMessageIsRaised(t *testing.T) {
+	caption := "Second copy test " + strconv.Itoa(os.Getpid())
+	if ownMessageWindow(caption) != 0 {
+		t.Fatal("found a message that is not open")
+	}
+	answer := make(chan int, 1)
+	go func() { answer <- frontMessageBox("Test", caption, mbRetryCancel|mbIconWarning) }()
+	var window uintptr
+	for i := 0; i < 100 && window == 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+		window = ownMessageWindow(caption)
+	}
+	if window == 0 {
+		t.Fatal("the message did not open")
+	}
+	// Undo topmost, as a window behind the others: raising must bring it back.
+	procSetWindowPos.Call(window, ^uintptr(1), 0, 0, 0, 0, 0x0002|0x0001)
+	raiseMessageWindow(window)
+	style, _, _ := user32.NewProc("GetWindowLongW").Call(window, ^uintptr(19)) // GWL_EXSTYLE
+	if style&0x8 == 0 {
+		t.Error("the message is not above the other windows")
+	}
+	if now, _, _ := procGetForegroundWindow.Call(); now != window {
+		t.Log("Windows kept another window active")
+	}
+	procPostMessageWUpdate.Call(window, wmClose, 0, 0)
+	select {
+	case got := <-answer:
+		if got == idRetry {
+			t.Fatal("closing it must not count as Retry")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the message did not close")
+	}
+}

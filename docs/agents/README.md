@@ -600,3 +600,31 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [418](rules/411-420.md#rule-418) | The end of a change journal that was cut off is found through its holes |
 | [419](rules/411-420.md#rule-419) | Folder lists are compared every round |
 | [420](rules/411-420.md#rule-420) | The final drive copy takes files that a running program still holds open |
+| [421](rules/421-430.md#rule-421) | A pass that compares every file copies what the journal names, whatever the time says |
+| [422](rules/421-430.md#rule-422) | A member server gets its address back a minute after its start |
+| [423](rules/421-430.md#rule-423) | The after-cutover checks go by the target's record of the cutover |
+| [424](rules/421-430.md#rule-424) | A plain job's cutover compares everything before the services stop |
+| [425](rules/421-430.md#rule-425) | A change journal that is too short says so and has one button |
+| [426](rules/421-430.md#rule-426) | Page files read as free space in disk copies |
+| [427](rules/421-430.md#rule-427) | A stop during a write does not cost a round its place |
+| [428](rules/421-430.md#rule-428) | Only one open copy of the application works on a data folder |
+| [429](rules/421-430.md#rule-429) | Comparing first does not cancel the read after the restart |
+| [430](rules/421-430.md#rule-430) | A named SQL instance that cannot be looked up is not a failed instance |
+| [431](rules/431-440.md#rule-431) | The preparation script is loaded while the old server shuts down |
+| [432](rules/431-440.md#rule-432) | Only a copied file that cannot be read fails the read after the restart |
+| [433](rules/431-440.md#rule-433) | The Cut over window warns when the last copy reads a whole disk |
+| [434](rules/431-440.md#rule-434) | Windows is asked which files are in use when the journal does not go back far enough |
+| [435](rules/431-440.md#rule-435) | Clusters reserved behind the change journal's last record are read |
+| [436](rules/431-440.md#rule-436) | The agent makes a small change journal larger by itself |
+| [437](rules/431-440.md#rule-437) | The app says how long the old server's services are down |
+| [438](rules/431-440.md#rule-438) | Permissions are compared before the stop when the last comparison cannot count |
+| [439](rules/431-440.md#rule-439) | A version-only change reuses the Windows pass of the tree it came from |
+| [440](rules/431-440.md#rule-440) | Drive Toolkit, a separate program: moves Windows to a new drive, extends drives, moves partitions |
+| [441](rules/441-450.md#rule-441) | A live cutover spends no time on waits of its own |
+| [442](rules/441-450.md#rule-442) | Drive Toolkit asks each drive for its own health report and warns before copying |
+| [443](rules/441-450.md#rule-443) | Drive Toolkit shows what uses a drive's space and cleans up only what is ticked |
+| [444](rules/441-450.md#rule-444) | Drive Toolkit brings what changed since the copy over before it switches drives |
+| [445](rules/441-450.md#rule-445) | A roll back asks only what nobody knows, and takes effect at once |
+| [446](rules/441-450.md#rule-446) | A cutover whose last report never arrived ends on the moved server's own word |
+| [447](rules/441-450.md#rule-447) | A person can stop a cutover at any moment before the restart |
+| [451](rules/451-460.md#rule-451) | A button in Tasks never moves because the state changed |

@@ -339,6 +339,20 @@ func TestExpectedDowntimeFlagsWhatWouldMakeItLong(t *testing.T) {
 		}
 	}
 	plan.Pairs[1].NoJournal = ""
+	// One that is too short has its button too, and does not lengthen the
+	// estimate while the last pass left a checkpoint (rule 425).
+	was := plan.Pairs[1].FinalFrom
+	plan.Pairs[1].FinalFrom, plan.Pairs[1].JournalShort = vsCursor{ID: "00000001-0000000000000002", Next: 5}, 64<<20
+	found := false
+	for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now, Remote: true}).Flags {
+		if f.ID == "journal-E" {
+			found = f.Action == "journalgrow" && f.Severity == "info" && f.AddsSec == 0 && f.Label == "Make the change journal of E: larger" && strings.Contains(f.Text, "change journal, 64 MB)")
+		}
+	}
+	if !found {
+		t.Fatal("no button for a journal that is too short")
+	}
+	plan.Pairs[1].FinalFrom, plan.Pairs[1].JournalShort = was, 0
 	if f := flags["perms-C"]; f.Action != "secsweep" || f.AddsSec <= 0 || !strings.Contains(f.Text, "no comparison") {
 		t.Fatalf("perms C: %+v", f)
 	}
@@ -524,6 +538,32 @@ func TestTheExpectedDowntimeEndsWhenTheServicesAreBack(t *testing.T) {
 		t.Fatalf("a restart that was only ordered counted as done: %+v", d.Steps)
 	}
 	if d.Confidence == "high" || d.Total < 330 || d.Max < d.Total {
+		t.Fatalf("%+v", d)
+	}
+	// Rule 433: the window says why, about how long and what helps.
+	in.View.Status.Notes = []string{replOpenUnknownNote("C:"), replOpenUnknownNote("System Reserved")}
+	in.View.Status.ShortJournals = []replShortJournal{{Drive: "C", Size: 32 << 20, Want: 128 << 20}}
+	flags := map[string]ahFlag{}
+	for _, f := range ahEvaluate(in, now).Downtime.Flags {
+		flags[f.ID] = f
+	}
+	c, other := flags["whole-C"], flags["whole-"]
+	if c.Severity != "long" || c.AddsSec != 78 || c.Action != "journalgrow" || !strings.Contains(c.Text, "which took 78 s") || !strings.Contains(c.Text, "make the change journal of C: larger, restart the old server once and let a round finish.") {
+		t.Fatalf("%+v", c)
+	}
+	if other.Text == "" || other.AddsSec != 0 || other.Action != "" {
+		t.Fatalf("%+v", other)
+	}
+	in.View.Status.ShortJournals[0].Want = 0 // made larger already
+	if d := replWholeDrives(in.View.Status, 0)[0]; strings.Contains(d.Text, "larger") || strings.Contains(d.Text, "took") || !strings.Contains(d.Text, "well before the cutover, restart the old server once") {
+		t.Fatal(d.Text)
+	}
+	if w := ceEstimateMigration(mhMigration{}, ceContext{AgentJob: &in.View}, ceOptions{}, now).Warnings; len(w) != 2 || !strings.Contains(w[0], "restart the old server once") {
+		t.Fatal(w)
+	}
+	// An agent from before rule 434 gets the fix with its update.
+	in.View.Status.Notes = []string{strings.TrimSuffix(replOpenUnknownNote("C:"), " "+replOpenNoAnswer)}
+	if d := replWholeDrives(in.View.Status, 0)[0]; d.Want != 0 || !strings.Contains(d.Text, "update the agent on the old server") || !strings.Contains(d.Text, "does not have to restart") {
 		t.Fatalf("%+v", d)
 	}
 	in.View.Status.Notes = nil

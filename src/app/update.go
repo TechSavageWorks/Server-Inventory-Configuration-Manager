@@ -26,7 +26,6 @@ const (
 	updateCheckInterval  = 5 * time.Minute
 	updateFocusInterval  = 2 * time.Minute
 	updateParentExitWait = 3 * time.Minute
-	binaryIdentityPrefix = "SICM_BINARY_ID|Server-Inventory-Configuration-Manager|"
 )
 
 var binaryIdentityMarker = binaryIdentityPrefix + appVersion + "|"
@@ -146,6 +145,7 @@ type updateRuntime struct {
 	testManifest   *updateManifest // last test prerelease (Test channel only)
 	offered        bool            // currentManifest is offered for install
 	prefs          updatePrefs     // Settings\update-prefs.json (update_prefs.go)
+	exit           func()          // closes a program that has no local server, for the install
 }
 
 type healthMarker struct {
@@ -171,7 +171,7 @@ func (a *application) initializeUpdater() error {
 	if strings.TrimSpace(root) == "" {
 		return errors.New("LOCALAPPDATA is unavailable")
 	}
-	a.update.appDataRoot = filepath.Join(root, "Server Inventory Configuration Manager")
+	a.update.appDataRoot = filepath.Join(root, updateDataFolder)
 	a.update.settingsDir = filepath.Join(a.update.appDataRoot, "Settings")
 	a.update.logsDir = filepath.Join(a.update.appDataRoot, "Logs")
 	updateRoot := filepath.Join(a.update.appDataRoot, "Updates")
@@ -180,7 +180,9 @@ func (a *application) initializeUpdater() error {
 	a.update.readyDir = filepath.Join(updateRoot, "Ready")
 	a.update.rollbackDir = filepath.Join(a.update.appDataRoot, "Rollback")
 	a.update.healthDir = filepath.Join(a.update.appDataRoot, "Health")
-	a.lcAttach()
+	if !driveOnly {
+		a.lcAttach()
+	}
 	for _, dir := range []string{a.update.appDataRoot, a.update.settingsDir, a.update.logsDir, a.update.cacheDir, a.update.downloadsDir, a.update.readyDir, a.update.rollbackDir, a.update.healthDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("could not create application data directory %q: %w", dir, err)
@@ -520,7 +522,12 @@ func (a *application) performUpdateCheck(etag string, manual bool) {
 	var retryAfter time.Duration
 	var err error
 	var fresh manualCheckResult
-	if manual {
+	if updateTagsURL != "" {
+		manifest, etag, retryAfter, err = checkTags(a.updateClient(), updateTagsURL, appVersion, etag, resultCache.Manifest)
+		if err == nil {
+			resultCache.Manifest, resultCache.ETag = manifest, etag
+		}
+	} else if manual {
 		// Rule 304: no ETag, no-cache, and the releases API when the feed
 		// names nothing newer.
 		apiUntil, _ := time.Parse(time.RFC3339, resultCache.ReleaseAPIBackoffUntilUTC)
@@ -1280,6 +1287,10 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 	a.logUpdate("Started update installer PID=%d target=%s version=%s", command.Process.Pid, currentPath, readyVersion)
 	go func() {
 		time.Sleep(800 * time.Millisecond)
+		if a.update.exit != nil {
+			a.update.exit()
+			return
+		}
 		a.stopServer()
 	}()
 	return nil
@@ -1420,7 +1431,10 @@ func runUpdateHelper(args []string) int {
 	// is confirmed (or the old one is back), like Network Toolkit's updater.
 	progress := startUpdateProgressWindow(expectedVersion)
 	defer progress.Close()
-	priorProfile := previousBrowserProfile(parentPID, target)
+	priorProfile := ""
+	if !driveOnly {
+		priorProfile = previousBrowserProfile(parentPID, target)
+	}
 	if priorProfile != "" {
 		time.Sleep(150 * time.Millisecond) // allow the install POST response to finish
 		if err := closeScopedBrowser(priorProfile); err != nil {
@@ -1454,7 +1468,7 @@ func runUpdateHelper(args []string) int {
 			}
 		}
 	}()
-	if parentPID > 0 {
+	if parentPID > 0 && !driveOnly {
 		closeOrphanedApplicationBrowsers()
 	}
 	progress.Set("Checking the update...")

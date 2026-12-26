@@ -579,3 +579,129 @@ func TestAfterCutoverChecksShowTheReadSweep(t *testing.T) {
 		}
 	}
 }
+
+// Rule 422: a moved server that restarted minutes ago is starting, not failed.
+func TestAMovedServerThatIsStillStartingIsNoFailure(t *testing.T) {
+	now := time.Now()
+	view := func(ago time.Duration) *lcView {
+		return &lcView{Agent: "a1", Job: "j1", Steps: []lcStep{{ID: "restart", State: "done", StartedAt: now.Add(-ago)}}}
+	}
+	if !acStarting(view(5*time.Minute), "a1", "j1", now) || acStarting(view(time.Hour), "a1", "j1", now) ||
+		acStarting(view(time.Minute), "a1", "j2", now) || acStarting(nil, "a1", "j1", now) || acStarting(&lcView{Agent: "a1", Job: "j1"}, "a1", "j1", now) {
+		t.Fatal("wrong time")
+	}
+	c := acEvaluate(acFacts{AnswerErr: "timeout", Starting: true}, nil)
+	if len(c) != 1 || c[0].Result != "running" || !strings.Contains(c[0].Evidence, "restarts once more") {
+		t.Fatalf("%+v", c)
+	}
+}
+
+// Rule 423: the console on another computer goes by the record the Target
+// Service last reported, also when that was just before the restart.
+func TestAStartingMovedServerIsSeenFromAnotherComputer(t *testing.T) {
+	now := time.Now()
+	row := func(v *lcView, ago time.Duration, reachable bool) []replTargetRow {
+		return []replTargetRow{{ID: "other"}, {ID: "t1", Live: replTargetLive{Reachable: reachable, LastContact: now.Add(-ago), Info: &replTargetInfo{LiveCut: v}}}}
+	}
+	restarted := &lcView{Agent: "a1", Job: "j1", Done: true, Steps: []lcStep{{ID: "restart", State: "done", StartedAt: now.Add(-3 * time.Minute)}}}
+	before := &lcView{Agent: "a1", Job: "j1", Running: true, Steps: []lcStep{{ID: "shutdown", State: "done"}, {ID: "restart"}}}
+	copying := &lcView{Agent: "a1", Job: "j1", Running: true, Steps: []lcStep{{ID: "drives", State: "running"}, {ID: "shutdown"}}}
+	rolled := &lcView{Agent: "a1", Job: "j1", Running: true, RolledBack: now, Steps: before.Steps}
+	for _, c := range []struct {
+		name string
+		rows []replTargetRow
+		job  string
+		want bool
+	}{
+		{"restarted", row(restarted, 3*time.Minute, false), "j1", true},
+		{"last heard before the restart", row(before, 3*time.Minute, false), "j1", true},
+		{"long ago", row(before, time.Hour, false), "j1", false},
+		{"still answering", row(before, time.Second, true), "j1", false},
+		{"old server still on", row(copying, time.Minute, false), "j1", false},
+		{"rolled back", row(rolled, time.Minute, false), "j1", false},
+		{"another job", row(restarted, time.Minute, false), "j2", false},
+		{"no target", nil, "j1", false},
+	} {
+		if _, got := acCutover(nil, c.rows, "a1", c.job, now); got != c.want {
+			t.Errorf("%s: starting = %v", c.name, got)
+		}
+	}
+	// The other facts of the checks come from the same record.
+	v := &lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter, Steps: []lcStep{{ID: "drives", Marks: []lcDriveMark{{Letter: "D"}}}}}
+	cut, _ := acCutover(nil, row(v, time.Hour, false), "a1", "j1", now)
+	if got := acSweepDrives(cut, nil, "a1", "j1"); len(got) != 1 || got[0] != "D" {
+		t.Fatalf("the read after the restart is skipped: %v", got)
+	}
+	// Rule 429: without the drives in that record, the target's plan names
+	// them, and when nothing does the row says that the read did not run.
+	bare := &lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter, Steps: []lcStep{{ID: "drives", State: "done"}}}
+	rows := row(bare, time.Hour, false)
+	rows[1].Live.Info.VolSyncPlan = &vsPlan{Agent: "a1", Job: "j1", Pairs: []vsPair{{Letter: "D", Dest: `E:\`}}}
+	if got := acSweepDrives(bare, acDrivePlan(&vsPlan{Job: "other"}, rows, "a1", "j1"), "a1", "j1"); len(got) != 1 || got[0] != "D" {
+		t.Fatalf("the target's plan was not used: %v", got)
+	}
+	if !acSweepWanted(bare, "a1", "j1") || acSweepWanted(&lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter}, "a1", "j1") || acSweepWanted(bare, "a1", "j2") {
+		t.Fatal("wanted")
+	}
+	if c, ok := acSweepRow(acFacts{SweepWanted: true}); !ok || c.Result != "warn" || !strings.Contains(c.Evidence, "did not run") {
+		t.Fatalf("a chosen read that did not run is not shown: %+v", c)
+	}
+	// This console's own newer record wins.
+	own := &lcView{Agent: "a1", Job: "j1", Started: now}
+	if cut, _ := acCutover(own, row(restarted, time.Minute, false), "a1", "j1", now); cut != own {
+		t.Fatal("an older record of the target replaced this console's")
+	}
+}
+
+func TestAServiceOfAStartingMovedServerIsNoFailure(t *testing.T) {
+	result := func(starting bool, state, identity string) string {
+		f := acFacts{Answered: true, Identity: identity, Starting: starting, Services: map[string]string{"mssql$reports": state}}
+		if state == "" {
+			f.Services = map[string]string{}
+		}
+		for _, c := range acEvaluate(f, []string{"MSSQL$REPORTS"}) {
+			if c.ID == "svc:MSSQL$REPORTS" {
+				return c.Result
+			}
+		}
+		return "none"
+	}
+	for _, c := range []struct {
+		starting        bool
+		state, identity string
+		want            string
+	}{
+		{true, "Stopped", "moved", "running"}, {true, "Pending or paused", "moved", "running"},
+		{false, "Stopped", "moved", "fail"}, {true, "", "moved", "fail"},
+		{true, "Running", "moved", "pass"}, {true, "Stopped", "old", "fail"},
+	} {
+		if got := result(c.starting, c.state, c.identity); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}
+
+// Rule 430: network error 26 is the lookup of the instance's name, not the
+// instance, so it is no failure while the instance's service runs.
+func TestAnInstanceThatCannotBeLookedUpIsAWarning(t *testing.T) {
+	lookup := "a network-related error occurred (provider: SQL Network Interfaces, error: 26 - Error Locating Server/Instance Specified)"
+	for _, c := range []struct{ instance, text, state, want string }{
+		{`REH-SRC\REPORTS`, lookup, "Running", "warn"},
+		{`REH-SRC\REPORTS`, lookup, "Stopped", "fail"},
+		{`REH-SRC\REPORTS`, lookup, "", "fail"},
+		{`REH-SRC`, lookup, "Running", "fail"},
+		{`REH-SRC\REPORTS`, "error: 40 - Could not open a connection", "Running", "fail"},
+		{`REH-SRC\REPORTS`, "error: 260", "Running", "fail"},
+	} {
+		f := acFacts{Answered: true, Identity: "moved", Services: map[string]string{"mssql$reports": c.state}, SQL: []acSQLResult{{Instance: c.instance, Text: c.text}}}
+		got := ""
+		for _, r := range acEvaluate(f, nil) {
+			if strings.HasPrefix(r.ID, "sql:") {
+				got = r.Result
+			}
+		}
+		if got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}

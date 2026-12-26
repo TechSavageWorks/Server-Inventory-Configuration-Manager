@@ -546,7 +546,7 @@ func ahDuePerms(plan *vsPlan, pressed bool, now time.Time) ahDue {
 			continue
 		}
 		s := p.SecSweep
-		if vsSecSweepDue(p, now) || pressed && s != nil && now.Sub(s.At) >= ahSweepPressedAge {
+		if vsSecSweepDue(p, now) || pressed && s != nil && (now.Sub(s.At) >= ahSweepPressedAge || s.Through.ID == "") {
 			d.Letter = append(d.Letter, strings.ToUpper(p.Letter))
 		}
 	}
@@ -614,6 +614,7 @@ type ahDowntimeInput struct {
 	// say (rule 415); Apps is nil without services to wait for.
 	StopSec, LastRoundSec int64
 	LastRoundWhole        bool
+	WholeDrives           []replWholeDrive
 	Apps                  *ceSubstep
 	Rehearsal             *lcPrepRehearsal
 	// SwapReuse: the swap check will be reused (no CheckFiles in the
@@ -650,7 +651,7 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		out.Steps = append(out.Steps, s)
 	}
 	flag := func(f ahFlag) {
-		if in.Remote && f.Action != "" && f.Action != "swapcheck" && f.Action != "journalon" {
+		if in.Remote && f.Action != "" && f.Action != "swapcheck" && f.Action != "journalon" && f.Action != "journalgrow" {
 			// The fix runs where the drive plan is.
 			f.Text += " Do it on the target server, which holds the drive copies."
 			f.Action, f.Label = "", ""
@@ -683,6 +684,16 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 		}
 		add(s)
 	}
+	for i, d := range in.WholeDrives {
+		f := ahFlag{ID: "whole-" + d.Drive, Severity: "long", Text: d.Text}
+		if i == 0 {
+			f.AddsSec = in.LastRoundSec // one round reads them all
+		}
+		if d.Want > 0 {
+			f.Action, f.Label = "journalgrow", "Make the change journal of "+d.Drive+": larger"
+		}
+		flag(f)
+	}
 
 	// 2. The final copy (drives run side by side: the longest counts) and
 	// 3. the re-check of the changed set and the permissions.
@@ -708,6 +719,13 @@ func ahDowntimeOf(in ahDowntimeInput) ahDowntime {
 				continue
 			}
 			journal := vsFinalJournalLikely(p) && mode != vsVerifyDowntime
+			if text := vsJournalShortText(p); text != "" && journal {
+				f := ahFlag{ID: "journal-" + strings.ToUpper(p.Letter), Severity: "info", Text: text}
+				if journalWant(p.JournalShort) > 0 {
+					f.Action, f.Label = "journalgrow", "Make the change journal of "+L+" larger"
+				}
+				flag(f)
+			}
 			c, v := fp.TotalSec, int64(0)
 			if journal {
 				// Measured, a drive may need less than the usual time.
@@ -1130,7 +1148,7 @@ func ahEvaluate(in rdyInput, now time.Time) *ahView {
 
 	stopSec, roundSec, whole := ahRoundTimes(in.View.Status)
 	v.Downtime = ahDowntimeOf(ahDowntimeInput{
-		StopSec: stopSec, LastRoundSec: roundSec, LastRoundWhole: whole, Apps: a.Apps,
+		StopSec: stopSec, LastRoundSec: roundSec, LastRoundWhole: whole, WholeDrives: replWholeDrives(in.View.Status, roundSec), Apps: a.Apps,
 		Plan: plan, Verify: a.Verify, Now: now, DC: dc,
 		ShutdownSec: a.ShutdownSec, PrepareSec: a.PrepareSec, RestartSec: a.RestartSec,
 		Rehearsal: a.Rehearsal, SwapReuse: swapReuse.Reused, SwapWhy: swapReuse.Why,

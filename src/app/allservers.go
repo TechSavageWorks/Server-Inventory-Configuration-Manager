@@ -816,7 +816,12 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	if hasDrives && (vs.issueCount > 0 || !vs.seeded) {
 		acts = asRemoveAction(acts, asActCutover)
 	}
-	if !row.CutoverAt.IsZero() && row.State != asCutOver {
+	if !st.CutoverAsked.IsZero() && st.State != replStateCutDone {
+		acts = append(asRemoveAction(acts, asActCutover), asActCancelCut)
+		if row.State != asUnreachable && row.State != asChecking {
+			row.Reason = "Preparing the cutover: everything is compared while the server works. No service is stopped yet."
+		}
+	} else if !row.CutoverAt.IsZero() && row.State != asCutOver {
 		acts = append(acts, asActCancelCut)
 	}
 	row.Actions = acts

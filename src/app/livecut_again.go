@@ -1,0 +1,196 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// Rule 441: an old server that starts again during its cutover. Its services
+// run again then, and people can write to it, while the target already has
+// its last copy. A cutover that only waited for it to go off again would
+// lose those writes without a word, so it stops instead. The agent's own
+// reading of how long its Windows runs settles it. Without that, a server
+// that had stopped answering and then answers for lcOffBackFor counts as
+// started again too. A stopped cutover asks before it carries on
+// (lcCarriedState).
+
+// lcOffBackFor is how long a server that had stopped answering may answer
+// again before the cutover stops. One answer can come from a server that is
+// still shutting down.
+const lcOffBackFor = 20 * time.Second
+
+// errLcRolledBack ends a cutover on this computer that was rolled back while
+// it ran.
+var errLcRolledBack = errors.New("the move was rolled back, so this cutover ended. This computer stays as it is")
+
+// lcStartedAgain says whether a server whose Windows runs for awake, read at
+// at, started after it was first asked to shut down. Both spans are measured
+// by one clock each, so the two computers' clocks don't have to agree.
+func lcStartedAgain(awake time.Duration, asked, at time.Time) bool {
+	return awake > 0 && !asked.IsZero() && awake < at.Sub(asked)
+}
+
+// lcBeside keeps the last answer to a question that is asked beside other
+// work, at most every five seconds and one at a time.
+type lcBeside struct {
+	Ask func() (replJobView, error)
+
+	mu    sync.Mutex
+	busy  bool
+	asked time.Time
+	at    time.Time
+	view  replJobView
+	ok    bool
+}
+
+// lcBesideAge is how long an answer counts.
+const lcBesideAge = 10 * time.Second
+
+// Last returns the last answer and when it was asked for, and asks again.
+// It never waits for longer than a moment, which is enough for a computer
+// that answers.
+func (b *lcBeside) Last(now time.Time) (replJobView, time.Time, bool) {
+	b.mu.Lock()
+	if !b.busy && (b.asked.IsZero() || now.Sub(b.asked) >= 5*time.Second) {
+		b.busy, b.asked = true, now
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			view, err := b.Ask()
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.busy, b.at, b.view, b.ok = false, now, view, err == nil
+		}()
+		b.mu.Unlock()
+		select {
+		case <-done:
+		case <-time.After(300 * time.Millisecond):
+		}
+		b.mu.Lock()
+	}
+	defer b.mu.Unlock()
+	return b.view, b.at, b.ok && now.Sub(b.at) < lcBesideAge
+}
+
+// lcBackText is why a cutover stops when the old server came back.
+func lcBackText(started bool, answering string) string {
+	if started {
+		return fmt.Sprintf("the old server started again after it was asked to shut down (still answering: %s), so its services may run again and what is saved there now is not on this computer. This computer did not take its place. Choose Roll back the move, then cut over again", answering)
+	}
+	return fmt.Sprintf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", answering)
+}
+
+// AskShutdown records when the old server is first asked to shut down,
+// before the request is sent: a Windows that started later was started again.
+func (r *lcRunner) AskShutdown(at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.offFirstAt.IsZero() {
+		r.offFirstAt = at.UTC()
+		r.saveLocked()
+	}
+}
+
+// OffFirstAt is when the old server was first asked to shut down.
+func (r *lcRunner) OffFirstAt() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.offFirstAt
+}
+
+// cameBack records that the old server came back during this cutover, so
+// carrying on asks first whether it was used.
+func (r *lcRunner) cameBack(at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view != nil {
+		r.view.CameBack = at.UTC()
+		r.saveLocked()
+	}
+}
+
+// StopFor ends this job's running cutover after what it does right now: it
+// was rolled back, so it must not prepare or restart anything any more.
+func (r *lcRunner) StopFor(job string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil || !r.view.Running || r.view.Job != job || r.mode == "failover" {
+		return false
+	}
+	r.stopAsked, r.stopWhy = true, errLcRolledBack
+	return true
+}
+
+// lcActStop is a person's Stop the cutover (rule 447).
+const lcActStop = "stop"
+
+// errLcHeld ends a cutover that a person stopped before the restart.
+var errLcHeld = errors.New("it was stopped as asked, before this computer restarted as the moved server. This computer stays as it is. Choose Continue the cutover to carry on, or Roll back the move")
+
+// Hold is Stop the cutover: this job's running cutover ends after the part it
+// works on. A yes means that it cannot restart this computer any more; a no,
+// that nothing runs or that the restart was already given out.
+func (r *lcRunner) Hold(job string, at time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil || !r.view.Running || r.view.Job != job || r.mode == "failover" || r.restarting {
+		return false
+	}
+	if !r.stopAsked {
+		r.stopAsked, r.stopWhy, r.view.StopAsked = true, errLcHeld, at.UTC()
+		r.saveLocked()
+	}
+	return true
+}
+
+// takeRestart is the last moment at which the cutover can still be stopped.
+func (r *lcRunner) takeRestart() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restarting = !r.stopAsked
+	return r.restarting
+}
+
+// StopWhy is why this run was stopped.
+func (r *lcRunner) StopWhy() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopWhy == nil {
+		return errLcRolledBack
+	}
+	return r.stopWhy
+}
+
+// RolledBackNow says whether a roll back stopped this run.
+func (r *lcRunner) RolledBackNow() bool {
+	return r.Stopped() && r.StopWhy() == errLcRolledBack
+}
+
+// Stopped says whether StopFor or Hold ended this run.
+func (r *lcRunner) Stopped() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopAsked
+}
+
+// lcStopHeard is what the target answered to Stop the cutover, for the log of
+// the computer where it was chosen.
+func lcStopHeard(status int, body []byte, err error) string {
+	if err != nil {
+		return "The target did not answer (" + err.Error() + "), so it is not confirmed as stopped."
+	}
+	if status/100 == 2 {
+		return "The target confirmed: it does not restart as the moved server."
+	}
+	var said struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &said)
+	if said.Error == "" {
+		said.Error = fmt.Sprintf("HTTP %d", status)
+	}
+	return "Not stopped: " + said.Error
+}

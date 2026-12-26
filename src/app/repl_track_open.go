@@ -11,6 +11,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -63,7 +65,24 @@ func replJournalReachesStart(first int64, oldest, started time.Time) bool {
 
 // replOpenUnknownNote is what the job says while such a volume is read whole.
 func replOpenUnknownNote(label string) string {
-	return label + replReadWholeText + "because " + replOpenUnknownText + "."
+	return label + replReadWholeText + "because " + replOpenUnknownText + ". " + replOpenNoAnswer
+}
+
+// replOpenNoAnswer tells these agents, which ask (rule 434), from older ones.
+const replOpenNoAnswer = "Windows did not say which files are in use."
+
+// replAskFiles picks the files to ask Windows about when the journal does not
+// go back to the last start (rule 434): the others have a record in what the
+// journal still held at the round's position, from first up to mark. A shadow
+// copy can give a file that is open a later one.
+func replAskFiles(files []replMFTFile, first, mark int64) []replMFTFile {
+	out := []replMFTFile{}
+	for _, f := range files {
+		if f.USN < first || f.USN >= mark {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 var errReplOpenUnknown = errors.New(replOpenUnknownText)
@@ -173,4 +192,48 @@ const replFinalWholeText = "because nothing was compared whole shortly before th
 func replFinalWhole(ctx context.Context, track replVolumeTrack, now time.Time) bool {
 	kind, _ := ctx.Value(replReadKey{}).(string)
 	return kind == replReadFinal && (track.Whole == 0 || now.Unix() < track.Whole || now.Unix()-track.Whole > int64(replWholeForFinal/time.Second))
+}
+
+// replLargeRead is the size from which the log names a file a round reads
+// whole, because it changed or is still open.
+const replLargeRead = 100 << 20
+
+// replLargeReads collects those files of one volume.
+type replLargeReads struct {
+	files []replLargeFile
+}
+
+type replLargeFile struct {
+	name string
+	size int64
+	open bool
+}
+
+func (l *replLargeReads) add(name string, size int64, open bool) {
+	if replIsPageFile(replMFTName{Parent: 5, Name: strings.TrimPrefix(name, `\`)}) || strings.HasSuffix(strings.ToLower(name), replDiffAreaSuffix) {
+		return // reads as free space
+	}
+	l.files = append(l.files, replLargeFile{name, size, open})
+}
+
+// text names the largest ones, "" when there are none.
+func (l *replLargeReads) text() string {
+	const most = 5
+	if len(l.files) == 0 {
+		return ""
+	}
+	sort.SliceStable(l.files, func(i, j int) bool { return l.files[i].size > l.files[j].size })
+	names := []string{}
+	for i, f := range l.files {
+		if i == most {
+			names = append(names, fmt.Sprintf("%d more", len(l.files)-most))
+			break
+		}
+		name := f.name + " " + vmFormatBytes(f.size)
+		if f.open {
+			name += " (open)"
+		}
+		names = append(names, name)
+	}
+	return fmt.Sprintf("the largest of the changed files, each read whole, with its size: %s.", strings.Join(names, ", "))
 }

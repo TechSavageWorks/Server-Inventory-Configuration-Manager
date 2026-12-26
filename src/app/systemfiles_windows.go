@@ -328,14 +328,17 @@ func (a *application) sfUndo() *userMsg {
 	return nil
 }
 
-// sfRestart restarts this computer in 30 seconds into the one-time swap.
-func (a *application) sfRestart() *userMsg {
+// sfRestart restarts this computer after delay seconds into the one-time swap.
+func (a *application) sfRestart(delay int) *userMsg {
 	rec := a.sfLoadRecord()
 	if !sfReady(rec) {
 		return &userMsg{Say: "The old server's files are not ready to be swapped in yet.", Do: "Run Cut over again."}
 	}
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil {
+		return m
+	}
 	shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
-	command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", "Swapping in the moved server's files.")
+	command := exec.Command(shutdown, "/r", "/t", strconv.Itoa(delay), "/d", "p:4:2", "/c", "Swapping in the moved server's files.")
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if out, err := command.CombinedOutput(); err != nil {
 		return &userMsg{Say: "Windows did not accept the restart.", Do: "Restart this computer yourself; the swap runs once at the next start.", Details: strings.TrimSpace(string(out))}

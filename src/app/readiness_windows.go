@@ -488,6 +488,36 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 			}
 		}
 		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "journalgrow":
+		// Rule 425: only this press changes the size of a drive's journal.
+		drive := strings.ToUpper(strings.TrimSpace(input.Drive))
+		if !replSnapDrive.MatchString(drive) {
+			a.replFail(response, http.StatusBadRequest, "Choose the drive whose change journal is made larger.")
+			return
+		}
+		want := journalShortWant(view.Status, in.Plan, drive)
+		if want == 0 {
+			a.replFail(response, http.StatusConflict, "The change journal of "+drive+": does not need to be larger now.")
+			return
+		}
+		agent, ok := client.(interface {
+			growJournal(context.Context, string, int64) (int64, error)
+		})
+		if !ok {
+			a.replFail(response, http.StatusConflict, "The change journal of "+drive+": cannot be made larger through this connection to the old server.")
+			return
+		}
+		size, err := agent.growJournal(ctx, drive, want)
+		if err != nil {
+			a.replFail(response, http.StatusBadGateway, "The change journal of "+drive+": was not made larger: "+strings.TrimSuffix(err.Error(), ".")+".")
+			return
+		}
+		a.replLog("Made the change journal of " + drive + ": on the old server of " + view.Spec.Name + " larger (" + journalSizeText(size) + ").")
+		a.jobLog(view.Spec.ID, "The change journal of %s: was made larger with the button and now holds up to %s.", drive, journalSizeText(size))
+		if volSyncPlanMatchesJob(a.vsPlanCopy(), input.Agent, view.Spec.ID) {
+			a.vsSetPair(drive, func(q *vsPair) { q.JournalShort = 0 })
+		}
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "bmc":
 		if err := a.ahRecordBMC(input.Agent, input.Address); err != nil {
 			a.replFail(response, http.StatusBadRequest, "The controller was not recorded: "+err.Error()+".")

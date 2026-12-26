@@ -41,7 +41,7 @@ const dcMoveCmd = "@echo off\r\n\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.
 func dcMoveFiles(job string, authoritative bool) map[string]string {
 	opts, _ := json.Marshal(dcMoveOptions{Job: job, Authoritative: authoritative, PreparedAt: time.Now().UTC()})
 	return map[string]string{
-		"Complete-DcMove.ps1": bhB64(append([]byte("\ufeff"), dcMoveScript...)),
+		"Complete-DcMove.ps1": bhB64(dcMoveScript),
 		"Complete-DcMove.cmd": bhB64([]byte(dcMoveCmd)),
 		"dc-move.json":        bhB64(opts),
 	}
@@ -245,7 +245,7 @@ func (a *application) dcRunRemote(ctx context.Context, computer, mode string) (m
 	}
 	defer os.RemoveAll(dir)
 	script := filepath.Join(dir, "Complete-DcMove.ps1")
-	if err := os.WriteFile(script, append([]byte("\ufeff"), dcMoveScript...), 0600); err != nil {
+	if err := os.WriteFile(script, dcMoveScript, 0600); err != nil {
 		return nil, err
 	}
 	host, _ := os.Hostname()

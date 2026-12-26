@@ -1,8 +1,90 @@
-## Open-file copy fault fixed, less cutover downtime · 3.6.52 prepared (2026-12-23, not published yet)
+## Tasks buttons stay in place · 3.6.62 prepared (2026-12-24, not published yet)
 
-- Carries #1304 (rules 400 to 414 and the open-file copy fault fix), updater redesign #1296 (rule 393) and the lab driver fix #1291. Version 3.6.52 in `main.go` and the collector.
-- The lab passed its cutovers on 45f110ec. The old server's agent and the Target Service need the update too: the copy fixes run there.
-- No downtime number is promised until the lab measures one with change tracking on.
+- Carries #1360 (rule 451, merged as 055770bb): the buttons under a job's Tasks stay in place when a server needs a fix. Version 3.6.62 in `main.go` and the collector.
+- Page change only; the agent and the Target Service do not need this update.
+
+## Stop the cutover and a simpler roll back · 3.6.61 prepared (2026-12-24, not published yet)
+
+- Carries #1351 (merged as d9b0d933): Stop the cutover ends a running cutover at any point before the new server restarts, and Continue the cutover carries on afterwards. Roll back the move asks less and no longer asks about new data when the new server never started as the moved one. A cutover no longer shows as Running for good when the computer running it loses its connection at the end. Version 3.6.61 in `main.go` and the collector.
+- Lab passed every step: a normal cutover, stop then roll back, stop then continue, a roll back after the restart, and the lost connection.
+- One page test ("A Target Service that is too old…") has a race in the test itself; its fix comes with the next PR from the build thread.
+- The batch also carries Drive Toolkit 0.5.0 (#1355) and 0.6.0 (#1357), which publish as their own releases; they are not in these notes.
+- The app and the new server's Target Service need the update.
+
+## Shorter live cutover downtime · 3.6.60 published (2026-12-24)
+
+- [3.6.60](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.60) shipped at 03:22 UTC from [7a97aaf56eaf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7a97aaf56eafd7cf7c4e3a6127015add9c650099) (prep #1350, batch #1352, publish #1354; [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51497787470)). EXE SHA-256 `9e0e33053477d82d151035722689be96f633df82d8a0bd88cf92fa3aa20c20f5`, 53,335,848 bytes.
+- Carries #1349: the app's own waits are taken out of a live cutover's downtime (the old server shuts down 2 seconds after the request instead of 40, off-checks every 3 seconds, the target restarts 10 seconds after the cutover instead of 30, downtime counted from the moment the services stop). An old server that starts again during a cutover now stops it; Roll back the move ends a cutover still waiting on the target; the two first-start scripts are signed correctly again (broken in 3.6.8 to 3.6.59). Version 3.6.60 in `main.go` and the collector.
+- Lab: SQL Server was down a little over 4 minutes, against about 5 and a half with 3.6.59.
+- Known gap, also in earlier versions: if the computer that runs the cutover loses its connection at the end, the cutover can keep showing Running there.
+- The batch also carried Drive Toolkit 0.4.0 (#1333), which publishes as its own release. Its whole-Windows VM test ran on the batch and passed, because it builds from the same `src/app` package.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51500031402) and from [3.6.59](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51500036296) to 3.6.60 each passed 46 checks.
+
+## Permissions compared before the stop · 3.6.59 published (2026-12-23)
+
+- [3.6.59](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.59) shipped at 22:55 UTC from [c9a2ae7b667e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c9a2ae7b667ef6c20fcd94a4623f2decf6c8bb5e) via #1344, batch #1345 and #1346. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51456580110) passed. See the [published verification](docs/VALIDATION.md#3659-published-verification).
+- Carries #1340: when the last permission comparison of a data drive copied as files was made without a usable change journal, the app makes it again within hours, and at a cutover with still none it compares every owner, permission and audit setting before the services stop. Audit settings only the copy had are now repaired. The last copy of a drive counts only if it started after the services stopped. Closes the known issue of 3.6.58. The app, the Target Service and the old server's agent need the update.
+- The signed build of #1340's head 0a5297d0 passed a full lab cutover; access, owner and audit changes made in the last two minutes before the stop all arrived.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458868081) and from [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51458873442) to 3.6.59 each passed 46 checks.
+
+## Drive Toolkit, a separate program (2026-12-23)
+
+- [User page](docs/DRIVE_TOOLKIT.md), rule 440. Own version in `release/DRIVE_TOOLKIT`, own releases under `drive-toolkit-v…` tags, never GitHub's latest release. Build with `python scripts/build_drive_toolkit.py --tests`.
+- Tested with virtual disks and a whole Windows 11 in a virtual machine. Not yet tested on physical drives.
+
+## Journals made larger by themselves, real downtime · 3.6.58 published (2026-12-23)
+
+- [3.6.58](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.58) shipped at 20:35 UTC from [bd582f131275](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bd582f1312752341a7341e8ded91a0e6ccac13ba) via #1339, batch #1341 and #1342. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51430402087) passed. See the [published verification](docs/VALIDATION.md#3658-published-verification).
+- Carries #1334 (rules 436 and 437): for disks copied as blocks, the agent makes a small change journal on the old server larger by itself before the first copy (up to 512 MB, then up to 1 GB if a round still finds it too small; never smaller, a drive short of space is left alone, a job setting turns it off). A cutover shows since when the old server's services are down, also while it is stopped and waits, and the checks after it have a Downtime row. The old server's agent needs the update too.
+- The signed lab build 2ac7ca82 passed its lab cutover.
+- Known issue, also in earlier versions: a permission changed shortly before a cutover can be missing on the moved server in one mixed case (data drive copied as files, Windows drive as a disk, permissions compared without a usable journal); the final copy step warns. The next release fixes it.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51432703430) and from [3.6.57](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51432707062) to 3.6.58 each passed 46 checks.
+
+## Quick last copy without a restart · 3.6.57 published (2026-12-23)
+
+- [3.6.57](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.57) shipped at 19:21 UTC from [f907870fcf9d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f907870fcf9d584fe346b37c241e5022de3c2865) via #1335, batch #1336 and #1337. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51415786490) passed. See the [published verification](docs/VALIDATION.md#3657-published-verification).
+- Carries #1329 (rules 434 and 435): when the change journal of a disk copied as blocks does not go back to the old server's last start, the agent asks Windows during one full round which files are in use, and later rounds read those files and what changed, so no restart or larger journal is needed. The last round of a cutover never asks; when asking fails, everything is as before. The old server's agent needs the update too.
+- The signed lab build 5be60213 passed its lab cutover.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51418190778) and from [3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51418194941) to 3.6.57 each passed 46 checks.
+
+## Warning before a long last copy · 3.6.56 published (2026-12-23)
+
+- [3.6.56](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.56) shipped at 17:19 UTC from [7551c0d25229](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7551c0d25229c34631c9d996c11c43057b1a64a2) via #1328, batch #1330 and #1331. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390346123) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51390347242) passed. See the [published verification](docs/VALIDATION.md#3656-published-verification).
+- Carries #1324: the Cut over window says beforehand when the last copy of a disk copied as blocks has to read everything in use because the change journal does not go back to the old server's last start, with the drive, the reason, the last round's time and a button that makes the journal larger. It never blocks the cutover. Only the app needs the update.
+- Known issue: the long last copy itself is still there, as in 3.6.52 to 3.6.55.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393326786) and from [3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51393331615) to 3.6.56 each passed 46 checks.
+
+## Short change journal said, read after the restart fixed · 3.6.55 published (2026-12-23)
+
+- [3.6.55](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.55) shipped at 16:07 UTC from [fc1a8370e52a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fc1a8370e52a944f705e22998b8afdae9655973e) via #1323, batch #1325 and #1326. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51374139424) passed; its publish job was re-run once after GitHub answered the release creation with HTTP 500 (no release or tag had been made). [Main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51374139934) passed. See the [published verification](docs/VALIDATION.md#3655-published-verification).
+- Carries #1318 (rules 425 to 432): a change journal too short is shown with one button that makes it larger; page files read as free space in disk copies; a stop during a write no longer forces a whole comparison; one open copy of the app per data folder; the read after the restart always runs when the window showed it and fails only for a copied file that can't be read; a named SQL instance that can't be looked up is a warning while its service runs; "Check the copy" loads ahead. The old server's agent and the Target Service need the update too.
+- The signed lab build of #1318 (dfdab965) passed all four lab tests.
+- Known issue: on a disk copied as blocks, when the change journal does not go back to the old server's last start, the last round reads everything in use while the services are stopped.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51379189955) and from [3.6.54](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51379195652) to 3.6.55 each passed 46 checks.
+
+## Compare before the stop, Starting after a cutover · 3.6.54 published (2026-12-23)
+
+- [3.6.54](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.54) shipped at 13:53 UTC from [a0b776b2bfbf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0b776b2bfbf5726d0d2c290328de522210522d2) via #1319, batch #1320 and #1321. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51347146855) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51347147316) passed. See the [published verification](docs/VALIDATION.md#3654-published-verification).
+- Carries #1316 (rule 424: Cut over now on a plain replication job compares everything while the services still run and stops them only after that) and #1312 (rule 423: after a cutover run through a Target Service, the checks say Starting instead of Fail for up to 15 minutes, also from another computer). The old server's agent and the Target Service need the update too.
+- Lab: #1316 on a server with 13 GB in use, SQL Server stopped 3 min 14 s before the cutover finished; #1312 showed no false Fails and all data matched. One run each on one server.
+- Known issue, the same in 3.6.53: the chosen read of every copied file after the restart neither runs visibly nor reports. The fix is in #1318 for the next release.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51351719939) and from [3.6.53](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51351726097) to 3.6.54 each passed 46 checks.
+
+## Open-file case for drives copied as files fixed · 3.6.53 published (2026-12-23)
+
+- [3.6.53](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.53) shipped at 11:50 UTC from [c3d08da02ea2](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c3d08da02ea2a07dc09ad5fa709a8a851f07af45) via #1313, batch #1314 and #1315. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51323116046) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51323116738) passed. See the [published verification](docs/VALIDATION.md#3653-published-verification).
+- Carries #1308 (every file the old server's change journal names is copied again in a full compare; a domain server gets its old address back about a minute after its first start) and the 3.6.52 record #1311. The old server's agent and the Target Service need the update too.
+- The lab passed a cutover on the signed build of #1308's head 0186a821: 1,476 of 1,476 files and the SQL Server tables matched, and services were back after 6 min 14 s in one run on one server.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51326065423) and from [3.6.52](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51326069172) to 3.6.53 each passed 46 checks.
+- Next: #1312 (after-cutover checks show Starting instead of Fail while the moved server starts).
+
+## Open-file copy fault fixed, less cutover downtime · 3.6.52 published (2026-12-23)
+
+- [3.6.52](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.52) shipped at 10:03 UTC from [a6d485959aa4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a6d485959aa4a8e5ddc14a9ada4b975d5342b210) via #1307, batch #1309 and #1310. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51303026369) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51303026785) passed. See the [published verification](docs/VALIDATION.md#3652-published-verification).
+- Carries #1304 (rules 400 to 414 and the open-file copy fault fix), the updater redesign #1296 (rule 393), the lab driver fix #1291 and the 3.6.51 record #1306. The old server's agent and the Target Service need the update too: the copy fixes run there.
+- The lab passed its cutovers on 45f110ec, which has the same app code. No downtime number is promised.
+- Still open for drives copied as files: a full compare goes by size and time and can pass over a change that kept both; the notes say so, and 3.6.53 is planned to fix it.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51305939395) and from [3.6.51](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51305944039) to 3.6.52 each passed 46 checks.
 
 ## Live cutovers through the target, less downtime · 3.6.51 published (2026-12-23)
 

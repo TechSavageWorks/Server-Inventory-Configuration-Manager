@@ -49,24 +49,26 @@ type vsPair struct {
 	LastFinal          bool           `json:"lastFinal,omitempty"`
 	FinalAt            time.Time      `json:"finalAt,omitempty"`
 	FinalOK            bool           `json:"finalOk,omitempty"`
-	Files              int64          `json:"files"`
-	Dirs               int64          `json:"dirs,omitempty"` // last pass's folder count, for the permission check's estimate (rule 300)
-	Copied             int64          `json:"copied"`
-	Bytes              int64          `json:"bytes"`
-	SourceBytes        int64          `json:"sourceBytes,omitempty"`
-	SyncedFiles        int64          `json:"syncedFiles,omitempty"`
-	SyncedBytes        int64          `json:"syncedBytes,omitempty"`
-	SkippedFiles       int64          `json:"skippedFiles,omitempty"`
-	SkippedBytes       int64          `json:"skippedBytes,omitempty"`
-	SnapBytes          int64          `json:"snapBytes,omitempty"`
-	Failed             int64          `json:"failed"`
-	FailedFiles        []string       `json:"failedFiles,omitempty"`
-	FailedDetails      []vsFailedFile `json:"failedDetails,omitempty"`
-	SnapError          string         `json:"snapError,omitempty"`
-	Error              string         `json:"error,omitempty"`
-	Note               string         `json:"note,omitempty"`
-	RootACL            bool           `json:"rootAcl,omitempty"`
-	Resume             bool           `json:"resume,omitempty"`
+	// FinalBegan is when that last copy started (rule 438).
+	FinalBegan    time.Time      `json:"finalBegan,omitempty"`
+	Files         int64          `json:"files"`
+	Dirs          int64          `json:"dirs,omitempty"` // last pass's folder count, for the permission check's estimate (rule 300)
+	Copied        int64          `json:"copied"`
+	Bytes         int64          `json:"bytes"`
+	SourceBytes   int64          `json:"sourceBytes,omitempty"`
+	SyncedFiles   int64          `json:"syncedFiles,omitempty"`
+	SyncedBytes   int64          `json:"syncedBytes,omitempty"`
+	SkippedFiles  int64          `json:"skippedFiles,omitempty"`
+	SkippedBytes  int64          `json:"skippedBytes,omitempty"`
+	SnapBytes     int64          `json:"snapBytes,omitempty"`
+	Failed        int64          `json:"failed"`
+	FailedFiles   []string       `json:"failedFiles,omitempty"`
+	FailedDetails []vsFailedFile `json:"failedDetails,omitempty"`
+	SnapError     string         `json:"snapError,omitempty"`
+	Error         string         `json:"error,omitempty"`
+	Note          string         `json:"note,omitempty"`
+	RootACL       bool           `json:"rootAcl,omitempty"`
+	Resume        bool           `json:"resume,omitempty"`
 	// Full says the last pass stopped, or did not start, because the drive
 	// it copies into is almost full (rule 226). It copies again on its
 	// schedule and goes on by itself once space is freed.
@@ -136,6 +138,9 @@ type vsPair struct {
 	// NoJournal is why the last complete pass could not read the old drive's
 	// change journal, "" when it could (rule 396).
 	NoJournal string `json:"noJournal,omitempty"`
+	// JournalShort is the size of the old drive's change journal when it no
+	// longer held everything since the last pass, 0 when it did (rule 425).
+	JournalShort int64 `json:"journalShort,omitempty"`
 	// FinalRun is what the last final copy did, or is doing.
 	FinalRun *vsFinalRun `json:"finalRun,omitempty"`
 	// SecSweep is the last comparison of every item's security made while
@@ -1193,13 +1198,14 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
-	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", time.Time{}
+	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.JournalShort, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", 0, time.Time{}
 	q.SecSweep, q.NoAudit = nil, false
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
 	q.RetryAt, q.Reconnects = time.Time{}, 0
 	q.LastPass, q.LastOK, q.FinalAt, q.LastFinal, q.SnapAt = time.Time{}, time.Time{}, time.Time{}, false, time.Time{}
+	q.FinalBegan = time.Time{}
 	q.StartedAt, q.SampledAt, q.Resume, q.Full, q.Slow = time.Time{}, time.Time{}, false, false, false
 	q.PassBytes = nil
 	q.Files, q.Copied, q.Bytes = 0, 0, 0

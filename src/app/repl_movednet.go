@@ -22,11 +22,27 @@ import (
 
 // replMovedNetFile records that the agent looked at the moved server's
 // network, so it acts at most once.
+// replMovedNetHas is replMovedNetPlan's reason when nothing has to be done.
+const replMovedNetHas = "an adapter already has an address"
+
+// replMovedNetSettleLooks is how often the address is looked for after the
+// restart, replMovedNetLook apart.
+const replMovedNetSettleLooks = 120
+
 const replMovedNetFile = "moved-network.json"
 
 // replMovedNetWait is how long after the start the agent leaves the
 // startup lines to give the address back first.
 const replMovedNetWait = 4 * time.Minute
+
+// A member server's startup lines cannot run without a domain controller, so
+// waiting for them there only adds to the downtime (rule 422). The agent looks
+// from replMovedNetEarly on, and acts once two looks replMovedNetLook apart
+// agree, which leaves DHCP and the new adapter's driver their time.
+const (
+	replMovedNetEarly = 45 * time.Second
+	replMovedNetLook  = 15 * time.Second
+)
 
 // replStaticIP is one adapter's static IPv4 settings, as Windows keeps them
 // under Tcpip\Parameters\Interfaces\{GUID}.
@@ -55,7 +71,7 @@ func replMovedNetPlan(static []replStaticIP, live []replLiveNIC) (string, replSt
 	for _, nic := range live {
 		present[strings.ToUpper(nic.Guid)] = true
 		if nic.Usable {
-			return "", replStaticIP{}, "an adapter already has an address"
+			return "", replStaticIP{}, replMovedNetHas
 		}
 	}
 	var old []replStaticIP
@@ -95,9 +111,47 @@ type replMovedNetRecord struct {
 // replMovedNetFixer is the platform side: Windows only.
 type replMovedNetFixer interface {
 	Uptime() time.Duration
+	// NeedsDomainController says whether this is a domain member that is
+	// not a domain controller itself.
+	NeedsDomainController() bool
 	MovedNetState() ([]replStaticIP, []replLiveNIC, error)
 	SetStaticIP(adapter string, settings replStaticIP) error
 	Restart(reason string, log func(string)) error
+}
+
+// replMovedNetReady waits until the agent may act: replMovedNetWait after the
+// start, or on a member server as soon as two looks in a row agree on the same
+// adapter and address. It answers false when sleep was ended.
+func replMovedNetReady(fixer replMovedNetFixer, sleep func(time.Duration) bool) bool {
+	last := ""
+	for {
+		up := fixer.Uptime()
+		if up >= replMovedNetWait {
+			return true
+		}
+		if !fixer.NeedsDomainController() {
+			return sleep(replMovedNetWait - up)
+		}
+		if up < replMovedNetEarly {
+			if !sleep(replMovedNetEarly - up) {
+				return false
+			}
+			continue
+		}
+		now := ""
+		if static, live, err := fixer.MovedNetState(); err == nil {
+			if adapter, settings, _ := replMovedNetPlan(static, live); adapter != "" {
+				now = adapter + "=" + strings.Join(settings.IPs, ",")
+			}
+		}
+		if now != "" && now == last {
+			return true
+		}
+		last = now
+		if !sleep(replMovedNetLook) {
+			return false
+		}
+	}
 }
 
 // restoreMovedNetwork runs once on a moved server (rule 339).
@@ -107,15 +161,19 @@ func (a *replAgent) restoreMovedNetwork(stop <-chan struct{}) {
 		return
 	}
 	path := filepath.Join(a.dir, replMovedNetFile)
-	if _, err := os.Stat(path); err == nil {
+	if raw, err := os.ReadFile(path); err == nil {
+		a.settleMovedNetwork(fixer, raw, path, stop)
 		return
 	}
-	if wait := replMovedNetWait - fixer.Uptime(); wait > 0 {
+	if !replMovedNetReady(fixer, func(d time.Duration) bool {
 		select {
 		case <-stop:
-			return
-		case <-time.After(wait):
+			return false
+		case <-time.After(d):
+			return true
 		}
+	}) {
+		return
 	}
 	static, live, err := fixer.MovedNetState()
 	rec := replMovedNetRecord{At: a.now().UTC()}
@@ -134,9 +192,9 @@ func (a *replAgent) restoreMovedNetwork(stop <-chan struct{}) {
 		if err := fixer.SetStaticIP(target, settings); err != nil {
 			rec.Result, rec.Message = "failed", "The moved server has no network address and the old address "+strings.Join(settings.IPs, ", ")+" could not be given to its adapter: "+err.Error()+". Set the address by hand on the moved server."
 		} else {
-			rec.Result, rec.Message = "restored", "The moved server's new adapter had no address, so its first-start fix-up could not reach a domain controller. Gave it the old server's address "+strings.Join(settings.IPs, ", ")+"; restarting once so the fix-up runs."
+			rec.Result, rec.Message = "restored", "The moved server had no network address. It got the old server's address "+strings.Join(settings.IPs, ", ")+" back and restarts once to finish its setup."
 		}
-	case reason == "an adapter already has an address":
+	case reason == replMovedNetHas:
 		rec.Result, rec.Message = "not-needed", "The moved server has a network address."
 	default:
 		rec.Result, rec.Message = "skipped", "The moved server has no network address and the agent left it alone: "+reason+". Set the address by hand on the moved server."
@@ -157,6 +215,38 @@ func (a *replAgent) restoreMovedNetwork(stop <-chan struct{}) {
 	if rec.Result == "restored" {
 		if err := fixer.Restart("The moved server got its old address back; restarting so its first-start fix-up runs.", log); err != nil {
 			log("Could not restart: " + err.Error() + ". Restart the moved server so its first-start fix-up runs.")
+		}
+	}
+}
+
+// settleMovedNetwork clears the "got its address back" alert after the restart
+// it announced, once the moved server has a network address: then there is
+// nothing left for a person to do (rule 437).
+func (a *replAgent) settleMovedNetwork(fixer replMovedNetFixer, raw []byte, path string, stop <-chan struct{}) {
+	var rec replMovedNetRecord
+	if json.Unmarshal(raw, &rec) != nil || rec.Result != "restored" {
+		return
+	}
+	for look := 0; look < replMovedNetSettleLooks; look++ {
+		if static, live, err := fixer.MovedNetState(); err == nil {
+			if _, _, reason := replMovedNetPlan(static, live); reason == replMovedNetHas {
+				rec.Result = "settled"
+				if out, err := json.MarshalIndent(rec, "", "  "); err != nil || os.WriteFile(path, out, 0o600) != nil {
+					return
+				}
+				a.mu.Lock()
+				for _, job := range a.sortedMovedJobsLocked() {
+					a.clearAlertsLocked(job, "moved-network")
+				}
+				a.saveLocked()
+				a.mu.Unlock()
+				return
+			}
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(replMovedNetLook):
 		}
 	}
 }

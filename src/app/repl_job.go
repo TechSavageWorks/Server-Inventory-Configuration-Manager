@@ -179,6 +179,9 @@ type replJobSpec struct {
 	// KeepSharesWritable turns off making the source's file shares
 	// read-only for clients during the final copy (rule 338; on by default).
 	KeepSharesWritable bool `json:"keepSharesWritable,omitempty"`
+	// KeepJournalSize turns off that the agent makes a small change journal
+	// larger by itself (rule 436; on by default).
+	KeepJournalSize bool `json:"keepJournalSize,omitempty"`
 	// FullReadAtCutover reads every used block in the final round instead
 	// of only what change tracking reports.
 	FullReadAtCutover bool `json:"fullReadAtCutover"`
@@ -431,11 +434,17 @@ type replJobStatus struct {
 	FinalCopyByTarget bool `json:"finalCopyByTarget,omitempty"`
 	// Public digest, never the private grant carried on the copied disk.
 	BootReceipt string `json:"bootReceipt,omitempty"`
+	// CutoverAsked is when a cutover was asked for that first compares
+	// everything while the services run (rule 424), until they are stopped.
+	CutoverAsked time.Time `json:"cutoverAsked,omitempty"`
 	// CutoverSetAt is when the scheduled cutover was set. A round that
 	// fails after it holds the schedule (AGENTS rule 260): the cutover is
 	// not started on a copy whose latest attempt failed.
 	CutoverSetAt time.Time `json:"cutoverSetAt,omitempty"`
 	Notes        []string  `json:"notes,omitempty"`
+	// ShortJournals are the drives the last round read whole because their
+	// change journal is too short (rule 425).
+	ShortJournals []replShortJournal `json:"shortJournals,omitempty"`
 	// LastProgress is when the running round last read or sent a chunk,
 	// and Phase what it was doing (copying, finishing); the console warns
 	// when it stops moving.
@@ -484,6 +493,12 @@ type replJobView struct {
 	// IdleSeconds is how long the running round has gone without reading
 	// or sending anything, measured on the agent's clock.
 	IdleSeconds int64 `json:"idleSeconds,omitempty"`
+	// StopAgeMs is how long ago the stop of the services began, measured on
+	// the agent's clock (rule 441).
+	StopAgeMs int64 `json:"stopAgeMs,omitempty"`
+	// AwakeMs is how long the agent's Windows runs since it started: a
+	// cutover sees by it that the old server was started again (rule 441).
+	AwakeMs int64 `json:"awakeMs,omitempty"`
 	// FailedOverAt is when this console saw the job finish its cutover,
 	// shown when the new machine's agent cannot report it (rule 224).
 	FailedOverAt time.Time `json:"failedOverAt,omitempty"`
@@ -499,6 +514,7 @@ type replOpenedDisks struct {
 	Sources  map[string]vmCopySource
 	Snapshot time.Time
 	Notes    []string
+	Short    []replShortJournal
 	// Ranges optionally limits a disk's round to changed areas, and Used
 	// to the areas in use (both nil: read everything).
 	Ranges map[string][]vmCopyRange
@@ -526,6 +542,15 @@ func (o *replOpenedDisks) startsOver() bool {
 		}
 	}
 	return false
+}
+
+// replDiskErrorText is what a disk's row says when its copy ends with an error.
+// A round that was stopped is no fault of the disk; the job says why it stopped.
+func replDiskErrorText(ctx context.Context, err error) string {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return ""
+	}
+	return err.Error()
 }
 
 func replStoppedText(startsOver bool) string {
@@ -709,6 +734,8 @@ type replJob struct {
 	verifyAhead bool
 	// aheadFor is the scheduled cutover that such a round was started for.
 	aheadFor time.Time
+	// ahead is the comparison before a cutover (repl_ahead.go, rule 424).
+	ahead replAhead
 	// cutoverBy is the console that drives this job's cutover (a key id,
 	// replConsoleID); only it may act on the job while its lease is fresh.
 	cutoverBy string
@@ -734,17 +761,21 @@ var replCutoverLease = 10 * time.Minute
 // replAgent runs jobs and keeps their records.
 type replAgent struct {
 	shutdownDelay time.Duration
-	sourcePin     string
-	bootDevice    string // local Windows hardware pin, independent of the copied installation
-	jobsNote      string // rule 334: the job records came from an earlier copy or were lost
-	mu            sync.Mutex
-	dir           string
-	platform      replPlatform
-	jobs          map[string]*replJob
-	alerts        []replAlert
-	alertID       int
-	now           func() time.Time
-	newSink       func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	// askedShutdownDelay is the delay of a shutdown that a live cutover asks
+	// for: that cutover waits for this server to be off, so the delay only
+	// lets the answer go out (rule 441).
+	askedShutdownDelay time.Duration
+	sourcePin          string
+	bootDevice         string // local Windows hardware pin, independent of the copied installation
+	jobsNote           string // rule 334: the job records came from an earlier copy or were lost
+	mu                 sync.Mutex
+	dir                string
+	platform           replPlatform
+	jobs               map[string]*replJob
+	alerts             []replAlert
+	alertID            int
+	now                func() time.Time
+	newSink            func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -855,7 +886,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		return nil, err
 	}
-	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second}
+	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second, askedShutdownDelay: 2 * time.Second}
 	a.newSink = func(ctx context.Context, link replReceiverLink, target string) (replSink, error) {
 		return newVMRemoteSink(ctx, link.Address, link.Thumbprint, link.Code, target)
 	}
@@ -885,6 +916,9 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
 		moved, movedAt := replMovedServerJobs(dir)
+		if len(moved) > 0 {
+			vsSweepMovedAt.Store(movedAt)
+		}
 		a.moved = moved
 		for _, item := range saved.Jobs {
 			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
@@ -927,6 +961,12 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.status.NextRun, job.status.LastError = time.Time{}, ""
 				job.recovery = nil
 			}
+			// Versions up to 3.6.53 left a stopped round's own error on its disk.
+			for i := range job.status.Disks {
+				if d := &job.status.Disks[i]; strings.HasSuffix(d.Error, context.Canceled.Error()) {
+					d.Error = ""
+				}
+			}
 			// A held cutover (rule 299) does not survive an agent restart:
 			// it rolls back below like any interrupted cutover.
 			job.status.Hold = nil
@@ -966,6 +1006,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			a.jobs[item.Spec.ID] = job
 		}
 		a.alerts, a.alertID = saved.Alerts, saved.AlertID
+		a.dropAskedLocked()
 	}
 	return a, nil
 }
@@ -1274,6 +1315,12 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 	}
 	if job.running && !job.status.LastProgress.IsZero() {
 		view.IdleSeconds = int64(now.Sub(job.status.LastProgress) / time.Second)
+	}
+	if p := job.status.ServiceStop; p != nil && !p.StartedAt.IsZero() && now.After(p.StartedAt) {
+		view.StopAgeMs = int64(now.Sub(p.StartedAt) / time.Millisecond)
+	}
+	if p, ok := a.platform.(interface{ Uptime() time.Duration }); ok {
+		view.AwakeMs = int64(p.Uptime() / time.Millisecond)
 	}
 	return view
 }
@@ -1668,6 +1715,10 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 	if job == nil {
 		return errors.New("there is no such job")
 	}
+	compareFirst := action == replActCutoverAhead
+	if compareFirst {
+		action = "cutover"
+	}
 	if err := a.cutoverOwnerCheckLocked(job, caller, action); err != nil {
 		return err
 	}
@@ -1857,7 +1908,8 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			}
 			startup = approval.parcel
 		}
-		if job.cancel != nil {
+		compareFirst = compareFirst && attempt == "" && approval == nil && job.wantsAhead(a.now())
+		if job.cancel != nil && !(compareFirst && job.running && job.ahead.running) {
 			job.cancel()
 		}
 		job.boot = startup
@@ -1872,6 +1924,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			job.cutoverBy = caller
 		}
 		a.logLocked(job, "Cutover was asked for%s.", a.consoleWordsLocked(caller))
+		if compareFirst {
+			a.askAheadLocked(job)
+		}
 	case "finish-by-hand":
 		// The operator finished the cutover themselves (the source is shut
 		// down and the new VM was started from the copies): the job stops
@@ -1910,13 +1965,13 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		previous, previousAttempt := job.status.Message, job.liveAttempt
 		job.liveAttempt = ""
-		job.status.Message = replShutdownNotice(job.spec.ReturnID != "")
+		job.status.Message = replShutdownNotice(job.spec.ReturnID != "", a.askedShutdownDelay)
 		if err := a.saveLocked(); err != nil {
 			job.status.Message, job.liveAttempt = previous, previousAttempt
 			return err
 		}
 		a.logLocked(job, "The console asked to shut the source server down after its cutover.")
-		a.queueShutdownLocked(job)
+		a.queueShutdownLocked(job, a.askedShutdownDelay)
 		return nil
 	case "stop-service":
 		return a.stopOneServiceLocked(job, service)
@@ -2116,8 +2171,15 @@ func (a *replAgent) Tick() {
 		if state == replStateCutDone || a.targetsBootDevice(job.spec) {
 			continue
 		}
+		if !job.cutover && !job.status.CutoverAsked.IsZero() {
+			job.status.CutoverAsked = time.Time{} // canceled, or stopped by Pause
+			changed = true
+		}
 		// Recovery point age.
-		if point := replDiskCopyAt(replJobView{Spec: job.spec, Status: job.status, RecoveryTracking: true}); !point.IsZero() && state != replStateHeld && !strings.HasPrefix(job.status.Message, "Rolled back") {
+		// The comparison before a cutover can take hours on purpose; its own
+		// failure or a stalled round still raises an alert (rule 424).
+		preparing := job.cutover && !job.status.CutoverAsked.IsZero()
+		if point := replDiskCopyAt(replJobView{Spec: job.spec, Status: job.status, RecoveryTracking: true}); !preparing && !point.IsZero() && state != replStateHeld && !strings.HasPrefix(job.status.Message, "Rolled back") {
 			age := now.Sub(point)
 			limit := time.Duration(job.spec.RPOMinutes) * time.Minute
 			if age > limit {
@@ -2162,6 +2224,9 @@ func (a *replAgent) Tick() {
 			job.cutover = true
 			job.spec.CutoverAt = nil
 			a.logLocked(job, "The scheduled cutover time has come.")
+			if job.wantsAhead(now) {
+				a.askAheadLocked(job)
+			}
 			changed = true
 		}
 		if at := job.spec.CutoverAt; !job.cutover && at != nil && state == replStateIdle && replAheadDue(job.spec, job.status, *at, job.aheadFor, now) && !time.Now().Before(a.updateHold) {
@@ -2174,6 +2239,10 @@ func (a *replAgent) Tick() {
 			continue
 		}
 		if job.cutover {
+			if a.tickAheadLocked(job, now) {
+				changed = true
+				continue
+			}
 			a.startLocked(job, true, false)
 			changed = true
 			continue
@@ -2288,7 +2357,11 @@ func replVerifiedWords(state *vmCopyState) string {
 func replCutoverNow(ctx context.Context, c interface {
 	Action(ctx context.Context, id, action string) error
 }, id string, st *replJobStatus) error {
-	if err := c.Action(ctx, id, "cutover"); err != nil {
+	err := c.Action(ctx, id, replActCutoverAhead)
+	if err != nil && strings.Contains(err.Error(), "unknown action") {
+		err = c.Action(ctx, id, "cutover") // an agent from before rule 424
+	}
+	if err != nil {
 		return err
 	}
 	if st == nil || st.State != replStatePaused {
@@ -2329,6 +2402,7 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 	job.liveReady = false
 	ahead := job.verifyAhead && !cutover
 	job.verifyAhead = false
+	job.ahead.running = ahead
 	ctx, cancel := context.WithCancel(context.Background())
 	job.running, job.cancel = true, cancel
 	job.status.LastStart = a.now().UTC()
@@ -2336,6 +2410,7 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 	if cutover {
 		job.stopCutover = cancel
 		job.parkedAt = time.Time{}
+		job.status.CutoverAsked = time.Time{}
 		job.status.FinalCopyByTarget = false
 		job.recovery = a.newServiceRecovery()
 		job.status.State, job.status.Message = replStateCutover, replCuttingOverText("stopping", len(job.spec.Disks))
@@ -2625,7 +2700,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Unlock()
 			}
 		}
-		opened, err := a.platform.OpenDisks(replWithRead(roundCtx, final, ahead), spec.ID, sources, spec.AllowLive, func(line string) {
+		opened, err := a.platform.OpenDisks(replWithJournal(replWithRead(roundCtx, final, ahead), !spec.KeepJournalSize), spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)
 		})
@@ -2646,6 +2721,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		// Unsaved, a restart only makes the next round compare everything.
 		a.saveLocked()
 		job.status.Notes = append(append([]string{}, opened.Notes...), leftOut...)
+		job.status.ShortJournals = opened.Short
 		// The job row's progress bar starts each round at zero; the last
 		// round's numbers would show it already done.
 		for index := range job.status.Disks {
@@ -2675,7 +2751,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
-					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, openErr.Error()
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, replDiskErrorText(roundCtx, openErr)
 					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
 						d.DurationSeconds = dd
 					}
@@ -2689,7 +2765,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
-					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, err.Error()
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, replDiskErrorText(roundCtx, err)
 					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
 						d.DurationSeconds = dd
 					}
@@ -2777,7 +2853,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				d.DurationSeconds = diskDur
 				d.Error = ""
 				if err != nil {
-					d.Error = err.Error()
+					d.Error = replDiskErrorText(roundCtx, err)
 				} else {
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
 					if job.liveNames == nil {
@@ -2915,6 +2991,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			job.status.Rounds++
 		}
 		job.status.Failures, job.status.LastError = 0, ""
+		if len(leftOut) == 0 && (ahead || verifyCopy) {
+			job.ahead.whole = a.now()
+		}
 		if job.status.InitialCopyAt.IsZero() && len(leftOut) == 0 {
 			job.status.InitialCopyAt = a.now().UTC()
 			if len(spec.Disks) == 0 {
@@ -3331,7 +3410,8 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	if n := len(job.status.RecentRounds); byTarget && n > 0 && job.status.RecentRounds[n-1].Final {
 		job.status.RecentRounds[n-1].FinalCopyByTarget = true
 	}
-	job.status.Message = replCutoverDoneMessage(byTarget, job.liveAttempt != "", job.status.RecoveryPoint)
+	live := job.liveAttempt != ""
+	job.status.Message = replCutoverDoneMessage(byTarget, live, job.status.RecoveryPoint)
 	a.clearAlertsLocked(job, "rpo")
 	a.clearAlertsLocked(job, "cutover")
 	// The target makes the final copy of a files-method job after this
@@ -3339,7 +3419,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	shutdown := spec.ShutdownAfterCutover && !byTarget
 	if shutdown {
 		job.liveAttempt = ""
-		job.status.Message += replShutdownNotice(spec.ReturnID != "")
+		job.status.Message += replShutdownNotice(spec.ReturnID != "", a.shutdownDelay)
 	} else if byTarget {
 		job.status.Message += "Leave this server running until the target has finished the final copy; the cutover on the target shuts it down."
 	} else {
@@ -3357,12 +3437,15 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	if byTarget {
 		a.logLocked(job, "Services stopped for the cutover. This server sent no disk data: the target makes the final copy of the drives.")
+	} else if live {
+		// The target still has its own steps to do (rule 437).
+		a.logLocked(job, "This server's part of the cutover is done: its last changes were sent and every disk was verified. The target makes the rest of the cutover.")
 	} else {
 		a.logLocked(job, "Cutover finished; every disk was verified.")
 	}
 	a.releaseTrackingLocked(job)
 	if shutdown {
-		a.queueShutdownLocked(job)
+		a.queueShutdownLocked(job, a.shutdownDelay)
 	}
 	a.mu.Unlock()
 }
@@ -3382,24 +3465,27 @@ func replCutoverDoneMessage(byTarget, live bool, point time.Time) string {
 	return text
 }
 
-func replShutdownNotice(returning bool) string {
+func replShutdownNotice(returning bool, delay time.Duration) string {
 	next := "Confirm the source server is off before starting its copy."
 	if returning {
 		next = "Confirm the replacement is off, then review the final comparison before starting the original."
 	}
-	return "Shutdown requested with a 30-second delay. " + next
+	if delay < 10*time.Second {
+		return "Shutdown requested. " + next
+	}
+	return fmt.Sprintf("Shutdown requested with a %d-second delay. ", int(delay.Seconds())) + next
 }
 
 // The copy result is durable before the timer starts. A queued shutdown
 // is not proof of isolation. Never transfer the timer to a different job.
 // Caller holds a.mu.
-func (a *replAgent) queueShutdownLocked(job *replJob) {
+func (a *replAgent) queueShutdownLocked(job *replJob, delay time.Duration) {
 	job.shutdownRequested = true
 	id, at := job.spec.ID, job.status.CutoverAt
 	current := func() bool {
 		return a.jobs[id] == job && !a.moved[id] && job.status.State == replStateCutDone && job.status.CutoverAt.Equal(at)
 	}
-	time.AfterFunc(a.shutdownDelay, func() {
+	time.AfterFunc(delay, func() {
 		a.mu.Lock()
 		ok := current() && !a.stopping
 		a.mu.Unlock()

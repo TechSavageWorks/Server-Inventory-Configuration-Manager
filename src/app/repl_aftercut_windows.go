@@ -78,11 +78,18 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	defer cancel()
 	began := time.Now()
 	facts := a.acGather(ctx, console, record, spec, rename)
-	facts.OldOff = lcOldOffNote(a.livecut.View(), input.Agent, input.Job)
+	var targets []replTargetRow
+	if t := a.replTargets(); t != nil {
+		targets = t.List()
+	}
+	cut, starting := acCutover(a.livecut.View(), targets, input.Agent, input.Job, time.Now())
+	facts.Starting = starting
+	facts.OldOff = lcOldOffNote(cut, input.Agent, input.Job)
 	if facts.Identity == "moved" {
 		// Rule 294's "after" choice: the moved server's agent reads every
 		// copied file once; the checks start it and show how far it got.
-		if drives := acSweepDrives(a.livecut.View(), a.vsPlanCopy(), input.Agent, input.Job); len(drives) > 0 {
+		facts.SweepWanted = acSweepWanted(cut, input.Agent, input.Job)
+		if drives := acSweepDrives(cut, acDrivePlan(a.vsPlanCopy(), targets, input.Agent, input.Job), input.Agent, input.Job); len(drives) > 0 {
 			facts.SweepDrives = drives
 			facts.Sweep, facts.SweepErr = acReadSweep(ctx, console, record.ID, drives, input.Action == "readsweep")
 		}
@@ -95,12 +102,15 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	checks := acEvaluate(facts, spec.StopServices)
 	checks = append(fixRow, checks...)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
-	checks = append(checks, acAcceptedRows(a.livecut.View(), input.Agent, input.Job)...)
-	if acAppsReady(facts, spec.StopServices) {
+	checks = append(checks, acAcceptedRows(cut, input.Agent, input.Job)...)
+	appsReady := acAppsReady(facts, spec.StopServices)
+	if appsReady {
 		// The first time the applications answer after a cutover measures
 		// the downtime estimate's application stages (rule 280).
 		mhStoreForDir(a.update.appDataRoot).RecordAppReady(input.Agent, input.Job, time.Now(), time.Since(began).Seconds(), len(spec.StopServices))
 	}
+	checks = append(checks, acDowntimeRows(cut, input.Agent, input.Job, appsReady && facts.Identity == "moved",
+		mhStoreForDir(a.update.appDataRoot).AppReadyAt(input.Agent, input.Job, lcDownSeen(cut, input.Agent, input.Job)))...)
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
 }
 
@@ -533,6 +543,9 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 				}
 			}
 		}
+		if !st.Moved && !st.OtherMove && !st.CutoverAt.IsZero() && !lmRollbackRetry(*st) {
+			st.lmSettle(a.lmTargetView(ctx, console, record.ID, input.Agent, input.Job), input.Job)
+		}
 		st.Review = lmRevision(record, input.Job, *st)
 	}
 	prepare(&st)
@@ -615,7 +628,7 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		if extra != "" {
 			st.Note += " " + extra
 		}
-		if untold {
+		if st.Untold = untold; untold {
 			a.lmTellLater(console, record.ID, input.Agent, input.Job, st.CutoverAt)
 		}
 	default:
@@ -626,6 +639,30 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		a.replLog(fmt.Sprintf("Rollback of %s on %s: %s. Operator reported writes: %s. Replacement isolation confirmed: %t.", input.Job, record.Name, input.Action, input.Writes, input.Isolated))
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "state": st})
+}
+
+// lmTargetView is the cutover's record as the target has it now, nil when it
+// does not answer. An earlier reading proves nothing: it may have restarted.
+func (a *application) lmTargetView(ctx context.Context, console *replConsole, agentID, agent, job string) *lcView {
+	ictx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if target, targets, found := a.lmTargetOf(console, agentID, agent, job); found {
+		client, err := targets.Client(target.ID)
+		if err != nil {
+			return nil
+		}
+		info, err := client.Info(ictx)
+		if err != nil {
+			return nil
+		}
+		return info.LiveCut
+	}
+	if client, ok := a.localTargetServiceClient(); ok {
+		if info, err := client.Info(ictx); err == nil && info.LiveCut != nil && info.LiveCut.Job == job {
+			return info.LiveCut
+		}
+	}
+	return a.lcViewNow()
 }
 
 func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {

@@ -440,6 +440,10 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	add(c)
 
 	// 3. Outstanding replication (required): age against the job's limit.
+	oldest := ""
+	if recovery.Oldest != "" {
+		oldest = " of " + recovery.Oldest + ":"
+	}
 	c = rdyCheck{ID: "outstanding", Title: "Outstanding replication", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
 	switch {
 	case recovery.ClockError || in.TargetChecked.After(now) || observed.After(now):
@@ -447,11 +451,11 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	case age < 0:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no recovery point yet, so how much is outstanding is not known.", "Let the first round finish."
 	case age > rpoLimit && !(recovery.Current && !recovery.Overdue):
-		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
+		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy"+oldest+" is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
 	case age > rpoLimit:
 		c.Status, c.Detail = rdyPass, "Quick copies have kept the drives current: the last check found nothing left to copy. Changes since then are copied in the final round."
 	default:
-		c.Status, c.Detail = rdyPass, "The last complete copy is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round."
+		c.Status, c.Detail = rdyPass, "The last complete copy"+oldest+" is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round."
 	}
 	add(c)
 

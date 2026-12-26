@@ -169,6 +169,8 @@ func TestOnlyDrivesThatNeedItAreComparedFirst(t *testing.T) {
 	}{
 		{"after", true, nil, nil, vsVerifyAfter},
 		{"after", true, []string{"D"}, []string{"D"}, vsVerifyAfter},
+		// Rule 429: the window showed the read after the restart, so it stays.
+		{"after", true, all, all, vsVerifyAfter},
 		{"before", true, all, all, vsVerifyBefore},
 		{"before", false, nil, all, vsVerifyBefore},
 		{"downtime", false, all, nil, vsVerifyDowntime},

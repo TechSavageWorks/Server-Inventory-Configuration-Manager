@@ -245,7 +245,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.mu.Unlock()
 
 			isHyperV := vmHyperVHere()
-			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity", "rollback-release", "start-copies"}
+			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity", "rollback-release", "start-copies", "stop-cutover"}
 			if isHyperV {
 				caps = append(caps, "failover")
 			}
@@ -260,7 +260,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			bhRunning := app.boothere.running != ""
 			app.boothere.mu.Unlock()
 
-			lc := app.livecut.View()
+			lc := app.lcViewNow()
 			lcRunning := lc != nil && lc.Running
 
 			failoverCount := 0
@@ -302,6 +302,9 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				info.Monitors, info.MonitorProblem = s.journal.snapshot()
 			}
 			writeJSON(w, http.StatusOK, info)
+			if line := app.lcReports.Fetched(req.RemoteAddr, lc); line != "" {
+				app.jobLog(lc.Job, "Live cutover: %s", line)
+			}
 
 		case "joblog":
 			// Rule 300: this target's lines of one job for the console's

@@ -55,6 +55,8 @@ type lcWindowsOps struct {
 	originalSource func() string
 	// offMore are the checks that still run while Prepare works (rule 403).
 	offMore *lcOffMore
+	// restartLast restarts this computer after the last report (rule 441).
+	restartLast func(delay int) *userMsg
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
 	sourceCutover time.Time
@@ -134,6 +136,9 @@ func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
 	}
 	for _, j := range jobs.Jobs {
 		if j.Spec.ID == o.job {
+			if o.a != nil {
+				o.a.livecut.sawJob(o.agent, o.job, j, time.Now())
+			}
 			return j, nil
 		}
 	}
@@ -267,6 +272,9 @@ func (o *lcWindowsOps) Cutover() (err error) {
 			return err
 		}
 	}
+	if j, serr := catch.Status(); serr == nil && j.Status.State != replStateCutover && j.Status.State != replStateCutDone {
+		o.permsFirst()
+	}
 	if err := catch.Prove(); err != nil {
 		return err
 	}
@@ -282,6 +290,8 @@ func (o *lcWindowsOps) Cutover() (err error) {
 	for _, letter := range o.letters() {
 		o.a.vsSetPair(letter, func(q *vsPair) { q.FinalOK = false })
 	}
+	// The scripts of the Prepare step load while the services stop (rule 441).
+	o.loadPrepareAhead()
 	o.stageName("request", "")
 	o.waitRound()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -466,6 +476,7 @@ func (o *lcWindowsOps) compareNeeded() []string {
 		cancel()
 		if vsCompareFirst(p, mark, links) {
 			need = append(need, p.Letter)
+			o.a.vsLog("Live cutover: %s: is compared whole before anything stops: %s.", strings.ToUpper(p.Letter), vsCompareFirstWhy(p, mark, links))
 		}
 	}
 	if len(need) > 0 {
@@ -900,8 +911,10 @@ func (o *lcWindowsOps) Shutdown() error {
 			return lcGatePause("swap", "Windows here cannot swap the old server in yet", err)
 		}
 	}
+	o.loadPrepareAhead()
 	if !r.ShutdownAccepted() {
 		var actionErr error
+		r.AskShutdown(time.Now())
 		for n := 0; n < lcShutdownTries; n++ {
 			if n > 0 {
 				d := lcBackoff(n)
@@ -911,7 +924,7 @@ func (o *lcWindowsOps) Shutdown() error {
 				o.stage(lcStage{Name: "request-off", Done: int64(n), Total: lcShutdownTries, Unit: "attempts", EtaSec: int64(d.Seconds()), Detail: fmt.Sprintf("The old server did not answer the shutdown request (%v). Sending it again in %d seconds, attempt %d of %d.", actionErr, int(d.Seconds()), n+1, lcShutdownTries)})
 				time.Sleep(d)
 			} else {
-				o.stage(lcStage{Name: "request-off", Done: 0, Total: lcShutdownTries, Unit: "attempts", Detail: fmt.Sprintf("Asking the old server's agent to shut it down (attempt 1 of %d).", lcShutdownTries)})
+				o.stage(lcStage{Name: "request-off", Done: 0, Total: lcShutdownTries, Unit: "attempts", Detail: fmt.Sprintf("Asking the old server's agent to shut it down (attempt 1 of %d).", lcShutdownTries) + lcOffRollback})
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			actionErr = o.client.Action(ctx, o.job, "shutdown")
@@ -929,9 +942,9 @@ func (o *lcWindowsOps) Shutdown() error {
 				if o.progress != nil {
 					o.progress("The old server does not take requests. Checking that it is off.")
 				}
-				note, err := o.offWait(probe)
+				note, err := o.offWait(probe, false)
 				if err != nil {
-					return err
+					return o.noteBack(err)
 				}
 				o.note("shutdown", "It did not take the shutdown request; "+strings.ToLower(note[:1])+note[1:])
 				return nil
@@ -944,9 +957,9 @@ func (o *lcWindowsOps) Shutdown() error {
 	// Rule 305: a window that ends while it still answers waits for a
 	// person (Keep waiting, Force power off, I turned it off myself, Roll
 	// back) instead of failing the step.
-	note, err := o.offWait(probe)
+	note, err := o.offWait(probe, true)
 	if err != nil {
-		return err
+		return o.noteBack(err)
 	}
 	o.note("shutdown", note)
 	return nil
@@ -1007,35 +1020,21 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 // lcAnswering tries every address and port at once and names what answered:
 // a connection or a refusal both mean the computer is up.
 func lcAnswering(ips, ports []string, agentPort string) string {
-	type hit struct{ ip, port string }
-	var (
-		mu   sync.Mutex
-		hits []hit
-		wg   sync.WaitGroup
-	)
+	type door struct{ ip, port string }
+	var doors []door
 	for _, ip := range ips {
 		for _, port := range ports {
-			wg.Add(1)
-			go func(ip, port string) {
-				defer wg.Done()
-				conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, port), 4*time.Second)
-				up := err == nil
-				if conn != nil {
-					conn.Close()
-				}
-				var errno syscall.Errno
-				if err != nil && errors.As(err, &errno) && errno == wsaeConnRefused {
-					up = true
-				}
-				if up {
-					mu.Lock()
-					hits = append(hits, hit{ip, port})
-					mu.Unlock()
-				}
-			}(ip, port)
+			doors = append(doors, door{ip, port})
 		}
 	}
-	wg.Wait()
+	hits := lcWhoAnswers(doors, func(d door) bool {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(d.ip, d.port), 4*time.Second)
+		if conn != nil {
+			conn.Close()
+		}
+		var errno syscall.Errno
+		return err == nil || errors.As(err, &errno) && errno == wsaeConnRefused
+	}, lcAnswerGrace)
 	if len(hits) == 0 {
 		return ""
 	}
@@ -1077,8 +1076,8 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		// restart step a person restarts, and all of them come first.
 		if step == "prepare" && o.plan.Restart {
 			o.stageName("guard", "Checking that nothing of the old server answers.")
-			if o.originalSource() == "" {
-				o.offMore = lcOffRest(o.originalSource, lcOffEvery, time.Sleep)
+			if first := time.Now(); o.originalSource() == "" {
+				o.offMore = lcOffRest(o.originalSource, first, lcOffEvery, time.Sleep, time.Now)
 				return nil
 			}
 		}
@@ -1087,19 +1086,16 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		if o.progress != nil {
 			o.progress("Waiting for the original server to be turned off.")
 		}
-		_, err := lcWaitOffStaged(o.originalSource, o.progress, o.stageFn, "guard", lcOffWait, lcOffEvery, time.Sleep, time.Now)
-		return err
+		_, err := o.guardWait(false, time.Time{})
+		return o.noteBack(err)
+	}
+	if step == "prepare" && o.offMore != nil {
+		return nil // the other checks run beside it (rule 441)
 	}
 	o.stageName("guard", "Checking once more that nothing of the old server answers before this server takes its place.")
-	what := o.offMore.Wait()
+	more := o.offMore
 	o.offMore = nil
-	if what == "" {
-		what = o.originalSource()
-	}
-	if what != "" {
-		return fmt.Errorf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", what)
-	}
-	return nil
+	return o.noteBack(lcOffSettle(more, o.originalSource, func(back time.Time) (string, error) { return o.guardWait(true, back) }, o.a.livecut.ConfirmOff))
 }
 
 func (o *lcWindowsOps) Prepared() bool {
@@ -1113,6 +1109,7 @@ func (o *lcWindowsOps) Prepared() bool {
 
 func (o *lcWindowsOps) Prepare() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	lcPreparedHere.Store(o.job, true)
 	if err := o.checkNICBinding(); err != nil {
 		return err
 	}
@@ -1139,7 +1136,7 @@ func (o *lcWindowsOps) Prepare() error {
 	}
 	deadline := time.Now().Add(lcPrepareWait)
 	for time.Now().Before(deadline) {
-		time.Sleep(2 * time.Second)
+		time.Sleep(250 * time.Millisecond)
 		o.prepareStage()
 		o.a.boothere.mu.Lock()
 		running, lastErr := o.a.boothere.running, o.a.boothere.lastErr
@@ -1158,18 +1155,46 @@ func (o *lcWindowsOps) Prepare() error {
 }
 
 func (o *lcWindowsOps) Restart() error {
+	restart := o.a.bhRestart
 	if vsFilesSystem(o.plan) {
-		o.stageName("restart", "Asking Windows to restart in 30 seconds. Windows Recovery then swaps the old server in and the moved server starts; the after-cutover checks confirm it.")
-		if m := o.a.sfRestart(); m != nil {
-			return errors.New(m.Text())
-		}
+		o.stageName("restart", "Asking Windows to restart. Windows Recovery then swaps the old server in and the moved server starts; the after-cutover checks confirm it.")
+		restart = o.a.sfRestart
+	} else {
+		o.stageName("restart", "Asking Windows to restart from the copy of the old server's system disk; the after-cutover checks confirm the moved server.")
+	}
+	if o.a.serviceMode {
+		// A console on another computer still has to hear that the cutover
+		// is done (rule 441), so finishRestart asks for the restart.
+		o.restartLast = restart
 		return nil
 	}
-	o.stageName("restart", "Asking Windows to restart from the copy of the old server's system disk; the after-cutover checks confirm the moved server.")
-	if m := o.a.bhRestart(); m != nil {
+	if m := restart(lcRestartDelay); m != nil {
 		return errors.New(m.Text())
 	}
 	return nil
+}
+
+// finishRestart restarts this computer once the consoles that follow the
+// cutover have its last report, or after lcReportWait.
+func (o *lcWindowsOps) finishRestart(log func(string)) {
+	restart, r := o.restartLast, &o.a.livecut
+	v := r.View()
+	if restart == nil || v == nil || !v.Done {
+		return
+	}
+	if lcWaitTold(func() bool { return o.a.lcReports.Told(v.Started) }, lcReportWait, time.Sleep, time.Now) {
+		log("The application that follows this cutover has its last report. Windows restarts in 10 seconds.")
+	} else {
+		log("Not every application that followed this cutover fetched its last report" + o.a.lcReports.Missing() + ". Windows restarts in 10 seconds.")
+	}
+	if now := r.View(); now == nil || !now.Done || !now.Started.Equal(v.Started) || !now.RolledBack.IsZero() {
+		log("The cutover was rolled back, so this computer does not restart.")
+		return
+	}
+	if m := restart(lcRestartDelay); m != nil {
+		log("The restart failed: " + m.Text())
+		r.RestartFailed(m.Text())
+	}
 }
 
 func lcExt(name string) string {
@@ -1239,7 +1264,7 @@ func (a *application) lcHeldCutover(ctx context.Context, targetID, job string) *
 			return mine(&info)
 		}
 	}
-	return a.livecut.View()
+	return a.lcViewNow()
 }
 
 // startLiveCutover runs the whole cutover in the background. It is a
@@ -1306,7 +1331,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	a.volsync.mu.Unlock()
 	carried := lcCarried(a.livecut.View(), agent, job)
 	if why := lcPasswordNeeded(plan, a.serviceMode, hasPassword, carried["drives"]); why != "" {
-		return errors.New(why)
+		return errors.New(lcPasswordWaits(why, lcDownCarried(a.livecut.View(), agent, job)))
 	}
 	// The record of a finished cutover ends here, and with it the only proof
 	// that the moved server used these drives when nothing was prepared.
@@ -1338,7 +1363,21 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	took("checking and saving the cutover's start")
 	go func() {
 		defer a.endCriticalOperation()
-		a.livecut.Run(ops, func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }, time.Now)
+		defer a.bhDropAhead()
+		log := func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }
+		a.livecut.Run(ops, log, time.Now)
+		if v := a.livecut.View(); v != nil && !v.Done {
+			// Rule 447: one that did not finish leaves this computer's next
+			// start alone. Continue the cutover arms it again.
+			a.lcDisarmKept(job)
+		}
+		if a.livecut.RolledBackNow() {
+			// Rolled back while it ran: what it prepared last goes too.
+			if note := a.lmCleanTarget(job); note != "" {
+				log(note)
+			}
+		}
+		ops.finishRestart(log)
 		a.lcTimeFinish(timed, began)
 	}()
 	return nil

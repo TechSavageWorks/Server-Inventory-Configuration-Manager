@@ -51,17 +51,21 @@ type replAgentLive struct {
 	Hint string `json:"hint,omitempty"`
 	// LastStop is the agent's own account of an unclean end of its
 	// previous run (a crash, or ended from outside).
-	LastStop     string        `json:"lastStop,omitempty"`
-	LastStopAt   time.Time     `json:"lastStopAt,omitempty"`
-	Checked      time.Time     `json:"checked"`
-	Observed     time.Time     `json:"observed,omitempty"` // last successful job report, not the last attempt
-	AgentTime    time.Time     `json:"agentTime,omitempty"`
-	Version      string        `json:"version,omitempty"`
-	Computer     string        `json:"computer,omitempty"`
-	Platform     string        `json:"platform,omitempty"`
-	DirectUpdate bool          `json:"directUpdate,omitempty"`
-	Jobs         []replJobView `json:"jobs"`
-	Alerts       []replAlert   `json:"alerts"`
+	LastStop     string    `json:"lastStop,omitempty"`
+	LastStopAt   time.Time `json:"lastStopAt,omitempty"`
+	Checked      time.Time `json:"checked"`
+	Observed     time.Time `json:"observed,omitempty"` // last successful job report, not the last attempt
+	AgentTime    time.Time `json:"agentTime,omitempty"`
+	Version      string    `json:"version,omitempty"`
+	Computer     string    `json:"computer,omitempty"`
+	Platform     string    `json:"platform,omitempty"`
+	DirectUpdate bool      `json:"directUpdate,omitempty"`
+	// MovedFor lists the jobs this server says it is the moved server of;
+	// TellsMoved: its agent would say so, so silence means the old server.
+	MovedFor   []string      `json:"movedFor,omitempty"`
+	TellsMoved bool          `json:"tellsMoved,omitempty"`
+	Jobs       []replJobView `json:"jobs"`
+	Alerts     []replAlert   `json:"alerts"`
 }
 
 // replAgentRow is one agent as the console page sees it (no key).
@@ -131,6 +135,8 @@ type replConsole struct {
 	// onHistory, when set, is called after RefreshOne updates a reachable
 	// agent (outside c.mu) so completed rounds and cutovers are recorded.
 	onHistory func(agent replAgentRecord, prev, cur *replAgentLive)
+	// onMoved is told of every answer of a moved server (rule 446).
+	onMoved func(agent string, movedFor []string, at, booted time.Time)
 }
 
 // replLiveCachePath is where the last known jobs of each agent are kept,
@@ -637,6 +643,7 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 			if jobs, err = client.Jobs(callCtx); err == nil {
 				live.Reachable, live.Version, live.Computer, live.Platform, live.DirectUpdate = true, hello.Version, hello.Computer, hello.Platform, hello.DirectUpdate
 				live.LastStop, live.LastStopAt = hello.LastStop, hello.LastStopAt
+				live.MovedFor, live.TellsMoved = hello.MovedFor, lmNewAgent(hello.Version)
 				live.Jobs, live.Alerts = jobs.Jobs, jobs.Alerts
 				live.Observed, live.AgentTime = time.Now().UTC(), jobs.Time
 				live.Checked = live.Observed
@@ -681,8 +688,15 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 		c.noteSeenLocked(id, live.Jobs)
 		c.saveLiveCacheLocked(false)
 	}
-	cb := c.onHistory
+	cb, moved := c.onHistory, c.onMoved
 	c.mu.Unlock()
+	if live.Reachable && moved != nil && len(live.MovedFor) > 0 {
+		booted := time.Time{} // an agent from before 3.6.60 doesn't say
+		if len(live.Jobs) > 0 && live.Jobs[0].AwakeMs > 0 {
+			booted = live.Observed.Add(-time.Duration(live.Jobs[0].AwakeMs) * time.Millisecond)
+		}
+		moved(id, live.MovedFor, live.LastContact, booted)
+	}
 	if live.Reachable && cb != nil {
 		cb(recCopy, prev, live)
 	}

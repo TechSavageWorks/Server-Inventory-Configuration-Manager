@@ -28,6 +28,10 @@ func (replWindowsPlatform) Uptime() time.Duration {
 	return time.Duration(windows.DurationSinceBoot())
 }
 
+func (replWindowsPlatform) NeedsDomainController() bool {
+	return replJoinState() == "domain" && windows.RtlGetVersion().ProductType != 2 // VER_NT_DOMAIN_CONTROLLER
+}
+
 func (replWindowsPlatform) MovedNetState() ([]replStaticIP, []replLiveNIC, error) {
 	live, err := replLiveNICs()
 	if err != nil {
@@ -170,8 +174,8 @@ func (replWindowsPlatform) Restart(reason string, log func(string)) error {
 		}
 		log("The next start is set to this moved server again (bcdedit /bootsequence {current}).")
 	}
-	log("Restarting this server in 30 seconds.")
-	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", "30", "/d", "p:4:1", "/c", reason)
+	log("Restarting this server in 10 seconds.")
+	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", "10", "/d", "p:4:1", "/c", reason)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	out, err := command.CombinedOutput()
 	if err != nil {

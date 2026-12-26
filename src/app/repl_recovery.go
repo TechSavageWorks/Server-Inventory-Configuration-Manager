@@ -141,13 +141,16 @@ func replDiskCopyAt(v replJobView) time.Time {
 // A disk verification is historical once another round starts. File passes
 // have independent clocks and cannot establish a common database snapshot.
 type replRecovery struct {
-	PendingPaths       *int      `json:"pendingPaths,omitempty"`
-	PendingBytes       *int64    `json:"pendingBytes,omitempty"`
-	Evidence           string    `json:"evidence"`
-	QueueBytes         *int64    `json:"queueBytes,omitempty"`
-	Rate               *int64    `json:"rate,omitempty"`
-	CopyAt             time.Time `json:"copyAt"`
-	CompletedAt        time.Time `json:"completedAt"`
+	PendingPaths *int      `json:"pendingPaths,omitempty"`
+	PendingBytes *int64    `json:"pendingBytes,omitempty"`
+	Evidence     string    `json:"evidence"`
+	QueueBytes   *int64    `json:"queueBytes,omitempty"`
+	Rate         *int64    `json:"rate,omitempty"`
+	CopyAt       time.Time `json:"copyAt"`
+	CompletedAt  time.Time `json:"completedAt"`
+	// Oldest is the letter of the file drive whose pass that is; empty when
+	// it is the disks' copy.
+	Oldest             string    `json:"oldest,omitempty"`
 	AgeSeconds         int64     `json:"ageSeconds"`
 	VerifiedAt         time.Time `json:"verifiedAt"`
 	VerifiedAgeSeconds int64     `json:"verifiedAgeSeconds"`
@@ -325,7 +328,7 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 				estimated = true
 			}
 			if !sourceTime.IsZero() && (r.CopyAt.IsZero() || sourceTime.Before(r.CopyAt)) {
-				r.CopyAt, r.CompletedAt = sourceTime, at
+				r.CopyAt, r.CompletedAt, r.Oldest = sourceTime, at, strings.ToUpper(p.Letter)
 			}
 			if p.State != "done" || p.Resume || p.Failed > 0 || len(p.FailedFiles) > 0 || len(p.FailedDetails) > 0 || p.Full || p.SnapMissed || p.Error != "" || !at.Equal(p.LastPass) {
 				fileIssue = "A drive is incomplete or has a newer unfinished pass."
@@ -377,7 +380,7 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 		}
 	}
 	if missing {
-		r.CopyAt, r.CompletedAt = time.Time{}, time.Time{}
+		r.CopyAt, r.CompletedAt, r.Oldest = time.Time{}, time.Time{}, ""
 		// A future source timestamp is useful for diagnosis. It has no
 		// usable age even when the agent discarded the invalid receipt.
 		if disk && !r.Files && s.RecoveryPoint.After(now) && s.Checkpoint == nil {

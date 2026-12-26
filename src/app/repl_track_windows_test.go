@@ -83,6 +83,10 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 	ctx := context.Background()
 	round := func(full bool) (*vmCopyResult, *vmCopyResult, *replOpenedDisks) {
 		t.Helper()
+		marks := map[string]replVolumeTrack{}
+		if store, err := newReplTrackStore(platform.TrackDir, job); err == nil {
+			marks = store.Load().Volumes
+		}
 		opened, err := platform.OpenDisks(ctx, job, []string{id}, false, func(s string) { t.Log(s) })
 		if err != nil {
 			t.Fatal(err)
@@ -93,6 +97,9 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 		if full {
 			replTestMetadataIsRead(t, letter, opened.Ranges[id])
+			for _, track := range marks {
+				replTestJournalIsRead(t, letter, track, opened.Ranges[id])
+			}
 		}
 		tracked, err := vmCopyDisk(context.Background(), opened.Sources[id], target, vmCopyOptions{Ranges: opened.Ranges[id]})
 		if err != nil {
@@ -286,6 +293,69 @@ func TestReplicationChangeTrackingMissesNothing(t *testing.T) {
 		}
 	}
 
+	// Rule 434: the journal does not go back to the last start of Windows, so
+	// Windows is asked which files are in use. Each of these is written once,
+	// and that record is then cut off.
+	inUse := replTestInUse(t, filepath.Join(letter, "data"), random)
+	for i, from := 0, replTestJournal(t, letter).Next; replTestJournal(t, letter).First <= from; i++ {
+		if i == 40 {
+			t.Fatal("Windows did not cut off the records of the open files")
+		}
+		for n := 0; n < 1500; n++ {
+			write(fmt.Sprintf(`data\deep\small-%03d.txt`, n%300), random(700))
+		}
+		vmPowerShell(t, "Write-VolumeCache -DriveLetter "+letter[:1])
+	}
+	state = store.Load()
+	for key, track := range state.Volumes {
+		track.Open, track.OpenKnown = nil, false
+		state.Volumes[key] = track
+	}
+	if err := store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	_, _, asking := round(false)
+	if asking.Ranges[id] != nil || len(asking.Short) != 0 || strings.Contains(strings.Join(asking.Notes, " "), replOpenUnknownText) {
+		t.Fatalf("the round that asked: read whole %v, short %v, notes %v", asking.Ranges[id] == nil, asking.Short, asking.Notes)
+	}
+	listed := func(name string) bool {
+		t.Helper()
+		for _, track := range store.Load().Volumes {
+			if !track.OpenKnown {
+				t.Fatal("the open files are not known")
+			}
+			for _, f := range track.Open {
+				if f[0] == inUse.ids[name] {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	// read.bin has no record that tells of it. Windows Server 2022 gives a
+	// written file that is still open a close record when it cuts off the
+	// journal, and then a new record for the next write, so the others need
+	// not be on the list.
+	if !listed("read.bin") || listed("closed.bin") {
+		t.Errorf("on the list: read.bin %v, closed.bin %v (journal %+v)", listed("read.bin"), listed("closed.bin"), replTestJournal(t, letter))
+	}
+	for i := 0; i < 2; i++ {
+		inUse.change(byte(i + 1))
+		if _, check, opened := round(true); opened.Ranges[id] == nil || check.Progress.Changed != 0 {
+			t.Fatalf("change %d to files in use: read whole %v, missed %d chunks", i, opened.Ranges[id] == nil, check.Progress.Changed)
+		}
+	}
+	inUse.close()
+	round(false)
+	for name := range inUse.ids {
+		if listed(name) {
+			t.Errorf("%s is still on the list after its close", name)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+
 	// Rule 419: a folder's list changes without a record. The journal's
 	// position is moved past the change, so nothing else tells of it.
 	folder := filepath.Join(letter, `data\deep`)
@@ -475,6 +545,36 @@ func replTestMetadataIsRead(t *testing.T, letter string, ranges []vmCopyRange) {
 		}
 		if !covered {
 			t.Errorf("a system file's clusters %d-%d are not read", (r.Start-offset)/4096, (r.Start-offset+r.Length)/4096-1)
+		}
+	}
+}
+
+// replTestJournalIsRead checks that a tracked round reads every cluster the
+// journal has from the last round's position on, reserved ones included.
+func replTestJournalIsRead(t *testing.T, letter string, last replVolumeTrack, ranges []vmCopyRange) {
+	t.Helper()
+	if ranges == nil {
+		return // everything is read
+	}
+	root := replTestNewestShadow(t, letter) + `\`
+	layout, err := replPathLayout(root + `$Extend\$UsnJrnl:$J`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, err := replJournalEnd(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the journal: read from %d, ends at %d, %d clusters reserved behind it", last.Mark, end, replRunsClusters(replFileFrom(layout, 4096, end+4095)))
+	offset := replTestPartitionOffset(t, letter)
+	ranges = replMergeRanges(ranges)
+	for _, r := range replVolumeToDisk(offset, 4096, replFileFrom(layout, 4096, last.Mark)) {
+		covered := false
+		for _, have := range ranges {
+			covered = covered || have.Start <= r.Start && have.Start+have.Length >= r.Start+r.Length
+		}
+		if !covered {
+			t.Errorf("clusters %d to %d of the journal are not read", (r.Start-offset)/4096, (r.Start-offset+r.Length)/4096-1)
 		}
 	}
 }

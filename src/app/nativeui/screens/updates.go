@@ -18,6 +18,17 @@ import (
 // Settings > Updates. Nothing downloads or installs until the person
 // chooses to; the backend (update.go) does every check.
 
+// What the updater says about the program it updates; Drive Toolkit sets its
+// own words (drive_update.go).
+var (
+	UpdApp  = "Server Inventory and Migration Manager"
+	UpdKept = "settings, jobs and saved sign-ins"
+	UpdAsk  = "Finish any collection or restore in progress first."
+	UpdBusy = "A collection is running. Finish or cancel it before installing an update."
+	// UpdBusyAsk is UpdBusy in the update window, which already says the rest.
+	UpdBusyAsk = "A collection is running: finish or cancel it first."
+)
+
 // UpdateState is the state's update (updateStateResponse).
 type UpdateState struct {
 	Status             string   `json:"status"`
@@ -295,7 +306,7 @@ func (u *Updater) announce() {
 		return
 	}
 	u.welcomed = true
-	u.Notice("Now running version "+s.InstalledVersion+" (was "+s.JustUpdatedFrom+"). Your settings and jobs are kept.", false)
+	u.Notice("Now running version "+s.InstalledVersion+" (was "+s.JustUpdatedFrom+"). Your "+UpdKept+" are kept.", false)
 }
 
 func (u *Updater) unwatch(p *updPage) {
@@ -365,7 +376,7 @@ func (u *Updater) Install(stopCopies bool) {
 		return
 	}
 	if u.running {
-		busy := "A collection is running. Finish or cancel it before installing an update."
+		busy := UpdBusy
 		u.uiErr = busy
 		if u.dlg != nil {
 			u.dlg.err = busy
@@ -559,7 +570,6 @@ func (b *updStatusBox) set(u *Updater) {
 
 type updPage struct {
 	u        *Updater
-	s        *Settings
 	box      *ui.Box
 	auto     *setCard
 	autoText *setStatus
@@ -580,8 +590,8 @@ type updPage struct {
 	chBusy   bool
 }
 
-func newUpdPage(u *Updater, s *Settings) *updPage {
-	p := &updPage{u: u, s: s}
+func newUpdPage(u *Updater, closeWin func()) *updPage {
+	p := &updPage{u: u}
 	p.auto = newSetCard("Automatic update checks", "Check when the app starts, every 5 minutes while it is open, and when you come back to it. Check for updates always works. Downloading and installing always wait for you. Remind me tomorrow hides that version for 24 hours.", true, func(on bool) {
 		u.SavePrefs(map[string]any{"autoCheck": on}, func(err error) {
 			if err == nil && u.Notice != nil {
@@ -600,7 +610,7 @@ func newUpdPage(u *Updater, s *Settings) *updPage {
 	p.facts = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
 	p.facts.Wrap = true
 	open := func() {
-		s.Close()
+		closeWin()
 		u.OpenDialog()
 	}
 	p.download = updButton("Download update", "download", true, u.Download)
@@ -609,7 +619,7 @@ func newUpdPage(u *Updater, s *Settings) *updPage {
 	p.later.Tooltip = "Hides the update bar for this version until this time tomorrow. It stays here."
 	p.check = updButton("Check for updates", "refresh", false, u.Check)
 	p.releases = updLink("Release notes", u.OpenReleases)
-	p.head = newUpdHead("Server Inventory and Migration Manager")
+	p.head = newUpdHead(UpdApp)
 	p.tags = newUpdTags()
 	p.tags.Style.Padding = ui.Insets{Top: 7, Left: 52}
 	p.notes = newUpdNotes(4, open)
@@ -622,7 +632,7 @@ func newUpdPage(u *Updater, s *Settings) *updPage {
 	p.card = &updCardBox{Box: ui.VBox(0, p.head.Box, p.tags, gap(8.4, p.progress.Box), gap(8.4, p.notes), gap(9.8, setActions(p.download, p.install, p.later, p.check, p.releases)))}
 	p.card.Style.Padding = ui.Insets{Top: 12.8, Right: 12.2, Bottom: 10.8, Left: 12.2}
 	p.box = ui.VBox(7, p.auto, p.autoText, p.chBox, p.card, p.facts,
-		setHelp("Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why."))
+		setHelp("Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your "+UpdKept+" stay. The current version is kept as a rollback copy, and a failed install puts it back and says why."))
 	u.pages = append(u.pages, p)
 	p.render()
 	return p
@@ -778,7 +788,7 @@ func (u *Updater) OpenAbout(appVersion, collectorVersion string, check bool) {
 		u.about.dlg.Close()
 	}
 	a := &aboutWin{u: u}
-	name := ui.Text("Server Inventory and Migration Manager", 14, ui.WeightBold, ui.ToneText)
+	name := ui.Text(UpdApp, 14, ui.WeightBold, ui.ToneText)
 	vers := setHelp("Interface v" + appVersion + " · Collector v" + collectorVersion)
 	a.status = newUpdStatusBox()
 	a.check = setButton("Check for updates", false, u.Check)
@@ -936,7 +946,7 @@ func (d *updDialog) render() {
 	if d.mode == "download" && s.CanInstall && !s.Downloading {
 		d.mode = "install"
 	}
-	const name = "Server Inventory and Migration Manager "
+	name := UpdApp + " "
 	install, k, v := d.mode == "install", s.kind(), s.LatestVersion
 	switch {
 	case k == "failed":
@@ -964,7 +974,7 @@ func (d *updDialog) render() {
 	if install {
 		promises = []string{
 			"The app closes, installs the verified update and opens again by itself.",
-			"Your settings, jobs and saved sign-ins are kept, and this version is kept as a rollback copy.",
+			"Your " + UpdKept + " are kept, and this version is kept as a rollback copy.",
 			"If the new version does not open, the previous version is put back and the reason is shown.",
 		}
 	}
@@ -976,9 +986,9 @@ func (d *updDialog) render() {
 	}
 	d.stop.Hidden = !install || !(u.planCopy || u.stopOff)
 	d.ask.Hidden = !install
-	d.ask.Text = "Finish any collection or restore in progress first."
+	d.ask.Text = UpdAsk
 	if u.running {
-		d.ask.Text = "A collection is running: finish or cancel it first."
+		d.ask.Text = UpdBusyAsk
 	}
 	dis := u.busy || s.Status == "installing" || s.Checking || s.Downloading
 	d.download.Hidden, d.install.Hidden = install, !install

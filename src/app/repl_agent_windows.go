@@ -127,6 +127,10 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 	// Change journal positions are read before the shadow copies, so
 	// anything written in between is counted again next round, never lost.
 	marks := replJournalMarks(numbers)
+	if replMayGrowJournals(ctx) {
+		replGrowJournals(job, marks, log)
+	}
+	idle := replIdleFiles(ctx, p.TrackDir, job, marks)
 	set, err := openVMAgentDisks(numbers, allowLive, log)
 	if err != nil {
 		return nil, err
@@ -152,10 +156,13 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 		}
 		opened.Notes = append(opened.Notes, note+".")
 	}
-	if err := replPlanTrackedRound(ctx, p.TrackDir, job, numbers, set, marks, opened, log); err != nil {
+	if err := replPlanTrackedRound(ctx, p.TrackDir, job, numbers, set, marks, idle, opened, log); err != nil {
 		log("Change tracking is unavailable this round, so every disk is read in full: " + err.Error())
 		opened.Ranges, opened.Used, opened.Commit = nil, nil, nil
 		opened.Passes, opened.ResumeDisks = nil, nil
+	}
+	if replMayGrowJournals(ctx) {
+		replGrowShortJournals(opened, log)
 	}
 	return opened, nil
 }
@@ -375,7 +382,8 @@ func (replWindowsPlatform) StartServices(names []string, log func(string)) error
 
 func (replWindowsPlatform) Shutdown(log func(string)) error {
 	log("Shutting this server down after cutover.")
-	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/s", "/t", "10", "/d", "p:4:1", "/c", "Replication cutover finished; the new server takes over.")
+	// Any time above 0 also closes programs that would hold the shutdown up.
+	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/s", "/t", "2", "/d", "p:4:1", "/c", "Replication cutover finished; the new server takes over.")
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	out, err := command.CombinedOutput()
 	if err != nil {

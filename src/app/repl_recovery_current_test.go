@@ -29,7 +29,7 @@ func TestDrivesKeptCurrentByQuickCopiesAreNotBehind(t *testing.T) {
 		"no quick copies":  func(p *vsPair) { p.WatchStatus = nil },
 		"another file sys": func(p *vsPair) { p.FileSystem = "ReFS" },
 	} {
-		if r := read(change); !r.Overdue || r.Current {
+		if r := read(change); !r.Overdue || r.Current || r.Oldest != "D" {
 			t.Fatal(name, r.Overdue, r.Current)
 		}
 	}
