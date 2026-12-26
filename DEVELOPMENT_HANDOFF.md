@@ -1,3 +1,10 @@
+## Shorter final copy, restart on request, and 3.6.68 (2026-12-26)
+
+- In the lab the final copy took 13 min 50 s, and about 8 minutes of it was four tries, five seconds apart, for each open event log. With a shadow copy open, a held file is now tried once and then read from the shadow copy ([rule 477](docs/agents/rules/471-480.md#rule-477)).
+- A move of Windows as files restarted the target even with the option off. It now waits behind a Restart button unless the option is on (rule 478). A Target Service from before 3.6.68 still restarts by itself.
+- Hyper-V host sign-in errors are explained in plain words with the original text under Details (rule 479), the domain trust is tried again before it is called broken (rule 480), empty files left in place of app shortcuts are removed (rule 474), and History counts the migrations with errors.
+- Before it is published, a signed preview goes to the lab: time a cutover, check the restart option off and on, and look for the empty shortcut files after a pass.
+
 ## Undo of a folder failover, and 3.6.67 (2026-12-26)
 
 - **Data loss up to 3.6.66:** after Undo, a folder job copied at once and mirrored the old server over what users had saved on the new server. The lab saw a new file deleted and an edit overwritten after about 35 seconds.
@@ -10,7 +17,8 @@
 
 - The first step of a cutover refused every data drive on an empty disk that the application had formatted, because it accepted only a drive root ([rule 476](docs/agents/rules/471-480.md#rule-476)). The guard, the readiness, the share checks and each pass now ask Windows which drive is mounted in the application's folder.
 - 3.6.66 also leaves Windows' own app shortcuts out of a drive copied as files (rule 474) and lets Extend Windows drive work on Windows Server 2012 (rule 475).
-- Before it is published, a signed preview must finish the cutover that failed in the lab. Rule 475 passed on a real Windows Server 2012 R2 VM with the lab's version of the fix; the final script is run there again.
+- [The signed preview](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51939539846) passed the three lab checks: the cutover that had failed (603 files, SQL and shares on the drive's own letter), a cutover refused with the target disk offline and nothing copied to C:, and a Windows drive copied without skipped shortcuts. The final script of rule 475 passed on Windows Server 2012 R2 (GPT).
+- Not tested: a disk that goes offline during a copy or a cutover, plain Windows Server 2012, and an MBR disk.
 
 ## New migration checks and 3.6.65 (2026-12-26)
 

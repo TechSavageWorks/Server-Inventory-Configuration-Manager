@@ -602,6 +602,7 @@ type mhSummary struct {
 	Failed                int     `json:"failed"`
 	TotalSyncs            int     `json:"totalSyncs"`
 	TotalErrors           int     `json:"totalErrors"`
+	MigrationsWithErrors  int     `json:"migrationsWithErrors"`
 	TotalActiveSeconds    float64 `json:"totalActiveSeconds"`
 	TotalWallSeconds      float64 `json:"totalWallSeconds"`
 	TotalDriveSeconds     float64 `json:"totalDriveSeconds"`
@@ -986,6 +987,10 @@ func mhSummarizeMigrations(migrations []mhMigration) mhSummary {
 		}
 		sum.TotalSyncs += m.SyncCount
 		sum.TotalErrors += m.ErrorCount
+		// The same test as the page's "Only with errors" filter, so the tile and the list agree.
+		if m.ErrorCount > 0 || m.FailedSyncCount > 0 {
+			sum.MigrationsWithErrors++
+		}
 		sum.TotalActiveSeconds += m.TotalActiveSeconds
 		sum.TotalWallSeconds += m.TotalWallSeconds
 		sum.TotalDriveSeconds += m.TotalDriveSeconds

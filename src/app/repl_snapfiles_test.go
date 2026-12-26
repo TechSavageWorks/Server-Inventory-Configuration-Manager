@@ -987,3 +987,47 @@ func TestSnapStreamHonorsContextCancel(t *testing.T) {
 		t.Fatalf("canceled stream wrote %d body bytes, want 0", rec.Body.Len())
 	}
 }
+
+// Windows writes a changed setting to the logs beside a registry file first,
+// so the three always come from the same shadow copy (rule 483).
+func TestRegistryFilesTravelWithTheirLogs(t *testing.T) {
+	config := `Windows\System32\config\`
+	list := func(files ...string) string {
+		all, own := vsWithHiveLogs(files)
+		if own != len(files) {
+			t.Fatalf("own = %d of %v", own, files)
+		}
+		return strings.Join(all[own:], "|")
+	}
+	for _, c := range []struct{ in, more string }{
+		{config + "SYSTEM", config + "SYSTEM.LOG1|" + config + "SYSTEM.LOG2"},
+		{config + "software.LOG2", config + "software|" + config + "software.LOG1"},
+		{`Users\ann\NTUSER.DAT`, `Users\ann\NTUSER.DAT.LOG1|Users\ann\NTUSER.DAT.LOG2`},
+		{`SQL\app.LOG1`, ""},
+		{`SQL\app.mdf`, ""},
+		{config + `systemprofile\notes`, ""},
+	} {
+		if got := list(c.in); got != c.more {
+			t.Errorf("%s brings %q, want %q", c.in, got, c.more)
+		}
+	}
+	if got := list(config+"SAM", config+"SAM.LOG1", config+"SAM.LOG2"); got != "" {
+		t.Errorf("copied twice: %s", got)
+	}
+
+	source, dest := t.TempDir(), t.TempDir()
+	for _, root := range []string{source, dest} {
+		os.MkdirAll(filepath.Join(root, "Windows", "System32", "config"), 0700)
+	}
+	for _, name := range []string{"SYSTEM", "SYSTEM.LOG1"} {
+		os.WriteFile(replSnapJoin(source, config+name), []byte("new "+name), 0600)
+		os.WriteFile(replSnapJoin(dest, config+name), []byte("old "+name), 0600)
+	}
+	result := vsSnapCopy(context.Background(), &snapFake{root: source}, "C", dest, t.TempDir(), []string{config + "SYSTEM"}, func(string) {})
+	if result.Err != nil || len(result.Failed) != 0 || len(result.Gone) != 0 || len(result.Copied) != 2 {
+		t.Fatalf("%+v", result)
+	}
+	if got, _ := os.ReadFile(replSnapJoin(dest, config+"SYSTEM.LOG1")); string(got) != "new SYSTEM.LOG1" {
+		t.Fatalf("the log stayed behind: %s", got)
+	}
+}

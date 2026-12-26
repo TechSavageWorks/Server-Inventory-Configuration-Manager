@@ -1243,10 +1243,44 @@ func vsSnapCopyProgress(ctx context.Context, reader replSnapReader, letter, dest
 	return vsSnapCopyWithID(ctx, reader, id, dest, cacheDir, files, log, progress)
 }
 
+var (
+	vsHiveLog = regexp.MustCompile(`(?i)\.LOG[12]$`)
+	// vsHiveFile is a file of Windows' registry: the server's own, and each
+	// person's. Drivers' and components' settings are kept the same way.
+	vsHiveFile = regexp.MustCompile(`(?i)(^Windows\\System32\\config\\[^\\.]+$|(^|\\)(ntuser\.dat|usrclass\.dat|amcache\.hve)$)`)
+)
+
+// vsWithHiveLogs adds what belongs to the registry files in a list. Windows
+// writes a changed setting to SYSTEM.LOG1 or SYSTEM.LOG2 first and to SYSTEM
+// much later, so SYSTEM alone can be older than the last change or not open
+// at all. The three belong to one moment: they come from the same shadow copy
+// whenever one of them does (rule 483). own is how many were asked for.
+func vsWithHiveLogs(files []string) (all []string, own int) {
+	seen := map[string]bool{}
+	for _, f := range files {
+		seen[strings.ToLower(f)] = true
+	}
+	all, own = append([]string{}, files...), len(files)
+	for _, f := range files {
+		base := vsHiveLog.ReplaceAllString(f, "")
+		if !vsHiveFile.MatchString(base) {
+			continue
+		}
+		for _, part := range []string{base, base + ".LOG1", base + ".LOG2"} {
+			if !seen[strings.ToLower(part)] {
+				seen[strings.ToLower(part)] = true
+				all = append(all, part)
+			}
+		}
+	}
+	return all, own
+}
+
 // vsSnapCopyWithID copies files from an already-opened shadow copy session.
 func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cacheDir string, files []string, log func(string), progress func(vsSnapProgress)) vsSnapResult {
 	var result vsSnapResult
 	var total, payload int64
+	files, own := vsWithHiveLogs(files)
 	for i, rel := range files {
 		if ctx.Err() != nil {
 			result.Failed = append(result.Failed, rel+": stopped")
@@ -1299,6 +1333,8 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 		}
 		result.Bytes += sent
 		switch {
+		case errors.Is(ferr, errReplSnapGone) && i >= own:
+			// Not every registry file has both logs.
 		case errors.Is(ferr, errReplSnapGone):
 			result.Gone = append(result.Gone, rel)
 		case ferr != nil:

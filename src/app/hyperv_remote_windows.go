@@ -63,6 +63,8 @@ type hvWaitView struct {
 	// User is the account its last connection used ("" is the current
 	// sign-in); never a password.
 	User string `json:"user,omitempty"`
+	// Details is what Windows said when the last connection failed.
+	Details string `json:"details,omitempty"`
 }
 
 // Caller holds a.mu.

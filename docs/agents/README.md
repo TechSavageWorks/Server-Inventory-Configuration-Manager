@@ -656,4 +656,10 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [474](rules/471-480.md#rule-474) | A drive copied as files leaves out Windows' own app shortcuts, and only those |
 | [475](rules/471-480.md#rule-475) | Extend Windows drive works on Windows Server 2012 and 2012 R2 |
 | [476](rules/471-480.md#rule-476) | A drive the application mounted in its own folder is a receiving drive like any other |
+| [477](rules/471-480.md#rule-477) | The final copy doesn't wait for files that Windows holds open |
+| [478](rules/471-480.md#rule-478) | The target server restarts by itself only when the person chose that |
+| [479](rules/471-480.md#rule-479) | A Windows error is explained first and kept whole under Details |
+| [480](rules/471-480.md#rule-480) | The domain trust of a moved server is tried again before it is called broken |
 | [481](rules/481-490.md#rule-481) | Nothing copies back over the new server after an Undo |
+| [482](rules/481-490.md#rule-482) | Sync now copies the drives too, from every page |
+| [483](rules/481-490.md#rule-483) | The last shadow copy has the last settings of Windows |

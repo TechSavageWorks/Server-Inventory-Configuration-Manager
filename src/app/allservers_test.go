@@ -893,3 +893,33 @@ func TestAnAgentNotAskedYetIsBeingChecked(t *testing.T) {
 		t.Fatalf("checked %d, %+v", checked, summary.States)
 	}
 }
+
+// Rule 482: the agent's round leaves out the drives copied as files, so the
+// bulk Sync now starts those too and reports why when it can't.
+func TestAllServersSyncStartsTheDriveCopies(t *testing.T) {
+	agents := asFakeJobs{"a": {}}
+	asked, refuse := []string{}, error(nil)
+	runner := &asRunner{jobs: agents, driveSync: func(_ context.Context, agent, job string) (bool, error) {
+		asked = append(asked, agent+" "+job)
+		return refuse == nil, refuse
+	}}
+	rows := []asRow{{Key: "k", Kind: asKindJob, Agent: "a", Job: "j", Actions: []string{asActSync, asActPause}}}
+	run := func(action string) asBulkResult {
+		t.Helper()
+		out := runner.Run(context.Background(), asBulkRequest{Action: action, Keys: []string{"k"}}, rows, nil)
+		if len(out) != 1 {
+			t.Fatalf("%s: %+v", action, out)
+		}
+		return out[0]
+	}
+	if r := run(asActSync); !r.OK || r.Text != "The copies start now." || len(asked) != 1 || asked[0] != "a j" {
+		t.Fatalf("%+v %v", r, asked)
+	}
+	refuse = errors.New("Type the password again")
+	if r := run(asActSync); r.OK || r.Text != "Type the password again." {
+		t.Fatalf("a drive copy that did not start must not read as done: %+v", r)
+	}
+	if run(asActPause); len(asked) != 2 {
+		t.Fatal("Pause started a copy")
+	}
+}
