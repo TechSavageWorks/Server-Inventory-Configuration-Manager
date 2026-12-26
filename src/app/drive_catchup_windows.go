@@ -229,15 +229,13 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, copied *mvMoved,
 	olds := map[int]mvOld{}
 	for _, p := range plan.Parts {
 		for _, from := range plan.Source.Parts {
-			if p.From != 0 && from.Number == p.From && why == "" {
-				old := mvSince(ctx, bases, p, from.Volume)
-				olds[p.From], why = old, old.why
+			if p.From != 0 && from.Number == p.From {
+				olds[p.From] = mvOld{why: why}
+				if why == "" {
+					olds[p.From] = mvSince(ctx, bases, p, from.Volume)
+				}
 			}
 		}
-	}
-	quick := why == "" && !whole
-	if whole {
-		why = mvAsked
 	}
 	step(mvCatchSnapshot)
 	m.bases = nil
@@ -263,6 +261,7 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, copied *mvMoved,
 		dst    mvVolume
 		differ []vmCopyRange
 		may    []vmCopyRange // where a change is possible; nil when not known
+		why    string        // why it is read completely; "" when only may is
 	}
 	var volumes []*volume
 	defer func() {
@@ -280,47 +279,48 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, copied *mvMoved,
 		if err != nil {
 			return err
 		}
-		v := &volume{part: p, copied: c, dst: dst}
+		old := olds[p.From]
+		v := &volume{part: p, copied: c, dst: dst, why: old.why}
 		volumes = append(volumes, v)
-		if old := olds[p.From]; old.base != nil {
+		if old.base != nil {
 			if v.may, err = c.since(copying, old, dst, mvStalled(m.moved(log))); err != nil {
 				if copying.Err() != nil {
 					return cause(err)
 				}
 				log("The file table of the copy cannot be used: %v", err)
-				v.may, quick = nil, false
-				if !whole {
-					why = mvBadList
-				}
+				v.may, v.why = nil, mvBadList
 			}
 		}
+		if whole {
+			v.why = mvAsked
+		}
 	}
-	total := snap.bytes
-	if quick {
-		total = 0
-		for _, v := range volumes {
+	total, quick, why := int64(0), false, ""
+	for _, v := range volumes {
+		if v.why == "" {
+			quick = true
 			total += replRangeBytes(v.may)
+			continue
 		}
-		log("Only what may have changed since the last copy is compared: %s of %s.", vmFormatBytes(total), vmFormatBytes(snap.bytes))
-	} else {
-		log("Everything is compared, because %s.", why)
+		total += v.copied.bytes
+		why = v.why
+		log("The partition at %s is read completely, because %s.", vmFormatBytes(v.part.Offset), v.why)
 	}
-	m.job.set(func(s *mvStatus) {
-		s.Total, s.Quick, s.Why = total, quick, ""
-		if !quick {
-			s.Why = why
-		}
-	})
+	log("%s of %s are compared.", vmFormatBytes(total), vmFormatBytes(snap.bytes))
+	if why != "" {
+		why = mvIf(quick, "One partition is") + mvIf(!quick, "Both drives are") + " read completely, because " + why + "."
+	}
+	m.job.set(func(s *mvStatus) { s.Total, s.Quick, s.Why = total, quick, why })
 	stray := int64(0)
 	for _, v := range volumes {
 		ranges := v.copied.ranges
-		if quick {
+		if v.why == "" {
 			ranges = v.may
 		}
 		if v.differ, err = mvDiffer(copying, v.copied.reader, v.dst, ranges, m.moved(log)); err != nil {
 			return cause(err)
 		}
-		if !quick && v.may != nil {
+		if v.why != "" && v.may != nil {
 			// Nothing should differ elsewhere: neither Windows wrote there.
 			odd := mvWithout(v.differ, v.may)
 			stray += replRangeBytes(odd)

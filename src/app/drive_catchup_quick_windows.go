@@ -54,6 +54,7 @@ const (
 	mvOtherSize = "a partition changed its size since the last copy"
 	mvNotDone   = "the last copy was not finished"
 	mvAsked     = "you chose to compare everything"
+	mvNoJournal = "Windows keeps no change journal for it"
 )
 
 // mvReadBases reads what the finished copy says about itself.
@@ -81,7 +82,7 @@ func mvReadBases(plan mvPlan, copied *mvMoved) (mvBases, string) {
 func mvSince(ctx context.Context, bases mvBases, p mvNewPart, volume string) mvOld {
 	b := bases.Parts[p.GUID]
 	if b == nil {
-		return mvOld{why: mvBadList}
+		return mvOld{why: mvNoJournal}
 	}
 	h, err := replOpenVolume(strings.TrimSuffix(volume, `\`))
 	if err != nil {
@@ -201,7 +202,7 @@ func (c *mvCopy) note(ctx context.Context, volume string, old mvOld) {
 }
 
 // list puts the lists of all partitions together for the copy. Without one
-// the next Catch up compares everything, so that is no reason to fail.
+// the next Catch up reads a partition completely, so that is no reason to fail.
 func (s *mvSnap) list(ctx context.Context, plan mvPlan, log mvLog) *mvBases {
 	out := &mvBases{Parts: map[string]*mvBase{}}
 	for _, p := range plan.Parts {
@@ -216,8 +217,8 @@ func (s *mvSnap) list(ctx context.Context, plan mvPlan, log mvLog) *mvBases {
 			return nil
 		}
 		if n.err != nil {
-			log("What was copied could not be written down, so the next Catch up compares everything: %v", n.err)
-			return nil
+			log("What the partition at %s holds could not be written down, so the next Catch up reads all of it: %v", vmFormatBytes(p.Offset), n.err)
+			continue
 		}
 		open := 0
 		for _, mark := range n.base.Marks {
@@ -227,6 +228,9 @@ func (s *mvSnap) list(ctx context.Context, plan mvPlan, log mvLog) *mvBases {
 		}
 		log("Written down for the next Catch up: %d files, %d of them open. It took %.1f s.", len(n.base.Marks), open, n.took.Seconds())
 		out.Parts[p.GUID] = n.base
+	}
+	if len(out.Parts) == 0 {
+		return nil
 	}
 	return out
 }

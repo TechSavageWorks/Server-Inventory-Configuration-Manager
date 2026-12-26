@@ -916,7 +916,7 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 		}
 		page = append(page, mvText(hint, 12.5, ui.WeightNormal, ui.ToneMuted))
 		if s.st.Why != "" {
-			page = append(page, mvText("Both drives are read completely, because "+s.st.Why+".", 12.5, ui.WeightNormal, ui.ToneMuted))
+			page = append(page, mvText(s.st.Why, 12.5, ui.WeightNormal, ui.ToneMuted))
 		}
 		stop := ui.SecondaryButton(label, "", nil)
 		stop.OnClick = func() {

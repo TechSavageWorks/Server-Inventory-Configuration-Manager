@@ -221,7 +221,7 @@ func TestMoveWindowQuickCatchUp(t *testing.T) {
 	if !e.whole {
 		t.Fatal("it compares only what changed")
 	}
-	e.set(mvStatus{Running: true, Catching: true, Step: mvCatchCompare, Total: 100 * growGiB, Copied: growGiB, Why: "you chose to compare everything"})
+	e.set(mvStatus{Running: true, Catching: true, Step: mvCatchCompare, Total: 100 * growGiB, Copied: growGiB, Why: "Both drives are read completely, because you chose to compare everything."})
 	m.until("the reason", func() bool { return m.s.st.Why != "" })
 	m.shows("Both drives are read completely, because you chose to compare everything.")
 	// What the drive changed by itself is told before anything starts from it.

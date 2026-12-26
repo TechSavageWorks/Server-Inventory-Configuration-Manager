@@ -65,7 +65,7 @@ type mvStatus struct {
 	Catching bool   // bringing changes over to a finished copy
 	Changed  int64  // bytes a catch-up found changed
 	Quick    bool   // it compares only what may have changed
-	Why      string // why it compares everything
+	Why      string // what is read completely, and why
 	Stray    int64  // bytes that differed although nothing had changed them
 	Step     int
 	Copied   int64

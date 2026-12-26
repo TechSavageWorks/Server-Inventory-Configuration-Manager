@@ -165,7 +165,7 @@ func TestMoveVirtualDisks(t *testing.T) {
 		return m.Status(), time.Since(began)
 	}
 	st, _ := sync(nil, false)
-	if len(steps) != 3 || !st.Erased || st.Changed == 0 || st.Changed > 400*growMiB || st.Quick || st.Why != mvNotDone {
+	if len(steps) != 3 || !st.Erased || st.Changed == 0 || st.Changed > 400*growMiB || st.Quick || !strings.Contains(st.Why, mvNotDone) {
 		t.Fatalf("%v %+v", steps, st)
 	}
 	t.Logf("%s changed", vmFormatBytes(st.Changed))
@@ -238,6 +238,15 @@ func mvLabQuick(t *testing.T, m *mvWindows, plan mvPlan, sync func(*mvMoved, boo
 	defer open.Close()
 	_, err = open.WriteAt([]byte("before"), 0)
 	must(err)
+	// Windows keeps a journal for its own drive by itself. The other partition
+	// has none, so that one is always read completely.
+	journal := func(args ...string) {
+		t.Helper()
+		if text, err := mvRun(context.Background(), "fsutil.exe", append([]string{"usn"}, args...)...); err != nil {
+			t.Fatal(err, text)
+		}
+	}
+	journal("createjournal", "m=33554432", "a=8388608", plan.Letter+":")
 	sync(nil, false)
 	copied := mvLabKeep(t, m, plan)
 
@@ -275,7 +284,7 @@ func mvLabQuick(t *testing.T, m *mvWindows, plan mvPlan, sync func(*mvMoved, boo
 			return nil
 		}))
 		quick, took := sync(copied, false)
-		if !quick.Quick || quick.Why != "" || quick.Changed == 0 {
+		if !quick.Quick || !strings.Contains(quick.Why, mvNoJournal) || quick.Changed == 0 {
 			t.Fatalf("%+v", quick)
 		}
 		copied = mvLabKeep(t, m, plan)
@@ -317,20 +326,16 @@ func mvLabQuick(t *testing.T, m *mvWindows, plan mvPlan, sync func(*mvMoved, boo
 	copied = mvLabKeep(t, m, plan)
 	good := copied.Changes
 	copied.Changes = strings.Repeat("0", len(good))
-	if st, _ := sync(copied, false); st.Quick || st.Why != mvBadList {
+	if st, _ := sync(copied, false); st.Quick || !strings.Contains(st.Why, mvBadList) {
 		t.Fatalf("%+v", st)
 	}
 	copied = mvLabKeep(t, m, plan)
-	if text, err := mvRun(context.Background(), "fsutil.exe", "usn", "deletejournal", "/d", plan.Letter+":"); err != nil {
-		t.Fatal(err, text)
-	}
-	if text, err := mvRun(context.Background(), "fsutil.exe", "usn", "createjournal", "m=33554432", "a=8388608", plan.Letter+":"); err != nil {
-		t.Fatal(err, text)
-	}
-	if st, _ := sync(copied, false); st.Quick || st.Why != mvOtherLog {
+	journal("deletejournal", "/d", plan.Letter+":")
+	journal("createjournal", "m=33554432", "a=8388608", plan.Letter+":")
+	if st, _ := sync(copied, false); st.Quick || !strings.Contains(st.Why, mvOtherLog) {
 		t.Fatalf("%+v", st)
 	}
-	if st, _ := sync(&mvMoved{}, false); st.Quick || st.Why != mvNoList {
+	if st, _ := sync(&mvMoved{}, false); st.Quick || !strings.Contains(st.Why, mvNoList) {
 		t.Fatalf("%+v", st)
 	}
 }
