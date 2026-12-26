@@ -653,3 +653,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [471](rules/471-480.md#rule-471) | Drive Toolkit says when a drive keeps freezing |
 | [472](rules/471-480.md#rule-472) | Every page of Drive Toolkit has a way back |
 | [473](rules/471-480.md#rule-473) | Every page of Drive Toolkit stays open while work runs |
+| [474](rules/471-480.md#rule-474) | A drive copied as files leaves out Windows' own app shortcuts, and only those |
+| [475](rules/471-480.md#rule-475) | Extend Windows drive works on Windows Server 2012 and 2012 R2 |
+| [476](rules/471-480.md#rule-476) | A drive the application mounted in its own folder is a receiving drive like any other |

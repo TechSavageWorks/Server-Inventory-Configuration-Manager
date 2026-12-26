@@ -65,6 +65,7 @@ func (a *application) recoveryInput(agent string, view replJobView, reachable bo
 	in := rdyInput{Agent: agent, View: view, Reachable: reachable, Checked: checked, Now: now}
 	if plan := a.vsPlanCopy(); volSyncPlanMatchesJob(plan, agent, view.Spec.ID) {
 		in.Plan = plan
+		vsNoteDestProblems(plan, vsCheckDest)
 	}
 	if target, found := a.recoveryTarget(view); found {
 		info := target.Live.Info

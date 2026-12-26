@@ -124,7 +124,12 @@ function Read-MoveFacts {
     # The labels are translated; the device path is not, and is missing when
     # Windows Recovery is off.
     try {
-        $text = (& (Join-Path $env:SystemRoot 'System32\reagentc.exe') /info 2>&1) -join [Environment]::NewLine
+        # Windows Server 2012 R2 writes the success line to the error stream,
+        # which must not end this reading (rule 475).
+        $text = & {
+            $ErrorActionPreference = 'Continue'
+            @(& (Join-Path $env:SystemRoot 'System32\reagentc.exe') /info 2>&1 | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+        }
         $loc = [regex]::Match($text, '(?im)\\GLOBALROOT\\device\\harddisk([0-9]+)\\partition([0-9]+)\\Recovery\\WindowsRE\\?\s*$')
         if ($loc.Success) {
             $facts.recovery = $true

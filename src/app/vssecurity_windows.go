@@ -358,6 +358,9 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if p.System && vsIsAlias(source, rel) {
+		return nil // no pass copies it (rule 474)
+	}
 	tolerant := !since.IsZero() && changed != nil && rel != ""
 	cutoff := since.Add(-vsChangedSlack)
 	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)

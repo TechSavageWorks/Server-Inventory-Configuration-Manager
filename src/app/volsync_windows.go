@@ -64,7 +64,7 @@ func (a *application) vsPlanPath() string {
 }
 
 func (a *application) vsVolumesRoot() string {
-	return filepath.Join(os.Getenv("ProgramData"), "Server Inventory and Migration Manager", "Volumes")
+	return vsVolumesFolder()
 }
 
 // vsLoadLocked reads the saved plan once.
@@ -356,8 +356,11 @@ func (a *application) vsListDests() []vsDest {
 	}
 	if entries, err := os.ReadDir(a.vsVolumesRoot()); err == nil {
 		for _, e := range entries {
-			if e.IsDir() {
-				add(filepath.Join(a.vsVolumesRoot(), e.Name())+`\`, "")
+			// Only a folder with a drive mounted in it: a plain one is on
+			// this computer's Windows drive (rule 476).
+			path := filepath.Join(a.vsVolumesRoot(), e.Name()) + `\`
+			if vsCheckOwnMount(path, a.vsVolumesRoot(), os.Getenv("SystemDrive"), vsWindowsMounts) == nil {
+				add(path, "")
 			}
 		}
 	}
@@ -864,6 +867,19 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			return
 		}
 	}
+	// Without its drive, the folder a drive is mounted in is a folder on this
+	// computer's Windows drive: never copy into it (rule 476).
+	if !p.System && len(p.Dest) > 3 {
+		if err := vsPassGuard(p); err != nil {
+			reason := "Nothing was copied: " + err.Error() + ". Bring the disk online in Disk Management on this computer, then sync again."
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0
+				q.ErrorCount++
+			})
+			a.vsLog("Data drives: %s %s", p.Letter+":", reason)
+			return
+		}
+	}
 	// A drive that is almost full is not copied into (rule 226): the pass
 	// waits, says why, and runs on its schedule once space is freed.
 	if used, total, ok := vsSpace(p.Dest); ok && spaceLow(uint64(total-used), uint64(total)) {
@@ -1086,6 +1102,16 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.MkdirAll(logDir, 0700)
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
+	if p.System && !vsPassOK(code) && ctx.Err() == nil {
+		// Windows' own app shortcuts cannot be read over the network and
+		// Windows makes them again (rule 474).
+		if rest, n := vsDropAliasFailures(judged, source, vsAliasOn(source, p)); n > 0 {
+			if s, c, ok := vsWithoutAliases(rest, summary, code, n); ok {
+				judged, summary, code = rest, s, c
+				a.vsLog("Data drives: %s left out %s of Windows' own (error 1920). Windows makes them again.", p.Letter+":", vmPlural(int(n), "app shortcut", "app shortcuts"))
+			}
+		}
+	}
 	listing := vsLiveListing(summary, incremental)
 	failedDetails := vsFailedFileDetails(judged, 100)
 	// Files a program holds open (SQL Server databases), files denied access
