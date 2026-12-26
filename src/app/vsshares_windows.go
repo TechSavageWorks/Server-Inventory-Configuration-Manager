@@ -142,8 +142,26 @@ func vsStagedShares(stage string) (out vsShares, err error) {
 	return vsReadShares(registry.LOCAL_MACHINE, fmt.Sprintf(`%s\ControlSet%03d`, name, active))
 }
 
+// vsShareSettings leaves out the Permissions value of each share. Windows
+// changes that number by itself whenever a share's permissions are set, as the
+// final copy does (rule 338), and doesn't use it. The permissions themselves
+// are in the Security key and are compared on their own (rule 483).
+func vsShareSettings(in map[string][]string) map[string][]string {
+	out := make(map[string][]string, len(in))
+	for name, values := range in {
+		kept := []string{}
+		for _, v := range values {
+			if len(v) < 12 || !strings.EqualFold(v[:12], "Permissions=") {
+				kept = append(kept, v)
+			}
+		}
+		out[name] = kept
+	}
+	return out
+}
+
 func vsSharePaths(plan *vsPlan, src, copy vsShares) ([]string, error) {
-	if !reflect.DeepEqual(src.Definitions, copy.Definitions) {
+	if !reflect.DeepEqual(vsShareSettings(src.Definitions), vsShareSettings(copy.Definitions)) {
 		return nil, errors.New("share names, paths or settings differ from the old server")
 	}
 	if !reflect.DeepEqual(src.Permissions, copy.Permissions) {

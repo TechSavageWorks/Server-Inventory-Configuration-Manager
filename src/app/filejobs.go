@@ -94,6 +94,8 @@ type ffItem struct {
 	Bytes       uint64       `json:"bytes,omitempty"`
 	Copied      uint64       `json:"copied,omitempty"`
 	FailedFiles uint64       `json:"failedFiles,omitempty"`
+	// NotCopied names the first of those files, each with Windows' reason.
+	NotCopied []ffFailedFile `json:"notCopied,omitempty"`
 }
 
 // ffShareDef is another share of the old server on an item's folder.
@@ -598,11 +600,15 @@ func ffCopiedByFailover(j ffJob) bool {
 
 // ffCopyAgainWarning is what a copy after an Undo does to the new server.
 func ffCopyAgainWarning(j ffJob) string {
-	target := "the new server"
+	return "Files saved on " + ffTargetWords(j) + " since the failover would be deleted or replaced by the versions on " + j.Source + "."
+}
+
+// ffTargetWords names the new server in a sentence.
+func ffTargetWords(j ffJob) string {
 	if j.Target != "" {
-		target = j.Target
+		return j.Target
 	}
-	return "Files saved on " + target + " since the failover would be deleted or replaced by the versions on " + j.Source + "."
+	return "the new server"
 }
 
 // ffNextAfter is when the next copy runs after one that ended at end.
@@ -807,7 +813,10 @@ type ffPreview struct {
 	Hash       string        `json:"hash"`
 	Confirm    string        `json:"confirm"`
 	Notes      []string      `json:"notes,omitempty"`
-	at         time.Time
+	// Alert says which files the final copy would remove; the page shows it
+	// in the red box of the other file-loss warnings.
+	Alert string `json:"alert,omitempty"`
+	at    time.Time
 }
 
 // ffRunner holds the jobs.
@@ -1107,8 +1116,10 @@ type ffJobView struct {
 	NeedsPass  bool        `json:"needsPassword"`
 	Check      any         `json:"check,omitempty"`
 	// CopyHeld is true from an Undo until a person starts the copies again.
-	CopyHeld   bool   `json:"copyHeld,omitempty"`
-	CopyRisk   string `json:"copyRisk,omitempty"`
+	CopyHeld bool   `json:"copyHeld,omitempty"`
+	CopyRisk string `json:"copyRisk,omitempty"`
+	// Kept is true when failing over again leaves the folders as they are.
+	Kept       bool   `json:"kept,omitempty"`
 	TotalBytes uint64 `json:"totalBytes"`
 	TotalFiles uint64 `json:"totalFiles"`
 }
@@ -1174,8 +1185,12 @@ func (r *ffRunner) View() []ffJobView {
 		if ch, ok := r.checks[j.ID]; ok {
 			v.Check = ch
 		}
+		v.Kept = ffCopiedByFailover(j)
 		if ffUndoHolds(j) && !ffFailoverHolds(j) {
 			v.CopyHeld, v.CopyRisk = true, ffCopyAgainWarning(j)
+			// A job undone by a version before 3.6.67 was not paused and
+			// still has its next copy's time; it is off all the same.
+			v.Paused, v.NextSync = true, time.Time{}
 		}
 		for _, it := range j.Items {
 			v.TotalBytes += it.Bytes
@@ -1288,6 +1303,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 				}
 				in.Items[i].Status, in.Items[i].Message, in.Items[i].LastSync = k.Status, k.Message, k.LastSync
 				in.Items[i].Files, in.Items[i].Bytes, in.Items[i].Copied, in.Items[i].FailedFiles = k.Files, k.Bytes, k.Copied, k.FailedFiles
+				in.Items[i].NotCopied = k.NotCopied
 			}
 		}
 		in.CreatedAt, in.LastSync, in.LastTry, in.Failures = old.CreatedAt, old.LastSync, old.LastTry, old.Failures
@@ -1649,6 +1665,10 @@ func (j *ffJob) applyResult(res ffEngineResult, now time.Time) (failed []string)
 			if len(s.Files) == 6 {
 				it.Files, it.Copied, it.FailedFiles = s.Files[0], s.Files[1], s.Files[4]
 			}
+			it.NotCopied = nil
+			if s.Verify != nil {
+				it.NotCopied = append([]ffFailedFile(nil), s.Verify.FailedFiles...)
+			}
 			if len(s.Bytes) == 6 {
 				it.Bytes = s.Bytes[0]
 			}
@@ -1834,7 +1854,7 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 	}
 	copied := ffCopiedByFailover(job)
 	if !sourceDown && !copied && ffUndoHolds(job) {
-		return nil, errors.New("The failover was undone and nothing was copied since, so a final copy would do this: " + ffCopyAgainWarning(job) + " Start the copies again first. If " + job.Source + " is down, tick that, and the folders are shared as they are.")
+		return nil, errors.New("A final copy would delete or replace files saved on " + ffTargetWords(job) + " since the failover that was undone. Save those files elsewhere and start the copies again first. If " + job.Source + " is down, tick that, and the folders are shared as they are.")
 	}
 	p := &ffPreview{SourceDown: sourceDown, Steps: ffFailoverSteps(job, sourceDown), Confirm: migrateShortHost(job.Source), at: r.now()}
 	if copied {
@@ -1853,7 +1873,7 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 		if job.Undo != nil && len(job.Undo.Shares) > 0 {
 			// The last try made shares but its copy did not match, so only
 			// another copy can finish it. Say what that costs first.
-			p.Notes = append(p.Notes, "The last try already shared "+strings.Join(job.Undo.Shares, ", ")+" on the new server. This final copy deletes or replaces files saved there since. Save the ones you still need to another folder first.")
+			p.Alert = "The last try already shared " + strings.Join(job.Undo.Shares, ", ") + " on the new server. This final copy deletes or replaces files saved there since. Save the ones you still need to another folder first."
 		}
 		p.Notes = append(p.Notes, "Ask users to save and close their files first: changes made after the final copy stay on the old server.")
 	}

@@ -450,7 +450,7 @@ async function fixture(browser,old=false){
    const j=filejobs.jobs.find(x=>x.id===data.id);
    if(data.action==='discover'){send(200,{ok:true,shares:[{name:'Projects',path:'D:\\Shares\\Projects',description:'Project files'},{name:'NETLOGON',path:'C:\\Windows\\SYSVOL\\scripts',system:true}]});return;}
    if(data.action==='save'){const job=Object.assign({},data.job,{id:data.job.id||'fj-new',state:'new',items:data.job.items,steps:[]});filejobs.jobs=filejobs.jobs.filter(x=>x.id!==job.id).concat([job]);send(200,{ok:true,id:job.id,jobs:filejobs.jobs});return;}
-   if(data.action==='failoverPreview'){send(200,{ok:true,jobs:filejobs.jobs,preview:{sourceDown:!!data.sourceDown,steps:[{id:'final',title:'Last copy from FS01',state:'todo'},{id:'shares',title:'Share the folders on FS02',state:'todo'}],dns:[{op:'Replace',type:'A',zone:'corp.example.com',name:'fs01',state:'10.0.0.15',data:'10.0.0.16'}],hash:'h-fo',confirm:'FS01',notes:['Last copied 4 minutes ago.']}});return;}
+   if(data.action==='failoverPreview'){send(200,{ok:true,jobs:filejobs.jobs,preview:{sourceDown:!!data.sourceDown,steps:[{id:'final',title:'Last copy from FS01',state:'todo'},{id:'shares',title:'Share the folders on FS02',state:'todo'}],dns:[{op:'Replace',type:'A',zone:'corp.example.com',name:'fs01',state:'10.0.0.15',data:'10.0.0.16'}],hash:'h-fo',confirm:'FS01',alert:filejobs.alert,notes:['Last copied 4 minutes ago.']}});return;}
    if(data.action==='failover'&&j){j.state='failedover';j.failedOverAt='2026-12-09T10:00:00Z';j.undo=true;j.stepsKind='failover';j.steps=[{id:'final',title:'Last copy from FS01',state:'done'},{id:'shares',title:'Share the folders on FS02',state:'done'}];}
    if(data.action==='undo'&&j){j.state='insync';j.failedOverAt='';j.undo=false;}
    send(200,{ok:true,jobs:filejobs.jobs});return;}
@@ -686,6 +686,7 @@ async function fixture(browser,old=false){
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};consoleCalls.push({action,body:data,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
    if(action==='open'){
+    if(consoleOpt.error){send(400,{ok:false,error:consoleOpt.error});return;}
     if(consoleOpt.needSignIn){send(400,{ok:false,needSignIn:consoleOpt.needSignIn,error:'Sign in to vCenter or ESXi in Discovery first; the console uses that session.'});return;}
     const caps=consoleOpt.caps||{display:'live',keyboard:true,mouse:true,typeText:true,clipToGuest:true,clipFrom:true,clipFromWhy:'Text the VM copies arrives here when VMware Tools passes it on.',filesTo:true,filesFrom:true,filesHow:'Through VMware Tools, with an account in the VM.',native:['vmrc'],notes:['Nothing is installed in the VM.']};
     consoleStreams.view={id:'cn1',target:data,platform:'VMware',where:'esx01.example.com (WebMKS)',caps,status:'connected',message:'',typing:false};
@@ -1781,13 +1782,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('A running round never hides what a cutover needs, and an agent nobody asked yet is being checked',async()=>{const f=await fixture(browser);try{
   const row=o=>Object.assign({kind:'job',method:'Agent replication',agent:'ag1',job:o.key,state:'syncing',stateText:'Syncing',percent:9,lagSeconds:60,wave:0,actions:[]},o);
-  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j3',name:'FILES03'}),
+  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j9',name:'FILES09',state:'cutover',stateText:'Cut over',percent:-1,restartReady:true,reason:'The target server is prepared.'}),row({key:'job:ag1|j3',name:'FILES03'}),
    row({key:'job:ag2|j4',agent:'ag2',name:'FILES04',state:'checking',stateText:'Checking the agent',percent:-1,reason:'The application just started and is asking the agent.'})];
-  f.servers.summary={total:4,states:{syncing:3,checking:1},scheduled:0,methods:{}};
-  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===4,null,{timeout:15000});
+  f.servers.summary={total:5,states:{syncing:3,checking:1,cutover:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===5,null,{timeout:15000});
   const cell=n=>f.page.locator('#asRows tr[data-dp-id]').filter({hasText:n});
   assert.equal(await cell('FILES01').locator('[data-as-needs]').textContent(),'Password needed');assert.equal(await cell('FILES01').locator('[role=progressbar]').count(),1,'the round is still shown');
-  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);
+  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);assert.match(await cell('FILES09').textContent(),/Restart target to finish/);
   const box=await cell('FILES01').locator('[data-as-needs]').evaluate(n=>({cut:n.scrollWidth>n.clientWidth+1,inside:n.getBoundingClientRect().right<=n.closest('td').getBoundingClientRect().right+1}));assert.deepEqual(box,{cut:false,inside:true});
   const t4=await cell('FILES04').textContent();assert(/Checking the agent/.test(t4)&&!/not answering/i.test(t4),t4);
   await f.page.screenshot({path:out+'/jobs-needs-during-round.png'});
@@ -3202,7 +3203,12 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.consoleOpt.needSignIn='vmware';await viaTask(f,'#vmConsoleButton');
   await f.page.waitForFunction(()=>/could not open/.test(document.querySelector('#cnOverlayBox').textContent));
   assert((await f.page.locator('#cnOverlayBox').textContent()).includes('Sign in to vCenter or ESXi'));
-  f.consoleOpt.needSignIn='';await f.page.locator('#cnOverlayBox button',{hasText:'Try again'}).click();
+  // Windows' own paragraph is explained, and kept whole under Details (rule 479).
+  f.consoleOpt.needSignIn='';f.consoleOpt.error='Could not connect to vm-host.example.com: The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting.';
+  await f.page.locator('#cnOverlayBox button',{hasText:'Try again'}).click();await f.page.waitForFunction(()=>/This computer cannot sign in/.test(document.querySelector('#cnOverlayBox').textContent));
+  assert(!(await f.page.locator('#cnOverlayBox p').allTextContents()).join(' ').includes('TrustedHosts'));assert.equal(await f.page.locator('#cnOverlayBox .err-detail pre').textContent(),f.consoleOpt.error);
+  if(process.env.SIMM_LM_SHOT){await f.page.locator('#cnOverlayBox .err-detail summary').click();await f.page.screenshot({path:process.env.SIMM_LM_SHOT+'/console-error.png'});}
+  f.consoleOpt.error='';await f.page.locator('#cnOverlayBox button',{hasText:'Try again'}).click();
   await f.page.waitForFunction(()=>document.querySelector('#cnOverlay').classList.contains('hidden'));
   const open=f.consoleCalls.filter(c=>c.action==='open').at(-1);assert.deepEqual({p:open.body.platform,id:open.body.id,name:open.body.name},{p:'vmware',id:'vm-app01',name:'APP01'});
   await f.page.waitForFunction(()=>{const c=document.querySelector('#cnScreen canvas');if(!c||c.width!==640)return false;const d=c.getContext('2d').getImageData(10,10,1,1).data;return d[1]===200&&d[0]===30;});
@@ -8492,10 +8498,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  }finally{await f.close();}});
  await check('A plan waiting for its Hyper-V host connects right there, and failed copies have Retry',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString(),host='192.0.2.45',blocked='Connect to the Hyper-V host '+host+' below: connecting with your current sign-in failed (Access is denied). Use an account that is an administrator on '+host+'.';
-  f.state.vmware=Object.assign(vmwareIdle(),{server:'vc01.example.com',account:'admin@vsphere.local',hvRemote:{connected:false,serial:1,waiting:[{host,text:blocked}]}});
+  f.state.vmware=Object.assign(vmwareIdle(),{server:'vc01.example.com',account:'admin@vsphere.local',hvRemote:{connected:false,serial:1,waiting:[{host,text:blocked,details:'Connecting to remote server failed: Access is denied.'}]}});
   f.plans.plans.push({id:'p1',name:'Remote wave',server:'vc01.example.com',paused:false,blocked,settings:{syncMinutes:60,concurrency:2,copyRoot:'C:\\ClusterStorage\\Volume1\\Copies',vmFolder:'C:\\ClusterStorage\\Volume1\\VMs',startAt:now,remoteHost:host},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:1},vms:[{id:'vm-app01',name:'APP01',wave:1,state:'failed',seeded:false,failures:1,error:'Post "https://vc01.example.com/sdk": read tcp 192.0.2.32:57663->192.0.2.35:443: wsarecv: A connection attempt failed because the connected party did not properly respond after a period of time.'}]});
   await goTool(f,'plans');await f.page.waitForSelector('#mpHvConnect:not(.hidden)');
-  const text=await f.page.locator('#mpHvConnect').textContent();assert(text.includes('Connect to the Hyper-V host '+host+' so the plans that use it can copy'),text);assert(!/Move VMs|New migration/.test(text),'no trip to another tool');
+  const text=await f.page.locator('#mpHvConnect').textContent();assert(text.includes('Connect to the Hyper-V host '+host+' so the plans that use it can copy'),text);assert(!/Move VMs|New migration/.test(text),'no trip to another tool');assert.equal(await f.page.locator('#mpHvConnect .err-detail pre').textContent(),'Connecting to remote server failed: Access is denied.');
   assert(await f.page.locator('#mpBlocked').isHidden(),'the reason is said once, in the box');
   // The failed copy offers one-click retry (the error catalog's fix).
   await goPlanVms(f);const retry=f.page.locator('#asPane [data-err-fix="retry"]').first();await retry.waitFor();await retry.click();
@@ -10112,6 +10118,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
   assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
  }finally{await f.close();}});
+ await check('Replicate folders: files a copy left out are named with the reason',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to FS02',source:'FS01.corp.example.com',target:'FS02',state:'failed',minutes:15,lastError:'Data: 2 file(s) could not be copied; each file and why is listed below.',items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',status:'failed',failedFiles:2,notCopied:[{path:'\\\\FS01\\D$\\Data\\open.xlsx',code:32,error:'The file is in use.'},{path:'\\\\FS01\\D$\\Data\\locked.db',code:33}]}]}];
+  await goTool(f,'files');
+  await p.waitForSelector('tr[data-ff-job="fj1"]');
+  const open=p.locator('[data-ff-failed="Data"]');assert.equal(await open.innerText(),'View 2 files not copied');
+  await open.click();await p.waitForSelector('#ivDialog[open]');
+  const text=await p.locator('#ivDialog').innerText();
+  assert(text.includes('open.xlsx: The file is in use.')&&text.includes('locked.db: Windows error 33'),text);
+  if(process.env.SIMM_LM_SHOT){await p.keyboard.press('Escape');await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ff.png'});}
+ }finally{await f.close();}});
  await check('Replicate folders: after an undo nothing copies until the person has read what a copy removes',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   f.state.ui={schema:1,confirmStyle:'none'};
@@ -10129,6 +10146,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('tr[data-ff-job="fj1"] [data-ff-act="resume"]').click();await p.locator('#cfmDialogGo').click();
   await p.waitForFunction(()=>!document.querySelector('#cfmDialog[open]'));await p.waitForTimeout(200);
   assert.equal(calls().length,1);assert.equal(calls()[0].body.confirm,'FS01');
+  // A retry after the copy says that nothing is copied again.
+  f.filejobs.jobs[0]=Object.assign({},f.filejobs.jobs[0],{state:'failoverfailed',paused:false,copyHeld:false,kept:true,failoverError:'The old name could not be taken over.'});
+  await p.waitForFunction(()=>{const b=document.querySelector('#ffPane [data-ff-act="failover"]');return b&&b.textContent.includes('again');});await p.evaluate(()=>document.querySelector('#ffPane [data-ff-act="failover"]').click());
+  await p.waitForFunction(()=>document.getElementById('ffFoSay').textContent.includes('nothing is copied again'));
+  assert(!(await p.locator('#ffFoSay').textContent()).includes('A last copy is made'));
+  // A final copy over shared folders is warned about in the red box.
+  f.filejobs.alert='This final copy deletes or replaces files saved there since.';await p.locator('#ffFoPreview').click();
+  await p.waitForSelector('#ffFoPlan .restore-alert.danger');assert((await p.locator('#ffFoPlan .restore-alert.danger').innerText()).includes('deletes or replaces'));
+  if(process.env.SIMM_LM_SHOT){await p.waitForTimeout(400);await p.screenshot({path:process.env.SIMM_LM_SHOT+'-alert.png'});}
  }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;
@@ -14155,6 +14181,33 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   cut.steps[2].state='done';Object.assign(cut,{done:true,running:false,finished:iso(0)});
   await p.waitForFunction(()=>/Cutover finished/.test(document.querySelector('#rpLiveSteps').textContent)&&/Stop the cutover came too late/.test((document.querySelector('#rpLiveSteps [data-lc-stop-note]')||{}).textContent||''),null,{timeout:20000});
   await p.waitForFunction(()=>{const d=document.querySelector('#rpcoDialog');return d.open&&/^Stop the cutover came too late/.test(document.querySelector('#rpcoIntro').textContent);},null,{timeout:20000});
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('A cutover with its restart left to a person says so and restarts the target in one press (rule 478)',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();f.state.ui.confirmStyle='tick';
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'cut-over',rounds:9,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true,lastFinal:true}]};
+  const cut={agent:'ag1',job:'jobA',done:true,armed:true,started:iso(3e5),downSince:iso(29e4),finished:iso(1e4),steps:[{id:'drives',title:'Final copy',state:'done'},{id:'prepare',title:'Prepare',state:'done'}]};
+  const info={computer:'BIRCH',capabilities:['volsync','stop-cutover'],volSyncPlan:plan,liveCut:cut};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:false,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info}}],
+   summary:{agents:1,unreachable:1,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.volsync.plan=plan;f.volsync.cutover=cut;
+  const asked=[];let refuse='The old server answers again.';await p.route('**/api/repl/volsync*',async r=>{const q=r.request();if(q.method()!=='POST'||q.postDataJSON().action!=='restart-prepared'){return r.fallback();}
+   asked.push([new URL(q.url()).searchParams.get('target'),q.postDataJSON()]);if(refuse){return r.fulfill({status:409,json:{ok:false,error:refuse}});}cut.steps.push({id:'restart',title:'Restart',state:'running'});Object.assign(cut,{done:false,running:true});await r.fulfill({json:{ok:true,cutover:cut}});});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await p.locator('#rpLiveSteps [data-lc-timeline]').waitFor({timeout:20000});
+  assert.equal(await p.locator('[data-lc-restart]').count(),0,'a Target Service that does not know Restart is never asked');
+  info.capabilities.push('restart-prepared');job.status.state='cutting-over';// the old server went off before anyone read that its job was done
+  const go=p.locator('#rpLiveSteps [data-lc-restart-go]');await go.waitFor({timeout:20000});
+  const text=await p.locator('#rpLiveSteps').textContent();assert.match(text,/Prepared: waits for your restart/);assert.match(text,/BIRCH is ready\. Restart it to finish the move/);assert.match(text,/The move ends once the target restarts/);assert(!/Cutover finished/.test(text));
+  assert.match(await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-row-restart]').textContent(),/Restart target to finish/);
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'/restart-prepared.png'});}
+  await go.click();await p.locator('#cfmDialog[open]').waitFor();assert.equal(asked.length,0,'nothing restarts before the confirmation');
+  await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/The old server answers again/.test(document.body.textContent),null,{timeout:10000});
+  refuse='';await go.click();await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/Cutover step 3 of 3/.test(document.querySelector('#rpLiveSteps').textContent),null,{timeout:20000});
+  assert.equal(asked.length,2);assert.equal(asked[1][0],'tg1');assert.deepEqual(asked[1][1],{action:'restart-prepared',agent:'ag1',job:'jobA'});assert.equal(await go.count(),0);
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live rollback: an old VM whose adapters will not connect again can start without its network in one press (rule 371)',async()=>{const f=await fixture(browser);try{

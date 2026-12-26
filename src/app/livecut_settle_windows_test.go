@@ -4,7 +4,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -211,6 +214,15 @@ func TestARollbackBeforeTheRestartKeepsTheDriveMarks(t *testing.T) {
 	lcPreparedHere.Store("j", true)
 	if v := a.lcViewNow(); !v.NeverStarted || !v.Armed {
 		t.Fatalf("%+v", v)
+	}
+	// The page reads the cutover here, and shows Restart only when it is armed.
+	request := httptest.NewRequest(http.MethodGet, "/api/repl/volsync", nil)
+	request = request.WithContext(context.WithValue(request.Context(), targetServiceAuthKey{}, true))
+	response := httptest.NewRecorder()
+	a.handleVolSync(response, request)
+	var page struct{ Cutover lcView }
+	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil || !page.Cutover.Armed || !page.Cutover.NeverStarted {
+		t.Fatalf("the page is not told that this computer is prepared: %v %s", err, response.Body.String())
 	}
 	a.lcDisarm("j")
 	a.lcKeepNeverRan("j")

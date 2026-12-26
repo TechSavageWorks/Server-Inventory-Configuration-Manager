@@ -431,7 +431,7 @@ After cutover, three optional steps help users find the new shares:
 - **Find DFS links** that point at the old server, with the new path for each (domain servers with the DFS Management tools).
 - **Give this server the old server's name**, so existing mapped drives and shortcuts keep working. This is only offered once the old server no longer answers on the network. It adds the name with `netdom` (DNS and Active Directory), needs Domain Admin rights and a restart, and can be undone with the command saved in the logs folder.
 
-**Keep copying until cutover** (shown once the plan is checked) runs a copy every 15 minutes to 24 hours while the application stays open, so the cutover's final copy is short. It says why it waits (for example the plan needs checking again, or a password after a restart), asks you to confirm once when overwrite is allowed for a share, and turns itself off after a successful cutover.
+**Keep copying until cutover** (shown once the plan is checked) runs a copy every 15 minutes to 24 hours while the application stays open, so the cutover's final copy is short. It says why it waits (for example the plan needs checking again, or a password after a restart), asks you to confirm once when overwrite is allowed for a share, and turns itself off as soon as the new server shares one of the folders. Copying or cutting over again after that can remove files users saved on the new shares, so the application warns you and asks first.
 
 Logs and the saved plan are kept under `%LOCALAPPDATA%\Server Inventory Configuration Manager\Migrations\<old server>\` (`<old server>_TO_<new server>` for a move to another server), so a migration can continue after the application is closed. The old server is never changed except by the optional read-only step. Collection, restore, updates and closing the application wait while a migration step runs.
 
@@ -453,7 +453,9 @@ Run one move at a time per application window; start the next pair of servers af
 
 - **New job** walks through Servers, Folders, Where, Failover and Review. Nothing is ticked for you; system shares are listed but left out.
 - **Fail over…** shows every step first: a final copy (skipped when the old server is down), the folders shared again under their old names and permissions, the old server shut down if you ticked it, its IP address moved to the new server, and its name moved (an alternate computer name, or the DNS record). You approve the list, then it runs in order.
-- **Undo…** reverses the recorded steps in reverse order. The copied folders are never deleted.
+- **Undo…** reverses the recorded steps in reverse order. The copied folders are never deleted. Files that users saved on the new server stay there, and the copies stay off until you start them again.
+- **Start copying…** (after an undo) turns the copies back on. A copy makes the folders on the new server match the old server again, so it removes files saved only on the new one and replaces files changed there. The application says so and always asks first. Save the files you still need to a folder outside the job before you confirm; the application does not list them.
+- **Fail over again** after a failover stopped part way leaves folders that were already copied and shared as they are. If they still differed from the old server, another final copy is needed, and the preview warns that it removes files saved on the new server since.
 - Everything runs from this computer through PowerShell remoting; nothing is installed on either server, and passwords stay in memory unless **Remember sign-ins** is on.
 
 ## Move VMs off VMware

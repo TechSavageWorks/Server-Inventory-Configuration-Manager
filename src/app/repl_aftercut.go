@@ -543,7 +543,7 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 	case "ok", "pdc":
 		add("trust", "identity", "Domain trust", "pass", f.TrustText, "")
 	case "broken":
-		add("trust", "identity", "Domain trust", "fail", f.TrustText+" Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server).", "")
+		add("trust", "identity", "Domain trust", "fail", f.TrustText+acTrustFix(f.TrustText), "")
 	case "unknown":
 		add("trust", "identity", "Domain trust", "warn", "Could not check: "+f.TrustText, "")
 	}
@@ -970,7 +970,16 @@ func lmSourceKind(vm *vmMachine) string {
 	return vm.Source
 }
 
-// acTrustVerdict reads acTrust's output: the domain line, then nltest's.
+// acTrustFix says what to do about a trust that does not work.
+func acTrustFix(text string) string {
+	if strings.Contains(strings.ToUpper(text), "NO_LOGON_SERVERS") {
+		return " The moved server found no domain controller. Check its network connection and its DNS servers, then check again."
+	}
+	return " Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server)."
+}
+
+// acTrustVerdict reads acTrust's output: the domain line, then nltest's
+// answers. The last one counts.
 func acTrustVerdict(text string) (string, string) {
 	text = strings.ReplaceAll(text, "\r", "")
 	lines := strings.Split(strings.TrimSpace(text), "\n")

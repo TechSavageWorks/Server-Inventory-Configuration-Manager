@@ -199,7 +199,7 @@ type lcActionRequest struct {
 // lcActionKnown says whether an action is one a paused cutover takes.
 func lcActionKnown(action string) bool {
 	switch action {
-	case cfActRetry, cfActContinue, cfActStopService, cfActRollBack, lcActStop:
+	case cfActRetry, cfActContinue, cfActStopService, cfActRollBack, lcActStop, lcActRestart:
 		return true
 	}
 	if lcOffAction(action) {

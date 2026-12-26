@@ -1479,6 +1479,24 @@ func TestFileJobUndoInterruptedByARestartIsUndoFailed(t *testing.T) {
 	}
 }
 
+// A folder keeps the names of the files its last copy left out, since the
+// message says they are listed; the next complete copy clears them.
+func TestFileJobKeepsTheNamesOfFilesNotCopied(t *testing.T) {
+	job := ffTestJob()
+	name := job.Items[0].Name
+	locked := ffFailedFile{Path: `\\FS01\Data\open.xlsx`, Code: 32, Error: "in use"}
+	job.applyResult(ffEngineResult{Shares: []ffShareResult{{Name: name, Status: "failed", Message: "1 file(s) could not be copied.",
+		Files: []uint64{9, 1, 7, 0, 1, 0}, Verify: &ffShareVerify{FailedFiles: []ffFailedFile{locked}}}}}, time.Now())
+	if it := job.Items[0]; it.FailedFiles != 1 || len(it.NotCopied) != 1 || it.NotCopied[0] != locked {
+		t.Fatalf("the file's name was not kept: %+v", it)
+	}
+	job.applyResult(ffEngineResult{Shares: []ffShareResult{{Name: name, Status: "succeeded",
+		Files: []uint64{9, 1, 8, 0, 0, 0}, Verify: &ffShareVerify{}}}}, time.Now())
+	if it := job.Items[0]; it.FailedFiles != 0 || len(it.NotCopied) != 0 {
+		t.Fatalf("a complete copy still lists files: %+v", it)
+	}
+}
+
 // ffFailOver runs a job's failover to its end.
 func ffFailOver(t *testing.T, r *ffRunner, id string, down bool) {
 	t.Helper()
@@ -1518,7 +1536,7 @@ func TestFileJobNothingCopiesAfterAnUndoUntilAllowed(t *testing.T) {
 	held := func(r *ffRunner, when string) {
 		t.Helper()
 		v := r.View()[0]
-		if v.State != "paused" || !v.CopyHeld || v.CopyRisk == "" || len(r.Due()) != 0 {
+		if v.State != "paused" || !v.CopyHeld || v.CopyRisk == "" || !v.Paused || !v.NextSync.IsZero() || len(r.Due()) != 0 {
 			t.Fatalf("%s: state %s held %v due %v", when, v.State, v.CopyHeld, r.Due())
 		}
 		for _, name := range []string{"", "FS09"} {
@@ -1529,7 +1547,7 @@ func TestFileJobNothingCopiesAfterAnUndoUntilAllowed(t *testing.T) {
 		if r.RunSync(saved.ID) == nil {
 			t.Fatalf("%s: a copy ran", when)
 		}
-		if _, err := r.Preview(saved.ID, false); err == nil || !strings.Contains(err.Error(), "deleted or replaced") {
+		if _, err := r.Preview(saved.ID, false); err == nil || !strings.HasPrefix(err.Error(), "A final copy would delete or replace files saved on ") {
 			t.Fatalf("%s: a new failover's final copy must be refused: %v", when, err)
 		}
 		if _, err := r.Preview(saved.ID, true); err != nil {
@@ -1591,6 +1609,9 @@ func TestFileJobRetriedFailoverNeverCopiesAgain(t *testing.T) {
 	r.mu.Lock()
 	r.jobs[0].Undo.Copied = false
 	r.mu.Unlock()
+	if !r.View()[0].Kept {
+		t.Fatal("the page must know that the folders stay as they are")
+	}
 	ffFailOver(t, r, saved.ID, false)
 	if v := r.View()[0]; v.State != "failedover" || len(v.Undo.Shares) == 0 {
 		t.Fatalf("the second try: %s %+v", v.State, v.Undo)
@@ -1616,7 +1637,7 @@ func TestFileJobRetryAfterADifferenceWarnsAboutSharedFolders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Contains(strings.Join(p.Notes, " "), "deletes or replaces files saved there")
+		return strings.Contains(p.Alert, "deletes or replaces files saved there")
 	}
 	if warned() {
 		t.Fatal("a first failover has nothing to lose there")

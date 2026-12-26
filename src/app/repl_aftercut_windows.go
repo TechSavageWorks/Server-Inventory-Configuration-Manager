@@ -327,7 +327,11 @@ ConvertTo-Json -InputObject @($out) -Compress`
 
 // acTrust asks the moved server's domain secure channel over the network
 // (rule 268): Win32_ComputerSystem for its domain, then nltest /sc_query
-// against it, both with this computer's Windows sign-in. Read only. The
+// against it, both with this computer's Windows sign-in. That is what Windows
+// noted at its last try. A moved server can make that try a second before its
+// network is up, and then reports a broken trust for minutes, so any other
+// answer than a working one makes it try again now with /sc_verify, which
+// changes no password and no account (rule 480). The
 // PDC emulator (DomainRole 5) holds no secure channel to its own domain, so
 // nltest always answers ERROR_NO_SUCH_DOMAIN there (rule 358).
 func acTrust(ctx context.Context, target string) (string, string) {
@@ -337,8 +341,11 @@ try { $cs = Get-WmiObject Win32_ComputerSystem -ComputerName ` + q + ` } catch {
 if (-not $cs.PartOfDomain) { 'WORKGROUP'; return }
 if ([int]$cs.DomainRole -eq 5) { 'PDC ' + $cs.Domain; return }
 'DOMAIN ' + $cs.Domain
-& nltest.exe ('/server:' + ` + q + `) ('/sc_query:' + $cs.Domain) 2>&1 | Out-String`
-	text, _ := acPS(ctx, script, 60*time.Second)
+$ErrorActionPreference = 'Continue'
+$noted = & nltest.exe ('/server:' + ` + q + `) ('/sc_query:' + $cs.Domain) 2>&1 | Out-String
+$noted
+if ($noted -notmatch 'NERR_Success' -and $noted -notmatch 'ACCESS_DENIED') { & nltest.exe ('/server:' + ` + q + `) ('/sc_verify:' + $cs.Domain) 2>&1 | Out-String }`
+	text, _ := acPS(ctx, script, 90*time.Second)
 	return acTrustVerdict(text)
 }
 
