@@ -277,7 +277,7 @@ func openVMAgentDisks(numbers []int, allowLive bool, log func(string)) (*vmAgent
 		var err error
 		snapshots, err = vssCreateSnapshotSet(wanted)
 		if err != nil {
-			if !allowLive {
+			if !allowLive || errors.Is(err, errAgentWriterAccess) {
 				return fail(fmt.Errorf("could not take a shadow copy: %w", err))
 			}
 			log("Could not take a shadow copy (" + err.Error() + "). Copying live.")
