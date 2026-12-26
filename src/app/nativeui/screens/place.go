@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"sync"
 	"time"
 
@@ -104,6 +105,60 @@ func (p *Places) SetPick(key, value string) {
 	p.m["pick"] = b
 	p.mu.Unlock()
 	p.save()
+}
+
+// tabOrderStrips and tabOrderTabs are how many strips and tabs a saved order may name (tmSave).
+const (
+	tabOrderStrips = 50
+	tabOrderTabs   = 64
+)
+
+// Order is place.order[key]: the order a strip's tabs were put in, nil
+// while they stand in their original one.
+func (p *Places) Order(key string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var all map[string][]string
+	_ = json.Unmarshal(p.m["order"], &all)
+	return all[key]
+}
+
+// SetOrder replaces place.order[key] (nil puts back the original order)
+// and saves.
+func (p *Places) SetOrder(key string, ids []string) {
+	p.mu.Lock()
+	all := map[string][]string{}
+	_ = json.Unmarshal(p.m["order"], &all)
+	delete(all, key)
+	if len(ids) > 0 {
+		if len(ids) > tabOrderTabs {
+			ids = ids[:tabOrderTabs]
+		}
+		if len(all) >= tabOrderStrips {
+			keys := make([]string, 0, len(all))
+			for k := range all {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			delete(all, keys[0])
+		}
+		all[key] = ids
+	}
+	b, _ := json.Marshal(all)
+	p.m["order"] = b
+	p.mu.Unlock()
+	p.save()
+}
+
+// TabMover makes the strip whose order is kept under key movable. ids are
+// the tabs shown, in the order shown.
+func (p *Places) TabMover(key string, ids func() []string, rects func() []ui.Rect) *ui.TabMover {
+	return &ui.TabMover{
+		Rects: rects,
+		Move:  func(from, to int) { p.SetOrder(key, ui.MoveID(ids(), from, to)) },
+		Saved: func() bool { return len(p.Order(key)) > 0 },
+		Reset: func() { p.SetOrder(key, nil) },
+	}
 }
 
 // Seen is place.info[key]: something shown once, kept across restarts.

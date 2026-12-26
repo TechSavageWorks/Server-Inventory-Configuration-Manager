@@ -24,6 +24,7 @@ func (j *Jobs) Consoles() *Consoles {
 			}
 			fn()
 		})
+		j.consoles.Places = j.Places
 		j.consoles.Now = j.Now
 	}
 	return j.consoles

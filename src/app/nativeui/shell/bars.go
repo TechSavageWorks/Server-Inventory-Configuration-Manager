@@ -18,6 +18,9 @@ type spot struct {
 	click func()
 	// after runs once click has run, with the window's context (the content fade).
 	after func(x *ui.Ctx)
+	// mover, when set, lets tab at of its strip be moved.
+	mover *ui.TabMover
+	at    int
 	// tipRight opens the tooltip at tipX, beside the left bar.
 	tipRight bool
 	tipX     float64
@@ -58,6 +61,9 @@ func (s *spot) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func (s *spot) Event(x *ui.Ctx, e *ui.Event) bool {
+	if s.mover.Event(x, e, s.at) {
+		return true
+	}
 	switch {
 	case e.Kind == ui.MouseDown && e.Button == ui.ButtonLeft:
 		x.Invalidate()
@@ -88,6 +94,41 @@ type topBar struct {
 	f *Frame
 	// tabsX is the first area tab's left edge, where a long title ends.
 	tabsX float64
+	// tabs are the area tabs' places in the order shown, and mover moves them.
+	tabs  []*spot
+	mover *ui.TabMover
+}
+
+// areas is Areas in the order the tabs were put in.
+func (t *topBar) areas() []int {
+	ids := make([]string, len(Areas))
+	for i, a := range Areas {
+		ids[i] = string(a.ID)
+	}
+	var saved []string
+	if t.f.Do.TabOrder != nil {
+		saved = t.f.Do.TabOrder()
+	}
+	return ui.SavedOrder(ids, saved)
+}
+
+func (t *topBar) movable() *ui.TabMover {
+	if t.mover == nil && t.f.Do.MoveTabs != nil {
+		t.mover = t.f.Do.MoveTabs(func() []string {
+			ids := make([]string, len(t.tabs))
+			for i, s := range t.tabs {
+				ids[i] = strings.TrimPrefix(s.ID, "tab-")
+			}
+			return ids
+		}, func() []ui.Rect {
+			rs := make([]ui.Rect, len(t.tabs))
+			for i, s := range t.tabs {
+				rs[i] = s.Bounds
+			}
+			return rs
+		})
+	}
+	return t.mover
 }
 
 func (t *topBar) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{} }
@@ -112,8 +153,9 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 	total += float64(len(Areas)-1) * 4
 	tx := r.X + (r.W-total)/2
 	t.tabsX = tx
-	for i, a := range Areas {
-		a := a
+	t.tabs = nil
+	for n, i := range t.areas() {
+		n, a := n, Areas[i]
 		s := newSpot("tab-"+string(a.ID), a.Label, func(x *ui.Ctx, c ui.Canvas, s *spot) {
 			active := t.f.State.Area == a.ID
 			bg, fg := ui.Transparent, x.Theme.Ink2
@@ -125,12 +167,15 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 			}
 			c.FillRoundRect(s.Bounds, 6, bg)
 			c.Text(tabFont, fg, s.Bounds.X+8, textY(c, tabFont, s.Bounds), a.Label)
+			t.mover.Paint(x, c, n, s.Bounds, x.Theme.Surface)
 		}, func() {
 			if t.f.Do.SelectArea != nil {
 				t.f.Do.SelectArea(a.ID)
 			}
 		})
 		s.after = t.f.contentEntered
+		s.mover, s.at = t.movable(), n
+		t.tabs = append(t.tabs, s)
 		if a.ID == AreaMigration {
 			s.Tooltip = "Start and watch every migration and replication, and build hosts and domain controllers"
 		}

@@ -541,14 +541,21 @@ func (app *application) openNativeWindow(address string) bool {
 			rep.OpenRollbackIn(&win.UI.Ctx, agent, job)
 		}
 	}
-	shownAt := ""
+	shownAt, arrived := "", false
+	// placed is whether the remembered places were read: from then on the
+	// tab and tools shown are remembered.
+	placed := false
 	show = func() {
 		// A tool's pane drawer (Plan settings) closes when the tab or tool
 		// changes, as the page's pane does inside its tool's tab.
-		if at := string(st.Area) + "/" + st.Tool[st.Area]; at != shownAt {
+		if at := screens.PlaceKey(string(st.Area), st.Tool[st.Area]); at != shownAt {
 			if shownAt != "" && win != nil {
 				win.UI.CloseToolScoped()
+				if b := frame.Body(); b != nil {
+					jobs.Places.KeepScroll(shownAt, b)
+				}
 			}
+			arrived = true
 			shownAt = at
 		}
 		var want ui.Widget = content
@@ -678,11 +685,19 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			hvb.Stop()
 		}
+		if placed {
+			jobs.Places.SetShown(string(st.Area), map[string]string{"discovery": st.Tool[shell.AreaDiscovery], "migration": st.Tool[shell.AreaMigration]})
+		}
 		role.Refresh()
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
 		}
 		relayout()
+		if arrived && placed && win != nil {
+			arrived = false
+			key := shownAt
+			jobs.Places.ArriveScroll(&win.UI.Ctx, key, frame.Body(), win.Post, func() bool { return shownAt == key })
+		}
 	}
 	appMenu := &screens.AppMenu{
 		Area:     func() string { return string(st.Area) },
@@ -910,6 +925,10 @@ func (app *application) openNativeWindow(address string) bool {
 				rep.OpenHereIn(&win.UI.Ctx)
 			}
 		},
+		TabOrder: func() []string { return jobs.Places.Order("top") },
+		MoveTabs: func(ids func() []string, rects func() []ui.Rect) *ui.TabMover {
+			return jobs.Places.TabMover("top", ids, rects)
+		},
 		SelectArea:  func(a shell.Area) { st.Area = a; show() },
 		SelectTool:  func(a shell.Area, id string) { st.Tool[a] = id; show() },
 		ToggleRail:  func() { st.RailOpen = !st.RailOpen; relayout() },
@@ -1020,8 +1039,28 @@ func (app *application) openNativeWindow(address string) bool {
 				vp.Post = w.Post
 				mv.Post = w.Post
 				disc.SetPost(w.Post, relayout)
-				// The first area's tool (Discovery > Servers) shows at once.
+				// The tab and tool shown last open again (placeLoad); the first
+				// area's tool (Discovery > Servers) shows until they are read.
 				show()
+				first := shownAt
+				go func() {
+					if jobs.Places.Load() != nil {
+						return
+					}
+					w.Post(func() {
+						// Someone who already chose a tab stays there.
+						if area, tools := jobs.Places.Shown(); shownAt == first {
+							for a, id := range tools {
+								st.Tool[shell.Area(a)] = id
+							}
+							if area != "" {
+								st.Area = shell.Area(area)
+							}
+						}
+						placed = true
+						show()
+					})
+				}()
 				jobs.Background()
 				jobsNet.Start()
 				app.mu.Lock()

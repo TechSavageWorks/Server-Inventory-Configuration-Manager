@@ -135,8 +135,9 @@ func (s *cnSep) Event(*ui.Ctx, *ui.Event) bool { return false }
 // cnTab is one open console's tab (.cn-tab): state dot, name, platform, close.
 type cnTab struct {
 	ui.Node
-	c *Consoles
-	s *cnSession
+	at int // its place among the tabs shown
+	c  *Consoles
+	s  *cnSession
 }
 
 func (t *cnTab) parts(x *ui.Ctx) (name, chip ui.Font, nw, cw float64) {
@@ -195,9 +196,14 @@ func (t *cnTab) Paint(x *ui.Ctx, c ui.Canvas) {
 	if x.FocusVisible(t) {
 		c.StrokeRoundRect(t.Bounds.Inset(ui.Uniform(-2)), 10, 2, cnOnLine)
 	}
+	t.c.mover().Paint(x, c, t.at, t.Bounds, cnHeadBg)
 }
 
 func (t *cnTab) Event(x *ui.Ctx, e *ui.Event) bool {
+	onClose := e.Kind == ui.MouseDown && e.Button == ui.ButtonLeft && t.closeRect().Contains(e.Pos)
+	if !onClose && t.c.mover().Event(x, e, t.at) {
+		return true
+	}
 	switch e.Kind {
 	case ui.MouseDown:
 		return true
@@ -432,8 +438,9 @@ func (w *cnWindow) render() {
 	live := s.live()
 	// tabs
 	w.tabs.Children = w.tabs.Children[:0]
-	for _, have := range c.sessions {
-		t := &cnTab{c: c, s: have}
+	for n, have := range c.ordered() {
+		t := &cnTab{c: c, s: have, at: n}
+		t.ID = "cn-tab-" + have.key
 		t.Focusable, t.Cursor = true, ui.CursorHand
 		t.Tooltip = "Close the console of " + t.title() + " with its ×"
 		w.tabs.Children = append(w.tabs.Children, t)

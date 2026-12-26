@@ -116,7 +116,11 @@ type State struct {
 
 // Callbacks are what the frame's controls do.
 type Callbacks struct {
-	SelectArea   func(Area)
+	SelectArea func(Area)
+	// TabOrder is the order the area tabs were put in (nil: Areas'), and
+	// MoveTabs makes them movable: it makes the strip's mover.
+	TabOrder     func() []string
+	MoveTabs     func(ids func() []string, rects func() []ui.Rect) *ui.TabMover
 	SelectTool   func(Area, string)
 	ToggleRail   func()
 	OpenSearch   func()
@@ -223,6 +227,14 @@ func (f *Frame) SetContent(x *ui.Ctx, content ui.Widget) {
 	}
 	f.body.Offset = 0
 	f.enter.SetChild(x, content)
+}
+
+// Body is the area the screens show in; nil before the first one.
+func (f *Frame) Body() ui.Widget {
+	if f.body == nil {
+		return nil
+	}
+	return f.body
 }
 
 // SetNet puts the Network now widget in the status bar, right-aligned

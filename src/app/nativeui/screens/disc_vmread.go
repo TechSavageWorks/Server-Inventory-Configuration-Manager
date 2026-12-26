@@ -41,10 +41,79 @@ type vmConnTabs struct {
 	spots  []vmConnSpot
 	hover  int
 	hoverX bool
+	// movers move the tabs of each group (tmMovable, conn:<kind>).
+	movers map[string]*ui.TabMover
+	// pressed is the spot the mouse button went down on (-1 none).
+	pressed int
+}
+
+// slots are the spots of kind's connection tabs, in the order shown.
+func (t *vmConnTabs) slots(kind string) []int {
+	var out []int
+	for i, sp := range t.spots {
+		if sp.add == "" && sp.c.s("kind") == kind {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// mover is the mover of the tab at spot i and the tab's place in its group.
+func (t *vmConnTabs) mover(i int) (*ui.TabMover, int) {
+	if i < 0 || i >= len(t.spots) || t.spots[i].add != "" || t.s.Places == nil {
+		return nil, -1
+	}
+	kind := t.spots[i].c.s("kind")
+	m := t.movers[kind]
+	if m == nil {
+		m = t.s.Places.TabMover("conn:"+kind, func() []string {
+			var ids []string
+			for _, k := range t.slots(kind) {
+				ids = append(ids, t.spots[k].server)
+			}
+			return ids
+		}, func() []ui.Rect {
+			var rs []ui.Rect
+			for _, k := range t.slots(kind) {
+				sp := t.spots[k]
+				rs = append(rs, ui.Rect{X: sp.r.X, Y: sp.r.Y, W: sp.r.W + sp.close.W, H: sp.r.H})
+			}
+			return rs
+		})
+		if t.movers == nil {
+			t.movers = map[string]*ui.TabMover{}
+		}
+		t.movers[kind] = m
+	}
+	for n, k := range t.slots(kind) {
+		if k == i {
+			return m, n
+		}
+	}
+	return nil, -1
+}
+
+// ordered is kind's connections in the order their tabs were put in.
+func (t *vmConnTabs) ordered(kind string) []jv {
+	var cs []jv
+	var ids []string
+	for _, c := range t.conns {
+		if c.s("kind") == kind {
+			cs, ids = append(cs, c), append(ids, c.s("server"))
+		}
+	}
+	if t.s.Places == nil {
+		return cs
+	}
+	out := make([]jv, 0, len(cs))
+	for _, i := range ui.SavedOrder(ids, t.s.Places.Order("conn:"+kind)) {
+		out = append(out, cs[i])
+	}
+	return out
 }
 
 func newVmConnTabs(s *VmPlatforms) *vmConnTabs {
-	t := &vmConnTabs{s: s, hover: -1}
+	t := &vmConnTabs{s: s, hover: -1, pressed: -1}
 	t.Focusable, t.Label = true, "Open connections"
 	return t
 }
@@ -107,10 +176,7 @@ func (t *vmConnTabs) Layout(x *ui.Ctx, r ui.Rect) {
 		row := ui.Rect{X: r.X, Y: y, W: r.W, H: h}
 		t.rows = append(t.rows, row)
 		at := r.X + 92*fz
-		for _, c := range t.conns {
-			if c.s("kind") != g.kind {
-				continue
-			}
+		for _, c := range t.ordered(g.kind) {
 			sel := c.b("active") && t.s.addKind == ""
 			tw := 236 * fz
 			sp := vmConnSpot{r: ui.Rect{X: at, Y: y + 2, W: tw, H: h - 2}, close: ui.Rect{X: at + tw, Y: y + 2, W: 26, H: h - 2}, server: c.s("server"), sel: sel, c: c}
@@ -306,6 +372,9 @@ func (t *vmConnTabs) Paint(x *ui.Ctx, c ui.Canvas) {
 		if x.FocusVisible(t) && sp.sel {
 			c.StrokeRoundRect(whole.Inset(ui.Uniform(1)), 7, 2, th.Primary)
 		}
+		if m, n := t.mover(i); m != nil {
+			m.Paint(x, c, n, whole, fill)
+		}
 	}
 	c.PopClip()
 }
@@ -423,6 +492,9 @@ func (t *vmConnTabs) at(p ui.Point) (int, bool) {
 }
 
 func (t *vmConnTabs) Event(x *ui.Ctx, e *ui.Event) bool {
+	if t.moveEvent(x, e) {
+		return true
+	}
 	switch e.Kind {
 	case ui.MouseMove:
 		i, cx := t.at(e.Pos)
@@ -479,6 +551,36 @@ func (t *vmConnTabs) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 	}
 	return false
+}
+
+// moveEvent hands e to the mover of the tab it is for: the one pressed
+// while the button is down, the one under the pointer or, for a key, the
+// selected one.
+func (t *vmConnTabs) moveEvent(x *ui.Ctx, e *ui.Event) bool {
+	i := -1
+	switch e.Kind {
+	case ui.MouseDown:
+		var cx bool
+		i, cx = t.at(e.Pos)
+		t.pressed = i
+		if cx && e.Button == ui.ButtonLeft {
+			t.pressed = -1
+			return false
+		}
+	case ui.MouseMove, ui.MouseUp:
+		i = t.pressed
+		if e.Kind == ui.MouseUp {
+			t.pressed = -1
+		}
+	case ui.KeyDown:
+		for k, sp := range t.spots {
+			if sp.sel {
+				i = k
+			}
+		}
+	}
+	m, n := t.mover(i)
+	return m.Event(x, e, n)
 }
 
 // chooseConn is vmConnTabChoose.

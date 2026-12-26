@@ -28,6 +28,10 @@ type vmInv struct {
 	pfKey            string
 	titleRoles       *ui.Box
 
+	// placeKey is the connection whose place is shown (disc_vmplace.go).
+	placeKey string
+	placed   vmInvPlace
+
 	view    string
 	opened  map[string]bool
 	showAll map[string]bool
@@ -183,6 +187,7 @@ func newVmInv(s *VmPlatforms) *vmInv {
 	v.body = ui.VBox(10)
 	v.body.Style.Padding = ui.Insets{Top: 12, Right: 16, Bottom: 16, Left: 16}
 	v.scroll = ui.NewScroll(v.body)
+	v.scroll.ID, v.tree.ID = vmScrollIDs[1], vmScrollIDs[0]
 	v.main = ui.VBox(0, v.scroll)
 	v.main.Grow, v.main.Shrink = 1, true
 	v.tasks = &ui.TaskList{Page: true, Flow: true}
@@ -210,7 +215,16 @@ func (v *vmInv) current() vmRef {
 func (v *vmInv) refresh(fresh bool) {
 	v.cache = nil
 	if fresh {
+		v.snapshot()
 		v.defaults()
+		v.placeKey = vmInvPlaceKey(v.m().inv)
+		top := [2]float64{}
+		if back := v.placeOf(v.placeKey); back != nil {
+			v.applyPlace(back)
+			top = [2]float64{back.TreeTop, back.PageTop}
+		}
+		v.tree.SetScrollTop(top[0])
+		v.scroll.Offset = top[1]
 	}
 	v.renderList()
 	v.draw()
@@ -579,6 +593,7 @@ func (v *vmInv) drawTree() {
 func (v *vmInv) draw() {
 	v.drawTree()
 	v.drawPage()
+	v.snapshot()
 }
 
 // openRef is vmOpenDrawer.
@@ -630,6 +645,7 @@ func (v *vmInv) showTab(id string) {
 	v.objTab[v.tabKey(v.current())] = id
 	v.scroll.Offset = 0
 	v.drawPage()
+	v.snapshot()
 	v.s.relayout()
 }
 
@@ -951,6 +967,9 @@ func (v *vmInv) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 
 // Paint draws the frame and the nav's fill rounded at the left.
 func (v *vmInv) Paint(x *ui.Ctx, c ui.Canvas) {
+	if v.tree.ScrollTop() != v.placed.TreeTop || v.scroll.Offset != v.placed.PageTop {
+		v.snapshot()
+	}
 	r := v.Bounds
 	bg := x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill)
 	c.FillRoundRect(r, 10, bg)
@@ -1254,6 +1273,7 @@ func (v *vmInv) acknowledge(vms []jv, on bool) {
 
 // renderList is renderVmTable.
 func (v *vmInv) renderList() {
+	defer v.snapshot()
 	m := v.m()
 	v.ids, v.matches = v.ids[:0], v.matches[:0]
 	v.byVM = map[string]jv{}

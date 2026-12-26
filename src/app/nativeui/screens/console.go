@@ -171,6 +171,9 @@ type Consoles struct {
 	closeWin func()
 	// OnHidden is told how many consoles are open with the window hidden.
 	OnHidden func(n int)
+	// Places keeps the order the console tabs were put in (rule 131).
+	Places *Places
+	move   *ui.TabMover
 	// Now is the clock (tests).
 	Now func() time.Time
 	// OpenDiscovery shows Virtualization Platforms, where a console that
@@ -207,6 +210,48 @@ func (c *Consoles) current() *cnSession {
 		}
 	}
 	return nil
+}
+
+// ordered is the open consoles in the order their tabs were put in.
+func (c *Consoles) ordered() []*cnSession {
+	if c.Places == nil {
+		return c.sessions
+	}
+	ids := make([]string, len(c.sessions))
+	for i, s := range c.sessions {
+		ids[i] = s.key
+	}
+	out := make([]*cnSession, 0, len(ids))
+	for _, i := range ui.SavedOrder(ids, c.Places.Order("consoles")) {
+		out = append(out, c.sessions[i])
+	}
+	return out
+}
+
+// mover moves the console tabs; nil without a place to keep the order.
+func (c *Consoles) mover() *ui.TabMover {
+	if c.move == nil && c.Places != nil {
+		c.move = c.Places.TabMover("consoles", func() []string {
+			var ids []string
+			for _, s := range c.ordered() {
+				ids = append(ids, s.key)
+			}
+			return ids
+		}, func() []ui.Rect {
+			if c.win == nil {
+				return nil
+			}
+			var rs []ui.Rect
+			for _, w := range c.win.tabs.Children {
+				rs = append(rs, w.Base().Bounds)
+			}
+			return rs
+		})
+		move, reset := c.move.Move, c.move.Reset
+		c.move.Move = func(from, to int) { move(from, to); c.win.render() }
+		c.move.Reset = func() { reset(); c.win.render() }
+	}
+	return c.move
 }
 
 // Count is how many consoles are open.
