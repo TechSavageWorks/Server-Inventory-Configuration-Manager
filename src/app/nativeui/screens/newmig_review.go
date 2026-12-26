@@ -631,7 +631,7 @@ func (m *NewMigration) reviewWhy() string {
 	if m.planName() == "" {
 		return "Name the migration."
 	}
-	if m.confirmStyle() == "tick" && !(m.confirmed && m.confirmedFor == m.planName()) {
+	if m.needBox() && !(m.confirmed && m.confirmedFor == m.planName()) {
 		return `Tick "I understand" to start ` + m.planName() + "."
 	}
 	return ""
@@ -646,6 +646,12 @@ func (m *NewMigration) confirmStyle() string {
 		return s
 	}
 	return "tick"
+}
+
+// needBox says whether a confirmation shows its box or typed field: neither
+// "Don't ask" nor "Ask in a dialog" does.
+func (m *NewMigration) needBox() bool {
+	return m.confirmStyle() == "tick" && ui.ConfirmStyle != "none" && ui.ConfirmStyle != "prompt"
 }
 
 // summaryRows is the review's summary (What, Where, Networks, How, When).
@@ -853,7 +859,7 @@ func (m *NewMigration) renderReview() {
 	name := m.nameField()
 	name.FixedW, name.Grow = 480, 0
 	m.add(formField("Name of this migration", ui.HBox(0, name, ui.Spacer())), formHelp("Shown in the status and in Migration plans."))
-	if st := m.confirmStyle(); st == "tick" {
+	if m.needBox() {
 		if m.confirmedFor != m.planName() {
 			m.confirmed = false
 		}
@@ -1183,8 +1189,7 @@ func (m *NewMigration) prepareConfirm(title, button, alert string, paras, lines 
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Confirm(640)
-	var closeFn func()
-	run.Disabled = true
+	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; m.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
@@ -1203,6 +1208,7 @@ func (m *NewMigration) prepareConfirm(title, button, alert string, paras, lines 
 				if err != nil {
 					status.Text = err.Error()
 					run.Disabled = false
+					failed()
 					m.relayout()
 					return
 				}
@@ -1213,7 +1219,7 @@ func (m *NewMigration) prepareConfirm(title, button, alert string, paras, lines 
 			m.load(false)
 		}()
 	}
-	closeFn = d.Open(m.ctx)
+	startConfirm(d, m.ctx, tick, run, false, &closeFn, &failed)
 	m.lastConfirm = &planConfirmUI{tick: tick, run: run}
 }
 

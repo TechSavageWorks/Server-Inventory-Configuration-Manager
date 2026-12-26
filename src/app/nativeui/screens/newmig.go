@@ -177,6 +177,10 @@ type NwState struct {
 		HvRemote        *NwHvRemote    `json:"hvRemote"`
 		Move            *NwMoveLast    `json:"move"`
 		Target          NwTarget       `json:"target"`
+		Receiver        struct {
+			Running bool `json:"running"`
+			Port    int  `json:"port"`
+		} `json:"receiver"`
 	} `json:"vmware"`
 	Migrate struct {
 		Source string `json:"source"`
@@ -225,6 +229,10 @@ type NewMigration struct {
 	OpenPlan func(id string)
 	// OpenTool shows another tool (showTool), such as replicate.
 	OpenTool func(id string)
+	// OpenFact opens what one of What's facts about this computer names:
+	// server, admin (restart as administrator, or a note that it already
+	// is), movevms, environment or diskcopy.
+	OpenFact func(id string, admin bool)
 	// OpenSettings opens Settings at a tab (production).
 	OpenSettings func(tab string)
 	// OpenMoveVM opens a VM's Move panel in Move VMs.
@@ -409,9 +417,7 @@ func NewNewMigration(api API) *NewMigration {
 	m.saveDraft.Tooltip = "Keep these choices to finish later, after a restart or an update"
 	m.foot = ui.NewWizardFooter(m.next)
 	m.foot.Children = append([]ui.Widget{m.back, m.saveDraft}, m.foot.Children...)
-	sub := ui.Text("Choose what to move. Review the source, destination and settings before copying.", 12, ui.WeightNormal, ui.ToneMuted)
-	sub.Wrap = true
-	m.card = ui.NewToolCard("New migration", nil, sub, m.stepper, m.scroll, m.foot)
+	m.card = ui.NewToolCard("New migration", m.openAbout, m.stepper, m.scroll, m.foot)
 	m.Children = []ui.Widget{m.card}
 	m.render()
 	return m
@@ -581,7 +587,7 @@ func (m *NewMigration) signature() string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	s := fmt.Sprint(m.step, "|", m.invKey, "|", v.Running, "|", v.Status, "|", v.CanPrepare, "|", v.HyperVHere, "|", np, "|", strings.Join(keys, ","), "|", m.stRead)
+	s := fmt.Sprint(m.step, "|", m.invKey, "|", v.Running, "|", v.Status, "|", v.CanPrepare, "|", v.HyperVHere, "|", v.Receiver.Running, v.Receiver.Port, "|", np, "|", strings.Join(keys, ","), "|", m.stRead)
 	if m.step == 1 || m.step == 2 {
 		b, _ := json.Marshal(v.HostStorage)
 		t, _ := json.Marshal(v.Target)

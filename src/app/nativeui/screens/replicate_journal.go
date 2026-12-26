@@ -99,10 +99,10 @@ func journalRows(agent, job string, st JobStatus, larger func(drive string, size
 // post sends the request and calls back on the UI thread.
 func growJournal(x *ui.Ctx, agent, job, drive string, size int64, post func(body map[string]any, done func(error)), say func(string, bool), redraw func()) {
 	d := drive + ":"
-	askDialog(x, "Make the change journal of "+d+" larger?", []string{
+	cfmAsk(x, "Make the change journal of "+d+" larger?", []string{
 		"Windows on the old server then keeps a longer list of which files change on " + d + ". The list may use four times the space it uses now, at least 128 MB and at most 1 GB of " + d + ".",
 		"Nothing restarts, no file changes and nothing already copied is lost.",
-	}, "Make it larger", false, func() {
+	}, "Make it larger", func() {
 		key := agent + "|" + job + "|" + drive
 		mark := func(busy bool) {
 			rpGrown[key] = struct {

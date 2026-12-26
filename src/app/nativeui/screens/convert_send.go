@@ -210,7 +210,10 @@ func newCvSend(c *Convert) *cvSendWin {
 	fRow.Align = ui.AlignCenter
 	s.start = ui.NewCheckbox("Start the new VM when it is created", false, nil)
 	s.tick = ui.NewConfirmTick("I understand the new VM is created on the destination", func(bool) { re("") })
-	s.goB = ui.PrimaryButton("Send and create the VM", s.doSend)
+	s.goB = ui.PrimaryButton("Send and create the VM", func() {
+		n := strings.TrimSpace(s.name.Value)
+		cfmAsk(s.c.ctx, "Send and create "+n, []string{"The converted disk is uploaded under a new name and the VM " + n + " is created on the destination. Nothing that already exists there is changed."}, "Send and create the VM", s.doSend)
+	})
 	// Help > Settings' typed confirmations show the page's field instead
 	// of the tick box (cfmBox).
 	s.tick.TypedLabel = "Type the new VM's name again to confirm"
@@ -656,8 +659,9 @@ func (s *cvSendWin) render(st *CvState, busy, elsewhere bool) {
 	}
 	s.tick.Text, s.tick.Label = "I understand "+what+" is created on the destination", "I understand "+what+" is created on the destination"
 	s.tick.Expected = name
-	confirmed := s.tick.Checked || ui.ConfirmStyle == "none"
-	s.tick.Hidden = ui.ConfirmStyle == "none"
+	auto := ui.ConfirmStyle == "none" || ui.ConfirmStyle == "prompt"
+	confirmed := s.tick.Checked || auto
+	s.tick.Hidden = auto
 	s.goB.Disabled = busy || elsewhere || !connected || name == "" || !confirmed || strings.TrimSpace(s.path.Value) == "" || strings.TrimSpace(s.folder.Value) == ""
 	s.goB.Text = "Send and create the VM"
 	if running {

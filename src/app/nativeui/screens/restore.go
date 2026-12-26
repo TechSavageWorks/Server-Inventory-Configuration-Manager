@@ -1677,7 +1677,7 @@ func (r *Restore) openAbout() {
 	if r.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Restore and move roles", ui.VBox(10,
+	dr := ui.NewDrawer("About Restore and move roles", aboutBox("restore",
 		formHelpWrap("Restore configuration exports from an inventory package onto this server or another Windows server, or move a server's roles live from an old server to a new one. Nothing changes until you review and confirm.")))
 	dr.Kind = ui.DrawerFold
 	dr.Open(r.ctx)

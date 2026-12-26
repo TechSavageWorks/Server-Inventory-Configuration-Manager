@@ -100,9 +100,12 @@ func (j *Jobs) askResumeCut(r JobRow) {
 			text = "Its cutover was scheduled for " + FmtWhen(v.CutoverMissed, j.Now(), false) + " and did not start. It starts now instead: "
 		}
 	}
+	understand := "I understand " + r.Name + " is shut down and cut over now"
+	if r.CutoverMissed != "" {
+		understand = "" // the page always asks this one, without a box
+	}
 	j.askRowAct(title, button, text+"its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.",
-		"I understand "+r.Name+" is shut down and cut over now",
-		map[string]any{"action": "resumecutover", "keys": []string{r.Key}, "confirm": "1"})
+		understand, map[string]any{"action": "resumecutover", "keys": []string{r.Key}, "confirm": "1"})
 }
 
 // askOldVM is the confirmation for the old VM of a job cut over before the
@@ -110,11 +113,12 @@ func (j *Jobs) askResumeCut(r JobRow) {
 func (j *Jobs) askOldVM(r JobRow) {
 	j.askRowAct(oldVMLabel(r)+"?", oldVMLabel(r),
 		"Changes the powered-off old VMware VM "+r.OldVM+" as the plan chose. "+r.Name+" was cut over before this version was installed, so nothing is changed without you. Records are saved first, so a rollback puts it back.",
-		"I understand the old VM "+r.OldVM+" is changed as the plan chose",
+		"", // the page always asks this one, without a box
 		map[string]any{"action": "oldvm", "keys": []string{r.Key}})
 }
 
-// askRowAct asks with a tick box before a row's action is posted.
+// askRowAct asks before a row's action is posted: with a tick box, or, when
+// understand is empty, with the question alone in every style.
 func (j *Jobs) askRowAct(title, button, text, understand string, body map[string]any) {
 	if j.ctx == nil {
 		return
@@ -125,16 +129,15 @@ func (j *Jobs) askRowAct(title, button, text, understand string, body map[string
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel).Confirm(640)
-	var closeFn func()
-	run.Disabled = true
+	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
 		if tick.Checked {
-			j.postForm(d, status, run, body, &closeFn)
+			j.postForm(d, status, run, body, &closeFn, func() { failed() })
 		}
 	}
-	closeFn = d.Open(j.ctx)
+	startConfirm(d, j.ctx, tick, run, understand == "", &closeFn, &failed)
 	j.planConfirmLast = &planConfirmUI{tick: tick, run: run}
 }
 

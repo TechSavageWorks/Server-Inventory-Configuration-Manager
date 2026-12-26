@@ -704,7 +704,7 @@ func (r *Replicate) openAbout() {
 		kids = append(kids, formHelp(p))
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("About Replicate servers", ui.VBox(10, kids...), closeBtn)
+	d := ui.NewDrawer("About Replicate servers", aboutBox("replicate", kids...), closeBtn)
 	cl := d.Open(r.ctx)
 	closeBtn.OnClick = cl
 }

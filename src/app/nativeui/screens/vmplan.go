@@ -288,7 +288,7 @@ func (p *VmPlan) openAbout() {
 	if p.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Plan and runbook", ui.VBox(10,
+	dr := ui.NewDrawer("About Plan and runbook", aboutBox("plan",
 		formHelp("Choose new hardware or reusing the existing hosts one at a time, size the new cluster, map each network and datastore, put VMs in waves and write the runbook (HTML and Word) from the inventory read in Discovery."),
 		formHelp("Runs on your admin computer.")))
 	dr.Kind = ui.DrawerFold

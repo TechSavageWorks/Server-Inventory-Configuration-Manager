@@ -858,7 +858,7 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 			r.saveRoot() // filled by Browse
 		}
 	}
-	browse := PathBrowse(s.api, func(fn func()) { s.onUI(fn) }, r.out, nil, PathPick{Title: "Choose the folder for everything this application writes. Each server's discovery read gets a folder inside it."})
+	browse := PathBrowse(s.api, func(fn func()) { s.onUI(fn) }, r.out, nil, PathPick{Title: "Choose the folder for everything this application writes. Each server's discovery read gets a folder inside it.", Start: func() string { return r.outShown }})
 	r.outStatus = vmHelp("")
 	r.tidyText = vmText("", 12, ui.WeightNormal, ui.ToneText)
 	r.tidyText.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#8a5a00"), ui.TwinText) }

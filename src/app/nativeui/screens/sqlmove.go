@@ -1377,7 +1377,7 @@ func (s *SqlMove) openAbout() {
 	if s.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Move SQL databases", ui.VBox(10,
+	dr := ui.NewDrawer("About Move SQL databases", aboutBox("sqlmove",
 		formHelp("Move databases from one SQL Server to another, with their logins, jobs and linked servers. Each database moves the way that suits it: backup and restore at cutover, log shipping that keeps a copy minutes behind, or a distributed availability group for databases already in one. Nothing is installed on either server.")))
 	dr.Kind = ui.DrawerFold
 	dr.Open(s.ctx)

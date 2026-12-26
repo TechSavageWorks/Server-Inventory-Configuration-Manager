@@ -307,13 +307,6 @@ func TestReplicateTargetTest(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-target-test")
 	w.start.OnClick()
 	u.Layout()
-	var ok *ui.Button
-	for _, o := range u.Overlays() {
-		if b := findButton(o.Widget, "Start test"); b != nil {
-			ok = b
-		}
-	}
-	ok.OnClick()
 	q.drain(func() bool {
 		p := api.posted()
 		return len(p) > 0 && p[len(p)-1]["action"] == "start"

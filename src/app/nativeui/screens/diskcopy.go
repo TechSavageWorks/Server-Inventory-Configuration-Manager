@@ -618,7 +618,7 @@ func (d *DiskCopy) openAbout() {
 	if d.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Receive and send disks", ui.VBox(10, formHelp(dkHelp)))
+	dr := ui.NewDrawer("About Receive and send disks", aboutBox("diskcopy", formHelp(dkHelp)))
 	dr.Kind = ui.DrawerFold
 	dr.Open(d.ctx)
 }

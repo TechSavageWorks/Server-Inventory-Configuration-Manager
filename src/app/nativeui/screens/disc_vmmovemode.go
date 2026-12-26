@@ -402,7 +402,7 @@ func (s *VmPlatforms) openMoveAbout() {
 	}
 	runs := mvRich("Runs on", "#334156", "the Hyper-V host when moving to Hyper-V, or your admin computer connected to it; your admin computer for HyperCore, Nutanix, Proxmox and physical servers.", "#52647c", nil)
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	dr := ui.NewDrawer("About Move VMs", ui.VBox(10,
+	dr := ui.NewDrawer("About Move VMs", aboutBox("movevms",
 		discHelp("Copy a VM from any platform Discovery reads while it runs, as often as you like, then cut over: the guest is shut down, the last changes are copied and verified, and the new VM is created. Nothing is installed in the VM."),
 		runs, s.rolesBox()), closeBtn)
 	closeBtn.OnClick = dr.Open(s.ctx)

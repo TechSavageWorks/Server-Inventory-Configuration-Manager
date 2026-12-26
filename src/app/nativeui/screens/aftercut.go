@@ -442,8 +442,7 @@ func (c *acCtx) oldItem() *acItem {
 			}
 			it.action = &acAction{label: fix, key: "oldvm|" + c.name, title: "Does what this plan chose for the old VM: its network adapters set to not connect and the " + mig + " name, with records saved first so Roll back puts them back",
 				fn: func() {
-					c.j.planConfirm(fix+"?", fix, []string{"Changes the powered-off old " + what + " of " + c.name + " as this plan chose: its network adapters are set to not connect and it is renamed " + mig + ". Records are saved first, so Roll back puts them back."},
-						"I understand the old VM of "+c.name+" is changed as this plan chose", map[string]any{"action": "oldvm", "id": c.p.ID, "vmIds": []string{c.v.ID}})
+					c.j.planAsk("/api/plans", fix+"?", fix, "Changes the powered-off old "+what+" of "+c.name+" as this plan chose: its network adapters are set to not connect and it is renamed "+mig+". Records are saved first, so Roll back puts them back.", map[string]any{"action": "oldvm", "id": c.p.ID, "vmIds": []string{c.v.ID}})
 				}}
 		case len(warn) > 0:
 			it.state, it.text, it.action = "warn", warn[0], check("Check the old VM again")
@@ -507,8 +506,7 @@ func (c *acCtx) haItem() *acItem {
 	}
 	make := &acAction{label: "Make highly available", key: "ha|" + c.name, title: "Adds " + c.name + " as a virtual machine role in its failover cluster and reads the cluster again to confirm it. Nothing else changes.",
 		fn: func() {
-			c.j.planConfirm("Make "+c.name+" highly available?", "Make highly available", []string{"Adds " + c.name + " as a virtual machine role in its failover cluster, so it can fail over and live migrate to the other nodes. The VM keeps running and nothing else on the cluster changes."},
-				"I understand "+c.name+" becomes a role in its failover cluster", map[string]any{"action": "ha", "id": c.p.ID, "vmIds": []string{c.v.ID}})
+			c.j.planAsk("/api/plans", "Make "+c.name+" highly available?", "Make highly available", "Adds "+c.name+" as a virtual machine role in its failover cluster, so it can fail over and live migrate to the other nodes. The VM keeps running and nothing else on the cluster changes.", map[string]any{"action": "ha", "id": c.p.ID, "vmIds": []string{c.v.ID}})
 		}}
 	owner := "its node"
 	if h != nil && h.Owner != "" {

@@ -134,6 +134,8 @@ type ConfirmTick struct {
 	typed      *Box
 	field      *TextField
 	synced     bool
+	// Auto is set while Settings' style confirms without a box.
+	Auto bool
 }
 
 // ConfirmStyle is Help > Settings' confirmation style (ui.confirmStyle:

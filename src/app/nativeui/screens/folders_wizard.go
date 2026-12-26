@@ -661,7 +661,7 @@ func (wz *ffWizard) folders() []ui.Widget {
 		wz.render()
 	}
 	add.OnEnter = addIt
-	browse := PathBrowse(wz.f.api, wz.f.Post, add, wz.addNote, PathPick{Title: "Folder on the old server", Remote: func() string { return strings.TrimSpace(wz.source) }})
+	browse := PathBrowse(wz.f.api, wz.f.Post, add, wz.addNote, PathPick{Title: "Folder on the old server", NoHost: "Type the old server first.", Remote: func() string { return strings.TrimSpace(wz.source) }})
 	ab := ui.SecondaryButton("Add folder", "", addIt)
 	addRow := ui.HBox(8, grow(addF), browse, ab)
 	addRow.Align = ui.AlignEnd
@@ -709,7 +709,7 @@ func (wz *ffWizard) where() []ui.Widget {
 		}
 	}
 	rootF, root := wz.field("Put the folders under (on the new server)", wz.root, `D:\Shares`, false, func(v string) { wz.root = v; sync() })
-	rb := PathBrowse(wz.f.api, wz.f.Post, root, note, PathPick{Title: "Folder for the replicated folders", Remote: remote})
+	rb := PathBrowse(wz.f.api, wz.f.Post, root, note, PathPick{Title: "Folder for the replicated folders", NoHost: "Type the new server first.", Remote: remote})
 	rootRow := ui.HBox(8, grow(rootF), rb)
 	rootRow.Align = ui.AlignEnd
 	out := []ui.Widget{rootRow, note, formHelp("Each folder goes into its own folder there, which must be empty or one this job made. Shares are created on the new server only when you fail over.")}
@@ -738,7 +738,7 @@ func (wz *ffWizard) where() []ui.Widget {
 		}
 		p.OnChange, n.OnChange = edit(0), edit(1)
 		fields = append(fields, [2]*ui.TextField{p, n})
-		pb := PathBrowse(wz.f.api, wz.f.Post, p, note, PathPick{Title: "Folder for " + c.item.Name, Remote: remote})
+		pb := PathBrowse(wz.f.api, wz.f.Post, p, note, PathPick{Title: "Folder for " + c.item.Name, NoHost: "Type the new server first.", Remote: remote})
 		goes := ui.HBox(6, grow(p), pb)
 		goes.Align = ui.AlignCenter
 		r := ui.HBox(10, ffCell(ui.Text(c.item.Path, 12.5, ui.WeightNormal, ui.ToneText), 260), ffCell(goes, 0), ffCell(n, 220))

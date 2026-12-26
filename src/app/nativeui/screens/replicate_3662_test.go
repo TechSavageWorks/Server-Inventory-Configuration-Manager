@@ -151,6 +151,7 @@ func TestAnAskedCutoverIsBeingPrepared(t *testing.T) {
 // Rule 425: the drive's journal grows by a confirmed press only.
 func TestAShortJournalIsMadeLarger(t *testing.T) {
 	r, a, u, q, j := newCpTest(t, true)
+	withStyle(t, "prompt")
 	t.Cleanup(func() { delete(rpGrown, "a1|j1|D") })
 	j.Status.ShortJournals = []ShortJournal{{Drive: "D", Size: 32 << 20, Want: 128 << 20, Text: "D: is read whole."}, {Drive: "E", Text: "E: changes too much."}}
 	r.refresh()

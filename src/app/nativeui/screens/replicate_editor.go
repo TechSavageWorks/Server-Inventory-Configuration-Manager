@@ -246,7 +246,12 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.recvUser = formInput("EXAMPLE\\admin", 0)
 	e.recvPass = formInput("", 0)
 	e.recvPass.Password = true
-	rc, rf := grow(formField("New computer (its name)", e.recvComputer)), grow(formField("Folder on it for the copies (optional)", e.recvFolder))
+	recvNote := formHelp("")
+	recvNote.Hidden, recvNote.Tone = true, ui.ToneBad
+	recvRow := ui.HBox(8, grow(e.recvFolder), PathBrowse(r.api, r.onUI, e.recvFolder, recvNote, PathPick{Title: "Choose the folder for the copies.", NoHost: "Type the new computer's name first.", Remote: func() string { return e.recvComputer.Value }}))
+	recvRow.Align = ui.AlignCenter
+	recvFolderF := ui.VBox(4, formField("Folder on it for the copies (optional)", recvRow), recvNote)
+	rc, rf := grow(formField("New computer (its name)", e.recvComputer)), grow(recvFolderF)
 	ru, rp := grow(formField("Account", e.recvUser)), grow(formField("Password", e.recvPass))
 	winOnly := ui.NewSelect([]ui.Option{{Value: "windows", Text: "Windows"}}, "windows", nil)
 	e.recvSign = &installSignIn{user: e.recvUser, pass: e.recvPass, userF: ru, passF: rp, platform: winOnly, relayout: r.relayout,

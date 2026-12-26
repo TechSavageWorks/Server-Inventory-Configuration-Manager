@@ -353,7 +353,7 @@ func (w *hereWin) start() {
 	if p := w.portValue(); p > 0 {
 		body["port"] = p
 	}
-	r.ask("Install the agent on "+name, []string{"The replication agent service is installed and started on " + name + "."}, "Install the agent", false, func() {
+	r.askCfm("Install the agent on "+name, []string{"The replication agent service is installed and started on " + name + "."}, "Install the agent", false, func() {
 		if w.closed {
 			return
 		}

@@ -39,11 +39,9 @@ func TestMissedAndOldVMRows(t *testing.T) {
 		n := len(api.posted())
 		run()
 		c := j.planConfirmLast
-		if c.run.Disabled != true {
-			t.Fatal("runs without the tick")
+		if !c.tick.Hidden || c.run.Disabled || len(api.posted()) != n {
+			t.Fatal("it asks in a window without a box, as the page's force")
 		}
-		c.tick.Checked = true
-		c.tick.OnChange(true)
 		c.run.OnClick()
 		q.drain(func() bool { return len(api.posted()) > n })
 		return api.posted()[n]

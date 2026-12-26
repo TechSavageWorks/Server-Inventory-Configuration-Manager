@@ -54,6 +54,7 @@ func TestCutOverWaitsForAnswersThatAreNotThereYet(t *testing.T) {
 // Rule 402: only a confirmed press turns a change journal on.
 func TestAChangeJournalIsTurnedOnByAPress(t *testing.T) {
 	r, a, u, q, _ := newCpTest(t, true)
+	withStyle(t, "prompt")
 	said := ""
 	b := r.rdyActor("a1", "j1", func(s string, _ bool) { said = s }, func() {})("journalon", "journal-D")
 	if b.Text != "Turn on the change journal" {

@@ -13,6 +13,8 @@ import (
 // MigrationMode is one entry of migrationModes.
 type MigrationMode struct {
 	ID, Name, When, Note, Tool, Agent, Live string
+	FromText, ToText                        string
+	Card                                    bool // the mode shown on its tool's About
 	From, To                                []string
 }
 
@@ -56,7 +58,8 @@ func LoadMigrationModes(index []byte) error {
 			}
 			return out
 		}
-		modes = append(modes, MigrationMode{ID: str("id"), Name: str("name"), When: str("when"), Note: str("note"), Tool: str("tool"), Agent: str("agent"), Live: str("live"), From: list("from"), To: list("to")})
+		card, _ := o["card"].(bool)
+		modes = append(modes, MigrationMode{FromText: str("fromText"), ToText: str("toText"), Card: card, ID: str("id"), Name: str("name"), When: str("when"), Note: str("note"), Tool: str("tool"), Agent: str("agent"), Live: str("live"), From: list("from"), To: list("to")})
 	}
 	if len(modes) == 0 {
 		return fmt.Errorf("screens: migrationModes is empty")
@@ -86,8 +89,10 @@ func LoadMigrationModes(index []byte) error {
 		return err
 	}
 	migrationModes, modeTargetNames, modeTagNames = modes, tn, tg
-	return nil
+	return loadToolWorks(src)
 }
+
+func errPageTable(name string) error { return fmt.Errorf("screens: %s not found", name) }
 
 // ModeByID is nwMode.
 func ModeByID(id string) *MigrationMode {

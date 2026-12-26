@@ -105,8 +105,13 @@ func (s *Servers) view(id string) discTool {
 	return s.List
 }
 
-// Prefer makes id the view the next Start shows.
+// Prefer makes id the view the next Start shows, or shows it now when the
+// tool is already open.
 func (s *Servers) Prefer(id string) {
+	if s.on {
+		s.Show(id)
+		return
+	}
 	s.mode = id
 	if s.Places != nil {
 		s.Places.SetPick("srv", id)

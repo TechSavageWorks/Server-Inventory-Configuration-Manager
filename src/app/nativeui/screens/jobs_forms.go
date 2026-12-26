@@ -12,7 +12,7 @@ import (
 
 // postForm posts a form's body to /api/servers and closes the drawer when
 // it is taken, or shows the answer's message in the drawer.
-func (j *Jobs) postForm(d *ui.Drawer, status *ui.Label, run *ui.Button, body map[string]any, closeFn *func()) {
+func (j *Jobs) postForm(d *ui.Drawer, status *ui.Label, run *ui.Button, body map[string]any, closeFn *func(), failed ...func()) {
 	j.busy = true
 	run.Disabled = true
 	status.Text = ""
@@ -27,6 +27,9 @@ func (j *Jobs) postForm(d *ui.Drawer, status *ui.Label, run *ui.Button, body map
 			if err != nil {
 				status.Text = err.Error()
 				run.Disabled = false
+				for _, f := range failed {
+					f()
+				}
 				j.relayout()
 				return
 			}
@@ -118,7 +121,7 @@ func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Center(520)
 	var closeFn func()
-	run.Disabled = true
+	run.Disabled = !tick.Checked
 	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
@@ -129,7 +132,13 @@ func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
 		if test {
 			testSwitch = sw.Value
 		}
-		j.postForm(d, status, run, map[string]any{"action": act, "keys": keysOf(rows), "testSwitch": testSwitch, "confirm": strconv.Itoa(n)}, &closeFn)
+		ask, say := "End the tests of ", "Each test VM and its test disks are removed, and syncs carry on."
+		if test {
+			ask, say = "Start test VMs for ", "Each server gets a test VM named SERVER-TEST, one after another. Production is not changed."
+		}
+		cfmAsk(x, ask+plural(n, "server"), []string{say, cfmNames(rowNames(rows))}, button, func() {
+			j.postForm(d, status, run, map[string]any{"action": act, "keys": keysOf(rows), "testSwitch": testSwitch, "confirm": strconv.Itoa(n)}, &closeFn)
+		})
 	}
 	closeFn = d.Open(x)
 	if test {
@@ -345,6 +354,13 @@ func noteConfirmStyle(s string) {
 // is "Type <expected> to confirm".
 func typedAs(t *ui.ConfirmTick, expected, label string) *ui.ConfirmTick {
 	t.Expected, t.TypedLabel = expected, label
+	// "Don't ask" and "Ask in a dialog" show no box (cfmShow and cfmOk).
+	switch auto := ui.ConfirmStyle == "none" || ui.ConfirmStyle == "prompt"; {
+	case auto:
+		t.Hidden, t.Checked, t.Auto = true, expected != "", true
+	case t.Auto:
+		t.Hidden, t.Checked, t.Auto = false, false, false
+	}
 	return t
 }
 

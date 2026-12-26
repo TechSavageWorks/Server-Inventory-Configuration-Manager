@@ -703,7 +703,7 @@ func (f *ReplicateFolders) openAbout() {
 	if f.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Replicate folders", ui.VBox(10,
+	dr := ui.NewDrawer("About Replicate folders", aboutBox("files",
 		formHelp("Keep chosen folders and shares of a running server copied to another server every few minutes, then fail over: the new server shares them under the same names, takes the old server's name or address, and the old one can be shut down. Undo puts everything back. Nothing is installed on either server; the new server pulls the files from the old one.")))
 	dr.Kind = ui.DrawerFold
 	dr.Open(f.ctx)

@@ -331,19 +331,29 @@ func (c *jdCtx) previewHash() string {
 
 func (c *jdCtx) doApprove() {
 	if h := c.previewHash(); h != "" && c.tick.Checked {
-		c.post(map[string]any{"action": "approve", "hash": h, "confirm": c.name}, "Approved.")
+		cfmAsk(c.r.ctx, "Approve DNS changes", []string{"Approve " + plural(len(c.entry.Status.Preview.Changes), "DNS change") + " for " + c.name + "? Nothing changes now."}, "Approve", func() {
+			c.post(map[string]any{"action": "approve", "hash": h, "confirm": c.name}, "Approved.")
+		})
 	}
 }
 
 func (c *jdCtx) doApply() {
 	if h := c.previewHash(); h != "" && c.tick.Checked {
-		c.post(map[string]any{"action": "apply", "hash": h, "confirm": c.name}, "DNS changed.")
+		on := "the DNS server"
+		if c.entry != nil && c.entry.Settings.Server != "" {
+			on = c.entry.Settings.Server
+		}
+		cfmAsk(c.r.ctx, "Change DNS now", []string{"Make " + plural(len(c.entry.Status.Preview.Changes), "DNS change") + " on " + on + " now? The old records are saved first."}, "Make the changes", func() {
+			c.post(map[string]any{"action": "apply", "hash": h, "confirm": c.name}, "DNS changed.")
+		})
 	}
 }
 
 func (c *jdCtx) doUndo() {
 	if c.tick.Checked {
-		c.post(map[string]any{"action": "undo", "confirm": c.name}, "Old records put back.")
+		cfmAsk(c.r.ctx, "Put the old records back", []string{"Put back the DNS records this job changed?"}, "Put them back", func() {
+			c.post(map[string]any{"action": "undo", "confirm": c.name}, "Old records put back.")
+		})
 	}
 }
 

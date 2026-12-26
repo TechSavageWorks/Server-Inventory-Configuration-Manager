@@ -559,7 +559,7 @@ func (s *Settings) buildStorage() ui.Widget {
 		}
 	}
 	s.outRoot.OnEnter = s.saveOutRoot
-	browse := PathBrowse(s.api, s.post, s.outRoot, nil, PathPick{Title: "Choose the folder for everything this application writes."})
+	browse := PathBrowse(s.api, s.post, s.outRoot, nil, PathPick{Title: "Choose the folder for everything this application writes.", Start: func() string { return s.outShown }})
 	browse.Height, browse.ExactHeight, browse.FontSize, browse.PadX, browse.Weight = 28, true, 12, 9, 500
 	name := ui.Text("Save everything in", 11.5, ui.WeightSemibold, ui.ToneText)
 	name.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText) }

@@ -285,11 +285,9 @@ func TestTestVMConsole(t *testing.T) {
 	j.ctx = &u.Ctx
 	j.openTestConsole("p1", "v7", "APP02-test", "HV01")
 	cnWait(q, func() bool { return j.planConfirmLast != nil })
-	if j.planConfirmLast == nil || !j.planConfirmLast.run.Disabled {
+	if j.planConfirmLast == nil || !j.planConfirmLast.tick.Hidden || j.planConfirmLast.run.Disabled {
 		t.Fatal("no start question")
 	}
-	j.planConfirmLast.tick.Checked = true
-	j.planConfirmLast.run.Disabled = false
 	j.planConfirmLast.run.OnClick()
 	cnWait(q, func() bool { return j.consoles != nil && j.consoles.current() != nil && j.consoles.current().live() })
 	if tp := cnLast(api, "/api/plans"); tp == nil || tp["action"] != "startTestVM" {

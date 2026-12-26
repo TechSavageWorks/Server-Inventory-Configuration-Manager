@@ -156,7 +156,7 @@ func (v *RollbackView) relayout() {
 }
 
 func (v *RollbackView) openAbout() {
-	v.openFold("About Roll back", discHelp(rbAbout))
+	v.openFold("About Roll back", aboutBox("rollback", discHelp(rbAbout)))
 }
 
 func (v *RollbackView) openFold(title string, body ui.Widget) {

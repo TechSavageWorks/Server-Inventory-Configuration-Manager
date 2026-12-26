@@ -267,7 +267,7 @@ func (f *CopiesFailover) openAbout() {
 	if f.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Start VMs from copies", ui.VBox(10,
+	dr := ui.NewDrawer("About Start VMs from copies", aboutBox("failover",
 		formHelp("Start a test VM on differencing disks, or the production VM after cutover, from copies this Hyper-V host received from Move VMs, Replicate servers or Send; or make a running target server the moved server from the copy it received."),
 		formHelp("Runs on the Hyper-V host that receives the copies, or the running target server, as administrator.")))
 	dr.Kind = ui.DrawerFold

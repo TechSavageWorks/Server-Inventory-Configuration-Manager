@@ -253,7 +253,7 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	kids = append(kids, w.sign)
 	w.tick = ui.NewConfirmTick("I understand the new "+r.Name+" is turned off and the original starts again; changes made on the new one since the cutover stay on it", func(bool) { w.sync() })
 	typedAs(w.tick, r.Name, "")
-	w.tick.Hidden = h.confirmStyle == "none"
+	w.tick.Hidden = h.confirmStyle == "none" || h.confirmStyle == "prompt"
 	w.err = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	w.err.Wrap = true
 	kids = append(kids, w.tick, w.err)
@@ -284,7 +284,7 @@ func (w *RBWindow) sync() {
 	w.steps.Children = kids
 	sign := w.needsSignIn()
 	w.sign.Hidden = !sign
-	ok := w.j.confirmStyle == "none" || w.tick.Checked
+	ok := w.j.confirmStyle == "none" || w.j.confirmStyle == "prompt" || w.tick.Checked
 	if w.r.DC && !w.o.DCConfirmed {
 		ok = false
 	}

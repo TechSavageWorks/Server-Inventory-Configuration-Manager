@@ -648,7 +648,7 @@ func (g *GuestFix) openAbout() {
 	if g.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Prepare and fix up", ui.VBox(10,
+	dr := ui.NewDrawer("About Prepare and fix up", aboutBox("guest",
 		formHelp("Records a machine's settings before it moves (IP settings, disks, drivers, running services and activation) and, once it runs on the new platform, checks it against the recording and puts back what changed: IP settings, hidden network adapters, offline disks, activation and VMware Tools."),
 		formHelp("Nothing is installed in the machine: Windows is reached through PowerShell Direct from the Hyper-V host or PowerShell remoting over the network, and Linux over SSH. Each change asks you to confirm it first, and network changes save the current settings so you can undo them.")))
 	dr.Kind = ui.DrawerFold

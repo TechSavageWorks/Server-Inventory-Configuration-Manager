@@ -330,7 +330,7 @@ func (b *Backups) openAbout() {
 		return
 	}
 	closeB := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("About Backups and identity", discHelp("After a cutover, check that every migrated VM is still backed up and explain duplicate records. Reading changes nothing; the one fix, adding the new VM to the plan its old VM was in, is shown first and needs your approval."), closeB)
+	d := ui.NewDrawer("About Backups and identity", aboutBox("backups", discHelp("After a cutover, check that every migrated VM is still backed up and explain duplicate records. Reading changes nothing; the one fix, adding the new VM to the plan its old VM was in, is shown first and needs your approval.")), closeB)
 	closeB.OnClick = d.Open(b.ctx)
 }
 

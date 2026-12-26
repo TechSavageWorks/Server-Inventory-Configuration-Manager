@@ -924,7 +924,7 @@ func (h *Hosts) openAbout() {
 		return
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("About Discovered systems", ui.VBox(10,
+	d := ui.NewDrawer("About Discovered systems", aboutBox("hosts",
 		discHelp("Every vCenter, ESXi and Hyper-V host and cluster this computer has read, kept for the whole project, with the servers read in Servers and the domain controllers and Exchange servers found in Directory and Exchange. A host removed from vCenter or rebuilt as Hyper-V keeps its hardware, adapters, addresses, VLANs, switches and storage here, so Build Hyper-V hosts can still draft from it.")), closeBtn)
 	closeBtn.OnClick = d.Open(h.ctx)
 }

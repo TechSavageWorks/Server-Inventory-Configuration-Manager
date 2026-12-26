@@ -46,6 +46,8 @@ var rpCheckOrder = map[string]int{"error": 0, "warn": 1, "unknown": 2, "pass": 3
 
 var reDiskTarget = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.vhdx|disk-[0-9]{1,3})$`)
 
+var reReceiverDisk = regexp.MustCompile(`(?i)^disk-\d+$`)
+
 func normAddr(v string) string {
 	a := strings.ToLower(strings.TrimSpace(v))
 	if a != "" && len(strings.Split(a, ":")) == 1 {
@@ -110,7 +112,7 @@ func (e *rpEditor) jobChecks() []rpCheck {
 		plan = e.fv.statePlan()
 	}
 	e.pfAnalyze(plan, add)
-	e.compat = e.mcReview(add)
+	e.compat = e.mcReview(plan, add)
 	e.checkMappings(addr, thumb, plan, add)
 	if e.fv != nil {
 		e.fv.netCheck(plan, add)
@@ -311,17 +313,33 @@ func (e *rpEditor) checkMappings(addr, thumb string, pl *VSPlan, add func(level,
 
 // mcReview is mcReview: the console, source agent and receiver versions
 // and whether each supports the settings chosen.
-func (e *rpEditor) mcReview(add func(level, title, detail string, focus ui.Widget, action string)) *rpCompat {
+func (e *rpEditor) mcReview(plan *VSPlan, add func(level, title, detail string, focus ui.Widget, action string)) *rpCompat {
 	r := e.r
 	out := &rpCompat{}
 	a, _ := r.agent(e.agent)
 	target := e.targetObj()
-	addr, _, _ := e.fields.Values()
-	_ = addr
+	files := e.supportsFiles() && e.filesWanted()
+	active, block, pinned := 0, 0, false
+	for _, d := range e.disks {
+		p := e.picks[d.ID]
+		if p == nil || !p.On {
+			continue
+		}
+		active++
+		if files && isFilesMode(e.diskMode(d), plan) {
+			continue
+		}
+		block++
+		if t := strings.TrimSpace(p.Target); reReceiverDisk.MatchString(t) {
+			prev, cur, _, _ := e.pfDiskRef(d.ID, t)
+			pinned = pinned || prev != "" || cur != ""
+		}
+	}
 	fixed := !e.fixed.Disabled && e.fixed.Value == "fixed"
 	forward := e.fanThen != nil && e.fanThen.get() != nil
 	needs := map[string]bool{"rounds": true, "space": true, "compression-level": e.level.Value != "",
-		"no-stop":     e.noStops.Checked && strings.TrimSpace(e.services.Value) == "",
+		"no-stop":    e.noStops.Checked && strings.TrimSpace(e.services.Value) == "",
+		"files-only": files && active > 0 && block == 0, "disk-identity": pinned,
 		"fixed-disks": fixed, "fan-out": len(e.fanAlso) > 0 || forward,
 		"alternates": !e.useLocal && len(e.fields.Alternates()) > 0}
 	version := ""
@@ -422,7 +440,7 @@ func (e *rpEditor) mcReview(add func(level, title, detail string, focus ui.Widge
 			v = target.Live.Info.Version
 		}
 		assess("Target Service", target.Features, target.Live.Reachable, target.Live.Error != "" || target.Live.LastContact != "",
-			map[string]bool{"cascade": forward, "fixed-disks": fixed}, v, target.Live.LastContact)
+			map[string]bool{"volsync": files, "livecut": files, "cascade": forward, "fixed-disks": fixed, "disk-identity": pinned}, v, target.Live.LastContact)
 	default:
 		peer("Receiver", "", "No paired Target Service", "unknown")
 	}

@@ -328,8 +328,8 @@ func (m *NewMigration) openCut() {
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
 	kids := []ui.Widget{who, formHelp(text)}
-	style := m.confirmStyle()
-	if style != "none" {
+	needBox := m.needBox()
+	if needBox {
 		kids = append(kids, tick)
 	}
 	kids = append(kids, status)
@@ -337,14 +337,18 @@ func (m *NewMigration) openCut() {
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("Cut over "+plural(len(ids), "VM"), ui.VBox(12, kids...), run, cancel).Center(520)
 	var closeFn func()
-	run.Disabled = style != "none"
+	run.Disabled = needBox
 	tick.OnChange = func(on bool) { run.Disabled = !on; m.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	name := p.Name
+	var send func()
 	run.OnClick = func() {
-		if style != "none" && !tick.Checked {
+		if needBox && !tick.Checked {
 			return
 		}
+		cfmAsk(m.ctx, "Cut over "+plural(len(ids), "VM"), []string{text, cfmNames(names)}, "Cut over now", func() { send() })
+	}
+	send = func() {
 		run.Disabled, m.busy = true, true
 		d.SetStatus("Working…")
 		m.renderStatusNav()

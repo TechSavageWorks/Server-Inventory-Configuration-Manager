@@ -1492,7 +1492,7 @@ func (d *DomainControllers) openAbout() {
 	if d.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Domain controllers", ui.VBox(10,
+	dr := ui.NewDrawer("About Domain controllers", aboutBox("dcmove",
 		formHelp("Replace a domain controller with a new one, add a domain controller to a domain, or create a new forest on a new server. The domain is checked before every change. Nothing is installed on any server, and a DC is never cloned or copied.")))
 	dr.Kind = ui.DrawerFold
 	dr.Open(d.ctx)

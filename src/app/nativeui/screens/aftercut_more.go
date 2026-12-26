@@ -149,9 +149,7 @@ func (j *Jobs) fxOfflineAsk(name, hyperVID, host string) {
 
 // fxMarkAsk is fxMarkButton's confirmation.
 func (j *Jobs) fxMarkAsk(name, hyperVID, host string) {
-	j.confirmTo("/api/vmware/guest-auto/mark", "Mark "+name+" as fixed up?", "Mark as fixed up", []string{
-		"Its row shows Fixed up. Nothing is changed on the VM, so check its IP settings, disks and activation first."},
-		"I checked "+name+"'s IP settings, disks and activation", map[string]any{"vm": name, "hyperVId": hyperVID, "host": host})
+	j.planAsk("/api/vmware/guest-auto/mark", "Mark "+name+" as fixed up?", "Mark as fixed up", "Its row shows Fixed up. Nothing is changed on the VM, so check its IP settings, disks and activation first.", map[string]any{"vm": name, "hyperVId": hyperVID, "host": host})
 }
 
 // cxReviewDNS is cxReviewDNS: the DNS server is read now, and the changes

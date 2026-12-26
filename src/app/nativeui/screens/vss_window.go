@@ -447,7 +447,7 @@ func (w *VSSWindow) sync() vssChanges {
 	}
 	w.tick.Text = "I understand shadow copy storage limits or schedules will be changed on " + name
 	typedAs(w.tick, ch.expected, "Type the target computer name to confirm")
-	w.tick.Hidden = !has
+	w.tick.Hidden = !has || w.tick.Auto
 	ok := has && ch.expected != "" && w.tick.Checked
 	why := ""
 	switch {

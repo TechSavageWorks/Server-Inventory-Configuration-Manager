@@ -774,7 +774,7 @@ func (c *Convert) openAbout() {
 		return
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("About Convert disk images", ui.VBox(10,
+	d := ui.NewDrawer("About Convert disk images", aboutBox("convert",
 		formHelp("Turn a VMDK, VHD, VHDX, qcow2 or raw image into the format the new platform needs. The source is only read. Differencing disks, snapshots and backing files are merged into one disk.")), closeBtn)
 	closeBtn.OnClick = d.Open(c.ctx)
 }

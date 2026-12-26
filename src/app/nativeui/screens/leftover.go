@@ -230,8 +230,7 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Confirm(640)
-	var closeFn func()
-	run.Disabled = true
+	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; j.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
@@ -250,6 +249,7 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 				if err != nil {
 					status.Text = err.Error()
 					run.Disabled = false
+					failed()
 					j.relayout()
 					return
 				}
@@ -258,8 +258,29 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 			j.load()
 		}()
 	}
-	closeFn = d.Open(j.ctx)
+	startConfirm(d, j.ctx, tick, run, understand == "", &closeFn, &failed)
 	j.planConfirmLast = &planConfirmUI{tick: tick, run: run}
+}
+
+// planAsk is cfmAsk before a post: it asks only when Settings' style is a
+// question in a dialog, else the button is enough. A failure shows as the
+// list's error.
+func (j *Jobs) planAsk(path, title, button, text string, body map[string]any) {
+	cfmAsk(j.ctx, title, []string{text}, button, func() {
+		api := j.api
+		go func() {
+			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer c()
+			err := api.Post(ctx, path, body, nil)
+			j.onUI(func() {
+				if err != nil {
+					j.actErr = err.Error()
+					j.refresh()
+				}
+			})
+			j.load()
+		}()
+	})
 }
 
 // planConfirmUI is the last confirmation opened (tests).

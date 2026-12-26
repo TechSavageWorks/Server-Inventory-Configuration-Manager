@@ -989,6 +989,38 @@ func TestReplicateRealtimeAndAdapters(t *testing.T) {
 	if f.network.Disabled || f.network.Text != "Network adapters at cutover: Automatic…" {
 		t.Fatalf("network %v %q", f.network.Disabled, f.network.Text)
 	}
+	// The feature check asks for what the ticked drives use, as the page.
+	feats := func(add func(string)) {
+		for i := range r.state.Agents {
+			if r.state.Agents[i].ID == "a4" {
+				r.state.Agents[i].Live.Reachable = true
+				r.state.Agents[i].Features = []RpFeature{{Key: "files-only", Name: "Files only", Minimum: "3.6.0", Support: "no"}, {Key: "disk-identity", Name: "Disk identity", Support: "yes"}}
+			}
+		}
+		e.mcReview(f.statePlan(), func(level, title, detail string, _ ui.Widget, _ string) {
+			if strings.HasPrefix(title, "Source agent") {
+				add(level + "|" + detail)
+			}
+		})
+	}
+	keep := map[string]string{}
+	for id, p := range e.picks {
+		keep[id] = p.How
+	}
+	got := ""
+	for _, how := range []string{"files", "block"} {
+		for _, p := range e.picks {
+			p.How = how
+		}
+		got += how + ":"
+		feats(func(s string) { got += s + ";" })
+	}
+	if !strings.HasPrefix(got, "files:error|") || !strings.Contains(got, "does not support Files only (needs 3.6.0 or later).") || strings.Contains(got[strings.Index(got, "block:"):], "Files only") {
+		t.Fatal(got)
+	}
+	for id, h := range keep {
+		e.picks[id].How = h
+	}
 	// Real-time copy reads both servers and grades each drive.
 	f.openRealtime()
 	findButtonUI(u, "Check now").OnClick()

@@ -127,16 +127,24 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	at.OnChange = func(string) { sync() }
 	tick.OnChange = func(bool) { sync() }
 	cancel.OnClick = func() { closeFn() }
+	var send func(map[string]any)
 	run.OnClick = func() {
 		t, ok := start()
 		if !ok || !tick.Checked {
 			return
 		}
 		mins, _ := strconv.Atoi(stagger.Value)
+		from, button := ", starting now", run.Text
+		if when.Value == "at" {
+			from = ", starting at " + FmtWhen(t.UTC().Format(time.RFC3339), j.Now(), false)
+		}
 		body := map[string]any{"action": "cutover", "keys": keysOf(rows), "staggerMinutes": mins, "confirm": strconv.Itoa(n)}
 		if when.Value == "at" {
 			body["at"] = t.UTC().Format(time.RFC3339)
 		}
+		cfmAsk(x, "Cut over "+plural(n, "server"), []string{"Each server is cut over through its own job or plan, wave by wave" + from + ". Replication jobs stop the listed services and send a last verified round; plan VMs are shut down and created on Hyper-V.", cfmNames(rowNames(rows))}, button, func() { send(body) })
+	}
+	send = func(body map[string]any) {
 		j.busy = true
 		run.Disabled = true
 		status.Text = ""

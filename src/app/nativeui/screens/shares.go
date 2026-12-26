@@ -1048,7 +1048,7 @@ func (s *MoveShares) openAbout() {
 	if s.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Move file shares", ui.VBox(10,
+	dr := ui.NewDrawer("About Move file shares", aboutBox("shares",
 		formHelp("Copy shares, files and permissions from an old server to this computer or to another server, then switch users over. The old server is not changed unless you choose an optional step at the end.")))
 	dr.Kind = ui.DrawerFold
 	dr.Open(s.ctx)

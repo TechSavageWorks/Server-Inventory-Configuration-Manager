@@ -697,7 +697,9 @@ func (b *BootStrip) show(p *Plan, run *BootRun, now time.Time) {
 	if run.State == "hold" {
 		b.acts.Children = append(b.acts.Children,
 			ui.PrimaryButton("Retry the group", func() { post("bootRetry", "Trying "+group+" again.") }),
-			ui.SecondaryButton("Continue with the next group", "", func() { post("bootContinue", "") }))
+			ui.SecondaryButton("Continue with the next group", "", func() {
+				cfmAsk(b.s.ctx, "Continue with the next group?", []string{"The VMs of " + strings.Replace(group, "the group", "this group", 1) + " that are not ready are left as they are, and the next group starts."}, "Continue", func() { post("bootContinue", "") })
+			}))
 	}
 	if run.State == "running" {
 		chk := ui.SecondaryButton("Check now", "", nil)

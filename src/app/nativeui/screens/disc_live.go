@@ -373,7 +373,7 @@ func (l *ServerLive) openAbout() {
 		return
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("About Live collection", ui.VBox(10,
+	d := ui.NewDrawer("About Live collection", aboutBox("collection",
 		discHelp("Live status from the embedded PowerShell collector for this server. You can switch views or pillars without interrupting collection.")), closeBtn)
 	closeBtn.OnClick = d.Open(l.ctx)
 }

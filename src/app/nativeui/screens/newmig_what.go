@@ -161,19 +161,35 @@ func (m *NewMigration) hereFacts() ui.Widget {
 			inv = "Yes"
 		}
 	}
+	recv := "No"
+	if r := st.VMware.Receiver; r.Running {
+		port := r.Port
+		if port == 0 {
+			port = 44380
+		}
+		recv = "Yes, port " + strconv.Itoa(port)
+	}
 	facts := [][3]string{
 		{"This computer", comp, "Open Discovery, Servers"},
 		{"Administrator", yes(st.IsAdministrator), "This application is running as administrator"},
 		{"Hyper-V host", yes(st.VMware.HyperVHere), "Open Move VMs, which runs on the Hyper-V host"},
 		{"Inventory open", inv, "Open Virtualization Platforms discovery"},
+		{"Receiving", recv, "Open Receive and send disks"},
 	}
 	if !st.IsAdministrator {
 		facts[1][2] = "Most steps need administrator rights here. Click to restart as administrator (Windows asks you to allow it)."
 	}
 	var kids []ui.Widget
-	for _, f := range facts {
+	for i, f := range facts {
 		b := &gdFact{label: f[0] + ": ", value: f[1]}
 		b.Tooltip = f[2]
+		b.Label, b.Focusable, b.Cursor = f[0]+": "+f[1], true, ui.CursorHand
+		id := []string{"server", "admin", "movevms", "environment", "diskcopy"}[i]
+		b.OnClick = func() {
+			if m.OpenFact != nil {
+				m.OpenFact(id, m.st.IsAdministrator)
+			}
+		}
 		kids = append(kids, b)
 	}
 	row := ui.HBox(6, kids...)
@@ -181,10 +197,13 @@ func (m *NewMigration) hereFacts() ui.Widget {
 	return row
 }
 
-// gdFact is .gd-fact: a bold label and its value in a light pill.
+// gdFact is .gd-fact: a bold label and its value in a light pill that opens
+// the tool it names.
 type gdFact struct {
 	ui.Node
 	label, value string
+	OnClick      func()
+	hover        bool
 }
 
 func (g *gdFact) fonts() (ui.Font, ui.Font) {
@@ -199,14 +218,41 @@ func (g *gdFact) Layout(_ *ui.Ctx, r ui.Rect) { g.Bounds = r }
 func (g *gdFact) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	c.FillRoundRect(g.Bounds, 13, t.Themed(ui.Hex("#f8fafc"), ui.TwinFill))
-	c.StrokeRoundRect(g.Bounds, 13, 1, t.Line)
+	line := t.Line
+	if g.hover {
+		line = t.Themed(ui.Hex("#9db8e6"), ui.TwinFill)
+	}
+	c.StrokeRoundRect(g.Bounds, 13, 1, line)
+	if x.FocusVisible(g) {
+		c.StrokeRoundRect(g.Bounds, 13, 2, t.Themed(ui.Hex("#2d6fd6"), ui.TwinFill))
+	}
 	b, n := g.fonts()
 	w := x.Measure(b, g.label).W
 	y := g.Bounds.Y + (g.Bounds.H-c.MeasureText(b, "Ag").H)/2
 	c.Text(b, t.Text, g.Bounds.X+10, y, g.label)
 	c.Text(n, t.Text, g.Bounds.X+10+w, y, g.value)
 }
-func (g *gdFact) Event(*ui.Ctx, *ui.Event) bool { return false }
+func (g *gdFact) Event(x *ui.Ctx, e *ui.Event) bool {
+	click := false
+	switch e.Kind {
+	case ui.MouseMove, ui.MouseLeave:
+		if on := e.Kind == ui.MouseMove; on != g.hover {
+			g.hover = on
+			x.Invalidate()
+		}
+		return true
+	case ui.MouseUp:
+		click = e.Button == ui.ButtonLeft && g.Bounds.Contains(e.Pos)
+	case ui.MouseDown:
+		return e.Button == ui.ButtonLeft
+	case ui.KeyDown:
+		click = e.Key == ui.KeyEnter || e.Key == ui.KeySpace
+	}
+	if click && g.OnClick != nil {
+		g.OnClick()
+	}
+	return click
+}
 
 // signInPanel is renderNwSignIn: the read is open but copying needs the
 // live sign-in, asked for in the Sign in window.

@@ -583,6 +583,9 @@ func (u *UI) bubble(target Widget, e *Event) bool {
 	root := u.rootOf(target)
 	for w := target; w != nil; w = Parent(root, w) {
 		if w.Base().Disabled {
+			if e.Kind == MouseWheel {
+				continue // the wheel scrolls what the control sits in
+			}
 			return false
 		}
 		if w.Event(x, e) {

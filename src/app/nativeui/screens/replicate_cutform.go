@@ -470,7 +470,7 @@ func (w *cutWin) sync() {
 		w.rehearse = false
 	}
 
-	typed := w.tick.Checked
+	typed := cfmOk(w.tick)
 	w.cut.Text = "Cut over now"
 	if w.carries {
 		w.cut.Text = "Continue the cutover"
@@ -542,7 +542,7 @@ func (w *cutWin) carry(cv *LcView, spec RpSpec) {
 	for _, x := range w.first {
 		x.Base().Hidden = on
 	}
-	w.tick.Hidden = on && !w.tick.Typed()
+	w.tick.Hidden = w.tick.Auto || on && !w.tick.Typed()
 	w.carryText.Hidden = !on
 	if !on {
 		return
@@ -965,7 +965,7 @@ func (w *cutWin) doCut() {
 		}
 		extra["offStayed"] = true
 		_, tName := r.cutHosts(w.agent, j, pl)
-		r.ask("Continue the cutover of "+name, []string{"The old server stayed off since its last copy. " + tName + " is prepared to start as the old server."}, "Continue the cutover", true, func() {
+		r.askCfm("Continue the cutover of "+name, []string{"The old server stayed off since its last copy. " + tName + " is prepared to start as the old server."}, "Continue the cutover", true, func() {
 			if !w.closed {
 				w.act("cutover", extra)
 			}
@@ -1005,7 +1005,7 @@ func (w *cutWin) doCut() {
 		} else {
 			t += ". Restart the target when ready."
 		}
-		r.ask("Cut over "+name, []string{t}, "Cut over now", true, func() {
+		r.askCfm("Cut over "+name, []string{t}, "Cut over now", true, func() {
 			w.saveOptions(tid, down, restart, "cutover", extra)
 		})
 		return
@@ -1020,13 +1020,17 @@ func (w *cutWin) doCut() {
 		}
 		prompt = append(prompt, "Block client access on both VMs before the final copy. Access stays blocked until you verify the new owner.")
 	}
-	r.ask("Cut over "+name, prompt, "Cut over now", true, func() { w.act("cutover", extra) })
+	ask := r.askCfm
+	if extra["isolation"] != nil {
+		ask = r.ask
+	}
+	ask("Cut over "+name, prompt, "Cut over now", true, func() { w.act("cutover", extra) })
 }
 
 func (w *cutWin) doSchedule() {
 	r := w.r
 	_, j, ok := r.job(w.agent, w.job)
-	if !ok || !w.tick.Checked {
+	if !ok || !cfmOk(w.tick) {
 		return
 	}
 	t, okAt := parseLocal(w.at.Value, r.Now().Location())
@@ -1039,7 +1043,7 @@ func (w *cutWin) doSchedule() {
 		w.scheduleLive(j, pl, t, when)
 		return
 	}
-	r.ask("Schedule the cutover of "+j.Spec.Name, []string{"Scheduled for " + when + ". " + r.svcCutSummary(w.agent, j)}, "Schedule cutover", false, func() {
+	r.askCfm("Schedule the cutover of "+j.Spec.Name, []string{"Scheduled for " + when + ". " + r.svcCutSummary(w.agent, j)}, "Schedule cutover", false, func() {
 		w.act("schedule", map[string]any{"at": t.UTC().Format(time.RFC3339), "typed": j.Spec.Name})
 	})
 }
@@ -1047,10 +1051,10 @@ func (w *cutWin) doSchedule() {
 func (w *cutWin) doByHand() {
 	r := w.r
 	_, j, ok := r.job(w.agent, w.job)
-	if !ok || !w.tick.Checked {
+	if !ok || !cfmOk(w.tick) {
 		return
 	}
-	r.ask("Finish the cutover of "+j.Spec.Name+" by hand", []string{"The job is marked cut over and stops replicating. Nothing is changed on the server: do this only when you already shut it down."}, "Finish cutover by hand", true, func() {
+	r.askCfm("Finish the cutover of "+j.Spec.Name+" by hand", []string{"The job is marked cut over and stops replicating. Nothing is changed on the server: do this only when you already shut it down."}, "Finish cutover by hand", true, func() {
 		w.act("finish-by-hand", map[string]any{"typed": j.Spec.Name})
 	})
 }
@@ -1081,7 +1085,7 @@ func (w *cutWin) scheduleLive(j RpJob, pl *VSPlan, at time.Time, when string) {
 	} else {
 		keeps += "."
 	}
-	r.ask("Schedule the cutover of "+j.Spec.Name, []string{t, keeps}, "Schedule cutover", false, func() {
+	r.askCfm("Schedule the cutover of "+j.Spec.Name, []string{t, keeps}, "Schedule cutover", false, func() {
 		w.saveOptions(tid, true, restart, "schedule", extra)
 	})
 }

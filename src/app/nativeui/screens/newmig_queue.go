@@ -495,7 +495,7 @@ func (m *NewMigration) tbOpen(action string, vms []NwVM, label string) {
 	status := formHelp("")
 	status.Hidden = true
 	var run *ui.Button
-	var closeFn func()
+	var closeFn, failed func()
 	tick := ui.NewConfirmTick(understand, func(on bool) { run.Disabled = !on })
 	if exp := bodyExpected(body); exp != "" {
 		typedAs(tick, exp, "Type the number of VMs to confirm: "+exp)
@@ -505,14 +505,13 @@ func (m *NewMigration) tbOpen(action string, vms []NwVM, label string) {
 	} else {
 		run = ui.PrimaryButton(button, nil)
 	}
-	run.Disabled = m.confirmStyle() != "none"
-	tick.Hidden = m.confirmStyle() == "none"
 	run.OnClick = func() {
 		run.Disabled = true
 		m.tbPost("/api/vmware/target/batch", body, func(err error) {
 			if err != nil {
 				status.Text, status.Hidden, status.Tone = err.Error(), false, ui.ToneBad
 				run.Disabled = false
+				failed()
 				return
 			}
 			m.tbMsg, m.tbMsgBad = "Working on "+plural(n, "VM")+".", false
@@ -524,7 +523,7 @@ func (m *NewMigration) tbOpen(action string, vms []NwVM, label string) {
 	kids = append(kids, tick, status)
 	cancel := ui.SecondaryButton("Cancel", "", func() { closeFn() })
 	d := ui.NewDrawer(title, ui.VBox(10, kids...), run, cancel).Confirm(640)
-	closeFn = d.Open(m.ctx)
+	startConfirm(d, m.ctx, tick, run, false, &closeFn, &failed)
 }
 
 // tbBody is what nwTbOpen posts to /api/vmware/target/batch.

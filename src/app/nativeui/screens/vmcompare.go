@@ -193,7 +193,7 @@ func (c *VmCompare) openAbout() {
 	if c.ctx == nil {
 		return
 	}
-	dr := ui.NewDrawer("About Compare before and after", ui.VBox(10,
+	dr := ui.NewDrawer("About Compare before and after", aboutBox("compare",
 		vpHelp("Compare the inventory collected before the move with the one collected after it."),
 		vpHelp("Runs on any computer with both inventory packages.")))
 	dr.Kind = ui.DrawerFold

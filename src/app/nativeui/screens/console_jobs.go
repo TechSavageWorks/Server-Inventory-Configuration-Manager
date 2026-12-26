@@ -95,8 +95,7 @@ func (j *Jobs) askStartTest(planID, vmID, test, where, state string, then func()
 	run := ui.PrimaryButton("Start and open console", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("Start the test VM "+test, ui.VBox(12, text, tick, status), run, cancel).Confirm(480)
-	var closeFn func()
-	run.Disabled = true
+	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; j.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
@@ -115,6 +114,7 @@ func (j *Jobs) askStartTest(planID, vmID, test, where, state string, then func()
 				if err != nil {
 					status.Text = err.Error()
 					run.Disabled = false
+					failed()
 					j.relayout()
 					return
 				}
@@ -124,6 +124,6 @@ func (j *Jobs) askStartTest(planID, vmID, test, where, state string, then func()
 			j.load()
 		}()
 	}
-	closeFn = d.Open(j.ctx)
+	startConfirm(d, j.ctx, tick, run, true, &closeFn, &failed)
 	j.planConfirmLast = &planConfirmUI{tick: tick, run: run}
 }

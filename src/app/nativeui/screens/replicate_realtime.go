@@ -341,12 +341,7 @@ func (f *rpFiles) netKey(pl *VSPlan) string {
 // netLabel is the button's words (vsNetMode).
 func (f *rpFiles) netLabel() {
 	pl := f.netPlan()
-	f.network.Disabled = pl == nil
-	if pl == nil {
-		f.network.Tooltip = "Read this source server's drives first."
-	} else {
-		f.network.Tooltip = "Pair each static IPv4 adapter with the target's adapter."
-	}
+	f.network.Tooltip = "Pair each static IPv4 adapter with the target's adapter."
 	mode := "Automatic"
 	if pl != nil && len(pl.Network) > 0 {
 		mode = itoa(len(pl.Network)) + " mapped"
@@ -365,9 +360,12 @@ type nicRow struct {
 func (f *rpFiles) openNetwork() {
 	e := f.e
 	pl := f.netPlan()
-	if e.r.ctx == nil || pl == nil {
+	if e.r.ctx == nil {
 		return
 	}
+	// Without the drives read, only the explanation shows and Read adapters
+	// is off, as on the page.
+	mapped := pl != nil && len(pl.Network) > 0
 	key := f.netKey(pl)
 	if f.netKeyAt != key {
 		f.netKeyAt, f.netWarn, f.netInv = key, "", nil
@@ -598,10 +596,13 @@ func (f *rpFiles) openNetwork() {
 	}
 	read = ui.SecondaryButton("Read adapters", "", func() { action("readAdapters") })
 	reset = ui.SecondaryButton("Use automatic matching", "", func() { action("resetAdapters") })
-	reset.Hidden = len(pl.Network) == 0
+	reset.Hidden = !mapped
+	if pl == nil {
+		read.Disabled, read.Tooltip = true, "Read this source server's drives first."
+	}
 	save = ui.PrimaryButton("Save adapter choices", func() { action("saveAdapters") })
 	save.Hidden = true
-	if len(pl.Network) > 0 {
+	if mapped {
 		msg.Text = "Saved on the target. Read adapters to review the mapping."
 	}
 	body := ui.VBox(12,

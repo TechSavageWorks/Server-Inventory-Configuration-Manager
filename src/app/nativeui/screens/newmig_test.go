@@ -164,6 +164,26 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	if m.next.Disabled != true || m.foot.Why.Text != "Choose what you are moving." {
 		t.Fatal("nav", m.foot.Why.Text)
 	}
+	// The facts about this computer open the tool each names.
+	var facts []string
+	m.OpenFact = func(id string, _ bool) { facts = append(facts, id) }
+	m.st.VMware.Receiver.Running = true
+	labels := ""
+	for _, w := range m.hereFacts().(*ui.Box).Children {
+		g := w.(*gdFact)
+		labels += g.Label + "; "
+		g.Event(&u.Ctx, &ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
+	}
+	if strings.Join(facts, " ") != "server admin movevms environment diskcopy" || !strings.HasSuffix(labels, "Receiving: Yes, port 44380; ") {
+		t.Fatal(facts, labels)
+	}
+	m.st.VMware.Receiver.Running = false
+	m.ctx = &u.Ctx
+	m.openAbout()
+	if len(u.Overlays()) == 0 {
+		t.Fatal("About did not open")
+	}
+	u.CloseOverlay(u.Overlays()[0])
 	// Choose Virtual machines: the VMs of the open read.
 	m.source = "vms"
 	m.render()

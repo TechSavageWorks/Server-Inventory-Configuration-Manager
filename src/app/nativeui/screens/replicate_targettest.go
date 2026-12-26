@@ -556,7 +556,7 @@ func (w *ttWin) doStart() {
 	nm := strings.TrimSpace(w.name.Value)
 	src := strings.TrimSpace(w.source.Value)
 	agent, job := w.agent, w.job
-	r.ask("Start the test VM "+nm, []string{"The job pauses when its current round ends, then the receiver VM is cloned as " + nm + " with its network disconnected. The receiver VM is not changed."}, "Start test", false, func() {
+	r.askCfm("Start the test VM "+nm, []string{"The job pauses when its current round ends, then the receiver VM is cloned as " + nm + " with its network disconnected. The receiver VM is not changed."}, "Start test", false, func() {
 		r.ttPost(map[string]any{"action": "start", "agent": agent, "job": job, "sourceVM": src, "name": nm, "confirm": nm}, "Starting. The job pauses when its current round ends, then the clone is made.")
 	})
 }
@@ -576,10 +576,9 @@ func (r *Replicate) ttEnd(x TtTest) {
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
 	run := ui.PrimaryButton("End test", nil)
-	run.Disabled = true
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("End the test of "+nm, ui.VBox(12, formHelp("The test VM "+nm+" ("+x.VMID+") is turned off and deleted on "+srv+". The receiver VM "+x.SourceVM+" ("+x.SourceID+") is not changed."), tick, status), run, cancel).Confirm(640)
-	closeFn := d.Open(r.ctx)
+	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; r.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
@@ -601,6 +600,7 @@ func (r *Replicate) ttEnd(x TtTest) {
 				if err != nil {
 					status.Text = err.Error()
 					run.Disabled = false
+					failed()
 					r.relayout()
 					return
 				}
@@ -614,4 +614,5 @@ func (r *Replicate) ttEnd(x TtTest) {
 			})
 		}()
 	}
+	startConfirm(d, r.ctx, tick, run, false, &closeFn, &failed)
 }

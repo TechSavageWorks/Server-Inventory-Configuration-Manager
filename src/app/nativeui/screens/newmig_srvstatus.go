@@ -154,7 +154,7 @@ func (m *NewMigration) srvRunWhy(pre bool) string {
 			return "Choose a cutover time in the future."
 		}
 	}
-	if !pre && srvNeedsWindow(action) && m.confirmStyle() != "none" && (s.w.statusTick == nil || !s.w.statusTick.Checked) {
+	if !pre && srvNeedsWindow(action) && m.needBox() && (s.w.statusTick == nil || !s.w.statusTick.Checked) {
 		return `Tick "I understand" to confirm.`
 	}
 	if m.as != nil && m.as.Bulk != nil && m.as.Bulk.Running {
@@ -502,7 +502,7 @@ func (m *NewMigration) srvOpenAct() {
 		w.cutAt.FixedW = 240
 	}
 	w.statusTick = typedAs(ui.NewConfirmTick("I understand this applies to "+plural(len(rows), "server"), func(bool) { m.srvSyncRun() }), strconv.Itoa(len(rows)), "Type the number of servers to confirm")
-	if m.confirmStyle() != "none" {
+	if m.needBox() {
 		kids = append(kids, w.statusTick)
 	}
 	w.statusWhy = formHelp("")
@@ -526,7 +526,12 @@ func (m *NewMigration) srvOpenAct() {
 			at, _ := parseLocal(s.CutAt, m.Now().Location())
 			body["action"], body["at"] = "cutover", at.UTC().Format(time.RFC3339)
 		}
-		m.srvRunNow(body, rows)
+		run := func() { m.srvRunNow(body, rows) }
+		if ask := srvAskText[action]; ask != "" {
+			cfmAsk(m.ctx, label+": "+plural(len(rows), "server"), []string{ask, cfmNames(rowNames(rows))}, label, run)
+			return
+		}
+		run()
 	}
 	inner := d.Open(m.ctx)
 	closeFn = func() {
@@ -538,6 +543,14 @@ func (m *NewMigration) srvOpenAct() {
 	}
 	w.statusDrawerClose = closeFn
 	m.srvSyncRun()
+}
+
+// srvAskText is what the page's dialog says before each of these.
+var srvAskText = map[string]string{
+	"test":      "Each server gets a test VM named SERVER-TEST. Production is not changed.",
+	"endtest":   "Each test VM and its test disks are removed.",
+	"cutover":   "Each server stops its listed services, sends a last verified round and, if set to, shuts down.",
+	"cutoverat": "At the chosen time each server stops its listed services, sends a last verified round and, if set to, shuts down.",
 }
 
 // srvRunNow is nwSrvRunNow.

@@ -700,7 +700,7 @@ func (s *VmPlatforms) openAbout() {
 		return
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	dr := ui.NewDrawer("About Virtualization Platforms", ui.VBox(10,
+	dr := ui.NewDrawer("About Virtualization Platforms", aboutBox("environment",
 		discHelp("Reads vCenter Server, ESXi, Hyper-V hosts and clusters, Proxmox VE, KVM, Nutanix Prism Central and Scale HyperCore: hosts, clusters, storage, networks, licenses and every VM with its disks, adapters and snapshots, and checks each VM's readiness for the platform it moves to."),
 		discHelp("Each connection opens in a tab of its own; switching tabs reads nothing again. Nothing on any platform is changed by reading it. The readiness and discovery reports are saved in the output folder, in a folder for each server."), s.rolesBox()), closeBtn)
 	closeBtn.OnClick = dr.Open(s.ctx)

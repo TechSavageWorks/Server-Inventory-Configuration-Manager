@@ -3,6 +3,8 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -189,6 +191,54 @@ func cfmAskAlways(x *ui.Ctx, title string, paras []string, button string, fn fun
 	dlg = ui.NewDialog(title, body, cancel, goB)
 	dlg.Width = 520
 	dlg.Show(x)
+}
+
+// cfmNames is cfmAsk's names line: every server or VM the action changes.
+func cfmNames(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return "This changes: " + names[0] + "."
+	}
+	return fmt.Sprintf("This changes all %d: %s.", len(names), strings.Join(names, ", "))
+}
+
+func rowNames(rows []JobRow) []string {
+	var out []string
+	for _, r := range rows {
+		if r.Name != "" {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
+// startConfirm opens a confirmation window built around tick and run as
+// Settings' style asks (openMigrateDialog): with the box or the typed field,
+// without one (prompt), or, for "Don't ask", not at all: run is pressed at
+// once and the window opens only to show a failure. force is cfmAsk's force:
+// the window always asks and has no box. *failed is what an error calls.
+func startConfirm(d *ui.Drawer, x *ui.Ctx, tick *ui.ConfirmTick, run *ui.Button, force bool, closeFn, failed *func()) {
+	*failed = func() {}
+	style := ui.ConfirmStyle
+	if force || style == "none" || style == "prompt" {
+		tick.Hidden, tick.Checked = true, true
+	}
+	run.Disabled = !tick.Checked
+	if style != "none" || force {
+		*closeFn = d.Open(x)
+		return
+	}
+	opened := false
+	*closeFn = func() {}
+	*failed = func() {
+		if !opened {
+			opened = true
+			*closeFn = d.Open(x)
+		}
+	}
+	run.OnClick()
 }
 
 // cfmOk is the page's cfmOk for a ConfirmTick: none and prompt confirm by

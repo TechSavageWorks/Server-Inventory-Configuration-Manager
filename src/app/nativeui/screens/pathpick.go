@@ -15,6 +15,10 @@ type PathPick struct {
 	// Remote names the Hyper-V host whose drives are browsed (kind
 	// remote, "Browse host…"); empty asks to connect first.
 	Remote func() string
+	// NoHost is what to do first while Remote names no host.
+	NoHost string
+	// Start is the folder to open at while the field is empty.
+	Start func() string
 	// Append adds the folder to the field's list instead of replacing it
 	// (separated by ;, never twice).
 	Append bool
@@ -41,6 +45,9 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 			if host == "" {
 				if note != nil {
 					note.Text, note.Hidden = "Connect to the Hyper-V host first.", false
+					if o.NoHost != "" {
+						note.Text = o.NoHost
+					}
 				}
 				return
 			}
@@ -48,6 +55,9 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 		current := strings.TrimSpace(field.Value)
 		if parts := strings.Split(current, ";"); o.Append {
 			current = strings.TrimSpace(parts[len(parts)-1])
+		}
+		if current == "" && o.Start != nil {
+			current = strings.TrimSpace(o.Start())
 		}
 		if current == "" && drivePath.MatchString(field.Placeholder) {
 			current = field.Placeholder

@@ -1948,7 +1948,7 @@ func (m *NewMigration) srvReviewWhy() string {
 		}
 	}
 	n := len(m.srvPicked())
-	if m.confirmStyle() != "none" && !m.srv().confirmed {
+	if m.needBox() && !m.srv().confirmed {
 		return `Tick "I understand" to start replicating ` + plural(n, "server") + "."
 	}
 	return ""
@@ -2108,7 +2108,7 @@ func (m *NewMigration) renderSrvReview() {
 		two.Children = append(two.Children, grow(ui.Spacer()))
 	}
 	m.add(two)
-	if m.confirmStyle() != "none" {
+	if m.needBox() {
 		w.reviewTick = ui.NewConfirmTick("I understand Start creates "+plural(len(picked), "replication job")+" and starts copying", func(on bool) {
 			s.confirmed = on
 			m.renderNav()

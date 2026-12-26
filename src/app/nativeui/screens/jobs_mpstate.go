@@ -193,9 +193,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 				acts = append(acts, vd)
 			}
 			of := ui.SecondaryButton("Copy at cutover, while shut down", "", func() {
-				j.planConfirm("Copy "+name+" at cutover", "Copy at cutover",
-					[]string{name + " is no longer copied while it runs. At its cutover the guest is shut down through VMware Tools, the whole VM is copied and checked while it is off, and the Hyper-V VM is created. It stays off for that whole copy. Nothing changes until the cutover, and you can switch back."},
-					"", map[string]any{"action": "method", "id": plan, "vmIds": []string{id}, "method": "offline"})
+				j.planAsk("/api/plans", "Copy "+name+" at cutover", "Copy at cutover", name+" is no longer copied while it runs. At its cutover the guest is shut down through VMware Tools, the whole VM is copied and checked while it is off, and the Hyper-V VM is created. It stays off for that whole copy. Nothing changes until the cutover, and you can switch back.", map[string]any{"action": "method", "id": plan, "vmIds": []string{id}, "method": "offline"})
 			})
 			of.Tooltip = name + " is copied only when it is cut over, while it is off"
 			acts = append(acts, of)

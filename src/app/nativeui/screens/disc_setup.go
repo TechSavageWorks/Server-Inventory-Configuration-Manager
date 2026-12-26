@@ -881,7 +881,7 @@ func (s *ServerSetup) openAbout() {
 		return
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("About What to collect", ui.VBox(10,
+	d := ui.NewDrawer("About What to collect", aboutBox("server",
 		discHelp("The categories read from every server in Servers. Choose a profile, then adjust individual categories. Your last saved choices are restored when you reopen the application.")), closeBtn)
 	closeBtn.OnClick = d.Open(s.ctx)
 }

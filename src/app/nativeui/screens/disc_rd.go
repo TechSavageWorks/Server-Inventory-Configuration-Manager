@@ -1261,7 +1261,7 @@ func (s *ServerList) openAbout() {
 		return
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	d := ui.NewDrawer("About Servers", ui.VBox(10,
+	d := ui.NewDrawer("About Servers", aboutBox("others",
 		discHelp("This server and any other Windows servers, read from this computer: the same inventory, HTML and Word reports and restore package for each, saved in the output folder and opened in Report Viewer. What to collect sets the categories for all of them."),
 		discHelp("Each read runs the same read-only inventory inside the server through PowerShell remoting (WinRM, TCP 5985) and copies the package back over that connection. Nothing is installed or left on the server: no program, service, scheduled task or shared folder. The account needs to be an administrator there. What is read follows the categories chosen in What to collect.")), closeBtn)
 	closeBtn.OnClick = d.Open(s.ctx)

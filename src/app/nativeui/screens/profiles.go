@@ -114,8 +114,6 @@ type ProfileBar struct {
 	save   *ui.Button
 	note   *ui.Label
 	status *ui.Label
-	// lastDelete is the open Delete question (tests).
-	lastDelete *planConfirmUI
 }
 
 // NewProfileBar makes the bar. current gives the settings shown now as a
@@ -328,7 +326,7 @@ func (b *ProfileBar) importFile() {
 	})
 }
 
-// askDelete is the page's Delete saved defaults question, with a tick box (rule 55).
+// askDelete is the page's Delete saved defaults question (cfmAsk).
 func (b *ProfileBar) askDelete() {
 	p := b.chosen()
 	x := b.x()
@@ -336,24 +334,7 @@ func (b *ProfileBar) askDelete() {
 		return
 	}
 	name := p.Name
-	tick := ui.NewConfirmTick("Delete "+name, nil)
-	run := ui.PrimaryButton("Delete", nil)
-	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Delete saved defaults", ui.VBox(12, formHelp("The saved defaults "+name+" are deleted. Plans already made from them do not change."), tick), run, cancel).Confirm(480)
-	var closeFn func()
-	run.Disabled = true
-	tick.OnChange = func(on bool) {
-		run.Disabled = !on
-		if b.relayout != nil {
-			b.relayout()
-		}
-	}
-	cancel.OnClick = func() { closeFn() }
-	run.OnClick = func() {
-		if !tick.Checked {
-			return
-		}
-		closeFn()
+	cfmAsk(x, "Delete saved defaults", []string{"The saved defaults " + name + " are deleted. Plans already made from them do not change.", cfmNames([]string{name})}, "Delete", func() {
 		b.call(map[string]any{"action": "delete", "name": name}, func(out profileAnswer, err error) {
 			if err != nil {
 				b.say(err.Error(), true)
@@ -363,9 +344,7 @@ func (b *ProfileBar) askDelete() {
 			b.keep.pick, b.keep.msg, b.keep.err = "", "Deleted "+name+".", false
 			b.redraw()
 		})
-	}
-	closeFn = d.Open(x)
-	b.lastDelete = &planConfirmUI{tick: tick, run: run}
+	})
 }
 
 // ---- New plan ----

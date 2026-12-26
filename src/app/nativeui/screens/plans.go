@@ -1319,8 +1319,7 @@ func (s *PlanSettings) confirm(title, button, text, understand string, body map[
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel).Confirm(640)
-	var closeFn func()
-	run.Disabled = true
+	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; s.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
@@ -1338,6 +1337,7 @@ func (s *PlanSettings) confirm(title, button, text, understand string, body map[
 				if err != nil {
 					status.Text = err.Error()
 					run.Disabled = false
+					failed()
 					s.relayout()
 					return
 				}
@@ -1349,7 +1349,7 @@ func (s *PlanSettings) confirm(title, button, text, understand string, body map[
 			s.Load()
 		}()
 	}
-	closeFn = d.Open(s.ctx)
+	startConfirm(d, s.ctx, tick, run, false, &closeFn, &failed)
 }
 
 func (s *PlanSettings) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
@@ -1431,7 +1431,7 @@ func (s *PlanSettings) openAbout() {
 	if s.ctx == nil {
 		return
 	}
-	d := ui.NewDrawer("About Migration plans", ui.VBox(10,
+	d := ui.NewDrawer("About Migration plans", aboutBox("plans",
 		formHelp("Move a group of VMs from any platform Discovery reads to this Hyper-V host together. A plan copies every VM while it runs, keeps the copies in sync on a schedule, lets you test any VM on an isolated copy, and cuts VMs over now or at a time you choose. Nothing is installed in the VMs."),
 		formHelp("Plans run while this application is open on this computer, signed in to vCenter or ESXi in Discovery. Leave it open for scheduled copies and cutovers.")))
 	d.Kind = ui.DrawerFold

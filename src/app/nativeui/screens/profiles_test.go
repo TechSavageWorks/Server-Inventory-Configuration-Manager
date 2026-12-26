@@ -103,7 +103,7 @@ func TestPlanProfiles(t *testing.T) {
 	if saved == nil || saved["name"] != "Branch" || saved["syncMinutes"].(float64) != 30 || len(saved["networkMap"].([]any)) != 1 {
 		t.Fatal(saved)
 	}
-	// Save to a file and Delete (tick box).
+	// Save to a file and Delete (asked only in the dialog style, as the page).
 	b = f.profile
 	b.sel.Value = "Main site"
 	b.export()
@@ -114,12 +114,6 @@ func TestPlanProfiles(t *testing.T) {
 	}
 	b.sel.Value = "Main site"
 	b.askDelete()
-	if b.lastDelete == nil || !b.lastDelete.run.Disabled {
-		t.Fatal("no delete question")
-	}
-	b.lastDelete.tick.Checked = true
-	b.lastDelete.run.Disabled = false
-	b.lastDelete.run.OnClick()
 	q.drain(func() bool { return len(s.profiles.list) == 0 })
 	if f.profile.status.Text != "Deleted Main site." {
 		t.Fatal(f.profile.status.Text)

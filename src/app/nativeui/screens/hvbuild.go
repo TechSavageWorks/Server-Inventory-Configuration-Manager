@@ -1555,7 +1555,7 @@ func (h *HvBuild) openAbout() {
 	if h.ctx == nil {
 		return
 	}
-	d := ui.NewDrawer("About Build Hyper-V hosts", ui.VBox(10, formHelp("Choose what to build, set up the servers, then preview each change before applying it.")))
+	d := ui.NewDrawer("About Build Hyper-V hosts", aboutBox("hvbuild", formHelp("Choose what to build, set up the servers, then preview each change before applying it.")))
 	d.Kind = ui.DrawerFold
 	d.Open(h.ctx)
 }

@@ -608,7 +608,7 @@ func (r *Replicate) pauseOrResume(agent, id string) {
 		r.confirm("Pause during the cutover?", "Pause anyway", []string{
 			"This server is cutting over: its services are stopped and the last changes are being sent.",
 			"Pausing now stops the cutover and starts the stopped services again. The job stays paused until you resume it.",
-		}, "I understand the cutover of "+j.Spec.Name+" stops", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "pause-anyway"}, "")
+		}, "", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "pause-anyway"}, "")
 	default:
 		r.jobAction(agent, id, "pause", nil)
 	}
@@ -623,7 +623,7 @@ func (r *Replicate) takeOver(agent, id string) {
 	r.confirm("Take over this cutover?", "Take over", []string{
 		fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes.", own.Console, own.QuietSeconds/60),
 		"Taking over lets this console finish it or roll it back. Make sure nobody is still using " + own.Console + " for it.",
-	}, "I understand this console takes over the cutover of "+j.Spec.Name, "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "take-over-cutover"}, "This console now drives the cutover.")
+	}, "", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "take-over-cutover"}, "This console now drives the cutover.")
 }
 
 // askDelete is rpDelete: the job stops replicating and is removed; the
@@ -666,8 +666,7 @@ func (r *Replicate) confirmWith(title, button string, paras []string, understand
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Confirm(640)
-	var closeFn func()
-	run.Disabled = true
+	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; r.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
@@ -686,6 +685,7 @@ func (r *Replicate) confirmWith(title, button string, paras []string, understand
 				if err != nil {
 					status.Text = err.Error()
 					run.Disabled = false
+					failed()
 					r.relayout()
 					return
 				}
@@ -697,7 +697,7 @@ func (r *Replicate) confirmWith(title, button string, paras []string, understand
 			r.load()
 		}()
 	}
-	closeFn = d.Open(r.ctx)
+	startConfirm(d, r.ctx, tick, run, understand == "", &closeFn, &failed)
 	r.lastDrawer = &rpConfirmUI{tick: tick, run: run}
 }
 

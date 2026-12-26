@@ -403,6 +403,32 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area, st.Tool[area] = area, tool
 		show()
 	}
+	var toasts *screens.Toaster // made with the window, below
+	restartAsAdmin := func() {
+		toasts.Notice("Windows is asking whether to allow the application to run as administrator. Choose Yes; this window then closes and the application opens again.", false)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if err := client.Post(ctx, "/api/restart-admin", map[string]any{}, nil); err != nil {
+				win.Post(func() { toasts.Notice(err.Error(), true) })
+			}
+		}()
+	}
+	// What's facts about this computer open the tool each names.
+	wizard.OpenFact = func(id string, admin bool) {
+		switch id {
+		case "admin":
+			if admin {
+				toasts.Notice("This application is running as administrator", false)
+			} else {
+				restartAsAdmin()
+			}
+		case "diskcopy":
+			rep.OpenTool(id)
+		default:
+			mv.OpenTool(id)
+		}
+	}
 	toMove := func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "movevms"
 		show()
@@ -711,7 +737,7 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
 	// Alerts… in the app menu and Settings' Open Alerts…).
-	toasts := screens.NewToaster(ctxOf)
+	toasts = screens.NewToaster(ctxOf)
 	var alerts *screens.Alerts
 	showBell := func(v screens.AlView) {
 		st.Bell, st.BellBad, st.BellTip = screens.BellProblems(v)
@@ -859,18 +885,9 @@ func (app *application) openNativeWindow(address string) bool {
 				appMenu.Open(&win.UI.Ctx, r)
 			}
 		},
-		OpenAlerts: func() { appMenu.Act["mbAlerts"]() },
-		OpenFixes:  func() { appMenu.Act["mbAlerts"]() },
-		Elevate: func() {
-			toasts.Notice("Windows is asking whether to allow the application to run as administrator. Choose Yes; this window then closes and the application opens again.", false)
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-				defer cancel()
-				if err := client.Post(ctx, "/api/restart-admin", map[string]any{}, nil); err != nil {
-					win.Post(func() { toasts.Notice(err.Error(), true) })
-				}
-			}()
-		},
+		OpenAlerts:    func() { appMenu.Act["mbAlerts"]() },
+		OpenFixes:     func() { appMenu.Act["mbAlerts"]() },
+		Elevate:       func() { restartAsAdmin() },
 		OpenConsoles:  func() { jobs.Consoles().Reopen() },
 		OpenShortcuts: func() { screens.OpenShortcuts(ctxOf()) },
 		OpenRole: func() {

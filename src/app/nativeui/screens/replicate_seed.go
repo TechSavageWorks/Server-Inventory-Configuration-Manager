@@ -483,7 +483,7 @@ func (w *SdWin) buttons() {
 	}
 	w.tick.Text = w.tickText()
 	typedAs(w.tick, w.o.Name, "Type the name to start")
-	if w.tickAt != sig {
+	if w.tickAt != sig && !w.tick.Auto {
 		// The tick box covers the files picked when it was ticked.
 		w.tick.Checked = false
 	}

@@ -142,7 +142,7 @@ func (r *Replicate) rdyActor(agent, id string, say func(string, bool), redraw fu
 // by this press only.
 func (r *Replicate) journalOn(b *ui.Button, agent, id, drive string, say func(string, bool), redraw func()) {
 	d := drive + ":"
-	r.ask("Turn on the change journal of "+d+"?", []string{
+	r.askCfm("Turn on the change journal of "+d+"?", []string{
 		"Windows on the old server then lists which files change on " + d + ", in up to 64 MB of its space. Nothing restarts and no file changes. Backup and search programs use the same list.",
 		"The next copy of " + d + " compares every file once more, while the old server works. After that the copies and the cutover read only what changed.",
 	}, "Turn it on", false, func() {
@@ -473,10 +473,7 @@ func (d *ahDot) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // rdyWithdraw asks, then withdraws an exception.
 func (r *Replicate) rdyWithdraw(agent, id string, c RdyCheck, say func(string, bool), redraw func()) {
-	var dlg *ui.Dialog
-	cancel := ui.SecondaryButton("Cancel", "", func() { dlg.Close() })
-	ok := ui.PrimaryButton("Withdraw", func() {
-		dlg.Close()
+	cfmAsk(r.ctx, "Withdraw the exception", []string{"The " + strings.ToLower(c.Title) + " check needs review again before cutover."}, "Withdraw", func() {
 		r.rdyPost(map[string]any{"agent": agent, "id": id, "action": "unexcept", "check": c.ID}, func(err error) {
 			if err != nil {
 				say(err.Error(), true)
@@ -484,8 +481,6 @@ func (r *Replicate) rdyWithdraw(agent, id string, c RdyCheck, say func(string, b
 			redraw()
 		})
 	})
-	dlg = ui.NewDialog("Withdraw the exception", vrText("The "+strings.ToLower(c.Title)+" check needs review again before cutover."), cancel, ok)
-	dlg.Show(r.ctx)
 }
 
 // rdyAccept is #rdyExForm: accept an advisory check for a while.

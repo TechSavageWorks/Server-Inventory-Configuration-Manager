@@ -192,7 +192,7 @@ func (w *unWin) start() {
 	if !w.sign.isCurrent() {
 		body["user"], body["password"] = strings.TrimSpace(w.user.Value), w.pass.Value
 	}
-	w.r.ask("Uninstall agent", []string{"The agent is removed from " + w.name + " and its jobs stop."}, "Uninstall agent", true, func() {
+	w.r.askCfm("Uninstall agent", []string{"The agent is removed from " + w.name + " and its jobs stop."}, "Uninstall agent", true, func() {
 		w.local = &RpUninstall{ID: w.id, Name: w.name, Running: true, Started: w.r.Now().UTC().Format(time.RFC3339)}
 		w.render()
 		go func() {
@@ -321,7 +321,7 @@ func (w *unWin) reset() {
 
 // forget is rpUnForget.
 func (w *unWin) forget() {
-	w.r.ask("Remove from list only", []string{"The agent keeps running on " + w.name + ". Add it again with its key to manage it."}, "Remove from list", false, func() {
+	w.r.askCfm("Remove from list only", []string{"The agent keeps running on " + w.name + ". Add it again with its key to manage it."}, "Remove from list", false, func() {
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), time.Minute)
 			defer c()

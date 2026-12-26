@@ -271,7 +271,7 @@ func (m *NewMigration) taskWhy() string {
 	if exp == "" {
 		return "Name the plan."
 	}
-	if m.confirmStyle() != "none" && !(m.confirmed && m.confirmedFor == exp) {
+	if m.needBox() && !(m.confirmed && m.confirmedFor == exp) {
 		return `Tick "I understand" to start ` + exp + "."
 	}
 	return ""
@@ -344,7 +344,7 @@ func (m *NewMigration) renderTaskReview() {
 	}
 	m.add(two)
 	exp := m.taskPlan().Name
-	if m.confirmStyle() != "none" {
+	if m.needBox() {
 		if m.confirmedFor != exp {
 			m.confirmed = false
 		}

@@ -487,7 +487,7 @@ func (v *rvWin) render() {
 		drv.OnChange = func(s string) { v.drivers = s }
 		note := formHelp("")
 		note.Hidden = true
-		browse := PathBrowse(v.r.api, v.r.onUI, drv, note, PathPick{})
+		browse := PathBrowse(v.r.api, v.r.onUI, drv, note, PathPick{Append: true})
 		kids = append(kids, endRow(grow(formField("Driver folders for its Windows PE, separated by ; (optional)", drv)), browse), note)
 		if v.building {
 			kids = append(kids, formHelp("Writing the failback media…"))
@@ -576,7 +576,7 @@ func (v *rvWin) protecting(r *RvRecord) []ui.Widget {
 		row = append(row, own)
 	}
 	cn := ui.SecondaryButton("Stop reverse protection", "", func() {
-		v.r.ask("Stop reverse protection?", []string{"The failback media is deleted. The reverse job stays in the list until you delete it."}, "Stop", true, func() {
+		v.r.askCfm("Stop reverse protection?", []string{"The failback media is deleted. The reverse job stays in the list until you delete it."}, "Stop", true, func() {
 			v.post(map[string]any{"action": "cancel", "id": r.ID}, nil)
 		})
 	})

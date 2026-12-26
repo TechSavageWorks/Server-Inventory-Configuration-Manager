@@ -482,6 +482,16 @@ func (r *Replicate) ask(title string, text []string, button string, danger bool,
 	askDialog(r.ctx, title, text, button, danger, fn)
 }
 
+// askCfm is cfmAsk without force: it asks only when Settings' style is a
+// question in a dialog; otherwise the box beside the button was enough.
+func (r *Replicate) askCfm(title string, text []string, button string, danger bool, fn func()) {
+	if ui.ConfirmStyle != "prompt" {
+		fn()
+		return
+	}
+	r.ask(title, text, button, danger, fn)
+}
+
 func askDialog(x *ui.Ctx, title string, text []string, button string, danger bool, fn func()) {
 	if x == nil {
 		return

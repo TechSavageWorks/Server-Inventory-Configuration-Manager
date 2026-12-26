@@ -189,7 +189,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 	sp.sync()
 	s2 = append(s2,
 		mvField("Copied disks (path on the host)", folder, PathBrowse(s.api, s.Post, folder, n1, PathPick{Remote: nodeOf, Title: "Choose the folder on the node for " + name + "'s copied disks."}), n1),
-		mvField("Hyper-V VM folder (path on the host)", vmFolder, PathBrowse(s.api, s.Post, vmFolder, n2, PathPick{Remote: nodeOf, Title: "Choose the folder on the node for " + name + "'s configuration own."}), n2),
+		mvField("Hyper-V VM folder (path on the host)", vmFolder, PathBrowse(s.api, s.Post, vmFolder, n2, PathPick{Remote: nodeOf, Title: "Choose the folder on the node for " + name + "'s configuration files."}), n2),
 		mvNote("These are paths on the node that runs the VM. Explorer on this computer cannot browse the node's own disks, so Browse host opens its drives through the administrative shares (C$, D$) with your Windows account. If that is not allowed, pick a volume above or type the path."),
 		mvTop(6, sp.line))
 	kids = append(kids, mvStep("2. Choose the node and storage", "The copied disks become the new VM's disks, so put them on the storage the VM will run from"+csv+".", "On the Hyper-V host", s2...))

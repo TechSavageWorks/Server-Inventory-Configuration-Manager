@@ -1179,15 +1179,7 @@ func (d *Directory) read(r DxSource) {
 // askRemove is Remove from the list (cfmAsk).
 func (d *Directory) askRemove(r DxSource) {
 	run := func() { d.post(map[string]any{"action": "remove", "id": r.ID}, nil) }
-	if ui.ConfirmStyle == "none" || d.ctx == nil {
-		run()
-		return
-	}
-	var dl *ui.Dialog
-	ok := ui.PrimaryButton("Remove", func() { dl.Close(); run() })
-	cancel := ui.SecondaryButton("Cancel", "", func() { dl.Close() })
-	dl = ui.NewDialog("Remove "+dxName(r)+" from the list?", formHelp("Reads already saved stay in the output folder, and nothing changes in the domain, Exchange or Microsoft 365."), cancel, ok)
-	dl.Show(d.ctx)
+	cfmAsk(d.ctx, "Remove "+dxName(r)+" from the list?", []string{"Reads already saved stay in the output folder, and nothing changes in the domain, Exchange or Microsoft 365."}, "Remove", run)
 }
 
 // Pick shows source id in the Sources list (Discovered systems' Open in
@@ -1221,7 +1213,7 @@ func (d *Directory) openAbout() {
 		return
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
-	dr := ui.NewDrawer("About Directory and Exchange", ui.VBox(10,
+	dr := ui.NewDrawer("About Directory and Exchange", aboutBox("directory",
 		discHelp("Reads Active Directory domains, Exchange Server organizations and Microsoft 365 tenants: domain controllers, replication, sites, Group Policy, accounts, databases, mailboxes, connectors, certificates and licenses, with what needs attention."),
 		discHelp("Active Directory is read over LDAP from this computer and Exchange Server through its own PowerShell endpoint, with your current sign-in or another account kept only while the application is open. Exchange Online is read through Microsoft Graph after you sign in on Microsoft's own page; the application asks only for read permissions. Nothing is installed anywhere and nothing is changed. Each read is saved in the output folder under Directory, and the Active Directory and Exchange report (Jobs, Write reports) and the as-built report include it.")), closeBtn)
 	closeBtn.OnClick = dr.Open(d.ctx)

@@ -619,7 +619,7 @@ func (h *HvBuild) renderSettings() *ui.Box {
 	note.Hidden = true
 	pathField := func(key, label, placeholder string) ui.Widget {
 		w, f := h.inputF(se, key, label, hbOpt{max: 260, placeholder: placeholder})
-		b := PathBrowse(h.api, h.Post, f, note, PathPick{Title: "Choose the default folder on the nodes.", Remote: firstHost})
+		b := PathBrowse(h.api, h.Post, f, note, PathPick{Title: "Choose the default folder on the nodes.", NoHost: "Type the first node's name in step 1 first.", Remote: firstHost})
 		return ui.HBox(8, grow(w), ui.VBox(0, ui.Spacer(), b))
 	}
 	cols := newEqualCols(2, 14)
