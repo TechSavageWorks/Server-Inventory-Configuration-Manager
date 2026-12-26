@@ -954,7 +954,7 @@ func (r *Replicate) lcStageBox(run LcStep, o lcOpts, job string) ui.Widget {
 			if o.Agent != "" {
 				foot = append(foot, ui.SecondaryButton("Show log", "", func() { r.openJobLog(o.Agent, job, true) }))
 			}
-			d := ui.NewDrawer("Warnings: "+lcShort(run), list, foot...)
+			d := ui.NewDrawer("Warnings: "+lcShort(run), list, foot...).Cross(false)
 			d.SetHead(nil, nil)
 			d.SetSub(sub)
 			d.Width = 520

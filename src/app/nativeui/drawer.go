@@ -43,6 +43,13 @@ type Drawer struct {
 	// footRight puts a center window's buttons at the right and leaves out
 	// the head's Close (.restore-dialog-actions).
 	footRight bool
+	// footEnd puts a center window's buttons at the right and keeps Close
+	// in the head (EndButtons).
+	footEnd bool
+	// cross is the head's × in place of Close, and whiteHead leaves out
+	// the head's own fill (Cross).
+	cross     *crossClose
+	whiteHead bool
 	// PaneW is a pane drawer's widest, in place of 1180 px.
 	PaneW float64
 
@@ -163,6 +170,16 @@ func (d *Drawer) Confirm(w float64) *Drawer {
 	return d
 }
 
+// EndButtons is a center window whose page uses .restore-dialog-actions
+// under .about-body: its buttons at the right under a line, wrapping, and
+// Close still in the head.
+func (d *Drawer) EndButtons() *Drawer {
+	d.footEnd = true
+	d.buttons.Wrap, d.buttons.Shrink = true, true
+	d.foot.Children = []Widget{Spacer(), d.buttons}
+	return d
+}
+
 // SetBodyPadding changes the body's padding (a drawer whose own parts
 // reach its edges, as the alerts drawer's fixes and pinned pane do).
 func (d *Drawer) SetBodyPadding(p Insets) { d.body.Style.Padding = p }
@@ -196,6 +213,52 @@ func (d *Drawer) SetHead(side, below Widget) {
 	d.head.Align = AlignStart
 }
 
+// Cross puts × in the head in place of the Close button (.drawer-close);
+// white is a head on the drawer's own fill (.drive-insp-head).
+func (d *Drawer) Cross(white bool) *Drawer {
+	d.cross, d.whiteHead = &crossClose{d: d}, white
+	d.cross.Focusable, d.cross.Cursor, d.cross.Label = true, CursorHand, "Close "+d.Title
+	d.head.Children = []Widget{d.text, d.cross}
+	return d
+}
+
+// crossClose is .drawer-close: 30 px square, its fill only while the
+// pointer is on it.
+type crossClose struct {
+	Node
+	d *Drawer
+}
+
+func (b *crossClose) Measure(*Ctx, Size) Size { return Size{30, 30} }
+func (b *crossClose) Layout(_ *Ctx, r Rect)   { b.Bounds = r }
+
+func (b *crossClose) Paint(x *Ctx, c Canvas) {
+	ink := Hex("#52647c")
+	if x.Hovered(b) {
+		ink = Hex("#101828")
+		c.FillRoundRect(b.Bounds, 8, x.Theme.Themed(Hex("#eef1f5"), TwinFill))
+	}
+	f := x.Theme.SansFont(x.FzSize(20, 16), WeightNormal)
+	w := c.MeasureText(f, "×").W
+	TextCentered(c, f, x.Theme.Themed(ink, TwinText), b.Bounds.X+(b.Bounds.W-w)/2, b.Bounds, "×")
+	if x.FocusVisible(b) {
+		focusRing(c, x, b.Bounds, 8)
+	}
+}
+
+func (b *crossClose) Event(_ *Ctx, e *Event) bool {
+	switch {
+	case e.Kind == MouseDown:
+		return true
+	case e.Kind == MouseUp && b.Bounds.Contains(e.Pos), e.Kind == KeyDown && (e.Key == KeyEnter || e.Key == KeySpace):
+		if b.d.OnClose != nil {
+			b.d.OnClose()
+		}
+		return true
+	}
+	return false
+}
+
 // SetHeadButton shows b in the head, left of Close.
 func (d *Drawer) SetHeadButton(b *Button) {
 	d.head.Children = []Widget{d.text, b, d.close}
@@ -211,6 +274,10 @@ func (d *Drawer) SetFootLead(lead Widget, status *Label) {
 		st = status
 	}
 	d.foot.Children = []Widget{lead, st, d.buttons}
+	if _, none := lead.(*spacer); none {
+		// Only a status line: it starts at the left (.drawer-foot-status).
+		d.foot.Children = []Widget{st, d.buttons}
+	}
 	d.foot.Align = AlignCenter
 	if d.Kind == DrawerCenter && d.Width <= 520 && !d.footRight {
 		// A small action window says why above its buttons (.lead over
@@ -446,8 +513,12 @@ func (d *Drawer) style() {
 		d.head.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
 		d.body.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
 		d.foot.Style.Padding = Insets{Top: 6.6, Right: 12.6, Bottom: 12.6, Left: 12.6}
-		if d.footRight {
-			d.foot.Style.Padding = Insets{Top: 7, Right: 12.6, Bottom: 9.8, Left: 12.6}
+		if d.footRight || d.footEnd {
+			d.foot.Style.Padding = Insets{Top: 8, Right: 12.6, Bottom: 9.8, Left: 12.6}
+			d.buttons.Gap = 5.6
+		}
+		if d.footEnd {
+			d.body.Style.Padding.Bottom = 12.6
 		}
 		if d.look != nil {
 			d.lookStyle()
@@ -514,7 +585,9 @@ func (d *Drawer) Paint(x *Ctx, c Canvas) {
 	c.FillRoundRect(Rect{r.X, r.Y, r.W + 12, r.H}, 12, fill)
 	c.PushClip(r)
 	hb := d.head.Bounds
-	c.FillRect(Rect{hb.X, hb.Y, hb.W, hb.H}, t.Themed(drawerHeadFill, TwinFill))
+	if !d.whiteHead {
+		c.FillRect(Rect{hb.X, hb.Y, hb.W, hb.H}, t.Themed(drawerHeadFill, TwinFill))
+	}
 	c.FillRect(Rect{hb.X, hb.Bottom(), hb.W, 1}, t.Themed(drawerLine, TwinFill))
 	if !d.foot.Hidden {
 		fb := d.foot.Bounds
@@ -539,6 +612,9 @@ func (d *Drawer) paintCenter(x *Ctx, c Canvas) {
 	line := t.Themed(Hex("#e3e8ef"), TwinFill)
 	if d.look == nil || !d.look.NoLine {
 		c.FillRect(Rect{r.X + 1, d.head.Bounds.Bottom(), r.W - 2, 1}, line)
+	}
+	if (d.footRight || d.footEnd) && d.look == nil && !d.foot.Hidden {
+		c.FillRect(Rect{r.X + 1, d.foot.Bounds.Y, r.W - 2, 1}, line)
 	}
 	if d.look != nil && !d.foot.Hidden {
 		fb := d.foot.Bounds

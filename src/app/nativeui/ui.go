@@ -188,6 +188,10 @@ type UI struct {
 	// tipPart is the TipAt text the pending or shown tooltip came from, so
 	// moving onto another part of the same control (a grip) restarts it.
 	tipPart string
+	// tipCard is the card that shows for a part of the control under the
+	// pointer, and tipCardAt that part (TipCarder).
+	tipCard   Widget
+	tipCardAt Rect
 }
 
 // NewUI makes the interface for a window.
@@ -277,6 +281,7 @@ func (u *UI) Paint(c Canvas) {
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}
+	u.paintTipCard(x, c, win)
 }
 
 // Open shows an overlay and returns a function that closes it.
@@ -622,6 +627,7 @@ type TipAter interface {
 }
 
 func (u *UI) setHover(w Widget, p Point) {
+	u.syncTipCard(w, p)
 	if w == u.hover {
 		if ta, ok := w.(TipAter); ok && ta.TipAt(p) != u.tipPart {
 			u.hideTooltip()

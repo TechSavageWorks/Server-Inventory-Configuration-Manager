@@ -225,8 +225,28 @@ type DriveGrid struct {
 	OnPick   func(key string)
 	Selected string
 	hover    int
-	Speed    float64
-	Errors   int
+	// notes are the drives' notes on data that stays behind, as drawn.
+	notes  []driveNote
+	Speed  float64
+	Errors int
+}
+
+// driveNote is where a drive's note stands.
+type driveNote struct {
+	at ui.Rect
+	it DriveItem
+}
+
+// TipCard shows what of a drive stays behind, from its note.
+func (g *DriveGrid) TipCard(p ui.Point) (ui.Widget, ui.Rect) {
+	for _, n := range g.notes {
+		if n.at.Contains(p) {
+			if card := driveTipCard(n.it); card != nil {
+				return card, n.at
+			}
+		}
+	}
+	return nil, ui.Rect{}
 }
 
 // SetReason gives a job without disks its reason, under "No disk has been
@@ -304,6 +324,7 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 	fill, line := t.Themed(cardFill, ui.TwinFill), t.Themed(cardLine, ui.TwinFill)
 	left, side := g.cols()
 	y := g.Bounds.Y
+	g.notes = g.notes[:0]
 	name, amount := t.MonoFont(13, ui.WeightBold), t.MonoFont(12, ui.WeightNormal)
 	if len(g.Items) == 0 {
 		f := t.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
@@ -342,8 +363,8 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 			c.FillRoundRect(pr, 10, t.Themed(ui.Hex("#f6f8fc"), ui.TwinFill))
 			c.StrokeRoundRect(pr, 10, 1, line)
 			ink := t.Themed(metaLabel, ui.TwinText)
-			c.StrokeRoundRect(ui.Rect{X: pr.X + 6.5, Y: pr.Y + 4.6, W: 11, H: 11}, 5.5, 1.2, ink)
-			ui.TextCentered(c, t.SansFont(9, ui.WeightBold), ink, pr.X+10.8, ui.Rect{X: pr.X, Y: pr.Y + 4.6, W: pr.W, H: 11}, "i")
+			ui.InfoMark(c, ui.Rect{X: pr.X + 6, Y: pr.Y + 4.1, W: 12, H: 12}, ink)
+			g.notes = append(g.notes, driveNote{pr, it})
 			ui.TextCentered(c, pf, ink, pr.X+23, pr, ui.TextFits(c, pf, it.Excluded, pr.Right()-8-pr.X-23))
 		}
 		bar := ui.Rect{X: in.X, Y: in.Bottom() - 4, W: in.W, H: 4}

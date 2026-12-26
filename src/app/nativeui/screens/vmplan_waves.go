@@ -566,8 +566,6 @@ func (p *VmPlan) renderBoard() {
 				w["window"], w["edited"] = at, true
 				p.markDirty()
 			}))
-			when.Placeholder = "2026-12-22 6:00 PM"
-			when.Placeholder = "Date and time"
 			head.Children = append(head.Children, h, vmText("Wave "+key, 13, ui.WeightBold, ui.ToneText), grow(wt), vmText("Planned", 11.5, ui.WeightNormal, ui.ToneMuted), when)
 		} else {
 			head.Children = append(head.Children, vmText(map[string]string{"none": "Not in a wave", "hold": "On hold", "exclude": "Not moving"}[key], 13, ui.WeightBold, ui.ToneText))

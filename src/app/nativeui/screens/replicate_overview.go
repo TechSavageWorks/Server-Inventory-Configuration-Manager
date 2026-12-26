@@ -17,6 +17,8 @@ import (
 type autoGrid struct {
 	ui.Node
 	Min, Gap float64
+	// Most is the most columns, 0 for as many as fit.
+	Most int
 }
 
 func newAutoGrid(min, gap float64, kids ...ui.Widget) *autoGrid {
@@ -30,6 +32,9 @@ func (g *autoGrid) cols(w float64) int {
 	c := int(math.Floor((w + g.Gap) / (g.Min + g.Gap)))
 	if c < 1 {
 		c = 1
+	}
+	if g.Most > 0 && c > g.Most {
+		c = g.Most
 	}
 	if c > n && n > 0 {
 		c = n
@@ -104,22 +109,58 @@ func rpTile(label, value, tone, title string, small bool) ui.Widget {
 	}}
 	l := ui.Text(label, 12, ui.WeightNormal, ui.ToneMuted)
 	l.Wrap = true
-	t := ui.VBox(2, v, l)
+	t := ui.VBox(0, v, l)
 	t.Tooltip = title
 	t.StyleFn = func(x *ui.Ctx) ui.Style {
 		fill, line := x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), x.Theme.Themed(ui.Hex("#e3e8ef"), ui.TwinFill)
 		if tone == "warning" {
 			fill, line = x.Theme.Themed(ui.Hex("#fff8eb"), ui.TwinFill), ui.Hex("#e7b866")
 		}
-		return ui.Style{Background: fill, Border: line, BorderW: 1, Radius: 8, Padding: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
+		return ui.Style{Background: fill, Border: line, BorderW: 1, Radius: 8, Padding: ui.Insets{Top: 9, Right: 11, Bottom: 9, Left: 11}}
 	}
 	return t
+}
+
+// tileInfo puts an info mark after a tile's label (.rp-tile-info).
+func tileInfo(tile ui.Widget, label string, card func() ui.Widget) {
+	b := tile.Base()
+	l := b.Children[1].(*ui.Label)
+	l.Shrink = true
+	row := ui.HBox(5, l, ui.NewInfoDot(label, card))
+	row.Align = ui.AlignCenter
+	b.Children[1] = row
+}
+
+// tileText is a tile's label and value.
+func tileText(tile ui.Widget) (label, value string) {
+	k := tile.Base().Children
+	l, ok := k[1].(*ui.Label)
+	if !ok {
+		l = k[1].Base().Children[0].(*ui.Label)
+	}
+	return l.Text, k[0].(*ui.Label).Text
 }
 
 // rpNamedMeter is one of rpTransferMeters' rows.
 type rpNamedMeter struct {
 	Name string
 	*DiskMeter
+}
+
+// text is the meter in Copy all.
+func (m rpNamedMeter) text() []string {
+	head := m.Name + " " + m.Phase
+	or := func(v string) string {
+		if v == "" {
+			return "—"
+		}
+		return v
+	}
+	out := []string{head, m.LeftLabel + " " + or(m.Left), "Read speed " + or(m.Rate), "Network " + or(m.Wire), "Time left " + or(m.Eta)}
+	for _, f := range m.Facts {
+		out = append(out, f[0]+" "+f[1])
+	}
+	return out
 }
 
 // rpTransfers is rpTransferSnapshot's result.
@@ -505,23 +546,14 @@ func (r *Replicate) rpMeterBox(m rpNamedMeter) ui.Widget {
 		if v == "" {
 			v = "—"
 		}
-		return ui.VBox(2, ui.Text(v, 15, ui.WeightSemibold, ui.ToneText), ui.Text(label, 12, ui.WeightNormal, ui.ToneMuted))
+		return ui.VBox(3, tipText(label, 12, 11, ui.WeightNormal, "#52647c"), tipText(v, 15, 14, ui.WeightSemibold, "#1b2333"))
 	}
 	kids = append(kids, newAutoGrid(104, 8, fig(m.LeftLabel, m.Left), fig("Read speed", m.Rate), fig("Network", m.Wire), fig("Time left", m.Eta)))
 	if len(m.Facts) > 0 {
 		facts := m.Facts
 		name := m.Name
 		kids = append(kids, ui.NewLinkButton("Transfer details", func() {
-			rows := ui.VBox(6)
-			for _, f := range facts {
-				k := ui.Text(f[0], 12, ui.WeightSemibold, ui.ToneMuted)
-				k.Base().FixedW = 170
-				v := ui.Text(f[1], 12.5, ui.WeightNormal, ui.ToneText)
-				v.Wrap = true
-				row := ui.HBox(12, k, grow(v))
-				row.Align = ui.AlignStart
-				rows.Children = append(rows.Children, row)
-			}
+			rows := ui.VBox(8, discKV(facts), formHelp("Time left covers this pass or file at the measured read speed. A dash means no current measurement. The next round checks the copy before using a saved position."))
 			d := ui.NewDrawer(name+" transfer details", rows)
 			d.Width = 480
 			d.Open(r.ctx)
@@ -529,7 +561,7 @@ func (r *Replicate) rpMeterBox(m rpNamedMeter) ui.Widget {
 	}
 	b := ui.VBox(8, kids...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 11, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 11, Padding: ui.Insets{Top: 13, Right: 15, Bottom: 13, Left: 15}}
 	}
 	return b
 }
@@ -628,7 +660,15 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		if fs.used > 0 {
 			v = BytesShort(float64(fs.copied)) + " of " + BytesShort(float64(fs.used))
 		}
-		tiles = append(tiles, rpTile("Copied · "+plural(fs.count(), "drive"), v, "", fs.excludedTip(), false))
+		took := ""
+		if st.LastDuration > 0 {
+			took = "Last took " + rpAge(st.LastDuration)
+		}
+		copied := rpTile("Copied · "+plural(fs.count(), "drive"), v, "", took, false)
+		if fs.tipCard() != nil {
+			tileInfo(copied, "Why source drive totals are larger than copied files", fs.tipCard)
+		}
+		tiles = append(tiles, copied)
 	default:
 		v := formatCount(st.Rounds)
 		if st.TotalSent > 0 {
@@ -688,7 +728,9 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 	case seeded && hasRP:
 		cutVal, cutTitle = "Review", "Review the cutover checks before switching servers."
 	}
-	tiles = append(tiles, rpTile("Cutover", cutVal, cutTone, cutTitle, false))
+	cut := rpTile("Cutover", cutVal, cutTone, cutTitle, false)
+	tileInfo(cut, "Estimated cutover phases breakdown", func() ui.Widget { return cutTipCard(r.cutEstFor(a.ID, spec.ID, j)) })
+	tiles = append(tiles, cut)
 	last := st.LastError
 	if fs != nil {
 		last = fs.firstError
@@ -696,7 +738,6 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 	if last != "" && eff == "error" {
 		tiles = append(tiles, rpTile("Last error", acFirst(last), "danger", last, false))
 	}
-	_ = a
 	return tiles
 }
 
@@ -735,7 +776,7 @@ func (r *Replicate) rpServerTiles(a RpAgentRow, j RpJob) []ui.Widget {
 	if alive.Platform != "" {
 		tiles = append(tiles, rpTile("Platform", alive.Platform, "", "", true))
 	}
-	out := []ui.Widget{newAutoGrid(120, 8, tiles...)}
+	out := []ui.Widget{twoCols(tiles...)}
 	if !alive.Reachable && alive.Error != "" {
 		out = append(out, formHelp(acFirst(alive.Error)))
 	}

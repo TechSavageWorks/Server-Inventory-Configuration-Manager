@@ -167,6 +167,10 @@ type Replicate struct {
 	svcCache map[string]*rpcoSvcHit
 	// cutEntry is jdCache: each job's saved cutover plan as last read.
 	cutEntry map[string]*RpcoEntry
+	// cutEst are the jobs' cutover estimates as last read, for the Cutover
+	// tile's card; cutEstAsk the ones being read.
+	cutEst    map[string]*CeEstimate
+	cutEstAsk map[string]bool
 }
 
 type rpConfirmUI struct {

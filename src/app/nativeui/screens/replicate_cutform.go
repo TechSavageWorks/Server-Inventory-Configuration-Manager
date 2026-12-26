@@ -116,6 +116,17 @@ func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume
 	return "Cut over…", resume
 }
 
+// postCutover is whether the job is past its cutover: cut over, with
+// nothing of a live cutover left to finish or still running.
+func (r *Replicate) postCutover(agent, job string, j RpJob) bool {
+	if j.Status.State != "cut-over" && r.cutCarries(agent, j) == nil {
+		return false
+	}
+	pl, cv := r.net.livePlanFor(agent, j), r.rpLiveCutoverFor(agent, job)
+	_, resume := r.cutOpenText(agent, job, j)
+	return !resume && !(cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job && cv.Running)
+}
+
 // rdyUnread is rdyUnread (rule 407): nothing failed, the servers' answers are
 // only too old or not here yet, as right after the application started.
 func rdyUnread(res *RdyResult) bool {
@@ -652,7 +663,7 @@ func (w *cutWin) drawReadiness() {
 		w.rdy.Children = append(w.rdy.Children, rdyRow(tone, word, text, strings.Join(more, "; "), buttons...))
 	}
 	if res.Ahead != nil && res.Ahead.Downtime != nil {
-		w.est.Children = r.downtimeParts(w.agent, w.job, res.Ahead, act, w.say)
+		w.est.Children = r.downtimeParts(w.agent, w.job, res.Ahead, act, w.say, true)
 	}
 }
 

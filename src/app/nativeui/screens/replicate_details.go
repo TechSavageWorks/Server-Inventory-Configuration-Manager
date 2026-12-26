@@ -43,8 +43,41 @@ func (r *Replicate) rpJobRoleText(a RpAgentRow, j RpJob) string {
 	case receives:
 		return "Target service (" + comp + "): receives this job's disks from Source agent " + agentName(a) + "."
 	}
-	return ""
+	t := "Admin console (" + comp + "): manages replication from Source agent " + agentName(a)
+	if recvLabel != "" {
+		t += " to Target service " + recvLabel
+	}
+	return t + "."
 }
+
+// roleBox is .rp-role in a job's details: which of the two servers this
+// computer is, with its dot.
+func roleBox(text string) ui.Widget {
+	fill, line, dot := ui.Hex("#f0f6ff"), ui.Hex("#bfd6f6"), ui.Hex("#2b78c5")
+	switch {
+	case strings.HasPrefix(text, "Source agent"):
+		fill, line, dot = ui.Hex("#fff8eb"), ui.Hex("#e7b866"), ui.Hex("#d08a14")
+	case strings.HasPrefix(text, "Target service"):
+		fill, line = ui.Hex("#eef6ff"), ui.Hex("#9fc6ee")
+	}
+	b := ui.HBox(8, &roleDot{col: dot}, grow(bodyText(text, 12, ui.WeightSemibold, "#1b2942")))
+	b.Align = ui.AlignCenter
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Themed(fill, ui.TwinFill), Border: x.Theme.Themed(line, ui.TwinFill), BorderW: 1, Radius: 8, Padding: ui.Insets{Top: 8, Right: 11, Bottom: 8, Left: 11}}
+	}
+	return b
+}
+
+// roleDot is .role-chip-dot in it.
+type roleDot struct {
+	ui.Node
+	col ui.Color
+}
+
+func (d *roleDot) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 11, H: 11} }
+func (d *roleDot) Layout(_ *ui.Ctx, r ui.Rect)      { d.Bounds = r }
+func (d *roleDot) Event(*ui.Ctx, *ui.Event) bool    { return false }
+func (d *roleDot) Paint(_ *ui.Ctx, c ui.Canvas)     { c.FillRoundRect(d.Bounds, 5.5, d.col) }
 
 // rpJobFacts is rpJobFacts.
 func (r *Replicate) rpJobFacts(a RpAgentRow, j RpJob, dns string) [][2]string {
@@ -106,13 +139,14 @@ func (r *Replicate) rpJobFacts(a RpAgentRow, j RpJob, dns string) [][2]string {
 	case rpCutMissed(j, now) != "":
 		cut = rpCutMissed(j, now)
 	}
-	if len(spec.StopServices) > 0 {
+	done := st.State == "cut-over"
+	if !done && len(spec.StopServices) > 0 {
 		cut += "; stops " + strings.Join(spec.StopServices, ", ")
 	}
-	if spec.ShutdownAfterCutover {
+	if !done && spec.ShutdownAfterCutover {
 		cut += "; shuts down the source server after the final copy"
 	}
-	if spec.FullReadAtCutover {
+	if !done && spec.FullReadAtCutover {
 		cut += "; reads every used block in the last round"
 	}
 	f = append(f, [2]string{"Cutover", cut})
@@ -148,12 +182,27 @@ func jdFact(e *RpcoEntry) string {
 	return t
 }
 
+// ivTitle is .iv-card-title.
+func ivTitle(s string) *ui.Label { return tipText(s, 12, 11, ui.WeightBold, "#101828") }
+
+// ivCard is .iv-card in a job's details.
 func ivCard(title string, kids ...ui.Widget) ui.Widget {
-	b := ui.VBox(8, append([]ui.Widget{ui.Text(title, 13, ui.WeightBold, ui.ToneText)}, kids...)...)
+	return ivBox(append([]ui.Widget{ivTitle(title)}, kids...)...)
+}
+
+func ivBox(kids ...ui.Widget) *ui.Box {
+	b := ui.VBox(8, kids...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#f8f9fb"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#e4e8ef"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 11, Right: 13, Bottom: 11, Left: 13}}
 	}
 	return b
+}
+
+// twoCols is .iv-card .rp-tiles: two equal columns.
+func twoCols(kids ...ui.Widget) ui.Widget {
+	g := newAutoGrid(1, 8, kids...)
+	g.Most = 2
+	return g
 }
 
 // openJobDetails is rpOpenJobDetails.
@@ -172,18 +221,16 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		facts := r.rpJobFacts(a, j, dns)
 		factsBox.Children = nil
 		text = text[:0]
+		var shown [][2]string
 		for _, f := range facts {
 			if f[1] == "" {
 				continue
 			}
-			v := ui.Text(f[1], 12.5, ui.WeightNormal, ui.ToneText)
-			v.Wrap = true
-			k := ui.Text(f[0], 12, ui.WeightSemibold, ui.ToneMuted)
-			k.Base().FixedW = 130
-			row := ui.HBox(12, k, grow(v))
-			row.Align = ui.AlignStart
-			factsBox.Children = append(factsBox.Children, row)
+			shown = append(shown, f)
 			text = append(text, f[0]+": "+f[1])
+		}
+		if kv := discKV(shown); kv != nil {
+			factsBox.Children = []ui.Widget{kv}
 		}
 		r.relayout()
 	}
@@ -195,7 +242,8 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		r.relayout()
 	}
 	// The overview cards (#rpJobOverviewCards), drawn again with each read.
-	top := ui.VBox(12)
+	top := ui.VBox(10)
+	var over []string
 	drawTop := func() {
 		a, j, ok := r.job(agent, id)
 		if !ok {
@@ -209,13 +257,29 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		offline := !a.Live.Reachable || tgt != nil && !tgt.Live.Reachable
 		tr := rpTransferSnapshot(j, plan, offline, r.Now())
 		t := rpTone(j)
-		head := ui.HBox(8, ui.Text("Status & progress", 13, ui.WeightBold, ui.ToneText), ui.Spacer(), ui.NewChip(rpStateText(j), rpChipTone[t]))
+		head := ui.HBox(8, ivTitle("Status & progress"), ui.Spacer(), ui.NewChip(rpStateText(j), rpChipTone[t]))
 		head.Align = ui.AlignCenter
 		sk := []ui.Widget{head}
 		if m := rpJobMessage(j, r.Now()); m != "" {
 			sk = append(sk, formHelp(m))
 		}
-		sk = append(sk, newAutoGrid(145, 8, r.rpHeroTiles(a, j, tr, offline, plan)...))
+		hero := r.rpHeroTiles(a, j, tr, offline, plan)
+		sk = append(sk, twoCols(hero...))
+		// over is rpJobOverviewText up to the facts.
+		over = over[:0]
+		if role := r.rpJobRoleText(a, j); role != "" {
+			over = append(over, role)
+		}
+		for _, t := range hero {
+			label, value := tileText(t)
+			over = append(over, label+": "+value)
+		}
+		for _, m := range tr.Meters {
+			over = append(over, m.text()...)
+		}
+		for _, row := range tr.Rows {
+			over = append(over, row[0]+" "+row[1])
+		}
 		if rec := j.Recovery; rec != nil && rec.Summary != "" && j.Status.State != "cut-over" {
 			sk = append(sk, formHelp(rec.Summary))
 		}
@@ -223,50 +287,41 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 			l := ui.Text("Next: "+adv, 12.5, ui.WeightSemibold, ui.ToneWarn)
 			l.Wrap = true
 			sk = append(sk, l)
+			over = append(over, l.Text)
 		}
 		sk = append(sk, r.journalKids(agent, id, say)...)
 		if why := r.buttonReasons(agent, j); why != "" {
 			sk = append(sk, formHelp(why))
+			over = append(over, why)
 		}
-		sum := ui.VBox(8, sk...)
-		sum.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
-		}
-		cards := []ui.Widget{sum}
+		cards := []ui.Widget{ivBox(sk...)}
 		if len(tr.Rows) > 0 || len(tr.Meters) > 0 {
 			ok := []ui.Widget{}
 			for _, m := range tr.Meters {
 				ok = append(ok, r.rpMeterBox(m))
 			}
-			kv := ui.VBox(6)
-			for _, row := range tr.Rows {
-				k := ui.Text(row[0], 12, ui.WeightSemibold, ui.ToneMuted)
-				k.Base().FixedW = 170
-				v := ui.Text(row[1], 12.5, ui.WeightNormal, ui.ToneText)
-				v.Wrap = true
-				rr := ui.HBox(12, k, grow(v))
-				rr.Align = ui.AlignStart
-				kv.Children = append(kv.Children, rr)
+			if kv := discKV(tr.Rows); kv != nil {
+				ok = append(ok, kv)
 			}
-			ok = append(ok, kv)
 			cards = append(cards, ivCard("Ongoing replication", ok...))
 		}
 		rk := []ui.Widget{}
 		if role := r.rpJobRoleText(a, j); role != "" {
-			rk = append(rk, formHelp(role))
+			rk = append(rk, roleBox(role))
 		}
 		rk = append(rk, r.rpServerTiles(a, j)...)
 		cards = append(cards, ivCard("Source & target", rk...))
 		top.Children = cards
 	}
 	drawTop()
+	r.fetchCutEst(agent, id)
 	cards := []ui.Widget{top}
 	rdyBox := ui.VBox(0)
 	var redraw func()
 	redraw = func() {
 		done := false
 		if _, jj, ok := r.job(agent, id); ok {
-			done = jj.Status.State == "cut-over"
+			done = r.postCutover(agent, id, jj)
 		}
 		rdyBox.Children = []ui.Widget{r.readinessCard(agent, id, done, say, redraw)}
 		r.relayout()
@@ -274,9 +329,8 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 	redraw()
 	cards = append(cards, rdyBox, ivCard("Configuration & transfer", factsBox))
 	draw("")
-	state := rpStateText(j)
 	copyB := ui.SecondaryButton("Copy all", "", func() {
-		all := append([]string{state}, text...)
+		all := append(append([]string(nil), over...), text...)
 		if r.ctx.Host != nil && r.ctx.Host.SetClipboardText(strings.Join(all, "\r\n")) {
 			status.Text, status.Tone = "Copied.", ui.ToneMuted
 		} else {
@@ -284,8 +338,7 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		}
 		r.relayout()
 	})
-	d := ui.NewDrawer(j.Spec.Name+" details", ui.VBox(12, cards...), copyB)
-	d.Width = 760
+	d := ui.NewDrawer(j.Spec.Name+" details", ui.VBox(10, cards...), copyB)
 	d.SetFootLead(ui.Spacer(), status)
 	d.Open(r.ctx)
 	prevClose := d.OnClose
@@ -298,7 +351,6 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 	r.jdRedraw = func() {
 		if aa, jj, ok := r.job(agent, id); ok {
 			a, j = aa, jj
-			state = rpStateText(jj)
 		}
 		drawTop()
 		redraw()

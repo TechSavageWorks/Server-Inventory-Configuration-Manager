@@ -537,24 +537,3 @@ func (r *Replicate) noticeSeeded() {
 	}
 	r.ctx.UI.Notice("Initial copy complete: "+strings.Join(done, ", ")+". Changes keep replicating. Open "+each+" to see its cutover readiness before a test failover or cutover.", false)
 }
-
-// excludedTip says why the old drives use more than what is copied; ""
-// when they do not.
-func (d *rpDrives) excludedTip() string {
-	const gib = int64(1073741824)
-	if d.excluded < gib || d.rawUsed <= d.used {
-		return ""
-	}
-	b := func(v int64) string { return BytesShort(float64(v)) }
-	s := "Why source totals are larger: the source drives use " + b(d.rawUsed) + ", and " + b(d.used) + " of it is copied (" + b(d.copied) + " verified on " + d.dest + ")."
-	if d.vss >= gib {
-		s += " Shadow copies: " + b(d.vss) + "."
-	}
-	if d.otherExc >= gib {
-		s += " Excluded system data: " + b(d.otherExc) + "."
-	}
-	if d.vss >= gib {
-		return s + " Windows Volume Shadow Copies (System Volume Information) and excluded system files stay on the old server and do not carry over. Click any drive card for per-drive bars."
-	}
-	return s + " Excluded system, shadow-copy, and recycle data stay on the old server and do not carry over. Click any drive card for per-drive bars."
-}

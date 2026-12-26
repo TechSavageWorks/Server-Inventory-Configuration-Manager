@@ -243,9 +243,15 @@ type PlanForm struct {
 
 // whenInput is an input type=datetime-local in this computer's time (or
 // loc): typed like 2026-12-22 6:00 PM, or picked from its calendar.
-func whenInput(w float64) *ui.TextField { return asWhen(formInput("2026-12-22 6:00 PM", w)) }
+func whenInput(w float64) *ui.TextField { return asWhen(formInput("", w)) }
+
+// whenEmpty is what an empty date and time box shows.
+const whenEmpty = "mm/dd/yyyy, --:-- --"
 
 func asWhen(f *ui.TextField) *ui.TextField {
+	// An empty date and time box shows its parts, as the page's does. An
+	// example here reads like a chosen date in the past.
+	f.Placeholder = whenEmpty
 	return f.AsWhen(ui.WhenInput{
 		Parse:   func(s string) (time.Time, bool) { return parseLocal(s, time.Local) },
 		Format:  func(t time.Time) string { return whenOf(t, false) },

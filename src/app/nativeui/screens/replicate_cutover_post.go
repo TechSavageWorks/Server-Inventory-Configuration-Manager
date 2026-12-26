@@ -298,10 +298,8 @@ func (c *rpcoCtx) drawPost(d VSSAnswer) {
 		})
 	}
 	loop()
-	row := func(title, label, tone string) *ui.Box {
-		w := rpcoRowW(title, label, tone).(*ui.Box)
-		p.rows.Children = append(p.rows.Children, w)
-		return w
+	row := func(title, label, tone string) {
+		p.rows.Children = append(p.rows.Children, rpcoRowW(title, label, tone))
 	}
 	if d.Target != nil && d.Target.Computer != "" {
 		row("Target management", "Responded - "+d.Target.Computer, "ok")

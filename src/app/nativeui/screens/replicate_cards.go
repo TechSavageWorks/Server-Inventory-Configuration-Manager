@@ -19,6 +19,8 @@ type DriveCards struct {
 	Pane  *ui.DetailsPane
 	hover int
 	rects []ui.Rect
+	// notes are where the notes on data that stays behind were drawn.
+	notes map[int]ui.Rect
 }
 
 const (
@@ -115,6 +117,37 @@ var badgeColors = map[string]ui.ChipColors{
 	"muted":   {Ink: ui.Hex("#52647c"), Fill: ui.Hex("#f8f9fb"), Border: ui.Hex("#e4e8ef")},
 }
 
+// TipCard shows what of a drive stays behind, from the line under its name
+// and from its note.
+func (d *DriveCards) TipCard(p ui.Point) (ui.Widget, ui.Rect) {
+	for i, r := range d.rects {
+		if i >= len(d.Items) || !r.Contains(p) || d.Items[i].Ex == nil {
+			continue
+		}
+		parts := []ui.Rect{{X: r.X + cardPadX, Y: r.Y + cardPadY + 26, W: r.W - 2*cardPadX, H: 15}}
+		if n := d.notes[i]; n.W > 0 {
+			parts = append(parts, n)
+		}
+		for _, at := range parts {
+			if at.Contains(p) {
+				return driveTipCard(d.Items[i]), at
+			}
+		}
+	}
+	return nil, ui.Rect{}
+}
+
+// TipAt is where a drive goes, in full, on the line under its name.
+func (d *DriveCards) TipAt(p ui.Point) string {
+	for i, r := range d.rects {
+		at := ui.Rect{X: r.X + cardPadX, Y: r.Y + cardPadY + 26, W: r.W - 2*cardPadX, H: 15}
+		if i < len(d.Items) && d.Items[i].Ex == nil && at.Contains(p) {
+			return d.Items[i].Where
+		}
+	}
+	return ""
+}
+
 // pill draws a rounded label at x in row and returns its width.
 func pill(x *ui.Ctx, c ui.Canvas, f ui.Font, text string, cc ui.ChipColors, at float64, row ui.Rect, padX float64) float64 {
 	t := x.Theme
@@ -129,6 +162,7 @@ func pill(x *ui.Ctx, c ui.Canvas, f ui.Font, text string, cc ui.ChipColors, at f
 func (d *DriveCards) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	line := t.Themed(ui.Hex("#e4e8ef"), ui.TwinFill)
+	d.notes = map[int]ui.Rect{}
 	for i, it := range d.Items {
 		r := d.rects[i]
 		c.FillRoundRect(r, 9, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
@@ -198,11 +232,11 @@ func (d *DriveCards) Paint(x *ui.Ctx, c ui.Canvas) {
 		if it.Excluded != "" {
 			ef := t.SansFont(10.5, ui.WeightNormal)
 			ex := ui.Rect{X: in.X, Y: in.Y + 89, W: math.Min(in.W, c.MeasureText(ef, it.Excluded).W+31), H: 20}
+			d.notes[i] = ex
 			c.FillRoundRect(ex, 10, t.Themed(ui.Hex("#f6f8fc"), ui.TwinFill))
 			c.StrokeRoundRect(ex, 10, 1, line)
 			ink := t.Themed(ui.Hex("#52647c"), ui.TwinText)
-			c.StrokeRoundRect(ui.Rect{X: ex.X + 6, Y: ex.Y + 4.5, W: 11, H: 11}, 5.5, 1.2, ink)
-			ui.TextCentered(c, t.SansFont(9, ui.WeightBold), ink, ex.X+10.3, ui.Rect{X: ex.X, Y: ex.Y + 4.5, W: ex.W, H: 11}, "i")
+			ui.InfoMark(c, ui.Rect{X: ex.X + 6, Y: ex.Y + 4, W: 12, H: 12}, ink)
 			ui.TextCentered(c, ef, ink, ex.X+23, ex, ui.TextFits(c, ef, it.Excluded, ex.W-29))
 		}
 		// The foot: the last copy, and the cue.

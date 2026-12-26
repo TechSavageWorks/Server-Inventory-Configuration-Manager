@@ -49,14 +49,14 @@ func rdyRow(tone, word, text, more string, buttons ...ui.Widget) ui.Widget {
 	ink := func(x *ui.Ctx) ui.Color { return x.Theme.Themed(col[1], ui.TwinText) }
 	w := &ui.Label{Text: word, Size: 12.5, Weight: ui.WeightBold, ColorFn: ink}
 	t := &ui.Label{Text: text, Size: 12.5, Wrap: true, ColorFn: ink}
-	row := ui.HBox(10, append([]ui.Widget{w, grow(t)}, buttons...)...)
+	row := ui.HBox(7, append([]ui.Widget{w, grow(t)}, buttons...)...)
 	row.Align = ui.AlignCenter
 	b := ui.VBox(4, row)
 	if more != "" {
 		b.Children = append(b.Children, formHelp(more))
 	}
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		s := ui.Style{Background: x.Theme.Themed(col[0], ui.TwinFill), Radius: 7, Padding: ui.Insets{Top: 6, Right: 9, Bottom: 6, Left: 9}}
+		s := ui.Style{Background: x.Theme.Themed(col[0], ui.TwinFill), Radius: 7, Padding: ui.Insets{Top: 4.2, Right: 6.3, Bottom: 4.2, Left: 6.3}}
 		if tone == "unknown" {
 			s.Border, s.BorderW = ink(x), 1
 		}
@@ -164,7 +164,7 @@ func (r *Replicate) journalOn(b *ui.Button, agent, id, drive string, say func(st
 // verification… and Write closeout reports. say shows what happened.
 func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, bool), redraw func()) ui.Widget {
 	res := r.rdyFor(agent, id)
-	box := ui.VBox(8)
+	outer, box, checks := ui.VBox(8), ui.VBox(0), ui.VBox(3.5)
 	when := func(t string) string { return FmtWhen(t, r.Now(), false) }
 	if res == nil {
 		box.Children = append(box.Children, formHelp("Readiness shows here once the source agent answers."))
@@ -176,7 +176,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 		if res.Copy.Text != "" {
 			head += ". Copy: " + res.Copy.Text
 		}
-		box.Children = append(box.Children, ui.Text(head, 12.5, ui.WeightBold, ui.ToneText))
+		box.Children = append(box.Children, spaceOver(0, 5.6, bodyText(head, 12.5, ui.WeightBold, "#334156")))
 		if res.Summary != "" {
 			box.Children = append(box.Children, formHelp(res.Summary))
 		}
@@ -219,8 +219,9 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 					buttons = append(buttons, ui.SecondaryButton("Accept for now…", "", func() { r.rdyAccept(agent, id, c, say, redraw) }))
 				}
 			}
-			box.Children = append(box.Children, rdyRow(rdyTone[c.Status], word, text, strings.Join(more, "; "), buttons...))
+			checks.Children = append(checks.Children, rdyRow(rdyTone[c.Status], word, text, strings.Join(more, "; "), buttons...))
 		}
+		box.Children = append(box.Children, checks)
 		if res.Approval != nil && rpTime(res.Approval.At) != "" {
 			t := " on settings that have since changed."
 			if res.Approval.Current {
@@ -229,7 +230,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 			box.Children = append(box.Children, formHelp("Last confirmed "+when(res.Approval.At)+t))
 		}
 		if res.Ahead != nil {
-			box.Children = append(box.Children, r.aheadBox(agent, id, res.Ahead, act, when, say))
+			box.Children = append(box.Children, spaceOver(8, 0, r.aheadBox(agent, id, res.Ahead, act, when, say)))
 		}
 	}
 	var closeout *ui.Button
@@ -256,8 +257,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 	})
 	closeout.Tooltip = "Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage."
 	open := ui.SecondaryButton("Open verification…", "", func() { r.openVerification(agent, id, "tests") })
-	box.Children = append(box.Children, ui.HBox(8, open, closeout))
-	card := ivCard("Cutover readiness", box)
+	card := ivCard("Cutover readiness", outer)
 	rows := ui.VBox(0)
 	q := &rpcoSum{r: r, agent: agent, job: id, box: rows, ready: true, post: done}
 	q.edit = func() {
@@ -270,8 +270,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 	q.again = func() { q.draw(r.cutEntry[agent+"|"+id]) }
 	q.again()
 	// The plan's lines stand between the checks and the buttons.
-	last := len(box.Children) - 1
-	box.Children = append(append(append([]ui.Widget(nil), box.Children[:last]...), rows), box.Children[last])
+	outer.Children = []ui.Widget{box, rows, spaceOver(4, 0, ui.HBox(8, open, closeout))}
 	return card
 }
 
@@ -308,13 +307,13 @@ func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act rdyAct, when fu
 	if rpTime(ah.Pressed) != "" {
 		b.Children = append(b.Children, formHelp("Check before cutover last pressed "+when(ah.Pressed)+"."))
 	}
-	b.Children = append(b.Children, r.downtimeParts(agent, id, ah, act, say)...)
+	b.Children = append(b.Children, r.downtimeParts(agent, id, ah, act, say, false)...)
 	return b
 }
 
 // downtimeParts is ahDowntimeBox: the expected downtime by step and its
 // flags. The Cut over window shows it in the estimate's place (ahCutShow).
-func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act rdyAct, say func(string, bool)) []ui.Widget {
+func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act rdyAct, say func(string, bool), cut bool) []ui.Widget {
 	b := ui.VBox(7)
 	if dt := ah.Downtime; dt != nil {
 		about := "About "
@@ -356,7 +355,8 @@ func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act rdyAct, sa
 			if s.Basis != "" {
 				so += ": " + s.Basis
 			}
-			if so != "" {
+			// The Cut over window explains only the long steps.
+			if so != "" && (!cut || s.Long) {
 				ind := ui.HBox(0, formHelp(so))
 				ind.StyleFn = func(*ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Left: 19}} }
 				b.Children = append(b.Children, ind)

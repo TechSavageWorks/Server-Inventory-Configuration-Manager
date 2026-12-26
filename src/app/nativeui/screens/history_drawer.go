@@ -56,7 +56,7 @@ func OpenMigHistoryDrawer(x *ui.Ctx, api API, post func(func()), o MhOpts) *MhDr
 	done := ui.PrimaryButton("Close", nil)
 	w.D = ui.NewDrawer(name+" — History & Cutover", w.Body, w.Export, full, done)
 	w.D.Width = 680
-	w.D.SetHead(nil, nil)
+	w.D.Cross(true).SetHead(nil, nil)
 	w.D.SetSub("Loading migration runs and cutover estimate…")
 	w.D.SetFootLead(ui.Spacer(), w.Status)
 	closeFn := w.D.Open(x)

@@ -71,40 +71,20 @@ func lmIsOriginal(st *LmState) bool {
 
 // warnBox is .restore-alert.danger around a text.
 func warnBox(l *ui.Label) ui.Widget {
+	l.Size, l.FzMin, l.Weight = 12, 10.5, ui.WeightNormal
+	l.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#8c2626"), ui.TwinText) }
 	b := ui.VBox(0, l)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Themed(ui.Hex("#fdecec"), ui.TwinFill), Border: ui.Hex("#f1b3ad"), BorderW: 1, Radius: 8, Padding: ui.Uniform(10)}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#fff2f2"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#f0b4b4"), ui.TwinFill), BorderW: 1, Radius: 8, Padding: ui.Insets{Top: 8, Right: 9.4, Bottom: 8, Left: 9.4}}
 	}
 	return b
 }
 
-// rpcoRowW is rpcoRow: a step's name and its badge.
-func rpcoRowW(title, label, tone string) ui.Widget {
-	var badge ui.Widget
-	if len(label) > 22 {
-		// A long value (a list of services, a full note) wraps in a tinted
-		// box instead of being cut off in a one-line badge.
-		col := rpcoBadgeColors[tone]
-		l := &ui.Label{Text: label, Size: 11.5, Weight: ui.WeightSemibold, Wrap: true, ColorFn: func(x *ui.Ctx) ui.Color { return x.Theme.Themed(col.Ink, ui.TwinText) }}
-		b := ui.VBox(0, l)
-		b.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{Background: x.Theme.Themed(col.Fill, ui.TwinFill), Radius: 9, Padding: ui.Insets{Top: 3, Right: 9, Bottom: 3, Left: 9}}
-		}
-		b.Shrink = true
-		badge = b
-	} else {
-		ch := ui.NewChip(label, ui.ChipNeutral)
-		ch.Colors = rpcoBadgeColors[tone]
-		badge = ch
-	}
-	t := ui.Text(title, 12.5, ui.WeightNormal, ui.ToneText)
-	t.Wrap = true
-	row := ui.HBox(10, grow(t), badge)
-	row.Align = ui.AlignCenter
-	row.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderSides: &[4]bool{false, false, true, false}, Border: x.Theme.Line, BorderW: 1, Padding: ui.Insets{Top: 7, Bottom: 7}}
-	}
-	return row
+// spaceOver gives w a margin above and below, on top of its box's gap.
+func spaceOver(top, bottom float64, w ui.Widget) *ui.Box {
+	b := ui.VBox(0, w)
+	b.Style.Padding = ui.Insets{Top: top, Bottom: bottom}
+	return b
 }
 
 // lmWin is the Roll back the move drawer.
@@ -137,6 +117,7 @@ type lmWin struct {
 	isoBox, oldBox, writesBox  *nextMark
 	startBox, writeHelp, never ui.Widget
 	stopBox                    *ui.Box
+	askBox, startWarnBox       *ui.Box
 	liveSig                    string
 	steps                      *ui.Box
 	startWarn                  *ui.Label
@@ -149,6 +130,20 @@ type lmWin struct {
 	powerOffline       *ui.Button
 	offline, noNetwork bool
 	drawer             *ui.Drawer
+}
+
+// lmCheck is .vm-check in #lmDialog, whose text is 13 px.
+func lmCheck(text string, on bool, fn func(bool)) *ui.Checkbox {
+	c := nwCheck(text, on, fn)
+	c.FontSize, c.FzMin, c.ColorFn = 13, 13, nil
+	return c
+}
+
+// lmHelp is .migrate-help in #lmDialog, never under 12 px.
+func lmHelp(s string) *ui.Label {
+	l := formHelp(s)
+	l.FzMin = 12
+	return l
 }
 
 // openRollback is lmOpen.
@@ -164,18 +159,15 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	w.writes = pageSelect([]ui.Option{{Value: "", Text: "Review new data on the replacement"}, {Value: "none", Text: "There have been no new writes"}, {Value: "saved", Text: "I saved the new data separately"}}, "")
 	w.writes.Label = "Changes since cutover"
 	w.writes.OnChange = func(string) { w.cleared = false; w.draw() }
-	w.isolated = ui.NewCheckbox("I checked at the console that the replacement is off or isolated from clients and the original server.", false, func(bool) { w.cleared = false; w.draw() })
-	w.isolated.Wrap = true
-	w.old = ui.NewCheckbox("I verified that the original server is answering. This older agent cannot identify its role.", false, func(bool) { w.cleared = false; w.draw() })
-	w.certTick = ui.NewCheckbox("", false, nil)
-	w.old.Wrap, w.certTick.Wrap = true, true
+	w.isolated = lmCheck("I checked at the console that the replacement is off or isolated from clients and the original server.", false, func(bool) { w.cleared = false; w.draw() })
+	w.old = lmCheck("I verified that the original server is answering. This older agent cannot identify its role.", false, func(bool) { w.cleared = false; w.draw() })
+	w.certTick = lmCheck("", false, nil)
 	w.certTick.Base().Hidden = true
 	w.steps = ui.VBox(0)
 	w.startWarn = rdyText("", ui.ToneBad).(*ui.Label)
 	w.startWarn.Wrap = true
 	w.startBox = warnBox(w.startWarn)
-	w.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
-	w.status.Wrap = true
+	w.status = formHelp("")
 	w.bmc = formInput("", 0)
 	w.bmc.OnChange = func(string) { w.forgetController(); w.draw() }
 	w.bmcUser = formInput("", 0)
@@ -185,9 +177,13 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	w.isoBox, w.oldBox = &nextMark{}, &nextMark{}
 	w.isoBox.Children, w.oldBox.Children = []ui.Widget{w.isolated}, []ui.Widget{w.old}
 	w.writesBox = &nextMark{}
-	w.writesBox.Children = []ui.Widget{formField("Changes since cutover", w.writes)}
-	w.writeHelp = formHelp("Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access.")
-	w.never = formHelp("The replacement never started as the moved server, so there is no new data on it.")
+	w.writes.Height, w.writes.FontSize = 35, 13
+	name := ui.Text("Changes since cutover", 13, ui.WeightSemibold, ui.ToneText)
+	name.FzMin = 13
+	w.writesBox.Children = []ui.Widget{ui.VBox(5, name, w.writes)}
+	w.status.FzMin = 12
+	w.writeHelp = lmHelp("Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access.")
+	w.never = lmHelp("The replacement never started as the moved server, so there is no new data on it.")
 	w.stopBox = ui.VBox(8)
 	w.check = ui.CheckNowButton(w.checkNow)
 	w.leave = ui.SecondaryButton("Switch replacement back", "", func() {
@@ -218,11 +214,15 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 		w.confirm("rollback", "Restore the old server’s services?", "Keep the replacement isolated. The job stays paused until you resume it. Check applications and reconcile saved data first.", "Restore services")
 	})
 	w.rollb.DangerFill = true
-	body := ui.VBox(12, w.stopBox, w.writesBox, w.writeHelp, w.isoBox, w.never,
-		w.steps, w.startBox, w.bmcLink, w.certTick, w.oldBox)
+	review := ui.VBox(10, w.writesBox, w.writeHelp, w.isoBox)
+	review.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#eff6ff"), ui.TwinFill), Border: x.Theme.Line, BorderW: 1, Radius: 12, Padding: ui.Uniform(15)}
+	}
+	w.askBox, w.startWarnBox = spaceOver(4, 12, review), spaceOver(8.4, 0, w.startBox)
+	body := ui.VBox(8, w.stopBox, w.askBox, w.never,
+		w.steps, w.startWarnBox, w.bmcLink, w.certTick, w.oldBox, w.status)
 	body.Bleed = 7
-	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.powerOffline, w.rollb).Center(580)
-	w.drawer.SetFootLead(grow(w.status), nil)
+	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.powerOffline, w.rollb).Center(580).EndButtons()
 	w.drawer.OnClose = func() { w.stop() }
 	w.drawer.Open(r.ctx)
 	w.draw()
@@ -634,7 +634,7 @@ func (w *lmWin) draw() {
 	w.steps.Children = []ui.Widget{rpcoRowW("1. Switch the replacement back", s1, t1), rpcoRowW("2. Turn on the original server", s2, t2), rpcoRowW("3. Restore services and pause the job", s3, t3)}
 	// Rule 398: only step 1 changes what the replacement starts next. One
 	// that was turned off instead starts the moved server again.
-	w.startBox.Base().Hidden = w.st == nil || moved || w.left || settled
+	w.startWarnBox.Hidden = w.st == nil || moved || w.left || settled
 	w.startWarn.Text = "If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. "
 	var lpl *VSPlan
 	if _, j, ok := w.r.job(w.agent, w.job); ok {
@@ -648,6 +648,7 @@ func (w *lmWin) draw() {
 	needTick := old && cut && !(st.Version != "" && lmNewAgent(st.Version))
 	w.oldBox.Base().Hidden = !needTick
 	w.isoBox.Base().Hidden = w.st == nil || moved || settled
+	w.askBox.Hidden = never && settled
 	w.writesBox.Hidden, w.writeHelp.Base().Hidden, w.never.Base().Hidden = never, never, !never
 	w.isolated.Disabled = busy || moved
 	w.writes.Disabled = busy
@@ -742,10 +743,11 @@ type fmWin struct {
 	closed     bool
 	timer      *time.Timer
 	warn       *ui.Label
-	tick       *ui.ConfirmTick
+	tick       *ui.Checkbox
 	after      *ui.Select
 	afterHelp  ui.Widget
 	afterField ui.Widget
+	tickBox    *ui.Box
 	rows       *ui.Box
 	status     *ui.Label
 	check, goB *ui.Button
@@ -762,14 +764,14 @@ func (r *Replicate) openFinish(agent, job string) *fmWin {
 	w := &fmWin{r: r, agent: agent, job: job}
 	w.warn = rdyText(fmWarnText, ui.ToneBad).(*ui.Label)
 	warning := warnBox(w.warn)
-	w.tick = ui.NewConfirmTick("I checked the moved server and understand that the way back is removed.", func(bool) { w.draw() })
+	w.tick = nwCheck("I checked the moved server and understand that the way back is removed.", false, func(bool) { w.draw() })
+	w.tickBox = spaceOver(8, 0, w.tick)
 	w.after = pageSelect([]ui.Option{{Value: "0", Text: "Off"}, {Value: "7", Text: "7 days after the cutover"}, {Value: "14", Text: "14 days after the cutover"}, {Value: "30", Text: "30 days after the cutover"}}, "0")
 	w.after.OnChange = func(string) { w.call("after") }
 	w.afterField = formField("Finish the move by itself", w.after)
 	w.afterHelp = formHelp("When on, the moved server finishes the move by itself once the time has passed and its after-move checks pass. It never runs again by itself after a finish that left something to look at.")
 	w.rows = ui.VBox(0)
-	w.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
-	w.status.Wrap = true
+	w.status = formHelp("")
 	w.check = ui.CheckNowButton(func() { w.call("state") })
 	w.goB = ui.PrimaryButton("Finish the move", func() {
 		if w.st != nil && w.st.Answering && w.st.Moved && w.runsCopy {
@@ -779,8 +781,7 @@ func (r *Replicate) openFinish(agent, job string) *fmWin {
 		w.call("finish")
 	})
 	w.goB.DangerFill = true
-	d := ui.NewDrawer("Finish the move of "+j.Spec.Name, ui.VBox(12, warning, w.tick, w.afterField, w.afterHelp, w.rows), w.check, w.goB).Center(520)
-	d.SetFootLead(grow(w.status), nil)
+	d := ui.NewDrawer("Finish the move of "+j.Spec.Name, ui.VBox(8, spaceOver(8.4, 0, warning), w.tickBox, spaceOver(5.6, 0, w.afterField), w.afterHelp, w.rows, w.status), w.check, w.goB).Center(520).EndButtons()
 	d.OnClose = func() {
 		w.closed = true
 		if w.timer != nil {
@@ -859,7 +860,7 @@ func (w *fmWin) draw() {
 	w.status.Tone = ui.ToneMuted
 	if copy {
 		w.warn.Text = "This moved server runs from a virtual disk copy, so there is no files swap to finish. Make it permanent copies its Windows onto this computer’s own disk, then removes the virtual disk and its boot entry, which removes the way back. It opens on the moved server’s target page, and sets up its Target Service first when it has none."
-		w.tick.Base().Hidden, w.afterField.Base().Hidden, w.afterHelp.Base().Hidden = true, true, true
+		w.tickBox.Hidden, w.afterField.Base().Hidden, w.afterHelp.Base().Hidden = true, true, true
 		w.goB.Text = "Make it permanent…"
 		w.goB.Disabled = w.busy || !ready
 		w.check.Disabled = w.busy
@@ -881,11 +882,11 @@ func (w *fmWin) draw() {
 		return
 	}
 	w.warn.Text = fmWarnText
-	w.tick.Base().Hidden, w.afterField.Base().Hidden, w.afterHelp.Base().Hidden = false, false, false
+	w.tickBox.Hidden, w.afterField.Base().Hidden, w.afterHelp.Base().Hidden = false, false, false
 	w.goB.Text = "Finish the move"
 	w.rows.Children = nil
 	if f.Running {
-		w.rows.Children = append(w.rows.Children, rpcoRowW("Finish the move", "Running since "+FmtWhen(f.StartedAt, w.r.Now(), true), "auto"))
+		w.rows.Children = append(w.rows.Children, rpcoRowSize("Finish the move", "Running since "+FmtWhen(f.StartedAt, w.r.Now(), true), "auto", 14, 10.5))
 	}
 	for _, row := range f.Rows {
 		word, tone := "Fail", "stop"
@@ -895,7 +896,7 @@ func (w *fmWin) draw() {
 		case "review":
 			word, tone = "Review", "check"
 		}
-		w.rows.Children = append(w.rows.Children, rpcoRowW(row.Name, word+" · "+row.Evidence, tone))
+		w.rows.Children = append(w.rows.Children, rpcoRowSize(row.Name, word+" · "+row.Evidence, tone, 14, 10.5))
 	}
 	switch f.AfterDays {
 	case 0, 7, 14, 30:

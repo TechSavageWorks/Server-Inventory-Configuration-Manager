@@ -285,7 +285,6 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 		sel.PageLook = true
 		at := d.passField(p.ID, "schedAt")
 		at.Password = false
-		at.Placeholder = "2026-12-22 6:00 PM"
 		asWhen(at)
 		at.FixedW = 180
 		sb := ui.SecondaryButton("Schedule", "", func() { d.doSchedule(p, sel.Value, at.Value) })

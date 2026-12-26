@@ -84,7 +84,7 @@ type legendDot struct {
 func (d *legendDot) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 8, H: 8} }
 func (d *legendDot) Event(*ui.Ctx, *ui.Event) bool    { return false }
 func (d *legendDot) Layout(_ *ui.Ctx, r ui.Rect)      { d.Bounds = r }
-func (d *legendDot) Paint(_ *ui.Ctx, c ui.Canvas)     { c.FillRoundRect(d.Bounds, 4, d.Color) }
+func (d *legendDot) Paint(_ *ui.Ctx, c ui.Canvas)     { c.FillRoundRect(d.Bounds, 2, d.Color) }
 
 // oneLine is a label cut with an ellipsis (white-space:nowrap with
 // text-overflow:ellipsis); the whole text is its tooltip.
@@ -275,7 +275,10 @@ func verifyBox(it DriveItem, dest string) ui.Widget {
 			case ex.Verified > 0:
 				lbl = b(ex.Verified) + " verified"
 			}
-			name := capFirst(dest)
+			name := dest
+			if strings.HasPrefix(dest, "th") {
+				name = capFirst(dest)
+			}
 			if p.Dest != "" {
 				name += " (" + p.Dest + ")"
 			}
@@ -404,7 +407,7 @@ func (n *DriveInspector) newFileSection() *fileSection {
 		fs.render()
 		n.h.relayout()
 	})
-	fs.filter.Search, fs.filter.FixedW = true, 158
+	fs.filter.Search, fs.filter.FixedW, fs.filter.Height = false, 158, 28
 	fs.copyEx = ui.NewLinkButton("Copy exclusion list", fs.copyExclusions)
 	note := ui.Text("Grouped by the service that usually holds these paths open.", 11.5, ui.WeightNormal, ui.ToneMuted)
 	note.Wrap = true

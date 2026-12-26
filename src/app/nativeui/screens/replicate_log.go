@@ -46,7 +46,8 @@ func (r *Replicate) openJobLog(agent, id string, fromCutover bool) *rpLogWin {
 	w.text = &ui.TextArea{ReadOnly: true, Mono: true, FontSize: 12, Radius: 8, Fill: logFill, Line: logLine, Ink: logInk, Value: "Loading…"}
 	w.text.MinH, w.text.Rows = 180, 26
 	w.text.Base().Grow = 1
-	w.filter = formInput("Filter lines…", 220)
+	w.filter = formInput("Filter lines…", 0)
+	w.filter.Grow, w.filter.Shrink = 1, true
 	w.filter.OnChange = func(string) { w.render(false) }
 	w.follow = ui.NewCheckbox("Follow new lines", true, func(on bool) {
 		if on {
@@ -60,11 +61,11 @@ func (r *Replicate) openJobLog(agent, id string, fromCutover bool) *rpLogWin {
 	copyB := ui.SecondaryButton("Copy all", "", w.copyAll)
 	save := ui.SecondaryButton("Save as…", "", w.save)
 	refresh := ui.SecondaryButton("Refresh", "", func() { w.setStatus("Refreshing…", false); w.fetch(false, false) })
-	bar := ui.HBox(8, copyB, save, refresh, w.follow, w.onlyC, ui.Spacer(), w.filter)
+	bar := ui.HBox(8, copyB, save, refresh, w.follow, w.onlyC, w.filter)
 	bar.Wrap, bar.RowGap, bar.Align = true, 8, ui.AlignCenter
 	w.count = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	meta := ui.HBox(12, w.count, w.status)
+	meta := ui.HBox(8, w.count, ui.Spacer(), w.status)
 	srv := agentName(a)
 	sub := rpStateText(j)
 	if srv != "" {
@@ -73,8 +74,11 @@ func (r *Replicate) openJobLog(agent, id string, fromCutover bool) *rpLogWin {
 	w.foot = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.foot.Wrap = true
 	done := ui.SecondaryButton("Close", "", nil)
-	w.d = ui.NewDrawer("Log: "+w.name, ui.VBox(8, formHelp(sub), bar, meta, w.text), done)
-	w.d.Width = 1100
+	body := ui.VBox(8, bar, meta, w.text)
+	body.Grow = 1
+	w.d = ui.NewDrawer("Log: "+w.name, body, done).Cross(false)
+	w.d.Width, w.d.Fill, w.d.FillMin = 680, true, 360
+	w.d.SetSub(sub)
 	w.d.SetFootLead(ui.Spacer(), w.foot)
 	w.d.OnClose = func() {
 		if !w.closed {
@@ -207,7 +211,7 @@ func (w *rpLogWin) fetch(bottom, quiet bool) {
 					foot += "[old server], [target server] and [this computer] lines in time order · "
 				}
 			}
-			w.foot.Text = foot + "Updated " + clockOf(time.Now(), true) + " · refreshes every 3 seconds"
+			w.foot.Text = foot + "Updated " + clockOf(time.Now(), false) + " · refreshes every 3 seconds"
 			if !quiet {
 				w.setStatus("", false)
 			}

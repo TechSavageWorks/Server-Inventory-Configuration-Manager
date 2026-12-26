@@ -45,6 +45,12 @@ func (r *Replicate) inspEnv(agent, job string) *inspEnv {
 			}
 			return ""
 		},
+		dest: func() string {
+			if _, j, ok := r.job(agent, job); ok {
+				return r.jobDest(j)
+			}
+			return "the new server"
+		},
 	}
 	h.closed = func(n *DriveInspector) {
 		if r.insp == n {

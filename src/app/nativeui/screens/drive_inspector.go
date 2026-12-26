@@ -229,6 +229,7 @@ func (p *drivePill) Event(x *ui.Ctx, e *ui.Event) bool {
 // link at the right, then its body.
 func inspSection(title *ui.Label, right ui.Widget, body ui.Widget) *ui.Box {
 	title.Upper, title.Spacing = true, 0.33
+	title.Wrap, title.Shrink = true, true
 	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(inspInk, ui.TwinText) }
 	head := ui.HBox(8, title, ui.Spacer())
 	if right != nil {
@@ -336,7 +337,9 @@ type inspEnv struct {
 	loadVolsync func()
 	// target is the paired target that holds the job's drive plan, "" for
 	// this computer: its copies are asked there (vsCurrentTargetId).
-	target    func() string
+	target func() string
+	// dest is that computer in words (driveInspDest).
+	dest      func() string
 	current   func() *DriveInspector
 	setVSSWin func(*VSSWindow)
 	vss       func() *vssCache
@@ -363,6 +366,7 @@ func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
 		current: func() *DriveInspector { return j.insp }, setVSSWin: func(w *VSSWindow) { j.vssWin = w }, vss: j.vssAll,
 		paused: func() bool { return j.row(row).State == "paused" }, sync: func() { j.run("sync", row) },
 		target: func() string { _, _, id := j.jobPlan(j.row(row)); return id },
+		dest:   func() string { _, dest, _ := j.jobPlan(j.row(row)); return dest },
 	}
 	h.closed = func(n *DriveInspector) {
 		if j.insp == n {
@@ -440,7 +444,7 @@ func newDriveInspector(h *inspEnv, server, agent, job string, items []DriveItem,
 	n.primary = primary
 	n.d = ui.NewDrawer("Drive Inspector", body, n.retry, n.primary)
 	n.d.Width = 440
-	n.d.SetHead(n.badge, n.pills)
+	n.d.Cross(true).SetHead(n.badge, n.pills)
 	n.d.OnClose = func() {
 		if h.closed != nil {
 			h.closed(n)
@@ -555,7 +559,11 @@ func (n *DriveInspector) render() {
 	}
 	n.verSec.Hidden = true
 	if it.Pair != nil {
-		if v := verifyBox(*it, "this computer"); v != nil {
+		dest := "this computer"
+		if n.h.dest != nil {
+			dest = n.h.dest()
+		}
+		if v := verifyBox(*it, dest); v != nil {
 			n.verBox.Children = []ui.Widget{v}
 			n.verSec.Hidden = false
 		}

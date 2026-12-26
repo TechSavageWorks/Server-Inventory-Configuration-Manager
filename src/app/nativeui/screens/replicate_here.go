@@ -96,7 +96,7 @@ func (r *Replicate) OpenHere() {
 	w.progress = ui.VBox(6, ui.HBox(8, ui.Text("Installing the agent service on this server…", 12.5, ui.WeightSemibold, ui.ToneText), w.elapsed), bar)
 	w.progress.Hidden = true
 	w.res = ui.VBox(8)
-	src := ui.VBox(8, ui.Text("Use as a source server (sending)", 13, ui.WeightBold, ui.ToneText), w.intro, w.setup, w.progress, w.res)
+	src := ui.VBox(8, tipText("Use as a source server (sending)", 12.5, 11.5, ui.WeightBold, "#101828"), w.intro, w.setup, w.progress, w.res)
 
 	w.recv = ui.SecondaryButton("Set up as target receiver", "", func() {
 		w.closeFn()
@@ -104,16 +104,16 @@ func (r *Replicate) OpenHere() {
 			r.OpenTool("diskcopy")
 		}
 	})
-	tgt := ui.VBox(8, ui.Text("Use as a target server (receiving)", 13, ui.WeightBold, ui.ToneText),
+	tgt := ui.VBox(8, tipText("Use as a target server (receiving)", 12.5, 11.5, ui.WeightBold, "#101828"),
 		formHelp("Receive disk and drive copies from source servers, run live cutovers, or boot copies here. Configure the target receiver folder, port, and pairing details in Receive and send disks."),
 		ui.HBox(0, w.recv, ui.Spacer()))
 	sect := func(b *ui.Box) *ui.Box {
 		b.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{BorderSides: &[4]bool{true, false, false, false}, Border: x.Theme.Line, BorderW: 1, Padding: ui.Insets{Top: 12}}
+			return ui.Style{Background: x.Theme.Themed(ui.Hex("#f8f9fb"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#e4e8ef"), ui.TwinFill), BorderW: 1, Radius: 9, Padding: ui.Insets{Top: 8, Right: 9.4, Bottom: 8, Left: 9.4}}
 		}
 		return b
 	}
-	body := ui.VBox(14, w.statusCard, sect(src), sect(tgt))
+	body := ui.VBox(12, w.statusCard, sect(src), sect(tgt))
 
 	w.why = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.why.Wrap, w.why.Shrink = true, true
@@ -121,7 +121,7 @@ func (r *Replicate) OpenHere() {
 	w.copyAll = ui.SecondaryButton("Copy all", "", w.doCopyAll)
 	w.copyAll.Base().Hidden = true
 	w.goB = ui.PrimaryButton("Install the agent", w.start)
-	w.d = ui.NewDrawer("This computer’s role — "+name, body, w.cancel, w.copyAll, w.goB)
+	w.d = ui.NewDrawer("This computer’s role — "+name, body, w.cancel, w.copyAll, w.goB).Cross(false)
 	w.d.Width = 520
 	w.d.SetFootLead(ui.Spacer(), w.why)
 	w.d.OnClose = func() {
