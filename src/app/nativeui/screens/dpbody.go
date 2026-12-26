@@ -244,3 +244,10 @@ func quietTick(cs ...*ui.Checkbox) {
 		c.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#52647c"), ui.TwinText) }
 	}
 }
+
+// dpEmpty is p.dp-empty: what an empty details pane says to do.
+func dpEmpty(text string) ui.Widget {
+	b := ui.VBox(0, bodyText(text, 12.5, ui.WeightNormal, "#52647c"))
+	b.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Top: x.FzSize(12.5, 10.5)}} }
+	return b
+}

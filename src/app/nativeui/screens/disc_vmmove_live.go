@@ -639,9 +639,7 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 // mvFixChip is vmChip with the fix-up's own words.
 func mvFixChip(status, word string) ui.Widget {
 	c := vmChip(status)
-	if p, ok := c.(*vmPillW); ok {
-		p.text = word
-	}
+	c.text = word
 	return c
 }
 

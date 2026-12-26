@@ -133,6 +133,7 @@ func (h *vmToolHead) sync(state json.RawMessage, busy bool) {
 	if !busy && !(v.b("running") && vmActionTool(v.s("action")) == h.tool) && (h.Held == nil || h.Held()) {
 		why, label, tool = vmBusyWhy(v, other)
 	}
+	h.sel.Disabled = busy || h.saving || v.b("running")
 	showBusy(h.Busy, h.busyText, h.busyOpen, why, label, tool, h.OpenTool)
 	if n := v.n("inventorySerial"); !h.Target.Hidden && !h.loading && !h.saving && (!h.loaded || n != h.serial) {
 		h.loadPlan(n)

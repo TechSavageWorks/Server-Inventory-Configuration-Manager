@@ -677,6 +677,9 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	c.PushClip(head)
 	if l.Checks {
 		paintTick(x, c, Rect{head.X - l.scrollX + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15}, l.allChecked())
+		if !l.allChecked() && l.someChecked() {
+			paintPart(x, c, Rect{head.X - l.scrollX + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15})
+		}
 		l.paintGrip(c, t, Rect{head.X - l.scrollX, head.Y, ListCheckW, head.H})
 	}
 	hf := l.headFont()
@@ -753,6 +756,24 @@ func (l *List) allChecked() bool {
 		}
 	}
 	return true
+}
+
+// someChecked is whether any row shown is ticked.
+func (l *List) someChecked() bool {
+	for _, k := range l.order {
+		if l.Checked[k] && !IsGroupRow(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// paintPart draws the tick box of a list with only some rows ticked
+// (indeterminate): the filled box with a bar.
+func paintPart(x *Ctx, c Canvas, box Rect) {
+	t := x.Theme
+	c.FillRoundRect(box, 3, t.Primary)
+	c.FillRect(Rect{box.X + 3, box.Y + box.H/2 - 1, box.W - 6, 2}, t.OnPrimary)
 }
 
 // paintTick draws the page's 15 px tick box (accent-color: primary).

@@ -150,6 +150,10 @@ func (u *UI) showFocus() {
 	}
 	root := u.rootOf(u.focus)
 	for w := Parent(root, u.focus); w != nil; w = Parent(root, w) {
+		if s, ok := w.(partShower); ok {
+			s.ShowPart(x, where())
+			continue
+		}
 		s, ok := w.(*Scroll)
 		if !ok || s.max() <= 0 {
 			continue
@@ -197,9 +201,11 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	}
 	clip := Rect{0, 0, u.size.W, u.size.H}
 	for w := Parent(layer, u.focus); w != nil; w = Parent(layer, w) {
-		switch w.(type) {
+		switch v := w.(type) {
 		case *Scroll, *HScroll:
 			clip = clip.Intersect(w.Base().Bounds.Inset(Uniform(-5)))
+		case viewer:
+			clip = clip.Intersect(v.ViewRect().Inset(Uniform(-2)))
 		}
 	}
 	c.PushClip(clip)

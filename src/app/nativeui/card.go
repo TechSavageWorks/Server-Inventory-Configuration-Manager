@@ -19,7 +19,7 @@ type ToolCard struct {
 	// halves the gaps: there is little room.
 	NoHead bool
 	// Dock is a list tool's card (.dock-list): wider padding, and DockGap
-	// (scaled; 8 px when 0) between its parts.
+	// (scaled; 8 px when 0, none below) between its parts.
 	Dock    bool
 	DockGap float64
 }
@@ -87,6 +87,8 @@ func (k *ToolCard) Layout(x *Ctx, r Rect) {
 		k.body.Gap = 8
 		if k.DockGap > 0 {
 			k.body.Gap = k.DockGap * sp
+		} else if k.DockGap < 0 {
+			k.body.Gap = 0
 		}
 		k.body.Style.Padding = Insets{Top: top, Right: side, Bottom: top, Left: side}
 	}

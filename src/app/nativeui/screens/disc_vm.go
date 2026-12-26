@@ -525,6 +525,7 @@ func (s *VmPlatforms) render() {
 		s.message.Tone = ui.ToneBad
 	}
 	discSay(s.message, msg)
+	s.target.Disabled = s.busy || v.b("running")
 	// Another VMware step that is not a read holds the reads.
 	why := ""
 	if v.b("running") && !vmIsReadAction(v.s("action")) {

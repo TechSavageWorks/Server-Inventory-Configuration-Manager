@@ -867,7 +867,7 @@ func (a *Alerts) pickKey(key string, byHand bool) {
 		a.pane.SetHead("Nothing selected", "")
 		a.paneOn.Hidden, a.paneRm.Hidden = true, true
 		a.tasks.Danger = nil
-		a.paneBody.Children = []ui.Widget{formHelp("Add a channel, then pick it or a rule here to change its settings.")}
+		a.paneBody.Children = []ui.Widget{dpEmpty("Add a channel, then pick it or a rule here to change its settings.")}
 		a.relayout()
 		return
 	}

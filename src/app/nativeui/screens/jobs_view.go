@@ -521,7 +521,7 @@ func (j *Jobs) load() {
 		}
 		if pmErr == nil {
 			j.plansMore = pm
-			j.planBtn.Hidden = pm != nil && len(pm.Plans) == 0
+			j.planBtn.Hidden = err == nil && (pm == nil || len(pm.Plans) == 0) && len(st.Summary.Plans) == 0
 		}
 		if err != nil {
 			j.loadErr = err.Error()
@@ -588,7 +588,7 @@ func (j *Jobs) refresh() {
 			}
 		}
 		if s.ID == "attention" {
-			tile.Alert = n > 0
+			tile.Alert, tile.Dim = n > 0, n == 0
 			tile.Sub = s.Sub
 			if n > 0 {
 				tile.Sub = "Blocked across stages"
@@ -852,7 +852,7 @@ func (j *Jobs) showPane() {
 			msg = "The list could not be read: " + j.loadErr
 		}
 		j.pane.SetWhere(nil)
-		j.body.Children = []ui.Widget{ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)}
+		j.body.Children = []ui.Widget{dpEmpty(msg)}
 		j.arrange(nil)
 		j.tasks.Head = ""
 		return

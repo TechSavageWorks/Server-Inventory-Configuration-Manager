@@ -678,7 +678,7 @@ func (h *Hosts) show(key string, byHand bool) {
 	paneTasks(h.tasks, nil, nil)
 	if dv == nil {
 		h.pane.SetHead("Nothing selected", "")
-		h.body.Children = []ui.Widget{discHelp(haEmpty)}
+		h.body.Children = []ui.Widget{dpEmpty(haEmpty)}
 		return
 	}
 	if dv.Rec == nil {

@@ -787,7 +787,7 @@ func (s *ServerList) show(key string, byHand bool) {
 	if r == nil {
 		s.setTasks(nil)
 		s.pane.SetHead("Nothing selected", "")
-		s.body.Children = []ui.Widget{discHelp(rdEmpty)}
+		s.body.Children = []ui.Widget{dpEmpty(rdEmpty)}
 		return
 	}
 	if r.Local {

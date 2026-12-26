@@ -226,7 +226,9 @@ func (h *HvBuild) checksTable(results []map[string]any) ui.Widget {
 		case ev != nil && !showEv:
 			fix.Children = append(fix.Children, ui.SecondaryButton("Evidence", "", func() { h.openFold(evTitle, ev, ui.DrawerWide) }))
 		}
-		row := ui.HBox(10, hbCell(ui.HBox(0, runChip(w[0], w[1]), ui.Spacer()), 120), hbCell(check, 0), hbCell(hbLine(hbStr(r, "target"), tone), 150), hbCell(hbLine(hbStr(r, "expected"), tone), 170), hbCell(hbLine(hbStr(r, "actual"), tone), 170), hbCell(fix, 110))
+		chip := runChip(w[0], w[1])
+		chip.minW = 0 // .hb-check-table
+		row := ui.HBox(10, hbCell(ui.HBox(0, chip, ui.Spacer()), 120), hbCell(check, 0), hbCell(hbLine(hbStr(r, "target"), tone), 150), hbCell(hbLine(hbStr(r, "expected"), tone), 170), hbCell(hbLine(hbStr(r, "actual"), tone), 170), hbCell(fix, 110))
 		t.Children = append(t.Children, row)
 		if showEv {
 			t.Children = append(t.Children, noteIn(ev, "#f8fafc", "#dbe3ee"))

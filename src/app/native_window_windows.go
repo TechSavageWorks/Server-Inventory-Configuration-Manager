@@ -104,6 +104,7 @@ func (app *application) openNativeWindow(address string) bool {
 	api := screens.WithRoles(client)
 	jobs := screens.NewJobs(api)
 	jobs.Places = screens.NewPlaces(api)
+	jobs.Places.ServeTables()
 	jobs.Relayout = relayout
 	wizard := screens.NewNewMigration(api)
 	wizard.Relayout = relayout

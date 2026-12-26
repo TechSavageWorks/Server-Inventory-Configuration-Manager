@@ -150,8 +150,19 @@ func (p *VmPlan) relayout() {
 
 // vpSection is .migrate-section: a bordered white section with its title.
 func vpSection(title *ui.Label, kids ...ui.Widget) *ui.Box {
-	b := ui.VBox(8, append([]ui.Widget{title}, kids...)...)
+	head := ui.VBox(2.8, title)
+	for len(kids) > 0 {
+		l, ok := kids[0].(*ui.Label)
+		if !ok {
+			break // the lines of help belong to the title
+		}
+		head.Children, kids = append(head.Children, l), kids[1:]
+	}
+	b := ui.VBox(5.6, append([]ui.Widget{head}, kids...)...)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		if x.ViewH() <= 720 {
+			return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
+		}
 		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 1 + 12*x.Sp(), Right: 1 + 14*x.Sp(), Bottom: 1 + 12*x.Sp(), Left: 1 + 14*x.Sp()}}
 	}
 	return b
@@ -199,8 +210,8 @@ func (p *VmPlan) build() {
 	// New cluster size.
 	p.capTitle = vpTitle("New cluster size")
 	p.capHelp = vpHelp("")
-	p.capGrid = newDxGrid(150, 12, 8)
-	p.capGrid.Bottom = true
+	p.capGrid = newDxGrid(150, 8.4, 5.6)
+	p.capGrid.Stretch = true
 	for _, f := range vmCapacityFields {
 		f := f
 		in := vpField("", f.label, 0, func(string) {
@@ -213,7 +224,7 @@ func (p *VmPlan) build() {
 		p.capFields = append(p.capFields, in)
 		lab := vmText(f.label, 12, 650, ui.ToneText)
 		lab.Wrap = true
-		p.capGrid.Children = append(p.capGrid.Children, ui.VBox(4, lab, in))
+		p.capGrid.Children = append(p.capGrid.Children, ui.VBox(2.8, lab, ui.Spacer(), in))
 	}
 	p.capAuto = ui.NewCheckbox("Fill from the hosts being reused. One node per host with the smallest host's cores and memory, and the reused LUNs as storage. Typing a value turns this off.", false, func(on bool) {
 		if !p.isRolling() {
@@ -228,7 +239,7 @@ func (p *VmPlan) build() {
 		}
 	})
 	p.capAuto.Wrap = true
-	p.sizingBox = ui.VBox(4)
+	p.sizingBox = ui.VBox(2.8)
 	capSec := vpSection(p.capTitle, p.capHelp, p.capGrid, p.capAuto, p.sizingBox)
 
 	// Stages (rolling).
@@ -253,21 +264,23 @@ func (p *VmPlan) build() {
 	// Waves.
 	what := richHelp("**What is a wave?** A group of VMs you move together in one maintenance window, for example wave 1 on Friday night and wave 2 the week after. Small waves keep each cutover short and let you test before moving the next group.")
 	how := richHelp("**Suggest waves** is a starting point: powered-off, test and development VMs first, one domain controller early and the others last (never two together), each database server alone, servers of one application together, and VMware system and backup appliances left out. Each VM says why it was put where it is. Then change anything: drag VMs between waves, rename a wave, give it a planned date, move waves up or down, split or merge them. VMs you place by hand are kept when you suggest again.")
-	p.waveSize = vpField("", "VMs per wave", 70, nil)
+	p.waveSize = vpField("", "VMs per wave", 76, nil)
 	p.waveSize.Placeholder = "Auto"
 	p.waveSize.Tooltip = "Leave empty for Auto: about four waves of running servers, 2 to 10 VMs each"
 	p.waveReset = ui.NewCheckbox("Also replace VMs I placed by hand", false, nil)
+	p.waveReset.Weight = 650
 	p.suggestB = ui.SecondaryButton("Suggest waves", "", p.suggestWaves)
 	addWave := ui.SecondaryButton("New wave", "", p.newWave)
 	p.waveSearch = ui.NewTextField("Search VMs", func(string) { p.renderBoard(); p.relayout() })
-	p.waveSearch.Height, p.waveSearch.FixedW = 28, 180
+	p.waveSearch.Height, p.waveSearch.FixedW = 28, 320
 	p.waveSum = vmText("", 12, ui.WeightNormal, ui.ToneMuted)
 	p.waveSum.Wrap, p.waveSum.Shrink = true, true
-	wt := ui.HBox(8, vmText("VMs per wave", 12, ui.WeightNormal, ui.ToneText), p.waveSize, p.waveReset, p.suggestB, addWave, p.waveSearch, grow(p.waveSum))
+	wt := ui.HBox(5.6, vmText("VMs per wave", 12, 650, ui.ToneText), p.waveSize, p.waveReset, p.suggestB, addWave, p.waveSearch, grow(p.waveSum))
 	wt.Align, wt.Wrap = ui.AlignCenter, true
 	p.bulkBox = ui.VBox(6)
-	p.board = newDxGrid(280, 10, 10)
-	tableLink := ui.NewLinkButton("All VMs in a table (notes, hold and exclude)…", p.openTable)
+	p.board = newDxGrid(280, 7, 7)
+	p.board.Stretch = true
+	tableLink := hbFold("All VMs in a table (notes, hold and exclude)", 12.5, true, "#1b2942", p.openTable)
 	waves := vpSection(vpTitle("Waves"), what, how, wt, p.bulkBox, p.board, tableLink)
 
 	// Save and the runbook.
@@ -287,7 +300,7 @@ func (p *VmPlan) build() {
 	p.status = vmText("", 12, ui.WeightNormal, ui.ToneMuted)
 	p.status.Wrap, p.status.Hidden = true, true
 
-	p.content = ui.VBox(8, scen, capSec, p.stagesSec, maps, waves, row, p.status)
+	p.content = ui.VBox(8.4, scen, capSec, p.stagesSec, maps, waves, row, p.status)
 	p.content.Hidden = true
 	p.scroll = ui.NewScroll(ui.VBox(8, p.empty, p.content, p.log.Link))
 	p.scroll.Grow = 1
@@ -494,6 +507,7 @@ func (p *VmPlan) markDirty() {
 func (p *VmPlan) syncButtons() {
 	has := p.m.plan != nil
 	p.saveB.Disabled = p.locked() || !has
+	p.target.Disabled = p.busy || p.v.b("running")
 	p.suggestB.Disabled = p.locked() || !has
 	p.runbookB.Disabled = p.busy || p.v.b("running") || p.running || !has
 	for i, k := range []string{"runbookPath", "runbookDocxPath", "runbookDocxPath", "planCsvPath"} {
@@ -678,7 +692,7 @@ func (p *VmPlan) renderSizing() {
 	}
 	line := vmText("Moving "+vmPlural(s.i("vms"), "VM")+": "+formatCount(s.i("vcpus"))+" vCPU, "+formatBytesShort(s.n("memoryBytes"))+" memory, "+formatBytesShort(s.n("usedBytes"))+" used ("+formatBytesShort(s.n("provisionedBytes"))+" provisioned).", 12, ui.WeightNormal, ui.ToneText)
 	line.Wrap, line.Shrink = true, true
-	head := ui.HBox(10, runChip(text, cls), grow(line))
+	head := ui.HBox(7, runChip(text, cls), grow(line))
 	head.Align = ui.AlignCenter
 	p.sizingBox.Children = append(p.sizingBox.Children, head)
 	if s.b("configured") {
@@ -704,7 +718,7 @@ func (p *VmPlan) renderMaps() {
 			src += " (VLAN " + n.s("sourceVlan") + ")"
 		}
 		name := vpField(n.s("targetName"), "New network for "+n.s("source"), 0, func(v string) { n["targetName"] = v; p.markDirty() })
-		vlan := vpField(n.s("targetVlan"), "New VLAN for "+n.s("source"), 70, func(v string) { n["targetVlan"] = v; p.markDirty() })
+		vlan := vpField(n.s("targetVlan"), "New VLAN for "+n.s("source"), 0, func(v string) { n["targetVlan"] = v; p.markDirty() })
 		netRows = append(netRows, []any{src, name, vlan})
 	}
 	reuseOf := map[string]jv{}
@@ -741,8 +755,11 @@ func (p *VmPlan) renderMaps() {
 	if len(storeRows) == 0 {
 		store.empty.Text = "No datastores."
 	}
-	e := newEqualCols(2, 10)
-	e.Top = true
+	net.Cols.Key, store.Cols.Key = "vmNetBody", "vmStoreBody"
+	net.tall()
+	store.tall()
+	e := newEqualCols(2, 7)
+	e.Stretch = true
 	e.Children = []ui.Widget{net, store}
 	p.mapsBox.Children = []ui.Widget{e}
 }

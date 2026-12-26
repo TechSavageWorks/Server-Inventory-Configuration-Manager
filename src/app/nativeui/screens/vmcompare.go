@@ -659,6 +659,8 @@ func (c *VmCompare) render() {
 		rows = append(rows, row)
 	}
 	t := vmTable([]string{"Area", "Before", "After", "Added", "Removed", "Changed", "Expected"}, rows)
+	t.Cols.Key = "vmCompareBody"
+	t.tall()
 	t.OnRow = func(i int) {
 		if i >= 0 && i < len(c.datasets) {
 			c.openDataset(c.datasets[i])

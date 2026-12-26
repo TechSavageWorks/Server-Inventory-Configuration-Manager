@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -411,8 +412,14 @@ func vmSection(title, sub string, body ...ui.Widget) ui.Widget {
 // and the rest shared out, as an auto-layout HTML table.
 type vmTableW struct {
 	ui.Node
-	heads []*ui.Label
+	// Cols sorts and resizes the columns, as every table of the page does.
+	Cols ui.TableCols
+	// MaxH is the height past which the rows scroll under the headings
+	// (.vm-table-wrap: 360, 230 in a window up to 720 high); 0 shows all.
+	MaxH  float64
 	cells [][]ui.Widget
+	ids   []int // each row's place in the order it was given
+	by    string
 	empty *ui.Label
 	colW  []float64
 	rowH  []float64
@@ -435,9 +442,78 @@ type vmTableW struct {
 	barH     float64
 	drag     bool
 	grab     float64
+	sy       float64
+	contentH float64 // the rows
+	barW     float64
+	dragV    bool
 }
 
 const vmTBarH = 10.0
+
+// tall lets the table scroll its own rows once it is higher than the
+// page's box around it.
+func (t *vmTableW) tall() *vmTableW { t.MaxH = 360; return t }
+
+// shownText is what a cell shows, for sorting by it (tsCellText).
+func shownText(w ui.Widget) string {
+	if w == nil || !ui.Visible(w) {
+		return ""
+	}
+	switch c := w.(type) {
+	case *ui.Label:
+		return c.Text
+	case *ui.TextField:
+		return c.Value
+	case *ui.Select:
+		for _, o := range c.Options {
+			if o.Value == c.Value {
+				return o.Text
+			}
+		}
+		return ""
+	case *ui.LinkButton:
+		return c.Text
+	case *ui.Button:
+		return c.Text
+	case *vmPillW:
+		return c.text
+	}
+	var parts []string
+	for _, k := range w.Base().Children {
+		if s := shownText(k); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// arrange puts the rows in the order the table is sorted in now.
+func (t *vmTableW) arrange() {
+	if t.empty != nil {
+		return
+	}
+	col, desc := t.Cols.Sorted()
+	by := fmt.Sprint(col, desc)
+	if by == t.by {
+		return
+	}
+	t.by = by
+	n := len(t.cells)
+	given, texts := make([][]ui.Widget, n), make([][]string, n)
+	for i, id := range t.ids {
+		given[id] = t.cells[i]
+	}
+	for i, r := range given {
+		for _, c := range r {
+			texts[i] = append(texts[i], shownText(c))
+		}
+	}
+	t.ids, t.Children = t.Cols.Order(texts), t.Children[:0]
+	for i, id := range t.ids {
+		t.cells[i] = given[id]
+		t.Children = append(t.Children, given[id]...)
+	}
+}
 
 // vmCell turns a cell value into a widget: a string, a widget or nil.
 func vmCellW(v any) ui.Widget {
@@ -456,13 +532,7 @@ func vmCellW(v any) ui.Widget {
 }
 
 func vmTable(heads []string, rows [][]any) *vmTableW {
-	t := &vmTableW{hoverRow: -1}
-	for _, h := range heads {
-		l := vmText(h, 12, ui.WeightSemibold, ui.ToneText)
-		l.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#334156"), ui.TwinText) }
-		t.heads = append(t.heads, l)
-		t.Children = append(t.Children, l)
-	}
+	t := &vmTableW{hoverRow: -1, by: "-1 false", Cols: ui.TableCols{Heads: heads}}
 	for _, r := range rows {
 		var line []ui.Widget
 		for i := range heads {
@@ -474,6 +544,7 @@ func vmTable(heads []string, rows [][]any) *vmTableW {
 			line = append(line, w)
 			t.Children = append(t.Children, w)
 		}
+		t.ids = append(t.ids, len(t.cells))
 		t.cells = append(t.cells, line)
 	}
 	if len(rows) == 0 {
@@ -483,58 +554,67 @@ func vmTable(heads []string, rows [][]any) *vmTableW {
 	return t
 }
 
-const vmTPadX, vmTPadY = 8.0, 5.0
+// pads are the cells' padding (6 and 5 x 8, times --sp).
+func (t *vmTableW) pads(x *ui.Ctx) (px, headY, cellY float64) {
+	sp := x.Sp()
+	return 8 * sp, 6 * sp, 5 * sp
+}
 
+func (t *vmTableW) headFont(x *ui.Ctx) ui.Font {
+	return x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightSemibold)
+}
+
+const vmTSortW = 14.0
+
+// widths are the columns' own widths, padding and all, in w.
 func (t *vmTableW) widths(x *ui.Ctx, w float64) []float64 {
-	n := len(t.heads)
-	nat := make([]float64, n)
-	minW := make([]float64, n)
-	for i, h := range t.heads {
-		hw := h.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W
-		nat[i], minW[i] = hw, math.Min(hw, 90)
+	n := len(t.Cols.Heads)
+	px, _, _ := t.pads(x)
+	f := t.headFont(x)
+	nat, minW := make([]float64, n), make([]float64, n)
+	for i, h := range t.Cols.Heads {
+		hw := x.Measure(f, h).W + 2*px
+		if t.OnHead == nil && t.Cols.CanSort(i) {
+			hw += vmTSortW
+		}
+		// Headings never wrap, so no column is narrower than its own.
+		nat[i], minW[i] = hw, hw
 	}
 	for _, r := range t.cells {
 		for i, c := range r {
-			nat[i] = math.Max(nat[i], c.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W)
+			cw := ui.MeasureOf(x, c, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W + 2*px
+			nat[i] = math.Max(nat[i], cw)
+			minW[i] = math.Max(minW[i], math.Min(cw, 60+2*px))
 		}
 	}
-	inner := w - float64(n)*2*vmTPadX
 	total := 0.0
-	for i := range nat {
-		minW[i] = math.Max(minW[i], math.Min(nat[i], 60))
-		total += nat[i]
+	for _, v := range nat {
+		total += v
 	}
 	out := make([]float64, n)
-	if t.NoWrap && total > inner {
+	if t.NoWrap && total > w {
 		// Whole pixels, so a cell's last letter is never clipped.
 		for i := range nat {
 			out[i] = math.Ceil(nat[i]) + 1
 		}
 		return out
 	}
-	if total <= inner {
-		extra := (inner - total) / float64(n)
+	if total <= w {
+		// Room to spare goes to the columns in proportion, as in a browser.
 		for i := range nat {
-			out[i] = nat[i] + extra
+			out[i] = nat[i] * w / total
 		}
 		return out
 	}
 	// Shrink the widest columns first, never below their minimum.
 	copy(out, nat)
 	for iter := 0; iter < 40; iter++ {
-		sum := 0.0
-		for _, v := range out {
-			sum += v
+		over, flex := -w, 0.0
+		for i, v := range out {
+			over += v
+			flex += math.Max(0, v-minW[i])
 		}
-		over := sum - inner
-		if over <= 0.5 {
-			break
-		}
-		flex := 0.0
-		for i := range out {
-			flex += math.Max(0, out[i]-minW[i])
-		}
-		if flex <= 0 {
+		if over <= 0.5 || flex <= 0 {
 			break
 		}
 		for i := range out {
@@ -545,60 +625,88 @@ func (t *vmTableW) widths(x *ui.Ctx, w float64) []float64 {
 }
 
 func (t *vmTableW) measureRows(x *ui.Ctx, w float64) float64 {
-	if t.empty != nil {
-		t.colW = []float64{w}
-	} else {
-		t.colW = t.widths(x, w)
-	}
-	t.headH = 0
-	for i, h := range t.heads {
-		if i < len(t.colW) {
-			t.headH = math.Max(t.headH, h.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).H)
+	px, hy, cy := t.pads(x)
+	t.arrange()
+	place := func(w float64) {
+		if t.colW = t.Cols.Lay(t.widths(x, w), w); t.empty != nil {
+			t.contentH = ui.MeasureOf(x, t.empty, ui.Size{W: w - 2*px, H: math.Inf(1)}).H + 2*cy
+			return
+		}
+		t.contentH, t.rowH = 0, t.rowH[:0]
+		for i, r := range t.cells {
+			h := 0.0
+			for i, c := range r {
+				h = math.Max(h, ui.MeasureOf(x, c, ui.Size{W: math.Max(1, t.colW[i]-2*px), H: math.Inf(1)}).H)
+			}
+			if h += 2 * cy; i > 0 {
+				h++ // the line between rows
+			}
+			t.rowH = append(t.rowH, h)
+			t.contentH += h
 		}
 	}
-	t.headH += 2 * 6
-	total := t.headH
-	t.rowH = t.rowH[:0]
-	for _, r := range t.cells {
-		h := 0.0
-		for i, c := range r {
-			h = math.Max(h, c.Measure(x, ui.Size{W: t.colW[i], H: math.Inf(1)}).H)
-		}
-		h += 2 * vmTPadY
-		t.rowH = append(t.rowH, h)
-		total += h
+	t.headH = ui.LineHeight(t.headFont(x)) + 2*hy + 1
+	t.barW, t.barH = 0, 0
+	place(w)
+	max := t.MaxH
+	if max > 0 && x.ViewH() <= 720 {
+		max = math.Min(max, 230)
 	}
-	if t.empty != nil {
-		total += t.empty.Measure(x, ui.Size{W: w, H: math.Inf(1)}).H + 2*vmTPadY
+	if max > 0 && t.headH+t.contentH+2 > max {
+		t.barW = vmTBarH
+		place(w - t.barW)
 	}
-	t.contentW, t.barH = w, 0
-	if t.empty == nil {
-		t.contentW = 0
-		for _, cw := range t.colW {
-			t.contentW += cw + 2*vmTPadX
-		}
-		if t.contentW > w+0.5 {
-			t.barH = vmTBarH
-		}
+	t.contentW = 0
+	for _, cw := range t.colW {
+		t.contentW += cw
 	}
-	return total + 2 + t.barH
+	if t.contentW > w-t.barW+0.5 {
+		t.barH = vmTBarH
+	}
+	h := t.headH + t.contentH + 2 + t.barH
+	if t.barW > 0 {
+		h = max
+	}
+	return h
 }
 
-func (t *vmTableW) maxX() float64 { return math.Max(0, t.contentW-(t.Bounds.W-2)) }
+// ViewRect is the rows' view, under the headings and beside the bars.
+func (t *vmTableW) ViewRect() ui.Rect {
+	r := t.Bounds
+	return ui.Rect{X: r.X + 1, Y: r.Y + 1 + t.headH, W: r.W - 2 - t.barW, H: math.Max(0, r.H-2-t.headH-t.barH)}
+}
+
+func (t *vmTableW) maxX() float64 { return math.Max(0, t.contentW-t.ViewRect().W) }
+func (t *vmTableW) maxY() float64 {
+	if t.barW == 0 {
+		return 0
+	}
+	return math.Max(0, t.contentH-t.ViewRect().H)
+}
 
 // bar is the sideways scroll bar's thumb, or an empty rect.
 func (t *vmTableW) bar() ui.Rect {
 	if t.barH == 0 {
 		return ui.Rect{}
 	}
-	r := t.Bounds
-	track := r.W - 2
-	w := math.Max(24, track*track/t.contentW)
+	r := t.ViewRect()
+	w := math.Max(24, r.W*r.W/t.contentW)
 	pos := 0.0
 	if m := t.maxX(); m > 0 {
-		pos = (track - w) * t.sx / m
+		pos = (r.W - w) * t.sx / m
 	}
-	return ui.Rect{X: r.X + 1 + pos, Y: r.Bottom() - 1 - vmTBarH + 1, W: w, H: vmTBarH - 2}
+	return ui.Rect{X: r.X + pos, Y: t.Bounds.Bottom() - vmTBarH, W: w, H: vmTBarH - 2}
+}
+
+// barV is the rows' scroll bar's thumb, or an empty rect.
+func (t *vmTableW) barV() ui.Rect {
+	m := t.maxY()
+	if m == 0 {
+		return ui.Rect{}
+	}
+	r := t.ViewRect()
+	h := math.Max(24, r.H*r.H/t.contentH)
+	return ui.Rect{X: r.Right() + 1, Y: r.Y + (r.H-h)*t.sy/m, W: vmTBarH - 2, H: h}
 }
 
 func (t *vmTableW) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
@@ -607,40 +715,39 @@ func (t *vmTableW) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 
 func (t *vmTableW) Layout(x *ui.Ctx, r ui.Rect) {
 	t.Bounds = r
+	px, _, cy := t.pads(x)
 	t.measureRows(x, r.W-2)
 	t.sx = math.Max(0, math.Min(t.sx, t.maxX()))
-	cx := r.X + 1 - t.sx
-	for i, h := range t.heads {
-		w := 60.0
-		if t.empty == nil {
-			w = t.colW[i]
-		}
-		hs := h.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
-		h.Layout(x, ui.Rect{X: cx + vmTPadX, Y: r.Y + 1 + 6, W: math.Min(hs.W, w), H: hs.H})
-		cx += w + 2*vmTPadX
-	}
-	y := r.Y + 1 + t.headH
+	t.sy = math.Max(0, math.Min(t.sy, t.maxY()))
+	y := r.Y + 1 + t.headH - t.sy
 	for ri, row := range t.cells {
-		cx := r.X + 1 - t.sx
+		cx, ty := r.X+1-t.sx, y+cy
+		if ri > 0 {
+			ty++
+		}
 		for i, c := range row {
-			cs := c.Measure(x, ui.Size{W: t.colW[i], H: math.Inf(1)})
-			w := t.colW[i]
+			w := math.Max(1, t.colW[i]-2*px)
+			cs := ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)})
+			cw := w
 			if _, ok := c.(*ui.Label); !ok {
-				w = math.Min(cs.W, t.colW[i])
+				cw = math.Min(cs.W, w)
 			}
-			c.Layout(x, ui.Rect{X: cx + vmTPadX, Y: y + vmTPadY, W: w, H: cs.H})
-			cx += t.colW[i] + 2*vmTPadX
+			c.Layout(x, ui.Rect{X: cx + px, Y: ty, W: cw, H: cs.H})
+			cx += t.colW[i]
 		}
 		y += t.rowH[ri]
 	}
 	if t.empty != nil {
-		es := t.empty.Measure(x, ui.Size{W: r.W - 2*vmTPadX, H: math.Inf(1)})
-		t.empty.Layout(x, ui.Rect{X: r.X + 1 + vmTPadX, Y: y + vmTPadY, W: r.W - 2*vmTPadX, H: es.H})
+		es := ui.MeasureOf(x, t.empty, ui.Size{W: r.W - 2*px, H: math.Inf(1)})
+		t.empty.Layout(x, ui.Rect{X: r.X + 1 + px, Y: y + cy, W: r.W - 2*px, H: es.H})
 	}
 }
 
 func (t *vmTableW) rowAt(p ui.Point) int {
-	y := t.Bounds.Y + 1 + t.headH
+	if !t.ViewRect().Contains(p) {
+		return -1
+	}
+	y := t.Bounds.Y + 1 + t.headH - t.sy
 	for i, h := range t.rowH {
 		if p.Y >= y && p.Y < y+h {
 			return i
@@ -651,54 +758,54 @@ func (t *vmTableW) rowAt(p ui.Point) int {
 }
 
 func (t *vmTableW) Paint(x *ui.Ctx, c ui.Canvas) {
-	r := t.Bounds
-	line := x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill)
-	c.FillRoundRect(r, 8, x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill))
-	c.PushClip(r)
-	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: t.headH + 1}, x.Theme.Themed(ui.Hex("#f5f7fa"), ui.TwinFill))
+	r, view := t.Bounds, t.ViewRect()
+	px, _, _ := t.pads(x)
+	line := x.Theme.Themed(ui.Hex("#e6eaf0"), ui.TwinFill)
+	c.FillRoundRect(r, 9, x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill))
+	head := x.Theme.Themed(ui.Hex("#f8f9fb"), ui.TwinFill)
+	c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: t.headH + 1}, 9, head)
+	c.FillRect(ui.Rect{X: r.X, Y: r.Y + t.headH - 9, W: r.W, H: 9}, head)
 	c.FillRect(ui.Rect{X: r.X, Y: r.Y + t.headH, W: r.W, H: 1}, x.Theme.Themed(ui.Hex("#e9edf2"), ui.TwinFill))
-	y := r.Y + 1 + t.headH
+	c.PushClip(view)
+	y := view.Y - t.sy
 	for i, h := range t.rowH {
+		row := ui.Rect{X: view.X, Y: y, W: view.W, H: h}
 		if t.RowFill != nil {
-			if col := t.RowFill(i); col.A > 0 {
-				c.FillRect(ui.Rect{X: r.X + 1, Y: y, W: r.W - 2, H: h}, x.Theme.Themed(col, ui.TwinFill))
+			if col := t.RowFill(t.ids[i]); col.A > 0 {
+				c.FillRect(row, x.Theme.Themed(col, ui.TwinFill))
 			}
 		}
 		if t.OnRow != nil && i == t.hoverRow {
-			c.FillRect(ui.Rect{X: r.X + 1, Y: y, W: r.W - 2, H: h}, x.Theme.Themed(ui.Hex("#f7faff"), ui.TwinFill))
+			c.FillRect(row, x.Theme.Themed(ui.Hex("#f7faff"), ui.TwinFill))
 		}
 		if i > 0 {
-			c.FillRect(ui.Rect{X: r.X + 1, Y: y, W: r.W - 2, H: 1}, x.Theme.Themed(ui.Hex("#edf1f6"), ui.TwinFill))
+			c.FillRect(ui.Rect{X: view.X, Y: y, W: view.W, H: 1}, x.Theme.Themed(ui.Hex("#f0f2f6"), ui.TwinFill))
 		}
 		y += h
 	}
-	c.PopClip()
-	c.StrokeRoundRect(r, 8, 1, line)
-	c.PushClip(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2 - t.barH})
 	ui.PaintChildren(x, c, &t.Node)
 	c.PopClip()
-	if b := t.bar(); !b.Empty() {
-		col := x.Theme.Faint
-		if t.drag || x.Hovered(t) && b.Contains(x.Pointer()) {
-			col = x.Theme.Muted
+	c.PushClip(ui.Rect{X: view.X, Y: r.Y + 1, W: view.W, H: t.headH})
+	hx, f, ink := view.X-t.sx, t.headFont(x), x.Theme.Themed(ui.Hex("#5b677a"), ui.TwinText)
+	for i, w := range t.colW {
+		t.Cols.PaintHead(x, c, i, ui.Rect{X: hx, Y: r.Y + 1, W: w, H: t.headH - 1}, f, ink, px)
+		hx += w
+	}
+	c.PopClip()
+	c.StrokeRoundRect(r, 9, 1, line)
+	for _, b := range []struct {
+		ui.Rect
+		on bool
+	}{{t.bar(), t.drag}, {t.barV(), t.dragV}} {
+		if !b.Empty() {
+			c.FillRoundRect(b.Rect, 3, x.Theme.ScrollThumb(b.on || x.Hovered(t) && b.Contains(x.Pointer())))
 		}
-		c.FillRoundRect(b, 3, col)
 	}
 }
 
-// headAt is the head cell under p, or -1.
-func (t *vmTableW) headAt(p ui.Point) int {
-	if t.OnHead == nil || p.Y < t.Bounds.Y || p.Y >= t.Bounds.Y+t.headH {
-		return -1
-	}
-	x := t.Bounds.X + 1 - t.sx
-	for i, w := range t.colW {
-		x += w + 2*vmTPadX
-		if p.X < x {
-			return i
-		}
-	}
-	return -1
+// inHead is whether p is over the headings.
+func (t *vmTableW) inHead(p ui.Point) bool {
+	return t.Bounds.Contains(p) && p.Y < t.Bounds.Y+1+t.headH
 }
 
 func (t *vmTableW) scrollX(x *ui.Ctx, v float64) {
@@ -707,58 +814,103 @@ func (t *vmTableW) scrollX(x *ui.Ctx, v float64) {
 	x.Invalidate()
 }
 
-func (t *vmTableW) Event(x *ui.Ctx, e *ui.Event) bool {
-	if t.barH > 0 {
-		switch e.Kind {
-		case ui.MouseWheel:
-			if e.Shift() && !e.Ctrl() {
-				t.scrollX(x, t.sx-e.Wheel*40)
-				return true
-			}
-		case ui.MouseDown:
-			if b := t.bar(); e.Pos.Y >= b.Y-1 {
-				if b.Contains(e.Pos) {
-					t.drag, t.grab = true, e.Pos.X-b.X
-				} else if e.Pos.X < b.X {
-					t.scrollX(x, t.sx-(t.Bounds.W-2)*0.9)
-				} else {
-					t.scrollX(x, t.sx+(t.Bounds.W-2)*0.9)
-				}
-				x.Capture(t)
-				return true
-			}
-		case ui.MouseMove:
-			if t.drag {
-				b := t.bar()
-				if track := t.Bounds.W - 2 - b.W; track > 0 {
-					t.scrollX(x, (e.Pos.X-t.grab-t.Bounds.X-1)/track*t.maxX())
-				}
-				return true
-			}
-		case ui.MouseUp:
-			if t.drag {
-				t.drag = false
-				return true
-			}
+func (t *vmTableW) scrollY(x *ui.Ctx, v float64) {
+	t.sy = math.Max(0, math.Min(v, t.maxY()))
+	t.Layout(x, t.Bounds)
+	x.Invalidate()
+}
+
+// ShowPart scrolls the table so that r, one of its rows or cells, shows.
+func (t *vmTableW) ShowPart(x *ui.Ctx, r ui.Rect) {
+	v := t.ViewRect()
+	if r.Y != t.Bounds.Y { // a heading is always in view
+		if r.Y < v.Y {
+			t.scrollY(x, t.sy+r.Y-v.Y-4)
+		} else if r.Bottom() > v.Bottom() {
+			t.scrollY(x, t.sy+r.Bottom()-v.Bottom()+4)
 		}
 	}
-	if t.OnHead != nil {
-		i := t.headAt(e.Pos)
-		switch e.Kind {
-		case ui.MouseMove:
-			if i >= 0 {
-				t.Cursor = ui.CursorHand
-				if t.HeadTip != nil {
-					t.Tooltip = t.HeadTip(i)
-				}
-			} else {
-				t.Cursor, t.Tooltip = 0, ""
+	if r.X < v.X {
+		t.scrollX(x, t.sx+r.X-v.X-4)
+	} else if r.Right() > v.Right() && r.W < v.W {
+		t.scrollX(x, t.sx+r.Right()-v.Right()+4)
+	}
+}
+
+func (t *vmTableW) Event(x *ui.Ctx, e *ui.Event) bool {
+	view := t.ViewRect()
+	switch e.Kind {
+	case ui.MouseWheel:
+		switch {
+		case e.Ctrl():
+			return false // Ctrl+wheel is the Interface size
+		case e.Shift() && t.barH > 0:
+			t.scrollX(x, t.sx-e.Wheel*40)
+			return true
+		case !e.Shift() && t.maxY() > 0:
+			// At either end the page under the table scrolls on.
+			was := t.sy
+			t.scrollY(x, t.sy-e.Wheel*40)
+			return t.sy != was
+		}
+		return false
+	case ui.MouseDown:
+		if b := t.bar(); !b.Empty() && e.Pos.Y >= b.Y-1 {
+			switch {
+			case b.Contains(e.Pos):
+				t.drag, t.grab = true, e.Pos.X-b.X
+			case e.Pos.X < b.X:
+				t.scrollX(x, t.sx-view.W*0.9)
+			default:
+				t.scrollX(x, t.sx+view.W*0.9)
 			}
-		case ui.MouseUp:
-			if e.Button == ui.ButtonLeft && i >= 0 {
-				t.OnHead(i)
-				return true
+			x.Capture(t)
+			return true
+		}
+		if b := t.barV(); !b.Empty() && e.Pos.X >= view.Right() && e.Pos.Y >= view.Y {
+			switch {
+			case b.Contains(e.Pos):
+				t.dragV, t.grab = true, e.Pos.Y-b.Y
+			case e.Pos.Y < b.Y:
+				t.scrollY(x, t.sy-view.H*0.9)
+			default:
+				t.scrollY(x, t.sy+view.H*0.9)
 			}
+			x.Capture(t)
+			return true
+		}
+	case ui.MouseMove:
+		if t.drag {
+			if track := view.W - t.bar().W; track > 0 {
+				t.scrollX(x, (e.Pos.X-t.grab-view.X)/track*t.maxX())
+			}
+			return true
+		}
+		if t.dragV {
+			if track := view.H - t.barV().H; track > 0 {
+				t.scrollY(x, (e.Pos.Y-t.grab-view.Y)/track*t.maxY())
+			}
+			return true
+		}
+	case ui.MouseUp:
+		if t.drag || t.dragV {
+			t.drag, t.dragV = false, false
+			return true
+		}
+	}
+	if t.Cols.Event(x, t, e, view.X-t.sx, t.inHead(e.Pos), func() {
+		t.Layout(x, t.Bounds)
+		x.Invalidate()
+	}) {
+		return true
+	}
+	if i := t.Cols.HeadAt(e.Pos.X - view.X + t.sx); t.OnHead != nil && i >= 0 && t.inHead(e.Pos) && t.Cols.GripAt(e.Pos.X-view.X+t.sx) < 0 {
+		switch {
+		case e.Kind == ui.MouseMove && t.HeadTip != nil:
+			t.Cursor, t.Tooltip = ui.CursorHand, t.HeadTip(i)
+		case e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft:
+			t.OnHead(i)
+			return true
 		}
 	}
 	if t.OnRow == nil {
@@ -771,11 +923,9 @@ func (t *vmTableW) Event(x *ui.Ctx, e *ui.Event) bool {
 			x.Invalidate()
 		}
 	case ui.MouseUp:
-		if e.Button == ui.ButtonLeft && t.Bounds.Contains(e.Pos) {
-			if i := t.rowAt(e.Pos); i >= 0 {
-				t.OnRow(i)
-				return true
-			}
+		if i := t.rowAt(e.Pos); e.Button == ui.ButtonLeft && i >= 0 {
+			t.OnRow(t.ids[i])
+			return true
 		}
 	}
 	return false
@@ -890,17 +1040,18 @@ type vmPillW struct {
 	text   string
 	bg, fg ui.Color
 	weight int
+	minW   float64
 }
 
 func (p *vmPillW) font(x *ui.Ctx) ui.Font { return x.Theme.SansFont(x.FzSize(11, 10.5), p.weight) }
 func (p *vmPillW) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
-	return ui.Size{W: x.Measure(p.font(x), p.text).W + 16*x.Sp(), H: 18 * x.Fz()}
+	return ui.Size{W: math.Max(p.minW, x.Measure(p.font(x), p.text).W+16*x.Sp()), H: 18 * x.Fz()}
 }
 func (p *vmPillW) Layout(_ *ui.Ctx, r ui.Rect) { p.Bounds = r }
 func (p *vmPillW) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := p.Bounds
 	c.FillRoundRect(r, r.H/2, x.Theme.Themed(p.bg, ui.TwinFill))
-	ui.TextCentered(c, p.font(x), x.Theme.Themed(p.fg, ui.TwinText), r.X+8*x.Sp(), r, p.text)
+	ui.TextCentered(c, p.font(x), x.Theme.Themed(p.fg, ui.TwinText), r.X+(r.W-x.Measure(p.font(x), p.text).W)/2, r, p.text)
 }
 func (p *vmPillW) Event(*ui.Ctx, *ui.Event) bool { return false }
 
@@ -910,8 +1061,8 @@ func vmPill(s string) ui.Widget {
 }
 
 // vmChip is vmChip: a readiness status .run-chip.
-func vmChip(status string) ui.Widget {
-	p := &vmPillW{text: vmStatusLabel(status), bg: ui.Hex("#edf1f7"), fg: ui.Hex("#52647c"), weight: ui.WeightBold}
+func vmChip(status string) *vmPillW {
+	p := &vmPillW{minW: 96, text: vmStatusLabel(status), bg: ui.Hex("#edf1f7"), fg: ui.Hex("#52647c"), weight: ui.WeightBold}
 	switch status {
 	case "ready":
 		p.bg, p.fg = ui.Hex("#e8f7ef"), ui.Hex("#1d6b43")
@@ -1093,18 +1244,20 @@ func vmPaintSpark(x *ui.Ctx, c ui.Canvas, r ui.Rect, pts []float64, max float64)
 // KeyParts are the headings and rows that can be pressed.
 func (t *vmTableW) KeyParts() []ui.Rect {
 	var out []ui.Rect
-	if t.OnHead != nil {
-		px := t.Bounds.X + 1 - t.sx
-		for _, w := range t.colW {
-			w += 2 * vmTPadX
+	view := t.ViewRect()
+	px := view.X - t.sx
+	for i, w := range t.colW {
+		if t.OnHead != nil || t.Cols.CanSort(i) {
 			out = append(out, ui.Rect{X: px, Y: t.Bounds.Y, W: w, H: t.headH})
-			px += w
 		}
+		px += w
 	}
 	if t.OnRow != nil {
-		y := t.Bounds.Y + 1 + t.headH
+		y := view.Y - t.sy
 		for _, h := range t.rowH {
-			out = append(out, ui.Rect{X: t.Bounds.X, Y: y, W: t.Bounds.W, H: h})
+			if y+h > view.Y && y < view.Bottom() {
+				out = append(out, ui.Rect{X: t.Bounds.X, Y: y, W: t.Bounds.W, H: h})
+			}
 			y += h
 		}
 	}

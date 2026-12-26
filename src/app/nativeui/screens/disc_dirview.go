@@ -27,6 +27,8 @@ type dxGrid struct {
 	// Bottom lines each row's cells up at the bottom (a grid of labeled
 	// inputs whose labels wrap), so the inputs in a row line up.
 	Bottom bool
+	// Stretch makes every cell as tall as its row (align-items:stretch).
+	Stretch bool
 }
 
 func newDxGrid(min, gap, rowGap float64, kids ...ui.Widget) *dxGrid {
@@ -84,7 +86,9 @@ func (g *dxGrid) Layout(x *ui.Ctx, r ui.Rect) {
 			k := g.Children[j]
 			h := ui.MeasureOf(x, k, ui.Size{W: cw, H: math.Inf(1)}).H
 			ky := y
-			if g.Bottom {
+			if g.Stretch {
+				h = rh
+			} else if g.Bottom {
 				ky = y + rh - h
 			}
 			k.Layout(x, ui.Rect{X: r.X + float64(j-i)*(cw+g.Gap), Y: ky, W: cw, H: h})

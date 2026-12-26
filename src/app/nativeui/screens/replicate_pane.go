@@ -27,7 +27,7 @@ func (r *Replicate) showPane() {
 		if r.view == "targets" {
 			msg = "Pick a target server in the list to see its details here."
 		}
-		r.body.Children = []ui.Widget{ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)}
+		r.body.Children = []ui.Widget{dpEmpty(msg)}
 	case kind == "t":
 		r.targetPane(a)
 	case kind == "a":

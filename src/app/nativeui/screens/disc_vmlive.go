@@ -1078,7 +1078,10 @@ func (s *VmPlatforms) utilSection(id, title, sub string, body ...ui.Widget) ui.W
 // (.hvu-vc td), so a wide table scrolls sideways.
 func (s *VmPlatforms) utilTable(heads []string, rows [][]any) *vmTableW {
 	t := vmTable(heads, rows)
-	t.NoWrap = s.liveVC()
+	t.NoWrap, t.Cols.Class = s.liveVC(), "hvu-table"
+	if t.NoWrap {
+		t.Cols.Class = "hvu-table.hvu-vc"
+	}
 	return t
 }
 
@@ -1420,6 +1423,7 @@ func (s *VmPlatforms) utilVMsTable(vms []jv, hist jv, showHost bool) ui.Widget {
 		rows = append(rows, r)
 	}
 	t := s.utilTable(heads, rows)
+	t.Cols.NoSort = true // it sorts its own data
 	t.OnHead = func(i int) {
 		if i < 0 || i >= len(cols) || cols[i].key == "" {
 			return

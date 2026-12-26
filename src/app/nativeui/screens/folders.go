@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,7 +87,10 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.empty.Hidden = true
 	f.list = ui.NewList(f.columns(), func() []string { return f.keys })
 	remember(f.list, "ffTable", func() *Places { return f.Places })
-	f.list.RowH, f.list.Grow, f.list.Dense = 29, 1, true
+	f.list.RowH, f.list.Dense = 29, true
+	// The details follow the last row (.ff-body): the list is as tall as
+	// its rows until they need the room.
+	f.list.Grow, f.list.Shrink = 0, true
 	f.list.OnSelect = func(k string) {
 		f.pick, f.list.Selected = k, k
 		if f.Places != nil {
@@ -100,8 +104,10 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.pane = ui.NewDetailsPane(f.body, f.tasks)
 	pagePane(f.pane, "ff", func() *Places { return f.Places }, f.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return f.ctx }, list: f.list, pane: f.pane, fix: f.rowFix}.attach()
-	card := ui.NewToolCard("Replicate folders", f.openAbout, ui.NewDockTop(f.tiles, bar), f.errLine, f.empty, f.list, ui.NewDockBar(f.pane)).AsDock(0)
-	card.Grow = 1
+	barBox := ui.VBox(0, bar)
+	barBox.Style.Padding.Top = 8
+	card := ui.NewToolCard("Replicate folders", f.openAbout, ui.NewDockTop(f.tiles, barBox), f.errLine, f.empty, f.list, ui.NewDockBar(f.pane)).AsDock(-1)
+	card.Grow, card.Body().LeftFrom = 1, f.list
 	top := ui.HBox(0, grow(f.switcher))
 	f.Children = []ui.Widget{ui.VBox(8, top, grow(card))}
 	f.Grow = 1
@@ -287,7 +293,7 @@ func ffChipOf(states map[string][2]string, state string) *ui.Chip {
 // columns are Job, State, Last copy, Next copy, Folders and Fix.
 func (f *ReplicateFolders) columns() []*ui.ListColumn {
 	row := func(k string) FfJob { j, _ := f.job(k); return j }
-	name := &ui.ListColumn{Key: "job", Title: "Job", Width: 300, Text: func(k string) string { return row(k).Name }}
+	name := &ui.ListColumn{Key: "job", Title: "Job", Width: 400, Text: func(k string) string { return row(k).Name }}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		j := row(k)
 		bf, nf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11.5, 10.5), ui.WeightNormal)
@@ -297,7 +303,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		note := " " + ffShort(j.Source) + " → " + ffShort(ffTargetName(j, f.this()))
 		ui.TextCentered(c, nf, x.Theme.Ink2, px, cell, ui.TextFits(c, nf, note, cell.Right()-px))
 	}
-	state := &ui.ListColumn{Key: "state", Title: "State", Width: 260, Text: func(k string) string {
+	state := &ui.ListColumn{Key: "state", Title: "State", Width: 190, Text: func(k string) string {
 		j := row(k)
 		return FfStates[j.State][0]
 	}}
@@ -313,13 +319,13 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 			ui.TextCentered(c, hf, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, hf, h, cell.W-w-6))
 		}
 	}
-	last := &ui.ListColumn{Key: "last", Title: "Last copy", Width: 160, Text: func(k string) string {
+	last := &ui.ListColumn{Key: "last", Title: "Last copy", Width: 230, Text: func(k string) string {
 		if t := FmtWhen(row(k).LastSync, f.Now(), false); t != "" {
 			return t
 		}
 		return "Never"
 	}, Less: func(a, b string) bool { return row(a).LastSync < row(b).LastSync }}
-	next := &ui.ListColumn{Key: "next", Title: "Next copy", Width: 160, Text: func(k string) string {
+	next := &ui.ListColumn{Key: "next", Title: "Next copy", Width: 230, Text: func(k string) string {
 		j := row(k)
 		if j.Paused {
 			return "Paused"
@@ -329,7 +335,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		}
 		return FmtWhen(j.NextSync, f.Now(), false)
 	}}
-	folders := &ui.ListColumn{Key: "folders", Title: "Folders", Width: 130, Text: func(k string) string {
+	folders := &ui.ListColumn{Key: "folders", Title: "Folders", Width: 140, Text: func(k string) string {
 		j := row(k)
 		t := fmt.Sprint(len(j.Items))
 		if j.TotalBytes > 0 {
@@ -337,7 +343,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		}
 		return t
 	}, Less: func(a, b string) bool { return len(row(a).Items) < len(row(b).Items) }}
-	fix := &ui.ListColumn{Key: "fix", Title: "Fix", Width: 150, Text: func(k string) string {
+	fix := &ui.ListColumn{Key: "fix", Title: "Fix", Width: 110, Text: func(k string) string {
 		if act, label := ffFixAct(row(k)); act != "" && !ffBusy(row(k)) {
 			return label
 		}
@@ -434,7 +440,7 @@ func (f *ReplicateFolders) showPane() {
 	if !ok {
 		f.paneSig = ""
 		f.pane.SetHead("Nothing selected", "")
-		f.body.Children = []ui.Widget{formHelp("Pick a job in the list to see its folders and fail it over here.")}
+		f.body.Children = []ui.Widget{dpEmpty("Pick a job in the list to see its folders and fail it over here.")}
 		f.tasks.Primary, f.tasks.Groups, f.tasks.Danger = nil, nil, nil
 		return
 	}
@@ -560,11 +566,12 @@ func (f *ReplicateFolders) errLine2(text string) ui.Widget {
 func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 	items := j.Items
 	var rows [][]string
-	buttons := map[[2]int]ui.MiniButton{}
+	buttons, notes := map[[2]int]ui.MiniButton{}, map[[2]int]string{}
 	for n, i := range items {
 		folder := i.Path
 		if i.Share != "" {
-			folder += " (share " + i.Share + ")"
+			note := " (share " + i.Share + ")"
+			folder, notes[[2]int{n, 0}] = folder+note, note
 		}
 		as := i.DestName
 		if as == "" {
@@ -587,7 +594,7 @@ func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 		}
 		files, size := "", ""
 		if i.Files > 0 {
-			files = formatCount(int(i.Files))
+			files = strconv.Itoa(int(i.Files))
 		}
 		if i.Bytes > 0 {
 			size = formatBytesShort(i.Bytes)
@@ -595,7 +602,7 @@ func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 		rows = append(rows, []string{folder, i.DestPath, as, st, files, size, FmtWhen(i.LastSync, f.Now(), false)})
 	}
 	t := ui.NewMiniTable([]string{"Folder", "Goes to", "Shared as", "State", "Files", "Size", "Last copy"}, rows, nil)
-	t.Buttons = buttons
+	t.Buttons, t.Notes, t.Cols.Class = buttons, notes, "ff-items"
 	h := ui.NewHScroll(t)
 	h.Fit = true
 	return h
@@ -659,7 +666,7 @@ func (f *ReplicateFolders) facts(j FfJob) ui.Widget {
 	}
 	size := "Not copied yet"
 	if j.TotalBytes > 0 {
-		size = formatBytesShort(j.TotalBytes) + " in " + formatCount(int(j.TotalFiles)) + " files"
+		size = formatBytesShort(j.TotalBytes) + " in " + strconv.Itoa(int(j.TotalFiles)) + " files"
 	}
 	pairs := [][2]string{{"Old server", j.Source}, {"New server", tgt}, {"Old server account", sa}, {"New server account", ta}, {"Copies", copies}, {"Fail over", fo}, {"Size", size},
 		{"Failed over", FmtWhen(j.FailedOverAt, f.Now(), false)}, {"Created", FmtWhen(j.CreatedAt, f.Now(), false)}}

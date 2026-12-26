@@ -719,7 +719,7 @@ func (b *Backups) pick(key string, byHand bool) {
 	if !ok {
 		b.pane.SetHead("Nothing selected", "")
 		paneTasks(b.tasks, nil, nil)
-		b.body.Children = []ui.Widget{discHelp("Pick a VM in the list to see its backups and records here.")}
+		b.body.Children = []ui.Widget{dpEmpty("Pick a VM in the list to see its backups and records here.")}
 		b.relayout()
 		return
 	}
@@ -771,7 +771,7 @@ func (b *Backups) pick(key string, byHand bool) {
 				}
 				rows = append(rows, []string{e.Source, e.Name, e.Kind, e.By, role, b.when(e.Seen)})
 			}
-			main = append(main, paneTable([]string{"Where", "Name there", "Kind", "Matched by", "Record", "Last seen"}, rows, nil))
+			main = append(main, bkTable([]string{"Where", "Name there", "Kind", "Matched by", "Record", "Last seen"}, rows, nil))
 		} else {
 			main = append(main, discHelp("No Acronis record or RMM device matches this VM yet."))
 		}
@@ -848,7 +848,7 @@ func (b *Backups) coverTable(r *BkCoverage) ui.Widget {
 			rows = append(rows, []string{side.name, c.ResourceName + " (" + c.Via + ")", plan, en, last})
 		}
 	}
-	return paneTable([]string{"Side", "Record in Acronis", "Plan", "Enabled", "Last success"}, rows, nil)
+	return bkTable([]string{"Side", "Record in Acronis", "Plan", "Enabled", "Last success"}, rows, nil)
 }
 
 func (b *Backups) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
@@ -862,3 +862,12 @@ func (b *Backups) Layout(x *ui.Ctx, r ui.Rect) {
 func (b *Backups) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &b.Node) }
 
 func (b *Backups) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// bkTable is .bk-table, a small table of a VM's backup records.
+func bkTable(heads []string, rows [][]string, mono map[int]bool) ui.Widget {
+	t := ui.NewMiniTable(heads, rows, mono)
+	t.Cols.Class = "bk-table"
+	h := ui.NewHScroll(t)
+	h.Fit = true
+	return h
+}

@@ -668,7 +668,7 @@ func (v *RollbackView) pick(id string, byHand bool) {
 	if !ok {
 		v.pane.SetHead("Nothing selected", "")
 		paneTasks(v.tasks, nil, nil)
-		v.body.Children = []ui.Widget{discHelp("Pick a cutover in the list to see its details here.")}
+		v.body.Children = []ui.Widget{dpEmpty("Pick a cutover in the list to see its details here.")}
 		v.relayout()
 		return
 	}

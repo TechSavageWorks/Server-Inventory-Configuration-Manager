@@ -521,7 +521,7 @@ func (v *vmInv) networksBody(ids []string) ui.Widget {
 	if len(rows) == 0 {
 		table = vmTable([]string{"VMware network", "Selected VMs on it", "New network", "New VLAN"}, [][]any{{"The selected VMs have no network adapters on a known network."}})
 	} else {
-		table = vmTable([]string{"VMware network", "Selected VMs on it", "New network", "New VLAN"}, rows)
+		table = vmTable([]string{"VMware network", "Selected VMs on it", "New network", "New VLAN"}, rows).tall()
 	}
 	save := ui.PrimaryButton("Save the network map", func() { v.bulkSave("Network map saved.") })
 	save.Disabled = v.s.planLocked()

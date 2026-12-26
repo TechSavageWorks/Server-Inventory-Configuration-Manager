@@ -390,7 +390,7 @@ type vpCard struct {
 
 func newVpCard(lane string, gray bool, kids ...ui.Widget) *vpCard {
 	c := &vpCard{lane: lane, gray: gray}
-	c.Axis, c.Gap = ui.AxisColumn, 6
+	c.Axis, c.Gap = ui.AxisColumn, 4.2
 	c.Children = kids
 	c.StyleFn = func(x *ui.Ctx) ui.Style {
 		bg, line := ui.Hex("#ffffff"), ui.Hex("#d5dfec")
@@ -400,7 +400,7 @@ func newVpCard(lane string, gray bool, kids ...ui.Widget) *vpCard {
 		if c.drop {
 			bg, line = ui.Hex("#f5f9ff"), ui.Hex("#2563eb")
 		}
-		return ui.Style{Background: x.Theme.Themed(bg, ui.TwinFill), Border: x.Theme.Themed(line, ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 10, Right: 10, Bottom: 10, Left: 10}}
+		return ui.Style{Background: x.Theme.Themed(bg, ui.TwinFill), Border: x.Theme.Themed(line, ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Uniform(1 + 10*x.Sp())}
 	}
 	return c
 }
@@ -537,7 +537,7 @@ func (p *VmPlan) renderBoard() {
 			continue
 		}
 		card := newVpCard(key, !isWave)
-		head := ui.HBox(6)
+		head := ui.HBox(4.2)
 		head.Align, head.Wrap = ui.AlignCenter, true
 		var w jv
 		if isWave {
@@ -608,7 +608,7 @@ func (p *VmPlan) renderBoard() {
 				p.relayout()
 			})
 			all.Disabled = len(list) == 0
-			acts := ui.HBox(4, merge, split, all)
+			acts := ui.HBox(2.8, merge, split, all)
 			acts.Wrap = true
 			if len(list) == 0 {
 				acts.Children = append(acts.Children, vpSmall("Remove wave", func() {
@@ -628,7 +628,7 @@ func vpReason(t string) ui.Widget {
 	l.Wrap = true
 	b := ui.VBox(0, l)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Themed(ui.Hex("#f2f6fb"), ui.TwinFill), Radius: 6, Padding: ui.Insets{Top: 5, Right: 7, Bottom: 5, Left: 7}}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#f2f6fb"), ui.TwinFill), Radius: 6, Padding: ui.Insets{Top: 5 * x.Sp(), Right: 7 * x.Sp(), Bottom: 5 * x.Sp(), Left: 7 * x.Sp()}}
 	}
 	return b
 }
@@ -651,10 +651,12 @@ func (p *VmPlan) chip(v jv) ui.Widget {
 	subL := vmText(sub, 11, ui.WeightNormal, ui.ToneMuted)
 	subL.Shrink = true
 	c := &vpChip{p: p, id: id}
-	c.Axis, c.Gap, c.Align = ui.AxisRow, 7, ui.AlignCenter
+	c.Axis, c.Gap, c.Align = ui.AxisRow, 4.9, ui.AlignCenter
 	c.Children = []ui.Widget{p.pickBox(id, v.s("name")), grow(ui.VBox(1, name, subL))}
 	if vm != nil {
-		c.Children = append(c.Children, vmChip(p.m.status(vm)))
+		st := vmChip(p.m.status(vm))
+		st.minW = 0 // .vm-wave-vm
+		c.Children = append(c.Children, st)
 	}
 	c.Tooltip, c.Cursor = vpWhyText(v), ui.CursorHand
 	picked := p.m.picked[id]
@@ -663,7 +665,7 @@ func (p *VmPlan) chip(v jv) ui.Widget {
 		if picked {
 			bg, line = ui.Hex("#eef4ff"), ui.Hex("#8fb0ec")
 		}
-		return ui.Style{Background: x.Theme.Themed(bg, ui.TwinFill), Border: x.Theme.Themed(line, ui.TwinFill), BorderW: 1, Radius: 7, Padding: ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}}
+		return ui.Style{Background: x.Theme.Themed(bg, ui.TwinFill), Border: x.Theme.Themed(line, ui.TwinFill), BorderW: 1, Radius: 7, Padding: ui.Insets{Top: 1 + 4*x.Sp(), Right: 1 + 6*x.Sp(), Bottom: 1 + 4*x.Sp(), Left: 1 + 6*x.Sp()}}
 	}
 	return c
 }
@@ -716,7 +718,7 @@ func (p *VmPlan) renderBulk() {
 			p.pickBy(v)
 		}
 	})
-	by.Height, by.FixedW = 28, 200
+	by.Height, by.FixedW = 28, 192
 	by.Label = "Select VMs by host, cluster, folder, wave, readiness or power"
 	clear := ui.SecondaryButton("Clear selection", "", func() {
 		p.m.picked = map[string]bool{}
@@ -758,7 +760,7 @@ func (p *VmPlan) renderBulk() {
 	}
 	opts = append(opts, ui.Option{Value: "new", Text: "A new wave"}, ui.Option{Value: "none", Text: "No wave"})
 	sel := ui.NewSelect(opts, opts[0].Value, nil)
-	sel.Height, sel.FixedW, sel.Disabled = 28, 180, n == 0
+	sel.Height, sel.Disabled = 28, n == 0
 	sel.Label = "Wave for the selected VMs"
 	apply := func(where, label string) {
 		if err := p.placeVms(ids, where); err != "" {
@@ -951,6 +953,7 @@ func (p *VmPlan) openTable() {
 		rows = append(rows, []any{p.pickBox(v.s("id"), v.s("name")), name, status, wf, hold, excl, vpWhyText(v), notes})
 	}
 	t := vmTable([]string{"", "VM", "Readiness", "Wave", "Hold", "Exclude", "Why", "Notes"}, rows)
+	t.Cols.Key = "vmWaveBody"
 	dr := ui.NewDrawer("All VMs in the plan", t)
 	dr.Kind = ui.DrawerFold
 	dr.Open(p.ctx)

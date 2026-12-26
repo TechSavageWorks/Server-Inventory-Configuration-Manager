@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"math"
-	"sort"
 	"strings"
 )
 
@@ -19,9 +18,13 @@ type MiniTable struct {
 	// column of Rows.
 	Buttons map[[2]int]MiniButton
 
+	// Notes are the ends of cells drawn quieter (.vm-note), by row and
+	// column of Rows.
+	Notes map[[2]int]string
+	// Cols sorts and resizes, and names the table in the remembered places.
+	Cols TableCols
+
 	hits    []miniHit
-	sortBy  int // 1-based; 0 keeps the given order
-	desc    bool
 	order   []int
 	widths  []float64
 	heights []float64
@@ -63,32 +66,7 @@ func (t *MiniTable) cellH(x *Ctx, row, col int) (h, bx, by float64) {
 
 // NewMiniTable makes a table of rows under heads.
 func NewMiniTable(heads []string, rows [][]string, mono map[int]bool) *MiniTable {
-	t := &MiniTable{Heads: heads, Rows: rows, Mono: mono}
-	t.resort()
-	return t
-}
-
-func (t *MiniTable) resort() {
-	t.order = t.order[:0]
-	for i := range t.Rows {
-		t.order = append(t.order, i)
-	}
-	if t.sortBy == 0 {
-		return
-	}
-	at := func(i int) string {
-		if r := t.Rows[i]; t.sortBy <= len(r) {
-			return strings.ToLower(r[t.sortBy-1])
-		}
-		return ""
-	}
-	sort.SliceStable(t.order, func(i, j int) bool {
-		a, b := at(t.order[i]), at(t.order[j])
-		if t.desc {
-			a, b = b, a
-		}
-		return naturalLess(a, b)
-	})
+	return &MiniTable{Heads: heads, Rows: rows, Mono: mono, Cols: TableCols{Heads: heads}}
 }
 
 func (t *MiniTable) font(x *Ctx, col int) Font {
@@ -110,6 +88,7 @@ const miniSortW = 14
 // each gets its natural width and a share of what is left, or, when they do
 // not fit, shrinks toward its longest word.
 func (t *MiniTable) place(x *Ctx, w float64) float64 {
+	t.order = t.Cols.Order(t.Rows)
 	n := len(t.Heads)
 	pad := 16 * x.Sp()
 	least, want := make([]float64, n), make([]float64, n)
@@ -155,6 +134,7 @@ func (t *MiniTable) place(x *Ctx, w float64) float64 {
 			t.widths[i] = least[i] * w / ls
 		}
 	}
+	t.widths = t.Cols.Lay(t.widths, w)
 	h := t.headH(x)
 	t.heights = t.heights[:0]
 	for _, k := range t.order {
@@ -206,22 +186,10 @@ func (t *MiniTable) Paint(x *Ctx, c Canvas) {
 	line := th.Themed(Hex("#e6eaf0"), TwinFill)
 	c.FillRect(Rect{in.X, in.Y + hh - 1, in.W, 1}, line)
 	hf, at := t.headFont(x), in.X
-	for i, h := range t.Heads {
+	for i := range t.Heads {
 		cell := Rect{at, in.Y, t.widths[i], hh - 1}
 		at += t.widths[i]
-		s := TextFits(c, hf, h, cell.W-2*px-miniSortW+4)
-		TextCentered(c, hf, th.Ink2, cell.X+px, cell, s)
-		glyph, col := "⇅", th.Ink2.WithAlpha(0.5)
-		if t.sortBy == i+1 {
-			if glyph, col = "▲", th.Primary; t.desc {
-				glyph = "▼"
-			}
-		}
-		gf := Font{Family: "Segoe UI", Size: 9, Weight: WeightNormal}
-		TextCentered(c, gf, col, cell.X+px+c.MeasureText(hf, s).W+4, cell, glyph)
-		if i < len(t.Heads)-1 {
-			c.FillRect(Rect{cell.Right() - 1, cell.Y + 6, 1, cell.H - 12}, th.LineToken)
-		}
+		t.Cols.PaintHead(x, c, i, cell, hf, th.Ink2, px)
 	}
 	t.hits = t.hits[:0]
 	y, ink := in.Y+hh, th.Themed(Hex("#23334b"), TwinText)
@@ -247,7 +215,13 @@ func (t *MiniTable) Paint(x *Ctx, c Canvas) {
 				t.hits = append(t.hits, miniHit{br, b.OnClick})
 			}
 			for j, l := range wrapText(x, f, s, t.cellW(x, k, i)) {
-				c.Text(f, ink, at+px, y+off+5*x.Sp()+float64(j)*LineHeight(f)+(LineHeight(f)-c.MeasureText(f, l).H)/2, l)
+				ly := y + off + 5*x.Sp() + float64(j)*LineHeight(f) + (LineHeight(f)-c.MeasureText(f, l).H)/2
+				note := strings.TrimSpace(t.Notes[[2]int{k, i}])
+				if note != "" && strings.HasSuffix(l, note) {
+					l = strings.TrimSuffix(l, note)
+					c.Text(f, th.Themed(Hex("#596b80"), TwinText), at+px+c.MeasureText(f, l).W, ly, note)
+				}
+				c.Text(f, ink, at+px, ly, l)
 			}
 			at += t.widths[i]
 		}
@@ -276,22 +250,27 @@ func (t *MiniTable) Event(x *Ctx, e *Event) bool {
 			}
 		}
 	}
-	if e.Kind != MouseDown || e.Pos.Y > t.Bounds.Y+1+t.headH(x) {
-		return false
+	return t.Cols.Event(x, t, e, t.Bounds.X+1, t.Bounds.Contains(e.Pos) && e.Pos.Y <= t.Bounds.Y+1+t.headH(x), func() {
+		t.place(x, t.Bounds.W-2)
+		x.Invalidate()
+	})
+}
+
+// KeyParts are the headings and the cells' buttons.
+func (t *MiniTable) KeyParts() []Rect {
+	var out []Rect
+	at, h := t.Bounds.X+1, 0.0
+	for _, v := range t.heights {
+		h += v
 	}
-	at := t.Bounds.X + 1
 	for i, w := range t.widths {
-		if at += w; e.Pos.X < at {
-			if t.sortBy == i+1 {
-				t.desc = !t.desc
-			} else {
-				t.sortBy, t.desc = i+1, false
-			}
-			t.resort()
-			t.place(x, t.Bounds.W-2)
-			x.Invalidate()
-			return true
+		if t.Cols.CanSort(i) {
+			out = append(out, Rect{at, t.Bounds.Y, w, t.Bounds.H - 1 - h})
 		}
+		at += w
 	}
-	return false
+	for _, b := range t.hits {
+		out = append(out, b.at)
+	}
+	return out
 }

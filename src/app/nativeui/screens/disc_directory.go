@@ -686,7 +686,7 @@ func (d *Directory) show(key string, byHand bool) {
 	d.pane.SetTools()
 	if !ok {
 		d.pane.SetHead("Nothing selected", "")
-		d.body.Children = []ui.Widget{discHelp(dxEmpty)}
+		d.body.Children = []ui.Widget{dpEmpty(dxEmpty)}
 		return
 	}
 	now := d.Now()

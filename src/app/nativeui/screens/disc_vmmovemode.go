@@ -311,7 +311,7 @@ func (t *vmMoveTab) bulkPrepare(ids []string) ui.Widget {
 			}})
 	})
 	b.Disabled = len(items) == 0 || s.locked()
-	return ui.VBox(8, append(kids, vmTable([]string{"VM", "What will happen"}, rows), vmRow(b, ui.Spacer()))...)
+	return ui.VBox(8, append(kids, vmPreview(rows), vmRow(b, ui.Spacer()))...)
 }
 
 var vmBatchStates = map[string]string{"waiting": "Waiting", "running": "Running", "done": "Done", "failed": "Failed", "stopped": "Not started"}
@@ -401,4 +401,11 @@ func (s *VmPlatforms) openMoveAbout() {
 		discHelp("Copy a VM from any platform Discovery reads while it runs, as often as you like, then cut over: the guest is shut down, the last changes are copied and verified, and the new VM is created. Nothing is installed in the VM."),
 		runs, s.rolesBox()), closeBtn)
 	closeBtn.OnClick = dr.Open(s.ctx)
+}
+
+// vmPreview is .vm-bulk-preview: each VM and what will happen to it.
+func vmPreview(rows [][]any) *vmTableW {
+	t := vmTable([]string{"VM", "What will happen"}, rows).tall()
+	t.Cols.Class = "vm-bulk-preview"
+	return t
 }

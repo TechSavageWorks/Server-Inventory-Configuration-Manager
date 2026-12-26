@@ -583,7 +583,7 @@ func (s *SqlMove) paneRender() {
 	}
 	if r == nil {
 		s.pane.SetHead("Nothing selected", "")
-		s.paneBody.Children = []ui.Widget{formHelp("Pick a database in a plan to see its details here.")}
+		s.paneBody.Children = []ui.Widget{dpEmpty("Pick a database in a plan to see its details here.")}
 		dpTasks(s.tasks, nil, sel, len(chosen))
 		return
 	}

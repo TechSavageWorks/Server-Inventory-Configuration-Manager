@@ -313,11 +313,14 @@ func (p *VmPlan) renderRollingFacts() {
 			storeRows = append(storeRows, []any{d.s("datastore") + " (" + typ + ", " + formatBytesShort(d.n("capacityBytes")) + ")", reuse, d.s("advice")})
 		}
 	}
-	two := newEqualCols(2, 10)
+	reused := vmTable([]string{"Host", "Cores", "Memory", "Adapters", "VMs (running memory)"}, hostRows).tall()
+	storage := vmTable([]string{"Datastore", "Reuse", "What happens"}, storeRows).tall()
+	reused.Cols.Key, storage.Cols.Key = "vmRollingHosts", "vmRollingStorage"
+	two := newEqualCols(2, 7)
 	two.Top = true
 	two.Children = []ui.Widget{
-		ui.VBox(6, vmText("Hosts being reused", 12.5, ui.WeightBold, ui.ToneText), vmTable([]string{"Host", "Cores", "Memory", "Adapters", "VMs (running memory)"}, hostRows)),
-		ui.VBox(6, vmText("Storage when the hosts are rebuilt", 12.5, ui.WeightBold, ui.ToneText), vmTable([]string{"Datastore", "Reuse", "What happens"}, storeRows)),
+		ui.VBox(6, vmText("Hosts being reused", 12.5, ui.WeightBold, ui.ToneText), reused),
+		ui.VBox(6, vmText("Storage when the hosts are rebuilt", 12.5, ui.WeightBold, ui.ToneText), storage),
 	}
 	kids := []ui.Widget{two}
 	if p.rolling != nil {

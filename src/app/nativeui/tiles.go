@@ -20,6 +20,8 @@ type StageTile struct {
 	Alert bool
 	// Zero draws the count in ink-2 (.is-zero).
 	Zero bool
+	// Dim is .tone-muted: Needs you with nothing in it, gray and faded.
+	Dim bool
 }
 
 // StageTiles is the strip of stage tiles above a list: equal tiles 8 px
@@ -98,48 +100,56 @@ func (s *StageTiles) Paint(x *Ctx, c Canvas) {
 			break
 		}
 		r := s.rects[i]
-		bg, edge, ink, ink2 := t.Surface, t.LineToken, t.Ink, t.Ink2
-		switch {
-		case tile.Key == s.Selected:
-			bg, edge, ink = t.PrimarySoft, t.Primary, t.OnPrimarySoft
-		case tile.Alert:
-			bg, edge = t.WarningSoft, t.LineStrong
-		case i == s.hover:
-			bg = t.Surface2
+		fade := 1.0
+		if tile.Dim {
+			fade = 0.65
 		}
-		c.FillRoundRect(r, 8, bg)
-		c.StrokeRoundRect(r, 8, 1, edge)
-		in := r.Inset(Insets{Top: 9, Right: 11, Bottom: 9, Left: 11})
-		vc := ink
-		if tile.Zero && tile.Key != s.Selected {
-			vc = ink2
-		}
-		top := Rect{in.X, in.Y, in.W, topH}
-		TextCentered(c, val, vc, in.X, top, tile.Value)
-		if tile.Need != "" {
-			// The page keeps only the number in a narrow window; the pill
-			// never covers the count.
-			text := tile.Need
-			room := in.W - c.MeasureText(val, tile.Value).W - 4
-			if n, _, ok := strings.Cut(text, " "); ok && (narrow || c.MeasureText(need, text).W+14 > room) {
-				text = n
+		WithOpacity(c, fade, func() {
+			bg, edge, ink, ink2 := t.Surface, t.LineToken, t.Ink, t.Ink2
+			switch {
+			case tile.Dim:
+				bg = t.Surface2
+			case tile.Key == s.Selected:
+				bg, edge, ink = t.PrimarySoft, t.Primary, t.OnPrimarySoft
+			case tile.Alert:
+				bg, edge = t.WarningSoft, t.LineStrong
+			case i == s.hover:
+				bg = t.Surface2
 			}
-			w := math.Ceil(c.MeasureText(need, text).W) + 12 + 2
-			p := Rect{in.Right() - w, top.Y + (topH-17.4)/2, w, 17.4}
-			c.FillRoundRect(p, p.H/2, t.WarningSoft)
-			c.StrokeRoundRect(p, p.H/2, 1, t.LineStrong)
-			TextCentered(c, need, t.WarningInk, p.X+7, p, text)
-		}
-		if tile.Alert {
-			c.FillRoundRect(Rect{in.Right() - 7, top.Y + (topH-7)/2, 7, 7}, 3.5, t.Warning)
-		}
-		c.Text(lbl, ink, in.X, in.Y+topH+2+(15.6-c.MeasureText(lbl, "Ag").H)/2, TextFits(c, lbl, tile.Label, in.W))
-		if !narrow {
-			c.Text(sub, ink2, in.X, in.Y+24+15.6+2+(14.3-c.MeasureText(sub, "Ag").H)/2, TextFits(c, sub, tile.Sub, in.W))
-		}
-		if tile.Key == s.Selected && x.FocusVisible(s) {
-			focusRing(c, x, r, 8)
-		}
+			c.FillRoundRect(r, 8, bg)
+			c.StrokeRoundRect(r, 8, 1, edge)
+			in := r.Inset(Insets{Top: 9, Right: 11, Bottom: 9, Left: 11})
+			vc := ink
+			if tile.Zero && tile.Key != s.Selected {
+				vc = ink2
+			}
+			top := Rect{in.X, in.Y, in.W, topH}
+			TextCentered(c, val, vc, in.X, top, tile.Value)
+			if tile.Need != "" {
+				// The page keeps only the number in a narrow window; the pill
+				// never covers the count.
+				text := tile.Need
+				room := in.W - c.MeasureText(val, tile.Value).W - 4
+				if n, _, ok := strings.Cut(text, " "); ok && (narrow || c.MeasureText(need, text).W+14 > room) {
+					text = n
+				}
+				w := math.Ceil(c.MeasureText(need, text).W) + 12 + 2
+				p := Rect{in.Right() - w, top.Y + (topH-17.4)/2, w, 17.4}
+				c.FillRoundRect(p, p.H/2, t.WarningSoft)
+				c.StrokeRoundRect(p, p.H/2, 1, t.LineStrong)
+				TextCentered(c, need, t.WarningInk, p.X+7, p, text)
+			}
+			if tile.Alert {
+				c.FillRoundRect(Rect{in.Right() - 7, top.Y + (topH-7)/2, 7, 7}, 3.5, t.Warning)
+			}
+			c.Text(lbl, ink, in.X, in.Y+topH+2+(15.6-c.MeasureText(lbl, "Ag").H)/2, TextFits(c, lbl, tile.Label, in.W))
+			if !narrow {
+				c.Text(sub, ink2, in.X, in.Y+24+15.6+2+(14.3-c.MeasureText(sub, "Ag").H)/2, TextFits(c, sub, tile.Sub, in.W))
+			}
+			if tile.Key == s.Selected && x.FocusVisible(s) {
+				focusRing(c, x, r, 8)
+			}
+		})
 	}
 }
 

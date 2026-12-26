@@ -18,7 +18,7 @@ import (
 var hbWhereText = map[string]string{"each": "On each node", "first": "On the first node", "here": "On this computer", "restart": "On each node"}
 
 // runChip is the page's .run-chip in its class's colors.
-func runChip(text, cls string) ui.Widget {
+func runChip(text, cls string) *vmPillW {
 	fill, ink := "#edf1f7", "#52647c"
 	switch cls {
 	case "run-succeeded", "run-ready":
@@ -32,7 +32,7 @@ func runChip(text, cls string) ui.Widget {
 	case "run-restoring", "run-verifying":
 		fill, ink = "#e8f0fe", "#245eae"
 	}
-	return hbTag(text, fill, ink, "")
+	return &vmPillW{text: text, bg: ui.Hex(fill), fg: ui.Hex(ink), weight: ui.WeightBold, minW: 96}
 }
 
 // hbStepDone is hbStepDone.

@@ -107,6 +107,9 @@ func HitTest(w Widget, p Point) Widget {
 		return nil
 	}
 	n := w.Base()
+	if v, ok := w.(viewer); ok && !v.ViewRect().Contains(p) {
+		return w
+	}
 	for i := len(n.Children) - 1; i >= 0; i-- {
 		if h := HitTest(n.Children[i], p); h != nil {
 			return h
@@ -114,6 +117,10 @@ func HitTest(w Widget, p Point) Widget {
 	}
 	return w
 }
+
+// viewer is a widget whose children show only in part of it (a table's rows
+// under its pinned header); the rest of it takes the pointer itself.
+type viewer interface{ ViewRect() Rect }
 
 // Walk visits w and its visible descendants depth first; returning false stops.
 func Walk(w Widget, fn func(Widget) bool) bool {
