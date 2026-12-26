@@ -89,6 +89,7 @@ type VmPlatforms struct {
 	moving      bool
 	mv          *vmMoveTab
 	head        *vmMoveHead
+	log         *vmToolLog
 	other       vmOtherRuns
 	pendingMove string
 	pendingPrep bool
@@ -197,16 +198,22 @@ func newVmPlatforms(api API, moving bool) *VmPlatforms {
 	s.emptyNote = discHelp("")
 	s.emptyNote.Hidden = true
 
-	s.body = ui.VBox(8, s.conn, s.message, s.readNotice, s.readBar, s.read.box, s.result)
+	s.log = newVMToolLog(s.api, s.onUI, s.relayout, func() *ui.Ctx { return s.ctx })
+	s.log.OpenWhole = func() {
+		if s.OpenVMLog != nil {
+			s.OpenVMLog("")
+		}
+	}
+	s.body = ui.VBox(8, s.conn, s.message, s.readNotice, s.readBar, s.read.box, s.result, s.log.Link)
 	s.scroll = ui.NewScroll(s.body)
 	if moving {
 		s.head = s.buildMoveHead()
 		s.body.Children = []ui.Widget{s.message, s.head.busy, s.head.intro, s.result, s.head.log.Link}
 		s.card = ui.NewToolCard("Move VMs", s.openMoveAbout, s.errLine, s.scroll)
-		s.card.SetFoot(s.head.log.Bar)
 	} else {
 		s.card = ui.NewToolCard("Virtualization Platforms", s.openAbout, s.errLine, s.scroll)
 	}
+	s.card.SetFoot(s.log.Bar)
 	s.card.AddHead(tgt)
 	s.card.Grow = 1
 	s.Children = []ui.Widget{s.card}
@@ -289,6 +296,10 @@ func (s *VmPlatforms) load() {
 			discSay(s.errLine, "")
 			s.computer, s.account = out.ComputerName, out.SignedInAccount
 			s.other = out.vmOtherRuns
+			if h := s.read.hvSign; h.st.SignedInAccount != s.account || h.st.ComputerName != s.computer {
+				h.st = SignInState{ComputerName: s.computer, SignedInAccount: s.account}
+				h.apply()
+			}
 			s.roleDetect = jvParse(out.RoleDetect)
 			if s.vmPf != nil {
 				s.vmPf.Update()
@@ -517,6 +528,7 @@ func (s *VmPlatforms) render() {
 		s.renderMove()
 		return
 	}
+	s.log.sync(v.b("running"), v.s("action"), v.b("cancelRequested"), vmLogLines(v))
 	s.syncPanels()
 	s.renderSummary()
 	s.read.sync()
@@ -681,7 +693,9 @@ func (s *VmPlatforms) loadTidy() {
 	var v outTidyView
 	err := discGet(s.api, "/api/output-root/tidy", &v)
 	s.onUI(func() {
-		if err == nil {
+		if err != nil {
+			s.read.tidyFailed()
+		} else {
 			s.tidyN = v.count()
 			var places []string
 			for _, f := range v.Folders {

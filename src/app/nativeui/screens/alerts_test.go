@@ -316,8 +316,10 @@ func TestAlertsDrawerEmpty(t *testing.T) {
 			t.Fatalf("empty table %q is %v high", l.Empty, l.Bounds.H)
 		}
 	}
-	if a.chList.EmptyTitle != "No channels yet" || a.ruleList.EmptyTitle != "No rules yet" {
-		t.Fatal("empty titles", a.chList.EmptyTitle, a.ruleList.EmptyTitle)
+	for l, want := range map[*ui.List]string{a.chList: "No channels yet", a.ruleList: "No rules yet"} {
+		if l.EmptyCard == nil || mvFindW(l.EmptyCard, func(w ui.Widget) bool { x, ok := w.(*ui.Label); return ok && x.Text == want }) == nil {
+			t.Fatal("no empty card", want)
+		}
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "alerts-empty")
 }

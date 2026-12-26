@@ -281,13 +281,13 @@ func (a *Alerts) build() {
 	a.chList = ui.NewList(a.chColumns(), a.chKeys)
 	remember(a.chList, "al-channels", func() *Places { return a.o.Places })
 	// The page's emptyState boxes (title over its line), in the table.
-	a.chList.EmptyTitle, a.chList.Empty = "No channels yet", "Add an e-mail address, a Teams or Slack channel, or a webhook. Each can have its own quiet hours."
+	a.chList.EmptyCard = emptyCell("No channels yet", "Add an e-mail address, a Teams or Slack channel, or a webhook. Each can have its own quiet hours.")
 	a.chList.RowH = 24
 	a.chList.Dense = true
 	a.chList.OnSelect = func(k string) { a.pickKey(k, true) }
 	a.ruleList = ui.NewList(a.ruleColumns(), a.ruleKeys)
 	remember(a.ruleList, "al-rules", func() *Places { return a.o.Places })
-	a.ruleList.EmptyTitle, a.ruleList.Empty = "No rules yet", "A rule sends the events you tick, for every server or only some plans or names, to the channels you tick."
+	a.ruleList.EmptyCard = emptyCell("No rules yet", "A rule sends the events you tick, for every server or only some plans or names, to the channels you tick.")
 	a.ruleList.RowH = 24
 	a.ruleList.Dense = true
 	a.ruleList.OnSelect = func(k string) { a.pickKey(k, true) }

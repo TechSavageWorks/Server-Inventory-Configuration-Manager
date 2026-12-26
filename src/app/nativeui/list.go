@@ -39,6 +39,9 @@ type List struct {
 	// bold over Empty, wrapped (the Needs you drawer's channel and rule
 	// tables).
 	EmptyTitle string
+	// EmptyCard stands in the list's body while there are no rows, 20 px
+	// under the header (td:has(> .empty-modern)); nil shows Empty.
+	EmptyCard Widget
 
 	OnSelect  func(key string)
 	OnOpen    func(key string) // double click or Enter
@@ -55,6 +58,8 @@ type List struct {
 	Spread bool
 	// heads is the least room each column needs (its heading, its row
 	// button), measured at layout.
+	// carded: EmptyCard is laid out.
+	carded bool
 	heads []float64
 	// sized are the widths by column title once one was resized.
 	sized map[string]float64
@@ -235,12 +240,25 @@ func (b *groupHeadBox) Paint(x *Ctx, c Canvas) {
 func (b *groupHeadBox) Event(*Ctx, *Event) bool { return false }
 
 // placeHeads lays out the headings in view (GroupHead).
+const listCardPad = 20
+
+func (l *List) showsCard() bool { return l.EmptyCard != nil && len(l.order) == 0 }
+
 func (l *List) placeHeads(x *Ctx) {
+	if l.GroupHead == nil && l.EmptyCard == nil && !l.carded {
+		return
+	}
+	l.Children, l.carded = l.Children[:0], false
+	body := l.body()
+	if l.showsCard() {
+		s := MeasureOf(x, l.EmptyCard, Size{math.Max(1, body.W-16), math.Inf(1)})
+		l.EmptyCard.Layout(x, Rect{body.X + 8, body.Y + listCardPad, body.W - 16, s.H})
+		l.Children, l.carded = append(l.Children, l.EmptyCard), true
+		return
+	}
 	if l.GroupHead == nil {
 		return
 	}
-	l.Children = l.Children[:0]
-	body := l.body()
 	for _, i := range l.groupAt {
 		row := Rect{l.Bounds.X, body.Y + l.rowTop(i) - l.offset, l.Bounds.W - l.gutter(), l.groupH()}
 		in := row.Intersect(body)
@@ -313,6 +331,10 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 		if l.EmptyTitle == "" {
 			l.emptyLeast = h - l.headH()
 		}
+	}
+	if l.showsCard() {
+		h = l.headH() + 2*listCardPad + MeasureOf(x, l.EmptyCard, Size{math.Max(1, avail.W-16), math.Inf(1)}).H
+		l.emptyLeast = 0
 	}
 	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW(avail.W) > avail.W {
 		// Room for the sideways bar under the last row or the empty line.
@@ -621,7 +643,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 	}
 	PaintChildren(x, c, &l.Node)
-	if len(l.order) == 0 && l.Empty != "" {
+	if len(l.order) == 0 && l.Empty != "" && !l.showsCard() {
 		if l.EmptyTitle != "" {
 			l.paintEmptyState(x, c, body)
 		} else {

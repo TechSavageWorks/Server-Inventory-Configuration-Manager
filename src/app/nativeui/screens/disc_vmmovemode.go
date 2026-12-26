@@ -32,17 +32,20 @@ func NewMoveVMs(api API) *VmPlatforms {
 	return s
 }
 
+// vmLogLines is vmware.logs of a state read.
+func vmLogLines(v jv) []VmLogLine {
+	var logs []VmLogLine
+	raw, _ := json.Marshal(v["logs"])
+	discJSON(raw, &logs)
+	return logs
+}
+
 func (s *VmPlatforms) buildMoveHead() *vmMoveHead {
 	h := &vmMoveHead{}
 	h.busy, h.busyText, h.busyOpen = vmBusyNotice()
 	h.intro = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 9, Right: 12, Bottom: 9, Left: 12}}
 	h.intro.Hidden = true
-	h.log = newVMToolLog(s.api, s.onUI, s.relayout, func() *ui.Ctx { return s.ctx })
-	h.log.OpenWhole = func() {
-		if s.OpenVMLog != nil {
-			s.OpenVMLog("")
-		}
-	}
+	h.log = s.log
 	h.batch = &mvLive{fill: s.batchPanel}
 	h.batch.Axis, h.batch.Hidden = ui.AxisColumn, true
 	return h
@@ -163,6 +166,7 @@ func (s *VmPlatforms) renderMove() {
 	if h == nil {
 		return
 	}
+	h.log.sync(v.b("running"), v.s("action"), v.b("cancelRequested"), vmLogLines(v))
 	if v.s("status") != "connectfailed" && mvReadMessage.MatchString(v.s("message")) {
 		s.message.Hidden = true
 	}
@@ -171,10 +175,6 @@ func (s *VmPlatforms) renderMove() {
 		why, label, tool = s.busyWhy()
 	}
 	showBusy(h.busy, h.busyText, h.busyOpen, why, label, tool, s.OpenTool)
-	var logs []VmLogLine
-	raw, _ := json.Marshal(v["logs"])
-	discJSON(raw, &logs)
-	h.log.sync(v.b("running"), v.s("action"), v.b("cancelRequested"), logs)
 	h.batch.refill(false)
 	if s.mv != nil {
 		s.mv.tick()

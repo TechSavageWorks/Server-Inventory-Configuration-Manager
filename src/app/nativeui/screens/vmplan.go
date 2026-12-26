@@ -26,6 +26,12 @@ type VmPlan struct {
 	Now      func() time.Time
 	// OpenTool opens another tool (plans, movevms).
 	OpenTool func(tool string)
+	// OpenVMLog opens the whole log window (openVmLog).
+	OpenVMLog func(name string)
+	busyBox   *NoteBox
+	busyText  *ui.Label
+	busyOpen  *ui.Button
+	log       *vmToolLog
 	// BuildFromStages opens Build Hyper-V hosts drafted from the stages.
 	BuildFromStages func(cluster string)
 	// AddToPlan is vmBulkToPlans: Migration plans with these VMs ticked
@@ -55,7 +61,7 @@ type VmPlan struct {
 
 	target   *ui.Select
 	card     *ui.ToolCard
-	empty    *ui.Label
+	empty    *ui.Box
 	content  *ui.Box
 	scroll   *ui.Scroll
 	errLine  *ui.Label
@@ -177,7 +183,14 @@ func (p *VmPlan) build() {
 	p.errLine = discError()
 	p.message = bodyText("", 12, ui.WeightNormal, "#52647c")
 	p.message.Hidden = true
-	p.empty = vpHelp("Read a vCenter or ESXi inventory, or open a saved one, to plan the move.")
+	p.empty = dashedNote(dashedText("Read a vCenter or ESXi inventory, or open a saved one, to plan the move."))
+	p.busyBox, p.busyText, p.busyOpen = vmBusyNotice()
+	p.log = newVMToolLog(p.api, p.onUI, p.relayout, func() *ui.Ctx { return p.ctx })
+	p.log.OpenWhole = func() {
+		if p.OpenVMLog != nil {
+			p.OpenVMLog("")
+		}
+	}
 
 	// Migration scenario.
 	p.scenarioBox = ui.VBox(8)
@@ -276,9 +289,10 @@ func (p *VmPlan) build() {
 
 	p.content = ui.VBox(8, scen, capSec, p.stagesSec, maps, waves, row, p.status)
 	p.content.Hidden = true
-	p.scroll = ui.NewScroll(ui.VBox(8, p.empty, p.content))
+	p.scroll = ui.NewScroll(ui.VBox(8, p.empty, p.content, p.log.Link))
 	p.scroll.Grow = 1
-	p.card = ui.NewToolCard("Plan and runbook", p.openAbout, p.errLine, p.message, p.scroll)
+	p.card = ui.NewToolCard("Plan and runbook", p.openAbout, p.errLine, p.message, p.busyBox, p.scroll)
+	p.card.SetFoot(p.log.Bar)
 	p.card.AddHead(tgt)
 	p.card.Grow = 1
 	p.Children = []ui.Widget{p.card}
@@ -336,7 +350,14 @@ func (p *VmPlan) loadState() {
 	api := p.api
 	go func() {
 		var out vpStateOut
-		err := discGet(api, "/api/state", &out)
+		var other vmOtherRuns
+		var raw json.RawMessage
+		err := discGet(api, "/api/state", &raw)
+		if err == nil {
+			if err = json.Unmarshal(raw, &out); err == nil {
+				err = json.Unmarshal(raw, &other)
+			}
+		}
 		p.onUI(func() {
 			if err != nil {
 				discSay(p.errLine, err.Error())
@@ -348,6 +369,7 @@ func (p *VmPlan) loadState() {
 			p.m.state = p.v
 			p.message.Text = p.v.s("message")
 			p.message.Hidden = p.message.Text == ""
+			p.syncBusy(other)
 			serial := p.v.n("inventorySerial")
 			// An unsaved plan is never replaced by a read in the background.
 			if (!p.loaded || serial != p.serial) && !p.loading && !p.dirty {
@@ -357,6 +379,19 @@ func (p *VmPlan) loadState() {
 			p.relayout()
 		})
 	}()
+}
+
+// syncBusy is renderVmBusyNotice and renderVmLog: a migration plan's copy
+// alone does not hold a save of the plan back.
+func (p *VmPlan) syncBusy(other vmOtherRuns) {
+	why, label, tool := "", "", ""
+	if !p.busy && !(p.v.b("running") && vmActionTool(p.v.s("action")) == "plan") {
+		if why, label, tool = vmBusyWhy(p.v, other); tool == "servers" && !p.v.b("running") {
+			why = ""
+		}
+	}
+	showBusy(p.busyBox, p.busyText, p.busyOpen, why, label, tool, p.OpenTool)
+	p.log.sync(p.v.b("running"), p.v.s("action"), p.v.b("cancelRequested"), vmLogLines(p.v))
 }
 
 func (p *VmPlan) loadInventory() {

@@ -25,6 +25,9 @@ type Replicate struct {
 	// emptyGap keeps the details pane at the bottom while the empty Targets
 	// card stands in for the list.
 	emptyGap ui.Widget
+	// none is the dashed line that stands in for a list without rows.
+	none     *ui.Box
+	noneText *ui.Label
 	// noServers: no server has an agent yet, so emptyTop shows where it fits.
 	noServers bool
 	card      *ui.ToolCard
@@ -237,8 +240,12 @@ func NewReplicate(api API) *Replicate {
 		emptyAction{Label: "Add a target server", Primary: true, Run: func() { r.openAdd("target", "") }},
 		emptyAction{Label: "This computer’s role", Run: func() { r.OpenHere() }})
 	r.emptyGap = ui.Spacer()
+	r.noneText = dashedText("")
+	r.none = ui.VBox(0, dashedNote(r.noneText))
+	r.none.Style.Padding.Top = 7 // .vm-empty's margin
+	r.none.Hidden = true
 	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden, r.emptyGap.Base().Hidden = true, true, true
-	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.errLine, r.fbar, r.emptyTop, r.emptyT, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.errLine, r.fbar, r.emptyTop, r.emptyT, r.none, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
 	card.Grow = 1
 	r.card = card
 	r.Children = []ui.Widget{card}
@@ -529,7 +536,10 @@ func (r *Replicate) refresh() {
 	r.noServers = noServers && r.view != "targets"
 	r.emptyTop.Base().Hidden = !r.noServers
 	r.emptyT.Base().Hidden = !(r.loaded && r.view == "targets" && len(r.keys) == 0)
-	r.list.Hidden = !r.emptyT.Base().Hidden
+	r.none.Hidden = !(r.loaded && r.view != "targets" && len(r.keys) == 0)
+	r.noneText.Text = r.list.Empty
+	r.list.Hidden = !r.emptyT.Base().Hidden || !r.none.Hidden
+	r.pane.Hidden = r.loaded && len(r.agents()) == 0 && nt == 0
 	r.emptyGap.Base().Hidden = !r.list.Hidden
 	switch {
 	case r.view == "targets" && nt > 0:

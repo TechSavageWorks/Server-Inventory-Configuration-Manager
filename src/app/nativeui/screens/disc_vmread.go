@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	ui "serverinventory/src/app/nativeui"
@@ -699,6 +700,7 @@ type vmReadUI struct {
 	certTrust                   *ui.Button
 	hvHost, hvUser, hvPass      *ui.TextField
 	hvAll                       *ui.Checkbox
+	hvSign                      *installSignIn
 	hvRead                      *ui.Button
 	hvStatus                    *ui.Label
 	kvPlat                      *ui.Select
@@ -717,6 +719,7 @@ type vmReadUI struct {
 	tidyText                    *ui.Label
 	tidyBtn                     *ui.Button
 	tidyRow                     *ui.Box
+	tidyFound                   bool
 	kind                        string
 }
 
@@ -812,12 +815,15 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 	r.hvPass = vmField("Password", 256)
 	r.hvPass.Password = true
 	r.hvPass.OnEnter = func() { s.readHyperV() }
+	account := vmRow(grow(r.hvUser), grow(r.hvPass))
+	r.hvSign = &installSignIn{user: r.hvUser, pass: r.hvPass, userF: account, passF: ui.VBox(0), nearby: true, relayout: s.relayout}
+	r.hvSign.build()
 	r.hvAll = ui.NewCheckbox("Read every node of its cluster with this sign-in, when the host is a cluster member or the cluster's own name or address", true, nil)
 	r.hvRead = ui.PrimaryButton("Read Hyper-V host", func() { s.readHyperV() })
 	r.hvStatus = vmHelp("")
 	r.hv = vmReadSection(r.hvTitle,
 		vmHelp("Leave the host empty to read this computer. Your current sign-in is used unless you choose a different account, which is used only for this read and never saved. Nothing on the host is changed by reading it; to move a VM, select it and use Move VMs in Build & Move."),
-		vmRow(grow(r.hvHost)), vmRow(grow(r.hvUser), grow(r.hvPass)), r.hvAll, vmRow(r.hvRead, ui.Spacer()), r.hvStatus)
+		vmRow(grow(r.hvHost)), r.hvSign.box, account, r.hvAll, vmRow(r.hvRead, ui.Spacer()), r.hvStatus)
 
 	r.kvTitle = vmText("Or read Proxmox VE, KVM, Nutanix or HyperCore", 13, ui.WeightBold, ui.ToneText)
 	r.kvPlat = ui.NewSelect([]ui.Option{{Value: "proxmox", Text: "Proxmox VE"}, {Value: "kvm", Text: "KVM host (libvirt)"}, {Value: "nutanix", Text: "Nutanix AHV (Prism Central)"}, {Value: "hypercore", Text: "Scale Computing HyperCore"}}, "proxmox", func(string) { r.kvmSync(); s.relayout() })
@@ -861,7 +867,12 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 	browse := PathBrowse(s.api, func(fn func()) { s.onUI(fn) }, r.out, nil, PathPick{Title: "Choose the folder for everything this application writes. Each server's discovery read gets a folder inside it.", Start: func() string { return r.outShown }})
 	r.outStatus = vmHelp("")
 	r.tidyText = vmText("", 12, ui.WeightNormal, ui.ToneText)
-	r.tidyText.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#8a5a00"), ui.TwinText) }
+	r.tidyText.ColorFn = func(x *ui.Ctx) ui.Color {
+		if r.tidyFound {
+			return x.Theme.Themed(ui.Hex("#8a5a00"), ui.TwinText)
+		}
+		return x.Theme.Muted
+	}
 	r.tidyText.Wrap, r.tidyText.Shrink = true, true
 	r.tidyBtn = ui.SecondaryButton("Move earlier output here…", "", func() {
 		if s.OpenTidy != nil {
@@ -871,12 +882,12 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 		s.openOutputTidy()
 	})
 	r.tidyRow = vmRow(grow(r.tidyText), r.tidyBtn)
-	r.tidyRow.Hidden = true
 	save := vmReadSection(vmText("Save discovery reports in", 13, ui.WeightBold, ui.ToneText),
 		vmHelp("The one folder for everything this application writes: each server's discovery read in a folder of its own (such as VMware_vc01, with its readiness and discovery reports), migration and verification reports, support bundles and the packages read in Servers. It is also in Help > Settings."),
 		vmRow(grow(r.out), browse), r.outStatus, r.tidyRow)
 
-	r.box = ui.VBox(8, r.vc, r.hv, r.kv, save)
+	r.box = ui.VBox(8, &readPair{r: r}, save)
+	r.setTidy(-1, "")
 	r.kvmSync()
 	return r
 }
@@ -922,10 +933,64 @@ func (r *vmReadUI) setRoot(root string) {
 }
 
 func (r *vmReadUI) setTidy(n int, places string) {
-	r.tidyRow.Hidden = n == 0
-	r.tidyText.Text = fmt.Sprintf("%d earlier item%s this application wrote %s.", n, plural1(n), places)
-	r.tidyBtn.Disabled = false
+	r.tidyBtn.Disabled, r.tidyBtn.Tooltip = n <= 0, ""
+	switch {
+	case n < 0:
+		r.tidyText.Text = "Looking for earlier output…"
+	case n == 0:
+		r.tidyText.Text, r.tidyBtn.Tooltip = "No earlier output outside this folder.", "Nothing to move."
+	default:
+		r.tidyText.Text = fmt.Sprintf("%d earlier item%s this application wrote %s.", n, plural1(n), places)
+	}
+	r.tidyFound = n > 0
 }
+
+// tidyFailed says that earlier output could not be looked for, unless an
+// earlier look already answered.
+func (r *vmReadUI) tidyFailed() {
+	if r.tidyText.Text == "Looking for earlier output…" {
+		r.tidyText.Text = "Could not look for earlier output."
+	}
+}
+
+// readPair is .vm-read-pair: the three read sections under each other, or
+// in two columns in a window at least 1600 px wide while all are offered.
+type readPair struct {
+	ui.Node
+	r *vmReadUI
+}
+
+func (p *readPair) place(x *ui.Ctx, r ui.Rect, lay bool) float64 {
+	p.Children = p.Children[:0]
+	for _, s := range []*ui.Box{p.r.vc, p.r.hv, p.r.kv} {
+		if !s.Hidden {
+			p.Children = append(p.Children, s)
+		}
+	}
+	cols, w := 1, r.W
+	if x.ViewW() >= 1600 && p.r.kind == "" {
+		cols, w = 2, (r.W-12)/2
+	}
+	y, row := r.Y, 0.0
+	for i, s := range p.Children {
+		if c := i % cols; c == 0 && i > 0 {
+			y, row = y+row+8, 0
+		}
+		h := ui.MeasureOf(x, s, ui.Size{W: w, H: math.Inf(1)}).H
+		if lay {
+			s.Layout(x, ui.Rect{X: r.X + float64(i%cols)*(w+12), Y: y, W: w, H: h})
+		}
+		row = math.Max(row, h)
+	}
+	return y + row - r.Y
+}
+
+func (p *readPair) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	return ui.Size{W: avail.W, H: p.place(x, ui.Rect{W: avail.W}, false)}
+}
+func (p *readPair) Layout(x *ui.Ctx, r ui.Rect)   { p.Bounds = r; p.place(x, r, true) }
+func (p *readPair) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &p.Node) }
+func (p *readPair) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // saveRoot is outputRootSave.
 func (r *vmReadUI) saveRoot() {
@@ -969,6 +1034,7 @@ func (r *vmReadUI) sync() {
 		f.Disabled = running
 	}
 	r.kvPlat.Disabled = running
+	r.hvSign.cur.Disabled, r.hvSign.oth.Disabled = running, running
 	r.vcRead.Disabled = busy || strings.TrimSpace(r.vcServer.Value) == "" || strings.TrimSpace(r.vcUser.Value) == ""
 	r.hvRead.Disabled = busy
 	r.kvRead.Disabled = busy || strings.TrimSpace(r.kvHost.Value) == "" || strings.TrimSpace(r.kvUser.Value) == ""

@@ -218,6 +218,9 @@ func (j *Jobs) pickServer(k string) {
 func (j *Jobs) setMode(servers bool) {
 	j.servers = servers
 	j.list.Hidden, j.srv.Hidden = servers, !servers
+	if j.state != nil {
+		j.showNone(len(j.state.Rows))
+	}
 	j.view.Active = 0
 	if servers {
 		j.view.Active = 1

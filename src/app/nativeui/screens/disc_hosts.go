@@ -180,6 +180,7 @@ func haNicsText(r *HaRecord) string {
 
 // Hosts is the screen.
 type Hosts struct {
+	nothing ui.Widget // the list before anything was found
 	ui.Node
 	api      API
 	Post     func(func())
@@ -243,6 +244,12 @@ func NewHosts(api API) *Hosts {
 	h.list = ui.NewList(h.columns(), func() []string { return h.keys })
 	h.list.Squeeze = 0.95
 	remember(h.list, "haTable", func() *Places { return h.Places })
+	h.nothing = emptyCell("Nothing discovered yet", "Read a host, servers or Active Directory in Discovery and they show up here.",
+		emptyAction{Label: "Open Discovery", Run: func() {
+			if h.OpenTool != nil {
+				h.OpenTool("environment", "")
+			}
+		}})
 	h.list.RowH, h.list.Grow, h.list.Dense = 30, 1, true
 	h.list.Empty = "Nothing matches."
 	h.list.GroupOf = func(k string) string {
@@ -574,7 +581,9 @@ func (h *Hosts) render() {
 		}
 	}
 	h.keys = ordered
+	h.list.EmptyCard = nil
 	if len(all) == 0 {
+		h.list.EmptyCard = h.nothing
 		h.list.Empty = "Nothing discovered yet. Read a host, servers or Active Directory in Discovery and they show up here."
 	} else {
 		h.list.Empty = "Nothing matches."

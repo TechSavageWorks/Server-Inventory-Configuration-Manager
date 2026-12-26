@@ -154,9 +154,7 @@ func NewServerList(api API) *ServerList {
 	s.acctWhy = formHelp("")
 	s.acctWhy.Hidden = true
 
-	pickB := ui.SecondaryButton("Add from Discovery or the domain…", "", s.openPicker)
-	emptyBox := ui.VBox(6, ui.Text("Add other servers", 12.5, ui.WeightSemibold, ui.ToneText), discHelp("Type server names above, or add servers found in Discovery."), ui.HBox(0, pickB, ui.Spacer()))
-	s.empty = discInfoBox(emptyBox)
+	s.empty = emptyCell("Add other servers", "Type server names above, or add servers found in Discovery.", emptyAction{Label: "Add from Discovery or the domain…", Run: s.openPicker})
 
 	s.list = ui.NewList(s.columns(), func() []string { return s.keys })
 	remember(s.list, "rdTable", func() *Places { return s.Places })
@@ -178,7 +176,7 @@ func NewServerList(api API) *ServerList {
 	s.removeB = ui.SecondaryButton("Remove from the list", "", func() { s.remove(namesOf(s.pickedRemote(false))) })
 	s.why = formHelp("")
 
-	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, ui.NewDockTop(s.tiles, tools), s.sign.box, s.acctWhy, s.empty, listWrap(s.list), ui.NewDockBar(s.pane, s.selN, s.why)).AsDock(0)
+	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, ui.NewDockTop(s.tiles, tools), s.sign.box, s.acctWhy, listWrap(s.list), ui.NewDockBar(s.pane, s.selN, s.why)).AsDock(0)
 	card.Grow, card.ShortHead = 1, true
 	s.card = card
 	s.Children = []ui.Widget{card}
@@ -1274,7 +1272,10 @@ func (s *ServerList) Layout(x *ui.Ctx, rc ui.Rect) {
 	s.Bounds = rc
 	// The "Add other servers" box repeats the button above it; a short
 	// window gives its room to the list and the details pane.
-	s.empty.Base().Hidden = !s.noOthers || rc.H < 540
+	s.list.EmptyCard = nil
+	if s.noOthers && rc.H >= 540 {
+		s.list.EmptyCard = s.empty
+	}
 	// With the update bar over the smallest window, the title goes too, so the details pane can show values and its main button.
 	tight := rc.H < 450
 	s.card.NoHead = tight

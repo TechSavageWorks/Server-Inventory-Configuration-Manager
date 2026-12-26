@@ -445,6 +445,7 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	// Plan and runbook (screens/vmplan*.go): Migration plans are the Jobs
 	// tool here, a wave's VMs go to New migration's guided flow.
+	vp.OpenVMLog = func(name string) { jobs.OpenVMLog(name) }
 	vp.OpenTool = func(tool string) {
 		if tool == "plans" {
 			tool = "servers"

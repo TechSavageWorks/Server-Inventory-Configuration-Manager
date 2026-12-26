@@ -298,6 +298,7 @@ func dxWhen(s string, now time.Time) string {
 
 // Directory is the screen.
 type Directory struct {
+	nothingRead ui.Widget // the list before the first read
 	ui.Node
 	// fast is set on the UI thread while a row is busy; the poll
 	// goroutine reads it to choose its interval.
@@ -363,6 +364,8 @@ func NewDirectory(api API) *Directory {
 
 	d.list = ui.NewList(d.columns(), func() []string { return d.ids })
 	remember(d.list, "dxTable", func() *Places { return d.Places })
+	d.nothingRead = emptyCell("Nothing read yet", "Read a domain, an Exchange organization or a Microsoft 365 tenant.",
+		emptyAction{Label: "Read Active Directory…", Run: func() { d.openAdd("ad", nil) }}, emptyAction{Label: "Sign in to Exchange Online…", Run: func() { d.openAdd("online", nil) }})
 	d.list.RowH, d.list.Grow, d.list.Dense = 28, 1, true
 	d.list.OnSelect = func(k string) { d.show(k, true) }
 	d.body = ui.VBox(10)
@@ -575,7 +578,9 @@ func (d *Directory) render() {
 			firstBad = r.ID
 		}
 	}
+	d.list.EmptyCard = nil
 	if len(d.rows) == 0 {
+		d.list.EmptyCard = d.nothingRead
 		d.list.Empty = "Nothing read yet. Read a domain, an Exchange organization or a Microsoft 365 tenant."
 		// The list's own empty line says this; a second bold line under it
 		// only repeats it.

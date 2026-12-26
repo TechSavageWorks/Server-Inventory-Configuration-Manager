@@ -153,7 +153,13 @@ type Jobs struct {
 	// role checks behind plan VM rows (asMpVm, rowWork, mpRowHint).
 	plansMore *PlansMore
 	planBtn   *ui.Button
-	after     *AfterCutover
+	// none is what stands under the list's header while no row shows:
+	// noneCard before anything was read, noneText while a filter hides all.
+	none, noneBox *ui.Box
+	noneCard      ui.Widget
+	noneText      *ui.Label
+	noneGap       ui.Widget
+	after         *AfterCutover
 	// acBusy holds the after-cutover buttons whose request is out.
 	acBusy map[string]bool
 	// rbWin is the open Roll back window (tests); confirmStyle is Help >
@@ -248,7 +254,16 @@ func NewJobs(api API) *Jobs {
 	j.cpb.wrap, cpWrap.Hidden = cpWrap, true
 	// #asHvConnect: the Hyper-V hosts the plans wait to connect to.
 	j.hvw = newHvWaits(j.api, j.onUI, j.relayout)
-	root := ui.VBox(0, j.hvw, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane, j.newDock())
+	// #asEmpty stands under the bare header while no row shows.
+	j.noneCard = emptyModern("Nothing to show yet", "Start a migration, or read VMware, Hyper-V, Nutanix, Proxmox, Scale HyperCore or KVM in Discovery to list its VMs here.",
+		emptyAction{Label: "Start in New migration", Primary: true, Run: func() { j.openTool("wizard") }},
+		emptyAction{Label: "Read a virtualization platform in Discovery", Run: func() { j.openTool("environment") }})
+	j.noneText = dashedText("Nothing matches. Show all to see every server.")
+	j.noneBox = dashedNote(j.noneText)
+	j.none = ui.VBox(0, gap(16), j.noneBox)
+	j.noneGap = ui.Spacer()
+	j.none.Hidden, j.noneGap.Base().Hidden = true, true
+	root := ui.VBox(0, j.hvw, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.none, j.noneGap, j.srv, gap(8), j.pane, j.newDock())
 	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
 	j.Children = []ui.Widget{root}
 	j.Grow = 1
@@ -576,6 +591,7 @@ func (j *Jobs) refresh() {
 		j.fbarLabel.Text = label + ":"
 		j.fbarText.Text = plural(len(j.keys), "server") + " of " + formatCount(len(rows)) + "."
 	}
+	j.showNone(len(rows))
 	if j.list.Selected == "" || j.byKey[j.list.Selected].Key == "" || !contains(j.keys, j.list.Selected) {
 		j.list.Selected = j.firstPick()
 	}
@@ -590,6 +606,27 @@ func (j *Jobs) refresh() {
 	j.showPane()
 	if j.Relayout != nil {
 		j.Relayout()
+	}
+}
+
+// showNone is #asEmpty: a list without rows keeps only its header, with the
+// first steps or what the filter does under it.
+func (j *Jobs) showNone(total int) {
+	none := j.state != nil && len(j.keys) == 0 && !j.servers
+	j.list.Empty, j.list.Grow = "Nothing here yet.", 1
+	if none {
+		j.list.Empty, j.list.Grow = "", 0
+	}
+	j.noneBox.Children = []ui.Widget{j.noneText}
+	if total == 0 {
+		j.noneBox.Children = []ui.Widget{j.noneCard}
+	}
+	j.none.Hidden, j.noneGap.Base().Hidden = !none, !none
+}
+
+func (j *Jobs) openTool(id string) {
+	if j.OpenTool != nil {
+		j.OpenTool(id)
 	}
 }
 
