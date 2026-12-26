@@ -1086,6 +1086,16 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.MkdirAll(logDir, 0700)
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
+	if p.System && !vsPassOK(code) && ctx.Err() == nil {
+		// Windows' own app shortcuts cannot be read over the network and
+		// Windows makes them again (rule 474).
+		if rest, n := vsDropAliasFailures(judged, source, vsAliasOn(source, p)); n > 0 {
+			if s, c, ok := vsWithoutAliases(rest, summary, code, n); ok {
+				judged, summary, code = rest, s, c
+				a.vsLog("Data drives: %s left out %s of Windows' own (error 1920). Windows makes them again.", p.Letter+":", vmPlural(int(n), "app shortcut", "app shortcuts"))
+			}
+		}
+	}
 	listing := vsLiveListing(summary, incremental)
 	failedDetails := vsFailedFileDetails(judged, 100)
 	// Files a program holds open (SQL Server databases), files denied access

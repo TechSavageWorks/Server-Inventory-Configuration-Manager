@@ -76,6 +76,9 @@ func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if p.System && vsIsAlias(source, rel) {
+		return nil // no pass copies it (rule 474)
+	}
 	dir, fixed, kind, err := vsCheckItem(p, source, rel)
 	if fixed {
 		vsMeterOf(ctx).Fixed()
