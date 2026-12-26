@@ -160,4 +160,7 @@ Assert-Growth ($run.Code -eq 3) 'A failed tool counted as a success.'
 $run = Invoke-GrowthNative (Join-Path ([IO.Path]::GetTempPath()) 'simm-no-such-tool.exe') @('/info')
 Assert-Growth ($run.Code -ne 0) 'A missing tool counted as a success.'
 Assert-Growth ($ErrorActionPreference -eq 'Stop') 'Errors no longer stop the engine.'
+# The missing tool above leaves its exit code behind, and the step that runs
+# this script would report it as the script's own.
+$global:LASTEXITCODE = 0
 Write-Output 'PASS native tool output'
