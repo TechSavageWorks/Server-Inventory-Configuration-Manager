@@ -11182,7 +11182,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpCutStatus').textContent.includes('shut OLDSRV down yourself'));
   await f.page.locator('#rpCutShutdown').check();await f.page.locator('#rpCutRestart').check();await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>window.__x||true);await f.page.waitForTimeout(800);
-  const opts=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').pop();assert(opts,'options are saved before the cutover');assert.equal(opts.body.shutdown,true);assert.equal(opts.body.restart,true);
+  const opts=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').pop();assert(opts,'options are saved before the cutover');assert.equal(opts.body.shutdown,true);assert.equal(opts.body.restart,true);assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').pop().body.chosen,{shutdown:true,restart:true},'the cutover carries the confirmed choice (rule 488)');
   const cut=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover');assert.equal(cut.length,1);assert(f.replCalls.indexOf(opts)<f.replCalls.indexOf(cut[0]));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});

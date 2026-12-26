@@ -120,6 +120,7 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 		}
 	}
 	// Rule 485: a copy of the drives that runs right now is waited for.
+	part := ""
 	if err := lcTakeWhenFree(func() bool {
 		o.a.volsync.mu.Lock()
 		defer o.a.volsync.mu.Unlock()
@@ -134,12 +135,21 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 		}
 		return nil
 	}, func(waited time.Duration) {
-		if o.progress != nil {
-			o.progress("A copy of the drives is running. The cutover carries on by itself when it ends (waiting for " + vsSpanText(waited) + ").")
+		if part == "" {
+			o.marksMu.Lock()
+			part = o.lastStage
+			o.marksMu.Unlock()
+		}
+		// The part's own text hides the step's, so the wait is said there.
+		if part != "" {
+			o.stageName(part, "A copy of the drives is running. The cutover carries on by itself when it ends (waiting for "+vsSpanText(waited)+").")
 		}
 		time.Sleep(lcPoll)
 	}, time.Now); err != nil {
 		return err
+	}
+	if part != "" {
+		o.stageName(part, "")
 	}
 	defer func() { o.a.volsync.mu.Lock(); o.a.volsync.verifying = false; o.a.volsync.mu.Unlock() }()
 	// The wait can take hours, so the plan and the password are read after it.

@@ -115,6 +115,25 @@ func TestReadinessRefusalNamesWhatChanged(t *testing.T) {
 	}
 }
 
+// Rule 488: ticking Restart and pressing Cut over now is one decision.
+func TestTheChoiceConfirmedWithTheCutoverIsNoChange(t *testing.T) {
+	in := rdyTestInput(time.Now())
+	in.Plan = swapCheckPlan()
+	before := rdyRevisionParts(in)
+	in.Plan.Restart = !in.Plan.Restart
+	chosen := &rdyChosen{Shutdown: in.Plan.Shutdown, Restart: in.Plan.Restart}
+	if !rdyOnlyChosen(before, rdyRevisionParts(in), in.Plan, chosen) {
+		t.Fatal("the confirmed choice was taken for a change")
+	}
+	if rdyOnlyChosen(before, rdyRevisionParts(in), in.Plan, nil) || rdyOnlyChosen(before, rdyRevisionParts(in), in.Plan, &rdyChosen{Shutdown: chosen.Shutdown, Restart: !chosen.Restart}) {
+		t.Fatal("a choice nobody confirmed must be reviewed")
+	}
+	in.Plan.Pairs[1].Dest = `E:\`
+	if rdyOnlyChosen(before, rdyRevisionParts(in), in.Plan, chosen) {
+		t.Fatal("other changes must be reviewed")
+	}
+}
+
 // Undo the C: swap: the computer's own files come back from Before move and
 // the moved server's go back to the stage (rule 292).
 func TestSwapUndoPutsTheOwnWindowsBack(t *testing.T) {
