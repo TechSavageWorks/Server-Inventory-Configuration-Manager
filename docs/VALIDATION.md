@@ -315,13 +315,71 @@ Check that failed monitoring, a damaged backup, lost locks, changed approvals, s
 
 #### December 26 Windows 3.6.63 round trip
 
+**File and SQL checks passed on one isolated pair.** The unsigned Windows x64 development build of SIMM 3.6.63 moved the server to the replacement, returned it to the original and renewed standby protection in one unattended run. The controller took 1 h 54 min 0.178 s. All 1,274 new file and SQL pairs matched. The first online copies took 18 min 4.293 s and 14 min 27.012 s. The client went 25 min 31.409 s between confirmed writes on the move and 18 min 58.228 s on return.
+
 **Build under test.** [The source for #1388](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/25b7e6a0205c279a57e0b8312d9a2470b45d682a) and [its merge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b22396264bc5eee60b6158fcd6a8acdd1e37fe23) have the same tree. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51884044205) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51884044189) passed. The standard unsigned Windows x64 executable from that run has SHA-256 `079320F130A9185374FC2C65EB014A867B337916A285A2B82E8C5F4D4579FACC`.
 
 **Checks before the move.** The matching Windows test binary passed 74 selected tests without skips in the isolated VM. They include 39 Phase 7 tests, 10 [disk comparison tests](#december-26-incomplete-target-reads) and 25 other copy, recovery and cutover tests. The tests covered canceled comparisons, changes to recovery data, lost locks and restart after an interrupted comparison.
 
 **Starting state.** The original server held 18,481 previously confirmed workload pairs, 172 older pairs, 493 inventory files and 492 SQL rows. All matched before and after the service update. The lab preserved both offline disks, the saved jobs and the paired service settings. Three completed test jobs were archived. Both saved copies matched, with 60 retained job definitions, including all manual plans, and 189 alerts.
 
-**Timing method.** Compare the online copy, final sync and time between acknowledged file and SQL writes separately. Include requests offered during the pause and measure how long they take to clear. See the [previous standard run](#december-26-online-copy-and-cutover-results) and [earlier regression](#december-25-standard-windows-round-trip). Keep the setup restart separate from the workload.
+**Performance.** Compared with the [December 25 standard run](#december-25-standard-windows-round-trip), the online copies were 76.9% shorter and 80.8% shorter. The combined write interruption was 1 min 51.264 s shorter. Compared with the [preceding standard run](#december-26-online-copy-and-cutover-results), the forward write gap was 2 min 12.187 s longer and the return gap was 2 min 5.324 s longer. The first standby refresh took 9 min 1.499 s versus 10 min 1.758 s.
+
+Against the preceding run, the forward online copy was 3 min 49.571 s longer and the return copy was 48.294 s shorter. The forward final sync was 29.979 s longer. Windows startup confirmation on the replacement took 2 min 59.896 s, 55.869 s longer. The two interruptions together were 4 min 17.511 s longer than in the preceding run. The full controller run was 5 min 47.544 s longer than its predecessor and 3 h 0 min 9.485 s shorter than on December 25.
+
+The return final sync took 5 min 40.271 s, 1 min 10.046 s longer than in the preceding run. The disk scan rose from 241.554 to 308.930 seconds even though 204 blocks needed a second read, down from 225. The scan and copy overlap, so these times cannot be added. The measurements do not establish why reads were slower.
+
+| Seconds | Prior move | New move | Prior return | New return |
+| --- | ---: | ---: | ---: | ---: |
+| Initial online copy | 854.722 | 1,084.293 | 915.306 | 867.012 |
+| Last acknowledgement to final sync | 110.426 | 132.646 | 101.148 | 93.769 |
+| Final sync to verified receipt | 280.303 | 310.282 | 270.225 | 340.271 |
+| Receipt to comparison of stopped disks | 177.706 | 188.564 | 146.435 | 149.284 |
+| Disk comparison to power on | 250.589 | 267.715 | 29.617 | 34.917 |
+| Power on to startup confirmation | 124.027 | 179.896 | 127.965 | 147.092 |
+| Startup confirmation through test probes | 171.898 | 174.794 | 168.887 | 186.144 |
+| Test probes to verified ordinary access | 100.300 | 125.177 | 60.603 | 62.459 |
+| Ordinary access to first acknowledged pair | 183.974 | 152.335 | 108.025 | 124.294 |
+| Gap between file writes | 1,399.196 | 1,531.106 | 1,012.751 | 1,138.118 |
+| Gap between acknowledged pairs | 1,399.222 | 1,531.409 | 1,012.904 | 1,138.228 |
+
+From the last confirmed write to ordinary access on the replacement took 22 min 59.074 s, 2 min 43.826 s longer than in the preceding run. From that point the client resumed 31.639 s sooner. The total forward interruption grew by 2 min 12.187 s.
+
+| Startup interval in seconds | Prior move | New move | Prior return | New return |
+| --- | ---: | ---: | ---: | ---: |
+| Power on to Windows kernel | 3.682 | 4.940 | 3.181 | 3.739 |
+| Kernel to SQL ready | 54.436 | 72.754 | 56.814 | 51.470 |
+| SQL ready to startup confirmation | 65.909 | 102.203 | 67.970 | 91.883 |
+
+On the move, the time from ordinary access to the first confirmed pair changed from 183.974 to 152.335 seconds. Of that interval, 47.417 seconds went to completing the check of the frozen original and the recovery archive. SIMM signaled the client to prepare after 90.375 seconds. Client preparation and confirmation then took 61.960 seconds. The first write itself took 0.487 seconds on the replacement and 0.203 seconds on return. On return, 284 new requests arrived between successful writes. The client needed 124.294 seconds from ordinary access to the first pair, compared with 108.025 seconds before. The time between connecting and reporting readiness increased by 13.066 seconds. Both pauses together lasted 44 min 29.637 s.
+
+**Storage activity during the move.** Windows started scheduled disk optimization inside the lab controller during the first online copy. As the backing disk filled, the operator stopped that maintenance task, trimmed unused space in the lab volume and moved two unused setup files to another drive. SIMM and the workload continued unattended. The maintenance overlapped the first copy, so this run cannot isolate the effect of the software change on that time.
+
+**Limits on the timing comparison.** Hyper-V could not allocate additional memory to the original VM five times. Four failures and one memory limit warning fell within the first online copy. The fifth failure came after isolation and before the final sync. The virtual switch logged 114 warnings about slow operations but displayed zero milliseconds. The timings include that environment. The evidence does not establish how much delay any one factor caused.
+
+**Windows snapshot warning.** Windows logged eight access-denied errors for the System Writer callback (VSS 8194). The previous run had the same eight errors. The source that requests snapshots and checks writers was unchanged from 3.6.62. A later check found all eleven writers stable. That check cannot establish earlier System Writer participation. The scope here is disk reconstruction, live file and database checks and the client receipts. Full Windows system-state backup remains unverified.
+
+The SQL logs contained 15 matching freeze, resume and backup sequences, including three for the workload database. SQL logged error 17054 while Windows was shutting down for setup. The three later SQL logs contained no recurrence. The four share access denials matched deliberate read-only checks.
+
+Each gap runs from the last file and SQL acknowledgement on one owner to the first on the other. Online copies allowed writes. During the gaps, the workload continued to queue new requests. The separate setup restart preceded the workload. The same isolated pair had a longer data history than in the preceding run. Resource use and changed blocks varied. These single runs cannot isolate the timing effect of the disk comparison fix or predict production downtime.
+
+| Online copy | Changed blocks | MiB sent | MiB/s | Pairs completed during copy |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 571 | 506.7 | 0.47 | 271 |
+| Return | 696 | 483.9 | 0.56 | 223 |
+| Renew standby | 538 | 438.7 | 0.81 | 26 |
+
+Each pass examined 20,480 blocks on the 80 GiB disk. Transfer rates use the bytes SIMM reported sending divided by the time from saving the job to finishing its first pass. These averages include local checks and waiting. The copies sent only the changed data.
+
+**Continuous demand.** The client offered a 64 KiB file and a 2 KiB SQL payload every four seconds. It confirmed 305 pairs on the original, 634 on the replacement and 335 back on the original. The longest interval between offers was 4.079 seconds. The queue peaked at 383 requests and drained completely. No request was replayed. All 19,755 workload pairs, including 18,481 from earlier runs, and 172 older pairs matched on the final owner. The queues cleared 54.097 and 27.765 seconds after the respective first confirmations.
+
+**Application checks.** SIMM used ten separate decisions for one plan. Each final sync checked all 20,480 disk blocks and reread 270 changed blocks on the move and 204 on return. The server inventory grew from 493 files and 492 SQL rows to 494 and 493 on the replacement, then 495 and 494 on return. Both live owners passed file, trusted encrypted SQL and database consistency checks. The negative control database remained offline.
+
+**Recovery.** An independent reconstruction of the fallback matched the full original disk digest. The protected standby was inspected read-only and detached again. Its 19,755 workload files, 495 inventory files and both SQL database files passed verification. SQL rows were queried on each live owner. The standby stayed offline for its disk check.
+
+**Final state.** The original was the sole writer at closeout. The replacement and observer were off. All 63 jobs were paused. The 60 retained definitions, including manual plans, matched. Three retired lab jobs joined 39 archived earlier. The temporary network rule was removed and 201 other rules matched. All 189 previous alerts matched. The three new entries recorded successful copies. Hyper-V logged two switch warnings during removal of old rules. The saved result and both adapters confirmed removal. No change was retried. Windows logged 4 shutdown notices on the copied images. The guest startup records and 13 VM lifecycle events accounted for them. No forced shutdown occurred.
+
+**Next measurement.** Check the System Writer callback independently in an isolated Windows process. Before any new timing run, verify adequate free storage and memory and keep scheduled disk optimization outside the measurement window. Record the amount of changed data, time to start Windows and SQL, time to open ordinary access and time to confirm a client write separately. Keep the full disk comparison and recovery checks.
 
 #### December 26 incomplete target reads
 
