@@ -670,3 +670,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [488](rules/481-490.md#rule-488) | The choice confirmed with a cutover is not a change since the review |
 | [489](rules/481-490.md#rule-489) | A failover's DNS record is short-lived, and Undo gives the old one its own lifetime |
 | [490](rules/481-490.md#rule-490) | The reverse record is removed before its A record, so Undo puts it back |
+| [491](rules/491-500.md#rule-491) | A shadow copy is asked for again when the Windows service stopped |
