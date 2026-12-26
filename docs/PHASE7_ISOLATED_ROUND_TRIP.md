@@ -107,7 +107,9 @@ Server-Inventory-Configuration-Manager.exe --isolated-round-trip run D:\Lab\plan
 
 ## Evidence and holds
 
-See the [standard Windows workload results](VALIDATION.md#december-25-standard-windows-round-trip) for live timings and the [build checks](VALIDATION.md#december-25-standard-windows-integration) for the exact executable. Preserve each failed run. A new review after retiring a hold must verify the old receipts and job definitions against the current hardware, isolation and owner. A stopped attempt cannot be resumed by repeating the old command.
+Compare the [first standard Windows timings](VALIDATION.md#december-25-standard-windows-round-trip) and the [retest](VALIDATION.md#december-26-online-copy-and-cutover-results). Record the online copy time separately from the gap between acknowledged writes. Keep queued requests separate from submitted ones. If a client cannot confirm that writes have stopped, hold the move and reconcile the last submitted request on the confirmed owner.
+
+Preserve each failed run. A new review after retiring a hold must verify the old receipts and job definitions against the current hardware, isolation and owner. A stopped attempt cannot be resumed by repeating the old command.
 
 The [December 18 run](VALIDATION.md#december-18-verified-unattended-round-trip) and [December 19 run](VALIDATION.md#december-19-verified-unattended-round-trip) used this command from start to finish. The [December 19 exercise](VALIDATION.md#december-19-closed-console-exercise) used short-lived test operators to observe the service while the console was closed. Keep the foreground process open for this procedure. Do not interrupt it to reproduce the separate service exercise.
 
