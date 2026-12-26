@@ -131,6 +131,15 @@ func (f *rpFiles) openRealtime() {
 			e.r.relayout()
 			return
 		}
+		saved, _, _ := e.r.growJobInfo(e.agent, e.job.Spec.ID)
+		if saved == "_local" {
+			saved = ""
+		}
+		if e.tid() != saved {
+			status.Text, status.Tone = "Save the changed destination first or return to the original target.", ui.ToneBad
+			e.r.relayout()
+			return
+		}
 		e.r.openNative(e.agent, e.job.Spec.ID)
 	})
 	native.Tooltip = "Review a saved file job and set up a Windows, SQL Server or Exchange copy."

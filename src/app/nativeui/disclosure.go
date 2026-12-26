@@ -15,8 +15,13 @@ type Disclosure struct {
 	SummarySize   float64
 	SummaryWeight int
 	SummaryTone   Tone
+	// SummaryColor, when set, replaces SummaryTone (a report preview keeps
+	// the report's own colors).
+	SummaryColor *Color
 	// SummaryPad is the summary's vertical padding (6 px: padding:6px 0).
 	SummaryPad float64
+	// SummaryInset is the summary's space on the left and right.
+	SummaryInset float64
 	// Gap is the space between the summary and the open body.
 	Gap      float64
 	OnToggle func(open bool)
@@ -31,6 +36,9 @@ func NewDisclosure(summary string, open bool, body Widget) *Disclosure {
 	d.Children = []Widget{d.head, body}
 	return d
 }
+
+// Head is the summary line, for putting the keyboard focus on it.
+func (d *Disclosure) Head() Widget { return d.head }
 
 // SetOpen opens or closes the body without calling OnToggle.
 func (d *Disclosure) SetOpen(open bool) { d.Open = open }
@@ -50,7 +58,7 @@ func (d *Disclosure) headH(x *Ctx) float64 { return LineHeight(d.font(x)) + 2*d.
 
 func (d *Disclosure) Measure(x *Ctx, avail Size) Size {
 	f := d.font(x)
-	w := d.markerW(f) + x.Measure(f, d.Summary).W
+	w := 2*d.SummaryInset + d.markerW(f) + x.Measure(f, d.Summary).W
 	h := d.headH(x)
 	if d.Body != nil {
 		d.Body.Base().Hidden = !d.Open
@@ -101,7 +109,11 @@ func (h *disclosureHead) Paint(x *Ctx, c Canvas) {
 	d := h.d
 	f := d.font(x)
 	col := d.SummaryTone.Color(x.Theme)
+	if d.SummaryColor != nil {
+		col = *d.SummaryColor
+	}
 	r := h.Bounds
+	r.X, r.W = r.X+d.SummaryInset, r.W-2*d.SummaryInset
 	lh := LineHeight(f)
 	top := r.Y + d.SummaryPad
 	// Chromium's disclosure-closed/open marker: a filled triangle about

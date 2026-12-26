@@ -1160,6 +1160,20 @@ func TestReplicateJobDetails(t *testing.T) {
 			t.Fatalf("no %q button", want)
 		}
 	}
+	// The plan for the cutover stands with the checks.
+	var rows []string
+	ui.Walk(u.Overlays()[0].Widget, func(w ui.Widget) bool {
+		if p, ok := w.(*pressRow); ok {
+			rows = append(rows, p.Label)
+		}
+		return true
+	})
+	plan := strings.Join(rows, "\n")
+	for _, want := range []string{"Network: ", "DNS records: No update", "Shadow copies: ", "DNS rollback: "} {
+		if !strings.Contains(plan, want) {
+			t.Fatalf("no %q line in the readiness card:\n%s", want, plan)
+		}
+	}
 	findButtonUI(u, "Run a refresh pass now").OnClick()
 	q.drain(func() bool { return strings.Contains(fmt.Sprint(api.posted()), "refreshpass") })
 	if !strings.Contains(fmt.Sprint(api.posted()), "refreshpass") {

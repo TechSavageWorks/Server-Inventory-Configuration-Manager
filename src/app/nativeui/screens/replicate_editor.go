@@ -119,6 +119,7 @@ type rpEditor struct {
 	pick                                       *ui.Button
 	noStops                                    *ui.Checkbox
 	shutdown, lockShares                       *ui.Checkbox
+	cutHint                                    *ui.Label
 	rescanFirst, growJournal, fullRead, liveCp *ui.Checkbox
 
 	// More targets and chains.
@@ -344,6 +345,8 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.pick.Tooltip = "Read services from " + host
 	e.noStops = ui.NewCheckbox("No services need to stop on this source", spec.NoStopFor == e.agent, nil)
 	e.services.OnChange = func(string) { e.sync() }
+	e.cutHint = formHelp("")
+	e.cutHint.Text = e.cutHintText()
 	e.shutdown = ui.NewCheckbox("Shut down source server "+svcName(a)+" after the final copy succeeds", spec.ShutdownAfterCutover, nil)
 	e.lockShares = ui.NewCheckbox("Make the source's file shares read-only for clients during the final copy", !spec.KeepSharesWritable, nil)
 	e.lockShares.Base().Tooltip = "Clients can still read the shares. The shares get their permissions back on cancel, rollback and on the moved server's first start."
@@ -402,7 +405,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 		endRow(grow(formField("Keep free on a Windows server's volumes (% of each, 0 and 0 for no check)", e.spacePct)), grow(formField("and at least (GB)", e.spaceGB))),
 		formHelp("A round waits, instead of taking its shadow copies, while a volume it reads has less free space than this, and checks again every 5 minutes. Waiting is not a failure."),
 		subhead("Cutover"),
-		ui.VBox(4, svcLabel, svcRow), e.noStops, e.shutdown, e.lockShares,
+		ui.VBox(4, svcLabel, svcRow), e.noStops, e.shutdown, e.lockShares, e.cutHint,
 		e.rescanFirst, e.growJournal, e.fullRead, e.liveCp, coRow)
 
 	title := "New replication job on " + host
@@ -899,6 +902,9 @@ func (e *rpEditor) renderDisks() {
 		msg := "Choose Refresh disks to try again."
 		if e.disks != nil {
 			msg = "The list below is from an earlier read. Refresh disks before saving."
+		}
+		if e.job != nil && e.r.canReconnect(e.agent, e.job.Spec.ID) != nil {
+			msg += " To reuse the Windows copy, close this panel and choose Reconnect Windows files under the drives."
 		}
 		kids = append(kids, note(msg, ui.ToneBad))
 	}

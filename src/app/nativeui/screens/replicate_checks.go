@@ -612,7 +612,32 @@ func (e *rpEditor) openChecks() {
 	e.drawCheckList()
 }
 
+// cutHintText is #rpShutdownHint: which computer takes over at the cutover.
+func (e *rpEditor) cutHintText() string {
+	name := ""
+	if e.useLocal {
+		name = e.r.localInfo().Computer
+	} else if t := e.targetObj(); t != nil {
+		if t.Live.Info != nil {
+			name = t.Live.Info.Computer
+		}
+		if name == "" {
+			name = t.Name
+		}
+		if name == "" {
+			name = t.Address
+		}
+	}
+	if name != "" {
+		name = "The target is " + name + ". "
+	}
+	return "This applies only at cutover. " + name + "Keep the source offline before reusing its name or IP address."
+}
+
 func (e *rpEditor) drawCheckList() {
+	if e.cutHint != nil {
+		e.cutHint.Text = e.cutHintText()
+	}
 	if e.checkList == nil {
 		return
 	}

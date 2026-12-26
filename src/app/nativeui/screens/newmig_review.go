@@ -1418,7 +1418,10 @@ func (m *NewMigration) startAsk() {
 		return
 	}
 	if !m.isBatchPlan() {
-		m.startTask()
+		if m.busy || m.whyNot(4) != "" {
+			return
+		}
+		cfmAsk(m.ctx, "Create plan "+m.taskPlan().Name, []string{"Start saves this plan in Jobs so you can run, monitor and manage it there.", m.taskNames()}, "Start", m.startTask)
 		return
 	}
 	if m.busy || m.reviewWhy() != "" {

@@ -144,6 +144,8 @@ type Replicate struct {
 	// alertWin is the Open alerts window (rpAlertDialog).
 	alertWin *rpAlertWin
 	svcCache map[string]*rpcoSvcHit
+	// cutEntry is jdCache: each job's saved cutover plan as last read.
+	cutEntry map[string]*RpcoEntry
 }
 
 type rpConfirmUI struct {

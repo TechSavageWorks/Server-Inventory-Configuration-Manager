@@ -3,6 +3,8 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +36,7 @@ const reportDocJSON = `{"doc":{"title":"Migration status","subtitle":"Every serv
      {"cells":[{"text":"APP01","bold":true,"sub":"app01.example.com"},{"text":"2"},{"text":"In sync","tone":"good"},{"text":"8:50 AM"}]},
      {"cells":[{"text":"FS01","bold":true},{"text":"3"},{"text":"Copying","tone":"live"},{"text":"—"}]},
      {"cells":[{"text":"SQL01","bold":true,"badges":["SQL"]},{"text":"4"},{"text":"Copying","tone":"live"},{"text":"—"}]}]}}]},
-  {"title":"Next steps","level":2,"blocks":[{"kind":"kv","pairs":[["Next cutover","Tue 22 Dec, 11:00 PM"],["Wave","2"]]}]}],
+  {"title":"Next steps: this week","part":"next","level":1,"blocks":[{"kind":"kv","pairs":[["Next cutover","Tue 22 Dec, 11:00 PM"],["Wave","2"]]}]}],
  "look":{"theme":"","accentHex":""}}}`
 
 func (r *reportsAPI) Post(ctx context.Context, path string, body, out any) error {
@@ -105,15 +107,57 @@ func TestWriteReports(t *testing.T) {
 	if r.next.Text != "Write 2 files" {
 		t.Fatal(r.next.Text)
 	}
-	prev, ok := r.body.Children[1].(*ReportPreview)
+	prev, ok := r.body.Children[2].(*ReportPreview)
 	if !ok {
-		t.Fatalf("%T", r.body.Children[1])
+		t.Fatalf("%T", r.body.Children[2])
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "reports-preview")
+	prev.toggle.OnClick()
+	if prev.anyOpen() || prev.toggle.Text != "Expand all" {
+		t.Fatal("collapse all", prev.toggle.Text)
+	}
+	prev.filter.SetValue("sql")
 	prev.Filter("sql")
-	if prev.count.Text != "1 of 3 rows" {
-		t.Fatal(prev.count.Text)
+	if prev.count.Text != "1 of 3 rows" || !prev.secs[prev.owner[0]].Open || prev.clear.Hidden {
+		t.Fatal("a filter opens the section it finds", prev.count.Text)
+	}
+	prev.clear.OnClick()
+	if prev.anyOpen() || prev.count.Text != "3 preview rows" || !prev.clear.Hidden {
+		t.Fatal("clearing puts the sections back", prev.count.Text)
+	}
+	last := len(prev.secs) - 1
+	u.Resize(ui.Size{W: 1000, H: 420})
+	prev.toggle.OnClick()
+	u.Layout()
+	prev.jumpTo(strconv.Itoa(last))
+	if h := prev.secs[last].Head().Base().Bounds; !prev.secs[last].Open || h.Y < r.scroll.Bounds.Y || h.Bottom() > r.scroll.Bounds.Bottom() || prev.jump.Value != "" {
+		t.Fatal("jump", h, r.scroll.Bounds)
+	}
+	if y := prev.tools.Bounds.Y; r.scroll.Offset == 0 || y < r.scroll.Bounds.Y {
+		t.Fatal("the tools stay in view", y, r.scroll.Bounds, r.scroll.Offset)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1000, H: 420}, "reports-preview-jump")
+	u.Resize(ui.Size{W: 1366, H: 768})
+	r.openShape()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "reports-shape")
+	if s := r.shapes["status"]; len(s.parts) != 1 || s.parts[0].title != "Next steps" || len(s.cols) != 3 || s.cols[0] != "Wave" {
+		t.Fatalf("%+v", s)
+	}
+	r.leaveOut("skip", "status:next", true)
+	r.leaveOut("hideColumns", "Wave", true)
+	r.leaveOut("hideColumns", "State", true)
+	r.leaveOut("hideColumns", "State", false)
+	q.drain(func() bool { return r.docs[r.preview+"\\x00"+r.optKey()] != nil })
+	last = 0
+	for _, p := range api.posted() {
+		if o, ok := p["options"].(map[string]any); ok && p["preview"] != nil && o["skip"] != nil && o["hideColumns"] != nil {
+			last++
+		}
+	}
+	if last == 0 {
+		t.Fatal("the preview is built again without them")
 	}
 	r.onNext() // write
 	q.drain(func() bool { return r.written != nil })
@@ -126,7 +170,8 @@ func TestWriteReports(t *testing.T) {
 			wrote = p
 		}
 	}
-	if wrote == nil || wrote["formats"].([]any)[1] != "pdf" || wrote["options"].(map[string]any)["preparedBy"] != "IT team" {
+	if wrote == nil || wrote["formats"].([]any)[1] != "pdf" || wrote["options"].(map[string]any)["preparedBy"] != "IT team" ||
+		fmt.Sprint(wrote["options"].(map[string]any)["skip"], wrote["options"].(map[string]any)["hideColumns"]) != "[status:next] [Wave]" {
 		t.Fatal(wrote)
 	}
 	api.mu.Lock()

@@ -1349,6 +1349,16 @@ func (w *growWin) hiddenStatus(id string) {
 		if d.Activity.Running {
 			continue
 		}
+		if w.x.UI != nil && w.x.UI.Notice != nil {
+			ok, text := d.Activity.Success, "Windows verified the drive extension."
+			if !ok {
+				if text = d.Activity.Error; text == "" {
+					text = "Open Extend Windows drive to see the result."
+				}
+				text = "Drive extension needs attention. " + text
+			}
+			w.onUI(func() { w.x.UI.Notice(text, !ok) })
+		}
 		if d.Activity.Success && w.o.OnDone != nil {
 			a, done := *d.Activity, w.o.OnDone
 			w.onUI(func() { done(a) })

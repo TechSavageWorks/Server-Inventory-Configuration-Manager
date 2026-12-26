@@ -257,7 +257,22 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 	closeout.Tooltip = "Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage."
 	open := ui.SecondaryButton("Open verification…", "", func() { r.openVerification(agent, id, "tests") })
 	box.Children = append(box.Children, ui.HBox(8, open, closeout))
-	return ivCard("Cutover readiness", box)
+	card := ivCard("Cutover readiness", box)
+	rows := ui.VBox(0)
+	q := &rpcoSum{r: r, agent: agent, job: id, box: rows, ready: true, post: done}
+	q.edit = func() {
+		if done {
+			r.openPostChecklist(agent, id)
+		} else {
+			r.openCutoverSettings(agent, id, nil)
+		}
+	}
+	q.again = func() { q.draw(r.cutEntry[agent+"|"+id]) }
+	q.again()
+	// The plan's lines stand between the checks and the buttons.
+	last := len(box.Children) - 1
+	box.Children = append(append(append([]ui.Widget(nil), box.Children[:last]...), rows), box.Children[last])
+	return card
 }
 
 // aheadBox is ahRender: what was checked ahead and the expected downtime.

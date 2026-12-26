@@ -1209,6 +1209,8 @@ func (s *PlanSettings) do(body map[string]any, busyText string, after func(err e
 	}()
 }
 
+var syncSignInRe = regexp.MustCompile(`^(Read the inventory of|Read \S+ in Discovery|Sign in to) `)
+
 // SyncText is mpSyncText.
 func SyncText(a map[string]any) (string, bool) {
 	q, _ := a["queued"].(float64)
@@ -1230,6 +1232,9 @@ func SyncText(a map[string]any) (string, bool) {
 		return t + ", but the plan is paused. Resume it to copy." + left, true
 	}
 	if w, _ := a["waiting"].(string); w != "" {
+		if syncSignInRe.MatchString(w) {
+			w += " Sign in above and it syncs."
+		}
 		return t + ", but the plan cannot copy yet: " + w + left, true
 	}
 	return t + ". Copying starts within 20 seconds; each VM shows its progress below." + left, false

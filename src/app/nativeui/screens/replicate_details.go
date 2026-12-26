@@ -310,6 +310,11 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		err := r.api.Get(ctx, "/api/repl/jobdns?agent="+url.QueryEscape(agent)+"&job="+url.QueryEscape(id), &out)
 		r.onUI(func() {
 			if err == nil {
+				if r.cutEntry == nil {
+					r.cutEntry = map[string]*RpcoEntry{}
+				}
+				r.cutEntry[agent+"|"+id] = out.Entry
+				redraw()
 				draw(jdFact(out.Entry))
 			}
 		})

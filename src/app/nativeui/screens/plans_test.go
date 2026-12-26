@@ -198,3 +198,12 @@ func TestPlanVMRolledBackDecodes(t *testing.T) {
 		t.Fatal(err, out)
 	}
 }
+
+func TestSyncTextPointsAtTheSignIn(t *testing.T) {
+	if txt, _ := SyncText(map[string]any{"queued": 1.0, "waiting": "Sign in to vc01.example.com in Discovery"}); !strings.Contains(txt, " Sign in above and it syncs.") {
+		t.Fatal(txt)
+	}
+	if txt, _ := SyncText(map[string]any{"queued": 1.0, "waiting": "The host is busy"}); strings.Contains(txt, "Sign in above") {
+		t.Fatal(txt)
+	}
+}

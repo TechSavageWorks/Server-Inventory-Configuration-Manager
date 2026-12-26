@@ -55,3 +55,16 @@ func TestRoleCheckRowProgress(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 }
+
+func TestRolledBackHintNamesFailedChecks(t *testing.T) {
+	var pm PlansMore
+	if err := json.Unmarshal([]byte(`{"plans":[{"id":"p1","vms":[
+ {"id":"v1","name":"APP01","state":"ready","seeded":true,"rolledBack":{"at":"2026-12-20T10:00:00Z","sourceCheck":{"running":false,"blocks":["The old server does not answer."]}}}]}]}`), &pm); err != nil {
+		t.Fatal(err)
+	}
+	p := &pm.Plans[0]
+	h, tone, _ := PlanRowHint(p.VMs[0], p, &AfterCutover{}, time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC))
+	if h != "Rolled back, old server checks failed" || tone != "bad" {
+		t.Fatal(h, tone)
+	}
+}

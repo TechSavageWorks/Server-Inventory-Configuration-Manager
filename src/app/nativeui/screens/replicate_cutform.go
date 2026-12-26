@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -841,186 +840,13 @@ func (w *cutWin) review() {
 
 // drawReview is rpcoSummary for #rpcoReviewRows.
 func (w *cutWin) drawReview(e *RpcoEntry) {
-	r := w.r
-	_, j, ok := r.job(w.agent, w.job)
-	if !ok {
-		return
-	}
-	rows := w.reviewRows
-	rows.Children = nil
-	add := func(title, label, tone string) { rows.Children = append(rows.Children, rpcoRowW(title, label, tone)) }
-	if e == nil {
-		add("Cutover settings", "Checking", "auto")
-		r.relayout()
-		return
-	}
-	p, s, st := rpcoDefault(*e), e.Settings, e.Status
-	pv := st.Preview
-	approved := s.Approved != "" && pv != nil && s.Approved == pv.Hash && pv.Block == ""
-	live := r.net.livePlanFor(w.agent, j)
-	if p.Name == "target" || p.Name == "new" {
-		add("Computer name", "Rename to "+p.NewName+" after the move", "check")
-	}
-	switch p.Network {
-	case "keep":
-		add("Network", "Keep address", "ok")
-	case "change":
-		add("Network", "Configure "+p.Address, "check")
-	default:
-		add("Network", "Decide at cutover", "check")
-	}
-	dns, dnsTone := "Review and approve", "check"
-	switch {
-	case !s.Enabled:
-		dns, dnsTone = "No update", ""
-	case st.State == "failed":
-		dns = "Review error"
-	case pv != nil && pv.Block != "":
-		dns = "Review records"
-	case approved && s.Auto:
-		dns, dnsTone = "Approved - automatic", "auto"
-	case approved:
-		dns, dnsTone = "Approved - manual", "ok"
-	}
-	add("DNS records", dns, dnsTone)
-	storage := map[string]string{"match": "Match after startup", "custom": "Custom limits", "review": "Review after startup", "skip": "Leave unchanged", "later": "Decide at cutover"}[p.Storage]
-	stTone := "check"
-	if p.Storage == "skip" {
-		stTone = ""
-	}
-	add("Shadow copies", storage, stTone)
-	if p.Target != "" && p.Target != r.vssTarget(j) {
-		add("Target changed", "Review settings", "check")
-	}
-	if live != nil {
-		add("Final synchronization", "Disk and file copies", "auto")
-	} else {
-		add("Final synchronization", "Final round", "auto")
-	}
-	src := "source server"
-	if a, ok := r.agent(w.agent); ok {
-		src = svcName(a)
-	}
-	add("Source server", src, "")
-	svc := strings.Join(j.Spec.StopServices, ", ")
-	if svc == "" {
-		svc = "None selected"
-	}
-	add("Services to stop", svc, "")
-	down := j.Spec.ShutdownAfterCutover
-	if live != nil {
-		down = w.shutdown.Checked
-	}
-	add("Shut down source", map[bool]string{true: "Automatic", false: "Manual"}[down], "")
-	start := "Manual"
-	if live != nil && w.restart.Checked {
-		start = "Automatic restart"
-	}
-	add("Start replacement", start, "")
-	add("After startup", "Verify services and backups", "check")
-	w.serviceRows(j)
-	r.relayout()
-}
-
-// serviceRows is rpcoServiceRows: each service the cutover stops as its
-// agent reads it now, and the ones someone stopped by hand (rule 291).
-func (w *cutWin) serviceRows(j RpJob) {
-	r := w.r
-	names := j.Spec.StopServices
-	if len(names) == 0 {
-		return
-	}
-	add := func(title, label, tone string) {
-		w.reviewRows.Children = append(w.reviewRows.Children, rpcoRowW(title, label, tone))
-	}
-	if r.svcCache == nil {
-		r.svcCache = map[string]*rpcoSvcHit{}
-	}
-	hit := r.svcCache[w.agent]
-	fresh := hit != nil && hit.loaded && r.Now().Sub(hit.at) < time.Minute
-	if !fresh {
-		if hit == nil || !hit.busy {
-			if hit == nil {
-				hit = &rpcoSvcHit{}
-				r.svcCache[w.agent] = hit
-			}
-			hit.busy = true
-			agent := w.agent
-			go func() {
-				ctx, c := context.WithTimeout(context.Background(), time.Minute)
-				defer c()
-				var out struct {
-					Services        []rpcoSvcRow `json:"services"`
-					RestoresStopped bool         `json:"restoresStopped"`
-				}
-				err := r.api.Post(ctx, "/api/repl/agent", map[string]any{"action": "services", "id": agent}, &out)
-				r.onUI(func() {
-					h := &rpcoSvcHit{at: r.Now(), loaded: true, rows: map[string]rpcoSvcRow{}, restores: out.RestoresStopped}
-					if err != nil {
-						h.err = err.Error()
-					}
-					for _, s := range out.Services {
-						h.rows[strings.ToLower(s.Name)] = s
-					}
-					r.svcCache[agent] = h
-					if !w.closed && w.agent == agent {
-						w.drawReview(w.reviewEntry)
-					}
-				})
-			}()
-		}
-		if !hit.loaded {
-			add("Source services", "Checking", "auto")
-			return
+	q := &rpcoSum{r: w.r, agent: w.agent, job: w.job, box: w.reviewRows, down: w.shutdown, restart: w.restart}
+	q.again = func() {
+		if !w.closed && w.agent == q.agent {
+			w.drawReview(w.reviewEntry)
 		}
 	}
-	if hit.err != "" {
-		add("Source services", "Could not read: "+hit.err, "check")
-		return
-	}
-	js := j.Status.State
-	quiet := js == "cutting-over" || js == "cut-over"
-	var byHand []string
-	if !quiet {
-		for _, n := range names {
-			if strings.EqualFold(hit.rows[strings.ToLower(n)].State, "stopped") {
-				byHand = append(byHand, n)
-			}
-		}
-	}
-	if len(byHand) > 0 {
-		lead := fmt.Sprintf("%d services were", len(byHand))
-		if len(byHand) == 1 {
-			lead = "1 service was"
-		}
-		t := "Start them on the old server before Cut over, or update its agent so the app starts them"
-		if hit.restores {
-			t = "The app will still check and start them on the new server"
-		}
-		add(lead+" already stopped by someone", t, "check")
-	}
-	for _, n := range names {
-		row := hit.rows[strings.ToLower(n)]
-		label := row.State
-		if label == "" {
-			label = "Not found"
-		}
-		if row.State != "" && row.StartType != "" && !strings.EqualFold(row.State, "running") {
-			label += ", starts " + strings.ToLower(row.StartType)
-		}
-		if row.Usual != "" && !quiet {
-			label += " (usually " + strings.ToLower(row.Usual)
-			if hit.restores {
-				label += "; set back at Cut over"
-			}
-			label += ")"
-		}
-		tone := "check"
-		if strings.EqualFold(row.State, "running") && row.Usual == "" {
-			tone = "ok"
-		}
-		add(n+" on the source", label, tone)
-	}
+	q.draw(e)
 }
 
 // act posts the action and closes the window once it started.

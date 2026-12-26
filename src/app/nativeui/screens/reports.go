@@ -113,6 +113,7 @@ type Reports struct {
 	opt      map[string]any
 	preview  string
 	docs     map[string]*ReportDoc
+	shapes   map[string]*reportShape
 	written  map[string]any
 	busy     bool
 	building bool
@@ -187,7 +188,7 @@ func (r *Reports) Open(x *ui.Ctx) {
 }
 
 func newReports(api API, places *Places, post func(func())) *Reports {
-	r := &Reports{api: api, Places: places, Post: post, picked: map[string]bool{}, fpicked: map[string]bool{}, opt: map[string]any{}, docs: map[string]*ReportDoc{}}
+	r := &Reports{api: api, Places: places, Post: post, picked: map[string]bool{}, fpicked: map[string]bool{}, opt: map[string]any{}, docs: map[string]*ReportDoc{}, shapes: map[string]*reportShape{}}
 	kinds, formats, options := r.remembered()
 	_ = kinds
 	for _, f := range formats {
@@ -833,9 +834,12 @@ func (r *Reports) stepPreview() {
 	}
 	tabs.Children = append(tabs.Children, ui.Spacer())
 	kids := []ui.Widget{tabs}
+	if s := r.shapes[r.preview]; s != nil && len(s.parts)+len(s.cols) > 0 {
+		kids = append(kids, hbFoldLink("Sections and columns", r.openShape))
+	}
 	key := r.preview + "\\x00" + r.optKey()
 	if doc := r.docs[key]; doc != nil {
-		kids = append(kids, NewReportPreview(doc))
+		kids = append(kids, NewReportPreview(doc, r.optString("logo") != "", r.scroll))
 	} else {
 		kids = append(kids, formHelp("Building the preview…"))
 		if !r.building {
@@ -856,6 +860,7 @@ func (r *Reports) stepPreview() {
 					}
 					if out.Doc != nil {
 						r.docs[key] = out.Doc
+						r.noteParts(want, out.Doc)
 					}
 					if r.step == 3 {
 						r.render()

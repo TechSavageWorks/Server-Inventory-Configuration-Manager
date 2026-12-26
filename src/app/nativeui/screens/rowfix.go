@@ -96,6 +96,9 @@ func (j *Jobs) askResumeCut(r JobRow) {
 	if r.CutoverMissed != "" {
 		title, button = "Cut over "+r.Name+" now?", "Cut over now"
 		text = "Its cutover did not start at its time. It starts now instead: "
+		if _, v := j.planVM(r); v != nil && when(v.CutoverMissed) {
+			text = "Its cutover was scheduled for " + FmtWhen(v.CutoverMissed, j.Now(), false) + " and did not start. It starts now instead: "
+		}
 	}
 	j.askRowAct(title, button, text+"its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.",
 		"I understand "+r.Name+" is shut down and cut over now",

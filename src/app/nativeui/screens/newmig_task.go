@@ -109,6 +109,28 @@ func (m *NewMigration) taskPlan() nwPlanRef {
 	return nwPlanRef{c, c}
 }
 
+// taskNames is nwTaskItemNames as cfmAsk says them.
+func (m *NewMigration) taskNames() string {
+	n, names := 1, ""
+	switch m.source {
+	case "vms":
+		vms := m.pickedVMs()
+		n, names = len(vms), nwNames(vms)
+	case "servers":
+		var list []string
+		for _, r := range m.srvPicked() {
+			list = append(list, r.Name)
+		}
+		n, names = len(list), strings.Join(list, ", ")
+	default:
+		names = m.taskSummary(0)
+	}
+	if names == "" {
+		return ""
+	}
+	return nwIt(n, "This changes: ", fmt.Sprintf("This changes all %d: ", n)) + names + "."
+}
+
 // taskKeys is nwTaskKeys.
 func (m *NewMigration) taskKeys() []string {
 	if m.source != "vms" {

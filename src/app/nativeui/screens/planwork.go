@@ -369,6 +369,9 @@ var cutRe = regexp.MustCompile(`(?i)cutover|cut over`)
 // says nothing here and the row keeps its own words.
 func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) (text, tone, title string) {
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
+		if c := v.RolledBack.SourceCheck; c != nil && !c.Running && len(c.Blocks) > 0 {
+			return "Rolled back, old server checks failed", "bad", ""
+		}
 		return "Rolled back", "warn", ""
 	}
 	if v.Placement != nil && v.Placement.Chosen == "" && v.State == "failed" {

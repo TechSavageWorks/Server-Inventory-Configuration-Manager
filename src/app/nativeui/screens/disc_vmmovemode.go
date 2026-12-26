@@ -404,6 +404,6 @@ func (s *VmPlatforms) openMoveAbout() {
 	closeBtn := ui.SecondaryButton("Close", "", nil)
 	dr := ui.NewDrawer("About Move VMs", ui.VBox(10,
 		discHelp("Copy a VM from any platform Discovery reads while it runs, as often as you like, then cut over: the guest is shut down, the last changes are copied and verified, and the new VM is created. Nothing is installed in the VM."),
-		runs), closeBtn)
+		runs, s.rolesBox()), closeBtn)
 	closeBtn.OnClick = dr.Open(s.ctx)
 }

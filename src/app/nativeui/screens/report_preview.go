@@ -3,6 +3,7 @@ package screens
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	ui "serverinventory/src/app/nativeui"
@@ -60,16 +61,31 @@ func colBox(axis ui.Axis, gap float64, st ui.Style, kids ...ui.Widget) *ui.Box {
 
 // ReportPreview is #srPreview.
 type ReportPreview struct {
-	*ui.Box
+	ui.Node
+	ctx    *ui.Ctx
+	box    *ui.Box
 	doc    *ReportDoc
 	tables []*reportTableView
+	owner  []int // the section each table is in
 	count  *ui.Label
+	// The tools (srPreviewTools) stay in view while the preview scrolls:
+	// slot keeps their place among the parts, tools is drawn over it.
+	scroll *ui.Scroll
+	ink    reportInk
+	slot   *ui.Box
+	tools  *ui.Box
+	jump   *ui.Select
+	filter *ui.TextField
+	clear  *ui.Button
+	toggle *ui.Button
+	secs   []*ui.Disclosure
+	prior  []bool // which sections were open before the filter
 }
 
 // NewReportPreview draws doc.
-func NewReportPreview(doc *ReportDoc) *ReportPreview {
+func NewReportPreview(doc *ReportDoc, logo bool, scroll *ui.Scroll) *ReportPreview {
 	k := reportColors(doc)
-	p := &ReportPreview{doc: doc}
+	p := &ReportPreview{doc: doc, ink: k, scroll: scroll}
 	bar := &ui.Box{}
 	bar.Style = ui.Style{Background: k.accent}
 	bar.FixedW = 5
@@ -109,6 +125,9 @@ func NewReportPreview(doc *ReportDoc) *ReportPreview {
 		info = fmt.Sprintf("Preview shows the first %d of %d sections. ", reportMaxSections, len(all))
 		all = all[:reportMaxSections]
 	}
+	if logo {
+		info += "The selected logo is added when writing supported files. "
+	}
 	var secs []ui.Widget
 	rows := 0
 	for _, s := range all {
@@ -120,7 +139,6 @@ func NewReportPreview(doc *ReportDoc) *ReportPreview {
 		if s.Level == 2 {
 			size = 12.5
 		}
-		head := colBox(ui.AxisColumn, 0, ui.Style{Padding: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}, inkLabel(title, size, 650, k.ink))
 		body := colBox(ui.AxisColumn, 8, ui.Style{Padding: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}, Border: k.line, BorderW: 1, BorderSides: &[4]bool{true, false, false, false}})
 		if s.Lead != "" {
 			body.Children = append(body.Children, inkLabel(s.Lead, 12, ui.WeightNormal, k.muted))
@@ -156,42 +174,173 @@ func NewReportPreview(doc *ReportDoc) *ReportPreview {
 				}
 				rows += tv.all
 				tv.filter("")
-				p.tables = append(p.tables, tv)
+				p.tables, p.owner = append(p.tables, tv), append(p.owner, len(p.secs))
 				body.Children = append(body.Children, tv)
 				if len(b.Table.Rows) > reportMaxRows {
 					body.Children = append(body.Children, inkLabel(fmt.Sprintf("Preview includes the first %d of %s rows.", reportMaxRows, formatCount(len(b.Table.Rows))), 12, ui.WeightNormal, k.muted))
 				}
 			}
 		}
-		secs = append(secs, colBox(ui.AxisColumn, 0, ui.Style{Background: k.surface, Border: k.line, BorderW: 1, Radius: 9}, head, body))
+		sec := ui.NewDisclosure(title, true, body)
+		sec.SummarySize, sec.SummaryWeight, sec.SummaryPad, sec.SummaryColor = size, 650, 8, &k.ink
+		sec.SummaryInset = 12
+		sec.OnToggle = func(bool) { p.sync() }
+		p.secs = append(p.secs, sec)
+		secs = append(secs, colBox(ui.AxisColumn, 0, ui.Style{Background: k.surface, Border: k.line, BorderW: 1, Radius: 9}, sec))
 	}
 	if rows > 0 {
 		info += fmt.Sprintf("Preview filters apply only to the first %d rows per table and do not change the exported files.", reportMaxRows)
 	}
 	if info != "" {
-		kids = append(kids, inkLabel(info, 12, ui.WeightNormal, k.muted))
+		kids = append(kids, inkLabel(strings.TrimSpace(info), 12, ui.WeightNormal, k.muted))
 	}
-	if rows > 0 {
-		p.count = inkLabel(plural(rows, "preview row"), 12, ui.WeightSemibold, k.ink)
-		p.count.Wrap = false
-		f := ui.NewTextField("Filter preview rows", nil)
-		f.Height, f.Grow = 28, 1
-		f.OnChange = func(q string) { p.Filter(q) }
-		kids = append(kids, ui.HBox(8, f, p.count))
+	if len(p.secs) > 0 {
+		kids = append(kids, p.buildTools(rows))
 	}
 	kids = append(kids, secs...)
-	p.Box = colBox(ui.AxisColumn, 8, ui.Style{Background: k.bg, Border: k.line, BorderW: 1, Radius: 12, Padding: ui.Insets{Top: 12, Right: 12, Bottom: 12, Left: 12}}, kids...)
+	p.box = colBox(ui.AxisColumn, 8, ui.Style{Background: k.bg, Border: k.line, BorderW: 1, Radius: 12, Padding: ui.Insets{Top: 12, Right: 12, Bottom: 12, Left: 12}}, kids...)
+	p.Children = []ui.Widget{p.box}
+	if p.tools != nil {
+		p.Children = append(p.Children, p.tools)
+	}
 	return p
 }
 
-// Filter shows only the preview rows holding q.
+// buildTools is srPreviewTools: jump to a section, filter the rows, clear
+// the filter, and fold or open every section. They change the preview only.
+func (p *ReportPreview) buildTools(rows int) ui.Widget {
+	p.tools = ui.HBox(8)
+	p.tools.Style = ui.Style{Background: p.ink.bg, Padding: ui.Insets{Top: 4, Bottom: 4}}
+	if len(p.secs) > 1 {
+		opts := []ui.Option{{Value: "", Text: "Jump to section"}}
+		for i, s := range p.secs {
+			opts = append(opts, ui.Option{Value: strconv.Itoa(i), Text: s.Summary})
+		}
+		p.jump = ui.NewSelect(opts, "", func(v string) { p.jumpTo(v) })
+		p.jump.PageLook, p.jump.FixedW = true, 190
+		p.jump.Label = "Jump to preview section"
+		p.tools.Children = append(p.tools.Children, p.jump)
+	}
+	if rows > 0 {
+		p.count = inkLabel(plural(rows, "preview row"), 12, ui.WeightSemibold, p.ink.ink)
+		p.count.Wrap = false
+		p.filter = ui.NewTextField("Filter preview rows", nil)
+		p.filter.Height, p.filter.Grow, p.filter.Shrink = 28, 1, true
+		p.filter.OnChange = func(q string) { p.Filter(q) }
+		p.clear = ui.SecondaryButton("Clear", "", func() {
+			p.filter.SetValue("")
+			p.Filter("")
+			if p.ctx != nil {
+				p.ctx.Focus(p.filter)
+			}
+		})
+		p.clear.Hidden = true
+		p.tools.Children = append(p.tools.Children, p.filter, p.clear, p.count)
+	}
+	p.toggle = ui.SecondaryButton("Collapse all", "", func() {
+		open := !p.anyOpen()
+		for _, s := range p.secs {
+			s.SetOpen(open)
+		}
+		p.sync()
+	})
+	p.tools.Children = append(p.tools.Children, p.toggle)
+	p.slot = &ui.Box{}
+	return p.slot
+}
+
+func (p *ReportPreview) anyOpen() bool {
+	for _, s := range p.secs {
+		if s.Open {
+			return true
+		}
+	}
+	return false
+}
+
+// sync names the last button after what it does now.
+func (p *ReportPreview) sync() {
+	p.toggle.Text = "Expand all"
+	if p.anyOpen() {
+		p.toggle.Text = "Collapse all"
+	}
+}
+
+// jumpTo opens section v and brings its title to the middle of the view.
+func (p *ReportPreview) jumpTo(v string) {
+	p.jump.Value = ""
+	i, err := strconv.Atoi(v)
+	if err != nil || i < 0 || i >= len(p.secs) {
+		return
+	}
+	s := p.secs[i]
+	s.SetOpen(true)
+	p.sync()
+	if p.ctx == nil {
+		return
+	}
+	if p.ctx.UI != nil {
+		p.ctx.UI.Layout()
+	}
+	if p.scroll != nil {
+		h := s.Head().Base().Bounds
+		p.scroll.Offset += h.Y + h.H/2 - (p.scroll.Bounds.Y + p.scroll.Bounds.H/2)
+		p.scroll.Layout(p.ctx, p.scroll.Bounds)
+	}
+	p.ctx.Focus(s.Head())
+}
+
+func (p *ReportPreview) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	p.ctx = x
+	if p.tools != nil {
+		p.slot.FixedH = ui.MeasureOf(x, p.tools, ui.Size{W: avail.W - 26, H: avail.H}).H
+	}
+	return ui.MeasureOf(x, p.box, avail)
+}
+
+func (p *ReportPreview) Layout(x *ui.Ctx, r ui.Rect) {
+	p.ctx, p.Bounds = x, r
+	p.box.Layout(x, r)
+	if p.tools == nil {
+		return
+	}
+	at := p.slot.Bounds
+	if p.scroll != nil {
+		at.Y = math.Min(math.Max(at.Y, p.scroll.Bounds.Y), r.Bottom()-at.H-12)
+	}
+	p.tools.Layout(x, at)
+}
+
+func (p *ReportPreview) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &p.Node) }
+
+func (p *ReportPreview) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// Filter shows only the preview rows holding q, opening the sections that
+// hold one; clearing it puts the sections back as they were.
 func (p *ReportPreview) Filter(q string) {
 	q = strings.ToLower(strings.TrimSpace(q))
+	if q != "" && p.prior == nil {
+		for _, s := range p.secs {
+			p.prior = append(p.prior, s.Open)
+		}
+	}
 	n, all := 0, 0
-	for _, t := range p.tables {
-		n += t.filter(q)
+	for i, t := range p.tables {
+		found := t.filter(q)
+		if q != "" && found > 0 {
+			p.secs[p.owner[i]].SetOpen(true)
+		}
+		n += found
 		all += t.all
 	}
+	if q == "" && p.prior != nil {
+		for i, s := range p.secs {
+			s.SetOpen(p.prior[i])
+		}
+		p.prior = nil
+	}
+	p.sync()
+	p.clear.Hidden = p.filter.Value == ""
 	switch {
 	case q == "":
 		p.count.Text = plural(all, "preview row")
