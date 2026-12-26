@@ -30306,7 +30306,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(cv&&cv.done){done=n;part=0;}
     return {pct:Math.max(0,Math.min(100,Math.round((done+part)*100/n))),eta:eta,run:run,index:run?cur:(cv&&cv.done?n-1:Math.min(done,n-1)),total:steps.length};
   }
-  function lcStateText(st,next){return {done:'Done',failed:'Failed',running:'Running',skipped:'Skipped','needs-you':'Needs you'}[st.state]||(next?'Next':'Not started');}
+  // A step that a person's Stop the cutover ended is stopped, not failed (rule 493).
+  function lcStopAsked(st){return st.state==='failed'&&/^it was stopped as asked/.test(st.detail||'');}
+  function lcStateText(st,next){if(lcStopAsked(st)){return 'Stopped';}return {done:'Done',failed:'Failed',running:'Running',skipped:'Skipped','needs-you':'Needs you'}[st.state]||(next?'Next':'Not started');}
   // lcFix: the one button a stopped cutover offers, in order: Continue the
   // cutover when it can carry on, Roll back the move once the job is cut
   // over, otherwise Check again (read both servers again).
@@ -30643,7 +30645,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var ol=el('ol','wz-stepper lc-tl-steps');ol.setAttribute('aria-label','Cutover steps');var nextSeen=false;
     steps.forEach(function(st,i){
       var next=!nextSeen&&(!st.state||st.state==='pending')&&!cv.error;if(next){nextSeen=true;}
-      var cls={done:' done',skipped:' lc-skipped',running:' current',failed:' lc-failed','needs-you':' lc-needs'}[st.state]||'';
+      var cls={done:' done',skipped:' lc-skipped',running:' current',failed:' lc-failed','needs-you':' lc-needs'}[lcStopAsked(st)?'needs-you':st.state]||'';
       var li=el('li','wz-stepper-item'+cls);li.setAttribute('data-lc-step',st.id);
       var pill=el('span','wz-stepper-button');pill.title=st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'');
       pill.appendChild(el('span','wz-stepper-num',st.state==='done'?'✓':st.state==='failed'||st.state==='needs-you'?'!':String(i+1)));
@@ -30686,7 +30688,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     if(!o.compact){
       var more=keepOpen(document.createElement('details'),'lcsteps:'+(cv.job||'')),sm=document.createElement('summary');sm.textContent='Every step in full';more.className='lc-more';more.appendChild(sm);
-      var full=el('ol','vm-findings');steps.forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.appendChild(el('span','vs-state '+({done:'ok',failed:'fail',running:'run'}[st.state]||''),lcStateText(st,false)));li.appendChild(el('span','',' '+st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'')));full.appendChild(li);});
+      var full=el('ol','vm-findings');steps.forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.appendChild(el('span','vs-state '+({done:'ok',failed:lcStopAsked(st)?'':'fail',running:'run'}[st.state]||''),lcStateText(st,false)));li.appendChild(el('span','',' '+st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'')));full.appendChild(li);});
       more.appendChild(full);box.appendChild(more);
     }
     return box;

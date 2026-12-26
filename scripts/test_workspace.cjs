@@ -14202,6 +14202,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await card.locator('[data-lc-stop-go]').waitFor({timeout:20000});if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'/stop-card.png'});}
   await card.locator('[data-lc-stop-go]').click();await p.waitForFunction(()=>/confirmed: it does not restart/.test((document.querySelector('#rpLiveSteps [data-lc-stop-note]')||{}).textContent||''),null,{timeout:10000});
   assert.equal(stops.length,3);assert.equal(await card.locator('[data-lc-stop-go]').count(),0);
+  // The step it ended in is stopped, not failed (rule 493).
+  cut.running=false;cut.error=cut.steps[1].detail='it was stopped as asked, before this computer restarted as the moved server.';cut.steps[1].state='failed';
+  await p.waitForFunction(id=>{const s=document.querySelector('#rpLiveSteps [data-lc-step="'+id+'"]');return s&&/Stopped/.test(s.textContent)&&!/Failed/.test(s.textContent)&&!s.classList.contains('lc-failed');},cut.steps[1].id,{timeout:20000});
+  cut.running=true;cut.error=cut.steps[1].detail='';cut.steps[1].state='running';
   // Too late: the answer stays on the finished card.
   refuse='The target service did not answer: reset.';Object.assign(cut,{started:iso(500)});delete cut.stopAsked;await card.locator('[data-lc-stop-go]').click({timeout:20000});
   await p.waitForFunction(()=>/Not confirmed as stopped/.test((document.querySelector('#rpLiveSteps [data-lc-stop-note]')||{}).textContent||''),null,{timeout:10000});
