@@ -600,11 +600,15 @@ func ffCopiedByFailover(j ffJob) bool {
 
 // ffCopyAgainWarning is what a copy after an Undo does to the new server.
 func ffCopyAgainWarning(j ffJob) string {
-	target := "the new server"
+	return "Files saved on " + ffTargetWords(j) + " since the failover would be deleted or replaced by the versions on " + j.Source + "."
+}
+
+// ffTargetWords names the new server in a sentence.
+func ffTargetWords(j ffJob) string {
 	if j.Target != "" {
-		target = j.Target
+		return j.Target
 	}
-	return "Files saved on " + target + " since the failover would be deleted or replaced by the versions on " + j.Source + "."
+	return "the new server"
 }
 
 // ffNextAfter is when the next copy runs after one that ended at end.
@@ -1178,6 +1182,9 @@ func (r *ffRunner) View() []ffJobView {
 		}
 		if ffUndoHolds(j) && !ffFailoverHolds(j) {
 			v.CopyHeld, v.CopyRisk = true, ffCopyAgainWarning(j)
+			// A job undone by a version before 3.6.67 was not paused and
+			// still has its next copy's time; it is off all the same.
+			v.Paused, v.NextSync = true, time.Time{}
 		}
 		for _, it := range j.Items {
 			v.TotalBytes += it.Bytes
@@ -1841,7 +1848,7 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 	}
 	copied := ffCopiedByFailover(job)
 	if !sourceDown && !copied && ffUndoHolds(job) {
-		return nil, errors.New("The failover was undone and nothing was copied since, so a final copy would do this: " + ffCopyAgainWarning(job) + " Start the copies again first. If " + job.Source + " is down, tick that, and the folders are shared as they are.")
+		return nil, errors.New("A final copy would delete or replace files saved on " + ffTargetWords(job) + " since the failover that was undone. Save those files elsewhere and start the copies again first. If " + job.Source + " is down, tick that, and the folders are shared as they are.")
 	}
 	p := &ffPreview{SourceDown: sourceDown, Steps: ffFailoverSteps(job, sourceDown), Confirm: migrateShortHost(job.Source), at: r.now()}
 	if copied {

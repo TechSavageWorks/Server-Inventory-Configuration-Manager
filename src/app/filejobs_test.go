@@ -1536,7 +1536,7 @@ func TestFileJobNothingCopiesAfterAnUndoUntilAllowed(t *testing.T) {
 	held := func(r *ffRunner, when string) {
 		t.Helper()
 		v := r.View()[0]
-		if v.State != "paused" || !v.CopyHeld || v.CopyRisk == "" || len(r.Due()) != 0 {
+		if v.State != "paused" || !v.CopyHeld || v.CopyRisk == "" || !v.Paused || !v.NextSync.IsZero() || len(r.Due()) != 0 {
 			t.Fatalf("%s: state %s held %v due %v", when, v.State, v.CopyHeld, r.Due())
 		}
 		for _, name := range []string{"", "FS09"} {
@@ -1547,7 +1547,7 @@ func TestFileJobNothingCopiesAfterAnUndoUntilAllowed(t *testing.T) {
 		if r.RunSync(saved.ID) == nil {
 			t.Fatalf("%s: a copy ran", when)
 		}
-		if _, err := r.Preview(saved.ID, false); err == nil || !strings.Contains(err.Error(), "deleted or replaced") {
+		if _, err := r.Preview(saved.ID, false); err == nil || !strings.HasPrefix(err.Error(), "A final copy would delete or replace files saved on ") {
 			t.Fatalf("%s: a new failover's final copy must be refused: %v", when, err)
 		}
 		if _, err := r.Preview(saved.ID, true); err != nil {
