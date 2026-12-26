@@ -374,10 +374,30 @@ func (a *application) migrateNextAutoSyncMsLocked() int64 {
 	return a.migrate.autoSyncFrom.Add(time.Duration(a.migrate.autoSyncMinutes)*time.Minute).UnixNano() / int64(time.Millisecond)
 }
 
+// migrateOverLive refuses a copy into folders the new server already shares:
+// it is a mirror, so files saved there since the cutover would be deleted or
+// replaced by the old server's (rule 481). live is set once a person has read
+// that and goes on. Scheduled copies never do.
+func migrateOverLive(plan []migrateShareState, live bool) string {
+	names := []string{}
+	for _, share := range plan {
+		if share.CreatedShare {
+			names = append(names, share.DestName)
+		}
+	}
+	if live || len(names) == 0 {
+		return ""
+	}
+	return "The new server already shares " + strings.Join(names, ", ") + ". A copy would delete or replace files saved there since the cutover with those of the old server."
+}
+
 // Caller holds a.mu. Why automatic copies cannot run now, or "".
 func (a *application) migrateAutoSyncWaitingLocked() string {
 	if a.migrate.autoSyncMinutes <= 0 {
 		return ""
+	}
+	if why := migrateOverLive(a.migrate.plan, false); why != "" {
+		return "Waiting: automatic copies are off. " + why
 	}
 	if !a.migrateCanCopyLocked() {
 		return "Waiting: check the plan (and fix any problem it finds) to resume automatic copies."
@@ -1357,6 +1377,7 @@ func (a *application) handleMigrateSync(response http.ResponseWriter, request *h
 	}
 	var input struct {
 		ConfirmComputerName string `json:"confirmComputerName"`
+		OverLive            bool   `json:"overLive"`
 	}
 	if !decodeMigrateRequest(response, request, &input) {
 		return
@@ -1373,7 +1394,12 @@ func (a *application) handleMigrateSync(response http.ResponseWriter, request *h
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Confirm with the new server's name, " + confirmName + ", to overwrite existing destination files and shares."})
 		return
 	}
-	a.launchMigrateStep(response, "sync", "Sync", "manual", "copying", "Copying. Users can keep working on the old server; run Copy again later to bring over what changed.", a.migrateSyncReady, a.migrateSyncDone)
+	a.launchMigrateStep(response, "sync", "Sync", "manual", "copying", "Copying. Users can keep working on the old server; run Copy again later to bring over what changed.", func() string {
+		if why := migrateOverLive(a.migrate.plan, input.OverLive); why != "" {
+			return why
+		}
+		return a.migrateSyncReady()
+	}, a.migrateSyncDone)
 }
 
 // Caller holds a.mu.
@@ -1438,6 +1464,10 @@ func (a *application) handleMigrateAutoSync(response http.ResponseWriter, reques
 	overwrite := false
 	for _, share := range a.migrate.plan {
 		overwrite = overwrite || share.AllowOverwrite
+	}
+	if why := migrateOverLive(a.migrate.plan, false); input.Minutes > 0 && why != "" {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Automatic copies stay off. " + why})
+		return
 	}
 	if input.Minutes > 0 && overwrite {
 		if !migrateConfirmMatches(input.ConfirmComputerName, a.migrate.target, a.computerName) {
@@ -1518,6 +1548,7 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 	}
 	var input struct {
 		ConfirmComputerName string `json:"confirmComputerName"`
+		OverLive            bool   `json:"overLive"`
 	}
 	if !decodeMigrateRequest(response, request, &input) {
 		return
@@ -1537,7 +1568,7 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 		if !a.migrateCanCutoverLocked() {
 			return "Copy every selected share at least once before cutting over."
 		}
-		return ""
+		return migrateOverLive(a.migrate.plan, input.OverLive)
 	}, func(raw []byte, code int) {
 		var result migrateSyncResult
 		_ = json.Unmarshal(raw, &result)
@@ -1566,7 +1597,7 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 		case code == 0 && verified:
 			a.finishMigrateAction("cutover", "Cutover complete. The shares are live on "+where+" and match the old ones.")
 		case code == 0:
-			errText = "The shares are live on " + where + ", but some files changed during cutover. Run the cutover again to copy them."
+			errText = "The shares are live on " + where + ", but some files changed on the old server during the cutover and differ. Compare them before users save files on the new server. A new cutover copies them, but also removes files saved there since."
 			a.finishMigrateAction("cutover", errText)
 		case code == 2:
 			a.finishMigrateAction("canceled", "Cutover stopped before the shares were created. Run it again.")
