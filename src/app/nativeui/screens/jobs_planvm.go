@@ -75,7 +75,7 @@ func (j *Jobs) usableBadge(r JobRow) ui.Widget {
 	if rpTime(r.UsableAt) == "" {
 		return nil
 	}
-	text := "Usable copy from " + FmtWhen(r.UsableAt, j.Now(), true, false)
+	text := "Usable copy from " + FmtWhen(r.UsableAt, j.Now(), true)
 	if r.EarlierPoints > 0 {
 		text += fmt.Sprintf("  +%d earlier", r.EarlierPoints)
 	}

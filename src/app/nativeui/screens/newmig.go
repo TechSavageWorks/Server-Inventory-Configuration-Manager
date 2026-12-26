@@ -770,7 +770,7 @@ func (m *NewMigration) stepSummary(i int) string {
 		t := "Starts now"
 		if m.startMode == "at" {
 			if at, ok := parseLocal(m.startAt, time.Local); ok {
-				t = "Starts " + FmtWhen(at.UTC().Format(time.RFC3339), m.Now(), false, false)
+				t = "Starts " + FmtWhen(at.UTC().Format(time.RFC3339), m.Now(), false)
 			}
 		}
 		if n := len(m.waveList()); n > 0 {

@@ -55,10 +55,10 @@ func TestStageOf(t *testing.T) {
 func TestWhenAndHow(t *testing.T) {
 	loc := time.FixedZone("ET", -5*3600)
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, loc)
-	if s := FmtWhen("2026-12-20T11:08:00Z", now, true, false); s != "6:08 AM" {
+	if s := FmtWhen("2026-12-20T11:08:00Z", now, true); s != "6:08 AM" {
 		t.Fatalf("today %q", s)
 	}
-	if s := FmtWhen("2026-12-19T22:14:00Z", now, true, false); s != "2026-12-19 5:14 PM" {
+	if s := FmtWhen("2026-12-19T22:14:00Z", now, true); s != "2026-12-19 5:14 PM" {
 		t.Fatalf("other day %q", s)
 	}
 	if HowText(JobRow{Kind: "job", Detail: "to Scale HC3"}) != "Agent → Scale" || HowText(JobRow{Kind: "plan"}) != "vCenter → Hyper-V" {

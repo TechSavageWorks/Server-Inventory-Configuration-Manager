@@ -100,9 +100,9 @@ func (r *Replicate) rpJobFacts(a RpAgentRow, j RpJob, dns string) [][2]string {
 	cut := "Not scheduled"
 	switch {
 	case st.State == "cut-over":
-		cut = "Done " + FmtWhen(st.CutoverDone, now, false, false)
+		cut = "Done " + FmtWhen(st.CutoverDone, now, false)
 	case rpCutAt(j) != "":
-		cut = "Scheduled for " + FmtWhen(rpCutAt(j), now, false, false)
+		cut = "Scheduled for " + FmtWhen(rpCutAt(j), now, false)
 	case rpCutMissed(j, now) != "":
 		cut = rpCutMissed(j, now)
 	}
@@ -187,6 +187,13 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		}
 		r.relayout()
 	}
+	say := func(m string, bad bool) {
+		status.Text, status.Tone = m, ui.ToneMuted
+		if bad {
+			status.Tone = ui.ToneBad
+		}
+		r.relayout()
+	}
 	// The overview cards (#rpJobOverviewCards), drawn again with each read.
 	top := ui.VBox(12)
 	drawTop := func() {
@@ -224,6 +231,7 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 			l.Wrap = true
 			sk = append(sk, l)
 		}
+		sk = append(sk, r.journalKids(agent, id, say)...)
 		sum := ui.VBox(8, sk...)
 		sum.StyleFn = func(x *ui.Ctx) ui.Style {
 			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
@@ -257,13 +265,6 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 	}
 	drawTop()
 	cards := []ui.Widget{top}
-	say := func(m string, bad bool) {
-		status.Text, status.Tone = m, ui.ToneMuted
-		if bad {
-			status.Tone = ui.ToneBad
-		}
-		r.relayout()
-	}
 	rdyBox := ui.VBox(0)
 	var redraw func()
 	redraw = func() {

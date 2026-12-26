@@ -636,7 +636,7 @@ func isoStartupKids(a *IsoAccess, now time.Time, r *Replicate) []ui.Widget {
 			}
 			kids = append(kids, formHelp(t))
 			if b.Evidence != nil && b.Evidence.Started != "" {
-				kids = append(kids, kvGrid([][2]string{{"Windows started", FmtWhen(b.Evidence.Started, now, true, false)}, {"Network verified", FmtWhen(b.At, now, true, false)}}))
+				kids = append(kids, kvGrid([][2]string{{"Windows started", FmtWhen(b.Evidence.Started, now, true)}, {"Network verified", FmtWhen(b.At, now, true)}}))
 			}
 		case "manual":
 			kids = append(kids, formHelp(b.Message))
@@ -731,7 +731,7 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 	kids := []ui.Widget{rcHead(head + isoSummary(a))}
 	now := v.r.Now()
 	if check != nil {
-		kids = append(kids, formHelp("Original "+check.OriginalPower+" · Replacement "+check.ReplacementPower+" · "+FmtWhen(check.Checked, now, true, false)))
+		kids = append(kids, formHelp("Original "+check.OriginalPower+" · Replacement "+check.ReplacementPower+" · "+FmtWhen(check.Checked, now, true)))
 	}
 	if a.Pending {
 		kids = append(kids, rcProblem("Keep clients isolated independently. Verify both adapters in Hyper-V and reconcile the pending change before taking any further action."))
@@ -743,7 +743,7 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 		if x := r.Application; x != nil {
 			t = map[string]string{"pass": "Pass · ", "review": "Review · ", "fail": "Fail · "}[x.Verdict]
 			if x.At != "" && !strings.HasPrefix(x.At, "0001") {
-				t += FmtWhen(x.At, now, true, false) + " · "
+				t += FmtWhen(x.At, now, true) + " · "
 			}
 			t += x.Message
 		}
@@ -825,7 +825,7 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 			if w := isoEventWords[e.State]; w != "" {
 				label = w
 			}
-			t := FmtWhen(e.At, now, true, false) + " · " + label
+			t := FmtWhen(e.At, now, true) + " · " + label
 			if e.Reference != "" {
 				t += " · " + e.Reference
 			}

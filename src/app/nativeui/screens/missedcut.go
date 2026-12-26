@@ -14,7 +14,7 @@ const sqMissedFix = "Cut over now…"
 
 // missedCutText is missedCutText: what happened, in plain words.
 func missedCutText(at string, now time.Time) string {
-	return "The cutover scheduled for " + FmtWhen(at, now, false, false) + " was not started: the application was closed or it was paused at that time. Nothing was stopped."
+	return "The cutover scheduled for " + FmtWhen(at, now, false) + " was not started: the application was closed or it was paused at that time. Nothing was stopped."
 }
 
 // missed is mpMissed.

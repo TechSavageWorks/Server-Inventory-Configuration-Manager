@@ -266,7 +266,11 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 		at = paintTrack(x, c, states, at, cell) + 8
 	}
 	if hint != "" && (at > cell.X || hw+bw <= cell.W) {
-		ui.TextCentered(c, hf, x.Theme.Themed(hintWarn, ui.TwinText), at, cell, hint)
+		ink := x.Theme.Themed(hintWarn, ui.TwinText)
+		if n.Calm {
+			ink = x.Theme.Themed(hintInk, ui.TwinText)
+		}
+		ui.TextCentered(c, hf, ink, at, cell, hint)
 		at += hw + 8
 	}
 	if fix != "" {
@@ -347,10 +351,14 @@ type cutPass struct {
 	use      *ui.Button
 	remember *ui.Checkbox
 	extra    map[string]any
+	// down is since when the old server's services are stopped, as the
+	// refusal said it, or "".
+	down string
 }
 
 var (
 	cutPassErr = regexp.MustCompile(`Type the password of (.+?) for the drive copies`)
+	cutDownErr = regexp.MustCompile(`(The old server's services have been stopped since .+?\.) The cutover waits`)
 	cutOffErr  = "nobody can tell from here whether it was used again"
 )
 
@@ -388,7 +396,12 @@ func (w *cutWin) refused(msg string, extra map[string]any) {
 	p.remember.Text = w.r.rememberText(j)
 	p.field.SetValue("")
 	p.use.Disabled, p.box.Hidden = false, false
-	w.say("Nothing was stopped. The final drive copy needs the password of "+m[1]+": it is not held any more, or the old server refused it. Type it to carry on with the cutover.", true)
+	why := "Nothing was stopped. The final drive copy needs the password of " + m[1] + ": it is not held any more, or the old server refused it."
+	if p.down = ""; cutDownErr.MatchString(msg) {
+		p.down = cutDownErr.FindStringSubmatch(msg)[1]
+		why = "The cutover waits for this password while the old server's services are stopped. " + p.down + " The password of " + m[1] + " is not held any more, or the old server refused it."
+	}
+	w.say(why+" Type it to carry on with the cutover.", true)
 	w.show(p.box)
 	if w.r.ctx != nil {
 		w.r.ctx.Focus(p.field)
@@ -466,7 +479,11 @@ func (w *cutWin) afterCopies(extra map[string]any, since time.Time) {
 				return
 			}
 			if len(on) > 0 {
-				w.say("The password works. Drive "+strings.Join(on, ", ")+" is copied first, then the cutover starts by itself. Nothing is stopped yet.", false)
+				then := "starts by itself. Nothing is stopped yet."
+				if w.pass.down != "" {
+					then = "carries on by itself. " + w.pass.down
+				}
+				w.say("The password works. Drive "+strings.Join(on, ", ")+" is copied first, then the cutover "+then, false)
 			}
 			time.AfterFunc(cutLookAgain, func() { r.onUI(func() { w.afterCopies(extra, since) }) })
 		})

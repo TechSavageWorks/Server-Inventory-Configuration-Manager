@@ -103,7 +103,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		case g.Skipped != "":
 			kids = append(kids, mpNote(g.Skipped, ui.ToneMuted))
 		default:
-			kids = append(kids, mpNote("The old server passed its checks "+FmtWhen(g.CheckedAt, j.Now(), true, false)+".", ui.ToneGood))
+			kids = append(kids, mpNote("The old server passed its checks "+FmtWhen(g.CheckedAt, j.Now(), true)+".", ui.ToneGood))
 		}
 		for _, n := range g.Notes {
 			kids = append(kids, mpNote(n, ui.ToneMuted))

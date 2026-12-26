@@ -909,7 +909,7 @@ func (h *Hosts) doScan() {
 				h.status.Text = ""
 				discSay(h.errLine, err.Error())
 			} else {
-				h.status.Text = "Looked again at " + FmtWhen(h.Now().UTC().Format(time.RFC3339Nano), h.Now(), false, false) + "."
+				h.status.Text = "Looked again at " + FmtWhen(h.Now().UTC().Format(time.RFC3339Nano), h.Now(), false) + "."
 				discSay(h.errLine, "")
 				h.records = out.Records
 			}

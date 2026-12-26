@@ -299,7 +299,7 @@ func (p *SourcePicker) when(t string) string {
 	if t == "" {
 		return ""
 	}
-	return FmtWhen(t, p.now(), false, false)
+	return FmtWhen(t, p.now(), false)
 }
 
 func (p *SourcePicker) say(text string, bad bool) {

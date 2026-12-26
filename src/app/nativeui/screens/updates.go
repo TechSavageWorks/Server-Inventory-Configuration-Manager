@@ -143,10 +143,7 @@ func updBytes(n int64) string {
 
 func updClock(ms int64, seconds bool) string {
 	t := time.UnixMilli(ms).Local()
-	if seconds {
-		return t.Format("3:04:05 PM")
-	}
-	return t.Format("3:04 PM")
+	return clockOf(t, seconds)
 }
 
 var updTestBuild = regexp.MustCompile(`-test\.`)

@@ -765,7 +765,7 @@ func (v *nrpWin) result(data nrpReply) {
 	auto := state == "copying" || state == "healthy"
 	checked := "Check the current state"
 	if rpTime(data.Checked) != "" {
-		checked = "Checked " + FmtWhen(data.Checked, v.r.Now(), true, false)
+		checked = "Checked " + FmtWhen(data.Checked, v.r.Now(), true)
 	}
 	t := "File job paused · " + checked
 	if auto {

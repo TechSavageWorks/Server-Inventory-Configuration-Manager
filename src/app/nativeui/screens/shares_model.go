@@ -2,7 +2,6 @@ package screens
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -265,7 +264,7 @@ func mgMsTime(ms int64, now time.Time) string {
 	if ms <= 0 {
 		return ""
 	}
-	return FmtWhen(time.UnixMilli(ms).UTC().Format(time.RFC3339Nano), now, false, false)
+	return FmtWhen(time.UnixMilli(ms).UTC().Format(time.RFC3339Nano), now, false)
 }
 
 // mgClock is fmtClock: the 12-hour time only.
@@ -274,7 +273,7 @@ func mgClock(ms int64, now time.Time) string {
 		return ""
 	}
 	t := time.UnixMilli(ms).In(now.Location())
-	return fmt.Sprintf("%d:%02d %s", (t.Hour()+11)%12+1, t.Minute(), map[bool]string{true: "AM", false: "PM"}[t.Hour() < 12])
+	return clockOf(t, false)
 }
 
 // mgCheckText is migrateCheckBox's sentence.
@@ -314,7 +313,7 @@ func mgCheckText(c *MgCheck, now time.Time) string {
 			text += " " + formatBytesShort(c.BytesExpected) + " in all."
 		}
 	}
-	if w := FmtWhen(c.CheckedAt, now, false, false); w != "" {
+	if w := FmtWhen(c.CheckedAt, now, false); w != "" {
 		text += " Checked " + w + "."
 	}
 	return text

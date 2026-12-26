@@ -321,7 +321,7 @@ func DryRunPanel(api API, post func(func()), ctx func() *ui.Ctx, d *DryRun, o Dr
 				if err != nil {
 					d.Err = err.Error()
 				} else {
-					d.Result, d.At = out.DryRun, time.Now().Format("3:04 PM")
+					d.Result, d.At = out.DryRun, clockOf(time.Now(), false)
 				}
 				redraw()
 			})

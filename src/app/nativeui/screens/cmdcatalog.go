@@ -234,7 +234,7 @@ func (n *CmdNav) Catalog() []CmdItem {
 			r := r
 			when := ""
 			if r.ModifiedAt != "" && n.Now != nil {
-				when = FmtWhen(r.ModifiedAt, n.Now(), false, false)
+				when = FmtWhen(r.ModifiedAt, n.Now(), false)
 			}
 			push(CmdReports, firstNonEmpty(r.Title, r.Server, "Saved report"), joinNonEmpty(" · ", r.GroupLabel, r.Server, when), "Open report", "report", r.Folder, func() {
 				n.goTo("report", "")()

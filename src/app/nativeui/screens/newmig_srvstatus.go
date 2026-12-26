@@ -389,7 +389,7 @@ func (m *NewMigration) renderSrvStatus() {
 		case r.State == "cutover":
 			cu = cellText("Cut over", ui.ToneText)
 		case when(r.CutoverAt):
-			cu = ui.HBox(0, ui.NewChip("At "+FmtWhen(r.CutoverAt, m.Now(), true, false), ui.ChipWarning), ui.Spacer())
+			cu = ui.HBox(0, ui.NewChip("At "+FmtWhen(r.CutoverAt, m.Now(), true), ui.ChipWarning), ui.Spacer())
 		case contains(r.Actions, "cutover"):
 			cu = cellText("Ready when you are", ui.ToneMuted)
 		default:

@@ -783,7 +783,7 @@ func (f *rpFiles) render() {
 		}
 		last := "Never"
 		if p.LastPass != "" && !strings.HasPrefix(p.LastPass, "0001-") {
-			last = FmtWhen(p.LastPass, now, false, false)
+			last = FmtWhen(p.LastPass, now, false)
 			if p.LastFinal {
 				last += " (final)"
 			}

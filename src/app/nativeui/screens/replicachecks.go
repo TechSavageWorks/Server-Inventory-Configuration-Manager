@@ -84,11 +84,7 @@ func rckTimes(cur string) []ui.Option {
 }
 
 func clock12(h, m int) string {
-	ap := "AM"
-	if h >= 12 {
-		ap = "PM"
-	}
-	return fmt.Sprintf("%d:%02d %s", (h+11)%12+1, m, ap)
+	return clockHM(h, m)
 }
 
 // ReplicaChecksWin is the window.
@@ -208,7 +204,7 @@ func (s *PlanSettings) openReplicaChecks() *ReplicaChecksWin {
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap, w.status.Grow, w.status.Shrink = true, 1, true
 	if sc.Enabled && sc.Next != "" {
-		w.status.Text = "Next check " + FmtWhen(sc.Next, s.Now(), false, false) + "."
+		w.status.Text = "Next check " + FmtWhen(sc.Next, s.Now(), false) + "."
 	}
 	w.runs = ui.VBox(0)
 	row := ui.HBox(8, w.save, w.runNow, w.stop, w.status)
@@ -318,7 +314,7 @@ func (w *ReplicaChecksWin) saveSchedule() {
 		case err != nil:
 			w.say(err.Error(), true)
 		case out.Schedule.Enabled:
-			w.say("Saved. Next check "+FmtWhen(out.Schedule.Next, w.s.Now(), false, false)+".", false)
+			w.say("Saved. Next check "+FmtWhen(out.Schedule.Next, w.s.Now(), false)+".", false)
 		default:
 			w.say("Saved. Checks run only when you start them.", false)
 		}
@@ -477,7 +473,7 @@ func (w *ReplicaChecksWin) runsAndStop() {
 				btns.Children = append(btns.Children, b)
 			}
 		}
-		line := ui.HBox(8, cell(0, ui.Text(r.VM, 12, ui.WeightNormal, ui.ToneText)), cell(1, ui.Text(FmtWhen(when, now, true, false), 12, ui.WeightNormal, ui.ToneText)),
+		line := ui.HBox(8, cell(0, ui.Text(r.VM, 12, ui.WeightNormal, ui.ToneText)), cell(1, ui.Text(FmtWhen(when, now, true), 12, ui.WeightNormal, ui.ToneText)),
 			cell(2, ui.Text(res, 12, ui.WeightSemibold, tone)), cell(3, msg), cell(4, btns))
 		line.Align = ui.AlignCenter
 		line.StyleFn = func(x *ui.Ctx) ui.Style {

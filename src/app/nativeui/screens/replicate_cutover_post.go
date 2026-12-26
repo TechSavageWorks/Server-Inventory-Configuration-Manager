@@ -139,6 +139,10 @@ func (r *Replicate) cutSwitch(agent string, j RpJob) (key, at string) {
 	if cv := r.rpLiveCutoverFor(agent, id); cv != nil && cv.Job == id && (cv.Agent == "" || cv.Agent == agent) && lcDone(cv) && !cv.Running && cv.Error == "" {
 		for _, s := range cv.Steps {
 			if s.ID == "restart" && s.State == "done" && rpTime(cv.Finished) != "" {
+				// Heard of afterwards (rule 446): new to this console from then on.
+				if at := rpTime(cv.HeardAt); at != "" {
+					return "lc|" + cv.Finished, at
+				}
 				return "lc|" + cv.Finished, cv.Finished
 			}
 		}
@@ -446,7 +450,7 @@ func (c *rpcoCtx) acDraw(a *acAnswer) {
 	p := c.post
 	when := "Checking the moved server..."
 	if a != nil {
-		when = "Last checked " + FmtWhen(a.At.UTC().Format(time.RFC3339), c.r.Now(), true, false)
+		when = "Last checked " + FmtWhen(a.At.UTC().Format(time.RFC3339), c.r.Now(), true)
 	}
 	head := ui.HBox(8, ui.Text("Checked by the app", 12.5, ui.WeightBold, ui.ToneText), formHelp(when), ui.Spacer())
 	head.Align = ui.AlignCenter
@@ -463,6 +467,9 @@ func (c *rpcoCtx) acDraw(a *acAnswer) {
 				tone = "check"
 			}
 			word := map[string]string{"pass": "Pass", "warn": "Warn", "fail": "Fail", "running": "Reading"}[x.Result]
+			if x.ID == "answers" && x.Result == "running" {
+				word = "Starting"
+			}
 			if word == "" {
 				word = x.Result
 			}

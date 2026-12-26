@@ -130,6 +130,10 @@ type RpLive struct {
 	DirectUpdate bool      `json:"directUpdate"`
 	Jobs         []RpJob   `json:"jobs"`
 	Alerts       []RpAlert `json:"alerts"`
+	// TellsMoved: the agent says which moves the server came from; MovedFor
+	// lists them, so an empty one is the old server itself (rule 446).
+	TellsMoved bool     `json:"tellsMoved"`
+	MovedFor   []string `json:"movedFor"`
 	// Observed is when this console last heard the agent's status.
 	Observed string `json:"observed"`
 }
@@ -189,6 +193,7 @@ type RpSpec struct {
 	KeepSharesWritable   bool              `json:"keepSharesWritable"`
 	FullReadAtCutover    bool              `json:"fullReadAtCutover"`
 	RescanFirst          bool              `json:"rescanFirst"`
+	KeepJournalSize      bool              `json:"keepJournalSize"`
 	CutoverAt            string            `json:"cutoverAt"`
 	FilesOnly            bool              `json:"filesOnly"`
 	Local                bool              `json:"local"`
@@ -372,6 +377,9 @@ func rpJobBucket(j RpJob) string {
 // rpStateText is rpStateText.
 func rpStateText(j RpJob) string {
 	st := j.Status
+	if rpCutAsked(j) {
+		return "Preparing the cutover"
+	}
 	if st.State == "error" {
 		return "Failed"
 	}
@@ -417,7 +425,7 @@ func rpJobAdvice(a RpAgentRow, j RpJob, password string, ended bool, now time.Ti
 	if st.Native != nil {
 		return "Open Native copy status to check the provider before resuming this job."
 	}
-	if s := rpCutSays(j, now); s != "" {
+	if s := rpCutSays(j, now, "Everything is compared while the server works. Its services stop after that, and the cutover starts by itself."); s != "" {
 		return s
 	}
 	switch {
@@ -530,6 +538,8 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 		next = "Cut over"
 	case cutting:
 		next = "Cutting over now"
+	case rpCutAsked(j):
+		next = "Preparing the cutover"
 	case err:
 		next = "Drive copy failed"
 	case copying && seeded:
@@ -778,14 +788,14 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 	case st.State == "cut-over":
 		return "None"
 	case rpCutAt(j) != "" && st.State != "cutting-over":
-		return "Cutover " + FmtWhen(rpCutAt(j), now, false, false)
+		return "Cutover " + FmtWhen(rpCutAt(j), now, false)
 	case st.State == "paused":
 		return "On resume"
 	case st.State == "syncing":
 		return "Now"
 	}
 	if w := rpTime(st.NextRun); w != "" {
-		return FmtWhen(w, now, false, false)
+		return FmtWhen(w, now, false)
 	}
 	return "Soon"
 }

@@ -203,7 +203,7 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 	again.Tooltip = "Reads the new VM and, while it is off, its disk again. Nothing is changed."
 	row.Children = append(row.Children, again)
 	if when(d.At) {
-		row.Children = append(row.Children, ui.Text("Checked "+FmtWhen(d.At, j.Now(), false, false), 12, ui.WeightNormal, ui.ToneMuted))
+		row.Children = append(row.Children, ui.Text("Checked "+FmtWhen(d.At, j.Now(), false), 12, ui.WeightNormal, ui.ToneMuted))
 	}
 	box.Children = append(box.Children, row)
 	return wrap()

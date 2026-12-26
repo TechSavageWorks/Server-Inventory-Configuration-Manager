@@ -203,6 +203,10 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		jobs.OpenFor("", "", key)
 	}
+	jobs.CanGrow = func(agent, job string) bool {
+		return rep.CanGrowJob(agent, job, func() { jobs.Refresh() })
+	}
+	jobs.GrowDrive = rep.GrowJobIn
 	rep.OpenJobs = func(key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
@@ -652,7 +656,16 @@ func (app *application) openNativeWindow(address string) bool {
 			relayout()
 		}
 	}
+	// Every time these screens show follows Settings > Show times as.
+	screens.Clock24 = uiTime24.Load
+	times24 := uiTime24.Load()
 	applyTheme := func(u screens.SetUI) {
+		if now := uiTime24.Load(); now != times24 {
+			times24 = now
+			if win != nil {
+				screens.RefreshShown(win.UI.Root)
+			}
+		}
 		if !themeSaving && u.Theme != st.ThemeSet {
 			setTheme(u.Theme)
 		}

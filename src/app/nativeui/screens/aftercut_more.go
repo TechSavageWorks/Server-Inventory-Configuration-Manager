@@ -77,7 +77,7 @@ func (c *acCtx) cpItem() *acItem {
 		if !when(at) {
 			at = cp.Updated
 		}
-		w := FmtWhen(at, c.now, false, false)
+		w := FmtWhen(at, c.now, false)
 		if w != "" {
 			w = " " + w
 		}
@@ -254,11 +254,11 @@ func (j *Jobs) tcSlot(list []Checkpoint, vm string, now time.Time) ui.Widget {
 		if host == "" {
 			host = "this host"
 		}
-		chip.Tooltip = "Taken " + FmtWhen(cp.Created, now, true, false) + " on " + host + "."
+		chip.Tooltip = "Taken " + FmtWhen(cp.Created, now, true) + " on " + host + "."
 	}
 	kids := []ui.Widget{chip}
 	if cp.Busy == "" {
-		when := FmtWhen(cp.Created, now, true, false)
+		when := FmtWhen(cp.Created, now, true)
 		back := ui.SecondaryButton("Go back to it…", "", func() {
 			j.confirmTo("/api/target-checkpoints", "Go back to \""+cn+"\"", "Shut down and go back", []string{
 				cfmAlert + "Everything written in " + cp.VM + " since " + when + " is lost, including the fix-up. Run Fix up now afterwards.",

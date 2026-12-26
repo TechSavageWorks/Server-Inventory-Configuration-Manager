@@ -237,3 +237,10 @@ func (j *Jobs) planKeyOf(plan, name string) string {
 	}
 	return ""
 }
+
+// RefreshShown reads the screen under root again, as F5 does.
+func RefreshShown(root ui.Widget) {
+	if f := shownRefresh(root); f != nil {
+		f()
+	}
+}

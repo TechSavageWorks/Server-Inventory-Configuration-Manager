@@ -221,7 +221,7 @@ func (g *GuestFix) renderResult() {
 	g.factOS.Text = osText
 	g.factRecorded.Text = "Not recorded yet"
 	if cap != nil && cap.CapturedAt != "" {
-		if w := FmtWhen(cap.CapturedAt, g.now(), false, false); w != "" {
+		if w := FmtWhen(cap.CapturedAt, g.now(), false); w != "" {
 			g.factRecorded.Text = w
 		} else {
 			g.factRecorded.Text = cap.CapturedAt

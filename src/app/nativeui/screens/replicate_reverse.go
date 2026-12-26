@@ -417,7 +417,7 @@ func (v *rvWin) render() {
 				kids = append(kids, formHelp("The reverse job is named "+p.ReverseName+"."))
 			}
 			if p.CommonPoint != "" {
-				kids = append(kids, formHelp("Guided return · Shared point "+FmtWhen(p.CommonPoint, v.r.Now(), true, false)+"."))
+				kids = append(kids, formHelp("Guided return · Shared point "+FmtWhen(p.CommonPoint, v.r.Now(), true)+"."))
 				if r == nil {
 					kids = append(kids, v.takeoverFields()...)
 					next, nextOff = "Record takeover", v.busy

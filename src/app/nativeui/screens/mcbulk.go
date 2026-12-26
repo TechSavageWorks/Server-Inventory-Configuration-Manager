@@ -63,7 +63,7 @@ func mcGroupFull(rows []JobRow, decisions map[string]bool, level string, physica
 		}
 		title := r.Name + " · Agent " + v
 		if when(p.LastContact) {
-			title += " · Last contact " + FmtWhen(p.LastContact, now, true, false)
+			title += " · Last contact " + FmtWhen(p.LastContact, now, true)
 		}
 		switch {
 		case !p.Reachable:

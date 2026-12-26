@@ -198,7 +198,7 @@ func PlanSettingsLine(p Plan, now time.Time) string {
 	}
 	b.WriteString(" · sync every " + mpDuration(float64(s.SyncMinutes*60)))
 	b.WriteString(fmt.Sprintf(" · %d at once · bandwidth %s", s.Concurrency, p.Throttle))
-	if t := FmtWhen(rpTime(s.StartAt), now, false, false); rpTime(s.StartAt) != "" && t != "" {
+	if t := FmtWhen(rpTime(s.StartAt), now, false); rpTime(s.StartAt) != "" && t != "" {
 		b.WriteString(" · starts " + t)
 	}
 	if s.Cluster {
@@ -254,7 +254,7 @@ func PlanAdvice(p Plan, now time.Time) string {
 	}
 	if s.Waiting > 0 && start != "" {
 		if t, err := time.Parse(time.RFC3339, start); err == nil && t.After(now) {
-			return "The first copies start at " + FmtWhen(start, now, false, false) + ". Choose Sync all now to start sooner."
+			return "The first copies start at " + FmtWhen(start, now, false) + ". Choose Sync all now to start sooner."
 		}
 	}
 	switch {
@@ -435,7 +435,7 @@ func GoChecks(p Plan, vms []PlanVM, now time.Time, rf ...RoleFinder) []GoCheck {
 	}
 	if len(at) > 0 {
 		sort.Strings(at)
-		s := "Cutover scheduled for " + FmtWhen(at[0], now, false, false)
+		s := "Cutover scheduled for " + FmtWhen(at[0], now, false)
 		if len(at) < len(vms) {
 			s += fmt.Sprintf(" (%d of %d VMs)", len(at), len(vms))
 		}

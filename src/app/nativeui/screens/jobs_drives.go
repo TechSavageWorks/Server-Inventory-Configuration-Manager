@@ -31,6 +31,12 @@ type JobStatus struct {
 	Failures  int          `json:"failures"`
 	LastError string       `json:"lastError"`
 	Disks     []DiskStatus `json:"disks"`
+	// CutoverAsked: a cutover was asked for and everything is compared
+	// first, while the services run (rule 424).
+	CutoverAsked string `json:"cutoverAsked"`
+	// ShortJournals are the drives read whole because their change journal
+	// is too short (rule 425).
+	ShortJournals []ShortJournal `json:"shortJournals"`
 }
 
 // DiskStatus is replDiskStatus.
@@ -394,7 +400,7 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 	}
 	pairs = append(pairs, [2]string{"Rounds", rounds})
 	if rp := rpTime(st.RecoveryPoint); rp != "" {
-		pairs = append(pairs, [2]string{"Recovery point", FmtWhen(rp, j.Now(), false, false)})
+		pairs = append(pairs, [2]string{"Recovery point", FmtWhen(rp, j.Now(), false)})
 	}
 	if st.TotalSent > 0 {
 		pairs = append(pairs, [2]string{"Sent", BytesShort(float64(st.TotalSent))})
@@ -407,11 +413,11 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 	if r.State == "cutover" {
 		v := "Done"
 		if rpTime(r.CutOver) != "" {
-			v = FmtWhen(r.CutOver, j.Now(), false, false)
+			v = FmtWhen(r.CutOver, j.Now(), false)
 		}
 		pairs = append(pairs, [2]string{"Cutover", v})
 	} else if Scheduled(r) {
-		pairs = append(pairs, [2]string{"Cutover", FmtWhen(r.CutoverAt, j.Now(), false, false)})
+		pairs = append(pairs, [2]string{"Cutover", FmtWhen(r.CutoverAt, j.Now(), false)})
 	}
 	out := []ui.Widget{&MetaStrip{Pairs: pairs}}
 	if n := Now(r); n.Stack {
@@ -419,6 +425,7 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 		l.Wrap = true
 		out = append(out, l)
 	}
+	out = append(out, j.journalKids(r)...)
 	items := j.jobItems(r)
 	g := &DriveGrid{Items: items, Speed: float64(r.BytesPerSecond), Errors: st.Failures}
 	if j.insp != nil && j.insp.row == r.Key {

@@ -103,7 +103,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 				}
 				when := "now"
 				if i > 0 || isAt {
-					when = "at " + FmtWhen(g.At.UTC().Format(time.RFC3339), j.Now(), false, false)
+					when = "at " + FmtWhen(g.At.UTC().Format(time.RFC3339), j.Now(), false)
 				}
 				preview.Children = append(preview.Children, ui.Text(fmt.Sprintf("%s: %s %s", name, plural(g.Count, "server"), when), 12, ui.WeightNormal, ui.ToneText))
 			}

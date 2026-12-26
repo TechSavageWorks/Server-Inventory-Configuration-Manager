@@ -48,6 +48,17 @@ type Replicate struct {
 	isoJobs  *ui.Button
 	unRedraw func()
 	unTimer  bool
+	// lcAsking holds the silent cutovers Check now asks about, lcStops what
+	// came of Stop the cutover, lmTold until when a roll back may still be
+	// telling the target (rules 445 to 447), lmRedraw redraws an open Roll
+	// back when the cutover's state changes.
+	lcAsking map[string]bool
+	lcStops  map[string]*lcStopped
+	lmTold   map[string]time.Time
+	lmRedraw func()
+	// growRead: Jobs reads the state for Extend target drive…, last at growAt.
+	growRead bool
+	growAt   time.Time
 	api      API
 	Post     func(fn func())
 	Relayout func()
@@ -536,6 +547,9 @@ func (r *Replicate) refresh() {
 	}
 	if r.jdRedraw != nil {
 		r.jdRedraw()
+	}
+	if r.lmRedraw != nil {
+		r.lmRedraw()
 	}
 }
 
@@ -1149,8 +1163,7 @@ func (r *Replicate) rowAction(k string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	stale := !a.Live.Reachable && len(a.Live.Jobs) > 0
-	if !stale && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
+	if !r.rowStale(a) && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && !rpCutAsked(j) && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
 		return "Cut over", true
 	}
 	return "", false

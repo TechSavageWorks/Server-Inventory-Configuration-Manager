@@ -456,7 +456,7 @@ func (p *vcPanel) render(err error) {
 		e := e
 		t := vcWho(e)
 		if !e.Saved.IsZero() {
-			t += " (saved " + whenShort(e.Saved) + ")"
+			t += " (saved " + whenLocal(e.Saved) + ")"
 		}
 		l := ui.Text(t, 11.5, ui.WeightNormal, ui.ToneText)
 		l.Grow, l.Shrink = 1, true
@@ -480,15 +480,8 @@ func (p *vcPanel) render(err error) {
 	p.status.Say(text, false)
 }
 
-// whenShort is mpTime: today's time, or the date and time.
-func whenShort(t time.Time) string {
-	t = t.Local()
-	now := time.Now()
-	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
-		return t.Format("3:04 PM")
-	}
-	return t.Format("Jan 2, 3:04 PM")
-}
+// whenLocal is mpTime: the date and time of day.
+func whenLocal(t time.Time) string { return whenOf(t.Local(), false) }
 
 // --- VMware VDDK (#vddkSettings) ---
 
@@ -813,7 +806,7 @@ func (p *autoPanel) fill(v *autoView) {
 		}
 		used := "Never used"
 		if !k.LastUsed.IsZero() {
-			used = "Used " + whenShort(k.LastUsed)
+			used = "Used " + whenLocal(k.LastUsed)
 		}
 		name := ui.Text(k.Name, 11.5, ui.WeightBold, ui.ToneText)
 		pre := ui.Text(k.Prefix+"…", 11.5, ui.WeightNormal, ui.ToneText)

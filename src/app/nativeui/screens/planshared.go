@@ -176,7 +176,7 @@ func planSays(p *PlanFormPlan, now time.Time) string {
 	}
 	text := "This server is in the plan " + p.Name + ", so it syncs, uses bandwidth and takes its turn (" + strconv.Itoa(n) + " first copies at once) as the plan says."
 	if t, err := time.Parse(time.RFC3339Nano, p.Settings.StartAt); err == nil && t.After(now) {
-		text += " Its first copy starts at " + FmtWhen(p.Settings.StartAt, now, false, false) + "."
+		text += " Its first copy starts at " + FmtWhen(p.Settings.StartAt, now, false) + "."
 	}
 	return text
 }

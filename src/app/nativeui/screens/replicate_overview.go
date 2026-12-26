@@ -144,7 +144,7 @@ func rpPlural(n int64, word string) string {
 func rpTransferSnapshot(j RpJob, plan *VSPlan, offline bool, now time.Time) rpTransfers {
 	st := j.Status
 	out := rpTransfers{Age: -1}
-	when := func(t string) string { return FmtWhen(t, now, false, false) }
+	when := func(t string) string { return FmtWhen(t, now, false) }
 	b := func(v int64) string { return BytesShort(float64(v)) }
 	disk := !(j.Spec.FilesOnly && len(j.Spec.Disks) == 0)
 	if disk {
@@ -618,7 +618,7 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		if plan != nil {
 			pre = "Oldest successful copy "
 		}
-		title = pre + FmtWhen(tr.At, now, false, false) + ", alert after " + itoa(rpo) + " minutes"
+		title = pre + FmtWhen(tr.At, now, false) + ", alert after " + itoa(rpo) + " minutes"
 	}
 	tiles = append(tiles, rpTile(label, val, tone, title, false))
 	if filesOnly {
@@ -648,6 +648,9 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 	switch {
 	case run != nil && run.Running:
 		cutVal, cutTone = "In progress", "active"
+		if lost := r.lcAway(a.ID, run); lost != nil {
+			cutVal, cutTone, cutTitle = "No answer", "warning", r.lostText(lost)
+		}
 	case run != nil && run.Error != "":
 		cutVal, cutTone, cutTitle = "Failed", "danger", run.Error
 	case st.State == "cut-over" && plan != nil && !lcDone(run):
@@ -655,7 +658,7 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 	case st.State == "cut-over":
 		cutVal, cutTone = "Done", "good"
 	case rpCutAt(j) != "":
-		cutVal = FmtWhen(rpCutAt(j), now, false, false)
+		cutVal = FmtWhen(rpCutAt(j), now, false)
 	case rpCutMissed(j, now) != "":
 		cutVal, cutTone, cutTitle = "Not started", "warning", rpCutMissed(j, now)
 	case st.State == "error":

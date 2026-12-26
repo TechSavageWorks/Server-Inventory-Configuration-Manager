@@ -500,7 +500,7 @@ func (s *Settings) saveGeneral(key, value string) {
 		name := optText(s.gen[key].Options, value)
 		switch key {
 		case "timeFormat":
-			s.genStatus.Say("Saved. Times now show as "+setClock(time.Now(), value == "24")+".", false)
+			s.genStatus.Say("Saved. Times now show as "+clockOf(time.Now(), false)+".", false)
 		case "roleDetect":
 			s.genStatus.Say("Saved. Server roles: "+name+".", false)
 		case "strictSecurity":
@@ -546,14 +546,6 @@ func optText(opts []ui.Option, v string) string {
 		}
 	}
 	return v
-}
-
-// setClock is fmtClock(new Date()): 11:45 PM, or 23:45.
-func setClock(t time.Time, h24 bool) string {
-	if h24 {
-		return t.Format("15:04")
-	}
-	return t.Format("3:04 PM")
 }
 
 // buildStorage is #storageSettings: the one output folder, with Browse,

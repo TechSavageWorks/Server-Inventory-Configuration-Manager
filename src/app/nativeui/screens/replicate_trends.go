@@ -3,7 +3,6 @@ package screens
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -145,7 +144,7 @@ func trendDelta(v *float64) string {
 // it is not today.
 func trendTime(at float64, now time.Time) string {
 	t := time.Unix(0, int64(at*1e9)).In(now.Location())
-	clock := fmt.Sprintf("%d:%02d:%02d %s", (t.Hour()+11)%12+1, t.Minute(), t.Second(), map[bool]string{true: "AM", false: "PM"}[t.Hour() < 12])
+	clock := clockOf(t, true)
 	if y, m, d := t.Date(); y == now.Year() && m == now.Month() && d == now.Day() {
 		return clock
 	}
@@ -253,7 +252,7 @@ func (v *vrWin) trendsView() []ui.Widget {
 			}
 			v.trends = out.Trends
 			v.dashboard(box, out.Trends)
-			v.message("Opened history · "+FmtWhen(v.r.Now().UTC().Format(time.RFC3339), v.r.Now(), false, false), false)
+			v.message("Opened history · "+FmtWhen(v.r.Now().UTC().Format(time.RFC3339), v.r.Now(), false), false)
 		})
 	}()
 	return []ui.Widget{box}

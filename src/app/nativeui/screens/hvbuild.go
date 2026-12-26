@@ -1068,7 +1068,7 @@ func (h *HvBuild) savedText(p map[string]any) string {
 			parts = append(parts, plural(n, "node"))
 		}
 	}
-	if w := FmtWhen(hbStr(p, "savedAt"), h.Now(), false, false); w != "" {
+	if w := FmtWhen(hbStr(p, "savedAt"), h.Now(), false); w != "" {
 		parts = append(parts, "saved "+w)
 	}
 	return strings.Join(parts, " · ")
@@ -1138,7 +1138,7 @@ func (h *HvBuild) existingSummary(read map[string]any) ui.Widget {
 	if from == "" {
 		from = hbStr(t, "computer")
 	}
-	at := FmtWhen(hbStr(read, "at"), h.Now(), true, false)
+	at := FmtWhen(hbStr(read, "at"), h.Now(), true)
 	head := ui.HBox(8, ui.Text(title, 12.5, ui.WeightBold, ui.ToneText), formHelp("read through "+from+" at "+at), ui.Spacer())
 	head.Align = ui.AlignCenter
 	box := ui.VBox(4, head)
@@ -1397,7 +1397,7 @@ func (h *HvBuild) archivePicker() []ui.Widget {
 		}
 		cells := newEqualCols(6, 10)
 		cells.Top = true
-		cells.Children = []ui.Widget{name, ui.HBox(0, chip, ui.Spacer()), formHelp(hbStr(r, "server")), formHelp(hbStr(r, "cluster")), formHelp(fmt.Sprint(int(hbNum(r, "nics")))), formHelp(FmtWhen(hbStr(r, "lastSeen"), h.Now(), false, false))}
+		cells.Children = []ui.Widget{name, ui.HBox(0, chip, ui.Spacer()), formHelp(hbStr(r, "server")), formHelp(hbStr(r, "cluster")), formHelp(fmt.Sprint(int(hbNum(r, "nics")))), formHelp(FmtWhen(hbStr(r, "lastSeen"), h.Now(), false))}
 		row := ui.HBox(8, mark, grow(cells))
 		row.Align = ui.AlignCenter
 		if server != "" && hbStr(r, "server") != server && !one {

@@ -108,7 +108,7 @@ func inputTime(s string) string {
 // typedTime is a datetime-local value as the native window types it.
 func typedTime(s string) string {
 	if t, ok := parseLocal(s, time.Local); ok {
-		return t.Format("2006-01-02 3:04 PM")
+		return whenOf(t, false)
 	}
 	return ""
 }
@@ -508,7 +508,7 @@ func (m *NewMigration) renderDrafts() {
 			more.Text = "· " + strings.Join(bits, " · ")
 		}
 		more.Shrink = true
-		when := ui.Text("Saved "+FmtWhen(d.Saved, now, true, false), 12, ui.WeightNormal, ui.ToneMuted)
+		when := ui.Text("Saved "+FmtWhen(d.Saved, now, true), 12, ui.WeightNormal, ui.ToneMuted)
 		goB := ui.SecondaryButton("Continue", "", func() { m.draftApply(d) })
 		goB.Tooltip = "Open these choices in New migration"
 		var del *ui.LinkButton

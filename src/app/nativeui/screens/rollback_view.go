@@ -365,7 +365,7 @@ func (v *RollbackView) when(s string) string {
 	if rbTime(s).IsZero() {
 		return ""
 	}
-	return FmtWhen(s, v.Now(), false, false)
+	return FmtWhen(s, v.Now(), false)
 }
 
 // rbHint is rbRowHint.

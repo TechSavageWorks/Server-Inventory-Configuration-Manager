@@ -108,18 +108,18 @@ type rpEditor struct {
 	plan     *PlanFormPlan
 
 	// Schedule and network.
-	interval                      *ui.Select
-	rpo                           *ui.TextField
-	compress                      *ui.Checkbox
-	level                         *ui.Select
-	limit, bizLimit               *ui.TextField
-	bizStart, bizEnd              *ui.TextField
-	spacePct, spaceGB             *ui.TextField
-	services                      *ui.TextField
-	pick                          *ui.Button
-	noStops                       *ui.Checkbox
-	shutdown, lockShares          *ui.Checkbox
-	rescanFirst, fullRead, liveCp *ui.Checkbox
+	interval                                   *ui.Select
+	rpo                                        *ui.TextField
+	compress                                   *ui.Checkbox
+	level                                      *ui.Select
+	limit, bizLimit                            *ui.TextField
+	bizStart, bizEnd                           *ui.TextField
+	spacePct, spaceGB                          *ui.TextField
+	services                                   *ui.TextField
+	pick                                       *ui.Button
+	noStops                                    *ui.Checkbox
+	shutdown, lockShares                       *ui.Checkbox
+	rescanFirst, growJournal, fullRead, liveCp *ui.Checkbox
 
 	// More targets and chains.
 	fanThen *rpLink
@@ -348,9 +348,11 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.lockShares = ui.NewCheckbox("Make the source's file shares read-only for clients during the final copy", !spec.KeepSharesWritable, nil)
 	e.lockShares.Base().Tooltip = "Clients can still read the shares. The shares get their permissions back on cancel, rollback and on the moved server's first start."
 	e.rescanFirst = ui.NewCheckbox("The receiver's disks already hold an older copy of this server (a failback): compare them first and send only what differs", spec.RescanFirst, nil)
+	e.growJournal = ui.NewCheckbox("Make small change journals on the source larger, so rounds stay short", !spec.KeepJournalSize, nil)
+	e.growJournal.Base().Tooltip = "Windows keeps a list of what changed on each drive, its change journal. When it is too small for a busy server, a round has to read everything in use. The app makes it up to 512 MB large before the first copy, and up to 1 GB if that is still too small. It never makes one smaller, leaves a drive that is short of space alone, and the size stays after the move."
 	e.fullRead = ui.NewCheckbox("Read every used block in the last round instead of only what changed (safest, but the services stay stopped longer)", spec.FullReadAtCutover, nil)
 	e.liveCp = ui.NewCheckbox("If Volume Shadow Copy is unavailable, copy volumes as they are (the copy may be inconsistent)", spec.AllowLive, nil)
-	for _, c := range []*ui.Checkbox{e.rescanFirst, e.fullRead, e.liveCp, e.shutdown, e.lockShares} {
+	for _, c := range []*ui.Checkbox{e.rescanFirst, e.growJournal, e.fullRead, e.liveCp, e.shutdown, e.lockShares} {
 		c.Wrap = true
 	}
 	coBtn := ui.SecondaryButton("Cutover settings…", "", e.openCutover)
@@ -401,7 +403,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 		formHelp("A round waits, instead of taking its shadow copies, while a volume it reads has less free space than this, and checks again every 5 minutes. Waiting is not a failure."),
 		subhead("Cutover"),
 		ui.VBox(4, svcLabel, svcRow), e.noStops, e.shutdown, e.lockShares,
-		e.rescanFirst, e.fullRead, e.liveCp, coRow)
+		e.rescanFirst, e.growJournal, e.fullRead, e.liveCp, coRow)
 
 	title := "New replication job on " + host
 	saveText := "Save and start"
@@ -1207,6 +1209,7 @@ func (e *rpEditor) saveJob() {
 		"keepSharesWritable":   !e.lockShares.Checked,
 		"fullReadAtCutover":    e.fullRead.Checked,
 		"rescanFirst":          e.rescanFirst.Checked,
+		"keepJournalSize":      !e.growJournal.Checked,
 		"allowLive":            e.liveCp.Checked,
 		"space": map[string]any{
 			"reservePercent": num(e.spacePct, 0, 50, "Keep 0 to 50% of each volume free."),

@@ -295,7 +295,7 @@ func (v *trialWin) render() {
 	if run == nil {
 		v.start()
 	} else {
-		v.body.Children = append(v.body.Children, formHelp(trialName(run.Method)+" · Started "+FmtWhen(run.Started, v.r.Now(), false, false)+" · Version "+run.Version), trialRoute(*run))
+		v.body.Children = append(v.body.Children, formHelp(trialName(run.Method)+" · Started "+FmtWhen(run.Started, v.r.Now(), false)+" · Version "+run.Version), trialRoute(*run))
 		if v.preview != nil {
 			v.review(*run)
 		} else {
@@ -345,14 +345,14 @@ func (v *trialWin) historyList() {
 	v.body.Children = append(v.body.Children, trialHead("Recent results"), formHelp("Up to 20 historical results from this console. A past test cannot confirm the current copy or approve a takeover."))
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
-		label := trialOutcome(r) + " · " + trialName(r.Run.Method) + " · " + r.Reference + " · " + FmtWhen(r.Finished, v.r.Now(), false, false)
+		label := trialOutcome(r) + " · " + trialName(r.Run.Method) + " · " + r.Reference + " · " + FmtWhen(r.Finished, v.r.Now(), false)
 		v.body.Children = append(v.body.Children, ui.HBox(0, ui.NewLinkButton(label, func() { v.openResult(r) }), ui.Spacer()))
 	}
 }
 
 func (v *trialWin) openResult(r TrialResult) {
 	run := r.Run
-	body := ui.VBox(10, formHelp(r.Owner+" · Started "+FmtWhen(run.Started, v.r.Now(), false, false)+" · Version "+run.Version), trialRoute(run), rdyText(strings.TrimSpace(run.Opening+" "+r.Closing), ui.ToneText))
+	body := ui.VBox(10, formHelp(r.Owner+" · Started "+FmtWhen(run.Started, v.r.Now(), false)+" · Version "+run.Version), trialRoute(run), rdyText(strings.TrimSpace(run.Opening+" "+r.Closing), ui.ToneText))
 	if r.Digest != "" {
 		body.Children = append(body.Children, formHelp("Report fingerprint · "+r.Digest))
 	}
@@ -361,7 +361,7 @@ func (v *trialWin) openResult(r TrialResult) {
 	}
 	d := ui.NewDrawer(trialOutcome(r)+" · "+trialName(run.Method), body)
 	d.Width = 560
-	d.SetSub(r.Reference + " · " + FmtWhen(r.Finished, v.r.Now(), false, false))
+	d.SetSub(r.Reference + " · " + FmtWhen(r.Finished, v.r.Now(), false))
 	d.Open(v.r.ctx)
 }
 

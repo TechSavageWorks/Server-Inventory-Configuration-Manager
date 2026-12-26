@@ -142,7 +142,7 @@ func (w *RecoveryPoints) read() {
 	}()
 }
 
-func (w *RecoveryPoints) when(t string) string { return FmtWhen(t, w.Now(), false, false) }
+func (w *RecoveryPoints) when(t string) string { return FmtWhen(t, w.Now(), false) }
 
 // ptCanTest says why a test cannot start from a point ("" when it can).
 func ptCanTest(v *ptVM, when func(string) string) string {

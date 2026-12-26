@@ -58,7 +58,7 @@ func RckLine(act, last *ReplicaCheckRun, queued bool, now time.Time) string {
 		if !when(at) {
 			at = last.Started
 		}
-		return st + ", " + FmtWhen(at, now, true, false) + ". " + last.Message
+		return st + ", " + FmtWhen(at, now, true) + ". " + last.Message
 	case queued:
 		return "waiting for the check before it to finish."
 	}

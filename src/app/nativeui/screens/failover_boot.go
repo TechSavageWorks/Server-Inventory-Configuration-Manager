@@ -650,7 +650,7 @@ func (b *bootHere) render() {
 	case st.LastError != "":
 		why = st.LastError
 	case permPrepared:
-		why = "Permanent move prepared " + FmtWhen(pr.PreparedAt, now, false, false) + ". Restart to finish moving onto physical disks."
+		why = "Permanent move prepared " + FmtWhen(pr.PreparedAt, now, false) + ". Restart to finish moving onto physical disks."
 	case permFailed:
 		why = "Permanent move did not finish: " + firstNonEmpty(pr.Error, "check the logs.")
 	case permBooted:
@@ -658,7 +658,7 @@ func (b *bootHere) render() {
 	case permCleaned:
 		why = "Permanent move complete. Old virtual disk copies were removed."
 	case rec != nil:
-		why = "Prepared " + FmtWhen(rec.PreparedAt, now, false, false) + ". Restart to start as the moved server."
+		why = "Prepared " + FmtWhen(rec.PreparedAt, now, false) + ". Restart to start as the moved server."
 	case runningFromVhd:
 		why = "Running from a virtual disk copy. Choose Make it permanent… to move onto physical disks."
 	case facts == nil:

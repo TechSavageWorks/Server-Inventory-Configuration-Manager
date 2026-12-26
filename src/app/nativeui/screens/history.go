@@ -629,7 +629,7 @@ func (h *HistoryView) when(ts, empty string) string {
 	if rpTime(ts) == "" {
 		return empty
 	}
-	if s := FmtWhen(ts, h.Now(), false, false); s != "" {
+	if s := FmtWhen(ts, h.Now(), false); s != "" {
 		return s
 	}
 	return empty

@@ -509,7 +509,7 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 			put(t, pageTaskH, false, danger)
 		}
 	}
-	if l.Primary == nil && len(l.Groups) == 0 && len(l.Danger) == 0 {
+	if l.empty() {
 		return nil, 0
 	}
 	gap()
@@ -519,6 +519,9 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 		gap()
 		put(l.Primary, pageTaskPrim, true, false)
 		y += 4
+	} else if !l.Flow {
+		gap()
+		y += pageTaskPrim + 4
 	}
 	for _, g := range l.Groups {
 		gap()
@@ -533,12 +536,16 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 	if n := float64(len(l.Danger)); n > 0 {
 		gap()
 		need := 9 + n*pageTaskH + (n-1)*6
-		if bottom := r.Bottom() - 8 - need - l.offset; bottom > y {
+		if bottom := r.Bottom() - 8 - need - l.alsoH(pageTaskH, 8) - l.offset; bottom > y {
 			y = bottom
 		}
 		heads = append(heads, taskText{"\x00line", math.Round(y)})
 		y += 9
 		rows(l.Danger, true)
+	}
+	if len(l.Also) > 0 {
+		gap()
+		rows(l.Also, false)
 	}
 	return heads, y - top + 16
 }

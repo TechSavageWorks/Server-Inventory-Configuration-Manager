@@ -1,5 +1,11 @@
 package screens
 
+import (
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
 // Extend target drive from Replicate servers (growLive, growEditorDrive,
 // growJobInfo and growJobDrive): the drive wizard opened on the Windows
 // target of a live file copy, with each drive's needed size as a hint.
@@ -128,4 +134,33 @@ func (r *Replicate) growJob(agent, id string) {
 		return
 	}
 	r.openGrow(growLiveOpts(target, plan, "", id, name), nil)
+}
+
+// CanGrowJob is growJobInfo for the job's row in Jobs. That screen does not
+// read the replication state itself, so an old one is read again here and
+// changed says that it came.
+func (r *Replicate) CanGrowJob(agent, id string, changed func()) bool {
+	if r.stop == nil && !r.growRead && r.Now().Sub(r.growAt) > 30*time.Second {
+		r.growRead, r.growAt = true, r.Now()
+		go func() {
+			r.load()
+			r.onUI(func() {
+				r.growRead = false
+				changed()
+			})
+		}()
+	}
+	if r.state == nil {
+		return false
+	}
+	target, _, _ := r.growJobInfo(agent, id)
+	return target != ""
+}
+
+// GrowJobIn opens Extend target drive… from another screen of the window.
+func (r *Replicate) GrowJobIn(x *ui.Ctx, agent, id string) {
+	if r.ctx == nil {
+		r.ctx = x
+	}
+	r.growJob(agent, id)
 }

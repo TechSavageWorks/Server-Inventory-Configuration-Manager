@@ -365,7 +365,7 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		return "Cutover overdue", "warn", ""
 	}
 	if v.missed() {
-		return "Cutover missed " + FmtWhen(v.CutoverMissed, now, false, false), "warn", missedCutText(v.CutoverMissed, now)
+		return "Cutover missed " + FmtWhen(v.CutoverMissed, now, false), "warn", missedCutText(v.CutoverMissed, now)
 	}
 	if g := v.Gate; g != nil && !g.Test && len(g.Blocks) > 0 && !g.Running && v.State != "done" {
 		return "Checks failed", "bad", ""
@@ -424,7 +424,7 @@ func planTrackWords(v PlanVMMore, now time.Time) (short, next string) {
 		}
 		return "Retrying", "Next: it retries by itself; fix the cause if it keeps failing."
 	case "waiting":
-		if w := FmtWhen(v.NextSync, now, false, false); w != "" {
+		if w := FmtWhen(v.NextSync, now, false); w != "" {
 			return "Waiting to copy", "Next: first copy " + w + "."
 		}
 		return "Waiting to copy", "Next: its first copy."
@@ -434,7 +434,7 @@ func planTrackWords(v PlanVMMore, now time.Time) (short, next string) {
 		}
 		return "First copy", "First copy running."
 	case "ready":
-		if w := FmtWhen(v.CutoverAt, now, false, false); w != "" {
+		if w := FmtWhen(v.CutoverAt, now, false); w != "" {
 			return "Cutover scheduled", "Next: cutover " + w + "."
 		}
 		if when(v.TestedAt) {

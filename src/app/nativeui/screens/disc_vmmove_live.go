@@ -524,7 +524,7 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 		return nil
 	}
 	now := t.s.Now()
-	when := func(s string) string { return FmtWhen(s, now, true, false) }
+	when := func(s string) string { return FmtWhen(s, now, true) }
 	word, status := mvFixText[f.State], map[string]string{"done": "ready", "failed": "blocked"}[f.State]
 	if f.State == "waiting" {
 		word = fxWaitLabel(f.LastTry)

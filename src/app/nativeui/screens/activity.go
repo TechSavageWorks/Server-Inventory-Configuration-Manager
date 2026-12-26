@@ -324,7 +324,7 @@ func (a *Activity) Items() (items []ActItem, running, attention int) {
 		if a.Now != nil {
 			now = a.Now
 		}
-		add(0, "Next cutover "+FmtWhen(next.CutoverAt, now(), false, false), next.Name, "run", "scheduled")
+		add(0, "Next cutover "+FmtWhen(next.CutoverAt, now(), false), next.Name, "run", "scheduled")
 	}
 	return items, running, attention
 }

@@ -487,9 +487,9 @@ func (v *rvWin) guideRender(r *RvRecord) []ui.Widget {
 	if gd.Initial != nil {
 		fb = gd.Initial.Rollback
 	}
-	add(kvGrid([][2]string{{"Last recorded writer", writer}, {"Shared point", FmtWhen(gd.Boundary.Point, now, true, false)}, {"Operation", r.ID}, {"Fallback", fb}}))
+	add(kvGrid([][2]string{{"Last recorded writer", writer}, {"Shared point", FmtWhen(gd.Boundary.Point, now, true)}, {"Operation", r.ID}, {"Fallback", fb}}))
 	if rc := gd.Recovered; rc != nil {
-		add(kvGrid([][2]string{{"Last recovery review", rc.Report}, {"Reviewed", FmtWhen(rc.At, now, true, false)}, {"Acknowledged writes", itoa(rc.Loss.Expected)}}))
+		add(kvGrid([][2]string{{"Last recovery review", rc.Report}, {"Reviewed", FmtWhen(rc.At, now, true)}, {"Acknowledged writes", itoa(rc.Loss.Expected)}}))
 	}
 	if r.Access != nil && r.Access.State != "removed" || step == "copying" && !frozen && gd.Hold == "" {
 		var opt []ui.Widget
@@ -705,7 +705,7 @@ func (v *rvWin) guideRender(r *RvRecord) []ui.Widget {
 	historyLines := func() []ui.Widget {
 		var out []ui.Widget
 		for i, e := range events {
-			parts := []string{FmtWhen(e.At, now, true, false)}
+			parts := []string{FmtWhen(e.At, now, true)}
 			st := rvStageNames[e.Step]
 			if st == "" {
 				st = e.Step

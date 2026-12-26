@@ -1101,7 +1101,7 @@ func (f *CopiesFailover) sync() {
 	} else {
 		j, _ := f.jobOf(b)
 		at := ""
-		if w := FmtWhen(b.RecoveryPoint, f.Now(), false, false); b.RecoveryPoint != "" {
+		if w := FmtWhen(b.RecoveryPoint, f.Now(), false); b.RecoveryPoint != "" {
 			at = " of " + w
 		}
 		f.sourceOff.Text = "The source server " + j.Spec.Name + " is shut down and stays off. Its agent does not answer, so this console cannot check; the job is not cut over and the copy is from its recovery point" + at + ". Finish the cutover by hand in Replicate servers once the server answers again, so it stops replicating."
@@ -1163,7 +1163,7 @@ func (f *CopiesFailover) render() {
 		why := FvCopyWhy(c)
 		text := c.Name + " (" + formatBytesShort(c.Size) + ", " + FvGenText(c.Generation)
 		if c.RecoveryPoint != "" {
-			text += ", recovery point " + FmtWhen(c.RecoveryPoint, f.Now(), false, false)
+			text += ", recovery point " + FmtWhen(c.RecoveryPoint, f.Now(), false)
 		}
 		if c.Verified {
 			text += ", verified"
@@ -1233,9 +1233,9 @@ func (f *CopiesFailover) renderRuns(list []FvRun) {
 		}
 		text := what + " from " + strings.Join(r.Copies, ", ")
 		if r.RecoveryPoint != "" {
-			text += ", recovery point " + FmtWhen(r.RecoveryPoint, f.Now(), false, false)
+			text += ", recovery point " + FmtWhen(r.RecoveryPoint, f.Now(), false)
 		}
-		text += ". Started " + FmtWhen(r.Started, f.Now(), false, false) + "."
+		text += ". Started " + FmtWhen(r.Started, f.Now(), false) + "."
 		head := ui.Text(r.Name+": ", 12.5, ui.WeightBold, tone)
 		line := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneText)
 		line.Wrap, line.Grow, line.Shrink = true, 1, true

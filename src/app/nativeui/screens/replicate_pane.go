@@ -15,7 +15,7 @@ import (
 var rpDiskTarget = regexp.MustCompile(`^disk-\d+$`)
 
 func (r *Replicate) showPane() {
-	r.tasks.Primary, r.tasks.Groups, r.tasks.Danger = nil, nil, nil
+	r.tasks.Primary, r.tasks.Groups, r.tasks.Danger, r.tasks.Also = nil, nil, nil, nil
 	r.pane.SetStrip(nil)
 	r.pane.BodyLeast = 0
 	k := r.list.Selected
@@ -207,7 +207,7 @@ func (r *Replicate) forget(a RpAgentRow) {
 
 // jobMessage is rpJobStatusMessage for block copy jobs.
 func rpJobMessage(j RpJob, now time.Time) string {
-	if s := rpCutSays(j, now); s != "" {
+	if s := rpCutSays(j, now, "Preparing the cutover: everything is compared while the server works. No service is stopped yet."); s != "" {
 		return s
 	}
 	if s := rpStallText(j); s != "" {
@@ -265,8 +265,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			t = "warning"
 		}
 	}
-	r.pane.SetHead(title, rpJobMessage(j, r.Now()), ui.NewChip(rpStateText(j), rpChipTone[t]))
-	var kids []ui.Widget
+	r.pane.SetHead(title, rpJobMessage(j, r.Now()), append([]ui.Widget{ui.NewChip(rpStateText(j), rpChipTone[t])}, r.lcStopHead(agentID, jobID)...)...)
+	// The live cutover's steps stand first, above everything they push down.
+	kids := r.rpLiveSteps(agentID, jobID)
 	if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j), r.copiesEnded(a.ID, j), r.Now()); adv != "" && adv != rpJobMessage(j, r.Now()) {
 		l := ui.Text("Next: "+adv, 12, ui.WeightSemibold, ui.ToneWarn)
 		l.Wrap = true
@@ -316,8 +317,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if rec := j.Recovery; rec != nil && rec.Summary != "" && !done {
 		kids = append(kids, formHelp(rec.Summary))
 	}
+	kids = append(kids, r.journalKids(agentID, jobID, r.setNote)...)
 	kids = append(kids, r.rpHoldCard(agentID, jobID, j)...)
-	kids = append(kids, r.rpLiveSteps(agentID, jobID)...)
 	kids = append(kids, r.rpAlsoBox(j)...)
 	kids = append(kids, r.seedBox(j)...)
 	kids = append(kids, r.ttSection(agentID, jobID, j)...)
@@ -384,7 +385,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	// Tasks, in the page's data-dp-order.
 	off := r.busy
 	alive := a.Live
-	if canCut && (!done || resume) && !busy && !lvRunning {
+	asked := rpCutAsked(j)
+	if canCut && (!done || resume) && !busy && !asked && !lvRunning {
 		r.tasks.Primary = &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
 	}
 	var acts, more []*ui.Task
@@ -451,7 +453,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	acts = append(acts, &ui.Task{Text: "Verification…", Icon: "verify", OnClick: func() { r.openVerification(agentID, jobID, "tests") }},
 		&ui.Task{Text: "Recovery trends…", Icon: "clock", OnClick: func() { r.openVerification(agentID, jobID, "trends") }})
 	if t, _, _ := r.growJobInfo(agentID, jobID); t != "" && !busy {
-		acts = append(acts, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
+		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
 	}
 	acts = append(acts, &ui.Task{Text: "Job details", Icon: "about", OnClick: func() { r.openJobDetails(agentID, jobID) }})
 	if len(spec.Disks) > 0 && !seeded && !done && !busy && rpIsLocalAddress(rpHostOnly(spec.Receiver.Address)) && r.rpSeedAllowed(j) == "" {
@@ -461,15 +463,23 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}
 	acts = append(acts, rmTasks...)
-	if note := rpCutMissed(j, r.Now()); rpCutAt(j) != "" || busy || note != "" && !done {
+	if note := rpCutMissed(j, r.Now()); rpCutAt(j) != "" || busy || asked || note != "" && !done {
 		text, tip := "Cancel scheduled cutover", "Takes the time back. Copies carry on."
 		if note != "" {
 			text, tip = "Clear missed cutover", "Forgets the missed time and its alert. Copies carry on."
 		}
 		if busy {
 			text, tip = "Cancel cutover", "Stops the cutover that is running."
+		} else if asked {
+			text, tip = "Cancel cutover", "Takes the cutover back. No service was stopped, and copies carry on."
 		}
-		acts = append(acts, &ui.Task{Text: text, Tooltip: tip, Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "cancel-cutover", nil) }})
+		said := ""
+		if busy {
+			said = "Cancelling: the final round stops and the stopped services start again. Replication carries on."
+		} else if asked {
+			said = "The cutover was canceled. No service was stopped."
+		}
+		acts = append(acts, &ui.Task{Text: text, Tooltip: tip, Disabled: off, OnClick: func() { r.jobActionSay(agentID, jobID, "cancel-cutover", nil, said) }})
 	}
 	more = append(more, &ui.Task{Text: "History…", Icon: "migHistory", OnClick: func() { r.openJobHistory(agentID, jobID) }})
 	more = append(more, &ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {
@@ -498,7 +508,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if done {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
 	} else if r.rollbackUntold(agentID, j) {
-		r.tasks.Groups = append([]ui.TaskGroup{{Tasks: []*ui.Task{{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }}}}}, r.tasks.Groups...)
+		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }})
 	}
 	if !busy {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
@@ -554,6 +564,11 @@ var rpActionDone = map[string]string{"sync": "A round starts within a few second
 
 // jobAction is rpJobAction: POST /api/repl/job {agent, id, action}.
 func (r *Replicate) jobAction(agent, id, action string, extra map[string]any) {
+	r.jobActionSay(agent, id, action, extra, "")
+}
+
+// jobActionSay says said once it is done, or the action's own words.
+func (r *Replicate) jobActionSay(agent, id, action string, extra map[string]any, said string) {
 	body := map[string]any{"agent": agent, "id": id, "action": action}
 	for k, v := range extra {
 		body[k] = v
@@ -564,7 +579,10 @@ func (r *Replicate) jobAction(agent, id, action string, extra map[string]any) {
 			r.note, r.isErr = err.Error(), true
 			return
 		}
-		msg := rpActionDone[action]
+		msg := said
+		if msg == "" {
+			msg = rpActionDone[action]
+		}
 		if msg == "" {
 			msg = "Done."
 		}

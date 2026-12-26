@@ -537,16 +537,13 @@ func hbT(v string) time.Time {
 	return t
 }
 
-// clock is fmtClock with seconds: a local 12-hour time.
+// clock is fmtClock with seconds: a local time.
 func (h *HvBuild) clock(v string, seconds bool) string {
 	t := hbT(v)
 	if t.IsZero() {
 		return ""
 	}
-	if seconds {
-		return t.Local().Format("3:04:05 PM")
-	}
-	return t.Local().Format("3:04 PM")
+	return clockOf(t.Local(), seconds)
 }
 
 // renderBuild is the Review and build section; its step list is drawn by
@@ -1226,7 +1223,7 @@ func (h *HvBuild) runBox(step, result, r map[string]any) ui.Widget {
 	if hbBool(r, "restarted") {
 		t := "Restarted and answering over WinRM again"
 		if bt := hbStr(r, "bootTime"); bt != "" {
-			t += " (started at " + FmtWhen(bt, h.Now(), true, false) + ")"
+			t += " (started at " + FmtWhen(bt, h.Now(), true) + ")"
 		}
 		add(t+".", ui.ToneGood)
 	}

@@ -2137,7 +2137,7 @@ func (m *NewMigration) srvRecheck() {
 	finish := func(msg string) {
 		m.rechecking, m.reviewErr = false, msg
 		if msg == "" {
-			m.recheckedAt = m.Now().Format("3:04:05 PM")
+			m.recheckedAt = clockOf(m.Now(), true)
 		}
 		m.rerender()
 	}

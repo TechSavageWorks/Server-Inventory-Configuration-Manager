@@ -1018,7 +1018,7 @@ func (m *vmModel) when(t string) string {
 	if m.now != nil {
 		now = m.now
 	}
-	if s := FmtWhen(t, now(), false, false); s != "" {
+	if s := FmtWhen(t, now(), false); s != "" {
 		return s
 	}
 	s := strings.Replace(t, "T", " ", 1)

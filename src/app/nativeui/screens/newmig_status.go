@@ -110,12 +110,12 @@ func (m *NewMigration) cutCell(v PlanVM) ui.Widget {
 	switch {
 	case v.State == "done":
 		t := "Cut over"
-		if w := FmtWhen(v.CutOver, now, false, false); w != "" {
+		if w := FmtWhen(v.CutOver, now, false); w != "" {
 			t = "Cut over " + w
 		}
 		return ui.Text(t, 12.5, ui.WeightNormal, ui.ToneText)
-	case FmtWhen(v.CutoverAt, now, false, false) != "":
-		return ui.HBox(0, ui.NewChip("Cutover at "+FmtWhen(v.CutoverAt, now, false, false), ui.ChipWarning), ui.Spacer())
+	case FmtWhen(v.CutoverAt, now, false) != "":
+		return ui.HBox(0, ui.NewChip("Cutover at "+FmtWhen(v.CutoverAt, now, false), ui.ChipWarning), ui.Spacer())
 	case v.Seeded:
 		return formHelp("Ready when you are")
 	case v.Method == "offline":

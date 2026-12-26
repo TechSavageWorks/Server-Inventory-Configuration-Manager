@@ -304,6 +304,11 @@ func (c *rpcoCtx) build() {
 	switch {
 	case c.post != nil:
 		intro = "Check the replacement before retiring the old server. Confirmations are saved with this job."
+		if cv := r.rpLiveCutoverFor(c.agent, c.id); cv != nil && cv.Done {
+			if v := r.lcStopPart(c.agent, cv); v != nil {
+				intro = v.Text + " " + intro
+			}
+		}
 	case c.editor != nil:
 		intro = "Optional. Save these choices with the job. No changes are made to either server."
 	case r.editor != nil:
@@ -357,7 +362,7 @@ func (c *rpcoCtx) build() {
 	c.storageF.Base().Hidden = c.post != nil
 	c.auditNote = formHelp("")
 	stKids := []ui.Widget{ui.Text("Shadow copies and Previous Versions", 12.5, ui.WeightBold, ui.ToneText),
-		formHelp("File copies leave snapshot history on the old server. Backup snapshots do not imply a Previous Versions schedule."),
+		formHelp("The Previous Versions of files made so far do not come along, whether a drive is copied as a disk or as files. They stay on the old server, so keep it as long as someone may need an older version. Backup snapshots do not imply a Previous Versions schedule."),
 		c.storageF, c.drives, c.auditNote}
 	if c.editor == nil {
 		adv := ui.SecondaryButton("Advanced shadow copy settings", "", c.openAdvanced)

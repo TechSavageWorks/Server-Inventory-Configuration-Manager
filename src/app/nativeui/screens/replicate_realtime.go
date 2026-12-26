@@ -220,7 +220,7 @@ func (f *rpFiles) drawRealtime(table, apps *ui.Box, status *ui.Label) {
 	if r.Source.Error != "" {
 		st = r.Source.Error + " "
 	}
-	if w := FmtWhen(r.Checked, time.Now(), false, false); w != "" {
+	if w := FmtWhen(r.Checked, time.Now(), false); w != "" {
 		st += "Checked " + w + "."
 	}
 	status.Text, status.Tone = st, ui.ToneMuted

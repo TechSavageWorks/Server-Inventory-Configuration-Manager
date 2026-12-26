@@ -140,7 +140,7 @@ func hhmm12(hhmm string) string {
 	if e1 != nil || e2 != nil {
 		return hhmm
 	}
-	return time.Date(2000, 1, 1, h, m, 0, 0, time.Local).Format("3:04 PM")
+	return clockHM(h, m)
 }
 
 // SchedSummary is vssFormatSchedSummary.
@@ -580,7 +580,7 @@ func (s *vssSection) render(it *DriveItem) {
 		when = a.Source.CheckedAt
 	}
 	if rpTime(when) != "" {
-		t := "Checked on " + ctx.server + " at " + FmtWhen(when, s.n.h.Now(), false, false)
+		t := "Checked on " + ctx.server + " at " + FmtWhen(when, s.n.h.Now(), false)
 		if a.SourceNote != "" {
 			t += " · " + a.SourceNote
 		}

@@ -1123,7 +1123,7 @@ func repFormats(r SavedReport) string {
 	return strings.Join(f, " · ")
 }
 
-// libTime is mpTime: local 12-hour time (rule 148).
+// libTime is mpTime: local time (rule 148).
 func libTime(s string) string {
 	if s == "" {
 		return ""
@@ -1132,7 +1132,7 @@ func libTime(s string) string {
 	if err != nil {
 		return s
 	}
-	return t.Local().Format("2006-01-02 3:04 PM")
+	return whenOf(t.Local(), false)
 }
 
 func (p *repLibPane) build(x *ui.Ctx) {

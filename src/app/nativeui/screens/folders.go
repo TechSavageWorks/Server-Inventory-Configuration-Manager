@@ -314,7 +314,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		}
 	}
 	last := &ui.ListColumn{Key: "last", Title: "Last copy", Width: 160, Text: func(k string) string {
-		if t := FmtWhen(row(k).LastSync, f.Now(), false, false); t != "" {
+		if t := FmtWhen(row(k).LastSync, f.Now(), false); t != "" {
 			return t
 		}
 		return "Never"
@@ -327,7 +327,7 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		if j.State == "failedover" || j.State == "undoing" || j.State == "failingover" {
 			return ""
 		}
-		return FmtWhen(j.NextSync, f.Now(), false, false)
+		return FmtWhen(j.NextSync, f.Now(), false)
 	}}
 	folders := &ui.ListColumn{Key: "folders", Title: "Folders", Width: 130, Text: func(k string) string {
 		j := row(k)
@@ -437,7 +437,7 @@ func (f *ReplicateFolders) showPane() {
 		return
 	}
 	b, _ := json.Marshal(j)
-	sig := string(b) + FmtWhen(time.Now().UTC().Format(time.RFC3339), f.Now(), false, false)
+	sig := string(b) + FmtWhen(time.Now().UTC().Format(time.RFC3339), f.Now(), false)
 	if sig == f.paneSig {
 		return
 	}
@@ -456,7 +456,7 @@ func (f *ReplicateFolders) showPane() {
 	main = append(main, bodyText("Folders", 14, ui.WeightBold, "#1b2942"), f.itemsTable(j))
 	if ck := j.Check; ck != nil {
 		title := "Check"
-		if t := FmtWhen(ck.At, f.Now(), false, false); t != "" {
+		if t := FmtWhen(ck.At, f.Now(), false); t != "" {
 			title += " (" + t + ")"
 		}
 		main = append(main, bodyText(title, 14, ui.WeightBold, "#1b2942"))
@@ -584,7 +584,7 @@ func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 		if i.Bytes > 0 {
 			size = formatBytesShort(i.Bytes)
 		}
-		rows = append(rows, []string{folder, i.DestPath, as, st, files, size, FmtWhen(i.LastSync, f.Now(), false, false)})
+		rows = append(rows, []string{folder, i.DestPath, as, st, files, size, FmtWhen(i.LastSync, f.Now(), false)})
 	}
 	return paneTable([]string{"Folder", "Goes to", "Shared as", "State", "Files", "Size", "Last copy"}, rows, nil)
 }
@@ -622,7 +622,7 @@ func (f *ReplicateFolders) facts(j FfJob) ui.Widget {
 		size = formatBytesShort(j.TotalBytes) + " in " + formatCount(int(j.TotalFiles)) + " files"
 	}
 	pairs := [][2]string{{"Old server", j.Source}, {"New server", tgt}, {"Old server account", sa}, {"New server account", ta}, {"Copies", copies}, {"Fail over", fo}, {"Size", size},
-		{"Failed over", FmtWhen(j.FailedOverAt, f.Now(), false, false)}, {"Created", FmtWhen(j.CreatedAt, f.Now(), false, false)}}
+		{"Failed over", FmtWhen(j.FailedOverAt, f.Now(), false)}, {"Created", FmtWhen(j.CreatedAt, f.Now(), false)}}
 	return discFacts(pairs)
 }
 

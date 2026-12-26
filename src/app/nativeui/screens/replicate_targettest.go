@@ -230,7 +230,7 @@ func (r *Replicate) ttSection(agent, job string, j RpJob) []ui.Widget {
 			}
 		})
 		b.Small, b.Disabled = true, busy
-		line := rdyText(x.Name+verb+x.Server+" from the recovery point of "+FmtWhen(x.RecoveryPoint, r.Now(), false, false)+".", ui.ToneWarn)
+		line := rdyText(x.Name+verb+x.Server+" from the recovery point of "+FmtWhen(x.RecoveryPoint, r.Now(), false)+".", ui.ToneWarn)
 		kids = append(kids, ui.HBox(8, grow(line), b))
 	}
 	if mine && t.Running {

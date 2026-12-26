@@ -53,6 +53,7 @@ func TextFits(c Canvas, f Font, s string, w float64) string {
 	if w <= 0 || s == "" {
 		return ""
 	}
+	s = LocalText(s)
 	if c.MeasureText(f, s).W <= w {
 		return s
 	}

@@ -168,7 +168,7 @@ func (c *jdCtx) render() {
 	if st.State != "" {
 		word := map[string]string{"done": "Done", "failed": "Failed", "waiting": "Waiting", "running": "Changing now", "skipped": "Not changed"}[st.State]
 		if st.At != "" {
-			word += " " + FmtWhen(st.At, now, false, false)
+			word += " " + FmtWhen(st.At, now, false)
 		}
 		l := formHelp(word + ": " + st.Message)
 		if st.State == "failed" {
@@ -208,7 +208,7 @@ func (c *jdCtx) render() {
 		if s.Approved != "" && s.Approved == p.Hash {
 			ap = "Approved"
 			if s.ApprovedAt != "" {
-				ap += " " + FmtWhen(s.ApprovedAt, now, false, false)
+				ap += " " + FmtWhen(s.ApprovedAt, now, false)
 			}
 			if s.Auto {
 				ap += ": made by itself at cutover."

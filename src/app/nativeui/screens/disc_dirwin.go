@@ -726,7 +726,7 @@ func (w *dxFixWin) render() {
 	}
 }
 
-func dxClock(t string, now time.Time) string { return FmtWhen(t, now, true, false) }
+func dxClock(t string, now time.Time) string { return FmtWhen(t, now, true) }
 
 // applyGo is dxFixApplyGo.
 func (w *dxFixWin) applyGo() {

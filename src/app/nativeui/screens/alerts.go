@@ -711,7 +711,7 @@ var alResultWords = map[string]string{"sent": "Sent", "failed": "Failed", "retry
 func (a *Alerts) histColumns() []*ui.ListColumn {
 	when := &ui.ListColumn{Key: "when", Title: "When", Width: 152, Text: func(k string) string {
 		if h := a.histOf(k); h != nil {
-			return alWhen(h.Time, true)
+			return fmtFull(h.Time, true)
 		}
 		return ""
 	}}
@@ -773,25 +773,13 @@ func (a *Alerts) histColumns() []*ui.ListColumn {
 	}}, msg, res}
 }
 
-// alWhen is fmtWhen: local 12-hour time (rule 148), with seconds for the
-// history.
-func alWhen(s string, seconds bool) string {
+// fmtFull is fmtWhen: a saved time's date and time of day, "" for none.
+func fmtFull(s string, seconds bool) string {
 	t, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil || t.IsZero() {
 		return ""
 	}
-	t = t.Local()
-	now := time.Now()
-	layout := "Jan 2, 3:04 PM"
-	if seconds {
-		layout = "Jan 2, 3:04:05 PM"
-	}
-	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
-		layout = layout[len("Jan 2, "):]
-	} else if t.Year() != now.Year() {
-		layout = "Jan 2 2006, " + layout[len("Jan 2, "):]
-	}
-	return t.Format(layout)
+	return whenOf(t.Local(), seconds)
 }
 
 // --- rendering ---

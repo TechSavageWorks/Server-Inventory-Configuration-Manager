@@ -232,7 +232,7 @@ func (w *VMLogWindow) openActions() {
 				res.Weight = ui.WeightSemibold
 			}
 		}
-		rows = append(rows, line(ui.HBox(12, cell(FmtWhen(a.At, now, false, false), 150, false), cell(act, 200, true), cell(a.By, 140, true), res, cell(a.Text, 0, true))))
+		rows = append(rows, line(ui.HBox(12, cell(FmtWhen(a.At, now, false), 150, false), cell(act, 200, true), cell(a.By, 140, true), res, cell(a.Text, 0, true))))
 	}
 	d := ui.NewDrawer(w.acts.Text+": "+w.name, ui.VBox(0, rows...))
 	d.Width = ui.DrawerWide

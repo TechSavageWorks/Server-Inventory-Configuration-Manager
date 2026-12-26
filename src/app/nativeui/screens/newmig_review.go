@@ -797,7 +797,7 @@ func (m *NewMigration) whenText(s string) string {
 	if !ok {
 		return s
 	}
-	return FmtWhen(at.UTC().Format(time.RFC3339), m.Now(), false, false)
+	return FmtWhen(at.UTC().Format(time.RFC3339), m.Now(), false)
 }
 
 func nwNum(s string) float64 {
@@ -1378,7 +1378,7 @@ func (m *NewMigration) recheck() {
 				m.reviewErr = "Could not refresh the server list. Recheck before starting."
 				return
 			}
-			m.recheckedAt = m.Now().Format("3:04:05 PM")
+			m.recheckedAt = clockOf(m.Now(), true)
 			m.load(false)
 		})
 		return
@@ -1404,7 +1404,7 @@ func (m *NewMigration) recheck() {
 			if msg == "" {
 				p := ps.PlansState
 				m.plans, m.switches, m.st, m.stRead = &p, ps.Switches, st, true
-				m.recheckedAt = m.Now().Format("3:04:05 PM")
+				m.recheckedAt = clockOf(m.Now(), true)
 			}
 			m.rerender()
 		})

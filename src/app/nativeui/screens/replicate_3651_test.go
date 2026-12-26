@@ -42,8 +42,8 @@ func TestAMissedCutoverIsToldInTheRow(t *testing.T) {
 	j.TimedCutover = &RpTimed{At: "2026-12-22T03:00:00Z"}
 	j.Status.State = "paused"
 	_, job = jobOf(t, r)
-	if rpCutAt(job) == "" || !strings.HasPrefix(rpCutSays(job, r.Now()), "Paused. The cutover on ") {
-		t.Fatalf("says %q", rpCutSays(job, r.Now()))
+	if rpCutAt(job) == "" || !strings.HasPrefix(rpCutSays(job, r.Now(), ""), "Paused. The cutover on ") {
+		t.Fatalf("says %q", rpCutSays(job, r.Now(), ""))
 	}
 }
 

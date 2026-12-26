@@ -334,14 +334,14 @@ func vmLiveUptime(sec float64) string {
 // vmLiveGHz is hvuGHz.
 func vmLiveGHz(mhz float64) string { return fmt.Sprintf("%.1f GHz", mhz/1000) }
 
-// liveClock is hvuClock: local 12-hour time with seconds (rule 148).
+// liveClock is hvuClock: local time with seconds (rule 148).
 func (s *VmPlatforms) liveClock(ts string) string {
 	t, err := time.Parse(time.RFC3339Nano, ts)
 	if err != nil || t.Year() < 2000 {
 		return ""
 	}
 	t = t.In(s.Now().Location())
-	return fmt.Sprintf("%d:%02d:%02d %s", (t.Hour()+11)%12+1, t.Minute(), t.Second(), map[bool]string{true: "AM", false: "PM"}[t.Hour() < 12])
+	return clockOf(t, true)
 }
 
 // vmPowerWord and vmHeartbeatWord are the page's words for a live state.

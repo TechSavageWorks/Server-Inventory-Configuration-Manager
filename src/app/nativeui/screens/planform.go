@@ -186,7 +186,7 @@ func localInput(t string, loc *time.Location) string {
 	if err != nil || tm.IsZero() || tm.Year() < 2000 {
 		return ""
 	}
-	return tm.In(loc).Format("2006-01-02 3:04 PM")
+	return whenOf(tm.In(loc), false)
 }
 
 // planWaveRow is one .mp-wave-row.

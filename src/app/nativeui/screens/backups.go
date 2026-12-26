@@ -495,7 +495,7 @@ func (b *Backups) when(s string) string {
 	if rbTime(s).IsZero() {
 		return ""
 	}
-	return FmtWhen(s, b.Now(), false, false)
+	return FmtWhen(s, b.Now(), false)
 }
 
 // lastBackup is the newest successful backup of the new VM.

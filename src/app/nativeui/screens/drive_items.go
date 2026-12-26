@@ -49,7 +49,7 @@ func ForwardText(f *DiskForward, now time.Time) string {
 	case "done":
 		at := ""
 		if f.At != "" {
-			at = FmtWhen(f.At, now, false, false)
+			at = FmtWhen(f.At, now, false)
 		}
 		return "Passed on " + at
 	case "running":
@@ -221,7 +221,7 @@ func diskMeter(d DiskStatus, st JobStatus, offline bool, now time.Time) *DiskMet
 		m.Facts = append(m.Facts, [2]string{"Checkpoint", "Unavailable. The next round will compare the copy again."})
 	}
 	if rpTime(t.SampledAt) != "" {
-		m.Facts = append(m.Facts, [2]string{"Sample", FmtWhen(t.SampledAt, now, false, false)})
+		m.Facts = append(m.Facts, [2]string{"Sample", FmtWhen(t.SampledAt, now, false)})
 	}
 	return m
 }
@@ -379,7 +379,7 @@ func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now
 	}
 	it.Last = "Not copied yet"
 	if rp := rpTime(st.RecoveryPoint); rp != "" {
-		it.Last = "Last copy " + FmtWhen(rp, now, false, false)
+		it.Last = "Last copy " + FmtWhen(rp, now, false)
 	}
 	it.Sub = "Goes to " + target
 	if d.Size > 0 {

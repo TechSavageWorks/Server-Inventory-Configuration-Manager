@@ -43,12 +43,19 @@ func rpCutMissed(j RpJob, now time.Time) string {
 	if t.Started {
 		how = " started and then stopped: "
 	}
-	return "The cutover scheduled for " + FmtWhen(t.At, now, false, false) + how + strings.TrimSuffix(t.Problem, ".") + ". Review the readiness, then schedule it again or cut over now."
+	return "The cutover scheduled for " + FmtWhen(t.At, now, false) + how + strings.TrimSuffix(t.Problem, ".") + ". Review the readiness, then schedule it again or cut over now."
+}
+
+// rpCutAsked is rpCutAsked (rule 424): a cutover was asked for and
+// everything is compared first, while the services run.
+func rpCutAsked(j RpJob) bool {
+	st := j.Status
+	return st.State != "cut-over" && st.State != "cutting-over" && rpTime(st.CutoverAsked) != ""
 }
 
 // rpCutSays is what the job's status line and advice say about its set
-// cutover, or "".
-func rpCutSays(j RpJob, now time.Time) string {
+// cutover, or "". asked is what they say of one that is being prepared.
+func rpCutSays(j RpJob, now time.Time, asked string) string {
 	st := j.Status.State
 	if st == "cut-over" || st == "cutting-over" {
 		return ""
@@ -56,8 +63,11 @@ func rpCutSays(j RpJob, now time.Time) string {
 	if m := rpCutMissed(j, now); m != "" {
 		return m
 	}
+	if rpCutAsked(j) {
+		return asked
+	}
 	if at := rpCutAt(j); st == "paused" && at != "" {
-		return "Paused. The cutover on " + FmtWhen(at, now, false, false) + " resumes it and copies what changed first."
+		return "Paused. The cutover on " + FmtWhen(at, now, false) + " resumes it and copies what changed first."
 	}
 	return ""
 }
@@ -229,13 +239,19 @@ type rowNeed struct {
 	Hint, Fix, Tip string
 	Busy           bool
 	Run            func()
+	// Calm: the hint says what goes on, nothing is wrong.
+	Calm bool
 }
+
+// rowStale: the agent does not answer, so its rows show what it said last.
+func (r *Replicate) rowStale(a RpAgentRow) bool { return !a.Live.Reachable && len(a.Live.Jobs) > 0 }
 
 func (r *Replicate) rowNeed(a RpAgentRow, j RpJob) rowNeed {
 	id := j.Spec.ID
 	if r.rollbackUntold(a.ID, j) {
 		return rowNeed{Hint: "Rollback not finished", Fix: "Finish the rollback…", Tip: untoldTip, Run: func() { r.openRollback(a.ID, id) }}
 	}
+	asked := !r.rowStale(a) && rpCutAsked(j)
 	missed := func(n rowNeed) rowNeed {
 		if n.Hint == "" && j.Status.State != "cut-over" && j.Status.State != "cutting-over" && r.rowCutover(a.ID, j) == nil {
 			if m := rpCutMissed(j, r.Now()); m != "" {
@@ -244,6 +260,9 @@ func (r *Replicate) rowNeed(a RpAgentRow, j RpJob) rowNeed {
 					n.Hint = "Scheduled cutover stopped"
 				}
 			}
+		}
+		if n.Hint == "" && asked {
+			n.Hint, n.Tip, n.Calm = "Preparing the cutover", rpJobAdvice(a, j, "", false, r.Now()), true
 		}
 		return n
 	}

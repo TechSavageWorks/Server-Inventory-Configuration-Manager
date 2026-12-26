@@ -144,7 +144,7 @@ func acClock(ts string, now time.Time) string {
 		return ""
 	}
 	t = t.In(now.Location())
-	return fmt.Sprintf("%d:%02d %s", (t.Hour()+11)%12+1, t.Minute(), map[bool]string{true: "AM", false: "PM"}[t.Hour() < 12])
+	return clockOf(t, false)
 }
 
 func rcProgress(rc *RoleCheckNow, now time.Time) *rcProg {
@@ -515,7 +515,7 @@ func (c *acCtx) haItem() *acItem {
 	switch {
 	case state == "added" && h.Status != "" && !strings.EqualFold(h.Status, "online"):
 		at := ""
-		if w := FmtWhen(h.At, c.now, false, false); w != "" {
+		if w := FmtWhen(h.At, c.now, false); w != "" {
 			at = " at " + w
 		}
 		it.state, it.text = "warn", "In the cluster"+where+" on "+owner+", but the cluster showed the role "+h.Status+at+". It is read again every few minutes."
@@ -1070,7 +1070,7 @@ func (j *Jobs) openACDetailsOf(c *acCtx) {
 			fix = append(fix, note("Through "+f.Via+". This can take several minutes while Windows sets up the new hardware.", ui.ToneMuted))
 		}
 		if f.State == "waiting" && f.LastTry != "" {
-			at := FmtWhen(f.LastTryAt, c.now, true, false)
+			at := FmtWhen(f.LastTryAt, c.now, true)
 			if at != "" {
 				at = " (" + at + ")"
 			}
@@ -1112,7 +1112,7 @@ func (j *Jobs) openACDetailsOf(c *acCtx) {
 			rk = append(rk, note("The role checks run inside Windows on the new VM once it is fixed up, and only read. Until they pass the VM does not show as done and the old VM keeps its name.", ui.ToneMuted))
 		} else {
 			t := rc.Message
-			if w := FmtWhen(rc.Finished, c.now, false, false); w != "" {
+			if w := FmtWhen(rc.Finished, c.now, false); w != "" {
 				t += " Checked " + w + "."
 			}
 			rk = append(rk, note(t, ui.ToneMuted))

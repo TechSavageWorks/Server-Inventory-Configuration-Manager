@@ -37,6 +37,10 @@ func (tone Tone) Color(t Theme) Color {
 	return t.Text
 }
 
+// LocalText is what the page's el() does with every text it shows: the
+// screens set it to write UTC times in messages as local ones.
+var LocalText = func(s string) string { return s }
+
 // Label is text. With Wrap it breaks at spaces to its width (pre-wrap keeps
 // line breaks); otherwise it is one line cut with an ellipsis.
 type Label struct {
@@ -93,10 +97,11 @@ func (l *Label) lh(f Font) float64 {
 }
 
 func (l *Label) shown() string {
+	s := LocalText(l.Text)
 	if l.Upper {
-		return strings.ToUpper(l.Text)
+		return strings.ToUpper(s)
 	}
-	return l.Text
+	return s
 }
 
 func (l *Label) Measure(x *Ctx, avail Size) Size {
@@ -164,7 +169,7 @@ func WrapText(x *Ctx, f Font, s string, w float64) []string { return wrapText(x,
 
 func wrapText(x *Ctx, f Font, s string, w float64) []string {
 	var out []string
-	for _, para := range strings.Split(s, "\n") {
+	for _, para := range strings.Split(LocalText(s), "\n") {
 		words := strings.Split(para, " ")
 		line := ""
 		for _, word := range words {

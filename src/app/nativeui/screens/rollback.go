@@ -363,7 +363,7 @@ func (j *Jobs) rbSlot(name string) ui.Widget {
 	}
 	switch r.State {
 	case "done":
-		return ui.NewChip("Rolled back "+FmtWhen(r.Finished, j.Now(), false, false), ui.ChipNeutral)
+		return ui.NewChip("Rolled back "+FmtWhen(r.Finished, j.Now(), false), ui.ChipNeutral)
 	case "running":
 		return ui.NewChip("Rolling back…", ui.ChipWarning)
 	}

@@ -376,7 +376,7 @@ func liveState(p VSPair, pl *VSPlan, now time.Time) *vsText {
 	if behind >= 60 {
 		lag = fmt.Sprintf("%d min behind", int(math.Round(float64(behind)/60)))
 	}
-	at := FmtWhen(w.CheckedAt, now, false, false)
+	at := FmtWhen(w.CheckedAt, now, false)
 	switch {
 	case w.Mode == "copying":
 		return &vsText{cls: "ok", text: "Live, " + lag, title: "Copying the changes saved in the last few seconds."}
@@ -1051,7 +1051,7 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	it.Where = "Goes to " + d
 	it.Last = "Not copied yet"
 	if rpTime(p.LastPass) != "" {
-		it.Last = "Last copy " + FmtWhen(p.LastPass, now, false, false)
+		it.Last = "Last copy " + FmtWhen(p.LastPass, now, false)
 		if p.LastFinal {
 			it.Last += " (final)"
 		}

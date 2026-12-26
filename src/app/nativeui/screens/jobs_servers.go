@@ -180,7 +180,7 @@ func (j *Jobs) serverColumns() []*ui.ListColumn {
 	}
 	last := col("last", "Last copy", func(l []JobRow) string {
 		if t := ServerLast(l); t != "" {
-			return FmtWhen(t, j.Now(), true, false)
+			return FmtWhen(t, j.Now(), true)
 		}
 		return "Never"
 	}, true)

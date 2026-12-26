@@ -33,6 +33,12 @@ type LcView struct {
 	// The runs before this one of a cutover that was continued (rule 405).
 	EarlierSeconds float64 `json:"earlierSeconds"`
 	EarlierRuns    int     `json:"earlierRuns"`
+	// HeardAt: the end was only heard of afterwards (rule 446). DownSince:
+	// the old server's services stopped then (rule 437). StopAsked: the
+	// target was told to stop, so it never restarts (rule 447).
+	HeardAt   string `json:"heardAt"`
+	DownSince string `json:"downSince"`
+	StopAsked string `json:"stopAsked"`
 }
 
 // LcStep is lcStep.
@@ -473,7 +479,11 @@ func (r *Replicate) lcPost(agent, job string, body map[string]any, done func(err
 
 // ask is cfmAsk with force: one question and its answer.
 func (r *Replicate) ask(title string, text []string, button string, danger bool, fn func()) {
-	if r.ctx == nil {
+	askDialog(r.ctx, title, text, button, danger, fn)
+}
+
+func askDialog(x *ui.Ctx, title string, text []string, button string, danger bool, fn func()) {
+	if x == nil {
 		return
 	}
 	var d *ui.Dialog
@@ -488,7 +498,7 @@ func (r *Replicate) ask(title string, text []string, button string, danger bool,
 		body.Children = append(body.Children, vrText(t))
 	}
 	d = ui.NewDialog(title, body, cancel, ok)
-	d.Show(r.ctx)
+	d.Show(x)
 }
 
 // lcOpts is lcTimeline's o.
@@ -498,7 +508,7 @@ type lcOpts struct {
 }
 
 // lcStepPill is one .wz-stepper-item of the timeline.
-func lcStepPill(i int, st LcStep, next bool, now time.Time) ui.Widget {
+func lcStepPill(i int, st LcStep, next, lost bool, now time.Time) ui.Widget {
 	num := itoa(i + 1)
 	switch st.State {
 	case "done":
@@ -513,7 +523,11 @@ func lcStepPill(i int, st LcStep, next bool, now time.Time) ui.Widget {
 			sum = "Working"
 		}
 	}
-	if secs := lcStepSecs(st, now); secs >= 0 && st.State != "skipped" {
+	lost = lost && st.State == "running"
+	if lost {
+		sum = "Last heard here"
+	}
+	if secs := lcStepSecs(st, now); secs >= 0 && st.State != "skipped" && !lost {
 		sum += " · " + lcClock(secs)
 	}
 	fillOf := map[string][2]ui.Color{
@@ -616,8 +630,11 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	pr := lcProgress(cv)
 	waits := cv.Paused != nil && !cv.Running && !cv.Done && rpTime(cv.RolledBack) == ""
 	rolled := !cv.Running && rpTime(cv.RolledBack) != ""
+	lost := r.lcAway(o.Agent, cv)
 	state := "Not started"
 	switch {
+	case lost != nil:
+		state = "No answer"
 	case cv.Running:
 		state = "Running"
 	case rolled:
@@ -635,6 +652,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	}
 	title := "Cutover"
 	switch {
+	case lost != nil:
+		title = "Cutover: last heard at step " + itoa(pr.Index+1) + " of " + itoa(pr.Total)
 	case rolled:
 		title = "Cutover rolled back"
 	case cv.Done:
@@ -652,7 +671,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		tone = "warning"
 	case cv.Done:
 		tone = "good"
-	case waits:
+	case waits || lost != nil:
 		tone = "warning"
 	case cv.Error != "" && !cv.Running:
 		tone = "danger"
@@ -666,7 +685,11 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	when := ""
 	sa, okA := lcParse(cv.Started)
 	ea, okE := lcParse(cv.Finished)
-	if cv.Running {
+	if lost != nil {
+		when = "Last heard " + rpClock(lost.At, now)
+	} else if rpTime(cv.HeardAt) != "" {
+		when = "Finished before " + rpClock(cv.Finished, now)
+	} else if cv.Running {
 		if okA {
 			when = "Running for " + lcClock(now.Sub(sa).Seconds())
 		}
@@ -681,7 +704,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		}
 	}
 	right := when
-	if cv.Running && pr.Eta > 0 {
+	if cv.Running && lost == nil && pr.Eta > 0 {
 		right = "Final copy " + rpAge(pr.Eta) + " left"
 	}
 	rt := ui.Text(right, 12, ui.WeightNormal, ui.ToneMuted)
@@ -689,7 +712,21 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	head := ui.HBox(10, ui.Text(title, 13, ui.WeightBold, ui.ToneText), newBadge(state, chipTone), ui.Spacer(), rt)
 	head.Align = ui.AlignCenter
 	barTone := map[string]string{"good": "good", "warning": "warning", "danger": "danger"}[tone]
-	box := ui.VBox(9, head, lcBar(pr.Pct, barTone))
+	box := ui.VBox(9, head)
+	// The button itself is in the pane's head, which never scrolls.
+	if !o.Compact && lost == nil {
+		if v := r.lcStopPart(o.Agent, cv); v != nil && (v.Bad || !v.Go) {
+			box.Children = append(box.Children, lcStopNote(v))
+		}
+	}
+	if down := r.lcDownNote(cv, o.Agent, lost != nil, rolled); down != "" {
+		if cv.Done || cv.Running {
+			box.Children = append(box.Children, formHelp(down))
+		} else {
+			box.Children = append(box.Children, rdyText(down, ui.ToneBad))
+		}
+	}
+	box.Children = append(box.Children, lcBar(pr.Pct, barTone))
 	steps := ui.HBox(6)
 	steps.Wrap = true
 	nextSeen := false
@@ -698,10 +735,12 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		if next {
 			nextSeen = true
 		}
-		steps.Children = append(steps.Children, lcStepPill(i, st, next, now))
+		steps.Children = append(steps.Children, lcStepPill(i, st, next, lost != nil, now))
 	}
 	box.Children = append(box.Children, steps)
-	if run := pr.Run; run != nil {
+	if lost != nil {
+		box.Children = append(box.Children, r.lcAwayBox(o.Agent, cv.Job, lost))
+	} else if run := pr.Run; run != nil {
 		nb := ui.VBox(8, ui.Text(run.Title, 13, ui.WeightSemibold, ui.ToneText))
 		if run.About != "" {
 			nb.Children = append(nb.Children, formHelp(run.About))
@@ -738,19 +777,15 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 				nb.Children = append(nb.Children, r.lcFixButton(o.Agent, cv.Job))
 			}
 		}
-		nb.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
-		}
+		nb.StyleFn = lcNowStyle
 		box.Children = append(box.Children, nb)
 	} else if rolled {
-		box.Children = append(box.Children, formHelp("Rolled back "+FmtWhen(cv.RolledBack, now, false, false)+": the old server runs again. The next Cut over runs every step from the start."))
+		box.Children = append(box.Children, formHelp("Rolled back "+FmtWhen(cv.RolledBack, now, false)+": the old server runs again. The next Cut over runs every step from the start."))
 	} else if proof := lcProof(cv); proof != nil && !o.Compact {
 		// The proof stays: when each drive had its last copy and what was
 		// checked after it (rule 381).
 		pf := ui.VBox(8, ui.Text("Final copy of the drives", 13, ui.WeightSemibold, ui.ToneText), lcChecksList(proof))
-		pf.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
-		}
+		pf.StyleFn = lcNowStyle
 		box.Children = append(box.Children, pf)
 	} else if cv.Error != "" && !cv.Running {
 		box.Children = append(box.Children, rdyText("Cut over stopped: "+cv.Error, ui.ToneBad))
@@ -988,7 +1023,7 @@ func lcDriveCard(d LcDrive, now time.Time) ui.Widget {
 	if d.Kept {
 		at := "an earlier attempt"
 		if t := rpTime(d.CopiedAt); t != "" {
-			at = FmtWhen(t, now, true, false)
+			at = FmtWhen(t, now, true)
 		}
 		box.Children = append(box.Children, formHelp("Copied at "+at+", kept: the old server's services stayed stopped and nothing changed on it since."))
 	} else if d.Again != "" {
@@ -1090,7 +1125,7 @@ func lcReusedList(steps []LcStep, now time.Time) ui.Widget {
 			var t string
 			tone := ui.ToneText
 			if r.Reused {
-				t = "✓ " + r.Label + ": checked at " + FmtWhen(r.At, now, true, false) + ", still valid."
+				t = "✓ " + r.Label + ": checked at " + FmtWhen(r.At, now, true) + ", still valid."
 			} else {
 				t = "↻ " + r.Label + ": checked again"
 				if r.Why != "" {
@@ -1124,8 +1159,8 @@ func cfFacts(x *CfFileFacts, now time.Time) string {
 		return "not there"
 	}
 	t := BytesShort(float64(x.Size))
-	if m := rpTime(x.Modified); m != "" {
-		t += ", changed " + FmtWhen(m, now, true, true)
+	if m, ok := lcParse(rpTime(x.Modified)); ok {
+		t += ", changed " + clockOf(m.In(now.Location()), true)
 	}
 	return t
 }
@@ -1298,7 +1333,7 @@ func (r *Replicate) cfOffFacts(w *CfOffWait) ui.Widget {
 		if rpTime(t) == "" {
 			return ""
 		}
-		return FmtWhen(t, now, true, false)
+		return FmtWhen(t, now, true)
 	}
 	waited := ""
 	if w.WaitedSec > 0 {
@@ -1511,7 +1546,7 @@ func rpForwardText(f *DiskForward, now time.Time) string {
 	}
 	switch f.State {
 	case "done":
-		return "Passed on " + FmtWhen(f.At, now, false, false)
+		return "Passed on " + FmtWhen(f.At, now, false)
 	case "running":
 		t := "Passing on now"
 		if f.Chunks > 0 {
@@ -1584,7 +1619,7 @@ func (r *Replicate) rpAlsoBox(j RpJob) []ui.Widget {
 		}
 		rp := ""
 		if rpTime(s.RecoveryPoint) != "" {
-			rp = FmtWhen(s.RecoveryPoint, now, false, false)
+			rp = FmtWhen(s.RecoveryPoint, now, false)
 		}
 		sent := ""
 		if s.LastSent > 0 {
@@ -1636,6 +1671,9 @@ func (r *Replicate) progressFor(agent string, j RpJob, meter *RateMeter) rpProgr
 		return rpProgressOf(j, meter, r.Now())
 	}
 	pr := lcProgress(cv)
+	if lost := r.lcAway(agent, cv); lost != nil {
+		return rpProgress{Hide: true, Word: "Cutover: no answer", Line: r.lostText(lost)}
+	}
 	if away := r.cutAway(j); cv.Running && away != "" {
 		last := "starting"
 		if pr.Run != nil {

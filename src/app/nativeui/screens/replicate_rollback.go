@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,12 @@ type LmState struct {
 	Version   string `json:"version"`
 	Note      string `json:"note"`
 	CutoverAt string `json:"cutoverAt"`
+	// NeverStarted: the target says that it never started as the moved
+	// server. Settled: it cannot by itself either (rule 445). Untold: this
+	// roll back could not tell the target.
+	NeverStarted bool `json:"neverStarted"`
+	Settled      bool `json:"settled"`
+	Untold       bool `json:"untold"`
 }
 
 // lmNewAgent is lmNewAgent: an agent from 3.5.84 on names its role.
@@ -127,7 +134,10 @@ type lmWin struct {
 
 	writes                     *ui.Select
 	isolated, old, certTick    *ui.Checkbox
-	isoBox, oldBox, startBox   ui.Widget
+	isoBox, oldBox, writesBox  *nextMark
+	startBox, writeHelp, never ui.Widget
+	stopBox                    *ui.Box
+	liveSig                    string
 	steps                      *ui.Box
 	startWarn                  *ui.Label
 	status                     *ui.Label
@@ -170,8 +180,13 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	w.bmcPass = formInput("", 0)
 	w.bmcPass.Password = true
 	w.bmcLink = ui.NewLinkButton("Only for a physical server: its iDRAC or iLO", func() { w.openBMC() })
-	w.isoBox = w.isolated
-	w.oldBox = w.old
+	w.isoBox, w.oldBox = &nextMark{}, &nextMark{}
+	w.isoBox.Children, w.oldBox.Children = []ui.Widget{w.isolated}, []ui.Widget{w.old}
+	w.writesBox = &nextMark{}
+	w.writesBox.Children = []ui.Widget{formField("Changes since cutover", w.writes)}
+	w.writeHelp = formHelp("Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access.")
+	w.never = formHelp("The replacement never started as the moved server, so there is no new data on it.")
+	w.stopBox = ui.VBox(8)
 	w.check = ui.CheckNowButton(w.checkNow)
 	w.leave = ui.SecondaryButton("Switch replacement back", "", func() {
 		w.confirm("leave", "Switch the replacement back?", "The replacement restarts into its original Windows in about a minute. When its C: drive was swapped in as files, Windows Recovery first puts the original files back and keeps the moved server’s files in C:\\Moved server. Verify isolation before turning on the old server.", "Switch back")
@@ -201,10 +216,9 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 		w.confirm("rollback", "Restore the old server’s services?", "Keep the replacement isolated. The job stays paused until you resume it. Check applications and reconcile saved data first.", "Restore services")
 	})
 	w.rollb.DangerFill = true
-	body := ui.VBox(12,
-		formField("Changes since cutover", w.writes),
-		formHelp("Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access."),
-		w.isolated, w.steps, w.startBox, w.bmcLink, w.certTick, w.old)
+	body := ui.VBox(12, w.stopBox, w.writesBox, w.writeHelp, w.isoBox, w.never,
+		w.steps, w.startBox, w.bmcLink, w.certTick, w.oldBox)
+	body.Bleed = 7
 	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.powerOffline, w.rollb)
 	w.drawer.Width = 640
 	w.drawer.SetFootLead(grow(w.status), nil)
@@ -212,11 +226,84 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	w.drawer.Open(r.ctx)
 	w.draw()
 	w.call("state")
+	r.lmRedraw = func() {
+		if w.liveSig != w.liveNow().sig {
+			w.draw()
+		}
+	}
 	return w
+}
+
+// nextMark is .lm-next: the outline around the answer that is asked for now.
+type nextMark struct {
+	ui.Node
+	On bool
+}
+
+func (m *nextMark) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return m.Children[0].Measure(x, avail) }
+func (m *nextMark) Event(*ui.Ctx, *ui.Event) bool            { return false }
+func (m *nextMark) Layout(x *ui.Ctx, r ui.Rect) {
+	m.Bounds = r
+	m.Children[0].Layout(x, r)
+}
+func (m *nextMark) Paint(x *ui.Ctx, c ui.Canvas) {
+	if m.On {
+		b := m.Bounds
+		c.StrokeRoundRect(ui.Rect{X: b.X - 6, Y: b.Y - 6, W: b.W + 12, H: b.H + 12}, 6, 2, x.Theme.Accent)
+	}
+	ui.PaintChildren(x, c, &m.Node)
+}
+
+// lmLive is lmLive: what the target says now, as this console reads it every
+// few seconds. The check in this window is up to 15 seconds old.
+type lmLive struct {
+	cv                 *LcView
+	stop               *lcStopView
+	runs, done, silent bool
+	telling, untold    bool
+	sig                string
+}
+
+func (w *lmWin) liveNow() lmLive {
+	r := w.r
+	v := lmLive{cv: r.rpLiveCutoverFor(w.agent, w.job)}
+	if v.cv != nil && v.cv.Job != w.job {
+		v.cv = nil
+	}
+	if v.cv != nil {
+		v.runs, v.done = v.cv.Running, v.cv.Done
+	}
+	if v.runs {
+		v.stop = r.lcStopPart(w.agent, v.cv)
+	}
+	if _, j, ok := r.job(w.agent, w.job); ok {
+		v.untold = r.rollbackUntold(w.agent, j)
+		if r.state != nil {
+			t := rpTargetForJob(r.state.Targets, j)
+			v.silent = t != nil && !t.IsLocal && !t.Live.Reachable
+		}
+	}
+	v.telling = r.lmTold[w.agent+"|"+w.job].After(r.Now())
+	v.sig = fmt.Sprint(v.runs, v.done, v.silent, v.telling, v.untold)
+	if v.stop != nil {
+		v.sig += fmt.Sprint(*v.stop)
+	}
+	return v
+}
+
+// told notes until when the target may still be hearing of the roll back:
+// this console learns of it a few seconds later, and until then nothing says
+// that it was not told.
+func (w *lmWin) told(d time.Duration) {
+	if w.r.lmTold == nil {
+		w.r.lmTold = map[string]time.Time{}
+	}
+	w.r.lmTold[w.agent+"|"+w.job] = w.r.Now().Add(d)
 }
 
 func (w *lmWin) stop() {
 	w.closed = true
+	w.r.lmRedraw = nil
 	if w.timer != nil {
 		w.timer.Stop()
 	}
@@ -317,6 +404,9 @@ func (w *lmWin) send(action string, quiet bool) {
 		w.timer.Stop()
 	}
 	w.busy, w.quiet = true, quiet
+	if action == "rollback" {
+		w.told(150 * time.Second)
+	}
 	if !quiet {
 		w.err, w.stepErr = "", ""
 		w.draw()
@@ -329,6 +419,13 @@ func (w *lmWin) send(action string, quiet bool) {
 		}
 		err := w.r.api.Post(ctx, "/api/repl/livetarget-rollback", body, &out)
 		w.r.onUI(func() {
+			if action == "rollback" {
+				if err != nil || out.State != nil && out.State.Untold {
+					w.told(0)
+				} else {
+					w.told(30 * time.Second)
+				}
+			}
 			if !w.closed {
 				w.answered(action, review, out.State, err)
 			}
@@ -411,6 +508,9 @@ func (w *lmWin) answered(action, review string, now *LmState, err error) {
 	}
 	if action != "state" && err == nil {
 		w.sent = action
+		if action == "rollback" && now != nil && now.Untold {
+			w.sent = ""
+		}
 		if action == "leave" {
 			w.left = true
 		}
@@ -430,6 +530,17 @@ func (w *lmWin) answered(action, review string, now *LmState, err error) {
 
 func (w *lmWin) draw() {
 	busy := w.busy && !w.quiet
+	live := w.liveNow()
+	w.liveSig = live.sig
+	w.stopBox.Children = nil
+	w.stopBox.Hidden = live.stop == nil
+	if v := live.stop; v != nil {
+		if v.Go {
+			w.stopBox.Children = append(w.stopBox.Children, rdyText("The cutover still runs and restarts the target as the moved server when it is ready.", ui.ToneText),
+				ui.HBox(8, w.r.lcStopButton(w.agent, live.cv, v)))
+		}
+		w.stopBox.Children = append(w.stopBox.Children, lcStopNote(v))
+	}
 	st := w.st
 	if st == nil {
 		st = &LmState{}
@@ -442,7 +553,7 @@ func (w *lmWin) draw() {
 	// The console can turn the old server on itself, or an iDRAC or iLO is
 	// typed; never assume that the server is physical (rule 379).
 	bmc := strings.TrimSpace(w.bmc.Value) != ""
-	canPower := off && st.PowerReady && (st.PowerWay != "none" || bmc)
+	canPower := off && !live.runs && st.PowerReady && (st.PowerWay != "none" || bmc)
 	paused := old && st.JobState == "paused"
 	// Rule 358: a rolled-back job may Roll back again, which only tells the
 	// target servers again.
@@ -452,10 +563,7 @@ func (w *lmWin) draw() {
 		retell = old && rpTime(st.CutoverAt) != "" && !st.Restoring
 	}
 	// Rule 398: only the target is left to tell; the button says so.
-	w.untold = false
-	if _, j, ok := w.r.job(w.agent, w.job); ok && retell {
-		w.untold = w.r.rollbackUntold(w.agent, j)
-	}
+	w.untold = retell && live.untold
 	w.rollb.Text = "Restore services"
 	if w.untold {
 		w.rollb.Text = "Finish the rollback"
@@ -464,8 +572,12 @@ func (w *lmWin) draw() {
 	if busy {
 		missing = "Checking…"
 	}
-	reviewed := w.writes.Value != ""
-	isolated := w.isolated.Checked
+	// Only while nothing says otherwise: a target that is silent, still cuts
+	// over or finished may be the moved server by now (rule 447).
+	never := verified && st.NeverStarted && !moved && !live.runs && !live.done && !live.silent
+	settled := never && st.Settled
+	reviewed := never || w.writes.Value != ""
+	isolated := settled || w.isolated.Checked
 	canAct := verified && reviewed && !busy && !st.Restoring
 	svc := ""
 	if old && len(st.Services) > 0 {
@@ -489,7 +601,7 @@ func (w *lmWin) draw() {
 	}
 	s1 := pick([]bool{moved, old, off}, []string{"Replacement is running", "Original server answers", "Nothing answers, as expected until the original server is on"}, missing)
 	t1 := pick([]bool{moved, old}, []string{"check", "ok"}, "auto")
-	s2 := pick([]bool{old, moved, off && !canPower, off && st.PowerWay == "wake" && !bmc, off}, []string{st.Computer + " answers", "Wait for step 1",
+	s2 := pick([]bool{old, moved, off && live.runs, off && !canPower, off && st.PowerWay == "wake" && !bmc, off}, []string{st.Computer + " answers", "Wait for step 1", "Wait until the cutover has stopped",
 		"Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.",
 		"Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.",
 		"Verify isolation, then choose Turn on original server"}, missing)
@@ -502,6 +614,8 @@ func (w *lmWin) draw() {
 		s3 = "Starting services…"
 	case cut:
 		s3 = "Waiting for approval"
+	case w.untold && live.telling:
+		s3 = "Done. Telling the target…"
 	case w.untold:
 		s3 = "Done, but the target was not told"
 	case paused:
@@ -519,7 +633,7 @@ func (w *lmWin) draw() {
 	w.steps.Children = []ui.Widget{rpcoRowW("1. Switch the replacement back", s1, t1), rpcoRowW("2. Turn on the original server", s2, t2), rpcoRowW("3. Restore services and pause the job", s3, t3)}
 	// Rule 398: only step 1 changes what the replacement starts next. One
 	// that was turned off instead starts the moved server again.
-	w.startBox.Base().Hidden = w.st == nil || moved || w.left
+	w.startBox.Base().Hidden = w.st == nil || moved || w.left || settled
 	w.startWarn.Text = "If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. "
 	var lpl *VSPlan
 	if _, j, ok := w.r.job(w.agent, w.job); ok {
@@ -532,7 +646,8 @@ func (w *lmWin) draw() {
 	}
 	needTick := old && cut && !(st.Version != "" && lmNewAgent(st.Version))
 	w.oldBox.Base().Hidden = !needTick
-	w.isoBox.Base().Hidden = w.st == nil || moved
+	w.isoBox.Base().Hidden = w.st == nil || moved || settled
+	w.writesBox.Hidden, w.writeHelp.Base().Hidden, w.never.Base().Hidden = never, never, !never
 	w.isolated.Disabled = busy || moved
 	w.writes.Disabled = busy
 	w.old.Disabled = busy
@@ -547,6 +662,20 @@ func (w *lmWin) draw() {
 	w.leave.Tooltip = w.leaveWhy(busy, reviewed)
 	w.rollb.Disabled = !canAct || !old || !(cut || retell) || !isolated || (needTick && !w.old.Checked) || w.sent == "rollback"
 	w.check.Disabled = busy || w.asked
+	// Rule 445: the first answer that is still missing is marked and named.
+	need := ""
+	w.writesBox.On, w.isoBox.On, w.oldBox.On = false, false, false
+	if verified && !live.runs && !busy && !st.Restoring && w.sent == "" && (old && (cut || retell) || canPower || moved && cut) {
+		switch {
+		case !reviewed:
+			w.writesBox.On, need = true, "Next: choose an answer under Changes since cutover."
+		case !moved && !isolated:
+			w.isoBox.On, need = true, "Next: check the replacement at the console and tick the box above."
+		case needTick && !w.old.Checked:
+			w.oldBox.On, need = true, "Next: tick that the original server is the one that answers."
+		}
+	}
+	w.rollb.Tooltip, w.power.Tooltip = need, need
 	issue := w.err
 	if issue == "" {
 		issue = w.stepErr
@@ -563,16 +692,22 @@ func (w *lmWin) draw() {
 		w.status.Text = "Checking the server and job…"
 	case issue != "":
 		w.status.Text, w.status.Tone = issue, ui.ToneBad
-	case w.cleared:
+	case w.cleared && !(reviewed && isolated):
 		w.status.Text = "The server’s state changed, so answer the questions above again."
+	case live.runs && live.stop != nil && live.stop.Go:
+		w.status.Text = "Next: choose Stop the cutover above."
+	case live.runs:
+		w.status.Text = "The cutover on the target still runs."
 	case w.held:
 		w.status.Text = "The last check got no answer. It is asked again every 15 seconds."
+	case need != "":
+		w.status.Text = need
 	case st.Note != "":
 		w.status.Text = st.Note
 	case paused && st.JobMessage != "":
 		w.status.Text = st.JobMessage
 	case !w.at.IsZero():
-		w.status.Text = "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true, false) + ". Checks again every 15 seconds."
+		w.status.Text = "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true) + ". Checks again every 15 seconds."
 	default:
 		w.status.Text = ""
 	}
@@ -738,7 +873,7 @@ func (w *fmWin) draw() {
 		case issue != "":
 			w.status.Text, w.status.Tone = issue, ui.ToneBad
 		case !w.at.IsZero():
-			w.status.Text = "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true, false) + "."
+			w.status.Text = "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true) + "."
 		default:
 			w.status.Text = ""
 		}
@@ -750,7 +885,7 @@ func (w *fmWin) draw() {
 	w.goB.Text = "Finish the move"
 	w.rows.Children = nil
 	if f.Running {
-		w.rows.Children = append(w.rows.Children, rpcoRowW("Finish the move", "Running since "+FmtWhen(f.StartedAt, w.r.Now(), true, false), "auto"))
+		w.rows.Children = append(w.rows.Children, rpcoRowW("Finish the move", "Running since "+FmtWhen(f.StartedAt, w.r.Now(), true), "auto"))
 	}
 	for _, row := range f.Rows {
 		word, tone := "Fail", "stop"
@@ -796,7 +931,7 @@ func (w *fmWin) draw() {
 			if t != "" {
 				t += " "
 			}
-			t += "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true, false) + "."
+			t += "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true) + "."
 		}
 		w.status.Text = t
 	}

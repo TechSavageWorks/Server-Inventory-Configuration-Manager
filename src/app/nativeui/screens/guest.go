@@ -778,7 +778,7 @@ func (g *GuestFix) renderVMs() {
 			}
 			var bits []string
 			if isCut {
-				bits = append(bits, "cut over "+FmtWhen(c.CutOver, g.now(), false, false)+" by "+c.Via)
+				bits = append(bits, "cut over "+FmtWhen(c.CutOver, g.now(), false)+" by "+c.Via)
 			}
 			if c.Fix != "" {
 				w := gtFixWords[c.Fix]
@@ -941,7 +941,7 @@ func (g *GuestFix) renderTarget(fill bool) {
 	if t.Kept != "" {
 		note += " Recording kept here: from " + t.KeptSource
 		if t.KeptAt != "" {
-			if w := FmtWhen(t.KeptAt, g.now(), false, false); w != "" {
+			if w := FmtWhen(t.KeptAt, g.now(), false); w != "" {
 				note += ", " + w
 			} else {
 				note += ", " + t.KeptAt

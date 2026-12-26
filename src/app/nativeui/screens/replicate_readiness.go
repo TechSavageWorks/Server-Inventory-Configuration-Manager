@@ -18,7 +18,7 @@ var rdyDecision = map[string]string{"ready": "Ready to cut over", "review": "Rea
 // rdyTone is RDY_STATUS's class for each status.
 var rdyTone = map[string]string{"pass": "ok", "warn": "warn", "fail": "block", "unknown": "unknown", "stale": "warn", "na": "ok", "exception": "warn", "pending": "unknown"}
 
-var rdyActions = map[string]string{"ahead": "Check before cutover", "secsweep": "Run it now", "refreshpass": "Run a refresh pass now", "journalon": "Turn on the change journal", "swapcheck": "Check again", "swapdrivers": "Download the drivers", "rolecheck": "Check again", "rolestops": "Add them to the stop list", "dcpartnerstart": "Start it", "dcsysvolon": "Turn it on", "dcsysvoloff": "Turn it off"}
+var rdyActions = map[string]string{"ahead": "Check before cutover", "secsweep": "Run it now", "refreshpass": "Run a refresh pass now", "journalon": "Turn on the change journal", "journalgrow": "Make the change journal larger", "swapcheck": "Check again", "swapdrivers": "Download the drivers", "rolecheck": "Check again", "rolestops": "Add them to the stop list", "dcpartnerstart": "Start it", "dcsysvolon": "Turn it on", "dcsysvoloff": "Turn it off"}
 
 var rdyActionSay = map[string]string{
 	"ahead":          "Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.",
@@ -113,6 +113,13 @@ func (r *Replicate) rdyActor(agent, id string, say func(string, bool), redraw fu
 				r.journalOn(b, agent, id, strings.TrimPrefix(item, "journal-"), say, redraw)
 				return
 			}
+			if action == "journalgrow" {
+				if _, j, ok := r.job(agent, id); ok {
+					d := growDrive(item)
+					growJournal(r.ctx, agent, id, d, growSize(j.Status.JobStatus, d), r.rdyPost, say, func() { r.refresh(); redraw() })
+				}
+				return
+			}
 			b.Disabled = true
 			m := rdyActionSay[action]
 			if m == "" {
@@ -158,7 +165,7 @@ func (r *Replicate) journalOn(b *ui.Button, agent, id, drive string, say func(st
 func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, bool), redraw func()) ui.Widget {
 	res := r.rdyFor(agent, id)
 	box := ui.VBox(8)
-	when := func(t string) string { return FmtWhen(t, r.Now(), false, false) }
+	when := func(t string) string { return FmtWhen(t, r.Now(), false) }
 	if res == nil {
 		box.Children = append(box.Children, formHelp("Readiness shows here once the source agent answers."))
 	} else {
@@ -391,6 +398,11 @@ func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act rdyAct, sa
 				fx := act(f.Action, f.ID)
 				if f.Label != "" {
 					fx.Text = f.Label
+				}
+				if f.Action == "journalgrow" {
+					if _, j, ok := r.job(agent, id); ok {
+						growFace(fx, agent, id, growDrive(f.ID), j.Status.JobStatus)
+					}
 				}
 				buttons = append(buttons, fx)
 			}

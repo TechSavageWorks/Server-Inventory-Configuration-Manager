@@ -75,6 +75,9 @@ func Sides(top, right, bottom, left bool) *[4]bool { return &[4]bool{top, right,
 // Box is a flex container (display:flex with gap), the building block of every page.
 type Box struct {
 	Node
+	// Bleed is how far children may draw past the edges, for an outline
+	// around one of them.
+	Bleed   float64
 	Axis    Axis
 	Gap     float64
 	Align   Align // align-items
@@ -506,7 +509,7 @@ func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 func (b *Box) Paint(x *Ctx, c Canvas) {
 	st := b.style(x)
 	st.Paint(c, b.Bounds)
-	c.PushClip(b.Bounds)
+	c.PushClip(b.Bounds.Inset(Uniform(-b.Bleed)))
 	PaintChildren(x, c, &b.Node)
 	c.PopClip()
 }

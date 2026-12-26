@@ -324,7 +324,7 @@ func (w *CpWindow) render() {
 	case sc != nil && sc.Running:
 		w.scanAt.Text = "Checking the hosts…"
 	case sc != nil && !rbTime(sc.At).IsZero():
-		t := "Hosts checked " + FmtWhen(sc.At, now, false, false)
+		t := "Hosts checked " + FmtWhen(sc.At, now, false)
 		if len(sc.Computers) > 0 {
 			t += ": " + strings.Join(sc.Computers, ", ")
 		}

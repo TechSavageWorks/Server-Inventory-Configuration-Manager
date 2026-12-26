@@ -288,7 +288,7 @@ func (a *Alerts) oauthLine(c *alDraftChannel, sb, copyURL *ui.Button, why *alWhy
 			who = "the mailbox"
 		}
 		t := "Signed in as " + who
-		if w := alWhen(saved.OAuthAt, false); w != "" {
+		if w := fmtFull(saved.OAuthAt, false); w != "" {
 			t += " on " + w
 		}
 		why.Say(t+".", "good")
@@ -470,15 +470,7 @@ func alClock(hhmm string) string {
 	if _, err := fmt.Sscanf(hhmm, "%d:%d", &h, &m); err != nil {
 		return hhmm
 	}
-	ap := "AM"
-	if h >= 12 {
-		ap = "PM"
-	}
-	h12 := h % 12
-	if h12 == 0 {
-		h12 = 12
-	}
-	return fmt.Sprintf("%d:%02d %s", h12, m, ap)
+	return clockHM(h, m)
 }
 
 func (a *Alerts) quietFields(c *alDraftChannel) []ui.Widget {

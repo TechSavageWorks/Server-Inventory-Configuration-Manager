@@ -636,7 +636,7 @@ func (n *DriveInspector) paintHistory(m *Migration, it DriveItem) {
 		if rpTime(ts) == "" {
 			return empty
 		}
-		return FmtWhen(ts, n.h.Now(), false, false)
+		return FmtWhen(ts, n.h.Now(), false)
 	}
 	var facts [][2]string
 	if sum != nil {

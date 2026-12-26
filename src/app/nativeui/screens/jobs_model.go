@@ -318,18 +318,14 @@ func WaveText(r JobRow, st *JobsState) string {
 	return strings.Join(parts, " · ")
 }
 
-// FmtWhen is fmtWhen with {today:true} when today is set: local time, 12-hour
-// (rule 148), the date only when it is not today.
-func FmtWhen(t string, now time.Time, today, h24 bool) string {
+// FmtWhen is fmtWhen with {today:true} when today is set: local time, the date only when it is not today.
+func FmtWhen(t string, now time.Time, today bool) string {
 	when, err := time.Parse(time.RFC3339Nano, t)
 	if err != nil || rpTime(t) == "" {
 		return ""
 	}
 	when = when.In(now.Location())
-	clock := fmt.Sprintf("%d:%02d %s", (when.Hour()+11)%12+1, when.Minute(), map[bool]string{true: "AM", false: "PM"}[when.Hour() < 12])
-	if h24 {
-		clock = fmt.Sprintf("%02d:%02d", when.Hour(), when.Minute())
-	}
+	clock := clockOf(when, false)
 	y1, m1, d1 := when.Date()
 	y2, m2, d2 := now.Date()
 	if today && y1 == y2 && m1 == m2 && d1 == d2 {
@@ -341,7 +337,7 @@ func FmtWhen(t string, now time.Time, today, h24 bool) string {
 // LastText is the Last copy column's words.
 func LastText(r JobRow, now time.Time) string {
 	if rpTime(r.LastSync) != "" {
-		return FmtWhen(r.LastSync, now, true, false)
+		return FmtWhen(r.LastSync, now, true)
 	}
 	if r.Kind == "plan" || r.Kind == "job" {
 		if r.Recovery != nil {

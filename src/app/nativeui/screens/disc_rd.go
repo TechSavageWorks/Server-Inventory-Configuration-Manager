@@ -209,8 +209,8 @@ type dpBtn struct {
 var dpDestructive = regexp.MustCompile(`(?i)\b(delete|uninstall|remove|forget|take out)\b`)
 
 // dpTasks is dpTasksPhase4 (not inline): the bulk actions of the ticked
-// rows under "N selected", the pane's buttons under Next step (one shown
-// as the primary task, dpPickPrimaryTask), destructive ones apart at the
+// rows under "N selected", one of the pane's buttons as the primary task
+// (dpPickPrimaryTask) and the others last, destructive ones apart at the
 // bottom. A group is named only when there are several, or for "N
 // selected".
 func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
@@ -255,8 +255,8 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 			}
 		}
 	}
-	t.Head, t.Primary, t.Groups, t.Danger = "Tasks", nil, nil, nil
-	var selT, next, vm []*ui.Task
+	t.Head, t.Primary, t.Groups, t.Danger, t.Also = "Tasks", nil, nil, nil, nil
+	var selT, vm []*ui.Task
 	vmName := ""
 	for i, x := range list {
 		switch {
@@ -270,18 +270,13 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 			vm = append(vm, task(x))
 			vmName = x.b.Group
 		default:
-			next = append(next, task(x))
+			// The pane's own buttons come and go with the row's state, so
+			// those that are not the main one stand last (rule 451).
+			t.Also = append(t.Also, task(x))
 		}
 	}
 	if len(selT) > 0 {
 		t.Groups = append(t.Groups, ui.TaskGroup{Name: fmt.Sprintf("%d selected", nSel), Tasks: selT})
-	}
-	if len(next) > 0 {
-		name := ""
-		if len(selT) > 0 || len(vm) > 0 {
-			name = "Next step"
-		}
-		t.Groups = append(t.Groups, ui.TaskGroup{Name: name, Tasks: next})
 	}
 	if len(vm) > 0 {
 		if len(t.Groups) == 0 {

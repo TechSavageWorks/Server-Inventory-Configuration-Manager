@@ -312,7 +312,7 @@ func (v *vrWin) when(t string) string {
 	if rpTime(t) == "" {
 		return ""
 	}
-	return FmtWhen(t, v.r.Now(), false, false)
+	return FmtWhen(t, v.r.Now(), false)
 }
 
 // message is vrMessage.

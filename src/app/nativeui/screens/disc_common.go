@@ -34,7 +34,7 @@ func formatBytesShort(v float64) string {
 }
 
 // discTime is mpTime: local 12-hour time with the date (rule 148).
-func discTime(t string, now time.Time) string { return FmtWhen(t, now, false, false) }
+func discTime(t string, now time.Time) string { return FmtWhen(t, now, false) }
 
 // discLoop runs load now and then every interval until stop is closed;
 // next may shorten the wait (the page reads faster while work runs).

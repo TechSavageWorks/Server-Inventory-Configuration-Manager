@@ -876,7 +876,7 @@ func (h *HvBuild) nextPanel(plan map[string]any) ui.Widget {
 	case h.rbErr[k] != "":
 		sl.Text, sl.Tone = "Could not read: "+h.rbErr[k], ui.ToneWarn
 	case st != nil:
-		sl.Text = "Checked " + FmtWhen(hbStr(st, "at"), h.Now(), true, false) + "."
+		sl.Text = "Checked " + FmtWhen(hbStr(st, "at"), h.Now(), true) + "."
 	}
 	ol := ui.VBox(8)
 	n := 0
@@ -957,7 +957,7 @@ func (h *HvBuild) nextPanel(plan map[string]any) ui.Widget {
 			}
 			v = append(v, s+" ("+hbStr(x, "role")+")")
 		}
-		t2 = fmt.Sprintf("Its network layout is saved in this plan (read %s): %d adapters, %s. After the rebuild its ports, iSCSI and live migration addresses are matched to it by MAC address.", FmtWhen(hbStr(lay, "savedAt"), h.Now(), true, false), len(hbArr(lay, "nics")), strings.Join(v, ", "))
+		t2 = fmt.Sprintf("Its network layout is saved in this plan (read %s): %d adapters, %s. After the rebuild its ports, iSCSI and live migration addresses are matched to it by MAC address.", FmtWhen(hbStr(lay, "savedAt"), h.Now(), true), len(hbArr(lay, "nics")), strings.Join(v, ", "))
 	} else if host != nil && d["physicalNics"] != nil {
 		t2 = "Its network layout is not saved in this plan yet. Save it before you remove the host from vCenter; without it the tool has to guess which port did what after the rebuild."
 	} else {

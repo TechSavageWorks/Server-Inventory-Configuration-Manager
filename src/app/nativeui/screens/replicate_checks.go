@@ -365,7 +365,7 @@ func (e *rpEditor) mcReview(add func(level, title, detail string, focus ui.Widge
 			state = "unknown"
 		}
 		lastText := "No recorded contact"
-		if w := FmtWhen(last, r.Now(), false, false); w != "" {
+		if w := FmtWhen(last, r.Now(), false); w != "" {
 			lastText = "Last contact " + w
 		}
 		pre := ""

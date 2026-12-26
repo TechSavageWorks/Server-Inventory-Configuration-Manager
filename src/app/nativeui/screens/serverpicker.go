@@ -451,7 +451,7 @@ func (p *ServerPicker) draw() {
 				os = r.Facts.OS
 			}
 			det := ""
-			if w := FmtWhen(r.ReadAt, time.Now(), false, false); w != "" {
+			if w := FmtWhen(r.ReadAt, time.Now(), false); w != "" {
 				det = "Read " + w
 			}
 			p.rows = append(p.rows, pickSrvRow{Name: r.Name, Label: label, OS: os, Detail: det, Source: "read"})
@@ -530,7 +530,7 @@ func (p *ServerPicker) draw() {
 				n = c.Name
 			}
 			det := ""
-			if w := FmtWhen(c.LastLogon, time.Now(), false, false); w != "" {
+			if w := FmtWhen(c.LastLogon, time.Now(), false); w != "" {
 				det = "Signed in " + w
 			}
 			p.rows = append(p.rows, pickSrvRow{Name: n, Label: c.Name, OS: c.OS, Detail: det, Source: "ad"})

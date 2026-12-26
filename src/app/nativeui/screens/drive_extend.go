@@ -430,7 +430,7 @@ func (w *growWin) setStamp(t string) {
 		w.stamp.Text = ""
 		return
 	}
-	w.stamp.Text = t + " · " + time.Now().Format("3:04:05 PM")
+	w.stamp.Text = t + " · " + clockOf(time.Now(), true)
 }
 
 // syncBusy is growBusy.

@@ -631,7 +631,7 @@ func (h *HvBuild) renderSettings() *ui.Box {
 
 // when is fmtWhen with the screen's clock.
 func (h *HvBuild) when(s string) string {
-	return FmtWhen(s, h.Now(), false, false)
+	return FmtWhen(s, h.Now(), false)
 }
 
 // testDiskPicker is the optional spare LUN for validation's Storage tests.

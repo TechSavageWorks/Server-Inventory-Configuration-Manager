@@ -320,7 +320,7 @@ func (w *cutWin) build(j RpJob) {
 	vb.Children = append(vb.Children, w.verifyHelp)
 	w.rehNote = formHelp("")
 	w.rehLink = ui.NewLinkButton("Rehearsal options…", w.openRehearsal)
-	w.live = ui.VBox(8, w.liveText, w.shutdown, w.self, w.restart, w.recompare, vb, ui.HBox(8, w.rehLink), w.rehNote)
+	w.live = ui.VBox(8, w.liveText, w.shutdown, formHelp("Once the old server is asked to shut down, a roll back means turning it on again."), w.self, w.restart, w.recompare, vb, ui.HBox(8, w.rehLink), w.rehNote)
 
 	w.est = ui.VBox(6)
 	w.at = formInput("2026-12-22 6:00 PM", 0)
@@ -419,7 +419,7 @@ func (w *cutWin) sync() {
 	// The window closes by itself only when its cutover runs or there is
 	// nothing left to cut over, and never while a request runs: its answer
 	// shows here (rules 377 and 382).
-	if !waiting && (cutDone || busy || mine && cv.Running) {
+	if !waiting && (cutDone || busy || rpCutAsked(j) || mine && cv.Running) {
 		w.closeFn()
 		return
 	}
@@ -603,7 +603,7 @@ func (w *cutWin) drawReadiness() {
 	if res.Summary != "" {
 		w.rdy.Children = append(w.rdy.Children, formHelp(res.Summary))
 	}
-	when := func(t string) string { return FmtWhen(t, r.Now(), false, false) }
+	when := func(t string) string { return FmtWhen(t, r.Now(), false) }
 	act := r.rdyActor(w.agent, w.job, w.say, func() {
 		if !w.closed {
 			w.sync()
@@ -810,7 +810,15 @@ func (w *cutWin) review() {
 					}
 					if err != nil || d.Source == nil || d.TargetError != "" {
 						notes = append(notes, "Check volume settings after startup.")
-					} else if d.Plan != nil {
+					} else {
+						for _, v := range d.Source.Volumes {
+							if v.Shadows.PreviousVersions > 0 {
+								notes = append(notes, "The Previous Versions made so far stay on the old server.")
+								break
+							}
+						}
+					}
+					if err == nil && d.Source != nil && d.TargetError == "" && d.Plan != nil {
 						for _, v := range d.Plan.Volumes {
 							if v.Recommended && !v.Verified {
 								notes = append(notes, "Shadow copy settings need review after startup.")
@@ -1054,6 +1062,9 @@ func (w *cutWin) act(action string, extra map[string]any) {
 			return
 		}
 		msg := map[string]string{"cutover": "The cutover started. Follow it in the job's Cut over steps.", "rehearse": "The rehearsal started. The job pauses when it ends.", "schedule": "The cutover is scheduled.", "finish-by-hand": "The job is marked cut over."}[action]
+		if _, j, ok := r.job(w.agent, w.job); ok && action == "cutover" && r.net.livePlanFor(w.agent, j) == nil {
+			msg = "The cutover was asked for. Everything is compared first while the server works, unless that was done in the last 2 hours. Then its services stop. Start the new machine once it says Cut over."
+		}
 		r.note, r.isErr = msg, false
 		if !w.closed {
 			w.closeFn()
@@ -1198,7 +1209,7 @@ func (w *cutWin) doSchedule() {
 		w.say("Choose the date and time to cut over.", true)
 		return
 	}
-	when := FmtWhen(t.UTC().Format(time.RFC3339), r.Now(), false, false)
+	when := FmtWhen(t.UTC().Format(time.RFC3339), r.Now(), false)
 	if pl := r.net.livePlanFor(w.agent, j); pl != nil {
 		w.scheduleLive(j, pl, t, when)
 		return

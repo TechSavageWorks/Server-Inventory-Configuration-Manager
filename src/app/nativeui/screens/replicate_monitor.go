@@ -100,11 +100,11 @@ func (r *Replicate) rmSection(agent, job string, j RpJob) ([]ui.Widget, []*ui.Ta
 	if owned && v.Background.Record != nil {
 		h := v.Background.Record.History
 		if rpTime(st.LastCheck) != "" {
-			sum += " Last checked " + FmtWhen(st.LastCheck, r.Now(), false, false) + "."
+			sum += " Last checked " + FmtWhen(st.LastCheck, r.Now(), false) + "."
 		}
 		if len(h) > 0 {
 			l := h[len(h)-1]
-			sum += " Latest event · " + FmtWhen(l.At, r.Now(), false, false) + " · " + l.Text
+			sum += " Latest event · " + FmtWhen(l.At, r.Now(), false) + " · " + l.Text
 		}
 	}
 	if v.Why != "" && s.Mode != "" && s.Mode != "off" {
@@ -377,7 +377,7 @@ func (r *Replicate) openMonitor(agent, job string) *ui.Drawer {
 		body.Children = append(body.Children, ui.NewLinkButton("Recent service alerts and changes", func() {
 			list := ui.VBox(5)
 			for i := len(hist) - 1; i >= 0; i-- {
-				list.Children = append(list.Children, rdyText(FmtWhen(hist[i].At, r.Now(), false, false)+" · "+hist[i].Text, ui.ToneText))
+				list.Children = append(list.Children, rdyText(FmtWhen(hist[i].At, r.Now(), false)+" · "+hist[i].Text, ui.ToneText))
 			}
 			d := ui.NewDrawer("Recent service alerts and changes", list)
 			d.Width = 520

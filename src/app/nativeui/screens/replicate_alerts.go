@@ -125,7 +125,7 @@ func (r *Replicate) renderAlerts() {
 		}
 		head := ui.Text(title, 12.5, ui.WeightBold, ui.ToneText)
 		head.Wrap, head.Grow, head.Shrink = true, 1, true
-		when := ui.Text(FmtWhen(it.alert.Time, now, false, false), 12, ui.WeightNormal, ui.ToneMuted)
+		when := ui.Text(FmtWhen(it.alert.Time, now, false), 12, ui.WeightNormal, ui.ToneMuted)
 		top := ui.HBox(8, head, when)
 		top.Align = ui.AlignStart
 		text := ui.Text(it.alert.Text, 12.5, ui.WeightSemibold, ui.ToneText)

@@ -254,7 +254,7 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 		}
 	}
 	if r.Reason == "" {
-		return j.resumeLine(r, out)
+		return out
 	}
 	e := j.explain(r)
 	if e != nil {
@@ -266,22 +266,25 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 		l.Size, l.Tone = 11, ui.ToneMuted
 	}
 	out = append(out, l)
-	return j.resumeLine(r, out)
+	return out
 }
 
-func (j *Jobs) resumeLine(r JobRow, out []ui.Widget) []ui.Widget {
+// comingTasks are the tasks that come and go with the row's state (the
+// page's data-dp-comes), which stand last (rule 451).
+func (j *Jobs) comingTasks(r JobRow) []*ui.Task {
+	var out []*ui.Task
 	if containsStr(r.Actions, "resumecutover") {
-		rc := ui.SecondaryButton(resumeCutLabel(r), "", func() { j.askResumeCut(r) })
-		rc.Tooltip = "Resumes " + r.Name + " alone and starts its overdue cutover now"
+		t := &ui.Task{Text: resumeCutLabel(r), Icon: "cutover", Tooltip: "Resumes " + r.Name + " alone and starts its overdue cutover now", OnClick: func() { j.askResumeCut(r) }}
 		if r.CutoverMissed != "" {
-			rc.Tooltip = "Starts the missed cutover of " + r.Name + " now"
+			t.Tooltip = "Starts the missed cutover of " + r.Name + " now"
 		}
-		out = append(out, ui.HBox(0, rc, ui.Spacer()))
+		out = append(out, t)
 	}
 	if containsStr(r.Actions, "oldvm") {
-		ov := ui.SecondaryButton(oldVMLabel(r), "", func() { j.askOldVM(r) })
-		ov.Tooltip = "Does what the plan chose for the powered-off old VM " + r.OldVM
-		out = append(out, ui.HBox(0, ov, ui.Spacer()))
+		out = append(out, &ui.Task{Text: oldVMLabel(r), Tooltip: "Does what the plan chose for the powered-off old VM " + r.OldVM, OnClick: func() { j.askOldVM(r) }})
+	}
+	if r.Kind == "job" && j.CanGrow != nil && j.CanGrow(r.Agent, r.Job) {
+		out = append(out, &ui.Task{Text: "Extend target drive…", Icon: "disk", Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { j.GrowDrive(j.ctx, r.Agent, r.Job) }})
 	}
 	return out
 }

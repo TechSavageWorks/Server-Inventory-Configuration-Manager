@@ -69,7 +69,7 @@ func sqTrack(d SqDB) ([]string, string) {
 		next = "See the error"
 	case seeded || d.Method == "backup":
 		if rpTime(d.CutoverAt) != "" {
-			next = "Cutover at " + FmtWhen(d.CutoverAt, time.Now(), false, false)
+			next = "Cutover at " + FmtWhen(d.CutoverAt, time.Now(), false)
 		} else if d.missed() {
 			next = "Cut over now, or clear the missed time"
 		} else {
@@ -144,7 +144,7 @@ func (s *SqlMove) sqLastShipped(d SqDB) string {
 		}
 		return t
 	}
-	if t := FmtWhen(d.LastRound, s.Now(), false, false); t != "" {
+	if t := FmtWhen(d.LastRound, s.Now(), false); t != "" {
 		return t
 	}
 	return "—"
@@ -337,7 +337,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 		moved := p.AliasState != nil && rpTime(p.AliasState.ChangedAt) != "" && rpTime(p.AliasState.Restored) == ""
 		var text, btn, act string
 		if moved {
-			text = "The alias " + p.Alias.Name + " points at " + p.Target.Server + " since " + FmtWhen(p.AliasState.ChangedAt, s.Now(), false, false) + "."
+			text = "The alias " + p.Alias.Name + " points at " + p.Target.Server + " since " + FmtWhen(p.AliasState.ChangedAt, s.Now(), false) + "."
 			btn, act = "Point it back", "unalias"
 		} else {
 			text = "The alias " + p.Alias.Name + " still points at the old server"
@@ -462,7 +462,7 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 			if hint != "" {
 				hint += " · "
 			}
-			hint += "Cutover missed " + FmtWhen(d.CutoverMissed, s.Now(), false, false)
+			hint += "Cutover missed " + FmtWhen(d.CutoverMissed, s.Now(), false)
 			if d.canCut() {
 				w := c.MeasureText(x.Theme.SansFont(12, ui.WeightSemibold), sqMissedFix).W + 20
 				b := paintFix(x, c, sqMissedFix, cell.Right()-w, cell)

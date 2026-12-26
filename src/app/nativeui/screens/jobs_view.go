@@ -43,6 +43,10 @@ type Jobs struct {
 	// OpenReplicateJob shows a job in Replicate servers (rpOpenJob), the
 	// Drive Inspector's Open in Replicate servers.
 	OpenReplicateJob func(agent, job string)
+	// CanGrow says whether Extend target drive… works for a job now, GrowDrive
+	// opens it (growJobInfo and growJobDrive of Replicate servers).
+	CanGrow   func(agent, job string) bool
+	GrowDrive func(x *ui.Ctx, agent, job string)
 	// OpenTask opens the tool a task row belongs to (asListClick's task
 	// branch: shares, files|<job>, diskcopy, sql, dc, convert), given the
 	// row key without "task:".
@@ -343,9 +347,9 @@ func (j *Jobs) cutoverColumn() *ui.ListColumn {
 	txt := func(r JobRow) (string, bool) {
 		switch {
 		case r.State == "cutover" && rpTime(r.CutOver) != "":
-			return FmtWhen(r.CutOver, j.Now(), false, false), false
+			return FmtWhen(r.CutOver, j.Now(), false), false
 		case Scheduled(r):
-			return "At " + FmtWhen(r.CutoverAt, j.Now(), false, false), true
+			return "At " + FmtWhen(r.CutoverAt, j.Now(), false), true
 		}
 		return "", false
 	}
@@ -734,7 +738,7 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		lines = append([]ui.Widget{formHelp(j.note)}, lines...)
 	}
 	j.body.Children = append(lines, note)
-	j.tasks.Head, j.tasks.Primary, j.tasks.Danger = "", nil, nil
+	j.tasks.Head, j.tasks.Primary, j.tasks.Danger, j.tasks.Also = "", nil, nil, nil
 	var tasks []*ui.Task
 	for _, a := range bulkActs {
 		a := a
@@ -786,7 +790,7 @@ func (j *Jobs) showPane() {
 			msg = "The list could not be read: " + j.loadErr
 		}
 		j.body.Children = []ui.Widget{ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)}
-		j.tasks.Primary, j.tasks.Groups, j.tasks.Danger = nil, nil, nil
+		j.tasks.Primary, j.tasks.Groups, j.tasks.Danger, j.tasks.Also = nil, nil, nil, nil
 		return
 	}
 	chips := []ui.Widget{ui.NewChip(r.StateText, stateTone[r.State])}
@@ -901,6 +905,7 @@ func (j *Jobs) showPane() {
 	}
 	acts = append(acts, j.planVMTasks(r)...)
 	j.tasks.Danger = j.planVMDanger(r)
+	j.tasks.Also = j.comingTasks(r)
 	if t := j.historyTask(r); t != nil {
 		later = append(later, t)
 	}
@@ -1057,7 +1062,7 @@ func (j *Jobs) nextText(r JobRow) string {
 		return "After the test"
 	}
 	if rpTime(r.NextSync) != "" {
-		return FmtWhen(r.NextSync, j.Now(), false, false)
+		return FmtWhen(r.NextSync, j.Now(), false)
 	}
 	return ""
 }
@@ -1072,7 +1077,7 @@ func (j *Jobs) facts(r JobRow) [][2]string {
 	}
 	last := "Never"
 	if rpTime(r.LastSync) != "" {
-		last = FmtWhen(r.LastSync, j.Now(), false, false)
+		last = FmtWhen(r.LastSync, j.Now(), false)
 	}
 	if r.LagSeconds >= 0 && rpTime(r.LastSync) != "" {
 		last += "  " + asAge(float64(r.LagSeconds)) + " old"
@@ -1084,11 +1089,11 @@ func (j *Jobs) facts(r JobRow) [][2]string {
 	cut := "Not scheduled"
 	switch {
 	case r.State == "cutover" && rpTime(r.CutOver) != "":
-		cut = "Cut over " + FmtWhen(r.CutOver, j.Now(), false, false)
+		cut = "Cut over " + FmtWhen(r.CutOver, j.Now(), false)
 	case r.State == "cutover":
 		cut = "Cut over"
 	case Scheduled(r):
-		cut = "Scheduled " + FmtWhen(r.CutoverAt, j.Now(), false, false)
+		cut = "Scheduled " + FmtWhen(r.CutoverAt, j.Now(), false)
 	}
 	return [][2]string{{"Wave", wave}, {"Moved by", r.Method}, {"Last copy", last}, {"Next sync", next}, {"Cutover", cut}, {"Details", r.Detail}}
 }
@@ -1288,3 +1293,7 @@ func (j *Jobs) snapshot() *JobsState { return j.state }
 
 // StageLook keeps the dark Stage tokens for Jobs (ui.Theme.Classic).
 func (j *Jobs) StageLook() bool { return true }
+
+// Refresh draws the list and its pane again, for a change that another
+// screen's data made.
+func (j *Jobs) Refresh() { j.refresh() }

@@ -97,7 +97,7 @@ func pfLast(vm PfVM, now time.Time) string {
 	if p == nil {
 		return "Not checked yet."
 	}
-	when := FmtWhen(p.CheckedAt, now, false, false)
+	when := FmtWhen(p.CheckedAt, now, false)
 	if p.Error != "" {
 		e := p.ErrorSummary
 		if e == "" {

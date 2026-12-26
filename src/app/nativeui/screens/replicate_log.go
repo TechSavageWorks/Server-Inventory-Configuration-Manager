@@ -207,7 +207,7 @@ func (w *rpLogWin) fetch(bottom, quiet bool) {
 					foot += "[old server], [target server] and [this computer] lines in time order · "
 				}
 			}
-			w.foot.Text = foot + "Updated " + time.Now().Format("3:04:05 PM") + " · refreshes every 3 seconds"
+			w.foot.Text = foot + "Updated " + clockOf(time.Now(), true) + " · refreshes every 3 seconds"
 			if !quiet {
 				w.setStatus("", false)
 			}

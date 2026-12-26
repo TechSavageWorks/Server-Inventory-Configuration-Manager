@@ -48,7 +48,7 @@ func (s *VmPlatforms) vmServerRoles(vm jv) ui.Widget {
 		if len(r.hits) > 0 {
 			t = "Found"
 		}
-		line.Text = t + " inside Windows on " + FmtWhen(sc.s("checkedAt"), s.now(), false, false) + "."
+		line.Text = t + " inside Windows on " + FmtWhen(sc.s("checkedAt"), s.now(), false) + "."
 		if e := sc.s("tryError"); e != "" {
 			line.Text += " The last try could not reach it: " + e
 		}

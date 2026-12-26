@@ -41,7 +41,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	if rb.Partial {
 		title = "Rolled back in part "
 	}
-	head := ui.Text(title+FmtWhen(rb.At, now, true, false), 12.5, ui.WeightSemibold, ui.ToneText)
+	head := ui.Text(title+FmtWhen(rb.At, now, true), 12.5, ui.WeightSemibold, ui.ToneText)
 	head.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#74551f"), ui.TwinText) }
 	newName := rb.NewName
 	if newName == "" {
@@ -53,7 +53,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	}
 	t += "; the copies are kept."
 	if when(rb.Deleted) {
-		t = "The old VM runs again. The new VM was deleted " + FmtWhen(rb.Deleted, now, true, false) + "; the copies are kept."
+		t = "The old VM runs again. The new VM was deleted " + FmtWhen(rb.Deleted, now, true) + "; the copies are kept."
 	}
 	kids := []ui.Widget{head, mpNote(t, ui.ToneText)}
 	if rb.Error != "" {
@@ -75,7 +75,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 				sk = append(sk, mpNote(b, ui.ToneBad))
 			}
 		default:
-			sk = append(sk, mpNote("The old server passed its checks after the rollback, "+FmtWhen(sc.CheckedAt, now, true, false)+".", ui.ToneGood))
+			sk = append(sk, mpNote("The old server passed its checks after the rollback, "+FmtWhen(sc.CheckedAt, now, true)+".", ui.ToneGood))
 		}
 		for _, n := range sc.Notes {
 			sk = append(sk, mpNote(n, ui.ToneMuted))
