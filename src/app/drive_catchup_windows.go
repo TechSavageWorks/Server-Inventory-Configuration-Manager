@@ -171,6 +171,8 @@ func (m *mvWindows) catchUp(ctx context.Context, number int, log mvLog) error {
 		return errors.New("The partitions of the Windows drive were changed since the copy. Copy Windows to the new drive again")
 	}
 
+	hpNote(log, "before", plan.Source, plan.Target)
+	defer hpNote(log, "after", plan.Source, plan.Target)
 	if err := m.syncCopy(ctx, plan, step, log); err != nil {
 		return err
 	}
