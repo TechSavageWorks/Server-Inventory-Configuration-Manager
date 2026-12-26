@@ -886,8 +886,7 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{h}}, Fill: ui.Hex(tc[0]), Line: ui.Hex(tc[2]), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}}
 	if c.v.Error != "" {
 		e := ui.Text(c.v.Error, 12, ui.WeightNormal, ui.ToneBad)
-		e.Wrap = true
-		kids = append(kids, e)
+		kids = append(kids, ui.NewErrLine(e))
 	}
 	primaryGiven := false
 	for _, i := range items {

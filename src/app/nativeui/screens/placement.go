@@ -208,10 +208,10 @@ func (j *Jobs) placeBox(r JobRow) ui.Widget {
 	}
 	rb, dp := p.Rebalance, p.Dynamic
 	if rb == nil && p.RebalanceWhy != "" {
-		note(p.RebalanceWhy, ui.ToneMuted)
+		box.Children = append(box.Children, errLineOf(p.RebalanceWhy, 12, ui.ToneMuted))
 	}
 	if dp == nil && p.DynamicWhy != "" && rb == nil {
-		note(p.DynamicWhy, ui.ToneMuted)
+		box.Children = append(box.Children, errLineOf(p.DynamicWhy, 12, ui.ToneMuted))
 	}
 	row := ui.HBox(8)
 	row.Wrap, row.RowGap = true, 8

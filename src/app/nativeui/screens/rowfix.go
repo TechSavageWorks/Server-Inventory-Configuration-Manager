@@ -369,7 +369,7 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 	if e != nil {
 		l.Size, l.Tone = 11, ui.ToneMuted
 	}
-	out = append(out, l)
+	out = append(out, ui.NewErrLine(l))
 	return out
 }
 

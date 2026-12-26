@@ -77,9 +77,9 @@ func newDxAPI() *discAPI {
 func TestDirectoryAndExchange(t *testing.T) {
 	nativeuitest.LoadIcons(t)
 	api := newDxAPI()
-	// Before anything is read, only the list says so: no second bold
-	// "No sources yet." line under it.
-	if e := NewDirectory(api); !e.count.Hidden || e.list.Empty == "" {
+	// Before anything is read, the count under the pane says so as the page
+	// does, beside the list's own card.
+	if e := NewDirectory(api); e.count.Hidden || e.count.Text != "No sources yet." || e.list.Empty == "" {
 		t.Fatalf("empty count shown %q hidden=%v", e.count.Text, e.count.Hidden)
 	}
 	d := NewDirectory(api)

@@ -549,17 +549,9 @@ func ffIndent(w ui.Widget) ui.Widget {
 	return b
 }
 
-// errLine2 is errLine: a long error shows its first sentence and Details.
+// errLine2 is errLine.
 func (f *ReplicateFolders) errLine2(text string) ui.Widget {
-	l := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneBad)
-	l.Wrap = true
-	if len([]rune(text)) <= 120 {
-		return l
-	}
-	l.Text = errHead(text)
-	row := ui.HBox(6, grow(l), ui.NewLinkButton("Details", func() { openDetails(f.ctx, "Details", text) }))
-	row.Align = ui.AlignCenter
-	return row
+	return errLineOf(text, 12.5, ui.ToneBad)
 }
 
 // itemsTable is the pane's Folders table.

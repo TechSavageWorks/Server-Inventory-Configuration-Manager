@@ -36,6 +36,10 @@ type List struct {
 	// cells (--sp).
 	Dense  bool
 	fz, sp float64
+	// Frame is the corner radius of the thin line round the list, header and
+	// all (.vm-table-wrap 10, .mh-table-wrap 8); 0 draws none.
+	Frame float64
+	outer Rect
 	// Selected is the key of the selected row ("" for none).
 	Selected string
 	// Empty is shown when there are no rows.
@@ -342,6 +346,14 @@ func (l *List) column(key string) *ListColumn {
 }
 
 func (l *List) Measure(x *Ctx, avail Size) Size {
+	if l.Frame > 0 {
+		in := l.measure(x, Size{math.Max(0, avail.W-2), math.Max(0, avail.H-2)})
+		return Size{in.W + 2, in.H + 2}
+	}
+	return l.measure(x, avail)
+}
+
+func (l *List) measure(x *Ctx, avail Size) Size {
 	l.fz, l.sp = x.Fz(), x.Sp()
 	l.measureW, l.emptyLeast = avail.W, 0
 	l.recall()
@@ -375,6 +387,10 @@ func (l *List) ToStart() { l.scrollX, l.offset = 0, 0 }
 
 func (l *List) Layout(x *Ctx, r Rect) {
 	l.fz, l.sp = x.Fz(), x.Sp()
+	l.outer = r
+	if l.Frame > 0 {
+		r = r.Inset(Uniform(1))
+	}
 	l.Bounds = r
 	l.recall()
 	l.Order()
@@ -755,6 +771,9 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		h := math.Max(24, body.H*body.H/(body.H+mo))
 		y := track.Y + (track.H-h)*l.offset/mo
 		c.FillRoundRect(Rect{track.X + 1.5, y + 2, listScrollW - 3, h - 4}, 2.5, t.ScrollThumb(false))
+	}
+	if l.Frame > 0 {
+		c.StrokeRoundRect(l.outer, l.Frame, 1, t.Themed(Hex("#e6eaf0"), TwinFill))
 	}
 	if x.FocusVisible(l) {
 		focusRing(c, x, r, 6)
@@ -1255,6 +1274,9 @@ func (l *List) ShrinkFloor(least bool) float64 {
 		// The sideways bar sits under the rows, never over the last one.
 		// The width being laid out counts, not the one drawn before it.
 		h += listScrollW
+	}
+	if l.Frame > 0 {
+		h += 2
 	}
 	return h
 }

@@ -131,9 +131,7 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		box.Children = append(box.Children, h)
 	}
 	if d.Error != "" {
-		e := ui.Text("The last check stopped: "+d.Error, 12, ui.WeightNormal, ui.ToneBad)
-		e.Wrap = true
-		box.Children = append(box.Children, e)
+		box.Children = append(box.Children, errLineOf("The last check stopped: "+d.Error, 12, ui.ToneBad))
 	}
 	var fixes []string
 	for i, f := range d.Findings {

@@ -1240,37 +1240,19 @@ func (d *DomainControllers) factsRender(f *dcForm) {
 	add(tgtLine())
 }
 
-// longLine is errLine: a text over 120 characters shows its first sentence
-// with Details, which opens the whole text in a right-side drawer (rule 330).
+// longLine is errLine.
 func (d *DomainControllers) longLine(text string, tone ui.Tone) ui.Widget {
-	l := ui.Text(text, 12.5, ui.WeightNormal, tone)
-	l.Wrap = true
-	if len([]rune(text)) <= 120 {
-		return l
-	}
-	l.Text = errHead(text)
-	row := ui.HBox(6, l, ui.NewLinkButton("Details", func() { openDetails(d.ctx, "Details", text) }))
-	row.Align = ui.AlignCenter
-	return row
+	return errLineOf(text, 12.5, tone)
 }
 
-// errHead is the page's errHead: the first sentence of 20 to 110
-// characters, or the first 100 cut at a word, with an ellipsis.
-func errHead(t string) string {
-	r := []rune(t)
-	for i := 19; i < len(r) && i < 110; i++ {
-		if (r[i] == '.' || r[i] == ';' || r[i] == ':') && (i+1 == len(r) || r[i+1] == ' ' || r[i+1] == '\n' || r[i+1] == '\t') {
-			return string(r[:i+1])
-		}
-	}
-	if len(r) > 100 {
-		r = r[:100]
-	}
-	s := string(r)
-	if i := strings.LastIndexAny(s, " \t\n"); i > 0 {
-		s = s[:i]
-	}
-	return s + "…"
+func errHead(t string) string { return ui.ErrHead(t) }
+
+// errLineOf is errLine around a text of the page's small body size: a long one
+// shows its first sentence and Details, which shows the rest in place.
+func errLineOf(text string, size float64, tone ui.Tone) ui.Widget {
+	l := ui.Text(text, size, ui.WeightNormal, tone)
+	l.FzMin = 10.5
+	return ui.NewErrLine(l)
 }
 
 // findingRow is dcFindingRow.

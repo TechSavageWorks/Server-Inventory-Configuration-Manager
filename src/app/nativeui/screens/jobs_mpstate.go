@@ -30,6 +30,9 @@ func mpNote(text string, tone ui.Tone) *ui.Label {
 	return l
 }
 
+// mpErrLine is errLine in a VM's notes.
+func mpErrLine(text string, tone ui.Tone) ui.Widget { return ui.NewErrLine(mpNote(text, tone)) }
+
 func mpRow(ws ...ui.Widget) *ui.Box {
 	b := ui.HBox(8, append(ws, ui.Spacer())...)
 	b.Align = ui.AlignCenter
@@ -127,7 +130,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			kids = append(kids, mpNote("The old server passed its checks "+FmtWhen(g.CheckedAt, j.Now(), true)+".", ui.ToneGood))
 		}
 		for _, n := range g.Notes {
-			kids = append(kids, mpNote(n, ui.ToneMuted))
+			kids = append(kids, mpErrLine(n, ui.ToneMuted))
 		}
 		if !g.Running {
 			check := j.gateCheckButton(p, v)
@@ -179,7 +182,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		}
 		out = append(out, mpNote(t+". Syncs wait until the test ends.", ui.ToneMuted))
 		if v.Test.Error != "" {
-			out = append(out, mpNote(v.Test.Error, ui.ToneBad))
+			out = append(out, mpErrLine(v.Test.Error, ui.ToneBad))
 		}
 	}
 	if tb := j.testCheckBox(p, v); tb != nil {

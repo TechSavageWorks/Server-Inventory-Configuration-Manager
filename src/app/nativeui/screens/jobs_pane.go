@@ -237,7 +237,7 @@ func readInfo(v readRound) []ui.Widget {
 	bits = append(bits, BytesShort(float64(v.Read))+" read", BytesShort(float64(v.Written))+" written in "+mpDuration(float64(v.Seconds)))
 	out := []ui.Widget{how, paneInk(strings.Join(bits, ", "), 12, ui.WeightNormal, "#52647c")}
 	if v.Why != "" {
-		out = append(out, paneInk("Why: "+v.Why, 11.5, ui.WeightNormal, "#7a5410"))
+		out = append(out, ui.NewErrLine(paneInk("Why: "+v.Why, 11.5, ui.WeightNormal, "#7a5410")))
 	}
 	return out
 }

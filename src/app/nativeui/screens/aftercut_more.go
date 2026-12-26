@@ -278,7 +278,7 @@ func (j *Jobs) tcSlot(list []Checkpoint, vm string, now time.Time) ui.Widget {
 	}
 	out := []ui.Widget{mpRow(kids...)}
 	if cp.Note != "" && tcFailedRe.MatchString(cp.Note) {
-		out = append(out, mpNote(cp.Note, ui.ToneBad))
+		out = append(out, mpErrLine(cp.Note, ui.ToneBad))
 	}
 	return ui.VBox(4, out...)
 }

@@ -93,7 +93,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	}
 	kids := []ui.Widget{head, mpNote(t, ui.ToneText)}
 	if rb.Error != "" {
-		kids = append(kids, mpNote("Last try failed: "+rb.Error, ui.ToneBad))
+		kids = append(kids, mpErrLine("Last try failed: "+rb.Error, ui.ToneBad))
 	}
 	if rb.Message != "" {
 		kids = append(kids, mpNote(rb.Message, ui.ToneMuted))
@@ -114,7 +114,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 			sk = append(sk, mpNote("The old server passed its checks after the rollback, "+FmtWhen(sc.CheckedAt, now, true)+".", ui.ToneGood))
 		}
 		for _, n := range sc.Notes {
-			sk = append(sk, mpNote(n, ui.ToneMuted))
+			sk = append(sk, mpErrLine(n, ui.ToneMuted))
 		}
 		kids = append(kids, ui.VBox(4, sk...))
 	}

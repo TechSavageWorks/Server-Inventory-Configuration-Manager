@@ -493,11 +493,25 @@ func NewHistory(api API) *HistoryView {
 	pagePane(h.pane, "mh", func() *Places { return h.Places }, h.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return h.ctx }, list: h.list, pane: h.pane}.attach()
 	h.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
-	root := ui.VBox(8, h.kpis, bar, h.exportStatus, h.errLine, h.list, h.pane, h.count)
-	h.Children = []ui.Widget{root}
+	h.list.Dense, h.list.Frame = true, 8
+	card := ui.NewToolCard("", h.openAbout, h.errLine, ui.NewDockTop(h.kpis, bar, h.exportStatus), h.list, ui.NewDockBar(h.pane, h.count)).AsDock(10)
+	card.AboutAtRight()
+	card.Grow = 1
+	h.Children = []ui.Widget{card}
 	h.Grow = 1
 	h.showPane()
 	return h
+}
+
+// openAbout is the card's About.
+func (h *HistoryView) openAbout() {
+	if h.ctx == nil {
+		return
+	}
+	d := ui.NewDrawer("About Migration history", aboutBox("history",
+		formHelp("Total migration time, per-drive sync durations, exact run dates and times, recorded errors, and 4-phase cutover time estimates across every job and plan.")))
+	d.Kind = ui.DrawerFold
+	d.Open(h.ctx)
 }
 
 func (h *HistoryView) post(fn func()) {

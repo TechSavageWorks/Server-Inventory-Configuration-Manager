@@ -551,13 +551,14 @@ func (b *BootOrder) start(mode string) {
 // BootStrip is #mpBootStrip: a boot order run under the plan's title.
 type BootStrip struct {
 	*ui.Box
-	s     *PlanSettings
-	bar   *ui.Box
-	head  *ui.Box
-	msg   *ui.Label
-	acts  *ui.Box
-	sig   string
-	color ui.Color
+	s       *PlanSettings
+	bar     *ui.Box
+	head    *ui.Box
+	msg     *ui.Label
+	msgLine *ui.ErrLine
+	acts    *ui.Box
+	sig     string
+	color   ui.Color
 }
 
 func newBootStrip(s *PlanSettings) *BootStrip {
@@ -568,10 +569,10 @@ func newBootStrip(s *PlanSettings) *BootStrip {
 	b.head = ui.HBox(8)
 	b.head.Align = ui.AlignCenter
 	b.msg = ui.Text("", 12, ui.WeightNormal, ui.ToneText)
-	b.msg.Wrap = true
+	b.msgLine = ui.NewErrText(b.msg)
 	b.acts = ui.HBox(8)
 	b.acts.Wrap, b.acts.RowGap = true, 8
-	in := ui.VBox(4, b.head, b.msg, b.acts)
+	in := ui.VBox(4, b.head, b.msgLine, b.acts)
 	in.Grow = 1
 	in.Style.Padding = ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}
 	b.Box = ui.HBox(0, b.bar, in)
@@ -671,7 +672,7 @@ func (b *BootStrip) show(p *Plan, run *BootRun, now time.Time) {
 	stepL := ui.Text(step, 12, ui.WeightNormal, ui.ToneText)
 	stepL.Grow, stepL.Shrink = 1, true
 	b.head.Children = []ui.Widget{ui.Text(title, 12, ui.WeightBold, ui.ToneText), ui.NewChip(st, tone), stepL, &bootBar{done: done, all: len(run.Groups)}}
-	b.msg.Text, b.msg.Hidden = run.Message, run.Message == ""
+	b.msg.Text, b.msgLine.Hidden = run.Message, run.Message == ""
 	id := p.ID
 	post := func(action, ok string) {
 		go func() {

@@ -66,15 +66,9 @@ type vmNotice struct {
 	NoteBox
 	// Full is the whole text; the line shows its first sentence (shortInto).
 	Full string
-	text *ui.Label
-	more *ui.LinkButton
+	ink  string
+	say  *ui.Box
 	open *ui.Button
-	ctx  *ui.Ctx
-}
-
-func (n *vmNotice) Layout(x *ui.Ctx, r ui.Rect) {
-	n.ctx = x
-	n.NoteBox.Layout(x, r)
 }
 
 // vmBusyNotice is #vmBusyNotice (info, blue) or #vmReadNotice (yellow),
@@ -85,13 +79,10 @@ func vmBusyNotice(info bool) *vmNotice {
 	if info {
 		fill, line, ink = "#f1f7ff", "#b9d3f2", "#1f4f86"
 	}
-	n.text = bodyText("", 12.5, ui.WeightNormal, ink)
-	n.text.Shrink = true
-	n.more = ui.NewLinkButton("Details", nil)
+	n.ink, n.say = ink, ui.VBox(0)
+	n.say.Grow, n.say.Shrink = 1, true
 	n.open = ui.SecondaryButton("", "", nil)
-	say := ui.HBox(4, n.text, n.more)
-	say.Align, say.Shrink = ui.AlignCenter, true
-	row := ui.HBox(10, grow(say), n.open)
+	row := ui.HBox(10, n.say, n.open)
 	row.Align = ui.AlignCenter
 	n.Fill, n.Line, n.Pad = ui.Hex(fill), ui.Hex(line), ui.Insets{Top: 7, Right: 8.4, Bottom: 7, Left: 8.4}
 	n.Children = []ui.Widget{row}
@@ -105,11 +96,7 @@ func (n *vmNotice) show(why, label, tool string, openTool func(string)) {
 	if why == "" {
 		return
 	}
-	n.text.Text, n.more.Hidden = why, true
-	if len([]rune(why)) > 120 {
-		n.text.Text, n.more.Hidden = errHead(why), false
-		n.more.OnClick = func() { openDetails(n.ctx, "Details", why) }
-	}
+	n.say.Children = []ui.Widget{ui.NewErrLine(bodyText(why, 12.5, ui.WeightNormal, n.ink))}
 	n.open.Text = label
 	n.open.Hidden = openTool == nil || label == ""
 	n.open.OnClick = func() { openTool(tool) }

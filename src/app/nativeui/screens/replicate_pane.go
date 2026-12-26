@@ -84,8 +84,7 @@ func (r *Replicate) targetPane(id string) {
 	kids := []ui.Widget{rpTileRow([3]string{"Role", "Paired target"}, [3]string{"Type", rpTargetType(t)}, [3]string{"Status", status}, [3]string{"Address", t.Address}, [3]string{"Image folder", folder}, [3]string{"Jobs", fmt.Sprint(jc)})}
 	if (!t.Live.Reachable || t.Live.NeedsKey) && t.Live.Error != "" {
 		l := ui.Text(t.Live.Error, 12, ui.WeightNormal, ui.ToneWarn)
-		l.Wrap = true
-		kids = append(kids, l)
+		kids = append(kids, ui.NewErrLine(l))
 	}
 	r.body.Children = append(kids, r.noteLine()...)
 	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: r.openFailover}

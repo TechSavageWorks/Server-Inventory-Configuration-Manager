@@ -906,7 +906,7 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.advice = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
 	s.advice.Wrap = true
 	s.adviceBox = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
-	s.adviceBox.Children = []ui.Widget{s.advice}
+	s.adviceBox.Children = []ui.Widget{ui.NewErrText(s.advice)}
 	adviceBox := s.adviceBox
 	s.tiles = &StatTiles{Dock: true, Tiles: PlanTiles, Counts: map[string]int{}, hover: -1}
 	s.tiles.OnPick = s.showInJobs
@@ -954,12 +954,13 @@ func NewPlanSettings(api API) *PlanSettings {
 		l := ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
 		l.Wrap = true
 		nb := &NoteBox{Fill: ui.Hex(fill), Line: ui.Hex(line), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-		nb.Children = []ui.Widget{l}
+		nb.Children = []ui.Widget{ui.NewErrText(l)}
 		nb.Hidden = true
 		return nb, l
 	}
 	s.blocked, s.blockedTxt = alert("#fff9ea", "#f0cf8a")
 	s.mpErr, s.mpErrTxt = alert("#fff4f3", "#f1b3ad")
+	s.mpErr.Children = []ui.Widget{s.mpErrTxt}
 	s.signIn = newPlanSignIn(s)
 	// #mpHvConnect: the plan's Hyper-V host when it waits to connect.
 	s.hvw = newHvWaits(api, s.post, s.relayout)

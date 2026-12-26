@@ -363,6 +363,7 @@ func NewDirectory(api API) *Directory {
 	bar.Align = ui.AlignCenter
 
 	d.list = ui.NewList(d.columns(), func() []string { return d.ids })
+	d.list.Frame = 10
 	remember(d.list, "dxTable", func() *Places { return d.Places })
 	d.nothingRead = emptyCell("Nothing read yet", "Read a domain, an Exchange organization or a Microsoft 365 tenant.",
 		emptyAction{Label: "Read Active Directory…", Run: func() { d.openAdd("ad", nil) }}, emptyAction{Label: "Sign in to Exchange Online…", Run: func() { d.openAdd("online", nil) }})
@@ -584,11 +585,8 @@ func (d *Directory) render() {
 	if len(d.rows) == 0 {
 		d.list.EmptyCard = d.nothingRead
 		d.list.Empty = "Nothing read yet. Read a domain, an Exchange organization or a Microsoft 365 tenant."
-		// The list's own empty line says this; a second bold line under it
-		// only repeats it.
-		d.count.Text, d.count.Hidden = "", true
+		d.count.Text = "No sources yet."
 	} else {
-		d.count.Hidden = false
 		d.list.Empty = "No source matches."
 		d.count.Text = plural(len(d.rows), "source")
 	}

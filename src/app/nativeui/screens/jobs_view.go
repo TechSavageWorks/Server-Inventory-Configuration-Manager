@@ -1032,6 +1032,15 @@ func (j *Jobs) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (j *Jobs) Layout(x *ui.Ctx, r ui.Rect) {
 	j.Bounds = r
 	j.ctx = x
+	// Picked, the State filter takes the words of its choice
+	// (#asStateFilter.has-filter).
+	j.stateSel.FixedW = 64
+	if j.stateSel.Value != "" {
+		j.stateSel.FixedW = 150
+		if w := x.WindowSize().W; w > 0 && w <= 1024 {
+			j.stateSel.FixedW = 110
+		}
+	}
 	j.fitBar(x, r.W-15)
 	j.Children[0].Layout(x, r)
 }

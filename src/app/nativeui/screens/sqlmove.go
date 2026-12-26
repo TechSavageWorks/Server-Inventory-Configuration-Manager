@@ -1355,17 +1355,9 @@ func (s *SqlMove) render() {
 	s.syncMilestone(m)
 }
 
-// longLine is errLine: a long text shows its first sentence with Details.
+// longLine is errLine.
 func (s *SqlMove) longLine(text string, tone ui.Tone) ui.Widget {
-	l := ui.Text(text, 12.5, ui.WeightNormal, tone)
-	l.Wrap = true
-	if len([]rune(text)) <= 120 {
-		return l
-	}
-	l.Text = errHead(text)
-	row := ui.HBox(6, grow(l), ui.NewLinkButton("Details", func() { openDetails(s.ctx, "Details", text) }))
-	row.Align = ui.AlignCenter
-	return row
+	return errLineOf(text, 12.5, tone)
 }
 
 func (s *SqlMove) openAbout() {

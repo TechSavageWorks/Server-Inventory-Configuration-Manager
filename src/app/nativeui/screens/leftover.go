@@ -161,9 +161,7 @@ func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
 		box.Children = append(box.Children, w)
 	}
 	bad := func(s string) {
-		l := ui.Text(s, 12, ui.WeightNormal, ui.ToneBad)
-		l.Wrap = true
-		box.Children = append(box.Children, l)
+		box.Children = append(box.Children, errLineOf(s, 12, ui.ToneBad))
 	}
 	if lo.CreateError != "" && !busy {
 		bad(lo.CreateError)

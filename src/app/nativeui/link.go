@@ -23,6 +23,9 @@ type LinkButton struct {
 	InkSize float64
 	// Size, when set, is the text size, with no room around the words.
 	Size float64
+	// Plain keeps a link of its own Size in the weight of the words round it
+	// (.err-toggle).
+	Plain bool
 }
 
 // NewLinkButton makes a link-styled button.
@@ -33,6 +36,9 @@ func NewLinkButton(text string, onClick func()) *LinkButton {
 }
 
 func (b *LinkButton) font(x *Ctx) Font {
+	if b.Plain {
+		return x.Theme.SansFont(b.Size, WeightNormal)
+	}
 	if b.Size > 0 {
 		return x.Theme.SansFont(b.Size, WeightSemibold)
 	}
@@ -96,7 +102,7 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 		return
 	}
 	tx := b.Bounds.X
-	if !b.Flush {
+	if !b.Flush && !b.Plain {
 		tx += 4 * x.Sp()
 	}
 	TextCentered(c, f, col, tx, b.Bounds, b.Text)

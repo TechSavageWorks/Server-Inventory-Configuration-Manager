@@ -242,6 +242,7 @@ func NewHosts(api API) *Hosts {
 	bar.Align = ui.AlignEnd
 
 	h.list = ui.NewList(h.columns(), func() []string { return h.keys })
+	h.list.Frame = 10
 	h.list.Squeeze = 0.95
 	remember(h.list, "haTable", func() *Places { return h.Places })
 	h.nothing = emptyCell("Nothing discovered yet", "Read a host, servers or Active Directory in Discovery and they show up here.",
