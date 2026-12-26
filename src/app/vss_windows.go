@@ -171,11 +171,14 @@ func vssCreateSnapshotSet(volumes []string) (*vssSnapshotSet, error) {
 	if len(volumes) == 0 {
 		return nil, errors.New("no volumes to take shadow copies of")
 	}
+	vssCreateMu.Lock()
+	defer vssCreateMu.Unlock()
+	if agentWriterProblem != nil {
+		return nil, agentWriterProblem
+	}
 	if err := vssAPI.Load(); err != nil {
 		return nil, fmt.Errorf("Volume Shadow Copy is not available: %w", err)
 	}
-	vssCreateMu.Lock()
-	defer vssCreateMu.Unlock()
 	var lastErr error
 	for attempt := 0; attempt < 4; attempt++ {
 		if attempt > 0 {

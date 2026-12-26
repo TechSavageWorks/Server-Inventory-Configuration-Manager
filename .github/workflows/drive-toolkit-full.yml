@@ -8,6 +8,10 @@ on:
     paths: ['src/app/drive_move_every_test.go', 'scripts/test_drive_toolkit_buttons.sh', 'scripts/Get-DriveToolkitRelease.ps1', '.github/workflows/drive-toolkit-full.yml']
 permissions:
   contents: read
+concurrency:
+  # A newer commit of a pull request takes the place of the last one.
+  group: drive-toolkit-full-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 jobs:
   buttons:
     # The batch from release/next to main holds only what was tested there.
