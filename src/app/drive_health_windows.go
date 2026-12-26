@@ -51,6 +51,16 @@ wait:
 	}
 }
 
+// hpNote writes what the drives report about themselves into the log, so that a
+// drive that gets worse during the work can be told from a bad connection.
+func hpNote(log mvLog, when string, disks ...mvDisk) {
+	disks = append([]mvDisk(nil), disks...)
+	hpReadAll(disks)
+	for _, d := range disks {
+		log("Health of %s (disk %d) %s: %s.", mvDriveName(d), d.Number, when, hpLine(*d.Check))
+	}
+}
+
 func hpReadDrive(number int, bus, device string) hpCheck {
 	path, err := windows.UTF16PtrFromString(fmt.Sprintf(`\\.\PhysicalDrive%d`, number))
 	if err != nil {

@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"strings"
 )
 
 const (
@@ -99,6 +100,29 @@ func hpNVMe(log []byte) (hpCheck, bool) {
 		h.add(hpWatch, hpHot)
 	}
 	return h, true
+}
+
+// hpLine is one drive's report for the log.
+func hpLine(h hpCheck) string {
+	parts := []string{}
+	add := func(name string, n int64, unit string) {
+		if n != hpNone {
+			parts = append(parts, name+" "+hpNumber(n)+unit)
+		}
+	}
+	add("errors of its own", h.Errors, "")
+	add("temperature", int64(h.Celsius), " °C")
+	add("life used", int64(h.Used), "%")
+	add("hours on", h.Hours, "")
+	add("starts", h.Starts, "")
+	if len(parts) == 0 {
+		return "no report"
+	}
+	line := strings.Join(parts, ", ")
+	if len(h.Why) > 0 {
+		line += ". " + strings.TrimSuffix(strings.Join(h.Why, " "), ".")
+	}
+	return line
 }
 
 func hpTimes(n int64) string {

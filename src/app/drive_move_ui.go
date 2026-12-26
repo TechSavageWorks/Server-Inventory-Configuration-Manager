@@ -863,6 +863,7 @@ func (s *mvScreen) freezes() string {
 	if d.Bus == "USB" {
 		text += " The cause is often the USB connection. If it goes on, cancel, plug the drive straight into the computer instead of a USB hub, with another cable if you have one, and start again."
 	}
+	text += " If it keeps freezing after that, the drive itself may be failing: look at Drive health, and don't keep the only copy of anything on it."
 	return text
 }
 

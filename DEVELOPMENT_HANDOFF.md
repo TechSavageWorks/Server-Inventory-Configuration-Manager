@@ -1,3 +1,8 @@
+## New migration checks and 3.6.65 (2026-12-26)
+
+- [The New migration fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1397) sends Check disk and Start from a restored copy under the names the program reads (`path`, `packagePath`). A package that cannot be read keeps the operator on Review and adds no plan. `scripts/test_workspace.cjs` now refuses a missing path, as the program does. No real disk image or package was used.
+- It ships as 3.6.65, after [the 3.6.64 batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1400) is published. Do not merge it while that batch is open.
+
 ## Phase 7 · Windows System Writer (2026-12-26)
 
 - The [isolated comparison](docs/VALIDATION.md#december-26-windows-system-writer-callback) reproduced the access error in [a Windows test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51916595797/job/160521682306). The default query returned 12 writers and missed the System Writer. The local callback permissions returned 14 writers, including one stable System Writer, without a new access error.

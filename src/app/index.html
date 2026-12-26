@@ -38853,8 +38853,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function nwInspectImage(){
     var o=nw.other;if(!trimText(o.imgSource)){o.imgErr=true;o.imgMsg='Choose a disk image file first.';renderNw();return;}
     o.imgBusy=true;o.imgErr=false;o.imgMsg='Checking disk…';renderNw();
-    request('POST','/api/convert/inspect',{source:trimText(o.imgSource)},function(err,data){
-      o.imgBusy=false;o.imgErr=!!err;o.imgMsg=err||((data&&data.format?String(data.format).toUpperCase():'Disk')+' ready.');renderNw();
+    request('POST','/api/convert/inspect',{path:trimText(o.imgSource),format:o.imgFormat||'vhdx'},function(err,data){
+      o.imgBusy=false;o.imgErr=!!err;o.imgMsg=err||((data&&data.info&&data.info.format?String(data.info.format).toUpperCase():'Disk')+' ready.');renderNw();
     });
   }
   function nwReadSql(){
@@ -40050,7 +40050,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       return;
     }
     if(nw.source==='roles'&&nw.method==='restorepkg'&&trimText(o.rolePkg)){
-      request('POST','/api/restore/scan',{path:trimText(o.rolePkg)},function(){
+      request('POST','/api/restore/scan',{packagePath:trimText(o.rolePkg)},function(err){
+        if(err){fail(err);return;}
         commitPlan(['task:restore'],'task:restore');
       });
       return;
