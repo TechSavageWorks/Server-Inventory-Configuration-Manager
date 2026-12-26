@@ -57,6 +57,7 @@ func (a *application) vsWatchSweep(parent context.Context) {
 					if err != nil {
 						status.Mode, status.Detail = "unavailable", "The source journal could not be read. The regular schedule still applies."
 					} else {
+						reply.Changes = vsDropAliasChanges(reply.Changes, vsAliasOn(`\\`+plan.Source+`\`+p.Letter+`$`, p))
 						selection := vsWatchSelect(p, reply, &status)
 						if status.Mode == "pending" || status.Mode == "idle" {
 							a.vsWatchApply(ctx, plan, p, selection, reply.Cursor.Next, status, a.vsWatchTransfer)

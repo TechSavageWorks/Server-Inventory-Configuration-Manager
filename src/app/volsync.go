@@ -40,15 +40,18 @@ type vsPair struct {
 	TotalBytes         int64          `json:"totalBytes"`
 	ShadowStorageBytes int64          `json:"shadowStorageBytes,omitempty"`
 	Dest               string         `json:"dest"` // a volume of this computer: "X:\" or an access path folder
-	DestUsed           int64          `json:"destUsed"`
-	DestTotal          int64          `json:"destTotal"`
-	State              string         `json:"state"` // "", running, done, failed
-	Step               string         `json:"step,omitempty"`
-	LastPass           time.Time      `json:"lastPass,omitempty"`
-	LastOK             time.Time      `json:"lastOk,omitempty"`
-	LastFinal          bool           `json:"lastFinal,omitempty"`
-	FinalAt            time.Time      `json:"finalAt,omitempty"`
-	FinalOK            bool           `json:"finalOk,omitempty"`
+	// DestProblem is why that destination cannot be used now (rule 476). It
+	// is worked out for the readiness and never saved.
+	DestProblem string    `json:"destProblem,omitempty"`
+	DestUsed    int64     `json:"destUsed"`
+	DestTotal   int64     `json:"destTotal"`
+	State       string    `json:"state"` // "", running, done, failed
+	Step        string    `json:"step,omitempty"`
+	LastPass    time.Time `json:"lastPass,omitempty"`
+	LastOK      time.Time `json:"lastOk,omitempty"`
+	LastFinal   bool      `json:"lastFinal,omitempty"`
+	FinalAt     time.Time `json:"finalAt,omitempty"`
+	FinalOK     bool      `json:"finalOk,omitempty"`
 	// FinalBegan is when that last copy started (rule 438).
 	FinalBegan    time.Time      `json:"finalBegan,omitempty"`
 	Files         int64          `json:"files"`

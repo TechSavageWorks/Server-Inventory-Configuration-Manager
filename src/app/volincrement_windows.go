@@ -367,6 +367,7 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 	if !reply.Incremental || req.Since.ID == "" || req.Since.ID != mark.ID || mark.Next < req.Since.Next {
 		return mark, false
 	}
+	reply.Changes = vsDropAliasChanges(reply.Changes, vsAliasOn(source, p))
 	selection, e := vsSelectChanges(reply.Changes, p.System)
 	if e == nil {
 		filtered := selection.files[:0]

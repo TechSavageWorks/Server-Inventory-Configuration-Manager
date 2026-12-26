@@ -11,6 +11,9 @@ import (
 // The old server's agent answers again before its file sharing does (lab,
 // 2026-12-22): that failed pass must not be the last one.
 func TestADriveIsTriedAgainAfterANetworkCut(t *testing.T) {
+	was := vsPassGuard
+	defer func() { vsPassGuard = was }()
+	vsPassGuard = func(vsPair) error { return nil }      // the copy goes to a folder here, not to a mounted drive
 	for _, user := range []string{"", `EXAMPLE\admin`} { // the pass itself fails; the connection fails
 		a, _ := pauseTestApp(t)
 		a.serviceMode = user != "" // the service never copies without an account
