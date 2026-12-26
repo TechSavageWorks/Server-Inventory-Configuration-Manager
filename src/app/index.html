@@ -26488,7 +26488,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var wrap=el('label','vm-field rp-target','Goes to');
       if(rpSupportsFilesMode()){
         var targetLabel=rpActiveTargetName(),tidEdit=rpEditorTargetId();
-        var pl0=spec?rpEditPlan():rpEditorVsState()&&rpEditorVsState().plan;
+        var pl0=spec?rpEditPlan():rpFormPlan();
         // A disk of the old server goes to this computer either as a copy it
         // can start from, or as its files into a volume that only needs room
         // for the data they use (rule 197: one job, one list).
@@ -26536,6 +26536,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(tid){return (vs&&vs.remote&&vs.remote[tid])||(vs&&vs.target===tid?vs.state:null)||null;}
     return (vs&&vs.state)||null;
   }
+  // Rule 487: whether plan is of another job than the one on the form, and the form's own plan or null.
+  function vsOtherJob(plan){return !!(plan&&rpEditing&&!rpEditPlan()&&plan.agent&&(plan.agent!==rpEditing.agent||(plan.job&&rpJob(plan.agent,plan.job))));}
+  function rpFormPlan(){var pl=(rpEditorVsState()||{}).plan||null;return vsOtherJob(pl)?null:pl;}
   function rpEditPlan(){var st=rpEditorVsState(),pl=st&&st.plan,e=rpEditing;if(!pl||!e){return null;}
     if(pl.job&&e.id&&pl.job===e.id&&(!pl.agent||pl.agent===e.agent)){return pl;}
     if(pl.agent&&pl.job&&rpJob(pl.agent,pl.job)){return null;}
@@ -26560,13 +26563,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpFilesWanted(){return Array.prototype.some.call(document.querySelectorAll('#rpJobDisks [data-rp-disk]:checked'),function(i){var h=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');return !!(h&&(h.value==='files'||h.value==='sysfiles'||h.value==='auto'));});}
   // The system disk's choice: "auto" follows what the application chose once
   // the old server's drives are read.
-  function rpSysFiles(v){var st=rpEditorVsState(),pl=st&&st.plan;return v==='sysfiles'||(v==='auto'&&!!pl&&pl.systemMethod==='files');}
+  function rpSysFiles(v){var pl=rpFormPlan();return v==='sysfiles'||(v==='auto'&&!!pl&&pl.systemMethod==='files');}
   function rpSysAutoText(pl){if(!pl||!pl.systemMethod){return 'Choose for me (after reading its drives below)';}return 'Choose for me: '+(pl.systemMethod==='files'?'its files, swapped in at the restart':'a copy of the disk (VHDX)');}
   // A refused choice goes back to what was set and says why under the
   // choice, never silently (James 2026-12-09: it "just reverts instantly").
   var rpSysErr='';function rpSysWhy(text){rpSysErr=text||'';var w=document.querySelector('#rpJobDisks [data-rp-sys-why]');if(w){w.textContent=rpSysErr;w.classList.toggle('error',!!rpSysErr);w.classList.toggle('migrate-inline-status',!!rpSysErr);}}
-  function rpSysPost(v){var tid=rpEditorTargetId(),st=rpEditorVsState(),pl=st&&st.plan,h=document.querySelector('#rpJobDisks [data-rp-how] option[value="auto"]'),sel=h&&h.parentNode;var back=function(){if(sel){sel.value=pl&&pl.systemSet?(pl.systemMethod==='files'?'sysfiles':'vhdx'):'auto';}};
-    if(!pl||!vmArr(pl.pairs).some(function(p){return p.system;})){if(v==='auto'){return;}back();rpSysWhy('Read the old server\'s drives first: click Read its drives below, then choose again.');var r=byId('vsRead');if(r){r.scrollIntoView({block:'nearest'});}return;}
+  function rpSysPost(v){var tid=rpEditorTargetId(),pl=rpFormPlan(),held=(rpEditorVsState()||{}).plan,h=document.querySelector('#rpJobDisks [data-rp-how] option[value="auto"]'),sel=h&&h.parentNode;var back=function(){if(sel){sel.value=pl&&pl.systemSet?(pl.systemMethod==='files'?'sysfiles':'vhdx'):'auto';}};
+    if(!pl||!vmArr(pl.pairs).some(function(p){return p.system;})){if(v==='auto'){return;}back();if(!pl&&held){rpSysWhy('This target is set up for the drives of '+held.source+', in another job. Choose another target for this job.');return;}rpSysWhy('Read the old server\'s drives first: click Read its drives below, then choose again.');var r=byId('vsRead');if(r){r.scrollIntoView({block:'nearest'});}return;}
     var edit=rpEditing;
     if(!edit||edit.checkingSystem||edit.readingDisks||edit.readFailed){back();return;}
     rpSysWhy('');edit.checkingSystem=true;rpSysSync();syncRpButtons();
@@ -26579,12 +26582,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }
       rpSysSync();syncRpButtons();
     },tid);}
-  function rpSysSync(){var h=null;Array.prototype.forEach.call(document.querySelectorAll('#rpJobDisks [data-rp-how]'),function(x){if(x.querySelector('option[value="auto"]')){h=x;}});if(!h){return;}var st=rpEditorVsState(),pl=st&&st.plan,auto=h.querySelector('option[value="auto"]');var box=byId('rpJobDisks'),id=h.getAttribute('data-rp-how'),check=box.querySelector('[data-rp-disk="'+id+'"]');
+  function rpSysSync(){var h=null;Array.prototype.forEach.call(document.querySelectorAll('#rpJobDisks [data-rp-how]'),function(x){if(x.querySelector('option[value="auto"]')){h=x;}});if(!h){return;}var pl=rpFormPlan(),auto=h.querySelector('option[value="auto"]');var box=byId('rpJobDisks'),id=h.getAttribute('data-rp-how'),check=box.querySelector('[data-rp-disk="'+id+'"]');
     h.disabled=!!(rpEditing&&(rpEditing.checkingSystem||rpEditing.readingDisks||rpEditing.readFailed));
     if(h.disabled){var note=h.parentNode.querySelector('[data-rp-sys-why]');if(note){note.textContent=rpEditing.readFailed?'Refresh disks to confirm this choice.':rpEditing.readingDisks?'Checking the disk list…':'Checking available space and existing Windows files…';}return;}
     var disk=vmArr(rpDisks).filter(function(d){return String(d.id)===id;})[0],spec=rpEditing&&rpEditing.spec;
     if(spec&&disk&&disk.system&&check&&!box.hasAttribute('data-touched')&&!box.querySelector('[data-rp-disk-new],[data-rp-disk-changed]')&&!vmArr(spec.disks).some(function(x){return String(x.source)===id;})&&rpFilesDefault(disk,spec,{})){
-      check.checked=true;if(pl.systemSet){h.value='sysfiles';}
+      check.checked=true;if(pl&&pl.systemSet){h.value='sysfiles';}
     }
     auto.textContent=rpSysAutoText(pl);if(rpSysErr.indexOf('Read the old server')===0&&pl&&vmArr(pl.pairs).some(function(p){return p.system;})){rpSysWhy('');}var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why&&!rpSysErr){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}
     rpDiskFields();
@@ -26598,7 +26601,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // Physical disks use the disk schedule too. Only VHDX targets use allocation.
   function rpDiskFields(){
-    var plan=(rpEditorVsState()||{}).plan,files=false,blocks=false,vhdx=false;
+    var plan=rpFormPlan(),files=false,blocks=false,vhdx=false;
     byId('rpJobDisks').querySelectorAll('[data-rp-disk]:checked').forEach(function(i){
       var row=i.closest('.rp-disk-row'),how=row.querySelector('[data-rp-how]'),mode=how&&how.value;
       if(mode==='auto'){mode=plan&&plan.systemMethod;}
@@ -27152,7 +27155,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(spec.receiver.code&&spec.receiver.code.replace(/[\s-]/g,'').length!==20){vmSetStatus('rpJobStatus','Type the 20-character pairing code the receiver shows.',true);return;}
     }
     var files=rpSupportsFilesMode()&&rpFilesWanted();
-    var vsSt=rpEditorVsState(),vplan=vsSt&&vsSt.plan,sysAsFiles=false,sysPending=false;
+    var vplan=rpFormPlan(),sysAsFiles=false,sysPending=false;
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){var id=i.getAttribute('data-rp-disk'),how=byId('rpJobDisks').querySelector('[data-rp-how="'+id+'"]');if(rpSupportsFilesMode()&&how&&how.value==='files'){return;}
       if(rpSupportsFilesMode()&&how&&(how.value==='sysfiles'||how.value==='auto')){if(!vplan||!vplan.systemMethod){sysPending=true;return;}if(rpSysFiles(how.value)){sysAsFiles=true;return;}}
       var entry={source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value),size:Number(i.getAttribute('data-rp-size'))||0,serial:i.getAttribute('data-rp-serial')||''};
@@ -30665,6 +30668,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(run.state==='needs-you'&&waits){
         // Rule 299: the paused part's findings and answers, on the step.
         now.appendChild(cfPauseCard(cv.paused,{readOnly:!!(o.noFix||!o.agent),agent:o.agent,job:cv.job,post:o.agent?lcPost(o.agent,cv.job):null}));
+      }else if(run.state==='failed'&&rolled){
+        now.appendChild(el('div','vm-note lc-rolled','Rolled back '+fmtWhen(cv.rolledBack)+': the old server runs again. The next Cut over runs every step from the start.'));
       }else if(run.state==='failed'&&cv.error&&!cv.running){
         now.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+cv.error+(/Continue the cutover/.test(cv.error)?'':' Fix it and choose Continue the cutover: done steps are skipped.')));
         if(!o.noFix&&o.agent){var fx=lcFix(o.agent,cv.job),b=el('button','primary-button',fx.text);b.type='button';b.setAttribute('data-lc-fix',fx.id);b.addEventListener('click',fx.go);var row=el('div','about-actions');row.appendChild(b);now.appendChild(row);}
@@ -33522,11 +33527,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     vsNetRender();
     var st=vs.state||{},plan=st.plan||null,running=!!st.running,body=byId('vsBody');
     if(plan&&!byId('vsSource').value&&(!rpEditing||rpEditPlan())&&document.activeElement!==byId('vsSource')){byId('vsSource').value=plan.source||'';}
-    var dests=vmArr(st.dests),disks=vmArr(st.blankDisks),pairs=plan?vmArr(plan.pairs):[];
+    var dests=vmArr(st.dests),disks=vmArr(st.blankDisks);
+    // Rule 487: the target may hold the drives of another job's server. This job's form never shows them as its own.
+    var other=vsOtherJob(plan),pairs=plan&&!other?vmArr(plan.pairs):[];
     var tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer';
-    var sig=JSON.stringify([pairs,dests,disks,running,plan&&plan.systemMethod,plan&&plan.systemWhy,tid]);rpSysSync();
+    var sig=JSON.stringify([pairs,dests,disks,running,plan&&plan.systemMethod,plan&&plan.systemWhy,tid,other&&plan.source]);rpSysSync();
     if(body.getAttribute('data-sig')!==sig){body.setAttribute('data-sig',sig);body.textContent='';
-      if(!pairs.length){var tr=document.createElement('tr'),td=el('td','vm-note',plan?'The old server has no other drives with data.':'Read the old server\'s drives first.');td.colSpan=5;tr.appendChild(td);body.appendChild(tr);}
+      if(!pairs.length){var tr=document.createElement('tr'),td=el('td','vm-note',other?'This target is set up for the drives of '+plan.source+', in another job. A target copies the drives of one server at a time, so choose another target for this job.':plan?'The old server has no other drives with data.':'Read the old server\'s drives first.');td.colSpan=5;tr.appendChild(td);body.appendChild(tr);}
       pairs.forEach(function(p){
         var tr=document.createElement('tr');tr.setAttribute('data-vs-letter',p.letter);
         var d=el('td','',p.letter+':'+(p.label?' '+p.label:''));tr.appendChild(d);
@@ -33554,17 +33561,18 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       });
     }
     var ready=pairs.some(function(p){return p.dest;});
-    var ev=byId('vsEvery');if(document.activeElement!==ev){ev.value=String(plan&&plan.every||0);}
-    vsRenderKeep(plan);
-    ev.disabled=!plan;
-    vsRenderWatch(plan,tid);
+    var ev=byId('vsEvery');if(document.activeElement!==ev){ev.value=String(!other&&plan&&plan.every||0);}
+    vsRenderKeep(other?null:plan);
+    ev.disabled=!plan||other;
+    vsRenderWatch(other?null:plan,tid);
     var nativeHold=!!(plan&&plan.native);
     body.inert=nativeHold;
     byId('vsNative').textContent=nativeHold?'Native copy status…':'Native replication…';
-    byId('vsRead').disabled=running||nativeHold;byId('vsForget').disabled=running||!plan||nativeHold;
-    byId('vsFinal').disabled=running||!ready||!!(plan&&plan.paused);byId('vsStop').disabled=!running;
+    byId('vsRead').disabled=running||nativeHold;byId('vsForget').disabled=running||!plan||nativeHold||other;
+    byId('vsFinal').disabled=running||!ready||!!(plan&&plan.paused);byId('vsStop').disabled=!running||other;
     var why='';
-    if(nativeHold){why='File copies are paused for native replication. Check the copy before making changes.';}
+    if(other){why='';}
+    else if(nativeHold){why='File copies are paused for native replication. Check the copy before making changes.';}
     else if(running){why='Copying the old server\'s drives…';}
     else if(st.error){why=st.error;}
     else if(plan&&!ready){why='Pick a volume of '+tName+', or an empty disk to format, for each drive you want.';}

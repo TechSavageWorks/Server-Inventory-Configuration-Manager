@@ -11099,6 +11099,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  await check('A live target move is one replication job: the system disk goes as a copy, the other drives as files into smaller volumes, and one Cut over shuts the old server down and prepares this computer',async()=>{const f=await fixture(browser);try{
   f.repl.local={hyperV:false,computer:'NEWSRV',running:true,folder:'D:\\Received',defaultFolder:'D:\\Received',port:44380,addresses:['192.0.2.41']};
   f.repl.agents=[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
+  f.volsync.plan={source:'OLD1',agent:'agX',job:'jX',user:'',every:15,systemMethod:'vhdx',pairs:[{letter:'D',label:'Data',fileSystem:'NTFS',usedBytes:1e9,totalBytes:2e9,dest:'X:\\',finalOk:false}]};
   await goTool(f,'replicate');await f.page.evaluate(()=>{document.querySelector('#vsSource').value='OTHERSRV';});// left by the last job; the check below wants this job's own server, never the last job's
 await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
@@ -11110,6 +11111,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(await f.page.locator('#vsBlock').isVisible());assert.equal(await f.page.locator('#vsSource').inputValue(),'OLDSRV');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpJobStatus').textContent.includes('Read the old server'));
   // Rule 486: another server's drives are replaced only after a question.
+  // Rule 487: the form never shows another job's drives as this job's own.
+  assert(/set up for the drives of OLD1, in another job/.test(await f.page.locator('#vsBody').textContent()),await f.page.locator('#vsBody').textContent());
+  assert(await f.page.locator('#vsFinal').isDisabled()&&await f.page.locator('#vsForget').isDisabled()&&await f.page.locator('#vsKeep').isDisabled()&&await f.page.locator('[data-vs-dest]').count()===0,'nothing of the other job can be started or changed here');
   f.volsync.refuseRead='The drives of OLD1 are set up on this target (D:). A target copies the drives of one server at a time.';
   await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>/OLD1 are set up/.test(document.querySelector('#cfmDialogText').textContent)&&document.querySelector('#cfmDialog').open);
   assert(!f.replCalls.some(c=>c.action==='volsync'&&c.body.replace),'nothing is replaced before the answer');
