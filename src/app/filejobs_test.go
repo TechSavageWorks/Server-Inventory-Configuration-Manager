@@ -1478,3 +1478,21 @@ func TestFileJobUndoInterruptedByARestartIsUndoFailed(t *testing.T) {
 		}
 	}
 }
+
+// A folder keeps the names of the files its last copy left out, since the
+// message says they are listed; the next complete copy clears them.
+func TestFileJobKeepsTheNamesOfFilesNotCopied(t *testing.T) {
+	job := ffTestJob()
+	name := job.Items[0].Name
+	locked := ffFailedFile{Path: `\\FS01\Data\open.xlsx`, Code: 32, Error: "in use"}
+	job.applyResult(ffEngineResult{Shares: []ffShareResult{{Name: name, Status: "failed", Message: "1 file(s) could not be copied.",
+		Files: []uint64{9, 1, 7, 0, 1, 0}, Verify: &ffShareVerify{FailedFiles: []ffFailedFile{locked}}}}}, time.Now())
+	if it := job.Items[0]; it.FailedFiles != 1 || len(it.NotCopied) != 1 || it.NotCopied[0] != locked {
+		t.Fatalf("the file's name was not kept: %+v", it)
+	}
+	job.applyResult(ffEngineResult{Shares: []ffShareResult{{Name: name, Status: "succeeded",
+		Files: []uint64{9, 1, 8, 0, 0, 0}, Verify: &ffShareVerify{}}}}, time.Now())
+	if it := job.Items[0]; it.FailedFiles != 0 || len(it.NotCopied) != 0 {
+		t.Fatalf("a complete copy still lists files: %+v", it)
+	}
+}

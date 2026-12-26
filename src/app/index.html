@@ -17606,6 +17606,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
     ffPaneRender();
   }
+  // ffNotCopied opens the files a folder's last copy left out, each with why.
+  function ffNotCopied(i){
+    var list=vmArr(i.notCopied);if(!list.length){return null;}
+    var n=Math.max(Number(i.failedFiles)||0,list.length),b=el('button','secondary-button iv-open','View '+vmPlural(n,'file')+' not copied');b.type='button';b.setAttribute('data-ff-failed',i.name);b.setAttribute('aria-haspopup','dialog');
+    b.addEventListener('click',function(){ivOpen({title:i.path+': '+vmPlural(n,'file')+' not copied',intro:'Each file with the reason. Files that were open or locked are usually copied by the next pass.',lines:list.map(function(f){return f.path+': '+(f.error||('Windows error '+f.code));}),more:n>list.length?'The first '+list.length+' are listed.':''});});
+    return b;
+  }
   function ffPaneRender(){
     var tb=byId('ffRows'),jobs=ffJobs(),d=dpPane('ff',{id:'ffPane',label:'Details of the selected job',bar:byId('ffBar')});
     dpRows(tb,d,function(id,byHand){ff.pick=id;if(byHand){place.pick.ff=id;placeSave();}ffPaneRender();});
@@ -17624,7 +17631,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       vmArr(j.items).forEach(function(i){var r=el('tr');r.setAttribute('data-ff-item',i.name);
         var fc=el('td');fc.appendChild(el('span','selectable',i.path));if(i.share){fc.appendChild(el('span','vm-note',' (share '+i.share+')'));}r.appendChild(fc);
         r.appendChild(el('td','selectable',i.destPath));r.appendChild(el('td','',i.destName||'Not shared'));
-        var st=el('td');if(i.status){st.appendChild(el('span','',i.status+(i.percent&&i.status!=='done'?' '+Math.round(i.percent)+'%':'')));}else{st.textContent=i.synced?'Copied':'Not copied yet';}if(i.message){st.title=i.message;}if(i.failedFiles){st.appendChild(el('span','vm-note',' '+i.failedFiles+' not copied'));}r.appendChild(st);
+        var st=el('td');if(i.status){st.appendChild(el('span','',i.status+(i.percent&&i.status!=='done'?' '+Math.round(i.percent)+'%':'')));}else{st.textContent=i.synced?'Copied':'Not copied yet';}if(i.message){st.title=i.message;}if(i.failedFiles){st.appendChild(document.createTextNode(' '));st.appendChild(ffNotCopied(i)||el('span','vm-note',i.failedFiles+' not copied'));}r.appendChild(st);
         r.appendChild(el('td','',i.files?String(i.files):''));r.appendChild(el('td','',i.bytes?formatBytesShort(i.bytes):''));r.appendChild(el('td','',mpTime(i.lastSync)||''));body.appendChild(r);});
       t.appendChild(body);var tw=el('div','vm-table-wrap');tw.appendChild(t);main.appendChild(el('h4','rb-heading','Folders'));main.appendChild(tw);
       // Check result.

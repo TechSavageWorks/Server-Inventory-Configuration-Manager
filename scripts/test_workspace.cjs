@@ -10116,6 +10116,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
   assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
  }finally{await f.close();}});
+ await check('Replicate folders: files a copy left out are named with the reason',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to FS02',source:'FS01.corp.example.com',target:'FS02',state:'failed',minutes:15,lastError:'Data: 2 file(s) could not be copied; each file and why is listed below.',items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',status:'failed',failedFiles:2,notCopied:[{path:'\\\\FS01\\D$\\Data\\open.xlsx',code:32,error:'The file is in use.'},{path:'\\\\FS01\\D$\\Data\\locked.db',code:33}]}]}];
+  await goTool(f,'files');
+  await p.waitForSelector('tr[data-ff-job="fj1"]');
+  const open=p.locator('[data-ff-failed="Data"]');assert.equal(await open.innerText(),'View 2 files not copied');
+  await open.click();await p.waitForSelector('#ivDialog[open]');
+  const text=await p.locator('#ivDialog').innerText();
+  assert(text.includes('open.xlsx: The file is in use.')&&text.includes('locked.db: Windows error 33'),text);
+  if(process.env.SIMM_LM_SHOT){await p.keyboard.press('Escape');await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ff.png'});}
+ }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   await goTool(f,'files');

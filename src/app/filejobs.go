@@ -94,6 +94,8 @@ type ffItem struct {
 	Bytes       uint64       `json:"bytes,omitempty"`
 	Copied      uint64       `json:"copied,omitempty"`
 	FailedFiles uint64       `json:"failedFiles,omitempty"`
+	// NotCopied names the first of those files, each with Windows' reason.
+	NotCopied []ffFailedFile `json:"notCopied,omitempty"`
 }
 
 // ffShareDef is another share of the old server on an item's folder.
@@ -1237,6 +1239,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 				}
 				in.Items[i].Status, in.Items[i].Message, in.Items[i].LastSync = k.Status, k.Message, k.LastSync
 				in.Items[i].Files, in.Items[i].Bytes, in.Items[i].Copied, in.Items[i].FailedFiles = k.Files, k.Bytes, k.Copied, k.FailedFiles
+				in.Items[i].NotCopied = k.NotCopied
 			}
 		}
 		in.CreatedAt, in.LastSync, in.LastTry, in.Failures = old.CreatedAt, old.LastSync, old.LastTry, old.Failures
@@ -1568,6 +1571,10 @@ func (j *ffJob) applyResult(res ffEngineResult, now time.Time) (failed []string)
 			it.Status, it.Message, it.Percent = s.Status, s.Message, 0
 			if len(s.Files) == 6 {
 				it.Files, it.Copied, it.FailedFiles = s.Files[0], s.Files[1], s.Files[4]
+			}
+			it.NotCopied = nil
+			if s.Verify != nil {
+				it.NotCopied = append([]ffFailedFile(nil), s.Verify.FailedFiles...)
 			}
 			if len(s.Bytes) == 6 {
 				it.Bytes = s.Bytes[0]
