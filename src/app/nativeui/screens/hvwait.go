@@ -15,6 +15,8 @@ type HvWaitNow struct {
 	User       string `json:"user"`
 	Connecting bool   `json:"connecting"`
 	Text       string `json:"text"`
+	// Details are Windows' own words.
+	Details string `json:"details"`
 }
 
 // hvWaits is renderHvWait (data-hv-wait): one box per Hyper-V host the
@@ -22,6 +24,7 @@ type HvWaitNow struct {
 // The boxes are rebuilt only when the list changes, so typing is kept.
 type hvWaits struct {
 	ui.Node
+	ctx      *ui.Ctx
 	api      API
 	onUI     func(func())
 	relayout func()
@@ -38,6 +41,8 @@ type hvWaits struct {
 type hvWaitPart struct {
 	box    *NoteBox
 	text   *ui.Label
+	more   *ui.LinkButton
+	words  string
 	user   *ui.TextField
 	pass   *ui.TextField
 	rem    *ui.Checkbox
@@ -58,7 +63,7 @@ func newHvWaits(api API, onUI func(func()), relayout func()) *hvWaits {
 func (w *hvWaits) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	return ui.MeasureOf(x, w.Children[0], avail)
 }
-func (w *hvWaits) Layout(x *ui.Ctx, r ui.Rect)   { w.Bounds = r; w.Children[0].Layout(x, r) }
+func (w *hvWaits) Layout(x *ui.Ctx, r ui.Rect)   { w.ctx, w.Bounds = x, r; w.Children[0].Layout(x, r) }
 func (w *hvWaits) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &w.Node) }
 func (w *hvWaits) Event(*ui.Ctx, *ui.Event) bool { return false }
 
@@ -126,7 +131,7 @@ func (w *hvWaits) apply(si SignInState) {
 		// Only the words change while the boxes stay (the user may be typing).
 		for _, h := range list {
 			if p := w.parts[h.Host]; p != nil {
-				p.text.Text = h.Text
+				p.say(h)
 			}
 		}
 		w.relayout()
@@ -140,13 +145,18 @@ func (w *hvWaits) apply(si SignInState) {
 		if p == nil || h.Connecting {
 			p = w.build(h, si)
 		}
-		p.text.Text = h.Text
+		p.say(h)
 		keep[h.Host] = p
 		kids = append(kids, p.box)
 	}
 	w.parts = keep
 	w.Children[0].(*ui.Box).Children = kids
 	w.relayout()
+}
+
+func (p *hvWaitPart) say(h HvWaitNow) {
+	p.text.Text, p.words = h.Text, h.Details
+	p.more.Hidden = h.Details == ""
 }
 
 func (w *hvWaits) build(h HvWaitNow, si SignInState) *hvWaitPart {
@@ -157,7 +167,9 @@ func (w *hvWaits) build(h HvWaitNow, si SignInState) *hvWaitPart {
 	}
 	title := ui.Text(verb+"the Hyper-V host "+h.Host+" so the plans that use it can copy", 12.5, ui.WeightSemibold, ui.ToneText)
 	p.text = formHelp(h.Text)
-	kids := []ui.Widget{title, p.text}
+	p.more = ui.NewLinkButton("Details", func() { openDetails(w.ctx, h.Host, p.words) })
+	p.say(h)
+	kids := []ui.Widget{title, p.text, p.more}
 	if !h.Connecting {
 		host := h.Host
 		p.user = formInput("Account, for example EXAMPLE\\admin", 280)

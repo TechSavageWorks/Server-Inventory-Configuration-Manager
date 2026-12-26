@@ -54,7 +54,7 @@ func (f *ReplicateFolders) openFailover(j FfJob) {
 	if len(more) > 0 {
 		say += ", and " + strings.Join(more, ", ")
 	}
-	say += ". Undo puts everything back."
+	say += ". Undo puts the old server back; files saved on the new server by then stay on the new server."
 	down := false
 	var preview *FfPreview
 	gen := 0

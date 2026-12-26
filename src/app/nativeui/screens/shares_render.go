@@ -401,7 +401,7 @@ func (s *MoveShares) renderRun(m *MgState) {
 		chip := mgRunChip("attention", "Check again")
 		text := p.Message
 		if text == "" {
-			text = "Some files differ. Run the cutover again to copy them."
+			text = "Some files differ from the old share. Compare them before users save files here: a new cutover also removes files saved since."
 		}
 		if p.Verified {
 			chip, text = mgRunChip("done", "Live and verified"), "Matches the old share."

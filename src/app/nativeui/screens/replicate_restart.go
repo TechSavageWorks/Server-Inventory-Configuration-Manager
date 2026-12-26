@@ -1,0 +1,69 @@
+package screens
+
+import ui "serverinventory/src/app/nativeui"
+
+// A cutover that left the target prepared and its restart to a person
+// (rule 478): the job says so and restarts it on a press.
+
+// lcRestartOf is lcRestartOf: the target's name while its restart is left
+// to a person; empty once it restarted, or while it does not answer.
+func (r *Replicate) lcRestartOf(agent string, cv *LcView) string {
+	if agent == "" || cv == nil || r.state == nil || cv.Running || !cv.Done || cv.Error != "" || !cv.Armed || rpTime(cv.RolledBack) != "" {
+		return ""
+	}
+	prepared := false
+	for _, s := range cv.Steps {
+		if s.ID == "restart" {
+			return ""
+		}
+		prepared = prepared || s.ID == "prepare" && s.State == "done"
+	}
+	_, j, ok := r.job(agent, cv.Job)
+	if !prepared || !ok || j.Status.State != "cut-over" {
+		return ""
+	}
+	t := rpTargetForJob(r.state, j)
+	if t == nil {
+		return "This computer"
+	}
+	if !t.IsLocal && (!t.Live.Reachable || t.Live.Info == nil || !contains(t.Live.Info.Capabilities, "restart-prepared")) {
+		return ""
+	}
+	if n := targetName(*t); n != "" {
+		return n
+	}
+	return "This computer"
+}
+
+// lcRestartBox is lcRestartBox: what is left, and Restart.
+func (r *Replicate) lcRestartBox(agent string, cv *LcView, name string) ui.Widget {
+	k, job := lcStopKey(agent, cv), cv.Job
+	b := ui.PrimaryButton("Restart "+name+"…", nil)
+	b.OnClick = func() {
+		r.ask("Restart "+name, []string{name + " restarts now and starts as the old server. This computer first checks once more that the old server is off."}, "Restart now", false, func() {
+			if r.lcRestarting[k] {
+				return
+			}
+			if r.lcRestarting == nil {
+				r.lcRestarting = map[string]bool{}
+			}
+			r.lcRestarting[k] = true
+			r.refresh()
+			r.relayout()
+			r.lcPost(agent, job, map[string]any{"action": "restart-prepared"}, func(error, map[string]any) {
+				delete(r.lcRestarting, k)
+				r.refresh()
+				r.relayout()
+			})
+		})
+	}
+	if r.lcRestarting[k] {
+		b.Text, b.Disabled = "Restarting…", true
+	}
+	title := ui.Text(name+" is ready. Restart it to finish the move", 13, ui.WeightSemibold, ui.ToneText)
+	title.Wrap = true
+	box := ui.VBox(8, title,
+		formHelp("It then starts as the old server, with its name and address. The old server's services stay stopped until then. Restarting "+name+" in Windows does the same."), ui.HBox(8, b))
+	box.StyleFn = lcNowStyle
+	return box
+}

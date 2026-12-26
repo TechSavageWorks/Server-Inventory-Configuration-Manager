@@ -958,9 +958,8 @@ func (s *ServerList) checkLine(server string, c RdCheck) ui.Widget {
 
 // dangerAlert is the page's .restore-alert.danger box.
 func dangerAlert(text string) ui.Widget {
-	l := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneText)
-	l.Wrap = true
-	nb := &NoteBox{Fill: ui.Hex("#fff4f3"), Line: ui.Hex("#f1b3ad"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+	l := bodyText(text, 12, ui.WeightNormal, "#8c2626")
+	nb := &NoteBox{Fill: ui.Hex("#fff2f2"), Line: ui.Hex("#f0b4b4"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
 	nb.Children = []ui.Widget{l}
 	return nb
 }

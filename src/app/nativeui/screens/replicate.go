@@ -47,10 +47,11 @@ type Replicate struct {
 	jdRedraw func()
 	// rvRedraw redraws an open Protect in reverse window after each read
 	// (rvComparisonRead).
-	rvRedraw func()
-	isoJobs  *ui.Button
-	unRedraw func()
-	unTimer  bool
+	rvRedraw     func()
+	isoJobs      *ui.Button
+	unRedraw     func()
+	unTimer      bool
+	lcRestarting map[string]bool // agent|job|start: Restart was pressed
 	// lcAsking holds the silent cutovers Check now asks about, lcStops what
 	// came of Stop the cutover, lmTold until when a roll back may still be
 	// telling the target (rules 445 to 447), lmRedraw redraws an open Roll

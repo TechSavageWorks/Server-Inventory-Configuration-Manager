@@ -50,7 +50,15 @@ type FfItem struct {
 	Files                 float64        `json:"files,omitempty"`
 	Bytes                 float64        `json:"bytes,omitempty"`
 	FailedFiles           float64        `json:"failedFiles,omitempty"`
+	NotCopied             []FfNotCopied  `json:"notCopied,omitempty"`
 	Extra                 map[string]any `json:"-"`
+}
+
+// FfNotCopied is a file the last copy left out, and why.
+type FfNotCopied struct {
+	Path  string `json:"path"`
+	Code  int    `json:"code,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // UnmarshalJSON keeps every field of the item, also those the window does
@@ -135,8 +143,12 @@ type FfJob struct {
 	SourceHeld    bool        `json:"sourceHeld"`
 	TargetHeld    bool        `json:"targetHeld"`
 	Check         *FfCheck    `json:"check"`
-	TotalBytes    float64     `json:"totalBytes"`
-	TotalFiles    float64     `json:"totalFiles"`
+	// CopyHeld is true from an Undo until a person starts the copies again,
+	// and CopyRisk says what a copy would remove (rule 481).
+	CopyHeld   bool    `json:"copyHeld"`
+	CopyRisk   string  `json:"copyRisk"`
+	TotalBytes float64 `json:"totalBytes"`
+	TotalFiles float64 `json:"totalFiles"`
 }
 
 // FfState is GET /api/filejobs.
@@ -235,6 +247,9 @@ func ffHint(j FfJob, this string) string {
 	case "new":
 		return "Not copied yet"
 	case "paused":
+		if j.CopyHeld {
+			return "Off since the undo"
+		}
 		return "Paused"
 	case "failedover":
 		return "Running on " + ffShort(ffTargetName(j, this))
@@ -253,6 +268,10 @@ func ffFixAct(j FfJob) (string, string) {
 		return "undo", "Undo failover…"
 	case "new":
 		return "sync", "Start copying"
+	case "paused":
+		if j.CopyHeld {
+			return "resume", "Start copying…"
+		}
 	}
 	return "", ""
 }

@@ -146,3 +146,18 @@ func ErrorExplain(text string) *ErrorHelp {
 	}
 	return nil
 }
+
+// msgPart is msgParts of a plain error: what happened, what to do, and the
+// full words for Details.
+type msgPart struct{ Say, Do, Details string }
+
+func msgParts(raw string) msgPart {
+	raw = strings.TrimSpace(raw)
+	if e := ErrorExplain(raw); e != nil {
+		return msgPart{e.Title + ".", e.Text, raw}
+	}
+	if len([]rune(raw)) > 140 {
+		return msgPart{errHead(raw), "", raw}
+	}
+	return msgPart{Say: raw}
+}

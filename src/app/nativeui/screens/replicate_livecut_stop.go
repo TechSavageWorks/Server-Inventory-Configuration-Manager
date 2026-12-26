@@ -132,6 +132,8 @@ func (r *Replicate) lcDownNote(cv *LcView, agent string, away, rolled bool) stri
 		return "The old server's services stopped at " + since + ". This computer did not hear when the moved server took over."
 	case away:
 		return "The old server's services stopped at " + since + "."
+	case r.lcRestartOf(agent, cv) != "":
+		return "The old server's services have been stopped since " + since + ". The move ends once the target restarts."
 	case cv.Done:
 		if end, ok := lcParse(rpTime(cv.Finished)); ok && end.After(at) {
 			return "The old server's services were down for " + lcClock(end.Sub(at).Seconds()) + " up to the restart, from " + since + " on."

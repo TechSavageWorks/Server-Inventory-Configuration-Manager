@@ -170,10 +170,18 @@ func cfmAsk(x *ui.Ctx, title string, paras []string, button string, fn func()) {
 // cfmAskAlways is cfmAsk with force: the window asks whatever the style,
 // for a step with no tick box of its own (removing an API key).
 func cfmAskAlways(x *ui.Ctx, title string, paras []string, button string, fn func()) {
+	cfmAskAlert(x, title, "", paras, button, fn)
+}
+
+// cfmAskAlert is cfmAskAlways with a red box first: what would be lost.
+func cfmAskAlert(x *ui.Ctx, title, alert string, paras []string, button string, fn func()) {
 	if x == nil {
 		return
 	}
 	body := ui.VBox(10)
+	if alert != "" {
+		body.Children = append(body.Children, dangerAlert(alert))
+	}
 	for _, p := range paras {
 		if p != "" {
 			body.Children = append(body.Children, formHelp(p))

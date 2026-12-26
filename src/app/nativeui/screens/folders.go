@@ -379,7 +379,9 @@ func (f *ReplicateFolders) actions(j FfJob) [][2]string {
 		add("check", "Check")
 	}
 	if j.Paused && !fo {
-		add("resume", "Resume")
+		if !j.CopyHeld {
+			add("resume", "Resume")
+		}
 	} else if !j.Paused && !fo && j.State != "failingover" && j.State != "undoing" {
 		add("pause", "Pause")
 	}
@@ -446,6 +448,9 @@ func (f *ReplicateFolders) showPane() {
 	var main []ui.Widget
 	if short, text, pct, ok := ffWork(j); ok {
 		main = append(main, workLine(short, text, pct))
+	}
+	if j.CopyHeld {
+		main = append(main, rdyText("The failover was undone and the copies are off. "+j.CopyRisk+" Save those files elsewhere before you start copying again.", ui.ToneWarn))
 	}
 	if j.LastError != "" {
 		main = append(main, f.errLine2(j.LastError))
@@ -555,7 +560,8 @@ func (f *ReplicateFolders) errLine2(text string) ui.Widget {
 func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 	items := j.Items
 	var rows [][]string
-	for _, i := range items {
+	buttons := map[[2]int]ui.MiniButton{}
+	for n, i := range items {
 		folder := i.Path
 		if i.Share != "" {
 			folder += " (share " + i.Share + ")"
@@ -574,7 +580,9 @@ func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 		case i.Synced:
 			st = "Copied"
 		}
-		if i.FailedFiles > 0 {
+		if b, ok := f.notCopied(i); ok {
+			buttons[[2]int{n, 3}] = b
+		} else if i.FailedFiles > 0 {
 			st += fmt.Sprintf(" %d not copied", int(i.FailedFiles))
 		}
 		files, size := "", ""
@@ -586,7 +594,39 @@ func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
 		}
 		rows = append(rows, []string{folder, i.DestPath, as, st, files, size, FmtWhen(i.LastSync, f.Now(), false)})
 	}
-	return paneTable([]string{"Folder", "Goes to", "Shared as", "State", "Files", "Size", "Last copy"}, rows, nil)
+	t := ui.NewMiniTable([]string{"Folder", "Goes to", "Shared as", "State", "Files", "Size", "Last copy"}, rows, nil)
+	t.Buttons = buttons
+	h := ui.NewHScroll(t)
+	h.Fit = true
+	return h
+}
+
+// notCopied is ffNotCopied: a button that opens the files a folder's last
+// copy left out, each with why.
+func (f *ReplicateFolders) notCopied(i FfItem) (ui.MiniButton, bool) {
+	list := i.NotCopied
+	if len(list) == 0 {
+		return ui.MiniButton{}, false
+	}
+	n := int(i.FailedFiles)
+	if n < len(list) {
+		n = len(list)
+	}
+	files := plural(n, "file") + " not copied"
+	return ui.MiniButton{Text: "View " + files, OnClick: func() {
+		lines := []string{"Each file with the reason. Files that were open or locked are usually copied by the next pass.", ""}
+		for _, x := range list {
+			why := x.Error
+			if why == "" {
+				why = fmt.Sprintf("Windows error %d", x.Code)
+			}
+			lines = append(lines, x.Path+": "+why)
+		}
+		if n > len(list) {
+			lines = append(lines, "", fmt.Sprintf("The first %d are listed.", len(list)))
+		}
+		openDetails(f.ctx, i.Path+": "+files, strings.Join(lines, "\n"))
+	}}, true
 }
 
 // facts is dpFacts for the job.
@@ -671,9 +711,9 @@ func (f *ReplicateFolders) act(act, id string) {
 		f.openPasswords(j)
 		return
 	case "undo":
-		old := ffShort(j.Source)
+		old, tgt := ffShort(j.Source), ffShort(ffTargetName(j, f.this()))
 		openMigrateDialog(f.ctx, f.api, f.onUI, f.relayout, migrateDialog{Title: "Undo the failover of " + j.Name,
-			Paras: []string{"The new server stops sharing the folders, gives back the old server's address and name and removes any DNS change, then the old server is started again if it was shut down. The files on the new server are kept."},
+			Paras: []string{"The new server stops sharing the folders, gives back the old server's address and name and removes any DNS change, then you start " + old + " again if it was shut down. Files saved on " + tgt + " since the failover stay there, but they are not copied to " + old + ". The copies stay off until you start them again."},
 			Label: "Old server", Expected: old, Button: "Undo failover", Understand: "I understand " + old + " takes the shares back now",
 			Path: "/api/filejobs", Body: map[string]any{"action": "undo", "id": j.ID}, Field: "confirm",
 			After: func() { go f.load() }, Failed: f.fail})
@@ -689,6 +729,14 @@ func (f *ReplicateFolders) act(act, id string) {
 		cfmAskAlways(f.ctx, "Forget the passwords of "+j.Name, []string{"The job stops copying until you type them again."}, "Forget", func() {
 			f.postAct(map[string]any{"action": "forget", "id": id}, nil)
 		})
+		return
+	}
+	if j.CopyHeld && (act == "resume" || act == "sync") {
+		old := ffShort(j.Source)
+		cfmAskAlert(f.ctx, "Start copying "+j.Name+" again", j.CopyRisk,
+			[]string{"Copying makes the folders on " + ffShort(ffTargetName(j, f.this())) + " match " + old + " again. First save every file you still need from there to a folder outside this job."}, "Start copying", func() {
+				f.postAct(map[string]any{"action": act, "id": id, "confirm": old}, nil)
+			})
 		return
 	}
 	f.postAct(map[string]any{"action": act, "id": id}, nil)

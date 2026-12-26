@@ -745,7 +745,7 @@ func (sc *cnScreen) render() {
 	if !show {
 		return
 	}
-	title, text := "", ""
+	title, text, more, details := "", "", "", ""
 	var actions []ui.Widget
 	action := func(label string, primary bool, fn func()) {
 		b := newCnBtn(label, fn)
@@ -764,7 +764,12 @@ func (sc *cnScreen) render() {
 		}
 		text += "."
 	case s.err != "":
-		title, text = "The console could not open", s.err
+		title = "The console could not open"
+		m := msgParts(s.err)
+		text, more, details = m.Say, m.Do, m.Details
+		if host := s.target.Host; host != "" {
+			text, more = strings.Replace(text, "that server", host, 1), strings.Replace(more, "that server", host, 1)
+		}
 		action("Try again", true, func() { c.Open(c.x, s.target) })
 		if s.needSignIn != "" {
 			label := "Connect to " + cnPlatformName(s.needSignIn)
@@ -788,11 +793,22 @@ func (sc *cnScreen) render() {
 	h := ui.Text(title, 16, ui.WeightSemibold, ui.ToneText)
 	h.Wrap = true
 	h.ColorFn = func(*ui.Ctx) ui.Color { return cnWhite }
-	p := ui.Text(text, 13.5, ui.WeightNormal, ui.ToneText)
-	p.Wrap = true
-	p.ColorFn = func(*ui.Ctx) ui.Color { return cnText }
-	box := ui.VBox(6, h, p)
+	box := ui.VBox(6, h)
 	box.Align = ui.AlignCenter
+	for _, t := range []string{text, more} {
+		if t == "" && t != text {
+			continue
+		}
+		p := ui.Text(t, 13.5, ui.WeightNormal, ui.ToneText)
+		p.Wrap = true
+		p.ColorFn = func(*ui.Ctx) ui.Color { return cnText }
+		box.Children = append(box.Children, p)
+	}
+	if details != "" && details != text {
+		b := newCnBtn("Details", func() { openDetails(c.x, title, details) })
+		b.size = 12
+		box.Children = append(box.Children, b)
+	}
 	if len(actions) > 0 {
 		row := ui.HBox(8, actions...)
 		row.Justify, row.Wrap = ui.AlignCenter, true

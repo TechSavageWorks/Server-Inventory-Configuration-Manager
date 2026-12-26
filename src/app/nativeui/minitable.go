@@ -15,13 +15,50 @@ type MiniTable struct {
 	Heads []string
 	Rows  [][]string
 	Mono  map[int]bool
+	// Buttons are the small buttons that follow a cell's text, by row and
+	// column of Rows.
+	Buttons map[[2]int]MiniButton
 
+	hits    []miniHit
 	sortBy  int // 1-based; 0 keeps the given order
 	desc    bool
 	order   []int
 	widths  []float64
 	heights []float64
 	least   float64 // the narrowest the columns can be
+}
+
+// MiniButton is a button inside a MiniTable's cell.
+type MiniButton struct {
+	Text    string
+	OnClick func()
+}
+
+type miniHit struct {
+	at Rect
+	fn func()
+}
+
+const miniBtnH = 22
+
+func miniBtnFont(x *Ctx) Font { return x.Theme.SansFont(11.5, WeightMedium) }
+
+func miniBtnW(x *Ctx, text string) float64 { return x.Measure(miniBtnFont(x), text).W + 18 }
+
+// cellH is how tall a cell's text and button are, and where the button
+// goes: beside the text when it fits there, else under it.
+func (t *MiniTable) cellH(x *Ctx, row, col int) (h, bx, by float64) {
+	f, w, s := t.font(x, col), t.cellW(x, row, col), t.Rows[row][col]
+	lines := wrapText(x, f, s, w)
+	h = float64(len(lines)) * LineHeight(f)
+	b, ok := t.Buttons[[2]int{row, col}]
+	if !ok {
+		return h, 0, 0
+	}
+	if bx = x.Measure(f, s).W + 4; len(lines) == 1 && bx+miniBtnW(x, b.Text) <= w {
+		return math.Max(h, miniBtnH), bx, 0
+	}
+	return h + 2 + miniBtnH, 0, h + 2
 }
 
 // NewMiniTable makes a table of rows under heads.
@@ -80,13 +117,19 @@ func (t *MiniTable) place(x *Ctx, w float64) float64 {
 		least[i] = x.Measure(t.headFont(x), h).W + pad + miniSortW
 		want[i] = least[i]
 	}
-	for _, r := range t.Rows {
+	for k, r := range t.Rows {
 		for i, s := range r {
 			if i >= n || i == len(r)-1 && len(r) < n {
 				continue
 			}
 			f := t.font(x, i)
-			want[i] = math.Max(want[i], x.Measure(f, s).W+pad+1)
+			full := x.Measure(f, s).W + pad + 1
+			if b, ok := t.Buttons[[2]int{k, i}]; ok {
+				bw := miniBtnW(x, b.Text)
+				full += 4 + bw
+				least[i] = math.Max(least[i], bw+pad+1)
+			}
+			want[i] = math.Max(want[i], full)
 			for _, word := range strings.Fields(s) {
 				least[i] = math.Max(least[i], math.Min(160, x.Measure(f, word).W+pad+1))
 			}
@@ -116,12 +159,12 @@ func (t *MiniTable) place(x *Ctx, w float64) float64 {
 	t.heights = t.heights[:0]
 	for _, k := range t.order {
 		rh := 0.0
-		for i, s := range t.Rows[k] {
+		for i := range t.Rows[k] {
 			if i >= n {
 				break
 			}
-			f := t.font(x, i)
-			rh = math.Max(rh, float64(len(wrapText(x, f, s, t.cellW(x, k, i))))*LineHeight(f))
+			ch, _, _ := t.cellH(x, k, i)
+			rh = math.Max(rh, ch)
 		}
 		rh += 10*x.Sp() + 1
 		t.heights = append(t.heights, rh)
@@ -180,6 +223,7 @@ func (t *MiniTable) Paint(x *Ctx, c Canvas) {
 			c.FillRect(Rect{cell.Right() - 1, cell.Y + 6, 1, cell.H - 12}, th.LineToken)
 		}
 	}
+	t.hits = t.hits[:0]
 	y, ink := in.Y+hh, th.Themed(Hex("#23334b"), TwinText)
 	for n, k := range t.order {
 		if n > 0 {
@@ -190,9 +234,20 @@ func (t *MiniTable) Paint(x *Ctx, c Canvas) {
 			if i >= len(t.Heads) {
 				break
 			}
-			f := t.font(x, i)
+			f, off := t.font(x, i), 0.0
+			if b, ok := t.Buttons[[2]int{k, i}]; ok {
+				_, bx, by := t.cellH(x, k, i)
+				if by == 0 {
+					off = (miniBtnH - LineHeight(f)) / 2
+				}
+				br := Rect{at + px + bx, y + 5*x.Sp() + by, miniBtnW(x, b.Text), miniBtnH}
+				c.FillRoundRect(br, 6, th.Surface)
+				c.StrokeRoundRect(br, 6, 1, th.LineStrong)
+				TextCentered(c, miniBtnFont(x), th.Ink, br.X+9, br, b.Text)
+				t.hits = append(t.hits, miniHit{br, b.OnClick})
+			}
 			for j, l := range wrapText(x, f, s, t.cellW(x, k, i)) {
-				c.Text(f, ink, at+px, y+5*x.Sp()+float64(j)*LineHeight(f)+(LineHeight(f)-c.MeasureText(f, l).H)/2, l)
+				c.Text(f, ink, at+px, y+off+5*x.Sp()+float64(j)*LineHeight(f)+(LineHeight(f)-c.MeasureText(f, l).H)/2, l)
 			}
 			at += t.widths[i]
 		}
@@ -212,6 +267,14 @@ func (t *MiniTable) Event(x *Ctx, e *Event) bool {
 			y += h
 		}
 		return false
+	}
+	if e.Kind == MouseDown {
+		for _, h := range t.hits {
+			if h.at.Contains(e.Pos) && h.fn != nil {
+				h.fn()
+				return true
+			}
+		}
 	}
 	if e.Kind != MouseDown || e.Pos.Y > t.Bounds.Y+1+t.headH(x) {
 		return false

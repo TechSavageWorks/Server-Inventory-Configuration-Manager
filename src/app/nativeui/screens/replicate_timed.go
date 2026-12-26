@@ -287,7 +287,7 @@ func (r *Replicate) rowCutover(agentID string, j RpJob) *LcView {
 	if cv == nil || cv.Job != j.Spec.ID || cv.Agent != "" && cv.Agent != agentID {
 		return nil
 	}
-	if cv.Running {
+	if cv.Running || r.lcRestartOf(agentID, cv) != "" {
 		return cv
 	}
 	s := j.Status.State

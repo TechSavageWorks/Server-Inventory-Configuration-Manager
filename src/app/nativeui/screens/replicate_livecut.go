@@ -39,6 +39,8 @@ type LcView struct {
 	HeardAt   string `json:"heardAt"`
 	DownSince string `json:"downSince"`
 	StopAsked string `json:"stopAsked"`
+	// Armed: the next start of the target is the moved server's.
+	Armed bool `json:"armed"`
 }
 
 // LcStep is lcStep.
@@ -650,7 +652,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	pr := lcProgress(cv)
 	waits := cv.Paused != nil && !cv.Running && !cv.Done && rpTime(cv.RolledBack) == ""
 	rolled := !cv.Running && rpTime(cv.RolledBack) != ""
-	lost := r.lcAway(o.Agent, cv)
+	lost, ready := r.lcAway(o.Agent, cv), r.lcRestartOf(o.Agent, cv)
 	state := "Not started"
 	switch {
 	case lost != nil:
@@ -659,6 +661,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		state = "Running"
 	case rolled:
 		state = "Rolled back"
+	case ready != "":
+		state = "Needs you"
 	case cv.Done:
 		state = "Finished"
 	case waits:
@@ -676,6 +680,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		title = "Cutover: last heard at step " + itoa(pr.Index+1) + " of " + itoa(pr.Total)
 	case rolled:
 		title = "Cutover rolled back"
+	case ready != "":
+		title = "Prepared: waits for your restart"
 	case cv.Done:
 		title = "Cutover finished"
 	case cv.Running:
@@ -687,7 +693,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	}
 	tone := ""
 	switch {
-	case rolled:
+	case rolled || ready != "":
 		tone = "warning"
 	case cv.Done:
 		tone = "good"
@@ -760,6 +766,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	box.Children = append(box.Children, steps)
 	if lost != nil {
 		box.Children = append(box.Children, r.lcAwayBox(o.Agent, cv.Job, lost))
+	} else if ready != "" && !o.Compact {
+		box.Children = append(box.Children, r.lcRestartBox(o.Agent, cv, ready))
 	} else if run := pr.Run; run != nil {
 		nb := ui.VBox(8, ui.Text(run.Title, 13, ui.WeightSemibold, ui.ToneText))
 		if run.About != "" {
@@ -1692,7 +1700,7 @@ func (r *Replicate) lcRowView(agent string, j RpJob) *LcView {
 	if cv == nil || cv.Job != j.Spec.ID || cv.Agent != "" && cv.Agent != agent {
 		return nil
 	}
-	if cv.Running {
+	if cv.Running || r.lcRestartOf(agent, cv) != "" {
 		return cv
 	}
 	s := j.Status.State
@@ -1719,6 +1727,9 @@ func (r *Replicate) progressFor(agent string, j RpJob, meter *RateMeter) rpProgr
 			last = lcShort(*pr.Run)
 		}
 		return rpProgress{Hide: true, Word: "Target restarting or away", Line: away + " does not answer now. It restarts at the end of a cutover and then runs as the moved server. The last it said was: " + last + "."}
+	}
+	if name := r.lcRestartOf(agent, cv); name != "" {
+		return rpProgress{Hide: true, Word: "Restart target to finish", Line: name + " is prepared to start as the old server. Open the job and choose Restart."}
 	}
 	stopped := !cv.Running
 	waits := cv.Paused != nil && stopped && !cv.Done

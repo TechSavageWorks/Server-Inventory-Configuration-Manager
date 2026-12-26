@@ -862,9 +862,40 @@ func (s *MoveShares) dialog(o migrateDialog) {
 	openMigrateDialog(s.ctx, s.api, s.onUI, s.relayout, o)
 }
 
+// liveAsk is migrateLiveAsk: it asks before a copy into folders the new
+// server already shares (rule 481), also when confirmations are off. False
+// when nothing is shared yet.
+func (s *MoveShares) liveAsk(title, button string, do func()) bool {
+	var names []string
+	for _, p := range s.mig().Plan {
+		if p.CreatedShare {
+			names = append(names, p.DestName)
+		}
+	}
+	if len(names) == 0 {
+		return false
+	}
+	cfmAskAlert(s.ctx, title, "Files saved on "+s.targetName()+" since the cutover would be deleted or replaced by those of the old server.",
+		[]string{"The new server already shares " + strings.Join(names, ", ") + ". Copying makes the folders match the old server again. First save every file you still need from there to another folder."}, button, do)
+	return true
+}
+
+func (s *MoveShares) postLive(path string, after func()) {
+	s.post(path, map[string]any{"overLive": true, "confirmComputerName": s.targetName()}, nil, func(err error, _ json.RawMessage) {
+		if err == nil {
+			after()
+		}
+	})
+}
+
 // copyNow is #migrateCopy.
 func (s *MoveShares) copyNow() {
 	if s.copyB.Disabled {
+		return
+	}
+	if s.liveAsk("Copy over the live shares", "Copy", func() {
+		s.postLive("/api/migrate/sync", func() { s.markRunning("sync", "copying", "Copying.") })
+	}) {
 		return
 	}
 	over := s.overwrites()
@@ -965,6 +996,13 @@ func (s *MoveShares) saveBw() {
 // cutover is #migrateCutover.
 func (s *MoveShares) cutover() {
 	if s.cutB.Disabled {
+		return
+	}
+	if s.liveAsk("Cut over again", "Cut over again", func() {
+		s.postLive("/api/migrate/cutover", func() {
+			s.markRunning("cutover", "cuttingover", "Final copy, then creating the shares on the new server and comparing.")
+		})
+	}) {
 		return
 	}
 	m, computer := s.mig(), s.targetName()
