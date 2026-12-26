@@ -499,6 +499,7 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 				a.vsLog("Data drives: %s the change journal does not go back to the old server's last start, so a file open since before its oldest record cannot be seen in it.", p.Letter+":")
 			}
 		}
+		reply.Changes = vsDropAliasChanges(reply.Changes, vsAliasOn(source, p))
 		stats := vsFinalPrestat(ctx, source, p.Dest, reply.Changes, extra)
 		ops, err := vsFinalPlanOps(reply.Changes, extra, p.System, func(rel string) (vsEntryKind, vsEntryKind, error) {
 			if s, ok := stats[strings.ToLower(rel)]; ok {

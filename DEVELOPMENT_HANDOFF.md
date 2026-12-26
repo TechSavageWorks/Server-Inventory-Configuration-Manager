@@ -1,3 +1,9 @@
+## Cutover to a drive the application mounted, and 3.6.66 (2026-12-26)
+
+- The first step of a cutover refused every data drive on an empty disk that the application had formatted, because it accepted only a drive root ([rule 476](docs/agents/rules/471-480.md#rule-476)). The guard, the readiness, the share checks and each pass now ask Windows which drive is mounted in the application's folder.
+- 3.6.66 also leaves Windows' own app shortcuts out of a drive copied as files (rule 474) and lets Extend Windows drive work on Windows Server 2012 (rule 475).
+- Before it is published, a signed preview must finish the cutover that failed in the lab. Rule 475 passed on a real Windows Server 2012 R2 VM with the lab's version of the fix; the final script is run there again.
+
 ## New migration checks and 3.6.65 (2026-12-26)
 
 - [The New migration fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1397) sends Check disk and Start from a restored copy under the names the program reads (`path`, `packagePath`). A package that cannot be read keeps the operator on Review and adds no plan. `scripts/test_workspace.cjs` now refuses a missing path, as the program does. No real disk image or package was used.
