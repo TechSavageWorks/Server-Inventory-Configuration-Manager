@@ -158,7 +158,7 @@ These are drawn by the app's own window on Windows, with example drives.
 ## How to use
 
 - **Keep both drives in:** press **Catch up and restart**. When Windows runs from it, open Drive Toolkit and press **Always start from this drive**.
-- **Switch on another day:** open Drive Toolkit again and press **Start from it…** on the new drive. This works until the new Windows has started once.
+- **Switch on another day:** open Drive Toolkit again and press **Catch up…** on the new drive. **Catch up only** brings the copy up to date and leaves the computer on, as often as you like. This works until the new Windows has started once.
 - **Finish a copy that stopped:** press **Continue**, or open Drive Toolkit later and press **Continue…** on the new drive. What is already copied is compared and kept. This also works after you moved the new drive from USB to a slot inside.
 - **Use the old drive again:** in the new Windows, press **Open it read-only** or **Use it as a normal drive**.
 - **Change a partition:** open **Partitions**, click it in the drawing and choose what to do at the bottom, such as **Extend…**, **Shrink…** or **Format…**.

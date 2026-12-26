@@ -167,7 +167,28 @@ func TestMoveWindowCatchUp(t *testing.T) {
 	m.until("the drive list", func() bool { return m.s.facts != nil })
 	m.shows("Windows was copied to it on")
 	m.shot("10-found")
-	m.press("Start from it…")
+	// Chosen like any other drive it still leads with the earlier copy, and
+	// whoever goes on to the page that erases is told once more.
+	m.shows("[Erase and start over…]", "[Catch up…]")
+	if strings.Contains(m.text(), "[Review]") {
+		t.Fatal("the drive with the copy leads to erasing it")
+	}
+	m.press("Erase and start over…")
+	m.shows("You do not have to erase it", "[Catch up…]", "[Erase and copy]")
+	m.shot("10-review")
+	m.press("Catch up…")
+	m.press("Catch up only")
+	if len(e.caught) != 1 || !m.s.stay {
+		t.Fatalf("%v", e.caught)
+	}
+	e.set(mvStatus{Catching: true, Done: true, Erased: true, Step: mvCatchBoot, Changed: 5 * growMiB})
+	m.until("the end", func() bool { return !m.s.st.Running })
+	m.shows("is up to date", "[Catch up only]")
+	if e.keep != nil || m.s.leaving {
+		t.Fatal("Catch up only started from the new drive")
+	}
+	e.caught = nil
+	m.s.useCopy(m.s.target)
 	m.shows("Catch up and turn off") // it still hangs on a USB cable
 	m.s.target.Bus = "NVMe"
 	m.s.render()
@@ -196,6 +217,9 @@ func TestMoveWindowCatchUp(t *testing.T) {
 
 	// Stopped while writing: the new drive cannot be started.
 	m.press("Catch up and restart")
+	if m.s.stay {
+		t.Fatal("it would not restart")
+	}
 	e.set(mvStatus{Catching: true, Step: mvCatchCopy, Erased: true, Error: "The new drive is gone"})
 	m.until("the failure", func() bool { return !m.s.st.Running })
 	m.shows("The new drive is gone", "cannot start until the catch-up is finished", "Copy everything again")

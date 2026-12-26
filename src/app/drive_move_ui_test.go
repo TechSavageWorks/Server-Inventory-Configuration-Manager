@@ -632,7 +632,7 @@ func TestMoveWindowContinuesAnUnfinishedCopy(t *testing.T) {
 	m.until("the drive list", func() bool { return m.s.facts != nil })
 	m.shows("was not finished. What is there can be kept")
 	m.shot("9-unfinished")
-	m.press("Continue…")
+	m.press("Continue the copy…")
 	m.shows("The copy on", "was not finished", "[Finish only]")
 	m.shot("9-continue")
 	m.press("Finish only")
