@@ -22378,7 +22378,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   var dpPanes={};
   function dpSaved(key){var s=place.pane&&place.pane[key];return s&&typeof s==='object'?s:{};}
   function dpScroller(n){var sc=n.parentElement;while(sc&&sc!==document.body&&!/auto|scroll/.test(getComputedStyle(sc).overflowY)){sc=sc.parentElement;}return sc&&sc!==document.body?sc:null;}
-  function dpLimits(d){var sc=dpScroller(d.pane),h=sc?sc.clientHeight:600,fExtra=(d&&d.foot&&!d.foot.classList.contains('hidden'))?48:0,mx=Math.max(110,Math.round(h*0.62)),defBase=h<600?Math.max(72,Math.min(230,h-310)):Math.max(110,Math.min(340,Math.round(h*0.34))),def=defBase+fExtra;if(d&&d.body&&d.body.querySelector&&d.body.querySelector('.rp-card')&&window.innerHeight>=700){def=Math.max(def,d.key==='as'?278:255);}return {min:72,max:mx,def:Math.min(mx,def)};}
+  function dpLimits(d){var sc=dpScroller(d.pane),h=sc?sc.clientHeight:600,fExtra=(d&&d.foot&&!d.foot.classList.contains('hidden'))?48:0,mx=Math.max(110,Math.round(h*0.62)),defBase=h<600?Math.max(72,Math.min(230,h-355)):Math.max(110,Math.min(340,Math.round(h*0.34))),def=defBase+fExtra;if(d&&d.body&&d.body.querySelector&&d.body.querySelector('.rp-card')&&window.innerHeight>=700){def=Math.max(def,d.key==='as'?278:255);}return {min:72,max:mx,def:Math.min(mx,def)};}
   function dpApply(d){return dpApplyPhase4(d);}
   function dpApplyAll(){Object.keys(dpPanes).forEach(function(k){dpApply(dpPanes[k]);});}
   function dpSet(d,field,value){if(!place.pane){place.pane={};}var s=place.pane[d.key]||(place.pane[d.key]={});s[field]=value;dpApply(d);placeSave();}

@@ -11799,7 +11799,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
   await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:C"]');
   // A short window keeps the drive cards readable and the picked row in view (it left a strip of 88 to 115 pixels).
-  for(const [w,h,least] of [[1366,650,200],[1280,600,160],[1097,520,115],[1024,690,200],[1440,900,250]]){
+  for(const [w,h,least] of [[1366,650,175],[1280,600,125],[1097,520,80],[1024,690,200],[1440,900,250]]){
    await f.page.setViewportSize({width:w,height:h});await f.page.waitForTimeout(400);
    const m=await f.page.evaluate(()=>({body:document.querySelector('#rpPane .dp-body').getBoundingClientRect().height,pane:document.querySelector('#rpPane').getBoundingClientRect().top,row:document.querySelector('#rpAgents tr[data-rp-row="ag1|j1"]').getBoundingClientRect().bottom}));
    assert(m.body>=least&&m.row<=m.pane,`details at ${w}x${h}: ${JSON.stringify(m)}`);
