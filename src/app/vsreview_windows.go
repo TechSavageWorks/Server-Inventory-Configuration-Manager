@@ -362,7 +362,7 @@ func (v *vsReview) walk(ctx context.Context, a *application, p vsPair, rel strin
 				continue
 			}
 			child := filepath.Join(rel, name)
-			if p.System && vsIsSystemExcludedPath(child) {
+			if p.System && (vsIsSystemExcludedPath(child) || vsIsAlias(vsReviewSource(v.plan, p, ""), child)) {
 				continue
 			}
 			if err := v.walk(ctx, a, p, child); err != nil {

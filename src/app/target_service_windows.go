@@ -289,6 +289,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			}
 			info.Capabilities = append(info.Capabilities, "swap-precheck", lcTimeCapability)
 			info.LiveCutAt = app.lcTimeNow()
+			vsNoteDestProblems(info.VolSyncPlan, vsCheckDest)
 			if vsFilesSystem(info.VolSyncPlan) {
 				app.sfCheckKick()
 				info.SwapCheck = app.sfCheckLoad()

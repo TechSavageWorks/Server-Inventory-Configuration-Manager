@@ -478,6 +478,9 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail, c.Fix = rdyFail, "The target reported: "+rdyTargetError(st)+".", "Free space on the target or choose another destination, then copy again."
 	case in.Plan != nil && rdyPlanMissingDest(in.Plan) > 0:
 		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyPlanMissingDest(in.Plan), "drive")+" has no destination volume.", "Choose a destination for every drive."
+	case rdyDestProblem(in.Plan) != "":
+		// The cutover's first step refuses the same drive (rule 476).
+		c.Status, c.Detail, c.Fix = rdyFail, "The receiving drive cannot be used: "+rdyDestProblem(in.Plan)+".", "Bring the disk online in Disk Management on the target, or choose another destination for the drive, then refresh."
 	case !seeded:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "The target has not taken a full copy yet.", "Let the first round finish."
 	default:
@@ -1049,7 +1052,7 @@ func rdyRereadWorth(res rdyResult) bool {
 		if !c.Required || c.ID == "authorization" {
 			continue
 		}
-		if c.Status == rdyStale || c.Status == rdyUnknown || (c.ID == "swap" || c.ID == "latest-sync") && c.Status == rdyFail {
+		if c.Status == rdyStale || c.Status == rdyUnknown || (c.ID == "swap" || c.ID == "latest-sync" || c.ID == "destination") && c.Status == rdyFail {
 			return true
 		}
 	}

@@ -32,6 +32,8 @@ func vsGuardPair(p vsPair, system string) error {
 		if !strings.EqualFold(p.Dest, vsStagePath(system, p.Letter)) {
 			return errors.New("the Windows staging folder changed")
 		}
+	} else if len(p.Dest) > 3 {
+		return vsCheckOwnMount(p.Dest, vsVolumesFolder(), system, vsWindowsMounts)
 	} else {
 		if len(p.Dest) != 3 || !filepath.IsAbs(p.Dest) || strings.EqualFold(filepath.VolumeName(p.Dest), system) {
 			return errors.New("cannot verify the receiving volume safely")
