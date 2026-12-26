@@ -113,7 +113,7 @@ var lcPreparedHere sync.Map
 // started: a person can restart a prepared computer by hand.
 func (a *application) lcNeverStarted(job string) bool {
 	v := a.livecut.View()
-	if job == "" || v == nil || v.Job != job || v.Done || permIsNativeVHDBoot() {
+	if job == "" || v == nil || v.Job != job || v.Done && !lcWaitsForRestart(v) || permIsNativeVHDBoot() {
 		return false
 	}
 	files, disk := a.sfLoadRecord(), a.bhLoadRecord()

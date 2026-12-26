@@ -500,3 +500,25 @@ func TestAWholeCompareTakesWhatTheJournalNames(t *testing.T) {
 		}
 	}
 }
+
+// With a shadow copy open, a file held open is tried once; anything else that
+// fails still gets robocopy's retries (rule 477).
+func TestVSFinalTriesHeldFilesOnce(t *testing.T) {
+	args := []string{`\\OLD\C$\Logs`, `C:\New\Logs`, "System.evtx", "/B", "/R:3", "/W:5"}
+	quick := vsFinalNoRetries(args)
+	if strings.Join(quick, " ") != strings.Replace(strings.Join(args, " "), "/R:3", "/R:0", 1) || args[4] != "/R:3" {
+		t.Fatalf("quick %v, own call %v", quick, args)
+	}
+	s := vsRobocopySummary{Found: true}
+	s.Files[4] = 12
+	if vsFinalNeedsRetries(s, 8, 12) {
+		t.Fatal("twelve held files do not need retries")
+	}
+	if !vsFinalNeedsRetries(s, 8, 11) || !vsFinalNeedsRetries(s, 16, 12) || !vsFinalNeedsRetries(vsRobocopySummary{}, 0, 0) || !vsFinalNeedsRetries(s, -1, 12) {
+		t.Fatal("another failure must be tried again")
+	}
+	s.Dirs[4] = 1
+	if !vsFinalNeedsRetries(s, 8, 12) {
+		t.Fatal("a folder that failed must be tried again")
+	}
+}

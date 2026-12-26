@@ -125,6 +125,13 @@ func init() {
 			return "", nil, fmt.Errorf("drive %s: is not a volume of this server: %w", drive, err)
 		}
 		volume := windows.UTF16ToString(buffer)
+		if strings.EqualFold(drive+":", os.Getenv("SystemDrive")) {
+			// Rule 483: the settings changed last, such as shares made
+			// read-only for the final copy, belong in this shadow copy.
+			if err := snapSettingsWritten(mvFlushRegistry); err != nil {
+				return "", nil, fmt.Errorf("could not take a shadow copy of %s: %w", drive+":", err)
+			}
+		}
 		set, err := vssCreateSnapshotSet([]string{volume})
 		if err != nil {
 			return "", nil, fmt.Errorf("could not take a shadow copy of %s: %w", drive+":", err)

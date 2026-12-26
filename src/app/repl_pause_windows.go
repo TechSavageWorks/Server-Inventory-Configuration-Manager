@@ -137,3 +137,81 @@ func notifyBoundTarget(ctx context.Context, client replTargetAPI, agent, job str
 	}
 	return true, nil
 }
+
+// vsWantsCopy says whether a Sync now has a drive to copy, as the job's page
+// decides it.
+func vsWantsCopy(plan *vsPlan) bool {
+	if plan == nil {
+		return false
+	}
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && !p.FinalOK && p.State != "running" {
+			return true
+		}
+	}
+	return false
+}
+
+// replDriveSync starts the drive copies of a job, where its plan is, and says
+// whether it has any to start. A round of the agent sends none of the drives
+// that are copied as files (rule 482).
+func (a *application) replDriveSync(ctx context.Context, agent, job string) (bool, error) {
+	if targets := a.replTargets(); targets != nil {
+		for _, row := range targets.List() {
+			if row.Live.Info == nil || !volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agent, job) {
+				continue
+			}
+			client, err := targets.Client(row.ID)
+			if err != nil {
+				return false, err
+			}
+			started, err := syncBoundTarget(ctx, client, agent, job)
+			go targets.RefreshOne(context.Background(), row.ID)
+			return started, err
+		}
+	}
+	// An installed local receiver service owns the plan (as in
+	// notifyFileTarget).
+	if client, running := a.localTargetServiceClient(); running {
+		if info, err := client.Info(ctx); err == nil && volSyncPlanMatchesJob(info.VolSyncPlan, agent, job) {
+			return syncBoundTarget(ctx, client, agent, job)
+		}
+	}
+	plan := a.vsPlanCopy()
+	if !volSyncPlanMatchesJob(plan, agent, job) || !vsWantsCopy(plan) {
+		return false, nil
+	}
+	if _, m := a.vsStartSync(ctx, vsSyncRequest{Agent: agent, Job: job}); m != nil {
+		return false, m
+	}
+	return true, nil
+}
+
+func syncBoundTarget(ctx context.Context, client replTargetAPI, agent, job string) (bool, error) {
+	info, err := client.Info(ctx)
+	if err != nil {
+		return false, errors.New("the target server did not answer, so its drive copies were not started. Check that its Target Service is running")
+	}
+	if !volSyncPlanMatchesJob(info.VolSyncPlan, agent, job) || !vsWantsCopy(info.VolSyncPlan) {
+		return false, nil
+	}
+	body, err := json.Marshal(map[string]string{"action": "sync", "job": job, "agent": agent})
+	if err != nil {
+		return false, err
+	}
+	status, _, reply, err := client.Proxy(ctx, http.MethodPost, "volsync", "", body)
+	if err != nil {
+		return false, err
+	}
+	var result struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(reply, &result) != nil || status != http.StatusOK || !result.OK {
+		if result.Error != "" {
+			return false, errors.New(result.Error)
+		}
+		return false, errors.New("the target server did not start the drive copies. Open the job and choose Sync now there")
+	}
+	return true, nil
+}

@@ -197,7 +197,7 @@ func (a *application) hvWaitViewsLocked() []hvWaitView {
 		if last.User != "" {
 			user = last.User
 		}
-		list = append(list, hvWaitView{Host: host, Text: a.hvRemoteWaitLocked(host), Connecting: last.Running, User: user})
+		list = append(list, hvWaitView{Host: host, Text: a.hvRemoteWaitLocked(host), Connecting: last.Running, User: user, Details: hvWaitDetails(last)})
 	}
 	return list
 }

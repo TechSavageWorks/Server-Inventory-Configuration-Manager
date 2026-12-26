@@ -667,6 +667,27 @@ func vsDataOnly(reason uint32) bool {
 	return reason&^uint32(vsUsnClose|vsUsnDataOverwrite|vsUsnDataExtend|vsUsnDataTruncation) == 0 && reason&7 != 0
 }
 
+// vsFinalNoRetries is a robocopy call that tries each file once. While a
+// shadow copy is open, a file that a program holds open comes from there, so
+// nothing is gained by trying it three more times, five seconds apart. Windows
+// never closes its event logs, and in the lab they cost eight of the ten
+// minutes that the services were down (2026-12-26, rule 477).
+func vsFinalNoRetries(args []string) []string {
+	out := append([]string(nil), args...)
+	for i, a := range out {
+		if strings.HasPrefix(a, "/R:") {
+			out[i] = "/R:0"
+		}
+	}
+	return out
+}
+
+// vsFinalNeedsRetries says whether such a call failed for more than files held
+// open, such as a dropped connection: that one runs again with its retries.
+func vsFinalNeedsRetries(s vsRobocopySummary, code, held int) bool {
+	return !s.Found || code < 0 || code >= 16 || s.Files[4] > int64(held) || s.Dirs[4] != 0
+}
+
 // vsFileFacts is what verification compares of a copied file.
 type vsFileFacts struct {
 	Exists   bool

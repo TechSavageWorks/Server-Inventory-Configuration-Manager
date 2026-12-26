@@ -17033,14 +17033,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     logo.setAttribute('aria-label','Company logo');
     var colours=[['','Default (teal)']].concat(vmArr(al.state.alerts.accents).map(function(a){return [a.id,a.name];}));
     var accent=alSelect(colours,c.accent||'',function(v){c.accent=v;});
-    body.appendChild(alField('Company name',company,'bk-path'));body.appendChild(alField('Accent colour',accent));
+    body.appendChild(alField('Company name',company,'bk-path'));body.appendChild(alField('Accent color',accent));
     body.appendChild(alField('Company logo (PNG or JPEG, up to 1 MB)',logo,'bk-path'));
     pathBrowse(logo,{kind:'file',filter:'image',title:'Choose the company logo for this email channel'});
     function apply(name,path,colour){company.value=c.company=name;logo.value=c.logoPath=path;accent.value=c.accent=colour;c.reloadLogo=true;alSetDirty();}
     copy.disabled=!(report.preparedBy||report.logo||report.accent);
     copy.addEventListener('click',function(){apply(report.preparedBy||'',report.logo||'',report.accent||'blue');});
     clear.addEventListener('click',function(){apply('','','');});
-    panel.appendChild(el('div','al-why',copy.disabled?'Choose branding here or set a logo, colour or Prepared by in Reports first.':'Copy the logo, colour and Prepared by from Reports, or enter your own.'));
+    panel.appendChild(el('div','al-why',copy.disabled?'Choose branding here or set a logo, color or Prepared by in Reports first.':'Copy the logo, color and Prepared by from Reports, or enter your own.'));
     panel.appendChild(actions);panel.appendChild(body);
     panel.appendChild(el('div','al-why','Saving keeps a copy for every email on this channel. Later edits to reports will not change it.'));
     return panel;
@@ -17607,6 +17607,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
     ffPaneRender();
   }
+  // ffNotCopied opens the files a folder's last copy left out, each with why.
+  function ffNotCopied(i){
+    var list=vmArr(i.notCopied);if(!list.length){return null;}
+    var n=Math.max(Number(i.failedFiles)||0,list.length),b=el('button','secondary-button iv-open','View '+vmPlural(n,'file')+' not copied');b.type='button';b.setAttribute('data-ff-failed',i.name);b.setAttribute('aria-haspopup','dialog');
+    b.addEventListener('click',function(){ivOpen({title:i.path+': '+vmPlural(n,'file')+' not copied',intro:'Each file with the reason. Files that were open or locked are usually copied by the next pass.',lines:list.map(function(f){return f.path+': '+(f.error||('Windows error '+f.code));}),more:n>list.length?'The first '+list.length+' are listed.':''});});
+    return b;
+  }
   function ffPaneRender(){
     var tb=byId('ffRows'),jobs=ffJobs(),d=dpPane('ff',{id:'ffPane',label:'Details of the selected job',bar:byId('ffBar')});
     dpRows(tb,d,function(id,byHand){ff.pick=id;if(byHand){place.pick.ff=id;placeSave();}ffPaneRender();});
@@ -17626,7 +17633,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       vmArr(j.items).forEach(function(i){var r=el('tr');r.setAttribute('data-ff-item',i.name);
         var fc=el('td');fc.appendChild(el('span','selectable',i.path));if(i.share){fc.appendChild(el('span','vm-note',' (share '+i.share+')'));}r.appendChild(fc);
         r.appendChild(el('td','selectable',i.destPath));r.appendChild(el('td','',i.destName||'Not shared'));
-        var st=el('td');if(i.status){st.appendChild(el('span','',i.status+(i.percent&&i.status!=='done'?' '+Math.round(i.percent)+'%':'')));}else{st.textContent=i.synced?'Copied':'Not copied yet';}if(i.message){st.title=i.message;}if(i.failedFiles){st.appendChild(el('span','vm-note',' '+i.failedFiles+' not copied'));}r.appendChild(st);
+        var st=el('td');if(i.status){st.appendChild(el('span','',i.status+(i.percent&&i.status!=='done'?' '+Math.round(i.percent)+'%':'')));}else{st.textContent=i.synced?'Copied':'Not copied yet';}if(i.message){st.title=i.message;}if(i.failedFiles){st.appendChild(document.createTextNode(' '));st.appendChild(ffNotCopied(i)||el('span','vm-note',i.failedFiles+' not copied'));}r.appendChild(st);
         r.appendChild(el('td','',i.files?String(i.files):''));r.appendChild(el('td','',i.bytes?formatBytesShort(i.bytes):''));r.appendChild(el('td','',mpTime(i.lastSync)||''));body.appendChild(r);});
       t.appendChild(body);var tw=el('div','vm-table-wrap');tw.appendChild(t);main.appendChild(el('h4','rb-heading','Folders'));main.appendChild(tw);
       // Check result.
@@ -17685,7 +17692,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     ff.fo={id:j.id,preview:null};var f=j.failover||{},more=[];
     if(f.shutdown){more.push('shuts '+ffShort(j.source)+' down');}if(f.takeAddress){more.push('gives this address to '+ffShort(ffTargetName(j))+': '+ipMaskText(f.address));}if(f.name==='alias'){more.push('makes '+ffShort(ffTargetName(j))+' answer to the old name');}if(f.name==='dns'){more.push('points the old name\'s DNS record at the new server');}
     byId('ffFoTitle').textContent='Fail over '+j.name;
-    byId('ffFoSay').textContent='Disconnect users from '+ffShort(j.source)+' and stop them writing to it first: the application does not close its shares, and changes made after the last copy stay there. A last copy is made, then '+ffShort(ffTargetName(j))+' shares the folders with the old names and permissions'+(more.length?', and '+more.join(', '):'')+'. Undo puts the old server back; files saved on the new server by then stay on the new server.';
+    byId('ffFoSay').textContent='Disconnect users from '+ffShort(j.source)+' and stop them writing to it first: the application does not close its shares, and changes made after the last copy stay there. '+(j.kept?ffShort(ffTargetName(j))+' keeps the folders the last try copied and shared, and nothing is copied again':'A last copy is made, then '+ffShort(ffTargetName(j))+' shares the folders with the old names and permissions')+(more.length?', and '+more.join(', '):'')+'. Undo puts the old server back; files saved on the new server by then stay on the new server.';
     byId('ffFoDown').checked=false;byId('ffFoPlan').textContent='';byId('ffFoConfirmBox').classList.add('hidden');byId('ffFoError').classList.add('hidden');byId('ffFoWhy').textContent='';byId('ffFoConfirm').value='';
     var tick=byId('ffFoConfirmTick');if(tick){tick.checked=false;}
     ffFoSync();actShow(byId('ffFoForm'),true);
@@ -17699,7 +17706,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(fo!==ff.fo||down!==byId('ffFoDown').checked){byId('ffFoWhy').textContent='Preview the steps again.';return;}
       if(err){byId('ffFoWhy').textContent='';var e=byId('ffFoError');e.textContent='';e.appendChild(msgLine(data||{error:err},{key:'fffo'}));e.classList.remove('hidden');return;}
       byId('ffFoError').classList.add('hidden');byId('ffFoWhy').textContent='Read '+fmtClock(new Date())+'.';
-      var p=data.preview;fo.preview=p;var box=byId('ffFoPlan');box.textContent='';
+      var p=data.preview;fo.preview=p;var box=byId('ffFoPlan');box.textContent='';if(p.alert){box.appendChild(el('div','restore-alert danger',p.alert));}
       var ol=el('ol','ff-step-list');vmArr(p.steps).forEach(function(s){var li=el('li');li.setAttribute('data-ff-pstep',s.id);li.appendChild(el('span','',s.title));if(s.message){li.appendChild(el('div','vm-note',s.message));}ol.appendChild(li);});box.appendChild(el('h4','rb-heading','What happens, in order'));box.appendChild(ol);
       if(vmArr(p.dns).length){var t=el('table','vm-table'),th=el('thead'),tr=el('tr');['Change','Record','Now','After'].forEach(function(h){tr.appendChild(el('th','',h));});th.appendChild(tr);t.appendChild(th);var tbody=el('tbody');p.dns.forEach(function(c){var r=el('tr');r.setAttribute('data-ff-dns','');[c.op,c.name+(c.zone?'.'+c.zone:'')+' ('+c.type+')',c.state||'',c.data||''].forEach(function(v){r.appendChild(el('td','',v));});tbody.appendChild(r);});t.appendChild(tbody);box.appendChild(el('h4','rb-heading','DNS changes'));var w=el('div','vm-table-wrap');w.appendChild(t);box.appendChild(w);}
       if(p.dnsNote){box.appendChild(el('div','migrate-detail warning',p.dnsNote));}
@@ -30530,6 +30537,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(rpTime(cv.heardAt)){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'. This computer did not hear when the moved server took over.';}
     if(o&&o.away){return 'The old server\'s services stopped at '+fmtClock(cv.downSince)+'.';}
     var j=o&&o.agent?rpJob(o.agent,cv.job):null,s=j&&j.status&&j.status.state,end=Date.parse(rpTime(cv.finished)||'');
+    if(lcRestartOf(o&&o.agent,cv)){return 'The old server\'s services have been stopped since '+fmtClock(cv.downSince)+'. The move ends once the target restarts.';}
     if(cv.done){return end>at?'The old server\'s services were down for '+lcClock((end-at)/1000)+' up to the restart, from '+fmtClock(cv.downSince)+' on.':'';}
     if(cv.running){return 'The old server\'s services have been down for '+lcClock(Math.max(0,Date.now()-at)/1000)+', since '+fmtClock(cv.downSince)+'.';}
     // Once the job replicates again, its services run again.
@@ -30616,10 +30624,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function lcStopNote(part){var n=el('div','vm-note lc-stop-note'+(part.bad?' xfer-error':''),part.text);n.setAttribute('data-lc-stop-note','');return n;}
   function lcTimeline(cv,o){
     o=o||{};var box=el('div','lc-tl'+(o.compact?' compact':'')),steps=vmArr(cv.steps),pr=lcProgress(cv);box.setAttribute('data-lc-timeline','');
-    var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack)),lost=lcAway(o.agent,cv);
-    var head=el('div','lc-tl-head'),rolled=!cv.running&&!!rpTime(cv.rolledBack),state=lost?'No answer':cv.running?'Running':rolled?'Rolled back':cv.done?'Finished':waits?'Needs you':cv.error?'Stopped':'Not started';
-    var ttl=el('strong','lc-tl-title',lost?'Cutover: last heard at step '+(pr.index+1)+' of '+pr.total:rolled?'Cutover rolled back':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
-    head.appendChild(el('span','mp-chip'+(rolled?' warning':cv.done?' good':waits||lost?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
+    var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack)),lost=lcAway(o.agent,cv),ready=lcRestartOf(o.agent,cv);
+    var head=el('div','lc-tl-head'),rolled=!cv.running&&!!rpTime(cv.rolledBack),state=lost?'No answer':cv.running?'Running':rolled?'Rolled back':ready?'Needs you':cv.done?'Finished':waits?'Needs you':cv.error?'Stopped':'Not started';
+    var ttl=el('strong','lc-tl-title',lost?'Cutover: last heard at step '+(pr.index+1)+' of '+pr.total:rolled?'Cutover rolled back':ready?'Prepared: waits for your restart':cv.done?'Cutover finished':cv.running?'Cutover step '+(pr.index+1)+' of '+pr.total:waits?'Cutover waits for you at '+(pr.run?lcShort(pr.run):'a step'):cv.error?'Cutover stopped at '+(pr.run?lcShort(pr.run):'a step'):'Cutover'); head.appendChild(ttl);
+    head.appendChild(el('span','mp-chip'+(rolled||ready?' warning':cv.done?' good':waits||lost?' warning':cv.error&&!cv.running?' danger':cv.running?' lc-run':''),state));
     var startA=Date.parse(rpTime(cv.started)||''),endA=Date.parse(rpTime(cv.finished)||'');
     var when=lost?'Last heard '+fmtClock(lost.at):rpTime(cv.heardAt)?'Finished before '+fmtClock(cv.finished):cv.running?(startA?'Running for '+lcClock((Date.now()-startA)/1000):''):(startA&&endA&&endA>=startA?(cv.done?'Took ':'Ran for ')+lcClock((endA-startA)/1000+Number(cv.earlierSeconds||0))+(cv.earlierRuns>0?' in '+(cv.earlierRuns+1)+' runs':''):'');
     // The button itself is in the head of the pane, which never scrolls (lcStopHead).
@@ -30643,6 +30651,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     box.appendChild(ol);
     var run=pr.run;
     if(lost){box.appendChild(lcAwayBox(o.agent,cv.job,lost));}
+    else if(ready&&!o.compact){box.appendChild(lcRestartBox(o.agent,cv,ready));}
     else if(run){
       var now=el('div','lc-now '+run.state);now.setAttribute('data-lc-now',run.id);
       now.appendChild(el('div','lc-now-title',run.title));
@@ -30688,9 +30697,34 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var tg=rpTargetForJob(agentId,j);
       return tg&&!tg.isLocal&&tg.live&&!tg.live.reachable?Object.assign({},cv,{away:tg.name||tg.address,lost:lcAway(agentId,cv)}):cv;
     }
+    var rs=lcRestartOf(agentId,cv);if(rs){return Object.assign({},cv,{restartName:rs.name});}
     var s=(j.status||{}).state;
     if(cv.error&&!cv.done&&!rpTime(cv.rolledBack)&&(s==='cut-over'||s==='cutting-over'||s==='paused')){return cv;}
     return null;
+  }
+  // Rule 478: the cutover left the target prepared and its restart to a
+  // person. Null once it restarted, or while the target does not answer. An
+  // old server that is off can be last known as still cutting over.
+  var lcRestarting={};
+  function lcRestartOf(agent,cv){
+    if(!agent||!cv||cv.running||!cv.done||cv.error||rpTime(cv.rolledBack)){return null;}
+    var steps=vmArr(cv.steps);if(steps.some(function(s){return s.id==='restart';})||!steps.some(function(s){return s.id==='prepare'&&s.state==='done';})){return null;}
+    var j=rpJob(agent,cv.job),t=j?rpTargetForJob(agent,j):null,remote=!!(t&&!t.isLocal),live=(t&&t.live)||{},st=j&&j.status&&j.status.state;
+    if((st!=='cut-over'&&(st!=='cutting-over'||((rpAgent(agent)||{}).live||{}).reachable))||(remote&&(!live.reachable||vmArr(live.info&&live.info.capabilities).indexOf('restart-prepared')<0))||!cv.armed){return null;}
+    return {name:(t&&(t.name||t.address))||'This computer'};
+  }
+  function lcRestartBox(agent,cv,rs){
+    var k=lcStopKey(agent,cv),box=el('div','lc-now needs-you');box.setAttribute('data-lc-restart','');
+    box.appendChild(el('div','lc-now-title',rs.name+' is ready. Restart it to finish the move'));
+    box.appendChild(el('div','lc-now-about vm-note','It then starts as the old server, with its name and address. The old server\'s services stay stopped until then. Restarting '+rs.name+' in Windows does the same.'));
+    var row=el('div','about-actions'),b=el('button','primary-button',lcRestarting[k]?'Restarting…':'Restart '+rs.name+'…');b.type='button';b.disabled=!!lcRestarting[k];b.setAttribute('data-lc-restart-go','');
+    b.addEventListener('click',function(){
+      cfmAsk({title:'Restart '+rs.name,text:[rs.name+' restarts now and starts as the old server. This computer first checks once more that the old server is off.'],button:'Restart now',force:true},function(){
+        if(lcRestarting[k]){return;}lcRestarting[k]=true;lcStopDraw();
+        lcPost(agent,cv.job)({action:'restart-prepared'},function(err){delete lcRestarting[k];if(err){notice(String(err),true);}rpRefresh();lcStopDraw();});
+      });
+    });
+    row.appendChild(b);box.appendChild(row);return box;
   }
   function lcRowCell(cv,j,short){
     var td=el('td','rp-progress'),pr=lcProgress(cv),stopped=!cv.running,lbl=(j.spec&&j.spec.name||'Job')+' cutover';
@@ -30699,6 +30733,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       td.title=cv.away+' does not answer now. It restarts at the end of a cutover and then runs as the moved server. The last it said was: '+last+'.';
       if(cv.lost){td.title=cv.away+' has not answered since '+fmtClock(cv.lost.at)+'. '+cv.lost.say;ac.appendChild(el('span','rp-progress-text',short?'Cutover: no answer':'Cutover: no answer since '+fmtClock(cv.lost.at)+'. Open the job and press Check now'));td.appendChild(ac);return td;}
       ac.appendChild(el('span','rp-progress-text',short?'Target restarting or away':'The target restarts or is away. Last step: '+last));td.appendChild(ac);return td;
+    }
+    if(cv.restartName){
+      var rc=el('div','dp-cell');rc.setAttribute('data-lc-row','');rc.setAttribute('data-lc-row-restart','');td.title=cv.restartName+' is prepared to start as the old server. Open the job and choose Restart.';
+      rc.appendChild(el('span','rp-progress-text',short?'Restart target to finish':'Prepared. Restart '+cv.restartName+' to finish the move'));td.appendChild(rc);return td;
     }
     var waits=!!(cv.paused&&stopped&&!cv.done),sub=pr.run&&!stopped?lcStageOf(pr.run):null,label=waits?'Cutover needs you':stopped?'Cutover stopped':'Cutover: '+(pr.run?lcShort(pr.run):'starting'),text=stopped?'Stopped at '+(pr.run?pr.run.title:'a step')+'. '+(cv.error||''):(pr.run?pr.run.title+(sub?' · '+sub.label:'')+(sub&&sub.detail?': '+sub.detail:pr.run.detail?': '+pr.run.detail:''):'Starting the cutover');
     var bits=['Step '+(pr.index+1)+' of '+pr.total];if(sub){bits.push(sub.label);var sf=lcStageFrac(sub);if(sf>=0){bits.push(lcOf(sub));}}if(!stopped&&pr.eta>0){bits.push(xferDuration(pr.eta)+' left');}
@@ -30733,7 +30771,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);
     // Rebuilt only when what it shows changes (a running clock ticks with
     // each poll), so an opened fold and the focus stay where they are.
-    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,rpDetail?lcStopSay(rpDetail.agent,cv):null,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
+    var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,rpDetail?[lcRestartOf(rpDetail.agent,cv),!!lcRestarting[lcStopKey(rpDetail.agent,cv)]]:0,rpDetail?lcStopSay(rpDetail.agent,cv):null,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
     if(list.getAttribute('data-sig')!==lcSig){list.setAttribute('data-sig',lcSig);list.textContent='';if(mine){list.appendChild(lcTimeline(cv,{agent:rpDetail.agent}));}}
     var cutSteps=byId('rpCutSteps'),showCut=!!(mine&&cv.error&&!cv.running&&!cv.done);cutSteps.classList.toggle('hidden',!showCut);
     if(cutSteps.getAttribute('data-sig')!==(showCut?lcSig:'')){cutSteps.setAttribute('data-sig',showCut?lcSig:'');cutSteps.textContent='';if(showCut){cutSteps.appendChild(lcTimeline(cv,{compact:true,noFix:true}));}}
@@ -36270,7 +36308,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mv&&!mv.v.live){var mw=rowWork(mv.v);if(mw){dpWork(sl,mw,mv.v.name+' '+mw.short.toLowerCase());return td;}}
     if(asHasProgress(r)&&r.state!=='failed'){asProgressInto(sl,r,true);
       // A running round must not hide that a cutover needs something (rule 381).
-      if(r.copiesEnded||r.passwordFor||r.cutoverMissed){var wh=asRowHint(r),ws=el('span','dp-hint '+wh.tone,wh.text);ws.title=wh.title||wh.text;ws.setAttribute('data-as-needs','');sl.appendChild(ws);}
+      if(r.copiesEnded||r.passwordFor||r.cutoverMissed||r.restartReady){var wh=asRowHint(r),ws=el('span','dp-hint '+wh.tone,wh.text);ws.title=wh.title||wh.text;ws.setAttribute('data-as-needs','');sl.appendChild(ws);}
       return td;}
     var h=asRowHint(r);if(mv&&!mv.v.live){var mh=mpRowHint(mv.v);if(mh.text&&(mh.tone||!h.tone)){h=mh;if(mh.tone==='bad'||mh.tone==='warn'){var mf=dpFixButton(mpStateCell(mv.v));if(mf){if(h.text){var ms=el('span','dp-hint '+mh.tone,h.text);ms.title=h.title||h.text;sl.appendChild(ms);}sl.appendChild(mf);return td;}}}}
     if(!rtk&&h.text===r.stateText){h.text='';}// the chip already says it
@@ -36359,6 +36397,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.leftover&&r.kind==='plan'){return {text:'A VM is in the way',tone:'bad'};}
     if(r.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(r.cutoverMissed){return {text:/ started and then stopped: /.test(r.cutoverMissed)?'Scheduled cutover stopped':'Scheduled cutover not started',title:r.cutoverMissed,tone:'warn'};}
+    if(r.restartReady){return {text:'Restart target to finish',title:r.reason||'',tone:'warn'};}
     if(r.copiesEnded){return {text:'Drive copies stopped',title:r.reason||'',tone:'warn'};}
     if(r.passwordFor){return {text:'Password needed',title:r.reason||'',tone:'warn'};}
     if(r.attention&&r.state!=='failed'){return {text:'Needs attention',tone:'warn'};}
@@ -36645,7 +36684,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     list.forEach(function(w,i){
       var part=el('div','hv-wait');part.setAttribute('data-hv-wait-host',w.host);
       part.appendChild(el('strong','mp-signin-title',(w.connecting?'Connecting to ':'Connect to ')+'the Hyper-V host '+w.host+' so the plans that use it can copy'));
-      var t=el('span','vm-note',w.text);t.setAttribute('data-hv-wait-text',w.host);part.appendChild(t);
+      var t=el('span','vm-note',w.text);t.setAttribute('data-hv-wait-text',w.host);part.appendChild(t);if(w.details){detailFold(part,w.details,'hvwait:'+w.host);}
       if(!w.connecting){
         var idp=where+'Hv'+i,f=hvWaitForm[w.host]=hvWaitForm[w.host]||{user:w.user||'',other:!!w.user},fields=el('div','mp-signin-row');
         var user=document.createElement('input');user.type='text';user.id=idp+'User';user.autocomplete='off';user.spellcheck=false;user.maxLength=256;user.placeholder='Account, for example EXAMPLE\\admin';user.setAttribute('aria-label','Account for '+w.host);user.value=f.user;user.addEventListener('input',function(){f.user=user.value;});
@@ -36833,7 +36872,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     srField(g3,'Prepared for',srText('srFor','preparedFor',120));
     srField(g3,'Prepared by',srText('srBy','preparedBy',120));
     srField(g3,'Web page theme',srSelect('srTheme',c.themes,sr.opt.theme,function(v){sr.opt.theme=v;}),'Word and PDF are always light, for printing.');
-    srField(g3,'Colour',srSelect('srAccent',[{id:'',name:'Report default'}].concat(vmArr(c.accents)),sr.opt.accent,function(v){sr.opt.accent=v;}));
+    srField(g3,'Color',srSelect('srAccent',[{id:'',name:'Report default'}].concat(vmArr(c.accents)),sr.opt.accent,function(v){sr.opt.accent=v;}));
     var logo=srText('srLogo','logo',1024,'C:\\Logos\\company.png');var ll=srField(g3,'Logo (PNG or JPEG, up to 1 MB)',logo);ll.classList.add('sr-wide');pathBrowse(logo,{kind:'file',filter:'image',title:'Choose the logo for the reports'});
     box.appendChild(g3);
     var nl=el('label','vm-field sr-notes');nl.appendChild(el('span','','Notes at the start of every report'));var ta=el('textarea','');ta.id='srNotes';ta.maxLength=2000;ta.rows=3;ta.value=sr.opt.notes||'';ta.addEventListener('input',function(){sr.opt.notes=ta.value;sr.docs={};});ta.addEventListener('change',srRemember);nl.appendChild(ta);box.appendChild(nl);
@@ -44446,7 +44485,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!s){box.appendChild(el('h3','','No console is open'));box.appendChild(el('p','','Open a console from a VM\'s page, a migration plan, Jobs or Start VMs from copies.'));}
     else if(s.pending){box.appendChild(el('h3','','Opening the console of '+(s.target.name||s.target.id)));box.appendChild(el('p','','Connecting to '+cnPlatformName(s.target.platform)+(s.target.host?' on '+s.target.host:'')+'.'));}
     else if(s.error){
-      box.appendChild(el('h3','','The console could not open'));box.appendChild(el('p','selectable',s.error));
+      box.appendChild(el('h3','','The console could not open'));var em=msgParts(s.error),eh=(s.target&&s.target.host)||'';[em.say,em.todo].forEach(function(t){if(t){box.appendChild(el('p','selectable',eh?t.replace('that server',eh):t));}});if(em.details&&em.details!==em.say){detailFold(box,em.details,'cn:'+s.key);}
       action('Try again',true,function(){openConsole(s.target);});
       if(s.needSignIn){action(s.needSignIn==='vmware'?'Sign in to vCenter or ESXi':'Connect to '+cnPlatformName(s.needSignIn),false,function(){cnHide();showTool(s.needSignIn==='vmware'?'environment':'movevms');});}
       action('Close',false,function(){cnCloseSession(s);});
@@ -45621,7 +45660,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
 
   function asNeedsYou(r) {
-    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.cutoverMissed || !!r.attention || !!r.passwordFor || !!r.copiesEnded;
+    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.cutoverMissed || !!r.attention || !!r.passwordFor || !!r.copiesEnded || !!r.restartReady;
   }
 
   // The row's stage (rule 322): one word with a dot, amber when the row

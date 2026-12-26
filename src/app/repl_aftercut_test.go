@@ -705,3 +705,20 @@ func TestAnInstanceThatCannotBeLookedUpIsAWarning(t *testing.T) {
 		}
 	}
 }
+
+// A moved server notes a broken trust when it tried before its network was up;
+// the second try's answer counts (rule 480).
+func TestAcTrustSecondTryCounts(t *testing.T) {
+	const noted = "DOMAIN corp.example.com\r\nFlags: 0\r\nTrusted DC Name \r\nTrusted DC Connection Status Status = 1311 0x51f ERROR_NO_LOGON_SERVERS\r\nThe command completed successfully\r\n"
+	st, text := acTrustVerdict(noted + "Flags: b0 HAS_IP  HAS_TIMESERV\r\nTrusted DC Name \\\\DC01.corp.example.com\r\nTrusted DC Connection Status Status = 0 0x0 NERR_Success\r\nTrust Verification Status = 0 0x0 NERR_Success\r\nThe command completed successfully\r\n")
+	if st != "ok" || !strings.Contains(text, "DC01") {
+		t.Fatal(st, text)
+	}
+	st, text = acTrustVerdict(noted + "I_NetLogonControl failed: Status = 5 0x5 ERROR_ACCESS_DENIED\r\n")
+	if st != "broken" || !strings.Contains(acTrustFix(text), "DNS servers") {
+		t.Fatal(st, text)
+	}
+	if !strings.Contains(acTrustFix("Status = 1789 ERROR_TRUSTED_RELATIONSHIP_FAILURE"), "Reset the computer account") {
+		t.Fatal("a broken account needs a reset")
+	}
+}

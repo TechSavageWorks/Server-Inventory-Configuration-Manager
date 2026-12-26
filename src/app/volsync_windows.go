@@ -1105,10 +1105,21 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if p.System && !vsPassOK(code) && ctx.Err() == nil {
 		// Windows' own app shortcuts cannot be read over the network and
 		// Windows makes them again (rule 474).
-		if rest, n := vsDropAliasFailures(judged, source, vsAliasOn(source, p)); n > 0 {
+		var shortcuts []string
+		is := vsAliasOn(source, p)
+		if rest, n := vsDropAliasFailures(judged, source, func(rel string) bool {
+			if !is(rel) {
+				return false
+			}
+			shortcuts = append(shortcuts, rel)
+			return true
+		}); n > 0 {
 			if s, c, ok := vsWithoutAliases(rest, summary, code, n); ok {
 				judged, summary, code = rest, s, c
 				a.vsLog("Data drives: %s left out %s of Windows' own (error 1920). Windows makes them again.", p.Letter+":", vmPlural(int(n), "app shortcut", "app shortcuts"))
+				if gone := vsClearAliasLeftovers(p.Dest, shortcuts, vsPlainPath); gone > 0 {
+					a.vsLog("Data drives: %s removed %s that the copy had made here in place of app shortcuts.", p.Letter+":", vmPlural(gone, "empty file", "empty files"))
+				}
 			}
 		}
 	}
@@ -1616,7 +1627,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			state["plan"] = &copy
 		}
 		a.volsync.mu.Unlock()
-		if view := a.livecut.View(); view != nil {
+		if view := a.lcViewNow(); view != nil {
 			state["cutover"] = view
 		}
 		if request.URL.Query().Get("dests") == "1" {
@@ -2071,94 +2082,10 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.vsLog("Data drives: the password of %s was forgotten. The copies wait until it is typed again.", plan.User)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "sync", "final":
-		check, err := a.vsCheckCopyJob(request.Context())
-		if err != nil {
-			fail(http.StatusConflict, vsCheckMessage(err))
+		if status, m := a.vsStartSync(request.Context(), vsSyncRequest{Final: input.Action == "final", Agent: input.Agent, Job: input.Job, Letters: input.Letters, User: input.User, Password: input.Password, Confirm: input.Confirm}); m != nil {
+			fail(status, m)
 			return
 		}
-		if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
-			fail(http.StatusConflict, &userMsg{Say: "The drives were not copied. " + why, Do: "If the old server runs again, choose Start drive copies in its row."})
-			return
-		}
-		a.volsync.mu.Lock()
-		plan := a.vsLoadLocked()
-		if !check.allowedLocked(&a.volsync) {
-			a.volsync.mu.Unlock()
-			fail(http.StatusConflict, vsCheckMessage(errVSJobChanged))
-			return
-		}
-		// Rule 336: a job's Sync now copies only into that job's own plan. A
-		// plan left on this computer by an earlier read (bound to no job, or
-		// to another) is never copied in its place.
-		if m := vsSyncJobMismatch(plan, input.Agent, input.Job); m != nil {
-			a.volsync.mu.Unlock()
-			fail(http.StatusConflict, m)
-			return
-		}
-		if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {
-			if strings.TrimSpace(input.User) != "" && input.Password != "" {
-				plan.User = strings.TrimSpace(input.User)
-				a.vsKeepPasswordLocked(input.Password)
-			} else if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
-				plan.User = u
-				a.volsync.password = pw
-				a.vsSaveLocked()
-			} else {
-				srcName := plan.Source
-				a.volsync.mu.Unlock()
-				fail(http.StatusBadRequest, &userMsg{
-					Say: "The background receiver service needs a saved Windows account for " + srcName + " to copy drives.",
-					Do:  "Open the application on this server or save an administrator account for " + srcName + " with Remember sign-ins turned on.",
-				})
-				return
-			}
-		}
-		if plan != nil {
-			a.volsync.signIns.Forget(plan.Source, plan.User) // a person asked
-		}
-		running, idle := a.volsync.running, 0
-		needPass := plan != nil && (strings.TrimSpace(plan.User) != "" || a.serviceMode) && a.volsync.password == "" && input.Password == ""
-		if input.Password != "" {
-			a.vsKeepPasswordLocked(input.Password)
-		}
-		var letters []string
-		if plan != nil {
-			for _, p := range plan.Pairs {
-				if p.Dest != "" && (len(input.Letters) == 0 || containsFold(input.Letters, p.Letter)) {
-					letters = append(letters, p.Letter)
-					if !a.vsActiveLocked(p.Letter) {
-						idle++
-					}
-				}
-			}
-		}
-		// A copy only waits for the drive it asks for: Sync now starts every
-		// other drive beside one that is still copying.
-		if input.Action != "final" {
-			running = len(letters) > 0 && idle == 0
-		}
-		a.volsync.mu.Unlock()
-		switch {
-		case plan == nil || len(letters) == 0:
-			fail(http.StatusBadRequest, &userMsg{Say: "Pick a volume of this computer for each drive first."})
-			return
-		case running:
-			fail(http.StatusConflict, &userMsg{Say: "Every drive you asked for is copying now.", Do: "Wait for a copy to finish; the next one starts by itself."})
-			return
-		case needPass:
-			fail(http.StatusBadRequest, &userMsg{Say: "Type the password of " + plan.User + " again; it is kept only while the application is open."})
-			return
-		}
-		final := input.Action == "final"
-		if final && !strings.EqualFold(strings.TrimSpace(input.Confirm), plan.Source) {
-			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with the old server's name, " + plan.Source + "."})
-			return
-		}
-		trigger := "manual"
-		if final {
-			trigger = "cutover"
-		}
-		go a.vsRunCheckedPasses(letters, final, trigger, &check)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "resumecopies":
 		// Start drive copies: only a person starts them again after a last
@@ -2213,6 +2140,101 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	default:
 		fail(http.StatusBadRequest, &userMsg{Say: "Unknown step."})
 	}
+}
+
+// vsSyncRequest asks for a copy of the drives now, or for the last one.
+type vsSyncRequest struct {
+	Final      bool
+	Agent, Job string
+	Letters    []string
+	User       string
+	Password   string
+	Confirm    string
+}
+
+// vsStartSync starts the copies that req asks for. The job's page and the
+// bulk Sync now share it.
+func (a *application) vsStartSync(ctx context.Context, input vsSyncRequest) (int, *userMsg) {
+	check, err := a.vsCheckCopyJob(ctx)
+	if err != nil {
+		return http.StatusConflict, vsCheckMessage(err)
+	}
+	if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
+		return http.StatusConflict, &userMsg{Say: "The drives were not copied. " + why, Do: "If the old server runs again, choose Start drive copies in its row."}
+	}
+	a.volsync.mu.Lock()
+	plan := a.vsLoadLocked()
+	if !check.allowedLocked(&a.volsync) {
+		a.volsync.mu.Unlock()
+		return http.StatusConflict, vsCheckMessage(errVSJobChanged)
+	}
+	// Rule 336: a job's Sync now copies only into that job's own plan. A
+	// plan left on this computer by an earlier read (bound to no job, or
+	// to another) is never copied in its place.
+	if m := vsSyncJobMismatch(plan, input.Agent, input.Job); m != nil {
+		a.volsync.mu.Unlock()
+		return http.StatusConflict, m
+	}
+	if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {
+		if strings.TrimSpace(input.User) != "" && input.Password != "" {
+			plan.User = strings.TrimSpace(input.User)
+			a.vsKeepPasswordLocked(input.Password)
+		} else if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
+			plan.User = u
+			a.volsync.password = pw
+			a.vsSaveLocked()
+		} else {
+			srcName := plan.Source
+			a.volsync.mu.Unlock()
+			return http.StatusBadRequest, &userMsg{
+				Say: "The background receiver service needs a saved Windows account for " + srcName + " to copy drives.",
+				Do:  "Open the application on this server or save an administrator account for " + srcName + " with Remember sign-ins turned on.",
+			}
+		}
+	}
+	if plan != nil {
+		a.volsync.signIns.Forget(plan.Source, plan.User) // a person asked
+	}
+	running, idle := a.volsync.running, 0
+	needPass := plan != nil && (strings.TrimSpace(plan.User) != "" || a.serviceMode) && a.volsync.password == "" && input.Password == ""
+	if input.Password != "" {
+		a.vsKeepPasswordLocked(input.Password)
+	}
+	var letters []string
+	if plan != nil {
+		for _, p := range plan.Pairs {
+			if p.Dest != "" && (len(input.Letters) == 0 || containsFold(input.Letters, p.Letter)) {
+				letters = append(letters, p.Letter)
+				if !a.vsActiveLocked(p.Letter) {
+					idle++
+				}
+			}
+		}
+	}
+	// A copy only waits for the drive it asks for: Sync now starts every
+	// other drive beside one that is still copying.
+	if !input.Final {
+		running = len(letters) > 0 && idle == 0
+	}
+	a.volsync.mu.Unlock()
+	switch {
+	case plan == nil || len(letters) == 0:
+		return http.StatusBadRequest, &userMsg{Say: "Pick a volume of this computer for each drive first."}
+	case running:
+		return http.StatusConflict, &userMsg{Say: "Every drive you asked for is copying now.", Do: "Wait for a copy to finish; the next one starts by itself."}
+	case needPass:
+		return http.StatusBadRequest, &userMsg{Say: "Type the password of " + plan.User + " again; it is kept only while the application is open."}
+	}
+	final := input.Final
+	if final && !strings.EqualFold(strings.TrimSpace(input.Confirm), plan.Source) {
+		return http.StatusBadRequest, &userMsg{Say: "Confirm with the old server's name, " + plan.Source + "."}
+	}
+	trigger := "manual"
+	if final {
+		trigger = "cutover"
+	}
+	go a.vsRunCheckedPasses(letters, final, trigger, &check)
+	return http.StatusOK, nil
 }
 
 // vsCreate makes a new NTFS volume on an empty disk of this computer with the

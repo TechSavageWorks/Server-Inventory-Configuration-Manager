@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // Windows keeps an app shortcut (App Execution Alias) for some apps in each
 // profile's AppData\Local\Microsoft\WindowsApps: an empty .exe that is only a
@@ -111,4 +115,26 @@ func vsDropAliasChanges(changes []vsChange, alias func(rel string) bool) []vsCha
 		return out
 	}
 	return changes
+}
+
+// vsClearAliasLeftovers removes the empty files that a copy made at dest in
+// place of the shortcuts in rels before it could not read them. Windows may
+// not make a shortcut where a file already is (lab, 2026-12-26). Only an
+// ordinary empty file goes, and only when plain says that no folder above it
+// is a link.
+func vsClearAliasLeftovers(dest string, rels []string, plain func(root, rel string) bool) int {
+	gone := 0
+	for _, rel := range rels {
+		path := filepath.Join(dest, rel)
+		if !vsAliasPath(rel) || !plain(dest, filepath.Dir(rel)) {
+			continue
+		}
+		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() || st.Size() != 0 {
+			continue
+		}
+		if os.Remove(path) == nil {
+			gone++
+		}
+	}
+	return gone
 }
