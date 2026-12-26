@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -66,6 +67,12 @@ func newContract(t *testing.T) *contract {
 	type listed struct {
 		ImportPath, Dir, Export string
 		GoFiles                 []string
+	}
+	// The check reads source only, the same on every system. A test program
+	// that was built elsewhere (the Windows shards) can meet another Go, whose
+	// compiled packages this one cannot read; go test ./... on Linux runs it.
+	if v, err := exec.Command("go", "env", "GOVERSION").Output(); err != nil || strings.TrimSpace(string(v)) != runtime.Version() {
+		t.Skipf("built with %s, but go here is %q (%v)", runtime.Version(), strings.TrimSpace(string(v)), err)
 	}
 	cmd := exec.Command("go", "list", "-export", "-deps", "-json=ImportPath,Dir,Export,GoFiles", ".")
 	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
