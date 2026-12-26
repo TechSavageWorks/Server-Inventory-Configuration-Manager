@@ -130,16 +130,23 @@ func (n *NetNow) tagW(x *Ctx) float64 {
 func (n *NetNow) Measure(x *Ctx, _ Size) Size {
 	tw, totw, lw := n.parts(x)
 	pad := 10 * x.Sp()
-	w := 2 + 2*pad + tw + 8 + totw + 8 + 88 + 8 + 48 + 8
+	w := 2 + 2*pad + tw + 8 + totw + 8 + 48 + 8
+	if !n.small(x) {
+		w += 88 + 8
+	}
 	if tg := n.tagW(x); tg > 0 {
 		w += tg + 8
 	}
-	if n.Link != "" {
+	if n.Link != "" && !n.small(x) {
 		w += lw + 8
 	}
 	w += 6 + 2 // the chevron and its margin
 	return Size{math.Ceil(w), math.Max(30*x.Fz(), 0) + 2}
 }
+
+// small leaves out the little chart and the share of the line's speed in a
+// window up to 1100 wide (.bw-summary-spark, .bw-link).
+func (n *NetNow) small(x *Ctx) bool { return x.ViewW() <= 1100 }
 
 func (n *NetNow) Layout(_ *Ctx, r Rect) { n.Bounds = r }
 
@@ -170,16 +177,20 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 		px += tg + 8
 	}
 	// The totals give way first (text-overflow: ellipsis).
-	fixed := 8.0 + 88 + 8 + 48 + 8
-	if n.Link != "" {
+	small, fixed := n.small(x), 8.0+48+8
+	if !small {
+		fixed += 88 + 8
+	}
+	if n.Link != "" && !small {
 		fixed += lw + 8
 	}
 	room := math.Max(0, end-px-fixed)
 	TextCentered(c, sf, t.Ink, px, r, TextFits(c, sf, n.Total, math.Min(totw, room)))
 	px += math.Min(totw, room) + 8
-	sp := Rect{px, r.Y + (r.H-14)/2, 88, 14}
-	paintNetSpark(c, t, sp, n.Samples, n.Max, true, n.Single)
-	px += 88 + 8
+	if !small {
+		paintNetSpark(c, t, Rect{px, r.Y + (r.H-14)/2, 88, 14}, n.Samples, n.Max, true, n.Single)
+		px += 88 + 8
+	}
 	bar := Rect{px, r.Y + (r.H-8)/2, 48, 8}
 	c.FillRoundRect(bar, 4, t.Themed(netTrack, TwinFill))
 	if p := math.Max(0, math.Min(100, n.Percent)); p > 0 {
@@ -189,7 +200,7 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 		c.PopClip()
 	}
 	px += 48 + 8
-	if n.Link != "" {
+	if n.Link != "" && !small {
 		TextCentered(c, lf, t.Themed(netLink, TwinText), px, r, n.Link)
 	}
 	// summary::after: a 6 px corner turned 45° (down) or -135° (up when open).

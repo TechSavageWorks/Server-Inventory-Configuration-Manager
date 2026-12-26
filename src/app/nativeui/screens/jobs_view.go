@@ -237,6 +237,7 @@ func NewJobs(api API) *Jobs {
 	j.fbar.Hidden = true
 
 	j.list = ui.NewList(j.columns(), func() []string { return j.keys })
+	j.list.Whole = true
 	remember(j.list, "asTable", func() *Places { return j.Places })
 	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
 	j.list.Empty = "Nothing here yet."
@@ -357,6 +358,13 @@ func (j *Jobs) columns() []*ui.ListColumn {
 	stage := &ui.ListColumn{Key: "stage", Title: "Stage", Width: 202,
 		Text: text(func(r JobRow) string { return StageLabel[StageOf(r)] }),
 		Less: func(a, b string) bool { return stageSort(j.row(a)) < stageSort(j.row(b)) }}
+	stage.FitW = func(x *ui.Ctx, k string) float64 {
+		row, w := j.row(k), ui.WeightMedium
+		if NeedsYou(row) {
+			w = ui.WeightSemibold
+		}
+		return 88 + x.Measure(x.Theme.SansFont(12.5, w), StageLabel[StageOf(row)]).W
+	}
 	stage.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) {
 		row := j.row(k)
 		st, ny := StageOf(row), NeedsYou(row)
@@ -390,6 +398,11 @@ func (j *Jobs) columns() []*ui.ListColumn {
 			delete(j.fixAt, k)
 		}
 	}
+	now.FitW = func(x *ui.Ctx, k string) float64 {
+		row := j.row(k)
+		text, _ := j.rowFix(row)
+		return nowW(x, row, text)
+	}
 	now.Tip = func(k string, p ui.Point, _ ui.Rect) string {
 		if b, ok := j.fixAt[k]; ok && b.Contains(p) {
 			return ""
@@ -411,6 +424,10 @@ func (j *Jobs) columns() []*ui.ListColumn {
 	last.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) {
 		row := j.row(k)
 		paintLast(x, c, row, LastText(row, j.Now()), r)
+	}
+	last.FitW = func(x *ui.Ctx, k string) float64 {
+		row := j.row(k)
+		return lastW(x, row, LastText(row, j.Now()))
 	}
 	last.Tip = func(k string, p ui.Point, _ ui.Rect) string {
 		r := j.row(k)

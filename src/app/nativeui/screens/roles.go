@@ -231,6 +231,17 @@ func withRoles(col *ui.ListColumn, roles func(key string) vmRoles, after ...func
 		}
 		return col.Text(k)
 	}
+	col.FitW = func(x *ui.Ctx, k string) float64 {
+		// .dp-name is at most clamp(140px, 18vw, 300px).
+		most := math.Max(140, math.Min(300, 0.18*x.ViewW()))
+		w := math.Min(most, x.Measure(font(x), col.Text(k)).W) + 4 + roleSpace(x, roles(k))
+		for _, a := range after {
+			if ch := a(k); ch != nil {
+				w += ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W + 6
+			}
+		}
+		return w
+	}
 	col.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		delete(spots, k)
 		f, r := font(x), roles(k)

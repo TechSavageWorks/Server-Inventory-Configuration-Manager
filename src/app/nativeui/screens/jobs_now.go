@@ -456,7 +456,7 @@ func paintStack(x *ui.Ctx, c ui.Canvas, n NowCell, failed bool, cell ui.Rect) {
 	top := t.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold)
 	w := c.MeasureText(top, n.Top).W
 	w = math.Max(w, c.MeasureText(small, n.Sub).W)
-	w = math.Min(cell.W, math.Max(w, math.Max(90, math.Min(150, 0.08*x.ViewW()))))
+	w = math.Min(cell.W, math.Max(w, stackLeast(x)))
 	f := t.SansFont(fs, ui.WeightNormal)
 	if n.Hint != "" {
 		w = math.Min(w, math.Max(60, cell.W-c.MeasureText(f, n.Hint).W-8))
@@ -482,6 +482,33 @@ func paintStack(x *ui.Ctx, c ui.Canvas, n NowCell, failed bool, cell ui.Rect) {
 		c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(n.Pct) / 100, H: 4}, 2, fill)
 	}
 	ui.TextCentered(c, small, t.Themed(hintInk, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: bar.Bottom() + 2, W: w, H: lh}, ui.TextFits(c, small, n.Sub, w))
+}
+
+// stackLeast is the least width of a progress stack: clamp(90px, 8vw, 150px).
+func stackLeast(x *ui.Ctx) float64 { return math.Max(90, math.Min(150, 0.08*x.ViewW())) }
+
+// nowW is the width the whole Now cell takes.
+func nowW(x *ui.Ctx, r JobRow, fix string) float64 {
+	t, n, w := x.Theme, Now(r), 0.0
+	hint := t.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
+	if n.Stack {
+		w = math.Max(x.Measure(t.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold), n.Top).W,
+			x.Measure(t.SansFont(10.5, ui.WeightNormal), n.Sub).W)
+		w = math.Max(w, stackLeast(x))
+	} else if n.Chip != "" {
+		w = ui.NewChip(n.Chip, n.ChipTone).Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W
+	}
+	if n.Hint == "" {
+		return w
+	}
+	if w > 0 {
+		w += 8
+	}
+	w += x.Measure(hint, n.Hint).W
+	if !n.Stack && fix != "" && (n.Tone == "bad" || n.Tone == "warn") {
+		w += 8 + fixW(x, fix)
+	}
+	return w
 }
 
 // paintNow draws the Now cell (rule 245: progress shows in the row).
@@ -584,6 +611,25 @@ func lastHint(r JobRow) (text string, warn bool) {
 		return "Verified " + rpAge(float64(rc.VerifiedAgeSeconds)) + " ago", false
 	}
 	return "Last verified " + rpAge(float64(rc.VerifiedAgeSeconds)) + " ago", false
+}
+
+// lastW is the width the whole Last copy cell takes.
+func lastW(x *ui.Ctx, r JobRow, text string) float64 {
+	f := x.Theme.MonoFont(12.5, ui.WeightNormal)
+	hf := x.Theme.SansFont(10.5, ui.WeightNormal)
+	w := x.Measure(f, text).W
+	if r.LastRound != nil {
+		if _, kind := ViaText(r.LastRound.Via, r.LastRound.Mode); kind != "" {
+			w += 8 + x.Measure(x.Theme.MonoFont(12.5, ui.WeightBold), "✓").W
+		}
+	}
+	if r.State != "cutover" && r.LimitMinutes > 0 && r.LagSeconds > int64(r.LimitMinutes)*60 {
+		w += 4 + x.Measure(hf, asAge(float64(r.LagSeconds))+" old").W
+	}
+	if hint, _ := lastHint(r); hint != "" {
+		w = math.Max(w, x.Measure(hf, hint).W)
+	}
+	return w
 }
 
 // paintLast draws the Last copy cell: the time, then a check (changed

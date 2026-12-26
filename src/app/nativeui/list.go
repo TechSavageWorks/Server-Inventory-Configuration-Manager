@@ -69,6 +69,10 @@ type List struct {
 	Memory ListMemory
 	// Squeeze is how far untouched columns narrow to fit (default 0.72).
 	Squeeze float64
+	// Whole keeps every column as wide as its widest cell (its Text, or its
+	// FitW), as the page's tables with white-space: nowrap; a list narrower
+	// than that scrolls sideways.
+	Whole bool
 	// Spread shares spare width among untouched columns, as the page's plain
 	// tables do; without it the last column takes it all.
 	Spread bool
@@ -443,6 +447,9 @@ func (l *List) Layout(x *Ctx, r Rect) {
 		if c.Least != nil {
 			l.heads[i] = math.Max(l.heads[i], math.Ceil(c.Least(x)+2*l.padX()))
 		}
+		if l.Whole && !c.Hidden {
+			l.heads[i] = math.Max(l.heads[i], l.cellsW(x, c))
+		}
 	}
 	l.lastW = l.lastOwnW(x)
 	l.clampOffset()
@@ -462,7 +469,16 @@ func (l *List) lastOwnW(x *Ctx) float64 {
 	if col.Paint != nil && col.FitW == nil {
 		return math.Max(w, 150)
 	}
-	f := l.rowFont(col)
+	return math.Max(w, l.cellsW(x, col))
+}
+
+// cellsW is the widest cell of a column among the first rows; 0 for one
+// that is painted without saying its width.
+func (l *List) cellsW(x *Ctx, col *ListColumn) float64 {
+	if col.Paint != nil && col.FitW == nil {
+		return 0
+	}
+	w, f := 0.0, l.rowFont(col)
 	for n, k := range l.order {
 		if n >= 100 {
 			break
