@@ -111,6 +111,19 @@ func TestMoveSpaceCountsPackedFilesForReal(t *testing.T) {
 	}
 }
 
+// Open logs: also a folder that is not there yet opens in Explorer.
+func TestMoveSpaceOpensAFolderForReal(t *testing.T) {
+	spLab(t)
+	// Explorer keeps the folder open, so it stays on the throwaway machine.
+	dir := filepath.Join(os.TempDir(), "Drive Toolkit test", "Logs, new")
+	if err := mvOpenFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatal(err)
+	}
+}
+
 func spLongName(t *testing.T, path string) string {
 	t.Helper()
 	p, err := windows.UTF16PtrFromString(path)

@@ -500,14 +500,25 @@ func spList(path string, buffer []uint64) ([]spEntry, error) {
 }
 
 // Show opens Explorer with the file or folder selected.
-func (m *mvWindows) Show(path string) error {
+func (m *mvWindows) Show(path string) error { return mvExplorer(`/select,"` + path + `"`) }
+
+// mvOpenFolder opens a folder in Explorer itself. On a computer where another
+// program changed what opens a folder, Windows may refuse to pick one.
+func mvOpenFolder(path string) error {
+	if err := os.MkdirAll(path, 0700); err != nil {
+		return err
+	}
+	return mvExplorer(`"` + path + `"`)
+}
+
+func mvExplorer(what string) error {
 	windir, err := windows.GetWindowsDirectory()
 	if err != nil {
 		return err
 	}
 	cmd := exec.Command(windir + `\explorer.exe`)
 	// Explorer reads its own command line; Go's quoting would break it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + path + `"`}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: "explorer.exe " + what}
 	if err := cmd.Start(); err != nil {
 		return err
 	}

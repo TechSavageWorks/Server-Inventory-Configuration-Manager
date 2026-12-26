@@ -240,7 +240,7 @@ func runDriveToolkit() error {
 		Limited: !a.admin, First: mvTabFrom(os.Args[1:]) + 1,
 		Elevate:  func(args ...string) error { return mvElevate(args...) },
 		Show:     func(dark bool) { win.SetDark(dark); win.UI.SetTheme(look(dark)) },
-		OpenLogs: func() error { return shellOpen(a.update.logsDir) }}
+		OpenLogs: func() error { return mvOpenFolder(a.update.logsDir) }}
 	if shell.Limited {
 		shell.Pending = mvPending()
 	}

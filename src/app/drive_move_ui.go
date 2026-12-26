@@ -211,6 +211,14 @@ func (s *mvScreen) read() {
 				if d := facts.disk(s.chosen); d == nil || d.Block != "" {
 					s.chosen = -1
 				}
+				if s.chosen < 0 { // the drive with an earlier copy is the likely one
+					for _, d := range facts.Disks {
+						if s.earlier(d.Number) != nil {
+							s.chosen = d.Number
+							break
+						}
+					}
+				}
 				if s.page == mvPageReview {
 					s.review()
 				}
@@ -572,9 +580,35 @@ func (s *mvScreen) pickPage() (page, foot []ui.Widget) {
 	for _, d := range disks {
 		page = append(page, s.driveCard(d))
 	}
-	next := ui.PrimaryButton("Review", func() { s.say = ""; s.review(); s.render() })
+	review := func() { s.say = ""; s.review(); s.render() }
+	if d := s.earlier(s.chosen); d != nil { // never lead with erasing a copy
+		again := ui.SecondaryButton("Erase and start over…", "", review)
+		again.Disabled = s.reading
+		return page, []ui.Widget{again, s.goOn(*d)}
+	}
+	next := ui.PrimaryButton("Review", review)
 	next.Disabled = s.chosen < 0 || s.reading
 	return page, []ui.Widget{next}
+}
+
+// earlier is the drive with this number when it holds a copy of this Windows
+// that can be brought up to date or finished.
+func (s *mvScreen) earlier(number int) *mvDisk {
+	if s.facts == nil {
+		return nil
+	}
+	if d := s.facts.disk(number); d != nil && d.Block == "" && (d.Half || d.Copy != nil && !d.Copy.Used) {
+		return d
+	}
+	return nil
+}
+
+// goOn is the button that keeps the earlier copy on a drive.
+func (s *mvScreen) goOn(d mvDisk) *ui.Button {
+	if d.Half {
+		return s.whenRead(ui.PrimaryButton("Continue the copy…", func() { s.finish(d) }))
+	}
+	return s.whenRead(ui.PrimaryButton("Catch up…", func() { s.useCopy(d) }))
 }
 
 // whenRead keeps b off until everything about the drives is known.
@@ -598,14 +632,14 @@ func (s *mvScreen) driveCard(d mvDisk) ui.Widget {
 	card.Children = append(card.Children, mvText("On it now: "+mvHolds(d), 12.5, ui.WeightNormal, ui.ToneText))
 	card.Children = append(card.Children, hpNotice(d, false)...)
 	if d.Half {
-		card.Children = append(card.Children, ui.HBox(10, mvText("A copy of this Windows on it was not finished. What is there can be kept.", 12.5, ui.WeightSemibold, ui.ToneWarn), ui.Spacer(), s.whenRead(ui.PrimaryButton("Continue…", func() { s.finish(d) }))))
+		card.Children = append(card.Children, ui.HBox(10, mvText("A copy of this Windows on it was not finished. What is there can be kept.", 12.5, ui.WeightSemibold, ui.ToneWarn), ui.Spacer(), s.goOn(d)))
 	}
 	if d.Copy != nil {
 		when := uiWhen(d.Copy.At)
 		if d.Copy.Used {
 			card.Children = append(card.Children, mvText("It holds a copy of this Windows from "+when+" that has already been used, so changes cannot be brought over anymore.", 12.5, ui.WeightNormal, ui.ToneMuted))
 		} else {
-			card.Children = append(card.Children, ui.HBox(10, mvText("Windows was copied to it on "+when+".", 12.5, ui.WeightSemibold, ui.ToneGood), ui.Spacer(), s.whenRead(ui.SecondaryButton("Start from it…", "", func() { s.useCopy(d) }))))
+			card.Children = append(card.Children, ui.HBox(10, mvText("Windows was copied to it on "+when+". Catch up brings over only what changed since.", 12.5, ui.WeightSemibold, ui.ToneGood), ui.Spacer(), s.goOn(d)))
 		}
 	}
 	card.Cursor = ui.CursorHand
@@ -637,6 +671,13 @@ func (s *mvScreen) reviewPage() (page, foot []ui.Widget) {
 		s.sizeCard(),
 		mvCard(mvText("After: "+mvDriveName(p.Target), 13, ui.WeightSemibold, ui.ToneText), mvText(mvDriveLine(p.Target), 12.5, ui.WeightNormal, ui.ToneMuted), mvPlanBar(p),
 			mvText(fmt.Sprintf("%s %s is copied, then read back and compared.", after, vmFormatBytes(p.CopyBytes)), 12.5, ui.WeightNormal, ui.ToneText)),
+	}
+	if d := s.earlier(p.Target.Number); d != nil {
+		what := "This drive already holds a copy of this Windows. You do not have to erase it: Catch up brings over only what changed since."
+		if d.Half {
+			what = "This drive already holds a copy of this Windows that was not finished. You do not have to erase it: what is there can be kept."
+		}
+		page = append([]ui.Widget{mvCard(ui.HBox(10, mvText(what, 13, ui.WeightSemibold, ui.ToneText), ui.Spacer(), s.goOn(*d)))}, page...)
 	}
 	page = append(page, hpNotice(p.Source, true)...)
 	page = append(page, hpNotice(p.Target, false)...)
@@ -804,12 +845,14 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 	}
 	page = append(page, mvCard(mvText("Bring the latest changes over first", 13, ui.WeightSemibold, ui.ToneText),
 		mvText("Files you saved since the copy began are not on the new drive yet. Catch up compares both drives, copies only what changed, and then the computer "+mvIf(off, "turns off")+mvIf(!off, "restarts")+". It reads both drives completely, which takes about as long as reading the old drive once.", 12.5, ui.WeightNormal, ui.ToneMuted),
-		mvText("Save your work and close your programs before you press it, and leave the computer alone until it is done.", 12.5, ui.WeightNormal, ui.ToneText)),
+		mvText("Save your work and close your programs before you press it, and leave the computer alone until it is done.", 12.5, ui.WeightNormal, ui.ToneText),
+		mvText("To keep working meanwhile, press Catch up only. The computer stays on, and you can catch up again whenever you like.", 12.5, ui.WeightNormal, ui.ToneMuted)),
 		mvText("Keep the old drive as it is until you have used the new one for a while.", 12.5, ui.WeightNormal, ui.ToneMuted))
 	skip := ui.SecondaryButton(mvIf(off, "Turn off")+mvIf(!off, "Restart")+" without the changes", "", s.switchNow)
-	run := ui.PrimaryButton("Catch up and "+do, s.catchUp)
-	skip.Disabled, run.Disabled = s.leaving, s.leaving
-	return page, []ui.Widget{skip, run}
+	only := ui.SecondaryButton("Catch up only", "", func() { s.stay = true; s.catchUp() })
+	run := ui.PrimaryButton("Catch up and "+do, func() { s.stay = false; s.catchUp() })
+	skip.Disabled, only.Disabled, run.Disabled = s.leaving, s.leaving, s.leaving
+	return page, []ui.Widget{skip, only, run}
 }
 
 // turnsOff says whether a drive has to be moved by hand before the new start.
