@@ -15,8 +15,10 @@ type DriveCards struct {
 	Items []DriveItem
 	// OnPick opens the drive's details (the Drive Inspector).
 	OnPick func(key string)
-	hover  int
-	rects  []ui.Rect
+	// Pane is the details pane the cards stand in, if any.
+	Pane  *ui.DetailsPane
+	hover int
+	rects []ui.Rect
 }
 
 const (
@@ -48,10 +50,19 @@ func driveHow(it DriveItem) string {
 	return "Block copy"
 }
 
-func (d *DriveCards) cols() int {
+// cols is how many cards stand in a row: three, two in a window up to
+// 1280 wide, and one in a small window or a pane docked right.
+func (d *DriveCards) cols(x *ui.Ctx) int {
+	most := 3
+	switch {
+	case d.Pane != nil && d.Pane.DockedRight(x) || x.ViewW() <= 860:
+		most = 1
+	case x.ViewW() <= 1280:
+		most = 2
+	}
 	n := len(d.Items)
-	if n > 3 {
-		n = 3
+	if n > most {
+		n = most
 	}
 	if n < 1 {
 		n = 1
@@ -59,33 +70,40 @@ func (d *DriveCards) cols() int {
 	return n
 }
 
-func (d *DriveCards) rowH() float64 {
-	h := cardBaseH
-	for _, it := range d.Items {
-		if it.Excluded != "" {
-			h = cardBaseH + 25
+// rowH is how high the row starting at item from is, of n cards.
+func (d *DriveCards) rowH(from, n int) float64 {
+	for i := from; i < from+n && i < len(d.Items); i++ {
+		if d.Items[i].Excluded != "" {
+			return cardBaseH + 25
 		}
 	}
-	return h
+	return cardBaseH
 }
 
-func (d *DriveCards) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
-	if len(d.Items) == 0 {
-		return ui.Size{W: avail.W, H: 0}
+func (d *DriveCards) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	n, h := d.cols(x), 0.0
+	for i := 0; i < len(d.Items); i += n {
+		if i > 0 {
+			h += cardGap
+		}
+		h += d.rowH(i, n)
 	}
-	rows := (len(d.Items) + d.cols() - 1) / d.cols()
-	return ui.Size{W: avail.W, H: float64(rows)*d.rowH() + float64(rows-1)*cardGap}
+	return ui.Size{W: avail.W, H: h}
 }
 
-func (d *DriveCards) Layout(_ *ui.Ctx, r ui.Rect) {
+func (d *DriveCards) Layout(x *ui.Ctx, r ui.Rect) {
 	d.Bounds = r
-	n := d.cols()
+	n, y, h := d.cols(x), r.Y, 0.0
 	w := (r.W - float64(n-1)*cardGap) / float64(n)
-	h := d.rowH()
 	d.rects = d.rects[:0]
 	for i := range d.Items {
-		row, col := i/n, i%n
-		d.rects = append(d.rects, ui.Rect{X: r.X + float64(col)*(w+cardGap), Y: r.Y + float64(row)*(h+cardGap), W: w, H: h})
+		if i%n == 0 {
+			if i > 0 {
+				y += h + cardGap
+			}
+			h = d.rowH(i, n)
+		}
+		d.rects = append(d.rects, ui.Rect{X: r.X + float64(i%n)*(w+cardGap), Y: y, W: w, H: h})
 	}
 }
 

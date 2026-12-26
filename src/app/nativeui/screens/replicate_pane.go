@@ -66,7 +66,7 @@ func (r *Replicate) targetPane(id string) {
 	if name == "" {
 		name = t.Address
 	}
-	r.pane.SetHead(name, "", ui.NewChip(status, rpChipTone[tone]))
+	r.pane.SetHead(name, "", ui.NewChip(status, ui.ChipNeutral))
 	jc := 0
 	if r.state != nil {
 		jc = rpTargetJobsCount(r.state, t)
@@ -141,7 +141,7 @@ func (r *Replicate) agentPane(id string) {
 	} else if live.Pending {
 		agentState = "Checking…"
 	}
-	r.pane.SetHead(agentName(a), "", ui.NewChip(agentState, rpChipTone[tone]))
+	r.pane.SetHead(agentName(a), "", ui.NewChip(agentState, ui.ChipNeutral))
 	tiles := []ui.Widget{rpTile("Agent", agentState, tone, "", false), rpTile("Jobs", fmt.Sprint(len(live.Jobs)), "", "", false),
 		rpTile("Agent version", ver, "", "", false), rpTile("Address", a.Address, "", "", false)}
 	if live.Platform != "" {
@@ -313,7 +313,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	msg := rpJobMessage(j, r.Now())
 	r.pane.SetHead(title, msg, append([]ui.Widget{jobHeadChip(j, items)}, r.lcStopHead(agentID, jobID)...)...)
 	if len(items) > 0 {
-		cards := &DriveCards{Items: items}
+		cards := &DriveCards{Items: items, Pane: r.pane}
 		cards.OnPick = func(key string) { r.openDriveInspector(agentID, jobID, items, key) }
 		kids = append(kids, cards)
 		r.pane.BodyLeast = 255

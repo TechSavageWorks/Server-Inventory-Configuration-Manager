@@ -1548,14 +1548,14 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 		}
 		return t.Address
 	}
-	target := &ui.ListColumn{Key: "target", Title: "Target", Width: 220, Weight: ui.WeightSemibold, Text: func(k string) string { return name(tg(k)) }}
+	target := &ui.ListColumn{Key: "target", Title: "Target", Width: 100, Weight: ui.WeightSemibold, Text: func(k string) string { return name(tg(k)) }}
 	withRoles(target, func(string) vmRoles { return vmRoles{} }, func(k string) *ui.Chip {
 		if tg(k).IsLocal {
 			return ui.NewChip("This computer", ui.ChipNeutral)
 		}
 		return nil
 	})
-	status := &ui.ListColumn{Key: "status", Title: "Status", Width: 150, Text: func(k string) string { s, _ := rpTargetStatus(tg(k)); return s }}
+	status := &ui.ListColumn{Key: "status", Title: "Status", Width: 70, Text: func(k string) string { s, _ := rpTargetStatus(tg(k)); return s }}
 	status.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		s, tone := rpTargetStatus(tg(k))
 		paintChipAt(x, c, ui.NewChip(s, rpChipTone[tone]), cell.X, cell)
@@ -1591,10 +1591,10 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 	}
 	return []*ui.ListColumn{
 		target,
-		{Key: "address", Title: "Address", Width: 200, Text: func(k string) string { return tg(k).Address }},
-		{Key: "type", Title: "Type", Width: 150, Text: func(k string) string { return rpTargetType(tg(k)) }},
+		{Key: "address", Title: "Address", Width: 125, Text: func(k string) string { return tg(k).Address }},
+		{Key: "type", Title: "Type", Width: 110, Text: func(k string) string { return rpTargetType(tg(k)) }},
 		status,
-		{Key: "folder", Title: "Destinations", Width: 220,
+		{Key: "folder", Title: "Destinations", Width: 580,
 			Text: func(k string) string { return rpTargetStorage(r.state, tg(k)).Summary },
 			Tip:  func(k string, _ ui.Point, _ ui.Rect) string { return rpTargetStorage(r.state, tg(k)).Tip }},
 		{Key: "jobs", Title: "Jobs", Width: 60, Text: func(k string) string {

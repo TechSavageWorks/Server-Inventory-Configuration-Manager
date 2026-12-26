@@ -99,8 +99,7 @@ func NewReportPreview(doc *ReportDoc, logo bool, scroll *ui.Scroll) *ReportPrevi
 		kids = append(kids, reportFacts(doc.Facts, k))
 	}
 	if len(doc.Tiles) > 0 {
-		row := ui.HBox(8)
-		row.Align = ui.AlignStretch
+		row := newAutoGrid(125, 8)
 		for _, t := range doc.Tiles {
 			top := k.accent
 			if h, ok := reportTileTop[t.Tone]; ok {
@@ -114,7 +113,6 @@ func NewReportPreview(doc *ReportDoc, logo bool, scroll *ui.Scroll) *ReportPrevi
 				body.Children = append(body.Children, inkLabel(t.Detail, 12, ui.WeightNormal, k.muted))
 			}
 			tile := colBox(ui.AxisColumn, 0, ui.Style{Background: k.surface, Border: k.line, BorderW: 1, Radius: 9}, strip, body)
-			tile.Grow, tile.Shrink = 1, true
 			row.Children = append(row.Children, tile)
 		}
 		kids = append(kids, row)
@@ -134,10 +132,6 @@ func NewReportPreview(doc *ReportDoc, logo bool, scroll *ui.Scroll) *ReportPrevi
 		title := s.Title
 		if s.Group != "" {
 			title = s.Group + " / " + s.Title
-		}
-		size := 13.0
-		if s.Level == 2 {
-			size = 12.5
 		}
 		body := colBox(ui.AxisColumn, 8, ui.Style{Padding: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}, Border: k.line, BorderW: 1, BorderSides: &[4]bool{true, false, false, false}})
 		if s.Lead != "" {
@@ -182,7 +176,8 @@ func NewReportPreview(doc *ReportDoc, logo bool, scroll *ui.Scroll) *ReportPrevi
 			}
 		}
 		sec := ui.NewDisclosure(title, true, body)
-		sec.SummarySize, sec.SummaryWeight, sec.SummaryPad, sec.SummaryColor = size, 650, 8, &k.ink
+		sec.SummarySize, sec.SummaryWeight, sec.SummaryPad, sec.SummaryColor = 12.5, 650, 8, &k.ink
+		sec.NoMark, sec.Scaled = true, true
 		sec.SummaryInset = 12
 		sec.OnToggle = func(bool) { p.sync() }
 		p.secs = append(p.secs, sec)
@@ -217,7 +212,7 @@ func (p *ReportPreview) buildTools(rows int) ui.Widget {
 			opts = append(opts, ui.Option{Value: strconv.Itoa(i), Text: s.Summary})
 		}
 		p.jump = ui.NewSelect(opts, "", func(v string) { p.jumpTo(v) })
-		p.jump.PageLook, p.jump.FixedW = true, 190
+		p.jump.PageLook, p.jump.Grow, p.jump.Shrink = true, 1, true
 		p.jump.Label = "Jump to preview section"
 		p.tools.Children = append(p.tools.Children, p.jump)
 	}
@@ -352,11 +347,9 @@ func (p *ReportPreview) Filter(q string) {
 }
 
 func reportFacts(pairs [][2]string, k reportInk) ui.Widget {
-	grid := ui.HBox(12)
-	grid.Wrap, grid.RowGap = true, 8
+	grid := newAutoGrid(190, 8)
 	for _, p := range pairs {
 		c := ui.VBox(0, inkLabel(p[0], 11, ui.WeightSemibold, k.muted), inkLabel(p[1], 12.5, ui.WeightNormal, k.ink))
-		c.FixedW = 190
 		grid.Children = append(grid.Children, c)
 	}
 	return grid
@@ -426,6 +419,12 @@ type reportTableView struct {
 	k     reportInk
 	all   int
 	shown []int
+	// ws, headH, hs and cells are the layout for placedW.
+	placedW, placedFz float64
+	ws                []float64
+	headH             float64
+	hs                []float64
+	cells             [][][]reportLine
 }
 
 func (v *reportTableView) filter(q string) int {
@@ -445,99 +444,215 @@ func (v *reportTableView) filter(q string) int {
 	return len(v.shown)
 }
 
-func (v *reportTableView) rowH(i int) float64 {
-	for _, c := range v.t.Rows[i].Cells {
-		if c.Sub != "" {
-			return 44
-		}
-	}
-	return 28
+// The table lays itself out as the page's: columns share the width by what
+// their words need, and long words take as many lines as they need.
+const reportPadX, reportPadY = 9.0, 6.0
+
+// reportLine is one line of a cell; chip is its tone when it is drawn as
+// one, at x from the cell's left edge.
+type reportLine struct {
+	text string
+	font ui.Font
+	ink  ui.Color
+	chip *[2]ui.Color
+	x, w float64
+	y, h float64
 }
 
-func (v *reportTableView) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
-	h := 30.0
+func (v *reportTableView) fonts(x *ui.Ctx) (head, plain, bold, small, chip ui.Font, lh, slh float64) {
+	fs := x.FzSize(12.5, 11)
+	small = x.Theme.SansFont(fs*0.83, ui.WeightNormal)
+	return x.Theme.SansFont(fs, 650), x.Theme.SansFont(fs, ui.WeightNormal), x.Theme.SansFont(fs, ui.WeightBold), small, x.Theme.SansFont(fs, ui.WeightSemibold), fs * 1.45, fs * 0.83 * 1.45
+}
+
+func cellChips(cell ReportCell) (chips []string, tone string) {
+	switch {
+	case cell.Tone != "":
+		return []string{cell.Text}, cell.Tone
+	case len(cell.Badges) > 0:
+		return cell.Badges, "live"
+	}
+	return nil, ""
+}
+
+// words are the least and the most a text asks for.
+func reportWords(x *ui.Ctx, f ui.Font, s string) (least, most float64) {
+	for _, line := range strings.Split(s, "\n") {
+		most = math.Max(most, x.Measure(f, line).W)
+	}
+	for _, w := range strings.Fields(s) {
+		least = math.Max(least, x.Measure(f, w).W)
+	}
+	return least, most
+}
+
+// place shares out w among the columns and breaks every cell into lines.
+func (v *reportTableView) place(x *ui.Ctx, w float64) {
+	if v.placedW == w && v.placedFz == x.Fz() && v.cells != nil {
+		return
+	}
+	v.placedW, v.placedFz = w, x.Fz()
+	head, plain, bold, small, chip, lh, slh := v.fonts(x)
+	n := len(v.t.Columns)
+	least, most := make([]float64, n), make([]float64, n)
+	for i, c := range v.t.Columns {
+		least[i] = x.Measure(head, c).W
+		most[i] = least[i]
+	}
+	add := func(j int, lo, hi float64) {
+		least[j], most[j] = math.Max(least[j], lo), math.Max(most[j], hi)
+	}
+	font := func(cell ReportCell) ui.Font {
+		if cell.Bold {
+			return bold
+		}
+		return plain
+	}
+	for i := 0; i < v.all; i++ {
+		for j, cell := range v.t.Rows[i].Cells {
+			if j >= n {
+				break
+			}
+			if chips, _ := cellChips(cell); chips != nil {
+				sum := 0.0
+				for _, ch := range chips {
+					lo, hi := reportWords(x, chip, ch)
+					add(j, lo+14, 0)
+					sum += hi + 14 + 4
+				}
+				add(j, 0, sum-4)
+			} else {
+				lo, hi := reportWords(x, font(cell), cell.Text)
+				add(j, lo, hi)
+			}
+			lo, hi := reportWords(x, small, cell.Sub)
+			add(j, lo, hi)
+		}
+	}
+	var sumLeast, sumMost float64
+	for i := range least {
+		least[i], most[i] = math.Ceil(least[i])+2*reportPadX, math.Ceil(most[i])+2*reportPadX
+		sumLeast, sumMost = sumLeast+least[i], sumMost+most[i]
+	}
+	v.ws = make([]float64, n)
+	for i := range v.ws {
+		switch room := w - 2; {
+		case sumMost <= room:
+			v.ws[i] = most[i] * room / sumMost
+		case sumLeast < room:
+			v.ws[i] = least[i] + (room-sumLeast)*(most[i]-least[i])/(sumMost-sumLeast)
+		default:
+			v.ws[i] = least[i] * room / sumLeast
+		}
+	}
+	v.headH = lh + 2*reportPadY
+	v.cells, v.hs = make([][][]reportLine, v.all), make([]float64, v.all)
+	for i := range v.cells {
+		v.cells[i] = make([][]reportLine, n)
+		v.hs[i] = lh + 2*reportPadY
+		for j, cell := range v.t.Rows[i].Cells {
+			if j >= n {
+				break
+			}
+			room, y := v.ws[j]-2*reportPadX+0.5, reportPadY
+			var out []reportLine
+			if chips, tone := cellChips(cell); chips != nil {
+				col, ok := reportTone[tone]
+				if !ok {
+					col = reportTone[""]
+				}
+				cx := 0.0
+				for _, ch := range chips {
+					lines := ui.WrapText(x, chip, ch, math.Max(10, room-14))
+					cw := 0.0
+					for _, l := range lines {
+						cw = math.Max(cw, x.Measure(chip, l).W+14)
+					}
+					if cx > 0 && cx+cw > room {
+						cx, y = 0, y+lh
+					}
+					for k, l := range lines {
+						if k > 0 {
+							y += lh
+						}
+						out = append(out, reportLine{text: l, font: chip, ink: col[1], chip: &col, x: cx, w: cw, y: y, h: lh})
+					}
+					cx += cw + 4
+				}
+				y += lh
+			} else {
+				for _, l := range ui.WrapText(x, font(cell), cell.Text, room) {
+					out = append(out, reportLine{text: l, font: font(cell), ink: v.k.ink, y: y, h: lh})
+					y += lh
+				}
+			}
+			if cell.Sub != "" {
+				for _, l := range ui.WrapText(x, small, cell.Sub, room) {
+					out = append(out, reportLine{text: l, font: small, ink: v.k.muted, y: y, h: slh})
+					y += slh
+				}
+			}
+			v.cells[i][j] = out
+			v.hs[i] = math.Max(v.hs[i], y+reportPadY)
+		}
+	}
+}
+
+func (v *reportTableView) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	v.place(x, avail.W)
+	h := v.headH
 	for _, i := range v.shown {
-		h += v.rowH(i)
+		h += v.hs[i]
 	}
 	return ui.Size{W: avail.W, H: h + 2}
 }
-func (v *reportTableView) Layout(_ *ui.Ctx, r ui.Rect)   { v.Bounds = r }
-func (v *reportTableView) Event(*ui.Ctx, *ui.Event) bool { return false }
 
-func (v *reportTableView) widths() []float64 {
-	n := len(v.t.Columns)
-	ws := make([]float64, n)
-	total := 0.0
-	for i := range ws {
-		w := 1.0
-		if i < len(v.t.Weights) && v.t.Weights[i] > 0 {
-			w = float64(v.t.Weights[i])
-		}
-		ws[i] = w
-		total += w
-	}
-	for i := range ws {
-		ws[i] = (v.Bounds.W - 2) * ws[i] / total
-	}
-	return ws
+func (v *reportTableView) Layout(x *ui.Ctx, r ui.Rect) {
+	v.Bounds = r
+	v.place(x, r.W)
 }
+func (v *reportTableView) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 func (v *reportTableView) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := v.Bounds
+	v.place(x, r.W)
 	c.FillRoundRect(r, 7, v.k.surface)
 	c.PushClip(r)
 	defer c.PopClip()
-	ws := v.widths()
-	hf, f, sf := x.Theme.SansFont(12.5, 650), x.Theme.SansFont(12.5, ui.WeightNormal), x.Theme.SansFont(11, ui.WeightNormal)
-	bf := x.Theme.SansFont(12.5, ui.WeightBold)
-	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 30}, v.k.bg)
+	head, _, _, _, _, _, _ := v.fonts(x)
+	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: v.headH}, v.k.bg)
 	cx := r.X + 1
 	for i, col := range v.t.Columns {
-		ui.TextCentered(c, hf, v.k.ink, cx+9, ui.Rect{X: cx, Y: r.Y, W: ws[i], H: 30}, ui.TextFits(c, hf, col, ws[i]-18))
-		cx += ws[i]
+		ui.TextCentered(c, head, v.k.ink, cx+reportPadX, ui.Rect{X: cx, Y: r.Y, W: v.ws[i], H: v.headH}, ui.TextFits(c, head, col, v.ws[i]-2*reportPadX+1))
+		cx += v.ws[i]
 	}
-	y := r.Y + 30
-	for n, i := range v.shown {
-		h := v.rowH(i)
-		if n%2 == 1 {
+	y := r.Y + v.headH
+	for _, i := range v.shown {
+		h := v.hs[i]
+		if i%2 == 1 {
 			c.FillRect(ui.Rect{X: r.X, Y: y, W: r.W, H: h}, v.k.bg)
 		}
 		cx = r.X + 1
-		for j, cell := range v.t.Rows[i].Cells {
-			if j >= len(ws) {
-				break
-			}
-			w := ws[j] - 18
-			line := ui.Rect{X: cx, Y: y + 3, W: ws[j], H: 22}
-			switch {
-			case cell.Tone != "" || len(cell.Badges) > 0:
-				chips := cell.Badges
-				tone := "live"
-				if cell.Tone != "" {
-					chips, tone = []string{cell.Text}, cell.Tone
-				}
-				px := cx + 9
-				for _, ch := range chips {
-					col, ok := reportTone[tone]
-					if !ok {
-						col = reportTone[""]
+		for j, lines := range v.cells[i] {
+			for k, l := range lines {
+				at := ui.Rect{X: cx + reportPadX + l.x, Y: y + l.y, W: v.ws[j] - 2*reportPadX, H: l.h}
+				tx := at.X
+				if l.chip != nil {
+					tx += 7
+					if k == 0 || lines[k-1].chip == nil || lines[k-1].x != l.x || lines[k-1].chip != l.chip {
+						end := l.y + l.h
+						for _, m := range lines[k+1:] {
+							if m.chip != l.chip || m.x != l.x {
+								break
+							}
+							end = m.y + m.h
+						}
+						c.FillRoundRect(ui.Rect{X: at.X, Y: at.Y, W: l.w, H: end - l.y}, math.Min(10, l.h/2), l.chip[0])
 					}
-					cf := x.Theme.SansFont(11, ui.WeightSemibold)
-					t := ui.TextFits(c, cf, ch, cx+ws[j]-9-px-12)
-					cw := c.MeasureText(cf, t).W + 12
-					c.FillRoundRect(ui.Rect{X: px, Y: y + 6, W: cw, H: 18}, 9, col[0])
-					ui.TextCentered(c, cf, col[1], px+6, ui.Rect{X: px, Y: y + 6, W: cw, H: 18}, t)
-					px += cw + 4
 				}
-			case cell.Bold:
-				ui.TextCentered(c, bf, v.k.ink, cx+9, line, ui.TextFits(c, bf, cell.Text, w))
-			default:
-				ui.TextCentered(c, f, v.k.ink, cx+9, line, ui.TextFits(c, f, cell.Text, w))
+				ui.TextCentered(c, l.font, l.ink, tx, at, l.text)
 			}
-			if cell.Sub != "" {
-				ui.TextCentered(c, sf, v.k.muted, cx+9, ui.Rect{X: cx, Y: y + 23, W: ws[j], H: 16}, ui.TextFits(c, sf, cell.Sub, w))
-			}
-			cx += ws[j]
+			cx += v.ws[j]
 		}
 		y += h
 	}

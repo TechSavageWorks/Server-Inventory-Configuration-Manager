@@ -155,6 +155,9 @@ func (p *DetailsPane) dockedRight(x *Ctx) bool {
 	return s.Right && !s.Hide
 }
 
+// DockedRight says whether the pane stands beside its list now.
+func (p *DetailsPane) DockedRight(x *Ctx) bool { return p.dockedRight(x) }
+
 // widths is dpRightWidthLimits.
 func (g *pagePane) widths() (max, def float64) {
 	max = math.Max(paneRightMinW, math.Min(paneRightMaxW, math.Round(g.room.W*0.48)))

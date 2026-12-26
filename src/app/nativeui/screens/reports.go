@@ -867,7 +867,7 @@ func (r *Reports) stepPreview() {
 	}
 	kids := []ui.Widget{tabs}
 	if s := r.shapes[r.preview]; s != nil && len(s.parts)+len(s.cols) > 0 {
-		kids = append(kids, hbFoldLink("Sections and columns", r.openShape))
+		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{hbFold("Sections and columns", 12.5, true, "#334156", r.openShape)}}, Fill: ui.Hex("#fbfcfe"), Line: ui.Hex("#dbe3ed"), Pad: ui.Insets{Top: 4, Right: 7, Bottom: 4, Left: 7}})
 	}
 	key := r.preview + "\\x00" + r.optKey()
 	if doc := r.docs[key]; doc != nil {
