@@ -894,7 +894,7 @@ func (w *cutWin) act(action string, extra map[string]any) {
 			r.note, r.isErr = err.Error(), true
 			return
 		}
-		msg := map[string]string{"cutover": "The cutover started. Follow it in the job's Cut over steps.", "rehearse": "The rehearsal started. The job pauses when it ends.", "schedule": "The cutover is scheduled.", "finish-by-hand": "The job is marked cut over."}[action]
+		msg := map[string]string{"cutover": "The cutover started. Follow it in the job's Cut over steps.", "rehearse": "Rehearsal requested. Check service recovery on the paused source before resuming.", "schedule": "Cutover scheduled.", "finish-by-hand": "The job is marked cut over."}[action]
 		if _, j, ok := r.job(w.agent, w.job); ok && action == "cutover" && r.net.livePlanFor(w.agent, j) == nil {
 			msg = "The cutover was asked for. Everything is compared first while the server works, unless that was done in the last 2 hours. Then its services stop. Start the new machine once it says Cut over."
 		}

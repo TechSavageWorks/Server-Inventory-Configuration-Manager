@@ -802,6 +802,7 @@ func (w *growWin) controls() {
 	w.suggest.Hidden = w.suggested == 0 || blocked
 	if w.suggested > 0 {
 		w.suggest.Text = "Suggested · " + growGiB(w.suggested)
+		w.suggest.Tooltip = "Migration estimate with headroom · " + growGiB(w.suggested)
 	}
 	for i, b := range w.presets {
 		var n int64

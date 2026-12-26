@@ -456,12 +456,22 @@ func stateText(p VSPair, pl *VSPlan, dest string, now time.Time) vsText {
 			case sn.sent > 0:
 				ctx += " · " + b(sn.sent) + " read"
 			}
+			ctxTitle := ""
+			if sn.path != "" {
+				ctxTitle = "Current in-use file: " + sn.path
+				switch {
+				case sn.fileSize > 0:
+					ctxTitle += " (" + b(sn.fileDone) + " of " + b(sn.fileSize) + ")"
+				case sn.sent > 0:
+					ctxTitle += " (" + b(sn.sent) + " read)"
+				}
+			}
 			files := "files"
 			if sn.files == 1 {
 				files = "file"
 			}
 			return vsText{cls: "run", text: "Copying " + formatCount(sn.files) + " " + files + " in use from a shadow copy", pct: snapPct(sn), hasPct: true, detail: join(amt, rate, eta),
-				amount: amt, rate: rate, rateMuted: effRate < 1024, eta: eta, ctx: ctx, ctxTitle: sn.path,
+				amount: amt, rate: rate, rateMuted: effRate < 1024, eta: eta, ctx: ctx, ctxTitle: ctxTitle,
 				title: "The old server holds these files open (often SQL Server databases), so they are read from a shadow copy there. The first time reads them whole; later copies send only the parts that changed."}
 		}
 		if sn.links {

@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -141,6 +142,20 @@ func (s *bwMeters) rate(key string, bytes float64, now time.Time) float64 {
 		m.t, m.b = now, bytes
 	}
 	return m.rate
+}
+
+// bwPopRows is BW_POP_ROWS: the rows the status bar's panel lists.
+const bwPopRows = 6
+
+// bwBusiest is the busiest rows that fit the panel, which never scrolls,
+// and how many are left out.
+func bwBusiest(rows []bwRow) ([]bwRow, int) {
+	if len(rows) <= bwPopRows {
+		return rows, 0
+	}
+	rows = append([]bwRow(nil), rows...)
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].bits > rows[j].bits })
+	return rows[:bwPopRows], len(rows) - bwPopRows
 }
 
 // bwRow is one transfer: its name, bits a second, the idle note and where
@@ -962,6 +977,7 @@ func (n *rpNet) render() {
 			w.Targets = append(w.Targets, b)
 		}
 	}
+	rows, w.More = bwBusiest(rows)
 	w.Rows = w.Rows[:0]
 	for _, r := range rows {
 		rowLink := 0.0

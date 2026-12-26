@@ -1,6 +1,9 @@
 package nativeui
 
-import "math"
+import (
+	"math"
+	"strconv"
+)
 
 // NetSample is one point of the Network now chart, in Mbit/s.
 type NetSample struct{ In, Out float64 }
@@ -29,7 +32,9 @@ type NetNow struct {
 	Single bool
 	Scale  string
 	Rows   []NetRow
-	Note   string
+	// More is how many less busy rows are left out of Rows.
+	More int
+	Note string
 	// Empty is the list's text when nothing moves (default "Nothing is
 	// moving data right now.").
 	Empty string
@@ -385,6 +390,9 @@ func (p *netPanel) contentH(x *Ctx) float64 {
 	if rows == 0 {
 		rows = 1
 	}
+	if p.n.More > 0 {
+		rows++
+	}
 	h += 4 + float64(rows)*netRowH
 	if p.n.Note != "" {
 		h += 6 + p.textH(x, p.n.Note)
@@ -527,6 +535,9 @@ func (p *netPanel) Paint(x *Ctx, c Canvas) {
 			empty = "Nothing is moving data right now."
 		}
 		rows = []NetRow{{Name: empty}}
+	}
+	if p.n.More > 0 {
+		rows = append(rows[:len(rows):len(rows)], NetRow{Name: strconv.Itoa(p.n.More) + " more, each moving less than the ones above"})
 	}
 	for _, row := range rows {
 		rr := Rect{in.X, y, math.Min(in.W, 520), netRowH}

@@ -142,6 +142,19 @@ func formatCount(n int) string {
 type MetaStrip struct {
 	ui.Node
 	Pairs [][2]string
+	// Tips are the hover texts of pairs, by name.
+	Tips map[string]string
+	at   map[string]ui.Rect
+}
+
+// TipAt is the pair's own hover text.
+func (m *MetaStrip) TipAt(p ui.Point) string {
+	for k, r := range m.at {
+		if r.Contains(p) {
+			return m.Tips[k]
+		}
+	}
+	return ""
 }
 
 var (
@@ -185,10 +198,17 @@ func (m *MetaStrip) Paint(x *ui.Ctx, c ui.Canvas) {
 			if i > 0 {
 				xx += 10
 			}
+			from := xx
 			ui.TextCentered(c, lf, x.Theme.Themed(metaLabel, ui.TwinText), xx, row, p[0]+" ")
 			xx += c.MeasureText(lf, p[0]+" ").W
 			ui.TextCentered(c, vf, x.Theme.Themed(metaValue, ui.TwinText), xx, row, p[1])
 			xx += c.MeasureText(vf, p[1]).W
+			if m.Tips[p[0]] != "" {
+				if m.at == nil {
+					m.at = map[string]ui.Rect{}
+				}
+				m.at[p[0]] = ui.Rect{X: from, Y: row.Y, W: xx - from, H: row.H}
+			}
 		}
 	}
 }

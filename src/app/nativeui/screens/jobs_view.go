@@ -122,6 +122,11 @@ type Jobs struct {
 	bar       *ui.Box
 	fbarText  *ui.Label
 	fbarLabel *ui.Label
+	// fbarMoved and fbarWork say what a filter keeps and what it hides.
+	fbarMoved, fbarWork *ui.Label
+	// stick holds the rows seen while stickFilter is on (asStick).
+	stick       map[string]bool
+	stickFilter string
 	// Places is the remembered places shared with the page (columns,
 	// the Jobs or Servers view); nil keeps nothing.
 	Places    *Places
@@ -222,7 +227,10 @@ func NewJobs(api API) *Jobs {
 	j.fbarLabel = ui.Text("", 12.5, ui.WeightBold, ui.ToneText)
 	showAll := ui.NewLinkButton("Show all", func() { j.clearFilters() })
 	j.fbar = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
-	j.fbar.Children = []ui.Widget{ui.HBox(4, j.fbarLabel, j.fbarText, showAll, ui.Spacer())}
+	j.fbarMoved = ui.Text("", 11.5, ui.WeightNormal, ui.ToneMuted)
+	j.fbarWork = ui.Text("", 12.5, ui.WeightSemibold, ui.ToneText)
+	j.fbarWork.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#1f4fa8"), ui.TwinText) }
+	j.fbar.Children = []ui.Widget{ui.HBox(4, j.fbarLabel, j.fbarText, j.fbarMoved, j.fbarWork, showAll, ui.Spacer())}
 	j.fbar.Pad = ui.Insets{Top: 4, Right: 10, Bottom: 4, Left: 10}
 	j.fbar.Hidden = true
 
@@ -657,9 +665,24 @@ func (j *Jobs) refresh() {
 	j.tiles.Selected = sel
 	j.groups = ServerGroups(rows)
 	j.keys = j.keys[:0]
+	// A row shown under a filter stays while the filter is on, also once its
+	// state changed (asStick): it must not vanish under the pointer.
+	if j.stick == nil || j.stickFilter != j.filter {
+		j.stick, j.stickFilter = map[string]bool{}, j.filter
+	}
+	moved, working := 0, 0
 	for _, r := range rows {
-		if j.pickMatch(r) && TileMatch(j.filter, r) && MethodMatch(j.method, r) && TextMatch(j.text, r) {
+		match := TileMatch(j.filter, r)
+		if match {
+			j.stick[r.Key] = true
+		}
+		if j.pickMatch(r) && j.stick[r.Key] && MethodMatch(j.method, r) && TextMatch(j.text, r) {
 			j.keys = append(j.keys, r.Key)
+			if !match {
+				moved++
+			}
+		} else if rowWorking(r) {
+			working++
 		}
 	}
 	j.fbar.Hidden = !(j.filter != "" || j.method != "" || j.text != "" || j.pickKeys != nil)
@@ -673,6 +696,17 @@ func (j *Jobs) refresh() {
 		}
 		j.fbarLabel.Text = label + ":"
 		j.fbarText.Text = plural(len(j.keys), "server") + " of " + formatCount(len(rows)) + "."
+		stay, are := "stay", "are"
+		if moved == 1 {
+			stay = "stays"
+		}
+		if working == 1 {
+			are = "is"
+		}
+		j.fbarMoved.Text = plural(moved, "server") + " changed state since and " + stay + " in view."
+		j.fbarMoved.Hidden = moved == 0
+		j.fbarWork.Text = plural(working, "more server") + " hidden by this filter " + are + " working now."
+		j.fbarWork.Hidden = working == 0
 	}
 	j.stateSel.Options = stateCounts(rows)
 	j.showNone(len(rows))
@@ -691,6 +725,15 @@ func (j *Jobs) refresh() {
 	if j.Relayout != nil {
 		j.Relayout()
 	}
+}
+
+// rowWorking is asWorking: the row copies, cuts over or runs a step now.
+func rowWorking(r JobRow) bool {
+	switch r.State {
+	case "seeding", "syncing", "cuttingover", "running":
+		return true
+	}
+	return r.Live != nil && r.Live != false || r.Percent >= 0 || r.Work != nil || LiveStep(r) != nil
 }
 
 // showNone is #asEmpty: a list without rows keeps only its header, with the

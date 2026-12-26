@@ -55,7 +55,7 @@ func rpTileRow(tiles ...[3]string) ui.Widget {
 	for _, t := range tiles {
 		pairs = append(pairs, [2]string{t[0], t[1]})
 	}
-	return &MetaStrip{Pairs: pairs}
+	return &MetaStrip{Pairs: pairs, Tips: map[string]string{"Image folder": "Default receiver folder for virtual disk (.vhdx) image copies."}}
 }
 
 func (r *Replicate) targetPane(id string) {

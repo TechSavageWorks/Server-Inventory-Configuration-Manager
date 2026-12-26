@@ -125,6 +125,9 @@ type RsState struct {
 	Migrate         struct {
 		Running bool `json:"running"`
 	} `json:"migrate"`
+	Convert struct {
+		Running bool `json:"running"`
+	} `json:"convert"`
 	UI struct {
 		ConfirmStyle string `json:"confirmStyle"`
 	} `json:"ui"`
@@ -1203,6 +1206,12 @@ func (r *Restore) reviewWhy() string {
 		return "Wait for the collection to finish first."
 	case r.state != nil && r.state.Migrate.Running:
 		return "Wait for the file migration step to finish first."
+	case r.state != nil && r.state.VMware.PlanCopy != nil && r.state.VMware.PlanCopy != false:
+		return "A migration plan is copying. Wait for it to finish first."
+	case r.state != nil && r.state.VMware.Running:
+		return "A VMware step is running: " + vmBusyName(r.state.VMware.Action) + ". Wait for it to finish first."
+	case r.state != nil && r.state.Convert.Running:
+		return "Wait for the disk conversion to finish first."
 	case r.scanOther(), len(r.plan()) == 0, rsRunning(rs), r.busy, rs != nil && rs.Status == "scanning":
 		return " "
 	}

@@ -197,6 +197,7 @@ func (n *LocalNet) Render() {
 		w.Scale += fmt.Sprintf(" · link %s, %.0f%% in use now", bwBits(link), pct)
 	}
 	w.Rows = w.Rows[:0]
+	rows, w.More = bwBusiest(rows)
 	for _, r := range rows {
 		rate := bwBits(r.bits)
 		if link > 0 {

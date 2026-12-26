@@ -676,7 +676,7 @@ func (v *rvWin) guideRender(r *RvRecord) []ui.Widget {
 				return
 			}
 			v.openJob(id, false)
-			v.r.askVerifyCopy(r.Agent, id, j.Spec.Name)
+			v.r.verifyWhenReady(r.Agent, id)
 		})
 		verify.Disabled = jobs.Value == ""
 		jobs.OnChange = func(s string) { fields["forward"] = s; verify.Disabled = s == ""; v.r.relayout() }

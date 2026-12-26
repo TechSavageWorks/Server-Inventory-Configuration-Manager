@@ -45,6 +45,7 @@ type VMwareNow struct {
 	Certificate     *struct {
 		Thumbprint string `json:"thumbprint"`
 	} `json:"certificate"`
+	PlanCopy any `json:"planCopy"`
 	Remember struct {
 		Enabled bool `json:"enabled"`
 		Entries []struct {

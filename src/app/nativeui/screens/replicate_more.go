@@ -49,6 +49,19 @@ func (r *Replicate) paneMore(a RpAgentRow, j RpJob, seeded, done bool) (verify, 
 	return verify, logs
 }
 
+// verifyWhenReady presses the job's Verify copy, or says why it can't yet.
+func (r *Replicate) verifyWhenReady(agent, job string) {
+	if a, j, ok := r.job(agent, job); ok {
+		verify, _ := r.paneMore(a, j, rpSeeded(j), j.Status.State == "cut-over" || r.cutCarries(agent, j) != nil)
+		if len(verify) > 0 && !verify[0].Disabled {
+			verify[0].OnClick()
+			return
+		}
+	}
+	r.note, r.isErr = "Wait for the initial copy to finish, then choose Verify copy on this job.", false
+	r.refresh()
+}
+
 // askVerifyCopy is rpVerifyCopy's question (cfmAsk with force).
 func (r *Replicate) askVerifyCopy(agent, job, name string) {
 	if r.ctx == nil {
