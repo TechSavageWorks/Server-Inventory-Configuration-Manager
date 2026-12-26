@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -153,5 +154,32 @@ func TestNewMigrationChecksADiskImage(t *testing.T) {
 	}
 	if o.bad["img"] || o.msg["img"] != "VMDK ready." {
 		t.Fatalf("message %q", o.msg["img"])
+	}
+}
+
+// nwBadPackage refuses a restored copy's package.
+type nwBadPackage struct{ nwAPI }
+
+func (a *nwBadPackage) Post(ctx context.Context, path string, body, out any) error {
+	if path == "/api/restore/scan" {
+		return errors.New("The folder holds no server package.")
+	}
+	return a.nwAPI.Post(ctx, path, body, out)
+}
+
+// A package that can't be read adds no plan and says why (3.6.65).
+func TestRestorePackageRefused(t *testing.T) {
+	m := NewNewMigration(&nwBadPackage{nwAPI: nwAPI{pfAPI{fakeAPI{}}}})
+	q := make(uiThread, 8)
+	m.Post = q.post
+	m.source, m.method = "roles", "restorepkg"
+	m.o().RolePkg = `D:\Package`
+	why, committed := "", false
+	if !m.startOther("", func([]string, string) { committed = true }, func(s string) { why = s }) {
+		t.Fatal("the package is not read")
+	}
+	q.drain(func() bool { return why != "" || committed })
+	if committed || why != "The folder holds no server package." {
+		t.Fatalf("committed %v, %q", committed, why)
 	}
 }

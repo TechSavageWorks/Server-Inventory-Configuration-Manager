@@ -827,7 +827,7 @@ func (m *NewMigration) startOther(pname string, commit func(keys []string, focus
 			var out json.RawMessage
 			err := api.Post(ctx, path, body, &out)
 			m.post(func() {
-				if err != nil && then != nil && path != "/api/migrate/discover" && path != "/api/servermove/discover" && path != "/api/restore/scan" {
+				if err != nil && then != nil && path != "/api/migrate/discover" && path != "/api/servermove/discover" {
 					fail(err.Error())
 					return
 				}
