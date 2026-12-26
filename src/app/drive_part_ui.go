@@ -180,6 +180,7 @@ func (s *mvScreen) partTools() []ui.Widget {
 			b.Disabled, b.Tooltip = true, "There is no free room behind it. Shrink, move or delete what comes after it first"
 		}
 		b.Disabled = b.Disabled || s.reading
+		s.hold(b)
 		row.Children = append(row.Children, b)
 	}
 	col.Children = append(col.Children, row)
@@ -424,7 +425,7 @@ func (s *mvScreen) partForm(d mvDisk, p mvPart) (page, foot []ui.Widget) {
 		h.run = ui.PrimaryButton(act, s.startPart)
 		h.run.DangerFill = true
 	}
-	set := func() { h.run.Disabled = !ready || tick != "" && !h.agreed || s.reading }
+	set := func() { h.run.Disabled = !ready || tick != "" && !h.agreed || s.reading; s.hold(h.run) }
 	if tick != "" {
 		agree := ui.NewConfirmTick(tick, nil)
 		agree.Checked = h.agreed
@@ -468,6 +469,7 @@ func (s *mvScreen) startPart() {
 			}
 			s.Post(func() {
 				h.watched, h.st = false, st
+				s.ends(mvTabParts, ptNames[st.Do], st.Error, false)
 				if st.Error == "" && (h.c.Do == ptDelete || h.c.Do == ptErase) {
 					h.at = 0
 				}

@@ -121,6 +121,8 @@ If the Windows drive already shows the original folder, keep that mapping. If it
 
 [Try a service rehearsal](https://migrationmanager.techsavage3d.com/demo/?example=rehearsal) with the fictional **APP03** job. Choose **Cut over…** in its details pane, then **Rehearsal options**. [Read the recovery steps](docs/USER_GUIDE.md#rehearse-service-recovery) before interrupting services on a real server.
 
+For a disposable Windows pair, [rehearse the whole move and return](docs/USER_GUIDE.md#rehearse-a-windows-move-and-return). Review the restart and access decisions first. SIMM checks the files and SQL data on each server and refreshes the standby after the return. Allow time for writes to pause in both directions.
+
 [Explore native replication](https://migrationmanager.techsavage3d.com/demo/?example=native) or [follow the annotated tour](https://migrationmanager.techsavage3d.com/tour/#native-replication). Select **Pause** to inspect the sample drives. The real Storage Replica operation replaces the contents of the destination data volume. Review [the prerequisites and handoff](docs/USER_GUIDE.md#native-replication) first.
 
 <img src="docs/images/native-replication.png" width="760" alt="Native replication setup with Storage Replica, SQL Server and Exchange on a paired Windows job">

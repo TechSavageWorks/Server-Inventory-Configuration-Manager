@@ -778,3 +778,85 @@ func TestMoveWindowGoesBack(t *testing.T) {
 		t.Fatal(s.page, s.say)
 	}
 }
+
+// James, 2026-12-26: "i should also be able to navigate the app while this is
+// going".
+func TestMoveWindowStaysOpenDuringACopy(t *testing.T) {
+	e := &evEngine{mvFakeEngine: mvFakeEngine{facts: mvCopiedFacts()}}
+	w := &evWindow{e: e, mvUITest: mvOpenWith(t, e, func(*mvShell) {})}
+	s := w.s
+	s.read()
+	w.settle()
+	for _, d := range e.facts.Disks {
+		if d.Copy != nil {
+			s.useCopy(d)
+		}
+	}
+	s.page = mvPageCopy
+	at := mvStatus{Running: true, Catching: true, Step: mvCatchCompare, Total: 460 * growGiB, Copied: 115 * growGiB, Rate: 200 << 20}
+	s.progress(at)
+	if !s.strip.Hidden {
+		t.Error("the strip repeats what the page shows")
+	}
+	reads := e.reads
+	for tab, name := range s.tabs.Items {
+		if tab == mvTabMove {
+			continue
+		}
+		s.progress(at)
+		if p := w.press("switch " + name); p != "" {
+			t.Fatal(name, p)
+		}
+		if page := w.page(); !strings.Contains(page, "Catching up") || !strings.Contains(page, "25%") {
+			t.Errorf("%s does not show the work: %s", name, page)
+		}
+		if tab != mvTabFiles && tab != mvTabLive && !s.refresh.Disabled {
+			t.Error(name, "reads the drives during the copy")
+		}
+		at.Copied += growGiB
+		strip := s.strip.Children[0]
+		s.progress(at)
+		if s.strip.Children[0] != strip {
+			t.Error("the strip is made anew under the mouse")
+		}
+		at.Copied -= growGiB
+	}
+	if e.reads != reads {
+		t.Error("the drives were read during the copy")
+	}
+	w.press("switch Partitions")
+	w.u.Layout()
+	d := s.facts.Disks[0]
+	for _, p := range d.Parts {
+		if p.Kind == "data" {
+			s.part.disk, s.part.at = d.Number, p.Offset
+		}
+	}
+	s.render()
+	w.u.Layout()
+	held := 0
+	mvWalk(s.foot, func(x ui.Widget) {
+		if b, ok := x.(*ui.Button); ok {
+			if held++; !b.Disabled || b.Tooltip == "" {
+				t.Errorf("%s can be pressed during the copy (%q)", b.Text, b.Tooltip)
+			}
+		}
+	})
+	if held == 0 {
+		t.Error("no partition tools")
+	}
+	m := w.mvUITest
+	m.shot("work-strip")
+	if p := w.press("button Show"); p != "" || s.tab != mvTabMove || s.page != mvPageCopy {
+		t.Fatal(p, s.tab, s.page)
+	}
+	w.press("switch Drive health")
+	s.stay = true
+	s.progress(mvStatus{Catching: true, Done: true, Erased: true, Step: mvCatchBoot, Changed: growGiB})
+	if page := w.page(); s.tab != mvTabHealth || !strings.Contains(page, "Catch up / Finished.") {
+		t.Fatal(s.tab, page)
+	}
+	if p := w.press("button Show"); p != "" || s.page != mvPageStart || !s.strip.Hidden {
+		t.Fatal(p, s.page)
+	}
+}

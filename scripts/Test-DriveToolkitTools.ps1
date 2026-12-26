@@ -79,7 +79,14 @@ try {
     if (-not $done) { $run.Kill() }
     Get-Content "$sign.txt" | Write-Output
     Write-Output $(if ($done) { 'The shrink was already finished.' } else { 'The program was ended halfway.' })
-    Start-Sleep -Seconds 20 # what Windows had begun may still end
+    # Windows goes on shrinking without the program. A chkdsk before that ends
+    # takes the drive away from it halfway, and judges that instead.
+    $wait = (Get-Date).AddMinutes(8)
+    while (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'Move-WindowsDrive\.ps1' }).Count) {
+        if ((Get-Date) -gt $wait) { throw 'Windows is still shrinking after 8 minutes' }
+        Start-Sleep -Seconds 1
+    }
+    Start-Sleep -Seconds 3
     # The files first: a chkdsk that finds something ends the script.
     $after = & $files
     if ($before.Count -lt 60 -or (Compare-Object $before $after)) { throw 'Files differ after the interrupted shrink' }

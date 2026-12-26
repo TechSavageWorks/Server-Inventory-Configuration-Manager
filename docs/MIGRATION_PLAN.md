@@ -25,6 +25,8 @@ Start with [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Conf
 
 ## Phase 7 recovery runbook
 
+**Windows System Writer.** The [installed service check](VALIDATION.md#installed-windows-agent-on-a-disposable-disk) verified one stable System Writer and the original snapshot bytes with the 3.6.64 agent code. Check the version of the running agent on every source. If Windows cannot set up the local writer permissions, keep the operation on hold and review the VSS access list. Verify file and SQL data independently. Retain a tested backup of Windows system state.
+
 Choose how closely to supervise the move before reviewing a new plan. In the [guided console workflow](USER_GUIDE.md#optional-background-checks), SIMM can keep checking the final copy, Windows startup and the fixed addresses while the console is closed. It waits for separate decisions to restart, admit the test client and allow ordinary access. Existing manual plans keep their settings.
 
 For a healthy rehearsal on this one isolated pair, the [foreground controller](PHASE7_ISOLATED_ROUND_TRIP.md) can finish the move, return and renewed protection without another prompt. Keep it running. The administrator records each decision in advance, separately for each direction and only for this reviewed run. A new plan or an unresolved failure requires another review.
