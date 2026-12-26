@@ -496,7 +496,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		a.lcTimeForget(req.Agent, req.Job)
 		a.vsEndFinal(req.Job)
 	}
-	return map[string]any{"ok": true, "cutover": a.livecut.View()}, nil
+	return map[string]any{"ok": true, "cutover": a.lcViewNow()}, nil
 }
 
 // vsShareRootsFor reads the old server's shared folders ("d:\data\" to the

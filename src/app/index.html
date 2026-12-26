@@ -30703,13 +30703,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return null;
   }
   // Rule 478: the cutover left the target prepared and its restart to a
-  // person. Null once it restarted, or while the target does not answer.
+  // person. Null once it restarted, or while the target does not answer. An
+  // old server that is off can be last known as still cutting over.
   var lcRestarting={};
   function lcRestartOf(agent,cv){
     if(!agent||!cv||cv.running||!cv.done||cv.error||rpTime(cv.rolledBack)){return null;}
     var steps=vmArr(cv.steps);if(steps.some(function(s){return s.id==='restart';})||!steps.some(function(s){return s.id==='prepare'&&s.state==='done';})){return null;}
     var j=rpJob(agent,cv.job),t=j?rpTargetForJob(agent,j):null,remote=!!(t&&!t.isLocal),live=(t&&t.live)||{},st=j&&j.status&&j.status.state;
-    if(st!=='cut-over'||(remote&&(!live.reachable||vmArr(live.info&&live.info.capabilities).indexOf('restart-prepared')<0))||!cv.armed){return null;}
+    if((st!=='cut-over'&&(st!=='cutting-over'||((rpAgent(agent)||{}).live||{}).reachable))||(remote&&(!live.reachable||vmArr(live.info&&live.info.capabilities).indexOf('restart-prepared')<0))||!cv.armed){return null;}
     return {name:(t&&(t.name||t.address))||'This computer'};
   }
   function lcRestartBox(agent,cv,rs){
@@ -36307,7 +36308,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mv&&!mv.v.live){var mw=rowWork(mv.v);if(mw){dpWork(sl,mw,mv.v.name+' '+mw.short.toLowerCase());return td;}}
     if(asHasProgress(r)&&r.state!=='failed'){asProgressInto(sl,r,true);
       // A running round must not hide that a cutover needs something (rule 381).
-      if(r.copiesEnded||r.passwordFor||r.cutoverMissed){var wh=asRowHint(r),ws=el('span','dp-hint '+wh.tone,wh.text);ws.title=wh.title||wh.text;ws.setAttribute('data-as-needs','');sl.appendChild(ws);}
+      if(r.copiesEnded||r.passwordFor||r.cutoverMissed||r.restartReady){var wh=asRowHint(r),ws=el('span','dp-hint '+wh.tone,wh.text);ws.title=wh.title||wh.text;ws.setAttribute('data-as-needs','');sl.appendChild(ws);}
       return td;}
     var h=asRowHint(r);if(mv&&!mv.v.live){var mh=mpRowHint(mv.v);if(mh.text&&(mh.tone||!h.tone)){h=mh;if(mh.tone==='bad'||mh.tone==='warn'){var mf=dpFixButton(mpStateCell(mv.v));if(mf){if(h.text){var ms=el('span','dp-hint '+mh.tone,h.text);ms.title=h.title||h.text;sl.appendChild(ms);}sl.appendChild(mf);return td;}}}}
     if(!rtk&&h.text===r.stateText){h.text='';}// the chip already says it
@@ -36396,6 +36397,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.leftover&&r.kind==='plan'){return {text:'A VM is in the way',tone:'bad'};}
     if(r.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(r.cutoverMissed){return {text:/ started and then stopped: /.test(r.cutoverMissed)?'Scheduled cutover stopped':'Scheduled cutover not started',title:r.cutoverMissed,tone:'warn'};}
+    if(r.restartReady){return {text:'Restart target to finish',title:r.reason||'',tone:'warn'};}
     if(r.copiesEnded){return {text:'Drive copies stopped',title:r.reason||'',tone:'warn'};}
     if(r.passwordFor){return {text:'Password needed',title:r.reason||'',tone:'warn'};}
     if(r.attention&&r.state!=='failed'){return {text:'Needs attention',tone:'warn'};}
@@ -45658,7 +45660,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
 
   function asNeedsYou(r) {
-    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.cutoverMissed || !!r.attention || !!r.passwordFor || !!r.copiesEnded;
+    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.cutoverMissed || !!r.attention || !!r.passwordFor || !!r.copiesEnded || !!r.restartReady;
   }
 
   // The row's stage (rule 322): one word with a dot, amber when the row

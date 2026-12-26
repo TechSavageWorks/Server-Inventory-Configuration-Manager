@@ -67,3 +67,30 @@ func TestLiveCutoverReportsAgainAfterRestart(t *testing.T) {
 		t.Fatal("the cutover runs on, so that was not its last report")
 	}
 }
+
+// All servers says that a prepared target waits, instead of "nothing more
+// runs for this job".
+func TestAllServersSayThatThePreparedTargetWaits(t *testing.T) {
+	cut := func() *lcView {
+		return &lcView{Agent: "a1", Job: "j1", Done: true, Armed: true, Steps: []lcStep{{ID: "prepare", State: "done"}}}
+	}
+	for name, c := range map[string]struct {
+		change func(*lcView)
+		want   bool
+	}{
+		"waits":        {func(*lcView) {}, true},
+		"not armed":    {func(v *lcView) { v.Armed = false }, false},
+		"restarted":    {func(v *lcView) { v.Steps = append(v.Steps, lcStep{ID: "restart", State: "done"}) }, false},
+		"another job":  {func(v *lcView) { v.Job = "j2" }, false},
+		"rolled back":  {func(v *lcView) { v.RolledBack = time.Now() }, false},
+		"still copies": {func(v *lcView) { v.Running = true }, false},
+	} {
+		rows, v := []asRow{{Kind: asKindJob, Agent: "a1", Job: "j1", State: asCutOver}}, cut()
+		c.change(v)
+		asNoteRestart(rows, v)
+		if rows[0].RestartReady != c.want || strings.Contains(rows[0].Reason, "choose Restart") != c.want {
+			t.Errorf("%s: %+v", name, rows[0])
+		}
+	}
+	asNoteRestart(nil, nil)
+}

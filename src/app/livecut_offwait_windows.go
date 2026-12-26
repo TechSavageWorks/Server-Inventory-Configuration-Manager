@@ -237,7 +237,7 @@ func (a *application) lcOffAnswer(req lcActionRequest, view *lcView, who string,
 	if m := carryOn(); m != nil {
 		return nil, m
 	}
-	return map[string]any{"ok": true, "cutover": a.livecut.View()}, nil
+	return map[string]any{"ok": true, "cutover": a.lcViewNow()}, nil
 }
 
 // lcWinVMOff turns a VM off on vSphere, Hyper-V or a KVM platform.

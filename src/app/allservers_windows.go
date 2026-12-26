@@ -126,7 +126,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	a.volsync.mu.Lock()
 	held := a.volsync.signIns.Usable(in.VolSync, a.volsync.password, time.Now())
 	a.volsync.mu.Unlock()
-	cut := a.livecut.View()
+	cut := a.lcViewNow()
 	if loc, ok := a.localTargetServiceClient(); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		info, infoErr := loc.Info(ctx)
@@ -145,12 +145,14 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	rows, summary := asBuild(in)
 	asNoteCopiesEnded(rows, in.VolSync, cut)
 	asNotePassword(rows, in.VolSync, held)
+	asNoteRestart(rows, cut)
 	asNoteOldVMs(rows)
 	if targets := a.replTargets(); targets != nil {
 		for _, t := range targets.List() {
 			if t.Live.Reachable && !t.Live.NeedsKey && t.Live.Info != nil {
 				asNoteCopiesEnded(rows, t.Live.Info.VolSyncPlan, t.Live.Info.LiveCut)
 				asNotePassword(rows, t.Live.Info.VolSyncPlan, t.Live.Info.VolSyncHasCreds)
+				asNoteRestart(rows, t.Live.Info.LiveCut)
 			}
 		}
 	}

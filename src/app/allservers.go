@@ -188,6 +188,9 @@ type asRow struct {
 	// CutoverMissed says why a scheduled cutover was not started, or
 	// stopped (rules 399 and 408).
 	CutoverMissed string `json:"cutoverMissed,omitempty"`
+	// RestartReady: its cutover prepared the target server and left the
+	// restart to a person (rule 478).
+	RestartReady bool `json:"restartReady,omitempty"`
 	// OldVM is the old VMware VM that waits for a person, and OldVMFix what
 	// the press does (rule 409).
 	OldVM    string `json:"oldVM,omitempty"`
@@ -1941,6 +1944,20 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 		r.CopiesEnded = true
 		if r.Reason == "" {
 			r.Reason = "The drives had their last copy, so nothing copies them now. Start them again in the job's details; Cut over also copies them again."
+		}
+	}
+}
+
+// asNoteRestart marks the job whose target server is prepared and waits for a
+// person's restart: both servers are out of service until then (rule 478).
+func asNoteRestart(rows []asRow, cut *lcView) {
+	if cut == nil || !cut.Armed || !lcWaitsForRestart(cut) {
+		return
+	}
+	for i := range rows {
+		if r := &rows[i]; r.Kind == asKindJob && r.Job == cut.Job && (cut.Agent == "" || r.Agent == cut.Agent) {
+			r.RestartReady = true
+			r.Reason = "The target server is prepared to start as the old server and waits for its restart. The old server's services stay stopped until then. Open the job and choose Restart."
 		}
 	}
 }

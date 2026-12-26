@@ -1782,13 +1782,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('A running round never hides what a cutover needs, and an agent nobody asked yet is being checked',async()=>{const f=await fixture(browser);try{
   const row=o=>Object.assign({kind:'job',method:'Agent replication',agent:'ag1',job:o.key,state:'syncing',stateText:'Syncing',percent:9,lagSeconds:60,wave:0,actions:[]},o);
-  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j3',name:'FILES03'}),
+  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j9',name:'FILES09',state:'cutover',stateText:'Cut over',percent:-1,restartReady:true,reason:'The target server is prepared.'}),row({key:'job:ag1|j3',name:'FILES03'}),
    row({key:'job:ag2|j4',agent:'ag2',name:'FILES04',state:'checking',stateText:'Checking the agent',percent:-1,reason:'The application just started and is asking the agent.'})];
-  f.servers.summary={total:4,states:{syncing:3,checking:1},scheduled:0,methods:{}};
-  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===4,null,{timeout:15000});
+  f.servers.summary={total:5,states:{syncing:3,checking:1,cutover:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===5,null,{timeout:15000});
   const cell=n=>f.page.locator('#asRows tr[data-dp-id]').filter({hasText:n});
   assert.equal(await cell('FILES01').locator('[data-as-needs]').textContent(),'Password needed');assert.equal(await cell('FILES01').locator('[role=progressbar]').count(),1,'the round is still shown');
-  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);
+  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);assert.match(await cell('FILES09').textContent(),/Restart target to finish/);
   const box=await cell('FILES01').locator('[data-as-needs]').evaluate(n=>({cut:n.scrollWidth>n.clientWidth+1,inside:n.getBoundingClientRect().right<=n.closest('td').getBoundingClientRect().right+1}));assert.deepEqual(box,{cut:false,inside:true});
   const t4=await cell('FILES04').textContent();assert(/Checking the agent/.test(t4)&&!/not answering/i.test(t4),t4);
   await f.page.screenshot({path:out+'/jobs-needs-during-round.png'});
@@ -14199,7 +14199,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await p.locator('#rpLiveSteps [data-lc-timeline]').waitFor({timeout:20000});
   assert.equal(await p.locator('[data-lc-restart]').count(),0,'a Target Service that does not know Restart is never asked');
-  info.capabilities.push('restart-prepared');
+  info.capabilities.push('restart-prepared');job.status.state='cutting-over';// the old server went off before anyone read that its job was done
   const go=p.locator('#rpLiveSteps [data-lc-restart-go]');await go.waitFor({timeout:20000});
   const text=await p.locator('#rpLiveSteps').textContent();assert.match(text,/Prepared: waits for your restart/);assert.match(text,/BIRCH is ready\. Restart it to finish the move/);assert.match(text,/The move ends once the target restarts/);assert(!/Cutover finished/.test(text));
   assert.match(await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-row-restart]').textContent(),/Restart target to finish/);

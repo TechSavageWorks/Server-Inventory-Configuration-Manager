@@ -1627,7 +1627,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			state["plan"] = &copy
 		}
 		a.volsync.mu.Unlock()
-		if view := a.livecut.View(); view != nil {
+		if view := a.lcViewNow(); view != nil {
 			state["cutover"] = view
 		}
 		if request.URL.Query().Get("dests") == "1" {
