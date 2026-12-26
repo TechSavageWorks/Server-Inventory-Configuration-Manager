@@ -283,20 +283,28 @@ func (w *VMLogWindow) save() {
 // vmTasks is vaFor for a Jobs row (rule 165): the VM's consoles, its log,
 // Roll back and the other views that show it. The consoles and the other
 // views open in their native tools.
-func (j *Jobs) vmTasks(r JobRow) []*ui.Task {
-	if r.Kind != "plan" && r.Kind != "move" && r.Kind != "vm" {
-		return nil
+func (j *Jobs) vmTasks(r JobRow) []paneTask {
+	var out []paneTask
+	add := func(group, text, tip string, data any, run func()) {
+		out = append(out, paneTask{Task: &ui.Task{Text: text, Tooltip: tip, OnClick: run, Data: data}, group: group, order: 50})
 	}
-	var out []*ui.Task
+	console := func(label, say string, t ConsoleTarget) {
+		add("This VM", label+" console", say, t, func() { j.Consoles().Open(j.ctx, t) })
+	}
 	p, v := j.planVM(r)
 	name := r.Name
 	if v != nil && v.Name != "" {
 		name = v.Name
 	}
 	host := planHost(p)
+	for _, c := range r.Consoles {
+		if c.FindPlan != "" || (v != nil && c.Label == "New VM") {
+			continue
+		}
+		console(c.Label, "Open the console of "+c.Target.Name+" ("+cnPlatformName(c.Target.Platform)+") in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", c.Target)
+	}
 	if v != nil && v.HyperVID != "" {
-		t := ConsoleTarget{Platform: "hyperv", ID: v.HyperVID, Name: name, Host: host}
-		out = append(out, &ui.Task{Text: "New VM console", Tooltip: "Open the console of " + name + " (Hyper-V) in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", OnClick: func() { j.Consoles().Open(j.ctx, t) }, Data: t})
+		console("New VM", "Open the console of "+name+" (Hyper-V) in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", ConsoleTarget{Platform: "hyperv", ID: v.HyperVID, Name: name, Host: host})
 	}
 	if v != nil && v.Test != nil && v.Test.Name != "" {
 		planID, vmID, test := p.ID, v.ID, v.Test.Name
@@ -304,23 +312,29 @@ func (j *Jobs) vmTasks(r JobRow) []*ui.Task {
 		if where == "" {
 			where = "this host"
 		}
-		out = append(out, &ui.Task{Text: "Test VM console", Tooltip: "Open the console of the test VM " + test + " on " + where + " in this application.", OnClick: func() { j.openTestConsole(planID, vmID, test, host) }})
+		add("This VM", "Test VM console", "Open the console of the test VM "+test+" on "+where+" in this application.", nil, func() { j.openTestConsole(planID, vmID, test, host) })
+	}
+	if r.Kind != "plan" && r.Kind != "move" && r.Kind != "vm" {
+		return out
 	}
 	if name != "" {
-		out = append(out, &ui.Task{Text: "Log", Tooltip: "Opens " + name + "'s own log: every copy round, cutover, test and fix-up step, kept on this computer", OnClick: func() { j.openVMLog(name) }})
+		add(nextStep, "Log", "Opens "+name+"'s own log: every copy round, cutover, test and fix-up step, kept on this computer", nil, func() { j.openVMLog(name) })
 	}
 	if rb := j.after.rbFor(name); rb != nil {
+		id := rb.ID
 		if rb.State != "done" && rb.State != "running" {
-			id := rb.ID
-			out = append(out, &ui.Task{Text: "Roll back…", Tooltip: "Turn the new VM off and start the original " + rb.Source.Name + " again", OnClick: func() { j.openRollback(id) }})
+			add("This VM", "Roll back…", "Turn the new VM off and start the original "+rb.Source.Name+" again", nil, func() { j.openRollback(id) })
 		}
 		if j.OpenRollback != nil {
-			id := rb.ID
-			out = append(out, &ui.Task{Text: "Open in Roll back", Tooltip: "Shows how " + name + " was cut over and how to roll it back", OnClick: func() { j.OpenRollback(id) }})
+			add("This VM", "Open in Roll back", "Shows how "+name+" was cut over and how to roll it back", nil, func() { j.OpenRollback(id) })
 		}
 	}
+	if j.ReadServer != nil && r.VM != "" && j.CanReadServer != nil && j.CanReadServer(r.VM) {
+		vm := r.VM
+		add("This VM", "Read this server", "Reads the inventory of "+name+" through PowerShell remoting, as This server does, in Other servers", nil, func() { j.ReadServer(vm) })
+	}
 	if j.OpenInDiscovery != nil && name != "" {
-		out = append(out, &ui.Task{Text: "Open in Discovery", Tooltip: "Shows " + name + " in the inventory read in Discovery", OnClick: func() { j.OpenInDiscovery(name) }})
+		add("This VM", "Open in Discovery", "Shows "+name+" in the inventory read in Discovery", nil, func() { j.OpenInDiscovery(name) })
 	}
 	return out
 }

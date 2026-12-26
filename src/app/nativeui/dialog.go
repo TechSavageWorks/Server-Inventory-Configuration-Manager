@@ -33,6 +33,9 @@ type Dialog struct {
 	// Plain leaves out the header with its line and Close: the body starts
 	// with the dialog's own title (.upd-dialog-head).
 	Plain bool
+	// NoClose leaves out the × (the page's small dialogs close with Done or
+	// Escape).
+	NoClose bool
 	// closeText replaces the × with a bordered "Close" button
 	// (.ux-command-close); see UseCloseText.
 	closeText *Button
@@ -142,7 +145,7 @@ func (d *Dialog) Measure(x *Ctx, avail Size) Size {
 
 func (d *Dialog) Layout(x *Ctx, r Rect) {
 	d.Bounds = r
-	d.close.Hidden = d.Plain
+	d.close.Hidden = d.Plain || d.NoClose
 	if d.closeText != nil {
 		s := MeasureOf(x, d.closeText, Size{r.W, math.Inf(1)})
 		d.closeText.Layout(x, Rect{r.Right() - d.padX() - s.W, r.Y + (d.headH()-s.H)/2, s.W, s.H})

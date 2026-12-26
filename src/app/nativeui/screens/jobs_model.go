@@ -66,29 +66,36 @@ type JobRow struct {
 	Rebalance *RebalanceRun `json:"rebalance"`
 	// Work, PlanHint, PlanTone and PlanTitle are a plan VM's own running
 	// work and few words (rowWork, mpRowHint), filled from /api/plans.
-	Work       *Step    `json:"-"`
-	PlanHint   string   `json:"-"`
-	PlanTone   string   `json:"-"`
-	PlanTitle  string   `json:"-"`
-	Actions    []string `json:"actions"`
-	Customer   string   `json:"customer"`
-	Group      string   `json:"group"`
-	GroupName  string   `json:"groupName"`
-	PlanName   string   `json:"planName"`
-	Recovery   any      `json:"recovery"`
-	BytesTotal int64    `json:"bytesTotal"`
-	LagSeconds int64    `json:"lagSeconds"`
-	Tested     bool     `json:"tested"`
+	Work       *Step       `json:"-"`
+	PlanHint   string      `json:"-"`
+	PlanTone   string      `json:"-"`
+	PlanTitle  string      `json:"-"`
+	Actions    []string    `json:"actions"`
+	Customer   string      `json:"customer"`
+	Group      string      `json:"group"`
+	GroupName  string      `json:"groupName"`
+	PlanName   string      `json:"planName"`
+	Recovery   *RpRecovery `json:"recovery"`
+	BytesTotal int64       `json:"bytesTotal"`
+	LagSeconds int64       `json:"lagSeconds"`
+	Tested     bool        `json:"tested"`
 	Readiness  *struct {
 		Decision string `json:"decision"`
 		Summary  string `json:"summary"`
 		Fix      string `json:"fix"`
 	} `json:"readiness"`
 	JobStatus *JobStatus `json:"jobStatus"`
-	LastRound *struct {
-		Mode string `json:"lastMode"`
-		Via  string `json:"lastVia"`
-	} `json:"lastRound"`
+	LastRound *readRound `json:"lastRound"`
+	// LimitMinutes is how old a copy may get (the sync interval).
+	LimitMinutes int `json:"limitMinutes"`
+	// Consoles are the row's consoles as the server found them
+	// (asConsolesFor): the source, the new VM and the test VM.
+	Consoles []struct {
+		Label    string        `json:"label"`
+		Target   ConsoleTarget `json:"target"`
+		FindPlan string        `json:"findPlan"`
+		FindVM   string        `json:"findVm"`
+	} `json:"consoles"`
 }
 
 // RoleHit is a detected server role (vmroles.go vmRoleHit).

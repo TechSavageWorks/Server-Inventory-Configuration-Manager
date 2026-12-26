@@ -399,7 +399,18 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 		rounds += " (" + rpAge(st.LastDuration) + ")"
 	}
 	pairs = append(pairs, [2]string{"Rounds", rounds})
-	if rp := rpTime(st.RecoveryPoint); rp != "" {
+	if rc := r.Recovery; rc != nil {
+		pairs = append(pairs, [2]string{"Copy status", rc.Summary})
+		if rpTime(rc.ObservedAt) != "" {
+			pairs = append(pairs, [2]string{"Observed", FmtWhen(rc.ObservedAt, j.Now(), false)})
+		}
+		if rc.QueueBytes != nil {
+			pairs = append(pairs, [2]string{"Remaining read", BytesShort(float64(*rc.QueueBytes))})
+		}
+		if rc.Rate != nil {
+			pairs = append(pairs, [2]string{"Rate", BytesShort(float64(*rc.Rate)) + "/s"})
+		}
+	} else if rp := rpTime(st.RecoveryPoint); rp != "" {
 		pairs = append(pairs, [2]string{"Recovery point", FmtWhen(rp, j.Now(), false)})
 	}
 	if st.TotalSent > 0 {
@@ -419,14 +430,28 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 	} else if Scheduled(r) {
 		pairs = append(pairs, [2]string{"Cutover", FmtWhen(r.CutoverAt, j.Now(), false)})
 	}
-	out := []ui.Widget{&MetaStrip{Pairs: pairs}}
-	if n := Now(r); n.Stack {
-		l := ui.Text(n.Title, 12, ui.WeightNormal, ui.ToneText)
-		l.Wrap = true
-		out = append(out, l)
+	// The track and the usable copy stand left of the figures; a job that
+	// has something to look at shows no "usable" badge.
+	items := j.jobItems(r)
+	var left []ui.Widget
+	healthy := r.State != "failed" && r.State != "seeding"
+	for _, it := range items {
+		if it.Tone == "danger" || it.Waiting > 0 {
+			healthy = false
+		}
+	}
+	if healthy {
+		if b := j.usableBadge(r); b != nil {
+			left = append(left, b)
+		}
+	}
+	strip := ui.HBox(8, append(left, grow(&MetaStrip{Pairs: pairs}))...)
+	strip.Align = ui.AlignCenter
+	out := []ui.Widget{strip}
+	if s := paneStep(r, 0); s != nil {
+		out = append(out, s)
 	}
 	out = append(out, j.journalKids(r)...)
-	items := j.jobItems(r)
 	g := &DriveGrid{Items: items, Speed: float64(r.BytesPerSecond), Errors: st.Failures}
 	if j.insp != nil && j.insp.row == r.Key {
 		g.Selected = j.insp.selected

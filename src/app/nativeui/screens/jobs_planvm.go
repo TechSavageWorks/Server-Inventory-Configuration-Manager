@@ -2,14 +2,15 @@ package screens
 
 import (
 	"fmt"
+	"strings"
 
 	ui "serverinventory/src/app/nativeui"
 )
 
 // A plan VM's own details and tools in its Jobs row (mpVmBody with
 // o.jobs, rule 324: a plan VM's one home is its Jobs row): its copy
-// method, its own settings, the usable copy badge, Settings…, Plan
-// settings, Take out of the plan and Retry; History… for every row but a
+// method, its role, its own settings, the usable copy badge, where it
+// starts, its size and its tools; History… for every row but a
 // plain VM (asHistoryKeyOf).
 
 // HistoryKeyOf is asHistoryKeyOf.
@@ -25,48 +26,236 @@ func HistoryKeyOf(r JobRow) string {
 	return r.Name
 }
 
-func jobFact(k string, v ui.Widget) ui.Widget {
-	kl := ui.Text(k, 12, ui.WeightSemibold, ui.ToneMuted)
-	kl.Base().FixedW = 110
-	v.Base().Grow = 1
-	return ui.HBox(8, kl, v)
+// planBody is mpVmBody: the plan VM's state and tools, its facts beside
+// them, and its replica check.
+func (j *Jobs) planBody(r JobRow) []ui.Widget {
+	p, v := j.planVM(r)
+	main := []ui.Widget{&trackLine{States: planTrackStates(v, p, j.after), Next: planNext(v, j)}}
+	rolled := v.RolledBack != nil && !when(v.RolledBack.Again)
+	if v.State == "done" && v.Leftover == nil && !rolled {
+		main = append(main, j.alertLines(r)...)
+	} else {
+		var chips []ui.Widget
+		if v.State != "done" {
+			if b := j.usableBadge(r); b != nil {
+				chips = append(chips, b)
+			}
+		}
+		if st := LiveStep(JobRow{Live: v.Live, Seeded: v.Seeded}); st != nil {
+			tone := "active"
+			if st.Verify {
+				tone = "verify"
+			}
+			if len(chips) > 0 {
+				main = append(main, badgeRow(chips...))
+			}
+			main = append(main, stepBox(st.Text, st.Pct, st.Busy, tone, st.Bits, 520))
+		} else {
+			text := mpStateNames[v.State]
+			if text == "" {
+				text = v.State
+			}
+			tone := map[string]ui.ChipTone{"ready": ui.ChipGood, "done": ui.ChipGood, "failed": ui.ChipDanger, "testing": ui.ChipWarning}[v.State]
+			switch {
+			case rolled:
+				text, tone = "Rolled back", ui.ChipWarning
+			case v.Method == "offline" && (v.State == "waiting" || v.State == "ready"):
+				text = "Copies at cutover"
+			}
+			main = append(main, badgeRow(append(chips, ui.NewChip(text, tone))...))
+		}
+		if v.RolledBack != nil && !rolled && v.State != "done" {
+			main = append(main, mpNote("Rolled back "+FmtWhen(v.RolledBack.At, j.Now(), false)+"; migrating again since "+FmtWhen(v.RolledBack.Again, j.Now(), false)+".", ui.ToneMuted))
+		}
+		main = append(main, j.alertLines(r)...)
+		if !rolled {
+			if r.Placement == nil {
+				if l := j.placeLine(r, p, v); l != nil {
+					main = append(main, l)
+				}
+			}
+			main = append(main, j.planStateLines(r)...)
+		}
+	}
+	out := []ui.Widget{dpSplit(ui.VBox(6, main...), j.planVMFacts(r))}
+	if rb := j.rckBox(r); rb != nil {
+		out = append(out, rb)
+	}
+	return out
 }
 
-// planVMFacts are mpVmBody's Copy method and Settings facts and the
-// usable copy badge.
-func (j *Jobs) planVMFacts(r JobRow) []ui.Widget {
-	var out []ui.Widget
-	if b := j.usableBadge(r); b != nil {
-		out = append(out, b)
+func planNext(v *PlanVMMore, j *Jobs) string {
+	_, next := planTrackWords(*v, j.Now())
+	return next
+}
+
+// placeLine is plLine: where the VM starts and its size on Hyper-V.
+func (j *Jobs) placeLine(r JobRow, p *PlanMore, v *PlanVMMore) ui.Widget {
+	if v.State == "done" {
+		return nil
 	}
-	_, v := j.planVM(r)
-	if v == nil {
-		return out
+	var kids []ui.Widget
+	if p.Settings.RemoteHost != "" && p.Settings.Node != "" {
+		t := "Starts on the node with room at cutover."
+		if v.Node != "" {
+			t = "Starts on " + v.Node + " (chosen by you)."
+		}
+		kids = append(kids, paneInk(t, 12, ui.WeightNormal, "#1f6a3a"))
+		if v.State != "cutting" {
+			b := ui.NewLinkButton("Choose where it starts…", func() { j.openWhere(r) })
+			b.Tooltip = "Shows what " + v.Name + " needs and what each Hyper-V host has free; nothing is changed until you choose"
+			kids = append(kids, b)
+		}
+	}
+	if v.Size != nil {
+		kids = append(kids, paneInk("Size on Hyper-V: "+SizeText(v.Size)+".", 12, ui.WeightNormal, "#1f6a3a"))
+	}
+	if v.State != "cutting" {
+		word := "Size on Hyper-V…"
+		if v.Size != nil {
+			word = "Change size…"
+		}
+		b := ui.NewLinkButton(word, func() {
+			OpenSizeWindow(j.ctx, j.api, j.onUI, SizeOpen{Plan: p.ID, VM: v.ID, Name: v.Name, Size: v.Size, Saved: func() { go j.load() }})
+		})
+		b.Tooltip = "Give the new Hyper-V VM less (or more) memory or fewer processors so it fits; the VMware VM is not changed"
+		kids = append(kids, b)
+	}
+	if len(kids) == 0 {
+		return nil
+	}
+	b := ui.HBox(4, kids...)
+	b.Align, b.Wrap = ui.AlignCenter, true
+	return b
+}
+
+// planVMFacts are mpVmBody's facts.
+func (j *Jobs) planVMFacts(r JobRow) ui.Widget {
+	p, v := j.planVM(r)
+	now := j.Now()
+	last := ui.VBox(2, factText("Never"))
+	if t := FmtWhen(v.LastSync, now, false); t != "" {
+		last.Children[0] = factText(t)
+	}
+	if v.Mode != "" {
+		last.Children = append(last.Children, readInfo(v.readRound)...)
 	}
 	method := "While it runs"
 	if v.Method == "offline" {
 		method = "At its cutover, while shut down"
 	}
-	out = append(out, jobFact("Copy method", ui.Text(method, 12, ui.WeightNormal, ui.ToneText)))
-	set := ui.Text(OvFactText(v.Overrides), 12, ui.WeightNormal, ui.ToneText)
-	set.Wrap = true
-	val := ui.Widget(set)
+	next := FmtWhen(v.NextSync, now, false)
+	switch {
+	case v.State == "done":
+		next = ""
+	case p.Paused || v.Paused:
+		next = "Paused"
+	case v.State == "testing":
+		next = "After the test"
+	}
+	if next == "" {
+		next = "None"
+	}
+	cut := "Not scheduled"
+	switch {
+	case v.State == "done":
+		cut = "Cut over " + FmtWhen(v.CutOver, now, false)
+	case when(v.CutoverAt):
+		cut = "Scheduled " + FmtWhen(v.CutoverAt, now, false)
+	}
+	return factWidgets(fact{"Role", j.roleFact(p, v)}, fact{"Wave", factText(formatCount(v.Wave))}, fact{"Copy method", factText(method)}, fact{"Last sync", last},
+		fact{"Next sync", factText(next)}, fact{"Cutover", factText(cut)}, fact{"Settings", j.ownSettings(r, v)}, fact{"Copy folder", factText(v.CopyFolder)}, fact{"Encryption", factText(volumesText(v))})
+}
+
+// ownSettings is ovFact: the VM's own settings and the way to change them.
+func (j *Jobs) ownSettings(r JobRow, v *PlanVMMore) ui.Widget {
+	set := OvFactText(v.Overrides)
+	box := ui.VBox(2, factText(set))
 	switch {
 	case v.State != "done" && v.State != "cutting":
 		word := "Give this VM its own settings…"
-		if len(v.Overrides) > 0 && OvFactText(v.Overrides) != "As the plan" {
+		if set != "As the plan" {
 			word = "Change this VM's settings…"
 		}
 		plan, id := r.Plan, r.VM
 		lb := ui.NewLinkButton(word, func() { j.openVMSettings(plan, id) })
 		lb.Tooltip = "Choose settings for " + v.Name + " only, for example when it needs a different setting than the other VMs of the plan"
-		box := ui.VBox(2, set, lb)
-		val = box
-	case v.State == "done" && OvFactText(v.Overrides) != "As the plan":
-		val = ui.VBox(2, set, ui.Text("Used by its cutover.", 12, ui.WeightNormal, ui.ToneMuted))
+		box.Children = append(box.Children, lb)
+	case v.State == "done" && set != "As the plan":
+		box.Children = append(box.Children, paneInk("Used by its cutover.", 12, ui.WeightNormal, "#596b80"))
 	}
-	out = append(out, jobFact("Settings", val))
-	return out
+	return box
+}
+
+// volumesText is mpVolumesText: whether the VM's volumes are encrypted.
+func volumesText(v *PlanVMMore) string {
+	if len(v.Volumes) == 0 {
+		if v.Seeded {
+			return ""
+		}
+		return "Read after the first copy"
+	}
+	var lk, kinds []string
+	for _, x := range v.Volumes {
+		switch x.Kind {
+		case "bitlocker":
+			lk = append(lk, fmt.Sprintf("disk %d partition %d (%s)", x.Disk, x.Partition, BytesShort(float64(x.SizeBytes))))
+		case "ntfs":
+			kinds = append(kinds, "NTFS")
+		case "fat":
+			kinds = append(kinds, "FAT")
+		case "refs":
+			kinds = append(kinds, "ReFS")
+		case "empty":
+		default:
+			kinds = append(kinds, x.Kind)
+		}
+	}
+	if len(lk) > 0 {
+		return "BitLocker on " + strings.Join(lk, ", ") + ". Suspend it inside Windows before the cutover, or have the recovery key ready."
+	}
+	return "Not encrypted (" + strings.Join(kinds, ", ") + ")"
+}
+
+// roleFact is mpRoleFact: what the VM is, found or set by hand. A SQL
+// Server or domain controller is copied while shut down with every block
+// read, and its roles are checked after the fix-up.
+func (j *Jobs) roleFact(p *PlanMore, v *PlanVMMore) ui.Widget {
+	plan, id, name := p.ID, v.ID, v.Name
+	sel := ui.NewSelect([]ui.Option{{Value: "", Text: "Found automatically: " + rcRolesText(v.Roles)}, {Value: "sql", Text: "SQL Server"}, {Value: "dc", Text: "Domain controller"}, {Value: "sql,dc", Text: "SQL Server and domain controller"}, {Value: "none", Text: "Neither"}}, v.Role, nil)
+	sel.Height, sel.FontSize, sel.Pad = 28, 12, 5
+	sel.Label, sel.Tooltip, sel.Disabled = "Role of "+name, v.RoleWhy, v.State == "cutting" || j.roleBusy
+	sel.OnChange = func(role string) {
+		j.roleBusy, sel.Disabled = true, true
+		go func() {
+			err := discPost(j.api, "/api/plans", map[string]any{"action": "role", "id": plan, "vmIds": []string{id}, "role": role}, nil)
+			j.onUI(func() {
+				j.roleBusy = false
+				j.actErr, j.note = "", ""
+				switch {
+				case err != nil:
+					j.actErr = err.Error()
+				case role == "none":
+					j.note = name + " is copied and checked as an ordinary VM."
+				case role != "":
+					j.note = name + " is now set as " + rcRolesText(strings.Split(role, ",")) + "."
+				default:
+					j.note = name + " follows what was found."
+				}
+				j.showPane()
+				j.relayout()
+			})
+			j.load()
+		}()
+	}
+	if len(v.Roles) == 0 || v.State == "done" {
+		return sel
+	}
+	t := "Its final copy is made while it is shut down and reads every block; its roles are checked after the fix-up."
+	if p.Settings.TrustRoleCBT {
+		t = "Its final copy is made while it is shut down and uses changed block tracking (this plan turned the full read off); its roles are checked after the fix-up."
+	}
+	return ui.VBox(0, sel, paneInk(t, 12, ui.WeightNormal, "#596b80"))
 }
 
 // usableBadge is usableBadge: "Usable copy from …" and the earlier points;
@@ -75,29 +264,28 @@ func (j *Jobs) usableBadge(r JobRow) ui.Widget {
 	if rpTime(r.UsableAt) == "" {
 		return nil
 	}
-	text := "Usable copy from " + FmtWhen(r.UsableAt, j.Now(), true)
+	b := &usablePill{Text: "Usable copy from " + FmtWhen(r.UsableAt, j.Now(), true)}
+	b.Tooltip = "The newest whole copy a test or cutover can start from."
 	if r.EarlierPoints > 0 {
-		text += fmt.Sprintf("  +%d earlier", r.EarlierPoints)
+		b.Small = fmt.Sprintf("+%d earlier", r.EarlierPoints)
 	}
-	if r.Kind == "plan" {
+	switch r.Kind {
+	case "plan":
 		plan, vm := r.Plan, r.VM
-		b := ui.NewLinkButton(text, func() {
+		b.Focusable, b.Cursor, b.Label = true, ui.CursorHand, b.Text
+		b.Tooltip += " Open it to test or cut over from an earlier recovery point."
+		b.OnClick = func() {
 			if j.ctx == nil {
 				return
 			}
 			if w := OpenRecoveryPoints(j.ctx, j.api, j.onUI, plan, vm); w != nil {
 				w.OnDone = func() { go j.load() }
 			}
-		})
-		b.Tooltip = "The newest whole copy a test or cutover can start from. Open it to test or cut over from an earlier recovery point."
-		return b
+		}
+	case "job":
+		b.Tooltip = "The newest whole copy of every disk (the last finished round). Start VMs from copies on the receiving Hyper-V host starts a test or production VM from it."
 	}
-	l := ui.Text(text, 12, ui.WeightSemibold, ui.ToneGood)
-	l.Tooltip = "The newest whole copy a test or cutover can start from."
-	if r.Kind == "job" {
-		l.Tooltip = "The newest whole copy of every disk (the last finished round). Start VMs from copies on the receiving Hyper-V host starts a test or production VM from it."
-	}
-	return l
+	return b
 }
 
 func (j *Jobs) openVMSettings(plan, vm string) {
@@ -107,47 +295,51 @@ func (j *Jobs) openVMSettings(plan, vm string) {
 	OpenVMSettings(j.ctx, j.api, j.onUI, plan, []string{vm}, func() { go j.load() })
 }
 
-// planVMTasks are mpVmBody's Settings…, Take out of the plan and Plan
-// settings, and the row's Retry when it failed (asRetryRow).
-func (j *Jobs) planVMTasks(r JobRow) []*ui.Task {
+// planVMTasks are a plan VM's own tools: Settings…, Verify copy, Start
+// from a restored copy…, Plan settings and Take out of the plan.
+func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 	if r.Kind != "plan" {
 		return nil
 	}
-	var out []*ui.Task
-	key, plan, vm := r.Key, r.Plan, r.VM
-	if r.State == "failed" {
-		out = append(out, &ui.Task{Text: "Retry", Tooltip: "Copies " + r.Name + " again now", OnClick: func() { j.run("sync", key) }})
-	}
-	_, v := j.planVM(r)
-	if v != nil && v.State != "done" && v.State != "cutting" {
-		out = append(out, &ui.Task{Text: "Settings…", Tooltip: "Choose settings for " + v.Name + " only, for example when it needs a different setting than the other VMs of the plan", OnClick: func() { j.openVMSettings(plan, vm) }})
-	}
+	var out []paneTask
 	name := r.PlanName
 	if name == "" {
 		name = "its plan"
 	}
-	out = append(out, &ui.Task{Text: "Plan settings", Tooltip: "Waves, schedule, bandwidth, cutover actions and boot order of " + name, OnClick: func() {
+	plan, vm := r.Plan, r.VM
+	add := func(group string, order int, text, tip string, run func()) {
+		out = append(out, paneTask{Task: &ui.Task{Text: text, Tooltip: tip, OnClick: run}, group: group, order: order})
+	}
+	if p, v := j.planVM(r); v != nil {
+		if v.State != "done" && v.State != "cutting" {
+			add("Actions", 45, "Settings…", "Choose settings for "+v.Name+" only, for example when it needs a different setting than the other VMs of the plan", func() { j.openVMSettings(plan, vm) })
+		}
+		checking := v.Verify != nil && v.Verify.Running
+		if v.Seeded && v.State != "done" && v.State != "copying" && v.State != "cutting" && !checking {
+			add("Actions", 52, "Verify copy", "Reads every chunk of "+v.Name+"'s copies back and compares it with its record, then writes a pass or fail report. Nothing is changed; syncs of "+v.Name+" wait until it ends", j.planAct("verify", plan, vm, "Verifying the copy..."))
+		}
+		if !v.Seeded && v.Test == nil && (v.State == "ready" || v.State == "failed" || v.State == "waiting") && !checking && !(v.Seed != nil && v.Seed.Running) {
+			remote := ""
+			if p.Settings.RemoteHost != "" {
+				if remote = p.Settings.Node; remote == "" {
+					remote = p.Settings.RemoteHost
+				}
+			}
+			o := SdOpts{Plan: plan, VM: vm, Name: v.Name, Remote: remote, OnDone: func() { go j.load() }}
+			add("Actions", 54, "Start from a restored copy…", "Uses a copy of "+v.Name+" already restored on the Hyper-V host (from a backup, or a disk shipped by hand), so its first copy sends only what changed instead of the whole disk", func() {
+				if j.ctx != nil {
+					OpenSeed(j.ctx, j.api, j.onUI, o)
+				}
+			})
+		}
+		add("More", 90, "Take out of the plan", "Takes "+v.Name+" out of "+name+"; its copies so far stay where they are", func() { j.takeOut(plan, vm) })
+	}
+	add("More", 60, "Plan settings", "Waves, schedule, bandwidth, cutover actions and boot order of "+name, func() {
 		if s := j.openPlanSettings(); s != nil {
 			s.selected = plan
 		}
-	}})
+	})
 	return out
-}
-
-// planVMDanger is mpVmBody's Take out of the plan.
-func (j *Jobs) planVMDanger(r JobRow) []*ui.Task {
-	if r.Kind != "plan" {
-		return nil
-	}
-	_, v := j.planVM(r)
-	if v == nil {
-		return nil
-	}
-	plan, vm, name := r.Plan, r.VM, r.PlanName
-	if name == "" {
-		name = "its plan"
-	}
-	return []*ui.Task{{Text: "Take out of the plan", Tooltip: "Takes " + v.Name + " out of " + name + "; its copies so far stay where they are", OnClick: func() { j.takeOut(plan, vm) }}}
 }
 
 // takeOut posts {action: remove} for one plan VM (mpPost).

@@ -15,6 +15,8 @@ import (
 // on servers from here, its progress with Details and Stop (#asBulkLine).
 type jobsDock struct {
 	count      *ui.Label
+	drop       *ui.LinkButton
+	why        *ui.Label
 	line       *ui.Box
 	bar        *bulkBar
 	text       *ui.Label
@@ -33,6 +35,8 @@ type bulkBar struct {
 	ui.Node
 	Pct  int
 	Tone string
+	// Busy is a step that reports no percentage: the whole bar, paler.
+	Busy bool
 }
 
 func (b *bulkBar) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
@@ -53,6 +57,12 @@ func (b *bulkBar) Paint(x *ui.Ctx, c ui.Canvas) {
 		col = ui.Hex("#1d8a52")
 	case "danger":
 		col = ui.Hex("#c2413a")
+	case "verify":
+		col = ui.Hex("#0f7f74")
+	}
+	if b.Busy {
+		c.FillRoundRect(r, 5, col.WithAlpha(0.55))
+		return
 	}
 	if b.Pct > 0 {
 		c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: r.W * math.Min(100, float64(b.Pct)) / 100, H: r.H}, 5, col)
@@ -73,7 +83,18 @@ func (j *Jobs) newDock() ui.Widget {
 	d.line = ui.HBox(8, d.bar, d.text, details, d.stop, d.stopping)
 	d.line.Align = ui.AlignCenter
 	d.line.Hidden = true
-	row := ui.HBox(8, d.count, ui.Spacer(), d.line)
+	d.drop = ui.NewLinkButton("Unselect the hidden ones", func() {
+		for _, r := range j.hiddenTicked(j.ticked()) {
+			delete(j.list.Checked, r.Key)
+		}
+		j.showPane()
+		j.relayout()
+	})
+	d.drop.Hidden = true
+	d.why = paneInk("", 12, ui.WeightNormal, "#52647c")
+	d.why.Wrap = false
+	d.why.Shrink, d.why.Grow = true, 1
+	row := ui.HBox(8, d.count, d.drop, d.why, d.line)
 	row.Align = ui.AlignCenter
 	row.Style.Padding = ui.Insets{Top: 8}
 	return row
@@ -118,7 +139,9 @@ func (j *Jobs) syncDock() {
 		return
 	}
 	sel := j.ticked()
-	d.count.Text = "No servers selected."
+	d.count.Text, d.drop.Hidden = "No servers selected.", true
+	d.why.Text = j.bulkWhy(sel)
+	d.why.Tooltip = d.why.Text
 	if len(sel) > 0 {
 		d.count.Text = plural(len(sel), "server") + " selected"
 		if hid := j.hiddenTicked(sel); len(hid) > 0 {
@@ -126,6 +149,7 @@ func (j *Jobs) syncDock() {
 			for _, r := range hid {
 				names = append(names, r.Name)
 			}
+			d.drop.Hidden = false
 			d.count.Text += " (" + formatCount(len(hid)) + " hidden by the filter: " + strings.Join(names, ", ") + ")"
 		}
 	}

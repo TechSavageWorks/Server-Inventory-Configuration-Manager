@@ -457,6 +457,12 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		disc.Vm.OpenVMNamed(name)
 	}
+	jobs.CanReadServer = disc.Vm.CanReadVM
+	jobs.ReadServer = func(id string) {
+		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
+		show()
+		disc.Vm.ReadVM(id)
+	}
 	jobs.OpenRunbook = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "plan"
 		show()

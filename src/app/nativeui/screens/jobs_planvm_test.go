@@ -26,6 +26,14 @@ func (a *planVMAPI) Get(ctx context.Context, path string, out any) error {
 }
 
 func jobTask(j *Jobs, text string) *ui.Task {
+	if t := j.tasks.Primary; t != nil && t.Text == text {
+		return t
+	}
+	for _, t := range j.tasks.Also {
+		if t.Text == text {
+			return t
+		}
+	}
 	for _, g := range j.tasks.Groups {
 		for _, t := range g.Tasks {
 			if t.Text == text {
@@ -74,7 +82,7 @@ func TestJobsPlanVMDetails(t *testing.T) {
 			t.Fatalf("missing %q in %s", want, txt)
 		}
 	}
-	for _, want := range []string{"Retry", "Settings…", "Plan settings", "History…", "Take out of the plan"} {
+	for _, want := range []string{"Log", "Settings…", "Plan settings", "History…", "Take out of the plan"} {
 		if jobTask(j, want) == nil {
 			t.Fatalf("no task %q", want)
 		}

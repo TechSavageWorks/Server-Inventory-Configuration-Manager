@@ -26,7 +26,7 @@ var (
 
 func mpNote(text string, tone ui.Tone) *ui.Label {
 	l := ui.Text(text, 12, ui.WeightNormal, tone)
-	l.Wrap = true
+	l.Wrap, l.FzMin = true, 10.5
 	return l
 }
 
@@ -90,7 +90,13 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		}
 		out = append(out, mpNote(t, ui.ToneMuted))
 	}
-	if g := v.Gate; g != nil && !g.Test {
+	if g := v.Gate; g != nil && g.Test {
+		kids := []ui.Widget{ui.Text("Cutover waiting for a tested copy: nothing was changed.", 12, ui.WeightSemibold, ui.ToneBad)}
+		for _, b := range g.Blocks {
+			kids = append(kids, mpNote(b, ui.ToneBad))
+		}
+		out = append(out, ui.VBox(4, append(kids, mpRow(j.noChecks(plan, id, name, planName, "Cuts "+name+" over now without a tested copy")))...))
+	} else if g != nil {
 		var kids []ui.Widget
 		switch {
 		case g.Running:
@@ -120,18 +126,15 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			}
 			acts := []ui.Widget{check}
 			if len(g.Blocks) > 0 {
-				nc := ui.SecondaryButton("Cut over without the checks", "", func() {
-					j.planConfirm("Cut over "+name+" without checking the old server", "Cut over without the checks",
-						[]string{name + " is cut over now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created. Its old server is not checked first this time, so a database that is not online or a directory that does not replicate is copied as it is.", "The old VM stays as it is, so Roll back can start it again."},
-						"I understand "+name+" is shut down and moved now although its old server did not pass its checks",
-						map[string]any{"action": "cutoverNoChecks", "id": plan, "vmIds": []string{id}, "confirm": planName})
-				})
-				nc.Tooltip = "Cuts " + name + " over now without checking its old server first"
+				nc := j.noChecks(plan, id, name, planName, "Cuts "+name+" over now without checking its old server first")
 				acts = append(acts, nc)
 			}
 			kids = append(kids, mpRow(acts...))
 		}
 		out = append(out, ui.VBox(4, kids...))
+	}
+	if v.Attention != "" {
+		out = append(out, ui.VBox(4, mpNote("Needs attention: the last copy round left the VM on vSphere with something to clean up. The next round reads every block until it is clean.", ui.ToneWarn), mpNote(v.Attention, ui.ToneBad)))
 	}
 	if v.Seeded && v.State != "cutting" {
 		if v.ResetCBT {
@@ -143,7 +146,11 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 					"I understand "+name+"'s change tracking is turned off and on again and its next round reads every block",
 					map[string]any{"action": "resetCBT", "id": plan, "vmIds": []string{id}, "confirm": planName})
 			})
-			b.Disabled = v.Live != nil
+			b.Disabled = v.State == "copying" || v.State == "testing" || v.Live != nil
+			b.Tooltip = "Use when you think changed block tracking missed changes, for example after a host crash or a snapshot removed outside this application"
+			if b.Disabled {
+				b.Tooltip = "Wait for the round or the test to end"
+			}
 			out = append(out, mpRow(b))
 		}
 	}
@@ -160,28 +167,15 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 	if tb := j.testCheckBox(p, v); tb != nil {
 		out = append(out, tb)
 	}
-	// mpVerifyBox and mpSeedBox: a running check or restored copy shows its
-	// progress in the row and can be stopped here; a restored copy's result
-	// stays below.
-	if f := v.Verify; f != nil && f.Running {
-		st := ui.NewLinkButton("Stop verifying", func() { j.planPost(map[string]any{"action": "stopVerify", "id": plan, "vmIds": []string{id}}) })
-		out = append(out, mpRow(mpNote(fmt.Sprintf("Verifying the copy: %d%%", f.Percent), ui.ToneText), st))
-	}
-	if sd := v.Seed; sd != nil {
-		if sd.Running {
-			st := ui.NewLinkButton("Stop", func() { j.planPost(map[string]any{"action": "stopSeed", "id": plan, "vmIds": []string{id}}) })
-			st.Tooltip = "Stops; the disk it was on is put back as it was"
-			out = append(out, mpRow(mpNote(fmt.Sprintf("Restored copy: %d%%", sd.Percent), ui.ToneText), st))
-		} else if sd.Summary != "" {
-			tone := ui.ToneWarn
-			if sd.Passed {
-				tone = ui.ToneMuted
-			}
-			out = append(out, mpNote(sd.Summary, tone))
-		}
-	}
 	if v.Error != "" {
 		var acts []ui.Widget
+		if v.State == "failed" && v.Test == nil && v.Method != "offline" && v.Leftover == nil && !mpEncHomeRe.MatchString(v.Error) {
+			if e := j.explain(r); e == nil || j.errFix(r, e.Fix) == nil {
+				rt := ui.SecondaryButton("Retry", "", func() { j.run("sync", r.Key) })
+				rt.Tooltip = "Copies " + name + " again now"
+				acts = append(acts, rt)
+			}
+		}
 		if v.Method != "offline" && mpEncHomeRe.MatchString(v.Error) {
 			if mpEncHomeVddkRe.MatchString(v.Error) {
 				rv := ui.SecondaryButton("Retry with VDDK", "", func() { j.planPost(map[string]any{"action": "sync", "id": plan, "vmIds": []string{id}}) })
@@ -215,7 +209,72 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			out = append(out, mpRow(acts...))
 		}
 	}
+	// The last two notes of its rounds, then mpVerifyBox and mpSeedBox: a
+	// running check or restored copy shows its progress and can be stopped
+	// here; the result stays, with its report.
+	var notes []string
+	for _, n := range v.Notes {
+		if !acStaleNote(n, false, v.OldVM != nil) {
+			notes = append(notes, tcPlain(n))
+		}
+	}
+	if len(notes) > 2 {
+		notes = notes[len(notes)-2:]
+	}
+	for _, n := range notes {
+		out = append(out, mpNote(n, ui.ToneGood))
+	}
+	if f := v.Verify; f != nil {
+		if f.Running {
+			st := ui.NewLinkButton("Stop", j.planAct("stopVerify", plan, id, ""))
+			st.Tooltip = "Stops checking the copy; nothing is changed"
+			out = append(out, stepBox(fmt.Sprintf("Verifying the copy: %d%%", f.Percent), f.Percent, false, "verify", verifyBits(float64(f.Bytes), float64(f.TotalBytes), float64(f.BytesPerSecond), float64(f.SecondsLeft)), 520), mpRow(st))
+		} else {
+			tone := ui.ToneWarn
+			if f.Passed {
+				tone = ui.ToneGood
+			}
+			kids := []ui.Widget{mpNote(f.Summary, tone)}
+			if f.Report != "" {
+				open := func(text, ext string) ui.Widget {
+					b := ui.NewLinkButton(text, func() { j.openKind("planverify" + ext + ":" + plan + "|" + id) })
+					b.Tooltip = f.Report
+					if ext != "" {
+						b.Tooltip = strings.TrimSuffix(f.Report, ".html") + "." + ext
+					}
+					return b
+				}
+				kids = append(kids, mpRow(open("Open the verification report", ""), open("Open in Word", "docx"), open("Open PDF", "pdf")))
+			}
+			out = append(out, ui.VBox(2, kids...))
+		}
+	}
+	if sd := v.Seed; sd != nil {
+		if sd.Running {
+			st := ui.NewLinkButton("Stop", j.planAct("stopSeed", plan, id, ""))
+			st.Tooltip = "Stops; the disk it was on is put back as it was"
+			out = append(out, stepBox(fmt.Sprintf("%s: %d%%", RowWork(PlanVMMore{Seed: sd}, nil, nil, nil).Text, sd.Percent), sd.Percent, false, "active", verifyBits(float64(sd.Bytes), float64(sd.TotalBytes), float64(sd.BytesPerSecond), float64(sd.SecondsLeft)), 520), mpRow(st))
+		} else if sd.Summary != "" {
+			tone := ui.ToneWarn
+			if sd.Passed {
+				tone = ui.ToneGood
+			}
+			out = append(out, mpNote(sd.Summary, tone))
+		}
+	}
 	return out
+}
+
+// noChecks is the way past a cutover's checks, asked first.
+func (j *Jobs) noChecks(plan, id, name, planName, tip string) *ui.Button {
+	nc := ui.SecondaryButton("Cut over without the checks", "", func() {
+		j.planConfirm("Cut over "+name+" without checking the old server", "Cut over without the checks",
+			[]string{name + " is cut over now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created. Its old server is not checked first this time, so a database that is not online or a directory that does not replicate is copied as it is.", "The old VM stays as it is, so Roll back can start it again."},
+			"I understand "+name+" is shut down and moved now although its old server did not pass its checks",
+			map[string]any{"action": "cutoverNoChecks", "id": plan, "vmIds": []string{id}, "confirm": planName})
+	})
+	nc.Tooltip = tip
+	return nc
 }
 
 func jsonText(v any) string {
@@ -231,6 +290,7 @@ func (j *Jobs) planPost(body map[string]any) {
 	go func() {
 		err := discPost(j.api, "/api/plans", body, nil)
 		j.onUI(func() {
+			j.actErr, j.note = "", ""
 			if err != nil {
 				j.actErr = err.Error()
 			}

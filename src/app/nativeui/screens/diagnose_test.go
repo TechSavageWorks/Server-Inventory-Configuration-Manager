@@ -90,14 +90,7 @@ func TestDiagnoseStartProblem(t *testing.T) {
 		t.Fatal(p)
 	}
 	// This VM's tasks: the log opens and reads the VM's log.
-	var logTask *ui.Task
-	for _, g := range j.tasks.Groups {
-		for _, tk := range g.Tasks {
-			if g.Name == "This VM" && tk.Text == "Log" {
-				logTask = tk
-			}
-		}
-	}
+	logTask := jobTask(j, "Log")
 	if logTask == nil {
 		t.Fatal("no Log task")
 	}

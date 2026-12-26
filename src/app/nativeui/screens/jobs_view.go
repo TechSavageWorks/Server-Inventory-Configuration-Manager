@@ -67,6 +67,11 @@ type Jobs struct {
 	OnRows func(rows []JobRow)
 	// OpenInDiscovery shows a VM in Virtualization Platforms.
 	OpenInDiscovery func(name string)
+	// ReadServer reads a VM's own inventory in Servers; CanReadServer says
+	// whether it can be read (rdVmWhyNot).
+	ReadServer    func(vm string)
+	CanReadServer func(vm string) bool
+	roleBusy      bool
 	// OpenGuest opens Prepare and fix up preset on a new VM and the Hyper-V
 	// host it runs on (vmGuestTargetNewVm, then showTool('guest')).
 	OpenGuest func(vm, host string)
@@ -697,9 +702,15 @@ func applies(act string, rows []JobRow) []JobRow {
 }
 
 // showBulk is asPaneRender with several ticked rows: "N servers selected",
-// the rows by plan, and every action with how many rows it applies to.
+// the rows by plan, and the actions for all of them.
 func (j *Jobs) showBulk(sel []JobRow) {
-	j.pane.SetHead(plural(len(sel), "server")+" selected", "")
+	n := plural(len(sel), "server") + " selected"
+	j.pane.SetHead(n, "", ui.NewClearPill(func() {
+		j.list.Checked = map[string]bool{}
+		j.showPane()
+		j.relayout()
+	}))
+	j.pane.SetWhere(nil)
 	j.pane.SetStrip(nil)
 	by := map[string][]string{}
 	var groups []string
@@ -713,56 +724,28 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		}
 		by[g] = append(by[g], r.Name)
 	}
-	var lines []ui.Widget
+	var facts []fact
 	for _, g := range groups {
-		k, v := ui.Text(g, 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(strings.Join(by[g], ", "), 12, ui.WeightNormal, ui.ToneText)
-		k.Base().FixedW, v.Base().Grow = 140, 1
-		lines = append(lines, ui.HBox(8, k, v))
+		facts = append(facts, fact{g, factText(strings.Join(by[g], ", "))})
 	}
-	if hid := j.hiddenTicked(sel); len(hid) > 0 {
-		var names []string
-		for _, r := range hid {
-			names = append(names, r.Name)
-		}
-		t := ui.Text(fmt.Sprintf("%s hidden by the filter: %s.", formatCount(len(hid)), strings.Join(names, ", ")), 12, ui.WeightNormal, ui.ToneWarn)
-		t.Wrap = true
-		drop := ui.NewLinkButton("Unselect the hidden ones", func() {
-			for _, r := range j.hiddenTicked(j.ticked()) {
-				delete(j.list.Checked, r.Key)
-			}
-			j.showPane()
-			j.relayout()
-		})
-		lines = append(lines, mpRow(t, drop))
-	}
-	note := ui.Text("Pick an action in Tasks. It runs one server after another and skips any it does not apply to, saying why.", 12, ui.WeightNormal, ui.ToneMuted)
-	note.Wrap = true
+	lines := append(j.saidLines(), factWidgets(facts...),
+		paneInk("Pick an action in Tasks. It runs one server after another and skips any it does not apply to, saying why.", 12, ui.WeightNormal, "#52647c"))
+	j.body.Children = lines
+	j.arrange(j.bulkTasks(sel, "For the "+formatCount(len(sel))+" selected"))
+}
+
+// saidLines are the last action's answer (#asStatus).
+func (j *Jobs) saidLines() []ui.Widget {
+	var out []ui.Widget
 	if j.actErr != "" {
-		lines = append([]ui.Widget{ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad)}, lines...)
+		l := ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad)
+		l.Wrap = true
+		out = append(out, l)
 	}
 	if j.note != "" {
-		lines = append([]ui.Widget{formHelp(j.note)}, lines...)
+		out = append(out, formHelp(j.note))
 	}
-	j.body.Children = append(lines, note)
-	j.tasks.Head, j.tasks.Primary, j.tasks.Danger, j.tasks.Also = "", nil, nil, nil
-	var tasks []*ui.Task
-	for _, a := range bulkActs {
-		a := a
-		list := applies(a.act, sel)
-		t := &ui.Task{Text: fmt.Sprintf("%s (%d)", a.text, len(list)), Tooltip: a.tip, Disabled: len(list) == 0, Sel: true}
-		switch {
-		case nativeForms[a.act]:
-			t.OnClick = func() { j.openForm(a.act, list) }
-		default:
-			keys := keysOf(list)
-			t.OnClick = func() { j.runKeys(a.act, keys) }
-		}
-		tasks = append(tasks, t)
-	}
-	add := j.addPlanTask(sel)
-	add.Sel = true
-	tasks = append(tasks, add)
-	j.tasks.Groups = []ui.TaskGroup{{Name: "For the selected", Tasks: tasks}}
+	return out
 }
 
 // actionName is an action's button words, for its error.
@@ -795,8 +778,10 @@ func (j *Jobs) showPane() {
 		if j.loadErr != "" {
 			msg = "The list could not be read: " + j.loadErr
 		}
+		j.pane.SetWhere(nil)
 		j.body.Children = []ui.Widget{ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)}
-		j.tasks.Primary, j.tasks.Groups, j.tasks.Danger, j.tasks.Also = nil, nil, nil, nil
+		j.arrange(nil)
+		j.tasks.Head = ""
 		return
 	}
 	chips := []ui.Widget{ui.NewChip(r.StateText, stateTone[r.State])}
@@ -806,6 +791,7 @@ func (j *Jobs) showPane() {
 		}
 	}
 	j.pane.SetHead(r.Name, HowText(r), chips...)
+	j.pane.SetWhere(whereLabel(WaveText(r, j.state)))
 	st, ny := StageOf(r), NeedsYou(r)
 	ci := indexOf(StageOrder, st)
 	path := &ui.StagePath{Steps: []string{"Discover", "Plan", "Replicate", "Cut over", "Verify", "Protect"}}
@@ -828,106 +814,45 @@ func (j *Jobs) showPane() {
 		path.States = append(path.States, ui.StageNow)
 	}
 	j.pane.SetStrip(path)
-	var lines []ui.Widget
-	if j.actErr != "" {
-		lines = append(lines, ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad))
-	}
-	if j.note != "" {
-		lines = append(lines, formHelp(j.note))
-	}
-	lines = append(lines, j.reasonLines(r)...)
-	if r.CutoverBlocked != "" {
-		lines = append(lines, ui.Text(r.CutoverBlocked, 12, ui.WeightNormal, ui.ToneWarn))
-	}
-	if r.CutoverMissed != "" && !strings.Contains(r.Reason, r.CutoverMissed) {
-		l := ui.Text(r.CutoverMissed, 12, ui.WeightNormal, ui.ToneWarn)
-		l.Wrap = true
-		lines = append(lines, l)
-	}
-	if r.Attention != "" {
-		lines = append(lines, ui.Text(r.Attention, 12, ui.WeightNormal, ui.ToneWarn))
-	}
-	if r.Kind == "job" {
+	lines := j.saidLines()
+	switch _, v := j.planVM(r); {
+	case r.Kind == "job":
+		lines = append(lines, j.alertLines(r)...)
 		lines = append(lines, j.jobBody(r)...)
-	} else {
-		for _, f := range j.facts(r) {
-			if f[1] != "" {
-				k, v := ui.Text(f[0], 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(f[1], 12, ui.WeightNormal, ui.ToneText)
-				k.Base().FixedW, v.Base().Grow = 110, 1
-				lines = append(lines, ui.HBox(8, k, v))
-			}
-		}
-		if r.Kind == "plan" {
-			lines = append(lines, j.planStateLines(r)...)
-			lines = append(lines, j.planVMFacts(r)...)
-			if rb := j.rckBox(r); rb != nil {
-				lines = append(lines, rb)
-			}
-		}
+	case v != nil:
+		lines = append(lines, j.planBody(r)...)
+	default:
+		lines = append(lines, j.rowBody(r))
 	}
 	j.body.Children = lines
-	j.tasks.Head = "Next step"
-	j.tasks.Primary = nil
-	var acts, later []*ui.Task
-	for _, a := range formActions {
-		if contains(r.Actions, a.act) {
-			t := &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: "Opens in the current window for now; the native form comes in a later stage."}
-			if nativeForms[a.act] {
-				act, row := a.act, r
-				t.Disabled, t.Tooltip = false, ""
-				t.OnClick = func() { j.openForm(act, []JobRow{row}) }
-			}
-			if j.tasks.Primary == nil && (a.act == "cutover" || a.act == "install" || a.act == "createjob") {
-				j.tasks.Primary = t
-				continue
-			}
-			later = append(later, t)
+
+	// Ticking only this row changes nothing for a plan VM (its own tools
+	// already act on it); another row's actions stand under its name.
+	sel := j.ticked()
+	list := j.rowTasks(r, len(sel) == 0 || r.Kind == "plan")
+	if len(sel) == 1 && (sel[0].Key != r.Key || r.Kind != "plan") {
+		g := "Selected"
+		if sel[0].Key != r.Key {
+			g = "For the selected: " + sel[0].Name
 		}
+		list = append(list, j.bulkTasks(sel, g)...)
 	}
-	if t := j.openTask(r); t != nil {
-		// With a next step of its own, the row's Open sits under More.
-		open := &acts
-		for _, a := range []string{"cutover", "install", "createjob", "test", "sync"} {
-			if contains(r.Actions, a) {
-				open = &later
-			}
-		}
-		*open = append(*open, t)
+	j.arrange(list)
+}
+
+// alertLines are what a row's cutover or last round needs a person for.
+func (j *Jobs) alertLines(r JobRow) []ui.Widget {
+	lines := j.reasonLines(r)
+	if r.CutoverBlocked != "" {
+		lines = append(lines, mpNote(r.CutoverBlocked, ui.ToneWarn))
 	}
-	for _, a := range quickActions {
-		// Sync now keeps its place beside Pause and Resume, so no button moves
-		// under the pointer when the job is paused or a round starts (rule 413).
-		if a.act == "sync" && !contains(r.Actions, "sync") && (contains(r.Actions, "pause") || contains(r.Actions, "resume")) {
-			acts = append(acts, &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: syncOffWhy(contains(r.Actions, "resume"))})
-			continue
-		}
-		if contains(r.Actions, a.act) {
-			a, key, name := a, r.Key, r.Name
-			if a.act == "cancelcutover" && r.CutoverMissed != "" {
-				a.text, a.tip = "Clear the missed time", "Forgets the missed time of %s. Copies carry on."
-			}
-			acts = append(acts, &ui.Task{Text: a.text, Icon: a.icon, Tooltip: fmt.Sprintf(a.tip, name), OnClick: func() { j.run(a.act, key) }})
-		}
+	if r.CutoverMissed != "" && !strings.Contains(r.Reason, r.CutoverMissed) {
+		lines = append(lines, mpNote(r.CutoverMissed, ui.ToneWarn))
 	}
-	acts = append(acts, j.planVMTasks(r)...)
-	j.tasks.Danger = j.planVMDanger(r)
-	j.tasks.Also = j.comingTasks(r)
-	if t := j.historyTask(r); t != nil {
-		later = append(later, t)
+	if r.Attention != "" && r.Kind != "plan" {
+		lines = append(lines, mpNote(r.Attention, ui.ToneWarn))
 	}
-	if r.Kind != "plan" {
-		later = append(later, j.addPlanTask([]JobRow{r}))
-	}
-	j.tasks.Groups = nil
-	if len(acts) > 0 {
-		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "Actions", Tasks: acts})
-	}
-	if len(later) > 0 {
-		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "More", Tasks: later})
-	}
-	if vm := j.vmTasks(r); len(vm) > 0 {
-		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "This VM", Tasks: vm})
-	}
+	return lines
 }
 
 // TaskTool is the tool a task row opens (asListClick): restores and
@@ -1073,20 +998,42 @@ func (j *Jobs) nextText(r JobRow) string {
 	return ""
 }
 
-// facts are the details pane's facts for a row other than a job
-// (asPaneRender's dpFacts): wave, how it moves, last copy, next sync,
-// cutover and details.
-func (j *Jobs) facts(r JobRow) [][2]string {
+// rowBody is asDetailMain and dpFacts for a row other than a job: its
+// track, what runs and what it says, with the facts beside them.
+func (j *Jobs) rowBody(r JobRow) ui.Widget {
+	var main []ui.Widget
+	if st := j.rowTrackStates(r); st != nil {
+		main = append(main, &trackLine{States: st})
+	}
+	if s := paneStep(r, 520); s != nil {
+		main = append(main, s)
+	}
+	if b := j.usableBadge(r); b != nil {
+		main = append(main, badgeRow(b))
+	}
+	main = append(main, j.alertLines(r)...)
 	wave := "No wave"
 	if r.Wave > 0 {
 		wave = fmt.Sprint(r.Wave)
 	}
-	last := "Never"
+	last := ui.VBox(2)
 	if rpTime(r.LastSync) != "" {
-		last = FmtWhen(r.LastSync, j.Now(), false)
+		last.Children = append(last.Children, factText(FmtWhen(r.LastSync, j.Now(), false)))
+	} else {
+		last.Children = append(last.Children, factText("Never"))
+	}
+	if r.LastRound != nil {
+		last.Children = append(last.Children, readInfo(*r.LastRound)...)
 	}
 	if r.LagSeconds >= 0 && rpTime(r.LastSync) != "" {
-		last += "  " + asAge(float64(r.LagSeconds)) + " old"
+		t, ink := asAge(float64(r.LagSeconds))+" old", "#52647c"
+		if r.LimitMinutes > 0 {
+			t += fmt.Sprintf(" (limit %d min)", r.LimitMinutes)
+			if r.LagSeconds > int64(r.LimitMinutes)*60 {
+				ink = "#9b5b00"
+			}
+		}
+		last.Children = append(last.Children, paneInk(t, 12, ui.WeightNormal, ink))
 	}
 	next := j.nextText(r)
 	if next == "" {
@@ -1101,7 +1048,48 @@ func (j *Jobs) facts(r JobRow) [][2]string {
 	case Scheduled(r):
 		cut = "Scheduled " + FmtWhen(r.CutoverAt, j.Now(), false)
 	}
-	return [][2]string{{"Wave", wave}, {"Moved by", r.Method}, {"Last copy", last}, {"Next sync", next}, {"Cutover", cut}, {"Details", r.Detail}}
+	return dpSplit(ui.VBox(6, main...), factWidgets(fact{"Wave", factText(wave)}, fact{"Moved by", factText(r.Method)}, fact{"Last copy", last}, fact{"Next sync", factText(next)}, fact{"Cutover", factText(cut)}, fact{"Details", factText(r.Detail)}))
+}
+
+// paneStep is asProgressInto in the details: the step's words, its bar and
+// the figures, or nil when nothing runs.
+func paneStep(r JobRow, max float64) ui.Widget {
+	st := LiveStep(r)
+	if st == nil {
+		st = r.Work
+	}
+	if st == nil && (r.Percent < 0 || r.State == "failed") {
+		return nil
+	}
+	text, tone := "", "active"
+	if st != nil {
+		text = st.Text
+		if st.Own {
+			return stepBox(text, st.Pct, st.Busy, tone, st.Bits, max)
+		}
+	}
+	pct := r.Percent
+	if pct < 0 {
+		return stepBox(text, st.Pct, st.Busy, tone, st.Bits, max)
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	if r.Phase == "verify" {
+		bits := append([]string{fmt.Sprintf("Verifying %d%%", pct)}, verifyBits(float64(r.BytesRead), float64(r.BytesTotal), float64(r.BytesPerSecond), float64(r.SecondsLeft))...)
+		return stepBox(text, pct, false, "verify", bits, max)
+	}
+	bits := []string{fmt.Sprintf("%d%%", pct), "measuring speed"}
+	if r.BytesPerSecond > 0 {
+		bits[1] = BytesShort(float64(r.BytesPerSecond)) + "/s"
+	}
+	if r.Kind == "job" && r.BytesTotal > 0 {
+		bits = append(bits, BytesShort(float64(r.BytesRead))+" of "+BytesShort(float64(r.BytesTotal))+" checked")
+	}
+	if r.SecondsLeft > 0 {
+		bits = append(bits, XferDuration(float64(r.SecondsLeft))+" left")
+	}
+	return stepBox(text, pct, false, tone, bits, max)
 }
 
 // asAge is the page's asAge.

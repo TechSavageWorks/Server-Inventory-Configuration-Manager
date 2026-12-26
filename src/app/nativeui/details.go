@@ -28,6 +28,7 @@ type DetailsPane struct {
 	title, meta *Label
 	badges      *Box
 	tools       *Box
+	where       *Box
 	head        *Box
 	strip       Widget
 	content     *Box
@@ -60,7 +61,9 @@ func NewDetailsPane(body Widget, tasks *TaskList) *DetailsPane {
 	p.meta.ColorFn = func(x *Ctx) Color { return x.Theme.Ink2 }
 	p.badges = HBox(8)
 	p.tools = HBox(8)
-	p.head = HBox(10, p.title, p.meta, p.badges, Spacer(), p.tools)
+	p.where = HBox(0)
+	p.where.Grow = 1
+	p.head = HBox(10, p.title, p.meta, p.badges, p.where, p.tools)
 	p.head.Style.Padding = Insets{Top: 6, Right: 12, Bottom: 8, Left: 12}
 	padded := VBox(0, body)
 	padded.Style.Padding = Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}
@@ -91,6 +94,15 @@ func (p *DetailsPane) SansTitle() {
 func (p *DetailsPane) Title() string   { return p.title.Text }
 func (p *DetailsPane) Body() Widget    { return p.content }
 func (p *DetailsPane) Tools() []Widget { return p.tools.Children }
+
+// SetWhere puts a note in the middle of the head's free space, such as the
+// row's wave and plan (.sd-pane-where); nil takes it away.
+func (p *DetailsPane) SetWhere(w Widget) {
+	p.where.Children = nil
+	if w != nil {
+		p.where.Children = []Widget{Spacer(), w, Spacer()}
+	}
+}
 
 // SetTools sets the head's right-hand controls.
 func (p *DetailsPane) SetTools(tools ...Widget) { p.tools.Children = tools }

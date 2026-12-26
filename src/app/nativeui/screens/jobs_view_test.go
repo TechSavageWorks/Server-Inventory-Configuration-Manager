@@ -213,17 +213,17 @@ func TestBulkPane(t *testing.T) {
 	j.list.OnChecked()
 	g := j.tasks.Groups
 	// The bulk actions, then Add to plan… (asPlanButton).
-	if len(g) != 1 || len(g[0].Tasks) != len(bulkActs)+1 || g[0].Tasks[len(bulkActs)].Text != "Add to plan…" {
+	if len(g) != 1 || g[0].Name != "For the 2 selected" || g[0].Tasks[len(g[0].Tasks)-1].Text != "Add to plan…" {
 		t.Fatalf("groups %+v", g)
 	}
 	var syncT *ui.Task
 	for _, task := range g[0].Tasks {
-		if task.Text == "Sync now (2)" {
+		if task.Text == "Sync now" {
 			syncT = task
 		}
 	}
 	if syncT == nil || syncT.Disabled {
-		t.Fatal("Sync now (2)")
+		t.Fatal("Sync now")
 	}
 	q := make(uiThread, 8)
 	j.Post = q.post
@@ -420,10 +420,7 @@ func readyRow() *struct {
 	return r.Readiness
 }
 
-func rctRound() *struct {
-	Mode string `json:"lastMode"`
-	Via  string `json:"lastVia"`
-} {
+func rctRound() *readRound {
 	r := JobRow{}
 	_ = json.Unmarshal([]byte(`{"lastRound":{"lastMode":"changed","lastVia":"rct"}}`), &r)
 	return r.LastRound
@@ -491,16 +488,15 @@ func TestBulkHiddenByFilter(t *testing.T) {
 	j.search.SetValue("DC01")
 	j.search.OnChange("DC01")
 	j.list.OnChecked()
-	got := hbTexts(j.body)
-	if len(j.ticked()) != 2 || !strings.Contains(got, "1 hidden by the filter: FS01.") {
+	got := j.dock.count.Text
+	if len(j.ticked()) != 2 || !strings.Contains(got, "(1 hidden by the filter: FS01)") {
 		t.Fatalf("%d ticked, %q", len(j.ticked()), got)
 	}
-	b := findLinkText(j.body, "Unselect the hidden ones")
-	if b == nil {
+	if j.dock.drop.Hidden {
 		t.Fatal("no Unselect the hidden ones")
 	}
-	b.OnClick()
-	if len(j.ticked()) != 1 || j.list.Checked["job:a3:FS01"] {
+	j.dock.drop.OnClick()
+	if len(j.ticked()) != 1 || j.list.Checked["job:a3:FS01"] || !j.dock.drop.Hidden {
 		t.Fatal(j.list.Checked)
 	}
 }

@@ -655,3 +655,10 @@ func (p *DetailsPane) SetState(s PaneState) {
 		p.setState(s)
 	}
 }
+
+// NewClearPill is the head's Clear button beside "N selected".
+func NewClearPill(run func()) Widget {
+	b := &bulkPill{text: "Clear", run: run}
+	b.Focusable, b.Cursor, b.Label = true, CursorHand, "Clear"
+	return b
+}

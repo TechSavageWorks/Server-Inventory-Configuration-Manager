@@ -1555,3 +1555,19 @@ func (b *vmBackW) Event(x *ui.Ctx, e *ui.Event) bool {
 	}
 	return false
 }
+
+// CanReadVM is !rdVmWhyNot for a VM of the inventory read here.
+func (s *VmPlatforms) CanReadVM(id string) bool {
+	if s.inv == nil || s.m.inv == nil {
+		return false
+	}
+	vm := s.m.find(id)
+	return vm != nil && vmRdWhyNot(vm) == ""
+}
+
+// ReadVM asks, then reads one VM's own inventory in Servers (rdReadVMs).
+func (s *VmPlatforms) ReadVM(id string) {
+	if s.CanReadVM(id) {
+		s.inv.readVMs([]string{id})
+	}
+}

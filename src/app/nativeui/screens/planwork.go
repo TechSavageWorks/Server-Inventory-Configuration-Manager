@@ -19,7 +19,25 @@ type PlanVMMore struct {
 	Seeded bool   `json:"seeded"`
 	// Method is how it is copied (offline: at its cutover, while shut
 	// down); Overrides its own settings (#ovDialog).
-	Method         string         `json:"method"`
+	Method string `json:"method"`
+	// Role is set by hand ("" found automatically); RoleWhy how it was found.
+	Role    string `json:"role"`
+	RoleWhy string `json:"roleWhy"`
+	Wave    int    `json:"wave"`
+	// The last round (mpReadInfo) and where the copies are.
+	readRound
+	LastSync   string `json:"lastSync"`
+	CutOver    string `json:"cutOver"`
+	CopyFolder string `json:"copyFolder"`
+	Volumes    []struct {
+		Kind      string `json:"kind"`
+		Disk      int    `json:"disk"`
+		Partition int    `json:"partition"`
+		SizeBytes int64  `json:"sizeBytes"`
+	} `json:"volumes"`
+	// Node is the host chosen to start on, Size the new VM's own size.
+	Node           string         `json:"node"`
+	Size           *VMSize        `json:"size"`
 	Overrides      map[string]any `json:"overrides"`
 	Error          string         `json:"error"`
 	NextSync       string         `json:"nextSync"`
@@ -120,6 +138,10 @@ type PlanMore struct {
 		Cluster    bool   `json:"cluster"`
 		Node       string `json:"node"`
 		RemoteHost string `json:"remoteHost"`
+		TestSwitch string `json:"testSwitch"`
+		// TrustRoleCBT lets a SQL Server or domain controller cut over on
+		// changed blocks alone.
+		TrustRoleCBT bool `json:"trustRoleCBT"`
 	} `json:"settings"`
 }
 
