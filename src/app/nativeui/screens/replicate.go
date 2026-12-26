@@ -1425,6 +1425,12 @@ func (r *Replicate) rowActionNow(k string, waited bool) {
 		r.rmFailAsk(a, b)
 		return
 	}
+	r.cutOpen(k, waited)
+}
+
+// cutOpen is rpCutOpenForm: the job's Cut over window, or why it can't open.
+func (r *Replicate) cutOpen(k string, waited bool) {
+	_, a, b := rpKeyParts(k)
 	r.list.Selected = k
 	r.showPane()
 	// A press that cannot open the window says why (rule 398).

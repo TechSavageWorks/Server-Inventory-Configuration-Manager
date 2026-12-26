@@ -294,7 +294,7 @@ func (v *rvWin) openJob(job string, cut bool) {
 	v.r.showPane()
 	v.r.relayout()
 	if cut {
-		v.r.openJobForm("cutover", v.agent, job)
+		v.r.cutOpen("j|"+v.agent+"|"+job, false)
 	}
 }
 

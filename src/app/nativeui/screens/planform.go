@@ -220,6 +220,7 @@ type PlanForm struct {
 	bizEnd     *ui.Select
 	globalNote *ui.Label
 	sharedNote *ui.Box
+	sharedFold *foldHere
 	sharedWhy  map[string]string
 	waveRows   *ui.Box
 	waves      []*planWaveRow

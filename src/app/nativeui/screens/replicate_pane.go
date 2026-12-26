@@ -600,13 +600,6 @@ func (r *Replicate) vsPlan(agent, job string) *VSPlan {
 	return r.vs.PlanFor(agent, job)
 }
 
-// openJobForm opens Jobs' native form for the job on this screen.
-func (r *Replicate) openJobForm(act, agent, job string) {
-	if r.Jobs != nil {
-		r.Jobs.OpenFormFor(r.ctx, act, "job:"+agent+":"+job)
-	}
-}
-
 func (r *Replicate) setNote(text string, isErr bool) {
 	r.note, r.isErr = text, isErr
 	r.showPane()

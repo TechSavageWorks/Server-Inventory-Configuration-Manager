@@ -71,15 +71,17 @@ type vmInv struct {
 	search   *ui.TextField
 	listNote *ui.Label
 	ackAll   *ui.Button
-	selN     *ui.Label
-	matchAll *ui.Button
-	clearSel *ui.Button
-	listMsg  *ui.Label
-	hiddenW  *ui.Box
-	movedW   *ui.Box
-	ids      []string
-	matches  []string
-	byVM     map[string]jv
+	// openRep, saveRep and openDir show only once there is something to open.
+	openRep, saveRep, openDir *ui.Button
+	selN                      *ui.Label
+	matchAll                  *ui.Button
+	clearSel                  *ui.Button
+	listMsg                   *ui.Label
+	hiddenW                   *ui.Box
+	movedW                    *ui.Box
+	ids                       []string
+	matches                   []string
+	byVM                      map[string]jv
 }
 
 // vmInvNode is one node of a view's tree (vmInvNode).
@@ -1010,6 +1012,7 @@ func (v *vmInv) buildList() {
 		}
 	})
 	save.Tooltip = "Save a copy of the readiness and discovery reports (web page, Word or PDF) where you choose"
+	v.openRep, v.saveRep, v.openDir = open, save, folder
 	bar := ui.HBox(8, v.search, v.listNote, v.ackAll, open, save, folder)
 	bar.Align, bar.Wrap, bar.RowGap = ui.AlignCenter, true, 8
 	v.selN = vmText("No VMs selected", 12.5, ui.WeightBold, ui.ToneText)
@@ -1321,6 +1324,9 @@ func (v *vmInv) renderList() {
 		}
 	}
 	v.ackAll.Hidden = n == 0 || m.plan == nil
+	st := v.s.st
+	v.openRep.Hidden, v.openDir.Hidden = st.s("reportPath") == "", st.s("outputFolder") == ""
+	v.saveRep.Hidden = len(v.s.reportCopies()) == 0
 	v.ackAll.Text = "Acknowledge all " + formatCount(n) + " to review"
 	v.picksChanged()
 }

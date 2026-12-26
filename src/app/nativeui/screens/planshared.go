@@ -41,9 +41,10 @@ func (f *PlanForm) markShared() {
 	}
 	jobs := f.state.LiveJobs[f.edit.ID]
 	f.sharedNote.Hidden = false
+	f.sharedFold = newFoldHere("Which settings change them", 12, false, "#596b80", 4, f.s.relayout, f.sharedTable())
 	f.sharedNote.Children = []ui.Widget{
 		formHelp("Also used by " + vmPlural(len(jobs), "live server job") + " in this plan (" + strings.Join(jobs, ", ") + "). Only the settings marked Also live servers change them."),
-		ui.HBox(0, ui.NewLinkButton("Which settings change them", f.openShared), ui.Spacer()),
+		f.sharedFold.box,
 	}
 	for _, s := range f.state.Shared {
 		if s.Live {
@@ -76,12 +77,9 @@ func (f *PlanForm) sharedCheck(key string, c *ui.Checkbox) ui.Widget {
 	return ui.HBox(8, grow(c), sharedTag(why))
 }
 
-// openShared lists every plan setting and what it means for a live server
-// job, in a drawer (rule 330).
-func (f *PlanForm) openShared() {
-	if f.s.ctx == nil {
-		return
-	}
+// sharedTable lists every plan setting and what it means for a live server
+// job. The form is in a drawer already, so its fold opens in place.
+func (f *PlanForm) sharedTable() ui.Widget {
 	var rows [][]ui.Widget
 	for _, s := range f.state.Shared {
 		use := ui.Text("VMs only", 12, ui.WeightSemibold, ui.ToneMuted)
@@ -92,9 +90,7 @@ func (f *PlanForm) openShared() {
 		n.Wrap, w.Wrap = true, true
 		rows = append(rows, []ui.Widget{n, use, w})
 	}
-	d := ui.NewDrawer("Which settings change them", simpleTable([]string{"Setting", "Live server jobs", "Why"}, rows))
-	d.Kind = ui.DrawerFold
-	d.Open(f.s.ctx)
+	return simpleTable([]string{"Setting", "Live server jobs", "Why"}, rows)
 }
 
 // syncText is an interval the job editor's list doesn't have.

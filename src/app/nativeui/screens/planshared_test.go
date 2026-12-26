@@ -52,7 +52,7 @@ func TestPlanFormSharedSettings(t *testing.T) {
 		t.Fatalf("business limit at %v, hours at %v", a, b)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "plan-shared-settings")
-	f.openShared()
+	f.sharedFold.set(true)
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "plan-shared-which")
 
