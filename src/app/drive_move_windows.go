@@ -306,6 +306,8 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 		return errors.New("The drives changed since you reviewed them. Nothing was erased. Refresh and choose again")
 	}
 	plan = fresh
+	hpNote(log, "before", plan.Source, plan.Target)
+	defer hpNote(log, "after", plan.Source, plan.Target)
 
 	m.step(mvStepSnapshot, log)
 	snap, err := mvSnapshot(ctx, plan, log)

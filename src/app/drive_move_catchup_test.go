@@ -384,7 +384,7 @@ func TestMoveWindowSaysTheDriveFreezes(t *testing.T) {
 		t.Error(got)
 	}
 	s.target.Bus = "NVMe"
-	if got := s.freezes(); got == "" || strings.Contains(got, "USB hub") {
+	if got := s.freezes(); !strings.Contains(got, "the drive itself may be failing") || strings.Contains(got, "USB hub") {
 		t.Error(got)
 	}
 }

@@ -53,6 +53,16 @@ func TestMoveReadsTheHealthOfNVMeDrives(t *testing.T) {
 	if h.Written != 85_000_000*512_000 || h.Read != 40_000_000*512_000 {
 		t.Fatalf("written %d, read %d", h.Written, h.Read)
 	}
+	if got := hpLine(h); got != "errors of its own 0, temperature 41 °C, life used 3%, hours on 9,400, starts 812" {
+		t.Error(got)
+	}
+	bad, _ := hpNVMe(hpExampleLog(func(b []byte) { b[160] = 2 }))
+	if got := hpLine(bad); !strings.Contains(got, "errors of its own 2,") || !strings.HasSuffix(got, "812. 2 times the drive could not read or write data correctly") {
+		t.Error(got)
+	}
+	if got := hpLine(hpEmpty()); got != "no report" {
+		t.Error(got)
+	}
 	for name, c := range map[string]struct {
 		change func([]byte)
 		level  int
