@@ -35,6 +35,8 @@ type AlertsOpts struct {
 	Places *Places
 	// Notice shows the page's short pop-up notice.
 	Notice func(text string, bad bool)
+	// Read is told each answer, for the status bar's bell.
+	Read func(AlView)
 }
 
 // alMsg is a channel's last test or sign-in result.
@@ -124,6 +126,9 @@ func (a *Alerts) Close() {
 	a.shut()
 }
 
+// Closed says whether the drawer was closed.
+func (a *Alerts) Closed() bool { return a.closed }
+
 func (a *Alerts) shut() {
 	a.closed = true
 	if a.stop != nil {
@@ -194,6 +199,9 @@ func (a *Alerts) apply(st *AlState, err error) {
 	// shows its card as it is now.
 	a.fixSig = "\x00"
 	a.state = st
+	if a.o.Read != nil {
+		a.o.Read(st.Alerts)
+	}
 	raw, _ := json.Marshal(st.Alerts.Settings)
 	if a.draft == nil || (!a.dirty && string(raw) != a.taken) {
 		a.takeDraft(&st.Alerts.Settings)

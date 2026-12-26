@@ -36,6 +36,8 @@ type Activity struct {
 	// Changed gets the pill's text ("" hides it) and whether anything
 	// waits on someone (the amber dot).
 	Changed func(summary string, attention bool)
+	// OnState gets each /api/state answer, for what else reads it.
+	OnState func(st jv)
 	// OpenTool shows a tool: a Migration tool id, or "discovery:<id>".
 	OpenTool func(tool string)
 	// OpenServer shows Discovery's Servers list with key picked
@@ -50,6 +52,15 @@ type Activity struct {
 	stop  chan struct{}
 	close func()
 	last  string
+}
+
+// WatchProduction keeps the production banner in step with the state.
+func (a *Activity) WatchProduction(b *PgBanner, changed func()) {
+	a.OnState = func(st jv) {
+		if b.Set(st.o("production")) {
+			changed()
+		}
+	}
 }
 
 // NewActivity makes the activity reader.
@@ -91,6 +102,9 @@ func (a *Activity) load() {
 	a.post(func() {
 		if stErr == nil {
 			a.st = jvParse(st)
+			if a.OnState != nil {
+				a.OnState(a.st)
+			}
 		}
 		if rdErr == nil {
 			a.rd = jvParse(rd).o("view").a("servers")

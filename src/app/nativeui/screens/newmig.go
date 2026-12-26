@@ -185,6 +185,7 @@ type NwState struct {
 	Convert struct {
 		Source string `json:"source"`
 	} `json:"convert"`
+	Production *PgView `json:"production"`
 }
 
 // nwNet is one network's map (nw.net): Set false is the page's null switch.
@@ -224,6 +225,8 @@ type NewMigration struct {
 	OpenPlan func(id string)
 	// OpenTool shows another tool (showTool), such as replicate.
 	OpenTool func(id string)
+	// OpenSettings opens Settings at a tab (production).
+	OpenSettings func(tab string)
 	// OpenMoveVM opens a VM's Move panel in Move VMs.
 	OpenMoveVM func(vmID string)
 	// NewFolderJob is Set up replication's Files and folders: Replicate

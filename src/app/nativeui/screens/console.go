@@ -167,7 +167,8 @@ type Consoles struct {
 	sticky   struct{ ctrl, alt, win bool }
 	win      *cnWindow
 	closeWin func()
-	reopen   func()
+	// OnHidden is told how many consoles are open with the window hidden.
+	OnHidden func(n int)
 	// Now is the clock (tests).
 	Now func() time.Time
 	// OpenDiscovery shows Virtualization Platforms, where a console that
@@ -518,10 +519,6 @@ func (c *Consoles) show() {
 	if c.x == nil || c.x.UI == nil {
 		return
 	}
-	if c.reopen != nil {
-		c.reopen()
-		c.reopen = nil
-	}
 	if c.win == nil {
 		c.win = newCnWindow(c)
 	}
@@ -529,6 +526,7 @@ func (c *Consoles) show() {
 		ov := &ui.Overlay{Widget: c.win, Modal: true, Motion: ui.MotionWindow, Dismiss: c.Hide}
 		ov.Place = func(_ *ui.Ctx, win ui.Rect) ui.Rect { return win }
 		c.closeWin = c.x.UI.Open(ov)
+		c.showReopen()
 	}
 	c.render()
 }
@@ -545,29 +543,16 @@ func (c *Consoles) Hide() {
 	c.showReopen()
 }
 
-// showReopen is the Consoles (N) button while the window is hidden.
+// showReopen shows how many consoles run behind the window, on the status
+// bar's Consoles (N) button (cnRenderReopen); none while the window shows.
 func (c *Consoles) showReopen() {
-	if c.reopen != nil {
-		c.reopen()
-		c.reopen = nil
-	}
 	n := len(c.sessions)
-	if n == 0 || c.x == nil || c.x.UI == nil {
-		return
+	if c.closeWin != nil {
+		n = 0
 	}
-	b := ui.PrimaryButton("Consoles ("+itoa(n)+")", func() {
-		c.show()
-		if s := c.current(); s.live() && c.win != nil {
-			c.x.Focus(c.win.screen)
-		}
-	})
-	b.Tooltip = "Show the open VM consoles again"
-	ov := &ui.Overlay{Widget: b, PassShortcuts: true}
-	ov.Place = func(x *ui.Ctx, win ui.Rect) ui.Rect {
-		s := b.Measure(x, ui.Size{W: win.W, H: win.H})
-		return ui.Rect{X: win.Right() - s.W - 16, Y: win.Bottom() - s.H - 34, W: s.W, H: s.H}
+	if c.OnHidden != nil {
+		c.OnHidden(n)
 	}
-	c.reopen = c.x.UI.Open(ov)
 }
 
 func (c *Consoles) closeSession(s *cnSession) {

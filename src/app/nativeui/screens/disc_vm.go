@@ -68,6 +68,15 @@ type VmPlatforms struct {
 	// OpenTidy opens Help > Settings' Move earlier output here.
 	OpenTidy func()
 
+	// A finding's ways out (disc_vmways.go): OpenReplicate opens Replicate
+	// servers, PrepareVM Move VMs at the VM's Prepare section, GuestFor
+	// Prepare and fix up on a VM over the network and OpenConvert Convert
+	// disk images on a disk.
+	OpenReplicate func()
+	PrepareVM     func(id string)
+	GuestFor      func(vm, computer string)
+	OpenConvert   func(path string)
+
 	// OpenGuest opens Prepare and fix up for a new VM, OpenTool another
 	// tool, SignIn the Sign in window and Jobs is the screen whose after-
 	// cutover checklist and Roll back this one shows (Move VMs).
@@ -150,6 +159,9 @@ func newVmPlatforms(api API, moving bool) *VmPlatforms {
 	s.m = &vmModel{now: func() time.Time { return s.Now() }, picked: map[string]bool{}}
 	s.pg = &vmPg{m: s.m}
 	s.pg.live = s.liveCard
+	s.pg.ways = s.waysOut
+	s.pg.again = s.readClusterAgain
+	s.pg.convert = s.convertLink
 	s.pg.utilFn = s.utilization
 	s.pg.readyMore = s.readyMore
 	s.errLine = discError()

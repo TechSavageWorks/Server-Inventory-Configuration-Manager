@@ -231,11 +231,16 @@ func TestConsoleWindow(t *testing.T) {
 	cnFind(c.win, "Virtual Machine Connection").OnClick()
 	cnWait(q, func() bool { return cnPosted(api, "/api/console/native") })
 	// Hide keeps the console; Consoles (1) brings it back.
+	hidden := -1
+	c.OnHidden = func(n int) { hidden = n }
 	c.Hide()
-	if c.Count() != 1 || c.closeWin != nil || c.reopen == nil {
+	if c.Count() != 1 || c.closeWin != nil || hidden != 1 {
 		t.Fatal("hide")
 	}
-	c.show()
+	c.Reopen()
+	if hidden != 0 || c.closeWin == nil {
+		t.Fatal("reopen")
+	}
 	c.closeSession(c.current())
 	cnWait(q, func() bool { return cnPosted(api, "/api/console/close") })
 	if c.Count() != 0 {

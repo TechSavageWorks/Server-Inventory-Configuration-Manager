@@ -38,6 +38,10 @@ type vmPg struct {
 	target func(t string)
 	// ways are a finding's one-click ways out (vmWaysOut).
 	ways func(f, vm jv) ui.Widget
+	// again reads a cluster of which one node was read; convert is a
+	// disk's file with Convert (nil without one).
+	again   func() ui.Widget
+	convert func(d jv) ui.Widget
 	// liveSummary is vmLiveSummary: a vCenter or ESXi read whose sign-in is held.
 	liveSummary bool
 	// utilFn draws the Utilization tab (renderHvUtilization).
@@ -592,7 +596,13 @@ func (p *vmPg) vmStorage(vm jv) []ui.Widget {
 		if d.s("sharing") != "" && d.s("sharing") != "sharingNone" {
 			shared = "shared"
 		}
-		rows = append(rows, []any{name, formatBytesShort(d.n("capacityBytes")), where, vmJoin([]string{d.s("provisioning"), mode, shared}, ", "), d.s("file")})
+		var file any = d.s("file")
+		if p.convert != nil {
+			if w := p.convert(d); w != nil {
+				file = w
+			}
+		}
+		rows = append(rows, []any{name, formatBytesShort(d.n("capacityBytes")), where, vmJoin([]string{d.s("provisioning"), mode, shared}, ", "), file})
 	}
 	col := "Datastore"
 	if m.hv() {
@@ -685,6 +695,9 @@ func (p *vmPg) hostSummary(h *vmHostN, sc vmScopeD, root bool) []ui.Widget {
 		c.add(l)
 		if a := host.sa("addresses"); len(a) > 0 {
 			c.add(vmFactsLine("Cluster addresses: " + strings.Join(a, ", ") + ". It is tried by name, then by each address."))
+		}
+		if p.again != nil {
+			c.add(p.again())
 		}
 		nc := g.card("Configuration", false)
 		var cl ui.Widget
@@ -791,7 +804,10 @@ func (p *vmPg) hostSummary(h *vmHostN, sc vmScopeD, root bool) []ui.Widget {
 			notes = append(notes, m.attention...)
 		}
 		notes = append(notes, m.inv.sa("warnings")...)
-		p.issues(g, notes)
+		iss := p.issues(g, notes)
+		if host.s("cluster") != "" && m.onlyOneNode() && p.again != nil {
+			iss.add(p.again())
+		}
 		return []ui.Widget{g}
 	}
 	if root {
@@ -1844,6 +1860,12 @@ func (p *vmPg) summaryFor(ref vmRef, data any, sc vmScopeD) []ui.Widget {
 			vv, lic = vcVersions(c.hosts), p.licenseLinks(p.clusterLicenses(c))
 		}
 		cl.add(vmKv([]vmKV{kvs("High availability", ha), kvs("DRS", drs), kvs("EVC mode", x.s("evcMode")), kvs("vSAN", vsan), kvs("Datacenter", dcs), kvs(w.version, vv), kvw("Licenses", lic)}))
+		if m.onlyOneNode() && p.again != nil {
+			l := vmLine("Only the node that was read is shown. Read the cluster again to list every node and its VMs.")
+			l.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#74551f"), ui.TwinText) }
+			cl.add(l)
+			cl.add(p.again())
+		}
 		totalMem := x.n("memoryBytes")
 		if totalMem == 0 {
 			totalMem = hmem

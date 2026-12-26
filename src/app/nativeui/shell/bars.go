@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -439,6 +440,8 @@ type statusBar struct {
 	f *Frame
 	// act is the activity pill's place (the popover's anchor).
 	act ui.Rect
+	// texts are the plain words after the bell.
+	texts []statusText
 }
 
 func (s *statusBar) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{} }
@@ -477,12 +480,80 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 		ui.DrawIcon(c, ui.Icons["bellAlerts"], ui.Rect{X: sp.Bounds.X + 4.5, Y: sp.Bounds.Y + 3.5, W: 13, H: 13}, x.Theme.Ink2, 1.4)
 	}, s.f.Do.OpenAlerts)
+	bell.Tooltip = st.BellTip
+	if bell.Tooltip == "" {
+		bell.Tooltip = "Open Alerts"
+	}
+	bell.Label = bell.Tooltip
 	bell.Layout(x, ui.Rect{X: px, Y: r.Y + 3, W: 22, H: 20})
 	s.Children = append(s.Children, bell)
+	px += 22
+	if st.Bell > 0 {
+		px += bellBadgeW(m, st.Bell) + 1
+	}
+	px += 9
 
+	// The computer, or that the application lacks administrator rights with
+	// the way to get them, then the agents.
+	s.texts = nil
+	text := func(t string, font ui.Font, warn bool) {
+		w := m.MeasureText(font, t).W
+		s.texts = append(s.texts, statusText{t, font, warn, px})
+		px += w + 8
+	}
+	semi := ui.Font{Family: "Segoe UI", Size: 11, Weight: 600}
+	if st.NotAdmin {
+		text("Not running as administrator", semi, true)
+		up := statusLink("elevate", "Restart as administrator", semi, s.f.Do.Elevate)
+		up.Tooltip = "Opens the application again with administrator rights. Windows asks you to allow it first."
+		w := m.MeasureText(semi, up.Label).W + 4
+		up.Layout(x, ui.Rect{X: px, Y: r.Y + 3, W: w, H: 20})
+		s.Children = append(s.Children, up)
+		px += w + 8
+	} else if st.Computer != "" {
+		text(st.Computer, f, false)
+	}
+	if st.Agents != "" {
+		text(st.Agents, f, false)
+	}
+
+	// From the right: Keyboard shortcuts, Consoles and the theme.
+	n := s.f.net
+	netW := 0.0
+	if n != nil && !n.Off {
+		netW = n.Measure(x, ui.Size{}).W + 7
+	}
+	end := r.Right() - 12
 	tf := f
+	themeW := m.MeasureText(tf, themeLabel(st.Dark)).W + 12
+	consW := 0.0
+	if st.Consoles > 0 {
+		consW = m.MeasureText(semi, consolesText(st.Consoles)).W + 18
+	}
+	// Shortcuts is in the app menu too, so it gives way when the bar is full.
+	keysW := m.MeasureText(semi, "Keyboard shortcuts").W + 4
+	if s.f.Do.OpenShortcuts != nil && end-keysW-8-themeW-consW-8-netW >= px {
+		keys := statusLink("shortcuts", "Keyboard shortcuts", semi, s.f.Do.OpenShortcuts)
+		keys.Layout(x, ui.Rect{X: end - keysW, Y: r.Y + 3, W: keysW, H: 20})
+		s.Children = append(s.Children, keys)
+		end -= keysW + 8
+	}
+	if consW > 0 {
+		label := consolesText(st.Consoles)
+		cons := newSpot("consoles", label, func(x *ui.Ctx, c ui.Canvas, sp *spot) {
+			bg := ui.Hex("#1f5fbf")
+			if x.Hovered(sp) {
+				bg = ui.Hex("#174b99")
+			}
+			c.FillRoundRect(sp.Bounds, 9, bg)
+			c.Text(semi, ui.Hex("#ffffff"), sp.Bounds.X+9, textY(c, semi, sp.Bounds), sp.Label)
+		}, s.f.Do.OpenConsoles)
+		cons.Tooltip = "Show the console window again. Open consoles keep running while it is hidden."
+		cons.Layout(x, ui.Rect{X: end - consW, Y: r.Y + 4, W: consW, H: 18})
+		s.Children = append(s.Children, cons)
+		end -= consW + 8
+	}
 	label := themeLabel(st.Dark)
-	tw := m.MeasureText(tf, label).W + 12
 	theme := newSpot("theme", label, func(x *ui.Ctx, c ui.Canvas, sp *spot) {
 		if x.Hovered(sp) {
 			c.FillRoundRect(sp.Bounds, 9, x.Theme.Surface3)
@@ -490,21 +561,15 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 		c.Text(tf, x.Theme.Ink2, sp.Bounds.X+6, textY(c, tf, sp.Bounds), themeLabel(s.f.State.Dark))
 	}, s.f.Do.ToggleTheme)
 	theme.Tooltip = themeTip(st.Dark, st.ThemeSet)
-	theme.Layout(x, ui.Rect{X: r.Right() - 12 - tw, Y: r.Y + 4, W: tw, H: 18})
+	theme.Layout(x, ui.Rect{X: end - themeW, Y: r.Y + 4, W: themeW, H: 18})
 	s.Children = append(s.Children, theme)
-	if n := s.f.net; n != nil {
+	if n != nil {
 		// The page's pill is 26.6 px and hangs over the 24 px bar's edges;
 		// here it keeps inside the bar, 1 px from its top line and bottom.
-		left := px + 22 + 9
-		for _, t := range []string{st.Computer, st.Agents} {
-			if t != "" {
-				left += m.MeasureText(f, t).W + 8
-			}
-		}
 		w := n.Measure(x, ui.Size{}).W
 		right := theme.Bounds.X - 7
-		if w > right-left {
-			w = right - left
+		if w > right-px {
+			w = right - px
 		}
 		n.Hidden = w < 160 || n.Off
 		n.Layout(x, ui.Rect{X: right - w, Y: r.Y + 2, W: w, H: r.H - 3})
@@ -558,22 +623,65 @@ func (s *statusBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRoundRect(ui.Rect{X: s.Bounds.X + 12, Y: s.Bounds.Y + 9, W: 7, H: 7}, 3.5, dot)
 	c.Text(f, x.Theme.Ink2, s.Bounds.X+24, textY(c, f, s.Bounds), connectedText(st.Connected))
 	ui.PaintChildren(x, c, &s.Node)
-	if len(s.Children) > 0 {
-		last := s.Children[0].Base().Bounds
-		for _, ch := range s.Children {
-			if ch.Base().ID == "alerts" {
-				last = ch.Base().Bounds
-			}
+	for _, t := range s.texts {
+		col := x.Theme.Ink2
+		if t.warn {
+			col = x.Theme.Themed(ui.Hex("#9a6700"), ui.TwinText)
 		}
-		px := last.Right() + 9
-		for _, t := range []string{st.Computer, st.Agents} {
-			if t == "" {
-				continue
+		c.Text(t.font, col, t.x, textY(c, t.font, s.Bounds), t.text)
+	}
+	if st.Bell > 0 {
+		if bell := ui.Find(s, "alerts"); bell != nil {
+			b, bg := bell.Base().Bounds, ui.Hex("#d08a14")
+			if st.BellBad {
+				bg = ui.Hex("#c2413a")
 			}
-			c.Text(f, x.Theme.Ink2, px, textY(c, f, s.Bounds), t)
-			px += c.MeasureText(f, t).W + 8
+			p := ui.Rect{X: b.Right(), Y: b.Y + 1.5, W: bellBadgeW(c, st.Bell), H: 17}
+			c.FillRoundRect(p, 8.5, bg)
+			t := bellText(st.Bell)
+			c.Text(bellFont, ui.Hex("#ffffff"), p.X+(p.W-c.MeasureText(bellFont, t).W)/2, textY(c, bellFont, p), t)
 		}
 	}
+}
+
+// statusText is one plain word of the bar at x.
+type statusText struct {
+	text string
+	font ui.Font
+	warn bool
+	x    float64
+}
+
+// statusLink is a .link-button in the bar.
+func statusLink(id, label string, f ui.Font, do func()) *spot {
+	return newSpot(id, label, func(x *ui.Ctx, c ui.Canvas, sp *spot) {
+		col := ui.Hex("#1f5fbf")
+		if x.Hovered(sp) {
+			col = ui.Hex("#123f85")
+		}
+		col = x.Theme.Themed(col, ui.TwinText)
+		y := textY(c, f, sp.Bounds)
+		size := c.MeasureText(f, sp.Label)
+		c.Text(f, col, sp.Bounds.X+2, y, sp.Label)
+		c.FillRect(ui.Rect{X: sp.Bounds.X + 2, Y: y + size.H - 1, W: size.W, H: 1}, col)
+	}, do)
+}
+
+func consolesText(n int) string { return fmt.Sprintf("Consoles (%d)", n) }
+
+var bellFont = ui.Font{Family: "Consolas", Size: 10.5, Weight: 600}
+
+func bellText(n int) string {
+	if n > 99 {
+		return "99+"
+	}
+	return fmt.Sprint(n)
+}
+
+func bellBadgeW(m interface {
+	MeasureText(f ui.Font, s string) ui.Size
+}, n int) float64 {
+	return math.Max(17, m.MeasureText(bellFont, bellText(n)).W+10)
 }
 
 func (s *statusBar) Event(*ui.Ctx, *ui.Event) bool { return false }

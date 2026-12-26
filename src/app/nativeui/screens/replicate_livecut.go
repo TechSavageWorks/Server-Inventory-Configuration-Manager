@@ -1723,3 +1723,18 @@ func (r *Replicate) progressFor(agent string, j RpJob, meter *RateMeter) rpProgr
 	p.Line = line
 	return p
 }
+
+// AskCloseDuringCutover asks before the window closes while a live cutover
+// runs on this computer (the page's beforeunload): closed runs when the
+// question goes away, leave when the person closes anyway.
+func AskCloseDuringCutover(x *ui.Ctx, closed, leave func()) {
+	var d *ui.Dialog
+	stay := ui.SecondaryButton("Keep it open", "", func() { d.Close() })
+	ok := ui.PrimaryButton("Close anyway", func() { d.Close(); leave() })
+	ok.DangerFill = true
+	d = ui.NewDialog("Close during the live cutover?", ui.VBox(8,
+		vrText("A live cutover is running. Closing stops it at the current step."),
+		vrText("Open the application again to continue it from there.")), stay, ok)
+	d.OnClose = closed
+	d.Show(x)
+}

@@ -404,6 +404,17 @@ func (c *Convert) doInspect() {
 	}()
 }
 
+// OpenDisk takes a VM's disk from another screen and checks it; a running
+// conversion keeps its own.
+func (c *Convert) OpenDisk(path string) {
+	if c.state != nil && c.state.Convert.Running {
+		return
+	}
+	c.source.SetValue(path)
+	c.targetEdited = false
+	c.doInspect()
+}
+
 // doBrowse is cvBrowse: Windows' own file or folder window, opened by the
 // app.
 func (c *Convert) doBrowse(kind string) {

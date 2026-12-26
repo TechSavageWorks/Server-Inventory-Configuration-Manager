@@ -197,8 +197,8 @@ func (s *VmPlatforms) OpenMove(id string) {
 	s.inv.openRef(vmRef{kind: "vm", id: id}, "move", true)
 }
 
-// goPrepare is vmGoPrepare: the VM's Move tab, at its Prepare section.
-func (s *VmPlatforms) goPrepare(id string) {
+// GoPrepare is vmGoPrepare: the VM's Move tab, at its Prepare section.
+func (s *VmPlatforms) GoPrepare(id string) {
 	s.inv.openRef(vmRef{kind: "vm", id: id}, "move", true)
 	s.inv.scroll.Offset = 0
 	if s.ctx == nil || s.ctx.UI == nil || len(s.inv.body.Children) == 0 {
@@ -392,7 +392,7 @@ func (v *vmInv) moveActs(vm jv) []vmAct {
 		return nil
 	}
 	id := vm.s("id")
-	return []vmAct{{label: "Prepare on VMware", tip: "Snapshots, virtual TPM and encryption for this VM", group: "Prepare", order: 35, fn: func() { s.goPrepare(id) }}}
+	return []vmAct{{label: "Prepare on VMware", tip: "Snapshots, virtual TPM and encryption for this VM", group: "Prepare", order: 35, fn: func() { s.GoPrepare(id) }}}
 }
 
 // openMoveAbout is the tool's About.

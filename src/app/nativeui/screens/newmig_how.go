@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -507,11 +508,39 @@ func (m *NewMigration) advancedBody() ui.Widget {
 		formField("Limit during business hours (Mbps, 0 for none)", biz), formField("Limit at other times (Mbps, 0 for none)", off),
 		formField("Business hours, Monday to Friday", ui.HBox(8, hs, he)),
 		formField("VMs of one wave copied at once", wc),
+		m.protectNote(),
 	}
 	if m.invType() == "vmware" {
 		kids = append(kids, nwCheck("Application-consistent copies (VMware Tools quiesces the guest)", o.Quiesce, func(on bool) { o.Quiesce = on }))
 	}
 	return ui.VBox(10, kids...)
+}
+
+// protectNote is pgNote: what this computer protects on top of the plan's
+// own limits, with Change.
+func (m *NewMigration) protectNote() ui.Widget {
+	t := formHelp(ProtectText(m.st.Production))
+	t.Grow, t.Shrink = 1, true
+	if m.OpenSettings == nil {
+		return t
+	}
+	return ui.HBox(8, t, ui.NewLinkButton("Change", func() { m.OpenSettings("production") }))
+}
+
+// ProtectText says what production protection holds copies back for.
+func ProtectText(v *PgView) string {
+	s := v.settings()
+	if s == nil {
+		return "This computer's production protection is set in Help > Settings."
+	}
+	per := ""
+	if s.MaxPerDatastore > 0 {
+		per = fmt.Sprintf(" (%d per datastore)", s.MaxPerDatastore)
+	}
+	b := s.Bandwidth
+	return fmt.Sprintf("This computer also protects production: copies wait while a datastore or volume would keep less than %d%% or %d GB free, stop below %d%% or %d GB, run at most %d at once%s, and use %s of bandwidth in all.",
+		s.ReservePercent, s.ReserveGB, s.StopPercent, s.StopGB, s.MaxCopies, per,
+		PlanThrottleText(&PlanThrottle{BusinessMbps: b.BusinessMbps, LimitMbps: b.LimitMbps, BusinessStart: b.BusinessStart, BusinessEnd: b.BusinessEnd}))
 }
 
 // hour12 is the business-hours choice as a 12-hour time (rule 148).

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -79,6 +80,7 @@ func (app *application) openNativeWindow(address string) bool {
 		Tool:      map[shell.Area]string{shell.AreaDiscovery: "server", shell.AreaMigration: "wizard"},
 		Connected: true,
 		Computer:  hostNameOrEmpty(),
+		NotAdmin:  !isAdministrator(),
 	}
 	var win *win32.Window
 	relayout := func() {
@@ -423,6 +425,22 @@ func (app *application) openNativeWindow(address string) bool {
 		mv.OpenMove(id)
 	}
 	disc.PrepareVMs = vp.MoveVMs
+	// A finding's ways out and a disk's Convert (screens/disc_vmways.go).
+	for _, s := range []*screens.VmPlatforms{disc.Vm, mv} {
+		s.OpenReplicate = func() { mv.OpenTool("replicate") }
+		s.PrepareVM = func(id string) {
+			toMove()
+			mv.GoPrepare(id)
+		}
+		s.GuestFor = func(vm, computer string) {
+			mv.OpenTool("guest")
+			gf.PresetComputer(vm, computer)
+		}
+		s.OpenConvert = func(path string) {
+			mv.OpenTool("convert")
+			conv.OpenDisk(path)
+		}
+	}
 	jobs.OpenMove = disc.MoveVMs
 	// Jobs' VM tasks: Open in Roll back and Open in Discovery (vaFor).
 	jobs.OpenRollback = func(id string) {
@@ -678,6 +696,10 @@ func (app *application) openNativeWindow(address string) bool {
 	// Alerts… in the app menu and Settings' Open Alerts…).
 	toasts := screens.NewToaster(ctxOf)
 	var alerts *screens.Alerts
+	showBell := func(v screens.AlView) {
+		st.Bell, st.BellBad, st.BellTip = screens.BellProblems(v)
+		relayout()
+	}
 	appMenu.Act["mbAlerts"] = func() {
 		x := ctxOf()
 		if x == nil {
@@ -689,6 +711,7 @@ func (app *application) openNativeWindow(address string) bool {
 		alerts = screens.OpenAlerts(x, client, win.Post, screens.AlertsOpts{
 			Places: jobs.Places,
 			Notice: toasts.Notice,
+			Read:   func(v screens.AlView) { showBell(v) },
 			Fixes: func() []screens.AlertFix {
 				fixes := jobs.Fixes()
 				for i := range fixes {
@@ -733,7 +756,7 @@ func (app *application) openNativeWindow(address string) bool {
 			})
 		}()
 	}
-	jobs.OpenSettings = openSettings
+	jobs.OpenSettings, wizard.OpenSettings = openSettings, openSettings
 	upd.Ctx = ctxOf
 	// The page's short pop-up notices (#appNotice) as native toasts.
 	upd.Notice = toasts.Notice
@@ -769,7 +792,19 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Activity, st.Attention = text, attention
 		relayout()
 	}
-	jobs.OnRows = activity.SetRows
+	jobs.OnRows = func(rows []screens.JobRow) {
+		activity.SetRows(rows)
+		// The top bar's "N fixes" and the status bar's agents (sdFixesRender).
+		fixes, agents := screens.FixesAndAgents(rows)
+		if fixes != st.Fixes || agents != st.Agents {
+			st.Fixes, st.Agents = fixes, agents
+			relayout()
+		}
+	}
+	// Copies that wait to protect production, over the migration tools.
+	pgBanner := screens.NewPgBanner(func() { openSettings("production") })
+	frame.SetNotice(pgBanner)
+	activity.WatchProduction(pgBanner, relayout)
 	activity.OpenTool = func(tool string) {
 		switch {
 		case strings.HasPrefix(tool, "discovery:"):
@@ -809,6 +844,19 @@ func (app *application) openNativeWindow(address string) bool {
 			}
 		},
 		OpenAlerts: func() { appMenu.Act["mbAlerts"]() },
+		OpenFixes:  func() { appMenu.Act["mbAlerts"]() },
+		Elevate: func() {
+			toasts.Notice("Windows is asking whether to allow the application to run as administrator. Choose Yes; this window then closes and the application opens again.", false)
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cancel()
+				if err := client.Post(ctx, "/api/restart-admin", map[string]any{}, nil); err != nil {
+					win.Post(func() { toasts.Notice(err.Error(), true) })
+				}
+			}()
+		},
+		OpenConsoles:  func() { jobs.Consoles().Reopen() },
+		OpenShortcuts: func() { screens.OpenShortcuts(ctxOf()) },
 		OpenRole: func() {
 			if win != nil {
 				rep.OpenHereIn(&win.UI.Ctx)
@@ -832,6 +880,10 @@ func (app *application) openNativeWindow(address string) bool {
 	app.mu.Unlock()
 	setTheme(theme)
 	opened := make(chan bool, 1)
+	// Closing during a live cutover on this computer asks first, as leaving
+	// the page does; the updater's own close does not.
+	var closeNow atomic.Bool
+	asking := false
 	go func() {
 		win32.EnableDPIAwareness()
 		err := win32.Run(win32.Options{
@@ -843,7 +895,23 @@ func (app *application) openNativeWindow(address string) bool {
 			IconResource: 1,
 			Placement:    app.loadNativePlacement(),
 			OnPlacement:  app.saveNativePlacement,
-			Dark:         st.Dark,
+			OnClose: func() bool {
+				if closeNow.Load() || win == nil {
+					return true
+				}
+				if running, _ := app.livecut.Running(); !running {
+					return true
+				}
+				if !asking {
+					asking = true
+					screens.AskCloseDuringCutover(&win.UI.Ctx, func() { asking = false }, func() {
+						closeNow.Store(true)
+						win.Close()
+					})
+				}
+				return false
+			},
+			Dark: st.Dark,
 			OnSettingChange: func() {
 				if st.ThemeSet == "" {
 					setTheme("")
@@ -867,6 +935,11 @@ func (app *application) openNativeWindow(address string) bool {
 				upd.Start()
 				activity.Post = w.Post
 				activity.Start()
+				jobs.Consoles().OnHidden = func(n int) {
+					st.Consoles = n
+					relayout()
+				}
+				screens.WatchBell(client, w.Post, func() bool { return alerts != nil && !alerts.Closed() }, showBell)
 				w.UI.Shortcut = func(x *ui.Ctx, e *ui.Event) bool {
 					if e.Kind == ui.KeyDown && e.Ctrl() && !e.Alt() && e.Key == ui.Key('K') {
 						openPalette()
@@ -891,7 +964,7 @@ func (app *application) openNativeWindow(address string) bool {
 				jobsNet.Start()
 				app.mu.Lock()
 				app.nativeWindowOpen = true
-				app.nativeWindowHWND, app.nativeWindowClose = w.HWND(), w.Close
+				app.nativeWindowHWND, app.nativeWindowClose = w.HWND(), func() { closeNow.Store(true); w.Close() }
 				app.mu.Unlock()
 				opened <- true
 				go func() {

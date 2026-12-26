@@ -492,6 +492,12 @@ func (g *GuestFix) PresetNewVM(name, host string) {
 	g.preset(GtTarget{Mode: mode, VM: name, Host: host})
 }
 
+// PresetComputer is vmGuestTargetFor: a VM of the inventory, over the
+// network.
+func (g *GuestFix) PresetComputer(vm, computer string) {
+	g.preset(GtTarget{Mode: "winrm", VM: vm, Computer: computer})
+}
+
 // PresetNetwork is the guided steps' network preset: a computer over the
 // network, nothing filled in.
 func (g *GuestFix) PresetNetwork() { g.preset(GtTarget{Mode: "winrm"}) }

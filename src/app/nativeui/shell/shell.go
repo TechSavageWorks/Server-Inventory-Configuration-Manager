@@ -100,7 +100,18 @@ type State struct {
 	Attention bool
 	Computer  string
 	Agents    string
-	Dark      bool
+	// NotAdmin says the application runs without administrator rights: the
+	// status bar says so and offers Restart as administrator.
+	NotAdmin bool
+	// Consoles is how many VM consoles are open behind the window; 0 hides
+	// the button.
+	Consoles int
+	// Bell is the bell's problem count, BellBad when a channel fails and
+	// not only warns, and BellTip its tooltip.
+	Bell    int
+	BellBad bool
+	BellTip string
+	Dark    bool
 }
 
 // Callbacks are what the frame's controls do.
@@ -115,6 +126,10 @@ type Callbacks struct {
 	OpenActivity func()
 	OpenAlerts   func()
 	ToggleTheme  func()
+	Elevate      func()
+	OpenConsoles func()
+	// OpenShortcuts shows the keyboard shortcuts.
+	OpenShortcuts func()
 }
 
 // Frame is the main window's root widget.
@@ -131,6 +146,8 @@ type Frame struct {
 	body   *ui.Scroll
 	net    *ui.NetNow
 	banner ui.Widget
+	// notice is the strip over the migration tools (SetNotice).
+	notice ui.Widget
 }
 
 // SetBanner puts the update bar (#updateBanner) above the top bar: while
@@ -149,6 +166,21 @@ func (f *Frame) SetBanner(b ui.Widget) {
 	if b != nil {
 		f.Children = append(f.Children, b)
 	}
+}
+
+// SetNotice puts a strip over the migration tools (#pgBanner); it takes
+// room only while it is visible.
+func (f *Frame) SetNotice(n ui.Widget) {
+	f.notice = n
+	f.Children = append(f.Children, n)
+}
+
+// noticeH is the room the strip over the migration tools takes now.
+func (f *Frame) noticeH(x *ui.Ctx, w float64) float64 {
+	if f.notice == nil || f.State.Area != AreaMigration || !ui.Visible(f.notice) {
+		return 0
+	}
+	return ui.MeasureOf(x, f.notice, ui.Size{W: w - 16, H: 1e6}).H + 8
 }
 
 // bannerH is the room the update bar takes now.
@@ -254,19 +286,28 @@ func (f *Frame) Layout(x *ui.Ctx, r ui.Rect) {
 	mid := ui.Rect{X: r.X, Y: r.Y + TopBarHeight, W: r.W, H: r.H - TopBarHeight - StatusBarHeight}
 	f.rail.Hidden = rw == 0
 	f.rail.Layout(x, ui.Rect{X: mid.X, Y: mid.Y, W: rw, H: mid.H})
+	nh := f.noticeH(x, mid.W-rw)
+	if f.notice != nil {
+		// Without room it lays out empty, so nothing of it takes a click.
+		h := nh - 8
+		if nh == 0 {
+			h = 0
+		}
+		f.notice.Layout(x, ui.Rect{X: mid.X + rw + 8, Y: mid.Y + 8, W: mid.W - rw - 16, H: h})
+	}
 	if f.enter != nil {
-		f.body.Layout(x, ui.Rect{X: mid.X + rw, Y: mid.Y, W: mid.W - rw, H: mid.H})
+		f.body.Layout(x, ui.Rect{X: mid.X + rw, Y: mid.Y + nh, W: mid.W - rw, H: mid.H - nh})
 	}
 }
 
 func (f *Frame) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRect(f.Bounds, x.Theme.BgToken)
 	for _, ch := range f.Children {
-		if !ui.Visible(ch) {
+		if !ui.Visible(ch) || ch == f.notice && f.State.Area != AreaMigration {
 			continue
 		}
 		cx := x
-		if ch == f.banner || ch == ui.Widget(f.body) && !stageLook(f.Content) {
+		if ch == f.banner || ch == f.notice || ch == ui.Widget(f.body) && !stageLook(f.Content) {
 			cx = x.Classic()
 		}
 		ch.Paint(cx, c)
