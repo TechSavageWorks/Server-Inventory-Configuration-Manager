@@ -227,7 +227,12 @@ func (f *Frame) SetContent(x *ui.Ctx, content ui.Widget) {
 
 // SetNet puts the Network now widget in the status bar, right-aligned
 // before the theme switch, 7 px from it (.status-end gap).
-func (f *Frame) SetNet(n *ui.NetNow) { f.net = n }
+func (f *Frame) SetNet(n *ui.NetNow) {
+	f.net = n
+	if n != nil {
+		n.Bar = true
+	}
+}
 
 func newBody(content ui.Widget) *ui.Scroll {
 	s := ui.NewScroll(content)

@@ -52,6 +52,9 @@ type Jobs struct {
 	// OpenReplicateJob shows a job in Replicate servers (rpOpenJob), the
 	// Drive Inspector's Open in Replicate servers.
 	OpenReplicateJob func(agent, job string)
+	// OnRead follows every redraw of the row's details: new data, or an
+	// action's answer.
+	OnRead func()
 	// OpenRunbook opens Runbook and network map from Plan settings.
 	OpenRunbook func()
 	// CanGrow says whether Extend target drive… works for a job now, GrowDrive
@@ -837,6 +840,9 @@ func actionName(act string) string {
 }
 
 func (j *Jobs) showPane() {
+	if j.OnRead != nil {
+		defer j.OnRead()
+	}
 	j.syncDock()
 	j.pane.BodyLeast = 0
 	if sel := j.ticked(); len(sel) > 1 {
@@ -1369,3 +1375,6 @@ func (j *Jobs) StageLook() bool { return true }
 // Refresh draws the list and its pane again, for a change that another
 // screen's data made.
 func (j *Jobs) Refresh() { j.refresh() }
+
+// Read reads the list and the plans again now.
+func (j *Jobs) Read() { go j.load() }

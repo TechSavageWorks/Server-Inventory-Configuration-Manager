@@ -29,6 +29,16 @@ func HistoryKeyOf(r JobRow) string {
 // planBody is mpVmBody: the plan VM's state and tools, its facts beside
 // them, and its replica check.
 func (j *Jobs) planBody(r JobRow) []ui.Widget {
+	out := []ui.Widget{dpSplit(ui.VBox(6, j.planMain(r)...), j.planVMFacts(r))}
+	if rb := j.rckBox(r); rb != nil {
+		out = append(out, rb)
+	}
+	return out
+}
+
+// planMain is mpStateCell without its row of actions, which Jobs shows in
+// its Tasks column.
+func (j *Jobs) planMain(r JobRow) []ui.Widget {
 	p, v := j.planVM(r)
 	main := []ui.Widget{&trackLine{States: planTrackStates(v, p, j.after), Next: planNext(v, j)}}
 	rolled := v.RolledBack != nil && !when(v.RolledBack.Again)
@@ -77,11 +87,7 @@ func (j *Jobs) planBody(r JobRow) []ui.Widget {
 			main = append(main, j.planStateLines(r)...)
 		}
 	}
-	out := []ui.Widget{dpSplit(ui.VBox(6, main...), j.planVMFacts(r))}
-	if rb := j.rckBox(r); rb != nil {
-		out = append(out, rb)
-	}
-	return out
+	return main
 }
 
 func planNext(v *PlanVMMore, j *Jobs) string {

@@ -26,9 +26,7 @@ func (m *NewMigration) renderWhat() {
 				t += fmt.Sprintf(" · %d failed", p.Summary.Failed)
 			}
 			b := ui.SecondaryButton(t, "", func() {
-				if m.OpenPlan != nil {
-					m.OpenPlan(p.ID)
-				}
+				m.openStatus(p.ID)
 			})
 			b.Tooltip = "Show its live status"
 			btns = append(btns, b)

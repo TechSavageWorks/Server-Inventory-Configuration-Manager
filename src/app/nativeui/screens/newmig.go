@@ -226,7 +226,15 @@ type NewMigration struct {
 	Relayout func()
 	// SignIn opens the Sign in window (Jobs.openSignInWith).
 	SignIn func(server, kind string, again, choose bool, done func())
-	// OpenPlan shows a running plan's status (Status step, or Jobs).
+	// PlanVMState draws a plan VM's state cell on the Status step, and what
+	// stands under its cutover time; PlanSig tells when they changed and
+	// PlanSaid is the last action's answer (Jobs.PlanVMState). ReadPlans
+	// reads their data again.
+	PlanVMState func(x *ui.Ctx, plan, vm string) (ui.Widget, []ui.Widget)
+	PlanSig     func(plan string) string
+	PlanSaid    func() (string, bool)
+	ReadPlans   func()
+	// OpenPlan opens Plan settings on a plan.
 	OpenPlan func(id string)
 	// OpenTool shows another tool (showTool), such as replicate.
 	OpenTool func(id string)
@@ -359,6 +367,7 @@ type NewMigration struct {
 	rowsChosen                                  map[string]bool
 	statusFilter                                string
 	statusSticky                                string
+	waveScroll                                  map[int]*ui.Scroll
 
 	st      NwState
 	stRead  bool
@@ -554,6 +563,9 @@ func (m *NewMigration) load(plans bool) {
 			}
 			if ps != nil {
 				m.plans = ps
+				if m.step == 5 && m.statusKind != "servers" && m.ReadPlans != nil {
+					m.ReadPlans()
+				}
 			}
 			if m.pendingVMs != nil && m.inv != nil && m.plans != nil {
 				m.tickVMs(m.pendingVMs)
@@ -598,6 +610,9 @@ func (m *NewMigration) signature() string {
 		if p := m.statusPlan(); p != nil {
 			b, _ := json.Marshal(p)
 			s += "|" + string(b)
+			if m.PlanSig != nil {
+				s += "|" + m.PlanSig(p.ID)
+			}
 		}
 	}
 	if m.source == "servers" {
@@ -835,6 +850,10 @@ func (m *NewMigration) stepSummary(i int) string {
 	case 2:
 		if md := ModeByID(m.method); md != nil {
 			return md.Name
+		}
+	case 4:
+		if m.planID != "" {
+			return "Started"
 		}
 	case 3:
 		t := "Starts now"

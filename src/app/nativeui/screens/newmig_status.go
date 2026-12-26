@@ -124,6 +124,30 @@ func (m *NewMigration) cutCell(v PlanVM) ui.Widget {
 	return formHelp("After its first copy")
 }
 
+// openStatus shows a running migration's Status step (data-nw-open).
+func (m *NewMigration) openStatus(id string) {
+	m.planID, m.statusKind = id, "plan"
+	m.step, m.reached = 5, 5
+	m.rowsChosen, m.statusSticky, m.waveScroll = map[string]bool{}, "", nil
+	m.load(true)
+	m.rerender()
+}
+
+// StatusRead draws the Status step again when what Jobs reads of its plan
+// has changed.
+func (m *NewMigration) StatusRead() {
+	if m.step != 5 || m.statusKind == "servers" || m.ctx == nil {
+		return
+	}
+	if m.signature() != m.sig {
+		m.render()
+		m.relayout()
+	} else {
+		m.renderNav()
+		m.renderStatusNav()
+	}
+}
+
 // renderStatus is renderNwStatus and renderNwStatusBody for a plan.
 func (m *NewMigration) renderStatus() {
 	if m.errText != "" {
@@ -145,18 +169,27 @@ func (m *NewMigration) renderStatus() {
 	if p.Paused {
 		name += " (paused)"
 	}
-	title := ui.HBox(10, ui.Text(name, 14, ui.WeightBold, ui.ToneText), formHelp(p.Server+" to this Hyper-V host"), ui.Spacer())
-	title.Align = ui.AlignCenter
+	var tools []ui.Widget
+	id := p.ID
+	if m.OpenJobs != nil {
+		b := ui.SecondaryButton("Open in Jobs", "", func() { m.OpenJobs(id, "", "") })
+		b.Tooltip = "Monitor this migration in Jobs"
+		tools = append(tools, b)
+	}
 	if m.OpenPlan != nil {
-		id := p.ID
-		title.Children = append(title.Children, ui.SecondaryButton("Open in Jobs", "", func() { m.OpenPlan(id) }),
-			ui.NewLinkButton("Settings, pause and more in Migration plans", func() { m.OpenPlan(id) }))
+		tools = append(tools, ui.NewLinkButton("Settings, pause and more in Migration plans", func() { m.OpenPlan(id) }))
 	}
-	m.add(title)
-	if p.Blocked != "" {
-		m.add(m.alert(p.Blocked))
+	title := ui.HBox(8.4, append([]ui.Widget{ui.Text(name, 15, ui.WeightBold, ui.ToneText), formHelp(p.Server + " to this Hyper-V host"), ui.Spacer()}, tools...)...)
+	title.Align = ui.AlignCenter
+	head := ui.VBox(0, title)
+	blocked := p.Blocked
+	if blocked == "" && m.plans.Blocked != "" {
+		blocked = "Waiting: " + m.plans.Blocked
 	}
-	tiles := &StatTiles{Tiles: PlanTiles, Counts: map[string]int{}, hover: -1, OnPick: func(k string) {
+	if blocked != "" {
+		head.Children = append(head.Children, mvTopPx(5.6, m.alert(blocked)))
+	}
+	tiles := &StatTiles{Tiles: PlanTiles, Counts: map[string]int{}, hover: -1, Tips: map[string]string{}, Pressed: m.statusFilter, OnPick: func(k string) {
 		if k == m.statusFilter || k == "total" {
 			m.statusFilter = ""
 		} else {
@@ -166,10 +199,12 @@ func (m *NewMigration) renderStatus() {
 	}}
 	for _, t := range PlanTiles {
 		tiles.Counts[t[0]] = p.Summary.of(t[0])
+		tiles.Tips[t[0]] = "Show " + strings.ToLower(t[1]) + " VMs"
 	}
-	m.add(tiles)
+	tiles.Tips["total"] = "Show every VM"
+	head.Children = append(head.Children, mvTopPx(5.6, tiles))
 	if a := PlanAdvice(*p, m.Now()); a != "" {
-		m.add(formHelp(a))
+		head.Children = append(head.Children, mvTopPx(2.8, formHelp(a)))
 	}
 	byWave := map[int][]PlanVM{}
 	for _, v := range p.VMs {
@@ -211,7 +246,7 @@ func (m *NewMigration) renderStatus() {
 			note += " · " + strconv.Itoa(ready) + " ready to cut over"
 		}
 		wave := w
-		head := ui.HBox(10, ui.Text(wt, 13, ui.WeightBold, ui.ToneText), formHelp(note), ui.NewLinkButton("Select the wave", func() {
+		wh := ui.HBox(8.4, ui.Text(wt, 14, ui.WeightBold, ui.ToneText), formHelp(note), ui.NewLinkButton("Select the wave", func() {
 			for _, v := range byWave[wave] {
 				if v.State != "done" {
 					m.rowsChosen[v.ID] = true
@@ -219,43 +254,87 @@ func (m *NewMigration) renderStatus() {
 			}
 			m.rerender()
 		}), ui.Spacer())
-		head.Align = ui.AlignCenter
+		wh.Align = ui.AlignCenter
 		sort.SliceStable(vms, func(a, b int) bool { return strings.ToLower(vms[a].Name) < strings.ToLower(vms[b].Name) })
 		rows := ui.VBox(0)
-		for _, v := range vms {
-			id := v.ID
-			cb := ui.NewCheckbox("", m.rowsChosen[id], func(on bool) {
-				if on {
-					m.rowsChosen[id] = true
-				} else {
-					delete(m.rowsChosen, id)
-				}
-				m.renderStatusNav()
-			})
-			cb.Label = "Select " + v.Name
-			n := ui.VBox(2, ui.Text(v.Name, 12.5, ui.WeightSemibold, ui.ToneText))
-			if v.CopyFolder != "" {
-				n.Children = append(n.Children, formHelp(v.CopyFolder))
-			}
-			n.FixedW = 240
-			st := m.statusCell(v)
-			st.Base().FixedW = 320
-			row := ui.HBox(12, cb, n, st, grow(m.cutCell(v)))
-			row.Align = ui.AlignCenter
-			row.StyleFn = func(x *ui.Ctx) ui.Style {
-				return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: &[4]bool{false, false, true, false}, Padding: ui.Insets{Top: 6, Right: 4, Bottom: 6, Left: 4}}
-			}
-			rows.Children = append(rows.Children, row)
+		for i, v := range vms {
+			rows.Children = append(rows.Children, m.statusRow(p.ID, v, i == len(vms)-1))
 		}
-		m.add(ui.VBox(6, head, rows))
+		head.Children = append(head.Children, mvTopPx(9, wh), mvTopPx(8, m.waveBox(w, rows)))
 	}
 	if shown == 0 {
-		r := ui.HBox(6, formHelp("No VMs in this view."), ui.NewLinkButton("Show all", func() { m.statusFilter = ""; m.rerender() }), ui.Spacer())
+		r := ui.HBox(4, formHelp("No VMs in this view."), ui.NewLinkButton("Show all", func() { m.statusFilter = ""; m.rerender() }), ui.Spacer())
 		r.Align = ui.AlignCenter
-		m.add(r)
+		head.Children = append(head.Children, mvTopPx(8, r))
 	}
-	m.add(m.statusActions())
+	m.add(head, m.statusActions())
 	m.renderStatusNav()
+}
+
+// waveBox is a wave's .vm-table-wrap: bordered, 360 px at most, and
+// scrolling where it was after a redraw.
+func (m *NewMigration) waveBox(w int, rows ui.Widget) ui.Widget {
+	sc := ui.NewScroll(rows)
+	sc.MaxH = 358
+	if m.waveScroll == nil {
+		m.waveScroll = map[int]*ui.Scroll{}
+	}
+	if old := m.waveScroll[w]; old != nil {
+		sc.Offset = old.Offset
+	}
+	m.waveScroll[w] = sc
+	b := ui.VBox(0, sc)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 10, Padding: ui.Uniform(1)}
+	}
+	return b
+}
+
+// statusRow is one VM of a wave: its tick box, name and copy folder, state
+// and cutover, the last three sharing the width.
+func (m *NewMigration) statusRow(plan string, v PlanVM, last bool) ui.Widget {
+	id := v.ID
+	cb := ui.NewCheckbox("", m.rowsChosen[id], func(on bool) {
+		if on {
+			m.rowsChosen[id] = true
+		} else {
+			delete(m.rowsChosen, id)
+		}
+		m.renderStatusNav()
+	})
+	cb.Label = "Select " + v.Name
+	n := ui.VBox(1, paneInk(v.Name, 12, ui.WeightBold, "#23334b"))
+	if v.CopyFolder != "" {
+		n.Children = append(n.Children, formHelp(v.CopyFolder))
+	}
+	var st ui.Widget
+	var under []ui.Widget
+	if m.PlanVMState != nil && m.ctx != nil {
+		st, under = m.PlanVMState(m.ctx, plan, id)
+	}
+	if st == nil {
+		st = m.statusCell(v)
+	}
+	cut := ui.VBox(6, append([]ui.Widget{m.cutCell(v)}, under...)...)
+	cell := func(w ui.Widget) ui.Widget {
+		b := ui.VBox(0, w)
+		b.Style.Padding = ui.Insets{Top: 3.5, Right: 5.6, Bottom: 3.5, Left: 5.6}
+		return b
+	}
+	cols := newEqualCols(3, 0)
+	cols.Top = true
+	cols.Children = []ui.Widget{cell(n), cell(st), cell(cut)}
+	tick := cell(cb)
+	tick.Base().FixedW = 34
+	row := ui.HBox(0, tick, grow(cols))
+	row.Align = ui.AlignStart
+	row.StyleFn = func(x *ui.Ctx) ui.Style {
+		if last {
+			return ui.Style{}
+		}
+		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(false, false, true, false)}
+	}
+	return row
 }
 
 // alert is a .restore-alert.warning box.
@@ -274,8 +353,11 @@ func (m *NewMigration) statusActions() ui.Widget {
 	another.Tooltip = "Start a new migration with the same target, way, folders, networks and options; you choose what to move"
 	m.cutOpen = ui.PrimaryButton("Cut over selected VMs…", m.openCut)
 	m.statusMsg = formHelp("")
-	row := ui.HBox(10, another, m.cutOpen, grow(m.statusMsg))
+	row := ui.HBox(7, another, m.cutOpen, grow(m.statusMsg))
 	row.Align = ui.AlignCenter
+	row.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(inspLine, ui.TwinFill), BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 5.6}}
+	}
 	return row
 }
 
@@ -287,7 +369,16 @@ func (m *NewMigration) renderStatusNav() {
 	pre := m.cutWhy()
 	m.cutOpen.Disabled = m.busy || pre != ""
 	m.cutOpen.Tooltip = pre
-	if m.statusSticky == "" {
+	said, bad := "", false
+	if m.PlanSaid != nil {
+		said, bad = m.PlanSaid()
+	}
+	if said != "" && m.statusSticky == "" {
+		m.statusMsg.Text, m.statusMsg.Tone = said, ui.ToneMuted
+		if bad {
+			m.statusMsg.Tone = ui.ToneBad
+		}
+	} else if m.statusSticky == "" {
 		m.statusMsg.Text, m.statusMsg.Tone = pre, ui.ToneMuted
 	} else {
 		m.statusMsg.Text, m.statusMsg.Tone = m.statusSticky, ui.ToneBad

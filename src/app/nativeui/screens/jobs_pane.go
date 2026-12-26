@@ -28,19 +28,43 @@ type trackLine struct {
 	Next   string
 }
 
-func (t *trackLine) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
+// two says whether the Next line needs a line of its own (flex-wrap).
+func (t *trackLine) two(x *ui.Ctx, w float64) bool {
+	if t.Next == "" {
+		return false
+	}
+	at := 0.0
+	for i, name := range TrackStages {
+		f := x.Theme.SansFont(10.5, ui.WeightNormal)
+		if i < len(t.States) && (t.States[i] == trkCurrent || t.States[i] == trkFailed || t.States[i] == trkWarn) {
+			f = x.Theme.SansFont(10.5, ui.WeightSemibold)
+		}
+		at += x.Measure(f, name).W + 16*x.Sp() + 2
+	}
+	return at+4+x.Measure(x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal), t.Next).W > w
+}
+
+func (t *trackLine) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if t.two(x, avail.W) {
+		return ui.Size{W: avail.W, H: 17.8 + 2 + 15.2}
+	}
 	return ui.Size{W: avail.W, H: 17.8}
 }
 func (t *trackLine) Layout(_ *ui.Ctx, r ui.Rect)   { t.Bounds = r }
 func (t *trackLine) Event(*ui.Ctx, *ui.Event) bool { return false }
 func (t *trackLine) Paint(x *ui.Ctx, c ui.Canvas) {
-	at := paintTrack(x, c, t.States, t.Bounds.X, t.Bounds)
+	line := t.Bounds
+	line.H = math.Min(line.H, 17.8)
+	at := paintTrack(x, c, t.States, t.Bounds.X, line)
 	if t.Next == "" {
 		return
 	}
 	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
 	at += 4
-	ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#334156"), ui.TwinText), at, t.Bounds, ui.TextFits(c, f, t.Next, t.Bounds.Right()-at))
+	if t.Bounds.H > 30 {
+		at, line = t.Bounds.X+4, ui.Rect{X: t.Bounds.X, Y: line.Bottom() + 2, W: t.Bounds.W, H: 15.2}
+	}
+	ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#334156"), ui.TwinText), at, line, ui.TextFits(c, f, t.Next, t.Bounds.Right()-at))
 }
 
 // TipAt says what each step's color means (statusTrack's titles).

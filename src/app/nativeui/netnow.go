@@ -46,7 +46,10 @@ type NetNow struct {
 	OnTarget func(id string)
 	// Off keeps the widget hidden where its host lays it out (the status
 	// bar), until its screen has figures to show.
-	Off   bool
+	Off bool
+	// Bar is the status bar's pill, whose panel opens upward: its corner
+	// points up while closed (.sd-status-bw).
+	Bar   bool
 	open  *Overlay
 	panel *netPanel
 }
@@ -175,7 +178,10 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 	bar := Rect{px, r.Y + (r.H-8)/2, 48, 8}
 	c.FillRoundRect(bar, 4, t.Themed(netTrack, TwinFill))
 	if p := math.Max(0, math.Min(100, n.Percent)); p > 0 {
-		c.FillRoundRect(Rect{bar.X, bar.Y, math.Max(bar.H, bar.W*p/100), bar.H}, 4, t.Primary)
+		// overflow:hidden on the round track: a short fill keeps its own width.
+		c.PushClip(Rect{bar.X, bar.Y, bar.W * p / 100, bar.H})
+		c.FillRoundRect(bar, 4, t.Primary)
+		c.PopClip()
 	}
 	px += 48 + 8
 	if n.Link != "" {
@@ -184,7 +190,7 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 	// summary::after: a 6 px corner turned 45° (down) or -135° (up when open).
 	cx, cy := r.Right()-1-10*x.Sp()-4, r.Y+r.H/2
 	col := t.Themed(netInk, TwinText)
-	if n.open != nil {
+	if (n.open != nil) != n.Bar {
 		c.StrokePath([][]Point{{{cx - 4, cy + 2}, {cx, cy - 2}, {cx + 4, cy + 2}}}, 1.5, col)
 	} else {
 		c.StrokePath([][]Point{{{cx - 4, cy - 2}, {cx, cy + 2}, {cx + 4, cy - 2}}}, 1.5, col)

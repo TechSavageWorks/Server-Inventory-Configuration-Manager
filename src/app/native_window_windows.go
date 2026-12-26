@@ -263,10 +263,14 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
 		show()
 	}
-	wizard.OpenPlan = func(string) {
+	wizard.OpenPlan = func(id string) {
 		st.Tool[shell.AreaMigration] = "servers"
 		show()
+		jobs.OpenPlanAt(id)
 	}
+	// The Status step draws its VMs with the parts of their Jobs rows.
+	wizard.PlanVMState, wizard.PlanSig, wizard.PlanSaid = jobs.PlanVMState, jobs.PlanSig, jobs.StatusSaid
+	wizard.ReadPlans, jobs.OnRead = jobs.Read, wizard.StatusRead
 	wizard.OpenJobs = func(plan, planName, key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
@@ -556,6 +560,7 @@ func (app *application) openNativeWindow(address string) bool {
 		if st.Area == shell.AreaMigration && tool == "servers" {
 			want = jobs
 			jobs.Start()
+			disc.Vm.Know()
 		} else {
 			// The status bar's Network now and the activity keep Jobs'
 			// figures from a slower read, as the page's timer does.
@@ -564,6 +569,7 @@ func (app *application) openNativeWindow(address string) bool {
 		if st.Area == shell.AreaMigration && tool == "wizard" {
 			want = wizard
 			wizard.Start()
+			disc.Vm.Know()
 		} else {
 			wizard.Stop()
 		}

@@ -207,6 +207,9 @@ type acCtx struct {
 	now      time.Time
 	// move is the cutover Move VMs made of a VM no plan holds.
 	move *acMove
+	// extra is a row of actions under the steps (acPanel's extra);
+	// the details pane has them in Tasks.
+	extra ui.Widget
 }
 
 // acMove is what Move VMs' own cutover recorded (acMoveSlot): its last
@@ -835,11 +838,11 @@ func (j *Jobs) acHint(r JobRow) (text, tone, title string, ok bool) {
 	return short, tone, head, true
 }
 
-var acTone = map[string][2]string{
-	"good":    {"#eaf7ef", "#1d8a52"},
-	"active":  {"#eef4ff", "#2563eb"},
-	"warning": {"#fff6e5", "#b26b00"},
-	"danger":  {"#fdeeee", "#c0392b"},
+var acTone = map[string][3]string{
+	"good":    {"#f2fbf5", "#1f6a3a", "#a7d8b8"},
+	"active":  {"#f3f7fe", "#1f4fa3", "#b7cbef"},
+	"warning": {"#fff9ea", "#74551f", "#f0cf8a"},
+	"danger":  {"#fff4f3", "#9b2c22", "#f1b3ad"},
 }
 
 var acDot = map[string]string{"ok": "#1d8a52", "run": "#2563eb", "warn": "#d08a14", "fail": "#c0392b", "todo": "#94a3b8", "skip": "#cbd5e1", "info": "#9aa8bb"}
@@ -879,11 +882,8 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 	items := c.items()
 	tone, head, _ := acHead(items, c.where(), c.rc, c.j.after.rbFor(c.name))
 	tc := acTone[tone]
-	h := ui.Text(head, 12.5, ui.WeightSemibold, ui.ToneText)
-	h.Wrap = true
-	ink := ui.Hex(tc[1])
-	h.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ink, ui.TwinText) }
-	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{h}}, Fill: ui.Hex(tc[0]), Line: ui.Hex(tc[0]), Pad: ui.Insets{Top: 7, Right: 10, Bottom: 7, Left: 10}}}
+	h := paneInk(head, 13, ui.WeightBold, tc[1])
+	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{h}}, Fill: ui.Hex(tc[0]), Line: ui.Hex(tc[2]), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}}
 	if c.v.Error != "" {
 		e := ui.Text(c.v.Error, 12, ui.WeightNormal, ui.ToneBad)
 		e.Wrap = true
@@ -895,16 +895,13 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 			i.primary, primaryGiven = true, true
 		}
 	}
-	for _, i := range items {
-		lab := ui.Text(i.label, 12.5, ui.WeightSemibold, ui.ToneText)
-		lab.Tooltip = acStateText[i.state]
-		lab.Base().FixedW = 150
-		txt := ui.Text(i.text, 12.5, ui.WeightNormal, ui.ToneText)
-		txt.Wrap = true
+	steps := ui.VBox(4)
+	for n, i := range items {
+		ink := "#334156"
 		if i.state == "skip" {
-			txt.Tone = ui.ToneMuted
+			ink = "#7a889b"
 		}
-		col := ui.VBox(4, txt)
+		col := ui.VBox(4, paneInk(i.text, 12.5, ui.WeightNormal, ink))
 		if pg := i.progress; pg != nil {
 			bits := strings.Join(pg.bits, " · ")
 			if d := c.elapsed(pg.started); d != "" {
@@ -917,15 +914,17 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 				col.Children = append(col.Children, w)
 			}
 		}
-		row := ui.HBox(8, &acStateDot{State: i.state}, lab, grow(col))
-		row.Align = ui.AlignStart
 		var btns []ui.Widget
 		if a := i.action; a != nil {
 			p := i.primary || (!primaryGiven && i.state != "run")
 			if p && !i.primary {
 				primaryGiven = true
 			}
-			btns = append(btns, j.acButton(a, p && !a.disabled))
+			b := j.acButton(a, p && !a.disabled)
+			if c.extra == nil && c.move == nil {
+				b.Icon = ui.IconFor(b.Text) // the details pane's buttons carry their icon
+			}
+			btns = append(btns, b)
 		}
 		if i.key == "fixup" && i.state == "fail" {
 			b := ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) })
@@ -937,23 +936,13 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 			b.Tooltip = "You checked the roles yourself; marks " + c.name + " as done. Changes nothing in the VM."
 			btns = append(btns, b)
 		}
-		line := ui.VBox(6, row)
-		if len(btns) > 0 {
-			br := ui.HBox(8, btns...)
-			br.Wrap, br.RowGap = true, 6
-			ind := ui.HBox(0, br)
-			ind.StyleFn = func(*ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Left: 168}} }
-			line.Children = append(line.Children, ind)
-		}
-		line.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{Padding: ui.Insets{Top: 6, Bottom: 6}, Border: x.Theme.Themed(inspLine, ui.TwinFill), BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
-		}
-		kids = append(kids, line)
+		steps.Children = append(steps.Children, newAcStep(i.state, i.label, acStateText[i.state], col, btns, n == len(items)-1))
 	}
-	if rb := j.rbSlot(c.name); rb != nil && c.move == nil {
-		kids = append(kids, ui.HBox(8, rb))
+	kids = append(kids, steps)
+	if c.extra != nil {
+		kids = append(kids, c.extra)
 	}
-	kids = append(kids, ui.HBox(0, ui.NewLinkButton("Details: "+strings.Join(c.detailNames(), ", "), func() { j.openACDetailsOf(c) })))
+	kids = append(kids, ui.HBox(0, foldText("Details: "+strings.Join(c.detailNames(), ", "), 12.5, false, "#1f5fbf", func() { j.openACDetailsOf(c) })))
 	return ui.VBox(6, kids...)
 }
 

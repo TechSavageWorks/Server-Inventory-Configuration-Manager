@@ -92,6 +92,30 @@ func TestJobsPlanVMDetails(t *testing.T) {
 			t.Fatalf("state cell missing %q", want)
 		}
 	}
+	// New migration's Status step draws the same cell with its actions as
+	// buttons, and a cut-over VM's checklist (mpStateCell, mpDoneCell).
+	cell, _ := j.PlanVMState(&u.Ctx, "p1", "v8")
+	ct := hbTexts(cell)
+	for _, want := range []string{"Usable copy from", "Check the old server again", "Reset change tracking and copy every block…", "Log"} {
+		if !strings.Contains(ct, want) {
+			t.Fatalf("status cell missing %q in %s", want, ct)
+		}
+	}
+	if strings.Contains(ct, "Plan settings") || strings.Contains(ct, "Take out of the plan") {
+		t.Fatal("status cell has Jobs' own tasks", ct)
+	}
+	if cell, _ = j.PlanVMState(&u.Ctx, "p1", "v9"); !strings.Contains(hbTexts(cell), "Copy verified") {
+		t.Fatal("cut-over cell", hbTexts(cell))
+	}
+	if cell, _ = j.PlanVMState(&u.Ctx, "p1", "nope"); cell != nil {
+		t.Fatal("a VM Jobs has not read")
+	}
+	before := j.PlanSig("p1")
+	j.plansMore.Plans[0].Paused = true
+	if j.PlanSig("p1") == before {
+		t.Fatal("a paused plan must draw the status again")
+	}
+	j.plansMore.Plans[0].Paused = false
 	// The server only names the plan in a failed row, so the confirmation
 	// must take it from the plan itself: it is refused without the name.
 	if got := j.planKeyOf("Head Office", "web03"); got != "plan:p1|v8" {
