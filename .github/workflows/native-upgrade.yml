@@ -10,7 +10,7 @@ permissions:
   actions: read
 env:
   # The signed preview run whose program is tested.
-  PREVIEW_RUN: '51977890028'
+  PREVIEW_RUN: '51984559978'
 jobs:
   rehearsal:
     runs-on: windows-latest
