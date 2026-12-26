@@ -208,14 +208,7 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		}
 		offline := !a.Live.Reachable || tgt != nil && !tgt.Live.Reachable
 		tr := rpTransferSnapshot(j, plan, offline, r.Now())
-		tone := map[string]string{"error": "danger", "syncing": "active", "cut-over": "good", "paused": "", "held": ""}
-		t, known := tone[j.Status.State]
-		if !known {
-			t = "good"
-			if rpJobBucket(j) == "behind" {
-				t = "warning"
-			}
-		}
+		t := rpTone(j)
 		head := ui.HBox(8, ui.Text("Status & progress", 13, ui.WeightBold, ui.ToneText), ui.Spacer(), ui.NewChip(rpStateText(j), rpChipTone[t]))
 		head.Align = ui.AlignCenter
 		sk := []ui.Widget{head}

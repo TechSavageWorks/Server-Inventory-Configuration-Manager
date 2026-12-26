@@ -205,10 +205,16 @@ func (r *Replicate) forget(a RpAgentRow) {
 	r.agentPost(map[string]any{"action": "forget", "id": a.ID}, "Removed from the list. The agent keeps running on the server; add it again with its key to manage it.")
 }
 
-// jobMessage is rpJobStatusMessage for block copy jobs.
+// rpJobMessage is rpJobStatusMessage.
 func rpJobMessage(j RpJob, now time.Time) string {
 	if s := rpCutSays(j, now, "Preparing the cutover: everything is compared while the server works. No service is stopped yet."); s != "" {
 		return s
+	}
+	if _, hold := rpFileHold(j); hold != "" {
+		return hold
+	}
+	if j.files != nil {
+		return filesMessage(j.files)
 	}
 	if s := rpStallText(j); s != "" {
 		return s
@@ -257,14 +263,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			}
 		}
 	}
-	tone := map[string]string{"error": "danger", "syncing": "active", "cut-over": "good", "paused": "", "held": ""}
-	t, known := tone[st.State]
-	if !known {
-		t = "good"
-		if rpJobBucket(j) == "behind" {
-			t = "warning"
-		}
-	}
+	t := rpTone(j)
 	r.pane.SetHead(title, rpJobMessage(j, r.Now()), append([]ui.Widget{ui.NewChip(rpStateText(j), rpChipTone[t])}, r.lcStopHead(agentID, jobID)...)...)
 	// The live cutover's steps stand first, above everything they push down.
 	kids := r.rpLiveSteps(agentID, jobID)
@@ -517,6 +516,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 
 // vsPlan is this computer's live move plan for the job (rpLivePlanFor).
 func (r *Replicate) vsPlan(agent, job string) *VSPlan {
+	if _, j, ok := r.job(agent, job); ok {
+		if pl := r.net.livePlanFor(agent, j); pl != nil {
+			return pl
+		}
+	}
 	return r.vs.PlanFor(agent, job)
 }
 

@@ -539,29 +539,21 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 	spec, st := j.Spec, j.Status
 	now := r.Now()
 	seeded := rpSeeded(j)
-	filesOnly := spec.FilesOnly && len(spec.Disks) == 0 && plan != nil
-	var fUsed, fCopied int64
-	fSeeded := true
-	for _, p := range func() []VSPair {
-		if filesOnly {
-			return plan.Pairs
-		}
-		return nil
-	}() {
-		fUsed += p.UsedBytes
-		fCopied += p.Bytes
-		if rpTime(p.LastOK) == "" && !p.FinalOK {
-			fSeeded = false
-		}
-	}
-	if filesOnly {
-		seeded = fSeeded && len(plan.Pairs) > 0
-	}
+	fs, ds, eff := j.files, j.drives(), j.effState()
+	inUse := ds != nil && ds.failed == 0 && ds.inUse > 0
 	seedPct := -1
-	if !seeded && !filesOnly {
+	if fs != nil {
+		if !fs.seeded && fs.used > 0 && fs.comparing == nil {
+			seedPct = fs.pct
+		}
+	} else if !seeded {
 		var wd, wt float64
 		for _, d := range st.Disks {
+			cv := diskCover(d)
 			switch {
+			case cv >= 0:
+				wd += cv * float64(d.DiskSize)
+				wt += float64(d.DiskSize)
 			case d.WorkTotal > 0:
 				wd += float64(d.WorkDone)
 				wt += float64(d.WorkTotal)
@@ -573,18 +565,21 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		if wt > 0 {
 			seedPct = int(math.Min(99, math.Floor(wd*100/wt)))
 		}
-	} else if !seeded && fUsed > 0 {
-		seedPct = int(math.Min(99, math.Floor(float64(fCopied)*100/float64(fUsed))))
 	}
 	var initVal, initTone string
 	switch {
 	case seeded:
 		initVal, initTone = "Complete", "good"
-	case st.State == "error":
+	case eff == "error" && inUse:
+		initVal, initTone = rpPlural(ds.failedFiles, "file")+" in use", "warning"
+	case eff == "error":
 		initVal, initTone = "Failed", "danger"
+		if seedPct >= 0 && ds != nil && ds.running > 0 {
+			initVal = itoa(seedPct) + "% · Failed"
+		}
 	case seedPct >= 0:
 		initVal, initTone = itoa(seedPct)+"%", "active"
-	case st.State == "syncing":
+	case eff == "syncing":
 		initVal, initTone = "Running", "active"
 	default:
 		initVal = "Not finished"
@@ -621,13 +616,20 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		title = pre + FmtWhen(tr.At, now, false) + ", alert after " + itoa(rpo) + " minutes"
 	}
 	tiles = append(tiles, rpTile(label, val, tone, title, false))
-	if filesOnly {
-		v := "0 B"
-		if fUsed > 0 {
-			v = BytesShort(float64(fCopied)) + " of " + BytesShort(float64(fUsed))
+	switch {
+	case fs != nil && fs.comparing != nil:
+		v := "Comparison pending"
+		if fs.comparing.State == "running" {
+			v = "Comparing files"
 		}
-		tiles = append(tiles, rpTile("Copied · "+rpPlural(int64(len(plan.Pairs)), "drive"), v, "", "", false))
-	} else {
+		tiles = append(tiles, rpTile("Windows files", v, "", "Verified totals appear after the comparison.", false))
+	case fs != nil:
+		v := "0 B"
+		if fs.used > 0 {
+			v = BytesShort(float64(fs.copied)) + " of " + BytesShort(float64(fs.used))
+		}
+		tiles = append(tiles, rpTile("Copied · "+plural(fs.count(), "drive"), v, "", fs.excludedTip(), false))
+	default:
 		v := formatCount(st.Rounds)
 		if st.TotalSent > 0 {
 			v = BytesShort(float64(st.TotalSent))
@@ -661,18 +663,22 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		cutVal = FmtWhen(rpCutAt(j), now, false)
 	case rpCutMissed(j, now) != "":
 		cutVal, cutTone, cutTitle = "Not started", "warning", rpCutMissed(j, now)
-	case st.State == "error":
+	case eff == "error" && inUse:
+		cutVal, cutTone, cutTitle = "Needs final copy", "warning", "Some files are held open by programs on the old server. They are copied in the final copy at Cut over, once those programs are stopped and release them."
+	case eff == "error":
 		cutVal, cutTone, cutTitle = "Not ready", "danger", "One or more drives failed to copy. Inspect the failed drive and resolve the error before cutting over."
-	case st.State == "syncing":
+	case eff == "syncing":
 		cutVal, cutTone = "Not yet", "active"
 		if seeded {
 			cutVal = "Copying"
 		}
 	case offline:
 		cutVal, cutTone = "Check connection", "warning"
-	case st.State == "cutting-over":
+	case st.State == "error":
+		cutVal, cutTone = "Not ready", "danger"
+	case eff == "cutting-over":
 		cutVal, cutTone = "In progress", "active"
-	case st.State == "paused" || st.State == "held":
+	case eff == "paused" || eff == "held":
 		cutVal, cutTone = "Paused", "warning"
 	case tr.Waiting != "" || late:
 		cutVal, cutTone, cutTitle = "Sync first", "warning", tr.Waiting
@@ -683,8 +689,12 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		cutVal, cutTitle = "Review", "Review the cutover checks before switching servers."
 	}
 	tiles = append(tiles, rpTile("Cutover", cutVal, cutTone, cutTitle, false))
-	if st.LastError != "" && st.State == "error" {
-		tiles = append(tiles, rpTile("Last error", acFirst(st.LastError), "danger", st.LastError, false))
+	last := st.LastError
+	if fs != nil {
+		last = fs.firstError
+	}
+	if last != "" && eff == "error" {
+		tiles = append(tiles, rpTile("Last error", acFirst(last), "danger", last, false))
 	}
 	_ = a
 	return tiles

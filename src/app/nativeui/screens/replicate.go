@@ -18,6 +18,8 @@ import (
 // and the pinned details pane with the selected job's drive cards and Tasks.
 // It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
 type Replicate struct {
+	// seenSeeded is which jobs had their initial copy at the last read.
+	seenSeeded       map[string]bool
 	emptyTop, emptyT ui.Widget
 	// emptyGap keeps the details pane at the bottom while the empty Targets
 	// card stands in for the list.
@@ -295,6 +297,9 @@ func (r *Replicate) load() {
 			r.pairResult()
 		}
 		r.refresh()
+		if err == nil {
+			r.noticeSeeded()
+		}
 		if r.add != nil {
 			r.add.sync()
 		}
@@ -446,6 +451,7 @@ func (r *Replicate) jobMatches(j RpJob, alerts map[string]bool) bool {
 
 // refresh recomputes the tiles, the rows and the pane.
 func (r *Replicate) refresh() {
+	r.attachDrives()
 	st := r.state
 	if w := r.here; w != nil && !w.closed {
 		w.renderBar()

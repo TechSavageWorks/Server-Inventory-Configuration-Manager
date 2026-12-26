@@ -168,6 +168,9 @@ type RpJob struct {
 		Stale        bool   `json:"stale"`
 		QuietSeconds int64  `json:"quietSeconds"`
 	} `json:"cutoverOwner"`
+
+	// files and mixed are the drive plan's summary (attachDrives).
+	files, mixed *rpDrives
 }
 
 // RpSpec is replJobSpec.
@@ -335,10 +338,16 @@ func (j RpJob) rpoLimit() int64 {
 	return int64(m) * 60
 }
 
-// rpSeeded is rpSeeded for block copy jobs: the receiver holds a whole
-// copy from the first finished round on.
+// rpSeeded is rpSeeded: the receiver holds a whole copy from the first
+// finished round on, and every drive copied as files has a clean copy.
 func rpSeeded(j RpJob) bool {
 	st := j.Status
+	if j.files != nil {
+		return j.files.seeded
+	}
+	if j.mixed != nil && !j.mixed.seeded {
+		return false
+	}
 	return rpTime(st.InitialCopyAt) != "" || (st.Rounds > 0 && rpTime(st.RecoveryPoint) != "")
 }
 
@@ -351,6 +360,14 @@ func rpBehind(j RpJob) bool {
 	if r := j.Recovery; r != nil {
 		return r.AgeSeconds < 0 || r.Overdue || r.Stale
 	}
+	if d := j.drives(); d != nil {
+		if !d.seeded || d.oldestSec >= 0 && d.oldestSec > j.rpoLimit() {
+			return true
+		}
+		if j.files != nil {
+			return false
+		}
+	}
 	return rpTime(j.Status.RecoveryPoint) == "" || j.RPOSeconds > j.rpoLimit()
 }
 
@@ -362,8 +379,34 @@ func rpJobBucket(j RpJob) string {
 		return "cutover"
 	case "paused", "held":
 		return "paused"
-	case "error":
+	}
+	if d := j.files; d != nil {
+		switch {
+		case d.state == "error":
+			return "failing"
+		case d.state == "syncing" && d.seeded:
+			return "syncing"
+		case d.state == "syncing":
+			return "seeding"
+		case !d.seeded || rpBehind(j):
+			return "behind"
+		}
+		return "healthy"
+	}
+	if st.State == "error" {
 		return "failing"
+	}
+	if d := j.mixed; d != nil {
+		switch {
+		case d.state == "error":
+			return "failing"
+		case d.state == "syncing" && d.seeded:
+			return "syncing"
+		case d.state == "syncing", !d.seeded && st.State == "syncing":
+			return "seeding"
+		case !d.seeded:
+			return "behind"
+		}
 	}
 	if st.State == "syncing" && rpTime(st.RecoveryPoint) == "" {
 		return "seeding"
@@ -379,6 +422,9 @@ func rpStateText(j RpJob) string {
 	st := j.Status
 	if rpCutAsked(j) {
 		return "Preparing the cutover"
+	}
+	if label, _ := rpFileHold(j); label != "" {
+		return label
 	}
 	if st.State == "error" {
 		return "Failed"
@@ -396,6 +442,9 @@ func rpStateText(j RpJob) string {
 			return "Check clocks"
 		}
 		return "Last known"
+	}
+	if s := filesStateText(j); s != "" {
+		return s
 	}
 	label := rpStateLabels[st.State]
 	if label == "" {
@@ -428,6 +477,16 @@ func rpJobAdvice(a RpAgentRow, j RpJob, password string, ended bool, now time.Ti
 	if s := rpCutSays(j, now, "Everything is compared while the server works. Its services stop after that, and the cutover starts by itself."); s != "" {
 		return s
 	}
+	if j.files != nil && b != "paused" && b != "cutover" {
+		return filesAdvice(j, b, password, ended)
+	}
+	if d := j.mixed; d != nil && d.state == "error" {
+		s := ""
+		if d.firstError != "" {
+			s = "Error: " + sentence(d.firstError) + " "
+		}
+		return s + "One or more drives copied as files did not finish cleanly. Open the job to inspect the drives."
+	}
 	switch {
 	case b == "failing":
 		s := ""
@@ -457,6 +516,9 @@ func rpJobAdvice(a RpAgentRow, j RpJob, password string, ended bool, now time.Ti
 		if password != "" {
 			// A recovery point counts the oldest drive (rule 380).
 			return "The oldest copied drive is " + rpAge(float64(j.RPOSeconds)) + " old, because the drive copies wait for the password of " + password + ". Open the job and type it."
+		}
+		if j.mixed != nil && !j.mixed.seeded {
+			return "The drives copied as files have not finished a clean first copy yet."
 		}
 		lim := j.Spec.RPOMinutes
 		if lim <= 0 {
@@ -500,13 +562,19 @@ var TrackStages = []string{"Copy", "In sync", "Tested", "Cut over", "Fixed up"}
 func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 	st := j.Status
 	seeded, cut, cutting := rpSeeded(j), st.State == "cut-over", st.State == "cutting-over"
-	err := st.State == "error"
-	copying := st.State == "syncing"
+	ds := j.drives()
+	err := st.State == "error" || ds != nil && ds.state == "error"
+	copying := st.State == "syncing" || ds != nil && ds.state == "syncing"
+	// Files in use only wait for the final copy: a warning, not a failure.
+	bad, badNext := trkFailed, "Drive copy failed"
+	if st.State != "error" && ds != nil && ds.failed == 0 {
+		bad, badNext = trkWarn, "Files in use on old server"
+	}
 	s0 := trkCurrent
 	if seeded {
 		s0 = trkDone
 	} else if err {
-		s0 = trkFailed
+		s0 = bad
 	}
 	s1 := trkTodo
 	switch {
@@ -514,7 +582,7 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 	case cut || cutting:
 		s1 = trkDone
 	case err:
-		s1 = trkFailed
+		s1 = bad
 	case copying:
 		s1 = trkCurrent
 	case rpJobBucket(j) == "behind":
@@ -541,11 +609,13 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 	case rpCutAsked(j):
 		next = "Preparing the cutover"
 	case err:
-		next = "Drive copy failed"
+		next = badNext
 	case copying && seeded:
 		next = "Copying changes"
 	case copying:
 		next = "Finishing the first copy"
+	case seeded && j.files != nil:
+		next = "Cut over"
 	case seeded:
 		next = "Test failover or cut over"
 	default:
@@ -568,6 +638,9 @@ type rpProgress struct {
 }
 
 func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
+	if p, ok := filesProgress(j); ok {
+		return p
+	}
 	st := j.Status
 	var chunks, done int
 	var read, sent, size, wt, wd float64
