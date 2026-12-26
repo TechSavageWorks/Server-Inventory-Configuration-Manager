@@ -54,6 +54,7 @@ func TextFits(c Canvas, f Font, s string, w float64) string {
 		return ""
 	}
 	s = LocalText(s)
+	w += 0.01 // a width worked out from the text itself can round below it
 	if c.MeasureText(f, s).W <= w {
 		return s
 	}

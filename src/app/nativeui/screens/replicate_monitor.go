@@ -44,6 +44,7 @@ type RmView struct {
 	CanFailNow bool   `json:"canFailNow"`
 	FailNowWhy string `json:"failNowWhy"`
 	Summary    string `json:"summary"`
+	Short      string `json:"short"`
 	Background *struct {
 		Available    bool   `json:"available"`
 		Owned        bool   `json:"owned"`

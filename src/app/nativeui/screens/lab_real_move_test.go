@@ -186,19 +186,17 @@ func TestStateTrackKeepsTheCutStep(t *testing.T) {
 	}
 }
 
-// The note of a refused Cut over goes once nothing holds it back.
-func TestRefusedCutoverNoteGoes(t *testing.T) {
-	r, _, _, _, _ := newCpTest(t, true)
+// A refused Cut over says why in the notice that stays until it is dismissed.
+func TestRefusedCutoverNoteStays(t *testing.T) {
+	r, _, u, _, _ := newCpTest(t, true)
+	u.Layout()
+	said, bad := "", false
+	r.ctx.UI.Notice = func(text string, b bool) { said, bad = text, b }
 	r.state.Readiness = unreadReadiness("fail")
 	r.refresh()
 	r.showPane()
 	r.runRowAction("j|a1|j1")
-	if !strings.Contains(r.note, "Cutover is off") {
-		t.Fatal(r.note)
-	}
-	r.state.Readiness = nil
-	r.showPane()
-	if r.note != "" {
-		t.Fatalf("the note stays: %q", r.note)
+	if !strings.Contains(said, "Cutover is off") || !bad || r.note != "" {
+		t.Fatal(said, bad, r.note)
 	}
 }

@@ -225,6 +225,9 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 			sk = append(sk, l)
 		}
 		sk = append(sk, r.journalKids(agent, id, say)...)
+		if why := r.buttonReasons(agent, j); why != "" {
+			sk = append(sk, formHelp(why))
+		}
 		sum := ui.VBox(8, sk...)
 		sum.StyleFn = func(x *ui.Ctx) ui.Style {
 			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}

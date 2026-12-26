@@ -91,9 +91,7 @@ type Replicate struct {
 	arm   map[string]bool
 	note  string
 	isErr bool
-	// cutWhy is the note a refused Cut over left; it goes when that passes.
-	cutWhy string
-	meter  *RateMeter
+	meter *RateMeter
 	// vs is this computer's live move plan (GET /api/repl/volsync), for the
 	// drives a job copies as files.
 	vs *VSState
@@ -887,6 +885,19 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 	return at
 }
 
+// trackWidth is what paintTrack takes for states.
+func trackWidth(x *ui.Ctx, states []string) float64 {
+	w := 0.0
+	for i, name := range TrackStages {
+		weight := ui.WeightNormal
+		if i < len(states) && (states[i] == trkCurrent || states[i] == trkFailed || states[i] == trkWarn) {
+			weight = ui.WeightSemibold
+		}
+		w += x.Measure(x.Theme.SansFont(10.5, weight), name).W + 18
+	}
+	return w
+}
+
 // paintRowButton draws a row's small button (.dp-fix), primary or not,
 // and returns its rectangle.
 func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float64, cell ui.Rect) ui.Rect {
@@ -939,7 +950,9 @@ func paintChipAt(x *ui.Ctx, c ui.Canvas, ch *ui.Chip, at float64, cell ui.Rect) 
 	return s.W
 }
 
-var rpChipTone = map[string]ui.ChipTone{"good": ui.ChipGood, "warning": ui.ChipWarning, "danger": ui.ChipDanger, "info": ui.ChipActive, "active": ui.ChipActive, "": ui.ChipNeutral}
+// rpChipTone is .rp-chip's colors. The page styles only these three:
+// info, active and error chips are the plain ones.
+var rpChipTone = map[string]ui.ChipTone{"good": ui.ChipGood, "warning": ui.ChipWarning, "danger": ui.ChipDanger, "": ui.ChipNeutral}
 
 // agentFix is the agent's fix button in its row: Pair again, Start agent
 // or Update agent.
@@ -985,9 +998,9 @@ func (r *Replicate) agentChips(a RpAgentRow) []*ui.Chip {
 		} else if st.Start {
 			t = "Starting agent…"
 		}
-		chips = append(chips, ui.NewChip(t, ui.ChipActive))
+		chips = append(chips, ui.NewChip(t, ui.ChipNeutral))
 	case hasKey(up.Waiting, a.ID):
-		chips = append(chips, ui.NewChip("Update queued", ui.ChipActive))
+		chips = append(chips, ui.NewChip("Update queued", ui.ChipNeutral))
 	case rpNeedsUpdate(a, r.state.ConsoleVersion):
 		chips = append(chips, ui.NewChip("Out of date", ui.ChipWarning))
 	}
@@ -1066,7 +1079,27 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		if !ok {
 			col = x.Theme.Themed(ui.Hex("#52647c"), ui.TwinText)
 		}
-		ui.TextCentered(c, f, col, cell.X, cell, ui.TextFits(c, f, jobText(k), cell.W))
+		chip := r.watchChip(k)
+		room := cell.W
+		if chip != nil {
+			room = math.Max(40, room-chip.Measure(x, ui.Size{W: cell.W, H: cell.H}).W-5)
+		}
+		name := ui.TextFits(c, f, jobText(k), room)
+		ui.TextCentered(c, f, col, cell.X, cell, name)
+		if chip != nil {
+			paintChipAt(x, c, chip, cell.X+c.MeasureText(f, name).W+5, cell)
+		}
+	}
+	// The name and its chip stand whole: the page's table sizes this column
+	// by them.
+	name.Least = func(x *ui.Ctx) float64 {
+		f, w := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal), 0.0
+		for _, k := range r.list.Rows() {
+			if chip := r.watchChip(k); chip != nil {
+				w = math.Max(w, x.Measure(f, jobText(k)).W+5+chip.Measure(x, ui.Size{W: 400, H: 30}).W)
+			}
+		}
+		return math.Min(w, 420)
 	}
 	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 336, Text: func(k string) string { a, _ := r.rowAgent(k); return agentName(a) }}
 	server.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
@@ -1094,6 +1127,15 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		}
 		states, _ := rpJobTrack(j, !a.Live.Reachable && len(a.Live.Jobs) > 0)
 		r.paintState(x, c, k, a, j, states, cell)
+	}
+	state.Least = func(x *ui.Ctx) float64 {
+		w := 0.0
+		for _, k := range r.list.Rows() {
+			if a, j, ok := r.rowJob(k); ok {
+				w = math.Max(w, r.stateNeed(x, a, j))
+			}
+		}
+		return w
 	}
 	state.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		b, ok := r.fixAt["copies:"+k]
@@ -1222,7 +1264,10 @@ func (r *Replicate) rowActionNow(k string, waited bool) {
 		if why == "" {
 			why = "This job cannot be cut over now. Its details say what is missing."
 		}
-		r.cutWhy = why
+		if r.ctx != nil && r.ctx.UI != nil && r.ctx.UI.Notice != nil {
+			r.ctx.UI.Notice(why, true) // stays until it is dismissed
+			return
+		}
 		r.setNote(why, true)
 		return
 	}

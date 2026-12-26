@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -249,23 +250,19 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 	n := r.rowNeed(a, j)
 	hint, fix := n.Hint, n.Fix
 	if hint == "" && fix == "" {
+		cell.W = math.Min(cell.W, 180) // .dp-cell without a need
 		paintTrack(x, c, states, cell.X, cell)
 		return
 	}
 	hf := x.Theme.SansFont(11.5, ui.WeightNormal)
-	hw, bw := c.MeasureText(hf, hint).W, 0.0
-	if fix != "" {
-		bw = rowButtonW(x, fix, false) + 8
-	}
-	tw := 0.0
-	for _, s := range TrackStages {
-		tw += c.MeasureText(x.Theme.SansFont(10.5, ui.WeightSemibold), s).W + 18
-	}
+	hw := c.MeasureText(hf, hint).W
 	at := cell.X
-	if tw+hw+bw+8 <= cell.W {
+	// The steps stand beside what the job needs; only a small window leaves
+	// them out (.dp-cell.rp-needs under 1200 px).
+	if x.WindowSize().W > 1200 {
 		at = paintTrack(x, c, states, at, cell) + 8
 	}
-	if hint != "" && (at > cell.X || hw+bw <= cell.W) {
+	if hint != "" {
 		ink := x.Theme.Themed(hintWarn, ui.TwinText)
 		if n.Calm {
 			ink = x.Theme.Themed(hintInk, ui.TwinText)
@@ -276,6 +273,44 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 	if fix != "" {
 		r.fixAt["copies:"+k] = paintRowButton(x, c, fix, false, at, cell)
 	}
+}
+
+// stateNeed is the room a row's steps with its need and fix take, 0 for a
+// row that needs nothing: the page lets those cells grow (.rp-needs).
+func (r *Replicate) stateNeed(x *ui.Ctx, a RpAgentRow, j RpJob) float64 {
+	n := r.rowNeed(a, j)
+	if n.Hint == "" && n.Fix == "" {
+		return 0
+	}
+	w := 0.0
+	if x.WindowSize().W > 1200 {
+		states, _ := rpJobTrack(j, !a.Live.Reachable && len(a.Live.Jobs) > 0)
+		w = trackWidth(x, states) + 8
+	}
+	if n.Hint != "" {
+		w += x.Measure(x.Theme.SansFont(11.5, ui.WeightNormal), n.Hint).W + 8
+	}
+	if n.Fix != "" {
+		w += rowButtonW(x, n.Fix, false)
+	}
+	return w
+}
+
+// watchChip is the job row's failover monitoring chip (data-rm-chip).
+func (r *Replicate) watchChip(k string) *ui.Chip {
+	kind, a, b := rpKeyParts(k)
+	if kind != "j" {
+		return nil
+	}
+	v := r.rmViewOf(a, b)
+	if v.Short == "" {
+		return nil
+	}
+	tone := ui.ChipNeutral
+	if s := v.Status.State; s == "failedover" || s == "back" || s == "failing" {
+		tone = ui.ChipWarning
+	}
+	return ui.NewChip(v.Short, tone)
 }
 
 // rememberText is rpRememberLabels: the tick names the computer that runs

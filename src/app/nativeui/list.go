@@ -643,6 +643,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	c.PushClip(head)
 	if l.Checks {
 		paintTick(x, c, Rect{head.X - l.scrollX + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15}, l.allChecked())
+		l.paintGrip(c, t, Rect{head.X - l.scrollX, head.Y, ListCheckW, head.H})
 	}
 	hf := l.headFont()
 	for ci, col := range l.Columns {
@@ -680,7 +681,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 		c.PopClip()
 		if ci < l.lastShown() {
-			c.FillRect(Rect{cr.Right() - 1, cr.Y + 8, 1, cr.H - 16}, t.LineToken)
+			l.paintGrip(c, t, cr)
 		}
 	}
 
@@ -701,6 +702,11 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	if x.FocusVisible(l) {
 		focusRing(c, x, r, 6)
 	}
+}
+
+// paintGrip draws the short line between two headings (.tc-grip::after).
+func (l *List) paintGrip(c Canvas, t Theme, cell Rect) {
+	c.FillRect(Rect{cell.Right() - 4, cell.Y + cell.H*0.22, 1, cell.H * 0.56}, t.Themed(Hex("#cbd5e3"), TwinFill))
 }
 
 func (l *List) allChecked() bool {

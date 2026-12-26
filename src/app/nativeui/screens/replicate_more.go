@@ -21,23 +21,22 @@ func (r *Replicate) localReceiverRunning() bool {
 	return l.Running
 }
 
-func (r *Replicate) paneMore(a RpAgentRow, j RpJob, seeded, done bool) []*ui.Task {
+func (r *Replicate) paneMore(a RpAgentRow, j RpJob, seeded, done bool) (verify, logs []*ui.Task) {
 	agentID, jobID, spec, st := a.ID, j.Spec.ID, j.Spec, j.Status
 	off := r.busy
 	hasBlock := len(spec.Disks) > 0
-	var out []*ui.Task
 	if j.RecoveryTracking && hasBlock && !spec.FilesOnly && !spec.AllowLive && seeded && !done {
 		dis := off || !a.Live.Reachable || st.State != "idle" || st.Native != nil || st.Rehearsing || st.RestoringServices || st.PauseAfterRound || rpCutAt(j) != ""
 		tip := "Compare and verify the primary disks while the original server runs."
 		if dis {
 			tip = "Wait for the job to be idle with no scheduled cutover."
 		}
-		out = append(out, &ui.Task{Text: "Verify copy…", Disabled: dis, Tooltip: tip, OnClick: func() { r.askVerifyCopy(agentID, jobID, spec.Name) }})
+		verify = append(verify, &ui.Task{Text: "Verify copy…", Disabled: dis, Tooltip: tip, OnClick: func() { r.askVerifyCopy(agentID, jobID, spec.Name) }})
 	}
-	out = append(out, &ui.Task{Text: "Show log", Icon: "log", Disabled: off, OnClick: func() { r.openJobLog(agentID, jobID, false) }})
+	logs = append(logs, &ui.Task{Text: "Show log", Icon: "log", Disabled: off, OnClick: func() { r.openJobLog(agentID, jobID, false) }})
 	localRecv := spec.Local || r.state.isLocal(spec.Receiver.Address) || r.localReceiverRunning()
 	if hasBlock && localRecv {
-		out = append(out, &ui.Task{Text: "Open this computer's receiver log", Disabled: off, OnClick: func() {
+		logs = append(logs, &ui.Task{Text: "Open this computer's receiver log", Disabled: off, OnClick: func() {
 			r.post("/api/open", map[string]any{"kind": "receiverlog"}, func(err error) {
 				if err != nil {
 					r.note, r.isErr = "The receiver log could not be opened: "+err.Error()+" It is written only on the computer that receives the copies, once its receiver has started.", true
@@ -47,7 +46,7 @@ func (r *Replicate) paneMore(a RpAgentRow, j RpJob, seeded, done bool) []*ui.Tas
 			})
 		}})
 	}
-	return out
+	return verify, logs
 }
 
 // askVerifyCopy is rpVerifyCopy's question (cfmAsk with force).

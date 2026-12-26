@@ -92,12 +92,14 @@ func (r *Replicate) targetPane(id string) {
 	if rpTargetAgain(t) {
 		r.tasks.Primary = &ui.Task{Text: "Set up again", Icon: "settings", OnClick: func() { r.openTargetAgain(t.ID, "") }}
 	}
-	r.tasks.Groups = []ui.TaskGroup{{Name: "Actions", Tasks: []*ui.Task{
+	r.tasks.Groups = []ui.TaskGroup{{Tasks: []*ui.Task{
 		{Text: "Refresh", Icon: "sync", Disabled: r.busy, OnClick: func() { r.targetsPost(map[string]any{"action": "refresh"}, "") }},
+	}}}
+	r.tasks.Danger = []*ui.Task{
 		{Text: "Remove", Icon: "delete", Disabled: r.busy, Tooltip: "Takes the target off this console's list; the Target service keeps running there", OnClick: func() {
 			r.targetsPost(map[string]any{"action": "remove", "id": t.ID}, "The target was taken off the list.")
 		}},
-	}}}
+	}
 }
 
 func (r *Replicate) agentPane(id string) {
@@ -163,8 +165,9 @@ func (r *Replicate) agentPane(id string) {
 	r.body.Children = append(kids, r.noteLine()...)
 	r.tasks.Primary = &ui.Task{Text: "New job", Disabled: r.busy, OnClick: func() { r.newJob(a.ID) }}
 	var acts []*ui.Task
-	if text, run := r.agentFix(a); run != nil {
-		acts = append(acts, &ui.Task{Text: text, Icon: "sync", Disabled: r.busy, OnClick: run})
+	// The agent's fix comes and goes, so it stands last (rule 451).
+	if text, run := r.agentFix(a); run != nil && text != "Start agent" {
+		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: text, Icon: "sync", Disabled: r.busy, OnClick: run})
 	}
 	acts = append(acts,
 		&ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {
@@ -177,7 +180,7 @@ func (r *Replicate) agentPane(id string) {
 	if r.arm["forget"+a.ID] {
 		forget = "Confirm remove from list"
 	}
-	r.tasks.Groups = []ui.TaskGroup{{Name: "Actions", Tasks: acts}}
+	r.tasks.Groups = []ui.TaskGroup{{Tasks: acts}}
 	r.tasks.Danger = []*ui.Task{{Text: forget, Icon: "delete", Disabled: r.busy, Tooltip: "Takes the server off this console's list; the agent keeps running on it", OnClick: func() { r.forget(a) }},
 		{Text: "Uninstall agent…", Icon: "delete", Disabled: r.busy, Tooltip: "Removes the agent from the server, then takes it off this list", OnClick: func() { r.openUninstall(a.ID) }}}
 }
@@ -263,82 +266,19 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		return
 	}
 	spec, st := j.Spec, j.Status
-	title := spec.Name
-	if !strings.EqualFold(spec.Name, agentName(a)) {
-		title += " on " + agentName(a)
-	}
-	if r.state != nil {
-		if t := rpTargetForJob(r.state, j); t != nil {
-			n := t.Name
-			if n == "" {
-				n = t.Address
-			}
-			if !strings.Contains(strings.ToLower(spec.Name), strings.ToLower(n)) {
-				title += " → " + n
-			}
-		}
-	}
-	t := rpTone(j)
-	r.pane.SetHead(title, rpJobMessage(j, r.Now()), append([]ui.Widget{ui.NewChip(rpStateText(j), rpChipTone[t])}, r.lcStopHead(agentID, jobID)...)...)
+	title := r.jobPaneTitle(a, j)
 	// The live cutover's steps stand first, above everything they push down.
 	kids := r.rpLiveSteps(agentID, jobID)
-	if adv := rpJobAdvice(a, j, r.passwordNeeded(a.ID, j), r.copiesEnded(a.ID, j), r.Now()); adv != "" && adv != rpJobMessage(j, r.Now()) {
-		l := ui.Text("Next: "+adv, 12, ui.WeightSemibold, ui.ToneWarn)
-		l.Wrap = true
-		kids = append(kids, l)
-	}
 	// A cutover that saw the old server off carries on (rule 382), so the
 	// job counts as cut over here, never as cutting over now.
 	carries := r.cutCarries(agentID, j) != nil
 	done, busy, paused := st.State == "cut-over" || carries, st.State == "cutting-over" && !carries, st.State == "paused"
 	seeded := rpSeeded(j)
-	canCut, cutWhy := r.canCutNow(agentID, jobID, j)
-	if canCut && r.note != "" && r.note == r.cutWhy {
-		r.note = ""
-	}
+	canCut, _ := r.canCutNow(agentID, jobID, j)
 	cutText, resume := r.cutOpenText(agentID, jobID, j)
 	lvRunning := r.lvRunning(agentID, jobID, j)
-	var reasons []string
-	switch {
-	case done:
-		reasons = append(reasons, "This job has been cut over, so it no longer replicates. Create a new job to replicate again.")
-	case busy:
-		reasons = append(reasons, "Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.")
-	case paused:
-		reasons = append(reasons, "Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.")
-	}
-	if !done && !busy && !canCut {
-		reasons = append(reasons, cutWhy)
-	}
 	own := j.CutoverOwner
 	ownOther := own != nil && !own.You
-	if ownOther {
-		if own.Stale {
-			reasons = append(reasons, fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes. Press Take over to carry on from this console.", own.Console, own.QuietSeconds/60))
-		} else {
-			reasons = append(reasons, own.Console+" is running this cutover. Wait for it to finish, or use that console.")
-		}
-	}
-	if len(reasons) > 0 {
-		l := ui.Text(strings.Join(reasons, " "), 12, ui.WeightNormal, ui.ToneMuted)
-		l.Wrap = true
-		kids = append(kids, l)
-	}
-	if st.LastError != "" && st.State == "error" && len(st.Disks) == 0 {
-		l := ui.Text(st.LastError, 12, ui.WeightNormal, ui.ToneBad)
-		l.Wrap = true
-		kids = append(kids, l)
-	}
-	if rec := j.Recovery; rec != nil && rec.Summary != "" && !done {
-		kids = append(kids, formHelp(rec.Summary))
-	}
-	kids = append(kids, r.journalKids(agentID, jobID, r.setNote)...)
-	kids = append(kids, r.rpHoldCard(agentID, jobID, j)...)
-	kids = append(kids, r.rpAlsoBox(j)...)
-	kids = append(kids, r.seedBox(j)...)
-	kids = append(kids, r.ttSection(agentID, jobID, j)...)
-	rmKids, rmTasks := r.rmSection(agentID, jobID, j)
-	kids = append(kids, rmKids...)
 	var items []DriveItem
 	for _, d := range st.Disks {
 		items = append(items, DiskItemAt(d, st.JobStatus, spec.ID, r.meter, r.Now()))
@@ -352,6 +292,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			items = append(items, PairItem(p, agentErr, pl, r.jobDest(j), r.Now()))
 		}
 	}
+	msg := rpJobMessage(j, r.Now())
+	r.pane.SetHead(title, msg, append([]ui.Widget{jobHeadChip(j, items)}, r.lcStopHead(agentID, jobID)...)...)
 	if len(items) > 0 {
 		cards := &DriveCards{Items: items}
 		cards.OnPick = func(key string) { r.openDriveInspector(agentID, jobID, items, key) }
@@ -359,10 +301,23 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.pane.BodyLeast = 255
 	}
 	kids = append(kids, r.reconnectRow(agentID, jobID)...)
+	// A failed round's own words stand here only while no drive card says them.
+	if e := rpErrorNow(j); e != "" && len(items) == 0 {
+		l := ui.Text(e, 12, ui.WeightNormal, ui.ToneBad)
+		l.Wrap = true
+		kids = append(kids, l)
+	}
+	kids = append(kids, r.journalKids(agentID, jobID, r.setNote)...)
+	kids = append(kids, r.rpHoldCard(agentID, jobID, j)...)
 	kids = append(kids, r.copiesEndedRow(agentID, jobID)...)
 	kids = append(kids, r.oldTargetRow(agentID, jobID)...)
 	kids = append(kids, r.livePassRow(agentID, jobID)...)
 	kids = append(kids, r.savedPassRow(agentID, jobID)...)
+	kids = append(kids, r.rpAlsoBox(j)...)
+	kids = append(kids, r.seedBox(j)...)
+	kids = append(kids, r.ttSection(agentID, jobID, j)...)
+	rmKids, rmTasks := r.rmSection(agentID, jobID, j)
+	kids = append(kids, rmKids...)
 	r.refreshInspector(agentID, jobID, items)
 	if w := r.cut; w != nil && w.agent == agentID && w.job == jobID {
 		w.sync()
@@ -381,17 +336,10 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 				isoLock = a.State != "original" && a.State != "blocked"
 			}
 		}
-		t := "Client isolation is on. The console will check that both VMs block the selected ports before the final copy. Reopen access after testing the new owner."
-		if isoLock {
-			t = "Review Client isolation before continuing."
-		}
-		kids = append(kids, formHelp(t))
 	}
 	held := r.nrpHeld(agentID, jobID, j)
 	nrpShow := spec.FilesOnly && len(spec.Disks) == 0 && !done && !busy
-	if held && nrpShow {
-		kids = append(kids, formHelp("Native replication is holding the file plan. Open Native copy status to review it."))
-	} else {
+	if !nrpShow {
 		held = false
 	}
 	kids = append(kids, r.noteLine()...)
@@ -404,80 +352,92 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if canCut && (!done || resume) && !busy && !asked && !lvRunning {
 		r.tasks.Primary = &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
 	}
-	var acts, more []*ui.Task
+	// One list, as the page's: its buttons carry an order, and with one
+	// group no name stands above them.
+	var acts []*ui.Task
+	add := func(t ...*ui.Task) { acts = append(acts, t...) }
 	// Post-cutover checklist… (#rpcoChecklist): once the cutover is done
 	// and no live cutover of this job runs.
 	if done && !resume && !lvRunning {
-		acts = append(acts, &ui.Task{Text: "Post-cutover checklist…", Icon: "check", Disabled: off, Tooltip: "Check the replacement before retiring the old server", OnClick: func() { r.openPostChecklist(agentID, jobID) }})
+		add(&ui.Task{Text: "Post-cutover checklist…", Icon: "check", Disabled: off, Tooltip: "Check the replacement before retiring the old server", OnClick: func() { r.openPostChecklist(agentID, jobID) }})
 	}
 	if iso != nil || isoOK {
-		acts = append(acts, &ui.Task{Text: "Client isolation…", Disabled: off || busy && iso == nil, Tooltip: "Block the listed ports on the original or its replacement on this Hyper-V host", OnClick: func() { r.openIsolation(agentID, jobID, nil) }})
+		add(&ui.Task{Text: "Client isolation…", Disabled: off || busy && iso == nil, Tooltip: "Block the listed ports on the original or its replacement on this Hyper-V host", OnClick: func() { r.openIsolation(agentID, jobID, nil) }})
 	}
-	// Test failover: the platform test for receiver media jobs (#ttSection),
-	// otherwise the isolated test of the copy.
-	if ttCanStart(j) {
-		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, Tooltip: "Clone the receiver VM on HyperCore, Nutanix or Proxmox with its network disconnected", OnClick: func() { r.openTargetTest(agentID, jobID) }})
-	} else if seeded && !spec.FilesOnly && alive.Reachable && !done && !busy {
-		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
+	// The platform test for receiver media jobs (#ttSection).
+	platformTest := ttCanStart(j)
+	if platformTest {
+		add(&ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, Tooltip: "Clone the receiver VM on HyperCore, Nutanix or Proxmox with its network disconnected", OnClick: func() { r.openTargetTest(agentID, jobID) }})
 	}
 	if !done && !busy {
 		// Sync now keeps its place while the job is paused (rule 413).
 		tip := "Starts a round within a few seconds"
-		if paused {
-			tip = "The job is paused. Press Resume first."
-		}
-		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held || paused, Tooltip: tip, OnClick: func() { r.syncAll(agentID, jobID) }})
-	}
-	if !done && !busy {
 		text, icon := "Pause", "pause"
 		if paused {
+			tip = "The job is paused. Press Resume first."
 			text, icon = "Resume", "play"
 		}
-		acts = append(acts, &ui.Task{Text: text, Icon: icon, Disabled: off || held, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
+		add(&ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held || paused, Tooltip: tip, OnClick: func() { r.syncAll(agentID, jobID) }},
+			&ui.Task{Text: text, Icon: icon, Disabled: off || held, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
 	}
-	if !done && !busy {
-		acts = append(acts, &ui.Task{Text: "Change…", Icon: "edit", Disabled: off || iso != nil || held, Tooltip: "Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.", OnClick: func() {
-			if _, j, ok := r.job(agentID, jobID); ok {
-				r.openEditor(agentID, &j)
-			}
-		}})
-		acts = append(acts, &ui.Task{Text: "Cutover settings…", Icon: "settings", Disabled: off, Tooltip: "The network, DNS, computer name and shadow copy plan for this job's cutover.", OnClick: func() {
-			r.openCutoverSettings(agentID, jobID, nil)
-		}})
+	if ownOther && own.Stale {
+		add(&ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}
-	if rvDone := done || j.FailedOverAt != "" && !strings.HasPrefix(j.FailedOverAt, "0001"); rvDone && len(spec.Disks) > 0 {
-		acts = append(acts, &ui.Task{Text: "Protect in reverse…", Icon: "rollback", Disabled: off, Tooltip: "Replicate the new machine back to the original server, then fail back", OnClick: func() { r.openReverse(agentID, jobID) }})
+	add(&ui.Task{Text: "Verification…", Icon: "verify", OnClick: func() { r.openVerification(agentID, jobID, "tests") }},
+		&ui.Task{Text: "Recovery trends…", Icon: "clock", OnClick: func() { r.openVerification(agentID, jobID, "trends") }})
+	if nrpShow {
+		t := "Native replication…"
+		if r.nrpHeld(agentID, jobID, j) {
+			t = "Native copy status…"
+		}
+		add(&ui.Task{Text: t, Icon: "sync", Disabled: off, Tooltip: "Hand a data drive to Storage Replica, a database to SQL Server Always On, or a mailbox database to an Exchange passive copy", OnClick: func() { r.openNative(agentID, jobID) }})
+	}
+	if t, _, _ := r.growJobInfo(agentID, jobID); t != "" {
+		add(&ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off || held, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
+	}
+	add(&ui.Task{Text: "History…", Icon: "migHistory", OnClick: func() { r.openJobHistory(agentID, jobID) }})
+	if canTrial(spec) {
+		add(&ui.Task{Text: "Application recovery tests…", Icon: "verify", Disabled: r.busy, Tooltip: "Record an application owner's recovery test for this file job", OnClick: func() { r.openTrial(agentID, jobID) }})
+	}
+	if seeded && !platformTest && !spec.FilesOnly && alive.Reachable && !done && !busy {
+		add(&ui.Task{Text: "Test failover", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
 	}
 	if done {
 		fin := "Finish the move…"
 		if st.MoveFinish != nil && st.MoveFinish.Result == "pass" {
 			fin = "Move finished"
 		}
-		acts = append(acts, &ui.Task{Text: fin, Icon: "recheck", Tooltip: "Remove the way back on the moved server and close the job", OnClick: func() { r.openFinish(agentID, jobID) }})
+		add(&ui.Task{Text: fin, Icon: "recheck", Tooltip: "Remove the way back on the moved server and close the job", OnClick: func() { r.openFinish(agentID, jobID) }})
 	}
-	if nrpShow {
-		t := "Native replication…"
-		if r.nrpHeld(agentID, jobID, j) {
-			t = "Native copy status…"
-		}
-		acts = append(acts, &ui.Task{Text: t, Icon: "sync", Disabled: off, Tooltip: "Hand a data drive to Storage Replica, a database to SQL Server Always On, or a mailbox database to an Exchange passive copy", OnClick: func() { r.openNative(agentID, jobID) }})
+	if !done && !busy {
+		add(&ui.Task{Text: "Change", Icon: "edit", Disabled: off || iso != nil || held, Tooltip: "Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.", OnClick: func() {
+			if _, j, ok := r.job(agentID, jobID); ok {
+				r.openEditor(agentID, &j)
+			}
+		}})
 	}
-	if canTrial(spec) {
-		acts = append(acts, &ui.Task{Text: "Application recovery tests…", Icon: "verify", Disabled: r.busy, Tooltip: "Record an application owner's recovery test for this file job", OnClick: func() { r.openTrial(agentID, jobID) }})
-	}
-	acts = append(acts, &ui.Task{Text: "Verification…", Icon: "verify", OnClick: func() { r.openVerification(agentID, jobID, "tests") }},
-		&ui.Task{Text: "Recovery trends…", Icon: "clock", OnClick: func() { r.openVerification(agentID, jobID, "trends") }})
-	if t, _, _ := r.growJobInfo(agentID, jobID); t != "" && !busy {
-		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
-	}
-	acts = append(acts, &ui.Task{Text: "Job details", Icon: "about", OnClick: func() { r.openJobDetails(agentID, jobID) }})
+	add(&ui.Task{Text: "Job details", Icon: "about", OnClick: func() { r.openJobDetails(agentID, jobID) }})
 	if len(spec.Disks) > 0 && !seeded && !done && !busy && r.state.isLocal(spec.Receiver.Address) && r.rpSeedAllowed(j) == "" {
-		acts = append(acts, &ui.Task{Text: "Start from a restored copy…", Icon: "backup", Disabled: off, OnClick: func() { r.openSeed(agentID, jobID) }})
+		add(&ui.Task{Text: "Start from a restored copy…", Icon: "backup", Disabled: off, OnClick: func() { r.openSeed(agentID, jobID) }})
 	}
-	if ownOther && own.Stale {
-		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
+	add(&ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {
+		if r.OpenJobs != nil {
+			r.OpenJobs("job:" + agentID + ":" + jobID)
+		}
+	}})
+	verify, logs := r.paneMore(a, j, seeded, done)
+	add(verify...)
+	if len(spec.Disks) > 0 && seeded && !done && !busy {
+		add(&ui.Task{Text: "Rescan the receiver", Disabled: off, Tooltip: "Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.", OnClick: func() { r.jobAction(agentID, jobID, "rescan", nil) }})
 	}
-	acts = append(acts, rmTasks...)
+	for _, al := range alive.Alerts {
+		if !al.Cleared && al.Job == spec.ID {
+			add(&ui.Task{Text: "Clear alerts", Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "clear", nil) }})
+			break
+		}
+	}
+	add(logs...)
+	add(rmTasks...)
 	if note := rpCutMissed(j, r.Now()); rpCutAt(j) != "" || busy || asked || note != "" && !done {
 		text, tip := "Cancel scheduled cutover", "Takes the time back. Copies carry on."
 		if note != "" {
@@ -494,32 +454,12 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		} else if asked {
 			said = "The cutover was canceled. No service was stopped."
 		}
-		acts = append(acts, &ui.Task{Text: text, Tooltip: tip, Disabled: off, OnClick: func() { r.jobActionSay(agentID, jobID, "cancel-cutover", nil, said) }})
+		add(&ui.Task{Text: text, Tooltip: tip, Disabled: off, OnClick: func() { r.jobActionSay(agentID, jobID, "cancel-cutover", nil, said) }})
 	}
-	more = append(more, &ui.Task{Text: "History…", Icon: "migHistory", OnClick: func() { r.openJobHistory(agentID, jobID) }})
-	more = append(more, &ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {
-		if r.OpenJobs != nil {
-			r.OpenJobs("job:" + agentID + ":" + jobID)
-		}
-	}})
-	if len(spec.Disks) > 0 && seeded && !done && !busy {
-		more = append(more, &ui.Task{Text: "Rescan the receiver", Disabled: off, Tooltip: "Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.", OnClick: func() { r.jobAction(agentID, jobID, "rescan", nil) }})
+	if rvDone := done || j.FailedOverAt != "" && !strings.HasPrefix(j.FailedOverAt, "0001"); rvDone && len(spec.Disks) > 0 {
+		add(&ui.Task{Text: "Protect in reverse…", Icon: "rollback", Disabled: off, Tooltip: "Replicate the new machine back to the original server, then fail back", OnClick: func() { r.openReverse(agentID, jobID) }})
 	}
-	more = append(more, r.paneMore(a, j, seeded, done)...)
-	hasAlerts := false
-	for _, al := range alive.Alerts {
-		if !al.Cleared && al.Job == spec.ID {
-			hasAlerts = true
-		}
-	}
-	if hasAlerts {
-		more = append(more, &ui.Task{Text: "Clear alerts", Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "clear", nil) }})
-	}
-	r.tasks.Groups = nil
-	if len(acts) > 0 {
-		r.tasks.Groups = append(r.tasks.Groups, ui.TaskGroup{Name: "Actions", Tasks: acts})
-	}
-	r.tasks.Groups = append(r.tasks.Groups, ui.TaskGroup{Name: "More", Tasks: more})
+	r.tasks.Groups = []ui.TaskGroup{{Tasks: acts}}
 	if done {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
 	} else if r.rollbackUntold(agentID, j) {
@@ -528,6 +468,107 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if !busy {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
 	}
+}
+
+// jobPaneTitle is the pane's title: the job, its server and its target.
+func (r *Replicate) jobPaneTitle(a RpAgentRow, j RpJob) string {
+	title := j.Spec.Name
+	if !strings.EqualFold(title, agentName(a)) {
+		title += " on " + agentName(a)
+	}
+	if r.state != nil {
+		if t := rpTargetForJob(r.state, j); t != nil {
+			n := t.Name
+			if n == "" {
+				n = t.Address
+			}
+			title += " → " + n
+		}
+	}
+	return title
+}
+
+// jobHeadChip is syncRpPaneHead: the files that wait, the drives that need
+// attention, or the job's own state.
+func jobHeadChip(j RpJob, items []DriveItem) *ui.Chip {
+	waiting, failed, allInUse := 0, 0, true
+	for _, it := range items {
+		if it.Waiting > 0 {
+			waiting += it.Waiting
+			allInUse = allInUse && it.ErrKind.AllInUse()
+		}
+		if it.Tone == "danger" {
+			failed++
+		}
+	}
+	switch {
+	case waiting > 0:
+		tone, end := ui.ChipWarning, " not copied"
+		if failed > 0 {
+			tone = ui.ChipDanger
+		}
+		if allInUse {
+			end = " waiting for cutover"
+		}
+		return ui.NewChip(vmPlural(waiting, "file")+end, tone)
+	case failed > 0:
+		return ui.NewChip(vmPlural(failed, "drive")+" needs attention", ui.ChipDanger)
+	}
+	return ui.NewChip(rpStateText(j), rpChipTone[rpTone(j)])
+}
+
+// rpErrorNow is what went wrong in the job's last round: its drives' first
+// error, or the job's own unless a newer round already moves data
+// (rpErrorEarlier).
+func rpErrorNow(j RpJob) string {
+	if j.files != nil {
+		return j.files.firstError
+	}
+	st := j.Status
+	if st.State == "syncing" && j.IdleSeconds < 120 {
+		for _, d := range st.Disks {
+			if d.Done > 0 || d.WorkDone > 0 || d.Read > 0 {
+				return ""
+			}
+		}
+	}
+	return st.LastError
+}
+
+// buttonReasons is #rpButtonsReason: why some of the job's actions are off.
+// Job details shows it.
+func (r *Replicate) buttonReasons(agentID string, j RpJob) string {
+	carries := r.cutCarries(agentID, j) != nil
+	st := j.Status.State
+	done, busy := st == "cut-over" || carries, st == "cutting-over" && !carries
+	if r.nrpHeld(agentID, j.Spec.ID, j) && j.Spec.FilesOnly && len(j.Spec.Disks) == 0 && !done && !busy {
+		return "Native replication is holding the file plan. Open Native copy status to review it."
+	}
+	var out []string
+	switch {
+	case done:
+		out = append(out, "This job has been cut over, so it no longer replicates. Create a new job to replicate again.")
+	case busy:
+		out = append(out, "Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.")
+	case st == "paused":
+		out = append(out, "Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.")
+	}
+	can, why := r.canCutNow(agentID, j.Spec.ID, j)
+	blocked := strings.HasPrefix(why, "Cutover is off: ")
+	if !done && !busy && !can && !blocked {
+		out = append(out, why)
+	}
+	if own := j.CutoverOwner; own != nil && !own.You {
+		if own.Stale {
+			out = append(out, fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes. Press Take over to carry on from this console.", own.Console, own.QuietSeconds/60))
+		} else {
+			out = append(out, own.Console+" is running this cutover. Wait for it to finish, or use that console.")
+		}
+	}
+	if !done && !busy && !can && blocked {
+		out = append(out, why)
+	}
+	return strings.Join(out, " ")
 }
 
 // vsPlan is this computer's live move plan for the job (rpLivePlanFor).
