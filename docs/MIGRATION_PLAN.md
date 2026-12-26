@@ -43,6 +43,8 @@ For a healthy rehearsal on this one isolated pair, the [foreground controller](P
 
 ### What the lab verified
 
+**Interrupted disk comparison.** The [receiver tests](VALIDATION.md#december-26-incomplete-target-reads) cover incomplete reads, cancellation and shutdown. If a comparison stops, check disk health and identity before starting a fresh comparison. A saved progress count cannot authorize writes. Keep the previous owner and recovery copy protected.
+
 **December 26 follow-up.** The [standard Windows retest](VALIDATION.md#december-26-online-copy-and-cutover-results) completed the round trip unattended with 1,165 new file and SQL pairs. The online copies took about 14 and 15 minutes. The client went 23 min 19.222 s and 16 min 52.904 s between confirmed writes. Measure both intervals because an open port alone does not prove a successful write. Plan for a write interruption in each direction. If a client cannot prove that all submitted writes finished, hold the move. Verify ownership and reconcile every submitted request before a new recovery decision.
 
 The [initial Windows tests](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses. The [December 17 reference run](VALIDATION.md#december-17-reference-run) verified the integrated controller and application checks for [this migration project](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847).

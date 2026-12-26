@@ -1,3 +1,9 @@
+## Phase 7 · Incomplete disk reads during comparisons (2026-12-26)
+
+- [#1386](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1386) recorded the Windows round trip and prepared 3.6.63. Its 26 checks passed. The [draft batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1387) targets main. Keep the publication marker at 3.6.62 pending release review.
+- Six synthetic checks reproduced bad records after incomplete reads and cancellation. The [comparison tests](docs/VALIDATION.md#december-26-incomplete-target-reads) now cover these cases and receiver shutdown. A receiver must finish its comparison before accepting changes. Require a fresh full read-back after rescanning.
+- Run source CI on the candidate. Check actual file and SQL acknowledgments and the time spent rereading the recovery files in the next live run. Keep the earlier timings attached to the executable that produced them. [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) tracks the results.
+
 ## Phase 7 · Standard Windows copy follow-up and 3.6.63 preparation (2026-12-26)
 
 - [#1384](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1384) passed 26 checks and merged into `release/next` at [0875469c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0875469cd976be82f762d3d8cc9af02313e5bd0f). The [live results](docs/VALIDATION.md#december-26-online-copy-and-cutover-results) cover the standard development executable from that source. The version changes here follow the live test. The signed public build remains separate.

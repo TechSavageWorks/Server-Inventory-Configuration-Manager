@@ -313,6 +313,18 @@ On a disposable Windows build, run `go test ./src/app -run "^TestP7(Diagnostic|R
 
 Check that failed monitoring, a damaged backup, lost locks, changed approvals, stale results and cancellation all prevent further action. In the isolated lab, use a fresh review and the standard executable. Keep the request rate and data sizes fixed. Compare the first copy, final sync, gap between completed file and SQL pairs, reconnect time and standby read-back with the [December 25 baseline](#december-25-standard-windows-round-trip).
 
+#### December 26 incomplete target reads
+
+**What failed.** Six tests in an isolated Windows VM failed against the [copy code from the live run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e475283d99f869ff949107a68278d8bccd946064). A short read could make a partially read disk look blank or leave bytes of the previous block in a checksum. A failed or canceled comparison could leave a mixed record on close. A new scan could keep the prior verification result. The tests deliberately injected these faults. The live workload showed no missing or duplicate pairs.
+
+**What changed.** SIMM requires the exact byte count on a single target read, including the final short block. A full buffer accompanied by the end-of-file signal is valid. Any other read error stops the check. SIMM checks blocks in order and keeps the new checksums separate until the last progress callback returns and cancellation has been checked. A new comparison discards the old read-back proof. The next verification must read the entire copy.
+
+The receiver marks a pending comparison before it reads. It reports progress without exposing the previous hashes, blocks changes while the comparison runs and leaves an interrupted comparison on hold across restart. During shutdown the reader releases the device after the pending read ends. Once the comparison ends successfully, only the changed blocks need to travel.
+
+**Reproduce the focused checks.** In a disposable Windows VM, run `go test ./src/app -count=1 -run "^TestTargetRescan"`. The ten tests use memory, temporary files and in-process requests. They cover a one-byte short read at either end, a truncated virtual disk, cancellation through the final callback, a saved record after close, simultaneous requests, a stopped receiver and the next open. No attached disk is needed.
+
+**Windows result.** On Go 1.20.14 for Windows x64, 35 focused tests passed with no skips. These include the ten tests above and 25 existing checks of copying, recovery, resuming, trust and cutover. The isolated run used a source overlay. All five changed application files and both test files matched their Git contents. The earlier [live timings](#december-26-online-copy-and-cutover-results) predate this change. These fault tests do not measure migration downtime.
+
 #### December 26 online copy and cutover results
 
 **Passed unattended on one isolated Windows pair.** The standard, unsigned Windows x64 executable came from [source e475283d99f8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e475283d99f869ff949107a68278d8bccd946064). [All 25 CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51827246191) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51827246244) passed. [The merge of #1384](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0875469cd976be82f762d3d8cc9af02313e5bd0f) has the same tree. The executable reported development version 3.6.62. Its SHA-256 was `56868A10657F00C0E3560DC1F70578B20FF8DA1D46F204E765C69DD676698847`. The published 3.6.62 predates these changes.
