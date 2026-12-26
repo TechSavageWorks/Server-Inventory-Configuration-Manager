@@ -1925,6 +1925,29 @@ func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
 	}
 }
 
+// vsReplacedDrives says what reading host's drives would end: this target
+// holds the drive plan of one old server, and another server's drives that
+// are set up here stop copying when it is replaced (rule 486). Nil when
+// nothing is lost.
+func vsReplacedDrives(old *vsPlan, host string) *userMsg {
+	if old == nil || old.Source == "" || ffSameServer(old.Source, host) {
+		return nil
+	}
+	var set []string
+	for _, p := range old.Pairs {
+		if p.Dest != "" || p.System && old.SystemMethod == "files" {
+			set = append(set, strings.ToUpper(strings.TrimSuffix(p.Letter, ":"))+":")
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return &userMsg{
+		Say: "The drives of " + old.Source + " are set up on this target (" + strings.Join(set, ", ") + "). A target copies the drives of one server at a time, so reading " + host + " replaces them and they stop copying",
+		Do:  "Use another target for " + host + ", or replace them only when the move of " + old.Source + " is finished or no longer needed",
+	}
+}
+
 // vsMergeReadPlan builds an updated plan after reading the source server's
 // drives, preserving every matching drive's live copy state and options.
 func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair, readAt time.Time) *vsPlan {
