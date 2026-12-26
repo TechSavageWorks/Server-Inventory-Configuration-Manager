@@ -44910,7 +44910,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // offers (ctxStd) are listed even when they do not apply now, greyed, so
   // the menu keeps one shape.
   function ctxLabel(b){var t=b.textContent.replace(/\s+/g,' ').trim();if(!t){t=(b.getAttribute('aria-label')||b.title||'').trim();}return t;}
-  function ctxUsable(b){if(b.closest('.hidden,[hidden],.tc-grip,.ctx-menu,.help-list,.path-pick,.dp-tasks,.err-line')||b.hasAttribute('data-dp-hide')||b.classList.contains('info-toggle')){return false;}return !!ctxLabel(b);}
+  function ctxUsable(b){if(b.closest('thead,.hidden,[hidden],.tc-grip,.ctx-menu,.help-list,.path-pick,.dp-tasks,.err-line')||b.hasAttribute('data-dp-hide')||b.classList.contains('info-toggle')){return false;}return !!ctxLabel(b);}
   function ctxCollect(roots){var seen={},out=[];roots.forEach(function(r){if(!r){return;}Array.prototype.forEach.call(r.querySelectorAll('button'),function(b){if(!ctxUsable(b)){return;}var l=ctxLabel(b),k=l.toLowerCase();if(seen[k]){return;}seen[k]=1;out.push({label:l,btn:b});});});return out;}
   // Clicks the button again found by its words when a poll redrew it while
   // the menu was open.

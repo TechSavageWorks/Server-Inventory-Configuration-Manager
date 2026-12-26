@@ -10128,7 +10128,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await open.click();await p.waitForSelector('#ivDialog[open]');
   const text=await p.locator('#ivDialog').innerText();
   assert(text.includes('open.xlsx: The file is in use.')&&text.includes('locked.db: Windows error 33'),text);
-  if(process.env.SIMM_LM_SHOT){await p.keyboard.press('Escape');await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ff.png'});}
+  await p.keyboard.press('Escape');
+  await p.locator('tr[data-ff-job="fj1"]').click({button:'right'});await p.waitForSelector('.ctx-menu');
+  const menu=await p.locator('.ctx-menu').innerText();
+  assert(/Copy now/.test(menu)&&!/Goes to|Shared as|Last copy/.test(menu),'the menu has the job\'s actions and no table headings: '+menu);
+  await p.keyboard.press('Escape');
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ff.png'});}
  }finally{await f.close();}});
  await check('Replicate folders: after an undo nothing copies until the person has read what a copy removes',async()=>{const f=await fixture(browser);try{
   const p=f.page;
