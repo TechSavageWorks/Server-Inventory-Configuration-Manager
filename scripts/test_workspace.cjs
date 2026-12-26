@@ -10146,6 +10146,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('tr[data-ff-job="fj1"] [data-ff-act="resume"]').click();await p.locator('#cfmDialogGo').click();
   await p.waitForFunction(()=>!document.querySelector('#cfmDialog[open]'));await p.waitForTimeout(200);
   assert.equal(calls().length,1);assert.equal(calls()[0].body.confirm,'FS01');
+  // A retry after the copy says that nothing is copied again.
+  f.filejobs.jobs[0]=Object.assign({},f.filejobs.jobs[0],{state:'failoverfailed',paused:false,copyHeld:false,kept:true,failoverError:'The old name could not be taken over.'});
+  await p.waitForFunction(()=>{const b=document.querySelector('#ffPane [data-ff-act="failover"]');return b&&b.textContent.includes('again');});await p.evaluate(()=>document.querySelector('#ffPane [data-ff-act="failover"]').click());
+  await p.waitForFunction(()=>document.getElementById('ffFoSay').textContent.includes('nothing is copied again'));
+  assert(!(await p.locator('#ffFoSay').textContent()).includes('A last copy is made'));
  }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;

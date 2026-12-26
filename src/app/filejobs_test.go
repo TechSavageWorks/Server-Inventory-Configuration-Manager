@@ -1609,6 +1609,9 @@ func TestFileJobRetriedFailoverNeverCopiesAgain(t *testing.T) {
 	r.mu.Lock()
 	r.jobs[0].Undo.Copied = false
 	r.mu.Unlock()
+	if !r.View()[0].Kept {
+		t.Fatal("the page must know that the folders stay as they are")
+	}
 	ffFailOver(t, r, saved.ID, false)
 	if v := r.View()[0]; v.State != "failedover" || len(v.Undo.Shares) == 0 {
 		t.Fatalf("the second try: %s %+v", v.State, v.Undo)

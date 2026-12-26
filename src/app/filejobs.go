@@ -1113,8 +1113,10 @@ type ffJobView struct {
 	NeedsPass  bool        `json:"needsPassword"`
 	Check      any         `json:"check,omitempty"`
 	// CopyHeld is true from an Undo until a person starts the copies again.
-	CopyHeld   bool   `json:"copyHeld,omitempty"`
-	CopyRisk   string `json:"copyRisk,omitempty"`
+	CopyHeld bool   `json:"copyHeld,omitempty"`
+	CopyRisk string `json:"copyRisk,omitempty"`
+	// Kept is true when failing over again leaves the folders as they are.
+	Kept       bool   `json:"kept,omitempty"`
 	TotalBytes uint64 `json:"totalBytes"`
 	TotalFiles uint64 `json:"totalFiles"`
 }
@@ -1180,6 +1182,7 @@ func (r *ffRunner) View() []ffJobView {
 		if ch, ok := r.checks[j.ID]; ok {
 			v.Check = ch
 		}
+		v.Kept = ffCopiedByFailover(j)
 		if ffUndoHolds(j) && !ffFailoverHolds(j) {
 			v.CopyHeld, v.CopyRisk = true, ffCopyAgainWarning(j)
 			// A job undone by a version before 3.6.67 was not paused and
