@@ -106,6 +106,8 @@ type updateStateResponse struct {
 	JustUpdatedFrom   string   `json:"justUpdatedFrom,omitempty"` // this start follows an update from this version
 	// Size is the offered download's size in bytes, shown before it downloads (NoCap-style window).
 	Size int64 `json:"size,omitempty"`
+	// TestBuild is a signed test build: it checks for and offers nothing.
+	TestBuild bool `json:"testBuild,omitempty"`
 }
 
 type updateRuntime struct {
@@ -203,6 +205,12 @@ func (a *application) initializeUpdater() error {
 		CanCheck:         true,
 		Channel:          a.update.channel,
 	}
+	// A test build shares this folder with the installed version, so it
+	// leaves the saved offer, the downloads and the last install alone too.
+	if testBuild() {
+		a.update.state = testBuildUpdateState()
+		return nil
+	}
 	if cache, err := a.readUpdateCache(); err == nil && validateManifest(cache.Manifest) == nil {
 		if when, err := time.Parse(time.RFC3339, cache.LastCheckedUTC); err == nil {
 			a.update.lastAttempt = when
@@ -250,12 +258,27 @@ func (a *application) initializeUpdater() error {
 	return nil
 }
 
+// testBuildUpdateState is all that a test build says about updates.
+func testBuildUpdateState() updateStateResponse {
+	return updateStateResponse{
+		Status:           "idle",
+		Title:            "This is a test build",
+		Message:          "Version " + appVersion + " with the native Windows interface. It never offers or installs updates. To go back, close it and open your installed version.",
+		InstalledVersion: appVersion,
+		Channel:          updateChannelStable,
+		TestBuild:        true,
+	}
+}
+
 func (a *application) updateSnapshot() updateStateResponse {
 	a.update.mu.Lock()
 	defer a.update.mu.Unlock()
 	state := a.update.state
 	state.Notes = append([]string(nil), state.Notes...)
 	state.Details = append([]string(nil), state.Details...)
+	if state.TestBuild {
+		return state
+	}
 	state.TestChannelOffered = testChannelOffered
 	now := time.Now()
 	state.AutoCheck = a.update.prefs.AutoCheck
@@ -381,6 +404,9 @@ func (a *application) updateClient() *http.Client {
 }
 
 func (a *application) beginUpdateCheck(manual bool, focus bool) error {
+	if testBuild() {
+		return nil
+	}
 	a.mu.Lock()
 	if a.installing || (!manual && !a.uiReady) {
 		a.mu.Unlock()
@@ -797,6 +823,9 @@ func (a *application) fetchTestManifest(cache *updateCache) (*updateManifest, ti
 // setUpdateChannel saves the channel and checks again at once. It is refused
 // while an update downloads or installs.
 func (a *application) setUpdateChannel(channel string) error {
+	if testBuild() {
+		return errors.New("This is a test build. Change the update channel in your installed version.")
+	}
 	if !validUpdateChannel(channel) {
 		return errors.New("Choose the Stable or Test update channel.")
 	}
@@ -833,6 +862,9 @@ func (a *application) setUpdateChannel(channel string) error {
 }
 
 func (a *application) beginUpdateDownload() error {
+	if testBuild() {
+		return errors.New("This is a test build. It doesn't download updates.")
+	}
 	a.mu.Lock()
 	if a.installing {
 		a.mu.Unlock()
@@ -1618,7 +1650,15 @@ func (a *application) ownApplicationWindow() uintptr {
 	}
 	a.mu.Lock()
 	profile := a.browserProfileDirectory
+	native := a.nativeWindowHWND
 	a.mu.Unlock()
+	// The native window (docs/NATIVE_UI.md) is the application's own window.
+	if native != 0 {
+		if visible, _, _ := procIsWindowVisible.Call(native); visible != 0 {
+			return native
+		}
+		return 0
+	}
 	if profile == "" {
 		return 0
 	}
@@ -1636,7 +1676,12 @@ func (a *application) closeOwnApplicationWindow() {
 	}
 	a.mu.Lock()
 	profile := a.browserProfileDirectory
+	closeNative := a.nativeWindowClose
 	a.mu.Unlock()
+	if closeNative != nil {
+		closeNative()
+		return
+	}
 	if profile != "" {
 		_ = closeScopedBrowser(profile)
 	}

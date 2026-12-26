@@ -297,32 +297,38 @@ type application struct {
 	// launchKey opens the window's page (windowURL); it is never written to a file.
 	launchKey string
 	// rest is the REST API (restapi_windows.go, rule 227).
-	rest                    *restRuntime
-	computerName            string
-	signedInAccount         string
-	admin                   bool
-	powerShellPath          string
-	powerShellVersion       string
-	defaultOutputRoot       string
-	state                   internalState
-	logs                    []logEntry
-	nextLogIndex            int
-	completedCollectors     map[string]bool
-	cmd                     *exec.Cmd
-	launcherLog             *os.File
-	temporaryDirectory      string
-	aclControlPath          string
-	server                  *http.Server
-	shutdown                chan struct{}
-	shutdownOnce            sync.Once
-	lastClientActivity      time.Time
-	pageReads               map[*http.Request]struct{} // the page's requests being answered (rule 378)
-	lmTelling               sync.Map                   // jobs whose target is told of a rollback when it answers (rule 398)
-	moveHoldUntil           time.Time                  // a rollback of a live move goes on until then (rule 378)
-	webViewSetupRunning     bool
-	elevationPending        bool
-	browserCmd              *exec.Cmd
-	webView                 *webViewHost
+	rest                *restRuntime
+	computerName        string
+	signedInAccount     string
+	admin               bool
+	powerShellPath      string
+	powerShellVersion   string
+	defaultOutputRoot   string
+	state               internalState
+	logs                []logEntry
+	nextLogIndex        int
+	completedCollectors map[string]bool
+	cmd                 *exec.Cmd
+	launcherLog         *os.File
+	temporaryDirectory  string
+	aclControlPath      string
+	server              *http.Server
+	shutdown            chan struct{}
+	shutdownOnce        sync.Once
+	lastClientActivity  time.Time
+	pageReads           map[*http.Request]struct{} // the page's requests being answered (rule 378)
+	lmTelling           sync.Map                   // jobs whose target is told of a rollback when it answers (rule 398)
+	moveHoldUntil       time.Time                  // a rollback of a live move goes on until then (rule 378)
+	webViewSetupRunning bool
+	elevationPending    bool
+	browserCmd          *exec.Cmd
+	webView             *webViewHost
+	nativeWindowOpen    bool // the native window is open (docs/NATIVE_UI.md)
+	// nativeWindowHWND and nativeWindowClose let the updater confirm a
+	// healthy start and close the native window before an install, as it
+	// does for the built-in WebView2 window.
+	nativeWindowHWND        uintptr
+	nativeWindowClose       func()
 	browserProfileDirectory string
 	loadedReportPath        string
 	loadedReportPackage     string
@@ -1323,12 +1329,20 @@ func newApplication() (*application, error) {
 		signedInAccount:     signedInAccountName(),
 		admin:               isAdministrator(),
 		powerShellPath:      psPath,
-		powerShellVersion:   queryPowerShellVersion(psPath),
 		defaultOutputRoot:   defaultOutputRoot(),
 		completedCollectors: make(map[string]bool),
 		shutdown:            make(chan struct{}),
 		lastClientActivity:  time.Now(),
 	}
+	// Reading the PowerShell version starts a PowerShell and took about
+	// 0.75 s on Server 2025, most of the app's start. The page only shows
+	// it, so it is read in the background (docs/NATIVE_UI.md).
+	go func() {
+		version := queryPowerShellVersion(psPath)
+		app.mu.Lock()
+		app.powerShellVersion = version
+		app.mu.Unlock()
+	}()
 	app.state = internalState{
 		Status: "idle",
 		Phase:  "Ready", Message: "Choose an output directory and review the collection scope.",
@@ -2682,6 +2696,10 @@ func (a *application) idleMonitor() {
 			if a.webView != nil && a.webView.alive() {
 				idleFor = 0
 			}
+			// The native window's close is authoritative too.
+			if a.nativeWindowOpen {
+				idleFor = 0
+			}
 			// Never abandon work part way through: wait for it to finish even
 			// if the interface has gone away (rule 363).
 			if a.idleWorkRunningLocked() {
@@ -3072,7 +3090,7 @@ func runManager() {
 		waitForProcessExit(pid, 60*time.Second)
 	}
 	// Before anything is loaded: a second copy would run the same jobs.
-	if !onlyOpenCopy() {
+	if !onlyOpenCopy(healthToken != "") {
 		return
 	}
 
@@ -3123,6 +3141,10 @@ func runManager() {
 }
 
 func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID string) bool {
+	if nativeWindowRequested() && app.openNativeWindow(url) {
+		app.logUpdate("Opened the native window (%s)", nativeWindowEnv)
+		return true
+	}
 	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+profileID))
 	if openErr != nil {
 		// Managed PCs often turn off guest browsing. Show the same interface in

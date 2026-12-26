@@ -9,7 +9,10 @@ type Slider struct {
 	Min, Max, Step, Value float64
 	// OnChange runs while the value changes (the input event).
 	OnChange func(float64)
-	drag     bool
+	// Thick is the browser's own range input: an 8 px track over the whole
+	// width.
+	Thick bool
+	drag  bool
 }
 
 // NewSlider makes a slider; step 0 means 1.
@@ -49,10 +52,15 @@ func (s *Slider) Paint(x *Ctx, c Canvas) {
 	tx := x0 + (x1-x0)*s.frac()
 	accent := t.Accent
 	if s.Disabled {
-		accent = accent.WithAlpha(0.45)
+		// The browser draws a disabled range in gray.
+		accent = Mix(t.Text, 0.3, t.Input)
 	}
-	c.FillRoundRect(Rect{x0 - 2, cy - 2, x1 - x0 + 4, 4}, 2, Mix(t.Text, 0.22, t.Input))
-	c.FillRoundRect(Rect{x0 - 2, cy - 2, tx - x0 + 2, 4}, 2, accent)
+	out, h := 2.0, 4.0
+	if s.Thick {
+		out, h = sliderThumb/2, 8
+	}
+	c.FillRoundRect(Rect{x0 - out, cy - h/2, x1 - x0 + 2*out, h}, h/2, Mix(t.Text, 0.22, t.Input))
+	c.FillRoundRect(Rect{x0 - out, cy - h/2, tx - x0 + out, h}, h/2, accent)
 	thumb := Rect{tx - sliderThumb/2, cy - sliderThumb/2, sliderThumb, sliderThumb}
 	if x.Hovered(s) || s.drag {
 		accent = accent.Brightness(1.08)

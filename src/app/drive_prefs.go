@@ -20,6 +20,7 @@ func init() {
 	screens.UpdKept = "settings and logs"
 	screens.UpdAsk = "Nothing on your drives changes."
 	screens.UpdBusy = "A drive is being changed or copied. Install the update when that is finished."
+	screens.UpdBusyAsk = screens.UpdBusy
 }
 
 // mvPrefs is Settings\window.json. Keys this version does not know stay as

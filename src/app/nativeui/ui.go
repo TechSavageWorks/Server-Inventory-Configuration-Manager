@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"math"
+	"strings"
 	"time"
 )
 
@@ -29,6 +30,9 @@ type Ctx struct {
 
 // Invalidate requests a repaint.
 func (x *Ctx) Invalidate() {
+	if x.UI != nil && x.UI.adopting {
+		return
+	}
 	if x.Host != nil {
 		x.Host.Invalidate()
 	}
@@ -175,12 +179,19 @@ type UI struct {
 	// browser zooms the page with it (the Interface size).
 	CtrlWheel func(x *Ctx, e *Event)
 
+	// adopting is true while keepFocus hands the focus to a control's new
+	// copy: nothing looks different, so nothing is drawn again.
+	adopting     bool
 	tooltip      string
 	tooltipAt    Point
 	tooltipTimer func()
 	// tipPart is the TipAt text the pending or shown tooltip came from, so
 	// moving onto another part of the same control (a grip) restarts it.
 	tipPart string
+	// tipCard is the card that shows for a part of the control under the
+	// pointer, and tipCardAt that part (TipCarder).
+	tipCard   Widget
+	tipCardAt Rect
 }
 
 // NewUI makes the interface for a window.
@@ -270,6 +281,7 @@ func (u *UI) Paint(c Canvas) {
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}
+	u.paintTipCard(x, c, win)
 }
 
 // Open shows an overlay and returns a function that closes it.
@@ -460,7 +472,7 @@ func (u *UI) Dispatch(e *Event) {
 			u.bubble(target, e)
 		}
 		if x.Host != nil {
-			x.Host.SetCursor(u.cursorAt(u.hover))
+			u.showCursor(x)
 		}
 	case MouseDown:
 		u.clearCopyDragHint()
@@ -512,9 +524,14 @@ func (u *UI) Dispatch(e *Event) {
 		}
 	case MouseWheel:
 		taken := false
+		u.hideTooltip()
 		if t := u.hit(e.Pos); t != nil {
 			taken = u.bubble(t, e)
 			x.Invalidate()
+		}
+		if taken && u.capture == nil {
+			// Another part may be under the resting pointer now.
+			u.Dispatch(&Event{Kind: MouseMove, Pos: e.Pos, Mods: e.Mods, Time: e.Time})
 		}
 		if !taken && e.Ctrl() && u.CtrlWheel != nil {
 			u.CtrlWheel(x, e)
@@ -572,6 +589,9 @@ func (u *UI) bubble(target Widget, e *Event) bool {
 	root := u.rootOf(target)
 	for w := target; w != nil; w = Parent(root, w) {
 		if w.Base().Disabled {
+			if e.Kind == MouseWheel {
+				continue // the wheel scrolls what the control sits in
+			}
 			return false
 		}
 		if w.Event(x, e) {
@@ -607,6 +627,7 @@ type TipAter interface {
 }
 
 func (u *UI) setHover(w Widget, p Point) {
+	u.syncTipCard(w, p)
 	if w == u.hover {
 		if ta, ok := w.(TipAter); ok && ta.TipAt(p) != u.tipPart {
 			u.hideTooltip()
@@ -673,6 +694,9 @@ func (u *UI) armTooltip(w Widget, p Point) {
 }
 
 func tooltipOf(root, w Widget) string {
+	if b, ok := w.(*Button); ok && b.Disabled {
+		return offReason(root, b)
+	}
 	for p := w; p != nil; p = Parent(root, p) {
 		if p.Base().Tooltip != "" {
 			return p.Base().Tooltip
@@ -690,6 +714,18 @@ func (u *UI) hideTooltip() {
 		u.tooltip = ""
 		u.Ctx.Invalidate()
 	}
+}
+
+// showCursor gives the pointer the shape or picture of what it is over.
+func (u *UI) showCursor(x *Ctx) {
+	if u.hover != nil && !u.hover.Base().Disabled {
+		if p := u.hover.Base().CursorPic; p != nil {
+			if h, ok := x.Host.(CursorImageHost); ok && h.SetCursorImage(p) {
+				return
+			}
+		}
+	}
+	x.Host.SetCursor(u.cursorAt(u.hover))
 }
 
 func (u *UI) cursorAt(w Widget) Cursor {
@@ -806,9 +842,13 @@ const tooltipMaxW = 420.0
 func paintTooltip(x *Ctx, c Canvas, s string, at Point, win Rect) {
 	f := x.Theme.SansFont(11, WeightNormal)
 	maxW := math.Min(tooltipMaxW, win.W-24)
-	lines := []string{s}
-	if c.MeasureText(f, s).W > maxW {
-		lines = wrapText(x, f, s, maxW)
+	var lines []string
+	for _, s := range strings.Split(s, "\n") {
+		if c.MeasureText(f, s).W > maxW {
+			lines = append(lines, wrapText(x, f, s, maxW)...)
+		} else {
+			lines = append(lines, s)
+		}
 	}
 	lh := c.MeasureText(f, "Ag").H
 	w := 0.0

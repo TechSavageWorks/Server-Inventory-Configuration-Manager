@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -42,6 +43,12 @@ type Options struct {
 	// OnSettingChange runs on the UI thread when a Windows setting changes
 	// (light or dark apps among them).
 	OnSettingChange func()
+	// OnFault, when set, hears of a fault in the interface's own code (its
+	// value and stack) once the window has painted, and the window stays
+	// open: copies and cutovers run in the same process, so a fault in a
+	// screen must not end them. A fault before the first paint still ends
+	// the program, so an update that can't open is rolled back.
+	OnFault func(fault any, stack []byte)
 }
 
 // Window is one top-level window that hosts a nativeui.UI. All methods except
@@ -51,9 +58,12 @@ type Window struct {
 	dropTarget     *oleFileTarget
 	dropApartment  bool
 	dropRegistered bool
+	acc            accState
 	UI             *nativeui.UI
 	opts           Options
-	scale          float64
+	// painted is set once the window has shown its first picture.
+	painted bool
+	scale   float64
 	// dpiScale is the monitor's DIP-to-pixel factor; scale is dpiScale times
 	// zoom, the user's Interface size (1 = full size).
 	dpiScale float64
@@ -69,6 +79,7 @@ type Window struct {
 	timers    map[uintptr]func()
 	nextTimer uintptr
 	cursor    nativeui.Cursor
+	pic       cursorPic
 	tracking  bool
 	buttons   int
 	lastClick struct {
@@ -375,9 +386,25 @@ func (w *Window) runPosted() {
 	w.posted = nil
 	w.mu.Unlock()
 	for _, fn := range fns {
-		fn()
+		w.guarded(fn)
 	}
 	w.Invalidate()
+}
+
+// guarded runs fn; a fault in it is reported (OnFault) and goes no further.
+func (w *Window) guarded(fn func()) {
+	defer w.fault()
+	fn()
+}
+
+// fault is deferred around the interface's code.
+func (w *Window) fault() {
+	if w.opts.OnFault == nil || !w.painted {
+		return
+	}
+	if r := recover(); r != nil {
+		w.opts.OnFault(r, debug.Stack())
+	}
 }
 
 // Host implementation.
@@ -387,6 +414,7 @@ func (w *Window) Invalidate() { call(pInvalidateRect, w.hwnd, 0, 0) }
 func (w *Window) SetCursor(c nativeui.Cursor) {
 	w.cursor = c
 	call(pSetCursor, cursorHandle(c))
+	w.pic.drop()
 }
 
 func cursorHandle(c nativeui.Cursor) uintptr {
@@ -524,9 +552,21 @@ func (w *Window) onPaint() {
 	}
 	c.bits, c.w, c.h = w.back.bits, w.back.w, w.back.h
 	c.begin()
+	whole := false
+	defer func() {
+		// A fault half way leaves its clips on the DC: start on a new one.
+		if !whole {
+			c.end()
+			w.freeBack()
+		}
+	}()
 	w.UI.Layout()
+	if c.hear != nil {
+		c.hear.Reset()
+	}
 	w.UI.Paint(c)
 	c.end()
+	whole, w.painted = true, true
 	call(pBitBlt, hdc, 0, 0, uintptr(w.back.w), uintptr(w.back.h), w.back.dc, 0, 0, srcCopy)
 }
 
@@ -610,6 +650,13 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	if w == nil {
 		return call(pDefWindowProcW, hwnd, uintptr(m), wp, lp)
 	}
+	if m != wmDestroy {
+		defer w.fault()
+	}
+	return w.message(hwnd, m, wp, lp)
+}
+
+func (w *Window) message(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	switch m {
 	case wmDropFiles:
 		w.receiveFiles(wp)
@@ -620,7 +667,12 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 	case wmPaint:
 		w.onPaint()
+		w.afterPaint()
 		return 0
+	case wmGetObject:
+		if r, ok := w.getObject(wp, lp); ok {
+			return r
+		}
 	case wmEraseBkgnd:
 		return 1
 	case wmSize:
@@ -676,7 +728,11 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmSetCursor:
 		if lp&0xFFFF == htClient {
-			call(pSetCursor, cursorHandle(w.cursor))
+			if w.pic.handle != 0 {
+				call(pSetCursor, w.pic.handle)
+			} else {
+				call(pSetCursor, cursorHandle(w.cursor))
+			}
 			return 1
 		}
 	case wmMouseMove:
@@ -785,6 +841,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		w.closeAccess()
 		w.revokeOLEDrop()
 		w.trackPlacement()
 		w.reportPlacement()

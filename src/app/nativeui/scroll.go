@@ -14,7 +14,10 @@ type Scroll struct {
 	Content Widget
 	Offset  float64
 	// MaxH caps the measured height (max-height with overflow:auto).
-	MaxH float64
+	// Between, when set, gives the least and most height it measures, for
+	// a window as tall as its content between the two.
+	Between func(x *Ctx) (min, max float64)
+	MaxH    float64
 	// HoverBar draws the bar only while the pointer is over the area or the
 	// bar is dragged (the sidebar's overlay scroll bar).
 	HoverBar bool
@@ -28,8 +31,10 @@ type Scroll struct {
 	// the area's full height and scrolls only while that is under MinH.
 	MinH    float64
 	content Size
-	drag    bool
-	grab    float64
+	// stale asks the next paint to place the content again (Reveal).
+	stale bool
+	drag  bool
+	grab  float64
 }
 
 // NewScroll wraps content.
@@ -62,6 +67,10 @@ func (s *Scroll) Measure(x *Ctx, avail Size) Size {
 	}
 	if s.MaxH > 0 && m.H > s.MaxH {
 		m.H = s.MaxH
+	}
+	if s.Between != nil {
+		lo, hi := s.Between(x)
+		m.H = math.Max(lo, math.Min(hi, m.H))
 	}
 	return m
 }
@@ -104,6 +113,10 @@ func (s *Scroll) thumb() Rect {
 }
 
 func (s *Scroll) Paint(x *Ctx, c Canvas) {
+	if s.stale {
+		s.stale = false
+		s.Layout(x, s.Bounds)
+	}
 	c.PushClip(s.Bounds)
 	if Visible(s.Content) {
 		s.Content.Paint(x, c)
@@ -136,6 +149,22 @@ func (s *Scroll) ScrollTo(x *Ctx, top, bottom float64) {
 		s.Offset = bottom - s.Bounds.H
 	}
 	s.Layout(x, s.Bounds)
+}
+
+// Reveal moves the content as little as shows the lines from top to bottom
+// (window coordinates); the next layout places it.
+func (s *Scroll) Reveal(top, bottom float64) {
+	d := 0.0
+	if top < s.Bounds.Y {
+		d = top - s.Bounds.Y
+	} else if bottom > s.Bounds.Bottom() {
+		d = bottom - s.Bounds.Bottom()
+	}
+	if d == 0 {
+		return
+	}
+	s.Offset = clamp(s.Offset+d, 0, s.max())
+	s.stale = true
 }
 
 func (s *Scroll) Event(x *Ctx, e *Event) bool {

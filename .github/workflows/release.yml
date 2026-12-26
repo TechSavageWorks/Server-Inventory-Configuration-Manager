@@ -268,6 +268,9 @@ jobs:
           if ($env:GOOGLE_DESKTOP_ID -and $env:GOOGLE_DESKTOP_KEY) {
             $flags += " -X main.alGoogleID=$env:GOOGLE_DESKTOP_ID -X main.alGoogleDesktopKey=$env:GOOGLE_DESKTOP_KEY"
           }
+          # A signed test build of the native interface opens it on a plain
+          # double-click; SIMM_NATIVE_WINDOW=0 turns that off (docs/NATIVE_UI.md).
+          if ('${{ steps.version.outputs.preview }}' -eq 'true') { $flags += ' -X main.nativeWindowDefault=1' }
           go build -trimpath -ldflags $flags -o .\build\Server-Inventory-Configuration-Manager.exe ./src/app
       - name: Sign the executable before validation and checksums
         if: steps.signing.outputs.enabled == 'true'

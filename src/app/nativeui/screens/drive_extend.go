@@ -210,7 +210,7 @@ type growWin struct {
 	last                      *GrowActivity
 	draw                      func(int64, *GrowPlan)
 
-	stepper                     *ui.Stepper
+	stepper                     *ui.HeadSteps
 	context                     *ui.Label
 	target, letter, server      *ui.Select
 	rescan, match, add, connect *ui.Button
@@ -231,6 +231,7 @@ type growWin struct {
 	warning                     *ui.Label
 	backup                      *ui.Checkbox
 	status, stamp               *ui.Label
+	statusBox                   *ui.Box
 	lastBtn, back, reviewBtn    *ui.Button
 	apply, retry, done          *ui.Button
 }
@@ -254,17 +255,18 @@ func (w *growWin) build() {
 	if ctxText == "" {
 		ctxText = "Choose this computer or a paired Windows Target Service. Review the plan before making changes."
 	}
-	w.stepper = ui.NewStepper("Size", "Review", "Result")
+	w.stepper = ui.NewHeadSteps("Size", "Review", "Result")
 	w.context = formHelp(ctxText)
 	w.target = pageSelect(nil, "")
 	w.target.OnChange = func(string) { w.letter.Options = nil; w.read("", false) }
 	w.letter = pageSelect(nil, "")
 	w.letter.OnChange = func(v string) { w.read(v, false) }
 	w.rescan = ui.SecondaryButton("Rescan", "refresh", func() { w.read(w.letter.Value, true) })
-	pick := endRow(grow(formField("Windows target", w.target)), formField("Drive", w.letter), w.rescan)
-	w.layout = ui.VBox(8)
+	pick := growRow(grow(growField("Windows target", w.target)), growField("Drive", w.letter), growBtn(w.rescan))
+	w.letter.FixedW = 100
+	w.layout = growPanel()
 	w.layout.Hidden = true
-	w.size = formInput("Enter a size", 160)
+	w.size = formInput("Enter a size", 0)
 	w.size.OnChange = func(v string) {
 		f, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
 		w.free = w.available > 0 && v == growDisplay(w.available) && int64(f*float64(growGiBn)) >= w.available
@@ -283,7 +285,7 @@ func (w *growWin) build() {
 			w.setSize(n, n == w.available)
 			w.say("", false)
 		})
-		b.Small = true
+		growPreset(b)
 		w.presets = append(w.presets, b)
 	}
 	w.suggest = ui.SecondaryButton("", "", func() {
@@ -294,7 +296,7 @@ func (w *growWin) build() {
 		w.setSize(w.suggested, w.suggested == w.available)
 		w.say("", false)
 	})
-	w.suggest.Small = true
+	growPreset(w.suggest)
 	w.slider = ui.NewSlider(0, 1, 0, func(v float64) {
 		n := w.start + int64(v)*w.tick
 		if n > w.span {
@@ -311,17 +313,29 @@ func (w *growWin) build() {
 			w.say("", false)
 		}
 	})
-	presetRow := ui.HBox(6, w.presets[0], w.presets[1], w.presets[2], w.suggest)
-	adjust := ui.VBox(6, presetRow, w.slider)
-	adjust.Base().Grow = 1
-	sizeRow := endRow(formField("Final size in Windows (GiB)", w.size), adjust, w.freeBtn)
+	presetRow := ui.HBox(5, w.presets[0], w.presets[1], w.presets[2], w.suggest)
+	presetRow.Wrap, presetRow.RowGap = true, 5
+	sl := ui.VBox(0, w.slider)
+	sl.Style.Padding = ui.Insets{Top: 5, Bottom: 1}
+	adjust := ui.VBox(0, presetRow, sl)
+	sizeRow := &growSizes{}
+	sizeRow.Children = []ui.Widget{growField("Final size in Windows (GiB)", w.size), adjust, growBtn(w.freeBtn)}
+	w.size.FontSize, w.size.Weight = 16, ui.WeightSemibold
 	w.hint = ui.VBox(4)
+	w.hint.Style.Padding.Top = 9
+	w.hint.Hidden = true
+	w.unread()
 	w.server = pageSelect(nil, "")
 	w.server.OnChange = func(string) { w.selected(); w.say("", false) }
 	w.match = ui.SecondaryButton("Read Scale", "", func() { w.doMatch(nil) })
 	w.add = ui.SecondaryButton("Connect to Scale…", "", func() { w.setSigning(!w.signing); w.say("", false) })
 	w.forget = ui.NewLinkButton("Disconnect", w.doForget)
-	hostRow := endRow(grow(formField("Virtual disk", w.server)), w.match, w.add, w.forget)
+	hostRow := growRow(grow(growField("Virtual disk", w.server)), growBtn(w.match), growBtn(w.add), w.forget)
+	host := ui.VBox(0, hostRow)
+	host.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Insets{Top: growGap(x) + 1}}
+	}
+	hostTop := &growLine{}
 	w.host = formInput("hc3.example.com", 0)
 	w.user = formInput("", 0)
 	w.pass = formInput("", 0)
@@ -337,19 +351,23 @@ func (w *growWin) build() {
 	w.cert.Tone = ui.ToneWarn
 	w.cert.Hidden = true
 	w.connect = ui.SecondaryButton("Connect", "", w.doConnect)
-	w.signIn = ui.VBox(8,
-		endRow(grow(formField("Scale cluster", w.host)), grow(formField("Account", w.user)), grow(formField("Password", w.pass))),
+	w.signIn = growPanel()
+	w.signIn.Gap = 8
+	w.signIn.Children = append(w.signIn.Children,
+		growRow(grow(growField("Scale cluster", w.host)), grow(growField("Account", w.user)), grow(growField("Password", w.pass))),
 		formHelp("This connection stays in memory until you disconnect, replace it or close the application."),
-		w.cert, ui.HBox(0, w.connect, ui.Spacer()))
+		w.cert, ui.HBox(0, growBtn(w.connect), ui.Spacer()))
 	w.scaleNote = ui.VBox(6)
-	w.editor = ui.VBox(12, pick, w.layout, sizeRow, w.hint, hostRow, w.signIn, w.scaleNote)
-	w.change = ui.VBox(8)
+	w.scaleNote.Style.Padding.Top = 9
+	w.editor = ui.VBox(0, pick, growSpace(w.layout), sizeRow, w.hint, growAbove(hostTop), host, growAbove(w.signIn), w.scaleNote)
+	w.change = growPanel()
 	w.steps = ui.VBox(6)
 	w.warning = formHelp("")
+	w.warning.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#77430d"), ui.TwinText) }
 	w.backup = ui.NewCheckbox("I have a current, restorable backup of this Windows target.", false, func(bool) { w.syncBusy() })
-	w.reviewPane = ui.VBox(12, w.change, w.steps, w.warning, w.backup)
-	w.result = ui.VBox(8)
-	body := ui.VBox(12, w.stepper, w.context, w.editor, w.reviewPane, w.result)
+	w.reviewPane = ui.VBox(12, w.change, w.steps, growWarn(w.warning), growWarn(w.backup))
+	w.result = ui.VBox(9)
+	body := ui.VBox(6, w.context, w.editor, w.reviewPane, w.result)
 
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap = true
@@ -371,9 +389,21 @@ func (w *growWin) build() {
 		}
 	})
 	w.done = ui.PrimaryButton("Done", func() { w.close() })
-	w.d = ui.NewDrawer("Extend Windows drive", body, w.lastBtn, w.back, w.reviewBtn, w.apply, w.retry, w.done)
-	w.d.Width = 865
-	w.d.SetFootLead(w.stamp, w.status)
+	w.d = ui.NewDrawer("Extend Windows drive", body, w.lastBtn, w.back, w.reviewBtn, w.apply, w.retry, w.done).Center(808)
+	w.d.SetLook(ui.DrawerLook{Mark: "M5 4h7M5 4l-3 10v5a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-5l-1-3M2 14h20M6 17h.5M10 17h.5M17 10V2m-3.5 3.5L17 2l3.5 3.5",
+		Title: 19, TitleMin: 17, SubSize: 12, PadX: [3]float64{12, 1.6, 22}, HeadTop: 11.5, HeadBottom: 11.5, BodyTop: 11.5, BodyBottom: 11.5, FootY: 11, FootFill: "#f9fbfe", Steps: w.stepper})
+	for _, b := range []*ui.Button{w.lastBtn, w.back, w.retry} {
+		growBtn(b)
+	}
+	for _, b := range []*ui.Button{w.reviewBtn, w.apply, w.done} {
+		growBtn(b)
+		b.Height, b.PadX = 37, 17
+	}
+	w.reviewBtn.IconSize, w.reviewBtn.Gap, w.reviewBtn.IconEnd = 16, 7, true
+	w.reviewBtn.IconFn = func(c ui.Canvas, r ui.Rect, col ui.Color) {
+		ui.DrawIcon24(c, "M4 12h16m-7-7 7 7-7 7", r, col, 1.9)
+	}
+	w.d.SetFootRows(w.growStatus(), w.stamp)
 	w.d.OnClose = func() {
 		running := w.step == "running" && w.op != ""
 		w.closed = true
@@ -418,9 +448,10 @@ func (w *growWin) say(t string, bad bool) {
 		}
 		bad = t != ""
 	}
-	w.status.Text, w.status.Tone = t, ui.ToneMuted
+	w.status.Text, w.status.Tone, w.status.Weight = t, ui.ToneMuted, ui.WeightNormal
+	w.statusBox.Hidden = t == ""
 	if bad {
-		w.status.Tone = ui.ToneBad
+		w.status.Tone, w.status.Weight = ui.ToneBad, ui.WeightSemibold
 	}
 	w.relayout()
 }
@@ -430,7 +461,7 @@ func (w *growWin) setStamp(t string) {
 		w.stamp.Text = ""
 		return
 	}
-	w.stamp.Text = t + " · " + time.Now().Format("3:04:05 PM")
+	w.stamp.Text = t + " · " + clockOf(time.Now(), true)
 }
 
 // syncBusy is growBusy.
@@ -638,14 +669,16 @@ func (w *growWin) doForget() {
 	})
 }
 
-func growScaleRows(f *GrowFacts, s *GrowScale) [][2]string {
+// growScaleRows are the matched disk's facts: the label, the value and
+// what its copy button copies.
+func growScaleRows(f *GrowFacts, s *GrowScale) [][3]string {
 	diff := growCount(absInt64(s.Capacity-f.DiskBytes)) + " bytes"
 	if s.Capacity > f.DiskBytes {
 		diff += " more on Scale"
 	} else if s.Capacity < f.DiskBytes {
 		diff += " more in Windows"
 	}
-	return [][2]string{{"Matched by", s.Match}, {"VM ID", s.VMID}, {"Disk ID", s.ID},
+	return [][3]string{{"Matched by", s.Match}, {"VM ID", s.VMID, s.VMID}, {"Disk ID", s.ID, s.ID},
 		{"Scale", growGB(s.Capacity) + " (decimal) · " + growGiB(s.Capacity) + " · " + growCount(s.Capacity) + " bytes"},
 		{"Windows", growGiB(f.DiskBytes) + " · " + growCount(f.DiskBytes) + " bytes"}, {"Difference", diff}}
 }
@@ -658,21 +691,29 @@ func absInt64(n int64) int64 {
 }
 
 // detailsLink is growDetails as a right-side drawer (rule 330).
-func (w *growWin) detailsLink(label string, rows [][2]string) ui.Widget {
-	return ui.HBox(0, ui.NewLinkButton(label, func() {
-		var kids []ui.Widget
+func (w *growWin) detailsLink(label string, rows [][3]string) ui.Widget {
+	link := ui.NewLinkButton(label+"  ›", func() {
+		var facts []defRow
 		for _, r := range rows {
 			if r[1] == "" {
 				continue
 			}
 			v := ui.Text(r[1], 12.5, ui.WeightNormal, ui.ToneText)
 			v.Wrap = true
-			kids = append(kids, ui.VBox(2, ui.Text(r[0], 12, ui.WeightSemibold, ui.ToneMuted), v))
+			v.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#243b5a"), ui.TwinText) }
+			dd := ui.Widget(v)
+			if r[2] != "" {
+				v.Shrink = true
+				dd = copyAfter(v, r[2], r[0])
+			}
+			facts = append(facts, defRow{ui.Text(r[0], 12.5, ui.WeightNormal, ui.ToneMuted), dd})
 		}
-		dr := ui.NewDrawer(label, ui.VBox(10, kids...))
+		dr := ui.NewDrawer(label, newDefGrid(12, 5, facts...))
 		dr.Width = 560
 		dr.Open(w.x)
-	}), ui.Spacer())
+	})
+	link.Bare, link.Label = true, label
+	return ui.HBox(0, link, ui.Spacer())
 }
 
 // scaleReadout is growScaleReadout.
@@ -793,6 +834,12 @@ func (w *growWin) limit(d *growAnswer) {
 	}
 }
 
+// unread is how the size's controls stand before a drive is read.
+func (w *growWin) unread() {
+	w.slider.Value, w.slider.Disabled = w.slider.Max, true
+	w.freeBtn.Disabled, w.suggest.Hidden = true, true
+}
+
 // controls is growControls.
 func (w *growWin) controls() {
 	f := w.facts
@@ -803,6 +850,7 @@ func (w *growWin) controls() {
 	w.suggest.Hidden = w.suggested == 0 || blocked
 	if w.suggested > 0 {
 		w.suggest.Text = "Suggested · " + growGiB(w.suggested)
+		w.suggest.Tooltip = "Migration estimate with headroom · " + growGiB(w.suggested)
 	}
 	for i, b := range w.presets {
 		var n int64
@@ -905,6 +953,7 @@ func (w *growWin) sketch(n int64) *GrowPlan {
 func (w *growWin) sizeHint() {
 	f := w.facts
 	w.hint.Children = nil
+	defer func() { w.hint.Hidden = len(w.hint.Children) == 0 }()
 	value, _ := strconv.ParseFloat(strings.TrimSpace(w.size.Value), 64)
 	n := w.exact
 	if w.free {
@@ -1156,11 +1205,11 @@ func (w *growWin) doReview() {
 		if draw != nil {
 			draw(p.Bytes, p)
 		}
-		rows := [][2]string{{"Windows drive", fmt.Sprintf("%s · %s: · Disk %d · Partition %d", pf.Computer, pf.Letter, pf.Disk, pf.Part)},
-			{"Final partition", growCount(p.Bytes) + " bytes"}}
+		rows := [][3]string{{"Windows drive", fmt.Sprintf("%s · %s: · Disk %d · Partition %d", pf.Computer, pf.Letter, pf.Disk, pf.Part)},
+			{"Final partition", growCount(p.Bytes) + " bytes", strconv.FormatInt(p.Bytes, 10)}}
 		var steps []string
 		if s != nil {
-			rows = append(rows, [2]string{"Scale", p.Server + " · " + s.VM})
+			rows = append(rows, [3]string{"Scale", p.Server + " · " + s.VM})
 			rows = append(rows, growScaleRows(pf, s)...)
 			steps = append(steps, "Create, verify and keep a snapshot of "+s.VM+" on Scale ("+p.Server+").")
 			if p.DiskBytes > pf.DiskBytes {
@@ -1175,7 +1224,9 @@ func (w *growWin) doReview() {
 		if s != nil {
 			label = "Scale and Windows disk details"
 		}
-		w.change.Children = append(w.change.Children, w.detailsLink(label, rows))
+		more := ui.VBox(8, &growLine{}, w.detailsLink(label, rows))
+		more.Style.Padding.Top = 10
+		w.change.Children = append(w.change.Children, more)
 		if p.RecoveryBytes > 0 {
 			rp := ""
 			if pf.Recovery > 0 {
@@ -1191,12 +1242,7 @@ func (w *growWin) doReview() {
 		if w.o.Live {
 			steps = append(steps, "Refresh this target's drive sizes and migration checks.")
 		}
-		w.steps.Children = nil
-		for i, t := range steps {
-			l := ui.Text(strconv.Itoa(i+1)+".  "+t, 12.5, ui.WeightNormal, ui.ToneText)
-			l.Wrap = true
-			w.steps.Children = append(w.steps.Children, l)
-		}
+		w.steps.Children = []ui.Widget{newGrowSteps(steps, false)}
 		w.warning.Text = "Disk growth cannot be undone here. Have a current backup before proceeding."
 		if p.RecoveryBytes > 0 {
 			w.warning.Text = "Disk growth cannot be undone here. Keep an independent backup in case recovery needs repair."
@@ -1227,16 +1273,14 @@ func (w *growWin) track(a GrowActivity) {
 	switch {
 	case a.After != nil && a.Success:
 		f := a.After
-		kids = append(kids, growNote("verify", fmt.Sprintf("%s · %s: verified at %s on disk %d.", f.Computer, f.Letter, growGiB(f.Bytes), f.Disk), ui.ToneGood))
+		kids = append(kids, growTitle("verify", fmt.Sprintf("%s · %s: verified at %s on disk %d.", f.Computer, f.Letter, growGiB(f.Bytes), f.Disk), "#087561"))
 	case a.Running:
-		kids = append(kids, growNote("refresh", "Extending the Windows drive…", ui.ToneText))
+		kids = append(kids, growTitle("refresh", "Extending the Windows drive…", "#1b2333"))
 	default:
-		kids = append(kids, growNote("safetyWarn", "Review the last confirmed step before trying again.", ui.ToneWarn))
+		kids = append(kids, growTitle("safetyWarn", "Review the last confirmed step before trying again.", "#884309"))
 	}
-	for i, s := range a.Steps {
-		l := ui.Text(strconv.Itoa(i+1)+".  "+s, 12.5, ui.WeightNormal, ui.ToneText)
-		l.Wrap = true
-		kids = append(kids, l)
+	if len(a.Steps) > 0 {
+		kids = append(kids, newGrowSteps(a.Steps, true))
 	}
 	if a.Backup != "" {
 		kids = append(kids, formHelp("Windows backup on the target · "+a.Backup))
@@ -1349,6 +1393,16 @@ func (w *growWin) hiddenStatus(id string) {
 		if d.Activity.Running {
 			continue
 		}
+		if w.x.UI != nil && w.x.UI.Notice != nil {
+			ok, text := d.Activity.Success, "Windows verified the drive extension."
+			if !ok {
+				if text = d.Activity.Error; text == "" {
+					text = "Open Extend Windows drive to see the result."
+				}
+				text = "Drive extension needs attention. " + text
+			}
+			w.onUI(func() { w.x.UI.Notice(text, !ok) })
+		}
 		if d.Activity.Success && w.o.OnDone != nil {
 			a, done := *d.Activity, w.o.OnDone
 			w.onUI(func() { done(a) })
@@ -1359,145 +1413,63 @@ func (w *growWin) hiddenStatus(id string) {
 
 // --- The drawn disk (growLayout) ---
 
-type growPiece struct {
-	id, kind string
-	start, n int64
-	label    string
-}
-
-func growKindColor(kind string) ui.Color {
-	switch kind {
-	case "data":
-		return ui.Hex("#2f6fe0")
-	case "extra":
-		return ui.Hex("#0da88f")
-	case "other":
-		return ui.Hex("#7184a2")
-	case "recovery":
-		return ui.Hex("#e89d29")
-	}
-	return ui.Hex("#dbe4f1")
-}
-
-// growStrip is .grow-strip: the regions of one row to the disk's scale.
-type growStrip struct {
-	ui.Node
-	pieces   []growPiece
-	total    int64
-	selected *string
-	onPick   func(string)
-}
-
-func (s *growStrip) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 15} }
-func (s *growStrip) Layout(_ *ui.Ctx, r ui.Rect)              { s.Bounds = r }
-func (s *growStrip) at(p ui.Point) string {
-	r := s.Bounds
-	if s.total <= 0 || !r.Contains(p) {
-		return ""
-	}
-	pick := ""
-	for _, pc := range s.pieces {
-		x := r.X + r.W*float64(pc.start)/float64(s.total)
-		wd := math.Max(4, r.W*float64(pc.n)/float64(s.total))
-		if p.X >= x && p.X <= x+wd {
-			pick = pc.id
-		}
-	}
-	return pick
-}
-func (s *growStrip) Event(_ *ui.Ctx, e *ui.Event) bool {
-	if e.Kind == ui.MouseDown && e.Button == 0 {
-		if id := s.at(e.Pos); id != "" && s.onPick != nil {
-			s.onPick(id)
-			return true
-		}
-	}
-	return false
-}
-func (s *growStrip) Paint(x *ui.Ctx, c ui.Canvas) {
-	r := s.Bounds
-	c.FillRoundRect(r, 4, x.Theme.Themed(ui.Hex("#eef3fa"), ui.TwinFill))
-	if s.total <= 0 {
-		return
-	}
-	sel := ""
-	if s.selected != nil {
-		sel = *s.selected
-	}
-	for _, pc := range s.pieces {
-		px := r.X + r.W*float64(pc.start)/float64(s.total)
-		if px > r.X+r.W-4 {
-			px = r.X + r.W - 4
-		}
-		wd := math.Max(2, r.W*float64(pc.n)/float64(s.total))
-		seg := ui.Rect{X: px, Y: r.Y, W: wd, H: r.H}
-		col := growKindColor(pc.kind)
-		if sel != "" && sel != pc.id {
-			col.A = 110
-		}
-		if pc.kind == "space" {
-			c.FillRect(seg, x.Theme.Themed(ui.Hex("#eef3fa"), ui.TwinFill))
-			c.PushClip(seg)
-			for hx := seg.X - r.H; hx < seg.X+seg.W; hx += 6 {
-				c.Line(ui.Point{X: hx, Y: seg.Y + seg.H}, ui.Point{X: hx + seg.H*0.7, Y: seg.Y}, 2, x.Theme.Themed(ui.Hex("#cbd7e8"), ui.TwinFill))
-			}
-			c.PopClip()
-			c.StrokeRoundRect(seg, 0, 1, ui.Hex("#bccfe6"))
-		} else {
-			c.FillRect(seg, col)
-		}
-		if sel == pc.id {
-			c.StrokeRoundRect(seg, 2, 2, x.Theme.Themed(ui.Hex("#101828"), ui.TwinText))
-		}
-	}
-}
-
 // drawLayout is growLayout: the drive's name, sizes, usage, the disk's
 // regions now and after, their keys and the selected region's facts. It
 // returns the function that redraws the preview for a size.
 func (w *growWin) drawLayout(box *ui.Box, f *GrowFacts) func(int64, *GrowPlan) {
 	box.Hidden = false
-	name := ui.Text(f.Computer+" · "+f.Letter+":", 13, ui.WeightBold, ui.ToneText)
-	top := ui.HBox(8, growIcon("disk", 16), name, ui.Spacer())
+	name := growText(f.Computer+" · "+f.Letter+":", 14, ui.WeightBold, "#183050")
+	top := ui.HBox(7, &growIconW{name: "disk", size: 17, color: "#2464c3"}, name, ui.Spacer())
 	top.Align = ui.AlignCenter
 	box.Children = []ui.Widget{top}
 	if f.DiskBytes == 0 || f.Bytes == 0 || f.Block != "" {
 		w.relayout()
 		return nil
 	}
-	top.Children = append(top.Children, formHelp(fmt.Sprintf("Disk %d · %s · %s", f.Disk, f.Style, growGiB(f.DiskBytes))))
-	nowN := ui.Text(growAmt(float64(f.Bytes)/float64(growGiBn))+" GiB", 18, ui.WeightBold, ui.ToneText)
-	arrow := ui.Text("→", 18, ui.WeightNormal, ui.ToneMuted)
-	finalN := ui.Text("", 18, ui.WeightBold, ui.ToneGood)
-	delta := ui.Text("", 12.5, ui.WeightSemibold, ui.ToneGood)
-	sizes := ui.HBox(8, nowN, arrow, finalN, delta)
+	top.Children = append(top.Children, growText(fmt.Sprintf("Disk %d · %s · %s", f.Disk, f.Style, growGiB(f.DiskBytes)), 13, ui.WeightNormal, "#475e7b"))
+	nowN := &growNum{text: growAmt(float64(f.Bytes) / float64(growGiBn)), color: "#1e385b"}
+	arrow := &growIconW{name: "go", size: 20, color: "#738ba9"}
+	finalN := &growNum{color: "#1556c0"}
+	delta := growText("", 13, ui.WeightBold, "#066551")
+	delta.Wrap = false
+	pill := ui.HBox(0, delta)
+	pill.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#d8f6ec"), ui.TwinFill), Radius: 13, Padding: ui.Insets{Top: 4, Right: 9, Bottom: 4, Left: 9}}
+	}
+	sizes := ui.HBox(11, nowN, arrow, finalN, pill)
 	sizes.Align = ui.AlignCenter
 	stats := ui.HBox(16, sizes, ui.Spacer())
 	stats.Align = ui.AlignCenter
+	stats.Style.Padding = ui.Insets{Top: 6, Bottom: 8}
 	if f.VolumeBytes > 0 && f.FreeBytes >= 0 && f.FreeBytes <= f.VolumeBytes {
 		used := 100 * (1 - float64(f.FreeBytes)/float64(f.VolumeBytes))
-		u := ui.VBox(2, ui.Text(growGiB(f.FreeBytes)+" free inside "+f.Letter+":", 12.5, ui.WeightSemibold, ui.ToneText),
-			formHelp(fmt.Sprintf("%d%% used · NTFS", int(math.Round(used)))),
-			&progressBar{Pct: int(math.Round(used))})
-		u.Base().FixedW = 230
+		words := ui.VBox(0, growText(growGiB(f.FreeBytes)+" free inside "+f.Letter+":", 13, ui.WeightBold, "#253f63"),
+			growText(fmt.Sprintf("%d%% used · NTFS", int(math.Round(used))), 13, ui.WeightNormal, "#4a5f7a"))
+		u := ui.HBox(8, &growRing{used: used}, words)
+		u.Align = ui.AlignCenter
 		stats.Children = append(stats.Children, u)
 	}
 	box.Children = append(box.Children, stats)
 
 	selected := ""
-	detail := formHelp("")
+	detail := growText("", 13, ui.WeightNormal, "#36506f")
+	detail.Wrap = true
+	fact := ui.VBox(8, &growLine{}, detail)
+	fact.Style.Padding.Top = 9
+	fact.Hidden = true
 	type key struct {
 		id     string
-		b      *ui.Button
-		amount string
+		b      *growKey
 		detail string
 	}
 	var keys []*key
 	var current []growPiece
 	var nowS, afterS *growStrip
-	afterCap := formHelp("Preview")
-	legend := ui.HBox(6)
-	legend.Wrap, legend.RowGap = true, 6
+	caption := func(t string) *ui.Label { return growText(t, 13, ui.WeightSemibold, "#455c79") }
+	afterCap := caption("Preview")
+	legend := ui.HBox(10)
+	legend.Wrap, legend.RowGap = true, 3
+	legend.Style.Padding.Top = 7
 	inspect := func(id string) {
 		if selected == id {
 			selected = ""
@@ -1506,22 +1478,18 @@ func (w *growWin) drawLayout(box *ui.Box, f *GrowFacts) func(int64, *GrowPlan) {
 		}
 		detail.Text = ""
 		for _, k := range keys {
-			k.b.Selected = k.id == selected
+			k.b.on = k.id == selected
 			if k.id == selected {
 				detail.Text = k.detail
 			}
 		}
+		fact.Hidden = detail.Text == ""
 		w.relayout()
 	}
 	addKey := func(id, kind, label, size, text string) *key {
-		k := &key{id: id, amount: size, detail: text}
-		k.b = ui.SecondaryButton(label+"  "+size, "", func() { inspect(id) })
-		k.b.Small = true
-		k.b.Tooltip = "Inspect " + label
-		dot := &ceDot{col: growKindColor(kind)}
-		row := ui.HBox(4, dot, k.b)
-		row.Align = ui.AlignCenter
-		legend.Children = append(legend.Children, row)
+		k := &key{id: id, detail: text}
+		k.b = newGrowKey(kind, label, size, func() { inspect(id) })
+		legend.Children = append(legend.Children, k.b)
 		keys = append(keys, k)
 		return k
 	}
@@ -1583,16 +1551,15 @@ func (w *growWin) drawLayout(box *ui.Box, f *GrowFacts) func(int64, *GrowPlan) {
 	}
 	gap(f.DiskBytes)
 	extra := addKey("add", "extra", "Added to "+f.Letter+":", "", "")
-	extraRow := legend.Children[len(legend.Children)-1]
 	nowS = &growStrip{selected: &selected, onPick: inspect}
 	afterS = &growStrip{selected: &selected, onPick: inspect}
-	nowCap := formHelp("Now")
-	nowCap.Base().FixedW, afterCap.Base().FixedW = 56, 56
-	nowRow := ui.HBox(8, nowCap, grow(nowS))
+	nowCap := caption("Now")
+	nowCap.Base().FixedW, afterCap.Base().FixedW = 50, 50
+	nowRow := ui.HBox(11, nowCap, grow(nowS))
 	nowRow.Align = ui.AlignCenter
-	afterRow := ui.HBox(8, afterCap, grow(afterS))
+	afterRow := ui.HBox(11, afterCap, grow(afterS))
 	afterRow.Align = ui.AlignCenter
-	box.Children = append(box.Children, nowRow, afterRow, legend, detail)
+	box.Children = append(box.Children, nowRow, growAfterRow(afterRow), legend, fact)
 	w.relayout()
 	return func(size int64, plan *GrowPlan) {
 		increase := int64(0)
@@ -1604,10 +1571,10 @@ func (w *growWin) drawLayout(box *ui.Box, f *GrowFacts) func(int64, *GrowPlan) {
 		if show {
 			total = plan.DiskBytes
 		}
-		arrow.Hidden, finalN.Hidden, delta.Hidden = increase == 0, increase == 0, increase == 0
-		afterRow.Hidden, extraRow.Base().Hidden = !show, !show
+		arrow.Hidden, finalN.Hidden, pill.Hidden = increase == 0, increase == 0, increase == 0
+		afterRow.Hidden, extra.b.Hidden = !show, !show
 		if increase > 0 {
-			finalN.Text = growAmt(float64(size)/float64(growGiBn)) + " GiB"
+			finalN.text = growAmt(float64(size) / float64(growGiBn))
 			delta.Text = "+" + growDelta(increase)
 		}
 		if !show && selected == "add" {
@@ -1650,7 +1617,7 @@ func (w *growWin) drawLayout(box *ui.Box, f *GrowFacts) func(int64, *GrowPlan) {
 			if plan.Facts.Computer != "" {
 				afterCap.Text = "After"
 			}
-			extra.b.Text = "Added to " + f.Letter + ":  +" + growAmt(float64(increase)*100/float64(f.Bytes)) + "%"
+			extra.b.amount = "+" + growAmt(float64(increase)*100/float64(f.Bytes)) + "%"
 			extra.detail = "Proposed addition to " + f.Letter + ": · " + growCount(increase) + " bytes · Final partition size " + growCount(size) + " bytes."
 			if f.VolumeBytes > 0 && f.FreeBytes >= 0 && f.FreeBytes <= f.VolumeBytes {
 				extra.detail += " About " + growGiB(f.FreeBytes+increase) + " would be free inside " + f.Letter + ": at current usage, before filesystem overhead."
@@ -1665,9 +1632,9 @@ func (w *growWin) drawLayout(box *ui.Box, f *GrowFacts) func(int64, *GrowPlan) {
 		if keep == "" {
 			selected = ""
 			for _, k := range keys {
-				k.b.Selected = false
+				k.b.on = false
 			}
-			detail.Text = ""
+			detail.Text, fact.Hidden = "", true
 		}
 	}
 }
@@ -1677,6 +1644,8 @@ type growIconW struct {
 	ui.Node
 	name string
 	size float64
+	// color is the page's own icon color; the text's when empty.
+	color string
 }
 
 func growIcon(name string, size float64) ui.Widget { return &growIconW{name: name, size: size} }
@@ -1684,4 +1653,10 @@ func growIcon(name string, size float64) ui.Widget { return &growIconW{name: nam
 func (g *growIconW) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: g.size, H: g.size} }
 func (g *growIconW) Layout(_ *ui.Ctx, r ui.Rect)      { g.Bounds = r }
 func (g *growIconW) Event(*ui.Ctx, *ui.Event) bool    { return false }
-func (g *growIconW) Paint(x *ui.Ctx, c ui.Canvas)     { ui.Icon(c, g.name, g.Bounds, x.Theme.Ink2) }
+func (g *growIconW) Paint(x *ui.Ctx, c ui.Canvas) {
+	col := x.Theme.Ink2
+	if g.color != "" {
+		col = x.Theme.Themed(ui.Hex(g.color), ui.TwinText)
+	}
+	ui.Icon(c, g.name, g.Bounds, col)
+}

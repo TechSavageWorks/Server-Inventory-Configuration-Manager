@@ -16,12 +16,14 @@ type TextField struct {
 	Mono        bool
 	Password    bool
 	ReadOnly    bool
-	// FontSize defaults to 13 (the page's input font).
+	// FontSize defaults to 12 (the page's input font).
 	FontSize float64
+	// Weight replaces the normal weight (a window's one large number).
+	Weight int
 	// FzMin scales FontSize with the window as the page's
 	// max(FzMin px, calc(FontSize*var(--fz))) does; 0 keeps it fixed.
 	FzMin float64
-	// Height overrides the default 38 px (the target bar's 40 px field).
+	// Height overrides the default 28 px (the target bar's 40 px field).
 	Height float64
 	// Clear shows the in-field Clear button while there is text (input-clear.js).
 	Clear bool
@@ -34,9 +36,11 @@ type TextField struct {
 	Trailing float64
 	// Choices adds an in-field dropdown. The text stays editable even when discovery finds no choices.
 	Choices []Option
+	// When makes it a date and time with a calendar (AsWhen).
+	When *WhenInput
 	// Invalid draws the border in the bad color (aria-invalid=true).
 	Invalid bool
-	// Pad overrides the 12 px side padding (the color picker's 7 px).
+	// Pad overrides the 7 px side padding (the color picker's 7 px).
 	Pad float64
 	// Search is the stage toolbar's search box (#asToolbar
 	// input[type=search]): 28 px, 6 px radius, surface fill, line-strong
@@ -46,7 +50,9 @@ type TextField struct {
 	// focus ring or side padding (the command palette's .cmd-input).
 	Bare     bool
 	OnChange func(string)
-	OnEnter  func()
+	// Typed also hears what is typed or picked, beside OnChange.
+	Typed   func(string)
+	OnEnter func()
 	// OnPaste sees pasted text first; returning true keeps it out of the
 	// field (vmAcceptReceiverPaste fills several fields from one paste).
 	OnPaste func(string) bool
@@ -103,13 +109,16 @@ func (f *TextField) font(x *Ctx) Font {
 	}
 	size := f.FontSize
 	if size == 0 {
-		size = 13
+		size = 12
 	}
 	if f.FzMin > 0 {
 		size = x.FzSize(size, f.FzMin)
 	}
 	if f.Mono {
 		return x.Theme.MonoFont(size, WeightNormal)
+	}
+	if f.Weight > 0 {
+		return x.Theme.SansFont(size, f.Weight)
 	}
 	return x.Theme.SansFont(size, WeightNormal)
 }
@@ -124,7 +133,7 @@ func (f *TextField) height() float64 {
 	if f.Compact {
 		return 27
 	}
-	return 38
+	return 28
 }
 
 func (f *TextField) Measure(x *Ctx, avail Size) Size {
@@ -145,7 +154,7 @@ func (f *TextField) shown() []rune {
 }
 
 func (f *TextField) inner() Rect {
-	pad := 12.0
+	pad := 7.0
 	if f.Compact {
 		pad = 6
 	}
@@ -178,22 +187,20 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	r := f.Bounds
 	focused := x.Focused(f)
 	border := t.FieldLine
-	rad := 7.0
-	if f.Compact {
-		rad = 6
-	}
+	rad := 6.0
 	if focused {
 		border = t.Accent
 		if !f.Compact && !f.Bare {
-			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
+			// outline: 2px solid var(--primary), outside the border.
+			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, rad+2, t.Accent)
 		}
 	}
 	if f.Invalid {
 		border = t.Bad
 	}
-	fill, faint := t.Input, t.Faint
+	fill, faint := t.Input, t.Placeholder
 	if f.Search {
-		rad, fill, faint = 6, t.Input, t.Ink2
+		rad = 6
 		if !focused && !f.Invalid {
 			border = t.FieldLine
 		}
@@ -212,6 +219,13 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	}
 	if f.Choices != nil {
 		PaintChevronDown(c, Rect{X: r.Right() - 7 - 10, Y: r.Y + (r.H-6)/2, W: 10, H: 6}, t.Themed(Hex("#667085"), TwinText))
+	}
+	if f.When != nil {
+		col := t.Themed(Hex("#475467"), TwinText)
+		if f.Disabled {
+			col = col.WithAlpha(0.45)
+		}
+		paintCalendar(c, Rect{r.Right() - 7 - 14, r.Y + (r.H-14)/2, 14, 14}, col)
 	}
 	fnt := f.font(x)
 	in := f.inner()
@@ -236,14 +250,8 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 			x1 := in.X - f.scroll + c.MeasureText(fnt, string(s[:hi])).W
 			c.FillRect(Rect{x0, ty, x1 - x0, c.MeasureText(fnt, "Ag").H}, Mix(t.Accent, 0.35, Transparent))
 		}
-		col := t.FieldInk
-		if f.Search {
-			col = t.FieldInk
-		}
-		if f.Disabled {
-			col = col.WithAlpha(0.45)
-		}
-		c.Text(fnt, col, in.X-f.scroll, ty, string(s))
+		// A disabled input keeps its ink: the page gives it a color.
+		c.Text(fnt, t.FieldInk, in.X-f.scroll, ty, string(s))
 	}
 	if focused && !f.blink && !f.ReadOnly {
 		cx := in.X - f.scroll + c.MeasureText(fnt, string(f.shown()[:f.caret])).W
@@ -328,6 +336,9 @@ func (f *TextField) changed() {
 	f.Value = string(f.runes)
 	if f.OnChange != nil {
 		f.OnChange(f.Value)
+	}
+	if f.Typed != nil {
+		f.Typed(f.Value)
 	}
 }
 
@@ -414,6 +425,10 @@ func (f *TextField) Event(x *Ctx, e *Event) bool {
 			f.openChoices(x)
 			return true
 		}
+		if f.When != nil && e.Pos.X >= f.Bounds.Right()-f.Trailing {
+			openWhen(x, f)
+			return true
+		}
 		if f.Clear && len(f.runes) > 0 && f.clearRect().Contains(e.Pos) {
 			f.caret, f.anchor = 0, len(f.runes)
 			f.insert("")
@@ -453,6 +468,10 @@ func (f *TextField) Event(x *Ctx, e *Event) bool {
 			f.openChoices(x)
 			return true
 		}
+		if f.When != nil && (e.Key == KeyF4 || e.Key == KeyArrowDown && e.Alt()) {
+			openWhen(x, f)
+			return true
+		}
 		return f.key(x, e)
 	}
 	return false
@@ -468,6 +487,9 @@ func (f *TextField) openChoices(x *Ctx) {
 			f.SetValue(op.Value)
 			if f.OnChange != nil {
 				f.OnChange(op.Value)
+			}
+			if f.Typed != nil {
+				f.Typed(op.Value)
 			}
 			x.Focus(f)
 		}})

@@ -41,7 +41,11 @@ func (u *UI) keepFocus() {
 		}
 	}
 	if best != nil {
+		// Every paint lays the window out, so a repaint asked for here
+		// would never end while a bar makes its buttons anew each time.
+		u.adopting = true
 		u.SetFocus(best)
+		u.adopting = false
 	}
 }
 
@@ -146,6 +150,10 @@ func (u *UI) showFocus() {
 	}
 	root := u.rootOf(u.focus)
 	for w := Parent(root, u.focus); w != nil; w = Parent(root, w) {
+		if s, ok := w.(partShower); ok {
+			s.ShowPart(x, where())
+			continue
+		}
 		s, ok := w.(*Scroll)
 		if !ok || s.max() <= 0 {
 			continue
@@ -180,7 +188,9 @@ func putRing(c Canvas, x *Ctx, m focusMark) {
 // the ring off.
 func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	u.painting, u.ring = true, nil
+	hearLayer(c, layer)
 	layer.Paint(x, c)
+	hearLayer(c, nil)
 	m := u.ring
 	u.painting, u.ring = false, nil
 	if u.focus != nil && x.FocusVisible(u.focus) && contains(layer, u.focus) {
@@ -193,9 +203,11 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	}
 	clip := Rect{0, 0, u.size.W, u.size.H}
 	for w := Parent(layer, u.focus); w != nil; w = Parent(layer, w) {
-		switch w.(type) {
+		switch v := w.(type) {
 		case *Scroll, *HScroll:
 			clip = clip.Intersect(w.Base().Bounds.Inset(Uniform(-5)))
+		case viewer:
+			clip = clip.Intersect(v.ViewRect().Inset(Uniform(-2)))
 		}
 	}
 	c.PushClip(clip)

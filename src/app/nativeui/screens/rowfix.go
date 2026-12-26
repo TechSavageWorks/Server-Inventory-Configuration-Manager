@@ -1,0 +1,389 @@
+package screens
+
+import (
+	ui "serverinventory/src/app/nativeui"
+)
+
+// rowFix is dpFixButton for a Jobs row: the one button that fixes what the
+// row needs, shown in the row after its hint and in the details pane. It
+// covers the fixes the native window can run now: resuming an overdue
+// cutover and copying a plan VM again after a failure the catalog says a
+// new copy fixes (asRetryRow).
+func (j *Jobs) rowFix(r JobRow) (string, func()) {
+	if _, v := j.planVM(r); v != nil && r.PlanHint != "" && (r.PlanTone == "bad" || r.PlanTone == "warn") && v.Live == nil {
+		// The plan's own words stand in the row, with the plan's fix; when
+		// it has none, the row's own (asRowState).
+		if t, fn := j.planFix(r); fn != nil {
+			return t, fn
+		}
+		r.PlanHint = ""
+	}
+	if r.Placement != nil && r.Kind == "plan" && !(r.Rebalance != nil && r.Rebalance.State == "running") {
+		if t, fn := j.placeFix(r); fn != nil {
+			return t, fn
+		}
+	}
+	if e := j.explain(r); e != nil && r.Leftover == nil && r.Placement == nil {
+		if run := j.errFix(r, e.Fix); run != nil {
+			return e.FixText, run
+		}
+	}
+	if containsStr(r.Actions, "resumecutover") {
+		return resumeCutLabel(r), func() { j.askResumeCut(r) }
+	}
+	if containsStr(r.Actions, "oldvm") {
+		return oldVMLabel(r), func() { j.askOldVM(r) }
+	}
+	if r.State == "cutover" && r.Kind == "plan" {
+		return j.acFix(r)
+	}
+	return "", nil
+}
+
+// planFix is dpFixButton(mpStateCell(v)): the first of the plan VM's own
+// fixes, in the order its details show them. A first fix that is off now
+// leaves the row without a button.
+func (j *Jobs) planFix(r JobRow) (string, func()) {
+	p, v := j.planVM(r)
+	if v.RolledBack != nil && !when(v.RolledBack.Again) {
+		if b := j.againButton(p, v); !b.Disabled {
+			return b.Text, b.OnClick
+		}
+		return "", nil
+	}
+	if v.State == "done" && v.Leftover == nil {
+		return j.acFix(r)
+	}
+	if v.CutoverBlocked != "" && (p.Paused || v.Paused) {
+		return "Resume and cut over now", func() { j.askResumeCut(r) }
+	}
+	if v.missed() && v.Test == nil && v.Leftover == nil && v.State != "testing" && (v.Method == "offline" || v.Seeded) {
+		return "Cut over now…", func() { j.askResumeCut(r) }
+	}
+	if r.Placement != nil && v.State == "failed" && v.Leftover == nil && !(r.Rebalance != nil && r.Rebalance.State == "running") {
+		if t, fn := j.placeFix(r); fn != nil {
+			return t, fn
+		}
+	}
+	if v.Gate != nil && !v.Gate.Test && !v.Gate.Running && v.State != "done" {
+		b := j.gateCheckButton(p, v)
+		return b.Text, b.OnClick
+	}
+	if v.Attention != "" && v.State != "done" {
+		if e := ErrorExplain(v.Attention); e != nil {
+			if run := j.errFix(r, e.Fix); run != nil && (e.Fix != "retry" || v.Test == nil && v.Method != "offline" && v.State != "cutting") {
+				return e.FixText, run
+			}
+		}
+	}
+	if b := j.testRunButton(p, v); b != nil {
+		return b.Text, b.OnClick
+	}
+	noRoom := r.Placement != nil && v.State == "failed" && v.Leftover == nil
+	if v.Error == "" || noRoom || v.Leftover != nil && v.Leftover.FromCutover && v.Leftover.CreateError != "" {
+		return "", nil
+	}
+	retry := v.State == "failed" && v.Test == nil && v.Method != "offline"
+	if e := ErrorExplain(v.Error); e != nil && !(e.Fix == "retry" && !retry) && !(e.Fix == "leftover" && v.Leftover != nil) {
+		if run := j.errFix(r, e.Fix); run != nil {
+			return e.FixText, run
+		}
+	}
+	if enc := mpEncHomeRe.MatchString(v.Error); retry && !enc {
+		return "Retry", func() { j.run("sync", r.Key) }
+	} else if enc && v.State != "done" && v.Method != "offline" && mpEncHomeVddkRe.MatchString(v.Error) {
+		return "Retry with VDDK", func() { j.planPost(map[string]any{"action": "sync", "id": p.ID, "vmIds": []string{v.ID}}) }
+	}
+	return "", nil
+}
+
+// explain is the catalog entry for a failed row's reason (errorHelp is
+// shown for failed and unreachable rows only).
+func (j *Jobs) explain(r JobRow) *ErrorHelp {
+	if r.Reason == "" || (r.State != "failed" && r.State != "unreachable") {
+		return nil
+	}
+	return ErrorExplain(r.Reason)
+}
+
+// errFix is asDetailMain's fixes for a plan VM, those the native window
+// has: retry copies the VM again.
+func (j *Jobs) errFix(r JobRow, fix string) func() {
+	if fix == "elevate" && j.Elevate != nil {
+		return j.Elevate
+	}
+	if r.Kind != "plan" {
+		return nil
+	}
+	switch fix {
+	case "consolidate", "snapshots":
+		if j.OpenMove != nil {
+			return func() { j.OpenMove(r.VM) }
+		}
+	case "decrypt":
+		if j.MigrateVMs != nil {
+			return func() { j.MigrateVMs([]string{r.VM}) }
+		}
+	case "netmap":
+		if j.OpenTool != nil {
+			return func() { j.OpenTool("plan") }
+		}
+	case "retry":
+		return func() { j.run("sync", r.Key) }
+	case "leftover":
+		return func() { j.askCleanup(r) }
+	case "signin":
+		return func() { j.signInFor(r, false) }
+	case "readagain":
+		return func() { j.signInFor(r, true) }
+	}
+	return nil
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// resumeCutLabel is asResumeCutButton's text: a missed cutover (rule 408)
+// is not paused, so there is nothing to resume.
+func resumeCutLabel(r JobRow) string {
+	if r.CutoverMissed != "" {
+		return "Cut over now…"
+	}
+	return "Resume and cut over now"
+}
+
+// oldVMLabel is asOldVMButton's text: what the plan chose for the old VM.
+func oldVMLabel(r JobRow) string {
+	if r.OldVMFix != "" {
+		return r.OldVMFix
+	}
+	return "Change the old VM"
+}
+
+// askResumeCut is the confirmation of Resume and cut over now, and of Cut
+// over now for a missed cutover.
+func (j *Jobs) askResumeCut(r JobRow) {
+	title, button := "Resume and cut over "+r.Name+"?", "Resume and cut over now"
+	text := r.Name + " is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: "
+	if r.CutoverMissed != "" {
+		title, button = "Cut over "+r.Name+" now?", "Cut over now"
+		text = "Its cutover did not start at its time. It starts now instead: "
+		if _, v := j.planVM(r); v != nil && when(v.CutoverMissed) {
+			text = "Its cutover was scheduled for " + FmtWhen(v.CutoverMissed, j.Now(), false) + " and did not start. It starts now instead: "
+		}
+	}
+	understand := "I understand " + r.Name + " is shut down and cut over now"
+	if r.CutoverMissed != "" {
+		understand = "" // the page always asks this one, without a box
+	}
+	j.askRowAct(title, button, text+"its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.",
+		understand, map[string]any{"action": "resumecutover", "keys": []string{r.Key}, "confirm": "1"})
+}
+
+// askOldVM is the confirmation for the old VM of a job cut over before the
+// update (rule 409).
+func (j *Jobs) askOldVM(r JobRow) {
+	j.askRowAct(oldVMLabel(r)+"?", oldVMLabel(r),
+		"Changes the powered-off old VMware VM "+r.OldVM+" as the plan chose. "+r.Name+" was cut over before this version was installed, so nothing is changed without you. Records are saved first, so a rollback puts it back.",
+		"", // the page always asks this one, without a box
+		map[string]any{"action": "oldvm", "keys": []string{r.Key}})
+}
+
+// askRowAct asks before a row's action is posted: with a tick box, or, when
+// understand is empty, with the question alone in every style.
+func (j *Jobs) askRowAct(title, button, text, understand string, body map[string]any) {
+	if j.ctx == nil {
+		return
+	}
+	tick := ui.NewConfirmTick(understand, nil)
+	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	status.Wrap = true
+	run := ui.PrimaryButton(button, nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel).Confirm(640)
+	var closeFn, failed func()
+	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }
+	cancel.OnClick = func() { closeFn() }
+	run.OnClick = func() {
+		if tick.Checked {
+			j.postForm(d, status, run, body, &closeFn, func() { failed() })
+		}
+	}
+	startConfirm(d, j.ctx, tick, run, understand == "", &closeFn, &failed)
+	j.planConfirmLast = &planConfirmUI{tick: tick, run: run}
+}
+
+// Fix button colors (.dp-fix in the Stage design).
+var (
+	fixFill   = ui.Hex("#fff9ea")
+	fixInk    = ui.Hex("#78350f")
+	fixBorder = ui.Hex("#e5c07b")
+)
+
+// fixLead is where a fix button's words start: after its icon, when its
+// words have one (uiIconFor), as the page puts one in every fix button.
+func fixLead(x *ui.Ctx, text string) (string, float64) {
+	if ic := ui.IconFor(text); ui.HasIcon(ic) {
+		return ic, 23 + 5*x.Sp()
+	}
+	return "", 11
+}
+
+// fixW is the width of a row's fix button.
+func fixW(x *ui.Ctx, text string) float64 {
+	_, lead := fixLead(x, text)
+	return lead + x.Measure(x.Theme.SansFont(12, ui.WeightSemibold), text).W + 11
+}
+
+// paintFix draws the row's fix button (24 px, 600 12px) at x in cell and
+// returns its rectangle.
+func paintFix(x *ui.Ctx, c ui.Canvas, text string, at float64, cell ui.Rect) ui.Rect {
+	t := x.Theme
+	f := t.SansFont(12, ui.WeightSemibold)
+	ic, lead := fixLead(x, text)
+	w := fixW(x, text)
+	if at+w > cell.Right() {
+		at = cell.Right() - w
+	}
+	b := ui.Rect{X: at, Y: cell.Y + (cell.H-24)/2, W: w, H: 24}
+	c.FillRoundRect(b, 6, t.Themed(fixFill, ui.TwinFill))
+	c.StrokeRoundRect(b, 6, 1, t.Themed(fixBorder, ui.TwinFill))
+	ink := t.Themed(fixInk, ui.TwinText)
+	if ic != "" {
+		ui.Icon(c, ic, ui.Rect{X: b.X + 9, Y: b.Y + 5, W: 14, H: 14}, ink)
+	}
+	ui.TextCentered(c, f, ink, b.X+lead, b, text)
+	return b
+}
+
+// ErrHelpBox is .err-help: what failed, in plain words, with the fix.
+type ErrHelpBox struct {
+	ui.Node
+	box *ui.Box
+}
+
+// TourChapterNames is tourChapterNames: the feature tour's chapters an
+// explained error links to.
+var TourChapterNames = map[string]string{"plans": "Migration plans", "movevms": "Move VMs", "wizard": "New migration", "vmware": "Virtualization Platforms discovery", "safety": "Safety and endpoint protection", "guard": "Protecting production", "replicate": "Replicate servers"}
+
+// OpenTourChapter opens a chapter of the feature tour in the browser
+// (openTourChapter: POST /api/open tour:<id>); the window sets it.
+var OpenTourChapter func(id string)
+
+// NewErrHelp makes the box for e; run is nil when the fix is not here.
+func NewErrHelp(e *ErrorHelp, fixText string, run func()) *ErrHelpBox {
+	kids := []ui.Widget{mvRich(e.Title+".", "#8f1d14", e.Text, "#3b2420", nil)}
+	if run != nil {
+		kids = append(kids, mvTop(5, ui.HBox(0, stateBtn(ui.SecondaryButton(fixText, "", run)), ui.Spacer())))
+	}
+	if e.Tour != "" && OpenTourChapter != nil {
+		name := TourChapterNames[e.Tour]
+		if name == "" {
+			name = "feature tour"
+		}
+		id := e.Tour
+		l := ui.NewLinkButton("Help: "+name, func() { OpenTourChapter(id) })
+		l.Tooltip = "Opens this chapter of the feature tour in your browser, beside this window"
+		kids = append(kids, mvTop(4, ui.HBox(0, l, ui.Spacer())))
+	}
+	h := &ErrHelpBox{box: ui.VBox(0, kids...)}
+	h.Children = []ui.Widget{h.box}
+	return h
+}
+
+func (h *ErrHelpBox) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	px, py := 9*x.Sp(), 6*x.Sp()
+	in := ui.MeasureOf(x, h.box, ui.Size{W: avail.W - 3 - 2*px, H: avail.H})
+	return ui.Size{W: avail.W, H: in.H + 2*py}
+}
+
+func (h *ErrHelpBox) Layout(x *ui.Ctx, r ui.Rect) {
+	h.Bounds = r
+	px, py := 9*x.Sp(), 6*x.Sp()
+	h.box.Layout(x, ui.Rect{X: r.X + 3 + px, Y: r.Y + py, W: r.W - 3 - 2*px, H: r.H - 2*py})
+}
+
+func (h *ErrHelpBox) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, r := x.Theme, h.Bounds
+	c.FillRoundRect(r, 6, t.Themed(ui.Hex("#fff6f5"), ui.TwinFill))
+	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: 6, H: r.H}, t.Themed(ui.Hex("#fff6f5"), ui.TwinFill))
+	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: 3, H: r.H}, t.Themed(ui.Hex("#c0392b"), ui.TwinText))
+	ui.PaintChildren(x, c, &h.Node)
+}
+
+func (h *ErrHelpBox) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// asReason is .as-reason: a row's own words, folded when long.
+func asReason(text string, explained bool) ui.Widget {
+	l := ui.Text(text, 11.5, ui.WeightNormal, ui.ToneText)
+	l.FzMin, l.Wrap, l.ColorFn = 10.5, true, mvColor("#52647c")
+	if explained {
+		l.Size, l.ColorFn = 11, mvColor(explainedInk)
+	}
+	return mvTop(3, capWide(340, ui.NewErrLine(l)))
+}
+
+// reasonLines is asDetailMain's error part: the explanation box with its
+// fix, then the raw reason (smaller once explained).
+func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
+	var out []ui.Widget
+	if rb := j.rollbackBox(r); rb != nil {
+		// A rolled-back VM's box says what happened; its reason is not
+		// repeated under it (asDetailMain).
+		out = append(out, rb)
+		r.Reason = ""
+	}
+	if r.Placement != nil && r.Kind == "plan" {
+		out = append(out, j.placeBox(r))
+		r.Reason = ""
+	}
+	if r.Leftover != nil && r.Kind == "plan" {
+		out = append(out, j.leftoverBox(r))
+		r.Reason = ""
+	}
+	if r.State == "cutover" && r.Kind == "plan" {
+		// The messages give way to the after-cutover checklist (acAsCell).
+		if ac := j.acPanel(r); ac != nil {
+			out = append(out, ac)
+			r.Reason = ""
+		}
+		if db := j.diagBox(r); db != nil {
+			out = append(out, db)
+		}
+	}
+	if r.Reason == "" {
+		return out
+	}
+	e := j.explain(r)
+	if e != nil {
+		out = append(out, NewErrHelp(e, e.FixText, j.errFix(r, e.Fix)))
+	}
+	out = append(out, asReason(r.Reason, e != nil))
+	return out
+}
+
+// comingTasks are the tasks that come and go with the row's state (the
+// page's data-dp-comes), which stand last (rule 451).
+func (j *Jobs) comingTasks(r JobRow) []*ui.Task {
+	var out []*ui.Task
+	if containsStr(r.Actions, "resumecutover") {
+		t := &ui.Task{Text: resumeCutLabel(r), Icon: "cutover", Tooltip: "Resumes " + r.Name + " alone and starts its overdue cutover now", OnClick: func() { j.askResumeCut(r) }}
+		if r.CutoverMissed != "" {
+			t.Tooltip = "Starts the missed cutover of " + r.Name + " now"
+		}
+		out = append(out, t)
+	}
+	if containsStr(r.Actions, "oldvm") {
+		out = append(out, &ui.Task{Text: oldVMLabel(r), Tooltip: "Does what the plan chose for the powered-off old VM " + r.OldVM, OnClick: func() { j.askOldVM(r) }})
+	}
+	if r.Kind == "job" && j.CanGrow != nil && j.CanGrow(r.Agent, r.Job) {
+		out = append(out, &ui.Task{Text: "Extend target drive…", Icon: "go", Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { j.GrowDrive(j.ctx, r.Agent, r.Job) }})
+	}
+	return out
+}

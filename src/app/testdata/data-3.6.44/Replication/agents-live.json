@@ -1,0 +1,194 @@
+{
+  "ag-done": {
+    "lastContact": "2026-12-02T02:17:07Z",
+    "reachable": true,
+    "lastStopAt": "0001-01-01T00:00:00Z",
+    "checked": "2026-12-02T02:17:07Z",
+    "observed": "2026-12-02T02:17:07Z",
+    "agentTime": "0001-01-01T00:00:00Z",
+    "version": "3.6.44",
+    "computer": "SAMPLE-SQL11",
+    "platform": "windows",
+    "directUpdate": true,
+    "jobs": [
+      {
+        "spec": {
+          "id": "job-done",
+          "name": "SAMPLE-SQL11",
+          "disks": [],
+          "receiver": {
+            "address": "192.0.2.50:47820",
+            "thumbprint": ""
+          },
+          "intervalMinutes": 15,
+          "throttle": {
+            "limitMbps": 0,
+            "businessMbps": 0,
+            "businessStart": 0,
+            "businessEnd": 0
+          },
+          "compress": false,
+          "allowLive": false,
+          "rpoMinutes": 0,
+          "shutdownAfterCutover": false,
+          "fullReadAtCutover": false
+        },
+        "status": {
+          "rehearsedAt": "0001-01-01T00:00:00Z",
+          "state": "cut-over",
+          "message": "cut-over",
+          "rounds": 50,
+          "recoveryPoint": "2026-12-02T02:17:07Z",
+          "initialCopyAt": "2026-11-18T02:17:07Z",
+          "lastStart": "2026-12-02T02:17:07Z",
+          "lastEnd": "2026-12-02T02:17:07Z",
+          "nextRun": "0001-01-01T00:00:00Z",
+          "lastDurationSeconds": 0,
+          "lastRead": 0,
+          "lastSent": 0,
+          "totalSent": 0,
+          "failures": 0,
+          "disks": [],
+          "rescanNext": false,
+          "consistent": false,
+          "liveAt": "0001-01-01T00:00:00Z",
+          "cutoverDone": "2026-12-02T02:17:07Z",
+          "cutoverSetAt": "0001-01-01T00:00:00Z",
+          "lastProgress": "0001-01-01T00:00:00Z"
+        },
+        "rpoSeconds": 0,
+        "hasCode": true,
+        "failedOverAt": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "alerts": []
+  },
+  "ag-open": {
+    "lastContact": "2026-12-02T02:17:07Z",
+    "reachable": true,
+    "lastStopAt": "0001-01-01T00:00:00Z",
+    "checked": "2026-12-02T02:17:07Z",
+    "observed": "2026-12-02T02:17:07Z",
+    "agentTime": "0001-01-01T00:00:00Z",
+    "version": "3.6.44",
+    "computer": "SAMPLE-FILE12",
+    "platform": "windows",
+    "directUpdate": true,
+    "jobs": [
+      {
+        "spec": {
+          "id": "job-open",
+          "name": "SAMPLE-FILE12",
+          "disks": [],
+          "receiver": {
+            "address": "192.0.2.50:47820",
+            "thumbprint": ""
+          },
+          "intervalMinutes": 15,
+          "throttle": {
+            "limitMbps": 0,
+            "businessMbps": 0,
+            "businessStart": 0,
+            "businessEnd": 0
+          },
+          "compress": false,
+          "allowLive": false,
+          "rpoMinutes": 0,
+          "shutdownAfterCutover": false,
+          "fullReadAtCutover": false
+        },
+        "status": {
+          "rehearsedAt": "0001-01-01T00:00:00Z",
+          "state": "idle",
+          "message": "idle",
+          "rounds": 50,
+          "recoveryPoint": "2026-12-02T02:17:07Z",
+          "initialCopyAt": "2026-11-18T02:17:07Z",
+          "lastStart": "2026-12-02T02:17:07Z",
+          "lastEnd": "2026-12-02T02:17:07Z",
+          "nextRun": "0001-01-01T00:00:00Z",
+          "lastDurationSeconds": 0,
+          "lastRead": 0,
+          "lastSent": 0,
+          "totalSent": 0,
+          "failures": 0,
+          "disks": [],
+          "rescanNext": false,
+          "consistent": false,
+          "liveAt": "0001-01-01T00:00:00Z",
+          "cutoverDone": "0001-01-01T00:00:00Z",
+          "cutoverSetAt": "0001-01-01T00:00:00Z",
+          "lastProgress": "0001-01-01T00:00:00Z"
+        },
+        "rpoSeconds": 0,
+        "hasCode": true,
+        "failedOverAt": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "alerts": []
+  },
+  "ag-paus": {
+    "lastContact": "2026-12-02T02:17:07Z",
+    "reachable": true,
+    "lastStopAt": "0001-01-01T00:00:00Z",
+    "checked": "2026-12-02T02:17:07Z",
+    "observed": "2026-12-02T02:17:07Z",
+    "agentTime": "0001-01-01T00:00:00Z",
+    "version": "3.6.44",
+    "computer": "SAMPLE-PRT13",
+    "platform": "windows",
+    "directUpdate": true,
+    "jobs": [
+      {
+        "spec": {
+          "id": "job-paus",
+          "name": "SAMPLE-PRT13",
+          "disks": [],
+          "receiver": {
+            "address": "192.0.2.50:47820",
+            "thumbprint": ""
+          },
+          "intervalMinutes": 15,
+          "throttle": {
+            "limitMbps": 0,
+            "businessMbps": 0,
+            "businessStart": 0,
+            "businessEnd": 0
+          },
+          "compress": false,
+          "allowLive": false,
+          "rpoMinutes": 0,
+          "shutdownAfterCutover": false,
+          "fullReadAtCutover": false
+        },
+        "status": {
+          "rehearsedAt": "0001-01-01T00:00:00Z",
+          "state": "paused",
+          "message": "paused",
+          "rounds": 50,
+          "recoveryPoint": "2026-12-02T02:17:07Z",
+          "initialCopyAt": "2026-11-18T02:17:07Z",
+          "lastStart": "2026-12-02T02:17:07Z",
+          "lastEnd": "2026-12-02T02:17:07Z",
+          "nextRun": "0001-01-01T00:00:00Z",
+          "lastDurationSeconds": 0,
+          "lastRead": 0,
+          "lastSent": 0,
+          "totalSent": 0,
+          "failures": 0,
+          "disks": [],
+          "rescanNext": false,
+          "consistent": false,
+          "liveAt": "0001-01-01T00:00:00Z",
+          "cutoverDone": "0001-01-01T00:00:00Z",
+          "cutoverSetAt": "0001-01-01T00:00:00Z",
+          "lastProgress": "0001-01-01T00:00:00Z"
+        },
+        "rpoSeconds": 0,
+        "hasCode": true,
+        "failedOverAt": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "alerts": []
+  }
+}

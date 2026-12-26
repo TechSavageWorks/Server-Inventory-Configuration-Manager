@@ -155,6 +155,9 @@ func (p *DetailsPane) dockedRight(x *Ctx) bool {
 	return s.Right && !s.Hide
 }
 
+// DockedRight says whether the pane stands beside its list now.
+func (p *DetailsPane) DockedRight(x *Ctx) bool { return p.dockedRight(x) }
+
 // widths is dpRightWidthLimits.
 func (g *pagePane) widths() (max, def float64) {
 	max = math.Max(paneRightMinW, math.Min(paneRightMaxW, math.Round(g.room.W*0.48)))
@@ -182,7 +185,7 @@ func (p *DetailsPane) heights() (max, def float64) {
 	}
 	max = math.Max(110, math.Round(h*0.62))
 	if h < 600 {
-		def = math.Max(paneBodyMin, math.Round(h*0.2))
+		def = math.Max(paneBodyMin, math.Min(230, h-355))
 	} else {
 		def = math.Max(110, math.Min(340, math.Round(h*0.34)))
 	}
@@ -389,7 +392,7 @@ func (p *DetailsPane) gripKey(k Key) bool {
 func (b *Box) layoutBeside(x *Ctx, in Rect, p *DetailsPane) {
 	at, pane := -1, -1
 	for i, c := range b.Children {
-		if c == Widget(p) {
+		if h, ok := c.(interface{ HeldPane() *DetailsPane }); ok && h.HeldPane() == p {
 			pane = i
 		}
 		if at < 0 && (c == b.LeftFrom || b.LeftFrom == nil && c.Base().Grow > 0 && Visible(c)) {
@@ -414,16 +417,47 @@ func (b *Box) layoutBeside(x *Ctx, in Rect, p *DetailsPane) {
 	}
 	w := p.rightW()
 	col(b.Children[at:pane], Rect{in.X, in.Y, math.Max(0, in.W-w-8), in.H})
+	right := b.Children[pane:]
+	if band, ok := right[0].(*DockBand); ok {
+		// The band stands beside the list, so it has no line over it.
+		band.Bounds = Rect{in.Right() - w, in.Y, w, in.H}
+		band.beside = true
+		right = append(append([]Widget(nil), band.Children...), right[1:]...)
+	}
 	p.Grow = 1
-	col(b.Children[pane:], Rect{in.Right() - w, in.Y, w, in.H})
+	col(right, Rect{in.Right() - w, in.Y, w, in.H})
 	p.Grow = 0
+}
+
+// HeldPane is the pane itself, for the column that places it.
+func (p *DetailsPane) HeldPane() *DetailsPane {
+	if p.paged() {
+		return p
+	}
+	return nil
+}
+
+// sizedPane is the pane whose height follows the room its column has: every
+// pane that remembers its state, Jobs' among them.
+func (b *Box) sizedPane() *DetailsPane {
+	if p := b.paneOf(); p != nil {
+		return p
+	}
+	for _, c := range b.Children {
+		if p, ok := c.(*DetailsPane); ok && p.page != nil {
+			return p
+		}
+	}
+	return nil
 }
 
 // paneOf is the details pane among a column's children, if any.
 func (b *Box) paneOf() *DetailsPane {
 	for _, c := range b.Children {
-		if p, ok := c.(*DetailsPane); ok && p.paged() {
-			return p
+		if h, ok := c.(interface{ HeldPane() *DetailsPane }); ok {
+			if p := h.HeldPane(); p != nil {
+				return p
+			}
 		}
 	}
 	return nil
@@ -509,7 +543,7 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 			put(t, pageTaskH, false, danger)
 		}
 	}
-	if l.Primary == nil && len(l.Groups) == 0 && len(l.Danger) == 0 {
+	if l.empty() {
 		return nil, 0
 	}
 	gap()
@@ -519,6 +553,9 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 		gap()
 		put(l.Primary, pageTaskPrim, true, false)
 		y += 4
+	} else if !l.Flow {
+		gap()
+		y += pageTaskPrim + 4
 	}
 	for _, g := range l.Groups {
 		gap()
@@ -533,12 +570,16 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 	if n := float64(len(l.Danger)); n > 0 {
 		gap()
 		need := 9 + n*pageTaskH + (n-1)*6
-		if bottom := r.Bottom() - 8 - need - l.offset; bottom > y {
+		if bottom := r.Bottom() - 8 - need - l.alsoH(pageTaskH, 8) - l.offset; bottom > y {
 			y = bottom
 		}
 		heads = append(heads, taskText{"\x00line", math.Round(y)})
 		y += 9
 		rows(l.Danger, true)
+	}
+	if len(l.Also) > 0 {
+		gap()
+		rows(l.Also, false)
 	}
 	return heads, y - top + 16
 }
@@ -625,7 +666,7 @@ func (l *TaskList) paintPageTask(x *Ctx, c Canvas, s taskSpot) {
 			ink, ic = t.Themed(Hex("#101828"), TwinText), t.Primary
 		}
 	}
-	if off {
+	if off && !s.danger { // the page keeps these red
 		back := t.Themed(Hex("#f6f8fc"), TwinFill)
 		ink, ic = Mix(ink, 0.45, back), Mix(ic, 0.45, back)
 	}
@@ -647,4 +688,11 @@ func (p *DetailsPane) SetState(s PaneState) {
 	if p.page != nil {
 		p.setState(s)
 	}
+}
+
+// NewClearPill is the head's Clear button beside "N selected".
+func NewClearPill(run func()) Widget {
+	b := &bulkPill{text: "Clear", run: run}
+	b.Focusable, b.Cursor, b.Label = true, CursorHand, "Clear"
+	return b
 }

@@ -25,6 +25,8 @@ var (
 	UpdKept = "settings, jobs and saved sign-ins"
 	UpdAsk  = "Finish any collection or restore in progress first."
 	UpdBusy = "A collection is running. Finish or cancel it before installing an update."
+	// UpdBusyAsk is UpdBusy in the update window, which already says the rest.
+	UpdBusyAsk = "A collection is running: finish or cancel it first."
 )
 
 // UpdateState is the state's update (updateStateResponse).
@@ -141,10 +143,7 @@ func updBytes(n int64) string {
 
 func updClock(ms int64, seconds bool) string {
 	t := time.UnixMilli(ms).Local()
-	if seconds {
-		return t.Format("3:04:05 PM")
-	}
-	return t.Format("3:04 PM")
+	return clockOf(t, seconds)
 }
 
 var updTestBuild = regexp.MustCompile(`-test\.`)
@@ -255,7 +254,7 @@ func (u *Updater) Poll() {
 		UI      *SetUI       `json:"ui"`
 		Update  *UpdateState `json:"update"`
 		VMware  struct {
-			PlanCopy bool `json:"planCopy"`
+			PlanCopy Truthy `json:"planCopy"`
 		} `json:"vmware"`
 	}
 	if err := u.api.Get(ctx, "/api/state", &st); err != nil || st.Update == nil {
@@ -268,7 +267,7 @@ func (u *Updater) Poll() {
 				u.OnUI(*st.UI)
 			}
 		}
-		u.Set(st.Update, st.Running, st.VMware.PlanCopy)
+		u.Set(st.Update, st.Running, bool(st.VMware.PlanCopy))
 	})
 }
 
@@ -568,7 +567,6 @@ func (b *updStatusBox) set(u *Updater) {
 
 type updPage struct {
 	u        *Updater
-	s        *Settings
 	box      *ui.Box
 	auto     *setCard
 	autoText *setStatus
@@ -589,8 +587,8 @@ type updPage struct {
 	chBusy   bool
 }
 
-func newUpdPage(u *Updater, s *Settings) *updPage {
-	p := &updPage{u: u, s: s}
+func newUpdPage(u *Updater, closeWin func()) *updPage {
+	p := &updPage{u: u}
 	p.auto = newSetCard("Automatic update checks", "Check when the app starts, every 5 minutes while it is open, and when you come back to it. Check for updates always works. Downloading and installing always wait for you. Remind me tomorrow hides that version for 24 hours.", true, func(on bool) {
 		u.SavePrefs(map[string]any{"autoCheck": on}, func(err error) {
 			if err == nil && u.Notice != nil {
@@ -609,7 +607,7 @@ func newUpdPage(u *Updater, s *Settings) *updPage {
 	p.facts = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
 	p.facts.Wrap = true
 	open := func() {
-		s.Close()
+		closeWin()
 		u.OpenDialog()
 	}
 	p.download = updButton("Download update", "download", true, u.Download)
@@ -987,7 +985,7 @@ func (d *updDialog) render() {
 	d.ask.Hidden = !install
 	d.ask.Text = UpdAsk
 	if u.running {
-		d.ask.Text = UpdBusy
+		d.ask.Text = UpdBusyAsk
 	}
 	dis := u.busy || s.Status == "installing" || s.Checking || s.Downloading
 	d.download.Hidden, d.install.Hidden = install, !install

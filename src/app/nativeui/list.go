@@ -17,6 +17,9 @@ import (
 // rows, 6px 8px cell padding, 1 px line borders and a 39 px tick-box column.
 type List struct {
 	Node
+	// Pin is the scrolling area a list of its rows' own height is in: the
+	// header stays at its top and a picked row is scrolled into view.
+	Pin     *Scroll
 	Columns []*ListColumn
 	// Rows returns the row keys in their natural order.
 	Rows func() []string
@@ -25,11 +28,22 @@ type List struct {
 	Checked map[string]bool
 	// RowH is the row height (the page's rows are 33 to 37 px tall).
 	RowH float64
+	// Tall says which rows hold a second small line under the name
+	// (.vm-count-sub); nil means none.
+	Tall func(key string) bool
+	// TallBy is what a Tall row adds; 0 is a second small line.
+	TallBy float64
+	// More, when set, is what each row adds instead of Tall and TallBy.
+	More func(key string) float64
 	// Dense is the page's .vm-table, every list but Jobs: headings as they
 	// are written, 10.5px text that grows with the window (--fz) and tighter
 	// cells (--sp).
 	Dense  bool
 	fz, sp float64
+	// Frame is the corner radius of the thin line round the list, header and
+	// all (.vm-table-wrap 10, .mh-table-wrap 8); 0 draws none.
+	Frame float64
+	outer Rect
 	// Selected is the key of the selected row ("" for none).
 	Selected string
 	// Empty is shown when there are no rows.
@@ -39,6 +53,13 @@ type List struct {
 	// bold over Empty, wrapped (the Needs you drawer's channel and rule
 	// tables).
 	EmptyTitle string
+	// EmptyCard stands in the list's body while there are no rows, 20 px
+	// under the header (td:has(> .empty-modern)); nil shows Empty.
+	EmptyCard Widget
+	// CardAfter shows EmptyCard under the rows as well, scrolling with
+	// them: Servers has only its own row until others are added.
+	CardAfter bool
+	cardH     float64
 
 	OnSelect  func(key string)
 	OnOpen    func(key string) // double click or Enter
@@ -50,12 +71,18 @@ type List struct {
 	Memory ListMemory
 	// Squeeze is how far untouched columns narrow to fit (default 0.72).
 	Squeeze float64
+	// Whole keeps every column as wide as its widest cell (its Text, or its
+	// FitW), as the page's tables with white-space: nowrap; a list narrower
+	// than that scrolls sideways.
+	Whole bool
 	// Spread shares spare width among untouched columns, as the page's plain
 	// tables do; without it the last column takes it all.
 	Spread bool
 	// heads is the least room each column needs (its heading, its row
 	// button), measured at layout.
-	heads []float64
+	// carded: EmptyCard is laid out.
+	carded bool
+	heads  []float64
 	// sized are the widths by column title once one was resized.
 	sized map[string]float64
 
@@ -72,6 +99,16 @@ type List struct {
 	// only while more than one group has rows, as the page draws them.
 	GroupOf    func(key string) string
 	GroupTitle func(group string) string
+	// GroupNames, when set, names the groups to show in their order, also
+	// one alone or without rows (the Jobs list's plans, asDrawGrouped); no
+	// names leaves the list ungrouped.
+	GroupNames func() []string
+	// GroupHead is a group's heading as a widget with its own buttons,
+	// instead of GroupTitle's text. It is asked for at every paint, so the
+	// screen keeps the widget and makes a new one only when it changes.
+	GroupHead func(group string) Widget
+	// OnGroupContext is a right-click on a heading.
+	OnGroupContext func(group string, p Point)
 
 	offset float64
 	// scrollX moves the columns sideways when they are wider than the
@@ -83,13 +120,16 @@ type List struct {
 	emptyLeast float64
 	// eatUp drops the release after a column edge's double-click.
 	eatUp    bool
+	lastW    float64 // the last column's own width (lastOwnW)
 	hdrag    bool
 	hgrab    float64
 	order    []string
 	groupAt  []int // the group rows in order, ascending
 	hoverRow int
-	drag     *listDrag
-	memo     sortMemo
+	// cut are the painted cells whose text did not fit.
+	cut  map[cellID]bool
+	drag *listDrag
+	memo sortMemo
 }
 
 // ListColumn is one column.
@@ -115,6 +155,10 @@ type ListColumn struct {
 	// its padding, as Paint gets it), such as the row's fix button
 	// (dpFixButton). Returning true keeps the click from selecting the row.
 	Click func(key string, p Point, in Rect) bool
+	// Tip is what resting the pointer at p in key's cell says (the page's
+	// title on a cell and its parts); "" and columns without it show a cut
+	// cell's whole text.
+	Tip func(key string, p Point, in Rect) string
 	// Hidden leaves the column out (Columns…); sorting by it still works.
 	Hidden bool
 	// FitW is the width a Paint cell needs for key (less padding), for the
@@ -123,6 +167,11 @@ type ListColumn struct {
 	// Least is the room the column's cells need whatever the list's width
 	// (less padding), such as its row button's.
 	Least func(x *Ctx) float64
+}
+
+type cellID struct {
+	key string
+	col int
 }
 
 type listDrag struct {
@@ -183,8 +232,31 @@ const denseGroupH = 21.8
 // rowTop is where row i starts under the header, before scrolling.
 func (l *List) rowTop(i int) float64 {
 	n := sort.SearchInts(l.groupAt, i)
-	return float64(i)*l.RowH - float64(n)*(l.RowH-l.groupH())
+	top := float64(i)*l.RowH - float64(n)*(l.RowH-l.groupH())
+	if l.Tall != nil || l.More != nil {
+		for _, k := range l.order[:i] {
+			top += l.tallBy(k)
+		}
+	}
+	return top
 }
+
+// tallBy is what a second line adds to key's row.
+func (l *List) tallBy(key string) float64 {
+	if l.More != nil && !IsGroupRow(key) {
+		return l.More(key)
+	}
+	if l.Tall == nil || IsGroupRow(key) || !l.Tall(key) {
+		return 0
+	}
+	if l.TallBy > 0 {
+		return l.TallBy
+	}
+	return 1.45 * math.Max(10.5, 11*l.fz)
+}
+
+// rowHOf is the height of key's row.
+func (l *List) rowHOf(key string) float64 { return l.RowH + l.tallBy(key) }
 
 // rowsH is the height of every row.
 func (l *List) rowsH() float64 { return l.rowTop(len(l.order)) }
@@ -192,7 +264,7 @@ func (l *List) rowsH() float64 { return l.rowTop(len(l.order)) }
 // rowUnder is the row that holds y (as rowTop counts), which may be past
 // the last one.
 func (l *List) rowUnder(y float64) int {
-	if l.groupH() == l.RowH {
+	if l.groupH() == l.RowH && l.Tall == nil && l.More == nil {
 		return int(math.Floor(y / l.RowH))
 	}
 	if y < 0 {
@@ -207,6 +279,73 @@ const groupPrefix = "\x00group:"
 // IsGroupRow reports whether key is a group heading row.
 func IsGroupRow(key string) bool { return strings.HasPrefix(key, groupPrefix) }
 
+// groupHeadBox holds one heading's widget, cut to the rows' area so that a
+// heading half under the header takes no press there.
+type groupHeadBox struct {
+	Node
+	row Rect
+}
+
+func (b *groupHeadBox) Measure(*Ctx, Size) Size { return Size{b.row.W, b.row.H} }
+func (b *groupHeadBox) Layout(*Ctx, Rect)       {}
+func (b *groupHeadBox) Paint(x *Ctx, c Canvas) {
+	c.PushClip(b.Bounds)
+	PaintChildren(x, c, &b.Node)
+	c.PopClip()
+}
+func (b *groupHeadBox) Event(*Ctx, *Event) bool { return false }
+
+// placeHeads lays out the headings in view (GroupHead).
+const listCardPad = 20
+
+func (l *List) showsCard() bool { return l.EmptyCard != nil && (len(l.order) == 0 || l.CardAfter) }
+
+// fullH is what scrolls: the rows and the card under them.
+func (l *List) fullH() float64 {
+	if l.showsCard() && len(l.order) > 0 {
+		return l.rowsH() + l.cardH
+	}
+	return l.rowsH()
+}
+
+// cardSize measures the card with its margins for a list w wide.
+func (l *List) cardSize(x *Ctx, w float64) float64 {
+	return 2*listCardPad + MeasureOf(x, l.EmptyCard, Size{math.Max(1, w-16), math.Inf(1)}).H
+}
+
+func (l *List) placeHeads(x *Ctx) {
+	if l.GroupHead == nil && l.EmptyCard == nil && !l.carded {
+		return
+	}
+	l.Children, l.carded = l.Children[:0], false
+	body := l.body()
+	if l.showsCard() {
+		l.cardH = l.cardSize(x, body.W)
+		y := body.Y
+		if len(l.order) > 0 {
+			y += l.rowsH() - l.offset
+		}
+		l.EmptyCard.Layout(x, Rect{body.X + 8, y + listCardPad, body.W - 16, l.cardH - 2*listCardPad})
+		l.Children, l.carded = append(l.Children, l.EmptyCard), true
+		return
+	}
+	if l.GroupHead == nil {
+		return
+	}
+	for _, i := range l.groupAt {
+		row := Rect{l.Bounds.X, body.Y + l.rowTop(i) - l.offset, l.Bounds.W - l.gutter(), l.groupH()}
+		in := row.Intersect(body)
+		if in.Empty() {
+			continue
+		}
+		w := l.GroupHead(strings.TrimPrefix(l.order[i], groupPrefix))
+		b := &groupHeadBox{row: row}
+		b.Bounds, b.Children = in, []Widget{w}
+		w.Layout(x, Rect{row.X + 8, row.Y, row.W - 16, row.H - 1})
+		l.Children = append(l.Children, b)
+	}
+}
+
 func (l *List) grouped(rows []string) []string {
 	var names []string
 	by := map[string][]string{}
@@ -217,7 +356,12 @@ func (l *List) grouped(rows []string) []string {
 		}
 		by[g] = append(by[g], k)
 	}
-	if l.Rows != nil {
+	always := l.GroupNames != nil
+	if always {
+		if names = l.GroupNames(); len(names) == 0 {
+			return rows
+		}
+	} else if l.Rows != nil {
 		// Groups keep their natural order, whatever the sort.
 		seen := map[string]bool{}
 		names = names[:0]
@@ -230,7 +374,7 @@ func (l *List) grouped(rows []string) []string {
 	}
 	out := make([]string, 0, len(rows)+len(names))
 	for _, g := range names {
-		if len(names) > 1 {
+		if always || len(names) > 1 {
 			out = append(out, groupPrefix+g)
 		}
 		out = append(out, by[g]...)
@@ -248,6 +392,14 @@ func (l *List) column(key string) *ListColumn {
 }
 
 func (l *List) Measure(x *Ctx, avail Size) Size {
+	if l.Frame > 0 {
+		in := l.measure(x, Size{math.Max(0, avail.W-2), math.Max(0, avail.H-2)})
+		return Size{in.W + 2, in.H + 2}
+	}
+	return l.measure(x, avail)
+}
+
+func (l *List) measure(x *Ctx, avail Size) Size {
 	l.fz, l.sp = x.Fz(), x.Sp()
 	l.measureW, l.emptyLeast = avail.W, 0
 	l.recall()
@@ -260,6 +412,14 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 		if l.EmptyTitle == "" {
 			l.emptyLeast = h - l.headH()
 		}
+	}
+	if l.showsCard() {
+		l.cardH = l.cardSize(x, avail.W)
+		h = l.headH() + l.cardH
+		if n > 0 {
+			h += l.rowsH()
+		}
+		l.emptyLeast = 0
 	}
 	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW(avail.W) > avail.W {
 		// Room for the sideways bar under the last row or the empty line.
@@ -277,6 +437,10 @@ func (l *List) ToStart() { l.scrollX, l.offset = 0, 0 }
 
 func (l *List) Layout(x *Ctx, r Rect) {
 	l.fz, l.sp = x.Fz(), x.Sp()
+	l.outer = r
+	if l.Frame > 0 {
+		r = r.Inset(Uniform(1))
+	}
 	l.Bounds = r
 	l.recall()
 	l.Order()
@@ -288,16 +452,61 @@ func (l *List) Layout(x *Ctx, r Rect) {
 		if c.Least != nil {
 			l.heads[i] = math.Max(l.heads[i], math.Ceil(c.Least(x)+2*l.padX()))
 		}
+		if l.Whole && !c.Hidden {
+			l.heads[i] = math.Max(l.heads[i], l.cellsW(x, c))
+		}
 	}
+	l.lastW = l.lastOwnW(x)
 	l.clampOffset()
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
+	l.placeHeads(x)
+}
+
+// lastOwnW is the width the last column asks for (its heading or its widest
+// cell among the first rows), for sharing out spare width.
+func (l *List) lastOwnW(x *Ctx) float64 {
+	i := l.lastShown()
+	if i < 0 {
+		return 0
+	}
+	col := l.Columns[i]
+	w := math.Max(col.Width, l.heads[i])
+	if col.Paint != nil && col.FitW == nil {
+		return math.Max(w, 150)
+	}
+	return math.Max(w, l.cellsW(x, col))
+}
+
+// cellsW is the widest cell of a column among the first rows; 0 for one
+// that is painted without saying its width.
+func (l *List) cellsW(x *Ctx, col *ListColumn) float64 {
+	if col.Paint != nil && col.FitW == nil {
+		return 0
+	}
+	w, f := 0.0, l.rowFont(col)
+	for n, k := range l.order {
+		if n >= 100 {
+			break
+		}
+		if IsGroupRow(k) {
+			continue
+		}
+		cw := 0.0
+		if col.FitW != nil {
+			cw = col.FitW(x, k)
+		} else if col.Text != nil {
+			cw = x.Measure(f, col.Text(k)).W
+		}
+		w = math.Max(w, math.Ceil(cw+2*l.padX()))
+	}
+	return w
 }
 
 // viewW is the width the columns show in (the vertical bar's room left
 // out when the rows overflow, counted without the sideways bar).
 func (l *List) viewW() float64 {
 	w := l.Bounds.W
-	if l.rowsH() > l.Bounds.H-l.headH() {
+	if l.fullH() > l.Bounds.H-l.headH() {
 		w -= listScrollW
 	}
 	return w
@@ -338,7 +547,7 @@ func (l *List) colRects() []Rect {
 	last, widths := l.lastShown(), l.colWidths(l.viewW())
 	for i, c := range l.Columns {
 		if c.Hidden {
-			out[i] = Rect{x, l.Bounds.Y, 0, l.headH()}
+			out[i] = Rect{x, l.headY(), 0, l.headH()}
 			continue
 		}
 		w := widths[i]
@@ -347,7 +556,7 @@ func (l *List) colRects() []Rect {
 			// own width (so scrolled to the end it shows whole).
 			w = math.Max(right-x, w)
 		}
-		out[i] = Rect{x, l.Bounds.Y, w, l.headH()}
+		out[i] = Rect{x, l.headY(), w, l.headH()}
 		x += w
 	}
 	return out
@@ -379,8 +588,17 @@ func (l *List) body() Rect {
 	return Rect{l.Bounds.X, l.Bounds.Y + l.headH(), l.Bounds.W, math.Max(0, h)}
 }
 
+// headY is where the header stands: at the list's top, or at the top of the
+// scrolling area the list is in while its rows pass under it.
+func (l *List) headY() float64 {
+	if l.Pin == nil {
+		return l.Bounds.Y
+	}
+	return math.Max(l.Bounds.Y, math.Min(l.Pin.Bounds.Y, l.Bounds.Bottom()-l.headH()-l.RowH))
+}
+
 func (l *List) maxOffset() float64 {
-	return math.Max(0, l.rowsH()-l.body().H)
+	return math.Max(0, l.fullH()-l.body().H)
 }
 
 func (l *List) clampOffset() {
@@ -468,6 +686,8 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	c.FillRect(r, t.Surface)
 	cols := l.colRects()
 	body := l.body()
+	l.placeHeads(x)
+	l.cut = map[cellID]bool{}
 
 	// Rows (only those in view).
 	c.PushClip(body)
@@ -478,9 +698,13 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			break
 		}
 		key := l.order[i]
-		row := Rect{r.X, y, r.W - l.gutter(), l.RowH}
+		row := Rect{r.X, y, r.W - l.gutter(), l.rowHOf(key)}
 		if IsGroupRow(key) {
 			row.H = l.groupH()
+			if l.GroupHead != nil {
+				c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
+				continue // PaintChildren below draws it
+			}
 			c.FillRect(row, t.Surface2)
 			c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
 			title := strings.TrimPrefix(key, groupPrefix)
@@ -516,7 +740,11 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				col.Paint(x, c, key, in)
 			case col.Text != nil:
 				f := l.rowFont(col)
-				s := TextFits(c, f, col.Text(key), in.W)
+				whole := col.Text(key)
+				s := TextFits(c, f, whole, in.W)
+				if s != whole {
+					l.cut[cellID{key, ci}] = true
+				}
 				tx := in.X
 				if col.Right {
 					tx = in.Right() - c.MeasureText(f, s).W
@@ -529,7 +757,8 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			c.FillRect(Rect{row.X, row.Y, 3, row.H}, t.Primary)
 		}
 	}
-	if len(l.order) == 0 && l.Empty != "" {
+	PaintChildren(x, c, &l.Node)
+	if len(l.order) == 0 && l.Empty != "" && !l.showsCard() {
 		if l.EmptyTitle != "" {
 			l.paintEmptyState(x, c, body)
 		} else {
@@ -545,12 +774,16 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	c.PopClip()
 
 	// Pinned header, drawn last so rows never cover it.
-	head := Rect{r.X, r.Y, r.W, l.headH()}
+	head := Rect{r.X, l.headY(), r.W, l.headH()}
 	c.FillRect(head, t.Surface2)
 	c.FillRect(Rect{head.X, head.Bottom() - 1, head.W, 1}, t.LineToken)
 	c.PushClip(head)
 	if l.Checks {
 		paintTick(x, c, Rect{head.X - l.scrollX + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15}, l.allChecked())
+		if !l.allChecked() && l.someChecked() {
+			paintPart(x, c, Rect{head.X - l.scrollX + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15})
+		}
+		l.paintGrip(c, t, Rect{head.X - l.scrollX, head.Y, ListCheckW, head.H})
 	}
 	hf := l.headFont()
 	for ci, col := range l.Columns {
@@ -588,7 +821,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 		c.PopClip()
 		if ci < l.lastShown() {
-			c.FillRect(Rect{cr.Right() - 1, cr.Y + 8, 1, cr.H - 16}, t.LineToken)
+			l.paintGrip(c, t, cr)
 		}
 	}
 
@@ -606,13 +839,21 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		y := track.Y + (track.H-h)*l.offset/mo
 		c.FillRoundRect(Rect{track.X + 1.5, y + 2, listScrollW - 3, h - 4}, 2.5, t.ScrollThumb(false))
 	}
+	if l.Frame > 0 {
+		c.StrokeRoundRect(l.outer, l.Frame, 1, t.Themed(Hex("#e6eaf0"), TwinFill))
+	}
 	if x.FocusVisible(l) {
 		focusRing(c, x, r, 6)
 	}
 }
 
+// paintGrip draws the short line between two headings (.tc-grip::after).
+func (l *List) paintGrip(c Canvas, t Theme, cell Rect) {
+	c.FillRect(Rect{cell.Right() - 4, cell.Y + cell.H*0.22, 1, cell.H * 0.56}, t.Themed(Hex("#cbd5e3"), TwinFill))
+}
+
 func (l *List) allChecked() bool {
-	if len(l.order) == 0 {
+	if len(l.order) == len(l.groupAt) {
 		return false
 	}
 	for _, k := range l.order {
@@ -621,6 +862,24 @@ func (l *List) allChecked() bool {
 		}
 	}
 	return true
+}
+
+// someChecked is whether any row shown is ticked.
+func (l *List) someChecked() bool {
+	for _, k := range l.order {
+		if l.Checked[k] && !IsGroupRow(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// paintPart draws the tick box of a list with only some rows ticked
+// (indeterminate): the filled box with a bar.
+func paintPart(x *Ctx, c Canvas, box Rect) {
+	t := x.Theme
+	c.FillRoundRect(box, 3, t.Primary)
+	c.FillRect(Rect{box.X + 3, box.Y + box.H/2 - 1, box.W - 6, 2}, t.OnPrimary)
 }
 
 // paintTick draws the page's 15 px tick box (accent-color: primary).
@@ -644,7 +903,7 @@ func paintTick(x *Ctx, c Canvas, box Rect, on bool) {
 // rowAt is the row index under p, or -1.
 func (l *List) rowAt(p Point) int {
 	b := l.body()
-	if !b.Contains(p) {
+	if !b.Contains(p) || p.Y < l.headY()+l.headH() {
 		return -1
 	}
 	i := l.rowUnder(p.Y - b.Y + l.offset)
@@ -656,7 +915,7 @@ func (l *List) rowAt(p Point) int {
 
 // gripAt is the column whose right edge is under p in the header, or -1.
 func (l *List) gripAt(p Point) int {
-	if p.Y < l.Bounds.Y || p.Y > l.Bounds.Y+l.headH() {
+	if p.Y < l.headY() || p.Y > l.headY()+l.headH() {
 		return -1
 	}
 	for i, r := range l.colRects() {
@@ -676,10 +935,13 @@ func (l *List) Select(key string) {
 			b := l.body()
 			if top < l.offset {
 				l.offset = top
-			} else if top+l.RowH > l.offset+b.H {
-				l.offset = top + l.RowH - b.H
+			} else if h := l.rowHOf(key); top+h > l.offset+b.H {
+				l.offset = top + h - b.H
 			}
 			l.clampOffset()
+			if s := l.Pin; s != nil {
+				s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.rowHOf(key))
+			}
 		}
 	}
 	if l.OnSelect != nil {
@@ -802,7 +1064,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 
 func (l *List) click(x *Ctx, e *Event) {
 	p := e.Pos
-	if p.Y < l.Bounds.Y+l.headH() {
+	if p.Y < l.headY()+l.headH() {
 		if l.Checks && p.X < l.Bounds.X-l.scrollX+ListCheckW {
 			all := !l.allChecked()
 			for _, k := range l.order {
@@ -836,6 +1098,9 @@ func (l *List) click(x *Ctx, e *Event) {
 	}
 	key := l.order[i]
 	if IsGroupRow(key) {
+		if e.Button == ButtonRight && l.OnGroupContext != nil {
+			l.OnGroupContext(strings.TrimPrefix(key, groupPrefix), p)
+		}
 		return
 	}
 	if l.Checks && p.X < l.Bounds.X-l.scrollX+ListCheckW && e.Button == ButtonLeft {
@@ -850,7 +1115,7 @@ func (l *List) click(x *Ctx, e *Event) {
 		cols := l.colRects()
 		y := l.body().Y + l.rowTop(i) - l.offset
 		for ci, col := range l.Columns {
-			cell := Rect{cols[ci].X, y, cols[ci].W, l.RowH}
+			cell := Rect{cols[ci].X, y, cols[ci].W, l.rowHOf(key)}
 			if col.Click != nil && !col.Hidden && cell.Contains(p) && col.Click(key, p, cell.Inset(l.cellPad())) {
 				x.Invalidate()
 				return
@@ -901,7 +1166,7 @@ func (l *List) key(x *Ctx, e *Event) bool {
 			return false
 		}
 		y := l.body().Y + l.rowTop(i) - l.offset
-		l.context(x, l.Selected, Point{X: l.Bounds.X + 24, Y: y + l.RowH + 2})
+		l.context(x, l.Selected, Point{X: l.Bounds.X + 24, Y: y + l.rowHOf(l.Selected) + 2})
 		return true
 	}
 	page := int(math.Max(1, l.body().H/l.RowH-1))
@@ -1077,13 +1342,38 @@ func (l *List) ShrinkFloor(least bool) float64 {
 		// The width being laid out counts, not the one drawn before it.
 		h += listScrollW
 	}
+	if l.Frame > 0 {
+		h += 2
+	}
 	return h
 }
 
-// TipAt is the page's .tc-grip title on a column edge in the header.
+// TipAt is the page's .tc-grip title on a column edge in the header, and
+// what a cell says about itself: its own words, or all of a cut text.
 func (l *List) TipAt(p Point) string {
 	if l.gripAt(p) >= 0 {
 		return "Drag to resize. Double-click for its own width."
+	}
+	i := l.rowAt(p)
+	if i < 0 || IsGroupRow(l.order[i]) {
+		return ""
+	}
+	key := l.order[i]
+	for ci, r := range l.colRects() {
+		col := l.Columns[ci]
+		if col.Hidden || p.X < r.X || p.X >= r.Right() {
+			continue
+		}
+		if col.Tip != nil {
+			cell := Rect{r.X, l.body().Y + l.rowTop(i) - l.offset, r.W, l.rowHOf(key)}
+			if t := col.Tip(key, p, cell.Inset(l.cellPad())); t != "" {
+				return t
+			}
+		}
+		if l.cut[cellID{key, ci}] {
+			return col.Text(key)
+		}
+		return ""
 	}
 	return ""
 }
@@ -1120,4 +1410,15 @@ func (l *List) fitWidth(x *Ctx, i int) float64 {
 		w = math.Max(w, cw+2*l.padX())
 	}
 	return math.Max(col.minW(), math.Ceil(w))
+}
+
+// ShowGroup scrolls the group's heading to the middle of the list.
+func (l *List) ShowGroup(group string) {
+	for i, k := range l.Order() {
+		if k == groupPrefix+group {
+			l.offset = l.rowTop(i) - (l.body().H-l.groupH())/2
+			l.clampOffset()
+			return
+		}
+	}
 }

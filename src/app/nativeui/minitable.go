@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"math"
-	"sort"
 	"strings"
 )
 
@@ -15,43 +14,59 @@ type MiniTable struct {
 	Heads []string
 	Rows  [][]string
 	Mono  map[int]bool
+	// Buttons are the small buttons that follow a cell's text, by row and
+	// column of Rows.
+	Buttons map[[2]int]MiniButton
 
-	sortBy  int // 1-based; 0 keeps the given order
-	desc    bool
+	// Notes are the ends of cells drawn quieter (.vm-note), by row and
+	// column of Rows.
+	Notes map[[2]int]string
+	// Cols sorts and resizes, and names the table in the remembered places.
+	Cols TableCols
+
+	hits    []miniHit
 	order   []int
 	widths  []float64
 	heights []float64
 	least   float64 // the narrowest the columns can be
 }
 
-// NewMiniTable makes a table of rows under heads.
-func NewMiniTable(heads []string, rows [][]string, mono map[int]bool) *MiniTable {
-	t := &MiniTable{Heads: heads, Rows: rows, Mono: mono}
-	t.resort()
-	return t
+// MiniButton is a button inside a MiniTable's cell.
+type MiniButton struct {
+	Text    string
+	OnClick func()
 }
 
-func (t *MiniTable) resort() {
-	t.order = t.order[:0]
-	for i := range t.Rows {
-		t.order = append(t.order, i)
+type miniHit struct {
+	at Rect
+	fn func()
+}
+
+const miniBtnH = 22
+
+func miniBtnFont(x *Ctx) Font { return x.Theme.SansFont(11.5, WeightMedium) }
+
+func miniBtnW(x *Ctx, text string) float64 { return x.Measure(miniBtnFont(x), text).W + 18 }
+
+// cellH is how tall a cell's text and button are, and where the button
+// goes: beside the text when it fits there, else under it.
+func (t *MiniTable) cellH(x *Ctx, row, col int) (h, bx, by float64) {
+	f, w, s := t.font(x, col), t.cellW(x, row, col), t.Rows[row][col]
+	lines := wrapText(x, f, s, w)
+	h = float64(len(lines)) * LineHeight(f)
+	b, ok := t.Buttons[[2]int{row, col}]
+	if !ok {
+		return h, 0, 0
 	}
-	if t.sortBy == 0 {
-		return
+	if bx = x.Measure(f, s).W + 4; len(lines) == 1 && bx+miniBtnW(x, b.Text) <= w {
+		return math.Max(h, miniBtnH), bx, 0
 	}
-	at := func(i int) string {
-		if r := t.Rows[i]; t.sortBy <= len(r) {
-			return strings.ToLower(r[t.sortBy-1])
-		}
-		return ""
-	}
-	sort.SliceStable(t.order, func(i, j int) bool {
-		a, b := at(t.order[i]), at(t.order[j])
-		if t.desc {
-			a, b = b, a
-		}
-		return naturalLess(a, b)
-	})
+	return h + 2 + miniBtnH, 0, h + 2
+}
+
+// NewMiniTable makes a table of rows under heads.
+func NewMiniTable(heads []string, rows [][]string, mono map[int]bool) *MiniTable {
+	return &MiniTable{Heads: heads, Rows: rows, Mono: mono, Cols: TableCols{Heads: heads}}
 }
 
 func (t *MiniTable) font(x *Ctx, col int) Font {
@@ -73,6 +88,7 @@ const miniSortW = 14
 // each gets its natural width and a share of what is left, or, when they do
 // not fit, shrinks toward its longest word.
 func (t *MiniTable) place(x *Ctx, w float64) float64 {
+	t.order = t.Cols.Order(t.Rows)
 	n := len(t.Heads)
 	pad := 16 * x.Sp()
 	least, want := make([]float64, n), make([]float64, n)
@@ -80,13 +96,19 @@ func (t *MiniTable) place(x *Ctx, w float64) float64 {
 		least[i] = x.Measure(t.headFont(x), h).W + pad + miniSortW
 		want[i] = least[i]
 	}
-	for _, r := range t.Rows {
+	for k, r := range t.Rows {
 		for i, s := range r {
 			if i >= n || i == len(r)-1 && len(r) < n {
 				continue
 			}
 			f := t.font(x, i)
-			want[i] = math.Max(want[i], x.Measure(f, s).W+pad+1)
+			full := x.Measure(f, s).W + pad + 1
+			if b, ok := t.Buttons[[2]int{k, i}]; ok {
+				bw := miniBtnW(x, b.Text)
+				full += 4 + bw
+				least[i] = math.Max(least[i], bw+pad+1)
+			}
+			want[i] = math.Max(want[i], full)
 			for _, word := range strings.Fields(s) {
 				least[i] = math.Max(least[i], math.Min(160, x.Measure(f, word).W+pad+1))
 			}
@@ -112,16 +134,17 @@ func (t *MiniTable) place(x *Ctx, w float64) float64 {
 			t.widths[i] = least[i] * w / ls
 		}
 	}
+	t.widths = t.Cols.Lay(t.widths, w)
 	h := t.headH(x)
 	t.heights = t.heights[:0]
 	for _, k := range t.order {
 		rh := 0.0
-		for i, s := range t.Rows[k] {
+		for i := range t.Rows[k] {
 			if i >= n {
 				break
 			}
-			f := t.font(x, i)
-			rh = math.Max(rh, float64(len(wrapText(x, f, s, t.cellW(x, k, i))))*LineHeight(f))
+			ch, _, _ := t.cellH(x, k, i)
+			rh = math.Max(rh, ch)
 		}
 		rh += 10*x.Sp() + 1
 		t.heights = append(t.heights, rh)
@@ -163,23 +186,12 @@ func (t *MiniTable) Paint(x *Ctx, c Canvas) {
 	line := th.Themed(Hex("#e6eaf0"), TwinFill)
 	c.FillRect(Rect{in.X, in.Y + hh - 1, in.W, 1}, line)
 	hf, at := t.headFont(x), in.X
-	for i, h := range t.Heads {
+	for i := range t.Heads {
 		cell := Rect{at, in.Y, t.widths[i], hh - 1}
 		at += t.widths[i]
-		s := TextFits(c, hf, h, cell.W-2*px-miniSortW+4)
-		TextCentered(c, hf, th.Ink2, cell.X+px, cell, s)
-		glyph, col := "⇅", th.Ink2.WithAlpha(0.5)
-		if t.sortBy == i+1 {
-			if glyph, col = "▲", th.Primary; t.desc {
-				glyph = "▼"
-			}
-		}
-		gf := Font{Family: "Segoe UI", Size: 9, Weight: WeightNormal}
-		TextCentered(c, gf, col, cell.X+px+c.MeasureText(hf, s).W+4, cell, glyph)
-		if i < len(t.Heads)-1 {
-			c.FillRect(Rect{cell.Right() - 1, cell.Y + 6, 1, cell.H - 12}, th.LineToken)
-		}
+		t.Cols.PaintHead(x, c, i, cell, hf, th.Ink2, px)
 	}
+	t.hits = t.hits[:0]
 	y, ink := in.Y+hh, th.Themed(Hex("#23334b"), TwinText)
 	for n, k := range t.order {
 		if n > 0 {
@@ -190,9 +202,26 @@ func (t *MiniTable) Paint(x *Ctx, c Canvas) {
 			if i >= len(t.Heads) {
 				break
 			}
-			f := t.font(x, i)
+			f, off := t.font(x, i), 0.0
+			if b, ok := t.Buttons[[2]int{k, i}]; ok {
+				_, bx, by := t.cellH(x, k, i)
+				if by == 0 {
+					off = (miniBtnH - LineHeight(f)) / 2
+				}
+				br := Rect{at + px + bx, y + 5*x.Sp() + by, miniBtnW(x, b.Text), miniBtnH}
+				c.FillRoundRect(br, 6, th.Surface)
+				c.StrokeRoundRect(br, 6, 1, th.LineStrong)
+				TextCentered(c, miniBtnFont(x), th.Ink, br.X+9, br, b.Text)
+				t.hits = append(t.hits, miniHit{br, b.OnClick})
+			}
 			for j, l := range wrapText(x, f, s, t.cellW(x, k, i)) {
-				c.Text(f, ink, at+px, y+5*x.Sp()+float64(j)*LineHeight(f)+(LineHeight(f)-c.MeasureText(f, l).H)/2, l)
+				ly := y + off + 5*x.Sp() + float64(j)*LineHeight(f) + (LineHeight(f)-c.MeasureText(f, l).H)/2
+				note := strings.TrimSpace(t.Notes[[2]int{k, i}])
+				if note != "" && strings.HasSuffix(l, note) {
+					l = strings.TrimSuffix(l, note)
+					c.Text(f, th.Themed(Hex("#596b80"), TwinText), at+px+c.MeasureText(f, l).W, ly, note)
+				}
+				c.Text(f, ink, at+px, ly, l)
 			}
 			at += t.widths[i]
 		}
@@ -213,22 +242,35 @@ func (t *MiniTable) Event(x *Ctx, e *Event) bool {
 		}
 		return false
 	}
-	if e.Kind != MouseDown || e.Pos.Y > t.Bounds.Y+1+t.headH(x) {
-		return false
-	}
-	at := t.Bounds.X + 1
-	for i, w := range t.widths {
-		if at += w; e.Pos.X < at {
-			if t.sortBy == i+1 {
-				t.desc = !t.desc
-			} else {
-				t.sortBy, t.desc = i+1, false
+	if e.Kind == MouseDown {
+		for _, h := range t.hits {
+			if h.at.Contains(e.Pos) && h.fn != nil {
+				h.fn()
+				return true
 			}
-			t.resort()
-			t.place(x, t.Bounds.W-2)
-			x.Invalidate()
-			return true
 		}
 	}
-	return false
+	return t.Cols.Event(x, t, e, t.Bounds.X+1, t.Bounds.Contains(e.Pos) && e.Pos.Y <= t.Bounds.Y+1+t.headH(x), func() {
+		t.place(x, t.Bounds.W-2)
+		x.Invalidate()
+	})
+}
+
+// KeyParts are the headings and the cells' buttons.
+func (t *MiniTable) KeyParts() []Rect {
+	var out []Rect
+	at, h := t.Bounds.X+1, 0.0
+	for _, v := range t.heights {
+		h += v
+	}
+	for i, w := range t.widths {
+		if t.Cols.CanSort(i) {
+			out = append(out, Rect{at, t.Bounds.Y, w, t.Bounds.H - 1 - h})
+		}
+		at += w
+	}
+	for _, b := range t.hits {
+		out = append(out, b.at)
+	}
+	return out
 }

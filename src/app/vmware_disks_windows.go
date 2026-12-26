@@ -485,7 +485,7 @@ func (a *application) resumeVMReceiver() {
 				if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && info.VolSyncPlan != nil && !canServiceRunPlan && !guiHasCredsForSource && isAdministrator() {
 					a.vmwareLog("The receiver service had a drive-copy plan without a saved source account; handing over to this window so it can use your current sign-in.")
 				} else {
-					if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && isAdministrator() {
+					if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && isAdministrator() && !testBuild() {
 						if self, err := os.Executable(); err == nil && !vmSameFileContent(self, vmReceiverServiceBinary()) {
 							if stopErr := vmControlReceiverService(false); stopErr == nil {
 								vmReceiverServiceStatusReset()
@@ -948,9 +948,10 @@ func (a *application) handOffVMReceiverToService() {
 		a.vmwareLog("The receiver service did not take over: %v", err)
 		return
 	}
-	if self, err := os.Executable(); err == nil && !vmSameFileContent(self, vmReceiverServiceBinary()) {
+	if self, err := os.Executable(); err == nil && !testBuild() && !vmSameFileContent(self, vmReceiverServiceBinary()) {
 		// An updated application brings the service up to date; the service
-		// is stopped while the window receives.
+		// is stopped while the window receives. A test build leaves the
+		// installed version's program in place.
 		if err := replCopyFile(self, vmReceiverServiceBinary()); err != nil {
 			a.vmwareLog("The receiver service keeps its older program: %v", err)
 		}

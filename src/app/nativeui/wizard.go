@@ -224,7 +224,10 @@ type Choice struct {
 	Title    string
 	Desc     string
 	Disabled bool
-	Tooltip  string
+	// Faded shows a radio card at 0.6 (.cv-format.unavailable,
+	// .vm-scenario.off); it can still be clicked unless Disabled.
+	Faded   bool
+	Tooltip string
 	// For is a muted line under the description (.sr-choice-for) and
 	// Needs an amber one (.sr-needs), both 11.5 px.
 	For, Needs string
@@ -396,14 +399,34 @@ var (
 )
 
 func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
-	t := x.Theme
-	sp := x.Sp()
 	title, desc := g.fonts(x)
 	for i, ch := range g.Choices {
 		if i >= len(g.rects) {
 			break
 		}
 		r := g.rects[i]
+		if g.Radio {
+			// Only the radio button of a disabled card goes gray.
+			if ch.Faded {
+				WithOpacity(c, 0.6, func() { g.paintCard(x, c, i, ch, r, title, desc) })
+			} else {
+				g.paintCard(x, c, i, ch, r, title, desc)
+			}
+			continue
+		}
+		if ch.Disabled {
+			// .nw-choice:disabled: the whole card at 0.7 on a gray fill.
+			WithOpacity(c, 0.7, func() { g.paintCard(x, c, i, ch, r, title, desc) })
+			continue
+		}
+		g.paintCard(x, c, i, ch, r, title, desc)
+	}
+}
+
+func (g *ChoiceGrid) paintCard(x *Ctx, c Canvas, i int, ch *Choice, r Rect, title, desc Font) {
+	t := x.Theme
+	sp := x.Sp()
+	{
 		look := choiceLook
 		titleInk := choiceTitleInk
 		switch {
@@ -411,6 +434,9 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 			look, titleInk = choicePicked, choicePicked.Ink
 		case i == g.hover && !ch.Disabled:
 			look = choiceHover
+		}
+		if ch.Disabled && !g.Radio {
+			look.Fill = Hex("#f6f8fb")
 		}
 		col := look.Themed(t)
 		c.FillRoundRect(r, 9, col.Fill)
@@ -423,21 +449,21 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		in := r.Inset(Insets{Top: 1 + top, Right: 1 + side, Bottom: 1 + top, Left: 1 + side + radio})
 		if g.Radio {
 			dot := Rect{r.X + 4 + side, r.Y + 1 + top + 2, 13, 13}
-			ring := t.Themed(Hex("#767676"), TwinFill)
-			if g.IsPicked(i) {
-				ring = t.Accent
+			ring, on, bg := t.Themed(Hex("#767676"), TwinFill), t.Accent, t.Themed(Hex("#ffffff"), TwinFill)
+			if ch.Disabled {
+				ring, on = t.Themed(Hex("#c5ccd6"), TwinFill), t.Themed(Hex("#b8c0cc"), TwinFill)
+				bg = t.Themed(Hex("#f5f6f8"), TwinFill)
+			} else if g.IsPicked(i) {
+				ring = on
 			}
-			c.FillRoundRect(dot, 6.5, t.Themed(Hex("#ffffff"), TwinFill))
+			c.FillRoundRect(dot, 6.5, bg)
 			c.StrokeRoundRect(dot, 6.5, 1, ring)
 			if g.IsPicked(i) {
-				c.FillRoundRect(dot.Inset(Uniform(3)), 3.5, t.Accent)
+				c.FillRoundRect(dot.Inset(Uniform(3)), 3.5, on)
 			}
 			titleInk = Hex("#1b2942")
 		}
 		ti, di := t.Themed(titleInk, TwinText), t.Themed(choiceDescInk, TwinText)
-		if ch.Disabled {
-			ti, di = Mix(ti, 0.55, col.Fill), Mix(di, 0.55, col.Fill)
-		}
 		lh := title.Size * 1.45
 		y := in.Y
 		for _, line := range titleLines(x, title, ch.Title, in.W) {
@@ -586,7 +612,7 @@ func NewWizardFooter(buttons ...Widget) *WizardFooter {
 	f := &WizardFooter{}
 	f.Why = &Label{Size: 10.5}
 	f.Why.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(Hex("#596b80"), TwinText) }
-	f.Why.Grow, f.Why.Shrink = 1, true
+	f.Why.Grow, f.Why.Shrink, f.Why.Wrap = 1, true, true
 	f.Axis, f.Align, f.Gap = AxisRow, AlignCenter, 8.4
 	f.Children = append([]Widget{f.Why}, buttons...)
 	f.Style.Padding = Insets{Top: 7}

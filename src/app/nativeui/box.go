@@ -24,9 +24,13 @@ const (
 // Style is the box decoration a CSS rule gives an element.
 type Style struct {
 	Background Color
-	Border     Color
-	BorderW    float64
-	Radius     float64
+	// GradTo, when set, makes the background a CSS linear-gradient of Deg
+	// degrees from Background to GradTo.
+	GradTo  Color
+	Deg     float64
+	Border  Color
+	BorderW float64
+	Radius  float64
 	// BorderSides draws only some sides (top, right, bottom, left) when set.
 	BorderSides *[4]bool
 	// Dashed draws the border in dashes.
@@ -36,7 +40,9 @@ type Style struct {
 
 // Paint draws the style into r.
 func (s Style) Paint(c Canvas, r Rect) {
-	if s.Background.A > 0 {
+	if s.GradTo.A > 0 {
+		FillGradient(c, r, s.Radius, s.Radius, s.Radius, s.Radius, s.Deg, s.Background, s.GradTo)
+	} else if s.Background.A > 0 {
 		if s.Radius > 0 {
 			c.FillRoundRect(r, s.Radius, s.Background)
 		} else {
@@ -75,6 +81,9 @@ func Sides(top, right, bottom, left bool) *[4]bool { return &[4]bool{top, right,
 // Box is a flex container (display:flex with gap), the building block of every page.
 type Box struct {
 	Node
+	// Bleed is how far children may draw past the edges, for an outline
+	// around one of them.
+	Bleed   float64
 	Axis    Axis
 	Gap     float64
 	Align   Align // align-items
@@ -264,7 +273,7 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	if len(kids) == 0 {
 		return
 	}
-	if p := b.paneOf(); p != nil && b.Axis == AxisColumn && !b.beside {
+	if p := b.sizedPane(); p != nil && b.Axis == AxisColumn && !b.beside {
 		p.page.room = Size{in.W, r.H}
 		p.page.short = x.UI != nil && x.UI.size.H < 700
 		if p.dockedRight(x) {
@@ -443,6 +452,9 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 		items[i] = wrapItem{w: c, spacer: sp}
 		if !sp {
 			s := MeasureOf(x, c, Size{w, math.Inf(1)})
+			if wrapGrows(c) {
+				s.W = c.Base().MinW
+			}
 			s.W = math.Min(s.W, w)
 			items[i].s = s
 		}
@@ -463,14 +475,28 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 	return lines
 }
 
+// wrapGrows says c takes a share of its line's spare room (flex: 1 1 with a
+// min-width, which is what it needs to stay on the line).
+func wrapGrows(c Widget) bool { return c.Base().Grow > 0 && c.Base().MinW > 0 }
+
 func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 	py := in.Y
 	for _, l := range b.wrapLines(x, kids, in.W) {
-		spacers := 0
+		spacers, grow := 0, 0.0
 		for _, it := range l.items {
 			if it.spacer {
 				spacers++
+			} else if wrapGrows(it.w) {
+				grow += it.w.Base().Grow
 			}
+		}
+		if free := in.W - l.used; spacers == 0 && grow > 0 && free > 0 {
+			for i, it := range l.items {
+				if wrapGrows(it.w) {
+					l.items[i].s.W += free * it.w.Base().Grow / grow
+				}
+			}
+			l.used = in.W
 		}
 		px := in.X
 		if free := in.W - l.used; spacers == 0 && free > 0 {
@@ -506,7 +532,7 @@ func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 func (b *Box) Paint(x *Ctx, c Canvas) {
 	st := b.style(x)
 	st.Paint(c, b.Bounds)
-	c.PushClip(b.Bounds)
+	c.PushClip(b.Bounds.Inset(Uniform(-b.Bleed)))
 	PaintChildren(x, c, &b.Node)
 	c.PopClip()
 }

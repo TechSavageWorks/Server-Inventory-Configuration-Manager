@@ -1,0 +1,49 @@
+{
+  "source": "SAMPLE-SQL11",
+  "agent": "ag-done",
+  "job": "job-done",
+  "shutdown": true,
+  "user": "EXAMPLE\\migrate",
+  "pairs": [
+    {
+      "journal": {
+        "ID": "",
+        "Next": 0,
+        "Scope": "",
+        "Checked": "0001-01-01T00:00:00Z"
+      },
+      "letter": "D",
+      "label": "Data",
+      "fileSystem": "NTFS",
+      "cluster": 0,
+      "usedBytes": 8589934592,
+      "totalBytes": 34359738368,
+      "dest": "E:\\",
+      "destUsed": 0,
+      "destTotal": 0,
+      "state": "done",
+      "lastPass": "2026-12-02T02:17:07Z",
+      "lastOk": "2026-12-02T02:17:07Z",
+      "lastFinal": true,
+      "finalAt": "2026-12-02T02:17:07Z",
+      "finalOk": true,
+      "files": 1000,
+      "copied": 1000,
+      "bytes": 0,
+      "failed": 0,
+      "rootAcl": true,
+      "snapAt": "0001-01-01T00:00:00Z",
+      "startedAt": "0001-01-01T00:00:00Z",
+      "sampledAt": "0001-01-01T00:00:00Z",
+      "finalFrom": {
+        "ID": "",
+        "Next": 0,
+        "Scope": "",
+        "Checked": "0001-01-01T00:00:00Z"
+      }
+    }
+  ],
+  "every": 60,
+  "readAt": "0001-01-01T00:00:00Z",
+  "updated": "0001-01-01T00:00:00Z"
+}

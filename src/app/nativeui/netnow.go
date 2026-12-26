@@ -1,6 +1,9 @@
 package nativeui
 
-import "math"
+import (
+	"math"
+	"strconv"
+)
 
 // NetSample is one point of the Network now chart, in Mbit/s.
 type NetSample struct{ In, Out float64 }
@@ -29,7 +32,9 @@ type NetNow struct {
 	Single bool
 	Scale  string
 	Rows   []NetRow
-	Note   string
+	// More is how many less busy rows are left out of Rows.
+	More int
+	Note string
 	// Empty is the list's text when nothing moves (default "Nothing is
 	// moving data right now.").
 	Empty string
@@ -46,7 +51,10 @@ type NetNow struct {
 	OnTarget func(id string)
 	// Off keeps the widget hidden where its host lays it out (the status
 	// bar), until its screen has figures to show.
-	Off   bool
+	Off bool
+	// Bar is the status bar's pill, whose panel opens upward: its corner
+	// points up while closed (.sd-status-bw).
+	Bar   bool
 	open  *Overlay
 	panel *netPanel
 }
@@ -122,16 +130,23 @@ func (n *NetNow) tagW(x *Ctx) float64 {
 func (n *NetNow) Measure(x *Ctx, _ Size) Size {
 	tw, totw, lw := n.parts(x)
 	pad := 10 * x.Sp()
-	w := 2 + 2*pad + tw + 8 + totw + 8 + 88 + 8 + 48 + 8
+	w := 2 + 2*pad + tw + 8 + totw + 8 + 48 + 8
+	if !n.small(x) {
+		w += 88 + 8
+	}
 	if tg := n.tagW(x); tg > 0 {
 		w += tg + 8
 	}
-	if n.Link != "" {
+	if n.Link != "" && !n.small(x) {
 		w += lw + 8
 	}
 	w += 6 + 2 // the chevron and its margin
 	return Size{math.Ceil(w), math.Max(30*x.Fz(), 0) + 2}
 }
+
+// small leaves out the little chart and the share of the line's speed in a
+// window up to 1100 wide (.bw-summary-spark, .bw-link).
+func (n *NetNow) small(x *Ctx) bool { return x.ViewW() <= 1100 }
 
 func (n *NetNow) Layout(_ *Ctx, r Rect) { n.Bounds = r }
 
@@ -162,29 +177,36 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 		px += tg + 8
 	}
 	// The totals give way first (text-overflow: ellipsis).
-	fixed := 8.0 + 88 + 8 + 48 + 8
-	if n.Link != "" {
+	small, fixed := n.small(x), 8.0+48+8
+	if !small {
+		fixed += 88 + 8
+	}
+	if n.Link != "" && !small {
 		fixed += lw + 8
 	}
 	room := math.Max(0, end-px-fixed)
 	TextCentered(c, sf, t.Ink, px, r, TextFits(c, sf, n.Total, math.Min(totw, room)))
 	px += math.Min(totw, room) + 8
-	sp := Rect{px, r.Y + (r.H-14)/2, 88, 14}
-	paintNetSpark(c, t, sp, n.Samples, n.Max, true, n.Single)
-	px += 88 + 8
+	if !small {
+		paintNetSpark(c, t, Rect{px, r.Y + (r.H-14)/2, 88, 14}, n.Samples, n.Max, true, n.Single)
+		px += 88 + 8
+	}
 	bar := Rect{px, r.Y + (r.H-8)/2, 48, 8}
 	c.FillRoundRect(bar, 4, t.Themed(netTrack, TwinFill))
 	if p := math.Max(0, math.Min(100, n.Percent)); p > 0 {
-		c.FillRoundRect(Rect{bar.X, bar.Y, math.Max(bar.H, bar.W*p/100), bar.H}, 4, t.Primary)
+		// overflow:hidden on the round track: a short fill keeps its own width.
+		c.PushClip(Rect{bar.X, bar.Y, bar.W * p / 100, bar.H})
+		c.FillRoundRect(bar, 4, t.Primary)
+		c.PopClip()
 	}
 	px += 48 + 8
-	if n.Link != "" {
+	if n.Link != "" && !small {
 		TextCentered(c, lf, t.Themed(netLink, TwinText), px, r, n.Link)
 	}
 	// summary::after: a 6 px corner turned 45° (down) or -135° (up when open).
 	cx, cy := r.Right()-1-10*x.Sp()-4, r.Y+r.H/2
 	col := t.Themed(netInk, TwinText)
-	if n.open != nil {
+	if (n.open != nil) != n.Bar {
 		c.StrokePath([][]Point{{{cx - 4, cy + 2}, {cx, cy - 2}, {cx + 4, cy + 2}}}, 1.5, col)
 	} else {
 		c.StrokePath([][]Point{{{cx - 4, cy - 2}, {cx, cy + 2}, {cx + 4, cy - 2}}}, 1.5, col)
@@ -379,6 +401,9 @@ func (p *netPanel) contentH(x *Ctx) float64 {
 	if rows == 0 {
 		rows = 1
 	}
+	if p.n.More > 0 {
+		rows++
+	}
 	h += 4 + float64(rows)*netRowH
 	if p.n.Note != "" {
 		h += 6 + p.textH(x, p.n.Note)
@@ -521,6 +546,9 @@ func (p *netPanel) Paint(x *Ctx, c Canvas) {
 			empty = "Nothing is moving data right now."
 		}
 		rows = []NetRow{{Name: empty}}
+	}
+	if p.n.More > 0 {
+		rows = append(rows[:len(rows):len(rows)], NetRow{Name: strconv.Itoa(p.n.More) + " more, each moving less than the ones above"})
 	}
 	for _, row := range rows {
 		rr := Rect{in.X, y, math.Min(in.W, 520), netRowH}

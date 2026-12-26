@@ -461,7 +461,7 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	ox := in.X - a.hoff
 	if len(a.runes) == 0 && a.Placeholder != "" {
 		for i, s := range strings.Split(a.Placeholder, "\n") {
-			c.Text(f, t.Faint, in.X, in.Y+float64(i)*a.lineH(x), s)
+			c.Text(f, t.Placeholder, in.X, in.Y+float64(i)*a.lineH(x), s)
 		}
 	}
 	lo, hi := a.sel()
@@ -469,9 +469,6 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	col := t.FieldInk
 	if a.Ink != (Color{}) {
 		col = a.Ink
-	}
-	if a.Disabled {
-		col = col.WithAlpha(0.45)
 	}
 	for row := first; row < len(a.rows); row++ {
 		y := in.Y + float64(row)*lh - a.offset

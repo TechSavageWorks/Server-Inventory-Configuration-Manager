@@ -35,6 +35,10 @@ type Node struct {
 	Label string
 	// Cursor is the pointer shape over the control.
 	Cursor Cursor
+	// CursorPic, when set, is the pointer's own picture over the control (a
+	// VM console shows the VM's pointer); a host that can't draw it keeps
+	// Cursor.
+	CursorPic *CursorImage
 	// ID names the control for tests and for code that looks it up.
 	ID string
 }
@@ -43,6 +47,16 @@ func (n *Node) Base() *Node { return n }
 
 // Visible reports whether the widget takes part in layout and painting.
 func Visible(w Widget) bool { return w != nil && !w.Base().Hidden }
+
+// CursorImage is a pointer picture with its hot spot, in picture pixels.
+// Pix is BGRA with straight alpha.
+type CursorImage struct {
+	W, H, HotX, HotY int
+	Pix              []byte
+}
+
+// CursorImageHost is a Host that can show a pointer picture.
+type CursorImageHost interface{ SetCursorImage(*CursorImage) bool }
 
 // Cursor is a pointer shape.
 type Cursor int
@@ -80,9 +94,13 @@ func MeasureOf(x *Ctx, w Widget, avail Size) Size {
 	if !Visible(w) {
 		return Size{}
 	}
-	// A fixed width is the width it gets, so a wrapping label inside
-	// measures its lines at that width.
-	if n := w.Base(); n.FixedW > 0 && n.FixedW < avail.W {
+	// A fixed or greatest width is the width it gets, so a wrapping label
+	// inside measures its lines at that width.
+	n := w.Base()
+	if n.MaxW > 0 && n.MaxW < avail.W {
+		avail.W = n.MaxW
+	}
+	if n.FixedW > 0 && n.FixedW < avail.W {
 		avail.W = n.FixedW
 	}
 	return measureFixed(w.Base(), w.Measure(x, avail))
@@ -103,6 +121,9 @@ func HitTest(w Widget, p Point) Widget {
 		return nil
 	}
 	n := w.Base()
+	if v, ok := w.(viewer); ok && !v.ViewRect().Contains(p) {
+		return w
+	}
 	for i := len(n.Children) - 1; i >= 0; i-- {
 		if h := HitTest(n.Children[i], p); h != nil {
 			return h
@@ -110,6 +131,10 @@ func HitTest(w Widget, p Point) Widget {
 	}
 	return w
 }
+
+// viewer is a widget whose children show only in part of it (a table's rows
+// under its pinned header); the rest of it takes the pointer itself.
+type viewer interface{ ViewRect() Rect }
 
 // Walk visits w and its visible descendants depth first; returning false stops.
 func Walk(w Widget, fn func(Widget) bool) bool {

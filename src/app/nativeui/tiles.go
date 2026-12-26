@@ -1,6 +1,9 @@
 package nativeui
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // StageTile is one tile of the stage strip (.kpi-tile.stage-tile): a big
 // count, the stage's name, a short line under it, and optionally a "needs
@@ -17,6 +20,8 @@ type StageTile struct {
 	Alert bool
 	// Zero draws the count in ink-2 (.is-zero).
 	Zero bool
+	// Dim is .tone-muted: Needs you with nothing in it, gray and faded.
+	Dim bool
 }
 
 // StageTiles is the strip of stage tiles above a list: equal tiles 8 px
@@ -45,24 +50,48 @@ func NewStageTiles(tiles ...*StageTile) *StageTiles {
 // border).
 const StageTileH = 73.9
 
-func (s *StageTiles) Measure(_ *Ctx, avail Size) Size { return Size{avail.W, StageTileH} }
+// stageNarrowH is a tile in a window up to 960 px wide, where the page
+// leaves out the short line and draws a smaller count (8+18.7+2+15.6+8 and
+// its border).
+const stageNarrowH = 54.3
 
-func (s *StageTiles) Layout(_ *Ctx, r Rect) {
+func stageNarrow(x *Ctx) bool {
+	return x != nil && x.UI != nil && x.UI.size.W > 0 && x.UI.size.W <= 960
+}
+
+func stageTileH(x *Ctx) float64 {
+	if stageNarrow(x) {
+		return stageNarrowH
+	}
+	return StageTileH
+}
+
+func (s *StageTiles) Measure(x *Ctx, avail Size) Size { return Size{avail.W, stageTileH(x)} }
+
+func (s *StageTiles) Layout(x *Ctx, r Rect) {
 	s.Bounds = r
 	s.rects = s.rects[:0]
 	n := len(s.Tiles)
 	if n == 0 {
 		return
 	}
-	w := (r.W - float64(n-1)*8) / float64(n)
+	gap := 8.0
+	if x != nil && x.UI != nil && x.UI.size.W > 0 && x.UI.size.W <= 1024 {
+		gap = 6
+	}
+	w := (r.W - float64(n-1)*gap) / float64(n)
 	for i := range s.Tiles {
-		s.rects = append(s.rects, Rect{r.X + float64(i)*(w+8), r.Y, w, StageTileH})
+		s.rects = append(s.rects, Rect{r.X + float64(i)*(w+gap), r.Y, w, stageTileH(x)})
 	}
 }
 
 func (s *StageTiles) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
-	val := t.SansFont(20, 700)
+	narrow := stageNarrow(x)
+	val, topH := t.SansFont(20, 700), 22.0
+	if narrow {
+		val, topH = t.SansFont(17, 700), 18.7
+	}
 	lbl := t.SansFont(12, WeightSemibold)
 	sub := t.SansFont(11, WeightNormal)
 	need := t.SansFont(11, WeightSemibold)
@@ -71,39 +100,56 @@ func (s *StageTiles) Paint(x *Ctx, c Canvas) {
 			break
 		}
 		r := s.rects[i]
-		bg, edge, ink, ink2 := t.Surface, t.LineToken, t.Ink, t.Ink2
-		switch {
-		case tile.Key == s.Selected:
-			bg, edge, ink = t.PrimarySoft, t.Primary, t.OnPrimarySoft
-		case tile.Alert:
-			bg, edge = t.WarningSoft, t.LineStrong
-		case i == s.hover:
-			bg = t.Surface2
+		fade := 1.0
+		if tile.Dim {
+			fade = 0.65
 		}
-		c.FillRoundRect(r, 8, bg)
-		c.StrokeRoundRect(r, 8, 1, edge)
-		in := r.Inset(Insets{Top: 9, Right: 11, Bottom: 9, Left: 11})
-		vc := ink
-		if tile.Zero && tile.Key != s.Selected {
-			vc = ink2
-		}
-		top := Rect{in.X, in.Y, in.W, 22}
-		TextCentered(c, val, vc, in.X, top, tile.Value)
-		if tile.Need != "" {
-			w := math.Ceil(c.MeasureText(need, tile.Need).W) + 12 + 2
-			p := Rect{in.Right() - w, top.Y + (22-17.4)/2, w, 17.4}
-			c.FillRoundRect(p, p.H/2, t.WarningSoft)
-			c.StrokeRoundRect(p, p.H/2, 1, t.LineStrong)
-			TextCentered(c, need, t.WarningInk, p.X+7, p, tile.Need)
-		}
-		if tile.Alert {
-			c.FillRoundRect(Rect{in.Right() - 7, top.Y + 7.5, 7, 7}, 3.5, t.Warning)
-		}
-		c.Text(lbl, ink, in.X, in.Y+24+(15.6-c.MeasureText(lbl, "Ag").H)/2, TextFits(c, lbl, tile.Label, in.W))
-		c.Text(sub, ink2, in.X, in.Y+24+15.6+2+(14.3-c.MeasureText(sub, "Ag").H)/2, TextFits(c, sub, tile.Sub, in.W))
-		if tile.Key == s.Selected && x.FocusVisible(s) {
-			focusRing(c, x, r, 8)
-		}
+		WithOpacity(c, fade, func() {
+			bg, edge, ink, ink2 := t.Surface, t.LineToken, t.Ink, t.Ink2
+			switch {
+			case tile.Dim:
+				bg = t.Surface2
+			case tile.Key == s.Selected:
+				bg, edge, ink = t.PrimarySoft, t.Primary, t.OnPrimarySoft
+			case tile.Alert:
+				bg, edge = t.WarningSoft, t.LineStrong
+			case i == s.hover:
+				bg = t.Surface2
+			}
+			c.FillRoundRect(r, 8, bg)
+			c.StrokeRoundRect(r, 8, 1, edge)
+			in := r.Inset(Insets{Top: 9, Right: 11, Bottom: 9, Left: 11})
+			vc := ink
+			if tile.Zero && tile.Key != s.Selected {
+				vc = ink2
+			}
+			top := Rect{in.X, in.Y, in.W, topH}
+			TextCentered(c, val, vc, in.X, top, tile.Value)
+			if tile.Need != "" {
+				// The page keeps only the number in a narrow window; the pill
+				// never covers the count.
+				text := tile.Need
+				room := in.W - c.MeasureText(val, tile.Value).W - 4
+				if n, _, ok := strings.Cut(text, " "); ok && (narrow || c.MeasureText(need, text).W+14 > room) {
+					text = n
+				}
+				w := math.Ceil(c.MeasureText(need, text).W) + 12 + 2
+				p := Rect{in.Right() - w, top.Y + (topH-17.4)/2, w, 17.4}
+				c.FillRoundRect(p, p.H/2, t.WarningSoft)
+				c.StrokeRoundRect(p, p.H/2, 1, t.LineStrong)
+				TextCentered(c, need, t.WarningInk, p.X+7, p, text)
+			}
+			if tile.Alert {
+				c.FillRoundRect(Rect{in.Right() - 7, top.Y + (topH-7)/2, 7, 7}, 3.5, t.Warning)
+			}
+			c.Text(lbl, ink, in.X, in.Y+topH+2+(15.6-c.MeasureText(lbl, "Ag").H)/2, TextFits(c, lbl, tile.Label, in.W))
+			if !narrow {
+				c.Text(sub, ink2, in.X, in.Y+24+15.6+2+(14.3-c.MeasureText(sub, "Ag").H)/2, TextFits(c, sub, tile.Sub, in.W))
+			}
+			if tile.Key == s.Selected && x.FocusVisible(s) {
+				focusRing(c, x, r, 8)
+			}
+		})
 	}
 }
 

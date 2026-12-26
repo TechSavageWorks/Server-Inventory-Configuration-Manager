@@ -59,12 +59,12 @@ func TestListSortsSelectsTicksAndResizes(t *testing.T) {
 	// Dragging a column edge resizes it and reports the widths.
 	mem := &memList{}
 	l.Memory = mem
-	edge := l.colRects()[0].Right()
+	edge, wide := l.colRects()[0].Right(), l.colRects()[0].W
 	u.Dispatch(&Event{Kind: MouseMove, Pos: Point{edge, 10}})
 	u.Dispatch(&Event{Kind: MouseDown, Pos: Point{edge, 10}, Button: ButtonLeft})
 	u.Dispatch(&Event{Kind: MouseMove, Pos: Point{edge + 40, 10}})
 	u.Dispatch(&Event{Kind: MouseUp, Pos: Point{edge + 40, 10}, Button: ButtonLeft})
-	if mem.widths["Server"] != 228 {
+	if int(mem.widths["Server"]) != int(wide)+40 {
 		t.Fatalf("widths %v", mem.widths)
 	}
 	// Keyboard moves the selection.

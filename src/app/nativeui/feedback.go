@@ -1,6 +1,9 @@
 package nativeui
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 // Warnings, errors, Check now and confirmations (rules 55 and 136): every
 // message says what happened and what to do in plain words, with a button
@@ -131,6 +134,8 @@ type ConfirmTick struct {
 	typed      *Box
 	field      *TextField
 	synced     bool
+	// Auto is set while Settings' style confirms without a box.
+	Auto bool
 }
 
 // ConfirmStyle is Help > Settings' confirmation style (ui.confirmStyle:
@@ -232,8 +237,11 @@ func (t *ConfirmTick) Measure(x *Ctx, avail Size) Size {
 			widest = mw
 		}
 	}
-	return Size{15 + gap + widest, float64(len(lines)) * f.Size * 1.35}
+	return Size{15 + gap + widest, math.Max(tickBottom, float64(len(lines))*f.Size*1.35)}
 }
+
+// tickBottom is where the 15 px box ends, 2 px below the control's top.
+const tickBottom = 17.0
 
 func (t *ConfirmTick) Layout(x *Ctx, r Rect) {
 	t.Bounds = r

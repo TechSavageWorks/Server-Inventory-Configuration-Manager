@@ -32,10 +32,15 @@ func (tone Tone) Color(t Theme) Color {
 	case ToneWarn:
 		return t.Warn
 	case ToneBad:
-		return t.Bad
+		// The page's messages (.migrate-inline-status.error and the like).
+		return t.Themed(Hex("#a33b3b"), TwinText)
 	}
 	return t.Text
 }
+
+// LocalText is what the page's el() does with every text it shows: the
+// screens set it to write UTC times in messages as local ones.
+var LocalText = func(s string) string { return s }
 
 // Label is text. With Wrap it breaks at spaces to its width (pre-wrap keeps
 // line breaks); otherwise it is one line cut with an ellipsis.
@@ -59,7 +64,9 @@ type Label struct {
 	FzMin float64
 	// Center centers each wrapped line in the label's width (text-align:center).
 	Center bool
-	lines  []string
+	// Right ends each wrapped line at the label's right edge.
+	Right bool
+	lines []string
 }
 
 // Text makes a label of size px in the muted/normal tone.
@@ -93,10 +100,11 @@ func (l *Label) lh(f Font) float64 {
 }
 
 func (l *Label) shown() string {
+	s := LocalText(l.Text)
 	if l.Upper {
-		return strings.ToUpper(l.Text)
+		return strings.ToUpper(s)
 	}
-	return l.Text
+	return s
 }
 
 func (l *Label) Measure(x *Ctx, avail Size) Size {
@@ -151,6 +159,9 @@ func (l *Label) Paint(x *Ctx, c Canvas) {
 		if l.Center {
 			lx += math.Max(0, (l.Bounds.W-c.MeasureText(f, s).W)/2)
 		}
+		if l.Right {
+			lx += math.Max(0, l.Bounds.W-c.MeasureText(f, s).W)
+		}
 		c.Text(f, col, lx, y+pad, s)
 		y += lh
 	}
@@ -164,7 +175,7 @@ func WrapText(x *Ctx, f Font, s string, w float64) []string { return wrapText(x,
 
 func wrapText(x *Ctx, f Font, s string, w float64) []string {
 	var out []string
-	for _, para := range strings.Split(s, "\n") {
+	for _, para := range strings.Split(LocalText(s), "\n") {
 		words := strings.Split(para, " ")
 		line := ""
 		for _, word := range words {
@@ -256,9 +267,15 @@ type Button struct {
 	IconSize, Gap float64
 	// IconFn draws the icon in place of a named one (the updater's own).
 	IconFn func(c Canvas, r Rect, col Color)
+	// IconEnd puts the icon after the text (Review changes' arrow).
+	IconEnd bool
 	// DangerFill is a primary button's .danger-primary look (#c2412d,
 	// #a63523 on hover) for steps that shut a server down.
 	DangerFill bool
+	// Left is a button in a stacked action list: its text starts at the
+	// left and wraps when it is too long for the button.
+	Left  bool
+	lines []string
 }
 
 // NewButton makes a default button.
@@ -319,7 +336,7 @@ func (b *Button) baseMetrics() (padV, padH, minH, gap, icon float64) {
 
 func (b *Button) hasIcon() bool { return b.IconFn != nil || HasIcon(b.Icon) }
 
-func (b *Button) Measure(x *Ctx, _ Size) Size {
+func (b *Button) Measure(x *Ctx, avail Size) Size {
 	padV, padH, minH, gap, icon := b.metrics()
 	w := 2*padH + 2
 	if b.IconOnly && b.PreserveTextWidth {
@@ -351,10 +368,26 @@ func (b *Button) Measure(x *Ctx, _ Size) Size {
 	if b.IconOnly {
 		w = math.Max(w, h)
 	}
+	if b.Left && !math.IsInf(avail.W, 1) {
+		h = math.Max(h, float64(len(b.wrap(x, avail.W)))*b.lineH()+2)
+	}
 	return Size{math.Ceil(w), h}
 }
 
-func (b *Button) Layout(_ *Ctx, r Rect) { b.Bounds = r }
+func (b *Button) lineH() float64 { return 1.2 * b.FontSize }
+
+// wrap is a Left button's text in the lines a button w wide needs.
+func (b *Button) wrap(x *Ctx, w float64) []string {
+	_, padH, _, _, _ := b.metrics()
+	return wrapText(x, b.font(x), b.Text, w-2*padH-2)
+}
+
+func (b *Button) Layout(x *Ctx, r Rect) {
+	b.Bounds = r
+	if b.Left {
+		b.lines = b.wrap(x, r.W)
+	}
+}
 
 func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 	t := x.Theme
@@ -413,13 +446,13 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 			bg, fg = DarkTwin(Hex("#c3cbd8"), TwinFill), DarkTwin(Hex("#ffffff"), TwinText)
 		}
 	} else if b.Disabled {
-		// opacity:.45 on the whole button: the text fades into what is
+		// opacity:.5 on the whole button: the text fades into what is
 		// behind the button (a panel), not into the button's own fill.
-		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), Mix(fg, 0.45, x.Theme.Panel)
+		bg, border, fg = bg.WithAlpha(0.5), border.WithAlpha(0.5), Mix(fg, 0.5, x.Theme.Panel)
 	}
 	r := b.Bounds
 	rad := 7.0
-	if b.Compact || b.ExactHeight {
+	if b.Compact || b.ExactHeight || b.Left {
 		rad = 6
 	}
 	c.FillRoundRect(r, rad, bg)
@@ -442,13 +475,20 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		content += 5 + 14
 	}
 	px := r.X + math.Max(1, (r.W-content)/2)
-	if b.hasIcon() {
-		ir := Rect{px, r.Y + (r.H-icon)/2, icon, icon}
-		if b.IconFn != nil {
-			b.IconFn(c, ir, fg)
-		} else {
-			Icon(c, b.Icon, ir, fg)
+	if b.Left {
+		_, padH, _, _, _ := b.metrics()
+		lh := b.lineH()
+		y := r.Y + (r.H-lh*float64(len(b.lines)))/2
+		for i, l := range b.lines {
+			TextCentered(c, f, fg, r.X+1+padH, Rect{r.X, y + float64(i)*lh, r.W, lh}, l)
 		}
+		tw = 0
+	}
+	if b.hasIcon() && b.IconEnd {
+		b.drawIcon(c, Rect{px + tw + gap, r.Y + (r.H-icon)/2, icon, icon}, fg)
+	} else if b.hasIcon() {
+		ir := Rect{px, r.Y + (r.H-icon)/2, icon, icon}
+		b.drawIcon(c, ir, fg)
 		px += icon + gap
 	}
 	if tw > 0 {
@@ -465,6 +505,14 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 	if x.FocusVisible(b) {
 		focusRing(c, x, r, rad)
 	}
+}
+
+func (b *Button) drawIcon(c Canvas, r Rect, col Color) {
+	if b.IconFn != nil {
+		b.IconFn(c, r, col)
+		return
+	}
+	Icon(c, b.Icon, r, col)
 }
 
 func focusRing(c Canvas, x *Ctx, r Rect, rad float64) {
@@ -587,8 +635,9 @@ type Checkbox struct {
 	// Side, Gap and Height override the box side, the gap before the label
 	// and the row height of the ordinary look (0 keeps 16, 9 and 20).
 	Side, Gap, Height float64
-	// Wrap breaks a long label at spaces to the width it is given, the box
-	// beside its first line (.mp-checks labels).
+	// A label too long for its width breaks at spaces, the box beside its
+	// first line, as the page's labels do; Wrap says so for one whose
+	// height is not asked again.
 	Wrap bool
 	// Weight and ColorFn replace the label's weight and color, and FzMin
 	// scales its size as Label.FzMin does (.vm-check labels).
@@ -643,14 +692,14 @@ func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float6
 
 func (cb *Checkbox) Measure(x *Ctx, avail Size) Size {
 	side, gap, f, _, h := cb.look(x)
-	if cb.Wrap && cb.Text != "" && avail.W > side+gap && !math.IsInf(avail.W, 1) {
+	if cb.Text != "" && avail.W > side+gap && !math.IsInf(avail.W, 1) && (cb.Wrap || side+gap+x.Measure(f, cb.Text).W > avail.W+0.5) {
 		lines := wrapText(x, f, cb.Text, avail.W-side-gap)
 		widest := 0.0
 		for _, s := range lines {
 			widest = math.Max(widest, x.Measure(f, s).W)
 		}
 		lh := cb.lineH(f)
-		return Size{math.Ceil(side + gap + widest), math.Max(h, lh*float64(len(lines))+2)}
+		return Size{math.Ceil(side + gap + widest), math.Max(h, lh*float64(len(lines)))}
 	}
 	w := side
 	if cb.Text != "" {
@@ -662,8 +711,7 @@ func (cb *Checkbox) lineH(f Font) float64 { return math.Ceil(LineHeight(f)) }
 
 func (cb *Checkbox) Layout(x *Ctx, r Rect) {
 	cb.Bounds, cb.lines = r, nil
-	if cb.Wrap && cb.Text != "" {
-		side, gap, f, _, _ := cb.look(x)
+	if side, gap, f, _, h := cb.look(x); cb.Text != "" && (cb.Wrap || r.H > h) {
 		if l := wrapText(x, f, cb.Text, r.W-side-gap); len(l) > 1 {
 			cb.lines = l
 		}
@@ -677,21 +725,25 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		box.Y = cb.Bounds.Y + 1 + (cb.lineH(f)-side)/2
 	}
 	if cb.Checked {
-		c.FillRoundRect(box, 3, t.Accent)
+		fill := t.Accent
+		if cb.Disabled {
+			fill = t.Themed(Hex("#b8c0cc"), TwinFill)
+		}
+		c.FillRoundRect(box, 3, fill)
 		Icon(c, "check", box.Inset(Uniform(1)), t.PrimaryText)
 	} else {
-		c.FillRoundRect(box, 3, t.Input)
-		border := t.Faint
-		if x.Hovered(cb) {
+		bg, border := t.Input, t.Faint
+		if cb.Disabled {
+			// A box that can't be ticked is gray, as the browser draws it.
+			bg, border = t.Themed(Hex("#f5f6f8"), TwinFill), t.Themed(Hex("#c5ccd6"), TwinFill)
+		}
+		c.FillRoundRect(box, 3, bg)
+		if !cb.Disabled && x.Hovered(cb) {
 			border = t.Muted
 		}
 		c.StrokeRoundRect(box, 3, 1, border)
 	}
 	if cb.Text != "" {
-		// A text with its own color keeps it, as the page's label does.
-		if cb.Disabled && cb.ColorFn == nil {
-			col = col.WithAlpha(0.45)
-		}
 		if cb.lines != nil {
 			lh := cb.lineH(f)
 			for i, s := range cb.lines {

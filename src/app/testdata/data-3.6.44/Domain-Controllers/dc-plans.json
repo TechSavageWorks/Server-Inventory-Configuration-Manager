@@ -1,0 +1,40 @@
+[
+  {
+    "id": "dc-1",
+    "name": "Replace SAMPLE-DC01",
+    "created": "2026-11-23T02:17:07Z",
+    "source": "SAMPLE-DC01",
+    "target": "SAMPLE-DC02",
+    "user": "",
+    "old": null,
+    "new": null,
+    "settings": {
+      "site": "",
+      "installDns": false,
+      "globalCatalog": false,
+      "replicateFrom": "",
+      "databasePath": "",
+      "logPath": "",
+      "sysvolPath": "",
+      "moveRoles": null,
+      "ntpServer": "",
+      "forwarders": null,
+      "condForwarders": null,
+      "ipMode": "",
+      "oldNewAddress": "",
+      "oldNewPrefix": 0,
+      "oldNewGateway": "",
+      "repoint": false,
+      "oldDead": false
+    },
+    "steps": {
+      "check": {
+        "state": "done",
+        "started": "2026-12-02T02:17:07Z",
+        "ended": "2026-12-02T02:17:07Z"
+      }
+    },
+    "wave": 0,
+    "rolledBackAt": "0001-01-01T00:00:00Z"
+  }
+]

@@ -22,6 +22,17 @@ type SVGCanvas struct {
 	b     strings.Builder
 	clips []ui.Rect
 	id    int
+	heard *ui.Hearing
+}
+
+// Hearing is what Read listens with.
+func (s *SVGCanvas) Hearing() *ui.Hearing { return s.heard }
+
+// Read paints u and returns what a screen reader is told about it.
+func Read(u *ui.UI) *ui.AccView {
+	c := &SVGCanvas{heard: &ui.Hearing{}}
+	u.Paint(c)
+	return u.Access(c.heard)
 }
 
 func col(c ui.Color) string {
@@ -76,6 +87,15 @@ func family(f ui.Font) string {
 	return `'Segoe UI',system-ui,sans-serif`
 }
 func (s *SVGCanvas) Text(f ui.Font, c ui.Color, x, y float64, t string) {
+	if s.heard != nil {
+		size := s.MeasureText(f, t)
+		r := ui.Rect{X: x, Y: y, W: size.W, H: size.H}
+		seen := r
+		if n := len(s.clips); n > 0 {
+			seen = r.Intersect(s.clips[n-1])
+		}
+		s.heard.Text(t, r, seen)
+	}
 	fmt.Fprintf(&s.b, `<text x="%.2f" y="%.2f" font-family="%s" font-size="%.1f" font-weight="%d" fill="%s" xml:space="preserve" dominant-baseline="central"%s%s>%s</text>`, x, y+ui.LineHeight(f)/2, family(f), f.Size, f.Weight, col(c), s.clipAttr(), stretchAttr(f, x), html.EscapeString(t))
 }
 func (s *SVGCanvas) MeasureText(f ui.Font, t string) ui.Size {

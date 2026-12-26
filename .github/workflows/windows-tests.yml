@@ -28,6 +28,10 @@ on:
         default: '"windows-latest"'
 permissions:
   contents: read
+env:
+  # These checks drive the browser window, also in a signed test build that
+  # opens the native one by default (docs/NATIVE_UI.md).
+  SIMM_NATIVE_WINDOW: '0'
 jobs:
   go:
     # scripts/ci_go_shards.py fills four shards longest first from
@@ -173,5 +177,11 @@ jobs:
       - name: Verify signed install or unsigned build refusal
         shell: powershell
         env:
+          EXPECT_UNSIGNED: ${{ inputs.artifact == 'windows-build' || (github.event.inputs.dry_run == 'true' && github.event.inputs.signed_preview != 'true') }}
+        run: .\scripts\Test-UpdateInstall.ps1 -ExpectUnsigned:($env:EXPECT_UNSIGNED -eq 'true') -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'
+      - name: Verify the same install with the native window
+        shell: powershell
+        env:
+          SIMM_NATIVE_WINDOW: '1'
           EXPECT_UNSIGNED: ${{ inputs.artifact == 'windows-build' || (github.event.inputs.dry_run == 'true' && github.event.inputs.signed_preview != 'true') }}
         run: .\scripts\Test-UpdateInstall.ps1 -ExpectUnsigned:($env:EXPECT_UNSIGNED -eq 'true') -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'
