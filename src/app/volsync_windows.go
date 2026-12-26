@@ -1105,10 +1105,21 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if p.System && !vsPassOK(code) && ctx.Err() == nil {
 		// Windows' own app shortcuts cannot be read over the network and
 		// Windows makes them again (rule 474).
-		if rest, n := vsDropAliasFailures(judged, source, vsAliasOn(source, p)); n > 0 {
+		var shortcuts []string
+		is := vsAliasOn(source, p)
+		if rest, n := vsDropAliasFailures(judged, source, func(rel string) bool {
+			if !is(rel) {
+				return false
+			}
+			shortcuts = append(shortcuts, rel)
+			return true
+		}); n > 0 {
 			if s, c, ok := vsWithoutAliases(rest, summary, code, n); ok {
 				judged, summary, code = rest, s, c
 				a.vsLog("Data drives: %s left out %s of Windows' own (error 1920). Windows makes them again.", p.Letter+":", vmPlural(int(n), "app shortcut", "app shortcuts"))
+				if gone := vsClearAliasLeftovers(p.Dest, shortcuts, vsPlainPath); gone > 0 {
+					a.vsLog("Data drives: %s removed %s that the copy had made here in place of app shortcuts.", p.Letter+":", vmPlural(gone, "empty file", "empty files"))
+				}
 			}
 		}
 	}
