@@ -19,6 +19,7 @@ type JobRow struct {
 	Name           string         `json:"name"`
 	Detail         string         `json:"detail"`
 	Roles          []string       `json:"roles"`
+	RoleWhy        string         `json:"roleWhy"`
 	Found          []RoleHit      `json:"found"`
 	State          string         `json:"state"`
 	StateText      string         `json:"stateText"`
@@ -384,27 +385,6 @@ func StageCounts(rows []JobRow, total int) (counts, need map[string]int, failed 
 		counts["all"] = total
 	}
 	return counts, need, failed
-}
-
-// RoleList is the roles shown beside a name: the detected ones, else the
-// roles the row names.
-func RoleList(r JobRow) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, h := range r.Found {
-		if !seen[h.Role] {
-			seen[h.Role] = true
-			out = append(out, h.Role)
-		}
-	}
-	for _, s := range r.Roles {
-		s = strings.ToLower(s)
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 // LocalReceiver is replLocalState: the receiver on this computer.

@@ -101,28 +101,29 @@ func (app *application) openNativeWindow(address string) bool {
 	// Empty until show() picks the first screen.
 	content := ui.VBox(0, ui.Spacer())
 	// Screens built so far (docs/NATIVE_UI.md).
-	jobs := screens.NewJobs(client)
-	jobs.Places = screens.NewPlaces(client)
+	api := screens.WithRoles(client)
+	jobs := screens.NewJobs(api)
+	jobs.Places = screens.NewPlaces(api)
 	jobs.Relayout = relayout
-	wizard := screens.NewNewMigration(client)
+	wizard := screens.NewNewMigration(api)
 	wizard.Relayout = relayout
 	wizard.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(wizard.Ctx(), server, kind, again, choose, done)
 	}
-	rep := screens.NewReplicate(client)
+	rep := screens.NewReplicate(api)
 	rep.Relayout = relayout
 	rep.Jobs = jobs
 	rep.Places = jobs.Places
-	conv := screens.NewConvert(client)
+	conv := screens.NewConvert(api)
 	conv.Relayout = relayout
-	dcs := screens.NewDomainControllers(client)
+	dcs := screens.NewDomainControllers(api)
 	dcs.Relayout = relayout
-	sql := screens.NewSqlMove(client)
+	sql := screens.NewSqlMove(api)
 	sql.Relayout = relayout
 	sql.Places = jobs.Places
-	rst := screens.NewRestore(client)
+	rst := screens.NewRestore(api)
 	rst.Relayout = relayout
-	reports := screens.NewReportsArea(client, jobs.Places)
+	reports := screens.NewReportsArea(api, jobs.Places)
 	reports.Relayout = relayout
 	reports.SignIn = func(server, kind string, again, choose bool, done func()) {
 		if win != nil {
@@ -130,18 +131,18 @@ func (app *application) openNativeWindow(address string) bool {
 		}
 	}
 	// Compare before & after (screens/vmcompare.go) is Reports' third view.
-	vc := screens.NewVmCompare(client)
+	vc := screens.NewVmCompare(api)
 	vc.Relayout = relayout
 	reports.Compare = vc
-	upd := screens.NewUpdater(client)
+	upd := screens.NewUpdater(api)
 	upd.Relayout = relayout
-	role := screens.NewRoleChip(client)
+	role := screens.NewRoleChip(api)
 	role.OnReplicate = func() bool { return st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "replicate" }
 	role.Changed = func(text, title, tone string) {
 		st.Role, st.RoleTitle, st.RoleTone = text, title, tone
 		relayout()
 	}
-	hvb := screens.NewHvBuild(client)
+	hvb := screens.NewHvBuild(api)
 	hvb.Relayout = relayout
 	hvb.Places = jobs.Places
 	hvb.OpenCheckpoints = func() {
@@ -152,38 +153,38 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
-	shares := screens.NewMoveShares(client)
+	shares := screens.NewMoveShares(api)
 	shares.Relayout = relayout
-	folders := screens.NewReplicateFolders(client)
+	folders := screens.NewReplicateFolders(api)
 	folders.Relayout = relayout
 	folders.Places = jobs.Places
 	// Prepare and fix up (screens/guest*.go).
-	gf := screens.NewGuestFix(client)
+	gf := screens.NewGuestFix(api)
 	gf.Relayout = relayout
 	gf.Jobs = jobs
 	// Receive and send disks (screens/diskcopy.go).
-	dk := screens.NewDiskCopy(client)
+	dk := screens.NewDiskCopy(api)
 	dk.Relayout = relayout
 	dk.OpenLog = func(name string) { jobs.OpenVMLog(name) }
-	rb := screens.NewRollback(client)
+	rb := screens.NewRollback(api)
 	rb.Relayout = relayout
 	rb.Places = jobs.Places
 	rb.Jobs = jobs
-	fv := screens.NewCopiesFailover(client)
+	fv := screens.NewCopiesFailover(api)
 	fv.Relayout = relayout
 	fv.Jobs = jobs
-	vp := screens.NewVmPlan(client)
+	vp := screens.NewVmPlan(api)
 	vp.Relayout = relayout
-	bk := screens.NewBackups(client)
+	bk := screens.NewBackups(api)
 	bk.Relayout = relayout
 	bk.Places = jobs.Places
-	disc := screens.NewDiscovery(client, jobs.Places)
+	disc := screens.NewDiscovery(api, jobs.Places)
 	disc.SetPost(nil, relayout)
 	rb.SourceConsole = disc.Vm.SourceConsole
 	rb.InInventory = func(name string) bool { _, ok := disc.Vm.InventoryVM(name); return ok }
 	// Move VMs: Virtualization Platforms' inventory with a Move tab on every
 	// VM and the source picker (screens/disc_vmmove*.go).
-	mv := screens.NewMoveVMs(client)
+	mv := screens.NewMoveVMs(api)
 	mv.Places = jobs.Places
 	mv.Relayout = relayout
 	mv.Jobs = jobs
@@ -838,7 +839,7 @@ func (app *application) openNativeWindow(address string) bool {
 	var palette *screens.CmdPalette
 	openPalette := func() { palette = nav.Open(ctxOf(), palette) }
 	// The status bar's "N active" pill and popover (renderActivity).
-	activity := screens.NewActivity(client)
+	activity := screens.NewActivity(api)
 	activity.Changed = func(text string, attention bool) {
 		st.Activity, st.Attention = text, attention
 		relayout()

@@ -39,7 +39,7 @@ func New(base, token string) *Client {
 	return &Client{
 		base:   strings.TrimRight(base, "/"),
 		token:  token,
-		http:   &http.Client{Timeout: 35 * time.Second},
+		http:   &http.Client{},
 		stream: &http.Client{},
 	}
 }
@@ -109,13 +109,44 @@ func readError(res *http.Response) error {
 	return e
 }
 
+// readLimit is how long a read may take, whatever limit its screen gave it
+// (the page's readLimitMs). Actions have no limit at all, as in the page: a
+// slow server's answer is waited for, since giving up on it would show an
+// action as failed that the engine still carries out.
+var readLimit = 3 * time.Minute
+
+// patient is ctx without its deadline (for a read, with a later one):
+// canceling ctx still ends the request.
+func patient(ctx context.Context, method string) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.Background())
+	if method == http.MethodGet {
+		until := time.Now().Add(readLimit)
+		if d, ok := ctx.Deadline(); ok && d.After(until) {
+			until = d
+		}
+		out, cancel = context.WithDeadline(context.Background(), until)
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+			if ctx.Err() == context.Canceled {
+				cancel()
+			}
+		case <-out.Done():
+		}
+	}()
+	return out, cancel
+}
+
 // Do sends body as JSON (nil for none) and decodes a JSON answer into out (nil to discard).
 func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
 	req, err := c.request(ctx, method, path, body)
 	if err != nil {
 		return err
 	}
-	res, err := c.http.Do(req)
+	wait, cancel := patient(ctx, method)
+	defer cancel()
+	res, err := c.http.Do(req.WithContext(wait))
 	if err != nil {
 		return err
 	}

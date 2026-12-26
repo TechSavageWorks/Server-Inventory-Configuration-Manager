@@ -526,6 +526,7 @@ func (b *Backups) columns() []*ui.ListColumn {
 		}
 		return t
 	}}
+	withRoles(name, func(k string) vmRoles { return bkRoles(row(k).vm()) })
 	name.Less = func(a, c string) bool {
 		return naturalLess(strings.ToLower(row(a).vm().shown()), strings.ToLower(row(c).vm().shown()))
 	}
@@ -730,6 +731,7 @@ func (b *Backups) pick(key string, byHand bool) {
 	if x.cov != nil {
 		chips = append(chips, bkChip(x.cov.Check.Status))
 	}
+	chips = append(chips, headRoles(bkRoles(vm))...)
 	b.pane.SetHead(vm.shown(), "", chips...)
 	var tools []*ui.Button
 	if r := x.cov; r != nil {

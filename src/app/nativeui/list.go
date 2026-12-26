@@ -93,6 +93,7 @@ type List struct {
 	emptyLeast float64
 	// eatUp drops the release after a column edge's double-click.
 	eatUp    bool
+	lastW    float64 // the last column's own width (lastOwnW)
 	hdrag    bool
 	hgrab    float64
 	order    []string
@@ -341,9 +342,41 @@ func (l *List) Layout(x *Ctx, r Rect) {
 			l.heads[i] = math.Max(l.heads[i], math.Ceil(c.Least(x)+2*l.padX()))
 		}
 	}
+	l.lastW = l.lastOwnW(x)
 	l.clampOffset()
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
 	l.placeHeads(x)
+}
+
+// lastOwnW is the width the last column asks for (its heading or its widest
+// cell among the first rows), for sharing out spare width.
+func (l *List) lastOwnW(x *Ctx) float64 {
+	i := l.lastShown()
+	if i < 0 {
+		return 0
+	}
+	col := l.Columns[i]
+	w := math.Max(col.Width, l.heads[i])
+	if col.Paint != nil && col.FitW == nil {
+		return math.Max(w, 150)
+	}
+	f := l.rowFont(col)
+	for n, k := range l.order {
+		if n >= 100 {
+			break
+		}
+		if IsGroupRow(k) {
+			continue
+		}
+		cw := 0.0
+		if col.FitW != nil {
+			cw = col.FitW(x, k)
+		} else if col.Text != nil {
+			cw = x.Measure(f, col.Text(k)).W
+		}
+		w = math.Max(w, math.Ceil(cw+2*l.padX()))
+	}
+	return w
 }
 
 // viewW is the width the columns show in (the vertical bar's room left

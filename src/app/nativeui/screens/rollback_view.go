@@ -439,9 +439,27 @@ func (v *RollbackView) rbAction(r RBRecord) (string, bool, func()) {
 	return "Roll back…", true, func() { v.open(id) }
 }
 
+// rbRoles is rbRoles: the roles of the plan or inventory VM of the record's
+// source, and a domain controller the record itself names.
+func rbRoles(r RBRecord) vmRoles {
+	name := r.Name
+	if r.Source.Name != "" {
+		name = r.Source.Name
+	}
+	out := vmRoles{why: roleNames.of(name).why, hits: append([]vmRoleHit(nil), roleNames.of(name).hits...)}
+	if r.DC {
+		out.hits = append(out.hits, vmRoleHit{"dc", ""})
+		if out.why == "" {
+			out.why = "Found when it was cut over."
+		}
+	}
+	return out.once()
+}
+
 func (v *RollbackView) columns() []*ui.ListColumn {
 	rec := func(k string) RBRecord { return v.byID[k] }
 	name := &ui.ListColumn{Key: "name", Title: "Server", Width: 220, Weight: ui.WeightSemibold, NoSort: true, Text: func(k string) string { return rec(k).Name }}
+	withRoles(name, func(k string) vmRoles { return rbRoles(rec(k)) })
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 520, NoSort: true, Text: func(k string) string { return rbStateOf(rec(k).State) }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := rec(k)
@@ -645,9 +663,7 @@ func (v *RollbackView) pick(id string, byHand bool) {
 		return
 	}
 	chips := []ui.Widget{ui.NewChip(rbStateOf(r.State), rbChipTone(r.State))}
-	if r.DC {
-		chips = append(chips, ui.NewChip("Domain controller", ui.ChipDanger))
-	}
+	chips = append(chips, headRoles(rbRoles(r))...)
 	v.pane.SetHead(r.Name, "", chips...)
 	var tools []*ui.Button
 	if text, primary, run := v.rbAction(r); run != nil {

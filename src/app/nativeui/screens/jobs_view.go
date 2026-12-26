@@ -271,34 +271,8 @@ func (j *Jobs) row(k string) JobRow { return j.byKey[k] }
 func (j *Jobs) columns() []*ui.ListColumn {
 	text := func(f func(JobRow) string) func(string) string { return func(k string) string { return f(j.row(k)) } }
 	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 188, Mono: true, Weight: ui.WeightSemibold, Text: text(func(r JobRow) string { return r.Name })}
-	server.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		r := j.row(k)
-		f := x.Theme.MonoFont(12.5, ui.WeightSemibold)
-		roles := RoleList(r)
-		badgeW := 0.0
-		var chips []*ui.Chip
-		for _, role := range roles {
-			if _, ok := ui.RoleKinds[role]; !ok {
-				continue
-			}
-			ch := ui.NewRoleBadge(role, false)
-			s := ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
-			chips = append(chips, ch)
-			badgeW += s.W + 6
-		}
-		name := ui.TextFits(c, f, r.Name, math.Max(40, cell.W-badgeW-4))
-		ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
-		px := cell.X + c.MeasureText(f, name).W + 6
-		for _, ch := range chips {
-			s := ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
-			if px+s.W > cell.Right() {
-				break
-			}
-			ch.Layout(x, ui.Rect{X: px, Y: cell.Y + (cell.H-s.H)/2, W: s.W, H: s.H})
-			ch.Paint(x, c)
-			px += s.W + 6
-		}
-	}
+	withRoles(server, func(k string) vmRoles { return rolesOfRow(j.row(k)) })
+
 	stage := &ui.ListColumn{Key: "stage", Title: "Stage", Width: 202,
 		Text: text(func(r JobRow) string { return StageLabel[StageOf(r)] }),
 		Less: func(a, b string) bool { return stageSort(j.row(a)) < stageSort(j.row(b)) }}
@@ -798,11 +772,7 @@ func (j *Jobs) showPane() {
 		return
 	}
 	chips := []ui.Widget{ui.NewChip(r.StateText, stateTone[r.State])}
-	for _, role := range RoleList(r) {
-		if _, ok := ui.RoleKinds[role]; ok {
-			chips = append(chips, ui.NewRoleBadge(role, true))
-		}
-	}
+	chips = append(chips, headRoles(rolesOfRow(r))...)
 	j.pane.SetHead(r.Name, HowText(r), chips...)
 	j.pane.SetWhere(whereLabel(WaveText(r, j.state)))
 	st, ny := StageOf(r), NeedsYou(r)

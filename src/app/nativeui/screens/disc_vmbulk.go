@@ -638,29 +638,7 @@ func rolesOfVM(vm jv) vmRoles {
 			}
 		}
 	}
-	// Known roles once each, in the page's order.
-	seen := map[string]bool{}
-	var hits []vmRoleHit
-	for _, h := range r.hits {
-		if _, ok := ui.RoleKinds[h.role]; ok && !seen[h.role] {
-			seen[h.role] = true
-			hits = append(hits, h)
-		}
-	}
-	rank := map[string]int{}
-	for i, k := range vmRoleOrder {
-		rank[k] = i
-	}
-	sort.SliceStable(hits, func(i, j int) bool { return rank[hits[i].role] < rank[hits[j].role] })
-	r.hits = hits
-	var sug []string
-	for _, k := range r.suggest {
-		if !seen[k] {
-			sug = append(sug, k)
-		}
-	}
-	r.suggest = sug
-	return r
+	return r.once()
 }
 
 func (r vmRoles) roles() []string {
@@ -673,8 +651,10 @@ func (r vmRoles) roles() []string {
 
 // vmRoleBadges is roleBadges: the hits, and with full their whole names
 // and the name-only suggestions; nil when there is nothing to show.
-func vmRoleBadges(vm jv, full bool) *ui.Box {
-	r := rolesOfVM(vm)
+func vmRoleBadges(vm jv, full bool) *ui.Box { return rolesOfVM(vm).badges(full) }
+
+// badges is roleBadges of roles already found.
+func (r vmRoles) badges(full bool) *ui.Box {
 	if len(r.hits) == 0 && !(full && len(r.suggest) > 0) {
 		return nil
 	}

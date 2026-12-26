@@ -86,6 +86,15 @@ func (l *List) colWidths(w float64) []float64 {
 		}
 		return out
 	}
+	// Width to spare goes to every column in proportion, as in the page's
+	// tables; the last one asks for no more than its own content.
+	if all := sum - at(out, last) + math.Max(at(out, last), l.lastW); all > 0 && all < w && last > 0 {
+		out[last] = math.Max(out[last], l.lastW)
+		for i := range out {
+			out[i] = math.Floor(out[i] * w / all)
+		}
+		return out
+	}
 	// A heading is never cut (the page's th don't wrap): a column that would
 	// get narrower than its heading keeps that width, and the others give
 	// way for it.
@@ -253,4 +262,12 @@ func (l *List) sortBy(col *ListColumn) {
 		}
 		l.Memory.SetListSort(title, l.SortDesc)
 	}
+}
+
+// at is v[i], 0 outside.
+func at(v []float64, i int) float64 {
+	if i < 0 || i >= len(v) {
+		return 0
+	}
+	return v[i]
 }

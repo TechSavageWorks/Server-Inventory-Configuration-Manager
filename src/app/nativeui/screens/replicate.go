@@ -1002,7 +1002,7 @@ func (r *Replicate) paintServer(x *ui.Ctx, c ui.Canvas, key string, a RpAgentRow
 	f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold)
 	name := ui.TextFits(c, f, agentName(a), math.Max(60, cell.W*0.45))
 	ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
-	px := cell.X + c.MeasureText(f, name).W + 8
+	px := paintRolesAt(x, c, roleNames.of(a.Name), cell.X+c.MeasureText(f, name).W+8, cell)
 	for i, ch := range r.agentChips(a) {
 		if i == 0 && r.anyNeeds && rpAgentState(a).Tone == "good" && x.WindowSize().W <= 1200 {
 			continue
@@ -1266,6 +1266,7 @@ func (r *Replicate) paintProgress(x *ui.Ctx, c ui.Canvas, p rpProgress, cell ui.
 func (r *Replicate) agentColumns() []*ui.ListColumn {
 	agent := func(k string) RpAgentRow { a, _ := r.rowAgent(k); return a }
 	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 200, Weight: ui.WeightSemibold, Text: func(k string) string { return agentName(agent(k)) }}
+	withRoles(server, func(k string) vmRoles { return roleNames.of(agent(k).Name) })
 	state := &ui.ListColumn{Key: "agent", Title: "Agent", Width: 260, Text: func(k string) string { return rpAgentState(agent(k)).Text }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		a := agent(k)

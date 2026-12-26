@@ -290,7 +290,7 @@ func (m *NewMigration) vmColumns(off map[string]string) []*ui.ListColumn {
 	}
 	rank := map[string]int{"ready": 1, "review": 2, "blocked": 3}
 	return []*ui.ListColumn{
-		{Key: "name", Title: "VM", Width: 220, Weight: ui.WeightSemibold, Text: func(k string) string { return byID[k].Name }},
+		withRoles(&ui.ListColumn{Key: "name", Title: "VM", Width: 220, Weight: ui.WeightSemibold, Text: func(k string) string { return byID[k].Name }}, func(k string) vmRoles { return roleNames.ofVM(byID[k].ID) }),
 		{Key: "host", Title: "Host", Width: 170, Text: func(k string) string { return byID[k].Host }},
 		{Key: "power", Title: "Power", Width: 80, Text: func(k string) string { return nwPower(byID[k].PowerState) }},
 		{Key: "size", Title: "Used", Width: 90, Right: true, Text: func(k string) string {
