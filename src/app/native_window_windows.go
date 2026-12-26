@@ -1131,5 +1131,5 @@ func (a *application) logWindowFault(fault any, stack []byte) {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s Version %s. The native window had a fault: %v\r\n%s\r\n", time.Now().Format("2006-01-02 15:04:05"), appVersion, fault, stack)
+	fmt.Fprintf(f, "%s Version %s. The native window had a fault: %v\r\n%s\r\n", uiLogStamp(time.Now()), appVersion, fault, stack)
 }
