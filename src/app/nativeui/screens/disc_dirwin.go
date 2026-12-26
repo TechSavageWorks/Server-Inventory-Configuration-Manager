@@ -65,7 +65,7 @@ func (d *Directory) openAdd(kind string, existing *DxSource) {
 	userF, passF := formField("User", w.user), formField("Password", w.pass)
 	userF.Base().Grow, passF.Base().Grow = 1, 1
 	if kind != "online" {
-		w.sign = &installSignIn{user: w.user, pass: w.pass, userF: userF, passF: passF, nearby: true, label: "Read as", relayout: d.relayout}
+		w.sign = &installSignIn{key: "dxread", user: w.user, pass: w.pass, userF: userF, passF: passF, nearby: true, label: "Read as", relayout: d.relayout}
 		w.sign.noteFn = func() string { return "" }
 		if existing != nil && existing.User != "" {
 			w.sign.held = true

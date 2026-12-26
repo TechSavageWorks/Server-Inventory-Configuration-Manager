@@ -50,10 +50,19 @@ type factGrid struct {
 }
 
 // discFacts is dpFacts: the facts that have a value, or nil when none has.
-func discFacts(pairs [][2]string) ui.Widget {
+func discFacts(pairs [][2]string) ui.Widget { return discFactsCopy(pairs, "", "") }
+
+// discFactsCopy is discFacts with a copy button behind the fact named label.
+func discFactsCopy(pairs [][2]string, label, what string) ui.Widget {
 	g := &factGrid{}
 	for _, p := range keepFacts(pairs) {
-		g.Children = append(g.Children, ui.VBox(2, bodyText(p[0], 11, ui.WeightNormal, "#52647c"), bodyText(p[1], 12.5, ui.WeightNormal, "#1b2942")))
+		v := bodyText(p[1], 12.5, ui.WeightNormal, "#1b2942")
+		dd := ui.Widget(v)
+		if what != "" && p[0] == label {
+			v.Shrink = true
+			dd = copyAfter(v, p[1], what)
+		}
+		g.Children = append(g.Children, ui.VBox(2, bodyText(p[0], 11, ui.WeightNormal, "#52647c"), dd))
 	}
 	if len(g.Children) == 0 {
 		return nil

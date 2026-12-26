@@ -100,61 +100,6 @@ func (g *dxGrid) Layout(x *ui.Ctx, r ui.Rect) {
 func (g *dxGrid) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &g.Node) }
 func (g *dxGrid) Event(*ui.Ctx, *ui.Event) bool { return false }
 
-// dxCopyBtn is copyButton: a 20 px icon button that copies Text and turns
-// green for a moment.
-type dxCopyBtn struct {
-	ui.Node
-	Text   string
-	copied time.Time
-}
-
-func newDxCopy(text, what string) *dxCopyBtn {
-	b := &dxCopyBtn{Text: text}
-	b.FixedW, b.FixedH = 20, 20
-	b.Focusable, b.Cursor = true, ui.CursorHand
-	if what == "" {
-		what = "this"
-	}
-	b.Tooltip, b.Label = "Copy "+what, "Copy "+what
-	return b
-}
-
-func (b *dxCopyBtn) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 20, H: 20} }
-func (b *dxCopyBtn) Layout(_ *ui.Ctx, r ui.Rect)      { b.Bounds = r }
-
-func (b *dxCopyBtn) Paint(x *ui.Ctx, c ui.Canvas) {
-	th := x.Theme
-	r := b.Bounds
-	ink := th.Themed(ui.Hex("#5b6b82"), ui.TwinText)
-	switch {
-	case time.Since(b.copied) < 1500*time.Millisecond:
-		c.FillRoundRect(r, 4, th.Themed(ui.Hex("#eef8f1"), ui.TwinFill))
-		c.StrokeRoundRect(r, 4, 1, th.Themed(ui.Hex("#b9dcc6"), ui.TwinFill))
-		ink = th.Themed(ui.Hex("#1f7a44"), ui.TwinText)
-	case x.Hovered(b) || x.FocusVisible(b):
-		c.FillRoundRect(r, 4, th.Themed(ui.Hex("#eef3fa"), ui.TwinFill))
-		c.StrokeRoundRect(r, 4, 1, th.Themed(ui.Hex("#c9d6e8"), ui.TwinFill))
-		ink = th.Themed(ui.Hex("#1765c5"), ui.TwinText)
-	}
-	ui.Icon(c, "copy", ui.Rect{X: r.X + 3.5, Y: r.Y + 3.5, W: 13, H: 13}, ink)
-}
-
-func (b *dxCopyBtn) Event(x *ui.Ctx, e *ui.Event) bool {
-	click := e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && b.Bounds.Contains(e.Pos) ||
-		e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace)
-	if e.Kind == ui.MouseDown || e.Kind == ui.MouseMove || e.Kind == ui.MouseLeave {
-		x.Invalidate()
-		return e.Kind == ui.MouseDown
-	}
-	if !click {
-		return false
-	}
-	discCopy(x, b.Text)
-	b.copied = time.Now()
-	x.Invalidate()
-	return true
-}
-
 // dxFact is one dpFacts entry: a label and a value, plain text with an
 // optional Copy, or a widget (a link).
 type dxFact struct {
@@ -181,9 +126,7 @@ func dxFacts(list []dxFact) ui.Widget {
 			v.Wrap, v.Shrink = true, true
 			v.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#1b2942"), ui.TwinText) }
 			if f.Copy != "" {
-				row := ui.HBox(4, v, newDxCopy(f.Value, f.Copy))
-				row.Align = ui.AlignStart
-				dd = row
+				dd = copyAfter(v, f.Value, f.Copy)
 			} else {
 				dd = v
 			}

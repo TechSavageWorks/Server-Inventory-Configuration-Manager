@@ -220,10 +220,14 @@ func (m *NewMigration) renderHvConnect() bool {
 		box.Children = append(box.Children, ui.HBox(8, host, ui.Spacer()))
 		cur := &radioOpt{Text: SignInState{ComputerName: m.st.ComputerName, SignedInAccount: m.st.SignedInAccount}.SignInLabel(), On: !m.hvOther, Disabled: v.Running}
 		oth := &radioOpt{Text: "A different account", On: m.hvOther, Disabled: v.Running}
+		if m.hvOther && m.hvUser == "" {
+			m.hvUser = acctDefault("hvremote", m.st.SignedInAccount)
+		}
 		user := formInput(`EXAMPLE\admin`, 260)
 		user.Label = "Account"
 		user.SetValue(m.hvUser)
 		user.OnChange = func(s string) { m.hvUser = s }
+		acctKeep(user, "hvremote")
 		pass := formInput("Password", 260)
 		pass.Password = true
 		pass.Label = "Password for the Hyper-V account"

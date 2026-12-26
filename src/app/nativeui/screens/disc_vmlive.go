@@ -1600,6 +1600,7 @@ func (s *VmPlatforms) utilAccountDrawer() {
 	pass := ui.NewTextField("Password", nil)
 	pass.Password = true
 	user.FixedW, pass.FixedW = 200, 200
+	acctKeep(user, "hvperf")
 	why := vmHelp(s.util.why)
 	held := s.liveView != nil && s.liveView.s("account") != ""
 	cur := ui.NewCheckbox("My current sign-in", !held, nil)
@@ -1640,6 +1641,8 @@ func (s *VmPlatforms) utilAccountDrawer() {
 			user.SetValue("")
 			pass.SetValue("")
 			send("", "")
+		} else if user.Value == "" {
+			user.SetValue(acctDefault("hvperf", s.account))
 		}
 		s.relayout()
 	}

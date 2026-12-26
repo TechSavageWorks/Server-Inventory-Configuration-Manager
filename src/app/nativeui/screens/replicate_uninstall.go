@@ -89,7 +89,7 @@ func (r *Replicate) openUninstall(id string) *unWin {
 	w.pass.Password = true
 	userF, passF := formField("Account", w.user), formField("Password", w.pass)
 	plat := pageSelect([]ui.Option{{Value: platform, Text: platform}}, platform)
-	w.sign = &installSignIn{user: w.user, pass: w.pass, userF: userF, passF: passF, platform: plat, relayout: r.relayout, label: "Sign in as", admin: "Your account needs administrator rights on the server."}
+	w.sign = &installSignIn{key: "rpUninstall", user: w.user, pass: w.pass, userF: userF, passF: passF, platform: plat, relayout: r.relayout, label: "Sign in as", admin: "Your account needs administrator rights on the server."}
 	w.sign.build()
 	w.sign.readFrom(r.api, r.onUI)
 	w.user.OnChange = func(string) { w.sync() }

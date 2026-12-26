@@ -141,11 +141,11 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 			row.Align = ui.AlignCenter
 			item := ui.VBox(2, row)
 			if st.Message != "" {
-				mt := ui.ToneMuted
+				ink := vmNoteInk
 				if st.State == "failed" {
-					mt = ui.ToneBad
+					ink = mpErrInk
 				}
-				item.Children = append(item.Children, d.longLine(st.Message, mt))
+				item.Children = append(item.Children, inkErrLine(st.Message, ink))
 			}
 			list.Children = append(list.Children, item)
 		}
@@ -352,7 +352,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 		}
 	}
 	if p.Note != "" {
-		kids = append(kids, d.longLine(p.Note, ui.ToneMuted))
+		kids = append(kids, inkErrLine(p.Note, vmNoteInk))
 	}
 	links := ui.HBox(12)
 	links.StyleFn = func(x *ui.Ctx) ui.Style {

@@ -1010,7 +1010,8 @@ func (s *SqlMove) renderObjects(v *SqRead) {
 	tick("operators", "Operators ("+formatCount(c["operators"])+")", c["operators"] > 0, "")
 	tick("disableJobs", "Turn the old server's jobs for these databases off at cutover", sg.DisableJobs, sg.DisableJobWhy)
 	if e := v.Errors["objects"]; e != "" {
-		s.objBox.Children = append(s.objBox.Children, s.longLine("Instance objects could not be read: "+e, ui.ToneBad))
+		s.objBox.Children = append(s.objBox.Children, &NoteBox{Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10},
+			Node: ui.Node{Children: []ui.Widget{inkErrLine("Instance objects could not be read: "+e, "#74551f")}}})
 	}
 	if e := v.Errors["jobs"]; e != "" {
 		s.objBox.Children = append(s.objBox.Children, formHelp(e))

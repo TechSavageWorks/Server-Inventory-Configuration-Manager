@@ -656,7 +656,7 @@ func (w *SignInWindow) kindPanel() ui.Widget {
 		oth.OnPick = func() {
 			w.current, w.picked = false, true
 			if w.hvUser == "" {
-				w.hvUser = w.st.SignedInAccount
+				w.hvUser = acctDefault("srcHv", w.st.SignedInAccount)
 			}
 			w.redraw()
 		}
@@ -669,7 +669,7 @@ func (w *SignInWindow) kindPanel() ui.Widget {
 		row := ui.HBox(10, field("Hyper-V host or cluster", w.host, "hvclu.example.com (empty: this computer)", false, func(s string) { w.host = s }, nil))
 		if !w.current {
 			row.Children = append(row.Children,
-				field("User name", w.hvUser, `EXAMPLE\admin`, false, func(s string) { w.hvUser = s }, nil),
+				field("User name", w.hvUser, `EXAMPLE\admin`, false, func(s string) { w.hvUser = s; acctRemember("srcHv", s) }, nil),
 				field("Password", "", "", true, func(s string) { w.pass = s }, w.readHyperV))
 		}
 		kids = append(kids, row,

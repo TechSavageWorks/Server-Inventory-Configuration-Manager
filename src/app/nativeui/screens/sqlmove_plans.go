@@ -392,7 +392,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 		}), ui.Spacer()))
 	}
 	if p.Note != "" {
-		kids = append(kids, s.longLine(p.Note, ui.ToneMuted))
+		kids = append(kids, inkErrLine(p.Note, vmNoteInk))
 	}
 	return cardLook(ui.VBox(5.6, kids...))
 }
@@ -604,16 +604,16 @@ func (s *SqlMove) paneRender() {
 	s.pane.SetHead(db.Name, "", sqChip(db))
 	main := ui.VBox(6)
 	if db.Error != "" {
-		main.Children = append(main.Children, s.longLine(db.Error, ui.ToneBad))
+		main.Children = append(main.Children, inkErrLine(db.Error, mpErrInk))
 	}
 	if db.Step != "" {
-		main.Children = append(main.Children, ui.Text(db.Step, 12.5, ui.WeightNormal, ui.ToneText))
+		main.Children = append(main.Children, detailText(db.Step))
 	}
 	if db.Test != nil {
-		main.Children = append(main.Children, ui.Text("Test copy "+db.Test.Name+" is online on "+p.Target.Server+".", 12.5, ui.WeightNormal, ui.ToneText))
+		main.Children = append(main.Children, detailText("Test copy "+db.Test.Name+" is online on "+p.Target.Server+"."))
 	}
 	if db.Note != "" {
-		main.Children = append(main.Children, s.longLine(db.Note, ui.ToneText))
+		main.Children = append(main.Children, detailErr(db.Note))
 	}
 	if db.missed() {
 		main.Children = append(main.Children, s.missedBox(p, db))

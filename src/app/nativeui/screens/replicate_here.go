@@ -285,15 +285,20 @@ func (w *hereWin) render() {
 	switch {
 	case done:
 		w.res.Children = append(w.res.Children, ui.Text("The agent is installed and running on "+res.Computer+".", 12.5, ui.WeightSemibold, ui.ToneGood))
+		var facts []defRow
 		for _, f := range [][3]string{{"Server", res.Server, "server"}, {"Certificate thumbprint", res.Thumbprint, "thumbprint"}, {"Agent key", res.Key, "agent key"}} {
 			f := f
 			val := ui.Text(f[1], 12.5, ui.WeightNormal, ui.ToneText)
 			val.Wrap, val.Mono = true, true
-			cp := ui.SecondaryButton("Copy", "", func() { w.copy(f[1], "Copied the "+f[2]+".") })
-			row := ui.HBox(8, grow(ui.VBox(2, ui.Text(f[0], 11.5, ui.WeightSemibold, ui.ToneMuted), val)), cp)
+			dt := ui.Text(f[0], 12.5, ui.WeightSemibold, ui.ToneText)
+			dt.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText) }
+			row := ui.HBox(8, grow(val), newDxCopy(f[1], f[2]))
 			row.Align = ui.AlignCenter
-			w.res.Children = append(w.res.Children, row)
+			facts = append(facts, defRow{dt, row})
 		}
+		g := newDefGrid(8, 6, facts...)
+		g.Center = true
+		w.res.Children = append(w.res.Children, g)
 		w.res.Children = append(w.res.Children, formHelp("On a console, open Replicate servers, click Add a server (Source server), open Or add an agent by its key, and paste with Copy all into Server: all three fields fill in. The key is shown only now."))
 	case res != nil:
 		kids := []ui.Widget{ui.Text(res.Say, 12.5, ui.WeightSemibold, ui.ToneBad)}

@@ -487,7 +487,7 @@ func (v *rvWin) guideRender(r *RvRecord) []ui.Widget {
 	if gd.Initial != nil {
 		fb = gd.Initial.Rollback
 	}
-	add(kvGrid([][2]string{{"Last recorded writer", writer}, {"Shared point", FmtWhen(gd.Boundary.Point, now, true)}, {"Operation", r.ID}, {"Fallback", fb}}))
+	add(kvGrid([][2]string{{"Last recorded writer", writer}, {"Shared point", FmtWhen(gd.Boundary.Point, now, true)}, {"Operation", r.ID}, {"Fallback", fb}}, "Operation"))
 	if rc := gd.Recovered; rc != nil {
 		add(kvGrid([][2]string{{"Last recovery review", rc.Report}, {"Reviewed", FmtWhen(rc.At, now, true)}, {"Acknowledged writes", itoa(rc.Loss.Expected)}}))
 	}
@@ -523,7 +523,7 @@ func (v *rvWin) guideRender(r *RvRecord) []ui.Widget {
 	case step == "review":
 		help("Boot the original from its failback media and keep client access blocked on it. Verify the original disk identities before continuing.")
 		if r.Media != "" {
-			add(kvGrid([][2]string{{"Media", r.Media}}))
+			add(kvGrid([][2]string{{"Media", r.Media}}, "Media"))
 		}
 		report(false)
 		pause()

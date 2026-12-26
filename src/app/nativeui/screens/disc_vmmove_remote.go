@@ -310,7 +310,7 @@ func (t *vmMoveTab) hvSignIn(form *mvForm, h jv) ui.Widget {
 	user, pass := form.text("user", `EXAMPLE\admin`, h.s("user"), nil), form.secret("password", "")
 	held := h.s("user") != ""
 	if t.sign == nil || held && !t.sign.held {
-		t.sign = &installSignIn{user: user, pass: pass, nearby: true, held: held, relayout: t.s.relayout}
+		t.sign = &installSignIn{key: "hvremote", user: user, pass: pass, nearby: true, held: held, relayout: t.s.relayout}
 		t.sign.userF, t.sign.passF = mvField("Account", user, nil, nil), mvField("Password", pass, nil, nil)
 		t.sign.st = SignInState{ComputerName: t.s.computer, SignedInAccount: t.s.account}
 		t.sign.build()

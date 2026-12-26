@@ -49,13 +49,9 @@ func (r *Replicate) noteLine() []ui.Widget {
 	return []ui.Widget{l}
 }
 
-// rpTileRow is .rp-tiles: small figures, label over value.
-func rpTileRow(tiles ...[3]string) ui.Widget {
-	var pairs [][2]string
-	for _, t := range tiles {
-		pairs = append(pairs, [2]string{t[0], t[1]})
-	}
-	return &MetaStrip{Pairs: pairs, Tips: map[string]string{"Image folder": "Default receiver folder for virtual disk (.vhdx) image copies."}}
+// cardNote is .rp-card-note: gray, one line and its Details when long.
+func cardNote(text string) ui.Widget {
+	return ui.NewErrLine(bodyText(text, 12, ui.WeightNormal, "#5d6878"))
 }
 
 func (r *Replicate) targetPane(id string) {
@@ -83,13 +79,23 @@ func (r *Replicate) targetPane(id string) {
 	if t.IsLocal {
 		role = "This computer (target)"
 	}
-	kids := []ui.Widget{rpTileRow([3]string{"Role", role}, [3]string{"Type", rpTargetType(t)}, [3]string{"Status", status}, [3]string{"Address", t.Address}, [3]string{"Image folder", folder}, [3]string{"Jobs", fmt.Sprint(jc)})}
+	kind, statusTone := "Windows target", "warning"
+	if t.Live.Info.IsHyperV {
+		kind = "Hyper-V host"
+	}
+	if tone == "good" {
+		statusTone = "good"
+	}
+	kids := []ui.Widget{newAutoGrid(145, 8,
+		rpTile("Role", role, "", "", false), rpTile("Type", kind, "", "", false), rpTile("Status", status, statusTone, "", false),
+		rpTile("Address", t.Address, "", "", false),
+		rpTile("Image folder", folder, "", "Default receiver folder for virtual disk (.vhdx) image copies.", false),
+		rpTile("Jobs", fmt.Sprint(jc), "", "", false))}
 	if len(store.Drives) > 0 {
 		kids = append(kids, newDrivePills(store))
 	}
 	if (!t.Live.Reachable || t.Live.NeedsKey) && t.Live.Error != "" {
-		l := ui.Text(t.Live.Error, 12, ui.WeightNormal, ui.ToneWarn)
-		kids = append(kids, ui.NewErrLine(l))
+		kids = append(kids, cardNote(t.Live.Error))
 	}
 	r.body.Children = append(kids, r.noteLine()...)
 	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: func() { r.openFailoverOn(t.ID) }}
@@ -125,24 +131,23 @@ func (r *Replicate) agentPane(id string) {
 		return
 	}
 	live := a.Live
-	as := rpAgentState(a)
-	chip := ui.NewChip(as.Text, rpChipTone[as.Tone])
-	r.pane.SetHead(agentName(a), "", chip)
-	ver := live.Version
+	ver := r.seenVer(a)
 	if ver == "" {
 		ver = "Unknown"
 	}
-	agentState := "Not answering"
+	agentState, tone := "Not answering", "warning"
 	if live.Reachable {
-		agentState = "Answering"
+		agentState, tone = "Answering", "good"
 	} else if live.Pending {
 		agentState = "Checking…"
 	}
-	tiles := [][3]string{{"Agent", agentState}, {"Jobs", fmt.Sprint(len(live.Jobs))}, {"Agent version", ver}, {"Address", a.Address}}
+	r.pane.SetHead(agentName(a), "", ui.NewChip(agentState, rpChipTone[tone]))
+	tiles := []ui.Widget{rpTile("Agent", agentState, tone, "", false), rpTile("Jobs", fmt.Sprint(len(live.Jobs)), "", "", false),
+		rpTile("Agent version", ver, "", "", false), rpTile("Address", a.Address, "", "", false)}
 	if live.Platform != "" {
-		tiles = append(tiles, [3]string{"Platform", live.Platform})
+		tiles = append(tiles, rpTile("Platform", live.Platform, "", "", false))
 	}
-	kids := []ui.Widget{rpTileRow(tiles...)}
+	kids := []ui.Widget{newAutoGrid(145, 8, tiles...)}
 	why := ""
 	keyWrong := !live.Reachable && reAgentKey.MatchString(live.Error)
 	switch {
@@ -165,7 +170,7 @@ func (r *Replicate) agentPane(id string) {
 		case up.Running == a.ID:
 			why = strings.TrimSpace(why + " Updating the agent to this console's version now; its jobs carry on after.")
 		case hasKey(up.Waiting, a.ID):
-			why = strings.TrimSpace(why + " Agent update waits until the copy round ends, then updates by itself.")
+			why = strings.TrimSpace(why + " Agent update waits until the copy round ends, then updates by itself (asked " + FmtWhen(up.Waiting[a.ID].At, r.Now(), false) + ").")
 		case !keyWrong && up.Errors[a.ID] != "":
 			why = strings.TrimSpace(why + " Not updated: " + up.Errors[a.ID])
 		case !keyWrong && rpNeedsUpdate(a, r.state.ConsoleVersion):
@@ -173,9 +178,7 @@ func (r *Replicate) agentPane(id string) {
 		}
 	}
 	if why != "" {
-		l := ui.Text(why, 12, ui.WeightNormal, ui.ToneWarn)
-		l.Wrap = true
-		kids = append(kids, l)
+		kids = append(kids, cardNote(why))
 	}
 	r.body.Children = append(kids, r.noteLine()...)
 	r.tasks.Primary = &ui.Task{Text: "New job", Disabled: r.busy, OnClick: func() { r.newJob(a.ID) }}
@@ -611,6 +614,11 @@ func (r *Replicate) setNote(text string, isErr bool) {
 
 // post is rpPost: one request at a time, then the state read again.
 func (r *Replicate) post(path string, body map[string]any, done func(err error)) {
+	r.postOut(path, body, nil, done)
+}
+
+// postOut is post with the answer read into out.
+func (r *Replicate) postOut(path string, body map[string]any, out any, done func(err error)) {
 	if r.busy {
 		return
 	}
@@ -621,7 +629,7 @@ func (r *Replicate) post(path string, body map[string]any, done func(err error))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		err := api.Post(ctx, path, body, nil)
+		err := api.Post(ctx, path, body, out)
 		r.onUI(func() {
 			r.busy = false
 			if done != nil {
@@ -874,69 +882,15 @@ func (r *Replicate) heldFor(a RpAgentRow) string {
 	if r.state == nil {
 		return ""
 	}
-	host, _ := rpHostPort(a.Address)
-	match := func(acct *RpAccount) string {
-		if acct == nil || acct.User == "" {
-			return ""
-		}
-		if acct.Agent != "" && acct.Agent == a.ID {
-			return acct.User
-		}
-		if acct.Source != "" && (sameServer(acct.Source, host) || sameServer(acct.Source, a.Name) || sameServer(acct.Source, a.Live.Computer)) {
-			return acct.User
-		}
-		return ""
-	}
-	if u := match(r.state.HeldAccount); u != "" {
+	if u := matchAccount(r.state.HeldAccount, a); u != "" {
 		return u
 	}
 	for i := range r.state.RememberedAccounts {
-		if u := match(&r.state.RememberedAccounts[i]); u != "" {
+		if u := matchAccount(&r.state.RememberedAccounts[i], a); u != "" {
 			return u
 		}
 	}
 	return ""
-}
-
-// repair is the rows' Pair again, Start agent and Update agent: over the
-// paired connection when the agent can (3.5.54+), with the account the
-// console holds for it, or in the Pair again window.
-func (r *Replicate) repair(a RpAgentRow, mode string) {
-	host, port := rpHostPort(a.Address)
-	r.pairing = rpPairing{host: host, mode: mode, serial: r.pushSerial()}
-	body := map[string]any{"hosts": host, "user": "", "password": "", "remember": false}
-	if port != "" {
-		var n int
-		fmt.Sscan(port, &n)
-		body["port"] = n
-	}
-	verb := map[string]string{"update": "Updating the agent on ", "start": "Starting the agent on ", "pair": "Pairing "}[mode]
-	if !rpIsLinux(a) {
-		if mode == "update" && rpCanDirectUpdate(a) {
-			r.setNote(verb+host+" over its paired connection…", false)
-			r.post("/api/repl/push", body, func(err error) {
-				if err != nil {
-					r.openPair(a, mode, "")
-					return
-				}
-				r.note, r.isErr = verb+host+"… This takes about a minute.", false
-			})
-			return
-		}
-		if held := r.heldFor(a); held != "" {
-			body["held"] = true
-			r.setNote(verb+host+" with "+held+"…", false)
-			r.post("/api/repl/push", body, func(err error) {
-				if err != nil {
-					r.openPair(a, mode, held)
-					return
-				}
-				r.note, r.isErr = verb+host+" with "+held+"… This takes about a minute.", false
-			})
-			return
-		}
-	}
-	r.openPair(a, mode, "")
 }
 
 // openPair is #rpPairDialog: the domain account and its password, and
@@ -981,18 +935,16 @@ func (r *Replicate) openPair(a RpAgentRow, mode, user string) {
 			r.relayout()
 			return
 		}
-		b := map[string]any{"hosts": host, "user": u, "password": pw, "remember": remember.Checked}
-		if port != "" {
-			var n int
-			fmt.Sscan(port, &n)
-			b["port"] = n
-		}
+		b := pushBody(host, port, u, pw)
+		b["remember"] = remember.Checked
+		acctRemember("rpPush", u)
 		run.Disabled = true
 		api := r.api
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer c()
-			err := api.Post(ctx, "/api/repl/push", b, nil)
+			var out pushAnswer
+			err := api.Post(ctx, "/api/repl/push", b, &out)
 			r.onUI(func() {
 				run.Disabled = false
 				if err != nil {
@@ -1002,8 +954,7 @@ func (r *Replicate) openPair(a RpAgentRow, mode, user string) {
 				}
 				pass.SetValue("")
 				closeFn()
-				verb := map[string]string{"update": "Updating the agent on ", "start": "Starting the agent on ", "pair": "Pairing "}[mode]
-				r.setNote(verb+host+" with "+u+"… This takes about a minute.", false)
+				r.pushStarted(a, mode, u, out)
 			})
 			r.load()
 		}()

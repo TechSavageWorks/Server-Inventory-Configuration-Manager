@@ -399,7 +399,7 @@ func (m *NewMigration) srvWidgets(s *nwSrv) {
 	w.userF = pageField("Administrator account (DOMAIN\\user)", w.user)
 	w.passF = ui.VBox(4, pageField("Password", w.pass), formHelp("Used for this install only; it is not kept."))
 	w.userF.Base().Grow, w.passF.Base().Grow = 1, 1
-	w.sign = &installSignIn{user: w.user, pass: w.pass, userF: w.userF, passF: w.passF, platform: w.platform, relayout: m.relayout}
+	w.sign = &installSignIn{key: "nwSrv", user: w.user, pass: w.pass, userF: w.userF, passF: w.passF, platform: w.platform, relayout: m.relayout}
 	w.sign.st = SignInState{ComputerName: m.st.ComputerName, SignedInAccount: m.st.SignedInAccount}
 	w.sign.build()
 
@@ -413,7 +413,7 @@ func (m *NewMigration) srvWidgets(s *nwSrv) {
 	w.recvPassF = ui.VBox(4, pageField("Password", w.recvPass), formHelp("Used for this setup only; it is not kept."))
 	w.recvUserF.Base().Grow, w.recvPassF.Base().Grow = 1, 1
 	fixed := pageSelect([]ui.Option{{Value: "windows", Text: "Windows"}}, "windows")
-	w.recvSign = &installSignIn{user: w.recvUser, pass: w.recvPass, userF: w.recvUserF, passF: w.recvPassF, platform: fixed, relayout: m.relayout,
+	w.recvSign = &installSignIn{key: "nwSrvRecv", user: w.recvUser, pass: w.recvPass, userF: w.recvUserF, passF: w.recvPassF, platform: fixed, relayout: m.relayout,
 		admin: "Your account needs administrator rights on the new Windows computer."}
 	w.recvSign.st = w.sign.st
 	w.recvSign.build()

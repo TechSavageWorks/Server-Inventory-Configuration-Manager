@@ -19,7 +19,7 @@ func TestServerPicker(t *testing.T) {
 		t.Fatal("Add a server did not open")
 	}
 	a.hosts.SetValue("sql02")
-	a.found = nil
+	a.r.found = nil
 	pick := findButtonUI(u, "Pick servers…")
 	if pick == nil || pick.Disabled {
 		t.Fatal("Pick servers… is off")
@@ -85,7 +85,7 @@ func TestServerPicker(t *testing.T) {
 	if got := a.hosts.Value; got != "sql02, app01.example.com, newapp01.example.com" {
 		t.Fatalf("hosts %q", got)
 	}
-	if len(a.found) != 2 {
+	if len(a.r.found) != 2 {
 		t.Fatal("found agents not passed back")
 	}
 	for _, o := range u.Overlays() {

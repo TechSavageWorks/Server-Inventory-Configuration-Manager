@@ -54,6 +54,10 @@ type List struct {
 	// EmptyCard stands in the list's body while there are no rows, 20 px
 	// under the header (td:has(> .empty-modern)); nil shows Empty.
 	EmptyCard Widget
+	// CardAfter shows EmptyCard under the rows as well, scrolling with
+	// them: Servers has only its own row until others are added.
+	CardAfter bool
+	cardH     float64
 
 	OnSelect  func(key string)
 	OnOpen    func(key string) // double click or Enter
@@ -285,7 +289,20 @@ func (b *groupHeadBox) Event(*Ctx, *Event) bool { return false }
 // placeHeads lays out the headings in view (GroupHead).
 const listCardPad = 20
 
-func (l *List) showsCard() bool { return l.EmptyCard != nil && len(l.order) == 0 }
+func (l *List) showsCard() bool { return l.EmptyCard != nil && (len(l.order) == 0 || l.CardAfter) }
+
+// fullH is what scrolls: the rows and the card under them.
+func (l *List) fullH() float64 {
+	if l.showsCard() && len(l.order) > 0 {
+		return l.rowsH() + l.cardH
+	}
+	return l.rowsH()
+}
+
+// cardSize measures the card with its margins for a list w wide.
+func (l *List) cardSize(x *Ctx, w float64) float64 {
+	return 2*listCardPad + MeasureOf(x, l.EmptyCard, Size{math.Max(1, w-16), math.Inf(1)}).H
+}
 
 func (l *List) placeHeads(x *Ctx) {
 	if l.GroupHead == nil && l.EmptyCard == nil && !l.carded {
@@ -294,8 +311,12 @@ func (l *List) placeHeads(x *Ctx) {
 	l.Children, l.carded = l.Children[:0], false
 	body := l.body()
 	if l.showsCard() {
-		s := MeasureOf(x, l.EmptyCard, Size{math.Max(1, body.W-16), math.Inf(1)})
-		l.EmptyCard.Layout(x, Rect{body.X + 8, body.Y + listCardPad, body.W - 16, s.H})
+		l.cardH = l.cardSize(x, body.W)
+		y := body.Y
+		if len(l.order) > 0 {
+			y += l.rowsH() - l.offset
+		}
+		l.EmptyCard.Layout(x, Rect{body.X + 8, y + listCardPad, body.W - 16, l.cardH - 2*listCardPad})
 		l.Children, l.carded = append(l.Children, l.EmptyCard), true
 		return
 	}
@@ -384,7 +405,11 @@ func (l *List) measure(x *Ctx, avail Size) Size {
 		}
 	}
 	if l.showsCard() {
-		h = l.headH() + 2*listCardPad + MeasureOf(x, l.EmptyCard, Size{math.Max(1, avail.W-16), math.Inf(1)}).H
+		l.cardH = l.cardSize(x, avail.W)
+		h = l.headH() + l.cardH
+		if n > 0 {
+			h += l.rowsH()
+		}
 		l.emptyLeast = 0
 	}
 	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW(avail.W) > avail.W {
@@ -460,7 +485,7 @@ func (l *List) lastOwnW(x *Ctx) float64 {
 // out when the rows overflow, counted without the sideways bar).
 func (l *List) viewW() float64 {
 	w := l.Bounds.W
-	if l.rowsH() > l.Bounds.H-l.headH() {
+	if l.fullH() > l.Bounds.H-l.headH() {
 		w -= listScrollW
 	}
 	return w
@@ -552,7 +577,7 @@ func (l *List) headY() float64 {
 }
 
 func (l *List) maxOffset() float64 {
-	return math.Max(0, l.rowsH()-l.body().H)
+	return math.Max(0, l.fullH()-l.body().H)
 }
 
 func (l *List) clampOffset() {

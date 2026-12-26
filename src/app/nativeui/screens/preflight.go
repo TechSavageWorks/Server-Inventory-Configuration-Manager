@@ -279,13 +279,22 @@ func NewPreflightPanel(api API, post func(func()), vms []PfVM, state func() (PfS
 		}
 		p.Update()
 	}
-	p.oth.OnPick = func() { pfForm.other, pfForm.picked = true, true; p.Update() }
+	p.oth.OnPick = func() {
+		pfForm.other, pfForm.picked = true, true
+		if pfForm.user == "" {
+			_, si := p.state()
+			pfForm.user = acctDefault("preflight", si.SignedInAccount)
+			p.user.SetValue(pfForm.user)
+		}
+		p.Update()
+	}
 	choice := ui.HBox(16, ui.Text("Connect as", 12.5, ui.WeightSemibold, ui.ToneText), p.cur, p.oth)
 	choice.Align, choice.Wrap = ui.AlignCenter, true
 	p.why = formHelp("")
 	p.user = formInput(`EXAMPLE\admin`, 260)
 	p.user.SetValue(pfForm.user)
 	p.user.OnChange = func(s string) { pfForm.user = s; p.Update() }
+	acctKeep(p.user, "preflight")
 	p.pass = formInput("", 260)
 	p.pass.Password = true
 	p.pass.OnChange = func(s string) { pfForm.password = s; p.Update() }

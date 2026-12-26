@@ -358,7 +358,7 @@ func (wz *ffWizard) servers() []ui.Widget {
 	if wz.heldSource {
 		sp.Placeholder = "(kept)"
 	}
-	wz.srcSign = &installSignIn{user: su, pass: sp, userF: suF, passF: spF, st: wz.st, label: "Connect to the old server as",
+	wz.srcSign = &installSignIn{key: "ffsrc", user: su, pass: sp, userF: suF, passF: spF, st: wz.st, label: "Connect to the old server as",
 		held: wz.heldSourceUser != "", relayout: wz.f.relayout}
 	wz.srcSign.cant = func() string {
 		if wz.here {
@@ -387,7 +387,7 @@ func (wz *ffWizard) servers() []ui.Widget {
 		if wz.heldTarget {
 			tp.Placeholder = "(kept)"
 		}
-		wz.tgtSign = &installSignIn{user: tu, pass: tp, userF: tuF, passF: tpF, st: wz.st, label: "Connect to the new server as",
+		wz.tgtSign = &installSignIn{key: "fftgt", user: tu, pass: tp, userF: tuF, passF: tpF, st: wz.st, label: "Connect to the new server as",
 			held: wz.heldTargetUser != "", relayout: wz.f.relayout}
 		wz.tgtSign.onCurrent = func() { wz.targetUser, wz.targetPass = "", ""; wz.nav() }
 		wz.tgtSign.build()

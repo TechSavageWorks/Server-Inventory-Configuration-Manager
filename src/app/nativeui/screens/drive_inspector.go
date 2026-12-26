@@ -240,7 +240,7 @@ func inspSection(title *ui.Label, right ui.Widget, body ui.Widget) *ui.Box {
 
 // kvGrid is .drive-insp-kv: label and value pairs in two columns, in a
 // white bordered box.
-func kvGrid(facts [][2]string) ui.Widget {
+func kvGrid(facts [][2]string, copies ...string) ui.Widget {
 	g := newEqualCols(2, 12)
 	for _, f := range facts {
 		dt := ui.Text(f[0], 11, ui.WeightNormal, ui.ToneMuted)
@@ -248,7 +248,14 @@ func kvGrid(facts [][2]string) ui.Widget {
 		dt.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(inspInk, ui.TwinText) }
 		dd := ui.Text(f[1], 12.5, ui.WeightSemibold, ui.ToneText)
 		dd.Wrap = true
-		g.Children = append(g.Children, ui.VBox(2, dt, dd))
+		var val ui.Widget = dd
+		for _, c := range copies {
+			if c == f[0] {
+				dd.Shrink = true
+				val = copyAfter(dd, f[1], strings.ToLower(c))
+			}
+		}
+		g.Children = append(g.Children, ui.VBox(2, dt, val))
 	}
 	rows := ui.VBox(8)
 	// equalCols lays one row; split the facts into rows of two.

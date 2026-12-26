@@ -107,12 +107,12 @@ func TestReplicateFoldersList(t *testing.T) {
 		}
 	}
 	got := strings.Join(names, ",")
-	for _, want := range []string{"Copy now", "Check", "Pause", "Fail over…", "Change…", "Type passwords…", "Forget passwords"} {
+	for _, want := range []string{"Copy now", "Check", "Pause", "Fail over…", "Change…", "Type passwords…"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("tasks %q lack %q", got, want)
 		}
 	}
-	if len(f.tasks.Danger) != 1 || f.tasks.Danger[0].Text != "Delete…" {
+	if d := f.tasks.Danger; len(d) != 2 || d[0].Text != "Forget passwords" || d[1].Text != "Delete…" {
 		t.Fatalf("danger %+v", f.tasks.Danger)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-list")

@@ -93,9 +93,10 @@ func (g *GuestAutoPanel) build() {
 		g.user.Search, g.user.Height = false, 28
 		u := g.ga.User
 		if u == "" {
-			u = g.me
+			u = acctDefault("guestAuto", g.me)
 		}
 		g.user.SetValue(u)
+		acctKeep(g.user, "guestAuto")
 		g.pass = ui.NewTextField("", func(string) { g.clearError() })
 		g.pass.Search, g.pass.Height, g.pass.Password = false, 28, true
 		g.pass.OnEnter = g.use

@@ -144,7 +144,7 @@ func NewServerList(api API) *ServerList {
 	s.useAcct = ui.SecondaryButton("Use this account", "", s.useAccount)
 	fields := ui.HBox(8, cardField("User", s.user), cardField("Password", s.pass), s.useAcct, ui.Spacer())
 	fields.Align = ui.AlignEnd
-	s.sign = &installSignIn{user: s.user, pass: s.pass, userF: fields, passF: ui.VBox(0), nearby: true, label: "Read as", relayout: s.relayout}
+	s.sign = &installSignIn{key: "rdread", user: s.user, pass: s.pass, userF: fields, passF: ui.VBox(0), nearby: true, label: "Read as", relayout: s.relayout}
 	s.sign.onCurrent = func() {
 		if s.view != nil && s.view.Account != "" {
 			s.post(map[string]any{"action": "account", "user": "", "password": ""}, func(error) { discSay(s.acctWhy, "Reads use your current sign-in.") })
@@ -160,6 +160,13 @@ func NewServerList(api API) *ServerList {
 	s.list.Frame = 10
 	remember(s.list, "rdTable", func() *Places { return s.Places })
 	s.list.RowH, s.list.Grow, s.list.Checks, s.list.Dense = 30, 1, true, true
+	s.list.Tall, s.list.TallBy = func(k string) bool {
+		if r := s.byKey[k]; r != nil {
+			_, _, _, _, ok := s.work(*r)
+			return ok
+		}
+		return false
+	}, workRowMore-1
 	s.list.Checked = map[string]bool{}
 	s.list.Empty = "No server matches."
 	s.list.OnSelect = func(k string) { s.show(k, true); s.relayout() }
@@ -742,11 +749,8 @@ func (s *ServerList) columns() []*ui.ListColumn {
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 280, Text: func(k string) string { return row(k).State }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k)
-		if label, long, pct, bits, ok := s.work(r); ok {
-			if bits != "" {
-				label += " · " + bits
-			}
-			paintWorkCell(x, c, cell, label, long, pct)
+		if label, _, pct, bits, ok := s.work(r); ok {
+			paintWorkCell(x, c, cell, label, bits, pct)
 			return
 		}
 		w := paintChipAt(x, c, rdChip(r), cell.X, cell)
@@ -806,10 +810,7 @@ func (s *ServerList) show(key string, byHand bool) {
 		}
 	}
 	if label, long, pct, bits, ok := s.work(*r); ok {
-		if bits != "" {
-			long += " · " + bits
-		}
-		kids = append(kids, workLine(label, long, pct))
+		kids = append(kids, workLine(label, long, pct, bits, true))
 	}
 	fx := RdFacts{}
 	if r.Facts != nil {
@@ -980,8 +981,8 @@ func (s *ServerList) showLocal(r RdServer) {
 			kids = append(kids, discInfo(r.Message))
 		}
 	}
-	if label, long, pct, _, ok := s.work(r); ok {
-		kids = append(kids, workLine(label, long, pct))
+	if label, long, pct, bits, ok := s.work(r); ok {
+		kids = append(kids, workLine(label, long, pct, bits, true))
 	}
 	rights := "Not running as administrator: some categories need it"
 	if st.IsAdministrator {
@@ -1273,10 +1274,8 @@ func (s *ServerList) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (s *ServerList) Layout(x *ui.Ctx, rc ui.Rect) {
 	s.ctx = x
 	s.Bounds = rc
-	// The "Add other servers" box repeats the button above it; a short
-	// window gives its room to the list and the details pane.
-	s.list.EmptyCard = nil
-	if s.noOthers && rc.H >= 540 {
+	s.list.EmptyCard, s.list.CardAfter = nil, true
+	if s.noOthers {
 		s.list.EmptyCard = s.empty
 	}
 	// With the update bar over the smallest window, the title goes too, so the details pane can show values and its main button.

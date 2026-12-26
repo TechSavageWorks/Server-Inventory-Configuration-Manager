@@ -928,7 +928,7 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 	r.hvPass.Password = true
 	r.hvPass.OnEnter = func() { s.readHyperV() }
 	account := vmRow(grow(r.hvUser), grow(r.hvPass))
-	r.hvSign = &installSignIn{user: r.hvUser, pass: r.hvPass, userF: account, passF: ui.VBox(0), nearby: true, relayout: s.relayout}
+	r.hvSign = &installSignIn{key: "vmHv", user: r.hvUser, pass: r.hvPass, userF: account, passF: ui.VBox(0), nearby: true, relayout: s.relayout}
 	r.hvSign.build()
 	r.hvAll = ui.NewCheckbox("Read every node of its cluster with this sign-in, when the host is a cluster member or the cluster's own name or address", true, nil)
 	r.hvRead = ui.PrimaryButton("Read Hyper-V host", func() { s.readHyperV() })

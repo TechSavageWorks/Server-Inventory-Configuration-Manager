@@ -180,7 +180,7 @@ func (w *hvWaits) build(h HvWaitNow, si SignInState) *hvWaitPart {
 		fields.Wrap, fields.RowGap = true, 8
 		p.rem = ui.NewCheckbox("Remember this account on this computer, so plans connect again by themselves after a restart (kept encrypted by Windows for your account). Help, Settings can forget it.", false, nil)
 		remRow := ui.VBox(0, p.rem)
-		p.choice = &installSignIn{user: p.user, pass: p.pass, userF: fields, passF: remRow, relayout: w.relayout, st: si, held: h.User != ""}
+		p.choice = &installSignIn{key: "hvwait", user: p.user, pass: p.pass, userF: fields, passF: remRow, relayout: w.relayout, st: si, held: h.User != ""}
 		p.choice.build()
 		p.go_ = ui.PrimaryButton("Connect and sync", nil)
 		p.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)

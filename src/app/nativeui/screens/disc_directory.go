@@ -368,7 +368,12 @@ func NewDirectory(api API) *Directory {
 	d.nothingRead = emptyCell("Nothing read yet", "Read a domain, an Exchange organization or a Microsoft 365 tenant.",
 		emptyAction{Label: "Read Active Directory…", Run: func() { d.openAdd("ad", nil) }}, emptyAction{Label: "Sign in to Exchange Online…", Run: func() { d.openAdd("online", nil) }})
 	d.list.RowH, d.list.Grow, d.list.Dense = 28, 1, true
-	d.list.Tall = func(k string) bool { return dxTwoNames(d.byID[k]) }
+	d.list.Tall = func(k string) bool {
+		if _, _, _, ok := dxWork(d.byID[k]); ok {
+			return true
+		}
+		return dxTwoNames(d.byID[k])
+	}
 	d.list.OnSelect = func(k string) { d.show(k, true) }
 	d.body = ui.VBox(10)
 	d.pane = ui.NewDetailsPane(d.body, nil)
@@ -629,8 +634,8 @@ func (d *Directory) columns() []*ui.ListColumn {
 	state := &ui.ListColumn{Key: "state", Title: "State", Width: 260, Text: func(k string) string { return row(k).State }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k)
-		if label, long, pct, ok := dxWork(r); ok {
-			paintWorkCell(x, c, cell, label, long, pct)
+		if label, _, pct, ok := dxWork(r); ok {
+			paintWorkCell(x, c, cell, label, "", pct)
 			return
 		}
 		w := paintChipAt(x, c, dxChip(r), cell.X, cell)
@@ -661,23 +666,8 @@ func (d *Directory) columns() []*ui.ListColumn {
 
 // paintWorkCell draws a running step in a row (dpWork): the short label,
 // a thin bar and the percentage (rule 152).
-func paintWorkCell(x *ui.Ctx, c ui.Canvas, cell ui.Rect, label, long string, pct int) {
-	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightSemibold)
-	top := ui.Rect{X: cell.X, Y: cell.Y, W: cell.W, H: cell.H - 6}
-	pc := fmt.Sprintf("%d%%", pct)
-	pf := x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
-	pw := c.MeasureText(pf, pc).W
-	ui.TextCentered(c, f, x.Theme.Ink, cell.X, top, ui.TextFits(c, f, label, cell.W-pw-8))
-	if pct > 0 {
-		ui.TextCentered(c, pf, x.Theme.Ink2, cell.Right()-pw, top, pc)
-	}
-	bar := ui.Rect{X: cell.X, Y: cell.Bottom() - 4, W: cell.W, H: 3}
-	c.FillRoundRect(bar, 1.5, x.Theme.LineStrong)
-	if pct > 0 {
-		b := bar
-		b.W = bar.W * float64(pct) / 100
-		c.FillRoundRect(b, 1.5, x.Theme.Primary)
-	}
+func paintWorkCell(x *ui.Ctx, c ui.Canvas, cell ui.Rect, label, bits string, pct int) {
+	paintStack(x, c, workStack(label, bits, pct), false, cell)
 }
 
 const dxEmpty = "Pick a source in the list to see what was found."
@@ -706,7 +696,7 @@ func (d *Directory) show(key string, byHand bool) {
 		kids = append(kids, discInfo(r.Message))
 	}
 	if label, long, pct, ok := dxWork(r); ok {
-		kids = append(kids, workLine(label, long, pct))
+		kids = append(kids, workLine(label, long, pct, "", false))
 	}
 	if r.State == "signin" && r.SignInURL != "" {
 		url := r.SignInURL

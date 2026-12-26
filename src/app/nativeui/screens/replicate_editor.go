@@ -250,7 +250,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 	rc, rf := grow(formField("New computer (its name)", e.recvComputer)), grow(recvFolderF)
 	ru, rp := grow(formField("Account", e.recvUser)), grow(formField("Password", e.recvPass))
 	winOnly := ui.NewSelect([]ui.Option{{Value: "windows", Text: "Windows"}}, "windows", nil)
-	e.recvSign = &installSignIn{user: e.recvUser, pass: e.recvPass, userF: ru, passF: rp, platform: winOnly, relayout: r.relayout,
+	e.recvSign = &installSignIn{key: "rpPush", user: e.recvUser, pass: e.recvPass, userF: ru, passF: rp, platform: winOnly, relayout: r.relayout,
 		admin: "Your account needs administrator rights on that computer."}
 	e.recvSign.build()
 	e.recvSign.readFrom(r.api, r.onUI)

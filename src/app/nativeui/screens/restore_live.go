@@ -257,13 +257,13 @@ func newRsLive(r *Restore) *rsLive {
 	l.oldUser, l.oldPass = formInput(`DOMAIN\admin`, 0), formInput("", 0)
 	l.oldPass.Password = true
 	oldFields := newEqualCols(2, 12).box(formField("User", l.oldUser), formField("Password", l.oldPass))
-	l.oldSign = &installSignIn{user: l.oldUser, pass: l.oldPass, userF: oldFields, passF: ui.VBox(0), nearby: true, label: "Connect to the old server as", relayout: r.relayout, onCurrent: l.sync}
+	l.oldSign = &installSignIn{key: "servermoveOld", user: l.oldUser, pass: l.oldPass, userF: oldFields, passF: ui.VBox(0), nearby: true, label: "Connect to the old server as", relayout: r.relayout, onCurrent: l.sync}
 	l.oldSign.build()
 	l.newName = formInput("web02.example.com", 0)
 	l.newUser, l.newPass = formInput(`DOMAIN\admin`, 0), formInput("", 0)
 	l.newPass.Password = true
 	newFields := newEqualCols(2, 12).box(formField("User", l.newUser), formField("Password", l.newPass))
-	l.newSign = &installSignIn{user: l.newUser, pass: l.newPass, userF: newFields, passF: ui.VBox(0), nearby: true, label: "Connect to the new server as", relayout: r.relayout, onCurrent: l.sync}
+	l.newSign = &installSignIn{key: "servermoveNew", user: l.newUser, pass: l.newPass, userF: newFields, passF: ui.VBox(0), nearby: true, label: "Connect to the new server as", relayout: r.relayout, onCurrent: l.sync}
 	l.newSign.build()
 	l.here = &radioOpt{Text: "This server", On: true}
 	l.other = &radioOpt{Text: "Another server"}

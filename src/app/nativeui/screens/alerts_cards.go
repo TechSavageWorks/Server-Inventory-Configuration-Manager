@@ -389,13 +389,7 @@ func (a *Alerts) snmpFields(c *alDraftChannel) []ui.Widget {
 	if v3 && c.EngineID != "" {
 		code := ui.Text(c.EngineID, 11, ui.WeightNormal, ui.ToneText)
 		code.Mono = true
-		var cp *ui.Button
-		cp = setButton("Copy", false, func() {
-			cp.Text = map[bool]string{true: "Copied", false: "Copy failed"}[a.copyText(c.EngineID)]
-			a.relayout()
-		})
-		cp.Tooltip = "Copy the engine ID"
-		acts = append(acts, alNote("Engine ID"), code, cp)
+		acts = append(acts, alNote("Engine ID"), code, newDxCopy(c.EngineID, "engine ID"))
 	}
 	ms := newAlWhy()
 	mib := setButton("Save the MIB file…", false, func() {

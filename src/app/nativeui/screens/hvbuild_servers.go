@@ -401,7 +401,7 @@ func (h *HvBuild) accountBox(s map[string]any) ui.Widget {
 			})
 		})
 		h.acctFields = ui.VBox(8, hbGrid(userF, passF, ui.VBox(4, ui.Spacer(), use)))
-		h.acct = &installSignIn{noAdmin: true, user: h.acctUser, pass: h.acctPass, userF: h.acctFields, passF: ui.VBox(0), relayout: h.relayout}
+		h.acct = &installSignIn{key: "hvbuild", noAdmin: true, user: h.acctUser, pass: h.acctPass, userF: h.acctFields, passF: ui.VBox(0), relayout: h.relayout}
 		h.acct.held = user != ""
 		h.acct.st = h.signSt
 		h.acct.onCurrent = func() {

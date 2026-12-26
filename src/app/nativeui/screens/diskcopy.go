@@ -1464,7 +1464,7 @@ func (d *DiskCopy) transfers(list []DkTransfer, title, peer, empty string) []ui.
 		}
 		rows := []ui.Widget{top, formHelp(to), bar, formHelp(strings.Join(parts, ", "))}
 		if t.Error != "" {
-			rows = append(rows, errLineOf(t.Error, 12, ui.ToneBad))
+			rows = append(rows, inkErrLine(t.Error, "#a33b3b"))
 		}
 		box := ui.VBox(4, rows...)
 		box.StyleFn = func(x *ui.Ctx) ui.Style {

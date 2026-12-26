@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -170,7 +171,7 @@ func (a *rpAdd) build() {
 	a.userF = ui.VBox(4, a.userLabel, a.user)
 	passF := smallField("Password", a.pass)
 	a.userF.Base().Grow, passF.Base().Grow = 1, 1
-	a.sign = &installSignIn{user: a.user, pass: a.pass, userF: a.userF, passF: passF, platform: a.platform, relayout: r.relayout,
+	a.sign = &installSignIn{key: "rpPush", user: a.user, pass: a.pass, userF: a.userF, passF: passF, platform: a.platform, relayout: r.relayout,
 		admin: "Your account needs administrator rights on each server. Windows signs you in to it with Kerberos over WinRM."}
 	a.sign.build()
 	a.sign.readFrom(r.api, r.onUI)
@@ -214,7 +215,7 @@ func (a *rpAdd) build() {
 	tu, tp := smallField("Account", a.tUser), smallField("Password", a.tPass)
 	tu.Base().Grow, tp.Base().Grow = 1, 1
 	winOnly := ui.NewSelect([]ui.Option{{Value: "windows", Text: "Windows"}}, "windows", nil)
-	a.tSign = &installSignIn{user: a.tUser, pass: a.tPass, userF: tu, passF: tp, platform: winOnly, relayout: r.relayout,
+	a.tSign = &installSignIn{key: "rpPush", user: a.tUser, pass: a.tPass, userF: tu, passF: tp, platform: winOnly, relayout: r.relayout,
 		admin: "Your account needs administrator rights on that server and PowerShell remoting (WinRM)."}
 	a.tSign.build()
 	a.tSign.readFrom(r.api, r.onUI)
@@ -300,7 +301,7 @@ func (a *rpAdd) setRole(role string) {
 		a.d.SetSub(rpSubTarget)
 		a.stop.Hidden = true
 	}
-	if src && time.Since(a.findAt) > time.Minute && a.close != nil {
+	if src && time.Since(a.r.findAt) > time.Minute && a.close != nil {
 		a.findAgents(true)
 	}
 	a.sync()
@@ -451,14 +452,19 @@ func (a *rpAdd) startPush(hosts string, held bool) {
 		body["platform"], body["sshPort"], body["hostKeys"] = "linux", sn, a.trusted
 	}
 	a.say("Starting…", false)
-	r.post("/api/repl/push", body, func(err error) {
+	var out pushAnswer
+	r.postOut("/api/repl/push", body, &out, func(err error) {
 		if err != nil {
 			a.say(err.Error(), true)
 			return
 		}
 		a.pass.SetValue("")
-		a.say("Installing. Each server takes about a minute.", false)
-		if r.state != nil {
+		if text := deferredText(out.Deferred); text != "" {
+			a.say(text, false)
+		} else {
+			a.say("Installing. Each server takes about a minute.", false)
+		}
+		if r.state != nil && len(out.Deferred) < len(strings.FieldsFunc(hosts, func(c rune) bool { return unicode.IsSpace(c) || c == ',' || c == ';' })) {
 			r.state.Pushing = true
 		}
 		a.sync()
@@ -468,13 +474,12 @@ func (a *rpAdd) startPush(hosts string, held bool) {
 // findAgents is rpFindAgents: one read-only find request, to this network
 // or to one typed computer.
 func (a *rpAdd) findAgents(quiet bool) {
-	if a.finding {
+	r := a.r
+	a.findBtn.Disabled = true
+	if r.finding {
 		return
 	}
-	r := a.r
 	host := strings.TrimSpace(a.findHost.Value)
-	a.finding, a.findAt = true, time.Now()
-	a.findBtn.Disabled = true
 	if !quiet {
 		where := host
 		if where == "" {
@@ -482,42 +487,34 @@ func (a *rpAdd) findAgents(quiet bool) {
 		}
 		a.findStatus.Text, a.findStatus.Tone = "Asking "+where+"…", ui.ToneMuted
 	}
-	api := r.api
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		var out struct {
-			Agents []NwFoundAgent `json:"agents"`
+	r.findAgents(host, quiet)
+}
+
+// foundDone shows what a search answered.
+func (a *rpAdd) foundDone(host string, quiet bool, err error) {
+	r := a.r
+	a.findBtn.Disabled = false
+	if err != nil {
+		a.findStatus.Text, a.findStatus.Tone = "", ui.ToneMuted
+		if !quiet {
+			a.findStatus.Text, a.findStatus.Tone = err.Error(), ui.ToneBad
 		}
-		err := api.Post(ctx, "/api/repl/findagents", map[string]any{"host": host}, &out)
-		r.onUI(func() {
-			a.finding, a.findBtn.Disabled = false, false
-			if err != nil {
-				a.findStatus.Text, a.findStatus.Tone = "", ui.ToneMuted
-				if !quiet {
-					a.findStatus.Text, a.findStatus.Tone = err.Error(), ui.ToneBad
-				}
-				r.relayout()
-				return
-			}
-			a.found = out.Agents
-			a.renderFound()
-			switch n := len(a.found); {
-			case n == 1:
-				a.findStatus.Text = "1 agent answered."
-			case n > 1:
-				a.findStatus.Text = fmt.Sprintf("%d agents answered.", n)
-			default:
-				on := " on this network"
-				if host != "" {
-					on = " on " + host
-				}
-				a.findStatus.Text = "No agent answered" + on + ". Agents on another subnet answer when you type the computer's name."
-			}
-			a.findStatus.Tone = ui.ToneMuted
-			r.relayout()
-		})
-	}()
+		return
+	}
+	a.renderFound()
+	switch n := len(r.found); {
+	case n == 1:
+		a.findStatus.Text = "1 agent answered."
+	case n > 1:
+		a.findStatus.Text = fmt.Sprintf("%d agents answered.", n)
+	default:
+		on := " on this network"
+		if host != "" {
+			on = " on " + host
+		}
+		a.findStatus.Text = "No agent answered" + on + ". Agents on another subnet answer when you type the computer's name."
+	}
+	a.findStatus.Tone = ui.ToneMuted
 }
 
 // sameAgent is the found agent's entry in this console, when the same
@@ -540,7 +537,7 @@ func (a *rpAdd) renderFound() {
 		console = a.r.state.ConsoleVersion
 	}
 	var rows [][]any
-	for _, f := range a.found {
+	for _, f := range a.r.found {
 		f := f
 		host := f.Host
 		if host == "" {
@@ -856,9 +853,9 @@ func (a *rpAdd) openPicker() {
 			a.sync()
 			r.relayout()
 		},
-		Found: a.found,
+		Found: a.r.found,
 		OnFound: func(found []NwFoundAgent) {
-			a.found = found
+			a.r.found = found
 			a.renderFound()
 		},
 	})

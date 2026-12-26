@@ -37,6 +37,12 @@ type Replicate struct {
 	lp *rpLivePass
 	// pairing is the agent update, start or pairing whose result is awaited.
 	pairing rpPairing
+	// found is what the last search for agents on the network answered
+	// (rpFound), sign the current sign-in.
+	found   []NwFoundAgent
+	finding bool
+	findAt  time.Time
+	sign    SignInState
 	// anyNeeds: a row shows what its drive copies need, so a narrow window
 	// leaves out the Agent OK chips (.rp-any-needs).
 	anyNeeds bool
@@ -234,12 +240,7 @@ func NewReplicate(api API) *Replicate {
 	r.tasks = &ui.TaskList{Head: "Tasks"}
 	r.pane = ui.NewDetailsPane(r.body, r.tasks)
 	pagePane(r.pane, "rp", func() *Places { return r.Places }, r.relayout)
-	rowMenus{ctx: func() *ui.Ctx { return r.ctx }, list: r.list, pane: r.pane, def: regexp.MustCompile(`^(New job|Failover & prep|Set up again)`), fix: func(k string) (string, func()) {
-		if text, _ := r.rowAction(k); text != "" {
-			return text, func() { r.runRowAction(k) }
-		}
-		return "", nil
-	}}.attach()
+	rowMenus{ctx: func() *ui.Ctx { return r.ctx }, list: r.list, pane: r.pane, def: regexp.MustCompile(`^(New job|Failover & prep|Set up again)`), fixes: r.rowFixes}.attach()
 	r.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
 	// The page's empty states: above the list while no server has an
 	// agent (rpEmptyTop), and in place of the Targets table while there is
@@ -325,6 +326,8 @@ func (r *Replicate) load() {
 		VMware struct {
 			Receiver *ReceiverNow `json:"receiver"`
 		} `json:"vmware"`
+		Computer string `json:"computerName"`
+		Account  string `json:"signedInAccount"`
 	}
 	if err == nil {
 		_ = r.api.Get(ctx, "/api/state", &now) // without it nothing arrives here
@@ -340,6 +343,9 @@ func (r *Replicate) load() {
 	r.onUI(func() {
 		r.loaded = true
 		r.vs, r.rx = vs, rx
+		if now.Account != "" {
+			r.sign.ComputerName, r.sign.SignedInAccount = now.Computer, now.Account
+		}
 		if err != nil {
 			r.loadErr = err.Error()
 		} else {
@@ -349,6 +355,7 @@ func (r *Replicate) load() {
 		r.refresh()
 		if err == nil {
 			r.noticeSeeded()
+			r.findLost()
 		}
 		if r.add != nil {
 			r.add.sync()
@@ -1180,8 +1187,8 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		if a.Live.Platform != "" {
 			t += ", " + a.Live.Platform
 		}
-		if a.Live.Version != "" {
-			t += ", agent " + a.Live.Version
+		if v := r.seenVer(a); v != "" {
+			t += ", agent " + v
 		}
 		if !a.Live.Reachable && len(a.Live.Jobs) > 0 {
 			t += ", last known state"
@@ -1321,7 +1328,13 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 	}
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Least = func(x *ui.Ctx) float64 {
-		return math.Max(rowButtonW(x, "New job", false), rowButtonW(x, "Cut over", true))
+		w := math.Max(rowButtonW(x, "New job", false), rowButtonW(x, "Cut over", true))
+		for _, k := range r.list.Rows() {
+			if text, _ := r.rowAction(k); text == failNowText {
+				w = math.Max(w, rowButtonW(x, text, true))
+			}
+		}
+		return w
 	}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		text, primary := r.rowAction(k)
@@ -1354,10 +1367,36 @@ func (r *Replicate) rowAction(k string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if v := r.rmViewOf(a.ID, j.Spec.ID); v.CanFailNow && v.Status.State == "down" {
+		return failNowText, true
+	}
 	if !r.rowStale(a) && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && !rpCutAsked(j) && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
 		return "Cut over", true
 	}
 	return "", false
+}
+
+// failNowText is the row's button once the watched server is down.
+const failNowText = "Fail over now…"
+
+// rowFixes are the buttons a row holds, left to right: the agent's, what
+// the job needs, and the last cell's. They lead its right-click menu.
+func (r *Replicate) rowFixes(k string) []rowAct {
+	var out []rowAct
+	if a, ok := r.rowAgent(k); ok {
+		if text, run := r.agentFix(a); run != nil {
+			out = append(out, rowAct{label: text, run: run})
+		}
+	}
+	if a, j, ok := r.rowJob(k); ok {
+		if n := r.rowNeed(a, j); n.Fix != "" && n.Run != nil {
+			out = append(out, rowAct{label: n.Fix, tip: n.Tip, off: n.Busy, run: n.Run})
+		}
+	}
+	if text, _ := r.rowAction(k); text != "" {
+		out = append(out, rowAct{label: text, run: func() { r.runRowAction(k) }})
+	}
+	return out
 }
 
 func (r *Replicate) runRowAction(k string) { r.rowActionNow(k, false) }
@@ -1366,6 +1405,10 @@ func (r *Replicate) rowActionNow(k string, waited bool) {
 	kind, a, b := rpKeyParts(k)
 	if kind == "a" {
 		r.newJob(a)
+		return
+	}
+	if text, _ := r.rowAction(k); text == failNowText {
+		r.rmFailAsk(a, b)
 		return
 	}
 	r.list.Selected = k
@@ -1481,7 +1524,14 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 		server,
 		{Key: "address", Title: "Address", Width: 190, Text: func(k string) string { return agent(k).Address }},
 		{Key: "platform", Title: "Platform", Width: 190, Text: func(k string) string { return agent(k).Live.Platform }},
-		{Key: "version", Title: "Agent version", Width: 110, Text: func(k string) string { return agent(k).Live.Version }},
+		{Key: "version", Title: "Agent version", Width: 110, Text: func(k string) string {
+			a := agent(k)
+			v := r.seenVer(a)
+			if v != "" && a.Live.Version == "" {
+				v += " (found on the network)"
+			}
+			return v
+		}},
 		state,
 		{Key: "jobs", Title: "Jobs", Width: 60, Text: func(k string) string { return fmt.Sprint(len(agent(k).Live.Jobs)) }},
 		act,

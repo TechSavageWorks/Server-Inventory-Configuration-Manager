@@ -24,8 +24,10 @@ func remember(l *ui.List, key string, places func() *Places) {
 	l.Memory = &listMemory{places: places, key: func() string { return key }}
 }
 
-// ServeTables makes every small table remember its sort and widths here too.
+// ServeTables makes every small table remember its sort and widths here
+// too, and the account fields the names typed into them.
 func (p *Places) ServeTables() {
+	acctPlaces = p
 	ui.TableMemory = func(key string) ui.ListMemory {
 		return &listMemory{places: func() *Places { return p }, key: func() string { return key }}
 	}

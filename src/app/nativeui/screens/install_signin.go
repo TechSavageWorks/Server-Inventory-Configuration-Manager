@@ -13,6 +13,9 @@ import (
 // need their own account; a local account of this computer cannot reach
 // other computers, so the form starts at A different account then.
 type installSignIn struct {
+	// key is the choice's kind of field, for the account name typed there
+	// last; auto is the name filled in, until someone types.
+	key, auto    string
 	user, pass   *ui.TextField
 	userF, passF ui.Widget
 	platform     *ui.Select
@@ -48,6 +51,7 @@ type installSignIn struct {
 
 func (s *installSignIn) build() {
 	s.current = !s.held
+	acctKeep(s.user, s.key)
 	s.cur = &radioOpt{Text: s.st.SignInLabel()}
 	s.oth = &radioOpt{Text: "A different account"}
 	s.cur.OnPick = func() {
@@ -126,9 +130,10 @@ func (s *installSignIn) apply() {
 	if c {
 		s.user.SetValue("")
 		s.pass.SetValue("")
-	} else if strings.TrimSpace(s.user.Value) == "" && s.st.SignedInAccount != "" {
-		// acctFill: an empty box gets the current sign-in's name.
-		s.user.SetValue(s.st.SignedInAccount)
+	} else if v, now := acctDefault(s.key, s.st.SignedInAccount), strings.TrimSpace(s.user.Value); v != "" && now != v && (now == "" || now == s.auto) {
+		// acctFill: a typed name is never replaced.
+		s.user.SetValue(v)
+		s.auto = v
 	}
 	if s.relayout != nil {
 		s.relayout()

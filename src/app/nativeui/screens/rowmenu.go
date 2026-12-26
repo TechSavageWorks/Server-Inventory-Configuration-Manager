@@ -36,6 +36,9 @@ type rowMenus struct {
 	std  []stdAct
 	// fix is the row's own button in the list: its words and what it does.
 	fix func(key string) (string, func())
+	// fixes are the row's own buttons in the page's order, for a row that
+	// can hold more than one: the first leads the menu.
+	fixes func(key string) []rowAct
 	// ticked is how many rows the ticked-row actions cover, when more
 	// lists than this one share them.
 	ticked func() int
@@ -78,6 +81,8 @@ type rowAct struct {
 	off, first bool
 	target     any
 	run        func()
+	// copy is a value's copy button; it needs the window to run.
+	copy *dxCopyBtn
 }
 
 var actCount = regexp.MustCompile(`\s*\(\d+\)$`)
@@ -148,6 +153,9 @@ func widgetActs(w ui.Widget, add func(rowAct)) {
 			add(buttonAct(b))
 		}
 		return
+	case *dxCopyBtn:
+		add(rowAct{label: b.Label, tip: b.Tooltip, copy: b})
+		return
 	case *ui.LinkButton:
 		if b.OnClick != nil && !b.Fold && b.Text != "Details" {
 			add(rowAct{label: b.Text, tip: b.Tooltip, off: b.Disabled, run: b.OnClick})
@@ -165,7 +173,11 @@ func runAct(x *ui.Ctx, label string, find func() []rowAct) func() {
 	return func() {
 		for _, a := range find() {
 			if strings.EqualFold(bareAct(a.label), bareAct(label)) && !a.off {
-				a.run()
+				if a.copy != nil {
+					a.copy.copy(x)
+				} else {
+					a.run()
+				}
 				return
 			}
 		}
@@ -194,16 +206,25 @@ func (m rowMenus) items(x *ui.Ctx, key, name string) []ui.MenuItem {
 		used[a.label] = true
 		out = append(out, actItem(x, a, find))
 	}
-	if m.fix != nil {
+	var own []rowAct
+	if m.fixes != nil {
+		own = m.fixes(key)
+	} else if m.fix != nil {
 		if label, run := m.fix(key); run != nil {
-			for _, a := range found {
-				// The same action in the details: "Cut over" and "Cut over…".
-				if strings.EqualFold(strings.TrimSuffix(a.label, "…"), strings.TrimSuffix(label, "…")) {
-					used[a.label] = true
-				}
-			}
-			out = append(out, ui.MenuItem{Text: label, Strong: true, Action: run})
+			own = append(own, rowAct{label: label, run: run})
 		}
+	}
+	for i, f := range own {
+		for _, a := range found {
+			// The same action in the details: "Cut over" and "Cut over…".
+			if strings.EqualFold(strings.TrimSuffix(a.label, "…"), strings.TrimSuffix(f.label, "…")) {
+				used[a.label] = true
+			}
+		}
+		if i == 1 && len(m.std) == 0 {
+			out = append(out, ui.MenuItem{Divider: true})
+		}
+		out = append(out, ui.MenuItem{Text: f.label, Strong: true, Disabled: f.off, Tip: f.tip, Action: f.run})
 	}
 	for _, s := range m.std {
 		hit := false
@@ -223,7 +244,7 @@ func (m rowMenus) items(x *ui.Ctx, key, name string) []ui.MenuItem {
 		if used[a.label] {
 			continue
 		}
-		if first && len(out) > 0 {
+		if first && len(out) > 0 && len(own) < 2 {
 			out = append(out, ui.MenuItem{Divider: true})
 		}
 		first = false

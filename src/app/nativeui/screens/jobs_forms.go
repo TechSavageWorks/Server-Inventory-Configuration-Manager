@@ -240,7 +240,7 @@ func (j *Jobs) openInstall(x *ui.Ctx, rows []JobRow) *installForm {
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	userF, passF := formField("Account", user), formField("Password", pass)
 	userF.Base().Grow, passF.Base().Grow = 1, 1
-	sign := &installSignIn{user: user, pass: pass, userF: userF, passF: passF, platform: platform, relayout: j.relayout}
+	sign := &installSignIn{key: "asInstall", user: user, pass: pass, userF: userF, passF: passF, platform: platform, relayout: j.relayout}
 	sign.build()
 	platform.OnChange = func(string) { sign.apply() }
 	body := ui.VBox(12,

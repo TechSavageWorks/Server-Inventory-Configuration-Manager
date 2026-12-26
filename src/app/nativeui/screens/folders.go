@@ -88,6 +88,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.list = ui.NewList(f.columns(), func() []string { return f.keys })
 	remember(f.list, "ffTable", func() *Places { return f.Places })
 	f.list.RowH, f.list.Dense = 29, true
+	f.list.Tall, f.list.TallBy = func(k string) bool { j, _ := f.job(k); return j.Activity != nil }, workRowMore
 	// The details follow the last row (.ff-body): the list is as tall as
 	// its rows until they need the room.
 	f.list.Grow, f.list.Shrink = 0, true
@@ -360,6 +361,15 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		}
 		return ""
 	}}
+	fix.Least = func(x *ui.Ctx) float64 {
+		w := 0.0
+		for _, j := range f.jobs() {
+			if act, label := ffFixAct(j); act != "" && !ffBusy(j) {
+				w = math.Max(w, rowButtonW(x, label, false))
+			}
+		}
+		return w
+	}
 	fix.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		j := row(k)
 		act, label := ffFixAct(j)
@@ -430,8 +440,6 @@ func (f *ReplicateFolders) actions(j FfJob) [][2]string {
 	return out
 }
 
-var ffActIcon = map[string]string{"sync": "sync", "check": "check", "pause": "pause", "resume": "play", "stop": "stop", "failover": "cutover", "undo": "undo", "edit": "edit", "passwords": "key", "forget": "key", "delete": "delete"}
-
 // rowFix is the row's fix button.
 func (f *ReplicateFolders) rowFix(k string) (string, func()) {
 	j, ok := f.job(k)
@@ -464,10 +472,10 @@ func (f *ReplicateFolders) showPane() {
 	f.pane.SetHead(j.Name, "", ffChipOf(FfStates, j.State))
 	var main []ui.Widget
 	if short, text, pct, ok := ffWork(j); ok {
-		main = append(main, workLine(short, text, pct))
+		main = append(main, workLine(short, text, pct, "", false))
 	}
 	if j.CopyHeld {
-		main = append(main, rdyText("The failover was undone and the copies are off. "+j.CopyRisk+" Save those files elsewhere before you start copying again.", ui.ToneWarn))
+		main = append(main, detailText("The failover was undone and the copies are off. "+j.CopyRisk+" Save those files elsewhere before you start copying again."))
 	}
 	if j.LastError != "" {
 		main = append(main, f.errLine2(j.LastError))
@@ -494,24 +502,20 @@ func (f *ReplicateFolders) showPane() {
 			line.Align = ui.AlignCenter
 			main = append(main, line)
 			for _, p := range sh.Problems {
-				main = append(main, mgNote(p, "problem"))
+				main = append(main, detailText(p))
 			}
 			for _, w := range sh.Warnings {
-				main = append(main, mgNote(w, "warn"))
+				main = append(main, detailText(w))
 			}
 		}
 		for _, sp := range ck.Space {
 			t := "Drive " + sp.Drive + ": needs " + formatBytesShort(sp.NeededBytes) + ", " + formatBytesShort(sp.FreeBytes) + " free"
-			tone := ui.ToneText
 			if sp.OK {
 				t += "."
 			} else {
 				t += ". Not enough space."
-				tone = ui.ToneBad
 			}
-			l := ui.Text(t, 12, ui.WeightNormal, tone)
-			l.Wrap = true
-			main = append(main, l)
+			main = append(main, detailText(t))
 		}
 	}
 	if len(j.Steps) > 0 {
@@ -530,28 +534,15 @@ func (f *ReplicateFolders) showPane() {
 		}
 	}
 	f.body.Children = []ui.Widget{dpSplit(ui.VBox(8, main...), f.facts(j))}
-	f.tasks.Primary, f.tasks.Groups, f.tasks.Danger = nil, nil, nil
+	var lead []dpBtn
 	if act, label := ffFixAct(j); act != "" && !ffBusy(j) {
-		a := act
-		f.tasks.Head = "Next step"
-		f.tasks.Primary = &ui.Task{Text: label, OnClick: func() { f.act(a, j.ID) }}
-	} else {
-		f.tasks.Head = "Tasks"
+		lead = append(lead, dpBtn{Label: label, Primary: true, OnClick: func() { f.act(act, j.ID) }})
 	}
-	var group, danger []*ui.Task
 	for _, a := range f.actions(j) {
 		a := a
-		t := &ui.Task{Text: a[1], Icon: ffActIcon[a[0]], OnClick: func() { f.act(a[0], j.ID) }}
-		if a[0] == "delete" {
-			danger = append(danger, t)
-		} else {
-			group = append(group, t)
-		}
+		lead = append(lead, dpBtn{Label: a[1], Group: "More", OnClick: func() { f.act(a[0], j.ID) }})
 	}
-	if len(group) > 0 {
-		f.tasks.Groups = []ui.TaskGroup{{Name: "Job", Tasks: group}}
-	}
-	f.tasks.Danger = danger
+	dpTasks(f.tasks, lead, nil, 0)
 }
 
 func ffIndent(w ui.Widget) ui.Widget {
@@ -560,10 +551,8 @@ func ffIndent(w ui.Widget) ui.Widget {
 	return b
 }
 
-// errLine2 is errLine.
-func (f *ReplicateFolders) errLine2(text string) ui.Widget {
-	return errLineOf(text, 12.5, ui.ToneBad)
-}
+// errLine2 is errLine in a .migrate-detail.
+func (f *ReplicateFolders) errLine2(text string) ui.Widget { return detailErr(text) }
 
 // itemsTable is the pane's Folders table.
 func (f *ReplicateFolders) itemsTable(j FfJob) ui.Widget {
@@ -673,7 +662,7 @@ func (f *ReplicateFolders) facts(j FfJob) ui.Widget {
 	}
 	pairs := [][2]string{{"Old server", j.Source}, {"New server", tgt}, {"Old server account", sa}, {"New server account", ta}, {"Copies", copies}, {"Fail over", fo}, {"Size", size},
 		{"Failed over", FmtWhen(j.FailedOverAt, f.Now(), false)}, {"Created", FmtWhen(j.CreatedAt, f.Now(), false)}}
-	return discFacts(pairs)
+	return discFactsCopy(pairs, "Old server", "old server name")
 }
 
 // postAct is ffPost: the answer's jobs replace the list at once.

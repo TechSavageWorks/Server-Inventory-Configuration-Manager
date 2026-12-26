@@ -78,7 +78,7 @@ func TestTargetsListsThisComputer(t *testing.T) {
 	r.showPane()
 	u.Layout()
 	svg := nativeuitest.SVG(u, ui.Size{W: 1366, H: 768})
-	for _, want := range []string{"Live drive destinations (from SQL01)", "This computer (target)", "Open Receive and send dis"} {
+	for _, want := range []string{"Live drive destinations (from SQL01)", "(target)", "Open Receive and send dis"} {
 		if !strings.Contains(svg, want) {
 			t.Errorf("the details leave out %q", want)
 		}

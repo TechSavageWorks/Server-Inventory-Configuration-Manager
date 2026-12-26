@@ -496,14 +496,7 @@ func (v *rvWin) render() {
 			kids = append(kids, formHelp("Writing the failback media…"))
 		}
 		if r != nil && r.Media != "" {
-			media := r.Media
-			row := ui.HBox(8, grow(rdyText("Media: "+media, ui.ToneText)), ui.SecondaryButton("Copy", "", func() {
-				if v.r.ctx.Host != nil {
-					v.r.ctx.Host.SetClipboardText(media)
-				}
-			}))
-			row.Align = ui.AlignCenter
-			kids = append(kids, row)
+			kids = append(kids, copyAfter(rdyText("Media: "+r.Media, ui.ToneText), r.Media, "path"))
 		} else if r != nil && r.Message != "" {
 			kids = append(kids, rcProblem(r.Message))
 		}
@@ -728,12 +721,6 @@ func (v *rvWin) rcDocument(value any, label, filename string) []ui.Widget {
 	ta := &ui.TextArea{Value: text, ReadOnly: true, Mono: true, Rows: 5}
 	note := formHelp("")
 	note.Hidden = true
-	cp := ui.SecondaryButton("Copy", "", func() {
-		if v.r.ctx.Host != nil && v.r.ctx.Host.SetClipboardText(text) {
-			note.Text, note.Hidden = "Copied.", false
-			v.r.relayout()
-		}
-	})
 	save := ui.SecondaryButton("Save JSON…", "", func() {
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), time.Minute)
@@ -753,7 +740,7 @@ func (v *rvWin) rcDocument(value any, label, filename string) []ui.Widget {
 			})
 		}()
 	})
-	row := ui.HBox(8, cp, save, grow(note))
+	row := ui.HBox(8, newDxCopy(text, strings.ToLower(label)), save, grow(note))
 	row.Align = ui.AlignCenter
 	return []ui.Widget{rcHead(label), row, ta}
 }

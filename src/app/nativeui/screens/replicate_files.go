@@ -114,7 +114,7 @@ func (e *rpEditor) buildFiles() {
 	f.pass.Password = true
 	userF, passF := formField("Account", f.user), formField("Password", f.pass)
 	winOnly := pageSelect([]ui.Option{{Value: "windows", Text: "Windows"}}, "windows")
-	f.sign = &installSignIn{user: f.user, pass: f.pass, userF: userF, passF: passF, platform: winOnly, relayout: e.r.relayout,
+	f.sign = &installSignIn{key: "vssource", user: f.user, pass: f.pass, userF: userF, passF: passF, platform: winOnly, relayout: e.r.relayout,
 		label: "Read as", nearby: true, admin: "Your account needs administrator rights on the old server."}
 	f.sign.build()
 	f.sign.readFrom(e.r.api, e.r.onUI)

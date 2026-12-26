@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 	"sync"
@@ -355,16 +356,57 @@ func discInfo(s string) ui.Widget {
 
 // workLine is a running step in a details pane (.rd-work with dpWork): the
 // long text, a bar and the percentage.
-func workLine(label, long string, pct int) ui.Widget {
-	head := ui.Text(label, 12.5, ui.WeightSemibold, ui.ToneText)
-	text := discHelp(long)
-	bar := &progressBar{}
-	bar.Pct = pct
-	pc := ui.Text(fmt.Sprintf("%d%%", pct), 12, ui.WeightNormal, ui.ToneMuted)
-	top := ui.HBox(8, head, grow(text), pc)
-	top.Align = ui.AlignCenter
-	return ui.VBox(4, top, bar)
+func workLine(label, long string, pct int, bits string, say bool) ui.Widget {
+	s := &stackView{N: workStack(label, bits, pct)}
+	s.Tooltip = long
+	row := ui.HBox(8, s)
+	if say {
+		row.Children = append(row.Children, grow(discHelp(long)))
+	}
+	row.Align = ui.AlignCenter
+	return row
 }
+
+// workRowMore is what a row grows by while its State cell shows work.
+const workRowMore = 8
+
+// workStack is dpWorkOf in dpStack's cell.
+func workStack(label, bits string, pct int) NowCell {
+	n := NowCell{Stack: true, Top: label, Pct: pct, Busy: pct <= 0}
+	var parts []string
+	if bits != "" {
+		parts = []string{bits}
+	}
+	at := pct
+	if n.Busy {
+		at = -1
+	}
+	if n.Sub = strings.Join(pctParts(parts, at), " · "); n.Sub == "" && n.Busy {
+		n.Sub = "Working…"
+	}
+	return n
+}
+
+// stackView is a dpStack outside a list: a step's words, its bar and what
+// is left.
+type stackView struct {
+	ui.Node
+	N NowCell
+}
+
+func (s *stackView) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	w := math.Max(90, math.Min(150, 0.08*x.ViewW()))
+	w = math.Max(w, x.Measure(x.Theme.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold), s.N.Top).W)
+	w = math.Max(w, x.Measure(x.Theme.SansFont(10.5, ui.WeightNormal), s.N.Sub).W)
+	return ui.Size{W: math.Min(avail.W, math.Ceil(w)), H: 33}
+}
+
+func (s *stackView) Layout(_ *ui.Ctx, r ui.Rect)   { s.Bounds = r }
+func (s *stackView) Paint(x *ui.Ctx, c ui.Canvas)  { paintStack(x, c, s.N, false, s.Bounds) }
+func (s *stackView) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// detailErr is errLine in a .migrate-detail.
+func detailErr(text string) ui.Widget { return ui.NewErrLine(detailText(text)) }
 
 // orAll is the tile that stands for a list's filter: none shows all.
 func orAll(filter string) string {

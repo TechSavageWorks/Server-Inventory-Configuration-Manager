@@ -727,7 +727,7 @@ func (r *Replicate) rpServerTiles(a RpAgentRow, j RpJob) []ui.Widget {
 	} else if j.Spec.Receiver.Address != "" {
 		tiles = append(tiles, rpTile("Target receiver", j.Spec.Receiver.Address, "", j.Spec.Receiver.Address, true))
 	}
-	ver := alive.Version
+	ver := r.seenVer(a)
 	if ver == "" {
 		ver = "Unknown"
 	}

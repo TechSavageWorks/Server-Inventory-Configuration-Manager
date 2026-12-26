@@ -603,13 +603,14 @@ type autoPanel struct {
 	port      *ui.TextField
 	listen    *ui.Select
 	lStatus   *setStatus
-	copyThumb *ui.LinkButton
+	copyThumb *dxCopyBtn
 	thumb     string
 	keys      *ui.Box
 	keyName   *ui.TextField
 	keyAccess *ui.Select
 	newKey    *ui.Box
 	newKeyTxt *ui.Label
+	copyKey   *dxCopyBtn
 	key       string
 	status    *setStatus
 }
@@ -645,11 +646,7 @@ func newAutoPanel(s *Settings) *autoPanel {
 		})
 	})
 	p.lStatus = newSetStatus()
-	p.copyThumb = ui.NewLinkButton("Copy", func() {
-		if s.x != nil && s.x.Host != nil && p.thumb != "" && s.x.Host.SetClipboardText(p.thumb) {
-			p.copyThumb.Text = "Copied"
-		}
-	})
+	p.copyThumb = newDxCopy("", "certificate thumbprint")
 	p.copyThumb.Hidden = true
 	p.keys = ui.VBox(4)
 	p.keyName = setInput("Monitoring", nil)
@@ -657,12 +654,8 @@ func newAutoPanel(s *Settings) *autoPanel {
 	create := setButton("Make a key", false, p.makeKey)
 	p.newKeyTxt = ui.Text("", 12, ui.WeightNormal, ui.ToneText)
 	p.newKeyTxt.Mono, p.newKeyTxt.Wrap = true, true
-	copyKey := setButton("Copy", false, func() {
-		if s.x != nil && s.x.Host != nil && p.key != "" && s.x.Host.SetClipboardText(p.key) {
-			p.status.Say("Copied the API key.", false)
-		}
-	})
-	p.newKey = ui.VBox(4, ui.Text("Copy this key now. It is shown only once:", 11.5, ui.WeightBold, ui.ToneText), p.newKeyTxt, setActions(copyKey))
+	p.copyKey = newDxCopy("", "API key")
+	p.newKey = ui.VBox(4, ui.Text("Copy this key now. It is shown only once:", 11.5, ui.WeightBold, ui.ToneText), ui.HBox(4, p.newKeyTxt, p.copyKey))
 	p.newKey.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Themed(ui.Hex("#f2f7fd"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#2f6fb5"), ui.TwinText), BorderW: 1, Radius: 9, Padding: ui.Sym(7, 9)}
 	}
@@ -732,7 +725,7 @@ func (p *autoPanel) post(body map[string]any, st *setStatus, done func(map[strin
 		}
 		if typed.Key != "" {
 			p.key = typed.Key
-			p.newKeyTxt.Text = typed.Key
+			p.newKeyTxt.Text, p.copyKey.Text = typed.Key, typed.Key
 			p.newKey.Hidden = false
 			p.keyName.SetValue("")
 		}
@@ -787,7 +780,7 @@ func (p *autoPanel) fill(v *autoView) {
 	}
 	p.thumb = v.Thumbprint
 	p.copyThumb.Hidden = v.Listening == "" || v.Thumbprint == ""
-	p.copyThumb.Text = "Copy"
+	p.copyThumb.Text = v.Thumbprint
 	if v.Module != "" {
 		p.install.Text = "Update the PowerShell module"
 	} else {

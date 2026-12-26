@@ -687,7 +687,7 @@ func (b *Backups) render() {
 	b.rmmClear.Disabled = s.RMM == nil
 	var notes []ui.Widget
 	for _, w := range s.Warnings {
-		notes = append(notes, errLineOf("Acronis: "+w, 12, ui.ToneWarn))
+		notes = append(notes, detailErr("Acronis: "+w))
 	}
 	if s.FixNote != "" {
 		notes = append(notes, detailText(s.FixNote))

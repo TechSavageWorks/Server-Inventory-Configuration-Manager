@@ -74,6 +74,7 @@ func newRpTest(t *testing.T) (*Replicate, *rpAPI, *ui.UI, uiThread) {
 	t.Helper()
 	api := &rpAPI{}
 	r := NewReplicate(api)
+	r.findAt = time.Now() // no quiet search beside the posts a test looks at
 	q := make(uiThread, 64)
 	r.Post = q.post
 	r.Now = func() time.Time { return time.Date(2026, 12, 21, 16, 6, 0, 0, time.UTC) }
@@ -365,7 +366,7 @@ func TestReplicateAddServer(t *testing.T) {
 	if a == nil || a.role != "source" {
 		t.Fatal("Add a server did not open on Source server")
 	}
-	q.drain(func() bool { return len(a.found) == 2 })
+	q.drain(func() bool { return len(a.r.found) == 2 })
 	u.Layout()
 	if !strings.Contains(a.findStatus.Text, "2 agents answered") {
 		t.Fatalf("find status %q", a.findStatus.Text)
@@ -379,7 +380,7 @@ func TestReplicateAddServer(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-add-source")
 
 	// Pair a found agent that is not added yet: the ordinary install.
-	a.pairFound(a.found[1], false)
+	a.pairFound(a.r.found[1], false)
 	q.drain(func() bool {
 		for _, p := range api.posted() {
 			if p["_path"] == "/api/repl/push" {

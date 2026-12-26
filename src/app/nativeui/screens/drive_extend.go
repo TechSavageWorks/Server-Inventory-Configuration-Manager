@@ -669,14 +669,16 @@ func (w *growWin) doForget() {
 	})
 }
 
-func growScaleRows(f *GrowFacts, s *GrowScale) [][2]string {
+// growScaleRows are the matched disk's facts: the label, the value and
+// what its copy button copies.
+func growScaleRows(f *GrowFacts, s *GrowScale) [][3]string {
 	diff := growCount(absInt64(s.Capacity-f.DiskBytes)) + " bytes"
 	if s.Capacity > f.DiskBytes {
 		diff += " more on Scale"
 	} else if s.Capacity < f.DiskBytes {
 		diff += " more in Windows"
 	}
-	return [][2]string{{"Matched by", s.Match}, {"VM ID", s.VMID}, {"Disk ID", s.ID},
+	return [][3]string{{"Matched by", s.Match}, {"VM ID", s.VMID, s.VMID}, {"Disk ID", s.ID, s.ID},
 		{"Scale", growGB(s.Capacity) + " (decimal) · " + growGiB(s.Capacity) + " · " + growCount(s.Capacity) + " bytes"},
 		{"Windows", growGiB(f.DiskBytes) + " · " + growCount(f.DiskBytes) + " bytes"}, {"Difference", diff}}
 }
@@ -689,18 +691,24 @@ func absInt64(n int64) int64 {
 }
 
 // detailsLink is growDetails as a right-side drawer (rule 330).
-func (w *growWin) detailsLink(label string, rows [][2]string) ui.Widget {
+func (w *growWin) detailsLink(label string, rows [][3]string) ui.Widget {
 	link := ui.NewLinkButton(label+"  ›", func() {
-		var kids []ui.Widget
+		var facts []defRow
 		for _, r := range rows {
 			if r[1] == "" {
 				continue
 			}
 			v := ui.Text(r[1], 12.5, ui.WeightNormal, ui.ToneText)
 			v.Wrap = true
-			kids = append(kids, ui.VBox(2, ui.Text(r[0], 12, ui.WeightSemibold, ui.ToneMuted), v))
+			v.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#243b5a"), ui.TwinText) }
+			dd := ui.Widget(v)
+			if r[2] != "" {
+				v.Shrink = true
+				dd = copyAfter(v, r[2], r[0])
+			}
+			facts = append(facts, defRow{ui.Text(r[0], 12.5, ui.WeightNormal, ui.ToneMuted), dd})
 		}
-		dr := ui.NewDrawer(label, ui.VBox(10, kids...))
+		dr := ui.NewDrawer(label, newDefGrid(12, 5, facts...))
 		dr.Width = 560
 		dr.Open(w.x)
 	})
@@ -1197,11 +1205,11 @@ func (w *growWin) doReview() {
 		if draw != nil {
 			draw(p.Bytes, p)
 		}
-		rows := [][2]string{{"Windows drive", fmt.Sprintf("%s · %s: · Disk %d · Partition %d", pf.Computer, pf.Letter, pf.Disk, pf.Part)},
-			{"Final partition", growCount(p.Bytes) + " bytes"}}
+		rows := [][3]string{{"Windows drive", fmt.Sprintf("%s · %s: · Disk %d · Partition %d", pf.Computer, pf.Letter, pf.Disk, pf.Part)},
+			{"Final partition", growCount(p.Bytes) + " bytes", strconv.FormatInt(p.Bytes, 10)}}
 		var steps []string
 		if s != nil {
-			rows = append(rows, [2]string{"Scale", p.Server + " · " + s.VM})
+			rows = append(rows, [3]string{"Scale", p.Server + " · " + s.VM})
 			rows = append(rows, growScaleRows(pf, s)...)
 			steps = append(steps, "Create, verify and keep a snapshot of "+s.VM+" on Scale ("+p.Server+").")
 			if p.DiskBytes > pf.DiskBytes {

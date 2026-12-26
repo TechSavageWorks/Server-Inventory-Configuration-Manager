@@ -102,6 +102,7 @@ func NewRollback(api API) *RollbackView {
 	v.list = ui.NewList(v.columns(), func() []string { return v.keys })
 	remember(v.list, "rbList", func() *Places { return v.Places })
 	v.list.RowH, v.list.Dense = 29, true
+	v.list.Tall, v.list.TallBy = func(k string) bool { return v.byID[k].State == "running" }, workRowMore
 	v.list.Empty = "Loading…"
 	v.list.OnSelect = func(id string) { v.pick(id, true) }
 	v.empty = discHelp("Loading…")
@@ -495,8 +496,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 			if len(r.Steps) > 0 {
 				pct = int(math.Round(float64(done) * 100 / float64(len(r.Steps))))
 			}
-			hint, _ := v.rbHint(r)
-			paintWorkCell(x, c, ui.Rect{X: px, Y: cell.Y + 6, W: math.Max(0, cell.Right()-px-bw), H: cell.H - 12}, "Rolling back", hint, pct)
+			paintWorkCell(x, c, ui.Rect{X: px, Y: cell.Y, W: math.Max(0, cell.Right()-px-bw), H: cell.H}, "Rolling back", "", pct)
 		} else if hint, tone := v.rbHint(r); hint != "" {
 			f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
 			ink := x.Theme.Ink2

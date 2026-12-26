@@ -578,7 +578,7 @@ func (d *DomainControllers) build() {
 	d.pass.Password = true
 	d.userL = dcLabel("Domain Admin account")
 	userF, passF := ui.VBox(4, d.userL, d.user), ui.VBox(4, dcLabel("Password"), d.pass)
-	d.sign = &installSignIn{user: d.user, pass: d.pass, userF: userF, passF: passF, nearby: true}
+	d.sign = &installSignIn{key: "dcmig", user: d.user, pass: d.pass, userF: userF, passF: passF, nearby: true}
 	d.sign.cant = func() string {
 		if d.kind == "forest" {
 			return "a new forest is created with the new server's own built-in Administrator, which you type here."

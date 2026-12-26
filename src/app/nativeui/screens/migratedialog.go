@@ -187,11 +187,13 @@ func cfmAskAlert(x *ui.Ctx, title, alert string, paras []string, button string, 
 			body.Children = append(body.Children, formHelp(p))
 		}
 	}
+	body.Children = append(body.Children, bodyText("You can change how actions are confirmed in Help, Settings.", 12, ui.WeightNormal, "#5b6b80"))
 	if button == "" {
 		button = "Continue"
 	}
 	var dlg *ui.Dialog
 	goB := ui.PrimaryButton(button, func() { dlg.Close(); fn() })
+	goB.DangerFill = true
 	cancel := ui.SecondaryButton("Cancel", "", func() { dlg.Close() })
 	if title == "" {
 		title = "Are you sure?"

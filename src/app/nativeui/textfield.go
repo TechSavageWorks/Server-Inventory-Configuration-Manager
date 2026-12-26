@@ -50,7 +50,9 @@ type TextField struct {
 	// focus ring or side padding (the command palette's .cmd-input).
 	Bare     bool
 	OnChange func(string)
-	OnEnter  func()
+	// Typed also hears what is typed or picked, beside OnChange.
+	Typed   func(string)
+	OnEnter func()
 	// OnPaste sees pasted text first; returning true keeps it out of the
 	// field (vmAcceptReceiverPaste fills several fields from one paste).
 	OnPaste func(string) bool
@@ -341,6 +343,9 @@ func (f *TextField) changed() {
 	if f.OnChange != nil {
 		f.OnChange(f.Value)
 	}
+	if f.Typed != nil {
+		f.Typed(f.Value)
+	}
 }
 
 func (f *TextField) insert(s string) {
@@ -488,6 +493,9 @@ func (f *TextField) openChoices(x *Ctx) {
 			f.SetValue(op.Value)
 			if f.OnChange != nil {
 				f.OnChange(op.Value)
+			}
+			if f.Typed != nil {
+				f.Typed(op.Value)
 			}
 			x.Focus(f)
 		}})

@@ -691,7 +691,7 @@ func (g *GuestFix) buildSignIn() *ui.Box {
 		}
 		f.OnEnter = func() { g.useTarget() }
 	}
-	g.signIn = &installSignIn{user: g.user, pass: g.pass, userF: userF, passF: passF, relayout: g.relayout,
+	g.signIn = &installSignIn{key: "vmGuest", user: g.user, pass: g.pass, userF: userF, passF: passF, relayout: g.relayout,
 		cant: func() string {
 			if m := g.mode(); m == "direct" || m == "hostdirect" {
 				return "PowerShell Direct signs in to Windows inside the VM, which needs an administrator account of the VM and its password. Windows cannot pass your sign-in into a VM."
