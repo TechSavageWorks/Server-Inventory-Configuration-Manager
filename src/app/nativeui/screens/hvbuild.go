@@ -242,6 +242,8 @@ type HvBuild struct {
 	startSlot  *ui.Box
 	logW       *cvLogWin
 	lastTick   *ui.ConfirmTick
+	// modes is What are you building?'s cards, off while something runs.
+	modes *ui.ChoiceGrid
 }
 
 // NewHvBuild makes the screen; Start reads the state.
@@ -451,6 +453,11 @@ func (h *HvBuild) syncChrome() {
 	s := h.s
 	locked := h.locked()
 	h.save.Disabled = locked || h.plan == nil
+	if h.modes != nil {
+		for _, c := range h.modes.Choices {
+			c.Disabled = locked
+		}
+	}
 	msg, bad := hbStr(s, "message"), hbBool(s, "failed")
 	if h.running() {
 		msg, bad = hbStr(h.vm, "message"), false
@@ -826,8 +833,9 @@ func (h *HvBuild) renderStart() *ui.Box {
 		h.reuse = p != nil && hbBool(p, "reuse")
 	}
 	modes := ui.NewChoiceGrid()
+	h.modes = modes
 	for i, m := range hbModes {
-		modes.Choices = append(modes.Choices, &ui.Choice{Title: m[1], Desc: m[2]})
+		modes.Choices = append(modes.Choices, &ui.Choice{Title: m[1], Desc: m[2], Disabled: h.locked()})
 		if m[0] == h.mode {
 			modes.Selected = i
 		}
@@ -885,6 +893,7 @@ func (h *HvBuild) renderStart() *ui.Box {
 		h.renderEditor()
 		h.relayout()
 	})
+	use.Weight, use.FzMin, use.FontSize = ui.WeightNormal, 10.5, 14
 	start.Children = append(start.Children, use)
 	if h.imp {
 		open := &radioOpt{Text: "vCenter or ESXi, read now or saved", On: !h.archiveOn()}

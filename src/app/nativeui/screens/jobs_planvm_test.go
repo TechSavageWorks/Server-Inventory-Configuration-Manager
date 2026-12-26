@@ -63,8 +63,8 @@ func TestJobsPlanVMDetails(t *testing.T) {
 		t.Fatal("history keys")
 	}
 	rows := append(sampleRows(),
-		JobRow{Key: "plan:p1|v8", Kind: "plan", Plan: "p1", VM: "v8", PlanName: "Head Office", Method: "Migration plan", Name: "WEB03", State: "failed", StateText: "Failed", Percent: -1, UsableAt: "2026-12-21T06:00:00Z", EarlierPoints: 2},
-		JobRow{Key: "plan:p1|v9", Kind: "plan", Plan: "p1", VM: "v9", PlanName: "Head Office", Method: "Migration plan", Name: "APP04", State: "cutover", StateText: "Cut over", Percent: -1})
+		JobRow{Key: "plan:p1|v8", Kind: "plan", Plan: "p1", VM: "v8", Method: "Migration plan", Name: "WEB03", State: "failed", StateText: "Failed", Percent: -1, UsableAt: "2026-12-21T06:00:00Z", EarlierPoints: 2},
+		JobRow{Key: "plan:p1|v9", Kind: "plan", Plan: "p1", VM: "v9", Method: "Migration plan", Name: "APP04", State: "cutover", StateText: "Cut over", Percent: -1})
 	api := &planVMAPI{fakeAPI{rows: rows}}
 	j := NewJobs(api)
 	q := make(uiThread, 64)
@@ -91,6 +91,27 @@ func TestJobsPlanVMDetails(t *testing.T) {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("state cell missing %q", want)
 		}
+	}
+	// The server only names the plan in a failed row, so the confirmation
+	// must take it from the plan itself: it is refused without the name.
+	if got := j.planKeyOf("Head Office", "web03"); got != "plan:p1|v8" {
+		t.Fatalf("plan row %q", got)
+	}
+	for _, b := range []string{"Cut over without the checks", "Reset change tracking and copy every block…"} {
+		findButton(j.body, b).OnClick()
+		j.planConfirmLast.tick.Checked = true
+		j.planConfirmLast.run.Disabled = false
+		j.planConfirmLast.run.OnClick()
+		q.drain(func() bool { return len(api.posted()) >= 1 })
+		if p := api.posted()[0]; p["confirm"] != "Head Office" {
+			t.Fatalf("%s: %v", b, p)
+		}
+		api.mu.Lock()
+		api.posts = nil
+		api.mu.Unlock()
+		q.flush()
+		j.list.Selected = "plan:p1|v8"
+		j.showPane()
 	}
 	tab := ""
 	j.OpenSettings = func(s string) { tab = s }

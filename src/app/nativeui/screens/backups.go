@@ -254,9 +254,7 @@ func NewBackups(api API) *Backups {
 	b.status = formHelp("")
 	b.status.Wrap = true
 	field := cardField
-	fields := newEqualCols(3, 12)
-	fields.Top = true
-	fields.Children = []ui.Widget{field("Data center address", b.server), field("API client ID", b.clientID), field("Secret", b.secret)}
+	fields := hbGrid(field("Data center address", b.server), field("API client ID", b.clientID), field("Secret", b.secret))
 	acts := ui.HBox(8, b.read, b.again, b.forget, grow(b.status))
 	acts.Align = ui.AlignCenter
 	acronis := mgCard("Acronis Cyber Protect",
@@ -276,7 +274,7 @@ func NewBackups(api API) *Backups {
 	b.notes = ui.VBox(6)
 	b.list = ui.NewList(b.columns(), func() []string { return b.keys })
 	remember(b.list, "bkTable", func() *Places { return b.Places })
-	b.list.RowH, b.list.Grow, b.list.Dense = 28, 1, true
+	b.list.RowH, b.list.Dense = 28, true
 	b.list.Empty = "Loading…"
 	b.list.OnSelect = func(k string) { b.pick(k, true) }
 
@@ -301,9 +299,8 @@ func NewBackups(api API) *Backups {
 	b.pane = ui.NewDetailsPane(b.body, b.tasks)
 	pagePane(b.pane, "bk", func() *Places { return b.Places }, b.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return b.ctx }, list: b.list, pane: b.pane, fix: b.rowFix}.attach()
-	b.card = ui.NewToolCard("Backups and identity", b.openAbout, b.errLine, acronis,
-		bodyText("Migrated VMs", 14, ui.WeightBold, "#1b2942"), b.stats, b.notes, b.list, rmm, ui.NewDockBar(b.pane)).AsDock(10)
-	b.card.Body().LeftFrom = acronis
+	b.card = ui.NewToolCard("Backups and identity", b.openAbout, scrollBody(7, b.list, b.errLine, acronis,
+		partHead("Migrated VMs"), b.stats, b.notes, b.list, rmm), ui.NewDockBar(b.pane)).AsDock(10)
 	b.Children = []ui.Widget{b.card}
 	b.Grow = 1
 	return b
@@ -518,7 +515,7 @@ func (b *Backups) lastBackup(r *BkCoverage) string {
 
 func (b *Backups) columns() []*ui.ListColumn {
 	row := func(k string) bkRow { return b.byKey[k] }
-	name := &ui.ListColumn{Key: "vm", Title: "VM", Width: 260, Weight: ui.WeightSemibold, Text: func(k string) string {
+	name := &ui.ListColumn{Key: "vm", Title: "VM", Width: 110, Weight: ui.WeightSemibold, Text: func(k string) string {
 		v := row(k).vm()
 		t := v.shown()
 		if v.NewName != "" && v.NewName != v.Name {
@@ -530,7 +527,7 @@ func (b *Backups) columns() []*ui.ListColumn {
 	name.Less = func(a, c string) bool {
 		return naturalLess(strings.ToLower(row(a).vm().shown()), strings.ToLower(row(c).vm().shown()))
 	}
-	backup := &ui.ListColumn{Key: "backup", Title: "Backup", Width: 220, Text: func(k string) string {
+	backup := &ui.ListColumn{Key: "backup", Title: "Backup", Width: 190, Text: func(k string) string {
 		if r := row(k).cov; r != nil {
 			return BkHint(*r)
 		}
@@ -546,7 +543,7 @@ func (b *Backups) columns() []*ui.ListColumn {
 		w := paintChipAt(x, c, bkChip(r.Check.Status), cell.X, cell)
 		ui.TextCentered(c, f, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, f, BkHint(*r), math.Max(0, cell.W-w-6)))
 	}
-	last := &ui.ListColumn{Key: "last", Title: "Last backup", Width: 180, Text: func(k string) string { return b.lastBackup(row(k).cov) }}
+	last := &ui.ListColumn{Key: "last", Title: "Last backup", Width: 200, Text: func(k string) string { return b.lastBackup(row(k).cov) }}
 	recs := &ui.ListColumn{Key: "records", Title: "Records", Width: 180, Text: func(k string) string {
 		if id := row(k).id; id != nil {
 			return bkRecords(len(id.Entries))
@@ -666,14 +663,14 @@ func (b *Backups) render() {
 	b.rmmClear.Disabled = s.RMM == nil
 	var notes []ui.Widget
 	for _, w := range s.Warnings {
-		notes = append(notes, warnAlert("Acronis: "+w))
+		notes = append(notes, detailText("Acronis: "+w))
 	}
 	if s.FixNote != "" {
-		notes = append(notes, discHelp(s.FixNote))
+		notes = append(notes, detailText(s.FixNote))
 	}
 	switch {
 	case s.Counts["vms"] == 0:
-		notes = append(notes, ui.VBox(2, bodyText("No migrated VMs yet", 14, ui.WeightBold, "#1b2942"), discHelp("Each VM you cut over from this computer shows up here with its backups.")))
+		notes = append(notes, emptyModern("No migrated VMs yet", "Each VM you cut over from this computer shows up here with its backups."))
 	case b.when(s.ReadAt) == "":
 		notes = append(notes, discHelp("Read Acronis to see which plans cover each migrated VM."))
 	}
@@ -760,11 +757,11 @@ func (b *Backups) pick(key string, byHand bool) {
 			main = append(main, line)
 		}
 		for _, p := range r.Problems {
-			main = append(main, warnAlert(p))
+			main = append(main, detailText(p))
 		}
 	}
 	if id := x.id; id != nil {
-		main = append(main, bodyText("Records of this VM", 14, ui.WeightBold, "#23334b"))
+		main = append(main, partHead("Records of this VM"))
 		if len(id.Entries) > 0 {
 			var rows [][]string
 			for _, e := range id.Entries {
@@ -779,7 +776,7 @@ func (b *Backups) pick(key string, byHand bool) {
 			main = append(main, discHelp("No Acronis record or RMM device matches this VM yet."))
 		}
 		for _, n := range id.Notes {
-			main = append(main, discHelp(n))
+			main = append(main, detailText(n))
 		}
 	}
 	name := vm.shown()
@@ -811,7 +808,7 @@ func (b *Backups) checkBox(c BkCheck) ui.Widget {
 	if len(c.Evidence) > 0 {
 		ev := strings.Join(c.Evidence, "\n")
 		title := c.Title
-		kids = append(kids, hbFoldLink("Details", func() {
+		kids = append(kids, hbFold("Details", 12, false, "#1f5fbf", func() {
 			if x := b.ctx; x != nil {
 				l := hbLine(ev, ui.ToneText)
 				l.Mono = true

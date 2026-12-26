@@ -33,6 +33,8 @@ type RollbackView struct {
 	// the inventory read in Discovery has it (vaInvVM).
 	SourceConsole func(name string) (ConsoleTarget, bool)
 	InInventory   func(name string) bool
+	// Know reads the inventory when nothing has read it yet.
+	Know func()
 
 	ctx    *ui.Ctx
 	stop   chan struct{}
@@ -99,7 +101,7 @@ func NewRollback(api API) *RollbackView {
 	head.Align = ui.AlignCenter
 	v.list = ui.NewList(v.columns(), func() []string { return v.keys })
 	remember(v.list, "rbList", func() *Places { return v.Places })
-	v.list.RowH, v.list.Grow, v.list.Dense = 29, 1, true
+	v.list.RowH, v.list.Dense = 29, true
 	v.list.Empty = "Loading…"
 	v.list.OnSelect = func(id string) { v.pick(id, true) }
 	v.empty = discHelp("Loading…")
@@ -115,7 +117,7 @@ func NewRollback(api API) *RollbackView {
 	}
 	pick := ui.HBox(7, ui.Text("How was it moved?", 14, ui.WeightNormal, ui.ToneText), v.method, ui.Spacer())
 	pick.Align = ui.AlignCenter
-	guide := ui.VBox(8, bodyText("Every way of moving", 14, ui.WeightBold, "#1b2942"),
+	guide := ui.VBox(8, partHead("Every way of moving"),
 		pick, v.guideBox)
 	v.body = ui.VBox(10)
 	v.tasks = &ui.TaskList{}
@@ -132,8 +134,7 @@ func NewRollback(api API) *RollbackView {
 	}}.attach()
 	v.list.Hidden, v.pane.Hidden = true, true
 	why := hbFold("Why the original still works", 12.5, false, "#1f5fbf", func() { v.openFold("Why the original still works", discHelp(rbWhy)) })
-	v.card = ui.NewToolCard("Roll back", v.openAbout, why, v.errLine, v.noteLine, head, v.list, v.empty, v.liveBox, guide, ui.NewDockBar(v.pane)).AsDock(10)
-	v.card.Body().LeftFrom = head
+	v.card = ui.NewToolCard("Roll back", v.openAbout, scrollBody(7, v.list, why, v.errLine, v.noteLine, head, v.list, v.empty, v.liveBox, guide), ui.NewDockBar(v.pane)).AsDock(10)
 	v.Children = []ui.Widget{v.card}
 	v.Grow = 1
 	return v
@@ -177,6 +178,9 @@ func (v *RollbackView) Start() {
 	v.loadSort()
 	v.stop = make(chan struct{})
 	stop := v.stop
+	if v.Know != nil {
+		v.Know()
+	}
 	if v.guides == nil {
 		go v.loadGuides()
 	}
@@ -458,9 +462,9 @@ func rbRoles(r RBRecord) vmRoles {
 
 func (v *RollbackView) columns() []*ui.ListColumn {
 	rec := func(k string) RBRecord { return v.byID[k] }
-	name := &ui.ListColumn{Key: "name", Title: "Server", Width: 220, Weight: ui.WeightSemibold, NoSort: true, Text: func(k string) string { return rec(k).Name }}
+	name := &ui.ListColumn{Key: "name", Title: "Server", Width: 100, Weight: ui.WeightSemibold, NoSort: true, Text: func(k string) string { return rec(k).Name }}
 	withRoles(name, func(k string) vmRoles { return rbRoles(rec(k)) })
-	state := &ui.ListColumn{Key: "state", Title: "State", Width: 520, NoSort: true, Text: func(k string) string { return rbStateOf(rec(k).State) }}
+	state := &ui.ListColumn{Key: "state", Title: "State", Width: 260, NoSort: true, Text: func(k string) string { return rbStateOf(rec(k).State) }}
 	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := rec(k)
 		px := cell.X
@@ -475,7 +479,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 			}
 			px += w + 6
 		}
-		text, primary, run := v.rbAction(r)
+		text, _, run := v.rbAction(r)
 		bw := 0.0
 		if run != nil {
 			bw = rowButtonW(x, text, false) + 8
@@ -504,11 +508,17 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 			case ui.ToneWarn:
 				ink = x.Theme.Themed(ui.Hex("#8a5a00"), ui.TwinText)
 			}
-			ui.TextCentered(c, f, ink, px, cell, ui.TextFits(c, f, hint, math.Max(0, cell.Right()-px-bw)))
+			hint = ui.TextFits(c, f, hint, math.Max(0, cell.Right()-px-bw))
+			ui.TextCentered(c, f, ink, px, cell, hint)
+			px += c.MeasureText(f, hint).W + 6
 		}
 		if run != nil {
-			v.fixAt[k] = paintRowButton(x, c, text, false, cell.Right()-bw+8, cell)
-			_ = primary
+			// The button follows the words; a progress cell keeps it at its end.
+			at := math.Min(px, cell.Right()-bw+8)
+			if r.State == "running" {
+				at = cell.Right() - bw + 8
+			}
+			v.fixAt[k] = paintRowButton(x, c, text, false, at, cell)
 		} else {
 			delete(v.fixAt, k)
 		}
@@ -524,7 +534,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 		}
 		return false
 	}
-	how := &ui.ListColumn{Key: "how", Title: "How it moved", Width: 260, NoSort: true, Text: func(k string) string { return rec(k).how() }}
+	how := &ui.ListColumn{Key: "how", Title: "How it moved", Width: 250, NoSort: true, Text: func(k string) string { return rec(k).how() }}
 	cut := &ui.ListColumn{Key: "cut", Title: "Cut over", NoSort: true, Text: func(k string) string { return v.when(rec(k).CutoverAt) }}
 	return []*ui.ListColumn{name, state, how, cut}
 }
@@ -625,13 +635,13 @@ func (v *RollbackView) renderGuide() {
 
 // rbSteps is .rb-steps: a numbered list.
 func rbSteps(steps []string) ui.Widget {
-	var kids []ui.Widget
-	for i, s := range steps {
-		l := ui.Text(itoa(i+1)+". "+s, 12.5, ui.WeightNormal, ui.ToneText)
-		l.Wrap = true
+	var kids []*ui.Label
+	for _, s := range steps {
+		l := ui.Text(s, 12.5, ui.WeightNormal, ui.ToneText)
+		l.FzMin = 10.5
 		kids = append(kids, l)
 	}
-	return ui.VBox(4, kids...)
+	return numbered(2, kids...)
 }
 
 // Open shows a cutover's record (vaOpenRollback): picked now when read,
@@ -666,12 +676,10 @@ func (v *RollbackView) pick(id string, byHand bool) {
 	chips = append(chips, headRoles(rbRoles(r))...)
 	v.pane.SetHead(r.Name, "", chips...)
 	var tools []*ui.Button
-	if text, primary, run := v.rbAction(r); run != nil {
-		b := ui.SecondaryButton(text, "", run)
-		if primary {
-			b.Kind = ui.BtnDanger
-		}
-		tools = append(tools, b)
+	// Roll back is what this screen is for, so it leads the tasks
+	// (data-dp-default) instead of standing with the dangerous ones.
+	if text, _, run := v.rbAction(r); run != nil {
+		tools = append(tools, ui.SecondaryButton(text, "", run))
 	}
 	if r.LogPath != "" {
 		rid := r.ID
@@ -681,21 +689,17 @@ func (v *RollbackView) pick(id string, byHand bool) {
 
 	var main []ui.Widget
 	if r.DC {
-		main = append(main, warnAlert("This is a domain controller. Roll back asks you to confirm separately, because starting the old copy can cause USN rollback."))
+		main = append(main, detailText("This is a domain controller. Roll back asks you to confirm separately, because starting the old copy can cause USN rollback."))
 	}
 	if r.State != "done" && r.Window != "" {
 		main = append(main, discHelp(r.Window))
 	}
 	if r.Message != "" {
-		if r.State == "done" {
-			main = append(main, discHelp(r.Message))
-		} else {
-			main = append(main, warnAlert(r.Message))
-		}
+		main = append(main, detailText(r.Message))
 	}
 	if len(r.Steps) > 0 && r.State != "ready" {
-		var kids []ui.Widget
-		for i, s := range r.Steps {
+		var kids []*ui.Label
+		for _, s := range r.Steps {
 			t := s.Title
 			if s.Message != "" {
 				t += ": " + s.Message
@@ -711,11 +715,11 @@ func (v *RollbackView) pick(id string, byHand bool) {
 			case "running":
 				tone = ui.ToneWarn
 			}
-			l := ui.Text(itoa(i+1)+". "+t, 12.5, ui.WeightNormal, tone)
-			l.Wrap = true
+			l := ui.Text(t, 12.5, ui.WeightNormal, tone)
+			l.FzMin = 10.5
 			kids = append(kids, l)
 		}
-		main = append(main, ui.VBox(4, kids...))
+		main = append(main, numbered(4, kids...))
 	}
 	if len(r.Manual) > 0 {
 		main = append(main, ui.Text("Do this by hand:", 12.5, ui.WeightSemibold, ui.ToneText), rbSteps(r.Manual))

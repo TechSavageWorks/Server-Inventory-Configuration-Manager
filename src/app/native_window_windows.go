@@ -173,6 +173,7 @@ func (app *application) openNativeWindow(address string) bool {
 	disc := screens.NewDiscovery(api, jobs.Places)
 	disc.SetPost(nil, relayout)
 	rb.SourceConsole = disc.Vm.SourceConsole
+	rb.Know = disc.Vm.Know
 	rb.InInventory = func(name string) bool { _, ok := disc.Vm.InventoryVM(name); return ok }
 	// Move VMs: Virtualization Platforms' inventory with a Move tab on every
 	// VM and the source picker (screens/disc_vmmove*.go).

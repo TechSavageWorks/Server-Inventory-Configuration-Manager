@@ -17,6 +17,9 @@ import (
 // rows, 6px 8px cell padding, 1 px line borders and a 39 px tick-box column.
 type List struct {
 	Node
+	// Pin is the scrolling area a list of its rows' own height is in: the
+	// header stays at its top and a picked row is scrolled into view.
+	Pin     *Scroll
 	Columns []*ListColumn
 	// Rows returns the row keys in their natural order.
 	Rows func() []string
@@ -446,7 +449,7 @@ func (l *List) colRects() []Rect {
 	last, widths := l.lastShown(), l.colWidths(l.viewW())
 	for i, c := range l.Columns {
 		if c.Hidden {
-			out[i] = Rect{x, l.Bounds.Y, 0, l.headH()}
+			out[i] = Rect{x, l.headY(), 0, l.headH()}
 			continue
 		}
 		w := widths[i]
@@ -455,7 +458,7 @@ func (l *List) colRects() []Rect {
 			// own width (so scrolled to the end it shows whole).
 			w = math.Max(right-x, w)
 		}
-		out[i] = Rect{x, l.Bounds.Y, w, l.headH()}
+		out[i] = Rect{x, l.headY(), w, l.headH()}
 		x += w
 	}
 	return out
@@ -485,6 +488,15 @@ func (l *List) body() Rect {
 		h -= listScrollW
 	}
 	return Rect{l.Bounds.X, l.Bounds.Y + l.headH(), l.Bounds.W, math.Max(0, h)}
+}
+
+// headY is where the header stands: at the list's top, or at the top of the
+// scrolling area the list is in while its rows pass under it.
+func (l *List) headY() float64 {
+	if l.Pin == nil {
+		return l.Bounds.Y
+	}
+	return math.Max(l.Bounds.Y, math.Min(l.Pin.Bounds.Y, l.Bounds.Bottom()-l.headH()-l.RowH))
 }
 
 func (l *List) maxOffset() float64 {
@@ -659,7 +671,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	c.PopClip()
 
 	// Pinned header, drawn last so rows never cover it.
-	head := Rect{r.X, r.Y, r.W, l.headH()}
+	head := Rect{r.X, l.headY(), r.W, l.headH()}
 	c.FillRect(head, t.Surface2)
 	c.FillRect(Rect{head.X, head.Bottom() - 1, head.W, 1}, t.LineToken)
 	c.PushClip(head)
@@ -764,7 +776,7 @@ func paintTick(x *Ctx, c Canvas, box Rect, on bool) {
 // rowAt is the row index under p, or -1.
 func (l *List) rowAt(p Point) int {
 	b := l.body()
-	if !b.Contains(p) {
+	if !b.Contains(p) || p.Y < l.headY()+l.headH() {
 		return -1
 	}
 	i := l.rowUnder(p.Y - b.Y + l.offset)
@@ -776,7 +788,7 @@ func (l *List) rowAt(p Point) int {
 
 // gripAt is the column whose right edge is under p in the header, or -1.
 func (l *List) gripAt(p Point) int {
-	if p.Y < l.Bounds.Y || p.Y > l.Bounds.Y+l.headH() {
+	if p.Y < l.headY() || p.Y > l.headY()+l.headH() {
 		return -1
 	}
 	for i, r := range l.colRects() {
@@ -800,6 +812,9 @@ func (l *List) Select(key string) {
 				l.offset = top + l.RowH - b.H
 			}
 			l.clampOffset()
+			if s := l.Pin; s != nil {
+				s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.RowH)
+			}
 		}
 	}
 	if l.OnSelect != nil {
@@ -922,7 +937,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 
 func (l *List) click(x *Ctx, e *Event) {
 	p := e.Pos
-	if p.Y < l.Bounds.Y+l.headH() {
+	if p.Y < l.headY()+l.headH() {
 		if l.Checks && p.X < l.Bounds.X-l.scrollX+ListCheckW {
 			all := !l.allChecked()
 			for _, k := range l.order {

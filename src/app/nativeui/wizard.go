@@ -396,14 +396,25 @@ var (
 )
 
 func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
-	t := x.Theme
-	sp := x.Sp()
 	title, desc := g.fonts(x)
 	for i, ch := range g.Choices {
 		if i >= len(g.rects) {
 			break
 		}
 		r := g.rects[i]
+		if ch.Disabled {
+			// .nw-choice:disabled: the whole card at 0.7 on a gray fill.
+			WithOpacity(c, 0.7, func() { g.paintCard(x, c, i, ch, r, title, desc) })
+			continue
+		}
+		g.paintCard(x, c, i, ch, r, title, desc)
+	}
+}
+
+func (g *ChoiceGrid) paintCard(x *Ctx, c Canvas, i int, ch *Choice, r Rect, title, desc Font) {
+	t := x.Theme
+	sp := x.Sp()
+	{
 		look := choiceLook
 		titleInk := choiceTitleInk
 		switch {
@@ -411,6 +422,9 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 			look, titleInk = choicePicked, choicePicked.Ink
 		case i == g.hover && !ch.Disabled:
 			look = choiceHover
+		}
+		if ch.Disabled {
+			look.Fill = Hex("#f6f8fb")
 		}
 		col := look.Themed(t)
 		c.FillRoundRect(r, 9, col.Fill)
@@ -435,9 +449,6 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 			titleInk = Hex("#1b2942")
 		}
 		ti, di := t.Themed(titleInk, TwinText), t.Themed(choiceDescInk, TwinText)
-		if ch.Disabled {
-			ti, di = Mix(ti, 0.55, col.Fill), Mix(di, 0.55, col.Fill)
-		}
 		lh := title.Size * 1.45
 		y := in.Y
 		for _, line := range titleLines(x, title, ch.Title, in.W) {

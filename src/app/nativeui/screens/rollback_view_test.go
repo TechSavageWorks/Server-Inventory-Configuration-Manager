@@ -76,8 +76,8 @@ func TestRollbackView(t *testing.T) {
 		t.Fatal(v.keys, v.paneID)
 	}
 	txt := hbTexts(v)
-	for _, want := range []string{"Cutovers you can roll back", "Moves into a running computer", "WEB01 to WEB01-NEW on WEB01", "Every way of moving", "Built in: one click", "1. Press Roll back on its line above.",
-		"This is a domain controller.", "The original did not start", "2. Start DC01: vCenter answered with an error", "Do this by hand:", "1. Start DC01 in vCenter.", "Open the log", "DC01 on HV03.example.com", "Moved to a remote Hyper-V host"} {
+	for _, want := range []string{"Cutovers you can roll back", "Moves into a running computer", "WEB01 to WEB01-NEW on WEB01", "Every way of moving", "Built in: one click", "Press Roll back on its line above.",
+		"This is a domain controller.", "The original did not start", "Start DC01: vCenter answered with an error", "Do this by hand:", "Start DC01 in vCenter.", "Open the log", "DC01 on HV03.example.com", "Moved to a remote Hyper-V host"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("roll back lacks %q:\n%s", want, txt)
 		}
@@ -134,7 +134,7 @@ func TestRollbackView(t *testing.T) {
 	// The method picker shows the other guide's steps.
 	v.method.Value, v.guide = "shares", "shares"
 	v.renderGuide()
-	if txt := hbTexts(v.guideBox); !strings.Contains(txt, "By hand: follow these steps") || !strings.Contains(txt, "2. Point users back.") {
+	if txt := hbTexts(v.guideBox); !strings.Contains(txt, "By hand: follow these steps") || !strings.Contains(txt, "Point users back.") {
 		t.Fatal(txt)
 	}
 }

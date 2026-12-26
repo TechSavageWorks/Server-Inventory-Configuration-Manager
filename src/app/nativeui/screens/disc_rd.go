@@ -225,7 +225,7 @@ func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
 	if nSel > 0 {
 		for _, b := range sel {
 			k := strings.ToLower(b.Label)
-			if b.Disabled || selSeen[k] {
+			if selSeen[k] {
 				continue
 			}
 			selSeen[k] = true

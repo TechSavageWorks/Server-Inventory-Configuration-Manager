@@ -59,7 +59,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		return nil
 	}
 	var out []ui.Widget
-	plan, id, name, planName := p.ID, v.ID, v.Name, r.PlanName
+	plan, id, name, planName := p.ID, v.ID, v.Name, p.Name
 	if v.Live == nil && v.Held != "" {
 		link := ui.NewLinkButton("Production protection settings", func() {
 			if j.OpenSettings != nil {

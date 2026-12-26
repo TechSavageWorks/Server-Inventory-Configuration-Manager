@@ -231,7 +231,15 @@ func (j *Jobs) planKeyOf(plan, name string) string {
 		return ""
 	}
 	for _, r := range j.rowsNow() {
-		if r.Kind == "plan" && strings.EqualFold(r.Name, name) && (plan == "" || r.PlanName == plan) {
+		if r.Kind != "plan" || !strings.EqualFold(r.Name, name) {
+			continue
+		}
+		// A row names its plan only when it failed: the plan itself knows.
+		in := r.PlanName
+		if p, _ := j.planVM(r); p != nil {
+			in = p.Name
+		}
+		if plan == "" || in == plan {
 			return r.Key
 		}
 	}

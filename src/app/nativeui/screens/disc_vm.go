@@ -268,6 +268,14 @@ func (s *VmPlatforms) Start() {
 	}
 }
 
+// Know reads the inventory once for a screen that asks what is in it, when
+// this one was never opened.
+func (s *VmPlatforms) Know() {
+	if s.st == nil {
+		go s.load()
+	}
+}
+
 // Stop ends the reading.
 func (s *VmPlatforms) Stop() {
 	if s.stop != nil {

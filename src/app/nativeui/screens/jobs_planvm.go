@@ -303,6 +303,9 @@ func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 	}
 	var out []paneTask
 	name := r.PlanName
+	if p, _ := j.planVM(r); p != nil {
+		name = p.Name
+	}
 	if name == "" {
 		name = "its plan"
 	}

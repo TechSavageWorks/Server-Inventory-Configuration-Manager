@@ -131,6 +131,7 @@ type PlanVMMore struct {
 // PlanMore is a plan with its VMs as Jobs reads them.
 type PlanMore struct {
 	ID       string       `json:"id"`
+	Name     string       `json:"name"`
 	Paused   bool         `json:"paused"`
 	VMs      []PlanVMMore `json:"vms"`
 	Settings struct {

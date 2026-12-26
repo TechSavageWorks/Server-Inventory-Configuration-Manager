@@ -221,3 +221,38 @@ func (f *fadeBox) Paint(x *ui.Ctx, c ui.Canvas) {
 	ui.WithOpacity(c, a, func() { ui.PaintChildren(x, c, &f.Node) })
 }
 func (f *fadeBox) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// scrollBody is a tool whose card scrolls as a whole over its details pane:
+// the list is as tall as its rows, and its header stays at the top while
+// they pass under it.
+func scrollBody(gap float64, list *ui.List, kids ...ui.Widget) *ui.Scroll {
+	s := ui.NewScroll(ui.VBox(gap, kids...))
+	list.Grow, list.Pin = 0, s
+	return s
+}
+
+// detailText is .migrate-detail: a quiet line, a warning's too.
+func detailText(s string) *ui.Label { return bodyText(s, 11, ui.WeightNormal, "#6a7a8e") }
+
+// numbered is an ordered list: each number stands left of its step, whose
+// other lines start under its first.
+func numbered(gap float64, steps ...*ui.Label) ui.Widget {
+	b := ui.VBox(gap)
+	for i, l := range steps {
+		l.Wrap = true
+		n := *l
+		n.Text, n.Wrap, n.FixedW = itoa(i+1)+".", false, 14
+		row := ui.HBox(0, &n, grow(l))
+		row.Align = ui.AlignStart
+		b.Children = append(b.Children, row)
+	}
+	return b
+}
+
+// partHead is .rb-heading: the name of a part of the screen, a little apart
+// from what is over it.
+func partHead(s string) ui.Widget {
+	b := ui.VBox(0, bodyText(s, 14, ui.WeightBold, "#23334b"))
+	b.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Top: 8 * x.Sp()}} }
+	return b
+}
