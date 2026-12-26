@@ -1,3 +1,9 @@
+## Phase 7 · Windows 3.6.63 release checks (2026-12-26)
+
+- [The comparison fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1388) merged into `release/next` at [b2239626](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b22396264bc5eee60b6158fcd6a8acdd1e37fe23). All 26 checks passed on its source. The matching Windows test binary passed [74 focused checks](docs/VALIDATION.md#december-26-windows-3663-round-trip) in the isolated lab. The earlier live timing still belongs to the development build of 3.6.62.
+- Verify continuous file and SQL writes on both owners, reconcile the returned server and inspect the protected standby. Record the measured interruption in each direction in [the Phase 7 issue](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Preserve any holds and the manual plans.
+- Carry verified fixes through [the release batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1387) and a separate publication commit under [rule 467](docs/agents/rules/461-470.md#rule-467). The publication marker still records 3.6.62. Confirm the public download and installed upgrade after signing and publication.
+
 ## Phase 7 · Incomplete disk reads during comparisons (2026-12-26)
 
 - [#1386](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1386) recorded the Windows round trip and prepared 3.6.63. Its 26 checks passed. The [draft batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1387) targets main. Keep the publication marker at 3.6.62 pending release review.

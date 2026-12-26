@@ -313,6 +313,16 @@ On a disposable Windows build, run `go test ./src/app -run "^TestP7(Diagnostic|R
 
 Check that failed monitoring, a damaged backup, lost locks, changed approvals, stale results and cancellation all prevent further action. In the isolated lab, use a fresh review and the standard executable. Keep the request rate and data sizes fixed. Compare the first copy, final sync, gap between completed file and SQL pairs, reconnect time and standby read-back with the [December 25 baseline](#december-25-standard-windows-round-trip).
 
+#### December 26 Windows 3.6.63 round trip
+
+**Build under test.** [The source for #1388](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/25b7e6a0205c279a57e0b8312d9a2470b45d682a) and [its merge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b22396264bc5eee60b6158fcd6a8acdd1e37fe23) have the same tree. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51884044205) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51884044189) passed. The standard unsigned Windows x64 executable from that run has SHA-256 `079320F130A9185374FC2C65EB014A867B337916A285A2B82E8C5F4D4579FACC`.
+
+**Checks before the move.** The matching Windows test binary passed 74 selected tests without skips in the isolated VM. They include 39 Phase 7 tests, 10 [disk comparison tests](#december-26-incomplete-target-reads) and 25 other copy, recovery and cutover tests. The tests covered canceled comparisons, changes to recovery data, lost locks and restart after an interrupted comparison.
+
+**Starting state.** The original server held 18,481 previously confirmed workload pairs, 172 older pairs, 493 inventory files and 492 SQL rows. All matched before and after the service update. The lab preserved both offline disks, the saved jobs and the paired service settings. Three completed test jobs were archived. Both saved copies matched, with 60 retained job definitions, including all manual plans, and 189 alerts.
+
+**Timing method.** Compare the online copy, final sync and time between acknowledged file and SQL writes separately. Include requests offered during the pause and measure how long they take to clear. See the [previous standard run](#december-26-online-copy-and-cutover-results) and [earlier regression](#december-25-standard-windows-round-trip). Keep the setup restart separate from the workload.
+
 #### December 26 incomplete target reads
 
 **What failed.** Six tests in an isolated Windows VM failed against the [copy code from the live run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e475283d99f869ff949107a68278d8bccd946064). A short read could make a partially read disk look blank or leave bytes of the previous block in a checksum. A failed or canceled comparison could leave a mixed record on close. A new scan could keep the prior verification result. The tests deliberately injected these faults. The live workload showed no missing or duplicate pairs.
