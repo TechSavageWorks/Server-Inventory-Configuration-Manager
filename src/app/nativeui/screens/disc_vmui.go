@@ -360,7 +360,7 @@ func (s *vmStatW) Event(x *ui.Ctx, e *ui.Event) bool {
 	if s.OnClick == nil {
 		return false
 	}
-	if e.Kind == ui.MouseUp && e.Button == 0 && s.Bounds.Contains(e.Pos) {
+	if e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && s.Bounds.Contains(e.Pos) {
 		s.OnClick()
 		return true
 	}
@@ -755,7 +755,7 @@ func (t *vmTableW) Event(x *ui.Ctx, e *ui.Event) bool {
 				t.Cursor, t.Tooltip = 0, ""
 			}
 		case ui.MouseUp:
-			if e.Button == 0 && i >= 0 {
+			if e.Button == ui.ButtonLeft && i >= 0 {
 				t.OnHead(i)
 				return true
 			}
@@ -771,7 +771,7 @@ func (t *vmTableW) Event(x *ui.Ctx, e *ui.Event) bool {
 			x.Invalidate()
 		}
 	case ui.MouseUp:
-		if e.Button == 0 && t.Bounds.Contains(e.Pos) {
+		if e.Button == ui.ButtonLeft && t.Bounds.Contains(e.Pos) {
 			if i := t.rowAt(e.Pos); i >= 0 {
 				t.OnRow(i)
 				return true
@@ -873,7 +873,7 @@ func (f *vmFoldRow) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 }
 func (f *vmFoldRow) Event(x *ui.Ctx, e *ui.Event) bool {
-	if (e.Kind == ui.MouseUp && e.Button == 0 && f.Bounds.Contains(e.Pos)) || (e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace)) {
+	if (e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && f.Bounds.Contains(e.Pos)) || (e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace)) {
 		if f.OnOpen != nil {
 			f.OnOpen()
 		}

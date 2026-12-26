@@ -395,9 +395,17 @@ func (n *DriveInspector) newVSSSection() *vssSection {
 }
 
 func (s *vssSection) cache() *vssCache {
-	j := s.n.j
+	return s.n.h.vss()
+}
+
+func newVSSCache() *vssCache {
+	return &vssCache{answers: map[string]*VSSAnswer{}, asked: map[string]time.Time{}, inflight: map[string]bool{}}
+}
+
+// vssAll is the answers Jobs keeps, shared with Replicate servers.
+func (j *Jobs) vssAll() *vssCache {
 	if j.vss == nil {
-		j.vss = &vssCache{answers: map[string]*VSSAnswer{}, asked: map[string]time.Time{}, inflight: map[string]bool{}}
+		j.vss = newVSSCache()
 	}
 	return j.vss
 }
@@ -590,8 +598,8 @@ func (s *vssSection) render(it *DriveItem) {
 
 // openWindow is #rpDriveVssSetup: the assistant for this drive's servers.
 func (s *vssSection) openWindow() {
-	j, ctx := s.n.j, s.ctx
-	if ctx == nil || j.ctx == nil {
+	h, ctx := s.n.h, s.ctx
+	if ctx == nil || h.ctx() == nil {
 		return
 	}
 	target := ""
@@ -599,13 +607,13 @@ func (s *vssSection) openWindow() {
 		// A live move plan on this computer copies to this computer.
 		target = "local"
 	}
-	w := OpenVSSWindow(j.ctx, j.api, j.onUI, j.relayout, ctx.agent, ctx.server, target)
+	w := OpenVSSWindow(h.ctx(), h.api(), h.onUI, h.relayout, ctx.agent, ctx.server, target)
 	agent, server := ctx.agent, ctx.server
 	w.Stored = func(a *VSSAnswer) {
 		s.cache().store(agent, server, a)
-		if j.insp == s.n {
+		if h.current() == s.n {
 			s.render(s.n.item())
 		}
 	}
-	s.n.h.setVSSWin(w)
+	h.setVSSWin(w)
 }

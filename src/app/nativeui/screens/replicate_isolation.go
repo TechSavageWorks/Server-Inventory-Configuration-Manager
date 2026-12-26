@@ -64,7 +64,7 @@ type IsoEvent struct {
 
 // IsoAccess is a record's client access.
 type IsoAccess struct {
-	Pending bool        `json:"pending"`
+	Pending Truthy      `json:"pending"` // the change on its way
 	State   string      `json:"state"`
 	Version int64       `json:"version"`
 	Host    string      `json:"host"`
@@ -501,13 +501,13 @@ func (v *isoWin) readAfterChange(rec *RvRecord, kids []ui.Widget) {
 				if found != nil {
 					a = found.Access
 				}
-				retry := err != nil || a != nil && a.Pending
+				retry := err != nil || a != nil && bool(a.Pending)
 				switch {
 				case a == nil && retry && attempt < len(delays):
 					note.Text = "The saved status is temporarily unavailable."
 				case a == nil:
 					note.Text = "No matching status available. Check the paired service and the saved job."
-				case a.Pending:
+				case bool(a.Pending):
 					note.Text = "Unconfirmed · inspect both adapters in Hyper-V. Do not repeat the change."
 				case a.Version == rec.Access.Version:
 					note.Text = "No newer access record. Check both adapters and the current owner before continuing."
@@ -776,14 +776,14 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 	switch {
 	case r.RecoveryHold != "":
 		kids = append(kids, rcProblem(r.RecoveryHold))
-	case !a.Pending && a.State == "blocked" && needBoot:
+	case !bool(a.Pending) && a.State == "blocked" && needBoot:
 		if g == nil {
 			kids = append(kids, formHelp("After the final copy is verified, shut down the original and start the replacement from its copied disk. Startup checks never request another restart."))
 		}
 		if !a.Choice.Background && !a.Choice.Applications && a.Startup != nil && (g == nil || step == "starting") {
 			option("manual", "Record a manual startup check", false)
 		}
-	case !a.Pending && a.State == "blocked" && (g == nil || step == "client"):
+	case !bool(a.Pending) && a.State == "blocked" && (g == nil || step == "client"):
 		t := "After the verified final copy, shut down the original and start the replacement. Only the dedicated client may test it."
 		if g != nil {
 			t = "Keep the replacement off. Test the original from the dedicated client, then verify the report in Protect in reverse."
@@ -792,7 +792,7 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 		}
 		kids = append(kids, formHelp(t))
 		option("test", "Allow test client", true)
-	case !a.Pending && (a.State == "test-replacement" || a.State == "test-original" && g != nil && step == "protection"):
+	case !bool(a.Pending) && (a.State == "test-replacement" || a.State == "test-original" && g != nil && step == "protection"):
 		if !a.Choice.Applications || r.Application != nil && r.Application.Passed {
 			label := "Open replacement to clients"
 			if g != nil {
@@ -800,9 +800,9 @@ func (v *isoWin) statusPage(r *RvRecord, check *rvReply) {
 			}
 			option("open", label, true)
 		}
-	case !a.Pending && a.State == "original" && g == nil:
+	case !bool(a.Pending) && a.State == "original" && g == nil:
 		kids = append(kids, formHelp("Use Cut over now on this job. The console blocks both servers before requesting the final copy."))
-	case !a.Pending && a.State == "replacement" && g == nil:
+	case !bool(a.Pending) && a.State == "replacement" && g == nil:
 		kids = append(kids, formHelp("Keep the original off. Use Protect in reverse on this job when you are ready to return."))
 	}
 	option("block", "Block both", false)

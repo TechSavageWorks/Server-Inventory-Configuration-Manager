@@ -251,7 +251,7 @@ func (v *rvWin) comparePanel(r *RvRecord, g *rvGuide, freeze func() []ui.Widget)
 		return wait("Check Client isolation and the reverse job. The current pair and its client blocks could not be confirmed.")
 	}
 	a := pair[0]
-	if a.Agent != r.Agent || a.Job != r.Job || a.ReverseJob != r.ReverseJob || a.Access == nil || a.Access.Version != ra.Version || a.Access.State != "blocked" || a.Access.Pending ||
+	if a.Agent != r.Agent || a.Job != r.Job || a.ReverseJob != r.ReverseJob || a.Access == nil || a.Access.Version != ra.Version || a.Access.State != "blocked" || bool(a.Access.Pending) ||
 		job.Spec.ReturnID != r.ID || !job.Spec.ReviewOnInterrupt {
 		return wait("Check Client isolation and the reverse job. The current pair and its client blocks could not be confirmed.")
 	}

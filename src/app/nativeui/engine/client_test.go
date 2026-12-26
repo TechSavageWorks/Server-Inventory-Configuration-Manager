@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -56,5 +57,39 @@ func TestClientSendsTheTokenAndReadsRefusals(t *testing.T) {
 	body.Close()
 	if string(b) != "\"streamed\"" {
 		t.Fatalf("stream %q", b)
+	}
+}
+
+// One value of another kind than expected must not cost the window the rest
+// of the answer.
+func TestClientKeepsTheRestOfAnAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"jobs":[{"name":"FS01","running":"swap","done":3},{"name":"FS02","done":4}],"serial":7}`)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "secret")
+	heard := ""
+	c.OnMismatch = func(path string, err error) { heard += path + " " + err.Error() }
+	var v struct {
+		Jobs []struct {
+			Name    string
+			Running bool
+			Done    int
+		}
+		Serial int
+	}
+	if err := c.Get(context.Background(), "/api/x", &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Jobs) != 2 || v.Jobs[0].Name != "FS01" || v.Jobs[0].Done != 3 || v.Jobs[1].Done != 4 || v.Serial != 7 {
+		t.Fatalf("%+v", v)
+	}
+	if !strings.Contains(heard, "/api/x") || !strings.Contains(heard, "Running") {
+		t.Fatal(heard)
+	}
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, `{"serial":`) }))
+	defer srv2.Close()
+	if err := New(srv2.URL, "secret").Get(context.Background(), "/api/x", &v); err == nil {
+		t.Fatal("a cut answer must still be refused")
 	}
 }

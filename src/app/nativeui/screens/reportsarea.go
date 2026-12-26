@@ -22,6 +22,7 @@ import (
 // Compare before & after holds Discovery's compare view (Compare, set by
 // the Discovery screens).
 type ReportsArea struct {
+	chosen bool // a view was asked for, so the remembered one stays out
 	// SignIn opens the Sign in window (Generate reports' source picker).
 	SignIn func(server, kind string, again, choose bool, done func())
 	ui.Node
@@ -289,7 +290,7 @@ func (a *ReportsArea) Start() {
 			a.onUI(func() {
 				a.placed = true
 				a.collapsed = string(a.Places.Raw("repLibCollapsed")) == "true"
-				if v := a.Places.Pick("repView"); v != "" && v != a.View {
+				if v := a.Places.Pick("repView"); v != "" && v != a.View && !a.chosen {
 					a.SetView(v)
 					return
 				}
@@ -432,7 +433,7 @@ func (a *ReportsArea) SetView(v string) {
 	if v != "viewer" && v != "generate" && v != "compare" {
 		v = "viewer"
 	}
-	a.View = v
+	a.View, a.chosen = v, true
 	a.tabs.Active = map[string]int{"viewer": 0, "generate": 1, "compare": 2}[v]
 	if v == "generate" && a.ctx != nil {
 		a.gen.Open(a.ctx)

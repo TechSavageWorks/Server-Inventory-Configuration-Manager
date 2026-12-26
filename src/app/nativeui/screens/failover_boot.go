@@ -47,7 +47,7 @@ type BhRecord struct {
 // BhLast is the last check or preparation.
 type BhLast struct {
 	OK           bool     `json:"ok"`
-	Entry        bool     `json:"entry"`
+	Entry        Truthy   `json:"entry"` // the boot entry's id
 	Drivers      int      `json:"drivers"`
 	GuestDrivers []any    `json:"guestDrivers"`
 	Facts        *BhFacts `json:"facts"`

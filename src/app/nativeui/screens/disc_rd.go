@@ -132,7 +132,9 @@ func NewServerList(api API) *ServerList {
 	s.atOnce.FixedW = 64
 	s.atOnce.PageLook = true // as tall as the address field beside it
 	barButtons(add, pick)
-	tools := ui.HBox(8, addF, add, pick, listField("At once", s.atOnce))
+	once := listField("At once", s.atOnce)
+	once.Base().MinW = 64 // its number stays readable in a small window
+	tools := ui.HBox(8, addF, add, pick, once)
 	tools.Align = ui.AlignEnd
 
 	s.user = formInput(`DOMAIN\user`, 220)

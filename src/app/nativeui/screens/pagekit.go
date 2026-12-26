@@ -120,9 +120,9 @@ func (f *foldRow) Paint(x *ui.Ctx, c ui.Canvas) {
 
 func (f *foldRow) Event(_ *ui.Ctx, e *ui.Event) bool {
 	switch {
-	case e.Kind == ui.MouseDown && e.Button == 0:
+	case e.Kind == ui.MouseDown && e.Button == ui.ButtonLeft:
 		return true
-	case e.Kind == ui.MouseUp && e.Button == 0 && f.Bounds.Contains(e.Pos),
+	case e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && f.Bounds.Contains(e.Pos),
 		e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace):
 		if f.OnOpen != nil {
 			f.OnOpen()

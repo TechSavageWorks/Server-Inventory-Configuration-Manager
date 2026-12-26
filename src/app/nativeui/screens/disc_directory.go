@@ -169,9 +169,9 @@ type DxResult struct {
 			Mailboxes      int    `json:"mailboxes"`
 			LastFullBackup string `json:"lastFullBackup"`
 		} `json:"databases"`
-		MailboxCount int   `json:"mailboxCount"`
-		MailboxBytes int64 `json:"mailboxBytes"`
-		Hybrid       bool  `json:"hybrid"`
+		MailboxCount int    `json:"mailboxCount"`
+		MailboxBytes int64  `json:"mailboxBytes"`
+		Hybrid       Truthy `json:"hybrid"` // its settings, when set up
 	} `json:"exchange"`
 	Online *struct {
 		Name          string            `json:"name"`

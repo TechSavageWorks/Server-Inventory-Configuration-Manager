@@ -375,7 +375,7 @@ func (p *mvPick) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func (p *mvPick) Event(x *ui.Ctx, e *ui.Event) bool {
-	if (e.Kind == ui.MouseUp && e.Button == 0 && p.Bounds.Contains(e.Pos)) || (e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace)) {
+	if (e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && p.Bounds.Contains(e.Pos)) || (e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace)) {
 		if p.fn != nil {
 			p.fn()
 		}
@@ -575,7 +575,7 @@ func (r *mvRoute) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func (r *mvRoute) Event(x *ui.Ctx, e *ui.Event) bool {
-	if (e.Kind == ui.MouseUp && e.Button == 0 && r.Bounds.Contains(e.Pos)) || (e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace)) {
+	if (e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && r.Bounds.Contains(e.Pos)) || (e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace)) {
 		if !r.on {
 			r.pick()
 		}

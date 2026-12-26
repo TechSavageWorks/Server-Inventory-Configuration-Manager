@@ -27,6 +27,10 @@ type Client struct {
 	http  *http.Client
 	// stream has no overall timeout, for long polls and event streams.
 	stream *http.Client
+	// OnMismatch hears of a value in an answer that is not of the kind the
+	// window expects. The rest of the answer is used all the same, as the
+	// page would.
+	OnMismatch func(path string, err error)
 }
 
 // New makes a client for the engine at base (http://127.0.0.1:port) with the
@@ -123,7 +127,16 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		_, _ = io.Copy(io.Discard, res.Body)
 		return nil
 	}
-	return json.NewDecoder(res.Body).Decode(out)
+	err = json.NewDecoder(res.Body).Decode(out)
+	var kind *json.UnmarshalTypeError
+	if errors.As(err, &kind) {
+		// Decode fills everything else before it reports this.
+		if c.OnMismatch != nil {
+			c.OnMismatch(path, err)
+		}
+		return nil
+	}
+	return err
 }
 
 // Get and Post are Do for the two common methods.

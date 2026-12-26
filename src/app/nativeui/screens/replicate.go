@@ -18,6 +18,7 @@ import (
 // and the pinned details pane with the selected job's drive cards and Tasks.
 // It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
 type Replicate struct {
+	vssOwn *vssCache // the drives' shadow copy answers when Jobs isn't there
 	// seenSeeded is which jobs had their initial copy at the last read.
 	seenSeeded       map[string]bool
 	emptyTop, emptyT ui.Widget

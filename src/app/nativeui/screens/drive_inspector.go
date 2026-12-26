@@ -269,6 +269,7 @@ type inspEnv struct {
 	loadVolsync func()
 	current     func() *DriveInspector
 	setVSSWin   func(*VSSWindow)
+	vss         func() *vssCache
 	paused      func() bool
 	sync        func()
 	// closed runs when the drawer closes (the screen forgets it).
@@ -289,7 +290,7 @@ func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
 		api: func() API { return j.api }, ctx: func() *ui.Ctx { return j.ctx }, Now: j.Now, onUI: j.onUI,
 		relayout: j.relayout, showPane: j.showPane, rx: func() *ReceiverNow { return j.rx },
 		vs: func() *VSState { return j.vs }, loadVolsync: j.loadVolsync,
-		current: func() *DriveInspector { return j.insp }, setVSSWin: func(w *VSSWindow) { j.vssWin = w },
+		current: func() *DriveInspector { return j.insp }, setVSSWin: func(w *VSSWindow) { j.vssWin = w }, vss: j.vssAll,
 		paused: func() bool { return j.row(row).State == "paused" }, sync: func() { j.run("sync", row) },
 	}
 	h.closed = func(n *DriveInspector) {

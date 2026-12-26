@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -70,6 +71,13 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	base := parsed.Scheme + "://" + parsed.Host
 	client := engine.New(base, app.token)
+	var mismatched sync.Map
+	client.OnMismatch = func(path string, err error) {
+		path, _, _ = strings.Cut(path, "?")
+		if _, seen := mismatched.LoadOrStore(path+err.Error(), true); !seen {
+			app.logWindowFault(fmt.Sprintf("an answer of %s was not as expected: %v", path, err), nil)
+		}
+	}
 	if index, err := embeddedPayloads.ReadFile("index.html"); err == nil {
 		_ = ui.LoadIcons(index)
 		_ = screens.LoadErrorCatalog(index)

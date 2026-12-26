@@ -25,6 +25,15 @@ func (r *Replicate) inspEnv(agent, job string) *inspEnv {
 		loadVolsync: func() { go r.load() },
 		current:     func() *DriveInspector { return r.insp },
 		setVSSWin:   func(*VSSWindow) {},
+		vss: func() *vssCache {
+			if r.Jobs != nil {
+				return r.Jobs.vssAll()
+			}
+			if r.vssOwn == nil {
+				r.vssOwn = newVSSCache()
+			}
+			return r.vssOwn
+		},
 		paused: func() bool {
 			_, j, ok := r.job(agent, job)
 			return ok && j.Status.State == "paused"

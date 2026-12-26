@@ -35,7 +35,7 @@ type RdyCheck struct {
 
 // RdyAhead is what was checked ahead of the cutover (rule 306).
 type RdyAhead struct {
-	Running bool   `json:"running"`
+	Running Truthy `json:"running"` // which checks are running, as text
 	Pressed string `json:"pressed"`
 	Items   []struct {
 		ID     string `json:"id"`

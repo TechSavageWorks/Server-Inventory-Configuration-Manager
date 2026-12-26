@@ -85,7 +85,7 @@ type SetState struct {
 	Production        *PgView   `json:"production"`
 	RecoveryPoints    *PtPolicy `json:"recoveryPoints"`
 	VMware            struct {
-		PlanCopy bool `json:"planCopy"`
+		PlanCopy Truthy `json:"planCopy"` // the plans copying now
 	} `json:"vmware"`
 	Update     *UpdateState `json:"update"`
 	MotionHost struct {
@@ -301,7 +301,7 @@ func (s *Settings) load() {
 		s.renderStorage()
 		s.pg.renderHolds(st.Production)
 		if st.Update != nil && s.o.Updates != nil {
-			s.o.Updates.Set(st.Update, st.Running, st.VMware.PlanCopy)
+			s.o.Updates.Set(st.Update, st.Running, bool(st.VMware.PlanCopy))
 		}
 		s.relayout()
 	})

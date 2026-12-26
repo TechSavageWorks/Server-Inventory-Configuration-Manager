@@ -357,7 +357,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	isoLock := false
 	if iso != nil {
 		a := iso.Access
-		isoLock = a == nil || a.Pending || iso.Forward == jobID
+		isoLock = a == nil || bool(a.Pending) || iso.Forward == jobID
 		if a != nil && !isoLock {
 			if spec.ReturnID != "" {
 				isoLock = a.State != "blocked"

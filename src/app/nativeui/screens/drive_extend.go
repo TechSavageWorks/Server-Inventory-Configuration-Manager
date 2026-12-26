@@ -1415,7 +1415,7 @@ func (s *growStrip) at(p ui.Point) string {
 	return pick
 }
 func (s *growStrip) Event(_ *ui.Ctx, e *ui.Event) bool {
-	if e.Kind == ui.MouseDown && e.Button == 0 {
+	if e.Kind == ui.MouseDown && e.Button == ui.ButtonLeft {
 		if id := s.at(e.Pos); id != "" && s.onPick != nil {
 			s.onPick(id)
 			return true

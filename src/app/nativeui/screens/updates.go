@@ -254,7 +254,7 @@ func (u *Updater) Poll() {
 		UI      *SetUI       `json:"ui"`
 		Update  *UpdateState `json:"update"`
 		VMware  struct {
-			PlanCopy bool `json:"planCopy"`
+			PlanCopy Truthy `json:"planCopy"`
 		} `json:"vmware"`
 	}
 	if err := u.api.Get(ctx, "/api/state", &st); err != nil || st.Update == nil {
@@ -267,7 +267,7 @@ func (u *Updater) Poll() {
 				u.OnUI(*st.UI)
 			}
 		}
-		u.Set(st.Update, st.Running, st.VMware.PlanCopy)
+		u.Set(st.Update, st.Running, bool(st.VMware.PlanCopy))
 	})
 }
 
