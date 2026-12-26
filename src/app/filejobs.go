@@ -813,7 +813,10 @@ type ffPreview struct {
 	Hash       string        `json:"hash"`
 	Confirm    string        `json:"confirm"`
 	Notes      []string      `json:"notes,omitempty"`
-	at         time.Time
+	// Alert says which files the final copy would remove; the page shows it
+	// in the red box of the other file-loss warnings.
+	Alert string `json:"alert,omitempty"`
+	at    time.Time
 }
 
 // ffRunner holds the jobs.
@@ -1870,7 +1873,7 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 		if job.Undo != nil && len(job.Undo.Shares) > 0 {
 			// The last try made shares but its copy did not match, so only
 			// another copy can finish it. Say what that costs first.
-			p.Notes = append(p.Notes, "The last try already shared "+strings.Join(job.Undo.Shares, ", ")+" on the new server. This final copy deletes or replaces files saved there since. Save the ones you still need to another folder first.")
+			p.Alert = "The last try already shared " + strings.Join(job.Undo.Shares, ", ") + " on the new server. This final copy deletes or replaces files saved there since. Save the ones you still need to another folder first."
 		}
 		p.Notes = append(p.Notes, "Ask users to save and close their files first: changes made after the final copy stay on the old server.")
 	}

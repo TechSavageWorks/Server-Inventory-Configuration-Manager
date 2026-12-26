@@ -450,7 +450,7 @@ async function fixture(browser,old=false){
    const j=filejobs.jobs.find(x=>x.id===data.id);
    if(data.action==='discover'){send(200,{ok:true,shares:[{name:'Projects',path:'D:\\Shares\\Projects',description:'Project files'},{name:'NETLOGON',path:'C:\\Windows\\SYSVOL\\scripts',system:true}]});return;}
    if(data.action==='save'){const job=Object.assign({},data.job,{id:data.job.id||'fj-new',state:'new',items:data.job.items,steps:[]});filejobs.jobs=filejobs.jobs.filter(x=>x.id!==job.id).concat([job]);send(200,{ok:true,id:job.id,jobs:filejobs.jobs});return;}
-   if(data.action==='failoverPreview'){send(200,{ok:true,jobs:filejobs.jobs,preview:{sourceDown:!!data.sourceDown,steps:[{id:'final',title:'Last copy from FS01',state:'todo'},{id:'shares',title:'Share the folders on FS02',state:'todo'}],dns:[{op:'Replace',type:'A',zone:'corp.example.com',name:'fs01',state:'10.0.0.15',data:'10.0.0.16'}],hash:'h-fo',confirm:'FS01',notes:['Last copied 4 minutes ago.']}});return;}
+   if(data.action==='failoverPreview'){send(200,{ok:true,jobs:filejobs.jobs,preview:{sourceDown:!!data.sourceDown,steps:[{id:'final',title:'Last copy from FS01',state:'todo'},{id:'shares',title:'Share the folders on FS02',state:'todo'}],dns:[{op:'Replace',type:'A',zone:'corp.example.com',name:'fs01',state:'10.0.0.15',data:'10.0.0.16'}],hash:'h-fo',confirm:'FS01',alert:filejobs.alert,notes:['Last copied 4 minutes ago.']}});return;}
    if(data.action==='failover'&&j){j.state='failedover';j.failedOverAt='2026-12-09T10:00:00Z';j.undo=true;j.stepsKind='failover';j.steps=[{id:'final',title:'Last copy from FS01',state:'done'},{id:'shares',title:'Share the folders on FS02',state:'done'}];}
    if(data.action==='undo'&&j){j.state='insync';j.failedOverAt='';j.undo=false;}
    send(200,{ok:true,jobs:filejobs.jobs});return;}
@@ -10151,6 +10151,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.waitForFunction(()=>{const b=document.querySelector('#ffPane [data-ff-act="failover"]');return b&&b.textContent.includes('again');});await p.evaluate(()=>document.querySelector('#ffPane [data-ff-act="failover"]').click());
   await p.waitForFunction(()=>document.getElementById('ffFoSay').textContent.includes('nothing is copied again'));
   assert(!(await p.locator('#ffFoSay').textContent()).includes('A last copy is made'));
+  // A final copy over shared folders is warned about in the red box.
+  f.filejobs.alert='This final copy deletes or replaces files saved there since.';await p.locator('#ffFoPreview').click();
+  await p.waitForSelector('#ffFoPlan .restore-alert.danger');assert((await p.locator('#ffFoPlan .restore-alert.danger').innerText()).includes('deletes or replaces'));
+  if(process.env.SIMM_LM_SHOT){await p.waitForTimeout(400);await p.screenshot({path:process.env.SIMM_LM_SHOT+'-alert.png'});}
  }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;

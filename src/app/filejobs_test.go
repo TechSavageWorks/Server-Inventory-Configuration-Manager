@@ -1637,7 +1637,7 @@ func TestFileJobRetryAfterADifferenceWarnsAboutSharedFolders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Contains(strings.Join(p.Notes, " "), "deletes or replaces files saved there")
+		return strings.Contains(p.Alert, "deletes or replaces files saved there")
 	}
 	if warned() {
 		t.Fatal("a first failover has nothing to lose there")

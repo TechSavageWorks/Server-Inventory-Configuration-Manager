@@ -17706,7 +17706,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(fo!==ff.fo||down!==byId('ffFoDown').checked){byId('ffFoWhy').textContent='Preview the steps again.';return;}
       if(err){byId('ffFoWhy').textContent='';var e=byId('ffFoError');e.textContent='';e.appendChild(msgLine(data||{error:err},{key:'fffo'}));e.classList.remove('hidden');return;}
       byId('ffFoError').classList.add('hidden');byId('ffFoWhy').textContent='Read '+fmtClock(new Date())+'.';
-      var p=data.preview;fo.preview=p;var box=byId('ffFoPlan');box.textContent='';
+      var p=data.preview;fo.preview=p;var box=byId('ffFoPlan');box.textContent='';if(p.alert){box.appendChild(el('div','restore-alert danger',p.alert));}
       var ol=el('ol','ff-step-list');vmArr(p.steps).forEach(function(s){var li=el('li');li.setAttribute('data-ff-pstep',s.id);li.appendChild(el('span','',s.title));if(s.message){li.appendChild(el('div','vm-note',s.message));}ol.appendChild(li);});box.appendChild(el('h4','rb-heading','What happens, in order'));box.appendChild(ol);
       if(vmArr(p.dns).length){var t=el('table','vm-table'),th=el('thead'),tr=el('tr');['Change','Record','Now','After'].forEach(function(h){tr.appendChild(el('th','',h));});th.appendChild(tr);t.appendChild(th);var tbody=el('tbody');p.dns.forEach(function(c){var r=el('tr');r.setAttribute('data-ff-dns','');[c.op,c.name+(c.zone?'.'+c.zone:'')+' ('+c.type+')',c.state||'',c.data||''].forEach(function(v){r.appendChild(el('td','',v));});tbody.appendChild(r);});t.appendChild(tbody);box.appendChild(el('h4','rb-heading','DNS changes'));var w=el('div','vm-table-wrap');w.appendChild(t);box.appendChild(w);}
       if(p.dnsNote){box.appendChild(el('div','migrate-detail warning',p.dnsNote));}
