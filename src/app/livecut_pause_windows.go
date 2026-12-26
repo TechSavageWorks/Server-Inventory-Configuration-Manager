@@ -325,7 +325,7 @@ func vsShareFindings(plan *vsPlan) (int, []cutFinding, error) {
 	for _, path := range paths {
 		real, rerr := vsStagedReal(plan, path)
 		if rerr == nil {
-			rerr = vsCheckPlainPath(real)
+			rerr = vsCheckCopiedPath(plan, real)
 		}
 		if rerr != nil {
 			f := cutFinding{Part: "shares", Kind: "share-resolve", Path: path, Severity: cfMinor, Title: "A shared folder resolves differently in the copy: " + path, Detail: rerr.Error(), Why: "The share exists and its folder was copied; only the way its path resolves in the copy before the switch could not be checked. Windows resolves it on the moved server after the restart."}

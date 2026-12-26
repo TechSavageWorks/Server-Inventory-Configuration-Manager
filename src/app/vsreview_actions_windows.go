@@ -134,7 +134,7 @@ func (v *vsReview) compareShares(src, staged vsShares) error {
 				v.record("Shares", label, "Not checked", "Share is outside the mapped volumes.", nil)
 				continue
 			}
-			if vsCheckPlainPath(paths[0]) != nil {
+			if vsCheckCopiedPath(v.plan, paths[0]) != nil {
 				v.record("Shares", label, "Not checked", "Missing or redirected shared folder.", nil)
 				continue
 			}

@@ -64,7 +64,7 @@ func (a *application) vsPlanPath() string {
 }
 
 func (a *application) vsVolumesRoot() string {
-	return filepath.Join(os.Getenv("ProgramData"), "Server Inventory and Migration Manager", "Volumes")
+	return vsVolumesFolder()
 }
 
 // vsLoadLocked reads the saved plan once.
@@ -356,8 +356,11 @@ func (a *application) vsListDests() []vsDest {
 	}
 	if entries, err := os.ReadDir(a.vsVolumesRoot()); err == nil {
 		for _, e := range entries {
-			if e.IsDir() {
-				add(filepath.Join(a.vsVolumesRoot(), e.Name())+`\`, "")
+			// Only a folder with a drive mounted in it: a plain one is on
+			// this computer's Windows drive (rule 476).
+			path := filepath.Join(a.vsVolumesRoot(), e.Name()) + `\`
+			if vsCheckOwnMount(path, a.vsVolumesRoot(), os.Getenv("SystemDrive"), vsWindowsMounts) == nil {
+				add(path, "")
 			}
 		}
 	}
@@ -856,6 +859,19 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if p.System && p.StagePending {
 		if id, err := vsStageIdentity(p.Dest); err != nil || id == "" || id != p.StageID {
 			const reason = "The original Windows staging folder is missing, inaccessible or changed. Check the folder before syncing again."
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0
+				q.ErrorCount++
+			})
+			a.vsLog("Data drives: %s %s", p.Letter+":", reason)
+			return
+		}
+	}
+	// Without its drive, the folder a drive is mounted in is a folder on this
+	// computer's Windows drive: never copy into it (rule 476).
+	if !p.System && len(p.Dest) > 3 {
+		if err := vsGuardPair(p, os.Getenv("SystemDrive")); err != nil {
+			reason := "Nothing was copied: " + err.Error() + ". Bring the disk online in Disk Management on this computer, then sync again."
 			a.vsSetPair(p.Letter, func(q *vsPair) {
 				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0
 				q.ErrorCount++

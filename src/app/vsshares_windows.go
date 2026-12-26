@@ -76,8 +76,15 @@ func vsSourceShares(host string) (vsShares, error) {
 	return vsReadShares(k, `SYSTEM\CurrentControlSet`)
 }
 
-func vsCheckPlainPath(path string) error {
+func vsCheckPlainPath(path string) error { return vsCheckPlainBelow(path, "") }
+
+// vsCheckPlainBelow checks path and the folders above it, up to but without
+// top ("" for all of them).
+func vsCheckPlainBelow(path, top string) error {
 	for {
+		if top != "" && strings.EqualFold(path, top) {
+			return nil
+		}
 		p, err := windows.UTF16PtrFromString(path)
 		if err != nil {
 			return err
@@ -191,7 +198,7 @@ func vsVerifyShares(plan *vsPlan) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if err := vsCheckPlainPath(real); err != nil {
+		if err := vsCheckCopiedPath(plan, real); err != nil {
 			return 0, err
 		}
 		if fi, e := os.Stat(real); e != nil || !fi.IsDir() {
@@ -211,17 +218,17 @@ func vsVerifyShares(plan *vsPlan) (int, error) {
 func vsStagedReal(plan *vsPlan, path string) (string, error) {
 	for hops := 0; hops < 16; hops++ {
 		var pair *vsPair
+		rel := ""
 		for i := range plan.Pairs {
-			d := plan.Pairs[i].Dest
-			if d != "" && (strings.EqualFold(path, d) || len(path) > len(d) && strings.EqualFold(path[:len(d)], d) && (path[len(d)] == '\\' || strings.HasSuffix(d, `\`))) {
-				pair = &plan.Pairs[i]
+			if r, ok := vsInside(path, plan.Pairs[i].Dest); ok {
+				pair, rel = &plan.Pairs[i], r
 				break
 			}
 		}
 		if pair == nil {
 			return "", fmt.Errorf("cannot verify %s: it is outside the drives being copied", path)
 		}
-		parts := strings.Split(strings.Trim(path[len(pair.Dest):], `\`), `\`)
+		parts := strings.Split(rel, `\`)
 		cur, next := pair.Dest, ""
 		for i, part := range parts {
 			if part == "" {
