@@ -66,7 +66,8 @@ type mvWindows struct {
 	space  spJob
 	part   ptJob
 	files  flJob
-	half   *mvPlan // a copy whose catch-up stopped while it was written
+	half   *mvPlan  // a copy whose catch-up stopped while it was written
+	bases  *mvBases // what the copy being finished holds (rule 492)
 }
 
 type mvScriptResult struct {
@@ -310,7 +311,8 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 	defer hpNote(log, "after", plan.Source, plan.Target)
 
 	m.step(mvStepSnapshot, log)
-	snap, err := mvSnapshot(ctx, plan, log)
+	m.bases = nil
+	snap, err := mvSnapshot(ctx, plan, nil, log)
 	if err != nil {
 		return err
 	}
@@ -373,6 +375,7 @@ func (m *mvWindows) move(ctx context.Context, plan mvPlan, log mvLog) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	m.bases = snap.list(ctx, plan, log)
 	m.step(mvStepBoot, log)
 	return m.makeStart(ctx, now, plan, log)
 }
@@ -405,7 +408,7 @@ func (m *mvWindows) makeStart(ctx context.Context, facts mvFacts, plan mvPlan, l
 		// Windows gives a start partition no letter, and an earlier try may
 		// have come as far as setting its type.
 		if err = mvReopen(plan); err == nil {
-			notes, err = mvMakeBootable(ctx, facts, plan, log)
+			notes, err = mvMakeBootable(ctx, facts, plan, m.bases, log)
 		}
 		m.job.set(func(s *mvStatus) { s.Notes = notes })
 		if err == nil {
@@ -467,7 +470,8 @@ func (s *mvSnap) close() {
 	s.set.Close()
 }
 
-func mvSnapshot(ctx context.Context, plan mvPlan, log mvLog) (*mvSnap, error) {
+// old is what is known of the last copy, by the old drive's partition number.
+func mvSnapshot(ctx context.Context, plan mvPlan, old map[int]mvOld, log mvLog) (*mvSnap, error) {
 	volumes, sources := []string{}, map[int]mvPart{}
 	for _, p := range plan.Source.Parts {
 		if mvCopied(p) {
@@ -476,6 +480,16 @@ func mvSnapshot(ctx context.Context, plan mvPlan, log mvLog) (*mvSnap, error) {
 	}
 	if _, left := mvFlushRegistry(); len(left) > 0 {
 		log("Windows did not write out these settings right away: %s", strings.Join(left, "; "))
+	}
+	// The position before the snapshot: what follows it counts as changed.
+	type position struct {
+		replMark
+		err error
+	}
+	journals := map[string]position{}
+	for _, v := range volumes {
+		at, err := mvJournalAt(v)
+		journals[v] = position{at, err}
 	}
 	set, err := vssCreateSnapshotSet(volumes)
 	if err != nil {
@@ -497,6 +511,8 @@ func mvSnapshot(ctx context.Context, plan mvPlan, log mvLog) (*mvSnap, error) {
 			return nil, fmt.Errorf("%s could not be read. The new drive was not changed. %w", mvPartName(from), err)
 		}
 		snap.copies[p.From] = c
+		c.journal, c.journalErr = journals[from.Volume].replMark, journals[from.Volume].err
+		c.note(ctx, from.Volume, old[p.From])
 		snap.bytes += c.bytes
 		log("%s: %s in use.", mvPartName(from), vmFormatBytes(c.bytes))
 	}
@@ -549,6 +565,16 @@ type mvCopy struct {
 	ranges []vmCopyRange
 	bytes  int64
 	device string
+
+	// For the next Catch up (rule 492).
+	table             *mvTable
+	files             []replMFTFile
+	always            []replRun // changes without a trace in a file's record
+	bitmap            []byte
+	cluster, clusters int64
+	journal           replMark
+	journalErr        error
+	noted             chan mvNoted
 }
 
 func mvOpenCopy(ctx context.Context, device string) (*mvCopy, error) {
@@ -565,13 +591,31 @@ func mvOpenCopy(ctx context.Context, device string) (*mvCopy, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Page files and shadow storage mean nothing on the copy; they are
-	// written as zeros, still in place.
-	_, scan, err := replScanLocations(ctx, device, nil)
+	// Page files, shadow storage and what hibernation saved mean nothing on
+	// the copy; they are written as zeros, still in place.
+	table, err := newReplMFTReader(device)
 	if err != nil {
 		return nil, err
 	}
-	c := &mvCopy{device: device}
+	defer table.Close()
+	c := &mvCopy{device: device, table: &mvTable{}, bitmap: bitmap, cluster: size, clusters: clusters}
+	_, scan, err := replMovedRuns(nil, func(each func(int64, []byte) error) error {
+		return table.Scan(ctx, func(index int64, record []byte) error {
+			if err := c.table.take(index, record); err != nil {
+				return err
+			}
+			return each(index, record)
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.files = scan.Files
+	c.always = append(append(mvSilent(device), scan.Metadata...), scan.Folders...)
+	empty := scan.DiffArea
+	if asleep, err := replPathRuns(device + `\hiberfil.sys`); err == nil {
+		empty = append(empty, asleep...)
+	}
 	for _, r := range replAllocatedRuns(bitmap, clusters) {
 		c.ranges = append(c.ranges, vmCopyRange{Start: r.Start * size, Length: r.Count * size})
 	}
@@ -583,7 +627,7 @@ func mvOpenCopy(ctx context.Context, device string) (*mvCopy, error) {
 	for _, f := range c.src {
 		handles = append(handles, f)
 	}
-	c.reader = mvNewWide(handles, &vmFreeZeroReader{Bitmap: replClearRuns(bitmap, clusters, scan.DiffArea), ClusterSize: size, Clusters: clusters})
+	c.reader = mvNewWide(handles, &vmFreeZeroReader{Bitmap: replClearRuns(bitmap, clusters, empty), ClusterSize: size, Clusters: clusters})
 	return c, nil
 }
 
@@ -940,29 +984,34 @@ func mvSameFile(a, b *os.File) (bool, error) {
 // mvMakeBootable turns the copy into a Windows of its own: its letters, its
 // storage drivers, start files and Windows Recovery. All of it is written to
 // the new drive only.
-func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) (notes []string, err error) {
+func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, bases *mvBases, log mvLog) (notes []string, err error) {
 	parts := map[string]mvNewPart{}
 	for _, p := range plan.Parts {
 		if p.Kind != "data" {
 			parts[p.Kind] = p
 		}
 	}
-	image := mvRecoveryImage(facts)
+	image := mvRecoveryImage(facts, parts["recovery"].Bytes, log)
 	if image != "" {
 		log("Copy Windows Recovery from %s.", image)
 		// Through a letter: Go can't create folders below a \\?\Volume{...} path.
 		err := mvWithLetter(parts["recovery"].Volume, func(root string) error {
-			return mvCopyFile(image, filepath.Join(root, `Recovery\WindowsRE\Winre.wim`))
+			to := filepath.Join(root, `Recovery\WindowsRE\Winre.wim`)
+			err := mvCopyFile(image, to)
+			if err != nil && !mvGone(err) {
+				os.Remove(to) // half a file is of no use
+			}
+			return err
 		})
 		if mvGone(err) {
 			return notes, fmt.Errorf("copying Windows Recovery: %w", err)
 		}
 		if err != nil {
 			log("Windows Recovery could not be copied: %v", err)
-			notes, image = append(notes, "Windows Recovery could not be copied. Windows itself is not affected."), ""
+			notes, image = append(notes, mvNoRecovery+" could not be copied. Windows itself is not affected."), ""
 		}
 	} else if facts.Recovery {
-		notes = append(notes, "Windows Recovery's files were not found, so the new drive has no recovery tools.")
+		notes = append(notes, mvNoRecovery+"'s files were not found, so the new drive has no recovery tools. Windows starts without them.")
 	}
 	start := parts["start"]
 	info, err := mvPartitionInfo(start.Volume)
@@ -981,7 +1030,7 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 		record.Parts = append(record.Parts, p)
 	}
 	err = mvWithLetter(parts["windows"].Volume, func(root string) error {
-		if err := mvAdjustWindows(root, plan, record); err != nil {
+		if err := mvAdjustWindows(root, plan, record, bases); err != nil {
 			return err
 		}
 		if err := mvKeepOldOffline(root, plan.Source.Device, true); err != nil {
@@ -1018,7 +1067,7 @@ func mvMakeBootable(ctx context.Context, facts mvFacts, plan mvPlan, log mvLog) 
 }
 
 // mvRecoveryImage finds Winre.wim of the running Windows, or "".
-func mvRecoveryImage(f mvFacts) string {
+func mvRecoveryImage(f mvFacts, room int64, log mvLog) string {
 	list := []string{}
 	if d := f.disk(f.RecDisk); f.Recovery && d != nil {
 		for _, p := range d.Parts {
@@ -1029,8 +1078,14 @@ func mvRecoveryImage(f mvFacts) string {
 	}
 	list = append(list, filepath.Join(mvSystemDrive(), `Recovery\WindowsRE\Winre.wim`), mvSystemTool(`Recovery\Winre.wim`))
 	for _, path := range list {
-		if info, err := os.Stat(path); err == nil && info.Size() > 16<<20 && info.Size() < mvRecoveryBytes*8/10 {
+		info, err := os.Stat(path)
+		if err == nil && mvRecoveryFits(info.Size(), room) {
 			return path
+		}
+		if err == nil {
+			log("Windows Recovery at %s has %s and does not fit into %s.", path, vmFormatBytes(info.Size()), vmFormatBytes(room))
+		} else if f.Recovery {
+			log("Windows Recovery is not at %s: %v", path, err)
 		}
 	}
 	return ""
@@ -1115,7 +1170,7 @@ func mvControlSet(hive string) (string, error) {
 	return fmt.Sprintf("ControlSet%03d", current), err
 }
 
-func mvAdjustWindows(root string, plan mvPlan, record mvMoved) error {
+func mvAdjustWindows(root string, plan mvPlan, record mvMoved, bases *mvBases) error {
 	config := filepath.Join(root, `Windows\System32\config`)
 	err := mvWithHive(filepath.Join(config, "SYSTEM"), func(name string) error {
 		mounted, _, err := registry.CreateKey(registry.LOCAL_MACHINE, name+`\MountedDevices`, registry.SET_VALUE)
@@ -1172,6 +1227,9 @@ func mvAdjustWindows(root string, plan mvPlan, record mvMoved) error {
 	}
 	folder := filepath.Join(root, mvFolder)
 	if err := mvCopyFile(self, filepath.Join(folder, mvExe)); err != nil {
+		return err
+	}
+	if record.Changes, err = mvWriteBases(folder, bases); err != nil {
 		return err
 	}
 	raw, _ := json.MarshalIndent(record, "", "  ")
@@ -1405,6 +1463,7 @@ func (m *mvWindows) Settle() ([]string, error) {
 		return notes, nil // tried again at the next start of this program
 	}
 	m.record().note("Windows runs from its new drive, %s.", moved.New)
+	_ = os.Remove(filepath.Join(filepath.Dir(mvRecordPath()), mvBaseFile)) // no Catch up follows
 	moved.Finished = true
 	raw, _ := json.MarshalIndent(moved, "", "  ")
 	return notes, os.WriteFile(mvRecordPath(), raw, 0644)

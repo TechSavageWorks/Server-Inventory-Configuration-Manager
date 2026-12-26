@@ -61,9 +61,12 @@ type mvStatus struct {
 	Running  bool
 	Done     bool
 	Canceled bool
-	Erased   bool  // the new drive no longer holds what it held
-	Catching bool  // bringing changes over to a finished copy
-	Changed  int64 // bytes a catch-up found changed
+	Erased   bool   // the new drive no longer holds what it held
+	Catching bool   // bringing changes over to a finished copy
+	Changed  int64  // bytes a catch-up found changed
+	Quick    bool   // it compares only what may have changed
+	Why      string // what is read completely, and why
+	Stray    int64  // bytes that differed although nothing had changed them
 	Step     int
 	Copied   int64
 	Checked  int64

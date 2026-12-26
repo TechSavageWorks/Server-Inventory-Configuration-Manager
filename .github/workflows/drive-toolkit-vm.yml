@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   pull_request:
-    paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/drive_look.go', 'src/app/drive_look_windows.go', 'src/app/drive_move_look_windows_test.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
+    paths: ['src/app/drive_move.go', 'src/app/drive_move_job.go', 'src/app/drive_move_windows.go', 'src/app/drive_catchup_windows.go', 'src/app/drive_catchup_quick.go', 'src/app/drive_catchup_quick_windows.go', 'src/app/drive_look.go', 'src/app/drive_look_windows.go', 'src/app/drive_move_look_windows_test.go', 'src/app/Move-WindowsDrive.ps1', 'scripts/Test-DriveToolkitVM.ps1', 'scripts/Test-DriveToolkitDrives.ps1', '.github/workflows/drive-toolkit-vm.yml']
 permissions:
   contents: read
 concurrency:
@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           runs='{"what":"drives","step":"Check drives that must be left alone","options":"-Drives"}'
-          if [ -z "$BASE" ] || git diff --name-only "$BASE...HEAD" | grep -E '^(src/app/(drive_move|drive_move_job|drive_move_windows|drive_catchup_windows)\.go|src/app/Move-WindowsDrive\.ps1|scripts/Test-DriveToolkitVM\.ps1)$'; then
+          if [ -z "$BASE" ] || git diff --name-only "$BASE...HEAD" | grep -E '^(src/app/(drive_move|drive_move_job|drive_move_windows|drive_catchup_windows|drive_catchup_quick|drive_catchup_quick_windows)\.go|src/app/Move-WindowsDrive\.ps1|scripts/Test-DriveToolkitVM\.ps1)$'; then
             runs="$runs,"'{"what":"move","step":"Move Windows in a VM","options":""}'
           fi
           echo "runs=[$runs]" | tee -a "$GITHUB_OUTPUT"

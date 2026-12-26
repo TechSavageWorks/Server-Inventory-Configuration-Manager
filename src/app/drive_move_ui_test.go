@@ -61,6 +61,7 @@ type mvFakeEngine struct {
 
 	watch   acView
 	watched int
+	whole   bool // the last catch-up compares everything
 	asked   acAsk
 }
 
@@ -259,8 +260,10 @@ func (e *mvFakeEngine) Switch(disk int, keep, off bool) error {
 	e.keep, e.off, e.from = &keep, off, disk
 	return e.refuse
 }
-func (e *mvFakeEngine) CatchUp(disk int) error {
-	e.with(func() { e.caught, e.st = append(e.caught, disk), mvStatus{Running: true, Catching: true} })
+func (e *mvFakeEngine) CatchUp(disk int, whole bool) error {
+	e.with(func() {
+		e.whole, e.caught, e.st = whole, append(e.caught, disk), mvStatus{Running: true, Catching: true}
+	})
 	return nil
 }
 func (e *mvFakeEngine) Moved() *mvMoved           { return e.moved }
@@ -359,6 +362,8 @@ func (m *mvUITest) text() string {
 			out = append(out, v.Text)
 		case *ui.Button:
 			out = append(out, "["+v.Text+"]")
+		case *ui.Checkbox:
+			out = append(out, v.Text)
 		}
 	})
 	return strings.Join(out, "\n")

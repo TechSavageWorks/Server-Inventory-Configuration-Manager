@@ -671,3 +671,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [489](rules/481-490.md#rule-489) | A failover's DNS record is short-lived, and Undo gives the old one its own lifetime |
 | [490](rules/481-490.md#rule-490) | The reverse record is removed before its A record, so Undo puts it back |
 | [491](rules/491-500.md#rule-491) | A shadow copy is asked for again when the Windows service stopped |
+| [492](rules/491-500.md#rule-492) | A Catch up of Drive Toolkit reads only what changed |
+| [493](rules/491-500.md#rule-493) | A catch-up turns the computer off, or says why it did not |

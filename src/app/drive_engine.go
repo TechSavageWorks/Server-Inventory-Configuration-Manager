@@ -14,8 +14,9 @@ type mvEngine interface {
 	Status() mvStatus
 	Cancel()
 	// CatchUp brings a finished copy on a drive up to date, or finishes one
-	// that stopped. Status and Cancel are those of the copy.
-	CatchUp(disk int) error
+	// that stopped. With whole it compares everything, otherwise only what may
+	// have changed, when that is known. Status and Cancel are those of the copy.
+	CatchUp(disk int, whole bool) error
 	// Switch turns the computer off to swap the drives, or with keep
 	// restarts it once from the drive with the finished copy.
 	Switch(disk int, keep, off bool) error

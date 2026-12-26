@@ -52,10 +52,10 @@ func (e *evEngine) Start(p mvPlan) error {
 	})
 	return e.did("copy")
 }
-func (e *evEngine) CatchUp(disk int) error {
+func (e *evEngine) CatchUp(disk int, whole bool) error {
 	if e.runs {
 		e.did("catch up")
-		return e.mvFakeEngine.CatchUp(disk)
+		return e.mvFakeEngine.CatchUp(disk, whole)
 	}
 	e.with(func() {
 		e.st = mvStatus{Catching: true, Done: !e.fail, Erased: true, Step: mvCatchBoot, Changed: growGiB, Error: e.wrong()}

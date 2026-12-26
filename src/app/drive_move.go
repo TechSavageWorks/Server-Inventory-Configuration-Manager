@@ -147,7 +147,9 @@ type mvMoved struct {
 	Finished bool      `json:"finished"`
 	// Every partition of the copy, to bring later changes over.
 	Parts []mvNewPart `json:"parts,omitempty"`
-	Used  bool        `json:"-"` // Windows has run from it
+	// The checksum of the list of what was copied (rule 492).
+	Changes string `json:"changes,omitempty"`
+	Used    bool   `json:"-"` // Windows has run from it
 }
 
 func (p mvPlan) windows() *mvNewPart {
@@ -202,9 +204,27 @@ func mvRoundUp(n int64) int64 { return (n + growMiB - 1) / growMiB * growMiB }
 // mvCopied says whether a partition of the old drive comes along.
 func mvCopied(p mvPart) bool { return p.Kind == "data" && p.FS == "NTFS" && p.Volume != "" }
 
+// mvRecoverySize is the room for the recovery tools on the new drive: at
+// least what they have now.
+func mvRecoverySize(source mvDisk) int64 {
+	size := int64(mvRecoveryBytes)
+	for _, p := range source.Parts {
+		if n := mvRoundUp(p.Bytes); p.Kind == "recovery" && n > size && n <= 4*mvRecoveryBytes {
+			size = n
+		}
+	}
+	return size
+}
+
+// mvRecoveryFits says whether a file can be the recovery tools, and fits into
+// a partition of that size beside what NTFS needs itself.
+func mvRecoveryFits(file, partition int64) bool {
+	return file > 16<<20 && file <= partition-32<<20
+}
+
 // mvNeed is the smallest drive that holds the old one's partitions.
 func mvNeed(source mvDisk) int64 {
-	need := growMiB + mvEFIBytes + mvMSRBytes + mvRecoveryBytes + growMiB
+	need := growMiB + mvEFIBytes + mvMSRBytes + mvRecoverySize(source) + growMiB
 	for _, p := range source.Parts {
 		if mvCopied(p) {
 			need += mvRoundUp(p.Bytes)
@@ -320,7 +340,7 @@ func mvMakePlan(f mvFacts, target int, want int64) (mvPlan, error) {
 	}
 	add(mvNewPart{Kind: "start", Bytes: mvEFIBytes})
 	add(mvNewPart{Kind: "reserved", Bytes: mvMSRBytes})
-	add(mvNewPart{Kind: "recovery", Bytes: mvRecoveryBytes})
+	add(mvNewPart{Kind: "recovery", Bytes: mvRecoverySize(*source)})
 	plan.CopyBytes = os.Used
 	for _, p := range source.Parts {
 		switch {
@@ -780,6 +800,9 @@ func mvCopyVolume(ctx context.Context, src io.ReaderAt, dst mvTarget, ranges []v
 	}
 	return nil
 }
+
+// mvNoRecovery begins every note about the new drive's recovery tools.
+const mvNoRecovery = "Windows Recovery"
 
 const mvCompare = 64 << 10 // what differs is copied in blocks of this size
 
