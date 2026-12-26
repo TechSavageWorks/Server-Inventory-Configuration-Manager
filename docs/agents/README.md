@@ -651,3 +651,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [469](rules/461-470.md#rule-469) | Every Drive Toolkit release is published first and then tested in full |
 | [470](rules/461-470.md#rule-470) | Drive Toolkit keeps one readable log of everything it did |
 | [471](rules/471-480.md#rule-471) | Drive Toolkit says when a drive keeps freezing |
+| [472](rules/471-480.md#rule-472) | Every page of Drive Toolkit has a way back |

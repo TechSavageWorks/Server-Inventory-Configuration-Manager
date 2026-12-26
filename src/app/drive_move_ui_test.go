@@ -718,3 +718,63 @@ func TestMoveWindowReadsNothingByItself(t *testing.T) {
 	m.until("the drive list", func() bool { return m.s.facts != nil })
 	m.shows("Windows runs from this drive")
 }
+
+// James, 2026-12-26: "i cannot leave this screen and go back".
+func TestMoveWindowGoesBack(t *testing.T) {
+	e := &evEngine{mvFakeEngine: mvFakeEngine{facts: mvCopiedFacts()}}
+	w := &evWindow{e: e, mvUITest: mvOpenWith(t, e, func(*mvShell) {})}
+	w.s.read()
+	w.settle()
+	s := w.s
+	var copied mvDisk
+	for _, d := range e.facts.Disks {
+		if d.Copy != nil {
+			copied = d
+		}
+	}
+	s.useCopy(copied)
+	s.caughtUp(mvStatus{Catching: true, Canceled: true, Error: "context canceled"})
+	w.u.Layout()
+	if s.page != mvPageStart || w.stuck() || s.refresh.Hidden || s.refresh.Disabled {
+		t.Fatal(s.page, w.stuck(), s.refresh.Hidden, s.refresh.Disabled)
+	}
+	// Another port gives the drive another number.
+	for i := range e.facts.Disks {
+		if e.facts.Disks[i].Number == copied.Number {
+			e.facts.Disks[i].Number = 9
+		}
+	}
+	s.refresh.OnClick()
+	w.settle()
+	if s.page != mvPageStart || s.target.Number != 9 {
+		t.Fatal(s.page, s.target.Number)
+	}
+	// The first pill, with the mouse; then the last one again.
+	b := s.stepper.Bounds
+	w.click(ui.Point{X: b.X + 20, Y: b.Y + 15}, ui.ButtonLeft)
+	w.settle()
+	if s.page != mvPagePick || s.catchErr != "" {
+		t.Fatal(s.page, s.catchErr)
+	}
+	if p := w.press("step Start from it"); p != "" || s.page != mvPageStart {
+		t.Fatal(p, s.page)
+	}
+	if p := w.press("button Back"); p != "" || s.page != mvPagePick {
+		t.Fatal(p, s.page)
+	}
+	if p := w.press("step Start from it"); p != "" {
+		t.Fatal(p)
+	}
+	keep := e.facts.Disks
+	e.facts.Disks = nil
+	for _, d := range keep {
+		if d.Number != 9 {
+			e.facts.Disks = append(e.facts.Disks, d)
+		}
+	}
+	s.refresh.OnClick()
+	w.settle()
+	if s.page != mvPagePick || !strings.Contains(s.say, "is not connected") {
+		t.Fatal(s.page, s.say)
+	}
+}

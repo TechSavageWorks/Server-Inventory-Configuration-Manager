@@ -70,7 +70,7 @@ func TestMoveLog(t *testing.T) {
 		t.Error(path)
 	}
 	log("%s", dlSteps(plan))
-	failed, ended := dlEnd(flStatus{Done: true, Steps: 1, Of: 2, Failed: []flSkip{{`C:\Games\b`, "Another program uses it"}}})
+	failed, ended := dlEnd(flStatus{Done: true, Steps: 2, Of: 2, Failed: []flSkip{{`C:\Games\b`, "Another program uses it"}}})
 	log("Not done:%s", failed)
 	log("%s", ended)
 	at = at.Add(3 * time.Minute)

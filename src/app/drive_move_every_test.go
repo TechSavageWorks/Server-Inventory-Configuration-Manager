@@ -359,6 +359,12 @@ func (w *evWindow) controls() []evControl {
 					add("switch "+v.Items[i], func() { v.Pick(i) })
 				}
 			}
+		case *ui.Stepper:
+			for i, step := range v.Steps {
+				if i := i; !step.Off && (step.State == ui.StepDone || step.State == ui.StepOpen) {
+					add("step "+step.Name, func() { v.OnPick(i) })
+				}
+			}
 		case *ui.ChoiceGrid:
 			for i, c := range v.Choices {
 				if i := i; i != v.Selected && !c.Disabled {
@@ -493,6 +499,34 @@ func (w *evWindow) page() string {
 	return strings.Join(o, " / ")
 }
 
+// stuck says that no control leads back from this page (rule 472): James had
+// to close the app to leave the page after a catch-up he stopped.
+func (w *evWindow) stuck() bool {
+	s := w.s
+	if s.busy() || s.leaving || s.reading || s.settling || len(w.u.Overlays()) > 0 {
+		return false
+	}
+	switch s.tab {
+	case mvTabMove:
+		if s.page == mvPagePick || s.shell.Limited {
+			return false
+		}
+	case mvTabParts:
+		if s.part.do == ptPick && s.shift.guid == "" || s.shell.Limited || s.shift.left != nil {
+			return false
+		}
+	default:
+		return false // these pages have one level
+	}
+	for _, c := range w.controls() {
+		switch c.name {
+		case "button Back", "button Choose a drive again", "button Start again", "button Show the drives", "step Choose the new drive":
+			return false
+		}
+	}
+	return true
+}
+
 // press does one thing and says what is wrong with it, if anything.
 func (w *evWindow) press(name string) (problem string) {
 	defer func() {
@@ -625,7 +659,17 @@ func TestMoveEveryButton(t *testing.T) {
 					}
 					tries++
 					shown := now.page()
-					if p := now.press(x.name); p != "" {
+					p := now.press(x.name)
+					for try := 0; try < 3 && p == "it is gone"; try++ { // a list that was drawn a moment later
+						if now = again(); now == nil {
+							break
+						}
+						shown, p = now.page(), now.press(x.name)
+					}
+					if now == nil {
+						continue
+					}
+					if p != "" {
 						if p == "nothing happens" && x.chosen(shown) {
 							continue
 						}
@@ -635,6 +679,9 @@ func TestMoveEveryButton(t *testing.T) {
 					words := now.page()
 					if odd := evOdd.FindString(words); odd != "" {
 						problems[key] = fmt.Sprintf("the page says %q  after %s", odd, strings.Join(at, ", "))
+					}
+					if now.stuck() {
+						problems[key] = "no way back from this page  after " + strings.Join(at, ", ")
 					}
 					if len(at) < 9 {
 						todo = append(todo, way{append(append([]string{}, at...), x.name), evNumber.ReplaceAllString(words, "")})

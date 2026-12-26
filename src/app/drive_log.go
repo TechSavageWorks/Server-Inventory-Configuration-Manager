@@ -310,7 +310,11 @@ func dlEnd(st flStatus) (failed, end string) {
 		}
 		failed += "\r\n    " + f.Path + ": " + f.Why
 	}
-	done := dlCount(st.Steps, "item") + " done"
+	good := st.Steps - len(st.Failed) // Steps counts what was tried
+	if good < 0 {
+		good = 0
+	}
+	done := dlCount(good, "item") + " done"
 	if n := len(st.Failed); n > 0 {
 		done += ", " + hpNumber(int64(n)) + " not"
 	}
