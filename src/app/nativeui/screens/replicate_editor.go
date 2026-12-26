@@ -134,7 +134,7 @@ type rpEditor struct {
 	// Checks (rpRenderChecks, mcRender).
 	compat      *rpCompat
 	lastChecks  []rpCheck
-	mcPeers     *ui.Box
+	mcPeers     *rpPeersW
 	mcSummary   *ui.LinkButton
 	mcCheck     *ui.LinkButton
 	mcMessage   *ui.Label
@@ -259,9 +259,10 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.recvStartMore = newFailDetails(func() *ui.Ctx { return e.r.ctx })
 	startRow := ui.HBox(8, e.recvStart, e.recvStartNote, e.recvStartMore.w)
 	startRow.Align = ui.AlignCenter
-	recvStartHelp := formHelp("Starts the receiver on that Windows computer through PowerShell remoting, as Install agents does, and fills in the receiver below. A receiver already running, or receiver media on a new machine, can be picked with Find receivers instead.")
-	startBox := &NoteBox{Fill: ui.Hex("#f8fafc"), Line: ui.Hex("#dbe3ed"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-	startBox.Children = []ui.Widget{ui.VBox(8, ui.HBox(12, rc, rf), e.recvSign.box, ui.HBox(12, ru, rp), startRow, recvStartHelp)}
+	recvStartHelp := richHelp("Starts the receiver on that Windows computer through PowerShell remoting, as Install agents does, and fills in the receiver below. A receiver already running, or receiver media on a new machine, can be picked with **Find receivers** instead.")
+	two := newEqualCols(2, 10)
+	two.Children = []ui.Widget{rc, rf}
+	startBox := ui.VBox(8, two, e.recvSign.box, ui.HBox(10, ru, rp), startRow, recvStartHelp)
 
 	e.targetSel = pageSelect(nil, "")
 	e.targetSel.OnChange = func(string) { e.pickTarget() }
@@ -363,6 +364,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.coNote = formHelp("Optional. Review the network and shadow copies now or at cutover.")
 	coRow := ui.HBox(8, coBtn, grow(e.coNote))
 	coRow.Align = ui.AlignCenter
+	coRow.Hidden = e.job != nil
 
 	svcLabel := ui.Text("Services to stop at cutover", 12, ui.WeightSemibold, ui.ToneText)
 	svcRow := ui.HBox(8, grow(e.services), e.pick)
@@ -372,24 +374,31 @@ func (e *rpEditor) build(a RpAgentRow) {
 
 	help := formHelp("Runs on " + host + ": its agent takes the snapshots and sends the disks straight to the receiver.")
 	e.compat = &rpCompat{}
-	e.mcPeers = ui.HBox(8)
-	e.mcPeers.Wrap, e.mcPeers.RowGap = true, 8
-	e.mcSummary = ui.NewLinkButton("Check selected features", e.openFeatures)
+	e.mcPeers = &rpPeersW{}
+	e.mcSummary = foldText("Check selected features", 14, true, "#2563eb", e.openFeatures)
 	e.mcCheck = ui.NewLinkButton("Check versions", e.mcRefresh)
-	e.mcMessage = formHelp("")
+	e.mcMessage = bodyText("", 14, ui.WeightNormal, "#1b2333")
 	e.mcMessage.Hidden = true
-	mcLinks := ui.HBox(16, e.mcSummary, e.mcCheck)
-	health := ui.VBox(6, e.mcPeers, mcLinks, e.mcMessage)
-	e.checkTotals = ui.HBox(6)
-	checksRow := ui.HBox(8, ui.NewLinkButton("Job checks", e.openChecks), e.checkTotals)
+	mcLinks := ui.HBox(8, e.mcSummary, ui.Spacer(), e.mcCheck)
+	mcLinks.Align = ui.AlignCenter
+	mcFoot := ui.VBox(6, mcLinks, e.mcMessage)
+	mcFoot.Style.Padding = ui.Insets{Top: 7, Right: 12, Bottom: 7, Left: 12}
+	health := linedBox(11, ui.Insets{Top: 1, Right: 1, Bottom: 1, Left: 1}, e.mcPeers, mcFoot)
+	e.checkTotals = ui.HBox(5)
+	checksLink := ui.NewLinkButton("Job checks", e.openChecks)
+	checksLink.Bare = true
+	more := ui.NewLinkButton("›", e.openChecks)
+	more.Bare, more.Label = true, "Open Job checks"
+	checksRow := ui.HBox(5, checksLink, e.checkTotals, more)
 	checksRow.Align = ui.AlignCenter
+	checksBox := linedBox(8, ui.Insets{Top: 5.6, Right: 8.4, Bottom: 5.6, Left: 8.4}, checksRow)
 	e.buildFiles()
 	e.method = ui.NewLinkButton("Settings this copy method uses", e.openMethod)
 	intervalF := grow(formField("Replicate", e.interval))
 	e.fv.intervalF = intervalF
-	recvHelp := formHelp("The copies are written by a receiver: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.")
+	recvHelp := richHelp("The copies are written by a **receiver**: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.")
 	body := ui.VBox(10,
-		help, health, checksRow,
+		help, health, checksBox,
 		formField("Job name", e.name),
 		subhead("Where the copy goes"), recvHelp,
 		ui.VBox(6, e.localOpt, e.remoteOpt),
@@ -414,13 +423,22 @@ func (e *rpEditor) build(a RpAgentRow) {
 	if e.job != nil {
 		title, saveText = "Change "+spec.Name, "Save"
 	}
-	e.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	e.status.Wrap = true
+	e.status = ui.Text("", 12, ui.WeightSemibold, ui.ToneMuted)
+	e.status.Wrap, e.status.Right = true, true
 	est := ui.SecondaryButton("Estimate time, bandwidth and space…", "", e.openEstimate)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	e.save = ui.PrimaryButton(saveText, e.saveJob)
 	e.d = ui.NewDrawer(title, body, est, cancel, e.save)
 	e.d.Width = ui.DrawerWide
+	sub := orText(a.Name, a.Address)
+	if e.job != nil && spec.Receiver.Address != "" {
+		sub += " · Target: " + spec.Receiver.Address
+	}
+	e.d.SetSub(sub)
+	if e.job != nil {
+		// A saved job's cutover settings open from the head.
+		e.d.SetHeadButton(coBtn)
+	}
 	e.d.SetFootLead(ui.Spacer(), e.status)
 	e.d.OnClose = func() {
 		e.closed = true

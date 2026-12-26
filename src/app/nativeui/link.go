@@ -26,6 +26,9 @@ type LinkButton struct {
 	// Plain keeps a link of its own Size in the weight of the words round it
 	// (.err-toggle).
 	Plain bool
+	// Bare is a semibold link without its line (a <summary> with badges
+	// of its own after the words).
+	Bare bool
 }
 
 // NewLinkButton makes a link-styled button.
@@ -102,13 +105,15 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 		return
 	}
 	tx := b.Bounds.X
-	if !b.Flush && !b.Plain {
+	if !b.Flush && !b.Plain && !b.Bare {
 		tx += 4 * x.Sp()
 	}
 	TextCentered(c, f, col, tx, b.Bounds, b.Text)
 	w := c.MeasureText(f, b.Text).W
-	y := b.Bounds.Y + b.Bounds.H/2 + f.Size*0.62
-	c.FillRect(Rect{tx, y, w, 1}, col)
+	if !b.Bare {
+		y := b.Bounds.Y + b.Bounds.H/2 + f.Size*0.62
+		c.FillRect(Rect{tx, y, w, 1}, col)
+	}
 	if x.FocusVisible(b) {
 		c.StrokeRoundRect(b.Bounds, 5, 2, x.Theme.Themed(Hex("#2563eb"), TwinText))
 	}

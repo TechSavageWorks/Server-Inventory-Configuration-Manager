@@ -584,7 +584,10 @@ func (t *vmTableW) widths(x *ui.Ctx, w float64) []float64 {
 		for i, c := range r {
 			cw := ui.MeasureOf(x, c, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W + 2*px
 			nat[i] = math.Max(nat[i], cw)
-			minW[i] = math.Max(minW[i], math.Min(cw, 60+2*px))
+			if _, ok := c.(*ui.Button); !ok {
+				cw = math.Min(cw, 60+2*px)
+			}
+			minW[i] = math.Max(minW[i], cw)
 		}
 	}
 	total := 0.0

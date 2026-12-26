@@ -256,3 +256,58 @@ func partHead(s string) ui.Widget {
 	b.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Top: 8 * x.Sp()}} }
 	return b
 }
+
+// linedBox is a white box with the page's thin border and rad px corners.
+func linedBox(rad float64, pad ui.Insets, kids ...ui.Widget) *ui.Box {
+	b := ui.VBox(0, kids...)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Radius: rad, Padding: pad}
+	}
+	return b
+}
+
+// widthCap lays its child out no wider than Max, and measures as the child
+// does, so fields beside each other share a row as they would without it.
+type widthCap struct {
+	ui.Node
+	Max float64
+}
+
+func capWide(px float64, w ui.Widget) *widthCap {
+	c := &widthCap{Max: px}
+	c.Children = []ui.Widget{w}
+	return c
+}
+
+func (c *widthCap) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	avail.W = math.Min(avail.W, c.Max)
+	return ui.MeasureOf(x, c.Children[0], avail)
+}
+
+func (c *widthCap) Layout(x *ui.Ctx, r ui.Rect) {
+	c.Bounds = r
+	r.W = math.Min(r.W, c.Max)
+	c.Children[0].Layout(x, r)
+}
+
+func (c *widthCap) Paint(x *ui.Ctx, cv ui.Canvas) { ui.PaintChildren(x, cv, &c.Node) }
+func (c *widthCap) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// wizardStepH is .sr-body .wz-step: at least 260 px, and room for the
+// window's head, steps and buttons at most.
+func wizardStepH(x *ui.Ctx) (float64, float64) {
+	h := 768.0
+	if ws := x.WindowSize(); ws.H > 0 {
+		h = ws.H
+	}
+	return 260, math.Max(260, h-290)
+}
+
+// wizardWindow gives d .sr-dialog's look: a wizard's window.
+func wizardWindow(d *ui.Dialog) {
+	d.Width, d.HeadH, d.TitleSize, d.PadX = 960, 48.6, 13.12, 12.6
+	d.SetPadding(ui.Insets{Top: 8.4, Right: 12.6, Bottom: 9.8, Left: 12.6}, ui.Insets{})
+	d.UseCloseText("Close")
+	b := d.CloseTextButton()
+	b.Height, b.ExactHeight, b.PadX, b.FontSize, b.Weight = 28, true, 9, 12, 500
+}

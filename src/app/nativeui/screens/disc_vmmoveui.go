@@ -161,9 +161,13 @@ func (r *mvRichW) flow(x *ui.Ctx, w float64) float64 {
 		if strings.HasPrefix(t, "**") {
 			bold, t = true, t[2:]
 		}
-		end := strings.HasSuffix(t, "**")
-		r.words = append(r.words, richWord{s: strings.TrimSuffix(t, "**"), bold: bold})
-		if end {
+		// A closing ** may have punctuation after it, which stays with its word.
+		at := strings.Index(t, "**")
+		if at >= 0 {
+			t = t[:at] + t[at+2:]
+		}
+		r.words = append(r.words, richWord{s: t, bold: bold})
+		if at >= 0 {
 			bold = false
 		}
 	}

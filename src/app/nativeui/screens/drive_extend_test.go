@@ -104,8 +104,8 @@ func TestGrowWindow(t *testing.T) {
 	if r := api.last("review"); r == nil || r["letter"] != "D" || r["job"] != "j1" {
 		t.Fatalf("review %v", r)
 	}
-	if w.apply.Disabled || !strings.Contains(w.apply.Text, "150 GiB") || len(w.steps.Children) < 2 {
-		t.Fatalf("apply %v %q %d", w.apply.Disabled, w.apply.Text, len(w.steps.Children))
+	if w.apply.Disabled || !strings.Contains(w.apply.Text, "150 GiB") || len(w.steps.Children[0].Base().Children) < 2 {
+		t.Fatalf("apply %v %q %d", w.apply.Disabled, w.apply.Text, len(w.steps.Children[0].Base().Children))
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "drive-extend-review")
@@ -114,5 +114,7 @@ func TestGrowWindow(t *testing.T) {
 	if !done || !strings.Contains(w.status.Text, "confirmed") {
 		t.Fatalf("result %v %q", done, w.status.Text)
 	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "drive-extend-result")
 	w.close()
 }

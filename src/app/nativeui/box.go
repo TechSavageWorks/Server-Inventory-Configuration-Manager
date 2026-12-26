@@ -24,9 +24,13 @@ const (
 // Style is the box decoration a CSS rule gives an element.
 type Style struct {
 	Background Color
-	Border     Color
-	BorderW    float64
-	Radius     float64
+	// GradTo, when set, makes the background a CSS linear-gradient of Deg
+	// degrees from Background to GradTo.
+	GradTo  Color
+	Deg     float64
+	Border  Color
+	BorderW float64
+	Radius  float64
 	// BorderSides draws only some sides (top, right, bottom, left) when set.
 	BorderSides *[4]bool
 	// Dashed draws the border in dashes.
@@ -36,7 +40,9 @@ type Style struct {
 
 // Paint draws the style into r.
 func (s Style) Paint(c Canvas, r Rect) {
-	if s.Background.A > 0 {
+	if s.GradTo.A > 0 {
+		FillGradient(c, r, s.Radius, s.Radius, s.Radius, s.Radius, s.Deg, s.Background, s.GradTo)
+	} else if s.Background.A > 0 {
 		if s.Radius > 0 {
 			c.FillRoundRect(r, s.Radius, s.Background)
 		} else {

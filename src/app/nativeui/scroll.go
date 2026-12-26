@@ -14,7 +14,10 @@ type Scroll struct {
 	Content Widget
 	Offset  float64
 	// MaxH caps the measured height (max-height with overflow:auto).
-	MaxH float64
+	// Between, when set, gives the least and most height it measures, for
+	// a window as tall as its content between the two.
+	Between func(x *Ctx) (min, max float64)
+	MaxH    float64
 	// HoverBar draws the bar only while the pointer is over the area or the
 	// bar is dragged (the sidebar's overlay scroll bar).
 	HoverBar bool
@@ -64,6 +67,10 @@ func (s *Scroll) Measure(x *Ctx, avail Size) Size {
 	}
 	if s.MaxH > 0 && m.H > s.MaxH {
 		m.H = s.MaxH
+	}
+	if s.Between != nil {
+		lo, hi := s.Between(x)
+		m.H = math.Max(lo, math.Min(hi, m.H))
 	}
 	return m
 }

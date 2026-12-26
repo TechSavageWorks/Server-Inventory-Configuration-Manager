@@ -32,7 +32,8 @@ func (tone Tone) Color(t Theme) Color {
 	case ToneWarn:
 		return t.Warn
 	case ToneBad:
-		return t.Bad
+		// The page's messages (.migrate-inline-status.error and the like).
+		return t.Themed(Hex("#a33b3b"), TwinText)
 	}
 	return t.Text
 }
@@ -63,7 +64,9 @@ type Label struct {
 	FzMin float64
 	// Center centers each wrapped line in the label's width (text-align:center).
 	Center bool
-	lines  []string
+	// Right ends each wrapped line at the label's right edge.
+	Right bool
+	lines []string
 }
 
 // Text makes a label of size px in the muted/normal tone.
@@ -155,6 +158,9 @@ func (l *Label) Paint(x *Ctx, c Canvas) {
 		lx := l.Bounds.X
 		if l.Center {
 			lx += math.Max(0, (l.Bounds.W-c.MeasureText(f, s).W)/2)
+		}
+		if l.Right {
+			lx += math.Max(0, l.Bounds.W-c.MeasureText(f, s).W)
 		}
 		c.Text(f, col, lx, y+pad, s)
 		y += lh
@@ -261,6 +267,8 @@ type Button struct {
 	IconSize, Gap float64
 	// IconFn draws the icon in place of a named one (the updater's own).
 	IconFn func(c Canvas, r Rect, col Color)
+	// IconEnd puts the icon after the text (Review changes' arrow).
+	IconEnd bool
 	// DangerFill is a primary button's .danger-primary look (#c2412d,
 	// #a63523 on hover) for steps that shut a server down.
 	DangerFill bool
@@ -476,13 +484,11 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		}
 		tw = 0
 	}
-	if b.hasIcon() {
+	if b.hasIcon() && b.IconEnd {
+		b.drawIcon(c, Rect{px + tw + gap, r.Y + (r.H-icon)/2, icon, icon}, fg)
+	} else if b.hasIcon() {
 		ir := Rect{px, r.Y + (r.H-icon)/2, icon, icon}
-		if b.IconFn != nil {
-			b.IconFn(c, ir, fg)
-		} else {
-			Icon(c, b.Icon, ir, fg)
-		}
+		b.drawIcon(c, ir, fg)
 		px += icon + gap
 	}
 	if tw > 0 {
@@ -499,6 +505,14 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 	if x.FocusVisible(b) {
 		focusRing(c, x, r, rad)
 	}
+}
+
+func (b *Button) drawIcon(c Canvas, r Rect, col Color) {
+	if b.IconFn != nil {
+		b.IconFn(c, r, col)
+		return
+	}
+	Icon(c, b.Icon, r, col)
 }
 
 func focusRing(c Canvas, x *Ctx, r Rect, rad float64) {

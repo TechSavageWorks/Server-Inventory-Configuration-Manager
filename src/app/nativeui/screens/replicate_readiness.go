@@ -520,7 +520,7 @@ func (r *Replicate) rdyAccept(agent, id string, c RdyCheck, say func(string, boo
 		})
 	})
 	cancel := ui.SecondaryButton("Cancel", "", func() { closeFn() })
-	body := ui.VBox(12, formHelp(c.Detail), formField("Who accepts it", owner), formField("Why it is safe to go ahead", reason), formField("Accepted for", days),
+	body := ui.VBox(12, formHelp(c.Detail), wideField("Who accepts it", owner), wideField("Why it is safe to go ahead", reason), wideField("Accepted for", days),
 		formHelp("The exception ends sooner if the job's target, drives, services or network change. Required checks cannot be accepted."))
 	d = ui.NewDrawer("Accept \""+c.Title+"\"", body, cancel, save).Center(520)
 	d.SetFootLead(grow(status), nil)

@@ -1457,8 +1457,8 @@ func (r *Replicate) cfOffActions(p *CfPause, o cfOpts) ui.Widget {
 	user := formInput("", 0)
 	pass := formInput("", 0)
 	pass.Password = true
-	addrF := formField("iDRAC or iLO address", addr)
-	fields := ui.HBox(8, grow(addrF), grow(formField("User name", user)), grow(formField("Password", pass)))
+	addrF := wideField("iDRAC or iLO address", addr)
+	fields := ui.HBox(8, grow(addrF), grow(wideField("User name", user)), grow(wideField("Password", pass)))
 	fields.Align = ui.AlignEnd
 	keep := formHelp("The account is used for this and kept only while the application runs, unless Remember sign-ins is on. It works from a workgroup computer too.")
 	thumb := ""

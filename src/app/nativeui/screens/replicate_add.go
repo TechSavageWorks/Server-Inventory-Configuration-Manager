@@ -143,7 +143,7 @@ func (a *rpAdd) build() {
 	a.findHost = formInput("app01.example.com", 0)
 	a.findHost.OnEnter = func() { a.findAgents(false) }
 	a.findBtn = ui.SecondaryButton("Find agents", "", func() { a.findAgents(false) })
-	fh := formField("Look on one computer (for another subnet; leave empty to ask this network)", a.findHost)
+	fh := smallField("Look on one computer (for another subnet; leave empty to ask this network)", a.findHost)
 	fh.Base().Grow = 1
 	findRow := ui.HBox(8, fh, a.findBtn)
 	findRow.Align = ui.AlignEnd
@@ -159,17 +159,16 @@ func (a *rpAdd) build() {
 	a.helpLinux = formHelp("Installs over SSH as a systemd service, from simm-agent-linux-amd64 beside this program. Use root or an account that may use sudo.")
 	a.helpLinux.Base().Tooltip = "Runs on this computer and installs the agent as a systemd service on each server over SSH, using simm-agent-linux-amd64 from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run sudo ./simm-agent-linux-amd64 --agent-install on the server and add it below."
 	pick := ui.SecondaryButton("Pick servers…", "", func() { a.openPicker() })
-	pickRow := ui.HBox(8, pick, formHelp("From Active Directory, Discovery, recorded hosts and agents on this network, with installed agents marked."))
-	pickRow.Align = ui.AlignCenter
+	pickRow := ui.VBox(8, ui.HBox(0, pick, ui.Spacer()), formHelp("From Active Directory, Discovery, recorded hosts and agents on this network, with installed agents marked."))
 	a.hosts = ui.NewTextArea("app01.example.com\nsql01.example.com", func(string) { a.sync() })
-	a.hosts.Rows = 3
+	a.hosts.Rows, a.hosts.FontSize = 3, 10.66
 	a.user = formInput("EXAMPLE\\admin", 0)
 	a.pass = formInput("", 0)
 	a.pass.Password = true
 	a.pass.OnEnter = func() { a.startPush(a.hosts.Value, false) }
 	a.userLabel = ui.Text("Account", 12, ui.WeightSemibold, ui.ToneText)
 	a.userF = ui.VBox(4, a.userLabel, a.user)
-	passF := formField("Password", a.pass)
+	passF := smallField("Password", a.pass)
 	a.userF.Base().Grow, passF.Base().Grow = 1, 1
 	a.sign = &installSignIn{user: a.user, pass: a.pass, userF: a.userF, passF: passF, platform: a.platform, relayout: r.relayout,
 		admin: "Your account needs administrator rights on each server. Windows signs you in to it with Kerberos over WinRM."}
@@ -180,8 +179,8 @@ func (a *rpAdd) build() {
 	a.port.SetValue("44390")
 	a.sshPort = formInput("", 0)
 	a.sshPort.SetValue("22")
-	portF := formField("Agent port", a.port)
-	a.sshF = formField("SSH port", a.sshPort)
+	portF := smallField("Agent port", a.port)
+	a.sshF = smallField("SSH port", a.sshPort)
 	portF.Base().Grow, a.sshF.Base().Grow = 1, 1
 	a.results = ui.VBox(6)
 	a.log = &ui.TextArea{ReadOnly: true, Mono: true, FontSize: 12, Radius: 8, Fill: logFill, Line: logLine, Ink: logInk}
@@ -194,9 +193,9 @@ func (a *rpAdd) build() {
 	install := card("Install the agent on the servers you are copying",
 		withTip(formHelp("Only the source servers get the agent."), "The new machines run a receiver instead, which a job starts for you under Where the copy goes."),
 		find,
-		formField("The servers run", a.platform), a.helpWin, a.helpLinux,
+		smallField("The servers run", a.platform), a.helpWin, a.helpLinux,
 		pickRow,
-		formField("Servers (names or addresses, one per line or separated by commas)", a.hosts),
+		smallField("Servers (names or addresses, one per line or separated by commas)", a.hosts),
 		a.sign.box,
 		ui.HBox(12, a.userF, passF),
 		ui.HBox(12, portF, a.sshF),
@@ -210,9 +209,9 @@ func (a *rpAdd) build() {
 	a.tPass = formInput("", 0)
 	a.tPass.Password = true
 	a.tPass.OnEnter = a.pushTarget
-	th, tf := formField("Server name or address", a.tHost), formField("Storage folder (optional)", a.tFolder)
+	th, tf := smallField("Server name or address", a.tHost), smallField("Storage folder (optional)", a.tFolder)
 	th.Base().Grow, tf.Base().Grow = 1, 1
-	tu, tp := formField("Account", a.tUser), formField("Password", a.tPass)
+	tu, tp := smallField("Account", a.tUser), smallField("Password", a.tPass)
 	tu.Base().Grow, tp.Base().Grow = 1, 1
 	winOnly := ui.NewSelect([]ui.Option{{Value: "windows", Text: "Windows"}}, "windows", nil)
 	a.tSign = &installSignIn{user: a.tUser, pass: a.tPass, userF: tu, passF: tp, platform: winOnly, relayout: r.relayout,
@@ -231,17 +230,17 @@ func (a *rpAdd) build() {
 	a.tFields.Changed = a.sync
 	a.tFields.AcceptPaste(r.api, r.onUI)
 	a.tFinder = NewReceiverFinder(r.api, r.onUI, r.relayout, a.tFields)
-	ta, tc := formField("Target address", a.tFields.Address), formField("Pairing code", a.tFields.Code)
+	ta, tc := smallField("Target address", a.tFields.Address), smallField("Pairing code", a.tFields.Code)
 	ta.Base().Grow, tc.Base().Grow = 1, 1
 	a.tAdminKey = formInput("", 0)
 	a.tAdminKey.Password = true
-	adminKey := formField("Administration key (leave empty to only copy disks to it)", a.tAdminKey)
+	adminKey := smallField("Administration key (leave empty to only copy disks to it)", a.tAdminKey)
 	adminKey.Base().Hidden = !strictSecurity
 	a.tPair = ui.PrimaryButton("Pair target", a.pairTarget)
 	a.tAddState = formHelp("")
 	pairCard := card("Or pair a target that is already running",
 		formHelp("If you already set up a Target service on another Windows server or receiver ISO, look it up on this network or paste its address, certificate thumbprint and pairing code."),
-		a.tFinder.Widget(), ui.HBox(12, ta, tc), adminKey, formField("Certificate thumbprint", a.tFields.Thumb), ui.HBox(0, a.tPair, ui.Spacer()), a.tAddState)
+		a.tFinder.Widget(), ui.HBox(12, ta, tc), adminKey, smallField("Certificate thumbprint", a.tFields.Thumb), ui.HBox(0, a.tPair, ui.Spacer()), a.tAddState)
 	a.tgtPane = ui.VBox(10, startCard, pairCard)
 
 	// Foot: Set up this computer… on the left, then the status, Stop
@@ -540,19 +539,7 @@ func (a *rpAdd) renderFound() {
 	if a.r.state != nil {
 		console = a.r.state.ConsoleVersion
 	}
-	cell := func(t string, w float64, mono bool) *ui.Label {
-		l := ui.Text(t, 12, ui.WeightNormal, ui.ToneText)
-		l.Mono, l.FixedW = mono, w
-		return l
-	}
-	var rows []ui.Widget
-	if len(a.found) > 0 {
-		h := ui.HBox(8, cell("Server", 150, false), cell("Agent", 110, false), cell("Port", 50, false), cell("Certificate", 80, false), cell("State", 0, false))
-		for _, w := range h.Children {
-			w.(*ui.Label).Weight, w.(*ui.Label).Tone = ui.WeightSemibold, ui.ToneMuted
-		}
-		rows = append(rows, h)
-	}
+	var rows [][]any
 	for _, f := range a.found {
 		f := f
 		host := f.Host
@@ -598,15 +585,16 @@ func (a *rpAdd) renderFound() {
 		if older {
 			b.Tooltip = "Signs in to " + host + " with the account chosen below and installs this console's version. Its port and jobs are kept."
 		}
-		tc := cell(short, 80, true)
-		tc.Base().Tooltip = thumb
-		st := cell(state, 0, false)
-		st.Wrap, st.Grow, st.Shrink = true, 1, true
-		row := ui.HBox(8, cell(host, 150, false), cell(os+f.Version, 110, false), cell(strconv.Itoa(f.Port), 50, false), tc, st, b)
-		row.Align = ui.AlignCenter
-		rows = append(rows, row)
+		cert := bodyText(short, 12, ui.WeightNormal, "#1b2942")
+		cert.Mono, cert.Tooltip = true, thumb
+		rows = append(rows, []any{host, os + f.Version, strconv.Itoa(f.Port), cert, state, b})
 	}
-	a.findRows.Children = rows
+	a.findRows.Children = nil
+	if len(rows) > 0 {
+		t := vmTable([]string{"Server", "Agent", "Port", "Certificate", "State", ""}, rows)
+		t.Cols.Key = "rpFindRows"
+		a.findRows.Children = []ui.Widget{t}
+	}
 	a.findRows.Hidden = len(rows) == 0
 }
 
@@ -813,9 +801,9 @@ func (a *rpAdd) openAddByKey(host string) {
 	}
 	addr.OnChange, thumb.OnChange, key.OnChange = sync, sync, sync
 	d := ui.NewDrawer("Add an agent by its key", ui.VBox(10,
-		formField("Server (name or address, with :port if not 44390)", addr),
-		formField("Certificate thumbprint", thumb),
-		formField("Agent key", key), status), run)
+		smallField("Server (name or address, with :port if not 44390)", addr),
+		smallField("Certificate thumbprint", thumb),
+		smallField("Agent key", key), status), run)
 	d.Kind = ui.DrawerFold
 	closeFn := d.Open(r.ctx)
 	d.OnClose = func() { key.SetValue("") }

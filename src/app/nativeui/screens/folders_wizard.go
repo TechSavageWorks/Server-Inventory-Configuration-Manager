@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -123,21 +122,19 @@ func (f *ReplicateFolders) OpenWizard(j *FfJob, closed func(saved bool)) {
 		}
 	})
 	wz.next = ui.PrimaryButton("Next", wz.onNext)
-	wz.foot = ui.NewWizardFooter(wz.back, wz.next)
+	wz.foot = ui.NewWizardFooter(wz.next)
+	wz.foot.Children = append([]ui.Widget{wz.back}, wz.foot.Children...)
 	frame := ui.VBox(10, wz.stepper, wz.scroll, wz.foot)
-	h := 560.0
-	if ws := f.ctx.WindowSize(); ws.H > 0 {
-		h = math.Max(360, math.Min(ws.H-130, 620))
+	wz.scroll.Between = func(x *ui.Ctx) (float64, float64) {
+		_, most := wizardStepH(x)
+		return 0, most
 	}
-	frame.FixedH = h
 	title := "New folder replication job"
 	if j != nil {
 		title = "Change " + j.Name
 	}
 	wz.dlg = ui.NewDialog(title, frame)
-	wz.dlg.Width, wz.dlg.HeadH, wz.dlg.TitleSize, wz.dlg.PadX = 960, 48, 14, 14
-	wz.dlg.SetPadding(ui.Insets{Top: 10, Right: 14, Bottom: 12, Left: 14}, ui.Insets{})
-	wz.dlg.UseCloseText("Close")
+	wizardWindow(wz.dlg)
 	wz.dlg.OnClose = func() {
 		if f.wz == wz {
 			f.wz = nil

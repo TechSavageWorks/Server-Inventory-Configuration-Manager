@@ -36,6 +36,10 @@ type Drawer struct {
 	// buttons; the box is left out while it is empty.
 	say    *Label
 	sayBox *Box
+	// saidNothing is set while hideSay keeps the empty status line away.
+	saidNothing bool
+	// look is a larger window's own look (SetLook).
+	look *DrawerLook
 	// footRight puts a center window's buttons at the right and leaves out
 	// the head's Close (.restore-dialog-actions).
 	footRight bool
@@ -192,6 +196,11 @@ func (d *Drawer) SetHead(side, below Widget) {
 	d.head.Align = AlignStart
 }
 
+// SetHeadButton shows b in the head, left of Close.
+func (d *Drawer) SetHeadButton(b *Button) {
+	d.head.Children = []Widget{d.text, b, d.close}
+}
+
 // SetFootLead puts lead at the footer's left (the page's margin-right:auto
 // button, Set up this computer…) and, when status is not nil, uses it as
 // the footer's status line in place of SetStatus's.
@@ -266,6 +275,9 @@ func (d *Drawer) Place(x *Ctx, win Rect) Rect {
 		return Rect{win.Right() - w, win.Y + top, w, win.H - top - 24}
 	}
 	if d.Kind == DrawerCenter {
+		if x != nil {
+			d.ui = x.UI
+		}
 		w := math.Min(d.Width, win.W-32)
 		h := math.Min(d.centerH(x, w), win.H-32)
 		return Rect{math.Round(win.X + (win.W-w)/2), math.Round(win.Y + (win.H-h)/2), w, h}
@@ -382,10 +394,37 @@ func (d *Drawer) headH() float64 {
 	return drawerHeadH
 }
 
+// hideSay takes a small action window's empty status line, the last line
+// of its body, out of the layout until it says something.
+func (d *Drawer) hideSay() {
+	in, ok := d.body.Children[0].(*Box)
+	if !ok || len(in.Children) < 2 {
+		return
+	}
+	l, ok := in.Children[len(in.Children)-1].(*Label)
+	if !ok || (l.Hidden && !d.saidNothing) {
+		return
+	}
+	d.saidNothing = l.Text == ""
+	if l.Weight == WeightNormal && l.Tone == ToneBad {
+		l.Weight = WeightSemibold
+	}
+	l.Hidden = d.saidNothing
+}
+
 func (d *Drawer) style() {
-	if d.TitleSize > 0 {
-		d.title.Size, d.title.Weight = d.TitleSize, WeightSemibold
-		d.sub.Size = 10.5
+	if d.look == nil {
+		ScaleText(d.body)
+		ScaleText(d.foot)
+	}
+	if d.Kind == DrawerCenter {
+		d.hideSay()
+	}
+	if d.TitleSize > 0 || d.Kind == DrawerDialog {
+		if d.title.Size, d.title.Weight = d.TitleSize, WeightSemibold; d.TitleSize == 0 {
+			d.title.Size, d.title.FzMin = 16, 10.5
+		}
+		d.sub.Size, d.sub.FzMin = 12, 10.5
 		d.close.Height, d.close.ExactHeight, d.close.FontSize = 28, true, 12
 	}
 	switch d.Kind {
@@ -402,13 +441,16 @@ func (d *Drawer) style() {
 		if d.sayBox != nil {
 			d.sayBox.Hidden = d.say.Hidden || d.say.Text == ""
 		}
-		d.title.Size, d.title.Weight = 13.12, WeightBold
+		d.title.Size, d.title.FzMin, d.title.Weight = 16, 10.5, WeightBold
 		d.close.Height, d.close.ExactHeight, d.close.FontSize = 28, true, 12
 		d.head.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
 		d.body.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
 		d.foot.Style.Padding = Insets{Top: 6.6, Right: 12.6, Bottom: 12.6, Left: 12.6}
 		if d.footRight {
 			d.foot.Style.Padding = Insets{Top: 7, Right: 12.6, Bottom: 9.8, Left: 12.6}
+		}
+		if d.look != nil {
+			d.lookStyle()
 		}
 	}
 }
@@ -494,7 +536,17 @@ func (d *Drawer) paintCenter(x *Ctx, c Canvas) {
 	r := d.Bounds
 	BoxShadow(c, r, 14, 18, 50, Color{15, 23, 42, 71}) // 0 18px 50px rgba(15,23,42,.28)
 	c.FillRoundRect(r, 14, t.Themed(drawerFill, TwinFill))
-	c.FillRect(Rect{r.X + 1, d.head.Bounds.Bottom(), r.W - 2, 1}, t.Themed(Hex("#e3e8ef"), TwinFill))
+	line := t.Themed(Hex("#e3e8ef"), TwinFill)
+	if d.look == nil || !d.look.NoLine {
+		c.FillRect(Rect{r.X + 1, d.head.Bounds.Bottom(), r.W - 2, 1}, line)
+	}
+	if d.look != nil && !d.foot.Hidden {
+		fb := d.foot.Bounds
+		if d.look.FootFill != "" {
+			FillGradient(c, Rect{r.X + 1, fb.Y, r.W - 2, r.Bottom() - fb.Y - 1}, 0, 0, 13, 13, 0, t.Themed(Hex(d.look.FootFill), TwinFill), t.Themed(Hex(d.look.FootFill), TwinFill))
+		}
+		c.FillRect(Rect{r.X + 1, fb.Y, r.W - 2, 1}, line)
+	}
 	c.PushClip(r)
 	PaintChildren(x, c, &d.Node)
 	c.PopClip()

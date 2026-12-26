@@ -53,8 +53,21 @@ func formHelp(s string) *ui.Label {
 	return l
 }
 
+// formField is .vm-field: its name over the input, which stops at 520 px.
 func formField(label string, w ui.Widget) ui.Widget {
-	l := ui.Text(label, 11.5, ui.WeightNormal, ui.ToneText)
+	switch w.(type) {
+	case *ui.TextField, *ui.Select, *ui.TextArea:
+		if n := w.Base(); n.FixedW == 0 && n.MaxW == 0 {
+			w = capWide(520, w)
+		}
+	}
+	return wideField(label, w)
+}
+
+// wideField is a .vm-field whose input takes the whole width, as the
+// windows with their own field rules have it.
+func wideField(label string, w ui.Widget) ui.Widget {
+	l := ui.Text(label, 14, ui.WeightNormal, ui.ToneText)
 	l.Wrap, l.FzMin = true, 10.5
 	return ui.VBox(4, l, w)
 }
@@ -71,10 +84,10 @@ func pageField(label string, w ui.Widget) ui.Widget {
 func (j *Jobs) openWave(x *ui.Ctx, rows []JobRow) {
 	num := ui.NewTextField("", nil)
 	num.SetValue("1")
-	num.Height, num.FixedW = 28, 90
+	num.Height, num.MaxW = 28, 260
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	body := ui.VBox(12, formHelp("Cut over in waves uses these numbers: wave 1 first, then wave 2 after the gap you choose. VMs in a Migration plan keep the wave in their plan; agent replication jobs keep it on this console. 0 takes them out of any wave."),
-		formField("Wave (0 to 99)", num), status)
+		formField("Wave (0 to 99)", upTo(260, num)), status)
 	run := ui.PrimaryButton("Set wave", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("Put the selected servers in a wave", body, run, cancel).Center(520)
@@ -111,14 +124,11 @@ func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
 	}
 	sw := ui.NewSelect([]ui.Option{{Value: "", Text: "Disconnected (recommended)"}}, "", nil)
 	sw.PageLook = true
-	what := "will get a test VM"
+	what := "I understand " + plural(n, "test VM") + " will be started"
 	if !test {
-		what = "will have their test VMs removed"
-		if n == 1 {
-			what = "will have its test VM removed"
-		}
+		what = "I understand the test VMs of " + plural(n, "server") + " are removed"
 	}
-	tick := typedAs(ui.NewConfirmTick(fmt.Sprintf("I understand %s %s", plural(n, "server"), what), nil), strconv.Itoa(n), countLabel(n, "servers"))
+	tick := typedAs(ui.NewConfirmTick(what, nil), strconv.Itoa(n), countLabel(n, "servers"))
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	kids := []ui.Widget{formHelp(help)}
 	if test {

@@ -597,7 +597,7 @@ func NewWizardFooter(buttons ...Widget) *WizardFooter {
 	f := &WizardFooter{}
 	f.Why = &Label{Size: 10.5}
 	f.Why.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(Hex("#596b80"), TwinText) }
-	f.Why.Grow, f.Why.Shrink = 1, true
+	f.Why.Grow, f.Why.Shrink, f.Why.Wrap = 1, true, true
 	f.Axis, f.Align, f.Gap = AxisRow, AlignCenter, 8.4
 	f.Children = append([]Widget{f.Why}, buttons...)
 	f.Style.Padding = Insets{Top: 7}

@@ -84,8 +84,8 @@ func BootRunOf(st *PlansState, id string) *BootRun {
 // title and a text Close in its head and no footer.
 func actDialog(x *ui.Ctx, title string, body ui.Widget) *ui.Dialog {
 	d := ui.NewDialog(title, body)
-	d.Width, d.HeadH, d.TitleSize, d.PadX = 760, 48, 14, 14
-	d.SetPadding(ui.Insets{Top: 12, Right: 14, Bottom: 14, Left: 14}, ui.Insets{})
+	d.Width, d.HeadH, d.TitleSize, d.PadX = 760, 48.6, 13.12, 12.6
+	d.SetPadding(ui.Insets{Top: 9.8, Right: 12.6, Bottom: 12.6, Left: 12.6}, ui.Insets{})
 	d.UseCloseText("Close")
 	d.BodyMaxH = func(h float64) float64 { return h - 120 }
 	return d

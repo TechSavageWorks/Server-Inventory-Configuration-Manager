@@ -138,15 +138,9 @@ type Reports struct {
 func OpenReports(x *ui.Ctx, api API, places *Places, post func(func())) *Reports {
 	r := newReports(api, places, post)
 	r.ctx = x
-	h := 560.0
-	if ws := x.WindowSize(); ws.H > 0 {
-		h = math.Max(360, math.Min(ws.H-130, 620))
-	}
-	r.frame.FixedH = h
+	r.scroll.Between = wizardStepH
 	r.dlg = ui.NewDialog("Write reports", r.frame)
-	r.dlg.Width, r.dlg.HeadH, r.dlg.TitleSize, r.dlg.PadX = 960, 48, 14, 14
-	r.dlg.SetPadding(ui.Insets{Top: 10, Right: 14, Bottom: 12, Left: 14}, ui.Insets{})
-	r.dlg.UseCloseText("Close")
+	wizardWindow(r.dlg)
 	r.dlg.OnClose = func() { r.closed = true }
 	r.dlg.Show(x)
 	r.why("Reading the reports this version writes…", false)
@@ -370,9 +364,9 @@ func (r *Reports) canGo(i int) bool {
 func (r *Reports) why(text string, bad bool) {
 	r.foot.Why.Text = text
 	r.foot.Why.ColorFn = nil
-	r.foot.Why.Tone = ui.ToneMuted
+	r.foot.Why.Tone, r.foot.Why.Weight = ui.ToneMuted, ui.WeightNormal
 	if bad {
-		r.foot.Why.Tone = ui.ToneBad
+		r.foot.Why.Tone, r.foot.Why.Weight = ui.ToneBad, ui.WeightSemibold
 	}
 }
 

@@ -32,6 +32,9 @@ type Select struct {
 	// (#asToolbar .as-inline select).
 	PageLook bool
 	Medium   bool
+	// SolidOff keeps a disabled PageLook select's text full and grays its
+	// box (#growDialog's select:disabled).
+	SolidOff bool
 	// FontSize replaces the 12 px text and Pad the 7 px left padding (the
 	// Settings window's selects: the browser's own 4 px inset and a 22 px
 	// arrow), so long choices keep more of their words.
@@ -83,7 +86,7 @@ func (s *Select) Measure(x *Ctx, avail Size) Size {
 		return Size{math.Ceil(w) + 6 + 20, 26}
 	}
 	if s.PageLook {
-		return Size{math.Ceil(w) + 9 + 20 + 2, 28}
+		return Size{math.Ceil(w) + 9 + 20 + 2, h}
 	}
 	if s.Pad > 0 {
 		return Size{math.Ceil(w) + s.Pad + 22 + 2, h}
@@ -145,14 +148,20 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 func (s *Select) paintPage(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := s.Bounds
-	c.FillRoundRect(r, 6, t.Input)
+	fill := t.Input
+	if s.Disabled && s.SolidOff {
+		fill = t.Themed(Hex("#f0f4fa"), TwinFill)
+	}
+	c.FillRoundRect(r, 6, fill)
 	c.StrokeRoundRect(r, 6, 1, t.FieldLine)
-	f := t.SansFont(12, WeightNormal)
+	f := s.font(x)
 	if s.Medium {
 		f = t.SansFont(12, WeightMedium)
 	}
 	col := t.FieldInk
-	if s.Disabled {
+	if s.Disabled && s.SolidOff {
+		col = t.Themed(Hex("#354866"), TwinText)
+	} else if s.Disabled {
 		col = col.WithAlpha(0.45)
 	}
 	TextCentered(c, f, col, r.X+10, r, TextFits(c, f, s.text(), r.W-10-21))

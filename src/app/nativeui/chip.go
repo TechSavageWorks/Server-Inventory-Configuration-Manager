@@ -58,6 +58,8 @@ type Chip struct {
 	PadX, PadY float64
 	// Dashed is the unconfirmed role's dashed border (.role-badge.guess).
 	Dashed bool
+	// Strong draws a chip's words semibold.
+	Strong bool
 }
 
 // NewChip makes a status chip.
@@ -110,7 +112,7 @@ func (c *Chip) font() Font {
 	if c.Dashed {
 		return Font{Family: "Segoe UI", Size: 10.5, Weight: 500}
 	}
-	if c.Role {
+	if c.Role || c.Strong {
 		return Font{Family: "Segoe UI", Size: 10.5, Weight: WeightSemibold}
 	}
 	return Font{Family: "Segoe UI", Size: 10.5, Weight: WeightNormal}

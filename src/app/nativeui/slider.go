@@ -49,7 +49,8 @@ func (s *Slider) Paint(x *Ctx, c Canvas) {
 	tx := x0 + (x1-x0)*s.frac()
 	accent := t.Accent
 	if s.Disabled {
-		accent = accent.WithAlpha(0.45)
+		// The browser draws a disabled range in gray.
+		accent = Mix(t.Text, 0.3, t.Input)
 	}
 	c.FillRoundRect(Rect{x0 - 2, cy - 2, x1 - x0 + 4, 4}, 2, Mix(t.Text, 0.22, t.Input))
 	c.FillRoundRect(Rect{x0 - 2, cy - 2, tx - x0 + 2, 4}, 2, accent)

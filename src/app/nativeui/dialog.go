@@ -131,6 +131,7 @@ func (d *Dialog) width() float64 {
 const dialogHeadH = 72
 
 func (d *Dialog) Measure(x *Ctx, avail Size) Size {
+	ScaleText(d.body)
 	w := math.Min(d.width(), avail.W)
 	b := MeasureOf(x, d.body, Size{w - 2, math.Inf(1)})
 	if d.BodyMaxH != nil && !math.IsInf(avail.H, 1) {

@@ -325,24 +325,24 @@ func (c *rpcoCtx) build() {
 	c.old = formInput("Look up in DNS", 0)
 	c.auto = ui.NewCheckbox("Apply approved records automatically at supported cutovers", true, nil)
 	c.dnsBox = ui.VBox(8,
-		endRow(grow(formField("Windows DNS server", c.dnsServer)), grow(formField("Server DNS name", c.host))),
-		endRow(grow(formField("Zone if using a short name", c.zone)), grow(formField("Current IP (optional)", c.old))),
+		endRow(grow(wideField("Windows DNS server", c.dnsServer)), grow(wideField("Server DNS name", c.host))),
+		endRow(grow(wideField("Zone if using a short name", c.zone)), grow(wideField("Current IP (optional)", c.old))),
 		c.auto, formHelp("Save first, then preview and approve the exact records. Rollback uses the saved original records."))
-	c.changeBox = ui.VBox(8, formField("New IPv4 address and subnet mask", c.address),
+	c.changeBox = ui.VBox(8, wideField("New IPv4 address and subnet mask", c.address),
 		formHelp("Configure this address on the new server separately. This plan does not change network adapters."), c.dns, c.dnsBox)
 	c.netNote = formHelp("")
 	c.name = pageSelect([]ui.Option{{Value: "source", Text: "Keep the old server's name"}, {Value: "target", Text: "Keep the new server's name"}, {Value: "new", Text: "Give it a new name"}}, "source")
 	c.newName = formInput("APP02", 0)
-	c.newNameF = formField("New computer name", c.newName)
+	c.newNameF = wideField("New computer name", c.newName)
 	c.nameNote = formHelp("")
-	c.nameBox = ui.VBox(8, formField("Computer name after the move", c.name), c.newNameF, c.nameNote)
+	c.nameBox = ui.VBox(8, wideField("Computer name after the move", c.name), c.newNameF, c.nameNote)
 	src := ""
 	if c.sourceIP != "" {
 		src = "Source connection - " + c.sourceIP
 	}
 	head := ui.HBox(8, ui.Text("Network and DNS", 12.5, ui.WeightBold, ui.ToneText), ui.Spacer(), formHelp(src))
 	head.Align = ui.AlignCenter
-	netKids := []ui.Widget{head, formField("Will the server keep its IP address?", c.network), c.changeBox, c.netNote, c.nameBox}
+	netKids := []ui.Widget{head, wideField("Will the server keep its IP address?", c.network), c.changeBox, c.netNote, c.nameBox}
 	if c.editor == nil {
 		jd := ui.SecondaryButton("Review DNS records and rollback", "", func() {
 			if c.dirty {
@@ -358,7 +358,7 @@ func (c *rpcoCtx) build() {
 	// Shadow copies and Previous Versions.
 	c.storage = pageSelect([]ui.Option{{Value: "review", Text: "Review recommendations"}, {Value: "match", Text: "Match safe limits and existing schedules"}, {Value: "custom", Text: "Customize by drive"}, {Value: "skip", Text: "Leave unchanged"}, {Value: "later", Text: "Decide at cutover"}}, "review")
 	c.drives = ui.VBox(8)
-	c.storageF = formField("After the replacement starts", c.storage)
+	c.storageF = wideField("After the replacement starts", c.storage)
 	c.storageF.Base().Hidden = c.post != nil
 	c.auditNote = formHelp("")
 	stKids := []ui.Widget{ui.Text("Shadow copies and Previous Versions", 12.5, ui.WeightBold, ui.ToneText),
@@ -654,7 +654,7 @@ func (c *rpcoCtx) drawDrives(d VSSAnswer) {
 		}
 		sched := ui.NewCheckbox(schedText, dr.Schedule, func(bool) { c.dirty = true })
 		c.driveGB[k], c.driveSched[k] = gb, sched
-		gbF := formField("Maximum GB", gb)
+		gbF := wideField("Maximum GB", gb)
 		gbRow := ui.HBox(12, gbF, sched)
 		gbRow.Align = ui.AlignEnd
 		title := ui.Text(k+":  "+tagText, 12.5, ui.WeightSemibold, ui.ToneText)

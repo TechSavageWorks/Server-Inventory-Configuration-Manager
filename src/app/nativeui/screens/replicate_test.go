@@ -370,7 +370,7 @@ func TestReplicateAddServer(t *testing.T) {
 	if !strings.Contains(a.findStatus.Text, "2 agents answered") {
 		t.Fatalf("find status %q", a.findStatus.Text)
 	}
-	if len(a.findRows.Children) != 3 {
+	if tb, ok := a.findRows.Children[0].(*vmTableW); !ok || len(tb.cells) != 2 {
 		t.Fatalf("find rows %d", len(a.findRows.Children))
 	}
 	if !a.push.Disabled {
@@ -1728,7 +1728,7 @@ func TestReplicateNative(t *testing.T) {
 		t.Fatal("applied without the confirmations")
 	}
 	w.ask("refresh", nil)
-	q.drain(func() bool { return !w.busy && w.stepper.Steps[2].State == ui.StepCurrent })
+	q.drain(func() bool { return !w.busy && w.stepper.At == 2 })
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-native-status")
 	w.closed = true

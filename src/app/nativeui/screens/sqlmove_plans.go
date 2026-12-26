@@ -806,12 +806,12 @@ func (s *SqlMove) openCut(planID, act string) {
 	}
 	kids := []ui.Widget{}
 	if who != "" {
-		kids = append(kids, ui.Text(who, 12.5, ui.WeightSemibold, ui.ToneText))
+		kids = append(kids, mvNote(who))
 	}
 	kids = append(kids, formHelp(sqCutTexts[act]))
-	at := whenInput(240)
+	at := whenInput(0)
 	if act == "schedule" {
-		kids = append(kids, cardField("At (this computer's time)", ui.HBox(0, at, ui.Spacer())))
+		kids = append(kids, formField("At (this computer's time)", at))
 	}
 	what := "database"
 	if n != 1 {
@@ -820,7 +820,7 @@ func (s *SqlMove) openCut(planID, act string) {
 	tick := ui.NewConfirmTick("I understand the "+what+" ticked stop on one server and run on the other", nil)
 	typedAs(tick, strconv.Itoa(n), countLabel(n, "databases"))
 	tick.Hidden = ui.ConfirmStyle == "none" || ui.ConfirmStyle == "prompt"
-	why := formHelp("")
+	why := bodyText("", 14, ui.WeightNormal, "#7a5410")
 	status := formHelp("")
 	status.Hidden = true
 	kids = append(kids, tick, why, status)

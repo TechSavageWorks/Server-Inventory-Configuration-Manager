@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -470,20 +471,14 @@ func (e *rpEditor) renderChecks() []rpCheck {
 			if n != 1 && (lv == "warn" || lv == "error") {
 				t += "s"
 			}
-			totals = append(totals, ui.NewChip(t, tones[lv]))
+			chip := ui.NewChip(t, tones[lv])
+			chip.Strong = true
+			totals = append(totals, chip)
 		}
 	}
 	e.checkTotals.Children = totals
 	// Version strip (mcRender).
-	var peers []ui.Widget
-	for _, p := range e.compat.Peers {
-		v := p.Version
-		if v == "" {
-			v = "Version unknown"
-		}
-		peers = append(peers, &rpPeerBox{P: p, V: v})
-	}
-	e.mcPeers.Children = peers
+	e.mcPeers.Peers = e.compat.Peers
 	missing, known := 0, 0
 	for _, f := range e.compat.Checks {
 		switch f.Support {
@@ -502,7 +497,7 @@ func (e *rpEditor) renderChecks() []rpCheck {
 	case len(e.compat.Checks) > 0:
 		sum = fmt.Sprintf("%d of %d selected features confirmed", known, len(e.compat.Checks))
 	}
-	e.mcSummary.Text = "Check selected features: " + sum
+	e.mcSummary.Text = sum
 	msg := e.mcError
 	if m := strings.Join(e.compat.Messages, " "); m != "" {
 		msg = strings.TrimSpace(msg + " " + m)
@@ -529,46 +524,96 @@ func (e *rpEditor) renderChecks() []rpCheck {
 	return checks
 }
 
-// rpPeerBox is one .mc-peer: the role, its version and the detail, with
-// the state's left edge.
-type rpPeerBox struct {
+// rpPeersW is #mcPeers: a grid of equal columns, each at least 152 px, one
+// for each side with its role, version (a dot for its state) and detail.
+type rpPeersW struct {
 	ui.Node
-	P rpPeer
-	V string
+	Peers []rpPeer
 }
 
-func (b *rpPeerBox) fonts(x *ui.Ctx) (ui.Font, ui.Font) {
-	return x.Theme.SansFont(11, ui.WeightNormal), x.Theme.SansFont(12.5, ui.WeightBold)
+func (b *rpPeersW) fonts(x *ui.Ctx) (ui.Font, ui.Font) {
+	base := x.FzSize(14, 10.5)
+	return x.Theme.SansFont(base*0.92, ui.WeightNormal), x.Theme.SansFont(base*1.02, 630)
 }
 
-func (b *rpPeerBox) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
-	small, big := b.fonts(x)
-	w := x.Measure(small, b.P.Title).W
-	if v := x.Measure(big, b.V).W; v > w {
-		w = v
+func (b *rpPeersW) grid(w float64) (cols, rows int) {
+	cols = int(math.Max(1, math.Floor((w+1)/153)))
+	if n := len(b.Peers); cols > n && n > 0 {
+		cols = n
 	}
-	if v := x.Measure(small, b.P.Detail).W; v > w {
-		w = v
-	}
-	return ui.Size{W: w + 22, H: 54}
+	return cols, (len(b.Peers) + cols - 1) / cols
 }
 
-func (b *rpPeerBox) Layout(_ *ui.Ctx, r ui.Rect) { b.Bounds = r }
+func (b *rpPeersW) lines(x *ui.Ctx) (small, big float64) {
+	s, g := b.fonts(x)
+	return s.Size * 1.45, g.Size * 1.45
+}
 
-func (b *rpPeerBox) Paint(x *ui.Ctx, c ui.Canvas) {
+func (b *rpPeersW) rowH(x *ui.Ctx) float64 {
+	s, g := b.lines(x)
+	return math.Round(26 + 2*s + g)
+}
+
+func (b *rpPeersW) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	_, rows := b.grid(avail.W)
+	if rows == 0 {
+		return ui.Size{W: avail.W}
+	}
+	return ui.Size{W: avail.W, H: float64(rows)*(b.rowH(x)+1) - 1}
+}
+
+func (b *rpPeersW) Layout(_ *ui.Ctx, r ui.Rect) { b.Bounds = r }
+
+func (b *rpPeersW) Paint(x *ui.Ctx, c ui.Canvas) {
+	if len(b.Peers) == 0 {
+		return
+	}
 	t, r := x.Theme, b.Bounds
 	small, big := b.fonts(x)
-	edge := map[string]ui.Color{"pass": ui.Hex("#1d8a52"), "error": ui.Hex("#c2413a"), "warn": ui.Hex("#b26b00"), "unknown": ui.Hex("#8a98ad")}[b.P.State]
-	c.FillRoundRect(r, 7, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
-	c.StrokeRoundRect(r, 7, 1, t.Themed(ui.Hex("#dbe3ed"), ui.TwinFill))
-	c.FillRect(ui.Rect{X: r.X, Y: r.Y + 4, W: 3, H: r.H - 8}, edge)
-	muted := t.Themed(ui.Hex("#52647c"), ui.TwinText)
-	c.Text(small, muted, r.X+12, r.Y+6, b.P.Title)
-	c.Text(big, t.Themed(ui.Hex("#1b2942"), ui.TwinText), r.X+12, r.Y+20, b.V)
-	c.Text(small, muted, r.X+12, r.Y+37, b.P.Detail)
+	sh, gh := b.lines(x)
+	cols, rows := b.grid(r.W)
+	h := b.rowH(x)
+	const rad = 10
+	line := t.Themed(ui.Hex("#dbe3ed"), ui.TwinFill)
+	c.FillRoundRect(r, rad, line)
+	from, to := t.Themed(ui.Hex("#ffffff"), ui.TwinFill), t.Themed(ui.Hex("#eff6ff"), ui.TwinFill)
+	muted, ink := t.Themed(ui.Hex("#596b80"), ui.TwinText), t.Themed(ui.Hex("#1b2333"), ui.TwinText)
+	dots := map[string]ui.Color{"pass": ui.Hex("#159264"), "warn": ui.Hex("#d89021"), "error": ui.Hex("#dd5350")}
+	at := func(i int) float64 { return r.X + math.Round((r.W+1)*float64(i)/float64(cols)) }
+	for i, p := range b.Peers {
+		col, row := i%cols, i/cols
+		cell := ui.Rect{X: at(col), Y: r.Y + float64(row)*(h+1), H: h}
+		cell.W = at(col+1) - 1 - cell.X
+		on := func(yes bool) float64 {
+			if yes {
+				return rad
+			}
+			return 0
+		}
+		top, bottom, left, right := row == 0, row == rows-1, col == 0, col == cols-1
+		ui.FillGradient(c, cell, on(top && left), on(top && right), on(bottom && right), on(bottom && left), 155, from, to)
+		dot, ok := dots[p.State]
+		if !ok {
+			dot = muted
+		}
+		tx, w := cell.X+12, cell.W-24
+		put := func(f ui.Font, col ui.Color, x0, y, lh float64, s string) {
+			ui.TextCentered(c, f, col, x0, ui.Rect{X: x0, Y: y, W: w, H: lh}, ui.TextFits(c, f, s, w-(x0-tx)))
+		}
+		y := cell.Y + 10
+		put(small, muted, tx, y, sh, p.Title)
+		y += sh + 3
+		c.FillRoundRect(ui.Rect{X: tx, Y: y + gh/2 - 4, W: 8, H: 8}, 4, dot)
+		v := p.Version
+		if v == "" {
+			v = "Version unknown"
+		}
+		put(big, ink, tx+14, y, gh, v)
+		put(small, muted, tx, y+gh+3, sh, p.Detail)
+	}
 }
 
-func (b *rpPeerBox) Event(*ui.Ctx, *ui.Event) bool { return false }
+func (b *rpPeersW) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // mcRefresh is mcRefresh: the agent and the target are asked again, then
 // the state read again.

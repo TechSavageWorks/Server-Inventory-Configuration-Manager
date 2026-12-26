@@ -273,6 +273,12 @@ func (r *Replicate) openVerification(agent, id, tab string) *vrWin {
 	v.nav = &vrNav{onPick: v.pickTab, hover: -1}
 	v.msg = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	v.msg.Wrap = true
+	v.msg.ColorFn = func(x *ui.Ctx) ui.Color {
+		if v.msg.Tone == ui.ToneBad {
+			return x.Theme.Bad
+		}
+		return v.msg.Tone.Color(x.Theme)
+	}
 	v.refresh = ui.SecondaryButton("Refresh", "", func() {
 		if v.tab == "trends" {
 			v.draw()
@@ -285,8 +291,9 @@ func (r *Replicate) openVerification(agent, id, tab string) *vrWin {
 		name = "Saved migration"
 	}
 	v.d = ui.NewDrawer("Verification", ui.VBox(13, v.nav, v.body), v.refresh).Center(800)
-	v.d.SetHead(nil, nil)
 	v.d.SetSub(name)
+	v.d.SetLook(ui.DrawerLook{Mark: "M8 5H5v16h14V5h-3M8 3h8v4H8zM8 14l3 3 5-6", Title: 19, TitleMin: 17, SubSize: 12,
+		PadX: [3]float64{13, 2, 21}, HeadTop: 14, HeadBottom: 11, BodyBottom: 20, FootY: 11, NoLine: true})
 	v.d.SetFootLead(grow(v.msg), nil)
 	v.d.OnClose = func() { v.closed = true; v.stopTimer() }
 	v.closeFn = v.d.Open(r.ctx)
@@ -426,7 +433,12 @@ type vrNav struct {
 
 func (n *vrNav) font(x *ui.Ctx) ui.Font { return x.Theme.SansFont(13, ui.WeightSemibold) }
 
-func (n *vrNav) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 36} }
+func (n *vrNav) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if len(n.items) == 0 {
+		return ui.Size{W: avail.W, H: 1}
+	}
+	return ui.Size{W: avail.W, H: 36}
+}
 
 func (n *vrNav) Layout(x *ui.Ctx, r ui.Rect) {
 	n.Bounds = r

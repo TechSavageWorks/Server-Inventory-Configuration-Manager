@@ -157,6 +157,8 @@ func (r *Replicate) openTrial(agent, job string) *trialWin {
 	}
 	v.d = ui.NewDrawer("Application recovery tests", v.body).Center(750)
 	v.d.SetSub(name)
+	v.d.SetLook(ui.DrawerLook{Mark: "M9 5H5v16h14V5h-4M9 3h6v4H9zM8 14l3 3 5-6", Title: 19, TitleMin: 17.55, SubSize: 12.35,
+		PadX: [3]float64{14, 2, 22}, HeadTop: 14, HeadBottom: 14, BodyTop: 17, BodyBottom: 17, FootY: 12})
 	v.d.SetFootLead(grow(v.note), nil)
 	v.d.OnClose = func() { v.closed = true }
 	// trialClose: never while a request runs; unsaved fields ask first.
@@ -388,7 +390,7 @@ func (v *trialWin) start() {
 	explain()
 	v.body.Children = append(v.body.Children, trialHead("Record a recovery test"),
 		formHelp("Use a disposable pair with matching versions. Pause the saved job on both Windows servers. The application owner runs the test and keeps the original report."),
-		formField("Test type", v.sel), help)
+		wideField("Test type", v.sel), help)
 	v.historyList()
 	v.setButtons(ui.PrimaryButton("Record starting state", func() { v.request("begin") }))
 	v.say("Checking status leaves roles, copies and services unchanged.", false)
@@ -422,17 +424,17 @@ func (v *trialWin) field(f TrialField, run TrialRun) ui.Widget {
 	case f.Kind == "ids":
 		a := ui.NewTextArea("One per line or comma-separated", changed)
 		a.Rows, a.Value, a.ID = 2, v.values[f.Key], "trial_"+f.Key
-		return formField(f.Label, a)
+		return wideField(f.Label, a)
 	case opts != nil:
 		s := pageSelect(append([]ui.Option{{Value: "", Text: "Choose…"}}, opts...), v.values[f.Key])
 		s.OnChange, s.ID = changed, "trial_"+f.Key
-		return formField(f.Label, s)
+		return wideField(f.Label, s)
 	}
 	ph := map[string]string{"digest": "64 hexadecimal characters", "letters": "D, E", "count": "Enter the recorded value"}[f.Kind]
 	in := formInput(ph, 0)
 	in.SetValue(v.values[f.Key])
 	in.OnChange, in.ID = changed, "trial_"+f.Key
-	return formField(f.Label, in)
+	return wideField(f.Label, in)
 }
 
 // owner is trialOwner: the owner and the reference are needed first.

@@ -120,7 +120,7 @@ type nrpWin struct {
 	plan            *NrpPlan
 	timer           *time.Timer
 	validate        func()
-	stepper         *ui.Stepper
+	stepper         *ui.HeadSteps
 	route, content  *ui.Box
 	note            *ui.Label
 	next, back      *ui.Button
@@ -143,7 +143,8 @@ func (r *Replicate) openNative(agent, job string) *nrpWin {
 		target = ""
 	}
 	v := &nrpWin{r: r, agent: agent, job: job, tgt: target, name: j.Spec.Name, inputs: map[string]map[string]string{}}
-	v.stepper = ui.NewStepper("Setup", "Review", "Status")
+	v.stepper = ui.NewHeadSteps("Setup", "Review", "Status")
+	v.stepper.Dot, v.stepper.Line = 21, 0
 	v.route = ui.HBox(12)
 	v.route.Align = ui.AlignCenter
 	v.content = ui.VBox(10)
@@ -160,7 +161,9 @@ func (r *Replicate) openNative(agent, job string) *nrpWin {
 	})
 	v.back.Hidden = true
 	head := ui.Text(v.name+" · Saved live migration", 12.5, ui.WeightSemibold, ui.ToneMuted)
-	v.d = ui.NewDrawer("Native replication", ui.VBox(12, v.stepper, head, v.route, v.content), v.back, v.next).Center(760)
+	v.d = ui.NewDrawer("Native replication", ui.VBox(12, head, v.route, v.content), v.back, v.next).Center(760)
+	v.d.SetLook(ui.DrawerLook{Mark: "M3 7h17l-4-4M21 17H4l4 4M8 12h8", Title: 19, TitleMin: 17, SubSize: 12,
+		PadX: [3]float64{14, 2, 22}, HeadTop: 13, HeadBottom: 13, BodyTop: 14, BodyBottom: 18, FootY: 12, Steps: v.stepper})
 	v.d.SetFootLead(grow(v.note), nil)
 	v.d.OnClose = func() {
 		v.closed = true
@@ -186,11 +189,6 @@ func (v *nrpWin) say(s string, bad bool) {
 // step is nrpStep: the step bar and the Source → Destination route.
 func (v *nrpWin) step(n int, src, dst string) {
 	v.stepper.Go(n)
-	for i, s := range v.stepper.Steps {
-		if i < n {
-			s.State = ui.StepDone
-		}
-	}
 	v.content.Children = nil
 	v.route.Children = nil
 	if src != "" && dst != "" {
@@ -423,7 +421,7 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 					v.validate()
 				}
 			}
-			form.Children = append(form.Children, formField(label, s))
+			form.Children = append(form.Children, wideField(label, s))
 			return s
 		}
 		bindIn := func(label, key, ph string) {
@@ -438,7 +436,7 @@ func (v *nrpWin) settings(menu *NrpMenu) {
 					v.validate()
 				}
 			}
-			form.Children = append(form.Children, formField(label, in))
+			form.Children = append(form.Children, wideField(label, in))
 		}
 		blocked := func(msg string) {
 			help.Children = append(help.Children, nrpCallout("Keep using file copies", msg, "warn"))

@@ -23,6 +23,9 @@ func cardField(label string, w ui.Widget) ui.Widget {
 	return ui.VBox(4, bodyText(label, 12, ui.WeightNormal, "#52647c"), w)
 }
 
+// smallField is cardField with its input kept to 520 px, as in Add a server.
+func smallField(label string, w ui.Widget) ui.Widget { return cardField(label, capWide(520, w)) }
+
 // listField is a list toolbar's .vm-field: its name in the page's own ink.
 func listField(label string, w ui.Widget) ui.Widget {
 	return ui.VBox(4, bodyText(label, 14, ui.WeightNormal, "#1b2333"), w)

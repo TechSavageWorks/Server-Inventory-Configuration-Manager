@@ -18,6 +18,8 @@ type TextField struct {
 	ReadOnly    bool
 	// FontSize defaults to 12 (the page's input font).
 	FontSize float64
+	// Weight replaces the normal weight (a window's one large number).
+	Weight int
 	// FzMin scales FontSize with the window as the page's
 	// max(FzMin px, calc(FontSize*var(--fz))) does; 0 keeps it fixed.
 	FzMin float64
@@ -112,6 +114,9 @@ func (f *TextField) font(x *Ctx) Font {
 	}
 	if f.Mono {
 		return x.Theme.MonoFont(size, WeightNormal)
+	}
+	if f.Weight > 0 {
+		return x.Theme.SansFont(size, f.Weight)
 	}
 	return x.Theme.SansFont(size, WeightNormal)
 }
