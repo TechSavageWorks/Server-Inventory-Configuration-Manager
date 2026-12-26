@@ -763,7 +763,7 @@ func (f *rpFiles) render() {
 		sl.Wrap, sl.Tooltip = true, s.title
 		stateKids := []ui.Widget{sl}
 		if s.hasPct {
-			stateKids = append(stateKids, &progressBar{Pct: s.pct})
+			stateKids = append(stateKids, &progressBar{Pct: s.pct, Known: true})
 		}
 		if s.detail != "" {
 			stateKids = append(stateKids, formHelp(s.detail))

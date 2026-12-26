@@ -107,9 +107,9 @@ func (r *Replicate) growJobInfo(agent, id string) (target string, plan *VSPlan, 
 	if pl == nil && !j.Spec.FilesOnly {
 		return "", nil, ""
 	}
-	t := rpTargetForJob(r.state.Targets, j)
+	t := rpTargetForJob(r.state, j)
 	rc := j.Spec.Receiver
-	local := j.Spec.Local || rpIsLocalAddress(rc.Address)
+	local := j.Spec.Local || r.state.isLocal(rc.Address)
 	if t != nil && t.Thumb != "" && rc.Thumbprint != "" && thumbHex(t.Thumb) != thumbHex(rc.Thumbprint) {
 		return "", nil, ""
 	}

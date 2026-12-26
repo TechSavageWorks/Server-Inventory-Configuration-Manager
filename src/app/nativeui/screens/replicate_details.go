@@ -27,12 +27,12 @@ func (r *Replicate) rpJobRoleText(a RpAgentRow, j RpJob) string {
 	rc := j.Spec.Receiver
 	recvHost, _ := rpHostPort(rc.Address)
 	recvLabel := recvHost
-	if t := rpTargetForJob(r.state.Targets, j); t != nil && t.Name != "" {
+	if t := rpTargetForJob(r.state, j); t != nil && t.Name != "" {
 		recvLabel = t.Name
 	}
 	short := func(s string) string { return strings.ToLower(strings.Split(strings.TrimSpace(s), ".")[0]) }
 	sends := here != "" && short(a.Name) == here
-	receives := j.Spec.Local || (recvHost != "" && (short(recvHost) == here || rpIsLocalAddress(recvHost)))
+	receives := j.Spec.Local || (recvHost != "" && (short(recvHost) == here || r.state.isLocal(recvHost)))
 	switch {
 	case sends:
 		t := "Source agent (" + comp + "): sends this job's disks"
@@ -204,7 +204,7 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		plan := r.vsPlan(agent, id)
 		var tgt *RpTargetRow
 		if r.state != nil {
-			tgt = rpTargetForJob(r.state.Targets, j)
+			tgt = rpTargetForJob(r.state, j)
 		}
 		offline := !a.Live.Reachable || tgt != nil && !tgt.Live.Reachable
 		tr := rpTransferSnapshot(j, plan, offline, r.Now())

@@ -185,7 +185,7 @@ func (e *rpEditor) checkMappings(addr, thumb string, pl *VSPlan, add func(level,
 			rc := spec.Receiver
 			same := false
 			if e.useLocal {
-				same = rpIsLocalAddress(rc.Address)
+				same = e.r.state.isLocal(rc.Address)
 			} else {
 				same = addr != "" && normAddr(rc.Address) == normAddr(addr)
 			}

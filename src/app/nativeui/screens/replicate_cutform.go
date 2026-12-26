@@ -190,7 +190,7 @@ func (r *Replicate) cutHosts(agent string, j RpJob, pl *VSPlan) (src, tgt string
 	}
 	var t *RpTargetRow
 	if r.state != nil {
-		t = rpTargetForJob(r.state.Targets, j)
+		t = rpTargetForJob(r.state, j)
 	}
 	switch {
 	case t != nil && t.Live.Info != nil && t.Live.Info.Computer != "":
@@ -212,7 +212,7 @@ func (r *Replicate) cutTargetID(j RpJob) string {
 	if r.state == nil {
 		return ""
 	}
-	if t := rpTargetForJob(r.state.Targets, j); t != nil {
+	if t := rpTargetForJob(r.state, j); t != nil {
 		return t.ID
 	}
 	return ""

@@ -431,7 +431,7 @@ func (r *Replicate) rpLiveCutoverFor(agent, job string) *LcView {
 		return nil
 	}
 	if r.state != nil {
-		if t := rpTargetForJob(r.state.Targets, j); t != nil {
+		if t := rpTargetForJob(r.state, j); t != nil {
 			if t.Live.Info != nil && t.Live.Info.LiveCut != nil && (t.Live.Info.LiveCut.Job == "" || t.Live.Info.LiveCut.Job == job) {
 				return t.Live.Info.LiveCut
 			}
@@ -456,7 +456,7 @@ func (r *Replicate) lcPost(agent, job string, body map[string]any, done func(err
 	body["agent"], body["job"] = agent, job
 	path := "/api/repl/volsync"
 	if _, j, ok := r.job(agent, job); ok && r.state != nil {
-		if t := rpTargetForJob(r.state.Targets, j); t != nil && t.ID != "" {
+		if t := rpTargetForJob(r.state, j); t != nil && t.ID != "" {
 			path += "?target=" + url.QueryEscape(t.ID)
 		}
 	}
@@ -540,25 +540,27 @@ func lcStepPill(i int, st LcStep, next, lost bool, now time.Time) ui.Widget {
 	if secs := lcStepSecs(st, now); secs >= 0 && st.State != "skipped" && !lost {
 		sum += " · " + lcClock(secs)
 	}
-	fillOf := map[string][2]ui.Color{
-		"done":      {ui.Hex("#e9f6ee"), ui.Hex("#1d6b43")},
-		"running":   {ui.Hex("#e8f0fe"), ui.Hex("#1d4ed8")},
-		"failed":    {ui.Hex("#fdecec"), ui.Hex("#8f2f2f")},
-		"needs-you": {ui.Hex("#fff4e2"), ui.Hex("#8a5610")},
-	}
-	col, known := fillOf[st.State]
+	look, known := lcPillLooks[st.State]
 	dot := &ui.Label{Text: num, Size: 11.5, Weight: ui.WeightBold, ColorFn: func(x *ui.Ctx) ui.Color {
 		if known {
-			return x.Theme.Themed(col[1], ui.TwinText)
+			return ui.Hex("#ffffff")
 		}
 		return x.Theme.Muted
 	}}
 	dotBox := ui.HBox(0, dot)
 	dotBox.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 9, Padding: ui.Insets{Top: 1, Right: 6, Bottom: 1, Left: 6}}
+		s := ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 9, Padding: ui.Insets{Top: 1, Right: 6, Bottom: 1, Left: 6}}
+		if known {
+			s.Background, s.Border = look.num, look.num
+		}
+		return s
 	}
-	words := ui.VBox(0, ui.Text(lcShort(st), 12, ui.WeightSemibold, ui.ToneText), ui.Text(sum, 11, ui.WeightNormal, ui.ToneMuted))
-	pill := ui.HBox(7, dotBox, words)
+	name, sub := ui.Text(lcShort(st), 12, ui.WeightSemibold, ui.ToneText), ui.Text(sum, 11, ui.WeightNormal, ui.ToneMuted)
+	if known {
+		name.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(look.text, ui.TwinText) }
+		sub.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(look.sum, ui.TwinText) }
+	}
+	pill := ui.HBox(7, dotBox, ui.VBox(0, name, sub))
 	pill.Align = ui.AlignCenter
 	tip := st.Title
 	if st.About != "" {
@@ -570,10 +572,10 @@ func lcStepPill(i int, st LcStep, next, lost bool, now time.Time) ui.Widget {
 	pill.Tooltip = tip
 	pill.StyleFn = func(x *ui.Ctx) ui.Style {
 		s := ui.Style{Background: x.Theme.Themed(ui.Hex("#f4f6f9"), ui.TwinFill), Radius: 18, Padding: ui.Insets{Top: 5, Right: 12, Bottom: 5, Left: 6}}
-		if known {
-			s.Background = x.Theme.Themed(col[0], ui.TwinFill)
-		}
-		if st.State == "skipped" {
+		switch {
+		case known:
+			s.Background, s.Border, s.BorderW = x.Theme.Themed(look.fill, ui.TwinFill), x.Theme.Themed(look.line, ui.TwinFill), 1
+		case st.State == "skipped":
 			s.Background = x.Theme.Panel
 		}
 		return s
@@ -581,8 +583,16 @@ func lcStepPill(i int, st LcStep, next, lost bool, now time.Time) ui.Widget {
 	return pill
 }
 
+// lcPillLooks is .lc-tl-steps' colors by step state.
+var lcPillLooks = map[string]struct{ fill, line, text, num, sum ui.Color }{
+	"done":      {ui.Hex("#e9f6ee"), ui.Hex("#a7d8b8"), ui.Hex("#1d6b43"), ui.Hex("#1d8a52"), ui.Hex("#1d6b43")},
+	"running":   {ui.Hex("#eff6ff"), ui.Hex("#2563eb"), ui.Hex("#1d4ed8"), ui.Hex("#2563eb"), ui.Hex("#1d4ed8")},
+	"failed":    {ui.Hex("#fff4f3"), ui.Hex("#f1b3ad"), ui.Hex("#9b2c22"), ui.Hex("#c2413a"), ui.Hex("#9b2c22")},
+	"needs-you": {ui.Hex("#fff8e6"), ui.Hex("#e8c36a"), ui.Hex("#7a4b00"), ui.Hex("#a15c00"), ui.Hex("#7a4b00")},
+}
+
 func lcBar(pct int, tone string) ui.Widget {
-	return &progressBar{Pct: pct, Tone: tone}
+	return &progressBar{Pct: pct, Tone: tone, Known: true}
 }
 
 // lcDone is lcDone: a cutover that finished here and was not rolled back.
@@ -624,7 +634,7 @@ func (r *Replicate) cutAway(j RpJob) string {
 	if r.state == nil {
 		return ""
 	}
-	t := rpTargetForJob(r.state.Targets, j)
+	t := rpTargetForJob(r.state, j)
 	if t == nil || t.IsLocal || t.Live.Reachable {
 		return ""
 	}
@@ -839,20 +849,39 @@ func lcCheckLine(tone, word, text string) ui.Widget {
 	return rdyRow(tone, word, text, "")
 }
 
-// lcFixButton is lcFix's one button.
+// lcFixButton is lcFix's one button: Continue whenever the job's own Cut
+// over button would open its window, otherwise Roll back or Check again.
 func (r *Replicate) lcFixButton(agent, job string) ui.Widget {
-	_, j, _ := r.job(agent, job)
+	_, j, ok := r.job(agent, job)
 	var b *ui.Button
 	switch {
-	case j.Status.State == "cutting-over" || j.Status.State == "paused" || j.Status.State == "error":
-		b = ui.PrimaryButton("Continue the cutover…", func() { r.openJobForm("cutover", agent, job) })
+	case ok && r.canOpenCut(agent, job, j):
+		b = ui.PrimaryButton("Continue the cutover…", func() {
+			if _, now, ok := r.job(agent, job); ok && r.canOpenCut(agent, job, now) {
+				r.openCutForm(agent, job)
+			}
+		})
 	case j.Status.State == "cut-over":
 		b = ui.PrimaryButton("Roll back the move…", func() { r.openRollback(agent, job) })
 	default:
 		b = ui.PrimaryButton("Check again", func() { go r.load() })
 	}
-	row := ui.HBox(8, b)
-	return row
+	return ui.HBox(8, b)
+}
+
+// canOpenCut is rpCutOpen shown and enabled.
+func (r *Replicate) canOpenCut(agent, job string, j RpJob) bool {
+	carries := r.cutCarries(agent, j) != nil
+	done, busy := j.Status.State == "cut-over" || carries, j.Status.State == "cutting-over" && !carries
+	can, _ := r.canCutNow(agent, job, j)
+	_, resume := r.cutOpenText(agent, job, j)
+	return can && (!done || resume) && !busy && !r.busy && !rpCutAsked(j) && !r.lvRunning(agent, job, j)
+}
+
+// lvRunning says this job's own live cutover runs now.
+func (r *Replicate) lvRunning(agent, job string, j RpJob) bool {
+	cv, pl := r.rpLiveCutoverFor(agent, job), r.net.livePlanFor(agent, j)
+	return cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job && cv.Running
 }
 
 // lcStageBox is lcStageBox: the running step's part.
@@ -943,7 +972,7 @@ func (r *Replicate) lcStageBox(run LcStep, o lcOpts, job string) ui.Widget {
 	if frac >= 0 {
 		pct = int(math.Round(frac * 100))
 	}
-	box.Children = append(box.Children, lcBar(pct, map[string]string{"warning": "warning", "danger": "danger"}[tone]))
+	box.Children = append(box.Children, &progressBar{Pct: pct, Tone: map[string]string{"warning": "warning", "danger": "danger"}[tone], Known: frac >= 0 || !running})
 	var facts []string
 	switch {
 	case st.Total > 0:

@@ -280,7 +280,7 @@ func (w *lmWin) liveNow() lmLive {
 	if _, j, ok := r.job(w.agent, w.job); ok {
 		v.untold = r.rollbackUntold(w.agent, j)
 		if r.state != nil {
-			t := rpTargetForJob(r.state.Targets, j)
+			t := rpTargetForJob(r.state, j)
 			v.silent = t != nil && !t.IsLocal && !t.Live.Reachable
 		}
 	}

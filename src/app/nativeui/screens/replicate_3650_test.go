@@ -121,7 +121,7 @@ func TestAFinishedCutoverKeepsItsProof(t *testing.T) {
 func TestATargetThatRestartsDuringItsCutover(t *testing.T) {
 	r, _, u, _ := newRpTest(t)
 	j := r.state.Agents[0].Live.Jobs[0]
-	tg := rpTargetForJob(r.state.Targets, j)
+	tg := rpTargetForJob(r.state, j)
 	if tg == nil {
 		t.Fatal("no target")
 	}

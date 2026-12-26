@@ -12,7 +12,7 @@ import (
 // cutOnTarget puts a running cutover of job j1 on its remote target.
 func cutOnTarget(t *testing.T, r *Replicate, cv *LcView, caps ...string) *RpTargetRow {
 	t.Helper()
-	tg := rpTargetForJob(r.state.Targets, r.state.Agents[0].Live.Jobs[0])
+	tg := rpTargetForJob(r.state, r.state.Agents[0].Live.Jobs[0])
 	if tg == nil || tg.Live.Info == nil {
 		t.Fatal("no target in the fixture")
 	}

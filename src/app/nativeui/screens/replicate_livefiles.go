@@ -41,7 +41,7 @@ func (r *Replicate) canReconnect(agentID, jobID string) *rpReconnectChoice {
 		return nil
 	}
 	tid := r.cutTargetID(j)
-	if tid == "" && !rpIsLocalAddress(j.Spec.Receiver.Address) {
+	if tid == "" && !r.state.isLocal(j.Spec.Receiver.Address) {
 		return nil
 	}
 	pl := r.net.livePlanFor(agentID, j)

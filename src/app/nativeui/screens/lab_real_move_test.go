@@ -93,3 +93,112 @@ func TestNoWidgetTakesButtonZero(t *testing.T) {
 		t.Fatal("a click on a fold row must open it", opened)
 	}
 }
+
+// The app often runs on the target itself: a job whose receiver is one of
+// this computer's own addresses copies to "this computer", never to an
+// address or a paired row, wherever that row's name comes from.
+func TestJobToThisComputersOwnAddress(t *testing.T) {
+	r, _, _, _ := newRpTest(t)
+	r.state.Local = json.RawMessage(`{"computer":"TGT01","addresses":["10.47.0.20","fe80::1"]}`)
+	j := r.state.Agents[0].Live.Jobs[0]
+	for addr, want := range map[string]bool{"10.47.0.20:44380": true, "10.47.0.20": true, "TGT01.corp.example.com:44380": true, "tgt01": true, "[fe80::1]:44380": true, "10.47.0.21:44380": false, "": false} {
+		if got := r.state.isLocal(addr); got != want {
+			t.Errorf("isLocal(%q) = %v", addr, got)
+		}
+	}
+	j.Spec.Receiver = RpReceiver{Address: "10.47.0.20:44380"}
+	if tg := rpTargetForJob(r.state, j); tg != nil {
+		t.Fatalf("a paired target for a job to this computer: %+v", tg)
+	}
+	if got := r.jobDest(j); got != "this computer" {
+		t.Fatal(got)
+	}
+	if why := r.rpSeedAllowed(j); strings.Contains(why, "another computer") {
+		t.Fatal(why)
+	}
+	j.Spec.Receiver.Address = "192.0.2.77:44380"
+	if got := r.jobDest(j); got != "192.0.2.77" {
+		t.Fatal(got)
+	}
+}
+
+// The button on a stopped cutover does what the job's own Cut over button
+// does: Continue while that one is there, Roll back after the cutover, and
+// Check again only when neither can run.
+func TestStoppedCutoverButton(t *testing.T) {
+	r, _, u, _ := newRpTest(t)
+	r.ctx = &u.Ctx
+	j := &r.state.Agents[0].Live.Jobs[0]
+	text := func() string { return r.lcFixButton("a1", "j1").(*ui.Box).Children[0].(*ui.Button).Text }
+	j.Status.Rounds = 3
+	for _, s := range []string{"idle", "paused", "error", "syncing"} {
+		j.Status.State = s
+		if got := text(); got != "Continue the cutover…" {
+			t.Errorf("%s: %q", s, got)
+		}
+	}
+	j.Status.State = "cutting-over"
+	if got := text(); got != "Check again" {
+		t.Errorf("cutting-over: %q", got)
+	}
+	j.Status.State = "idle"
+	r.state.Readiness = map[string]RdyResult{"a1/j1": {Decision: "blocked"}}
+	if got := text(); got != "Check again" {
+		t.Errorf("blocked: %q", got)
+	}
+	r.state.Readiness = nil
+	r.lcFixButton("a1", "j1").(*ui.Box).Children[0].(*ui.Button).OnClick()
+	if r.cut == nil || r.cut.job != "j1" {
+		t.Fatal("Continue does not open the Cut over window")
+	}
+	r.cut.closeFn()
+}
+
+// A bar at 0% is empty; only one with no known share shows a part of itself.
+func TestBarAtZeroIsEmpty(t *testing.T) {
+	fills := func(b *progressBar) int {
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), b)
+		u.Resize(ui.Size{W: 200, H: 6})
+		return strings.Count(nativeuitest.SVG(u, ui.Size{W: 200, H: 6}), "<rect")
+	}
+	if k, n := fills(lcBar(0, "danger").(*progressBar)), fills(&progressBar{Tone: "danger"}); k >= n {
+		t.Fatal("0% draws a fill", k, n)
+	}
+}
+
+// The State cell shows a step that does not fit cut at the edge, as the
+// page does, instead of leaving it out.
+func TestStateTrackKeepsTheCutStep(t *testing.T) {
+	r, _, u, _ := newRpTest(t)
+	r.ctx = &u.Ctx
+	u.Resize(ui.Size{W: 1366, H: 768})
+	u.Layout()
+	buttons := 0
+	for _, a := range r.state.Agents {
+		for _, j := range a.Live.Jobs {
+			if text, _ := r.rowAction("j|" + a.ID + "|" + j.Spec.ID); text == "Cut over" {
+				buttons++
+			}
+		}
+	}
+	if s := nativeuitest.SVG(u, ui.Size{W: 1366, H: 768}); strings.Count(s, ">Cut over<") <= buttons {
+		t.Fatal("no Cut over step")
+	}
+}
+
+// The note of a refused Cut over goes once nothing holds it back.
+func TestRefusedCutoverNoteGoes(t *testing.T) {
+	r, _, _, _, _ := newCpTest(t, true)
+	r.state.Readiness = unreadReadiness("fail")
+	r.refresh()
+	r.showPane()
+	r.runRowAction("j|a1|j1")
+	if !strings.Contains(r.note, "Cutover is off") {
+		t.Fatal(r.note)
+	}
+	r.state.Readiness = nil
+	r.showPane()
+	if r.note != "" {
+		t.Fatalf("the note stays: %q", r.note)
+	}
+}

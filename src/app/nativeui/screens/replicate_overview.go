@@ -499,7 +499,7 @@ func (r *Replicate) rpMeterBox(m rpNamedMeter) ui.Widget {
 	head.StyleFn = func(*ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Right: 3}} }
 	kids := []ui.Widget{head}
 	if m.Pct >= 0 {
-		kids = append(kids, &progressBar{Pct: m.Pct})
+		kids = append(kids, &progressBar{Pct: m.Pct, Known: true})
 	}
 	fig := func(label, v string) ui.Widget {
 		if v == "" {
@@ -712,7 +712,7 @@ func (r *Replicate) rpServerTiles(a RpAgentRow, j RpJob) []ui.Widget {
 	tiles := []ui.Widget{rpTile("Source server", agentName(a), "", a.Address, true), rpTile("Source agent", agentWord, agentTone, alive.Error, true)}
 	var tgt *RpTargetRow
 	if r.state != nil {
-		tgt = rpTargetForJob(r.state.Targets, j)
+		tgt = rpTargetForJob(r.state, j)
 	}
 	if tgt != nil {
 		n := tgt.Name

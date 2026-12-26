@@ -35,7 +35,7 @@ func (r *Replicate) paneMore(a RpAgentRow, j RpJob, seeded, done bool) []*ui.Tas
 		out = append(out, &ui.Task{Text: "Verify copy…", Disabled: dis, Tooltip: tip, OnClick: func() { r.askVerifyCopy(agentID, jobID, spec.Name) }})
 	}
 	out = append(out, &ui.Task{Text: "Show log", Icon: "log", Disabled: off, OnClick: func() { r.openJobLog(agentID, jobID, false) }})
-	localRecv := spec.Local || rpIsLocalAddress(spec.Receiver.Address) || r.localReceiverRunning()
+	localRecv := spec.Local || r.state.isLocal(spec.Receiver.Address) || r.localReceiverRunning()
 	if hasBlock && localRecv {
 		out = append(out, &ui.Task{Text: "Open this computer's receiver log", Disabled: off, OnClick: func() {
 			r.post("/api/open", map[string]any{"kind": "receiverlog"}, func(err error) {

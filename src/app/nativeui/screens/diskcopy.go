@@ -1403,7 +1403,7 @@ func (d *DiskCopy) transfers(list []DkTransfer, title, peer, empty string) []ui.
 		top := ui.HBox(8, ui.Text(src, 12.5, ui.WeightSemibold, ui.ToneText), xferChip(t), ui.Spacer())
 		top.Align = ui.AlignCenter
 		pct := int(math.Floor(math.Max(0, math.Min(100, t.Percent))))
-		bar := &progressBar{Pct: pct}
+		bar := &progressBar{Pct: pct, Known: true}
 		if t.State == "failed" {
 			bar.Tone = "danger"
 		} else if t.State == "done" {

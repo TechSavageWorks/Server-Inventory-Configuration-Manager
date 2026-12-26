@@ -987,11 +987,94 @@ func rpTargetHost(addr string) string {
 	return strings.ToLower(h)
 }
 
-// rpTargetForJob is rpTargetForJob, by the job's receiver: its thumbprint,
+// localReceiver is rpLocalInfo.
+func (st *RpFull) localReceiver() LocalReceiver {
+	var l LocalReceiver
+	if st != nil && len(st.Local) > 0 {
+		_ = json.Unmarshal(st.Local, &l)
+	}
+	return l
+}
+
+// isLocal is rpIsLocalAddress: the address or name is this computer's own.
+func (st *RpFull) isLocal(addr string) bool {
+	h := strings.ToLower(strings.TrimSpace(addr))
+	if i := strings.LastIndex(h, ":"); i >= 0 && i+1 < len(h) && strings.Trim(h[i+1:], "0123456789") == "" {
+		h = h[:i]
+	}
+	h = strings.Trim(h, "[]")
+	if st == nil || h == "" {
+		return false
+	}
+	l := st.localReceiver()
+	short := strings.Split(h, ".")[0]
+	for _, n := range append([]string{l.Computer}, l.Addresses...) {
+		if n = strings.ToLower(n); n != "" && (n == h || n == short) {
+			return true
+		}
+	}
+	return false
+}
+
+// rpPlanMatchesJob is rpPlanMatchesJob: a drive plan that names the job, or
+// that names none known and copies from the job's server, its only job.
+func rpPlanMatchesJob(st *RpFull, pl *VSPlan, a RpAgentRow, jobID string) bool {
+	if pl == nil || jobID == "" {
+		return false
+	}
+	if pl.Job == jobID {
+		return true
+	}
+	if len(pl.Pairs) == 0 {
+		return false
+	}
+	if pl.Agent != "" && pl.Job != "" {
+		for _, x := range st.Agents {
+			for _, j := range x.Live.Jobs {
+				if x.ID == pl.Agent && j.Spec.ID == pl.Job {
+					return false
+				}
+			}
+		}
+	}
+	src := strings.TrimSpace(pl.Source)
+	for _, n := range []string{a.Name, strings.Split(a.Address, ":")[0], a.Live.Computer} {
+		if src != "" && n != "" && ffSameServer(src, n) {
+			return len(a.Live.Jobs) == 1
+		}
+	}
+	return false
+}
+
+// rpTargetForJob is rpTargetForJob: the paired target the job's receiver
+// names, otherwise the one that holds its drive plan. A job that copies to
+// this computer has none.
+func rpTargetForJob(st *RpFull, j RpJob) *RpTargetRow {
+	if st == nil || j.Spec.Local || st.isLocal(j.Spec.Receiver.Address) {
+		return nil
+	}
+	if t := rpTargetByReceiver(st.Targets, j.Spec.Receiver); t != nil {
+		return t
+	}
+	for _, a := range st.Agents {
+		for _, x := range a.Live.Jobs {
+			if x.Spec.ID != j.Spec.ID {
+				continue
+			}
+			for i := range st.Targets {
+				if in := st.Targets[i].Live.Info; in != nil && rpPlanMatchesJob(st, in.VolSyncPlan, a, j.Spec.ID) {
+					return &st.Targets[i]
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// rpTargetByReceiver is rpTargetByReceiver, by the receiver's thumbprint,
 // address or host name.
-func rpTargetForJob(targets []RpTargetRow, j RpJob) *RpTargetRow {
-	rc := j.Spec.Receiver
-	if j.Spec.Local || rc.Address == "" && rc.Thumbprint == "" {
+func rpTargetByReceiver(targets []RpTargetRow, rc RpReceiver) *RpTargetRow {
+	if rc.Address == "" && rc.Thumbprint == "" {
 		return nil
 	}
 	tp := thumbHex(rc.Thumbprint)
@@ -1021,12 +1104,12 @@ func rpTargetJobsCount(st *RpFull, t RpTargetRow) int {
 	for _, a := range st.Agents {
 		for _, j := range a.Live.Jobs {
 			if t.IsLocal {
-				if j.Spec.Local {
+				if j.Spec.Local || st.isLocal(j.Spec.Receiver.Address) {
 					n++
 				}
 				continue
 			}
-			if x := rpTargetForJob(st.Targets, j); x != nil && x.ID == t.ID {
+			if x := rpTargetForJob(st, j); x != nil && x.ID == t.ID {
 				n++
 			}
 		}

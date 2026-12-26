@@ -371,7 +371,7 @@ func (n *rpNet) livePlanFor(agentID string, j RpJob) *VSPlan {
 		return p != nil && p.Job == j.Spec.ID && (p.Agent == "" || p.Agent == agentID)
 	}
 	ts := n.targets()
-	if t := rpTargetForJob(ts, j); t != nil {
+	if t := rpTargetForJob(n.r.state, j); t != nil {
 		if t.Live.Info != nil && match(t.Live.Info.VolSyncPlan) {
 			return t.Live.Info.VolSyncPlan
 		}
@@ -519,7 +519,7 @@ func (n *rpNet) rows(scope string) []bwRow {
 		var list []ent
 		for _, a := range st.Agents {
 			for _, j := range a.Live.Jobs {
-				if t := rpTargetForJob(st.Targets, j); t != nil && t.ID == focus {
+				if t := rpTargetForJob(st, j); t != nil && t.ID == focus {
 					list = append(list, ent{a, j, t})
 				}
 			}
@@ -540,7 +540,7 @@ func (n *rpNet) rows(scope string) []bwRow {
 	if curKind == "j" {
 		if a, j, ok := n.r.job(curAgent, curJob); ok {
 			curFound = true
-			add(a, j, "", rpTargetForJob(st.Targets, j), true)
+			add(a, j, "", rpTargetForJob(st, j), true)
 		}
 	}
 	for _, a := range st.Agents {
@@ -549,7 +549,7 @@ func (n *rpNet) rows(scope string) []bwRow {
 				continue
 			}
 			if bwRunning(j) || planBusy(a, j) {
-				t := rpTargetForJob(st.Targets, j)
+				t := rpTargetForJob(st, j)
 				pref := jobName(a, j)
 				if multi && t != nil {
 					pref += " → " + rpTargetLabel(*t)

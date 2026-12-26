@@ -69,7 +69,7 @@ func (r *Replicate) passwordNeeded(agentID string, j RpJob) string {
 			first = pl
 		}
 	}
-	t := rpTargetForJob(r.state.Targets, j)
+	t := rpTargetForJob(r.state, j)
 	for i := range r.state.Targets {
 		x := &r.state.Targets[i]
 		if t != nil && x.ID != t.ID {
@@ -138,7 +138,7 @@ func (r *Replicate) oldTarget(j RpJob) *RpTargetRow {
 	if r.state == nil {
 		return nil
 	}
-	t := rpTargetForJob(r.state.Targets, j)
+	t := rpTargetForJob(r.state, j)
 	if t == nil || t.IsLocal || t.Live.Info == nil {
 		return nil
 	}
@@ -282,7 +282,7 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 // the drive copies, since the password is kept there.
 func (r *Replicate) rememberText(j RpJob) string {
 	if r.state != nil {
-		if t := rpTargetForJob(r.state.Targets, j); t != nil {
+		if t := rpTargetForJob(r.state, j); t != nil {
 			n := t.Name
 			if n == "" {
 				n = t.Address

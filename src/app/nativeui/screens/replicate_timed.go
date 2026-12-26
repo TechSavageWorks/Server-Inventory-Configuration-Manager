@@ -115,7 +115,7 @@ func (r *Replicate) targetOlder(agentID string, j RpJob) *RpTargetRow {
 	if r.state == nil {
 		return nil
 	}
-	t := rpTargetForJob(r.state.Targets, j)
+	t := rpTargetForJob(r.state, j)
 	if t == nil || t.IsLocal || !t.Live.Reachable || t.Live.Info == nil || !rpOlder(t.Live.Info.Version, r.state.ConsoleVersion) {
 		return nil
 	}
@@ -197,7 +197,7 @@ func (r *Replicate) updateTarget(id string) {
 			user := ""
 			for _, a := range r.agents() {
 				for _, j := range a.Live.Jobs {
-					if jt := rpTargetForJob(r.state.Targets, j); user == "" && jt != nil && jt.ID == id {
+					if jt := rpTargetForJob(r.state, j); user == "" && jt != nil && jt.ID == id {
 						user = r.passwordNeeded(a.ID, j)
 					}
 				}

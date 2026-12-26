@@ -234,7 +234,7 @@ func (c *rpcoCtx) context() {
 	}
 	if c.editor != nil {
 		addr, _, _ := c.editor.fields.Values()
-		if c.editor.useLocal || rpIsLocalAddress(addr) {
+		if c.editor.useLocal || r.state.isLocal(addr) {
 			c.target = "local"
 		} else {
 			c.target = vssHostOf(addr)
@@ -250,7 +250,7 @@ func (c *rpcoCtx) context() {
 	}
 	name := ""
 	if j != nil {
-		if t := rpTargetForJob(r.state.Targets, *j); t != nil {
+		if t := rpTargetForJob(r.state, *j); t != nil {
 			name = t.Name
 			if t.Live.Info != nil && t.Live.Info.Computer != "" {
 				name = t.Live.Info.Computer
@@ -269,7 +269,7 @@ func (c *rpcoCtx) context() {
 
 // vssTarget is vssTargetHint: where the job's copy runs after cutover.
 func (r *Replicate) vssTarget(j RpJob) string {
-	if rpIsLocalAddress(j.Spec.Receiver.Address) {
+	if r.state.isLocal(j.Spec.Receiver.Address) {
 		return "local"
 	}
 	return vssHostOf(j.Spec.Receiver.Address)

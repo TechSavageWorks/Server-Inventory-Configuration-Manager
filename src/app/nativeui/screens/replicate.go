@@ -91,7 +91,9 @@ type Replicate struct {
 	arm   map[string]bool
 	note  string
 	isErr bool
-	meter *RateMeter
+	// cutWhy is the note a refused Cut over left; it goes when that passes.
+	cutWhy string
+	meter  *RateMeter
 	// vs is this computer's live move plan (GET /api/repl/volsync), for the
 	// drives a job copies as files.
 	vs *VSState
@@ -836,6 +838,9 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 	fb := t.SansFont(10.5, ui.WeightSemibold)
 	h := 16.0
 	y := cell.Y + (cell.H-h)/2
+	// A step that does not fit is cut at the cell's edge, as the page does.
+	c.PushClip(cell)
+	defer c.PopClip()
 	for i, name := range TrackStages {
 		st := trkTodo
 		if i < len(states) {
@@ -855,7 +860,7 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 			fill, ink = ui.Hex("#f6f7f9"), ui.Hex("#9aa6b5")
 		}
 		w := c.MeasureText(font, name).W + 16
-		if at+w > cell.Right() {
+		if at >= cell.Right() {
 			break
 		}
 		left := 5.0
@@ -1217,6 +1222,7 @@ func (r *Replicate) rowActionNow(k string, waited bool) {
 		if why == "" {
 			why = "This job cannot be cut over now. Its details say what is missing."
 		}
+		r.cutWhy = why
 		r.setNote(why, true)
 		return
 	}

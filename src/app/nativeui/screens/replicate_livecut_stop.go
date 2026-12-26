@@ -33,7 +33,7 @@ func (r *Replicate) lcAway(agent string, cv *LcView) *lcLost {
 	if !ok {
 		return nil
 	}
-	t := rpTargetForJob(r.state.Targets, j)
+	t := rpTargetForJob(r.state, j)
 	if t == nil || t.IsLocal || t.Live.Reachable {
 		return nil
 	}
@@ -176,7 +176,7 @@ func (r *Replicate) lcStopPart(agent string, cv *LcView) *lcStopView {
 	var t *RpTargetRow
 	_, j, ok := r.job(agent, cv.Job)
 	if ok && r.state != nil {
-		t = rpTargetForJob(r.state.Targets, j)
+		t = rpTargetForJob(r.state, j)
 	}
 	who, id := "This computer", ""
 	if t != nil {

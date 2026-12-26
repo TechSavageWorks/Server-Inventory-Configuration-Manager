@@ -53,7 +53,7 @@ func rpSeedWhy(st *RpFull, j RpJob) string {
 		return "The job is cut over"
 	case rpSeeded(j):
 		return "Every disk was copied once already; rounds already send only changes"
-	case !rpIsLocalAddress(rpHostOnly(j.Spec.Receiver.Address)):
+	case !st.isLocal(j.Spec.Receiver.Address):
 		return "This job sends to another computer; start it from a restored copy on that computer"
 	}
 	if st != nil && len(st.Seed) > 0 {
@@ -89,7 +89,7 @@ func (r *Replicate) seedBox(j RpJob) []ui.Widget {
 		if step == "" {
 			step = "Taking in the restored copy"
 		}
-		out := []ui.Widget{ui.Text(step+": "+itoa(pct)+"%", 12.5, ui.WeightSemibold, ui.ToneText), &progressBar{Pct: pct}}
+		out := []ui.Widget{ui.Text(step+": "+itoa(pct)+"%", 12.5, ui.WeightSemibold, ui.ToneText), &progressBar{Pct: pct, Known: true}}
 		if t.Total > 0 {
 			out = append(out, formHelp(BytesShort(float64(t.Done))+" of "+BytesShort(float64(t.Total))))
 		}

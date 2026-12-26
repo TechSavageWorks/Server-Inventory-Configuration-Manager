@@ -100,6 +100,8 @@ type progressBar struct {
 	Pct int
 	// Tone colors the fill (good, warning, danger); the accent otherwise.
 	Tone string
+	// Known says the share done is known, so 0 is an empty bar.
+	Known bool
 }
 
 func (b *progressBar) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 6} }
@@ -109,7 +111,7 @@ func (b *progressBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := b.Bounds
 	c.FillRoundRect(r, 3, x.Theme.Themed(ui.Hex("#e8edf4"), ui.TwinFill))
 	w, at := r.W*float64(b.Pct)/100, r.X
-	if b.Pct <= 0 {
+	if b.Pct <= 0 && !b.Known {
 		w, at = r.W*0.35, r.X+r.W*0.3
 	}
 	if w > 0 {

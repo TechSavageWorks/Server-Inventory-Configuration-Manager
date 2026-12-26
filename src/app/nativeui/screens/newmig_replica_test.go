@@ -15,10 +15,10 @@ type nwReplicaAPI struct{ fakeAPI }
 func (a *nwReplicaAPI) Get(ctx context.Context, path string, out any) error {
 	switch path {
 	case "/api/repl/state":
-		return json.Unmarshal([]byte(`{"local":{"computer":"HV01","hyperV":true},
+		return json.Unmarshal([]byte(`{"local":{"computer":"HV01","hyperV":true,"addresses":["192.0.2.10"]},
 		"agents":[{"id":"a1","name":"APP01","os":"Windows Server 2019","live":{"reachable":true,"platform":"windows","computer":"APP01"}},
 		          {"id":"a2","name":"APP02","live":{"reachable":false}},
-		          {"id":"a3","name":"SQL01","live":{"reachable":true,"platform":"windows","jobs":[{"spec":{"id":"j1","name":"SQL01 to TGT","disks":[{"index":0}],"receiver":{"address":"127.0.0.1:44391"}},"status":{"state":"replicating"}}]}}],
+		          {"id":"a3","name":"SQL01","live":{"reachable":true,"platform":"windows","jobs":[{"spec":{"id":"j1","name":"SQL01 to TGT","disks":[{"index":0}],"receiver":{"address":"192.0.2.10:44391"}},"status":{"state":"replicating"}}]}}],
 		"targets":[{"id":"t1","name":"TGT01","address":"192.0.2.20:44391","live":{"reachable":true,"info":{"computer":"TGT01"}}},
 		           {"id":"t2","name":"APP01","address":"192.0.2.21:44391","live":{"reachable":true,"info":{"computer":"APP01"}}}]}`), out)
 	case "/api/plans":

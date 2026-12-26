@@ -83,7 +83,7 @@ func (m *NewMigration) statusCell(v PlanVM) ui.Widget {
 		if st.Busy {
 			pct = 0
 		}
-		kids := []ui.Widget{ui.Text(st.Text, 12, ui.WeightSemibold, ui.ToneText), &progressBar{Pct: pct}}
+		kids := []ui.Widget{ui.Text(st.Text, 12, ui.WeightSemibold, ui.ToneText), &progressBar{Pct: pct, Known: !st.Busy}}
 		if len(st.Bits) > 0 {
 			kids = append(kids, formHelp(strings.Join(st.Bits, " · ")))
 		}

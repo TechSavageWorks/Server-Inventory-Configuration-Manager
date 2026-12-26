@@ -587,7 +587,7 @@ func (m *NewMigration) batchPanel() ui.Widget {
 	if failed > 0 {
 		t += fmt.Sprintf(", %d failed", failed)
 	}
-	kids := []ui.Widget{ui.Text(t, 12.5, ui.WeightBold, ui.ToneText), &progressBar{Pct: int(math.Round(whole * 100 / float64(len(list))))}}
+	kids := []ui.Widget{ui.Text(t, 12.5, ui.WeightBold, ui.ToneText), &progressBar{Pct: int(math.Round(whole * 100 / float64(len(list)))), Known: true}}
 	now := m.Now()
 	for _, it := range list {
 		head := ui.HBox(8, ui.Text(it.VM, 12.5, ui.WeightSemibold, ui.ToneText), ui.Text(vmBatchStateLabels[it.State], 12, ui.WeightNormal, ui.ToneMuted))

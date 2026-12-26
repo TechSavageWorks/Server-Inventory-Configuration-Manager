@@ -204,11 +204,7 @@ func rpDefaultTarget(name, id string) string {
 }
 
 func (r *Replicate) localInfo() LocalReceiver {
-	var l LocalReceiver
-	if r.state != nil && len(r.state.Local) > 0 {
-		_ = json.Unmarshal(r.state.Local, &l)
-	}
-	return l
+	return r.state.localReceiver()
 }
 
 func (e *rpEditor) build(a RpAgentRow) {
@@ -450,11 +446,11 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.localTexts()
 	local := r.localInfo()
 	if e.job != nil {
-		if t := e.r.targetFor(spec.Receiver); t != nil && !rpIsLocalAddress(spec.Receiver.Address) {
+		if t := e.r.targetFor(spec.Receiver); t != nil && !e.r.state.isLocal(spec.Receiver.Address) {
 			e.targetSel.Value = t.ID
 			e.fields.Code.Placeholder = "Stored securely on Admin console"
 		}
-		e.setTarget(rpIsLocalAddress(spec.Receiver.Address))
+		e.setTarget(e.r.state.isLocal(spec.Receiver.Address))
 	} else {
 		e.setTarget(local.HyperV || local.Running)
 	}
@@ -481,24 +477,12 @@ func svcName(a RpAgentRow) string {
 	return agentName(a)
 }
 
-// rpIsLocalAddress is rpIsLocalAddress: a job whose receiver is this
-// computer's own (saved with an empty address, or local).
-func rpIsLocalAddress(addr string) bool {
-	h := strings.ToLower(strings.TrimSpace(addr))
-	if h == "" {
-		return true
-	}
-	h, _ = rpHostPort(h)
-	return h == "127.0.0.1" || h == "localhost" || h == "::1"
-}
-
 // targetFor is rpTargetByReceiver: the paired target a receiver link names.
 func (r *Replicate) targetFor(rc RpReceiver) *RpTargetRow {
 	if r.state == nil {
 		return nil
 	}
-	j := RpJob{Spec: RpSpec{Receiver: rc}}
-	return rpTargetForJob(r.state.Targets, j)
+	return rpTargetByReceiver(r.state.Targets, rc)
 }
 
 func (e *rpEditor) targetObj() *RpTargetRow {

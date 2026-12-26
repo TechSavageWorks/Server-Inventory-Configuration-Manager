@@ -224,20 +224,35 @@ func rpJobMessage(j RpJob, now time.Time) string {
 
 func (r *Replicate) jobDest(j RpJob) string {
 	if r.state != nil {
-		if t := rpTargetForJob(r.state.Targets, j); t != nil {
+		if t := rpTargetForJob(r.state, j); t != nil {
 			if t.Name != "" {
 				return t.Name
 			}
 			return t.Address
 		}
 	}
-	if j.Spec.Local {
+	if j.Spec.Local || r.state.isLocal(j.Spec.Receiver.Address) || r.hereHasPlan(j) {
 		return "this computer"
 	}
 	if h, _ := rpHostPort(j.Spec.Receiver.Address); h != "" {
 		return h
 	}
 	return "the new server"
+}
+
+// hereHasPlan says this computer holds the job's drive plan.
+func (r *Replicate) hereHasPlan(j RpJob) bool {
+	if r.state == nil || r.vs == nil {
+		return false
+	}
+	for _, a := range r.state.Agents {
+		for _, x := range a.Live.Jobs {
+			if x.Spec.ID == j.Spec.ID {
+				return rpPlanMatchesJob(r.state, r.vs.Plan, a, j.Spec.ID)
+			}
+		}
+	}
+	return false
 }
 
 func (r *Replicate) jobPane(agentID, jobID string) {
@@ -253,7 +268,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		title += " on " + agentName(a)
 	}
 	if r.state != nil {
-		if t := rpTargetForJob(r.state.Targets, j); t != nil {
+		if t := rpTargetForJob(r.state, j); t != nil {
 			n := t.Name
 			if n == "" {
 				n = t.Address
@@ -278,10 +293,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	done, busy, paused := st.State == "cut-over" || carries, st.State == "cutting-over" && !carries, st.State == "paused"
 	seeded := rpSeeded(j)
 	canCut, cutWhy := r.canCutNow(agentID, jobID, j)
+	if canCut && r.note != "" && r.note == r.cutWhy {
+		r.note = ""
+	}
 	cutText, resume := r.cutOpenText(agentID, jobID, j)
-	lvCv := r.rpLiveCutoverFor(agentID, jobID)
-	lvPl := r.net.livePlanFor(agentID, j)
-	lvRunning := lvCv != nil && lvPl != nil && lvCv.Agent == lvPl.Agent && lvCv.Job == lvPl.Job && lvCv.Running
+	lvRunning := r.lvRunning(agentID, jobID, j)
 	var reasons []string
 	switch {
 	case done:
@@ -455,7 +471,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
 	}
 	acts = append(acts, &ui.Task{Text: "Job details", Icon: "about", OnClick: func() { r.openJobDetails(agentID, jobID) }})
-	if len(spec.Disks) > 0 && !seeded && !done && !busy && rpIsLocalAddress(rpHostOnly(spec.Receiver.Address)) && r.rpSeedAllowed(j) == "" {
+	if len(spec.Disks) > 0 && !seeded && !done && !busy && r.state.isLocal(spec.Receiver.Address) && r.rpSeedAllowed(j) == "" {
 		acts = append(acts, &ui.Task{Text: "Start from a restored copy…", Icon: "backup", Disabled: off, OnClick: func() { r.openSeed(agentID, jobID) }})
 	}
 	if ownOther && own.Stale {

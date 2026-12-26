@@ -198,7 +198,7 @@ func NewConvert(api API) *Convert {
 	c.runAge.Mono = true
 	head := ui.HBox(10, grow(ui.VBox(2, c.runTitle, c.runMsg)), c.runAge)
 	head.Align = ui.AlignCenter
-	c.bar = &progressBar{}
+	c.bar = &progressBar{Known: true}
 	c.stats = formHelp("")
 	c.stats.Wrap = true
 	c.prog = ui.VBox(8, head, c.bar, c.stats)

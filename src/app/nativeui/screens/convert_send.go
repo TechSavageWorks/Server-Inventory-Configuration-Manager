@@ -223,7 +223,7 @@ func newCvSend(c *Convert) *cvSendWin {
 	s.runTitle = bodyText("Sending", 14, ui.WeightBold, "#1b2942")
 	s.runMsg = formHelp("")
 	s.runMsg.Wrap = true
-	s.bar = &progressBar{}
+	s.bar = &progressBar{Known: true}
 	s.openJobs = ui.SecondaryButton("Open in Jobs", "", func() {
 		if c.OpenJobs != nil {
 			c.OpenJobs()
