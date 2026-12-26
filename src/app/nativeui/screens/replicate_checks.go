@@ -700,22 +700,41 @@ func (e *rpEditor) focusCheck(c rpCheck) {
 }
 
 // saveChecklist writes the checks as text (/api/savetext).
+func (e *rpEditor) checkSource() string {
+	if a, ok := e.r.agent(e.agent); ok {
+		if n := agentName(a); n != "" {
+			return n
+		}
+	}
+	return "Unknown"
+}
+
 func (e *rpEditor) saveChecklist() {
 	r := e.r
 	labels := map[string]string{"error": "Error", "warn": "Warning", "unknown": "Not checked", "pass": "Passed"}
 	var b strings.Builder
-	b.WriteString("Job checks: " + strings.TrimSpace(e.name.Value) + "\r\n\r\n")
-	for _, c := range e.lastChecks {
-		b.WriteString(labels[c.Level] + "  " + c.Title + ": " + c.Detail + "\r\n")
+	name := strings.TrimSpace(e.name.Value)
+	if name == "" {
+		name = "New job"
 	}
-	name := rpSafeName(strings.TrimSpace(e.name.Value)) + "-job-checks.txt"
+	b.WriteString("Server migration checklist\r\n" + time.Now().UTC().Format("2006-01-02T15:04:05.000Z") + "\r\nJob   " + name + "\r\nSource   " + e.checkSource() + "\r\n" + e.checkedAt.Text + "\r\n\r\n")
+	for _, c := range e.lastChecks {
+		b.WriteString(labels[c.Level] + "   " + c.Title + "\r\n  " + c.Detail + "\r\n\r\n")
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		err := r.api.Post(ctx, "/api/savetext", map[string]any{"name": name, "text": b.String()}, nil)
+		var out struct {
+			Path      string `json:"path"`
+			Cancelled bool   `json:"cancelled"`
+		}
+		err := r.api.Post(ctx, "/api/savetext", map[string]any{"name": "Migration checklist", "text": b.String()}, &out)
 		r.onUI(func() {
-			if err != nil {
+			switch {
+			case err != nil:
 				e.say(err.Error(), true)
+			case out.Path != "":
+				e.say("Checklist saved to "+out.Path+".", false)
 			}
 		})
 	}()

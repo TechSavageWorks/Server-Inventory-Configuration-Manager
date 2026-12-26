@@ -1280,7 +1280,11 @@ func (j *Jobs) openReports() *Reports {
 	if j.ctx == nil {
 		return nil
 	}
-	return OpenReports(j.ctx, j.api, j.Places, j.onUI)
+	r := OpenReports(j.ctx, j.api, j.Places, j.onUI)
+	r.SignIn = func(server, kind string, again, choose bool, done func()) {
+		j.openSignInWith(server, kind, again, choose, done)
+	}
+	return r
 }
 
 func reportsBtn(fn func()) *ui.Button {

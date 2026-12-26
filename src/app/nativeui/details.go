@@ -346,6 +346,10 @@ func (t *Task) tip() string {
 	if t.Source != nil {
 		tip = t.Source.Tooltip
 	}
+	// One that is off says why (offReason).
+	if t.off() && len([]rune(tip)) <= 24 {
+		return offWith(tip, offInPane)
+	}
 	return tip
 }
 
@@ -644,6 +648,9 @@ func (l *TaskList) Event(x *Ctx, e *Event) bool {
 		} else {
 			l.Cursor = CursorArrow
 			l.Tooltip = ""
+			if h != nil {
+				l.Tooltip = h.tip()
+			}
 		}
 	case MouseLeave:
 		l.hover = nil

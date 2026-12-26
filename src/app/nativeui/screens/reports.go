@@ -126,6 +126,12 @@ type Reports struct {
 	back    *ui.Button
 	next    *ui.Button
 	frame   *ui.Box
+	// closed is set once the Write reports window closed.
+	closed bool
+	// src chooses or opens the source environment reports read (#sr-src).
+	src *SourcePicker
+	// SignIn opens the Sign in window for it.
+	SignIn func(server, kind string, again, choose bool, done func())
 	// OnDone is the embedded wizard's Done (back to the Report Viewer).
 	OnDone func()
 }
@@ -143,6 +149,7 @@ func OpenReports(x *ui.Ctx, api API, places *Places, post func(func())) *Reports
 	r.dlg.Width, r.dlg.HeadH, r.dlg.TitleSize, r.dlg.PadX = 960, 48, 14, 14
 	r.dlg.SetPadding(ui.Insets{Top: 10, Right: 14, Bottom: 12, Left: 14}, ui.Insets{})
 	r.dlg.UseCloseText("Close")
+	r.dlg.OnClose = func() { r.closed = true }
 	r.dlg.Show(x)
 	r.why("Reading the reports this version writes…", false)
 	r.render()
@@ -369,6 +376,26 @@ func (r *Reports) why(text string, bad bool) {
 	if bad {
 		r.foot.Why.Tone = ui.ToneBad
 	}
+}
+
+// sourcePicker is the environment reports' own source picker (srcPicker).
+func (r *Reports) sourcePicker(changed func()) *SourcePicker {
+	if r.src == nil || r.src.Stopped() {
+		r.src = NewSourcePicker(r.api, r.post, "Environment", "Pick a host, cluster or vCenter to report on, or sign in to one.", nil)
+		r.src.Relayout = r.relayout
+		r.src.Changed = changed
+		// It reads while Options shows; another step or a closed window
+		// ends that.
+		r.src.Live = func() bool {
+			return r.step == 1 && !r.closed
+		}
+		r.src.SignIn = func(server, kind string, again, choose bool, done func()) {
+			if r.SignIn != nil {
+				r.SignIn(server, kind, again, choose, done)
+			}
+		}
+	}
+	return r.src
 }
 
 func (r *Reports) loadList() {
@@ -731,11 +758,13 @@ func (r *Reports) stepOptions() {
 		needsEnv = needsEnv || k.Needs == "environment"
 	}
 	if needsEnv {
-		msg := "Environment reports need a host, cluster or vCenter. Open one in Discovery; nothing on it is changed."
+		msg := "Environment reports need a host, cluster or vCenter. Open one here; nothing on it is changed."
 		if len(r.list.Environments) > 0 {
-			msg = "Environment reports read every host, cluster and vCenter open in Discovery."
+			msg = "Environment reports read every host, cluster and vCenter open in Discovery. Open another here:"
 		}
-		kids = append(kids, ui.HBox(8, formHelp(msg), ui.SecondaryButton("Use what is open now", "", func() { r.docs = map[string]*ReportDoc{}; r.loadList() })))
+		reload := func() { r.docs = map[string]*ReportDoc{}; r.loadList() }
+		use := ui.SecondaryButton("Use what is open now", "", reload)
+		kids = append(kids, ui.VBox(8, formHelp(msg), r.sourcePicker(reload), ui.HBox(8, use, ui.Spacer())))
 	}
 	charts := ui.NewSelect([]ui.Option{{Value: "", Text: "Show charts"}, {Value: "off", Text: "Leave charts out"}}, "", func(v string) {
 		r.opt["noCharts"] = v == "off"

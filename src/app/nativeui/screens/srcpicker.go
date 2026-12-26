@@ -228,6 +228,16 @@ func (p *SourcePicker) Stop() {
 	}
 }
 
+// Stopped says whether its reads have ended.
+func (p *SourcePicker) Stopped() bool {
+	select {
+	case <-p.stop:
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *SourcePicker) relayout() {
 	if p.Relayout != nil {
 		p.Relayout()

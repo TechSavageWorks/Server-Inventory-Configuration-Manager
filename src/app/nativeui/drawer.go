@@ -551,3 +551,13 @@ func (d *Drawer) paintFlat(x *Ctx, c Canvas) {
 	c.PopClip()
 	c.FillRect(Rect{r.X, r.Y, 1, r.H}, t.LineToken)
 }
+
+// footReason is the footer line saying what still stands in the way.
+func (d *Drawer) footReason() string {
+	for _, l := range []*Label{d.say, d.status} {
+		if l != nil && !l.Hidden && l.Text != "" {
+			return l.Text
+		}
+	}
+	return ""
+}

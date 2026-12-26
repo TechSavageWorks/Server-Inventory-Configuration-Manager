@@ -673,6 +673,9 @@ func (u *UI) armTooltip(w Widget, p Point) {
 }
 
 func tooltipOf(root, w Widget) string {
+	if b, ok := w.(*Button); ok && b.Disabled {
+		return offReason(root, b)
+	}
 	for p := w; p != nil; p = Parent(root, p) {
 		if p.Base().Tooltip != "" {
 			return p.Base().Tooltip
