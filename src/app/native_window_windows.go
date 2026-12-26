@@ -819,7 +819,6 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	// Copies that wait to protect production, over the migration tools.
 	pgBanner := screens.NewPgBanner(func() { openSettings("production") })
-	frame.SetNotice(pgBanner)
 	activity.WatchProduction(pgBanner, relayout)
 	activity.OpenTool = func(tool string) {
 		switch {
@@ -884,6 +883,7 @@ func (app *application) openNativeWindow(address string) bool {
 		ToggleTheme: toggleTheme,
 	}, content)
 	frame.SetBanner(upd.Banner)
+	frame.SetNotice(pgBanner)
 	// Network now sits in the status bar (#asBwBox, moved there by the page).
 	jobsNet := screens.NewJobsNet(jobs)
 	frame.SetNet(jobsNet.W)
