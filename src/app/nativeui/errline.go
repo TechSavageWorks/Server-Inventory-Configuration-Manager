@@ -132,7 +132,7 @@ func (e *ErrLine) Event(*Ctx, *Event) bool { return false }
 // characters, or the first 100 cut at a word, with an ellipsis.
 func ErrHead(t string) string {
 	r := []rune(t)
-	for i := 19; i < len(r) && i < 110; i++ {
+	for i := 20; i < len(r) && i <= 110; i++ {
 		if (r[i] == '.' || r[i] == ';' || r[i] == ':') && (i+1 == len(r) || r[i+1] == ' ' || r[i+1] == '\n' || r[i+1] == '\t') {
 			return string(r[:i+1])
 		}

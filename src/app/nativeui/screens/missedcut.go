@@ -34,18 +34,7 @@ func (d SqDB) canCut() bool {
 
 // missedBox is missedCutBox for a database: the text and its two buttons.
 func (s *SqlMove) missedBox(p *SqPlan, d SqDB) ui.Widget {
-	text := ui.Text(missedCutText(d.CutoverMissed, s.Now()), 12.5, ui.WeightNormal, ui.ToneText)
-	text.Wrap = true
-	row := ui.HBox(8)
-	if d.canCut() {
-		row.Children = append(row.Children, ui.PrimaryButton(sqMissedFix, func() { s.cutOne(p.ID, d.Name) }))
-	}
-	clearB := ui.SecondaryButton("Clear the missed time", "", func() { s.runAction(p, "unschedule", []string{d.Name}, "") })
-	clearB.Tooltip = "Forgets the time. Copies carry on; cut over whenever you are ready."
-	row.Children = append(row.Children, clearB, ui.Spacer())
-	nb := &NoteBox{Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-	nb.Children = []ui.Widget{ui.VBox(8, text, row)}
-	return nb
+	return missedCutBox(missedCutText(d.CutoverMissed, s.Now()), d.canCut(), func() { s.cutOne(p.ID, d.Name) }, func() { s.runAction(p, "unschedule", []string{d.Name}, "") })
 }
 
 // cutOne is sqCutOne: the cutover window for one database, or for its whole

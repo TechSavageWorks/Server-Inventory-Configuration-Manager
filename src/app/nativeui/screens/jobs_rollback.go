@@ -77,8 +77,6 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	if rb.Partial {
 		title = "Rolled back in part "
 	}
-	head := ui.Text(title+FmtWhen(rb.At, now, true), 12.5, ui.WeightSemibold, ui.ToneText)
-	head.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#74551f"), ui.TwinText) }
 	newName := rb.NewName
 	if newName == "" {
 		newName = v.Name
@@ -89,14 +87,14 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	}
 	t += "; the copies are kept."
 	if when(rb.Deleted) {
-		t = "The old VM runs again. The new VM was deleted " + FmtWhen(rb.Deleted, now, true) + "; the copies are kept."
+		t = "The old VM runs again. The new VM was deleted " + FmtWhen(rb.Deleted, now, false) + "; the copies are kept."
 	}
-	kids := []ui.Widget{head, mpNote(t, ui.ToneText)}
+	kids := []ui.Widget{rbTitle(title + FmtWhen(rb.At, now, false)), greenNote(t)}
 	if rb.Error != "" {
-		kids = append(kids, mpErrLine("Last try failed: "+rb.Error, ui.ToneBad))
+		kids = append(kids, inkErrLine("Last try failed: "+rb.Error, mpErrInk))
 	}
 	if rb.Message != "" {
-		kids = append(kids, mpNote(rb.Message, ui.ToneMuted))
+		kids = append(kids, detailLink(j, r.Name, rb.Message))
 	}
 	sc := rb.SourceCheck
 	scBad := sc != nil && !sc.Running && len(sc.Blocks) > 0
@@ -104,19 +102,19 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 		var sk []ui.Widget
 		switch {
 		case sc.Running:
-			sk = append(sk, mpNote("Checking the old server now that it runs again (read only)…", ui.ToneMuted))
+			sk = append(sk, heldLine("", "Checking the old server now that it runs again (read only)…", nil))
 		case scBad:
-			sk = append(sk, ui.Text("The old server did not pass its checks after the rollback: look at what is listed on it.", 12, ui.WeightSemibold, ui.ToneBad))
+			sk = append(sk, heldLine("The old server did not pass its checks after the rollback:", "look at what is listed on it.", nil))
 			for _, b := range sc.Blocks {
-				sk = append(sk, mpNote(b, ui.ToneBad))
+				sk = append(sk, inkErrLine(b, mpErrInk))
 			}
 		default:
-			sk = append(sk, mpNote("The old server passed its checks after the rollback, "+FmtWhen(sc.CheckedAt, now, true)+".", ui.ToneGood))
+			sk = append(sk, heldLine("", "The old server passed its checks after the rollback, "+FmtWhen(sc.CheckedAt, now, false)+".", nil))
 		}
 		for _, n := range sc.Notes {
-			sk = append(sk, mpErrLine(n, ui.ToneMuted))
+			sk = append(sk, inkErrLine(n, vmNoteInk))
 		}
-		kids = append(kids, ui.VBox(4, sk...))
+		kids = append(kids, ui.VBox(0, sk...))
 	}
 	plan, id, name := p.ID, v.ID, v.Name
 	var acts []ui.Widget
@@ -154,9 +152,10 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 		del.Tooltip += ". The copies stay."
 		acts = append(acts, del)
 	}
-	row := mpRow(acts...)
-	kids = append(kids, row)
-	box := &NoteBox{Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
-	box.Children = []ui.Widget{ui.VBox(4, kids...)}
-	return box
+	return rbPart("#fff9ea", "#f0cf8a", append(kids, stateRow(acts...))...)
+}
+
+// detailLink is detailFold: what is kept under Details, in a drawer.
+func detailLink(j *Jobs, name, text string) ui.Widget {
+	return ui.HBox(0, ui.NewLinkButton("Details", func() { openDetails(j.ctx, "Details: "+name, text) }))
 }

@@ -84,6 +84,8 @@ type Jobs struct {
 	OnRows func(rows []JobRow)
 	// OpenInDiscovery shows a VM in Virtualization Platforms.
 	OpenInDiscovery func(name string)
+	// InInventory says whether the inventory read in Discovery has the VM.
+	InInventory func(name string) bool
 	// ReadServer reads a VM's own inventory in Servers; CanReadServer says
 	// whether it can be read (rdVmWhyNot).
 	ReadServer    func(vm string)
@@ -783,7 +785,7 @@ func contains(list []string, s string) bool { return indexOf(list, s) >= 0 }
 var quickActions = []struct{ act, text, icon, tip string }{
 	{"sync", "Sync now", "sync", "Copies the changes of %s now"},
 	{"pause", "Pause", "pause", "Holds syncs and any scheduled cutover of %s only"},
-	{"resume", "Resume", "play", "Carries on with %s only"},
+	{"resume", "Resume", "resume", "Carries on with %s only"},
 	{"cancelcutover", "Cancel scheduled cutover", "", "Cancels the scheduled cutover of %s"},
 }
 

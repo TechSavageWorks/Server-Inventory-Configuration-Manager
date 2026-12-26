@@ -501,6 +501,7 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
 		show()
 	}
+	jobs.InInventory = rb.InInventory
 	jobs.OpenInDiscovery = func(name string) {
 		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
 		show()

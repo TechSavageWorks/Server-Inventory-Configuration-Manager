@@ -178,44 +178,31 @@ func (j *Jobs) placeBox(r JobRow) ui.Widget {
 	if p.Pinned {
 		t = "The host you chose does not have room for " + name
 	}
-	title := ui.Text(t, 12.5, ui.WeightSemibold, ui.ToneText)
-	title.Wrap = true
-	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#74551f"), ui.TwinText) }
-	box := ui.VBox(6, title)
-	note := func(s string, tone ui.Tone) {
-		l := ui.Text(s, 12, ui.WeightNormal, tone)
-		l.Wrap = true
-		box.Children = append(box.Children, l)
+	kids := []ui.Widget{rbTitle(t)}
+	note := func(s, ink string) {
+		l := mvNote(s)
+		l.ColorFn = mvColor(ink)
+		kids = append(kids, l)
 	}
 	if p.Why != "" {
-		note(p.Why, ui.ToneText)
+		kids = append(kids, greenNote(p.Why))
 	}
 	if p.Detail != "" {
-		detail := p.Detail
-		box.Children = append(box.Children, ui.HBox(0, ui.NewLinkButton("Details", func() { openDetails(j.ctx, "Details: "+name, detail) })))
+		kids = append(kids, detailLink(j, name, p.Detail))
 	}
 	run := r.Rebalance
 	busy := run != nil && run.State == "running"
 	if run != nil {
-		tone := ui.ToneMuted
-		switch run.State {
-		case "failed":
-			tone = ui.ToneBad
-		case "done":
-			tone = ui.ToneGood
-		}
-		note(RunText(*run), tone)
+		note(RunText(*run), vmNoteInk)
 	}
 	rb, dp := p.Rebalance, p.Dynamic
 	if rb == nil && p.RebalanceWhy != "" {
-		box.Children = append(box.Children, errLineOf(p.RebalanceWhy, 12, ui.ToneMuted))
+		kids = append(kids, inkErrLine(p.RebalanceWhy, vmNoteInk))
 	}
 	if dp == nil && p.DynamicWhy != "" && rb == nil {
-		box.Children = append(box.Children, errLineOf(p.DynamicWhy, 12, ui.ToneMuted))
+		kids = append(kids, inkErrLine(p.DynamicWhy, vmNoteInk))
 	}
-	row := ui.HBox(8)
-	row.Wrap, row.RowGap = true, 8
-	row.Hidden = busy
+	var row []ui.Widget
 	primaryUsed := false
 	btn := func(text string, primary bool, tip string, fn func()) {
 		var b *ui.Button
@@ -225,7 +212,7 @@ func (j *Jobs) placeBox(r JobRow) ui.Widget {
 			b = ui.SecondaryButton(text, "", fn)
 		}
 		b.Tooltip = tip
-		row.Children = append(row.Children, b)
+		row = append(row, b)
 	}
 	if dp != nil {
 		nd := 0
@@ -259,11 +246,13 @@ func (j *Jobs) placeBox(r JobRow) ui.Widget {
 		}
 	}
 	btn("Choose where it starts…", false, "", func() { j.openWhere(r) })
-	box.Children = append(box.Children, row)
-	if p.FitMB > 0 && p.FitWarn != "" {
-		note("With "+plGB(p.FitMB)+": "+p.FitWarn, ui.ToneMuted)
+	if !busy {
+		kids = append(kids, stateRow(row...))
 	}
-	return &NoteBox{Node: ui.Node{Children: []ui.Widget{box}}, Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
+	if p.FitMB > 0 && p.FitWarn != "" {
+		note("With "+plGB(p.FitMB)+": "+p.FitWarn, vmNoteInk)
+	}
+	return rbPart("#fff9ea", "#f0cf8a", kids...)
 }
 
 func planNameOf(r JobRow) string {

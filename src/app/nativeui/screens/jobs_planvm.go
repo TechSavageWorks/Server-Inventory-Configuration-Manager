@@ -75,16 +75,18 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 			main = append(main, badgeRow(append(chips, ui.NewChip(text, tone))...))
 		}
 		if v.RolledBack != nil && !rolled && v.State != "done" {
-			main = append(main, mpNote("Rolled back "+FmtWhen(v.RolledBack.At, j.Now(), false)+"; migrating again since "+FmtWhen(v.RolledBack.Again, j.Now(), false)+".", ui.ToneMuted))
+			main = append(main, mvNote("Rolled back "+FmtWhen(v.RolledBack.At, j.Now(), false)+"; migrating again since "+FmtWhen(v.RolledBack.Again, j.Now(), false)+"."))
 		}
-		main = append(main, j.alertLines(r)...)
-		if !rolled {
-			if r.Placement == nil {
-				if l := j.placeLine(r, p, v); l != nil {
-					main = append(main, l)
-				}
+		if rolled {
+			if rb := j.rollbackBox(r); rb != nil {
+				main = append(main[:len(main)-1], ui.VBox(0, main[len(main)-1], rb))
 			}
-			main = append(main, j.planStateLines(r)...)
+			if db := j.diagBox(r); db != nil {
+				main = append(main, db)
+			}
+		} else {
+			// The lines follow the state without a gap, as the page's do.
+			main = append(main[:len(main)-1], ui.VBox(0, append([]ui.Widget{main[len(main)-1]}, j.planStateLines(r)...)...))
 		}
 	}
 	return main
@@ -324,10 +326,10 @@ func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 			add("Actions", 45, "Settings…", "Choose settings for "+v.Name+" only, for example when it needs a different setting than the other VMs of the plan", func() { j.openVMSettings(plan, vm) })
 		}
 		checking := v.Verify != nil && v.Verify.Running
-		if v.Seeded && v.State != "done" && v.State != "copying" && v.State != "cutting" && !checking {
+		if v.Seeded && !v.isRolledBack() && v.State != "done" && v.State != "copying" && v.State != "cutting" && !checking {
 			add("Actions", 52, "Verify copy", "Reads every chunk of "+v.Name+"'s copies back and compares it with its record, then writes a pass or fail report. Nothing is changed; syncs of "+v.Name+" wait until it ends", j.planAct("verify", plan, vm, "Verifying the copy..."))
 		}
-		if !v.Seeded && v.Test == nil && (v.State == "ready" || v.State == "failed" || v.State == "waiting") && !checking && !(v.Seed != nil && v.Seed.Running) {
+		if !v.Seeded && !v.isRolledBack() && v.Test == nil && (v.State == "ready" || v.State == "failed" || v.State == "waiting") && !checking && !(v.Seed != nil && v.Seed.Running) {
 			remote := ""
 			if p.Settings.RemoteHost != "" {
 				if remote = p.Settings.Node; remote == "" {

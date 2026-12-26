@@ -84,17 +84,11 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 			j.postThen("/api/plans", map[string]any{"action": action, "id": planID, "vmIds": []string{vmID}})
 		}
 	}
-	title := ui.Text("Start problem", 12.5, ui.WeightSemibold, ui.ToneText)
-	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#1f3c6b"), ui.TwinText) }
-	box := ui.VBox(6, title)
-	wrap := func() ui.Widget {
-		return &NoteBox{Node: ui.Node{Children: []ui.Widget{box}}, Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
-	}
-	note := func(s string) {
-		l := ui.Text(s, 12, ui.WeightNormal, ui.ToneMuted)
-		l.Wrap = true
-		box.Children = append(box.Children, l)
-	}
+	title := mpNote("Start problem", ui.ToneText)
+	title.Weight, title.ColorFn = ui.WeightSemibold, mvColor("#1f3c6b")
+	kids := []ui.Widget{title, ui.VBox(0)}
+	wrap := func() ui.Widget { return rbPart("#f5f8fd", "#c9d6ea", kids...) }
+	note := func(s string) { kids = append(kids, greenNote(s)) }
 	if d.Step != "" {
 		t := mpDiagStep[d.Step]
 		if t == "" {
@@ -104,20 +98,19 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		if el := (&acCtx{now: j.Now()}).elapsed(d.Started); el != "" {
 			t += " " + el
 		}
-		box.Children = append(box.Children, ui.Text(t, 12, ui.WeightNormal, ui.ToneText), &progressBar{})
+		kids = append(kids, ui.Text(t, 12, ui.WeightNormal, ui.ToneText), &progressBar{})
 		if d.Step == "watch" {
 			note("The boot test VM runs on a child disk of the copy with no network; it is removed when Windows answers or after 10 minutes.")
 		}
 		return wrap()
 	}
-	row := ui.HBox(8)
-	row.Wrap, row.RowGap = true, 6
+	var row []ui.Widget
 	if !when(d.At) && d.Error == "" {
 		note("If the new VM does not start (a blue screen, Automatic Repair, a boot loop), this finds out why. It only reads.")
 		go1 := ui.SecondaryButton("Diagnose start problem", "", run("diagnose"))
 		go1.Tooltip = "Reads the new VM on the Hyper-V host and, while it is off, its disk, read only: Startup Repair's log, storage drivers and disk filters, and how it differs from a test VM. Nothing is changed."
-		row.Children = append(row.Children, go1)
-		box.Children = append(box.Children, row)
+		row = append(row, go1)
+		kids = append(kids, stateRow(row...))
 		return wrap()
 	}
 	if d.Headline != "" {
@@ -128,10 +121,10 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 			c := ui.Hex(ink)
 			h.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(c, ui.TwinText) }
 		}
-		box.Children = append(box.Children, h)
+		kids = append(kids, h)
 	}
 	if d.Error != "" {
-		box.Children = append(box.Children, errLineOf("The last check stopped: "+d.Error, 12, ui.ToneBad))
+		kids = append(kids, inkErrLine("The last check stopped: "+d.Error, mpErrInk))
 	}
 	var fixes []string
 	for i, f := range d.Findings {
@@ -151,7 +144,7 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		}
 		item := ui.HBox(6, &acStateDot{State: lvl}, grow(col))
 		item.Align = ui.AlignStart
-		box.Children = append(box.Children, item)
+		kids = append(kids, item)
 		if f.Fix != "" && !containsStr(fixes, f.Fix) {
 			fixes = append(fixes, f.Fix)
 		}
@@ -166,7 +159,7 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		}
 		first = false
 		b.Tooltip = tip
-		row.Children = append(row.Children, b)
+		row = append(row, b)
 	}
 	for _, fx := range fixes {
 		switch fx {
@@ -199,10 +192,10 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 	}
 	again := ui.SecondaryButton("Diagnose again", "", run("diagnose"))
 	again.Tooltip = "Reads the new VM and, while it is off, its disk again. Nothing is changed."
-	row.Children = append(row.Children, again)
+	row = append(row, again)
 	if when(d.At) {
-		row.Children = append(row.Children, ui.Text("Checked "+FmtWhen(d.At, j.Now(), false), 12, ui.WeightNormal, ui.ToneMuted))
+		row = append(row, mvNote("Checked "+FmtWhen(d.At, j.Now(), false)))
 	}
-	box.Children = append(box.Children, row)
+	kids = append(kids, stateRow(row...))
 	return wrap()
 }

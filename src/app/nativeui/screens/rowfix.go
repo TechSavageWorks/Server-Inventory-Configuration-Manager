@@ -278,16 +278,9 @@ var OpenTourChapter func(id string)
 
 // NewErrHelp makes the box for e; run is nil when the fix is not here.
 func NewErrHelp(e *ErrorHelp, fixText string, run func()) *ErrHelpBox {
-	title := ui.Text(e.Title+".", 12, ui.WeightBold, ui.ToneBad)
-	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#8f1d14"), ui.TwinText) }
-	title.Wrap = true
-	text := ui.Text(e.Text, 12, ui.WeightNormal, ui.ToneText)
-	text.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#3b2420"), ui.TwinText) }
-	text.Wrap = true
-	kids := []ui.Widget{title, text}
-	var acts []ui.Widget
+	kids := []ui.Widget{mvRich(e.Title+".", "#8f1d14", e.Text, "#3b2420", nil)}
 	if run != nil {
-		acts = append(acts, ui.SecondaryButton(fixText, "", run))
+		kids = append(kids, mvTop(5, ui.HBox(0, stateBtn(ui.SecondaryButton(fixText, "", run)), ui.Spacer())))
 	}
 	if e.Tour != "" && OpenTourChapter != nil {
 		name := TourChapterNames[e.Tour]
@@ -297,26 +290,23 @@ func NewErrHelp(e *ErrorHelp, fixText string, run func()) *ErrHelpBox {
 		id := e.Tour
 		l := ui.NewLinkButton("Help: "+name, func() { OpenTourChapter(id) })
 		l.Tooltip = "Opens this chapter of the feature tour in your browser, beside this window"
-		acts = append(acts, l)
+		kids = append(kids, mvTop(4, ui.HBox(0, l, ui.Spacer())))
 	}
-	if len(acts) > 0 {
-		row := ui.HBox(10, append(acts, ui.Spacer())...)
-		row.Align = ui.AlignCenter
-		kids = append(kids, row)
-	}
-	h := &ErrHelpBox{box: ui.VBox(4, kids...)}
+	h := &ErrHelpBox{box: ui.VBox(0, kids...)}
 	h.Children = []ui.Widget{h.box}
 	return h
 }
 
 func (h *ErrHelpBox) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
-	in := ui.MeasureOf(x, h.box, ui.Size{W: avail.W - 21, H: avail.H})
-	return ui.Size{W: avail.W, H: in.H + 12}
+	px, py := 9*x.Sp(), 6*x.Sp()
+	in := ui.MeasureOf(x, h.box, ui.Size{W: avail.W - 3 - 2*px, H: avail.H})
+	return ui.Size{W: avail.W, H: in.H + 2*py}
 }
 
 func (h *ErrHelpBox) Layout(x *ui.Ctx, r ui.Rect) {
 	h.Bounds = r
-	h.box.Layout(x, ui.Rect{X: r.X + 12, Y: r.Y + 6, W: r.W - 21, H: r.H - 12})
+	px, py := 9*x.Sp(), 6*x.Sp()
+	h.box.Layout(x, ui.Rect{X: r.X + 3 + px, Y: r.Y + py, W: r.W - 3 - 2*px, H: r.H - 2*py})
 }
 
 func (h *ErrHelpBox) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -328,6 +318,16 @@ func (h *ErrHelpBox) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func (h *ErrHelpBox) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// asReason is .as-reason: a row's own words, folded when long.
+func asReason(text string, explained bool) ui.Widget {
+	l := ui.Text(text, 11.5, ui.WeightNormal, ui.ToneText)
+	l.FzMin, l.Wrap, l.ColorFn = 10.5, true, mvColor("#52647c")
+	if explained {
+		l.Size, l.ColorFn = 11, mvColor(explainedInk)
+	}
+	return mvTop(3, capWide(340, ui.NewErrLine(l)))
+}
 
 // reasonLines is asDetailMain's error part: the explanation box with its
 // fix, then the raw reason (smaller once explained).
@@ -364,12 +364,7 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 	if e != nil {
 		out = append(out, NewErrHelp(e, e.FixText, j.errFix(r, e.Fix)))
 	}
-	l := ui.Text(r.Reason, 12, ui.WeightNormal, ui.ToneText)
-	l.Wrap = true
-	if e != nil {
-		l.Size, l.Tone = 11, ui.ToneMuted
-	}
-	out = append(out, ui.NewErrLine(l))
+	out = append(out, asReason(r.Reason, e != nil))
 	return out
 }
 

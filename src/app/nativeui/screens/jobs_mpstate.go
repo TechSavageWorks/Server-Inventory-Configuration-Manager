@@ -55,10 +55,108 @@ func (j *Jobs) gateCheckButton(p *PlanMore, v *PlanVMMore) *ui.Button {
 	return b
 }
 
-// planStateLines is mpStateCell for a plan VM row.
+// Colors of a plan VM's state cell: .mp-held, .mp-err, .mp-err.explained and
+// .vm-note.
+const (
+	heldInk      = "#7a5608"
+	mpErrInk     = "#9b2c22"
+	explainedInk = "#6b4a46"
+	vmNoteInk    = "#596b80"
+)
+
+// heldLine is .mp-held: amber words, a bold lead and a button after them.
+func heldLine(lead, text string, tail ui.Widget) ui.Widget {
+	return mvRich(lead, heldInk, text, heldInk, tail)
+}
+
+// inkErrLine is errLine in a color.
+func inkErrLine(text, hex string) ui.Widget {
+	l := mpNote(text, ui.ToneText)
+	l.ColorFn = mvColor(hex)
+	return ui.NewErrLine(l)
+}
+
+// stateBtn gives a button of the details pane the icon its words call for.
+func stateBtn(b *ui.Button) *ui.Button {
+	if ic := ui.IconFor(b.Text); ui.HasIcon(ic) {
+		b.Icon = ic
+	}
+	return b
+}
+
+// stateRow is .mp-row-actions: buttons 8 px under what they belong to.
+func stateRow(ws ...ui.Widget) ui.Widget {
+	for _, w := range ws {
+		if b, ok := w.(*ui.Button); ok {
+			stateBtn(b)
+		}
+	}
+	return mvTopPx(8, mpRow(ws...))
+}
+
+// missedCutBox is missedCutBox: the text and its two buttons.
+func missedCutBox(text string, can bool, cut, clear func()) ui.Widget {
+	var row []ui.Widget
+	if can {
+		row = append(row, ui.PrimaryButton(sqMissedFix, cut))
+	}
+	c := ui.SecondaryButton("Clear the missed time", "", clear)
+	c.Tooltip = "Forgets the time. Copies carry on; cut over whenever you are ready."
+	return ui.VBox(0, heldLine("", text, nil), stateRow(append(row, c)...))
+}
+
+// canCut is mpCanCut.
+func (v *PlanVMMore) canCut() bool {
+	return v.Test == nil && v.Leftover == nil && v.State != "testing" && (v.Method == "offline" || v.Seeded)
+}
+
+// rbPart is .mp-rb: a framed part of the state cell, 8 px under what is
+// above it.
+func rbPart(fill, line string, kids ...ui.Widget) ui.Widget {
+	return mvTopPx(8, &NoteBox{Node: ui.Node{Children: []ui.Widget{ui.VBox(4, kids...)}}, Fill: ui.Hex(fill), Line: ui.Hex(line), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
+}
+
+// rbTitle is .mp-rb-title.
+func rbTitle(text string) *ui.Label {
+	l := ui.Text(text, 14, ui.WeightSemibold, ui.ToneText)
+	l.FzMin, l.Wrap, l.ColorFn = 10.5, true, mvColor("#74551f")
+	return l
+}
+
+// greenNote is .mp-notes.
+func greenNote(text string) *ui.Label {
+	l := mpNote(text, ui.ToneText)
+	l.ColorFn = mvColor("#1f6a3a")
+	return l
+}
+
+// planFail is the failure block under a plan VM's state: what happened in
+// plain words with its fix, then the message itself.
+func (j *Jobs) planFail(r JobRow, text string, canRetry bool) (out []ui.Widget, fixed bool) {
+	ink := mpErrInk
+	if e := ErrorExplain(text); e != nil {
+		run := j.errFix(r, e.Fix)
+		if e.Fix == "retry" && !canRetry || e.Fix == "leftover" && r.Leftover != nil {
+			run = nil
+		}
+		fixed = run != nil && (e.Fix == "retry" || e.Fix == "leftover")
+		out, ink = append(out, mvTop(4, NewErrHelp(e, e.FixText, run))), explainedInk
+	}
+	return append(out, inkErrLine(text, ink)), fixed
+}
+
+// planStateLines is mpStateCell for a plan VM row that is neither done nor
+// rolled back, after its track and state, in the page's order.
 func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 	p, v := j.planVM(r)
-	if v == nil || p == nil || v.State == "done" {
+	if v == nil || p == nil {
+		return nil
+	}
+	if v.State == "done" {
+		// A cut-over VM whose old copy still stands in the way.
+		if v.Leftover != nil && r.Leftover != nil {
+			return []ui.Widget{j.leftoverBox(r)}
+		}
 		return nil
 	}
 	var out []ui.Widget
@@ -69,28 +167,47 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 				j.OpenSettings("production")
 			}
 		})
-		out = append(out, mpRow(mpNote(v.Held, ui.ToneWarn), link))
+		out = append(out, heldLine("", v.Held, link))
 	} else if v.Live == nil && v.Waiting != "" {
-		out = append(out, mpNote(v.Waiting, ui.ToneWarn))
+		out = append(out, heldLine("", v.Waiting, nil))
 	}
 	if p.Paused || v.Paused {
 		t := "Paused by itself. The rest of the plan " + planName + " carries on."
 		if p.Paused {
 			t = "Paused with the whole plan " + planName + " (every VM in it). Resume on this row carries on with this VM only."
 		}
-		out = append(out, mpNote(t, ui.ToneWarn))
+		out = append(out, heldLine("", t, nil))
+	}
+	if v.CutoverBlocked != "" {
+		var rc ui.Widget
+		if p.Paused || v.Paused {
+			b := stateBtn(ui.SecondaryButton("Resume and cut over now", "", func() {
+				j.planConfirm("Resume and cut over "+name, "Resume and cut over now",
+					[]string{name + " is resumed by itself (the rest of the plan stays as it is) and its scheduled cutover starts now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created."},
+					"I understand "+name+" is shut down and moved now", map[string]any{"action": "resumeCutover", "id": plan, "vmIds": []string{id}, "confirm": planName})
+			}))
+			b.Tooltip = "Resumes " + name + " alone and starts its cutover now"
+			rc = b
+		}
+		out = append(out, heldLine("", v.CutoverBlocked, rc))
+	}
+	if v.missed() {
+		out = append(out, missedCutBox(missedCutText(v.CutoverMissed, j.Now()), v.canCut(), func() {
+			j.planConfirm("Cut over "+name+" now", "Cut over now",
+				[]string{"Its cutover was scheduled for " + FmtWhen(v.CutoverMissed, j.Now(), false) + " and did not start. It starts now instead: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created."},
+				"I understand "+name+" is shut down and moved now", map[string]any{"action": "resumeCutover", "id": plan, "vmIds": []string{id}, "confirm": planName})
+		}, func() { j.planPost(map[string]any{"action": "cancelCutover", "id": plan, "vmIds": []string{id}}) }))
 	}
 	if v.Method == "offline" {
-		note := mpNote("Copied at its cutover, while shut down: vSphere cannot read it while it runs, so it is off for its whole copy.", ui.ToneMuted)
+		var live ui.Widget
 		if v.State != "cutting" {
 			lv := ui.NewLinkButton("Copy it while it runs instead", func() {
 				j.planPost(map[string]any{"action": "method", "id": plan, "vmIds": []string{id}, "method": ""})
 			})
 			lv.Tooltip = "Needs VDDK for a VM with a virtual TPM"
-			out = append(out, ui.VBox(2, note, lv))
-		} else {
-			out = append(out, note)
+			live = lv
 		}
+		out = append(out, mvRich("", "", "Copied at its cutover, while shut down: vSphere cannot read it while it runs, so it is off for its whole copy.", vmNoteInk, live))
 	}
 	if v.RDM == "leave" {
 		var ls []string
@@ -106,31 +223,43 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			}
 			t = "Physical-mode RDMs are left out of the copy; at cutover the new VM gets " + strings.Join(parts, ", ") + "."
 		}
-		out = append(out, mpNote(t, ui.ToneMuted))
+		out = append(out, mvNote(t))
+	}
+	placing := r.Placement != nil && r.Placement.Chosen == "" && v.State == "failed" && v.Leftover == nil
+	if placing {
+		out = append(out, j.placeBox(r))
+	} else if l := j.placeLine(r, p, v); l != nil {
+		out = append(out, l)
+	}
+	if v.Leftover != nil && r.Leftover != nil {
+		out = append(out, j.leftoverBox(r))
+		if db := j.diagBox(r); db != nil {
+			out = append(out, db)
+		}
 	}
 	if g := v.Gate; g != nil && g.Test {
-		kids := []ui.Widget{ui.Text("Cutover waiting for a tested copy: nothing was changed.", 12, ui.WeightSemibold, ui.ToneBad)}
+		kids := []ui.Widget{heldLine("Cutover waiting for a tested copy:", "nothing was changed.", nil)}
 		for _, b := range g.Blocks {
-			kids = append(kids, mpNote(b, ui.ToneBad))
+			kids = append(kids, inkErrLine(b, mpErrInk))
 		}
-		out = append(out, ui.VBox(4, append(kids, mpRow(j.noChecks(plan, id, name, planName, "Cuts "+name+" over now without a tested copy")))...))
+		out = append(out, ui.VBox(0, append(kids, stateRow(j.noChecks(plan, id, name, planName, "Cuts "+name+" over now without a tested copy")))...))
 	} else if g != nil {
 		var kids []ui.Widget
 		switch {
 		case g.Running:
-			kids = append(kids, mpNote("Checking the old server (read only)...", ui.ToneMuted))
+			kids = append(kids, heldLine("", "Checking the old server (read only)...", nil))
 		case len(g.Blocks) > 0:
-			kids = append(kids, ui.Text("Cutover stopped by the old server's checks: nothing was changed. Fix what is listed on the old server, then check again.", 12, ui.WeightSemibold, ui.ToneBad))
+			kids = append(kids, heldLine("Cutover stopped by the old server's checks:", "nothing was changed. Fix what is listed on the old server, then check again.", nil))
 			for _, b := range g.Blocks {
-				kids = append(kids, mpNote(b, ui.ToneBad))
+				kids = append(kids, inkErrLine(b, mpErrInk))
 			}
 		case g.Skipped != "":
-			kids = append(kids, mpNote(g.Skipped, ui.ToneMuted))
+			kids = append(kids, heldLine("", g.Skipped, nil))
 		default:
-			kids = append(kids, mpNote("The old server passed its checks "+FmtWhen(g.CheckedAt, j.Now(), true)+".", ui.ToneGood))
+			kids = append(kids, heldLine("", "The old server passed its checks "+FmtWhen(g.CheckedAt, j.Now(), false)+".", nil))
 		}
 		for _, n := range g.Notes {
-			kids = append(kids, mpErrLine(n, ui.ToneMuted))
+			kids = append(kids, inkErrLine(n, vmNoteInk))
 		}
 		if !g.Running {
 			check := j.gateCheckButton(p, v)
@@ -139,27 +268,18 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 				nc := j.noChecks(plan, id, name, planName, "Cuts "+name+" over now without checking its old server first")
 				acts = append(acts, nc)
 			}
-			kids = append(kids, mpRow(acts...))
+			kids = append(kids, stateRow(acts...))
 		}
-		out = append(out, ui.VBox(4, kids...))
+		out = append(out, ui.VBox(0, kids...))
 	}
 	if v.Attention != "" {
-		out = append(out, ui.VBox(4, mpNote("Needs attention: the last copy round left the VM on vSphere with something to clean up. The next round reads every block until it is clean.", ui.ToneWarn)))
-		if e := ErrorExplain(v.Attention); e != nil {
-			run := j.errFix(r, e.Fix)
-			if e.Fix == "retry" && (v.Test != nil || v.Method == "offline" || v.State == "cutting") {
-				run = nil
-			}
-			l := mpNote(v.Attention, ui.ToneMuted)
-			l.Size = 11
-			out = append(out, NewErrHelp(e, e.FixText, run), l)
-		} else {
-			out = append(out, mpNote(v.Attention, ui.ToneBad))
-		}
+		out = append(out, heldLine("Needs attention:", "the last copy round left the VM on vSphere with something to clean up. The next round reads every block until it is clean.", nil))
+		fail, _ := j.planFail(r, v.Attention, v.Test == nil && v.Method != "offline" && v.State != "cutting")
+		out = append(out, fail...)
 	}
 	if v.Seeded && v.State != "cutting" {
 		if v.ResetCBT {
-			out = append(out, mpNote("Change tracking is reset in the next round, which reads every block.", ui.ToneMuted))
+			out = append(out, mvTopPx(8, mvNote("Change tracking is reset in the next round, which reads every block.")))
 		} else {
 			b := ui.SecondaryButton("Reset change tracking and copy every block…", "", func() {
 				j.planConfirm("Reset change tracking of "+name, "Reset and copy every block",
@@ -172,7 +292,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			if b.Disabled {
 				b.Tooltip = "Wait for the round or the test to end"
 			}
-			out = append(out, mpRow(b))
+			out = append(out, stateRow(b))
 		}
 	}
 	if v.Test != nil && v.Test.Name != "" {
@@ -180,22 +300,23 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		if v.Test.VMID == "" {
 			t += " (its ID was not recorded: Test VM console looks for it; End test cleans up)"
 		}
-		out = append(out, mpNote(t+". Syncs wait until the test ends.", ui.ToneMuted))
+		out = append(out, mvNote(t+". Syncs wait until the test ends."))
 		if v.Test.Error != "" {
-			out = append(out, mpErrLine(v.Test.Error, ui.ToneBad))
+			out = append(out, ui.NewErrLine(mpNote(v.Test.Error, ui.ToneText)))
 		}
 	}
 	if tb := j.testCheckBox(p, v); tb != nil {
 		out = append(out, tb)
 	}
-	if v.Error != "" {
+	if v.Error != "" && !placing && !(v.Leftover != nil && v.Leftover.FromCutover && v.Leftover.CreateError != "") {
+		can := v.State == "failed" && v.Test == nil && v.Method != "offline"
+		fail, fixed := j.planFail(r, v.Error, can)
+		out = append(out, fail...)
 		var acts []ui.Widget
-		if v.State == "failed" && v.Test == nil && v.Method != "offline" && v.Leftover == nil && !mpEncHomeRe.MatchString(v.Error) {
-			if e := j.explain(r); e == nil || j.errFix(r, e.Fix) == nil {
-				rt := ui.SecondaryButton("Retry", "", func() { j.run("sync", r.Key) })
-				rt.Tooltip = "Copies " + name + " again now"
-				acts = append(acts, rt)
-			}
+		if can && !fixed && !mpEncHomeRe.MatchString(v.Error) {
+			rt := ui.SecondaryButton("Retry", "", func() { j.run("sync", r.Key) })
+			rt.Tooltip = "Copies " + name + " again now"
+			acts = append(acts, rt)
 		}
 		if v.Method != "offline" && mpEncHomeRe.MatchString(v.Error) {
 			if mpEncHomeVddkRe.MatchString(v.Error) {
@@ -219,12 +340,15 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			of.Tooltip = name + " is copied only when it is cut over, while it is off"
 			acts = append(acts, of)
 		}
-		if mpEjectRe.MatchString(v.Error) {
+		if !p.Settings.EjectMedia && mpEjectRe.MatchString(v.Error) {
 			ej := ui.SecondaryButton("Eject the CD/DVD images and copy again", "", func() { j.ejectAndRetry(plan, id, name, planName) })
 			ej.Tooltip = "Turns on Eject CD/DVD and floppy images for this plan and copies " + name + " now"
 			acts = append(acts, ej)
 		}
 		if len(acts) > 0 {
+			for _, a := range acts {
+				stateBtn(a.(*ui.Button))
+			}
 			out = append(out, mpRow(acts...))
 		}
 	}
@@ -241,7 +365,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		notes = notes[len(notes)-2:]
 	}
 	for _, n := range notes {
-		out = append(out, mpNote(n, ui.ToneGood))
+		out = append(out, greenNote(n))
 	}
 	if f := v.Verify; f != nil {
 		if f.Running {
@@ -281,7 +405,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			out = append(out, mpNote(sd.Summary, tone))
 		}
 	}
-	return out
+	return []ui.Widget{ui.VBox(0, out...)}
 }
 
 // noChecks is the way past a cutover's checks, asked first.

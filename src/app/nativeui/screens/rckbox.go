@@ -81,17 +81,11 @@ func (j *Jobs) rckBox(r JobRow) ui.Widget {
 		run = last
 	}
 	bad := run != nil && (run.State == "failed" || run.State == "warning")
-	head := ui.Text("Replica check: ", 12.5, ui.WeightSemibold, ui.ToneText)
-	line := ui.Text(RckLine(act, last, queued, j.Now()), 12.5, ui.WeightNormal, ui.ToneText)
-	line.Wrap = true
-	top := ui.HBox(0, head, grow(line))
-	top.Align = ui.AlignStart
-	box := ui.VBox(6, top)
+	box := ui.VBox(0, heldLine("Replica check:", RckLine(act, last, queued, j.Now()), nil))
 	if run != nil && act == nil && len(run.Checks) > 0 {
-		box.Children = append(box.Children, rckTable(run))
+		box.Children = append(box.Children, mvTopPx(4, rckTable(run)))
 	}
-	row := ui.HBox(8)
-	row.Wrap, row.RowGap = true, 6
+	var row []ui.Widget
 	if act == nil && !queued && can {
 		label := "Run replica check now"
 		if last != nil {
@@ -110,7 +104,7 @@ func (j *Jobs) rckBox(r JobRow) ui.Widget {
 			b = ui.SecondaryButton(label, "", click)
 		}
 		b.Tooltip = "Starts " + v.Name + "'s copy as an isolated test VM, checks it and removes it. Changes nothing on the old server or the copies."
-		row.Children = append(row.Children, b)
+		row = append(row, b)
 	}
 	if run != nil && act == nil && run.Report != "" {
 		id := run.ID
@@ -118,17 +112,13 @@ func (j *Jobs) rckBox(r JobRow) ui.Widget {
 			kind := "replicacheck" + f[0] + ":" + id
 			b := ui.SecondaryButton(f[1], "", func() { j.postThen("/api/open", map[string]any{"kind": kind}) })
 			b.Tooltip = f[2]
-			row.Children = append(row.Children, b)
+			row = append(row, b)
 		}
 	}
-	if len(row.Children) > 0 {
-		box.Children = append(box.Children, row)
+	if len(row) > 0 {
+		box.Children = append(box.Children, stateRow(row...))
 	}
-	fill, edge := ui.Hex("#fff9ea"), ui.Hex("#f0cf8a")
-	if run != nil && run.State == "failed" {
-		fill, edge = ui.Hex("#fdf0ee"), ui.Hex("#f0b8ae")
-	}
-	return &NoteBox{Node: ui.Node{Children: []ui.Widget{box}}, Fill: fill, Line: edge, Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
+	return box
 }
 
 // rckTable is rckChecksTable: failures first.

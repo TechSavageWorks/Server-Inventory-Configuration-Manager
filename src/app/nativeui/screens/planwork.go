@@ -143,6 +143,7 @@ type PlanMore struct {
 		// TrustRoleCBT lets a SQL Server or domain controller cut over on
 		// changed blocks alone.
 		TrustRoleCBT bool `json:"trustRoleCBT"`
+		EjectMedia   bool `json:"ejectMedia"`
 	} `json:"settings"`
 }
 

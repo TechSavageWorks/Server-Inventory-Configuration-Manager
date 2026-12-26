@@ -225,6 +225,8 @@ func hbTexts(w ui.Widget) string {
 		switch x := w.(type) {
 		case *ui.Label:
 			b.WriteString(x.Text + "\n")
+		case *mvRichW:
+			b.WriteString(strings.TrimSpace(x.lead+" "+x.text) + "\n")
 		case *ui.Checkbox:
 			b.WriteString(x.Text + "\n")
 		case *ui.Button:

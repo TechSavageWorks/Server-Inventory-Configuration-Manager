@@ -227,8 +227,15 @@ type DriveGrid struct {
 	hover    int
 	Speed    float64
 	Errors   int
-	Empty    string
-	EmptyErr string
+}
+
+// SetReason gives a job without disks its reason, under "No disk has been
+// copied yet.".
+func (g *DriveGrid) SetReason(text string) {
+	g.Children = nil
+	if text != "" {
+		g.Children = []ui.Widget{asReason(text, false)}
+	}
 }
 
 var (
@@ -261,6 +268,11 @@ func (g *DriveGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	}
 	if len(g.Items) == 0 {
 		h = 20
+		if len(g.Children) > 0 {
+			g.Bounds.W = avail.W
+			left, _ := g.cols()
+			h += ui.MeasureOf(x, g.Children[0], ui.Size{W: left}).H
+		}
 	}
 	side := 49.0
 	if n := g.waitingDrives(); n > 0 {
@@ -279,7 +291,13 @@ func (g *DriveGrid) waitingDrives() int {
 	return n
 }
 
-func (g *DriveGrid) Layout(_ *ui.Ctx, r ui.Rect) { g.Bounds = r }
+func (g *DriveGrid) Layout(x *ui.Ctx, r ui.Rect) {
+	g.Bounds = r
+	if len(g.Children) > 0 {
+		left, _ := g.cols()
+		g.Children[0].Layout(x, ui.Rect{X: r.X, Y: r.Y + 20, W: left, H: math.Max(0, r.H-20)})
+	}
+}
 
 func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
@@ -288,8 +306,9 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 	y := g.Bounds.Y
 	name, amount := t.MonoFont(13, ui.WeightBold), t.MonoFont(12, ui.WeightNormal)
 	if len(g.Items) == 0 {
-		f := t.SansFont(12.5, ui.WeightNormal)
+		f := t.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
 		ui.TextCentered(c, f, t.Ink2, g.Bounds.X, ui.Rect{X: g.Bounds.X, Y: y, W: left, H: 20}, "No disk has been copied yet.")
+		ui.PaintChildren(x, c, &g.Node)
 	}
 	for _, it := range g.Items {
 		h := g.cardH(it)
@@ -492,6 +511,13 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 	}
 	out = append(out, j.journalKids(r)...)
 	g := &DriveGrid{hover: -1, Items: items, Speed: float64(r.BytesPerSecond), Errors: st.Failures}
+	if len(items) == 0 {
+		why := r.Reason
+		if why == "" {
+			why = st.LastError
+		}
+		g.SetReason(why)
+	}
 	if j.insp != nil && j.insp.row == r.Key {
 		g.Selected = j.insp.selected
 	}

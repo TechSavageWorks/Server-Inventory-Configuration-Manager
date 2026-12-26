@@ -158,17 +158,9 @@ func (j *Jobs) testCheckBox(p *PlanMore, v *PlanVMMore) ui.Widget {
 		}
 		text = "not checked yet. The checks run inside " + where + " once it starts, and only read; the cutover waits until they pass."
 	}
-	// .mp-held: the box's words are amber.
-	held := func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#7a5608"), ui.TwinText) }
-	head := ui.Text("SQL Server on the test VM: ", 12, ui.WeightSemibold, ui.ToneText)
-	line := ui.Text(text, 12, ui.WeightNormal, ui.ToneText)
-	head.ColorFn, line.ColorFn = held, held
-	line.Wrap = true
-	top := ui.HBox(0, head, grow(line))
-	top.Align = ui.AlignStart
-	kids = append(kids, top)
+	kids = append(kids, heldLine("SQL Server on the test VM:", text, nil))
 	if pg != nil && len(pg.bits) > 0 {
-		kids = append(kids, mpNote(strings.Join(pg.bits, " · "), ui.ToneMuted))
+		kids = append(kids, mvNote(strings.Join(pg.bits, " · ")))
 	}
 	if st == "account" && v.Test != nil && j.after != nil {
 		kids = append(kids, NewGuestAutoPanel(j.api, j.Post, j.after.GuestAuto, j.after.SignedInAccount))
@@ -184,12 +176,12 @@ func (j *Jobs) testCheckBox(p *PlanMore, v *PlanVMMore) ui.Widget {
 			acts = append(acts, run)
 		}
 		acts = append(acts, j.evidenceButton(name, rc, done), done)
-		kids = append(kids, mpRow(acts...))
+		kids = append(kids, stateRow(acts...))
 	}
 	if b := j.testRunButton(p, v); b != nil {
-		kids = append(kids, mpRow(b))
+		kids = append(kids, stateRow(b))
 	}
-	return ui.VBox(5, kids...)
+	return ui.VBox(0, kids...)
 }
 
 // testCheckNow is what is known of the SQL Server check on a plan VM's test

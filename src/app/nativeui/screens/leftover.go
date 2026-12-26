@@ -139,10 +139,7 @@ func openDetails(x *ui.Ctx, title, text string) {
 // leftoverBox is loBox for a Jobs row.
 func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
 	lo := *r.Leftover
-	title := ui.Text(LeftoverTitle(lo), 12.5, ui.WeightSemibold, ui.ToneText)
-	title.Wrap = true
-	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#74551f"), ui.TwinText) }
-	box := ui.VBox(6, title)
+	kids := []ui.Widget{rbTitle(LeftoverTitle(lo))}
 	busy := lo.Step != ""
 	if busy {
 		txt := loStepText[lo.Step]
@@ -154,14 +151,12 @@ func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
 			pct = lo.Percent
 			txt += fmt.Sprintf(" %d%%", pct)
 		}
-		box.Children = append(box.Children, ui.Text(txt, 12, ui.WeightNormal, ui.ToneText), &progressBar{Pct: pct})
+		kids = append(kids, ui.Text(txt, 12, ui.WeightNormal, ui.ToneText), &progressBar{Pct: pct})
 	} else if lo.Why != "" {
-		w := ui.Text(lo.Why, 12, ui.WeightNormal, ui.ToneText)
-		w.Wrap = true
-		box.Children = append(box.Children, w)
+		kids = append(kids, greenNote(lo.Why))
 	}
 	bad := func(s string) {
-		box.Children = append(box.Children, errLineOf(s, 12, ui.ToneBad))
+		kids = append(kids, inkErrLine(s, mpErrInk))
 	}
 	if lo.CreateError != "" && !busy {
 		bad(lo.CreateError)
@@ -170,16 +165,14 @@ func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
 		bad("Clean-up stopped: " + lo.Error)
 	}
 	if lo.Detail != "" {
-		detail := lo.Detail
-		box.Children = append(box.Children, ui.HBox(0, ui.NewLinkButton("Details", func() { openDetails(j.ctx, "Details: "+r.Name, detail) })))
+		kids = append(kids, detailLink(j, r.Name, lo.Detail))
 	}
 	if !busy {
-		row := ui.HBox(8)
-		row.Wrap, row.RowGap = true, 8
+		var row []ui.Widget
 		if lo.Adoptable {
 			a := ui.PrimaryButton("Use this VM and finish the cutover", func() { j.askAdopt(r) })
 			a.Tooltip = "Reads the Hyper-V host again and, if it is the same VM, records it as " + r.Name + "'s new VM and runs the steps after a cutover. Nothing on the VM is changed."
-			row.Children = append(row.Children, a)
+			row = append(row, a)
 		}
 		if lo.CanClean {
 			var c *ui.Button
@@ -189,14 +182,14 @@ func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
 				c = ui.PrimaryButton("Clean up and cut over again", func() { j.askCleanup(r) })
 			}
 			c.Tooltip = "Removes the VM an earlier cutover left (off, this application's own, on " + r.Name + "'s copies) and cuts " + r.Name + " over"
-			row.Children = append(row.Children, c)
+			row = append(row, c)
 		}
 		k := ui.SecondaryButton("Check again", "", func() { j.checkLeftover(r) })
 		k.Tooltip = "Reads the Hyper-V host again; nothing is changed"
-		row.Children = append(row.Children, k)
-		box.Children = append(box.Children, row)
+		row = append(row, k)
+		kids = append(kids, stateRow(row...))
 	}
-	return &NoteBox{Node: ui.Node{Children: []ui.Widget{box}}, Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
+	return rbPart("#fff9ea", "#f0cf8a", kids...)
 }
 
 // planConfirm is openMigrateDialog for /api/plans from a Jobs row, with the

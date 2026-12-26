@@ -538,7 +538,7 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 		}
 		if v != nil {
 			// A plan VM's test starts at once on the plan's test network.
-			if v.State == "ready" && !when(v.CutoverAt) {
+			if v.State == "ready" && !when(v.CutoverAt) && !v.isRolledBack() {
 				net := "disconnected"
 				if p.Settings.TestSwitch != "" {
 					net = "on " + p.Settings.TestSwitch
@@ -563,6 +563,11 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 			if !contains(r.Actions, a.act) {
 				continue
 			}
+			// A plan VM's own details hold these: Clear the missed time beside
+			// its message, and no round while a VM stands in the way.
+			if v != nil && (a.act == "cancelcutover" && !when(v.CutoverAt) || a.act == "sync" && v.Leftover != nil) {
+				continue
+			}
 			a := a
 			if a.act == "cancelcutover" && r.CutoverMissed != "" {
 				a.text, a.tip = "Clear the missed time", "Forgets the missed time of %s. Copies carry on."
@@ -570,6 +575,10 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 			add(group, order, &ui.Task{Text: a.text, Icon: a.icon, Tooltip: fmt.Sprintf(a.tip, name), OnClick: func() { j.run(a.act, key) }})
 		}
 		for _, t := range j.comingTasks(r) {
+			// Its state cell has the button beside the message.
+			if v != nil && containsStr(r.Actions, "resumecutover") && t.Text == resumeCutLabel(r) {
+				continue
+			}
 			add(group, 15, t).comes = true
 		}
 	}
