@@ -350,3 +350,37 @@ func TestTheLogSaysWhatTheTargetAnsweredToAStop(t *testing.T) {
 		}
 	}
 }
+
+// Rule 485: Stop the cutover says that the old server is still down.
+func TestAStoppedCutoverSaysTheOldServerIsStillDown(t *testing.T) {
+	now := time.Now()
+	var r lcRunner
+	_ = r.Begin("a1", "j1", lcTestPlan(), now)
+	r.Hold("j1", now)
+	if why := r.StopWhy().Error(); strings.Contains(why, "services") {
+		t.Fatal("nothing was stopped yet: " + why)
+	}
+	r.view.DownSince = now
+	if why := r.StopWhy().Error(); !strings.Contains(why, "services have been stopped since") || !strings.Contains(why, "read-only") || r.RolledBackNow() {
+		t.Fatal(why)
+	}
+}
+
+// Rule 485: a cutover waits for a copy that runs instead of ending.
+func TestACutoverWaitsForARunningCopy(t *testing.T) {
+	at := time.Now()
+	clock := func() time.Time { return at }
+	busy, waits := 3, 0
+	take := func() bool { busy--; return busy < 0 }
+	wait := func(time.Duration) { waits++; at = at.Add(time.Hour) }
+	never := func() error { return nil }
+	if err := lcTakeWhenFree(take, never, wait, clock); err != nil || waits != 3 {
+		t.Fatal(err, waits)
+	}
+	if err := lcTakeWhenFree(func() bool { return false }, func() error { return errLcHeld }, wait, clock); err != errLcHeld {
+		t.Fatal("Stop the cutover ends the wait:", err)
+	}
+	if err := lcTakeWhenFree(func() bool { return false }, never, wait, clock); err == nil {
+		t.Fatal("the wait has an end")
+	}
+}

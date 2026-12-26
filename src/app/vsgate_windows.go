@@ -119,17 +119,42 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			return errors.New(why)
 		}
 	}
+	// Rule 485: a copy of the drives that runs right now is waited for.
+	if err := lcTakeWhenFree(func() bool {
+		o.a.volsync.mu.Lock()
+		defer o.a.volsync.mu.Unlock()
+		if o.a.volsync.running || o.a.volsync.verifying {
+			return false
+		}
+		o.a.volsync.verifying = true
+		return true
+	}, func() error {
+		if o.a.livecut.Stopped() {
+			return o.a.livecut.StopWhy()
+		}
+		return nil
+	}, func(waited time.Duration) {
+		if o.progress != nil {
+			o.progress("A copy of the drives is running. The cutover carries on by itself when it ends (waiting for " + vsSpanText(waited) + ").")
+		}
+		time.Sleep(lcPoll)
+	}, time.Now); err != nil {
+		return err
+	}
+	defer func() { o.a.volsync.mu.Lock(); o.a.volsync.verifying = false; o.a.volsync.mu.Unlock() }()
+	// The wait can take hours, so the plan and the password are read after it.
+	plan = o.a.vsPlanCopy()
+	if !vsSameTargets(o.plan, plan) || o.job != plan.Job {
+		return errors.New("drive mappings changed; reopen the job")
+	}
+	if final {
+		if why := vsReadyForPrepare(plan); why != "" {
+			return errors.New(why)
+		}
+	}
 	o.a.volsync.mu.Lock()
 	password := o.a.volsync.password
-	busy := o.a.volsync.running || o.a.volsync.verifying
-	if !busy {
-		o.a.volsync.verifying = true
-		defer func() { o.a.volsync.mu.Lock(); o.a.volsync.verifying = false; o.a.volsync.mu.Unlock() }()
-	}
 	o.a.volsync.mu.Unlock()
-	if busy {
-		return errors.New("wait for the current file copy to finish before checking permissions")
-	}
 	closeIPC, err := replConnectIPCShared(plan.Source, plan.User, password)
 	if err != nil {
 		return err

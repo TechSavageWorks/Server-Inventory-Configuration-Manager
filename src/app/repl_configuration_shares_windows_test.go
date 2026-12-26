@@ -69,6 +69,9 @@ func (p *hostedShareCutover) LockShares(locks []replShareLock, log func(string))
 		if err != nil || l.SDDL != want.String() || l.SDDL == locks[i].SDDL {
 			return n, errors.New("unexpected permissions during the final copy")
 		}
+		if c, err := rsShareComment(l.Name); err != nil || c != hostedShareComment {
+			return n, errors.New("the share lost its comment when it was made read-only: " + c)
+		}
 	}
 	// The second share has no cached client connection. Check an actual
 	// read and a denied write-open without ever overwriting the sample.
@@ -94,6 +97,8 @@ func (p *hostedShareCutover) UnlockShares(locks []replShareLock, log func(string
 	}
 	return (replWindowsPlatform{}).UnlockShares(locks, log)
 }
+
+const hostedShareComment = "Orders, ask the front desk"
 
 func hostedShareUNC(name string) string {
 	return `\\localhost\` + name + `\sample.txt`
@@ -133,7 +138,7 @@ func TestRecoveryConfigurationHostedShareRollback(t *testing.T) {
 		}
 		if err := command(`
 $u=[Security.Principal.WindowsIdentity]::GetCurrent().Name
-New-SmbShare -Name $env:SIMM_TEST_SHARE -Path $env:SIMM_TEST_DIR -FullAccess $u | Out-Null`); err != nil {
+New-SmbShare -Name $env:SIMM_TEST_SHARE -Path $env:SIMM_TEST_DIR -FullAccess $u -Description '` + hostedShareComment + `' | Out-Null`); err != nil {
 			t.Fatalf("create disposable share: %v", err)
 		}
 		t.Cleanup(func() {
@@ -189,6 +194,11 @@ New-SmbShare -Name $env:SIMM_TEST_SHARE -Path $env:SIMM_TEST_DIR -FullAccess $u 
 	after, err := p.ShareLocks()
 	if err != nil || !reflect.DeepEqual(p.before, after) {
 		t.Fatal("the original permissions were not restored")
+	}
+	for _, name := range p.names {
+		if c, err := rsShareComment(name); err != nil || c != hostedShareComment {
+			t.Fatalf("the share comment after the rollback is %q (%v)", c, err)
+		}
 	}
 	for i, dir := range p.paths {
 		if ntfs(dir)+ntfs(filepath.Join(dir, "sample.txt")) != permissions[i] {

@@ -100,7 +100,7 @@ func TestStatusReportsOfOperations(t *testing.T) {
 	if text := srDocText(log); strings.Contains(text, "WEB03") || !strings.Contains(text, "APP01") {
 		t.Fatalf("the date range must leave older actions out: %s", text)
 	}
-	for _, kind := range []string{srKindRoles, srKindRollbacks, srKindSchedule, srKindCustomers} {
+	for _, kind := range []string{srKindRoles, srKindRollbacks, srKindSchedule} {
 		doc, err := srBuild(kind, in)
 		if err != nil || len(doc.Sections) == 0 {
 			t.Fatalf("%s: %v", kind, err)
@@ -115,7 +115,7 @@ func TestStatusReportsOfOperations(t *testing.T) {
 func TestStatusReportOptionsShapeWhatIsShown(t *testing.T) {
 	in := srRichInput(t)
 	base, _ := srBuild(srKindStatus, in)
-	in.Options = srOptions{Group: "customer", Sort: "name", Title: "Weekly <review>", PreparedFor: "Contoso", PreparedBy: "EXAMPLE\\ops", Notes: "Cutovers continue Friday.", HideColumns: []string{"Last copy"}}
+	in.Options = srOptions{Group: "state", Sort: "name", Title: "Weekly <review>", PreparedFor: "Contoso", PreparedBy: "EXAMPLE\\ops", Notes: "Cutovers continue Friday.", HideColumns: []string{"Last copy"}}
 	doc, err := srBuild(srKindStatus, in)
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestStatusReportOptionsShapeWhatIsShown(t *testing.T) {
 	}
 	groups := 0
 	for _, s := range doc.Sections {
-		if s.Level == 2 && (strings.Contains(s.Title, "Contoso") || strings.Contains(s.Title, "Fabrikam")) {
+		if s.Level == 2 {
 			groups++
 		}
 		for _, b := range s.Blocks {
@@ -142,7 +142,12 @@ func TestStatusReportOptionsShapeWhatIsShown(t *testing.T) {
 		}
 	}
 	if groups < 2 {
-		t.Fatalf("grouping by customer makes a section per customer: %d", groups)
+		t.Fatalf("grouping by state makes a section per state: %d", groups)
+	}
+	old := srRichInput(t)
+	old.Options = srOptions{Group: "customer"}
+	if doc, err := srBuild(srKindStatus, old); err != nil || strings.Contains(srDocText(doc), "By customer") {
+		t.Fatalf("a remembered grouping by customer is left out: %v", err)
 	}
 	skip := srRichInput(t)
 	part := ""

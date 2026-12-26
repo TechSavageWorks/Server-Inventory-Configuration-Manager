@@ -1664,6 +1664,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Restart  *bool           `json:"restart"`
 		Method   string          `json:"method"`
 		Restored bool            `json:"restored"`
+		Replace  bool            `json:"replace"` // read: another server's drives may be replaced (rule 486)
 		// A paused live cutover's answer (rule 299).
 		Part    string   `json:"part"`
 		Accept  []string `json:"accept"`
@@ -1791,6 +1792,11 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		if sameServer && input.Job != "" && old.Job != "" && input.Job != old.Job {
 			a.volsync.mu.Unlock()
 			fail(http.StatusConflict, &userMsg{Say: "The Windows drive is already mapped to a different job on that server.", Do: "Reopen the original job before reading its drives."})
+			return
+		}
+		if m := vsReplacedDrives(old, host); m != nil && !input.Replace {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, m)
 			return
 		}
 		if a.volsync.running && !sameServer {
@@ -1968,7 +1974,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			want = "auto"
 		}
 		if input.Job != "" && copy.Job != "" && input.Job != copy.Job || input.Agent != "" && copy.Agent != "" && input.Agent != copy.Agent {
-			fail(http.StatusConflict, &userMsg{Say: "This Windows copy belongs to another job.", Do: "Read the drives for this job first."})
+			fail(http.StatusConflict, &userMsg{Say: "This Windows copy belongs to another job.", Do: "Use another target for this job, or finish the other job first."})
 			return
 		}
 		if reconnect {

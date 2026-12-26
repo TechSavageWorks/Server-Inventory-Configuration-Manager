@@ -161,7 +161,30 @@ func (r *lcRunner) StopWhy() error {
 	if r.stopWhy == nil {
 		return errLcRolledBack
 	}
+	if r.stopWhy == errLcHeld && r.view != nil && !r.view.DownSince.IsZero() {
+		return errors.New(errLcHeld.Error() + ". " + lcDownText(r.view.DownSince) + " They stay stopped, and its shared folders stay read-only, until you choose one of the two")
+	}
 	return r.stopWhy
+}
+
+// lcBusyMax is how long a cutover waits for a copy that already runs.
+const lcBusyMax = 12 * time.Hour
+
+// lcTakeWhenFree takes the drives for a check as soon as no copy uses them
+// (rule 485). wait says so and pauses; stopped ends the wait.
+func lcTakeWhenFree(take func() bool, stopped func() error, wait func(time.Duration), now func() time.Time) error {
+	start := now()
+	for !take() {
+		if err := stopped(); err != nil {
+			return err
+		}
+		waited := now().Sub(start)
+		if waited >= lcBusyMax {
+			return errors.New("a copy of the drives kept running for " + vsSpanText(lcBusyMax) + ". Wait until it ends, then choose the cutover again")
+		}
+		wait(waited)
+	}
+	return nil
 }
 
 // RolledBackNow says whether a roll back stopped this run.

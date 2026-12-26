@@ -111,7 +111,7 @@ func (p replWindowsPlatform) restoreCopiedShares(ctx context.Context, dir string
 			if !g.fresh(time.Now()) {
 				return errCopiedLocks
 			}
-			return rsSetShareSDDL(l.Name, l.SDDL)
+			return rsSetShareSDDL(l.Name, l.SDDL, func(string) {})
 		},
 		func() error { return p.commitShareSettings(ctx, expected) })
 }

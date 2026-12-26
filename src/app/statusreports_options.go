@@ -155,7 +155,6 @@ func srAccentHex(id string) string {
 // srGroupKeys are the values a table can be grouped by, in the order the
 // picker shows them.
 var srGroupKeys = []struct{ ID, Name string }{
-	{"customer", "Customer or site"},
 	{"state", "State"},
 	{"wave", "Wave"},
 	{"plan", "Plan or job"},
@@ -251,6 +250,9 @@ func srCheckOptions(o srOptions) (srOptions, error) {
 	}
 	if o.Since != "" && o.Until != "" && o.Until < o.Since {
 		return o, fmt.Errorf("the date range ends before it starts")
+	}
+	if o.Group == "customer" {
+		o.Group = "" // a choice remembered from before customers were removed (rule 325)
 	}
 	if o.Group != "" && srGroupName(o.Group) == o.Group {
 		return o, fmt.Errorf("reports cannot be grouped by %q", o.Group)

@@ -90,47 +90,6 @@ func srBuildSchedule(doc *srDoc, s *srScope) {
 	doc.Sections = []srSection{sec}
 }
 
-// --- Customers and sites ----------------------------------------------------
-
-func srBuildCustomers(doc *srDoc, s *srScope) {
-	sums := asCustomerSummaries(s.rows)
-	t := &srTable{ID: "customers", Columns: []string{"Customer or site", "Servers and VMs", "Moved", "Moving now", "Need attention", "Needs attention first", "Environments"}, Weights: []int{20, 10, 9, 10, 11, 22, 18}, Empty: "No server has a customer or site yet. Label them in All jobs and servers with Set customer."}
-	envs := map[string][]string{}
-	for server, cust := range s.in.EnvCustomers {
-		envs[strings.ToLower(cust)] = append(envs[strings.ToLower(cust)], server)
-	}
-	chart := &srChart{ID: "customers-moved", Title: "Moved, by customer or site"}
-	totalMoved := 0
-	for _, c := range sums {
-		name := c.Name
-		if name == "" {
-			name = "No customer"
-		}
-		moved := c.States[asCutOver]
-		totalMoved += moved
-		moving, attention := 0, 0
-		for state, n := range c.States {
-			switch srToneOf(state) {
-			case srLive:
-				moving += n
-			case srBad, srWarn:
-				attention += n
-			}
-		}
-		e := envs[strings.ToLower(c.Name)]
-		sort.Strings(e)
-		tone := srToneOf(c.Worst)
-		t.Rows = append(t.Rows, srRow{Tone: "tone:" + tone, Group: map[string]string{"customer": c.Name}, Cells: []srCell{{Text: name, Bold: true}, {Text: fmt.Sprint(c.Total)}, {Text: fmt.Sprint(moved)}, {Text: fmt.Sprint(moving)}, {Text: fmt.Sprint(attention)}, {Text: c.WorstText, Tone: tone}, {Text: strings.Join(e, ", ")}}})
-		chart.Bars = append(chart.Bars, srBar{Label: name, Value: float64(moved), Max: float64(c.Total), Text: fmt.Sprintf("%d of %d", moved, c.Total), Tone: srGood})
-	}
-	doc.Tiles = []srTile{{Value: fmt.Sprint(len(sums)), Label: "Customers and sites", Table: "customers"}, {Value: fmt.Sprint(len(s.rows)), Label: "Servers and VMs"}, {Value: fmt.Sprint(totalMoved), Label: "Moved", Tone: srGood}}
-	sec := srSection{ID: "customers", Title: "Customers and sites", Level: 1, Wide: true, Lead: "Each customer with how far its move has come and the state that needs attention first.", Blocks: []srBlock{{Kind: "table", Table: t}}}
-	if len(chart.Bars) > 1 {
-		sec.Blocks = append([]srBlock{{Kind: "chart", Chart: chart}}, sec.Blocks...)
-	}
-	doc.Sections = []srSection{sec}
-}
-
 // --- Backup coverage --------------------------------------------------------
 
 func srBuildBackups(doc *srDoc, s *srScope) {
