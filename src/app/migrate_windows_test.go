@@ -418,3 +418,20 @@ func TestShareResultsCarryTheirOwnCheck(t *testing.T) {
 		t.Fatal("a failure with no reason still points at the log:", got)
 	}
 }
+
+// Rule 481: a copy into folders that the new server already shares mirrors the
+// old server over what users saved there.
+func TestMigrateNeverCopiesOverLiveSharesByItself(t *testing.T) {
+	before := []migrateShareState{{DestName: "Data", PreviouslySynced: true}, {DestName: "Users", PreviouslySynced: true}}
+	if why := migrateOverLive(before, false); why != "" {
+		t.Fatalf("nothing is shared yet: %s", why)
+	}
+	// A cutover that stopped after one share counts too.
+	after := []migrateShareState{{DestName: "Data", CreatedShare: true}, {DestName: "Users"}}
+	if why := migrateOverLive(after, false); !strings.Contains(why, "Data") || strings.Contains(why, "Users") {
+		t.Fatalf("a shared folder must be named: %q", why)
+	}
+	if why := migrateOverLive(after, true); why != "" {
+		t.Fatalf("a person who read it goes on: %s", why)
+	}
+}

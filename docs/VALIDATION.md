@@ -1,3 +1,19 @@
+## 3.6.64 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.64](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.64) | [eee71ebcae3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/eee71ebcae3c90e9348925f41ef2cf00cb2b7e2a) | [51938416950](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51938416950) (success) | `843464bf415cce94b3b55cb0f16f63f136120a13acf9bce57032436779a23eb5` |
+
+Published 2026-12-26 at 11:14 UTC. The [signed Windows release](#signed-windows-update-for-3664) includes Windows System Writer responses in the replication agent. The [upgrade from 3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51940054452) passed all 46 checks. The [demo and tour](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51939955915) passed after publication.
+
+## 3.6.63 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.63) | [73832f879f92](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/73832f879f92405ccaefa34abea0362466886152) | [51923579381](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51923579381) (success) | `e74160eca130919a0fe4d4c3832fe38bb1b6a54258a0c4b138a0ee904e849f09` |
+
+Published 2026-12-26 at 09:02 UTC. The [signed Windows release](#signed-windows-update-for-3663) includes faster initial copies and complete disk read checks. The [upgrade from 3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51926114264) passed all 46 checks. The [demo and tour](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925672390) passed after publication.
+
 ## 3.6.62 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
@@ -326,7 +342,7 @@ The [diagnostic](https://github.com/TechSavageWorks/Server-Inventory-Configurati
 
 The default query returned successfully even though it missed the System Writer. The scoped query returned one stable System Writer without a new access denial. This test does not identify the second additional writer or establish that a complete Windows system-state backup can be restored.
 
-[Microsoft documents the identities used for VSS callbacks](https://learn.microsoft.com/en-us/windows/win32/vss/security-considerations-for-requestors) and [the role of the System Writer](https://learn.microsoft.com/en-us/windows/win32/vss/in-box-vss-writers). The Windows replication agent in the 3.6.64 candidate allows local callbacks inside its own process and reads the existing Windows VSS access list. It makes no machine-wide permission changes.
+[Microsoft documents the identities used for VSS callbacks](https://learn.microsoft.com/en-us/windows/win32/vss/security-considerations-for-requestors) and [the role of the System Writer](https://learn.microsoft.com/en-us/windows/win32/vss/in-box-vss-writers). The Windows replication agent in 3.6.64 allows local callbacks inside its own process and reads the existing Windows VSS access list. It makes no machine-wide permission changes.
 
 ##### Installed Windows agent on a disposable disk
 
@@ -339,6 +355,24 @@ The service test used a 4 GiB NTFS virtual disk and a synthetic file. It checked
 The permission checks cover standard Windows identities, named accounts and services, explicit denial and refusal of broad grants. A simulated setup error blocked inventory and snapshot creation. A separate [disk test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51925110991/job/160542442376) copied and cut over a disposable volume through a receiver on the same Windows runner.
 
 This checks a real Windows agent and a synthetic disk. It does not verify a full Windows system-state restore. The [two-server round trip](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/71b897df21787308a9f8db6a473af4b0c02816eb/docs/VALIDATION.md#december-26-windows-3663-round-trip) used the earlier development build. Keep those timings and warnings with that build.
+
+##### Signed Windows update for 3.6.64
+
+[SIMM 3.6.64](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.64) went live at 11:14:30 UTC on 2026-12-26. The [publication change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1401) at [eee71ebc](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/eee71ebcae3c90e9348925f41ef2cf00cb2b7e2a) advanced `release/VERSION` while preserving the previously merged application code and tests. The [checks on the publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51938417432) matched the Windows and Linux results from the [source tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51928515004). The [release run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51938416950) signed the embedded scripts and Windows executable. It verified the visible Windows launch, install, rejection of a modified update, previews and public downloads.
+
+The [3.6.64 tour screenshots](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/tree/58ac34359c1481885085b085b9133f8837273990/docs/tour/shots) and [demo source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/58ac34359c1481885085b085b9133f8837273990/docs/demo/index.html) preserve this version. The [post-release checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51939955915) verified all 57 tour screens. The public tour follows later releases.
+
+The [release batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1400) included [the agent fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1394). Its [25 source checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51928515004) included a [process comparison](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51928515004/job/160553988344) and a separate [installed service test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51928515004/job/160553988321). The service reported 13 writers, including one stable System Writer, and returned the original file after the live file changed. Neither the process with local permissions nor the installed service logged a new VSS event 8194.
+
+The release and latest update feeds matched the Git tag. GitHub listed all 18 expected files and the executable matched its published checksum. Windows x64 SHA-256 `843464bf415cce94b3b55cb0f16f63f136120a13acf9bce57032436779a23eb5`. All eight published checksum records matched the corresponding GitHub asset digests.
+
+The [release workflow](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51938416950) took 14 min 3 s from creation to completion (11:02:54 to 11:16:57 UTC). The first runner waited 6 s. The Windows build started 15 s after creation and took 7 min 25 s, including 20 s for script signing and checks, 57 s to build SIMM and 3 s to sign it. The signed tests waited 2 s and ran for 1 min 58 s in parallel. Publication waited 3 s. The publication job took 4 min 19 s, including 20 s to publish and 2 min 20 s to check the public feed and downloads.
+
+The [published upgrade](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51940054452) from 3.6.44 to 3.6.64 passed all 46 checks in 13 min 43 s on a separate Windows runner. It used the full two-minute focus and five-minute automatic checks. The application kept the shortcut and settings, showed its own window after installation and restored the previous executable on an unsuccessful start. The saved report matched the job log.
+
+The upgrade check used a visible Edge window on hosted Windows. It did not cover UAC prompts, manual desktop use, older Windows Server versions or every role collector. Separate automated tests cover network failures, rate limits, cache validation and invalid files.
+
+The [two-server test](#december-26-windows-3663-round-trip) measured the 3.6.63 development build. The agent and upgrade checks do not measure cutover time or verify a full Windows system-state restore. [Check the running source agent](USER_GUIDE.md#check-the-windows-system-writer) on each side of a move.
 
 #### December 26 Windows 3.6.63 round trip
 

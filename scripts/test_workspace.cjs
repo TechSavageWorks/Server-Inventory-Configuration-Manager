@@ -2026,6 +2026,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   Object.assign(m,{status:'cutover',message:'Cutover complete.',canCutover:true});m.plan[0]=Object.assign(m.plan[0],{status:'done',previouslySynced:true,createdShare:true,verified:true,message:'120,345 file(s) match.'});m.plan[1]=Object.assign(m.plan[1],{status:'attention',previouslySynced:true,createdShare:true,verified:false,message:'2 file(s) differ.'});
   await f.page.waitForTimeout(1100);assert(await f.page.locator('#migrateAfter').isVisible());assert.equal(await f.page.locator('#migrateTabBadge').textContent(),'Done');
   assert.deepEqual(await f.page.locator('#migrateCutoverRun .run-chip').allTextContents(),['Live and verified','Check again']);assert.equal(await f.page.locator('[data-migrate-cut="Finance"] .migrate-run-name').textContent(),'\\\\SRV-DEMO-01\\Finance');
+  // Rule 481: copying or cutting over again asks first, since the shares are in use now.
+  for(const [id,call] of [['#migrateCopy','sync'],['#migrateCutover','cutover']]){await f.page.evaluate(x=>document.querySelector(x).click(),id);await f.page.waitForSelector('#cfmDialog[open]');assert((await f.page.locator('#cfmDialog').innerText()).includes('deleted or replaced'));assert(!await f.page.locator('#migrateDialog').isVisible());await f.page.locator('#cfmDialogCancel').click();assert.equal(migrateCalls(f,call).length,0,'Cancel copies nothing');}
   await f.page.locator('#migrateReadOnly').click();assert(await f.page.locator('#migrateDialog').isVisible());assert.equal(await f.page.locator('#migrateConfirmLabel').textContent(),"Type the old server's name to confirm: FS-OLD-07");
   await f.page.locator('#migrateConfirmInput').fill('SRV-DEMO-01');assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateConfirmInput').fill('fs-old-07');await f.page.locator('#migrateConfirmButton').click();
   await f.page.waitForFunction(()=>!document.querySelector('#migrateDialog').open);assert.deepEqual(migrateCalls(f,'source-readonly').map(c=>c.body),[{confirmSourceName:'fs-old-07'}]);
@@ -10110,6 +10112,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
   assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
  }finally{await f.close();}});
+ await check('Replicate folders: after an undo nothing copies until the person has read what a copy removes',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.state.ui={schema:1,confirmStyle:'none'};
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to FS02',source:'FS01.corp.example.com',target:'FS02',state:'paused',paused:true,copyHeld:true,copyRisk:'Files saved on FS02 since the failover would be deleted or replaced by the versions on FS01.corp.example.com.',lastSync:'2026-12-09T10:00:00Z',minutes:15,items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',synced:true,status:'done'}]}];
+  await goTool(f,'files');
+  await p.waitForSelector('tr[data-ff-job="fj1"]');
+  assert((await p.locator('#ffPane [data-ff-held]').innerText()).includes('deleted or replaced'),'the pane says what a copy removes');
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'-held.png'});}
+  const calls=()=>f.filejobs.calls.filter(c=>c.body&&(c.body.action==='resume'||c.body.action==='sync'));
+  await p.locator('tr[data-ff-job="fj1"] [data-ff-act="resume"]').click();
+  await p.waitForSelector('#cfmDialog[open]');
+  assert((await p.locator('#cfmDialog').innerText()).includes('deleted or replaced'),'the question says it too, also with confirmations off');
+  if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'-ask.png'});}
+  await p.locator('#cfmDialogCancel').click();assert.equal(calls().length,0,'Cancel starts nothing');
+  await p.locator('tr[data-ff-job="fj1"] [data-ff-act="resume"]').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#cfmDialog[open]'));await p.waitForTimeout(200);
+  assert.equal(calls().length,1);assert.equal(calls()[0].body.confirm,'FS01');
+ }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   await goTool(f,'files');
@@ -11418,7 +11438,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    assert.deepEqual(await smallText(),[],label+' migrate text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' migrate overflow');
    assert(await f.page.locator('#migrateBody').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+' migrate panel overflow');
    if(size.width===784&&!withUpdate){await f.page.locator('#migrateBody').evaluate(e=>{e.scrollTop=0;const sc=document.getElementById('migrateStepScroll');if(sc){sc.scrollTop=0;}});await f.page.screenshot({path:out+'/migrate-800x600.png'});}
-   await f.page.locator('#migrateCutover').scrollIntoViewIfNeeded();await f.page.locator('#migrateCutover').click();await inView('#migrateConfirmInput',24);await inView('#migrateConfirmButton',28);assert.deepEqual(await smallText(),[],label+' migrate dialog text below 10.5px');
+   // A share that is live already: copying again asks first, and that question fits too (rule 481).
+   await f.page.locator('#migrateCutover').scrollIntoViewIfNeeded();await f.page.locator('#migrateCutover').click();await inView('#cfmDialogText',24);await inView('#cfmDialogGo',28);await inView('#cfmDialogCancel',28);assert.deepEqual(await smallText(),[],label+' live share question text below 10.5px');await f.page.locator('#cfmDialogCancel').click();
+   f.state.migrate.plan[0].createdShare=false;await f.page.waitForTimeout(1100);
+   await f.page.locator('#migrateCutover').scrollIntoViewIfNeeded();await f.page.locator('#migrateCutover').click();await inView('#migrateConfirmInput',24);f.state.migrate.plan[0].createdShare=true;await inView('#migrateConfirmButton',28);assert.deepEqual(await smallText(),[],label+' migrate dialog text below 10.5px');
    await f.page.locator('#migrateDialogCancel').click();assert(!await f.page.locator('#migrateDialog').isVisible());
    await goTool(f,'environment');await f.page.locator('#vmwareBody').evaluate(e=>e.scrollTop=0);await inView('#vmwareBody',withUpdate?110:150);await inView('#vmReadBarToggle',24);
    for(const view of ['env','plan','guest','disks','failover','compare']){await goTool(f,{env:'movevms',disks:'diskcopy'}[view]||view);{const rail='#migrationNav > .tool-group [data-tool="'+({env:'movevms',disks:'diskcopy'}[view]||view)+'"]';if(await f.page.locator(rail).isVisible()){await inView(rail,24);}}

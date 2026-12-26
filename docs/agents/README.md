@@ -656,3 +656,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [474](rules/471-480.md#rule-474) | A drive copied as files leaves out Windows' own app shortcuts, and only those |
 | [475](rules/471-480.md#rule-475) | Extend Windows drive works on Windows Server 2012 and 2012 R2 |
 | [476](rules/471-480.md#rule-476) | A drive the application mounted in its own folder is a receiving drive like any other |
+| [481](rules/481-490.md#rule-481) | Nothing copies back over the new server after an Undo |
