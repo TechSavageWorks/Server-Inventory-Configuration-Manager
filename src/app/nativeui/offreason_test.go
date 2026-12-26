@@ -54,3 +54,25 @@ func TestDisabledButtonsSayWhy(t *testing.T) {
 		}
 	}
 }
+
+// Scrolling with the pointer at rest takes the tooltip away: what it named
+// is no longer under it.
+func TestWheelHidesTheTooltip(t *testing.T) {
+	var many []*Task
+	for i := 0; i < 40; i++ {
+		many = append(many, &Task{Text: "Task", Tooltip: "Tip " + string(rune('A'+i%26))})
+	}
+	list := &TaskList{Groups: []TaskGroup{{Name: "Actions", Tasks: many}}}
+	u := NewUI(Light, nil, list)
+	u.Resize(Size{250, 300})
+	list.place()
+	third := list.spots[3].r
+	at := Point{third.X + 20, third.Y + 10}
+	u.Dispatch(&Event{Kind: MouseMove, Pos: at})
+	before := u.tipPart
+	u.tooltip = before
+	u.Dispatch(&Event{Kind: MouseWheel, Pos: at, Wheel: -3})
+	if before == "" || u.tooltip != "" || u.tipPart == before || u.tipPart != list.TipAt(at) {
+		t.Fatalf("before %q, shown %q, now %q", before, u.tooltip, u.tipPart)
+	}
+}

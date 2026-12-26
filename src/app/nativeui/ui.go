@@ -518,9 +518,14 @@ func (u *UI) Dispatch(e *Event) {
 		}
 	case MouseWheel:
 		taken := false
+		u.hideTooltip()
 		if t := u.hit(e.Pos); t != nil {
 			taken = u.bubble(t, e)
 			x.Invalidate()
+		}
+		if taken && u.capture == nil {
+			// Another part may be under the resting pointer now.
+			u.Dispatch(&Event{Kind: MouseMove, Pos: e.Pos, Mods: e.Mods, Time: e.Time})
 		}
 		if !taken && e.Ctrl() && u.CtrlWheel != nil {
 			u.CtrlWheel(x, e)
