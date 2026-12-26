@@ -373,6 +373,7 @@ type vmReceiverSession struct {
 	rescanDone  int
 	rescanErr   string
 	rescanned   bool
+	closeOnEnd  bool // Stop left the disk with the reader until it exits.
 
 	// Progress for the Receive panel. The sender's address is shown so the
 	// operator can see who is connected; nothing secret is kept.
@@ -411,9 +412,7 @@ func (s *vmReceiverSession) snapshot(now time.Time) vmTransfer {
 	t.Updated = s.seen
 	if s.rescanning {
 		t.Label = "Rereading the existing copy to find what changed"
-		if total := len(s.sink.State().Hashes); total > 0 {
-			t.Chunks, t.Done = total, s.rescanDone
-		}
+		t.Done = s.rescanDone
 	}
 	vmTransferFill(&t, s.meter.Rate(now), s.position.Rate(now))
 	s.fillHeld(&t, now)
@@ -427,7 +426,9 @@ const vmReceiverHeldEvery = 5 * time.Second
 // fillHeld adds the copy file's size and the data its record holds.
 // Caller holds s.mu.
 func (s *vmReceiverSession) fillHeld(t *vmTransfer, now time.Time) {
-	if now.Sub(s.heldAt) >= vmReceiverHeldEvery {
+	// The rescan owns the record until the reader has finished. Polling
+	// must not see a mix of old and new hashes, even during the commit.
+	if !s.rescanning && s.rescanErr == "" && now.Sub(s.heldAt) >= vmReceiverHeldEvery {
 		s.heldAt = now
 		s.heldFile, s.held, s.covered = 0, 0, 0
 		if st := s.sink.State(); st != nil {
@@ -818,7 +819,15 @@ func (r *vmReceiver) Stop() error {
 			delete(r.sessions, id)
 			continue
 		}
-		session.sink.Close()
+		if session.rescanning {
+			// The reader owns the disk. Do not save or close it under a read.
+			session.closeOnEnd = true
+			if session.rescanStop != nil {
+				session.rescanStop()
+			}
+		} else {
+			session.sink.Close()
+		}
 		r.retire(session, "stopped")
 		session.mu.Unlock()
 		delete(r.sessions, id)
@@ -958,6 +967,10 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 		vmReceiverError(w, http.StatusBadRequest, "the disk name must be a plain .vhdx file name")
 		return
 	}
+	if body.Owner == vmReceiverComparing {
+		vmReceiverError(w, http.StatusBadRequest, "the sender name is reserved for disk comparisons. Use a different job name")
+		return
+	}
 	if body.ChunkSize <= 0 || body.ChunkSize > vmReceiverMaxChunk || body.ChunkSize%vhdxLogicalSector != 0 || body.Size <= 0 || body.Size > vhdxMaxSize {
 		vmReceiverError(w, http.StatusBadRequest, "unsupported disk or chunk size")
 		return
@@ -1017,8 +1030,8 @@ retry:
 				// instead of starting a new one from the beginning, which on
 				// a large disk never finished (2026-12-08).
 				old.seen = time.Now()
-				// The compare writes the record's hashes as it goes; the
-				// sender takes them from the compare's answer once it ends.
+				// Send only the shape. The sender gets the hashes once
+				// every chunk has been checked.
 				count := int((body.Size + body.ChunkSize - 1) / body.ChunkSize)
 				state := &vmCopyState{Version: vmCopyStateVersion, Source: body.Source, Target: body.Name, Size: body.Size, ChunkSize: body.ChunkSize, Hashes: make([]string, count)}
 				done := old.rescanDone
@@ -1087,6 +1100,9 @@ claim:
 		if err == nil {
 			rawSink := vmReceiverRawTarget{newVMRawSink(device, r.records, disk.Overwrite)}
 			state, resumed, err = rawSink.Open(body.Source, body.Size, body.ChunkSize)
+			if err == nil && state.Writer == vmReceiverComparing && !body.Rescan {
+				err = errVMRescanRequired
+			}
 			if err != nil {
 				device.Close()
 			}
@@ -1102,6 +1118,12 @@ claim:
 		}
 		state, resumed, err = local.Open(body.Source, body.Size, body.ChunkSize)
 		sink = local
+		if err == nil && state.Writer == vmReceiverComparing && !body.Rescan {
+			// An interrupted comparison leaves the old set of hashes. A
+			// normal open must not silently adopt those as this writer's.
+			local.Close()
+			err = errVMRescanRequired
+		}
 		if err == nil {
 			if body.Rescan && state.Passes > 0 && vmReceiverTrustsRecord(before, state, body.Owner) {
 				// The same sender wrote every chunk since the record was
@@ -1118,7 +1140,15 @@ claim:
 			}
 		}
 	}
-	if err == nil && state.Complete {
+	// Persist the hold before reading either kind of target. A crash,
+	// canceled read or failed comparison leaves no reusable proof. Open
+	// returned a clone for the sender, so only change the sink's record.
+	compare := err == nil && body.Rescan && !trustOwn && (raw || state.Passes > 0)
+	if compare {
+		record := sink.State()
+		record.Writer, record.Proof, record.RawRead = vmReceiverComparing, nil, nil
+	}
+	if err == nil && (state.Complete || compare) {
 		// Mark the record unfinished before any chunk lands, so a copy whose
 		// round stops part-way is never taken as a whole copy.
 		if err = sink.Checkpoint(&vmCopyState{Passes: state.Passes}); err != nil {
@@ -1177,16 +1207,13 @@ claim:
 			vmReceiverError(w, http.StatusBadRequest, "this target cannot be rescanned")
 			return
 		}
+		// The first response, like a sender joining an active scan,
+		// describes the shape only. The old hashes are no longer usable.
+		state = &vmCopyState{Version: vmCopyStateVersion, Source: body.Source, Size: body.Size, ChunkSize: body.ChunkSize, Hashes: make([]string, len(state.Hashes))}
 		session.rescanning = true
 		session.show(session.snapshot(session.seen))
 		local, _ := sink.(*vmLocalSink)
-		if local != nil && local.state != nil {
-			// Until the compare ends the record cannot be trusted: a
-			// stopped compare leaves hashes from before it.
-			local.state.Writer = vmReceiverComparing
-			saveVMCopyState(local.state)
-		}
-		rescanCtx, stop := context.WithCancel(context.Background())
+		rescanCtx, stop := context.WithCancel(r.stopping)
 		session.rescanStop, session.rescanEnded = stop, make(chan struct{})
 		go func() {
 			defer close(session.rescanEnded)
@@ -1198,12 +1225,21 @@ claim:
 				session.mu.Unlock()
 			})
 			session.mu.Lock()
+			if session.closeOnEnd {
+				session.sink.Close()
+				session.mu.Unlock()
+				return
+			}
+			if err == nil && local != nil && local.state != nil {
+				local.state.Writer = body.Owner
+				err = saveVMCopyState(local.state)
+				if err != nil {
+					local.state.Writer = vmReceiverComparing
+				}
+			}
 			session.rescanning, session.rescanned, session.seen = false, err == nil, time.Now()
 			if err != nil {
 				session.rescanErr = err.Error()
-			} else if local != nil && local.state != nil && body.Owner != "" {
-				local.state.Writer = body.Owner
-				saveVMCopyState(local.state)
 			}
 			session.show(session.snapshot(session.seen))
 			session.mu.Unlock()
@@ -1231,6 +1267,21 @@ claim:
 	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state, Forward: forward, FinalRead: finalCheck})
 }
 
+// Only polling can use the session until every hash is ready. A failed
+// comparison may be closed, but it cannot authorize a write or a finish.
+// Caller holds s.mu.
+func (s *vmReceiverSession) rescanBlocks(w http.ResponseWriter, closing bool) bool {
+	if s.rescanning {
+		vmReceiverError(w, http.StatusConflict, "the disk is still being compared. Wait for the comparison to finish")
+		return true
+	}
+	if !closing && s.rescanErr != "" {
+		vmReceiverError(w, http.StatusConflict, "the disk comparison failed. Check the target before continuing")
+		return true
+	}
+	return false
+}
+
 func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	session := r.session(query.Get("session"))
@@ -1249,8 +1300,7 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	session.seen = time.Now()
-	if session.rescanning || session.rescanErr != "" {
-		vmReceiverError(w, http.StatusConflict, "the target is still being rescanned")
+	if session.rescanBlocks(w, false) {
 		return
 	}
 	state := session.sink.State()
@@ -1336,7 +1386,7 @@ func (r *vmReceiver) rescan(w http.ResponseWriter, request *http.Request) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	session.seen = time.Now()
-	answer := map[string]interface{}{"rescanning": session.rescanning, "done": session.rescanDone, "total": len(session.sink.State().Hashes)}
+	answer := map[string]interface{}{"rescanning": session.rescanning, "done": session.rescanDone, "total": session.progress.Chunks}
 	if session.rescanErr != "" {
 		answer["error"] = session.rescanErr
 	}
@@ -1362,6 +1412,9 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	session.seen = time.Now()
+	if session.rescanBlocks(w, action == "close") {
+		return
+	}
 	var state *vmCopyState
 	var err error
 	switch action {
@@ -2016,7 +2069,7 @@ func (s *vmRemoteSink) Close() error {
 // modTime is the file's last-write time read before the receiver opened it
 // (zero when it could not be read).
 func vmReceiverTrustsRecord(modTime time.Time, state *vmCopyState, owner string) bool {
-	if owner == "" || state == nil || state.Updated.IsZero() || modTime.IsZero() {
+	if owner == "" || state == nil || state.Writer == vmReceiverComparing || state.Updated.IsZero() || modTime.IsZero() {
 		return false
 	}
 	// A record saved before writers were recorded (3.5.33 and older) names
@@ -2034,6 +2087,8 @@ const vmReceiverTrustSlack = 30 * time.Second
 
 // vmReceiverComparing marks a record whose compare has not finished.
 const vmReceiverComparing = "comparing"
+
+var errVMRescanRequired = errors.New("the last disk comparison did not finish. Compare the target again before copying")
 
 // restartRequest restarts failback media into the computer's own disks
 // (rule 224). Only a receiver started with a restart (failback media) takes

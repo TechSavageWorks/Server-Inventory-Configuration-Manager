@@ -104,13 +104,16 @@ func saveVMRawRecord(path string, record *vmRawRecord) error {
 // (rule 315). Any other byte, the 0x55AA marker included, keeps it in use.
 func vmDeviceIsBlank(device vmBlockDevice) (bool, error) {
 	size := device.Size()
+	if size <= 0 {
+		return false, errors.New("the disk size is unknown. Check the target disk before copying")
+	}
 	probe := int64(vmRawProbeBytes)
 	if probe > size {
 		probe = size
 	}
 	buffer := make([]byte, probe)
 	for _, offset := range []int64{0, size - probe} {
-		if _, err := device.ReadAt(buffer, offset); err != nil && err != io.EOF {
+		if err := vmReadTargetAt(device, buffer, offset); err != nil {
 			return false, fmt.Errorf("reading %s: %w", device.Describe(), err)
 		}
 		if offset == 0 && len(buffer) >= vmMBRSignatureOffset+4 {
@@ -319,7 +322,7 @@ func (s *vmRawSink) Close() error {
 		// failed flush or an uncertain record replacement during close.
 		return nil
 	}
-	if s.record == nil || s.path == "" {
+	if s.record == nil || s.path == "" || s.record.Writer == vmReceiverComparing {
 		return nil
 	}
 	s.device.Flush()
@@ -371,5 +374,13 @@ func (s *vmRawSink) Rescan(ctx context.Context, progress func(done, total int)) 
 	if err := vmRescanHashes(ctx, s.device, &s.record.vmCopyState, progress); err != nil {
 		return err
 	}
-	return saveVMRawRecord(s.path, s.record)
+	if s.record.Writer == vmReceiverComparing {
+		s.record.Writer = ""
+	}
+	if err := saveVMRawRecord(s.path, s.record); err != nil {
+		// A lost reply from the record store must not cause another save.
+		s.record.Writer = vmReceiverComparing
+		return err
+	}
+	return nil
 }

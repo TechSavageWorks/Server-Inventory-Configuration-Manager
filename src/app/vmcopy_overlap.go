@@ -10,6 +10,19 @@ import (
 	"time"
 )
 
+// Read the requested bytes once. A short read must never turn the rest
+// of an old buffer into evidence about this disk.
+func vmReadTargetAt(disk io.ReaderAt, p []byte, offset int64) error {
+	n, err := disk.ReadAt(p, offset)
+	if err != nil && err != io.EOF {
+		return err
+	}
+	if n != len(p) {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 // One ordered reader per disk. It can fill the next buffer while one
 // checksum is running. The caller alone updates the record and submits
 // writes. It returns each buffer to the reader only after the write.
@@ -52,11 +65,7 @@ func vmOrderedChunks(ctx context.Context, src io.ReaderAt, state *vmCopyState, s
 			offset := int64(index) * state.ChunkSize
 			item := vmCopyChunk{index: index, data: piece, release: func() { free <- buf }}
 			if selected == nil {
-				n, err := src.ReadAt(piece, offset)
-				if n != len(piece) && (err == nil || err == io.EOF) {
-					err = io.ErrUnexpectedEOF
-				}
-				if err != nil && !(err == io.EOF && n == len(piece)) {
+				if err := vmReadTargetAt(src, piece, offset); err != nil {
 					item.err = fmt.Errorf("checking the copy at %s: %w", vmFormatBytes(offset), err)
 				}
 			} else if err := vmReadFull(readCtx, src, piece, offset, delay); err != nil {

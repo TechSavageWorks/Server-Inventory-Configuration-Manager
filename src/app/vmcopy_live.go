@@ -134,7 +134,7 @@ func (s *vmLocalSink) WriteRanges(ranges []vmLiveRange) (map[int]string, int64, 
 		return nil, 0, errors.New("the copy is not open")
 	}
 	chunks, err := vmLiveChunks(s.state, ranges, func(index int, p []byte) error {
-		if _, err := s.disk.ReadAt(p, int64(index)*s.state.ChunkSize); err != nil && err != io.EOF {
+		if err := vmReadTargetAt(s.disk, p, int64(index)*s.state.ChunkSize); err != nil {
 			return fmt.Errorf("reading %s: %w", s.target, err)
 		}
 		return nil
@@ -253,6 +253,9 @@ func (r *vmReceiver) ranges(w http.ResponseWriter, request *http.Request) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	session.seen = time.Now()
+	if session.rescanBlocks(w, false) {
+		return
+	}
 	writer, ok := session.sink.(vmLiveRangeWriter)
 	if !ok {
 		vmReceiverError(w, http.StatusNotImplemented, "this target takes whole chunks only")
