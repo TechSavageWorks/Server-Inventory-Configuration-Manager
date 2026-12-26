@@ -7,6 +7,7 @@ package main
 // inside a test VM. Both erase the named disk.
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"os"
@@ -154,14 +155,21 @@ func TestMoveVirtualDisks(t *testing.T) {
 		}
 	}
 	steps := []int{}
-	if err := m.syncCopy(ctx, &plan, func(n int) { steps = append(steps, n) }, t.Logf); err != nil {
-		t.Fatal(err)
+	sync := func(copied *mvMoved, whole bool) (mvStatus, time.Duration) {
+		t.Helper()
+		steps = nil
+		began := time.Now()
+		if err := m.syncCopy(ctx, &plan, copied, whole, func(n int) { steps = append(steps, n) }, t.Logf); err != nil {
+			t.Fatal(err)
+		}
+		return m.Status(), time.Since(began)
 	}
-	st := m.Status()
-	if len(steps) != 3 || !st.Erased || st.Changed == 0 || st.Changed > 400*growMiB {
+	st, _ := sync(nil, false)
+	if len(steps) != 3 || !st.Erased || st.Changed == 0 || st.Changed > 400*growMiB || st.Quick || st.Why != mvNotDone {
 		t.Fatalf("%v %+v", steps, st)
 	}
 	t.Logf("%s changed", vmFormatBytes(st.Changed))
+	mvLabQuick(t, m, plan, sync)
 	if err := mvReopen(plan); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +187,151 @@ func TestMoveVirtualDisks(t *testing.T) {
 		if err := mvSetType(p, kind, attributes); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// mvLabKeep writes the list of the last copy to it, as its last step does.
+func mvLabKeep(t *testing.T, m *mvWindows, plan mvPlan) *mvMoved {
+	t.Helper()
+	if m.bases == nil {
+		t.Fatal("what was copied was not written down")
+	}
+	copied := &mvMoved{}
+	if err := mvWithLetter(plan.windows().Volume, func(root string) (err error) {
+		if err = os.MkdirAll(root+mvFolder, 0755); err == nil {
+			copied.Changes, err = mvWriteBases(root+mvFolder, m.bases)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return copied
+}
+
+// mvLabQuick proves that a quick Catch up misses nothing: after changes of
+// every kind on both sides, a comparison of everything finds no difference
+// that it should have found.
+func mvLabQuick(t *testing.T, m *mvWindows, plan mvPlan, sync func(*mvMoved, bool) (mvStatus, time.Duration)) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := plan.Letter + `:\`
+	change := func(path string, at int64, text string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		must(err)
+		_, err = f.WriteAt([]byte(text), at)
+		must(err)
+		must(f.Close())
+	}
+	entries, err := os.ReadDir(root + `a\b`)
+	must(err)
+	name := func(i int) string { return root + `a\b\` + entries[i].Name() }
+	// Open and written to before the copy, and again after it: Windows gives
+	// the second change no number of its own.
+	open, err := os.OpenFile(name(10), os.O_RDWR, 0)
+	must(err)
+	defer open.Close()
+	_, err = open.WriteAt([]byte("before"), 0)
+	must(err)
+	sync(nil, false)
+	copied := mvLabKeep(t, m, plan)
+
+	for round := 0; round < 3; round++ {
+		mark := "round " + strconv.Itoa(round)
+		_, err = open.WriteAt([]byte(mark), 40960)
+		must(err)
+		// A change that leaves the file's time as it was.
+		info, err := os.Stat(name(11))
+		must(err)
+		change(name(11), 8192, mark)
+		must(os.Chtimes(name(11), info.ModTime(), info.ModTime()))
+		must(os.WriteFile(root+"streams.txt:second", bytes.Repeat([]byte(mark), 9000), 0644))
+		must(os.Mkdir(root+"later "+mark, 0755))
+		for i := 0; i < 200; i++ {
+			must(os.WriteFile(root+"later "+mark+`\`+strconv.Itoa(i), bytes.Repeat([]byte{byte(i)}, 3000), 0644))
+		}
+		must(os.Remove(name(20 + round)))
+		must(os.WriteFile(root+"in its place "+mark, bytes.Repeat([]byte(mark), 200000), 0644))
+		if text, err := mvRun(context.Background(), "defrag.exe", plan.Letter+":", "/X"); err != nil {
+			t.Logf("defrag: %v %s", err, text)
+		}
+		// And on the copy: a file changed, one replaced, one deleted and its
+		// room used again.
+		must(mvWithLetter(plan.windows().Volume, func(there string) error {
+			change(there+strings.TrimPrefix(name(12), root), 0, "not from Windows")
+			if err := os.Remove(there + strings.TrimPrefix(name(13), root)); err != nil {
+				return err
+			}
+			for i := 0; i < 5; i++ {
+				if err := os.WriteFile(there+"foreign"+strconv.Itoa(i), bytes.Repeat([]byte("foreign"), 1<<20), 0644); err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+		quick, took := sync(copied, false)
+		if !quick.Quick || quick.Why != "" || quick.Changed == 0 {
+			t.Fatalf("%+v", quick)
+		}
+		copied = mvLabKeep(t, m, plan)
+		whole, long := sync(copied, true)
+		if whole.Quick || whole.Stray != 0 {
+			t.Fatalf("a quick catch-up missed %s: %+v", vmFormatBytes(whole.Stray), whole)
+		}
+		copied = mvLabKeep(t, m, plan)
+		t.Logf("%s: quick read %s in %s, everything %s in %s", mark, vmFormatBytes(quick.Total), took.Round(time.Millisecond), vmFormatBytes(whole.Total), long.Round(time.Millisecond))
+	}
+
+	// What changes without a trace is found by comparing everything only.
+	v, err := mvLockVolume(*plan.windows())
+	must(err)
+	table, err := mvReadTable(context.Background(), v, nil)
+	must(err)
+	at, list := int64(-1), m.bases.Parts[plan.windows().GUID]
+	for i := 100; i < len(table.marks) && at < 0; i++ {
+		if runs := table.runsOf(i); table.marks[i] > mvAlways && table.marks[i] == list.mark(i) && len(runs) == 1 && runs[0].Count > 200 {
+			at = (runs[0].Start + 100) * list.Cluster
+		}
+	}
+	if at < 0 {
+		t.Fatal("no file to damage")
+	}
+	raw := mvBuffer(mvAlign)
+	_, err = v.ReadAt(raw, at)
+	must(err)
+	raw[100] ^= 0xFF
+	_, err = v.WriteAt(raw, at)
+	must(err)
+	must(mvRelease(v))
+	must(v.Close())
+	if whole, _ := sync(copied, true); whole.Stray == 0 {
+		t.Fatalf("damage on the new drive was not reported: %+v", whole)
+	}
+
+	// A list that does not fit is not used.
+	copied = mvLabKeep(t, m, plan)
+	good := copied.Changes
+	copied.Changes = strings.Repeat("0", len(good))
+	if st, _ := sync(copied, false); st.Quick || st.Why != mvBadList {
+		t.Fatalf("%+v", st)
+	}
+	copied = mvLabKeep(t, m, plan)
+	if text, err := mvRun(context.Background(), "fsutil.exe", "usn", "deletejournal", "/d", plan.Letter+":"); err != nil {
+		t.Fatal(err, text)
+	}
+	if text, err := mvRun(context.Background(), "fsutil.exe", "usn", "createjournal", "m=33554432", "a=8388608", plan.Letter+":"); err != nil {
+		t.Fatal(err, text)
+	}
+	if st, _ := sync(copied, false); st.Quick || st.Why != mvOtherLog {
+		t.Fatalf("%+v", st)
+	}
+	if st, _ := sync(&mvMoved{}, false); st.Quick || st.Why != mvNoList {
+		t.Fatalf("%+v", st)
 	}
 }
 
@@ -329,7 +482,7 @@ func TestMoveContinueWindows(t *testing.T) {
 		}
 	}
 	// The number it had before is another drive's or nobody's now.
-	if err := m.CatchUp(99); err != nil {
+	if err := m.CatchUp(99, false); err != nil {
 		t.Fatal(err)
 	}
 	for m.Status().Running {
@@ -382,8 +535,8 @@ func TestMoveCatchUpWindows(t *testing.T) {
 		}
 		return
 	}
-	run := func(stopAt int) mvStatus {
-		if err := m.CatchUp(target); err != nil {
+	run := func(stopAt int, whole bool) mvStatus {
+		if err := m.CatchUp(target, whole); err != nil {
 			t.Fatal(err)
 		}
 		for m.Status().Running {
@@ -394,18 +547,22 @@ func TestMoveCatchUpWindows(t *testing.T) {
 		}
 		return m.Status()
 	}
-	if st := run(mvCatchCompare); !st.Canceled || st.Erased {
+	if st := run(mvCatchCompare, true); !st.Canceled || st.Erased {
 		t.Fatalf("a comparison that was stopped changed the copy: %+v", st)
 	}
-	began := time.Now()
-	st := run(-1)
-	if log, err := os.ReadFile(st.Log); err == nil {
-		t.Log(string(log))
+	// A quick one first. Then everything is compared, which must find nothing
+	// that the quick one left out. Then a quick one again, for the switch.
+	for _, whole := range []bool{false, true, false} {
+		began := time.Now()
+		st := run(-1, whole)
+		if log, err := os.ReadFile(st.Log); err == nil {
+			t.Log(string(log))
+		}
+		if !st.Done || len(st.Notes) > 0 || st.Changed == 0 || st.Quick == whole || st.Stray != 0 {
+			t.Fatalf("%+v", st)
+		}
+		t.Logf("Everything %t: %s changed, %s", whole, vmFormatBytes(st.Changed), time.Since(began).Round(time.Second))
 	}
-	if !st.Done || len(st.Notes) > 0 || st.Changed == 0 {
-		t.Fatalf("%+v", st)
-	}
-	t.Logf("%s changed, %s", vmFormatBytes(st.Changed), time.Since(began).Round(time.Second))
 	mvLabSwitch(t, m, target)
 }
 

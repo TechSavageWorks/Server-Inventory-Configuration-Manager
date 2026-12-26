@@ -147,7 +147,9 @@ type mvMoved struct {
 	Finished bool      `json:"finished"`
 	// Every partition of the copy, to bring later changes over.
 	Parts []mvNewPart `json:"parts,omitempty"`
-	Used  bool        `json:"-"` // Windows has run from it
+	// The checksum of the list of what was copied (rule 488).
+	Changes string `json:"changes,omitempty"`
+	Used    bool   `json:"-"` // Windows has run from it
 }
 
 func (p mvPlan) windows() *mvNewPart {

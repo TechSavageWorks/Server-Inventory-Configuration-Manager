@@ -69,6 +69,7 @@ type mvScreen struct {
 	catchErr string
 	half     bool // that copy was not finished yet
 	stay     bool // finish it without starting from it
+	whole    bool // compare everything, not only what may have changed
 	halting  bool // the copy was told to stop
 	ended    mvEnded
 	shift    shScreen
@@ -914,6 +915,9 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 			}
 		}
 		page = append(page, mvText(hint, 12.5, ui.WeightNormal, ui.ToneMuted))
+		if s.st.Why != "" {
+			page = append(page, mvText("Both drives are read completely, because "+s.st.Why+".", 12.5, ui.WeightNormal, ui.ToneMuted))
+		}
 		stop := ui.SecondaryButton(label, "", nil)
 		stop.OnClick = func() {
 			s.halting = true
@@ -964,6 +968,9 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 	text := "Windows is on " + name + ". Every copied part was read back and matched."
 	if s.st.Catching && s.st.Done {
 		text = "The copy on " + name + " is up to date. " + spSize(s.st.Changed) + " had changed and was read back after copying."
+		if s.st.Quick {
+			text += " The rest was not read again."
+		}
 	} else if s.target.Copy != nil {
 		text = "Windows was copied to " + name + " on " + uiWhen(s.target.Copy.At) + "."
 	}
@@ -976,6 +983,9 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 	}
 	for _, n := range s.st.Notes {
 		page = append(page, ui.Notice("safetyWarn", n, ui.ToneWarn))
+	}
+	if s.st.Stray > 0 {
+		page = append(page, ui.Notice("safetyWarn", spSize(s.st.Stray)+" on the new drive differed although nothing had changed it. It was copied again and matches now. The drive may be losing data, so don't rely on it alone: look at Drive health, and compare everything again in a day or two.", ui.ToneBad))
 	}
 	page = append(page, mvText("How do you want to use it?", 13, ui.WeightSemibold, ui.ToneText))
 	both := &ui.Choice{Title: "Keep both drives in", Desc: "The computer restarts from the new drive once. When it works, press one button there to keep starting from it. The old drive is kept offline, so the new Windows cannot change it."}
@@ -1002,11 +1012,20 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 		s.hold(run)
 		return page, []ui.Widget{s.back(), only, run}
 	}
-	page = append(page, mvCard(mvText("Bring the latest changes over first", 13, ui.WeightSemibold, ui.ToneText),
-		mvText("Files you saved since the copy began are not on the new drive yet. Catch up compares both drives, copies only what changed, and then the computer "+mvIf(off, "turns off")+mvIf(!off, "restarts")+". It reads both drives completely, which takes about as long as reading the old drive once.", 12.5, ui.WeightNormal, ui.ToneMuted),
+	then := "the computer " + mvIf(off, "turns off") + mvIf(!off, "restarts")
+	how := "Files you saved since the last copy are not on the new drive yet. Catch up reads and copies only what changed, and then " + then + "."
+	card := mvCard(mvText("Bring the latest changes over first", 13, ui.WeightSemibold, ui.ToneText))
+	if s.knows() {
+		card.Children = append(card.Children, mvText(how, 12.5, ui.WeightNormal, ui.ToneMuted),
+			ui.NewCheckbox("Compare both drives completely", s.whole, func(on bool) { s.whole = on; s.render() }),
+			mvText("This also checks the rest of the copy, so choose it when the new drive may be faulty. It takes about as long as reading the old drive once.", 12.5, ui.WeightNormal, ui.ToneMuted))
+	} else {
+		card.Children = append(card.Children, mvText("Files you saved since the last copy are not on the new drive yet. Catch up copies only what changed, and then "+then+". An older version of Drive Toolkit made this copy, so this time both drives are read completely, which takes about as long as reading the old drive once. The next Catch up reads only what changed.", 12.5, ui.WeightNormal, ui.ToneMuted))
+	}
+	card.Children = append(card.Children,
 		mvText("Save your work and close your programs before you press it, and leave the computer alone until it is done.", 12.5, ui.WeightNormal, ui.ToneText),
-		mvText("To keep working meanwhile, press Catch up only. The computer stays on, and you can catch up again whenever you like.", 12.5, ui.WeightNormal, ui.ToneMuted)),
-		mvText("Keep the old drive as it is until you have used the new one for a while.", 12.5, ui.WeightNormal, ui.ToneMuted))
+		mvText("To keep working meanwhile, press Catch up only. The computer stays on, and you can catch up again whenever you like.", 12.5, ui.WeightNormal, ui.ToneMuted))
+	page = append(page, card, mvText("Keep the old drive as it is until you have used the new one for a while.", 12.5, ui.WeightNormal, ui.ToneMuted))
 	skip := ui.SecondaryButton(mvIf(off, "Turn off")+mvIf(!off, "Restart")+" without the changes", "", s.switchNow)
 	only := ui.SecondaryButton("Catch up only", "", func() { s.stay = true; s.catchUp() })
 	run := ui.PrimaryButton("Catch up and "+do, func() { s.stay = false; s.catchUp() })
@@ -1015,6 +1034,12 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 		s.hold(b)
 	}
 	return page, []ui.Widget{s.back(), skip, only, run}
+}
+
+// knows says whether the copy says what it holds, so a Catch up can read only
+// what changed. A copy that was just made always does.
+func (s *mvScreen) knows() bool {
+	return s.target.Copy == nil || s.target.Copy.Changes != "" || s.st.Catching && s.st.Done
 }
 
 // turnsOff says whether a drive has to be moved by hand before the new start.
@@ -1055,7 +1080,7 @@ func (s *mvScreen) catchUp() {
 		return
 	}
 	s.eng.StopScan()
-	if err := s.eng.CatchUp(s.target.Number); err != nil {
+	if err := s.eng.CatchUp(s.target.Number, s.whole); err != nil {
 		s.tell(err.Error(), ui.ToneBad)
 		s.render()
 		return
@@ -1073,7 +1098,8 @@ func (s *mvScreen) caughtUp(st mvStatus) {
 	switch {
 	case st.Done:
 		s.page, s.half = mvPageStart, false
-		if len(st.Notes) == 0 && !s.stay {
+		s.whole = false
+		if len(st.Notes) == 0 && st.Stray == 0 && !s.stay {
 			s.switchNow()
 			return
 		}
@@ -1090,7 +1116,7 @@ func (s *mvScreen) caughtUp(st mvStatus) {
 // useCopy opens the last page for a drive that was copied earlier.
 func (s *mvScreen) useCopy(d mvDisk) {
 	s.target, s.st, s.say, s.catchErr = d, mvStatus{}, "", ""
-	s.page, s.keep, s.half, s.stay = mvPageStart, 1, false, false
+	s.page, s.keep, s.half, s.stay, s.whole = mvPageStart, 1, false, false, false
 	s.render()
 }
 

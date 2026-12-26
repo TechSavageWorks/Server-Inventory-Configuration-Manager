@@ -667,3 +667,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [485](rules/481-490.md#rule-485) | A cutover waits for a running copy, and a stopped one says that the old server is still down |
 | [486](rules/481-490.md#rule-486) | Another server's drives on a target are replaced only after a question |
 | [487](rules/481-490.md#rule-487) | A job's form never shows another job's drives as its own |
+| [488](rules/481-490.md#rule-488) | A Catch up of Drive Toolkit reads only what changed |

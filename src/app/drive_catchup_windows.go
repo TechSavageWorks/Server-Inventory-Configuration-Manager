@@ -111,7 +111,7 @@ func mvHasRun(root string, since time.Time) bool {
 	return false
 }
 
-func (m *mvWindows) CatchUp(number int) error {
+func (m *mvWindows) CatchUp(number int, whole bool) error {
 	ctx, err := m.job.begin(mvPlan{})
 	if err != nil {
 		return err
@@ -126,7 +126,7 @@ func (m *mvWindows) CatchUp(number int) error {
 		defer m.app.endCriticalOperation()
 		log, end := m.openLog(&m.job, "Catch up the copy of Windows on disk %d", number)
 		defer end()
-		err := m.catchUp(ctx, number, log)
+		err := m.catchUp(ctx, number, whole, log)
 		if err != nil && ctx.Err() != nil {
 			err = context.Canceled
 		}
@@ -140,7 +140,7 @@ func (m *mvWindows) CatchUp(number int) error {
 	return nil
 }
 
-func (m *mvWindows) catchUp(ctx context.Context, number int, log mvLog) error {
+func (m *mvWindows) catchUp(ctx context.Context, number int, whole bool, log mvLog) error {
 	step := func(n int) {
 		m.job.set(func(s *mvStatus) { s.Step, s.Copied, s.Checked, s.Total, s.Rate = n, 0, 0, 0, 0 })
 		log("%s.", mvCatchNames[n])
@@ -150,7 +150,7 @@ func (m *mvWindows) catchUp(ctx context.Context, number int, log mvLog) error {
 	if err != nil {
 		return err
 	}
-	plan := m.half
+	plan, copied := m.half, (*mvMoved)(nil) // copied only when it was finished
 	if d := now.disk(number); plan == nil || d == nil || d.identity() != plan.Target.identity() {
 		if number, err = mvFindCopy(now, number); err != nil {
 			return err
@@ -162,6 +162,7 @@ func (m *mvWindows) catchUp(ctx context.Context, number int, log mvLog) error {
 			log("The copy on disk %d was not finished. What is there is compared and kept.", number)
 		} else {
 			p, err = mvCopyPlan(now, number)
+			copied = now.disk(number).Copy
 		}
 		if err != nil {
 			return err
@@ -173,7 +174,7 @@ func (m *mvWindows) catchUp(ctx context.Context, number int, log mvLog) error {
 
 	hpNote(log, "before", plan.Source, plan.Target)
 	defer hpNote(log, "after", plan.Source, plan.Target)
-	if err := m.syncCopy(ctx, plan, step, log); err != nil {
+	if err := m.syncCopy(ctx, plan, copied, whole, step, log); err != nil {
 		return err
 	}
 
@@ -221,9 +222,26 @@ func mvReopen(plan mvPlan) error {
 
 // syncCopy makes every copied partition equal to a new snapshot. It first
 // compares all of them, which changes nothing, and only then writes.
-func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), log mvLog) error {
+// With whole it reads everything; otherwise only what may have changed since
+// the finished copy whose record is copied, when that is known.
+func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, copied *mvMoved, whole bool, step func(int), log mvLog) error {
+	bases, why := mvReadBases(*plan, copied)
+	olds := map[int]mvOld{}
+	for _, p := range plan.Parts {
+		for _, from := range plan.Source.Parts {
+			if p.From != 0 && from.Number == p.From && why == "" {
+				old := mvSince(ctx, bases, p, from.Volume)
+				olds[p.From], why = old, old.why
+			}
+		}
+	}
+	quick := why == "" && !whole
+	if whole {
+		why = mvAsked
+	}
 	step(mvCatchSnapshot)
-	snap, err := mvSnapshot(ctx, *plan, log)
+	m.bases = nil
+	snap, err := mvSnapshot(ctx, *plan, olds, log)
 	if err != nil {
 		return err
 	}
@@ -231,20 +249,20 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), 
 	copying, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go mvWatchRoom(copying, stop, plan.Letter+`:\`)
-	why := func(err error) error {
-		if cause := context.Cause(copying); cause != nil && !errors.Is(cause, context.Canceled) {
-			return cause
+	cause := func(err error) error {
+		if stopped := context.Cause(copying); stopped != nil && !errors.Is(stopped, context.Canceled) {
+			return stopped
 		}
 		return err
 	}
 
 	step(mvCatchCompare)
-	m.job.set(func(s *mvStatus) { s.Total = snap.bytes })
 	type volume struct {
 		part   mvNewPart
 		copied *mvCopy
 		dst    mvVolume
 		differ []vmCopyRange
+		may    []vmCopyRange // where a change is possible; nil when not known
 	}
 	var volumes []*volume
 	defer func() {
@@ -264,12 +282,62 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), 
 		}
 		v := &volume{part: p, copied: c, dst: dst}
 		volumes = append(volumes, v)
-		if v.differ, err = mvDiffer(copying, c.reader, dst, c.ranges, m.moved(log)); err != nil {
-			return why(err)
+		if old := olds[p.From]; old.base != nil {
+			if v.may, err = c.since(copying, old, dst, mvStalled(m.moved(log))); err != nil {
+				if copying.Err() != nil {
+					return cause(err)
+				}
+				log("The file table of the copy cannot be used: %v", err)
+				v.may, quick = nil, false
+				if !whole {
+					why = mvBadList
+				}
+			}
 		}
-		v.differ = mvWithHead(c.ranges, v.differ)
-		log("%s of the partition at %s changed.", vmFormatBytes(replRangeBytes(v.differ)), vmFormatBytes(p.Offset))
+	}
+	total := snap.bytes
+	if quick {
+		total = 0
+		for _, v := range volumes {
+			total += replRangeBytes(v.may)
+		}
+		log("Only what may have changed since the last copy is compared: %s of %s.", vmFormatBytes(total), vmFormatBytes(snap.bytes))
+	} else {
+		log("Everything is compared, because %s.", why)
+	}
+	m.job.set(func(s *mvStatus) {
+		s.Total, s.Quick, s.Why = total, quick, ""
+		if !quick {
+			s.Why = why
+		}
+	})
+	stray := int64(0)
+	for _, v := range volumes {
+		ranges := v.copied.ranges
+		if quick {
+			ranges = v.may
+		}
+		if v.differ, err = mvDiffer(copying, v.copied.reader, v.dst, ranges, m.moved(log)); err != nil {
+			return cause(err)
+		}
+		if !quick && v.may != nil {
+			// Nothing should differ elsewhere: neither Windows wrote there.
+			odd := mvWithout(v.differ, v.may)
+			stray += replRangeBytes(odd)
+			for i, r := range odd {
+				if i == 20 {
+					log("And %d more places.", len(odd)-i)
+					break
+				}
+				log("%s at %d of the partition at %s differ although nothing changed there.", vmFormatBytes(r.Length), r.Start, vmFormatBytes(v.part.Offset))
+			}
+		}
+		v.differ = mvWithHead(v.copied.ranges, v.differ)
+		log("%s of the partition at %s changed.", vmFormatBytes(replRangeBytes(v.differ)), vmFormatBytes(v.part.Offset))
 		changed += replRangeBytes(v.differ)
+	}
+	if !plan.BitLocker { // BitLocker keeps records of its own there
+		m.job.set(func(s *mvStatus) { s.Stray = stray })
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -285,10 +353,10 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), 
 	}
 	for _, v := range volumes {
 		if err := mvWriteEnd(copying, v.copied, v.dst, v.part); err != nil {
-			return why(err)
+			return cause(err)
 		}
 		if err := mvUpdateVolume(copying, v.copied.reader, v.dst, v.copied.ranges, v.differ, m.moved(log)); err != nil {
-			return why(err)
+			return cause(err)
 		}
 		if err := mvRelease(v.dst); err != nil {
 			return err
@@ -299,5 +367,6 @@ func (m *mvWindows) syncCopy(ctx context.Context, plan *mvPlan, step func(int), 
 			return err
 		}
 	}
+	m.bases = snap.list(ctx, *plan, log)
 	return ctx.Err()
 }

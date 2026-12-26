@@ -49,7 +49,7 @@ For anyone whose Windows drive is too small, or whose partitions are in the wron
 - **Choose the size:** C: gets all of the new drive, the same size as now, or a size you type. The rest stays free right behind C: for another partition.
 - **Keep both drives in, or swap them.** With both in, the new Windows keeps the old drive offline until you press a button.
 - **You can keep working** during the copy, and for days after it.
-- **Catch up before you switch:** Drive Toolkit compares both drives and copies only what changed since the copy, then restarts or turns the computer off.
+- **Catch up before you switch:** Drive Toolkit reads and copies only what changed since the last copy, then restarts or turns the computer off. It can also compare both drives completely, which checks the rest of the copy too.
 
 ### Partitions
 
@@ -159,6 +159,7 @@ These are drawn by the app's own window on Windows, with example drives.
 
 - **Keep both drives in:** press **Catch up and restart**. When Windows runs from it, open Drive Toolkit and press **Always start from this drive**.
 - **Switch on another day:** open Drive Toolkit again and press **Catch up…** on the new drive. **Catch up only** brings the copy up to date and leaves the computer on, as often as you like. This works until the new Windows has started once.
+- **Check the whole copy:** tick **Compare both drives completely** before a Catch up. Choose it when the new drive may be faulty; it takes about as long as reading the old drive once. The first Catch up of a copy made before version 0.8.14 always does this.
 - **Finish a copy that stopped:** press **Continue**, or open Drive Toolkit later and press **Continue…** on the new drive. What is already copied is compared and kept. This also works after you moved the new drive from USB to a slot inside.
 - **Use the old drive again:** in the new Windows, press **Open it read-only** or **Use it as a normal drive**.
 - **Change a partition:** open **Partitions**, click it in the drawing and choose what to do at the bottom, such as **Extend…**, **Shrink…** or **Format…**.
