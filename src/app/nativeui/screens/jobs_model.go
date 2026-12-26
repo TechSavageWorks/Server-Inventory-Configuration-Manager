@@ -47,6 +47,9 @@ type JobRow struct {
 	// CopiesEnded says the drives had their last copy (rule 377).
 	PasswordFor string `json:"passwordFor"`
 	CopiesEnded bool   `json:"copiesEnded"`
+	// RestartReady: its cutover prepared the target and left the restart to
+	// a person (rule 478).
+	RestartReady bool `json:"restartReady"`
 	// CutoverMissed says why a set cutover did not happen (rule 399).
 	CutoverMissed string `json:"cutoverMissed"`
 	// OldVM is the powered-off old VMware VM that waits for a person, and
@@ -242,7 +245,7 @@ func StageOf(r JobRow) string {
 
 // NeedsYou is asNeedsYou.
 func NeedsYou(r JobRow) bool {
-	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.CutoverMissed != "" || r.Attention != "" || r.PasswordFor != "" || r.CopiesEnded
+	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.CutoverMissed != "" || r.Attention != "" || r.PasswordFor != "" || r.CopiesEnded || r.RestartReady
 }
 
 // TileMatch is asTileMatchV3 for a filter value.

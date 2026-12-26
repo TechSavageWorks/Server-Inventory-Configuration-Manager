@@ -117,6 +117,8 @@ type FfCheck struct {
 
 // FfJob is a job as the page shows it (ffJobView).
 type FfJob struct {
+	// Kept: failing over again leaves the folders as they are.
+	Kept          bool        `json:"kept"`
 	ID            string      `json:"id"`
 	Name          string      `json:"name"`
 	Customer      string      `json:"customer"`

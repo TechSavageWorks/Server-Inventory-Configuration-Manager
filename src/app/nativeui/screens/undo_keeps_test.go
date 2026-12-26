@@ -135,6 +135,9 @@ func TestAPreparedTargetWaitsForARestart(t *testing.T) {
 	if p := r.progressFor("a1", r.state.Agents[0].Live.Jobs[0], nil); p.Word != "Restart target to finish" {
 		t.Fatalf("progress %q", p.Word)
 	}
+	if text, tone := RowHint(JobRow{RestartReady: true, PasswordFor: "x"}); text != "Restart target to finish" || tone != "warn" || !NeedsYou(JobRow{RestartReady: true}) {
+		t.Fatalf("Jobs says %q %q", text, tone)
+	}
 	if d := r.lcDownNote(cv, "a1", false, false); !strings.Contains(d, "once the target restarts") {
 		t.Fatalf("note %q", d)
 	}

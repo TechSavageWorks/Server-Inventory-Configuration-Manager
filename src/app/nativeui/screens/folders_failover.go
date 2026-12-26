@@ -16,6 +16,8 @@ import (
 
 // FfPreview is failoverPreview's answer.
 type FfPreview struct {
+	// Alert is what would be lost, said first in red.
+	Alert string   `json:"alert"`
 	Steps []FfStep `json:"steps"`
 	DNS   []struct {
 		Op    string `json:"op"`
@@ -50,7 +52,12 @@ func (f *ReplicateFolders) openFailover(j FfJob) {
 	if fo.Name == "dns" {
 		more = append(more, "points the old name's DNS record at the new server")
 	}
-	say := "Disconnect users from " + src + " and stop them writing to it first: the application does not close its shares, and changes made after the last copy stay there. A last copy is made, then " + tgt + " shares the folders with the old names and permissions"
+	say := "Disconnect users from " + src + " and stop them writing to it first: the application does not close its shares, and changes made after the last copy stay there. "
+	if j.Kept {
+		say += tgt + " keeps the folders the last try copied and shared, and nothing is copied again"
+	} else {
+		say += "A last copy is made, then " + tgt + " shares the folders with the old names and permissions"
+	}
 	if len(more) > 0 {
 		say += ", and " + strings.Join(more, ", ")
 	}
@@ -171,7 +178,11 @@ func (f *ReplicateFolders) openFailover(j FfJob) {
 
 // ffPlan is the preview: the steps in order, the DNS changes and notes.
 func ffPlan(p FfPreview) []ui.Widget {
-	out := []ui.Widget{ui.Text("What happens, in order", 13, ui.WeightSemibold, ui.ToneText)}
+	var out []ui.Widget
+	if p.Alert != "" {
+		out = append(out, dangerAlert(p.Alert))
+	}
+	out = append(out, ui.Text("What happens, in order", 13, ui.WeightSemibold, ui.ToneText))
 	for i, s := range p.Steps {
 		t := ui.Text(itoa(i+1)+". "+s.Title, 12.5, ui.WeightNormal, ui.ToneText)
 		t.Wrap = true

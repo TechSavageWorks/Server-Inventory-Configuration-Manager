@@ -19,7 +19,11 @@ func (r *Replicate) lcRestartOf(agent string, cv *LcView) string {
 		prepared = prepared || s.ID == "prepare" && s.State == "done"
 	}
 	_, j, ok := r.job(agent, cv.Job)
-	if !prepared || !ok || j.Status.State != "cut-over" {
+	if !prepared || !ok {
+		return ""
+	}
+	// An old server that is off can be last known as still cutting over.
+	if a, _ := r.agent(agent); j.Status.State != "cut-over" && (j.Status.State != "cutting-over" || a.Live.Reachable) {
 		return ""
 	}
 	t := rpTargetForJob(r.state, j)
