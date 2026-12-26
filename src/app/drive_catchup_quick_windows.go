@@ -2,7 +2,7 @@
 
 package main
 
-// The Windows side of a quick Catch up (rule 488): what is written down with
+// The Windows side of a quick Catch up (rule 492): what is written down with
 // each snapshot, and how it is found again on the copy.
 
 import (

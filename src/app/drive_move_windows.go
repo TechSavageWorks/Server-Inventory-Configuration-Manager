@@ -67,7 +67,7 @@ type mvWindows struct {
 	part   ptJob
 	files  flJob
 	half   *mvPlan  // a copy whose catch-up stopped while it was written
-	bases  *mvBases // what the copy being finished holds (rule 488)
+	bases  *mvBases // what the copy being finished holds (rule 492)
 }
 
 type mvScriptResult struct {
@@ -566,7 +566,7 @@ type mvCopy struct {
 	bytes  int64
 	device string
 
-	// For the next Catch up (rule 488).
+	// For the next Catch up (rule 492).
 	table             *mvTable
 	files             []replMFTFile
 	always            []replRun // changes without a trace in a file's record

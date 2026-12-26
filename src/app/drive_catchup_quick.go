@@ -3,7 +3,7 @@
 package main
 
 // Finds what may have changed since the last copy, so that a Catch up reads
-// only that (rule 488). NTFS gives each change of a file a number (USN) and
+// only that (rule 492). NTFS gives each change of a file a number (USN) and
 // keeps the last one in the file's own record in the file table (MFT). With
 // every copy goes a short summary of all those records, as the snapshot had
 // them. Later the table of a new snapshot and that of the copy are each

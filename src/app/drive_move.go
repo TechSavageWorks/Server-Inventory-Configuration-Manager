@@ -147,7 +147,7 @@ type mvMoved struct {
 	Finished bool      `json:"finished"`
 	// Every partition of the copy, to bring later changes over.
 	Parts []mvNewPart `json:"parts,omitempty"`
-	// The checksum of the list of what was copied (rule 488).
+	// The checksum of the list of what was copied (rule 492).
 	Changes string `json:"changes,omitempty"`
 	Used    bool   `json:"-"` // Windows has run from it
 }
