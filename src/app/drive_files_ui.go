@@ -107,7 +107,7 @@ func (s *mvScreen) openFiles() {
 // organize opens the page with a folder, from another page.
 func (s *mvScreen) organize(do int, root string) {
 	s.tabs.Pick(mvTabFiles)
-	if !s.busy() {
+	if !s.files.st.changing() {
 		s.files.do = do
 		if do == flMove {
 			s.files.links.way = flwMove
@@ -151,13 +151,13 @@ func (s *mvScreen) lookFiles() {
 		s.eng.FilesStop()
 	}
 	h.links.found = nil
-	if h.at(flwMake) && !s.busy() {
+	if h.at(flwMake) && !h.st.changing() {
 		h.st = flStatus{}
 		s.planFiles()
 		s.render()
 		return
 	}
-	if h.root == "" || s.busy() {
+	if h.root == "" || h.st.changing() {
 		s.render()
 		return
 	}
@@ -223,6 +223,7 @@ func (s *mvScreen) filesProgress(st flStatus) (rest bool) {
 				}
 			}
 			h.look, h.plan, h.touched = nil, flPlan{}, nil
+			s.ends(mvTabFiles, "Organize", st.Error, st.Canceled)
 			h.links.found, h.links.back, h.links.spotFor = nil, nil, ""
 			if st.Do == flMakeLink && st.Done && !st.Undoing {
 				h.links.to = ""
@@ -233,6 +234,8 @@ func (s *mvScreen) filesProgress(st flStatus) (rest bool) {
 	} else if s.tab == mvTabFiles && h.bar != nil {
 		s.filesNumbers()
 		s.Relay()
+	} else if s.tab != mvTabFiles && st.changing() {
+		s.stripNumbers()
 	}
 	return rest
 }
@@ -311,7 +314,6 @@ func (s *mvScreen) flText(name, hint, value string, width float64, change func(s
 	}
 	f.OnChange = change
 	f.MinW, f.MaxW = width, width
-	f.Disabled = s.busy()
 	return f
 }
 
@@ -335,7 +337,6 @@ func (s *mvScreen) flPlace(name, place, title string, pick func(string)) ui.Widg
 			})
 		}()
 	})
-	browse.Disabled = s.busy()
 	label := ui.Text(name, 12.5, ui.WeightSemibold, ui.ToneText)
 	label.FixedW = 90
 	row := ui.HBox(10, label, path)
@@ -370,7 +371,7 @@ func (s *mvScreen) flPlace(name, place, title string, pick func(string)) ui.Widg
 				s.render()
 			}
 		})
-		choose.FixedW, choose.PageLook, choose.Disabled = 150, true, s.busy()
+		choose.FixedW, choose.PageLook = 150, true
 		row.Children = append(row.Children, choose)
 	}
 	row.Children = append(row.Children, browse)
@@ -575,7 +576,7 @@ func (s *mvScreen) filesNews() []ui.Widget {
 		what := mvText("Last change: "+flWhat(h.lastDo, h.lastN), 12.5, ui.WeightNormal, ui.ToneMuted)
 		what.Grow, what.Shrink = 1, true
 		undo := ui.SecondaryButton("Undo", "", s.undoFiles)
-		undo.Disabled = s.busy()
+		s.hold(undo)
 		out = append(out, mvCard(ui.HBox(10, what, undo)))
 	}
 	return out
@@ -798,7 +799,8 @@ func (s *mvScreen) filesTotal() {
 	if h.unfinished() {
 		h.total.Text = "First bring the last move to an end, at the top of this page."
 	}
-	h.run.Disabled = len(p.Steps) == 0 || s.busy() || h.unfinished()
+	h.run.Disabled = len(p.Steps) == 0 || h.unfinished()
+	s.hold(h.run)
 }
 
 func (s *mvScreen) runFiles() {

@@ -69,6 +69,8 @@ type mvScreen struct {
 	catchErr string
 	half     bool // that copy was not finished yet
 	stay     bool // finish it without starting from it
+	halting  bool // the copy was told to stop
+	ended    mvEnded
 	shift    shScreen
 	space    spScreen
 	part     ptScreen
@@ -80,6 +82,8 @@ type mvScreen struct {
 	look    *ui.IconButton
 	tabs    *ui.SegSwitch
 	refresh *ui.Button
+	strip   *ui.Box // work that another page shows
+	stripes []mvStripe
 	stepper *ui.Stepper
 	content *ui.Box
 	scroll  *ui.Scroll
@@ -101,7 +105,7 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.typed = ui.NewTextField("Size in GB", func(string) { s.resize(); s.render() })
 	s.tabs = ui.NewSegSwitch([]string{"Move Windows", "Partitions", "Drive health", "Space", "Organize", "Activity"}, func(i int) {
 		s.tab, s.say = i, ""
-		if h := &s.space; i == mvTabSpace && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
+		if h := &s.space; i == mvTabSpace && !h.clean.Cleaning && (len(h.volumes) == 0 || h.x == nil && !h.scan.Running) {
 			s.openSpace(false, false)
 		}
 		if i == mvTabFiles {
@@ -139,7 +143,11 @@ func newMoveScreen(eng mvEngine, grow screens.API) *mvScreen {
 	s.foot.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(12, 20)}
 	}
-	s.Children = []ui.Widget{head, s.scroll, s.foot}
+	s.strip = ui.VBox(8)
+	s.strip.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.LineToken, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(10, 20)}
+	}
+	s.Children = []ui.Widget{head, s.strip, s.scroll, s.foot}
 	return s
 }
 
@@ -354,7 +362,14 @@ func (s *mvScreen) progress(st mvStatus) {
 	was := s.st
 	s.st = st
 	if !st.Running {
-		s.started = false
+		s.started, s.halting = false, false
+		if st.Done && !(st.Catching && s.stay) {
+			if s.tab != mvTabMove {
+				s.tabs.Pick(mvTabMove) // it asks how to go on, or restarts
+			}
+		} else {
+			s.ends(mvTabMove, vmNonEmpty(mvIf(st.Catching, "Catch up"), "The copy of Windows"), st.Error, st.Canceled)
+		}
 		if st.Catching {
 			s.caughtUp(st)
 			return
@@ -364,6 +379,10 @@ func (s *mvScreen) progress(st mvStatus) {
 			s.page, s.keep, s.half, s.stay = mvPageStart, 1, false, false
 		}
 		s.render()
+		return
+	}
+	if s.tab != mvTabMove {
+		s.stripNumbers()
 		return
 	}
 	if was.Step != st.Step || was.Total != st.Total || was.Stalls != st.Stalls || s.bar == nil {
@@ -479,17 +498,14 @@ func mvHolds(d mvDisk) string {
 func (s *mvScreen) render() {
 	s.bar, s.scroll.MinH = nil, 0
 	s.tabs.Active = s.tab
-	s.tabs.Disabled = s.busy()
-	s.tabs.Off = map[int]bool{}
-	if s.busy() {
-		for i := range s.tabs.Items {
-			s.tabs.Off[i] = i != s.tab
-		}
-		s.tabs.OffTip = "Wait until this is finished"
-	}
+	s.showStrip()
 	closed := s.shell != nil && s.shell.Limited && (mvNeedsAdmin(s.tab) || s.tab == mvTabSpace && s.space.view == spViewClean)
 	s.refresh.Hidden = s.tab == mvTabLive || s.page == mvPageCopy && s.tab == mvTabMove || closed && s.tab != mvTabSpace
-	s.refresh.Disabled = s.reading || s.busy() || s.leaving || s.space.loading
+	s.refresh.Disabled = s.reading || s.leaving || s.space.loading
+	s.refresh.Tooltip = ""
+	if s.tab != mvTabFiles {
+		s.hold(s.refresh)
+	}
 	s.refresh.Text = "Refresh"
 	if s.tab == mvTabSpace && !s.space.sized && s.space.x == nil || s.tab != mvTabSpace && s.tab != mvTabFiles && s.facts == nil {
 		s.refresh.Text = "Read drives"
@@ -552,7 +568,7 @@ func (s *mvScreen) render() {
 // canGo says whether a press on a step of Move Windows leads somewhere now
 // (rule 472). The copy itself is only shown while there is one.
 func (s *mvScreen) canGo(step int) bool {
-	if s.busy() || s.leaving || s.reading {
+	if s.st.Running || s.leaving || s.reading {
 		return false
 	}
 	switch step {
@@ -605,12 +621,12 @@ func (s *mvScreen) goStep(step int) {
 // toDrives goes back to the first step. After a copy the drives are read
 // again, because that list shows its result.
 func (s *mvScreen) toDrives() {
-	if s.busy() || s.leaving {
+	if s.st.Running || s.leaving {
 		return
 	}
 	again := s.changed()
 	s.page, s.st, s.say, s.catchErr = mvPagePick, mvStatus{}, "", ""
-	if again {
+	if again && !s.busy() {
 		s.read()
 		return
 	}
@@ -811,8 +827,10 @@ func (s *mvScreen) reviewPage() (page, foot []ui.Widget) {
 	tick := ui.NewConfirmTick(fmt.Sprintf("Erase %s (%s%s)", mvDriveName(p.Target), vmFormatBytes(p.Target.Bytes), mvIf(p.Target.Serial != "", ", serial "+p.Target.Serial)), nil)
 	tick.Checked = s.agreed
 	run := ui.PrimaryButton("Erase and copy", s.copyNow)
-	run.DangerFill, run.Disabled = true, !s.agreed || s.reading || s.sizeErr != ""
-	tick.OnChange = func(on bool) { s.agreed = on; run.Disabled = !on || s.reading || s.sizeErr != ""; s.Relay() }
+	run.DangerFill = true
+	set := func() { run.Disabled = !s.agreed || s.reading || s.sizeErr != ""; s.hold(run) }
+	set()
+	tick.OnChange = func(on bool) { s.agreed = on; set(); s.Relay() }
 	page = append(page, erase, tick)
 	return page, []ui.Widget{s.back(), run}
 }
@@ -897,12 +915,12 @@ func (s *mvScreen) copyPage() (page, foot []ui.Widget) {
 		page = append(page, mvText(hint, 12.5, ui.WeightNormal, ui.ToneMuted))
 		stop := ui.SecondaryButton(label, "", nil)
 		stop.OnClick = func() {
-			stop.Disabled = true
+			s.halting = true
 			s.tell("Stopping…", ui.ToneMuted)
 			s.eng.Cancel()
 			s.render()
 		}
-		stop.Disabled = s.say == "Stopping…"
+		stop.Disabled = s.halting
 		return page, []ui.Widget{stop}
 	}
 	s.say = ""
@@ -979,6 +997,8 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 		only := ui.SecondaryButton("Finish only", "", func() { s.stay = true; s.catchUp() })
 		run := ui.PrimaryButton("Finish and "+do, func() { s.stay = false; s.catchUp() })
 		only.Disabled, run.Disabled = s.reading, s.reading
+		s.hold(only)
+		s.hold(run)
 		return page, []ui.Widget{s.back(), only, run}
 	}
 	page = append(page, mvCard(mvText("Bring the latest changes over first", 13, ui.WeightSemibold, ui.ToneText),
@@ -991,6 +1011,7 @@ func (s *mvScreen) startPage() (page, foot []ui.Widget) {
 	run := ui.PrimaryButton("Catch up and "+do, func() { s.stay = false; s.catchUp() })
 	for _, b := range []*ui.Button{skip, only, run} {
 		b.Disabled = s.leaving || s.reading
+		s.hold(b)
 	}
 	return page, []ui.Widget{s.back(), skip, only, run}
 }
@@ -1111,6 +1132,7 @@ func (s *mvScreen) movedPage() (page, foot []ui.Widget) {
 			})
 		}()
 	}
+	s.hold(always)
 	done := ui.SecondaryButton("Show the drives", "", func() { s.page, s.say = mvPagePick, ""; s.render() })
 	return page, []ui.Widget{done, always}
 }
@@ -1149,6 +1171,7 @@ func (s *mvScreen) oldDrive() ui.Widget {
 			}()
 		})
 		b.Disabled = s.reading
+		s.hold(b)
 		return b
 	}
 	state, buttons := "", []ui.Widget{}

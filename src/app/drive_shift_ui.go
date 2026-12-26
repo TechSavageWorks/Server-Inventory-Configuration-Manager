@@ -129,6 +129,10 @@ func (s *mvScreen) shiftProgress(st mvStatus, left *shJob, err error) {
 	was := h.st
 	h.st = st
 	if st.Running {
+		if s.tab != mvTabParts {
+			s.stripNumbers()
+			return
+		}
 		if was.Step != st.Step || h.bar == nil {
 			s.render()
 			return
@@ -138,6 +142,8 @@ func (s *mvScreen) shiftProgress(st mvStatus, left *shJob, err error) {
 		return
 	}
 	h.watched, h.left, h.leftErr, h.agreed = false, left, err, false
+	s.halting = false
+	s.ends(mvTabParts, "Moving the partition", st.Error, st.Canceled)
 	if st.Done {
 		h.guid, h.done = "", "The partition is in its new place. Every part was read back and matched."
 	}
@@ -245,8 +251,9 @@ func (s *mvScreen) shiftReview(page []ui.Widget, d mvDisk, p mvPart, room shRoom
 			s.startShift(func() error { return s.eng.Shift(d.Number, p.GUID, h.by) })
 		}
 	})
-	run.Disabled = !h.agreed || h.by == 0 || s.reading
-	tick.OnChange = func(on bool) { h.agreed = on; run.Disabled = !on || h.by == 0 || s.reading; s.Relay() }
+	set := func() { run.Disabled = !h.agreed || h.by == 0 || s.reading; s.hold(run) }
+	set()
+	tick.OnChange = func(on bool) { h.agreed = on; set(); s.Relay() }
 	page = append(page, tick)
 	return page, []ui.Widget{ui.SecondaryButton("Back", "", func() { h.guid, s.say = "", ""; s.render() }), run}
 }
@@ -272,8 +279,9 @@ func (s *mvScreen) shiftRunning() (page, foot []ui.Widget) {
 		label = "Pause"
 	}
 	stop := ui.SecondaryButton(label, "", nil)
-	stop.Disabled = s.say == "Stopping…"
+	stop.Disabled = s.halting
 	stop.OnClick = func() {
+		s.halting = true
 		s.tell("Stopping…", ui.ToneMuted)
 		s.eng.PauseShift()
 		s.render()
@@ -295,5 +303,7 @@ func (s *mvScreen) shiftLeft() (page, foot []ui.Widget) {
 			page = append(page, mvText("Log: "+h.st.Log, 12, ui.WeightNormal, ui.ToneMuted))
 		}
 	}
-	return page, []ui.Widget{ui.PrimaryButton("Continue the move", func() { s.startShift(s.eng.ContinueShift) })}
+	run := ui.PrimaryButton("Continue the move", func() { s.startShift(s.eng.ContinueShift) })
+	s.hold(run)
+	return page, []ui.Widget{run}
 }
