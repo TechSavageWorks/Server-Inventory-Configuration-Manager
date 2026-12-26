@@ -1,0 +1,19 @@
+name: Shrink probe
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['scripts/Test-ShrinkProbe.ps1', '.github/workflows/shrink-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: .\scripts\Test-ShrinkProbe.ps1 -Minutes 25
