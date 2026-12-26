@@ -565,12 +565,12 @@ func (fs *fileSection) copyExclusions() {
 // drive now, read as the signed-in account.
 func (n *DriveInspector) retryShadow(letter string) {
 	n.say("Starting shadow copy retry for "+letter+":…", false)
-	api := n.h.api()
+	api, to := n.h.api(), vsURL(n.h.target(), "")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		var out map[string]any
-		err := api.Post(ctx, "/api/repl/volsync", map[string]any{"action": "sync", "letters": []string{letter}, "password": ""}, &out)
+		err := api.Post(ctx, to, map[string]any{"action": "sync", "letters": []string{letter}, "password": ""}, &out)
 		n.h.onUI(func() {
 			if err != nil {
 				n.say(err.Error(), true)
@@ -621,12 +621,12 @@ func (n *DriveInspector) seedLine(p VSPair, running bool) ui.Widget {
 
 // compare is [data-vs-compare]: the restored copy compared again.
 func (n *DriveInspector) compare(letter string) {
-	api := n.h.api()
+	api, to := n.h.api(), vsURL(n.h.target(), "")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		var out map[string]any
-		err := api.Post(ctx, "/api/repl/volsync", map[string]any{"action": "compare", "letter": letter}, &out)
+		err := api.Post(ctx, to, map[string]any{"action": "compare", "letter": letter}, &out)
 		n.h.onUI(func() {
 			if err != nil {
 				n.say(err.Error(), true)

@@ -489,7 +489,7 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Re
 		room := cell.Right() - xx
 		withFix := fix != "" && (n.Tone == "bad" || n.Tone == "warn")
 		if withFix {
-			room -= c.MeasureText(t.SansFont(12, ui.WeightSemibold), fix).W + 28
+			room -= fixW(x, fix) + 8
 		}
 		s := ui.TextFits(c, f, n.Hint, math.Max(0, room))
 		ui.TextCentered(c, f, t.Themed(col, ui.TwinText), xx, cell, s)

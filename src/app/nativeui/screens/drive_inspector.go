@@ -31,16 +31,61 @@ func (j *Jobs) jobItems(r JobRow) []DriveItem {
 	for _, d := range r.JobStatus.Disks {
 		out = append(out, DiskItemAt(d, *r.JobStatus, r.Job, j.meter, j.Now()))
 	}
-	if pl := j.vs.PlanFor(r.Agent, r.Job); pl != nil {
-		agentErr := ""
-		if r.State == "unreachable" {
-			agentErr = r.Reason
-		}
-		for _, p := range ShownPairs(pl, false) {
-			out = append(out, PairItem(p, agentErr, pl, "this computer", j.Now()))
+	pl, dest, _ := j.jobPlan(r)
+	if pl == nil {
+		return out
+	}
+	agentErr := ""
+	if r.State == "unreachable" {
+		agentErr = r.Reason
+	}
+	filesOnly := false
+	if j.rp != nil {
+		for _, a := range j.rp.Agents {
+			if a.ID != r.Agent {
+				continue
+			}
+			if a.Live.Error != "" {
+				agentErr = a.Live.Error
+			}
+			for _, x := range a.Live.Jobs {
+				if x.Spec.ID == r.Job {
+					filesOnly = x.Spec.FilesOnly && len(x.Spec.Disks) == 0
+				}
+			}
 		}
 	}
+	for _, p := range ShownPairs(pl, filesOnly) {
+		out = append(out, PairItem(p, agentErr, pl, dest, j.Now()))
+	}
 	return out
+}
+
+// jobPlan is the drive plan a job's files travel by, the computer that
+// holds it in words, and that paired target's id ("" for this computer).
+func (j *Jobs) jobPlan(r JobRow) (pl *VSPlan, dest, target string) {
+	job := RpJob{}
+	job.Spec.ID = r.Job
+	if j.rp != nil {
+		for _, a := range j.rp.Agents {
+			for _, x := range a.Live.Jobs {
+				if a.ID == r.Agent && x.Spec.ID == r.Job {
+					job = x
+				}
+			}
+		}
+	}
+	pl, t := rpLivePlanIn(j.rp, j.vs, r.Agent, job)
+	if pl == nil {
+		return j.vs.PlanFor(r.Agent, r.Job), "this computer", ""
+	}
+	if t == nil {
+		return pl, "this computer", ""
+	}
+	if t.Name != "" {
+		return pl, t.Name, t.ID
+	}
+	return pl, t.Address, t.ID
 }
 
 // readVolsync reads this computer's live move plan when a row's job could
@@ -61,6 +106,21 @@ func (j *Jobs) readVolsync(ctx context.Context, st JobsState) (*VSState, error) 
 		return nil, err
 	}
 	return &vs, nil
+}
+
+// readRepl reads the agents and targets, whose own drive plans the job
+// rows' cards show; nil keeps what was read before.
+func (j *Jobs) readRepl(ctx context.Context, st JobsState) *RpFull {
+	for _, r := range st.Rows {
+		if r.Job != "" {
+			var rp RpFull
+			if j.api.Get(ctx, "/api/repl/state", &rp) == nil {
+				return &rp
+			}
+			break
+		}
+	}
+	return nil
 }
 
 // loadVolsync reads the plan again after an action and refreshes.
@@ -267,11 +327,14 @@ type inspEnv struct {
 	rx          func() *ReceiverNow
 	vs          func() *VSState
 	loadVolsync func()
-	current     func() *DriveInspector
-	setVSSWin   func(*VSSWindow)
-	vss         func() *vssCache
-	paused      func() bool
-	sync        func()
+	// target is the paired target that holds the job's drive plan, "" for
+	// this computer: its copies are asked there (vsCurrentTargetId).
+	target    func() string
+	current   func() *DriveInspector
+	setVSSWin func(*VSSWindow)
+	vss       func() *vssCache
+	paused    func() bool
+	sync      func()
 	// closed runs when the drawer closes (the screen forgets it).
 	closed func(n *DriveInspector)
 }
@@ -292,6 +355,7 @@ func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
 		vs: func() *VSState { return j.vs }, loadVolsync: j.loadVolsync,
 		current: func() *DriveInspector { return j.insp }, setVSSWin: func(w *VSSWindow) { j.vssWin = w }, vss: j.vssAll,
 		paused: func() bool { return j.row(row).State == "paused" }, sync: func() { j.run("sync", row) },
+		target: func() string { _, _, id := j.jobPlan(j.row(row)); return id },
 	}
 	h.closed = func(n *DriveInspector) {
 		if j.insp == n {

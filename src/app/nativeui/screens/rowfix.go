@@ -10,14 +10,22 @@ import (
 // cutover and copying a plan VM again after a failure the catalog says a
 // new copy fixes (asRetryRow).
 func (j *Jobs) rowFix(r JobRow) (string, func()) {
-	if r.State == "cutover" && r.Kind == "plan" {
-		if t, fn := j.acFix(r); fn != nil {
+	if _, v := j.planVM(r); v != nil && r.PlanHint != "" && (r.PlanTone == "bad" || r.PlanTone == "warn") && v.Live == nil {
+		// The plan's own words stand in the row, with the plan's fix; when
+		// it has none, the row's own (asRowState).
+		if t, fn := j.planFix(r); fn != nil {
 			return t, fn
 		}
+		r.PlanHint = ""
 	}
 	if r.Placement != nil && r.Kind == "plan" && !(r.Rebalance != nil && r.Rebalance.State == "running") {
 		if t, fn := j.placeFix(r); fn != nil {
 			return t, fn
+		}
+	}
+	if e := j.explain(r); e != nil && r.Leftover == nil && r.Placement == nil {
+		if run := j.errFix(r, e.Fix); run != nil {
+			return e.FixText, run
 		}
 	}
 	if containsStr(r.Actions, "resumecutover") {
@@ -26,10 +34,65 @@ func (j *Jobs) rowFix(r JobRow) (string, func()) {
 	if containsStr(r.Actions, "oldvm") {
 		return oldVMLabel(r), func() { j.askOldVM(r) }
 	}
-	if e := j.explain(r); e != nil {
+	if r.State == "cutover" && r.Kind == "plan" {
+		return j.acFix(r)
+	}
+	return "", nil
+}
+
+// planFix is dpFixButton(mpStateCell(v)): the first of the plan VM's own
+// fixes, in the order its details show them. A first fix that is off now
+// leaves the row without a button.
+func (j *Jobs) planFix(r JobRow) (string, func()) {
+	p, v := j.planVM(r)
+	if v.RolledBack != nil && !when(v.RolledBack.Again) {
+		if b := j.againButton(p, v); !b.Disabled {
+			return b.Text, b.OnClick
+		}
+		return "", nil
+	}
+	if v.State == "done" && v.Leftover == nil {
+		return j.acFix(r)
+	}
+	if v.CutoverBlocked != "" && (p.Paused || v.Paused) {
+		return "Resume and cut over now", func() { j.askResumeCut(r) }
+	}
+	if v.missed() && v.Test == nil && v.Leftover == nil && v.State != "testing" && (v.Method == "offline" || v.Seeded) {
+		return "Cut over now…", func() { j.askResumeCut(r) }
+	}
+	if r.Placement != nil && v.State == "failed" && v.Leftover == nil && !(r.Rebalance != nil && r.Rebalance.State == "running") {
+		if t, fn := j.placeFix(r); fn != nil {
+			return t, fn
+		}
+	}
+	if v.Gate != nil && !v.Gate.Test && !v.Gate.Running && v.State != "done" {
+		b := j.gateCheckButton(p, v)
+		return b.Text, b.OnClick
+	}
+	if v.Attention != "" && v.State != "done" {
+		if e := ErrorExplain(v.Attention); e != nil {
+			if run := j.errFix(r, e.Fix); run != nil && (e.Fix != "retry" || v.Test == nil && v.Method != "offline" && v.State != "cutting") {
+				return e.FixText, run
+			}
+		}
+	}
+	if b := j.testRunButton(p, v); b != nil {
+		return b.Text, b.OnClick
+	}
+	noRoom := r.Placement != nil && v.State == "failed" && v.Leftover == nil
+	if v.Error == "" || noRoom || v.Leftover != nil && v.Leftover.FromCutover && v.Leftover.CreateError != "" {
+		return "", nil
+	}
+	retry := v.State == "failed" && v.Test == nil && v.Method != "offline"
+	if e := ErrorExplain(v.Error); e != nil && !(e.Fix == "retry" && !retry) && !(e.Fix == "leftover" && v.Leftover != nil) {
 		if run := j.errFix(r, e.Fix); run != nil {
 			return e.FixText, run
 		}
+	}
+	if enc := mpEncHomeRe.MatchString(v.Error); retry && !enc {
+		return "Retry", func() { j.run("sync", r.Key) }
+	} else if enc && v.State != "done" && v.Method != "offline" && mpEncHomeVddkRe.MatchString(v.Error) {
+		return "Retry with VDDK", func() { j.planPost(map[string]any{"action": "sync", "id": p.ID, "vmIds": []string{v.ID}}) }
 	}
 	return "", nil
 }
@@ -46,10 +109,25 @@ func (j *Jobs) explain(r JobRow) *ErrorHelp {
 // errFix is asDetailMain's fixes for a plan VM, those the native window
 // has: retry copies the VM again.
 func (j *Jobs) errFix(r JobRow, fix string) func() {
+	if fix == "elevate" && j.Elevate != nil {
+		return j.Elevate
+	}
 	if r.Kind != "plan" {
 		return nil
 	}
 	switch fix {
+	case "consolidate", "snapshots":
+		if j.OpenMove != nil {
+			return func() { j.OpenMove(r.VM) }
+		}
+	case "decrypt":
+		if j.MigrateVMs != nil {
+			return func() { j.MigrateVMs([]string{r.VM}) }
+		}
+	case "netmap":
+		if j.OpenTool != nil {
+			return func() { j.OpenTool("plan") }
+		}
 	case "retry":
 		return func() { j.run("sync", r.Key) }
 	case "leftover":
@@ -148,19 +226,39 @@ var (
 	fixBorder = ui.Hex("#e5c07b")
 )
 
+// fixLead is where a fix button's words start: after its icon, when its
+// words have one (uiIconFor), as the page puts one in every fix button.
+func fixLead(x *ui.Ctx, text string) (string, float64) {
+	if ic := ui.IconFor(text); ui.HasIcon(ic) {
+		return ic, 23 + 5*x.Sp()
+	}
+	return "", 11
+}
+
+// fixW is the width of a row's fix button.
+func fixW(x *ui.Ctx, text string) float64 {
+	_, lead := fixLead(x, text)
+	return lead + x.Measure(x.Theme.SansFont(12, ui.WeightSemibold), text).W + 11
+}
+
 // paintFix draws the row's fix button (24 px, 600 12px) at x in cell and
 // returns its rectangle.
 func paintFix(x *ui.Ctx, c ui.Canvas, text string, at float64, cell ui.Rect) ui.Rect {
 	t := x.Theme
 	f := t.SansFont(12, ui.WeightSemibold)
-	w := c.MeasureText(f, text).W + 20
+	ic, lead := fixLead(x, text)
+	w := fixW(x, text)
 	if at+w > cell.Right() {
 		at = cell.Right() - w
 	}
 	b := ui.Rect{X: at, Y: cell.Y + (cell.H-24)/2, W: w, H: 24}
 	c.FillRoundRect(b, 6, t.Themed(fixFill, ui.TwinFill))
 	c.StrokeRoundRect(b, 6, 1, t.Themed(fixBorder, ui.TwinFill))
-	ui.TextCentered(c, f, t.Themed(fixInk, ui.TwinText), b.X+10, b, text)
+	ink := t.Themed(fixInk, ui.TwinText)
+	if ic != "" {
+		ui.Icon(c, ic, ui.Rect{X: b.X + 9, Y: b.Y + 5, W: 14, H: 14}, ink)
+	}
+	ui.TextCentered(c, f, ink, b.X+lead, b, text)
 	return b
 }
 
@@ -290,7 +388,7 @@ func (j *Jobs) comingTasks(r JobRow) []*ui.Task {
 		out = append(out, &ui.Task{Text: oldVMLabel(r), Tooltip: "Does what the plan chose for the powered-off old VM " + r.OldVM, OnClick: func() { j.askOldVM(r) }})
 	}
 	if r.Kind == "job" && j.CanGrow != nil && j.CanGrow(r.Agent, r.Job) {
-		out = append(out, &ui.Task{Text: "Extend target drive…", Icon: "disk", Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { j.GrowDrive(j.ctx, r.Agent, r.Job) }})
+		out = append(out, &ui.Task{Text: "Extend target drive…", Icon: "go", Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { j.GrowDrive(j.ctx, r.Agent, r.Job) }})
 	}
 	return out
 }

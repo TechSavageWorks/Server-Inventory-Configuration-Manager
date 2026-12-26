@@ -464,7 +464,7 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 			}
 			hint += "Cutover missed " + FmtWhen(d.CutoverMissed, s.Now(), false)
 			if d.canCut() {
-				w := c.MeasureText(x.Theme.SansFont(12, ui.WeightSemibold), sqMissedFix).W + 20
+				w := fixW(x, sqMissedFix)
 				b := paintFix(x, c, sqMissedFix, cell.Right()-w, cell)
 				fixAt[k], cell.W = b, b.X-6-cell.X
 			}

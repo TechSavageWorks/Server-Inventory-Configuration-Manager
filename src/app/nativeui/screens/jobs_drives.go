@@ -285,20 +285,27 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 		in := ui.Rect{X: r.X + 13, Y: r.Y + 9, W: r.W - 26, H: h - 18}
 		top := ui.Rect{X: in.X, Y: in.Y, W: in.W, H: 15}
-		ui.TextCentered(c, name, t.Ink, in.X, top, ui.TextFits(c, name, it.Name, in.W*0.45))
-		aw := c.MeasureText(amount, it.Amount).W
-		ax := math.Max(in.X+in.W*0.45+12, in.Right()-aw)
+		head := top
+		// The amounts start under each other at the right (.rp-card-metrics),
+		// and the drive's name stands beside the middle of them.
+		pf := t.SansFont(10.5, ui.WeightNormal)
+		mw, pw := c.MeasureText(amount, it.Amount).W, 0.0
+		if it.Excluded != "" {
+			pw = c.MeasureText(pf, it.Excluded).W + 31
+			mw = math.Max(mw, pw)
+			head.H = 39.2
+		}
+		ax := math.Max(in.X+math.Min(in.W*0.45, c.MeasureText(name, it.Name).W)+12, in.Right()-mw)
+		ui.TextCentered(c, name, t.Ink, in.X, head, ui.TextFits(c, name, it.Name, ax-in.X-12))
 		ui.TextCentered(c, amount, t.Ink, ax, top, ui.TextFits(c, amount, it.Amount, in.Right()-ax))
 		if it.Excluded != "" {
-			pf := t.SansFont(10.5, ui.WeightNormal)
-			pw := c.MeasureText(pf, it.Excluded).W + 29
-			pr := ui.Rect{X: math.Max(ax, in.Right()-pw), Y: top.Bottom() + 4, W: pw, H: 20.2}
+			pr := ui.Rect{X: ax, Y: top.Bottom() + 4, W: math.Min(pw, in.Right()-ax), H: 20.2}
 			c.FillRoundRect(pr, 10, t.Themed(ui.Hex("#f6f8fc"), ui.TwinFill))
 			c.StrokeRoundRect(pr, 10, 1, line)
 			ink := t.Themed(metaLabel, ui.TwinText)
 			c.StrokeRoundRect(ui.Rect{X: pr.X + 6.5, Y: pr.Y + 4.6, W: 11, H: 11}, 5.5, 1.2, ink)
 			ui.TextCentered(c, t.SansFont(9, ui.WeightBold), ink, pr.X+10.8, ui.Rect{X: pr.X, Y: pr.Y + 4.6, W: pr.W, H: 11}, "i")
-			ui.TextCentered(c, pf, ink, pr.X+23, pr, it.Excluded)
+			ui.TextCentered(c, pf, ink, pr.X+23, pr, ui.TextFits(c, pf, it.Excluded, pr.Right()-8-pr.X-23))
 		}
 		bar := ui.Rect{X: in.X, Y: in.Bottom() - 4, W: in.W, H: 4}
 		c.FillRoundRect(bar, 2, t.Themed(barBack, ui.TwinFill))
@@ -464,7 +471,7 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 		out = append(out, s)
 	}
 	out = append(out, j.journalKids(r)...)
-	g := &DriveGrid{Items: items, Speed: float64(r.BytesPerSecond), Errors: st.Failures}
+	g := &DriveGrid{hover: -1, Items: items, Speed: float64(r.BytesPerSecond), Errors: st.Failures}
 	if j.insp != nil && j.insp.row == r.Key {
 		g.Selected = j.insp.selected
 	}

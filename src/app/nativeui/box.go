@@ -267,7 +267,7 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	if len(kids) == 0 {
 		return
 	}
-	if p := b.paneOf(); p != nil && b.Axis == AxisColumn && !b.beside {
+	if p := b.sizedPane(); p != nil && b.Axis == AxisColumn && !b.beside {
 		p.page.room = Size{in.W, r.H}
 		p.page.short = x.UI != nil && x.UI.size.H < 700
 		if p.dockedRight(x) {

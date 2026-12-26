@@ -434,6 +434,20 @@ func (p *DetailsPane) HeldPane() *DetailsPane {
 	return nil
 }
 
+// sizedPane is the pane whose height follows the room its column has: every
+// pane that remembers its state, Jobs' among them.
+func (b *Box) sizedPane() *DetailsPane {
+	if p := b.paneOf(); p != nil {
+		return p
+	}
+	for _, c := range b.Children {
+		if p, ok := c.(*DetailsPane); ok && p.page != nil {
+			return p
+		}
+	}
+	return nil
+}
+
 // paneOf is the details pane among a column's children, if any.
 func (b *Box) paneOf() *DetailsPane {
 	for _, c := range b.Children {

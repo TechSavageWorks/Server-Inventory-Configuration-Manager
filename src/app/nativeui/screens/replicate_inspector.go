@@ -39,6 +39,12 @@ func (r *Replicate) inspEnv(agent, job string) *inspEnv {
 			return ok && j.Status.State == "paused"
 		},
 		sync: func() { r.jobAction(agent, job, "sync", nil) },
+		target: func() string {
+			if _, j, ok := r.job(agent, job); ok {
+				return r.cutTargetID(j)
+			}
+			return ""
+		},
 	}
 	h.closed = func(n *DriveInspector) {
 		if r.insp == n {

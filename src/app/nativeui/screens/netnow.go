@@ -367,25 +367,46 @@ func (n *rpNet) recordJobs() {
 // livePlanFor is rpLivePlanFor: the drive plan a job's files travel by, on
 // its target or this computer.
 func (n *rpNet) livePlanFor(agentID string, j RpJob) *VSPlan {
-	match := func(p *VSPlan) bool {
-		return p != nil && p.Job == j.Spec.ID && (p.Agent == "" || p.Agent == agentID)
+	pl, _ := rpLivePlanIn(n.r.state, n.r.vs, agentID, j)
+	return pl
+}
+
+// rpLivePlanIn finds that plan in a read of the replication state, with the
+// paired target that holds it (nil: this computer).
+func rpLivePlanIn(st *RpFull, vs *VSState, agentID string, j RpJob) (*VSPlan, *RpTargetRow) {
+	if st == nil {
+		st = &RpFull{}
 	}
-	ts := n.targets()
-	if t := rpTargetForJob(n.r.state, j); t != nil {
+	a := RpAgentRow{ID: agentID}
+	for _, x := range st.Agents {
+		if x.ID == agentID {
+			a = x
+		}
+	}
+	match := func(p *VSPlan) bool {
+		if p == nil || p.Job == j.Spec.ID && p.Agent != "" && p.Agent != agentID {
+			return false
+		}
+		return rpPlanMatchesJob(st, p, a, j.Spec.ID)
+	}
+	held := func(t *RpTargetRow) *VSPlan {
 		if t.Live.Info != nil && match(t.Live.Info.VolSyncPlan) {
 			return t.Live.Info.VolSyncPlan
 		}
 		return nil
 	}
-	for _, t := range ts {
-		if t.Live.Info != nil && match(t.Live.Info.VolSyncPlan) {
-			return t.Live.Info.VolSyncPlan
+	if t := rpTargetForJob(st, j); t != nil {
+		return held(t), t
+	}
+	for i := range st.Targets {
+		if pl := held(&st.Targets[i]); pl != nil {
+			return pl, &st.Targets[i]
 		}
 	}
-	if n.r.vs != nil && match(n.r.vs.Plan) {
-		return n.r.vs.Plan
+	if vs != nil && match(vs.Plan) {
+		return vs.Plan, nil
 	}
-	return nil
+	return nil, nil
 }
 
 func bwPairBusy(p VSPair, pl *VSPlan, now time.Time) (float64, bool) {

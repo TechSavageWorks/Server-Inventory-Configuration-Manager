@@ -134,32 +134,10 @@ func (j *Jobs) evidenceButton(name string, rc *RoleCheckNow, done *ui.Label) *ui
 // test VM, which gate its cutover.
 func (j *Jobs) testCheckBox(p *PlanMore, v *PlanVMMore) ui.Widget {
 	tc := v.TestCheck
-	if v.State == "done" || (tc == nil && (v.Test == nil || !contains(v.Roles, "sql"))) {
+	rc, name, st, ok := j.testCheckNow(v)
+	if !ok {
 		return nil
 	}
-	name := ""
-	if v.Test != nil {
-		name = v.Test.Name
-	}
-	if name == "" && tc != nil {
-		name = tc.TestVM
-	}
-	var rc *RoleCheckNow
-	if j.after != nil && name != "" {
-		for i := range j.after.RoleChecks {
-			if strings.EqualFold(j.after.RoleChecks[i].VM, name) {
-				rc = &j.after.RoleChecks[i]
-			}
-		}
-	}
-	st := ""
-	if rc != nil {
-		st = rc.State
-	}
-	if st == "" && tc != nil {
-		st = tc.State
-	}
-	bad := st == "failed" || st == "account" || st == "skipped" || st == "unreached"
 	pg := rcProgress(rc, j.Now())
 	text := ""
 	var kids []ui.Widget
@@ -208,19 +186,58 @@ func (j *Jobs) testCheckBox(p *PlanMore, v *PlanVMMore) ui.Widget {
 		acts = append(acts, j.evidenceButton(name, rc, done), done)
 		kids = append(kids, mpRow(acts...))
 	}
-	if v.Test != nil && pg == nil {
-		b := ui.SecondaryButton("Run the checks on the test VM", "", nil)
-		if bad {
-			b = ui.PrimaryButton("Run the checks on the test VM", nil)
-		}
-		b.Tooltip = "Reads, inside Windows on " + name + ", whether SQL Server came up. Changes nothing."
-		plan, id := p.ID, v.ID
-		b.OnClick = func() {
-			b.Disabled = true
-			j.note = "Checking SQL Server on the test VM (read only)..."
-			j.planPost(map[string]any{"action": "testChecks", "id": plan, "vmIds": []string{id}})
-		}
+	if b := j.testRunButton(p, v); b != nil {
 		kids = append(kids, mpRow(b))
 	}
 	return ui.VBox(5, kids...)
+}
+
+// testCheckNow is what is known of the SQL Server check on a plan VM's test
+// VM: the running or last check, the test VM's name and the state.
+func (j *Jobs) testCheckNow(v *PlanVMMore) (rc *RoleCheckNow, name, st string, ok bool) {
+	tc := v.TestCheck
+	if v.State == "done" || (tc == nil && (v.Test == nil || !contains(v.Roles, "sql"))) {
+		return nil, "", "", false
+	}
+	if v.Test != nil {
+		name = v.Test.Name
+	}
+	if name == "" && tc != nil {
+		name = tc.TestVM
+	}
+	if j.after != nil && name != "" {
+		for i := range j.after.RoleChecks {
+			if strings.EqualFold(j.after.RoleChecks[i].VM, name) {
+				rc = &j.after.RoleChecks[i]
+			}
+		}
+	}
+	if rc != nil {
+		st = rc.State
+	}
+	if st == "" && tc != nil {
+		st = tc.State
+	}
+	return rc, name, st, true
+}
+
+// testRunButton runs those checks (data-mp-testchecks); nil without a test
+// VM or while they run.
+func (j *Jobs) testRunButton(p *PlanMore, v *PlanVMMore) *ui.Button {
+	rc, name, st, ok := j.testCheckNow(v)
+	if !ok || v.Test == nil || rcProgress(rc, j.Now()) != nil {
+		return nil
+	}
+	b := ui.SecondaryButton("Run the checks on the test VM", "", nil)
+	if st == "failed" || st == "account" || st == "skipped" || st == "unreached" {
+		b = ui.PrimaryButton("Run the checks on the test VM", nil)
+	}
+	b.Tooltip = "Reads, inside Windows on " + name + ", whether SQL Server came up. Changes nothing."
+	plan, id := p.ID, v.ID
+	b.OnClick = func() {
+		b.Disabled = true
+		j.note = "Checking SQL Server on the test VM (read only)..."
+		j.planPost(map[string]any{"action": "testChecks", "id": plan, "vmIds": []string{id}})
+	}
+	return b
 }

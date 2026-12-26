@@ -834,8 +834,9 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 	t := x.Theme
 	f := t.SansFont(10.5, ui.WeightNormal)
 	fb := t.SansFont(10.5, ui.WeightSemibold)
-	h := 16.0
+	h := 17.75
 	y := cell.Y + (cell.H-h)/2
+	padL, padR := 9*x.Sp(), 7*x.Sp()
 	// A step that does not fit is cut at the cell's edge, as the page does.
 	c.PushClip(cell)
 	defer c.PopClip()
@@ -857,7 +858,11 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 		case trkSkip:
 			fill, ink = ui.Hex("#f6f7f9"), ui.Hex("#9aa6b5")
 		}
-		w := c.MeasureText(font, name).W + 16
+		pl := padL
+		if i == 0 {
+			pl = padR
+		}
+		w := c.MeasureText(font, name).W + pl + padR
 		if at >= cell.Right() {
 			break
 		}
@@ -875,10 +880,10 @@ func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rec
 		if st != trkCurrent && st != trkFailed {
 			col = t.Themed(ink, ui.TwinText)
 		}
-		ui.TextCentered(c, font, col, at+9, ui.Rect{X: at, Y: y, W: w, H: h}, name)
+		ui.TextCentered(c, font, col, at+pl, ui.Rect{X: at, Y: y, W: w, H: h}, name)
 		if st == trkSkip {
 			tw := c.MeasureText(font, name).W
-			c.FillRect(ui.Rect{X: at + 9, Y: y + h/2, W: tw, H: 1}, col)
+			c.FillRect(ui.Rect{X: at + pl, Y: y + h/2, W: tw, H: 1}, col)
 		}
 		at += w + 2
 	}
@@ -893,7 +898,7 @@ func trackWidth(x *ui.Ctx, states []string) float64 {
 		if i < len(states) && (states[i] == trkCurrent || states[i] == trkFailed || states[i] == trkWarn) {
 			weight = ui.WeightSemibold
 		}
-		w += x.Measure(x.Theme.SansFont(10.5, weight), name).W + 18
+		w += x.Measure(x.Theme.SansFont(10.5, weight), name).W + 16*x.Sp() + 2
 	}
 	return w
 }

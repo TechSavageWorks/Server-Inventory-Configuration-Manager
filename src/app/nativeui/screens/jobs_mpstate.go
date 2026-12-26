@@ -37,6 +37,21 @@ func mpRow(ws ...ui.Widget) *ui.Box {
 	return b
 }
 
+// gateCheckButton runs the checks before a cutover again (data-mp-gatecheck).
+func (j *Jobs) gateCheckButton(p *PlanMore, v *PlanVMMore) *ui.Button {
+	plan, id := p.ID, v.ID
+	run := func() {
+		j.note = "Checking the old server (read only)..."
+		j.planPost(map[string]any{"action": "checkGate", "id": plan, "vmIds": []string{id}})
+	}
+	b := ui.SecondaryButton("Check the old server again", "", run)
+	if len(v.Gate.Blocks) > 0 {
+		b = ui.PrimaryButton("Check the old server again", run)
+	}
+	b.Tooltip = "Runs the SQL Server and domain controller checks on the old server again, read only"
+	return b
+}
+
 // planStateLines is mpStateCell for a plan VM row.
 func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 	p, v := j.planVM(r)
@@ -115,15 +130,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 			kids = append(kids, mpNote(n, ui.ToneMuted))
 		}
 		if !g.Running {
-			check := ui.SecondaryButton("Check the old server again", "", nil)
-			if len(g.Blocks) > 0 {
-				check = ui.PrimaryButton("Check the old server again", nil)
-			}
-			check.Tooltip = "Runs the SQL Server and domain controller checks on the old server again, read only"
-			check.OnClick = func() {
-				j.note = "Checking the old server (read only)..."
-				j.planPost(map[string]any{"action": "checkGate", "id": plan, "vmIds": []string{id}})
-			}
+			check := j.gateCheckButton(p, v)
 			acts := []ui.Widget{check}
 			if len(g.Blocks) > 0 {
 				nc := j.noChecks(plan, id, name, planName, "Cuts "+name+" over now without checking its old server first")
@@ -134,7 +141,18 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		out = append(out, ui.VBox(4, kids...))
 	}
 	if v.Attention != "" {
-		out = append(out, ui.VBox(4, mpNote("Needs attention: the last copy round left the VM on vSphere with something to clean up. The next round reads every block until it is clean.", ui.ToneWarn), mpNote(v.Attention, ui.ToneBad)))
+		out = append(out, ui.VBox(4, mpNote("Needs attention: the last copy round left the VM on vSphere with something to clean up. The next round reads every block until it is clean.", ui.ToneWarn)))
+		if e := ErrorExplain(v.Attention); e != nil {
+			run := j.errFix(r, e.Fix)
+			if e.Fix == "retry" && (v.Test != nil || v.Method == "offline" || v.State == "cutting") {
+				run = nil
+			}
+			l := mpNote(v.Attention, ui.ToneMuted)
+			l.Size = 11
+			out = append(out, NewErrHelp(e, e.FixText, run), l)
+		} else {
+			out = append(out, mpNote(v.Attention, ui.ToneBad))
+		}
 	}
 	if v.Seeded && v.State != "cutting" {
 		if v.ResetCBT {

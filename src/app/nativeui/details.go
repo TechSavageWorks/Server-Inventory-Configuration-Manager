@@ -129,6 +129,9 @@ func (p *DetailsPane) Measure(_ *Ctx, avail Size) Size {
 	if p.Hides() {
 		return Size{w, 2 + PaneHeadH}
 	}
+	if p.page != nil {
+		return Size{w, 2 + PaneGripH + PaneHeadH + p.bodyH()}
+	}
 	return Size{w, p.Height}
 }
 
@@ -219,7 +222,7 @@ func (p *DetailsPane) Paint(x *Ctx, c Canvas) {
 func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseMove:
-		if p.drag && p.paged() {
+		if p.drag && p.page != nil {
 			p.dragNow = p.dragH - (e.Pos.Y - p.dragY)
 			if p.page.right {
 				p.dragNow = p.dragH - (e.Pos.X - p.dragY)
@@ -256,7 +259,7 @@ func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 	case MouseDown:
 		if e.Button == ButtonLeft && p.grip().Contains(e.Pos) {
 			p.dragY, p.dragH = e.Pos.Y, p.Height
-			if p.paged() {
+			if p.page != nil {
 				p.dragH = p.bodyH()
 				if p.page.right {
 					p.dragY, p.dragH = e.Pos.X, p.rightW()
@@ -269,7 +272,7 @@ func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 		}
 	case MouseUp:
 		if p.drag {
-			if p.paged() {
+			if p.page != nil {
 				s := p.page.store.PaneState()
 				if p.page.right {
 					s.W = p.rightW()

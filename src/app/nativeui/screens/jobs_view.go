@@ -41,6 +41,8 @@ type Jobs struct {
 	// vs is this computer's live move plan (GET /api/repl/volsync): the
 	// drives copied as files for the job it is bound to.
 	vs *VSState
+	// rp is the replication state: the targets' own drive plans.
+	rp *RpFull
 	// vss is the Shadow Copy answers the Drive Inspector read.
 	vss *vssCache
 	// OpenAgentSetup shows the commands that set an agent up on a server
@@ -64,6 +66,12 @@ type Jobs struct {
 	// servers, with a new job when it has none) and on a Move VMs row.
 	OpenAgent func(agent string, newJob bool)
 	OpenMove  func(vm string)
+	// MigrateVMs starts New migration with these VMs, OpenTool opens a Build
+	// & Move tool, and Elevate restarts the app as administrator: what an
+	// explained error's button may need (vmErrorFixes).
+	MigrateVMs func(ids []string)
+	OpenTool   func(id string)
+	Elevate    func()
 	// OpenRollback shows a cutover in Roll back (vaOpenRollback).
 	OpenRollback func(id string)
 	// OpenSettings opens Help > Settings at a tab (production, vddk).
@@ -194,7 +202,7 @@ func NewJobs(api API) *Jobs {
 	j.planBtn = ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() })
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
 		j.planBtn, ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
-		ui.Spacer(), ui.SecondaryButton("Columns…", "columns", func() { j.openColumns() }), reportsBtn(func() { j.openReports() }))
+		ui.Spacer(), ui.SecondaryButton("Columns…", "", func() { j.openColumns() }), reportsBtn(func() { j.openReports() }))
 	bar.Align = ui.AlignCenter
 	// Wrap is only for a window narrower than the page's own toolbar needs.
 	bar.Wrap, bar.RowGap = true, 6
@@ -293,7 +301,11 @@ func (j *Jobs) columns() []*ui.ListColumn {
 			}
 			c.FillRoundRect(ui.Rect{X: r.X + float64(i)*14, Y: y, W: 12, H: 5}, 2.5, col)
 		}
-		ui.TextCentered(c, x.Theme.SansFont(12.5, ui.WeightNormal), x.Theme.Ink, r.X+88, r, StageLabel[st])
+		f, ink := x.Theme.SansFont(12.5, ui.WeightMedium), x.Theme.Ink
+		if ny {
+			f, ink = x.Theme.SansFont(12.5, ui.WeightSemibold), x.Theme.WarningInk
+		}
+		ui.TextCentered(c, f, ink, r.X+88, r, StageLabel[st])
 	}
 	now := &ui.ListColumn{Key: "now", Title: "Now", Width: 359, Text: text(nowText)}
 	now.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) {
@@ -446,6 +458,7 @@ func (j *Jobs) load() {
 	var st JobsState
 	err := j.api.Get(ctx, "/api/servers", &st)
 	vs, vsErr := j.readVolsync(ctx, st)
+	rp := j.readRepl(ctx, st)
 	rx, after, rxErr := j.readAfterCutover(ctx, st)
 	pm, pmErr := j.readPlansMore(ctx, st)
 	apply := func() {
@@ -472,6 +485,9 @@ func (j *Jobs) load() {
 		}
 		if vsErr == nil {
 			j.vs = vs
+		}
+		if rp != nil {
+			j.rp = rp
 		}
 		j.refresh()
 		if j.planCut != nil {
@@ -753,6 +769,7 @@ func actionName(act string) string {
 
 func (j *Jobs) showPane() {
 	j.syncDock()
+	j.pane.BodyLeast = 0
 	if sel := j.ticked(); len(sel) > 1 {
 		j.showBulk(sel)
 		return
@@ -800,8 +817,12 @@ func (j *Jobs) showPane() {
 	lines := j.saidLines()
 	switch _, v := j.planVM(r); {
 	case r.Kind == "job":
-		lines = append(lines, j.alertLines(r)...)
+		// What went wrong stands on the drive cards and in the inspector, as
+		// in the page: a long message here pushed the cards out of sight.
 		lines = append(lines, j.jobBody(r)...)
+		if len(j.jobItems(r)) > 0 {
+			j.pane.BodyLeast = 278
+		}
 	case v != nil:
 		lines = append(lines, j.planBody(r)...)
 	default:

@@ -23,6 +23,42 @@ func rbBusyText(rb *PlanRollback, name string) string {
 	return ""
 }
 
+// againButton is the box's Migrate again (data-mp-again).
+func (j *Jobs) againButton(p *PlanMore, v *PlanVMMore) *ui.Button {
+	rb, plan, id, name := v.RolledBack, p.ID, v.ID, v.Name
+	busy, sc := rbBusyText(rb, name), rb.SourceCheck
+	scBad := sc != nil && !sc.Running && len(sc.Blocks) > 0
+	newName := rb.NewName
+	if newName == "" {
+		newName = name
+	}
+	gone := when(rb.Deleted) || rb.NewID == ""
+	cl := ""
+	if p.Settings.Cluster {
+		cl = " with its failover cluster role"
+	}
+	again := ui.PrimaryButton("Migrate again", nil)
+	if scBad {
+		again = ui.SecondaryButton("Migrate again", "", nil)
+	}
+	again.Disabled = busy != ""
+	again.Tooltip = "Checks the kept copies, then syncs the running old VM into them; only what changed is sent. Test and cut over as before."
+	if !gone {
+		again.Tooltip = "Deletes the new VM first. " + again.Tooltip
+	}
+	again.OnClick = func() {
+		para := "Each copy's record is then rebuilt from what the copy holds, and the plan syncs the running old VM " + name + " into the copies again, sending only what changed. Test and cut over as before."
+		understand := "I understand " + name + " syncs again into its kept copies"
+		if !gone {
+			para = "The new VM " + newName + " (off since the rollback) is deleted" + cl + "; its checkpoint files go too, the copies stay. " + para
+			understand = "I understand the new VM " + newName + " is deleted and " + name + " syncs again"
+		}
+		j.planConfirm("Migrate "+name+" again", "Migrate again", []string{para}, understand,
+			map[string]any{"action": "migrateAgain", "id": plan, "vmIds": []string{id}, "confirm": name})
+	}
+	return again
+}
+
 // rollbackBox is asRollbackBox (mpRollbackBox with noBar): a rolled-back
 // plan VM's own box in its details, what was rolled back, the old
 // server's check, and Migrate again and Delete the new VM. Its progress
@@ -101,25 +137,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	if p.Settings.Cluster {
 		cl = " with its failover cluster role"
 	}
-	again := ui.PrimaryButton("Migrate again", nil)
-	if scBad {
-		again = ui.SecondaryButton("Migrate again", "", nil)
-	}
-	again.Disabled = busy != ""
-	again.Tooltip = "Checks the kept copies, then syncs the running old VM into them; only what changed is sent. Test and cut over as before."
-	if !gone {
-		again.Tooltip = "Deletes the new VM first. " + again.Tooltip
-	}
-	again.OnClick = func() {
-		para := "Each copy's record is then rebuilt from what the copy holds, and the plan syncs the running old VM " + name + " into the copies again, sending only what changed. Test and cut over as before."
-		understand := "I understand " + name + " syncs again into its kept copies"
-		if !gone {
-			para = "The new VM " + newName + " (off since the rollback) is deleted" + cl + "; its checkpoint files go too, the copies stay. " + para
-			understand = "I understand the new VM " + newName + " is deleted and " + name + " syncs again"
-		}
-		j.planConfirm("Migrate "+name+" again", "Migrate again", []string{para}, understand,
-			map[string]any{"action": "migrateAgain", "id": plan, "vmIds": []string{id}, "confirm": name})
-	}
+	again := j.againButton(p, v)
 	acts = append(acts, again)
 	if !gone {
 		del := ui.SecondaryButton("Delete the new VM", "", func() {
