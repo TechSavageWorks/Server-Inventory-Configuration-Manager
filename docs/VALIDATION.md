@@ -1,3 +1,28 @@
+## 3.6.69 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.69](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.69) | [ffeeeae1aa06](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ffeeeae1aa060abc1f6ffedee113cd72a3fb86b8) | [51982873426](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51982873426) (success) | `832da70b94ecfeb35082e8cd2fdccd54ddb6051a5f5b4131fb29a32c0c613ad0` |
+
+Published 2026-12-26 at 17:43 UTC. The application has 53,842,224 bytes, and the update feed reported 3.6.69 after publication.
+
+- **Tests.** All jobs passed on [#1418](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1418) at 715d0ca2.
+- **Lab, on the [signed preview](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51974439196) of 694c890d.** Share comments stayed on both servers after a stopped, a rolled back and a full cutover. **Cut over now** during a copy waited about 5 seconds and carried on. The question before another server's setup is replaced was right, and **Cancel** left the first job copying. A full cutover with the restart by itself passed; SQL Server was down for 6 minutes 42 seconds, and all 603 files and a 5 GB file matched.
+- **Not tested in the lab.** Pressing **Replace them**, and the page changes after 694c890d (the form of a job for a second server, reports without customers); browser tests cover them.
+
+## 3.6.68 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.68](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.68) | [dd5f5e070876](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/dd5f5e0708768b6f7447a1ed02070919bf9ae03f) | [51973519490](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51973519490) (success) | `24ec67c7a4a40eba8f21b2b689d6d2dbbcdc2fea2d3dc2a8c97d4d69851ca715` |
+
+Published 2026-12-26 at 16:40 UTC. The application has 53,845,288 bytes, and the update feed reported 3.6.68 after publication. The build's first attempt hung while it fetched the source and was canceled before anything was signed; the second attempt built and published it.
+
+- **Tests.** The Linux and Windows jobs passed on [#1408](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1408) at 35e665ec. The hour-long Drive Toolkit move check passed on ef330f95 with identical Drive Toolkit files (rule 463). Only the release notes changed after that.
+- **Lab, on the [signed preview](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51966197324) of 35e665ec.** A full cutover of Windows as files with the restart left to a person passed on the first try. Settings changed right before the cutover and after the services stopped both arrived. The **Restart** button started the target as the moved server. SQL Server was down for 8 minutes 48 seconds, about 1 minute of it before Restart was pressed. **Sync now** for several servers started the drive copies.
+- **Known issue.** A cutover empties the comments of the shared folders on both servers, also when it is stopped or rolled back.
+- **Not tested.** The restart that happens by itself, on this build.
+
 ## 3.6.67 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |

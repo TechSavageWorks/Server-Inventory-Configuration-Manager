@@ -1,3 +1,9 @@
+## Share comments, waiting for a copy, and 3.6.69 (2026-12-26)
+
+- 3.6.69 is published (rules 484 to 487). A cutover keeps share comments, waits for a running copy, and a target's drives of one old server are never replaced or shown for another without asking.
+- 3.6.70 is prepared in #1422 (rules 488 to 491): the first press of Cut over with the restart, DNS lifetimes and the reverse record at Undo, and one more try when the shadow copy service stopped. It waits for a folder failover with Undo in the lab.
+- Open: in a domain, shares under the old name fail after the DNS choice of a folder failover (System error 64), because the old computer account owns the name. The alternate computer name fails too: `netdom` refuses it while that account exists (error 183), and `ReadAlias` calls it with a wrong option (`altnames`).
+
 ## Shorter final copy, restart on request, and 3.6.68 (2026-12-26)
 
 - In the lab the final copy took 13 min 50 s, and about 8 minutes of it was four tries, five seconds apart, for each open event log. With a shadow copy open, a held file is now tried once and then read from the shadow copy ([rule 477](docs/agents/rules/471-480.md#rule-477)).
