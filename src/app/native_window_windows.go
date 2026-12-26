@@ -900,6 +900,7 @@ func (app *application) openNativeWindow(address string) bool {
 	// the page does; the updater's own close does not.
 	var closeNow atomic.Bool
 	asking := false
+	var faultSaid time.Time
 	go func() {
 		win32.EnableDPIAwareness()
 		err := win32.Run(win32.Options{
@@ -928,6 +929,18 @@ func (app *application) openNativeWindow(address string) bool {
 				return false
 			},
 			Dark: st.Dark,
+			// A fault in a screen is logged and said; the window and every
+			// running copy carry on.
+			OnFault: func(fault any, stack []byte) {
+				go app.logLauncher("The native window had a fault: %v\n%s", fault, stack)
+				if win == nil || time.Since(faultSaid) < 10*time.Second {
+					return
+				}
+				faultSaid = time.Now()
+				win.Post(func() {
+					toasts.Notice("That action ran into a problem in this window. Running copies and jobs carry on. Try it again; if it keeps happening, use Export support bundle in the app menu.", true)
+				})
+			},
 			OnSettingChange: func() {
 				if st.ThemeSet == "" {
 					setTheme("")

@@ -158,3 +158,13 @@ func TestVmPlan(t *testing.T) {
 		t.Fatal(p.stages(), p.stagesSum.Text)
 	}
 }
+
+// A suggestion that comes back before any plan is saved can still be edited.
+func TestVmPlanWithoutASavedPlan(t *testing.T) {
+	p := NewVmPlan(nil)
+	p.take(jv{"inventory": map[string]any{"server": "vc01.example.com"}})
+	p.setWaves(nil)
+	if len(p.waveList()) != 0 {
+		t.Fatal(p.waveList())
+	}
+}

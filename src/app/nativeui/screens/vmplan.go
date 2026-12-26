@@ -402,6 +402,9 @@ func (p *VmPlan) take(d jv) {
 	if d.has("scenarios") {
 		p.scenarios = d.a("scenarios")
 	}
+	if p.m.plan == nil && p.m.inv != nil {
+		p.m.plan = jv{}
+	}
 	p.m.rel = nil
 	p.dirty = false
 	if p.m.plan != nil && p.m.plan.s("target") != "" {
