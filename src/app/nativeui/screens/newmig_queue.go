@@ -522,7 +522,8 @@ func (m *NewMigration) tbOpen(action string, vms []NwVM, label string) {
 		})
 	}
 	kids = append(kids, tick, status)
-	d := ui.NewDrawer(title, ui.VBox(10, kids...), run)
+	cancel := ui.SecondaryButton("Cancel", "", func() { closeFn() })
+	d := ui.NewDrawer(title, ui.VBox(10, kids...), run, cancel).Confirm(640)
 	closeFn = d.Open(m.ctx)
 }
 

@@ -155,8 +155,7 @@ func (r *Replicate) openTrial(agent, job string) *trialWin {
 	if name == "" {
 		name = job
 	}
-	v.d = ui.NewDrawer("Application recovery tests", v.body)
-	v.d.Width = 640
+	v.d = ui.NewDrawer("Application recovery tests", v.body).Center(750)
 	v.d.SetSub(name)
 	v.d.SetFootLead(grow(v.note), nil)
 	v.d.OnClose = func() { v.closed = true }

@@ -284,8 +284,7 @@ func (r *Replicate) openVerification(agent, id, tab string) *vrWin {
 	if name == "" {
 		name = "Saved migration"
 	}
-	v.d = ui.NewDrawer("Verification", ui.VBox(13, v.nav, v.body), v.refresh)
-	v.d.Width = 800
+	v.d = ui.NewDrawer("Verification", ui.VBox(13, v.nav, v.body), v.refresh).Center(800)
 	v.d.SetHead(nil, nil)
 	v.d.SetSub(name)
 	v.d.SetFootLead(grow(v.msg), nil)

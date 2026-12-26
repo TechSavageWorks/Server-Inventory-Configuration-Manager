@@ -797,8 +797,7 @@ func (h *HvBuild) rbMarkOpen(node map[string]any, id string) {
 	why.Tone = ui.ToneBad
 	goB := ui.PrimaryButton("Mark as done", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Mark as done outside the app", ui.VBox(12, lead, formField("Note (optional)", note), why), goB, cancel)
-	d.Width = ui.DrawerNarrow
+	d := ui.NewDrawer("Mark as done outside the app", ui.VBox(12, lead, formField("Note (optional)", note), why), goB, cancel).Center(520)
 	cl := d.Open(h.ctx)
 	cancel.OnClick = cl
 	goB.OnClick = func() {

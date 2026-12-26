@@ -124,7 +124,7 @@ func (j *Jobs) askRowAct(title, button, text, understand string, body map[string
 	status.Wrap = true
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel)
+	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel).Confirm(640)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }

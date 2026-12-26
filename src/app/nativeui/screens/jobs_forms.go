@@ -66,7 +66,7 @@ func (j *Jobs) openWave(x *ui.Ctx, rows []JobRow) {
 		formField("Wave (0 to 99)", num), status)
 	run := ui.PrimaryButton("Set wave", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Put the selected servers in a wave", body, run, cancel)
+	d := ui.NewDrawer("Put the selected servers in a wave", body, run, cancel).Center(520)
 	var closeFn func()
 	valid := func() (int, bool) {
 		v := strings.TrimSpace(num.Value)
@@ -116,7 +116,7 @@ func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
 	kids = append(kids, tick, status)
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel)
+	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Center(520)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }
@@ -166,6 +166,10 @@ func (j *Jobs) openForm(act string, rows []JobRow) bool {
 	}
 	switch act {
 	case "cutover":
+		if len(rows) == 1 && planOnly(rows) {
+			j.openPlanCutover(j.ctx, rows)
+			break
+		}
 		j.openCutover(j.ctx, rows)
 	case "wave":
 		j.openWave(j.ctx, rows)
@@ -221,7 +225,7 @@ func (j *Jobs) openInstall(x *ui.Ctx, rows []JobRow) *installForm {
 	sign.read(j)
 	run := ui.PrimaryButton("Install agents", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Install the agent on the selected servers", body, run, cancel)
+	d := ui.NewDrawer("Install the agent on the selected servers", body, run, cancel).Center(520)
 	var closeFn func()
 	syncRun := func() {
 		run.Disabled = j.busy || strings.TrimSpace(list.Value) == ""
@@ -257,6 +261,7 @@ func (j *Jobs) openInstall(x *ui.Ctx, rows []JobRow) *installForm {
 				j.actErr = ""
 				j.note = "Installing the agent. Each server takes about a minute; its row changes to Agent installed when it answers."
 				closeFn()
+				j.watchPush()
 				j.showPane()
 				j.relayout()
 			}

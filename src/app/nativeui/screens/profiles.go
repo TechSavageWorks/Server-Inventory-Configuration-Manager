@@ -339,8 +339,7 @@ func (b *ProfileBar) askDelete() {
 	tick := ui.NewConfirmTick("Delete "+name, nil)
 	run := ui.PrimaryButton("Delete", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Delete saved defaults", ui.VBox(12, formHelp("The saved defaults "+name+" are deleted. Plans already made from them do not change."), tick), run, cancel)
-	d.Width = ui.DrawerNarrow
+	d := ui.NewDrawer("Delete saved defaults", ui.VBox(12, formHelp("The saved defaults "+name+" are deleted. Plans already made from them do not change."), tick), run, cancel).Confirm(480)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) {

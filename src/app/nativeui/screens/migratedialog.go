@@ -115,8 +115,7 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 		run.Kind = ui.BtnDanger
 	}
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(o.Title, ui.VBox(12, kids...), run, cancel)
-	d.Width = ui.DrawerNarrow
+	d := ui.NewDrawer(o.Title, ui.VBox(12, kids...), run, cancel).Confirm(640)
 	var closeFn func()
 	ok := func() bool { return style == "prompt" || tick.Checked }
 	run.Disabled = !ok()

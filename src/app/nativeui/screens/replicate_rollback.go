@@ -165,8 +165,10 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	w.writes.Label = "Changes since cutover"
 	w.writes.OnChange = func(string) { w.cleared = false; w.draw() }
 	w.isolated = ui.NewCheckbox("I checked at the console that the replacement is off or isolated from clients and the original server.", false, func(bool) { w.cleared = false; w.draw() })
+	w.isolated.Wrap = true
 	w.old = ui.NewCheckbox("I verified that the original server is answering. This older agent cannot identify its role.", false, func(bool) { w.cleared = false; w.draw() })
 	w.certTick = ui.NewCheckbox("", false, nil)
+	w.old.Wrap, w.certTick.Wrap = true, true
 	w.certTick.Base().Hidden = true
 	w.steps = ui.VBox(0)
 	w.startWarn = rdyText("", ui.ToneBad).(*ui.Label)
@@ -219,8 +221,7 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	body := ui.VBox(12, w.stopBox, w.writesBox, w.writeHelp, w.isoBox, w.never,
 		w.steps, w.startBox, w.bmcLink, w.certTick, w.oldBox)
 	body.Bleed = 7
-	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.powerOffline, w.rollb)
-	w.drawer.Width = 640
+	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.powerOffline, w.rollb).Center(580)
 	w.drawer.SetFootLead(grow(w.status), nil)
 	w.drawer.OnClose = func() { w.stop() }
 	w.drawer.Open(r.ctx)
@@ -778,8 +779,7 @@ func (r *Replicate) openFinish(agent, job string) *fmWin {
 		w.call("finish")
 	})
 	w.goB.DangerFill = true
-	d := ui.NewDrawer("Finish the move of "+j.Spec.Name, ui.VBox(12, warning, w.tick, w.afterField, w.afterHelp, w.rows), w.check, w.goB)
-	d.Width = 620
+	d := ui.NewDrawer("Finish the move of "+j.Spec.Name, ui.VBox(12, warning, w.tick, w.afterField, w.afterHelp, w.rows), w.check, w.goB).Center(520)
 	d.SetFootLead(grow(w.status), nil)
 	d.OnClose = func() {
 		w.closed = true

@@ -395,8 +395,7 @@ func (r *Replicate) newTtWin(agent, job string, rv *ttReview) *ttWin {
 	} else {
 		w.end.Hidden = true
 	}
-	w.d = ui.NewDrawer(title, body, w.start, w.end, w.cancel)
-	w.d.Width = 640
+	w.d = ui.NewDrawer(title, body, w.start, w.end, w.cancel).Center(520)
 	w.d.SetFootLead(grow(w.status), nil)
 	w.d.OnClose = func() {
 		w.pass.SetValue("")
@@ -579,7 +578,7 @@ func (r *Replicate) ttEnd(x TtTest) {
 	run := ui.PrimaryButton("End test", nil)
 	run.Disabled = true
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("End the test of "+nm, ui.VBox(12, formHelp("The test VM "+nm+" ("+x.VMID+") is turned off and deleted on "+srv+". The receiver VM "+x.SourceVM+" ("+x.SourceID+") is not changed."), tick, status), run, cancel)
+	d := ui.NewDrawer("End the test of "+nm, ui.VBox(12, formHelp("The test VM "+nm+" ("+x.VMID+") is turned off and deleted on "+srv+". The receiver VM "+x.SourceVM+" ("+x.SourceID+") is not changed."), tick, status), run, cancel).Confirm(640)
 	closeFn := d.Open(r.ctx)
 	tick.OnChange = func(on bool) { run.Disabled = !on; r.relayout() }
 	cancel.OnClick = func() { closeFn() }

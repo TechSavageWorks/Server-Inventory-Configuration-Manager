@@ -362,58 +362,26 @@ func (a *rpAdd) sync() {
 // renderResults is the push results list (pushResultItem with
 // rpPushFixes, and Trust this key for a Linux server's SSH key).
 func (a *rpAdd) renderResults(res []RpPushResult) {
-	var kids []ui.Widget
 	for _, p := range res {
-		p := p
-		if p.OK {
-			kids = append(kids, ui.Text(p.Host+": installed and answering.", 12, ui.WeightNormal, ui.ToneGood))
-			continue
-		}
-		if p.Waiting {
-			t := ui.Text(p.Host+": copying now. Its agent is updated in the next pause between two rounds.", 12, ui.WeightNormal, ui.ToneGood)
-			t.Wrap = true
-			kids = append(kids, t)
-			continue
-		}
-		var row []ui.Widget
-		if e := ErrorExplain(p.Error); e != nil {
-			var run func()
-			switch e.Fix {
-			case "pushlocal":
-				run = func() { a.openSetupHere(p.Host) }
-			case "account":
-				run = func() {
-					a.sign.current, a.sign.picked = false, true
-					a.sign.apply()
-					a.hosts.SetValue(p.Host)
-					a.sync()
-				}
-			}
-			row = append(row, NewErrHelp(e, e.FixText, run))
-			raw := ui.Text(p.Host+": "+p.Error, 11, ui.WeightNormal, ui.ToneMuted)
-			raw.Wrap = true
-			row = append(row, raw)
-		} else {
-			t := p.Host + ": " + p.Error
-			if p.HostKey != nil {
-				t += "."
-			}
-			l := ui.Text(t, 12, ui.WeightNormal, ui.ToneWarn)
-			l.Wrap = true
-			row = append(row, l)
-		}
-		if p.HostKey != nil {
+		if !p.OK && !p.Waiting && p.HostKey != nil {
 			a.pending[p.Host] = p.HostKey
-			text := "Trust this key and install"
-			if p.Changed {
-				text = "Trust the new key and install"
-			}
-			row = append(row, ui.HBox(0, ui.SecondaryButton(text, "", func() { a.trust(p.Host) }), ui.Spacer()))
 		}
-		kids = append(kids, ui.VBox(4, row...))
 	}
-	a.results.Children = kids
-	a.results.Hidden = len(kids) == 0
+	a.results.Children = pushResultRows(res, func(kind, host string) func() {
+		switch kind {
+		case "pushlocal":
+			return func() { a.openSetupHere(host) }
+		case "account":
+			return func() {
+				a.sign.current, a.sign.picked = false, true
+				a.sign.apply()
+				a.hosts.SetValue(host)
+				a.sync()
+			}
+		}
+		return nil
+	}, func(p RpPushResult) { a.trust(p.Host) })
+	a.results.Hidden = len(a.results.Children) == 0
 }
 
 // trust is the Trust button: the key is kept for this host and the install
@@ -780,6 +748,14 @@ func (a *rpAdd) pairTarget() {
 		})
 		r.load()
 	}()
+}
+
+// OpenAgentSetup opens Add a server with the commands that set an agent up
+// on host itself (rpOpenSetup).
+func (r *Replicate) OpenAgentSetup(host string) {
+	if a := r.openAdd("source", ""); a != nil {
+		a.openSetupHere(host)
+	}
 }
 
 // openSetupHere is the "Or set up an agent on the server itself" fold as a

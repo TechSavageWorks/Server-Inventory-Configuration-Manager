@@ -482,7 +482,7 @@ func (n *DriveInspector) render() {
 		}
 	}
 	n.verSec.Hidden = true
-	if it.Kind == "file" && it.Pair != nil {
+	if it.Pair != nil {
 		if v := verifyBox(*it, "this computer"); v != nil {
 			n.verBox.Children = []ui.Widget{v}
 			n.verSec.Hidden = false
@@ -642,7 +642,18 @@ func (n *DriveInspector) paintHistory(m *Migration, it DriveItem) {
 	if sum != nil {
 		n.histMet.Text = formatCount(sum.SyncCount) + " runs"
 		facts = [][2]string{{"Total drive time", MhDur(sum.TotalSeconds)}, {"Initial copy", MhDur(sum.InitialSeconds)}, {"Last pass", MhDur(sum.LastSeconds)}, {"Median delta", MhDur(sum.MedianDeltaSeconds)},
-			{"Last sync", when(sum.LastSyncAt, "Never")}, {"Failed runs", formatCount(sum.FailedCount)}}
+			{"Last sync", when(sum.LastSyncAt, "Never")}}
+		// A drive copied as files can have a pass the history has not
+		// recorded yet.
+		if it.Pair != nil {
+			if pass, err := time.Parse(time.RFC3339Nano, it.Pair.LastPass); err == nil && !pass.IsZero() {
+				if rec, _ := time.Parse(time.RFC3339Nano, sum.LastSyncAt); pass.After(rec) {
+					facts[4][0] = "Last recorded run"
+					facts = append(facts, [2]string{"Latest drive pass", when(it.Pair.LastPass, "")})
+				}
+			}
+		}
+		facts = append(facts, [2]string{"Failed runs", formatCount(sum.FailedCount)})
 	} else {
 		n.histMet.Text = formatCount(m.SyncCount) + " job runs"
 		facts = [][2]string{{"Total active time", MhDur(m.TotalActiveSeconds)}, {"Last sync", when(m.LastSyncAt, "Never")}}

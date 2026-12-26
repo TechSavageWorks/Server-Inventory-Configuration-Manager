@@ -23,6 +23,8 @@ type API interface {
 // Jobs is the native Build & Move > Jobs screen (#tabServers, allservers.go):
 // the stage tiles, the toolbar, the one-line list and the pinned details pane.
 type Jobs struct {
+	// planCut is the open Cut over window of a plan's VMs.
+	planCut   *planCutWin
 	planHeads map[string]*planHeadRow // the headings of the list (planHead)
 	ui.Node
 	api API
@@ -41,6 +43,10 @@ type Jobs struct {
 	vs *VSState
 	// vss is the Shadow Copy answers the Drive Inspector read.
 	vss *vssCache
+	// OpenAgentSetup shows the commands that set an agent up on a server
+	// itself, in Replicate servers.
+	OpenAgentSetup func(host string)
+	push           *jobsPush
 	// OpenReplicateJob shows a job in Replicate servers (rpOpenJob), the
 	// Drive Inspector's Open in Replicate servers.
 	OpenReplicateJob func(agent, job string)
@@ -490,6 +496,9 @@ func (j *Jobs) load() {
 			j.vs = vs
 		}
 		j.refresh()
+		if j.planCut != nil {
+			j.planCut.sync()
+		}
 		j.tellRefused()
 		if err == nil && j.openFor != nil {
 			o := *j.openFor
@@ -1255,6 +1264,10 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 		if len(rows) == 0 {
 			j.note = "None of these VMs can be cut over now. Read the message under each one."
 			j.refresh()
+			return
+		}
+		if planOnly(rows) {
+			j.openPlanCutover(j.ctx, rows)
 			return
 		}
 		j.openForm("cutover", rows)

@@ -160,8 +160,7 @@ func (r *Replicate) openNative(agent, job string) *nrpWin {
 	})
 	v.back.Hidden = true
 	head := ui.Text(v.name+" · Saved live migration", 12.5, ui.WeightSemibold, ui.ToneMuted)
-	v.d = ui.NewDrawer("Native replication", ui.VBox(12, v.stepper, head, v.route, v.content), v.back, v.next)
-	v.d.Width = 700
+	v.d = ui.NewDrawer("Native replication", ui.VBox(12, v.stepper, head, v.route, v.content), v.back, v.next).Center(760)
 	v.d.SetFootLead(grow(v.note), nil)
 	v.d.OnClose = func() {
 		v.closed = true

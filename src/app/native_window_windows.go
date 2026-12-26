@@ -219,6 +219,11 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		jobs.OpenHistoryAt(key)
 	}
+	jobs.OpenAgentSetup = func(host string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "replicate"
+		show()
+		rep.OpenAgentSetup(host)
+	}
 	jobs.OpenReplicateJob = func(agent, job string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "replicate"
 		show()

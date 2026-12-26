@@ -1509,8 +1509,7 @@ func (r *Restore) openReview() {
 	run := ui.PrimaryButton("Restore now", nil)
 	run.Kind = ui.BtnDanger
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Review restore", ui.VBox(10, kids...), run, cancel)
-	d.Width = ui.DrawerNarrow
+	d := ui.NewDrawer("Review restore", ui.VBox(10, kids...), run, cancel).Confirm(640)
 	sync := func() {
 		run.Disabled = !r.confirmOk() || r.busy
 		r.relayout()

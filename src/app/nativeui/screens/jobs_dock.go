@@ -153,6 +153,10 @@ func (j *Jobs) syncDock() {
 			d.count.Text += " (" + formatCount(len(hid)) + " hidden by the filter: " + strings.Join(names, ", ") + ")"
 		}
 	}
+	if j.push != nil {
+		j.syncPush()
+		return
+	}
 	b := j.bulk()
 	if b == nil {
 		d.line.Hidden = true
@@ -168,6 +172,25 @@ func (j *Jobs) syncDock() {
 		d.results.Title = d.text.Text
 		d.resultsBar.Pct, d.resultsBar.Tone = d.bar.Pct, d.bar.Tone
 		d.resultsBox.Children = bulkRows(b)
+	}
+}
+
+// syncPush shows an install of agents in the bar's place.
+func (j *Jobs) syncPush() {
+	d, p := &j.dock, j.push
+	d.line.Hidden, d.stop.Hidden, d.stopping.Hidden = false, true, true
+	d.text.Text, d.bar.Pct, d.bar.Tone, d.bar.Busy = "Setting up agents", 0, "active", !p.done
+	if p.done {
+		text, bad := pushText(p.results)
+		d.text.Text, d.bar.Pct, d.bar.Tone = text, 100, "good"
+		if bad {
+			d.bar.Tone = "danger"
+		}
+	}
+	if d.open {
+		d.results.Title = "Setting up agents"
+		*d.resultsBar = bulkBar{Node: d.resultsBar.Node, Pct: d.bar.Pct, Tone: d.bar.Tone, Busy: d.bar.Busy}
+		d.resultsBox.Children = j.pushRows(p)
 	}
 }
 
@@ -194,7 +217,7 @@ func bulkRows(b *JobsBulk) []ui.Widget {
 // openBulkResults is #asResults.
 func (j *Jobs) openBulkResults() {
 	b, d := j.bulk(), &j.dock
-	if b == nil || j.ctx == nil || d.open {
+	if b == nil && j.push == nil || j.ctx == nil || d.open {
 		return
 	}
 	d.resultsBar, d.resultsBox = &bulkBar{}, ui.VBox(4)
@@ -236,6 +259,7 @@ func bulkKeys(keys []string) string {
 // bulkStarted is asPost's answer: the row shows the action, and a cutover's
 // refusals are told once it ends.
 func (j *Jobs) bulkStarted(action string, keys []string) {
+	j.push, j.dock.bar.Busy = nil, false
 	j.dock.shown, j.dock.tell = true, ""
 	if action == "cutover" {
 		j.dock.tell = bulkKeys(keys)

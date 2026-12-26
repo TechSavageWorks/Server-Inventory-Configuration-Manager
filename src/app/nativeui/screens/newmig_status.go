@@ -335,7 +335,7 @@ func (m *NewMigration) openCut() {
 	kids = append(kids, status)
 	run := ui.PrimaryButton("Cut over now", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Cut over "+plural(len(ids), "VM"), ui.VBox(12, kids...), run, cancel)
+	d := ui.NewDrawer("Cut over "+plural(len(ids), "VM"), ui.VBox(12, kids...), run, cancel).Center(520)
 	var closeFn func()
 	run.Disabled = style != "none"
 	tick.OnChange = func(on bool) { run.Disabled = !on; m.relayout() }

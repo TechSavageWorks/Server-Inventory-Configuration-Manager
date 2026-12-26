@@ -38,9 +38,17 @@ type Migration struct {
 	Drives             []HistoryDrive `json:"drives"`
 	Syncs              []HistorySync  `json:"syncs"`
 	Cutovers           []struct {
-		StartedAt  string         `json:"startedAt"`
-		FinishedAt string         `json:"finishedAt"`
-		Errors     []HistoryError `json:"errors"`
+		StartedAt       string         `json:"startedAt"`
+		FinishedAt      string         `json:"finishedAt"`
+		Status          string         `json:"status"`
+		DurationSeconds float64        `json:"durationSeconds"`
+		Errors          []HistoryError `json:"errors"`
+		Phases          []struct {
+			ID              string  `json:"id"`
+			Title           string  `json:"title"`
+			Status          string  `json:"status"`
+			DurationSeconds float64 `json:"durationSeconds"`
+		} `json:"phases"`
 	} `json:"cutovers"`
 }
 
@@ -67,7 +75,9 @@ type HistorySync struct {
 	FinishedAt       string         `json:"finishedAt"`
 	DurationSeconds  float64        `json:"durationSeconds"`
 	Status           string         `json:"status"`
+	Trigger          string         `json:"trigger"`
 	BytesTransferred int64          `json:"bytesTransferred"`
+	BytesRead        int64          `json:"bytesRead"`
 	Errors           []HistoryError `json:"errors"`
 	Drives           []struct {
 		Key             string  `json:"key"`
@@ -91,12 +101,8 @@ type HistoryError struct {
 	RunLabel    string   `json:"-"`
 }
 
-// Estimate is ceResult's total.
-type Estimate struct {
-	TotalSeconds float64 `json:"totalSeconds"`
-	Insufficient bool    `json:"insufficient"`
-	Capped       bool    `json:"capped"`
-}
+// Estimate is ceResult.
+type Estimate = CeEstimate
 
 // HistoryState is GET /api/history/migrations.
 type HistoryState struct {
@@ -328,6 +334,16 @@ func newBadge(text, tone string) *ui.Chip {
 type KpiStrip struct {
 	ui.Node
 	Tiles [][3]string // label, value, tone ("", blue, good, warning)
+	// Subs are a tile's third line, by its label (.mh-kpi-sub).
+	Subs map[string]string
+}
+
+// rowH is the tiles' height: a third line makes every row taller.
+func (k *KpiStrip) rowH() float64 {
+	if len(k.Subs) > 0 {
+		return 58
+	}
+	return 42.5
 }
 
 var kpiTone = map[string][3]ui.Color{
@@ -359,7 +375,7 @@ func (k *KpiStrip) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
 	if rows < 1 {
 		rows = 1
 	}
-	return ui.Size{W: avail.W, H: float64(rows)*42.5 + float64(rows-1)*8}
+	return ui.Size{W: avail.W, H: float64(rows)*k.rowH() + float64(rows-1)*8}
 }
 func (k *KpiStrip) Layout(_ *ui.Ctx, r ui.Rect)   { k.Bounds = r }
 func (k *KpiStrip) Event(*ui.Ctx, *ui.Event) bool { return false }
@@ -374,7 +390,7 @@ func (k *KpiStrip) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	for i, tl := range k.Tiles {
 		col := kpiTone[tl[2]]
-		r := ui.Rect{X: k.Bounds.X + float64(i%cols)*(w+gap), Y: k.Bounds.Y + float64(i/cols)*(42.5+gap), W: w, H: 42.5}
+		r := ui.Rect{X: k.Bounds.X + float64(i%cols)*(w+gap), Y: k.Bounds.Y + float64(i/cols)*(k.rowH()+gap), W: w, H: k.rowH()}
 		c.FillRoundRect(r, 9, t.Themed(col[0], ui.TwinFill))
 		c.StrokeRoundRect(r, 9, 1, t.Themed(col[1], ui.TwinFill))
 		ink := t.Themed(col[2], ui.TwinText)
@@ -385,6 +401,10 @@ func (k *KpiStrip) Paint(x *ui.Ctx, c ui.Canvas) {
 		vf, lf := t.MonoFont(13, ui.WeightBold), t.SansFont(10.5, ui.WeightSemibold)
 		ui.TextCentered(c, vf, ink, r.X+8, ui.Rect{X: r.X, Y: r.Y + 5.9, W: r.W, H: 15.6}, ui.TextFits(c, vf, tl[1], r.W-16))
 		ui.TextCentered(c, lf, label, r.X+8, ui.Rect{X: r.X, Y: r.Y + 23.5, W: r.W, H: 13.1}, ui.TextFits(c, lf, tl[0], r.W-16))
+		if sub := k.Subs[tl[0]]; sub != "" {
+			sf := t.SansFont(10.5, ui.WeightNormal)
+			ui.TextCentered(c, sf, t.Themed(ui.Hex("#52647c"), ui.TwinText), r.X+8, ui.Rect{X: r.X, Y: r.Y + 38.5, W: r.W, H: 13.1}, ui.TextFits(c, sf, sub, r.W-16))
+		}
 	}
 }
 
@@ -753,120 +773,6 @@ func (h *HistoryView) showPane() {
 	exp := ui.HBox(10, h.paneExport, grow(h.paneStatus))
 	exp.Align = ui.AlignCenter
 	h.body.Children = h.detailKids(m, h.estimate(m.ID), exp)
-}
-
-// detailKids is mhRenderDetail without its header: the totals, the
-// export row (when given), the cutover estimate, each drive, the recorded
-// errors and the sync runs.
-func (h *HistoryView) detailKids(m *Migration, est *Estimate, exportRow ui.Widget) []ui.Widget {
-	var kids []ui.Widget
-	errTone := "good"
-	if m.ErrorCount > 0 {
-		errTone = "warning"
-	}
-	runs := formatCount(m.SyncCount)
-	if m.FailedSyncCount > 0 {
-		runs += " (" + formatCount(m.FailedSyncCount) + " failed)"
-	}
-	kids = append(kids, &KpiStrip{Tiles: [][3]string{
-		{"Active time", MhDur(m.TotalActiveSeconds), "blue"},
-		{"All drives sum", MhDur(m.TotalDriveSeconds), ""},
-		{"Elapsed span", MhDur(m.TotalWallSeconds), ""},
-		{"Sync runs", runs, ""},
-		{"Errors", formatCount(m.ErrorCount), errTone},
-		{"Last sync", h.when(m.LastSyncAt, "Never"), ""},
-	}})
-	if exportRow != nil {
-		kids = append(kids, exportRow)
-	}
-	if est != nil {
-		kids = append(kids, ui.Text("Estimated cutover time (4 phases): "+CeTime(est), 12, ui.WeightSemibold, ui.ToneText))
-	}
-	kids = append(kids, ui.Text(fmt.Sprintf("Time per drive (%s)", formatCount(len(m.Drives))), 12.5, ui.WeightSemibold, ui.ToneText))
-	if len(m.Drives) == 0 {
-		kids = append(kids, formHelp("No per-drive timings are recorded yet."))
-	}
-	for _, d := range m.Drives {
-		title := d.Key
-		if d.Label != "" && d.Label != d.Key {
-			title += " (" + d.Label + ")"
-		}
-		bt, btone := "Ready", "good"
-		if d.FailedCount > 0 {
-			bt, btone = formatCount(d.FailedCount)+" failed", "danger"
-		}
-		facts := fmt.Sprintf("Total drive time %s · Initial copy %s · Last pass %s · Median delta %s · Sync passes %s · Last synced %s",
-			MhDur(d.TotalSeconds), MhDur(d.InitialSeconds), MhDur(d.LastSeconds), MhDur(d.MedianDeltaSeconds), formatCount(d.SyncCount), h.when(d.LastSyncAt, "Never"))
-		card := []ui.Widget{ui.HBox(8, ui.Text(title, 12, ui.WeightBold, ui.ToneText), newBadge(bt, btone)), formHelp(facts)}
-		if d.ShadowStorageBytes > 0 {
-			card = append(card, formHelp(BytesShort(float64(d.ShadowStorageBytes))+" Volume Shadow Copies excluded on source"))
-		}
-		if d.LastError != "" {
-			l := ui.Text(d.LastError, 12, ui.WeightNormal, ui.ToneBad)
-			l.Wrap = true
-			card = append(card, l)
-		}
-		kids = append(kids, ui.VBox(4, card...))
-	}
-	errs := HistoryErrors(*m)
-	if len(errs) > 0 || m.ErrorCount > 0 {
-		n := len(errs)
-		if m.ErrorCount > n {
-			n = m.ErrorCount
-		}
-		kids = append(kids, ui.Text(fmt.Sprintf("Recorded errors (%s)", formatCount(n)), 12.5, ui.WeightSemibold, ui.ToneText))
-		if len(errs) == 0 {
-			kids = append(kids, formHelp("Errors were counted during earlier runs before detailed logs were retained."))
-		}
-		if len(errs) > 80 {
-			errs = errs[:80]
-		}
-		for _, e := range errs {
-			top := []ui.Widget{ui.Text(h.when(e.At, "Unknown time"), 11, ui.WeightNormal, ui.ToneMuted)}
-			if e.RunLabel != "" {
-				top = append(top, newBadge(e.RunLabel, "neutral"))
-			}
-			if e.Drive != "" {
-				top = append(top, newBadge(e.Drive, "warning"))
-			}
-			if e.Code != "" {
-				top = append(top, newBadge("Error "+e.Code, "danger"))
-			}
-			item := []ui.Widget{ui.HBox(6, top...)}
-			if e.Message != "" {
-				item = append(item, formHelp(e.Message))
-			}
-			if e.FilesCount > 0 {
-				item = append(item, formHelp(formatCount(int(e.FilesCount))+" files affected"))
-			}
-			if len(e.SampleFiles) > 0 {
-				l := &ui.Label{Text: strings.Join(e.SampleFiles, "\n"), Size: 11, Mono: true, Tone: ui.ToneMuted, Wrap: true}
-				item = append(item, l)
-			}
-			kids = append(kids, ui.VBox(3, item...))
-		}
-	}
-	n := m.SyncCount
-	if n == 0 {
-		n = len(m.Syncs)
-	}
-	kids = append(kids, ui.Text(fmt.Sprintf("Sync runs (%s)", formatCount(n)), 12.5, ui.WeightSemibold, ui.ToneText))
-	for i := len(m.Syncs) - 1; i >= 0 && i >= len(m.Syncs)-50; i-- {
-		s := m.Syncs[i]
-		label := "Sync"
-		if s.Seq > 0 {
-			label = fmt.Sprintf("Sync #%d", s.Seq)
-		}
-		st, tone := MhState(s.Status)
-		if s.Status == "ok" || s.Status == "done" {
-			st, tone = "Done", "good"
-		}
-		kids = append(kids, ui.HBox(8, ui.Text(label, 11.5, ui.WeightSemibold, ui.ToneText), newBadge(st, tone),
-			ui.Text(h.when(s.StartedAt, h.when(s.FinishedAt, "Unknown time")), 11, ui.WeightNormal, ui.ToneMuted),
-			&ui.Label{Text: MhDur(s.DurationSeconds), Size: 11, Mono: true, Weight: ui.WeightBold, Tone: ui.ToneText},
-			ui.Text(BytesShort(float64(s.BytesTransferred))+" sent", 11, ui.WeightNormal, ui.ToneMuted)))
-	}
-	return kids
 }
 
 func (h *HistoryView) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }

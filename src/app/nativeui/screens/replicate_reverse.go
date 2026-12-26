@@ -124,8 +124,7 @@ func (r *Replicate) openReverse(agent, job string) *rvWin {
 		}
 	})
 	v.next = ui.PrimaryButton("Next", v.onNext)
-	v.d = ui.NewDrawer("Protect in reverse", ui.VBox(12, v.stepper, v.box), v.back, v.next)
-	v.d.Width = 760
+	v.d = ui.NewDrawer("Protect in reverse", ui.VBox(12, v.stepper, v.box), v.back, v.next).Center(960)
 	v.d.SetFootLead(grow(v.why), nil)
 	v.d.OnClose = func() {
 		v.closed = true

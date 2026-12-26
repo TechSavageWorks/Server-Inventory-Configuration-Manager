@@ -388,8 +388,7 @@ func (r *Replicate) openMonitor(agent, job string) *ui.Drawer {
 	if kindWhy != "" {
 		body.Children = append(body.Children, formHelp(kindWhy))
 	}
-	d := ui.NewDrawer("Failover monitoring of "+j.Spec.Name, body, cancel, save)
-	d.Width = 640
+	d := ui.NewDrawer("Failover monitoring of "+j.Spec.Name, body, cancel, save).Center(520)
 	d.SetFootLead(grow(status), nil)
 	sync()
 	closeFn = d.Open(r.ctx)

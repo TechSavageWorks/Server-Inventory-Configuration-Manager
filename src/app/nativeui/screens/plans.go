@@ -515,6 +515,18 @@ type StatTiles struct {
 	// @media (max-height:760px) .dock-top .mp-stat rule).
 	Dock  bool
 	hover int
+	// Tips are what a tile shows when picked, by its key (title).
+	Tips map[string]string
+}
+
+// TipAt is the tooltip of the tile under p.
+func (s *StatTiles) TipAt(p ui.Point) string {
+	for i, r := range s.rects() {
+		if r.Contains(p) {
+			return s.Tips[s.Tiles[i][0]]
+		}
+	}
+	return ""
 }
 
 func (s *StatTiles) compact(x *ui.Ctx) bool {
@@ -1306,7 +1318,7 @@ func (s *PlanSettings) confirm(title, button, text, understand string, body map[
 	status.Wrap = true
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel)
+	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel).Confirm(640)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) { run.Disabled = !on; s.relayout() }

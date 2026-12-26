@@ -371,8 +371,7 @@ func (w *growWin) build() {
 		}
 	})
 	w.done = ui.PrimaryButton("Done", func() { w.close() })
-	w.d = ui.NewDrawer("Extend Windows drive", body, w.lastBtn, w.back, w.reviewBtn, w.apply, w.retry, w.done)
-	w.d.Width = 865
+	w.d = ui.NewDrawer("Extend Windows drive", body, w.lastBtn, w.back, w.reviewBtn, w.apply, w.retry, w.done).Center(808)
 	w.d.SetFootLead(w.stamp, w.status)
 	w.d.OnClose = func() {
 		running := w.step == "running" && w.op != ""

@@ -101,7 +101,7 @@ func (d *Directory) openAdd(kind string, existing *DxSource) {
 	}
 	w.go1 = ui.PrimaryButton(label, w.submit)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	w.dr = ui.NewDrawer(title, ui.VBox(12, kids...), cancel, w.go1)
+	w.dr = ui.NewDrawer(title, ui.VBox(12, kids...), cancel, w.go1).Center(520)
 	w.close = w.dr.Open(d.ctx)
 	cancel.OnClick = w.close
 	w.dr.OnClose = w.close
@@ -223,7 +223,7 @@ func (d *Directory) openReport(r DxSource) {
 	row.Align = ui.AlignCenter
 	w.out = ui.VBox(8)
 	kids = append(kids, row, w.out)
-	w.dr = ui.NewDrawer("Write report: "+dxName(r), ui.VBox(10, kids...))
+	w.dr = ui.NewDrawer("Write report: "+dxName(r), ui.VBox(10, kids...)).Center(520)
 	close := w.dr.Open(d.ctx)
 	w.dr.OnClose = close
 	d.repWin = w
@@ -476,7 +476,7 @@ func (d *Directory) openFix(r DxSource, offer *DxOffer, record *DxRecord) {
 	kids = append(kids, pr, w.preview, w.tick, w.why)
 	w.apply = ui.PrimaryButton("Apply changes", w.applyGo)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	w.dr = ui.NewDrawer(title, ui.VBox(12, kids...), cancel, w.apply)
+	w.dr = ui.NewDrawer(title, ui.VBox(12, kids...), cancel, w.apply).Center(520)
 	w.close = w.dr.Open(d.ctx)
 	cancel.OnClick = func() { w.close(); d.fixWin = nil }
 	w.dr.OnClose = cancel.OnClick

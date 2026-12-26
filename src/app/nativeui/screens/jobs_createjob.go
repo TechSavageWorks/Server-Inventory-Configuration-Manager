@@ -558,7 +558,7 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 		mc, status)
 	f.run = ui.PrimaryButton("Create jobs and start", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d = ui.NewDrawer("Create replication jobs for the selected servers", body, f.run, cancel)
+	d = ui.NewDrawer("Create replication jobs for the selected servers", body, f.run, cancel).Center(520)
 	var closeFn func()
 	cancel.OnClick = func() { f.code.SetValue(""); closeFn() }
 	f.run.OnClick = func() {

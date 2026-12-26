@@ -127,7 +127,7 @@ type ServerPicker struct {
 	mode     ServerPickMode
 	from     string
 	tabs     []string
-	seg      *ui.SegSwitch
+	seg      *pickTabs
 	find     *ui.TextField
 	why      *ui.Label
 	list     *ui.Box
@@ -177,8 +177,7 @@ func OpenServerPicker(x *ui.Ctx, api API, post func(func()), relayout func(), mo
 			act = len(p.tabs) - 1
 		}
 	}
-	p.seg = ui.NewSegSwitch(labels, func(i int) { p.from = p.tabs[i]; p.draw() })
-	p.seg.Active = act
+	p.seg = newPickTabs(labels, act, func(i int) { p.from = p.tabs[i]; p.draw() })
 	p.find = formInput("Find", 0)
 	p.find.OnChange = func(string) { p.renderList(); p.relayout() }
 	findF := formField("Find", p.find)
@@ -189,23 +188,25 @@ func OpenServerPicker(x *ui.Ctx, api API, post func(func()), relayout func(), mo
 	bar.Align = ui.AlignEnd
 	p.why = formHelp("")
 	p.why.Wrap = true
-	head := ui.HBox(10, pickSrvCell("", 22, true), pickSrvCell("Server", 210, true), pickSrvCell("System", 170, true), grow(pickSrvCell("Detail", 0, true)))
+	head := ui.HBox(10, pickSrvCell("", 22, true), pickSrvCell("Server", pickSrvNameW, true), pickSrvCell("System", pickSrvSystemW, true), grow(pickSrvCell("Detail", 0, true)))
 	head.Align = ui.AlignCenter
 	head.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{BorderW: 1, Border: x.Theme.Line, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Insets{Top: 4, Right: 4, Bottom: 4, Left: 4}}
 	}
-	below := ui.VBox(8, p.seg, bar, p.why, head)
 	p.list = ui.VBox(0)
+	rows := ui.NewScroll(p.list)
+	rows.MaxH = 384 // .rd-pick-list: half of the window
+	frame := ui.VBox(0, head, rows)
+	frame.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Border: x.Theme.Line, Radius: 8, Padding: ui.Insets{Top: 1, Right: 1, Bottom: 1, Left: 1}}
+	}
 	p.count = formHelp("")
 	p.add = ui.PrimaryButton("Add", p.doAdd)
 	title := mode.Title
 	if title == "" {
 		title = "Add servers to read"
 	}
-	p.d = ui.NewDrawer(title, p.list, p.add, ui.SecondaryButton("Cancel", "", func() { p.Close() }))
-	p.d.Width = ui.DrawerWide + 80
-	p.d.SetHead(nil, below)
-	p.d.SetFootLead(ui.Spacer(), p.count)
+	p.d = ui.NewDrawer(title, ui.VBox(8, p.seg.box, bar, p.why, frame), p.add, ui.SecondaryButton("Cancel", "", func() { p.Close() }), p.count).Center(520)
 	p.d.OnClose = func() { p.Close() }
 	p.close = p.d.Open(x)
 	lastPicker = p
@@ -223,6 +224,43 @@ func (p *ServerPicker) Close() {
 		p.close = nil
 		c()
 	}
+}
+
+// The picker's column widths in its 520 px window.
+const (
+	pickSrvNameW   = 134
+	pickSrvSystemW = 122
+)
+
+// pickTabs is .rd-pick-tabs: one button per place to pick from, wrapping
+// onto a second line in a narrow window.
+type pickTabs struct {
+	Active int
+	box    *ui.Box
+	btns   []*ui.Button
+	pick   func(int)
+}
+
+func newPickTabs(labels []string, active int, pick func(int)) *pickTabs {
+	t := &pickTabs{Active: active, pick: pick, box: ui.HBox(5)}
+	t.box.Wrap = true
+	for i, l := range labels {
+		i := i
+		b := ui.SecondaryButton(l, "", func() { t.Pick(i) })
+		b.Selected = i == active
+		t.btns = append(t.btns, b)
+		t.box.Children = append(t.box.Children, b)
+	}
+	return t
+}
+
+// Pick shows place i.
+func (t *pickTabs) Pick(i int) {
+	t.Active = i
+	for n, b := range t.btns {
+		b.Selected = n == i
+	}
+	t.pick(i)
 }
 
 func pickSrvCell(text string, w float64, head bool) *ui.Label {
@@ -611,8 +649,8 @@ func (p *ServerPicker) renderList() {
 			s.Shrink = true
 			srv.Children = append(srv.Children, s)
 		}
-		srv.FixedW = 210
-		osL := pickSrvCell(x.OS, 170, false)
+		srv.FixedW = pickSrvNameW
+		osL := pickSrvCell(x.OS, pickSrvSystemW, false)
 		osL.Tone, osL.Wrap, osL.Shrink = tone, true, false
 		det := x.Detail
 		if x.Off != "" {

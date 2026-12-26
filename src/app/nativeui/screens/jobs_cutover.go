@@ -81,7 +81,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	body := ui.VBox(12, help, ui.HBox(12, field("When", when), atField, field("Gap between waves", stagger)), preview, tick, status)
 	run := ui.PrimaryButton("Cut over now", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Cut over the selected servers", body, run, cancel)
+	d := ui.NewDrawer("Cut over the selected servers", body, run, cancel).Center(520)
 	var closeFn func()
 	start := func() (time.Time, bool) {
 		if when.Value == "at" {

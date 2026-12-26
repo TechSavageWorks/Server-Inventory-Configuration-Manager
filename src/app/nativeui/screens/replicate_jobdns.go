@@ -83,8 +83,7 @@ func (c *jdCtx) build() {
 	body := ui.VBox(12,
 		formHelp("When the new server answers on another address after cutover or failover, its A record and the PTR records of its old and new address move on a Windows DNS server. Nothing changes until you approve the list; with Automatic on, the approved list is made at cutover only while DNS still holds what you approved. The old records are saved first and Roll back puts them back."),
 		c.enabled, fields, c.auto, ui.HBox(0, c.saveBtn, ui.Spacer()), c.preview, c.tick, c.why)
-	c.d = ui.NewDrawer("DNS at cutover for "+c.name, body, c.approve, c.apply, c.undo, cancel)
-	c.d.Width = 760
+	c.d = ui.NewDrawer("DNS at cutover for "+c.name, body, c.approve, c.apply, c.undo, cancel).Center(520)
 	c.d.SetFootLead(ui.Spacer(), c.status)
 	c.d.OnClose = func() {
 		c.closed = true

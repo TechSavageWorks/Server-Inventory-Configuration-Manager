@@ -665,7 +665,7 @@ func (r *Replicate) confirmWith(title, button string, paras []string, understand
 	kids = append(kids, tick, status)
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel)
+	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Confirm(640)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) { run.Disabled = !on; r.relayout() }
@@ -886,7 +886,7 @@ func (r *Replicate) openPair(a RpAgentRow, mode, user string) {
 	run := ui.PrimaryButton(go_, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	body := ui.VBox(10, formHelp(help), formField("Domain account", userF), formField("Password", pass), remember, status)
-	d := ui.NewDrawer(title, body, run, cancel)
+	d := ui.NewDrawer(title, body, run, cancel).Center(520)
 	closeFn := d.Open(r.ctx)
 	cancel.OnClick = func() { pass.SetValue(""); closeFn() }
 	submit := func() {

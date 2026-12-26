@@ -153,6 +153,19 @@ type rpConfirmUI struct {
 	run  *ui.Button
 }
 
+// rpTips are the tiles' tooltips.
+var rpTips = map[string]string{
+	"agents":      "Show every server and its jobs",
+	"unreachable": "Show servers whose agent does not answer",
+	"jobs":        "Show every job",
+	"healthy":     "Show jobs whose initial copy is complete and within their recovery point limit: ready for a test failover or cutover",
+	"behind":      "Show jobs behind their recovery point limit, with the reason",
+	"failing":     "Show failing jobs, with the error",
+	"paused":      "Show paused jobs",
+	"cutover":     "Show jobs that are cut over",
+	"alerts":      "Show the open alerts, what each means and how to fix it",
+}
+
 // RpTiles are the summary tiles (renderRp's rpSummary): key, label, tone.
 var RpTiles = [][3]string{{"agents", "Servers", ""}, {"unreachable", "Not answering", "warning"}, {"jobs", "Jobs", ""}, {"healthy", "Up to date", "good"}, {"behind", "Behind", "warning"}, {"failing", "Failing", "danger"}, {"paused", "Paused", ""}, {"cutover", "Cut over", ""}, {"alerts", "Alerts", ""}}
 
@@ -161,7 +174,7 @@ var rpFilterNames = map[string]string{"alerts": "Jobs with open alerts", "agents
 // NewReplicate builds the screen; Start begins reading.
 func NewReplicate(api API) *Replicate {
 	r := &Replicate{api: api, Now: time.Now, view: "jobs", arm: map[string]bool{}, meter: &RateMeter{}, fixAt: map[string]ui.Rect{}}
-	r.tiles = &StatTiles{Tiles: RpTiles, Counts: map[string]int{}, hover: -1}
+	r.tiles = &StatTiles{Tiles: RpTiles, Counts: map[string]int{}, hover: -1, Tips: rpTips}
 	r.tiles.OnPick = r.setFilter
 	r.views = &ViewPills{Items: [][2]string{{"jobs", "Jobs"}, {"agents", "Sources"}, {"targets", "Targets"}}, Selected: "jobs"}
 	r.views.OnPick = r.setView

@@ -289,6 +289,8 @@ func (j *Jobs) postThen(path string, body map[string]any) {
 				j.actErr = err.Error()
 			} else if out.Message != "" {
 				j.note = out.Message
+			} else if path == "/api/checknow" {
+				j.note = "Checking again now."
 			}
 			j.refresh()
 		})

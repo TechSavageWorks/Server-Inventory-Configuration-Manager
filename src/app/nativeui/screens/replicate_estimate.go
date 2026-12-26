@@ -70,8 +70,7 @@ func (e *rpEditor) openEstimate() {
 			closeFn()
 		}
 	})
-	d := ui.NewDrawer("Estimate before the job starts", ui.VBox(12, help, box), done)
-	d.Width = 760
+	d := ui.NewDrawer("Estimate before the job starts", ui.VBox(12, help, box), done).Center(520)
 	draw()
 	closeFn = d.Open(r.ctx)
 	if run != nil {

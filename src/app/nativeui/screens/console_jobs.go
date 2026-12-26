@@ -85,7 +85,7 @@ func (j *Jobs) askStartTest(planID, vmID, test, where, state string, then func()
 	status.Wrap = true
 	run := ui.PrimaryButton("Start and open console", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Start the test VM "+test, ui.VBox(12, text, tick, status), run, cancel)
+	d := ui.NewDrawer("Start the test VM "+test, ui.VBox(12, text, tick, status), run, cancel).Confirm(480)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) { run.Disabled = !on; j.relayout() }

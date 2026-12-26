@@ -394,7 +394,7 @@ func (c *rpcoCtx) build() {
 		netCard.Hidden = true
 		body.Children = append(body.Children, c.postCard())
 	}
-	c.d = ui.NewDrawer(title, body, cancel, c.save)
+	c.d = ui.NewDrawer(title, body, cancel, c.save).Center(520)
 	c.d.SetFootLead(ui.Spacer(), c.status)
 	c.d.OnClose = func() {
 		c.closed = true

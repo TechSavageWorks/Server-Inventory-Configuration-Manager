@@ -121,8 +121,7 @@ func (r *Replicate) openUninstall(id string) *unWin {
 	w.forgetB.Tooltip = "Takes the agent off this list only. It keeps running on the server."
 	w.cancelB = ui.SecondaryButton("Cancel", "", func() { w.close() })
 	body := ui.VBox(12, formHelp("This removes the replication agent from "+w.name+" through "+via+", then takes it off this list. Its jobs stop. Copies already on receivers are left as they are."), w.setup, w.prog, w.res)
-	d := ui.NewDrawer("Uninstall agent from "+w.name, body, w.goB, w.stopB, w.forgetB, w.cancelB)
-	d.Width = 600
+	d := ui.NewDrawer("Uninstall agent from "+w.name, body, w.goB, w.stopB, w.forgetB, w.cancelB).Center(520)
 	d.SetFootLead(grow(w.why), nil)
 	d.OnClose = func() {
 		w.closed = true

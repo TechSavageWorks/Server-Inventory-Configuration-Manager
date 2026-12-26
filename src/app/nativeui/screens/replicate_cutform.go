@@ -279,7 +279,7 @@ func (r *Replicate) openCutForm(agent, job string) {
 
 func (w *cutWin) build(j RpJob) {
 	r := w.r
-	banner := nrpCallout("Production cutover — listed services will stop for the final sync", "Review the source services and the shutdown choice before confirming. A failed final agent round triggers service recovery on the source.", "warn")
+	banner := safetyBanner("Production cutover — listed services will stop for the final sync", "Review the source services and the shutdown choice before confirming. A failed final agent round triggers service recovery on the source.")
 	help := formHelp("The source agent stops selected services and their active dependents before the final copy. Verify recovery if the copy fails. Keep the source offline before the replacement takes its name or IP address.")
 
 	w.reviewRows = ui.VBox(0)
@@ -346,8 +346,7 @@ func (w *cutWin) build(j RpJob) {
 	w.byHand = ui.SecondaryButton("Finish cutover by hand", "", w.doByHand)
 	w.byHand.Tooltip = "Use this when you shut the source down and started the new VM yourself: the job stops replicating and shows cut over. Nothing on the server changes."
 	cancel := ui.SecondaryButton("Cancel", "", func() { w.closeFn() })
-	w.d = ui.NewDrawer("Cut over "+j.Spec.Name, body, w.cut, w.sched, w.byHand, cancel)
-	w.d.Width = 640
+	w.d = ui.NewDrawer("Cut over "+j.Spec.Name, body, w.cut, w.sched, w.byHand, cancel).Center(520)
 	w.d.OnClose = func() {
 		w.closed = true
 		if r.cut == w {

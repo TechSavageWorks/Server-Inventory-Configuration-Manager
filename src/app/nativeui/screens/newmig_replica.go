@@ -54,8 +54,7 @@ func (m *NewMigration) openReplica(mode string) {
 		}
 	})
 	refresh := ui.SecondaryButton("Refresh", "", w.load)
-	w.d = ui.NewDrawer(title, w.body, refresh, w.next)
-	w.d.Width = 560
+	w.d = ui.NewDrawer(title, w.body, refresh, w.next).Center(520)
 	w.d.OnClose = func() { w.closed = true }
 	w.close = w.d.Open(m.ctx)
 	w.load()

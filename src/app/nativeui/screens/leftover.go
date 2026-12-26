@@ -229,7 +229,7 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 	kids = append(kids, tick, status)
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel)
+	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Confirm(640)
 	var closeFn func()
 	run.Disabled = true
 	tick.OnChange = func(on bool) { run.Disabled = !on; j.relayout() }

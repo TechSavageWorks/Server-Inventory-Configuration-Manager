@@ -307,8 +307,7 @@ func (r *Replicate) openIsolation(agent, job string, guide *RvRecord) *isoWin {
 	v.body = ui.VBox(10)
 	v.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 	v.status.Wrap = true
-	v.d = ui.NewDrawer("Client isolation", v.body)
-	v.d.Width = 680
+	v.d = ui.NewDrawer("Client isolation", v.body).Center(730)
 	v.d.SetFootLead(grow(v.status), nil)
 	v.d.OnClose = func() {
 		v.closed = true

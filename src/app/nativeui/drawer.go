@@ -30,6 +30,13 @@ type Drawer struct {
 	Fill bool
 	// Stay keeps a fold open on a press back on the page (the logs).
 	Stay bool
+	// say is a small center window's status line, in sayBox above the
+	// buttons; the box is left out while it is empty.
+	say    *Label
+	sayBox *Box
+	// footRight puts a center window's buttons at the right and leaves out
+	// the head's Close (.restore-dialog-actions).
+	footRight bool
 	// PaneW is a pane drawer's widest, in place of 1180 px.
 	PaneW float64
 
@@ -63,6 +70,10 @@ const (
 	// settings and History): min(1180px, 100vw - 48px) wide on the page
 	// background, with a 44 px head.
 	DrawerPane
+	// DrawerCenter is an action's own window (dialog.act-dialog and the
+	// page's confirmations): in the middle of the screen, as tall as its
+	// content, with its buttons under the body; see Center and Confirm.
+	DrawerCenter
 )
 
 // Drawer widths from the page.
@@ -84,6 +95,7 @@ var (
 	drawerFootFill = Hex("#f8f9fb")
 	drawerStatus   = Hex("#52647c")
 	drawerBackdrop = Color{16, 24, 40, 87} // rgba(16,24,40,.34)
+	centerBackdrop = Color{15, 23, 42, 97} // rgba(15,23,42,.38)
 	drawerShadow   = Color{16, 24, 40, 41} // rgba(16,24,40,.16)
 )
 
@@ -118,6 +130,30 @@ func NewDrawer(title string, body Widget, buttons ...Widget) *Drawer {
 	d.foot.Style.Padding = Insets{Top: 10, Right: 16, Bottom: 10, Left: 16}
 	d.foot.Hidden = len(buttons) == 0
 	d.Children = []Widget{d.head, d.scroll, d.foot}
+	return d
+}
+
+// Center makes d an action's window (.act-dialog): in the middle of the
+// screen, w wide, with its buttons at the left under the body.
+func (d *Drawer) Center(w float64) *Drawer {
+	d.Kind, d.Width = DrawerCenter, w
+	d.foot.Children = []Widget{d.buttons, d.status}
+	d.foot.Align = AlignCenter
+	d.body.Gap = 8
+	return d
+}
+
+// Confirm makes d a confirmation (openMigrateDialog, cfmAsk): as Center,
+// with Cancel and then the action at the right and no Close in the head.
+// The buttons are given as everywhere else: the action first.
+func (d *Drawer) Confirm(w float64) *Drawer {
+	d.Center(w)
+	d.footRight = true
+	d.head.Children = []Widget{d.text}
+	d.foot.Children = []Widget{d.status, d.buttons}
+	if b := d.buttons.Children; len(b) == 2 {
+		d.buttons.Children = []Widget{b[1], b[0]}
+	}
 	return d
 }
 
@@ -165,6 +201,23 @@ func (d *Drawer) SetFootLead(lead Widget, status *Label) {
 	}
 	d.foot.Children = []Widget{lead, st, d.buttons}
 	d.foot.Align = AlignCenter
+	if d.Kind == DrawerCenter && d.Width <= 520 && !d.footRight {
+		// A small action window says why above its buttons (.lead over
+		// .about-actions), which stay at the left.
+		d.say = status
+		if d.say == nil {
+			d.say, _ = lead.(*Label)
+		}
+		if d.say == nil {
+			return
+		}
+		d.say.Grow = 0
+		d.sayBox = VBox(0, d.say)
+		d.buttons.Wrap, d.buttons.Shrink = true, false
+		col := VBox(6, d.sayBox, d.buttons)
+		col.Grow = 1
+		d.foot.Children = []Widget{col}
+	}
 }
 
 // Reveal scrolls the body so w shows (rpCheckFocus's scrollIntoView with
@@ -210,6 +263,11 @@ func (d *Drawer) Place(x *Ctx, win Rect) Rect {
 		w = math.Min(w, win.W-48)
 		return Rect{win.Right() - w, win.Y + top, w, win.H - top - 24}
 	}
+	if d.Kind == DrawerCenter {
+		w := math.Min(d.Width, win.W-32)
+		h := math.Min(d.centerH(x, w), win.H-32)
+		return Rect{math.Round(win.X + (win.W-w)/2), math.Round(win.Y + (win.H-h)/2), w, h}
+	}
 	w := math.Min(d.Width, math.Floor(win.W*0.94))
 	return Rect{win.Right() - w, win.Y, w, win.H}
 }
@@ -217,8 +275,11 @@ func (d *Drawer) Place(x *Ctx, win Rect) Rect {
 // Overlay returns the modal overlay that shows the drawer; Escape and a
 // click on the backdrop close it.
 func (d *Drawer) Overlay() *Overlay {
-	o := &Overlay{Widget: d, Modal: d.Kind == DrawerDialog, Place: d.Place, Motion: MotionDrawer, Backdrop: drawerBackdrop}
-	if d.Kind != DrawerDialog {
+	o := &Overlay{Widget: d, Modal: d.modal(), Place: d.Place, Motion: MotionDrawer, Backdrop: drawerBackdrop}
+	if d.Kind == DrawerCenter {
+		o.Motion, o.Backdrop = MotionWindow, centerBackdrop
+	}
+	if !d.modal() {
 		// Folds and tool panes (Plan settings) belong to the tool under
 		// them: the window's keys still work over them, and Escape, a press
 		// back on the page and a change of tool or tab close them.
@@ -238,7 +299,7 @@ func (d *Drawer) Overlay() *Overlay {
 			}
 		}
 	}
-	if d.Kind == DrawerDialog {
+	if d.modal() {
 		o.Dismiss = func() {
 			if d.OnClose != nil {
 				d.OnClose()
@@ -278,6 +339,30 @@ func (d *Drawer) Open(x *Ctx) (close func()) {
 	return d.OnClose
 }
 
+// modal reports a window that takes the screen until it closes.
+func (d *Drawer) modal() bool { return d.Kind == DrawerDialog || d.Kind == DrawerCenter }
+
+// centerH is a center window's height with all of its content in view.
+func (d *Drawer) centerH(x *Ctx, w float64) float64 {
+	d.title.Text = d.Title
+	d.style()
+	h := d.headFor(x, w-2) + 2
+	h += MeasureOf(x, d.body, Size{w - 2, math.Inf(1)}).H
+	if !d.foot.Hidden {
+		h += MeasureOf(x, d.foot, Size{w - 2, math.Inf(1)}).H
+	}
+	return math.Ceil(h)
+}
+
+// headFor is the head's height with its line, at width w.
+func (d *Drawer) headFor(x *Ctx, w float64) float64 {
+	hh := d.headH()
+	if d.dynHead {
+		hh = math.Max(hh, MeasureOf(x, d.head, Size{w, math.Inf(1)}).H+1)
+	}
+	return hh
+}
+
 func (d *Drawer) Measure(_ *Ctx, avail Size) Size { return Size{d.Width, avail.H} }
 
 func (d *Drawer) headH() float64 {
@@ -286,6 +371,11 @@ func (d *Drawer) headH() float64 {
 		return 40
 	case DrawerPane:
 		return 44
+	case DrawerCenter:
+		if d.footRight {
+			return 39
+		}
+		return 48
 	}
 	return drawerHeadH
 }
@@ -306,6 +396,18 @@ func (d *Drawer) style() {
 		d.title.Size, d.title.Weight = 14, WeightSemibold
 		d.head.Style.Padding = Insets{Top: 0, Right: 12, Bottom: 0, Left: 12}
 		d.body.Style.Padding = Insets{Top: 8, Right: 12, Bottom: 12, Left: 12}
+	case DrawerCenter:
+		if d.sayBox != nil {
+			d.sayBox.Hidden = d.say.Hidden || d.say.Text == ""
+		}
+		d.title.Size, d.title.Weight = 13.12, WeightBold
+		d.close.Height, d.close.ExactHeight, d.close.FontSize = 28, true, 12
+		d.head.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
+		d.body.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
+		d.foot.Style.Padding = Insets{Top: 6.6, Right: 12.6, Bottom: 12.6, Left: 12.6}
+		if d.footRight {
+			d.foot.Style.Padding = Insets{Top: 7, Right: 12.6, Bottom: 9.8, Left: 12.6}
+		}
 	}
 }
 
@@ -314,14 +416,20 @@ func (d *Drawer) Layout(x *Ctx, r Rect) {
 	d.style()
 	d.Bounds, d.ui = r, x.UI
 	in := Rect{r.X + 1, r.Y, r.W - 1, r.H}
-	hh := d.headH()
-	if d.dynHead {
-		hh = math.Max(hh, MeasureOf(x, d.head, Size{in.W, math.Inf(1)}).H+1)
+	if d.Kind == DrawerCenter {
+		in = Rect{r.X + 1, r.Y + 1, r.W - 2, r.H - 2}
 	}
+	hh := d.headFor(x, in.W)
 	d.head.Layout(x, Rect{in.X, in.Y, in.W, hh - 1})
 	y := in.Y + hh
 	bottom := in.Bottom()
-	if !d.foot.Hidden {
+	if d.Kind == DrawerCenter {
+		if !d.foot.Hidden {
+			fh := MeasureOf(x, d.foot, Size{in.W, math.Inf(1)}).H
+			d.foot.Layout(x, Rect{in.X, bottom - fh, in.W, fh})
+			bottom -= fh
+		}
+	} else if !d.foot.Hidden {
 		fh := math.Max(49, MeasureOf(x, d.foot, Size{in.W, math.Inf(1)}).H)
 		d.foot.Layout(x, Rect{in.X, bottom - fh + 1, in.W, fh - 1})
 		bottom -= fh
@@ -336,8 +444,12 @@ func (d *Drawer) Layout(x *Ctx, r Rect) {
 }
 
 func (d *Drawer) Paint(x *Ctx, c Canvas) {
-	if d.Kind != DrawerDialog {
+	switch d.Kind {
+	case DrawerFold, DrawerPane:
 		d.paintFlat(x, c)
+		return
+	case DrawerCenter:
+		d.paintCenter(x, c)
 		return
 	}
 	t := x.Theme
@@ -373,10 +485,24 @@ func (d *Drawer) Paint(x *Ctx, c Canvas) {
 	c.PopClip()
 }
 
+// paintCenter draws .shortcuts-dialog: a 14 px corner, its shadow, and a
+// line under the title.
+func (d *Drawer) paintCenter(x *Ctx, c Canvas) {
+	t := x.Theme
+	r := d.Bounds
+	BoxShadow(c, r, 14, 18, 50, Color{15, 23, 42, 71}) // 0 18px 50px rgba(15,23,42,.28)
+	c.FillRoundRect(r, 14, t.Themed(drawerFill, TwinFill))
+	c.FillRect(Rect{r.X + 1, d.head.Bounds.Bottom(), r.W - 2, 1}, t.Themed(Hex("#e3e8ef"), TwinFill))
+	c.PushClip(r)
+	PaintChildren(x, c, &d.Node)
+	c.PopClip()
+	c.StrokeRoundRect(r, 14, 1, t.Themed(Hex("#d6dde8"), TwinFill))
+}
+
 func (d *Drawer) Event(_ *Ctx, e *Event) bool {
 	// Escape inside a fold or pane drawer closes it (dialog drawers close
 	// through their overlay's Dismiss).
-	if e.Kind == KeyDown && e.Key == KeyEscape && d.Kind != DrawerDialog && d.OnClose != nil {
+	if e.Kind == KeyDown && e.Key == KeyEscape && !d.modal() && d.OnClose != nil {
 		d.OnClose()
 		return true
 	}

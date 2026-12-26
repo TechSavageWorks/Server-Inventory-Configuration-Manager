@@ -28,7 +28,14 @@ type CePhase struct {
 		Title   string  `json:"title"`
 		Seconds float64 `json:"seconds"`
 		Source  string  `json:"source"`
+		Basis   string  `json:"basis"`
 	} `json:"substeps"`
+	Drives []struct {
+		Key          string  `json:"key"`
+		TotalSeconds float64 `json:"totalSeconds"`
+		Insufficient bool    `json:"insufficient"`
+		Capped       bool    `json:"capped"`
+	} `json:"drives"`
 }
 
 func (p CePhase) off() bool { return p.Applicable != nil && !*p.Applicable }
@@ -43,6 +50,7 @@ type CeEstimate struct {
 	Confidence   string    `json:"confidence"`
 	Phases       []CePhase `json:"phases"`
 	Warnings     []string  `json:"warnings"`
+	Assumptions  []string  `json:"assumptions"`
 }
 
 // ceTimeText is ceTimeText (rule 290).
@@ -159,7 +167,14 @@ func CeBreakdown(est *CeEstimate, compact bool, title string) ui.Widget {
 	}
 	ct, tone := mhConfLabel(est.Confidence)
 	head.Children = append(head.Children, ui.NewChip(ct, tone))
-	kids := []ui.Widget{head, &ceBar{phases: est.Phases}}
+	kids := []ui.Widget{head}
+	for _, p := range est.Phases {
+		if !p.off() && p.Seconds > 0 {
+			kids = append(kids, &ceBar{phases: est.Phases})
+			break
+		}
+	}
+	rows := ui.VBox(5)
 	for _, p := range est.Phases {
 		off := p.off()
 		t := p.Title
@@ -182,8 +197,15 @@ func CeBreakdown(est *CeEstimate, compact bool, title string) ui.Widget {
 		if p.Basis != "" {
 			row.Children = append(row.Children, formHelp(p.Basis))
 		}
+		if !compact && len(p.Drives) > 0 {
+			var ds []string
+			for _, d := range p.Drives {
+				ds = append(ds, driveColon(d.Key)+" "+ceTimeText(d.Insufficient, d.Capped, d.TotalSeconds))
+			}
+			row.Children = append(row.Children, formHelp(strings.Join(ds, " · ")))
+		}
 		if !off {
-			var st []string
+			var st, basis []string
 			for _, s := range p.Substeps {
 				if ceStage.MatchString(s.ID) {
 					m := ""
@@ -191,10 +213,17 @@ func CeBreakdown(est *CeEstimate, compact bool, title string) ui.Widget {
 						m = " (measured)"
 					}
 					st = append(st, s.Title+": "+MhDur(s.Seconds)+m)
+					b := s.Basis
+					if b == "" {
+						b = mhSourceLabel(s.Source)
+					}
+					basis = append(basis, s.Title+": "+b)
 				}
 			}
 			if len(st) > 0 {
-				row.Children = append(row.Children, formHelp(strings.Join(st, " · ")))
+				l := formHelp(strings.Join(st, " · "))
+				l.Tooltip = strings.Join(basis, "\n")
+				row.Children = append(row.Children, l)
 			}
 		}
 		fill := ui.Hex("#ffffff")
@@ -204,12 +233,23 @@ func CeBreakdown(est *CeEstimate, compact bool, title string) ui.Widget {
 		row.StyleFn = func(x *ui.Ctx) ui.Style {
 			return ui.Style{Background: x.Theme.Themed(fill, ui.TwinFill), Border: x.Theme.Line, BorderW: 1, Radius: 7, Padding: ui.Insets{Top: 6, Right: 9, Bottom: 6, Left: 9}}
 		}
-		kids = append(kids, row)
+		rows.Children = append(rows.Children, row)
 	}
+	kids = append(kids, rows)
 	for _, w := range est.Warnings {
 		l := formHelp(w)
 		l.Tone = ui.ToneWarn
 		kids = append(kids, l)
+	}
+	if !compact && len(est.Assumptions) > 0 {
+		list := ui.VBox(2)
+		for _, a := range est.Assumptions {
+			li := ui.HBox(7, formHelp("•"), grow(formHelp(a)))
+			li.Align = ui.AlignStart
+			li.Style.Padding.Left = 6
+			list.Children = append(list.Children, li)
+		}
+		kids = append(kids, list)
 	}
 	box := ui.VBox(8, kids...)
 	box.StyleFn = func(x *ui.Ctx) ui.Style {

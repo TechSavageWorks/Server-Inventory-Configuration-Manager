@@ -207,8 +207,7 @@ func OpenSeed(x *ui.Ctx, api API, onUI func(func()), o SdOpts) *SdWin {
 	w.tick = ui.NewConfirmTick(w.tickText(), func(bool) { w.tickAt = w.sig(); w.buttons() })
 	w.check = ui.SecondaryButton("Check the files", "", func() { w.load(w.pickList()) })
 	w.start = ui.PrimaryButton("Start from these copies", w.ask)
-	w.D = ui.NewDrawer("Start "+o.Name+" from a restored copy", ui.VBox(14, formHelp(intro), w.list, w.tick), w.check, w.start)
-	w.D.Width = 640
+	w.D = ui.NewDrawer("Start "+o.Name+" from a restored copy", ui.VBox(14, formHelp(intro), w.list, w.tick), w.check, w.start).Center(520)
 	w.D.SetFootLead(grow(w.why), nil)
 	w.D.OnClose = func() { w.closed = true }
 	w.close = w.D.Open(x)
@@ -432,7 +431,9 @@ func (w *SdWin) render() {
 		cp.Disabled = w.busy
 		use.Selected, cp.Selected = p.inPlace, !p.inPlace
 		use.Small, cp.Small = true, true
-		box.Children = append(box.Children, ui.HBox(6, use, cp))
+		pair := ui.HBox(6, use, cp)
+		pair.Wrap = true
+		box.Children = append(box.Children, pair)
 		if hasCheck {
 			var bits []string
 			if c.FormatName != "" {

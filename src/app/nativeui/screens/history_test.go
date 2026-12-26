@@ -27,14 +27,20 @@ const historyJSON = `{"ok":true,
  {"id":"vmplan:p3","kind":"vmplan","name":"SQL01","source":"esx-lab.example.com","target":"HV-LAB02","planName":"Wave 1","state":"completed","lastSyncAt":"2026-12-20T22:00:00Z","totalActiveSeconds":6120,"totalDriveSeconds":8460,"syncCount":4,"errorCount":0}],
 "estimates":{"agent:a1":{"totalSeconds":540},"volsync:v2":{"insufficient":true},"vmplan:p3":{"totalSeconds":1260}}}`
 
-const historyDetailJSON = `{"ok":true,"estimate":{"totalSeconds":0,"insufficient":true},"migration":
+const historyDetailJSON = `{"ok":true,"estimate":{"totalSeconds":0,"insufficient":true,"confidence":"low","phases":[
+ {"id":"final_copy_source","title":"Final copy from source","insufficient":true,"source":"derived","basis":"Parallel final pass across drives (longest drive sets the pace).","drives":[{"key":"C:","totalSeconds":120},{"key":"D:","insufficient":true}]},
+ {"id":"turn_off_source","title":"Turn off source","seconds":90,"minSeconds":60,"maxSeconds":120,"source":"baseline","basis":"Stops listed services and cleanly shuts down the source server."},
+ {"id":"final_copy_destination","title":"Final copy to destination","applicable":false,"source":"not_applicable"},
+ {"id":"production_reboot","title":"Reboot into production on destination","seconds":120,"minSeconds":60,"maxSeconds":120,"source":"measured","substeps":[{"id":"restart","title":"Restart","seconds":80,"source":"measured","basis":"The last test start"}]}],
+ "assumptions":["The last pass reads only what changed."]},"migration":
  {"id":"volsync:v2","kind":"volsync","name":"APP02","source":"APP02","target":"APP02-NEW","state":"failed","lastSyncAt":"2026-12-21T07:40:00Z","totalActiveSeconds":9000,"totalDriveSeconds":15000,"totalWallSeconds":172800,"syncCount":9,"failedSyncCount":2,"errorCount":3,
  "drives":[{"key":"C:","label":"System","syncCount":9,"totalSeconds":9000,"initialSeconds":6600,"lastSeconds":240,"medianDeltaSeconds":300,"lastSyncAt":"2026-12-21T07:40:00Z"},
   {"key":"D:","label":"Data","syncCount":9,"failedCount":2,"totalSeconds":6000,"initialSeconds":4800,"lastSeconds":180,"medianDeltaSeconds":150,"lastSyncAt":"2026-12-21T07:40:00Z","lastError":"Access is denied on D:\\Shares\\Finance\\locked.xlsx."}],
- "syncs":[{"seq":8,"status":"failed","startedAt":"2026-12-21T06:00:00Z","finishedAt":"2026-12-21T06:05:00Z","durationSeconds":300,"bytesTransferred":1073741824,
+ "syncs":[{"seq":8,"kind":"initial","trigger":"manual","status":"failed","startedAt":"2026-12-21T06:00:00Z","finishedAt":"2026-12-21T06:05:00Z","durationSeconds":300,"bytesTransferred":1073741824,
    "errors":[{"drive":"D:","code":"5","message":"Access is denied.","filesCount":2,"sampleFiles":["D:\\Shares\\Finance\\locked.xlsx","D:\\Shares\\HR\\open.docx"]}]},
   {"seq":9,"status":"failed","startedAt":"2026-12-21T07:36:00Z","finishedAt":"2026-12-21T07:40:00Z","durationSeconds":240,"bytesTransferred":536870912,
-   "drives":[{"key":"D:","error":"The process cannot access the file because it is being used by another process.","filesFailed":1}]}]}}`
+   "drives":[{"key":"D:","error":"The process cannot access the file because it is being used by another process.","durationSeconds":240,"filesFailed":1}]}],
+ "cutovers":[{"startedAt":"2026-12-21T07:50:00Z","status":"failed","durationSeconds":300,"phases":[{"id":"final_copy_source","title":"Final copy from source","status":"done","durationSeconds":180},{"id":"turn_off_source","title":"Turn off source","status":"skipped"}]}]}}`
 
 func (h *historyAPI) Get(ctx context.Context, path string, out any) error {
 	switch {
@@ -184,7 +190,16 @@ func TestMigHistoryDrawer(t *testing.T) {
 		t.Fatal("not loaded", w.M)
 	}
 	u.Layout()
-	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "history-drawer")
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1500}, "history-drawer")
+	svg := nativeuitest.SVG(u, ui.Size{W: 1366, H: 1500})
+	for _, s := range []string{"2 failed", "Estimated cutover time (4 phases)", "C: 2 min · D: Not enough data yet", "The last pass reads only what changed.", "Skipped (0 s)", "Median delta",
+		"#8 · Initial copy", "#9 · Incremental sync", "1.0 GB · manual", "Recorded cutovers (1)", "Turn off source: Skipped"} {
+		if !strings.Contains(svg, s) {
+			t.Errorf("the details leave out %q", s)
+		}
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	u.Layout()
 	b := findButtonUI(u, "Open Migration history")
 	if b == nil {
 		t.Fatal("no Open Migration history")

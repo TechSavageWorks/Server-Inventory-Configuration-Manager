@@ -813,8 +813,7 @@ func (s *SqlMove) openCut(planID, act string) {
 		run.Kind = ui.BtnDanger
 	}
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel)
-	d.Width = ui.DrawerNarrow
+	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Center(520)
 	s.cutTick = tick
 	sync := func() {
 		ok := n > 0 && cfmOk(tick)

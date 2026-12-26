@@ -520,25 +520,31 @@ func (b *BootOrder) start(mode string) {
 	if p == nil || b.dirty || !b.tick.Checked {
 		return
 	}
-	b.busy = true
-	b.why.Text, b.why.Tone = "Starting…", ui.ToneMuted
-	b.render()
-	b.postPlans(map[string]any{"action": "bootRun", "id": p.ID, "mode": mode, "confirm": p.Name}, nil, func(err error) {
-		b.busy = false
-		if err != nil {
-			b.render()
-			b.why.Text, b.why.Tone = err.Error(), ui.ToneBad
-			b.relayout()
-			return
-		}
-		b.tick.Checked = false
-		b.dlg.Close()
-		if mode == "test" {
-			b.s.say("Testing " + p.Name + " in its boot order.")
-		} else {
-			b.s.say("Cutting over " + p.Name + " in its boot order.")
-		}
-		b.s.Load()
+	text, title, button := "Each group cuts over one group after another: its guests are shut down, their last changes copied and verified, and the Hyper-V VMs created. The next group waits until this one is ready. A failure holds the run until you choose Retry, Continue or Stop.", "Cut over ", "Cut over in this order"
+	if mode == "test" {
+		text, title, button = "Each group's test VMs start one group after another, isolated from the network as Test does for one VM. Your VMware VMs keep running.", "Test ", "Test in this order"
+	}
+	cfmAsk(b.s.ctx, title+p.Name+" in this order?", []string{text}, button, func() {
+		b.busy = true
+		b.why.Text, b.why.Tone = "Starting…", ui.ToneMuted
+		b.render()
+		b.postPlans(map[string]any{"action": "bootRun", "id": p.ID, "mode": mode, "confirm": p.Name}, nil, func(err error) {
+			b.busy = false
+			if err != nil {
+				b.render()
+				b.why.Text, b.why.Tone = err.Error(), ui.ToneBad
+				b.relayout()
+				return
+			}
+			b.tick.Checked = false
+			b.dlg.Close()
+			if mode == "test" {
+				b.s.say("Testing " + p.Name + " in its boot order.")
+			} else {
+				b.s.say("Cutting over " + p.Name + " in its boot order.")
+			}
+			b.s.Load()
+		})
 	})
 }
 

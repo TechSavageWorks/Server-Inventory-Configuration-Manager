@@ -163,8 +163,7 @@ func (j *Jobs) openAddPlan(jobs []JobRow) {
 			close()
 		}
 	})
-	d := ui.NewDrawer("Add the selected servers or jobs to a plan", ui.VBox(12, formHelp(what), formField("Plan", pick), nameBox), cancel, run)
-	d.Width = 520
+	d := ui.NewDrawer("Add the selected servers or jobs to a plan", ui.VBox(12, formHelp(what), formField("Plan", pick), nameBox), cancel, run).Center(520)
 	d.SetFootLead(grow(why), nil)
 	sync()
 	close = d.Open(j.ctx)

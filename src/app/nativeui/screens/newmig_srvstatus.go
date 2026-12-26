@@ -511,7 +511,7 @@ func (m *NewMigration) srvOpenAct() {
 	kids = append(kids, w.statusWhy, w.statusDrawerErr)
 	w.statusRun = ui.PrimaryButton(label, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(label+": "+plural(len(rows), "server"), ui.VBox(10, kids...), w.statusRun, cancel)
+	d := ui.NewDrawer(label+": "+plural(len(rows), "server"), ui.VBox(10, kids...), w.statusRun, cancel).Center(520)
 	w.statusAction = action
 	var closeFn func()
 	cancel.OnClick = func() { closeFn() }
