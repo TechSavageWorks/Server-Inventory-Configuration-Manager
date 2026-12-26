@@ -361,7 +361,7 @@ func (w *evWindow) controls() []evControl {
 			}
 		case *ui.Stepper:
 			for i, step := range v.Steps {
-				if i := i; !step.Off && (step.State == ui.StepDone || step.State == ui.StepOpen) {
+				if i := i; v.OnPick != nil && !step.Off && (step.State == ui.StepDone || step.State == ui.StepOpen) {
 					add("step "+step.Name, func() { v.OnPick(i) })
 				}
 			}
