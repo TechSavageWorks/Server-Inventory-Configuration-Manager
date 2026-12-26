@@ -315,6 +315,9 @@ async function fixture(browser,old=false){
   if(url.pathname.startsWith('/api/restore/')){
    let body='';for await(const chunk of req)body+=chunk;restoreCalls.tokens.push(req.headers['x-app-token']);const data=body?JSON.parse(body):{},action=url.pathname.slice(13);
    if(action==='browse'){restoreCalls.browse++;send(200,{selected:true,path:'D:\\Restore\\FS-OLD-07'});return;}
+   // The program's own refusals: a page that sends another field name gets the
+   // error an operator would get (restore.go cleanPackagePath).
+   if(action==='scan'&&!data.live&&(!data.packagePath||!/^([A-Za-z]:\\|\\\\)/.test(data.packagePath))){restoreCalls.scan.push(data);send(400,{error:data.packagePath?'The package folder must be a full path.':'Choose an inventory package folder first.'});return;}
    if(action==='scan'){restoreCalls.scan.push(data);const rt=data.targetServer?String(data.targetServer).toUpperCase():'';const sc=Object.assign({},restoreScanFixture(),restoreScanExtra?restoreScanExtra(data):{},rt?{currentComputer:rt}:{},{packagePath:data.packagePath});state.restore=Object.assign({},state.restore,{status:'ready',packagePath:data.packagePath,remote:!!rt,target:rt||'',scan:sc});send(200,{ok:true});return;}
    if(action==='start'){restoreCalls.start.push(data);if(restoreReject){send(400,{error:restoreReject});return;}state.restore={...state.restore,status:'running',message:'Restoring.',startedAtUnixMs:Date.now(),rollbackPath:'',items:[],logs:[]};send(202,{ok:true});return;}
    if(action==='cancel'){restoreCalls.cancel++;state.restore.cancelRequested=true;send(202,{ok:true});return;}
@@ -657,6 +660,7 @@ async function fixture(browser,old=false){
    if(action==='browse'&&data.kind==='fixup'){send(200,{ok:true,selected:true,path:'E:\\Hyper-V\\Disks\\APP01.vhdx'});return;}
    if(action==='browse'){send(200,data.kind==='folder'?{ok:true,selected:true,path:'E:\\Hyper-V\\Disks'}:{ok:true,selected:true,path:'D:\\VMs\\APP01\\APP01-000001.vmdk'});return;}
    if(action==='localdisks'){send(200,{ok:true,computer:'SRV-DEMO-01',disks:[{number:0,size:137438953472,system:true,volumes:[{name:'\\\\?\\Volume{1}\\',mounts:['C:\\'],fileSystem:'NTFS',length:136365211648}]},{number:1,size:536870912000,system:false,volumes:[{name:'\\\\?\\Volume{2}\\',mounts:['D:\\'],fileSystem:'NTFS',length:536870912000}]}]});return;}
+   if(action==='inspect'&&!data.path){send(400,{error:'Choose the disk image with Browse, or type its full path.'});return;}
    if(action==='inspect'&&/^\\\\\.\\PhysicalDrive\d+$/.test(data.path)){send(200,{ok:true,info:{path:data.path,format:'raw',formatName:'Disk 0 of this computer',variant:'SRV-DEMO-01',virtualSize:137438953472,fileSize:137438953472,dataBytes:137438953472,notes:['C: (NTFS, 127 GB): read from a new shadow copy.']},boot:{partitionStyle:'GPT',firmware:'uefi',systemPartition:true,partitions:4,note:''},suggested:'SRV-DEMO-01-PhysicalDrive0.vhdx'});return;}
    if(action==='inspect'){const info=convertInfoFixture(data.path,convertSize);send(200,{ok:true,info,boot:{partitionStyle:'GPT',firmware:'uefi',systemPartition:true,partitions:3,note:''},suggested:'D:\\VMs\\APP01\\APP01-000001'+({vhdx:'.vhdx',qcow2:'.qcow2',raw:'.img',vhd:'.vhd','vhd-fixed':'.vhd','vhdx-fixed':'.vhdx',vdi:'.vdi','vdi-fixed':'.vdi',vmdk:'.vmdk','vmdk-flat':'.vmdk'}[data.format]||'.vhdx')});return;}
    if(action==='start'){Object.assign(c,{running:true,status:'running',source:data.source,target:data.target,format:data.format,message:'Converting APP01-000001.vmdk.',startedAtUnixMs:Date.now(),endedAtUnixMs:0,progress:{pass:1,chunks:200,done:50,bytesRead:209715200,bytesWritten:104857600,changed:0,zero:10}});send(200,{ok:true});return;}
@@ -4812,15 +4816,27 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.waitForSelector('#asRows tr[data-as-key^="task:dc:"]',{timeout:10000});
   assert(f.dcCalls.some(c=>c.action==='save'),'DC plan saved through /api/dc/save');
   // Windows server roles (live & package) -> ends in Plans.
-  await goTool(f,'wizard');await f.page.locator('[data-nw-source="roles"]').click();await f.page.locator('#nwNext').click();
+  // A typed package is scanned under the name the program reads, and a refusal
+  // stays on Review in plain words instead of adding a plan with no package.
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="roles"]').click();await f.page.locator('#nwRolePkg').fill('Packages\\FS-OLD-07');await f.page.locator('#nwNext').click();
   await f.page.locator('[data-nw-target="winserver"]').click();await f.page.locator('#nwNext').click();
   assert.deepEqual(await methods(),['servermove','restorepkg']);
   await f.page.locator('[data-nw-method="restorepkg"]').click();assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('Restore roles plan');await f.page.locator('#nwConfirm').fill('Restore roles plan');const rolePlans=f.serverCalls.length;await f.page.locator('#nwNext').click();
+  await f.page.waitForFunction(()=>document.querySelector('#nwWhy').textContent.includes('The package folder must be a full path.'));
+  assert(!f.serverCalls.slice(rolePlans).some(c=>c.body.action==='newplan'),'no plan is added when the package cannot be read');
+  await f.page.locator('[data-nw-step="0"]:visible').first().click();await f.page.locator('#nwRolePkg').fill('D:\\Packages\\FS-OLD-07');
+  for(let i=0;i<4;i++){await f.page.locator('#nwNext').click();}
   await f.page.locator('#nwName').fill('Restore roles plan');await f.page.locator('#nwConfirm').fill('Restore roles plan');await f.page.locator('#nwNext').click();
   await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:restore"]',{timeout:10000});
+  assert.deepEqual(f.restoreCalls.scan.at(-1),{packagePath:'D:\\Packages\\FS-OLD-07'});
   // Disk image files -> ends in Plans with task:convert.
-  await goTool(f,'wizard');await f.page.locator('[data-nw-source="images"]').click();await f.page.locator('#nwImgSource').fill('D:\\VM01.vmdk');await f.page.locator('#nwNext').click();
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="images"]').click();await f.page.locator('#nwImgSource').fill('D:\\VM01.vmdk');
+  await f.page.locator('#nwImgInspect').click();await f.page.waitForFunction(()=>/ready\.$/.test(document.querySelector('#nwImgInspect').parentNode.textContent));
+  assert.deepEqual(f.convertCalls.filter(c=>c.action==='inspect').at(-1).body,{path:'D:\\VM01.vmdk',format:'vhdx'});
+  assert.equal(await f.page.locator('#nwImgInspect + .migrate-inline-status').textContent(),'VMDK ready.');
+  await f.page.locator('#nwNext').click();
   await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('#nwNext').click();
   assert.deepEqual(await methods(),['convert']);assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
