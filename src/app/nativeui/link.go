@@ -17,6 +17,8 @@ type LinkButton struct {
 	Quiet func(x *Ctx) Color
 	// Flush starts the words at the left edge (padding-left:0).
 	Flush bool
+	// Size, when set, is the text size, with no room around the words.
+	Size float64
 }
 
 // NewLinkButton makes a link-styled button.
@@ -27,6 +29,9 @@ func NewLinkButton(text string, onClick func()) *LinkButton {
 }
 
 func (b *LinkButton) font(x *Ctx) Font {
+	if b.Size > 0 {
+		return x.Theme.SansFont(b.Size, WeightSemibold)
+	}
 	if b.Fold && !b.Strong {
 		return x.Theme.SansFont(x.FzSize(12, 10.5), WeightNormal)
 	}
@@ -37,6 +42,9 @@ func (b *LinkButton) Measure(x *Ctx, _ Size) Size {
 	m := x.Measure(b.font(x), b.Text)
 	if b.Fold {
 		return Size{m.W + 6 + x.Measure(x.Theme.SansFont(x.FzSize(12, 10.5), WeightHeavy), "›").W, m.H}
+	}
+	if b.Size > 0 {
+		return m
 	}
 	if b.Flush {
 		return Size{m.W + 4*x.Sp(), m.H + 4}

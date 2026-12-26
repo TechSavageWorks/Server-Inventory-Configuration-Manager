@@ -439,6 +439,10 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		disc.Vm.OpenVMNamed(name)
 	}
+	jobs.OpenRunbook = func() {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "plan"
+		show()
+	}
 	// "Set its wave" opens Plan and runbook on that VM.
 	disc.SetWave = func(id string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "plan"

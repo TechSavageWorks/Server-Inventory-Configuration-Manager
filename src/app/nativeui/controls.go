@@ -264,6 +264,10 @@ type Button struct {
 	// DangerFill is a primary button's .danger-primary look (#c2412d,
 	// #a63523 on hover) for steps that shut a server down.
 	DangerFill bool
+	// Left is a button in a stacked action list: its text starts at the
+	// left and wraps when it is too long for the button.
+	Left  bool
+	lines []string
 }
 
 // NewButton makes a default button.
@@ -324,7 +328,7 @@ func (b *Button) baseMetrics() (padV, padH, minH, gap, icon float64) {
 
 func (b *Button) hasIcon() bool { return b.IconFn != nil || HasIcon(b.Icon) }
 
-func (b *Button) Measure(x *Ctx, _ Size) Size {
+func (b *Button) Measure(x *Ctx, avail Size) Size {
 	padV, padH, minH, gap, icon := b.metrics()
 	w := 2*padH + 2
 	if b.IconOnly && b.PreserveTextWidth {
@@ -356,10 +360,26 @@ func (b *Button) Measure(x *Ctx, _ Size) Size {
 	if b.IconOnly {
 		w = math.Max(w, h)
 	}
+	if b.Left && !math.IsInf(avail.W, 1) {
+		h = math.Max(h, float64(len(b.wrap(x, avail.W)))*b.lineH()+2)
+	}
 	return Size{math.Ceil(w), h}
 }
 
-func (b *Button) Layout(_ *Ctx, r Rect) { b.Bounds = r }
+func (b *Button) lineH() float64 { return 1.2 * b.FontSize }
+
+// wrap is a Left button's text in the lines a button w wide needs.
+func (b *Button) wrap(x *Ctx, w float64) []string {
+	_, padH, _, _, _ := b.metrics()
+	return wrapText(x, b.font(x), b.Text, w-2*padH-2)
+}
+
+func (b *Button) Layout(x *Ctx, r Rect) {
+	b.Bounds = r
+	if b.Left {
+		b.lines = b.wrap(x, r.W)
+	}
+}
 
 func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 	t := x.Theme
@@ -424,7 +444,7 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 	}
 	r := b.Bounds
 	rad := 7.0
-	if b.Compact || b.ExactHeight {
+	if b.Compact || b.ExactHeight || b.Left {
 		rad = 6
 	}
 	c.FillRoundRect(r, rad, bg)
@@ -447,6 +467,15 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		content += 5 + 14
 	}
 	px := r.X + math.Max(1, (r.W-content)/2)
+	if b.Left {
+		_, padH, _, _, _ := b.metrics()
+		lh := b.lineH()
+		y := r.Y + (r.H-lh*float64(len(b.lines)))/2
+		for i, l := range b.lines {
+			TextCentered(c, f, fg, r.X+1+padH, Rect{r.X, y + float64(i)*lh, r.W, lh}, l)
+		}
+		tw = 0
+	}
 	if b.hasIcon() {
 		ir := Rect{px, r.Y + (r.H-icon)/2, icon, icon}
 		if b.IconFn != nil {

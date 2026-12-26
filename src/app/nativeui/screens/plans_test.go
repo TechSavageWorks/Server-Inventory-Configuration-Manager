@@ -53,14 +53,51 @@ func TestPlanHelpers(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 	p := st.Plans[0]
-	line := PlanSettingsLine(p, now)
-	for _, want := range []string{"vcenter.example.com to this Hyper-V host", "sync every 15 min", "2 at once", "bandwidth no limit", "highly available", "old VM disconnected after cutover", "old VM renamed MIGRATED after cutover", "1 VM with settings of its own"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("settings line %q lacks %q", line, want)
+	want := []PlanSetting{
+		{"Moves to", "This Hyper-V host", "From vcenter.example.com"},
+		{"Keeps in sync", "Every 15 min", "Each VM, until its cutover"},
+		{"VMs copied at once", "2", "1 VM with settings of its own"},
+		{"Bandwidth", "No limit", "Copies may use the full network"},
+		{"High availability", "Yes, clustered", "New VMs join the failover cluster"},
+		{"Old VM after cutover", "Network disconnected, renamed MIGRATED", "Shut down and kept for roll back"},
+		{"New VMs", "Fixed up by hand", "Use Prepare and fix up on each VM"},
+		{"After cutover", "New VMs stay off", "Adapters get new MAC addresses"},
+		{"Test VMs", "Disconnected", "Production is never touched by a test"},
+	}
+	for i, c := range PlanSettingCards(p, now) {
+		if c != want[i] {
+			t.Errorf("card %+v, want %+v", c, want[i])
 		}
 	}
-	if strings.Contains(line, "starts") {
-		t.Error("zero start time shown")
+	p2 := p
+	p2.Settings.RemoteHost, p2.Settings.Node, p2.Settings.RenameAfterHours, p2.Settings.TestSwitch = "HV-CLUSTER", "HV01", 48, "Lab"
+	p2.Settings.StartAt, p2.Throttle = "2026-12-22T03:00:00Z", "50 Mbps in business hours"
+	c := PlanSettingCards(p2, now)
+	if c[0].Value != "Hyper-V host HV01" || c[0].Sub != "From vcenter.example.com, in HV-CLUSTER, run from this computer" ||
+		c[1].Sub != "First copies start 2026-12-22 3:00 AM" || c[3].Sub != "Business hours are Monday to Friday" ||
+		c[5].Value != "Network disconnected, renamed MIGRATED after 2 days" || c[8].Value != "On Lab" {
+		t.Errorf("%+v", c)
+	}
+	// Four in sync of which one is scheduled count once each.
+	var parts []string
+	for _, g := range planSegs(PlanSummary{Total: 6, Done: 1, Ready: 4, Scheduled: 1, Waiting: 1}) {
+		parts = append(parts, plural(g.n, "VM")+" "+g.what)
+	}
+	if got := strings.Join(parts, ", "); got != "1 VM cut over, 3 VMs in sync, 1 VM cutover scheduled, 1 VM waiting for the first copy" {
+		t.Error(got)
+	}
+	act := Plan{Summary: PlanSummary{Total: 2}, VMs: []PlanVM{
+		{Name: "A", LastSync: "2026-12-21T08:00:00Z", NextSync: "2026-12-21T09:15:00Z"},
+		{Name: "B", LastSync: "2026-12-21T08:30:00Z", NextSync: "2026-12-21T09:05:00Z"}}}
+	if got := planActivity(act, now); got != "Last activity: synced B, 2026-12-21 8:30 AM · Next sync: 2026-12-21 9:05 AM" {
+		t.Error(got)
+	}
+	act.Paused = true
+	if got := planActivity(act, now); !strings.HasSuffix(got, " · Paused: nothing copies until you resume it.") {
+		t.Error(got)
+	}
+	if got := planActivity(Plan{Summary: PlanSummary{Total: 1, Done: 1}}, now); got != "Every VM is cut over; nothing more copies." {
+		t.Error(got)
 	}
 	if a := PlanAdvice(p, now); !strings.HasPrefix(a, "Copying. Each VM syncs again 15 min") {
 		t.Fatal(a)
@@ -101,6 +138,15 @@ func TestPlanSettingsDrawer(t *testing.T) {
 	if s.tiles.Counts["ready"] != 2 || s.gobar.Hidden || len(s.gobar.Waves) != 3 {
 		t.Fatal("tiles or waves")
 	}
+	if s.chip.Text != "Copying" || s.progress.big.Text != "20%" || s.progress.of.Text != "1 VM of 5 cut over" || len(s.cards.Children) != 9 {
+		t.Fatal(s.chip.Text, s.progress.big.Text, s.progress.of.Text, len(s.cards.Children))
+	}
+	// A card's Change opens the plan's settings; Cancel comes back.
+	s.cards.Children[2].(*planSetCard).change.OnClick()
+	if s.formWait.Hidden && s.form == nil {
+		t.Fatal("Change did not open the settings")
+	}
+	s.closeForm()
 	s.syncAll()
 	q.drain(func() bool { return !s.busy })
 	if p := api.posted(); len(p) != 1 || p[0]["action"] != "sync" || p[0]["id"] != "p1" {
@@ -117,6 +163,8 @@ func TestPlanSettingsDrawer(t *testing.T) {
 		u.SetTheme(th.theme)
 		u.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "plans-"+th.name)
+		u.Resize(ui.Size{W: 1366, H: 1200})
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1200}, "plans-tall-"+th.name)
 	}
 	// The In sync count shows those two VMs in Jobs, filter bar and all.
 	s.showInJobs("ready")

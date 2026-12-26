@@ -77,7 +77,7 @@ func TestPlanForm(t *testing.T) {
 	s.openForm(true)
 	q.drain(func() bool { return s.form != nil })
 	f := s.form
-	if f.Title.Text != "Change the settings of Head Office" || f.Create.Text != "Save settings" || f.pick != nil || !s.detail.Hidden {
+	if f.Title.Text != "Change the settings of Head Office" || f.Create.Text != "Save settings" || f.pick != nil || !s.detailScroll.Hidden {
 		t.Fatal("edit form", f.Title.Text, f.Create.Text)
 	}
 	if f.sync.Value != "15" || f.conc.Value != "3" || f.points.Value != "12" || f.biz.Value != "200" || f.testSwitch.Value != "Lab" || !f.copyRoot.Disabled {

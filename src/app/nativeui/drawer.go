@@ -30,6 +30,8 @@ type Drawer struct {
 	Fill bool
 	// Stay keeps a fold open on a press back on the page (the logs).
 	Stay bool
+	// PaneW is a pane drawer's widest, in place of 1180 px.
+	PaneW float64
 
 	ui      *UI
 	head    *Box
@@ -201,7 +203,11 @@ func (d *Drawer) Place(x *Ctx, win Rect) Rect {
 		w := math.Min(600, win.W*0.92)
 		return Rect{win.Right() - w, win.Y + top, w, win.H - top - 24}
 	case DrawerPane:
-		w := math.Min(1180, win.W-48)
+		w := 1180.0
+		if d.PaneW > 0 {
+			w = d.PaneW
+		}
+		w = math.Min(w, win.W-48)
 		return Rect{win.Right() - w, win.Y + top, w, win.H - top - 24}
 	}
 	w := math.Min(d.Width, math.Floor(win.W*0.94))

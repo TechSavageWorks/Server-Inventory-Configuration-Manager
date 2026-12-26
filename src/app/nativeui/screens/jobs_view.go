@@ -43,6 +43,8 @@ type Jobs struct {
 	// OpenReplicateJob shows a job in Replicate servers (rpOpenJob), the
 	// Drive Inspector's Open in Replicate servers.
 	OpenReplicateJob func(agent, job string)
+	// OpenRunbook opens Runbook and network map from Plan settings.
+	OpenRunbook func()
 	// CanGrow says whether Extend target drive… works for a job now, GrowDrive
 	// opens it (growJobInfo and growJobDrive of Replicate servers).
 	CanGrow   func(agent, job string) bool
@@ -1238,6 +1240,7 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 		return nil
 	}
 	s := OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
+	s.OpenRunbook = j.OpenRunbook
 	s.SignIn = func(server, kind string, again, choose bool, done func()) {
 		j.openSignInWith(server, kind, again, choose, done)
 	}

@@ -147,7 +147,7 @@ func (m *AppMenu) Groups(x *ui.Ctx) []AppMenuGroup {
 	} else if open := shownAbout(screen); open != nil {
 		about.Action = open
 	}
-	view = append(view, det, ref, item("mbCustomize", "Customize toolbar…", "customize", act("mbCustomize")), about)
+	view = append(view, det, ref, about)
 
 	cons := AppMenuItem{ID: "mbConsoles", Text: "VM consoles", Icon: "console", Disabled: true,
 		Why: "No console is open. Open one with a VM’s Console button or its right-click menu."}

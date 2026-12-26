@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -24,6 +25,7 @@ type PlanVM struct {
 	State     string         `json:"state"`
 	Seeded    bool           `json:"seeded"`
 	LastSync  string         `json:"lastSync"`
+	NextSync  string         `json:"nextSync"`
 	CutoverAt string         `json:"cutoverAt"`
 	TestedAt  string         `json:"testedAt"`
 	Test      map[string]any `json:"test"`
@@ -111,6 +113,9 @@ type Plan struct {
 		EjectMedia       bool     `json:"ejectMedia"`
 		FixUp            bool     `json:"fixUp"`
 		RemoteHost       string   `json:"remoteHost"`
+		StartVMs         bool     `json:"startVms"`
+		KeepMAC          bool     `json:"keepMac"`
+		TestSwitch       string   `json:"testSwitch"`
 		Node             string   `json:"node"`
 		TrustRoleCBT     bool     `json:"trustRoleCBT"`
 		CutoverActions   *CxSaved `json:"cutoverActions"`
@@ -175,68 +180,6 @@ func renameWindow(h int) string {
 		return plural(h/24, "day")
 	}
 	return plural(h, "hour")
-}
-
-// PlanSettingsLine is #mpDetailSettings for one plan.
-func PlanSettingsLine(p Plan, now time.Time) string {
-	s := p.Settings
-	var b strings.Builder
-	b.WriteString(p.Server)
-	if s.RemoteHost != "" {
-		b.WriteString(" to Hyper-V host ")
-		if s.Node != "" {
-			b.WriteString(s.Node)
-		} else {
-			b.WriteString(s.RemoteHost)
-		}
-		if s.Node != "" && !strings.EqualFold(s.Node, s.RemoteHost) {
-			b.WriteString(" in " + s.RemoteHost)
-		}
-		b.WriteString(", run from this computer")
-	} else {
-		b.WriteString(" to this Hyper-V host")
-	}
-	b.WriteString(" · sync every " + mpDuration(float64(s.SyncMinutes*60)))
-	b.WriteString(fmt.Sprintf(" · %d at once · bandwidth %s", s.Concurrency, p.Throttle))
-	if t := FmtWhen(rpTime(s.StartAt), now, false); rpTime(s.StartAt) != "" && t != "" {
-		b.WriteString(" · starts " + t)
-	}
-	if s.Cluster {
-		b.WriteString(" · highly available")
-	}
-	if s.DisconnectSource {
-		b.WriteString(" · old VM disconnected after cutover")
-	}
-	if !s.KeepSourceName {
-		if s.RenameAfterHours > 0 {
-			b.WriteString(" · old VM renamed MIGRATED " + renameWindow(s.RenameAfterHours) + " after cutover")
-		} else {
-			b.WriteString(" · old VM renamed MIGRATED after cutover")
-		}
-	}
-	if s.EjectMedia {
-		b.WriteString(" · CD/DVD images ejected before copying")
-	}
-	if s.FixUp {
-		b.WriteString(" · new VMs fixed up automatically")
-	}
-	own := 0
-	for _, v := range p.VMs {
-		for _, val := range v.Overrides {
-			if val != nil {
-				own++
-				break
-			}
-		}
-	}
-	if own > 0 {
-		w := "their"
-		if own == 1 {
-			w = "its"
-		}
-		b.WriteString(" · " + plural(own, "VM") + " with settings of " + w + " own")
-	}
-	return b.String()
 }
 
 // PlanAdvice is mpAdvice.
@@ -683,6 +626,9 @@ type GoBar struct {
 	// first).
 	OnOpen func(wave int)
 	pills  []ui.Rect
+	// Stack is the bar in a column of actions: the waves wrap under the
+	// question when they don't fit beside it.
+	Stack bool
 }
 
 func (g *GoBar) fonts(x *ui.Ctx) (ui.Font, ui.Font, ui.Font) {
@@ -697,6 +643,10 @@ func waveName(w int) string {
 }
 
 func (g *GoBar) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if g.Stack {
+		_, h := g.stack(avail.W, func(f ui.Font, s string) float64 { return x.Measure(f, s).W }, x)
+		return ui.Size{W: avail.W, H: h}
+	}
 	tf, pf, cf := g.fonts(x)
 	w := 10 + x.Measure(tf, "Ready to cut over?").W + 8
 	for i, v := range g.Waves {
@@ -722,6 +672,21 @@ func (g *GoBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	defer c.PopClip()
 	tf, pf, cf := g.fonts(x)
 	ink := t.Themed(ui.Hex("#101828"), ui.TwinText)
+	if g.Stack {
+		at, _ := g.stack(r.W, func(f ui.Font, s string) float64 { return c.MeasureText(f, s).W }, x)
+		th := 14.4
+		if len(at) > 0 && at[0].Y < th {
+			th = 24
+		}
+		ui.TextCentered(c, tf, ink, r.X+11, ui.Rect{X: r.X, Y: r.Y + 5, W: r.W, H: th}, "Ready to cut over?")
+		g.pills = g.pills[:0]
+		for i, p := range at {
+			p.X, p.Y = p.X+r.X, p.Y+r.Y
+			g.wave(x, c, p, g.Waves[i])
+			g.pills = append(g.pills, p)
+		}
+		return
+	}
 	xx := r.X + 10
 	g.pills = g.pills[:0]
 	ui.TextCentered(c, tf, ink, xx, r, "Ready to cut over?")
@@ -739,6 +704,50 @@ func (g *GoBar) Paint(x *ui.Ctx, c ui.Canvas) {
 		g.pills = append(g.pills, ui.Rect{X: b.X - 4 - c.MeasureText(pf, n).W, Y: r.Y, W: c.MeasureText(pf, n).W + 4 + cw, H: r.H})
 		xx += cw + 4
 	}
+}
+
+// stack places each wave for a bar w wide, measured from its corner, and
+// says how tall the bar is.
+func (g *GoBar) stack(w float64, width func(ui.Font, string) float64, x *ui.Ctx) ([]ui.Rect, float64) {
+	tf, pf, cf := g.fonts(x)
+	const pillH, gap = 24, 4
+	in := w - 22
+	ws, all := make([]float64, len(g.Waves)), 0.0
+	for i, v := range g.Waves {
+		ws[i] = math.Min(in, width(pf, waveName(v.Wave))+4+width(cf, v.Verdict)+18)
+		all += ws[i] + gap
+	}
+	if tw := width(tf, "Ready to cut over?") + 8; tw+all-gap <= in {
+		out, at := make([]ui.Rect, len(ws)), 11+tw
+		for i := range ws {
+			out[i] = ui.Rect{X: at, Y: 5, W: ws[i], H: pillH}
+			at += ws[i] + gap
+		}
+		return out, 10 + pillH
+	}
+	out, at, y := make([]ui.Rect, len(ws)), 11.0, 5+14.4+gap
+	for i := range ws {
+		if at > 11 && at+ws[i] > 11+in {
+			at, y = 11, y+pillH+gap
+		}
+		out[i] = ui.Rect{X: at, Y: y, W: ws[i], H: pillH}
+		at += ws[i] + gap
+	}
+	return out, y + pillH + 5
+}
+
+// wave draws one wave's name and its verdict chip in r.
+func (g *GoBar) wave(x *ui.Ctx, c ui.Canvas, r ui.Rect, v WaveVerdict) {
+	t := x.Theme
+	_, pf, cf := g.fonts(x)
+	n := waveName(v.Wave)
+	ui.TextCentered(c, pf, t.Themed(ui.Hex("#41526a"), ui.TwinText), r.X, r, n)
+	cc := mhBadge[v.Tone].Themed(t)
+	cw := c.MeasureText(cf, v.Verdict).W + 18
+	b := ui.Rect{X: r.Right() - cw, Y: r.Y, W: cw, H: r.H}
+	c.FillRoundRect(b, 10, cc.Fill)
+	c.StrokeRoundRect(b, 10, 1, cc.Border)
+	ui.TextCentered(c, cf, cc.Ink, b.X+9, b, v.Verdict)
 }
 
 // Event opens the wave checks (#mpGoBar's click).
@@ -774,6 +783,10 @@ func (g *GoBar) Event(_ *ui.Ctx, e *ui.Event) bool {
 
 // PlanSettings is the screen.
 type PlanSettings struct {
+	// OpenRunbook is #mpRunbook: the Runbook and network map tool.
+	OpenRunbook func()
+	runbook     *ui.Button
+
 	ui.Node
 	// profiles and profileKeeps are the Saved defaults list and what each
 	// bar shows (the page's profiles and profileKeep).
@@ -802,22 +815,26 @@ type PlanSettings struct {
 	net  *LocalNet
 	busy bool
 
-	pick      *PlanPick
-	empty     *ui.Label
-	detail    *ui.Box
-	title     *ui.Label
-	settings  *ui.Label
-	advice    *ui.Label
-	adviceBox *NoteBox
-	tiles     *StatTiles
-	sync      *ui.Button
-	pause     *ui.Button
-	edit      *ui.Button
-	del       *ui.Button
-	gobar     *GoBar
-	goDlg     *ui.Dialog
-	goRows    *ui.Box
-	goFirst   int
+	pick     *PlanPick
+	empty    *ui.Label
+	detail   *ui.Box
+	title    *ui.Label
+	chip     *ui.Chip
+	progress *planProgress
+	cards    *dxGrid
+	// detailScroll scrolls the picked plan's overview (detail).
+	detailScroll *ui.Scroll
+	advice       *ui.Label
+	adviceBox    *NoteBox
+	tiles        *StatTiles
+	sync         *ui.Button
+	pause        *ui.Button
+	edit         *ui.Button
+	del          *ui.Button
+	gobar        *GoBar
+	goDlg        *ui.Dialog
+	goRows       *ui.Box
+	goFirst      int
 	// roleFind is mpRoleFindings over the inventory read once Plan
 	// settings opens (nil until it is read).
 	roleFind  RoleFinder
@@ -858,6 +875,10 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.newPlan = newPlan
 	plabel := ui.Text("Plan", 10.5, ui.WeightBold, ui.ToneText)
 	planBar := ui.HBox(8, plabel, s.pick, ui.Spacer(), newPlan)
+	planBar.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Border: x.Theme.Themed(ui.Hex("#e6ebf2"), ui.TwinFill), BorderW: 1, BorderSides: &[4]bool{false, false, true, false},
+			Padding: ui.Insets{Top: 2.8, Bottom: 3.8}}
+	}
 	s.empty = formHelp("")
 	s.empty.Hidden = true
 	s.title = ui.Text("", 11.48, ui.WeightBold, ui.ToneText)
@@ -869,11 +890,10 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.rckBtn.Tooltip = "Start copies as isolated test VMs on a schedule, check them and remove them again"
 	s.cxBtn = ui.SecondaryButton("Cutover actions…", "", func() { s.openCutoverActions() })
 	s.cxBtn.Tooltip = "New addresses, DNS records, services, a command and scripts at each VM's cutover"
-	titleRow := ui.HBox(8, s.title,
-		s.cxBtn,
-		s.bootBtn,
-		s.rckBtn)
-	s.settings = ui.Text("", 10.5, ui.WeightNormal, ui.ToneMuted)
+	s.chip = ui.NewChip("", ui.ChipNeutral)
+	titleRow := ui.HBox(8, s.title, s.chip)
+	s.progress = newPlanProgress()
+	s.cards = newDxGrid(210, 8, 8)
 	s.advice = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
 	s.advice.Wrap = true
 	s.adviceBox = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
@@ -881,11 +901,17 @@ func NewPlanSettings(api API) *PlanSettings {
 	adviceBox := s.adviceBox
 	s.tiles = &StatTiles{Dock: true, Tiles: PlanTiles, Counts: map[string]int{}, hover: -1}
 	s.tiles.OnPick = s.showInJobs
-	s.sync = ui.SecondaryButton("Sync all now", "sync", s.syncAll)
-	s.pause = ui.SecondaryButton("Pause the whole plan", "pause", s.togglePause)
-	s.edit = ui.SecondaryButton("Change settings", "edit", func() { s.openForm(true) })
-	s.del = ui.SecondaryButton("Delete plan", "delete", s.askDelete)
-	s.gobar = &GoBar{}
+	s.sync = ui.SecondaryButton("Sync all now", "", s.syncAll)
+	s.pause = ui.SecondaryButton("Pause the whole plan", "", s.togglePause)
+	s.edit = ui.SecondaryButton("Change settings", "", func() { s.openForm(true) })
+	s.runbook = ui.SecondaryButton("Runbook and network map…", "", func() {
+		if s.OpenRunbook != nil {
+			s.OpenRunbook()
+		}
+	})
+	s.runbook.Tooltip = "Waves, network map and the runbook (HTML and Word)"
+	s.del = ui.SecondaryButton("Delete plan", "", s.askDelete)
+	s.gobar = &GoBar{Stack: true}
 	s.gobar.Tooltip = "Open the cutover checks of each wave still to cut over"
 	s.gobar.Focusable, s.gobar.Cursor, s.gobar.Label = true, ui.CursorHand, "Ready to cut over?"
 	s.gobar.OnOpen = s.openGo
@@ -896,12 +922,19 @@ func NewPlanSettings(api API) *PlanSettings {
 		}
 		return planNetRows(s.plan()), true
 	})
-	actions := ui.HBox(8, s.sync, s.pause, s.edit, s.del, ui.Spacer(), s.gobar, s.net.W)
-	// The row wraps as .dock-row does, so Network now never runs off the end.
-	actions.Wrap = true
+	netRow := ui.HBox(8, ui.Spacer(), s.net.W)
+	actions := newAutoGrid(210, 8,
+		planGroup("Run", "Copies keep every VM in sync until its cutover.", s.sync, s.pause),
+		planGroup("Cutover", "What happens when the VMs move, and in what order.", s.cxBtn, s.bootBtn, s.rckBtn, s.gobar),
+		planGroup("Plan", "Change, document or remove the whole plan.", s.edit, s.runbook, s.del))
 	s.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	s.status.Wrap = true
-	s.detail = ui.VBox(8, titleRow, s.bootStrip, s.settings, adviceBox, s.tiles, actions, s.status)
+	s.detail = ui.VBox(10, titleRow, s.bootStrip, adviceBox, s.progress, ui.VBox(8, s.tiles, netRow),
+		planHead("Settings"), s.cards, planHead("Actions"), actions, s.status)
+	s.detail.Style.Padding.Top = 8
+	s.detailScroll = ui.NewScroll(s.detail)
+	purpose := fixedText("Settings and actions for the whole plan. Each VM's own progress and tools are in its row in the Jobs list.", 13, ui.WeightNormal, ui.ToneMuted)
+	purpose.Wrap, purpose.LineHeight = true, 1.4
 	s.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	s.errLine.Wrap, s.errLine.Hidden = true, true
 	s.formWait = formHelp("Loading the plan's settings…")
@@ -928,7 +961,7 @@ func NewPlanSettings(api API) *PlanSettings {
 		return ""
 	}
 	s.hvw.changed = func() { s.apply(); s.relayout() }
-	card := ui.NewToolCard("", s.openAbout, s.errLine, s.blocked, s.signIn.box, s.hvw, s.mpErr, planBar, s.empty, s.detail, s.formWait, s.formBox)
+	card := ui.NewToolCard("", s.openAbout, s.errLine, s.blocked, s.signIn.box, s.hvw, s.mpErr, purpose, planBar, s.empty, s.detailScroll, s.formWait, s.formBox)
 	card.Grow = 1
 	card.AboutAtRight()
 	s.Children = []ui.Widget{card}
@@ -1036,7 +1069,7 @@ func (s *PlanSettings) apply() {
 	s.errLine.Text, s.errLine.Hidden = s.err, s.err == ""
 	p := s.plan()
 	editing := s.form != nil || !s.formWait.Hidden
-	s.detail.Hidden = p == nil || editing
+	s.detailScroll.Hidden = p == nil || editing
 	s.empty.Hidden = p != nil || editing
 	s.newPlan.Selected = editing && (s.form == nil || s.form.edit == nil)
 	s.edit.Disabled = s.busy
@@ -1076,7 +1109,7 @@ func (s *PlanSettings) apply() {
 	if p.Paused {
 		s.title.Text += " (paused)"
 	}
-	s.settings.Text = PlanSettingsLine(*p, now)
+	s.overview(*p, now)
 	adv := PlanAdvice(*p, now)
 	s.advice.Text = adv
 	s.adviceBox.Hidden = adv == ""
@@ -1085,9 +1118,9 @@ func (s *PlanSettings) apply() {
 	}
 	n := len(p.VMs)
 	if p.Paused {
-		s.pause.Text, s.pause.Icon = "Resume the whole plan", "resume"
+		s.pause.Text = "Resume the whole plan"
 	} else {
-		s.pause.Text, s.pause.Icon = "Pause the whole plan ("+plural(n, "VM"), "pause"
+		s.pause.Text = "Pause the whole plan (" + plural(n, "VM")
 		if p.Cutovers > 0 {
 			s.pause.Text += ", " + plural(p.Cutovers, "scheduled cutover")
 		}
@@ -1318,7 +1351,7 @@ func OpenPlanSettings(x *ui.Ctx, api API, post func(func()), show func(string, m
 	s := NewPlanSettings(api)
 	s.Post, s.ShowInJobs = post, show
 	d := ui.NewDrawer("Plan settings", s)
-	d.Kind, d.Fill = ui.DrawerPane, true
+	d.Kind, d.Fill, d.PaneW = ui.DrawerPane, true, 780
 	// The page reads the plans every 3 s while they show (mpLoad's poll).
 	stop := make(chan struct{})
 	d.OnClose = func() { s.closed = true; close(stop); s.net.Stop() }
