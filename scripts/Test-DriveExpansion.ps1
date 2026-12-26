@@ -7,7 +7,7 @@ $ast = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path -Literal
 if ($parse) { throw ($parse -join ' ') }
 $functions = $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)
 foreach ($fn in $functions) {
-    if ($fn.Name -in @('Get-GrowthRegistration','Get-GrowthKind','Get-GrowthPartKey','Get-GrowthDiskKey','Get-GrowthLetter','Read-GrowthFacts','Confirm-GrowthPartition','Move-GrowthRecovery','Invoke-GrowthPlan')) {
+    if ($fn.Name -in @('Get-GrowthRegistration','Get-GrowthKind','Get-GrowthPartKey','Get-GrowthDiskKey','Get-GrowthLetter','Get-GrowthVolumeKey','Read-GrowthFacts','Confirm-GrowthPartition','Move-GrowthRecovery','Invoke-GrowthPlan')) {
         . ([scriptblock]::Create($fn.Extent.Text))
     }
 }
@@ -30,12 +30,16 @@ function Get-Volume {
     param([Parameter(ValueFromPipeline=$true)]$InputObject,$DriveLetter)
     process {
         if ($InputObject) { return [pscustomobject]@{FileSystem='NTFS';HealthStatus='Healthy';Size=1GB;SizeRemaining=440MB} }
+        if ($script:old2012) {
+            # Windows Server 2012 and 2012 R2: no UniqueId on a volume.
+            return [pscustomobject]@{DriveType='Fixed';FileSystem='NTFS';HealthStatus='Healthy';DriveLetter='C';Path=$script:volumePath;Size=$script:primary.Size;SizeRemaining=40GB}
+        }
         return [pscustomobject]@{DriveType='Fixed';FileSystem='NTFS';HealthStatus='Healthy';DriveLetter='C';UniqueId='volume-001';Size=$script:primary.Size;SizeRemaining=40GB}
     }
 }
 function Get-CimInstance {
     param($ClassName,$Filter)
-    if ($ClassName -eq 'Win32_Volume') { return [pscustomobject]@{DirtyBitSet=$false;BlockSize=4096} }
+    if ($ClassName -eq 'Win32_Volume') { return [pscustomobject]@{DirtyBitSet=$false;BlockSize=4096;DeviceID=$script:volumeName} }
     if ($ClassName -eq 'Win32_ComputerSystemProduct') { return [pscustomobject]@{UUID='testmachine'} }
 }
 function Get-PartitionSupportedSize {
@@ -122,10 +126,27 @@ function Invoke-GrowthExample([string]$Failure,[bool]$Move) {
     }
     Write-Output ('PASS move=' + $Move + ' failure=' + $Failure)
 }
+$volumeOne = '\\?\Volume{11111111-1111-1111-1111-111111111111}\'
+$volumeTwo = '\\?\Volume{22222222-2222-2222-2222-222222222222}\'
+$script:old2012 = $false; $script:volumeName = $volumeOne; $script:volumePath = $volumeOne
 $originalSystemDrive = $env:SystemDrive
 try {
     $env:SystemDrive = 'C:'
     Invoke-GrowthExample '' $false
     Invoke-GrowthExample 'no-op' $false
     foreach ($scenario in @('','stale','encrypted','backup','image','register','resize','capacity')) { Invoke-GrowthExample $scenario $true }
+    # Windows Server 2012 and 2012 R2 (rule 475).
+    $script:old2012 = $true
+    Invoke-GrowthExample '' $false
+    foreach ($scenario in @('','stale','resize')) { Invoke-GrowthExample $scenario $true }
+    $reviewed = (Read-GrowthFacts 'C').layout
+    $script:volumeName = $volumeTwo; $script:volumePath = $volumeTwo
+    $other = Read-GrowthFacts 'C'
+    Assert-Growth (-not $other.block -and $other.layout -ne $reviewed) 'Another volume on the letter kept the reviewed layout.'
+    foreach ($case in @(@($volumeOne,$volumeTwo),@('',$volumeOne),@($volumeOne,''))) {
+        $script:volumeName = $case[0]; $script:volumePath = $case[1]
+        $bad = Read-GrowthFacts 'C'
+        Assert-Growth ([bool]$bad.block -and -not $bad.layout) 'A volume without one agreed identifier was accepted.'
+    }
+    Write-Output 'PASS Windows Server 2012 volume identity'
 } finally { $env:SystemDrive=$originalSystemDrive }

@@ -68,6 +68,20 @@ function Get-GrowthDiskKey($Disk) {
 function Get-GrowthPartKey($Part) {
     return ('{0}|{1}|{2}|{3}|{4}|{5}|{6}' -f $Part.PartitionNumber,$Part.Offset,$Part.Size,$Part.Guid,$Part.GptType,$Part.MbrType,(Get-GrowthLetter $Part))
 }
+# The volume's own identifier. Get-Volume has no UniqueId before Windows
+# Server 2016, so there it is the volume name that Windows gave this letter
+# (\\?\Volume{...}\). Every other source that names the volume must agree.
+function Get-GrowthVolumeKey($Volume,$Named,$Part) {
+    if ($Volume.UniqueId) { return [string]$Volume.UniqueId }
+    $form = '^\\\\\?\\Volume\{[0-9A-Fa-f-]{36}\}\\$'
+    $id = [string]$Named.DeviceID
+    if ($id -notmatch $form) { throw 'Windows does not give this volume a stable identifier. The drive cannot be extended.' }
+    $others = @(@($Volume.Path) + @($Part.AccessPaths) | Where-Object { [string]$_ -match $form })
+    if (-not $others.Count -or @($others | Where-Object { [string]$_ -ne $id }).Count) {
+        throw 'Windows names different volumes for this drive letter. Rescan before continuing.'
+    }
+    return $id
+}
 function Confirm-GrowthUnencrypted([string]$Letter) {
     # On Windows Server the BitLocker feature is optional. In its absence
     # the native target also requires a plain NTFS boot sector on the disk.
@@ -107,17 +121,18 @@ function Read-GrowthFacts([string]$Letter) {
             $disk.PartitionStyle -notin @('MBR','GPT') -or $disk.BusType -in @('Spaces','iSCSI','Fibre Channel') -or
             ($disk.BusType -eq 'File Backed Virtual' -and ($facts.system -or $disk.IsBoot -or $disk.IsSystem)) -or
             $os.IsReadOnly -or $os.IsOffline -or $os.IsHidden -or ($os.IsSystem -and -not $facts.system) -or
-            $vol.DriveType -ne 'Fixed' -or $vol.FileSystem -ne 'NTFS' -or $vol.HealthStatus -ne 'Healthy' -or -not $vol.UniqueId -or
+            $vol.DriveType -ne 'Fixed' -or $vol.FileSystem -ne 'NTFS' -or $vol.HealthStatus -ne 'Healthy' -or
             (Get-GrowthKind $disk $os) -ne 'data') {
             throw 'Only a healthy, writable, local basic NTFS drive on GPT or MBR can be extended.'
         }
         $wvol = @(Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $Letter + ":'"))
         if ($wvol.Count -ne 1 -or $wvol[0].DirtyBitSet -ne $false) { throw 'Windows cannot confirm a clean NTFS volume. Resolve filesystem errors first.' }
+        $volumeKey = Get-GrowthVolumeKey $vol $wvol[0] $os
         $facts.clusterBytes = [int64]$wvol[0].BlockSize
         if ($facts.clusterBytes -lt 512) { throw 'The NTFS allocation unit size could not be read.' }
         Confirm-GrowthUnencrypted $Letter
         $all = @(Get-Partition -DiskNumber $disk.Number | Sort-Object Offset)
-        $layout = @((Get-GrowthDiskKey $disk), [string]$vol.UniqueId)
+        $layout = @((Get-GrowthDiskKey $disk), $volumeKey)
         $following = $null
         foreach ($part in $all) {
             $layout += (Get-GrowthPartKey $part)
