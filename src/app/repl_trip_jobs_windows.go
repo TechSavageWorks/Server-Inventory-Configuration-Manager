@@ -39,7 +39,7 @@ func (t *tripRun) list(active string) (map[string]replJobView, error) {
 func (t *tripRun) checkSpec(d *tripDisc, spec replJobSpec) error {
 	if len(spec.Disks) != 1 || spec.CutoverAt != nil || spec.FilesOnly || spec.AllowLive || len(spec.Also) != 0 || spec.Receiver.Then != nil || len(spec.Receiver.Alternates) != 0 ||
 		spec.Receiver.Address != d.link.Address || vmNormalizeThumbprint(spec.Receiver.Thumbprint) != vmNormalizeThumbprint(d.link.Thumbprint) || len(spec.StopServices) != 1 || !strings.EqualFold(spec.StopServices[0], "MSSQLSERVER") ||
-		!spec.ShutdownAfterCutover || !spec.FullReadAtCutover || !spec.RescanFirst || spec.IntervalMinutes != 1440 || spec.NoStopFor != "" {
+		spec.FixedDisks || spec.KeepSharesWritable || !spec.ShutdownAfterCutover || !spec.FullReadAtCutover || !spec.RescanFirst || spec.IntervalMinutes != 1440 || spec.NoStopFor != "" {
 		return errors.New("job no longer matches the approved single-disk operation")
 	}
 	m := spec.Disks[0]
@@ -53,6 +53,9 @@ func (t *tripRun) checkSpec(d *tripDisc, spec replJobSpec) error {
 func (t *tripRun) save(d *tripDisc, spec replJobSpec) (replJobView, error) {
 	var empty replJobView
 	if _, err := t.list(""); err != nil {
+		return empty, err
+	}
+	if err := tripCapacity(t.ctx, t.agent, len(t.jobs), tripRemaining(d.tag)); err != nil {
 		return empty, err
 	}
 	if spec.ID != "" || spec.Receiver.Code == "" || spec.Receiver.Code != d.link.Code {
@@ -136,6 +139,9 @@ func (t *tripRun) decision(r rvRecord, tag string) rvConfirmation {
 	return q
 }
 func (t *tripRun) current(id, state string) (rvRecord, error) {
+	return t.currentPortState(id, state, nil)
+}
+func (t *tripRun) currentPortState(id, state string, checked *tripPortInspection) (rvRecord, error) {
 	s := t.app.rvStoreGet()
 	r, ok := s.Get(id)
 	if !ok || r.Agent != t.plan.Agent || r.Server != t.server || r.Access == nil || r.Access.Pending != "" || r.Access.State != state || r.Access.Choice != t.choice() ||
@@ -150,9 +156,15 @@ func (t *tripRun) current(id, state string) (rvRecord, error) {
 	if !r.Access.exact(h.Pair, id, state) {
 		return r, errAccessDrift
 	}
+	if checked != nil {
+		*checked = tripPortInspection{host: h, at: time.Now(), run: t.review.ID, record: nativeHash(r), seen: nativeHash(h)}
+	}
 	return r, nil
 }
 func (t *tripRun) access(tag string, r rvRecord, action, state string) (rvRecord, error) {
+	return t.accessPortState(tag, r, action, state, nil)
+}
+func (t *tripRun) accessPortState(tag string, r rvRecord, action, state string, checked *tripPortInspection) (rvRecord, error) {
 	q := t.decision(r, tag)
 	q.Confirm = r.Name
 	if err := t.intent(tag, map[string]any{"version": r.Access.Version, "operation": r.ID, "action": action, "next": state}); err != nil {
@@ -162,7 +174,7 @@ func (t *tripRun) access(tag string, r rvRecord, action, state string) (rvRecord
 	if err != nil {
 		return r, err
 	}
-	next, err := t.current(r.ID, state)
+	next, err := t.currentPortState(r.ID, state, checked)
 	if err != nil {
 		return r, err
 	}
@@ -257,10 +269,14 @@ func (t *tripRun) dispatch(d *tripDisc, r rvRecord, v replJobView, pre tripData)
 	if err = t.intent(d.tag+"-cutover", map[string]string{"id": job.Spec.ID, "revision": ready.Revision, "operation": r.ID}); err != nil {
 		return r, err
 	}
+	// The reviewed dispatcher is the only source of this binding. Ordinary
+	// plans and saved job settings cannot opt into it.
+	binding := tripDispatch{Review: nativeHash(t.review), Operation: r.ID, Revision: rvRevision(job.Spec), Back: back, At: t.review.At}
+	dispatch := context.WithValue(t.ctx, tripDispatchKey{}, binding)
 	if back {
-		err = t.app.rvReviewedCutover(t.ctx, t.agent, r.Agent, job)
+		err = t.app.rvReviewedCutover(dispatch, t.agent, r.Agent, job)
 	} else {
-		err = t.app.accessForward(t.ctx, t.c, t.agent, r, job)
+		err = t.app.accessForward(dispatch, t.c, t.agent, r, job)
 	}
 	if err != nil {
 		return r, err
@@ -301,6 +317,11 @@ func (t *tripRun) dispatch(d *tripDisc, r rvRecord, v replJobView, pre tripData)
 	}
 	if err = t.mark(d.tag+"-receipt", w.Receipt.Boundary); err != nil {
 		return r, err
+	}
+	if w.FinalDisk != nil {
+		if err = t.mark(d.tag+"-readback", *w.FinalDisk); err != nil {
+			return r, err
+		}
 	}
 	a, b := "Off", "Running"
 	if back {

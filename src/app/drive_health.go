@@ -18,8 +18,9 @@ const (
 const hpNone = -1 // a number this drive does not report
 
 type hpCheck struct {
-	Level int
-	Why   []string // what is wrong, worst first
+	Adapter string // the USB adapter that passes no report on
+	Level   int
+	Why     []string // what is wrong, worst first
 
 	Used    int   // percent of its rated life that is used up
 	Celsius int   // temperature now

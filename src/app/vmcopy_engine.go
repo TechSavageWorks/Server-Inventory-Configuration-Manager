@@ -65,6 +65,8 @@ type vmCopyState struct {
 	LiveSince time.Time `json:"liveSince,omitempty"`
 	// Proof is what was read back of the copy (vmcopy_proof.go).
 	Proof *vmCopyProof `json:"proof,omitempty"`
+	// Present only on the reply to a measured raw final round. Never a verification proof.
+	RawRead *vmFinalMeasure `json:"rawRead,omitempty"`
 }
 
 type vmCopyProgress struct {
@@ -371,7 +373,7 @@ func (s *vmLocalSink) keepOriginal(index int, offset int64, length int64, hash s
 	data := make([]byte, length)
 	actual := vmCopyZeroHash
 	if previous != vmCopyZeroHash {
-		if _, err := s.disk.ReadAt(data, offset); err != nil && err != io.EOF {
+		if err := vmReadTargetAt(s.disk, data, offset); err != nil {
 			return fmt.Errorf("reading %s to keep its recovery point: %w", s.target, err)
 		}
 		if !vmIsZero(data) {
@@ -444,6 +446,7 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 				disk.Close()
 				return nil, false, err
 			}
+			s.proof, s.unproven = nil, nil
 		}
 		if state.Seed != nil && state.Passes == 0 {
 			if err := saveVMCopyState(state); err != nil {
@@ -581,7 +584,9 @@ func (s *vmLocalSink) Close() error {
 	if s.disk == nil {
 		return nil
 	}
-	if s.state != nil {
+	// A failed or stopped comparison already has a durable hold. Close
+	// only the handles, including when saving the result was uncertain.
+	if s.state != nil && s.state.Writer != vmReceiverComparing {
 		saveVMCopyState(s.state)
 	}
 	s.journal.Close()
@@ -728,7 +733,7 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 	// (vmCopyReadAhead), so a slow source and a slow target overlap instead
 	// of taking turns. Chunks are still written one at a time, in order, and
 	// only this loop changes the record.
-	chunks, stopReading := vmCopyReadChunks(ctx, source, state, selected, options)
+	chunks, stopReading, sweep := vmSweepSource(ctx, source, sink, state, selected, options)
 	defer stopReading()
 	for index := range state.Hashes {
 		if !selected[index] {
@@ -742,6 +747,10 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		var item vmCopyChunk
 		select {
 		case item = <-chunks:
+			if ctx.Err() != nil {
+				_ = checkpoint()
+				return nil, ctx.Err()
+			}
 		case <-ctx.Done():
 			_ = checkpoint()
 			return nil, ctx.Err()
@@ -875,6 +884,16 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		progress.ResumeFailed = w.failed
 	}
 	result.State, result.Progress = *final, progress
+	if sweep != nil {
+		stopReading()
+		// Publish timing only on the returned, verified result. Do not change
+		// the disk record, a future comparison or the receiver's evidence.
+		if final.RawRead != nil && final.Verified && final.Complete {
+			measured := *final.RawRead
+			measured.Source = sweep
+			result.State.RawRead = &measured
+		}
+	}
 	result.StartedAt, result.FinishedAt = passStarted, finished
 	if d := finished.Sub(passStarted).Seconds(); d > 0 {
 		result.DurationSeconds = d
@@ -955,6 +974,9 @@ type vmCopyChunk struct {
 // at most vmCopyReadAhead ahead of the writer. stop ends the reader and
 // waits for it, so the source is never read after vmCopyTo returns.
 func vmCopyReadChunks(ctx context.Context, source io.ReaderAt, state *vmCopyState, selected []bool, options vmCopyOptions) (<-chan vmCopyChunk, func()) {
+	if options.Verify && selected != nil {
+		return vmOrderedChunks(ctx, source, state, selected, options.retryDelay)
+	}
 	readCtx, cancel := context.WithCancel(ctx)
 	out := make(chan vmCopyChunk, vmCopyReadAhead)
 	free := make(chan []byte, vmCopyReadAhead+1)
@@ -1070,11 +1092,63 @@ func vmReadFull(ctx context.Context, source io.ReaderAt, p []byte, offset int64,
 // loses its hash and the record is marked unfinished, so the next pass reads
 // it from the source again even when change tracking reports no change.
 func vmVerifyCopy(ctx context.Context, disk io.ReaderAt, state *vmCopyState) error {
-	all := make([]int, len(state.Hashes))
-	for index := range all {
-		all[index] = index
+	chunks, stop := vmOrderedChunks(ctx, disk, state, nil, 0)
+	defer stop()
+	return vmCompareAll(ctx, state, func(index int) (string, error) {
+		item, ok := <-chunks
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if !ok || item.index != index {
+			return "", errors.New("incomplete or out-of-order copy readback")
+		}
+		item.release()
+		return item.hash, item.err
+	})
+}
+
+func vmCompareAll(ctx context.Context, state *vmCopyState, read func(int) (string, error)) error {
+	report, _ := ctx.Value(vmVerifyProgressKey{}).(func(done, total int))
+	total := len(state.Hashes)
+	if report != nil {
+		report(0, total)
 	}
-	return vmVerifyChunks(ctx, disk, state, all)
+	bad, first := 0, int64(0)
+	for index, want := range state.Hashes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if report != nil && index > 0 && index%16 == 0 {
+			report(index, total)
+		}
+		offset := int64(index) * state.ChunkSize
+		got, err := read(index)
+		if err != nil {
+			return err
+		}
+		if got != want {
+			// Forget what the record says this chunk holds, so the next pass
+			// reads it from the source again whatever changed-block tracking
+			// reports (something wrote to the copy outside this application,
+			// and the source has not changed there).
+			state.Hashes[index] = ""
+			if bad == 0 {
+				first = offset
+			}
+			bad++
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if bad > 0 {
+		state.Complete, state.Verified = false, false
+		return fmt.Errorf("verification failed at %s: the copy does not match the source (%d of %d chunks differ; the next copy reads them again)", vmFormatBytes(first), bad, total)
+	}
+	if report != nil {
+		report(total, total)
+	}
+	return nil
 }
 
 // vmVerifyChunks does it for the given chunks only.
@@ -1100,14 +1174,10 @@ func vmVerifyChunks(ctx context.Context, disk io.ReaderAt, state *vmCopyState, c
 			length = state.Size - offset
 		}
 		chunk := buffer[:length]
-		if _, err := disk.ReadAt(chunk, offset); err != nil && err != io.EOF {
+		if err := vmReadTargetAt(disk, chunk, offset); err != nil {
 			return err
 		}
-		got := vmCopyZeroHash
-		if !vmIsZero(chunk) {
-			sum := sha256.Sum256(chunk)
-			got = hex.EncodeToString(sum[:])
-		}
+		got := vmOrderedHash(chunk)
 		if got != want {
 			// Forget what the record says this chunk holds, so the next pass
 			// reads it from the source again whatever changed-block tracking
@@ -1135,26 +1205,46 @@ func vmVerifyChunks(ctx context.Context, disk io.ReaderAt, state *vmCopyState, c
 // copy (a test failover booted it, or a failback copies back onto the
 // original disk): the next pass then sends exactly the chunks that differ.
 func vmRescanHashes(ctx context.Context, disk io.ReaderAt, state *vmCopyState, progress func(done, total int)) error {
-	buffer := make([]byte, state.ChunkSize)
-	for index := range state.Hashes {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if disk == nil || state == nil || state.Size <= 0 || state.ChunkSize <= 0 || state.ChunkSize > vhdxMaxBlockSize ||
+		int64(len(state.Hashes)) != 1+(state.Size-1)/state.ChunkSize {
+		return errors.New("the disk size and chunk count do not match. Check the copy record before rescanning")
+	}
+	// Close may save the record even after a failed read. Keep all the
+	// previous hashes until the complete ordered read and final callback
+	// have succeeded. Use the same bounded reader as full verification.
+	hashes := make([]string, len(state.Hashes))
+	chunks, stop := vmOrderedChunks(ctx, disk, state, nil, 0)
+	defer stop()
+	done := 0
+	for item := range chunks {
+		item.release()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		chunk := buffer[:vmChunkLength(state, index)]
-		if _, err := disk.ReadAt(chunk, int64(index)*state.ChunkSize); err != nil && err != io.EOF {
-			return fmt.Errorf("reading the target at %s: %w", vmFormatBytes(int64(index)*state.ChunkSize), err)
+		if item.err != nil {
+			return item.err
 		}
-		hash := vmCopyZeroHash
-		if !vmIsZero(chunk) {
-			sum := sha256.Sum256(chunk)
-			hash = hex.EncodeToString(sum[:])
+		if item.index != done || done >= len(hashes) || item.hash == "" {
+			return errors.New("the disk rescan returned an unexpected chunk. Check the copy before continuing")
 		}
-		state.Hashes[index] = hash
-		if progress != nil && (index%64 == 0 || index == len(state.Hashes)-1) {
-			progress(index+1, len(state.Hashes))
+		hashes[done] = item.hash
+		done++
+		if progress != nil && (item.index%64 == 0 || done == len(hashes)) {
+			progress(done, len(hashes))
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if done != len(hashes) {
+		return io.ErrUnexpectedEOF
+	}
+	copy(state.Hashes, hashes)
 	state.Complete, state.Verified, state.ChangeID = false, false, ""
+	state.Proof, state.RawRead = nil, nil
 	return nil
 }
 
@@ -1167,6 +1257,8 @@ func (s *vmLocalSink) Rescan(ctx context.Context, progress func(done, total int)
 	if s.disk == nil || s.state == nil {
 		return errors.New("the copy is not open")
 	}
+	// Even a stopped rescan means the old comparison is no longer evidence.
+	s.proof, s.unproven, s.state.Proof = nil, nil, nil
 	if err := vmRescanHashes(ctx, s.disk, s.state, progress); err != nil {
 		return err
 	}

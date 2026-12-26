@@ -81,7 +81,15 @@ type mvShell struct {
 	OpenLogs    func() error
 	// Quit closes the window without asking again.
 	Quit func()
+	// Limited says that this copy has no administrator rights. Elevate opens
+	// another one that has them; it answers when Windows started that copy.
+	Limited bool
+	Elevate func(args ...string) error
+	// First is the page to open with, Pending one where something waits to be
+	// finished; both count from 1, and 0 is none.
+	First, Pending int
 
+	asked  bool // Windows is asking the person now
 	toast  *screens.Toaster
 	asking *ui.Dialog
 }
@@ -117,7 +125,11 @@ func (s *mvScreen) setTheme(theme string) {
 
 func (s *mvScreen) openSettings() {
 	h := s.shell
-	screens.OpenDriveSettings(s.Ctx(), h.Upd, h.Prefs.theme(), s.setTheme, func() {
+	start := screens.DriveStart{Always: h.Prefs.alwaysAdmin(), OnAlways: s.setAlwaysAdmin}
+	if h.Limited {
+		start.Restart = func() { s.elevate() }
+	}
+	screens.OpenDriveSettings(s.Ctx(), h.Upd, h.Prefs.theme(), s.setTheme, start, func() {
 		if err := h.OpenLogs(); err != nil {
 			h.toast.Notice(err.Error(), true)
 		}
@@ -127,6 +139,7 @@ func (s *mvScreen) openSettings() {
 // attach puts the theme button, Settings and the update bar in the window.
 func (s *mvScreen) attach(h *mvShell) {
 	s.shell = h
+	s.space.opt.load(h.Prefs)
 	h.toast = screens.NewToaster(func() *ui.Ctx { return s.Ctx() })
 	h.Upd.Post = func(f func()) { s.Post(f) }
 	h.Upd.Relayout = func() { s.Relay() }
@@ -174,11 +187,11 @@ func (s *mvScreen) mayClose(refusal string) bool {
 		title, yes = "Stop the catch-up and close?", "Stop and close"
 		text = "The new drive is still being brought up to date. Your Windows drive is not changed."
 		if s.eng.Status().Erased {
-			text += " The new drive cannot start until you copy Windows to it again."
+			text += " The new drive cannot start until you open Drive Toolkit again and press Continue."
 		}
 	case s.eng.Status().Running:
 		title, yes = "Stop the copy and close?", "Stop and close"
-		text = "Windows is still being copied. Your Windows drive is not changed. The new drive stays unusable until you copy again."
+		text = "Windows is still being copied. Your Windows drive is not changed. The new drive cannot start yet. To finish it, open Drive Toolkit again and press Continue."
 	case s.eng.CleanStatus().Cleaning:
 		title, yes = "Stop the clean-up and close?", "Stop and close"
 		text = "Windows is still removing files. What is already removed stays removed."
@@ -206,7 +219,7 @@ func (s *mvScreen) mayClose(refusal string) bool {
 
 // mvInstallBlock says why an update cannot be installed now.
 func mvInstallBlock(eng mvEngine, refusal string) error {
-	if refusal != "" || eng.Status().Running || eng.ShiftStatus().Running || eng.CleanStatus().Cleaning {
+	if refusal != "" || eng.Status().Running || eng.ShiftStatus().Running || eng.PartStatus().Running || eng.CleanStatus().Cleaning || eng.FilesStatus().changing() {
 		return errors.New(screens.UpdBusy)
 	}
 	return nil

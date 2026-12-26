@@ -43,7 +43,17 @@ For a healthy rehearsal on this one isolated pair, the [foreground controller](P
 
 ### What the lab verified
 
+**Windows 3.6.63.** Follow the [build, starting inventory and measurements](VALIDATION.md#december-26-windows-3663-round-trip) for the run after the disk comparison fix. Keep the earlier results with the build that produced them. Check the last successful client write on each owner, all queued work, the returned data and the independent recovery copy before closing the run.
+
+**Interrupted disk comparison.** The [receiver tests](VALIDATION.md#december-26-incomplete-target-reads) cover incomplete reads, cancellation and shutdown. If a comparison stops, check disk health and identity before starting a fresh comparison. A saved progress count cannot authorize writes. Keep the previous owner and recovery copy protected.
+
+**December 26 follow-up.** The [standard Windows retest](VALIDATION.md#december-26-online-copy-and-cutover-results) completed the round trip unattended with 1,165 new file and SQL pairs. The online copies took about 14 and 15 minutes. The client went 23 min 19.222 s and 16 min 52.904 s between confirmed writes. Measure both intervals because an open port alone does not prove a successful write. Plan for a write interruption in each direction. If a client cannot prove that all submitted writes finished, hold the move. Verify ownership and reconcile every submitted request before a new recovery decision.
+
 The [initial Windows tests](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses. The [December 17 reference run](VALIDATION.md#december-17-reference-run) verified the integrated controller and application checks for [this migration project](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847).
+
+**December 25 standard build.** The [unattended test under continuous demand](VALIDATION.md#december-25-standard-windows-round-trip) verified all 3,090 new file and SQL pairs, all prior workload data and the renewed standby. The client queued work through both interruptions. The first online copy approached the time limit. The result applies to one isolated pair and the recorded unsigned development executable.
+
+**Performance follow-up.** The online copy now groups adjacent diagnostic records. In a fresh client-drain rehearsal, the controller checks the recovery archive during the return copy while clients can still write. It also checks that both clients are blocked while it verifies the server inventory. Keep the [baseline timings](VALIDATION.md#december-25-standard-windows-round-trip) separate from new measurements. Count queued requests and verify every file and SQL row on each new owner.
 
 **Verified on December 18.** The [local 3.6.13 build](VALIDATION.md#december-18-verified-unattended-round-trip) completed the move, return and renewed protection in one foreground invocation. The original served all 16 files and 15 SQL rows. Both client roles matched all 24 port checks. At closeout the original was the sole writer, the standby and observer were off, and all 19 jobs were paused. The verified point is a snapshot. Recheck the live owner and point before a new trial. Retain both earlier holds and all claims. Never replay an invocation.
 
@@ -83,6 +93,7 @@ Use a disposable pair, independent recovery media and one dedicated Hyper-V host
 
 ## Resume here
 
+- **2026-12-25 · Phase 7.** [The standard build passed both directions](VALIDATION.md#december-25-standard-windows-round-trip) after [#1380](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1380). Compare online copy time, final sync and the client write gap separately in the next test. Preserve the current 63 paused jobs, all archived definitions and previous holds. Start with at most 61 jobs on a [fresh fixture](PHASE7_ISOLATED_ROUND_TRIP.md#space-and-workload-options), a verified protected point and a new review. Keep every restart, test admission and ordinary access decision separate.
 - **2026-12-20 · Phase 7.** [Measured move and assisted return](VALIDATION.md#december-20-file-share-and-sql-workload) verified. All 41 jobs were paused. The single-pair workload is complete. Two simultaneous pairs and split hosts have software coverage only. A live split-host pair is unsupported. Use a separate fixture to repeat the earlier server-local SQL writer test. Never resume the held invocation.
 - **2026-12-19 · Phase 7.** [Background checks completed on both legs](VALIDATION.md#december-19-closed-console-exercise). A separate review resolved a test console hold. Preserve the original held attempt. Verify the current writer, paused jobs and protected disk again before new work.
 

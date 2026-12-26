@@ -400,7 +400,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	switch action {
 	case "hello":
 		host, _ := os.Hostname()
-		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS, "capabilities": mcAgentCapabilities()}
+		answer := map[string]interface{}{"jobLimit": replMaxJobs, "app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS, "capabilities": mcAgentCapabilities()}
 		if replSelfUpdateSupportedFn() {
 			answer["directUpdate"] = true
 		}
@@ -849,6 +849,7 @@ func (c *replAgentClient) callWith(ctx context.Context, httpClient *http.Client,
 }
 
 type replAgentHello struct {
+	JobLimit     int      `json:"jobLimit,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	App          string   `json:"app"`
 	Version      string   `json:"version"`

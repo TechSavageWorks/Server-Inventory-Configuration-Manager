@@ -4,12 +4,12 @@ Read this file and `DEVELOPMENT_HANDOFF.md` before making changes, then [`docs/R
 
 ## Where the full rules are
 
-This file is the short version, kept small enough for every agent to load whole. The full text of every numbered rule (1 to 451) lives in [`docs/agents/`](docs/agents/README.md), word for word and under the same numbers, so "rule N" in commits, code comments, pull requests and notes still means that rule.
+This file is the short version, kept small enough for every agent to load whole. The full text of every numbered rule (1 to 472) lives in [`docs/agents/`](docs/agents/README.md), word for word and under the same numbers, so "rule N" in commits, code comments, pull requests and notes still means that rule.
 
 - **Find rule N:** [the rule index](docs/agents/README.md) lists every rule with its title and link. The rules sit ten to a file in `docs/agents/rules/` (rule 57 is in `051-060.md`, anchor `#rule-57`). A few numbers were used twice; the second is `#rule-N-2`.
 - **Before you change a feature, read its rules.** Search `docs/agents/rules/` for the feature, file or function you are touching (for example `grep -rn "repl_job.go" docs/agents/rules`) and read every rule it names. Those rules hold the owner's decisions, field incidents and required tests.
 - Build, release, layout and topic notes in full: [working notes](docs/agents/working-notes.md). Old release preparation paragraphs: [release preparation history](docs/agents/release-preparation-history.md).
-- **Adding a rule:** give it the next free number (452 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
+- **Adding a rule:** give it the next free number (473 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
 
 ## Standing release rules
 
@@ -54,6 +54,7 @@ Each line is a summary; the rule numbered at its end has the full text.
 
 ## Branches, CI and releases
 
+- Publish verified SIMM fixes as stable updates when ready, without a second request to ship them. Keep all release checks and require user action to install (rule 467).
 - Fixes go through `release/next`: branch from it, open the pull request into it, squash-merge on green checks (no approval needed); one "Next release batch" pull request takes the batch to `main` with a merge commit. Never rebase or force-push `release/next` (rule 57).
 - CI tests the same source on Windows once: files no Windows test reads are left out of the fingerprint (`scripts/ci_fingerprint.sh`), so documentation-only changes skip the Windows jobs (rule 85). Windows jobs run on the owner's Server2025 runners through `scripts/ci_pick_runner.sh`; never hard-code a runner (rule 179).
 - Releases run the quick set on the signed build (build, signing, native install, preview); the full suite runs in CI on every pull request, and the published-upgrade check runs nightly (rule 183). Never re-run checks that already passed on the same tree.

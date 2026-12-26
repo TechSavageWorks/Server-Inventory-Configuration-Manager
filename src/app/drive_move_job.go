@@ -69,52 +69,10 @@ type mvStatus struct {
 	Checked  int64
 	Total    int64
 	Rate     float64 // bytes a second, copy and check together
+	Stalls   int     // times the new drive stopped answering for a while
 	Error    string
 	Notes    []string
 	Log      string
-}
-
-// mvEngine is everything the window asks of Windows.
-type mvEngine interface {
-	Read() (mvFacts, error)
-	Start(mvPlan) error
-	Status() mvStatus
-	Cancel()
-	// CatchUp brings a finished copy on a drive up to date. Status and
-	// Cancel are those of the copy.
-	CatchUp(disk int) error
-	// Switch turns the computer off to swap the drives, or with keep
-	// restarts it once from the drive with the finished copy.
-	Switch(disk int, keep bool) error
-	// Moved is the record when this Windows runs from a finished copy.
-	Moved() *mvMoved
-	// Settle finishes the first start; the notes say what is left.
-	Settle() ([]string, error)
-	StartHere() error
-	// UseOld takes the old drive offline ("offline"), or connects it for
-	// reading only ("read") or as a normal drive ("use").
-	UseOld(how string) error
-
-	// Shift moves a partition by so many bytes inside its drive; it can be
-	// paused at any moment and continued later, also after a power cut.
-	Shift(disk int, guid string, by int64) error
-	ContinueShift() error
-	PauseShift()
-	ShiftStatus() mvStatus
-	Shifting() (*shJob, error)
-
-	// Scan finds what uses a volume's space; it only reads.
-	Volumes() ([]spVolume, error)
-	Scan(letter string) error
-	ScanStatus() spScan
-	StopScan()
-	Show(path string) error
-	// Measure finds what Windows can clean up on a volume and how much
-	// that frees; Clean removes only the named ones.
-	Measure(letter string) error
-	Clean(letter string, keys []string) error
-	StopClean()
-	CleanStatus() spCleanStatus
 }
 
 type mvJob struct {
@@ -125,6 +83,7 @@ type mvJob struct {
 	done   chan struct{}
 	mark   time.Time
 	marked int64
+	froze  time.Time
 }
 
 func (j *mvJob) begin(plan mvPlan) (context.Context, error) {
@@ -146,10 +105,17 @@ func (j *mvJob) set(f func(*mvStatus)) {
 }
 
 // moved counts copied or checked bytes and keeps the speed of the last few
-// seconds.
-func (j *mvJob) moved(half string, bytes int64) {
+// seconds. It says when the new drive stopped answering once more.
+func (j *mvJob) moved(half string, bytes int64) (froze bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if half == "stall" {
+		if now := mvNow(); now.Sub(j.froze) > 2*time.Second { // several requests can wait for the same one
+			j.st.Stalls++
+			j.froze, froze = now, true
+		}
+		return froze
+	}
 	if half == "check" {
 		j.st.Checked += bytes
 	} else {
@@ -158,7 +124,7 @@ func (j *mvJob) moved(half string, bytes int64) {
 	now := time.Now()
 	if j.mark.IsZero() {
 		j.mark = now
-		return
+		return false
 	}
 	j.marked += bytes
 	if took := now.Sub(j.mark).Seconds(); took >= 3 {
@@ -168,6 +134,7 @@ func (j *mvJob) moved(half string, bytes int64) {
 		}
 		j.st.Rate, j.mark, j.marked = rate, now, 0
 	}
+	return false
 }
 
 func (j *mvJob) finish(err error) {
@@ -205,3 +172,6 @@ func (j *mvJob) stop(wait bool) {
 		<-done
 	}
 }
+
+// count is moved for work that does not look for a drive that freezes.
+func (j *mvJob) count(half string, bytes int64) { j.moved(half, bytes) }

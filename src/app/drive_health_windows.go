@@ -8,7 +8,9 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -29,8 +31,8 @@ func hpReadAll(disks []mvDisk) {
 	}
 	answers := make(chan answer, len(disks))
 	for i := range disks {
-		i, number := i, disks[i].Number
-		go func() { answers <- answer{i, hpReadDrive(number)} }()
+		i, d := i, disks[i]
+		go func() { answers <- answer{i, hpReadDrive(d.Number, d.Bus, d.Device)} }()
 		empty := hpEmpty()
 		disks[i].Check = &empty
 	}
@@ -49,7 +51,7 @@ wait:
 	}
 }
 
-func hpReadDrive(number int) hpCheck {
+func hpReadDrive(number int, bus, device string) hpCheck {
 	path, err := windows.UTF16PtrFromString(fmt.Sprintf(`\\.\PhysicalDrive%d`, number))
 	if err != nil {
 		return hpEmpty()
@@ -74,7 +76,76 @@ func hpReadDrive(number int) hpCheck {
 			return check
 		}
 	}
+	if bus == "USB" {
+		adapter := hpUSBParent(device)
+		if check, ok := hpThrough(hpBridgeOf(adapter), func(a hpAsk) []byte { return hpSCSI(h, a) }); ok {
+			return check
+		}
+		silent := hpEmpty()
+		silent.Adapter = "unknown"
+		if parts := strings.Split(adapter, `\\`); len(parts) > 1 {
+			silent.Adapter = parts[1]
+		}
+		return silent
+	}
 	return hpEmpty()
+}
+
+var (
+	hpConfig = windows.NewLazySystemDLL("cfgmgr32.dll")
+	hpLocate = hpConfig.NewProc("CM_Locate_DevNodeW")
+	hpParent = hpConfig.NewProc("CM_Get_Parent")
+	hpName   = hpConfig.NewProc("CM_Get_Device_IDW")
+)
+
+// hpUSBParent finds the USB adapter a drive hangs on.
+func hpUSBParent(device string) string {
+	name, err := windows.UTF16PtrFromString(device)
+	if err != nil || device == "" {
+		return ""
+	}
+	var node uint32
+	if r, _, _ := hpLocate.Call(uintptr(unsafe.Pointer(&node)), uintptr(unsafe.Pointer(name)), 0); r != 0 {
+		return ""
+	}
+	for up := 0; up < 3; up++ {
+		if r, _, _ := hpParent.Call(uintptr(unsafe.Pointer(&node)), uintptr(node), 0); r != 0 {
+			return ""
+		}
+		var id [201]uint16
+		if r, _, _ := hpName.Call(uintptr(node), uintptr(unsafe.Pointer(&id[0])), uintptr(len(id)), 0); r != 0 {
+			return ""
+		}
+		if text := windows.UTF16ToString(id[:]); strings.HasPrefix(strings.ToUpper(text), `USB\VID_`) {
+			return text
+		}
+	}
+	return ""
+}
+
+// hpSCSI sends one of hpThrough's commands to a USB adapter.
+func hpSCSI(h windows.Handle, a hpAsk) []byte {
+	const (
+		ioctlSCSIPassThrough     = 0x0004D004
+		head, sense, data, total = 56, 32, 56 + 32, 56 + 32 + 512
+	)
+	b := make([]byte, total) // SCSI_PASS_THROUGH, the sense data, the data
+	binary.LittleEndian.PutUint16(b, head)
+	b[6], b[7] = byte(len(a.CDB)), sense
+	if a.Send == nil {
+		b[8] = 1 // data comes in
+	}
+	binary.LittleEndian.PutUint32(b[12:], 512)
+	binary.LittleEndian.PutUint32(b[16:], 5) // seconds
+	binary.LittleEndian.PutUint64(b[24:], data)
+	binary.LittleEndian.PutUint32(b[32:], head)
+	copy(b[36:52], a.CDB)
+	copy(b[data:], a.Send)
+	var n uint32
+	if windows.DeviceIoControl(h, ioctlSCSIPassThrough, &b[0], total, &b[0], total, &n, nil) != nil || b[2] != 0 {
+		return nil // b[2] is the drive's status
+	}
+	return b[data:]
 }
 
 // hpNVMeLog asks for the health log with Windows' own NVMe pass-through.

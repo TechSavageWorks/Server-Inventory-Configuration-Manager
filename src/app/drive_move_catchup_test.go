@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"math/rand"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -167,8 +169,30 @@ func TestMoveWindowCatchUp(t *testing.T) {
 	m.until("the drive list", func() bool { return m.s.facts != nil })
 	m.shows("Windows was copied to it on")
 	m.shot("10-found")
-	m.press("Start from it…")
-	m.s.keep = 1
+	// Chosen like any other drive it still leads with the earlier copy, and
+	// whoever goes on to the page that erases is told once more.
+	m.shows("[Erase and start over…]", "[Catch up…]")
+	if strings.Contains(m.text(), "[Review]") {
+		t.Fatal("the drive with the copy leads to erasing it")
+	}
+	m.press("Erase and start over…")
+	m.shows("You do not have to erase it", "[Catch up…]", "[Erase and copy]")
+	m.shot("10-review")
+	m.press("Catch up…")
+	m.press("Catch up only")
+	if len(e.caught) != 1 || !m.s.stay {
+		t.Fatalf("%v", e.caught)
+	}
+	e.set(mvStatus{Catching: true, Done: true, Erased: true, Step: mvCatchBoot, Changed: 5 * growMiB})
+	m.until("the end", func() bool { return !m.s.st.Running })
+	m.shows("is up to date", "[Catch up only]")
+	if e.keep != nil || m.s.leaving {
+		t.Fatal("Catch up only started from the new drive")
+	}
+	e.caught = nil
+	m.s.useCopy(m.s.target)
+	m.shows("Catch up and turn off") // it still hangs on a USB cable
+	m.s.target.Bus = "NVMe"
 	m.s.render()
 	m.shows("Bring the latest changes over first", "Restart without the changes")
 	m.shot("10-start")
@@ -195,6 +219,9 @@ func TestMoveWindowCatchUp(t *testing.T) {
 
 	// Stopped while writing: the new drive cannot be started.
 	m.press("Catch up and restart")
+	if m.s.stay {
+		t.Fatal("it would not restart")
+	}
 	e.set(mvStatus{Catching: true, Step: mvCatchCopy, Erased: true, Error: "The new drive is gone"})
 	m.until("the failure", func() bool { return !m.s.st.Running })
 	m.shows("The new drive is gone", "cannot start until the catch-up is finished", "Copy everything again")
@@ -207,4 +234,157 @@ func TestMoveWindowCatchUp(t *testing.T) {
 	}
 	m.shows("900 MB had changed")
 	m.shot("10-done")
+}
+
+// mvHalfFacts is a computer with a copy that stopped at its last step: all
+// partitions are there, the start partition is still an ordinary one.
+func mvHalfFacts() mvFacts {
+	f := mvCopiedFacts()
+	d := mvHalfDisk(&f)
+	d.Copy = nil
+	for i := range d.Parts {
+		if d.Parts[i].Kind != "reserved" {
+			d.Parts[i].Kind = "data"
+		}
+	}
+	return f
+}
+
+func mvHalfDisk(f *mvFacts) *mvDisk {
+	source, _ := f.source()
+	for i := range f.Disks {
+		if d := &f.Disks[i]; d.Number != source.Number && len(d.Parts) > 0 && strings.HasPrefix(d.Parts[0].GUID, "new-") {
+			return d
+		}
+	}
+	panic("no copy")
+}
+
+func TestMoveFindsAnUnfinishedCopy(t *testing.T) {
+	f := mvHalfFacts()
+	d := mvHalfDisk(&f)
+	plan, err := mvHalfPlan(f, d.Number)
+	if err != nil || plan.windows() == nil || plan.windows().GUID != d.Parts[len(d.Parts)-1].GUID || plan.windows().Volume == "" {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	for i, p := range plan.Parts {
+		if p.GUID != d.Parts[i].GUID || p.Offset != d.Parts[i].Offset || p.Bytes != d.Parts[i].Bytes {
+			t.Fatalf("%+v is not %+v", p, d.Parts[i])
+		}
+	}
+	// A slot inside gives it another number, name, serial and bus, and
+	// Windows may give it a letter.
+	d.Name, d.Serial, d.UniqueID, d.Bus, d.Number = "The same SSD", "real serial", "eui.1", "NVMe", 42
+	d.Parts[len(d.Parts)-1].Letter = "Q"
+	if _, err := mvHalfPlan(f, 42); err != nil {
+		t.Fatal(err)
+	}
+	// Gone for a moment, it is followed by its partitions.
+	d.Parts[len(d.Parts)-1].Volume = `\\?\Volume{another}\`
+	found, ok := mvFollow(f, plan)
+	if !ok || found.Target.Number != 42 || found.windows().Volume != `\\?\Volume{another}\` || plan.windows().Volume == found.windows().Volume {
+		t.Fatalf("%t %+v", ok, found)
+	}
+	d.Offline = true
+	if _, ok := mvFollow(f, plan); ok {
+		t.Fatal("an offline drive was used")
+	}
+	for name, change := range map[string]func(f *mvFacts, d *mvDisk){
+		"finished":        func(f *mvFacts, d *mvDisk) { d.Parts[0].Kind = "start" },
+		"offline":         func(f *mvFacts, d *mvDisk) { d.Offline = true },
+		"a partition out": func(f *mvFacts, d *mvDisk) { d.Parts = d.Parts[:len(d.Parts)-1] },
+		"one more":        func(f *mvFacts, d *mvDisk) { d.Parts = append(d.Parts, mvPart{Kind: "data", GUID: "x"}) },
+		"moved":           func(f *mvFacts, d *mvDisk) { d.Parts[2].Offset += growMiB },
+		"resized":         func(f *mvFacts, d *mvDisk) { d.Parts[2].Bytes += growMiB },
+		"too small":       func(f *mvFacts, d *mvDisk) { d.Parts[len(d.Parts)-1].Bytes = growGiB },
+		"MBR":             func(f *mvFacts, d *mvDisk) { d.Style = "MBR" },
+		"another purpose": func(f *mvFacts, d *mvDisk) { d.Parts[len(d.Parts)-1].Kind = "other" },
+		"page file":       func(f *mvFacts, d *mvDisk) { d.PageFile = true },
+		"other sectors":   func(f *mvFacts, d *mvDisk) { d.Sector = 4096 },
+	} {
+		f := mvHalfFacts()
+		d := mvHalfDisk(&f)
+		change(&f, d)
+		if _, err := mvHalfPlan(f, d.Number); err == nil {
+			t.Errorf("%s: taken for an unfinished copy", name)
+		}
+	}
+	f = mvTestFacts()
+	for _, d := range f.Disks {
+		if _, err := mvHalfPlan(f, d.Number); err == nil {
+			t.Errorf("%s has no copy", d.Name)
+		}
+	}
+}
+
+// frozen answers nothing for a while, as a USB drive that Windows resets.
+type mvFrozen struct {
+	io.ReaderAt
+	busy, most *atomic.Int64
+	freeze     func(at int64)
+	longest    *atomic.Int64
+}
+
+func (f mvFrozen) Lanes() int { return 8 }
+
+func (f mvFrozen) ReadAt(p []byte, off int64) (int, error) {
+	n := f.busy.Add(1)
+	defer f.busy.Add(-1)
+	for was := f.most.Load(); n > was && !f.most.CompareAndSwap(was, n); was = f.most.Load() {
+	}
+	f.freeze(off)
+	if n := int64(len(p)); n > f.longest.Load() {
+		f.longest.Store(n)
+	}
+	return f.ReaderAt.ReadAt(p, off)
+}
+
+func TestMoveFreezingDrive(t *testing.T) {
+	var clock atomic.Int64
+	mvNow = func() time.Time { return time.Unix(clock.Load(), 0) }
+	defer func() { mvNow = time.Now }()
+	data := make([]byte, 40*mvChunk)
+	ranges := []vmCopyRange{{Start: 0, Length: int64(len(data))}}
+	busy, most := &atomic.Int64{}, &atomic.Int64{}
+	longest := &atomic.Int64{}
+	calm := int64(20 * mvChunk) // by here the requests from before the freeze are answered
+	dst := mvFrozen{&mvMemory{data: append([]byte{}, data...)}, busy, most, func(at int64) {
+		if at == 2*mvChunk {
+			clock.Add(21)
+		}
+		if at == calm {
+			most.Store(1)
+			longest.Store(0)
+		}
+	}, longest}
+	j := &mvJob{}
+	differ, err := mvDiffer(context.Background(), &mvMemory{data: data}, dst, ranges, func(half string, n int64) { j.moved(half, n) })
+	if err != nil || len(differ) != 0 {
+		t.Fatal(differ, err)
+	}
+	if st := j.status(); st.Stalls != 1 || st.Copied != int64(len(data)) {
+		t.Errorf("%d freezes, %d bytes", st.Stalls, st.Copied)
+	}
+	if longest.Load() != mvGentle {
+		t.Errorf("%d bytes at a time after the freeze", longest.Load())
+	}
+	if most.Load() != 1 {
+		t.Errorf("%d requests at a time after the freeze", most.Load())
+	}
+}
+
+func TestMoveWindowSaysTheDriveFreezes(t *testing.T) {
+	s := &mvScreen{target: mvDisk{Name: "Example USB 4 TB", Bus: "USB"}}
+	s.st = mvStatus{Running: true, Catching: true, Stalls: 1}
+	if got := s.freezes(); got != "" {
+		t.Error(got)
+	}
+	s.st.Stalls = 3
+	if got := s.freezes(); !strings.Contains(got, "Example USB 4 TB stopped answering 3 times") || !strings.Contains(got, "USB hub") {
+		t.Error(got)
+	}
+	s.target.Bus = "NVMe"
+	if got := s.freezes(); got == "" || strings.Contains(got, "USB hub") {
+		t.Error(got)
+	}
 }
