@@ -7,7 +7,7 @@ $ast = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path -Literal
 if ($parse) { throw ($parse -join ' ') }
 $functions = $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)
 foreach ($fn in $functions) {
-    if ($fn.Name -in @('Get-GrowthRegistration','Get-GrowthKind','Get-GrowthPartKey','Get-GrowthDiskKey','Get-GrowthLetter','Get-GrowthVolumeKey','Read-GrowthFacts','Confirm-GrowthPartition','Move-GrowthRecovery','Invoke-GrowthPlan')) {
+    if ($fn.Name -in @('Invoke-GrowthNative','Get-GrowthRegistration','Get-GrowthKind','Get-GrowthPartKey','Get-GrowthDiskKey','Get-GrowthLetter','Get-GrowthVolumeKey','Read-GrowthFacts','Confirm-GrowthPartition','Move-GrowthRecovery','Invoke-GrowthPlan')) {
         . ([scriptblock]::Create($fn.Extent.Text))
     }
 }
@@ -150,3 +150,14 @@ try {
     }
     Write-Output 'PASS Windows Server 2012 volume identity'
 } finally { $env:SystemDrive=$originalSystemDrive }
+# A Windows tool that writes its success line to the error stream did not fail
+# (reagentc on Windows Server 2012 R2); its exit code still counts.
+$shell = if ([Environment]::OSVersion.Platform -eq 'Win32NT') { @((Join-Path $env:SystemRoot 'System32\cmd.exe'),'/c') } else { @('/bin/sh','-c') }
+$run = Invoke-GrowthNative $shell[0] @($shell[1],'echo done>&2')
+Assert-Growth ($run.Code -eq 0 -and ($run.Lines -join '') -match 'done') 'A success line on the error stream counted as a failure.'
+$run = Invoke-GrowthNative $shell[0] @($shell[1],'exit 3')
+Assert-Growth ($run.Code -eq 3) 'A failed tool counted as a success.'
+$run = Invoke-GrowthNative (Join-Path ([IO.Path]::GetTempPath()) 'simm-no-such-tool.exe') @('/info')
+Assert-Growth ($run.Code -ne 0) 'A missing tool counted as a success.'
+Assert-Growth ($ErrorActionPreference -eq 'Stop') 'Errors no longer stop the engine.'
+Write-Output 'PASS native tool output'

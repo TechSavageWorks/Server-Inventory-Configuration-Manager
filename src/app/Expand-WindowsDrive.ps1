@@ -31,10 +31,19 @@ function Get-GrowthHash([string]$Path) {
     try { return ([BitConverter]::ToString($hash.ComputeHash($stream))).Replace('-','') }
     finally { $stream.Dispose(); $hash.Dispose() }
 }
+# Only the exit code says whether a Windows tool failed. Some write their
+# success line to the error stream (reagentc on Windows Server 2012 R2), and
+# Windows PowerShell stops on that line while errors are set to stop.
+function Invoke-GrowthNative([string]$Path,[string[]]$Options) {
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = -1
+    $lines = @(& $Path @Options 2>&1 | ForEach-Object { [string]$_ })
+    return @{ Code = $global:LASTEXITCODE; Lines = $lines }
+}
 function Invoke-GrowthReagent([string[]]$Options) {
-    $lines = & (Join-Path $env:SystemRoot 'System32\reagentc.exe') @Options 2>&1
-    if ($LASTEXITCODE -ne 0) { throw ('Windows Recovery could not complete ' + $Options[0] + '. ' + ($lines -join ' ').Trim()) }
-    return ($lines -join [Environment]::NewLine)
+    $run = Invoke-GrowthNative (Join-Path $env:SystemRoot 'System32\reagentc.exe') $Options
+    if ($run.Code -ne 0) { throw ('Windows Recovery could not complete ' + $Options[0] + '. ' + ($run.Lines -join ' ').Trim()) }
+    return ($run.Lines -join [Environment]::NewLine)
 }
 function Get-GrowthRegistration {
     $text = Invoke-GrowthReagent @('/info')
@@ -214,8 +223,8 @@ function Save-GrowthImage($Old) {
     }
     $image = Join-Path $script:backup 'Winre.wim'
     if ((Get-Item -LiteralPath $image -Force).Length -lt 16MB) { throw 'No usable Windows Recovery image was found.' }
-    $null = & (Join-Path $env:SystemRoot 'System32\dism.exe') /English /Get-WimInfo ("/WimFile:" + $image) /Index:1 2>&1
-    if ($LASTEXITCODE -ne 0) { throw 'Windows could not open the saved recovery image. The original partition is intact.' }
+    $run = Invoke-GrowthNative (Join-Path $env:SystemRoot 'System32\dism.exe') @('/English','/Get-WimInfo',("/WimFile:" + $image),'/Index:1')
+    if ($run.Code -ne 0) { throw 'Windows could not open the saved recovery image. The original partition is intact.' }
     Write-GrowthStep ('Recovery image copied and SHA-256 verified in ' + $script:backup)
     return Get-GrowthHash $image
 }
@@ -272,8 +281,8 @@ function Set-GrowthRecoveryType($Part,[string]$Key) {
     } else { $cmds += 'set id=27' }
     $cmds += 'detail partition'
     [IO.File]::WriteAllLines($file,[string[]]$cmds,[Text.Encoding]::ASCII)
-    $text = & (Join-Path $env:SystemRoot 'System32\diskpart.exe') /s $file 2>&1
-    if ($LASTEXITCODE -ne 0 -or ($disk.PartitionStyle -eq 'GPT' -and ($text -join ' ') -notmatch '8000000000000001')) {
+    $run = Invoke-GrowthNative (Join-Path $env:SystemRoot 'System32\diskpart.exe') @('/s',$file)
+    if ($run.Code -ne 0 -or ($disk.PartitionStyle -eq 'GPT' -and ($run.Lines -join ' ') -notmatch '8000000000000001')) {
         throw 'Windows could not verify the new recovery partition attributes.'
     }
     Update-Disk -Number $disk.Number
