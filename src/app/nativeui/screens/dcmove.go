@@ -578,7 +578,7 @@ func (d *DomainControllers) build() {
 	d.pass.Password = true
 	d.userL = dcLabel("Domain Admin account")
 	userF, passF := ui.VBox(4, d.userL, d.user), ui.VBox(4, dcLabel("Password"), d.pass)
-	d.sign = &installSignIn{user: d.user, pass: d.pass, userF: userF, passF: passF, nearby: true, relayout: func() { d.relayout() }}
+	d.sign = &installSignIn{user: d.user, pass: d.pass, userF: userF, passF: passF, nearby: true}
 	d.sign.cant = func() string {
 		if d.kind == "forest" {
 			return "a new forest is created with the new server's own built-in Administrator, which you type here."
@@ -593,8 +593,12 @@ func (d *DomainControllers) build() {
 			d.post("forget", map[string]any{}, nil, nil)
 		}
 	}
-	d.sign.build()
 	acct := dcThree(userF, passF, ui.Spacer())
+	// Without its fields the row leaves no gap behind.
+	fit := func() { acct.Base().Hidden = userF.Hidden && passF.Hidden }
+	d.sign.relayout = func() { fit(); d.relayout() }
+	d.sign.build()
+	fit()
 	d.forestNote = formHelp("")
 	d.forestNote.Wrap, d.forestNote.Hidden = true, true
 	d.readB = ui.PrimaryButton("Read both servers", d.doRead)

@@ -626,7 +626,7 @@ func (s *SqlMove) build() {
 	s.syncS = pageSelect([]ui.Option{{Value: "5", Text: "5 minutes"}, {Value: "10", Text: "10 minutes"}, {Value: "15", Text: "15 minutes"}, {Value: "30", Text: "30 minutes"}, {Value: "60", Text: "hour"}}, "15")
 	s.concS = pageSelect([]ui.Option{{Value: "1", Text: "1"}, {Value: "2", Text: "2"}, {Value: "3", Text: "3"}, {Value: "4", Text: "4"}}, "2")
 	s.modeS = pageSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now")
-	s.startAtF = formInput("2026-12-22 6:00 PM", 0)
+	s.startAtF = whenInput(0)
 	s.startAtBox = ui.VBox(0, cardField("Start at (this computer's time)", s.startAtF))
 	s.startAtBox.Hidden = true
 	s.modeS.OnChange = func(v string) { s.startAtBox.Hidden = v != "at"; s.relayout() }

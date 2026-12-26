@@ -124,7 +124,7 @@ func (m *NewMigration) renderWhen() {
 	m.heading("When do the first copies start?")
 	m.add(radioRow(m.startMode, [][2]string{{"now", "Now"}, {"at", "At a time I choose"}}, nil, func(v string) { m.startMode = v; redraw() }))
 	if m.startMode == "at" {
-		at := formInput("2026-12-22 6:00 PM", 280)
+		at := whenInput(280)
 		at.SetValue(m.startAt)
 		at.OnChange = func(s string) { m.startAt = s; m.renderNav() }
 		m.add(pageField("Start at (this computer's time)", ui.HBox(0, at, ui.Spacer())))
@@ -216,7 +216,7 @@ func (m *NewMigration) renderWhen() {
 		cs.OnChange = func(v string) { c.Mode = v; redraw() }
 		cut := ui.VBox(6, cs)
 		if c.Mode == "at" {
-			ci := formInput("2026-12-22 6:00 PM", 180)
+			ci := whenInput(180)
 			ci.SetValue(c.At)
 			ci.Label = "Cutover time of wave " + strconv.Itoa(w)
 			ci.OnChange = func(s string) { c.At = s; m.renderNav() }

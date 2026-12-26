@@ -123,7 +123,7 @@ func (j *Jobs) openPlanCutover(x *ui.Ctx, rows []JobRow) *planCutWin {
 	w := &planCutWin{j: j, keys: keysOf(rows)}
 	w.who = bodyText(planCutWho(rows), 12.5, ui.WeightNormal, "#52647c")
 	w.est = ui.VBox(0)
-	w.at = formInput("2026-12-22 6:00 PM", 0)
+	w.at = whenInput(0)
 	w.at.OnChange = func(string) { w.sync() }
 	w.tick = ui.NewConfirmTick("I understand the selected VMs are shut down and cut over (now, or at the time chosen)", func(bool) { w.sync() })
 	ids, _, names := planCutGroups(rows)

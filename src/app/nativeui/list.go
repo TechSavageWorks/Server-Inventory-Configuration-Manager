@@ -31,6 +31,8 @@ type List struct {
 	// Tall says which rows hold a second small line under the name
 	// (.vm-count-sub); nil means none.
 	Tall func(key string) bool
+	// TallBy is what a Tall row adds; 0 is a second small line.
+	TallBy float64
 	// Dense is the page's .vm-table, every list but Jobs: headings as they
 	// are written, 10.5px text that grows with the window (--fz) and tighter
 	// cells (--sp).
@@ -222,6 +224,9 @@ func (l *List) rowTop(i int) float64 {
 func (l *List) tallBy(key string) float64 {
 	if l.Tall == nil || IsGroupRow(key) || !l.Tall(key) {
 		return 0
+	}
+	if l.TallBy > 0 {
+		return l.TallBy
 	}
 	return 1.45 * math.Max(10.5, 11*l.fz)
 }

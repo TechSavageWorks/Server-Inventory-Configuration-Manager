@@ -286,6 +286,7 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 		at := d.passField(p.ID, "schedAt")
 		at.Password = false
 		at.Placeholder = "2026-12-22 6:00 PM"
+		asWhen(at)
 		at.FixedW = 180
 		sb := ui.SecondaryButton("Schedule", "", func() { d.doSchedule(p, sel.Value, at.Value) })
 		sb.Disabled = busy || next == "" || next == "build"
@@ -353,7 +354,10 @@ func (d *DomainControllers) planCard(p *DcPlan) ui.Widget {
 	if p.Note != "" {
 		kids = append(kids, d.longLine(p.Note, ui.ToneMuted))
 	}
-	links := ui.HBox(8)
+	links := ui.HBox(12)
+	links.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Insets{Top: 4 * x.Sp(), Left: 8 * x.Sp()}}
+	}
 	if d.OpenJobs != nil {
 		links.Children = append(links.Children, ui.NewLinkButton("Open in Jobs", func() { d.OpenJobs("task:dc:" + p.ID) }))
 	}

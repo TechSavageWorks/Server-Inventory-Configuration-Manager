@@ -324,7 +324,7 @@ func (w *cutWin) build(j RpJob) {
 	w.live = ui.VBox(8, w.liveText, w.shutdown, formHelp("Once the old server is asked to shut down, a roll back means turning it on again."), w.self, w.restart, w.recompare, vb, ui.HBox(8, w.rehLink), w.rehNote)
 
 	w.est = ui.VBox(6)
-	w.at = formInput("2026-12-22 6:00 PM", 0)
+	w.at = whenInput(0)
 	w.at.OnChange = func(string) { w.sync() }
 	atF := formField("At (this computer's time), only to schedule", w.at)
 	w.tick = ui.NewConfirmTick("I understand cutover stops the listed services on the server and, if the job is set to, shuts it down", func(bool) { w.sync() })

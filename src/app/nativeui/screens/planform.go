@@ -241,6 +241,19 @@ type PlanForm struct {
 	busy   bool
 }
 
+// whenInput is an input type=datetime-local in this computer's time (or
+// loc): typed like 2026-12-22 6:00 PM, or picked from its calendar.
+func whenInput(w float64) *ui.TextField { return asWhen(formInput("2026-12-22 6:00 PM", w)) }
+
+func asWhen(f *ui.TextField) *ui.TextField {
+	return f.AsWhen(ui.WhenInput{
+		Parse:   func(s string) (time.Time, bool) { return parseLocal(s, time.Local) },
+		Format:  func(t time.Time) string { return whenOf(t, false) },
+		Now:     time.Now,
+		Hours24: Clock24,
+	})
+}
+
 func formInput(placeholder string, w float64) *ui.TextField {
 	f := ui.NewTextField(placeholder, nil)
 	f.Search, f.Height = false, 28
@@ -276,7 +289,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	}
 	// Copying.
 	f.startMode = pageSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now")
-	f.startAt = formInput("2026-12-22 6:00 PM", 0)
+	f.startAt = whenInput(0)
 	if at := localInput(st.StartAt, f.loc); at != "" {
 		f.startMode.Value = "at"
 		f.startAt.SetValue(at)

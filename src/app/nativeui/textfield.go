@@ -34,6 +34,8 @@ type TextField struct {
 	Trailing float64
 	// Choices adds an in-field dropdown. The text stays editable even when discovery finds no choices.
 	Choices []Option
+	// When makes it a date and time with a calendar (AsWhen).
+	When *WhenInput
 	// Invalid draws the border in the bad color (aria-invalid=true).
 	Invalid bool
 	// Pad overrides the 7 px side padding (the color picker's 7 px).
@@ -210,6 +212,13 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	}
 	if f.Choices != nil {
 		PaintChevronDown(c, Rect{X: r.Right() - 7 - 10, Y: r.Y + (r.H-6)/2, W: 10, H: 6}, t.Themed(Hex("#667085"), TwinText))
+	}
+	if f.When != nil {
+		col := t.Themed(Hex("#475467"), TwinText)
+		if f.Disabled {
+			col = col.WithAlpha(0.45)
+		}
+		paintCalendar(c, Rect{r.Right() - 7 - 14, r.Y + (r.H-14)/2, 14, 14}, col)
 	}
 	fnt := f.font(x)
 	in := f.inner()
@@ -412,6 +421,10 @@ func (f *TextField) Event(x *Ctx, e *Event) bool {
 			f.openChoices(x)
 			return true
 		}
+		if f.When != nil && e.Pos.X >= f.Bounds.Right()-f.Trailing {
+			openWhen(x, f)
+			return true
+		}
 		if f.Clear && len(f.runes) > 0 && f.clearRect().Contains(e.Pos) {
 			f.caret, f.anchor = 0, len(f.runes)
 			f.insert("")
@@ -449,6 +462,10 @@ func (f *TextField) Event(x *Ctx, e *Event) bool {
 	case KeyDown:
 		if f.Choices != nil && e.Key == KeyArrowDown {
 			f.openChoices(x)
+			return true
+		}
+		if f.When != nil && (e.Key == KeyF4 || e.Key == KeyArrowDown && e.Alt()) {
+			openWhen(x, f)
 			return true
 		}
 		return f.key(x, e)

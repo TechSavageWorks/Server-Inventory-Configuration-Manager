@@ -835,7 +835,7 @@ func OpenHistory(x *ui.Ctx, api API, post func(func()), places *Places) *History
 	h.Places = places
 	h.Post = post
 	d := ui.NewDrawer("History", h)
-	d.Kind, d.Fill = ui.DrawerPane, true
+	d.Kind, d.Fill, d.FillMin = ui.DrawerPane, true, ui.MinScreenH+70
 	d.Open(x)
 	h.Load()
 	return h

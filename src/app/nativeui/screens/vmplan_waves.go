@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -552,7 +553,20 @@ func (p *VmPlan) renderBoard() {
 			}
 			wt := vpField(title, "Name of wave "+key, 0, func(v string) { w["title"], w["edited"] = v, true; p.markDirty() })
 			wt.Placeholder = "Name this wave"
-			when := vpField(w.s("window"), "Planned window for wave "+key, 150, func(v string) { w["window"], w["edited"] = v, true; p.markDirty() })
+			// Kept as an input type=datetime-local keeps it: 2026-12-22T18:00.
+			shown := w.s("window")
+			if t, ok := parseLocal(shown, time.Local); ok {
+				shown = whenOf(t, false)
+			}
+			when := asWhen(vpField(shown, "Planned window for wave "+key, 160, func(v string) {
+				at := ""
+				if t, ok := parseLocal(v, time.Local); ok {
+					at = t.Format("2006-01-02T15:04")
+				}
+				w["window"], w["edited"] = at, true
+				p.markDirty()
+			}))
+			when.Placeholder = "2026-12-22 6:00 PM"
 			when.Placeholder = "Date and time"
 			head.Children = append(head.Children, h, vmText("Wave "+key, 13, ui.WeightBold, ui.ToneText), grow(wt), vmText("Planned", 11.5, ui.WeightNormal, ui.ToneMuted), when)
 		} else {

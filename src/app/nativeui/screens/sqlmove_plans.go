@@ -298,12 +298,18 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	if l == nil {
 		l = ui.NewList(s.columns(p.ID), nil)
 		remember(l, "sq-plan-table.dp-table||Database|How it moves|Wave|Progress|Last log shipped|State", func() *Places { return s.Places })
-		l.RowH, l.Checks, l.Dense = 29, true, true
+		l.RowH, l.Checks, l.Dense, l.Frame = 29, true, true, 10
 		l.Empty = "This plan has no databases."
 		rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: l, pane: s.pane, ticked: func() int { return len(s.allChosen()) }}.attach()
 	}
 	l.Grow = 0
 	l.Columns = s.columns(p.ID)
+	// A running step's words, bar and Working… stand in the State cell.
+	working := map[string]bool{}
+	for _, d := range p.Databases {
+		working[d.Name] = d.Step != "" && d.Error == "" && d.Test == nil
+	}
+	l.Tall, l.TallBy = func(k string) bool { return working[k] }, 9
 	names := make([]string, 0, len(p.Databases))
 	for _, d := range p.Databases {
 		names = append(names, d.Name)
@@ -796,7 +802,7 @@ func (s *SqlMove) openCut(planID, act string) {
 		kids = append(kids, ui.Text(who, 12.5, ui.WeightSemibold, ui.ToneText))
 	}
 	kids = append(kids, formHelp(sqCutTexts[act]))
-	at := formInput("2026-12-22 6:00 PM", 240)
+	at := whenInput(240)
 	if act == "schedule" {
 		kids = append(kids, cardField("At (this computer's time)", ui.HBox(0, at, ui.Spacer())))
 	}

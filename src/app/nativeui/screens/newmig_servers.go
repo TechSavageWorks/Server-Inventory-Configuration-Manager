@@ -455,7 +455,7 @@ func (m *NewMigration) srvWidgets(s *nwSrv) {
 		}
 		nav()
 	})
-	w.cutAt = tf("2026-12-22 6:00 PM", "", func(v string) { s.CutAt = v; m.srvSyncRun() })
+	w.cutAt = asWhen(tf("2026-12-22 6:00 PM", "", func(v string) { s.CutAt = v; m.srvSyncRun() }))
 }
 
 // srvPushing is rpState.pushing.

@@ -64,7 +64,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	}
 	n := len(rows)
 	when := ui.NewSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now", nil)
-	at := ui.NewTextField("2026-12-22 6:00 PM", nil)
+	at := asWhen(ui.NewTextField("2026-12-22 6:00 PM", nil))
 	at.Label = "First wave at (this computer's time)"
 	stagger := ui.NewSelect([]ui.Option{{Value: "0", Text: "None: all at once"}, {Value: "15", Text: "15 minutes"}, {Value: "30", Text: "30 minutes"}, {Value: "60", Text: "1 hour"}, {Value: "120", Text: "2 hours"}, {Value: "240", Text: "4 hours"}, {Value: "1440", Text: "1 day"}}, "60", nil)
 	when.PageLook, stagger.PageLook = true, true

@@ -132,6 +132,7 @@ type VmPlatforms struct {
 	message     *ui.Label
 	readNotice  *vmNotice
 	readBar     *ui.Box
+	readTop     *ui.Box // the two of them, one under the other
 	readBarText *ui.Label
 	readToggle  *ui.Button
 	result      *ui.Box
@@ -203,7 +204,8 @@ func newVmPlatforms(api API, moving bool) *VmPlatforms {
 			s.OpenVMLog("")
 		}
 	}
-	s.body = ui.VBox(8, s.conn, s.message, s.readNotice, s.readBar, s.read.box, s.result, s.log.Link)
+	s.readTop = ui.VBox(0, s.readNotice, s.readBar)
+	s.body = ui.VBox(8, s.conn, s.message, s.readTop, s.read.box, s.result, s.log.Link)
 	s.scroll = ui.NewScroll(s.body)
 	if moving {
 		s.head = s.buildMoveHead()
@@ -750,6 +752,7 @@ func (s *VmPlatforms) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (s *VmPlatforms) Layout(x *ui.Ctx, rc ui.Rect) {
 	s.ctx = x
 	s.Bounds = rc
+	s.readTop.Hidden = s.readNotice.Hidden && s.readBar.Hidden
 	// The page's card sits 8 px below the top bar and 7 px after the rail,
 	// as every other tool's does (#tabVmware at 51,48).
 	rc = rc.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7})

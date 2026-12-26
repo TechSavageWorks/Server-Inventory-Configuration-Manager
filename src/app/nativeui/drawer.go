@@ -28,6 +28,8 @@ type Drawer struct {
 	// Fill gives the body the drawer's whole height (a scroll bar only under MinScreenH),
 	// for a tool pane whose own list scrolls (History).
 	Fill bool
+	// FillMin is the least height a Fill body keeps (default MinScreenH).
+	FillMin float64
 	// Stay keeps a fold open on a press back on the page (the logs).
 	Stay bool
 	// say is a small center window's status line, in sayBox above the
@@ -438,7 +440,7 @@ func (d *Drawer) Layout(x *Ctx, r Rect) {
 	d.scroll.MinH = 0
 	if d.Fill {
 		// The tool fills the drawer; only a very short window scrolls it.
-		d.scroll.MinH = MinScreenH
+		d.scroll.MinH = math.Max(MinScreenH, d.FillMin)
 	}
 	d.scroll.Layout(x, area)
 }
