@@ -14,16 +14,18 @@ import (
 type alMailSetup struct {
 	a      *Alerts
 	dlg    *ui.Dialog
-	steps  []*ui.Chip
+	steps  *mailSteps
 	fields *ui.Box
 	status *alWhy
-	acts   *ui.Box
 
 	id, sender, service, name, destinations string
 	automatic, busy, ready, tested          bool
 	providers                               [][2]string
 	refresh                                 func()
 	all, left, right                        []ui.Widget
+	// halfRow is the row whose second half is still free (alField without
+	// al-wide).
+	halfRow *equalCols
 }
 
 func (a *Alerts) startMailSetup() {
@@ -43,18 +45,15 @@ func (a *Alerts) startMailSetup() {
 		m.providers = append(m.providers, [2]string{"smtp-" + p.key, p.label})
 	}
 	m.providers = append(m.providers, [2]string{"other", "Other SMTP service"}, [2]string{"relay", "Client relay (approved computer)"}, [2]string{"connector", "Microsoft 365 relay connector"})
-	for i, s := range []string{"Sender", "Settings", "Test and finish"} {
-		m.steps = append(m.steps, ui.NewChip(strconv.Itoa(i+1)+"  "+s, ui.ChipNeutral))
-	}
-	var pills []ui.Widget
-	for _, s := range m.steps {
-		pills = append(pills, s)
-	}
-	m.fields = ui.VBox(10)
+	m.steps = &mailSteps{names: []string{"Sender", "Settings", "Test and finish"}}
+	m.steps.Label = "Email setup"
+	m.fields = ui.VBox(12)
 	m.status = newAlWhy()
-	m.acts = ui.HBox(6)
-	body := ui.VBox(12, ui.HBox(6, pills...), m.fields, m.status.Label, m.acts)
-	m.dlg = webDialog("Add an email sender", body, 560)
+	in := ui.VBox(8, m.fields, m.status.Label)
+	in.Style.Padding = ui.Sym(16, 20)
+	m.dlg = webDialog("Add an email sender", ui.VBox(0, m.steps, in), 650)
+	m.dlg.HeadH, m.dlg.PadX = 50, 13
+	m.dlg.SetPadding(ui.Insets{}, ui.Sym(12, 20))
 	m.dlg.UseCloseText("Cancel")
 	if b := m.dlg.CloseTextButton(); b != nil {
 		b.Height, b.FontSize, b.PadX, b.Weight = 28, 12, 9, 500
@@ -92,31 +91,62 @@ func (m *alMailSetup) flag(f ui.Widget, text string) {
 	m.message(text, true)
 }
 
+// mailSteps is .al-steps: numbered circles with their names, the step shown
+// now in the accent color.
+type mailSteps struct {
+	ui.Node
+	names []string
+	at    int
+}
+
+func (s *mailSteps) font(x *ui.Ctx) ui.Font { return x.Theme.SansFont(11.5, ui.WeightSemibold) }
+
+func (s *mailSteps) Measure(_ *ui.Ctx, a ui.Size) ui.Size { return ui.Size{W: a.W, H: 43} }
+func (s *mailSteps) Layout(_ *ui.Ctx, r ui.Rect)          { s.Bounds = r }
+func (s *mailSteps) Event(*ui.Ctx, *ui.Event) bool        { return false }
+
+func (s *mailSteps) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, r := x.Theme, s.Bounds
+	line := t.Themed(ui.Hex("#dbe3ed"), ui.TwinFill)
+	c.FillRect(ui.Rect{X: r.X, Y: r.Bottom() - 1, W: r.W, H: 1}, line)
+	f, nf := s.font(x), t.SansFont(12, ui.WeightSemibold)
+	px := r.X + 20
+	for i, name := range s.names {
+		ring, ink := line, t.Themed(ui.Hex("#596b80"), ui.TwinText)
+		o := ui.Rect{X: px, Y: r.Y + 10, W: 22, H: 22}
+		if i+1 == s.at {
+			ink = t.Themed(ui.Hex("#2563eb"), ui.TwinText)
+			ring = ink
+			c.FillRoundRect(o, 11, t.Themed(ui.Hex("#eff6ff"), ui.TwinFill))
+		}
+		c.StrokeRoundRect(o, 11, 1, ring)
+		n := strconv.Itoa(i + 1)
+		ui.TextCentered(c, nf, ink, o.X+(o.W-c.MeasureText(nf, n).W)/2, o, n)
+		ui.TextCentered(c, f, ink, o.Right()+7, o, name)
+		px = o.Right() + 7 + c.MeasureText(f, name).W + 18
+	}
+}
+
 func (m *alMailSetup) begin(n int) {
-	m.fields.Children, m.acts.Children, m.all, m.left, m.right = nil, nil, nil, nil, nil
+	m.fields.Children, m.all, m.left, m.right, m.halfRow = nil, nil, nil, nil, nil
 	m.refresh = nil
 	m.message("", false)
-	for i, s := range m.steps {
-		tone := ui.ChipNeutral
-		if i+1 == n {
-			tone = ui.ChipActive
-		}
-		s.Colors = ui.NewChip("", tone).Colors
-	}
+	m.steps.at = n
 }
 
 func (m *alMailSetup) note(text string) *ui.Label {
 	l := mutedVar(alNote(text))
+	l.Size = 11.5
 	m.fields.Children = append(m.fields.Children, l)
 	return l
 }
 
 func (m *alMailSetup) summary(title, detail string) {
-	t := ui.Text(title, 12, ui.WeightSemibold, ui.ToneText)
-	d := ui.Text(detail, 11, ui.WeightNormal, ui.ToneMuted)
+	t := ui.Text(title, 11.5, ui.WeightBold, ui.ToneText)
+	d := ui.Text(detail, 11.5, ui.WeightNormal, ui.ToneText)
 	d.Wrap = true
-	nb := &NoteBox{Fill: ui.Hex("#f8f9fb"), Line: ui.Hex("#e4e8ef"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-	nb.Children = []ui.Widget{ui.VBox(2, t, d)}
+	nb := &NoteBox{Fill: ui.Hex("#eff6ff"), Line: ui.Hex("#eff6ff"), Pad: ui.Insets{Top: 9, Right: 11, Bottom: 9, Left: 11}}
+	nb.Children = []ui.Widget{ui.VBox(4, t, d)}
 	m.fields.Children = append(m.fields.Children, nb)
 }
 
@@ -140,6 +170,20 @@ func (m *alMailSetup) choice(label string, opts [][2]string, value string, onCha
 	return s
 }
 
+// half puts the field just added beside the one before it, two in a row.
+func (m *alMailSetup) half() {
+	k := m.fields.Children
+	f := k[len(k)-1]
+	if r := m.halfRow; r != nil && len(k) > 1 && k[len(k)-2] == ui.Widget(r) {
+		r.Children = append(r.Children, f)
+		m.fields.Children, m.halfRow = k[:len(k)-1], nil
+		return
+	}
+	r := newEqualCols(2, 12)
+	r.Children = []ui.Widget{f}
+	k[len(k)-1], m.halfRow = r, r
+}
+
 // button adds a footer button; left ones sit before the gap, as the
 // page's data-left buttons.
 func (m *alMailSetup) button(label string, main, left bool, run func()) *ui.Button {
@@ -153,9 +197,8 @@ func (m *alMailSetup) button(label string, main, left bool, run func()) *ui.Butt
 	} else {
 		m.right = append(m.right, b)
 	}
-	kids := append([]ui.Widget(nil), m.left...)
-	kids = append(kids, ui.Spacer())
-	m.acts.Children = append(kids, m.right...)
+	m.dlg.Foot = m.right
+	m.dlg.SetFootStart(m.left...)
 	m.all = append(m.all, b)
 	return b
 }
@@ -328,11 +371,13 @@ func (m *alMailSetup) settingsStep() {
 		}
 		if s != "connector" {
 			port = m.input("Port", strconv.Itoa(c.Port), "")
+			m.half()
 			choices := [][2]string{{"starttls", "STARTTLS"}, {"tls", "TLS"}}
 			if relay {
 				choices = append(choices, [2]string{"none", "None (internal relay only)"})
 			}
 			security = m.choice("Encryption", choices, "starttls", nil)
+			m.half()
 			port.OnChange = func(v string) {
 				port.Invalid = false
 				switch strings.TrimSpace(v) {
@@ -359,7 +404,9 @@ func (m *alMailSetup) settingsStep() {
 			}
 		}
 		login = m.input(user, c.User, "SMTP username")
+		m.half()
 		password = m.input(pass, "", "")
+		m.half()
 		password.Password = true
 		for _, f := range []*ui.TextField{host, port, login} {
 			if f == nil {
@@ -454,6 +501,14 @@ func (m *alMailSetup) settingsStep() {
 			m.testStep()
 		})
 	})
+	if a.x != nil {
+		for _, w := range m.all {
+			if _, isButton := w.(*ui.Button); !isButton {
+				a.x.Focus(w)
+				break
+			}
+		}
+	}
 	m.relayout()
 }
 

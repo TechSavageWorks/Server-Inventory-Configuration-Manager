@@ -192,7 +192,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 		border = t.Accent
 		if !f.Compact && !f.Bare {
 			// outline: 2px solid var(--primary), outside the border.
-			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, rad+2, t.Accent)
+			putRing(c, x, focusMark{Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, rad + 2, t.Accent})
 		}
 	}
 	if f.Invalid {

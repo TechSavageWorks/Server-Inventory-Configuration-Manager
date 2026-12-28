@@ -251,6 +251,11 @@ func TestAlertsEmailSetup(t *testing.T) {
 	m.right[0].(*ui.Button).OnClick() // Next
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "alerts-email-2")
+	// As in the page: the account and its password share a row, and typing
+	// goes into the first field.
+	if a, b := m.all[0].Base().Bounds, m.all[1].Base().Bounds; a.Y != b.Y || b.X <= a.Right() || u.Focus() != m.all[0] {
+		t.Fatal("fields", a, b, u.Focus())
+	}
 	// Save and continue refuses a missing password, then saves the channel off.
 	save := m.right[0].(*ui.Button)
 	save.OnClick()
@@ -269,7 +274,7 @@ func TestAlertsEmailSetup(t *testing.T) {
 	pass.SetValue("abcd efgh ijkl mnop")
 	to.SetValue("ops@example.com, oncall@example.com")
 	save.OnClick()
-	q.drain(func() bool { return m.steps[2].Colors == ui.NewChip("", ui.ChipActive).Colors })
+	q.drain(func() bool { return m.steps.at == 3 })
 	_, b := api.last()
 	var added map[string]any
 	for _, c := range b["channels"].([]any) {

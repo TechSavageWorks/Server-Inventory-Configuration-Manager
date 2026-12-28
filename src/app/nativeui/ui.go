@@ -578,7 +578,9 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 		}
 	case KeyDown, Char, KeyUp:
-		// As Chromium: a key without Ctrl or Alt makes focus visible.
+		// As Chromium: a key without Ctrl or Alt makes focus visible. Escape
+		// that only closes a menu opened with the mouse leaves it as it was.
+		keys := u.keyboard
 		if e.Kind == KeyDown && !e.Ctrl() && !e.Alt() && !isModifierKey(e.Key) {
 			u.keyboard = true
 		}
@@ -590,6 +592,9 @@ func (u *UI) Dispatch(e *Event) {
 			if o := u.escapes(); o != nil {
 				if u.focus == nil || !u.focus.Event(x, e) {
 					o.Dismiss()
+				}
+				if !o.Modal {
+					u.keyboard = keys
 				}
 				x.Invalidate()
 				return

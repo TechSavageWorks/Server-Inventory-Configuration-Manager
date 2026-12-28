@@ -533,8 +533,11 @@ func (p *SourcePicker) build() {
 	})
 	p.add.Disabled = reading
 	lab := inked(ui.Text(p.label, 12.5, ui.WeightBold, ui.ToneText), "#243249")
+	// .src-row wraps: the list needs 320 px beside the others, else the last
+	// button takes a line of its own.
+	p.sel.MinW = 320
 	row := ui.HBox(8, lab, p.sel, p.again, p.add)
-	row.Align = ui.AlignCenter
+	row.Align, row.Wrap = ui.AlignCenter, true
 	info := ""
 	switch {
 	case reading:

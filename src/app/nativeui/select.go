@@ -131,7 +131,7 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 	}
 	if x.Focused(s) {
 		border = t.Accent
-		c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, rad+2, t.Accent)
+		putRing(c, x, focusMark{Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, rad + 2, t.Accent})
 	}
 	c.FillRoundRect(r, rad, t.Input)
 	c.StrokeRoundRect(r, rad, 1, border)
