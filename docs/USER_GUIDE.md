@@ -23,6 +23,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [The Jobs list](#the-jobs-list)
 - [Migration history and cutover time estimates](#migration-history-and-cutover-time-estimates)
 - [Try the console in the browser](#try-the-console-in-the-browser)
+- [A new VM that does not start](#a-new-vm-that-does-not-start)
 - [Roll back a cutover](#roll-back-a-cutover)
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
