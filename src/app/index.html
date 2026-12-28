@@ -29492,7 +29492,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpFinishByHand').disabled=rehearsal||rpBusy||!j||done||busy||!canCut||!typed||st.state==='syncing';
     nrpActionButtons(j,lvPl,done,busy);
     isoSync(j,lvPl,busy);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-repair],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-a-new],[data-rp-refresh],[data-rp-repair],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;b._dpBusy=rpBusy;});
   }
   var rpLogState={open:false,agent:'',id:'',name:'',server:'',lines:[],sig:'',filter:'',timer:null,loading:false};
   function rpLogStatusText(text,isErr){
@@ -47728,24 +47728,27 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
 
   function dpPickPrimaryTask(list, nSel) {
     var i, x;
+    // A button that is gray only while a request runs keeps its place: another
+    // one there would take the press meant for it (rule 592).
+    var off = function (x) { return x.btn.disabled && !x.btn._dpBusy; };
     // 1. Enabled explicit primary action inside Next step
     for (i = 0; i < list.length; i++) {
       x = list[i];
-      if (!x.sel && x.primary && x.group === 'Next step' && !x.btn.disabled && !dpIsDestructive(x.label)) {
+      if (!x.sel && x.primary && x.group === 'Next step' && !off(x) && !dpIsDestructive(x.label)) {
         return x;
       }
     }
     // 2. Enabled explicit primary action in any non-bulk group (e.g. Cut over...)
     for (i = 0; i < list.length; i++) {
       x = list[i];
-      if (!x.sel && x.primary && !x.btn.disabled && !dpIsDestructive(x.label)) {
+      if (!x.sel && x.primary && !off(x) && !dpIsDestructive(x.label)) {
         return x;
       }
     }
     // 3. Enabled Next step action (e.g. Open job, New job, Build Hyper-V host)
     for (i = 0; i < list.length; i++) {
       x = list[i];
-      if (!x.sel && x.group === 'Next step' && !x.btn.disabled && !dpIsDestructive(x.label)) {
+      if (!x.sel && x.group === 'Next step' && !off(x) && !dpIsDestructive(x.label)) {
         return x;
       }
     }
@@ -47753,7 +47756,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if (nSel >= 1) {
       for (i = 0; i < list.length; i++) {
         x = list[i];
-        if (x.sel && x.primary && !x.btn.disabled && !dpIsDestructive(x.label)) {
+        if (x.sel && x.primary && !off(x) && !dpIsDestructive(x.label)) {
           return x;
         }
       }

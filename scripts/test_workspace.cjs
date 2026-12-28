@@ -14055,7 +14055,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   {let go;const held=new Promise(r=>{go=r;});await p.route('**/api/repl/agent',async r=>{await held;await r.fallback();},{times:1});
    const all=()=>[...document.querySelectorAll('[data-rp-start]')].map(b=>b.disabled);
    await p.evaluate(()=>document.querySelector('[data-rp-refresh]').click());
-   const on=await p.evaluate(all);assert(on.length&&on.every(x=>x),'Start agent waits for the running request: '+on);go();
+   const on=await p.evaluate(all);assert(on.length&&on.every(x=>x),'Start agent waits for the running request: '+on);
+   // The main button keeps its place meanwhile: New job stood there, and a press opened it (rule 592).
+   await p.waitForTimeout(1300);assert.equal(await p.locator('#rpPane .dp-task-primary').first().getAttribute('data-label'),'Start agent');
+   assert(await p.locator('#rpPane .dp-task-primary').first().isDisabled());go();
    await p.waitForFunction(()=>[...document.querySelectorAll('[data-rp-start]')].every(b=>!b.disabled),null,{timeout:15000});}
   // Rule 553: Start agent asks only for a start, and its message says so.
   await p.locator('#rpPane .dp-tasks [data-label="Start agent"]').click();for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='push');i++){await p.waitForTimeout(100);}
