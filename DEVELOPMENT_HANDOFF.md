@@ -3,7 +3,7 @@
 - The repository was replaced by a cleaned copy on 2026-12-28. Work only from a clone made after that. Only 3.6.105 was carried over; links below to earlier releases, runs, issues and pull requests no longer open.
 - Use only made-up computer names and addresses. Every pull request runs a private names check.
 - 3.6.106 (rule 573) records a VM's network settings before every copy, and gives the read of the shadow copy writers a minute. It was published on 2026-12-28 with Google sign-in. A build without the `SIMM_GOOGLE_DESKTOP_KEY` secret leaves Google sign-in out.
-- 3.6.107 (rules 574 to 577) was published on 2026-12-28. It keeps the old VM's Secure Boot template on the new VM; an unknown system never means Linux. 3.6.108 (rule 578) was published the same day: a rolled back new VM stays off the network after its checkpoint is applied. 3.6.109 (rule 579) is next, with small corrections.
+- 3.6.107 (rules 574 to 577) was published on 2026-12-28. It keeps the old VM's Secure Boot template on the new VM; an unknown system never means Linux. 3.6.108 (rule 578) was published the same day: a rolled back new VM stays off the network after its checkpoint is applied. 3.6.109 (rules 579 to 585) too: a VM that is off keeps its static address at its cutover, and a roll back waits for the rename of the old VM.
 - The nightly published-version check starts from 3.6.105, the oldest release here. Its first run, to 3.6.106, passed.
 - `scripts/Test-UpdateInstall.ps1` downloaded 3.2.1 as its negative control for a leftover update file. That release is not here, so the test makes such a leftover itself to prove that its check finds one; the current helper still runs against a really locked file.
 
