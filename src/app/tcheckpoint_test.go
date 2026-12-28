@@ -161,6 +161,16 @@ func TestCheckpointRemovalScriptsAndMergeState(t *testing.T) {
 	if !(strings.Index(back, "'Off'") < strings.Index(back, "Restore-VMSnapshot") && strings.Index(back, "Restore-VMSnapshot") < strings.Index(back, "Remove-VMSnapshot")) {
 		t.Fatalf("roll back applies the checkpoint while off, then removes it:\n%s", back)
 	}
+	// The checkpoint was made with the VM on the network; it must not come
+	// back connected beside the old server.
+	last := strings.Index(back, "Restore-VMSnapshot")
+	for _, part := range []string{"Disconnect-VMNetworkAdapter", "-AutomaticStartAction Nothing", "Remove-VMSnapshot"} {
+		at := strings.Index(back, part)
+		if at <= last {
+			t.Fatalf("%s must follow in this order after the checkpoint is applied:\n%s", part, back)
+		}
+		last = at
+	}
 	fix := tcRollbackScript(tcRecord{VM: "APP01", HyperVID: r.HyperVID, CheckpointID: r.CheckpointID, Name: tcFixupName})
 	if strings.Contains(fix, "Restore-VMSnapshot") {
 		t.Fatal("a fix-up checkpoint is only removed")

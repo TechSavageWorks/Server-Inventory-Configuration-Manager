@@ -468,6 +468,11 @@ func tcRollbackScript(r tcRecord) string {
 	s += "if ([string]$vm.State -ne 'Off') { Write-Output ('TC-WAIT ' + $vm.Name + ' is ' + [string]$vm.State + '; it is turned back to its checkpoint only while it is off.'); return }\n"
 	if r.Name == tcFirstStartName || r.Name == tcOldFirstStartName {
 		s += "Hyper-V\\Restore-VMSnapshot -VMSnapshot $cp -Confirm:$false\n"
+		// The checkpoint also brings back the adapters' connection and the
+		// automatic start of that moment, which the roll back had cleared.
+		s += "$vm = Hyper-V\\Get-VM -Id $vm.Id\n"
+		s += "Hyper-V\\Get-VMNetworkAdapter -VM $vm | Hyper-V\\Disconnect-VMNetworkAdapter\n"
+		s += "Hyper-V\\Set-VM -VM $vm -AutomaticStartAction Nothing\n"
 		s += "Write-Output ('Turned ' + $vm.Name + ' back to the checkpoint ' + $cp.Name + '.')\n"
 		s += "$cp = @(Hyper-V\\Get-VMSnapshot -VM $vm | Where-Object { [string]$_.Id -eq " + vmPSQuote(r.CheckpointID) + " })[0]\n"
 	}

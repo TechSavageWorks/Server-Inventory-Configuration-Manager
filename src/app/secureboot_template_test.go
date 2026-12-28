@@ -94,8 +94,13 @@ func TestDiagnoseCorrectsALinuxSecureBoot(t *testing.T) {
 	if err := runner.BeginDiagSecureBoot(plan.ID, "vm-app01"); err == nil || target.secured != 0 {
 		t.Fatal("a Linux VM's Secure Boot was changed")
 	}
-	target.facts.OS = "windows"
+	target.facts.OS = "unknown"
 	vm := check()
+	if f := mbDiagFinds(vm.Diag, "secureboot-maybe"); f == nil || f.Fix != "" || mbDiagFinds(vm.Diag, "nostart") == nil || mbDiagFinds(vm.Diag, "secureboot") != nil {
+		t.Fatalf("an unknown system is not mentioned, or already changed: %+v", vm.Diag.Findings)
+	}
+	target.facts.OS = "windows"
+	vm = check()
 	if f := mbDiagFinds(vm.Diag, "secureboot"); f == nil || f.Fix != "secureBoot" || vm.Diag.Headline != f.Say {
 		t.Fatalf("not named: %q %+v", vm.Diag.Headline, vm.Diag.Findings)
 	}

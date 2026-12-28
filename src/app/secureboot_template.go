@@ -79,6 +79,13 @@ func mbDiagLinuxSecureBoot(f *mbDiagFacts) bool {
 		!mbDiagHeartbeatOK(f.Heartbeat) && (f.OS == "windows" || f.Disk != nil && f.Disk.Windows)
 }
 
+// mbDiagMaybeLinuxSecureBoot is the same VM when nothing says yet which
+// system it holds; its disk does, once the VM is off.
+func mbDiagMaybeLinuxSecureBoot(f *mbDiagFacts) bool {
+	return f != nil && f.Found && f.Generation == 2 && f.SecureBoot && strings.EqualFold(f.Template, secureBootUEFI) &&
+		!mbDiagHeartbeatOK(f.Heartbeat) && f.Disk == nil && (f.OS == "" || f.OS == "unknown")
+}
+
 // mbDiagSecureBootScript gives the VM with this ID the Windows template and
 // starts it. A running VM is turned off first, only while Windows does not
 // answer on it (mbDiagTurnOffScript).
