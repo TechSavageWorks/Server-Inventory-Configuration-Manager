@@ -361,7 +361,7 @@ func TestANewVMStartsOnlyWhileItsOldVMIsOff(t *testing.T) {
 		{read: vmOldVMRead{PowerState: "suspended"}, want: "is not off (suspended)"},
 		{read: vmOldVMRead{}, want: "its state is not known"},
 		{err: errMBOldVMNoSignIn, want: "Read hv-old in Discovery"},
-		{err: errors.New("no answer."), want: "is off: no answer. Two servers"},
+		{err: errors.New("no answer.\r\n"), want: "is off: no answer. Two servers"},
 	} {
 		err := mbOldVMOff("APP01", "hv-old", c.read, c.err)
 		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
@@ -379,5 +379,53 @@ func TestANewVMStartsOnlyWhileItsOldVMIsOff(t *testing.T) {
 		if ask < 0 || start < ask {
 			t.Errorf("%s starts the new VM without asking for the old one first", name)
 		}
+	}
+}
+
+// Every other way that ends with a start of a new VM asks for its old VM
+// first, and a deleted old VM does not hold the new one off (rule 591).
+func TestTheFixUpAndACheckpointAskForTheOldVM(t *testing.T) {
+	for file, order := range map[string][2]string{
+		"guest_offline_windows.go": {"a.oldVMOffBeforeStart(", "guestOfflineStageScript(input)"},
+		"tcheckpoint_windows.go":   {"a.oldVMOffBeforeStart(", "tcRestoreScript(record)"},
+	} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ask, start := strings.Index(string(data), order[0]), strings.Index(string(data), order[1])
+		if ask < 0 || start < ask {
+			t.Errorf("%s starts the new VM without asking for the old one first", file)
+		}
+	}
+	gone := errors.New("The VM was not found on the Hyper-V host. Read the host again.")
+	for _, c := range []struct {
+		answers map[string]error
+		missing bool
+	}{
+		{map[string]error{"hv1": gone, "hv2": gone}, true},
+		{map[string]error{"hv1": gone, "hv2": errors.New("The RPC server is unavailable.")}, false},
+		{map[string]error{"hv1": gone, "hv2": nil}, false},
+	} {
+		read, err := hypervOldVMGone([]string{"hv1", "hv2"}, func(host string) error { return c.answers[host] })
+		if read.Missing != c.missing || (err == nil) != c.missing {
+			t.Errorf("%v: got %+v, %v", c.answers, read, err)
+		}
+	}
+	if _, err := hypervOldVMGone(nil, nil); err == nil {
+		t.Error("an unknown host counts as a deleted VM")
+	}
+	now := time.Now()
+	list := []rbRecord{
+		{Name: "other", CutoverAt: now, Source: rbSource{Kind: "hyperv", VMID: "vm-9"}, New: rbNew{Kind: "hyperv", ID: "id-2"}},
+		{Name: "old", CutoverAt: now.Add(-time.Hour), Source: rbSource{Kind: "hyperv", VMID: "vm-1"}, New: rbNew{Kind: "hyperv", ID: "id-1"}},
+		{Name: "new", CutoverAt: now, Source: rbSource{Kind: "vmware", VMID: "vm-2"}, New: rbNew{Kind: "hyperv", ID: "ID-1"}},
+		{Name: "server", CutoverAt: now, Source: rbSource{Kind: "agent"}, New: rbNew{Kind: "hyperv", ID: "id-3"}},
+	}
+	if rec := oldVMRecordOf(list, "id-1"); rec == nil || rec.Name != "new" {
+		t.Errorf("the newest cutover of the VM is not used: %+v", rec)
+	}
+	if oldVMRecordOf(list, "id-3") != nil || oldVMRecordOf(list, "") != nil {
+		t.Error("a physical server or an unknown VM has no old VM to ask for")
 	}
 }

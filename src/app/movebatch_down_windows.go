@@ -49,6 +49,12 @@ func (a *application) readSourceVM(ctx context.Context, check mbOldVMCheck) (vmO
 		return vmOldVMRead{}, errMBOldVMNoSignIn
 	}
 	state, err := a.hypervSourceHostNow(ctx, rec, nil).State(ctx, check.VMID)
+	if hypervSaysNoSuchVM(err) {
+		return hypervOldVMGone(a.oldVMHosts(rec, true), func(host string) error {
+			_, err := a.hypervHostFor(host, nil).State(ctx, check.VMID)
+			return err
+		})
+	}
 	if err != nil {
 		return vmOldVMRead{}, err
 	}
