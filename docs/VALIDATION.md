@@ -12,6 +12,7 @@ Published 2026-12-28 at 20:16 UTC from commit `7614880`. The application has 54,
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52363181030, rule 591).** With the new VM off and the old VM on, Fix up without an account and going back to a checkpoint are refused, the new VM stays off and its disks are unchanged. With the old VM off both work, and the fix-up asks nothing while the new VM runs. An old host that can't be reached is a refusal. After the old VM was deleted, Start the new VM works.
+- **Passed.** The update from the older published versions ([run 52377494738](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52377494738)).
 - **Not tested.** Correct Secure Boot and start it with the old VM on, going back while the new VM runs, and one of several old hosts that can't be reached.
 
 ## 3.6.111 published verification
