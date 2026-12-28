@@ -12,6 +12,7 @@ Published 2026-12-28 at 13:27 UTC from commit `3f92c76`. The application has 54,
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52291500725).** After a roll back that still had the checkpoint from before the first start, the new VM's adapter is disconnected and the VM does not start with its host. A new VM on which Windows does not start leads to Diagnose start problem. Read again in New migration keeps the networks you chose (rule 578).
+- **Passed.** The update from the older published versions, with roll back (run 52305020383).
 - **Not tested.** Read again with another node of a cluster chosen; the lab has one host.
 - **Fault in 3.6.107 and earlier.** Read again for the new Hyper-V host set the networks back, so a VM set to Not connected was connected after its cutover.
 
