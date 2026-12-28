@@ -42,7 +42,36 @@ func TestStartAgentTriesFirstOutsideADomain(t *testing.T) {
 			t.Errorf("without %q: %q", w, got)
 		}
 	}
+	if !strings.Contains(got, "Remember it on this computer, so an update never asks again") {
+		t.Error("the released app's words")
+	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "start-agent-refused")
+	// A second refusal, from the small window with both boxes empty, says why
+	// too (lab, T82).
+	n = len(api.posted())
+	findButton(win, "Start agent").OnClick()
+	q.drain(func() bool { return len(api.posted()) > n && len(u.Overlays()) == 0 })
+	if b := api.posted()[n]; b["user"] != "" || b["remember"] != false {
+		t.Errorf("sent %v", b)
+	}
+	q.drain(func() bool { return len(r.state.PushResults) == 0 }) // read again after the press
+	r.state.Serial = r.pairing.serial + 1
+	r.state.PushResults = []RpPushResult{{Host: "app02.example.com", Error: winrmRefused}}
+	r.pairResult()
+	if len(u.Overlays()) != 1 || !strings.Contains(hbTexts(u.Overlays()[0].Widget), "Allow the sign-in to") {
+		t.Fatal("the second refusal says nothing")
+	}
+	// Pair again and Update agent say it in the details, with the same fix.
+	r.pairing = rpPairing{host: "app02.example.com", mode: "pair", serial: r.state.Serial}
+	r.state.Serial++
+	r.pairResult()
+	line := r.noteLine()
+	if got := hbTexts(line[0]); !strings.Contains(got, "Allow the sign-in to app02.example.com…") || strings.Contains(got, "WinRM") {
+		t.Errorf("%q", got)
+	}
+	if r.noteLine()[0] != line[0] {
+		t.Error("a poll makes the line anew")
+	}
 }
 
 // A refused install in New migration says why with its fix, and the servers

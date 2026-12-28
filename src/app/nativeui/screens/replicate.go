@@ -107,6 +107,7 @@ type Replicate struct {
 	arm   map[string]bool
 	note  string
 	isErr bool
+	noteW *saidLine // the line the details show note in
 	// cutSaid is the note of a cutover asked for here, until it ends.
 	cutSaid *cutSaid
 	meter   *RateMeter

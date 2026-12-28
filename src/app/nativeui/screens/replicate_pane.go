@@ -41,12 +41,18 @@ func (r *Replicate) noteLine() []ui.Widget {
 	if r.note == "" {
 		return nil
 	}
-	l := ui.Text(r.note, 12, ui.WeightNormal, ui.ToneMuted)
-	if r.isErr {
-		l.Tone = ui.ToneBad
+	// One line for as long as the words stay, so a poll keeps its fix and answer.
+	if r.noteW == nil || r.noteW.text != r.note || r.noteW.bad != r.isErr {
+		r.noteW = newSaidLine(ui.Text("", 12, ui.WeightNormal, ui.ToneMuted), func(server string, done func(string, bool)) {
+			askTrust(r.ctx, r.api, r.onUI, server, func(text string, bad bool) { done(text, bad); r.relayout() })
+		})
+		if r.isErr {
+			r.noteW.SayFailed(r.note)
+		} else {
+			r.noteW.Say(r.note, false)
+		}
 	}
-	l.Wrap = true
-	return []ui.Widget{l}
+	return []ui.Widget{r.noteW}
 }
 
 // cutSaid is the line a cutover left in the details when it was asked for.
@@ -997,7 +1003,7 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 	userF.SetValue(user)
 	pass := formInput("", 0)
 	pass.Password = true
-	remember := ui.NewCheckbox("Remember the password for this server's agent (sealed for this Windows account)", false, nil)
+	remember := ui.NewCheckbox("Remember it on this computer, so an update never asks again (turns on Remember sign-ins in Help > Settings)", true, nil)
 	first := ui.Text("Type an administrator of "+host+". Or leave both fields empty to use your sign-in", 12, ui.WeightNormal, ui.ToneMuted)
 	if r.sign.SignedInAccount != "" {
 		first.Text += " (" + r.sign.SignedInAccount + ")"
@@ -1018,20 +1024,28 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 	}
 	run := ui.PrimaryButton(go_, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	body := ui.VBox(10, formHelp(help), formField("Account", userF), formField("Password", pass), remember, status)
+	two := newDxGrid(180, 10, 10, formField("Account", userF), formField("Password", pass))
+	body := ui.VBox(10, formHelp(help), two, remember, status)
 	d := ui.NewDrawer(title, body, run, cancel).Center(520)
 	d.Fields = ui.RowFields
 	closeFn := d.Open(r.ctx)
+	if user != "" {
+		r.ctx.Focus(pass)
+	} else {
+		r.ctx.Focus(userF)
+	}
 	cancel.OnClick = func() { pass.SetValue(""); closeFn() }
 	submit := func() {
 		u, pw := strings.TrimSpace(userF.Value), pass.Value
 		switch {
 		case u == "" && pw != "":
 			status.SayFailed("Type the account for this password.")
+			r.ctx.Focus(userF)
 			r.relayout()
 			return
 		case u != "" && pw == "":
 			status.SayFailed("Type the password for " + u + ".")
+			r.ctx.Focus(pass)
 			r.relayout()
 			return
 		}
@@ -1042,6 +1056,8 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 			acctRemember("rpPush", u)
 		}
 		run.Disabled = true
+		// The result of this try is followed as well as the first one's.
+		pairing := rpPairing{host: host, mode: mode, serial: r.pushSerial(), agent: a}
 		api := r.api
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -1057,6 +1073,7 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 				}
 				pass.SetValue("")
 				closeFn()
+				r.pairing = pairing
 				r.pushStarted(a, mode, u, out)
 			})
 			r.load()
