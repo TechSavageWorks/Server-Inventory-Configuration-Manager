@@ -757,3 +757,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [575](rules/571-580.md#rule-575) | Start agent tries first, and a refused install offers its fix in New migration |
 | [576](rules/571-580.md#rule-576) | What was allowed or ticked is said at once |
 | [577](rules/571-580.md#rule-577) | The new VM keeps the old VM's Secure Boot template |
+| [578](rules/571-580.md#rule-578) | A rolled back new VM stays off the network after its checkpoint is applied |
