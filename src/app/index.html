@@ -12408,15 +12408,18 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A migration plan VM's track and next step.
   function planTrack(v,plan){
     var fx=fixupStateOf(v.name),done=v.state==='done',failed=v.state==='failed',fixOn=!plan||!plan.settings||plan.settings.fixUp!==false;
+    // A refused cutover changed nothing: the copy is as good as before (rule 593).
+    var refused=failed&&v.seeded&&cutNotStarted(v.error);
     var st=[v.seeded?'done':(failed?'failed':(v.state==='copying'||v.live?'current':'todo')),
-      done||v.state==='cutting'?'done':(v.seeded?(failed?'failed':'current'):'todo'),
+      done||v.state==='cutting'?'done':(v.seeded?(refused?'done':failed?'failed':'current'):'todo'),
       mpTime(v.testedAt)?'done':(v.state==='testing'?(mpTestOff(v)?'failed':'current'):(done?'skip':'todo')),
-      done?'done':(v.state==='cutting'?'current':'todo'),
+      done?'done':(v.state==='cutting'?'current':refused?'failed':'todo'),
       !done?'todo':fixupStage(v.name,fixOn,v.roles)];
     var next='',short='';
-    if(v.rolledBack&&!mpTime(v.rolledBack.again)){st[3]='warn';st[4]='todo';return statusTrack(st,'Rolled back: the old VM runs again. Next: Migrate again when ready.','Rolled back');}
+    if(v.rolledBack&&!mpTime(v.rolledBack.again)){st[3]='warn';st[4]='todo';return statusTrack(st,'Rolled back: '+rbOldNow(v.rolledBack)+'. Next: Migrate again when ready.','Rolled back');}
     if(v.down&&v.state!=='cutting'&&v.state!=='copying'&&!done){var dOff=v.down.state==='off';if(v.seeded){st[1]='done';}st[3]=dOff?'failed':'warn';return statusTrack(st,v.down.step?'Starting the old VM.':dOff?'Next: finish the cutover, or start the old VM. Neither happens by itself.':'Next: find out whether the old VM is off.',v.down.step?'Starting the old VM':dOff?'Server is off':'Server may be off');}
-    if(failed){next=v.seeded?'Next: it copies again by itself; fix the cause if it keeps failing.':'Next: it retries by itself; fix the cause if it keeps failing.';short='Retrying';}
+    if(refused){next='Next: see the reason below, then cut over again. The copy carries on by itself.';short='Cutover did not start';}
+    else if(failed){next=v.seeded?'Next: it copies again by itself; fix the cause if it keeps failing.':'Next: it retries by itself; fix the cause if it keeps failing.';short='Retrying';}
     else if(v.state==='waiting'){next=mpTime(v.nextSync)?'Next: first copy '+mpTime(v.nextSync)+'.':'Next: its first copy.';short='Waiting to copy';}
     else if(v.state==='copying'){next=v.seeded?'Syncing the changes.':'First copy running.';short=v.seeded?'Syncing':'First copy';}
     else if(v.state==='ready'&&plan&&plan.blocked){st[1]='warn';next='Not copying now, and it can\'t cut over: '+plan.blocked;short='Not copying';}
@@ -12437,6 +12440,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The same track for a row of All jobs and servers.
   function rowTrack(r){
     var m={seeding:['current'],behind:['done','current'],insync:['done','current'],syncing:['done','current'],paused:[r.lagSeconds>=0?'done':'current'],testing:['done','done','current'],cuttingover:['done','done',r.tested?'done':'skip','current'],cutover:['done','done',r.tested?'done':'skip','done',fixupStage(r.name)],rolledback:['done','done',r.tested?'done':'skip','warn'],failed:[r.lagSeconds>=0?'done':'failed',r.lagSeconds>=0?'failed':'todo']}[r.state];
+    if(r.state==='failed'&&r.kind==='plan'&&(r.seeded||r.lagSeconds>=0)&&cutNotStarted(r.reason)){m=['done','done','todo','failed'];}
     if(!m){return null;}m=m.slice();if(r.tested&&m.length>=2&&m[2]!=='current'&&m[2]!=='done'){m[2]='done';}
     return statusTrack(m,'');
   }
@@ -36759,7 +36763,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return st;
   }
   // A cutover that was refused before it touched the old server, such as a host without the memory, did not fail.
-  function cutNotStarted(text){return /^the cutover did not start/i.test(text||'');}
+  function cutNotStarted(text){return /(^the|, so (the|this|its)) cutover did not start/i.test(text||'');}
   function asRowHint(r){
     // A few words only; the whole message is in the details pane.
     if(r.rolledBack&&r.kind==='plan'){return {text:'Rolled back',tone:'warn'};}
@@ -38400,7 +38404,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpTestEnding(v){return !!(v&&v.state==='testing'&&v.test&&v.test.ending);}
   function mpTestOff(v){return !mpTestEnding(v)&&!!(v&&v.state==='testing'&&v.test&&v.test.notStarted);}
   function mpNotCopying(v){return v.state==='ready'&&!!(mpPlanOfVM(v)||{}).blocked;}
-  function mpStateText(v){return mpNotCopying(v)?'Not copying':mpTestEnding(v)?'Removing the test VM':mpTestOff(v)?'Test VM did not start':v.state==='testing'&&!v.test?'Starting the test VM':(mpStateNames[v.state]||v.state);}
+  function mpStateText(v){return mpNotCopying(v)?'Not copying':mpTestEnding(v)?'Removing the test VM':mpTestOff(v)?'Test VM did not start':v.state==='testing'&&!v.test?'Starting the test VM':v.state==='failed'&&cutNotStarted(v.error)?'Cutover did not start':(mpStateNames[v.state]||v.state);}
   var mpTiles=[['total','VMs',''],['waiting','Waiting',''],['copying','Copying','active'],['ready','In sync','good'],['testing','Testing','warning'],['scheduled','Cutover scheduled','warning'],['done','Cut over','good'],['rolledBack','Rolled back','warning'],['failed','Failed','danger']];
   (function(){var a=byId('mpBizStart'),b=byId('mpBizEnd');hourOptions(a,b);a.value='8';b.value='18';})();
   // New migration (docs/NEW_MIGRATION_WIZARD.md): one sequence of screens
@@ -42479,6 +42483,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A rolled-back VM (movebatch_rollback.go): the old VM runs again, the
   // new one is off. Its row says so and offers Migrate again and Delete the
   // new VM; nothing copies into its copies until Migrate again.
+  // rbOldVMNow in rollback.go says the same.
+  function rbOldNow(rb){return / was left off, as chosen/.test((rb&&rb.message)||'')?'the old VM was left off, as chosen':'the old VM runs again';}
   function mpRolledBack(v){return !!(v.rolledBack&&!mpTime(v.rolledBack.again));}
   // mpRbBusyText is the step a rolled-back VM runs now ('' when none), the
   // same words in its plan row and in All jobs and servers.
@@ -42487,9 +42493,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // shows it in its Progress column).
   function mpRollbackBox(v,o){
     o=o||{};var rb=v.rolledBack,box=el('div','mp-rb');box.setAttribute('data-mp-rb-box',v.id);
-    var when=mpTime(rb.at),busy=mpRbBusyText(rb,v.name);
+    var when=mpTime(rb.at),busy=mpRbBusyText(rb,v.name),oldNow=vmUpperFirst(rbOldNow(rb));
     box.appendChild(el('div','mp-rb-title',(rb.partial?'Rolled back in part ':'Rolled back ')+when));
-    box.appendChild(el('div','mp-notes',mpTime(rb.deleted)?'The old VM runs again. The new VM was deleted '+mpTime(rb.deleted)+'; the copies are kept.':'The old VM runs again. The new VM '+(rb.newName||v.name)+' is off for review'+(rb.host?' on '+rb.host:'')+'; the copies are kept.'));
+    box.appendChild(el('div','mp-notes',mpTime(rb.deleted)?oldNow+'. The new VM was deleted '+mpTime(rb.deleted)+'; the copies are kept.':oldNow+'. The new VM '+(rb.newName||v.name)+' is off for review'+(rb.host?' on '+rb.host:'')+'; the copies are kept.'));
     if(busy&&!o.noBar){var pr=el('div','mp-progress');pr.appendChild(el('div','mp-phase',busy));var bar=el('div','mp-bar active'+(rb.percent?'':' busy')),fill=el('span','mp-bar-fill');fill.style.width=(rb.percent||0)+'%';bar.appendChild(fill);pr.appendChild(bar);box.appendChild(pr);}
     if(rb.error){box.appendChild(errLine('Last try failed: '+rb.error,'mp-err','mprb:'+v.id));}
     if(rb.message){detailFold(box,rb.message,'mprbmsg:'+v.id);}
@@ -43910,7 +43916,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // tabs was hard to use): one button beside New plan shows the plan shown,
   // and its list holds All plans first, then every plan with its state and
   // progress, with a search. The list keeps its order movable (rule 131).
-  function mpPlanState(sm,paused){sm=sm||{};if(paused){return {t:'Paused',c:'paused'};}if(sm.failed){return {t:sm.failed+' failed',c:'failed'};}if(sm.total&&sm.done===sm.total){return {t:'Done',c:'done'};}if(sm.rolledBack){return {t:sm.rolledBack+' rolled back',c:'rolledback'};}if(sm.copying){return {t:'Copying',c:'copying'};}return {t:'',c:''};}
+  function mpPlanState(sm,paused){sm=sm||{};if(paused){return {t:'Paused',c:'paused'};}if(sm.failed){return {t:sm.failed===sm.notStarted?(sm.failed===1?'Cutover did not start':sm.failed+' cutovers did not start'):sm.failed+' failed',c:'failed'};}if(sm.total&&sm.done===sm.total){return {t:'Done',c:'done'};}if(sm.rolledBack){return {t:sm.rolledBack+' rolled back',c:'rolledback'};}if(sm.copying){return {t:'Copying',c:'copying'};}return {t:'',c:''};}
   function mpPlanOption(b,name,sm,paused,title){var st=mpPlanState(sm,paused);b.className='mp-plan-button'+(b.id==='mpAllPlans'?' mp-plan-all':'')+(st.c==='failed'?' failed':st.c==='done'?' done':'');b.title=title;b.textContent='';b.appendChild(el('span','mp-plan-name',name));b.appendChild(el('span','mp-plan-state '+st.c,st.t));b.appendChild(el('span','mp-plan-badge',(sm.done||0)+'/'+(sm.total||0)));}
   function mpRenderPlanPick(){
     var plans=vmArr(mpState.plans),list=byId('mpPlanList');list.textContent='';

@@ -511,7 +511,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		// Rule 362: Start the original was not ticked, so the old VM is still
 		// off (and named and disconnected as the cutover left it, unless those
 		// steps ran). Say so rather than "the old one is back".
-		left := "The old VM " + rec.Source.Name + " was left off, as chosen"
+		left := "The old VM " + rec.Source.Name + rbLeftOff
 		if index("name") < 0 {
 			left += ", still named and noted as migrated"
 		}
@@ -521,6 +521,18 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		return finish(rbStateDone, rec.Name+" is rolled back on the new side: the new VM is off and disconnected. "+left+". Before you start it on "+vmNonEmpty(rec.Source.Server, "its host")+", rename it back and set its adapters to connect at power on. "+rbAfterHelp(rec))
 	}
 	return finish(rbStateDone, rec.Name+" is rolled back: the new VM is off and disconnected, and the old one is back. "+rbAfterHelp(rec))
+}
+
+// rbLeftOff is in the message of a rollback that did not start the old VM.
+const rbLeftOff = " was left off, as chosen"
+
+// rbOldVMNow says what a finished rollback did with the old VM, by its message
+// (rbOldNow in index.html says the same).
+func rbOldVMNow(message string) string {
+	if strings.Contains(message, rbLeftOff) {
+		return "the old VM was left off, as chosen"
+	}
+	return "the old VM runs again"
 }
 
 func rbStopHint(rec rbRecord, options rbOptions) string {
