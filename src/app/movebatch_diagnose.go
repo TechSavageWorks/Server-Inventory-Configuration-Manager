@@ -476,7 +476,7 @@ func mbDiagJudgeDisk(disk *mbDiagDisk, cut time.Time, add func(mbDiagFinding)) {
 		return
 	}
 	if disk.Error != "" {
-		add(mbDiagFinding{Code: "disk-error", Level: "warn", Say: "Its disk could not be read.", Evidence: disk.Error})
+		add(mbDiagFinding{Code: "disk-error", Level: "info", Say: "Its disk could not be read, so this check does not know what is on it.", Evidence: disk.Error})
 		return
 	}
 	if !disk.Windows {

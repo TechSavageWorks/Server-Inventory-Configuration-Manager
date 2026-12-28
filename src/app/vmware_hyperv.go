@@ -39,8 +39,10 @@ type vmHyperVPlan struct {
 	// of the copy) attached to the VM after its VHDX files (vmrdm.go).
 	PassThrough []vmHyperVPassThrough `json:"passThrough,omitempty"`
 	Adapters    []vmHyperVAdapter     `json:"adapters"`
-	Start       bool                  `json:"start"`
-	Notes       string                `json:"notes,omitempty"`
+	// Added names the adapters the old VM got after its host was last read.
+	Added []string `json:"added,omitempty"`
+	Start bool     `json:"start"`
+	Notes string   `json:"notes,omitempty"`
 	// ClusterRole adds the new VM to its failover cluster as a highly
 	// available role; ClusterResult is the script's report of that step.
 	ClusterRole   bool   `json:"clusterRole,omitempty"`
@@ -178,7 +180,12 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	}
 	for _, nic := range vm.NICs {
 		adapter := vmHyperVAdapter{Label: nic.Label, Switch: options.Switches[nic.Network], VLAN: vlans[nic.Network]}
-		if nic.NotConnecting {
+		if nic.Added {
+			// Nobody chose a network for it.
+			adapter.Switch = ""
+			plan.Added = append(plan.Added, nic.Label)
+			plan.Warnings = append(plan.Warnings, vmAddedNICNote(nic.Label))
+		} else if nic.NotConnecting {
 			// Only a network chosen for these adapters connects them.
 			adapter.Switch = options.Switches[vmUnconnectedNetwork]
 			if adapter.Switch == "" {

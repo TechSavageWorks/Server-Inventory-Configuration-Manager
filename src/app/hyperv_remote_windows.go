@@ -606,7 +606,7 @@ func (a *application) hvRemoteCreate(ctx context.Context, hv hvRemoteRuntime, vm
 // hvRemoteCreateVM creates the VM and returns the plain error.
 func (a *application) hvRemoteCreateVM(ctx context.Context, hv hvRemoteRuntime, vm vmMachine, node string, networks []vmNetwork, options vmHyperVOptions, result *vmMoveResult, log func(string)) error {
 	options.Disks = result.Disks
-	plan, err := vmHyperVPlanFor(vm, networks, options)
+	plan, err := vmHyperVPlanFor(a.withAddedNICs(vm), networks, options)
 	if err == nil {
 		plan.Remote = true
 		if plan.TPM && plan.ClusterRole {

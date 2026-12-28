@@ -184,7 +184,7 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 		log("Wrote the fix-up into " + vm.Name + " (" + stage.Disk + ") and started it. Waiting for its report through Hyper-V data exchange.")
 		a.fixups.Set(guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: guestOfflineVia, State: guestFixWaiting, Message: vm.Name + " is starting; the fix-up runs before anyone signs in and reports back here.", Started: now, WaitUntil: time.Now().UTC().Add(guestOfflineWait)})
 		deadline := time.Now().Add(guestOfflineWait)
-		last := ""
+		last, answered := "", false
 		for time.Now().Before(deadline) {
 			a.kicks.Wait(waitKickKey("fixup", vm.Name), guestOfflinePollEvery)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -212,6 +212,9 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 				}
 				return
 			}
+			// Windows that answered once is up, also while it restarts.
+			answered = answered || poll.Guest
+			poll.Guest = answered
 			last = poll.waiting(vm.Name, run)
 			a.fixups.Tried(vm.Name, last)
 		}

@@ -294,6 +294,21 @@ func (v *vmConnFields) markVMPoweredOff(vmID string) {
 	}
 }
 
+// setHardware gives a VM the processors and memory of now, and the adapters it
+// got after its host was last read. It builds a new list of adapters, because
+// copies of the VM share the old one.
+func (v *vmConnFields) setHardware(vmID string, now vmMachine, added []vmNIC) {
+	for _, inventory := range v.inventories() {
+		for index := range inventory.VMs {
+			if vm := &inventory.VMs[index]; vm.ID == vmID {
+				vm.CPUs, vm.CoresPerSocket, vm.MemoryMB, vm.DynamicMemory = now.CPUs, now.CoresPerSocket, now.MemoryMB, now.DynamicMemory
+				fresh := guestAddedNICs(vm.NICs, append(append([]vmNIC{}, vm.NICs...), added...))
+				vm.NICs = append(append([]vmNIC{}, vm.NICs...), fresh...)
+			}
+		}
+	}
+}
+
 func (v *vmConnFields) switchToIndex(i int) {
 	next := v.others[i]
 	v.others = append(v.others[:i:i], v.others[i+1:]...)

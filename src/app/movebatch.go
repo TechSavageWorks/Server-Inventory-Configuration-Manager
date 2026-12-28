@@ -824,6 +824,11 @@ type mbTarget interface {
 	EndTest(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string)) error
 }
 
+// mbSourceTarget reads a VM's old host again just before its cutover.
+type mbSourceTarget interface {
+	RefreshSource(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string))
+}
+
 // mbLive is a running round's progress, kept in memory for the dashboard.
 type mbLive struct {
 	Started time.Time
@@ -2174,6 +2179,9 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			// A cutover is never stopped half way by a pause: the guest may
 			// already be shut down.
 			log("Cutting over.")
+			if source, ok := r.target.(mbSourceTarget); ok {
+				source.RefreshSource(context.Background(), &snapshot, &vmCopy, log)
+			}
 			// A VM of the new VM's name (one an earlier cutover left, or
 			// any other) stops the cutover before the source is touched.
 			if leftover, leftoverChecked = findLeftover(); leftover != nil {
