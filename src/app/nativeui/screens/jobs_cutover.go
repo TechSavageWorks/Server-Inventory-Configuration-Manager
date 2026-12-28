@@ -67,6 +67,9 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	n := len(rows)
 	// off names the plan VMs that will be on no network (rule 568).
 	off := ""
+	net := ui.Text("", 12, ui.WeightSemibold, ui.ToneWarn)
+	net.Wrap, net.Hidden = true, true
+	sync := func() {}
 	var planVMs []string
 	for _, r := range rows {
 		if r.Kind == "plan" {
@@ -74,7 +77,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		}
 	}
 	if len(planVMs) > 0 {
-		readOffNetwork(j.api, j.onUI, planVMs, func(t string) { off = t })
+		readOffNetwork(j.api, j.onUI, planVMs, func(t string) { off = t; sync() })
 	}
 	when := ui.NewSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now", nil)
 	at := asWhen(ui.NewTextField("", nil))
@@ -91,7 +94,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		return ui.VBox(4, ui.Text(label, 12, ui.WeightSemibold, ui.ToneText), w)
 	}
 	atField := field("First wave at (this computer's time)", at)
-	body := ui.VBox(12, help, ui.HBox(12, field("When", when), atField, field("Gap between waves", stagger)), preview, tick, status)
+	body := ui.VBox(12, help, ui.HBox(12, field("When", when), atField, field("Gap between waves", stagger)), preview, net, tick, status)
 	run := ui.PrimaryButton("Cut over now", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("Cut over the selected servers", body, run, cancel).Center(520)
@@ -102,7 +105,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		}
 		return j.Now(), true
 	}
-	sync := func() {
+	sync = func() {
 		isAt := when.Value == "at"
 		atField.Base().Hidden = !isAt
 		preview.Children = nil
@@ -121,6 +124,12 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 				preview.Children = append(preview.Children, ui.Text(fmt.Sprintf("%s: %s %s", name, plural(g.Count, "server"), when), 12, ui.WeightNormal, ui.ToneText))
 			}
 		}
+		held := ""
+		if isAt {
+			held = j.cutPausedText(rows)
+		}
+		net.Text = strings.Join(cutParas(off, held), " ")
+		net.Hidden = net.Text == ""
 		run.Text = "Cut over now"
 		if isAt {
 			run.Text = "Schedule cutover"

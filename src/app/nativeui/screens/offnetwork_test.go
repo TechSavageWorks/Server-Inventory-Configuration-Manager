@@ -1,8 +1,13 @@
 package screens
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
 )
 
 const offInv = `{"inventory":{"server":"HVOLD","serverType":"hyperv","networks":[{"name":"LAN","vlan":"20"}],"vms":[
@@ -91,5 +96,54 @@ func TestNewMigrationKeepsAdaptersOff(t *testing.T) {
 	m.net["LAN"] = &nwNet{Set: true, Sw: "vSwitch"}
 	if e := jvList(m.planForStart(m.pickedVMs())["networks"])[1].(map[string]any); e["notConnected"] != nil || e["targetName"] != "vSwitch" {
 		t.Errorf("%v", e)
+	}
+}
+
+type offAPI struct{ fakeAPI }
+
+func (a *offAPI) Get(ctx context.Context, path string, out any) error {
+	if path == "/api/vmware/inventory" {
+		return readJSON([]byte(strings.Replace(offInv, "%s", "[]", 1)), out)
+	}
+	return a.fakeAPI.Get(ctx, path, out)
+}
+
+// Jobs' window for several servers says in itself, above the tick, which VM
+// will be on no network and which one a set time does not start (rule 581).
+func TestSeveralServersCutoverSaysWhatIsOff(t *testing.T) {
+	withStyle(t, "tick")
+	j := NewJobs(&offAPI{})
+	q := make(uiThread, 64)
+	j.Post = q.post
+	j.Now = func() time.Time { return time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC) }
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 900})
+	j.ctx = &u.Ctx
+	j.plansMore = &PlansMore{Plans: []PlanMore{{ID: "p1", Name: "Wave 1", VMs: []PlanVMMore{{ID: "a", Name: "APP01", State: "ready"}, {ID: "b", Name: "APP02", State: "ready", Paused: true}}}}}
+	j.openCutover(&u.Ctx, []JobRow{{Kind: "plan", Plan: "p1", VM: "a", Key: "a", Name: "APP01"}, {Kind: "plan", Plan: "p1", VM: "b", Key: "b", Name: "APP02"}})
+	win := func() ui.Widget { o := u.Overlays(); return o[len(o)-1].Widget }
+	q.drain(func() bool { return strings.Contains(hbTexts(win()), "APP01 won't be on a network after the cutover") })
+	if strings.Contains(hbTexts(win()), "Paused: ") {
+		t.Fatal("Cut over now says the set time waits")
+	}
+	var pick func(w ui.Widget) bool
+	pick = func(w ui.Widget) bool {
+		if s, ok := w.(*ui.Select); ok && s.Value == "now" {
+			s.Value = "at"
+			s.OnChange("at")
+			return true
+		}
+		for _, c := range w.Base().Children {
+			if pick(c) {
+				return true
+			}
+		}
+		return false
+	}
+	if !pick(win()) {
+		t.Fatal("no When")
+	}
+	if got := hbTexts(win()); !strings.Contains(got, "Paused: APP02. A cutover at a set time does not start until you press Resume.") {
+		t.Fatal(got)
 	}
 }

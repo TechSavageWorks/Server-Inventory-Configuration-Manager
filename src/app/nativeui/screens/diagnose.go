@@ -114,7 +114,7 @@ func (c *acCtx) noWindowsStep() (act *acAction, again bool) {
 	case d.Step != "":
 		return nil, false
 	case known:
-		return &acAction{label: "Show why it does not start", key: "diagshow|" + c.name, title: "Goes to what the last check found, with its fix", fn: c.j.showDiag}, false
+		return &acAction{label: "Show the cause", key: "diagshow|" + c.name, title: "Goes to what the last check found, with its fix", fn: c.j.showDiag}, false
 	}
 	return &acAction{label: "Diagnose start problem", key: "diagnose|" + c.name, title: "Reads the new VM and finds out why Windows does not start. Nothing is changed.",
 		fn: func() {

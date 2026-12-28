@@ -102,6 +102,10 @@ func TestPairWindowTakesTheCurrentSignIn(t *testing.T) {
 	} {
 		for i, res := range []RpPushResult{{Host: "APP09", OK: true}, {Host: "APP09", Error: "refused"}} {
 			r.pairing = rpPairing{host: "APP09", mode: mode, serial: r.state.Serial}
+			// While it runs, the row and the details name the same work (rule 581).
+			if got := r.runMode(RpAgentRow{Address: "APP09:8443"}, false); got != mode {
+				t.Errorf("%s runs as %q", mode, got)
+			}
 			r.state.Serial++
 			r.state.PushResults = []RpPushResult{res}
 			r.pairResult()

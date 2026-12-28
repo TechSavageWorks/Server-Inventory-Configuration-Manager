@@ -541,6 +541,25 @@ type rpPairing struct {
 	user  string
 }
 
+// runMode is rpRunMode: what runs on an agent now is what was asked for here,
+// else what its state says.
+func (r *Replicate) runMode(a RpAgentRow, start bool) string {
+	host, _ := rpHostPort(a.Address)
+	if p := r.pairing; p.host != "" && sameServer(p.host, host) {
+		switch p.mode {
+		case "update", "start", "pair":
+			return p.mode
+		}
+	}
+	switch {
+	case a.Live.Reachable:
+		return "update"
+	case start:
+		return "start"
+	}
+	return "pair"
+}
+
 func (r *Replicate) pushSerial() int {
 	if r.state == nil {
 		return -1

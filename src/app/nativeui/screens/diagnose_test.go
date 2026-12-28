@@ -115,7 +115,7 @@ func TestDiagnoseStartProblem(t *testing.T) {
 	}
 	v.Diag.At = "2026-12-21T18:30:00Z"
 	a := c.fixItem().action
-	if a == nil || a.label != "Show why it does not start" {
+	if a == nil || a.label != "Show the cause" {
 		t.Fatal("after a check", a)
 	}
 	j.showPane()

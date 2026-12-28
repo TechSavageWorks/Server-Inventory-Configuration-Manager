@@ -1137,13 +1137,8 @@ func (r *Replicate) agentChips(a RpAgentRow) []*ui.Chip {
 	up := r.state.AgentUpdates
 	switch {
 	case r.state.Pushing && up.Running == a.ID:
-		t := "Pairing agent…"
-		if a.Live.Reachable {
-			t = "Updating agent…"
-		} else if st.Start {
-			t = "Starting agent…"
-		}
-		add(t, ui.ChipNeutral, "Installing or pairing the agent on "+agentName(a)+". Each server takes about a minute.")
+		verb := map[string]string{"update": "Updating", "start": "Starting", "pair": "Pairing"}[r.runMode(a, st.Start)]
+		add(verb+" agent…", ui.ChipNeutral, verb+" the agent on "+agentName(a)+". This takes about a minute.")
 	case hasKey(up.Waiting, a.ID):
 		add("Update queued", ui.ChipNeutral, "Waits until the current copy round finishes, then updates by itself.")
 	case rpNeedsUpdate(a, r.state.ConsoleVersion):

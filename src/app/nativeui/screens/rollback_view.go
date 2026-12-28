@@ -715,7 +715,7 @@ func (v *RollbackView) pick(id string, byHand bool) {
 		for _, s := range r.Steps {
 			t := s.Title
 			if s.Message != "" {
-				t += ": " + s.Message
+				t = strings.TrimSuffix(t, ".") + ": " + s.Message
 			}
 			tone := ui.ToneText
 			switch s.State {

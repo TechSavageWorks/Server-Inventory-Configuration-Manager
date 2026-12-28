@@ -220,7 +220,8 @@ func (r *Replicate) agentPane(id string) {
 		up := r.state.AgentUpdates
 		switch {
 		case up.Running == a.ID:
-			why = strings.TrimSpace(why + " Updating the agent to this console's version now; its jobs carry on after.")
+			doing := map[string]string{"update": "Updating the agent to this console's version", "start": "Starting the agent service", "pair": "Pairing the agent with this console"}
+			why = strings.TrimSpace(why + " " + doing[r.runMode(a, !live.Reachable && live.Error != "" && rpCanStart(a))] + " now; its jobs carry on after.")
 		case hasKey(up.Waiting, a.ID):
 			why = strings.TrimSpace(why + " Agent update waits until the copy round ends, then updates by itself (asked " + FmtWhen(up.Waiting[a.ID].At, r.Now(), false) + ").")
 		case !keyWrong && up.Errors[a.ID] != "":
