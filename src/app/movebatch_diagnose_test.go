@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -325,10 +327,7 @@ func TestANewVMThatIsOffIsStarted(t *testing.T) {
 			t.Fatalf("started %s", what)
 		}
 	}
-	set(func(vm *mbVM) { vm.OldVM = &mbOldVM{Checked: *now, PowerState: "poweredOn"} })
-	check("")
-	refused("beside the old VM")
-	set(func(vm *mbVM) { vm.OldVM.PowerState, vm.RolledBack = "poweredOff", &mbRollback{At: *now} })
+	set(func(vm *mbVM) { vm.RolledBack = &mbRollback{At: *now} })
 	check("")
 	refused("after a roll back")
 	set(func(vm *mbVM) { vm.RolledBack = nil })
@@ -344,6 +343,41 @@ func TestANewVMThatIsOffIsStarted(t *testing.T) {
 	for _, part := range []string{"-Id 'aaaa'", "if ($vm.Name -ne 'APP O''01')", "if ($state -eq 'Off') { Hyper-V\\Start-VM"} {
 		if !strings.Contains(script, part) {
 			t.Errorf("%q is missing:\n%s", part, script)
+		}
+	}
+}
+
+// The old VM is asked on its own host right before the new one starts, and
+// no clear answer is a refusal (rule 589).
+func TestANewVMStartsOnlyWhileItsOldVMIsOff(t *testing.T) {
+	for _, c := range []struct {
+		read vmOldVMRead
+		err  error
+		want string
+	}{
+		{read: vmOldVMRead{PowerState: "poweredOff"}},
+		{read: vmOldVMRead{Missing: true}},
+		{read: vmOldVMRead{PowerState: "poweredOn"}, want: "The old VM of APP01 is on."},
+		{read: vmOldVMRead{PowerState: "suspended"}, want: "is not off (suspended)"},
+		{read: vmOldVMRead{}, want: "its state is not known"},
+		{err: errMBOldVMNoSignIn, want: "Read hv-old in Discovery"},
+		{err: errors.New("no answer."), want: "is off: no answer. Two servers"},
+	} {
+		err := mbOldVMOff("APP01", "hv-old", c.read, c.err)
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v, %v: got %v", c.read, c.err, err)
+		}
+	}
+	data, err := os.ReadFile("movebatch_diagnose_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"DiagStart", "DiagSecureBoot"} {
+		body := string(data)[strings.Index(string(data), "func (t *mbHostTarget) "+name+"("):]
+		body = body[:strings.Index(body, "\n}\n")]
+		ask, start := strings.Index(body, "t.oldVMOffNow("), strings.Index(body, "t.diagRun(")
+		if ask < 0 || start < ask {
+			t.Errorf("%s starts the new VM without asking for the old one first", name)
 		}
 	}
 }

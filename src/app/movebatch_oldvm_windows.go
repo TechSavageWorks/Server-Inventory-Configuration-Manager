@@ -147,8 +147,6 @@ func (a *application) readPlanOldVMs(runner *mbRunner, due []mbOldVMCheck) (map[
 	return reads, err
 }
 
-var errMBOldVMNoSignIn = errors.New("no sign-in")
-
 // checkPlanOldVM is Check the old VM on a plan row: it reads that one old
 // VM now and answers in plain words, instead of starting a background read
 // that said nothing when it could not run.

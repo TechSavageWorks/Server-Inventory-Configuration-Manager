@@ -369,11 +369,7 @@ func mbDiagJudge(plan *mbPlan, vm *mbVM, d *mbDiag) {
 		switch {
 		case state == "off":
 			x := mbDiagFinding{Code: "off", Level: "info", Say: "The new VM is off."}
-			switch {
-			case mbDiagLinuxSecureBoot(f), vm.State != mbDone, mbRolledBackHeld(vm):
-			case mbOldVMOn(vm):
-				x.Level, x.Evidence = "warn", mbOldVMOnText(vm)
-			default:
+			if !mbDiagLinuxSecureBoot(f) && vm.State == mbDone && !mbRolledBackHeld(vm) {
 				x.Fix, x.FixLabel = "start", "Start the new VM"
 			}
 			add(x)
@@ -737,14 +733,23 @@ func (r *mbRunner) BeginDiagSecureBoot(id, vmID string) error {
 	})
 }
 
-// mbOldVMOn is true when the old VM was on at its last reading: the new VM
-// would then be on the network with the same name and address.
-func mbOldVMOn(vm *mbVM) bool {
-	return vm.OldVM != nil && !vm.OldVM.Missing && vm.OldVM.PowerState == "poweredOn"
-}
-
-func mbOldVMOnText(vm *mbVM) string {
-	return "The old VM of " + vm.Name + " was on when it was last read, and two servers with the same name and address must not run at the same time. Shut the old VM down, choose Check the old VM again, and then start the new one."
+// mbOldVMOff refuses to start a new VM unless its old VM, asked on its own
+// host just now, is off: two servers with one name and address must never
+// run together. An older reading is not enough, because someone can have
+// started the old VM since (rule 589).
+func mbOldVMOff(name, server string, read vmOldVMRead, err error) error {
+	const both = "Two servers with the same name and address must not run at the same time, so the new VM was not started. "
+	switch {
+	case errors.Is(err, errMBOldVMNoSignIn):
+		return errors.New("The app can't see whether the old VM of " + name + " is off, because " + server + " is not open. " + both + "Read " + server + " in Discovery, then start the new VM.")
+	case err != nil:
+		return errors.New("The app can't see whether the old VM of " + name + " is off: " + strings.TrimSuffix(err.Error(), ".") + ". " + both + "Check that " + server + " can be reached, then start the new VM.")
+	case read.Missing || strings.EqualFold(read.PowerState, "poweredOff"):
+		return nil
+	case strings.EqualFold(read.PowerState, "poweredOn"):
+		return errors.New("The old VM of " + name + " is on. " + both + "Shut the old VM down on " + server + ", then start the new one.")
+	}
+	return errors.New("The old VM of " + name + " is not off (" + vmNonEmpty(read.PowerState, "its state is not known") + "). " + both + "Turn the old VM off on " + server + ", then start the new one.")
 }
 
 // BeginDiagStart starts a new VM that is off after its cutover (rule 589).
@@ -759,8 +764,6 @@ func (r *mbRunner) BeginDiagStart(id, vmID string) error {
 			return vm.Name + " is not cut over yet, so its new VM is not started"
 		case mbBootTestHolds(vm):
 			return "a boot test of " + vm.Name + " is still there; remove it first"
-		case mbOldVMOn(vm):
-			return mbOldVMOnText(vm)
 		}
 		return ""
 	})

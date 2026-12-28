@@ -1871,7 +1871,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Rule 590: a save keeps the fix-up without an account; a plan that lost it says so in its settings and before the cutover.
   assert.equal(up.settings.fixUpOffline,true,'a save keeps the fix-up without an account');
   delete f.plans.plans[0].settings.fixUpOffline;
-  await f.page.waitForFunction(()=>/Only while a guest administrator account is held/.test(document.querySelector('[data-mp-set="fixup"]').textContent),null,{timeout:15000});
+  await f.page.waitForFunction(()=>/Need a guest account/.test(document.querySelector('[data-mp-set="fixup"]').textContent),null,{timeout:15000});
   await f.page.locator('[data-mp-set="fixup"] [data-mp-setedit]').click();await f.page.waitForSelector('#mpNew:not(.hidden)');
   assert.equal(await f.page.locator('#mpFixUpOffline').isChecked(),false);await f.page.locator('#mpFixUp').uncheck();assert(await f.page.locator('#mpFixUpOffline').isDisabled());
   await f.page.locator('#mpFixUp').check();await f.page.locator('#mpFixUpOffline').check();await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
@@ -3109,6 +3109,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
    // Off: nothing goes on until it is started (rule 589).
    Object.assign(f.state.vmware.fixups[0],{started:new Date(Date.now()-600000).toISOString(),lastTry:'DC01 is Off'});
    await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]'),b=document.querySelector('#asPane .dp-task-primary');return x&&x.textContent.includes('DC01 is off')&&x.querySelector('[data-ac-startnew]')&&b&&b.getAttribute('data-label')==='Start the new VM';});
+   f.plans.plans[0].vms[0].diag={at:now,error:'The old VM of DC01 is on. Two servers with the same name and address must not run at the same time, so the new VM was not started.'};
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.textContent.includes('The old VM of DC01 is on.')&&x.querySelector('[data-ac-startnew]');});
+   delete f.plans.plans[0].vms[0].diag;
    f.state.vmware.fixups[0]=was;}
   // Windows never answered the fix-up: the way on is to find out why (rule 578).
   Object.assign(f.state.vmware.fixups[0],{noWindows:true,finished:now,message:'Windows is not running in DC01.'});

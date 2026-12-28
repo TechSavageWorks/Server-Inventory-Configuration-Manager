@@ -13,6 +13,7 @@ package main
 // vmDisconnectSourceAdaptersRecord and vmMarkSourceMigrated the cutover uses.
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -26,6 +27,9 @@ const (
 	mbOldVMSettledEvery = 6 * time.Hour
 	mbOldVMCheckFor     = 30 * 24 * time.Hour
 )
+
+// errMBOldVMNoSignIn: the old VM's server is not open here.
+var errMBOldVMNoSignIn = errors.New("no sign-in")
 
 // vmOldVMRead is what vCenter or the source host says about an old VM now.
 type vmOldVMRead struct {
