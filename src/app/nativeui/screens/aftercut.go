@@ -280,7 +280,8 @@ func (c *acCtx) post(body map[string]any) {
 }
 
 // postThen posts and reads the list again; an error or the answer's
-// message shows in the list's note.
+// message shows in the list's note. Only a plan's stays there: the rest is
+// news, which goes away by itself (notice).
 func (j *Jobs) postThen(path string, body map[string]any) {
 	api := j.api
 	go func() {
@@ -296,10 +297,14 @@ func (j *Jobs) postThen(path string, body map[string]any) {
 			}
 			if err != nil {
 				j.actErr = err.Error()
+			} else if path == "/api/plans" {
+				if out.Message != "" {
+					j.note = out.Message
+				}
 			} else if out.Message != "" {
-				j.note = out.Message
+				j.sayFor(out.Message)
 			} else if path == "/api/checknow" {
-				j.note = "Checking again now."
+				j.sayFor("Checking again now.")
 			}
 			j.refresh()
 		})

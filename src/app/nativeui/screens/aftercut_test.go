@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -126,4 +127,17 @@ func TestDetailsNameTheOldVMOnlyWhenThereIsOne(t *testing.T) {
 			t.Errorf("%+v: %v", w, got)
 		}
 	}
+}
+
+// The answer to Check now is news: it goes away by itself, as in the page.
+func TestTheAnswerToCheckNowGoesAway(t *testing.T) {
+	was := newsFor
+	newsFor = 20 * time.Millisecond
+	defer func() { newsFor = was }()
+	j := NewJobs(&fakeAPI{rows: sampleRows()})
+	q := make(uiThread, 64)
+	j.Post = q.post
+	j.postThen("/api/checknow", map[string]any{"kind": "fixup", "name": "APP01"})
+	q.drain(func() bool { return j.note != "" })
+	q.drain(func() bool { return j.note == "" })
 }
