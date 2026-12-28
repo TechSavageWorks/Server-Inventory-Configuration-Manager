@@ -910,14 +910,15 @@ func (r *Reports) stepPreview() {
 		kids = append(kids, formHelp("Building the preview…"))
 		if !r.building {
 			r.building = true
-			want := r.preview
+			// The options are read here: they can change while the preview is built.
+			want, opts := r.preview, r.options()
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()
 				var out struct {
 					Doc *ReportDoc `json:"doc"`
 				}
-				err := r.api.Post(ctx, "/api/servers/report", map[string]any{"preview": want, "customer": "", "options": r.options()}, &out)
+				err := r.api.Post(ctx, "/api/servers/report", map[string]any{"preview": want, "customer": "", "options": opts}, &out)
 				r.post(func() {
 					r.building = false
 					if err != nil {

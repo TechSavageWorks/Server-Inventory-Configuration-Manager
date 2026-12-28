@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"regexp"
@@ -814,7 +815,10 @@ func validIPv4(oct []string) bool {
 
 // rpcoPersist is rpcoPersist: POST /api/repl/jobdns save.
 func (r *Replicate) rpcoPersist(agent, id string, v RpcoEntry, done func(error, RpcoEntry)) {
-	body := map[string]any{"agent": agent, "job": id, "action": "save", "plan": v.Plan, "settings": v.Settings}
+	// Encoded here: the settings can change while they are being sent.
+	plan, _ := json.Marshal(v.Plan)
+	set, _ := json.Marshal(v.Settings)
+	body := map[string]any{"agent": agent, "job": id, "action": "save", "plan": json.RawMessage(plan), "settings": json.RawMessage(set)}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

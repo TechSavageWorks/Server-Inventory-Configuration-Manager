@@ -321,7 +321,9 @@ func (m *NewMigration) planPost(extra map[string]any, fail string) {
 	if m.inv == nil || m.planRaw == nil {
 		return
 	}
-	body := map[string]any{"plan": m.planRaw}
+	// The plan is encoded here: it can change while it is being sent.
+	raw, _ := json.Marshal(m.planRaw)
+	body := map[string]any{"plan": json.RawMessage(raw)}
 	for k, v := range extra {
 		body[k] = v
 	}
