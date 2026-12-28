@@ -332,6 +332,10 @@ func TestHyperVDisksFollowTheInventoryOrder(t *testing.T) {
 	if _, err := hypervMoveRound(context.Background(), f.host, request, nil); err == nil || !strings.Contains(err.Error(), "no longer uses") {
 		t.Fatalf("a disk replaced since the read: %v", err)
 	}
+	request.Cutover = true
+	if _, err := hypervMoveRound(context.Background(), f.host, request, nil); !mbCutoverNotStarted(fmt.Sprint(err)) || !strings.Contains(err.Error(), "Read the Hyper-V host again") {
+		t.Fatalf("the refused cutover doesn't say so: %v", err)
+	}
 }
 
 // fakeRCTHost adds Hyper-V change tracking to fakeHyperVHost: the test says
