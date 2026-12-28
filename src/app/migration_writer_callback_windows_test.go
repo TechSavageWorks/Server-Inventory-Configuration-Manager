@@ -25,7 +25,7 @@ func TestMigrationWriterCallbackDisposableWindows(t *testing.T) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || !isAdministrator() {
 		t.Skip("requires a disposable hosted Windows runner")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	const key = "SIMM_TEST_VSS_CALLBACK"
 	if mode := os.Getenv(key); mode != "" {
@@ -37,10 +37,10 @@ func TestMigrationWriterCallbackDisposableWindows(t *testing.T) {
 			defer release()
 		}
 		var writers []pfWriter
-		// Gathering the writers has 12 seconds, as in the application. A busy
+		// Gathering the writers has pfWriterLimit, as in the application. A busy
 		// build machine can need more; which writers answer is what counts.
 		var err error
-		for try := 0; try < 3; try++ {
+		for try := 0; try < 2; try++ {
 			err = vssRunOnCOMThread(func() error {
 				var err error
 				writers, err = pfReadWriters(ctx)

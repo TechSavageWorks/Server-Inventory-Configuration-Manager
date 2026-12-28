@@ -89,6 +89,10 @@ func TestMoveHyperVScriptOnThisComputer(t *testing.T) {
 	if envelope["ok"] != false || !strings.Contains(fmt.Sprint(envelope["error"]), "not a Hyper-V VM ID") {
 		t.Fatalf("a bad ID must be refused: %v\n%s", envelope, output)
 	}
+	envelope, output = run("GuestNetwork", "00000000-0000-4000-8000-000000000000")
+	if envelope["ok"] == true || strings.Contains(output, "is not recognized") {
+		t.Fatalf("the settings of a VM that does not exist were read: %v\n%s", envelope, output)
+	}
 	envelope, output = run("State", "00000000-0000-4000-8000-000000000000")
 	if envelope["ok"] == true {
 		t.Fatalf("a VM that does not exist was read: %v", envelope)

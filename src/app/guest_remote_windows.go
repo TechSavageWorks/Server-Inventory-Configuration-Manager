@@ -13,6 +13,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -76,40 +77,56 @@ func (a *application) guestTargetStateLocked() *guestTargetState {
 }
 
 // saveVCenterCapture keeps a recording of a VM's network settings, built
-// from the inventory (vCenter for a VMware VM, the Hyper-V host for a
-// Hyper-V VM), for the fix-up after the cutover. It runs before every copy
-// round, while the old VM still runs; a failure is only logged.
-func (a *application) saveVCenterCapture(vm vmMachine, log func(string)) {
+// from what the VM reports (to vCenter for a VMware VM, to the Hyper-V host
+// for a Hyper-V VM), for the fix-up after the cutover. at is when they were
+// read. A failure is only logged.
+func (a *application) saveVCenterCapture(vm vmMachine, at time.Time, log func(string)) {
 	from := "vCenter"
 	if vm.Source == vmSourceHyperV {
 		from = "the Hyper-V host"
 	}
-	capture, err := vmGuestCaptureFromInventory(vm, time.Now())
+	capture, err := vmGuestCaptureFromInventory(vm, at)
 	if err != nil {
-		if log != nil {
-			log("The VM's network settings were not recorded from " + from + ": " + err.Error() + ".")
-		}
+		log("The VM's network settings were not recorded from " + from + ": " + err.Error() + ".")
 		return
 	}
 	path, err := a.writeGuestCapture(capture, guestCaptureFileFor(vm), guestCaptureFolderFor(vm))
 	if err != nil {
-		if log != nil {
-			log("The VM's network settings could not be saved: " + err.Error() + ".")
-		}
+		log("The VM's network settings could not be saved: " + err.Error() + ".")
 		return
 	}
-	if log != nil {
-		log(fmt.Sprintf("Recorded %s's network settings from "+from+" (%d adapter(s)) in %s, to put back after the cutover.", vm.Name, len(capture.State.Adapters), path))
-	}
+	log(fmt.Sprintf("Recorded %s's network settings from "+from+" (%d adapter(s)) in %s, to put back after the cutover.", vm.Name, len(capture.State.Adapters), path))
 }
 
-// saveCaptureForRound records the network settings before a copy round. Before
-// the last one, while the VM still runs, it only fills in a missing one.
-func (a *application) saveCaptureForRound(vm vmMachine, cutover bool, log func(string)) {
-	if cutover && guestKeptForVM(a.guestTargetsRoot(), vm).Path != "" {
-		return
+// saveCaptureForRound records the VM's network settings before every copy
+// round, and before the last one while the VM still runs. They are read now
+// (rule 573); what is recorded already stays when they can't be.
+func (a *application) saveCaptureForRound(ctx context.Context, inventory *vmInventory, vm vmMachine, options vmConnectOptions, log func(string)) {
+	if log == nil {
+		log = func(string) {}
 	}
-	a.saveVCenterCapture(vm, log)
+	limited, cancel := context.WithTimeout(ctx, guestReadLimit)
+	defer cancel()
+	now, err := vm, error(nil)
+	if vm.Source == vmSourceHyperV {
+		var report hypervGuestReport
+		if report, err = a.hypervHostFor(hypervHostOf(inventory, vm), nil).GuestNetwork(limited, vm.ID); err == nil {
+			now = hypervGuestNow(vm, report)
+		}
+	} else {
+		now, err = vmGuestNow(limited, options, vm)
+	}
+	collected := time.Time{}
+	if inventory != nil {
+		collected = inventory.CollectedAt
+	}
+	use, at, note := guestRoundSettings(vm, now, err, guestKeptForVM(a.guestTargetsRoot(), vm), collected)
+	if note != "" {
+		log(note)
+	}
+	if use != nil {
+		a.saveVCenterCapture(*use, at, log)
+	}
 }
 
 // writeGuestCapture saves a recording in one or more folders of the console,
@@ -276,7 +293,7 @@ func (a *application) handleGuestTarget(response http.ResponseWriter, request *h
 			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Choose a VM from the list."})
 			return
 		}
-		capture, err := vmGuestCaptureFromInventory(*vm, time.Now())
+		capture, err := vmGuestCaptureFromInventory(*vm, inventory.CollectedAt)
 		if err == nil {
 			// Under its name as well: the user recorded this VM, so it is
 			// the one meant when two VMs have the name.

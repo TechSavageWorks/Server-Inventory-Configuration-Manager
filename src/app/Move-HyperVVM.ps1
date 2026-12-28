@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('State', 'Checkpoint', 'TrackingCheckpoint', 'KeepReferencePoint', 'DiskChanges', 'RemoveReferencePoint', 'RemoveCheckpoint', 'Shutdown', 'Start', 'TurnOff', 'Rename', 'RestoreName')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('State', 'GuestNetwork', 'Checkpoint', 'TrackingCheckpoint', 'KeepReferencePoint', 'DiskChanges', 'RemoveReferencePoint', 'RemoveCheckpoint', 'Shutdown', 'Start', 'TurnOff', 'Rename', 'RestoreName')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$VMId,
     [string]$ComputerName = '',
     [string]$CheckpointId = '',
@@ -26,8 +26,8 @@ param(
 # new VM is fixed up, Rename gives the old VM, powered off and still named
 # -VMName, the MIGRATED name and note (fixup_mark.go); RestoreName puts the
 # name back, and the note only while it is still the one Rename wrote. The
-# notes travel as base64 because they hold line breaks. State and
-# DiskChanges only read. It uses WMI (root\virtualization\v2) with the
+# notes travel as base64 because they hold line breaks. State, GuestNetwork
+# and DiskChanges only read. It uses WMI (root\virtualization\v2) with the
 # account running it, locally or on -ComputerName, and needs no Hyper-V
 # PowerShell module.
 # Compatible with Windows PowerShell 3.0 (Windows Server 2012) and later.
@@ -142,6 +142,35 @@ function Assert-NoOwnCheckpoint {
     foreach ($snapshot in (Get-Snapshots)) {
         if ([string]$snapshot.ElementName -eq $CheckpointName) { throw ('The VM already has a checkpoint named "' + $CheckpointName + '". Delete it in Hyper-V Manager first.') }
     }
+}
+
+# What the running VM reports about each adapter now, in the same form as
+# Read-HyperVHost.ps1.
+function Get-GuestNetwork {
+    $vm = Get-VM
+    $current = '^Microsoft:' + [regex]::Escape($VMId) + '\\'
+    $configs = @(Get-Wmi -Class 'Msvm_GuestNetworkAdapterConfiguration')
+    $nics = @()
+    foreach ($class in @('Msvm_SyntheticEthernetPortSettingData', 'Msvm_EmulatedEthernetPortSettingData')) {
+        foreach ($port in @(Get-Wmi -Class $class | Where-Object { [string]$_.InstanceID -match $current })) {
+            $nic = @{ name = [string]$port.ElementName; mac = [string]$port.Address; staticMac = [bool]$port.StaticMacAddress; legacy = ($class -like '*Emulated*'); addresses = @(); subnets = @(); gateways = @(); dns = @(); dhcp = $true; guestKnown = $false }
+            $portId = ([string]$port.InstanceID).Split('\')[-1]
+            foreach ($config in @($configs | Where-Object { [string]$_.InstanceID -like ('*' + $portId) })) {
+                $nic.guestKnown = $true
+                $nic.dhcp = [bool]$config.DHCPEnabled
+                $addresses = @($config.IPAddresses); $subnets = @($config.Subnets)
+                for ($i = 0; $i -lt $addresses.Count; $i++) {
+                    if (-not $addresses[$i]) { continue }
+                    $nic.addresses += [string]$addresses[$i]
+                    if ($i -lt $subnets.Count) { $nic.subnets += [string]$subnets[$i] } else { $nic.subnets += '' }
+                }
+                $nic.gateways = @(@($config.DefaultGateways) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+                $nic.dns = @(@($config.DNSServers) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+            }
+            $nics += $nic
+        }
+    }
+    return @{ powerState = (Get-PowerState $vm); nics = $nics }
 }
 
 function Get-SnapshotIds {
@@ -451,6 +480,7 @@ function Restore-SourceName {
 try {
     switch ($Mode) {
         'State' { $result = Get-State }
+        'GuestNetwork' { $result = Get-GuestNetwork }
         'Checkpoint' { $result = New-Checkpoint }
         'TrackingCheckpoint' { $result = New-TrackingCheckpoint }
         'KeepReferencePoint' { $result = Convert-CheckpointToReferencePoint }

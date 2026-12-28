@@ -752,3 +752,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [570](rules/561-570.md#rule-570) | A recording of network settings belongs to one VM |
 | [571](rules/571-580.md#rule-571) | A static address is put back on an adapter that isn't connected |
 | [572](rules/571-580.md#rule-572) | A cutover at a set time says what could stop it |
+| [573](rules/571-580.md#rule-573) | A copy round records the network settings the VM has now |
