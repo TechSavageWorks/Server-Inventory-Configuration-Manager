@@ -41,18 +41,23 @@ func (r *Replicate) noteLine() []ui.Widget {
 	if r.note == "" {
 		return nil
 	}
-	// One line for as long as the words stay, so a poll keeps its fix and answer.
-	if r.noteW == nil || r.noteW.text != r.note || r.noteW.bad != r.isErr {
-		r.noteW = newSaidLine(ui.Text("", 12, ui.WeightNormal, ui.ToneMuted), func(server string, done func(string, bool)) {
+	return []ui.Widget{r.sayIn(&r.noteW, r.note, r.isErr)}
+}
+
+// sayIn puts text in the line at w: one line for as long as the words stay, so
+// a poll keeps its fix and answer.
+func (r *Replicate) sayIn(w **saidLine, text string, bad bool) *saidLine {
+	if *w == nil || (*w).text != text || (*w).bad != bad {
+		*w = newSaidLine(ui.Text("", 12, ui.WeightNormal, ui.ToneMuted), func(server string, done func(string, bool)) {
 			askTrust(r.ctx, r.api, r.onUI, server, func(text string, bad bool) { done(text, bad); r.relayout() })
 		})
-		if r.isErr {
-			r.noteW.SayFailed(r.note)
+		if bad {
+			(*w).SayFailed(text)
 		} else {
-			r.noteW.Say(r.note, false)
+			(*w).Say(text, false)
 		}
 	}
-	return []ui.Widget{r.noteW}
+	return *w
 }
 
 // cutSaid is the line a cutover left in the details when it was asked for.
@@ -450,6 +455,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	asked := rpCutAsked(j)
 	r.cutSaidSync(agentID, jobID, done && !resume, busy || asked || lvRunning)
 	kids = append(kids, r.noteLine()...)
+	kids = append(kids, r.planReadLine(agentID, jobID, j)...)
 	r.body.Children = kids
 
 	// Tasks, in the page's data-dp-order.

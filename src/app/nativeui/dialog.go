@@ -53,9 +53,12 @@ func (d *Dialog) UseCloseText(text string) {
 	// .ux-command-close: 13 px text, padding 7px 11px (35 px high).
 	b := NewButton(text, "", BtnSecondary, func() { d.Close() })
 	b.Small, b.Height, b.PadX, b.FontSize, b.Weight = true, 35, 11, 13, WeightNormal
+	was := d.closeText
 	d.closeText = b
 	for i, c := range d.Children {
-		if c == Widget(d.close) {
+		// Asked again (webDialog's own Close, then Cancel), the new one
+		// takes the place of the first.
+		if c == Widget(d.close) || was != nil && c == Widget(was) {
 			d.Children[i] = b
 		}
 	}

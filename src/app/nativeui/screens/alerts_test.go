@@ -233,6 +233,10 @@ func TestAlertsEmailSetup(t *testing.T) {
 	if m == nil {
 		t.Fatal("no setup")
 	}
+	u.Layout()
+	if b := findButton(m.dlg, "Cancel"); b == nil || b.Bounds.W < 20 || findButton(m.dlg, "Close") != nil {
+		t.Fatal("the window's Cancel does not stand in its header", b)
+	}
 	// A Gmail address suggests Gmail with an app password (Google sign-in
 	// is not in this build).
 	addr := fieldControl(m.fields.Children[0]).(*ui.TextField)

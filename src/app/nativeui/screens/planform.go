@@ -764,6 +764,9 @@ func (s *PlanSettings) openForm(edit bool) {
 			s.formBox.Hidden = false
 			s.apply()
 			s.relayout()
+			if !edit && s.ctx != nil {
+				s.ctx.Focus(s.form.name)
+			}
 		})
 	}()
 }

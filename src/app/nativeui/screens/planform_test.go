@@ -140,6 +140,22 @@ func TestPlanForm(t *testing.T) {
 	q.drain(func() bool { return s.form != nil && !s.form.pick.loading })
 	f = s.form
 	pk := f.pick
+	if u.Focus() != ui.Widget(f.name) {
+		t.Error("typing does not go into Plan name")
+	}
+	u.Layout()
+	if pk.source.Bounds.Y < pk.listPath.Bounds.Y {
+		t.Error("VMs from stands above the list")
+	}
+	// No VMs read: the way on is said in the list, beside an empty wave list.
+	inv := pk.inv
+	pk.inv = nil
+	pk.render()
+	if got := hbTexts(pk.rows); !strings.Contains(got, "Choose where the VMs are above, or connect to a host or vCenter.") || pk.waveGo.Hidden || !pk.from.Hidden {
+		t.Error("no VMs read:", got)
+	}
+	pk.inv = inv
+	pk.render()
 	if f.Title.Text != "New migration plan" || f.Create.Text != "Create plan" || !f.keepMac.Checked || !f.eject.Checked || f.bizStart.Value != "8" || f.bizEnd.Value != "18" || f.points.Value != "" {
 		t.Fatal("new form defaults")
 	}

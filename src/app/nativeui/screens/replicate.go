@@ -108,6 +108,10 @@ type Replicate struct {
 	note  string
 	isErr bool
 	noteW *saidLine // the line the details show note in
+	// planReads are the drive plan reads by target, planReadW the line the
+	// details show a failed one in (replicate_planread.go).
+	planReads map[string]*rpPlanRead
+	planReadW *saidLine
 	// cutSaid is the note of a cutover asked for here, until it ends.
 	cutSaid *cutSaid
 	meter   *RateMeter
@@ -263,7 +267,7 @@ func NewReplicate(api API) *Replicate {
 		return 0
 	}
 	r.list.Empty = "No jobs yet. New job picks a server and what to copy."
-	r.list.OnSelect = func(string) { r.note = ""; r.showPane() }
+	r.list.OnSelect = func(string) { r.note = ""; r.showPane(); r.pollPlan() }
 	r.body = ui.VBox(8)
 	r.tasks = &ui.TaskList{Head: "Tasks"}
 	r.pane = ui.NewDetailsPane(r.body, r.tasks)
@@ -395,6 +399,7 @@ func (r *Replicate) load() {
 			r.add.sync()
 		}
 		r.relayout()
+		r.pollPlan()
 		if kind, a, j := rpKeyParts(r.list.Selected); err == nil && kind == "j" && r.stop != nil {
 			r.checklistAfterSwitch(a, j)
 		}

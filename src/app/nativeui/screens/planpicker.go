@@ -314,10 +314,9 @@ func newPlanVMPicker(f *PlanForm) *PlanVMPicker {
 	p.source.Relayout = func() { f.s.relayout() }
 	p.source.Live = func() bool { return !f.s.closed && f.s.form == f }
 	p.Children = []ui.Widget{ui.VBox(8,
-		p.source,
 		formField("Take the VMs from a list (CSV: a Name column, and optionally Wave and Copy method)", listRow),
 		p.listNote, ui.HBox(0, p.skipBtn, ui.Spacer()),
-		p.from, bar, frame, p.names)}
+		p.source, p.from, bar, frame, p.names)}
 	p.render()
 	p.load()
 	return p
@@ -445,16 +444,16 @@ func (p *PlanVMPicker) render() {
 	switch {
 	case p.err != "":
 		p.from.Text = "The inventory could not be read: " + p.err
-	case p.loading:
-		p.from.Text = "Loading the inventory..."
-	case p.inv == nil || p.inv.Inventory == nil:
-		p.from.Text = "Read a virtualization platform in Discovery first; its VMs are listed here."
 	default:
 		p.from.Text = ""
 	}
 	p.from.Hidden = p.from.Text == ""
 	if p.inv == nil || p.inv.Inventory == nil {
-		p.wave.Hidden, p.waveGo.Hidden = true, true
+		note := "Choose where the VMs are above, or connect to a host or vCenter."
+		if p.loading {
+			note = "Loading the inventory..."
+		}
+		p.rows.Children = []ui.Widget{formHelp(note)}
 		p.f.keepIdentity.Disabled = false
 		return
 	}
