@@ -111,9 +111,12 @@ func TestDetailsNameTheOldVMOnlyWhenThereIsOne(t *testing.T) {
 		old    bool
 		want   bool
 	}{{"", false, true}, {"hyperv", false, false}, {"hyperv", true, true}} {
-		v := &PlanVMMore{Name: "APP01"}
+		v, js := &PlanVMMore{}, `{"name":"APP01"}`
 		if w.old {
-			v.OldVM = &struct{}
+			js = `{"name":"APP01","oldVM":{"powerState":"poweredOff"}}`
+		}
+		if err := json.Unmarshal([]byte(js), v); err != nil {
+			t.Fatal(err)
 		}
 		c := &acCtx{j: &Jobs{}, r: JobRow{Source: w.source}, p: &PlanMore{ID: "p1"}, v: v}
 		if got := containsStr(c.detailNames(), "Old VM"); got != w.want {
