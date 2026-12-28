@@ -1033,3 +1033,19 @@ func TestAnOldPlansHyperVVMNamesItsPlatform(t *testing.T) {
 		}
 	}
 }
+
+// A cutover refused before it touched anything is not told as a failed one.
+func TestAllServersTellsARefusedCutoverApart(t *testing.T) {
+	now := time.Now()
+	row := func(text string) string {
+		return asPlanRow(mbPlanView{}, mbVMView{mbVM: mbVM{Name: "APP01", State: mbFailed, Seeded: true, CutoverFailed: now, Error: text}}, now).Reason
+	}
+	for _, text := range []string{"The cutover did not start and nothing was changed: HV02 has 3.0 GB of memory available.", "the cutover did not start and nothing was changed on the source: no answer"} {
+		if got := row(text); !strings.HasPrefix(got, "The cutover did not start and nothing") || strings.Contains(got, "failed") {
+			t.Errorf("got %q", got)
+		}
+	}
+	if got := row("the new VM was not created"); !strings.HasPrefix(got, "The cutover failed: the new VM") {
+		t.Errorf("got %q", got)
+	}
+}

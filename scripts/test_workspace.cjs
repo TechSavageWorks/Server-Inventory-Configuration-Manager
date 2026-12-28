@@ -3062,6 +3062,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-2"] [role=progressbar]').getAttribute('aria-valuenow'),'40','a running copy keeps its live bar');
   assert.equal(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent(),'Failed','a failure is a short word in the row');
   assert(!(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"]').textContent()).includes('DS-NL-02'),'the full failure is only in the details pane');
+  const failedAs=vms[1].error;vms[1].error='The cutover did not start and nothing was changed: HV02 has 3.0 GB of memory available.';
+  await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Cutover did not start',null,{timeout:15000});
+  vms[1].error=failedAs;await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Failed',null,{timeout:15000});
   // The percentage and time left of a running copy are never cut off,
   // however narrow the column (owner, 2026-12-01: 11% showed as 1).
   for(const w of [1440,1008]){await f.page.setViewportSize({width:w,height:1000});
@@ -3959,7 +3962,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
  await check('Migration UX: saved defaults per customer fill New migration and Migration plans, without any password, and a rolling conversion runs stage by stage',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
-  f.profiles.push({name:'Contoso',copyRoot:'E:\\Contoso\\Copies',vmFolder:'E:\\Contoso\\VMs',testSwitch:'',syncMinutes:30,concurrency:3,throttle:{businessMbps:200,limitMbps:0,businessStart:8,businessEnd:18},options:{keepMac:true,startVms:true,cluster:false,quiesce:false,ejectMedia:true,disconnectSource:true,fixUp:false},networkMap:[]});
+  f.profiles.push({name:'Contoso',copyRoot:'E:\\Contoso\\Copies',vmFolder:'E:\\Contoso\\VMs',testSwitch:'',syncMinutes:30,concurrency:3,throttle:{businessMbps:200,limitMbps:0,businessStart:8,businessEnd:18},options:{keepMac:true,startVms:true,cluster:false,quiesce:false,ejectMedia:true,disconnectSource:true,fixUp:false,renameAfterHours:48},networkMap:[]});
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
   await f.page.locator('#nwPickShown').check();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="here"]').click();
   await f.page.waitForSelector('#nwProfilePick option[value="Contoso"]',{state:'attached'});
@@ -3968,7 +3971,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#nwProfileUse').click();assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'E:\\Contoso\\Copies');assert.equal(await f.page.locator('#nwVMFolder').inputValue(),'E:\\Contoso\\VMs');
   assert((await f.page.locator('#nwProfileStatus').textContent()).startsWith('Filled in from Contoso'));
   await f.page.locator('#nwProfileName').fill('Fabrikam');await f.page.locator('#nwProfileSave').click();await f.page.waitForFunction(()=>document.querySelector('#nwProfileStatus').textContent.startsWith('Saved as Fabrikam'));
-  const saved=f.profileCalls.filter(c=>c.body.action==='save').at(-1).body.profile;assert.equal(saved.copyRoot,'E:\\Contoso\\Copies');assert.equal(saved.syncMinutes,30);assert(!JSON.stringify(saved).toLowerCase().includes('password'),'no password is saved');
+  const saved=f.profileCalls.filter(c=>c.body.action==='save').at(-1).body.profile;assert.equal(saved.copyRoot,'E:\\Contoso\\Copies');assert.equal(saved.syncMinutes,30);assert.equal(saved.options.renameAfterHours,48,'the wait before the old VM is renamed is kept');assert.equal(saved.options.keepSourceName,false);assert(!JSON.stringify(saved).toLowerCase().includes('password'),'no password is saved');
   // Rolling conversion inside New migration: the stages come from the plan, one ESXi host at a time.
   for(const sel of await f.page.locator('[data-nw-switch]').all()){await sel.selectOption('Isolated');}
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
@@ -9863,6 +9866,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // A checkpoint kept because the fix-up failed is no failed removal; one whose removal failed is.
   f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{old:false,created:at(1),removeAfter:null,hold:'The fix-up failed, so the checkpoint is kept for Go back.'})];
   await f.page.waitForFunction(()=>{const t=document.querySelector('[data-cp-banner="as"]').textContent;return t.includes('Checkpoints are kept on purpose: SQL01.')&&!t.includes('did not finish');});
+  // Nor is a way back that was refused (rule 591).
+  f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{note:'Going back failed: The old VM of SQL01 is on.',percent:1})];await f.page.waitForTimeout(1500);
+  assert(!/did not finish/.test(await f.page.locator('[data-cp-banner="as"]').textContent()),'a refused way back is no failed removal');
   f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{note:'Not removed yet: HV02 did not answer.'})];
   await f.page.waitForFunction(()=>{const t=document.querySelector('[data-cp-banner="as"]').textContent;return t.includes('Checkpoints need cleanup: SQL01.')&&t.includes('Their removal did not finish.');});
   assert.deepEqual(f.dialogs,[]);
@@ -14052,7 +14058,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   {let go;const held=new Promise(r=>{go=r;});await p.route('**/api/repl/agent',async r=>{await held;await r.fallback();},{times:1});
    const all=()=>[...document.querySelectorAll('[data-rp-start]')].map(b=>b.disabled);
    await p.evaluate(()=>document.querySelector('[data-rp-refresh]').click());
-   const on=await p.evaluate(all);assert(on.length&&on.every(x=>x),'Start agent waits for the running request: '+on);go();
+   const on=await p.evaluate(all);assert(on.length&&on.every(x=>x),'Start agent waits for the running request: '+on);
+   // The main button keeps its place meanwhile: New job stood there, and a press opened it (rule 592).
+   await p.waitForTimeout(1300);assert.equal(await p.locator('#rpPane .dp-task-primary').first().getAttribute('data-label'),'Start agent');
+   assert(await p.locator('#rpPane .dp-task-primary').first().isDisabled());go();
    await p.waitForFunction(()=>[...document.querySelectorAll('[data-rp-start]')].every(b=>!b.disabled),null,{timeout:15000});}
   // Rule 553: Start agent asks only for a start, and its message says so.
   await p.locator('#rpPane .dp-tasks [data-label="Start agent"]').click();for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='push');i++){await p.waitForTimeout(100);}

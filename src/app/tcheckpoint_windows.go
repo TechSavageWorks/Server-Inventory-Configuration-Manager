@@ -497,7 +497,7 @@ func (a *application) tcRestore(id string) error {
 		a.vmwareLogFor(record.VM, "Going back to the checkpoint %q.", tcLabel(record.Name))
 		ctx = hvRemoteWithPurpose(ctx, "Going back to the checkpoint of "+record.VM+" on {host} through PowerShell remoting.")
 		var lines []string
-		if err = a.oldVMOffBeforeStart(ctx, record.VM, record.HyperVID, record.Host); err == nil {
+		if err = a.oldVMOffBeforeStart(ctx, record.VM, record.HyperVID, record.Host, "go back again", func(text string) { a.vmwareLogFor(record.VM, "%s", text) }); err == nil {
 			lines, err = a.tcRun(ctx, record.Host, record.HyperVID, record.VM, tcRestoreScript(record), func(text string) { a.vmwareLogFor(record.VM, "%s", text) })
 		}
 		outcome := tcOutcome(lines)

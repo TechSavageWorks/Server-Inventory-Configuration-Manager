@@ -2,6 +2,18 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.112 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.112](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.112) | [52375444018](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52375444018) | `18262f88375e125b49ed318c17b210ba80e6cb6d48ae4abf9e1699922b6908ce` |
+
+Published 2026-12-28 at 20:16 UTC from commit `7614880`. The application has 54,473,008 bytes. The update feed gives 3.6.112, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52363181030, rule 591).** With the new VM off and the old VM on, Fix up without an account and going back to a checkpoint are refused, the new VM stays off and its disks are unchanged. With the old VM off both work, and the fix-up asks nothing while the new VM runs. An old host that can't be reached is a refusal. After the old VM was deleted, Start the new VM works.
+- **Not tested.** Correct Secure Boot and start it with the old VM on, going back while the new VM runs, and one of several old hosts that can't be reached.
+
 ## 3.6.111 published verification
 
 | Version | Release run | SHA-256 |
@@ -14,6 +26,7 @@ Published 2026-12-28 at 18:53 UTC from commit `181569a`. The application has 54,
 - **Passed in the Hyper-V lab, on the signed preview (run 52346068722).** A plan saved twice in Plan settings kept the fix-up without an account, and its Windows VM came up with its address, gateway and both DNS servers (rule 590). That plan was made by an older version; a plan made new in 3.6.111 was checked in its file and form only. A plan that had lost the choice says so.
 - **Failed on that preview, fixed before publication.** Start the new VM used an older reading of the old VM, and both ran at once for a few seconds.
 - **Passed in the Hyper-V lab, on the next signed preview (run 52353664220).** Start the new VM is refused while the old VM is on, paused or saved, and while its host can't be reached. With the old VM off it starts, and the waiting fix-up finishes (rule 589).
+- **Passed.** The update from the older published versions, with roll back (run 52363177844).
 - **Not tested.** Correct Secure Boot and start it with the old VM on, an old host that is reachable but not open in the app, and an old VM that was deleted.
 
 ## 3.6.110 published verification
