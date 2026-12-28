@@ -7084,6 +7084,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('[data-rp-repair="ag1"]',{timeout:15000});
   await f.page.locator('[data-rp-repair="ag1"]').first().click();
   await f.page.waitForFunction(()=>document.querySelector('#rpPairDialog').open);
+  const pairHint=await f.page.locator("#rpPairUser").evaluate(e=>{const c=document.createElement("canvas").getContext("2d");c.font=getComputedStyle(e).font;return {text:c.measureText(e.placeholder).width,box:e.clientWidth}});
+  assert.ok(pairHint.text<=pairHint.box,`the account hint is cut off: ${JSON.stringify(pairHint)}`);
   assert.equal(await f.page.locator('#rpPairUser').inputValue(),'CORP\\driveadmin','Pair again fills driveAccount for an IP-addressed agent');
   assert(await f.page.locator('#rpPairRemember').isChecked(),'Remember it is ticked by default');
   await f.page.locator('#rpPairPass').fill('Fict1onal!');
