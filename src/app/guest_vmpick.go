@@ -64,6 +64,9 @@ func guestVMChoices(hostVMs []guestVMChoice, plans []mbPlanView, fixes []guestFi
 		fixOf[strings.ToLower(f.VM)] = f
 	}
 	cut := []guestVMChoice{}
+	// A later fix-up of a plan's VM doesn't make it a VM of Move VMs, and its
+	// cutover keeps its time.
+	planned := map[string]bool{}
 	for _, plan := range plans {
 		if (plan.Settings.RemoteHost != "") != remote {
 			continue
@@ -79,11 +82,12 @@ func guestVMChoices(hostVMs []guestVMChoice, plans []mbPlanView, fixes []guestFi
 			if f, ok := fixOf[strings.ToLower(vm.Name)]; ok {
 				choice.Fix = f.State
 			}
+			planned[strings.ToLower(vm.HyperVID)] = true
 			cut = append(cut, choice)
 		}
 	}
 	for _, f := range fixes {
-		if f.HyperVID == "" || (f.Host != "") != remote {
+		if f.HyperVID == "" || (f.Host != "") != remote || planned[strings.ToLower(f.HyperVID)] {
 			continue
 		}
 		cut = append(cut, guestVMChoice{Name: f.VM, ID: f.HyperVID, Host: f.Host, CutOver: f.Started, Via: "Move VMs", Fix: f.State})

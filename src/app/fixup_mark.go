@@ -32,6 +32,26 @@ func fxRenameCandidate(list []rbRecord, name string) (*rbRecord, string) {
 	return rec, ""
 }
 
+// fxKeepRename returns the steps of next, with the finished rename of the old
+// VM from an earlier fix-up of the same new VM: a second fix-up has nothing to
+// rename, so it would say nothing about the old VM (rule 595).
+func fxKeepRename(old, next guestFixStatus) []guestAutoFixStep {
+	if next.HyperVID == "" || !strings.EqualFold(old.HyperVID, next.HyperVID) {
+		return next.Steps
+	}
+	for _, step := range next.Steps {
+		if step.Step == fxRenameStep {
+			return next.Steps
+		}
+	}
+	for _, step := range old.Steps {
+		if step.Step == fxRenameStep && step.Status == "done" {
+			return append(next.Steps, step)
+		}
+	}
+	return next.Steps
+}
+
 // NoteStep puts one step on a VM's fix-up status, replacing an earlier step
 // of the same name. The state and message stay as they are.
 func (b *guestFixBoard) NoteStep(vm string, step guestAutoFixStep) {

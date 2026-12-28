@@ -9009,6 +9009,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               </div>
               <div id="vmGuestSignIn" class="hidden"></div>
               <div id="vmGuestOffline" class="vm-guest-offline hidden"><span class="vm-sub">No administrator account for this VM? The fix-up can run from the Hyper-V host instead: Windows shuts down once, the fix-up is written onto its disk and it starts again.</span><span id="vmGuestOfflineSlot"></span><span class="vm-sub" id="vmGuestOfflineWhy"></span></div>
+              <div id="vmGuestOfflineState" class="hidden"></div>
               <div class="migrate-row"><button class="secondary-button hidden" id="vmGuestForget" type="button">Forget the account</button><span class="vm-note" id="vmGuestTargetNote"></span></div>
               <div class="restore-alert danger hidden" id="vmGuestAdmin"><strong>Run the application as administrator</strong> to check this computer or a VM on this Hyper-V host.</div>
               <details class="vm-guest-vcenter" id="vmGuestIdentityBox">
@@ -24234,7 +24235,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var first=document.createElement('option');first.value='';first.textContent=list.length?'Choose a VM\u2026':'No VMs found; type the name below';sel.appendChild(first);
     var cut=list.filter(function(c){return mpTime(c.cutOver)&&c.via;}),rest=list.filter(function(c){return !(mpTime(c.cutOver)&&c.via);});
     function group(label,items){if(!items.length){return;}var g=document.createElement('optgroup');g.label=label;items.forEach(function(c){var o=document.createElement('option');o.value=c.name;
-      var bits=[];if(mpTime(c.cutOver)&&c.via){bits.push('cut over '+mpTime(c.cutOver)+' by '+c.via);}if(c.fix){bits.push(vmGuestFixWords[c.fix]||c.fix);}else if(c.via){bits.push('no fix-up result');}if(c.state){bits.push(String(c.state).toLowerCase());}if(c.host&&vmGuestVMs.mode==='hostdirect'){bits.push('on '+c.host);}
+      var bits=[];if(mpTime(c.cutOver)&&c.via){bits.push('cut over '+mpTime(c.cutOver)+' by '+c.via);}var fix=fixupStateOf(c.name)||c.fix;if(fix){bits.push(vmGuestFixWords[fix]||fix);}else if(c.via){bits.push('no fix-up result');}if(c.state){bits.push(String(c.state).toLowerCase());}if(c.host&&vmGuestVMs.mode==='hostdirect'){bits.push('on '+c.host);}
       o.textContent=c.name+(bits.length?' ('+bits.join(', ')+')':'');if(c.name.toLowerCase()===name){o.selected=true;}g.appendChild(o);});sel.appendChild(g);}
     group('Cut over by this application',cut);group(vmGuestVMs.mode==='hostdirect'?'On the connected host or cluster':'On this Hyper-V host',rest);
     byId('vmGuestVmPickNote').textContent=problem||'';
@@ -24412,11 +24413,21 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function pfRenderOffline(m,linux){
     var box=byId('vmGuestOffline');if(!box){return;}
-    var on=!!pf&&pf.step===1&&!linux&&(m==='direct'||m==='hostdirect');box.classList.toggle('hidden',!on);if(!on){return;}
-    var c=pfOfflineChoice(m),sig=JSON.stringify(c);if(box.getAttribute('data-sig')===sig){return;}box.setAttribute('data-sig',sig);
+    var on=!!pf&&pf.step===1&&!linux&&(m==='direct'||m==='hostdirect');box.classList.toggle('hidden',!on);
+    var c=on?pfOfflineChoice(m):{};pfRenderFixState(c.vm||'',c.id||'');if(!on){return;}
+    var sig=JSON.stringify(c);if(box.getAttribute('data-sig')===sig){return;}box.setAttribute('data-sig',sig);
     var slot=byId('vmGuestOfflineSlot');slot.textContent='';
     var b=c.id?fxOfflineButton(c.vm,c.id,c.host):el('button','secondary-button','Fix up without an account…');b.type='button';b.setAttribute('data-pf-offline','');if(!c.id){b.disabled=true;}
     slot.appendChild(b);byId('vmGuestOfflineWhy').textContent=c.why||'';
+  }
+  // The chosen VM's fix-up while it runs and its result, here where it was
+  // started (rule 595). The list above says the same state.
+  function pfRenderFixState(name,id){
+    var f=name?vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===name.toLowerCase()&&(!x.hyperVId||String(x.hyperVId).toLowerCase()===id.toLowerCase());})[0]:null,box=byId('vmGuestOfflineState');
+    var key=f?JSON.stringify([f,f.state==='waiting'?Math.floor(Date.now()/60000):0]):'',had=box.getAttribute('data-sig')||'';if(key===had){return;}
+    box.setAttribute('data-sig',key);box.textContent='';box.classList.toggle('hidden',!f);
+    if(f){vmFixupStatus(box,f.vm,true);if(f.state==='waiting'){box.appendChild(checkNowButton('fixup',f.vm));}
+      var word=f.vm+'|'+f.state;if(box.getAttribute('data-word')!==word){box.setAttribute('data-word',word);renderVmGuestVMs(byId('vmGuestVmPickNote').textContent);}}
   }
   byId('pfNext').addEventListener('click',function(){if(!byId('pfNext').disabled){pfGo(pf.step+1);}});
   byId('pfBack').addEventListener('click',function(){pfGo(pf.step-1);});
