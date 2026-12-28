@@ -124,7 +124,8 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 		return errors.New("an update is being installed")
 	}
 	now := time.Now().UTC()
-	a.fixups.Set(guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: guestOfflineVia, State: guestFixRunning, Message: "Shutting " + vm.Name + " down through Windows to write the fix-up onto its disk.", Started: now})
+	starting := guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: guestOfflineVia, State: guestFixRunning, Message: "Shutting " + vm.Name + " down through Windows to write the fix-up onto its disk.", Started: now}
+	a.fixups.Set(starting)
 	go func() {
 		defer a.endCriticalOperation()
 		log := func(text string) { a.vmwareLogFor(vm.Name, "%s", text) }
@@ -141,10 +142,14 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 			}
 			a.cxRunAfter(vm.Name, hyperVID, state)
 		}
-		if err := a.oldVMOffBeforeStart(context.Background(), vm.Name, hyperVID, host); err != nil {
+		if err := a.oldVMOffBeforeStart(context.Background(), vm.Name, hyperVID, host, "run the fix-up again", func(text string) {
+			a.fixups.Set(guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: guestOfflineVia, State: guestFixRunning, Message: text, Started: now})
+			log(text)
+		}); err != nil {
 			finish(guestFixFailed, err.Error(), nil)
 			return
 		}
+		a.fixups.Set(starting)
 		a.checkpointBeforeFixup(vm.Name, hyperVID, host)
 		log("Fixing up " + vm.Name + " without a guest account: shutting it down through Windows, writing a one-time startup fix-up onto its disk from the Hyper-V host, then starting it.")
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)

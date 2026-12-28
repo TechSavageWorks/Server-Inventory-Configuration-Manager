@@ -1018,6 +1018,10 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		if vm.Error != "" {
 			row.Reason += ": " + strings.TrimSuffix(vm.Error, ".")
 		}
+		if mbCutoverNotStarted(vm.Error) {
+			// It says itself that nothing was changed.
+			row.Reason = "The" + strings.TrimSuffix(vm.Error, ".")[3:]
+		}
 		row.Reason += ". It is not tried again by itself; syncs carry on until you cut over again."
 	case vm.State == mbFailed:
 		row.State = asFailed
@@ -2093,4 +2097,10 @@ func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
 			r.Reason = "The drive copies need the password of " + r.PasswordFor + " again: it is not held any more, or the old server refused it. Type it in the job's details."
 		}
 	}
+}
+
+// mbCutoverNotStarted is a cutover that was refused before it touched the
+// old server, such as a host without the memory for the new VM.
+func mbCutoverNotStarted(text string) bool {
+	return strings.HasPrefix(strings.ToLower(text), "the cutover did not start")
 }
