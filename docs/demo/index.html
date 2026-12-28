@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.113" lang="en">
+<html data-demo-version="3.6.114" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -8115,7 +8115,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.113. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.114. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -9009,6 +9009,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               </div>
               <div id="vmGuestSignIn" class="hidden"></div>
               <div id="vmGuestOffline" class="vm-guest-offline hidden"><span class="vm-sub">No administrator account for this VM? The fix-up can run from the Hyper-V host instead: Windows shuts down once, the fix-up is written onto its disk and it starts again.</span><span id="vmGuestOfflineSlot"></span><span class="vm-sub" id="vmGuestOfflineWhy"></span></div>
+              <div id="vmGuestOfflineState" class="hidden"></div>
               <div class="migrate-row"><button class="secondary-button hidden" id="vmGuestForget" type="button">Forget the account</button><span class="vm-note" id="vmGuestTargetNote"></span></div>
               <div class="restore-alert danger hidden" id="vmGuestAdmin"><strong>Run the application as administrator</strong> to check this computer or a VM on this Hyper-V host.</div>
               <details class="vm-guest-vcenter" id="vmGuestIdentityBox">
@@ -10668,7 +10669,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.113</strong> · Collector <strong>v3.6.113</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.114</strong> · Collector <strong>v3.6.114</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11680,7 +11681,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.113</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.114</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11691,8 +11692,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.113 · Collector v3.6.113</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.113.</div></div>
+    <div class="about-versions">Interface v3.6.114 · Collector v3.6.114</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.114.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -12429,15 +12430,18 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A migration plan VM's track and next step.
   function planTrack(v,plan){
     var fx=fixupStateOf(v.name),done=v.state==='done',failed=v.state==='failed',fixOn=!plan||!plan.settings||plan.settings.fixUp!==false;
+    // A refused cutover changed nothing: the copy is as good as before (rule 593).
+    var refused=failed&&v.seeded&&cutNotStarted(v.error);
     var st=[v.seeded?'done':(failed?'failed':(v.state==='copying'||v.live?'current':'todo')),
-      done||v.state==='cutting'?'done':(v.seeded?(failed?'failed':'current'):'todo'),
+      done||v.state==='cutting'?'done':(v.seeded?(refused?'done':failed?'failed':'current'):'todo'),
       mpTime(v.testedAt)?'done':(v.state==='testing'?(mpTestOff(v)?'failed':'current'):(done?'skip':'todo')),
-      done?'done':(v.state==='cutting'?'current':'todo'),
+      done?'done':(v.state==='cutting'?'current':refused?'failed':'todo'),
       !done?'todo':fixupStage(v.name,fixOn,v.roles)];
     var next='',short='';
-    if(v.rolledBack&&!mpTime(v.rolledBack.again)){st[3]='warn';st[4]='todo';return statusTrack(st,'Rolled back: the old VM runs again. Next: Migrate again when ready.','Rolled back');}
+    if(v.rolledBack&&!mpTime(v.rolledBack.again)){st[3]='warn';st[4]='todo';return statusTrack(st,'Rolled back: '+rbOldNow(v.rolledBack)+'. Next: Migrate again when ready.','Rolled back');}
     if(v.down&&v.state!=='cutting'&&v.state!=='copying'&&!done){var dOff=v.down.state==='off';if(v.seeded){st[1]='done';}st[3]=dOff?'failed':'warn';return statusTrack(st,v.down.step?'Starting the old VM.':dOff?'Next: finish the cutover, or start the old VM. Neither happens by itself.':'Next: find out whether the old VM is off.',v.down.step?'Starting the old VM':dOff?'Server is off':'Server may be off');}
-    if(failed){next=v.seeded?'Next: it copies again by itself; fix the cause if it keeps failing.':'Next: it retries by itself; fix the cause if it keeps failing.';short='Retrying';}
+    if(refused){next='Next: see the reason below, then cut over again. The copy carries on by itself.';short='Cutover did not start';}
+    else if(failed){next=v.seeded?'Next: it copies again by itself; fix the cause if it keeps failing.':'Next: it retries by itself; fix the cause if it keeps failing.';short='Retrying';}
     else if(v.state==='waiting'){next=mpTime(v.nextSync)?'Next: first copy '+mpTime(v.nextSync)+'.':'Next: its first copy.';short='Waiting to copy';}
     else if(v.state==='copying'){next=v.seeded?'Syncing the changes.':'First copy running.';short=v.seeded?'Syncing':'First copy';}
     else if(v.state==='ready'&&plan&&plan.blocked){st[1]='warn';next='Not copying now, and it can\'t cut over: '+plan.blocked;short='Not copying';}
@@ -12458,6 +12462,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The same track for a row of All jobs and servers.
   function rowTrack(r){
     var m={seeding:['current'],behind:['done','current'],insync:['done','current'],syncing:['done','current'],paused:[r.lagSeconds>=0?'done':'current'],testing:['done','done','current'],cuttingover:['done','done',r.tested?'done':'skip','current'],cutover:['done','done',r.tested?'done':'skip','done',fixupStage(r.name)],rolledback:['done','done',r.tested?'done':'skip','warn'],failed:[r.lagSeconds>=0?'done':'failed',r.lagSeconds>=0?'failed':'todo']}[r.state];
+    if(r.state==='failed'&&r.kind==='plan'&&(r.seeded||r.lagSeconds>=0)&&cutNotStarted(r.reason)){m=['done','done','todo','failed'];}
     if(!m){return null;}m=m.slice();if(r.tested&&m.length>=2&&m[2]!=='current'&&m[2]!=='done'){m[2]='done';}
     return statusTrack(m,'');
   }
@@ -24256,7 +24261,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var first=document.createElement('option');first.value='';first.textContent=list.length?'Choose a VM\u2026':'No VMs found; type the name below';sel.appendChild(first);
     var cut=list.filter(function(c){return mpTime(c.cutOver)&&c.via;}),rest=list.filter(function(c){return !(mpTime(c.cutOver)&&c.via);});
     function group(label,items){if(!items.length){return;}var g=document.createElement('optgroup');g.label=label;items.forEach(function(c){var o=document.createElement('option');o.value=c.name;
-      var bits=[];if(mpTime(c.cutOver)&&c.via){bits.push('cut over '+mpTime(c.cutOver)+' by '+c.via);}if(c.fix){bits.push(vmGuestFixWords[c.fix]||c.fix);}else if(c.via){bits.push('no fix-up result');}if(c.state){bits.push(String(c.state).toLowerCase());}if(c.host&&vmGuestVMs.mode==='hostdirect'){bits.push('on '+c.host);}
+      var bits=[];if(mpTime(c.cutOver)&&c.via){bits.push('cut over '+mpTime(c.cutOver)+' by '+c.via);}var fix=fixupStateOf(c.name)||c.fix;if(fix){bits.push(vmGuestFixWords[fix]||fix);}else if(c.via){bits.push('no fix-up result');}if(c.state){bits.push(String(c.state).toLowerCase());}if(c.host&&vmGuestVMs.mode==='hostdirect'){bits.push('on '+c.host);}
       o.textContent=c.name+(bits.length?' ('+bits.join(', ')+')':'');if(c.name.toLowerCase()===name){o.selected=true;}g.appendChild(o);});sel.appendChild(g);}
     group('Cut over by this application',cut);group(vmGuestVMs.mode==='hostdirect'?'On the connected host or cluster':'On this Hyper-V host',rest);
     byId('vmGuestVmPickNote').textContent=problem||'';
@@ -24434,11 +24439,21 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function pfRenderOffline(m,linux){
     var box=byId('vmGuestOffline');if(!box){return;}
-    var on=!!pf&&pf.step===1&&!linux&&(m==='direct'||m==='hostdirect');box.classList.toggle('hidden',!on);if(!on){return;}
-    var c=pfOfflineChoice(m),sig=JSON.stringify(c);if(box.getAttribute('data-sig')===sig){return;}box.setAttribute('data-sig',sig);
+    var on=!!pf&&pf.step===1&&!linux&&(m==='direct'||m==='hostdirect');box.classList.toggle('hidden',!on);
+    var c=on?pfOfflineChoice(m):{};pfRenderFixState(c.vm||'',c.id||'');if(!on){return;}
+    var sig=JSON.stringify(c);if(box.getAttribute('data-sig')===sig){return;}box.setAttribute('data-sig',sig);
     var slot=byId('vmGuestOfflineSlot');slot.textContent='';
     var b=c.id?fxOfflineButton(c.vm,c.id,c.host):el('button','secondary-button','Fix up without an account…');b.type='button';b.setAttribute('data-pf-offline','');if(!c.id){b.disabled=true;}
     slot.appendChild(b);byId('vmGuestOfflineWhy').textContent=c.why||'';
+  }
+  // The chosen VM's fix-up while it runs and its result, here where it was
+  // started (rule 595). The list above says the same state.
+  function pfRenderFixState(name,id){
+    var f=name?vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===name.toLowerCase()&&(!x.hyperVId||String(x.hyperVId).toLowerCase()===id.toLowerCase());})[0]:null,box=byId('vmGuestOfflineState');
+    var key=f?JSON.stringify([f,f.state==='waiting'?Math.floor(Date.now()/60000):0]):'',had=box.getAttribute('data-sig')||'';if(key===had){return;}
+    box.setAttribute('data-sig',key);box.textContent='';box.classList.toggle('hidden',!f);
+    if(f){vmFixupStatus(box,f.vm,true);if(f.state==='waiting'){box.appendChild(checkNowButton('fixup',f.vm));}
+      var word=f.vm+'|'+f.state;if(box.getAttribute('data-word')!==word){box.setAttribute('data-word',word);renderVmGuestVMs(byId('vmGuestVmPickNote').textContent);}}
   }
   byId('pfNext').addEventListener('click',function(){if(!byId('pfNext').disabled){pfGo(pf.step+1);}});
   byId('pfBack').addEventListener('click',function(){pfGo(pf.step-1);});
@@ -36770,7 +36785,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return st;
   }
   // A cutover that was refused before it touched the old server, such as a host without the memory, did not fail.
-  function cutNotStarted(text){return /^the cutover did not start/i.test(text||'');}
+  function cutNotStarted(text){return /(^the|, so (the|this|its)) cutover did not start/i.test(text||'');}
   function asRowHint(r){
     // A few words only; the whole message is in the details pane.
     if(r.rolledBack&&r.kind==='plan'){return {text:'Rolled back',tone:'warn'};}
@@ -38411,7 +38426,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpTestEnding(v){return !!(v&&v.state==='testing'&&v.test&&v.test.ending);}
   function mpTestOff(v){return !mpTestEnding(v)&&!!(v&&v.state==='testing'&&v.test&&v.test.notStarted);}
   function mpNotCopying(v){return v.state==='ready'&&!!(mpPlanOfVM(v)||{}).blocked;}
-  function mpStateText(v){return mpNotCopying(v)?'Not copying':mpTestEnding(v)?'Removing the test VM':mpTestOff(v)?'Test VM did not start':v.state==='testing'&&!v.test?'Starting the test VM':(mpStateNames[v.state]||v.state);}
+  function mpStateText(v){return mpNotCopying(v)?'Not copying':mpTestEnding(v)?'Removing the test VM':mpTestOff(v)?'Test VM did not start':v.state==='testing'&&!v.test?'Starting the test VM':v.state==='failed'&&cutNotStarted(v.error)?'Cutover did not start':(mpStateNames[v.state]||v.state);}
   var mpTiles=[['total','VMs',''],['waiting','Waiting',''],['copying','Copying','active'],['ready','In sync','good'],['testing','Testing','warning'],['scheduled','Cutover scheduled','warning'],['done','Cut over','good'],['rolledBack','Rolled back','warning'],['failed','Failed','danger']];
   (function(){var a=byId('mpBizStart'),b=byId('mpBizEnd');hourOptions(a,b);a.value='8';b.value='18';})();
   // New migration (docs/NEW_MIGRATION_WIZARD.md): one sequence of screens
@@ -42490,6 +42505,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A rolled-back VM (movebatch_rollback.go): the old VM runs again, the
   // new one is off. Its row says so and offers Migrate again and Delete the
   // new VM; nothing copies into its copies until Migrate again.
+  // rbOldVMNow in rollback.go says the same.
+  function rbOldNow(rb){return / was left off, as chosen/.test((rb&&rb.message)||'')?'the old VM was left off, as chosen':'the old VM runs again';}
   function mpRolledBack(v){return !!(v.rolledBack&&!mpTime(v.rolledBack.again));}
   // mpRbBusyText is the step a rolled-back VM runs now ('' when none), the
   // same words in its plan row and in All jobs and servers.
@@ -42498,9 +42515,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // shows it in its Progress column).
   function mpRollbackBox(v,o){
     o=o||{};var rb=v.rolledBack,box=el('div','mp-rb');box.setAttribute('data-mp-rb-box',v.id);
-    var when=mpTime(rb.at),busy=mpRbBusyText(rb,v.name);
+    var when=mpTime(rb.at),busy=mpRbBusyText(rb,v.name),oldNow=vmUpperFirst(rbOldNow(rb));
     box.appendChild(el('div','mp-rb-title',(rb.partial?'Rolled back in part ':'Rolled back ')+when));
-    box.appendChild(el('div','mp-notes',mpTime(rb.deleted)?'The old VM runs again. The new VM was deleted '+mpTime(rb.deleted)+'; the copies are kept.':'The old VM runs again. The new VM '+(rb.newName||v.name)+' is off for review'+(rb.host?' on '+rb.host:'')+'; the copies are kept.'));
+    box.appendChild(el('div','mp-notes',mpTime(rb.deleted)?oldNow+'. The new VM was deleted '+mpTime(rb.deleted)+'; the copies are kept.':oldNow+'. The new VM '+(rb.newName||v.name)+' is off for review'+(rb.host?' on '+rb.host:'')+'; the copies are kept.'));
     if(busy&&!o.noBar){var pr=el('div','mp-progress');pr.appendChild(el('div','mp-phase',busy));var bar=el('div','mp-bar active'+(rb.percent?'':' busy')),fill=el('span','mp-bar-fill');fill.style.width=(rb.percent||0)+'%';bar.appendChild(fill);pr.appendChild(bar);box.appendChild(pr);}
     if(rb.error){box.appendChild(errLine('Last try failed: '+rb.error,'mp-err','mprb:'+v.id));}
     if(rb.message){detailFold(box,rb.message,'mprbmsg:'+v.id);}
@@ -43921,7 +43938,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // tabs was hard to use): one button beside New plan shows the plan shown,
   // and its list holds All plans first, then every plan with its state and
   // progress, with a search. The list keeps its order movable (rule 131).
-  function mpPlanState(sm,paused){sm=sm||{};if(paused){return {t:'Paused',c:'paused'};}if(sm.failed){return {t:sm.failed+' failed',c:'failed'};}if(sm.total&&sm.done===sm.total){return {t:'Done',c:'done'};}if(sm.rolledBack){return {t:sm.rolledBack+' rolled back',c:'rolledback'};}if(sm.copying){return {t:'Copying',c:'copying'};}return {t:'',c:''};}
+  function mpPlanState(sm,paused){sm=sm||{};if(paused){return {t:'Paused',c:'paused'};}if(sm.failed){return {t:sm.failed===sm.notStarted?(sm.failed===1?'Cutover did not start':sm.failed+' cutovers did not start'):sm.failed+' failed',c:'failed'};}if(sm.total&&sm.done===sm.total){return {t:'Done',c:'done'};}if(sm.rolledBack){return {t:sm.rolledBack+' rolled back',c:'rolledback'};}if(sm.copying){return {t:'Copying',c:'copying'};}return {t:'',c:''};}
   function mpPlanOption(b,name,sm,paused,title){var st=mpPlanState(sm,paused);b.className='mp-plan-button'+(b.id==='mpAllPlans'?' mp-plan-all':'')+(st.c==='failed'?' failed':st.c==='done'?' done':'');b.title=title;b.textContent='';b.appendChild(el('span','mp-plan-name',name));b.appendChild(el('span','mp-plan-state '+st.c,st.t));b.appendChild(el('span','mp-plan-badge',(sm.done||0)+'/'+(sm.total||0)));}
   function mpRenderPlanPick(){
     var plans=vmArr(mpState.plans),list=byId('mpPlanList');list.textContent='';

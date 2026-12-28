@@ -275,6 +275,12 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 	result := &vmMoveResult{VM: request.Name, Cutover: request.Cutover, Started: nowStart}
 	round := &vmReplicaResult{VM: request.Name, Started: nowStart}
 	result.Round = round
+	defer func() {
+		// Refused before the shutdown was even asked for (rule 593).
+		if err != nil && request.Cutover && !result.ShutDown && result.ShutdownStarted.IsZero() {
+			err = fmt.Errorf("the cutover did not start and nothing was changed: %w", err)
+		}
+	}()
 	state, err := host.State(ctx, request.VMID)
 	if err != nil {
 		return result, fmt.Errorf("the VM could not be read on the Hyper-V host: %w", err)

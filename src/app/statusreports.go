@@ -633,7 +633,7 @@ func srRollbackText(r *rbRecord) (string, string) {
 	}
 	switch r.State {
 	case rbStateDone:
-		return "Rolled back " + srWhen(r.Finished) + ": the old VM runs again", srWarn
+		return "Rolled back " + srWhen(r.Finished) + ": " + rbOldVMNow(r.Message), srWarn
 	case rbStatePartial:
 		return "Roll back stopped part way: " + srFirstSentence(r.Message), srBad
 	case rbStateFailed:

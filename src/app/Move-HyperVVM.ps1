@@ -171,7 +171,10 @@ function Get-GuestNetwork {
             $nics += $nic
         }
     }
-    return @{ powerState = (Get-PowerState $vm); nics = $nics }
+    $report = @{ powerState = (Get-PowerState $vm); nics = $nics; cpus = 0; memoryMB = 0; dynamicMemory = $false }
+    foreach ($item in @(Get-Wmi -Class 'Msvm_ProcessorSettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.cpus = [int]$item.VirtualQuantity; break }
+    foreach ($item in @(Get-Wmi -Class 'Msvm_MemorySettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.memoryMB = [int64]$item.VirtualQuantity; $report.dynamicMemory = [bool]$item.DynamicMemoryEnabled; break }
+    return $report
 }
 
 function Get-SnapshotIds {
