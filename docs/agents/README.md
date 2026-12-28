@@ -758,3 +758,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [576](rules/571-580.md#rule-576) | What was allowed or ticked is said at once |
 | [577](rules/571-580.md#rule-577) | The new VM keeps the old VM's Secure Boot template |
 | [578](rules/571-580.md#rule-578) | A rolled back new VM stays off the network after its checkpoint is applied |
+| [579](rules/571-580.md#rule-579) | What runs on an agent is named the same everywhere |

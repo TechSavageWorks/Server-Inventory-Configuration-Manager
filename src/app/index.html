@@ -25931,7 +25931,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var up=(rpState&&rpState.agentUpdates)||{},upRun=!!(rpState&&rpState.pushing)&&up.running===a.id,upWait=!!((up.waiting||{})[a.id]);
       if(st.pair){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}if(!upRun){var pb=rpRepairButton(a);pb.classList.add('dp-fix');c.appendChild(pb);}}
       if(st.start&&!upRun){var sb=rpStartButton(a);sb.classList.add('dp-fix');if(st.maybe){sb.classList.add('rp-start-maybe');}c.appendChild(sb);}
-      if(upRun){var uc=el('span','rp-chip info',live.reachable?'Updating agent\u2026':(st.start?'Starting agent\u2026':'Pairing agent\u2026'));uc.setAttribute('data-rp-updating',a.id);uc.title='Installing or pairing the agent on '+(a.name||a.address)+'. Each server takes about a minute.';c.appendChild(uc);}
+      if(upRun){var uc=el('span','rp-chip info',{update:'Updating agent\u2026',start:'Starting agent\u2026',pair:'Pairing agent\u2026'}[rpRunMode(a,st.start)]);uc.setAttribute('data-rp-updating',a.id);uc.title={update:'Updating',start:'Starting',pair:'Pairing'}[rpRunMode(a,st.start)]+' the agent on '+(a.name||a.address)+'. This takes about a minute.';c.appendChild(uc);}
       else if(upWait){var wc=el('span','rp-chip info','Update queued');wc.setAttribute('data-rp-waiting',a.id);wc.title='Waits until the current copy round finishes, then updates by itself.';c.appendChild(wc);}
       else if(rpNeedsUpdate(a)){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';c.appendChild(oc);var ub=rpUpdateButton(a);ub.classList.add('dp-fix');c.appendChild(ub);}};
     var table=el('table','vm-table rp-jobs dp-table'),thead=el('thead'),hr=el('tr'),tbody=el('tbody');tbody.id='rpRows';
@@ -26086,7 +26086,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         var keyWrong=rpKeyWrong(a),why='',raw='';if(keyWrong){why='This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key. Pair again fixes it.'+(strictOn()?' Its other consoles are removed, because Stricter security is on.':'');lead.appendChild(rpRepairButton(a));}
         else if(!live.reachable&&live.error){why=rpAwayText(a);raw=live.error+(live.hint?' '+live.hint:'');if(!why){why=raw;raw='';}}else if(live.reachable&&live.lastStop){why='Earlier: '+live.lastStop;}
         var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];
-        if(up.running===a.id){why=(why?why+' ':'')+'Updating the agent to this console\'s version now; its jobs carry on after.';}
+        if(up.running===a.id){why=(why?why+' ':'')+{update:'Updating the agent to this console\'s version now; its jobs carry on after.',start:'Starting the agent service now; its jobs carry on after.',pair:'Pairing the agent with this console now; its jobs carry on after.'}[rpRunMode(a,silent)];}
         else if((up.waiting||{})[a.id]){why=(why?why+' ':'')+'Agent update waits until the copy round ends, then updates by itself (asked '+fmtWhen(up.waiting[a.id].at)+').';}
         else if(!keyWrong&&(upErr||rpNeedsUpdate(a))){why=(why?why+' ':'')+(upErr?(live.reachable?'Not updated: ':'The last try did not work: ')+upErr:'Agent '+(live.version||'')+' is older than this console ('+((latestState&&latestState.appVersion)||'')+').');lead.appendChild(rpUpdateButton(a));}
         if(why){var wn=el('div','rp-card-note');if(raw){wn.textContent=why;detailFold(wn,raw,'rpagent|'+a.id);}else{shortInto(wn,why);}f.appendChild(wn);}
@@ -26228,6 +26228,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpPairBody(host,port,user,password,remember,held){var b={hosts:host,user:user,password:password,remember:!!remember};if(held){b.held=true;}var n=Number(port||trimText(byId('rpPort').value)||44390);if(n){b.port=n;}return b;}
   // Start agent only starts the service; no program is sent (rule 553).
   function rpStartBody(mode,b){if(mode==='start'){b.start=true;}return b;}
+  // What runs on an agent now: what was asked for here, else what its state says.
+  function rpRunMode(a,start){var p=rpPairPending;if(p&&p.agentId===a.id&&/^(update|start|pair)$/.test(p.mode||'')){return p.mode;}return a.live&&a.live.reachable?'update':(start?'start':'pair');}
   function rpMarkPushStarted(host,mode,agentId,user,deferred,why){
     var dl=vmArr(deferred);
     if(dl.length){
@@ -43007,7 +43009,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // Windows never answered: find out why before another fix-up is tried.
     if(f.state==='failed'&&f.noWindows&&c.planId&&c.pv&&mpDiagHasVM(c.pv)){var dg=c.pv.diag||{},known=!!(dg.at&&!dg.error&&Date.parse(dg.at)>=(Date.parse(f.finished)||0)),up=known&&vmArr(dg.findings).some(function(x){return x.code==='running';}),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
       it.state='fail';it.text=acFirst(f.message);
-      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show why it does not start','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
+      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
       return it;}
     it.state=f.state==='failed'?'fail':'todo';it.text=acFirst(f.message)||'Not fixed up.';it.action=next(f.state==='failed'?'Fix up again':'Fix up now');return it;
   }

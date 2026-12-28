@@ -13984,6 +13984,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // Rule 553: Start agent asks only for a start, and its message says so.
   await p.locator('#rpPane .dp-tasks [data-label="Start agent"]').click();for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='push');i++){await p.waitForTimeout(100);}
   assert.equal(f.replCalls.filter(c=>c.action==='push').at(-1).body.start,true);
+  // While it starts, the details say so and never that the agent is updated (tools lab, 2026-12-28).
+  Object.assign(f.repl,{pushing:true,agentUpdates:{running:'ag1'}});f.repl.serial++;
+  await p.waitForFunction(()=>/Starting the agent service now/.test(document.querySelector('#rpPane .rp-card-note').innerText),null,{timeout:15000});
+  assert(!/Updating the agent/.test(await p.locator('#rpPane').innerText()));assert.equal(await p.locator('[data-rp-updating="ag1"]').first().textContent(),'Starting agent\u2026');
   Object.assign(f.repl,{pushing:false,agentUpdates:{running:''},pushResults:[{host:'oak.lab.example',ok:true}]});f.repl.serial++;
   await p.waitForFunction(()=>/Agent started on oak\.lab\.example\./.test(document.body.innerText),null,{timeout:15000});
   // Rule 563: the form for a new server stays closed.
