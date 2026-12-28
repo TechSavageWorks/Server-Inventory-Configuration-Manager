@@ -617,7 +617,7 @@ func (m *NewMigration) profileNow() Profile {
 	return profileFrom(map[string]any{
 		"copyRoot": strings.TrimSpace(m.copyRoot), "vmFolder": strings.TrimSpace(m.vmFolder), "testSwitch": o.TestSwitch,
 		"syncMinutes": o.SyncMinutes, "concurrency": o.Concurrency, "keepMac": o.KeepMac, "startVms": o.StartVMs, "cluster": m.cluster,
-		"quiesce": o.Quiesce, "ejectMedia": o.EjectMedia, "disconnectSource": o.DisconnectSource, "fixUp": o.FixUp,
+		"quiesce": o.Quiesce, "ejectMedia": o.EjectMedia, "disconnectSource": o.DisconnectSource, "fixUp": o.FixUp, "fixUpOffline": !o.NoFixUpOffline,
 		"newIdentity": !o.KeepIdentity, "keepIdentity": o.KeepIdentity, "keepTimeSync": !o.TimeSyncOff, "trustRoleCBT": !o.RoleFullRead, "skipRoleGate": !o.RoleGate,
 		"throttle": map[string]any{"businessMbps": biz, "limitMbps": off, "businessStart": o.BizStart, "businessEnd": o.BizEnd},
 	}, nm)
@@ -630,7 +630,7 @@ func (m *NewMigration) useProfile(p Profile) {
 	t := p.Throttle
 	m.opts.SyncMinutes, m.opts.Concurrency, m.opts.TestSwitch = p.SyncMinutes, p.Concurrency, p.TestSwitch
 	m.opts.KeepMac, m.opts.StartVMs, m.opts.Quiesce, m.opts.EjectMedia = o.KeepMAC, o.StartVMs, o.Quiesce, o.EjectMedia
-	m.opts.DisconnectSource, m.opts.FixUp = o.DisconnectSource, o.FixUp
+	m.opts.DisconnectSource, m.opts.FixUp, m.opts.NoFixUpOffline = o.DisconnectSource, o.FixUp, !o.offline()
 	m.opts.KeepIdentity = o.KeepIdentity && !o.NewIdentity
 	m.opts.TimeSyncOff, m.opts.RoleFullRead, m.opts.RoleGate = !o.KeepTimeSync, !o.TrustRoleCBT, !o.SkipRoleGate
 	m.opts.BizMbps, m.opts.OffMbps = strconv.Itoa(t.BusinessMbps), strconv.Itoa(t.LimitMbps)

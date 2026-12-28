@@ -46,7 +46,10 @@ type offPlan struct {
 		Name       string `json:"name"`
 		State      string `json:"state"`
 		OffNetwork bool   `json:"offNetwork"`
+		// Overrides are the VM's own settings, before the plan's.
+		Overrides map[string]any `json:"overrides"`
 	} `json:"vms"`
+	Settings map[string]any `json:"settings"`
 }
 
 // moveNetworks is vmMoveNetworks: the networks a VM moves with, its plan's
@@ -127,13 +130,49 @@ func planOffName(plans []offPlan, id string) string {
 	return ""
 }
 
-// readOffNetwork reads the plans and the inventory as they are now and gives say the
-// sentence, on the window's own thread; nothing when there is none.
-func readOffNetwork(api API, onUI func(func()), ids []string, say func(string)) {
+// noFixText is vmNoFixText: the cutover window's sentence about the VMs that
+// no fix-up runs on, because no guest account is held and the plan doesn't fix
+// up from the host (rule 590).
+func noFixText(plans []offPlan, ids []string) string {
+	var names []string
+	for _, p := range plans {
+		for _, v := range p.VMs {
+			if !containsStr(ids, v.ID) || v.State == "done" || containsStr(names, v.Name) {
+				continue
+			}
+			on := func(k string) bool {
+				x, own := v.Overrides[k]
+				if !own {
+					x = p.Settings[k]
+				}
+				return x == true
+			}
+			if on("fixUp") && on("startVms") && !on("fixUpOffline") {
+				names = append(names, v.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	their, self, more := "their", "themselves", ""
+	if len(names) == 1 {
+		their, self = "its", "itself"
+	}
+	if len(names) > 6 {
+		names, more = names[:6], fmt.Sprintf(" and %d more", len(names)-6)
+	}
+	return strings.Join(names, ", ") + more + " won't get " + their + " IP settings back by " + self + ": no guest administrator account is held, and the plan does not fix up from the Hyper-V host. Turn that on in Plan settings, New VMs, or enter an account."
+}
+
+// readCutNotes is vmCutNotes: it reads the plans, the inventory and the guest
+// account as they are now and gives say the sentences about the chosen VMs, on
+// the window's own thread; nothing when there is none.
+func readCutNotes(api API, onUI func(func()), ids []string, say func([]string)) {
 	go func() {
 		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
 		defer c()
-		// Either one alone still says what it knows.
+		// Any one alone still says what it knows.
 		var st struct {
 			Plans []offPlan `json:"plans"`
 		}
@@ -142,7 +181,18 @@ func readOffNetwork(api API, onUI func(func()), ids []string, say func(string)) 
 		if api.Get(ctx, "/api/vmware/inventory", &inv) != nil {
 			inv = NwInventory{}
 		}
-		if t := inv.offNetworkText(st.Plans, ids); t != "" {
+		fix := noFixText(st.Plans, ids)
+		if fix != "" {
+			var now struct {
+				VMware struct {
+					GuestAuto GuestAutoState `json:"guestAuto"`
+				} `json:"vmware"`
+			}
+			if api.Get(ctx, "/api/state", &now) != nil || now.VMware.GuestAuto.HasPassword {
+				fix = ""
+			}
+		}
+		if t := cutParas(inv.offNetworkText(st.Plans, ids), fix); len(t) > 0 {
 			onUI(func() { say(t) })
 		}
 	}()

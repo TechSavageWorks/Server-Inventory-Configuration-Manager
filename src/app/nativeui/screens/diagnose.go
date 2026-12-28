@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -90,29 +92,27 @@ func (j *Jobs) showDiag() {
 	j.relayout()
 }
 
-// noWindowsStep is acFixItem's way on when Windows never answered: find out
-// why before another fix-up is tried (rule 578). It is nil when a fix-up is
-// the next step again.
-func (c *acCtx) noWindowsStep() (act *acAction, again bool) {
+// diagStep is acDiagnose: the step that finds out why the new VM of a plan
+// doesn't start, the check itself or what it found since then (rule 578).
+// up says that Windows runs after all.
+func (c *acCtx) diagStep(since string) (act *acAction, up bool) {
 	d := PlanDiag{}
 	if c.v.Diag != nil {
 		d = *c.v.Diag
 	}
 	known := false
 	if at, err := time.Parse(time.RFC3339Nano, d.At); err == nil && when(d.At) && d.Error == "" {
-		done, err := time.Parse(time.RFC3339Nano, c.fx.Finished)
-		known = err != nil || !at.Before(done)
+		from, err := time.Parse(time.RFC3339Nano, since)
+		known = err != nil || !at.Before(from)
 	}
 	if known {
 		for _, f := range d.Findings {
-			if f.Code == "running" {
-				return nil, true
-			}
+			up = up || f.Code == "running"
 		}
 	}
 	switch {
-	case d.Step != "":
-		return nil, false
+	case d.Step != "" || up:
+		return nil, up
 	case known:
 		return &acAction{label: "Show the cause", key: "diagshow|" + c.name, title: "Goes to what the last check found, with its fix", fn: c.j.showDiag}, false
 	}
@@ -121,6 +121,46 @@ func (c *acCtx) noWindowsStep() (act *acAction, again bool) {
 			c.j.showDiag()
 			c.post(map[string]any{"action": "diagnose"})
 		}}, false
+}
+
+var fxNoAnswerRe, fxOffRe = regexp.MustCompile(` has been on for (\d+) s; Windows in it has not answered`), regexp.MustCompile(` is Off$`)
+
+// fxNoAnswer says how many seconds the new VM is on without any answer from
+// Windows, or -1.
+func fxNoAnswer(f *FixupNow) float64 {
+	n := -1.0
+	if m := fxNoAnswerRe.FindStringSubmatch(f.LastTry); m != nil {
+		fmt.Sscan(m[1], &n)
+	}
+	return n
+}
+
+// notStarted changes the step of a fix-up that waits since seconds for a new
+// VM that may hang at its start, or that is off (rules 588 and 589).
+func (c *acCtx) notStarted(it *acItem, since float64) {
+	if quiet := fxNoAnswer(c.fx); quiet >= 300 && diagHasVM(c.v) {
+		if act, up := c.diagStep(c.fx.Started); !up {
+			it.state, it.text = "warn", c.name+" has been on for "+mpDuration(quiet)+", but Windows in it has not answered. It may not start."
+			if act != nil {
+				it.action, it.lead = act, true
+			}
+			return
+		}
+	}
+	if since >= 120 && fxOffRe.MatchString(c.fx.LastTry) && c.v.State == "done" && !c.v.isRolledBack() && (c.v.Diag == nil || c.v.Diag.Step == "") {
+		it.state, it.text, it.lead = "warn", c.name+" is off, so its fix-up cannot run. Start it to finish the move.", true
+		it.action = &acAction{label: "Start the new VM", key: "startnew|" + c.name, title: "Starts the new VM on the host it is on; the old VM stays off",
+			fn: func() { c.j.startNewAsk(c.p.ID, c.v.ID, c.name) }}
+	}
+}
+
+// startNewAsk is mpStartNewAsk.
+func (j *Jobs) startNewAsk(planID, vmID, name string) {
+	j.planConfirm("Start the new VM "+name, "Start it", []string{
+		"The new VM " + name + " is off. It is started where it is now, with its own disks and settings.",
+		"The old VM must stay off: both have the same name and address. If the fix-up has not run yet, it runs once Windows has started.",
+	}, "I understand "+name+" is started on Hyper-V and takes its place on the network; the old VM stays off",
+		map[string]any{"action": "diagStart", "id": planID, "vmIds": []string{vmID}, "confirm": name})
 }
 
 // diagBox is mpDiagBox for a Jobs row, or nil when it is not offered.
@@ -250,6 +290,8 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 				}, "I understand "+name+" is turned off if it is on without Windows, then started",
 					map[string]any{"action": "diagSecureBoot", "id": planID, "vmIds": []string{vmID}, "confirm": name})
 			})
+		case "start":
+			add("Start the new VM", "Starts the new VM on the host it is on; the old VM stays off", func() { j.startNewAsk(planID, vmID, name) })
 		case "rollback":
 			if rb := j.after.rbFor(name); rb != nil && rb.State != "done" && rb.State != "running" {
 				id := rb.ID

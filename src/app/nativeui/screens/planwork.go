@@ -220,7 +220,7 @@ func (a *AfterCutover) roleCheck(name string) string {
 // when is mpTime's test: a time that is set (Go writes the zero time).
 func when(t string) bool { return t != "" && rpTime(t) != "" }
 
-var mpDiagStep = map[string]string{"read": "Checking the new VM and its disk", "turnoff": "Turning the new VM off", "boottest": "Making the boot test VM", "watch": "Boot test: waiting for Windows", "cleanup": "Removing the boot test VM", "identity": "Giving the new VM its own hardware ID", "secureboot": "Correcting the new VM's Secure Boot"}
+var mpDiagStep = map[string]string{"read": "Checking the new VM and its disk", "turnoff": "Turning the new VM off", "boottest": "Making the boot test VM", "watch": "Boot test: waiting for Windows", "cleanup": "Removing the boot test VM", "identity": "Giving the new VM its own hardware ID", "secureboot": "Correcting the new VM's Secure Boot", "start": "Starting the new VM"}
 
 var rcRoleWords = map[string]string{"sql": "SQL Server", "dc": "Domain controller"}
 

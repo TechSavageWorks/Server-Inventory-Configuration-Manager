@@ -472,7 +472,7 @@ func (m *NewMigration) openCut() {
 		ids, names = append(ids, v.ID), append(names, v.Name)
 	}
 	text := "Each chosen VM's guest is shut down now, its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it."
-	say, off := formHelp(text), ""
+	say, off := formHelp(text), []string(nil)
 	tick := typedAs(ui.NewConfirmTick("I understand the selected VMs are shut down and cut over now", nil), p.Name, "Type the migration name to confirm")
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
@@ -505,7 +505,7 @@ func (m *NewMigration) openCut() {
 		if needBox && !tick.Checked {
 			return
 		}
-		cfmAsk(m.ctx, "Cut over "+plural(len(ids), "VM"), cutParas(text, off, cfmNames(names)), "Cut over now", func() { send() })
+		cfmAsk(m.ctx, "Cut over "+plural(len(ids), "VM"), cutParas(append(append([]string{text}, off...), cfmNames(names))...), "Cut over now", func() { send() })
 	}
 	send = func() {
 		run.Disabled, m.busy = true, true
@@ -533,8 +533,8 @@ func (m *NewMigration) openCut() {
 		}()
 	}
 	closeFn = d.Open(m.ctx)
-	readOffNetwork(m.api, m.post, ids, func(t string) {
-		off, say.Text = t, text+" "+t
+	readCutNotes(m.api, m.post, ids, func(t []string) {
+		off, say.Text = t, text+" "+strings.Join(t, " ")
 		m.relayout()
 	})
 	if needBox {

@@ -90,7 +90,10 @@ type acItem struct {
 	progress                       *rcProg
 	mark, account, unreached       bool
 	wait                           bool
-	primary                        bool
+	// lead comes before the other steps that need the person: a new VM
+	// that does not start (rule 588).
+	lead    bool
+	primary bool
 }
 
 // acAction is acAct: a named action and the words it shows while its
@@ -333,8 +336,9 @@ func (c *acCtx) fixItem() *acItem {
 		return it
 	}
 	if f.State == "failed" && f.NoWindows && c.move == nil && c.p != nil && c.p.ID != "" && diagHasVM(c.v) {
-		act, again := c.noWindowsStep()
-		if again {
+		act, up := c.diagStep(f.Finished)
+		it.lead = act != nil
+		if up {
 			act = next("Fix up again")
 		}
 		it.state, it.text, it.action = "fail", acFirst(f.Message), act
@@ -369,6 +373,9 @@ func (c *acCtx) fixItem() *acItem {
 		it.state, it.text = "run", t+" ("+mpDuration(since)+" so far)."
 		it.action = &acAction{label: "Check now", key: "checknow-fixup|" + c.name, title: "Asks " + c.name + " again now instead of waiting for the next try. Changes nothing.",
 			fn: func() { c.j.postThen("/api/checknow", map[string]any{"kind": "fixup", "name": c.name}) }}
+		if c.move == nil && c.p != nil && c.p.ID != "" {
+			c.notStarted(it, since)
+		}
 	case "running":
 		it.state, it.text = "run", "Putting the IP settings, drivers and disks in place."
 	case "done":
@@ -915,10 +922,8 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 		kids = append(kids, ui.NewErrLine(e))
 	}
 	primaryGiven := false
-	for _, i := range items {
-		if i.key == "roles" && i.state == "fail" && i.action != nil {
-			i.primary, primaryGiven = true, true
-		}
+	if i := acLead(items); i != nil {
+		i.primary, primaryGiven = true, true
 	}
 	steps := ui.VBox(4)
 	for n, i := range items {
@@ -1252,6 +1257,22 @@ func (c *acCtx) oldStep() bool {
 	return false
 }
 
+// acLead is the step that comes first: a failed role check, then a new VM
+// that doesn't start.
+func acLead(items []*acItem) *acItem {
+	for _, i := range items {
+		if i.key == "roles" && i.state == "fail" && i.action != nil {
+			return i
+		}
+	}
+	for _, i := range items {
+		if i.lead && i.action != nil {
+			return i
+		}
+	}
+	return nil
+}
+
 // acFix is the checklist's primary action, the row's fix button
 // (dpFixButton's '.ac-steps .primary-button').
 func (j *Jobs) acFix(r JobRow) (string, func()) {
@@ -1260,10 +1281,8 @@ func (j *Jobs) acFix(r JobRow) (string, func()) {
 		return "", nil
 	}
 	items := c.items()
-	for _, i := range items {
-		if i.key == "roles" && i.state == "fail" && i.action != nil && !i.action.disabled {
-			return i.action.label, i.action.fn
-		}
+	if i := acLead(items); i != nil && !i.action.disabled {
+		return i.action.label, i.action.fn
 	}
 	for _, i := range items {
 		if i.action != nil && i.state != "run" {

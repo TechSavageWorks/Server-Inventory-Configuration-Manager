@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -135,6 +136,42 @@ func TestDiagnoseStartProblem(t *testing.T) {
 		t.Fatal("Windows runs", a)
 	}
 	c.fx.NoWindows = false
+	// The fix-up still waits: on for minutes without an answer, then off
+	// (rules 588 and 589). Either comes before the other steps.
+	was0 := *c.fx
+	c.fx.State, c.fx.Started, v.Diag = "waiting", c.now.Add(-10*time.Minute).UTC().Format(time.RFC3339), nil
+	for _, w := range []struct{ last, text, label string }{
+		{"APP02 has been on for 120 s; Windows in it has not answered yet", "Waiting for Windows to start (", "Check now"},
+		{"APP02 has been on for 420 s; Windows in it has not answered yet", "APP02 has been on for 7 min, but Windows in it has not answered. It may not start.", "Diagnose start problem"},
+		{"APP02 is Off", "APP02 is off, so its fix-up cannot run. Start it to finish the move.", "Start the new VM"},
+	} {
+		c.fx.LastTry = w.last
+		it := c.fixItem()
+		if !strings.HasPrefix(it.text, w.text) || it.action == nil || it.action.label != w.label || it.lead != (w.label != "Check now") {
+			t.Fatal(w.last, it.text, it.action, it.lead)
+		}
+		if l := acLead(c.items()); (l != nil) != it.lead || l != nil && l.action.label != w.label {
+			t.Fatal(w.last, "the first step is", l)
+		}
+	}
+	n := len(api.posted())
+	c.fixItem().action.fn()
+	pc = j.planConfirmLast
+	pc.tick.Checked = true
+	pc.tick.OnChange(true)
+	pc.run.OnClick()
+	q.drain(func() bool { return len(api.posted()) > n })
+	if p := api.posted()[n]; p["action"] != "diagStart" || p["confirm"] != "APP02" {
+		t.Fatal(p)
+	}
+	q.drain(func() bool { x, _ := j.planVM(r); return x != nil })
+	c = j.acContext(r)
+	v = c.v
+	*c.fx, v.Diag = was0, &PlanDiag{At: "2026-12-21T18:30:00Z", Findings: []DiagFinding{{Code: "off", Level: "info", Say: "The new VM is off.", Fix: "start"}}}
+	j.showPane()
+	if findButton(j.pane, "Start the new VM") == nil {
+		t.Fatal("the check does not offer the start")
+	}
 	j.showPane()
 	// This VM's tasks: the log opens and reads the VM's log.
 	logTask := jobTask(j, "Log")

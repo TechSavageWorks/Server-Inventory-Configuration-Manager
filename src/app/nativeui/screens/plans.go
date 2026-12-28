@@ -115,6 +115,7 @@ type Plan struct {
 		RenameAfterHours int      `json:"renameAfterHours"`
 		EjectMedia       bool     `json:"ejectMedia"`
 		FixUp            bool     `json:"fixUp"`
+		FixUpOffline     bool     `json:"fixUpOffline"`
 		RemoteHost       string   `json:"remoteHost"`
 		StartVMs         bool     `json:"startVms"`
 		KeepMAC          bool     `json:"keepMac"`

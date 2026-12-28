@@ -65,8 +65,9 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		return
 	}
 	n := len(rows)
-	// off names the plan VMs that will be on no network (rule 568).
-	off := ""
+	// off is what the window says about the plan VMs besides what it does
+	// (rules 568 and 590).
+	var off []string
 	net := formHelp("")
 	net.Hidden = true
 	sync := func() {}
@@ -77,7 +78,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		}
 	}
 	if len(planVMs) > 0 {
-		readOffNetwork(j.api, j.onUI, planVMs, func(t string) { off = t; sync() })
+		readCutNotes(j.api, j.onUI, planVMs, func(t []string) { off = t; sync() })
 	}
 	when := ui.NewSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now", nil)
 	at := asWhen(ui.NewTextField("", nil))
@@ -128,7 +129,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		if isAt {
 			held = pausedRowsText(rows)
 		}
-		net.Text = strings.Join(cutParas(off, held), " ")
+		net.Text = strings.Join(cutParas(append(off[:len(off):len(off)], held)...), " ")
 		net.Hidden = net.Text == ""
 		run.Text = "Cut over now"
 		if isAt {

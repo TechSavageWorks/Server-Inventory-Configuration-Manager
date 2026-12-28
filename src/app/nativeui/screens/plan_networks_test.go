@@ -17,7 +17,7 @@ type pnAPI struct {
 }
 
 const pnPlans = `{"plans":[
- {"id":"p1","name":"Wave 1","server":"vc01.example.com","settings":{"syncMinutes":60,"concurrency":2},"networks":[{"source":"VM-Servers","sourceVlan":"20","targetName":"External","targetVlan":"20"}],
+ {"id":"p1","name":"Wave 1","server":"vc01.example.com","settings":{"syncMinutes":60,"concurrency":2,"fixUp":true,"fixUpOffline":true,"startVms":true},"networks":[{"source":"VM-Servers","sourceVlan":"20","targetName":"External","targetVlan":"20"}],
   "summary":{"total":1,"ready":1},"vms":[{"id":"vm-1","name":"APP01","state":"ready"}]},
  {"id":"p2","name":"Wave 2","server":"vc01.example.com","settings":{},"summary":{"total":1,"ready":1},"vms":[{"id":"vm-2","name":"SQL01","state":"ready"}]},
  {"id":"p3","name":"Wave 3","server":"vc09.example.com","settings":{},"summary":{"total":1,"ready":1},"vms":[{"id":"vm-2","name":"WEB09","state":"ready"}]}],
@@ -81,6 +81,26 @@ func TestPlanSettingsNetworks(t *testing.T) {
 	if b := api.posts[len(api.posts)-1]; b["action"] != "update" || b["id"] != "p1" || b["networks"] != nil {
 		t.Fatal("unchanged networks were sent", b)
 	}
+	// A save keeps the fix-up without an account (rule 590).
+	if st := api.posts[len(api.posts)-1]["settings"].(map[string]any); st["fixUp"] != true || st["fixUpOffline"] != true {
+		t.Fatal("a save turned the fix-up without an account off", st)
+	}
+	s.openForm(true)
+	q.drain(func() bool { return s.form != nil })
+	f = s.form
+	f.fixUp.OnChange(false)
+	if !f.fixUpOffline.Disabled || !f.fixUpOffline.Checked {
+		t.Fatal("no fix-up, but its choice stays open")
+	}
+	f.fixUp.OnChange(true)
+	no := false
+	for _, o := range []*bool{nil, &no} {
+		f.useProfile(Profile{Options: ProfileOptions{FixUp: true, FixUpOffline: o}})
+		if f.fixUpOffline.Checked != (o == nil) || f.fixUpOffline.Disabled {
+			t.Fatal("profile", o, f.fixUpOffline.Checked)
+		}
+	}
+	s.closeForm()
 	s.openForm(true)
 	q.drain(func() bool { return s.form != nil })
 	n := s.form.nets[0]
@@ -99,6 +119,22 @@ func TestPlanSettingsNetworks(t *testing.T) {
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "plan-networks-card")
 	// The cards.
+	fix := func(p Plan) string {
+		for _, c := range PlanSettingCards(p, time.Now(), nil) {
+			if c.Label == "New VMs" {
+				return c.Sub
+			}
+		}
+		return ""
+	}
+	p := s.state.Plans[0]
+	if got := fix(p); got != "IP settings, VMware Tools, drivers and activation" {
+		t.Fatal(got)
+	}
+	p.Settings.FixUpOffline = false
+	if got := fix(p); got != "Only while a guest administrator account is held" {
+		t.Fatal(got)
+	}
 	card := func(i int) string {
 		for _, c := range PlanSettingCards(s.state.Plans[i], time.Now(), s.state.Plans[i].networks(s.inv)) {
 			if c.Label == "Networks" {

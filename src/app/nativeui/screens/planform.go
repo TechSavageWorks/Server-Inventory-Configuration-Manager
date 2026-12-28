@@ -68,6 +68,7 @@ type PlanFormSettings struct {
 	TrustRoleCBT     bool            `json:"trustRoleCBT"`
 	SkipRoleGate     bool            `json:"skipRoleGate"`
 	FixUp            bool            `json:"fixUp"`
+	FixUpOffline     bool            `json:"fixUpOffline"`
 	EjectMedia       bool            `json:"ejectMedia"`
 	RemoteHost       string          `json:"remoteHost"`
 	Node             string          `json:"node"`
@@ -248,7 +249,7 @@ type PlanForm struct {
 
 	keepMac, keepIdentity, roleFullRead, roleGate, timeSyncOff *ui.Checkbox
 	startVMs, cluster, quiesce, eject, disconnect, markSource  *ui.Checkbox
-	fixUp                                                      *ui.Checkbox
+	fixUp, fixUpOffline                                        *ui.Checkbox
 	renameAfter                                                *ui.Select
 	ga                                                         *GuestAutoPanel
 	pick                                                       *PlanVMPicker
@@ -460,6 +461,10 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	f.renameAfter.Tooltip = "Rollback window. Until it ends the old VM keeps its own name, so it stays the obvious way back; its adapters are still disconnected as chosen. SQL Server and domain controllers also wait for their role checks."
 	f.markSource.OnChange = func(on bool) { f.renameAfter.Disabled = !on }
 	f.fixUp = check("Fix each new VM up once Windows starts: IP settings, gateway and DNS recorded from vCenter or the Hyper-V host, VMware Tools, hidden adapters, disks and activation (needs Start)", isNew || st.FixUp)
+	f.fixUpOffline = check("When no guest administrator account is held, fix it up from the Hyper-V host instead", isNew || st.FixUpOffline)
+	f.fixUpOffline.Tooltip = "The new VM is shut down through Windows once, a one-time startup fix-up is written onto its disk, and it starts again. No account is created or changed."
+	f.fixUpOffline.Disabled = !f.fixUp.Checked
+	f.fixUp.OnChange = func(on bool) { f.fixUpOffline.Disabled = !on }
 	// .mp-checks: two columns filled row by row, one in a narrow window.
 	checks := newDxGrid(0, 0, 0)
 	checks.Cols = narrowOne(2)
@@ -479,6 +484,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	f.renameAfter.Shrink = true
 	checks.Children = append(checks.Children, newMarginCol(fixedPx(8), planField("Rename the old VM", ui.HBox(0, f.renameAfter, ui.Spacer()))))
 	tick("fixUp", f.fixUp)
+	tick("fixUpOffline", f.fixUpOffline)
 	f.ga = NewGuestAutoPanel(s.api, s.Post, g.VMware.GuestAuto, g.SignedInAccount).StackPage()
 	f.ga.Changed = s.relayout
 	// Actions.
@@ -608,7 +614,7 @@ func (f *PlanForm) Settings() (s map[string]any, bad, noTime bool) {
 		"keepMac": f.keepMac.Checked, "newIdentity": !f.keepIdentity.Checked, "keepIdentity": f.keepIdentity.Checked,
 		"keepTimeSync": !f.timeSyncOff.Checked, "trustRoleCBT": !f.roleFullRead.Checked, "skipRoleGate": !f.roleGate.Checked,
 		"startVms": f.startVMs.Checked, "cluster": f.cluster.Checked, "quiesce": f.quiesce.Checked, "disconnectSource": f.disconnect.Checked,
-		"keepSourceName": !f.markSource.Checked, "renameAfterHours": rename, "ejectMedia": f.eject.Checked, "fixUp": f.fixUp.Checked,
+		"keepSourceName": !f.markSource.Checked, "renameAfterHours": rename, "ejectMedia": f.eject.Checked, "fixUp": f.fixUp.Checked, "fixUpOffline": f.fixUpOffline.Checked,
 		"throttle": map[string]any{"businessMbps": biz, "limitMbps": off, "businessStart": num(f.bizStart), "businessEnd": num(f.bizEnd)},
 		"waves":    f.waveLimits(),
 	}

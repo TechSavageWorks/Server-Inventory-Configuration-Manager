@@ -42,8 +42,9 @@ type planCutWin struct {
 	status *ui.Label
 	now    *ui.Button
 	sched  *ui.Button
-	// off says which VMs won't be on a network after the cutover.
-	off    string
+	// off says which VMs won't be on a network after the cutover, and which
+	// won't get their IP settings back.
+	off    []string
 	busy   bool
 	closed bool
 	close  func()
@@ -177,7 +178,7 @@ func (j *Jobs) openPlanCutover(x *ui.Ctx, rows []JobRow) *planCutWin {
 	for _, r := range rows {
 		ids = append(ids, r.VM)
 	}
-	readOffNetwork(j.api, j.onUI, ids, func(t string) {
+	readCutNotes(j.api, j.onUI, ids, func(t []string) {
 		w.off = t
 		w.sync()
 	})
@@ -191,7 +192,7 @@ func (w *planCutWin) sync() {
 	}
 	rows := w.rows()
 	w.who.Text = planCutWho(rows)
-	if more := strings.Join(cutParas(w.off, w.j.cutPausedText(rows)), " "); more != "" {
+	if more := strings.Join(cutParas(append(w.off[:len(w.off):len(w.off)], w.j.cutPausedText(rows))...), " "); more != "" {
 		w.who.Text += ". " + more
 	}
 	if w.tick.Expected == "" {
@@ -270,7 +271,7 @@ func (w *planCutWin) ask(at time.Time) {
 		send = at.UTC().Format(time.RFC3339)
 		when, button = " at "+FmtWhen(send, w.j.Now(), false), "Schedule cutover"
 	}
-	cfmAsk(w.j.ctx, "Cut over "+plural(len(rows), "VM"), cutParas("Each chosen VM's guest is shut down"+when+", its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it.", w.off, held), button, func() {
+	cfmAsk(w.j.ctx, "Cut over "+plural(len(rows), "VM"), cutParas(append(append([]string{"Each chosen VM's guest is shut down" + when + ", its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it."}, w.off...), held)...), button, func() {
 		if w.busy || w.closed {
 			return
 		}

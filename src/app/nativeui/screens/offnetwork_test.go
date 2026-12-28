@@ -119,6 +119,55 @@ func TestNewMigrationKeepsAdaptersOff(t *testing.T) {
 	}
 }
 
+// The cutover window names the VMs that nothing gives their IP settings back;
+// a VM's own setting counts before the plan's (rule 590).
+func TestNoFixText(t *testing.T) {
+	var plans []offPlan
+	if err := readJSON([]byte(`[{"settings":{"fixUp":true,"startVms":true},"vms":[{"id":"a","name":"APP01","state":"ready"},
+ {"id":"b","name":"APP02","state":"ready","overrides":{"fixUpOffline":true}},{"id":"c","name":"APP03","state":"done"},{"id":"d","name":"APP04","state":"ready"}]},
+ {"settings":{"fixUp":true,"startVms":true,"fixUpOffline":true},"vms":[{"id":"e","name":"APP05","state":"ready"}]}]`), &plans); err != nil {
+		t.Fatal(err)
+	}
+	if got := noFixText(plans, []string{"a", "b", "c", "e"}); got != "APP01 won't get its IP settings back by itself: no guest administrator account is held, and the plan does not fix up from the Hyper-V host. Turn that on in Plan settings, New VMs, or enter an account." {
+		t.Fatal(got)
+	}
+	if got := noFixText(plans, []string{"a", "d"}); !strings.HasPrefix(got, "APP01, APP04 won't get their IP settings back by themselves:") {
+		t.Fatal(got)
+	}
+	for _, held := range []bool{false, true} {
+		api := &noFixAPI{held: held}
+		q := make(uiThread, 8)
+		var got []string
+		readCutNotes(api, q.post, []string{"a"}, func(s []string) { got = s })
+		if held {
+			time.Sleep(50 * time.Millisecond)
+			if len(q) != 0 {
+				t.Fatal("said while an account is held")
+			}
+			continue
+		}
+		q.drain(func() bool { return len(got) == 1 && strings.HasPrefix(got[0], "APP01 won't get its IP") })
+	}
+}
+
+type noFixAPI struct {
+	fakeAPI
+	held bool
+}
+
+func (a *noFixAPI) Get(_ context.Context, path string, out any) error {
+	switch path {
+	case "/api/plans":
+		return readJSON([]byte(`{"plans":[{"settings":{"fixUp":true,"startVms":true},"vms":[{"id":"a","name":"APP01","state":"ready"}]}]}`), out)
+	case "/api/state":
+		if a.held {
+			return readJSON([]byte(`{"vmware":{"guestAuto":{"hasPassword":true}}}`), out)
+		}
+		return readJSON([]byte(`{"vmware":{}}`), out)
+	}
+	return readJSON([]byte(`{}`), out)
+}
+
 type offAPI struct{ fakeAPI }
 
 func (a *offAPI) Get(ctx context.Context, path string, out any) error {

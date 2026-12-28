@@ -516,3 +516,26 @@ func (c *contract) compare() []string {
 	sort.Strings(out)
 	return out
 }
+
+// TestNativePlanFormSendsEverySetting: a save of Plan settings replaces the
+// plan's settings, so one that the native form doesn't send is lost (rule 590).
+func TestNativePlanFormSendsEverySetting(t *testing.T) {
+	data, err := os.ReadFile("nativeui/screens/planform.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	at := strings.Index(src, "func (f *PlanForm) Settings()")
+	if at < 0 {
+		t.Fatal("PlanForm.Settings is gone")
+	}
+	form := src[at : at+strings.Index(src[at:], "\n}\n")]
+	// Update keeps these itself; each has its own dialog and action.
+	kept := map[string]bool{"cutoverActions": true, "bootOrder": true}
+	kind := reflect.TypeOf(mbSettings{})
+	for i := 0; i < kind.NumField(); i++ {
+		if key := strings.Split(kind.Field(i).Tag.Get("json"), ",")[0]; !kept[key] && !strings.Contains(form, `"`+key+`"`) {
+			t.Errorf("Plan settings does not send %q, so a save loses it", key)
+		}
+	}
+}

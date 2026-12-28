@@ -23,12 +23,17 @@ type ProfileOptions struct {
 	EjectMedia       bool `json:"ejectMedia"`
 	DisconnectSource bool `json:"disconnectSource"`
 	FixUp            bool `json:"fixUp"`
-	NewIdentity      bool `json:"newIdentity"`
-	KeepIdentity     bool `json:"keepIdentity"`
-	KeepTimeSync     bool `json:"keepTimeSync"`
-	TrustRoleCBT     bool `json:"trustRoleCBT"`
-	SkipRoleGate     bool `json:"skipRoleGate"`
+	// FixUpOffline is nil in profiles saved before 3.6.111: on (rule 590).
+	FixUpOffline *bool `json:"fixUpOffline,omitempty"`
+	NewIdentity  bool  `json:"newIdentity"`
+	KeepIdentity bool  `json:"keepIdentity"`
+	KeepTimeSync bool  `json:"keepTimeSync"`
+	TrustRoleCBT bool  `json:"trustRoleCBT"`
+	SkipRoleGate bool  `json:"skipRoleGate"`
 }
+
+// offline is the fix-up without an account: on unless it was turned off.
+func (o ProfileOptions) offline() bool { return o.FixUpOffline == nil || *o.FixUpOffline }
 
 // NetMap is vmNetworkMap.
 type NetMap struct {
@@ -376,7 +381,8 @@ func profileFrom(s map[string]any, netmap []NetMap) Profile {
 	if t, ok := s["throttle"].(map[string]any); ok {
 		p.Throttle = PlanThrottle{BusinessMbps: in(t["businessMbps"]), LimitMbps: in(t["limitMbps"]), BusinessStart: in(t["businessStart"]), BusinessEnd: in(t["businessEnd"])}
 	}
-	p.Options = ProfileOptions{KeepMAC: bl("keepMac"), StartVMs: bl("startVms"), Cluster: bl("cluster"), Quiesce: bl("quiesce"), EjectMedia: bl("ejectMedia"), DisconnectSource: bl("disconnectSource"), FixUp: bl("fixUp"), NewIdentity: bl("newIdentity"), KeepIdentity: bl("keepIdentity") && !bl("newIdentity"), KeepTimeSync: bl("keepTimeSync"), TrustRoleCBT: bl("trustRoleCBT"), SkipRoleGate: bl("skipRoleGate")}
+	offline := s["fixUpOffline"] != false
+	p.Options = ProfileOptions{KeepMAC: bl("keepMac"), StartVMs: bl("startVms"), Cluster: bl("cluster"), Quiesce: bl("quiesce"), EjectMedia: bl("ejectMedia"), DisconnectSource: bl("disconnectSource"), FixUp: bl("fixUp"), FixUpOffline: &offline, NewIdentity: bl("newIdentity"), KeepIdentity: bl("keepIdentity") && !bl("newIdentity"), KeepTimeSync: bl("keepTimeSync"), TrustRoleCBT: bl("trustRoleCBT"), SkipRoleGate: bl("skipRoleGate")}
 	if p.NetworkMap == nil {
 		p.NetworkMap = []NetMap{}
 	}
@@ -458,7 +464,8 @@ func (f *PlanForm) useProfile(p Profile) {
 	f.markSource.Checked = true
 	f.renameAfter.Value, f.renameAfter.Disabled = "0", false
 	f.eject.Checked = o.EjectMedia
-	f.fixUp.Checked = o.FixUp
+	f.fixUp.Checked, f.fixUpOffline.Checked = o.FixUp, o.offline()
+	f.fixUpOffline.Disabled = !o.FixUp
 	f.globalNote.Text = f.globalText()
 	if f.pick != nil {
 		f.pick.render()
