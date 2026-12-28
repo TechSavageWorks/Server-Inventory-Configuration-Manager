@@ -14033,6 +14033,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.evaluate(()=>document.querySelector('[data-rp-view="agents"]').click());await p.locator('#rpAgents tr[data-dp-id="agent:ag1"] td').nth(0).click();
   await p.waitForFunction(()=>/Nothing is copied now: the agent on OAK is not answering/.test(document.querySelector('#rpPane .rp-card-note').innerText)&&!/i\/o timeout/.test(document.querySelector('#rpPane .rp-card-note').innerText),null,{timeout:15000});
   assert(await p.locator('#rpPane .primary-button[data-rp-start]').count()===1&&await p.locator('#rpPane .primary-button[data-rp-a-new]').count()===0,'Start agent is the main button');
+  // While another request runs, a press on Start agent does nothing, so it is gray like the buttons beside it.
+  {let go;const held=new Promise(r=>{go=r;});await p.route('**/api/repl/agent',async r=>{await held;await r.fallback();},{times:1});
+   const all=()=>[...document.querySelectorAll('[data-rp-start]')].map(b=>b.disabled);
+   await p.evaluate(()=>document.querySelector('[data-rp-refresh]').click());
+   const on=await p.evaluate(all);assert(on.length&&on.every(x=>x),'Start agent waits for the running request: '+on);go();
+   await p.waitForFunction(()=>[...document.querySelectorAll('[data-rp-start]')].every(b=>!b.disabled),null,{timeout:15000});}
   // Rule 553: Start agent asks only for a start, and its message says so.
   await p.locator('#rpPane .dp-tasks [data-label="Start agent"]').click();for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='push');i++){await p.waitForTimeout(100);}
   assert.equal(f.replCalls.filter(c=>c.action==='push').at(-1).body.start,true);
