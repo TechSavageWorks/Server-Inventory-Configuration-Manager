@@ -177,17 +177,7 @@ func (a *application) guestTargetOnOwner(target guestTarget, vmid, logVM string)
 // cluster may have moved the old VM since the cutover.
 func (a *application) hypervSourceHostNow(ctx context.Context, rec *rbRecord, log func(string)) *hypervScriptHost {
 	recorded := hypervSourceHost(rec.Source.Server, rec.Source.Host)
-	candidates := []string{recorded}
-	a.mu.Lock()
-	if inventory := a.vmware.inventoryFor(rec.Source.Server); inventory != nil {
-		for _, host := range inventory.Hosts {
-			if host.ConnectionState == "" || strings.EqualFold(host.ConnectionState, "connected") {
-				candidates = append(candidates, vmNonEmpty(host.Reach, host.Name))
-			}
-		}
-	}
-	a.mu.Unlock()
-	list := vmOwnerCandidates(candidates)
+	list := a.oldVMHosts(rec, false)
 	for i, candidate := range list {
 		if candidate == "" {
 			continue
@@ -210,4 +200,21 @@ func (a *application) hypervSourceHostNow(ctx context.Context, rec *rbRecord, lo
 		}
 	}
 	return a.hypervHostFor(recorded, log)
+}
+
+// oldVMHosts are the hosts the old VM of a record can be on: the recorded
+// one first, then the hosts of its server that were connected at the last
+// read, or all of them.
+func (a *application) oldVMHosts(rec *rbRecord, all bool) []string {
+	candidates := []string{hypervSourceHost(rec.Source.Server, rec.Source.Host)}
+	a.mu.Lock()
+	if inventory := a.vmware.inventoryFor(rec.Source.Server); inventory != nil {
+		for _, host := range inventory.Hosts {
+			if all || host.ConnectionState == "" || strings.EqualFold(host.ConnectionState, "connected") {
+				candidates = append(candidates, vmNonEmpty(host.Reach, host.Name))
+			}
+		}
+	}
+	a.mu.Unlock()
+	return vmOwnerCandidates(candidates)
 }

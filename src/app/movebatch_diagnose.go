@@ -684,7 +684,7 @@ func mbDiagText(d *mbDiag) string {
 	case mbDiagStepSecure:
 		return "Correcting the new VM's Secure Boot"
 	case mbDiagStepStart:
-		return "Starting the new VM"
+		return "Checking that the old VM is off, then starting the new VM"
 	}
 	return ""
 }
@@ -743,13 +743,60 @@ func mbOldVMOff(name, server string, read vmOldVMRead, err error) error {
 	case errors.Is(err, errMBOldVMNoSignIn):
 		return errors.New("The app can't see whether the old VM of " + name + " is off, because " + server + " is not open. " + both + "Read " + server + " in Discovery, then start the new VM.")
 	case err != nil:
-		return errors.New("The app can't see whether the old VM of " + name + " is off: " + strings.TrimSuffix(err.Error(), ".") + ". " + both + "Check that " + server + " can be reached, then start the new VM.")
+		return errors.New("The app can't see whether the old VM of " + name + " is off: " + mbDiagFirstLine(err.Error()) + " " + both + "Check that " + server + " can be reached, then start the new VM.")
 	case read.Missing || strings.EqualFold(read.PowerState, "poweredOff"):
 		return nil
 	case strings.EqualFold(read.PowerState, "poweredOn"):
 		return errors.New("The old VM of " + name + " is on. " + both + "Shut the old VM down on " + server + ", then start the new one.")
 	}
 	return errors.New("The old VM of " + name + " is not off (" + vmNonEmpty(read.PowerState, "its state is not known") + "). " + both + "Turn the old VM off on " + server + ", then start the new one.")
+}
+
+// hypervSaysNoSuchVM is Move-HyperVVM.ps1's own answer for an ID the host
+// does not have.
+func hypervSaysNoSuchVM(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "The VM was not found on the Hyper-V host")
+}
+
+// hypervOldVMGone is a deleted old VM: every host it can be on answers that
+// it has no VM with that ID. A host that gives no answer can still run it.
+func hypervOldVMGone(hosts []string, state func(host string) error) (vmOldVMRead, error) {
+	asked := false
+	for _, host := range hosts {
+		if host == "" {
+			continue
+		}
+		switch err := state(host); {
+		case err == nil:
+			return vmOldVMRead{}, errors.New("it is being moved to another host")
+		case !hypervSaysNoSuchVM(err):
+			return vmOldVMRead{}, errors.New(host + " gave no answer: " + mbDiagFirstLine(err.Error()))
+		}
+		asked = true
+	}
+	if !asked {
+		return vmOldVMRead{}, errors.New("its host is not known")
+	}
+	return vmOldVMRead{Missing: true, Source: vmSourceHyperV}, nil
+}
+
+// oldVMRecordOf is the newest cutover that made this new VM from an old VM
+// the app can ask for. A physical server is not one.
+func oldVMRecordOf(list []rbRecord, hyperVID string) *rbRecord {
+	var found *rbRecord
+	for i := range list {
+		rec := &list[i]
+		if hyperVID == "" || rec.New.Kind != "hyperv" || !strings.EqualFold(strings.Trim(rec.New.ID, "{}"), strings.Trim(hyperVID, "{}")) {
+			continue
+		}
+		if rec.Source.VMID == "" || (rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && !kvmAgentless(rec.Source.Kind)) {
+			continue
+		}
+		if found == nil || rec.CutoverAt.After(found.CutoverAt) {
+			found = rec
+		}
+	}
+	return found
 }
 
 // BeginDiagStart starts a new VM that is off after its cutover (rule 589).
