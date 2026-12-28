@@ -773,5 +773,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [591](rules/591-600.md#rule-591) | Everything that starts a new VM asks for its old VM first |
 | [592](rules/591-600.md#rule-592) | The main button of a details pane keeps its place while a request runs |
 | [593](rules/591-600.md#rule-593) | A refused cutover is not a failed one, and saved defaults keep every choice |
-| [594](rules/591-600.md#rule-594) | An adapter added after the last read is not lost, and only a heartbeat means that Windows is up |
+| [594](rules/591-600.md#rule-594) | What changed on the old VM after the last read reaches the new one, and only a heartbeat means that Windows is up |
 | [595](rules/591-600.md#rule-595) | A fix-up shows its progress and result where it was started, and forgets nothing about the move |

@@ -212,11 +212,21 @@ func TestAnAdapterAddedAfterTheReadIsNotLost(t *testing.T) {
 	}
 
 	fields := vmConnFields{inventory: &vmInventory{VMs: []vmMachine{{ID: "vm-1", NICs: []vmNIC{first}}}}}
-	fields.addNICs("vm-1", added)
-	fields.addNICs("vm-1", added)
+	changed := vmMachine{CPUs: 4, MemoryMB: 6144}
+	fields.setHardware("vm-1", changed, added)
+	fields.setHardware("vm-1", changed, added)
 	vm := fields.inventory.VMs[0]
 	if len(vm.NICs) != 2 {
 		t.Fatalf("a second round added it again: %+v", vm.NICs)
+	}
+	if vm.CPUs != 4 || vm.MemoryMB != 6144 {
+		t.Errorf("the changed hardware is not kept: %+v", vm)
+	}
+	if got := strings.Join(hardwareChanges(vmMachine{CPUs: 2, MemoryMB: 512}, changed), "; "); got != "its memory is now 6.0 GB, not 512 MB; it now has 4 processors, not 2" {
+		t.Errorf("changes: %q", got)
+	}
+	if now := hypervGuestNow(vm, hypervGuestReport{PowerState: "poweredOff"}); now.CPUs != 4 || now.MemoryMB != 6144 || len(hardwareChanges(vm, now)) != 0 {
+		t.Errorf("a host that doesn't say changes the hardware: %+v", now)
 	}
 	vm.Name, vm.Source, vm.Firmware = "APP02", vmSourceHyperV, "efi"
 	plan, err := vmHyperVPlanFor(vm, nil, vmHyperVOptions{Disks: []string{`C:\VMs\app02.vhdx`}, Switches: map[string]string{"LAN": "External", vmUnconnectedNetwork: "External"}, KeepMAC: true})

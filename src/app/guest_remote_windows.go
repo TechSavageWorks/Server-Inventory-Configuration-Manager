@@ -105,6 +105,24 @@ func (a *application) saveCaptureForRound(ctx context.Context, inventory *vmInve
 	if log == nil {
 		log = func(string) {}
 	}
+	now, err := a.readSourceNow(ctx, inventory, vm, options, log)
+	collected := time.Time{}
+	if inventory != nil {
+		collected = inventory.CollectedAt
+	}
+	use, at, note := guestRoundSettings(vm, now, err, guestKeptForVM(a.guestTargetsRoot(), vm), collected)
+	if note != "" {
+		log(note)
+	}
+	if use != nil {
+		a.saveVCenterCapture(*use, at, log)
+	}
+}
+
+// readSourceNow asks the old VM's host what the VM is now and gives the VM in
+// the inventory the hardware that changed since the last read, so the new VM
+// is made like the old one is (rule 594). The disks are compared by the copy.
+func (a *application) readSourceNow(ctx context.Context, inventory *vmInventory, vm vmMachine, options vmConnectOptions, log func(string)) (vmMachine, error) {
 	limited, cancel := context.WithTimeout(ctx, guestReadLimit)
 	defer cancel()
 	now, err := vm, error(nil)
@@ -116,26 +134,40 @@ func (a *application) saveCaptureForRound(ctx context.Context, inventory *vmInve
 	} else {
 		now, err = vmGuestNow(limited, options, vm)
 	}
-	if err == nil {
-		if added := guestAddedNICs(vm.NICs, now.NICs); len(added) > 0 {
-			a.mu.Lock()
-			a.vmware.addNICs(vm.ID, added)
-			a.mu.Unlock()
-			for _, nic := range added {
-				log(vm.Name + ": " + vmAddedNICNote(nic.Label))
-			}
-		}
+	if err != nil {
+		return now, err
 	}
-	collected := time.Time{}
-	if inventory != nil {
-		collected = inventory.CollectedAt
+	added := guestAddedNICs(vm.NICs, now.NICs)
+	changes := hardwareChanges(vm, now)
+	if len(added) == 0 && len(changes) == 0 {
+		return now, nil
 	}
-	use, at, note := guestRoundSettings(vm, now, err, guestKeptForVM(a.guestTargetsRoot(), vm), collected)
-	if note != "" {
-		log(note)
+	a.mu.Lock()
+	a.vmware.setHardware(vm.ID, now, added)
+	a.vmware.inventorySerial++
+	a.mu.Unlock()
+	if len(changes) > 0 {
+		log(vm.Name + " was changed after its host was last read: " + strings.Join(changes, ", and ") + ". The new VM gets what it has now, unless the plan gives it another size.")
 	}
-	if use != nil {
-		a.saveVCenterCapture(*use, at, log)
+	for _, nic := range added {
+		log(vm.Name + ": " + vmAddedNICNote(nic.Label))
+	}
+	return now, nil
+}
+
+// RefreshSource reads the old VM again before a cutover places the new one,
+// so its memory is the memory it has now.
+func (t *mbHostTarget) RefreshSource(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string)) {
+	inventory, m, err := t.machine(plan, vm)
+	if err != nil || inventory == nil || kvmPlatformSource(m.Source) {
+		return
+	}
+	t.a.mu.Lock()
+	options := t.a.vmware.connectFor(plan.Server)
+	t.a.mu.Unlock()
+	defer func() { options.Password = "" }()
+	if _, err := t.a.readSourceNow(ctx, inventory, m, options, log); err != nil {
+		log("Whether " + vm.Name + " was changed since its host was last read could not be checked: " + strings.TrimRight(err.Error(), ". ") + ".")
 	}
 }
 
