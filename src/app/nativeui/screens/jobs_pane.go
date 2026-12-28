@@ -578,7 +578,14 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 			act := a.act
 			t := &ui.Task{Text: a.text, Icon: a.icon, OnClick: func() { j.openForm(act, []JobRow{r}) }}
 			t.Tooltip = map[string]string{"cutover": "Cuts " + name + " over now or at a time", "install": "Install the replication agent on " + name + " through PowerShell remoting (Windows) or SSH (Linux)", "createjob": "Create a replication job for " + name, "test": "Starts an isolated test VM from the copy of " + name, "endtest": "Removes the test VM of " + name, "wave": "Puts " + name + " in a cutover wave"}[act]
-			add(group, map[string]int{"cutover": 10, "install": 15, "createjob": 16, "test": 20, "endtest": 20, "wave": 46}[act], t).strong = act == "cutover" && !(v != nil && v.isDown()) || act == "install" || act == "createjob"
+			g := group
+			if v != nil && v.isDown() {
+				// Finish the cutover is the next step, so Cut over… stands with
+				// the server's other tools, as in the page (its button has no
+				// group of its own).
+				g = "More"
+			}
+			add(g, map[string]int{"cutover": 10, "install": 15, "createjob": 16, "test": 20, "endtest": 20, "wave": 46}[act], t).strong = act == "cutover" && !(v != nil && v.isDown()) || act == "install" || act == "createjob"
 		}
 		if v != nil {
 			// A plan VM's test starts at once on the plan's test network.

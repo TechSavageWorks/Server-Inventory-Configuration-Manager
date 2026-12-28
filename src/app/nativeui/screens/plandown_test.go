@@ -86,6 +86,21 @@ func TestStoppedCutoverServerOff(t *testing.T) {
 	if next := planNext(v, p, j); !strings.HasPrefix(next, "Next: finish the cutover, or start the old VM.") {
 		t.Error(next)
 	}
+	// Finish the cutover is the next step; Cut over… stands with the server's
+	// other tools, not first under Actions.
+	if j.tasks.Primary == nil || j.tasks.Primary.Text != "Finish the cutover" {
+		t.Error("next step", j.tasks.Primary)
+	}
+	for i, g := range j.tasks.Groups {
+		for _, x := range g.Tasks {
+			if x.Text == "Cut over…" && i != len(j.tasks.Groups)-1 {
+				t.Error("Cut over… stands under", g.Name)
+			}
+		}
+	}
+	if jobTask(j, "Cut over…") == nil {
+		t.Error("no Cut over…")
+	}
 	fix()
 	if len(api.posted()) != 0 {
 		t.Fatal("it asks first")

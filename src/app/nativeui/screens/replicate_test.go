@@ -379,6 +379,20 @@ func TestReplicateAddServer(t *testing.T) {
 		t.Fatal("Install agents is on with no servers typed")
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-add-source")
+	// The cursor stands in the first field of the chosen role, and Pair target
+	// is a live button that says what is missing.
+	if u.Focus() != ui.Widget(a.hosts) {
+		t.Fatalf("focus %T", u.Focus())
+	}
+	a.roles.OnPick(1)
+	if u.Focus() != ui.Widget(a.tHost) || a.tPair.Disabled {
+		t.Fatalf("focus %T, Pair target off %v", u.Focus(), a.tPair.Disabled)
+	}
+	a.tPair.OnClick()
+	if a.tAddState.Text != "Enter the target address, certificate thumbprint and pairing code." {
+		t.Fatal(a.tAddState.Text)
+	}
+	a.roles.OnPick(0)
 
 	// Pair a found agent that is not added yet: the ordinary install.
 	a.pairFound(a.r.found[1], false)

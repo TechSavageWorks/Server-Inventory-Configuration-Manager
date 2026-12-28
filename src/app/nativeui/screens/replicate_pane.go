@@ -933,6 +933,7 @@ func (r *Replicate) newJob(agent string) {
 	}
 	if a := r.openAdd("source", ""); a != nil {
 		a.say("Type the server you are moving, then Install. Its job settings open as soon as its agent answers.", false)
+		a.focusFirst()
 	}
 }
 

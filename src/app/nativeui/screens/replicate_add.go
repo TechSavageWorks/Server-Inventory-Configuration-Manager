@@ -93,7 +93,20 @@ func (r *Replicate) addServer() {
 	if r.view == "targets" {
 		role = "target"
 	}
-	r.openAdd(role, "")
+	r.openAdd(role, "").focusFirst()
+}
+
+// focusFirst puts the cursor in the first field of the chosen role, as Add a
+// server and its Source and Target buttons do.
+func (a *rpAdd) focusFirst() {
+	if a == nil || a.r.ctx == nil {
+		return
+	}
+	if a.role == "target" {
+		a.r.ctx.Focus(a.tHost)
+		return
+	}
+	a.r.ctx.Focus(a.hosts)
 }
 
 // openAdd is rpSetupOpen (and rpOpenSetup with a host to install on).
@@ -165,6 +178,7 @@ func (a *rpAdd) build() {
 	a.roles.Role = true
 	a.roles.OnPick = func(i int) {
 		a.setRole(map[int]string{0: "source", 1: "target"}[i])
+		a.focusFirst()
 	}
 
 	// Find agents (rule 202).
@@ -372,7 +386,6 @@ func (a *rpAdd) sync() {
 		w.Disabled = pushing
 	}
 	a.stop.Hidden = !pushing || a.role != "source"
-	a.tPair.Disabled = !receiverReady(a.tFields.Values())
 	if st != nil {
 		a.log.box.Hidden = len(st.PushLog) == 0
 		a.log.set(st.PushLog)

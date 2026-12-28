@@ -284,7 +284,7 @@ func NewReplicate(api API) *Replicate {
 			}
 		}})
 	r.emptyT = emptyModern("No target servers yet", "Add the server that receives the copies, or use this computer.",
-		emptyAction{Label: "Add a target server", Primary: true, Run: func() { r.openAdd("target", "") }},
+		emptyAction{Label: "Add a target server", Primary: true, Run: func() { r.openAdd("target", "").focusFirst() }},
 		emptyAction{Label: "This computer’s role", Run: func() { r.OpenHere() }})
 	r.emptyGap = ui.Spacer()
 	r.noneText = dashedText("")
