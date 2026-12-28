@@ -155,6 +155,9 @@ type JobsPlan struct {
 	Done  int    `json:"done"`
 	// Worst is the state of the plan's row that needs attention first.
 	Worst string `json:"worst"`
+	// WorstText names it when its own name would say too much: every failed
+	// row is a cutover that did not start (rule 596).
+	WorstText string `json:"worstText"`
 }
 
 // Stage is one tile of the stage strip (AS_STAGES).

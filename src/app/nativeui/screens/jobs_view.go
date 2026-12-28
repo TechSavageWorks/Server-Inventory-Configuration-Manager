@@ -237,7 +237,7 @@ func NewJobs(api API) *Jobs {
 	j.movedSel = ui.NewSelect(movedOptions, "", func(v string) { j.method = v; j.refresh() })
 	j.movedSel.PageLook, j.movedSel.Medium, j.movedSel.FixedW = true, true, 90
 	// Plan settings has nothing to show without a plan.
-	j.planBtn = ui.SecondaryButton("Plan settings", "", func() { j.openPlanSettings() }).WordIcon()
+	j.planBtn = ui.SecondaryButton("Plan settings", "", func() { j.openRowPlan() }).WordIcon()
 	j.planBtn.Tooltip = "Waves, cutover actions, boot order and replica checks of each migration plan"
 	history := ui.SecondaryButton("History", "", func() { j.openHistory() }).WordIcon()
 	history.Tooltip = "Every migration that ran, with its steps, times and report"
@@ -1575,6 +1575,16 @@ func (j *Jobs) OpenPlanAt(id string) {
 	if s := j.openPlanSettings(); s != nil {
 		s.selected = id
 	}
+}
+
+// openRowPlan is Plan settings above the list: the plan of the row in the
+// details pane, or else the last one used.
+func (j *Jobs) openRowPlan() {
+	if r := j.byKey[j.list.Selected]; r.Kind == "plan" && r.Plan != "" {
+		j.OpenPlanAt(r.Plan)
+		return
+	}
+	j.openPlanSettings()
 }
 
 // openPlanSettings opens Build & Move > Plan settings over the list.

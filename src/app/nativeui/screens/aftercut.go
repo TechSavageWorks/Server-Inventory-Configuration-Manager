@@ -94,6 +94,8 @@ type acItem struct {
 	// that does not start (rule 588).
 	lead    bool
 	primary bool
+	// plain is a button that is never the main one of the list (rule 596).
+	plain bool
 }
 
 // acAction is acAct: a named action and the words it shows while its
@@ -803,7 +805,7 @@ func acHead(items []*acItem, where string, rc *RoleCheckNow, rb *RBRecord) (tone
 	}
 	switch {
 	case rb != nil && rb.State == "running":
-		return "warning", "Rolling back: the new VM is turned off and the old one started again.", "Rolling back"
+		return "warning", "Rolling back to the old VM: the new VM is turned off first.", "Rolling back"
 	case rcBad != nil:
 		return "danger", "Needs attention: role checks failed on " + where + ". The old VM is unchanged, so Roll back is ready.", "Role checks failed"
 	case rcUnr != nil:
@@ -852,6 +854,8 @@ func (c *acCtx) items() []*acItem {
 	var out []*acItem
 	for _, it := range []*acItem{c.copyItem(), c.oldItem(), c.haItem(), c.fixItem(), c.roleItem(), c.cpItem(), c.cxItem()} {
 		if it != nil {
+			// After a roll back nothing has to be done on the new VM.
+			it.plain = it.plain || it.key == "fixup" && c.v.isRolledBack()
 			out = append(out, it)
 		}
 	}
@@ -951,7 +955,7 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 		}
 		var btns []ui.Widget
 		if a := i.action; a != nil {
-			p := i.primary || (!primaryGiven && i.state != "run")
+			p := i.primary || (!primaryGiven && i.state != "run" && !i.plain)
 			if p && !i.primary {
 				primaryGiven = true
 			}
@@ -1301,7 +1305,7 @@ func (j *Jobs) acFix(r JobRow) (string, func()) {
 		return i.action.label, i.action.fn
 	}
 	for _, i := range items {
-		if i.action != nil && i.state != "run" {
+		if i.action != nil && i.state != "run" && !i.plain {
 			if i.action.disabled || j.acBusy[i.action.key] {
 				return "", nil
 			}

@@ -141,3 +141,58 @@ func TestTheAnswerToCheckNowGoesAway(t *testing.T) {
 	q.drain(func() bool { return j.note != "" })
 	q.drain(func() bool { return j.note == "" })
 }
+
+// The way back is not offered for removal while a fix-up runs, Remove now is
+// the main button only of an old checkpoint, and after a roll back no fix-up
+// is (rule 596).
+func TestTheWayBackStaysWhileAFixUpRuns(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	rows := append(sampleRows(), JobRow{Key: "plan:p1|v5", Kind: "plan", Plan: "p1", VM: "v5", Name: "SQL01", State: "cutover", Percent: -1})
+	j := NewJobs(&acAPI{fakeAPI{rows: rows}})
+	q := make(uiThread, 32)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == len(rows) })
+	c := j.acContext(j.row("plan:p1|v5"))
+	for _, state := range []string{"waiting", "running"} {
+		c.fx.State = state
+		if it := c.cpItem(); it.action != nil || !it.wait || it.text != "Kept until the fix-up finishes and passes." {
+			t.Fatal(state, it)
+		}
+	}
+	c.fx.State = "warning"
+	list := j.after.Checkpoints
+	if it := c.cpItem(); it.plain || it.action == nil {
+		t.Fatal("an old checkpoint keeps its main button", it)
+	}
+	list[0].Old, list[0].Note = false, "The merge failed: disk is full."
+	if it := c.cpItem(); it.state != "warn" || !it.plain {
+		t.Fatal("a checkpoint that is not old has no main button", it)
+	}
+	c.v.RolledBack = &PlanRollback{At: "2026-12-21T10:00:00Z"}
+	for _, it := range c.items() {
+		if it.key == "fixup" && !it.plain {
+			t.Fatal("a rolled-back VM needs no fix-up")
+		}
+	}
+
+	// Plan settings above the list opens the selected row's plan.
+	j.list.Selected = "plan:p1|v5"
+	j.planBtn.OnClick()
+	found := false
+	for _, o := range u.Overlays() {
+		ui.Walk(o.Widget, func(w ui.Widget) bool {
+			if s, ok := w.(*PlanSettings); ok {
+				found = s.selected == "p1"
+			}
+			return true
+		})
+	}
+	if !found {
+		t.Fatal("Plan settings does not open on the row's plan")
+	}
+}

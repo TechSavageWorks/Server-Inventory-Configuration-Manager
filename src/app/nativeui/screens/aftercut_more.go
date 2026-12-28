@@ -108,6 +108,9 @@ func (c *acCtx) cpItem() *acItem {
 	}
 	remove := &acAction{label: "Remove now…", key: "tcremove|" + cp.ID, title: "Merges the checkpoint into the disks while the VM runs", fn: func() { c.j.tcRemoveAsk(cp) }}
 	switch {
+	case c.fx != nil && (c.fx.State == "waiting" || c.fx.State == "running"):
+		// The way back stays the way back while a fix-up runs (rule 596).
+		it.state, it.wait, it.text = "run", true, "Kept until the fix-up finishes and passes."
 	case cp.Old:
 		age := ""
 		if t, err := time.Parse(time.RFC3339Nano, cp.Created); err == nil && when(cp.Created) {
@@ -119,7 +122,7 @@ func (c *acCtx) cpItem() *acItem {
 		if t == "" {
 			t = cp.Hold
 		}
-		it.state, it.text, it.action = "warn", acFirst(t), remove
+		it.state, it.text, it.action, it.plain = "warn", acFirst(t), remove, true
 	default:
 		it.state, it.text, it.action = "run", acFirst(cp.Hold), remove
 		if it.text == "" {

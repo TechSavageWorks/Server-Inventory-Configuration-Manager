@@ -800,7 +800,11 @@ func (m *NewMigration) summaryRows() [][3]string {
 		how += ", old VM renamed MIGRATED after cutover"
 	}
 	if o.FixUp && o.StartVMs && (vmw || hv) {
-		how += ", IP settings put back automatically"
+		if !o.NoFixUpOffline || m.st.VMware.GuestAuto.HasPassword {
+			how += ", IP settings put back automatically"
+		} else {
+			how += ", IP settings not put back until you enter a guest administrator account"
+		}
 	}
 	if off := m.offlineVMs(); len(off) > 0 {
 		how += ", " + plural(len(off), "VM") + " copied at cutover while shut down (" + nwNames(off) + ")"
