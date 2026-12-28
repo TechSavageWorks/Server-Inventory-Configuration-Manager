@@ -38496,11 +38496,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var hvr=nwHvr();if(nwRemote()&&!hvr){return;}
     var key=nw.source+'|'+nw.target+'|'+(vmInvKeyOf(vmInventory))+'|'+(hvr?String(hvr.host).toLowerCase():'');if(nw.filled===key){return;}nw.filled=key;
     if(nw.target!=='here'&&!nwRemote()){return;}
-    nw.net={};
+    // Read again of the same host fills only what nobody changed (rule 578).
+    var again=nw.refill===key,had=nw.fill,mine={};nw.refill='';
+    if(again){['node','copyRoot','vmFolder','cluster'].forEach(function(k){if(!had||nw[k]!==had[k]){mine[k]=nw[k];}});}else{nw.net={};}
     if(hvr){var up=nwNodes().filter(function(n){return !n.state||n.state==='Up';});nw.node=(up.filter(function(n){return String(n.name).toLowerCase()===String(hvr.info.computer).toLowerCase();})[0]||up[0]||{name:''}).name;}
     var hs=nwStorage(),csv=vmArr(hs.volumes).filter(function(v){return v.csv;}).sort(function(a,b){return (b.freeBytes||0)-(a.freeBytes||0);})[0];
     if(hs.clustered&&csv){nw.cluster=true;nw.copyRoot=csv.path+'\\Migrations';nw.vmFolder=csv.path+'\\VMs';}
     else{nw.cluster=false;nw.copyRoot=hs.vhdPath||(hvr?nwHostFolder(hs,hvr.info.systemDrive):'');nw.vmFolder='';}
+    nw.fill={node:nw.node,copyRoot:nw.copyRoot,vmFolder:nw.vmFolder,cluster:nw.cluster};
+    if(mine.node&&!nwNodes().some(function(n){return n.name===mine.node;})){delete mine.node;}
+    if(mine.cluster&&!hs.clustered){delete mine.cluster;}
+    Object.keys(mine).forEach(function(k){nw[k]=mine[k];});
   }
   function nwMapDefault(net){
     var entry=vmArr(vmPlan&&vmPlan.networks).filter(function(x){return x.source===net.name;})[0];
@@ -39713,7 +39719,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(!host){vmSetStatus('nwHvStatus','Type the Hyper-V host or cluster name.',true);return;}
       if(user&&!pass.value){vmSetStatus('nwHvStatus','Type the password for '+user+', or choose your current sign-in.',true);pass.focus();return;}
       nw.hvHost=host;nw.hvUser=user;body={host:host,user:user,password:pass.value};pass.value='';}
-    vmPost('/api/hvremote/connect',body,'nwHvStatus',function(err){if(!err){nw.filled='';vmMarkRunning('hvconnect','hvconnecting',(reread?'Reading':'Connecting to')+' Hyper-V host '+body.host+'.');renderNw();}});
+    vmPost('/api/hvremote/connect',body,'nwHvStatus',function(err){if(!err){if(reread&&nw.filled){nw.refill=nw.filled;}nw.filled='';vmMarkRunning('hvconnect','hvconnecting',(reread?'Reading':'Connecting to')+' Hyper-V host '+body.host+'.');renderNw();}});
   }
   // nwOtherWays lists the ways of moving that take this source but are not
   // offered for the chosen target, each with why (New migration's How,
@@ -40669,7 +40675,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(c.fix==='rdmagent'){var ob2=el('button','secondary-button','Open Replicate servers');ob2.type='button';ob2.setAttribute('data-nw-rdm-open','');li.appendChild(ob2);}
       if(c.fix==='vtpmoff'){var lb=el('button','link-button','Copy them while they run instead');lb.type='button';lb.id='nwVtpmLive';li.appendChild(lb);}
       if(c.fix==='reread'){var rr=el('button','secondary-button','Read vCenter again');rr.type='button';rr.setAttribute('data-nw-step','0');li.appendChild(rr);}
-      if(c.fix==='where'){var gw=el('button','secondary-button',/switch/i.test(c.t)?'Choose the switch in Where':'Connect in Where');gw.type='button';gw.setAttribute('data-nw-step','1');li.appendChild(gw);}
+      if(c.fix==='where'){var gw=el('button','secondary-button',/switch/i.test(c.t)?'Choose the switch in Where':'Connect in Where');gw.type='button';gw.setAttribute('data-nw-step','1');if(/switch/i.test(c.t)){gw.setAttribute('data-nw-to','networks');}li.appendChild(gw);}
       if(c.fix==='vcpass'){var g=el('button','secondary-button','Sign in again');g.type='button';g.setAttribute('data-nw-step','0');li.appendChild(g);}
       if(c.fix==='cutover'){var gc=el('button','secondary-button','Change cutover actions in How');gc.type='button';gc.setAttribute('data-nw-step','2');li.appendChild(gc);}
       ul.appendChild(li);});
@@ -41753,7 +41759,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var dk=t.closest&&t.closest('[data-nw-dc-kind]');if(dk){var o8=nw.other,k8=dk.getAttribute('data-nw-dc-kind');if(o8.dcKind!==k8){o8.dcKind=k8;o8.dcMsg='';o8.dcErr=false;if(typeof dcKind!=='undefined'&&!dcEdit){dcKind=k8;dcFormKey='';}}renderNw();return;}
     if(t.hasAttribute('data-nw-target')){var tg=t.getAttribute('data-nw-target');if(tg!==nw.target){nw.target=tg;nw.method='';nw.filled='';nw.reached=1;}renderNw();return;}
     if(t.hasAttribute('data-nw-method')){nw.method=t.getAttribute('data-nw-method');nw.reached=2;renderNw();return;}
-    if(t.hasAttribute('data-nw-step')){nwGo(Number(t.getAttribute('data-nw-step')));return;}
+    if(t.hasAttribute('data-nw-step')){var toNets=t.getAttribute('data-nw-to')==='networks';nwGo(Number(t.getAttribute('data-nw-step')));
+      if(toNets){var ns=document.querySelector('#nwStep [data-nw-switch]');if(ns){ns.scrollIntoView({block:'center'});ns.focus({preventScroll:true});}}return;}
     if(t.hasAttribute('data-nw-open')){nw.planId=t.getAttribute('data-nw-open');nwStorePlan(nw.planId);nw.statusKind='plan';nw.step=5;nw.reached=5;nwRowsChosen={};nwLoadPlans(false);renderNw();return;}
     if(t.hasAttribute('data-nw-console')){if(typeof asOpenFor==='function'){asOpenFor(nw.step===5&&nw.statusKind==='servers'?(nw.srv.planId?{plan:nw.srv.planId,planName:nw.srv.planLabel}:(nw.srv.agents.length===1?{agent:nw.srv.agents[0]}:{})):(nw.planId&&nw.step===5?{plan:nw.planId}:{}));}return;}
     if(t.hasAttribute('data-nw-tool')){if(t.getAttribute('data-nw-tool')==='plans'){mpSelected=nw.planId||mpSelected;}showTool(t.getAttribute('data-nw-tool'));return;}

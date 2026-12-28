@@ -7901,7 +7901,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption(sw);while(!(await f.page.locator('.nw-checks').count())){await f.page.locator('#nwNext').click();}};
    assert((await f.page.locator('.nw-checks').textContent()).includes('Every network has a switch'));
    await where({label:'Not connected'});const w=await f.page.locator('#nwChecks > li.warn').allTextContents();assert(w.some(t=>t.includes('VM-Servers is set to Not connected')&&t.includes('no network')),w.join('|'));
-   assert(!(await f.page.locator('.nw-checks').textContent()).includes('Every network has a switch'));await where('Isolated');}
+   assert(!(await f.page.locator('.nw-checks').textContent()).includes('Every network has a switch'));
+   await f.page.locator('#nwChecks [data-nw-to="networks"]').click();{const b=await f.page.locator('[data-nw-switch="VM-Servers"]').boundingBox(),h=f.page.viewportSize().height;assert(b&&b.y>=0&&b.y+b.height<=h,'the button goes to the switch, not to the top of Where');}
+   await where('Isolated');}
   await f.page.locator('#nwSnapshots').click();assert(await f.page.locator('#migrateDialog').isVisible());assert(!await f.page.locator('#migrateConfirmInput').isVisible());assert((await f.page.locator('#migrateConfirmTickLabel').textContent()).includes('every snapshot of 1 VM'));assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateDialogCancel').click();
   f.vm.inventory.vms[1].snapshots=[];f.state.vmware.inventorySerial=2;
   await f.page.waitForFunction(()=>!document.querySelector('#nwSnapshots'),null,{timeout:15000});
@@ -8374,6 +8376,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.state.vmware.hvRemote=Object.assign({},f.state.vmware.hvRemote,{serial:3,info});
   await f.page.waitForFunction(()=>document.querySelector('#nwWhy').textContent!=='Switch LAN is not on cluster HVCLU01. Choose a switch for VM-Servers.',null,{timeout:15000});
   await f.page.locator('#nwNode').selectOption('HV02');await f.page.locator('[data-nw-volume$="Volume2"]').click();assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'C:\\ClusterStorage\\Volume2\\Migrations');
+  // Read again of the same host keeps every choice made by hand, Not connected above all (rule 578).
+  await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption({label:'Not connected'});await f.page.locator('[data-nw-vlan="VM-Servers"]').fill('30');
+  {const n=f.vmwareCalls.filter(c=>c.action==='hvremote/connect').length;await f.page.locator('#nwHvReread').click();
+   for(let i=0;i<100&&f.vmwareCalls.filter(c=>c.action==='hvremote/connect').length===n;i++){await f.page.waitForTimeout(50);}
+   const kept=f.state.vmware.hvRemote;Object.assign(f.state.vmware,{running:true,action:'hvconnect',status:'hvconnecting',hvRemote:{connected:false,host:'hvclu01.example.com',user:'EXAMPLE\\admin'}});await f.page.waitForFunction(()=>!document.querySelector('#nwNode'),null,{timeout:15000});
+   Object.assign(f.state.vmware,{running:false,action:'',status:'connected',hvRemote:Object.assign({},kept,{serial:4})});await f.page.waitForSelector('#nwNode',{timeout:15000});}
+  assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"] option:checked').textContent(),'Not connected','a VM kept off the network stays off it');
+  assert.equal(await f.page.locator('[data-nw-vlan="VM-Servers"]').inputValue(),'30');assert.equal(await f.page.locator('#nwNode').inputValue(),'HV02');
+  assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'C:\\ClusterStorage\\Volume2\\Migrations','the chosen folder stays');
+  await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption('LAN');await f.page.locator('[data-nw-vlan="VM-Servers"]').fill('20');
   await f.page.locator('[data-nw-volume$="Volume1"]').click();
   assert.equal(await f.page.locator('#nwWhy').textContent(),'');await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('[data-nw-method="plans"]').getAttribute('aria-pressed'),'true','a migration plan is recommended for a remote host too');assert((await f.page.locator('[data-nw-method="plans"]').textContent()).includes('Runs from here, start to finish'));
