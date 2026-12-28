@@ -126,10 +126,7 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 		plan.Generation = 2
 		plan.SecureBoot = vm.SecureBoot
 		if plan.SecureBoot {
-			plan.SecureBootTemplate = "MicrosoftWindows"
-			if !strings.Contains(strings.ToLower(vm.GuestID+" "+vm.GuestOS), "windows") {
-				plan.SecureBootTemplate = "MicrosoftUEFICertificateAuthority"
-			}
+			plan.SecureBootTemplate = vmSecureBootTemplateFor(vm)
 		}
 		plan.TPM = vm.VTPM
 		if plan.TPM && options.ClusterRole {

@@ -89,6 +89,19 @@ func TestDiagnoseStartProblem(t *testing.T) {
 	if p := api.posted()[1]; p["action"] != "diagTurnOff" || p["confirm"] != "APP02" {
 		t.Fatal(p)
 	}
+	// A new Windows VM whose Secure Boot is set up for Linux (rule 577).
+	_, v = j.planVM(r)
+	v.Diag.Findings = []DiagFinding{{Code: "secureboot", Level: "fail", Fix: "secureBoot", Say: "The new VM's Secure Boot is set up for Linux, so it refuses to start Windows."}}
+	j.showPane()
+	findButton(u.Root, "Correct Secure Boot and start it").OnClick()
+	pc = j.planConfirmLast
+	pc.tick.Checked = true
+	pc.tick.OnChange(true)
+	pc.run.OnClick()
+	q.drain(func() bool { return len(api.posted()) > 2 })
+	if p := api.posted()[2]; p["action"] != "diagSecureBoot" || p["confirm"] != "APP02" {
+		t.Fatal(p)
+	}
 	// This VM's tasks: the log opens and reads the VM's log.
 	logTask := jobTask(j, "Log")
 	if logTask == nil {

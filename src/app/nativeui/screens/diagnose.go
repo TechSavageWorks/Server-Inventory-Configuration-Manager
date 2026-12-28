@@ -183,6 +183,14 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 				}, "I understand "+name+" gets a new BIOS UUID and serial number while it is off",
 					map[string]any{"action": "diagNewIdentity", "id": planID, "vmIds": []string{vmID}, "confirm": name})
 			})
+		case "secureBoot":
+			add("Correct Secure Boot and start it", "Sets the new VM's Secure Boot up for Windows and starts it; nothing is copied again", func() {
+				j.planConfirm("Correct the Secure Boot of "+name, "Correct it and start", []string{
+					"The new VM's Secure Boot is set up for Linux, so it refuses to start Windows. It is set up for Windows, and the VM is started.",
+					"A VM that is on is turned off first, only if Windows still does not answer and it has been on for three minutes or more. Nothing is copied again, and the fix-up that Windows missed runs once it has started.",
+				}, "I understand "+name+" is turned off if it is on without Windows, then started",
+					map[string]any{"action": "diagSecureBoot", "id": planID, "vmIds": []string{vmID}, "confirm": name})
+			})
 		case "rollback":
 			if rb := j.after.rbFor(name); rb != nil && rb.State != "done" && rb.State != "running" {
 				id := rb.ID
