@@ -261,8 +261,10 @@ type vmMachine struct {
 	HardwareVersion string `json:"hardwareVersion"`
 	Firmware        string `json:"firmware"`
 	SecureBoot      bool   `json:"secureBoot"`
-	VTPM            bool   `json:"vtpm"`
-	Encrypted       bool   `json:"encrypted"`
+	// SecureBootTemplate is the Hyper-V source VM's own template, when known.
+	SecureBootTemplate string `json:"secureBootTemplate,omitempty"`
+	VTPM               bool   `json:"vtpm"`
+	Encrypted          bool   `json:"encrypted"`
 	// EncryptionRead is true when the inventory recorded which disks are
 	// encrypted (vmDisk.Encrypted); older saved inventories lack it.
 	EncryptionRead      bool         `json:"encryptionRead,omitempty"`

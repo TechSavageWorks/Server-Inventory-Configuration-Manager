@@ -51,6 +51,9 @@ func (t *mbHostTarget) DiagRead(ctx context.Context, plan *mbPlan, vm *mbVM, id 
 		if err != nil && runErr != nil {
 			return facts, runErr
 		}
+		if m, merr := t.a.diagMachine(plan, vm); merr == nil {
+			facts.OS = classifyGuestOS(m).Family
+		}
 		return facts, err
 	}
 	node, err := t.diagNodeNow(ctx, plan, vm, id)
@@ -74,6 +77,44 @@ func (t *mbHostTarget) DiagTurnOff(ctx context.Context, plan *mbPlan, vm *mbVM, 
 	}
 	_, err = t.diagRun(ctx, plan, node, func(string) string { return mbDiagTurnOffScript(id, mbDiagVMName(vm)) })
 	return err
+}
+
+// DiagSecureBoot sets a Windows VM's Secure Boot up for Windows and starts it.
+func (t *mbHostTarget) DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+	node, err := t.diagNodeNow(ctx, plan, vm, id)
+	if err != nil {
+		return err
+	}
+	if _, err = t.diagRun(ctx, plan, node, func(string) string { return mbDiagSecureBootScript(id, mbDiagVMName(vm)) }); err != nil {
+		return err
+	}
+	if mbSettingsFor(plan.Settings, vm).FixUp {
+		t.a.fixUpAfterStart(plan, vm, id, node)
+	}
+	return nil
+}
+
+// fixUpAfterStart runs the fix-up a new VM missed because Windows did not
+// start on it. One that still waits for Windows carries on by itself.
+func (a *application) fixUpAfterStart(plan *mbPlan, vm *mbVM, id, node string) {
+	if now := a.fixups.Get(vm.Name); now != nil && (now.State == guestFixWaiting || now.State == guestFixRunning) {
+		return
+	}
+	m, err := a.diagMachine(plan, vm)
+	if err == nil {
+		m.Name = vm.Name
+		a.mu.Lock()
+		user := a.guestAuto.user
+		a.mu.Unlock()
+		if wanted, _ := guestAutoFixWanted(m, true, user); !wanted && a.planFixUpOffline(plan.Name, vm.Name) {
+			err = a.startOfflineFixup(m, id, node)
+		} else {
+			err = a.startAutoFixup(m, id, node, false)
+		}
+	}
+	if err != nil {
+		a.vmwareLogFor(vm.Name, "The fix-up did not start again: %s. Run it from this VM's row once Windows has started.", err.Error())
+	}
 }
 
 func (t *mbHostTarget) DiagNewIdentity(ctx context.Context, plan *mbPlan, vm *mbVM, id, guid, serial string) ([]string, error) {
@@ -143,4 +184,21 @@ func (a *application) diagMachine(plan *mbPlan, vm *mbVM) (vmMachine, error) {
 		}
 	}
 	return vmMachine{}, errors.New("the old VM's settings were not found: read " + plan.Server + " again in Discovery, then run the boot test again")
+}
+
+// earlierRead is what is known of a server from before: the inventory open
+// now, else its last saved read; nil when there is none.
+func (a *application) earlierRead(server string) *vmInventory {
+	a.mu.Lock()
+	inventory := a.vmware.inventoryFor(server)
+	a.mu.Unlock()
+	if inventory != nil {
+		return inventory
+	}
+	for _, folder := range guestFixSavedFolders(a.discoveryLastStore().Last(), a.vmwareOutputRoot(), server, safeName(server)) {
+		if saved, err := readVMwareInventoryFolder(folder); err == nil && strings.EqualFold(saved.Server, server) {
+			return saved
+		}
+	}
+	return nil
 }
