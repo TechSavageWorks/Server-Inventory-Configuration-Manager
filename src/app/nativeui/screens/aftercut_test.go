@@ -101,6 +101,9 @@ func TestAfterCutoverChecklist(t *testing.T) {
 	if gotVM != "SQL01" || gotHost != "HV02" {
 		t.Fatal(gotVM, gotHost)
 	}
+	if n := len(u.Overlays()); n != 0 {
+		t.Fatal("Details stays open over the tool", n)
+	}
 }
 
 // Details has an Old VM part when something was read of the old VM or vCenter

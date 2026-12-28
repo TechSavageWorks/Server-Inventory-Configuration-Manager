@@ -110,6 +110,8 @@ type Jobs struct {
 	// OpenGuest opens Prepare and fix up preset on a new VM and the Hyper-V
 	// host it runs on (vmGuestTargetNewVm, then showTool('guest')).
 	OpenGuest func(vm, host string)
+	// closeACDetails closes the Details drawer of a cut-over VM.
+	closeACDetails func()
 	// vssWin is the open Shadow Copies window (tests).
 	vssWin *VSSWindow
 	// planConfirmLast is the last /api/plans confirmation (tests).

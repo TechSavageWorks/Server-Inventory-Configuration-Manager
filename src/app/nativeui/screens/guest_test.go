@@ -209,3 +209,37 @@ func TestGuestFixLinux(t *testing.T) {
 		t.Fatalf("linuxfix %v", p)
 	}
 }
+
+// Opened from Jobs, the tool has not read the connected host yet: the form is
+// filled in again once it has, unless it was changed meanwhile.
+func TestGuestFixPresetsTheNewVMOnceTheHostIsKnown(t *testing.T) {
+	const remote = `{"vmware":{"hyperVHere":false,"hvRemote":{"connected":true,"info":{"nodes":[{"name":"HV01"},{"name":"HV02"}]}}}}`
+	for _, w := range []struct{ state, mode, computer, host string }{
+		{remote, "hostdirect", "", "HV02"},
+		{`{"vmware":{"hyperVHere":false}}`, "winrm", "APP01", "HV02"},
+		{`{"vmware":{"hyperVHere":true}}`, "direct", "", "HV02"},
+	} {
+		g := NewGuestFix(&gtAPI{dkAPI{state: w.state, answers: map[string]string{}}})
+		q := make(uiThread, 64)
+		g.Post = q.post
+		g.PresetNewVM("APP01", "HV02")
+		go g.load()
+		q.drain(func() bool { return g.inv != nil && g.again == nil })
+		if g.form.Mode != w.mode || g.form.VM != "APP01" || g.form.Computer != w.computer || g.form.Host != w.host || g.step != 1 {
+			t.Errorf("%s: %+v, step %d", w.mode, g.form, g.step)
+		}
+		if w.mode == "hostdirect" && (g.host.Value != "HV02" || g.hostF.Base().Hidden || g.vmName.Value != "APP01") {
+			t.Error("the host and the VM are not filled in", g.host.Value, g.vmName.Value)
+		}
+	}
+	g := NewGuestFix(&gtAPI{dkAPI{state: remote, answers: map[string]string{}}})
+	q := make(uiThread, 64)
+	g.Post = q.post
+	g.PresetNewVM("APP01", "HV02")
+	g.pickMode("winrm")
+	go g.load()
+	q.drain(func() bool { return g.inv != nil && g.again == nil })
+	if g.form.Mode != "winrm" {
+		t.Error("a choice made meanwhile is lost", g.form.Mode)
+	}
+}

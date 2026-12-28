@@ -76,8 +76,9 @@ type GtVMware struct {
 		Accounts []GtLxAccount `json:"accounts"`
 		Runs     []GtLxRun     `json:"runs"`
 	} `json:"linuxFix"`
-	HyperVHere bool `json:"hyperVHere"`
-	PlanCopy   any  `json:"planCopy"`
+	// HyperVHere is nil until it is known.
+	HyperVHere *bool `json:"hyperVHere"`
+	PlanCopy   any   `json:"planCopy"`
 	HVRemote   *struct {
 		Connected bool `json:"connected"`
 		Info      *struct {

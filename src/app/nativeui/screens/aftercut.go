@@ -1068,7 +1068,7 @@ func (j *Jobs) openACDetailsOf(c *acCtx) {
 	}
 	d := ui.NewDrawer("Details: "+c.name, ui.VBox(16, j.acDetailParts(c)...))
 	d.Width = 520
-	d.Open(j.ctx)
+	j.closeACDetails = d.Open(j.ctx)
 }
 
 // acDetailParts is acDetails: what the checklist's Details holds, also read
@@ -1123,7 +1123,13 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 	// this new VM, the way vmGuestTargetNewVm presets it.
 	if j.OpenGuest != nil {
 		name, host := c.name, c.host
-		more.Children = append(more.Children, ui.SecondaryButton("Open Prepare and fix up", "", func() { j.OpenGuest(name, host) }))
+		more.Children = append(more.Children, ui.SecondaryButton("Open Prepare and fix up", "", func() {
+			// Details belongs to Jobs, so it closes with it.
+			if j.closeACDetails != nil {
+				j.closeACDetails()
+			}
+			j.OpenGuest(name, host)
+		}))
 	}
 	if c.fx == nil || (c.fx.State != "done" && c.fx.State != "running" && c.fx.State != "waiting" && c.fx.State != "warning") {
 		more.Children = append(more.Children, ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) }))

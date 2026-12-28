@@ -66,6 +66,10 @@ type GuestFix struct {
 	hasForm bool
 	touched bool
 	signed  bool
+	// again fills the form in once more when what it goes by has been read
+	// (applyPreset); was is the form it left, so a choice made since stays.
+	again func() GtTarget
+	was   GtTarget
 
 	// Which machine.
 	here     *ui.Label
@@ -238,6 +242,8 @@ func (g *GuestFix) apply(st *GtState) {
 	if !g.invLoaded || v.InventorySerial != g.invSerial {
 		g.invLoaded, g.invSerial = true, v.InventorySerial
 		g.loadInventory()
+	} else {
+		g.applyAgain()
 	}
 	g.log.sync(v.Running, v.Action, v.CancelRequested, v.Logs)
 	g.signIn.st = SignInState{ComputerName: st.ComputerName, SignedInAccount: st.SignedInAccount}
@@ -278,9 +284,11 @@ func (g *GuestFix) loadInventory() {
 		defer cancel()
 		var inv GtInventory
 		if err := api.Get(ctx, "/api/vmware/inventory", &inv); err != nil {
+			g.onUI(g.applyAgain)
 			return
 		}
 		g.onUI(func() {
+			defer g.applyAgain()
 			g.inv = &inv
 			g.renderLxVMs()
 			g.renderTarget(false)
@@ -479,27 +487,49 @@ func (g *GuestFix) PresetFor(vm, computer string) {
 	if computer == "" {
 		computer = vm
 	}
-	g.preset(GtTarget{Mode: "winrm", VM: vm, Computer: computer})
+	g.applyPreset(func() GtTarget { return GtTarget{Mode: "winrm", VM: vm, Computer: computer} })
 }
 
 // PresetNewVM is vmGuestTargetNewVm: the new VM after a cutover, through
 // PowerShell Direct on this host or the connected host or cluster.
 func (g *GuestFix) PresetNewVM(name, host string) {
-	hosts := g.hosts()
-	mode := "hostdirect"
-	if g.vm().HyperVHere || len(hosts) == 0 {
-		mode = "direct"
+	g.applyPreset(func() GtTarget {
+		here, hosts := g.vm().HyperVHere, g.hosts()
+		f := GtTarget{Mode: "direct", VM: name, Host: host}
+		switch {
+		case here != nil && *here:
+		case len(hosts) > 0:
+			f.Mode = "hostdirect"
+		case here != nil:
+			f.Mode, f.Computer = "winrm", name
+		}
+		if f.Host == "" && len(hosts) > 0 {
+			f.Host = hosts[0]
+		}
+		return f
+	})
+}
+
+// applyPreset fills the form in. The tool may have just been opened, with
+// the connected host and the inventory not read yet or changed since, so
+// the form is filled in again after the next read, unless it was changed.
+func (g *GuestFix) applyPreset(form func() GtTarget) {
+	g.preset(form())
+	g.again, g.was = form, g.form
+}
+
+func (g *GuestFix) applyAgain() {
+	form := g.again
+	g.again = nil
+	if form != nil && g.form == g.was && g.step == 1 && g.pass.Value == "" {
+		g.preset(form())
 	}
-	if host == "" && len(hosts) > 0 {
-		host = hosts[0]
-	}
-	g.preset(GtTarget{Mode: mode, VM: name, Host: host})
 }
 
 // PresetComputer is vmGuestTargetFor: a VM of the inventory, over the
 // network.
 func (g *GuestFix) PresetComputer(vm, computer string) {
-	g.preset(GtTarget{Mode: "winrm", VM: vm, Computer: computer})
+	g.applyPreset(func() GtTarget { return GtTarget{Mode: "winrm", VM: vm, Computer: computer} })
 }
 
 // PresetNetwork is the guided steps' network preset: a computer over the
@@ -878,7 +908,7 @@ func (g *GuestFix) modeOff(m string) string {
 	switch {
 	case m == "hostdirect" && len(g.hosts()) == 0:
 		return "Connect to the Hyper-V host or cluster first: Move VMs, select the VM, Another Hyper-V host or cluster."
-	case m == "direct" && !g.vm().HyperVHere:
+	case m == "direct" && g.vm().HyperVHere != nil && !*g.vm().HyperVHere:
 		return "This computer is not a Hyper-V host; this works only when this application runs on the host that runs the VM."
 	}
 	return ""
