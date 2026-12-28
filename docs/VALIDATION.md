@@ -2,6 +2,22 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.109 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.109](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.109) | [52328775903](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52328775903) | `15ae7c568d40b85af6e3a2ea22505843386f2aeb15678aaf3f99e364274e0092` |
+
+Published 2026-12-28 at 15:53 UTC from commit `7a959ca`. The application has 54,422,824 bytes. The update feed gives 3.6.109, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on signed previews.** A VM with a static address that is off when its host is read and at its cutover. With an earlier recording (run 52312850985) and without any (run 52322257831), the new VM has its address, gateway and both DNS servers. The address of another server, left in Windows by a clone, was put on no adapter (rule 582).
+- **Passed.** The update from the older published versions, with roll back (run 52331105545).
+- **Passed in the Hyper-V lab after publication.** The same VM with its adapter connected; two adapters, one static and one on DHCP; a VM that really uses DHCP; Roll back pressed during the rename (rule 584); two source hosts open (rule 585).
+- **Found in the lab after publication, fixed in 3.6.110.** A cutover stops with the old VM shut down when an adapter was added to it while it was off (rule 587).
+- **Fault in 3.6.108 and earlier.** Such a VM came up on DHCP with a green result (confirmed on the published 3.6.108).
+- **Fault in 3.6.108 and earlier.** Roll back pressed while the app renamed the old VM left both VMs off. No data was lost.
+
 ## 3.6.108 published verification
 
 | Version | Release run | SHA-256 |

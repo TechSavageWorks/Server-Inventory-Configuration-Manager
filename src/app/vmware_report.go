@@ -317,7 +317,7 @@ func writeVMwarePlanOutputs(folder string, inventory *vmInventory, plan vmPlan, 
 			vm := item.VM
 			networks, storage := []string{}, []string{}
 			for _, nic := range vm.NICs {
-				mapped, target := plan.adapterNetwork(nic)
+				mapped, target := plan.adapterNetwork(vm.ID, nic)
 				value := vmNonEmpty(nic.Network, "not connected") + " > " + target
 				if mapped.TargetVLAN != "" {
 					value += " (VLAN " + mapped.TargetVLAN + ")"

@@ -255,12 +255,13 @@ func mbLeftoverFromThisCutover(lo *mbLeftover, createErr error) {
 	}
 	reason := strings.TrimSpace(createErr.Error())
 	lo.FromCutover, lo.CreateError = true, reason
-	if !lo.Ours {
-		return
-	}
 	host := lo.Host
 	if host == "" {
 		host = "the Hyper-V host"
+	}
+	if !lo.Ours {
+		lo.Why = fmt.Sprintf("The cutover stopped while it created the new VM. A VM named %s is on %s, but it could not be told whether this cutover made it.", lo.Name, host)
+		return
 	}
 	lo.Why = fmt.Sprintf("The cutover made the new VM %s on %s but could not finish it.", lo.Name, host)
 	if mbStartFailedForMemory(reason) {

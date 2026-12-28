@@ -1851,6 +1851,28 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await goTool(f,'environment');await f.page.waitForTimeout(400);const tab=await f.page.locator('#tabButtonDiscovery').evaluate(n=>[n.classList.contains('active'),getComputedStyle(n).backgroundColor]);
   await goTool(f,'server');await f.page.waitForTimeout(400);assert.deepEqual(await f.page.locator('#tabButtonDiscovery').evaluate(n=>[n.classList.contains('active'),getComputedStyle(n).backgroundColor]),tab,'the tab looks the same in every Discovery screen: '+tab);assert(tab[0]);
  }finally{await f.close();}});
+ // Rule 586.
+ await check('Plan settings: a plan keeps its own networks, shows them, and changes them for itself only',async()=>{const f=await fixture(browser);try{
+  const vm=(id,name)=>({id,name,wave:0,state:'ready',seeded:true,failures:0}),plan=(id,name,vms,networks)=>({id,name,server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:{total:vms.length,waiting:0,copying:0,ready:vms.length,testing:0,scheduled:0,done:0,failed:0},vms,networks});
+  f.plans.plans=[plan('p1','Wave 1',[vm('vm-app01','APP01')],[{source:'VM-Servers',sourceVlan:'20',targetName:'External',targetVlan:'20'}]),plan('p2','Wave 2',[vm('vm-sql01','SQL01')])];
+  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
+  // A later migration left the shared network map on Not connected.
+  f.vm.plan.networks.forEach(n=>{n.targetName='';n.notConnected=true;});
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1,hyperVHere:true});
+  await goTool(f,'servers');await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  const card=f.page.locator('[data-mp-set="networks"]');await f.page.waitForFunction(()=>{const c=document.querySelector('[data-mp-set="networks"]');return c&&c.textContent.includes('VM-Servers (VLAN 20): External, VLAN 20');},null,{timeout:15000});
+  await card.locator('[data-mp-setedit]').click();await f.page.waitForSelector('#mpNew:not(.hidden)');
+  const row=f.page.locator('#mpNetRows tr');assert.equal(await row.count(),1);assert.equal(await row.locator('.mp-net-switch').inputValue(),'External');assert.equal(await row.locator('.mp-net-off').isChecked(),false);
+  assert.deepEqual(await f.page.locator('#mpNetSwitches option').evaluateAll(l=>l.map(o=>o.value)),['Isolated']);
+  await layoutAt(f,'the networks in Plan settings');
+  // Nothing changed: the networks are not sent.
+  await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
+  let up=f.planCalls.filter(c=>c.body.action==='update').pop().body;assert.equal(up.id,'p1');assert(!('networks' in up));
+  await f.page.locator('#mpEdit').click();await row.locator('.mp-net-off').check();assert(await row.locator('.mp-net-switch').isDisabled());
+  await f.page.waitForTimeout(1300);assert(await row.locator('.mp-net-off').isChecked(),'a poll does not take the choice back');
+  await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
+  up=f.planCalls.filter(c=>c.body.action==='update').pop().body;assert.deepEqual(up.networks,[{source:'VM-Servers',sourceVlan:'20',targetName:'',targetVlan:'20',notConnected:true}]);
+ }finally{await f.close();}});
  // Rule 543: a click on a row in Jobs leaves the rows where they are, so a double click opens the row under the pointer.
  await check('Jobs: picking a row never moves the rows, and the details heading follows the picked row',async()=>{const f=await fixture(browser);try{
   await f.page.setViewportSize({width:1280,height:800});
@@ -5473,7 +5495,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="copy"]');return x&&x.getAttribute('data-ac-state')==='ok';});
   assert(/read every disk back/.test(await row.locator('[data-ac-step="copy"] .ac-text').textContent()));
   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.getAttribute('data-ac-state')==='ok';});
-  assert.equal(await row.locator('[data-ac-head]').textContent(),'Done. Running on Hyper-V (HV02).');
+  assert.equal(await row.locator('[data-ac-head]').textContent(),'Done. Moved to Hyper-V (HV02).');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A cut-over VM is one headline, one checklist with one named action per step, and one Details fold, in Migration plans and All jobs and servers',async()=>{const f=await fixture(browser);try{
@@ -11397,6 +11419,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!await f.page.locator('#asCutNotes').isVisible());f.servers.rows[0].state='paused';await f.page.locator('#asCutWhen').selectOption('at');
   await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='Paused: DC01. A cutover at a set time does not start until you press Resume.',null,{timeout:15000});assert(await f.page.locator('#asCutNotes').isVisible());
   f.servers.rows[0].state='insync';await f.page.locator('#asCutWhen').selectOption('now');await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='');
+  // Rule 586: the plan itself says it, also while another server is shown in Discovery.
+  {const was=f.plans.plans;f.plans.plans=[{id:'px',name:'Wave X',server:'hv-old',paused:false,settings:{},summary:{total:1},vms:[{id:'vm-10',name:'DC01',state:'ready',offNetwork:true}]}];
+   await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});
+   f.plans.plans=was;await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='',null,{timeout:15000});}
   {f.vm.inventory=vmwareInventoryFixture();f.vm.inventory.vms[0].id='vm-10';f.vm.inventory.vms[0].name='DC01';f.vm.inventory.vms[0].nics.forEach(n=>{n.notConnecting=true;});f.vm.plan=vmwarePlanFixture();f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1});
    await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});}
   assert(await f.page.locator('#asCutRun').isDisabled(),'the count must be typed');await f.page.locator('#asCutConfirm').fill('2');assert(!await f.page.locator('#asCutRun').isDisabled());
