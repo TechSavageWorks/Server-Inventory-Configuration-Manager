@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.109" lang="en">
+<html data-demo-version="3.6.111" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -1130,7 +1130,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .nw-vm-table th:first-child,.nw-vm-table td:first-child{width:24px}.nw-sort{font:inherit;font-weight:700;color:#334156;background:none;border:0;padding:0;cursor:pointer;white-space:nowrap}.nw-sort.on{color:#1f4f9d}
 .nw-vm.chosen{background:#f2f7ff}.nw-vm:hover{background:#f3f6fb}.nw-vm.disabled{opacity:.8}.nw-vm-name strong{white-space:nowrap}.nw-num{white-space:nowrap;text-align:right}.nw-vm-note{min-width:180px;font-size:max(10.5px,calc(11.5*var(--fz)))}
 .nw-vm-off{margin:0;border-top:1px solid #dbe3ed}.nw-vm-off>summary{cursor:pointer;padding:calc(6*var(--sp)) calc(10*var(--sp));color:#52647c;font-size:max(10.5px,calc(12*var(--fz)))}.nw-vm-off th{position:static}
-.nw-net-table select{min-width:200px}.nw-net-table input.nw-vlan{width:80px;max-width:80px}
+.mp-net-table input.mp-net-vlan{width:80px;max-width:80px}.nw-net-table select{min-width:200px}.nw-net-table input.nw-vlan{width:80px;max-width:80px}
 .nw-methods{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:var(--s2)}
 .nw-method{display:flex;flex-direction:column;gap:calc(5*var(--sp));padding:calc(10*var(--sp)) calc(12*var(--sp));border:1px solid #cfd8e4;border-radius:9px;background:#fff;color:#243249;font:inherit;font-size:max(10.5px,calc(12.5*var(--fz)));text-align:left;cursor:pointer}
 .nw-method:hover{border-color:#9db8e6}.nw-method[aria-pressed="true"]{border-color:#2563eb;background:#eef4ff;box-shadow:inset 0 0 0 1px #2563eb}
@@ -8115,7 +8115,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.109. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.111. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -8961,7 +8961,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               </section>
               <section class="migrate-section" aria-labelledby="vmMapTitle">
                 <h3 class="migrate-section-title" id="vmMapTitle">Networks and storage</h3>
-                <p class="migrate-help">Name the network and VLAN each VMware network becomes, and where each datastore's disks go. The runbook uses these names.</p>
+                <p class="migrate-help">Name the network and VLAN each VMware network becomes, and where each datastore's disks go. The runbook and new migration plans use these names. A plan you already have keeps its own networks: change them in its Plan settings.</p>
                 <div class="vm-two">
                   <div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>VMware network</th><th>New network</th><th>New VLAN</th></tr></thead><tbody id="vmNetBody"></tbody></table></div>
                   <div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Datastore</th><th>New storage</th></tr></thead><tbody id="vmStoreBody"></tbody></table></div>
@@ -9399,7 +9399,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           <p class="vm-note mp-open-note tool-intro">Plans run while this application is open on this computer, signed in to vCenter or ESXi in Discovery. Leave it open for scheduled copies and cutovers.</p>
           <section class="migrate-card hidden" id="mpNew" aria-labelledby="mpNewTitle">
             <h4 id="mpNewTitle">New migration plan</h4>
-            <p class="migrate-help" id="mpNewHelp">The VMs come from the inventory read in Discovery. Waves come from Plan and runbook; the network map there names the Hyper-V switch for each network.</p>
+            <p class="migrate-help" id="mpNewHelp">The VMs come from the inventory read in Discovery. Waves come from Plan and runbook; the network map there names the Hyper-V switch for each network, and the plan keeps those networks from then on.</p>
             <label class="vm-field">Plan name<input id="mpName" type="text" maxlength="100" spellcheck="false" autocomplete="off" placeholder="Wave 1 - application servers"></label>
             <div id="mpProfileHost"></div>
             <div class="mp-list" id="mpListBox"><div class="migrate-row field-row"><label class="vm-field mp-list-path">Take the VMs from a list (CSV: a Name column, and optionally Wave and Copy method)<input id="mpListPath" type="text" data-browse="file" data-browse-filter="csv" data-browse-title="Choose the list of VMs (CSV)" placeholder="C:\Lists\wave-1.csv" spellcheck="false" autocomplete="off"></label><button class="secondary-button" id="mpListCheck" type="button">Check the list</button></div>
@@ -9433,6 +9433,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               <label class="vm-field">Folder for the copied disks (blank for the host's default)<input id="mpCopyRoot" type="text" spellcheck="false" autocomplete="off" placeholder="C:\ClusterStorage\Volume1\Migrations" data-browse="folder" data-browse-title="Choose the folder on this Hyper-V host for the copied disks. Each VM gets its own folder inside it, and runs from it after the cutover."></label>
               <label class="vm-field">Folder for the VMs (blank for the host's default)<input id="mpVMFolder" type="text" spellcheck="false" autocomplete="off" data-browse="folder" data-browse-title="Choose the folder on this Hyper-V host for the new VMs' configuration files."></label>
             </div>
+            <div class="hidden" id="mpNets"><h5 class="mp-heading">Networks</h5>
+              <p class="migrate-help">Where the new VMs of this plan connect. A VM already cut over is not changed.</p>
+              <datalist id="mpNetSwitches"></datalist>
+              <div class="vm-table-wrap"><table class="vm-table mp-net-table"><thead><tr><th>Network now</th><th>Hyper-V switch</th><th>VLAN</th><th>Not connected</th></tr></thead><tbody id="mpNetRows"></tbody></table></div></div>
             <label class="vm-field">Network for test VMs<select id="mpTestSwitch"><option value="">Disconnected (recommended)</option></select></label>
             <div class="mp-checks">
               <label><input type="checkbox" id="mpKeepMac" checked> Keep each adapter's MAC address</label>
@@ -9448,6 +9452,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               <label><input type="checkbox" id="mpMarkSource" checked> After cutover, rename the old VMware VM "MIGRATED - DO NOT POWER ON - name" and add a note saying where it moved (Roll back renames it back)</label>
               <label class="vm-field" title="Rollback window. Until it ends the old VM keeps its own name, so it stays the obvious way back; its adapters are still disconnected as chosen. SQL Server and domain controllers also wait for their role checks.">Rename the old VM<select id="mpRenameAfter"><option value="0">Once it checks out (no wait)</option><option value="24">1 day after the cutover</option><option value="48">2 days after the cutover</option><option value="72">3 days after the cutover</option><option value="168">1 week after the cutover</option></select></label>
               <label><input type="checkbox" id="mpFixUp" checked> Fix each new VM up once Windows starts: IP settings, gateway and DNS recorded from vCenter or the Hyper-V host, VMware Tools, hidden adapters, disks and activation (needs Start)</label>
+              <label title="The new VM is shut down through Windows once, a one-time startup fix-up is written onto its disk, and it starts again. No account is created or changed."><input type="checkbox" id="mpFixUpOffline" checked> When no guest administrator account is held, fix it up from the Hyper-V host instead</label>
             </div>
             <div id="mpGaHost"></div>
             <div class="migrate-row"><button class="primary-button" id="mpCreate" type="button">Create plan</button><button class="secondary-button" id="mpCancelNew" type="button">Cancel</button></div>
@@ -10663,7 +10668,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.109</strong> · Collector <strong>v3.6.109</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.111</strong> · Collector <strong>v3.6.111</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11675,7 +11680,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.109</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.111</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11686,8 +11691,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.109 · Collector v3.6.109</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.109.</div></div>
+    <div class="about-versions">Interface v3.6.111 · Collector v3.6.111</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.111.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -12222,7 +12227,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     {re:/not logged in|session is not authenticated|password .*(missing|needed)|sign in again|NotAuthenticated/i,title:'The vCenter sign-in has ended',text:'Sign in again; the plan carries on by itself.',fix:'signin',fixText:'Sign in again…'},
     {re:/access is denied|access denied|permission/i,title:'The account was refused',text:'The account used here does not have the rights this step needs.',fix:'',fixText:''},
     {re:/not enough free space/i,title:'Not enough free space',text:'Choose a larger volume for the copies, or free space on this one, then copy again.',fix:'',fixText:''},
-    {re:/no virtual switch named/i,title:'A network goes to a switch the host does not have',text:'Fix the network map so every network goes to a switch on the Hyper-V host.',fix:'netmap',fixText:'Open the network map'},
+    {re:/no virtual switch named/i,title:'A network goes to a switch the host does not have',text:'Name a switch that the Hyper-V host has for every network.',fix:'netmap',fixText:'Change the networks'},
     {re:/is now called|more disks .* than (the inventory|when its server)|Read (the|its) (inventory|server|Hyper-V host) again|not found when its server was last read|no longer uses/i,title:'The VM changed since it was read',text:'Read vCenter or the Hyper-V host again so the plan has its current disks and name.',fix:'readagain',fixText:'Read it again…'},
     {re:/did not shut down within|could not be shut down|shutdown request failed/i,title:'The guest did not shut down',text:'Nothing was cut over and the old VM was not powered off by force. Check it from its console (VMware Tools must be running), then cut over again.',fix:'',fixText:''},
     {re:/certificate|thumbprint/i,title:'A certificate did not match',text:'The server presented a certificate that is not the one trusted for it, so nothing was sent.',fix:'',fixText:''},
@@ -12318,7 +12323,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return box;
   }
   // The usual way out for a VM a plan could not copy, used by plan rows.
-  function vmErrorFixes(vmId,retry){return {retry:retry,consolidate:function(){nwOpenVmMove(vmId);},snapshots:function(){nwOpenVmMove(vmId);},decrypt:function(){nwStartWithVMs([vmId]);},signin:function(){siOpen(vmServerOfVM(vmId));},readagain:function(){siOpen(vmServerOfVM(vmId),{again:true});},netmap:function(){showTool('plan');}};}
+  function vmErrorFixes(vmId,retry){return {retry:retry,consolidate:function(){nwOpenVmMove(vmId);},snapshots:function(){nwOpenVmMove(vmId);},decrypt:function(){nwStartWithVMs([vmId]);},signin:function(){siOpen(vmServerOfVM(vmId));},readagain:function(){siOpen(vmServerOfVM(vmId),{again:true});},netmap:function(){mpOpenNetworks(vmId);}};}
   // The vCenter or Hyper-V host a VM was read from: its migration plan's server, else the read open now.
   function vmServerOfVM(vmId){var list=vmArr(mpState&&mpState.plans);for(var i=0;i<list.length;i++){if(vmArr(list[i].vms).some(function(x){return x.id===vmId;})){return list[i].server||'';}}var v=vmwareState()||{};return v.server||'';}
   function nwOpenVmMove(id){showTool('movevms');vmObjTab['vm-move']='move';vmOpenDrawer({kind:'vm',id:id},{focus:true,reveal:true});}
@@ -15516,7 +15521,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       plan.networks.forEach(function(n){var tr=el('tr','');tr.appendChild(el('td','',n.portgroup));tr.appendChild(el('td','',n.sourceVlan||''));tr.appendChild(el('td','',String(n.vms||0)));
         var td=el('td',''),sel=document.createElement('select');sel.setAttribute('aria-label','Switch for '+n.portgroup);[['','(not moved)']].concat(plan.switches.map(function(sw){return [sw.name,sw.name];})).forEach(function(c){var o=document.createElement('option');o.value=c[0];o.textContent=c[1];sel.appendChild(o);});sel.value=n.switch||'';sel.addEventListener('change',function(){n.switch=sel.value;hbTouch();});td.appendChild(sel);tr.appendChild(td);
         var tv=el('td',''),vi=document.createElement('input');vi.type='text';vi.maxLength=4;vi.value=n.vlan||'';vi.placeholder='untagged';vi.className='hb-vlan';vi.setAttribute('aria-label','VLAN for '+n.portgroup);vi.addEventListener('input',function(){n.vlan=trimText(vi.value);hbTouch();});tv.appendChild(vi);tr.appendChild(tv);body.appendChild(tr);});
-      table.appendChild(body);wrapT.appendChild(table);net.appendChild(wrapT);var mrow=el('div','hb-actions');mrow.appendChild(hbButton('Use for Move VMs','hbNetworkMap',function(){if(hbDirty){hbStatus('Save the plan first.',true);return;}vmPost('/api/hvbuild/networkmap',{},'hbSaveStatus',function(err,data){if(!err){hbStatus((data.changed||0)+' network(s) in the migration plan now go to these switches and VLANs.'+(data.warning?' '+data.warning:''),false);}});}));net.appendChild(mrow);}
+      table.appendChild(body);wrapT.appendChild(table);net.appendChild(wrapT);var mrow=el('div','hb-actions');mrow.appendChild(hbButton('Use for Move VMs','hbNetworkMap',function(){if(hbDirty){hbStatus('Save the plan first.',true);return;}vmPost('/api/hvbuild/networkmap',{},'hbSaveStatus',function(err,data){if(!err){hbStatus((data.changed||0)+' network(s) in the migration plan now go to these switches and VLANs.'+vmKeptPlansText(data)+(data.warning?' '+data.warning:''),false);}});}));net.appendChild(mrow);}
     // 4. Storage
     var st=plan.storage;st.portals=vmArr(st.portals);st.disks=vmArr(st.disks);st.arrays=vmArr(st.arrays);
     var sto=hbSection(root,3,'4. Choose where VMs will live','On each node',hbClusterPlan(plan)?
@@ -21271,7 +21276,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // server, else by the name it had before it was renamed MIGRATED.
   function vmNewVMOf(vm){
     var plans=vmArr(mpState&&mpState.plans),server=String((vmInventory&&vmInventory.server)||'').toLowerCase(),base=String(vm.name||'').replace(/^MIGRATED(?: - DO NOT POWER ON - |-DO-NOT-POWER-ON-)/,'').toLowerCase(),best=null;
-    plans.forEach(function(pl){vmArr(pl.vms).forEach(function(v){if(!v.hyperVId||v.rolledBack){return;}
+    plans.forEach(function(pl){vmArr(pl.vms).forEach(function(v){if(!v.hyperVId||(v.rolledBack&&!mpTime(v.rolledBack.again))){return;}
       var same=v.id===vm.id&&(!server||!pl.server||String(pl.server).toLowerCase()===server),byName=!same&&base!==String(vm.name||'').toLowerCase()&&String(v.name||'').toLowerCase()===base;
       if(!same&&!byName){return;}var set=pl.settings||{},cand={plan:pl,v:v,host:v.startedOn||set.node||set.remoteHost||''};if(!best||same){best=cand;}});});
     return best;
@@ -22670,6 +22675,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.state==='done'||v.state==='cutover'){
       var f=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0];
       if(f&&f.state==='running'){return dpWorkOf('Fixing up','Fixing up '+v.name+' on Hyper-V',f.percent);}
+      if(f&&f.state==='waiting'&&fxStuck(f)){return null;}
       if(f&&f.state==='waiting'){var wl=typeof fxWaitLabel==='function'?fxWaitLabel(f):'Waiting for Windows to start';return dpWorkOf(/^The fix-up is running/.test(wl)?'Fixing up':(/^Windows is up/.test(wl)?'Fix-up starting':'Waiting for Windows'),wl,0);}
       var rc=rcStatusOf(v.name);if(rc&&/^(waiting|running)$/.test(rc.state)){return dpWorkOf('Checking roles','Checking that '+(vmArr(v.roles).length?rcRolesText(v.roles):'its roles')+' came up',0);}
     }
@@ -22960,13 +22966,31 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The network map's entry for adapters that are not connected on the old host (vmUnconnectedNetwork in vmware_plan.go).
   var vmUnconnectedNetwork='Adapters that are not connected';
   function vmNicNetwork(n){return n.notConnecting?vmUnconnectedNetwork:(n.network||'');}
-  function vmNicOff(n){if(n.notConnecting||n.network){var name=vmNicNetwork(n),map=vmArr(vmPlan&&vmPlan.networks).filter(function(m){return m.source===name;})[0];return map&&trimText(map.targetName)?false:!!(n.notConnecting||(map&&map.notConnected));}return false;}
+  // The networks a VM moves with: its plan's own (movebatch_networks.go), else the shared network map.
+  function vmMoveNetworks(id){
+    var server=String((vmInventory&&vmInventory.server)||'').toLowerCase(),shared=vmArr(vmPlan&&vmPlan.networks);
+    var own=vmArr(mpState&&mpState.plans).filter(function(p){return (!server||String(p.server||'').toLowerCase()===server)&&vmArr(p.vms).some(function(v){return v.id===id&&v.state!=='done';});})[0],list=vmArr(own&&own.networks);
+    return list.concat(shared.filter(function(m){return !list.some(function(x){return x.source===m.source;});}));
+  }
+  function vmNicOff(n,networks){if(n.notConnecting||n.network){var name=vmNicNetwork(n),map=vmArr(Array.isArray(networks)?networks:vmPlan&&vmPlan.networks).filter(function(m){return m.source===name;})[0];return map&&trimText(map.targetName)?false:!!(n.notConnecting||(map&&map.notConnected));}return false;}
   // One sentence for the cutover box about the VMs that no adapter puts on a network.
   function vmOffNetworkText(ids){
-    var names=[];ids.forEach(function(id){var vm=vmFind(id),nics=vmArr(vm&&vm.nics);if(nics.length&&nics.every(vmNicOff)){names.push(vm.name);}});
+    var names=[];ids.forEach(function(id){var pv=null;vmArr(mpState&&mpState.plans).forEach(function(p){vmArr(p.vms).forEach(function(v){if(v.id===id&&v.offNetwork){pv=v;}});});if(pv){names.push(pv.name);return;}var vm=vmFind(id),nics=vmArr(vm&&vm.nics),nets=vmMoveNetworks(id);if(nics.length&&nics.every(function(n){return vmNicOff(n,nets);})){names.push(vm.name);}});
     if(!names.length){return '';}
-    var one=names.length===1;return names.slice(0,6).join(', ')+(names.length>6?' and '+(names.length-6)+' more':'')+' won\'t be on a network after the cutover: '+(one?'its adapters are':'their adapters are')+' not connected on the old host or set to Not connected in the network map. Connect '+(one?'it':'them')+' in Hyper-V Manager when needed.';
+    var one=names.length===1;return names.slice(0,6).join(', ')+(names.length>6?' and '+(names.length-6)+' more':'')+' won\'t be on a network after the cutover: '+(one?'its adapters are':'their adapters are')+' not connected on the old host or set to Not connected in the plan. Connect '+(one?'it':'them')+' in Hyper-V Manager when needed.';
   }
+  // One sentence for the cutover box about the VMs that no fix-up runs on: no
+  // guest account is held and the plan doesn't fix up from the host (rule 590).
+  function vmNoFixText(ids){
+    var held=vmwareState()&&vmwareState().guestAuto;if(held&&held.hasPassword){return '';}
+    var names=[];vmArr(mpState&&mpState.plans).forEach(function(p){vmArr(p.vms).forEach(function(v){
+      if(ids.indexOf(v.id)<0||v.state==='done'||names.indexOf(v.name)>=0){return;}
+      var s=Object.assign({},p.settings,v.overrides||{});if(s.fixUp&&s.startVms&&!s.fixUpOffline){names.push(v.name);}});});
+    if(!names.length){return '';}
+    var one=names.length===1;return names.slice(0,6).join(', ')+(names.length>6?' and '+(names.length-6)+' more':'')+' won\'t get '+(one?'its':'their')+' IP settings back by '+(one?'itself':'themselves')+': no guest administrator account is held, and the plan does not fix up from the Hyper-V host. Turn that on in Plan settings, New VMs, or enter an account.';
+  }
+  // What the cutover box says about the chosen VMs besides what it does.
+  function vmCutNotes(ids){return [vmOffNetworkText(ids),vmNoFixText(ids)].filter(Boolean);}
   function vmSwitchFor(network,hostSwitches){var map=vmArr(vmPlan&&vmPlan.networks).filter(function(m){return m.source===network;})[0],name=map&&trimText(map.targetName);if(name){return {name:name,auto:false};}if(map&&map.notConnected){return null;}
     var list=vmArr(hostSwitches),same=list.filter(function(x){return String(x).toLowerCase()===String(network||'').toLowerCase();})[0];if(same){return {name:same,auto:true};}if(list.length===1){return {name:list[0],auto:true};}return null;}
   function vmGuestAutoPanel(box,prefix){
@@ -23200,6 +23224,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // fxWindowsUp says how long Windows has run in a VM whose offline fix-up
   // has not reported yet (the host's last answer), or -1.
   function fxWindowsUp(f){var m=/Windows has been running for (\d+) s/.exec(String(f&&f.lastTry||''));return m?Number(m[1]):-1;}
+  // fxNoAnswer says how long the new VM is on without any answer from Windows, or -1.
+  function fxNoAnswer(f){var m=/ has been on for (\d+) s; Windows in it has not answered/.exec(String(f&&f.lastTry||''));return m?Number(m[1]):-1;}
+  // fxStuck: the fix-up waits for a VM that is off, or on for minutes without an answer from Windows; then the row needs the person.
+  function fxStuck(f){var s=mpTime(f&&f.started)?(Date.now()-new Date(f.started).getTime())/1000:0;return s>=120&&/ is Off$/.test(f.lastTry||'')?'off':fxNoAnswer(f)>=300?'quiet':'';}
   function fxRunningInside(f){return /fix-up has started inside it/.test(String(f&&f.lastTry||''));}
   function fxWaitLabel(f){return fxRunningInside(f)?'The fix-up is running inside Windows':fxWindowsUp(f)>=0?'Windows is up; waiting for the fix-up to report':'Waiting for Windows to start';}
   // Check now (2026-12-01, owner: "i'd like a manual recheck or refresh
@@ -24057,7 +24085,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function renderVmBulkNetworks(box,ids){
     var panel=el('div','vm-bulk-panel');panel.id='vmBulkNetworks';panel.appendChild(el('strong','','Networks the selected VMs use'));
-    panel.appendChild(el('div','migrate-help','A network\'s new name and VLAN apply to every VM on it, not only the selected ones. Move VMs and Migration plans connect each adapter to the switch named here.'));
+    panel.appendChild(el('div','migrate-help','A network\'s new name and VLAN apply to every VM on it, not only the selected ones. Move VMs and new migration plans connect each adapter to the switch named here. A plan you already have keeps its own: change it in Plan settings.'));
     var used={};ids.forEach(function(id){var vm=vmFind(id);vmArr(vm&&vm.nics).forEach(function(nic){var k=vmNicNetwork(nic);if(k){used[k]=(used[k]||0)+1;}});});
     var table=el('table','vm-table'),thead=document.createElement('thead'),head=el('tr','');['VMware network','Selected VMs on it','New network','New VLAN'].forEach(function(t){head.appendChild(el('th','',t));});thead.appendChild(head);table.appendChild(thead);var tbody=document.createElement('tbody');
     vmArr(vmPlan&&vmPlan.networks).forEach(function(nm){if(!used[nm.source]){return;}var tr=el('tr','');tr.appendChild(el('td','',nm.source+(nm.sourceVlan?' (VLAN '+nm.sourceVlan+')':'')));tr.appendChild(el('td','',String(used[nm.source])));
@@ -24121,13 +24149,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var capacity=vmPlan.capacity||(vmPlan.capacity={});
     vmCapacityFields.forEach(function(f){var n=Number(byId(f.id).value);if(isNaN(n)||n<0){n=0;}capacity[f.key]=f.whole?Math.round(n):n;});
   }
+  // Plans that keep their own networks after the shared network map changed.
+  function vmKeptPlansText(data){var k=vmArr(data&&data.keptPlans);return k.length?' '+k.slice(0,5).join(', ')+(k.length>5?' and '+(k.length-5)+' more':'')+(k.length===1?' keeps its':' keep their')+' own networks: change them in Plan settings.':'';}
   function saveVmPlan(extra,status,done){
     if(!vmPlan||vmPlanLocked()){return;}
     vmCollectCapacity();var body={plan:vmPlan};if(extra){for(var k in extra){if(extra.hasOwnProperty(k)){body[k]=extra[k];}}}
     vmPost('/api/vmware/plan',body,'vmPlanStatus',function(err,data){
       if(err){if(done){done(err);}return;}
       vmPlan=data.plan;vmSizing=data.sizing;vmRolling=data.rolling||null;if(data.scenarios){vmScenarioList=vmArr(data.scenarios);}vmPlanDirty=false;renderVmPlan();renderVmSummary(vmwareState()||{});vmInvRefresh(false);
-      vmSetStatus('vmPlanStatus',data.warning||status||'Plan saved.',!!data.warning);if(done){done(null);}
+      vmSetStatus('vmPlanStatus',(data.warning||status||'Plan saved.')+vmKeptPlansText(data),!!data.warning);if(done){done(null);}
     });
   }
   function changeVmTarget(target){
@@ -29484,7 +29514,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpFinishByHand').disabled=rehearsal||rpBusy||!j||done||busy||!canCut||!typed||st.state==='syncing';
     nrpActionButtons(j,lvPl,done,busy);
     isoSync(j,lvPl,busy);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-repair],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
   }
   var rpLogState={open:false,agent:'',id:'',name:'',server:'',lines:[],sig:'',filter:'',timer:null,loading:false};
   function rpLogStatusText(text,isErr){
@@ -37447,8 +37477,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // What the person must know before the tick, in the window itself: with tick
   // boxes no second question comes (rule 581).
   function asCutNotes(list,at){
-    var plan=list.filter(function(r){return r.kind==='plan';}),off=vmOffNetworkText(plan.map(function(r){return r.vm;})),held=at?plan.filter(function(r){return r.state==='paused';}).map(function(r){return r.name;}):[];
-    return (off?[off]:[]).concat(held.length?['Paused: '+held.slice(0,6).join(', ')+(held.length>6?' and '+(held.length-6)+' more':'')+'. A cutover at a set time does not start until you press Resume.']:[]);
+    var plan=list.filter(function(r){return r.kind==='plan';}),off=vmCutNotes(plan.map(function(r){return r.vm;})),held=at?plan.filter(function(r){return r.state==='paused';}).map(function(r){return r.name;}):[];
+    return off.concat(held.length?['Paused: '+held.slice(0,6).join(', ')+(held.length>6?' and '+(held.length-6)+' more':'')+'. A cutover at a set time does not start until you press Resume.']:[]);
   }
   function asFormSync(){
     var busy=asBusy||asBulkRunning();
@@ -39552,7 +39582,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     box.appendChild(nwHeading('Networks'));
     var nets=nwNetworks();
     if(!nets.length){box.appendChild(el('p','migrate-help','The chosen VMs have no network adapters.'));return;}
-    box.appendChild(el('p','migrate-help','Only the networks the chosen VMs use. Each adapter of the new VMs is connected to the switch named here, with the VLAN shown. This map is saved in the plan, so Move VMs and the runbook use it too.'));
+    box.appendChild(el('p','migrate-help','Only the networks the chosen VMs use. Each adapter of the new VMs is connected to the switch named here, with the VLAN shown. The new plan keeps these choices. Plans you already have keep theirs.'));
     var table=el('table','vm-table nw-net-table'),thead=document.createElement('thead'),hr=el('tr');['Network now','VMs','Hyper-V switch','VLAN'].forEach(function(t){hr.appendChild(el('th','',t));});thead.appendChild(hr);table.appendChild(thead);
     var tbody=document.createElement('tbody');
     nets.forEach(function(n){var m=nwMap(n),tr=el('tr');tr.appendChild(el('td','',(n.name===vmUnconnectedNetwork?'Not connected':n.name)+(n.vlan&&n.vlan!=='0'?' (VLAN '+n.vlan+')':'')));tr.appendChild(el('td','',String(n.count)));
@@ -41742,7 +41772,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!o||nwCutWhy(true)){actShow(d,false);return;}
     var list=nwChosen();byId('nwActTitle').textContent='Cut over '+vmPlural(list.length,'VM');byId('nwActWho').textContent=list.map(function(v){return v.name;}).join(', ');
     byId('nwActText').textContent='Each chosen VM\'s guest is shut down now, its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it.';
-    var off=vmOffNetworkText(list.map(function(v){return v.id;}));if(off){byId('nwActText').textContent+=' '+off;}
+    var off=vmCutNotes(list.map(function(v){return v.id;})).join(' ');if(off){byId('nwActText').textContent+=' '+off;}
     var why=nwCutWhy(),b=byId('nwCutNow');b.disabled=nw.busy||!!why;byId('nwActWhy').textContent=why;
   }
   function nwPlanAction(body,done){
@@ -41832,7 +41862,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.hasAttribute('data-mp-test')){nwPlanAction({action:'test',id:nw.planId,vmIds:[t.getAttribute('data-mp-test')]});return;}
     if(t.hasAttribute('data-mp-eject')){var ep=nwPlan();if(ep){mpEjectRetry(ep,t.getAttribute('data-mp-eject'),function(body,done){nwPlanAction(body,done);});}return;}
     if(t.hasAttribute('data-mp-endtest')){nwPlanAction({action:'endTest',id:nw.planId,vmIds:[t.getAttribute('data-mp-endtest')]});return;}
-    if(t.id==='nwCutNow'){var ids=nwChosen().map(function(v){return v.id;}),c=byId('nwCutConfirm'),pl=nwPlan();if(nwCutWhy()||!pl){return;}cfmAsk({names:nwChosen().map(function(v){return v.name;}),title:'Cut over '+vmPlural(ids.length,'VM'),text:['Each chosen VM\'s guest is shut down now, its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it.'].concat(vmOffNetworkText(ids)||[]),button:'Cut over now'},function(){nwPlanAction({action:'cutover',id:nw.planId,vmIds:ids,at:'now',confirm:cfmVal(c,pl.name)},function(err){if(!err){nwRowsChosen={};cfmClear(c);actShow(byId('nwActForm'),false);}else{vmSetStatus('nwActStatus',err,true);}});});return;}
+    if(t.id==='nwCutNow'){var ids=nwChosen().map(function(v){return v.id;}),c=byId('nwCutConfirm'),pl=nwPlan();if(nwCutWhy()||!pl){return;}cfmAsk({names:nwChosen().map(function(v){return v.name;}),title:'Cut over '+vmPlural(ids.length,'VM'),text:['Each chosen VM\'s guest is shut down now, its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it.'].concat(vmCutNotes(ids)),button:'Cut over now'},function(){nwPlanAction({action:'cutover',id:nw.planId,vmIds:ids,at:'now',confirm:cfmVal(c,pl.name)},function(err){if(!err){nwRowsChosen={};cfmClear(c);actShow(byId('nwActForm'),false);}else{vmSetStatus('nwActStatus',err,true);}});});return;}
     if(t.id==='nwCutOpen'){if(!nwCutWhy(true)){nwActOpen('vm');}return;}
     if(t.id==='nwSrvGo'){var a0=(byId('nwSrvAction')||{}).value||'sync';if(nwSrvRunWhy(true)){return;}if(nwSrvNeedsWindow(a0)){nwActOpen('srv');}else{nwSrvRun();}return;}
     if(t.id==='nwActClose'||t.id==='nwActCancel'){actShow(byId('nwActForm'),false);return;}
@@ -42130,7 +42160,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function profilesLoad(done){profilesAsked=true;request('GET','/api/profiles',null,function(err,data){if(!err){profiles=vmArr(data&&data.profiles);}if(done){done(err);}});}
   function profileFromSettings(s,netmap){var t=s.throttle||{};return {copyRoot:s.copyRoot||'',vmFolder:s.vmFolder||'',testSwitch:s.testSwitch||'',syncMinutes:Number(s.syncMinutes)||60,concurrency:Number(s.concurrency)||2,
     throttle:{businessMbps:Number(t.businessMbps)||0,limitMbps:Number(t.limitMbps)||0,businessStart:Number(t.businessStart)||0,businessEnd:Number(t.businessEnd)||0},
-    options:{keepMac:!!s.keepMac,startVms:!!s.startVms,cluster:!!s.cluster,quiesce:!!s.quiesce,ejectMedia:!!s.ejectMedia,disconnectSource:!!s.disconnectSource,fixUp:!!s.fixUp,newIdentity:!!s.newIdentity,keepIdentity:!!s.keepIdentity&&!s.newIdentity,keepTimeSync:!!s.keepTimeSync,trustRoleCBT:!!s.trustRoleCBT,skipRoleGate:!!s.skipRoleGate},networkMap:netmap||[]};}
+    options:{keepMac:!!s.keepMac,startVms:!!s.startVms,cluster:!!s.cluster,quiesce:!!s.quiesce,ejectMedia:!!s.ejectMedia,disconnectSource:!!s.disconnectSource,fixUp:!!s.fixUp,fixUpOffline:s.fixUpOffline!==false,newIdentity:!!s.newIdentity,keepIdentity:!!s.keepIdentity&&!s.newIdentity,keepTimeSync:!!s.keepTimeSync,trustRoleCBT:!!s.trustRoleCBT,skipRoleGate:!!s.skipRoleGate},networkMap:netmap||[]};}
   function profileSummary(p){var bits=[];if(p.copyRoot){bits.push('copies in '+p.copyRoot);}bits.push('sync every '+mpDuration(p.syncMinutes*60));bits.push(p.concurrency+' at once');var t=p.throttle||{};if(t.businessMbps||t.limitMbps){bits.push('bandwidth '+(t.businessMbps?t.businessMbps+' Mbps '+hourText(t.businessStart)+' to '+hourText(t.businessEnd):'')+(t.limitMbps?(t.businessMbps?', ':'')+t.limitMbps+' Mbps otherwise':''));}if(vmArr(p.networkMap).length){bits.push(vmPlural(p.networkMap.length,'network')+' mapped');}return bits.join(' · ');}
   // profileBar(id, current, use): current() gives the settings shown now as
   // a profile (without a name); use(profile) fills the screen from one.
@@ -42164,18 +42194,51 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     del.addEventListener('click',function(){var p=chosen();if(!p){return;}cfmAsk({title:'Delete saved defaults',names:[p.name],text:['The saved defaults '+p.name+' are deleted. Plans already made from them do not change.'],button:'Delete'},function(){request('POST','/api/profiles',{action:'delete',name:p.name},function(err,data){if(err){say(err,true);return;}profiles=vmArr(data&&data.profiles);keep.pick='';keep.msg='Deleted '+p.name+'.';keep.err=false;redraw();});});});
     return box;
   }
-  function mpNetmapFromPlan(){return vmArr(vmPlan&&vmPlan.networks).filter(function(n){return n.targetName||n.targetVlan||n.notConnected;}).map(function(n){return {source:n.source,sourceVlan:n.sourceVlan||'',targetName:n.targetName||'',targetVlan:n.targetVlan||'',notConnected:n.notConnected?true:undefined};});}
+  // A plan's networks: its own, and the shared map's for a network it does
+  // not hold (a plan made by 3.6.109 or earlier holds none).
+  function mpPlanNetworks(p){
+    var own=vmArr(p&&p.networks).slice(),same=p&&vmInventory&&String(vmInventory.server||'').toLowerCase()===String(p.server||'').toLowerCase();
+    if(same){var used={};vmArr(p.vms).forEach(function(v){var vm=vmFind(v.id);vmArr(vm&&vm.nics).forEach(function(n){used[vmNicNetwork(n)]=1;});});
+      vmArr(vmPlan&&vmPlan.networks).forEach(function(m){if(used[m.source]&&!own.some(function(x){return x.source===m.source;})){own.push(m);}});}
+    return own;
+  }
+  function mpNetText(n){return (n.source===vmUnconnectedNetwork?'Not connected':n.source)+(n.sourceVlan&&n.sourceVlan!=='0'?' (VLAN '+n.sourceVlan+')':'');}
+  function mpNetOff(n){return !trimText(n.targetName)&&(!!n.notConnected||n.source===vmUnconnectedNetwork);}
+  // The networks in Plan settings, filled once when the form opens, so a poll never takes a typed value.
+  function mpFillNetworks(p){
+    var box=byId('mpNets'),body=byId('mpNetRows'),list=p?mpPlanNetworks(p):[],dl=byId('mpNetSwitches'),host=p&&p.settings&&p.settings.remoteHost,hv=((vmwareState()||{}).hvRemote)||{};
+    body.textContent='';dl.textContent='';box.classList.toggle('hidden',!list.length);
+    vmArr(host?(String(hv.host||'').toLowerCase()===String(host).toLowerCase()&&hv.info?hv.info.switches:[]):Array.prototype.slice.call(byId('mpTestSwitch').options,1).map(function(o){return {name:o.value};})).forEach(function(s){dl.appendChild(new Option('',s.name));});
+    list.forEach(function(n){
+      var tr=el('tr',''),off=mpNetOff(n),sw=document.createElement('input'),vlan=document.createElement('input'),no=document.createElement('input');tr.setAttribute('data-mp-net',n.source);tr.setAttribute('data-vlan-now',n.sourceVlan||'');
+      sw.type='text';sw.maxLength=128;sw.className='mp-net-switch';sw.setAttribute('list','mpNetSwitches');sw.spellcheck=false;sw.autocomplete='off';sw.setAttribute('aria-label','Switch for '+n.source);sw.value=off?'':n.targetName||'';
+      vlan.type='text';vlan.inputMode='numeric';vlan.maxLength=4;vlan.className='mp-net-vlan';vlan.setAttribute('aria-label','VLAN for '+n.source);vlan.value=n.targetVlan||'';
+      no.type='checkbox';no.className='mp-net-off';no.checked=off;no.setAttribute('aria-label','Leave '+n.source+' not connected');
+      var sync=function(){sw.disabled=vlan.disabled=no.checked;sw.placeholder=no.checked?'Not connected':'Chosen at the cutover';};no.addEventListener('change',sync);sync();
+      tr.appendChild(el('td','',mpNetText(n)));[sw,vlan,no].forEach(function(i){var td=el('td','');td.appendChild(i);tr.appendChild(td);});body.appendChild(tr);});
+    body.setAttribute('data-was',JSON.stringify(mpNetworksFromForm()));
+  }
+  function mpNetworksFromForm(){return Array.prototype.map.call(byId('mpNetRows').children,function(tr){var no=tr.querySelector('.mp-net-off').checked;
+    return {source:tr.getAttribute('data-mp-net'),sourceVlan:tr.getAttribute('data-vlan-now'),targetName:no?'':trimText(tr.querySelector('.mp-net-switch').value),targetVlan:trimText(tr.querySelector('.mp-net-vlan').value),notConnected:no};});}
+  function mpNetworksChanged(){var now=mpNetworksFromForm();return JSON.stringify(now)===byId('mpNetRows').getAttribute('data-was')?null:now;}
+  // Opens the networks of the plan a VM is in, or the shared network map without one.
+  function mpOpenNetworks(vmId){
+    var p=vmArr(mpState&&mpState.plans).filter(function(x){return vmArr(x.vms).some(function(v){return v.id===vmId&&v.state!=='done';});})[0];
+    if(!p||!mpPlanNetworks(p).length){showTool('plan');return;}
+    showTool('plans');mpChoosePlan(p.id,true);byId('mpEdit').click();byId('mpNets').scrollIntoView({block:'center'});var i=byId('mpNetRows').querySelector('input:not([disabled])');if(i){i.focus();}
+  }
+  function mpNetmapFromPlan(){return vmArr(mpEditing&&mpEditing.id?mpNetworksFromForm():vmPlan&&vmPlan.networks).filter(function(n){return n.targetName||n.targetVlan||n.notConnected;}).map(function(n){return {source:n.source,sourceVlan:n.sourceVlan||'',targetName:n.targetName||'',targetVlan:n.targetVlan||'',notConnected:n.notConnected?true:undefined};});}
   function mpSetRenameAfter(h){var sel=byId('mpRenameAfter');h=Number(h)||0;if(!Array.prototype.some.call(sel.options,function(o){return Number(o.value)===h;})){var o=document.createElement('option');o.value=String(h);o.textContent=mpRenameWindowText(h)+' after the cutover';sel.appendChild(o);}sel.value=String(h);}
   function mpRenameWindowText(h){h=Number(h)||0;return h%24===0?vmPlural(h/24,'day'):vmPlural(h,'hour');}
-  function mpUseProfile(p){var s={syncMinutes:p.syncMinutes,concurrency:p.concurrency,copyRoot:p.copyRoot,vmFolder:p.vmFolder,testSwitch:p.testSwitch,throttle:p.throttle};var o=p.options||{};['keepMac','startVms','cluster','quiesce','ejectMedia','disconnectSource','fixUp','newIdentity','keepIdentity','keepTimeSync','trustRoleCBT','skipRoleGate'].forEach(function(k){s[k]=!!o[k];});if(!s.keepIdentity){s.newIdentity=true;}
+  function mpUseProfile(p){var s={syncMinutes:p.syncMinutes,concurrency:p.concurrency,copyRoot:p.copyRoot,vmFolder:p.vmFolder,testSwitch:p.testSwitch,throttle:p.throttle};var o=p.options||{};['keepMac','startVms','cluster','quiesce','ejectMedia','disconnectSource','fixUp','newIdentity','keepIdentity','keepTimeSync','trustRoleCBT','skipRoleGate'].forEach(function(k){s[k]=!!o[k];});s.fixUpOffline=o.fixUpOffline!==false;if(!s.keepIdentity){s.newIdentity=true;}
     var name=byId('mpName').value;mpFillForm({name:name,settings:s,vms:[]});byId('mpName').value=name;}
   function nwUseProfile(p){var o=p.options||{};nw.copyRoot=p.copyRoot||'';nw.vmFolder=p.vmFolder||'';nw.cluster=!!o.cluster;
-    var t=p.throttle||{};nw.opts=Object.assign({},nw.opts,{syncMinutes:p.syncMinutes,concurrency:p.concurrency,testSwitch:p.testSwitch||'',keepMac:!!o.keepMac,startVms:!!o.startVms,quiesce:!!o.quiesce,ejectMedia:!!o.ejectMedia,disconnectSource:!!o.disconnectSource,fixUp:!!o.fixUp,keepIdentity:!!o.keepIdentity&&!o.newIdentity,timeSyncOff:!o.keepTimeSync,roleFullRead:!o.trustRoleCBT,roleGate:!o.skipRoleGate,bizMbps:String(t.businessMbps||0),offMbps:String(t.limitMbps||0),bizStart:t.businessStart||0,bizEnd:t.businessEnd||0});
+    var t=p.throttle||{};nw.opts=Object.assign({},nw.opts,{syncMinutes:p.syncMinutes,concurrency:p.concurrency,testSwitch:p.testSwitch||'',keepMac:!!o.keepMac,startVms:!!o.startVms,quiesce:!!o.quiesce,ejectMedia:!!o.ejectMedia,disconnectSource:!!o.disconnectSource,fixUp:!!o.fixUp,fixUpOffline:o.fixUpOffline!==false,keepIdentity:!!o.keepIdentity&&!o.newIdentity,timeSyncOff:!o.keepTimeSync,roleFullRead:!o.trustRoleCBT,roleGate:!o.skipRoleGate,bizMbps:String(t.businessMbps||0),offMbps:String(t.limitMbps||0),bizStart:t.businessStart||0,bizEnd:t.businessEnd||0});
     vmArr(p.networkMap).forEach(function(m){nw.net[m.source]={sw:m.targetName||'',vlan:m.targetVlan||''};});nw.profile=p.name;}
   function nwProfileCurrent(){var o=nw.opts,map=[];nwNetworks().forEach(function(n){var m=nwMap(n);if(m.sw!==null){map.push({source:n.name,sourceVlan:n.vlan||'',targetName:m.sw||'',targetVlan:m.vlan||'',notConnected:m.sw?undefined:true});}});
-    return profileFromSettings({copyRoot:trimText(nw.copyRoot),vmFolder:trimText(nw.vmFolder),testSwitch:o.testSwitch,syncMinutes:o.syncMinutes,concurrency:o.concurrency,keepMac:o.keepMac,startVms:o.startVms,cluster:nw.cluster,quiesce:o.quiesce,ejectMedia:o.ejectMedia,disconnectSource:o.disconnectSource,fixUp:o.fixUp,newIdentity:!o.keepIdentity,keepIdentity:!!o.keepIdentity,keepTimeSync:o.timeSyncOff===false,trustRoleCBT:o.roleFullRead===false,skipRoleGate:o.roleGate===false,throttle:{businessMbps:Number(o.bizMbps)||0,limitMbps:Number(o.offMbps)||0,businessStart:o.bizStart,businessEnd:o.bizEnd}},map);}
+    return profileFromSettings({copyRoot:trimText(nw.copyRoot),vmFolder:trimText(nw.vmFolder),testSwitch:o.testSwitch,syncMinutes:o.syncMinutes,concurrency:o.concurrency,keepMac:o.keepMac,startVms:o.startVms,cluster:nw.cluster,quiesce:o.quiesce,ejectMedia:o.ejectMedia,disconnectSource:o.disconnectSource,fixUp:o.fixUp,fixUpOffline:o.fixUpOffline!==false,newIdentity:!o.keepIdentity,keepIdentity:!!o.keepIdentity,keepTimeSync:o.timeSyncOff===false,trustRoleCBT:o.roleFullRead===false,skipRoleGate:o.roleGate===false,throttle:{businessMbps:Number(o.bizMbps)||0,limitMbps:Number(o.offMbps)||0,businessStart:o.bizStart,businessEnd:o.bizEnd}},map);}
   function mpSettingsFromForm(){
-    var s={syncMinutes:Number(byId('mpSync').value),concurrency:Number(byId('mpConcurrency').value),copyRoot:trimText(byId('mpCopyRoot').value),vmFolder:trimText(byId('mpVMFolder').value),testSwitch:byId('mpTestSwitch').value,keepMac:byId('mpKeepMac').checked,newIdentity:!byId('mpKeepIdentity').checked,keepIdentity:byId('mpKeepIdentity').checked,keepTimeSync:!byId('mpTimeSyncOff').checked,trustRoleCBT:!byId('mpRoleFullRead').checked,skipRoleGate:!byId('mpRoleGate').checked,startVms:byId('mpStartVMs').checked,cluster:byId('mpCluster').checked,quiesce:byId('mpQuiesce').checked,disconnectSource:byId('mpDisconnect').checked,keepSourceName:!byId('mpMarkSource').checked,renameAfterHours:byId('mpMarkSource').checked?Number(byId('mpRenameAfter').value)||0:0,ejectMedia:byId('mpEject').checked,fixUp:byId('mpFixUp').checked,
+    var s={syncMinutes:Number(byId('mpSync').value),concurrency:Number(byId('mpConcurrency').value),copyRoot:trimText(byId('mpCopyRoot').value),vmFolder:trimText(byId('mpVMFolder').value),testSwitch:byId('mpTestSwitch').value,keepMac:byId('mpKeepMac').checked,newIdentity:!byId('mpKeepIdentity').checked,keepIdentity:byId('mpKeepIdentity').checked,keepTimeSync:!byId('mpTimeSyncOff').checked,trustRoleCBT:!byId('mpRoleFullRead').checked,skipRoleGate:!byId('mpRoleGate').checked,startVms:byId('mpStartVMs').checked,cluster:byId('mpCluster').checked,quiesce:byId('mpQuiesce').checked,disconnectSource:byId('mpDisconnect').checked,keepSourceName:!byId('mpMarkSource').checked,renameAfterHours:byId('mpMarkSource').checked?Number(byId('mpRenameAfter').value)||0:0,ejectMedia:byId('mpEject').checked,fixUp:byId('mpFixUp').checked,fixUpOffline:byId('mpFixUpOffline').checked,
       throttle:{businessMbps:Number(trimText(byId('mpBizMbps').value)||0),limitMbps:Number(trimText(byId('mpOffMbps').value)||0),businessStart:Number(byId('mpBizStart').value),businessEnd:Number(byId('mpBizEnd').value)},
       waves:mpWaveLimitsFromForm()};
     if(byId('mpPoints').value!==''){var gp=(latestState&&latestState.recoveryPoints)||ptDefaults;s.points={keep:Number(byId('mpPoints').value),maxHours:gp.maxHours,minFreePercent:gp.minFreePercent,minFreeGB:gp.minFreeGB,maxPercent:gp.maxPercent,noCheckpoint:!!gp.noCheckpoint,checkpointHours:gp.checkpointHours||72,checkpointWarnHours:gp.checkpointWarnHours||24};}
@@ -42188,12 +42251,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var s=(p&&p.settings)||{};byId('mpName').value=p?p.name:'';
     var mpPt=byId('mpPoints'),ptk=s.points?String(s.points.keep):'';if(ptk&&!Array.prototype.some.call(mpPt.options,function(o){return o.value===ptk;})){mpPt.appendChild(new Option(ptk,ptk));}mpPt.value=ptk;
     byId('mpSync').value=String(s.syncMinutes||60);byId('mpConcurrency').value=String(s.concurrency||2);byId('mpCopyRoot').value=s.copyRoot||'';byId('mpVMFolder').value=s.vmFolder||'';byId('mpTestSwitch').value=s.testSwitch||'';
-    byId('mpKeepMac').checked=p?!!s.keepMac:true;var kid=byId('mpKeepIdentity');kid.checked=!!s.keepIdentity&&!s.newIdentity;kid.disabled=false;kid.setAttribute('data-want',kid.checked?'1':'');offWhy(kid,'');kid.title='';byId('mpTimeSyncOff').checked=!s.keepTimeSync;byId('mpRoleFullRead').checked=!s.trustRoleCBT;byId('mpRoleGate').checked=!s.skipRoleGate;byId('mpStartVMs').checked=p?!!s.startVms:true;byId('mpCluster').checked=!!s.cluster;byId('mpQuiesce').checked=!!s.quiesce;byId('mpDisconnect').checked=p?!!s.disconnectSource:true;byId('mpMarkSource').checked=!s.keepSourceName;mpSetRenameAfter(s.renameAfterHours);byId('mpRenameAfter').disabled=!!s.keepSourceName;byId('mpEject').checked=p?!!s.ejectMedia:true;byId('mpFixUp').checked=p?!!s.fixUp:true;var gaHost=byId('mpGaHost');gaHost.textContent='';vmGuestAutoPanel(gaHost,'mpGa');var ph=byId('mpProfileHost');ph.textContent='';if(!p||!p.id){ph.appendChild(profileBar('mpProfile',function(){return profileFromSettings(mpSettingsFromForm(),mpNetmapFromPlan());},mpUseProfile));}
+    byId('mpKeepMac').checked=p?!!s.keepMac:true;var kid=byId('mpKeepIdentity');kid.checked=!!s.keepIdentity&&!s.newIdentity;kid.disabled=false;kid.setAttribute('data-want',kid.checked?'1':'');offWhy(kid,'');kid.title='';byId('mpTimeSyncOff').checked=!s.keepTimeSync;byId('mpRoleFullRead').checked=!s.trustRoleCBT;byId('mpRoleGate').checked=!s.skipRoleGate;byId('mpStartVMs').checked=p?!!s.startVms:true;byId('mpCluster').checked=!!s.cluster;byId('mpQuiesce').checked=!!s.quiesce;byId('mpDisconnect').checked=p?!!s.disconnectSource:true;byId('mpMarkSource').checked=!s.keepSourceName;mpSetRenameAfter(s.renameAfterHours);byId('mpRenameAfter').disabled=!!s.keepSourceName;byId('mpEject').checked=p?!!s.ejectMedia:true;byId('mpFixUp').checked=p?!!s.fixUp:true;byId('mpFixUpOffline').checked=p?!!s.fixUpOffline:true;byId('mpFixUpOffline').disabled=!byId('mpFixUp').checked;var gaHost=byId('mpGaHost');gaHost.textContent='';vmGuestAutoPanel(gaHost,'mpGa');var ph=byId('mpProfileHost');ph.textContent='';if(!p||!p.id){ph.appendChild(profileBar('mpProfile',function(){return profileFromSettings(mpSettingsFromForm(),mpNetmapFromPlan());},mpUseProfile));}
     mpRenderWaveLimits(vmArr(s.waves));
     var g=pgSettings();byId('mpGlobalNote').textContent=g&&g.bandwidth&&(g.bandwidth.limitMbps||g.bandwidth.businessMbps)?'This computer\'s own limit also applies to every plan (Help > Settings): '+pgDescribe(g.bandwidth)+'. Copies use the lower of the two.':'This computer has no bandwidth limit of its own (Help > Settings); only the plan\'s limit applies.';
     var t=s.throttle||{};byId('mpBizMbps').value=String(t.businessMbps||0);byId('mpOffMbps').value=String(t.limitMbps||0);byId('mpBizStart').value=String(p?t.businessStart||0:8);byId('mpBizEnd').value=String(p?t.businessEnd||0:18);
     var at=mpLocalInput(s.startAt);byId('mpStartMode').value=at?'at':'now';byId('mpStartAt').value=at;byId('mpStartAtField').classList.toggle('hidden',!at);
-    byId('mpCopyRoot').disabled=!!(p&&vmArr(p.vms).some(function(v){return v.state!=='waiting';}));
+    byId('mpCopyRoot').disabled=!!(p&&vmArr(p.vms).some(function(v){return v.state!=='waiting';}));mpFillNetworks(p&&p.id?p:null);
     vmSetStatus('mpNewStatus','',false);mpSharedMark(p);
   }
   // Rule 371: a plan's live server jobs follow the settings marked for
@@ -42458,7 +42521,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // off, Startup Repair's log, storage drivers and disk filters, how it
   // differs from a test VM), a boot test runs a plain VM on a child disk of
   // the copy, and each finding offers the fix the application can make.
-  var mpDiagStep={read:'Checking the new VM and its disk',turnoff:'Turning the new VM off',boottest:'Making the boot test VM',watch:'Boot test: waiting for Windows',cleanup:'Removing the boot test VM',identity:'Giving the new VM its own hardware ID',secureboot:'Correcting the new VM\'s Secure Boot'};
+  var mpDiagStep={read:'Checking the new VM and its disk',turnoff:'Turning the new VM off',boottest:'Making the boot test VM',watch:'Boot test: waiting for Windows',cleanup:'Removing the boot test VM',identity:'Giving the new VM its own hardware ID',secureboot:'Correcting the new VM\'s Secure Boot',start:'Starting the new VM'};
+  // The app did not start the new VM, because its old VM is on or can't be checked (rule 589).
+  function mpStartRefused(d){return /^The (old VM of|app can't see whether the old VM)/.test((d&&d.error)||'');}
+  function mpStartNewAsk(planId,v,after){openMigrateDialog({title:'Start the new VM '+v.name,path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Start it',understand:'I understand '+v.name+' is started on Hyper-V and takes its place on the network; the old VM stays off',paragraphs:['The new VM '+v.name+' is off. It is started where it is now, with its own disks and settings.','The old VM must stay off: both have the same name and address. The app asks its host first and starts nothing while the old VM is on. If the fix-up has not run yet, it runs once Windows has started.'],body:{action:'diagStart',id:planId,vmIds:[v.id]},after:after});}
   // Shown for a new VM whose fix-up did not finish (a VM whose fix-up
   // finished has started Windows), a VM a cutover left, a rolled-back VM,
   // and any VM already checked.
@@ -42482,7 +42548,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var go=el('button','secondary-button','Diagnose start problem');go.type='button';go.setAttribute('data-mp-diagnose',v.id);go.title='Reads the new VM on the Hyper-V host and, while it is off, its disk, read only: Startup Repair\'s log, storage drivers and disk filters, and how it differs from a test VM. Nothing is changed.';go.addEventListener('click',run('diagnose'));row.appendChild(go);
       box.appendChild(row);return box;}
     if(d.headline){box.appendChild(el('div','mp-diag-head '+(d.level||''),d.headline));}
-    if(d.error){box.appendChild(errLine('The last check stopped: '+d.error,'mp-err','mpdiag:'+v.id));}
+    if(d.error){box.appendChild(errLine((mpStartRefused(d)?'':'The last check stopped: ')+d.error,'mp-err','mpdiag:'+v.id));}
     var list=el('ul','mp-diag-list'),fixes=[];
     vmArr(d.findings).forEach(function(f,i){if(i===0&&f.say===d.headline&&!f.evidence&&!f.fix){return;}var li=el('li','mp-diag-item '+(f.level||''));li.appendChild(el('span','',f.say));if(f.evidence){detailFold(li,f.evidence,'mpdiagev:'+v.id+':'+f.code);}if(f.fix&&fixes.indexOf(f.fix)<0){fixes.push(f.fix);}list.appendChild(li);});
     if(list.childNodes.length){box.appendChild(list);}
@@ -42492,6 +42558,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       else if(fx==='bootTest'){add('Run a boot test','data-mp-boottest',run('diagBootTest'),'Starts a plain VM on a child disk of the copy (no network, its own BIOS ID, no TPM), waits up to 10 minutes for Windows, then removes it. The copy and the new VM are not changed.');}
       else if(fx==='endBootTest'){add('Remove the boot test VM','data-mp-endboottest',run('diagEndBootTest'),'Removes the boot test VM by its ID and name and its child disks; the copies are not changed');}
       else if(fx==='secureBoot'){add('Correct Secure Boot and start it','data-mp-diagsb',function(){openMigrateDialog({title:'Correct the Secure Boot of '+v.name,path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Correct it and start',understand:'I understand '+v.name+' is turned off if it is on without Windows, then started',paragraphs:['The new VM\'s Secure Boot is set up for Linux, so it refuses to start Windows. It is set up for Windows, and the VM is started.','A VM that is on is turned off first, only if Windows still does not answer and it has been on for three minutes or more. Nothing is copied again, and the fix-up that Windows missed runs once it has started.'],body:{action:'diagSecureBoot',id:planId,vmIds:[v.id]},after:after});},'Sets the new VM\'s Secure Boot up for Windows and starts it; nothing is copied again');}
+      else if(fx==='start'){add('Start the new VM','data-mp-diagstart',function(){mpStartNewAsk(planId,v,after);},'Starts the new VM on the host it is on; the old VM stays off');}
       else if(fx==='newIdentity'){add('Give it its own hardware ID','data-mp-diagid',function(){openMigrateDialog({title:'Give '+v.name+' its own hardware ID',path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Give it its own hardware ID',understand:'I understand '+v.name+' gets a new BIOS UUID and serial number while it is off',paragraphs:['The new VM has the old VM\'s BIOS UUID and serial number; test VMs, which start, never do. It gets a new BIOS UUID and serial number of its own, as Hyper-V gives any new VM. It must be off.','Monitoring and backup agents may then list it as a new machine. Start it afterwards to see whether Windows starts.'],body:{action:'diagNewIdentity',id:planId,vmIds:[v.id]},after:after});},'Sets a new BIOS UUID and serial number on the new VM while it is off');}
       else if(fx==='rollback'){var rb=document.querySelector('[data-rb-slot="'+String(v.name).replace(/"/g,'\\"')+'"] button');if(rb&&!rb.disabled){add('Roll back…','data-mp-diagrb',function(){rb.click();},'Turns the new VM off and starts the old VM again; then Migrate again makes a new copy');}}
     });
@@ -42542,7 +42609,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var box=el('div','mp-rb mp-down'),off=d.state==='off';box.setAttribute('data-mp-down',vmId);
     box.appendChild(el('div','mp-rb-title',d.step?'Starting the old VM':off?'This server is off':'This server may be off'));
     if(d.step){var bar=el('div','mp-bar active busy');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Starting the old VM of '+name);bar.appendChild(el('span','mp-bar-fill'));box.appendChild(el('div','mp-phase','Checking the new host, then starting the old VM of '+name+'…'));box.appendChild(bar);return box;}
-    box.appendChild(el('div','mp-down-text',mpDownText(d,name)));
+    box.appendChild(el('div','mp-down-text',canCut?mpDownText(d,name):mpDownText(d,name).replace('Finish the cutover, or start','Fix the cause shown here and cut over again, or start')));
     if(d.error){box.appendChild(errLine('The old VM was not started: '+d.error,'mp-err','mpdown:'+vmId));}
     var row=el('div','mp-row-actions'),add=function(cls,label,attr,title,fn){var b=el('button',cls,label);b.type='button';b.setAttribute(attr,vmId);b.title=title;b.addEventListener('click',function(e){e.stopPropagation();fn(b);});row.appendChild(b);};
     if(canCut){add('primary-button','Finish the cutover','data-mp-finishcut','Asks first, then cuts '+name+' over again: the last changes are copied and the new VM is created',function(){
@@ -43022,6 +43089,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // a redraw keeps them showing that they are working (every action shows
   // at once that it started, owner 2026-12-01).
   var acPending={},acClicking='';
+  // acDiagnose is the step that finds out why the new VM of a plan doesn't start: the check itself, or what it found since then. up: Windows runs after all.
+  function acDiagnose(c,since){
+    var d=c.pv.diag||{},known=!!(d.at&&!d.error&&Date.parse(d.at)>=(Date.parse(since)||0)),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
+    return {up:known&&vmArr(d.findings).some(function(x){return x.code==='running';}),action:d.step?null:known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.')};
+  }
   function acPlanPost(c,body,done){var k=acClicking;request('POST','/api/plans',Object.assign({id:c.planId,vmIds:[c.vmId]},body),function(err,data){if(k){delete acPending[k];}if(err){notice(data&&data.say?data:err,true);}else if(data&&data.message){notice(data.message);}if(done){done();}if(c.refresh){c.refresh();}});}
   function acFixItem(c){
     var v=vmwareState()||{},f=c.fx,held=!!(v.guestAuto&&v.guestAuto.hasPassword),it={key:'fixup',label:'Fixed up'};
@@ -43033,25 +43105,34 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var steps=vmArr(f.steps),check=steps.filter(function(s){return s.status==='warning'||s.status==='failed';}).length,notes=steps.filter(function(s){return s.status==='note';}).length;
     if(f.state==='waiting'){var since=mpTime(f.started)?Math.max(0,(Date.now()-new Date(f.started).getTime())/1000):0,hint=f.lastTry?vmFixWaitHint(f.lastTry):'';
       it.state='run';it.text=(fxRunningInside(f)?'Windows is up ('+mpDuration(fxWindowsUp(f))+'); the fix-up is running inside it':fxWindowsUp(f)>=0?'Windows is up ('+mpDuration(fxWindowsUp(f))+'); waiting for the fix-up inside it to report':'Waiting for Windows to start')+' ('+mpDuration(since)+' so far).'+(hint?' '+acFirst(hint):'');
-      it.action=acAct('Check now','data-check-now','fixup:'+c.name,function(){request('POST','/api/checknow',{kind:'fixup',name:c.name},function(err,data){if(err){notice(data&&data.say?data:err,true);return;}notice((data&&data.message)||'Asking again now.');});},'Asks '+c.name+' again now instead of waiting for the next try. Changes nothing.');return it;}
+      it.action=acAct('Check now','data-check-now','fixup:'+c.name,function(){request('POST','/api/checknow',{kind:'fixup',name:c.name},function(err,data){if(err){notice(data&&data.say?data:err,true);return;}notice((data&&data.message)||'Asking again now.');});},'Asks '+c.name+' again now instead of waiting for the next try. Changes nothing.');
+      // On for minutes without a word from Windows: it may hang at its start.
+      var quiet=fxNoAnswer(f),diag=quiet>=300&&c.planId&&c.pv&&mpDiagHasVM(c.pv)?acDiagnose(c,f.started):null;
+      if(diag&&!diag.up){it.state='warn';it.text=c.name+' has been on for '+mpDuration(quiet)+', but Windows in it has not answered. It may not start.';if(diag.action){it.action=diag.action;it.lead=true;}}
+      // The new VM is off, so nothing goes on until it is started.
+      else if(fxStuck(f)==='off'&&c.planId&&c.pv&&c.pv.state==='done'&&!mpRolledBack(c.pv)&&!(c.pv.diag||{}).step){it.state='warn';it.text=mpStartRefused(c.pv.diag)?c.pv.diag.error:c.name+' is off, so its fix-up cannot run. Start it to finish the move.';it.lead=true;it.action=acAct('Start the new VM','data-ac-startnew',c.name,function(){mpStartNewAsk(c.planId,c.pv,c.refresh);},'Starts the new VM on the host it is on; the old VM stays off');}
+      return it;}
     if(f.state==='running'){it.state='run';it.text='Putting the IP settings, drivers and disks in place.';return it;}
     if(f.state==='done'){it.state='ok';it.text=f.via==='by hand'?acFirst(f.message):('IP settings, drivers and disks are in place.'+(notes?' '+notes+' note'+(notes===1?'':'s')+' in Details.':''));return it;}
     if(f.state==='warning'){it.state='warn';it.text='Finished; '+check+' step'+(check===1?'':'s')+' to check.';it.action=acAct('Show the steps','data-ac-steps',c.name,function(){c.openDetails(true);},'Opens Details at the fix-up\'s steps');return it;}
     // Windows never answered: find out why before another fix-up is tried.
-    if(f.state==='failed'&&f.noWindows&&c.planId&&c.pv&&mpDiagHasVM(c.pv)){var dg=c.pv.diag||{},known=!!(dg.at&&!dg.error&&Date.parse(dg.at)>=(Date.parse(f.finished)||0)),up=known&&vmArr(dg.findings).some(function(x){return x.code==='running';}),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
+    if(f.state==='failed'&&f.noWindows&&c.planId&&c.pv&&mpDiagHasVM(c.pv)){var dg=acDiagnose(c,f.finished);
       it.state='fail';it.text=acFirst(f.message);
-      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
+      if(dg.up){it.action=next('Fix up again');}else if(dg.action){it.action=dg.action;it.lead=true;}
       return it;}
     it.state=f.state==='failed'?'fail':'todo';it.text=acFirst(f.message)||'Not fixed up.';it.action=next(f.state==='failed'?'Fix up again':'Fix up now');return it;
   }
-  function acOldWhere(inv,plan,o){
-    var src=(inv&&inv.source)||'';
+  // The platform a plan VM comes from, also while another server is shown in Discovery. A plan made by 3.6.109 or earlier doesn't hold it; a GUID is then a Hyper-V VM.
+  function mpSourceOf(v){return (v&&v.source)||(v&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.id||'')?'hyperv':'');}
+  function acOldWhere(inv,plan,o,source){
+    var src=(inv&&inv.source)||source||'';
     if(!src&&plan&&vmInventory&&String(vmInventory.server||'').toLowerCase()===String(plan.server||'').toLowerCase()){
       var st=String(vmInventory.serverType||'').toLowerCase();
       if(st==='proxmox ve'){src='proxmox';}else if(st==='kvm host'){src='kvm';}else if(st==='nutanix ahv'){src='nutanix';}else if(st==='scale hypercore'){src='hypercore';}
     }
     if(src==='proxmox'){return 'Proxmox VE';}
     if(src==='kvm'){return 'the KVM host';}
+    if(src==='hyperv'){return 'the old Hyper-V host';}
     if(o&&(/MIGRATED-DO-NOT-POWER-ON-/.test(o.name||'')||vmArr(o.lines).some(function(l){return /MIGRATED-DO-NOT-POWER-ON-|Proxmox VE/.test(l.text);}))){return 'Proxmox VE';}
     if(o&&vmArr(o.lines).some(function(l){return /the KVM host/.test(l.text);})){return 'the KVM host';}
     return 'vCenter';
@@ -43207,11 +43288,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(rcUnr){var others=need.length-1;tone=need.some(function(i){return i.state==='fail';})?'danger':'warning';head='Moved to '+where+". Couldn't check "+rcRolesText((rcStatusOf(c.name)||{}).roles)+': Windows in the VM did not answer'+(others?'; '+(others===1?'one other step needs you':others+' other steps need you')+'.':'. Nothing is known to be wrong.');short="Couldn't check";}
     else if(need.length){tone=need.some(function(i){return i.state==='fail';})?'danger':'warning';head='Moved to '+where+'. '+(need.length===1?'One step needs you':need.length+' steps need you')+(running?'; setup is still finishing.':'.');short=need.length===1?'One step needs you':need.length+' steps need you';}
     else if(running){var rcRun=items.filter(function(i){return i.key==='roles'&&i.state==='run'&&i.short;})[0];tone='active';head='Moved to '+where+'. '+(rcRun?rcRun.short+'…':'Finishing setup…');short=rcRun?rcRun.short:'Finishing setup';}
-    else{tone='good';head='Done. Running on '+where+'.';short='Done';}
+    else{tone='good';head='Done. Moved to '+where+'.';short='Done';}
     var h=el('div','ac-head '+tone);h.setAttribute('data-ac-head',tone);h.setAttribute('data-ac-short',short);h.appendChild(el('strong','',head));box.appendChild(h);
     if(c.error){box.appendChild(errLine(c.error,'mp-err','acerr:'+c.key));}
     var ul=el('ul','ac-steps'),primaryGiven=false;ul.setAttribute('aria-label','After the cutover');
-    if(rcBad&&rcBad.action){primaryGiven=true;rcBad.primary=true;}
+    // A failed role check comes first, then a new VM that doesn't start.
+    var first=rcBad&&rcBad.action?rcBad:items.filter(function(i){return i.lead&&i.action;})[0];if(first){primaryGiven=true;first.primary=true;}
     items.forEach(function(i){var li=el('li','ac-step '+i.state);li.setAttribute('data-ac-step',i.key);li.setAttribute('data-ac-state',i.state);
       var label=el('span','ac-label',i.label);label.title=acStateText[i.state]||'';li.appendChild(label);
       var at=el('span','ac-text',i.text||'');
@@ -43259,7 +43341,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpDoneCell(td,v){
     var p=mpPlanOfVM(v)||{},st=p.settings||{},inv=vmInventory&&vmArr(vmInventory.vms).filter(function(x){return x.id===v.id;})[0];
     var tr=planTrack(v,p);var nx=tr.querySelector('.vm-track-next');if(nx){nx.remove();}td.appendChild(tr);
-    td.appendChild(acPanel({name:v.name,key:'mp:'+v.id,hyperVId:v.hyperVId,host:acHostOf(v.notes)||st.node||(v.ha&&v.ha.owner)||'',planId:p.id,vmId:v.id,pv:v,cluster:!!st.cluster,fixOff:st.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:!(inv&&(inv.source==='hyperv'||inv.source==='nutanix'||inv.source==='hypercore')),oldWhere:acOldWhere(inv,p,v.oldVM),notes:v.notes,error:v.error,
+    td.appendChild(acPanel({name:v.name,key:'mp:'+v.id,hyperVId:v.hyperVId,host:acHostOf(v.notes)||st.node||(v.ha&&v.ha.owner)||'',planId:p.id,vmId:v.id,pv:v,cluster:!!st.cluster,fixOff:st.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:['hyperv','nutanix','hypercore'].indexOf((inv&&inv.source)||mpSourceOf(v))<0,oldWhere:acOldWhere(inv,p,v.oldVM,mpSourceOf(v)),notes:v.notes,error:v.error,
       refresh:function(){if(typeof mpLoad==='function'){mpLoad();}},extra:function(row){mpConsoleButtons(row,v);}}));
     if(mpDiagOffered(v)&&p.id){td.appendChild(mpDiagBox(v,p.id,function(){if(typeof mpLoad==='function'){mpLoad();}}));}
     return td;
@@ -43274,7 +43356,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // The step strip, the Usable copy pill, the row's quick actions and its
     // consoles stay (Tasks lists them); the messages give way to the checklist.
     st.textContent='';var acts=keep.filter(function(n){return n.classList.contains('dp-actions');});keep.forEach(function(n){if(acts.indexOf(n)<0){st.appendChild(n);}});
-    st.appendChild(acPanel({name:r.name,key:'as:'+r.key,hyperVId:pv?pv.hyperVId:'',host:pv?(acHostOf(pv.notes)||s.node||''):'',planId:p?p.id:'',vmId:pv?pv.id:'',pv:pv,cluster:!!s.cluster,fixOff:s.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:r.kind==='plan',oldWhere:acOldWhere(null,p,pv&&pv.oldVM),notes:pv?pv.notes:[],
+    st.appendChild(acPanel({name:r.name,key:'as:'+r.key,hyperVId:pv?pv.hyperVId:'',host:pv?(acHostOf(pv.notes)||s.node||''):'',planId:p?p.id:'',vmId:pv?pv.id:'',pv:pv,cluster:!!s.cluster,fixOff:s.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:r.kind==='plan'&&['hyperv','nutanix','hypercore'].indexOf(mpSourceOf(pv))<0,oldWhere:acOldWhere(null,p,pv&&pv.oldVM,mpSourceOf(pv)),notes:pv?pv.notes:[],
       refresh:function(){asLoad();if(typeof mpLoad==='function'&&mpState){mpLoad();}},extra:function(row){row.appendChild(rbOnlySlot(r.name));}}));
     if(pv&&p&&mpDiagOffered(pv)){st.appendChild(mpDiagBox(pv,p.id,function(){if(typeof mpLoad==='function'){mpLoad();}asLoad();}));}
     acts.forEach(function(n){st.appendChild(n);});
@@ -43479,6 +43561,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var target=s.remoteHost?'Hyper-V host '+(s.node||s.remoteHost):'This Hyper-V host',targetSub='From '+(p.server||'the source')+(s.remoteHost&&s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?', in '+s.remoteHost:'')+(s.remoteHost?', run from this computer':'');
     var old=[];if(s.disconnectSource){old.push('network disconnected');}if(!s.keepSourceName){old.push('renamed MIGRATED'+(s.renameAfterHours?' after '+mpRenameWindowText(s.renameAfterHours):''));}
     var own=vms.filter(function(v){return ovOwnKeys(v).length;}).length;
+    var nets=mpPlanNetworks(p),netTo=nets.map(function(n){return mpNetText(n)+': '+(mpNetOff(n)?'stays disconnected':(trimText(n.targetName)||'chosen at the cutover')+(trimText(n.targetVlan)?', VLAN '+trimText(n.targetVlan):''));});
     var thr=String(p.throttle||'no limit');
     var list=[
       ['target','Moves to',target,targetSub],
@@ -43487,10 +43570,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       ['bandwidth','Bandwidth',thr.charAt(0).toUpperCase()+thr.slice(1),/business/i.test(thr)?'Business hours are Monday to Friday':'Copies may use the full network'],
       ['ha','High availability',s.cluster?'Yes, clustered':'No',s.cluster?'New VMs join the failover cluster':'New VMs run on one host'],
       ['oldvm','Old VM after cutover',old.length?old.join(', ').replace(/^./,function(c){return c.toUpperCase();}):'Left as it is',s.ejectMedia?'CD/DVD images are ejected before copying':'Shut down and kept for roll back'],
-      ['fixup','New VMs',s.fixUp?'Fixed up automatically':'Fixed up by hand',s.fixUp?'IP settings, VMware Tools, drivers and activation':'Use Prepare and fix up on each VM'],
+      ['fixup','New VMs',!s.fixUp?'Fixed up by hand':s.fixUpOffline?'Fixed up automatically':'Need a guest account',!s.fixUp?'Use Prepare and fix up on each VM':s.fixUpOffline?'IP settings, VMware Tools, drivers and activation':'Without one they are not fixed up'],
       ['start','After cutover',s.startVms?'New VMs start':'New VMs stay off',s.keepMac?'Each adapter keeps its MAC address':'Adapters get new MAC addresses'],
+      nets.length?['networks','Networks',nets.length===1?netTo[0]:vmPlural(nets.length,'network'),nets.length===1?'Where the new VMs connect':netTo.join('; ')]:null,
       ['test','Test VMs',s.testSwitch?'On '+s.testSwitch:'Disconnected',s.testSwitch?'Test VMs join this switch':'Production is never touched by a test']
-    ];
+    ].filter(Boolean);
     list.forEach(function(c){
       var card=el('div','mp-setcard');card.setAttribute('data-mp-set',c[0]);
       card.appendChild(el('span','mp-setcard-label',c[1]));
@@ -43807,7 +43891,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!plans.length&&!vms.length){return '';}var all=plans.map(function(n){return 'the plan '+n;}).concat(vms);
     return 'Paused: '+all.join(', ')+'. A cutover at a set time does not start until you press Resume.';
   }
-  function mpCutWhoFull(){var off=vmOffNetworkText(mpGroupVMs()),held=mpCutPausedText();return mpCutWhoText()+(off?'. '+off:'')+(held?(off?' ':'. ')+held:'');}
+  function mpCutWhoFull(){var off=vmCutNotes(mpGroupVMs()).join(' '),held=mpCutPausedText();return mpCutWhoText()+(off?'. '+off:'')+(held?(off?' ':'. ')+held:'');}
   function mpCutOpenForm(){if(!mpChosenIds().length){return;}cfmClear(byId('mpConfirm'));cutAtFresh('mpCutAt',mpChosenIds().slice().sort().join('|'));vmSetStatus('mpCutStatus','',false);byId('mpCutWho').textContent=mpCutWhoFull();actShow(byId('mpCutForm'),true);syncMpButtons();if(typeof mpCutLoadEstimate==='function'){mpCutLoadEstimate();}var c=byId('mpConfirmTick')||byId('mpConfirm');if(c&&!c.disabled&&c.offsetParent){c.focus();}else{byId('mpCutNow').focus();}}
   function syncMpButtons(){
     var p=mpViewPlan(),ids=mpChosenIds();
@@ -43900,7 +43984,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var p=mpPlan();if(!p){return;}bo.drawn=boKey(p);var run=boRunOf(p),live=run&&(run.state==='running'||run.state==='hold')?run:null;
     byId('boTitle').textContent='Boot order: '+p.name;
     var box=byId('boGroups');box.textContent='';var used={};bo.groups.forEach(function(g){g.vms.forEach(function(id){used[id]=1;});});
-    var free=vmArr(p.vms).filter(function(v){return !used[v.id]&&v.state!=='done'&&!v.rolledBack;});
+    var free=vmArr(p.vms).filter(function(v){return !used[v.id]&&v.state!=='done'&&(!v.rolledBack||!!mpTime(v.rolledBack.again));});
     if(!bo.groups.length){box.appendChild(el('p','vm-note','No groups yet. Suggest from roles and waves, or add a group.'));}
     bo.groups.forEach(function(g,i){
       var card=el('div','bo-group');card.setAttribute('data-bo-group',String(i));
@@ -43935,7 +44019,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // boPollRender redraws the open dialog for a poll only when something it
   // shows changed, and never while the person is in one of its group fields,
   // which a redraw would take away (it redraws once they leave the groups).
-  function boKey(p){return JSON.stringify([bo.groups,boRunOf(p)||null,vmArr(p.vms).map(function(v){return [v.id,v.name,v.state,!!v.rolledBack];})]);}
+  function boKey(p){return JSON.stringify([bo.groups,boRunOf(p)||null,vmArr(p.vms).map(function(v){return [v.id,v.name,v.state,!!v.rolledBack&&!mpTime(v.rolledBack.again)];})]);}
   function boPollRender(p){if(bo.drawn===boKey(p)){return;}var box=byId('boGroups'),a=document.activeElement;if(a&&box.contains(a)&&a!==box){bo.later=true;return;}boRender();}
   byId('boGroups').addEventListener('focusout',function(e){if(!bo.later||(e.relatedTarget&&byId('boGroups').contains(e.relatedTarget))){return;}bo.later=false;var p=mpPlan();if(p&&byId('boDialog').open){boPollRender(p);}});
   function boSave(){var p=mpPlan();if(!p){return;}var groups=bo.groups.filter(function(g){return g.vms.length;});
@@ -43984,6 +44068,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     mpCutOpenForm();});
   byId('mpPickAll').addEventListener('click',function(){Array.prototype.forEach.call(document.querySelectorAll('#mpPicker input[data-mp-pick]'),function(cb){if(!cb.disabled&&cb.parentNode.querySelector('.run-ready')){mpPicks[cb.getAttribute('data-mp-pick')]=true;}});renderMpPicker();});
   byId('mpMarkSource').addEventListener('change',function(){byId('mpRenameAfter').disabled=!byId('mpMarkSource').checked;});
+  byId('mpFixUp').addEventListener('change',function(){byId('mpFixUpOffline').disabled=!byId('mpFixUp').checked;});
   byId('mpCancelNew').addEventListener('click',function(){mpEditing=null;mpPickText='';byId('mpPickFilter').value='';renderMp();});
   // A list of VMs (plan_csv.go, action importList): every row is checked
   // against the inventory and the plans; good rows tick their VM with its
@@ -44006,7 +44091,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var s=mpSettingsFromForm();
     if(byId('mpStartMode').value==='at'&&!s.startAt){vmSetStatus('mpNewStatus','Choose when the first copies start.',true);return;}
     if(isNaN(s.throttle.businessMbps)||isNaN(s.throttle.limitMbps)){vmSetStatus('mpNewStatus','Type the bandwidth limits as numbers of Mbps (0 for none).',true);return;}
-    if(mpEditing&&mpEditing.id){mpPost({action:'update',id:mpEditing.id,settings:s},'mpNewStatus',function(err){if(!err){mpEditing=null;}});return;}
+    if(mpEditing&&mpEditing.id){var nets=mpNetworksChanged(),upd={action:'update',id:mpEditing.id,settings:s};if(nets){upd.networks=nets;}mpPost(upd,'mpNewStatus',function(err){if(!err){mpEditing=null;}});return;}
     var ids=Object.keys(mpPicks).filter(function(k){return mpPicks[k];});
     if(!trimText(byId('mpName').value)){vmSetStatus('mpNewStatus','Name the plan.',true);return;}
     if(!ids.length){vmSetStatus('mpNewStatus','Choose the VMs for the plan.',true);return;}
@@ -44088,7 +44173,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('mpDelete').addEventListener('click',function(){var p=mpPlan();if(!p){return;}
     openMigrateDialog({title:'Delete the plan '+p.name,understand:'I understand the plan '+p.name+' is deleted and its schedules stop',path:'/api/plans',field:'confirm',body:{action:'delete',id:p.id},expected:p.name,label:'Type the plan name to confirm',button:'Delete plan',
       paragraphs:['The plan stops syncing and its scheduled cutovers are cancelled. Copied disks and created VMs are left in place.'],after:function(){mpSelected='';mpLoad();}});});
-  function mpCutAsk(at,fn){var n=mpChosenIds().length,nm=[];mpGroups().forEach(function(g){nm=nm.concat(g.names);});cfmAsk({names:nm,title:'Cut over '+vmPlural(n,'VM'),text:['Each chosen VM\'s guest is shut down'+(at?' at '+at:' now')+', its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it.'].concat(vmOffNetworkText(mpGroupVMs())||[]).concat(at&&mpCutPausedText()||[]),button:at?'Schedule cutover':'Cut over now'},fn);}
+  function mpCutAsk(at,fn){var n=mpChosenIds().length,nm=[];mpGroups().forEach(function(g){nm=nm.concat(g.names);});cfmAsk({names:nm,title:'Cut over '+vmPlural(n,'VM'),text:['Each chosen VM\'s guest is shut down'+(at?' at '+at:' now')+', its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it.'].concat(vmCutNotes(mpGroupVMs())).concat(at&&mpCutPausedText()||[]),button:at?'Schedule cutover':'Cut over now'},fn);}
   function mpCutAll(at){var gs=mpGroups();if(!gs.length){return;}mpPostEach(gs.map(function(g){return {action:'cutover',id:g.p.id,vmIds:g.ids,at:at,confirm:mpConfirmFor(g.p)};}),'mpStatus',function(err,data){vmSetStatus('mpCutStatus',err||'',!!err,data);if(!err){cfmClear(byId('mpConfirm'));actShow(byId('mpCutForm'),false);mpRowsChosen={};}});}
   byId('mpCutNow').addEventListener('click',function(){if(mpViewPlan()){mpCutAsk('',function(){mpCutAll('now');});}});
   byId('mpCutSchedule').addEventListener('click',function(){if(mpViewPlan()&&byId('mpCutAt').value){mpCutAsk(fmtWhen(new Date(byId('mpCutAt').value)),function(){mpCutAll(new Date(byId('mpCutAt').value).toISOString());});}});
