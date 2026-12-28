@@ -174,6 +174,23 @@ Remove-Item -LiteralPath $lockedPath
 $sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-after-locked'
 Assert ($sync.code -eq 0 -and $sync.result.shares[0].verify.result -eq 'pass') 'The next copy passes once the file is free'
 
+# --- A bandwidth limit (rule 597) ------------------------------------------------
+$probe = Join-Path $root 'Probe'; $probeTo = Join-Path $root 'ProbeTo'
+New-Item -ItemType Directory -Path $probe -Force | Out-Null
+$random = New-Object byte[] (32MB); (New-Object Random 7).NextBytes($random)
+[IO.File]::WriteAllBytes((Join-Path $probe 'a.bin'), $random)
+for ($i = 1; $i -le 200; $i++) { [IO.File]::WriteAllBytes((Join-Path $probe ('s' + $i + '.bin')), (New-Object byte[] 20480)) }
+$probeFrom = '\\' + $env:COMPUTERNAME + '\' + ($probe -replace '^(.):', '$1$')
+foreach ($set in @(@(), @('/MT:4'), @('/MT:4', '/IPG:4'), @('/IPG:1'), @('/IPG:2'), @('/IPG:4'), @('/IPG:16'), @('/IPG:40'), @('/IPG:4', '/B', '/COMPRESS'), @('/IPG:4', '/J'), @('/IORATE:4M'), @('/IORATE:4M', '/MT:4'), @('/IORATE:4M', '/IOMAXSIZE:64K'))) {
+    if (Test-Path -LiteralPath $probeTo) { Remove-Item -LiteralPath $probeTo -Recurse -Force }
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $said = & robocopy.exe $probeFrom $probeTo /E /R:0 /W:0 /NP /NDL /NFL /BYTES @set
+    $code = $LASTEXITCODE; $seconds = $watch.Elapsed.TotalSeconds
+    Write-Host ('PROBE ' + ($set -join ' ') + ' exit ' + $code + ' ' + $seconds.ToString('0.0') + ' s ' + (36MB * 8 / 1e6 / $seconds).ToString('0') + ' Mbps')
+    if ($code -ge 8) { $said | ForEach-Object { Write-Host ('  | ' + $_) } }
+}
+& robocopy.exe '/?' | Select-String 'IPG|IORATE|IOMAX|THRESH|COMPRESS|/MT' | ForEach-Object { Write-Host ('PROBE ' + $_) }
+
 $cancel = Join-Path $OutputDirectory 'stop'
 Set-Content -LiteralPath $cancel -Value 'stop'
 $sync = Invoke-Engine 'Sync' @{ PlanPath = $plan; CancelPath = $cancel } 'sync-canceled'
