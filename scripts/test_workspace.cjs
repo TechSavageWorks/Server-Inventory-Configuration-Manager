@@ -3070,6 +3070,16 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The step that waits is the next step in Tasks, not Log (rule 550).
   {const fix=(await pane.locator('.ac-steps .primary-button').first().textContent()).trim();await f.page.waitForFunction(l=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&b.getAttribute('data-label')===l;},fix);}
   await f.page.screenshot({path:out+'/details-pane-servers-1440x1000.png'});
+  // Windows never answered the fix-up: the way on is to find out why (rule 578).
+  Object.assign(f.state.vmware.fixups[0],{noWindows:true,finished:now,message:'Windows is not running in DC01.'});
+  await f.page.locator('#asPane [data-ac-diagnose]').first().click({timeout:15000});
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagnose');i++){await f.page.waitForTimeout(100);}
+  assert.equal(f.planCalls.find(c=>c.body.action==='diagnose').body.vmIds[0],'vm-0');
+  f.plans.plans[0].vms[0].diag={at:new Date(Date.now()+1000).toISOString(),level:'fail',headline:'Secure Boot is set up for Linux.',findings:[{code:'secureboot',level:'fail',fix:'secureBoot',say:'Secure Boot is set up for Linux.'}]};
+  await f.page.locator('#asPane [data-ac-diagshow]').first().click({timeout:15000});
+  {const b=await f.page.locator('#asPane [data-mp-diagsb]').boundingBox(),p=await f.page.locator('#asPane .dp-body').boundingBox();assert(b&&b.y>=p.y&&b.y<p.y+p.height,'the finding and its fix come into view');}
+  delete f.plans.plans[0].vms[0].diag;Object.assign(f.state.vmware.fixups[0],{noWindows:false,message:'DC01 was not fixed up: the guest account was refused.'});
+  await f.page.locator('#asPane [data-ac-step="fixup"] [data-vm-fixup-offline], #asPane [data-ac-step="fixup"] [data-vm-fixup-run]').first().waitFor({timeout:15000});
   await layoutAt(f,'All jobs and servers with the details pane');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});

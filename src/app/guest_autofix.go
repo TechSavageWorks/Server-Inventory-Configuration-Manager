@@ -156,6 +156,9 @@ type guestFixStatus struct {
 	// waiting (Windows' own error text), and LastTryAt when.
 	LastTry   string    `json:"lastTry,omitempty"`
 	LastTryAt time.Time `json:"lastTryAt,omitempty"`
+	// NoWindows is true for a failed fix-up that Windows never answered, so
+	// the way on is to find out why it does not start.
+	NoWindows bool `json:"noWindows,omitempty"`
 }
 
 // guestFixBoard keeps the latest fix-up of each VM for the page. Once
