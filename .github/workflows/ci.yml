@@ -120,10 +120,10 @@ jobs:
         run: go test -count=1 ./...
   ui:
     # The workspace checks against the production HTML and CSP in Linux
-    # Chromium, split in three with SIMM_SHARD (the Windows jobs repeat them in
+    # Chromium, split in four with SIMM_SHARD (the Windows jobs repeat them in
     # Edge). Pinned to 24.04: Playwright 1.58.2 cannot install Chromium on
     # ubuntu-latest (26.04).
-    name: ui (${{ matrix.shard }}/3)
+    name: ui (${{ matrix.shard }}/4)
     needs: plan
     if: needs.plan.outputs.linux == 'true'
     runs-on: ubuntu-24.04
@@ -131,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -146,9 +146,9 @@ jobs:
           bash scripts/ci_ubuntu_sources.sh
           npm install --prefix build/ui-tools playwright@1.58.2 --no-audit --no-fund
           npx --prefix build/ui-tools playwright install --with-deps chromium
-      - name: Workspace checks in Chromium, part ${{ matrix.shard }} of 3
+      - name: Workspace checks in Chromium, part ${{ matrix.shard }} of 4
         env:
-          SIMM_SHARD: ${{ matrix.shard }}/3
+          SIMM_SHARD: ${{ matrix.shard }}/4
         run: |
           export NODE_PATH=$(realpath build/ui-tools/node_modules)
           chrome=$(node -e "console.log(require('playwright').chromium.executablePath())")

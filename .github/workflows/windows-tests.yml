@@ -79,7 +79,7 @@ jobs:
           retention-days: 7
 
   browser:
-    # The workspace checks in Edge (split in three with SIMM_SHARD) and the
+    # The workspace checks in Edge (split in four with SIMM_SHARD) and the
     # report, icon and shutdown browser checks.
     name: browser (${{ matrix.part }})
     runs-on: ${{ fromJSON(inputs.runner) }}
@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.quick && '["preview"]' || '["workspace-1","workspace-2","workspace-3","reports"]') }}
+        part: ${{ fromJSON(inputs.quick && '["preview"]' || '["workspace-1","workspace-2","workspace-3","workspace-4","reports"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -107,7 +107,7 @@ jobs:
         shell: powershell
         run: |
           $env:NODE_PATH=(Resolve-Path .\build\ui-tools\node_modules).Path
-          $env:SIMM_SHARD=('${{ matrix.part }}' -replace '^workspace-','')+'/3'
+          $env:SIMM_SHARD=('${{ matrix.part }}' -replace '^workspace-','')+'/4'
           node .\scripts\test_workspace.cjs
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Preview pictures for the release (quick set)
