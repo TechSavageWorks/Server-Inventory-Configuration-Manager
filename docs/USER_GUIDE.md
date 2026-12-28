@@ -23,6 +23,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [The Jobs list](#the-jobs-list)
 - [Migration history and cutover time estimates](#migration-history-and-cutover-time-estimates)
 - [Try the console in the browser](#try-the-console-in-the-browser)
+- [A new VM that does not start](#a-new-vm-that-does-not-start)
 - [Roll back a cutover](#roll-back-a-cutover)
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
@@ -1195,6 +1196,10 @@ Try [Make it permanent in the demo console](https://migrationmanager.techsavage3
 To try a lost reply in the [SQL Server demo console](https://migrationmanager.techsavage3d.com/demo/?example=native-replication&mode=native-sql&scenario=reply), choose **Native replication**, pause the fictional job, select SQL Server, and enter **FinanceAG** and **Finance**. After setup, choose **Check again** to find the operation, then **Refresh**. Review the handoff before ending monitoring. Clients keep using DB01 throughout.
 
 To try the console controls with a fictional job, open the [Windows cutover](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover), [folder failover](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover), [test VM](https://migrationmanager.techsavage3d.com/demo/?example=test-copy) or [one-click outage](https://migrationmanager.techsavage3d.com/demo/?example=outage&mode=one-click) example. Each opens a fresh fictional job. Try a [failed final drive pass](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover&scenario=final) or [folder address conflict](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover&scenario=network) to see the recovery messages in the console. [See the annotated walkthrough](https://migrationmanager.techsavage3d.com/tour/#simulator).
+
+## A new VM that does not start
+
+Open the VM in **Jobs**, choose the **Verify** tab and press **Diagnose start problem**. It reads the new VM and, while the VM is off, its disk, and changes nothing. Each finding says what stops Windows and offers a fix where the app has one. When Secure Boot is set up for Linux, **Correct Secure Boot and start it** corrects it, starts the VM and runs its fix-up. If nothing helps, roll the cutover back as described below.
 
 ## Roll back a cutover
 

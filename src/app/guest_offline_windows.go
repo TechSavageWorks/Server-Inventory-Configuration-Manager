@@ -128,8 +128,9 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 	go func() {
 		defer a.endCriticalOperation()
 		log := func(text string) { a.vmwareLogFor(vm.Name, "%s", text) }
+		noWindows := false
 		finish := func(state, message string, report *guestAutoFixReport) {
-			status := guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: guestOfflineVia, State: state, Message: message, Started: now, Finished: time.Now().UTC()}
+			status := guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: guestOfflineVia, State: state, Message: message, Started: now, Finished: time.Now().UTC(), NoWindows: noWindows}
 			if report != nil {
 				status.Steps = report.Steps
 			}
@@ -161,6 +162,7 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 		}
 		if err != nil {
 			if stage.NoWindows {
+				noWindows = true
 				finish(guestFixFailed, err.Error(), nil)
 			} else {
 				finish(guestFixFailed, vm.Name+" was not fixed up offline: "+err.Error()+cause, nil)

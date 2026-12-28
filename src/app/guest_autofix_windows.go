@@ -536,7 +536,9 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 			a.checkpointBeforeFixup(vm.Name, hyperVID, host)
 		}
 		a.vmwareLogFor(vm.Name, "Fixing up %s through %s once Windows answers.", vm.Name, via)
+		answered := false
 		raw, err := a.runGuestRemoteWith(target, "AutoFixup", plan, guestRemoteExtra{WaitSeconds: int(wait / time.Second), VMID: hyperVID, Started: func() {
+			answered = true
 			a.fixups.Update(vm.Name, guestFixRunning, "Windows answers; fixing up "+vm.Name+".")
 		}, Waiting: func(reason string) { a.fixups.Tried(vm.Name, reason) }, LogVM: vm.Name, OldVM: &vm})
 		target.password = ""
@@ -556,6 +558,7 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 			message = guestFixSummary(vm.Name, state, report)
 		}
 		status := guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: via, State: state, Message: message, Finished: time.Now().UTC()}
+		status.NoWindows = err != nil && !answered && !strings.Contains(err.Error(), "refused the account")
 		if previous := a.fixups.Get(vm.Name); previous != nil {
 			status.Started = previous.Started
 		}
