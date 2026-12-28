@@ -102,3 +102,22 @@ func TestAfterCutoverChecklist(t *testing.T) {
 		t.Fatal(gotVM, gotHost)
 	}
 }
+
+// Details has an Old VM part when something was read of the old VM or vCenter
+// can be asked, as in the page; never for a Hyper-V VM that nothing is known of.
+func TestDetailsNameTheOldVMOnlyWhenThereIsOne(t *testing.T) {
+	for _, w := range []struct {
+		source string
+		old    bool
+		want   bool
+	}{{"", false, true}, {"hyperv", false, false}, {"hyperv", true, true}} {
+		v := &PlanVMMore{Name: "APP01"}
+		if w.old {
+			v.OldVM = &struct{}
+		}
+		c := &acCtx{j: &Jobs{}, r: JobRow{Source: w.source}, p: &PlanMore{ID: "p1"}, v: v}
+		if got := containsStr(c.detailNames(), "Old VM"); got != w.want {
+			t.Errorf("%+v: %v", w, got)
+		}
+	}
+}

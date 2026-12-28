@@ -1021,7 +1021,7 @@ func (c *acCtx) detailNames() []string {
 	if len(c.v.Roles) > 0 || c.rc != nil {
 		names = append(names, "Role checks")
 	}
-	if c.move == nil {
+	if c.oldPart() {
 		names = append(names, "Old VM")
 	}
 	if c.cluster && c.move == nil {
@@ -1168,8 +1168,7 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 		}
 		sec("Role checks", rk...)
 	}
-	// Old VM. Move VMs' own cutover has no plan to read it again for.
-	if c.move == nil {
+	if c.oldPart() {
 		sec("Old VM", c.oldLines(note)...)
 	}
 	if c.cluster && c.move == nil {
@@ -1223,6 +1222,12 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 		sec("Notes", nw...)
 	}
 	return kids
+}
+
+// oldPart says whether Details has an Old VM part: something was read of it,
+// or vCenter can be asked. Move VMs' own cutover has no plan to read it for.
+func (c *acCtx) oldPart() bool {
+	return c.move == nil && (c.v.OldVM != nil || !c.noVCenter())
 }
 
 // oldLines is Details' Old VM part: what was last read of it, and reading
