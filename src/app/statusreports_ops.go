@@ -20,7 +20,7 @@ func srBuildSchedule(doc *srDoc, s *srScope) {
 	scheduled, ready, notReady, unscheduled := 0, 0, 0, 0
 	for _, pv := range s.planVMs {
 		vm := pv.VM
-		if !vm.CutOver.IsZero() || vm.RolledBack != nil {
+		if !vm.CutOver.IsZero() || mbRolledBackHeld(&vm.mbVM) {
 			continue
 		}
 		if !vm.CutoverAt.IsZero() && !s.inRange(vm.CutoverAt) {

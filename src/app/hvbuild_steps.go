@@ -2126,6 +2126,8 @@ func hvBuildNetworkMap(plan hvBuildPlan) map[string]vmNetworkMap {
 func hvBuildApplyNetworkMap(build hvBuildPlan, migration vmPlan) (vmPlan, int) {
 	mapping := hvBuildNetworkMap(build)
 	changed := 0
+	// A copy: the caller still compares with the map as it was.
+	migration.Networks = append([]vmNetworkMap(nil), migration.Networks...)
 	for index := range migration.Networks {
 		entry, ok := mapping[strings.ToLower(migration.Networks[index].Source)]
 		if !ok {

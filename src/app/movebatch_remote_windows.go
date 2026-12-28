@@ -79,7 +79,7 @@ func (t *mbHostTarget) remotePlaceOn(plan *mbPlan, vm *mbVM, info *hvRemoteInfo,
 func (t *mbHostTarget) remoteDraft(plan *mbPlan, inventory *vmInventory, m vmMachine, vm *mbVM, info *hvRemoteInfo, vmLocal string, disks []string, log func(string)) (*vmHyperVPlan, []vmNetwork, vmHyperVOptions, error) {
 	a := t.a
 	a.mu.Lock()
-	switches, networks := vmMoveNetworkMap(inventory, a.vmware.planFor(plan.Server))
+	switches, networks := vmMoveNetworkMap(inventory, mbNetworkPlan(plan, a.vmware.planFor(plan.Server)))
 	a.mu.Unlock()
 	switches, notes := vmAutoSwitches(switches, m, hvRemoteSwitchNames(info))
 	if log != nil {

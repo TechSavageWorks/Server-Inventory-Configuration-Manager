@@ -189,6 +189,12 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 		}
 		if options.KeepMAC && vmMACPattern.MatchString(nic.MAC) {
 			adapter.MAC = strings.ToUpper(strings.NewReplacer(":", "", "-", "").Replace(nic.MAC))
+			if adapter.MAC == "000000000000" {
+				adapter.MAC = ""
+			}
+		}
+		if options.KeepMAC && adapter.MAC == "" && vm.Source == vmSourceHyperV {
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s has no MAC address on the old host, because the VM was not started since the adapter was added. The new adapter gets its own.", vmNICName(nic)))
 		}
 		plan.Adapters = append(plan.Adapters, adapter)
 	}
@@ -299,6 +305,13 @@ func (p *vmHyperVPlan) Script() string {
 		line("$vm = Hyper-V\\New-VM -Name $name -Generation %d -MemoryStartupBytes %d -NoVHD", p.Generation, p.MemoryBytes)
 	}
 	line("try {")
+	// First: when a later step fails, the note is how the next cutover knows
+	// the VM as its own and offers to clean it up (mbJudgeLeftover).
+	notes := p.Notes
+	if notes == "" {
+		notes = "Moved here by Server Inventory and Migration Manager."
+	}
+	line("  Hyper-V\\Set-VM -VM $vm -Notes %s", vmPSQuote(notes))
 	line("  Hyper-V\\Set-VMProcessor -VM $vm -Count %d", p.CPUs)
 	if p.DynamicMinBytes > 0 {
 		line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $true -MinimumBytes %d -StartupBytes %d -MaximumBytes %d", p.DynamicMinBytes, p.MemoryBytes, p.DynamicMaxBytes)
@@ -339,11 +352,6 @@ func (p *vmHyperVPlan) Script() string {
 			line("  Hyper-V\\Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Access -VlanId %d", adapter.VLAN)
 		}
 	}
-	notes := p.Notes
-	if notes == "" {
-		notes = "Moved here by Server Inventory and Migration Manager."
-	}
-	line("  Hyper-V\\Set-VM -VM $vm -Notes %s", vmPSQuote(notes))
 	// Guest Service Interface is off by default on Hyper-V; it lets
 	// Copy-VMFile and the console's file transfer reach the guest. Found by
 	// its ID (names are localized); a host that refuses leaves it off

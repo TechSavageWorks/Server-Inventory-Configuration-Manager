@@ -160,7 +160,7 @@ type srMoved struct {
 // is this one (by Hyper-V ID, else by name).
 func srMovedFor(s *srScope, vm vmMachine) srMoved {
 	for _, pv := range s.planVMs {
-		if pv.VM.CutOver.IsZero() || pv.VM.RolledBack != nil {
+		if pv.VM.CutOver.IsZero() || mbRolledBackHeld(&pv.VM.mbVM) {
 			continue
 		}
 		if (pv.VM.HyperVID != "" && strings.EqualFold(pv.VM.HyperVID, vm.ID)) || strings.EqualFold(pv.VM.Name, vm.Name) {

@@ -94,6 +94,9 @@ type vmPlan struct {
 	// empty, plans saved by 3.2.35 and earlier) or "rolling".
 	Scenario string         `json:"scenario,omitempty"`
 	Rolling  *vmRollingPlan `json:"rolling,omitempty"`
+	// ownNetworks are the networks of VMs in a migration plan, by VM, for
+	// the runbook (mbRunner.PlanNetworks).
+	ownNetworks map[string][]vmNetworkMap
 }
 
 type vmSizing struct {
@@ -230,21 +233,8 @@ func validateVMPlan(input vmPlan, inventory *vmInventory) (vmPlan, error) {
 	if !vmIsTarget(input.Target) {
 		return vmPlan{}, errors.New("Choose a migration target from the list.")
 	}
-	for _, item := range input.Networks {
-		if len(item.TargetName) > 128 || strings.ContainsAny(item.TargetName, "\x00\r\n") {
-			return vmPlan{}, fmt.Errorf("The target network name for %s is not valid.", item.Source)
-		}
-		vlan := strings.TrimSpace(item.TargetVLAN)
-		if !vmVLANPattern.MatchString(vlan) {
-			return vmPlan{}, fmt.Errorf("The target VLAN for %s must be a number from 1 to 4094, or empty for none.", item.Source)
-		}
-		if vlan != "" {
-			number := 0
-			fmt.Sscanf(vlan, "%d", &number)
-			if number < 1 || number > 4094 {
-				return vmPlan{}, fmt.Errorf("The target VLAN for %s must be a number from 1 to 4094, or empty for none.", item.Source)
-			}
-		}
+	if err := vmCheckNetworkMap(input.Networks); err != nil {
+		return vmPlan{}, err
 	}
 	for _, item := range input.Storage {
 		if len(item.Target) > 260 || strings.ContainsAny(item.Target, "\x00\r\n<>\"|?*") {
@@ -323,7 +313,10 @@ func (plan vmPlan) networkFor(source string) vmNetworkMap {
 }
 
 // adapterNetwork is where the plan connects one adapter, for the runbook.
-func (plan vmPlan) adapterNetwork(nic vmNIC) (vmNetworkMap, string) {
+func (plan vmPlan) adapterNetwork(vmID string, nic vmNIC) (vmNetworkMap, string) {
+	if own := plan.ownNetworks[vmID]; own != nil {
+		plan = *mbNetworkPlan(&mbPlan{Networks: own}, &plan)
+	}
 	mapped := plan.networkFor(nic.Network)
 	if nic.NotConnecting {
 		mapped = vmNetworkMap{NotConnected: true}
@@ -550,7 +543,7 @@ func buildRunbook(plan vmPlan, inventory *vmInventory) []vmRunbookWave {
 		}
 		item := vmRunbookVM{VM: vm, Entry: entry, Readiness: readiness}
 		for _, nic := range vm.NICs {
-			mapped, target := plan.adapterNetwork(nic)
+			mapped, target := plan.adapterNetwork(vm.ID, nic)
 			destination := vmNonEmpty(target, "(choose a network)")
 			if mapped.TargetVLAN != "" {
 				destination += ", VLAN " + mapped.TargetVLAN

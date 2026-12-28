@@ -29,6 +29,14 @@ func TestMigratedNameFitsVSphereAndIsNotDoubled(t *testing.T) {
 	if err != nil || !strings.HasSuffix(record.NewAnnotation, "\n\nkept note") || record.Annotation != "kept note" {
 		t.Fatalf("%+v %v", record, err)
 	}
+	// A note an earlier cutover left behind is not the person's own.
+	twice, err := vmMarkPlan("APP01", "APP01", "poweredOff", record.NewAnnotation, "HV02", time.Now())
+	if err != nil || twice.Annotation != "kept note" || strings.Count(twice.NewAnnotation, "MIGRATED ") != 1 {
+		t.Fatalf("%+v %v", twice, err)
+	}
+	if got := vmWithoutMigratedNote("MIGRATED from the old rack in 2019"); got != "MIGRATED from the old rack in 2019" {
+		t.Fatalf("a person's own note is gone: %q", got)
+	}
 }
 
 // After the final copy reaches 100% a cutover says it verifies, then that it

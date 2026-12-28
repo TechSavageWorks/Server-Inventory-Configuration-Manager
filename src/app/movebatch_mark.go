@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,6 +63,20 @@ func vmMigratedNote(name, target string, at time.Time) string {
 		uiWhen(at), vmMarkAppName, name, target, vmMarkAppName)
 }
 
+// vmMigratedNotePattern finds this application's own note at the start of a
+// VM's notes, however its time was written.
+var vmMigratedNotePattern = regexp.MustCompile(`^\s*MIGRATED [^\r\n]* by ` + regexp.QuoteMeta(vmMarkAppName) + `: [^\r\n]* removes this note\.\s*`)
+
+// vmWithoutMigratedNote is a VM's notes without the ones an earlier cutover
+// left. A note that stayed after a failed roll back would otherwise be
+// recorded as the person's own, and put back by every later roll back.
+func vmWithoutMigratedNote(annotation string) string {
+	for vmMigratedNotePattern.MatchString(annotation) {
+		annotation = vmMigratedNotePattern.ReplaceAllString(annotation, "")
+	}
+	return annotation
+}
+
 // vmMarkRecord is the JSON record saved before the old VM is marked.
 type vmMarkRecord struct {
 	VM            string             `json:"vm"`
@@ -84,6 +99,7 @@ func vmMarkPlan(current, name, powerState, annotation, target string, now time.T
 	if powerState != string(types.VirtualMachinePowerStatePoweredOff) {
 		return vmMarkRecord{}, errors.New("the VM is not powered off; it was not renamed")
 	}
+	annotation = vmWithoutMigratedNote(annotation)
 	note := vmMigratedNote(name, target, now)
 	if annotation != "" {
 		note += "\n\n" + annotation

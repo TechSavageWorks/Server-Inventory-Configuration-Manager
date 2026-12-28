@@ -2016,13 +2016,14 @@ func (a *application) handleHVBuildNetworkMap(response http.ResponseWriter, requ
 		hvBuildFail(response, http.StatusBadRequest, err.Error())
 		return
 	}
+	kept := a.keepPlanNetworks(migration, updated, inventory)
 	saveErr := a.saveVMwarePlan(updated)
 	a.mu.Lock()
 	if a.vmware.inventory == inventory {
 		a.vmware.plan = &updated
 	}
 	a.mu.Unlock()
-	result := map[string]any{"ok": true, "changed": changed}
+	result := map[string]any{"ok": true, "changed": changed, "keptPlans": kept}
 	if saveErr != nil {
 		result["warning"] = "The network map is in use but could not be saved for next time: " + saveErr.Error()
 	}

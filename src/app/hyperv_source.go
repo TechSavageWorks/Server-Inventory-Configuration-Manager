@@ -220,6 +220,12 @@ func hypervPowerState(state int) string {
 // hypervMAC formats Hyper-V's bare 12-digit MAC with colons.
 func hypervMAC(value string) string {
 	value = strings.ToLower(strings.NewReplacer("-", "", ":", "").Replace(strings.TrimSpace(value)))
+	if value == "000000000000" {
+		// An adapter added while the VM was off has no address until the VM
+		// starts. Taken for one, it stopped the creation of the new VM after
+		// the old one was shut down.
+		return ""
+	}
 	if len(value) != 12 {
 		return value
 	}
