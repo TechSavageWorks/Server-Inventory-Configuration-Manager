@@ -104,6 +104,18 @@ func TestDiagnoseCorrectsALinuxSecureBoot(t *testing.T) {
 	if f := mbDiagFinds(vm.Diag, "secureboot"); f == nil || f.Fix != "secureBoot" || vm.Diag.Headline != f.Say {
 		t.Fatalf("not named: %q %+v", vm.Diag.Headline, vm.Diag.Findings)
 	}
+	// Rolled back it is refused; migrated again and cut over, the earlier roll
+	// back no longer counts (rule 583).
+	back := func(rb *mbRollback) {
+		runner.mu.Lock()
+		mbFindVM(runner.plans[0], "vm-app01").RolledBack = rb
+		runner.mu.Unlock()
+	}
+	back(&mbRollback{At: *now})
+	if err := runner.BeginDiagSecureBoot(plan.ID, "vm-app01"); err == nil || target.secured != 0 {
+		t.Fatal("a rolled-back VM's new VM was started")
+	}
+	back(&mbRollback{At: *now, Again: *now})
 	if err := runner.BeginDiagSecureBoot(plan.ID, "vm-app01"); err != nil {
 		t.Fatal(err)
 	}

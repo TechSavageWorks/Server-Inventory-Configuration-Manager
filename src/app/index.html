@@ -9930,6 +9930,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               <label class="vm-field">Gap between waves<select id="asCutStagger"><option value="0">None: all at once</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1440">1 day</option></select></label>
             </div>
             <ul class="as-preview" id="asCutPreview" aria-label="When each wave cuts over"></ul>
+            <div class="vm-note hidden" id="asCutNotes" role="status"></div>
             <label class="vm-field as-narrow"><span id="asCutConfirmLabel">Type the number of servers to confirm</span><input id="asCutConfirm" type="text" inputmode="numeric" maxlength="4" spellcheck="false" autocomplete="off"></label>
             <div class="migrate-row"><button class="primary-button" id="asCutRun" type="button">Cut over</button><button class="secondary-button" data-as-cancel type="button">Cancel</button></div>
           </div></dialog>
@@ -12413,6 +12414,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(v.state==='waiting'){next=mpTime(v.nextSync)?'Next: first copy '+mpTime(v.nextSync)+'.':'Next: its first copy.';short='Waiting to copy';}
     else if(v.state==='copying'){next=v.seeded?'Syncing the changes.':'First copy running.';short=v.seeded?'Syncing':'First copy';}
     else if(v.state==='ready'&&plan&&plan.blocked){st[1]='warn';next='Not copying now, and it can\'t cut over: '+plan.blocked;short='Not copying';}
+    else if(v.state==='ready'&&mpTime(v.cutoverAt)&&(v.paused||plan&&plan.paused)){st[1]='warn';next='The cutover at '+mpTime(v.cutoverAt)+' does not start while '+(v.paused?'this VM':'the plan')+' is paused. Next: Resume.';short='Cutover waits: paused';}
     else if(v.state==='ready'){next=mpTime(v.cutoverAt)?'Next: cutover '+mpTime(v.cutoverAt)+'.':(mpTime(v.testedAt)?'Next: cut over when you are ready.':'Next: test it, then cut over.');short=mpTime(v.cutoverAt)?'Cutover '+mpTime(v.cutoverAt):(mpTime(v.testedAt)?'Ready to cut over':'Test, then cut over');}
     else if(mpTestEnding(v)){next='Removing the test VM and its test disks. Syncs resume by themselves afterwards.';short='Removing the test VM';}
     else if(mpTestOff(v)){next='The test VM did not start. Next: see the reason below, then End test and test again.';short='Test VM did not start';}
@@ -16971,7 +16973,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(r.dc){main.appendChild(el('div','migrate-detail warning','This is a domain controller. Roll back asks you to confirm separately, because starting the old copy can cause USN rollback.'));}
       if(r.state!=='done'&&r.window){main.appendChild(el('div','rb-line rb-window',r.window));}
       if(r.message){main.appendChild(el('div','migrate-detail'+(r.state==='done'?'':' warning'),r.message));}
-      if(vmArr(r.steps).length&&r.state!=='ready'){var ol=el('ol','rb-steps rb-done');vmArr(r.steps).forEach(function(s){ol.appendChild(el('li',s.state||'',s.title+(s.message?': '+s.message:'')));});main.appendChild(ol);}
+      if(vmArr(r.steps).length&&r.state!=='ready'){var ol=el('ol','rb-steps rb-done');vmArr(r.steps).forEach(function(s){ol.appendChild(el('li',s.state||'',(s.message?String(s.title||'').replace(/\.$/,'')+': '+s.message:s.title)));});main.appendChild(ol);}
       if(vmArr(r.manual).length){main.appendChild(el('div','rb-line','Do this by hand:'));var mo=el('ol','rb-steps');vmArr(r.manual).forEach(function(t){mo.appendChild(el('li','',t));});main.appendChild(mo);}
       if(!main.childNodes.length){main.appendChild(el('p','dp-empty','Nothing to do. Roll back is there if the new VM does not work.'));}
       split.appendChild(main);
@@ -37420,6 +37422,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var waves=[];list.forEach(function(r){if(waves.indexOf(r.wave||0)<0){waves.push(r.wave||0);}});waves.sort(function(a,b){return a-b;});
     return {list:list,start:start,groups:waves.map(function(w,i){return {wave:w,count:list.filter(function(r){return (r.wave||0)===w;}).length,at:new Date(start.getTime()+i*stagger*60000)};})};
   }
+  // What the person must know before the tick, in the window itself: with tick
+  // boxes no second question comes (rule 581).
+  function asCutNotes(list,at){
+    var plan=list.filter(function(r){return r.kind==='plan';}),off=vmOffNetworkText(plan.map(function(r){return r.vm;})),held=at?plan.filter(function(r){return r.state==='paused';}).map(function(r){return r.name;}):[];
+    return (off?[off]:[]).concat(held.length?['Paused: '+held.slice(0,6).join(', ')+(held.length>6?' and '+(held.length-6)+' more':'')+'. A cutover at a set time does not start until you press Resume.']:[]);
+  }
   function asFormSync(){
     var busy=asBusy||asBulkRunning();
     if(asForm==='install'){byId('asInstRun').disabled=busy||!trimText(byId('asInstHosts').value)||(asState&&asState.isAdministrator===false&&byId('asInstPlatform').value==='windows'&&!trimText(byId('asInstUser').value)&&false);}
@@ -37429,6 +37437,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var t=asCutTimes(),n=t.list.length,at=byId('asCutWhen').value==='at';byId('asCutAtField').classList.toggle('hidden',!at);
       var pv=byId('asCutPreview');pv.textContent='';
       if(!at||!isNaN(t.start.getTime())){t.groups.forEach(function(g,i){pv.appendChild(el('li','',(g.wave?'Wave '+g.wave:'No wave')+': '+vmPlural(g.count,'server')+' '+(i===0&&!at?'now':'at '+mpTime(g.at.toISOString()))));});}
+      var notes=asCutNotes(t.list,at).join(' ');if(byId('asCutNotes').textContent!==notes){byId('asCutNotes').textContent=notes;}byId('asCutNotes').classList.toggle('hidden',!notes);
       byId('asCutConfirmLabel').textContent='Type '+n+' (the number of servers) to confirm';
       byId('asCutRun').textContent=at?'Schedule cutover':'Cut over now';
       byId('asCutRun').disabled=busy||!n||!cfmOk(byId('asCutConfirm'),String(n),asKeys('cutover').join(','))||(at&&isNaN(t.start.getTime()));
@@ -38330,7 +38339,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('asCutRun').addEventListener('click',function(){
     var t=asCutTimes(),n=String(t.list.length),body={staggerMinutes:Number(byId('asCutStagger').value)||0,confirm:cfmVal(byId('asCutConfirm'),n)};
     if(byId('asCutWhen').value==='at'){if(isNaN(t.start.getTime())){vmSetStatus('asStatus','Choose the date and time of the first wave.',true);return;}body.at=t.start.toISOString();}
-    cfmAsk({names:t.list.map(function(r){return r.name;}),title:'Cut over '+vmPlural(t.list.length,'server'),text:['Each server is cut over through its own job or plan, wave by wave'+(body.at?', starting at '+mpTime(body.at):', starting now')+'. Replication jobs stop the listed services and send a last verified round; plan VMs are shut down and created on Hyper-V.'].concat(vmOffNetworkText(t.list.filter(function(r){return r.kind==='plan';}).map(function(r){return r.vm;}))||[]),button:body.at?'Schedule cutover':'Cut over now'},function(){asRun('cutover',body);});
+    cfmAsk({names:t.list.map(function(r){return r.name;}),title:'Cut over '+vmPlural(t.list.length,'server'),text:['Each server is cut over through its own job or plan, wave by wave'+(body.at?', starting at '+mpTime(body.at):', starting now')+'. Replication jobs stop the listed services and send a last verified round; plan VMs are shut down and created on Hyper-V.'].concat(asCutNotes(t.list,!!body.at)),button:body.at?'Schedule cutover':'Cut over now'},function(){asRun('cutover',body);});
   });
   byId('asTestRun').addEventListener('click',function(){var act=asForm,n=asApplies(act).length;cfmAsk({names:asApplies(act).map(function(r){return r.name;}),title:(act==='test'?'Start test VMs for ':'End the tests of ')+vmPlural(n,'server'),text:[act==='test'?'Each server gets a test VM named SERVER-TEST, one after another. Production is not changed.':'Each test VM and its test disks are removed, and syncs carry on.'],button:act==='test'?'Start test VMs':'End tests'},function(){asRun(act,{testSwitch:act==='test'?byId('asTestSwitch').value:'',confirm:cfmVal(byId('asTestConfirm'),String(n))});});});
   byId('asBulkStop').addEventListener('click',function(){request('POST','/api/servers',{action:'stop'},function(err){if(err){vmSetStatus('asStatus',err,true);}else{vmSetStatus('asStatus','Stopping after the server in progress.',false);}});});

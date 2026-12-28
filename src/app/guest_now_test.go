@@ -40,7 +40,7 @@ func TestRoundRecordsTheSettingsTheVMHasNow(t *testing.T) {
 // settings keep the inventory's time.
 func TestRoundKeepsTheRecordingWhenTheVMReportsNothing(t *testing.T) {
 	read := time.Date(2026, 12, 28, 4, 54, 0, 0, time.UTC)
-	vm := vmMachine{Name: "APP01", ID: "11111111-2222-4333-8444-555555555555", Source: vmSourceHyperV, NICs: []vmNIC{hypervNICFrom(guestNowNIC("192.0.2.1"), 0)}}
+	vm := vmMachine{Name: "APP01", ID: "11111111-2222-4333-8444-555555555555", PowerState: "poweredOn", Source: vmSourceHyperV, NICs: []vmNIC{hypervNICFrom(guestNowNIC("192.0.2.1"), 0)}}
 	kept := guestKeptFile{Path: "kept", At: read.Add(time.Hour).Format(time.RFC3339), MACs: []string{"00155D0A0001"}}
 	silent, bare := guestNowNIC(), guestNowNIC()
 	silent.GuestKnown = false
@@ -130,9 +130,59 @@ func TestEveryRoundReadsTheGuestSettings(t *testing.T) {
 		t.Error("a round does not record the VM's settings")
 	}
 	step, read := text("Move-HyperVVM.ps1"), text("Read-HyperVHost.ps1")
-	for _, part := range []string{"$config.DHCPEnabled", "$config.IPAddresses", "$config.Subnets", "$config.DefaultGateways", "$config.DNSServers", "guestKnown = $false", "staticMac = "} {
+	for _, part := range []string{"$config.DHCPEnabled", "$config.IPAddresses", "$config.Subnets", "$config.DefaultGateways", "$config.DNSServers", "guestKnown = $false", "staticMac = ", "$nic.port = [string]@($port.VirtualSystemIdentifiers)[0]"} {
 		if !strings.Contains(step, part) || !strings.Contains(read, part) {
 			t.Errorf("Move-HyperVVM.ps1 and Read-HyperVHost.ps1 must both read %s", part)
 		}
+	}
+}
+
+// For a VM that is off, Hyper-V answers "DHCP, no address". That is no
+// reading: it never replaces a recording, however new it is, and it is never
+// recorded as DHCP (rule 582; lab, 2026-12-28, fault 179).
+func TestAVMThatIsOffNeverCountsAsDHCP(t *testing.T) {
+	recorded := time.Date(2026, 12, 28, 13, 51, 11, 0, time.UTC)
+	read := recorded.Add(3 * time.Minute)
+	empty := hypervNICReport{Name: "Network Adapter", MAC: "00155D0A0001", GuestKnown: true, DHCP: true, Port: "2b0c7a11-0000-4000-8000-00000000000a"}
+	old := vmMachine{Name: "APP02", ID: "11111111-2222-4333-8444-555555555555", Source: vmSourceHyperV}
+	kept := guestKeptFile{Path: "kept", At: recorded.Format(time.RFC3339), MACs: []string{"00155D0A0001"}, Static: []string{"192.0.2.10/24"}}
+	off := hypervGuestNow(old, hypervGuestReport{PowerState: "poweredOff", NICs: []hypervNICReport{empty}})
+	if off.NICs[0].GuestKnown || off.NICs[0].DHCP {
+		t.Fatalf("a VM that is off reported its settings: %+v", off.NICs[0])
+	}
+	// The adapter's own GUID is known for a VM that is off too, and reaches the
+	// fix-up, which finds the adapter in Windows' registry by it.
+	if plan, err := guestAutoFixPlan(off, guestAutoFixDefaults()); err != nil || !strings.Contains(string(plan), `"oldPort":"2B0C7A11-0000-4000-8000-00000000000A"`) {
+		t.Errorf("the plan doesn't name the old adapter: %s %v", plan, err)
+	}
+	// A read saved by an earlier version still says that they are known.
+	saved := off
+	saved.NICs = []vmNIC{hypervNICFrom(empty, 0)}
+	for name, vm := range map[string]vmMachine{"now": off, "saved read": saved} {
+		use, at, note := guestRoundSettings(vm, off, nil, kept, read)
+		if use != nil || !at.Equal(recorded) || !strings.Contains(note, "are kept") {
+			t.Errorf("%s: the recording is replaced: %+v %s %q", name, use, at, note)
+		}
+		if use, _, note := guestRoundSettings(vm, off, nil, guestKeptFile{}, read); use != nil || !strings.Contains(note, "not known") {
+			t.Errorf("%s: DHCP is recorded for a VM that is off: %+v %q", name, use, note)
+		}
+	}
+	// Still starting: DHCP without an address says nothing about a VM that had a static one.
+	starting := hypervGuestNow(old, hypervGuestReport{PowerState: "poweredOn", NICs: []hypervNICReport{empty}})
+	if use, _, _ := guestRoundSettings(off, starting, nil, kept, read); use != nil {
+		t.Errorf("a starting VM replaced the recording: %+v", use)
+	}
+	// A running VM that really uses DHCP is recorded, and marked as confirmed.
+	leased := empty
+	leased.Addresses, leased.Subnets = []string{"192.0.2.77"}, []string{"255.255.255.0"}
+	use, at, note := guestRoundSettings(off, hypervGuestNow(old, hypervGuestReport{PowerState: "poweredOn", NICs: []hypervNICReport{leased}}), nil, kept, read)
+	if use == nil || note != "" {
+		t.Fatalf("a real change to DHCP is not recorded: %q", note)
+	}
+	if capture, err := vmGuestCaptureFromInventory(*use, at); err != nil || !capture.Confirmed || !capture.State.Adapters[0].Dhcp {
+		t.Fatalf("capture %+v %v", capture, err)
+	}
+	if capture, err := vmGuestCaptureFromInventory(saved, read); err == nil && capture.Confirmed {
+		t.Fatal("a read of a VM that is off is marked as confirmed")
 	}
 }

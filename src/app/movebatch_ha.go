@@ -273,7 +273,7 @@ func (r *mbRunner) HADue() []mbHADue {
 	out := []mbHADue{}
 	for _, plan := range r.plans {
 		for _, vm := range plan.VMs {
-			if !mbHAWanted(plan, vm) || vm.RolledBack != nil {
+			if !mbHAWanted(plan, vm) || mbRolledBackHeld(vm) {
 				continue
 			}
 			// A role read while it was not online (the VM still off, or
@@ -306,7 +306,7 @@ func (r *mbRunner) BeginHA(id, vmID string, add bool) error {
 	if vm.State != mbDone || vm.HyperVID == "" {
 		return fmt.Errorf("%s is not cut over yet", vm.Name)
 	}
-	if vm.RolledBack != nil {
+	if mbRolledBackHeld(vm) {
 		return fmt.Errorf("%s was rolled back", vm.Name)
 	}
 	if vm.HA != nil && vm.HA.State == mbHARunning && r.now().Sub(vm.HA.At) < mbHAStaleAfter {

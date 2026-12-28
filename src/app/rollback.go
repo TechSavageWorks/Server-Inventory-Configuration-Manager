@@ -297,7 +297,7 @@ func rbPlanSteps(rec rbRecord, options rbOptions) []rbStep {
 	if rec.New.Kind == "platform" {
 		stop = "Turn the new VM " + vmNonEmpty(rec.New.Name, rec.Name) + " off " + where
 	} else {
-		stop += "; disconnect its network adapters and stop it starting with the host. It is not deleted."
+		stop += "; disconnect its network adapters and stop it starting with the host (it is not deleted)"
 	}
 	steps = append(steps, rbStep{Key: "stop", Title: stop}, rbStep{Key: "check", Title: "Check the new VM is off before anything else happens, so its addresses are never used twice"})
 	switch rec.Source.Kind {
