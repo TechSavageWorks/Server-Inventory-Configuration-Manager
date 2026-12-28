@@ -8,7 +8,7 @@ import (
 
 func TestOutputTidyListsOnlyThisApplicationsOutput(t *testing.T) {
 	cases := map[string]bool{
-		"VMware_10.50.20.35":                     true,
+		"VMware_10.50.20.35":                        true,
 		"HyperV_HV-HOST01":                          true,
 		"HyperV-Build_Cluster_20261201_101010":      true,
 		"Verification":                              true,

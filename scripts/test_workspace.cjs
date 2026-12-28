@@ -7924,7 +7924,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwCutConfirmTick').check();await f.page.locator('#nwCutNow').click();
   for(let i=0;i<100&&f.planCalls.filter(c=>c.body.action==='cutover').length<2;i++){await new Promise(r=>setTimeout(r,50));}const now=f.planCalls.filter(c=>c.body.action==='cutover').pop();assert.equal(now.body.at,'now');assert.equal(now.body.confirm,name);
   await f.page.waitForFunction(()=>!document.querySelector('#nwActForm').open,null,{timeout:15000});
-  // Status follows the steps after a cutover, although the plan itself no longer changes (3.6.104).
+  // Status follows the steps after a cutover, although the plan itself no longer changes (3.6.105).
   Object.assign(f.plans.plans[0].vms[0],{state:'done',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:new Date().toISOString()});
   f.state.vmware.fixups=[{vm:f.plans.plans[0].vms[0].name,state:'running',message:'',steps:[],started:new Date().toISOString()}];
   await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody [data-ac-step="fixup"][data-ac-state="run"]'),null,{timeout:15000});

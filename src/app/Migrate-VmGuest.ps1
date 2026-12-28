@@ -702,6 +702,27 @@ function Get-StoredIPv4 {
     }
 }
 
+# Windows does not always mark a fixed address while the adapter is not
+# connected: netsh stores the address, but EnableDHCP stays 1 and only
+# DisableDhcpOnConnect says that DHCP ends once it is connected (lab,
+# 2026-12-28). The mark is stored here, so a restart keeps the address too.
+function Set-StoredDhcp {
+    param([object]$Adapter, [bool]$Dhcp)
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + [string]$Adapter.InterfaceGuid
+    if ((Get-StoredIPv4 $Adapter).Dhcp -ne $Dhcp) { Set-ItemProperty -LiteralPath $key -Name 'EnableDHCP' -Value ([int]$Dhcp) -Type DWord }
+    if ($Dhcp -and [string](Get-RegistryValue $key 'DisableDhcpOnConnect') -eq '1') { Set-ItemProperty -LiteralPath $key -Name 'DisableDhcpOnConnect' -Value 0 -Type DWord }
+}
+
+# Stores the IPv4 DNS servers of an adapter that is not connected when Windows
+# did not keep them itself.
+function Set-StoredDnsServers {
+    param([object]$Adapter, [string[]]$Servers)
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + [string]$Adapter.InterfaceGuid
+    $wanted = @($Servers | Where-Object { $_ -and $_ -notmatch ':' }) -join ','
+    $kept = @(([string](Get-RegistryValue $key 'NameServer')) -split '[,\s]+' | Where-Object { $_ }) -join ','
+    if ($kept -ne $wanted) { Set-ItemProperty -LiteralPath $key -Name 'NameServer' -Value $wanted -Type String }
+}
+
 # Sets the addresses and gateways of an adapter that is not connected with
 # netsh, which stores them as the adapter's Properties window does, and reads
 # them back from where Windows keeps them. They are used once the adapter is
@@ -742,6 +763,9 @@ function Set-DisconnectedAdapterAddresses {
         $run = Invoke-NativeTool $netsh @('interface', 'ipv6', 'add', 'route', 'prefix=::/0', ('interface=' + [int]$Adapter.ifIndex), ('nexthop=' + [string]$gateway.NextHop))
         if ($run.Code -ne 0) { Write-GuestLog ('The gateway ' + $gateway.NextHop + ' could not be set on ' + $Adapter.Name + ', which is not connected: ' + $run.Output) 'WARN' }
     }
+    # Only an address that Windows kept ends DHCP: without one the adapter would have none.
+    if ($RestoreDhcp) { Set-StoredDhcp $Adapter $true }
+    elseif ($v4.Count -gt 0 -and @($v4 | Where-Object { (Get-StoredIPv4 $Adapter).Addresses -notcontains [string]$_.Address }).Count -eq 0) { Set-StoredDhcp $Adapter $false }
     $stored = Get-StoredIPv4 $Adapter
     $missing = @()
     if ($RestoreDhcp) { if (-not $stored.Dhcp) { $missing += 'DHCP' } }
@@ -790,7 +814,9 @@ function Set-AdapterConfiguration {
     }
     $servers = @($Config.DnsServers | Where-Object { $_ })
     if ($servers.Count -gt 0 -and -not ($RestoreDhcp -and $Config.Dhcp)) {
-        Set-DnsClientServerAddress -InterfaceIndex $InterfaceIndex -ServerAddresses $servers
+        try { Set-DnsClientServerAddress -InterfaceIndex $InterfaceIndex -ServerAddresses $servers -ErrorAction Stop }
+        catch { if (-not $disconnected) { throw } }
+        if ($disconnected) { Set-StoredDnsServers $adapter $servers }
         Write-GuestLog ('DNS servers: ' + ($servers -join ', ') + '.')
     }
     else {
