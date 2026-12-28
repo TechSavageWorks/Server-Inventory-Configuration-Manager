@@ -9393,6 +9393,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagNewIdentity');i++){await f.page.waitForTimeout(100);}
   const id=f.planCalls.find(c=>c.body.action==='diagNewIdentity');assert(id&&id.body.confirm==='APP01',JSON.stringify(id&&id.body));
+  f.plans.plans[0].vms[0]=Object.assign({},base,{diag:{at:new Date().toISOString(),level:'fail',headline:'Secure Boot on the new VM is set up for Linux, so Windows cannot start.',
+   findings:[{code:'secureboot',level:'fail',fix:'secureBoot',say:'Secure Boot on the new VM is set up for Linux, so Windows cannot start.',evidence:'Template: MicrosoftUEFICertificateAuthority.',do:'Correct Secure Boot and start it.'}]}});
+  await f.page.locator('#asPane [data-mp-diagsb]').click({timeout:15000});await dialog.waitFor({state:'visible'});
+  assert((await dialog.innerText()).includes('fix-up'),'the dialog says that the fix-up runs');
+  await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagSecureBoot');i++){await f.page.waitForTimeout(100);}
+  const sb=f.planCalls.find(c=>c.body.action==='diagSecureBoot');assert(sb&&sb.body.confirm==='APP01',JSON.stringify(sb&&sb.body));
   await layoutAt(f,'Diagnose start problem');
  }finally{await f.close();}});
  await check('Migration plans: a cutover with no room on its node says what the VM needs and each host has free, and starts it on a node with room with one confirmation',async()=>{const f=await fixture(browser);try{

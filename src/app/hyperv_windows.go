@@ -118,6 +118,7 @@ func (a *application) startHyperVRead(host, user, password string, onlyThisHost,
 			return
 		}
 		inventory := hypervInventoryFromReport(*report, local, time.Now(), appVersion)
+		hypervKeepKnownGuests(inventory, a.earlierRead(inventory.Server))
 		a.applySavedPreflight(inventory)
 		a.archiveInventory(inventory)
 		root := a.vmwareOutputRoot()
