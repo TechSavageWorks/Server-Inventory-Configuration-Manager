@@ -715,7 +715,7 @@ func (r *mbRunner) BeginDiagSecureBoot(id, vmID string) error {
 		if why := mbDiagRefusal(vm); why != "" {
 			return why
 		}
-		if vm.RolledBack != nil {
+		if mbRolledBackHeld(vm) {
 			return vm.Name + " is rolled back, so its new VM is not started"
 		}
 		if vm.Diag == nil || !mbDiagLinuxSecureBoot(vm.Diag.Facts) {

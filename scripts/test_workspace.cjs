@@ -9654,6 +9654,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('Wave 1');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='resumeCutover');i++){await f.page.waitForTimeout(100);}
   const rc=f.planCalls.find(c=>c.body.action==='resumeCutover');assert(rc&&rc.body.vmIds[0]==='vm-a'&&rc.body.confirm==='Wave 1',JSON.stringify(rc&&rc.body));
+  // Rule 581: a paused VM's next step says that its cutover waits, not when it comes.
+  f.plans.plans[0].vms[0].cutoverAt=new Date(Date.now()+7200000).toISOString();delete f.plans.plans[0].vms[0].cutoverBlocked;
+  await f.page.waitForFunction(()=>[...document.querySelectorAll('.vm-track-next')].some(n=>/^The cutover at .+ does not start while the plan is paused\. Next: Resume\.$/.test(n.textContent))&&![...document.querySelectorAll('.vm-track-next')].some(n=>n.textContent.startsWith('Next: cutover')),null,{timeout:15000});
+  f.plans.plans[0].vms[0].cutoverAt=due;
   f.plans.plans[0].paused=false;f.plans.plans[0].vms[1].paused=true;f.plans.plans[0].pausedVMs=1;delete f.plans.plans[0].vms[0].cutoverBlocked;
   await mpPick(f,'APP02');await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('Paused by itself'),null,{timeout:15000});
   await goTool(f,'plans');assert((await f.page.locator('#mpPause').textContent()).includes('Pause the whole plan (2 VMs, 1 scheduled cutover)'),await f.page.locator('#mpPause').textContent());await goTool(f,'servers');
@@ -11389,6 +11393,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.evaluate(()=>document.querySelector('#asFormCutover').open),'the cutover options open in their own window');assert.deepEqual(await inlineActionForms(f.page),[]);
   assert.deepEqual(await f.page.locator('#asCutPreview li').allTextContents(),['Wave 1: 1 server now',(await f.page.locator('#asCutPreview li').nth(1).textContent())]);
   assert((await f.page.locator('#asCutPreview li').nth(1).textContent()).startsWith('Wave 2: 1 server at '));
+  // Rule 581: the window itself says which plan VM a set time does not start.
+  assert(!await f.page.locator('#asCutNotes').isVisible());f.servers.rows[0].state='paused';await f.page.locator('#asCutWhen').selectOption('at');
+  await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='Paused: DC01. A cutover at a set time does not start until you press Resume.',null,{timeout:15000});assert(await f.page.locator('#asCutNotes').isVisible());
+  f.servers.rows[0].state='insync';await f.page.locator('#asCutWhen').selectOption('now');await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='');
+  {f.vm.inventory=vmwareInventoryFixture();f.vm.inventory.vms[0].id='vm-10';f.vm.inventory.vms[0].name='DC01';f.vm.inventory.vms[0].nics.forEach(n=>{n.notConnecting=true;});f.vm.plan=vmwarePlanFixture();f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1});
+   await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});}
   assert(await f.page.locator('#asCutRun').isDisabled(),'the count must be typed');await f.page.locator('#asCutConfirm').fill('2');assert(!await f.page.locator('#asCutRun').isDisabled());
   await f.page.locator('#asCutRun').click();await f.page.waitForFunction(()=>document.querySelector('#asBulkText').textContent.includes('Cut over: 2 of 2 started'),null,{timeout:15000});
   // Cutovers that only got a time are not called started (rule 502).
@@ -13984,6 +13994,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // Rule 553: Start agent asks only for a start, and its message says so.
   await p.locator('#rpPane .dp-tasks [data-label="Start agent"]').click();for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='push');i++){await p.waitForTimeout(100);}
   assert.equal(f.replCalls.filter(c=>c.action==='push').at(-1).body.start,true);
+  // While it starts, the details say so and never that the agent is updated (tools lab, 2026-12-28).
+  Object.assign(f.repl,{pushing:true,agentUpdates:{running:'ag1'}});f.repl.serial++;
+  await p.waitForFunction(()=>/Starting the agent service now/.test(document.querySelector('#rpPane .rp-card-note').innerText),null,{timeout:15000});
+  assert(!/Updating the agent/.test(await p.locator('#rpPane').innerText()));assert.equal(await p.locator('[data-rp-updating="ag1"]').first().textContent(),'Starting agent\u2026');
   Object.assign(f.repl,{pushing:false,agentUpdates:{running:''},pushResults:[{host:'oak.lab.example',ok:true}]});f.repl.serial++;
   await p.waitForFunction(()=>/Agent started on oak\.lab\.example\./.test(document.body.innerText),null,{timeout:15000});
   // Rule 563: the form for a new server stays closed.

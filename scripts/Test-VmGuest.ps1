@@ -24,6 +24,8 @@ $work = Join-Path $OutputDirectory 'work'
 $export = Join-Path $OutputDirectory 'export'
 $checks = New-Object Collections.ArrayList
 function Assert([bool]$Condition, [string]$Description) { if (-not $Condition) { throw ('FAIL ' + $Description) }; [void]$checks.Add($Description); Write-Host ('PASS ' + $Description) }
+# Which settings a new VM gets when none were recorded for sure (rule 582).
+& (Join-Path $PSScriptRoot 'Test-GuestNetworkChoice.ps1')
 $script:run = 0
 $fakeClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{5349434d-0000-4000-8000-000000000001}'
 $fakeUninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{5349434D-0000-4000-8000-000000000002}'

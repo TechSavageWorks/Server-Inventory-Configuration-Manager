@@ -219,6 +219,10 @@ type vmNIC struct {
 	Gateways        []string `json:"gateways,omitempty"`
 	DNSServers      []string `json:"dnsServers,omitempty"`
 	DNSSuffix       string   `json:"dnsSuffix,omitempty"`
+	// HostPort is the identifier a synthetic Hyper-V adapter has in the VM
+	// (VirtualSystemIdentifiers). Windows ends the adapter's device name with it, so the settings of the adapter in
+	// use are told from those of one left from earlier (rule 582).
+	HostPort string `json:"hostPort,omitempty"`
 }
 
 type vmSnapshot struct {
@@ -908,7 +912,12 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		add(vmSeverityInfo, "server-size", fmt.Sprintf("Needs a server with at least %d cores, %s memory and %s of disk.", vm.CPUs, vmFormatBytes(vm.MemoryMB<<20), vmFormatBytes(vm.ProvisionedBytes)), "Windows treats the new hardware as a different computer: plan reactivation and check per-core licensing.")
 	}
 	if !powered && !vm.Template {
-		add(vmSeverityInfo, "powered-off", "The VM is powered off: a good first test migration.", "")
+		text, action := "The VM is powered off: a good first test migration.", ""
+		if os.Family == "windows" && len(vm.NICs) > 0 && target == vmTargetHyperV {
+			text += " Its network settings can't be read while it is off. A recording made while it ran is kept; without one, the fix-up reads them from Windows on the new VM."
+			action = "To have them recorded before the cutover, start the VM once and read its host again."
+		}
+		add(vmSeverityInfo, "powered-off", text, action)
 	}
 	result.Findings = append(result.Findings, preflightFindingsFor(vm)...)
 

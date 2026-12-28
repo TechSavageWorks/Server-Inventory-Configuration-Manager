@@ -199,6 +199,8 @@ type hypervNICReport struct {
 	DNS        []string `json:"dns,omitempty"`
 	DHCP       bool     `json:"dhcp"`
 	GuestKnown bool     `json:"guestKnown"`
+	// Port is the first of the port's VirtualSystemIdentifiers (vmNIC.HostPort).
+	Port string `json:"port,omitempty"`
 }
 
 // hypervPowerState maps Msvm_ComputerSystem.EnabledState to the vSphere
@@ -528,6 +530,7 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 			}
 			seenNetworks := map[string]bool{}
 			for index, nic := range source.NICs {
+				nic.GuestKnown = nic.GuestKnown && vmReportsGuest(vm)
 				entry := hypervNICFrom(nic, index)
 				if nic.Switch != "" {
 					network := addNetwork(nic.Switch, nic.VLAN, hostName)
@@ -637,6 +640,9 @@ func hypervNICFrom(nic hypervNICReport, index int) vmNIC {
 	}
 	entry := vmNIC{Label: vmNonEmpty(nic.Name, fmt.Sprintf("Network adapter %d", index+1)), AdapterType: kind, MAC: hypervMAC(nic.MAC), ManualMAC: nic.StaticMAC, Connected: nic.Connected && nic.Switch != "", NotConnecting: !nic.Connected || nic.Switch == "",
 		IPAddresses: hypervAddressList(nic), Static: nic.GuestKnown && !nic.DHCP, GuestKnown: nic.GuestKnown}
+	if port := strings.Trim(strings.TrimSpace(nic.Port), "{}"); vmHyperVIDPattern.MatchString(port) {
+		entry.HostPort = strings.ToUpper(port)
+	}
 	hypervNoteGuestSettings(&entry, nic)
 	return entry
 }

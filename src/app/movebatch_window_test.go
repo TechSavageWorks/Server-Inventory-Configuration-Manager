@@ -84,4 +84,16 @@ func TestRolledBackVMHasNoRenameWindow(t *testing.T) {
 	if runner.RenameWindowHold("APP01") != "" || len(runner.RenameWindowsEnded()) != 0 {
 		t.Fatal("a rolled-back VM is left alone")
 	}
+	// Migrated again and cut over again, its earlier roll back is history:
+	// the window counts, and the checks of its new VM run (rule 583).
+	runner.mu.Lock()
+	vm.HyperVID, vm.CutOver = "new-2", now.Add(-time.Hour)
+	vm.RolledBack.Again = now.Add(-2 * time.Hour)
+	runner.mu.Unlock()
+	if runner.RenameWindowHold("APP01") == "" {
+		t.Fatal("the old VM's name isn't kept after the second cutover")
+	}
+	if !runner.markRolledBackLocked("Wave 1", "new-2", "APP01", "hv02", "again", false, *now, true) || !mbRolledBackHeld(vm) {
+		t.Fatal("a second roll back is not recorded")
+	}
 }

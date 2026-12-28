@@ -49,7 +49,7 @@ func mbRenameWindowText(end time.Time) string {
 // name ("" when the window, if any, is over).
 func (r *mbRunner) RenameWindowHold(name string) string {
 	plan, vm, ok := r.VMByName(name)
-	if !ok || (vm.State != mbDone && vm.State != mbCutting) || vm.RolledBack != nil {
+	if !ok || (vm.State != mbDone && vm.State != mbCutting) || mbRolledBackHeld(&vm) {
 		return ""
 	}
 	now := r.now()
@@ -78,7 +78,7 @@ func (r *mbRunner) RenameWindowsEnded() []mbWindowEnded {
 	out := []mbWindowEnded{}
 	for _, plan := range r.plans {
 		for _, vm := range plan.VMs {
-			if vm.State != mbDone || vm.RolledBack != nil || vm.CutOver.IsZero() {
+			if vm.State != mbDone || mbRolledBackHeld(vm) || vm.CutOver.IsZero() {
 				continue
 			}
 			s := mbSettingsFor(plan.Settings, vm)

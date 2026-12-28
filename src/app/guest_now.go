@@ -32,6 +32,7 @@ func hypervGuestNow(vm vmMachine, report hypervGuestReport) vmMachine {
 	vm.PowerState = report.PowerState
 	vm.NICs = make([]vmNIC, 0, len(report.NICs))
 	for index, nic := range report.NICs {
+		nic.GuestKnown = nic.GuestKnown && vmReportsGuest(vm)
 		vm.NICs = append(vm.NICs, hypervNICFrom(nic, index))
 	}
 	return vm
@@ -57,19 +58,27 @@ func vmGuestNow(ctx context.Context, options vmConnectOptions, vm vmMachine) (vm
 	return vm, nil
 }
 
+// vmReportsGuest says whether Windows in the VM can report its network
+// settings. For a VM that is off, Hyper-V answers "DHCP, no address" for every
+// adapter, which says nothing about the VM (rule 582).
+func vmReportsGuest(vm vmMachine) bool {
+	return vm.PowerState == string(types.VirtualMachinePowerStatePoweredOn)
+}
+
 // guestNowWhole says why settings read now can't replace the ones known
 // before: a VM that is off or still starting reports nothing, or only a part.
 func guestNowWhole(now, before vmMachine, kept guestKeptFile) error {
-	if now.PowerState != string(types.VirtualMachinePowerStatePoweredOn) {
+	if !vmReportsGuest(now) {
 		return errors.New("the VM is not running")
 	}
-	known := map[string]bool{}
+	known, static := map[string]bool{}, len(kept.Static) > 0
 	for _, mac := range kept.MACs {
 		known[mac] = true
 	}
 	for _, nic := range before.NICs {
 		if nic.GuestKnown {
 			known[guestMACKey(nic.MAC)] = true
+			static = static || len(nic.StaticAddresses) > 0
 		}
 	}
 	reported := 0
@@ -78,7 +87,7 @@ func guestNowWhole(now, before vmMachine, kept guestKeptFile) error {
 		switch {
 		case !nic.GuestKnown && key != "" && known[key]:
 			return errors.New("the VM doesn't report the settings of " + vmNonEmpty(nic.Label, "an adapter") + " now")
-		case nic.GuestKnown && !nic.DHCP && len(nic.StaticAddresses) == 0:
+		case nic.GuestKnown && len(nic.StaticAddresses) == 0 && (!nic.DHCP || static && len(nic.IPAddresses) == 0):
 			return errors.New("the VM reports no address for " + vmNonEmpty(nic.Label, "an adapter") + " now")
 		case nic.GuestKnown:
 			reported++
@@ -93,7 +102,8 @@ func guestNowWhole(now, before vmMachine, kept guestKeptFile) error {
 // guestRoundSettings chooses what a round records: the settings read now,
 // with the current time; else nothing when a recording exists that is at
 // least as new as the inventory; else the inventory's, with the inventory's
-// own time.
+// own time. An inventory read while the VM was off, or did not report all of
+// it, never replaces a recording, however old that is (rule 582).
 func guestRoundSettings(vm, now vmMachine, readErr error, kept guestKeptFile, collected time.Time) (use *vmMachine, at time.Time, note string) {
 	if readErr == nil {
 		readErr = guestNowWhole(now, vm, kept)
@@ -107,6 +117,12 @@ func guestRoundSettings(vm, now vmMachine, readErr error, kept guestKeptFile, co
 		if err != nil || !collected.Truncate(time.Second).After(at) {
 			return nil, at, fmt.Sprintf("%s's network settings could not be read now (%s). The ones recorded before are kept.", vm.Name, why)
 		}
+		if guestNowWhole(vm, vm, kept) != nil {
+			return nil, at, fmt.Sprintf("%s's network settings could not be read now (%s), nor when its host was last read. The ones recorded at %s are kept.", vm.Name, why, uiWhen(at))
+		}
+	}
+	if guestNowWhole(vm, vm, kept) != nil {
+		return nil, collected, fmt.Sprintf("%s's network settings are not known: they could not be read now (%s), nor when its host was last read. The fix-up reads them from Windows on the new VM. To have them recorded before, start %s once and read its host again.", vm.Name, why, vm.Name)
 	}
 	return &vm, collected, fmt.Sprintf("%s's network settings could not be read now (%s). The ones from the last read of its host are used.", vm.Name, why)
 }
