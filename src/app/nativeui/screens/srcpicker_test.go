@@ -81,10 +81,9 @@ func TestSourcePicker(t *testing.T) {
 		t.Fatal("buttons")
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "plan-source-picker")
-	// The row wraps as the page's .src-row: with too little room the last
-	// button has a line of its own, else all four share one.
+	// The last button always has a line of its own in the plan form.
 	u.Layout()
-	if room := p.sel.Bounds.W >= 320; !room || (p.add.Bounds.Y > p.sel.Bounds.Bottom()) == (p.add.Bounds.Right() > p.again.Bounds.Right()) {
+	if p.sel.Bounds.W < 320 || p.add.Bounds.Y <= p.sel.Bounds.Bottom() || p.again.Bounds.Y > p.sel.Bounds.Bottom() {
 		t.Fatal("source row", p.sel.Bounds, p.again.Bounds, p.add.Bounds)
 	}
 	// Choosing an open one shows it.

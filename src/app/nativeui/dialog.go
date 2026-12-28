@@ -35,6 +35,9 @@ type Dialog struct {
 	Plain bool
 	// Look, when set, gives the window colors of its own (#dsDialog).
 	Look func(Theme) Theme
+	// Card gives the window the cards' surface and lines (var(--panel) and
+	// var(--border), as #alMailSetup): gray in dark, not navy.
+	Card bool
 	// Mark is an icon on a soft tile before the title, and Radius the
 	// window's corners where they aren't 14 px.
 	Mark   string
@@ -215,6 +218,9 @@ func (d *Dialog) Paint(x *Ctx, c Canvas) {
 	// .shortcuts-dialog: the window's own surface, navy in dark.
 	fill, line := t.Page().Surface, t.Themed(Hex("#e3e8ef"), TwinFill)
 	edge := t.Themed(Hex("#d6dde8"), TwinFill)
+	if d.Card {
+		fill, line = t.Surface, t.Themed(Hex("#dbe3ed"), TwinFill)
+	}
 	if d.Look != nil {
 		fill, line = t.Surface, t.LineToken
 	}

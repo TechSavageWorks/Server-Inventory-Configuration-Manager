@@ -456,7 +456,8 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	default:
 		if focused {
 			border = t.Accent
-			putRing(c, x, focusMark{Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, a.radius() + 2, Mix(t.Accent, 0.13, Transparent)})
+			// The same outline as a one-line field's.
+			putRing(c, x, focusMark{Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, a.radius() + 2, t.Accent})
 		}
 		fill := t.Input
 		if a.Fill != (Color{}) {

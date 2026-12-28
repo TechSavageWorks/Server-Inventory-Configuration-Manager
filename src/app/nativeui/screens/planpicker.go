@@ -310,6 +310,8 @@ func newPlanVMPicker(f *PlanForm) *PlanVMPicker {
 	p.names.Wrap = true
 	// Where the VMs come from, chosen here (srcPicker, rule 197).
 	p.source = NewSourcePicker(f.s.api, f.s.Post, "VMs from", "", nil)
+	p.source.addBelow = true
+	p.source.build()
 	p.source.Changed = func() { p.load() }
 	p.source.Relayout = func() { f.s.relayout() }
 	p.source.Live = func() bool { return !f.s.closed && f.s.form == f }

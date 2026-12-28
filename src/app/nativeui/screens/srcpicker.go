@@ -185,6 +185,9 @@ type SourcePicker struct {
 	msg      string
 	msgErr   bool
 	stop     chan struct{}
+	// addBelow gives "Connect to another host or vCenter…" its own line, as
+	// it always has in the plan form.
+	addBelow bool
 	mu       sync.Mutex
 	lastSig  string
 	// shown is the open inventory's server while the state names no
@@ -538,6 +541,10 @@ func (p *SourcePicker) build() {
 	p.sel.MinW = 320
 	row := ui.HBox(8, lab, p.sel, p.again, p.add)
 	row.Align, row.Wrap = ui.AlignCenter, true
+	if p.addBelow {
+		row.Children = row.Children[:3]
+		row = ui.VBox(8, row, ui.HBox(0, p.add, ui.Spacer()))
+	}
 	info := ""
 	switch {
 	case reading:

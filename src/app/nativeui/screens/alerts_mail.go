@@ -52,7 +52,7 @@ func (a *Alerts) startMailSetup() {
 	in := ui.VBox(8, m.fields, m.status.Label)
 	in.Style.Padding = ui.Sym(16, 20)
 	m.dlg = webDialog("Add an email sender", ui.VBox(0, m.steps, in), 650)
-	m.dlg.HeadH, m.dlg.PadX = 50, 13
+	m.dlg.HeadH, m.dlg.PadX, m.dlg.Card = 50, 13, true
 	m.dlg.SetPadding(ui.Insets{}, ui.Sym(12, 20))
 	m.dlg.UseCloseText("Cancel")
 	if b := m.dlg.CloseTextButton(); b != nil {
