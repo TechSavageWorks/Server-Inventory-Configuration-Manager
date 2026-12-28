@@ -15578,6 +15578,16 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    await f.page.locator('#sdViewSwitch [data-sd-mode="jobs"]').click();await f.page.waitForSelector(pane+'.sd-pane-drawer',{state:'detached'});// a press on the list beside the drawer closes it
   }
   assert.equal(await f.page.locator('#migrationNav [data-sd-view], #sdViewSwitch [data-sd-goto]').count(),0,'no left-bar or switch entries for them');
+  // The toolbar's Plan settings opens the plan of the row chosen by hand (rule 596).
+  f.plans.plans=f.plans.plans.concat([Object.assign({},f.plans.plans[0],{id:'p2',name:'Wave 2'})]);
+  f.servers.rows=['p1','p2'].map(p=>({key:'plan:'+p+'|vm-1',kind:'plan',plan:p,vm:'vm-1',name:'APP-'+p,method:'Migration plan',state:'insync',stateText:'In sync',percent:-1,lagSeconds:-1,wave:0,actions:['sync'],detail:'',reason:''}));
+  f.servers.summary={total:2,states:{insync:2},scheduled:0,methods:{}};
+  for(const p of ['p2','p1']){
+   await f.page.locator('#asRows tr[data-dp-id="plan:'+p+'|vm-1"]').click();
+   await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+   await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id;},p);
+   await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Plan settings count tiles filter the Jobs list',async()=>{const f=await fixture(browser);try{
