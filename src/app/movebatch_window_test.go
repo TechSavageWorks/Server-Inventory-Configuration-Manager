@@ -93,6 +93,16 @@ func TestRolledBackVMHasNoRenameWindow(t *testing.T) {
 	if runner.RenameWindowHold("APP01") == "" {
 		t.Fatal("the old VM's name isn't kept after the second cutover")
 	}
+	vm.Diag = &mbDiag{At: now.Add(-3 * time.Hour), Headline: "old"}
+	mbRollbackInterrupted(runner.plans)
+	if vm.Diag != nil {
+		t.Fatal("the start problem of the earlier new VM is still shown")
+	}
+	vm.Diag = &mbDiag{At: now.Add(-time.Minute), Headline: "new"}
+	mbRollbackInterrupted(runner.plans)
+	if vm.Diag == nil {
+		t.Fatal("the start problem of this new VM is gone")
+	}
 	if !runner.markRolledBackLocked("Wave 1", "new-2", "APP01", "hv02", "again", false, *now, true) || !mbRolledBackHeld(vm) {
 		t.Fatal("a second roll back is not recorded")
 	}

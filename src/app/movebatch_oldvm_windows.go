@@ -264,6 +264,14 @@ func (a *application) fixPlanOldVM(planID, vmID string) error {
 			}
 		}
 	}
+	// Never while the VM is being rolled back (rule 584).
+	a.rollback.names.Lock()
+	defer a.rollback.names.Unlock()
+	if list, err := store.List(); err == nil {
+		if rec := rbLatestFor(list, target.Name); rec != nil && rec.Source.VMID == vmID && rec.State == rbStateRunning {
+			return errors.New(target.Name + " is being rolled back, so its old VM is not changed")
+		}
+	}
 	var failures []string
 	if target.Settings.DisconnectSource && read.Connecting > 0 {
 		var (

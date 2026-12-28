@@ -749,9 +749,9 @@ function Set-DisconnectedAdapterAddresses {
             $output += (Invoke-NativeTool $netsh $arguments).Output
             $verb = 'add'
         }
+        # netsh refuses a gateway without its metric; 0 is automatic.
         foreach ($gateway in $gateways4) {
-            $arguments = @('interface', 'ipv4', 'add', 'address', $name, ('gateway=' + [string]$gateway.NextHop))
-            if ([int]$gateway.Metric -gt 0) { $arguments += ('gwmetric=' + [int]$gateway.Metric) }
+            $arguments = @('interface', 'ipv4', 'add', 'address', $name, ('gateway=' + [string]$gateway.NextHop), ('gwmetric=' + [int]$gateway.Metric))
             $output += (Invoke-NativeTool $netsh $arguments).Output
         }
     }
@@ -791,8 +791,11 @@ function Set-AdapterConfiguration {
     Get-NetRoute -InterfaceIndex $InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' -or $_.DestinationPrefix -eq '::/0' } | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetIPAddress -InterfaceIndex $InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.PrefixOrigin -eq 'Manual' } | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
     $disconnected = Test-AdapterDisconnected $adapter
+    # A failed address or gateway never keeps the DNS servers from being set; it is reported at the end.
+    $failed = ''
     if ($disconnected) {
-        Set-DisconnectedAdapterAddresses -Adapter $adapter -Config $Config -RestoreDhcp $RestoreDhcp
+        try { Set-DisconnectedAdapterAddresses -Adapter $adapter -Config $Config -RestoreDhcp $RestoreDhcp }
+        catch { $failed = $_.Exception.Message }
     }
     elseif ($RestoreDhcp) {
         Set-NetIPInterface -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -Dhcp Enabled
@@ -808,8 +811,11 @@ function Set-AdapterConfiguration {
     if (-not $RestoreDhcp -and -not $disconnected) {
         foreach ($gateway in @($Config.Gateways)) {
             $prefix = if ([string]$gateway.NextHop -match ':') { '::/0' } else { '0.0.0.0/0' }
-            New-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix $prefix -NextHop ([string]$gateway.NextHop) -RouteMetric ([int]$gateway.Metric) -ErrorAction Stop | Out-Null
-            Write-GuestLog ('Added default gateway ' + $gateway.NextHop + '.')
+            try {
+                New-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix $prefix -NextHop ([string]$gateway.NextHop) -RouteMetric ([int]$gateway.Metric) -ErrorAction Stop | Out-Null
+                Write-GuestLog ('Added default gateway ' + $gateway.NextHop + '.')
+            }
+            catch { $failed = ($failed + ' The gateway ' + $gateway.NextHop + ' could not be set on ' + $adapter.Name + ': ' + $_.Exception.Message).Trim() }
         }
     }
     $servers = @($Config.DnsServers | Where-Object { $_ })
@@ -831,6 +837,7 @@ function Set-AdapterConfiguration {
             if ($wins.Count -gt 0) { Set-ItemProperty -LiteralPath $netbt -Name 'NameServerList' -Value ([string[]]$wins) -Type MultiString }
             Set-ItemProperty -LiteralPath $netbt -Name 'NetbiosOptions' -Value ([int]$Config.NetbiosOption) -Type DWord
         }
+        if ($failed) { throw $failed }
         return
     }
     $wmi = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter ('InterfaceIndex=' + $InterfaceIndex)
@@ -840,6 +847,7 @@ function Set-AdapterConfiguration {
         }
         [void](Invoke-CimMethod -InputObject $wmi -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = [uint32]$Config.NetbiosOption })
     }
+    if ($failed) { throw $failed }
 }
 
 function Invoke-ApplyNetwork {
