@@ -7,6 +7,7 @@ import (
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
 )
 
 // A stopped agent says so everywhere, also when it stopped in the middle of a
@@ -202,5 +203,32 @@ func TestRunningHostChangeKeepsCounting(t *testing.T) {
 	h.sync()
 	if !strings.Contains(shown(), "|1 min 15 s|") {
 		t.Fatalf("later %q", shown())
+	}
+}
+
+// While another request runs, a server's row buttons look off and a press
+// does nothing, as New job's does in the page (syncRpButtons).
+func TestRowButtonsAreOffWhileARequestRuns(t *testing.T) {
+	r, a, u, _, _ := newCpTest(t, true)
+	r.state.Agents[0].Live.Reachable, r.state.Agents[0].Live.Error = false, "no answer"
+	key := "a|a1"
+	if _, run := r.agentFix(r.state.Agents[0]); run == nil {
+		t.Fatal("no Start agent to press")
+	}
+	x, cell := &u.Ctx, ui.Rect{W: 300, H: 30}
+	draw := func() string {
+		c := &nativeuitest.SVGCanvas{}
+		r.fixAt[key] = r.rowButton(x, c, "Start agent", true, 0, cell)
+		return c.String()
+	}
+	on := draw()
+	r.busy = true
+	if draw() == on {
+		t.Error("the button looks as if it could be pressed")
+	}
+	n := len(a.posted())
+	b := r.fixAt[key]
+	if !r.clickFix(key, ui.Point{X: b.X + 5, Y: b.Y + 5}) || r.pairing.host != "" || len(a.posted()) != n {
+		t.Error("a press started something")
 	}
 }

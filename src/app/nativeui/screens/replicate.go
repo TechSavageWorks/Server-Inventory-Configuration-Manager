@@ -1016,6 +1016,33 @@ func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float6
 			fill = ui.DarkTwin(ui.Hex("#fffafa"), ui.TwinFill) // .danger-button
 		}
 	}
+	paintRowButtonIn(x, c, b, text, primary, fill, line, ink)
+	return b
+}
+
+// rowButton is paintRowButton while no request runs, else the same button
+// off (syncRpButtons): a press on it does nothing then.
+func (r *Replicate) rowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float64, cell ui.Rect) ui.Rect {
+	if !r.busy {
+		return paintRowButton(x, c, text, primary, at, cell)
+	}
+	if !primary {
+		var b ui.Rect
+		ui.WithOpacity(c, 0.5, func() { b = paintRowButton(x, c, text, false, at, cell) })
+		return b
+	}
+	w := rowButtonW(x, text, true)
+	b := ui.Rect{X: math.Min(at, cell.Right()-w), Y: cell.Y + (cell.H-22)/2, W: w, H: 22}
+	t := x.Theme
+	fill, ink := t.Surface3, t.Ink2
+	if t.IsDark() {
+		fill, ink = ui.DarkTwin(ui.Hex("#c3cbd8"), ui.TwinFill), ui.DarkTwin(ui.Hex("#ffffff"), ui.TwinText)
+	}
+	paintRowButtonIn(x, c, b, text, true, fill, t.Page().LineStrong, ink)
+	return b
+}
+
+func paintRowButtonIn(x *ui.Ctx, c ui.Canvas, b ui.Rect, text string, primary bool, fill, line, ink ui.Color) {
 	c.FillRoundRect(b, 6, fill)
 	c.StrokeRoundRect(b, 6, 1, line)
 	tx := b.X + 9
@@ -1024,7 +1051,6 @@ func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float6
 		tx += 15.5
 	}
 	ui.TextCentered(c, rowButtonFont(x, primary), ink, tx, b, text)
-	return b
 }
 
 func rowButtonFont(x *ui.Ctx, primary bool) ui.Font {
@@ -1177,7 +1203,7 @@ func (r *Replicate) paintServer(x *ui.Ctx, c ui.Canvas, key string, a RpAgentRow
 		px += w + 4
 	}
 	if text, run := r.listFix(x, a); run != nil && px < cell.Right() {
-		r.fixAt[key] = paintRowButton(x, c, text, true, px, cell)
+		r.fixAt[key] = r.rowButton(x, c, text, true, px, cell)
 		if tip := r.agentFixTip(a, text); tip != "" {
 			spot(r.fixAt[key], tip)
 		}
@@ -1190,6 +1216,9 @@ func (r *Replicate) clickFix(key string, p ui.Point) bool {
 	b, ok := r.fixAt[key]
 	if !ok || !b.Contains(p) {
 		return false
+	}
+	if r.busy {
+		return true
 	}
 	_, id, _ := rpKeyParts(key)
 	if a, ok := r.agent(id); ok {
@@ -1428,7 +1457,7 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 			return
 		}
 		w := rowButtonW(x, text, primary)
-		r.fixAt["act:"+k] = paintRowButton(x, c, text, primary, cell.Right()-w, cell)
+		r.fixAt["act:"+k] = r.rowButton(x, c, text, primary, cell.Right()-w, cell)
 	}
 	act.Tip = func(k string, p ui.Point, _ ui.Rect) string {
 		b, ok := r.fixAt["act:"+k]
@@ -1446,7 +1475,9 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		if !ok || !b.Contains(p) {
 			return false
 		}
-		r.runRowAction(k)
+		if !r.busy {
+			r.runRowAction(k)
+		}
 		return true
 	}
 	return []*ui.ListColumn{name, server, state, progress, rec, next, act}
@@ -1610,7 +1641,7 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 			px += w + 4
 		}
 		if text, run := r.listFix(x, a); run != nil {
-			r.fixAt[k] = paintRowButton(x, c, text, true, px, cell)
+			r.fixAt[k] = r.rowButton(x, c, text, true, px, cell)
 		} else {
 			delete(r.fixAt, k)
 		}
@@ -1632,7 +1663,7 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 	act.Least = func(x *ui.Ctx) float64 { return rowButtonW(x, "New job", false) }
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		w := rowButtonW(x, "New job", false)
-		r.fixAt["act:"+k] = paintRowButton(x, c, "New job", false, cell.Right()-w, cell)
+		r.fixAt["act:"+k] = r.rowButton(x, c, "New job", false, cell.Right()-w, cell)
 	}
 	act.Tip = func(k string, p ui.Point, _ ui.Rect) string {
 		if b, ok := r.fixAt["act:"+k]; ok && b.Contains(p) {
@@ -1642,8 +1673,9 @@ func (r *Replicate) agentColumns() []*ui.ListColumn {
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		if b, ok := r.fixAt["act:"+k]; ok && b.Contains(p) {
-			_, id, _ := rpKeyParts(k)
-			r.newJob(id)
+			if _, id, _ := rpKeyParts(k); !r.busy {
+				r.newJob(id)
+			}
 			return true
 		}
 		return false

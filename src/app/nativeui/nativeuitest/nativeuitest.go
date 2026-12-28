@@ -240,6 +240,9 @@ func SVG(u *ui.UI, size ui.Size) string {
 	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%.0f" height="%.0f">%s</svg>`, size.W, size.H, c.b.String())
 }
 
+// String is what was drawn so far.
+func (c *SVGCanvas) String() string { return c.b.String() }
+
 // stretchAttr squeezes text about its start as the font's Stretch does.
 func stretchAttr(f ui.Font, x float64) string {
 	st := f.WidthScale()

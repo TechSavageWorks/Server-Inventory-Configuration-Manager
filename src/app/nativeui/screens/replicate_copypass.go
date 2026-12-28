@@ -272,7 +272,7 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 		at += hw + 8
 	}
 	if fix != "" {
-		r.fixAt["copies:"+k] = paintRowButton(x, c, fix, false, at, cell)
+		r.fixAt["copies:"+k] = r.rowButton(x, c, fix, false, at, cell)
 	}
 }
 
