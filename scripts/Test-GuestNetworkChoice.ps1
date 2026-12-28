@@ -46,3 +46,29 @@ Assert ($choice.Use -eq 'windows' -and @($windows.State.Adapters).Count -eq 2 -a
 Assert ((Resolve-OldNetwork -Capture (New-Recorded $true @($mac)) -Windows (New-Windows @() @()) -Present 1 -Map $map).Use -eq 'recorded') 'DHCP reported by the running VM stands'
 Assert ((Resolve-OldNetwork -Capture (New-Recorded $false @($mac)) -Windows (New-Windows @() @()) -Present 1 -Map $map).Use -eq 'check') 'DHCP recorded while the VM was off is not taken for certain'
 Assert ((Resolve-OldNetwork -Capture $null -Windows $null -Present 1 -Map $map).Use -eq 'none') 'Nothing recorded and nothing found is said as such'
+
+# The settings read from Windows' registry have gateway metric 0. netsh refuses
+# a gateway without gwmetric, and an adapter that is not connected goes through
+# netsh; the DNS servers are set even when the gateway fails.
+foreach ($name in 'Set-DisconnectedAdapterAddresses', 'Set-AdapterConfiguration') {
+    $found = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $false))
+    . ([scriptblock]::Create($found[0].Extent.Text))
+}
+$script:calls = @(); $script:keep = $true; $script:dns = @()
+if (-not $env:SystemRoot) { $env:SystemRoot = 'C:\Windows' }
+function Join-Path { param($Path, $ChildPath) return ($Path + '\' + $ChildPath) }
+function Invoke-NativeTool { param($Path, $Arguments) $script:calls += ($Arguments -join ' '); return [pscustomobject]@{ Code = 0; Output = '' } }
+function Get-StoredIPv4 { $gateways = @(); if ($script:keep -and @($script:calls | Where-Object { $_ -match 'gateway=\S+ gwmetric=\d+$' }).Count -gt 0) { $gateways = @('192.0.2.1') }; return [pscustomobject]@{ Dhcp = $false; Addresses = @('192.0.2.62'); Gateways = $gateways } }
+function Set-StoredDhcp { }
+function Set-StoredDnsServers { param($Adapter, $Servers) $script:dns = $Servers }
+function Write-GuestLog { }
+function Test-AdapterDisconnected { return $true }
+function Get-NetAdapter { return [pscustomobject]@{ Name = 'Ethernet 3'; ifIndex = 7; InterfaceDescription = 'Test'; InterfaceGuid = '{0}' } }
+function Get-NetRoute { } ; function Remove-NetRoute { } ; function Get-NetIPAddress { } ; function Remove-NetIPAddress { }
+function Set-DnsClientServerAddress { } ; function Set-DnsClient { } ; function Test-Path { return $false }
+$config = [pscustomobject]@{ Addresses = @([pscustomobject]@{ Address = '192.0.2.62'; PrefixLength = 24; Origin = 'Manual' }); Gateways = @([pscustomobject]@{ NextHop = '192.0.2.1'; Metric = 0 }); DnsServers = @('192.0.2.10', '192.0.2.11'); Dhcp = $false; DnsSuffix = ''; RegisterInDns = $true; UseSuffixInDns = $false }
+Set-AdapterConfiguration -InterfaceIndex 7 -Config $config -RestoreDhcp $false
+Assert (@($script:calls | Where-Object { $_ -match 'gateway=192\.0\.2\.1 gwmetric=0$' }).Count -eq 1 -and $script:dns.Count -eq 2) 'A gateway with automatic metric is set with gwmetric=0, and the DNS servers follow'
+$script:keep = $false; $script:dns = @(); $why = ''
+try { Set-AdapterConfiguration -InterfaceIndex 7 -Config $config -RestoreDhcp $false } catch { $why = $_.Exception.Message }
+Assert ($why -match 'the gateway 192\.0\.2\.1' -and $script:dns.Count -eq 2) 'A gateway that Windows refuses is reported, and the DNS servers are set all the same'
