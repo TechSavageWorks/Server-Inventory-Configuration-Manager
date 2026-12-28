@@ -179,7 +179,7 @@ func TestTripPreservedData(t *testing.T) {
 	}
 }
 func TestTripProvidersParse(t *testing.T) {
-	all := []string{tripMachinePS, tripMountPS, tripUnmountPS, tripFixturePS, tripLivePS, tripUserPS, tripObservePS, tripPulsePS}
+	all := []string{tripMachinePS, tripMemoryPS, tripMountPS, tripUnmountPS, tripFixturePS, tripLivePS, tripUserPS, tripObservePS, tripPulsePS}
 	ps := `$ErrorActionPreference='Stop'
 $scripts=[Console]::In.ReadToEnd()|ConvertFrom-Json
 foreach($s in $scripts){

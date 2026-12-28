@@ -31,6 +31,7 @@ type tripPlan struct {
 	Retirement                            string `json:",omitempty"`
 	ReconciledOperation, ReconciledDigest string `json:",omitempty"`
 	ClosedHistory                         string `json:",omitempty"`
+	PreBootProof                          string `json:",omitempty"`
 	StoppedHistory, StoppedProof          string `json:",omitempty"`
 	Name, Agent, Prior                    string
 	Original, Replacement, Observer       string
@@ -140,10 +141,10 @@ func (t *tripRun) service() error {
 		return err
 	}
 	rec, ok := t.c.bootPairs()[t.plan.Agent]
-	if !ok || bootPairID(rec) != t.svc || t.app.bootServiceReady(rec) != nil {
+	if !ok || bootPairID(rec) != t.svc {
 		return errBootService
 	}
-	return nil
+	return t.app.bootServiceReady(rec)
 }
 func (t *tripRun) mark(event string, v any) error {
 	if !trialTag.MatchString(event) {
@@ -156,16 +157,25 @@ func (t *tripRun) mark(event string, v any) error {
 	}{time.Now().UTC(), event, t.review.ID, nativeHash(t.review), v})
 }
 
+func (t *tripRun) inReviewWindow() bool {
+	age := time.Since(t.review.At)
+	return t.ctx.Err() == nil && age >= 0 && age <= 6*time.Hour
+}
+
 // Each intent uses exclusive creation and FlushFileBuffers, even for the
 // first request. The replication state and application approvals remain in
 // the normal replication stores, never in an alternate job database.
 func (t *tripRun) intent(step string, detail any) error {
 	t.step = step
-	if t.ctx.Err() != nil || time.Since(t.review.At) < 0 || time.Since(t.review.At) > 6*time.Hour {
+	if !t.inReviewWindow() {
 		return errors.New("the operation window ended")
 	}
 	if err := t.service(); err != nil {
 		return err
+	}
+	// The service may have been publishing a new heartbeat.
+	if !t.inReviewWindow() {
+		return errors.New("the operation window ended")
 	}
 	if err := t.mark(step+"-intent", detail); err != nil {
 		return fmt.Errorf("cannot reserve %s. Inspect the previous result before continuing", step)
@@ -483,6 +493,9 @@ func tripCLI(args []string) error {
 	t.app.reverse.operation.Lock()
 	defer t.app.reverse.operation.Unlock()
 	if err = t.observePrior(); err != nil {
+		return err
+	}
+	if err = t.checkStartupMemory(); err != nil {
 		return err
 	}
 	claim := filepath.Join(t.app.update.appDataRoot, "Replication", "RoundTrips")

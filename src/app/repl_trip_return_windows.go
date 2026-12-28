@@ -449,6 +449,10 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if err != nil {
 		return r, err
 	}
+	if err = t.holdImage(d, r.ID); err != nil {
+		return r, err
+	}
+	defer d.releaseImage()
 	if err = t.clientQuiet(d, v); err != nil {
 		return r, err
 	}
@@ -490,7 +494,7 @@ func (t *tripRun) returnHome(r rvRecord, before, serving tripData, write recover
 	if d.file != filepath.Join(t.dir, rvMediaName(r.ID)) || r.Media != d.file {
 		return r, errAccessDrift
 	}
-	digest, e := tripDigest(r.Media)
+	digest, e := t.finalImageDigest(d)
 	if e != nil || digest != d.digest {
 		return r, errors.New("reserved return media changed")
 	}

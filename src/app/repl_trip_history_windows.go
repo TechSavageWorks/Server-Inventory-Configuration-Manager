@@ -88,6 +88,9 @@ func tripClosedProof(r rvRecord, v tripReview, dir string, now time.Time, remove
 }
 func (p tripPlan) closedHistoryShape() bool {
 	k := p.ClosedHistory
+	if p.PreBootProof != "" && (k == "" || !recoveryDigest(p.PreBootProof) || p.ConfirmedReturn != "" || p.StoppedHistory != "" || p.StoppedProof != "") {
+		return false
+	}
 	if k == "" {
 		return true
 	}
@@ -96,11 +99,15 @@ func (p tripPlan) closedHistoryShape() bool {
 	}
 	return true
 }
-func (p tripPlan) closedProofFor(r rvRecord, v tripReview, used string, now time.Time) bool {
+func (t *tripRun) closedProofFor(r rvRecord, v tripReview, used string, now time.Time) bool {
+	p := t.plan
+	if !p.closedHistoryShape() {
+		return false
+	}
 	if p.ClosedHistory == "" {
 		return tripHeldEvents(r.Access, used, v.At, now, true) && tripHeldApplication(r, now)
 	}
-	if !p.closedHistoryShape() || v.ID != used || p.Retirement != nativeHash(v) {
+	if v.ID != used || len(used) != 32 || !trialTag.MatchString(used) || p.Retirement != nativeHash(v) {
 		return false
 	}
 	base := filepath.Dir(filepath.Dir(p.Work))
@@ -110,6 +117,9 @@ func (p tripPlan) closedProofFor(r rvRecord, v tripReview, used string, now time
 		if e != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 || filepath.Dir(i) == i {
 			return false
 		}
+	}
+	if p.PreBootProof != "" {
+		return t.preBootHistory(r, v, dir)
 	}
 	return tripClosedProof(r, v, dir, now, true)
 }

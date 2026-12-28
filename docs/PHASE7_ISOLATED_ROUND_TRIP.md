@@ -56,6 +56,8 @@ Create the parent and work directories. Leave the new media directory absent. Mo
 
 Leave the optional fields out for the usual independent VHDX copy. Review the disk space and available job slots before authorizing a run. The move, return and new protection each need one free slot. With the standard limit of 64, start with at most 61 saved jobs. A paused job still counts. Use a fresh disposable fixture when the agent is full. Retain the earlier jobs and their evidence.
 
+For a fresh run with client draining, SIMM reads the Hyper-V memory balancer during review and again before it claims the approval. The controller needs room for either server and the observer, and for both servers during the copy. Windows can report more available memory than Hyper-V can assign. If the counters are unavailable or there is too little room, check the controller and review again. Leave additional headroom for the workload. A passing reading does not reserve memory or guarantee startup.
+
 | Optional plan setting | Effect and conditions |
 | --- | --- |
 | `FallbackZIPMiB` | A positive limit requests a compressed recovery file. The run stops if the archive would exceed this many MiB. Without a base it contains the complete original disk. |
@@ -69,9 +71,15 @@ For each direction, the controller writes `move-client-drain-intent.json` or `re
 
 An approved writer can resume while SIMM prepares return media. The two writer notices record the reviewed owner. Neither notice opens access. Check ordinary access on that owner and verify a fresh file and trusted SQL write before counting a successful reconnection. Measure downtime between acknowledged writes, including the wait for the application and client. Record final copy time separately.
 
+In each direction of a fresh rehearsal with a recovery base, SIMM reads the detached receiver ISO before asking clients to pause. The request records its SHA-256 in `lockedMedia`. Compare it with the same leg's media record. SIMM keeps the file open against writes and replacement through its final check. If the lock is lost or the image changes, the rehearsal stops. Keep the folder for review.
+
 ### What SIMM verifies before opening access
 
 SIMM verifies and flushes the locked share definitions before taking the final snapshot. Only the matching destination can restore the saved permissions. A changed share name, path, permission or owner stops the handoff. Keep clients blocked if the restoration result is uncertain.
+
+For a fresh forward rehearsal with `ClientDrain` and a recovery base, SIMM checks the original disk read-only and detaches it. It then saves the original while checking the replacement. Both servers stay off. SIMM requires matching files, permissions and SQL files, a clean detach and a verified recovery copy before asking for the separate restart decision. The `timing` entry in `fallback-readback.json` records when each operation started and finished. It cannot authorize a restart.
+
+If either operation fails, keep both servers off and preserve the work folder. An archive in that folder may be incomplete. Check both disk identities, the inspection mount and the last recorded intent before planning recovery. Do not repeat the command.
 
 For a matching offline receiver, SIMM can read the destination as the final copy runs. It reads all destination blocks and rereads every changed block after flushing. If exclusive access is unavailable at open, SIMM checks the entire disk after flushing. Losing a reservation during the copy stops the run. Keep the disk, journals and recovery files for review. Never use a previous timing entry as a receipt.
 
@@ -111,6 +119,27 @@ Compare the [first standard Windows timings](VALIDATION.md#december-25-standard-
 
 Preserve each failed run. A new review after retiring a hold must verify the old receipts and job definitions against the current hardware, isolation and owner. A stopped attempt cannot be resumed by repeating the old command.
 
+### A hold before the first disk boot
+
+If the service check failed at `move-boot-order`, keep both servers off. Preserve the receiver image, client ledger, service watch, sealed review, claim and every event. Confirm the final copy and its readback, independent recovery copies of both disks, both deny rules on each server and every acknowledged write. A waiting watch is still active. Do not change a watch, force its expiry, start the replacement or retry the command.
+
+Only a separate administrator review can return the original to service. The Target Service must first report expiry without a startup request, permit, network claim or test. Verify that result in the paired console. Before retiring isolation, independently verify that both machines are off. Keep the replacement off. Verify the original as sole owner, the rollback of the one new job to paused, the original job definitions, the live data and the prior protected point. Resolve any uncertainty before a new review.
+
+For this one history, the new plan must supply all of the following evidence. It also needs a new name, work directory, media directory, three unused receiver addresses and ten new decisions.
+
+| Plan field | What the new review verifies |
+| --- | --- |
+| `Retirement` | Digest of the consumed, sealed review that retired the previous completed policy |
+| `ClosedHistory` | Name of the earlier rehearsal directory beside the new one |
+| `ReconciledOperation` and `ReconciledDigest` | Identifier and digest of the cancelled policy after the separate retirement |
+| `PreBootProof` | Digest of the exact preserved files and terminal watch |
+
+For `PreBootProof`, use lowercase SHA-256 for each complete file. Include the 41 event files through `held.json`, `move-client-drain.receipt`, `move.iso` and the earlier `plan.json`, each keyed by its filename. Include the service's expired watch under the key `watch`. Hash the UTF-8 bytes of the compact JSON object of those 45 hashes, sorted by key, with no byte-order mark or final newline. Use the lowercase SHA-256 result. Keep this evidence inside the lab.
+
+SIMM rechecks the files against the paired service, the console's final receipt and the current original. A later intent, a missing or changed record, a different access history or an outstanding decision stops the new review. This check only reads the evidence. It cannot cancel a startup, remove isolation or resume the held operation.
+
+### Review and recovery safeguards
+
 The [December 18 run](VALIDATION.md#december-18-verified-unattended-round-trip) and [December 19 run](VALIDATION.md#december-19-verified-unattended-round-trip) used this command from start to finish. The [December 19 exercise](VALIDATION.md#december-19-closed-console-exercise) used short-lived test operators to observe the service while the console was closed. Keep the foreground process open for this procedure. Do not interrupt it to reproduce the separate service exercise.
 
 The review is sealed to the Windows operator. The controller claims it once and records each intent before acting. The authorization window ends six hours after review. Polling observes receipts and power state. A missing reply never authorizes another write, restart or network change.
@@ -122,6 +151,8 @@ On a hold, preserve the sealed claims, service receipts, application records, jo
 If a receiver never becomes ready, verify the optical-only boot, recorded image digest and effective outbound policy before touching either guest. A successful boot does not establish connectivity. The controller can time out waiting for an address that Windows has denied locally. Preserve the journal. Never resume the old invocation. If setup already retired the old access policy, the separate recovery review checks that exact retirement, the original service, both disks, the jobs and the live data. A new plan must use unused receiver endpoints. It cannot authorize the old maintenance or policy change again.
 
 If the service reports a busy Hyper-V console, compare the service result time with the foreground inspection. Read-only pair checks can wait up to 30 seconds for the lock. After acquisition SIMM reads both live adapters and both disks. Changes to access rules still refuse a busy lock immediately. An abandoned lock stops the operation for reconciliation.
+
+The Target Service replaces its status file when it publishes a heartbeat. SIMM can wait briefly for that file to open. If it still cannot open the file, reports a version or pairing mismatch, or finds a heartbeat older than 45 seconds or dated in the future, keep both servers isolated. Check the service and its agent pairing. Compare the failure time with the last saved intent and the actual VM state. A healthy heartbeat observed later cannot complete a held action.
 
 After the standard account finishes reading the shares, Windows can keep files open briefly. Before the next check for open files, SIMM allows up to 30 seconds from that successful read. Time already spent on other checks counts. No action is needed while it waits. SIMM then verifies the open files and their owners. It never forces a file closed.
 

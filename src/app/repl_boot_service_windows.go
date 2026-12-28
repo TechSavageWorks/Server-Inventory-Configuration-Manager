@@ -4,12 +4,15 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // The local service is paired independently. Only hashes of usable links
@@ -42,17 +45,48 @@ func (a *application) bootServiceReady(pair replAgentRecord) error {
 			return errBootService
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(a.bootWatchDir(), "ready.json"))
-	var status bootServiceStatus
-	if err != nil || json.Unmarshal(data, &status) != nil || status.Version != appVersion || time.Since(status.At) < 0 || time.Since(status.At) > 45*time.Second {
+	return checkBootHeartbeat(filepath.Join(a.bootWatchDir(), "ready.json"), bootPairID(pair), vmReadRecordFile)
+}
+
+// The service flushes a temporary file and renames it over ready.json.
+// Share deletion so an open snapshot cannot prevent that publication.
+// Only a failed open of this one file, before receiving any bytes, may
+// wait for the rename. Never retry a read, a decision or an action.
+func checkBootHeartbeat(path, pair string, read func(string) ([]byte, error)) error {
+	for attempt := 0; ; attempt++ {
+		data, err := read(path)
+		if err != nil {
+			var failure *os.PathError
+			if attempt >= 3 || data != nil || !errors.As(err, &failure) || failure.Op != "open" || failure.Path != path ||
+				!(errors.Is(err, os.ErrNotExist) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)) {
+				// Keep the Windows result and the number of observations
+				// without publishing the host path or a read buffer.
+				var code syscall.Errno
+				if errors.As(err, &code) {
+					return fmt.Errorf("could not read the Target Service status file (Windows error %d, attempts %d). Please %w", code, attempt+1, errBootService)
+				}
+				if errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("the Target Service status file is missing (attempts %d). Please %w", attempt+1, errBootService)
+				}
+				return fmt.Errorf("could not read the Target Service status file (attempts %d). Please %w", attempt+1, errBootService)
+			}
+			time.Sleep(15 * time.Millisecond)
+			continue
+		}
+		var status bootServiceStatus
+		if recoveryDecode(data, &status) != nil || status.Version != appVersion {
+			return fmt.Errorf("invalid Target Service status or version: %w", errBootService)
+		}
+		if age := time.Since(status.At); age < 0 || age > 45*time.Second {
+			return fmt.Errorf("Target Service status is out of date or the clock changed: %w", errBootService)
+		}
+		for _, id := range status.Pairs {
+			if id == pair {
+				return nil
+			}
+		}
 		return errBootService
 	}
-	for _, id := range status.Pairs {
-		if id == bootPairID(pair) {
-			return nil
-		}
-	}
-	return errBootService
 }
 
 func (s *rmWindowsService) publishBootStatus(dir string, c *replConsole) error {

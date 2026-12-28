@@ -67,8 +67,15 @@ func (t *tripRun) clientQuiet(d *tripDisc, v replJobView) error {
 	if id == "" || t.jobs[id] != rvRevision(v.Spec) || v.Status.State != replStateIdle || v.Status.RoundSeq != 1 || v.Status.Checkpoint == nil {
 		return errBootReceipt
 	}
+	detail := map[string]string{"owner": owner, "job": id, "revision": t.jobs[id]}
+	if t.freshClientDrain() {
+		if err := t.checkImage(d); err != nil {
+			return err
+		}
+		detail["lockedMedia"] = d.held.digest
+	}
 	begin := time.Now().UTC()
-	if err := t.intent(tag, map[string]string{"owner": owner, "job": id, "revision": t.jobs[id]}); err != nil {
+	if err := t.intent(tag, detail); err != nil {
 		return err
 	}
 	signal := filepath.Join(t.dir, tag+"-intent.json")

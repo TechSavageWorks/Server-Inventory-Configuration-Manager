@@ -129,7 +129,7 @@ func (t *tripRun) verifyReconciled(original tripReview, used string) error {
 	if !ok || r.ID != p.ReconciledOperation || nativeHash(r) != p.ReconciledDigest || r.State != rvStateCancelled || r.Agent != p.Agent || r.Server != t.server || r.Return != nil || r.ManualReview != "" || r.ReceiverGone || r.Receiver != "" || r.PartialMedia || r.ReverseJob != "" || r.Media != "" || len(r.Sealed) != 0 || a == nil || a.Choice != t.choice() || a.bootBlocked() || a.Source != t.prior.Access.Source || a.OriginalDisk != t.prior.Access.OriginalDisk || a.ReplacementDisk != t.prior.Access.ReplacementDisk || !a.exact(t.initial.Pair, r.ID, accessRemoved) {
 		return bad
 	}
-	if !p.closedProofFor(r, original, used, t.review.At) || !r.accessReceipt(t.c.Seen(r.Agent, r.Job)) || !tripPausedSets(t.jobs, r.Job, a.JobRevision, original.Jobs, t.review.Jobs) {
+	if !r.accessReceipt(t.c.Seen(r.Agent, r.Job)) || !tripPausedSets(t.jobs, r.Job, a.JobRevision, original.Jobs, t.review.Jobs) || !t.closedProofFor(r, original, used, t.review.At) {
 		return bad
 	}
 	return nil

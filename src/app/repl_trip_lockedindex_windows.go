@@ -177,7 +177,14 @@ func (p *tripBootPin) receiveIndex(ctx context.Context, plan tripPlan, src *trip
 	return nil
 }
 
-func (t *tripRun) recordIndexedProof(x *tripDeltaIndex, sum string) error {
+// Timing is diagnostic only. Each side owns its two fields until both
+// operations finish. No timestamp substitutes for a successful check.
+type tripColdTimes struct {
+	CopyStarted, CopyFinished             time.Time
+	InspectionStarted, InspectionFinished time.Time
+}
+
+func (t *tripRun) recordIndexedProof(x *tripDeltaIndex, sum string, times *tripColdTimes) error {
 	if !t.plan.ClientDrain {
 		return nil
 	}
@@ -185,7 +192,11 @@ func (t *tripRun) recordIndexedProof(x *tripDeltaIndex, sum string) error {
 		return errTripDelta
 	}
 	a := x.pin
-	err := t.mark("fallback-readback", map[string]any{"locked": true, "base": x.base, "baseBlocks": len(x.blocks), "sourceBlocks": len(a.source), "source": sum, "zip": t.warm.packed, "frozen": a.originalRoot, "readBack": time.Now().UTC()})
+	evidence := map[string]any{"locked": true, "base": x.base, "baseBlocks": len(x.blocks), "sourceBlocks": len(a.source), "source": sum, "zip": t.warm.packed, "frozen": a.originalRoot, "readBack": time.Now().UTC()}
+	if times != nil {
+		evidence["timing"] = times
+	}
+	err := t.mark("fallback-readback", evidence)
 	a.source = nil
 	x.blocks = nil
 	return err

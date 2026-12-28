@@ -160,6 +160,10 @@ func (t *tripRun) run() error {
 	if err != nil {
 		return err
 	}
+	if err = t.holdImage(move, ""); err != nil {
+		return err
+	}
+	defer move.releaseImage()
 	if err = t.clientQuiet(move, first); err != nil {
 		return err
 	}
@@ -174,10 +178,7 @@ func (t *tripRun) run() error {
 	if err = t.endDisc(move, r); err != nil {
 		return err
 	}
-	if _, err = t.coldPair("move", t.baseline); err != nil {
-		return err
-	}
-	fallback, err := t.preserve(index)
+	fallback, err := t.checkAndPreserve(index)
 	if err != nil {
 		return err
 	}

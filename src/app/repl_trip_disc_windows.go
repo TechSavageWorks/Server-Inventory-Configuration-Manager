@@ -20,6 +20,7 @@ type tripDisc struct {
 	node                      accessNode
 	device, tag, file, digest string
 	receiver                  accessReceiver
+	held                      *tripDetachedImage
 }
 
 // Polls only fresh read-only evidence. Mutating commands are always outside
@@ -299,7 +300,7 @@ func (t *tripRun) removeDisc(d *tripDisc) error {
 	if _, err := t.machine(); err != nil {
 		return err
 	}
-	sum, err := tripDigest(d.file)
+	sum, err := t.finalImageDigest(d)
 	if err != nil || sum != d.digest {
 		return errors.New("receiver image changed")
 	}
