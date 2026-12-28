@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -319,6 +321,39 @@ func TestRollbackRenamesTheOldVMBackFirst(t *testing.T) {
 // Rule 362: with Start the original unticked, a rollback only takes the new
 // VM off the network. The lab rehearsal of 2026-12-21 said "the old one is
 // back" while the old VM was still off, named as migrated and disconnected.
+// The rename after the fix-up can end while a roll back begins: its record is
+// found again, and only the one of this VM and this cutover (rule 584).
+func TestRollbackFindsALostRename(t *testing.T) {
+	folder := t.TempDir()
+	cut := time.Date(2026, 12, 28, 14, 25, 0, 0, time.UTC)
+	save := func(file, id, name string, at time.Time) string {
+		raw, _ := json.Marshal(vmMarkRecord{VM: name, ID: id, NewName: vmMigratedPrefix + name, Time: at})
+		path := filepath.Join(folder, file)
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	rec := rbRecord{Name: "APP01", CutoverAt: cut, Source: rbSource{Kind: "hyperv", VMID: "vm-1", Name: "APP01"}}
+	save("a-name.json", "vm-1", "APP01", cut.Add(-time.Hour))
+	save("b-name.json", "vm-2", "APP01", cut.Add(time.Hour))
+	save("c-name.json", "vm-1", "APP09", cut.Add(time.Hour))
+	if file := rbLostNameRecord(rec, folder); file != "" {
+		t.Fatalf("took %s", file)
+	}
+	want := save("d-name.json", "vm-1", "APP01", cut.Add(5*time.Minute))
+	if file := rbLostNameRecord(rec, folder); file != want {
+		t.Fatalf("got %q", file)
+	}
+	rec.Source.NameRecord = "known"
+	if rbLostNameRecord(rec, folder) != "" {
+		t.Fatal("a known record is kept")
+	}
+	if help := strings.Join(rbStartHelp(rec), " "); !strings.Contains(help, vmMigratedPrefix+"APP01") {
+		t.Fatal("the steps by hand don't name the MIGRATED name: " + help)
+	}
+}
+
 func TestRollbackWithoutStartSaysTheOldVMWasLeftOff(t *testing.T) {
 	rec := rbSample()
 	rec.Source.NameRecord = "C:\\records\\APP01-name.json"

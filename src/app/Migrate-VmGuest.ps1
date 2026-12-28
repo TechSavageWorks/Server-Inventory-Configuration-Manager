@@ -749,9 +749,9 @@ function Set-DisconnectedAdapterAddresses {
             $output += (Invoke-NativeTool $netsh $arguments).Output
             $verb = 'add'
         }
+        # netsh refuses a gateway without its metric; 0 is automatic.
         foreach ($gateway in $gateways4) {
-            $arguments = @('interface', 'ipv4', 'add', 'address', $name, ('gateway=' + [string]$gateway.NextHop))
-            if ([int]$gateway.Metric -gt 0) { $arguments += ('gwmetric=' + [int]$gateway.Metric) }
+            $arguments = @('interface', 'ipv4', 'add', 'address', $name, ('gateway=' + [string]$gateway.NextHop), ('gwmetric=' + [int]$gateway.Metric))
             $output += (Invoke-NativeTool $netsh $arguments).Output
         }
     }
@@ -791,8 +791,11 @@ function Set-AdapterConfiguration {
     Get-NetRoute -InterfaceIndex $InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' -or $_.DestinationPrefix -eq '::/0' } | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetIPAddress -InterfaceIndex $InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.PrefixOrigin -eq 'Manual' } | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
     $disconnected = Test-AdapterDisconnected $adapter
+    # A failed address or gateway never keeps the DNS servers from being set; it is reported at the end.
+    $failed = ''
     if ($disconnected) {
-        Set-DisconnectedAdapterAddresses -Adapter $adapter -Config $Config -RestoreDhcp $RestoreDhcp
+        try { Set-DisconnectedAdapterAddresses -Adapter $adapter -Config $Config -RestoreDhcp $RestoreDhcp }
+        catch { $failed = $_.Exception.Message }
     }
     elseif ($RestoreDhcp) {
         Set-NetIPInterface -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -Dhcp Enabled
@@ -808,8 +811,11 @@ function Set-AdapterConfiguration {
     if (-not $RestoreDhcp -and -not $disconnected) {
         foreach ($gateway in @($Config.Gateways)) {
             $prefix = if ([string]$gateway.NextHop -match ':') { '::/0' } else { '0.0.0.0/0' }
-            New-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix $prefix -NextHop ([string]$gateway.NextHop) -RouteMetric ([int]$gateway.Metric) -ErrorAction Stop | Out-Null
-            Write-GuestLog ('Added default gateway ' + $gateway.NextHop + '.')
+            try {
+                New-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix $prefix -NextHop ([string]$gateway.NextHop) -RouteMetric ([int]$gateway.Metric) -ErrorAction Stop | Out-Null
+                Write-GuestLog ('Added default gateway ' + $gateway.NextHop + '.')
+            }
+            catch { $failed = ($failed + ' The gateway ' + $gateway.NextHop + ' could not be set on ' + $adapter.Name + ': ' + $_.Exception.Message).Trim() }
         }
     }
     $servers = @($Config.DnsServers | Where-Object { $_ })
@@ -831,6 +837,7 @@ function Set-AdapterConfiguration {
             if ($wins.Count -gt 0) { Set-ItemProperty -LiteralPath $netbt -Name 'NameServerList' -Value ([string[]]$wins) -Type MultiString }
             Set-ItemProperty -LiteralPath $netbt -Name 'NetbiosOptions' -Value ([int]$Config.NetbiosOption) -Type DWord
         }
+        if ($failed) { throw $failed }
         return
     }
     $wmi = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter ('InterfaceIndex=' + $InterfaceIndex)
@@ -840,6 +847,7 @@ function Set-AdapterConfiguration {
         }
         [void](Invoke-CimMethod -InputObject $wmi -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = [uint32]$Config.NetbiosOption })
     }
+    if ($failed) { throw $failed }
 }
 
 function Invoke-ApplyNetwork {
@@ -1376,12 +1384,16 @@ function Get-WorkAccountStep {
 # registry for the network adapters it had before the move: they are not
 # present on this hardware, so Windows starts the new adapters with DHCP.
 # Used when the copy was switched to on a running target (Switch-ToCopy),
-# where nothing recorded the source's settings beforehand. Only read.
+# where nothing recorded the source's settings beforehand, and for a VM whose
+# recording has no static address (rule 582). Seen lists the old adapters
+# Windows still has settings of. Only read.
 function New-GhostCapture {
+    param([string]$Pattern = '.')
+    $seen = @()
     $netClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}'
     $tcpip = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
     $ghosts = @{}
-    foreach ($g in @(Get-GhostAdapters)) { $ghosts[([string]$g.InstanceId).ToUpperInvariant()] = $g }
+    foreach ($g in @(Get-GhostAdapters | Where-Object { $_.Description -match $Pattern })) { $ghosts[([string]$g.InstanceId).ToUpperInvariant()] = $g }
     $adapters = @()
     foreach ($key in @(Get-ChildItem -LiteralPath $netClass -ErrorAction SilentlyContinue)) {
         $conn = Join-Path $key.PSPath 'Connection'
@@ -1390,6 +1402,7 @@ function New-GhostCapture {
         $guid = $key.PSChildName
         $ifKey = Join-Path $tcpip $guid
         if (-not (Test-Path -LiteralPath $ifKey)) { continue }
+        $seen += $pnp
         if ([int](Get-RegistryValue $ifKey 'EnableDHCP') -ne 0) { continue }
         $ips = @(@(Get-RegistryValue $ifKey 'IPAddress') | Where-Object { $_ -and $_ -ne '0.0.0.0' })
         $masks = @(Get-RegistryValue $ifKey 'SubnetMask')
@@ -1406,11 +1419,58 @@ function New-GhostCapture {
             Name = [string](Get-RegistryValue $conn 'Name'); Description = [string]$ghosts[$pnp.ToUpperInvariant()].Description; MacAddress = ''
             InterfaceIndex = 0; Status = 'NotPresent'; Dhcp = $false; Static = $true; Addresses = $addresses; Gateways = $gateways; DnsServers = $dns
             DnsSuffix = [string](Get-RegistryValue $ifKey 'Domain'); RegisterInDns = $true; UseSuffixInDns = $false
-            WinsPrimary = ''; WinsSecondary = ''; NetbiosOption = 0; VlanId = ''; JumboPacket = ''
+            WinsPrimary = ''; WinsSecondary = ''; NetbiosOption = 0; VlanId = ''; JumboPacket = ''; InstanceId = $pnp
         }
     }
     Write-GuestLog ('Read the static IP settings of ' + $adapters.Count + ' adapter(s) the source computer had.')
-    return [pscustomobject]@{ Schema = 1; EngineVersion = $script:EngineVersion; Source = 'Source registry'; CapturedAt = (Get-Date).ToString('o'); State = [pscustomobject]@{ Platform = [pscustomobject]@{ Name = 'Source' }; Adapters = $adapters } }
+    return [pscustomobject]@{ Schema = 1; EngineVersion = $script:EngineVersion; Source = 'Source registry'; CapturedAt = (Get-Date).ToString('o'); Seen = $seen; State = [pscustomobject]@{ Platform = [pscustomobject]@{ Name = 'Source' }; Adapters = $adapters } }
+}
+
+# What to do about the IP settings of a VM whose recording has no static
+# address: it can be missing, or say DHCP for a VM that was off when it was
+# read (rule 582). Windows' own registry decides, but only by the adapter the
+# old VM had last: Windows can still know a static address of an adapter from
+# an earlier move or of the server this one was cloned from, and that address
+# may be in use elsewhere. On Hyper-V the plan names each old adapter's GUID,
+# which is in its device name. Without it, Windows must know no more old
+# adapters than the VM has now. Use says what holds: windows (put these
+# settings back), dhcp (Windows used DHCP), recorded (the recording stands),
+# check (nobody can say for sure) or none (nothing is known).
+function Resolve-OldNetwork {
+    param([object]$Capture, [object]$Windows, [int]$Present, [object[]]$Map)
+    $static = @(); $seen = @(); $Map = @($Map | Where-Object { $_ })
+    if ($Windows) { $static = @($Windows.State.Adapters | Where-Object { $_ }); $seen = @($Windows.Seen | Where-Object { $_ }) }
+    $found = @($static | ForEach-Object { $adapter = $_; @($adapter.Addresses | ForEach-Object { Format-AddressWithMask $_.Address $_.PrefixLength }) }) -join ', '
+    $clear = $false
+    $use = @()
+    if ($Map.Count -gt 0 -and @($Map | Where-Object { [string]$_.oldPort }).Count -eq $Map.Count) {
+        $clear = $true
+        foreach ($entry in $Map) {
+            $mine = @($seen | Where-Object { ([string]$_).ToUpperInvariant().Contains(([string]$entry.oldPort).ToUpperInvariant()) })
+            if ($mine.Count -ne 1) { $clear = $false; break }
+            foreach ($adapter in @($static | Where-Object { $_.InstanceId -eq $mine[0] })) { $adapter.MacAddress = [string]$entry.capture; $use += $adapter }
+        }
+    } elseif ($seen.Count -gt 0 -and $seen.Count -le [Math]::Max($Present, 1)) {
+        $clear = $true
+        $use = $static
+        # One adapter then and now: it takes the plan's MAC address, so the
+        # adapter map and new addresses still apply to it.
+        if ($seen.Count -eq 1 -and $use.Count -eq 1 -and $Map.Count -eq 1) { $use[0].MacAddress = [string]$Map[0].capture }
+    }
+    if ($clear -and $use.Count -gt 0) {
+        # The other recorded adapters stay, for a new address the plan gives them.
+        $macs = @($use | ForEach-Object { ConvertTo-MacKey $_.MacAddress })
+        $rest = @()
+        if ($Capture) { $rest = @($Capture.State.Adapters | Where-Object { $_ -and $macs -notcontains (ConvertTo-MacKey $_.MacAddress) }) }
+        $Windows.State.Adapters = @($use) + $rest
+        return [pscustomobject]@{ Use = 'windows'; Found = $found }
+    }
+    if ($clear) { return [pscustomobject]@{ Use = 'dhcp'; Found = '' } }
+    if ($Capture -and [bool]$Capture.Confirmed) { return [pscustomobject]@{ Use = 'recorded'; Found = $found } }
+    # A recording made inside Windows is as good as one of a running VM.
+    if ($Capture -and [string]$Capture.Source -notmatch '^(vCenter|Hyper-V host)$') { return [pscustomobject]@{ Use = 'recorded'; Found = $found } }
+    if ($Capture -or $found) { return [pscustomobject]@{ Use = 'check'; Found = $found } }
+    return [pscustomobject]@{ Use = 'none'; Found = '' }
 }
 
 function Invoke-AutoFixup {
@@ -1433,6 +1493,16 @@ function Invoke-AutoFixup {
         $oldPlatform = 'source computer'; $ghostPattern = '.'
         if (-not (Get-Capture)) {
             try { Write-JsonFile (Join-Path $WorkPath $script:CaptureName) (New-GhostCapture) } catch { Write-GuestLog ('The source computer''s IP settings could not be read: ' + $_.Exception.Message) 'WARN' }
+        }
+    }
+    $oldNetwork = $null
+    if ($want.network -and $oldPlatform -ne 'source computer') {
+        $recorded = Get-Capture
+        if (-not $recorded -or @($recorded.State.Adapters | Where-Object { $_.Static }).Count -eq 0) {
+            $windows = $null
+            try { $windows = New-GhostCapture -Pattern $ghostPattern } catch { Write-GuestLog ('The old adapters'' settings could not be read from Windows: ' + $_.Exception.Message) 'WARN' }
+            $oldNetwork = Resolve-OldNetwork -Capture $recorded -Windows $windows -Present @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue).Count -Map $map
+            if ($oldNetwork.Use -eq 'windows') { Write-JsonFile (Join-Path $WorkPath $script:CaptureName) $windows }
         }
     }
     $steps = New-Object System.Collections.ArrayList
@@ -1477,7 +1547,11 @@ function Invoke-AutoFixup {
                 }
             }
         }
-        if (-not $capture) {
+        if ($static.Count -eq 0 -and $oldNetwork -and $oldNetwork.Use -eq 'dhcp') {
+            & $step 'IP settings' 'skipped' 'Windows used DHCP on the old adapters, so the new adapters keep DHCP.'
+        } elseif ($static.Count -eq 0 -and $oldNetwork -and $oldNetwork.Use -eq 'check') {
+            & $step 'IP settings' 'warning' ('Whether this computer had a static address could not be confirmed' + $(if ($oldNetwork.Found) { '. Windows still knows ' + $oldNetwork.Found + ' from an earlier adapter' } else { ': the old VM was off when its settings were read' }) + '. The new adapters use DHCP. Check the address, and set it by hand if it is not right.')
+        } elseif (-not $capture) {
             $networkOk = $false
             & $step 'IP settings' 'failed' $(if ($oldPlatform -eq 'Hyper-V') { 'No recording of the old VM''s network settings was found. Read the old Hyper-V host again while the VM runs and copy once more, or put the settings back in Prepare and fix up.' } else { 'No recording of the old VM''s network settings was found. Read vCenter again and copy once more, or put the settings back in Prepare and fix up.' })
         } elseif ($static.Count -eq 0) {
@@ -1536,6 +1610,7 @@ function Invoke-AutoFixup {
                         $answer += $(if ($off.Count -eq 1) { ' ' + $offNames + ' is not connected to a network, so its settings are used once you connect it.' } else { ' ' + $offNames + ' are not connected to a network, so their settings are used once you connect them.' })
                     }
                     $what = 'Put back '
+                    if ($oldNetwork -and $oldNetwork.Use -eq 'windows') { $what = 'Read from Windows, because no static address was recorded, and put back ' }
                     if ($reip.Count -gt 0) { $what = 'Put on (new addresses from the plan where chosen) ' }
                     & $step 'IP settings' 'done' ($what + ($done -join '; ') + ' with the gateway and DNS servers.' + $answer)
                 }

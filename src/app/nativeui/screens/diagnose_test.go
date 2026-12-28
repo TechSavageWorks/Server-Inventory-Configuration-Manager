@@ -179,3 +179,17 @@ func findButton(w ui.Widget, text string) *ui.Button {
 	}
 	return nil
 }
+
+// After Migrate again an earlier roll back is history: a VM whose new cutover
+// and fix-up are done offers no diagnosis (rule 583).
+func TestNoDiagnosisAfterAFinishedSecondCutover(t *testing.T) {
+	after := &AfterCutover{Fixups: []FixupNow{{VM: "APP02", State: "done"}}}
+	v := &PlanVMMore{Name: "APP02", State: "done", HyperVID: "new", RolledBack: &PlanRollback{At: "2026-12-20T10:00:00Z", Again: "2026-12-20T12:00:00Z"}}
+	if diagOffered(v, after) {
+		t.Error("offered after the second cutover")
+	}
+	v.RolledBack.Again = ""
+	if !diagOffered(v, after) {
+		t.Error("not offered for a rolled back VM")
+	}
+}

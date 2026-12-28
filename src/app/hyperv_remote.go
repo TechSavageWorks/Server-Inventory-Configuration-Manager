@@ -297,6 +297,24 @@ func hvRemoteNameUsed(info *hvRemoteInfo, name string) bool {
 	return false
 }
 
+// hvRemoteWithoutVM is the read of the host without a VM this application just
+// removed there, so its name is free at once and not only after the next read
+// (rule 580). The read itself is shared and stays as it is. A cutover reads
+// the host again before anything is shut down.
+func hvRemoteWithoutVM(info *hvRemoteInfo, name string) *hvRemoteInfo {
+	if info == nil || !hvRemoteNameUsed(info, name) {
+		return info
+	}
+	next := *info
+	next.VMs = []string{}
+	for _, existing := range info.VMs {
+		if !strings.EqualFold(strings.TrimSpace(existing), strings.TrimSpace(name)) {
+			next.VMs = append(next.VMs, existing)
+		}
+	}
+	return &next
+}
+
 // hvRemoteMoveChoice is what the operator chose for one VM.
 type hvRemoteMoveChoice struct {
 	Node       string

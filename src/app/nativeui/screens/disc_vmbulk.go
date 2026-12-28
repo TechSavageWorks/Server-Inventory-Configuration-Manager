@@ -717,7 +717,9 @@ func (s *VmPlatforms) newVMOf(vm jv) (plan, pv jv, host string) {
 	base := strings.ToLower(vmMigratedPrefix.ReplaceAllString(vm.s("name"), ""))
 	for _, pl := range s.m.plans.a("plans") {
 		for _, x := range pl.a("vms") {
-			if x.s("hyperVId") == "" || x.b("rolledBack") {
+			// After Migrate again an earlier roll back is history (rule 583).
+			rb := x.o("rolledBack")
+			if x.s("hyperVId") == "" || rb != nil && !when(rb.s("again")) {
 				continue
 			}
 			same := x.s("id") == vm.s("id") && (server == "" || pl.s("server") == "" || strings.ToLower(pl.s("server")) == server)

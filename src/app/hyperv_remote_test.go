@@ -190,3 +190,19 @@ func TestHyperVPlanScriptReportsThroughThePipelineWhenRemote(t *testing.T) {
 		t.Fatal("the ID must be the last output line")
 	}
 }
+
+// After Delete the new VM its name is free at once; the read others still hold
+// is not changed (rule 580).
+func TestHVRemoteWithoutVM(t *testing.T) {
+	info := &hvRemoteInfo{Host: "hv01", VMs: []string{"APP01", " app02 ", "DB01"}}
+	next := hvRemoteWithoutVM(info, "APP02")
+	if hvRemoteNameUsed(next, "app02") || !hvRemoteNameUsed(next, "APP01") || !hvRemoteNameUsed(next, "DB01") || next.Host != "hv01" {
+		t.Fatalf("after the removal: %+v", next)
+	}
+	if len(info.VMs) != 3 {
+		t.Fatalf("the shared read changed: %v", info.VMs)
+	}
+	if hvRemoteWithoutVM(info, "WEB01") != info || hvRemoteWithoutVM(nil, "WEB01") != nil {
+		t.Fatal("a name that is not there must leave the read as it is")
+	}
+}

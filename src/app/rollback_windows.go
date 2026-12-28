@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,6 +32,9 @@ type rbRuntime struct {
 	running string
 	cancel  context.CancelFunc
 	serial  uint64
+	// names is held while an old VM gets its MIGRATED name, so a roll back
+	// begins before the rename or after it, never during it (rule 584).
+	names sync.Mutex
 }
 
 // rbView is a record with what the page shows beside it.
@@ -231,6 +235,21 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 				}
 			}
 			log(fmt.Sprintf("Chosen: turn the new VM off if it does not shut down: %s; put the old machine's network back: %s; start the old machine: %s; domain controller warning confirmed: %s.", vmYesNo(options.TurnOff), vmYesNo(options.Reconnect), vmYesNo(options.Start), vmYesNo(options.DCConfirmed)))
+			// The record says "running" from here on, so no rename starts. One
+			// that already runs is waited for, and its record is taken over.
+			a.rollback.names.Lock()
+			if list, err := store.List(); err == nil {
+				for index := range list {
+					if list[index].ID == started.ID {
+						started.Source.NameRecord = list[index].Source.NameRecord
+					}
+				}
+			}
+			a.rollback.names.Unlock()
+			if file := rbLostNameRecord(started, filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(started.Source.Server)), "Move")); file != "" {
+				started.Source.NameRecord = file
+				log("The old VM was renamed after its cutover, so it gets its own name back first.")
+			}
 			ended := rbRun(ctx, started, options, &rbWindowsOps{a: a}, log)
 			if ended.State == rbStateDone && ended.New.Kind == "hyperv" && ended.New.ID != "" {
 				// The new VM is off: its first-start checkpoint is applied,
@@ -678,6 +697,15 @@ func (a *application) markSourceAfterFixup(name string) {
 		return
 	}
 	defer a.endCriticalOperation()
+	// A roll back that began meanwhile needs the old VM's own name.
+	a.rollback.names.Lock()
+	defer a.rollback.names.Unlock()
+	if list, err = store.List(); err != nil {
+		return
+	}
+	if now, _ := fxRenameCandidate(list, name); now == nil || now.ID != rec.ID {
+		return
+	}
 	target := rec.New.Host
 	if target == "" {
 		target = "Hyper-V host " + a.computerName
