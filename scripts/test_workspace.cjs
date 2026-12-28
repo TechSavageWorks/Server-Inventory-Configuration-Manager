@@ -3062,6 +3062,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-2"] [role=progressbar]').getAttribute('aria-valuenow'),'40','a running copy keeps its live bar');
   assert.equal(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent(),'Failed','a failure is a short word in the row');
   assert(!(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"]').textContent()).includes('DS-NL-02'),'the full failure is only in the details pane');
+  const failedAs=vms[1].error;vms[1].error='The cutover did not start and nothing was changed: HV02 has 3.0 GB of memory available.';
+  await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Cutover did not start',null,{timeout:15000});
+  vms[1].error=failedAs;await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Failed',null,{timeout:15000});
   // The percentage and time left of a running copy are never cut off,
   // however narrow the column (owner, 2026-12-01: 11% showed as 1).
   for(const w of [1440,1008]){await f.page.setViewportSize({width:w,height:1000});

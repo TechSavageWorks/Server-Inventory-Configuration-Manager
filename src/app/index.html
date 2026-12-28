@@ -36746,6 +36746,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')){acAsCell(st,r);}
     return st;
   }
+  // A cutover that was refused before it touched the old server, such as a host without the memory, did not fail.
+  function cutNotStarted(text){return /^the cutover did not start/i.test(text||'');}
   function asRowHint(r){
     // A few words only; the whole message is in the details pane.
     if(r.rolledBack&&r.kind==='plan'){return {text:'Rolled back',tone:'warn'};}
@@ -36759,7 +36761,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.copiesEnded){return {text:'Drive copies stopped',title:r.reason||'',tone:'warn'};}
     if(r.passwordFor){return {text:'Password needed',title:r.reason||'',tone:'warn'};}
     if(r.attention&&r.state!=='failed'){return {text:'Needs attention',tone:'warn'};}
-    if(r.reason&&(r.state==='failed'||r.state==='unreachable')){return {text:r.state==='unreachable'?'Not answering':'Failed',tone:'bad'};}
+    if(r.reason&&(r.state==='failed'||r.state==='unreachable')){return {text:r.state==='unreachable'?'Not answering':cutNotStarted(r.reason)?'Cutover did not start':'Failed',tone:'bad'};}
     if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')){var t=el('td');acAsCell(t,r);var hd=t.querySelector('[data-ac-head]');var tone=hd?hd.getAttribute('data-ac-head'):'';return {text:hd?hd.getAttribute('data-ac-short'):'',title:hd?hd.textContent:'',tone:tone==='good'?'good':(tone==='danger'?'bad':(tone==='warning'?'warn':''))};}
     if(r.reason){return {text:r.stateText||'See details',tone:r.state==='behind'||r.state==='paused'?'warn':''};}
     return {text:'',tone:''};
@@ -43599,7 +43601,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mpDown(v)){return mpDownHint(v.down);}
     if(mpNoRoom(v)){return {text:'No host has room',tone:'bad'};}
     if(v.leftover){return {text:'A VM is in the way',tone:'bad'};}
-    if(v.state==='failed'&&v.error){return {text:mpCutFailed(v)?'Cutover failed':'Failed',tone:'bad'};}
+    if(v.state==='failed'&&v.error){return {text:cutNotStarted(v.error)?'Cutover did not start':mpCutFailed(v)?'Cutover failed':'Failed',title:cutNotStarted(v.error)?v.error:'',tone:'bad'};}
     if(v.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(mpMissed(v)){return {text:'Cutover missed '+mpTime(v.cutoverMissed),title:missedCutText(v.cutoverMissed),tone:'warn'};}
     if(v.gate&&!v.gate.test&&vmArr(v.gate.blocks).length&&!v.gate.running&&v.state!=='done'){return {text:'Checks failed',tone:'bad'};}
