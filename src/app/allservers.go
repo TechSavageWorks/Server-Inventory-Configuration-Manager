@@ -1020,7 +1020,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		}
 		if mbCutoverNotStarted(vm.Error) {
 			// It says itself that nothing was changed.
-			row.Reason = "The" + strings.TrimSuffix(vm.Error, ".")[3:]
+			row.Reason = vmUpperFirst(strings.TrimSuffix(strings.TrimPrefix(vm.Error, errMBNoRoom.Error()+": "), "."))
 		}
 		row.Reason += ". It is not tried again by itself; syncs carry on until you cut over again."
 	case vm.State == mbFailed:
@@ -1063,6 +1063,9 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		row.State, row.Reason = asInSync, "Seeded and kept in sync. Test it, then cut over."
 	}
 	row.StateText = asStateText[row.State]
+	if row.State == asFailed && mbCutoverNotStarted(row.Reason) {
+		row.StateText = "Cutover did not start"
+	}
 	if row.State == asBehind && plan.Blocked != "" {
 		row.StateText = "Not copying"
 	}
@@ -2099,8 +2102,13 @@ func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
 	}
 }
 
+// mbNotStartedPattern matches cutNotStarted in index.html: some reasons begin
+// with it, others end "..., so the cutover did not start and nothing was
+// changed".
+var mbNotStartedPattern = regexp.MustCompile(`(?i)(^the|, so (the|this|its)) cutover did not start`)
+
 // mbCutoverNotStarted is a cutover that was refused before it touched the
 // old server, such as a host without the memory for the new VM.
 func mbCutoverNotStarted(text string) bool {
-	return strings.HasPrefix(strings.ToLower(text), "the cutover did not start")
+	return mbNotStartedPattern.MatchString(text)
 }

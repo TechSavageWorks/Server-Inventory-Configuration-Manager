@@ -188,7 +188,7 @@ func TestAVMThatIsOffNeverCountsAsDHCP(t *testing.T) {
 }
 
 // An adapter the old VM got after its host was last read is on the new VM too,
-// without a network, and the log and the notes name it. Until 3.6.113 it was
+// without a network, and the log and the notes name it. Until 3.6.112 it was
 // left out without a word (rule 594; lab, 2026-12-28, fault 193).
 func TestAnAdapterAddedAfterTheReadIsNotLost(t *testing.T) {
 	first := vmNIC{Label: "Network Adapter", Network: "LAN", MAC: "00:15:5D:0A:00:01", HostPort: "2B0C7A11-0000-4000-8000-00000000000A"}

@@ -3064,6 +3064,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert(!(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"]').textContent()).includes('DS-NL-02'),'the full failure is only in the details pane');
   const failedAs=vms[1].error;vms[1].error='The cutover did not start and nothing was changed: HV02 has 3.0 GB of memory available.';
   await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Cutover did not start',null,{timeout:15000});
+  // The reason may come first, and the steps and the next step follow it.
+  vms[1].error='WEB01 cannot start: HV02 has 206 MB of memory free, so the cutover did not start and nothing was changed.';
+  await f.page.waitForFunction(()=>{const r=document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"]');return !/Failed/.test(r.textContent)&&r.querySelector('.dp-hint').textContent==='Cutover did not start'&&[...r.querySelectorAll('.vm-track-step.failed')].map(x=>x.textContent).join()==='Cut over';},null,{timeout:15000});
   vms[1].error=failedAs;await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Failed',null,{timeout:15000});
   // The percentage and time left of a running copy are never cut off,
   // however narrow the column (owner, 2026-12-01: 11% showed as 1).

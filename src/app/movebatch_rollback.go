@@ -77,7 +77,7 @@ func mbRolledBackHeld(vm *mbVM) bool {
 
 // mbRollbackText is the plan row's and All jobs and servers' reason.
 func mbRollbackText(rb *mbRollback) string {
-	text := "Rolled back " + uiWhen(rb.At) + ": the old VM runs again"
+	text := "Rolled back " + uiWhen(rb.At) + ": " + rbOldVMNow(rb.Message)
 	if rb.Partial {
 		text = "Rolled back in part " + uiWhen(rb.At)
 	}

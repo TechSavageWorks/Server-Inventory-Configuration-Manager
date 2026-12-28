@@ -41,7 +41,7 @@ type migrationProfileOptions struct {
 	KeepTimeSync bool  `json:"keepTimeSync,omitempty"`
 	TrustRoleCBT bool  `json:"trustRoleCBT,omitempty"`
 	SkipRoleGate bool  `json:"skipRoleGate,omitempty"`
-	// Missing in profiles saved before 3.6.113: the old VM is renamed once
+	// Missing in profiles saved before 3.6.114: the old VM is renamed once
 	// its new VM checks out, as in New migration.
 	KeepSourceName   bool `json:"keepSourceName,omitempty"`
 	RenameAfterHours int  `json:"renameAfterHours,omitempty"`

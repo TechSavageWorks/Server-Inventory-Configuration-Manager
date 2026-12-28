@@ -1045,6 +1045,17 @@ func TestAllServersTellsARefusedCutoverApart(t *testing.T) {
 			t.Errorf("got %q", got)
 		}
 	}
+	late := "TINY1 cannot start: HV02 has 206 MB of memory free and the VM needs 512 MB of memory, so the cutover did not start and nothing was changed. Free memory there, then cut over again."
+	view := mbVMView{mbVM: mbVM{Name: "TINY1", State: mbFailed, Seeded: true, CutoverFailed: now, Error: errMBNoRoom.Error() + ": " + late}}
+	if got := asPlanRow(mbPlanView{}, view, now); got.StateText != "Cutover did not start" || !strings.HasPrefix(got.Reason, "TINY1 cannot start") {
+		t.Errorf("got %q, %q", got.StateText, got.Reason)
+	}
+	if s := mbSummarize(&mbPlan{VMs: []*mbVM{&view.mbVM, {State: mbFailed, Error: "no answer"}}}); s.Failed != 2 || s.NotStarted != 1 {
+		t.Errorf("summary %+v", s)
+	}
+	if got := mbRollbackText(&mbRollback{At: now, NewName: "TINY1", Message: "The old VM TINY1" + rbLeftOff + "."}); !strings.Contains(got, "the old VM was left off, as chosen and the new VM TINY1 is off") {
+		t.Errorf("rollback: %q", got)
+	}
 	if got := row("the new VM was not created"); !strings.HasPrefix(got, "The cutover failed: the new VM") {
 		t.Errorf("got %q", got)
 	}
