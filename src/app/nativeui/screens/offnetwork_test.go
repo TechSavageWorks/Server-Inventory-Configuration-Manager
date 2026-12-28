@@ -77,6 +77,8 @@ func TestNewMigrationKeepsAdaptersOff(t *testing.T) {
 	for _, n := range nets {
 		if d := m.mapDefault(n); !d.Set || d.Sw != "" {
 			t.Errorf("%s: %+v", n.Name, d)
+		} else if d.Kept != (n.Name == "LAN") {
+			t.Errorf("%s kept %v", n.Name, d.Kept)
 		}
 	}
 	m.planRaw = map[string]any{"networks": []any{}}

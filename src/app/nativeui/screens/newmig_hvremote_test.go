@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -106,7 +107,29 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if m.foot.Why.Text != "Switch DMZ is not on cluster HVCLU01. Choose a switch for VM Network." {
 		t.Fatal(m.foot.Why.Text)
 	}
+	// A connected network left without a switch is amber, never only a green line (rule 574).
+	netLine := func(want string) {
+		t.Helper()
+		n := 0
+		for _, c := range m.checks() {
+			if c.S+" "+c.T == want {
+				n++
+			}
+			if c.S == "ok" && strings.HasPrefix(c.T, "Every network has a switch") && !strings.HasPrefix(want, "ok") {
+				t.Error("also green:", c.T)
+			}
+		}
+		if n != 1 {
+			t.Errorf("%d times %q", n, want)
+		}
+	}
+	const lost = "warn VM Network is set to Not connected%s. After the cutover the new VMs have no network there. Choose a switch in Where if they need one."
+	m.net["VM Network"] = &nwNet{Set: true}
+	netLine(fmt.Sprintf(lost, ""))
+	m.net["VM Network"].Kept = true
+	netLine(fmt.Sprintf(lost, ", as in an earlier plan"))
 	m.net["VM Network"] = &nwNet{Set: true, Sw: "LAN"}
+	netLine("ok Every network has a switch cluster HVCLU01 has. Adapters that are not connected now stay that way.")
 	m.render()
 	u.Resize(ui.Size{W: 1366, H: 900})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "newmig-where-remote")

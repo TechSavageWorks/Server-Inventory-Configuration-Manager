@@ -998,21 +998,24 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 	pass := formInput("", 0)
 	pass.Password = true
 	remember := ui.NewCheckbox("Remember the password for this server's agent (sealed for this Windows account)", false, nil)
-	status := ui.Text("Type an administrator of "+host+". Or leave both fields empty to use your sign-in", 12, ui.WeightNormal, ui.ToneMuted)
+	first := ui.Text("Type an administrator of "+host+". Or leave both fields empty to use your sign-in", 12, ui.WeightNormal, ui.ToneMuted)
 	if r.sign.SignedInAccount != "" {
-		status.Text += " (" + r.sign.SignedInAccount + ")"
+		first.Text += " (" + r.sign.SignedInAccount + ")"
 	}
 	if r.sign.LocalNote() != "" {
-		status.Text += ": that works when " + host + " has the same account with the same password"
+		first.Text += ": that works when " + host + " has the same account with the same password"
 	}
-	status.Text += "."
+	first.Text += "."
 	if user != "" {
-		status.Text = "Type the password for " + user + "."
+		first.Text = "Type the password for " + user + "."
 	}
+	status := newSaidLine(first, func(server string, done func(string, bool)) {
+		askTrust(r.ctx, r.api, r.onUI, server, func(text string, bad bool) { done(text, bad); r.relayout() })
+	})
+	status.Hidden = false
 	if failed != "" {
-		status.Text, status.Tone = failed, ui.ToneBad
+		status.SayFailed(failed)
 	}
-	status.Wrap = true
 	run := ui.PrimaryButton(go_, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	body := ui.VBox(10, formHelp(help), formField("Account", userF), formField("Password", pass), remember, status)
@@ -1024,11 +1027,11 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 		u, pw := strings.TrimSpace(userF.Value), pass.Value
 		switch {
 		case u == "" && pw != "":
-			status.Text, status.Tone = "Type the account for this password.", ui.ToneBad
+			status.SayFailed("Type the account for this password.")
 			r.relayout()
 			return
 		case u != "" && pw == "":
-			status.Text, status.Tone = "Type the password for "+u+".", ui.ToneBad
+			status.SayFailed("Type the password for " + u + ".")
 			r.relayout()
 			return
 		}
@@ -1048,7 +1051,7 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 			r.onUI(func() {
 				run.Disabled = false
 				if err != nil {
-					status.Text, status.Tone = err.Error(), ui.ToneBad
+					status.SayFailed(err.Error())
 					r.relayout()
 					return
 				}

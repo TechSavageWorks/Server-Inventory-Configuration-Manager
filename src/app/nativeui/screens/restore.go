@@ -1329,10 +1329,9 @@ func (r *Restore) syncChecks() {
 	for _, e := range pl {
 		count += len(e.Items)
 	}
-	if r.scan() != nil && r.rs().Live != r.live {
-		count = 0
-	}
-	if count > 0 {
+	if count > 0 && r.scan() != nil && r.rs().Live != r.live {
+		r.selSummary.Text = "These items are from the last check. Check again first."
+	} else if count > 0 {
 		r.selSummary.Text = plural(count, "item") + " in " + plural(len(pl), "component") + " selected."
 	} else {
 		r.selSummary.Text = "No items selected."

@@ -117,8 +117,9 @@ func (j *Jobs) pushRows(p *jobsPush) []ui.Widget {
 }
 
 // pushResultRows is pushResultItem for each server: installed, waiting for a
-// pause, or what went wrong with its fix. It has its own way for a server that
-// can't be reached this way (setting the agent up there), so that goes first. trust offers a waiting SSH key.
+// pause, or what went wrong with its fix. A screen
+// that can set the agent up on the server itself offers that for a sign-in this
+// computer isn't allowed; the others offer Allow the sign-in. trust offers a waiting SSH key.
 func pushResultRows(res []RpPushResult, fix func(kind, host string) func(), trust func(RpPushResult)) []ui.Widget {
 	var kids []ui.Widget
 	say := func(t string, tone ui.Tone) *ui.Label {
@@ -137,7 +138,11 @@ func pushResultRows(res []RpPushResult, fix func(kind, host string) func(), trus
 			continue
 		}
 		var row []ui.Widget
-		if e := catalogHelp(p.Error); e != nil {
+		e := catalogHelp(p.Error)
+		if t := trustHelp(p.Error); t != nil && fix("pushlocal", p.Host) == nil {
+			e = t
+		}
+		if e != nil {
 			raw := ui.Text(p.Host+": "+p.Error, 11, ui.WeightNormal, ui.ToneMuted)
 			raw.Wrap = true
 			row = append(row, NewErrHelp(e, e.FixText, fix(e.Fix, p.Host)), raw)

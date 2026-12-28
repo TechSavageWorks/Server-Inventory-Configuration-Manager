@@ -245,13 +245,11 @@ func (r *Replicate) repair(a RpAgentRow, mode string) {
 		})
 		return
 	}
-	if u := r.pairAccount(a); u != "" || r.sign.LocalNote() != "" {
-		r.openPair(a, mode, u)
-		return
-	}
+	u := r.pairAccount(a)
 	if mode == "start" {
-		// The current sign-in is enough here: only the service is started, so
-		// the form for a new server stays closed (rule 563).
+		// Starting tries the current sign-in first, also outside a domain, where
+		// the same account on both computers is enough (rules 551, 575).
+		r.pairing.agent, r.pairing.user = a, u
 		startOnly(body, mode)
 		r.setNote(pairVerbs[mode]+host+"…", false)
 		r.postOut("/api/repl/push", body, &out, func(err error) {
@@ -260,8 +258,12 @@ func (r *Replicate) repair(a RpAgentRow, mode string) {
 				return
 			}
 			r.note = ""
-			r.openPairSaying(a, mode, "", err.Error())
+			r.openPairSaying(a, mode, u, err.Error())
 		})
+		return
+	}
+	if u != "" || r.sign.LocalNote() != "" {
+		r.openPair(a, mode, u)
 		return
 	}
 	r.repairByAdd(host, port, "windows", mode)

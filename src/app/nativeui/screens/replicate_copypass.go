@@ -536,6 +536,9 @@ var cutLookAgain = 2 * time.Second
 type rpPairing struct {
 	host, mode string
 	serial     int
+	// The agent and the account the small window offers when a start fails.
+	agent RpAgentRow
+	user  string
 }
 
 func (r *Replicate) pushSerial() int {
@@ -572,6 +575,15 @@ func (r *Replicate) pairResult() {
 			why := m.Error
 			if why == "" {
 				why = "see the setup log."
+			}
+			if p.mode == "start" && p.agent.ID != "" && r.ctx != nil && r.ctx.UI != nil && len(r.ctx.UI.Overlays()) == 0 {
+				// The small window says why and takes another account (rule 575).
+				if m.Error == "" {
+					why = "See the setup log."
+				}
+				r.note = ""
+				r.openPairSaying(p.agent, "start", p.user, "Start agent failed. "+why)
+				return
 			}
 			verb := "Pair again failed on "
 			if update {

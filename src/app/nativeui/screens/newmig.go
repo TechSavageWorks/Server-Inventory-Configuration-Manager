@@ -208,6 +208,8 @@ type nwNet struct {
 	// Auto: the wizard chose the switch, so it chooses again when a new read
 	// of the host no longer has it.
 	Auto bool
+	// Kept: not connected by itself, as in an earlier plan.
+	Kept bool
 	Sw   string
 	VLAN string
 }

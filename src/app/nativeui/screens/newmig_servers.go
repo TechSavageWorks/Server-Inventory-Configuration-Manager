@@ -89,8 +89,9 @@ func (d SrvDisk) label() string {
 // RpState is the part of /api/repl/state New migration shows: the agent
 // installs running from here and their log.
 type RpState struct {
-	Pushing bool     `json:"pushing"`
-	PushLog []string `json:"pushLog"`
+	Pushing     bool           `json:"pushing"`
+	PushLog     []string       `json:"pushLog"`
+	PushResults []RpPushResult `json:"pushResults"`
 }
 
 // nwSrv is nw.srv. The exported fields are the answers a draft keeps
@@ -131,6 +132,8 @@ type nwSrv struct {
 	confirmed  bool
 
 	instErr                    string
+	trustSaid                  string
+	trustBad, sent             bool
 	found                      []NwFoundAgent
 	foundSet                   bool
 	findMsg                    string
@@ -338,7 +341,7 @@ func (m *NewMigration) srvSig() string {
 	l := m.srvLocal()
 	fmt.Fprint(&b, "|", m.as != nil, m.srvHere(), l.Running, l.Folder, "|")
 	if s.Watch && m.rp != nil {
-		fmt.Fprint(&b, m.rp.Pushing, len(m.rp.PushLog))
+		fmt.Fprint(&b, m.rp.Pushing, len(m.rp.PushLog), len(m.rp.PushResults))
 	}
 	fmt.Fprint(&b, "|", s.PlanChoice, s.recvOk, s.recvChecking, s.recvBusy, s.recvErr, s.recvCheckErr, len(s.found), s.findBusy)
 	if m.step == 5 {
@@ -377,6 +380,7 @@ func (m *NewMigration) srvLoad() {
 			}
 			if rp != nil {
 				m.rp = rp
+				m.srvPushEnded()
 			}
 			if m.source != "servers" {
 				return
@@ -686,7 +690,18 @@ func (m *NewMigration) renderSrvWhat() {
 		l.Tone = ui.ToneBad
 		m.add(l)
 	}
-	if s.Watch && m.rp != nil && len(m.rp.PushLog) > 0 {
+	if s.Watch && m.rp != nil && !m.rp.Pushing && len(m.rp.PushResults) > 0 {
+		// Each server's result with its fix, not the raw log (rule 575).
+		rows := pushResultRows(m.rp.PushResults, m.srvPushFix, nil)
+		if s.trustSaid != "" {
+			l := formHelp(s.trustSaid)
+			if s.trustBad {
+				l.Tone = ui.ToneBad
+			}
+			rows = append(rows, l)
+		}
+		m.add(under8(ui.VBox(8, rows...)))
+	} else if s.Watch && m.rp != nil && len(m.rp.PushLog) > 0 {
 		lines := m.rp.PushLog
 		if len(lines) > 12 {
 			lines = lines[len(lines)-12:]
@@ -696,6 +711,54 @@ func (m *NewMigration) renderSrvWhat() {
 		log.set(lines)
 		m.add(log.box)
 	}
+}
+
+// srvPushEnded is nwSrvPushEnded: the servers whose install failed go back into
+// the box, so a fix is one press away.
+func (m *NewMigration) srvPushEnded() {
+	s := m.srv()
+	if !s.sent || m.rp == nil || m.rp.Pushing || len(m.rp.PushResults) == 0 {
+		return
+	}
+	s.sent = false
+	if strings.TrimSpace(s.Hosts) != "" {
+		return
+	}
+	var left []string
+	for _, r := range m.rp.PushResults {
+		if !r.OK && !r.Waiting {
+			left = append(left, r.Host)
+		}
+	}
+	s.Hosts = strings.Join(left, ", ")
+	if s.w != nil {
+		s.w.hosts.SetValue(s.Hosts)
+	}
+}
+
+// srvPushFix is the fixes of an install result here: another account, or
+// allowing the sign-in to that one server.
+func (m *NewMigration) srvPushFix(kind, host string) func() {
+	s := m.srv()
+	if server, ok := strings.CutPrefix(kind, trustFixKind); ok {
+		return func() {
+			askTrust(m.ctx, m.api, m.post, server, func(text string, bad bool) {
+				s.trustSaid, s.trustBad = text, bad
+				m.rerender()
+			})
+		}
+	}
+	if kind == "account" {
+		return func() {
+			s.w.sign.current, s.w.sign.picked = false, true
+			s.w.sign.apply()
+			m.rerender()
+			if m.ctx != nil {
+				m.ctx.Focus(s.w.user)
+			}
+		}
+	}
+	return nil
 }
 
 // rowOS is the operating system the row's agent reported.
@@ -802,7 +865,7 @@ func (m *NewMigration) srvInstall(done func(string)) {
 		}
 		return
 	}
-	s.instErr = ""
+	s.instErr, s.trustSaid = "", ""
 	w.pass.SetValue("")
 	api := m.api
 	go func() {
@@ -818,12 +881,12 @@ func (m *NewMigration) srvInstall(done func(string)) {
 				}
 				return
 			}
-			s.Watch, s.Hosts = true, ""
+			s.Watch, s.sent, s.Hosts = true, true, ""
 			w.hosts.SetValue("")
 			if m.rp == nil {
 				m.rp = &RpState{}
 			}
-			m.rp.Pushing = true
+			m.rp.Pushing, m.rp.PushResults = true, nil
 			m.srvLoad()
 			m.rerender()
 			if done != nil {

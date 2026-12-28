@@ -357,14 +357,16 @@ func (m *NewMigration) checks() []nwChk {
 			}
 		}
 	}
-	var unmapped []string
-	anySw := false
+	var unmapped, lost []string
+	anySw, offKept := false, false
 	for _, n := range m.networks() {
 		mp := m.mapOf(n)
 		if !mp.Set {
 			unmapped = append(unmapped, n.Name)
 		} else if mp.Sw != "" {
 			anySw = true
+		} else if n.Name != vmUnconnectedNet {
+			lost, offKept = append(lost, n.Name), offKept || mp.Kept
 		}
 	}
 	missing := m.missingSwitches()
@@ -383,8 +385,16 @@ func (m *NewMigration) checks() []nwChk {
 	if len(unmapped) == 0 && len(missing) == 0 {
 		if anySw && len(m.switchList()) == 0 {
 			add("unknown", "The host switch list is unavailable. Verify the selected switches in Where.", "where", nil)
+		} else if len(lost) > 0 {
+			// A connected VM can end up without a network by a choice kept from
+			// an earlier plan, so that is never only a green line (rule 574).
+			as := ""
+			if offKept {
+				as = ", as in an earlier plan"
+			}
+			add("warn", strings.Join(lost, ", ")+nwIt(len(lost), " is", " are")+" set to Not connected"+as+". After the cutover the new VMs have no network there. Choose a switch in Where if they need one.", "where", nil)
 		} else {
-			add("ok", "Every network has a switch "+m.hostName()+" has, or is left not connected on purpose.", "", nil)
+			add("ok", "Every network has a switch "+m.hostName()+" has. Adapters that are not connected now stay that way.", "", nil)
 		}
 	}
 	if m.cluster {

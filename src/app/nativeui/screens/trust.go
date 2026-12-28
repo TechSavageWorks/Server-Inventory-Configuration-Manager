@@ -128,3 +128,15 @@ func (s *saidLine) Say(text string, bad bool) {
 	}
 	s.Children = []ui.Widget{s.long}
 }
+
+// SayFailed is vmSetStatus with an error: a long one, or one that needs
+// administrator rights, is explained; a short one stands as it is.
+func (s *saidLine) SayFailed(text string) {
+	if e := ErrorExplain(text); len([]rune(text)) > 140 || e != nil && e.Fix == "elevate" {
+		s.Say(text, true)
+		return
+	}
+	s.Say("", false)
+	s.Hidden, s.text, s.bad = false, text, true
+	s.label.Text, s.label.Tone = text, ui.ToneBad
+}

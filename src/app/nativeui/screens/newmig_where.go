@@ -100,7 +100,7 @@ func (m *NewMigration) mapDefault(n nwNetwork) nwNet {
 	case n.Name == vmUnconnectedNet || (entry != nil && planned == "" && entry.NotConnected):
 		// Adapters that are off on the old host stay off, and so does a
 		// network set to Not connected.
-		out.Set = true
+		out.Set, out.Kept = true, n.Name != vmUnconnectedNet
 	case same != nil:
 		out.Set, out.Sw = true, same.Name
 	case len(ext) == 1:
@@ -540,7 +540,7 @@ func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
 			if cur == nil {
 				cur = &nwNet{VLAN: vlan.Value}
 			}
-			cur.Auto = false
+			cur.Auto, cur.Kept = false, false
 			switch v {
 			case "\x00":
 				delete(m.net, n.Name)

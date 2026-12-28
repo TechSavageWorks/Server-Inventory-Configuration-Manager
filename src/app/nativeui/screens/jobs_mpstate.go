@@ -183,7 +183,12 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		out = append(out, heldLine("", v.Waiting, nil))
 	}
 	if p.Paused || v.Paused {
-		t := "Paused by itself. The rest of the plan " + planName + " carries on."
+		t := "Paused. Resume carries on with it."
+		for i := range p.VMs {
+			if x := &p.VMs[i]; x.ID != v.ID && x.State != "done" && !x.Paused {
+				t = "Paused by itself. The rest of the plan " + planName + " carries on."
+			}
+		}
 		if p.Paused {
 			t = "Paused with the whole plan " + planName + " (every VM in it). Resume on this row carries on with this VM only."
 		}
