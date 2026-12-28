@@ -2,6 +2,19 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.108 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.108](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.108) | [52302375269](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52302375269) | `e6cdffaa5bee869131e171bed70bb42a4cb9805a9b4b5d65720b372b7d0b5542` |
+
+Published 2026-12-28 at 13:27 UTC from commit `3f92c76`. The application has 54,402,344 bytes. The update feed gives 3.6.108, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52291500725).** After a roll back that still had the checkpoint from before the first start, the new VM's adapter is disconnected and the VM does not start with its host. A new VM on which Windows does not start leads to Diagnose start problem. Read again in New migration keeps the networks you chose (rule 578).
+- **Not tested.** Read again with another node of a cluster chosen; the lab has one host.
+- **Fault in 3.6.107 and earlier.** Read again for the new Hyper-V host set the networks back, so a VM set to Not connected was connected after its cutover.
+
 ## 3.6.107 published verification
 
 | Version | Release run | SHA-256 |
@@ -13,6 +26,7 @@ Published 2026-12-28 at 11:55 UTC from commit `69085c6`. The application has 54,
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52280543185).** A Windows VM that was off when its host was read: roll back, Migrate again and a second cutover gave a VM that started, with its address, drives and files (rules 574, 577). On a VM that 3.6.106 had left unable to start, Diagnose start problem named Secure Boot, and its button corrected it, started the VM and ran the fix-up.
 - **Passed in the tools lab, on the same preview.** The Restore footer and the answer after Allow the sign-in (rule 576).
+- **Passed.** The update from the older published versions, with roll back (run 52290848407).
 - **Not tested.** Reading a Hyper-V host with Server 2012 R2 or 2016, which the lab does not have.
 - **Known issue, in earlier versions too.** After a roll back that still had the checkpoint from before the first start, the new VM's network adapter is connected again, although the app says it is not. Disconnect it in Hyper-V before you start that VM by hand. 3.6.108 fixes it (rule 578).
 - **Fault in 3.6.106 and earlier.** A Generation 2 Windows VM that was off when its host was last read got Secure Boot for Linux and did not start. No data was lost. One read of the host while the VM was off was enough; the lab confirmed it in 3.6.106.
