@@ -43009,7 +43009,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // Windows never answered: find out why before another fix-up is tried.
     if(f.state==='failed'&&f.noWindows&&c.planId&&c.pv&&mpDiagHasVM(c.pv)){var dg=c.pv.diag||{},known=!!(dg.at&&!dg.error&&Date.parse(dg.at)>=(Date.parse(f.finished)||0)),up=known&&vmArr(dg.findings).some(function(x){return x.code==='running';}),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
       it.state='fail';it.text=acFirst(f.message);
-      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show why it does not start','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
+      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
       return it;}
     it.state=f.state==='failed'?'fail':'todo';it.text=acFirst(f.message)||'Not fixed up.';it.action=next(f.state==='failed'?'Fix up again':'Fix up now');return it;
   }
