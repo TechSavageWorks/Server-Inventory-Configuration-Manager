@@ -127,7 +127,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		}
 		run.Disabled = j.busy || !tick.Checked
 		if isAt && !ok && strings.TrimSpace(at.Value) != "" {
-			status.Text = "Type the date and time like 2026-12-22 6:00 PM."
+			status.Text = "Type the date and time like 12/22/2026 6:00 PM."
 		} else if !strings.HasPrefix(status.Text, "The cutover") {
 			status.Text = ""
 		}

@@ -488,7 +488,7 @@ func (d *DomainControllers) doRun(p *DcPlan, ph string) {
 func (d *DomainControllers) doSchedule(p *DcPlan, phase, at string) {
 	t, ok := parseLocal(at, d.Now().Location())
 	if !ok {
-		d.setPlanStatus(p.ID)("Choose the date and time, typed like 2026-12-22 6:00 PM.", true)
+		d.setPlanStatus(p.ID)("Choose the date and time, typed like 12/22/2026 6:00 PM.", true)
 		d.render()
 		d.relayout()
 		return

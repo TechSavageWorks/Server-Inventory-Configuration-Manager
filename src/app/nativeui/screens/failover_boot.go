@@ -231,6 +231,7 @@ func newBootHere(f *CopiesFailover) *bootHere {
 	// The buttons wrap on a narrow window; the list box stays by the first line.
 	row.Children[0].(*equalCols).Top = true
 	b.why = inked(formHelp(""), "#7a5410")
+	b.why.MinLines = 1
 	b.facts = ui.VBox(4)
 	b.status = formHelp("")
 	b.status.Hidden = true
@@ -667,7 +668,7 @@ func (b *bootHere) render() {
 	case facts == nil:
 		why = "Check the copy first."
 	}
-	b.why.Text, b.why.Hidden = why, why == ""
+	b.why.Text = why
 	admin := st.Administrator
 	b.check.Disabled = running || !admin || (len(copies) == 0 && !runningFromVhd)
 	b.prepare.Disabled = running || rec != nil || !ok || !admin
@@ -784,6 +785,7 @@ func (b *bootHere) openPerm() {
 	w.tick = ui.NewConfirmTick("", func(bool) { w.sync() })
 	w.tick.TypedLabel = "Type the target server's name to confirm"
 	w.why = formHelp("")
+	w.why.MinLines = 1
 	w.status = formHelp("")
 	w.status.Hidden = true
 	banner := warnAlert("Permanent physical move: chosen empty disks will be formatted. Moves Windows onto the physical volume and formats every selected empty data disk as NTFS. The virtual disk fallback entry stays intact until the physical start succeeds.")
@@ -983,7 +985,7 @@ func (w *bhPermWin) sync() {
 			why = "Tick the confirmation box above."
 		}
 	}
-	w.why.Text, w.why.Hidden = why, why == ""
+	w.why.Text = why
 	w.start.Disabled = !canStart
 	w.recheck.Disabled = running || !st.Administrator
 }

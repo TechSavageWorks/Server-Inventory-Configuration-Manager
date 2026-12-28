@@ -323,7 +323,7 @@ func (m *NewMigration) vmColumns(off map[string]string) []*ui.ListColumn {
 				ch.Layout(x, ui.Rect{X: cell.X, Y: cell.Y + (cell.H-s.H)/2, W: s.W, H: s.H})
 				ch.Paint(x, c)
 			}},
-		{Key: "note", Title: "Notes", Width: 300, Ink: func(k string) (ui.Color, bool) {
+		{Key: "note", Title: "Notes", Width: 300, Wrap: true, Ink: func(k string) (ui.Color, bool) {
 			vm := byID[k]
 			need := false
 			switch {
@@ -436,7 +436,7 @@ func (m *NewMigration) renderVMList() {
 		l.Checks, l.Checked, l.SortKey = true, m.picks, m.sortKey
 		l.SortDesc, l.SortFixed, l.Memory = m.sortDir < 0, true, &m.vmMem
 		l.Grow, l.Dense, l.PlainHeads, l.RowH = 0, true, true, 25.8
-		l.FixedH = minF(float64(len(free))*l.RowH+l.HeadH(), 420)
+		l.MaxH = 420
 		l.OnChecked = func() {
 			m.sortKey, m.sortDir = l.SortKey, 1
 			if l.SortDesc {
@@ -460,7 +460,7 @@ func (m *NewMigration) renderVMList() {
 			}
 			l := ui.NewList(m.vmColumns(why), func() []string { return offIDs })
 			l.Dense, l.PlainHeads, l.RowH = true, true, 25.8
-			l.FixedH = minF(float64(len(offIDs))*l.RowH+l.HeadH(), 600)
+			l.MaxH = 600
 			d := ui.NewDrawer("VMs that cannot be ticked", ui.VBox(8, formHelp("Already in a plan, blocked or not moved. The reason is in Notes."), l))
 			d.Width = 900
 			close := d.Open(m.ctx)

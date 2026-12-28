@@ -147,7 +147,7 @@ func (j *Jobs) openPlanCutover(x *ui.Ctx, rows []JobRow) *planCutWin {
 		typedAs(w.tick, names[ids[0]], "Type the plan name to confirm")
 	}
 	w.why = formHelp("")
-	w.why.Tone = ui.ToneWarn
+	w.why.Tone, w.why.MinLines = ui.ToneWarn, 1
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	w.status.Wrap, w.status.Hidden = true, true
 	w.now = ui.PrimaryButton("Cut over now", func() { w.ask(time.Time{}) })
@@ -215,9 +215,9 @@ func (w *planCutWin) sync() {
 	_, okAt := parseLocal(w.at.Value, w.j.Now().Location())
 	off := w.busy || why != ""
 	if why == "" && !okAt && strings.TrimSpace(w.at.Value) != "" {
-		why = "Type the date and time like 2026-12-22 6:00 PM."
+		why = "Type the date and time like 12/22/2026 6:00 PM."
 	}
-	w.why.Text, w.why.Hidden = why, why == ""
+	w.why.Text = why
 	w.now.Disabled = off
 	w.sched.Disabled = off || !okAt
 	timed := strings.TrimSpace(w.at.Value) != ""

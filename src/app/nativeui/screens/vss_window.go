@@ -234,7 +234,7 @@ func OpenVSSWindow(x *ui.Ctx, api API, onUI func(func()), relayout func(), agent
 	w.remBox = vssSec(ui.VBox(6, vssCountsTitle("Checks needed after cutover"), w.remList))
 	w.tick = ui.NewConfirmTick("", func(bool) { w.sync(); w.relayout() })
 	w.why = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	w.why.Wrap = true
+	w.why.Wrap, w.why.MinLines = true, 1
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap = true
 	w.apply = ui.PrimaryButton("Apply selected changes", w.doApply)
@@ -461,7 +461,6 @@ func (w *VSSWindow) sync() vssChanges {
 		why = "Tick \"I understand\" to apply the selected changes."
 	}
 	w.why.Text = why
-	w.why.Hidden = why == ""
 	w.status.Hidden = w.status.Text == ""
 	w.apply.Disabled = w.busy || w.loading || !has || bad != "" || !ok
 	w.apply.Text = "Apply selected changes"

@@ -43,6 +43,9 @@ type List struct {
 	TallBy float64
 	// More, when set, is what each row adds instead of Tall and TallBy.
 	More func(key string) float64
+	// MaxH is the tallest the list grows with its rows; 0 leaves it to the
+	// room it is given.
+	MaxH float64
 	// Dense is the page's .vm-table, every list but Jobs: headings as they
 	// are written, 10.5px text that grows with the window (--fz) and tighter
 	// cells (--sp).
@@ -93,9 +96,10 @@ type List struct {
 	// page table whose first column does not grow with the others.
 	TickFixed bool
 	// GroupH is a group heading's height where it is not the rows' own.
-	GroupH float64
-	fits   []float64
-	rooms  map[string]float64 // RoomFor's answers since the last measure
+	GroupH  float64
+	fits    []float64
+	wrapped map[cellID]wrappedCell // the Wrap columns' lines (listwrap.go)
+	rooms   map[string]float64     // RoomFor's answers since the last measure
 	// heads is the least room each column needs (its heading, its row
 	// button), measured at layout.
 	// carded: EmptyCard is laid out.
@@ -188,6 +192,9 @@ type ListColumn struct {
 	// FitW is the width a Paint cell needs for key (less padding), for the
 	// column edge's double-click; nil leaves such a column's width alone.
 	FitW func(x *Ctx, key string) float64
+	// Wrap breaks a long Text into lines and makes its row taller, as the
+	// page's table cells do, instead of cutting it off.
+	Wrap bool
 	// Least is the room the column's cells need whatever the list's width
 	// (less padding), such as its row button's.
 	Least func(x *Ctx) float64
@@ -260,7 +267,7 @@ const denseGroupH = 21.8
 func (l *List) rowTop(i int) float64 {
 	n := sort.SearchInts(l.groupAt, i)
 	top := float64(i)*l.RowH - float64(n)*(l.RowH-l.groupH())
-	if l.Tall != nil || l.More != nil {
+	if l.uneven() {
 		if len(l.tops) == len(l.order)+1 {
 			return top + l.tops[i]
 		}
@@ -275,7 +282,7 @@ func (l *List) rowTop(i int) float64 {
 // function it returns runs. One layout asks for a row's place many times, and
 // every place depends on all the rows above it.
 func (l *List) holdTops() (release func()) {
-	if l.Tall == nil && l.More == nil {
+	if !l.uneven() {
 		return func() {}
 	}
 	l.tops = append(l.tops[:0], 0)
@@ -287,6 +294,10 @@ func (l *List) holdTops() (release func()) {
 
 // tallBy is what a second line adds to key's row.
 func (l *List) tallBy(key string) float64 {
+	return math.Max(l.secondLine(key), l.wrapBy(key))
+}
+
+func (l *List) secondLine(key string) float64 {
 	if l.More != nil && !IsGroupRow(key) {
 		return l.More(key)
 	}
@@ -308,7 +319,7 @@ func (l *List) rowsH() float64 { return l.rowTop(len(l.order)) }
 // rowUnder is the row that holds y (as rowTop counts), which may be past
 // the last one.
 func (l *List) rowUnder(y float64) int {
-	if l.groupH() == l.RowH && l.Tall == nil && l.More == nil {
+	if l.groupH() == l.RowH && !l.uneven() {
 		return int(math.Floor(y / l.RowH))
 	}
 	if y < 0 {
@@ -448,6 +459,7 @@ func (l *List) measure(x *Ctx, avail Size) Size {
 	l.measureW, l.emptyLeast, l.rooms = avail.W, 0, nil
 	l.recall()
 	n := len(l.Order())
+	l.wrapRows(x, avail.W)
 	h := l.headH() + l.rowsH()
 	if n == 0 && l.Empty != "" {
 		// A list that sizes to its rows keeps room for its empty line, so
@@ -472,6 +484,9 @@ func (l *List) measure(x *Ctx, avail Size) Size {
 	if !math.IsInf(avail.H, 1) {
 		h = math.Min(h, avail.H)
 	}
+	if l.MaxH > 0 {
+		h = math.Min(h, l.MaxH)
+	}
 	return Size{avail.W, h}
 }
 
@@ -488,6 +503,7 @@ func (l *List) Layout(x *Ctx, r Rect) {
 	l.Bounds, l.measureW, l.rooms = r, r.W, nil
 	l.recall()
 	l.Order()
+	l.wrapRows(x, 0)
 	defer l.holdTops()()
 	l.heads = make([]float64, len(l.Columns))
 	for i, c := range l.Columns {
@@ -803,6 +819,16 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 					}
 				}
 				whole := col.Text(key)
+				if v := l.wrapped[cellID{key, ci}]; col.Wrap && len(v.lines) > 1 {
+					h := l.wrapLineH(col)
+					y := row.Y + (row.H-h*float64(len(v.lines)))/2
+					for _, s := range v.lines {
+						TextCentered(c, f, ink, in.X, Rect{in.X, y, in.W, h}, s)
+						y += h
+					}
+					c.PopClip()
+					continue
+				}
 				s := TextFits(c, f, whole, in.W)
 				if s != whole {
 					l.cut[cellID{key, ci}] = true

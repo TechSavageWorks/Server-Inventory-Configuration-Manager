@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -113,6 +114,9 @@ func TestRollbackView(t *testing.T) {
 		t.Fatal(live)
 	}
 	// Roll back… opens the window; it posts the confirmed run.
+	news := newsFor
+	newsFor = 300 * time.Millisecond
+	defer func() { newsFor = news }()
 	w := v.open("rb1")
 	if w == nil {
 		t.Fatal("no window")
@@ -131,6 +135,8 @@ func TestRollbackView(t *testing.T) {
 	if !strings.HasPrefix(v.note, "Rolling APP01 back.") {
 		t.Fatal(v.note)
 	}
+	// Plain news goes away by itself, as the page's does.
+	q.drain(func() bool { return v.note == "" })
 	// The method picker shows the other guide's steps.
 	v.method.Value, v.guide = "shares", "shares"
 	v.renderGuide()

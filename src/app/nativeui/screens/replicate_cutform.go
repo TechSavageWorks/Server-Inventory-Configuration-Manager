@@ -341,6 +341,7 @@ func (w *cutWin) build(j RpJob) {
 	w.tick = ui.NewConfirmTick("I understand cutover stops the listed services on the server and, if the job is set to, shuts it down", func(bool) { w.sync() })
 	w.rdy = ui.VBox(6)
 	w.why = formHelp("")
+	w.why.MinLines = 1
 	w.iso = formHelp("")
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap, w.status.Hidden = true, true
@@ -533,9 +534,8 @@ func (w *cutWin) sync() {
 	}
 	w.why.Text = why
 	if strings.TrimSpace(w.at.Value) != "" && !okAt && !w.sched.Base().Hidden {
-		w.why.Text = strings.TrimSpace(why + " Type the date and time like 2026-12-22 6:00 PM.")
+		w.why.Text = strings.TrimSpace(why + " Type the date and time like 12/22/2026 6:00 PM.")
 	}
-	w.why.Hidden = w.why.Text == ""
 	w.iso.Hidden = true
 	if iso := r.isoFor(w.agent, w.job); iso != nil {
 		w.iso.Hidden = false

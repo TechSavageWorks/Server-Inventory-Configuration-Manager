@@ -878,7 +878,18 @@ func (v *RollbackView) open(id string) *RBWindow {
 	}
 	h := rbHost{ctx: v.ctx, api: v.api, after: func() *AfterCutover { return v.after }, confirmStyle: style,
 		onUI: v.onUI, relayout: v.relayout, reload: v.load,
-		done: func(note string) { v.note = note; v.render() }}
+		done: func(note string) {
+			v.note = note
+			v.render()
+			time.AfterFunc(newsFor, func() {
+				v.onUI(func() {
+					if v.note == note {
+						v.note = ""
+						v.render()
+					}
+				})
+			})
+		}}
 	return openRBWindow(h, r)
 }
 

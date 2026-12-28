@@ -1140,6 +1140,7 @@ func (s *SqlMove) openCut(planID, act string) {
 	typedAs(tick, strconv.Itoa(n), countLabel(n, "databases"))
 	tick.Hidden = ui.ConfirmStyle == "none" || ui.ConfirmStyle == "prompt"
 	why := bodyText("", 14, ui.WeightNormal, "#7a5410")
+	why.MinLines = 1
 	status := formHelp("")
 	status.Hidden = true
 	kids = append(kids, tick, why, status)
@@ -1163,7 +1164,7 @@ func (s *SqlMove) openCut(planID, act string) {
 		case act == "schedule" && strings.TrimSpace(at.Value) == "":
 			w = "Choose the cutover time."
 		}
-		why.Text, why.Hidden = w, w == ""
+		why.Text = w
 		run.Disabled = w != "" || s.busy
 		s.relayout()
 	}
@@ -1180,7 +1181,7 @@ func (s *SqlMove) openCut(planID, act string) {
 		if act == "schedule" {
 			t, ok := parseLocal(at.Value, s.Now().Location())
 			if !ok {
-				why.Text, why.Hidden = "Choose the date and time, typed like 2026-12-22 6:00 PM.", false
+				why.Text = "Choose the date and time, typed like 12/22/2026 6:00 PM."
 				s.relayout()
 				return
 			}

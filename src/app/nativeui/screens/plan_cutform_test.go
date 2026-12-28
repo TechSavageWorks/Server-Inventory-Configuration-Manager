@@ -97,11 +97,16 @@ func TestPlanCutWindow(t *testing.T) {
 			t.Errorf("the window leaves out %q", s)
 		}
 	}
+	stood := w.now.Bounds
 	w.tick.Checked = true
 	w.at.SetValue("2026-12-22 6:00 PM")
 	w.sync()
-	if w.now.Disabled || w.sched.Disabled || !w.why.Hidden {
+	if w.now.Disabled || w.sched.Disabled || w.why.Text != "" {
 		t.Fatal("ticked", w.why.Text)
+	}
+	// The reason's line keeps its room, so the buttons stay where they are.
+	if u.Layout(); w.now.Bounds.Y != stood.Y {
+		t.Errorf("the buttons moved from %v to %v at the tick", stood.Y, w.now.Bounds.Y)
 	}
 	// With a time typed Schedule is the blue button, so Cut over now is
 	// never the obvious press (rule 572).

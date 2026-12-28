@@ -174,7 +174,25 @@ type rbHost struct {
 func (j *Jobs) rbHost() rbHost {
 	return rbHost{ctx: j.ctx, api: j.api, after: func() *AfterCutover { return j.after }, confirmStyle: j.confirmStyle,
 		onUI: j.onUI, relayout: j.relayout, reload: j.load,
-		done: func(note string) { j.note = note; j.refresh() }}
+		done: func(note string) { j.sayFor(note) }}
+}
+
+// newsFor is how long plain news of an action stays (noticeAutoHide).
+var newsFor = 9 * time.Second
+
+// sayFor shows plain news, which goes away by itself as the page's does.
+func (j *Jobs) sayFor(note string) {
+	j.note = note
+	j.refresh()
+	time.AfterFunc(newsFor, func() {
+		j.onUI(func() {
+			if j.note == note {
+				j.note = ""
+				j.refresh()
+				j.relayout()
+			}
+		})
+	})
 }
 
 // needsSignIn is rbNeedsSignIn: starting a VMware original (or putting its
