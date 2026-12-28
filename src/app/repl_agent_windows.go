@@ -127,6 +127,10 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 	// Change journal positions are read before the shadow copies, so
 	// anything written in between is counted again next round, never lost.
 	marks := replJournalMarks(numbers)
+	if replMayGrowJournals(ctx) {
+		replGrowJournals(job, marks, log)
+	}
+	idle := replIdleFiles(ctx, p.TrackDir, job, marks)
 	set, err := openVMAgentDisks(numbers, allowLive, log)
 	if err != nil {
 		return nil, err
@@ -152,12 +156,27 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 		}
 		opened.Notes = append(opened.Notes, note+".")
 	}
-	if err := replPlanTrackedRound(ctx, p.TrackDir, job, numbers, set, marks, opened, log); err != nil {
+	if err := replPlanTrackedRound(ctx, p.TrackDir, job, numbers, set, marks, idle, opened, log); err != nil {
 		log("Change tracking is unavailable this round, so every disk is read in full: " + err.Error())
 		opened.Ranges, opened.Used, opened.Commit = nil, nil, nil
 		opened.Passes, opened.ResumeDisks = nil, nil
 	}
+	if replMayGrowJournals(ctx) {
+		replGrowShortJournals(opened, log)
+	}
 	return opened, nil
+}
+
+// StartRescan drops what earlier rounds knew of a job's disks (rule 406).
+func (p replWindowsPlatform) StartRescan(job string) error {
+	if p.TrackDir == "" {
+		return errors.New("no tracking folder")
+	}
+	store, err := newReplTrackStore(p.TrackDir, job)
+	if err != nil {
+		return err
+	}
+	return store.StartRescan()
 }
 
 // Forget removes a deleted job's change tracking state.
@@ -363,7 +382,8 @@ func (replWindowsPlatform) StartServices(names []string, log func(string)) error
 
 func (replWindowsPlatform) Shutdown(log func(string)) error {
 	log("Shutting this server down after cutover.")
-	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/s", "/t", "10", "/d", "p:4:1", "/c", "Replication cutover finished; the new server takes over.")
+	// Any time above 0 also closes programs that would hold the shutdown up.
+	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/s", "/t", "2", "/d", "p:4:1", "/c", "Replication cutover finished; the new server takes over.")
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	out, err := command.CombinedOutput()
 	if err != nil {
@@ -423,13 +443,17 @@ func (replAgentService) Execute(args []string, requests <-chan svc.ChangeRequest
 			if err != nil && events != nil {
 				events.Error(1010, "The replication agent stopped: "+err.Error())
 			}
+			updated := err == nil && atomic.SwapInt32(&replSelfUpdateRestart, 0) == 1
+			if updated {
+				logLine("The agent was updated and restarts now. Windows records this restart in the System log as an unexpected stop of the service; it is part of the update.")
+			}
 			if events != nil {
 				events.Close()
 			}
 			if err != nil {
 				return true, 1
 			}
-			if atomic.SwapInt32(&replSelfUpdateRestart, 0) == 1 {
+			if updated {
 				return true, 1
 			}
 			return false, 0
@@ -456,6 +480,8 @@ func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(str
 		return err
 	}
 	eventlog.InstallAsEventCreate(replEventSource, eventlog.Error|eventlog.Warning|eventlog.Info) // fails harmlessly when it exists
+	releaseWriters := startAgentWriters(log)
+	defer releaseWriters()
 	if err := replAddFirewallRule(config.Port); err != nil {
 		log("The firewall rule could not be added: " + err.Error())
 	}
@@ -484,11 +510,11 @@ func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(str
 
 // replInstallLocal installs this executable as the agent service on this
 // computer and prints the key and thumbprint to enter in the console.
-func replInstallLocal(port int, out io.Writer) error {
+func replInstallLocal(port int, replaceKeys bool, out io.Writer) error {
 	if !isAdministrator() {
 		return errors.New("run the command from an administrator prompt")
 	}
-	key, thumbprint, err := replInstallHere(port)
+	key, thumbprint, err := replInstallHere(port, replaceKeys)
 	if err != nil {
 		return err
 	}
@@ -500,7 +526,7 @@ func replInstallLocal(port int, out io.Writer) error {
 // computer and returns the new agent key (shown once, only its hash is kept)
 // and the agent's certificate thumbprint. The window's one-click install and
 // --agent-install both use it (AGENTS rule 123).
-func replInstallHere(port int) (string, string, error) {
+func replInstallHere(port int, replaceKeys bool) (string, string, error) {
 	if !isAdministrator() {
 		return "", "", errors.New("administrator rights are needed")
 	}
@@ -523,13 +549,16 @@ func replInstallHere(port int) (string, string, error) {
 			return "", "", fmt.Errorf("copying the agent: %w", err)
 		}
 	}
-	key := replNewAgentKey()
+	key, err := generateAgentKey()
+	if err != nil {
+		return "", "", err
+	}
 	dir := replAgentDataDir()
 	if err := replProtectFolder(dir); err != nil {
 		return "", "", err
 	}
 	os.Remove(filepath.Join(dir, replUninstallTag))
-	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(dir, replKeyHash(key)), Console: "local install"}); err != nil {
+	if err := saveReplAgentConfig(dir, replInstallConfig(dir, port, key, replaceKeys)); err != nil {
 		return "", "", err
 	}
 	_, thumbprint, err := replAgentCertificate(dir)
@@ -771,6 +800,8 @@ func runReplAgentCommand(args []string) int {
 		defer stop()
 		var mu sync.Mutex
 		log := func(text string) { mu.Lock(); fmt.Println(uiClockSec(time.Now()), text); mu.Unlock() }
+		releaseWriters := startAgentWriters(log)
+		defer releaseWriters()
 		if err := runReplAgentWith(ctx, replAgentDataDir(), replWindowsPlatform{TrackDir: filepath.Join(replAgentDataDir(), "Tracking")}, replAgentVersion(), log, func(alert replAlert) { log("ALERT: " + alert.Text) }); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -779,6 +810,7 @@ func runReplAgentCommand(args []string) int {
 	case "--agent-install":
 		flags := flag.NewFlagSet("agent-install", flag.ContinueOnError)
 		port := flags.Int("port", replAgentPort, "TCP port")
+		replaceKeys := flags.Bool("replace-keys", false, "remove the other consoles' keys")
 		if err := flags.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -786,25 +818,19 @@ func runReplAgentCommand(args []string) int {
 			fmt.Fprintln(os.Stderr, "Choose a port from 1024 to 65535.")
 			return 2
 		}
-		if err := replInstallLocal(*port, os.Stdout); err != nil {
+		if err := replInstallLocal(*port, *replaceKeys, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "The agent was not installed:", err)
 			return 1
 		}
 		return 0
-	case "--agent-pair":
+	case "--agent-pair", "--agent-add-console", "--agent-list-consoles", "--agent-revoke-console":
 		// Gives the installed agent a new key for a console (rule 202). The
 		// service keeps running and reads the key on the next request.
 		if !isAdministrator() {
 			fmt.Fprintln(os.Stderr, "The agent was not paired: run the command from an administrator prompt.")
 			return 1
 		}
-		key, thumbprint, port, err := replPairAgent(replAgentDataDir(), "paired from a console")
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
-			return 1
-		}
-		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
-		return 0
+		return runAgentEnrollment(replAgentDataDir(), args)
 	case "--agent-start":
 		// Starts the installed agent service through this server's own
 		// service manager (rule 288): a console runs it over PowerShell
@@ -844,7 +870,7 @@ func runReplAgentCommand(args []string) int {
 		fmt.Println("The replication agent was removed. Its program folder can now be deleted.")
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-start, --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-add-console, --agent-list-consoles, --agent-revoke-console ID, --agent-start, --agent-uninstall or --agent.")
 	return 2
 }
 
@@ -892,4 +918,8 @@ func (replWindowsPlatform) LeaveMovedServer(log func(string)) error {
 	}
 	log("Restarting into the computer's own Windows in one minute.")
 	return nil
+}
+
+func lockAgentConfig(f *os.File) error {
+	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &windows.Overlapped{})
 }

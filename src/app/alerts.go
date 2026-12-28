@@ -874,7 +874,7 @@ func alText(events []alEvent, computer string) string {
 			b.WriteString(f[0] + ": " + f[1] + "\r\n")
 		}
 	}
-	b.WriteString("\r\nSent by Server Inventory and Migration Manager " + alVersion + ". Change what is sent in Migration and replication, Alerts.\r\n")
+	b.WriteString("\r\nSent by Server Inventory and Migration Manager " + alVersion + ". Change what is sent in Settings, Alerts.\r\n")
 	return b.String()
 }
 

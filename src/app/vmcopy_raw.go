@@ -104,13 +104,16 @@ func saveVMRawRecord(path string, record *vmRawRecord) error {
 // (rule 315). Any other byte, the 0x55AA marker included, keeps it in use.
 func vmDeviceIsBlank(device vmBlockDevice) (bool, error) {
 	size := device.Size()
+	if size <= 0 {
+		return false, errors.New("the disk size is unknown. Check the target disk before copying")
+	}
 	probe := int64(vmRawProbeBytes)
 	if probe > size {
 		probe = size
 	}
 	buffer := make([]byte, probe)
 	for _, offset := range []int64{0, size - probe} {
-		if _, err := device.ReadAt(buffer, offset); err != nil && err != io.EOF {
+		if err := vmReadTargetAt(device, buffer, offset); err != nil {
 			return false, fmt.Errorf("reading %s: %w", device.Describe(), err)
 		}
 		if offset == 0 && len(buffer) >= vmMBRSignatureOffset+4 {
@@ -129,6 +132,7 @@ const vmMBRSignatureOffset = 440
 // vmRawSink writes a copy onto a block device. Overwrite allows a disk that
 // is neither blank nor recorded; it is the operator's explicit choice.
 type vmRawSink struct {
+	review    *vmRawReview
 	device    vmBlockDevice
 	records   string
 	overwrite bool
@@ -168,6 +172,7 @@ func (s *vmRawSink) Open(source string, size, chunkSize int64) (*vmCopyState, bo
 		if record.Source != source {
 			return nil, false, fmt.Errorf("%s holds a copy of %s, not %s. Use another target disk", s.device.Describe(), record.Source, source)
 		}
+		record.RawRead = nil
 		s.record = record
 		return vmCopyStateClone(&record.vmCopyState), true, nil
 	case !os.IsNotExist(recordErr):
@@ -215,13 +220,26 @@ func (s *vmRawSink) Write(index int, data []byte, hash string) (int64, error) {
 	if int64(len(data)) != vmChunkLength(state, index) {
 		return 0, fmt.Errorf("chunk %d is %d bytes, not %d", index, len(data), vmChunkLength(state, index))
 	}
+	if s.review != nil {
+		if err := s.review.touch(index); err != nil {
+			return 0, err
+		}
+	}
 	previous := state.Hashes[index]
 	written := int64(0)
 	// A zero chunk is skipped only where the disk is known to read zeros:
 	// it was blank and nothing has been written there, or zeros were.
 	known := previous == vmCopyZeroHash || (previous == "" && s.record.Blank)
 	if hash != vmCopyZeroHash || !known {
-		if _, err := s.device.WriteAt(data, int64(index)*state.ChunkSize); err != nil {
+		n, err := s.device.WriteAt(data, int64(index)*state.ChunkSize)
+		if err == nil && n != len(data) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			if s.review != nil {
+				s.review.stopped = true
+				state.Hashes[index] = ""
+			}
 			return 0, fmt.Errorf("writing %s: %w", s.device.Describe(), err)
 		}
 		written = int64(len(data))
@@ -231,14 +249,35 @@ func (s *vmRawSink) Write(index int, data []byte, hash string) (int64, error) {
 }
 
 func (s *vmRawSink) Checkpoint(state *vmCopyState) error {
+	if s.review != nil && (s.review.stopped || state == nil) {
+		return errors.New("a finished session cannot checkpoint")
+	}
 	if err := s.device.Flush(); err != nil {
+		if s.review != nil {
+			s.review.stopped = true
+		}
 		return err
 	}
 	s.record.Passes, s.record.Complete, s.record.Verified = state.Passes, false, false
-	return saveVMRawRecord(s.path, s.record)
+	err := saveVMRawRecord(s.path, s.record)
+	if err != nil && s.review != nil {
+		s.review.stopped = true
+	}
+	return err
 }
 
 func (s *vmRawSink) Finish(ctx context.Context, state *vmCopyState, verify bool) (*vmCopyState, error) {
+	if s.review != nil {
+		defer func() {
+			s.review.stopped = true
+			s.review.stop()
+		}()
+		if s.review.stopped || !verify || state == nil || state.Source != s.record.Source || state.Size != s.record.Size || state.ChunkSize != s.record.ChunkSize || len(state.Hashes) != len(s.record.Hashes) {
+			s.review.stopped = true
+			return nil, errors.New("the final disk must be fully verified in the same session")
+		}
+	}
+	var measure vmFinalMeasure
 	if err := s.device.Flush(); err != nil {
 		return nil, err
 	}
@@ -251,21 +290,39 @@ func (s *vmRawSink) Finish(ctx context.Context, state *vmCopyState, verify bool)
 	s.record.Passes, s.record.ChangeID, s.record.Round, s.record.Complete, s.record.Verified = state.Passes, state.ChangeID, state.Round, true, false
 	s.record.Machine = state.Machine
 	if verify {
-		if err := vmVerifyCopy(ctx, s.device, &s.record.vmCopyState); err != nil {
+		if err := s.verifyFinalRead(ctx, &measure); err != nil {
+			if s.review != nil {
+				s.record.Complete = false
+			}
 			saveVMRawRecord(s.path, s.record)
 			return nil, err
 		}
 		s.record.Verified = true
 	}
 	if err := saveVMRawRecord(s.path, s.record); err != nil {
+		if s.review != nil {
+			s.record.Complete, s.record.Verified = false, false
+		}
 		return nil, err
 	}
-	return vmCopyStateClone(&s.record.vmCopyState), nil
+	out := vmCopyStateClone(&s.record.vmCopyState)
+	if s.review != nil {
+		out.RawRead = &measure
+	}
+	return out, nil
 }
 
 // Close saves the record; the device itself is owned by whoever opened it.
 func (s *vmRawSink) Close() error {
-	if s.record == nil || s.path == "" {
+	if s.review != nil {
+		s.review.stopped = true
+		s.review.stop()
+		// A reviewed pass starts with a durable incomplete checkpoint.
+		// Only Finish can publish success. In particular, do not retry a
+		// failed flush or an uncertain record replacement during close.
+		return nil
+	}
+	if s.record == nil || s.path == "" || s.record.Writer == vmReceiverComparing {
 		return nil
 	}
 	s.device.Flush()
@@ -308,11 +365,22 @@ func (d *vmImageDevice) Flush() error                             { return d.fil
 func (d *vmImageDevice) Close() error                             { return d.file.Close() }
 
 func (s *vmRawSink) Rescan(ctx context.Context, progress func(done, total int)) error {
+	if s.review != nil {
+		return errors.New("a final read cannot be rescanned")
+	}
 	if s.record == nil {
 		return errors.New("the copy is not open")
 	}
 	if err := vmRescanHashes(ctx, s.device, &s.record.vmCopyState, progress); err != nil {
 		return err
 	}
-	return saveVMRawRecord(s.path, s.record)
+	if s.record.Writer == vmReceiverComparing {
+		s.record.Writer = ""
+	}
+	if err := saveVMRawRecord(s.path, s.record); err != nil {
+		// A lost reply from the record store must not cause another save.
+		s.record.Writer = vmReceiverComparing
+		return err
+	}
+	return nil
 }

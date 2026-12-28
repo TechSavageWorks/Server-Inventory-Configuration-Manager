@@ -58,7 +58,6 @@ const (
 	vssBackupTypeCopy    = 5
 	vssAsyncFinished     = 0x0004230A
 	vssAsyncPending      = 0x00042309
-	vssErrSetInProgress  = 0x80042316
 	vssAsyncTimeout      = 10 * time.Minute
 	vssSetInProgressWait = 15 * time.Second
 )
@@ -171,11 +170,14 @@ func vssCreateSnapshotSet(volumes []string) (*vssSnapshotSet, error) {
 	if len(volumes) == 0 {
 		return nil, errors.New("no volumes to take shadow copies of")
 	}
+	vssCreateMu.Lock()
+	defer vssCreateMu.Unlock()
+	if agentWriterProblem != nil {
+		return nil, agentWriterProblem
+	}
 	if err := vssAPI.Load(); err != nil {
 		return nil, fmt.Errorf("Volume Shadow Copy is not available: %w", err)
 	}
-	vssCreateMu.Lock()
-	defer vssCreateMu.Unlock()
 	var lastErr error
 	for attempt := 0; attempt < 4; attempt++ {
 		if attempt > 0 {
@@ -187,7 +189,7 @@ func vssCreateSnapshotSet(volumes []string) (*vssSnapshotSet, error) {
 		}
 		lastErr = err
 		var verr vssError
-		if !errors.As(err, &verr) || verr.code != vssErrSetInProgress {
+		if !errors.As(err, &verr) || attempt >= vssRetries(verr.code) {
 			break
 		}
 	}

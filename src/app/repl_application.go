@@ -120,9 +120,11 @@ var applicationLocalHint = map[string]string{
 	appScopeServer + appReach:         "Allow TCP 445 and 1433 from the test client in the server's firewall. ",
 	appScopeServer + appReadShare:     "Check that the server shares its test folder and that the known file is unchanged. ",
 	appScopeServer + appWriteShare:    "Check that the local system account can create files in the test share's folder. ",
-	appScopeServer + appReadDatabase:  `Give the local system account (NT AUTHORITY\SYSTEM) read and insert rights on the test table, and check the known row. `,
-	appScopeServer + appWriteDatabase: `Give the local system account (NT AUTHORITY\SYSTEM) read and insert rights on the test table. `,
+	appScopeServer + appReadDatabase:  appLocalSQLHint + "Check the known row. ",
+	appScopeServer + appWriteDatabase: appLocalSQLHint + "Reconcile the test row before any further action. ",
 }
+
+const appLocalSQLHint = `Check shared memory for the default SQL instance, x64 ODBC Driver 18 or 17 for SQL Server and read and insert rights for NT AUTHORITY\SYSTEM on the test table. `
 
 func applicationPassedWords(p applicationProof) bool {
 	_, want := applicationPlan(p.Scope)

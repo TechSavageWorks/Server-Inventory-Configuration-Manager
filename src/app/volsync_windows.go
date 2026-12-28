@@ -34,6 +34,7 @@ type vsState struct {
 	plan       *vsPlan
 	loaded     bool
 	password   string
+	signIns    vsSignIns                          // what the old server refused (rule 395)
 	verifying  bool                               // a live cutover owns the file trees during the security pass
 	running    bool                               // any drive copies now
 	active     map[string]context.CancelFunc      // drives copying now, by letter
@@ -63,7 +64,7 @@ func (a *application) vsPlanPath() string {
 }
 
 func (a *application) vsVolumesRoot() string {
-	return filepath.Join(os.Getenv("ProgramData"), "Server Inventory and Migration Manager", "Volumes")
+	return vsVolumesFolder()
 }
 
 // vsLoadLocked reads the saved plan once.
@@ -159,6 +160,13 @@ func (a *application) vsLoadLocked() *vsPlan {
 	}
 	a.jlNotePlanLocked()
 	return a.volsync.plan
+}
+
+// vsCanSignInLocked says whether the drive copies can sign in to the old
+// server by themselves now. Caller holds a.volsync.mu.
+func (a *application) vsCanSignInLocked(plan *vsPlan) bool {
+	return vsServiceCanRunPlan(a.serviceMode, plan, a.volsync.password) &&
+		(plan.User == "" || a.volsync.signIns.Usable(plan, a.volsync.password, time.Now()))
 }
 
 // vsOfferPassword gives the drive copies the password of an account typed
@@ -348,8 +356,11 @@ func (a *application) vsListDests() []vsDest {
 	}
 	if entries, err := os.ReadDir(a.vsVolumesRoot()); err == nil {
 		for _, e := range entries {
-			if e.IsDir() {
-				add(filepath.Join(a.vsVolumesRoot(), e.Name())+`\`, "")
+			// Only a folder with a drive mounted in it: a plain one is on
+			// this computer's Windows drive (rule 476).
+			path := filepath.Join(a.vsVolumesRoot(), e.Name()) + `\`
+			if vsCheckOwnMount(path, a.vsVolumesRoot(), os.Getenv("SystemDrive"), vsWindowsMounts) == nil {
+				add(path, "")
 			}
 		}
 	}
@@ -357,13 +368,37 @@ func (a *application) vsListDests() []vsDest {
 }
 
 // vsCopyRootSecurity gives the new volume's root the old drive's root
-// permissions and owner, with SetFileSecurity, which does not walk the tree.
-func vsCopyRootSecurity(source, dest string) error {
+// permissions and owner, without walking the tree. fixed says they differed.
+func vsCopyRootSecurity(source, dest string) (fixed bool, err error) {
 	// Rule 301: owner, group, access and auditing with their inheritance
 	// flags, exactly; the older owner-and-access copy only when that fails.
-	if _, err := vsApplySourceSecurity(source, dest); err == nil {
-		return nil
+	fixed, first := vsApplySourceSecurity(source, dest, "")
+	if first == nil {
+		return fixed, nil
 	}
+	// An owner that is not an account of this computer can only be set with
+	// the restore privilege, which this thread holds inside a session.
+	if err := vsSecuritySession(func() error { return vsCopyRootOwnerAndAccess(source, vsVolumeTop(dest)) }); err != nil {
+		return false, fmt.Errorf("%w (first try: %v)", err, first)
+	}
+	return true, nil
+}
+
+// vsVolumeTop is the volume's own path for a volume mounted in a folder: the
+// functions that take a path may act on that folder itself.
+func vsVolumeTop(dest string) string {
+	name, err := windows.UTF16PtrFromString(strings.TrimRight(dest, `\`) + `\`)
+	if err != nil {
+		return dest
+	}
+	var volume [64]uint16
+	if windows.GetVolumeNameForVolumeMountPoint(name, &volume[0], uint32(len(volume))) != nil {
+		return dest
+	}
+	return windows.UTF16ToString(volume[:])
+}
+
+func vsCopyRootOwnerAndAccess(source, dest string) error {
 	info := uint32(windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION)
 	src, _ := windows.UTF16PtrFromString(source)
 	var need uint32
@@ -543,6 +578,16 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 }
 
 func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger string, check *vsCopyCheck) {
+	if check != nil {
+		// Every ordinary copy starts here. After a finished cutover this
+		// computer's drives may hold the current data (rule 377).
+		if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
+			if trigger != "scheduled" { // asked again every 30 seconds
+				a.vsLog("Data drives: no copy was started (%s): %s", trigger, why)
+			}
+			return
+		}
+	}
 	type vsRun struct {
 		p      vsPair
 		ctx    context.Context
@@ -554,10 +599,19 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 		a.volsync.mu.Unlock()
 		return
 	}
+	// Without a usable password an ordinary copy cannot start, and marking
+	// the drives failed would block the cutover for it (rule 395).
+	if !final && !a.vsCanSignInLocked(plan) {
+		a.volsync.mu.Unlock()
+		if trigger != "scheduled" {
+			a.vsLog("Data drives: no copy was started (%s): the password of the drive copies' account is needed.", trigger)
+		}
+		return
+	}
 	host, user, password := plan.Source, plan.User, a.volsync.password
 	migMeta := a.vsHistoryMetaLocked(plan)
 	var runs []vsRun
-	for _, p := range plan.Pairs {
+	for i, p := range plan.Pairs {
 		key := strings.ToUpper(p.Letter)
 		if p.Dest == "" || !containsFold(letters, p.Letter) {
 			continue
@@ -566,6 +620,8 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 			continue
 		}
 		ctx, cancel := a.vsRegisterCopyLocked(context.Background(), key, final)
+		// However this try fails, the next one by itself is not at once.
+		plan.Pairs[i].RetryAt = time.Now().UTC().Add(vsRetryEvery)
 		runs = append(runs, vsRun{p: p, ctx: ctx, cancel: cancel})
 	}
 	if len(runs) > 0 {
@@ -585,7 +641,7 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 	}
 	// Shared, so one drive's pass ending never drops the connection another
 	// drive's robocopy still uses.
-	closer, err := replConnectIPCShared(host, user, password)
+	closer, err := a.volsync.signIns.Connect(host, user, password, time.Now(), replConnectIPCShared)
 	if err != nil {
 		failAt := time.Now().UTC()
 		var failedDrives []mhDriveSync
@@ -600,6 +656,10 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 				a.volsync.lastErr = err.Error()
 				q.State, q.Error = "failed", err.Error()
 				q.ErrorCount++
+				vsConnectFailed(q, err, failAt)
+				if !final {
+					a.vsLog("Data drives: %s: %v. It is tried again by itself at %s.", r.p.Letter+":", err, uiClock(q.RetryAt))
+				}
 			})
 			done(r)
 			if paused {
@@ -781,6 +841,7 @@ func (a *application) vsSnapReader() (replSnapReader, string) {
 
 func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, links bool, batchID, trigger string, migMeta mhMigrationMeta) {
 	source := `\\` + host + `\` + p.Letter + `$\`
+	p = a.vsPassPair(p)
 	kind := "copy"
 	if final {
 		kind = "final copy"
@@ -802,7 +863,20 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0
 				q.ErrorCount++
 			})
-			a.vsLog("Data drives: %s: %s", p.Letter+":", reason)
+			a.vsLog("Data drives: %s %s", p.Letter+":", reason)
+			return
+		}
+	}
+	// Without its drive, the folder a drive is mounted in is a folder on this
+	// computer's Windows drive: never copy into it (rule 476).
+	if !p.System && len(p.Dest) > 3 {
+		if err := vsPassGuard(p); err != nil {
+			reason := "Nothing was copied: " + err.Error() + ". Bring the disk online in Disk Management on this computer, then sync again."
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0
+				q.ErrorCount++
+			})
+			a.vsLog("Data drives: %s %s", p.Letter+":", reason)
 			return
 		}
 	}
@@ -813,7 +887,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		why := spaceLowText("The drive "+p.Dest+" copies into", uint64(total-used), uint64(total))
 		a.vsSetPair(p.Letter, func(q *vsPair) {
 			if !q.Full {
-				a.vsLog("Data drives: %s: %s", p.Letter+":", why)
+				a.vsLog("Data drives: %s %s", p.Letter+":", why)
 			}
 			q.State, q.Error, q.Note, q.Full, q.Resume = "waiting", "", why, true, false
 			q.LastPass = now
@@ -852,10 +926,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			vsSample(q, used, total, time.Now().UTC())
 		}
 	})
-	if ctx.Err() == nil && !p.RootACL && !p.System {
-		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
-			a.vsLog("Data drives: %s: %v", p.Letter, err)
+	// Every pass, not once: earlier versions recorded it as done after
+	// writing to the folder the volume is mounted in (rule 377).
+	if ctx.Err() == nil && !p.System {
+		if fixed, err := vsCopyRootSecurity(source, p.Dest); err != nil {
+			a.vsLog("Data drives: %s: the top folder's owner and permissions: %v", p.Letter+":", err)
 		} else {
+			if fixed {
+				a.vsLog("Data drives: %s: the top folder now has the old server's owner and permissions.", p.Letter+":")
+			}
 			a.vsSetPair(p.Letter, func(q *vsPair) { q.RootACL = true })
 		}
 	}
@@ -864,7 +943,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	// makes every new pass fail with error 1450: end exactly that copy.
 	// /MIR carries on from what is already there.
 	if n := a.vsEndLeftoverRobocopy(source, p.Dest); n > 0 {
-		a.vsLog("Data drives: %s: ended %d copy(ies) of this drive left running from before the application restarted; this pass carries on from what is already copied.", p.Letter+":", n)
+		a.vsLog("Data drives: %s ended %d copy(ies) of this drive left running from before the application restarted; this pass carries on from what is already copied.", p.Letter+":", n)
 	}
 	// Show how much of the drive is there while robocopy runs, and stop the
 	// pass before the drive fills (rule 226).
@@ -927,7 +1006,26 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	var err error
 	if !incremental {
-		err = command.Run()
+		// Whatever the moved server changed is copied again, also where size
+		// and time say that nothing did (rule 397).
+		touched, terr := a.vsRecopyTouched(ctx, p)
+		// The same goes for what the old server's journal names (rule 421).
+		known, nerr := a.vsRecopyNamed(ctx, p)
+		if !known {
+			mark = vsCursor{}
+		}
+		if terr != nil && ctx.Err() == nil {
+			err = fmt.Errorf("the files that the moved server changed on %s could not all be picked out to be copied again: %w", p.Dest, terr)
+		} else if nerr != nil && ctx.Err() == nil {
+			err = fmt.Errorf("the changed files on %s could not all be picked out to be copied again: %w", p.Dest, nerr)
+		} else if err = command.Start(); err == nil {
+			stop := func() {}
+			if touched > 0 {
+				stop = a.vsWatchTouched(p.Letter, command.Process.Pid, touched)
+			}
+			err = command.Wait()
+			stop()
+		}
 	}
 	// The sampler keeps running through the retry and the shadow copy of
 	// in-use files, so the row follows the drive filling until the pass ends.
@@ -949,7 +1047,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if !incremental && !p.NoAudit && !vsPassOK(code) && ctx.Err() == nil && vsAuditPrivilegeMissing(text) {
 		// Rule 301: this account may not copy auditing lists here. Copy
 		// owner and access, and let the permission check write auditing.
-		a.vsLog("Data drives: %s: auditing lists could not be copied (error 1314); copying owner and access now, the permission check copies auditing.", p.Letter+":")
+		a.vsLog("Data drives: %s auditing lists could not be copied (error 1314); copying owner and access now, the permission check copies auditing.", p.Letter+":")
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoAudit, q.SecSweep = true, nil })
 		p.NoAudit = true
 		plain := exec.CommandContext(ctx, robocopyPath(), vsNoAuditArgs(args)...)
@@ -979,7 +1077,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		// Windows ran short of resources for some files: copy again, slower
 		// and unbuffered, which sends only what is still missing.
-		a.vsLog("Data drives: %s: some files failed for lack of system resources (error 1450); copying them again more slowly.", p.Letter+":")
+		a.vsLog("Data drives: %s some files failed for lack of system resources (error 1450); copying them again more slowly.", p.Letter+":")
 		retryArgs := vsRetryArgsFor(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, p.System)
 		if p.NoAudit {
 			retryArgs = vsNoAuditArgs(retryArgs)
@@ -1004,6 +1102,27 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.MkdirAll(logDir, 0700)
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
+	if p.System && !vsPassOK(code) && ctx.Err() == nil {
+		// Windows' own app shortcuts cannot be read over the network and
+		// Windows makes them again (rule 474).
+		var shortcuts []string
+		is := vsAliasOn(source, p)
+		if rest, n := vsDropAliasFailures(judged, source, func(rel string) bool {
+			if !is(rel) {
+				return false
+			}
+			shortcuts = append(shortcuts, rel)
+			return true
+		}); n > 0 {
+			if s, c, ok := vsWithoutAliases(rest, summary, code, n); ok {
+				judged, summary, code = rest, s, c
+				a.vsLog("Data drives: %s left out %s of Windows' own (error 1920). Windows makes them again.", p.Letter+":", vmPlural(int(n), "app shortcut", "app shortcuts"))
+				if gone := vsClearAliasLeftovers(p.Dest, shortcuts, vsPlainPath); gone > 0 {
+					a.vsLog("Data drives: %s removed %s that the copy had made here in place of app shortcuts.", p.Letter+":", vmPlural(gone, "empty file", "empty files"))
+				}
+			}
+		}
+	}
 	listing := vsLiveListing(summary, incremental)
 	failedDetails := vsFailedFileDetails(judged, 100)
 	// Files a program holds open (SQL Server databases), files denied access
@@ -1031,11 +1150,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		if reader, why := a.vsSnapReader(); reader == nil {
 			snapWhy = why
 			if len(inUse) > 0 {
-				a.vsLog("Data drives: %s: %d locked or restricted file(s) cannot come from a shadow copy: %s", p.Letter+":", len(inUse), why)
+				a.vsLog("Data drives: %s %d locked or restricted file(s) cannot come from a shadow copy: %s", p.Letter+":", len(inUse), why)
 			}
 			if linksNeed {
 				linksErr = why
-				a.vsLog("Data drives: %s: Windows links cannot come from a shadow copy: %s", p.Letter+":", why)
+				a.vsLog("Data drives: %s Windows links cannot come from a shadow copy: %s", p.Letter+":", why)
 			}
 		} else {
 			snapOpenStart := time.Now()
@@ -1054,11 +1173,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 				if len(want) > 0 {
 					snapTried = true
 					snap.Err = openErr
-					a.vsLog("Data drives: %s: the shadow copy could not be used: %v", p.Letter+":", openErr)
+					a.vsLog("Data drives: %s the shadow copy could not be used: %v", p.Letter+":", openErr)
 				}
 				if linksNeed {
 					linksErr = openErr.Error()
-					a.vsLog("Data drives: %s: the shadow copy for Windows links could not be used: %v", p.Letter+":", openErr)
+					a.vsLog("Data drives: %s the shadow copy for Windows links could not be used: %v", p.Letter+":", openErr)
 				}
 			} else {
 				if len(want) > 0 {
@@ -1070,18 +1189,18 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 						q.Step = fmt.Sprintf("copying %d file(s) from a shadow copy", len(want))
 						q.SnapNow = &vsSnapNow{Listing: listing, Files: len(want), StartedAt: started}
 					})
-					a.vsLog("Data drives: %s: copying %d locked or restricted file(s) from a shadow copy on the old server.", p.Letter+":", len(want))
+					a.vsLog("Data drives: %s copying %d locked or restricted file(s) from a shadow copy on the old server.", p.Letter+":", len(want))
 					snap = vsSnapCopyWithID(ctx, reader, id, p.Dest, a.vsCopyHashRoot(a.vsPlanCopy(), source, p, links, final), want, func(line string) {
-						a.vsLog("Data drives: %s: %s", p.Letter+":", line)
+						a.vsLog("Data drives: %s %s", p.Letter+":", line)
 					}, func(at vsSnapProgress) {
 						a.vsSetPair(p.Letter, func(q *vsPair) {
-							q.SnapNow = &vsSnapNow{Listing: listing, File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, Payload: at.Payload, ResumedAt: at.ResumedAt, SampledAt: time.Now().UTC(), FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
+							q.SnapNow = &vsSnapNow{Listing: listing, File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, Payload: at.Payload, ResumedAt: at.ResumedAt, SampledAt: time.Now().UTC(), FileDone: at.FileDone, FileSize: at.FileSize, Waiting: at.Waiting, StartedAt: started}
 						})
 					})
 					if n, serr := vsSnapSecurity(source, p, snap.Copied); serr != nil {
-						a.vsLog("Data drives: %s: permissions of a file copied from the shadow copy could not be set (the permission check sets them): %v", p.Letter+":", serr)
+						a.vsLog("Data drives: %s permissions of a file copied from the shadow copy could not be set (the permission check sets them): %v", p.Letter+":", serr)
 					} else if n > 0 {
-						a.vsLog("Data drives: %s: gave %d file(s) copied from the shadow copy the old server's permissions.", p.Letter+":", n)
+						a.vsLog("Data drives: %s gave %d file(s) copied from the shadow copy the old server's permissions.", p.Letter+":", n)
 					}
 					if d := time.Since(snapCopyStart).Seconds(); d > 0 {
 						shadowSeconds += d
@@ -1102,13 +1221,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 						linksErr = "the agent connection cannot read links"
 					} else if snapLinks, lerr := linker.SnapLinks(ctx, id); lerr != nil {
 						linksErr = lerr.Error()
-						a.vsLog("Data drives: %s: Windows links could not be read from the shadow copy: %v", p.Letter+":", lerr)
+						a.vsLog("Data drives: %s Windows links could not be read from the shadow copy: %v", p.Letter+":", lerr)
 					} else if applied, aerr := vsApplySnapLinks(p.Dest, snapLinks, linksCachePath); aerr != nil {
 						linksErr = aerr.Error()
-						a.vsLog("Data drives: %s: Windows links could not be written to this computer's copy of the drive: %v", p.Letter+":", aerr)
+						a.vsLog("Data drives: %s Windows links could not be written to this computer's copy of the drive: %v", p.Letter+":", aerr)
 					} else {
 						linksOK = true
-						a.vsLog("Data drives: %s: copied %d Windows link(s) from the shadow copy.", p.Letter+":", applied)
+						a.vsLog("Data drives: %s copied %d Windows link(s) from the shadow copy.", p.Letter+":", applied)
 					}
 					if d := time.Since(linksStart).Seconds(); d > 0 {
 						linksSeconds += d
@@ -1180,6 +1299,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if totalDur < 0 {
 		totalDur = 0
 	}
+	// A pass the network ended is tried again soon, like a failed connection.
+	var lost error
+	if outcome.State == "failed" && !final {
+		if _, err := os.Stat(source); vsNoAnswer(err) {
+			lost = err
+		}
+	}
 	var usedBytes, shadowStorageBytes int64
 	secSweepDue := false
 	paused := false
@@ -1213,6 +1339,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.Bytes += snap.Bytes
 		}
 		q.State = outcome.State
+		q.RetryAt = passEnded.Add(vsRetryEvery)
+		if q.State != "failed" {
+			q.RetryAt, q.Reconnects = time.Time{}, 0
+		} else if lost != nil {
+			vsConnectFailed(q, lost, passEnded)
+		}
 		q.Error = outcome.Error
 		if !incremental || outcome.Note != "" {
 			q.Note = outcome.Note
@@ -1245,14 +1377,20 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
 				q.Journal = mark
 				if mark.ID != "" {
+					if q.FinalFrom.ID != mark.ID {
+						a.vsLog("Data drives: %s: journal checkpoint recorded, so the final copy can go by the changes since.", p.Letter)
+					}
 					q.FinalFrom = mark
+				}
+				if !incremental {
+					q.WholeAt, q.Recompare = passStarted, false
 				}
 			} else {
 				q.Journal = vsCursor{}
 			}
 		}
 		if final {
-			q.FinalAt, q.FinalOK = passEnded, q.State == "done"
+			q.FinalBegan, q.FinalAt, q.FinalOK = passStarted, passEnded, q.State == "done"
 			if q.FinalRun != nil && !q.FinalRun.StartedAt.Before(passStarted) {
 				r := *q.FinalRun
 				r.FinishedAt, r.Seconds = passEnded, totalDur
@@ -1337,7 +1475,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		Note:             outcome.Note,
 	}, driveErrs)
 	if paused {
-		a.vsLog("Data drives: %s: paused. The last completed copy is unchanged.", p.Letter+":")
+		a.vsLog("Data drives: %s paused. The last completed copy is unchanged.", p.Letter+":")
 		return
 	}
 	if plan := a.vsPlanCopy(); plan != nil && (plan.Agent != "" || plan.Source != "") {
@@ -1348,7 +1486,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 	}
-	a.vsLog("Data drives: %s: robocopy code %d, %d files copied, %d failed (%d remaining).", p.Letter+":", code, summary.Files[1], summary.Files[4], outcome.Failed)
+	a.vsLog("Data drives: %s robocopy code %d, %d files copied, %d failed (%d remaining).", p.Letter+":", code, summary.Files[1], summary.Files[4], outcome.Failed)
 }
 
 // volSyncScheduler copies the drives again every few minutes while the
@@ -1359,6 +1497,7 @@ func (a *application) volSyncScheduler() {
 
 func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 	watching := make(chan struct{}, 1)
+	var settled time.Time
 	for {
 		select {
 		case <-stopCtx.Done():
@@ -1378,6 +1517,11 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 		if err != nil {
 			continue
 		}
+		if time.Since(settled) > 5*time.Minute {
+			settled = time.Now()
+			go a.lcSettleRecord(stopCtx, a.vsPlanCopy()) // an old server that is off answers slowly
+		}
+		a.vsMarkRecompare()
 		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
@@ -1400,12 +1544,12 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			}
 			a.vsSaveLocked()
 		}
-		if vsServiceCanRunPlan(a.serviceMode, plan, a.volsync.password) {
+		if a.vsCanSignInLocked(plan) {
 			for i, p := range plan.Pairs {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
 				}
-				if vsDue(p, plan.Every, time.Now()) {
+				if vsDue(p, plan.Every, time.Now()) || vsFirstPassDue(plan, p, time.Now()) || vsFailedRetryDue(plan, p, time.Now()) {
 					due = append(due, p.Letter)
 					continue
 				}
@@ -1413,7 +1557,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 					// Say why in the drive's row until the pass reports.
 					plan.Pairs[i].Note = "Copying again now, " + why + "."
 					a.vsSaveLocked()
-					upgrades = append(upgrades, fmt.Sprintf("Data drives: %s: %s.", p.Letter+":", why))
+					upgrades = append(upgrades, fmt.Sprintf("Data drives: %s %s.", p.Letter+":", why))
 					due = append(due, p.Letter)
 					continue
 				}
@@ -1431,7 +1575,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				if vsStillFilling(p, time.Now()) {
 					source := `\\` + plan.Source + `\` + p.Letter + `$`
 					if n := a.vsLeftoverThreads(source, p.Dest); vsUpgradeLeftover(p, n) {
-						upgrades = append(upgrades, fmt.Sprintf("Data drives: %s: the copy left from before the restart copies %d files at a time; copying again at %d (only what is missing is sent).", p.Letter+":", n, vsThreadsFor(p)))
+						upgrades = append(upgrades, fmt.Sprintf("Data drives: %s the copy left from before the restart copies %d files at a time; copying again at %d (only what is missing is sent).", p.Letter+":", n, vsThreadsFor(p)))
 						due = append(due, p.Letter)
 					}
 				}
@@ -1472,14 +1616,18 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.vsRebindToJob()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
-		state := map[string]any{"ok": true, "running": a.volsync.running, "error": a.volsync.lastErr, "hasPassword": a.volsync.password != ""}
+		state := map[string]any{"ok": true, "running": a.volsync.running, "error": a.volsync.lastErr, "hasPassword": a.volsync.signIns.Usable(plan, a.volsync.password, time.Now())}
+		if plan != nil {
+			_, saved := vsFindRememberedPassword(a.vcRememberStore(), plan.Source, plan.User)
+			state["passwordSaved"] = saved
+		}
 		if plan != nil {
 			copy := *plan
 			copy.Pairs = append([]vsPair(nil), plan.Pairs...)
 			state["plan"] = &copy
 		}
 		a.volsync.mu.Unlock()
-		if view := a.livecut.View(); view != nil {
+		if view := a.lcViewNow(); view != nil {
 			state["cutover"] = view
 		}
 		if request.URL.Query().Get("dests") == "1" {
@@ -1502,6 +1650,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Source   string          `json:"source"`
 		User     string          `json:"user"`
 		Password string          `json:"password"`
+		Remember bool            `json:"remember"` // the tick turns Remember sign-ins on
 		Letter   string          `json:"letter"`
 		Letters  []string        `json:"letters"`
 		Dest     string          `json:"dest"`
@@ -1515,6 +1664,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Restart  *bool           `json:"restart"`
 		Method   string          `json:"method"`
 		Restored bool            `json:"restored"`
+		Replace  bool            `json:"replace"` // read: another server's drives may be replaced (rule 486)
 		// A paused live cutover's answer (rule 299).
 		Part    string   `json:"part"`
 		Accept  []string `json:"accept"`
@@ -1614,6 +1764,17 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		host = kerberosName(host)
+		// Rule 336: the Target Service runs as Local System, so "My current
+		// sign-in" reaches the old server as this computer's account, which
+		// its admin shares refuse. Its copies need a saved account anyway.
+		if a.serviceMode && strings.TrimSpace(input.User) == "" {
+			if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), host); ok {
+				input.User, input.Password = u, pw
+			} else {
+				fail(http.StatusBadRequest, vsServiceReadNeedsAccount(host))
+				return
+			}
+		}
 		closer, err := replConnectIPC(host, strings.TrimSpace(input.User), input.Password)
 		if err != nil {
 			fail(http.StatusBadRequest, &userMsg{Say: "The old server " + host + " could not be reached.", Do: "Check the name and the account, then read again.", Details: err.Error()})
@@ -1631,6 +1792,11 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		if sameServer && input.Job != "" && old.Job != "" && input.Job != old.Job {
 			a.volsync.mu.Unlock()
 			fail(http.StatusConflict, &userMsg{Say: "The Windows drive is already mapped to a different job on that server.", Do: "Reopen the original job before reading its drives."})
+			return
+		}
+		if m := vsReplacedDrives(old, host); m != nil && !input.Replace {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, m)
 			return
 		}
 		if a.volsync.running && !sameServer {
@@ -1808,7 +1974,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			want = "auto"
 		}
 		if input.Job != "" && copy.Job != "" && input.Job != copy.Job || input.Agent != "" && copy.Agent != "" && input.Agent != copy.Agent {
-			fail(http.StatusConflict, &userMsg{Say: "This Windows copy belongs to another job.", Do: "Read the drives for this job first."})
+			fail(http.StatusConflict, &userMsg{Say: "This Windows copy belongs to another job.", Do: "Use another target for this job, or finish the other job first."})
 			return
 		}
 		if reconnect {
@@ -1875,92 +2041,80 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusBadRequest, &userMsg{Say: "Type the password of the account the drive copies use."})
 			return
 		}
-		closer, err := replConnectIPCShared(host, user, input.Password)
+		a.volsync.signIns.ForgetOne(host, user, input.Password) // typed by a person just now
+		closer, err := a.volsync.signIns.Connect(host, user, input.Password, time.Now(), replConnectIPCShared)
 		if err != nil {
 			fail(http.StatusBadRequest, &userMsg{Say: "The password of " + user + " did not sign in to " + host + ".", Do: "Check it and type it again.", Details: err.Error()})
 			return
 		}
 		closer()
 		a.volsync.mu.Lock()
+		remembered := true
 		if live := a.vsLoadLocked(); live != nil && strings.EqualFold(strings.TrimSpace(live.User), user) && ffSameServer(live.Source, host) {
+			if input.Remember {
+				remembered = a.vcRememberStore().SetEnabled(true) == nil
+			}
 			a.vsKeepPasswordLocked(input.Password)
+			// A drive that only waited for this password copies now, not at
+			// its next turn.
+			if again := vsRefusedDrives(live); len(again) > 0 {
+				go a.vsRunPasses(again, false)
+			}
 		}
 		a.volsync.mu.Unlock()
+		if !remembered {
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "note": "It could not be remembered on this computer, so it is kept only while the application is open."})
+			return
+		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
-	case "sync", "final":
-		check, err := a.vsCheckCopyJob(request.Context())
-		if err != nil {
-			fail(http.StatusConflict, vsCheckMessage(err))
+	case "forget-password":
+		// Rule 405: the drives keep what they have; the next copy asks.
+		if running, _ := a.livecut.Running(); running {
+			fail(http.StatusConflict, &userMsg{Say: "A cutover is running and needs this password.", Do: "Forget it after the cutover."})
 			return
 		}
 		a.volsync.mu.Lock()
+		defer a.volsync.mu.Unlock()
 		plan := a.vsLoadLocked()
-		if !check.allowedLocked(&a.volsync) {
-			a.volsync.mu.Unlock()
+		if plan == nil || strings.TrimSpace(plan.User) == "" {
+			fail(http.StatusConflict, &userMsg{Say: "These drive copies use no saved password."})
+			return
+		}
+		if err := vsForgetPassword(a.vcRememberStore(), plan.Source, plan.User); err != nil {
+			fail(http.StatusInternalServerError, &userMsg{Say: "The password could not be removed from this computer.", Details: err.Error()})
+			return
+		}
+		a.volsync.password = ""
+		a.vsLog("Data drives: the password of %s was forgotten. The copies wait until it is typed again.", plan.User)
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "sync", "final":
+		if status, m := a.vsStartSync(request.Context(), vsSyncRequest{Final: input.Action == "final", Agent: input.Agent, Job: input.Job, Letters: input.Letters, User: input.User, Password: input.Password, Confirm: input.Confirm}); m != nil {
+			fail(status, m)
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "resumecopies":
+		// Start drive copies: only a person starts them again after a last
+		// copy, and only while the old server says that its job runs.
+		if _, err := a.vsCheckCopyJob(request.Context()); err != nil {
+			fail(http.StatusConflict, vsCheckMessage(err))
+			return
+		}
+		plan := a.vsPlanCopy()
+		if m := vsSyncJobMismatch(plan, input.Agent, input.Job); m != nil {
+			fail(http.StatusConflict, m)
+			return
+		}
+		if plan == nil || plan.Job == "" {
 			fail(http.StatusConflict, vsCheckMessage(errVSJobChanged))
 			return
 		}
-		if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {
-			if strings.TrimSpace(input.User) != "" && input.Password != "" {
-				plan.User = strings.TrimSpace(input.User)
-				a.vsKeepPasswordLocked(input.Password)
-			} else if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
-				plan.User = u
-				a.volsync.password = pw
-				a.vsSaveLocked()
-			} else {
-				srcName := plan.Source
-				a.volsync.mu.Unlock()
-				fail(http.StatusBadRequest, &userMsg{
-					Say: "The background receiver service needs a saved Windows account for " + srcName + " to copy drives.",
-					Do:  "Open the application on this server or save an administrator account for " + srcName + " with Remember sign-ins turned on.",
-				})
-				return
-			}
-		}
-		running, idle := a.volsync.running, 0
-		needPass := plan != nil && (strings.TrimSpace(plan.User) != "" || a.serviceMode) && a.volsync.password == "" && input.Password == ""
-		if input.Password != "" {
-			a.vsKeepPasswordLocked(input.Password)
-		}
-		var letters []string
-		if plan != nil {
-			for _, p := range plan.Pairs {
-				if p.Dest != "" && (len(input.Letters) == 0 || containsFold(input.Letters, p.Letter)) {
-					letters = append(letters, p.Letter)
-					if !a.vsActiveLocked(p.Letter) {
-						idle++
-					}
-				}
-			}
-		}
-		// A copy only waits for the drive it asks for: Sync now starts every
-		// other drive beside one that is still copying.
-		if input.Action != "final" {
-			running = len(letters) > 0 && idle == 0
-		}
-		a.volsync.mu.Unlock()
-		switch {
-		case plan == nil || len(letters) == 0:
-			fail(http.StatusBadRequest, &userMsg{Say: "Pick a volume of this computer for each drive first."})
-			return
-		case running:
-			fail(http.StatusConflict, &userMsg{Say: "Every drive you asked for is copying now.", Do: "Wait for a copy to finish; the next one starts by itself."})
-			return
-		case needPass:
-			fail(http.StatusBadRequest, &userMsg{Say: "Type the password of " + plan.User + " again; it is kept only while the application is open."})
+		if why := a.lcStartCopiesWhyNot(request.Context(), plan); why != "" {
+			fail(http.StatusConflict, &userMsg{Say: "The drive copies were not started. " + why, Do: "If this computer took over, choose Roll back the move. If the old server already runs again, turn it on, resume its job, wait for one finished round and try again."})
 			return
 		}
-		final := input.Action == "final"
-		if final && !strings.EqualFold(strings.TrimSpace(input.Confirm), plan.Source) {
-			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with the old server's name, " + plan.Source + "."})
-			return
-		}
-		trigger := "manual"
-		if final {
-			trigger = "cutover"
-		}
-		go a.vsRunCheckedPasses(letters, final, trigger, &check)
+		a.vsEndFinal(plan.Job)
+		a.vsLog("Data drives: the regular copies were started again by hand after a last copy.")
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "stop":
 		a.volsync.mu.Lock()
@@ -1992,6 +2146,101 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	default:
 		fail(http.StatusBadRequest, &userMsg{Say: "Unknown step."})
 	}
+}
+
+// vsSyncRequest asks for a copy of the drives now, or for the last one.
+type vsSyncRequest struct {
+	Final      bool
+	Agent, Job string
+	Letters    []string
+	User       string
+	Password   string
+	Confirm    string
+}
+
+// vsStartSync starts the copies that req asks for. The job's page and the
+// bulk Sync now share it.
+func (a *application) vsStartSync(ctx context.Context, input vsSyncRequest) (int, *userMsg) {
+	check, err := a.vsCheckCopyJob(ctx)
+	if err != nil {
+		return http.StatusConflict, vsCheckMessage(err)
+	}
+	if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
+		return http.StatusConflict, &userMsg{Say: "The drives were not copied. " + why, Do: "If the old server runs again, choose Start drive copies in its row."}
+	}
+	a.volsync.mu.Lock()
+	plan := a.vsLoadLocked()
+	if !check.allowedLocked(&a.volsync) {
+		a.volsync.mu.Unlock()
+		return http.StatusConflict, vsCheckMessage(errVSJobChanged)
+	}
+	// Rule 336: a job's Sync now copies only into that job's own plan. A
+	// plan left on this computer by an earlier read (bound to no job, or
+	// to another) is never copied in its place.
+	if m := vsSyncJobMismatch(plan, input.Agent, input.Job); m != nil {
+		a.volsync.mu.Unlock()
+		return http.StatusConflict, m
+	}
+	if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {
+		if strings.TrimSpace(input.User) != "" && input.Password != "" {
+			plan.User = strings.TrimSpace(input.User)
+			a.vsKeepPasswordLocked(input.Password)
+		} else if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
+			plan.User = u
+			a.volsync.password = pw
+			a.vsSaveLocked()
+		} else {
+			srcName := plan.Source
+			a.volsync.mu.Unlock()
+			return http.StatusBadRequest, &userMsg{
+				Say: "The background receiver service needs a saved Windows account for " + srcName + " to copy drives.",
+				Do:  "Open the application on this server or save an administrator account for " + srcName + " with Remember sign-ins turned on.",
+			}
+		}
+	}
+	if plan != nil {
+		a.volsync.signIns.Forget(plan.Source, plan.User) // a person asked
+	}
+	running, idle := a.volsync.running, 0
+	needPass := plan != nil && (strings.TrimSpace(plan.User) != "" || a.serviceMode) && a.volsync.password == "" && input.Password == ""
+	if input.Password != "" {
+		a.vsKeepPasswordLocked(input.Password)
+	}
+	var letters []string
+	if plan != nil {
+		for _, p := range plan.Pairs {
+			if p.Dest != "" && (len(input.Letters) == 0 || containsFold(input.Letters, p.Letter)) {
+				letters = append(letters, p.Letter)
+				if !a.vsActiveLocked(p.Letter) {
+					idle++
+				}
+			}
+		}
+	}
+	// A copy only waits for the drive it asks for: Sync now starts every
+	// other drive beside one that is still copying.
+	if !input.Final {
+		running = len(letters) > 0 && idle == 0
+	}
+	a.volsync.mu.Unlock()
+	switch {
+	case plan == nil || len(letters) == 0:
+		return http.StatusBadRequest, &userMsg{Say: "Pick a volume of this computer for each drive first."}
+	case running:
+		return http.StatusConflict, &userMsg{Say: "Every drive you asked for is copying now.", Do: "Wait for a copy to finish; the next one starts by itself."}
+	case needPass:
+		return http.StatusBadRequest, &userMsg{Say: "Type the password of " + plan.User + " again; it is kept only while the application is open."}
+	}
+	final := input.Final
+	if final && !strings.EqualFold(strings.TrimSpace(input.Confirm), plan.Source) {
+		return http.StatusBadRequest, &userMsg{Say: "Confirm with the old server's name, " + plan.Source + "."}
+	}
+	trigger := "manual"
+	if final {
+		trigger = "cutover"
+	}
+	go a.vsRunCheckedPasses(letters, final, trigger, &check)
+	return http.StatusOK, nil
 }
 
 // vsCreate makes a new NTFS volume on an empty disk of this computer with the

@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SIMM Feature Tour</title>
+<title>Server Inventory and Migration Manager Feature Tour</title>
 <style>
 /* Layout: sticky presenter bar, chapter rail on the left, one chapter on stage (screenshot with numbered callouts, then talking points). */
 :root{
@@ -176,7 +176,7 @@ td b{font-weight:600}
   <div id="previewCanvas" tabindex="0" role="region" aria-label="Screenshot without pins"><img id="previewShot" alt=""></div>
 </dialog>
 <script src="steps.js?verification-101"></script>
-<script src="shots.js?verification-101"></script>
+<script src="shots.js?verification-102"></script>
 <script>
 (function(){
 'use strict';
@@ -266,7 +266,12 @@ function placePins(){
   });
   // The buttons nearest corners have the fewest available positions.
   function room(p){return Math.min(p.targetX,box.width-p.targetX)+Math.min(p.targetY,box.height-p.targetY);}
-  points.sort(function(a,b){return room(a)-room(b);});
+  // Keep the numbers for a single toolbar in the same order as the controls.
+  // At narrow widths adjacent buttons can be closer than one number apart.
+  var row=points[0].targetY,numberY=row+(row<box.height/2?1:-1)*(diameter+10);
+  var toolbar=points.length>1&&points.every(function(p){return p.targetY===row;})&&
+    numberY>=edge&&numberY<=box.height-edge&&box.width>=edge*2+gap*(points.length-1);
+  points.sort(function(a,b){return toolbar?a.targetX-b.targetX:room(a)-room(b);});
   // Try beside the label first. Fan the numbers out around crowded controls.
   function side(a,x,y){return (a.targetX-a.x)*(y-a.y)-(a.targetY-a.y)*(x-a.x);}
   function crosses(a,b){
@@ -277,10 +282,19 @@ function placePins(){
     return t>0&&t<1&&Math.abs(side(a,x,y))<padding*Math.hypot(dx,dy);
   }
   points.forEach(function(p,i){
+    if(toolbar){
+      var left=i?points[i-1].x+gap:edge,right=box.width-edge-gap*(points.length-i-1);
+      p.x=Math.min(right,Math.max(left,p.targetX));
+      p.y=numberY;
+      return;
+    }
     var placed=points.slice(0,i),best=Infinity;
     for(var radius=diameter+10;radius<=Math.hypot(box.width,box.height);radius+=gap/2){
+      // If a number cannot fit to the left, try straight across to the
+      // right first. This keeps the lines parallel for stacked controls.
+      var start=p.targetX-radius<edge?Math.PI:0;
       for(var k=0;k<24;k++){
-        var angle=Math.ceil(k/2)*(k%2?1:-1)*Math.PI/12;
+        var angle=start+Math.ceil(k/2)*(k%2?1:-1)*Math.PI/12;
         var x=p.targetX-radius*Math.cos(angle),y=p.targetY-radius*Math.sin(angle);
         if(x<edge||x>box.width-edge||y<edge||y>box.height-edge)continue;
         if(placed.some(function(q){return Math.hypot(x-q.x,y-q.y)<gap;}))continue;
@@ -314,7 +328,6 @@ function render(){
   var shots=c.shots||[],s=shots[Math.min(altIdx,Math.max(shots.length-1,0))],pins=s?(s.pins||[]):[];
   var h='<div class="eyebrow">'+esc(c.group)+(c.where?' · '+esc(c.where):'')+'</div><h2>'+esc(c.title)+'</h2><p class="lede">'+esc(c.lede)+'</p>';
   h+='<div class="runs">'+(c.runs?'<span class="tag"><b>Runs on</b> '+esc(c.runs)+'</span>':'');
-  if(c.id==='simulator')h+='<a class="tag try-calculator" href="../demo/?example=cutover&amp;mode=windows-journal&amp;exercise=back">Try this rollback ↗</a><a class="tag try-calculator" href="../demo/?example=cutover&amp;mode=windows-files&amp;scenario=final">Recover a failed copy ↗</a>';
   if(s&&s.drive)h+='<a class="tag try-calculator" href="../demo/?example=extend-drive&amp;view='+encodeURIComponent(s.drive)+'">Try '+esc(s.label)+' ↗</a>';
   if(s&&s.view)h+='<a class="tag try-calculator" href="../demo/?example=verification&amp;view='+encodeURIComponent(s.view)+'">Try '+esc(s.label)+' ↗</a>';
   if(c.id==='disk-calculator')h+='<a class="tag try-calculator" href="../demo/?example=disk-calculator">Try the calculator ↗</a>';

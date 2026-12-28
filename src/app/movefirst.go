@@ -28,7 +28,8 @@ type mfPlan struct {
 const mfCmd = "@echo off\r\n\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \"%ProgramData%\\Server Inventory and Migration Manager\\Move\\Complete-Move.ps1\" -Mode Startup\r\nexit /b 0\r\n"
 
 // mfFiles is the "moveFirst" input of Prepare: the script, its startup
-// command and the plan, each base64.
+// command and the plan, each base64. The script goes byte for byte: anything
+// added to it, also a byte order mark, breaks its signature (rule 441).
 func mfFiles(script []byte, job string, services []string, sourceName string, sourceIPs []string) map[string]string {
 	var keep []string
 	seen := map[string]bool{}
@@ -42,7 +43,7 @@ func mfFiles(script []byte, job string, services []string, sourceName string, so
 	}
 	plan, _ := json.Marshal(mfPlan{Job: job, Services: keep, SourceName: sourceName, SourceIPs: sourceIPs, PreparedAt: time.Now().UTC()})
 	return map[string]string{
-		"Complete-Move.ps1": bhB64(append([]byte("\ufeff"), script...)),
+		"Complete-Move.ps1": bhB64(script),
 		"Complete-Move.cmd": bhB64([]byte(mfCmd)),
 		"move-drives.json":  bhB64(plan),
 	}

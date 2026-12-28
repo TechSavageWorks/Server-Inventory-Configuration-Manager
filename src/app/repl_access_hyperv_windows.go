@@ -137,7 +137,12 @@ $changing=$false
 try {
  $q=[Console]::In.ReadToEnd()|ConvertFrom-Json
  $lock=New-Object Threading.Mutex($false,'Global\SIMM-HyperV-ClientAccess')
- try {$locked=$lock.WaitOne(0)}catch [Threading.AbandonedMutexException]{$locked=$true}
+ # The foreground readback and Target Service can inspect the same
+ # admission concurrently. Wait once for a read, then take a fresh
+ # inventory under the lock. Never queue an adapter change.
+ $wait=0
+ if($null -eq $q.before -and $null -eq $q.after){$wait=30000}
+ try {$locked=$lock.WaitOne($wait)}catch [Threading.AbandonedMutexException]{$locked=$true;throw 'changed'}
  if(!$locked){throw 'busy'}
  $seen=Read-AccessPair
  if($null -ne $q.before -and $null -ne $q.after){

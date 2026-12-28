@@ -216,7 +216,7 @@ func (a *application) rdyForRows(rows []replAgentRow) map[string]rdyResult {
 // evidence is current) and refuses a blocked cutover, or one confirmed on
 // settings that changed since they were reviewed. A cutover that already
 // started (a resume) is not gated again.
-func (a *application) rdyGateCutover(agent string, job replJobView, action, reviewed string) error {
+func (a *application) rdyGateCutover(agent string, job replJobView, action, reviewed string, chosen *rdyChosen) error {
 	if err := a.rvStoreGet().accessCutover(agent, job.Spec, action); err != nil {
 		return err
 	}
@@ -232,6 +232,9 @@ func (a *application) rdyGateCutover(agent string, job replJobView, action, revi
 	now := time.Now().UTC()
 	in := a.rdyInputFor(agent, job, true, now, now)
 	res := rdyEvaluate(in)
+	if reviewed != "" && reviewed != res.Revision && rdyOnlyChosen(a.readiness().partsOf(reviewed), rdyRevisionParts(in), in.Plan, chosen) {
+		reviewed = res.Revision
+	}
 	if err := rdyGate(res, reviewed); err != nil {
 		// Read again what may be stale before refusing (rule 292), and say
 		// what changed when the page showed other settings.
@@ -337,6 +340,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		Reason       string    `json:"reason"`
 		Days         int       `json:"days"`
 		Address      string    `json:"address"`
+		Drive        string    `json:"drive"`
 		Verification vrRequest `json:"verification"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
@@ -453,6 +457,70 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		a.ahPress(input.Agent, view.Spec.ID)
 		a.replLog("Checks ahead of the cutover started for " + view.Spec.Name + ".")
 		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "journalon":
+		// Rule 402: only this press turns a drive's change journal on. The
+		// old server's agent does it, so it works from any console.
+		drive := strings.ToUpper(strings.TrimSpace(input.Drive))
+		if !replSnapDrive.MatchString(drive) {
+			a.replFail(response, http.StatusBadRequest, "Choose the drive whose change journal is turned on.")
+			return
+		}
+		agent, ok := client.(interface {
+			turnOnJournal(context.Context, string) error
+		})
+		if !ok {
+			a.replFail(response, http.StatusConflict, "The change journal of "+drive+": cannot be turned on through this connection to the old server.")
+			return
+		}
+		if err := agent.turnOnJournal(ctx, drive); err != nil {
+			a.replFail(response, http.StatusBadGateway, "The change journal of "+drive+": was not turned on: "+strings.TrimSuffix(err.Error(), ".")+".")
+			return
+		}
+		a.replLog("Turned on the change journal of " + drive + ": on the old server of " + view.Spec.Name + ".")
+		a.jobLog(view.Spec.ID, "The change journal of %s: was turned on with the button. The next copy of %s: records its position.", drive, drive)
+		if volSyncPlanMatchesJob(a.vsPlanCopy(), input.Agent, view.Spec.ID) {
+			a.vsSetPair(drive, func(q *vsPair) { q.NoJournal = "" })
+			if !a.ahCutoverHere(view.Spec.ID) {
+				// The pass that records the journal's first position.
+				a.ahStore().Update(input.Agent, view.Spec.ID, func(j *ahJob) {
+					r := j.Runs[ahKindJournal]
+					r.Started = time.Time{}
+					j.Runs[ahKindJournal] = r
+				})
+				a.ahPress(input.Agent, view.Spec.ID)
+			}
+		}
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "journalgrow":
+		// Rule 425: only this press changes the size of a drive's journal.
+		drive := strings.ToUpper(strings.TrimSpace(input.Drive))
+		if !replSnapDrive.MatchString(drive) {
+			a.replFail(response, http.StatusBadRequest, "Choose the drive whose change journal is made larger.")
+			return
+		}
+		want := journalShortWant(view.Status, in.Plan, drive)
+		if want == 0 {
+			a.replFail(response, http.StatusConflict, "The change journal of "+drive+": does not need to be larger now.")
+			return
+		}
+		agent, ok := client.(interface {
+			growJournal(context.Context, string, int64) (int64, error)
+		})
+		if !ok {
+			a.replFail(response, http.StatusConflict, "The change journal of "+drive+": cannot be made larger through this connection to the old server.")
+			return
+		}
+		size, err := agent.growJournal(ctx, drive, want)
+		if err != nil {
+			a.replFail(response, http.StatusBadGateway, "The change journal of "+drive+": was not made larger: "+strings.TrimSuffix(err.Error(), ".")+".")
+			return
+		}
+		a.replLog("Made the change journal of " + drive + ": on the old server of " + view.Spec.Name + " larger (" + journalSizeText(size) + ").")
+		a.jobLog(view.Spec.ID, "The change journal of %s: was made larger with the button and now holds up to %s.", drive, journalSizeText(size))
+		if volSyncPlanMatchesJob(a.vsPlanCopy(), input.Agent, view.Spec.ID) {
+			a.vsSetPair(drive, func(q *vsPair) { q.JournalShort = 0 })
+		}
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "bmc":
 		if err := a.ahRecordBMC(input.Agent, input.Address); err != nil {
 			a.replFail(response, http.StatusBadRequest, "The controller was not recorded: "+err.Error()+".")
@@ -464,6 +532,30 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		// Read the server's roles again (rule 298), in the background.
 		a.lrKick(input.Agent, view.Spec.ID, true)
 		a.replLog("Server role check started for " + view.Spec.Name + ".")
+	case "dcpartnerstart":
+		// Rule 359: start SYSVOL replication on the other DCs that have it
+		// stopped, then read the roles (and the partners) again.
+		facts := a.lrStore().Get(input.Agent, view.Spec.ID).Facts
+		if facts == nil || facts.DC == nil {
+			a.replFail(response, http.StatusConflict, "The server's roles have not been read yet. Choose Check again first.")
+			return
+		}
+		// Its own time limit: a remote service manager can take 20 seconds
+		// or more to answer (lab: the start landed after this request's 20).
+		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer scancel()
+		started, failed := dcStartPartners(sctx, facts)
+		if len(started) > 0 {
+			a.replLog("Started " + dcServiceTitle(dcPartnerService(facts.DC)) + " on " + strings.Join(started, ", ") + " for the cutover of " + view.Spec.Name + ".")
+		}
+		if len(failed) > 0 {
+			a.replFail(response, http.StatusBadGateway, dcServiceTitle(dcPartnerService(facts.DC))+" was not started on "+strings.Join(failed, ", ")+". Start it there by hand (services.msc), then choose Check again.")
+			return
+		}
+		if _, err := a.lrReadNow(sctx, client, input.Agent, view.Spec.ID); err != nil {
+			a.replLog("Server roles of " + view.Spec.Name + " could not be read again: " + err.Error())
+		}
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "dcsysvolon", "dcsysvoloff":
 		// Rule 302: the only-DC SYSVOL step's choice, kept per job.
 		off := input.Action == "dcsysvoloff"

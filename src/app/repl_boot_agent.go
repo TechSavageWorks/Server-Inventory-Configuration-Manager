@@ -90,6 +90,9 @@ func (a *replAgent) watchCopiedBoot(ctx context.Context) {
 		return
 	}
 	parcel := *candidate.boot
+	if parcel.Grant.Rehearsal != "" && (!parcel.reviewedFinal(candidate.spec, a.now()) || !parcel.matchesShares(candidate.status.ShareLocks)) {
+		return
+	}
 	id := candidate.spec.ID
 	a.wg.Add(1)
 	go func() {
@@ -103,6 +106,32 @@ func (a *replAgent) watchCopiedBoot(ctx context.Context) {
 			}
 			if j.boot.State != bootReady && !(j.boot.State == bootApplying && (state == bootApplied || state == bootRefused)) {
 				return false
+			}
+
+			// Only the destination with this original, still-current grant may
+			// restore the captured set. A service restart cannot replay it.
+			if parcel.Grant.Rehearsal != "" && (state == bootApplied || state == bootIntact) {
+				saved := j.status.ShareLocks
+				finish, ok := a.platform.(interface {
+					restoreCopiedShares(context.Context, string, bootParcel, []replShareLock) error
+				})
+				if !ok || !parcel.matchesShares(saved) || j.boot.ShareSeal != parcel.ShareSeal || j.spec.KeepSharesWritable || ctx.Err() != nil || !parcel.Grant.fresh(a.now()) ||
+					!at.After(parcel.Grant.Issued) || at.After(a.now()) ||
+					finish.restoreCopiedShares(ctx, a.dir, parcel, saved) != nil || !parcel.Grant.fresh(a.now()) {
+					j.boot.State, j.boot.Started = bootRefused, at
+					a.logLocked(j, "Startup held. Inspect the saved share permissions and the read-only copy before admitting clients. Do not repeat a change.")
+					_ = a.saveLocked()
+					return false
+				}
+				j.status.ShareLocks = nil
+				j.boot.State, j.boot.Started = state, at
+				if a.saveLocked() != nil {
+					j.status.ShareLocks = saved
+					j.boot.State = bootRefused
+					return false
+				}
+				a.logLocked(j, "Restored and verified this copy's file shares before confirming Windows startup.")
+				return true
 			}
 			j.boot.State, j.boot.Started = state, at
 			if a.saveLocked() != nil {

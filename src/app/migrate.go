@@ -68,14 +68,6 @@ type migrateDiscovery struct {
 	Warnings        []string             `json:"warnings"`
 }
 
-type migratePrecheck struct {
-	OK       bool     `json:"ok"`
-	Problems []string `json:"problems"`
-	Warnings []string `json:"warnings"`
-	Files    uint64   `json:"files"`
-	Bytes    uint64   `json:"bytes"`
-}
-
 type migrateShareState struct {
 	Name             string           `json:"name"`
 	DestName         string           `json:"destName"`
@@ -95,6 +87,10 @@ type migrateShareState struct {
 	// share: files on the old share against files in the new folder, what
 	// was skipped or failed and why (rule 207).
 	Check *migrateShareCheck `json:"check,omitempty"`
+	// NotApplied lists the share permissions the new server could not take
+	// over, as "account (right)", mostly groups that only the old server
+	// has. The files can match while people are shut out (rule 540).
+	NotApplied []string `json:"notApplied,omitempty"`
 }
 
 // migrateShareCheck is one share's result, read from Robocopy's own summary
@@ -374,10 +370,30 @@ func (a *application) migrateNextAutoSyncMsLocked() int64 {
 	return a.migrate.autoSyncFrom.Add(time.Duration(a.migrate.autoSyncMinutes)*time.Minute).UnixNano() / int64(time.Millisecond)
 }
 
+// migrateOverLive refuses a copy into folders the new server already shares:
+// it is a mirror, so files saved there since the cutover would be deleted or
+// replaced by the old server's (rule 481). live is set once a person has read
+// that and goes on. Scheduled copies never do.
+func migrateOverLive(plan []migrateShareState, live bool) string {
+	names := []string{}
+	for _, share := range plan {
+		if share.CreatedShare {
+			names = append(names, share.DestName)
+		}
+	}
+	if live || len(names) == 0 {
+		return ""
+	}
+	return "The new server already shares " + strings.Join(names, ", ") + ". A copy would delete or replace files saved there since the cutover with those of the old server."
+}
+
 // Caller holds a.mu. Why automatic copies cannot run now, or "".
 func (a *application) migrateAutoSyncWaitingLocked() string {
 	if a.migrate.autoSyncMinutes <= 0 {
 		return ""
+	}
+	if why := migrateOverLive(a.migrate.plan, false); why != "" {
+		return "Waiting: automatic copies are off. " + why
 	}
 	if !a.migrateCanCopyLocked() {
 		return "Waiting: check the plan (and fix any problem it finds) to resume automatic copies."
@@ -925,6 +941,8 @@ func (a *application) handleMigrateDiscover(response http.ResponseWriter, reques
 	}
 	a.mu.Lock()
 	if !strings.EqualFold(a.migrate.source, source) || !strings.EqualFold(a.migrate.target, target) {
+		a.rememberTasksLocked()
+		a.planGroupsLocked().Leave("task:shares", source)
 		a.migrate = migrateRuntime{action: "discover", startedAt: time.Now()}
 	}
 	a.migrate.source = source
@@ -1287,6 +1305,8 @@ func (a *application) handleMigratePrecheck(response http.ResponseWriter, reques
 			if share.Precheck == nil || !share.Precheck.OK {
 				allOK = false
 			}
+			// The result has the last word: the row never stays on Checking.
+			share.Status, share.Message = migratePrecheckedRow(share.Precheck, share.Status, share.Message)
 		}
 		a.migrate.space = result.Space
 		a.migrate.prechecked = !result.Canceled
@@ -1311,19 +1331,12 @@ type migrateSyncResult struct {
 		Message  string             `json:"message,omitempty"`
 		Verify   *migrateShareCheck `json:"verify,omitempty"`
 	} `json:"shares"`
-	Failed       bool `json:"failed"`
-	Canceled     bool `json:"canceled"`
-	Verification []struct {
-		Name      string `json:"name"`
-		Verified  bool   `json:"verified"`
-		Files     uint64 `json:"files,omitempty"`
-		Different uint64 `json:"different,omitempty"`
-		Extra     uint64 `json:"extra,omitempty"`
-		Reachable bool   `json:"reachable,omitempty"`
-		SharePath string `json:"sharePath,omitempty"`
-	} `json:"verification"`
-	Created []struct {
-		Name string `json:"name"`
+	Failed       bool                  `json:"failed"`
+	Canceled     bool                  `json:"canceled"`
+	Verification []migrateVerification `json:"verification"`
+	Created      []struct {
+		Name       string   `json:"name"`
+		NotApplied []string `json:"notApplied"`
 	} `json:"created"`
 }
 
@@ -1341,6 +1354,10 @@ func (a *application) applySyncResultLocked(result migrateSyncResult) {
 		for _, item := range result.Created {
 			if strings.EqualFold(item.Name, share.Name) {
 				share.CreatedShare = true
+				share.NotApplied = item.NotApplied
+				if len(item.NotApplied) > 0 && share.Check != nil && share.Check.Result == "pass" {
+					share.Check.Result = "warn"
+				}
 			}
 		}
 		for _, item := range result.Verification {
@@ -1357,6 +1374,7 @@ func (a *application) handleMigrateSync(response http.ResponseWriter, request *h
 	}
 	var input struct {
 		ConfirmComputerName string `json:"confirmComputerName"`
+		OverLive            bool   `json:"overLive"`
 	}
 	if !decodeMigrateRequest(response, request, &input) {
 		return
@@ -1373,7 +1391,12 @@ func (a *application) handleMigrateSync(response http.ResponseWriter, request *h
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Confirm with the new server's name, " + confirmName + ", to overwrite existing destination files and shares."})
 		return
 	}
-	a.launchMigrateStep(response, "sync", "Sync", "manual", "copying", "Copying. Users can keep working on the old server; run Copy again later to bring over what changed.", a.migrateSyncReady, a.migrateSyncDone)
+	a.launchMigrateStep(response, "sync", "Sync", "manual", "copying", "Copying. Users can keep working on the old server; run Copy again later to bring over what changed.", func() string {
+		if why := migrateOverLive(a.migrate.plan, input.OverLive); why != "" {
+			return why
+		}
+		return a.migrateSyncReady()
+	}, a.migrateSyncDone)
 }
 
 // Caller holds a.mu.
@@ -1438,6 +1461,10 @@ func (a *application) handleMigrateAutoSync(response http.ResponseWriter, reques
 	overwrite := false
 	for _, share := range a.migrate.plan {
 		overwrite = overwrite || share.AllowOverwrite
+	}
+	if why := migrateOverLive(a.migrate.plan, false); input.Minutes > 0 && why != "" {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Automatic copies stay off. " + why})
+		return
 	}
 	if input.Minutes > 0 && overwrite {
 		if !migrateConfirmMatches(input.ConfirmComputerName, a.migrate.target, a.computerName) {
@@ -1518,6 +1545,7 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 	}
 	var input struct {
 		ConfirmComputerName string `json:"confirmComputerName"`
+		OverLive            bool   `json:"overLive"`
 	}
 	if !decodeMigrateRequest(response, request, &input) {
 		return
@@ -1537,14 +1565,22 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 		if !a.migrateCanCutoverLocked() {
 			return "Copy every selected share at least once before cutting over."
 		}
-		return ""
+		return migrateOverLive(a.migrate.plan, input.OverLive)
 	}, func(raw []byte, code int) {
 		var result migrateSyncResult
 		_ = json.Unmarshal(raw, &result)
 		a.mu.Lock()
 		snap := a.snapshotMigrateHistoryLocked()
 		a.applySyncResultLocked(result)
-		verified := len(result.Verification) == len(a.migrate.plan)
+		planned := len(a.migrate.plan)
+		missed := []string{}
+		for _, share := range a.migrate.plan {
+			if share.CreatedShare && len(share.NotApplied) > 0 {
+				missed = append(missed, share.DestName+": "+strings.Join(share.NotApplied, ", "))
+			}
+		}
+		lost := migrateNotApplied(missed)
+		verified := len(result.Verification) == planned
 		for _, item := range result.Verification {
 			verified = verified && item.Verified
 		}
@@ -1563,10 +1599,16 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 		}
 		var errText string
 		switch {
+		case code == 0 && verified && lost != "":
+			errText = "The shares are live on " + where + " and their files match, but " + lost
+			a.finishMigrateAction("cutover", errText)
 		case code == 0 && verified:
 			a.finishMigrateAction("cutover", "Cutover complete. The shares are live on "+where+" and match the old ones.")
 		case code == 0:
-			errText = "The shares are live on " + where + ", but some files changed during cutover. Run the cutover again to copy them."
+			errText = migrateCutoverUnverified(result.Verification, planned, where)
+			if lost != "" {
+				errText += " Also, " + lost
+			}
 			a.finishMigrateAction("cutover", errText)
 		case code == 2:
 			a.finishMigrateAction("canceled", "Cutover stopped before the shares were created. Run it again.")
@@ -2082,7 +2124,22 @@ func (a *application) recordMigrateHistory(snap migrateHistorySnap, cutover bool
 			Status:          cutStatus,
 			Mode:            "shares",
 			Phases:          mhEnsureCanonicalPhases([]mhCutoverPhase{p1, p2, p3, p4}),
-			Errors:          errs,
+			// Its errors are on the run recorded above, so History counts them once.
 		})
 	}
+}
+
+// migrateRowExtras is what a share migration's row in Jobs needs beside its
+// state: the key of its record in History, once a share was copied, and a few
+// words when permissions did not carry over in the cutover (rule 548).
+func migrateRowExtras(source, target string, plan []migrateShareState) (history, check string) {
+	for _, share := range plan {
+		if share.LastSyncUnixMs > 0 || share.PreviouslySynced {
+			history = "shares:" + strings.ToLower(migrateWorkKey(source, target))
+		}
+		if share.CreatedShare && len(share.NotApplied) > 0 {
+			check = "Check who has access"
+		}
+	}
+	return history, check
 }

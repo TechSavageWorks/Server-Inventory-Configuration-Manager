@@ -257,7 +257,7 @@ func alMailMessage(c alChannel, events []alEvent, computer string, now time.Time
 	v.applyBrand(c)
 	var b bytes.Buffer
 	m := multipart.NewWriter(&b)
-	b.WriteString("From: SIMM Notifications <" + c.From + ">\r\n")
+	b.WriteString("From: Server Inventory and Migration Manager <" + c.From + ">\r\n")
 	b.WriteString("To: " + c.To[0] + "\r\n")
 	b.WriteString("Subject: " + alHeaderText(v.Subject) + "\r\n")
 	b.WriteString("Date: " + now.Format(time.RFC1123Z) + "\r\n")

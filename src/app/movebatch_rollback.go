@@ -246,6 +246,7 @@ func (r *mbRunner) runRollbackAction(target mbRollbackTarget, plan *mbPlan, vm *
 		v.RolledBack.Again = r.now().UTC()
 		v.State, v.HyperVID, v.CutOver, v.CutoverAt, v.Error = mbReady, "", time.Time{}, time.Time{}, ""
 		v.HA, v.OldVM, v.Test, v.Points, v.UsableAt, v.CutoverPoint = nil, nil, nil, nil, time.Time{}, time.Time{}
+		v.CutoverMissed = time.Time{}
 		v.Failures, v.Held, v.Waiting = 0, "", ""
 		if mbOffline(v) {
 			v.Seeded = false

@@ -160,6 +160,20 @@ func TestNativeBrowserClosesModalWithoutLauncherPIDAndPreservesOtherProfile(t *t
 	time.Sleep(time.Second)
 	// The launcher PID is deliberately unavailable, matching Edge handoff/de-elevation.
 	a := &application{browserProfileDirectory: first}
+	// Rule 378: a window behind another one, or minimized, is open. Asked
+	// often, because Windows allows only a limited number of callbacks.
+	for i := 0; i < 5; i++ {
+		if !a.browserWindowOpen() {
+			t.Fatal("an open window was not seen")
+		}
+	}
+	for _, w := range scopedBrowserWindows(first) {
+		procShowWindow.Call(w, 6) // SW_MINIMIZE
+	}
+	time.Sleep(500 * time.Millisecond)
+	if !a.browserWindowOpen() {
+		t.Fatal("a minimized window counts as closed")
+	}
 	// A JavaScript modal can replace the normal app caption. Shutdown ownership
 	// must therefore use the private profile, independent of that caption.
 	if err := a.closeApplicationBrowser(); err != nil {
@@ -168,6 +182,9 @@ func TestNativeBrowserClosesModalWithoutLauncherPIDAndPreservesOtherProfile(t *t
 	p, err := scopedBrowserProcesses(first)
 	if err != nil || len(p) != 0 || len(scopedBrowserWindows(first)) != 0 {
 		t.Fatal("old modal browser window/process remained", err)
+	}
+	if a.browserWindowOpen() {
+		t.Fatal("a closed window counts as open")
 	}
 	if len(scopedBrowserWindows(second)) == 0 {
 		t.Fatal("closing the app also closed a different browser profile")

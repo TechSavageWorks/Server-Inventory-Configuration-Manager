@@ -270,7 +270,7 @@ func (a *application) handleConvertSend(response http.ResponseWriter, request *h
 	ctx, cancel := context.WithCancel(context.Background())
 	a.mu.Lock()
 	a.convert.cancel, a.convert.source, a.convert.info = cancel, info.Path, &info
-	a.convert.message = "Sending " + filepath.Base(info.Path) + " to " + vmSendWhere(spec.Platform) + " as " + spec.Name + "."
+	a.convert.message = "Sending " + convertSourceName(info.Path) + " to " + vmSendWhere(spec.Platform) + " as " + spec.Name + "."
 	a.convert.sendStage = "Starting"
 	a.appendConvertLogLocked(uiLogStamp(time.Now()) + " " + a.convert.message)
 	a.mu.Unlock()

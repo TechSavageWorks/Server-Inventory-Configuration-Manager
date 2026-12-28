@@ -10,6 +10,7 @@ package main
 // (Complete-DcMove.ps1) records, and the readiness and after-cutover rows.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -274,7 +275,7 @@ type dcmHealth struct {
 	At           string      `json:"at"`
 	BootAt       string      `json:"bootAt,omitempty"`
 	OthersRead   bool        `json:"othersRead"`
-	Others       []string    `json:"others,omitempty"`
+	Others       dcNames     `json:"others,omitempty"`
 	OthersErr    string      `json:"othersErr,omitempty"`
 	Events       []dcEvent   `json:"events,omitempty"`
 	Auth         dcAuthState `json:"authoritative"`
@@ -282,6 +283,35 @@ type dcmHealth struct {
 	Dcdiag       string      `json:"dcdiag,omitempty"`
 	RestoredFlag bool        `json:"restoredFlag,omitempty"`
 	Done         bool        `json:"done,omitempty"`
+}
+
+// dcNames is the moved DC's list of the other DCs. Complete-DcMove.ps1
+// before rule 358 wrote it as a list inside a list ([["DC2"]]), which made
+// the whole report unreadable; the names are read from any depth.
+type dcNames []string
+
+func (n *dcNames) UnmarshalJSON(raw []byte) error {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return err
+	}
+	var out dcNames
+	var walk func(any)
+	walk = func(x any) {
+		switch t := x.(type) {
+		case string:
+			if strings.TrimSpace(t) != "" {
+				out = append(out, t)
+			}
+		case []any:
+			for _, e := range t {
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	*n = out
+	return nil
 }
 
 // dcmHost is another DC of the domain with the addresses DNS gives it.
@@ -625,6 +655,9 @@ func dcSyncChecks(in lrInput, f *lrFacts) []rdyCheck {
 		c.Status, c.Detail = rdyPass, "DNS gives "+orText(dc.SelfName, f.Computer)+" only this server's own addresses ("+orText(strings.Join(dc.SelfRecords, ", "), "none")+"), and no automatic (169.254) address."
 	}
 	out = append(out, c)
+	if p, ok := dcPartnerReady(dc); ok {
+		out = append(out, p)
+	}
 	return out
 }
 
@@ -767,6 +800,9 @@ func dcAfter(before, after *lrFacts) []acCheck {
 		} else {
 			add("dc-dnsself", "No old or automatic addresses in DNS", "pass", "DNS gives "+name+" only its own addresses ("+orText(strings.Join(dc.SelfRecords, ", "), "none")+").", "")
 		}
+	}
+	if p, ok := dcPartnerAfter(dc); ok {
+		out = append(out, p)
 	}
 	return out
 }

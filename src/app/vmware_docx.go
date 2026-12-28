@@ -263,7 +263,11 @@ func writeRunbookDocx(path string, inventory *vmInventory, plan vmPlan, waves []
 	d.heading(2, "Network mapping")
 	networkRows := [][]string{}
 	for _, network := range plan.Networks {
-		networkRows = append(networkRows, []string{network.Source, network.SourceVLAN, network.TargetName, network.TargetVLAN})
+		target := network.TargetName
+		if target == "" && network.NotConnected {
+			target = "Not connected"
+		}
+		networkRows = append(networkRows, []string{network.Source, network.SourceVLAN, target, network.TargetVLAN})
 	}
 	d.table([]string{"VMware network", "VLAN", "Target " + vmNonEmpty(profile.NetworkLabel, "network"), "Target VLAN"}, networkRows)
 	d.heading(2, "Storage mapping")

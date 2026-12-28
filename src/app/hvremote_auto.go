@@ -171,13 +171,28 @@ func hvRemoteWaitText(host string, last hvAutoTry, lastUser string) string {
 	case last.Running:
 		return "Connecting to the Hyper-V host " + host + " with " + who + " again, so this plan can copy."
 	case last.Failed != "":
+		failed := "Connect to the Hyper-V host " + host + " below: connecting with " + who + " failed"
+		// Windows' own words, often a whole paragraph, are under Details and
+		// in the log. They were cut in the middle here (rule 479).
+		if plain := hvRemotePlain(last.Failed); plain != "" {
+			return failed + ". " + plain
+		}
 		why := strings.TrimSpace(last.Failed)
 		if len(why) > 300 {
-			why = why[:300] + "…"
+			return failed + ". Details and the log have what Windows said. Use an account that is an administrator on " + host + "."
 		}
-		return "Connect to the Hyper-V host " + host + " below: connecting with " + who + " failed (" + strings.TrimRight(why, ".") + "). Use an account that is an administrator on " + host + "."
+		return failed + " (" + strings.TrimRight(why, ".") + "). Use an account that is an administrator on " + host + "."
 	case lastUser != "":
 		return "Connect to the Hyper-V host " + host + " below with " + lastUser + "'s password: the connection is kept only while the application runs, and the password is not remembered."
 	}
 	return "Connect to the Hyper-V host " + host + " below: the connection is kept only while the application runs."
+}
+
+// hvWaitDetails is what Windows itself said when the last try failed, shown
+// under Details beside hvRemoteWaitText.
+func hvWaitDetails(last hvAutoTry) string {
+	if last.Running {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(last.Failed, hvRemotePlain(last.Failed)))
 }

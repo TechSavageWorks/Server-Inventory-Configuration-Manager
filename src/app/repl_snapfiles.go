@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -1229,6 +1230,21 @@ type vsSnapProgress struct {
 	ResumedAt   int64
 	FileDone    int64 `json:"fileDone,omitempty"`
 	FileSize    int64 `json:"fileSize,omitempty"`
+	Waiting     bool  `json:"waiting,omitempty"` // the agent gives no answer
+}
+
+// vsSnapLostWait is how long a copy from a shadow copy waits for an agent that
+// takes no connection, and vsSnapLostRetry how often it asks meanwhile. Then
+// the pass ends: a stopped agent has lost its shadow copy anyway, and asking
+// it for every file on the list took more than an hour (rule 535).
+var vsSnapLostWait, vsSnapLostRetry = time.Minute, 3 * time.Second
+
+const vsSnapLostText = "the agent on the old server stopped answering, so this file waits for the next copy"
+
+// vsSnapNoConnection reports a request that never reached the agent.
+func vsSnapNoConnection(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // vsSnapCopyProgress is vsSnapCopy that reports its progress as it goes.
@@ -1243,11 +1259,52 @@ func vsSnapCopyProgress(ctx context.Context, reader replSnapReader, letter, dest
 	return vsSnapCopyWithID(ctx, reader, id, dest, cacheDir, files, log, progress)
 }
 
+var (
+	vsHiveLog = regexp.MustCompile(`(?i)\.LOG[12]$`)
+	// vsHiveFile is a file of Windows' registry: the server's own, and each
+	// person's. Drivers' and components' settings are kept the same way.
+	vsHiveFile = regexp.MustCompile(`(?i)(^Windows\\System32\\config\\[^\\.]+$|(^|\\)(ntuser\.dat|usrclass\.dat|amcache\.hve)$)`)
+)
+
+// vsWithHiveLogs adds what belongs to the registry files in a list. Windows
+// writes a changed setting to SYSTEM.LOG1 or SYSTEM.LOG2 first and to SYSTEM
+// much later, so SYSTEM alone can be older than the last change or not open
+// at all. The three belong to one moment: they come from the same shadow copy
+// whenever one of them does (rule 483). own is how many were asked for.
+func vsWithHiveLogs(files []string) (all []string, own int) {
+	seen := map[string]bool{}
+	for _, f := range files {
+		seen[strings.ToLower(f)] = true
+	}
+	all, own = append([]string{}, files...), len(files)
+	for _, f := range files {
+		base := vsHiveLog.ReplaceAllString(f, "")
+		if !vsHiveFile.MatchString(base) {
+			continue
+		}
+		for _, part := range []string{base, base + ".LOG1", base + ".LOG2"} {
+			if !seen[strings.ToLower(part)] {
+				seen[strings.ToLower(part)] = true
+				all = append(all, part)
+			}
+		}
+	}
+	return all, own
+}
+
 // vsSnapCopyWithID copies files from an already-opened shadow copy session.
 func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cacheDir string, files []string, log func(string), progress func(vsSnapProgress)) vsSnapResult {
 	var result vsSnapResult
 	var total, payload int64
+	files, own := vsWithHiveLogs(files)
+	lost := false
 	for i, rel := range files {
+		if lost {
+			if i < own {
+				result.Failed = append(result.Failed, rel+": "+vsSnapLostText)
+			}
+			continue
+		}
 		if ctx.Err() != nil {
 			result.Failed = append(result.Failed, rel+": stopped")
 			continue
@@ -1283,13 +1340,35 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 		var fileSize int64
 		var ferr error
 		destPath := replSnapJoin(dest, rel)
+		var silent time.Time
 		for attempt := 0; attempt < 2; attempt++ {
+			asked := time.Now()
 			n, sz, copyErr := vsSnapCopyFileDetailed(ctx, reader, id, rel, destPath, cacheDir, report)
 			sent += n
 			if sz > 0 {
 				fileSize = sz
 			}
 			ferr = copyErr
+			if vsSnapNoConnection(ferr) && ctx.Err() == nil {
+				if silent.IsZero() {
+					silent = asked
+				}
+				if time.Since(silent) >= vsSnapLostWait {
+					lost, ferr = true, errors.New(vsSnapLostText)
+					break
+				}
+				if progress != nil && !at.Waiting {
+					at.Waiting = true
+					progress(at)
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(vsSnapLostRetry):
+				}
+				attempt--
+				continue
+			}
+			silent, at.Waiting = time.Time{}, false
 			if ferr == nil || ctx.Err() != nil || errors.Is(ferr, errReplSnapGone) || n == 0 {
 				break
 			}
@@ -1299,6 +1378,8 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 		}
 		result.Bytes += sent
 		switch {
+		case errors.Is(ferr, errReplSnapGone) && i >= own:
+			// Not every registry file has both logs.
 		case errors.Is(ferr, errReplSnapGone):
 			result.Gone = append(result.Gone, rel)
 		case ferr != nil:

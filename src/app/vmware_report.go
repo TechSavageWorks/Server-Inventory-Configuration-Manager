@@ -82,7 +82,7 @@ const vmRunbookTemplate = `<!DOCTYPE html>
 {{if .RollingStorage}}<h3>Storage when the hosts are rebuilt</h3><table><tr><th>Datastore</th><th>Type</th><th>Capacity</th><th>Reused</th><th>What happens</th></tr>{{range .RollingStorage}}<tr><td>{{.Datastore}}</td><td>{{.Type}}</td><td>{{bytes .CapacityBytes}}</td><td>{{if .Reuse}}Yes{{else}}No{{end}}</td><td>{{.Advice}}</td></tr>{{end}}</table>{{end}}</section>{{end}}
 {{if .Verification}}<h2 id="verification">Hyper-V host verification</h2><p class="muted">The latest built-in checks of the target hosts. They only read the hosts.</p><ul>{{range .Verification}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <h2 id="network">Network mapping</h2>
-<table><tr><th>VMware network</th><th>VLAN</th><th>Target network</th><th>Target VLAN</th></tr>{{range .Plan.Networks}}<tr><td>{{.Source}}</td><td>{{.SourceVLAN}}</td><td>{{.TargetName}}</td><td>{{.TargetVLAN}}</td></tr>{{end}}</table>
+<table><tr><th>VMware network</th><th>VLAN</th><th>Target network</th><th>Target VLAN</th></tr>{{range .Plan.Networks}}<tr><td>{{.Source}}</td><td>{{.SourceVLAN}}</td><td>{{if .TargetName}}{{.TargetName}}{{else if .NotConnected}}Not connected{{end}}</td><td>{{.TargetVLAN}}</td></tr>{{end}}</table>
 <h2 id="storage">Storage mapping</h2>
 <table><tr><th>Datastore</th><th>Target storage</th></tr>{{range .Plan.Storage}}<tr><td>{{.Source}}</td><td>{{.Target}}</td></tr>{{end}}</table>
 <h2 id="waves">Waves</h2>
@@ -317,8 +317,8 @@ func writeVMwarePlanOutputs(folder string, inventory *vmInventory, plan vmPlan, 
 			vm := item.VM
 			networks, storage := []string{}, []string{}
 			for _, nic := range vm.NICs {
-				mapped := plan.networkFor(nic.Network)
-				value := nic.Network + " > " + mapped.TargetName
+				mapped, target := plan.adapterNetwork(nic)
+				value := vmNonEmpty(nic.Network, "not connected") + " > " + target
 				if mapped.TargetVLAN != "" {
 					value += " (VLAN " + mapped.TargetVLAN + ")"
 				}

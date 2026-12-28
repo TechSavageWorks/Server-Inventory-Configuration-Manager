@@ -280,7 +280,16 @@ try {
         $report.running = $true; Send-Report; $report.Remove('running')
 ` + onStart + `
         $capture = Join-Path $offline 'Guest-Capture.json'
-        if ((Test-Path -LiteralPath $capture) -and -not (Test-Path -LiteralPath (Join-Path $work 'Guest-Capture.json'))) { Copy-Item -LiteralPath $capture -Destination (Join-Path $work 'Guest-Capture.json') }
+        $own = Join-Path $work 'Guest-Capture.json'
+        if ((Test-Path -LiteralPath $capture) -and (Test-Path -LiteralPath $own)) {
+            # A clone carries the recording of the server it was made from:
+            # one that shares no adapter with this VM's is another machine's.
+            try {
+                $lists = @($capture, $own) | ForEach-Object { , @(@(((Get-Content -LiteralPath $_ -Raw) | ConvertFrom-Json).State.Adapters) | ForEach-Object { ([string]$_.MacAddress).Replace('-', '').Replace(':', '').ToUpper() } | Where-Object { $_ }) }
+                if ($lists[0].Count -gt 0 -and $lists[1].Count -gt 0 -and @($lists[0] | Where-Object { $lists[1] -contains $_ }).Count -eq 0) { Remove-Item -LiteralPath $own -Force }
+            } catch { }
+        }
+        if ((Test-Path -LiteralPath $capture) -and -not (Test-Path -LiteralPath $own)) { Copy-Item -LiteralPath $capture -Destination $own }
         # The new virtual network adapters appear a little after start.
         $plan = (Get-Content -LiteralPath (Join-Path $offline 'Plan.json') -Raw) | ConvertFrom-Json
         $macs = @($plan.adapters | ForEach-Object { ([string]$_.mac).Replace('-', '').Replace(':', '').ToUpper() } | Where-Object { $_ })
@@ -445,13 +454,15 @@ try {
     }
     # Rule 309: the after-move checks, a permanent startup line the
     # one-time runner keeps when it puts the policy back.
-    $ofCommands = @(@('%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd', 'Run-OfflineFixup\.cmd'))
+    # Rule 361: the unary comma keeps each command and its pattern one pair;
+    # @(@('a', 'b')) flattens to two strings, and [0] of a string is its first letter.
+    $ofCommands = @(,@('%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd', 'Run-OfflineFixup\.cmd'))
     if ($ofMove) {
         $moveFolder = Join-Path $windowsRoot 'ProgramData\Server Inventory and Migration Manager\Move'
         New-Item -ItemType Directory -Path $moveFolder -Force | Out-Null
         foreach ($name in $ofMove.Keys) { [IO.File]::WriteAllBytes((Join-Path $moveFolder $name), [Convert]::FromBase64String($ofMove[$name])) }
         foreach ($name in @('done', 'tries', 'move-health.json')) { Remove-Item -LiteralPath (Join-Path $moveFolder $name) -Force -ErrorAction SilentlyContinue }
-        $ofCommands = @(@('%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd', 'Complete-Move\.cmd')) + $ofCommands
+        $ofCommands = @(,@('%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd', 'Complete-Move\.cmd')) + $ofCommands
     }
     foreach ($ofCommand in $ofCommands) {
     $command = $ofCommand[0]

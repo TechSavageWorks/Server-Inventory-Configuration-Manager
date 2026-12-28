@@ -8,6 +8,13 @@ import (
 	"testing"
 )
 
+func TestThePrintingBrowserGetsNoCompatibilityLayer(t *testing.T) {
+	got := reportPrintEnvironment([]string{`Path=C:\Windows`, "__COMPAT_LAYER=DetectorsAppHealth", "__compat_layer=x", "TEMP=C:\\T", "NOTE=__COMPAT_LAYER=kept"})
+	if strings.Join(got, "|") != `Path=C:\Windows|TEMP=C:\T|NOTE=__COMPAT_LAYER=kept` {
+		t.Fatalf("environment %q", got)
+	}
+}
+
 func TestInventoryPDFIsNamedAfterItsPackageAndWrittenOutsideIt(t *testing.T) {
 	root := filepath.Join("out")
 	html := filepath.Join("out", "APP01_ServerInventory_20261206_0100", "APP01-Report.html")

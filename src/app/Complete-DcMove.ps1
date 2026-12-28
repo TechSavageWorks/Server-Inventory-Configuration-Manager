@@ -152,7 +152,10 @@ function Get-SysvolState([object[]]$Events) {
     return 'unknown'
 }
 
-# The domain's other DCs from the directory itself (nTDSDSA objects).
+# The domain's other DCs from the directory itself (nTDSDSA objects), one
+# name per output object: every caller wraps the call in @(), so none sees a
+# list nested in a list (rule 358; lab run 3 read [["NEWDC2"]] and a sole DC
+# counted one other DC).
 function Get-OtherDcs {
     $root = [ADSI]'LDAP://RootDSE'
     $config = [string]$root.configurationNamingContext
@@ -166,7 +169,7 @@ function Get-OtherDcs {
         $dn = [string]$r.Properties['distinguishedname'][0]
         if ($dn -ine $me) { $others += (($dn -split ',')[1] -replace '^CN=', '') }
     }
-    return , $others
+    return $others
 }
 
 # A built-in tool's output, or $null when it is not installed. With
@@ -226,8 +229,8 @@ function Wait-DfsrEvent([int]$Id, [long]$After, [int]$Seconds) {
 function Invoke-AuthoritativeSysvol {
     $script:Auth.wanted = $true
     $script:Auth.at = (Get-Date).ToUniversalTime().ToString('o')
-    $others = Get-OtherDcs
-    if (@($others).Count -gt 0) { throw ('Other domain controllers exist (' + (@($others) -join ', ') + '), so SYSVOL must sync from them, never be made authoritative here.') }
+    $others = @(Get-OtherDcs)
+    if ($others.Count -gt 0) { throw ('Other domain controllers exist (' + ($others -join ', ') + '), so SYSVOL must sync from them, never be made authoritative here.') }
     $root = [ADSI]'LDAP://RootDSE'
     $server = [ADSI]('LDAP://' + [string]$root.serverName)
     $computer = [string]$server.serverReference

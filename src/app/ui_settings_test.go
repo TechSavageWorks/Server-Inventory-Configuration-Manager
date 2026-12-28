@@ -70,3 +70,47 @@ func TestUISettingsKeepTheAppearance(t *testing.T) {
 		t.Fatalf("a file written before the setting: %+v", got)
 	}
 }
+
+func TestUISettingsKeepTheAnimationsChoice(t *testing.T) {
+	dir := t.TempDir()
+	if got := loadUISettings(dir); got.Motion != motionAuto {
+		t.Fatalf("missing file: motion %q, want automatic", got.Motion)
+	}
+	for _, motion := range []string{motionAuto, motionOn, motionOff} {
+		if err := saveUISettings(dir, uiSettings{ConfirmStyle: confirmTick, Motion: motion}); err != nil {
+			t.Fatalf("save %q: %v", motion, err)
+		}
+		if got := loadUISettings(dir); got.Motion != motion {
+			t.Fatalf("round trip %q: got %q", motion, got.Motion)
+		}
+	}
+	s := uiSettings{Motion: " Off "}
+	if err := validateUISettings(&s); err != nil || s.Motion != motionOff {
+		t.Fatalf("normalize: %v %q", err, s.Motion)
+	}
+	if err := validateUISettings(&uiSettings{Motion: "fast"}); err == nil {
+		t.Fatal("an unknown animations choice was accepted")
+	}
+}
+
+func TestMotionVerdictLeavesAnimationsOffOnSlowerComputers(t *testing.T) {
+	fast := motionMachine{Processors: 8, MemoryMB: 16384}
+	if got := motionVerdict(fast); got.Low {
+		t.Fatalf("a capable desktop was called slow: %+v", got)
+	}
+	if got := motionVerdict(motionMachine{}); got.Low {
+		t.Fatalf("unknown hardware turned animations off: %+v", got)
+	}
+	for name, m := range map[string]motionMachine{
+		"remote desktop":  {RemoteSession: true, Processors: 8, MemoryMB: 16384},
+		"server core":     {ServerCore: true, Processors: 8, MemoryMB: 16384},
+		"windows setting": {AnimationsOff: true, Processors: 8, MemoryMB: 16384},
+		"two processors":  {Processors: 2, MemoryMB: 16384},
+		"little memory":   {Processors: 8, MemoryMB: 3072},
+	} {
+		got := motionVerdict(m)
+		if !got.Low || got.Reason == "" {
+			t.Fatalf("%s: got %+v, want off with a reason", name, got)
+		}
+	}
+}

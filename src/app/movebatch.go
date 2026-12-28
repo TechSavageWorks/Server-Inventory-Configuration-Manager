@@ -84,10 +84,17 @@ type mbSettings struct {
 	// as soon as its role checks passed.
 	RenameAfterHours int `json:"renameAfterHours,omitempty"`
 	// NewIdentity lets Hyper-V give each new VM its own BIOS UUID and
-	// serial number; otherwise the cutover gives it the old VM's
+	// serial number, the default since rule 341; otherwise the cutover
+	// gives it the old VM's
 	// (vmidentity.go), so RMM, monitoring and remote access agents see the
 	// same machine. Test VMs always get new ones.
 	NewIdentity bool `json:"newIdentity,omitempty"`
+	// KeepIdentity is the operator's own choice to keep the old VM's
+	// identity (rule 341): it is off unless ticked, and without it
+	// mbIdentityOptIn sets NewIdentity, so plans saved before the choice
+	// existed, profiles and API callers that leave it out give each new
+	// VM Hyper-V's own BIOS UUID and serial number.
+	KeepIdentity bool `json:"keepIdentity,omitempty"`
 	// KeepTimeSync leaves Hyper-V's Time Synchronization service on for
 	// new VMs that are domain controllers; otherwise the cutover turns it
 	// off for them (vmtimesync.go). Other VMs always keep it.
@@ -163,6 +170,11 @@ type mbTest struct {
 	// Error is why making the test VM stopped, kept so the row says it
 	// after a refresh (the request's own answer is gone by then).
 	Error string `json:"error,omitempty"`
+	// NotStarted: the test VM never ran, so ending it is no test (rule 500).
+	NotStarted bool `json:"notStarted,omitempty"`
+	// Ending: End test is removing the test VM now, which can take most of a
+	// minute; the row says so meanwhile.
+	Ending bool `json:"ending,omitempty"`
 }
 
 // mbTestFinder finds a test VM whose ID was not recorded (the creation
@@ -177,10 +189,13 @@ type mbTestFinder interface {
 }
 
 type mbVM struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Wave  int    `json:"wave"`
-	State string `json:"state"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Source is the platform the VM comes from (vmMachine.Source); empty is
+	// VMware, or a plan made before 3.6.74.
+	Source string `json:"source,omitempty"`
+	Wave   int    `json:"wave"`
+	State  string `json:"state"`
 	// Seeded is true once a round has copied every disk.
 	Seeded      bool      `json:"seeded"`
 	Rounds      int       `json:"rounds"`
@@ -205,7 +220,10 @@ type mbVM struct {
 	CopyFolder string    `json:"copyFolder"`
 	Disks      []string  `json:"disks,omitempty"`
 	CutoverAt  time.Time `json:"cutoverAt,omitempty"`
-	Test       *mbTest   `json:"test,omitempty"`
+	// CutoverMissed is a cutover time that passed while the application was
+	// closed; it waits for a person (rule 408).
+	CutoverMissed time.Time `json:"cutoverMissed,omitempty"`
+	Test          *mbTest   `json:"test,omitempty"`
 	// TestedAt is when the operator last ended a test VM of this VM, so the
 	// status track and the go/no-go check can say it was tested.
 	TestedAt time.Time `json:"testedAt,omitempty"`
@@ -237,6 +255,9 @@ type mbVM struct {
 	// shown with Retry this part (Cut over again) and Roll back. A disk
 	// that did not verify is never overridable.
 	NeedsYou *cutPause `json:"needsYou,omitempty"`
+	// Down is a stopped cutover that may have left the server off
+	// (movebatch_down.go).
+	Down *mbDown `json:"down,omitempty"`
 	// SyncNow asks for a round at the next sweep.
 	SyncNow bool `json:"syncNow,omitempty"`
 	// Paused holds this VM alone: no rounds and no cutover until it is
@@ -385,7 +406,21 @@ type mbPlan struct {
 // mbRoundGap, never two at once for one VM.
 const mbMinSyncMinutes = 5
 
+// mbIdentityOptIn makes keeping the old VM's BIOS UUID and serial number
+// an opt-in (rule 341): only a plan whose operator ticked it keeps them,
+// and NewIdentity then always says what the cutover does, for the page
+// and for older versions that read the same plans file.
+func mbIdentityOptIn(s *mbSettings) {
+	if !s.KeepIdentity {
+		s.NewIdentity = true
+	}
+	if s.NewIdentity {
+		s.KeepIdentity = false
+	}
+}
+
 func mbValidateSettings(s *mbSettings) error {
+	mbIdentityOptIn(s)
 	if err := cxCheck(s.CutoverActions); err != nil {
 		return err
 	}
@@ -640,6 +675,10 @@ func mbDue(plans []*mbPlan, now time.Time, limit int, gate func(mbWork) string) 
 				// copies may be checked; nothing writes to them meanwhile.
 				continue
 			}
+			if vm.Down != nil && vm.Down.Step != "" {
+				// Its old VM is being started; nothing else begins meanwhile.
+				continue
+			}
 			if vm.Leftover != nil && (vm.CutoverAt.IsZero() || now.Before(vm.CutoverAt)) {
 				// A VM of the new VM's name may run on the copies: a sync
 				// would change the disks under it (Hyper-V then refuses
@@ -651,8 +690,9 @@ func mbDue(plans []*mbPlan, now time.Time, limit int, gate func(mbWork) string) 
 				cutovers = append(cutovers, mbWork{Plan: plan, VM: vm, Cutover: true})
 				continue
 			}
-			if mbOffline(vm) {
-				// Copied only at its cutover, while shut down.
+			if mbOffline(vm) || mbDownHolds(vm) {
+				// Copied only at its cutover, while shut down; or left off
+				// by a stopped cutover, until someone decides.
 				continue
 			}
 			if next := mbNextSync(plan, vm); !now.Before(next) {
@@ -1042,7 +1082,11 @@ func (r *mbRunner) Load() error {
 		return fmt.Errorf("%s: %w", r.path, err)
 	}
 	for _, plan := range plans {
+		mbIdentityOptIn(&plan.Settings)
 		for _, vm := range plan.VMs {
+			if vm.Test != nil {
+				vm.Test.Ending = false
+			}
 			if mbSeedRunning(vm) {
 				vm.Seed = mbSeedInterrupted(vm.Seed)
 			}
@@ -1055,7 +1099,11 @@ func (r *mbRunner) Load() error {
 			case mbCutting:
 				// Never retried by itself: the guest may be shut down.
 				vm.State, vm.CutoverAt = mbFailed, time.Time{}
-				vm.Error = "The application stopped during the cutover. Check the source VM, then cut over again."
+				vm.Error = mbInterruptedText
+				mbDownInterrupted(vm)
+			}
+			if vm.Down != nil {
+				vm.Down.Step = ""
 			}
 		}
 	}
@@ -1064,7 +1112,13 @@ func (r *mbRunner) Load() error {
 	mbLeftoverInterrupted(plans)
 	mbDiagInterrupted(plans)
 	mbMarkAdoptableAll(plans)
+	held := mbHoldMissedCutovers(plans, r.now())
 	r.plans = plans
+	if held {
+		// An older version opened on these plans later must not start them
+		// either. Unsaved, this version still holds them.
+		r.saveLocked()
+	}
 	return nil
 }
 
@@ -1293,6 +1347,44 @@ func (r *mbRunner) WaitingServers() []string {
 	return list
 }
 
+// WaitingHyperVSources lists the Hyper-V hosts plans wait to have read: a plan
+// copies nothing until its old host's inventory is open, and a restart opens
+// only what Discovery had open last (rule 501).
+func (r *mbRunner) WaitingHyperVSources() []string {
+	waiting := map[string]bool{}
+	for _, server := range r.WaitingServers() {
+		waiting[strings.ToLower(server)] = true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	list := []string{}
+	for _, plan := range r.plans {
+		key := strings.ToLower(plan.Server)
+		if !waiting[key] {
+			continue
+		}
+		for _, vm := range plan.VMs {
+			// Plans made before 3.6.74 don't name the platform; only Hyper-V's VM IDs are GUIDs.
+			if vm.State != mbDone && (vm.Source == vmSourceHyperV || vm.Source == "" && vmHyperVIDPattern.MatchString(vm.ID)) {
+				list = append(list, plan.Server)
+				delete(waiting, key)
+				break
+			}
+		}
+	}
+	return list
+}
+
+// mbPlanHasOpenVM says whether any VM of the plan is not cut over yet.
+func mbPlanHasOpenVM(plan *mbPlan) bool {
+	for _, vm := range plan.VMs {
+		if vm.State != mbDone {
+			return true
+		}
+	}
+	return false
+}
+
 // WaitingRemoteHosts lists, once each, the Hyper-V hosts of plans run from
 // an admin computer that are not paused, still have VMs to move and cannot
 // run now, so the application can connect to them again by itself.
@@ -1413,6 +1505,8 @@ func mbCanCutOver(vm *mbVM) string {
 		return vm.Name + " is being cut over"
 	case mbLeftoverBusy(vm):
 		return vm.Name + " is being cleaned up; it cuts over when that ends"
+	case vm.Down != nil && vm.Down.Step != "":
+		return "the old VM of " + vm.Name + " is being started; cut it over when that ends"
 	case mbBootTestHolds(vm) || mbDiagBusy(vm):
 		return vm.Name + " is being checked (Diagnose start problem); cut it over when that ends"
 	case !vm.Seeded && !mbOffline(vm):
@@ -1585,6 +1679,18 @@ func (r *mbRunner) SetRDM(id, vmID, mode string, passThrough map[string]int) err
 	return r.saveLocked()
 }
 
+// cutoverNowErrorLocked refuses a cutover for now that could not start now:
+// accepted, it would shut the server down whenever the reason ends (rule 501).
+func (r *mbRunner) cutoverNowErrorLocked(plan *mbPlan) error {
+	if r.ready == nil {
+		return nil
+	}
+	if why := strings.TrimSpace(r.ready(plan)); why != "" {
+		return errors.New("The cutover was not started, and nothing was shut down: the migration cannot copy now. " + why)
+	}
+	return nil
+}
+
 // ScheduleCutover sets (or with a zero time clears) the cutover time of the
 // given VMs. A time in the past means now.
 func (r *mbRunner) ScheduleCutover(id string, ids []string, at time.Time) error {
@@ -1603,6 +1709,11 @@ func (r *mbRunner) ScheduleCutoverAt(id string, ids []string, at, point time.Tim
 	plan, err := r.planLocked(id)
 	if err != nil {
 		return err
+	}
+	if !at.IsZero() && !at.After(r.now().Add(time.Minute)) {
+		if err := r.cutoverNowErrorLocked(plan); err != nil {
+			return err
+		}
 	}
 	chosen := []*mbVM{}
 	for _, vmID := range ids {
@@ -1637,7 +1748,7 @@ func (r *mbRunner) ScheduleCutoverAt(id string, ids []string, at, point time.Tim
 		}
 	}
 	for _, vm := range chosen {
-		vm.CutoverAt, vm.CutoverPoint = at.UTC(), point.UTC()
+		vm.CutoverAt, vm.CutoverPoint, vm.CutoverMissed = at.UTC(), point.UTC(), time.Time{}
 		if at.IsZero() {
 			vm.CutoverAt, vm.CutoverPoint = time.Time{}, time.Time{}
 		}
@@ -1761,7 +1872,7 @@ func (r *mbRunner) Sweep() {
 		return
 	}
 	now := r.now()
-	if mbMissedCutovers(r.plans, now) {
+	if missed, held := mbMissedCutovers(r.plans, now), r.holdBlockedCutoversLocked(now); missed || held {
 		r.saveLocked()
 	}
 	ready := []*mbPlan{}
@@ -2207,9 +2318,9 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			vm.Notes = append(vm.Notes, "Started from the recovery point of "+uiWhen(vm.CutoverPoint)+".")
 		}
 		vm.State, vm.HyperVID, vm.CutOver, vm.CutoverAt, vm.Failures = mbDone, created, finished.UTC(), time.Time{}, 0
-		vm.CutoverPoint = time.Time{}
+		vm.CutoverPoint, vm.CutoverMissed = time.Time{}, time.Time{}
 		vm.Leftover, vm.CutoverFailed = nil, time.Time{}
-		vm.NeedsYou = nil
+		vm.NeedsYou, vm.Down = nil, nil
 		vm.Disks = result.Disks
 		vm.Rounds++
 		vm.LastSync = finished.UTC()
@@ -2301,6 +2412,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 				vm.Leftover = mbUncheckedLeftover(&snapshot, vm, finished)
 			}
 			if result != nil && result.ShutDown {
+				vm.Down = &mbDown{Stopped: finished.UTC(), State: mbDownOff, Checked: finished.UTC()}
 				vm.Notes = append(vm.Notes, uiWhen(finished)+": the cutover stopped after the source was shut down.")
 			}
 			if r.act != nil {
@@ -2505,7 +2617,7 @@ func (r *mbRunner) StartTestAt(ctx context.Context, id, vmID string, point time.
 		if vm.Test == nil {
 			vm.State = previous
 		} else {
-			vm.Test.Error = err.Error()
+			vm.Test.Error, vm.Test.NotStarted = err.Error(), true
 			r.logFor(vm.Name, err.Error())
 		}
 		r.saveLocked()
@@ -2536,11 +2648,25 @@ func (r *mbRunner) EndTest(ctx context.Context, id, vmID string) error {
 		r.mu.Unlock()
 		return errors.New("that VM has no test VM")
 	}
-	needFind := vm.Test.VMID == ""
+	needFind, tested := vm.Test.VMID == "" || vm.Test.NotStarted, !vm.Test.NotStarted
+	vm.Test.Ending = true
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if plan, err := r.planLocked(id); err == nil {
+			if vm := mbFindVM(plan, vmID); vm != nil && vm.Test != nil && vm.Test.Ending {
+				vm.Test.Ending = false
+				_ = r.saveLocked()
+			}
+		}
+	}()
 	if needFind {
-		// Without an ID End test removes no VM; look for it first.
-		r.FindTest(ctx, id, vmID)
+		// Without an ID End test removes no VM; look for it first. A test VM
+		// that did not start may have been started by hand since.
+		if _, state, err := r.FindTest(ctx, id, vmID); err == nil && strings.EqualFold(state, "running") {
+			tested = true
+		}
 	}
 	r.mu.Lock()
 	if plan, err = r.planLocked(id); err != nil {
@@ -2569,8 +2695,13 @@ func (r *mbRunner) EndTest(ctx context.Context, id, vmID string) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	vm.Test, vm.State, vm.TestedAt = nil, mbReady, r.now()
-	r.logFor(vm.Name, "test ended; the test VM and its test disks were removed and syncs resume.")
+	vm.Test, vm.State = nil, mbReady
+	if tested {
+		vm.TestedAt = r.now()
+		r.logFor(vm.Name, "test ended; the test VM and its test disks were removed and syncs resume.")
+	} else {
+		r.logFor(vm.Name, "the test VM never started, so this VM is not marked as tested. The test VM and its test disks were removed and syncs resume.")
+	}
 	return r.saveLocked()
 }
 
@@ -2662,7 +2793,7 @@ func (r *mbRunner) StartTestVM(ctx context.Context, id, vmID string) (string, er
 	r.mu.Lock()
 	if plan, err := r.planLocked(id); err == nil {
 		if vm := mbFindVM(plan, vmID); vm != nil && vm.Test != nil && vm.Test.Name == test.Name {
-			vm.Test.Error = ""
+			vm.Test.Error, vm.Test.NotStarted = "", false
 			r.saveLocked()
 		}
 	}
@@ -2846,7 +2977,10 @@ func (r *mbRunner) View() ([]mbPlanView, bool, string) {
 		if r.ready != nil {
 			ready = r.ready(plan)
 		}
-		if !plan.Paused {
+		// A plan whose every VM is cut over has nothing left to copy, so it
+		// never asks for its source to be read or signed in to again (the
+		// old vCenter is often retired by then).
+		if !plan.Paused && mbPlanHasOpenVM(plan) {
 			view.Blocked = ready
 		}
 		view.Cutovers, view.PausedVMs = mbPauseCounts(plan)

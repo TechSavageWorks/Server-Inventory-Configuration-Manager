@@ -134,6 +134,13 @@ func TestHVCheckFindsAPIPAAndWrongAddresses(t *testing.T) {
 	if b := hvCheckOne(t, results, "HV-HOST02", "ISCSI-B"); b.Status != hvCheckFail || !strings.Contains(strings.Join(b.Evidence, " "), "jumbo") {
 		t.Fatalf("jumbo: %+v", b)
 	}
+	n.Adapters[len(n.Adapters)-1].Status = "Disconnected"
+	for _, r := range hvCheckRun(t, "adapters", in) {
+		if strings.HasPrefix(r.Item, "LM-2") {
+			t.Fatalf("a spare port without link is reported: %+v", r)
+		}
+	}
+	n.Adapters[len(n.Adapters)-1].Status = "Up"
 	if spare := hvCheckOne(t, results, "HV-HOST02", "LM-2"); spare.Status != hvCheckWarn {
 		t.Fatalf("spare APIPA port: %+v", spare)
 	}
@@ -373,5 +380,27 @@ func TestHVCheckScriptsOnlyRead(t *testing.T) {
 				t.Errorf("the check script contains %q", forbidden)
 			}
 		}
+	}
+}
+
+// Without a domain there are no domain controllers to find and Windows does
+// not allow live migration: neither is a finding (rule 531).
+func TestHVCheckLeavesDomainOnlyChecksOutOfAWorkgroup(t *testing.T) {
+	in := hvCheckTestInput()
+	node := in.Nodes["HV-HOST02"]
+	node.Identity.PartOfDomain, node.Identity.Domain, node.Reach.Domain = false, "WORKGROUP", "WORKGROUP"
+	node.Reach.SRVRecords, node.Reach.DCs = nil, nil
+	node.Host.MigrationOn, node.Host.Auth = false, "CredSSP"
+	if d := hvCheckOne(t, hvCheckRun(t, "management", in), "HV-HOST02", "Domain controllers"); d.Status != hvCheckSkip {
+		t.Fatalf("domain controllers: %+v", d)
+	}
+	results := hvCheckRun(t, "host-settings", in)
+	for _, item := range []string{"Live migration", "Live migration sign-in"} {
+		if r := hvCheckOne(t, results, "HV-HOST02", item); r.Status != hvCheckSkip {
+			t.Fatalf("%s: %+v", item, r)
+		}
+	}
+	if r := hvCheckOne(t, results, "HV-HOST02", "Storage migrations at once"); r.Status != hvCheckPass {
+		t.Fatalf("storage migrations: %+v", r)
 	}
 }

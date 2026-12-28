@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,6 +23,10 @@ import (
 // comparison of what changed was made during the downtime, and a full
 // comparison is the "before" (or "downtime") choice. The after-cutover
 // checks start it ("readsweep" with start) and show vsSweepCheck.
+//
+// Only a file that came with the copy and cannot be read counts as
+// unreadable (rule 432): not one that Windows or a program made on the moved
+// server, and not one that a running program holds open.
 
 type vsSweepRequest struct {
 	Start  bool     `json:"start,omitempty"`
@@ -28,12 +34,16 @@ type vsSweepRequest struct {
 }
 
 type vsSweepStatus struct {
-	State      string    `json:"state"` // idle, running, done, failed
-	Drives     []string  `json:"drives,omitempty"`
-	Files      int64     `json:"files"`
-	Bytes      int64     `json:"bytes"`
-	Unreadable int64     `json:"unreadable"`
-	Samples    []string  `json:"samples,omitempty"`
+	State      string   `json:"state"` // idle, running, done, failed
+	Drives     []string `json:"drives,omitempty"`
+	Files      int64    `json:"files"`
+	Bytes      int64    `json:"bytes"`
+	Unreadable int64    `json:"unreadable"`
+	Samples    []string `json:"samples,omitempty"`
+	// InUse counts copied files that a program on this server holds open for
+	// itself, so they were not read; Open names some of them (rule 432).
+	InUse      int64     `json:"inUse,omitempty"`
+	Open       []string  `json:"open,omitempty"`
 	StartedAt  time.Time `json:"startedAt,omitempty"`
 	FinishedAt time.Time `json:"finishedAt,omitempty"`
 	Error      string    `json:"error,omitempty"`
@@ -46,6 +56,23 @@ var vsSweeper = struct {
 
 // vsSweepRoot is where a drive's files are read; tests replace it.
 var vsSweepRoot = func(drive string) string { return strings.ToUpper(drive) + `:\` }
+
+// What differs on Windows (volsweep_windows.go).
+var (
+	vsSweepOpen    = os.Open
+	vsSweepInUse   = func(error) bool { return false }
+	vsSweepCreated = func(fs.DirEntry) time.Time { return time.Time{} }
+)
+
+// vsSweepMovedAt is when the copy this server started from was finished, as
+// the target wrote it into the copy; empty on any other server.
+var vsSweepMovedAt atomic.Value
+
+// vsSweepNew says that a file was made on this server after the move, so it
+// is not one of the copied files. A time in the future proves nothing.
+func vsSweepNew(created, moved, now time.Time) bool {
+	return !moved.IsZero() && !created.IsZero() && created.After(moved) && !created.After(now)
+}
 
 var vsSweepHandler http.HandlerFunc = vsServeSweep
 
@@ -81,11 +108,13 @@ func vsSweepStart(req vsSweepRequest) vsSweepStatus {
 func vsSweepCopy(s vsSweepStatus) vsSweepStatus {
 	s.Drives = append([]string(nil), s.Drives...)
 	s.Samples = append([]string(nil), s.Samples...)
+	s.Open = append([]string(nil), s.Open...)
 	return s
 }
 
 func vsSweepRun(ctx context.Context, drives []string) {
 	buf := make([]byte, 1<<20)
+	moved, _ := vsSweepMovedAt.Load().(time.Time)
 	note := func(rel string, err error) {
 		vsSweeper.Lock()
 		vsSweeper.status.Unreadable++
@@ -93,6 +122,23 @@ func vsSweepRun(ctx context.Context, drives []string) {
 			vsSweeper.status.Samples = append(vsSweeper.status.Samples, rel+": "+err.Error())
 		}
 		vsSweeper.Unlock()
+	}
+	// failed sorts out why a file could not be read.
+	failed := func(path string, made bool, err error) {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			// Removed on this server since its folder was listed.
+		case made && (vsSweepInUse(err) || errors.Is(err, fs.ErrPermission)):
+		case vsSweepInUse(err):
+			vsSweeper.Lock()
+			vsSweeper.status.InUse++
+			if len(vsSweeper.status.Open) < 20 {
+				vsSweeper.status.Open = append(vsSweeper.status.Open, path)
+			}
+			vsSweeper.Unlock()
+		default:
+			note(path, err)
+		}
 	}
 	for _, d := range drives {
 		root := vsSweepRoot(d)
@@ -117,15 +163,19 @@ func vsSweepRun(ctx context.Context, drives []string) {
 			if !e.Type().IsRegular() || name == "pagefile.sys" || name == "hiberfil.sys" || name == "swapfile.sys" {
 				return nil
 			}
-			f, err := os.Open(path)
+			made := vsSweepNew(vsSweepCreated(e), moved, time.Now())
+			f, err := vsSweepOpen(path)
 			if err != nil {
-				note(path, err)
+				failed(path, made, err)
 				return nil
 			}
 			n, err := io.CopyBuffer(io.Discard, f, buf)
 			f.Close()
 			if err != nil {
-				note(path, err)
+				failed(path, made, err)
+				return nil
+			}
+			if made {
 				return nil
 			}
 			vsSweeper.Lock()
@@ -176,6 +226,29 @@ func vsSweepCheck(st vsSweepStatus) (state, text string) {
 				text += " (" + strings.Join(st.Samples[:n], "; ") + ")"
 			}
 			return "fail", text + ". Copy those files again from a backup or the old server."
+		}
+		if st.InUse > 0 {
+			open := fmt.Sprintf("%d copied files are", st.InUse)
+			if st.InUse == 1 {
+				open = "1 copied file is"
+			}
+			if n := len(st.Open); n > 0 {
+				if n > 3 {
+					n = 3
+				}
+				open += " in use by a program on this server (" + strings.Join(st.Open[:n], "; ")
+				if int64(n) < st.InUse {
+					open += "; ..."
+				}
+				open += ")"
+			} else {
+				open += " in use by a program on this server"
+			}
+			drives := strings.Join(lcUpperLetters(st.Drives), ", ")
+			if st.Files == 0 {
+				return "warn", "No file on " + drives + " was read: " + open + ". Nothing has to be copied again. Close the program and choose Check again to read them."
+			}
+			return "pass", fmt.Sprintf("Every other copied file on %s was read: %d files, %s. %s and could not be read at the same time; nothing has to be copied again.", drives, st.Files, vmFormatBytes(st.Bytes), open)
 		}
 		return "pass", fmt.Sprintf("Every copied file on %s was read: %d files, %s.", strings.Join(lcUpperLetters(st.Drives), ", "), st.Files, vmFormatBytes(st.Bytes))
 	}

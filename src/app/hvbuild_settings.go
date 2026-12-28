@@ -196,7 +196,7 @@ func hvBuildMACRange(plan hvBuildPlan, computer string) (string, string, bool) {
 // hvBuildSettingsSummary is the host settings step's line in the step list.
 func hvBuildSettingsSummary(plan hvBuildPlan) string {
 	s := plan.Settings
-	parts := []string{fmt.Sprintf("Live migration with %s, %d at a time, %s; %d storage migrations", s.MigrationAuth, s.MaxMigrations, s.Performance, s.MaxStorageMigrations)}
+	parts := []string{fmt.Sprintf("Live migration on servers in a domain: %s, %d at a time, %s; %d storage migrations", s.MigrationAuth, s.MaxMigrations, s.Performance, s.MaxStorageMigrations)}
 	switch s.EnhancedSession {
 	case "on":
 		parts = append(parts, "enhanced session mode on")

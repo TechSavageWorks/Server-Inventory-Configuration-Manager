@@ -92,6 +92,7 @@ type sqlObjects struct {
 	Certs       map[string]bool // certificate thumbprints in master (target)
 	MasterKey   bool
 	AgentRead   bool
+	Unread      []string // parts that failed, with SQL Server's reason
 }
 
 // sqlObjectChoice is what the plan copies.
@@ -161,11 +162,11 @@ SELECT s.name AS server, CASE WHEN ll.local_principal_id = 0 THEN N'' ELSE SUSER
   ll.uses_self_credential AS self, ll.remote_name AS remote
 FROM sys.linked_logins ll JOIN sys.servers s ON s.server_id = ll.server_id WHERE s.is_linked = 1 AND s.server_id > 0;`},
 		{On: on, Name: "other objects", Kind: "manual", Timeout: 120, SQL: `SET NOCOUNT ON;
-SELECT N'credential' AS kind, name, credential_identity AS detail FROM sys.credentials
-UNION ALL SELECT N'server trigger', name, N'' FROM sys.server_triggers WHERE parent_class = 100
-UNION ALL SELECT N'backup device', name, physical_name FROM sys.backup_devices
-UNION ALL SELECT N'audit', name, N'' FROM sys.server_audits
-UNION ALL SELECT N'endpoint', name, type_desc FROM sys.endpoints WHERE endpoint_id > 65535 AND type <> 4;`},
+SELECT N'credential' AS kind, name COLLATE DATABASE_DEFAULT AS name, credential_identity COLLATE DATABASE_DEFAULT AS detail FROM sys.credentials
+UNION ALL SELECT N'server trigger', name COLLATE DATABASE_DEFAULT, N'' FROM sys.server_triggers WHERE parent_class = 100
+UNION ALL SELECT N'backup device', name COLLATE DATABASE_DEFAULT, physical_name COLLATE DATABASE_DEFAULT FROM sys.backup_devices
+UNION ALL SELECT N'audit', name COLLATE DATABASE_DEFAULT, N'' FROM sys.server_audits
+UNION ALL SELECT N'endpoint', name COLLATE DATABASE_DEFAULT, type_desc COLLATE DATABASE_DEFAULT FROM sys.endpoints WHERE endpoint_id > 65535 AND type <> 4;`},
 		{On: on, Name: "certificates", Kind: "certs", Timeout: 60, SQL: "SET NOCOUNT ON; SELECT CONVERT(varchar(100), thumbprint, 1) AS thumbprint, name, CASE WHEN EXISTS (SELECT 1 FROM master.sys.symmetric_keys WHERE name = '##MS_DatabaseMasterKey##') THEN 1 ELSE 0 END AS masterKey FROM master.sys.certificates;"},
 	}
 	if major >= 11 {
@@ -198,6 +199,8 @@ ORDER BY j.name, sc.name;`},
 	return append(out, agent...)
 }
 
+var sqlAgentParts = map[string]bool{"jobs": true, "job steps": true, "job schedules": true, "operators": true, "categories": true, "mail profiles": true}
+
 // sqlParseObjects reads the results of sqlObjectBatches.
 func sqlParseObjects(results []sqlBatchResult) sqlObjects {
 	o := sqlObjects{Config: map[string]string{}, Certs: map[string]bool{}}
@@ -205,6 +208,11 @@ func sqlParseObjects(results []sqlBatchResult) sqlObjects {
 	linked := map[string]*sqlLinked{}
 	for _, res := range results {
 		rows := res.rows()
+		// SQL Server Agent's parts can be missing (Express edition): AgentRead
+		// tells. Every other part that failed is named, never taken for empty.
+		if !res.OK && !sqlAgentParts[res.Name] {
+			o.Unread = append(o.Unread, res.Name+" ("+sqlOr(strings.TrimSpace(res.Error), "no reason given")+")")
+		}
 		switch res.Name {
 		case "logins":
 			for _, r := range rows {

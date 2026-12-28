@@ -32,7 +32,10 @@ func TestDriveExtenderRoutes(t *testing.T) {
 	if send("GET", "/", "", "").Code != 403 || send("POST", "/api/drive-expansion", "", "{}").Code != 403 || send("POST", "/api/shutdown", "", "").Code != 403 {
 		t.Fatal("a session token is required")
 	}
-	w := send("GET", "/?token=session", "", "")
+	if send("GET", "/?token=session", "", "").Code != 403 {
+		t.Fatal("a reusable credential in the URL was accepted")
+	}
+	w := send("GET", "/", a.token, "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `id="growDialog"`) || strings.Contains(w.Body.String(), "__TOKEN__") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatal("wrong page or missing page policy")
 	}

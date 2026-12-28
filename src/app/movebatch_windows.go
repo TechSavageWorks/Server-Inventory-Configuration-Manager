@@ -464,7 +464,7 @@ func (t *mbHostTarget) StartTest(ctx context.Context, plan *mbPlan, vm *mbVM, lo
 	out, err := vmRunPowerShell(replFailoverScriptWith(hyperV, vm.CopyFolder, copies, children, built != nil))
 	if err != nil {
 		// The test disks may exist: keep the record so End test removes them.
-		return test, errors.New("the test VM was not made: " + err.Error() + ". End the test to remove what was made")
+		return test, errors.New("the test VM could not be made or started: " + err.Error() + ". End the test to remove what was made")
 	}
 	id := strings.TrimSpace(out[strings.LastIndexAny(out, "\r\n")+1:])
 	if !vmHyperVIDPattern.MatchString(id) {
@@ -521,7 +521,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		testing := a.plans.testing
 		a.mu.Unlock()
-		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList(), "replicaChecks": a.startReplicaChecks().View()}
+		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList(), "replicaChecks": a.startReplicaChecks().View(), "shared": msTable, "liveJobs": a.msLiveJobs(plans)}
 		if loadErr != "" {
 			state["error"] = "The saved plans could not be read: " + loadErr
 		}
@@ -539,6 +539,8 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		Name     string     `json:"name"`
 		Settings mbSettings `json:"settings"`
 		VMIDs    []string   `json:"vmIds"`
+		// TargetHost is the new host's node, for sourceHosts.
+		TargetHost string `json:"targetHost"`
 		// Methods gives a VM's copy method on create (mbVM.Method);
 		// Method is the one the "method" action sets.
 		Methods map[string]string `json:"methods"`
@@ -590,6 +592,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		Mode      string   `json:"mode"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	if request.Context().Value(desktopAccessKey{}) == desktopCLI && !cliPlanAction(input.Action) {
+		fail(http.StatusForbidden, "This plan action is unavailable on the command line.")
 		return
 	}
 	if loadErr != "" {
@@ -661,6 +667,18 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		for _, m := range inventory.VMs {
 			byID[m.ID] = m
 		}
+		chosen := []vmMachine{}
+		for _, id := range input.VMIDs {
+			if m, ok := byID[id]; ok {
+				chosen = append(chosen, m)
+			}
+		}
+		for _, host := range a.hypervSourceHosts(inventory, chosen) {
+			if host.Error != "" {
+				fail(http.StatusBadRequest, host.Error)
+				return
+			}
+		}
 		vms := []mbVM{}
 		for _, id := range input.VMIDs {
 			m, ok := byID[id]
@@ -673,7 +691,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 				wave = w
 			}
 			choice := input.RDMs[m.ID]
-			vm := mbVM{ID: m.ID, Name: m.Name, Wave: wave, Method: input.Methods[m.ID], RDM: choice.Mode, PassThrough: choice.PassThrough}
+			vm := mbVM{ID: m.ID, Name: m.Name, Source: m.Source, Wave: wave, Method: input.Methods[m.ID], RDM: choice.Mode, PassThrough: choice.PassThrough}
 			if _, chosen := input.Methods[m.ID]; !chosen && kvmNeedsOffline(m) {
 				// A running Proxmox VE or KVM VM on storage without snapshots
 				// can be read only while it is shut down.
@@ -696,6 +714,28 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			go runner.Sweep()
 			return
 		}
+	case "sourceHosts":
+		// Whether this computer can read the chosen VMs' disks on their
+		// Hyper-V hosts, for Review; it only opens a connection.
+		a.mu.Lock()
+		inventory := a.vmware.inventory
+		a.mu.Unlock()
+		vms := []vmMachine{}
+		if inventory != nil {
+			for _, m := range inventory.VMs {
+				for _, id := range input.VMIDs {
+					if m.ID == id {
+						vms = append(vms, m)
+					}
+				}
+			}
+		}
+		answer := map[string]any{"ok": true, "hosts": a.hypervSourceHosts(inventory, vms)}
+		if node := strings.TrimSpace(input.TargetHost); hvRemoteNodePattern.MatchString(node) && !a.hypervIsLocal(node) {
+			answer["target"] = hypervReachHost{Host: node, Error: hypervTargetError(node)}
+		}
+		writeJSON(response, http.StatusOK, answer)
+		return
 	case "importList":
 		// Reads a list of VMs for the new plan form; it changes nothing.
 		data, readErr := mbReadPlanList(input.Path)
@@ -1261,6 +1301,28 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			return
 		}
 		err = runner.BeginLeftoverCleanup(input.ID, input.VMIDs[0])
+	case "startOld":
+		// Start the old VM after a cutover that stopped with the server off
+		// (movebatch_down.go). The VM's name is confirmed in the chosen
+		// style (rule 55).
+		if len(input.VMIDs) != 1 {
+			fail(http.StatusBadRequest, "Choose one VM.")
+			return
+		}
+		if target := runner.downName(input.ID, input.VMIDs[0]); target == "" || !strings.EqualFold(strings.TrimSpace(input.Confirm), target) {
+			fail(http.StatusBadRequest, "Confirm with the VM's name: its cutover is given up and the old VM is started.")
+			return
+		}
+		err = runner.BeginStartOld(input.ID, input.VMIDs[0])
+	case "checkDown":
+		// Check now: read the old VM of a stopped cutover again.
+		if len(input.VMIDs) != 1 {
+			fail(http.StatusBadRequest, "Choose one VM.")
+			return
+		}
+		if err = runner.CheckDown(input.ID, input.VMIDs[0]); err == nil {
+			a.recheckDownVMs()
+		}
 	case "adoptLeftover":
 		// Use this VM and finish the cutover: the VM the last cutover made
 		// (it failed only after the VM existed) becomes the new VM once the

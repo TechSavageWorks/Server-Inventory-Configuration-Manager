@@ -224,11 +224,16 @@ func TestLiveCutoverRecordSurvivesARestart(t *testing.T) {
 	r.startStep("cutover", time.Now())
 	r.endStep("cutover", "done", "", time.Now())
 	r.startStep("drives", time.Now())
+	// While it runs, the target's service is not started again (rule 372).
+	root := filepath.Dir(filepath.Dir(file))
+	if !lcRecordRunning(root) || lcRecordRunning(t.TempDir()) {
+		t.Fatal("a running cutover's record was not told apart")
+	}
 	// The application stops here: a new one reads the record.
 	var again lcRunner
 	again.Attach(file, time.Now())
 	v := again.View()
-	if v == nil || v.Running || v.Done {
+	if v == nil || v.Running || v.Done || lcRecordRunning(root) {
 		t.Fatalf("view after a restart %+v", v)
 	}
 	if !strings.Contains(v.Error, "Continue the cutover") || !strings.Contains(v.Error, `"Make the final copy of D:, E: to the target server`) {
@@ -324,7 +329,11 @@ func TestLiveCutoverFinalCopyCountsOnlyAfterServicesStopped(t *testing.T) {
 	if lcDrivesFinalAfter(plan, stopped) {
 		t.Fatal("a final copy made before the services stopped counted")
 	}
-	plan.Pairs[0].FinalAt = stopped.Add(time.Minute)
+	plan.Pairs[0].FinalBegan, plan.Pairs[0].FinalAt = stopped.Add(-time.Second), stopped.Add(time.Minute)
+	if lcDrivesFinalAfter(plan, stopped) {
+		t.Fatal("a final copy that started before the services stopped counted")
+	}
+	plan.Pairs[0].FinalBegan = stopped.Add(time.Second)
 	if !lcDrivesFinalAfter(plan, stopped) {
 		t.Fatal("a final copy made after the services stopped did not count")
 	}
@@ -408,5 +417,24 @@ func TestLiveCutoverCarriesOnAtPrepareFromALegacyRecord(t *testing.T) {
 	var stale lcRunner
 	if stale.RestoreLegacy(lcOffAlready("a1", "j1", plan, lcBinding(plan), now), now.Add(13*time.Hour)) {
 		t.Fatal("an old record was restored")
+	}
+}
+
+// Lab, 2026-12-22: "Took" counted only the run after Continue.
+func TestAContinuedCutoverCountsEveryRun(t *testing.T) {
+	at := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	v := &lcView{Agent: "a", Job: "j", Started: at, Finished: at.Add(4 * time.Minute), Error: "stopped", EarlierSeconds: 60, EarlierRuns: 1}
+	if s, n := lcEarlier(v, "a", "j"); s != 300 || n != 2 {
+		t.Fatal(s, n)
+	}
+	for _, change := range []func(*lcView){func(v *lcView) { v.Done = true }, func(v *lcView) { v.RolledBack = at }, func(v *lcView) { v.Job = "other" }, func(v *lcView) { v.Finished = time.Time{} }} {
+		w := *v
+		change(&w)
+		if s, n := lcEarlier(&w, "a", "j"); s != 0 || n != 0 {
+			t.Fatal("counts a run that is not part of this cutover", w)
+		}
+	}
+	if s, n := lcEarlier(nil, "a", "j"); s != 0 || n != 0 {
+		t.Fatal(s, n)
 	}
 }

@@ -109,7 +109,7 @@ func lcKeepFinalCopy(m lcDriveMark, p vsPair, cutAt time.Time, running []string,
 	if !p.FinalOK || !p.FinalAt.Equal(m.CopiedAt) {
 		return false, "the drive's copy record changed since (another copy or a reset)"
 	}
-	if m.Through == nil || m.Through.ID == "" || m.Through.Next <= 0 {
+	if m.Through == nil || m.Through.ID == "" || m.Through.Next < 0 {
 		return false, "no change-journal position was recorded with the copy, so it cannot be shown that nothing changed since"
 	}
 	n, why := quiet(*m.Through)

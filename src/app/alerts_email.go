@@ -38,7 +38,7 @@ var alEmailTemplate = template.Must(template.New("notification").Parse(`<!doctyp
 <tr><td bgcolor="#f7fafc" style="padding:18px 24px;font-size:13px;line-height:20px;color:#526b82">
 {{if .Computer}}Sent from <strong style="color:#25435e">{{.Computer}}</strong><br>{{end}}
 Server Inventory and Migration Manager {{.Version}}<br>
-Manage notifications in Migration and replication, under Alerts.</td></tr></table>
+Manage notifications in Settings, under Alerts.</td></tr></table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>`))
 
@@ -72,9 +72,9 @@ func alEmailContent(events []alEvent, computer string) alEmailView {
 		if e.Kind == alTestSend {
 			card.Label, card.Tint, card.Ink = "DELIVERY TEST", "#d9f7ee", "#006652"
 			card.Heading = "Your test notification arrived"
-			card.Description = "SIMM sent this email to check your alert settings. This test does not check server health."
+			card.Description = "Server Inventory and Migration Manager sent this email to check your alert settings. This test does not check server health."
 			if !v.Digest {
-				v.Subject = "SIMM notification test"
+				v.Subject = "Server Inventory and Migration Manager: notification test"
 			}
 		}
 		for _, f := range alFacts(e, "") {
@@ -129,6 +129,6 @@ func (v alEmailView) plain() string {
 	if v.Computer != "" {
 		fmt.Fprintf(&b, "Sent from %s\r\n", v.Computer)
 	}
-	fmt.Fprintf(&b, "%s %s\r\nManage notifications in Migration and replication, under Alerts.\r\n", alProduct, v.Version)
+	fmt.Fprintf(&b, "%s %s\r\nManage notifications in Settings, under Alerts.\r\n", alProduct, v.Version)
 	return b.String()
 }

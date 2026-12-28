@@ -164,6 +164,9 @@ func (a *application) statusReportInput(customer string, options srOptions) srIn
 	if bc := a.bcState(); !bc.ReadAt.IsZero() {
 		in.Backups, in.BackupsRead = bc.Coverage, bc.ReadAt
 	}
+	if sr := a.sqlRunnerReady(); sr != nil && customer == "" {
+		in.SQL = srSQLMoves(sr.View())
+	}
 	in.Actions = a.vmLogFiles().AllActions(10 * srChangeLogLimit)
 	in.Directory = a.directoryRunner().Results()
 	return in

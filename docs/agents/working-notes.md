@@ -58,7 +58,7 @@ Use Go 1.20.14, Python 3, and Windows PowerShell for build validation. The updat
 
 ## Release and handoff
 
-- Source changes reach `main` in one batch from `release/next` (rule 57). Validate source CI first, then change release/VERSION in a separate publication commit.
+- Source changes reach `main` in one batch from `release/next` (rule 57). Validate source CI first, then change release/VERSION in a separate publication commit. Open its pull request only after the batch is in `main`: opened earlier, it seems to hold the whole batch, and every long check runs again (45 minutes for a Windows move in a VM, 3.6.72).
 
 - Use a new tag/version only. Never replace assets, releases, or tags that have already been published.
 

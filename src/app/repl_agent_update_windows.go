@@ -23,15 +23,14 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	for id := range a.lcCuttingAgents() {
 		vsBusy[id] = true
 	}
+	a.replKeepHolds(console, rows)
+	silent := a.replAgentSilentStopped(rows)
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
 		return
 	}
-	if a.repl.update.Tried == nil {
-		a.repl.update.Tried = map[string]time.Time{}
-		a.repl.update.Errors = map[string]string{}
-	}
+	a.replUpdateMapsLocked()
 	for _, r := range rows {
 		if !replAgentNotRunning(r) && a.repl.update.Errors[r.ID] == replStartNeedsAccountText {
 			delete(a.repl.update.Errors, r.ID)
@@ -41,16 +40,33 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	// An update asked for by hand while a round copied runs first, with
 	// the account given then (or directly over TLS when supported), once
 	// the agent no longer copies.
-	if id, ok := replDeferredReady(rows, a.repl.update.Waiting); ok {
+	// A drive copy that reads through the agent, or a live cutover, keeps it
+	// busy too.
+	free := []replAgentRow{}
+	for _, r := range rows {
+		if vsBusy[r.ID] {
+			r.Live.Reachable = false
+		}
+		free = append(free, r)
+	}
+	if id, ok := replDeferredReady(free, a.repl.update.Waiting); ok {
 		wait := a.repl.update.Waiting[id]
 		delete(a.repl.update.Waiting, id)
 		a.repl.serial++
 		a.mu.Unlock()
+		started := false
 		if wait.DirectUpdate {
-			a.replRunDirectUpdate(console, id, wait.Host, "the round ended, so the update you asked for runs now directly over its paired TLS connection")
-			return
+			started = a.replRunDirectUpdateAsked(console, id, wait.Host, "the round ended, so the update you asked for runs now directly over its paired TLS connection", wait.At)
+		} else {
+			started = a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "", "the round ended, so the update you asked for runs now")
 		}
-		a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "", "the round ended, so the update you asked for runs now")
+		if !started {
+			// Another push or an update of this application came first: the
+			// request waits for the next turn instead of being lost.
+			a.mu.Lock()
+			a.replQueueUpdateLocked(id, wait)
+			a.mu.Unlock()
+		}
 		return
 	}
 	// An agent that refuses this console's key is paired again by itself
@@ -71,8 +87,9 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	// started remotely by itself, with the same accounts as the key repair
 	// (rule 288, James 2026-12-16: a stopped source agent must never need a
 	// reinstall by hand). Only the service is started; nothing is installed.
-	if row, ok := replAgentStartNext(rows, &a.repl.update, time.Now()); ok {
-		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), computer)
+	if row, ok := replAgentStartNext(rows, &a.repl.update, time.Now(), silent); ok {
+		here := replAgentStartsHere(replAgentHost(row.Address))
+		local := !here && replSignInIsLocal(os.Getenv("USERDOMAIN"), computer)
 		user, password, remKey := "", "", ""
 		if vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(row.Address), row.ID, replAgentComputer(row)) {
 			user, password = heldUser, heldPassword
@@ -83,16 +100,22 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		if !(local && user == "") {
 			a.repl.serial++
 			a.mu.Unlock()
-			who := "your sign-in"
-			if remKey != "" {
-				who = user + ", the remembered account"
+			who := " with your sign-in"
+			if here {
+				who = " on this computer"
+			} else if remKey != "" {
+				who = " with " + user + ", the remembered account"
 			} else if user != "" {
-				who = user + ", the account its drive copies use"
+				who = " with " + user + ", the account its drive copies use"
 			}
-			a.replRunPushOpt("Start", row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), false, false, replAgentComputer(row), remKey, fmt.Sprintf("its agent has refused connections since %s, so its service is not running; starting it with %s, without reinstalling it", uiClock(row.Live.LastContact), who))
+			why := "has refused connections since " + uiClock(row.Live.LastContact) + ", so its service is not running"
+			if !replAgentNotRunning(row) {
+				why = "has not answered since " + uiClock(row.Live.LastContact) + " although the server does, so its service may not be running"
+			}
+			a.replRunPushOpt("Start", row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), false, false, replAgentComputer(row), remKey, "its agent "+why+"; starting it"+who+", without reinstalling it", a.replStartLog(row))
 			return
 		}
-		if a.repl.update.Errors[row.ID] != replStartNeedsAccountText {
+		if replAgentNotRunning(row) && a.repl.update.Errors[row.ID] != replStartNeedsAccountText {
 			a.repl.update.Errors[row.ID] = replStartNeedsAccountText
 			a.repl.serial++
 		}
@@ -181,15 +204,21 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 
 // replRunDirectUpdate updates one paired agent over its pinned TLS channel in
 // the background without WinRM or a Windows password.
-func (a *application) replRunDirectUpdate(console *replConsole, id, host, why string) {
+func (a *application) replRunDirectUpdate(console *replConsole, id, host, why string) bool {
+	return a.replRunDirectUpdateAsked(console, id, host, why, time.Time{})
+}
+
+// replRunDirectUpdateAsked reports whether the update started. asked is when
+// it was first asked for, kept when the agent turns out to be copying.
+func (a *application) replRunDirectUpdateAsked(console *replConsole, id, host, why string, asked time.Time) bool {
 	if !a.beginCriticalOperation() {
-		return
+		return false
 	}
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
 		a.endCriticalOperation()
-		return
+		return false
 	}
 	if a.repl.update.Errors == nil {
 		a.repl.update.Errors = map[string]string{}
@@ -206,17 +235,22 @@ func (a *application) replRunDirectUpdate(console *replConsole, id, host, why st
 		err := a.replDirectUpdateOne(ctx, console, id, host, a.replLog)
 		a.mu.Lock()
 		a.repl.pushing, a.repl.cancel, a.repl.update.Running = false, nil, ""
-		if err != nil {
+		if replUpdateIsBusy(err) {
+			a.replQueueUpdateLocked(id, replDeferredUpdate{Host: host, Port: replAgentPort, DirectUpdate: true, At: asked, Retry: time.Now().Add(replBusyRetry)})
+		} else if err != nil {
 			a.repl.update.Errors[id] = err.Error()
 		} else {
 			delete(a.repl.update.Errors, id)
 		}
 		a.repl.serial++
 		a.mu.Unlock()
-		if err != nil {
+		if replUpdateIsBusy(err) {
+			a.replLog(replUpdateBusyLog(host, err))
+		} else if err != nil {
 			a.replLog(fmt.Sprintf("%s: the agent was not updated: %v.", host, err))
 		}
 	}()
+	return true
 }
 
 // replRunUpdate pushes this console's version to one agent in the
@@ -233,15 +267,32 @@ func (a *application) replRunPush(mode, id, host, user, password string, port in
 	a.replRunPushOpt(mode, id, host, user, password, port, false, false, "", "", why)
 }
 
-func (a *application) replRunPushOpt(mode, id, host, user, password string, port int, remember, typed bool, agentComputer, remKey, why string) {
+// replStartLog also writes the lines of an agent's start to the logs of its
+// jobs, which are kept when the application closes, and names the server
+// where the address says nothing, such as 127.0.0.1 (rule 523).
+func (a *application) replStartLog(row replAgentRow) func(string) {
+	return func(line string) {
+		line = replNamedLine(line, replAgentHost(row.Address), replAgentComputer(row))
+		a.replLog(line)
+		for _, j := range row.Live.Jobs {
+			a.jobLogs().Append(j.Spec.ID, uiLogStamp(time.Now())+" "+line)
+		}
+	}
+}
+
+func (a *application) replRunPushOpt(mode, id, host, user, password string, port int, remember, typed bool, agentComputer, remKey, why string, log ...func(string)) bool {
+	say := a.replLog
+	if len(log) > 0 {
+		say = log[0]
+	}
 	if !a.beginCriticalOperation() {
-		return
+		return false
 	}
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
 		a.endCriticalOperation()
-		return
+		return false
 	}
 	if a.repl.update.Errors == nil {
 		a.repl.update.Errors = map[string]string{}
@@ -252,9 +303,9 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 	a.repl.serial++
 	a.mu.Unlock()
 	if mode == "Pair" || mode == "Start" {
-		a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on.", host, why))
+		say(fmt.Sprintf("%s: %s. Its jobs carry on.", host, why))
 	} else {
-		a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on after the update.", host, why))
+		say(fmt.Sprintf("%s: %s. Its jobs carry on after the update.", host, why))
 	}
 	go func() {
 		defer a.endCriticalOperation()
@@ -266,27 +317,27 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 			store := a.vcRememberStore()
 			if typed && remember {
 				if serr := store.SetEnabled(true); serr != nil {
-					a.replLog(host + ": Remember sign-ins could not be enabled: " + serr.Error())
+					say(host + ": Remember sign-ins could not be enabled: " + serr.Error())
 				}
 			}
 			if store.Enabled() {
 				if replRememberPushAccount(store, host, user, password, os.Getenv("COMPUTERNAME"), time.Now()) {
 					if typed && remember {
-						a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
+						say("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
 					}
 				} else if typed && remember {
 					if !vsDomainAccount(user, host, os.Getenv("COMPUTERNAME")) {
-						a.replLog(host + ": " + user + " was not remembered because only domain accounts (DOMAIN\\user or user@domain.tld) are saved for remote pushes.")
+						say(host + ": " + user + " was not remembered because only domain accounts (DOMAIN\\user or user@domain.tld) are saved for remote pushes.")
 					} else {
-						a.replLog(host + ": the remembered sign-in for " + user + " could not be saved to Settings\\vcenter-signins.json.")
+						say(host + ": the remembered sign-in for " + user + " could not be saved to Settings\\vcenter-signins.json.")
 					}
 				}
 			}
 		}
-		err := a.replPushOneModeAuth(ctx, mode, host, user, password, port, a.replLog, saveCreds)
+		err := a.replPushOneModeAuth(ctx, mode, host, user, password, port, say, saveCreds)
 		if err == nil && user != "" && password != "" {
 			if typed && a.vsOfferAgentPassword(host, id, agentComputer, user, password) {
-				a.replLog(host + ": the drive copies use " + user + " too, so they have its password now.")
+				say(host + ": the drive copies use " + user + " too, so they have its password now.")
 			}
 		} else if err != nil && remKey != "" && replPushAuthRefused(err) {
 			_ = a.vcRememberStore().Forget(remKey, "The remembered account "+user+" for "+host+" was refused, so it was forgotten. Type the account again.")
@@ -301,17 +352,89 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 		a.repl.serial++
 		a.mu.Unlock()
 		if err != nil && mode == "Start" {
-			a.replLog(fmt.Sprintf("%s: the agent service was not started: %v. Press Start agent in its row to use another account.", host, err))
+			say(fmt.Sprintf("%s: the agent service was not started: %v. Press Start agent in its row to use another account.", host, err))
 		} else if err != nil && mode == "Pair" {
-			a.replLog(fmt.Sprintf("%s: the agent was not paired again: %v. Press Pair again in its row to use another account.", host, err))
+			say(fmt.Sprintf("%s: the agent was not paired again: %v. Press Pair again in its row to use another account.", host, err))
 		} else if err != nil {
-			a.replLog(fmt.Sprintf("%s: the agent was not updated: %v. Press Update agent in its row to use another account.", host, err))
+			say(fmt.Sprintf("%s: the agent was not updated: %v. Press Update agent in its row to use another account.", host, err))
 		} else if mode == "Start" {
 			// replWaitAgentPort said it.
 		} else if mode == "Pair" {
-			a.replLog(fmt.Sprintf("%s: the agent takes this console's key again.", host))
+			say(fmt.Sprintf("%s: the agent takes this console's key again.", host))
 		} else {
-			a.replLog(fmt.Sprintf("%s: the agent is updated to %s.", host, appVersion))
+			say(fmt.Sprintf("%s: the agent is updated to %s.", host, appVersion))
 		}
 	}()
+	return true
+}
+
+// replKeepHolds looks after the jobs paused for an agent update (rule 375):
+// it resumes those no update waits for any more, also after the console was
+// closed in the middle, and holds the idle jobs of an agent on which some job
+// is always copying, so the update gets its turn.
+func (a *application) replKeepHolds(console *replConsole, rows []replAgentRow) {
+	holds := a.replHolds()
+	if !holds.mu.TryLock() {
+		return // an update is using them
+	}
+	defer holds.mu.Unlock()
+	a.mu.Lock()
+	waiting := map[string]time.Time{}
+	for id, wait := range a.repl.update.Waiting {
+		waiting[id] = wait.At
+	}
+	busy := a.repl.pushing || a.closing
+	a.mu.Unlock()
+	if busy {
+		return
+	}
+	for _, row := range rows {
+		asked, waits := waiting[row.ID]
+		if !row.Live.Reachable || !waits && len(holds.Jobs[row.ID]) == 0 {
+			continue
+		}
+		client, err := console.Client(row.ID)
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		if waits && replUpdateDrain(row, asked, time.Now()) {
+			a.replLog(replAgentHost(row.Address) + ": its jobs take turns copying, so those between rounds wait until the agent is updated.")
+			if err = holds.hold(ctx, client, row.ID, row.Live.Jobs, time.Now()); err != nil {
+				a.replLog(replAgentHost(row.Address) + ": " + err.Error())
+			}
+		} else if !waits || replUpdateCutoverNear(row.Live.Jobs, time.Now()) != "" {
+			_ = holds.release(ctx, client, row.ID)
+		}
+		cancel()
+	}
+}
+
+func (a *application) replUpdateMapsLocked() {
+	if a.repl.update.Tried == nil {
+		a.repl.update.Tried = map[string]time.Time{}
+		a.repl.update.Errors = map[string]string{}
+	}
+}
+
+// replAgentSilentStopped returns the agent that gives no answer although its
+// server does, or "". It connects, so it runs without a.mu.
+func (a *application) replAgentSilentStopped(rows []replAgentRow) string {
+	a.mu.Lock()
+	a.replUpdateMapsLocked()
+	row, ok := replAgentSilentNext(rows, &a.repl.update, time.Now())
+	if ok {
+		a.repl.update.Tried[row.ID+"|silent"] = time.Now()
+	}
+	a.mu.Unlock()
+	if host := replAgentHost(row.Address); ok && (replAgentStartsHere(host) || replServerAnswers(host)) {
+		return row.ID
+	}
+	return ""
+}
+
+// replAgentStartsHere reports an agent this window can start directly.
+func replAgentStartsHere(host string) bool {
+	computer, _ := os.Hostname()
+	return isAdministrator() && replAgentIsHere(host, computer, vmLocalAddresses())
 }

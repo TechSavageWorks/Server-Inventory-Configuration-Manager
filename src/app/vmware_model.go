@@ -200,8 +200,8 @@ type vmNIC struct {
 	ManualMAC   bool   `json:"manualMac"`
 	Connected   bool   `json:"connected"`
 	// NotConnecting is true when the adapter is set in VMware neither to
-	// be connected nor to connect at power on (someone turned it off on
-	// purpose). The new VM gets it with no switch, so a move does not put a
+	// be connected nor to connect at power on, or is on no switch on a
+	// Hyper-V host (someone turned it off on purpose). The new VM gets it with no switch, so a move does not put a
 	// spare adapter, and the address it may still hold, back on a network.
 	NotConnecting bool     `json:"notConnecting,omitempty"`
 	IPAddresses   []string `json:"ipAddresses"`
@@ -344,6 +344,7 @@ type vmOSClass struct {
 var (
 	vmWindowsServerYear = regexp.MustCompile(`(?i)windows\s+server\s+(2003|2008\s*r2|2008|2012\s*r2|2012|2016|2019|2022|2025)`)
 	vmWindowsClient     = regexp.MustCompile(`(?i)windows\s+(xp|vista|7|8\.1|8|10|11)\b`)
+	vmWindows64Only     = regexp.MustCompile(`(?i)windows\s+(server\s+(2008\s*r2|2012|2016|2019|2022|2025)|11\b)`)
 	vmLinuxPattern      = regexp.MustCompile(`(?i)linux|ubuntu|debian|red\s*hat|rhel|centos|rocky|alma|suse|sles|oracle|photon|fedora|amazon`)
 	vmLinuxVersion      = regexp.MustCompile(`(?i)(red hat enterprise linux|rhel|centos|rocky|alma|oracle linux|ubuntu|debian|suse linux enterprise|sles)[^0-9]*([0-9]+)`)
 )
@@ -424,6 +425,12 @@ func classifyGuestOS(vm vmMachine) vmOSClass {
 		}
 	case strings.Contains(lowerText, "freebsd"):
 		class.Family, class.Supported = "bsd", "legacy"
+	}
+	// A Hyper-V host reports the system's name without its width. A
+	// Generation 2 VM starts 64-bit systems only, and these Windows
+	// versions exist only as 64-bit.
+	if (vm.Source == vmSourceHyperV && vm.Generation >= 2) || vmWindows64Only.MatchString(name) {
+		class.Bits64 = true
 	}
 	return class
 }
@@ -728,9 +735,30 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		add(vmSeverityWarning, "independent-disk", "Independent disks are excluded from snapshots: "+strings.Join(independent, ", ")+".", "Snapshot-based migration and backup tools skip them. Make them dependent, or copy their data separately.")
 	}
 
-	if count := len(vm.Snapshots); count > 0 {
-		oldest := vm.Snapshots[0].Created
-		for _, snapshot := range vm.Snapshots {
+	if hyperV {
+		unread := []string{}
+		for _, disk := range vm.Disks {
+			if disk.CapacityBytes <= 0 && disk.RDM == "" {
+				unread = append(unread, disk.Label)
+			}
+		}
+		if len(unread) > 0 {
+			add(vmSeverityWarning, "disk-unread", "Hyper-V did not give the size of "+strings.Join(unread, ", ")+".", "Read the Hyper-V host again, when no backup or copy of this VM is running.")
+		}
+	}
+	// This application's own checkpoint belongs to a copy and is removed by it.
+	snapshots := []vmSnapshot{}
+	for _, snapshot := range vm.Snapshots {
+		if !hyperV || snapshot.Name != hypervCheckpointName {
+			snapshots = append(snapshots, snapshot)
+		}
+	}
+	if len(snapshots) < len(vm.Snapshots) {
+		add(vmSeverityInfo, "copy-checkpoint", "This application's checkpoint of a running copy is open.", "The copy removes it when it ends.")
+	}
+	if count := len(snapshots); count > 0 {
+		oldest := snapshots[0].Created
+		for _, snapshot := range snapshots {
 			if !snapshot.Created.IsZero() && (oldest.IsZero() || snapshot.Created.Before(oldest)) {
 				oldest = snapshot.Created
 			}
@@ -743,7 +771,7 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 			}
 		}
 		backup := []string{}
-		for _, snapshot := range vm.Snapshots {
+		for _, snapshot := range snapshots {
 			if vmBackupSnapshotPattern.MatchString(snapshot.Name) {
 				backup = append(backup, snapshot.Name)
 			}

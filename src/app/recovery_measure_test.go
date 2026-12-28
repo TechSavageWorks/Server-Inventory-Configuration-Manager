@@ -47,7 +47,7 @@ func loadCommand(t *testing.T, data string, code int, flags ...string) loadRepor
 	}
 	returnOK(t, json.Unmarshal(out.Bytes(), &result))
 	if got != code || result.OK != (code == cliExitOK) || result.Command != "recovery-measure" || strings.Contains(out.String(), "secret-value") {
-		t.Fatalf("unexpected measurement result or input disclosure, exit %d, wanted %d", got, code)
+		t.Fatalf("unexpected measurement result or input disclosure, exit %d, wanted %d: %q", got, code, result.Report.Problems)
 	}
 	return result.Report
 }

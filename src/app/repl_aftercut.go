@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -46,6 +47,7 @@ type acShare struct {
 type acFacts struct {
 	Answered  bool
 	AnswerErr string
+	Starting  bool   // the restart into the moved server was only minutes ago
 	Address   string // the address the agent answered at
 	Computer  string // the computer name the agent reports
 	Expected  string // the old server's name
@@ -95,6 +97,95 @@ type acFacts struct {
 	SweepDrives []string
 	Sweep       *vsSweepStatus
 	SweepErr    string
+	// SweepWanted says that the cutover's choice included that read, so its
+	// row shows even when nothing says which drives to read (rule 429).
+	SweepWanted bool
+}
+
+// acStartTime is how long after its restart a moved server may take to answer
+// before the checks call that a failure (rule 422): Windows sets up the new
+// hardware, and may restart once more.
+const acStartTime = 15 * time.Minute
+
+// acStarting says whether this console's cutover of the job restarted the
+// target into the moved server only minutes ago.
+func acStarting(v *lcView, agent, job string, now time.Time) bool {
+	if v == nil || v.Job != job || agent != "" && v.Agent != "" && v.Agent != agent || !v.RolledBack.IsZero() {
+		return false
+	}
+	for _, s := range v.Steps {
+		if s.ID == "restart" && !s.StartedAt.IsZero() && (s.State == "done" || s.State == "running") {
+			age := now.Sub(s.StartedAt)
+			return age >= 0 && age < acStartTime
+		}
+	}
+	return false
+}
+
+// acCutover finds the record of a job's cutover for the after-cutover checks
+// and says whether the moved server is still starting (rule 423). A console
+// on another computer holds no record of its own: the cutover ran on the
+// target, so the record is the one its Target Service last reported. That
+// answer can be from just before the restart, because the target goes away
+// with it, so a cutover that was past the old server's shutdown when the
+// target was last heard counts as starting too.
+func acCutover(own *lcView, targets []replTargetRow, agent, job string, now time.Time) (*lcView, bool) {
+	mine := func(v *lcView) bool {
+		return v != nil && v.Job == job && (agent == "" || v.Agent == "" || v.Agent == agent)
+	}
+	var cut *lcView
+	var live replTargetLive
+	if mine(own) {
+		cut = own
+	}
+	for _, t := range targets {
+		if t.Live.Info == nil || !mine(t.Live.Info.LiveCut) {
+			continue
+		}
+		if v := t.Live.Info.LiveCut; cut == nil || v.Started.After(cut.Started) {
+			cut, live = v, t.Live
+		}
+	}
+	if acStarting(cut, agent, job, now) {
+		return cut, true
+	}
+	if cut == nil || !cut.Running || live.Reachable || !cut.RolledBack.IsZero() || now.Sub(live.LastContact) >= acStartTime {
+		return cut, false
+	}
+	for _, s := range cut.Steps {
+		if s.ID == "shutdown" && s.State == "done" {
+			return cut, true
+		}
+	}
+	return cut, false
+}
+
+// acSweepWanted says whether the job's cutover chose the read after the
+// restart and copied drives as files, so that its row has to show (rule 429).
+func acSweepWanted(v *lcView, agent, job string) bool {
+	if v == nil || v.Job != job || (agent != "" && v.Agent != "" && v.Agent != agent) || v.FinalVerify != vsVerifyAfter || !v.RolledBack.IsZero() {
+		return false
+	}
+	for _, s := range v.Steps {
+		if s.ID == "drives" {
+			return true
+		}
+	}
+	return false
+}
+
+// acDrivePlan is the job's drive plan: this console's own, or the one a
+// target last reported when the cutover ran there (rule 429).
+func acDrivePlan(own *vsPlan, targets []replTargetRow, agent, job string) *vsPlan {
+	if own != nil && own.Job == job {
+		return own
+	}
+	for _, t := range targets {
+		if t.Live.Info != nil && volSyncPlanMatchesJob(t.Live.Info.VolSyncPlan, agent, job) {
+			return t.Live.Info.VolSyncPlan
+		}
+	}
+	return nil
 }
 
 // acSweepDrives lists the drives the after-cutover checks have the moved
@@ -144,10 +235,15 @@ func acSweepStart(st vsSweepStatus, again bool) bool {
 // acSweepRow is the read sweep's row of the after-cutover checks, in plain
 // words, with Check again (fix "readsweep").
 func acSweepRow(f acFacts) (acCheck, bool) {
-	if len(f.SweepDrives) == 0 {
+	if len(f.SweepDrives) == 0 && !f.SweepWanted {
 		return acCheck{}, false
 	}
 	row := acCheck{ID: "readsweep", Area: "identity", Name: "Every copied file reads on the moved server", Fix: "readsweep"}
+	if len(f.SweepDrives) == 0 {
+		row.Result, row.Fix = "warn", ""
+		row.Evidence = "The read of every copied file after the restart was chosen, but it did not run: the cutover's record does not say which drives were copied. The copy was checked before the restart as usual. Open some files on the copied drives to be sure."
+		return row, true
+	}
 	if f.SweepErr != "" || f.Sweep == nil {
 		row.Result = "warn"
 		row.Evidence = "The moved server's agent could not start reading the copied files of " + strings.Join(lcUpperLetters(f.SweepDrives), ", ") + " (" + strings.TrimSuffix(orText(f.SweepErr, "no answer"), ".") + "). Update its agent if it is older than this console, then choose Check again."
@@ -256,6 +352,10 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		if why == "" {
 			why = "no answer"
 		}
+		if f.Starting {
+			add("answers", "identity", "Moved server answers", "running", "The moved server is still starting, so its agent does not answer yet ("+why+"). If its new network adapter has no address, it gets the old one back and restarts once more by itself. This is checked again until it answers.", "")
+			return out
+		}
 		add("answers", "identity", "Moved server answers", "fail", "Its agent does not answer yet ("+why+"). It answers once the moved server has started; check again in a minute.", "network")
 		return out
 	}
@@ -333,6 +433,11 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 			case state == "":
 				allRunning = false
 				add("svc:"+name, "services", name, "fail", "Not found on the moved server.", "")
+			case f.Starting && f.Identity == "moved":
+				// Rule 423: the services start one after another, some
+				// only after the first start's own steps.
+				allRunning = false
+				add("svc:"+name, "services", name, "running", "Not running yet ("+strings.ToLower(state)+"). The moved server is still starting its services. This is checked again by itself.", "")
 			default:
 				allRunning = false
 				add("svc:"+name, "services", name, "fail", state+". Start it on the moved server.", "")
@@ -428,15 +533,17 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 			add(id, "apps", name, "warn", "Signed in, but "+r.Text+".", "")
 		case r.Login:
 			add(id, "apps", name, "warn", "SQL Server answers, but this Windows sign-in has no SQL login, so its databases were not read: "+r.Text, "")
+		case acSQLNameLookup(r, f.Services):
+			add(id, "apps", name, "warn", "Its service runs on the moved server, but this computer could not look up the instance by name, so its databases were not read. That lookup needs the SQL Server Browser service and UDP port 1434 open in the server's firewall. If this computer could not reach it by name on the old server either, the move did not cause it. ("+strings.TrimSuffix(r.Text, ".")+".)", "")
 		default:
 			add(id, "apps", name, "fail", "Could not sign in: "+r.Text, "")
 		}
 	}
 	switch f.Trust {
-	case "ok":
+	case "ok", "pdc":
 		add("trust", "identity", "Domain trust", "pass", f.TrustText, "")
 	case "broken":
-		add("trust", "identity", "Domain trust", "fail", f.TrustText+" Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server).", "")
+		add("trust", "identity", "Domain trust", "fail", f.TrustText+acTrustFix(f.TrustText), "")
 	case "unknown":
 		add("trust", "identity", "Domain trust", "warn", "Could not check: "+f.TrustText, "")
 	}
@@ -462,6 +569,16 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 	}
 	return out
 }
+
+// acSQLNameLookup says that a sign-in ended at looking up a named instance
+// (SQL Server's network error 26) while the instance's own service runs: the
+// way to the SQL Server Browser is closed, not the database (rule 430).
+func acSQLNameLookup(r acSQLResult, services map[string]string) bool {
+	_, instance, named := strings.Cut(r.Instance, `\`)
+	return named && acSQLError26.MatchString(r.Text) && strings.EqualFold(services["mssql$"+strings.ToLower(instance)], "Running")
+}
+
+var acSQLError26 = regexp.MustCompile(`(?i)\berror:? 26\b`)
 
 func acLetters(letters []string) string {
 	if len(letters) == 0 {
@@ -606,10 +723,13 @@ func lmPickOwnEntry(entries []permBootEntry, current string) (string, error) {
 
 // lmState is what a live move's rollback sees at the server's address.
 type lmState struct {
-	Review        string            `json:"review,omitempty"`
-	CutoverAt     time.Time         `json:"cutoverAt,omitempty"`
-	Restoring     bool              `json:"restoring,omitempty"`
-	PowerReady    bool              `json:"powerReady,omitempty"`
+	Review     string    `json:"review,omitempty"`
+	CutoverAt  time.Time `json:"cutoverAt,omitempty"`
+	Restoring  bool      `json:"restoring,omitempty"`
+	PowerReady bool      `json:"powerReady,omitempty"`
+	// PowerWay is how this console can turn the old server on now: "vm",
+	// "wake" or "none". It is no part of the review.
+	PowerWay      string            `json:"powerWay,omitempty"`
 	OtherMove     bool              `json:"otherMove,omitempty"`
 	Answering     bool              `json:"answering"`
 	Error         string            `json:"error,omitempty"`
@@ -621,6 +741,29 @@ type lmState struct {
 	Services      []string          `json:"services,omitempty"`
 	ServiceStates map[string]string `json:"serviceStates,omitempty"`
 	Note          string            `json:"note,omitempty"`
+	// RunsFromCopy: it runs from a virtual disk copy (rule 346).
+	RunsFromCopy bool `json:"runsFromCopy,omitempty"`
+	// NeverStarted: the target says that it never started as the moved
+	// server, so there is no new data on it. Settled: it cannot start as
+	// that server by itself either, so nobody has to check that it is off
+	// (rule 445).
+	NeverStarted bool `json:"neverStarted,omitempty"`
+	Settled      bool `json:"settled,omitempty"`
+	// Untold: this roll back could not tell the target.
+	Untold bool `json:"untold,omitempty"`
+	// CutRuns: the cutover still runs on the target and would restart it.
+	CutRuns bool `json:"cutRuns,omitempty"`
+}
+
+// lmSettle takes over what the target knows of itself, v as read just now.
+// A target that still works on the cutover, or would start as the moved
+// server next, can be that server a moment later, so it settles nothing (lab,
+// 2026-12-24: "never started" was shown while it started).
+func (st *lmState) lmSettle(v *lcView, job string) {
+	mine := v != nil && v.Job == job && !st.Moved && !st.OtherMove
+	st.CutRuns = mine && v.Running
+	st.NeverStarted = mine && v.NeverStarted && !v.Running && !v.Armed
+	st.Settled = st.NeverStarted
 }
 
 // Bind the review to the endpoint, role and cutover observed in this
@@ -650,10 +793,13 @@ func lmReview(action, writes string, isolated bool, st lmState) string {
 	if action == "power" && (!st.PowerReady || st.Answering) {
 		return "Verify the previous cutover and confirm the old server is still off before starting it."
 	}
-	if writes != "none" && writes != "saved" {
+	if action == "power" && st.CutRuns {
+		return "The cutover still runs on the target and restarts it as the moved server. Choose Stop the cutover first."
+	}
+	if writes != "none" && writes != "saved" && !st.NeverStarted {
 		return "Account for writes on the moved server first. A rollback does not copy them back."
 	}
-	if (action == "power" || action == "rollback") && !isolated {
+	if (action == "power" || action == "rollback") && !isolated && !st.Settled {
 		return "Confirm at the console that the moved server is off or isolated. A missing reply is not enough."
 	}
 	if action == "leave" && st.JobState != replStateCutDone {
@@ -688,6 +834,30 @@ func lmRollbackRefusal(st lmState, oldConfirmed bool) string {
 		return "Its agent is too old to say whether it is the old server or the moved one. Tick that the old server is the one turned on, then try again."
 	}
 	return ""
+}
+
+// lmRollbackRetry: the old server's job was already rolled back (paused,
+// with the cutover it rolled back on record), so Roll back again only tells
+// the target servers again, which the first try's note asks for. Rule 358:
+// the lab's first try found the target's receiver off, and the repeat was
+// refused as "not cut over", so the target never learned of it. A job that
+// was resumed meanwhile counts too: its target still holds the copy, so no
+// round can finish until it is told (rule 398).
+func lmRollbackRetry(st lmState) bool {
+	return st.Answering && !st.Moved && !st.OtherMove && (st.JobState == replStatePaused || st.JobState == replStateHeld || lcReplicates(st.JobState)) && !st.CutoverAt.IsZero()
+}
+
+// lmTellNow says whether a target that did not answer during a rollback is
+// told of it now, and whether to stop trying: only while the old server
+// itself still says that the very cutover at was rolled back.
+func lmTellNow(st lmState, at time.Time) (tell, stop bool) {
+	if !st.Answering || st.Error != "" {
+		return false, false
+	}
+	if lmRollbackRetry(st) && st.CutoverAt.Equal(at) {
+		return true, false
+	}
+	return false, true
 }
 
 // lmNewAgent: agents from 3.5.84 report movedFor in hello, so silence means
@@ -800,7 +970,16 @@ func lmSourceKind(vm *vmMachine) string {
 	return vm.Source
 }
 
-// acTrustVerdict reads acTrust's output: the domain line, then nltest's.
+// acTrustFix says what to do about a trust that does not work.
+func acTrustFix(text string) string {
+	if strings.Contains(strings.ToUpper(text), "NO_LOGON_SERVERS") {
+		return " The moved server found no domain controller. Check its network connection and its DNS servers, then check again."
+	}
+	return " Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server)."
+}
+
+// acTrustVerdict reads acTrust's output: the domain line, then nltest's
+// answers. The last one counts.
 func acTrustVerdict(text string) (string, string) {
 	text = strings.ReplaceAll(text, "\r", "")
 	lines := strings.Split(strings.TrimSpace(text), "\n")
@@ -811,6 +990,8 @@ func acTrustVerdict(text string) (string, string) {
 	switch {
 	case first == "WORKGROUP":
 		return "workgroup", ""
+	case strings.HasPrefix(first, "PDC "):
+		return "pdc", "It is the PDC emulator of " + strings.TrimSpace(strings.TrimPrefix(first, "PDC ")) + ", which keeps no secure channel to its own domain (nltest answers ERROR_NO_SUCH_DOMAIN on every PDC). The replication rows show whether it works with the other DCs."
 	case strings.HasPrefix(first, "UNKNOWN"):
 		return "unknown", strings.TrimSpace(strings.TrimPrefix(first, "UNKNOWN"))
 	case !strings.HasPrefix(first, "DOMAIN "):

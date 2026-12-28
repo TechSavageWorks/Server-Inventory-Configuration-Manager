@@ -445,3 +445,96 @@ func TestQEMUAcceptsEveryOutput(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// vmNamedDisk is an image that describes itself as a disk of this computer.
+type vmNamedDisk struct {
+	vmDiskImage
+	name string
+}
+
+func (d vmNamedDisk) Describe() string { return d.name }
+
+// A stopped or finished copy of a disk of this computer goes on into the same
+// file, and another disk is refused (rule 517).
+func TestCopyOfAPhysicalDiskGoesOnAfterAStop(t *testing.T) {
+	folder := t.TempDir()
+	source := vmWriteTestFile(t, filepath.Join(folder, "source.img"), vmConvertTestData(t))
+	target := filepath.Join(folder, "own.vhdx")
+	const path = `\\.\PhysicalDrive0`
+	open := func() vmDiskImage { return vmNamedDisk{vmMustOpen(t, source), vmThisDiskName("0")} }
+	ctx, cancel := context.WithCancel(context.Background())
+	stopping := &vmStopAfterSource{vmDiskImage: open(), after: 20, cancel: cancel}
+	_, err := vmConvertImage(ctx, stopping, target, vmDiskFormatVHDX, vmConvertOptions{chunkSize: 1 << 20})
+	stopping.Close()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected a stop, got %v", err)
+	}
+	for _, step := range []string{"after a stop", "after a finished copy"} {
+		if err := vmConvertTargetRefused(path, target, vmDiskFormatVHDX); err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		image := open()
+		result, err := vmConvertImage(context.Background(), image, target, vmDiskFormatVHDX, vmConvertOptions{chunkSize: 1 << 20, Verify: true})
+		image.Close()
+		if err != nil || !result.Resumed {
+			t.Fatalf("%s: %+v, %v", step, result, err)
+		}
+	}
+	if err := vmConvertTargetRefused(`\\.\PhysicalDrive1`, target, vmDiskFormatVHDX); err == nil || !strings.Contains(err.Error(), vmThisDiskName("0")) {
+		t.Fatalf("another disk was taken: %v", err)
+	}
+}
+
+// The suggested name is never a file of the source, and a source is never
+// taken as the target, however its path is written (rule 527).
+func TestConvertNeverSuggestsOrTakesItsSource(t *testing.T) {
+	dir := t.TempDir()
+	disk := filepath.Join(dir, "src.vhdx")
+	writer, err := createDiskWriter(vmDiskFormatVHDX, disk, 8<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	flat := filepath.Join(dir, "esx-flat.vmdk")
+	if err := os.WriteFile(flat, make([]byte, 1<<20), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ source, format, want string }{
+		{disk, vmDiskFormatVHDX, "src-converted.vhdx"},
+		{disk, vmDiskFormatQCOW2, "src.qcow2"},
+		{flat, vmDiskFormatVMDKFlat, "esx-converted.vmdk"},
+		{flat, vmDiskFormatVHDX, "esx.vhdx"},
+	} {
+		got := vmConvertSuggestedTarget(vmDiskInfo{Path: c.source, Chain: []string{c.source}}, c.format)
+		if got != filepath.Join(dir, c.want) {
+			t.Errorf("%s as %s: %s, want %s", c.source, c.format, got, c.want)
+		}
+	}
+	before, err := os.ReadFile(disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := []string{disk, filepath.Join(dir, ".", "x", "..", "src.vhdx")}
+	link := filepath.Join(dir, "link.vhdx")
+	if os.Link(disk, link) == nil {
+		targets = append(targets, link)
+	}
+	for _, target := range targets {
+		if err := vmConvertTargetRefused(disk, target, vmDiskFormatVHDX); err == nil {
+			t.Errorf("%s was taken as the target", target)
+		}
+		// Even with a copy record of its own, so only the file itself tells.
+		if err := saveVMCopyState(&vmCopyState{Version: vmCopyStateVersion, Source: disk, Target: target, Size: 8 << 20, ChunkSize: vmCopyChunkSize, Hashes: []string{""}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := vmConvertDisk(context.Background(), disk, target, vmDiskFormatVHDX, vmConvertOptions{}); err == nil || !strings.Contains(err.Error(), "part of the source") {
+			t.Errorf("%s: %v", target, err)
+		}
+		os.Remove(vmCopyStatePath(target))
+	}
+	if after, err := os.ReadFile(disk); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("the source changed: %v", err)
+	}
+}

@@ -60,3 +60,22 @@ func TestReceiverMediaTakesVirtIOOnlyForKVMWithoutAFolder(t *testing.T) {
 		t.Error("a chosen folder, Hyper-V and physical servers take no download")
 	}
 }
+
+// Rule 394: only Hyper-V and VMware skip the check for VirtIO drivers.
+func TestOnlyKnownHardwareSkipsTheVirtIOCheck(t *testing.T) {
+	for hardware, want := range map[string]bool{
+		"Microsoft Corporation | Virtual Machine | American Megatrends Inc. | 090008": false,
+		"VMware, Inc. | VMware7,1 | VMware, Inc. | VMW71.00V":                         false,
+		"QEMU | Standard PC (Q35 + ICH9, 2009) | SeaBIOS | rel-1.16":                  true,
+		"Scale Computing | HC3 | SeaBIOS | 1.0":                                       true,
+		"Microsoft Corporation | Virtual Machine | Proxmox | 4":                       true,
+		"Nutanix | AHV | SeaBIOS | 1":                                                 true,
+		"Dell Inc. | PowerEdge R640 | Dell Inc. | 2.1":                                true,
+		"Microsoft Corporation | Surface Pro | Microsoft Corporation | 1":             true,
+		"": true,
+	} {
+		if got := bhMayNeedVirtIO(hardware); got != want {
+			t.Errorf("%q: %v", hardware, got)
+		}
+	}
+}

@@ -64,6 +64,38 @@ type bhFacts struct {
 	WinRE       *sfWinRE        `json:"winre,omitempty"`
 }
 
+// bhParseResult reads Switch-ToCopy.ps1's Result.json (rule 337). Any
+// output a PowerShell function leaves on the pipeline becomes part of its
+// return value, so Write-Result (Invoke-Prepare) can write an array with
+// the result object last: that object is the answer.
+func bhParseResult(data []byte) (bhResult, error) {
+	var result bhResult
+	data = []byte(strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff")))
+	err := json.Unmarshal(data, &result)
+	if err == nil {
+		return result, nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(data, &items) != nil {
+		return bhResult{}, err
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		var probe map[string]json.RawMessage
+		if json.Unmarshal(items[i], &probe) != nil {
+			continue
+		}
+		if _, ok := probe["ok"]; !ok {
+			continue
+		}
+		var last bhResult
+		if e := json.Unmarshal(items[i], &last); e != nil {
+			return bhResult{}, e
+		}
+		return last, nil
+	}
+	return bhResult{}, err
+}
+
 // bhResult is the script's answer for any mode.
 type bhResult struct {
 	OK           bool                `json:"ok"`
@@ -97,6 +129,11 @@ type bhRecord struct {
 	PreparedBy string    `json:"preparedBy,omitempty"`
 	RestartAt  time.Time `json:"restartAt,omitempty"`
 	Removed    bool      `json:"removed,omitempty"`
+	// NeverRan: rolled back before this computer started from the copy.
+	NeverRan bool `json:"neverRan,omitempty"`
+	// Disarmed: its cutover was stopped, so the next start is this computer's
+	// own Windows until the cutover is continued (rule 447).
+	Disarmed bool `json:"disarmed,omitempty"`
 	// Data are the server's other disks, attached at every start of the
 	// moved server (AGENTS.md rule 214).
 	Data []string `json:"data,omitempty"`
@@ -279,6 +316,16 @@ func bhUndoAllowed(r *bhRecord) *userMsg {
 	return nil
 }
 
+// bhRollbackReleases says whether Roll back the move removes this
+// computer's boot entry for job and releases the copy it holds (rule 344).
+// The caller has already refused while this computer runs from a copy, so a
+// recorded restart only means the computer started from the copy before and
+// was switched back to its own Windows: the entry and the hold go then too,
+// or no later round ever copies that disk again.
+func bhRollbackReleases(rec *bhRecord, job string) bool {
+	return rec != nil && job != "" && rec.Job == job && bhUndoAllowed(rec) == nil
+}
+
 func bhB64(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
 
 // bhHoldReason holds a prepared copy on the receiver, so no later round
@@ -410,4 +457,14 @@ func bhAttachFiles() map[string]string {
 		"Attach-CopyDisks.ps1": base64.StdEncoding.EncodeToString([]byte("\ufeff" + bhAttachScript)),
 		"Attach-CopyDisks.cmd": base64.StdEncoding.EncodeToString([]byte(bhAttachCmd)),
 	}
+}
+
+// replHeldMessage says why the target holds a copy (rule 344): a test VM
+// started from it, or the target was prepared to start from it as the moved
+// server, which only Roll back the move or Finish the move ends.
+func replHeldMessage(err error) string {
+	if err != nil && strings.Contains(err.Error(), bhHoldReason) {
+		return "Paused: the target was prepared to start from this copy as the moved server, so it keeps the copy as it is. Roll back the move (or Finish the rollback, when the old server already runs again) releases it, and rounds then resume by themselves."
+	}
+	return "Paused while a VM runs from the copy on the target (a test failover). Rounds resume by themselves when the test ends."
 }

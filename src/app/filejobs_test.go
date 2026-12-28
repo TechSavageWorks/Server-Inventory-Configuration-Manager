@@ -14,6 +14,11 @@ import (
 )
 
 type ffFake struct {
+	names         map[string]any // what ReadNames answers
+	spns          []string       // what AddNames and RemoveNames were given
+	namesFail     bool
+	namesStay     bool
+	shutFails     bool
 	mu            sync.Mutex
 	modes         []string
 	plans         []map[string]any
@@ -22,6 +27,7 @@ type ffFake struct {
 	calls         []string
 	dnsApply      [][]cxDNSChange
 	aliasFails    int
+	up            bool // the old server still answers
 	hasAddress    bool
 	dieAfterShare bool
 	shareTaken    bool
@@ -99,7 +105,7 @@ func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[str
 	f.calls = append(f.calls, mode)
 	switch mode {
 	case "Probe":
-		return map[string]any{"answers": false}, nil
+		return map[string]any{"answers": f.up}, nil
 	case "TakeAddress":
 		if f.hasAddress {
 			return map[string]any{"added": false, "adapter": "Ethernet"}, nil
@@ -112,6 +118,17 @@ func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[str
 			return nil, errors.New("netdom refused the name")
 		}
 		return map[string]any{"alias": "FS01", "on": "FS02"}, nil
+	case "ReadNames":
+		return f.names, nil
+	case "Shutdown":
+		if f.shutFails {
+			return nil, errors.New("Access is denied.(5)")
+		}
+	case "AddNames", "RemoveNames":
+		f.spns = append(f.spns, fmt.Sprint(mode, req["spns"]))
+		if f.namesFail && mode == "AddNames" || f.namesStay && mode == "RemoveNames" {
+			return nil, errors.New("access is denied")
+		}
 	case "ReadAlias":
 		return map[string]any{"present": f.aliasPresent}, nil
 	case "RemoveAlias":
@@ -1304,7 +1321,7 @@ func TestFileJobChangedOutsideTheApplicationNeverRuns(t *testing.T) {
 	if due := r2.Due(); len(due) != 0 {
 		t.Fatalf("a changed job must not be due: %v", due)
 	}
-	if err := r2.SetPaused(saved.ID, false); err != nil {
+	if err := r2.SetPaused(saved.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := r2.RunSync(saved.ID); err == nil || !strings.Contains(err.Error(), "no longer passes its checks") {
@@ -1477,4 +1494,347 @@ func TestFileJobUndoInterruptedByARestartIsUndoFailed(t *testing.T) {
 			t.Fatalf("%s: state %q, want undofailed", name, got)
 		}
 	}
+}
+
+// A folder keeps the names of the files its last copy left out, since the
+// message says they are listed; the next complete copy clears them.
+func TestFileJobKeepsTheNamesOfFilesNotCopied(t *testing.T) {
+	job := ffTestJob()
+	name := job.Items[0].Name
+	locked := ffFailedFile{Path: `\\FS01\Data\open.xlsx`, Code: 32, Error: "in use"}
+	job.applyResult(ffEngineResult{Shares: []ffShareResult{{Name: name, Status: "failed", Message: "1 file(s) could not be copied.",
+		Files: []uint64{9, 1, 7, 0, 1, 0}, Verify: &ffShareVerify{FailedFiles: []ffFailedFile{locked}}}}}, time.Now())
+	if it := job.Items[0]; it.FailedFiles != 1 || len(it.NotCopied) != 1 || it.NotCopied[0] != locked {
+		t.Fatalf("the file's name was not kept: %+v", it)
+	}
+	job.applyResult(ffEngineResult{Shares: []ffShareResult{{Name: name, Status: "succeeded",
+		Files: []uint64{9, 1, 8, 0, 0, 0}, Verify: &ffShareVerify{}}}}, time.Now())
+	if it := job.Items[0]; it.FailedFiles != 0 || len(it.NotCopied) != 0 {
+		t.Fatalf("a complete copy still lists files: %+v", it)
+	}
+}
+
+// ffFailOver runs a job's failover to its end.
+func ffFailOver(t *testing.T, r *ffRunner, id string, down bool) {
+	t.Helper()
+	p, err := r.Preview(id, down)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(id, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+}
+
+// Rule 481: a copy after an Undo mirrors the old server over the files users
+// saved on the new one (lab, 2026-12-26). None starts by itself, also after a
+// restart, and every way to start one needs a person's confirmation.
+func TestFileJobNothingCopiesAfterAnUndoUntilAllowed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file-jobs.json")
+	fake := &ffFake{}
+	r := newFFRunner(path, fake)
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	ffFailOver(t, r, saved.ID, false)
+	done := make(chan struct{})
+	if err := r.StartUndo(saved.ID, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	copies := len(fake.plans)
+	held := func(r *ffRunner, when string) {
+		t.Helper()
+		v := r.View()[0]
+		if v.State != "paused" || !v.CopyHeld || v.CopyRisk == "" || !v.Paused || !v.NextSync.IsZero() || len(r.Due()) != 0 {
+			t.Fatalf("%s: state %s held %v due %v", when, v.State, v.CopyHeld, r.Due())
+		}
+		for _, name := range []string{"", "FS09"} {
+			if r.SetPaused(saved.ID, false, name) == nil || r.SyncNow(saved.ID, name) == nil {
+				t.Fatalf("%s: copying started with confirmation %q", when, name)
+			}
+		}
+		if r.RunSync(saved.ID) == nil {
+			t.Fatalf("%s: a copy ran", when)
+		}
+		if _, err := r.Preview(saved.ID, false); err == nil || !strings.HasPrefix(err.Error(), "A final copy would delete or replace files saved on ") {
+			t.Fatalf("%s: a new failover's final copy must be refused: %v", when, err)
+		}
+		if _, err := r.Preview(saved.ID, true); err != nil {
+			t.Fatalf("%s: sharing the folders as they are copies nothing: %v", when, err)
+		}
+		if len(fake.plans) != copies {
+			t.Fatalf("%s: the engine ran", when)
+		}
+	}
+	held(r, "after the undo")
+	r = newFFRunner(path, fake)
+	held(r, "after a restart")
+	// A change of the job keeps the hold and cannot lift it.
+	edit := r.View()[0].ffJob
+	edit.Minutes, edit.Paused, edit.UndoneAt, edit.CopyBackAt = 30, false, time.Time{}, time.Now().Add(time.Hour)
+	if _, err := r.Save(edit, nil, "ADMIN01"); err != nil {
+		t.Fatal(err)
+	}
+	held(r, "after a change")
+	// An Undo by an earlier version left the job due at once.
+	r.mu.Lock()
+	r.jobs[0].Paused, r.jobs[0].NextSync = false, time.Now()
+	r.mu.Unlock()
+	held(r, "undone by an earlier version")
+	if err := r.SetPaused(saved.ID, false, "fs01"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Due()) != 1 || r.View()[0].CopyHeld {
+		t.Fatal("a confirmed start must copy")
+	}
+	if err := r.RunSync(saved.ID); err != nil || len(fake.plans) != copies+1 {
+		t.Fatalf("the allowed copy did not run: %v", err)
+	}
+	if v := r.View()[0]; v.State != "insync" || v.CopyHeld {
+		t.Fatalf("after the allowed copy: %+v", v.State)
+	}
+}
+
+// Rule 481: once a try has copied and shared the folders, failing over again
+// must not copy over what users saved since.
+func TestFileJobRetriedFailoverNeverCopiesAgain(t *testing.T) {
+	fake := &ffFake{aliasFails: 1}
+	r := newFFRunner(filepath.Join(t.TempDir(), "file-jobs.json"), fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "alias"}
+	saved, err := r.Save(job, &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	ffFailOver(t, r, saved.ID, false)
+	copies := len(fake.plans)
+	if v := r.View()[0]; v.State != "failoverfailed" || v.Undo == nil || !v.Undo.Copied {
+		t.Fatalf("the first try should stop at the name: %s %+v", v.State, v.Undo)
+	}
+	// Saved by a version that did not note it.
+	r.mu.Lock()
+	r.jobs[0].Undo.Copied = false
+	r.mu.Unlock()
+	if !r.View()[0].Kept {
+		t.Fatal("the page must know that the folders stay as they are")
+	}
+	// Nobody left the old server, so files saved there since would be missing.
+	if _, err := r.Preview(saved.ID, false); err == nil || !strings.Contains(err.Error(), "Undo failover") {
+		t.Fatalf("failing over again while users still have the old server: %v", err)
+	}
+	if v := r.View()[0]; !v.UndoFirst || !strings.Contains(v.FailoverError, "Undo failover") {
+		t.Fatalf("the job must say what to do: %q", v.FailoverError)
+	}
+	fake.up = true
+	if _, err := r.Preview(saved.ID, true); err == nil || !strings.Contains(err.Error(), "still answers") {
+		t.Fatalf("an old server that answers is not down: %v", err)
+	}
+	fake.up = false
+	if p, err := r.Preview(saved.ID, true); err != nil || !strings.Contains(p.Alert, "will be missing") {
+		t.Fatalf("the preview must name the loss: %v", err)
+	}
+	ffFailOver(t, r, saved.ID, true)
+	if v := r.View()[0]; v.State != "failedover" || len(v.Undo.Shares) == 0 {
+		t.Fatalf("the second try: %s %+v", v.State, v.Undo)
+	}
+	if len(fake.plans) != copies {
+		t.Fatal("the second try copied over the shared folders")
+	}
+}
+
+// An old server that accepts the shutdown and stays on can still take files
+// from users who have them open, so going on needs it off (rule 496).
+func TestFileJobShutdownThatNeverEndsAsksForUndo(t *testing.T) {
+	fake := &ffFake{up: true}
+	r := newFFRunner(filepath.Join(t.TempDir(), "file-jobs.json"), fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "alias", Shutdown: true}
+	saved, err := r.Save(job, &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	clock := time.Now()
+	r.now = func() time.Time { mu.Lock(); defer mu.Unlock(); clock = clock.Add(time.Minute * 11); return clock }
+	ffFailOver(t, r, saved.ID, false)
+	v := r.View()[0]
+	if v.State != "failoverfailed" || !v.UndoFirst || !v.Undo.ShutDown || !strings.Contains(v.FailoverError, "may still save") {
+		t.Fatalf("%s %+v %q", v.State, v.Undo, v.FailoverError)
+	}
+	if _, err := r.Preview(saved.ID, true); err == nil || !strings.Contains(err.Error(), "still answers") {
+		t.Fatalf("it is still on: %v", err)
+	}
+	fake.up = false
+	if p, err := r.Preview(saved.ID, true); err != nil || !strings.Contains(p.Alert, "will be missing") {
+		t.Fatalf("once it is off: %v", err)
+	}
+}
+
+// Rule 481: a try that made shares but whose copy did not match needs another
+// copy, and the preview says what that removes before anyone confirms.
+func TestFileJobRetryAfterADifferenceWarnsAboutSharedFolders(t *testing.T) {
+	r := newFFRunner(filepath.Join(t.TempDir(), "file-jobs.json"), &ffFake{})
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	warned := func() bool {
+		p, err := r.Preview(saved.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(p.Alert, "deletes or replaces files saved there")
+	}
+	if warned() {
+		t.Fatal("a first failover has nothing to lose there")
+	}
+	r.mu.Lock()
+	r.jobs[0].Undo = &ffUndo{Shares: []string{"Data"}}
+	r.jobs[0].FailoverError, r.jobs[0].StepsKind = "These folders still differ", "failover"
+	r.jobs[0].Steps = []ffStep{{ID: "copy", State: "failed"}}
+	r.mu.Unlock()
+	if !warned() {
+		t.Fatal("the preview must say what the second copy removes")
+	}
+}
+
+// A failover's DNS record lives 5 minutes, and Undo gives the old record its
+// own lifetime back (rule 489).
+func TestAFailoverDNSRecordIsShortLived(t *testing.T) {
+	plan := []cxDNSChange{{Op: "add", Type: "A", Name: "fs01", Data: "10.0.20.12"}, {Op: "remove", Type: "A", Name: "fs01", Data: "10.0.20.11"}}
+	sent := ffShortDNS(plan)
+	if sent[0].TTL != ffDNSTTL || sent[1].TTL != 0 || plan[0].TTL != 0 {
+		t.Fatalf("sent %+v, plan %+v", sent, plan)
+	}
+	sent[0].State, sent[1].State, sent[1].TTL = "done", "done", 1200
+	undo := cxDNSUndo(sent)
+	if len(undo) != 2 || undo[0].Op != "add" || undo[0].TTL != 1200 || undo[1].Op != "remove" || undo[1].TTL != 0 {
+		t.Fatalf("undo %+v", undo)
+	}
+}
+
+// In a domain the new server's account gets the service names of the old
+// name, and Undo takes away exactly those it added (rule 496).
+func TestFailoverLetsTheNewServerAnswerForTheOldName(t *testing.T) {
+	fake := &ffFake{names: map[string]any{"joined": true, "writable": true, "missing": []any{"cifs/fs01.example.com"}}}
+	r, id := ffDNSJob(t, fake)
+	p, err := r.Preview(id, true)
+	if err != nil || p.NameNote != "" || p.Steps[1].ID != "signin" || p.Steps[2].ID != "name" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	run := func(start func(func()) error) {
+		t.Helper()
+		done := make(chan struct{})
+		if err := start(func() { close(done) }); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+	}
+	fake.namesFail = true
+	run(func(f func()) error { return r.StartFailover(id, p.Hash, p.Confirm, f) })
+	v := r.View()[0]
+	if v.State == "failedover" || !strings.Contains(v.FailoverError, "access is denied") || v.Undo == nil || len(v.Undo.Names) != 1 {
+		t.Fatalf("a refused name stops the failover and keeps its Undo: %+v", v)
+	}
+	fake.namesFail = false
+	if p, err = r.Preview(id, true); err != nil {
+		t.Fatal(err)
+	}
+	run(func(f func()) error { return r.StartFailover(id, p.Hash, p.Confirm, f) })
+	if v = r.View()[0]; v.State != "failedover" {
+		t.Fatalf("%+v", v)
+	}
+	run(func(f func()) error { return r.StartUndo(id, p.Confirm, f) })
+	if v = r.View()[0]; v.Undo != nil || fake.spns[len(fake.spns)-1] != "RemoveNames[cifs/fs01.example.com]" {
+		t.Fatalf("undo %+v %v", v.Undo, fake.spns)
+	}
+}
+
+// An old server that refuses the shutdown keeps its DNS record, so its name
+// goes back to it by itself; otherwise nobody new opens the shares (lab,
+// 2026-12-27, rule 496).
+func TestARefusedShutdownGivesTheOldNameBack(t *testing.T) {
+	for _, stays := range []bool{false, true} {
+		fake := &ffFake{up: true, shutFails: true, namesStay: stays, names: map[string]any{"joined": true, "writable": true, "missing": []any{"cifs/fs01.example.com"}}}
+		r, id := ffDNSJob(t, fake)
+		r.mu.Lock()
+		r.jobs[0].Failover.Shutdown = true
+		r.mu.Unlock()
+		ffFailOver(t, r, id, false)
+		v := r.View()[0]
+		if len(fake.spns) != 2 || fake.spns[1] != "RemoveNames[cifs/fs01.example.com]" || !v.UndoFirst || !strings.Contains(v.FailoverError, "Access is denied") {
+			t.Fatalf("%v %q", fake.spns, v.FailoverError)
+		}
+		say := "Users still have"
+		if stays {
+			say = "by name fail until you undo"
+		}
+		if (len(v.Undo.Names) > 0) != stays || !strings.Contains(v.FailoverError, say) {
+			t.Fatalf("names %v, %q", v.Undo.Names, v.FailoverError)
+		}
+	}
+}
+
+func TestTheOldNameNoteSaysWhyUsersCouldNotOpenShares(t *testing.T) {
+	j := ffJob{Source: "FS01.example.com", Target: "FS02", Failover: ffFailover{Name: "dns"}}
+	missing := []any{"cifs/fs01"}
+	for want, answer := range map[string]map[string]any{
+		"":                     {"joined": false},
+		"FS09 (cifs/fs01)":     {"joined": true, "writable": true, "missing": missing, "others": []any{"FS09 (cifs/fs01)"}},
+		"domain administrator": {"joined": true, "writable": false, "missing": missing},
+	} {
+		got := ffNameNote(j, answer, nil)
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("want %q, got %q", want, got)
+		}
+	}
+	if got := ffNameNote(j, nil, errors.New("no answer")); !strings.Contains(got, "no answer") {
+		t.Error(got)
+	}
+	for _, c := range []struct {
+		job  ffJob
+		want string
+	}{
+		{j, "fs01,fs01.example.com"},
+		{ffJob{Source: "FS01", Failover: ffFailover{Name: "dns", DNSZone: "example.com"}}, "fs01,fs01.example.com"},
+		{ffJob{Source: "FS01", Failover: ffFailover{TakeAddress: true}}, "fs01"},
+		{ffJob{Source: "FS01", Failover: ffFailover{TakeAddress: true, Name: "alias"}}, ""},
+		{ffJob{Source: "10.0.20.11", Failover: ffFailover{Name: "dns"}}, ""},
+		{ffJob{Source: "FS01"}, ""},
+	} {
+		if got := strings.Join(ffOldNames(c.job), ","); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.job.Failover, got, c.want)
+		}
+	}
+}
+
+func ffDNSJob(t *testing.T, fake *ffFake) (*ffRunner, string) {
+	t.Helper()
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "dns", DNSServer: "dc01.example.com"}
+	r.lookup = func(string) ([]string, error) { return []string{"10.0.20.11"}, nil }
+	saved, err := r.Save(job, nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.RunSync(saved.ID)
+	return r, saved.ID
 }

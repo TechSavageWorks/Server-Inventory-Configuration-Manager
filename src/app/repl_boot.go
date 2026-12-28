@@ -31,6 +31,9 @@ const (
 // source and receiver, the precise copy and a digest of the local settings.
 // A copied Windows name, agent certificate or address alone is insufficient.
 type bootGrant struct {
+	// Only the foreground rehearsal binds a reviewed plan to this grant.
+	// Omit it for existing approvals so their receipts remain unchanged.
+	Rehearsal string    `json:"rehearsal,omitempty"`
 	Tag       string    `json:"tag"`
 	Operation string    `json:"operation"`
 	Revision  string    `json:"revision"`
@@ -65,10 +68,11 @@ type bootEvidence struct {
 
 // Only in the protected agent store. Never sent in job views or logs.
 type bootParcel struct {
-	Grant   bootGrant   `json:"grant"`
-	Profile bootNetwork `json:"profile"`
-	State   string      `json:"state"`
-	Started time.Time   `json:"started,omitempty"`
+	ShareSeal string      `json:"shareSeal,omitempty"`
+	Grant     bootGrant   `json:"grant"`
+	Profile   bootNetwork `json:"profile"`
+	State     string      `json:"state"`
+	Started   time.Time   `json:"started,omitempty"`
 }
 
 func bootNonce() (string, error) {
@@ -91,6 +95,9 @@ func (g bootGrant) role() string {
 }
 
 func (g bootGrant) valid() bool {
+	if g.Rehearsal != "" && !recoveryDigest(g.Rehearsal) {
+		return false
+	}
 	if !strings.HasPrefix(g.Operation, "rv") || g.Issued.IsZero() || g.From == g.To || g.Adapter == g.Receiver {
 		return false
 	}
@@ -109,6 +116,26 @@ func (g bootGrant) fresh(now time.Time) bool {
 func (g bootGrant) matches(spec replJobSpec) bool {
 	return g.valid() && accessJob(spec) && rvRevision(spec) == g.Revision && spec.Disks[0].TargetDevice == g.To &&
 		(g.Original && spec.ReturnID == g.Operation || !g.Original && spec.ReturnID == "")
+}
+
+// Only the reviewed, single-disk rehearsal can overlap the final reads.
+func (p *bootParcel) reviewedFinal(spec replJobSpec, now time.Time) bool {
+	return p.valid() && p.State == bootReady && p.Started.IsZero() && p.Grant.Rehearsal != "" &&
+		p.Grant.fresh(now) && p.Grant.matches(spec) && spec.FullReadAtCutover && spec.ShutdownAfterCutover &&
+		!spec.KeepSharesWritable && !spec.FixedDisks && len(spec.Receiver.Alternates) == 0 &&
+		spec.Disks[0].Source == "0" && spec.Disks[0].Target == "disk-0" &&
+		len(spec.StopServices) == 1 && strings.EqualFold(spec.StopServices[0], "MSSQLSERVER")
+}
+
+func (g bootGrant) shareSeal(saved []replShareLock) string {
+	if len(saved) == 0 || g.Rehearsal == "" || !g.valid() {
+		return ""
+	}
+	return nativeHash([]any{"saved-share-permissions", g, saved})
+}
+
+func (p *bootParcel) matchesShares(saved []replShareLock) bool {
+	return p != nil && p.ShareSeal != "" && p.ShareSeal == p.Grant.shareSeal(saved)
 }
 
 func (g bootGrant) accepts(b *bootEvidence, now time.Time) bool {

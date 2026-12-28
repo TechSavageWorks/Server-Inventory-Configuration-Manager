@@ -12,6 +12,7 @@ import (
 )
 
 type mbFakeTarget struct {
+	onEnd     func(vm *mbVM) error
 	mu        sync.Mutex
 	rounds    []string
 	cutovers  []string
@@ -82,6 +83,11 @@ func (f *mbFakeTarget) StartTest(ctx context.Context, plan *mbPlan, vm *mbVM, lo
 func (f *mbFakeTarget) EndTest(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string)) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onEnd != nil {
+		if err := f.onEnd(vm); err != nil {
+			return err
+		}
+	}
 	f.ended = append(f.ended, vm.Name)
 	return nil
 }
@@ -94,7 +100,18 @@ func mbTestRunner(t *testing.T, target *mbFakeTarget) (*mbRunner, *time.Time) {
 	if err := runner.Load(); err != nil {
 		t.Fatal(err)
 	}
+	// Sweeps start copy rounds in the background that save plans.json; let
+	// them finish before the temporary folder is removed (cleanups run in
+	// reverse order, so this runs before TempDir's).
+	t.Cleanup(func() { mbWaitIdle(runner) })
 	return runner, &now
+}
+
+// mbWaitIdle waits for a runner's background copy rounds and cutovers.
+func mbWaitIdle(runner *mbRunner) {
+	for end := time.Now().Add(10 * time.Second); runner.Busy() && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func mbVMs(names ...string) []mbVM {

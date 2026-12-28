@@ -15,6 +15,18 @@ func TestTrackDiffFileRunsMapBytesToClusters(t *testing.T) {
 	}
 }
 
+// The runs after a system file's data belong to its other streams, such as
+// $MFT's own bitmap: nothing compares those, so a round has to read them.
+func TestTheStreamsAfterASystemFilesDataAreStillRead(t *testing.T) {
+	runs := []replRun{{100, 4}, {300, 4}, {900, 2}}
+	if got, want := replFileStart(runs, 4096, 5*4096+1), []replRun{{100, 4}, {300, 2}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	if got := replFileStart(runs, 4096, 8*4096); !reflect.DeepEqual(got, runs[:2]) {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestTrackDiffChangedBytesAndRecords(t *testing.T) {
 	prev := make([]byte, 40)
 	cur := make([]byte, 44)
@@ -60,5 +72,23 @@ func TestTrackDiffRecordsAreSavedTogether(t *testing.T) {
 	}
 	if _, _, err = store.LoadRecords("vol", 3); err == nil {
 		t.Fatal("removed records loaded")
+	}
+}
+
+// Rule 435: clusters that NTFS reserved behind the journal's last record, or
+// gave to one of its own files since the last round, are read too.
+func TestReservedClustersOfTheJournalAreRead(t *testing.T) {
+	layout := []replRun{{replHole, 16}, {500, 16}, {900, 16}}
+	if got, want := replFileFrom(layout, 4096, 30*4096+88), []replRun{{514, 2}, {900, 16}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	if got := replFileFrom(layout, 4096, 48*4096); len(got) != 0 {
+		t.Fatalf("a journal without reserved clusters: %v", got)
+	}
+	if got, want := replCommonRuns([]replRun{{10, 10}, {40, 2}}, []replRun{{15, 100}}), []replRun{{15, 5}, {40, 2}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	if got := replCommonRuns([]replRun{{10, 10}}, []replRun{{20, 5}}); len(got) != 0 {
+		t.Fatalf("%v", got)
 	}
 }

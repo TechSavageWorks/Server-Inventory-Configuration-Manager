@@ -7,7 +7,6 @@ package main
 import (
 	_ "embed"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -47,9 +46,13 @@ func newDriveExtender() (*application, error) {
 	if err != nil {
 		return nil, err
 	}
+	launchKey, err := randomHex(24)
+	if err != nil {
+		return nil, err
+	}
 	root := filepath.Join(base, dataFolder)
 	a := &application{
-		token: token, computerName: os.Getenv("COMPUTERNAME"), admin: true,
+		token: token, launchKey: launchKey, computerName: os.Getenv("COMPUTERNAME"), admin: true,
 		powerShellPath: powershellPath(), shutdown: make(chan struct{}),
 	}
 	// Only the window host and the drive engine need local directories.
@@ -102,8 +105,12 @@ func runDriveExtender() error {
 		return err
 	}
 	runtimeDir := browserRuntimeDir()
-	icon := filepath.Join(runtimeDir, "drive-"+a.token+".ico")
-	if err := os.WriteFile(icon, driveIcon, 0600); err != nil {
+	profileID, err := randomHex(24)
+	if err != nil {
+		return err
+	}
+	icon := filepath.Join(runtimeDir, "drive-"+profileID+".ico")
+	if err := writeDesktopMetadata(icon, driveIcon); err != nil {
 		return err
 	}
 	defer os.Remove(icon)
@@ -111,7 +118,7 @@ func runDriveExtender() error {
 	if err != nil {
 		return err
 	}
-	a.server = &http.Server{Handler: a.driveRoutes(), ReadHeaderTimeout: 5 * time.Second,
+	a.server = &http.Server{Handler: a.desktopRequests(a.driveRoutes(), verifyDesktopPeer), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	go func() {
 		if err := a.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -119,8 +126,7 @@ func runDriveExtender() error {
 			a.stopServer()
 		}
 	}()
-	url := fmt.Sprintf("http://%s/?token=%s", listener.Addr(), a.token)
-	if !a.openWindow(url, runtimeDir, icon) {
+	if !a.openWindow(a.windowURL(listener.Addr().String(), profileID), runtimeDir, icon, profileID) {
 		return nil
 	}
 	go a.watchDriveWindow()

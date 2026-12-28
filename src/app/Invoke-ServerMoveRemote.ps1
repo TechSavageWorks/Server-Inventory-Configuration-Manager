@@ -275,13 +275,14 @@ $sessions = @()
 $watch = $null
 $info = $null
 try {
-    $inputs = @{ user = ''; password = ''; passphrase = ''; passwords = $null }
+    $inputs = @{ user = ''; password = ''; passphrase = ''; passwords = $null; protectedTasks = $false }
     if ($InputFromStdin) {
         $line = [Console]::In.ReadLine()
         if ($line) {
             $parsed = $line | ConvertFrom-Json
             foreach ($name in @('user', 'password', 'passphrase')) { if ($parsed.$name) { $inputs[$name] = [string]$parsed.$name } }
             if ($parsed.passwords) { $inputs.passwords = $parsed.passwords }
+            $inputs.protectedTasks = [bool]$parsed.protectedTasks
             $parsed = $null
         }
         $line = $null
@@ -294,7 +295,7 @@ try {
     if ($Mode -eq 'Scan' -or $Mode -eq 'Restore') {
         $passwords = @{}
         if ($inputs.passwords) { foreach ($property in $inputs.passwords.PSObject.Properties) { $passwords[[string]$property.Name] = [string]$property.Value } }
-        $secrets = ConvertTo-Json -InputObject @{ passphrase = $passphrase; passwords = $passwords } -Compress
+        $secrets = ConvertTo-Json -InputObject @{ passphrase = $passphrase; passwords = $passwords; protectedTasks = $inputs.protectedTasks } -Compress
         $passwords = $null
     }
     $inputs = $null

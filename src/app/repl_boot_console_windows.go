@@ -8,6 +8,25 @@ import (
 	"time"
 )
 
+type tripDispatchKey struct{}
+
+type tripDispatch struct {
+	Review, Operation, Revision string
+	Back                        bool
+	At                          time.Time
+}
+
+func (b tripDispatch) bind(g *bootGrant, ac *clientAccess, now time.Time) error {
+	if g == nil || !g.valid() || g.Rehearsal != "" || b.Back != g.Original || b.Revision != g.Revision ||
+		!recoveryDigest(b.Review) || b.Operation != g.Operation || now.Before(b.At) || now.Sub(b.At) >= 6*time.Hour ||
+		g.Issued.Before(b.At) || !g.fresh(now) || ac == nil || !ac.at(accessClosed) ||
+		!ac.Choice.Background || !ac.Choice.Applications || !ac.Choice.Restore {
+		return errBootChanged
+	}
+	g.Rehearsal = nativeHash(b)
+	return nil
+}
+
 // Only the current console and a reviewed, isolated cutover can issue a
 // grant. The source machine must still report exactly the reviewed settings.
 func (a *application) stageBoot(ctx context.Context, c replAgentAPI, r *rvRecord, v replJobView, role string, approval *rvCutoverApproval) error {
@@ -43,6 +62,11 @@ func (a *application) stageBoot(ctx context.Context, c replAgentAPI, r *rvRecord
 	}
 	now := time.Now().UTC()
 	g := bootGrant{Tag: tag, Operation: r.ID, Issued: now, Original: role == accessReplacement, Source: ac.Source, From: info.Boot, To: info.Target, Adapter: info.Adapter, Receiver: info.Receiver, Revision: approval.Revision, Profile: nativeHash(ac.Profile)}
+	if b, ok := ctx.Value(tripDispatchKey{}).(tripDispatch); ok {
+		if err = b.bind(&g, ac, now); err != nil {
+			return err
+		}
+	}
 	if !g.matches(v.Spec) {
 		return errBootChanged
 	}
@@ -211,8 +235,13 @@ func (a *application) checkBoot(ctx context.Context, save bootSave, c *replConso
 	}
 	// First look for a challenge. A VM whose addresses already match can
 	// answer directly over the paired connection without an address write.
+	var early bootFreshRead
 	if b.State == bootWaiting {
-		bus, err := a.bootBridge()(ctx, bootRequest(p, "read", b, ""))
+		parallel := g.Rehearsal != "" && a.serviceMode && a.reverse.boot == nil && a.reverse.access == nil && ac.at(accessClosed) && b.RequestedBootMS == 0 && b.Permit == ""
+		bus, proof, err := bootJoinReads(ctx, parallel,
+			func() (bootReply, error) { return a.bootBridge()(ctx, bootRequest(p, "read", b, "")) },
+			func() (*bootEvidence, error) { return r.bootProof(ctx, c, p) })
+		early = proof
 		if err != nil || !bus.OK {
 			return errBootExchange
 		}
@@ -258,7 +287,13 @@ func (a *application) checkBoot(ctx context.Context, save bootSave, c *replConso
 			return err
 		}
 	}
-	evidence, err := r.bootProof(ctx, c, p)
+	now := time.Now().UTC()
+	evidence, err, consumed := early.take(now, b, func(v *bootEvidence) bool {
+		return ctx.Err() == nil && r.bootBound(p) && ac.exact(p, r.ID, accessClosed) && p.permits(g.role()) && b.verifies(v, now) && r.bootStarted(c, v.Started)
+	})
+	if !consumed {
+		evidence, err = r.bootProof(ctx, c, p)
+	}
 	if err != nil {
 		if b.State == bootVerifying && time.Since(b.At) > 3*time.Minute {
 			return save.note(r, bootAttention, bootHelp)

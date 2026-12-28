@@ -134,7 +134,7 @@ func (v *vsReview) compareShares(src, staged vsShares) error {
 				v.record("Shares", label, "Not checked", "Share is outside the mapped volumes.", nil)
 				continue
 			}
-			if vsCheckPlainPath(paths[0]) != nil {
+			if vsCheckCopiedPath(v.plan, paths[0]) != nil {
 				v.record("Shares", label, "Not checked", "Missing or redirected shared folder.", nil)
 				continue
 			}
@@ -205,18 +205,18 @@ func (v *vsReview) repairOne(ctx context.Context, a *application, f vsFix) error
 				windows.CloseHandle(h)
 			}
 		}
-		paths := []string{root}
+		rels := []string{""}
 		if rel != "" {
 			for _, part := range strings.Split(rel, `\`) {
 				if part == "" || part == "." || part == ".." {
 					return 0, windows.ByHandleFileInformation{}, closeAll, changed
 				}
-				paths = append(paths, filepath.Join(paths[len(paths)-1], part))
+				rels = append(rels, filepath.Join(rels[len(rels)-1], part))
 			}
 		}
-		for i, path := range paths {
-			last := i == len(paths)-1
-			h, info, err := vsOpenSecurity(path, last && write)
+		for i, item := range rels {
+			last := i == len(rels)-1
+			h, info, err := vsOpenItem(root, item, last && write, vsShareRW)
 			if err != nil {
 				return 0, info, closeAll, changed
 			}

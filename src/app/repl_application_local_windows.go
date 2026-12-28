@@ -12,20 +12,19 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // Rule 321: the server-side application check, run by the agent as
 // LocalSystem. No PowerShell, WMI or command line (rule 35): the share's
-// folder comes from the Server service (NetShareGetInfo), and SQL Server is
-// reached through the ODBC driver every Windows version ships ("SQL Server",
-// sqlsrv32.dll) over shared memory, so nothing crosses the network and no
-// NTLM sign-in happens. The fixtures and their values are the same fixed
-// ones as the network check (applicationFixtures).
+// folder comes from the Server service (NetShareGetInfo). Use a local SQL
+// connection and verify its transport before touching the fixture. The
+// legacy SQL Server provider can silently use TCP even with an LPC hint.
+// The fixture values match the network check (applicationFixtures).
 const (
 	appLocalShare    = "SIMMRecovery$"
 	appLocalKnown    = "SIMM-share-known"
 	appLocalKnownRow = "SIMM-database-known"
-	appLocalODBC     = "Driver={SQL Server};Server=(local);Network=dbmslpcn;Database=SIMMRecovery;Trusted_Connection=Yes;"
 )
 
 var (
@@ -125,13 +124,69 @@ func appLocalFiles(root string, q applicationLocalQuery) error {
 	return read(q.ID+".txt", value)
 }
 
+// Select one installed provider before connecting. Do not try another
+// endpoint, transport or provider after a connection or statement fails.
+func appLocalDSN(installed func(string) bool) (string, error) {
+	for _, driver := range []string{"ODBC Driver 18 for SQL Server", "ODBC Driver 17 for SQL Server"} {
+		if installed(driver) {
+			return "Driver={" + driver + "};Server=lpc:localhost;Database=SIMMRecovery;Trusted_Connection=Yes;", nil
+		}
+	}
+	return "", errors.New("no supported local SQL provider is available")
+}
+
+func appLocalODBC() (string, error) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\ODBC\ODBCINST.INI\ODBC Drivers`, registry.QUERY_VALUE)
+	if err != nil {
+		return "", errApplicationLocal
+	}
+	defer key.Close()
+	return appLocalDSN(func(driver string) bool {
+		state, _, err := key.GetStringValue(driver)
+		return err == nil && strings.EqualFold(state, "Installed")
+	})
+}
+
 func appLocalDatabase(ctx context.Context, q applicationLocalQuery) error {
-	db, err := appODBCConnect(appLocalODBC)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dsn, err := appLocalODBC()
+	if err != nil {
+		return err
+	}
+	db, err := appODBCConnect(dsn)
 	if err != nil {
 		return errors.New("could not sign in to SQL Server on the server as the local system")
 	}
 	defer db.close()
+	return appLocalSQLStep(ctx, db, q)
+}
+
+type appLocalSession interface {
+	values(string, ...string) ([]string, error)
+	exec(string, ...string) (int64, error)
+}
+
+const appLocalTransport = "SELECT CONVERT(nvarchar(40), CONNECTIONPROPERTY('net_transport')) WHERE SERVERPROPERTY('InstanceName') IS NULL AND DB_NAME() = N'SIMMRecovery'"
+
+// Check both steps on their own live connection. A successful read does
+// not prove the transport of the later write.
+func appLocalSQLStep(ctx context.Context, db appLocalSession, q applicationLocalQuery) error {
+	if !q.valid() || (q.Step != appReadDatabase && q.Step != appWriteDatabase) {
+		return errApplicationLocal
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	transport, err := db.values(appLocalTransport)
+	if err != nil || len(transport) != 1 || transport[0] != "Shared memory" {
+		return errors.New("could not confirm shared memory to the local default SQL Server instance")
+	}
 	check := func(id, want string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		got, err := db.values("SELECT ProbeValue FROM dbo.Probes WHERE ProbeID=?", id)
 		if err != nil || len(got) != 1 || got[0] != want {
 			return errors.New("unconfirmed database value")

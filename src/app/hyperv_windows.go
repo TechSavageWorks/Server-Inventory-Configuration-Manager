@@ -70,14 +70,24 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type the password for " + user + ", or choose your current sign-in."})
 		return
 	}
+	if status, message := a.startHyperVRead(host, user, password, input.OnlyThisHost, local, false); status != 0 {
+		writeJSON(response, status, map[string]any{"ok": false, "error": message})
+		return
+	}
+	password = ""
+	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+}
+
+// startHyperVRead reads host (empty is this computer) in the background. A
+// read behind the page's back (quiet) leaves the tab being shown as it is.
+func (a *application) startHyperVRead(host, user, password string, onlyThisHost, local, quiet bool) (int, string) {
 	// Reading a Hyper-V host already open refreshes its tab; any other
 	// host opens in a tab of its own beside every connection already open
 	// (rule 102), so nothing waits for a migration plan copy.
 	if status, message := a.startVMwareActionWith("hyperv", func() string {
 		return a.vmware.roomFor(vmNonEmpty(host, a.computerName), vmConnKindHyperV)
 	}); status != 0 {
-		writeJSON(response, status, map[string]any{"ok": false, "error": message})
-		return
+		return status, message
 	}
 	label := vmNonEmpty(host, a.computerName)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -89,7 +99,7 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 	a.mu.Unlock()
 	go func() {
 		defer cancel()
-		report, err := a.runHyperVRead(ctx, host, user, password, input.OnlyThisHost)
+		report, err := a.runHyperVRead(ctx, host, user, password, onlyThisHost)
 		password = ""
 		if err != nil {
 			a.mu.Lock()
@@ -118,6 +128,18 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 		reportPath, writeErr := writeDiscoveryOutputs(folder, inventory)
 		plan := a.loadVMwarePlan(inventory)
 		a.mu.Lock()
+		if shown := a.vmware.activeConn(); quiet && !shown.empty() && !vmConnMatches(shown, inventory.Server, vmConnKindHyperV) {
+			c := vmConnection{server: inventory.Server, inventory: inventory, plan: &plan}
+			if writeErr == nil {
+				c.outputFolder, c.reportPath = folder, reportPath
+			}
+			a.vmware.keepWaiting(c)
+			a.mu.Unlock()
+			message := fmt.Sprintf("Read %d VM(s) from Hyper-V host %s again, so its migration plans carry on.", len(inventory.VMs), inventory.Server)
+			a.vmwareLog("%s", message)
+			a.finishVMwareAction("connected", message)
+			return
+		}
 		a.vmware.bringForward(inventory.Server, vmConnKindHyperV)
 		a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint, a.vmware.certificate = inventory.Server, user, "", "", nil
 		a.vmware.inventory = inventory
@@ -139,7 +161,33 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 		a.vmwareLog("%s", message)
 		a.finishVMwareAction("connected", message)
 	}()
-	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+	return 0, ""
+}
+
+// readWaitingHyperVHosts reads the old Hyper-V hosts plans wait for with the
+// current sign-in, so copying carries on by itself after a restart that didn't open them again (rule 501).
+func (a *application) readWaitingHyperVHosts(tried map[string]time.Time, now time.Time) {
+	runner := a.plansRunner()
+	if runner == nil {
+		return
+	}
+	for _, server := range runner.WaitingHyperVSources() {
+		key := "hyperv:" + strings.ToLower(server)
+		a.mu.Lock()
+		open := a.vmware.inventoryFor(server) != nil
+		a.mu.Unlock()
+		if open || now.Sub(tried[key]) < vcAutoSignInEvery || !hypervHostPattern.MatchString(server) {
+			continue
+		}
+		host, local := server, a.hypervIsLocal(server)
+		if local {
+			host = ""
+		}
+		if status, _ := a.startHyperVRead(host, "", "", false, local, true); status == 0 {
+			tried[key] = now
+		}
+		return
+	}
 }
 
 // runHyperVRead runs Read-HyperVHost.ps1. The account, when given, reaches

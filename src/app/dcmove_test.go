@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -491,6 +492,41 @@ func TestDCMoveScripts(t *testing.T) {
 			t.Errorf("Complete-DcMove.ps1 uses %s", never)
 		}
 	}
+	// Rule 358: Get-OtherDcs gives one name per object and every caller
+	// wraps it in @(), so no list nests in a list. Lab run 3 found the
+	// report's others as [["NEWDC2"]] and a sole DC counting one other DC.
+	if strings.Contains(c, "return , $others") {
+		t.Error("Get-OtherDcs returns its list as one object again")
+	}
+	for i := strings.Index(c, "Get-OtherDcs"); i >= 0; {
+		if !strings.HasPrefix(c[i-len("function "):], "function ") && !strings.HasSuffix(c[:i], "@(") {
+			t.Errorf("Get-OtherDcs called without @() near %q", c[i-30:i+12])
+		}
+		next := strings.Index(c[i+1:], "Get-OtherDcs")
+		if next < 0 {
+			break
+		}
+		i += next + 1
+	}
+}
+
+// Rule 358: a report written by an older first-start script, with the other
+// DCs nested in a list, still reads; the moved DC's own report is not lost.
+func TestDCHealthReadsNestedOthers(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"at":"x","othersRead":true,"others":[["NEWDC2"]]}`:          "NEWDC2",
+		`{"at":"x","othersRead":true,"others":["DC2","DC3"]}`:         "DC2,DC3",
+		`{"at":"x","othersRead":true,"others":[[]]}`:                  "",
+		`{"at":"x","othersRead":true,"others":[["DC2","DC3"],"DC4"]}`: "DC2,DC3,DC4",
+	} {
+		var h dcmHealth
+		if err := json.Unmarshal([]byte(raw), &h); err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		if got := strings.Join(h.Others, ","); got != want {
+			t.Errorf("%s: others %q, want %q", raw, got, want)
+		}
+	}
 }
 
 // Rule 313: the restored flag makes Windows restart once at the moved DC's
@@ -569,5 +605,25 @@ func TestDCRestoreUsesGenIDSafeguardOnlyWhenProven(t *testing.T) {
 		if !strings.Contains(string(sw), want) {
 			t.Errorf("Switch-ToCopy.ps1 lacks %s", want)
 		}
+	}
+}
+
+// Rehearsal run 2: SQL Server Express keeps SQLAgent$REPORTS disabled, so
+// the after-cutover check failed a healthy moved server.
+func TestAfterCutoverServicesSkipWhatDidNotRunBefore(t *testing.T) {
+	facts := func(agent string) *lrFacts {
+		return &lrFacts{Computer: "REH-SRC",
+			Services: []lrService{{Name: "MSSQL$REPORTS", State: "Running", Start: "Automatic"}, {Name: "SQLAgent$REPORTS", State: agent, Start: "Disabled"}},
+			SQL:      []lrSQL{{Name: "REPORTS", Service: "MSSQL$REPORTS", Agent: "SQLAgent$REPORTS"}}}
+	}
+	for _, before := range []*lrFacts{facts("Stopped"), nil} {
+		if r := dcFindAC(lrAfter(before, facts("Stopped"), nil), "sql"); r == nil || r.Result != "pass" {
+			t.Fatalf("express agent (before %v): %+v", before != nil, r)
+		}
+	}
+	running := facts("Running")
+	running.Services[1].Start = "Automatic"
+	if r := dcFindAC(lrAfter(running, facts("Stopped"), nil), "sql"); r == nil || r.Result != "fail" || !strings.Contains(r.Evidence, "SQLAgent$REPORTS") {
+		t.Fatalf("agent that ran before: %+v", r)
 	}
 }

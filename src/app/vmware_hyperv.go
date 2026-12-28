@@ -182,12 +182,13 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	for _, nic := range vm.NICs {
 		adapter := vmHyperVAdapter{Label: nic.Label, Switch: options.Switches[nic.Network], VLAN: vlans[nic.Network]}
 		if nic.NotConnecting {
-			if adapter.Switch != "" {
-				plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s (%s) is set not to connect in VMware, so it is added disconnected; connect it to %s on Hyper-V if it is needed.", nic.Label, nic.Network, adapter.Switch))
+			// Only a network chosen for these adapters connects them.
+			adapter.Switch = options.Switches[vmUnconnectedNetwork]
+			if adapter.Switch == "" {
+				plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s is not connected on the old host, so it is added disconnected. Connect it in Hyper-V Manager if it is needed.", vmNICName(nic)))
 			}
-			adapter.Switch = ""
 		} else if adapter.Switch == "" {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s (%s) has no Hyper-V switch chosen; it is added disconnected.", nic.Label, nic.Network))
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s has no Hyper-V switch chosen; it is added disconnected.", vmNICName(nic)))
 		}
 		if options.KeepMAC && vmMACPattern.MatchString(nic.MAC) {
 			adapter.MAC = strings.ToUpper(strings.NewReplacer(":", "", "-", "").Replace(nic.MAC))
@@ -213,6 +214,14 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	return plan, nil
 }
 
+// vmNICName is an adapter's label with its network, where it has one.
+func vmNICName(nic vmNIC) string {
+	if nic.Network == "" {
+		return nic.Label
+	}
+	return nic.Label + " (" + nic.Network + ")"
+}
+
 // vmAutoSwitches fills in the Hyper-V switch for every VMware network the
 // plan's network map leaves empty, so a move needs no mapping when the
 // answer is clear: a switch with the network's own name, else the host's
@@ -225,7 +234,9 @@ func vmAutoSwitches(switches map[string]string, vm vmMachine, hostSwitches []str
 	}
 	notes := []string{}
 	for _, nic := range vm.NICs {
-		if strings.TrimSpace(filled[nic.Network]) != "" || len(hostSwitches) == 0 {
+		// An adapter that is off on the old host, and a network set to "Not
+		// connected" (in the map with an empty name), stay off.
+		if _, chosen := filled[nic.Network]; chosen || nic.NotConnecting || len(hostSwitches) == 0 {
 			continue
 		}
 		choice, why := "", ""
@@ -333,7 +344,7 @@ func (p *vmHyperVPlan) Script() string {
 	}
 	notes := p.Notes
 	if notes == "" {
-		notes = "Moved from VMware by Server Inventory and Migration Manager."
+		notes = "Moved here by Server Inventory and Migration Manager."
 	}
 	line("  Hyper-V\\Set-VM -VM $vm -Notes %s", vmPSQuote(notes))
 	// Guest Service Interface is off by default on Hyper-V; it lets

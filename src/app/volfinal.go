@@ -83,6 +83,93 @@ func vsVerifyMode(s string) string {
 	return vsVerifyAfter
 }
 
+// vsCompareFirstWhy says why vsCompareFirst asked for it, for the log.
+func vsCompareFirstWhy(p vsPair, mark vsCursor, links bool) string {
+	if ok, why := vsFinalEligible(p, mark.Scope, links, vsVerifyAfter); !ok {
+		if p.FinalFrom.ID == "" && !p.Recompare {
+			return why + " (last pass: " + vsNoCheckpointWhy(p) + ")"
+		}
+		return why
+	}
+	return "the old drive's change journal is not the one of the last complete pass"
+}
+
+// vsVerifyFor is a cutover's verification: the person's choice, or, when none
+// was made, the default. A drive the moved server used is then compared while
+// the old server still runs, never during the downtime (rule 389).
+func vsVerifyFor(choice string, plan *vsPlan) string {
+	if strings.TrimSpace(choice) == "" && len(vsRecompareDrives(plan)) > 0 {
+		return vsVerifyBefore
+	}
+	return vsVerifyMode(choice)
+}
+
+// vsRecompareDrives lists the drives whose next copy compares every file
+// because the moved server used them.
+func vsRecompareDrives(plan *vsPlan) []string {
+	var out []string
+	if plan != nil {
+		for _, p := range plan.Pairs {
+			if p.Dest != "" && p.Recompare {
+				out = append(out, strings.ToUpper(p.Letter)+":")
+			}
+		}
+	}
+	return out
+}
+
+// vsCompareFirst says whether a cutover compares a drive's files before
+// anything stops because its final copy would otherwise compare them all
+// during the downtime (rule 396). mark is the old drive's journal position as
+// read now; without one a compare leaves no position either, so it would only
+// be done twice.
+func vsCompareFirst(p vsPair, mark vsCursor, links bool) bool {
+	if p.Dest == "" {
+		return false
+	}
+	if p.Recompare {
+		return true
+	}
+	if mark.ID == "" || !strings.EqualFold(p.FileSystem, "NTFS") || p.System && !links {
+		return false
+	}
+	ok, _ := vsFinalEligible(p, mark.Scope, links, vsVerifyAfter)
+	return !ok || p.FinalFrom.ID != mark.ID
+}
+
+// vsJournalOff is an agent's answer for a drive without a change journal. An
+// agent that says it can also turn it on (rule 402).
+const vsJournalOff = "the change journal is turned off on this drive"
+
+// vsJournalIsOff says whether a press can turn the drive's journal on.
+func vsJournalIsOff(p vsPair) bool { return strings.Contains(p.NoJournal, vsJournalOff) }
+
+// vsJournalFix is that press as an action and its label; empty when it would
+// not help.
+func vsJournalFix(p vsPair) (action, label string) {
+	if !vsJournalIsOff(p) {
+		return "", ""
+	}
+	return "journalon", "Turn on the change journal of " + strings.ToUpper(p.Letter) + ":"
+}
+
+// vsJournalShortText says what a change journal that is too short means for a
+// cutover, "" when it is not (rule 425).
+func vsJournalShortText(p vsPair) string {
+	if p.JournalShort == 0 {
+		return ""
+	}
+	return fmt.Sprintf("So much changes on %s: that the list of changes Windows keeps for it on the old server (its change journal, %s) did not reach back to the last pass, so that pass compared every file. If that happens again before the cutover, the final copy compares every file while the services are stopped.", strings.ToUpper(p.Letter), journalSizeText(p.JournalShort))
+}
+
+// vsNoJournalText says what an unreadable change journal means for a cutover.
+func vsNoJournalText(p vsPair) string {
+	if vsJournalIsOff(p) {
+		return "The change journal of " + strings.ToUpper(p.Letter) + ": on the old server is turned off, so the final copy compares every file while its services are stopped."
+	}
+	return "The change journal of " + strings.ToUpper(p.Letter) + ": on the old server cannot be read, so the final copy compares every file while its services are stopped. Windows says: " + strings.TrimSuffix(p.NoJournal, ".") + "."
+}
+
 // vsVerifyText says in plain words what a choice does.
 func vsVerifyText(mode string) string {
 	switch vsVerifyMode(mode) {
@@ -135,7 +222,9 @@ func vsFinalEligible(p vsPair, scope string, links bool, mode string) (bool, str
 		return false, "this computer's robocopy cannot copy Windows links, so the system drive is compared whole"
 	case p.StagePending:
 		return false, "the staging folder has not had a complete pass yet"
-	case p.FinalFrom.ID == "" || p.FinalFrom.Next <= 0:
+	case p.Recompare:
+		return false, "the moved server used this drive before the rollback, and every file was not compared since"
+	case p.FinalFrom.ID == "" || p.FinalFrom.Next < 0:
 		return false, "no journal checkpoint was recorded by a complete pass yet"
 	case p.FinalFrom.Scope != scope:
 		return false, "the drive's source or destination changed since the checkpoint was recorded"
@@ -151,7 +240,7 @@ func vsFinalReplyCheck(cp vsCursor, reply vsJournalReply) (bool, string) {
 	if reply.Error != "" {
 		return false, "the old server could not read its change journal (" + reply.Error + ")"
 	}
-	if reply.Cursor.ID == "" || reply.Cursor.Next <= 0 {
+	if reply.Cursor.ID == "" || reply.Cursor.Next < 0 {
 		return false, "the old server did not report its change journal"
 	}
 	if reply.Cursor.ID != cp.ID {
@@ -384,6 +473,59 @@ func vsFinalSkip(path string, system bool) bool {
 	return system && vsIsSystemExcludedPath(path)
 }
 
+// vsFinalOpenOnly picks the files that only the list of open files names: the
+// journal's own changes and the files of the last pass are copied anyway.
+func vsFinalOpenOnly(open []string, changes []vsChange, extra []string, system bool) []string {
+	named := map[string]bool{}
+	for _, c := range changes {
+		named[strings.ToLower(c.Path)] = true
+	}
+	for _, rel := range extra {
+		named[strings.ToLower(rel)] = true
+	}
+	var out []string
+	for _, rel := range open {
+		if key := strings.ToLower(rel); !named[key] && vsFinalPath(rel) && !vsFinalSkip(rel, system) {
+			named[key] = true
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// vsNamedSince is the journal position up to which a drive's changes are on
+// the target: of its last complete pass, or of the quick copies after it.
+func vsNamedSince(p vsPair) vsCursor {
+	if p.FinalFrom.ID == "" || p.Journal.ID == p.FinalFrom.ID && p.Journal.Next > p.FinalFrom.Next {
+		return p.Journal
+	}
+	return p.FinalFrom
+}
+
+// vsNamedFiles picks the files whose contents may have changed according to
+// the journal's records, or that a program changed and still holds open.
+// Comparing size and time can pass over them (rule 421).
+func vsNamedFiles(reply vsJournalReply, system bool) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(rel string) {
+		if key := strings.ToLower(rel); !seen[key] && vsFinalPath(rel) && !vsFinalSkip(rel, system) {
+			seen[key] = true
+			out = append(out, rel)
+		}
+	}
+	for _, c := range reply.Changes {
+		if !c.Directory && c.Reason&(vsUsnWritten|vsUsnRenameNew) != 0 {
+			add(c.Path)
+		}
+	}
+	for _, rel := range reply.Open {
+		add(rel)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // vsUnder says whether path is inside (or is) dir.
 func vsUnder(path, dir string) bool {
 	p, d := strings.ToLower(path), strings.ToLower(dir)
@@ -523,6 +665,27 @@ func vsFinalGroups(files []vsChange, maxNames, maxChars int) [][]string {
 // travel as the blocks that changed (from the shadow copy).
 func vsDataOnly(reason uint32) bool {
 	return reason&^uint32(vsUsnClose|vsUsnDataOverwrite|vsUsnDataExtend|vsUsnDataTruncation) == 0 && reason&7 != 0
+}
+
+// vsFinalNoRetries is a robocopy call that tries each file once. While a
+// shadow copy is open, a file that a program holds open comes from there, so
+// nothing is gained by trying it three more times, five seconds apart. Windows
+// never closes its event logs, and in the lab they cost eight of the ten
+// minutes that the services were down (2026-12-26, rule 477).
+func vsFinalNoRetries(args []string) []string {
+	out := append([]string(nil), args...)
+	for i, a := range out {
+		if strings.HasPrefix(a, "/R:") {
+			out[i] = "/R:0"
+		}
+	}
+	return out
+}
+
+// vsFinalNeedsRetries says whether such a call failed for more than files held
+// open, such as a dropped connection: that one runs again with its retries.
+func vsFinalNeedsRetries(s vsRobocopySummary, code, held int) bool {
+	return !s.Found || code < 0 || code >= 16 || s.Files[4] > int64(held) || s.Dirs[4] != 0
 }
 
 // vsFileFacts is what verification compares of a copied file.
@@ -706,5 +869,24 @@ func vsFinalChangeVolume(p vsPair) (bytes int64, seconds float64, ok bool) {
 // journal as far as the estimate can tell (the identities and the agent
 // are checked only when it runs).
 func vsFinalJournalLikely(p vsPair) bool {
-	return strings.EqualFold(p.FileSystem, "NTFS") && p.FinalFrom.ID != "" && p.FinalFrom.Next > 0 && !p.LastOK.IsZero() && !p.StagePending
+	return strings.EqualFold(p.FileSystem, "NTFS") && p.FinalFrom.ID != "" && p.FinalFrom.Next >= 0 && !p.LastOK.IsZero() && !p.StagePending
+}
+
+// vsNoCheckpointWhy says why a drive's last copy left no journal checkpoint.
+func vsNoCheckpointWhy(p vsPair) string {
+	switch {
+	case p.NoJournal != "":
+		return "the change journal could not be used: " + strings.TrimSuffix(p.NoJournal, ".")
+	case p.State != "done" && p.Error != "":
+		return "the copy did not finish: " + strings.TrimSuffix(p.Error, ".")
+	case p.State != "done":
+		return "the copy did not finish"
+	case p.Failed > 0:
+		return fmt.Sprintf("%d files could not be copied", p.Failed)
+	case p.SnapMissed:
+		return "files in use could not all be copied"
+	case p.Full || p.StagePending:
+		return "the copy is not complete yet"
+	}
+	return "the copy ended without the journal's position"
 }

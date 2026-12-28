@@ -44,7 +44,12 @@ type replDeferredUpdate struct {
 	DirectUpdate  bool      `json:"-"`
 	AgentComputer string    `json:"-"`
 	At            time.Time `json:"at"`
+	// Retry: the agent was busy although no job copied by its last answer.
+	Retry time.Time `json:"-"`
 }
+
+// replBusyRetry is how long a refused update rests before the next gap.
+const replBusyRetry = 45 * time.Second
 
 // replAgentComputer returns the agent's reported computer name for matching
 // drive-copy plans when the agent was added by IP address.
@@ -151,7 +156,7 @@ func replDeferredReady(rows []replAgentRow, waiting map[string]replDeferredUpdat
 			delete(waiting, id)
 			continue
 		}
-		if row.Live.Reachable && !replAgentCopying(row) {
+		if row.Live.Reachable && !replAgentCopying(row) && !time.Now().Before(waiting[id].Retry) {
 			return id, true
 		}
 	}
@@ -255,9 +260,12 @@ func replSignInIsLocal(domain, computer string) bool {
 
 // replAgentKeyRefused reports an agent that answers its port but no longer
 // takes this console's key: it was paired from another console or
-// reinstalled (rule 202).
+// reinstalled (rule 202). Agents 3.6.45 and 3.6.46 say "not enrolled ...
+// provide a new key" for that. "An administrator removed it" is a console
+// that was removed on purpose, which never pairs itself again (rule 372).
 func replAgentKeyRefused(row replAgentRow) bool {
-	return !row.Live.Reachable && strings.Contains(strings.ToLower(row.Live.Error), "agent key")
+	message := strings.ToLower(row.Live.Error)
+	return !row.Live.Reachable && (strings.Contains(message, "agent key") || (strings.Contains(message, "console is not enrolled") && strings.Contains(message, "provide a new key")))
 }
 
 // replAgentNotRunning reports a Windows agent whose server answers but
@@ -269,6 +277,14 @@ func replAgentNotRunning(row replAgentRow) bool {
 	}
 	text := strings.ToLower(row.Live.Error)
 	return strings.Contains(text, "actively refused") || strings.Contains(text, "connection refused")
+}
+
+// replAgentSilent says a Windows agent does not answer this console for any
+// reason. Windows Firewall drops connections to a stopped service on some
+// servers, so a stopped agent looks the same as one behind a firewall. Start
+// agent suits both: it never stops a round that runs (rule 553).
+func replAgentSilent(row replAgentRow) bool {
+	return !row.Live.Reachable && !strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux")
 }
 
 // replStartNeedsAccountText is shown on a stopped agent's row when this
@@ -288,9 +304,10 @@ const replAgentStartEvery = 10 * time.Minute
 // refused connections for replAgentStartAfter, so the console starts it
 // remotely (James, 2026-12-16: "we need a fix so that's not needed
 // anymore", after reinstalling a stopped source agent by hand).
-func replAgentStartNext(rows []replAgentRow, state *replAgentUpdateState, now time.Time) (replAgentRow, bool) {
+// silent names an agent that gives no answer although its server does.
+func replAgentStartNext(rows []replAgentRow, state *replAgentUpdateState, now time.Time, silent string) (replAgentRow, bool) {
 	for _, row := range rows {
-		if !replAgentNotRunning(row) || (len(row.Live.Jobs) == 0 && !row.Pushed) {
+		if !(replAgentNotRunning(row) || silent != "" && row.ID == silent) || (len(row.Live.Jobs) == 0 && !row.Pushed) {
 			continue
 		}
 		since := row.Live.LastContact
@@ -314,6 +331,10 @@ const replAgentRepairEvery = 30 * time.Minute
 // must heal itself): the agent whose server the drive copies read, or an
 // agent this console has jobs with. A Linux agent needs its SSH account.
 func replAgentRepairNext(rows []replAgentRow, held string, state *replAgentUpdateState, now time.Time) (replAgentRow, bool) {
+	if strictSecurity.Load() {
+		// Pairing would cut off the other consoles, so a person decides.
+		return replAgentRow{}, false
+	}
 	for _, row := range rows {
 		if !replAgentKeyRefused(row) || strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux") {
 			continue

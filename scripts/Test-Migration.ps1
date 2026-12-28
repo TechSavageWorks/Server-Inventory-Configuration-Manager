@@ -85,10 +85,11 @@ Assert ([bool]$remoteShare -and $remoteShare.remotePath -eq ('\\' + $address + '
 $missing = Invoke-Engine 'Discover' @{ Source = 'sicm-no-such-server.invalid' } 'discover-missing'
 Assert ($missing.code -ne 0 -and $missing.log -match 'could not be found') 'An unknown server name is reported plainly'
 
-function Write-Plan([string]$Path, [string]$Destination, [bool]$Synced, [bool]$Created, [bool]$AllowOverwrite = $false) {
+function Write-Plan([string]$Path, [string]$Destination, [bool]$Synced, [bool]$Created, [bool]$AllowOverwrite = $false,
+                    $SourceShare = $share, [string]$DestinationName = $newName, [int]$ExpectedFiles = 43) {
     $item = @{}
-    foreach ($property in $share.PSObject.Properties) { $item[$property.Name] = $property.Value }
-    $item['destName'] = $newName; $item['destPath'] = $Destination; $item['previouslySynced'] = $Synced; $item['createdShare'] = $Created; $item['allowOverwrite'] = $AllowOverwrite; $item['expectedFiles'] = 43
+    foreach ($property in $SourceShare.PSObject.Properties) { $item[$property.Name] = $property.Value }
+    $item['destName'] = $DestinationName; $item['destPath'] = $Destination; $item['previouslySynced'] = $Synced; $item['createdShare'] = $Created; $item['allowOverwrite'] = $AllowOverwrite; $item['expectedFiles'] = $ExpectedFiles
     ConvertTo-Json -InputObject @{ source = $discover.result.source; sourceFqdn = $discover.result.sourceFqdn; shares = @($item) } -Depth 6 | Set-Content -LiteralPath $Path -Encoding UTF8
 }
 $plan = Join-Path $OutputDirectory 'plan.json'
@@ -223,6 +224,59 @@ $restore = Invoke-Engine 'SourceRestore' @{} 'source-restore'
 Assert ($restore.code -eq 0) 'Old share permissions can be put back'
 $back = @(Get-SmbShareAccess -Name $oldName | ForEach-Object { ([string]$_.AccountName).Split('\')[-1] + '|' + $_.AccessControlType + '|' + $_.AccessRight } | Sort-Object)
 Assert ((($back -join ';') -eq ($expected -join ';'))) 'The old share has its original permissions again'
+
+# Move the live destination back to an unused folder on the original side.
+# Hash the contents independently, including hidden files. The original stays intact.
+function Get-ShareInventory([string]$Folder) {
+    Get-ChildItem -LiteralPath $Folder -Recurse -Force -File | ForEach-Object {
+        $relative = $_.FullName.Substring($Folder.Length + 1)
+        $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
+        if ($hash -notmatch '^[0-9a-f]{64}$') { throw ('No digest for ' + $relative) }
+        $relative + '|' + $hash
+    } | Sort-Object
+}
+function Get-FolderPermissions([string]$Folder) {
+    $acl = Get-Acl -LiteralPath $Folder
+    if (-not $acl.AreAccessRulesProtected) { throw ('Unexpected inherited permissions on ' + $Folder) }
+    $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object {
+        @($_.IdentityReference.Value, $_.AccessControlType, $_.FileSystemRights, $_.InheritanceFlags, $_.PropagationFlags) -join '|'
+    } | Sort-Object
+}
+$inventory = @(Get-ShareInventory $old)
+$awayPath = '\\' + $env:COMPUTERNAME + '\' + $newName
+$awayInventory = @(Get-ShareInventory $awayPath)
+Assert ($inventory.Count -eq 43 -and ($inventory -join ';') -ceq ($awayInventory -join ';')) 'All 43 file names and hashes match over SMB after cutover'
+New-Item -ItemType File -Path (Join-Path $awayPath 'On-Replacement.txt') -Value 'written on replacement' | Out-Null
+$written = @(Get-ShareInventory $awayPath)
+Assert ($written.Count -eq 44 -and [IO.File]::ReadAllText((Join-Path $awayPath 'On-Replacement.txt')) -ceq 'written on replacement') 'The replacement accepts and reads back a new file over SMB'
+$rediscover = Invoke-Engine 'Discover' @{ Source = $env:COMPUTERNAME } 'return-discover'
+$moved = @($rediscover.result.shares | Where-Object { $_.name -eq $newName })
+Assert ($rediscover.code -eq 0 -and $rediscover.result.source -eq $discover.result.source -and $moved.Count -eq 1 -and $moved[0].path -eq $replacementFolder) 'Rediscovery identifies the replacement as the return source'
+$returnFolder = Join-Path $root 'Old\Returned'
+$returnName = 'SICMReturn' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+$returnPlan = Join-Path $OutputDirectory 'plan-return.json'
+$returnArgs = @{ Path = $returnPlan; Destination = $returnFolder; Created = $false; SourceShare = $moved[0]; DestinationName = $returnName; ExpectedFiles = 44 }
+Write-Plan @returnArgs -Synced $false
+$preflight = Invoke-Engine 'Precheck' @{ PlanPath = $returnPlan } 'return-precheck'
+Assert ($preflight.code -eq 0 -and $preflight.result.shares[0].ok -and [int]$preflight.result.shares[0].files -eq 44) 'Return precheck counts the destination write'
+$returnCopy = Invoke-Engine 'Sync' @{ PlanPath = $returnPlan } 'return-sync'
+Assert ($returnCopy.code -eq 0 -and $returnCopy.result.shares[0].status -eq 'succeeded' -and $returnCopy.result.shares[0].verify.result -eq 'pass') 'Return copy passes independent verification by the engine'
+Write-Plan @returnArgs -Synced $true
+$returnCut = Invoke-Engine 'Cutover' @{ PlanPath = $returnPlan } 'return-cutover'
+$returnShare = Get-SmbShare -Name $returnName
+Assert ($returnCut.code -eq 0 -and $returnCut.result.verification[0].verified -and $returnCut.result.verification[0].reachable -and $returnShare.Path -eq $returnFolder) 'Return cutover opens the new share on the original side'
+$returnAccess = @(Get-SmbShareAccess -Name $returnName | ForEach-Object { ([string]$_.AccountName).Split('\')[-1] + '|' + $_.AccessControlType + '|' + $_.AccessRight } | Sort-Object)
+Assert (($returnAccess -join ';') -eq ($expected -join ';') -and $returnShare.FolderEnumerationMode -eq 'AccessBased' -and $returnShare.CachingMode -eq 'None') 'Return preserves share permissions and settings'
+$awayACL = @(Get-FolderPermissions $replacementFolder)
+$returnACL = @(Get-FolderPermissions $returnFolder)
+Assert ($awayACL.Count -gt 0 -and ($returnACL -join ';') -ceq ($awayACL -join ';')) 'Return preserves the protected NTFS rules on the share root'
+$returnPath = '\\' + $env:COMPUTERNAME + '\' + $returnName
+$returned = @(Get-ShareInventory $returnPath)
+Assert (($returned -join ';') -ceq ($written -join ';')) 'All 44 file names and hashes match over SMB on return'
+New-Item -ItemType File -Path (Join-Path $returnPath 'After-Return.txt') -Value 'written after return' | Out-Null
+Assert ([IO.File]::ReadAllText((Join-Path $returnPath 'After-Return.txt')) -ceq 'written after return' -and @(Get-ShareInventory $returnPath).Count -eq 45) 'The returned share accepts and reads back a distinct 45th file'
+Assert (((Get-ShareInventory $old) -join ';') -ceq ($inventory -join ';') -and ((Get-ShareInventory $awayPath) -join ';') -ceq ($written -join ';')) 'Both previous folders retain exactly their earlier contents'
+Remove-SmbShare -InputObject $returnShare -Force
 
 # --- DFS and alias checks -------------------------------------------------------------
 $dfs = Invoke-Engine 'DfsReport' @{ PlanPath = $plan } 'dfs'

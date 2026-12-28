@@ -51,38 +51,14 @@ type guestTargetState struct {
 
 func (a *application) guestTargetsRoot() string { return filepath.Join(a.guestWorkPath(), "Targets") }
 
-// guestKeptCapture finds the console's own recording for a target name: a
-// full one (recorded inside Windows) first, else one built from vCenter. A
-// full one recorded on another platform than VMware is passed over when a
-// vCenter one exists: it was made after the move (ORDERWorkspaceLocal,
-// 2026-11-28, Record settings on Hyper-V after the cutover) and holds the
-// new hardware's settings, not the ones to put back.
-func (a *application) guestKeptCapture(names ...string) (string, string, string) {
-	var found []guestKeptFile
-	for _, file := range []string{"Guest-Capture.json", "Guest-Capture-vCenter.json", "Guest-Capture-HyperV.json"} {
-		for _, name := range names {
-			if strings.TrimSpace(name) == "" {
-				continue
-			}
-			path := filepath.Join(a.guestTargetsRoot(), guestCaptureKey(name), file)
-			data, err := os.ReadFile(path)
-			if err != nil || len(data) > 32<<20 {
-				continue
-			}
-			var head struct {
-				Source     string `json:"Source"`
-				CapturedAt string `json:"CapturedAt"`
-				State      struct {
-					Platform map[string]string `json:"Platform"`
-				} `json:"State"`
-			}
-			if json.Unmarshal(stripUTF8BOM(data), &head) != nil {
-				continue
-			}
-			found = append(found, guestKeptFile{Path: path, Source: vmNonEmpty(head.Source, "Windows"), At: head.CapturedAt, Platform: head.State.Platform["Name"]})
-		}
-	}
-	kept := guestPickKept(found)
+// guestKeptCapture finds the console's own recording for a VM or computer
+// known by name (guest_kept.go): a full one (recorded inside Windows) first,
+// else one built from the inventory. A full one recorded on another platform
+// than VMware is passed over when a vCenter one exists: it was made after the
+// move (ORDERWorkspaceLocal, 2026-11-28, Record settings on Hyper-V after the
+// cutover) and holds the new hardware's settings, not the ones to put back.
+func (a *application) guestKeptCapture(vmName, computer string) (string, string, string) {
+	kept := guestKeptForName(a.guestTargetsRoot(), vmName, computer)
 	return kept.Path, kept.Source, kept.At
 }
 
@@ -115,7 +91,7 @@ func (a *application) saveVCenterCapture(vm vmMachine, log func(string)) {
 		}
 		return
 	}
-	path, err := a.writeGuestCapture(capture, guestCaptureFileFor(vm), vm.Name, capture.State.ComputerName)
+	path, err := a.writeGuestCapture(capture, guestCaptureFileFor(vm), guestCaptureFolderFor(vm))
 	if err != nil {
 		if log != nil {
 			log("The VM's network settings could not be saved: " + err.Error() + ".")
@@ -127,16 +103,26 @@ func (a *application) saveVCenterCapture(vm vmMachine, log func(string)) {
 	}
 }
 
-func (a *application) writeGuestCapture(capture any, file string, names ...string) (string, error) {
+// saveCaptureForRound records the network settings before a copy round. Before
+// the last one, while the VM still runs, it only fills in a missing one.
+func (a *application) saveCaptureForRound(vm vmMachine, cutover bool, log func(string)) {
+	if cutover && guestKeptForVM(a.guestTargetsRoot(), vm).Path != "" {
+		return
+	}
+	a.saveVCenterCapture(vm, log)
+}
+
+// writeGuestCapture saves a recording in one or more folders of the console,
+// each named by guestCaptureKey or guestCaptureFolderFor.
+func (a *application) writeGuestCapture(capture any, file string, folders ...string) (string, error) {
 	data, err := json.MarshalIndent(capture, "", "  ")
 	if err != nil {
 		return "", err
 	}
 	first := ""
 	seen := map[string]bool{}
-	for _, name := range names {
-		key := guestCaptureKey(name)
-		if strings.TrimSpace(name) == "" || seen[key] {
+	for _, key := range folders {
+		if strings.TrimSpace(key) == "" || seen[key] {
 			continue
 		}
 		seen[key] = true
@@ -277,7 +263,7 @@ func (a *application) handleGuestTarget(response http.ResponseWriter, request *h
 		inventory := a.vmware.inventory
 		a.mu.Unlock()
 		if inventory == nil {
-			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Read vCenter or ESXi first (Discovery, VMware and Hyper-V)."})
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Read vCenter or ESXi first (Discovery, Virtualization Platforms)."})
 			return
 		}
 		var vm *vmMachine
@@ -292,7 +278,9 @@ func (a *application) handleGuestTarget(response http.ResponseWriter, request *h
 		}
 		capture, err := vmGuestCaptureFromInventory(*vm, time.Now())
 		if err == nil {
-			_, err = a.writeGuestCapture(capture, guestCaptureFileFor(*vm), vm.Name, capture.State.ComputerName)
+			// Under its name as well: the user recorded this VM, so it is
+			// the one meant when two VMs have the name.
+			_, err = a.writeGuestCapture(capture, guestCaptureFileFor(*vm), guestCaptureFolderFor(*vm), guestCaptureKey(vm.Name))
 		}
 		if err != nil {
 			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -392,7 +380,13 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 		arguments = append(arguments, "-PlanPath", planPath)
 	}
 	if mode != "Capture" {
-		if kept, _, _ := a.guestKeptCapture(target.VM, target.Computer); kept != "" {
+		kept := ""
+		if extra.OldVM != nil {
+			kept = guestKeptForVM(a.guestTargetsRoot(), *extra.OldVM).Path
+		} else {
+			kept, _, _ = a.guestKeptCapture(target.VM, target.Computer)
+		}
+		if kept != "" {
 			arguments = append(arguments, "-CapturePath", kept)
 		}
 	}
@@ -502,8 +496,9 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 		return nil, errors.New(vmNonEmpty(envelope.Error, "The step failed on "+label+"."))
 	}
 	if mode == "Capture" {
-		// Keep the recording under the VM's name and the computer's own name
-		// too, so a later PowerShell Direct fix-up of the new VM finds it.
+		// Keep the recording under the VM's name too, so a later PowerShell
+		// Direct fix-up of the new VM finds it. The computer's own name is
+		// used only when the VM isn't named: a clone has the same one.
 		exported := filepath.Join(a.guestTargetsRoot(), guestCaptureKey(label), "Guest-Capture.json")
 		if raw, err := os.ReadFile(exported); err == nil {
 			var value struct {
@@ -513,7 +508,7 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 			}
 			var whole any
 			if json.Unmarshal(stripUTF8BOM(raw), &value) == nil && json.Unmarshal(stripUTF8BOM(raw), &whole) == nil {
-				_, _ = a.writeGuestCapture(whole, "Guest-Capture.json", target.VM, value.State.ComputerName)
+				_, _ = a.writeGuestCapture(whole, "Guest-Capture.json", guestCaptureKey(vmNonEmpty(target.VM, value.State.ComputerName)))
 			}
 		}
 	}

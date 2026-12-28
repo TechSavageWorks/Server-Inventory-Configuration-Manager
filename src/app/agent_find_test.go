@@ -93,7 +93,6 @@ func TestPairingReKeysTheRunningAgentWithoutARestart(t *testing.T) {
 	}
 	// The old console keeps its key (two consoles never take the agent from
 	// each other), and the running agent takes the new one at once.
-	server.reloaded = time.Time{}
 	if !ask(oldKey) {
 		t.Fatal("pairing another console dropped the first console's key")
 	}
@@ -106,7 +105,6 @@ func TestPairingReKeysTheRunningAgentWithoutARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	server.reloaded = time.Time{}
 	if ask(oldKey) {
 		t.Fatal("the oldest key still works after more pairings than are kept")
 	}

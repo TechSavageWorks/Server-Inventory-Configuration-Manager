@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/hex"
+	"errors"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -22,7 +25,7 @@ func TestAgentPushUsesOnlyPowerShellRemoting(t *testing.T) {
 			t.Errorf("Install-ReplicationAgent.ps1 uses %q", banned)
 		}
 	}
-	for _, needed := range []string{"New-PSSession", "Invoke-Command", "Get-KerberosRemoting", "Get-AuthenticodeSignature", "SHA256", "--agent-install", "--agent-uninstall", "--receiver-service-install", "Remove-PSSession"} {
+	for _, needed := range []string{"New-PSSession", "Invoke-Command", "Get-KerberosRemoting", "Get-AuthenticodeSignature", "SHA256", "--agent-install", "--agent-uninstall", "--receiver-service-install", "--receiver-service-answer", "Remove-PSSession"} {
 		if !strings.Contains(code, needed) {
 			t.Errorf("Install-ReplicationAgent.ps1 lacks %q", needed)
 		}
@@ -120,5 +123,45 @@ func TestPushedAgentRegistersByTheNameTheSessionReached(t *testing.T) {
 	}
 	if got := replRegisterHost(replAgentScriptReply{Reach: "bad name"}, "SERVER"); got != "SERVER" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A setup answer that does not arrive on the script's output is read from
+// its protected answer file (rule 376).
+func TestSetupAnswerIsReadFromItsFile(t *testing.T) {
+	raw, err := os.ReadFile(replAgentScriptName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "'@@AGENT@@' +"); n != 1 {
+		t.Fatalf("%d places write the answer line; Write-Answer must be the only one", n)
+	}
+	same := func(b []byte) ([]byte, error) { return b, nil }
+	path := filepath.Join(t.TempDir(), "answer.dat")
+	if _, err := replReadAnswerFile(path, same); !os.IsNotExist(err) {
+		t.Fatalf("a missing file: %v", err)
+	}
+	wide := []byte{}
+	for _, c := range []byte(`{"ok":true,"computer":"APP01"}`) {
+		wide = append(wide, c, 0)
+	}
+	if err := os.WriteFile(path, []byte(hex.EncodeToString(wide)+"\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text, err := replReadAnswerFile(path, same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := replParseAgentAnswer(text); err != nil || reply.Computer != "APP01" {
+		t.Fatalf("%+v %v", reply, err)
+	}
+	if _, err := replReadAnswerFile(path, func([]byte) ([]byte, error) { return nil, errors.New("another user") }); err == nil {
+		t.Fatal("an answer protected for another user was read")
+	}
+	if err := os.WriteFile(path, []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replReadAnswerFile(path, same); err == nil {
+		t.Fatal("a cut-off file was read")
 	}
 }

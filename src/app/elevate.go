@@ -33,6 +33,33 @@ func elevateWaitPID(args []string) uint32 {
 	return 0
 }
 
+// elevateTriedArg marks a copy that this program started through Windows'
+// elevation prompt. Windows can accept that and still start it without
+// administrator rights; without the mark, each such copy started the next one,
+// without end (rule 514).
+const elevateTriedArg = "--elevation-asked"
+
+const elevateNoRightsText = "The application was started again, but still without administrator rights. The account that is signed in may not be an administrator of this computer."
+
+func elevateTried(args []string) bool {
+	for _, a := range args {
+		if a == elevateTriedArg {
+			return true
+		}
+	}
+	return false
+}
+
+// elevateTryArgs is what the next copy gets: the same arguments and the mark,
+// last, because some arguments count only in first place.
+func elevateTryArgs(args []string) []string {
+	out := append([]string{}, args...)
+	if !elevateTried(out) {
+		out = append(out, elevateTriedArg)
+	}
+	return out
+}
+
 // elevateStartupText is shown when Windows did not start the application
 // with administrator rights. Retry asks Windows again.
 func elevateStartupText(reason string) string {

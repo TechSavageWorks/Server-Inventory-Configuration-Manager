@@ -106,18 +106,27 @@ func hvRemoteParseResult(data []byte, into interface{}) error {
 }
 
 // hvRemoteFriendlyError turns the usual PowerShell remoting failures into
-// what the operator can do about them.
+// what the operator can do about them, followed by Windows' own words.
 func hvRemoteFriendlyError(text string) string {
+	if plain := hvRemotePlain(text); plain != "" && !strings.HasPrefix(text, plain) {
+		return plain + " " + text
+	}
+	return text
+}
+
+// hvRemotePlain says what a usual PowerShell remoting failure means and what
+// to do, or "" for any other text.
+func hvRemotePlain(text string) string {
 	lower := strings.ToLower(text)
 	switch {
 	case strings.Contains(lower, "trustedhosts") || strings.Contains(lower, "kerberos") && strings.Contains(lower, "ip address"):
-		return "Windows would not authenticate to the Hyper-V host by that address. Type the host's or cluster's DNS name (as it is known in the domain) instead of an IP address, and run this from a computer in the same domain or a trusted one. " + text
+		return "Windows did not let this computer sign in to the Hyper-V host. Use the host's DNS name, not its IP address, and run the application on a computer in the host's domain or in one that it trusts."
 	case strings.Contains(lower, "access is denied") || strings.Contains(lower, "access denied"):
-		return "The Hyper-V host refused the account. Use an account that is an administrator on the host (Hyper-V Administrators is not enough to create files on its storage). " + text
+		return "The Hyper-V host refused the account. Use an account that is an administrator on the host (Hyper-V Administrators is not enough to create files on its storage)."
 	case strings.Contains(lower, "winrm") && (strings.Contains(lower, "cannot complete") || strings.Contains(lower, "cannot process") || strings.Contains(lower, "not running")):
-		return "The Hyper-V host did not answer PowerShell remoting (WinRM, TCP 5985). It is on by default on Windows Server; check the name, the firewall and that the WinRM service runs on the host. " + text
+		return "The Hyper-V host did not answer PowerShell remoting (WinRM, TCP 5985). It is on by default on Windows Server; check the name, the firewall and that the WinRM service runs on the host."
 	}
-	return text
+	return ""
 }
 
 // hvRemoteSupport says whether a Hyper-V host of this build can receive a

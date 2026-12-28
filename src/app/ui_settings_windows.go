@@ -3,10 +3,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 )
+
+// loadStrictSecurity reads the setting for a run of this program that is not
+// the application window: the command line and the update installer.
+func loadStrictSecurity() {
+	if root := os.Getenv("LOCALAPPDATA"); root != "" {
+		strictSecurity.Store(loadUISettings(filepath.Join(root, updateDataFolder, "Settings")).StrictSecurity)
+	}
+}
 
 // handleUISettings saves interface settings (how changing actions are
 // confirmed). The current values are part of every state response.
@@ -38,6 +49,13 @@ func (a *application) handleUISettings(response http.ResponseWriter, request *ht
 	}
 	a.uiSettings = settings
 	setUITimeFormat(settings.TimeFormat)
+	if strictSecurity.Swap(settings.StrictSecurity) != settings.StrictSecurity {
+		// What a target needs changes with it, so its row changes now and
+		// not after the next start (rule 372).
+		if targets := a.repl.targets; targets != nil {
+			go targets.Refresh(context.Background())
+		}
+	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "ui": settings})
 }
 

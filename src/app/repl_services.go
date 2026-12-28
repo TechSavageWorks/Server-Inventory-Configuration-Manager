@@ -333,8 +333,16 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 	for _, r := range rows {
 		display[strings.ToLower(r.Name)] = r.Display
 	}
+	_, canLock := a.platform.(replShareLocker)
+	lockShares := canLock && !rehearsal && !job.spec.KeepSharesWritable
 	a.mu.Lock()
 	job.status.ServiceStop = replSvcProgressStart(plan, display, a.now().UTC())
+	if lockShares {
+		// Rule 338: the share lock shows in the cutover's step list as the
+		// last part of stopping the services.
+		job.status.ServiceStop.Items = append(job.status.ServiceStop.Items, replSvcStopRow{Name: replShareRow, Display: "Make file shares read-only for clients", State: "waiting"})
+		job.status.ServiceStop.Total++
+	}
 	a.mu.Unlock()
 	for _, name := range plan {
 		if err := ctx.Err(); err != nil {
@@ -379,12 +387,21 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 		}
 		a.noteSvcStop(job, name, "stopped")
 	}
+	if lockShares {
+		a.noteSvcStop(job, replShareRow, "stopping")
+		if err := a.lockSharesForCutover(job, log); err != nil {
+			a.noteSvcStop(job, replShareRow, "failed")
+			return err
+		}
+		a.noteSvcStop(job, replShareRow, "stopped")
+	}
 	return nil
 }
 
 // Recovery initiated by the operator or after an agent interruption also
 // needs a visible warning if Windows or systemd refuses to start a service.
 func (a *replAgent) recoverJobServices(job *replJob, names []string, log func(string)) {
+	a.unlockShares(job, log)
 	err := a.platform.StartServices(names, log)
 	a.mu.Lock()
 	defer a.mu.Unlock()

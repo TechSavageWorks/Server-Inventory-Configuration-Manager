@@ -124,18 +124,11 @@ func (c restAppCaller) Call(method, path string, body any) (int, map[string]any)
 	return recorder.status, answer
 }
 
-// restAccessFor says what the caller may do: the app's own token and the
-// command line's token count as operate; local reports only API keys when
-// apiKeysOnly is set (the network listener).
+// Only the local application's in-memory header receives manage access.
+// The network listener and command line receive no implicit REST scope.
 func (a *application) restAccessFor(request *http.Request, apiKeysOnly bool) (string, string) {
-	if !apiKeysOnly {
-		token := request.Header.Get("X-App-Token")
-		if token == "" {
-			token = request.URL.Query().Get("token")
-		}
-		if token != "" && (strings.EqualFold(token, a.token) || (a.cliToken != "" && strings.EqualFold(token, a.cliToken))) {
-			return restAccessManage, "application"
-		}
+	if !apiKeysOnly && a.appHeader(request) {
+		return restAccessManage, "application"
 	}
 	if key := restKeyFrom(request); key != "" {
 		if store := a.restRT().store; store != nil {

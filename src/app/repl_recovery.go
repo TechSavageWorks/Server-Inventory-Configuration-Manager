@@ -141,13 +141,16 @@ func replDiskCopyAt(v replJobView) time.Time {
 // A disk verification is historical once another round starts. File passes
 // have independent clocks and cannot establish a common database snapshot.
 type replRecovery struct {
-	PendingPaths       *int      `json:"pendingPaths,omitempty"`
-	PendingBytes       *int64    `json:"pendingBytes,omitempty"`
-	Evidence           string    `json:"evidence"`
-	QueueBytes         *int64    `json:"queueBytes,omitempty"`
-	Rate               *int64    `json:"rate,omitempty"`
-	CopyAt             time.Time `json:"copyAt"`
-	CompletedAt        time.Time `json:"completedAt"`
+	PendingPaths *int      `json:"pendingPaths,omitempty"`
+	PendingBytes *int64    `json:"pendingBytes,omitempty"`
+	Evidence     string    `json:"evidence"`
+	QueueBytes   *int64    `json:"queueBytes,omitempty"`
+	Rate         *int64    `json:"rate,omitempty"`
+	CopyAt       time.Time `json:"copyAt"`
+	CompletedAt  time.Time `json:"completedAt"`
+	// Oldest is the letter of the file drive whose pass that is; empty when
+	// it is the disks' copy.
+	Oldest             string    `json:"oldest,omitempty"`
 	AgeSeconds         int64     `json:"ageSeconds"`
 	VerifiedAt         time.Time `json:"verifiedAt"`
 	VerifiedAgeSeconds int64     `json:"verifiedAgeSeconds"`
@@ -155,11 +158,13 @@ type replRecovery struct {
 	ObservedAt         time.Time `json:"observedAt"`
 	LimitMinutes       int       `json:"limitMinutes"`
 	Overdue            bool      `json:"overdue"`
-	Stale              bool      `json:"stale"`
-	ClockError         bool      `json:"clockError"`
-	Files              bool      `json:"files"`
-	Hold               string    `json:"hold,omitempty"`
-	Summary            string    `json:"summary"`
+	// Current says that quick copies left nothing to copy on any drive.
+	Current    bool   `json:"current,omitempty"`
+	Stale      bool   `json:"stale"`
+	ClockError bool   `json:"clockError"`
+	Files      bool   `json:"files"`
+	Hold       string `json:"hold,omitempty"`
+	Summary    string `json:"summary"`
 }
 
 func recoveryHasDrives(p *vsPlan) bool {
@@ -286,7 +291,7 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 	changedPlan := false
 	estimated := false
 	members := 0
-	paths, pendingBytes := 0, int64(0)
+	paths, pendingBytes, openFiles := 0, int64(0), false
 	pathsKnown, bytesKnown := plan != nil && vsWatchOn(plan), true
 	if plan != nil {
 		for _, p := range plan.Pairs {
@@ -323,11 +328,12 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 				estimated = true
 			}
 			if !sourceTime.IsZero() && (r.CopyAt.IsZero() || sourceTime.Before(r.CopyAt)) {
-				r.CopyAt, r.CompletedAt = sourceTime, at
+				r.CopyAt, r.CompletedAt, r.Oldest = sourceTime, at, strings.ToUpper(p.Letter)
 			}
 			if p.State != "done" || p.Resume || p.Failed > 0 || len(p.FailedFiles) > 0 || len(p.FailedDetails) > 0 || p.Full || p.SnapMissed || p.Error != "" || !at.Equal(p.LastPass) {
 				fileIssue = "A drive is incomplete or has a newer unfinished pass."
 			}
+			openFiles = openFiles || len(p.SnapFiles) > 0
 			w := p.WatchStatus
 			if w == nil || w.Pending < 0 || w.CheckedAt.IsZero() || w.CheckedAt.After(now) || now.Sub(w.CheckedAt) > 2*time.Minute ||
 				!strings.EqualFold(p.FileSystem, "NTFS") || w.Mode != "idle" && w.Pending == 0 || w.Observed != 0 && w.Pending == 0 {
@@ -374,7 +380,7 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 		}
 	}
 	if missing {
-		r.CopyAt, r.CompletedAt = time.Time{}, time.Time{}
+		r.CopyAt, r.CompletedAt, r.Oldest = time.Time{}, time.Time{}, ""
 		// A future source timestamp is useful for diagnosis. It has no
 		// usable age even when the agent discarded the invalid receipt.
 		if disk && !r.Files && s.RecoveryPoint.After(now) && s.Checkpoint == nil {
@@ -386,7 +392,15 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 		r.AgeSeconds = recoveryAge(now, r.CopyAt)
 		r.VerifiedAgeSeconds = recoveryAge(now, r.VerifiedAt)
 	}
-	r.Overdue = !stopped && r.AgeSeconds > int64(r.LimitMinutes)*60
+	limit := int64(r.LimitMinutes) * 60
+	r.Overdue = !stopped && r.AgeSeconds > limit
+	// Rule 387: quick copies never move a drive's last pass. When a check of
+	// the last two minutes found nothing left to copy on any drive, only the
+	// disks' own copy can be late. Files held open are not in that check.
+	r.Current = members > 0 && !missing && !openFiles && r.PendingPaths != nil && *r.PendingPaths == 0
+	if r.Overdue && r.Current {
+		r.Overdue = disk && recoveryAge(now, replDiskCopyAt(v)) > limit
+	}
 	switch {
 	case stopped:
 		r.Hold = "Protection has stopped for this job."
@@ -437,6 +451,8 @@ func (r replRecovery) describe() string {
 	detail := r.Evidence + " age: " + copyAge + "."
 	if r.Overdue {
 		detail += fmt.Sprintf(" Over the %d-minute limit.", r.LimitMinutes)
+	} else if r.Current {
+		detail += " Quick copies have kept the drives current since."
 	}
 	if r.VerifiedAgeSeconds >= 0 {
 		label := " Last verified primary disks"

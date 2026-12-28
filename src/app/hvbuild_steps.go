@@ -1468,9 +1468,9 @@ if ($existing) {
     # Cabling: a switch on adapters with no link would cut the node off
     # (or carry nothing), and SET teams only adapters of one speed.
     $up = @($wanted | ForEach-Object { Get-NetAdapter -Name $_ -Physical -ErrorAction SilentlyContinue } | Where-Object { [string]$_.Status -eq 'Up' })
-    if ($ok -and $wanted.Count -gt 0 -and $up.Count -eq 0) { Block ('None of ' + ($wanted -join ', ') + ' has a link. Connect the cables (or choose the connected ports in step 2), then preview again.'); $ok = $false }
+    if ($ok -and $wanted.Count -gt 0 -and $up.Count -eq 0) { Block ('None of ' + ($wanted -join ', ') + ' has a link. Connect the cables (or choose the connected ports in step 3, Networking), then preview again.'); $ok = $false }
     $speeds = @($up | ForEach-Object { [uint64]$_.Speed } | Sort-Object -Unique)
-    if ($ok -and $build -ge 14393 -and $speeds.Count -gt 1) { Block ('Switch Embedded Teaming needs adapters of one speed; ' + (($up | ForEach-Object { $_.Name + ' ' + $_.LinkSpeed }) -join ', ') + '. Choose matching ports in step 2.'); $ok = $false }
+    if ($ok -and $build -ge 14393 -and $speeds.Count -gt 1) { Block ('Switch Embedded Teaming needs adapters of one speed; ' + (($up | ForEach-Object { $_.Name + ' ' + $_.LinkSpeed }) -join ', ') + '. Choose matching ports in step 3, Networking.'); $ok = $false }
     if ($ok) {
         $x = @{ name = $swName; refs = $refs; mgmt = %s; lb = %s; untag = @(); vlan = %d }
         # The management VLAN is set in the same change that creates the
@@ -2004,21 +2004,29 @@ if (-not (Get-Command -Module Hyper-V -Name Get-VMHost -ErrorAction SilentlyCont
 else {
 $vmHost = Hyper-V\Get-VMHost
 $x = @{ auth = %[1]s; max = %[2]d; storage = %[3]d; performance = %[4]s }
+# Windows turns live migration on only on a computer in a domain. Without
+# one these settings are left out, so the other changes still run (rule 531).
+$inDomain = [bool](Get-WmiObject -Class Win32_ComputerSystem).PartOfDomain
+if (-not $inDomain) { Note 'Live migration is left out: Windows allows it only on a server in a domain, and this server is not in one. The other settings are not affected. After this server joins a domain, preview this step again to turn it on.' }
+else {
 if (-not $vmHost.VirtualMachineMigrationEnabled) { Plan-Change 'Turn on live migration' { Hyper-V\Enable-VMMigration } }
 if ([string]$vmHost.VirtualMachineMigrationAuthenticationType -ne $x.auth) { Plan-Change ('Use ' + $x.auth + ' authentication for live migration') { param($x) Hyper-V\Set-VMHost -VirtualMachineMigrationAuthenticationType $x.auth } $x }
 if ([int]$vmHost.MaximumVirtualMachineMigrations -ne $x.max) { Plan-Change ('Allow ' + $x.max + ' simultaneous live migrations') { param($x) Hyper-V\Set-VMHost -MaximumVirtualMachineMigrations $x.max } $x }
-if ([int]$vmHost.MaximumStorageMigrations -ne $x.storage) { Plan-Change ('Allow ' + $x.storage + ' simultaneous storage migrations') { param($x) Hyper-V\Set-VMHost -MaximumStorageMigrations $x.storage } $x }
 if ($vmHost.PSObject.Properties['VirtualMachineMigrationPerformanceOption'] -and [string]$vmHost.VirtualMachineMigrationPerformanceOption -ne $x.performance) { Plan-Change ('Use ' + $x.performance + ' for live migration traffic') { param($x) Hyper-V\Set-VMHost -VirtualMachineMigrationPerformanceOption $x.performance } $x }
+}
+if ([int]$vmHost.MaximumStorageMigrations -ne $x.storage) { Plan-Change ('Allow ' + $x.storage + ' simultaneous storage migrations') { param($x) Hyper-V\Set-VMHost -MaximumStorageMigrations $x.storage } $x }
 `, vmPSQuote(settings.MigrationAuth), settings.MaxMigrations, settings.MaxStorageMigrations, vmPSQuote(settings.Performance))
 	if settings.MigrationAuth == "Kerberos" {
-		s.WriteString("Note 'Kerberos live migration outside the cluster needs constrained delegation for each node in Active Directory (Microsoft Virtual System Migration Service and cifs). Moves inside a failover cluster do not.'\n")
+		s.WriteString("if ($inDomain) { Note 'Kerberos live migration outside the cluster needs constrained delegation for each node in Active Directory (Microsoft Virtual System Migration Service and cifs). Moves inside a failover cluster do not.' }\n")
 	}
 	if !plan.Cluster.Enabled && isNode && len(subnets) > 0 {
 		fmt.Fprintf(&s, `
+if ($inDomain) {
 $subnets = %s
 if ($vmHost.UseAnyNetworkForMigration) { Plan-Change 'Live migrate only over the chosen networks' { Hyper-V\Set-VMHost -UseAnyNetworkForMigration $false } }
 $have = @(Hyper-V\Get-VMMigrationNetwork -ErrorAction SilentlyContinue | ForEach-Object { $_.Subnet })
 foreach ($subnet in $subnets) { if ($have -notcontains $subnet) { Plan-Change ('Add ' + $subnet + ' as a live migration network') { param($n) Hyper-V\Add-VMMigrationNetwork $n } $subnet } }
+}
 `, psList(subnets))
 	}
 	s.WriteString(hvBuildFoldersScript(plan, false))
@@ -2124,7 +2132,7 @@ func hvBuildApplyNetworkMap(build hvBuildPlan, migration vmPlan) (vmPlan, int) {
 			continue
 		}
 		if migration.Networks[index].TargetName != entry.TargetName || migration.Networks[index].TargetVLAN != entry.TargetVLAN {
-			migration.Networks[index].TargetName = entry.TargetName
+			migration.Networks[index].TargetName, migration.Networks[index].NotConnected = entry.TargetName, false
 			migration.Networks[index].TargetVLAN = entry.TargetVLAN
 			changed++
 		}

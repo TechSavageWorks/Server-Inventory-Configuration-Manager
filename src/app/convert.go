@@ -281,7 +281,7 @@ func (a *application) handleConvertInspect(response http.ResponseWriter, request
 	if !vmDiskFormatKnown(format) {
 		format = vmDiskFormatVHDX
 	}
-	suggested := filepath.Join(filepath.Dir(info.Path), vmConvertSuggestedName(info.Path, format))
+	suggested := vmConvertSuggestedTarget(info, format)
 	if _, local := vmLocalDiskNumber(path); local {
 		host, _ := os.Hostname()
 		suggested = vmConvertSuggestedName(host+"-"+strings.TrimPrefix(info.Path, `\\.\`)+".img", format)
@@ -328,6 +328,12 @@ func (a *application) handleConvertStart(response http.ResponseWriter, request *
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	// Opening a disk of this computer can take a minute or more, so what is
+	// wrong with the target is said first.
+	if err := vmConvertTargetRefused(source, target, input.Format); err != nil {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	image, err := openConvertSource(source, a.convertLog)
 	if err != nil {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -363,7 +369,7 @@ func (a *application) handleConvertStart(response http.ResponseWriter, request *
 	ctx, cancel := context.WithCancel(context.Background())
 	a.convert = convertRuntime{
 		running: true, status: "running", source: info.Path, target: target, format: input.Format, info: &info,
-		message: "Converting " + filepath.Base(info.Path) + " to " + vmDiskFormatTitle(input.Format) + ".",
+		message: "Converting " + convertSourceName(info.Path) + " to " + vmDiskFormatTitle(input.Format) + ".",
 		cancel:  cancel, serial: a.convert.serial + 1, startedAt: time.Now(), task: "convert",
 	}
 	a.mu.Unlock()

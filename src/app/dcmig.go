@@ -239,6 +239,24 @@ type dcSourceInfo struct {
 	DCs           []dcPeer          `json:"dcs"`
 	DHCPServers   []string          `json:"dhcpServers"` // authorized in AD
 	OtherRoles    []string          `json:"otherRoles"`  // Windows roles besides AD DS and DNS (DHCP, AD CS, file server ...)
+	// Rule 355: what depends on the old DC beyond the directory.
+	Trusts         []dcTrustInfo     `json:"trusts"`
+	CondForwarders []dcCondForwarder `json:"condForwarders"` // kept only on this DC (not in AD)
+	SyncServer     bool              `json:"syncServer"`     // Entra Connect sync (ADSync) runs on it
+	ADFSServer     bool              `json:"adfsServer"`     // AD FS (adfssrv) runs on it
+}
+
+// dcTrustInfo is one trust of the old DC's domain (rule 355).
+type dcTrustInfo struct {
+	Name      string `json:"name"`
+	Direction string `json:"direction"`
+}
+
+// dcCondForwarder is a conditional forwarder kept in the old DC's own DNS
+// files, which promotion does not bring to the new DC (rule 355).
+type dcCondForwarder struct {
+	Zone    string   `json:"zone"`
+	Masters []string `json:"masters"`
 }
 
 // dcTargetInfo is what Read found on the new server.
@@ -275,7 +293,9 @@ type dcSettings struct {
 	MoveRoles     []string `json:"moveRoles"`
 	NtpServer     string   `json:"ntpServer"` // the new PDC's external time source
 	Forwarders    []string `json:"forwarders"`
-	IPMode        string   `json:"ipMode"`
+	// CondForwarders are made on the new DC after promotion (rule 355).
+	CondForwarders []dcCondForwarder `json:"condForwarders"`
+	IPMode         string            `json:"ipMode"`
 	// The old server's new address when the new DC takes over its address.
 	OldNewAddress string `json:"oldNewAddress"`
 	OldNewPrefix  int    `json:"oldNewPrefix"`
@@ -585,8 +605,15 @@ func dcSuggest(prev dcSettings, old *dcSourceInfo, tgt *dcTargetInfo) dcSettings
 		}
 	}
 	if fill("forwarders") {
-		s.Forwarders = append([]string{}, old.Forwarders...)
+		s.Forwarders = dcNoBlanks(old.Forwarders)
+		s.CondForwarders = append([]dcCondForwarder{}, old.CondForwarders...)
 		s.Why["forwarders"] = "The same DNS forwarders as the old DC."
+		if len(s.Forwarders) == 0 {
+			s.Why["forwarders"] = "The old DC has no DNS forwarders. Without them the DC asks the internet's root servers, which also works."
+		}
+		if len(old.CondForwarders) > 0 {
+			s.Why["forwarders"] += fmt.Sprintf(" Its %d conditional forwarders kept outside the directory are made on the new DC too.", len(old.CondForwarders))
+		}
 	}
 	if fill("ipMode") {
 		s.IPMode = dcIPTakeover
@@ -667,7 +694,7 @@ func dcSuggestAdd(prev dcSettings, old *dcSourceInfo, tgt *dcTargetInfo) dcSetti
 	if s.Suggested["paths"] {
 		s.Why["paths"] = "The same folders as on " + old.Name + "."
 	}
-	if s.Suggested["forwarders"] {
+	if s.Suggested["forwarders"] && len(s.Forwarders) > 0 {
 		s.Why["forwarders"] = "The same DNS forwarders as " + old.Name + "."
 	}
 	s.NtpServer = ""
@@ -775,6 +802,17 @@ func dcSameSubnet(a, b string, prefix int) bool {
 	return ia.Mask(mask).Equal(ib.Mask(mask))
 }
 
+// dcNoBlanks drops empty entries from a list read from a server or a field.
+func dcNoBlanks(list []string) []string {
+	out := []string{}
+	for _, x := range list {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 func dcValidIPv4(a string) bool {
 	ip := net.ParseIP(strings.TrimSpace(a)).To4()
 	return ip != nil && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast()
@@ -815,6 +853,8 @@ func dcCheckSettings(p *dcPlan) error {
 	if s.NtpServer != "" && !regexp.MustCompile(`^[A-Za-z0-9.\-, ]{1,250}$`).MatchString(s.NtpServer) {
 		return errors.New("the time source must be names or addresses separated by spaces")
 	}
+	// A DC without forwarders reads as one blank entry (rule 499).
+	s.Forwarders = dcNoBlanks(s.Forwarders)
 	for _, f := range s.Forwarders {
 		if !dcValidIPv4(f) && net.ParseIP(strings.TrimSpace(f)) == nil {
 			return fmt.Errorf("forwarder %q is not an IP address", f)
@@ -842,6 +882,9 @@ func dcCheckSettings(p *dcPlan) error {
 		}
 		if s.OldNewGateway != "" && !dcValidIPv4(s.OldNewGateway) {
 			return errors.New("the old server's new gateway is not an IPv4 address")
+		}
+		if s.OldNewGateway != "" && !dcSameSubnet(s.OldNewAddress, s.OldNewGateway, s.OldNewPrefix) {
+			return fmt.Errorf("the old server could not reach its gateway %s from %s: type an address in the gateway's subnet", s.OldNewGateway, s.OldNewAddress)
 		}
 		oa, na := p.dcOldAddress(), p.dcNewAddress()
 		if s.OldNewAddress == oa.Address || s.OldNewAddress == na.Address {
@@ -1008,6 +1051,9 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 	}
 	if !adding && len(old.OtherRoles) > 0 {
 		add(vmSeverityWarning, "dc-old-roles", p.Source+" also runs "+strings.Join(old.OtherRoles, ", ")+".", "Move those to another server before retiring the old DC; demotion leaves them installed, and they stop if the server is turned off.")
+	}
+	if !adding {
+		out = append(out, dcIdentityFindings(p)...)
 	}
 	writable := 0
 	for _, peer := range old.DCs {
@@ -1398,6 +1444,43 @@ func dcPreviewChecks(kind string, readFor [2]string, user string, old *dcSourceI
 			continue
 		}
 		out = append(out, f)
+	}
+	return out
+}
+
+// dcIdentityFindings are rule 355's warnings for replacing a DC: trusts
+// whose partners reach this domain by the old DC's address, conditional
+// forwarders kept only on the old DC, and Entra Connect or AD FS running on
+// it.
+func dcIdentityFindings(p *dcPlan) []vmFinding {
+	old := p.Old
+	var out []vmFinding
+	if old == nil {
+		return out
+	}
+	if len(old.Trusts) > 0 && p.Settings.IPMode != dcIPTakeover {
+		names := make([]string, 0, len(old.Trusts))
+		for _, t := range old.Trusts {
+			names = append(names, t.Name)
+		}
+		out = append(out, vmFinding{Severity: vmSeverityWarning, Code: "dc-old-trusts",
+			Message: old.Domain + " trusts " + strings.Join(names, ", ") + ". Their DNS may send names in " + old.Domain + " to the old DC's address, which goes away.",
+			Action:  "Let the new DC take over the old DC's address, or change the conditional forwarders or stub zones on the other side to the new DC's address before retiring the old one."})
+	}
+	if len(old.CondForwarders) > 0 && !p.Settings.InstallDNS {
+		out = append(out, vmFinding{Severity: vmSeverityWarning, Code: "dc-old-condfwd",
+			Message: p.Source + " keeps conditional forwarders that are not in the directory, and the new DC will not be a DNS server.",
+			Action:  "Turn on DNS for the new DC so they are made there, or make them on another DNS server before retiring the old DC."})
+	}
+	if old.SyncServer {
+		out = append(out, vmFinding{Severity: vmSeverityWarning, Code: "dc-old-sync",
+			Message: p.Source + " runs Entra Connect sync to Microsoft 365. It stops syncing when the old DC is retired.",
+			Action:  "Install Entra Connect on another server in staging mode, switch it to active, then retire the old DC."})
+	}
+	if old.ADFSServer {
+		out = append(out, vmFinding{Severity: vmSeverityWarning, Code: "dc-old-adfs",
+			Message: p.Source + " runs AD FS. Federated sign-ins stop when the old DC is retired.",
+			Action:  "Add another AD FS server to the farm and make it primary, then remove this one from the farm before retiring the old DC."})
 	}
 	return out
 }

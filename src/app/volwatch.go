@@ -97,6 +97,9 @@ func vsCatchUpDue(plan *vsPlan, p vsPair, now time.Time) (bool, string) {
 	if since < gap {
 		return false, ""
 	}
+	if p.Recompare {
+		return true, "every file is compared once, because the moved server used this drive"
+	}
 	if !p.Journal.usable(p.Journal.Scope, now) {
 		return true, "catching up: the journal position must be set again"
 	}

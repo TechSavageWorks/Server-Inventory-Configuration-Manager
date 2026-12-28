@@ -78,6 +78,7 @@ func printHTMLToPDF(htmlPath, pdfPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), reportPrintLimit)
 	defer cancel()
 	command := exec.CommandContext(ctx, browser, reportPrintArguments(profile, temp, htmlPath)...)
+	command.Env = reportPrintEnvironment(os.Environ())
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	output, runErr := command.CombinedOutput()
 	info, statErr := os.Stat(temp)

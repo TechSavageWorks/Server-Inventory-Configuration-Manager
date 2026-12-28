@@ -22,6 +22,9 @@ func TestInventoryReportPrintsToPDFWithEdge(t *testing.T) {
 		t.Skip("no Edge or Chrome on this computer")
 	}
 	t.Setenv("LOCALAPPDATA", t.TempDir())
+	// Windows can start the application with this set; Edge then relaunches
+	// itself and ends its first process (rule 510).
+	t.Setenv("__COMPAT_LAYER", "DetectorsAppHealth")
 	dir := t.TempDir()
 	html := filepath.Join(dir, "APP01_ServerInventory", "report.html")
 	os.MkdirAll(filepath.Dir(html), 0700)

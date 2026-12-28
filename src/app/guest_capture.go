@@ -78,14 +78,17 @@ type guestCaptureFinding struct {
 }
 
 type guestCapture struct {
-	Schema        int                   `json:"Schema"`
-	EngineVersion int                   `json:"EngineVersion"`
-	Source        string                `json:"Source"`
-	CapturedAt    string                `json:"CapturedAt"`
-	VMName        string                `json:"VMName"`
-	State         guestCaptureState     `json:"State"`
-	Findings      []guestCaptureFinding `json:"Findings"`
-	TargetChecks  []any                 `json:"TargetChecks"`
+	Schema        int    `json:"Schema"`
+	EngineVersion int    `json:"EngineVersion"`
+	Source        string `json:"Source"`
+	CapturedAt    string `json:"CapturedAt"`
+	VMName        string `json:"VMName"`
+	// VMID says which VM it is of (guestVMIdentity): the name of a VM or of
+	// its Windows can be another VM's too.
+	VMID         string                `json:"VMID,omitempty"`
+	State        guestCaptureState     `json:"State"`
+	Findings     []guestCaptureFinding `json:"Findings"`
+	TargetChecks []any                 `json:"TargetChecks"`
 }
 
 type guestCaptureState struct {
@@ -130,7 +133,7 @@ func vmGuestCaptureFromInventory(vm vmMachine, now time.Time) (*guestCapture, er
 		domain = parts[1]
 	}
 	capture := &guestCapture{
-		Schema: 1, EngineVersion: 1, Source: source, CapturedAt: now.UTC().Format(time.RFC3339), VMName: vm.Name,
+		Schema: 1, EngineVersion: 1, Source: source, CapturedAt: now.UTC().Format(time.RFC3339), VMName: vm.Name, VMID: guestVMIdentity(vm),
 		State: guestCaptureState{
 			ComputerName: vmNonEmpty(computer, strings.ToUpper(vm.Name)), Domain: domain, OperatingSystem: vmNonEmpty(vm.GuestOSRunning, vm.GuestOS),
 			Platform: map[string]string{"Name": platform}, SecureBoot: vm.SecureBoot, Tpm: vm.VTPM,
@@ -305,6 +308,12 @@ func guestCaptureKey(name string) string {
 // guestKeptFile is one recording the console holds for a target.
 type guestKeptFile struct {
 	Path, Source, At, Platform string
+	// What says whose recording it is.
+	VMID, VMName, Computer string
+	MACs, Static           []string
+	// Inventory is true for one built from the old host's inventory, Chosen
+	// for one the user loaded from a file for this machine.
+	Inventory, Chosen bool
 }
 
 // guestPickKept chooses the recording to hand to the guest from the console's

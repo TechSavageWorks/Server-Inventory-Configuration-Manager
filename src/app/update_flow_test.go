@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -173,6 +175,30 @@ func TestRateLimitBackoffIncludesManualChecks(t *testing.T) {
 		t.Fatal("GitHub shared-IP reset ignored")
 	}
 }
+
+// Without internet a press checks at once, however many checks failed before
+// it, while automatic checks wait (rule 529).
+func TestAPressChecksAgainAfterFailedChecks(t *testing.T) {
+	a := testApp(t)
+	var requests int32
+	setTransport(a, func(r *http.Request) (*http.Response, error) {
+		atomic.AddInt32(&requests, 1)
+		return nil, errors.New("no route to host")
+	})
+	for i := int32(1); i <= 3; i++ {
+		a.update.lastManual = time.Time{}
+		_ = a.beginUpdateCheck(true, false)
+		waitCheck(t, a)
+		if got := atomic.LoadInt32(&requests); got != i {
+			t.Fatalf("press %d: %d requests", i, got)
+		}
+	}
+	a.update.lastAttempt = time.Time{}
+	_ = a.beginUpdateCheck(false, true)
+	if atomic.LoadInt32(&requests) != 3 {
+		t.Fatal("an automatic check did not wait")
+	}
+}
 func fmtUnix(t time.Time) string { return strconv.FormatInt(t.Unix(), 10) }
 func TestCheckSingleFlightAndCooldown(t *testing.T) {
 	a := testApp(t)
@@ -294,11 +320,23 @@ func TestDownloadStagingAndRejections(t *testing.T) {
 			a.performUpdateDownload(m)
 			state := a.updateSnapshot()
 			if kind == "valid" {
-				if !state.CanInstall || state.Progress != 100 {
-					t.Fatalf("valid download not ready: %+v", state)
-				}
-				if err := verifyUpdateFile(a.update.readyPath, m); err != nil {
+				layout, err := parsePELayout(payload)
+				if err != nil {
 					t.Fatal(err)
+				}
+				if layout.certOffset == 0 {
+					// CI builds are unsigned. Even correct metadata and a matching
+					// manifest must never turn one into an installable download.
+					if state.CanInstall || state.Status != "error" || !strings.Contains(state.Message, "signature") {
+						t.Fatalf("unsigned download: %+v", state)
+					}
+				} else {
+					if !state.CanInstall || state.Progress != 100 {
+						t.Fatalf("valid download not ready: %+v", state)
+					}
+					if err := verifyUpdateFile(a.update.readyPath, m); err != nil {
+						t.Fatal(err)
+					}
 				}
 			} else if state.CanInstall || state.Status != "error" {
 				t.Fatalf("%s was accepted: %+v", kind, state)
@@ -360,7 +398,14 @@ func TestInstallBlockedDuringCriticalOperation(t *testing.T) {
 	if a.installReadyUpdate() == nil {
 		t.Fatal("install accepted during report operation")
 	}
+	// The window says so before anyone presses Install (rule 530).
+	if got := a.snapshot(0).Update.InstallBlocked; !strings.Contains(got, "other step is running") {
+		t.Fatalf("the update window does not name the running step: %q", got)
+	}
 	a.endCriticalOperation()
+	if got := a.snapshot(0).Update.InstallBlocked; got != "" {
+		t.Fatalf("still blocked: %q", got)
+	}
 	a.installing = true
 	if a.beginCriticalOperation() {
 		t.Fatal("report operation accepted during installation")
@@ -486,15 +531,26 @@ func TestNativeRollbackRestorationAndTampering(t *testing.T) {
 	body, _ := json.Marshal(meta)
 	_ = os.WriteFile(a.update.rollbackMetaPath, body, 0600)
 	_ = os.WriteFile(target, []byte("unhealthy new executable"), 0600)
-	if err := restoreRollbackExecutable(a.update.rollbackPath, target); err != nil {
+	if err := restoreRollbackExecutable(a.update.rollbackPath, target, meta); err == nil {
+		t.Fatal("unsigned rollback with self-consistent metadata accepted")
+	}
+	// Exercise the native copy and atomic replacement primitive on the inert
+	// fixture. Production rollback requires a signed, version-matched image.
+	held, err := holdLocalPath(a.update.rollbackPath, false, windows.GENERIC_READ, windows.FILE_SHARE_READ)
+	if err != nil {
 		t.Fatal(err)
+	}
+	copyErr := writeUpdateCopy(&verifiedUpdate{held, meta.SHA256, int64(len(old))}, target, true)
+	held.Close()
+	if copyErr != nil {
+		t.Fatal(copyErr)
 	}
 	restored, _ := os.ReadFile(target)
 	if !bytes.Equal(restored, old) {
 		t.Fatal("native rollback did not restore bytes")
 	}
 	_ = os.WriteFile(a.update.rollbackPath, []byte("tampered rollback"), 0600)
-	if restoreRollbackExecutable(a.update.rollbackPath, target) == nil {
+	if restoreRollbackExecutable(a.update.rollbackPath, target, meta) == nil {
 		t.Fatal("tampered rollback accepted")
 	}
 	restored, _ = os.ReadFile(target)

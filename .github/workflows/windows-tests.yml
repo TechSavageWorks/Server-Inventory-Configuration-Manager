@@ -170,6 +170,8 @@ jobs:
           .\scripts\Test-DriveExtender.ps1 -ExecutablePath .\build\Extend-Windows-Drive.exe -ExpectedVersion '${{ inputs.version }}'
           & .\build\drive.test.exe '-test.v'
           if($LASTEXITCODE -ne 0){throw 'Drive Extender checks failed'}
-      - name: Test native install and visible healthy start
+      - name: Verify signed install or unsigned build refusal
         shell: powershell
-        run: .\scripts\Test-UpdateInstall.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'
+        env:
+          EXPECT_UNSIGNED: ${{ inputs.artifact == 'windows-build' || (github.event.inputs.dry_run == 'true' && github.event.inputs.signed_preview != 'true') }}
+        run: .\scripts\Test-UpdateInstall.ps1 -ExpectUnsigned:($env:EXPECT_UNSIGNED -eq 'true') -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'

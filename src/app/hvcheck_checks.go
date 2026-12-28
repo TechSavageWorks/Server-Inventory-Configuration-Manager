@@ -512,8 +512,10 @@ func hvCheckAdaptersRun(in *hvCheckInput) []hvCheckResult {
 		// Ports the plan does not use but that answer with APIPA beside a
 		// working address are often a team member with no link on the
 		// switch side.
+		// A port without link is left as it is, by this check and by the
+		// Host settings step.
 		for _, nic := range facts.Adapters {
-			if used[hvCheckMAC(nic.MAC)] || nic.SwitchBound || len(nic.APIPA) == 0 || len(nic.IPs) > 0 {
+			if !strings.EqualFold(nic.Status, "Up") || used[hvCheckMAC(nic.MAC)] || nic.SwitchBound || len(nic.APIPA) == 0 || len(nic.IPs) > 0 {
 				continue
 			}
 			if nic.DHCP {
@@ -576,7 +578,7 @@ func hvCheckManagementRun(in *hvCheckInput) []hvCheckResult {
 			out = append(out, hvCheckR(target, "Default gateway", hvCheckPass, "Answers", r.Gateway, ""))
 		}
 		dns := strings.Join(r.DNSServers, ", ")
-		if r.Domain == "" {
+		if r.Domain == "" || !facts.Identity.PartOfDomain {
 			out = append(out, hvCheckR(target, "Domain controllers", hvCheckSkip, "", "Not in a domain", ""))
 		} else if len(r.SRVRecords) == 0 {
 			out = append(out, hvCheckR(target, "Domain controllers", hvCheckFail, "DNS finds the domain's controllers", "No SRV records for "+r.Domain, hvFixGuidance, "DNS servers: "+hvCheckEmpty(dns, "none"), r.SRVError, "Point the management adapter's DNS at the domain's DNS servers."))
@@ -1039,6 +1041,12 @@ func hvCheckHostSettingsRun(in *hvCheckInput) []hvCheckResult {
 			thisRef = nil
 		}
 		for _, s := range hvCheckHostSettingList(in.Plan.Settings, facts.Host, thisRef) {
+			// Windows allows live migration only in a domain, and Host settings
+			// leaves it out elsewhere (rule 531).
+			if !facts.Identity.PartOfDomain && strings.HasPrefix(s.Item, "Live migration") {
+				out = append(out, hvCheckR(target, s.Item, hvCheckSkip, "", "Not in a domain, so Windows does not allow live migration", ""))
+				continue
+			}
 			if s.Want == "" || strings.EqualFold(strings.TrimRight(s.Want, `\`), strings.TrimRight(s.Have, `\`)) {
 				out = append(out, hvCheckR(target, s.Item, hvCheckPass, hvCheckEmpty(s.Want, s.Have), s.Have, ""))
 				continue

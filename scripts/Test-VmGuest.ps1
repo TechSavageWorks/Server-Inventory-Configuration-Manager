@@ -123,6 +123,8 @@ try {
     Assert (@($recorded[0].Gateways | Where-Object { $_.NextHop -eq '198.51.100.1' }).Count -eq 1) 'Capture records the default gateway'
     Assert ((@($recorded[0].DnsServers) -join ',') -eq '198.51.100.53,198.51.100.54' -and $recorded[0].DnsSuffix -eq 'corp.example.com') 'Capture records DNS servers and suffix in order'
     Assert ([string]$capture.json.result.State.Platform.Name -ne '' -and @($capture.json.result.Findings).Count -gt 0) 'Capture reports the platform and pre-flight findings'
+    Assert (@('UEFI', 'BIOS') -contains [string]$capture.json.result.State.Firmware) 'Capture names the firmware'
+    Assert ([bool]$capture.json.result.State.Drivers.HyperVStorage -and [bool]$capture.json.result.State.Drivers.HyperVNetwork) 'Capture finds the Hyper-V drivers of this Windows version'
     Assert (@($capture.json.result.State.Disks | Where-Object { $_.IsBoot }).Count -ge 1) 'Capture records the boot disk'
     Assert (($capture.json.result -isnot [Array]) -and $capture.json.result.Schema -eq 1 -and $capture.log -match 'Captured \d+ adapter') 'Log lines go to the log, not into the result'
     Assert ((Test-Path -LiteralPath (Join-Path $work 'Guest-Capture.json')) -and @(Get-ChildItem -LiteralPath $export -Filter 'Guest-Capture-*.json').Count -eq 1) 'Capture is kept in the work folder with a copy in the output folder'

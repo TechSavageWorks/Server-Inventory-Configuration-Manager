@@ -69,7 +69,7 @@ func TestRollbackClearsAnEarlierShutdownRequest(t *testing.T) {
 	a, base, _, recv, _ := replTestSetup(t)
 	p := cutSvcExample(base)
 	a.platform = p
-	a.shutdownDelay = time.Hour
+	a.shutdownDelay, a.askedShutdownDelay = time.Hour, time.Hour
 	spec := replTestSpec(recv)
 	spec.StopServices = []string{"W3SVC"}
 	view, err := a.SaveJob(spec)

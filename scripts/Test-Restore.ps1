@@ -29,7 +29,7 @@ function Invoke-Checked([string]$FilePath, [string[]]$Arguments) {
 }
 
 $tokens = $null; $errors = $null
-[Management.Automation.Language.Parser]::ParseFile($engine, [ref]$tokens, [ref]$errors) | Out-Null
+$engineAst = [Management.Automation.Language.Parser]::ParseFile($engine, [ref]$tokens, [ref]$errors)
 Assert ($errors.Count -eq 0) 'Restore engine parses without errors'
 
 if (-not $SkipRoles) {
@@ -80,6 +80,7 @@ $aclRoot = Join-Path $work 'Shares'
 $share = Join-Path $aclRoot 'Finance'
 New-Item -ItemType Directory -Path (Join-Path $share 'Reports') -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $share 'Reports\Q1.txt') -Value 'synthetic'
+Set-Content -LiteralPath (Join-Path $share 'Reports\Q2.txt') -Value 'deleted before the restore'
 Invoke-Checked icacls.exe @($share, '/grant', 'Guests:(OI)(CI)R', '/t', '/c', '/q')
 $aclFolder = Get-PackagePath '07-Shares-Permissions\Recursive-ICACLS-Backups\placeholder'
 $aclFolder = Split-Path $aclFolder -Parent
@@ -194,6 +195,7 @@ Invoke-Checked reg.exe @('add', $regKey, '/v', 'Setting', '/t', 'REG_SZ', '/d', 
 Invoke-Checked net.exe @('accounts', '/minpwlen:3')
 Remove-NetFirewallRule -DisplayName 'SICM Restore Test'
 Invoke-Checked icacls.exe @($share, '/remove:g', 'Guests', '/t', '/c', '/q')
+Remove-Item -LiteralPath (Join-Path $share 'Reports\Q2.txt')
 Unregister-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -Confirm:$false
 if (-not $SkipRoles) {
     Remove-Printer -Name 'SICM Restore Printer'
@@ -270,6 +272,7 @@ Assert (Test-Path -LiteralPath ('Cert:\LocalMachine\CA\' + $thumbprint)) 'Certif
 Assert ([bool](Get-NetFirewallRule -DisplayName 'SICM Restore Test' -ErrorAction SilentlyContinue)) 'Firewall rule restored'
 Assert (Test-Path -LiteralPath (Join-Path $rollback 'firewall\Current-Windows-Firewall-Policy.wfw')) 'Firewall rollback policy saved'
 Assert (((icacls.exe (Join-Path $share 'Reports\Q1.txt')) -join ' ') -match 'Guests') 'Recursive NTFS permission restored on a nested file'
+Assert ($result.log -match 'Restored, except for the permissions of 1 of the files or folders') 'The result says that a deleted file did not get its permissions'
 Assert (@(Get-ChildItem -LiteralPath (Join-Path $rollback 'acls') -Filter '*.current.acl').Count -eq 1) 'Permission rollback saved'
 $task = Get-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -ErrorAction SilentlyContinue
 Assert ([bool]$task -and $task.Actions[0].Execute -eq 'cmd.exe') 'Scheduled task restored'
@@ -296,6 +299,29 @@ $result = Invoke-Engine @('-Mode', 'Scan', '-PackagePath', $package, '-ResultPat
 $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 $certificates = @($scan.components | Where-Object { $_.id -eq 'certificates' })[0]
 Assert (-not $certificates.available -and $certificates.items[0].blockedReason -match 'Already installed') 'Installed certificates are not offered again'
+
+# One picked user: PowerShell unrolls a list of one, and joining the users and
+# groups then failed, so every item that maps accounts did too (rule 545).
+foreach ($name in @('Get-BundleList', 'Get-SidMap', 'New-RestoreItem', 'New-RestoreComponent', 'Get-AccountSecretKey', 'Get-AccountsComponent')) {
+    $definition = $engineAst.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$script:SameComputer = $false
+$script:ComputerName = $env:COMPUTERNAME
+$sampleUser = @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=TRUE')[0]
+$oldMachine = 'S-1-5-21-111-222-333'
+$pickedUser = [pscustomobject]@{ name = $sampleUser.Name; sid = ($oldMachine + '-1001') }
+$pickedGroup = [pscustomobject]@{ name = 'SICM-NoSuchGroup'; sid = ($oldMachine + '-1002') }
+foreach ($case in @(@{ text = 'one user and no group'; users = @($pickedUser); groups = @() }, @{ text = 'one user and one group'; users = @($pickedUser); groups = @($pickedGroup) }, @{ text = 'one user and two groups'; users = @($pickedUser); groups = @($pickedGroup, $pickedGroup) })) {
+    $script:Bundle = ConvertTo-Json -Depth 5 -InputObject @{ localAccounts = @{ machineSid = $oldMachine; users = $case.users; groups = $case.groups } } | ConvertFrom-Json
+    $map = Get-SidMap
+    Assert ($map.Count -eq 1 -and $map[$pickedUser.sid] -eq $sampleUser.SID) ('Accounts are mapped with ' + $case.text)
+}
+# The same list of one was also taken for no accounts at all (rule 554).
+$script:IsDomainController = $false
+$script:Bundle = ConvertTo-Json -Depth 5 -InputObject @{ localAccounts = @{ machineSid = $oldMachine; users = @(@{ name = 'SICM-OneUser'; sid = ($oldMachine + '-1003') }); groups = @() } } | ConvertFrom-Json
+$one = Get-AccountsComponent
+Assert (@($one.items).Count -eq 1 -and $one.items[0].available) 'One picked local user is offered'
 
 # --- Migration bundle: restoring onto a new server ------------------------
 # Prepare this package for a new server adds 09-Migration-Bundle. Local
@@ -329,6 +355,13 @@ $keyCertificate = New-SelfSignedCertificate -Subject 'CN=SICM Bundle Test' -Cert
 $keyThumbprint = $keyCertificate.Thumbprint
 Get-ChildItem -LiteralPath 'Cert:\LocalMachine\CA' | Where-Object { $_.Thumbprint -eq $keyThumbprint } | Remove-Item
 
+# An HTTPS binding: its certificate is in HTTP.sys only (rule 554).
+$sslSite = 'SICM-Https'; $sslPort = 18443; $netsh = Join-Path $env:SystemRoot 'System32\netsh.exe'
+if (-not $SkipRoles) {
+    Invoke-Checked $appCmd @('add', 'site', ('/name:' + $sslSite), ('/bindings:https/*:' + $sslPort + ':'), ('/physicalPath:' + $shareFolder))
+    Invoke-Checked $netsh @('http', 'add', 'sslcert', ('ipport=0.0.0.0:' + $sslPort), ('certhash=' + $keyThumbprint), 'appid={4dc3e181-e14b-4a21-b022-59fc669b0914}', 'certstorename=My')
+}
+
 $passphrase = 'correct horse battery staple'
 $bundleResult = Join-Path $OutputDirectory 'bundle-result.json'
 $result = Invoke-WithInput $bundleEngine @('-PackagePath', $package, '-ResultPath', $bundleResult) ('{"passphrase":"' + $passphrase + '"}') 'bundle'
@@ -339,13 +372,20 @@ foreach ($name in @('Bundle.json', 'Secrets.simmsec', 'Passphrase-Check.simmsec'
 $sealed = [IO.File]::ReadAllBytes((Join-Path $bundleFolder 'Secrets.simmsec'))
 Assert ([Text.Encoding]::ASCII.GetString($sealed, 0, 8) -eq 'SIMMSEC1') 'Secrets file is a sealed envelope'
 $sealedText = [Text.Encoding]::ASCII.GetString($sealed)
-Assert (-not $sealedText.Contains($passphrase) -and -not $sealedText.Contains('MII')) 'Secrets file holds neither the passphrase nor readable PFX data'
+# A readable PFX starts with MII and goes on as Base64. The three letters alone also turn up in encrypted bytes now and then.
+Assert (-not $sealedText.Contains($passphrase) -and $sealedText -cnotmatch 'MII[A-Za-z0-9+/]{40}') 'Secrets file holds neither the passphrase nor readable PFX data'
 $bundleText = Get-Content -LiteralPath (Join-Path $bundleFolder 'Bundle.json') -Raw
 Assert (-not $bundleText.Contains($passphrase) -and -not $bundleText.Contains($userPassword)) 'Bundle settings hold no passphrase or password'
 # Not -Include: Windows PowerShell 5.1 ignores it together with -LiteralPath.
 Assert (@(Get-ChildItem -LiteralPath $bundleFolder -Recurse -File | Where-Object { $_.Extension -eq '.pfx' }).Count -eq 0) 'No PFX file is left in the bundle'
 $bundleData = $bundleText | ConvertFrom-Json
 Assert (@($bundleData.certificates | Where-Object { $_.thumbprint -eq $keyThumbprint -and $_.inBundle }).Count -eq 1) 'The certificate with its private key is in the bundle'
+if (-not $SkipRoles) {
+    $sslBinding = @(@($bundleData.iis.sites | Where-Object { $_.name -eq $sslSite })[0].bindings)[0]
+    Assert ($sslBinding.certificateHash -eq $keyThumbprint) 'The bundle names the certificate of the HTTPS binding'
+    Invoke-Checked $netsh @('http', 'delete', 'sslcert', ('ipport=0.0.0.0:' + $sslPort))
+    Invoke-Checked $appCmd @('delete', 'site', $sslSite)
+}
 
 Invoke-Checked net.exe @('localgroup', $bundleGroup, '/delete')
 Invoke-Checked net.exe @('user', $bundleUser, '/delete')
@@ -360,11 +400,15 @@ $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 Assert ($scan.bundle.passphrase -eq 'wrong') 'A wrong passphrase is reported as wrong'
 $pfxItem = @(@($scan.components | Where-Object { $_.id -eq 'certificates' })[0].items | Where-Object { $_.id -eq ('certificates:pfx:' + $keyThumbprint) })[0]
 Assert ($pfxItem -and -not $pfxItem.available) 'The certificate with its key is not offered with a wrong passphrase'
-$secretLine = '{"passphrase":"' + $passphrase + '","passwords":{"account:' + ($computer + '\' + $bundleUser).ToLowerInvariant().Replace('\', '\\') + '":"' + $userPassword + '"}}'
+$secretLine = '{"passphrase":"' + $passphrase + '","passwords":{"account:' + ($computer + '\' + $bundleUser).ToLowerInvariant().Replace('\', '\\') + '":"' + $userPassword + '"},"protectedTasks":true}'
+Unregister-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -Confirm:$false
 $result = Invoke-WithInput $engine @('-Mode', 'Scan', '-PackagePath', $package, '-ResultPath', $scanPath, '-SecretsFromInput') $secretLine 'bundle-scan-ok'
 $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 Assert ($scan.bundle.passphrase -eq 'ok' -and $scan.bundle.usable) 'The right passphrase unlocks the bundle'
-$bundlePlan = @()
+$taskComponent = @($scan.components | Where-Object { $_.id -eq 'tasks' })[0]
+$reviewedTask = @($taskComponent.items | Where-Object { $_.title -eq 'Nightly-Check' })[0]
+Assert ($taskComponent.available -and $reviewedTask.available -and -not $reviewedTask.defaultSelected -and $reviewedTask.detail -match 'cmd.exe') 'With Stricter security, authenticated tasks require individual review and show their actions'
+$bundlePlan = @(@{ id = 'tasks'; items = @($reviewedTask.id) })
 foreach ($want in @(@{ id = 'accounts'; items = @(('accounts:user:' + $bundleUser), ('accounts:group:' + $bundleGroup)) }, @{ id = 'shares'; items = @('shares:' + $bundleShare) }, @{ id = 'certificates'; items = @('certificates:pfx:' + $keyThumbprint) })) {
     $component = @($scan.components | Where-Object { $_.id -eq $want.id })[0]
     foreach ($item in $want.items) {
@@ -373,11 +417,19 @@ foreach ($want in @(@{ id = 'accounts'; items = @(('accounts:user:' + $bundleUse
     }
     $bundlePlan += $want
 }
+if (-not $SkipRoles) {
+    $iisItem = @(@($scan.components | Where-Object { $_.id -eq 'iis' })[0].items | Where-Object { $_.id -eq 'iis' })[0]
+    Assert ($iisItem -and $iisItem.available) ('Bundle scan offers IIS ' + $(if ($iisItem) { $iisItem.blockedReason }))
+    $bundlePlan += @{ id = 'iis'; items = @('iis') }
+}
 $planPath = Join-Path $OutputDirectory 'bundle-plan.json'
 ConvertTo-Json -InputObject @{ components = $bundlePlan } -Depth 5 | Set-Content -LiteralPath $planPath -Encoding UTF8
 $result = Invoke-WithInput $engine @('-Mode', 'Restore', '-PackagePath', $package, '-PlanPath', $planPath, '-RollbackPath', (Join-Path $OutputDirectory 'rollback-bundle'), '-CancelPath', $cancelPath, '-SecretsFromInput') $secretLine 'bundle-restore'
 Assert ($result.code -eq 0 -and $result.log -match '"event":"done","status":"succeeded"') 'Restore from the bundle succeeds'
 Assert (-not $result.log.Contains($userPassword) -and -not $result.log.Contains($passphrase)) 'The restore log holds no password or passphrase'
+$task = Get-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -ErrorAction SilentlyContinue
+Assert ([bool]$task -and $task.Actions[0].Execute -eq 'cmd.exe') 'Scheduled task restored'
+Assert (Test-Path -LiteralPath (Join-Path $OutputDirectory 'rollback-bundle\tasks\SICM-Restore_Nightly-Check.did-not-exist.txt')) 'Task rollback records that it was re-created'
 $user = [ADSI]('WinNT://' + $computer + '/' + $bundleUser + ',user')
 Assert ([bool]$user.Name -and -not ([int]$user.UserFlags.Value -band 2)) 'Local user re-created and turned on (its password was typed)'
 Assert (((net.exe localgroup $bundleGroup) -join ' ') -match $bundleUser) 'Local group re-created with its member'
@@ -386,6 +438,11 @@ Assert ([bool]$restoredShare -and $restoredShare.Path -eq $shareFolder) 'Share r
 Assert (@(Get-SmbShareAccess -Name $bundleShare | Where-Object { $_.AccountName -eq 'Everyone' -and $_.AccessRight -eq 'Read' -and $_.AccessControlType -eq 'Allow' }).Count -eq 1) 'Share permissions restored without the temporary deny'
 $restoredCert = Get-Item -LiteralPath ('Cert:\LocalMachine\My\' + $keyThumbprint) -ErrorAction SilentlyContinue
 Assert ([bool]$restoredCert -and $restoredCert.HasPrivateKey) 'Certificate restored with its private key'
+if (-not $SkipRoles) {
+    Assert (((& $netsh http show sslcert ('ipport=0.0.0.0:' + $sslPort)) -join ' ') -match $keyThumbprint) 'The HTTPS binding has its certificate again'
+    Assert ($result.log -notmatch 'HTTPS does not work yet for: SICM-Https') 'The restore does not ask for a certificate it bound'
+    & $netsh http delete sslcert ('ipport=0.0.0.0:' + $sslPort) | Out-Null
+}
 Invoke-Checked net.exe @('localgroup', $bundleGroup, '/delete')
 Invoke-Checked net.exe @('user', $bundleUser, '/delete')
 Remove-SmbShare -Name $bundleShare -Force

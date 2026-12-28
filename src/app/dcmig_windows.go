@@ -449,6 +449,10 @@ func dcCheckPassword(p string) error {
 	return nil
 }
 
+func dcReadSpareHere(ctx context.Context, address string) dcSpare {
+	return dcReadSpare(ctx, address, dcSparePorts, func(ip string) bool { return len(lmArpMACs([]string{ip})) > 0 }, dcNameOf)
+}
+
 // handleDC serves /api/dc/*.
 func (a *application) handleDC(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
@@ -577,6 +581,13 @@ func (a *application) handleDC(response http.ResponseWriter, request *http.Reque
 		a.dcmig.mu.Unlock()
 		go a.dcRead(kind, strings.TrimSpace(in.Source), strings.TrimSpace(in.Target))
 		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+	case "spare":
+		// Read only: Review asks before the plan is saved.
+		if !dcValidIPv4(in.Settings.OldNewAddress) {
+			fail(http.StatusBadRequest, "Type an IPv4 address.")
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "spare": dcReadSpareHere(request.Context(), in.Settings.OldNewAddress)})
 	case "save":
 		a.dcmig.mu.Lock()
 		old, tgt, readFor, readKind := a.dcmig.readOld, a.dcmig.readNew, a.dcmig.readFor, a.dcmig.readKind
@@ -597,6 +608,16 @@ func (a *application) handleDC(response http.ResponseWriter, request *http.Reque
 			}
 			if in.ID == "" && (old == nil || tgt == nil) {
 				fail(http.StatusBadRequest, "Read both servers first.")
+				return
+			}
+		}
+		// Only a new choice: once the plan has moved it, the old server
+		// itself answers there.
+		spare := in.Settings.OldNewAddress
+		if before := find(in.ID); kind == dcKindReplace && in.Settings.IPMode == dcIPTakeover && !in.Settings.OldDead && dcValidIPv4(spare) &&
+			(before == nil || before.Settings.OldNewAddress != spare) {
+			if why := dcReadSpareHere(request.Context(), spare).taken(); why != "" {
+				fail(http.StatusBadRequest, why)
 				return
 			}
 		}

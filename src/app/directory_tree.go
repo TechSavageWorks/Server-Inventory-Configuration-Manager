@@ -222,7 +222,7 @@ func (b *dxTreeBuilder) addAD(r dxResult, p string, root trLink) {
 				trKVs("Fine-grained policies", strconv.Itoa(ad.FineGrainedPolicies)), trKVs("Computers a user may join", strconv.Itoa(ad.MachineAccountQuota)),
 				trKV("krbtgt password set", trWhen(ad.KrbtgtPasswordSet))}}}},
 			{ID: "accounts", Label: "Users and computers", Blocks: dxAccountBlocks(ad)},
-			{ID: "trusts", Label: "Trusts, DNS and DHCP", Blocks: dxTrustBlocks(ad)}}})
+			{ID: "trusts", Label: "Trusts, sign-in names and DNS", Blocks: dxTrustBlocks(ad)}}})
 
 	// Findings page.
 	b.add(trPage{ID: findID, Icon: "i-warn", Title: "Findings", Chip: fmt.Sprintf("%d need attention, %d to review", bad, warn), ChipTone: dxDot(bad, warn), Crumbs: crumbs,
@@ -444,7 +444,7 @@ func (b *dxTreeBuilder) addAD(r dxResult, p string, root trLink) {
 		{Text: "Organizational units", Href: ousID, Icon: "i-folder", Count: strconv.Itoa(ad.OUCount), Children: ouNodes},
 		{Text: "Group Policy objects", Href: gposID, Icon: "i-gpo", Count: strconv.Itoa(len(ad.GPOs)), Children: gpoNodes},
 		{Text: "Administrators", Href: adminsID, Icon: "i-user", Count: strconv.Itoa(len(ad.Admins))},
-		{Text: "Trusts, DNS and DHCP", Href: domID + "-trusts", Icon: "i-link", Count: strconv.Itoa(len(ad.Trusts))}}})
+		{Text: "Trusts, sign-in names and DNS", Href: domID + "-trusts", Icon: "i-link", Count: strconv.Itoa(len(ad.Trusts))}}})
 
 	// Group Policy view: where policies are linked, like Group Policy Management.
 	gpLeaves := func(key string) []trNode {
@@ -521,23 +521,73 @@ func dxAccountBlocks(ad *dxAD) []trBlock {
 }
 
 func dxTrustBlocks(ad *dxAD) []trBlock {
-	trusts := &trTable{Columns: []string{"Trust", "Direction", "Type", "Changed"}, Empty: "This domain has no trusts."}
+	trusts := &trTable{Columns: []string{"Trust", "Kind", "Direction", "SID filtering", "Authentication", "Check", "Changed"}, Empty: "This domain has no trusts."}
 	for _, t := range ad.Trusts {
-		typ := map[int]string{1: "Windows NT", 2: "Active Directory", 3: "Kerberos realm"}[t.Type]
-		if t.Attributes&8 != 0 {
-			typ = "Forest"
+		sid, auth := "Not used", "Forest-wide"
+		if dxTrustExternal(t) {
+			sid = map[bool]string{true: "On", false: "Off"}[t.Attributes&dxTrustAttrQuarant != 0]
+		} else if t.Attributes&dxTrustAttrForest != 0 {
+			sid = "On"
 		}
-		trusts.Rows = append(trusts.Rows, []trCell{trT(t.Name), trT(map[int]string{1: "Incoming", 2: "Outgoing", 3: "Both ways"}[t.Direction]), trT(typ), trWhen(t.Changed)})
+		if t.Attributes&dxTrustAttrSelect != 0 {
+			auth = "Selective"
+		}
+		check := map[string]string{"ok": "Passed", "failed": "Failed", "timeout": "No answer", "skipped": "Not checked"}[t.Check]
+		trusts.Rows = append(trusts.Rows, []trCell{{Text: t.Name, Bold: true, Sub: t.FlatName}, trT(dxTrustKind(t)),
+			trT(map[int]string{1: "Incoming", 2: "Outgoing", 3: "Both ways"}[t.Direction]), trT(sid), trT(auth), {Text: check, Sub: t.CheckError}, trWhen(t.Changed)})
 	}
-	zones := &trTable{Columns: []string{"DNS zone", "Stored in", "Reverse"}, Empty: "No directory-stored DNS zones were read."}
+	zones := &trTable{Columns: []string{"DNS zone", "Kind", "Stored in", "Master servers"}, Empty: "No directory-stored DNS zones were read."}
 	for _, z := range ad.DNSZones {
-		zones.Rows = append(zones.Rows, []trCell{trT(z.Name), trT(z.Partition), trT(dxYes(z.Reverse))})
+		kind := map[int]string{3: "Stub", 4: "Conditional forwarder"}[z.Type]
+		if kind == "" {
+			kind = map[bool]string{true: "Reverse lookup", false: "Primary"}[z.Reverse]
+		}
+		zones.Rows = append(zones.Rows, []trCell{trT(z.Name), trT(kind), trT(z.Partition), trT(strings.Join(z.Masters, ", "))})
 	}
+	upn := &trTable{Columns: []string{"Sign-in suffix", "Kind", "Enabled users"}, Empty: "No user sign-in names were read."}
+	listed := map[string]bool{strings.ToLower(ad.Domain): true}
+	for _, s := range ad.UPNSuffixes {
+		listed[strings.ToLower(s)] = true
+	}
+	for _, u := range ad.UPNUse {
+		kind := "Listed"
+		switch {
+		case strings.EqualFold(u.Suffix, ad.Domain):
+			kind = "Domain name"
+		case !listed[strings.ToLower(u.Suffix)]:
+			kind = "Not listed in the forest"
+		}
+		if dxNonRoutable(u.Suffix) {
+			kind += ", not routable on the internet"
+		}
+		upn.Rows = append(upn.Rows, []trCell{trT(u.Suffix), trT(kind), trT(strconv.Itoa(u.Users))})
+	}
+	extra := []trPair{trKVs("Forest sign-in suffixes", map[bool]string{true: strings.Join(ad.UPNSuffixes, ", "), false: "Only the domain names"}[len(ad.UPNSuffixes) > 0]),
+		trKVs("Enabled users without a sign-in name", strconv.Itoa(ad.UsersWithoutUPN))}
+	out0 := []trBlock{{Kind: "table", Title: "Trusts", Table: trusts}, {Kind: "table", Title: "Sign-in names (UPN suffixes)", Table: upn}, {Kind: "kv", Pairs: extra}}
+	if f := ad.Federation; f != nil {
+		var connect []string
+		for _, c := range f.Connect {
+			if c.Enabled {
+				connect = append(connect, c.Server+" ("+c.Tenant+")")
+			}
+		}
+		pairs := []trPair{trKVs("Entra Connect", map[bool]string{true: strings.Join(connect, ", "), false: "Not found"}[len(connect) > 0]),
+			trKVs("Cloud sync agents", strconv.Itoa(len(f.CloudSync))),
+			trKVs("Seamless single sign-on", dxYes(f.SeamlessSSO)), trKV("Single sign-on key set", trWhen(f.SSOKeySet)),
+			trKVs("Hybrid join tenant", map[bool]string{true: f.JoinTenant, false: "Not set up"}[f.JoinTenant != ""]),
+			trKVs("AD FS", map[bool]string{true: strings.Join(f.ADFSNames, ", "), false: "Not found"}[f.ADFS])}
+		if f.ADFS && len(f.ADFSNames) == 0 {
+			pairs[len(pairs)-1] = trKVs("AD FS", fmt.Sprintf("%d farm(s)", f.ADFSFarms))
+		}
+		out0 = append(out0, trBlock{Kind: "kv", Title: "Federation and sync", Pairs: pairs})
+	}
+	out0 = append(out0, trBlock{Kind: "table", Title: "DNS zones", Table: zones})
 	dhcp := "None authorized"
 	if len(ad.DHCPServers) > 0 {
 		dhcp = strings.Join(ad.DHCPServers, ", ")
 	}
-	out := []trBlock{{Kind: "table", Title: "Trusts", Table: trusts}, {Kind: "table", Title: "DNS zones", Table: zones}, {Kind: "kv", Pairs: []trPair{trKVs("Authorized DHCP servers", dhcp)}}}
+	out := append(out0, trBlock{Kind: "kv", Pairs: []trPair{trKVs("Authorized DHCP servers", dhcp)}})
 	if ad.ExchangeOrg != "" {
 		ex := &trTable{Columns: []string{"Exchange server", "Version"}}
 		for _, x := range ad.ExchangeServers {

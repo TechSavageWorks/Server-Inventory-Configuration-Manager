@@ -163,7 +163,12 @@ func (e dxScriptExec) Fix(ctx context.Context, kind, name, user, password string
 	if expect == nil {
 		expect = []dxChange{}
 	}
-	input, _ := json.Marshal(map[string]any{"user": user, "password": password, "fix": req, "expect": dxPlainChanges(expect)})
+	payload := map[string]any{"user": user, "password": password, "fix": req, "expect": dxPlainChanges(expect)}
+	if p, ok := dxPartnerFrom(ctx); ok {
+		payload["partner"] = map[string]string{"name": kerberosName(p.Name), "user": p.User, "password": p.Password}
+	}
+	input, _ := json.Marshal(payload)
+	payload = nil
 	password = ""
 	input = append(input, '\n')
 	command := exec.Command(e.a.powerShellPath, arguments...)
@@ -224,6 +229,9 @@ func (a *application) handleDirectory(response http.ResponseWriter, request *htt
 			}
 			res.Findings = dxFindings(res, res.ReadAt)
 			offers := dxOffersFor(res)
+			for _, o := range dxIdentityActions(res, r.partners(id)) {
+				offers = dxAddOffer(offers, o)
+			}
 			if res.Kind == dxKindOnline || offers == nil {
 				offers = []dxOffer{}
 			}

@@ -156,6 +156,26 @@ function Unprotect-SecretBytes {
 }
 # END SIMM SECRET ENVELOPE
 
+function Write-ProtectedBundle {
+    param([string]$package, [string]$bundleFolder, $bundle, [hashtable]$secrets, [string]$passphrase)
+    # Bind the actual inventory manifest and account mapping information to
+    # the passphrase supplied independently by the operator. The public
+    # CSV files alone are never authority to register a scheduled task.
+    $bundleJson = ConvertTo-Json -InputObject $bundle -Depth 10
+    Write-Utf8File -Path (Join-Path $bundleFolder 'Bundle.json') -Text $bundleJson
+    $secrets.taskManifestSha256 = Get-FileSha256 -Path (Join-Path $package 'SHA256-Manifest.csv')
+    $hash = [System.Security.Cryptography.SHA256]::Create()
+    try { $secrets.taskBundleSha256 = ([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($bundleJson)))).Replace('-', '') }
+    finally { $hash.Dispose() }
+    $secretText = ConvertTo-Json -InputObject $secrets -Depth 6 -Compress
+    $sealed = Protect-SecretText -Text $secretText -Passphrase $passphrase
+    $secretText = $null
+    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Secrets.simmsec'), $sealed)
+    # A short known value lets a scan tell a wrong passphrase from a damaged
+    # secrets file without decrypting the secrets.
+    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Passphrase-Check.simmsec'), (Protect-SecretText -Text 'SIMM-PASSPHRASE-OK' -Passphrase $passphrase))
+}
+
 function New-RandomPassword {
     param([int]$Length = 32)
     $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%+=?@'
@@ -299,6 +319,23 @@ function Expand-IisPath {
     return [Environment]::ExpandEnvironmentVariables($Path)
 }
 
+# IIS keeps the certificate of an HTTPS binding in HTTP.sys, never in
+# applicationHost.config, so only IIS's own API names it (rule 554).
+function Get-IisCertificates {
+    param($Manager)
+    $found = @{}
+    if (-not $Manager) { return $found }
+    foreach ($site in $Manager.Sites) {
+        foreach ($binding in $site.Bindings) {
+            if ([string]$binding.Protocol -ne 'https') { continue }
+            $hash = ''
+            try { if ($binding.CertificateHash) { $hash = [BitConverter]::ToString([byte[]]$binding.CertificateHash).Replace('-', '') } } catch { }
+            if ($hash) { $found[([string]$site.Name + '|' + [string]$binding.BindingInformation)] = @{ hash = $hash; store = [string]$binding.CertificateStoreName } }
+        }
+    }
+    return $found
+}
+
 function Get-IisSettings {
     $iis = [ordered]@{ installed = $false; configFolder = ''; encryptedValues = 0; sites = @(); appPools = @(); globalModules = @(); contentRoots = @() }
     $config = Join-Path $env:SystemRoot 'System32\inetsrv\config\applicationHost.config'
@@ -308,12 +345,20 @@ function Get-IisSettings {
     $raw = Get-Content -LiteralPath $config -Raw
     $iis.encryptedValues = ([regex]::Matches($raw, '\[enc:')).Count
     $paths = New-Object System.Collections.ArrayList
+    $certificates = @{}
+    try {
+        $manager = Get-IisManager
+        try { $certificates = Get-IisCertificates -Manager $manager } finally { if ($manager) { $manager.Dispose() } }
+    } catch { Add-Warning ('The certificates of the HTTPS bindings could not be read: ' + $_.Exception.Message) }
     foreach ($site in @($xml.SelectNodes('/configuration/system.applicationHost/sites/site'))) {
         $bindings = @()
         foreach ($binding in @($site.SelectNodes('bindings/binding'))) {
+            $hash = ([string]$binding.certificateHash).ToUpperInvariant(); $store = [string]$binding.certificateStoreName
+            $bound = $certificates[([string]$site.name + '|' + [string]$binding.bindingInformation)]
+            if ($bound) { $hash = $bound.hash; if ($bound.store) { $store = $bound.store } }
             $bindings += [ordered]@{
                 protocol = [string]$binding.protocol; bindingInformation = [string]$binding.bindingInformation
-                sslFlags = [string]$binding.sslFlags; certificateHash = ([string]$binding.certificateHash).ToUpperInvariant(); certificateStoreName = [string]$binding.certificateStoreName
+                sslFlags = [string]$binding.sslFlags; certificateHash = $hash; certificateStoreName = $store
             }
         }
         foreach ($vdir in @($site.SelectNodes('application/virtualDirectory'))) {
@@ -694,22 +739,14 @@ try {
     }
     $iis.content = $content
 
-    $secretText = ConvertTo-Json -InputObject $secrets -Depth 6 -Compress
-    $secrets = $null
-    $sealed = Protect-SecretText -Text $secretText -Passphrase $passphrase
-    $secretText = $null
-    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Secrets.simmsec'), $sealed)
-    # A short known value lets a scan tell a wrong passphrase from a damaged
-    # secrets file without decrypting the secrets.
-    [System.IO.File]::WriteAllBytes((Join-Path $bundleFolder 'Passphrase-Check.simmsec'), (Protect-SecretText -Text 'SIMM-PASSPHRASE-OK' -Passphrase $passphrase))
-    $passphrase = $null
-
     $bundle = [ordered]@{
         schema = 1; createdAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); source = $facts
         features = $features; allFeatures = $allFeatures; accountSids = $accountSids; picked = [bool]$selection; localAccounts = $accounts; shares = $shares; tasks = $tasks; dns = $dns; dhcp = $dhcp; iis = $iis
         certificates = $certificates; warnings = @($script:Warnings)
     }
-    Write-Utf8File -Path (Join-Path $bundleFolder 'Bundle.json') -Text (ConvertTo-Json -InputObject $bundle -Depth 10)
+    Write-ProtectedBundle -package $package -bundleFolder $bundleFolder -bundle $bundle -secrets $secrets -passphrase $passphrase
+    $secrets = $null
+    $passphrase = $null
     Write-Utf8File -Path (Join-Path $bundleFolder 'README.txt') -Text ("Migration bundle for restoring this package's roles on a different server.`r`nOpen the package in the Restore tab of Server Inventory and Migration Manager on the new server and type the bundle passphrase.`r`nSecrets.simmsec holds certificates with their private keys and the IIS passwords, encrypted with that passphrase. Protect this package like a backup that contains private keys.`r`n")
 
     $rows = foreach ($file in @(Get-ChildItem -LiteralPath $bundleFolder -Recurse -File -Force)) {

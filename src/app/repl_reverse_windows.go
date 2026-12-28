@@ -650,7 +650,7 @@ func (a *application) rvStartMedia(record rvRecord, target string, drivers []str
 	var plainFile string
 	if err == nil {
 		plainFile = filepath.Join(a.update.appDataRoot, "Replication", "Failback", record.ID+"-identity.json")
-		err = vmSaveReceiverIdentity(plainFile, identity, func(b []byte) ([]byte, error) { return b, nil })
+		err = vmSaveReceiverIdentity(plainFile, identity.forDiskTransfer(), func(b []byte) ([]byte, error) { return b, nil })
 	}
 	var sealed []byte
 	if err == nil {

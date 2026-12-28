@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,13 +24,14 @@ type tripDisk struct {
 	media      *vmReceiverIdentity
 	records    string
 	interrupt  bool
+	armWrites  int
 	extra      *tripDataDisk
 }
 
 func (d *tripDisk) WriteAt(p []byte, off int64) (int, error) {
 	d.receiverMu.Lock()
 	defer d.receiverMu.Unlock()
-	if d.interrupt && d.writes > 0 {
+	if d.interrupt && d.writes > d.armWrites {
 		return 0, errors.New("test disk offline after first write")
 	}
 	return d.vmMemoryDevice.WriteAt(p, off)
@@ -44,6 +46,20 @@ func newTripDisk(t *testing.T, id string) *tripDisk {
 
 func (d *tripDisk) listen(t *testing.T, overwrite bool) (replReceiverLink, func()) {
 	return d.listenAt(t, overwrite, "127.0.0.1:0")
+}
+
+// listenApart is listen on another port than those of taken. Windows and Linux can
+// hand a random port out again as soon as its receiver stops, and an agent
+// refuses a second job to the same address and disk: the saved job of the
+// earlier leg still names that receiver.
+func (d *tripDisk) listenApart(t *testing.T, overwrite bool, taken ...string) (replReceiverLink, func()) {
+	t.Helper()
+	for _, address := range taken {
+		if hold, err := net.Listen("tcp", address); err == nil {
+			defer hold.Close()
+		}
+	}
+	return d.listen(t, overwrite)
 }
 
 func (d *tripDisk) listenAt(t *testing.T, overwrite bool, address string) (replReceiverLink, func()) {
@@ -291,7 +307,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 			}
 		}
 		agent.now, agent.sourcePin = clock.Now, vmNormalizeThumbprint(pin)
-		agent.shutdownDelay = 0
+		agent.shutdownDelay, agent.askedShutdownDelay = 0, 0
 		server, err = startReplAgentServer("127.0.0.1:0", agent, replAgentConfig{KeyHash: replKeyHash(key)}, cert, pin, "test")
 		returnOK(t, err)
 		addr := "127.0.0.1:" + strconv.Itoa(server.Port())
@@ -451,7 +467,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	b.commit(t, inv, &ledger, "order-003")
 	advance()
 
-	toA, stopA := a.listen(t, true)
+	toA, stopA := a.listenApart(t, true, saved.Spec.Receiver.Address)
 	_, offered, err := vmReceiverDescribe(ctx, toA.Address, toA.Thumbprint, toA.Code)
 	returnOK(t, err)
 	r.Disks, _, err = rvMatchReceiver(r.Disks, offered, len(saved.Spec.Disks))
@@ -503,6 +519,18 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	}
 	reopen()
 	advance()
+	var seed int64
+	if trial != nil && trial.fault == "partial-verification" {
+		// Complete the first copy and verify it before accepting another
+		// order. The next failure must leave that point as history only.
+		round(r.ReverseJob)
+		seed = a.written
+		advance()
+		returnOK(t, client.Action(ctx, r.ReverseJob, "verify-copy"))
+		prior := round(r.ReverseJob)
+		trial.recordCheckpoint(t, prior, a, b)
+		advance()
+	}
 	if trial != nil {
 		// The observer has one more receipt than the last approved report.
 		b.commit(t, b.read(t), &ledger, "order-004")
@@ -519,7 +547,8 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 				defer cancel()
 				return vmReceiverDescribe(ctx, address, pin, code)
 			}
-		case "partial-copy":
+		case "partial-copy", "partial-verification":
+			a.armWrites = a.writes
 			a.interrupt = true
 			agent.newSink = trial.sink
 		case "replacement-shutdown":
@@ -527,7 +556,11 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 			// snapshot. Discard all later state, including clean shutdown.
 			platform.openFail = errors.New("simulated source power loss")
 		}
-		agent.Tick()
+		if trial.fault == "partial-verification" {
+			returnOK(t, client.Action(ctx, r.ReverseJob, "verify-copy"))
+		} else {
+			agent.Tick()
+		}
 		failed := replWaitIdle(t, agent, r.ReverseJob)
 		trial.checkFailure(t, failed, a, b)
 		switch trial.fault {
@@ -538,7 +571,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 			if restored.Thumbprint != toA.Thumbprint || restored.Code != toA.Code {
 				t.Fatal("reconnection changed the receiver")
 			}
-		case "partial-copy":
+		case "partial-copy", "partial-verification":
 			a.interrupt = false
 			agent.newSink = normalSink
 		case "replacement-shutdown":
@@ -572,11 +605,16 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 		advance()
 		returnOK(t, client.Action(ctx, r.ReverseJob, "sync"))
 	}
-	round(r.ReverseJob)
-	if !a.sameImages(b) || a.written <= 0 || a.written >= a.Size() {
+	resumed := round(r.ReverseJob)
+	if trial != nil && trial.fault == "partial-verification" {
+		trial.checkNewPoint(t, resumed, r)
+	} else {
+		seed = a.written
+	}
+	if !a.sameImages(b) || seed <= 0 || seed >= a.Size() {
 		t.Fatal("reverse seed did not transfer just the differences")
 	}
-	seed, size := a.written, a.Size()
+	size := a.Size()
 	if x := a.extra; x != nil {
 		if x.written <= 0 || x.written >= x.Size() {
 			t.Fatal("data disk did not transfer just the differences")
@@ -682,7 +720,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 
 	// Only a new verified forward point after that write can close the return.
 	advance()
-	forward.Receiver, stopB = b.listen(t, true)
+	forward.Receiver, stopB = b.listenApart(t, true, toA.Address, saved.Spec.Receiver.Address)
 	forward.RescanFirst = true
 	fresh, err := client.SaveJob(ctx, forward)
 	returnOK(t, err)

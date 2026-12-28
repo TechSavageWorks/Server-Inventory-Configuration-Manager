@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -315,4 +316,41 @@ func TestReceiverAnswersARepeatedFinishWithoutVerifyingAgainAndLetsItsOwnerTakeO
 		t.Fatal("the copy record was not kept when the owner took over")
 	}
 	same.Close()
+}
+
+// Stopping a round is no fault of its disk: "context canceled" stayed on it,
+// and the checks then counted a disk error.
+func TestAStoppedRoundLeavesNoErrorOnItsDisk(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	if got := replDiskErrorText(ctx, errors.New("access denied")); got != "access denied" {
+		t.Fatal(got)
+	}
+	if got := replDiskErrorText(ctx, fmt.Errorf("reading: %w", context.Canceled)); got != "" {
+		t.Fatal(got)
+	}
+	stop()
+	if got := replDiskErrorText(ctx, errors.New("the connection was closed")); got != "" {
+		t.Fatal(got)
+	}
+
+	// One an earlier version saved goes away when the agent starts.
+	agent, platform, _, receiver, _ := replTestSetup(t)
+	view, err := agent.SaveJob(replTestSpec(receiver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.mu.Lock()
+	agent.jobs[view.Spec.ID].status.Disks = []replDiskStatus{{Source: "0", Error: "context canceled"}, {Source: "1", Error: "access denied"}}
+	err = agent.saveLocked()
+	agent.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := newReplAgent(agent.dir, platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := again.jobs[view.Spec.ID].status.Disks; len(d) != 2 || d[0].Error != "" || d[1].Error != "access denied" {
+		t.Fatalf("%+v", d)
+	}
 }

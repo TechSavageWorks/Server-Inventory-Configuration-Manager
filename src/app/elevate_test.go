@@ -36,3 +36,23 @@ func TestElevateTextsSayWhatToDo(t *testing.T) {
 		t.Fatalf("fix: %+v", f)
 	}
 }
+
+// A copy that Windows started without rights asks a person instead of starting
+// the next copy (rule 514).
+func TestElevationIsAskedOnlyOnceWithoutAPerson(t *testing.T) {
+	first := []string{"--extend-drive"}
+	if elevateTried(first) || elevateTried(nil) {
+		t.Fatal("a first start counts as tried")
+	}
+	next := elevateTryArgs(first)
+	if !elevateTried(next) || next[0] != "--extend-drive" || len(first) != 1 {
+		t.Fatalf("%v", next)
+	}
+	if again := elevateTryArgs(next); len(again) != len(next) {
+		t.Fatalf("the mark is added twice: %v", again)
+	}
+	withWait := elevateTryArgs([]string{elevateWaitArg, "42"})
+	if elevateWaitPID(withWait) != 42 {
+		t.Fatalf("%v", withWait)
+	}
+}

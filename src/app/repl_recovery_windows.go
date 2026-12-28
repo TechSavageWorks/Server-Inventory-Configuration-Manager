@@ -25,12 +25,26 @@ func (a *application) refreshLocalTarget(ctx context.Context) {
 	defer a.mu.Unlock()
 	t := replTargetRow{Thumbprint: client.thumbprint, Address: client.address}
 	if err == nil {
-		t.Live = replTargetLive{Checked: time.Now().UTC(), Reachable: true, Info: &info}
+		t.Live = replTargetLive{Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Reachable: true, Info: &info}
 	} else if old := a.repl.localTarget; old.Thumbprint == t.Thumbprint {
 		t.Live = old.Live
 		t.Live.Reachable = false
 	}
 	a.repl.localTarget = t
+	if t.Live.Reachable && t.Live.cutting() && !a.repl.localFollowed {
+		a.repl.localFollowed = true
+		go func() { // read by itself until the cutover ended (rule 441)
+			lcFollow(func() replTargetLive {
+				a.refreshLocalTarget(context.Background())
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				return a.repl.localTarget.Live
+			}, time.Sleep, time.Now)
+			a.mu.Lock()
+			a.repl.localFollowed = false
+			a.mu.Unlock()
+		}()
+	}
 }
 
 func (a *application) recoveryTarget(view replJobView) (replTargetRow, bool) {
@@ -51,6 +65,7 @@ func (a *application) recoveryInput(agent string, view replJobView, reachable bo
 	in := rdyInput{Agent: agent, View: view, Reachable: reachable, Checked: checked, Now: now}
 	if plan := a.vsPlanCopy(); volSyncPlanMatchesJob(plan, agent, view.Spec.ID) {
 		in.Plan = plan
+		vsNoteDestProblems(plan, vsCheckDest)
 	}
 	if target, found := a.recoveryTarget(view); found {
 		info := target.Live.Info
@@ -68,7 +83,7 @@ func (a *application) decorateRecovery(rows []replAgentRow, summary *replSummary
 		summary.Healthy, summary.Behind = 0, 0
 	}
 	local := a.vsPlanCopy()
-	for _, row := range rows {
+	for n, row := range rows {
 		for i, j := range row.Live.Jobs {
 			var plan *vsPlan
 			if volSyncPlanMatchesJob(local, row.ID, j.Spec.ID) {
@@ -77,14 +92,24 @@ func (a *application) decorateRecovery(rows []replAgentRow, summary *replSummary
 			target, paired := a.recoveryTarget(j)
 			r := recoveryAtTarget(row, j, plan, target, paired, now)
 			row.Live.Jobs[i].Recovery = &r
+			timed, _ := a.lcTimeHeld(row.ID, j.Spec.ID)
+			shown := timed.Shown(j.Status.State, now)
+			row.Live.Jobs[i].TimedCutover = shown
+			if alert, ok := lcMissedAlert(shown, j); ok {
+				// A new list: the console keeps the agent's own.
+				rows[n].Live.Alerts = append([]replAlert{alert}, rows[n].Live.Alerts...)
+				if summary != nil {
+					summary.Alerts++
+				}
+			}
 			row.Live.Jobs[i].RPOSecond = r.AgeSeconds
-			if summary == nil || !row.Live.Reachable {
+			if summary == nil || (!row.Live.Reachable && row.Live.Pending) {
 				continue
 			}
 			switch j.Status.State {
 			case replStateCutDone, replStatePaused, replStateHeld, replStateError:
 			default:
-				if r.AgeSeconds < 0 || r.Overdue || r.Stale {
+				if !row.Live.Reachable || r.AgeSeconds < 0 || r.Overdue || r.Stale {
 					summary.Behind++
 				} else {
 					summary.Healthy++

@@ -108,8 +108,9 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 		return err
 	}
 	var capture []byte
-	if path, _, _ := a.guestKeptCapture(vm.Name); path != "" {
-		capture, _ = os.ReadFile(path)
+	kept := guestKeptForVM(a.guestTargetsRoot(), vm)
+	if kept.Path != "" {
+		capture, _ = os.ReadFile(kept.Path)
 	}
 	run := guestOfflineNewRun()
 	input := guestOfflineInput{VMID: hyperVID, VMName: vm.Name, Run: run, Engine: engine, Plan: plan, Capture: capture, ShutdownMinutes: 10, Report: a.guestOfflineReport(host), Move: mfFiles(mfScript, "", nil, vm.Name, nil)}
@@ -195,6 +196,7 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 				if message != "" {
 					finish(state, vm.Name+" was not fixed up offline: "+message+".", nil)
 				} else {
+					state = guestFixStaticNotPutBack(vm, report, state, kept.Static...)
 					finish(state, guestFixSummary(vm.Name, state, report), report)
 				}
 				return

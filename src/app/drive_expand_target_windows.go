@@ -189,7 +189,7 @@ func (a *application) holdGrowth(job string) (func(), error) {
 	if a.growGate.hold != nil {
 		return nil, errors.New("Another drive operation already owns this target")
 	}
-	if cut := a.livecut.View(); cut != nil && (cut.Running || (job != "" && cut.Job == job && cut.Done)) {
+	if cut := a.livecut.View(); cut != nil && (cut.Running || (job != "" && cut.Job == job && cut.tookOver())) {
 		return nil, errors.New("The target is in cutover or has already taken over. Refresh its state before continuing")
 	}
 	if !a.beginCriticalOperation() {

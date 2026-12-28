@@ -26,7 +26,6 @@ func TestReplicationJobSwitchesToTheReceiverAddressThatAnswers(t *testing.T) {
 	replReceiverProbeLimit = 3 * time.Second
 	t.Cleanup(func() { replReceiverProbeLimit = limit })
 	good := "127.0.0.1:" + strconv.Itoa(receiver.Port())
-	dead := replDeadAddress(t)
 
 	// Another receiver (another certificate) answers at one alternate: it
 	// must never be chosen.
@@ -36,6 +35,8 @@ func TestReplicationJobSwitchesToTheReceiverAddressThatAnswers(t *testing.T) {
 	}
 	defer other.Stop()
 	impostor := "127.0.0.1:" + strconv.Itoa(other.Port())
+	// Picked last: a port freed earlier could be handed to the receiver above.
+	dead := replDeadAddress(t)
 
 	spec := replTestSpec(receiver)
 	spec.Receiver.Address = dead

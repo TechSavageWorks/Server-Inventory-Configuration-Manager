@@ -7,7 +7,9 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -985,5 +987,96 @@ func TestSnapStreamHonorsContextCancel(t *testing.T) {
 	replSnapStreamCtx(ctx, rec, f, info, 0, 0, nil, true)
 	if rec.Body.Len() != 0 {
 		t.Fatalf("canceled stream wrote %d body bytes, want 0", rec.Body.Len())
+	}
+}
+
+// Windows writes a changed setting to the logs beside a registry file first,
+// so the three always come from the same shadow copy (rule 483).
+func TestRegistryFilesTravelWithTheirLogs(t *testing.T) {
+	config := `Windows\System32\config\`
+	list := func(files ...string) string {
+		all, own := vsWithHiveLogs(files)
+		if own != len(files) {
+			t.Fatalf("own = %d of %v", own, files)
+		}
+		return strings.Join(all[own:], "|")
+	}
+	for _, c := range []struct{ in, more string }{
+		{config + "SYSTEM", config + "SYSTEM.LOG1|" + config + "SYSTEM.LOG2"},
+		{config + "software.LOG2", config + "software|" + config + "software.LOG1"},
+		{`Users\ann\NTUSER.DAT`, `Users\ann\NTUSER.DAT.LOG1|Users\ann\NTUSER.DAT.LOG2`},
+		{`SQL\app.LOG1`, ""},
+		{`SQL\app.mdf`, ""},
+		{config + `systemprofile\notes`, ""},
+	} {
+		if got := list(c.in); got != c.more {
+			t.Errorf("%s brings %q, want %q", c.in, got, c.more)
+		}
+	}
+	if got := list(config+"SAM", config+"SAM.LOG1", config+"SAM.LOG2"); got != "" {
+		t.Errorf("copied twice: %s", got)
+	}
+
+	source, dest := t.TempDir(), t.TempDir()
+	for _, root := range []string{source, dest} {
+		os.MkdirAll(filepath.Join(root, "Windows", "System32", "config"), 0700)
+	}
+	for _, name := range []string{"SYSTEM", "SYSTEM.LOG1"} {
+		os.WriteFile(replSnapJoin(source, config+name), []byte("new "+name), 0600)
+		os.WriteFile(replSnapJoin(dest, config+name), []byte("old "+name), 0600)
+	}
+	result := vsSnapCopy(context.Background(), &snapFake{root: source}, "C", dest, t.TempDir(), []string{config + "SYSTEM"}, func(string) {})
+	if result.Err != nil || len(result.Failed) != 0 || len(result.Gone) != 0 || len(result.Copied) != 2 {
+		t.Fatalf("%+v", result)
+	}
+	if got, _ := os.ReadFile(replSnapJoin(dest, config+"SYSTEM.LOG1")); string(got) != "new SYSTEM.LOG1" {
+		t.Fatalf("the log stayed behind: %s", got)
+	}
+}
+
+// lostSnap is an agent that stops for a while in the middle of a list.
+type lostSnap struct {
+	snapFake
+	asked, silentFrom, silentFor int
+}
+
+func (f *lostSnap) SnapFile(ctx context.Context, id, rel string, hashes []byte, apply func(int64, []byte) error) (int64, time.Time, error) {
+	f.asked++
+	if f.asked >= f.silentFrom && f.asked < f.silentFrom+f.silentFor {
+		return 0, time.Time{}, fmt.Errorf("Post: %w", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no answer")})
+	}
+	return f.snapFake.SnapFile(ctx, id, rel, hashes, apply)
+}
+
+// Rule 535: an agent that stops in the middle of a list of files in use ends
+// the copy after a minute, and nothing counts as copied; a short silence does
+// not lose a file.
+func TestAStoppedAgentEndsTheShadowCopyList(t *testing.T) {
+	wait, retry := vsSnapLostWait, vsSnapLostRetry
+	defer func() { vsSnapLostWait, vsSnapLostRetry = wait, retry }()
+	vsSnapLostRetry = 5 * time.Millisecond
+	source := t.TempDir()
+	files := []string{}
+	for i := 0; i < 50; i++ {
+		name := fmt.Sprintf("f%02d.dat", i)
+		files = append(files, name)
+		os.WriteFile(filepath.Join(source, name), []byte(name), 0600)
+	}
+	vsSnapLostWait = 60 * time.Millisecond
+	gone := &lostSnap{snapFake: snapFake{root: source}, silentFrom: 4, silentFor: 1 << 30}
+	waited, last := false, 0
+	result := vsSnapCopyWithID(context.Background(), gone, "s1", t.TempDir(), t.TempDir(), files, func(string) {}, func(at vsSnapProgress) {
+		waited, last = waited || at.Waiting, at.File
+	})
+	if len(result.Copied) != 3 || len(result.Failed) != 47 || vsSnapCovered(files, result) || !waited || last != 4 || gone.asked > 40 {
+		t.Fatalf("copied %d, failed %d, waited %v, file %d, asked %d", len(result.Copied), len(result.Failed), waited, last, gone.asked)
+	}
+	if !strings.Contains(result.Failed[46], "stopped answering") {
+		t.Fatal(result.Failed[46])
+	}
+	vsSnapLostWait = time.Minute
+	back := &lostSnap{snapFake: snapFake{root: source}, silentFrom: 4, silentFor: 5}
+	if result = vsSnapCopyWithID(context.Background(), back, "s1", t.TempDir(), t.TempDir(), files, func(string) {}, nil); len(result.Copied) != 50 || !vsSnapCovered(files, result) {
+		t.Fatalf("a short silence lost files: %+v", result.Failed)
 	}
 }

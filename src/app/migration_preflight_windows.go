@@ -57,6 +57,9 @@ func pfReadWriters(ctx context.Context) ([]pfWriter, error) {
 		return nil, errors.New("A shadow copy request is in progress. Retry when it finishes.")
 	}
 	defer vssCreateMu.Unlock()
+	if agentWriterProblem != nil {
+		return nil, agentWriterProblem
+	}
 	if err := vssCreateProc.Find(); err != nil {
 		return nil, errors.New("Windows VSS is unavailable.")
 	}

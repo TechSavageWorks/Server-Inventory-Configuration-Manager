@@ -21,6 +21,11 @@ type sfRecord struct {
 	PreparedBy string    `json:"preparedBy,omitempty"`
 	RestartAt  time.Time `json:"restartAt,omitempty"`
 	Removed    bool      `json:"removed,omitempty"`
+	// NeverRan: rolled back before the swap ran.
+	NeverRan bool `json:"neverRan,omitempty"`
+	// Disarmed: its cutover was stopped, so the next start is this computer's
+	// own Windows until the cutover is continued (rule 447).
+	Disarmed bool `json:"disarmed,omitempty"`
 	// DC is what Prepare did about a domain controller's directory (rule 302).
 	DC *dcPrepareResult `json:"dc,omitempty"`
 }

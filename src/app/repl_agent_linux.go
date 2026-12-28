@@ -102,7 +102,7 @@ func regexpPortRule(rule string) bool {
 
 // replInstallLinux installs this program as the agent service and prints
 // the key and thumbprint to enter in the console.
-func replInstallLinux(port int, out io.Writer) error {
+func replInstallLinux(port int, replaceKeys bool, out io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run the command as root (sudo)")
 	}
@@ -127,8 +127,11 @@ func replInstallLinux(port int, out io.Writer) error {
 	if err := os.Chmod(replLinuxDataDir, 0700); err != nil {
 		return err
 	}
-	key := replNewAgentKey()
-	if err := saveReplAgentConfig(replLinuxDataDir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(replLinuxDataDir, replKeyHash(key)), Console: "local install"}); err != nil {
+	key, err := generateAgentKey()
+	if err != nil {
+		return err
+	}
+	if err := saveReplAgentConfig(replLinuxDataDir, replInstallConfig(replLinuxDataDir, port, key, replaceKeys)); err != nil {
 		return err
 	}
 	_, thumbprint, err := replAgentCertificate(replLinuxDataDir)
@@ -213,6 +216,7 @@ func runReplAgentLinuxCommand(args []string) int {
 	case "--agent-install":
 		flags := flag.NewFlagSet("agent-install", flag.ContinueOnError)
 		port := flags.Int("port", replAgentPort, "TCP port")
+		replaceKeys := flags.Bool("replace-keys", false, "remove the other consoles' keys")
 		if err := flags.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -220,25 +224,19 @@ func runReplAgentLinuxCommand(args []string) int {
 			fmt.Fprintln(os.Stderr, "Choose a port from 1024 to 65535.")
 			return 2
 		}
-		if err := replInstallLinux(*port, os.Stdout); err != nil {
+		if err := replInstallLinux(*port, *replaceKeys, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "The agent was not installed:", err)
 			return 1
 		}
 		return 0
-	case "--agent-pair":
+	case "--agent-pair", "--agent-add-console", "--agent-list-consoles", "--agent-revoke-console":
 		// A new key for an installed agent (rule 202); the service keeps
 		// running and reads it on the next request.
 		if os.Geteuid() != 0 {
 			fmt.Fprintln(os.Stderr, "The agent was not paired: run it as root (sudo).")
 			return 1
 		}
-		key, thumbprint, port, err := replPairAgent(replLinuxDataDir, "paired from a console")
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
-			return 1
-		}
-		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
-		return 0
+		return runAgentEnrollment(replLinuxDataDir, args)
 	case "--agent-uninstall":
 		if err := replUninstallLinux(); err != nil {
 			fmt.Fprintln(os.Stderr, "The agent was not removed:", err)
@@ -250,6 +248,8 @@ func runReplAgentLinuxCommand(args []string) int {
 		fmt.Println(replAgentVersion())
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Server Inventory and Migration Manager replication agent for Linux.\nUse --agent-install [--port N] (as root), --agent-pair, --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Server Inventory and Migration Manager replication agent for Linux.\nUse --agent-install [--port N] (as root), --agent-pair, --agent-add-console, --agent-list-consoles, --agent-revoke-console ID, --agent-uninstall or --agent.")
 	return 2
 }
+
+func lockAgentConfig(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX) }

@@ -102,7 +102,7 @@ func TestDiagnoseAVMThatDoesNotStart(t *testing.T) {
 	runner, now := mbTestRunner(t, fake)
 	runner.target = target
 	runner.diagPoll = time.Millisecond
-	plan, _ := runner.Create("Wave 1", "vc.example.com", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 2}, mbVMs("app01"))
+	plan, _ := runner.Create("Wave 1", "vc.example.com", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 2, KeepIdentity: true}, mbVMs("app01"))
 	runner.Sweep()
 	if err := runner.BeginDiagnose(plan.ID, "vm-app01"); err == nil || !strings.Contains(err.Error(), "after its cutover") {
 		t.Fatalf("a VM not cut over was checked: %v", err)

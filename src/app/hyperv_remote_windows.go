@@ -63,6 +63,8 @@ type hvWaitView struct {
 	// User is the account its last connection used ("" is the current
 	// sign-in); never a password.
 	User string `json:"user,omitempty"`
+	// Details is what Windows said when the last connection failed.
+	Details string `json:"details,omitempty"`
 }
 
 // Caller holds a.mu.
@@ -212,6 +214,10 @@ func vmMoveNetworkMap(inventory *vmInventory, plan *vmPlan) (map[string]string, 
 		for _, network := range plan.Networks {
 			if strings.TrimSpace(network.TargetName) != "" {
 				switches[network.Source] = strings.TrimSpace(network.TargetName)
+			} else if network.NotConnected {
+				// Kept in the map as an empty name, so vmAutoSwitches
+				// leaves the choice "Not connected" alone.
+				switches[network.Source] = ""
 			}
 			if strings.TrimSpace(network.TargetVLAN) != "" {
 				networks = append([]vmNetwork{{Name: network.Source, VLAN: strings.TrimSpace(network.TargetVLAN)}}, networks...)
@@ -237,9 +243,12 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 		DisconnectSource bool `json:"disconnectSource"`
 		KeepSourceName   bool `json:"keepSourceName"`
 		NewIdentity      bool `json:"newIdentity"`
-		KeepTimeSync     bool `json:"keepTimeSync"`
-		FixUp            bool `json:"fixUp"`
-		EjectMedia       bool `json:"ejectMedia"`
+		// KeepIdentity is the operator's tick to keep the old VM's BIOS
+		// UUID and serial number; off unless sent (rule 341).
+		KeepIdentity bool `json:"keepIdentity"`
+		KeepTimeSync bool `json:"keepTimeSync"`
+		FixUp        bool `json:"fixUp"`
+		EjectMedia   bool `json:"ejectMedia"`
 		// Path is "share" (write over the node's administrative share) or
 		// "receiver" (a receiver the operator started on the node).
 		Path       string `json:"path"`
@@ -282,7 +291,7 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 		return
 	}
 	if target.Source == vmSourceHyperV {
-		fail(http.StatusBadRequest, "Moving a Hyper-V VM to another Hyper-V host from here is not supported yet; use Hyper-V's own live migration or run Move VMs on the target host.")
+		fail(http.StatusBadRequest, "Move a Hyper-V VM to another Hyper-V host with New migration: choose Another Hyper-V host or cluster in Where, then Migration plan.")
 		return
 	}
 	if !strings.EqualFold(strings.TrimSpace(input.Confirm), target.Name) {
@@ -361,7 +370,7 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 			localDisks[index] = strings.TrimRight(copyLocal, `\`) + `\` + vmReplicaFileName(vm.Name, index)
 		}
 	}
-	options := vmHyperVOptions{Folder: vmLocal, Disks: localDisks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepIdentity: !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()}
+	options := vmHyperVOptions{Folder: vmLocal, Disks: localDisks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepIdentity: input.KeepIdentity && !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()}
 	draft, err := vmHyperVPlanFor(vm, networks, options)
 	if err != nil {
 		fail(http.StatusBadRequest, err.Error())
@@ -502,10 +511,13 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 	} else {
 		closeIPC, err := replConnectIPCShared(node, hv.user, hv.password)
 		if err != nil {
-			return nil, err
+			return nil, hypervShareFault(node, err)
 		}
 		defer closeIPC()
 		if err := os.MkdirAll(copyAdmin, 0755); err != nil {
+			if why := hypervTargetError(node); why != "" {
+				return nil, errors.New(why)
+			}
 			return nil, fmt.Errorf("the folder %s could not be made on %s through its administrative share: %v. The account needs administrator rights on the host", shown, node, err)
 		}
 		if !cutover && need > 0 {
@@ -519,8 +531,8 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 			request.Points = a.pointOptionsFor(nil, log)
 		}
 	}
-	if !cutover && !kvmPlatformSource(vm.Source) {
-		a.saveVCenterCapture(vm, log)
+	if !kvmPlatformSource(vm.Source) {
+		a.saveCaptureForRound(vm, cutover, log)
 	}
 	release, err := a.protectMove(ctx, vm, &request, node, log)
 	if err != nil {
@@ -541,6 +553,17 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 			err = fmt.Errorf("%s is not open in Discovery. Read it again in Discovery, then copy again", vmNonEmpty(options.Server, "the VM's platform"))
 		} else {
 			result, err = a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+		}
+	} else if vm.Source == vmSourceHyperV {
+		// Between two other Hyper-V hosts: this computer reads the old
+		// host's disks and writes the new host's (rule 500).
+		a.mu.Lock()
+		inventory := a.vmware.inventoryFor(options.Server)
+		a.mu.Unlock()
+		if inventory == nil {
+			err = fmt.Errorf("%s is not open in Discovery. Read it again in Discovery, then copy again", vmNonEmpty(options.Server, "the old Hyper-V host"))
+		} else {
+			result, err = a.hypervRoundFor(ctx, inventory, vm, request, log)
 		}
 	} else {
 		result, err = vmMoveRound(ctx, options, request, log)

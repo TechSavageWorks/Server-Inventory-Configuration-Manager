@@ -13,17 +13,26 @@ import (
 )
 
 func validateDownloadedExecutable(path, expectedVersion string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return validateOpenExecutable(f, expectedVersion)
+}
+
+func validateOpenExecutable(f *os.File, expectedVersion string) error {
 	if _, err := parseVersion(expectedVersion); err != nil {
 		return err
 	}
-	info, err := os.Stat(path)
+	info, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Size() < 1024 || info.Size() > maximumUpdateBytes {
 		return errors.New("invalid update executable size/type")
 	}
-	file, err := pe.Open(path)
+	file, err := pe.NewFile(f)
 	if err != nil {
 		return fmt.Errorf("invalid Windows PE application: %w", err)
 	}
@@ -138,7 +147,7 @@ func validateVersionResource(file *pe.File, expectedVersion string) error {
 	if binary.LittleEndian.Uint32(blob[fixed+8:]) != ms || binary.LittleEndian.Uint32(blob[fixed+12:]) != ls || binary.LittleEndian.Uint32(blob[fixed+16:]) != ms || binary.LittleEndian.Uint32(blob[fixed+20:]) != ls {
 		return errors.New("Windows file/product version does not match the manifest")
 	}
-	for key, value := range map[string]string{"ProductName": "Server Inventory Configuration Manager", "OriginalFilename": stableExecutableName, "FileVersion": expectedVersion, "ProductVersion": expectedVersion} {
+	for key, value := range map[string]string{"ProductName": updateProductName, "OriginalFilename": stableExecutableName, "FileVersion": expectedVersion, "ProductVersion": expectedVersion} {
 		needle := append(utf16Bytes(key), 0, 0)
 		// String value begins on a DWORD boundary after its key.
 		keyBytes := utf16Bytes(key)

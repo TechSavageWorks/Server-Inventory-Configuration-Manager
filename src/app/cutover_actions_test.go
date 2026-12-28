@@ -349,3 +349,27 @@ func TestLinuxVMsDropOnlyTheWindowsOnlyCutoverActions(t *testing.T) {
 		t.Fatalf("a Linux VM with a new address moves its DNS records and runs the script after cutover: %+v", steps)
 	}
 }
+
+// Windows' DNS server deletes a PTR together with its A record, so the PTR
+// goes first and Undo puts it back (rule 490).
+func TestTheReverseRecordIsRemovedBeforeItsARecord(t *testing.T) {
+	item := cxDNSItem{Key: "k", VM: "fs01", Name: "fs01", Zone: "example.com", Old: "10.0.20.11", New: "10.0.20.12"}
+	p := cxDNSPlan(item, cxDNSRead{ZoneFound: true, A: []string{item.Old}, OldReverse: "20.0.10.in-addr.arpa", OldPtrName: "11", OldPtr: []string{"fs01.example.com"}, NewReverse: "20.0.10.in-addr.arpa", NewPtrName: "12"})
+	sent := cxDNSOrder(p.Changes)
+	got := ""
+	for i := range sent {
+		got += sent[i].Op + " " + sent[i].Type + ","
+		sent[i].State = "done"
+	}
+	if got != "add A,add PTR,remove PTR,remove A," {
+		t.Fatalf("order %s", got)
+	}
+	undo := cxDNSOrder(cxDNSUndo(sent))
+	got = ""
+	for _, c := range undo {
+		got += c.Op + " " + c.Type + " " + c.Data + ","
+	}
+	if got != "add A 10.0.20.11,add PTR fs01.example.com,remove PTR fs01.example.com,remove A 10.0.20.12," {
+		t.Fatalf("undo %s", got)
+	}
+}

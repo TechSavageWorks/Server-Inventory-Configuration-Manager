@@ -1,0 +1,244 @@
+package main
+
+// A server a stopped cutover left off (3.6.103, lab 2026-12-28): the
+// application stopped (a power cut) right after a plan's cutover had shut
+// the old VM down. The server was off on both hosts, but the row said the
+// same words as when nothing had happened yet, and "it copies again by
+// itself". The plan VM now carries what is known about its old VM (mbVM.Down):
+// it is read from the source host every minute, the row and Jobs say in red
+// that the server is off, and offer Finish the cutover and Start the old VM.
+// Neither ever starts by itself.
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+)
+
+const (
+	mbDownUnknown = "unknown"
+	mbDownOff     = "off"
+	mbDownStart   = "start"
+
+	// mbDownCheckEvery is how often the old VM is read while its server may
+	// be off.
+	mbDownCheckEvery = 50 * time.Second
+
+	mbInterruptedText = "The application stopped during the cutover. Check the source VM, then cut over again."
+)
+
+// mbDown is a cutover that stopped and may have left its server off.
+type mbDown struct {
+	// Stopped is when the cutover stopped, or when it began for one the
+	// application did not see end (Interrupted).
+	Stopped     time.Time `json:"stopped"`
+	Interrupted bool      `json:"interrupted,omitempty"`
+	State       string    `json:"state"`
+	Checked     time.Time `json:"checked,omitempty"`
+	// Problem is why the old VM could not be read last time.
+	Problem string `json:"problem,omitempty"`
+	// Step is "start" while Start the old VM runs, Error its last failure.
+	Step  string `json:"step,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// mbDownTarget starts the old VM of a plan VM on its source host.
+type mbDownTarget interface {
+	StartOld(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string)) error
+}
+
+// mbDownShown is true while the row shows the stopped cutover: a cutover
+// that runs again, or a VM that is cut over or rolled back, has its own words.
+func mbDownShown(vm *mbVM) bool {
+	return vm.Down != nil && vm.State != mbCutting && vm.State != mbCopying && vm.State != mbDone && !mbRolledBackHeld(vm)
+}
+
+// mbDownText is the line of the plan row and of Jobs.
+func mbDownText(vm *mbVM) string {
+	d := vm.Down
+	text := vm.Name + " is off: its cutover stopped on " + uiWhen(d.Stopped) + ", after the old VM was shut down. Nobody can use this server. Finish the cutover, or start the old VM. Neither happens by itself."
+	if d.Interrupted {
+		text = vm.Name + " is off: the application stopped during its cutover, which began on " + uiWhen(d.Stopped) + ". Nobody can use this server. Finish the cutover, or start the old VM. Neither happens by itself."
+	}
+	switch {
+	case d.Step == mbDownStart:
+		return "Starting the old VM of " + vm.Name + "."
+	case d.State != mbDownOff:
+		text = vm.Name + " may be off: the application stopped during its cutover, which began on " + uiWhen(d.Stopped) + ", and the old VM has not been read since."
+		if d.Problem != "" {
+			text += " " + d.Problem
+		}
+	}
+	if d.Error != "" {
+		text += " The old VM was not started: " + strings.TrimSuffix(d.Error, ".") + "."
+	}
+	return text
+}
+
+// mbDownInterrupted marks a VM whose cutover ran when the application
+// stopped. Whether the old VM is off is read from its host later.
+func mbDownInterrupted(vm *mbVM) {
+	vm.Down = &mbDown{Stopped: vm.LastAttempt, Interrupted: true, State: mbDownUnknown}
+}
+
+// mbDownHolds keeps copies from starting by themselves while the server is
+// off, so a cutover that finishes the job never has to wait for one.
+func mbDownHolds(vm *mbVM) bool {
+	return vm.Down != nil && vm.Down.State == mbDownOff && !vm.SyncNow
+}
+
+// DownsDue lists the VMs whose old VM should be read now.
+func (r *mbRunner) DownsDue() []mbOldVMCheck {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now, out := r.now(), []mbOldVMCheck{}
+	for _, plan := range r.plans {
+		for _, vm := range plan.VMs {
+			if mbDownShown(vm) && vm.Down.Step == "" && now.Sub(vm.Down.Checked) >= mbDownCheckEvery {
+				out = append(out, mbOldVMCheck{Plan: plan.ID, Server: plan.Server, Settings: mbSettingsFor(plan.Settings, vm), VMID: vm.ID, Name: vm.Name})
+			}
+		}
+	}
+	return out
+}
+
+// CheckDown makes the next reading of a VM's old VM due now (Check now).
+func (r *mbRunner) CheckDown(id, vmID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	plan, err := r.planLocked(id)
+	if err != nil {
+		return err
+	}
+	vm := mbFindVM(plan, vmID)
+	if vm == nil || !mbDownShown(vm) {
+		return errors.New("this VM has no stopped cutover")
+	}
+	vm.Down.Checked = time.Time{}
+	return nil
+}
+
+// downName is the name to confirm Start the old VM with, empty when the VM
+// is not in the plan.
+func (r *mbRunner) downName(id, vmID string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if plan, err := r.planLocked(id); err == nil {
+		if vm := mbFindVM(plan, vmID); vm != nil {
+			return vm.Name
+		}
+	}
+	return ""
+}
+
+// SetDown records a reading of the old VM, or why it could not be read. An
+// old VM that runs ends it: nothing is down.
+func (r *mbRunner) SetDown(id, vmID string, read vmOldVMRead, problem string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	plan, err := r.planLocked(id)
+	if err != nil {
+		return
+	}
+	vm := mbFindVM(plan, vmID)
+	if vm == nil || !mbDownShown(vm) || vm.Down.Step != "" {
+		return
+	}
+	d := vm.Down
+	changed := d.Problem != problem
+	d.Checked, d.Problem = r.now().UTC(), problem
+	switch {
+	case problem != "":
+	case read.Missing:
+		d.Problem = "The old VM is no longer on " + plan.Server + "."
+		changed = true
+	case read.PowerState == "poweredOn":
+		interrupted := d.Interrupted
+		vm.Down = nil
+		if interrupted && vm.Error == mbInterruptedText {
+			vm.Error = "The application stopped during the cutover. The old VM is running, so nothing was lost. Cut over again when you are ready."
+		}
+		r.logFor(vm.Name, "The old VM is running on "+plan.Server+".")
+		changed = true
+	case d.State != mbDownOff:
+		d.State, changed = mbDownOff, true
+		r.logFor(vm.Name, mbDownText(vm))
+		if r.act != nil {
+			r.act(vm.Name, plan.Name, vmActionFailed, mbDownText(vm))
+		}
+	}
+	if changed {
+		_ = r.saveLocked()
+	}
+}
+
+// BeginStartOld is Start the old VM: it gives the cutover up. The Hyper-V
+// host is read first, so the old VM never starts beside a new one that runs.
+func (r *mbRunner) BeginStartOld(id, vmID string) error {
+	target, ok := r.target.(mbDownTarget)
+	if !ok {
+		return errors.New("this computer cannot start the old VM")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	plan, err := r.planLocked(id)
+	if err != nil {
+		return err
+	}
+	vm := mbFindVM(plan, vmID)
+	switch {
+	case vm == nil:
+		return errors.New("the VM is no longer in the plan")
+	case !mbDownShown(vm):
+		return errors.New(vm.Name + " has no stopped cutover")
+	case vm.Down.Step != "":
+		return errors.New("the old VM of " + vm.Name + " is already being started")
+	case mbLeftoverBusy(vm):
+		return errors.New(vm.Name + " is being cleaned up and then cut over; it can't be started now")
+	}
+	vm.Down.Step, vm.Down.Error, vm.CutoverAt = mbDownStart, "", time.Time{}
+	_ = r.saveLocked()
+	planCopy, vmCopy := *plan, *vm
+	go r.startOld(target, &planCopy, &vmCopy)
+	return nil
+}
+
+func (r *mbRunner) startOld(target mbDownTarget, plan *mbPlan, vm *mbVM) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	log := func(text string) { r.logFor(vm.Name, text) }
+	err := func() error {
+		if _, ok := r.target.(mbLeftoverTarget); ok {
+			lo, err := r.CheckLeftover(ctx, plan.ID, vm.ID)
+			if err != nil {
+				return errors.New("the new Hyper-V host could not be read, so a new VM may be running there: " + err.Error())
+			}
+			if lo != nil && strings.ToLower(lo.State) != "off" {
+				return errors.New("a VM named " + lo.Name + " on " + vmNonEmpty(lo.Host, "the new host") + " is not off, so both could run at once. Shut it down first")
+			}
+		}
+		return target.StartOld(ctx, plan, vm, log)
+	}()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now, findErr := r.planLocked(plan.ID)
+	if findErr != nil {
+		return
+	}
+	row := mbFindVM(now, vm.ID)
+	if row == nil || row.Down == nil {
+		return
+	}
+	row.Down.Step = ""
+	if err != nil {
+		row.Down.Error = err.Error()
+		r.logFor(row.Name, "The old VM was not started: "+err.Error())
+	} else {
+		row.Down, row.NeedsYou, row.CutoverFailed, row.Error = nil, nil, time.Time{}, ""
+		row.State = mbReadyOrWaiting(row)
+		row.Notes = append(row.Notes, uiWhen(r.now())+": the cutover was given up and the old VM was started again.")
+		r.logFor(row.Name, "The old VM was started again. Copies carry on; cut over again when you are ready.")
+	}
+	_ = r.saveLocked()
+}

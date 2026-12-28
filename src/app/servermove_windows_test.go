@@ -87,7 +87,24 @@ func TestServerMoveReadsAndChecksAServerThroughRemoting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, output = run("Read", bundle, passphrase, map[string]any{"selection": selection}, "-WebContentLimitGB", "1")
+	// Both sessions use localhost. Keep discovery and account lookups on the
+	// runner, then give the test copy of the exporter the fictional source
+	// name before it builds and authenticates Bundle.json. The package folder
+	// name alone cannot establish which computer created a protected bundle.
+	engine, err := os.ReadFile(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const buildBundle = "$bundle = [ordered]@{"
+	if strings.Count(string(engine), buildBundle) != 1 {
+		t.Fatal("expected one bundle construction in the migration exporter")
+	}
+	fixture := strings.Replace(string(engine), buildBundle, "$facts.computer = 'SIMMTESTOLD'\r\n    "+buildBundle, 1)
+	fixturePath := filepath.Join(folder, "Fixture-MigrationBundle.ps1")
+	if err := os.WriteFile(fixturePath, []byte(fixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reply, output = run("Read", fixturePath, passphrase, map[string]any{"selection": selection}, "-WebContentLimitGB", "1")
 	if reply.ExitCode != 0 {
 		t.Fatalf("Read failed (%d):\n%s", reply.ExitCode, output)
 	}
@@ -106,12 +123,18 @@ func TestServerMoveReadsAndChecksAServerThroughRemoting(t *testing.T) {
 		t.Fatal("IIS was not picked but its configuration was saved")
 	}
 	var written struct {
+		Source struct {
+			Computer string `json:"computer"`
+		} `json:"source"`
 		AllFeatures []string `json:"allFeatures"`
 		Picked      bool     `json:"picked"`
 	}
 	data, _ := os.ReadFile(filepath.Join(packagePath, `09-Migration-Bundle\Bundle.json`))
 	if err := json.Unmarshal(stripUTF8BOM(data), &written); err != nil || !written.Picked || len(written.AllFeatures) != len(found.Features) {
 		t.Fatalf("Bundle.json picked %v, allFeatures %d of %d: %v", written.Picked, len(written.AllFeatures), len(found.Features), err)
+	}
+	if written.Source.Computer != "SIMMTESTOLD" {
+		t.Fatalf("expected the protected fixture source SIMMTESTOLD, got %q", written.Source.Computer)
 	}
 	for _, name := range []string{"SHA256-Manifest.csv", `00-Summary\Live-Move.txt`, `09-Migration-Bundle\Bundle.json`, `09-Migration-Bundle\Secrets.simmsec`} {
 		if _, err := os.Stat(filepath.Join(reply.Package, name)); err != nil {

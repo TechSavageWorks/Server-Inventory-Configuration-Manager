@@ -562,7 +562,7 @@ function Invoke-Precheck {
             $item.warnings += @(Get-AccountWarnings -Plan $plan -Share $share -From $from)
         }
         if ($item.problems.Count) { $item.ok = $false }
-        Write-MigrateEvent @{ event = 'share'; share = [string]$share.name; status = $(if ($item.ok) { 'ready' } else { 'blocked' }); message = (@($item.problems) + @($item.warnings) | Select-Object -First 1) }
+        Write-MigrateEvent @{ event = 'share'; share = [string]$share.name; status = $(if ($item.ok) { 'ready' } else { 'blocked' }); message = [string](@($item.problems) + @($item.warnings) | Select-Object -First 1) }
         $results += $item
     }
     $space = @()
@@ -896,9 +896,10 @@ function Invoke-Cutover {
             try { $reachable = Test-Path -LiteralPath $sharePath } catch { }
         }
         $message = ('{0} file(s) match. {1} is ready.' -f $total, $sharePath)
+        if (-not $reachable) { $message = ('{0} file(s) match.' -f $total) }
         if ($isFolder) { $message = ('{0} file(s) match in {1}.' -f $total, [string]$share.destPath) }
-        if ($skipCopy) { $message = ('Kept the last copy in ' + [string]$share.destPath + ' (the old server is down, so nothing was compared).'); if ($sharePath) { $message += (' Shared as ' + $sharePath + '.') } }
-        if ($shareOnly) { $message = ('Shared ' + [string]$share.destPath + ' again as ' + $sharePath + '.') }
+        if ($skipCopy) { $message = ('Kept the last copy in ' + [string]$share.destPath + ' (the old server is down, so nothing was compared).'); if ($sharePath -and $reachable) { $message += (' Shared as ' + $sharePath + '.') } }
+        if ($shareOnly -and -not $reachable) { $message = '' } elseif ($shareOnly) { $message = ('Shared ' + [string]$share.destPath + ' again as ' + $sharePath + '.') }
         if (-not $verified) { $message = ('{0} file(s) differ and {1} extra file(s) exist, usually because users changed files during cutover. Run the final copy again.' -f $different, $extra) }
         if (-not $reachable) { $verified = $false; $message = ($sharePath + ' did not open from this server. Check that the Server service is running and File and Printer Sharing is allowed. ' + $message) }
         elseif ($sharePath) { Write-Log 'INFO' ($sharePath + ' opens.') }

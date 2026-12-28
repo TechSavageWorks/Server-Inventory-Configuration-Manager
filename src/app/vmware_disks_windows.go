@@ -316,6 +316,9 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 		if !isAdministrator() {
 			return http.StatusConflict, "This computer is already receiving through the receiver service. Run the application as administrator to take receiving over in this window."
 		}
+		if a.pairedStartupService(a.replConsole()) {
+			return http.StatusConflict, "The paired Target Service is running startup and application checks. Keep it running and use the service to manage receiving."
+		}
 		if client, ok := a.localTargetServiceClient(); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			info, infoErr := client.Info(ctx)
@@ -334,7 +337,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	config := vmReceiverConfig{Folder: folder, Pairing: true, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(folder)
 		return free
-	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }, TargetHandler: newTargetServiceHandler(a, nil)}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }, RequireTargetKey: strictSecurity.Load(), TargetHandler: newTargetServiceHandler(a, nil)}
 	if discoverable {
 		config.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
@@ -344,7 +347,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 		// The receiver service's identity wins: another administrator
 		// opening the application keeps the certificate jobs have pinned.
 		if shared, err := vmLoadReceiverIdentity(filepath.Join(vmReceiverServiceDataDir(), "identity.json"), replUnseal); err == nil {
-			if saved, err := vmLoadReceiverIdentity(identityPath, replUnseal); err != nil || saved.Thumbprint != shared.Thumbprint || saved.Code != shared.Code {
+			if saved, err := vmLoadReceiverIdentity(identityPath, replUnseal); err != nil || saved.Thumbprint != shared.Thumbprint || saved.Code != shared.Code || saved.targetKey != shared.targetKey {
 				_ = vmSaveReceiverIdentity(identityPath, shared, replSeal)
 			}
 		}
@@ -434,7 +437,7 @@ func (a *application) localTargetServiceClient() (*replTargetClient, bool) {
 	if err != nil {
 		return nil, false
 	}
-	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, id.Code)
+	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, targetCredential(id.targetKey, id.Code))
 	if err != nil {
 		return nil, false
 	}
@@ -445,13 +448,25 @@ func (a *application) localTargetServiceClient() (*replTargetClient, bool) {
 // it was receiving when the application (or the computer) last closed, with
 // the same code and certificate, so senders and replication jobs carry on.
 func (a *application) resumeVMReceiver() {
+	if !a.awaitReceiverService() {
+		return
+	}
 	if _, running := vmReceiverServiceStatus(); running {
 		vmReceiverServiceStatusReset()
+		if a.pairedStartupService(a.replConsole()) {
+			a.vmwareLog("The paired Target Service remains in charge of startup and application checks.")
+			return
+		}
 		if client, ok := a.localTargetServiceClient(); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			info, infoErr := client.Info(ctx)
 			cancel()
 			if infoErr == nil && vmServiceKeepsReceiving(info) {
+				if info.StartupChecks {
+					a.vmwareLog("The Target Service keeps receiving for its paired startup and application checks.")
+					go a.keepReceiverServiceCurrent()
+					return
+				}
 				canServiceRunPlan := info.VolSyncPlan == nil || info.VolSyncHasCreds
 				guiHasCredsForSource := false
 				if !canServiceRunPlan && info.VolSyncPlan != nil && strings.TrimSpace(info.VolSyncPlan.Source) != "" {
@@ -474,7 +489,8 @@ func (a *application) resumeVMReceiver() {
 				if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && info.VolSyncPlan != nil && !canServiceRunPlan && !guiHasCredsForSource && isAdministrator() {
 					a.vmwareLog("The receiver service had a drive-copy plan without a saved source account; handing over to this window so it can use your current sign-in.")
 				} else {
-					if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && isAdministrator() {
+					busy := a.receiverServiceBusy(info)
+					if !busy && isAdministrator() {
 						if self, err := os.Executable(); err == nil && !vmSameFileContent(self, vmReceiverServiceBinary()) {
 							if stopErr := vmControlReceiverService(false); stopErr == nil {
 								vmReceiverServiceStatusReset()
@@ -493,6 +509,9 @@ func (a *application) resumeVMReceiver() {
 						}
 					}
 					go a.syncLocalServiceLinksAndCreds(client, info.VolSyncPlan)
+					if busy {
+						go a.keepReceiverServiceCurrent()
+					}
 					a.vmwareLog("The receiver service keeps running because this computer is receiving a replication or has a cutover under way; this window shows and controls it through the service.")
 					return
 				}
@@ -886,7 +905,7 @@ func (a *application) vmReceiverServiceFilesLocked() (vmReceiverServiceConfig, *
 	if r.Folder() == "" {
 		return vmReceiverServiceConfig{}, nil, nil, errors.New("the receiver writes no folder")
 	}
-	config := vmReceiverServiceConfig{Folder: r.Folder(), Port: a.vmReceive.port, Firewall: a.vmReceive.firewall, Discoverable: r.discovery != nil}
+	config := vmReceiverServiceConfig{Folder: r.Folder(), Port: a.vmReceive.port, Firewall: a.vmReceive.firewall, Discoverable: r.discovery != nil, RequireTargetKey: strictSecurity.Load()}
 	holds := []vmReceiverServiceHold{}
 	if list, err := a.replFailoverStore().Load(); err == nil {
 		for _, f := range list {
@@ -918,6 +937,8 @@ func (a *application) vmReceiverServiceOn() error {
 // window with the service turned on hands over to it, so senders and
 // replication jobs carry on while the application is closed.
 func (a *application) handOffVMReceiverToService() {
+	receiverServiceUpdate.Lock()
+	defer receiverServiceUpdate.Unlock()
 	installed, _ := vmReceiverServiceStatus()
 	if !installed {
 		return

@@ -173,6 +173,13 @@ func ceEstimateMigration(m mhMigration, ctx ceContext, opts ceOptions, now time.
 		warnings = append(warnings, p1Warn)
 	}
 
+	if ctx.AgentJob != nil {
+		_, took, _ := ahRoundTimes(ctx.AgentJob.Status)
+		for _, d := range replWholeDrives(ctx.AgentJob.Status, took) {
+			warnings = append(warnings, d.Text)
+		}
+	}
+
 	// Phase 2: Turn off source.
 	p2 := ceEstimatePhase2(m, ctx, opts, topology, lastCut, minFactor, maxFactor)
 
@@ -1748,6 +1755,14 @@ func ceFileDriveFinalPass(d mhDriveSummary, vsP vsPair, hasVS bool, lastSD mhDri
 			// Something was measured but no believable speed: assume the
 			// slowest believable one rather than a fast default.
 			rate = ceMinRateBps
+			// A small pass measures no speed, but its bytes did arrive in
+			// its time, so the copy is at least that fast.
+			if passDur > 0 {
+				rate = math.Max(rate, float64(perPass)/passDur)
+			}
+			if b, secs, ok := vsFinalChangeVolume(vsP); hasVS && ok && b > 0 {
+				rate = math.Max(rate, float64(b)/secs)
+			}
 		}
 	}
 	if capBps > 0 && capBps < rate {
@@ -1809,9 +1824,16 @@ func ceFileDriveFinalPass(d mhDriveSummary, vsP vsPair, hasVS bool, lastSD mhDri
 		fp.ScanSec = ceJournalOverheadSec + drSeconds(verify, rate)
 		if b, secs, ok := vsFinalChangeVolume(vsP); ok && b >= 0 && secs > 0 {
 			// The last journal final copy of this drive was measured.
-			if m := int64(math.Ceil(secs)) - drSeconds(b, rate); m > fp.ScanSec {
-				fp.ScanSec = m
+			// What it took beyond the copying is this drive's own time, also
+			// when that is less than the usual one.
+			m := int64(math.Ceil(secs))
+			if measured {
+				m -= drSeconds(b, rate)
 			}
+			if m < 5 {
+				m = 5
+			}
+			fp.ScanSec = m
 		}
 		fp.Measured = true
 		fp.TotalSec = fp.ScanSec + fp.CopySec

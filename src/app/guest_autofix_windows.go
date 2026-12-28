@@ -538,7 +538,7 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 		a.vmwareLogFor(vm.Name, "Fixing up %s through %s once Windows answers.", vm.Name, via)
 		raw, err := a.runGuestRemoteWith(target, "AutoFixup", plan, guestRemoteExtra{WaitSeconds: int(wait / time.Second), VMID: hyperVID, Started: func() {
 			a.fixups.Update(vm.Name, guestFixRunning, "Windows answers; fixing up "+vm.Name+".")
-		}, Waiting: func(reason string) { a.fixups.Tried(vm.Name, reason) }, LogVM: vm.Name})
+		}, Waiting: func(reason string) { a.fixups.Tried(vm.Name, reason) }, LogVM: vm.Name, OldVM: &vm})
 		target.password = ""
 		var report *guestAutoFixReport
 		state := guestFixFailed
@@ -546,7 +546,7 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 			report, state, err = guestAutoFixParse(raw)
 		}
 		if err == nil {
-			state = guestFixStaticNotPutBack(vm, report, state)
+			state = guestFixStaticNotPutBack(vm, report, state, guestKeptForVM(a.guestTargetsRoot(), vm).Static...)
 		}
 		message := ""
 		if err != nil {
@@ -606,7 +606,7 @@ func (a *application) checkActivationLater(vm vmMachine, hyperVID, host string, 
 		return
 	}
 	a.vmwareLogFor(vm.Name, "Checking Windows activation in %s again.", vm.Name)
-	raw, err := a.runGuestRemoteWith(target, "AutoFixup", plan, guestRemoteExtra{WaitSeconds: 600, VMID: hyperVID, LogVM: vm.Name})
+	raw, err := a.runGuestRemoteWith(target, "AutoFixup", plan, guestRemoteExtra{WaitSeconds: 600, VMID: hyperVID, LogVM: vm.Name, OldVM: &vm})
 	target.password = ""
 	var step *guestAutoFixStep
 	if err == nil {
@@ -643,6 +643,9 @@ type guestRemoteExtra struct {
 	Waiting func(reason string)
 	// LogVM also writes every line to this VM's own log.
 	LogVM string
+	// OldVM is the VM on its old host, so its own recording is used and
+	// never one of another VM with the same name (guest_kept.go).
+	OldVM *vmMachine
 }
 
 func (a *application) runGuestRemoteWith(target guestTarget, mode string, plan []byte, extra guestRemoteExtra) (json.RawMessage, error) {

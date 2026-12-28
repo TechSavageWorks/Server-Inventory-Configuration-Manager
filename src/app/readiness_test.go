@@ -242,6 +242,8 @@ func TestScheduledCutoverHeldWhenARoundFailsAfterScheduling(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.Add(2 * time.Minute)
+	agent.Tick() // everything is compared first (rule 424)
+	replWaitIdle(t, agent, id)
 	agent.Tick()
 	if v := replWaitIdle(t, agent, id); v.Status.State != replStateCutDone {
 		t.Fatalf("the rescheduled cutover did not run: %+v", v.Status)
@@ -379,5 +381,63 @@ func TestReadinessPairedDriveProofAndNativeHold(t *testing.T) {
 				t.Fatal("stale or unrelated evidence accepted", r)
 			}
 		})
+	}
+}
+
+// A server whose only drive is Windows, copied as a virtual disk (a
+// domain controller, NEWDC1 in the 2026-12-21 lab): the target's plan has
+// no file destination, and the job's disk copy proves the initial copy.
+func TestReadinessAcceptsAWindowsDriveCopiedAsAVirtualDisk(t *testing.T) {
+	now := time.Date(2026, 12, 21, 6, 0, 0, 0, time.UTC)
+	in := rdyTestInput(now)
+	in.View.Spec.Receiver.Thumbprint = strings.Repeat("AB", 32)
+	plan := &vsPlan{Agent: "a1", Job: "j1", SystemMethod: "vhdx", Pairs: []vsPair{{Letter: "C", System: true}}}
+	row := replTargetRow{ID: "t1", Thumbprint: strings.Repeat("AB", 32), Live: replTargetLive{Reachable: true, Checked: now.Add(-20 * time.Second), Info: &replTargetInfo{VolSyncPlan: plan}}}
+	in.useTarget(row)
+	if in.TargetProblem != "" {
+		t.Fatalf("a virtual disk Windows drive was not confirmed: %s", in.TargetProblem)
+	}
+	r := rdyEvaluate(in)
+	if r.Blockers != 0 || rdyFind(t, r, "initial-copy").Status != rdyPass || rdyFind(t, r, "destination").Status != rdyPass {
+		t.Fatalf("blocked: %+v", r)
+	}
+	// Without its first block copy it is not seeded.
+	in.View.Status.InitialCopyAt, in.View.Status.Rounds = time.Time{}, 0
+	if rdyFind(t, rdyEvaluate(in), "initial-copy").Status == rdyPass {
+		t.Fatal("a disk that never finished a copy passed")
+	}
+	// Files: the same drive with no destination is still unconfirmed.
+	in = rdyTestInput(now)
+	in.View.Spec.Receiver.Thumbprint = strings.Repeat("AB", 32)
+	files := *plan
+	files.SystemMethod = "files"
+	row.Live.Info = &replTargetInfo{VolSyncPlan: &files}
+	in.useTarget(row)
+	if in.TargetProblem == "" {
+		t.Fatal("a files Windows drive without a destination was confirmed")
+	}
+	// A job with no disks (all drives as files) gets no credit either.
+	in = rdyTestInput(now)
+	in.View.Spec.Receiver.Thumbprint = strings.Repeat("AB", 32)
+	in.View.Spec.Disks = nil
+	row.Live.Info = &replTargetInfo{VolSyncPlan: plan}
+	in.useTarget(row)
+	if in.TargetProblem == "" {
+		t.Fatal("a job without the disk copy was confirmed")
+	}
+}
+
+// Rule 395: a refused account is named, not counted as a drive error.
+func TestReadinessNamesARefusedAccount(t *testing.T) {
+	now := time.Date(2026, 12, 22, 21, 0, 0, 0, time.UTC)
+	in := rdyTestInput(now)
+	in.Plan = &vsPlan{Source: "OLD01", User: `EXAMPLE\admin`, Pairs: []vsPair{{Letter: "D", Dest: `D:\`, State: "failed", LastOK: now, Error: "the account or password was refused by OLD01"}}}
+	c := rdyFind(t, rdyEvaluate(in), "latest-sync")
+	if c.Status != rdyFail || !strings.Contains(c.Detail, `OLD01 refused the account or password of the drive copies, EXAMPLE\admin`) || !strings.Contains(c.Fix, "Type the password") {
+		t.Fatalf("%+v", c)
+	}
+	in.Plan.Pairs = append(in.Plan.Pairs, vsPair{Letter: "E", Dest: `E:\`, State: "failed", LastOK: now, Error: "the disk is full"})
+	if c = rdyFind(t, rdyEvaluate(in), "latest-sync"); !strings.Contains(c.Detail, "2 disks or drives") {
+		t.Fatalf("another error is hidden: %+v", c)
 	}
 }

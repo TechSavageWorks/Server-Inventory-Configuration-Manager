@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -77,13 +79,17 @@ func TestConsoleAddsPollsAndManagesAgentsWithoutStoringKeys(t *testing.T) {
 	if rows, _ := again.Rows(); len(rows) != 1 || rows[0].Live.Reachable || len(rows[0].Live.Jobs) != 1 {
 		t.Fatalf("the last known jobs were lost on restart: %+v", rows)
 	}
+	// Not asked yet is not "not answering" (rule 381).
+	if rows, sum := again.Rows(); !rows[0].Live.Pending || sum.Unreachable != 0 {
+		t.Fatalf("an agent nobody asked yet counts as not answering: %+v %+v", rows[0].Live, sum)
+	}
 	if cached, _ := os.ReadFile(replLiveCachePath(path)); bytes.Contains(cached, []byte(key)) {
 		t.Fatal("the agent key reached the last known jobs file")
 	}
 	server.Stop()
 	console.Refresh(ctx)
 	rows, summary = console.Rows()
-	if rows[0].Live.Reachable || rows[0].Live.Error == "" || len(rows[0].Live.Jobs) != 1 || summary.Unreachable != 1 {
+	if rows[0].Live.Reachable || rows[0].Live.Pending || rows[0].Live.Error == "" || len(rows[0].Live.Jobs) != 1 || summary.Unreachable != 1 {
 		t.Fatalf("unreachable row %+v", rows[0].Live)
 	}
 	if err := console.Forget(record.ID); err != nil {
@@ -99,5 +105,23 @@ func TestConsoleAddsPollsAndManagesAgentsWithoutStoringKeys(t *testing.T) {
 	}
 	if got, _ := replAgentAddress("srv01"); !strings.HasSuffix(got, ":44390") {
 		t.Fatal("the default agent port was not added")
+	}
+}
+
+// Rule 405: why a cutover was refused goes to the job's log, unchanged on its
+// way to the page.
+func TestARefusalIsKeptForTheLog(t *testing.T) {
+	seen := httptest.NewRecorder()
+	r := &replRefusal{ResponseWriter: seen}
+	r.WriteHeader(http.StatusConflict)
+	_, _ = r.Write([]byte(`{"ok":false,"error":"The cutover was not started: drive D: has not been copied yet."}`))
+	if r.Why() != "drive D: has not been copied yet." || seen.Code != http.StatusConflict || !strings.Contains(seen.Body.String(), "drive D:") {
+		t.Fatal(r.Why(), seen.Code, seen.Body)
+	}
+	r = &replRefusal{ResponseWriter: httptest.NewRecorder()}
+	r.WriteHeader(http.StatusOK)
+	_, _ = r.Write([]byte(`{"ok":true}`))
+	if r.Why() != "" {
+		t.Fatal(r.Why())
 	}
 }

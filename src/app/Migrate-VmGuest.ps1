@@ -252,11 +252,12 @@ function Get-DriverStoreStatus {
     $names = @()
     try { $names = @(Get-ChildItem -LiteralPath $repository -Directory -ErrorAction Stop | ForEach-Object { $_.Name.ToLowerInvariant() }) } catch { }
     $has = { param($prefix) [bool](@($names | Where-Object { $_.StartsWith($prefix) }).Count) }
+    # Windows Server 2025 names the Hyper-V drivers wstorvsc and wnetvsc.
     return [pscustomobject]@{
         VirtIOStorage = ((& $has 'viostor.inf_') -or (& $has 'vioscsi.inf_'))
         VirtIONetwork = (& $has 'netkvm.inf_')
-        HyperVStorage = (& $has 'storvsc.inf_')
-        HyperVNetwork = (& $has 'netvsc.inf_')
+        HyperVStorage = ((& $has 'storvsc.inf_') -or (& $has 'wstorvsc.inf_'))
+        HyperVNetwork = ((& $has 'netvsc.inf_') -or (& $has 'wnetvsc.inf_'))
         AwsEna        = (& $has 'ena.inf_')
         AwsNvme       = ((& $has 'awsnvme.inf_') -or (& $has 'stornvme.inf_'))
         AzureAgent    = [bool](Get-Service -Name 'WindowsAzureGuestAgent' -ErrorAction SilentlyContinue)
@@ -522,11 +523,24 @@ function Invoke-Activate {
     return $after
 }
 
+# UEFI or BIOS. Not every Windows has PEFirmwareType, so the variable Windows
+# gives each process comes next, and then the Secure Boot state, which only
+# UEFI firmware reports (rule 510).
+function Get-FirmwareName {
+    param([object]$RegistryType, [string]$Variable, [object]$SecureBoot)
+    if ($RegistryType -eq 2) { return 'UEFI' }
+    if ($RegistryType -eq 1) { return 'BIOS' }
+    if ($Variable -eq 'UEFI') { return 'UEFI' }
+    if ($Variable -eq 'Legacy') { return 'BIOS' }
+    if ($null -ne $SecureBoot) { return 'UEFI' }
+    return 'Unknown'
+}
+
 function Get-GuestState {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
     $system = Get-CimInstance -ClassName Win32_ComputerSystem
-    $firmwareType = Get-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control' 'PEFirmwareType'
     $secureBoot = Get-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' 'UEFISecureBootEnabled'
+    $firmware = Get-FirmwareName (Get-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control' 'PEFirmwareType') $env:firmware_type $secureBoot
     $bitlocker = @()
     try {
         $bitlocker = @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -ErrorAction Stop | Where-Object { $_.ProtectionStatus -ne 0 } | ForEach-Object { [string]$_.DriveLetter })
@@ -550,7 +564,7 @@ function Get-GuestState {
         OperatingSystem = [string]$os.Caption
         Version         = [string]$os.Version
         Platform        = Get-Platform
-        Firmware        = if ($firmwareType -eq 2) { 'UEFI' } elseif ($firmwareType -eq 1) { 'BIOS' } else { 'Unknown' }
+        Firmware        = $firmware
         SecureBoot      = ($secureBoot -eq 1)
         Tpm             = $tpm
         BitLockerOn     = $bitlocker

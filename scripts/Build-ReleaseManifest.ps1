@@ -55,11 +55,23 @@ $appPreviewHash=(Get-FileHash -LiteralPath $appPreviewPath -Algorithm SHA256).Ha
 "$appPreviewHash  $appPreviewName"|Set-Content -LiteralPath ($appPreviewPath+'.sha256.txt') -Encoding ASCII
 
 $notesPath=Join-Path (Join-Path $PSScriptRoot '..\docs\release-notes') ($ExpectedVersion+'.md')
-$allNotes=@()
+# notes: the release's main bullets (before its first "## " heading), shown in full in the
+# update window (rule 332; installs of 3.6.17 and older show the first three in the update
+# bar). details: the bullets under the later headings ("Also in this release").
+$plainNote={param($line)(((($line -replace '^\s*-\s+','') -replace '\[([^\]]*)\]\([^)]*\)','$1') -replace '(\*\*|__)(.+?)(\*\*|__)','$2') -replace '`','').Trim()}
+$mainNotes=@();$detailNotes=@();$inDetails=$false
 if(Test-Path -LiteralPath $notesPath -PathType Leaf){
-    $allNotes=@(Get-Content -LiteralPath $notesPath|Where-Object{$_ -match '^\s*-\s+'}|ForEach-Object{(((($_ -replace '^\s*-\s+','') -replace '\[([^\]]*)\]\([^)]*\)','$1') -replace '(\*\*|__)(.+?)(\*\*|__)','$2') -replace '`','').Trim()}|Where-Object{$_})
+    foreach($line in @(Get-Content -LiteralPath $notesPath)){
+        if($line -match '^##\s'){$inDetails=$true;continue}
+        if($line -notmatch '^\s*-\s+'){continue}
+        $text=& $plainNote $line
+        if(-not $text){continue}
+        if($inDetails){$detailNotes+=$text}else{$mainNotes+=$text}
+    }
 }
-$notes=@($allNotes|Select-Object -First 3)
+$notes=@($mainNotes|Select-Object -First 8)
+$details=@((@($mainNotes|Select-Object -Skip 8)+$detailNotes)|Select-Object -First 20)
+$allNotesCount=$mainNotes.Count+$detailNotes.Count
 # Release and asset URLs keep the old owner: installs of 3.5.10 and older accept only
 # TechSavage1989 in a manifest, and GitHub redirects those addresses to TechSavageWorks.
 # 3.5.11 and later accept either owner.
@@ -71,7 +83,8 @@ $manifest=[ordered]@{
     published_at=(Get-Date).ToUniversalTime().ToString('o')
     release_url="https://github.com/$manifestOwner/Server-Inventory-Configuration-Manager/releases/tag/v$ExpectedVersion"
     notes=$notes
-    read_more=($allNotes.Count -gt $notes.Count)
+    details=$details
+    read_more=($allNotesCount -gt $notes.Count)
     asset=[ordered]@{
         name=$assetName
         url="https://github.com/$manifestOwner/Server-Inventory-Configuration-Manager/releases/download/v$ExpectedVersion/$assetName"

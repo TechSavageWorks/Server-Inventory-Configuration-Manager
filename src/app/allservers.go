@@ -25,10 +25,16 @@ import (
 )
 
 // Row states, the same for every method.
+// asArrivingRate is the slowest speed that counts as files arriving while the
+// agent gives no answer. The speed is how fast the new server's drive fills,
+// and Windows alone adds a few hundred bytes a second to it (rule 558).
+const asArrivingRate = 16 << 10
+
 const (
 	asNotConfigured = "notconfigured" // in the inventory, nothing moves it
 	asAgent         = "agent"         // agent installed, no job yet
 	asUnreachable   = "unreachable"   // the agent does not answer
+	asChecking      = "checking"      // the agent was not asked yet since the application started
 	asSeeding       = "seeding"       // the first full copy is not finished
 	asAtCutover     = "atcutover"     // copied only at its cutover, while shut down
 	asInSync        = "insync"        // a whole copy exists and is current
@@ -69,12 +75,16 @@ const (
 	// asActResumeCut resumes one plan VM whose scheduled cutover is overdue
 	// (paused) so it cuts over now; the rest of its plan stays as it is.
 	asActResumeCut = "resumecutover"
+	// asActOldVM disconnects and renames the old VM of a live server job cut
+	// over before the update, as its plan says (rule 409).
+	asActOldVM = "oldvm"
 )
 
 var asStateText = map[string]string{
 	asNotConfigured: "Not configured",
 	asAgent:         "Agent installed, no job",
 	asUnreachable:   "Agent not answering",
+	asChecking:      "Checking the agent",
 	asSeeding:       "Initial copy",
 	asAtCutover:     "Copies at cutover",
 	asInSync:        "In sync",
@@ -99,6 +109,9 @@ var asMethodText = map[string]string{
 }
 
 type asRow struct {
+	// NoResult marks a row of a run that has only looked so far. It never
+	// replaces what a plan kept (rule 555).
+	NoResult      bool             `json:"-"`
 	SourceSupport *mcSourceSupport `json:"sourceSupport,omitempty"`
 	Key           string           `json:"key"`
 	Kind          string           `json:"kind"`
@@ -111,14 +124,23 @@ type asRow struct {
 	Roles   []string `json:"roles,omitempty"`
 	RoleWhy string   `json:"roleWhy,omitempty"`
 	// Found are the server roles shown beside the name (vmRoleBadges).
-	Found     []vmRoleHit `json:"found,omitempty"`
-	State     string      `json:"state"`
-	StateText string      `json:"stateText"`
+	Found []vmRoleHit `json:"found,omitempty"`
+	// Source is a plan VM's platform (mbVM.Source; empty is VMware).
+	Source    string `json:"source,omitempty"`
+	State     string `json:"state"`
+	StateText string `json:"stateText"`
 	// Reason says why the row is in its state and what to do next.
 	Reason string `json:"reason,omitempty"`
 	// Leftover is a VM an earlier cutover left under a plan VM's new name
 	// (movebatch_leftover.go); the row offers Clean up and cut over again.
 	Leftover *mbLeftover `json:"leftover,omitempty"`
+	// Down is a stopped cutover that may have left the server off.
+	Down *mbDown `json:"down,omitempty"`
+	// History is the key of a one-off task's record in History, when it has
+	// one: the row's own key is the same for every run (rule 548).
+	History string `json:"history,omitempty"`
+	// Check says in a few words what a finished task left to check.
+	Check string `json:"check,omitempty"`
 	// Placement is a plan VM's last reading of where it can start, sent
 	// when a cutover stopped because no Hyper-V host had room
 	// (movebatch_place.go); the row offers Start on <node> instead.
@@ -180,9 +202,25 @@ type asRow struct {
 	// CutoverBlocked says why a cutover whose time has passed has not
 	// started (a paused plan or VM, a lost connection).
 	CutoverBlocked string `json:"cutoverBlocked,omitempty"`
+	// CutoverMissed says why a scheduled cutover was not started, or
+	// stopped (rules 399 and 408).
+	CutoverMissed string `json:"cutoverMissed,omitempty"`
+	// RestartReady: its cutover prepared the target server and left the
+	// restart to a person (rule 478).
+	RestartReady bool `json:"restartReady,omitempty"`
+	// OldVM is the old VMware VM that waits for a person, and OldVMFix what
+	// the press does (rule 409).
+	OldVM    string `json:"oldVM,omitempty"`
+	OldVMFix string `json:"oldVMFix,omitempty"`
 	// Attention is what a plan VM's last copy round left on its source VM
 	// to clean up (mbVM.Attention).
 	Attention string `json:"attention,omitempty"`
+	// PasswordFor is the account whose password a job's drive copies need
+	// again after a restart (rule 377). It never holds the password.
+	PasswordFor string `json:"passwordFor,omitempty"`
+	// CopiesEnded: the job replicates, but its drives had their last copy
+	// and nothing copies them until a person starts them again (rule 377).
+	CopiesEnded bool `json:"copiesEnded,omitempty"`
 	// Host is the name or address an agent would be installed on.
 	Host    string   `json:"host,omitempty"`
 	OS      string   `json:"os,omitempty"`
@@ -270,7 +308,7 @@ type asReadiness struct {
 
 // asTaskRow is a one-off task of this computer: running, or finished or
 // failed within the last 12 hours (older ones are left out).
-func asTaskRow(key, method, name, detail string, running, failed bool, message string, percent int, bytesRead int64, ended, now time.Time) (asRow, bool) {
+func asTaskRow(key, method, name, detail string, running, failed, stopped bool, message string, percent int, bytesRead int64, ended, now time.Time) (asRow, bool) {
 	if !running && (ended.IsZero() || now.Sub(ended) > 12*time.Hour) {
 		return asRow{}, false
 	}
@@ -283,11 +321,49 @@ func asTaskRow(key, method, name, detail string, running, failed bool, message s
 		}
 	case failed:
 		row.State = asFailed
+	case stopped:
+		// Someone pressed Stop, so there is nothing to fix.
+		row.State = asPaused
 	default:
 		row.State = asFinished
 	}
 	row.StateText = asStateText[row.State]
+	if stopped && !running && !failed {
+		row.StateText = "Stopped"
+	}
 	return row, true
+}
+
+// asMoveRestore is how the restore of a live server move ended.
+type asMoveRestore struct {
+	Status  string
+	Message string
+	Ended   time.Time
+}
+
+// asServerMoveRow is the row of a live server move. The restore on the new
+// server is the last part of the move, so it shows here and never as a row of
+// its own, which took over the plan that used Restore last (rule 545). A
+// package that was only read and copied isn't finished yet.
+func asServerMoveRow(name, to string, busy, failed bool, message string, readAt time.Time, restoring bool, restored asMoveRestore, now time.Time) (asRow, bool) {
+	ended := readAt
+	if ended.IsZero() && !busy {
+		ended = now
+	}
+	done, stopped := false, false
+	switch {
+	case busy || failed:
+	case restoring:
+		busy, message = true, restored.Message
+	case !restored.Ended.IsZero():
+		ended, message, done = restored.Ended, restored.Message, true
+		failed, stopped = restored.Status == "failed", restored.Status == "canceled"
+	}
+	row, ok := asTaskRow("servermove", "Move a server live", name, "To "+to, busy, failed, stopped, message, -1, 0, ended, now)
+	if ok && !busy && !failed && !done {
+		row.State, row.StateText = asPaused, "Ready to restore"
+	}
+	return row, ok
 }
 
 func asKey(kind string, parts ...string) string { return kind + ":" + strings.Join(parts, "|") }
@@ -629,6 +705,10 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	row.LagSeconds, row.Overdue = recovery.AgeSeconds, recovery.Overdue
 	if job.Spec.CutoverAt != nil {
 		row.CutoverAt = *job.Spec.CutoverAt
+	} else if job.TimedCutover.Waiting() {
+		row.CutoverAt = job.TimedCutover.At
+	} else if st.State != replStateCutDone {
+		row.CutoverMissed = job.TimedCutover.MissedText()
 	}
 	seeded := asSeeded(st)
 	if filesOnly {
@@ -668,8 +748,15 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason = asCutOver, "The final round finished. The new machine can take over; nothing more runs for this job."
 	case st.State == replStateCutover:
 		row.State, row.Reason = asCuttingOver, "Services are stopped and the final round is running."
+	case agent.Live.Pending:
+		row.State, row.Reason = asChecking, "The application just started and is asking the agent on "+name+". What is shown is from before."
 	case !agent.Live.Reachable:
 		row.State, row.Reason = asUnreachable, "The agent on "+name+" does not answer, so no rounds run. "+agent.Live.Hint
+		// What it last said would look like a running copy. Only files that
+		// still arrive without it keep their bar.
+		if !filesOnly || vs.rate < asArrivingRate {
+			row.Percent, row.BytesRead, row.BytesTotal, row.BytesPerSecond = -1, 0, 0, 0
+		}
 	case in.Testing[job.Spec.ID] || st.State == replStateHeld:
 		row.State, row.Reason = asTesting, "A test VM runs from the copies, so rounds are held. End the test to carry on replicating."
 	case st.State == replStatePaused && strings.HasPrefix(st.Message, "Rolled back"):
@@ -697,13 +784,13 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			row.State, row.Reason = asSeeding, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
 		} else {
 			row.State, row.Reason = asSyncing, asDriveSyncingReason(vs)
-			if row.LagSeconds > int64(limit)*60 {
+			if recovery.Overdue {
 				row.Overdue = true
 			}
 		}
 	case filesOnly && !seeded:
 		row.State, row.Reason = asSeeding, "Waiting for the first file copy of the drives to finish."
-	case filesOnly && row.LagSeconds > int64(limit)*60:
+	case filesOnly && recovery.Overdue:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute recovery point limit. Sync now to bring it up to date.", limit), true
 	case filesOnly:
 		row.State, row.Reason = asInSync, "Every mapped drive finished a clean file pass."
@@ -714,18 +801,18 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		}
 	case st.State == replStateSyncing:
 		row.State, row.Reason = asSyncing, "A round is copying changes since the last complete copy."
-		if row.LagSeconds > int64(limit)*60 {
+		if recovery.Overdue {
 			row.Overdue = true
 			row.Reason += fmt.Sprintf(" The recovery point is older than the %d-minute recovery point limit; this round brings it up to date.", limit)
 		}
-	case row.LagSeconds > int64(limit)*60:
+	case recovery.Overdue:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The newest copy is older than the %d-minute recovery point limit. Rounds may be too slow for the changes: raise the bandwidth limit or Sync now.", limit), true
 	default:
 		row.State, row.Reason = asInSync, "The last complete copy is within the configured age limit."
 	}
 	if !filesOnly && hasDrives {
 		switch row.State {
-		case asCutOver, asCuttingOver, asUnreachable, asTesting, asRolledBack, asPaused:
+		case asCutOver, asCuttingOver, asUnreachable, asChecking, asTesting, asRolledBack, asPaused:
 		default:
 			switch {
 			case vs.issueCount > 0:
@@ -756,13 +843,16 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	if job.RecoveryTracking && !st.Consistent && !filesOnly {
 		row.UsableAt = time.Time{}
 	}
+	if row.CutoverMissed != "" {
+		row.Reason = strings.TrimSpace(row.CutoverMissed + " " + row.Reason)
+	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
 	switch row.State {
 	case asCutOver, asCuttingOver:
 	case asRolledBack:
 		acts = append(acts, asActResume)
-	case asUnreachable:
+	case asUnreachable, asChecking:
 		acts = append(acts, asActWave)
 	default:
 		if row.State != asTesting && row.State != asAtCutover && st.State != replStatePaused {
@@ -789,7 +879,12 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	if hasDrives && (vs.issueCount > 0 || !vs.seeded) {
 		acts = asRemoveAction(acts, asActCutover)
 	}
-	if !row.CutoverAt.IsZero() && row.State != asCutOver {
+	if !st.CutoverAsked.IsZero() && st.State != replStateCutDone {
+		acts = append(asRemoveAction(acts, asActCutover), asActCancelCut)
+		if row.State != asUnreachable && row.State != asChecking {
+			row.Reason = "Preparing the cutover: everything is compared while the server works. No service is stopped yet."
+		}
+	} else if !row.CutoverAt.IsZero() && row.State != asCutOver {
 		acts = append(acts, asActCancelCut)
 	}
 	row.Actions = acts
@@ -839,6 +934,10 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	row := asRow{Key: asKey(asKindPlan, plan.ID, vm.ID), Kind: asKindPlan, Name: vm.Name, Detail: "Plan " + plan.Name, Plan: plan.ID, VM: vm.ID, Tested: !vm.TestedAt.IsZero(),
 		Percent: -1, LagSeconds: -1, Wave: vm.Wave, CutoverAt: vm.CutoverAt, CutOver: vm.CutOver, NextSync: vm.NextSync, LastSync: vm.LastSync, LimitMins: mbSettingsFor(plan.Settings, &vm.mbVM).SyncMinutes}
 	row.Roles, row.RoleWhy, row.Found = vm.Roles, vm.RoleWhy, vm.Found
+	row.Source = vm.Source
+	if row.Source == "" && vmHyperVIDPattern.MatchString(vm.ID) {
+		row.Source = vmSourceHyperV // a plan made before 3.6.74 (rule 501)
+	}
 	row.UsableAt = vm.UsableAt
 	if len(vm.Points) > 1 {
 		row.EarlierPoints = len(vm.Points) - 1
@@ -887,10 +986,22 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		row.State, row.Reason = asCuttingOver, asCutoverReason(vm.Live)
 	case vm.State == mbTesting || vm.Test != nil:
 		row.State, row.Reason = asTesting, "A test VM runs on differencing disks; syncs wait until the test ends."
+		if vm.Test != nil && vm.Test.NotStarted {
+			row.Reason = "The test VM did not start; syncs wait until the test ends."
+		}
+		if vm.Test != nil && vm.Test.Ending {
+			row.Reason = "Removing the test VM and its test disks. Syncs resume by themselves afterwards."
+		}
 	case mbLeftoverBusy(&vm.mbVM):
 		row.State, row.Reason, row.Leftover = asCuttingOver, mbLeftoverText(vm.Leftover), vm.Leftover
 		if vm.Leftover.Step == mbLOStepCopies {
 			row.Percent = vm.Leftover.Percent
+		}
+	case mbDownShown(&vm.mbVM):
+		row.State, row.Reason, row.Down, row.Leftover = asFailed, mbDownText(&vm.mbVM), vm.Down, vm.Leftover
+		row.PlanName = plan.Name
+		if !vm.Down.Interrupted && vm.Error != "" {
+			row.Reason = "The cutover failed after the old VM was shut down: " + vm.Error
 		}
 	case vm.Leftover != nil:
 		row.State, row.Reason, row.Leftover = asFailed, mbLeftoverText(vm.Leftover), vm.Leftover
@@ -912,9 +1023,13 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		row.State = asFailed
 		row.Reason = "The last round failed"
 		if vm.Error != "" {
-			row.Reason += ": " + vm.Error
+			row.Reason += ": " + strings.TrimSuffix(vm.Error, ".")
 		}
-		row.Reason += ". It is retried on its own."
+		if strings.Contains(vm.Error, "cut over again") {
+			row.Reason += ". Its copies carry on by themselves; its cutover does not."
+		} else {
+			row.Reason += ". It is retried on its own."
+		}
 	case !vm.Seeded && mbOffline(&vm.mbVM):
 		row.State, row.Reason = asAtCutover, "Copied at its cutover, while shut down: vSphere cannot read it while it runs. Schedule or start the cutover when downtime suits."
 	case !vm.Seeded:
@@ -933,10 +1048,23 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		if plan.Blocked != "" {
 			row.Reason += " " + plan.Blocked
 		}
+	case plan.Blocked != "":
+		// A plan that can't copy is not kept in sync (rule 501). The first
+		// minutes after a start are left for the hosts to be read again.
+		row.State, row.Reason = asInSync, "Not copying now: "+plan.Blocked
+		if asSyncMissed(plan, vm, now) {
+			row.State, row.Overdue = asBehind, true
+		}
 	default:
 		row.State, row.Reason = asInSync, "Seeded and kept in sync. Test it, then cut over."
 	}
 	row.StateText = asStateText[row.State]
+	if row.State == asBehind && plan.Blocked != "" {
+		row.StateText = "Not copying"
+	}
+	if row.State == asTesting && vm.Test != nil && vm.Test.Ending {
+		row.StateText = "Removing the test VM"
+	}
 	acts := []string{}
 	if row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
 		if row.State != asTesting && row.State != asAtCutover {
@@ -950,7 +1078,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		if vm.Test == nil && vm.State == mbReady {
 			acts = append(acts, asActTest)
 		}
-		if vm.Test != nil {
+		if vm.Test != nil && !vm.Test.Ending {
 			acts = append(acts, asActEndTest)
 		}
 		if mbCanCutOver(&vm.mbVM) == "" {
@@ -959,6 +1087,16 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		acts = append(acts, asActWave)
 	}
 	if !vm.CutoverAt.IsZero() && vm.State != mbDone {
+		acts = append(acts, asActCancelCut)
+	}
+	if !vm.CutoverMissed.IsZero() && vm.CutoverAt.IsZero() && row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
+		row.CutoverMissed = cutoverMissedText(vm.CutoverMissed)
+		if row.State != asFailed {
+			row.Reason = row.CutoverMissed + " " + row.Reason
+		}
+		if mbCanCutOver(&vm.mbVM) == "" {
+			acts = append(acts, asActResumeCut)
+		}
 		acts = append(acts, asActCancelCut)
 	}
 	if vm.CutoverBlocked != "" {
@@ -1040,6 +1178,8 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			row.SourceSupport = &mcSourceSupport{Version: agent.Live.Version, LastContact: agent.Live.LastContact, Reachable: agent.Live.Reachable, Features: agent.Features}
 			if agent.Live.Reachable {
 				row.State, row.Reason, row.Actions = asAgent, "The agent answers. Create a replication job to start copying.", []string{asActCreateJob}
+			} else if agent.Live.Pending {
+				row.State, row.Reason = asChecking, "The application just started and is asking the agent."
 			} else {
 				row.State, row.Reason = asUnreachable, "The agent does not answer. "+agent.Live.Hint
 			}
@@ -1060,6 +1200,14 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			inPlan[vm.ID] = true
 			note(vm.Name)
 			row := asPlanRow(plan, vm, in.Now)
+			if row.Source == "" && in.Inventory != nil && strings.EqualFold(in.Inventory.Server, plan.Server) {
+				// A plan made before the source was kept on its VMs.
+				for _, m := range in.Inventory.VMs {
+					if m.ID == vm.ID {
+						row.Source = m.Source
+					}
+				}
+			}
 			row.Customer, row.CustomerTag = in.Customers.ForPlan(plan.ID, plan.Server), customerTagKey(customerKindPlan, plan.ID)
 			rows = append(rows, row)
 		}
@@ -1183,7 +1331,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		rows[i].Method = asMethodText[rows[i].Kind]
 		rows[i].Consoles = asConsolesFor(rows[i], in)
 	}
-	rows = append(rows, in.Tasks...)
+	rows = append(rows, planTaskRows(in.Tasks, in.Groups)...)
 	rows = append(rows, asPlannedTaskStubs(rows, in.Groups)...)
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Wave != rows[j].Wave {
@@ -1293,6 +1441,9 @@ type asBulkRequest struct {
 	// deleteplan): the plan's ID, and a new replication plan's name.
 	Plan string `json:"plan"`
 	Name string `json:"name"`
+	// Fresh comes from New migration: a one-off task in Keys starts anew in
+	// this plan, and its last run stays with the plan that had it (rule 512).
+	Fresh bool `json:"fresh"`
 }
 
 type asBulkResult struct {
@@ -1300,6 +1451,17 @@ type asBulkResult struct {
 	Name string `json:"name"`
 	OK   bool   `json:"ok"`
 	Text string `json:"text"`
+	// Scheduled is a cutover that only got its time and has not started.
+	Scheduled bool `json:"scheduled,omitempty"`
+}
+
+// asSyncMissed is true when the VM's next sync should have started minutes ago.
+func asSyncMissed(plan mbPlanView, vm mbVMView, now time.Time) bool {
+	last := vm.LastAttempt
+	if last.IsZero() {
+		last = vm.LastSync
+	}
+	return vm.SyncNow || now.Sub(last) > time.Duration(plan.Settings.SyncMinutes)*time.Minute+3*time.Minute
 }
 
 // asSyncText words a plan's answer to Sync now for one row.
@@ -1334,9 +1496,12 @@ type asJobs interface {
 
 type asRunner struct {
 	copyAction func(context.Context, replAgentAPI, string, string, string) error
-	jobs       asJobs
-	plans      asPlans
-	waves      *asWaveStore
+	// driveSync starts the drives a job copies as files and says whether
+	// it has any; the agent's round leaves them out.
+	driveSync func(ctx context.Context, agent, job string) (bool, error)
+	jobs      asJobs
+	plans     asPlans
+	waves     *asWaveStore
 	// checkReceiver answers whether the receiver saves VHDX files in a
 	// folder (Create replication jobs needs one).
 	checkReceiver func(ctx context.Context, link replReceiverLink) (bool, error)
@@ -1352,6 +1517,16 @@ type asRunner struct {
 	// blocked (AGENTS rule 260): the same check Cut over and Schedule
 	// cutover make on the job's own page.
 	cutoverGate func(ctx context.Context, c replAgentAPI, row asRow) error
+	// takeover, when set, runs a live server move's cutover where its drive
+	// plan is (rule 384) and says whether it did; false leaves the job to its
+	// agent. With now false it starts nothing and only refuses a job whose
+	// agent must not cut over by itself at that time.
+	takeover func(ctx context.Context, c replAgentAPI, row asRow, at time.Time) (bool, error)
+	// dropTimed cancels a live server move's timed cutover where it is kept
+	// (rule 386); false when the agent keeps the time.
+	dropTimed func(ctx context.Context, agent, job string) (bool, error)
+	// oldVM changes the old VM of a job (agent|job) now (rule 409).
+	oldVM       func(key string) error
 	cutoverLock *sync.RWMutex // Serialize adapter enrollment with each decision and dispatch.
 }
 
@@ -1359,7 +1534,7 @@ type asRunner struct {
 var asActionLabels = map[string]string{
 	asActInstall: "Install agents", asActCreateJob: "Create replication jobs", asActSync: "Sync now", asActPause: "Pause", asActResume: "Resume",
 	asActTest: "Test failover", asActEndTest: "End test", asActWave: "Set wave", asActCutover: "Cut over", asActCancelCut: "Cancel scheduled cutover",
-	asActResumeCut: "Resume and cut over now",
+	asActResumeCut: "Resume and cut over now", asActOldVM: "Disconnect and rename the old VM",
 }
 
 // asApplicable returns the rows of keys that accept action, in list order.
@@ -1454,8 +1629,10 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 	}
 	chosen := asApplicable(rows, req.Keys, req.Action)
 	results := []asBulkResult{}
+	var times map[string]time.Time
 	add := func(row asRow, err error, ok string) {
 		res := asBulkResult{Key: row.Key, Name: row.Name, OK: err == nil, Text: ok}
+		res.Scheduled = res.OK && times[row.Key].After(now().Add(30*time.Second))
 		if err != nil {
 			res.Text = strings.TrimSuffix(err.Error(), ".") + "."
 		}
@@ -1480,7 +1657,6 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 	if base.IsZero() || base.Before(now()) {
 		base = time.Time{}
 	}
-	var times map[string]time.Time
 	if req.Action == asActCutover {
 		start := base
 		if start.IsZero() {
@@ -1525,11 +1701,20 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					}
 				}
 				text = map[string]string{asActSync: "A round starts now.", asActPause: "Paused.", asActResume: "Resumed."}[req.Action]
+				if err == nil && req.Action == asActSync && r.driveSync != nil {
+					var drives bool
+					if drives, err = r.driveSync(callCtx, row.Agent, row.Job); drives {
+						text = "The copies start now."
+					}
+				}
 			} else if err = plans(); err == nil {
 				if req.Action == asActSync {
 					var answer mbSyncAnswer
 					answer, err = r.plans.SyncRequest(row.Plan, []string{row.VM})
 					text = asSyncText(answer)
+					if err == nil && answer.Waiting != "" && !answer.Paused && answer.Queued > 0 {
+						err = errors.New(text) // nothing is copied yet, so it isn't done
+					}
 				} else {
 					// This VM only; the rest of its plan is left as it is.
 					var changed []string
@@ -1552,13 +1737,29 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					r.cutoverLock.RLock()
 				}
 				var c replAgentAPI
+				started := false
 				if c, err = client(row); err == nil && r.cutoverGate != nil {
 					err = r.cutoverGate(callCtx, c, row)
 				}
-				if err == nil {
+				if err == nil && r.takeover != nil {
+					// Starting it on another computer has its own time.
+					cancel()
+					callCtx, cancel = context.WithTimeout(ctx, time.Minute)
+					when := at
 					if immediate {
-						err, text = c.Action(callCtx, row.Job, "cutover"), "Cutting over now."
-					} else {
+						when = time.Time{}
+					}
+					started, err = r.takeover(callCtx, c, row, when)
+				}
+				if err == nil {
+					switch {
+					case started && immediate:
+						text = "Cutting over now, with the last copy of its drives."
+					case started:
+						text = "Cuts over at " + uiWhen(at) + ", with the last copy of its drives."
+					case immediate:
+						err, text = replCutoverNow(callCtx, c, row.Job, row.JobStatus), "Cutting over now."
+					default:
 						err, text = c.Schedule(callCtx, row.Job, &at), "Cuts over at "+uiWhen(at)+"."
 					}
 				}
@@ -1585,13 +1786,25 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 		case asActCancelCut:
 			if row.Kind == asKindJob {
 				var c replAgentAPI
-				if c, err = client(row); err == nil {
-					err = c.Schedule(callCtx, row.Job, nil)
+				held := false
+				if r.dropTimed != nil {
+					held, err = r.dropTimed(callCtx, row.Agent, row.Job)
+				}
+				if !held && err == nil {
+					if c, err = client(row); err == nil {
+						err = c.Schedule(callCtx, row.Job, nil)
+					}
 				}
 			} else if err = plans(); err == nil {
 				err = r.plans.ScheduleCutover(row.Plan, []string{row.VM}, time.Time{})
 			}
 			text = "The scheduled cutover is cancelled."
+		case asActOldVM:
+			err = errors.New("this console cannot change VMware VMs")
+			if r.oldVM != nil {
+				err = r.oldVM(row.Agent + "|" + row.Job)
+			}
+			text = "The old VM " + row.OldVM + " is changed as its plan says, or as soon as vCenter is signed in."
 		case asActWave:
 			if row.Kind == asKindPlan {
 				if err = plans(); err == nil {
@@ -1826,4 +2039,58 @@ func asCutoverReason(live *mbLiveView) string {
 		}
 	}
 	return "The guest is shut down and the final copy is running."
+}
+
+// asNoteCopiesEnded marks a job that replicates while nothing copies its
+// drives, because they had their last copy.
+func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
+	if !vsCopiesEnded(plan) || plan.Agent == "" || plan.Job == "" || cut != nil && cut.Job == plan.Job && (cut.Running || cut.Paused != nil) {
+		return
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job {
+			continue
+		}
+		switch r.State {
+		case asFinished, asCutOver, asCuttingOver, asPaused, asUnreachable, asChecking, asTesting, asRolledBack:
+			continue
+		}
+		r.CopiesEnded = true
+		if r.Reason == "" {
+			r.Reason = "The drives had their last copy, so nothing copies them now. Start them again in the job's details; Cut over also copies them again."
+		}
+	}
+}
+
+// asNoteRestart marks the job whose target server is prepared and waits for a
+// person's restart: both servers are out of service until then (rule 478).
+func asNoteRestart(rows []asRow, cut *lcView) {
+	if cut == nil || !cut.Armed || !lcWaitsForRestart(cut) {
+		return
+	}
+	for i := range rows {
+		if r := &rows[i]; r.Kind == asKindJob && r.Job == cut.Job && (cut.Agent == "" || r.Agent == cut.Agent) {
+			r.RestartReady = true
+			r.Reason = "The target server is prepared to start as the old server and waits for its restart. The old server's services stay stopped until then. Open the job and choose Restart."
+		}
+	}
+}
+
+// asNotePassword marks the job whose drive copies wait for a password, so it
+// is typed well before the cutover and not discovered at it (rule 377).
+func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
+	if held || plan == nil || strings.TrimSpace(plan.User) == "" || vsDriveNames(plan) == "" || plan.Agent == "" || plan.Job == "" {
+		return
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver || r.CopiesEnded {
+			continue
+		}
+		r.PasswordFor = strings.TrimSpace(plan.User)
+		if r.Reason == "" {
+			r.Reason = "The drive copies need the password of " + r.PasswordFor + " again: it is not held any more, or the old server refused it. Type it in the job's details."
+		}
+	}
 }

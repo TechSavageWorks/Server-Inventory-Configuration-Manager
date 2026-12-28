@@ -10,6 +10,7 @@ package main
 import (
 	"fmt"
 	"path"
+	"sort"
 	"strings"
 	"time"
 )
@@ -107,7 +108,7 @@ func sqlDetailBatches(on string, major int, hadr bool) []sqlBatch {
 	}
 	dbs := `SET NOCOUNT ON;
 SELECT d.name, d.database_id AS id, d.state_desc AS state, d.recovery_model_desc AS recovery, d.compatibility_level AS compat,
-  d.collation_name AS collation, d.is_read_only AS readOnly, d.user_access_desc AS userAccess, d.is_encrypted AS encrypted,
+  d.collation_name AS collation, d.is_read_only AS readOnly, d.is_auto_close_on AS autoClose, d.user_access_desc AS userAccess, d.is_encrypted AS encrypted,
   SUSER_SNAME(d.owner_sid) AS owner, d.is_trustworthy_on AS trustworthy, d.is_db_chaining_on AS dbChaining,
   d.is_broker_enabled AS broker, d.is_cdc_enabled AS cdc,
   CASE WHEN d.is_published = 1 OR d.is_subscribed = 1 OR d.is_merge_published = 1 OR d.is_distributor = 1 THEN 1 ELSE 0 END AS replicated,
@@ -203,6 +204,13 @@ func sqlPlanFolder(p *sqlPlan) string {
 	return sqlJoin(p.BackupPath, "SIMM-"+p.ID)
 }
 
+// sqlOwnBackup reports whether a backup file lies in the plan's own folder.
+// The path can name the folder another way (a drive path or a share), so the
+// plan's own folder name is what counts.
+func sqlOwnBackup(p *sqlPlan, path string) bool {
+	return p.ID != "" && strings.Contains(strings.ToLower(path), strings.ToLower(`\SIMM-`+p.ID+`\`))
+}
+
 func sqlBackupFile(p *sqlPlan, db, kind string, at time.Time) string {
 	ext := ".trn"
 	if kind == "full" || kind == "test" || kind == "copy" {
@@ -265,6 +273,15 @@ func sqlBackupLogBatch(p *sqlPlan, db, file string, compress, tail bool) sqlBatc
 		kind = "backuptail"
 	}
 	return sqlBatch{On: sqlOn, Name: "log backup " + db, Kind: kind, Args: map[string]string{"db": db, "path": file}, SQL: sql}
+}
+
+// Check both SQL Server's catalog and the database property for the selected database.
+func sqlBackupAccessBatch(on, db string) sqlBatch {
+	return sqlBatch{On: on, Name: "verify access " + db, Kind: "backupaccess", Timeout: 60, Args: map[string]string{"db": db},
+		SQL: "SET NOCOUNT ON; USE " + sqlName(db) + ";\n" +
+			"SELECT name AS db, database_id AS dbid, state_desc AS state, CONVERT(int, is_read_only) AS ro, CONVERT(int, is_auto_close_on) AS ac, " +
+			"CONVERT(nvarchar(30), DATABASEPROPERTYEX(DB_NAME(), 'Updateability')) AS [mode] " +
+			"FROM sys.databases WHERE database_id = DB_ID();"}
 }
 
 // sqlReadOnlyBatch stops writes for a backup and restore cutover.
@@ -330,9 +347,59 @@ func sqlRestoreFullBatch(target, file string, moves []sqlMove, norecovery, keepC
 		SQL: "SET NOCOUNT ON;\nRESTORE DATABASE " + sqlName(target) + " FROM DISK = " + sqlStr(file) + " WITH " + opts + ";"}
 }
 
+// sqlNameFreeBatch asks whether no database has that name on the new server.
+func sqlNameFreeBatch(target string) sqlBatch {
+	return sqlBatch{On: sqlDst, Name: "name free " + target, Kind: "backupempty", Timeout: 60, Args: map[string]string{"db": target},
+		SQL: "SET NOCOUNT ON;\nSELECT CASE WHEN DB_ID(" + sqlStr(target) + ") IS NULL THEN 1 ELSE 0 END AS vacant;"}
+}
+
 func sqlRestoreLogBatch(target, file string) sqlBatch {
 	return sqlBatch{On: sqlDst, Name: "restore log " + target, Kind: "restorelog", Args: map[string]string{"db": target, "path": file},
 		SQL: "SET NOCOUNT ON;\nRESTORE LOG " + sqlName(target) + " FROM DISK = " + sqlStr(file) + " WITH NORECOVERY, CHECKSUM;"}
+}
+
+// sqlOwnLogFilesBatch lists this plan's backup files of a database, as the
+// new server sees them.
+func sqlOwnLogFilesBatch(p *sqlPlan, db string) sqlBatch {
+	folder := sqlJoin(sqlPlanFolder(p), sqlFileSafe(db))
+	return sqlBatch{On: sqlDst, Name: "own log backups", Kind: "ownlogs", Timeout: 120, Args: map[string]string{"path": folder},
+		SQL: "SET NOCOUNT ON; CREATE TABLE #f (name nvarchar(512), depth int, isfile int); INSERT #f EXEC master.dbo.xp_dirtree " + sqlStr(folder) + ", 1, 1; SELECT name FROM #f WHERE isfile = 1 ORDER BY name; DROP TABLE #f;"}
+}
+
+// sqlOwnLogFiles picks the log backups (sqlBackupFile's names) taken since
+// that second, the oldest first.
+func sqlOwnLogFiles(names []string, db string, since time.Time) []string {
+	type found struct {
+		name string
+		at   time.Time
+	}
+	list, base := []found{}, strings.ToLower(sqlFileSafe(db))
+	for _, name := range names {
+		low := strings.ToLower(name)
+		for _, kind := range []string{"log", "tail"} {
+			prefix := base + "_" + kind + "_"
+			if !strings.HasPrefix(low, prefix) || !strings.HasSuffix(low, ".trn") {
+				continue
+			}
+			at, err := time.Parse("20060102_150405", strings.TrimSuffix(strings.TrimPrefix(low, prefix), ".trn"))
+			if err == nil && !at.Before(since.UTC().Truncate(time.Second)) {
+				list = append(list, found{name, at})
+			}
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].at.Before(list[j].at) })
+	out := []string{}
+	for _, f := range list {
+		out = append(out, f.name)
+	}
+	return out
+}
+
+// sqlRedoBatch reads how far the log is restored on a database that is
+// still restoring.
+func sqlRedoBatch(target string) sqlBatch {
+	return sqlBatch{On: sqlDst, Name: "log position", Kind: "redo", Timeout: 60, Args: map[string]string{"db": target},
+		SQL: "SET NOCOUNT ON; SELECT CONVERT(varchar(40), redo_start_lsn) AS lsn FROM sys.master_files WHERE database_id = DB_ID(" + sqlStr(target) + ") AND file_id = 1;"}
 }
 
 func sqlRecoverBatch(on, db string, keepCDC bool) sqlBatch {
@@ -461,6 +528,34 @@ func sqlRollbackSourceBatch(db string, src *sqlDatabase, method string) sqlBatch
 func sqlOfflineBatch(target string) sqlBatch {
 	return sqlBatch{On: sqlDst, Name: "offline " + target, Kind: "offline", Timeout: 600, Args: map[string]string{"db": target},
 		SQL: "SET NOCOUNT ON;\nIF DB_ID(" + sqlStr(target) + ") IS NOT NULL AND DATABASEPROPERTYEX(" + sqlStr(target) + ", 'Status') = 'ONLINE' ALTER DATABASE " + sqlName(target) + " SET OFFLINE WITH ROLLBACK IMMEDIATE;\nSELECT CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(target) + ", 'Status')) AS status;"}
+}
+
+// sqlOnlineBatch opens the new copy again after a roll back that could not
+// open the old database.
+func sqlOnlineBatch(target string) sqlBatch {
+	return sqlBatch{On: sqlDst, Name: "online " + target, Kind: "online", Timeout: 600, Args: map[string]string{"db": target},
+		SQL: "SET NOCOUNT ON;\nIF DATABASEPROPERTYEX(" + sqlStr(target) + ", 'Status') = 'OFFLINE' ALTER DATABASE " + sqlName(target) + " SET ONLINE;\nSELECT CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(target) + ", 'Status')) AS status;"}
+}
+
+// sqlKeepAsideBatch gives the turned-off copy of a rolled-back database
+// another name, so the database can be copied again and what people changed
+// there is kept. A database that is on is left alone. A copy it had to turn
+// on for the new name is turned off again, also after an error.
+func sqlKeepAsideBatch(target, kept string) sqlBatch {
+	t, k := sqlStr(target), sqlStr(kept)
+	return sqlBatch{On: sqlDst, Name: "keep " + target, Kind: "keepaside", Timeout: 600, Args: map[string]string{"db": target, "kept": kept},
+		SQL: "SET NOCOUNT ON;\nDECLARE @err nvarchar(2048);\nIF DB_ID(" + t + ") IS NOT NULL\nBEGIN\n" +
+			"IF CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + t + ", 'Status')) <> N'OFFLINE' SET @err = N'The copy on the new server is no longer turned off, so it was left alone. Turn it off or remove it first.';\n" +
+			"ELSE IF DB_ID(" + k + ") IS NOT NULL SET @err = N'A database with the name for the kept copy already exists on the new server.';\n" +
+			"ELSE\nBEGIN\nBEGIN TRY\n" +
+			"ALTER DATABASE " + sqlName(target) + " SET ONLINE;\n" +
+			"ALTER DATABASE " + sqlName(target) + " SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n" +
+			"ALTER DATABASE " + sqlName(target) + " MODIFY NAME = " + sqlName(kept) + ";\n" +
+			"ALTER DATABASE " + sqlName(kept) + " SET MULTI_USER WITH ROLLBACK IMMEDIATE;\n" +
+			"END TRY\nBEGIN CATCH\nSET @err = ERROR_MESSAGE();\nEND CATCH;\n" +
+			"IF DB_ID(" + k + ") IS NOT NULL ALTER DATABASE " + sqlName(kept) + " SET OFFLINE WITH ROLLBACK IMMEDIATE;\n" +
+			"IF DB_ID(" + t + ") IS NOT NULL ALTER DATABASE " + sqlName(target) + " SET OFFLINE WITH ROLLBACK IMMEDIATE;\n" +
+			"END\nEND\nELSE IF CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + k + ", 'Status')) = N'ONLINE' ALTER DATABASE " + sqlName(kept) + " SET OFFLINE WITH ROLLBACK IMMEDIATE;\nIF @err IS NOT NULL RAISERROR(N'%s', 16, 1, @err);\nELSE SELECT CASE WHEN DB_ID(" + t + ") IS NULL THEN 1 ELSE 0 END AS vacant;"}
 }
 
 // ---------------------------------------------------------------------

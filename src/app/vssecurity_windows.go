@@ -17,9 +17,12 @@ import (
 
 // Only the explicitly requested last pass repairs security. Never propagate
 // permissions down a live tree: set one already-open, non-following handle.
+var vsGetObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("GetKernelObjectSecurity")
 var vsSetObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("SetKernelObjectSecurity")
 
 const vsSecurityMask = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION | windows.SACL_SECURITY_INFORMATION
+
+const vsShareRW = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
 
 func vsSecuritySession(run func() error) error {
 	runtime.LockOSThread()
@@ -111,12 +114,31 @@ type vsHandleFixer struct {
 }
 
 func vsReadHandleSD(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, vsSD, error) {
-	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, vsSecurityMask)
+	sd, err := vsStoredSecurity(h)
 	if err != nil {
 		return nil, vsSD{}, err
 	}
 	m, err := vsSDFromWindows(sd)
 	return sd, m, err
+}
+
+// vsStoredSecurity reads the descriptor as the volume stores it.
+// GetSecurityInfo returns another view of it: for a list without the
+// automatically-inherited bit it works out again which entries are
+// inherited, and differently once the auditing changes. A repair written
+// from that view never ended equal (rule 438).
+func vsStoredSecurity(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, error) {
+	size := uint32(1024)
+	for try := 0; ; try++ {
+		buffer := make([]uint64, (size+7)/8) // a descriptor must be aligned
+		ok, _, err := vsGetObjectSecurity.Call(uintptr(h), uintptr(vsSecurityMask), uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)*8), uintptr(unsafe.Pointer(&size)))
+		if ok != 0 {
+			return (*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&buffer[0])), nil
+		}
+		if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) || size > 1<<20 || try == 4 {
+			return nil, err
+		}
+	}
 }
 
 func (f *vsHandleFixer) ReadSource() (vsSD, error) {
@@ -136,7 +158,7 @@ func (f *vsHandleFixer) ReadCopy() (vsSD, error) {
 // write, as by SetFileSecurity); merge sets SE_*_AUTO_INHERIT_REQ for the
 // lists in parts, a plain write clears them so the entries are stored as
 // given.
-func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
+func (f *vsHandleFixer) Apply(want vsSD, parts vsSDParts, merge bool) error {
 	if f.raw == nil {
 		return errors.New("the old server's permissions were not read")
 	}
@@ -148,6 +170,15 @@ func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
 		if parts&vsPartSACL != 0 {
 			request |= windows.SE_SACL_AUTO_INHERIT_REQ
 		}
+	}
+	if merge && parts&vsPartSACL != 0 && vsNoAuditing(want) {
+		if err := f.applyNoAuditing(want); err != nil {
+			return err
+		}
+		if parts &^= vsPartSACL; parts == 0 {
+			return nil
+		}
+		request &^= windows.SE_SACL_AUTO_INHERIT_REQ
 	}
 	if err := f.raw.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
 		return err
@@ -176,6 +207,28 @@ func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
 	return nil
 }
 
+// applyNoAuditing removes the copy's auditing without blocking the parent
+// folder's. Windows does that only for an inheriting write of a descriptor
+// that holds no auditing list at all: with a list that is there but empty,
+// as an item has whose auditing was removed, the copy ends up blocked.
+func (f *vsHandleFixer) applyNoAuditing(want vsSD) error {
+	none, err := windows.NewSecurityDescriptor()
+	if err != nil {
+		return err
+	}
+	request := windows.SECURITY_DESCRIPTOR_CONTROL(windows.SE_SACL_AUTO_INHERIT_REQ)
+	if vsSDAutoParts(want)&vsPartDACL != 0 {
+		request |= windows.SE_DACL_AUTO_INHERIT_REQ
+	}
+	if err := none.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
+		return err
+	}
+	if err := windows.SetKernelObjectSecurity(f.dst, windows.SACL_SECURITY_INFORMATION, none); err != nil {
+		return fmt.Errorf("auditing could not be removed: %w", err)
+	}
+	return nil
+}
+
 // vsSDHashOfHandle is an open item's comparison hash (rule 301), or a
 // marker that never matches when its security cannot be read.
 func vsSDHashOfHandle(h windows.Handle) string {
@@ -190,6 +243,23 @@ func vsOpenSecurity(path string, write bool) (windows.Handle, windows.ByHandleFi
 	return vsOpenWithSharing(path, write, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
 }
 func vsOpenWithSharing(path string, write bool, sharing uint32) (windows.Handle, windows.ByHandleFileInformation, error) {
+	return vsOpenFlags(path, write, sharing, windows.FILE_FLAG_OPEN_REPARSE_POINT)
+}
+
+// vsOpenItem opens one item of a drive (rel is empty for its top folder)
+// without following a link. The top folder is the exception: a copy is
+// often a volume mounted in a folder, and without following, Windows opens
+// that folder on this computer's own drive instead of the volume's top
+// folder, so the moved drive kept the owner and permissions it got when it
+// was formatted (lab, 2026-12-22, rule 377).
+func vsOpenItem(root, rel string, write bool, sharing uint32) (windows.Handle, windows.ByHandleFileInformation, error) {
+	if rel == "" || rel == "." {
+		return vsOpenFlags(root, write, sharing, 0)
+	}
+	return vsOpenWithSharing(filepath.Join(root, rel), write, sharing)
+}
+
+func vsOpenFlags(path string, write bool, sharing, link uint32) (windows.Handle, windows.ByHandleFileInformation, error) {
 	var info windows.ByHandleFileInformation
 	w, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -199,7 +269,7 @@ func vsOpenWithSharing(path string, write bool, sharing uint32) (windows.Handle,
 	if write {
 		access |= windows.WRITE_OWNER | windows.WRITE_DAC
 	}
-	h, err := windows.CreateFile(w, access, sharing, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	h, err := windows.CreateFile(w, access, sharing, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|link, 0)
 	if err != nil {
 		return 0, info, err
 	}
@@ -218,16 +288,16 @@ func vsCheckObject(src, dst windows.Handle, repair bool) (fixed bool, err error)
 }
 
 // vsApplySourceSecurity gives one copied item the old server's security
-// (files written from a shadow copy, a drive's top folder).
-func vsApplySourceSecurity(from, to string) (bool, error) {
+// (files written from a shadow copy; a drive's top folder when rel is empty).
+func vsApplySourceSecurity(source, dest, rel string) (bool, error) {
 	var fixed bool
 	err := vsSecuritySession(func() error {
-		s, _, err := vsOpenSecurity(from, false)
+		s, _, err := vsOpenItem(source, rel, false, vsShareRW)
 		if err != nil {
 			return err
 		}
 		defer windows.CloseHandle(s)
-		d, di, err := vsOpenSecurity(to, true)
+		d, di, err := vsOpenItem(dest, rel, true, vsShareRW)
 		if err != nil {
 			return err
 		}
@@ -288,10 +358,13 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if p.System && vsIsAlias(source, rel) {
+		return nil // no pass copies it (rule 474)
+	}
 	tolerant := !since.IsZero() && changed != nil && rel != ""
 	cutoff := since.Add(-vsChangedSlack)
 	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
-	s, si, err := vsOpenSecurity(from, false)
+	s, si, err := vsOpenItem(source, rel, false, vsShareRW)
 	if err != nil {
 		if tolerant && vsGone(err) {
 			*changed++
@@ -300,7 +373,7 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 		return fmt.Errorf("read original %s: %w", from, err)
 	}
 	defer windows.CloseHandle(s)
-	d, di, err := vsOpenSecurity(to, true)
+	d, di, err := vsOpenItem(p.Dest, rel, true, vsShareRW)
 	if err != nil {
 		if tolerant && vsGone(err) && (vsFileTime(si.CreationTime).After(cutoff) || vsFileTime(si.LastWriteTime).After(cutoff) || parentWrite.After(cutoff)) {
 			*changed++
@@ -383,7 +456,7 @@ func vsDescriptorKey(sd *windows.SECURITY_DESCRIPTOR) ([4]string, error) {
 // returned for the first item; the permission check finds any left.
 func vsSnapSecurity(source string, p vsPair, rels []string) (fixed int, err error) {
 	for _, rel := range rels {
-		ok, e := vsApplySourceSecurity(filepath.Join(source, rel), filepath.Join(p.Dest, rel))
+		ok, e := vsApplySourceSecurity(source, p.Dest, rel)
 		if e != nil {
 			if vsGone(e) {
 				continue

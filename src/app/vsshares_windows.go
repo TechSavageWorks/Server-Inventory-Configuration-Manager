@@ -76,8 +76,15 @@ func vsSourceShares(host string) (vsShares, error) {
 	return vsReadShares(k, `SYSTEM\CurrentControlSet`)
 }
 
-func vsCheckPlainPath(path string) error {
+func vsCheckPlainPath(path string) error { return vsCheckPlainBelow(path, "") }
+
+// vsCheckPlainBelow checks path and the folders above it, up to but without
+// top ("" for all of them).
+func vsCheckPlainBelow(path, top string) error {
 	for {
+		if top != "" && strings.EqualFold(path, top) {
+			return nil
+		}
 		p, err := windows.UTF16PtrFromString(path)
 		if err != nil {
 			return err
@@ -135,8 +142,26 @@ func vsStagedShares(stage string) (out vsShares, err error) {
 	return vsReadShares(registry.LOCAL_MACHINE, fmt.Sprintf(`%s\ControlSet%03d`, name, active))
 }
 
+// vsShareSettings leaves out the Permissions value of each share. Windows
+// changes that number by itself whenever a share's permissions are set, as the
+// final copy does (rule 338), and doesn't use it. The permissions themselves
+// are in the Security key and are compared on their own (rule 483).
+func vsShareSettings(in map[string][]string) map[string][]string {
+	out := make(map[string][]string, len(in))
+	for name, values := range in {
+		kept := []string{}
+		for _, v := range values {
+			if len(v) < 12 || !strings.EqualFold(v[:12], "Permissions=") {
+				kept = append(kept, v)
+			}
+		}
+		out[name] = kept
+	}
+	return out
+}
+
 func vsSharePaths(plan *vsPlan, src, copy vsShares) ([]string, error) {
-	if !reflect.DeepEqual(src.Definitions, copy.Definitions) {
+	if !reflect.DeepEqual(vsShareSettings(src.Definitions), vsShareSettings(copy.Definitions)) {
 		return nil, errors.New("share names, paths or settings differ from the old server")
 	}
 	if !reflect.DeepEqual(src.Permissions, copy.Permissions) {
@@ -191,7 +216,7 @@ func vsVerifyShares(plan *vsPlan) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if err := vsCheckPlainPath(real); err != nil {
+		if err := vsCheckCopiedPath(plan, real); err != nil {
 			return 0, err
 		}
 		if fi, e := os.Stat(real); e != nil || !fi.IsDir() {
@@ -211,17 +236,17 @@ func vsVerifyShares(plan *vsPlan) (int, error) {
 func vsStagedReal(plan *vsPlan, path string) (string, error) {
 	for hops := 0; hops < 16; hops++ {
 		var pair *vsPair
+		rel := ""
 		for i := range plan.Pairs {
-			d := plan.Pairs[i].Dest
-			if d != "" && (strings.EqualFold(path, d) || len(path) > len(d) && strings.EqualFold(path[:len(d)], d) && (path[len(d)] == '\\' || strings.HasSuffix(d, `\`))) {
-				pair = &plan.Pairs[i]
+			if r, ok := vsInside(path, plan.Pairs[i].Dest); ok {
+				pair, rel = &plan.Pairs[i], r
 				break
 			}
 		}
 		if pair == nil {
 			return "", fmt.Errorf("cannot verify %s: it is outside the drives being copied", path)
 		}
-		parts := strings.Split(strings.Trim(path[len(pair.Dest):], `\`), `\`)
+		parts := strings.Split(rel, `\`)
 		cur, next := pair.Dest, ""
 		for i, part := range parts {
 			if part == "" {

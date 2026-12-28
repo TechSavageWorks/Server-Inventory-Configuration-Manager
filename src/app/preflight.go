@@ -675,8 +675,10 @@ func preflightErrorSummary(computer, via, message string) string {
 		return name + " refused the account (access denied)."
 	case has("kerberos", "trustedhosts", "negotiate authentication"):
 		return "couldn't sign in to " + name + " " + route + ": use its domain name (Kerberos) rather than an IP address."
-	case has("could not be resolved", "cannot find the computer", "no such host", "name or service not known", "network path was not found", "the computer name is not valid"):
+	case has("could not be resolved", "cannot find the computer", "no such host", "name or service not known", "the computer name is not valid"):
 		return name + " was not found: check the name and DNS."
+	case has("network path was not found"):
+		return name + " did not answer: check the name and DNS, and that its firewall allows file sharing (TCP 445)."
 	case has("timed out", "timeout", "did not respond"):
 		return name + " did not answer in time " + route + "."
 	case has("cannot connect to the destination", "winrm cannot complete", "winrm client cannot", "connecting to remote server", "cannot connect", "refused", "unreachable"):

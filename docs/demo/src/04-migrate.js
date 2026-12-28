@@ -597,7 +597,7 @@ on('/api/repl/seed',function(q){var d=q.data||{},gb=1073741824;if(q.method==='GE
  return bad('Unknown action.');});
 on('/api/repl/local',function(){return ok({selected:true,path:'C:\\ClusterStorage\\Volume2\\Replicas'});});
 on('/api/repl/runbook',function(){return ok({path:'D:\\Reports\\Replication-Runbook.html',docx:'D:\\Reports\\Replication-Runbook.docx'});});
-on('/api/repl/receiverpush',function(q){var c=String(q.data.computer||'').trim();if(!c){return bad('Type the new computer\'s name.');}var fo=String(q.data.folder||'').trim();if(fo&&!/^[A-Za-z]:\\./.test(fo)){return bad('The folder was not accepted: give a full folder path on a drive of that computer, such as D:\\Received.');}var tid='tg-'+(REPL.targets.length+1),up=c.toUpperCase(),th='5f3a9c1e7b2d4a6080c1e2f3a4b5c6d7e8f90123456789abcdef0123456789ab';REPL.targets.push({id:tid,name:up,address:'192.0.2.60:44380',thumbprint:th,folder:fo||'C:\\Received',pushed:true,live:{reachable:true,checked:iso(),info:{ok:true,computer:up,os:'Windows Server 2022 Standard',version:'3.3.0',isHyperV:false,runningFromVhd:false,folder:fo||'C:\\Received',capabilities:['volsync','boothere','livecut','permanent','netuse']}}});return {ok:true,targetId:tid,computer:up,address:'192.0.2.60',addresses:['192.0.2.60'],port:44380,folder:fo||'C:\\Received',thumbprint:th,code:'ABCDE-FGHJK-LMNPQ-RSTUV'};});
+on('/api/repl/receiverpush',function(q){var c=String(q.data.computer||'').trim();if(!c){return bad('Type the new computer\'s name.');}var fo=String(q.data.folder||'').trim();if(fo&&!/^[A-Za-z]:\\./.test(fo)){return bad('The folder was not accepted: give a full folder path on a drive of that computer, such as D:\\Received.');}var tid='tg-'+(REPL.targets.length+1),up=c.toUpperCase(),th='5f3a9c1e7b2d4a6080c1e2f3a4b5c6d7e8f90123456789abcdef0123456789ab';REPL.targets.push({id:tid,name:up,address:'192.0.2.60:44380',thumbprint:th,folder:fo||'C:\\Received',pushed:true,live:{reachable:true,checked:iso(),info:{ok:true,computer:up,os:'Windows Server 2022 Standard',version:'3.3.0',isHyperV:false,runningFromVhd:false,folder:fo||'C:\\Received',capabilities:['volsync','boothere','livecut','permanent','netuse']}}});return ok({targetId:tid,computer:up,address:'192.0.2.60',addresses:['192.0.2.60'],port:44380,folder:fo||'C:\\Received',thumbprint:th,code:'ABCDE-FGHJK-LMNPQ-RSTUV'});});
 on('/api/repl/findagents',function(q){var all=[{name:'APP02',dns:'app02.example.com',host:'app02.example.com',os:'windows',port:44390,version:'3.5.29',thumbprint:'4F:1A:9C:22:7E:0B:D3:56:81:AA:0C:4E:93:17:B2:6D:5A:F0:3C:88:21:9E:47:D1:06:BB:72:E5:1F:C9:30:84'},{name:'WEB03',dns:'web03.example.com',host:'web03.example.com',os:'windows',port:44390,version:'3.5.27',thumbprint:'9B:24:E0:71:3D:C8:5F:16:A2:6E:0D:B9:47:83:F1:2C:65:DA:08:BF:34:91:7A:E3:C5:12:58:0E:AD:76:4B:F2'}];var h=String(q.data.host||'').toLowerCase();var list=all.filter(function(a){return !h||a.host.indexOf(h)===0||a.name.toLowerCase()===h;}).map(function(a){var known=REPL.agents.filter(function(x){return x.name===a.name;})[0];var o=clone(a);if(known){o.known=known.id;}return o;});return ok({agents:list});});
 on('/api/repl/push',function(q){var rawHosts=q.data.hosts!=null?q.data.hosts:q.data.host;var hosts=(Array.isArray(rawHosts)?rawHosts:String(rawHosts||'').split(/[\s,;]+/)).filter(Boolean);if(!hosts.length){return bad('Type at least one server.');}
  var user=String(q.data.user||'').trim(),pw=String(q.data.password||''),remember=!!q.data.remember,held=!!q.data.held;
@@ -637,7 +637,9 @@ on('/api/repl/agent',function(q){var d=q.data,a=agentById(d.id||d.agent);
   var systemSize=a&&a.id==='ag4'?250.1:80;
   return ok({disks:[{id:'0',size:GB(systemSize),system:true,identity:'gpt:demo-os',serial:'DEMO-0001',bus:'SAS',volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:GB(systemSize-0.1)}]},{id:'1',size:GB(400),system:false,identity:'gpt:demo-data',serial:'DEMO-0002',bus:'SAS',volumes:[{name:'v3',mounts:['D:\\'],fileSystem:'NTFS',length:GB(399.9)}]},{id:'2',size:GB(1000),system:false,serial:'DEMO-USB1',bus:'USB',removable:true,model:'Example Backup Drive',volumes:[{name:'v4',mounts:['F:\\'],fileSystem:'NTFS',length:GB(999.9)}]}]});
  }
- if(d.action==='receiverdisks'){var tg=d.target?targetById(d.target):null;return ok({from:'agent',address:tg?tg.address:d.address,folder:true,disks:[]});}
+ if(d.action==='receiverdisks'){var tg=d.target?targetById(d.target):(REPL.targets||[]).filter(function(t){return d.address&&t.address.toLowerCase()===String(d.address).toLowerCase();})[0];if(tg){return ok({from:'agent',address:tg.address,folder:true,disks:[]});}
+  // A receiver not paired here was booted from receiver media: it writes the new machine's disks.
+  return ok({from:d.id?'agent':'console',address:d.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:GB(100),sectorSize:512},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:GB(500),sectorSize:512},{name:'disk-2',label:'Disk 2, QEMU HARDDISK',size:GB(1200),sectorSize:512}]});}
  if(['forget','uninstall'].includes(d.action)&&a&&a.live.jobs.some(function(j){return j.status.native;})){
   return bad('Review Native copy status before removing the paired source.');
  }
@@ -1469,6 +1471,19 @@ function FakeES(url){var es=this,u=new URL(url,location.href),id=u.searchParams.
 FakeES.prototype.addEventListener=function(n,fn){(this._l[n]=this._l[n]||[]).push(fn);};
 FakeES.prototype.close=function(){this.readyState=2;if(this._s){var i=this._s.listeners.indexOf(this._f);if(i>=0){this._s.listeners.splice(i,1);}}};
 window.EventSource=FakeES;
+// Since 3.6.45 the console reads its stream with fetch and the X-App-Token
+// header (cnStream), so the demo answers that request with the same events.
+(function(){var realFetch=window.fetch&&window.fetch.bind(window);
+ window.fetch=function(input,init){var url=typeof input==='string'?input:(input&&input.url)||'';var u=new URL(url,location.href);
+  if(u.pathname!=='/api/console/stream'){return realFetch?realFetch(input,init):Promise.reject(new Error('no fetch'));}
+  var id=u.searchParams.get('id'),enc=new TextEncoder(),signal=init&&init.signal,f=null,sess=null;
+  var body=new ReadableStream({start:function(ctl){
+    function stop(){if(sess&&f){var i=sess.listeners.indexOf(f);if(i>=0){sess.listeners.splice(i,1);}}try{ctl.close();}catch(e){}}
+    if(signal){if(signal.aborted){stop();return;}signal.addEventListener('abort',stop);}
+    setTimeout(function(){sess=CN[id];if(!sess){stop();return;}
+     f=function(name,data){try{ctl.enqueue(enc.encode('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n'));}catch(e){}};
+     sess.listeners.push(f);f('size',{w:1024,h:768});push(sess);f('state',sess.view);},60);}});
+  return Promise.resolve(new Response(body,{status:200,headers:{'Content-Type':'text/event-stream'}}));};})();
 
 /* ---------- Migration history & 4-phase cutover estimate ---------- */
 function demoMakeCutoverEst(m,opts){

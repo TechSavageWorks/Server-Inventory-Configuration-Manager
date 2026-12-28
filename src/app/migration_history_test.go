@@ -4551,3 +4551,17 @@ func TestMigrationHistoryBackfillSharesMultipleFailedCodes(t *testing.T) {
 		t.Fatalf("expected shares:FS-OLD-07 lookup to resolve %s (kind=shares), got ok=%v m=%+v", wantID, lok, looked)
 	}
 }
+
+// The "With errors" tile counts the migrations that the page's errors filter lists.
+func TestMigrationHistorySummaryCountsMigrationsWithErrors(t *testing.T) {
+	sum := mhSummarizeMigrations([]mhMigration{
+		{ID: "a", ErrorCount: 3}, {ID: "b", FailedSyncCount: 1}, {ID: "c", ErrorCount: 1, FailedSyncCount: 1}, {ID: "d", SyncCount: 4},
+	})
+	if sum.MigrationsWithErrors != 3 {
+		t.Fatalf("migrationsWithErrors = %d, want 3", sum.MigrationsWithErrors)
+	}
+	raw, err := json.Marshal(sum)
+	if err != nil || !strings.Contains(string(raw), `"migrationsWithErrors":3`) {
+		t.Fatalf("the page doesn't get migrationsWithErrors: %s %v", raw, err)
+	}
+}

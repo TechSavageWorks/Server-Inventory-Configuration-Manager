@@ -35,6 +35,10 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string) (i
 	idle := a.vmwareIdleStatus()
 	key := vcRememberKey(host)
 	a.mu.Lock()
+	before := ""
+	if a.vmware.inventory != nil {
+		before = a.vmware.message
+	}
 	a.vmware.cancel = cancel
 	a.vmware.status = "hvconnecting"
 	a.vmware.message = "Connecting to Hyper-V host " + host + "."
@@ -98,6 +102,11 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string) (i
 		}
 		message := "Connected to Hyper-V host " + where + ". " + info.Support
 		a.vmwareLog("%s", message)
+		if before != "" {
+			// Virtualization Platforms shows this line above the inventory it
+			// has open, which is not this host's.
+			message = before
+		}
 		a.finishVMwareAction(idle, message)
 		if runner := a.plansRunner(); runner != nil {
 			go runner.Sweep()
@@ -197,7 +206,7 @@ func (a *application) hvWaitViewsLocked() []hvWaitView {
 		if last.User != "" {
 			user = last.User
 		}
-		list = append(list, hvWaitView{Host: host, Text: a.hvRemoteWaitLocked(host), Connecting: last.Running, User: user})
+		list = append(list, hvWaitView{Host: host, Text: a.hvRemoteWaitLocked(host), Connecting: last.Running, User: user, Details: hvWaitDetails(last)})
 	}
 	return list
 }

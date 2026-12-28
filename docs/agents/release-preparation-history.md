@@ -125,3 +125,51 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.13 release preparation (2026-12-18). The Stitch Stage Design redesign (#1078; James tested signed preview builds 1-8 and said "the redesign is fine for now"): centered top bar, collapsible tool drawer, Jobs | Servers list with stage column and pane stage path (rule 322), Stage Design standards (323), Plan settings and History as drawers and each plan VM's tools in its Jobs details pane (324), no customer features (325). Signed preview builds come from release.yml with signed_preview=true, which publishes nothing.
 
 3.6.14 release preparation (2026-12-18). Domain controllers without an old one (#1088, rule 326; James: "can the app currently build a new domain controller when not migrating from an old one?", then "yes"): kinds Add a domain controller and Create a new forest, plus the page's FSMO role keys. Lab run 1 on Desktop Hyper-V (three Server 2025 Core VMs, G:\Claude\dclab-new\run1\RESULT.md): new forest lab.example.test and a second DC added, replication 0 failures; restarts moved to WinRM, Server 2025 multi-result prerequisite checks, NetBIOS name check fixed. Replace flow covered by unit tests only after those fixes. Also #1091 (rules 327-328) and #1092 (rule 329; James chose "Stop the checked services" on its card).
+
+3.6.15 release preparation (2026-12-18). Right-side drawers instead of dropdown folds (#1099, rule 330; James: "any of these drop down things should be [a right drawer]. I don't like the drop down hidden menus"), plus the 3.6.13/3.6.14 docs refresh (#1095), the demo's Scale receiver fix (#1097) and the demo verification script (#1098). No collector changes; $scriptVersion bumped with the app (rule 2).
+
+3.6.16 release preparation (2026-12-19). Removes the practice migration features (#1104, rule 331; James: "I expected a process accurate simulation, but that's not what it is. remove it"). No collector changes; $scriptVersion bumped with the app (rule 2).
+
+3.6.17 release preparation (2026-12-19). Details pane task labels no longer cut off descenders (#1109; James: "Log text is cut off on the sidebar task button") and cut-over plan VMs count their cutover read-back as the copy check (#1110). No collector changes; $scriptVersion bumped with the app (rule 2).
+
+3.6.18 release preparation (2026-12-19). Replace a domain controller fixes from Hyper-V lab run 2 on 3.6.14 (#1114, rule 326): demote only after the new DC holds every partition, restart a demoted DC from its own session, keep its DNS pointed at a DC, retry role moves, refresh replication links after the IP swap. Evidence G:\Claude\dclab-new\run2\RESULT.md. No collector changes; $scriptVersion bumped with the app (rule 2).
+
+3.6.19 release preparation (2026-12-19). Updater works like Network Toolkit's (#1111, rule 332; James: "I would like the updater to be more like the one for Network Toolkit"): bar See what's new / Remind me tomorrow, What's new dialog with live download and install question, Settings > Updates with automatic checks switch, native install progress window, manifest notes plus details. No collector changes; $scriptVersion bumped with the app (rule 2).
+
+3.6.20 release preparation (2026-12-19). Job records survive a power cut (#1127, rule 334, Phase 7 lab run 3: replacement agent job file zeroed after a hard power-off). Also in: #1112 isolated Phase 7 round trip and SQL ownership on return. Lab run 3 on signed 3.6.16: rule 329 stopped MSSQLSERVER before the final copy, 0 of 14,748 acknowledged writes lost.
+
+3.6.21 release preparation (2026-12-19). One failed state answer never closes the application (rule 335, Phase 7 lab F7): page retries 1,2,3,4,4 s before disconnected; idle shutdown logs its reason. Lab: forced failure kept the console up (222 requests over 4 min); closed window shut down after 185 s with the logged reason.
+
+3.6.22 release preparation (2026-12-20). Cutover rehearsal run 1 of 3.6.21 fixes (#1136): remote-target jobs copy their drives on the target and start the first pass (rule 336); Continue the cutover after the old server is off and Prepare's result reader (rule 337); client shares read-only during the final copy (rule 338; run 1 lost 9 acknowledged share writes in the 40 s between the final copy and the shutdown, SQL lost none).
+
+3.6.23 release preparation (2026-12-20). Cutover rehearsal run 2 on 3.6.22: 0 of 759 acknowledged SQL rows and 0 of 760 acknowledged share files lost. Fixes: a moved member server with no DHCP gets its old static address from the agent and restarts once (#1140, rule 339; Group Policy failed with 1129, so the fix-up never ran); after-cutover service rows require only what ran before, and the checklist asks the moved server after a live move (#1141).
+
+3.6.24 release preparation (2026-12-20). Keeping the old hardware identity is an opt-in everywhere a cutover creates a Hyper-V VM (#1142, rule 341). Live capture driver ported from #940 with its lab tools, and Replicate servers wiring for it (#1135, rules 342-343): off and hidden until the driver is Microsoft-signed; lab on Desktop Hyper-V passed on Server 2016/2022/2025 loads, write-order proof and a live job against a real receiver (304/304 files by the stream alone).
+
+3.6.25 release preparation (2026-12-20). Cutover rehearsal runs 2 and 3 on Desktop Hyper-V: Roll back the move releases the target's copy and tells a paired Target Service (#1147, rule 344); the moved-network restart (rule 339) re-arms the VHD boot entry so it starts the moved server again (#1147, rule 345); the Cut over dialog keeps the shutdown choice and says why it needs the drive password (#1148). Run 3 on 3.6.23 lost nothing (361 SQL rows, 368 files).
+
+3.6.26 release preparation (2026-12-20). Finish the move of a moved server that runs from a copy opens Make it permanent on it, setting up its Target Service with the remembered push account (#1156, rule 346); Receiver push keeps its own port; Make it permanent's check drops bcdedit's locate suffix. Found in cutover rehearsal run 3, Part 7.
+
+3.6.27 release preparation (2026-12-20). Make it permanent copies from a drive letter and reads the GPT partition ID at its real offset (#1160, rule 347). Found in cutover rehearsal run 3, Part 7 on 3.6.26.
+
+3.6.28 release preparation (2026-12-20). Make it permanent skips App Execution Aliases and moves an undeletable partial copy aside (#1164, rule 348), found in cutover rehearsal run 3, Part 7 on 3.6.27; live capture keeps large writes on the stream and recovers after a burst (#1155).
+
+3.6.29 release preparation (2026-12-20). Make it permanent leaves out root items by full path so Windows\Boot is copied and bcdboot works (#1170, rule 349), found in cutover rehearsal run 3, Part 7 on 3.6.28; Phase 7 round-trip test file release and workload record (#1168).
+
+3.6.30 release preparation (2026-12-20). List headers and the sort bar stay pinned while rows scroll, and column grips no longer flicker while dragged (#1171, rule 350); Migrations becomes Build & Move with a Move and Build left bar (#1172, rule 351); Make it permanent falls back to the copied Windows' own bcdboot and logs every attempt (#1177, rule 352).
+
+3.6.31 release preparation (2026-12-20). Paths under a volume root keep the separator after the drive, so bcdboot gets C:\Windows instead of C:Windows (#1182, rule 353), found in cutover rehearsal run 3, Part 7 on 3.6.30 through the rule 352 bcdboot log.
+
+3.6.32 release preparation (2026-12-20). UPN suffixes, trusts, sites and federation in the directory view, AD FS, Entra Connect and Web Application Proxy roles, and domain controller replace checks (#1174, rule 355), lab-tested on Desktop Hyper-V with two Server 2025 forests. Also the moved server's start time from its own Windows and stale notices cleared (#1186, rule 354).
+
+3.6.33 release preparation (2026-12-21). A confirmation dialog's button says what it is waiting on while its action runs (#1190, rule 355).
+
+3.6.34 release preparation (2026-12-21). Wording that meant any virtualization platform no longer says only VMware or Hyper-V, and the Directory and Exchange Tree view is now called Directory (#1194). Also Network now opening upward from the status bar (#1195) and Plan settings count tiles that filter Jobs, with finished plans no longer asking for their source (#1198, rule 356).
+
+3.6.35 release preparation (2026-12-21). Drawers, windows, menus and tabs open with a short, gentle animation, left off over Remote Desktop, on Server Core, on slower computers and when Windows hides animations; Help > Settings > Animations chooses Automatic, On or Off (#1197, rule 357).
+
+3.6.36 release preparation (2026-12-21). Domain controller live moves from the two-DC lab: the directory keeps running for the final copy, the PDC trust check, the other-DC list, delayed receiver start and Roll back again (#1201, rule 358).
+
+3.6.37 release preparation (2026-12-21). The other DCs' SYSVOL replication (DFS Replication or NtFrs) is checked before and after a DC moves, with Start it (#1208, rule 359). Also the offline fix-up's startup lines carry the whole command so the fix-up runs after a cutover again (#1212, rule 361), Network now never scrolls (#1209) and the Replica checks dialog layout (#1210, rule 360).
+
+3.6.38 release preparation (2026-12-21). False Already cut over on platform moves (#1221, rule 365), the app stays open during critical work (#1217, rule 363), rollback says what it left (#1216, rule 362) and the Plan settings drawer redesign (#1213, rule 364).

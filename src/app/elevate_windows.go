@@ -47,7 +47,7 @@ func (a *application) handleRestartAdmin(response http.ResponseWriter, request *
 	a.mu.Lock()
 	a.elevationPending = true
 	a.mu.Unlock()
-	code, err := relaunchElevatedWith(strings.Join(args, " "))
+	code, err := relaunchElevatedWith(args)
 	a.mu.Lock()
 	a.elevationPending = false
 	a.lastClientActivity = time.Now()

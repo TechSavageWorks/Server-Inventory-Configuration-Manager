@@ -92,7 +92,10 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 		KeepSourceName bool `json:"keepSourceName"`
 		// NewIdentity lets Hyper-V choose the new VM's BIOS UUID and serial
 		// number instead of keeping the old VM's (vmidentity.go).
-		NewIdentity bool `json:"newIdentity"`
+		// KeepIdentity is the operator's tick to keep them; off unless
+		// sent (rule 341).
+		NewIdentity  bool `json:"newIdentity"`
+		KeepIdentity bool `json:"keepIdentity"`
 		// KeepTimeSync leaves Hyper-V's Time Synchronization service on
 		// for a new VM that is a domain controller.
 		KeepTimeSync bool `json:"keepTimeSync"`
@@ -217,7 +220,7 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 		password = ""
 		if err == nil && input.Action == "cutover" {
 			var hyperV *vmHyperVPlan
-			hyperV, err = vmHyperVPlanFor(vm, networks, vmHyperVOptions{Folder: vmFolder, Disks: result.Disks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepIdentity: !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()})
+			hyperV, err = vmHyperVPlanFor(vm, networks, vmHyperVOptions{Folder: vmFolder, Disks: result.Disks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepIdentity: input.KeepIdentity && !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()})
 			if err == nil {
 				result.HyperV = hyperV
 				for _, warning := range hyperV.Warnings {

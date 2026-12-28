@@ -94,6 +94,8 @@ type ffItem struct {
 	Bytes       uint64       `json:"bytes,omitempty"`
 	Copied      uint64       `json:"copied,omitempty"`
 	FailedFiles uint64       `json:"failedFiles,omitempty"`
+	// NotCopied names the first of those files, each with Windows' reason.
+	NotCopied []ffFailedFile `json:"notCopied,omitempty"`
 }
 
 // ffShareDef is another share of the old server on an item's folder.
@@ -143,8 +145,16 @@ type ffUndo struct {
 	DNSServer    string        `json:"dnsServer,omitempty"`
 	DNS          []cxDNSChange `json:"dns,omitempty"`
 	DNSPending   bool          `json:"dnsPending,omitempty"`
-	ShutDown     bool          `json:"shutDown,omitempty"`
-	SourceWasOff bool          `json:"sourceWasOff,omitempty"`
+	// Names are the service names (cifs/<old name>) this failover adds to
+	// the new server's account in the domain (rule 496).
+	Names    []string `json:"names,omitempty"`
+	ShutDown bool     `json:"shutDown,omitempty"`
+	// StillOn: it accepted the shutdown and went on answering.
+	StillOn bool `json:"stillOn,omitempty"`
+	// Copied is set once the final copy and the shares are done: from then
+	// on the new server's folders may be in use, so no retry copies over them.
+	Copied       bool `json:"copied,omitempty"`
+	SourceWasOff bool `json:"sourceWasOff,omitempty"`
 }
 
 // ffJob is one files-and-folders replication job.
@@ -173,6 +183,8 @@ type ffJob struct {
 	StepsKind     string     `json:"stepsKind,omitempty"` // failover or undo
 	Undo          *ffUndo    `json:"undo,omitempty"`
 	UndoneAt      time.Time  `json:"undoneAt,omitempty"`
+	// CopyBackAt is when a person allowed copying again after that Undo.
+	CopyBackAt time.Time `json:"copyBackAt,omitempty"`
 	// SourceAddress is the old server's address as DNS gave it at the first
 	// DNS preview, kept so a retried failover (whose name already points at
 	// the new server) still knows which record to move.
@@ -506,7 +518,7 @@ func ffEnginePlan(j ffJob, cutover, skipCopy bool) []byte {
 
 // ffDue says whether a job's next copy is due.
 func ffDue(j ffJob, now time.Time) bool {
-	if j.Paused || ffFailoverHolds(j) {
+	if j.Paused || ffFailoverHolds(j) || ffUndoHolds(j) {
 		return false
 	}
 	return j.NextSync.IsZero() || !now.Before(j.NextSync)
@@ -566,6 +578,77 @@ func ffFailoverHolds(j ffJob) bool {
 	return !j.FailedOverAt.IsZero() || j.Undo != nil
 }
 
+// ffUndoHolds says whether nothing copied since the last Undo and nobody
+// allowed it yet (rule 481). Users saved files on the new server while the
+// failover ran, and a copy mirrors the old server over them.
+func ffUndoHolds(j ffJob) bool {
+	return !j.UndoneAt.IsZero() && !j.LastTry.After(j.UndoneAt) && j.CopyBackAt.Before(j.UndoneAt)
+}
+
+// ffCopiedByFailover says whether a failover that stopped part way already
+// finished its copy and shares.
+func ffCopiedByFailover(j ffJob) bool {
+	if j.Undo == nil {
+		return false
+	}
+	if j.Undo.Copied {
+		return true
+	}
+	// Saved by a version that did not note it.
+	for _, s := range j.Steps {
+		if s.ID == "copy" && s.State == "done" && j.StepsKind == "failover" {
+			return true
+		}
+	}
+	return false
+}
+
+// ffOldStillInUse says whether a failover stopped after its final copy and
+// before anything took users away from the old server: they go on saving
+// there, so finishing without another copy would leave those files out
+// (rule 496). A name change without its answer counts as not made.
+func ffOldStillInUse(j ffJob) bool {
+	u := j.Undo
+	return u != nil && ffCopiedByFailover(j) && !u.SourceWasOff && (!u.ShutDown || u.StillOn) && u.Address == "" &&
+		(u.Alias == "" || u.AliasPending) && (len(u.DNS) == 0 || u.DNSPending)
+}
+
+// ffUndoFirst is the way on from there: a copy needs a person's consent,
+// because someone may have used the new shares too, and Undo asks for it.
+func ffUndoFirst(j ffJob) string {
+	who := "Users still have " + j.Source + "."
+	if j.Undo != nil && len(j.Undo.Names) > 0 && !j.Undo.ShutDown && ffStepDone(j, "signin") {
+		who = "New connections to " + j.Source + " by name fail until you undo, and open ones still save there."
+	}
+	if j.Undo != nil && j.Undo.StillOn {
+		who = "Users with open files may still save them on " + j.Source + ". Once it is off, choose The old server is down to go on without those files. To keep them:"
+	}
+	return who + " Choose Undo failover, start the copies again and let one finish, then fail over. That way nothing saved on " + j.Source + " since the final copy is left out. If anyone already saved files on " + ffTargetWords(j) + ", save those elsewhere before you start the copies: a copy deletes or replaces them."
+}
+
+// ffStepDone says whether that step of the last run finished.
+func ffStepDone(j ffJob, id string) bool {
+	for _, s := range j.Steps {
+		if s.ID == id {
+			return s.State == "done"
+		}
+	}
+	return false
+}
+
+// ffCopyAgainWarning is what a copy after an Undo does to the new server.
+func ffCopyAgainWarning(j ffJob) string {
+	return "Files saved on " + ffTargetWords(j) + " since the failover would be deleted or replaced by the versions on " + j.Source + "."
+}
+
+// ffTargetWords names the new server in a sentence.
+func ffTargetWords(j ffJob) string {
+	if j.Target != "" {
+		return j.Target
+	}
+	return "the new server"
+}
+
 // ffNextAfter is when the next copy runs after one that ended at end.
 // Failures try again after 5, 10 and 20 minutes, never later than the
 // job's own interval.
@@ -604,6 +687,12 @@ func ffFailoverSteps(j ffJob, sourceDown bool) []ffStep {
 		}
 	}
 	steps = append(steps, ffStep{ID: "copy", Title: title, State: "todo"})
+	// Before the old server goes off and its address or name moves: refused
+	// here, users still have the old server, and the old name is never
+	// without an answer in between (rule 496).
+	if len(ffOldNames(j)) > 0 {
+		steps = append(steps, ffStep{ID: "signin", Title: "Let the new server answer for " + migrateShortHost(j.Source) + " in the domain", State: "todo"})
+	}
 	if j.Failover.Shutdown && !sourceDown {
 		steps = append(steps, ffStep{ID: "shutdown", Title: "Shut the old server " + j.Source + " down", State: "todo"})
 	}
@@ -625,6 +714,9 @@ func ffUndoSteps(u ffUndo, source string) []ffStep {
 	if u.Alias != "" {
 		steps = append(steps, ffStep{ID: "alias", Title: "Remove the alternate name " + u.Alias, State: "todo"})
 	}
+	if len(u.Names) > 0 {
+		steps = append(steps, ffStep{ID: "signin", Title: "Stop answering for " + source + " in the domain", State: "todo"})
+	}
 	if len(u.DNS) > 0 {
 		steps = append(steps, ffStep{ID: "dns", Title: "Put the DNS record back", State: "todo"})
 	}
@@ -634,7 +726,7 @@ func ffUndoSteps(u ffUndo, source string) []ffStep {
 	if len(u.Shares) > 0 {
 		steps = append(steps, ffStep{ID: "unshare", Title: "Stop sharing " + strings.Join(u.Shares, ", ") + " on the new server (the files stay)", State: "todo"})
 	}
-	steps = append(steps, ffStep{ID: "resume", Title: "Copy from " + source + " again once it is back", State: "todo"})
+	steps = append(steps, ffStep{ID: "resume", Title: "Hold the copies from " + source + " until you start them again", State: "todo"})
 	return steps
 }
 
@@ -643,6 +735,9 @@ func ffUndoSteps(u ffUndo, source string) []ffStep {
 func ffFailoverHash(j ffJob, sourceDown bool, dns []cxDNSChange) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s|%s|%s|%v|%+v\n", j.ID, j.Source, j.Target, sourceDown, j.Failover)
+	if ffCopiedByFailover(j) {
+		fmt.Fprintln(h, "copied")
+	}
 	for _, it := range j.Items {
 		fmt.Fprintf(h, "%s|%s|%s\n", it.Name, it.DestPath, it.DestName)
 		for _, sd := range it.AlsoShares {
@@ -762,10 +857,14 @@ type ffPreview struct {
 	Steps      []ffStep      `json:"steps"`
 	DNS        []cxDNSChange `json:"dns,omitempty"`
 	DNSNote    string        `json:"dnsNote,omitempty"`
+	NameNote   string        `json:"nameNote,omitempty"`
 	Hash       string        `json:"hash"`
 	Confirm    string        `json:"confirm"`
 	Notes      []string      `json:"notes,omitempty"`
-	at         time.Time
+	// Alert says which files the final copy would remove; the page shows it
+	// in the red box of the other file-loss warnings.
+	Alert string `json:"alert,omitempty"`
+	at    time.Time
 }
 
 // ffRunner holds the jobs.
@@ -1064,8 +1163,16 @@ type ffJobView struct {
 	TargetHeld bool        `json:"targetHeld"`
 	NeedsPass  bool        `json:"needsPassword"`
 	Check      any         `json:"check,omitempty"`
-	TotalBytes uint64      `json:"totalBytes"`
-	TotalFiles uint64      `json:"totalFiles"`
+	// CopyHeld is true from an Undo until a person starts the copies again.
+	CopyHeld bool   `json:"copyHeld,omitempty"`
+	CopyRisk string `json:"copyRisk,omitempty"`
+	// Kept is true when failing over again leaves the folders as they are.
+	Kept bool `json:"kept,omitempty"`
+	// UndoFirst is true when users still have the old server after a failover
+	// that stopped, so only Undo leads on.
+	UndoFirst  bool   `json:"undoFirst,omitempty"`
+	TotalBytes uint64 `json:"totalBytes"`
+	TotalFiles uint64 `json:"totalFiles"`
 }
 
 // ffStateOf is a job's one state.
@@ -1093,6 +1200,8 @@ func ffStateOf(j ffJob, a *ffActivity, needsPass bool) string {
 		return "paused"
 	case needsPass:
 		return "needspassword"
+	case ffUndoHolds(j):
+		return "paused"
 	case j.LastError != "":
 		return "failed"
 	case j.LastSync.IsZero():
@@ -1126,6 +1235,14 @@ func (r *ffRunner) View() []ffJobView {
 		v.State = ffStateOf(j, v.Activity, v.NeedsPass)
 		if ch, ok := r.checks[j.ID]; ok {
 			v.Check = ch
+		}
+		v.Kept = ffCopiedByFailover(j)
+		v.UndoFirst = ffOldStillInUse(j)
+		if ffUndoHolds(j) && !ffFailoverHolds(j) {
+			v.CopyHeld, v.CopyRisk = true, ffCopyAgainWarning(j)
+			// A job undone by a version before 3.6.67 was not paused and
+			// still has its next copy's time; it is off all the same.
+			v.Paused, v.NextSync = true, time.Time{}
 		}
 		for _, it := range j.Items {
 			v.TotalBytes += it.Bytes
@@ -1184,6 +1301,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 			in.Items[i].Status, in.Items[i].Message = "", ""
 		}
 		in.LastSync, in.NextSync, in.LastError, in.FailedOverAt, in.Steps, in.Undo = time.Time{}, time.Time{}, "", time.Time{}, nil, nil
+		in.LastTry, in.UndoneAt, in.CopyBackAt = time.Time{}, time.Time{}, time.Time{}
 		r.jobs = append(r.jobs, in)
 	} else {
 		old := r.findLocked(in.ID)
@@ -1237,11 +1355,13 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 				}
 				in.Items[i].Status, in.Items[i].Message, in.Items[i].LastSync = k.Status, k.Message, k.LastSync
 				in.Items[i].Files, in.Items[i].Bytes, in.Items[i].Copied, in.Items[i].FailedFiles = k.Files, k.Bytes, k.Copied, k.FailedFiles
+				in.Items[i].NotCopied = k.NotCopied
 			}
 		}
 		in.CreatedAt, in.LastSync, in.LastTry, in.Failures = old.CreatedAt, old.LastSync, old.LastTry, old.Failures
 		in.NextSync, in.LastError, in.Paused = time.Time{}, old.LastError, old.Paused
 		in.FailoverError, in.Steps, in.StepsKind, in.Undo, in.UndoneAt, in.SourceAddress = old.FailoverError, old.Steps, old.StepsKind, old.Undo, old.UndoneAt, old.SourceAddress
+		in.CopyBackAt = old.CopyBackAt
 		*old = in
 	}
 	if c != nil {
@@ -1334,7 +1454,8 @@ func (r *ffRunner) Restore(get func(key string) (user, password string, ok bool)
 
 // Pause and Resume stop and start a job's scheduled copies. Pausing stops a
 // running copy (Robocopy resumes from where it stopped next time).
-func (r *ffRunner) SetPaused(id string, on bool) error {
+// After an Undo, starting them needs confirm, the old server's name.
+func (r *ffRunner) SetPaused(id string, on bool, confirm string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j := r.findLocked(id)
@@ -1343,6 +1464,11 @@ func (r *ffRunner) SetPaused(id string, on bool) error {
 	}
 	if ffFailoverHolds(*j) {
 		return errors.New("The job has failed over, or a failover stopped part way; nothing copies until it is undone.")
+	}
+	if !on {
+		if err := r.allowCopyLocked(j, confirm); err != nil {
+			return err
+		}
 	}
 	j.Paused = on
 	if on {
@@ -1356,8 +1482,27 @@ func (r *ffRunner) SetPaused(id string, on bool) error {
 	return nil
 }
 
-// SyncNow asks for a copy at once.
-func (r *ffRunner) SyncNow(id string) error {
+// allowCopyLocked lets a job copy again after an Undo, only when a person
+// confirmed it with the old server's name.
+func (r *ffRunner) allowCopyLocked(j *ffJob, confirm string) error {
+	if !ffUndoHolds(*j) {
+		return nil
+	}
+	if !strings.EqualFold(strings.TrimSpace(confirm), migrateShortHost(j.Source)) {
+		return errors.New("The failover was undone, so nothing copies by itself. " + ffCopyAgainWarning(*j) + " Save those files elsewhere, then start the copies again from Replicate folders.")
+	}
+	before := j.CopyBackAt
+	j.CopyBackAt = r.now()
+	if err := r.saveLocked(); err != nil {
+		j.CopyBackAt = before
+		return err
+	}
+	return nil
+}
+
+// SyncNow asks for a copy at once. After an Undo it needs confirm, the old
+// server's name.
+func (r *ffRunner) SyncNow(id, confirm string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j := r.findLocked(id)
@@ -1372,6 +1517,9 @@ func (r *ffRunner) SyncNow(id string) error {
 	}
 	if r.needsPassLocked(*j) {
 		return errors.New("Type the job's passwords first.")
+	}
+	if err := r.allowCopyLocked(j, confirm); err != nil {
+		return err
 	}
 	j.Paused = false
 	j.NextSync = r.now()
@@ -1569,6 +1717,10 @@ func (j *ffJob) applyResult(res ffEngineResult, now time.Time) (failed []string)
 			if len(s.Files) == 6 {
 				it.Files, it.Copied, it.FailedFiles = s.Files[0], s.Files[1], s.Files[4]
 			}
+			it.NotCopied = nil
+			if s.Verify != nil {
+				it.NotCopied = append([]ffFailedFile(nil), s.Verify.FailedFiles...)
+			}
 			if len(s.Bytes) == 6 {
 				it.Bytes = s.Bytes[0]
 			}
@@ -1604,6 +1756,9 @@ func (r *ffRunner) RunSync(id string) error {
 	defer r.end(id)
 	if ffFailoverHolds(j) {
 		return errors.New("The job has failed over, or a failover stopped part way. Undo it to copy again.")
+	}
+	if ffUndoHolds(j) {
+		return errors.New("The failover was undone, so nothing copies until you start the copies again.")
 	}
 	started := r.now().UTC()
 	wasInitial := j.LastSync.IsZero()
@@ -1746,8 +1901,34 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 	if job.LastSync.IsZero() {
 		return nil, errors.New("Nothing has been copied yet. Fail over after the first copy finishes.")
 	}
+	if job.Undo != nil && job.StepsKind == "undo" {
+		return nil, errors.New("An Undo of this job stopped part way. Run Undo again before failing over.")
+	}
+	copied := ffCopiedByFailover(job)
+	if !sourceDown && !copied && ffUndoHolds(job) {
+		return nil, errors.New("A final copy would delete or replace files saved on " + ffTargetWords(job) + " since the failover that was undone. Save those files elsewhere and start the copies again first. If " + job.Source + " is down, tick that, and the folders are shared as they are.")
+	}
+	if ffOldStillInUse(job) {
+		if !sourceDown {
+			return nil, errors.New("Choose Undo failover first: the last one stopped after its final copy, and nothing is copied when it goes on. " + ffUndoFirst(job) + " If " + job.Source + " is broken and off, tick that it is down.")
+		}
+		r.mu.Lock()
+		c := r.creds[id]
+		r.mu.Unlock()
+		if answer, err := r.engine.Failover(context.Background(), job, "Probe", map[string]any{}, c); err == nil {
+			if up, _ := answer["answers"].(bool); up {
+				return nil, errors.New("Choose Undo failover instead: " + job.Source + " still answers. " + ffUndoFirst(job))
+			}
+		}
+	}
 	p := &ffPreview{SourceDown: sourceDown, Steps: ffFailoverSteps(job, sourceDown), Confirm: migrateShortHost(job.Source), at: r.now()}
-	if sourceDown {
+	if copied {
+		p.Steps[0].Title = "Keep the folders the last try copied and shared"
+		p.Notes = append(p.Notes, "The last try already copied and shared the folders, so they are not copied again: a copy would remove what users saved on the new server since.")
+		if !job.Undo.SourceWasOff {
+			p.Alert = "Files saved on " + job.Source + " after the last try's final copy will be missing on the new server. They stay on " + job.Source + "."
+		}
+	} else if sourceDown {
 		never, partial := ffIncompleteItems(job)
 		if len(never) > 0 {
 			return nil, fmt.Errorf("No copy of %s has finished yet, so failing over without a final copy would share an incomplete folder. Copy again, or take it out of the job with Change.", strings.Join(never, ", "))
@@ -1757,6 +1938,11 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 		}
 		p.Notes = append(p.Notes, "No final copy: changes made on the old server since "+uiWhen(job.LastSync)+" are not on the new server.")
 	} else {
+		if job.Undo != nil && len(job.Undo.Shares) > 0 {
+			// The last try made shares but its copy did not match, so only
+			// another copy can finish it. Say what that costs first.
+			p.Alert = "The last try already shared " + strings.Join(job.Undo.Shares, ", ") + " on the new server. This final copy deletes or replaces files saved there since. Save the ones you still need to another folder first."
+		}
 		p.Notes = append(p.Notes, "Ask users to save and close their files first: changes made after the final copy stay on the old server.")
 	}
 	if job.Failover.Name == "dns" {
@@ -1818,6 +2004,13 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 			}
 		}
 	}
+	if names := ffOldNames(job); len(names) > 0 {
+		r.mu.Lock()
+		c := r.creds[id]
+		r.mu.Unlock()
+		answer, err := r.engine.Failover(context.Background(), job, "ReadNames", map[string]any{"names": names}, c)
+		p.NameNote = ffNameNote(job, answer, err)
+	}
 	p.Hash = ffFailoverHash(job, sourceDown, p.DNS)
 	r.mu.Lock()
 	r.previews[id] = p
@@ -1859,12 +2052,17 @@ func (r *ffRunner) StartFailover(id, hash, confirm string, onDone func()) error 
 	r.mu.Lock()
 	job := r.findLocked(id)
 	before := *job
+	copied := ffCopiedByFailover(*job)
 	job.Steps, job.StepsKind, job.FailoverError = append([]ffStep(nil), p.Steps...), "failover", ""
 	// A failover that stopped part way keeps what it already changed, so a
 	// retry (which finds those changes in place and records nothing new)
 	// never loses them from Undo.
 	if job.Undo == nil {
 		job.Undo = &ffUndo{SourceWasOff: p.SourceDown}
+	} else if copied && !job.Undo.Copied {
+		undo := *job.Undo
+		undo.Copied = true
+		job.Undo = &undo
 	}
 	delete(r.previews, id)
 	if err := r.saveLocked(); err != nil {
@@ -1978,6 +2176,11 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 	}
 
 	fail := func(step, message string, status string) {
+		r.mu.Lock()
+		if job := r.findLocked(j.ID); job != nil && ffOldStillInUse(*job) {
+			message = strings.TrimSpace(message) + " " + ffUndoFirst(*job)
+		}
+		r.mu.Unlock()
 		r.setStep(j.ID, step, "failed", message)
 		r.mu.Lock()
 		if job := r.findLocked(j.ID); job != nil {
@@ -1994,9 +2197,10 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 		emitFailover(status, message)
 	}
 	r.logf(j, "Failover started.")
+	copied := ffCopiedByFailover(j)
 	for _, s := range p.Steps {
 		if r.stopAsked(j.ID) {
-			fail(s.ID, "Stopped before this step. Undo puts back what ran, or fail over again.", "canceled")
+			fail(s.ID, "Stopped before this step. Undo puts back what ran.", "canceled")
 			return
 		}
 		r.setStep(j.ID, s.ID, "running", "")
@@ -2004,17 +2208,28 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 		var err error
 		switch s.ID {
 		case "copy":
+			if copied {
+				msg = "Copied and shared by the last try. Nothing was copied again."
+				break
+			}
 			var res ffEngineResult
 			var gotRes bool
 			var timings map[string]ffShareTiming
 			msg, res, gotRes, timings, err = r.failoverCopy(ctx, j, c, p.SourceDown)
 			copyRes, hasCopyRes, copyTimings = res, gotRes, timings
+			if err == nil {
+				if serr := r.undoChange(j.ID, func(u *ffUndo) { u.Copied = true }); serr != nil {
+					err = ffUnrecorded("The final copy", serr)
+				}
+			}
 		case "shutdown":
 			msg, err = r.failoverShutdown(ctx, j, c)
 		case "address":
 			msg, err = r.failoverAddress(ctx, j, c)
 		case "name":
 			msg, err = r.failoverName(ctx, j, c, p)
+		case "signin":
+			msg, err = r.failoverSignIn(ctx, j, c)
 		}
 		if err == nil {
 			// Shares the engine claimed while copying are saved as they
@@ -2026,6 +2241,9 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 			r.mu.Unlock()
 		}
 		if err != nil {
+			if s.ID == "shutdown" {
+				r.giveNamesBack(j, c)
+			}
 			fail(s.ID, err.Error(), "failed")
 			return
 		}
@@ -2034,12 +2252,39 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 	r.mu.Lock()
 	if job := r.findLocked(j.ID); job != nil {
 		job.FailedOverAt, job.FailoverError, job.Paused = r.now(), "", false
+		job.LastError, job.Failures = "", 0
 		job.NextSync = time.Time{}
 	}
 	r.saveLocked()
 	r.mu.Unlock()
 	r.logf(j, "Failover finished.")
 	emitFailover("ok", "")
+}
+
+// giveNamesBack lets the old server answer for its own name again when it
+// refused the shutdown: DNS still points at it, so new connections by that
+// name would open nowhere until somebody undoes the failover (rule 496).
+func (r *ffRunner) giveNamesBack(j ffJob, c ffCreds) {
+	r.mu.Lock()
+	job := r.findLocked(j.ID)
+	if job == nil || job.Undo == nil || job.Undo.ShutDown || len(job.Undo.Names) == 0 {
+		r.mu.Unlock()
+		return
+	}
+	names := append([]string(nil), job.Undo.Names...)
+	r.mu.Unlock()
+	// Not the failover's own context: Stop may have ended that.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	_, err := r.engine.Failover(ctx, j, "RemoveNames", map[string]any{"spns": names}, c)
+	if err == nil {
+		err = r.undoChange(j.ID, func(u *ffUndo) { u.Names = nil })
+	}
+	if err != nil {
+		r.logf(j, "The old name could not be given back to %s: %v", j.Source, err)
+		return
+	}
+	r.setStep(j.ID, "signin", "failed", "Given back to "+j.Source+", because it did not shut down.")
 }
 
 // recordCreatedShare keeps a share of the new server as this job's own: a
@@ -2153,7 +2398,7 @@ func (r *ffRunner) failoverShutdown(ctx context.Context, j ffJob, c ffCreds) (st
 	if _, err := r.engine.Failover(ctx, j, "Shutdown", map[string]any{}, c); err != nil {
 		return "", err
 	}
-	if err := r.undoChange(j.ID, func(u *ffUndo) { u.ShutDown = true }); err != nil {
+	if err := r.undoChange(j.ID, func(u *ffUndo) { u.ShutDown, u.StillOn = true, false }); err != nil {
 		return "", ffUnrecorded("The shutdown", err)
 	}
 	deadline := r.now().Add(ffWaitOffFor)
@@ -2165,7 +2410,11 @@ func (r *ffRunner) failoverShutdown(ctx context.Context, j ffJob, c ffCreds) (st
 			}
 		}
 		if r.now().After(deadline) {
-			return "", fmt.Errorf("%s still answers 10 minutes after it was asked to shut down. Shut it down yourself, then fail over again.", j.Source)
+			// Whoever has a file open there can still save it (rule 496).
+			if err := r.undoChange(j.ID, func(u *ffUndo) { u.StillOn = true }); err != nil {
+				return "", ffUnrecorded("The shutdown", err)
+			}
+			return "", fmt.Errorf("%s still answers 10 minutes after it was asked to shut down.", j.Source)
 		}
 		select {
 		case <-ctx.Done():
@@ -2297,7 +2546,7 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		}); err != nil {
 			return "", errors.New("Nothing was changed: the DNS changes' Undo record could not be saved. " + err.Error())
 		}
-		applied, err := r.engine.DNSApply(j.Failover.DNSServer, p.DNS)
+		applied, err := r.engine.DNSApply(j.Failover.DNSServer, ffShortDNS(p.DNS))
 		if err == nil || len(applied) > 0 {
 			// A retry adds to what an earlier try changed: the newer
 			// changes are put back first.
@@ -2379,6 +2628,12 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 			if err == nil {
 				r.undoChange(j.ID, func(x *ffUndo) { x.Alias, x.AliasOn, x.AliasPending = "", "", false })
 			}
+		case "signin":
+			_, err = r.engine.Failover(ctx, j, "RemoveNames", map[string]any{"spns": u.Names}, c)
+			if err == nil {
+				r.undoChange(j.ID, func(x *ffUndo) { x.Names = nil })
+				msg = "Removed."
+			}
 		case "dns":
 			_, err = r.engine.DNSApply(u.DNSServer, u.DNS)
 			if err == nil {
@@ -2398,10 +2653,11 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 				msg = "The shares are gone; the copied files stay."
 			}
 		case "resume":
-			msg = "Start the old server if it is off. Copies start again once it answers."
+			msg = "Start the old server if it is off."
 			if u.ShutDown {
-				msg = "Start " + j.Source + " again (this application shut it down). Copies start again once it answers."
+				msg = "Start " + j.Source + " again (this application shut it down)."
 			}
+			msg += " Nothing copies until you start the copies again. " + ffCopyAgainWarning(j)
 		}
 		if err != nil {
 			failedAny = true
@@ -2428,9 +2684,12 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 			job.Items[k].AlsoShares[m].CreatedShare = false
 		}
 	}
-	job.NextSync = r.now()
+	// A copy now would mirror the old server over what users saved on the new
+	// one, so none starts until a person allows it. Paused as well, so that an
+	// earlier version of the application holds it too.
+	job.NextSync, job.Paused, job.CopyBackAt = time.Time{}, true, time.Time{}
 	r.saveLocked()
-	r.logf(j, "Failover undone.")
+	r.logf(j, "Failover undone. The copies stay off until they are started again.")
 }
 
 // Due lists jobs whose copy is due now, at most what may start.
@@ -2467,6 +2726,124 @@ func (r *ffRunner) Busy() bool {
 		}
 	}
 	return false
+}
+
+// ffOldNames lists the names of the old server under which users open the
+// shares after a failover: the DNS record or the old address leads them to
+// the new server. The alternate computer name brings its own.
+func ffOldNames(j ffJob) []string {
+	if j.Failover.Name != "dns" && !(j.Failover.TakeAddress && j.Failover.Name == "") {
+		return nil
+	}
+	source := strings.Trim(strings.ToLower(strings.TrimSpace(j.Source)), ".")
+	if source == "" || net.ParseIP(source) != nil {
+		return nil
+	}
+	short := strings.SplitN(source, ".", 2)[0]
+	names := []string{short}
+	if source != short {
+		names = append(names, source)
+	} else if zone := ffDNSZone(j); zone != "" {
+		names = append(names, short+"."+zone)
+	}
+	return names
+}
+
+func ffStrings(v any) []string {
+	out := []string{}
+	list, _ := v.([]any)
+	for _, x := range list {
+		if s, _ := x.(string); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ffNameNote says before the failover why users could not open the shares
+// under the old name in the domain, or nothing when they can.
+func ffNameNote(j ffJob, answer map[string]any, err error) string {
+	old, target := migrateShortHost(j.Source), ffTargetWords(j)
+	lost := " After the failover, users could open the shares under the name of the new server only."
+	if err != nil {
+		return "It could not be checked whether " + target + " may answer for " + old + " in the domain: " + strings.TrimRight(err.Error(), ". ") + "." + lost
+	}
+	if joined, _ := answer["joined"].(bool); !joined || len(ffStrings(answer["missing"])) == 0 {
+		return ""
+	}
+	if others := ffStrings(answer["others"]); len(others) > 0 {
+		return "Another account of the domain answers for " + old + ": " + strings.Join(others, ", ") + "." + lost + " Remove that name from the account first."
+	}
+	if may, _ := answer["writable"].(bool); !may {
+		return "No account of this job may let " + target + " answer for " + old + " in the domain." + lost + " Start this application as a domain administrator, or give one as the account of the new server in the job."
+	}
+	return ""
+}
+
+// failoverSignIn lets the new server's account in the domain answer for the
+// old name. Windows signs users in with a ticket for the name they typed;
+// without this it was for the old server, and the new one had to refuse it
+// (rule 496).
+func (r *ffRunner) failoverSignIn(ctx context.Context, j ffJob, c ffCreds) (string, error) {
+	old := migrateShortHost(j.Source)
+	answer, err := r.engine.Failover(ctx, j, "ReadNames", map[string]any{"names": ffOldNames(j)}, c)
+	if err == nil {
+		if joined, _ := answer["joined"].(bool); !joined {
+			return "The new server is not in a domain, so nothing was needed.", nil
+		}
+	}
+	if note := ffNameNote(j, answer, err); note != "" {
+		return "", errors.New(note)
+	}
+	missing := ffStrings(answer["missing"])
+	r.mu.Lock()
+	var claimed []string
+	if cur := r.findLocked(j.ID); cur != nil && cur.Undo != nil {
+		claimed = append(claimed, cur.Undo.Names...)
+	}
+	r.mu.Unlock()
+	if len(missing) == 0 {
+		if len(claimed) > 0 {
+			return "The new server answers for " + old + ".", nil
+		}
+		return "The new server already answered for " + old + ". Undo leaves that as it is.", nil
+	}
+	// Saved first: an answer lost after the change must still be undone.
+	// Names the account had before are never claimed.
+	all := append(claimed, missing...)
+	if err := r.undoChange(j.ID, func(u *ffUndo) { u.Names = ffUnique(all) }); err != nil {
+		return "", errors.New("Nothing was changed in the domain: the Undo record could not be saved. " + err.Error())
+	}
+	if _, err := r.engine.Failover(ctx, j, "AddNames", map[string]any{"spns": missing}, c); err != nil {
+		return "", errors.New("The domain did not let the new server answer for " + old + ": " + err.Error())
+	}
+	return "Users can open the shares under " + old + ". Other domain controllers follow within minutes.", nil
+}
+
+func ffUnique(list []string) []string {
+	seen, out := map[string]bool{}, []string{}
+	for _, s := range list {
+		if k := strings.ToLower(s); !seen[k] {
+			seen[k] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ffDNSTTL is the lifetime of a record a failover adds, in seconds. With the
+// zone's own hour, clients would keep going to the new server long after Undo.
+const ffDNSTTL = 300
+
+// ffShortDNS gives the records a failover adds the short lifetime (rule 489).
+func ffShortDNS(changes []cxDNSChange) []cxDNSChange {
+	out := append([]cxDNSChange(nil), changes...)
+	for i := range out {
+		if out[i].Op == "add" {
+			out[i].TTL = ffDNSTTL
+		}
+	}
+	return out
 }
 
 // ffDNSRecordName is the old server's record name inside its DNS zone:

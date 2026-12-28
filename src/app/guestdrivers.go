@@ -11,6 +11,7 @@ package main
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -49,6 +50,21 @@ func virtioWinHostAllowed(u *url.URL) bool {
 		return false
 	}
 	return strings.EqualFold(u.Hostname(), "fedorapeople.org")
+}
+
+// bhKVMText is what Get-PlatformOf in Switch-ToCopy.ps1 reads as a platform
+// with VirtIO devices.
+var bhKVMText = regexp.MustCompile(`(?i)Scale Computing|HyperCore|\bHC3\b|Nutanix|\bAHV\b|Proxmox|QEMU|KVM|Red Hat|oVirt|SeaBIOS|OVMF`)
+
+// bhMayNeedVirtIO says whether this computer can lack VirtIO drivers. Only
+// Hyper-V and VMware rule it out; anything unknown is checked.
+func bhMayNeedVirtIO(hardware string) bool {
+	if bhKVMText.MatchString(hardware) {
+		return true
+	}
+	text := strings.ToLower(hardware)
+	hyperV := strings.Contains(text, "microsoft corporation") && strings.Contains(text, "virtual machine")
+	return !hyperV && !strings.Contains(text, "vmware")
 }
 
 // bhWantsVirtIODownload says whether Prepare needs the virtio-win ISO: a

@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('ReadTarget', 'Probe', 'Shutdown', 'TakeAddress', 'ReleaseAddress', 'Unshare', 'ReadAlias', 'RemoveAlias')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('ReadTarget', 'Probe', 'Shutdown', 'TakeAddress', 'ReleaseAddress', 'Unshare', 'ReadAlias', 'RemoveAlias', 'ReadNames', 'AddNames', 'RemoveNames')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$Source,
     [string]$Target = '',
     [Parameter(Mandatory = $true)][string]$ResultPath
@@ -24,6 +24,14 @@ param(
 #                   an alternate computer name (netdom /enumerate, read only).
 #   RemoveAlias     removes the alternate computer name netdom added
 #                   (netdom.exe on this computer, with this Windows account).
+#   ReadNames       says whether the new server is in a domain and whether its
+#                   computer account may answer for file shares under the old
+#                   name (service names cifs/<old name>), read only.
+#   AddNames        adds exactly those service names to that account, never one
+#                   that another account holds.
+#   RemoveNames     removes exactly the service names a failover added.
+# The names modes read and write the directory over LDAP with .NET; no
+# program is started for them.
 # Remote steps use only Invoke-Command over WinRM, by DNS name with Kerberos
 # on a domain-joined computer. No program is copied, no service, scheduled
 # task or WMI process start is created, and neither credential delegation,
@@ -72,7 +80,7 @@ function Get-Netdom {
 function Test-AliasPresent {
     param([string]$Alias, [string]$On)
     $tool = Get-Netdom
-    $names = & $tool computername $On '/enumerate:altnames' 2>&1
+    $names = & $tool computername $On '/enumerate:AlternateNames' 2>&1
     if ($LASTEXITCODE -ne 0) { throw ('netdom could not list the alternate names of ' + $On + ' (exit code ' + $LASTEXITCODE + ').') }
     # A full name must match exactly; only a short name also matches that name in any domain.
     $qualified = $Alias.Contains('.')
@@ -131,6 +139,61 @@ function Test-SameSubnet([string]$A, [string]$B, [int]$Prefix) {
         if (($x[$i] -band $mask) -ne ($y[$i] -band $mask)) { return $false }
     }
     return $true
+}
+
+# The new server's domain membership, read on the new server itself.
+function Get-TargetMembership {
+    return Invoke-On $Target $targetCredential {
+        $cs = Get-WmiObject -Class Win32_ComputerSystem -ErrorAction Stop
+        @{ joined = [bool]$cs.PartOfDomain; domain = [string]$cs.Domain; name = [string]$cs.Name }
+    }
+}
+
+function Find-Accounts($Root, [string]$Filter) {
+    $searcher = New-Object System.DirectoryServices.DirectorySearcher($Root, $Filter)
+    try {
+        $found = $searcher.FindAll()
+        try { foreach ($one in $found) { $one.GetDirectoryEntry() } } finally { $found.Dispose() }
+    }
+    finally { $searcher.Dispose() }
+}
+
+# The new server's computer account, opened with the first of the job's
+# accounts and this Windows account that may change its service names, else
+# with the first that can read it.
+function Get-TargetAccount($Member) {
+    $kind = [System.DirectoryServices.AuthenticationTypes]::Secure -bor [System.DirectoryServices.AuthenticationTypes]::Signing -bor [System.DirectoryServices.AuthenticationTypes]::Sealing
+    $best = $null
+    $why = ''
+    foreach ($credential in @($targetCredential, $sourceCredential, $null)) {
+        try {
+            $path = 'LDAP://' + $Member.domain
+            if ($credential) { $root = New-Object System.DirectoryServices.DirectoryEntry($path, $credential.UserName, $credential.GetNetworkCredential().Password, $kind) }
+            else { $root = New-Object System.DirectoryServices.DirectoryEntry($path); $root.AuthenticationType = $kind }
+            $entry = @(Find-Accounts $root ('(&(objectCategory=computer)(sAMAccountName=' + $Member.name + '$))')) | Select-Object -First 1
+            if (-not $entry) { $why = 'The domain ' + $Member.domain + ' has no computer account ' + $Member.name + '.'; continue }
+            $entry.RefreshCache([string[]]@('servicePrincipalName', 'allowedAttributesEffective'))
+            $may = @($entry.Properties['allowedAttributesEffective']) -icontains 'servicePrincipalName'
+            $answer = @{ entry = $entry; root = $root; writable = $may }
+            if ($may) { return $answer }
+            if (-not $best) { $best = $answer }
+        }
+        catch { $why = [string]$_.Exception.Message }
+    }
+    if ($best) { return $best }
+    throw ('The domain ' + $Member.domain + ' could not be read: ' + $why)
+}
+
+# The service names asked for: a short name also gets its full name in the
+# new server's domain when the job knows none.
+function Get-AskedNames($Member) {
+    $names = @()
+    foreach ($name in @(Get-Field $request 'names')) {
+        if ([string]$name -notmatch $namePattern) { throw 'The names are not valid.' }
+        $names += [string]$name
+    }
+    if ($names.Count -eq 1 -and -not $names[0].Contains('.')) { $names += ($names[0] + '.' + $Member.domain) }
+    return ,@($names | ForEach-Object { 'cifs/' + $_ })
 }
 
 $readAddresses = {
@@ -257,6 +320,56 @@ switch ($Mode) {
             return ,$removed
         } @($names, $paths)
         Write-Result @{ removed = @($done) }
+    }
+    'ReadNames' {
+        $member = Get-TargetMembership
+        if (-not $member.joined) { Write-Result @{ joined = $false } }
+        else {
+            $account = Get-TargetAccount $member
+            $held = @($account.entry.Properties['servicePrincipalName'])
+            $missing = @(); $others = @()
+            foreach ($name in (Get-AskedNames $member)) {
+                if ($held -icontains $name) { continue }
+                $missing += $name
+                foreach ($other in @(Find-Accounts $account.root ('(servicePrincipalName=' + $name + ')'))) { $others += ([string]@($other.Properties['name'])[0] + ' (' + $name + ')') }
+            }
+            Write-Result @{ joined = $true; domain = $member.domain; account = $member.name; missing = @($missing); others = @($others); writable = [bool]$account.writable }
+        }
+    }
+    'AddNames' {
+        $member = Get-TargetMembership
+        if (-not $member.joined) { throw 'The new server is not in a domain any more.' }
+        $account = Get-TargetAccount $member
+        $values = $account.entry.Properties['servicePrincipalName']
+        $added = @()
+        foreach ($name in @(Get-Field $request 'spns')) {
+            if ([string]$name -notmatch '^cifs/[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$') { throw 'The names are not valid.' }
+            if (@($values) -icontains [string]$name) { continue }
+            if (@(Find-Accounts $account.root ('(servicePrincipalName=' + $name + ')')).Count) { throw ('Another account of the domain already holds ' + $name + '.') }
+            [void]$values.Add([string]$name)
+            $added += [string]$name
+        }
+        if ($added.Count) { $account.entry.CommitChanges() }
+        $account.entry.RefreshCache([string[]]@('servicePrincipalName'))
+        $now = @($account.entry.Properties['servicePrincipalName'])
+        foreach ($name in @(Get-Field $request 'spns')) { if ($now -inotcontains [string]$name) { throw ('The domain did not keep ' + $name + '.') } }
+        foreach ($name in $added) { Write-Log ('Added ' + $name + ' to the domain account ' + $member.name + '.') }
+        Write-Result @{ added = @($added) }
+    }
+    'RemoveNames' {
+        $member = Get-TargetMembership
+        if (-not $member.joined) { Write-Result @{ removed = @() } }
+        else {
+            $account = Get-TargetAccount $member
+            $values = $account.entry.Properties['servicePrincipalName']
+            $removed = @()
+            foreach ($name in @(Get-Field $request 'spns')) {
+                foreach ($value in @($values)) { if ([string]$value -ieq [string]$name) { $values.Remove($value); $removed += [string]$value } }
+            }
+            if ($removed.Count) { $account.entry.CommitChanges() }
+            foreach ($name in $removed) { Write-Log ('Removed ' + $name + ' from the domain account ' + $member.name + '.') }
+            Write-Result @{ removed = @($removed) }
+        }
     }
     'ReadAlias' {
         $alias = [string](Get-Field $request 'alias')

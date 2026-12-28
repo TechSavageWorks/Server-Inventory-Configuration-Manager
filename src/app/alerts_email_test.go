@@ -27,7 +27,7 @@ func TestAlertEmailAlternatives(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Header.Get("Subject") != "SIMM notification test - OPS01" || m.Header.Get("Message-ID") == "" || m.Header.Get("From") != "SIMM Notifications <sender@example.com>" {
+	if m.Header.Get("Subject") != "Server Inventory and Migration Manager: notification test - OPS01" || m.Header.Get("Message-ID") == "" || m.Header.Get("From") != "Server Inventory and Migration Manager <sender@example.com>" {
 		t.Fatal(m.Header)
 	}
 	mt, p, err := mime.ParseMediaType(m.Header.Get("Content-Type"))

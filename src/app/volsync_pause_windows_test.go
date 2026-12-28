@@ -236,3 +236,65 @@ func TestVSPauseThroughBulkAndSingleJobActions(t *testing.T) {
 		t.Fatal("job resume did not reach the same plan", err)
 	}
 }
+
+// Rule 395: without a password an ordinary copy does not start, and the drive
+// is not marked failed, which would block the cutover.
+func TestNoCopyStartsWithoutThePassword(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	a.volsync.plan.User = `SOURCE\admin`
+	before := a.volsync.plan.Pairs[0]
+	check, err := a.vsCheckCopyJob(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.vsRunCheckedPasses([]string{"D"}, false, "scheduled", &check)
+	if p := a.volsync.plan.Pairs[0]; p.State != before.State || p.Error != "" || !p.RetryAt.IsZero() || a.volsync.running || a.volsync.lastErr != "" {
+		t.Fatalf("%+v %s", p, a.volsync.lastErr)
+	}
+	if a.vsCanSignInLocked(a.volsync.plan) {
+		t.Fatal("no password counts as one")
+	}
+	a.volsync.password = "test"
+	if !a.vsCanSignInLocked(a.volsync.plan) {
+		t.Fatal("a held password does not count")
+	}
+}
+
+type syncTestTarget struct {
+	replTargetAPI
+	plan   *vsPlan
+	status int
+	reply  string
+	sent   []string
+}
+
+func (t *syncTestTarget) Info(context.Context) (replTargetInfo, error) {
+	return replTargetInfo{OK: true, VolSyncPlan: t.plan}, nil
+}
+func (t *syncTestTarget) Proxy(_ context.Context, method, path, _ string, body []byte) (int, string, []byte, error) {
+	t.sent = append(t.sent, method+" "+path+" "+string(body))
+	return t.status, "", []byte(t.reply), nil
+}
+
+// Rule 482: the bulk Sync now asks the target for the job's own drives, only
+// when one is there to copy, and passes a refusal on.
+func TestDriveSyncAsksTheTargetForThisJobOnly(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	ctx := context.Background()
+	target := &syncTestTarget{plan: a.volsync.plan, status: http.StatusOK, reply: `{"ok":true}`}
+	target.plan.Pairs[0].Dest, target.plan.Pairs[0].State, target.plan.Pairs[0].FinalOK = `E:\\`, "failed", false
+	if started, err := syncBoundTarget(ctx, target, "a", "other"); started || err != nil || len(target.sent) != 0 {
+		t.Fatal("another job's drives were asked for", err)
+	}
+	if started, err := syncBoundTarget(ctx, target, "a", "j"); !started || err != nil || len(target.sent) != 1 || target.sent[0] != `POST volsync {"action":"sync","agent":"a","job":"j"}` {
+		t.Fatal("the target was not asked", err, target.sent)
+	}
+	target.status, target.reply = http.StatusBadRequest, `{"ok":false,"error":"Type the password again."}`
+	if started, err := syncBoundTarget(ctx, target, "a", "j"); started || err == nil || err.Error() != "Type the password again." {
+		t.Fatal("a refusal was lost", err)
+	}
+	target.plan.Pairs[0].State = "running"
+	if started, err := syncBoundTarget(ctx, target, "a", "j"); started || err != nil || len(target.sent) != 2 {
+		t.Fatal("a drive that is copying was asked for again", err)
+	}
+}

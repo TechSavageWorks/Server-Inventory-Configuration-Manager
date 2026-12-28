@@ -19,6 +19,14 @@ hidden PowerShell (`-ExecutionPolicy Bypass`) that called WMI
 Because the service had been created remotely by push install, SentinelOne
 attributed it to the console computer as lateral movement.
 
+For Windows snapshot requests, the replication agent sets local COM callback
+permissions inside its own process. It reads the Windows VSS access list. The
+agent makes no registry or machine-wide COM permission changes. Writers can
+respond without a change to remote access, activation or firewall settings.
+If Windows cannot set the permissions, the agent reports the problem and
+holds snapshot requests until the account settings are checked and the agent
+is restarted. Other agent functions remain available.
+
 From 3.2.34 the agent:
 
 - takes shadow copies through the VSS requester interface

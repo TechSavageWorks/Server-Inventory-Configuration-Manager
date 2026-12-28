@@ -14,7 +14,7 @@ import (
 // fill the round history every minute.
 func TestFilesOnlyCutoverSaysServicesStoppedNotVerified(t *testing.T) {
 	agent, platform, clock, receiver, _ := replTestSetup(t)
-	agent.shutdownDelay = 0
+	agent.shutdownDelay, agent.askedShutdownDelay = 0, 0
 	spec := replTestSpec(receiver)
 	spec.Disks, spec.FilesOnly, spec.ShutdownAfterCutover = nil, true, true
 	view, err := agent.SaveJob(spec)

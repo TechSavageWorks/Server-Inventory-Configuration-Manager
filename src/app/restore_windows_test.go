@@ -95,7 +95,7 @@ func TestRestoreStartRequiresAdministratorConfirmationAndFreshScan(t *testing.T)
 	a := &application{token: "restore-test", computerName: "SRV01", shutdown: make(chan struct{})}
 	start := func(body map[string]any) (int, string) {
 		data, _ := json.Marshal(body)
-		request := httptest.NewRequest(http.MethodPost, "/api/restore/start?token=restore-test", bytes.NewReader(data))
+		request := desktopTestRequest("restore-test", http.MethodPost, "/api/restore/start", bytes.NewReader(data))
 		recorder := httptest.NewRecorder()
 		a.handleRestoreStart(recorder, request)
 		return recorder.Code, recorder.Body.String()
@@ -117,6 +117,22 @@ func TestRestoreStartRequiresAdministratorConfirmationAndFreshScan(t *testing.T)
 		t.Fatal("restore started from a different package than the one scanned")
 	}
 	a.restore.packagePath = packagePath
+	// A server chosen after the check is refused, both ways (rule 556).
+	elsewhere := map[string]any{"packagePath": packagePath, "targetServer": "WEB02", "confirmComputerName": "srv01", "components": body["components"]}
+	if code, text := start(elsewhere); code != http.StatusConflict || !strings.Contains(text, "checked for SRV01, not for WEB02") {
+		t.Fatal("restore started on this computer for another server:", code, text)
+	}
+	a.restore.remote = &smRestoreTarget{Server: "web02.example.com", Offline: true, SourcePath: packagePath}
+	for _, chosen := range []string{"", "WEB02", "web03.example.com"} {
+		elsewhere["targetServer"] = chosen
+		if code, text := start(elsewhere); code != http.StatusConflict || !strings.Contains(text, "checked for web02.example.com") {
+			t.Fatal("restore started on a server that wasn't chosen:", chosen, code, text)
+		}
+	}
+	if restoreTargetChanged(" WEB02.example.com", a.restore.remote, "SRV01") != "" || restoreTargetChanged("", nil, "SRV01") != "" {
+		t.Fatal("the checked server is refused")
+	}
+	a.restore.remote = nil
 	a.state.Running = true
 	if code, text := start(body); code != http.StatusConflict || !strings.Contains(text, "collection") {
 		t.Fatal("restore started during a collection:", code, text)
@@ -135,7 +151,7 @@ func TestRestoreStartRequiresAdministratorConfirmationAndFreshScan(t *testing.T)
 func TestCollectionAndCloseAreRefusedDuringRestore(t *testing.T) {
 	a := &application{token: "restore-test", shutdown: make(chan struct{})}
 	a.restore.status = "running"
-	request := httptest.NewRequest(http.MethodPost, "/api/shutdown?token=restore-test", nil)
+	request := desktopTestRequest("restore-test", http.MethodPost, "/api/shutdown", nil)
 	recorder := httptest.NewRecorder()
 	a.handleShutdown(recorder, request)
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "restore") {
@@ -143,7 +159,7 @@ func TestCollectionAndCloseAreRefusedDuringRestore(t *testing.T) {
 	}
 	output := t.TempDir()
 	data, _ := json.Marshal(map[string]any{"outputRoot": output, "inventoryCategories": []string{"Hardware"}, "eventLogDays": 30})
-	request = httptest.NewRequest(http.MethodPost, "/api/start?token=restore-test", bytes.NewReader(data))
+	request = desktopTestRequest("restore-test", http.MethodPost, "/api/start", bytes.NewReader(data))
 	recorder = httptest.NewRecorder()
 	a.handleStart(recorder, request)
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "restore") {
@@ -260,5 +276,27 @@ func TestRestoreScanVerifiesPackageFilesWithRealEngine(t *testing.T) {
 	}
 	if _, err := a.scanRestorePackage(t.TempDir(), "", restoreChanges{}); err == nil || !strings.Contains(err.Error(), "not an inventory package") {
 		t.Fatal("a folder that is not a package was accepted:", err)
+	}
+}
+
+// Check the package again after Windows refused the sign-in: the password
+// typed before is used again, only for the same folder, server and account
+// (rule 560).
+func TestCheckAgainAfterARefusedSignInKeepsThePassword(t *testing.T) {
+	kept := &smRestoreTarget{Server: "TL-NEW", SourcePath: `C:\Exports\FS-OLD-07`, Account: smAccount{User: `TL-NEW\Admin`, Password: "example-only"}}
+	for _, c := range []struct{ path, server, user, want string }{
+		{`c:\exports\fs-old-07`, "tl-new", `tl-new\admin`, "example-only"},
+		{`C:\Exports\Other`, "TL-NEW", `TL-NEW\Admin`, ""},
+		{`C:\Exports\FS-OLD-07`, "WEB02", `TL-NEW\Admin`, ""},
+		{`C:\Exports\FS-OLD-07`, "TL-NEW", `TL-NEW\Other`, ""},
+		{`C:\Exports\FS-OLD-07`, "", `TL-NEW\Admin`, ""},
+	} {
+		if got := kept.passwordFor(c.path, c.server, c.user); got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+	var none *smRestoreTarget
+	if none.passwordFor(kept.SourcePath, kept.Server, kept.Account.User) != "" {
+		t.Error("a password without a failed check")
 	}
 }

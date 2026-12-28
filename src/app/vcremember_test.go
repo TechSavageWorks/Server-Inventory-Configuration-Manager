@@ -146,3 +146,19 @@ func TestTheGuestAdministratorAccountIsRememberedWithTheSameOptIn(t *testing.T) 
 		t.Fatalf("the guest account is not listed as one: %+v", view.Entries)
 	}
 }
+
+// Only Hyper-V hosts are read again by the app itself; plans from before the
+// platform was kept are known by Hyper-V's GUID VM IDs (rule 501).
+func TestPlansListTheHyperVHostsTheyWaitFor(t *testing.T) {
+	runner, now := mbTestRunner(t, &mbFakeTarget{fail: map[string]error{}})
+	runner.ready = func(plan *mbPlan) string { return "Read " + plan.Server + " in Discovery to let this plan copy." }
+	settings := mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 1}
+	for server, id := range map[string]string{"vc01.example.com": "vm-101", "HV-OLD": "7d9f3a52-1c1e-4b7e-9d53-0a4c5b6d7e8f"} {
+		if _, err := runner.Create("Plan "+server, server, settings, []mbVM{{ID: id, Name: "APP-" + server, Wave: 1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(runner.WaitingHyperVSources(), ","); got != "HV-OLD" {
+		t.Fatalf("waiting Hyper-V hosts = %s", got)
+	}
+}

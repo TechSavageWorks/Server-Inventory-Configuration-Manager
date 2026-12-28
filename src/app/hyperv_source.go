@@ -166,6 +166,7 @@ type hypervCheckpointInfo struct {
 
 type hypervDiskReport struct {
 	Path             string `json:"path"`
+	FrozenPath       string `json:"frozenPath"` // the file under a passing checkpoint (rule 566)
 	Controller       string `json:"controller"`
 	ControllerNumber string `json:"controllerNumber"`
 	Location         string `json:"location"`
@@ -472,6 +473,10 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 			}
 			bootSet := false
 			for index, disk := range source.Disks {
+				if disk.FrozenPath != "" {
+					// A copy's or a backup's checkpoint is open now and gone soon.
+					disk.Path = disk.FrozenPath
+				}
 				entry := vmDisk{
 					Label: hypervDiskLabel(disk, index), Controller: disk.Controller, Bus: hypervAtoi(disk.ControllerNumber), Unit: hypervAtoi(disk.Location),
 					CapacityBytes: disk.MaxInternalSize, File: disk.Path, Provisioning: hypervDiskProvisioning(disk), Mode: "persistent", Sharing: "sharingNone",
@@ -519,7 +524,7 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 				if nic.Legacy {
 					kind = "Legacy (emulated)"
 				}
-				entry := vmNIC{Label: adapter, AdapterType: kind, MAC: hypervMAC(nic.MAC), ManualMAC: nic.StaticMAC, Connected: nic.Connected && nic.Switch != "",
+				entry := vmNIC{Label: adapter, AdapterType: kind, MAC: hypervMAC(nic.MAC), ManualMAC: nic.StaticMAC, Connected: nic.Connected && nic.Switch != "", NotConnecting: !nic.Connected || nic.Switch == "",
 					IPAddresses: hypervAddressList(nic), Static: nic.GuestKnown && !nic.DHCP, GuestKnown: nic.GuestKnown}
 				hypervNoteGuestSettings(&entry, nic)
 				if nic.Switch != "" {

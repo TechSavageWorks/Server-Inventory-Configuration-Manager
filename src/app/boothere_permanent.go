@@ -32,6 +32,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -514,7 +515,10 @@ type permOfflineOps interface {
 
 // permCleanPartial removes only non-kept/non-protected root entries created at
 // root by a partially failed copy so Before permanent entries can move back.
-func permCleanPartial(root string, protect []string) error {
+// Rule 348: what cannot be deleted (Windows Recovery is refused files the
+// copied Windows protects) is moved aside into the kept folder aside, so the
+// target's own Windows and Users can always move back to the root.
+func permCleanPartial(root string, protect []string, aside string) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return err
@@ -525,11 +529,53 @@ func permCleanPartial(root string, protect []string) error {
 			continue
 		}
 		target := filepath.Join(root, e.Name())
-		if err := os.RemoveAll(target); err != nil && firstErr == nil {
-			firstErr = err
+		removeErr := os.RemoveAll(target)
+		if removeErr == nil {
+			continue
+		}
+		if aside != "" {
+			if mkErr := os.MkdirAll(filepath.Join(root, aside), 0700); mkErr == nil {
+				if os.Rename(target, filepath.Join(root, aside, e.Name())) == nil {
+					continue
+				}
+			}
+		}
+		if firstErr == nil {
+			firstErr = removeErr
 		}
 	}
 	return firstErr
+}
+
+// permAliasFolders lists the App Execution Alias folders of the copy at
+// srcRoot (every profile's AppData\Local\Microsoft\WindowsApps). Their .exe
+// files are reparse stubs only the running Windows can open, so Robocopy
+// fails them with error 1920 (rule 348, rehearsal run 3); Windows creates
+// them again when each app registers.
+func permAliasFolders(srcRoot string) []string {
+	tail := filepath.Join("AppData", "Local", "Microsoft", "WindowsApps")
+	patterns := []string{
+		filepath.Join(srcRoot, "Users", "*", tail),
+		filepath.Join(srcRoot, "Windows", "System32", "config", "systemprofile", tail),
+		filepath.Join(srcRoot, "Windows", "ServiceProfiles", "*", tail),
+	}
+	var out []string
+	for _, p := range patterns {
+		matches, _ := filepath.Glob(p)
+		for _, m := range matches {
+			if info, err := os.Lstat(m); err == nil && info.IsDir() {
+				out = append(out, m)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// permAsideName names the kept folder for a failed copy's leftovers: it
+// starts with "Before permanent " so later moves and copies skip it.
+func permAsideName(before string) string {
+	return before + " unfinished copy"
 }
 
 // permPutBack moves every completed root->before rename back to root, newest first.
@@ -705,8 +751,10 @@ func permRunOffline(root, marker string, now time.Time, ops permOfflineOps, log 
 	rollbackCopy := func(stepErr error) permResult {
 		safeDetach()
 		log("Cleaning partial copied files and putting existing items back: " + stepErr.Error())
-		if cleanErr := permCleanPartial(root, protect); cleanErr != nil {
+		if cleanErr := permCleanPartial(root, protect, permAsideName(j.Before)); cleanErr != nil {
 			log("Partial cleanup note: " + cleanErr.Error())
+		} else if _, statErr := os.Stat(filepath.Join(root, permAsideName(j.Before))); statErr == nil {
+			log("Copied items Windows Recovery could not delete were moved into " + permAsideName(j.Before) + "; delete that folder after the server starts.")
 		}
 		res.PutBack = permPutBack(&j, journalPath, log) == nil
 		return finish(stepErr)
@@ -921,3 +969,114 @@ try {
 Remove-Item -LiteralPath (Join-Path $perm 'Finish-Permanent.cmd') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
 `
+
+// permVolumeIDFromLayout builds the MountedDevices ID of the partition that
+// starts at partStart from a DRIVE_LAYOUT_INFORMATION_EX buffer: "DMIO:ID:"
+// and the GPT PartitionId, or the MBR disk signature and offset. Rule 347:
+// in PARTITION_INFORMATION_EX (144 bytes each, after a 48-byte header)
+// StartingOffset is at 8 and the GPT union starts at 32, PartitionType
+// 32..48 and PartitionId 48..64. Reading 96..112 (inside Name) never matched
+// the ID Make it permanent recorded, so Windows Recovery refused the move.
+func permVolumeIDFromLayout(layout []byte, partStart int64) ([]byte, error) {
+	if len(layout) < 48 {
+		return nil, errors.New("the partition layout is too short")
+	}
+	style := binary.LittleEndian.Uint32(layout[0:4])
+	count := int(binary.LittleEndian.Uint32(layout[4:8]))
+	switch style {
+	case 1: // GPT
+		for i := 0; i < count; i++ {
+			off := 48 + i*144
+			if off+64 > len(layout) {
+				break
+			}
+			if int64(binary.LittleEndian.Uint64(layout[off+8:off+16])) == partStart {
+				id := make([]byte, 24)
+				copy(id[0:8], "DMIO:ID:")
+				copy(id[8:24], layout[off+48:off+64])
+				return id, nil
+			}
+		}
+		return nil, fmt.Errorf("GPT partition at offset %d not found", partStart)
+	case 0: // MBR
+		id := make([]byte, 12)
+		binary.LittleEndian.PutUint32(id[0:4], binary.LittleEndian.Uint32(layout[8:12]))
+		binary.LittleEndian.PutUint64(id[4:12], uint64(partStart))
+		return id, nil
+	}
+	return nil, fmt.Errorf("unexpected partition style %d", style)
+}
+
+// permPickFreeLetter picks the highest drive letter from Z down to D that the
+// GetLogicalDrives mask leaves free, or "" (rule 347).
+func permPickFreeLetter(mask uint32) string {
+	for i := 25; i >= 3; i-- {
+		if mask&(1<<uint(i)) == 0 {
+			return string(rune('A'+i)) + ":"
+		}
+	}
+	return ""
+}
+
+// permRootExcludes lists what the Windows Recovery copy leaves out, as full
+// paths under srcRoot so only the volume's own root items match (rule 349).
+// The "Before ..." patterns stay as names: Robocopy matches wildcards only
+// against names, and those folders exist only at the root.
+func permRootExcludes(srcRoot string, protect []string) (dirs, files []string) {
+	root := strings.TrimRight(srcRoot, `\/`)
+	join := func(name string) string { return root + `\` + name }
+	for _, d := range []string{"System Volume Information", "$RECYCLE.BIN", "Recovery", "Boot", "EFI", vsStageFolderName} {
+		dirs = append(dirs, join(d))
+	}
+	for _, p := range protect {
+		if p = strings.Trim(p, `\/`); p != "" {
+			dirs = append(dirs, join(p))
+		}
+	}
+	dirs = append(dirs, "Before move *", "Before permanent *")
+	for _, f := range []string{"pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "bootmgr.efi", "BOOTNXT"} {
+		files = append(files, join(f))
+	}
+	return dirs, files
+}
+
+// permBcdbootCandidates lists the bcdboot programs to try, in order: the
+// running Windows Recovery's, then the copied Windows' own (rule 352).
+func permBcdbootCandidates(recoveryBcdboot, winDir string) []string {
+	own := filepath.Join(winDir, "System32", "bcdboot.exe")
+	if strings.EqualFold(filepath.Clean(own), filepath.Clean(recoveryBcdboot)) {
+		return []string{recoveryBcdboot}
+	}
+	return []string{recoveryBcdboot, own}
+}
+
+// permLastLine returns the last non-empty line of a tool's output.
+func permLastLine(out string) string {
+	lines := strings.Split(strings.ReplaceAll(out, "\r", ""), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if s := strings.TrimSpace(lines[i]); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// permUnderRoot joins a path under a volume root such as "C:", "C:\" or
+// "X:\" and always keeps the separator after the drive (rule 353).
+// filepath.Join("C:", "Windows") is the drive-relative "C:Windows".
+func permUnderRoot(root, rel string) string {
+	base := strings.TrimRight(strings.ReplaceAll(root, "/", `\`), `\`)
+	rel = strings.Trim(strings.ReplaceAll(rel, "/", `\`), `\`)
+	if rel == "" {
+		return base + `\`
+	}
+	return base + `\` + rel
+}
+
+// permStartedAt is the UTC start time of a Windows that has run for uptime
+// (rule 354). Windows Recovery reads the hardware clock in its own time
+// zone, so a time it records can be hours off; the moved server's start
+// time is taken from the booted Windows instead.
+func permStartedAt(now time.Time, uptime time.Duration) time.Time {
+	return now.UTC().Add(-uptime).Truncate(time.Second)
+}

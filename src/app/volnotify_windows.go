@@ -18,7 +18,7 @@ var vsNotifySlots = make(chan struct{}, 16)
 
 func vsNotifyChanges(parent context.Context, req vsJournalRequest) (vsJournalReply, error) {
 	var out vsJournalReply
-	if !replSnapDrive.MatchString(req.Drive) || req.Since.Next <= 0 || len(req.Since.ID) != 25 || req.Since.ID[8] != '-' {
+	if !replSnapDrive.MatchString(req.Drive) || req.Since.Next < 0 || len(req.Since.ID) != 25 || req.Since.ID[8] != '-' {
 		return out, errVSJournal
 	}
 	id, err := strconv.ParseUint(req.Since.ID[9:], 16, 64)

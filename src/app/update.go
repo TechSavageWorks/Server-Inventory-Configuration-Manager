@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,7 +26,6 @@ const (
 	updateCheckInterval  = 5 * time.Minute
 	updateFocusInterval  = 2 * time.Minute
 	updateParentExitWait = 3 * time.Minute
-	binaryIdentityPrefix = "SICM_BINARY_ID|Server-Inventory-Configuration-Manager|"
 )
 
 var binaryIdentityMarker = binaryIdentityPrefix + appVersion + "|"
@@ -55,7 +53,9 @@ type updateCache struct {
 	Manifest        *updateManifest `json:"manifest,omitempty"`
 	FailureCount    int             `json:"failure_count"`
 	BackoffUntilUTC string          `json:"backoff_until_utc,omitempty"`
-	LastCheckedUTC  string          `json:"last_checked_utc,omitempty"`
+	// ServerRetryUTC is the part of the wait that the server itself asked for.
+	ServerRetryUTC string `json:"server_retry_utc,omitempty"`
+	LastCheckedUTC string `json:"last_checked_utc,omitempty"`
 	// Test channel: the releases listing's ETag, the newest test tag it named
 	// and that tag's validated manifest.
 	TestETag     string          `json:"test_etag,omitempty"`
@@ -70,6 +70,9 @@ type updateCache struct {
 }
 
 type updateStateResponse struct {
+	// InstallBlocked says which running step keeps the update from
+	// installing; it is empty when nothing does (rule 530).
+	InstallBlocked   string   `json:"installBlocked,omitempty"`
 	Status           string   `json:"status"`
 	Title            string   `json:"title"`
 	Message          string   `json:"message"`
@@ -96,6 +99,18 @@ type updateStateResponse struct {
 	TestVersion        string `json:"testVersion,omitempty"` // newest test build seen (Test channel)
 	StableVersion      string `json:"stableVersion,omitempty"`
 	ToStable           bool   `json:"toStable,omitempty"` // the offer returns a test build to stable
+	// Network Toolkit-style updater (rule 332).
+	Details           []string `json:"details,omitempty"`  // the release's other notes ("Also in this release")
+	Phase             string   `json:"phase,omitempty"`    // download, verifying, ready
+	Received          int64    `json:"received,omitempty"` // bytes downloaded so far
+	Total             int64    `json:"total,omitempty"`    // bytes expected
+	AutoCheck         bool     `json:"autoCheck"`          // scheduled and on-focus checks run
+	NextCheckUnixMs   int64    `json:"nextCheckUnixMs,omitempty"`
+	Remind            string   `json:"remind,omitempty"` // Remind me tomorrow: the hidden offer
+	RemindUntilUnixMs int64    `json:"remindUntilUnixMs,omitempty"`
+	JustUpdatedFrom   string   `json:"justUpdatedFrom,omitempty"` // this start follows an update from this version
+	// Size is the offered download's size in bytes, shown before it downloads (NoCap-style window).
+	Size int64 `json:"size,omitempty"`
 }
 
 type updateRuntime struct {
@@ -132,6 +147,8 @@ type updateRuntime struct {
 	stableManifest *updateManifest // last stable feed answer
 	testManifest   *updateManifest // last test prerelease (Test channel only)
 	offered        bool            // currentManifest is offered for install
+	prefs          updatePrefs     // Settings\update-prefs.json (update_prefs.go)
+	exit           func()          // closes a program that has no local server, for the install
 }
 
 type healthMarker struct {
@@ -157,7 +174,7 @@ func (a *application) initializeUpdater() error {
 	if strings.TrimSpace(root) == "" {
 		return errors.New("LOCALAPPDATA is unavailable")
 	}
-	a.update.appDataRoot = filepath.Join(root, "Server Inventory Configuration Manager")
+	a.update.appDataRoot = filepath.Join(root, updateDataFolder)
 	a.update.settingsDir = filepath.Join(a.update.appDataRoot, "Settings")
 	a.update.logsDir = filepath.Join(a.update.appDataRoot, "Logs")
 	updateRoot := filepath.Join(a.update.appDataRoot, "Updates")
@@ -166,7 +183,9 @@ func (a *application) initializeUpdater() error {
 	a.update.readyDir = filepath.Join(updateRoot, "Ready")
 	a.update.rollbackDir = filepath.Join(a.update.appDataRoot, "Rollback")
 	a.update.healthDir = filepath.Join(a.update.appDataRoot, "Health")
-	a.lcAttach()
+	if !driveOnly {
+		a.lcAttach()
+	}
 	for _, dir := range []string{a.update.appDataRoot, a.update.settingsDir, a.update.logsDir, a.update.cacheDir, a.update.downloadsDir, a.update.readyDir, a.update.rollbackDir, a.update.healthDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("could not create application data directory %q: %w", dir, err)
@@ -180,6 +199,7 @@ func (a *application) initializeUpdater() error {
 	a.update.rollbackMetaPath = filepath.Join(a.update.rollbackDir, "previous.json")
 	a.update.healthMarkerPath = filepath.Join(a.update.healthDir, "current.json")
 	a.update.channel = loadUpdateChannel(a.update.settingsDir)
+	a.update.prefs = loadUpdatePrefs(a.update.settingsDir)
 	a.update.state = updateStateResponse{
 		Status:           "idle",
 		Title:            "Update status",
@@ -203,6 +223,7 @@ func (a *application) initializeUpdater() error {
 			a.update.readySHA256 = strings.ToLower(offer.Asset.SHA256)
 			a.update.state.Downloaded = true
 			a.update.state.CanInstall = true
+			a.update.state.Phase = "ready"
 			a.update.state.Status = "ready"
 			a.update.state.Title = "Update ready"
 			a.update.state.Message = fmt.Sprintf("Installed %s. Version %s is downloaded and verified.", appVersion, offer.Version)
@@ -219,6 +240,11 @@ func (a *application) initializeUpdater() error {
 				cmp, err := compareVersions(left, right)
 				return err == nil && (cmp < 0 || (cmp != 0 && isTestVersion(left) && !isTestVersion(right)))
 			}
+			// Started by the update helper for this version: the page says
+			// "Now running <version>" once (rule 332).
+			if extractHealthToken(os.Args[1:]) != "" && record.Target == appVersion && record.From != "" && record.From != appVersion {
+				a.update.state.JustUpdatedFrom = record.From
+			}
 			if notice := installOutcomeNotice(record, appVersion, executable, time.Now(), older); notice != "" {
 				a.update.state.Notice = notice
 				a.update.state.InstallFailed = record.Target != ""
@@ -234,7 +260,19 @@ func (a *application) updateSnapshot() updateStateResponse {
 	defer a.update.mu.Unlock()
 	state := a.update.state
 	state.Notes = append([]string(nil), state.Notes...)
+	state.Details = append([]string(nil), state.Details...)
 	state.TestChannelOffered = testChannelOffered
+	now := time.Now()
+	state.AutoCheck = a.update.prefs.AutoCheck
+	state.Remind, state.RemindUntilUnixMs = a.update.prefs.remindState(now)
+	state.NextCheckUnixMs = 0
+	if state.AutoCheck && !a.update.lastAttempt.IsZero() {
+		next := a.update.lastAttempt.Add(updateCheckInterval)
+		if next.Before(now) {
+			next = now
+		}
+		state.NextCheckUnixMs = next.UnixMilli()
+	}
 	return state
 }
 
@@ -259,7 +297,13 @@ func (a *application) cleanupStaleUpdateFiles() {
 			continue
 		}
 		dir := filepath.Join(a.update.downloadsDir, entry.Name())
+		folder, err := holdLocalFolder(dir)
+		if err != nil {
+			continue
+		}
 		_ = os.Remove(filepath.Join(dir, stableExecutableName+".download"))
+		_ = os.Remove(filepath.Join(dir, stableExecutableName+".download.exe"))
+		folder.Close()
 		_ = os.Remove(dir) // removes empty directories only
 	}
 	if info, err := os.Stat(a.update.readyPath); err == nil && !info.IsDir() {
@@ -360,14 +404,23 @@ func (a *application) beginUpdateCheck(manual bool, focus bool) error {
 		return nil
 	}
 	cache, _ := a.readUpdateCache()
-	// Manual actions must honor server Retry-After and shared-IP rate limits too.
+	// A press honors only a wait that the server asked for (Retry-After, shared
+	// IP limits). The growing wait after failed checks, such as without
+	// internet, is for automatic checks (rule 529).
 	if cache != nil {
-		if until, err := time.Parse(time.RFC3339, cache.BackoffUntilUTC); err == nil && now.Before(until) {
+		wait := cache.BackoffUntilUTC
+		if manual {
+			wait = cache.ServerRetryUTC
+		}
+		if until, err := time.Parse(time.RFC3339, wait); err == nil && now.Before(until) {
 			a.update.state.Status = "cooldown"
 			a.update.state.Title = "Update checks paused"
 			a.update.state.Message = fmt.Sprintf("Installed %s. Check unavailable; retry after %s.", appVersion, uiClockSec(until))
 			return nil
 		}
+	}
+	if !manual && !a.update.prefs.AutoCheck {
+		return nil // automatic checks are turned off (rule 332); Check for updates still works
 	}
 	if !manual {
 		minimum := updateCheckInterval
@@ -454,7 +507,12 @@ func (a *application) performUpdateCheck(etag string, manual bool) {
 	var retryAfter time.Duration
 	var err error
 	var fresh manualCheckResult
-	if manual {
+	if updateTagsURL != "" {
+		manifest, etag, retryAfter, err = checkTags(a.updateClient(), updateTagsURL, appVersion, etag, resultCache.Manifest)
+		if err == nil {
+			resultCache.Manifest, resultCache.ETag = manifest, etag
+		}
+	} else if manual {
 		// Rule 304: no ETag, no-cache, and the releases API when the feed
 		// names nothing newer.
 		apiUntil, _ := time.Parse(time.RFC3339, resultCache.ReleaseAPIBackoffUntilUTC)
@@ -517,6 +575,10 @@ func (a *application) performUpdateCheck(etag string, manual bool) {
 	if err != nil {
 		resultCache.FailureCount = minInt(resultCache.FailureCount+1, 8)
 		backoff := time.Duration(1<<minInt(resultCache.FailureCount, 6)) * time.Minute
+		resultCache.ServerRetryUTC = ""
+		if retryAfter > 0 {
+			resultCache.ServerRetryUTC = now.Add(retryAfter).Format(time.RFC3339)
+		}
 		if retryAfter > backoff {
 			backoff = retryAfter
 		}
@@ -541,7 +603,7 @@ func (a *application) performUpdateCheck(etag string, manual bool) {
 		return
 	}
 	resultCache.FailureCount = 0
-	resultCache.BackoffUntilUTC = ""
+	resultCache.BackoffUntilUTC, resultCache.ServerRetryUTC = "", ""
 	resultCache.LastCheckedUTC = now.Format(time.RFC3339)
 	a.writeUpdateCache(resultCache)
 	// Retain single-flight ownership until the successful result is fully applied.
@@ -606,15 +668,25 @@ func (a *application) applyManifestState(stable, test *updateManifest, logResult
 	a.update.state.Available = offer
 	if offer {
 		a.update.state.Notes = updatePlainNotes(manifest.Notes)
+		a.update.state.Details = updatePlainNotes(manifest.Details)
 		a.update.state.ReadMore = manifest.ReadMore
+		a.update.state.Size = manifest.Asset.Size
 	} else {
+		a.update.state.Size = 0
 		a.update.state.Notes = nil
+		a.update.state.Details = nil
 		a.update.state.ReadMore = false
 	}
 	a.update.state.CanDownload = offer && !a.update.downloadInFlight
 	a.update.state.CanInstall = offer && a.update.readyVersion == manifest.Version && existingFile(a.update.readyPath) != ""
 	a.update.state.Downloaded = a.update.state.CanInstall
 	a.update.state.Progress = 0
+	if !a.update.downloadInFlight {
+		a.update.state.Phase, a.update.state.Received, a.update.state.Total = "", 0, 0
+		if a.update.state.CanInstall {
+			a.update.state.Phase = "ready"
+		}
+	}
 	if offer {
 		a.update.state.Status = "available"
 		a.update.state.Title = "Update available"
@@ -808,19 +880,33 @@ func (a *application) beginUpdateDownload() error {
 	a.update.state.Title = "Downloading " + manifest.Version
 	a.update.state.Message = "The update will not install or restart until you choose Install and restart."
 	a.update.state.Progress = 0
+	a.update.state.Phase = "download"
+	a.update.state.Received = 0
+	a.update.state.Total = manifest.Asset.Size
 	a.update.mu.Unlock()
 	go a.performUpdateDownload(*manifest)
 	return nil
 }
 
 func (a *application) performUpdateDownload(manifest updateManifest) {
-	versionDir := filepath.Join(a.update.downloadsDir, manifest.Version)
-	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+	downloads, err := holdLocalFolder(a.update.downloadsDir)
+	if err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
-	downloadPath := filepath.Join(versionDir, stableExecutableName+".download")
-	defer func() { _ = os.Remove(downloadPath); _ = os.Remove(versionDir) }()
+	defer downloads.Close()
+	versionDir := filepath.Join(a.update.downloadsDir, manifest.Version)
+	if err := os.Mkdir(versionDir, 0o700); err != nil && !os.IsExist(err) {
+		a.finishUpdateDownloadError(err)
+		return
+	}
+	versionFolder, err := holdLocalFolder(versionDir)
+	if err != nil {
+		a.finishUpdateDownloadError(err)
+		return
+	}
+	defer func() { versionFolder.Close(); _ = os.Remove(versionDir) }()
+	downloadPath := filepath.Join(versionDir, stableExecutableName+".download.exe")
 	client := a.updateClient()
 	downloadClient := *client
 	downloadClient.Timeout = 5 * time.Minute
@@ -841,11 +927,12 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 		a.finishUpdateDownloadError(errors.New("update download exceeded the maximum allowed size"))
 		return
 	}
-	output, err := os.Create(downloadPath)
+	output, err := createUpdateFile(versionFolder, downloadPath, false)
 	if err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
+	defer os.Remove(downloadPath)
 	hasher := sha256.New()
 	var written int64
 	buffer := make([]byte, 128*1024)
@@ -874,6 +961,7 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 			}
 			a.update.mu.Lock()
 			a.update.state.Progress = progress
+			a.update.state.Received = written
 			a.update.mu.Unlock()
 		}
 		if readErr != nil {
@@ -889,6 +977,9 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 		a.finishUpdateDownloadError(err)
 		return
 	}
+	a.update.mu.Lock()
+	a.update.state.Phase = "verifying"
+	a.update.mu.Unlock()
 	if written != manifest.Asset.Size {
 		a.finishUpdateDownloadError(fmt.Errorf("downloaded size %d did not match expected size %d", written, manifest.Asset.Size))
 		return
@@ -898,12 +989,21 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 		a.finishUpdateDownloadError(errors.New("downloaded SHA-256 did not match the trusted manifest"))
 		return
 	}
-	if err := validateDownloadedExecutable(downloadPath, manifest.Version); err != nil {
+	source, err := lockUpdateFile(downloadPath, manifest.Version, manifest.Asset.SHA256, manifest.Asset.Size)
+	if err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
-	_ = os.Remove(a.update.readyPath)
-	if err := copyFile(downloadPath, a.update.readyPath); err != nil {
+	defer source.Close()
+	if isAdministrator() {
+		ready, err := a.protectUpdateReady(a.update.readyDir)
+		if err != nil {
+			a.finishUpdateDownloadError(err)
+			return
+		}
+		defer ready.Close()
+	}
+	if err := writeUpdateCopy(source, a.update.readyPath, false); err != nil {
 		a.finishUpdateDownloadError(err)
 		return
 	}
@@ -920,6 +1020,7 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 	a.update.state.CanInstall = true
 	a.update.state.CanDownload = true
 	a.update.state.Progress = 100
+	a.update.state.Phase = "ready"
 	a.update.state.Status = "ready"
 	a.update.state.Title = "Update ready"
 	a.update.state.Message = manifest.Version + " is downloaded and verified."
@@ -931,6 +1032,7 @@ func (a *application) finishUpdateDownloadError(err error) {
 	a.update.mu.Lock()
 	a.update.downloadInFlight = false
 	a.update.state.Downloading = false
+	a.update.state.Phase, a.update.state.Received, a.update.state.Total = "", 0, 0
 	a.update.state.Status = "error"
 	a.update.state.Title = "Update download failed"
 	a.update.state.Message = err.Error()
@@ -941,21 +1043,15 @@ func (a *application) finishUpdateDownloadError(err error) {
 }
 
 func verifyUpdateFile(path string, manifest updateManifest) error {
-	info, err := os.Stat(path)
+	if len(manifest.Asset.SHA256) != 64 || manifest.Asset.Size <= 0 {
+		return errors.New("missing update checksum or size")
+	}
+	image, err := lockUpdateFile(path, manifest.Version, manifest.Asset.SHA256, manifest.Asset.Size)
 	if err != nil {
 		return err
 	}
-	if info.Size() != manifest.Asset.Size {
-		return errors.New("update size does not match the manifest")
-	}
-	hash, err := fileSHA256(path)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(hash, manifest.Asset.SHA256) {
-		return errors.New("update SHA-256 does not match the trusted manifest")
-	}
-	return validateDownloadedExecutable(path, manifest.Version)
+	image.Close()
+	return nil
 }
 
 func fileSHA256(path string) (string, error) {
@@ -1006,6 +1102,18 @@ func (a *application) installBlockReasonLocked() string {
 		return "A migration, restore or other step is running; install when it ends."
 	}
 	return ""
+}
+
+// updateSnapshotLocked is the update state for the window, with the step that
+// is in the way of an installation. Copies of migration plans alone are not:
+// the window offers to stop those. Caller holds a.mu.
+func (a *application) updateSnapshotLocked() updateStateResponse {
+	state := a.updateSnapshot()
+	copiesOnly := a.plans.copying != nil && !a.plans.copying.Cutover && !a.state.Running && a.criticalOperations == 1
+	if !a.installing && !copiesOnly {
+		state.InstallBlocked = a.installBlockReasonLocked()
+	}
+	return state
 }
 
 // stopPlanCopiesForInstall stops the running copy rounds of migration plans
@@ -1113,27 +1221,32 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 	if manifest == nil || validateManifest(manifest) != nil || readyVersion == "" || readyVersion != manifest.Version {
 		return errors.New("no verified update is ready to install")
 	}
-	if existingFile(readyPath) == "" {
-		return errors.New("the verified update file is missing")
+	if !strings.EqualFold(readyHash, manifest.Asset.SHA256) {
+		return errors.New("the update offer changed after download")
 	}
-	if err := validateDownloadedExecutable(readyPath, readyVersion); err != nil {
-		return err
-	}
-	actual, err := fileSHA256(readyPath)
+	readyDir, err := a.protectUpdateReady(filepath.Dir(readyPath))
 	if err != nil {
 		return err
 	}
-	if !strings.EqualFold(actual, readyHash) {
-		return errors.New("the ready update hash changed after verification")
-	}
-	if err := verifyUpdateFile(readyPath, *manifest); err != nil {
+	defer readyDir.Close()
+	candidate, err := lockUpdateFile(readyPath, readyVersion, readyHash, manifest.Asset.Size)
+	if err != nil {
 		return err
 	}
+	defer candidate.Close()
 	currentPath, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	currentPath, _ = filepath.Abs(currentPath)
+	currentPath, err = filepath.Abs(currentPath)
+	if err != nil {
+		return err
+	}
+	original, err := lockUpdateFile(currentPath, appVersion, "", 0)
+	if err != nil {
+		return fmt.Errorf("verify the installed application for rollback: %w", err)
+	}
+	defer original.Close()
 	token, err := randomToken(16)
 	if err != nil {
 		return err
@@ -1145,16 +1258,16 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 		"--expected-version", readyVersion,
 		"--expected-sha256", strings.ToLower(readyHash),
 		"--old-version", appVersion,
+		"--old-sha256", original.hash,
 		"--health-marker", healthPath,
 		"--health-token", token,
 		"--rollback", rollbackPath,
 		"--rollback-meta", rollbackMeta,
 		"--log", logPath,
 	}
-	command := exec.Command(readyPath, args...)
-	command.Dir = filepath.Dir(currentPath)
 	a.saveCurrentWindowGeometry()
-	if err := command.Start(); err != nil {
+	command, err := candidate.start(filepath.Dir(currentPath), args...)
+	if err != nil {
 		return fmt.Errorf("could not start the update installer: %w", err)
 	}
 	started = true
@@ -1169,6 +1282,10 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 	a.logUpdate("Started update installer PID=%d target=%s version=%s", command.Process.Pid, currentPath, readyVersion)
 	go func() {
 		time.Sleep(800 * time.Millisecond)
+		if a.update.exit != nil {
+			a.update.exit()
+			return
+		}
 		a.stopServer()
 	}()
 	return nil
@@ -1233,37 +1350,29 @@ func atomicReplaceFile(source, target string) error {
 	return nil
 }
 
-func restoreRollbackExecutable(rollbackPath, target string) error {
-	if existingFile(rollbackPath) == "" {
-		return errors.New("no rollback executable is available")
+// Keep the expected rollback identity in this process. The metadata beside
+// the backup is for diagnostics only and cannot authorize an executable.
+func restoreRollbackExecutable(rollbackPath, target string, expected rollbackMetadata) error {
+	if len(expected.SHA256) != 64 || !strings.EqualFold(expected.OriginalPath, target) {
+		return errors.New("rollback identity is missing or does not match the target")
 	}
-	metadataPath := filepath.Join(filepath.Dir(rollbackPath), "previous.json")
-	var meta rollbackMetadata
-	data, err := os.ReadFile(metadataPath)
-	if err != nil || json.Unmarshal(data, &meta) != nil || len(meta.SHA256) != 64 {
-		return errors.New("rollback checksum metadata is missing or malformed")
+	backup, err := lockUpdateFile(rollbackPath, expected.Version, expected.SHA256, 0)
+	if err != nil {
+		return fmt.Errorf("verify the rollback executable: %w", err)
 	}
-	hash, err := fileSHA256(rollbackPath)
-	if err != nil || !strings.EqualFold(hash, meta.SHA256) {
-		return errors.New("rollback executable checksum mismatch")
-	}
+	defer backup.Close()
 	temp := updateTempName(target, "rollback", os.Getpid())
-	_ = os.Remove(temp)
-	if err := copyFile(rollbackPath, temp); err != nil {
-		_ = os.Remove(temp)
-		notifyShellReplaced(temp, target)
+	replacement, err := stageUpdateCopy(backup, temp, true)
+	if err != nil {
 		return err
 	}
-	if err := atomicReplaceFile(temp, target); err != nil {
-		_ = os.Remove(temp)
-		notifyShellReplaced(temp, target)
-		return err
-	}
-	notifyShellReplaced(temp, target)
-	return nil
+	defer notifyShellReplaced(temp, target)
+	defer replacement.close()
+	return replacement.replace(target)
 }
 
 func runUpdateHelper(args []string) int {
+	loadStrictSecurity()
 	values := map[string]string{}
 	for i := 0; i < len(args); i++ {
 		if strings.HasPrefix(args[i], "--") && i+1 < len(args) {
@@ -1276,13 +1385,14 @@ func runUpdateHelper(args []string) int {
 	expectedVersion := values["--expected-version"]
 	expectedHash := strings.ToLower(values["--expected-sha256"])
 	oldVersion := values["--old-version"]
+	oldHash := values["--old-sha256"]
 	healthMarkerPath := values["--health-marker"]
 	healthToken := values["--health-token"]
 	rollbackPath := values["--rollback"]
 	rollbackMetaPath := values["--rollback-meta"]
 	logPath := values["--log"]
 
-	if healthToken == "" || target == "" || expectedVersion == "" || expectedHash == "" || healthMarkerPath == "" || rollbackPath == "" || rollbackMetaPath == "" || logPath == "" {
+	if healthToken == "" || !filepath.IsAbs(target) || oldVersion == "" || expectedVersion == "" || len(expectedHash) != 64 || healthMarkerPath == "" || rollbackPath == "" || rollbackMetaPath == "" || logPath == "" {
 		return 2
 	}
 	stagedPath, err := os.Executable()
@@ -1306,7 +1416,20 @@ func runUpdateHelper(args []string) int {
 		helperLog(logPath, "Install result: %s (code %d)", status, code)
 		return code
 	}
-	priorProfile := previousBrowserProfile(parentPID, target)
+	// The old copy is already closing, so a refused update still waits for
+	// it below and opens it again.
+	staged, stagedErr := lockUpdateFile(stagedPath, expectedVersion, expectedHash, 0)
+	if stagedErr == nil {
+		defer staged.Close()
+	}
+	// The native progress window stays up until the new version's window
+	// is confirmed (or the old one is back), like Network Toolkit's updater.
+	progress := startUpdateProgressWindow(expectedVersion)
+	defer progress.Close()
+	priorProfile := ""
+	if !driveOnly {
+		priorProfile = previousBrowserProfile(parentPID, target)
+	}
 	if priorProfile != "" {
 		time.Sleep(150 * time.Millisecond) // allow the install POST response to finish
 		if err := closeScopedBrowser(priorProfile); err != nil {
@@ -1334,114 +1457,94 @@ func runUpdateHelper(args []string) int {
 	// again: the person is never left with no application.
 	restartOriginal := true
 	defer func() {
-		if restartOriginal && parentPID > 0 && existingFile(target) != "" {
-			cmd := exec.Command(target)
-			cmd.Dir = filepath.Dir(target)
-			_ = cmd.Start()
+		if restartOriginal && parentPID > 0 {
+			if _, err := reopenPreviousApplication(target, oldVersion, oldHash); err != nil {
+				helperLog(logPath, "Could not restart the previous version: %v", err)
+			}
 		}
 	}()
-	if parentPID > 0 {
+	if parentPID > 0 && !driveOnly {
 		closeOrphanedApplicationBrowsers()
 	}
-	if err := validateDownloadedExecutable(stagedPath, expectedVersion); err != nil {
-		return fail(5, oldVersion, err.Error(), "Staged update validation failed: %v", err)
+	progress.Set("Checking the update...")
+	if stagedErr != nil {
+		return fail(5, oldVersion, stagedErr.Error(), "Staged update validation failed: %v", stagedErr)
 	}
-	actualHash, err := fileSHA256(stagedPath)
-	if err != nil || !strings.EqualFold(actualHash, expectedHash) {
-		return fail(6, oldVersion, "", "Staged update hash validation failed. actual=%s err=%v", actualHash, err)
+	// Legacy helpers did not receive the old digest. Derive it only from
+	// an authenticated, version-matched application on the first read.
+	original, err := lockUpdateFile(target, oldVersion, oldHash, 0)
+	if err != nil {
+		return fail(10, oldVersion, err.Error(), "Could not verify the original for rollback: %v", err)
 	}
-	targetDir := filepath.Dir(target)
-	tempTarget := updateTempName(target, "update", os.Getpid())
-	_ = os.Remove(tempTarget)
-	// Whether the replace succeeds or fails, the transient file is gone when
-	// the helper ends: tell Explorer so no ghost icon of it stays behind.
-	defer func() {
-		_ = os.Remove(tempTarget)
-		notifyShellReplaced(tempTarget, target)
-	}()
-	sleep := func(d time.Duration) { time.Sleep(d) }
-	if tries, err := retryFileOperation(func() error { return copyFile(stagedPath, tempTarget) }, fileLockBudget, sleep); err != nil {
-		_ = os.Remove(tempTarget)
-		return fail(7, oldVersion, err.Error(), "Could not stage update on target filesystem after %d tries: %v", tries, err)
-	}
-	if err := validateDownloadedExecutable(tempTarget, expectedVersion); err != nil {
-		_ = os.Remove(tempTarget)
-		return fail(8, oldVersion, err.Error(), "Target-filesystem staging validation failed: %v", err)
-	}
-	copiedHash, hashErr := fileSHA256(tempTarget)
-	if hashErr != nil || !strings.EqualFold(copiedHash, expectedHash) {
-		_ = os.Remove(tempTarget)
-		return fail(8, oldVersion, "", "Target filesystem hash mismatch")
-	}
-	if err := os.MkdirAll(filepath.Dir(rollbackPath), 0o755); err != nil {
-		_ = os.Remove(tempTarget)
+	oldHash = original.hash
+	defer original.Close()
+	if err := os.MkdirAll(filepath.Dir(rollbackPath), 0700); err != nil {
 		return fail(9, oldVersion, err.Error(), "Could not create rollback directory: %v", err)
 	}
-	if existingFile(target) == "" {
-		_ = os.Remove(tempTarget)
-		return fail(10, oldVersion, "the installed executable is missing", "Original target is missing")
+	if err := writeUpdateCopy(original, rollbackPath, false); err != nil {
+		return fail(10, oldVersion, err.Error(), "Could not save the original for rollback: %v", err)
 	}
-	if existingFile(target) != "" {
-		oldHash, err := fileSHA256(target)
-		if err != nil {
-			return fail(10, oldVersion, err.Error(), "Could not read the installed executable for rollback: %v", err)
-		}
-		rollbackTemp := rollbackPath + ".tmp"
-		defer os.Remove(rollbackTemp)
-		if err := copyFile(target, rollbackTemp); err != nil {
-			_ = os.Remove(tempTarget)
-			return fail(10, oldVersion, err.Error(), "Could not create rollback copy: %v", err)
-		}
-		copiedHash, err := fileSHA256(rollbackTemp)
-		if err != nil || !strings.EqualFold(copiedHash, oldHash) {
-			_ = os.Remove(tempTarget)
-			return fail(10, oldVersion, "", "Rollback copy checksum mismatch")
-		}
-		if err := atomicReplaceFile(rollbackTemp, rollbackPath); err != nil {
-			_ = os.Remove(tempTarget)
-			return fail(10, oldVersion, err.Error(), "Could not commit rollback copy: %v", err)
-		}
-		meta := rollbackMetadata{Version: oldVersion, OriginalPath: target, CreatedAtUTC: time.Now().UTC().Format(time.RFC3339), SHA256: oldHash}
-		if data, err := json.MarshalIndent(meta, "", "  "); err == nil {
-			_ = os.WriteFile(rollbackMetaPath, data, 0o644)
-		}
+	meta := rollbackMetadata{Version: oldVersion, OriginalPath: target, CreatedAtUTC: time.Now().UTC().Format(time.RFC3339), SHA256: oldHash}
+	if err := saveRollbackMetadata(rollbackMetaPath, meta); err != nil {
+		return fail(10, oldVersion, err.Error(), "Could not record rollback metadata: %v", err)
 	}
+
+	tempTarget := updateTempName(target, "update", os.Getpid())
+	sleep := func(d time.Duration) { time.Sleep(d) }
+	progress.Set("Installing the verified update...")
+	var replacement *stagedUpdateFile
+	if tries, err := retryFileOperation(func() error {
+		var e error
+		replacement, e = stageUpdateCopy(staged, tempTarget, true)
+		return e
+	}, fileLockBudget, sleep); err != nil {
+		return fail(7, oldVersion, err.Error(), "Could not stage the verified update after %d tries: %v", tries, err)
+	}
+	defer func() {
+		if replacement != nil {
+			replacement.close()
+			notifyShellReplaced(tempTarget, target)
+		}
+	}()
+	original.Close() // Only now allow Windows to replace this target.
+
 	_ = os.Remove(healthMarkerPath)
 	// Endpoint protection can hold the old executable (or the new file it is
 	// scanning) open for a few seconds after the old copy exits.
-	if tries, err := retryFileOperation(func() error { return atomicReplaceFile(tempTarget, target) }, fileLockBudget, sleep); err != nil {
-		_ = os.Remove(tempTarget)
+	if tries, err := retryFileOperation(func() error { return replacement.replace(target) }, fileLockBudget, sleep); err != nil {
 		return fail(11, oldVersion, err.Error(), "Could not atomically replace application after %d tries: %v", tries, err)
 	} else if tries > 1 {
 		helperLog(logPath, "Replaced the application after %d tries (the file was briefly held open)", tries)
 	}
-	// Check what is now on disk, not what was copied: security software can
-	// restore or quarantine the file right after the replace.
-	if installedHash, err := fileSHA256(target); err != nil || !strings.EqualFold(installedHash, expectedHash) {
-		helperLog(logPath, "Installed file does not match the update. actual=%s err=%v", installedHash, err)
-		if restoreErr := restoreRollbackExecutable(rollbackPath, target); restoreErr != nil {
-			helperLog(logPath, "Rollback restore after mismatch failed: %v", restoreErr)
+	// Reacquire the installed file without write/delete sharing. Verify
+	// it again under that lock and hold it through process creation.
+	replacement.close()
+	replacement = nil
+	notifyShellReplaced(tempTarget, target)
+	progress.Set("Starting the updated app...")
+	installed, err := lockUpdateFile(target, expectedVersion, expectedHash, staged.size)
+	if err != nil {
+		helperLog(logPath, "Installed update verification failed: %v", err)
+		if restoreErr := restoreRollbackExecutable(rollbackPath, target, meta); restoreErr != nil {
 			return fail(13, oldVersion, restoreErr.Error(), "Installed file mismatch and rollback failed")
 		}
-		return fail(14, oldVersion, "", "Installed file mismatch; previous version restored")
+		return fail(14, oldVersion, err.Error(), "Installed file mismatch; previous version restored")
 	}
-	helperLog(logPath, "Installed file verified as %s (SHA-256 %s)", expectedVersion, expectedHash)
-	notifyShellReplaced(tempTarget, target)
-	launchArgs := []string{"--health-token", healthToken}
-
 	restartOriginal = false
-	launch := exec.Command(target, launchArgs...)
-	launch.Dir = targetDir
-	if err := launch.Start(); err != nil {
+	launch, err := installed.start(filepath.Dir(target), "--health-token", healthToken)
+	installed.Close()
+	if err != nil {
 		helperLog(logPath, "Could not relaunch updated application: %v", err)
-		if restoreErr := restoreRollbackExecutable(rollbackPath, target); restoreErr == nil {
-			_ = exec.Command(target).Start()
-		} else {
+		if restoreErr := restoreRollbackExecutable(rollbackPath, target, meta); restoreErr != nil {
 			return fail(13, oldVersion, restoreErr.Error(), "Rollback restore after launch failure also failed: %v", restoreErr)
+		}
+		if _, restoreErr := reopenPreviousApplication(target, oldVersion, oldHash); restoreErr != nil {
+			return fail(16, oldVersion, restoreErr.Error(), "Rollback relaunch failed: %v", restoreErr)
 		}
 		return fail(12, oldVersion, err.Error(), "Updated application could not start")
 	}
 	helperLog(logPath, "Updated application launched. PID=%d", launch.Process.Pid)
+	progress.Set("Waiting for the updated window to open...")
 	healthDeadline := time.Now().Add(helperHealthTimeout)
 	healthy := false
 	var healthySince time.Time
@@ -1476,14 +1579,14 @@ func runUpdateHelper(args []string) int {
 		return 0
 	}
 	helperLog(logPath, "Healthy startup was not confirmed within %s; rolling back.", helperHealthTimeout)
+	progress.Set("The new version did not open in time. Putting the previous version back...")
 	terminateProcessTree(launch.Process.Pid)
 	time.Sleep(500 * time.Millisecond)
-	if _, err := retryFileOperation(func() error { return restoreRollbackExecutable(rollbackPath, target) }, fileLockBudget, sleep); err != nil {
+	if _, err := retryFileOperation(func() error { return restoreRollbackExecutable(rollbackPath, target, meta) }, fileLockBudget, sleep); err != nil {
 		return fail(13, oldVersion, err.Error(), "Rollback restore failed: %v", err)
 	}
-	rollbackLaunch := exec.Command(target)
-	rollbackLaunch.Dir = targetDir
-	if err := rollbackLaunch.Start(); err != nil {
+	rollbackLaunch, err := reopenPreviousApplication(target, oldVersion, oldHash)
+	if err != nil {
 		return fail(16, oldVersion, err.Error(), "Rollback relaunch failed: %v", err)
 	}
 	helperLog(logPath, "Previous version restored and relaunched. PID=%d", rollbackLaunch.Process.Pid)
@@ -1689,4 +1792,32 @@ func (a *application) cleanupAfterHealthyUpdate() {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// setUpdatePrefs changes Automatic update checks and Remind me tomorrow
+// (rule 332). Turning automatic checks back on lets the next tick check.
+func (a *application) setUpdatePrefs(autoCheck *bool, remind *string) error {
+	a.update.mu.Lock()
+	prefs := a.update.prefs
+	a.update.mu.Unlock()
+	if autoCheck != nil {
+		prefs.AutoCheck = *autoCheck
+	}
+	if remind != nil {
+		next, err := prefs.remindLater(*remind, time.Now())
+		if err != nil {
+			return err
+		}
+		prefs = next
+	}
+	if err := saveUpdatePrefs(a.update.settingsDir, prefs); err != nil {
+		return fmt.Errorf("The update settings could not be saved: %w", err)
+	}
+	a.update.mu.Lock()
+	a.update.prefs = prefs
+	a.update.mu.Unlock()
+	if autoCheck != nil {
+		a.logUpdate("Automatic update checks turned %s", map[bool]string{true: "on", false: "off"}[prefs.AutoCheck])
+	}
+	return nil
 }

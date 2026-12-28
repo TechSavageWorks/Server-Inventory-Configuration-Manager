@@ -163,7 +163,8 @@ func vsSDKey(sd vsSD) string {
 // vsSecHashVersion changes whenever vsSDKey or the hash changes, so a
 // console and an agent of different versions never compare hashes made
 // differently (the console then checks over the network instead).
-const vsSecHashVersion = 1
+// 2: the descriptor is read as the volume stores it (rule 438).
+const vsSecHashVersion = 2
 
 // vsSDHash is the short hash the old server's agent sends for every item.
 func vsSDHash(sd vsSD) string {
@@ -286,7 +287,10 @@ func (e *vsSecStillDiffers) Error() string {
 //     (which a plain write clears), an inheriting write of those lists
 //     follows: the copy's inherited entries now equal the old server's, so
 //     the merge it does gives exactly the old server's list with the bit;
-//  3. it is read back and compared; what still differs is reported with
+//  3. a plain write of no auditing at all leaves the copy blocking the
+//     parent folder's auditing, and drops the access list's automatically-
+//     inherited bit, so an inheriting write of no auditing follows it;
+//  4. it is read back and compared; what still differs is reported with
 //     the parts in plain words.
 //
 // Neither write walks the tree (SetKernelObjectSecurity on one open handle
@@ -316,7 +320,11 @@ func vsFixSecurity(f vsSecFixer, repair bool) (fixed bool, err error) {
 	if vsSDDiffParts(want, got) == 0 {
 		return true, nil
 	}
-	if auto := vsSDAutoParts(want) & (vsPartDACL | vsPartSACL); auto != 0 {
+	auto := vsSDAutoParts(want) & (vsPartDACL | vsPartSACL)
+	if vsNoAuditing(want) && vsSDDiffParts(want, got)&vsPartSACL != 0 {
+		auto |= vsPartSACL
+	}
+	if auto != 0 {
 		if err := f.Apply(want, auto, true); err != nil {
 			return false, err
 		}
@@ -328,6 +336,12 @@ func vsFixSecurity(f vsSecFixer, repair bool) (fixed bool, err error) {
 		}
 	}
 	return false, &vsSecStillDiffers{Parts: vsSDDiff(want, got), Fixed: true}
+}
+
+// vsNoAuditing: the item has no auditing of its own and none is blocked.
+func vsNoAuditing(sd vsSD) bool {
+	c := vsSDCanonOf(sd).SACL
+	return c.None && !c.Protected
 }
 
 // vsSecFile is one item's hash in a folder (a file, or a link that is not
@@ -422,7 +436,7 @@ func vsSecSweepUsable(p vsPair, scope string) (bool, string) {
 		return false, "no comparison of every item's permissions was made before the cutover"
 	case !s.Complete:
 		return false, "the last comparison of every item's permissions did not finish"
-	case s.Through.ID == "" || s.Through.Next <= 0:
+	case s.Through.ID == "" || s.Through.Next < 0: // a new journal is at 0 (rule 385)
 		return false, "the old drive's change journal position was not known when every item was compared"
 	case scope != "" && s.Through.Scope != "" && s.Through.Scope != scope:
 		return false, "the drive mapping changed after every item was compared"
@@ -436,7 +450,41 @@ func vsSecSweepDue(p vsPair, now time.Time) bool {
 		return false
 	}
 	s := p.SecSweep
-	return s == nil || !s.Complete || now.Sub(s.At) >= vsSecSweepEvery
+	if s == nil || !s.Complete || now.Sub(s.At) >= vsSecSweepEvery {
+		return true
+	}
+	// Made without a journal position, or before the journal was made anew:
+	// a cutover could not go on from it (rule 438).
+	return p.Journal.ID != "" && s.Through.ID != p.Journal.ID && now.Sub(s.At) >= vsSecSweepAgain
+}
+
+// vsSecSweepAgain is how long after a comparison that no cutover can go on
+// from the next one waits.
+const vsSecSweepAgain = time.Hour
+
+// lcPermsFirst says whether a cutover compares every permission of p before
+// the old server's services stop (rule 438). usable: a comparison is there
+// and the journal reads from it. Without a journal the comparison of the
+// files method runs after the stop anyway; the disk method has only this one.
+func lcPermsFirst(p vsPair, usable, journal, files bool, mode string, now time.Time) bool {
+	if p.Dest == "" || !strings.EqualFold(p.FileSystem, "NTFS") || p.LastOK.IsZero() || p.StagePending || usable {
+		return false
+	}
+	if files {
+		return journal && vsVerifyMode(mode) != vsVerifyDowntime
+	}
+	s := p.SecSweep
+	return journal || s == nil || !s.Complete || now.Sub(s.At) >= 10*time.Minute || now.Before(s.At)
+}
+
+// lcPermsUnsure is the warning for a data drive of which only a part of the
+// permissions was checked at the cutover: what may be missing, and why.
+func lcPermsUnsure(p vsPair, why string) string {
+	L := strings.ToUpper(p.Letter) + ":"
+	if s := p.SecSweep; s != nil && s.Complete {
+		return "Permissions on " + L + " that someone changed after " + uiWhen(s.At) + " may be missing on the moved server, because " + why + ". Only the top folder and the last changes were checked after that."
+	}
+	return "Permissions on " + L + " were not compared whole, because " + why + ". Only the top folder and the last changes were checked, so others may differ."
 }
 
 // vsSecJournalPaths picks what the cutover compares from the journal read

@@ -326,6 +326,9 @@ func TestNoSyncWhileANewVMMayRunOnTheCopies(t *testing.T) {
 			t.Fatalf("still blocked %+v %+v", v, v.Leftover)
 		}
 		runner.mu.Unlock()
+		// The cutover left the old VM off, which holds copies (rule 569);
+		// it runs again.
+		runner.SetDown(plan.ID, "vm-app01", vmOldVMRead{PowerState: "poweredOn"}, "")
 		runner.Sweep()
 		fake.mu.Lock()
 		if len(fake.rounds) == rounds {

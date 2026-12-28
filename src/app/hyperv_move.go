@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -486,8 +487,19 @@ func hypervKeepReferencePoint(request hypervMoveRequest, checkpoint *hypervCheck
 	return true
 }
 
+// hypervCheckpointDisk is the name Hyper-V gives a disk's checkpoint file,
+// in the disk's own folder: the disk's name, an ID, and .avhdx.
+var hypervCheckpointDisk = regexp.MustCompile(`(?i)(?:_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})+\.a(vhdx?)$`)
+
+// hypervBaseDisk names the disk a checkpoint file belongs to.
+func hypervBaseDisk(path string) string {
+	return strings.ToLower(hypervCheckpointDisk.ReplaceAllString(path, ".$1"))
+}
+
 // hypervOrderDisks puts the VM's disks in inventory order and refuses when
-// they no longer match what was read.
+// they no longer match what was read. A checkpoint made or removed since the
+// read (by a copy, a backup or a person) changes the file a disk runs on, not
+// the disk (rule 566).
 func hypervOrderDisks(state *hypervVMState, order []string) error {
 	if len(order) == 0 {
 		return nil
@@ -500,7 +512,7 @@ func hypervOrderDisks(state *hypervVMState, order []string) error {
 	for _, path := range order {
 		found := false
 		for index, disk := range state.Disks {
-			if !used[index] && strings.EqualFold(disk.Path, path) {
+			if !used[index] && hypervBaseDisk(disk.Path) == hypervBaseDisk(path) {
 				ordered, used[index], found = append(ordered, disk), true, true
 				break
 			}

@@ -189,18 +189,20 @@ func (a *application) runMoveRound(ctx context.Context, inventory *vmInventory, 
 		return a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
 	}
 	if vm.Source != vmSourceHyperV {
-		if !request.Cutover {
-			// While VMware Tools still answers, keep the guest's network
-			// settings to put back after the cutover (nothing runs in the VM).
-			a.saveVCenterCapture(vm, log)
-		}
+		// While VMware Tools still answers, keep the guest's network
+		// settings to put back after the cutover (nothing runs in the VM).
+		a.saveCaptureForRound(vm, request.Cutover, log)
 		return vmMoveRound(ctx, options, request, log)
 	}
-	if !request.Cutover {
-		// The same for a Hyper-V VM, from what its integration services
-		// report to the host.
-		a.saveVCenterCapture(vm, log)
-	}
+	// The same for a Hyper-V VM, from what its integration services report to
+	// the host.
+	a.saveCaptureForRound(vm, request.Cutover, log)
+	return a.hypervRoundFor(ctx, inventory, vm, request, log)
+}
+
+// hypervRoundFor copies one Hyper-V VM from its host to request's copy
+// folder, which may be a folder of this computer or of another host.
+func (a *application) hypervRoundFor(ctx context.Context, inventory *vmInventory, vm vmMachine, request vmMoveRequest, log func(string)) (*vmMoveResult, error) {
 	order := []string{}
 	for _, disk := range vm.Disks {
 		if disk.RDM != "" {
@@ -208,9 +210,27 @@ func (a *application) runMoveRound(ctx context.Context, inventory *vmInventory, 
 		}
 		order = append(order, disk.File)
 	}
+	if err := a.hypervSourceReach(inventory, vm); err != nil {
+		return nil, err
+	}
 	return hypervMoveRound(ctx, a.hypervHostFor(hypervHostOf(inventory, vm), log), hypervMoveRequest{
 		VMID: vm.ID, Name: vm.Name, CopyFolder: request.CopyFolder, Cutover: request.Cutover, DiskOrder: order, NewSink: request.NewSink, Progress: request.Progress, Throttle: request.Throttle,
 		Space: request.Space, SpaceOwner: request.SpaceOwner, TargetVolume: request.TargetVolume, Volumes: pgLocalPathVolumes,
 		TrackFolder: request.RecordFolder, Points: request.Points,
 	}, log)
+}
+
+// hypervSourceHosts checks the old hosts of the chosen VMs (hyperv_reach.go).
+func (a *application) hypervSourceHosts(inventory *vmInventory, vms []vmMachine) []hypervReachHost {
+	return hypervSourceHostsWith(inventory, vms, a.hypervIsLocal)
+}
+
+// hypervSourceReach refuses a round whose old host cannot be read.
+func (a *application) hypervSourceReach(inventory *vmInventory, vm vmMachine) error {
+	for _, host := range a.hypervSourceHosts(inventory, []vmMachine{vm}) {
+		if host.Error != "" {
+			return errors.New(host.Error)
+		}
+	}
+	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -20,6 +21,8 @@ type lcOffFake struct {
 	agent  string
 	stages []lcStage
 	notes  string
+	// restarted: the agent says that Windows started again.
+	restarted bool
 }
 
 func (f *lcOffFake) Shutdown() error {
@@ -31,7 +34,7 @@ func (f *lcOffFake) Shutdown() error {
 	now := func() time.Time { return *f.clock }
 	sleep := func(d time.Duration) { *f.clock = f.clock.Add(d) }
 	agent := func(string) string { return f.agent }
-	note, err := f.r.offWait(lcOffWatch{Probe: f.probe, Agent: agent, Stage: func(s lcStage) { f.stages = append(f.stages, s) }, Sleep: sleep, Now: now}, func() lcOffPower { return f.power })
+	note, err := f.r.offWait(lcOffWatch{Probe: f.probe, Agent: agent, Restarted: func(string) (bool, bool) { return f.restarted, f.restarted }, Stage: func(s lcStage) { f.stages = append(f.stages, s) }, Sleep: sleep, Now: now}, func() lcOffPower { return f.power })
 	if err == nil {
 		f.notes = note
 	}
@@ -287,5 +290,61 @@ func TestShutdownWaitForceOffAVM(t *testing.T) {
 	}
 	if _, err := lcForceOffVM(context.Background(), nil, "OLD01", fake); err == nil {
 		t.Fatal("no VM known must be refused")
+	}
+}
+
+// Rule 403: Prepare works while the last checks run, and the restart waits
+// for them. An answer in between stops it.
+func TestTheOldServerIsStillCheckedThreeTimesBeforeTheRestart(t *testing.T) {
+	for answersAt, want := range map[int]int{0: lcOffChecks - 1, 1: 1, 2: 2} {
+		// Each check starts 10 seconds after the one before, whose own four
+		// seconds count (rule 441).
+		first := time.Date(2026, 12, 24, 0, 0, 48, 0, time.UTC)
+		c := &lcQuickClock{at: first.Add(4 * time.Second)}
+		probes := 0
+		m := lcOffRest(func() string {
+			probes++
+			if !c.at.Equal(first.Add(time.Duration(probes) * lcOffEvery)) {
+				t.Errorf("check %d at %s", probes, c.at.Sub(first))
+			}
+			c.Sleep(4 * time.Second)
+			if probes == answersAt {
+				return "file sharing on 192.0.2.10"
+			}
+			return ""
+		}, first, lcOffEvery, c.Sleep, c.Now)
+		got := m.Wait()
+		if (got != "") != (answersAt > 0) || probes != want {
+			t.Fatalf("answer at %d: %q after %d checks", answersAt, got, probes)
+		}
+	}
+	if (*lcOffMore)(nil).Wait() != "" {
+		t.Fatal("nothing left to wait for")
+	}
+}
+
+func TestTheOldServersNamesAreLookedUpAtTheSameTime(t *testing.T) {
+	both := make(chan struct{})
+	var once sync.Mutex
+	asked := 0
+	lookup := func(host string) []string {
+		once.Lock()
+		if asked++; asked == 2 {
+			close(both)
+		}
+		once.Unlock()
+		select {
+		case <-both:
+		case <-time.After(5 * time.Second):
+			t.Error("one name waited for the other")
+		}
+		return map[string][]string{"old.example.com": {"192.0.2.20", "127.0.0.1"}, "OLD": {"192.0.2.10", "192.0.2.20"}}[host]
+	}
+	if got := strings.Join(lcAddresses([]string{"old.example.com", "OLD"}, lookup), " "); got != "192.0.2.10 192.0.2.20" {
+		t.Fatal(got)
+	}
+	none := func(string) []string { return nil }
+	if got := lcAddresses([]string{"192.0.2.30", "old"}, none); len(got) != 1 || got[0] != "192.0.2.30" || lcAddresses([]string{"old", "OLD"}, none) != nil {
+		t.Fatal(got)
 	}
 }

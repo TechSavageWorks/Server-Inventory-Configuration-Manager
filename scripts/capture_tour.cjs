@@ -14,6 +14,7 @@
 const {chromium}=require('playwright');
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const ROOT=path.resolve(__dirname,'..'),DOCS=path.join(ROOT,'docs'),TOUR=path.join(DOCS,'tour'),SHOTS=path.join(TOUR,'shots');
+const PAGES=4;// shots captured at the same time
 const W=1440,H=900,MOVE_LIMIT=6;// percent of the image a pin may move before --check reports it (a warning: fonts differ between computers, so the same layout can wrap differently in CI)
 
 function readSteps(){const t=fs.readFileSync(path.join(TOUR,'steps.js'),'utf8');return JSON.parse(t.slice(t.indexOf('=')+1).trim().replace(/;\s*$/,''));}
@@ -33,9 +34,13 @@ async function tool(p,id){
  if(id==='compare'){await p.keyboard.press('Alt+3');await p.locator('#repSubtabs [data-rep-view="compare"]').click();await sleep(900);return;}
  await p.keyboard.press(disc.includes(id)?'Alt+1':'Alt+2');
  if(id==='server'||id==='others'||id==='collection'){await p.locator('#discoveryNav [data-tool="server"]').click();await p.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();}
- else if(id==='servers'||id==='plans'){await p.locator('#migrationNav [data-tool="servers"]').click();await p.locator('.tool-pane.active [data-plans-mode="'+id+'"]').click();}
- else if(id==='shares'||id==='files'){await p.evaluate(()=>{var d=document.getElementById('migMoreTools');if(d&&!d.open){d.open=true;}});await p.locator('#migrationNav [data-tool="shares"]').click();await p.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();}
- else{if(!disc.includes(id)){await p.evaluate(t=>{var d=document.getElementById('migMoreTools');if(d&&!d.open&&d.querySelector('[data-tool="'+t+'"]')){d.open=true;}},id);}await p.locator('[data-tool="'+id+'"]').click();}
+ else if(id==='servers'){await p.locator('#migrationNav [data-tool="servers"]').click();}
+ // Plan settings and History open as a drawer from the Plans toolbar (rule 324).
+ else if(id==='plans'||id==='history'){await p.locator('#migrationNav [data-tool="servers"]').click();await p.evaluate(i=>{const b=document.querySelector('#asToolbar [data-sd-drawer="'+i+'"]');b.classList.remove('sd-no-plans');b.click();},id);await p.waitForSelector('#'+(id==='plans'?'tabPlans':'tabHistory')+'.sd-pane-drawer');}
+ else if(id==='shares'||id==='files'){await p.evaluate(()=>document.querySelector('#migrationNav [data-tool="shares"]').click());await p.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();}
+ // Tools no longer listed in the left bar open the way Ctrl+K, New migration and Tasks do.
+ else if(!disc.includes(id)&&await p.locator('#migMoreTools [data-tool="'+id+'"]').count()){await p.evaluate(t=>document.querySelector('#migMoreTools [data-tool="'+t+'"]').click(),id);}
+ else{await p.locator((disc.includes(id)?'#discoveryNav':'#migrationNav')+' [data-tool="'+id+'"]').click();}
  await sleep(900);
 }
 async function tab(p,n){await p.keyboard.press('Alt+'+n);await sleep(700);}
@@ -105,13 +110,15 @@ R['hyperv-utilization']={go:async p=>{await tool(p,'environment');await p.evalua
 R['vmware-readiness']={go:async p=>{await tool(p,'environment');await p.locator('#vmObjTabs').getByText(/^VMs/).first().click();await sleep(900);await scrollTo(p,'#vmCountsTitle',true);}};
 R['vmware-report']={doc:'demo/files/VMware-Readiness-Report.html',screen:'Readiness report (HTML, also Word and PDF)',go:async p=>{}};
 R['new-migration']={go:async p=>{await tool(p,'wizard');await p.locator('[data-nw-source="vms"]').click();await sleep(1000);
- for(const n of ['APP02','BR-APP01']){await p.locator('#nwVmList tr').filter({hasText:n}).locator('input[type=checkbox]').first().check();await sleep(300);}}};
+ for(const n of ['APP02','BR-APP01']){await p.locator('#nwVmList tr').filter({hasText:n}).locator('input[type=checkbox]').first().check();await sleep(300);}
+ await p.evaluate(()=>document.querySelector('#nwVmOff').scrollIntoView({block:'end'}));await sleep(300);}};
 R['new-migration-where']={go:async p=>{await R['new-migration'].go(p);await click(p,'#nwNext');await sleep(1000);await click(p,'[data-nw-target="here"]');await sleep(1200);}};
-R['new-migration-how']={go:async p=>{await R['new-migration-where'].go(p);await click(p,'#nwNext');await sleep(1500);await scrollTo(p,'#nwMarkSource');}};
+R['new-migration-how']={go:async p=>{await R['new-migration-where'].go(p);await click(p,'#nwNext');await sleep(1500);}};
+R['new-migration-options']={go:async p=>{await R['new-migration-how'].go(p);await scrollTo(p,'#nwMarkSource');}};
 R['new-migration-review']={go:async p=>{await R['new-migration-how'].go(p);await click(p,'#nwNext');await sleep(1500);await click(p,'#nwNext');await sleep(2000);}};
 R['new-migration-status']={go:async p=>{await R['new-migration-review'].go(p);await p.locator('#nwConfirmTick').check();await sleep(400);await click(p,'#nwNext');await sleep(6000);}};
 R['migration-plans']={go:async p=>{await tool(p,'plans');}};
-R['migration-plans-waves']={go:async p=>{await tool(p,'plans');await p.locator('#mpRows tr').filter({hasText:'DC01'}).first().click();await sleep(400);await scrollTo(p,'#mpGoBar',true);}};
+R['migration-plans-actions']={go:async p=>{await tool(p,'plans');await scrollTo(p,'#mpPlanGroup');}};
 R['plan-rolling']={go:async p=>{await tool(p,'plan');await p.locator('#vmScenarios input[type=radio]').nth(1).check();await sleep(1500);await scrollTo(p,'#vmCapacityTitle',true);}};
 R['recorded-hosts']={go:async p=>{await tool(p,'hosts');await sleep(1200);await click(p,'#haTiles [data-ha-filter="removed"]');await click(p,'#haBody [data-ha-open]');await sleep(800);}};
 R['directory']={go:async p=>{await tool(p,'directory');await sleep(1200);await click(p,'#dxBody tr[data-dx-row]');await sleep(600);}};
@@ -120,40 +127,6 @@ R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');aw
 R['sql']={go:async p=>{await tool(p,'sqlmove');}};
 R['dc']={go:async p=>{await tool(p,'dcmove');}};
 R['all-servers']={go:async p=>{await tool(p,'servers');}};
-// Keep the opaque sandbox. Playwright locates the actual controls in the
-// practice frame and returns pin positions in parent viewport coordinates.
-const practiceFrame=p=>p.frameLocator('#jobPracticeSlot iframe');
-function practiceControls(p){
- const f=practiceFrame(p);
- return {f,act:id=>f.locator('[data-action="'+id+'"]').click(),
-   pick:(id,value)=>f.locator('#'+id).selectOption(value),tick:id=>f.locator('#'+id).check()};
-}
-const afterSwitch={query:'?example=cutover&mode=windows-journal&exercise=back',focus:'#jobPractice'};
-R.simulator={...afterSwitch,practiceTitle:'#guide h2',go:async p=>{
- await practiceFrame(p).locator('#desk[data-view="inUse"]').waitFor();
-}};
-R['simulator-missing']={...afterSwitch,practiceTitle:'#detailTitle',go:async p=>{
- const {f,act}=practiceControls(p);
- await act('return');await act('what-if');await act('try-client');
- await f.locator('#queryResult').filter({hasText:'Order #102 missing'}).waitFor();
-}};
-R['simulator-restored']={...afterSwitch,practiceTitle:'#detailTitle',go:async p=>{
- const {f,act,pick,tick}=practiceControls(p);
- await act('return');await act('preserve');await pick('writes','saved');await act('switch-back');
- await act('approve-action');await act('check-back');await tick('isolated');await act('power-old');
- await act('approve-action');await act('reconcile');await act('restore');await act('approve-action');
- await pick('backTo','old');await act('verify-rollback');await act('try-client');
- await f.locator('#queryResult').filter({hasText:'Order #102 found'}).waitFor();
-}};
-R['simulator-recovery']={query:'?example=cutover&mode=windows-files&scenario=final',focus:'#jobPractice',practiceTitle:'#desk h3',go:async p=>{
- const {f,act,pick,tick}=practiceControls(p);
- await act('begin');await act('route-live');await pick('source','old');await pick('target','new');
- await act('create');await pick('system-method','files');await act('save-map');await pick('intent','copy');
- await act('start-job');await act('sync');await act('edit');await act('sync');await act('open-change');
- await act('settings-open');await tick('ackServices');await act('settings-save');await act('open-cut');
- await tick('confirm');await act('cut');await act('check-final');
- await f.locator('#desk[data-view="failure"]').waitFor();
-}};
 R['disk-calculator']={focus:'#dsDialog',go:async p=>{
  await click(p,'#helpMenuButton');await click(p,'#mbDiskSize');
  await p.locator('#dsNumber').filter({hasText:/^646$/}).waitFor();
@@ -181,8 +154,7 @@ R['extend-drive-existing']={go:async p=>{
  await p.locator('#growLetter').selectOption('X');
  await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
  await click(p,'#growRead');await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
- await click(p,'#growFree');await click(p,'#growScaleNote summary');
- await p.locator('#growScaleNote .grow-detail[open]').waitFor();
+ await click(p,'#growFree');await p.locator('#growScaleNote summary').waitFor();
 }};
 R['extend-drive-aligned']={query:'?example=extend-drive&view=aligned',focus:'#growDialog',go:async p=>{
  await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
@@ -249,7 +221,7 @@ R['transfer-resume']={query:'?example=transfer',focus:'#rpTransferMeters',go:asy
  await click(p,'#rpTransferMeters summary');
  await p.locator('#rpTransferMeters').evaluate(e=>e.scrollIntoView({block:'center'}));
 }};
-R['service-rehearsal']={query:'?example=rehearsal',focus:'#rpCutLive',go:async p=>{
+R['service-rehearsal']={query:'?example=rehearsal',go:async p=>{
  await migrationTask(p,'ag5|j-app03','rpCutOpen');
  await click(p,'#rpCutForm .rp-rehearse summary');
  await p.locator('#rpCutRehearse').check();
@@ -263,14 +235,14 @@ R['native-setup']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
 R['native-review']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
  await R['native-setup'].go(p);
  await click(p,'#nrpNext');
- await p.locator('#nrpConfirm').waitFor();
+ await p.locator('#nrpAccept').waitFor();
 }};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
 R['convert']={go:async p=>{await quiet(p);await tool(p,'convert');await p.fill('#cvSource','D:\\Images\\APP-OLD.vmdk');await click(p,'#cvInspect');await sleep(2500);}};
 R['shares']={go:async p=>{await quiet(p);await tool(p,'shares');await p.fill('#migrateSource','FS-OLD-07');await click(p,'#migrateConnect');await sleep(3500);await click(p,'#migrateCheck');await sleep(4500);if(await p.locator('#migrateSteps [data-migrate-step="1"]').count()){await click(p,'#migrateSteps [data-migrate-step="1"]');}await scrollTo(p,'#migrateStepChoose',true);}};
 R['settings-production']={go:async p=>{await click(p,'#helpMenuButton');await click(p,'#helpSettings');await sleep(400);if(await p.locator('[data-set-tab="production"]').count()){await click(p,'[data-set-tab="production"]');}await sleep(400);await scrollTo(p,'#pgSettings',true);}};
-R['console']={go:async p=>{await tool(p,'plans');const rows=p.locator('#mpRows tr[data-dp-id]');for(let i=0,n=await rows.count();i<n;i++){const b=p.locator('#mpPane .dp-tasks .dp-task[data-label^="New VM console"]');if(await b.count()){await b.first().click();break;}await rows.nth(i).locator('td').nth(1).click();await sleep(300);}await sleep(3000);},settle:400};
+R['console']={go:async p=>{await tool(p,'servers');await p.locator('#asRows tr[data-dp-id]').filter({hasText:'DC01'}).first().locator('td').nth(1).click();await sleep(1200);await p.locator('#asPane .dp-tasks .dp-task[data-label^="Source console"]').first().click();await sleep(3000);},settle:400};
 R['about']={go:async p=>{await click(p,'#helpMenuButton');await click(p,'#helpAbout');await sleep(800);}};
 
 module.exports={R,serve,migrationTask,tool,tab,click,openVm,openTree,sleep,api,quiet,scrollTo};
@@ -285,17 +257,18 @@ async function capture(names,check){
  const browser=await chromium.launch(exe?{executablePath:exe}:{});const problems=[];
  const record=old&&names.length?old:{version:appVersion(),width:W,height:H,shots:{}};record.version=appVersion();
  try{
- for(const w of list){
+ // Every shot has a page of its own, so several are captured side by side.
+ const queue=list.slice();
+ const next=async()=>{for(let w;(w=queue.shift());){
   const r=R[w.shot.name],width=r.width||W,page=await browser.newPage({viewport:{width,height:H},deviceScaleFactor:r.focus?2:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+(r.doc||'demo/index.html')+(r.query||''));
   await page.addStyleTag({content:'#demoBadge{display:none!important}*{caret-color:transparent!important}'});
   await sleep(r.doc?800:2500);
-  await r.go(page);
+  try{await r.go(page);}catch(e){problems.push(w.shot.name+': '+String(e.message||e).split('\n')[0]);await page.close();continue;}
   await page.evaluate(()=>{if(document.activeElement&&document.activeElement.blur){document.activeElement.blur();}});
   await sleep(r.settle||600);
   let screen=r.doc?r.screen:await page.evaluate(appScreen);
-  if(r.practiceTitle)screen+=' → '+(await practiceFrame(page).locator(r.practiceTitle).first().innerText()).trim().replace(/\s+/g,' ');
   if(r.sub){screen+=' → '+(await page.locator(r.sub).first().innerText()).trim().replace(/\s+/g,' ');}
   // Frame a small dialog at a readable size. Keep the app's normal viewport,
   // and measure pins in the same CSS pixels as the actual screenshot area.
@@ -311,29 +284,18 @@ async function capture(names,check){
    // The first match that is on screen (a selector may also match hidden panes).
    // "css@@text" keeps only the matches whose text contains that text.
    let box;
-   if(pin[0].startsWith('practice >> ')){
-    const pinControl=practiceFrame(page).locator(pin[0].slice('practice >> '.length)).first();
-    const bounds=await page.locator('#jobPracticeSlot iframe').boundingBox();
-    if(await pinControl.isVisible()){
-     const b=await pinControl.boundingBox();
-     if(b&&bounds){
-      // Pin a select at its arrow. This leaves the selected order readable
-      // and separates it from the result immediately underneath at phone sizes.
-      const right=await pinControl.evaluate(el=>el.tagName==='SELECT');
-      const x=right?b.x+Math.max(0,b.width-40):b.x,w=right?Math.min(40,b.width):b.width;
-      box={x,y:b.y,w,h:b.height,hidden:x<bounds.x-1||b.y<bounds.y-1||
-       b.y+Math.min(24,b.height/2)>bounds.y+bounds.height||x+Math.min(40,w/2)>bounds.x+bounds.width};
-     }
-    }
-   }else box=await page.evaluate(([sel,W,H])=>{var cut=sel.indexOf('@@'),text=cut<0?'':sel.slice(cut+2);if(cut>=0){sel=sel.slice(0,cut);}
+   box=await page.evaluate(([sel,W,H])=>{var cut=sel.indexOf('@@'),text=cut<0?'':sel.slice(cut+2);if(cut>=0){sel=sel.slice(0,cut);}
     var all=[].filter.call(document.querySelectorAll(sel),function(e){if(!text){return true;}if((e.textContent||'').indexOf(text)<0){return false;}
      return ![].some.call(e.children,function(c){return (c.textContent||'').indexOf(text)>=0;});}),first=null;// the innermost element holding the text
     for(var i=0;i<all.length;i++){var e=all[i],b=e.getBoundingClientRect(),s=getComputedStyle(e);var o={x:b.x,y:b.y,w:b.width,h:b.height,hidden:s.visibility==='hidden'||b.width===0||b.height===0};
-     var cy=b.y+Math.min(b.height/2,24);if(!first){first=o;}if(!o.hidden&&b.x+b.width>0&&b.x<W&&cy>0&&cy<H){return o;}}
+     var cy=b.y+Math.min(b.height/2,24);if(!first){first=o;}
+     // A window, drawer or scrolled-away part in front of the control hides it from the reader.
+     var hit=document.elementFromPoint(b.x+Math.min(b.width/2,40),cy);o.covered=!!hit&&!e.contains(hit)&&!hit.contains(e)?(hit.id?'#'+hit.id:hit.tagName.toLowerCase()+(typeof hit.className==='string'&&hit.className?'.'+hit.className.trim().split(/\s+/)[0]:'')):'';if(!o.hidden&&b.x+b.width>0&&b.x<W&&cy>0&&cy<H){return o;}}
     return first;},[pin[0],W,H]);
    if(!box){problems.push(w.shot.name+': pin "'+pin[1]+'" finds nothing for '+pin[0]);pins.push(null);continue;}
    const cx=box.x+Math.min(box.w/2,40)-area.x,cy=box.y+Math.min(box.h/2,24)-area.y;// the top left of large controls, where their label is
    if(box.hidden||cx<0||cy<0||cx>area.width||cy>area.height){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is not on screen');}
+   else if(box.covered){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is behind '+box.covered);}
    pins.push([+(cx/area.width*100).toFixed(1),+(cy/area.height*100).toFixed(1)]);
   }
   if(errors.length){problems.push(w.shot.name+': page errors: '+errors.join(' | '));}
@@ -350,10 +312,12 @@ async function capture(names,check){
    console.log(w.shot.name+': '+screen);
   }
   await page.close();
- }
+ }};
+ await Promise.all(Array.from({length:PAGES},next));
  }finally{await browser.close();server.close();}
  if(!check){
-  for(const k of Object.keys(record.shots)){if(!wanted.some(w=>w.shot.name===k)){delete record.shots[k];}}
+  // Written in tour order, whichever page finished first.
+  record.shots=Object.fromEntries(wanted.filter(w=>record.shots[w.shot.name]).map(w=>[w.shot.name,record.shots[w.shot.name]]));
   fs.writeFileSync(path.join(TOUR,'shots.js'),'// Written by scripts/capture_tour.cjs: the screen each tour screenshot shows and where its pins sit (percent of the image).\nwindow.TOUR_SHOTS = '+JSON.stringify(record,null,1)+';\n');
  }
  return problems;

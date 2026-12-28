@@ -51,7 +51,7 @@ func dxManageKind(kind string) bool {
 		dxActEnable, dxActDisable, dxActUnlock, dxActMove, dxActNewOU, dxActDismountDB:
 		return true
 	}
-	return false
+	return dxIdentityKind(kind)
 }
 
 // dxUnderDomain says whether dn is the domain itself or an object in it.
@@ -87,6 +87,9 @@ func dxShortDN(dn string) string {
 // says in plain words why it is not offered.
 func dxManageOffer(r dxResult, fix string, items []string) (dxOffer, dxFixRequest, error) {
 	kind, target := dxSplitFix(fix)
+	if dxIdentityKind(kind) {
+		return dxIdentityOffer(r, fix, items, true, nil)
+	}
 	o := dxOffer{ID: fix, Kind: kind, Target: target}
 	req := dxFixRequest{Kind: kind, Target: target}
 	if kind == dxActDismountDB {
@@ -252,7 +255,7 @@ func dxManageUndoKind(kind string) bool {
 	case dxActLinkSet, dxActBlock, dxActUnblock, dxActEnable, dxActDisable, dxActMove, dxFixMountDB, dxActDismountDB:
 		return true
 	}
-	return false
+	return dxIdentityUndoKind(kind)
 }
 
 // dxCheckUndoRequest refuses a recorded undo that does not look like one this
@@ -260,6 +263,9 @@ func dxManageUndoKind(kind string) bool {
 func dxCheckUndoRequest(req dxFixRequest) error {
 	if !dxManageUndoKind(req.Kind) {
 		return nil
+	}
+	if dxIdentityUndoKind(req.Kind) {
+		return dxCheckIdentityUndo(req)
 	}
 	switch req.Kind {
 	case dxActLinkSet:

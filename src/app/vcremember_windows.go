@@ -90,6 +90,7 @@ func (a *application) runVCAutoSignIn() {
 			return
 		}
 		a.tryVCAutoSignIn(tried, time.Now())
+		a.readWaitingHyperVHosts(tried, time.Now())
 		a.connectWaitingPlanHosts()
 		a.kicks.Wait(waitKickKey("signin", ""), 20*time.Second)
 	}

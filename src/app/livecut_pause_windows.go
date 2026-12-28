@@ -38,7 +38,7 @@ func vsMissing(err error) bool {
 // fixed says its security was put right (rule 301).
 func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, err error) {
 	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
-	s, si, err := vsOpenSecurity(from, false)
+	s, si, err := vsOpenItem(source, rel, false, vsShareRW)
 	if err != nil {
 		if vsMissing(err) {
 			return false, false, "vanished", fmt.Errorf("read original %s: %w", from, err)
@@ -46,7 +46,7 @@ func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, er
 		return false, false, "read", fmt.Errorf("read original %s: %w", from, err)
 	}
 	defer windows.CloseHandle(s)
-	d, di, err := vsOpenSecurity(to, true)
+	d, di, err := vsOpenItem(p.Dest, rel, true, vsShareRW)
 	if err != nil {
 		if vsMissing(err) {
 			return false, false, "new", fmt.Errorf("open copy %s: %w", to, err)
@@ -75,6 +75,9 @@ func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, er
 func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count *int, found func(vsTreeProblem) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if p.System && vsIsAlias(source, rel) {
+		return nil // no pass copies it (rule 474)
 	}
 	dir, fixed, kind, err := vsCheckItem(p, source, rel)
 	if fixed {
@@ -322,7 +325,7 @@ func vsShareFindings(plan *vsPlan) (int, []cutFinding, error) {
 	for _, path := range paths {
 		real, rerr := vsStagedReal(plan, path)
 		if rerr == nil {
-			rerr = vsCheckPlainPath(real)
+			rerr = vsCheckCopiedPath(plan, real)
 		}
 		if rerr != nil {
 			f := cutFinding{Part: "shares", Kind: "share-resolve", Path: path, Severity: cfMinor, Title: "A shared folder resolves differently in the copy: " + path, Detail: rerr.Error(), Why: "The share exists and its folder was copied; only the way its path resolves in the copy before the switch could not be checked. Windows resolves it on the moved server after the restart."}
@@ -376,6 +379,12 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 	if req.Agent == "" {
 		req.Agent = view.Agent
 	}
+	if req.Action == lcActStop {
+		return a.lcStop(req)
+	}
+	if req.Action == lcActRestart {
+		return a.lcRestartPrepared(req)
+	}
 	if view.Running {
 		return nil, &userMsg{Say: "The cutover is running now.", Do: "Wait until it asks for you."}
 	}
@@ -418,7 +427,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		if plan == nil {
 			return &userMsg{Say: "The drive plan of this job is not on this computer any more.", Do: "Roll back, or restore the plan."}
 		}
-		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, view.FinalVerify); err != nil {
+		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, false, view.FinalVerify); err != nil {
 			return &userMsg{Say: err.Error()}
 		}
 		return nil
@@ -484,8 +493,10 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 			return nil, &userMsg{Say: "The old server's agent did not roll back, so its services may still be stopped.", Do: "Check the old server and try again.", Details: err.Error()}
 		}
 		a.livecut.rolledBack(req.Agent, req.Job, time.Now())
+		a.lcTimeForget(req.Agent, req.Job)
+		a.vsEndFinal(req.Job)
 	}
-	return map[string]any{"ok": true, "cutover": a.livecut.View()}, nil
+	return map[string]any{"ok": true, "cutover": a.lcViewNow()}, nil
 }
 
 // vsShareRootsFor reads the old server's shared folders ("d:\data\" to the
@@ -508,4 +519,81 @@ func vsShareRootsFor(plan *vsPlan) map[string]string {
 		}
 	}
 	return out
+}
+
+// lcStop is Stop the cutover (rule 447). It needs nothing of the old server
+// and waits for nothing: a yes says that this computer will not restart as
+// the moved server.
+func (a *application) lcStop(req lcActionRequest) (map[string]any, *userMsg) {
+	who := vmNonEmpty(req.By, signedInAccountName()) + " on " + vmNonEmpty(req.Console, a.computerName)
+	if !a.livecut.Hold(req.Job, time.Now()) {
+		now := a.livecut.View()
+		if now != nil && (now.Running || now.Done) {
+			a.jobLog(req.Job, "Live cutover: %s chose Stop the cutover, too late: the restart was already given out.", who)
+			return nil, &userMsg{Say: "It is too late to stop: " + a.computerName + " is restarting as the moved server, or already did.", Do: "Keep the old server off, then choose Roll back the move."}
+		}
+		return nil, &userMsg{Say: "The cutover does not run any more.", Do: "Continue the cutover, or choose Roll back the move."}
+	}
+	a.jobLog(req.Job, "Live cutover: %s chose Stop the cutover. It ends after the part it works on, and this computer does not restart.", who)
+	return map[string]any{"ok": true, "cutover": a.lcViewNow()}, nil
+}
+
+// lcRestartPrepared restarts a target server that a finished cutover left
+// prepared (rule 478): the old server is checked to be off once more first.
+func (a *application) lcRestartPrepared(req lcActionRequest) (map[string]any, *userMsg) {
+	gone := &userMsg{Say: "This computer is not prepared to start as the moved server any more.", Do: "Check the job, then cut over again."}
+	a.volsync.nativeGate.RLock()
+	defer a.volsync.nativeGate.RUnlock()
+	if a.nativeTargetHeld() {
+		return nil, &userMsg{Say: nativeHeld}
+	}
+	plan, view := a.lcBoundPlan(req.Agent, req.Job), a.livecut.View()
+	if view == nil || view.Running {
+		return nil, &userMsg{Say: "The cutover is running now.", Do: "Wait until it is done."}
+	}
+	if plan == nil || !a.lcPreparedFor(req.Job) || !lcWaitsForRestart(view) {
+		return nil, gone
+	}
+	if !isAdministrator() {
+		return nil, &userMsg{Say: "Restarting this computer as the moved server needs administrator rights.", Do: "Start the application as an administrator."}
+	}
+	a.growGate.mu.Lock()
+	defer a.growGate.mu.Unlock()
+	if a.growGate.hold != nil {
+		return nil, &userMsg{Say: "This computer is expanding a drive.", Do: "Restart when that is done."}
+	}
+	console := a.replConsole()
+	if console == nil {
+		return nil, &userMsg{Say: "The agent store on this computer could not be opened."}
+	}
+	client, err := console.Client(req.Agent)
+	if err != nil {
+		return nil, &userMsg{Say: "The old server's agent is not paired with this computer.", Details: err.Error()}
+	}
+	if !a.beginCriticalOperation() {
+		return nil, &userMsg{Say: "An update is being installed.", Do: "Try again after it finishes."}
+	}
+	if err := a.livecut.AddRestart(req.Agent, req.Job); err != nil {
+		a.endCriticalOperation()
+		return nil, gone
+	}
+	a.lcReports.Again(view.Started)
+	who := vmNonEmpty(req.By, signedInAccountName()) + " on " + vmNonEmpty(req.Console, a.computerName)
+	log := func(line string) { a.jobLog(req.Job, "Live cutover of %s: %s", plan.Source, line) }
+	log(who + " chose Restart.")
+	ops := &lcWindowsOps{a: a, client: client, agent: req.Agent, job: req.Job, plan: plan}
+	go func() {
+		defer a.endCriticalOperation()
+		a.livecut.Run(ops, log, time.Now)
+		if v := a.livecut.View(); v != nil && !v.Done {
+			a.lcDisarmKept(req.Job)
+		}
+		if a.livecut.RolledBackNow() {
+			if note := a.lmCleanTarget(req.Job); note != "" {
+				log(note)
+			}
+		}
+		ops.finishRestart(log)
+	}()
+	return map[string]any{"ok": true, "cutover": a.lcViewNow()}, nil
 }

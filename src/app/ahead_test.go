@@ -279,7 +279,8 @@ func TestExpectedDowntimeBreakdown(t *testing.T) {
 	if d.Total != sum || d.Min > d.Total || d.Max <= d.Total {
 		t.Fatalf("total %d sum %d range %d-%d", d.Total, sum, d.Min, d.Max)
 	}
-	if d.Confidence != "high" {
+	// How long the services take to stop is only a guess here (rule 415).
+	if d.Confidence != "medium" {
 		t.Fatalf("three measured steps: %s", d.Confidence)
 	}
 	// Journal-based final copy: minutes, not the 2-hour walk of E:.
@@ -315,6 +316,43 @@ func TestExpectedDowntimeFlagsWhatWouldMakeItLong(t *testing.T) {
 	if !ok || j.Action != "refreshpass" || j.Label != "Run a refresh pass now" || j.AddsSec <= 0 || !strings.Contains(j.Text, "Journal checkpoint missing on E:") {
 		t.Fatalf("journal flag: %+v", j)
 	}
+	// A journal that is off: a refresh pass would not help, and nothing may
+	// promise that the compare runs before the services stop (rule 396).
+	plan.Pairs[1].NoJournal = "The volume change journal is not active."
+	for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now}).Flags {
+		if f.ID == "journal-E" && (f.Action != "" || f.AddsSec <= 0 || !strings.Contains(f.Text, "while its services are stopped") || !strings.Contains(f.Text, "not active.")) {
+			t.Fatalf("no journal: %+v", f)
+		}
+	}
+	// One that is only turned off has its button, also where the plan runs on
+	// another computer: the old server's agent does it (rule 402).
+	plan.Pairs[1].NoJournal = "change journal unavailable: " + vsJournalOff
+	for _, remote := range []bool{false, true} {
+		found := false
+		for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now, Remote: remote}).Flags {
+			if f.ID == "journal-E" {
+				found = f.Action == "journalon" && f.Label == "Turn on the change journal of E:" && strings.Contains(f.Text, "is turned off")
+			}
+		}
+		if !found {
+			t.Fatal("no button for a journal that is off, remote:", remote)
+		}
+	}
+	plan.Pairs[1].NoJournal = ""
+	// One that is too short has its button too, and does not lengthen the
+	// estimate while the last pass left a checkpoint (rule 425).
+	was := plan.Pairs[1].FinalFrom
+	plan.Pairs[1].FinalFrom, plan.Pairs[1].JournalShort = vsCursor{ID: "00000001-0000000000000002", Next: 5}, 64<<20
+	found := false
+	for _, f := range ahDowntimeOf(ahDowntimeInput{Plan: plan, Now: now, Remote: true}).Flags {
+		if f.ID == "journal-E" {
+			found = f.Action == "journalgrow" && f.Severity == "info" && f.AddsSec == 0 && f.Label == "Make the change journal of E: larger" && strings.Contains(f.Text, "change journal, 64 MB)")
+		}
+	}
+	if !found {
+		t.Fatal("no button for a journal that is too short")
+	}
+	plan.Pairs[1].FinalFrom, plan.Pairs[1].JournalShort = was, 0
 	if f := flags["perms-C"]; f.Action != "secsweep" || f.AddsSec <= 0 || !strings.Contains(f.Text, "no comparison") {
 		t.Fatalf("perms C: %+v", f)
 	}
@@ -432,5 +470,120 @@ func TestAheadStoreAndTimelineReuse(t *testing.T) {
 	lcAddReuse(&st, ahReuse{Check: "swap", Label: "Windows swap at the restart", Why: "changed"})
 	if len(st.Reused) != 2 || st.Reused[0].Reused || st.Reused[0].Why != "changed" {
 		t.Fatalf("reuse lines: %+v", st.Reused)
+	}
+}
+
+// Lab, 2026-12-23: 21 minutes were expected where 4.5 were measured twice. The
+// job's last cutover ran on its paired target, and nobody asked that target.
+func TestTheEstimateUsesWhatTheLastCutoverTook(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	ended := &lcView{Agent: "agent1", Job: "job1", RolledBack: now.Add(-time.Hour), Steps: []lcStep{
+		{ID: "shutdown", State: "done", DurationSeconds: 24.6}, {ID: "prepare", State: "done", DurationSeconds: 41}, {ID: "restart", State: "running", DurationSeconds: 70}}}
+	in := &ahInput{}
+	ahMeasured(in, ended, "agent1", "other")
+	ahMeasured(in, nil, "agent1", "job1")
+	if in.ShutdownSec != 0 {
+		t.Fatal("another job's times")
+	}
+	ahMeasured(in, ended, "agent1", "job1")
+	if in.ShutdownSec != 25 || in.PrepareSec != 41 || in.RestartSec != 0 {
+		t.Fatalf("%+v", in)
+	}
+
+	// A quiet drive: 20 MB in 4 seconds is no slower than 5 MB a second, and
+	// its own last copy replaces the usual overhead.
+	pass := int64(20 << 20)
+	p := vsPair{Letter: "D", Dest: `D:\`, FileSystem: "NTFS", State: "done", LastOK: now.Add(-time.Hour), LastPass: now.Add(-time.Hour),
+		LastDurationSeconds: 4, PassBytes: &pass, UsedBytes: 8 << 30, FinalFrom: vsCursor{ID: "0a0b0c0d-0000000000000042", Next: 99}}
+	est := func() ceFilePass {
+		return ceFileDriveFinalPass(mhDriveSummary{}, p, true, mhDriveSync{}, false, 15, p.UsedBytes, 0, 1473, 0, now)
+	}
+	fp := est()
+	if fp.RateBps != float64(5<<20) || fp.CopySec > 20 {
+		t.Fatalf("%+v", fp)
+	}
+	p.FinalRun = &vsFinalRun{Method: "journal", FinishedAt: now, Seconds: 18, BytesDone: 1 << 20}
+	if got := est(); got.ScanSec != 18 || got.TotalSec >= fp.TotalSec {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Lab, 2026-12-23 (rule 415): 3 minutes were expected with high confidence. The
+// services were back after 6, and nobody had counted the read of a whole disk.
+func TestTheExpectedDowntimeEndsWhenTheServicesAreBack(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	in := rdyInput{Now: now, Plan: &vsPlan{Source: "OLD01", Every: 15, Job: "job1"}, Ahead: &ahInput{ShutdownSec: 82, PrepareSec: 50, RestartSec: 4}}
+	in.View.Spec = replJobSpec{ID: "job1", StopServices: []string{"MSSQLSERVER"}}
+	in.View.Status.RecentRounds = []replRoundRecord{
+		{Kind: "initial", Status: "ok", DurationSeconds: 900},
+		{Kind: "cutover", Status: "ok", DurationSeconds: 200, StopServicesSeconds: 5.1},
+		{Kind: "sync", Status: "ok", DurationSeconds: 77.5},
+		{Kind: "sync", Status: "failed", DurationSeconds: 3},
+	}
+	in.View.Status.Notes = []string{"Something else.", replTrackOffNote("C:")}
+	start, _, ok := ceAppStages(mhMigration{}, ceContext{AgentJob: &in.View})
+	if !ok {
+		t.Fatal("no stage for a stopped SQL Server")
+	}
+	in.Ahead.Apps = &start
+	d := ahEvaluate(in, now).Downtime
+	got := map[string]ahDowntimeStep{}
+	for _, s := range d.Steps {
+		got[s.ID] = s
+	}
+	if got["stop"].Seconds != 6 || got["lastround"].Seconds != 78 || !strings.Contains(got["lastround"].Basis, "tracking cannot be used") {
+		t.Fatalf("%+v", d.Steps)
+	}
+	if got["restart"].Seconds != ceDefaultBootSec || got["restart"].Source != "default" || got["services"].Seconds != ceAppStartHeavySec {
+		t.Fatalf("a restart that was only ordered counted as done: %+v", d.Steps)
+	}
+	if d.Confidence == "high" || d.Total < 330 || d.Max < d.Total {
+		t.Fatalf("%+v", d)
+	}
+	// Rule 433: the window says why, about how long and what helps.
+	in.View.Status.Notes = []string{replOpenUnknownNote("C:"), replOpenUnknownNote("System Reserved")}
+	in.View.Status.ShortJournals = []replShortJournal{{Drive: "C", Size: 32 << 20, Want: 128 << 20}}
+	flags := map[string]ahFlag{}
+	for _, f := range ahEvaluate(in, now).Downtime.Flags {
+		flags[f.ID] = f
+	}
+	c, other := flags["whole-C"], flags["whole-"]
+	if c.Severity != "long" || c.AddsSec != 78 || c.Action != "journalgrow" || !strings.Contains(c.Text, "which took 78 s") || !strings.Contains(c.Text, "make the change journal of C: larger, restart the old server once and let a round finish.") {
+		t.Fatalf("%+v", c)
+	}
+	if other.Text == "" || other.AddsSec != 0 || other.Action != "" {
+		t.Fatalf("%+v", other)
+	}
+	in.View.Status.ShortJournals[0].Want = 0 // made larger already
+	if d := replWholeDrives(in.View.Status, 0)[0]; strings.Contains(d.Text, "larger") || strings.Contains(d.Text, "took") || !strings.Contains(d.Text, "well before the cutover, restart the old server once") {
+		t.Fatal(d.Text)
+	}
+	if w := ceEstimateMigration(mhMigration{}, ceContext{AgentJob: &in.View}, ceOptions{}, now).Warnings; len(w) != 2 || !strings.Contains(w[0], "restart the old server once") {
+		t.Fatal(w)
+	}
+	// An agent from before rule 434 gets the fix with its update.
+	in.View.Status.Notes = []string{strings.TrimSuffix(replOpenUnknownNote("C:"), " "+replOpenNoAnswer)}
+	if d := replWholeDrives(in.View.Status, 0)[0]; d.Want != 0 || !strings.Contains(d.Text, "update the agent on the old server") || !strings.Contains(d.Text, "does not have to restart") {
+		t.Fatalf("%+v", d)
+	}
+	in.View.Status.Notes = nil
+	for _, s := range ahEvaluate(in, now).Downtime.Steps {
+		if s.ID == "lastround" && strings.Contains(s.Basis, "tracking") {
+			t.Fatal(s.Basis)
+		}
+	}
+}
+
+// Lab, 2026-12-23 (rule 406): 9 minutes of final copy for a job paused hours ago.
+func TestALongPauseDoesNotGrowTheExpectedDowntime(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	pass := int64(200 << 20)
+	total := func(ago time.Duration) int64 {
+		p := vsPair{Letter: "D", Dest: `D:\`, FileSystem: "NTFS", State: "done", LastOK: now.Add(-ago), LastPass: now.Add(-ago),
+			LastDurationSeconds: 40, PassBytes: &pass, UsedBytes: 80 << 30, FinalFrom: vsCursor{ID: "0a0b0c0d-0000000000000042", Next: 99}}
+		return ahDowntimeOf(ahDowntimeInput{Plan: &vsPlan{Source: "OLD01", Every: 15, Pairs: []vsPair{p}}, Now: now}).Total
+	}
+	if a, b := total(lcCatchUpAge), total(30*time.Hour); a != b || a == 0 {
+		t.Fatalf("%d s after 15 minutes, %d s after 30 hours", a, b)
 	}
 }

@@ -92,6 +92,10 @@ func mbSettingsFor(s mbSettings, vm *mbVM) mbSettings {
 	pick(&s.EjectMedia, o.EjectMedia)
 	pick(&s.KeepMAC, o.KeepMAC)
 	pick(&s.NewIdentity, o.NewIdentity)
+	if o.NewIdentity != nil {
+		// A VM's own tick is the operator's choice too (rule 341).
+		s.KeepIdentity = !*o.NewIdentity
+	}
 	pick(&s.KeepTimeSync, o.KeepTimeSync)
 	pick(&s.StartVMs, o.StartVMs)
 	pick(&s.Cluster, o.Cluster)

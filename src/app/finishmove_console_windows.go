@@ -48,6 +48,11 @@ func (a *application) handleReplFinishMove(response http.ResponseWriter, request
 	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
 	defer cancel()
 	st := lmReadState(ctx, client, input.Job)
+	if input.Action == "permanent" {
+		// Rule 346: a moved server that runs from a copy.
+		a.fmOpenPermanent(response, record, st)
+		return
+	}
 	if input.Action != "state" {
 		if why := fmConsoleRefusal(input.Action, input.Confirmed, input.Days, st); why != "" {
 			a.replFail(response, http.StatusConflict, why)

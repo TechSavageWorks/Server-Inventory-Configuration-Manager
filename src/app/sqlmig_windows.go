@@ -9,7 +9,6 @@ package main
 // until Forget or exit and never reach logs, files or the state response.
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -17,7 +16,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -36,11 +34,14 @@ type sqlRuntime struct {
 	dnsUser   string
 	dnsPass   string
 	read      *sqlReadView
+	readBy    *sqlPlan // the servers and accounts of read
 	readPlan  *sqlPlan
 	reading   bool
 	message   string
 	failed    bool
 	logs      []string
+	engines   []*sqlEngine // started and waiting for the next step
+	spare     bool         // one more is being started
 }
 
 func (a *application) sqlRoot() string {
@@ -50,6 +51,7 @@ func (a *application) sqlRoot() string {
 // startSQL loads the plans and runs the scheduler while the application is
 // open.
 func (a *application) startSQL() {
+	a.sqlSweepEngines()
 	s := &a.sqlmig
 	s.mu.Lock()
 	s.passwords = map[string]string{}
@@ -65,6 +67,13 @@ func (a *application) startSQL() {
 		return a.endCriticalOperation, true
 	}
 	r.log = func(p *sqlPlan, text string) { a.sqlLog(p, text) }
+	r.act = func(p *sqlPlan, db, action, result, text string) {
+		by := a.signedInAccount
+		if action == "Cutover" {
+			by = "SQL migration plan"
+		}
+		a.vmLogFiles().Act(vmAction{VM: db, Action: action, By: by, Result: result, Text: text, Where: p.Name})
+	}
 	if err := r.Load(); err != nil {
 		s.message, s.failed = "The SQL plans could not be read: "+err.Error(), true
 	}
@@ -77,6 +86,7 @@ func (a *application) startSQL() {
 		case <-ticker.C:
 			r.Tick()
 		case <-a.shutdown:
+			a.sqlCloseEngines()
 			return
 		}
 	}
@@ -154,64 +164,62 @@ func (a *application) sqlSide(e sqlEndpoint) sqlSideInput {
 	return side
 }
 
-func (a *application) sqlRunScript(ctx context.Context, mode string, input any, plan *sqlPlan) ([]byte, error) {
-	runtimeRoot := filepath.Join(a.update.appDataRoot, "Runtime")
-	if err := os.MkdirAll(runtimeRoot, 0700); err != nil {
-		return nil, err
+// sqlRunScript sends one request to an engine that waits for work, or starts
+// one, and returns its answer.
+func (a *application) sqlRunScript(ctx context.Context, mode string, input map[string]any, plan *sqlPlan) ([]byte, error) {
+	resultPath := ""
+	engine, waited := a.sqlTakeEngine()
+	if a.sqlBusy() {
+		a.sqlSpareEngine()
 	}
-	directory, err := os.MkdirTemp(runtimeRoot, "SQL-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(directory)
-	script := filepath.Join(directory, sqlScriptName)
-	if err := os.WriteFile(script, sqlScriptData, 0600); err != nil {
-		return nil, err
-	}
-	resultPath := filepath.Join(directory, "Result.json")
-	command := exec.Command(a.powerShellPath, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", mode, "-ResultPath", resultPath)
-	line, err := json.Marshal(input)
-	if err != nil {
-		return nil, err
-	}
-	// The request is cleared only after PowerShell has read it: clearing it
-	// here emptied what standard input was about to send (append can share
-	// the array), so the engine read only zero bytes.
-	line = append(line, '\n')
-	command.Stdin = bytes.NewReader(line)
-	defer func() {
+	for {
+		if engine == nil {
+			var err error
+			if engine, err = a.sqlStartEngine(); err != nil {
+				return nil, err
+			}
+			waited = false
+		}
+		engine.request++
+		resultPath = filepath.Join(engine.directory, fmt.Sprintf("Result-%d.json", engine.request))
+		input["mode"], input["resultPath"] = mode, resultPath
+		line, err := json.Marshal(input)
+		if err != nil {
+			engine.close()
+			return nil, err
+		}
+		line = append(jsonASCII(line), '\n')
+		sent, err := engine.run(ctx, line, func(text string) {
+			if i := strings.Index(text, "[INFO] "); i >= 0 {
+				text = text[i+7:]
+			}
+			a.sqlLog(plan, text)
+		})
 		for i := range line {
 			line[i] = 0
 		}
-	}()
-	done := make(chan struct{})
-	defer close(done)
-	waitErr := a.runEngineProcess(command, func(text string) {
-		if i := strings.Index(text, "[INFO] "); i >= 0 {
-			text = text[i+7:]
+		if ctx.Err() != nil {
+			engine.close()
+			return nil, ctx.Err()
 		}
-		a.sqlLog(plan, text)
-	}, func(c *exec.Cmd) {
-		go func() {
-			select {
-			case <-ctx.Done():
-				if c.Process != nil {
-					c.Process.Kill()
-				}
-			case <-done:
-			}
-		}()
-	})
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		if err == nil {
+			break
+		}
+		engine.close()
+		if waited && !sent {
+			// It ended while it waited, so it never got this request.
+			engine = nil
+			continue
+		}
+		return nil, fmt.Errorf("the SQL engine stopped: %v", err)
 	}
-	data, readErr := os.ReadFile(resultPath)
-	if readErr != nil {
-		if waitErr != nil {
-			return nil, fmt.Errorf("the SQL engine stopped: %v", waitErr)
-		}
+	data, err := os.ReadFile(resultPath)
+	os.Remove(resultPath)
+	if err != nil {
+		engine.close()
 		return nil, errors.New("the SQL engine wrote no result")
 	}
+	a.sqlKeepEngine(engine)
 	return data, nil
 }
 
@@ -417,6 +425,13 @@ func (a *application) handleSQL(response http.ResponseWriter, request *http.Requ
 			fail(http.StatusBadRequest, "Confirm the plan's name to start it.")
 			return
 		}
+		ctx, cancel := context.WithTimeout(request.Context(), 45*time.Second)
+		taken := r.NamesTaken(ctx, in.sqlCreateInput)
+		cancel()
+		if taken != nil {
+			fail(http.StatusConflict, sqlCap(taken))
+			return
+		}
 		plan, findings, err := r.Create(in.sqlCreateInput, view.Source, view.Target)
 		if err != nil {
 			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": sqlCap(err), "findings": findings})
@@ -424,6 +439,34 @@ func (a *application) handleSQL(response http.ResponseWriter, request *http.Requ
 		}
 		go r.Tick()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan.ID, "findings": findings})
+	case "autoclose":
+		var in struct {
+			Databases []string `json:"databases"`
+		}
+		if !decodeVMwareRequest(response, request, &in) {
+			return
+		}
+		a.sqlmig.mu.Lock()
+		view, plan, reading := a.sqlmig.read, a.sqlmig.readBy, a.sqlmig.reading
+		a.sqlmig.mu.Unlock()
+		if reading || view == nil || view.Source == nil || view.Target == nil || plan == nil {
+			fail(http.StatusConflict, "Read both servers first.")
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		if err := sqlTurnOffAutoClose(ctx, a.sqlExec, plan, view.Source, in.Databases); err != nil {
+			fail(http.StatusBadRequest, sqlCap(err))
+			return
+		}
+		// Read again, so every check and suggested way uses what is there now.
+		a.sqlmig.mu.Lock()
+		if !a.sqlmig.reading {
+			a.sqlmig.reading, a.sqlmig.message, a.sqlmig.failed = true, "Reading "+plan.Source.Server+" and "+plan.Target.Server+" (read only).", false
+			go a.sqlRead(plan)
+		}
+		a.sqlmig.mu.Unlock()
+		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
 	case "checkfolder":
 		var in struct {
 			Source     sqlEndpoint `json:"source"`
@@ -510,6 +553,7 @@ func (a *application) handleSQL(response http.ResponseWriter, request *http.Requ
 		a.sqlmig.passwords = map[string]string{}
 		a.sqlmig.dnsUser, a.sqlmig.dnsPass = "", ""
 		a.sqlmig.mu.Unlock()
+		a.sqlCloseEngines() // they read the passwords
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "action":
 		var in struct {
@@ -582,13 +626,35 @@ func (a *application) handleSQL(response http.ResponseWriter, request *http.Requ
 			}
 		case "unschedule":
 			err = r.Unschedule(plan.ID, in.Names)
+		case "release":
+			for _, n := range in.Names {
+				if e := r.ReleaseSource(ctx, plan.ID, n); e != nil && err == nil {
+					err = e
+				}
+			}
+			message = "The old database takes changes again. Fix the cause, then cut over again."
+		case "keepnew":
+			for _, n := range in.Names {
+				if e := r.KeepNew(ctx, plan.ID, n); e != nil && err == nil {
+					err = e
+				}
+			}
+			message = "The new database is in use again."
 		case "rollback":
+			work, waits, e := r.BeginRollback(ctx, plan.ID, in.Names)
+			if e != nil {
+				err = e
+				break
+			}
 			go func() {
-				if e := r.Rollback(ctx, plan.ID, in.Names); e != nil {
+				if e := work(); e != nil {
 					a.sqlLog(plan, "Rollback: "+e.Error())
 				}
 			}()
-			message = "Rolling back."
+			message = "Roll back started."
+			if waits {
+				message = "The cutover is still running. The roll back starts as soon as it has finished."
+			}
 		case "finishdag":
 			err = r.FinishDAG(ctx, plan.ID, in.AG)
 		case "alias":
@@ -599,7 +665,11 @@ func (a *application) handleSQL(response http.ResponseWriter, request *http.Requ
 			err = r.SetPaused(plan.ID, in.Action == "pause")
 		case "reseed":
 			for _, n := range in.Names {
-				if e := r.Reseed(plan.ID, n); e != nil && err == nil {
+				again := r.Reseed
+				if d := plan.db(n); d != nil && d.State == sqlRolledBack {
+					again = func(id, name string) error { return r.Again(ctx, id, name) }
+				}
+				if e := again(plan.ID, n); e != nil && err == nil {
 					err = e
 				}
 			}
@@ -670,7 +740,7 @@ func (a *application) sqlRead(plan *sqlPlan) {
 	finish := func(view *sqlReadView, message string, failed bool) {
 		a.sqlmig.mu.Lock()
 		if view != nil {
-			a.sqlmig.read = view
+			a.sqlmig.read, a.sqlmig.readBy = view, plan
 		}
 		a.sqlmig.reading, a.sqlmig.message, a.sqlmig.failed = false, message, failed
 		a.sqlmig.mu.Unlock()

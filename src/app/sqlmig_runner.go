@@ -121,18 +121,44 @@ type sqlDB struct {
 	NextTry      time.Time      `json:"nextTry"`
 	Seeded       time.Time      `json:"seeded"`
 	LastRound    time.Time      `json:"lastRound"`
+	roundAsked   bool           // Ship the log now was pressed
 	LastLSN      string         `json:"lastLsn,omitempty"`
 	Chain        []sqlBackupRef `json:"chain,omitempty"`
 	SwitchedFull bool           `json:"switchedFull,omitempty"`
 	CutoverAt    time.Time      `json:"cutoverAt"`
-	CutAt        time.Time      `json:"cutAt"`
-	TestedAt     time.Time      `json:"testedAt"`
-	Test         *sqlTest       `json:"test,omitempty"`
-	SourceHeld   string         `json:"sourceHeld,omitempty"` // restoring or readonly: what cutover did to the old database
-	RolledBackAt time.Time      `json:"rolledBackAt"`
-	Sync         string         `json:"sync,omitempty"`    // DAG synchronization state on the new server
-	QueueKB      float64        `json:"queueKB,omitempty"` // DAG log send plus redo queue
-	Note         string         `json:"note,omitempty"`
+	// CutoverPressed: a person pressed Cut over, so it starts although the
+	// plan is paused. CutoverMissed is a time that passed while the
+	// application was closed or the plan was paused (rule 408).
+	CutoverPressed bool      `json:"cutoverPressed,omitempty"`
+	CutoverMissed  time.Time `json:"cutoverMissed"`
+	CutAt          time.Time `json:"cutAt"`
+	TestedAt       time.Time `json:"testedAt"`
+	Test           *sqlTest  `json:"test,omitempty"`
+	SourceHeld     string    `json:"sourceHeld,omitempty"` // restoring, readonly, secondary, review (unconfirmed) or unsure
+	RolledBackAt   time.Time `json:"rolledBackAt"`
+	Again          int       `json:"again,omitempty"` // times copied again after a roll back
+	// Restoring: the first copy's restore began under a name that was free,
+	// so a half-restored database there is this plan's own (rule 507).
+	Restoring bool `json:"restoring,omitempty"`
+	// CopyAgain says that a new full copy was asked for and has not
+	// finished, so a retry starts it over instead of shipping the log.
+	CopyAgain bool `json:"copyAgain,omitempty"`
+	// Gap: part of the log is missing between the last backup on the new
+	// server and the next one, so only a new full copy goes on (rule 549).
+	Gap bool `json:"gap,omitempty"`
+	// KeepAs is the name for the copy from before a roll back, from the
+	// moment it is being renamed until the new copy may start.
+	KeepAs  string  `json:"keepAs,omitempty"`
+	Sync    string  `json:"sync,omitempty"`    // DAG synchronization state on the new server
+	QueueKB float64 `json:"queueKB,omitempty"` // DAG log send plus redo queue
+	Note    string  `json:"note,omitempty"`
+	// NewOff: a roll back took the new copy offline and could not open the
+	// old database, so nobody can use either (rule 526).
+	NewOff bool `json:"newOff,omitempty"`
+	// look is how often the application still asks the new server, after its
+	// own start, whether this moved database is open (rule 537).
+	look   int
+	lookAt time.Time
 }
 
 func (d *sqlDB) target() string {
@@ -140,6 +166,11 @@ func (d *sqlDB) target() string {
 		return d.TargetName
 	}
 	return d.Name
+}
+
+// movedBack reports whether the newest cutover was rolled back.
+func (d *sqlDB) movedBack() bool {
+	return !d.RolledBackAt.IsZero() && !d.RolledBackAt.Before(d.CutAt)
 }
 
 // Owns reports whether a database on the new server is this plan's copy.
@@ -250,11 +281,13 @@ type sqlRunner struct {
 	exec     func(ctx context.Context, plan *sqlPlan, batches []sqlBatch) ([]sqlBatchResult, error)
 	dns      func(ctx context.Context, plan *sqlPlan, req sqlDNSRequest) (sqlDNSResult, error)
 	log      func(plan *sqlPlan, text string)
+	act      func(plan *sqlPlan, db, action, result, text string) // the change log; may be called with mu held
 	now      func() time.Time
 	ready    func(plan *sqlPlan) string
 	guard    *pgGuard
 	running  map[string]string // work key: what runs
 	releases map[string]func()
+	backing  map[string]bool // databases whose roll back waits or runs
 	// hold marks a step that must not be cut short (cutover, test,
 	// rollback): closing and update install wait for it.
 	hold    func() (func(), bool)
@@ -265,9 +298,13 @@ type sqlRunner struct {
 
 const sqlMaxRunning = 4
 
+// sqlBackWait is how often a roll back looks whether the cutover's last step
+// has ended.
+const sqlBackWait = 200 * time.Millisecond
+
 func newSQLRunner(path string) *sqlRunner {
 	return &sqlRunner{path: path, now: time.Now, log: func(*sqlPlan, string) {}, ready: func(*sqlPlan) string { return "" },
-		running: map[string]string{}, releases: map[string]func(){}, cancels: map[string]context.CancelFunc{}, secret: sqlRandomSecret, poll: 15 * time.Second}
+		running: map[string]string{}, releases: map[string]func(){}, backing: map[string]bool{}, cancels: map[string]context.CancelFunc{}, secret: sqlRandomSecret, poll: 15 * time.Second}
 }
 
 func sqlRandomSecret() string {
@@ -275,6 +312,9 @@ func sqlRandomSecret() string {
 	rand.Read(b)
 	return "Simm!" + hex.EncodeToString(b) + "aZ9"
 }
+
+// sqlStoppedDuring marks a copy step that the end of the application cut off.
+const sqlStoppedDuring = "The application stopped during this step; it runs again by itself."
 
 func (r *sqlRunner) Load() error {
 	r.mu.Lock()
@@ -293,13 +333,50 @@ func (r *sqlRunner) Load() error {
 	}
 	for _, p := range plans {
 		for _, d := range p.Databases {
+			// Up to 3.6.72 a rolled-back database took a cutover or a new
+			// copy that could not run, and stayed there (rule 499).
+			if d.Method != sqlMethodDAG && d.SourceHeld == "" && !d.CutAt.IsZero() && !d.RolledBackAt.Before(d.CutAt) && d.State != sqlDone && d.State != sqlCutting {
+				d.State, d.Error, d.Step = sqlRolledBack, "", ""
+				d.CutoverAt, d.CutoverPressed, d.NextTry = time.Time{}, false, time.Time{}
+			}
+			// Waiting or copying in full although it has a copy: that is Copy
+			// again, which older versions did not note.
+			if d.Method == sqlMethodLogShip && !d.Seeded.IsZero() && (d.State == sqlWaiting || d.State == sqlSeeding) {
+				d.CopyAgain = true
+			}
 			switch d.State {
 			case sqlSeeding, sqlSyncing:
-				d.State, d.Error, d.Step = sqlFailed, "The application stopped during this step; it runs again by itself.", ""
+				d.State, d.Error, d.Step = sqlFailed, sqlStoppedDuring, ""
 				d.NextTry = time.Time{}
 			case sqlCutting:
 				d.State, d.Step, d.CutoverAt = sqlFailed, "", time.Time{}
 				d.Error = "The application stopped during the cutover. Check the old database (it may be restoring or read only) and use Roll back or Cut over again."
+				if d.Method == sqlMethodBackup {
+					d.SourceHeld, d.NextTry, d.Error = sqlBackupReview, time.Time{}, sqlBackupReviewMessage
+				}
+				if d.Method == sqlMethodLogShip {
+					// Nobody knows how far it got. Roll back is right either way.
+					d.SourceHeld, d.NextTry = sqlHeldUnsure, time.Time{}
+					d.Error = "The application stopped during the cutover, so the old database may be offline. Choose Roll back: it brings the old database back into use, or keeps the new one when the cutover had already finished."
+				}
+			}
+			// Up to 3.6.80 Copy again was taken in this state, and its error
+			// replaced the one that says what to do.
+			if d.heldOffline() && !strings.Contains(d.Error, "Roll back") {
+				d.State, d.Step, d.NextTry = sqlFailed, "", time.Time{}
+				d.Error = "After a cutover that failed, the old database is still offline or closed to its users. Choose Roll back: it brings the old database back into use."
+			}
+			// The scheduler tries a failed step again only at a set time.
+			// Up to 3.6.78 none was set here, so copying never went on.
+			if d.State == sqlFailed && d.Error == sqlStoppedDuring && d.NextTry.IsZero() {
+				d.NextTry = r.now().UTC().Add(time.Minute)
+			}
+			if d.KeepAs != "" && d.State == sqlRolledBack {
+				d.Step, d.Note = "", "The application closed while it got this database ready to be copied again. Nothing was copied yet. Choose Copy again to go on."
+			}
+			sqlHoldMissed(d, r.now())
+			if d.State == sqlDone && d.Method != sqlMethodDAG && !d.NewOff && r.now().Sub(d.CutAt) < sqlLookDays*24*time.Hour {
+				d.look = 3
 			}
 		}
 	}
@@ -583,6 +660,12 @@ func (r *sqlRunner) dueLocked(now time.Time) []sqlWork {
 	cut, other := []sqlWork{}, []sqlWork{}
 	for _, p := range r.plans {
 		if r.ready(p) != "" {
+			// A cutover that waits too long for a sign-in asks first (rule 501).
+			for _, d := range p.Databases {
+				if _, busy := r.running[sqlWorkKey(p.ID, d.Name)]; !busy {
+					sqlHoldMissed(d, now)
+				}
+			}
 			continue
 		}
 		// Objects first, once, before anything is seeded.
@@ -595,6 +678,9 @@ func (r *sqlRunner) dueLocked(now time.Time) []sqlWork {
 		}
 		dagDue := map[string][]*sqlDB{}
 		for _, d := range p.Databases {
+			if d.SourceHeld == sqlBackupReview {
+				continue
+			}
 			key := sqlWorkKey(p.ID, d.Name)
 			if _, busy := r.running[key]; busy {
 				continue
@@ -606,14 +692,24 @@ func (r *sqlRunner) dueLocked(now time.Time) []sqlWork {
 			}
 			if !d.CutoverAt.IsZero() && !now.Before(d.CutoverAt) {
 				switch {
+				case p.Paused && !d.CutoverPressed && (!d.Seeded.IsZero() || d.Method == sqlMethodBackup):
+					// A pause holds the cutover; one held too long asks first.
+					sqlHoldMissed(d, now)
 				case d.State == sqlReady || (d.Method == sqlMethodBackup && (d.State == sqlWaiting || d.State == sqlFailed && d.CutAt.IsZero())):
 					if d.Method == sqlMethodDAG {
 						dagDue[d.Facts.AG] = append(dagDue[d.Facts.AG], d)
 					} else {
 						cut = append(cut, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: "cutover", key: key})
 					}
+				case (d.State == sqlFailed || d.State == sqlWaiting && d.CopyAgain) && d.CutAt.IsZero() && !d.Seeded.IsZero() && d.SourceHeld == "":
+					// The last copy failed. The cutover starts once a copy
+					// works again; too late, it asks first.
+					if !sqlHoldMissed(d, now) && !now.Before(d.NextTry) {
+						other = append(other, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: d.retry(), key: key})
+					}
 				case d.State == sqlTesting:
-					// waits for End test
+					// waits for End test; one held too long asks first.
+					sqlHoldMissed(d, now)
 				case d.Seeded.IsZero() && d.Method != sqlMethodBackup:
 					d.CutoverAt = time.Time{}
 					d.Note = "The scheduled cutover was cancelled: the first copy had not finished. Schedule it again once it is in sync."
@@ -626,20 +722,18 @@ func (r *sqlRunner) dueLocked(now time.Time) []sqlWork {
 			switch {
 			case d.Method == sqlMethodBackup:
 				// Copied at cutover only.
+			case d.heldOffline():
+				// Nothing can be copied from it, and a failed try would hide why.
 			case d.State == sqlWaiting:
 				other = append(other, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: "seed", key: key})
 			case d.State == sqlFailed && d.CutAt.IsZero() && !d.NextTry.IsZero() && !now.Before(d.NextTry):
-				if d.Seeded.IsZero() {
-					other = append(other, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: "seed", key: key})
-				} else {
-					other = append(other, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: "round", key: key})
-				}
+				other = append(other, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: d.retry(), key: key})
 			case d.State == sqlReady || d.State == sqlTesting || (d.State == sqlSeeding && d.Method == sqlMethodDAG):
 				if d.Method == sqlMethodDAG && d.State == sqlSeeding {
-					if now.Sub(d.LastRound) >= time.Minute {
+					if d.roundAsked || now.Sub(d.LastRound) >= time.Minute {
 						other = append(other, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: "round", key: key})
 					}
-				} else if now.Sub(d.LastRound) >= time.Duration(p.SyncMinutes)*time.Minute {
+				} else if d.roundAsked || now.Sub(d.LastRound) >= time.Duration(p.SyncMinutes)*time.Minute {
 					other = append(other, sqlWork{plan: p, dbs: []*sqlDB{d}, kind: "round", key: key})
 				}
 			}
@@ -714,7 +808,53 @@ func (r *sqlRunner) Tick() {
 		}
 		r.start(w)
 	}
+	r.lookLocked(r.now())
 	r.saveLocked()
+}
+
+// sqlLookDays is how long after its cutover a moved database is looked at.
+const sqlLookDays = 30
+
+// lookLocked asks once after the start of the application whether each moved
+// database is open on the new server. Up to 3.6.84 a roll back could leave it
+// offline on both servers, and its row still said Cut over (rule 537). It
+// only reads. Caller holds r.mu.
+func (r *sqlRunner) lookLocked(now time.Time) {
+	for _, p := range r.plans {
+		for _, d := range p.Databases {
+			if d.look <= 0 || now.Before(d.lookAt) || r.ready(p) != "" {
+				continue
+			}
+			d.look--
+			d.lookAt = now.Add(10 * time.Minute)
+			go r.lookAtMoved(context.Background(), p, d)
+		}
+	}
+}
+
+func (r *sqlRunner) lookAtMoved(ctx context.Context, p *sqlPlan, d *sqlDB) {
+	fresh, err := r.dbStatus(ctx, p, sqlDst, d.target())
+	if err != nil {
+		return // asked again
+	}
+	var cause error
+	off := fresh.str("status") == "OFFLINE"
+	if off {
+		var old sqlRow
+		if old, cause = r.dbStatus(ctx, p, sqlOn, d.Name); cause == nil {
+			// Open for people on the old server: somebody brought it back.
+			off = d.oldHeld(old)
+			cause = errors.New("the old database is still closed to its users")
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	asked := d.look >= 0
+	d.look = 0
+	if asked && off && d.State == sqlDone && r.busyLocked(p, d) == "" && !r.backing[sqlWorkKey(p.ID, d.Name)] {
+		d.NewOff, d.Error, d.Note = true, d.nobody(p, cause), ""
+		r.saveLocked()
+	}
 }
 
 // start marks the work running and runs it. Caller holds r.mu.
@@ -729,12 +869,14 @@ func (r *sqlRunner) start(w sqlWork) {
 		case "seed":
 			d.State, d.Step = sqlSeeding, "Starting the first copy."
 		case "round":
-			if d.State == sqlReady {
+			// A failed one too: a retry that works ends in sync. It used to
+			// stay Failed, so its set cutover never started.
+			if d.State == sqlReady || d.State == sqlFailed {
 				d.State = sqlSyncing
 			}
-			d.Step = "Shipping the log."
+			d.Step, d.roundAsked = "Shipping the log.", false
 		case "cutover":
-			d.State, d.Step = sqlCutting, "Starting the cutover."
+			d.State, d.Step, d.Error, d.CutoverMissed = sqlCutting, "Starting the cutover.", "", time.Time{}
 		}
 	}
 	go func() {
@@ -750,8 +892,52 @@ func (r *sqlRunner) start(w sqlWork) {
 		case "cutover":
 			err = r.doCutover(context.Background(), w.plan, w.dbs)
 		}
+		if err != nil && !errors.Is(err, context.Canceled) && w.kind != "objects" {
+			for _, d := range w.dbs {
+				err = r.foundHeld(w.plan, d, err)
+			}
+		}
 		r.finish(w, err)
 	}()
+}
+
+// foundHeld looks at the old database after a failed step. When it is still
+// as the last log backup of a cutover leaves it, an earlier cutover took it
+// out of use without an answer, maybe in an older version. No copy and no
+// cutover gets out of that, so Roll back is the way on (rule 542).
+func (r *sqlRunner) foundHeld(p *sqlPlan, d *sqlDB, cause error) error {
+	r.mu.Lock()
+	skip := d.Method != sqlMethodLogShip || d.Seeded.IsZero() || d.SourceHeld != "" || d.State == sqlDone
+	r.mu.Unlock()
+	if skip {
+		return cause
+	}
+	row, err := r.dbStatus(context.Background(), p, sqlOn, d.Name)
+	if err != nil || !d.oldHeld(row) {
+		return cause
+	}
+	r.mu.Lock()
+	d.SourceHeld, d.CutoverAt = sqlHeldUnsure, time.Time{}
+	r.mu.Unlock()
+	return fmt.Errorf("The old database is out of use. An earlier cutover on %s took it out of use and did not finish. Choose Roll back: it brings the old database back into use. The answer was: %v", p.Source.Server, cause)
+}
+
+// synced is the state after a log copy: still in test while a test copy
+// exists, so that a set cutover goes on waiting for End test.
+func (d *sqlDB) synced() string {
+	if d.Test != nil {
+		return sqlTesting
+	}
+	return sqlReady
+}
+
+// retry is the work that brings a failed database back: a full copy that
+// never finished starts over, anything else ships the log.
+func (d *sqlDB) retry() string {
+	if d.Seeded.IsZero() || d.CopyAgain {
+		return "seed"
+	}
+	return "round"
 }
 
 func (r *sqlRunner) finish(w sqlWork, err error) {
@@ -771,17 +957,24 @@ func (r *sqlRunner) finish(w sqlWork, err error) {
 		}
 	}
 	for _, d := range w.dbs {
+		if w.kind == "cutover" {
+			if d.State == sqlDone {
+				r.note(w.plan, d.Name, "Cutover", vmActionDone, d.target()+" is online on "+w.plan.Target.Server+".")
+			} else if err != nil {
+				r.note(w.plan, d.Name, "Cutover", vmActionFailed, err.Error())
+			}
+		}
 		d.Step = ""
 		if err == nil {
 			if d.State == sqlSyncing {
-				d.State = sqlReady
+				d.State = d.synced()
 			}
-			d.Failures, d.Error = 0, ""
+			d.Failures, d.Error, d.NextTry = 0, "", time.Time{}
 			continue
 		}
 		if errors.Is(err, context.Canceled) && w.kind != "cutover" {
 			if d.State == sqlSyncing {
-				d.State = sqlReady
+				d.State = d.synced()
 			} else if d.State == sqlSeeding {
 				d.State = sqlWaiting
 			}
@@ -796,10 +989,19 @@ func (r *sqlRunner) finish(w sqlWork, err error) {
 			d.CutoverAt, d.NextTry = time.Time{}, time.Time{}
 			continue
 		}
+		if d.heldOffline() {
+			d.CopyAgain, d.NextTry = false, time.Time{}
+			continue
+		}
 		d.Failures++
 		wait := 5 * time.Minute << uint(sqlMinInt(d.Failures-1, 2))
 		if limit := time.Duration(w.plan.SyncMinutes) * time.Minute; wait > limit && limit >= 5*time.Minute {
 			wait = limit
+		}
+		if d.Gap && wait < time.Hour {
+			// Each try makes one more log backup, and only a file that comes
+			// back can close the gap (rule 549).
+			wait = time.Hour
 		}
 		d.NextTry = now.Add(wait)
 	}
@@ -818,6 +1020,13 @@ func sqlMinInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// note adds a line to the change log of every migration.
+func (r *sqlRunner) note(p *sqlPlan, db, action, result, text string) {
+	if r.act != nil {
+		r.act(p, db, action, result, text)
+	}
 }
 
 func (r *sqlRunner) setStep(d *sqlDB, text string) {
@@ -977,21 +1186,43 @@ func (r *sqlRunner) ensureCert(ctx context.Context, p *sqlPlan, d *sqlDB) error 
 
 func (r *sqlRunner) moves(p *sqlPlan, d *sqlDB, suffix string) []sqlMove {
 	dst := p.TargetInfo.instance()
-	return sqlMoves(d.target()+suffix, d.Facts.Files, p.dataPath(dst), p.logPath(dst), "")
+	// The files of a rolled-back copy stay on the new server.
+	again := ""
+	if d.Again > 0 {
+		again = fmt.Sprintf("_%d", d.Again+1)
+	}
+	return sqlMoves(d.target()+suffix, d.Facts.Files, p.dataPath(dst), p.logPath(dst), again)
 }
 
 // checkReachable makes sure the new server's SQL Server service can read
 // what the old one wrote.
 func (r *sqlRunner) checkReachable(ctx context.Context, p *sqlPlan, file string) error {
-	res, err := r.run(ctx, p, sqlFileExistsBatch(sqlDst, file))
+	b := sqlFileExistsBatch(sqlDst, file)
+	res, err := r.run(ctx, p, b)
 	if err != nil {
 		return err
 	}
-	rows := sqlResult(res, "exists").rows()
-	if len(rows) == 0 || !rows[0].flag("fileExists") {
+	if !sqlBackupReply(res, b) || len(res[0].Sets) != 1 || len(res[0].rows()) != 1 {
+		return errors.New("The new server did not confirm whether the backup file is visible")
+	}
+	if !res[0].rows()[0].flag("fileExists") {
 		return fmt.Errorf("the new server's SQL Server service (%s) cannot see %s, which the old one wrote. Give both SQL Server service accounts (%s on the old server) read and write access to %s", sqlOr(p.TargetInfo.ServiceAccount, "its service account"), file, sqlOr(p.SourceInfo.ServiceAccount, "its service account"), p.BackupPath)
 	}
 	return nil
+}
+
+// checkFolder makes sure the old server's service can write to the plan's
+// backup folder and the new server's service can see it.
+func (r *sqlRunner) checkFolder(ctx context.Context, p *sqlPlan) error {
+	folder := strings.TrimRight(strings.TrimSpace(p.BackupPath), `\`)
+	res, err := r.run(ctx, p, sqlCheckFolderBatches(folder)...)
+	if err != nil && len(res) == 0 {
+		return err
+	}
+	if answer := sqlCheckFolderResult(res, folder, p.SourceInfo, p.TargetInfo); answer != nil {
+		return answer
+	}
+	return err
 }
 
 func sqlOr(a, b string) string {
@@ -1037,7 +1268,32 @@ func (r *sqlRunner) doSeed(ctx context.Context, p *sqlPlan, d *sqlDB) error {
 		return err
 	}
 	r.setStep(d, "Restoring on the new server.")
+	resumed := d.Seeded.IsZero() && d.Restoring
+	if d.Seeded.IsZero() && !d.Restoring {
+		// Only a name that is free now makes a half-restored database
+		// there this plan's own after an interruption.
+		free := sqlNameFreeBatch(d.target())
+		out, err := r.run(ctx, p, free)
+		if err != nil {
+			return err
+		}
+		if rows := sqlResult(out, free.Name).rows(); len(rows) == 1 && rows[0].str("vacant") == "1" {
+			r.mu.Lock()
+			d.Restoring = true
+			err = r.saveLocked()
+			r.mu.Unlock()
+			if err != nil {
+				return err
+			}
+		}
+	}
 	restore := sqlRestoreFullBatch(d.target(), file, r.moves(p, d, ""), true, false)
+	if resumed {
+		plain := strings.TrimPrefix(restore.SQL, "SET NOCOUNT ON;\n")
+		restore.SQL = "SET NOCOUNT ON;\nIF DB_ID(" + sqlStr(d.target()) + ") IS NULL " + plain +
+			"\nELSE IF CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(d.target()) + ", 'Status')) <> 'RESTORING' RAISERROR(N'A database with this name is in use on the new server, so it was left alone.', 16, 1);" +
+			"\nELSE " + strings.Replace(plain, "WITH ", "WITH REPLACE, ", 1)
+	}
 	if !d.Seeded.IsZero() {
 		// A new seed after a broken chain replaces only this plan's own
 		// copy, and only while it is still restoring.
@@ -1049,6 +1305,7 @@ func (r *sqlRunner) doSeed(ctx context.Context, p *sqlPlan, d *sqlDB) error {
 	r.mu.Lock()
 	d.Chain = []sqlBackupRef{{Path: file, Kind: "full", First: first, Last: last, At: now.UTC()}}
 	d.LastLSN, d.Seeded, d.LastRound, d.State = last, r.now().UTC(), r.now().UTC(), sqlReady
+	d.Restoring, d.CopyAgain, d.Gap = false, false, false
 	r.saveLocked()
 	r.mu.Unlock()
 	r.log(p, fmt.Sprintf("%s: first copy restored on the new server (log shipping every %d minutes from now).", d.Name, p.SyncMinutes))
@@ -1098,7 +1355,7 @@ func (r *sqlRunner) shipLog(ctx context.Context, p *sqlPlan, d *sqlDB, tail bool
 	if sqlLSNLess(d.LastLSN, last) {
 		d.LastLSN = last
 	}
-	d.LastRound = r.now().UTC()
+	d.LastRound, d.Gap = r.now().UTC(), false
 	r.saveLocked()
 	r.mu.Unlock()
 	return file, nil
@@ -1115,6 +1372,16 @@ func (r *sqlRunner) fillGap(ctx context.Context, p *sqlPlan, d *sqlDB, upTo stri
 	}
 	rows := sqlResult(res, "other log backups").rows()
 	for _, row := range rows {
+		// A later backup can stand in msdb although the one before it does
+		// not: a copy after the roll back made it (rule 549).
+		if first := row.str("firstLsn"); sqlLSNLess(d.LastLSN, first) {
+			if r.fillGapFromOwnFiles(ctx, p, d, first); sqlLSNLess(d.LastLSN, first) {
+				return r.logGap(d)
+			}
+		}
+		if !sqlLSNLess(d.LastLSN, row.str("lastLsn")) {
+			continue
+		}
 		if row.int("deviceType") != 2 {
 			return fmt.Errorf("another tool backed up the log of %s to its own storage (%s), which the new server cannot restore from. Pause that tool's log backups for this database and choose Copy again from a full backup", d.Name, row.str("path"))
 		}
@@ -1122,19 +1389,87 @@ func (r *sqlRunner) fillGap(ctx context.Context, p *sqlPlan, d *sqlDB, upTo stri
 		if err := r.checkReachable(ctx, p, path); err != nil {
 			return fmt.Errorf("another job backed up the log of %s to %s, and the new server cannot read it: %v", d.Name, path, err)
 		}
-		if _, err := r.run(ctx, p, sqlRestoreLogBatch(d.target(), path)); err != nil {
+		// A log restored just before the application stopped is on the new
+		// server already, though the plan does not know it yet.
+		if _, err := r.run(ctx, p, sqlRestoreLogBatch(d.target(), path)); err != nil && !strings.Contains(err.Error(), "too early to apply") {
 			return err
 		}
 		r.mu.Lock()
 		d.Chain = append(d.Chain, sqlBackupRef{Path: path, Kind: "log", First: row.str("firstLsn"), Last: row.str("lastLsn"), At: r.now().UTC(), Other: true})
 		d.LastLSN = row.str("lastLsn")
 		r.mu.Unlock()
-		r.log(p, d.Name+": restored another job's log backup "+path+".")
+		if sqlOwnBackup(p, path) {
+			r.log(p, d.Name+": restored the log backup "+path+", which this plan made just before it was interrupted.")
+		} else {
+			r.log(p, d.Name+": restored another job's log backup "+path+".")
+		}
 	}
 	if sqlLSNLess(d.LastLSN, upTo) {
-		return fmt.Errorf("the log chain of %s has a gap that no log backup file fills (another tool may have truncated the log). Choose Copy again from a full backup", d.Name)
+		r.fillGapFromOwnFiles(ctx, p, d, upTo)
+	}
+	if sqlLSNLess(d.LastLSN, upTo) {
+		return r.logGap(d)
 	}
 	return nil
+}
+
+// logGap marks a database whose log misses a part that no file holds.
+func (r *sqlRunner) logGap(d *sqlDB) error {
+	r.mu.Lock()
+	d.Gap = true
+	r.mu.Unlock()
+	return fmt.Errorf("a part of the log of %s is missing, and no backup file holds it. The old server may have stopped during a log backup, or another tool emptied the log. Choose Copy again: it starts from a new full backup", d.Name)
+}
+
+// fillGapFromOwnFiles restores this plan's own log backups that the old
+// server never wrote down in msdb, because it stopped right after the backup
+// (rule 549). The new server lists the folder and says how far it got. A
+// file that does not fit is left out: SQL Server checks each one itself.
+func (r *sqlRunner) fillGapFromOwnFiles(ctx context.Context, p *sqlPlan, d *sqlDB, upTo string) {
+	res, err := r.run(ctx, p, sqlOwnLogFilesBatch(p, d.Name))
+	if err != nil {
+		return
+	}
+	r.mu.Lock()
+	since, known := time.Time{}, map[string]bool{}
+	for _, b := range d.Chain {
+		known[strings.ToLower(b.Path)] = true
+		// A backup found later carries the time of its restore, not its own.
+		if !b.Other && b.At.After(since) {
+			since = b.At
+		}
+	}
+	r.mu.Unlock()
+	names := []string{}
+	for _, row := range sqlResult(res, "own log backups").rows() {
+		names = append(names, row.str("name"))
+	}
+	for _, name := range sqlOwnLogFiles(names, d.Name, since) {
+		path := sqlJoin(sqlPlanFolder(p), sqlFileSafe(d.Name), name)
+		if known[strings.ToLower(path)] {
+			continue
+		}
+		if _, err := r.run(ctx, p, sqlRestoreLogBatch(d.target(), path)); err != nil {
+			continue
+		}
+		res, err := r.run(ctx, p, sqlRedoBatch(d.target()))
+		if err != nil || len(sqlResult(res, "log position").rows()) != 1 {
+			return
+		}
+		at := sqlResult(res, "log position").rows()[0].str("lsn")
+		if !sqlLSNLess(d.LastLSN, at) {
+			continue
+		}
+		r.mu.Lock()
+		d.Chain = append(d.Chain, sqlBackupRef{Path: path, Kind: "log", First: d.LastLSN, Last: at, At: r.now().UTC(), Other: true})
+		d.LastLSN = at
+		r.saveLocked()
+		r.mu.Unlock()
+		r.log(p, d.Name+": restored the log backup "+path+", which the old server had not written down before it stopped.")
+		if !sqlLSNLess(at, upTo) {
+			return
+		}
+	}
 }
 
 func sqlLSNLiteral(lsn string) string {
@@ -1338,8 +1673,12 @@ func (r *sqlRunner) StartTest(planID, name string) error {
 		err = errors.New(d.Name + " is busy; try again when its step finishes")
 	case d.Test != nil:
 		err = errors.New("a test copy of " + d.Name + " already exists; end that test first")
+	case d.SourceHeld == sqlBackupReview:
+		err = errors.New(sqlBackupReviewMessage)
 	case d.State == sqlDone || d.State == sqlCutting:
 		err = errors.New(d.Name + " is already cut over")
+	case d.State == sqlRolledBack:
+		err = errors.New(d.Name + " was rolled back. Choose Copy again first")
 	case d.Method != sqlMethodBackup && d.Seeded.IsZero():
 		err = errors.New(d.Name + " has no copy on the new server yet")
 	case r.ready(p) != "":
@@ -1526,12 +1865,22 @@ func (r *sqlRunner) Cutover(planID string, names []string, at time.Time) (int, e
 			return 0, fmt.Errorf("%s is not in the plan", n)
 		}
 		switch {
+		case d.SourceHeld == sqlBackupReview:
+			return 0, errors.New(sqlBackupReviewMessage)
 		case d.State == sqlDone:
 			continue
+		case d.State == sqlRolledBack:
+			return 0, fmt.Errorf("%s was rolled back. Choose Copy again first", d.Name)
 		case d.Test != nil:
 			return 0, fmt.Errorf("end the test of %s before its cutover", d.Name)
 		case d.Method != sqlMethodBackup && d.Seeded.IsZero() && at.IsZero():
 			return 0, fmt.Errorf("%s has no copy on the new server yet", d.Name)
+		case d.CopyAgain && at.IsZero():
+			return 0, fmt.Errorf("the new full copy of %s is not finished yet. Cut over once it is in sync", d.Name)
+		case d.heldOffline():
+			return 0, d.heldError()
+		case d.Gap:
+			return 0, fmt.Errorf("a part of the log of %s is missing. Choose Copy again first", d.Name)
 		case r.running[sqlWorkKey(p.ID, d.Name)] == "cutover":
 			continue
 		}
@@ -1560,6 +1909,10 @@ func (r *sqlRunner) Cutover(planID string, names []string, at time.Time) (int, e
 	}
 	for _, d := range picked {
 		d.CutoverAt, d.Note = when, ""
+		d.CutoverPressed, d.CutoverMissed = at.IsZero(), time.Time{}
+		if at.IsZero() && d.State == sqlFailed {
+			d.NextTry = time.Time{}
+		}
 	}
 	r.saveLocked()
 	kick = at.IsZero()
@@ -1575,7 +1928,7 @@ func (r *sqlRunner) Unschedule(planID string, names []string) error {
 	}
 	for _, n := range names {
 		if d := p.db(n); d != nil && d.State != sqlCutting {
-			d.CutoverAt = time.Time{}
+			d.CutoverAt, d.CutoverMissed, d.CutoverPressed = time.Time{}, time.Time{}, false
 		}
 	}
 	return r.saveLocked()
@@ -1616,12 +1969,12 @@ func (r *sqlRunner) doCutover(ctx context.Context, p *sqlPlan, dbs []*sqlDB) err
 func (r *sqlRunner) bringBack(ctx context.Context, p *sqlPlan, d *sqlDB, cause error) error {
 	r.setStep(d, "The cutover failed; bringing the old database back.")
 	if _, err := r.run(ctx, p, sqlRollbackSourceBatch(d.Name, &d.Facts, d.Method)); err != nil {
-		return fmt.Errorf("%v. The old database could not be brought back either (%v): run RESTORE DATABASE %s WITH RECOVERY on the old server", cause, err, sqlName(d.Name))
+		return fmt.Errorf("The cutover failed and the old database is still offline. Choose Roll back once the old server answers again. By hand it is, on the old server: RESTORE DATABASE %s WITH RECOVERY; ALTER DATABASE %s SET MULTI_USER; The cutover: %v. Bringing it back: %v", sqlName(d.Name), sqlName(d.Name), cause, err)
 	}
 	r.mu.Lock()
 	d.SourceHeld = ""
 	r.mu.Unlock()
-	return fmt.Errorf("%v. The old database was brought back online and nothing else changed", cause)
+	return fmt.Errorf("The old database is back in use and nothing was cut over. The cutover failed: %v", cause)
 }
 
 func (r *sqlRunner) cutoverLogShip(ctx context.Context, p *sqlPlan, d *sqlDB) error {
@@ -1632,14 +1985,14 @@ func (r *sqlRunner) cutoverLogShip(ctx context.Context, p *sqlPlan, d *sqlDB) er
 	if _, err := r.shipLog(ctx, p, d, true); err != nil {
 		if strings.Contains(err.Error(), "restore log") || strings.Contains(err.Error(), "Restoring") {
 			r.mu.Lock()
-			d.SourceHeld = "restoring"
+			d.SourceHeld = sqlHeldRestoring
 			r.mu.Unlock()
 			return r.bringBack(ctx, p, d, err)
 		}
 		return r.bringBackIfHeld(ctx, p, d, err)
 	}
 	r.mu.Lock()
-	d.SourceHeld = "restoring"
+	d.SourceHeld = sqlHeldRestoring
 	r.saveLocked()
 	r.mu.Unlock()
 	r.setStep(d, "Bringing the new database online.")
@@ -1649,19 +2002,476 @@ func (r *sqlRunner) cutoverLogShip(ctx context.Context, p *sqlPlan, d *sqlDB) er
 	return r.finishDB(ctx, p, d)
 }
 
+// keepFinished looks at a cutover that was cut off when the application
+// stopped. When the new database is already online and the old one is not,
+// the cutover had finished and users may have saved data in the new database,
+// so it stays (rule 513).
+func (r *sqlRunner) keepFinished(ctx context.Context, p *sqlPlan, d *sqlDB) (bool, error) {
+	is := map[string]string{}
+	for _, x := range [][2]string{{sqlOn, d.Name}, {sqlDst, d.target()}} {
+		row, err := r.dbStatus(ctx, p, x[0], x[1])
+		if err != nil {
+			return false, sqlBackUnreached(p, x[0], "Nothing was changed.", err)
+		}
+		is[x[0]] = row.str("status")
+	}
+	if is[sqlDst] != "ONLINE" || is[sqlOn] == "ONLINE" {
+		return false, nil
+	}
+	if err := r.finishDB(ctx, p, d); err != nil {
+		return false, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d.SourceHeld = sqlHeldRestoring
+	d.Note = strings.TrimSpace("The cutover had finished before the application stopped, so the new database was kept and nothing was rolled back. Check the applications and their server name. To go back to the old server anyway, choose Roll back again. " + d.Note)
+	return true, r.saveLocked()
+}
+
+// dbStatus reads how a database is: status, access and mode, all empty when
+// the server has no such database.
+func (r *sqlRunner) dbStatus(ctx context.Context, p *sqlPlan, on, db string) (sqlRow, error) {
+	b := sqlBatch{On: on, Name: "status " + on, Kind: "status", Timeout: 60, Args: map[string]string{"db": db}, SQL: "SET NOCOUNT ON; SELECT CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(db) + ", 'Status')) AS status, CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(db) + ", 'UserAccess')) AS access, CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(db) + ", 'Updateability')) AS mode;"}
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return nil, err
+	}
+	rows := sqlResult(out, b.Name).rows()
+	if len(rows) != 1 {
+		return nil, errors.New("it did not say how the database is")
+	}
+	return rows[0], nil
+}
+
+// oldHeld reports whether the old database is still as the cutover left it,
+// so nobody can have saved anything there.
+func (d *sqlDB) oldHeld(row sqlRow) bool {
+	if d.Method == sqlMethodBackup {
+		return row.str("status") == "ONLINE" && row.str("mode") == "READ_ONLY"
+	}
+	return row.str("status") == "RESTORING"
+}
+
+// nobody says that neither database can be used, and both ways on.
+func (d *sqlDB) nobody(p *sqlPlan, cause error) string {
+	return fmt.Sprintf("Nobody can use %s now, because the roll back stopped half way. No data is lost. Start %s or check the network, then choose Roll back again. If that server stays off, choose Use the new database. The answer was: %v", d.Name, p.Source.Server, cause)
+}
+
+// backReady asks both servers before a roll back touches anything. An old
+// server that is off or cannot open its database would otherwise leave the
+// database offline on both sides (rule 526). newOn reports whether the new
+// copy is in use now.
+func (r *sqlRunner) backReady(ctx context.Context, p *sqlPlan, d *sqlDB) (newOn bool, err error) {
+	old, oldErr := r.dbStatus(ctx, p, sqlOn, d.Name)
+	fresh, newErr := r.dbStatus(ctx, p, sqlDst, d.target())
+	newOn = newErr == nil && fresh.str("status") == "ONLINE"
+	switch s := old.str("status"); {
+	case oldErr != nil:
+		err = sqlBackUnreached(p, sqlOn, "Nothing was changed.", oldErr)
+	case newErr != nil:
+		err = sqlBackUnreached(p, sqlDst, "Nothing was changed.", newErr)
+	case s == "":
+		err = fmt.Errorf("%s has no database named %s, so the roll back stopped. Nothing was changed", p.Source.Server, d.Name)
+	case s != "RESTORING" && s != "ONLINE":
+		err = fmt.Errorf("The old database on %s cannot be opened, so the roll back stopped. SQL Server says it is %s. Repair it or bring it online there, then choose Roll back again. Nothing was changed", p.Source.Server, s)
+	}
+	// An earlier roll back stopped half way, maybe in an older version.
+	if err != nil && d.State == sqlDone && newErr == nil && fresh.str("status") == "OFFLINE" {
+		cause := oldErr
+		if cause == nil {
+			cause = err
+		}
+		r.mu.Lock()
+		d.NewOff = true
+		r.mu.Unlock()
+		err = errors.New(d.nobody(p, cause))
+	}
+	return newOn, err
+}
+
+// backFailed goes on after a roll back that took the new copy offline and
+// then could not open the old database: the new copy comes back when the old
+// one is surely still out of use, else the row says that nobody can use it.
+func (r *sqlRunner) backFailed(ctx context.Context, p *sqlPlan, d *sqlDB, newOn bool, cause error) {
+	old, err := r.dbStatus(ctx, p, sqlOn, d.Name)
+	if newOn && err == nil && d.oldHeld(old) && r.newOnline(ctx, p, d) == nil {
+		r.mu.Lock()
+		d.NewOff, d.Error = false, ""
+		d.Note = fmt.Sprintf("The roll back stopped, and the new database is in use again. %s could not open the old one. The answer was: %v", p.Source.Server, cause)
+		r.mu.Unlock()
+		return
+	}
+	row, err := r.dbStatus(ctx, p, sqlDst, d.target())
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d.NewOff = err != nil || row.str("status") != "ONLINE"
+	d.Error, d.Note = "", fmt.Sprintf("The roll back stopped, and the new database is still in use. The answer was: %v", cause)
+	if d.NewOff {
+		d.Error, d.Note = d.nobody(p, cause), ""
+	}
+}
+
+// newOnline opens the new copy that a roll back took offline.
+func (r *sqlRunner) newOnline(ctx context.Context, p *sqlPlan, d *sqlDB) error {
+	b := sqlOnlineBatch(d.target())
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return err
+	}
+	rows := sqlResult(out, b.Name).rows()
+	if len(rows) != 1 || rows[0].str("status") != "ONLINE" {
+		return errors.New("SQL Server did not say that the database is online")
+	}
+	return nil
+}
+
+// KeepNew opens the new copy again after a roll back that stopped half way,
+// for an old server that stays off. A person asks for it. It refuses when the
+// old database is open, because people may have worked there.
+func (r *sqlRunner) KeepNew(ctx context.Context, planID, name string) error {
+	r.mu.Lock()
+	p, err := r.planLocked(planID)
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	d, key := p.db(name), sqlWorkKey(planID, name)
+	switch {
+	case d == nil || !d.NewOff || d.State != sqlDone:
+		err = errors.New("only a database that a stopped roll back left offline can be opened this way")
+	case r.running[key] != "" || r.backing[key]:
+		err = errors.New(d.Name + " is busy; try again when its step finishes")
+	case r.ready(p) != "":
+		err = errors.New(r.ready(p))
+	}
+	var done func()
+	if err == nil {
+		done, err = r.holdStep()
+	}
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	defer done()
+	r.running[key] = "keepnew"
+	d.Step = "Opening the new database again."
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.running, key)
+		d.Step = ""
+		r.saveLocked()
+		r.mu.Unlock()
+	}()
+	old, oldErr := r.dbStatus(ctx, p, sqlOn, d.Name)
+	if oldErr == nil && old.str("status") == "ONLINE" && !d.oldHeld(old) {
+		err = fmt.Errorf("The old database on %s may be in use, so the new one stays offline. Choose Roll back again to finish", p.Source.Server)
+	} else if e := r.newOnline(ctx, p, d); e != nil {
+		err = fmt.Errorf("%s did not open the new database, so nobody can use %s yet. Check that server, then choose Use the new database again. The answer was: %v", p.Target.Server, d.Name, e)
+	}
+	if err != nil {
+		r.mu.Lock()
+		d.Error = err.Error()
+		r.mu.Unlock()
+		r.note(p, d.Name, "Use the new database", vmActionFailed, err.Error())
+		return err
+	}
+	text := "The new database is in use again on " + p.Target.Server + "."
+	if oldErr != nil {
+		text += " " + p.Source.Server + " did not answer. If it starts again, keep users away from its old database."
+	}
+	r.mu.Lock()
+	d.NewOff, d.Error, d.Note = false, "", text
+	r.mu.Unlock()
+	r.log(p, d.Name+": "+text)
+	r.note(p, d.Name, "Use the new database", vmActionDone, text)
+	return nil
+}
+
+// sqlBackUnreached says why a roll back did not go through. The row shows its
+// first sentence, so it names the server to look at (rule 516).
+func sqlBackUnreached(p *sqlPlan, on, changed string, cause error) error {
+	server := p.Source.Server
+	if on == sqlDst {
+		server = p.Target.Server
+	}
+	return fmt.Errorf("%s did not answer, so the roll back stopped. Start it or check the network, then choose Roll back again. %s The answer was: %v", server, changed, cause)
+}
+
 // bringBackIfHeld checks whether the tail backup stopped the old database
-// before failing, and brings it back if so.
+// before failing, and brings it back if so. Without an answer nobody knows, so
+// the database counts as held and Roll back is the way on (rule 542).
 func (r *sqlRunner) bringBackIfHeld(ctx context.Context, p *sqlPlan, d *sqlDB, cause error) error {
 	res, err := r.run(ctx, p, sqlBatch{On: sqlOn, Name: "status", Kind: "status", Timeout: 60, Args: map[string]string{"db": d.Name}, SQL: "SET NOCOUNT ON; SELECT CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(d.Name) + ", 'Status')) AS status, CONVERT(nvarchar(60), DATABASEPROPERTYEX(" + sqlStr(d.Name) + ", 'UserAccess')) AS access;"})
 	if err == nil {
 		if rows := sqlResult(res, "status").rows(); len(rows) > 0 && (rows[0].str("status") != "ONLINE" || rows[0].str("access") != strings.ToUpper(sqlOr(d.Facts.UserAccess, "MULTI_USER"))) {
+			r.mu.Lock()
+			d.SourceHeld = sqlHeldRestoring
+			r.mu.Unlock()
 			return r.bringBack(ctx, p, d, cause)
+		} else if len(rows) > 0 {
+			return cause
+		}
+		err = errors.New("no answer about the state of the database")
+	}
+	r.mu.Lock()
+	d.SourceHeld, d.CutoverAt, d.NextTry = sqlHeldRestoring, time.Time{}, time.Time{}
+	r.mu.Unlock()
+	return fmt.Errorf("The old database may be out of use. %s stopped answering during the last log backup. Nothing was moved and no data is lost. Start SQL Server there if it is off, then choose Roll back: it brings the old database back into use. The cutover: %v. Looking at the old database: %v", p.Source.Server, cause, err)
+}
+
+const sqlBackupReview = "review"
+
+// sqlHeldRestoring: a log shipping cutover took the old database offline.
+const sqlHeldRestoring = "restoring"
+
+// sqlHeldUnsure: the application stopped during a log shipping cutover, so
+// the old database may be offline.
+const sqlHeldUnsure = "unsure"
+
+// heldOffline is a log shipping cutover that failed and left the old database
+// offline. Only Roll back goes on from there (rule 513).
+func (d *sqlDB) heldOffline() bool {
+	return d.Method == sqlMethodLogShip && d.SourceHeld != "" && d.State != sqlDone && d.State != sqlCutting
+}
+
+func (d *sqlDB) heldError() error {
+	return fmt.Errorf("the old database %s is still offline after a cutover that failed. Choose Roll back first", d.Name)
+}
+
+const sqlBackupReviewMessage = "Keep clients off both databases. The old database may still be read-only, so users may not be able to save. Choose Let users save again: it checks both servers first and changes nothing when a copy is on the new server. Then check the original and the copy by hand. This plan is held for review."
+
+// A lost reply cannot prove that the old database is fenced or that the
+// destination is unused. Neither automatic retry nor rollback is safe here.
+func (r *sqlRunner) holdBackup(d *sqlDB, cause error) error {
+	r.mu.Lock()
+	d.SourceHeld = sqlBackupReview
+	d.CutoverAt, d.NextTry = time.Time{}, time.Time{}
+	r.mu.Unlock()
+	return fmt.Errorf("%v. %s", cause, sqlBackupReviewMessage)
+}
+
+func sqlBackupReply(result []sqlBatchResult, b sqlBatch) bool {
+	return len(result) == 1 && result[0].Name == b.Name && result[0].OK && result[0].Error == ""
+}
+
+func sqlBackupFailure(result []sqlBatchResult, b sqlBatch) bool {
+	return len(result) == 1 && result[0].Name == b.Name && !result[0].OK && strings.TrimSpace(result[0].Error) != "" && len(result[0].Sets) == 0
+}
+
+// Check a fresh connection, including the state reported inside the database.
+// The old server must still be the database the operator selected.
+func (r *sqlRunner) backupAccess(ctx context.Context, p *sqlPlan, side, name string, id int, readOnly bool) error {
+	b := sqlBackupAccessBatch(side, name)
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return err
+	}
+	if !sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 {
+		return fmt.Errorf("%s did not return one access result for %s", side, name)
+	}
+	row := out[0].rows()[0]
+	if (side == sqlOn || readOnly) && row.str("ac") != "0" {
+		if row.str("ac") == "1" {
+			return errors.New(sqlAutoCloseReason)
+		}
+		return fmt.Errorf("could not confirm AUTO_CLOSE is off for %s", name)
+	}
+	mode := "READ_WRITE"
+	if readOnly {
+		mode = "READ_ONLY"
+	}
+	if row.str("db") != name || row.int("dbid") <= 4 || (side == sqlOn && row.int("dbid") != id) ||
+		row.str("state") != "ONLINE" || row.str("ro") != sqlBit(readOnly) || row.str("mode") != mode {
+		return fmt.Errorf("%s could not confirm %s is online and %s", side, name, mode)
+	}
+	return nil
+}
+
+// sqlNameTaken says that the new server has a database with the name a moved
+// one would get.
+type sqlNameTaken struct{ name string }
+
+func (e sqlNameTaken) Error() string {
+	return "a database named " + e.name + " is on the new server now"
+}
+
+// NamesTaken asks the new server again, at Start, for the names the moved
+// databases get: the servers may have been read long before (rule 557). A
+// server that doesn't answer is no reason to refuse; each step checks again.
+func (r *sqlRunner) NamesTaken(ctx context.Context, in sqlCreateInput) error {
+	names := []string{}
+	for _, d := range in.Databases {
+		name := strings.TrimSpace(d.TargetName)
+		if name == "" {
+			name = d.Name
+		}
+		names = append(names, sqlStr(name))
+	}
+	if len(names) == 0 || len(names) > sqlMaxDatabases {
+		return nil
+	}
+	b := sqlBatch{On: sqlDst, Name: "names on the new server", Kind: "nametaken", Timeout: 30,
+		SQL: "SET NOCOUNT ON; SELECT name FROM sys.databases WHERE name IN (" + strings.Join(names, ", ") + ") ORDER BY name;"}
+	out, err := r.run(ctx, &sqlPlan{ID: "read", Name: "Read", Source: in.Source, Target: in.Target}, b)
+	if err != nil || len(out) != 1 || len(out[0].rows()) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w. Give the moved database another name, or remove that one there first, then read both servers again", sqlNameTaken{out[0].rows()[0].str("name")})
+}
+
+// A failed restore can leave an online copy. Restore write access on the old
+// server only after a definite refusal and a fresh, unrestricted catalog read.
+func (r *sqlRunner) backupTargetFree(ctx context.Context, p *sqlPlan, name string) error {
+	b := sqlBatch{On: sqlDst, Name: "check destination " + name, Kind: "backupempty", Timeout: 60, Args: map[string]string{"db": name},
+		SQL: "SET NOCOUNT ON; SELECT CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 AND NOT EXISTS " +
+			"(SELECT 1 FROM sys.databases WHERE name = " + sqlStr(name) + ") THEN 1 ELSE 0 END AS vacant, " +
+			"CASE WHEN EXISTS (SELECT 1 FROM sys.databases WHERE name = " + sqlStr(name) + ") THEN 1 ELSE 0 END AS taken;"}
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return err
+	}
+	if sqlBackupReply(out, b) && len(out[0].rows()) == 1 && out[0].rows()[0].str("taken") == "1" {
+		return sqlNameTaken{name}
+	}
+	if !sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 || out[0].rows()[0].str("vacant") != "1" {
+		return fmt.Errorf("could not confirm that %s is unused on the new server", name)
+	}
+	return nil
+}
+
+// Do not restore write access on a stale source or if another copy might
+// be serving. This is only for a confirmed failure before handoff.
+func (r *sqlRunner) recoverBackupSource(ctx context.Context, p *sqlPlan, d *sqlDB, cause error) error {
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if d.Facts.ReadOnly {
+		return fmt.Errorf("%v. The original database remains read-only", cause)
+	}
+	r.setStep(d, "Restoring access on the old server and checking both databases.")
+	b := sqlRollbackSourceBatch(d.Name, &d.Facts, d.Method)
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if !sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 || out[0].rows()[0].str("status") != "ONLINE" {
+		return r.holdBackup(d, fmt.Errorf("%v. Missing confirmation that the original database is online", cause))
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, false); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	r.mu.Lock()
+	d.SourceHeld = ""
+	r.mu.Unlock()
+	return fmt.Errorf("%v. The old database was brought back online and the destination is unused", cause)
+}
+
+// ReleaseSource ends the hold of a cutover that failed before anything reached
+// the new server: users can save on the old database again, and the plan can
+// cut over again. A person asks for it. It refuses while the new server has a
+// database under the new name, because people may have worked there.
+func (r *sqlRunner) ReleaseSource(ctx context.Context, planID, name string) error {
+	r.mu.Lock()
+	p, err := r.planLocked(planID)
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	d, key := p.db(name), sqlWorkKey(planID, name)
+	switch {
+	case d == nil || d.SourceHeld != sqlBackupReview || d.Method != sqlMethodBackup:
+		err = errors.New("only a database that a failed cutover left held can be opened again this way")
+	case r.running[key] != "":
+		err = errors.New(d.Name + " is busy; try again when its step finishes")
+	case r.ready(p) != "":
+		err = errors.New(r.ready(p))
+	}
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	done, err := r.holdStep()
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	defer done()
+	r.running[key] = "release"
+	d.Step = "Checking both servers before the old database is opened again."
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.running, key)
+		d.Step = ""
+		r.saveLocked()
+		r.mu.Unlock()
+	}()
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		// The page shows the row's own error, not this call's answer.
+		text := fmt.Sprintf("Nothing was changed on either server: %v. If %s has a database named %s, check which one users should work in. To go on with the old one, delete or rename the one on %s, then choose Let users save again.", err, p.Target.Server, d.target(), p.Target.Server)
+		r.mu.Lock()
+		d.Error = text
+		r.mu.Unlock()
+		r.log(p, d.Name+": "+text)
+		r.note(p, d.Name, "Let users save again", vmActionFailed, text)
+		return errors.New(text)
+	}
+	// Someone may have opened the old database by hand already.
+	if d.Facts.ReadOnly || r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, false) != nil {
+		cause := errors.New("the cutover had failed")
+		result := r.recoverBackupSource(ctx, p, d, cause)
+		r.mu.Lock()
+		held := d.SourceHeld != ""
+		r.mu.Unlock()
+		if held {
+			if result != nil {
+				r.note(p, d.Name, "Let users save again", vmActionFailed, result.Error())
+			}
+			return result
 		}
 	}
-	return cause
+	r.mu.Lock()
+	d.SourceHeld, d.Error = "", ""
+	d.Note = "The old database takes changes again after a cutover that failed. Nothing was moved. Cut over again when the cause is fixed."
+	r.mu.Unlock()
+	r.log(p, d.Name+": the old database takes changes again on "+p.Source.Server+".")
+	r.note(p, d.Name, "Let users save again", vmActionDone, "The old database takes changes again on "+p.Source.Server+".")
+	return nil
 }
 
 func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) error {
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, d.Facts.ReadOnly); err != nil {
+		return err
+	}
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		var taken sqlNameTaken
+		if errors.As(err, &taken) {
+			return fmt.Errorf("%w. Nothing was changed: %s keeps running on the old server. If nobody needs the one on the new server, rename or remove it there and cut over again. Otherwise move %s under another name in a new plan", err, d.Name, d.Name)
+		}
+		return err
+	}
+	// Both services must be able to use the backup folder before the old
+	// database stops taking changes (rule 499).
+	r.setStep(d, "Checking the backup folder on both servers.")
+	if err := r.checkFolder(ctx, p); err != nil {
+		return fmt.Errorf("%v. Nothing was changed: %s keeps running on the old server", err, d.Name)
+	}
+	// Persist the in-progress state before the first write. A restart must
+	// leave this operation held, even if the reply never arrives.
+	r.mu.Lock()
+	d.CutoverAt = time.Time{}
+	err := r.saveLocked()
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	if d.Facts.Encrypted {
 		if err := r.ensureCert(ctx, p, d); err != nil {
 			return err
@@ -1669,26 +2479,67 @@ func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) err
 	}
 	r.setStep(d, "Setting the old database read only.")
 	if !d.Facts.ReadOnly {
-		if _, err := r.run(ctx, p, sqlReadOnlyBatch(d.Name)); err != nil {
-			return r.bringBackIfHeld(ctx, p, d, err)
+		b := sqlReadOnlyBatch(d.Name)
+		result, err := r.run(ctx, p, b)
+		if err != nil {
+			return r.holdBackup(d, err)
 		}
+		if !sqlBackupReply(result, b) {
+			return r.holdBackup(d, errors.New("Missing read-only confirmation"))
+		}
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, err)
+	}
+	if !d.Facts.ReadOnly {
 		r.mu.Lock()
 		d.SourceHeld = "readonly"
-		r.saveLocked()
+		err = r.saveLocked()
 		r.mu.Unlock()
+		if err != nil {
+			return r.holdBackup(d, err)
+		}
 	}
 	now := r.now()
 	file := sqlBackupFile(p, d.Name, "copy", now)
 	r.setStep(d, "Backing up "+sqlSizeText(d.Facts.DataMB)+" on the old server.")
-	if _, err := r.run(ctx, p, sqlCreateFolderBatch(sqlOn, filepath.Dir(strings.ReplaceAll(file, `\`, "/"))), sqlBackupFullBatch(p, d.Name, file, true, p.SourceInfo.Compression)); err != nil {
-		return r.bringBack(ctx, p, d, err)
+	folder := sqlCreateFolderBatch(sqlOn, filepath.Dir(strings.ReplaceAll(file, `\`, "/")))
+	backup := sqlBackupFullBatch(p, d.Name, file, true, p.SourceInfo.Compression)
+	out, err := r.run(ctx, p, folder, backup)
+	if err != nil {
+		if sqlBackupFailure(out, folder) || (len(out) == 2 && sqlBackupReply(out[:1], folder) && sqlBackupFailure(out[1:], backup)) {
+			return r.recoverBackupSource(ctx, p, d, err)
+		}
+		return r.holdBackup(d, err)
+	}
+	if len(out) != 2 || !sqlBackupReply(out[:1], folder) || !sqlBackupReply(out[1:], backup) {
+		return r.holdBackup(d, errors.New("Missing backup confirmation"))
 	}
 	if err := r.checkReachable(ctx, p, file); err != nil {
-		return r.bringBack(ctx, p, d, err)
+		// No restore was sent, so the old database can take changes again.
+		// recoverBackupSource still confirms that the new name is unused.
+		return r.recoverBackupSource(ctx, p, d, err)
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, err)
+	}
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return r.holdBackup(d, err)
 	}
 	r.setStep(d, "Restoring on the new server.")
-	if _, err := r.run(ctx, p, sqlRestoreFullBatch(d.target(), file, r.moves(p, d, ""), false, d.Facts.CDC)); err != nil {
-		return r.bringBack(ctx, p, d, err)
+	restore := sqlRestoreFullBatch(d.target(), file, r.moves(p, d, ""), false, d.Facts.CDC)
+	out, err = r.run(ctx, p, restore)
+	if err != nil {
+		if sqlBackupFailure(out, restore) {
+			return r.recoverBackupSource(ctx, p, d, err)
+		}
+		return r.holdBackup(d, err)
+	}
+	if !sqlBackupReply(out, restore) {
+		return r.holdBackup(d, errors.New("Missing restore confirmation"))
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, err)
 	}
 	r.mu.Lock()
 	d.Seeded = r.now().UTC()
@@ -1701,7 +2552,22 @@ func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) err
 func (r *sqlRunner) finishDB(ctx context.Context, p *sqlPlan, d *sqlDB) error {
 	r.setStep(d, "Putting back user access, TRUSTWORTHY, the owner and user mappings.")
 	note := ""
-	if _, err := r.run(ctx, p, sqlAfterRestoreBatch(d.target(), &d.Facts, p.TargetInfo.Major)); err != nil {
+	after := sqlAfterRestoreBatch(d.target(), &d.Facts, p.TargetInfo.Major)
+	out, err := r.run(ctx, p, after)
+	if d.Method == sqlMethodBackup {
+		if err != nil {
+			return r.holdBackup(d, err)
+		}
+		if !sqlBackupReply(out, after) {
+			return r.holdBackup(d, errors.New("Missing destination access confirmation"))
+		}
+		if err := r.backupAccess(ctx, p, sqlDst, d.target(), 0, d.Facts.ReadOnly); err != nil {
+			return r.holdBackup(d, err)
+		}
+		if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+			return r.holdBackup(d, err)
+		}
+	} else if err != nil {
 		note = "The database is online on the new server, but finishing touches failed: " + err.Error()
 	}
 	r.mu.Lock()
@@ -1847,51 +2713,116 @@ func (r *sqlRunner) afterCutover(ctx context.Context, p *sqlPlan, dbs []*sqlDB) 
 // nothing remains cut over. For a distributed AG it fails back, and the
 // new server stays in sync for a later cutover.
 func (r *sqlRunner) Rollback(ctx context.Context, planID string, names []string) error {
-	r.mu.Lock()
-	p, err := r.planLocked(planID)
+	run, _, err := r.BeginRollback(ctx, planID, names)
 	if err != nil {
-		r.mu.Unlock()
 		return err
 	}
+	return run()
+}
+
+// BeginRollback checks a roll back and says at once why it cannot start.
+// The returned work does it. waits is true while the cutover still runs: the
+// work waits for its end, then rolls back what was cut over.
+func (r *sqlRunner) BeginRollback(ctx context.Context, planID string, names []string) (work func() error, waits bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, err := r.planLocked(planID)
+	if err != nil {
+		return nil, false, err
+	}
 	if why := r.ready(p); why != "" {
-		r.mu.Unlock()
-		return errors.New(why)
+		return nil, false, errors.New(why)
 	}
 	dbs := []*sqlDB{}
 	for _, n := range names {
 		d := p.db(n)
 		if d == nil {
-			r.mu.Unlock()
-			return fmt.Errorf("%s is not in the plan", n)
+			return nil, false, fmt.Errorf("%s is not in the plan", n)
 		}
-		if d.State != sqlDone && d.SourceHeld == "" {
+		if d.SourceHeld == sqlBackupReview {
+			return nil, false, errors.New(sqlBackupReviewMessage)
+		}
+		what := r.busyLocked(p, d)
+		if d.State != sqlDone && d.SourceHeld == "" && what != "cutover" {
 			continue
 		}
-		if r.running[sqlWorkKey(p.ID, d.Name)] != "" {
-			r.mu.Unlock()
-			return fmt.Errorf("%s is busy", d.Name)
+		if r.backing[sqlWorkKey(p.ID, d.Name)] || what == "rollback" {
+			return nil, false, fmt.Errorf("the roll back of %s is already started", d.Name)
 		}
+		if what != "" && what != "cutover" {
+			return nil, false, fmt.Errorf("%s is busy. Try again when its step has finished", d.Name)
+		}
+		waits = waits || what != ""
 		dbs = append(dbs, d)
 	}
 	if len(dbs) == 0 {
-		r.mu.Unlock()
-		return errors.New("none of those databases is cut over")
+		return nil, false, errors.New("none of those databases is cut over")
 	}
-	done, herr := r.holdStep()
-	if herr != nil {
-		r.mu.Unlock()
-		return herr
+	done, err := r.holdStep()
+	if err != nil {
+		return nil, false, err
 	}
-	defer done()
+	for _, d := range dbs {
+		r.backing[sqlWorkKey(p.ID, d.Name)] = true
+	}
+	return func() error {
+		defer done()
+		return r.rollback(ctx, p, dbs)
+	}, waits, nil
+}
+
+// busyLocked is what runs for the database now, also as part of its
+// availability group. Caller holds r.mu.
+func (r *sqlRunner) busyLocked(p *sqlPlan, d *sqlDB) string {
+	if what := r.running[sqlWorkKey(p.ID, d.Name)]; what != "" {
+		return what
+	}
+	if d.Method == sqlMethodDAG {
+		return r.running[sqlWorkKey(p.ID, "*ag "+d.Facts.AG)]
+	}
+	return ""
+}
+
+func (r *sqlRunner) rollback(ctx context.Context, p *sqlPlan, dbs []*sqlDB) error {
+	r.mu.Lock()
+	for {
+		busy := false
+		for _, d := range dbs {
+			busy = busy || r.busyLocked(p, d) != ""
+		}
+		if !busy {
+			break
+		}
+		r.mu.Unlock()
+		time.Sleep(sqlBackWait)
+		r.mu.Lock()
+	}
+	// A cutover that failed meanwhile has brought its old database back, or
+	// left it for a person to check.
+	all := dbs
+	dbs = nil
+	for _, d := range all {
+		if (d.State == sqlDone || d.SourceHeld != "") && d.SourceHeld != sqlBackupReview {
+			dbs = append(dbs, d)
+		} else {
+			delete(r.backing, sqlWorkKey(p.ID, d.Name))
+		}
+	}
+	if len(dbs) == 0 {
+		r.mu.Unlock()
+		return errors.New("the cutover did not finish, so there was nothing to roll back")
+	}
 	for _, d := range dbs {
 		r.running[sqlWorkKey(p.ID, d.Name)] = "rollback"
 		d.Step = "Rolling back."
+		d.look = -1 // an answer from before this is out of date
 	}
 	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
 		for _, d := range dbs {
 			delete(r.running, sqlWorkKey(p.ID, d.Name))
+			delete(r.backing, sqlWorkKey(p.ID, d.Name))
 			d.Step = ""
 		}
 		r.saveLocked()
@@ -1905,8 +2836,52 @@ func (r *sqlRunner) Rollback(ctx context.Context, planID string, names []string)
 				continue
 			}
 			dagDone[d.Facts.AG] = true
-			if err := r.failBackDAG(ctx, p, r.agDBsLocked(p, d.Facts.AG, []*sqlDB{d})); err != nil && firstErr == nil {
+			group := r.agDBsLocked(p, d.Facts.AG, []*sqlDB{d})
+			err := r.failBackDAG(ctx, p, group)
+			for _, m := range group {
+				if err != nil {
+					r.note(p, m.Name, "Roll back", vmActionFailed, err.Error())
+					r.mu.Lock()
+					m.Note = "The roll back stopped. " + err.Error()
+					r.mu.Unlock()
+				} else {
+					r.note(p, m.Name, "Roll back", vmActionDone, "The old availability group on "+p.Source.Server+" is primary again.")
+				}
+			}
+			if err != nil && firstErr == nil {
 				firstErr = err
+			}
+			continue
+		}
+		if d.SourceHeld == sqlHeldUnsure {
+			kept, err := r.keepFinished(ctx, p, d)
+			if err != nil {
+				r.mu.Lock()
+				d.Error = err.Error()
+				r.mu.Unlock()
+				r.note(p, d.Name, "Roll back", vmActionFailed, err.Error())
+				if firstErr == nil {
+					firstErr = fmt.Errorf("%s: %v", d.Name, err)
+				}
+				continue
+			}
+			if kept {
+				r.note(p, d.Name, "Cutover", vmActionDone, d.target()+" is online on "+p.Target.Server+".")
+				continue
+			}
+		}
+		newOn, err := r.backReady(ctx, p, d)
+		if err != nil {
+			r.note(p, d.Name, "Roll back", vmActionFailed, err.Error())
+			r.mu.Lock()
+			if d.heldOffline() || d.NewOff {
+				d.Error, d.Note = err.Error(), ""
+			} else {
+				d.Note = err.Error()
+			}
+			r.mu.Unlock()
+			if firstErr == nil {
+				firstErr = fmt.Errorf("%s: %v", d.Name, err)
 			}
 			continue
 		}
@@ -1914,16 +2889,46 @@ func (r *sqlRunner) Rollback(ctx context.Context, planID string, names []string)
 		if d.SwitchedFull {
 			batches = append(batches, sqlBatch{On: sqlOn, Name: "simple recovery " + d.Name, Kind: "tosimple", Timeout: 600, Continue: true, SQL: "SET NOCOUNT ON; ALTER DATABASE " + sqlName(d.Name) + " SET RECOVERY SIMPLE;"})
 		}
-		if _, err := r.run(ctx, p, batches...); err != nil {
+		out, err := r.run(ctx, p, batches...)
+		if err != nil {
+			r.note(p, d.Name, "Roll back", vmActionFailed, err.Error())
+			if d.State == sqlDone {
+				r.backFailed(ctx, p, d, newOn, err)
+			}
+			r.mu.Lock()
+			if d.heldOffline() {
+				// The first step is on the new server, the others are on the old one.
+				on, changed := sqlOn, "The old database is still offline."
+				if len(out) > 0 && !out[0].OK || len(out) == 0 && strings.Contains(err.Error(), p.Target.Server) {
+					on, changed = sqlDst, "Nothing was changed."
+				}
+				d.Error, d.Note = sqlBackUnreached(p, on, changed, err).Error(), ""
+			}
+			r.mu.Unlock()
 			if firstErr == nil {
 				firstErr = fmt.Errorf("%s: %v", d.Name, err)
 			}
 			continue
 		}
+		// The cutover failed before the new copy was ever opened, so nothing
+		// was moved: this is where it was before the cutover, and the copying
+		// goes on from there (rule 513).
+		if rows := sqlResult(out, batches[0].Name).rows(); d.heldOffline() && len(rows) == 1 && rows[0].str("status") == "RESTORING" {
+			r.mu.Lock()
+			d.State, d.SourceHeld, d.Error, d.Failures = sqlFailed, "", "", 0
+			d.CutoverAt, d.CutoverPressed, d.NextTry = time.Time{}, false, r.now().UTC().Add(time.Minute)
+			d.Note = "Rolled back: the old database is online again and nothing was cut over. Copying goes on by itself, and a copy that fails is tried again."
+			r.mu.Unlock()
+			r.log(p, d.Name+": the old database is online again on "+p.Source.Server+". Nothing was cut over.")
+			r.note(p, d.Name, "Roll back", vmActionDone, "The old database is online again on "+p.Source.Server+". Nothing was cut over.")
+			continue
+		}
 		r.mu.Lock()
+		d.Error, d.NewOff = "", false
 		d.State, d.SourceHeld, d.RolledBackAt, d.Note = sqlRolledBack, "", r.now().UTC(), "Rolled back: the old database is online again and the new copy is offline on the new server (not deleted). Changes made on the new server after the cutover are not on the old one."
 		r.mu.Unlock()
 		r.log(p, d.Name+": rolled back to "+p.Source.Server+".")
+		r.note(p, d.Name, "Roll back", vmActionDone, "The old database is online again on "+p.Source.Server+", and the new copy is offline.")
 	}
 	r.rollbackJobs(ctx, p)
 	r.mu.Lock()
@@ -2007,7 +3012,7 @@ func (r *sqlRunner) failBackDAG(ctx context.Context, p *sqlPlan, dbs []*sqlDB) e
 	if link == nil {
 		return errors.New("the distributed availability group is not recorded")
 	}
-	if _, err := r.run(ctx, p, sqlDAGModeBatch(sqlDst, link.Name, link.SourceAG, link.TargetAG, "SYNCHRONOUS_COMMIT"), sqlDAGModeBatch(sqlOn, link.Name, link.SourceAG, link.TargetAG, "SYNCHRONOUS_COMMIT")); err != nil {
+	if _, err := r.run(ctx, p, sqlDAGModeBatch(sqlOn, link.Name, link.SourceAG, link.TargetAG, "SYNCHRONOUS_COMMIT"), sqlDAGModeBatch(sqlDst, link.Name, link.SourceAG, link.TargetAG, "SYNCHRONOUS_COMMIT")); err != nil {
 		return err
 	}
 	if err := r.dagSyncedReverse(ctx, p, link, dbs); err != nil {
@@ -2084,6 +3089,14 @@ func (r *sqlRunner) aliasSPNs(p *sqlPlan) []string {
 func (r *sqlRunner) MoveAlias(ctx context.Context, planID string) error {
 	r.mu.Lock()
 	p, err := r.planLocked(planID)
+	if err == nil {
+		for _, d := range p.Databases {
+			if d.SourceHeld == sqlBackupReview || d.State == sqlCutting && d.Method == sqlMethodBackup {
+				err = errors.New(sqlBackupReviewMessage)
+				break
+			}
+		}
+	}
 	r.mu.Unlock()
 	if err != nil {
 		return err
@@ -2220,17 +3233,21 @@ func (r *sqlRunner) SyncNow(planID string, names []string) (int, error) {
 	n := 0
 	for _, name := range names {
 		d := p.db(name)
-		if d == nil || d.Method == sqlMethodBackup || d.State == sqlDone || d.State == sqlCutting || r.running[sqlWorkKey(planID, d.Name)] != "" {
+		if d != nil && d.heldOffline() {
+			r.saveLocked()
+			r.mu.Unlock()
+			return 0, d.heldError()
+		}
+		if d == nil || d.Method == sqlMethodBackup || d.State == sqlDone || d.State == sqlRolledBack || d.State == sqlCutting || r.running[sqlWorkKey(planID, d.Name)] != "" {
 			continue
 		}
 		switch {
-		case d.Seeded.IsZero() && d.Method != sqlMethodDAG:
+		case d.retry() == "seed" && d.Method != sqlMethodDAG:
 			d.State, d.NextTry = sqlWaiting, time.Time{}
 		default:
-			d.LastRound, d.NextTry = time.Time{}, r.now()
-			if d.State == sqlFailed {
-				d.NextTry = r.now()
-			}
+			// The time of the last log stays: a failed try is no sign that
+			// nothing was ever copied (rule 562).
+			d.roundAsked, d.NextTry = true, r.now()
 		}
 		n++
 	}
@@ -2259,9 +3276,84 @@ func (r *sqlRunner) Reseed(planID, name string) error {
 	if d == nil || d.Method != sqlMethodLogShip || d.State == sqlDone || d.State == sqlCutting || d.Test != nil || r.running[sqlWorkKey(planID, d.Name)] != "" {
 		return errors.New("only a log shipping database that is not cut over, tested or busy can be copied again")
 	}
-	d.State, d.NextTry, d.Error = sqlWaiting, time.Time{}, ""
+	if d.heldOffline() {
+		return d.heldError()
+	}
+	d.State, d.NextTry, d.Error, d.CopyAgain, d.Gap = sqlWaiting, time.Time{}, "", true, false
 	kick = true
 	return r.saveLocked()
+}
+
+// Again makes a rolled-back database ready to move once more. The copy from
+// before the roll back stays on the new server, turned off, under another
+// name: it may hold what people changed there.
+func (r *sqlRunner) Again(ctx context.Context, planID, name string) error {
+	r.mu.Lock()
+	p, err := r.planLocked(planID)
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	d, key := p.db(name), sqlWorkKey(planID, name)
+	switch {
+	case d == nil || d.State != sqlRolledBack:
+		err = errors.New("only a rolled-back database can be copied again this way")
+	case d.SourceHeld != "" || d.Test != nil || r.running[key] != "":
+		err = errors.New(d.Name + " is busy; try again when its step finishes")
+	case r.ready(p) != "":
+		err = errors.New(r.ready(p))
+	}
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	done, err := r.holdStep()
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	defer done()
+	r.running[key] = "again"
+	d.Step = "Keeping the earlier copy under another name."
+	// An attempt that was cut off goes on under the same name, so the note
+	// names the copy that is really on the new server.
+	kept := d.KeepAs
+	if kept == "" {
+		kept = sqlTrimName(d.target(), 100) + "_rolledback_" + r.now().UTC().Format("20060102150405")
+		d.KeepAs = kept
+	}
+	if err := r.saveLocked(); err != nil {
+		delete(r.running, key)
+		d.Step = ""
+		r.mu.Unlock()
+		return err
+	}
+	r.mu.Unlock()
+	b := sqlKeepAsideBatch(d.target(), kept)
+	out, err := r.run(ctx, p, b)
+	if err == nil && (!sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 || out[0].rows()[0].str("vacant") != "1") {
+		err = errors.New("the new server did not confirm that the name " + d.target() + " is free")
+	}
+	r.mu.Lock()
+	delete(r.running, key)
+	d.Step = ""
+	if err != nil {
+		d.Error = "The earlier copy on the new server could not be kept under another name: " + err.Error()
+		r.saveLocked()
+		r.mu.Unlock()
+		return errors.New(d.Error)
+	}
+	d.Again++
+	d.KeepAs, d.Restoring = "", false
+	d.State, d.Error, d.Failures, d.NextTry, d.CopyAgain = sqlWaiting, "", 0, time.Time{}, false
+	d.Seeded, d.LastRound, d.CutAt, d.CutoverAt, d.TestedAt, d.CutoverMissed = time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	d.LastLSN, d.Chain, d.SwitchedFull, d.CutoverPressed = "", nil, false, false
+	d.Note = "The copy from before the roll back is on the new server as " + kept + ", turned off."
+	err = r.saveLocked()
+	r.mu.Unlock()
+	r.log(p, d.Name+": ready to be copied again. The earlier copy is kept as "+kept+", turned off.")
+	r.Tick()
+	return err
 }
 
 // SetMethod changes how a database moves while nothing has been copied.
@@ -2321,7 +3413,10 @@ func (r *sqlRunner) Delete(planID string) error {
 		if d.Test != nil {
 			return errors.New("end the test of " + d.Name + " first")
 		}
-		if d.SourceHeld != "" && d.State != sqlDone {
+		if d.SourceHeld == sqlBackupReview {
+			return errors.New(sqlBackupReviewMessage)
+		}
+		if d.SourceHeld != "" && d.SourceHeld != sqlHeldUnsure && d.State != sqlDone {
 			return errors.New(d.Name + " is stopped on the old server by a cutover that did not finish; roll it back first")
 		}
 	}
@@ -2333,4 +3428,10 @@ func (r *sqlRunner) Delete(planID string) error {
 	}
 	r.plans = out
 	return r.saveLocked()
+}
+
+// copySoon: a roll back that moved nothing left no error, and the next copy
+// starts by itself. That is waiting, not a failure (rule 533).
+func (d *sqlDB) copySoon() bool {
+	return d.State == sqlFailed && d.Error == "" && d.SourceHeld == "" && !d.NextTry.IsZero()
 }

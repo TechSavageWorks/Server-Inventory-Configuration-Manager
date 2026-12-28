@@ -169,7 +169,7 @@ func (a *application) vmwareBusyLocked() bool {
 // holds a.mu.
 func (a *application) vmwareBusyTextLocked() string {
 	if a.vmware.action != "" {
-		return "A VMware step is running (" + vmActionName(a.vmware.action) + ")."
+		return "Another step is running (" + vmActionName(a.vmware.action) + ")."
 	}
 	if a.plans.copying != nil {
 		return vmPlanCopyText(a.plans.copying) + " (Migration plans shows its progress)."
@@ -193,7 +193,7 @@ func vmDiscoveryRead(action string) bool {
 // plan belongs to, holds it back. Caller holds a.mu.
 func (a *application) vmPlanSaveRefusalLocked() string {
 	if vmDiscoveryRead(a.vmware.action) {
-		return "A VMware step is running (" + vmActionName(a.vmware.action) + "). Save the plan when it ends, because it replaces the inventory the plan belongs to."
+		return "Another step is running (" + vmActionName(a.vmware.action) + "). Save the plan when it ends, because it replaces the inventory the plan belongs to."
 	}
 	return ""
 }
@@ -264,7 +264,7 @@ func (a *application) planCopyRefusalLocked() string {
 	case a.vmware.action == "hyperv" || a.vmware.action == "open":
 		return "A Discovery read is running. The plan copies when it has finished."
 	case a.vmware.action != "" && a.vmware.action != "connect" && !a.vmGuestBesidePlanLocked(a.vmware.action):
-		return "Another VMware step is running. The plan copies when it has finished."
+		return "Another step is running. The plan copies when it has finished."
 	}
 	return ""
 }
@@ -414,7 +414,7 @@ func (a *application) startVMwareActionWith(action string, check func() string) 
 	case !read && a.migrateBusyLocked():
 		refusal = "A file migration step is running. Wait for it to finish first."
 	case a.vmware.action != "":
-		refusal = "Another VMware step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish first."
+		refusal = "Another step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish first."
 	case a.plans.copying != nil && !readOnly && !a.vmGuestBesidePlanLocked(action) && !(action == "hvconnect" && a.hvRemote.info == nil):
 		refusal = vmPlanCopyText(a.plans.copying) + ". This step can run when that copy round ends (Migration plans shows its progress)."
 	case !read && a.convertBusyLocked():
@@ -1554,12 +1554,15 @@ func (a *application) handleVMwareGuestLoad(response http.ResponseWriter, reques
 	if remote.Mode != "" && remote.Mode != "local" {
 		// For another machine the console keeps the recording and hands it
 		// to the guest engine there at each run.
-		var whole any
+		var whole map[string]any
 		if json.Unmarshal(stripUTF8BOM(data), &whole) != nil {
 			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The file is not a guest capture."})
 			return
 		}
-		if _, err := a.writeGuestCapture(whole, "Guest-Capture.json", remote.VM, remote.Computer, capture.State.ComputerName); err != nil {
+		// The user chose this file for this machine, so it is used even when
+		// its adapters are not the ones recorded for it (guest_kept.go).
+		whole["Chosen"] = true
+		if _, err := a.writeGuestCapture(whole, "Guest-Capture.json", guestCaptureKey(vmNonEmpty(remote.VM, vmNonEmpty(remote.Computer, capture.State.ComputerName)))); err != nil {
 			writeJSON(response, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The capture could not be saved."})
 			return
 		}

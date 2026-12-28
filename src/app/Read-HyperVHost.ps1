@@ -114,6 +114,21 @@ function Get-VhdDetails {
     return $details
 }
 
+# The file a disk ran on before a passing checkpoint: a copy of this
+# application or a backup takes one and removes it again, and its .avhdx is
+# gone soon after. $Passing lists those checkpoints' setting IDs, oldest first.
+function Get-FrozenPath {
+    param([string]$DriveID, $Passing, $Storage)
+    $index = $DriveID.IndexOf('\')
+    if ($index -lt 0) { return '' }
+    foreach ($id in $Passing) {
+        foreach ($drive in $Storage) {
+            if ([int]$drive.ResourceType -eq 31 -and $drive.HostResource -and [string]$drive.InstanceID -ieq ($id + $DriveID.Substring($index))) { return [string](@($drive.HostResource)[0]) }
+        }
+    }
+    return ''
+}
+
 function Get-KvpItems {
     param($Component)
     $items = @{}
@@ -162,7 +177,7 @@ function Read-OneHost {
     try {
         $cs = Get-Cim -Namespace 'root\cimv2' -Class 'Win32_ComputerSystem' | Select-Object -First 1
         $os = Get-Cim -Namespace 'root\cimv2' -Class 'Win32_OperatingSystem' | Select-Object -First 1
-        $cpus = Get-Cim -Namespace 'root\cimv2' -Class 'Win32_Processor'
+        $cpus = @(Get-Cim -Namespace 'root\cimv2' -Class 'Win32_Processor')
         $hostInfo.computerName = [string]$cs.Name
         $hostInfo.isLocal = (-not $script:Session) -or ([string]$cs.Name -ieq $env:COMPUTERNAME)
         $hostInfo.dnsName = [string]$cs.DNSHostName
@@ -337,6 +352,7 @@ function Read-OneHost {
     foreach ($system in $systems) {
         $guid = ([string]$system.Name).ToUpperInvariant()
         $vm = @{ id = $guid; name = [string]$system.ElementName; enabledState = [int]$system.EnabledState; checkpoints = @(); disks = @(); nics = @(); media = @() }
+        $passing = @()
         foreach ($setting in $settings) {
             if ([string]$setting.VirtualSystemIdentifier -ine $guid) { continue }
             switch -Wildcard ([string]$setting.VirtualSystemType) {
@@ -354,6 +370,7 @@ function Read-OneHost {
                     $created = ''
                     if ($setting.CreationTime) { $created = ([datetime]$setting.CreationTime).ToUniversalTime().ToString('o') }
                     $vm.checkpoints += @{ name = [string]$setting.ElementName; created = $created; type = [string]$setting.VirtualSystemType }
+                    if ([string]$setting.VirtualSystemType -like '*:Recovery' -or [string]$setting.ElementName -eq 'Server Inventory and Migration Manager copy') { $passing += @{ id = [string]$setting.InstanceID; created = $created } }
                 }
             }
         }
@@ -392,7 +409,14 @@ function Read-OneHost {
             if ($type -eq 31) {
                 $disk = @{ path = $path; controller = $controllerType; controllerNumber = $controllerAddress; location = $location; shared = [bool]$drive.PersistentReservationsSupported }
                 if ($path) {
-                    $details = Get-VhdDetails -Path $path
+                    if ($passing.Count -gt 0 -and $path -match '\.avhdx?$') { $disk.frozenPath = Get-FrozenPath -DriveID ([string]$drive.InstanceID) -Passing @($passing | Sort-Object { $_.created } | ForEach-Object { $_.id }) -Storage $storage }
+                    $details = Get-VhdDetails -Path $(if ($disk.frozenPath) { $disk.frozenPath } else { $path })
+                    if (-not $details.maxInternalSize -and $disk.frozenPath) { $live = Get-VhdDetails -Path $path; if ($live.maxInternalSize) { $details = $live } }
+                    if (-not $details.maxInternalSize -and $path -match '^(.*)_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\.a(vhdx?)$') {
+                        # Hyper-V may hold a checkpoint's file while it merges it; the disk under it has the same size.
+                        $below = Get-VhdDetails -Path ($Matches[1] + '.' + $Matches[3])
+                        if ($below.maxInternalSize) { $details.maxInternalSize = $below.maxInternalSize; $details.error = '' }
+                    }
                     foreach ($key in $details.Keys) { $disk[$key] = $details[$key] }
                 }
                 $vm.disks += $disk

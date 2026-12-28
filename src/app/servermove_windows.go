@@ -49,6 +49,10 @@ type smRuntime struct {
 	selection    *smSelection
 	// passphrase seals this read's bundle secrets; memory only.
 	passphrase string
+	// restored is how the last restore of this move ended (rule 545).
+	restored asMoveRestore
+	// restoredBefore is the restore of an earlier copy of the same move.
+	restoredBefore asMoveRestore
 }
 
 // smStateResponse is the live move part of the state the page reads. It
@@ -305,11 +309,17 @@ func (a *application) handleServerMoveRead(response http.ResponseWriter, request
 		packageName = smPackageName(old, time.Now())
 	}
 	logs, next, discoveredAt := a.serverMove.logs, a.serverMove.nextLog, a.serverMove.discoveredAt
+	// The sites stay stopped on the old server while it is read again, and
+	// only this list can start them (rule 555).
+	stoppedSites, restoredBefore := a.serverMove.stoppedSites, a.serverMove.restoredBefore
+	if !a.serverMove.restored.Ended.IsZero() {
+		restoredBefore = a.serverMove.restored
+	}
 	a.serverMove = smRuntime{
 		status: "reading", step: "read", message: "Reading " + old + ".", old: old, new: newServer, newIsHere: input.NewIsHere,
 		oldAccount: oldAccount, newAccount: newAccount, includeFiles: len(selection.WebRoots) > 0, limitGB: smCheckLimit(input.LimitGB),
 		packageName: packageName, passphrase: passphrase, logs: logs, nextLog: next,
-		discovery: discovery, discoveredAt: discoveredAt, selection: &selection,
+		discovery: discovery, discoveredAt: discoveredAt, selection: &selection, stoppedSites: stoppedSites, restoredBefore: restoredBefore,
 	}
 	// A new read starts a new check of the package.
 	if !a.restoreBusyLocked() {
@@ -521,6 +531,12 @@ func (a *application) serverMoveTargetLocked() *smRestoreTarget {
 // Caller holds a.mu. Whether packagePath is the live move's package.
 func (a *application) serverMoveOwnsLocked(packagePath string) bool {
 	return a.serverMove.packagePath != "" && strings.EqualFold(a.serverMove.packagePath, packagePath) && a.serverMove.status == "ready"
+}
+
+// serverMoveRestoreLocked reports whether the package in Restore is the one
+// this move copied. Caller holds a.mu.
+func (a *application) serverMoveRestoreLocked() bool {
+	return a.serverMove.packagePath != "" && strings.EqualFold(a.serverMove.packagePath, a.restore.packagePath)
 }
 
 // runRemoteRestoreScan checks the package inside the new server.
@@ -746,6 +762,14 @@ func (a *application) handleServerMoveForget(response http.ResponseWriter, reque
 		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
 		return
 	}
+	// The old sites stay off after most moves, so the page asks for that.
+	var input struct {
+		SitesStayOff bool `json:"sitesStayOff"`
+	}
+	if err := json.NewDecoder(io.LimitReader(request.Body, 4096)).Decode(&input); err != nil && err != io.EOF {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The request could not be read."})
+		return
+	}
 	a.mu.Lock()
 	if a.serverMoveBusyLocked() || (a.restoreBusyLocked() && a.restore.remote != nil) {
 		a.mu.Unlock()
@@ -753,11 +777,18 @@ func (a *application) handleServerMoveForget(response http.ResponseWriter, reque
 		return
 	}
 	m := a.serverMove
-	if len(m.stoppedSites) > 0 {
+	if len(m.stoppedSites) > 0 && !input.SitesStayOff {
 		a.mu.Unlock()
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Sites this move stopped on " + m.old + " are still stopped. Start them again, or keep the move until the new server is in use."})
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Sites this move stopped on " + m.old + " are still stopped. Confirm that they stay off, or start them again first."})
 		return
 	}
+	if !m.readAt.IsZero() && m.status != "failed" && m.restored.Ended.IsZero() {
+		if a.serverMove.restored = m.restoredBefore; m.restoredBefore.Ended.IsZero() {
+			a.serverMove.restored = asMoveRestore{Status: "canceled", Message: "Finished without a restore. The copies are removed.", Ended: time.Now()}
+		}
+	}
+	// Its plan keeps how the move ended (rule 555).
+	a.rememberTasksLocked()
 	a.serverMove = smRuntime{}
 	if a.restore.remote != nil || (m.packagePath != "" && strings.EqualFold(a.restore.packagePath, m.packagePath)) {
 		a.restore = restoreRuntime{}
@@ -845,6 +876,8 @@ func (a *application) handleServerMoveDiscover(response http.ResponseWriter, req
 		a.serverMove.status, a.serverMove.step, a.serverMove.message = "discovering", "discover", "Looking at "+old+"."
 	} else {
 		logs, next := a.serverMove.logs, a.serverMove.nextLog
+		a.rememberTasksLocked()
+		a.planGroupsLocked().Leave("task:servermove", old)
 		a.serverMove = smRuntime{status: "discovering", step: "discover", message: "Looking at " + old + ".", old: old, oldAccount: account, limitGB: smDefaultLimitGB, logs: logs, nextLog: next}
 		if !a.restoreBusyLocked() && a.restore.remote != nil {
 			a.restore = restoreRuntime{}

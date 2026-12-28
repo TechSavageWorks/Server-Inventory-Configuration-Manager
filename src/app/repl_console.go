@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -42,22 +43,29 @@ type replAgentLive struct {
 	LastContact  time.Time `json:"lastContact,omitempty"`
 	Capabilities []string  `json:"capabilities,omitempty"`
 	Reachable    bool      `json:"reachable"`
-	Error        string    `json:"error,omitempty"`
+	// Pending says that this agent was not asked yet since the application
+	// started, so nothing says that it does not answer (rule 381).
+	Pending bool   `json:"pending,omitempty"`
+	Error   string `json:"error,omitempty"`
 	// Hint explains Error in plain words (see replAgentErrorHint).
 	Hint string `json:"hint,omitempty"`
 	// LastStop is the agent's own account of an unclean end of its
 	// previous run (a crash, or ended from outside).
-	LastStop     string        `json:"lastStop,omitempty"`
-	LastStopAt   time.Time     `json:"lastStopAt,omitempty"`
-	Checked      time.Time     `json:"checked"`
-	Observed     time.Time     `json:"observed,omitempty"` // last successful job report, not the last attempt
-	AgentTime    time.Time     `json:"agentTime,omitempty"`
-	Version      string        `json:"version,omitempty"`
-	Computer     string        `json:"computer,omitempty"`
-	Platform     string        `json:"platform,omitempty"`
-	DirectUpdate bool          `json:"directUpdate,omitempty"`
-	Jobs         []replJobView `json:"jobs"`
-	Alerts       []replAlert   `json:"alerts"`
+	LastStop     string    `json:"lastStop,omitempty"`
+	LastStopAt   time.Time `json:"lastStopAt,omitempty"`
+	Checked      time.Time `json:"checked"`
+	Observed     time.Time `json:"observed,omitempty"` // last successful job report, not the last attempt
+	AgentTime    time.Time `json:"agentTime,omitempty"`
+	Version      string    `json:"version,omitempty"`
+	Computer     string    `json:"computer,omitempty"`
+	Platform     string    `json:"platform,omitempty"`
+	DirectUpdate bool      `json:"directUpdate,omitempty"`
+	// MovedFor lists the jobs this server says it is the moved server of;
+	// TellsMoved: its agent would say so, so silence means the old server.
+	MovedFor   []string      `json:"movedFor,omitempty"`
+	TellsMoved bool          `json:"tellsMoved,omitempty"`
+	Jobs       []replJobView `json:"jobs"`
+	Alerts     []replAlert   `json:"alerts"`
 }
 
 // replAgentRow is one agent as the console page sees it (no key).
@@ -127,6 +135,8 @@ type replConsole struct {
 	// onHistory, when set, is called after RefreshOne updates a reachable
 	// agent (outside c.mu) so completed rounds and cutovers are recorded.
 	onHistory func(agent replAgentRecord, prev, cur *replAgentLive)
+	// onMoved is told of every answer of a moved server (rule 446).
+	onMoved func(agent string, movedFor []string, at, booted time.Time)
 }
 
 // replLiveCachePath is where the last known jobs of each agent are kept,
@@ -156,7 +166,7 @@ func (c *replConsole) loadLiveCache() {
 			existing.LastContact, existing.Capabilities = cached.LastContact, cached.Capabilities
 			continue
 		}
-		cached.Reachable = false
+		cached.Reachable, cached.Pending = false, true
 		cached.Error = "Not checked since this application started; showing the last known jobs."
 		c.live[record.ID] = cached
 	}
@@ -633,6 +643,7 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 			if jobs, err = client.Jobs(callCtx); err == nil {
 				live.Reachable, live.Version, live.Computer, live.Platform, live.DirectUpdate = true, hello.Version, hello.Computer, hello.Platform, hello.DirectUpdate
 				live.LastStop, live.LastStopAt = hello.LastStop, hello.LastStopAt
+				live.MovedFor, live.TellsMoved = hello.MovedFor, lmNewAgent(hello.Version)
 				live.Jobs, live.Alerts = jobs.Jobs, jobs.Alerts
 				live.Observed, live.AgentTime = time.Now().UTC(), jobs.Time
 				live.Checked = live.Observed
@@ -677,8 +688,15 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 		c.noteSeenLocked(id, live.Jobs)
 		c.saveLiveCacheLocked(false)
 	}
-	cb := c.onHistory
+	cb, moved := c.onHistory, c.onMoved
 	c.mu.Unlock()
+	if live.Reachable && moved != nil && len(live.MovedFor) > 0 {
+		booted := time.Time{} // an agent from before 3.6.60 doesn't say
+		if len(live.Jobs) > 0 && live.Jobs[0].AwakeMs > 0 {
+			booted = live.Observed.Add(-time.Duration(live.Jobs[0].AwakeMs) * time.Millisecond)
+		}
+		moved(id, live.MovedFor, live.LastContact, booted)
+	}
 	if live.Reachable && cb != nil {
 		cb(recCopy, prev, live)
 	}
@@ -694,6 +712,8 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 		row := replAgentRow{ID: record.ID, Name: record.Name, Address: record.Address, Thumbprint: record.Thumbprint, OS: record.OS, Pushed: record.Pushed}
 		if live := c.live[record.ID]; live != nil {
 			row.Live = *live
+		} else {
+			row.Live.Pending = true
 		}
 		row.Features = mcFeatureList(row.Live.Version, row.Live.Capabilities, false)
 		row.DirectUpdate = replAgentSupportsDirectUpdate(row)
@@ -717,7 +737,7 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 			row.Live.Alerts = []replAlert{}
 		}
 		summary.Agents++
-		if !row.Live.Reachable {
+		if !row.Live.Reachable && !row.Live.Pending {
 			summary.Unreachable++
 		}
 		for _, job := range row.Live.Jobs {
@@ -729,7 +749,7 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 				summary.Paused++
 			case job.Status.State == replStateError:
 				summary.Failing++
-			case job.RPOSecond < 0 || job.RPOSecond > int64(job.Spec.RPOMinutes)*60:
+			case !row.Live.Reachable && !row.Live.Pending || job.RPOSecond < 0 || job.RPOSecond > int64(job.Spec.RPOMinutes)*60:
 				summary.Behind++
 			default:
 				summary.Healthy++
@@ -1304,4 +1324,37 @@ func mhHasNearbyLiveCut(f *mhFile, migID string, at time.Time) bool {
 		}
 	}
 	return false
+}
+
+// replRefusal passes an answer on and keeps why it refused.
+type replRefusal struct {
+	http.ResponseWriter
+	status int
+	body   []byte
+}
+
+func (r *replRefusal) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *replRefusal) Write(b []byte) (int, error) {
+	if r.status >= 400 && len(r.body) < 1<<20 {
+		r.body = append(r.body, b...)
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+// Why is the reason of a refusal, "" for an answer that was none.
+func (r *replRefusal) Why() string {
+	if r.status < 400 {
+		return ""
+	}
+	var said struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(r.body, &said) != nil || said.Error == "" {
+		return http.StatusText(r.status)
+	}
+	return strings.TrimPrefix(said.Error, "The cutover was not started: ")
 }

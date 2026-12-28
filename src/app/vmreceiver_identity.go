@@ -9,6 +9,7 @@ package main
 // keeps nothing and makes new ones each start.
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -25,6 +26,9 @@ type vmReceiverIdentity struct {
 	Certificate tls.Certificate
 	Thumbprint  string
 	Code        string
+	// targetKey always manages the Target Service. The pairing code does too,
+	// unless the service requires the key (Stricter security, rule 372).
+	targetKey string // Never include this in pairing media or source-agent records.
 }
 
 type vmReceiverIdentityFile struct {
@@ -35,8 +39,45 @@ type vmReceiverIdentityFile struct {
 }
 
 type vmReceiverIdentitySecret struct {
-	Key  []byte `json:"key"`
-	Code string `json:"code"`
+	Key       []byte `json:"key"`
+	Code      string `json:"code"`
+	TargetKey string `json:"targetKey,omitempty"`
+}
+
+// An administrator pairs separately. A disk sender never receives this key.
+func newTargetKey() (string, error) {
+	var random [32]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(random[:]), nil
+}
+func validTargetKey(key string) bool {
+	if len(key) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(key)
+	return err == nil
+}
+
+// Preserve existing pairings and the TLS certificate on upgrade.
+func (id *vmReceiverIdentity) ensureTargetKey() error {
+	if validTargetKey(id.targetKey) {
+		return nil
+	}
+	key, err := newTargetKey()
+	if err != nil {
+		return err
+	}
+	id.targetKey = key
+	return nil
+}
+
+// Boot media and failback files need the receiver certificate and disk
+// pairing credential only. Never copy administration rights to those files.
+func (id vmReceiverIdentity) forDiskTransfer() *vmReceiverIdentity {
+	id.targetKey = ""
+	return &id
 }
 
 func vmNewReceiverIdentity(host string) (*vmReceiverIdentity, error) {
@@ -48,23 +89,12 @@ func vmNewReceiverIdentity(host string) (*vmReceiverIdentity, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &vmReceiverIdentity{Certificate: certificate, Thumbprint: thumbprint, Code: code}, nil
+	id := &vmReceiverIdentity{Certificate: certificate, Thumbprint: thumbprint, Code: code}
+	return id, id.ensureTargetKey()
 }
 
 func vmSaveReceiverIdentity(path string, identity *vmReceiverIdentity, seal func([]byte) ([]byte, error)) error {
-	key, err := x509.MarshalPKCS8PrivateKey(identity.Certificate.PrivateKey)
-	if err != nil {
-		return err
-	}
-	secret, err := json.Marshal(vmReceiverIdentitySecret{Key: key, Code: identity.Code})
-	if err != nil {
-		return err
-	}
-	sealed, err := seal(secret)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(vmReceiverIdentityFile{Version: 1, Certificate: identity.Certificate.Certificate[0], Sealed: sealed})
+	data, err := vmEncodeReceiverIdentity(identity, seal)
 	if err != nil {
 		return err
 	}
@@ -76,6 +106,22 @@ func vmSaveReceiverIdentity(path string, identity *vmReceiverIdentity, seal func
 		return err
 	}
 	return os.Rename(temporary, path)
+}
+
+func vmEncodeReceiverIdentity(identity *vmReceiverIdentity, seal func([]byte) ([]byte, error)) ([]byte, error) {
+	key, err := x509.MarshalPKCS8PrivateKey(identity.Certificate.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := json.Marshal(vmReceiverIdentitySecret{Key: key, Code: identity.Code, TargetKey: identity.targetKey})
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := seal(secret)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(vmReceiverIdentityFile{Version: 1, Certificate: identity.Certificate.Certificate[0], Sealed: sealed})
 }
 
 func vmLoadReceiverIdentity(path string, unseal func([]byte) ([]byte, error)) (*vmReceiverIdentity, error) {
@@ -111,7 +157,7 @@ func vmParseReceiverIdentity(data []byte, unseal func([]byte) ([]byte, error)) (
 		return nil, errors.New("the saved pairing code is not valid")
 	}
 	sum := sha256.Sum256(file.Certificate)
-	return &vmReceiverIdentity{Certificate: certificate, Thumbprint: vmNormalizeThumbprint(hex.EncodeToString(sum[:])), Code: secret.Code}, nil
+	return &vmReceiverIdentity{Certificate: certificate, Thumbprint: vmNormalizeThumbprint(hex.EncodeToString(sum[:])), Code: secret.Code, targetKey: secret.TargetKey}, nil
 }
 
 // vmReceiverIdentityFor returns the saved identity, or makes and saves a new
@@ -121,6 +167,12 @@ func vmParseReceiverIdentity(data []byte, unseal func([]byte) ([]byte, error)) (
 func vmReceiverIdentityFor(path, host string, renew bool, seal, unseal func([]byte) ([]byte, error)) (identity *vmReceiverIdentity, kept bool, saveErr error, err error) {
 	if !renew {
 		if saved, loadErr := vmLoadReceiverIdentity(path, unseal); loadErr == nil {
+			if !validTargetKey(saved.targetKey) {
+				if err := saved.ensureTargetKey(); err != nil {
+					return nil, false, nil, err
+				}
+				return saved, true, vmSaveReceiverIdentity(path, saved, seal), nil
+			}
 			return saved, true, nil, nil
 		}
 	}

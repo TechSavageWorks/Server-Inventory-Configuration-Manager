@@ -68,6 +68,9 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		return
 	}
 	limit := 90 * time.Second
+	if input.Action == "dcpartner" {
+		limit = 4 * time.Minute // rule 359: remote service managers answer slowly
+	}
 	if input.Action == "dcsysvol" {
 		limit = 20 * time.Minute // the SYSVOL steps wait for DFS Replication
 	}
@@ -75,29 +78,39 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	defer cancel()
 	began := time.Now()
 	facts := a.acGather(ctx, console, record, spec, rename)
-	facts.OldOff = lcOldOffNote(a.livecut.View(), input.Agent, input.Job)
+	var targets []replTargetRow
+	if t := a.replTargets(); t != nil {
+		targets = t.List()
+	}
+	cut, starting := acCutover(a.livecut.View(), targets, input.Agent, input.Job, time.Now())
+	facts.Starting = starting
+	facts.OldOff = lcOldOffNote(cut, input.Agent, input.Job)
 	if facts.Identity == "moved" {
 		// Rule 294's "after" choice: the moved server's agent reads every
 		// copied file once; the checks start it and show how far it got.
-		if drives := acSweepDrives(a.livecut.View(), a.vsPlanCopy(), input.Agent, input.Job); len(drives) > 0 {
+		facts.SweepWanted = acSweepWanted(cut, input.Agent, input.Job)
+		if drives := acSweepDrives(cut, acDrivePlan(a.vsPlanCopy(), targets, input.Agent, input.Job), input.Agent, input.Job); len(drives) > 0 {
 			facts.SweepDrives = drives
 			facts.Sweep, facts.SweepErr = acReadSweep(ctx, console, record.ID, drives, input.Action == "readsweep")
 		}
 	}
 	var fixRow []acCheck
-	if (input.Action == "dcsysvol" || input.Action == "dcdns") && facts.Identity == "moved" && facts.Answered {
+	if (input.Action == "dcsysvol" || input.Action == "dcdns" || input.Action == "dcpartner") && facts.Identity == "moved" && facts.Answered {
 		// Rule 302's two fixes on a moved DC; the rows below show the result.
 		fixRow = append(fixRow, a.dcAfterFix(ctx, console, input.Agent, input.Job, acTarget(facts), input.Action))
 	}
 	checks := acEvaluate(facts, spec.StopServices)
 	checks = append(fixRow, checks...)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
-	checks = append(checks, acAcceptedRows(a.livecut.View(), input.Agent, input.Job)...)
-	if acAppsReady(facts, spec.StopServices) {
+	checks = append(checks, acAcceptedRows(cut, input.Agent, input.Job)...)
+	appsReady := acAppsReady(facts, spec.StopServices)
+	if appsReady {
 		// The first time the applications answer after a cutover measures
 		// the downtime estimate's application stages (rule 280).
 		mhStoreForDir(a.update.appDataRoot).RecordAppReady(input.Agent, input.Job, time.Now(), time.Since(began).Seconds(), len(spec.StopServices))
 	}
+	checks = append(checks, acDowntimeRows(cut, input.Agent, input.Job, appsReady && facts.Identity == "moved",
+		mhStoreForDir(a.update.appDataRoot).AppReadyAt(input.Agent, input.Job, lcDownSeen(cut, input.Agent, input.Job)))...)
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
 }
 
@@ -314,15 +327,25 @@ ConvertTo-Json -InputObject @($out) -Compress`
 
 // acTrust asks the moved server's domain secure channel over the network
 // (rule 268): Win32_ComputerSystem for its domain, then nltest /sc_query
-// against it, both with this computer's Windows sign-in. Read only.
+// against it, both with this computer's Windows sign-in. That is what Windows
+// noted at its last try. A moved server can make that try a second before its
+// network is up, and then reports a broken trust for minutes, so any other
+// answer than a working one makes it try again now with /sc_verify, which
+// changes no password and no account (rule 480). The
+// PDC emulator (DomainRole 5) holds no secure channel to its own domain, so
+// nltest always answers ERROR_NO_SUCH_DOMAIN there (rule 358).
 func acTrust(ctx context.Context, target string) (string, string) {
 	q := vmPSQuote(target)
 	script := `$ErrorActionPreference = 'Stop'
 try { $cs = Get-WmiObject Win32_ComputerSystem -ComputerName ` + q + ` } catch { 'UNKNOWN ' + $_.Exception.Message; return }
 if (-not $cs.PartOfDomain) { 'WORKGROUP'; return }
+if ([int]$cs.DomainRole -eq 5) { 'PDC ' + $cs.Domain; return }
 'DOMAIN ' + $cs.Domain
-& nltest.exe ('/server:' + ` + q + `) ('/sc_query:' + $cs.Domain) 2>&1 | Out-String`
-	text, _ := acPS(ctx, script, 60*time.Second)
+$ErrorActionPreference = 'Continue'
+$noted = & nltest.exe ('/server:' + ` + q + `) ('/sc_query:' + $cs.Domain) 2>&1 | Out-String
+$noted
+if ($noted -notmatch 'NERR_Success' -and $noted -notmatch 'ACCESS_DENIED') { & nltest.exe ('/server:' + ` + q + `) ('/sc_verify:' + $cs.Domain) 2>&1 | Out-String }`
+	text, _ := acPS(ctx, script, 90*time.Second)
 	return acTrustVerdict(text)
 }
 
@@ -498,7 +521,18 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		a.replFail(response, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
+	// Rule 378: one check of the state runs at a time in the window, and it
+	// may be slow. A rollback goes on to its end even when the window is gone.
+	parent, limit := request.Context(), 45*time.Second
+	if input.Action != "state" {
+		if !a.beginCriticalOperation() {
+			a.replFail(response, http.StatusConflict, "An update is being installed. Try again after it finishes.")
+			return
+		}
+		defer a.endCriticalOperation()
+		parent, limit = context.Background(), 60*time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	st := lmReadState(ctx, client, input.Job)
 	prepare := func(st *lmState) {
@@ -511,9 +545,13 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 				for _, job := range row.Live.Jobs {
 					if job.Spec.ID == input.Job && job.Status.State == replStateCutDone && !job.Status.CutoverAt.IsZero() {
 						st.PowerReady, st.CutoverAt = true, job.Status.CutoverAt
+						st.PowerWay = a.lmPowerWay(console, record.ID, record.Name)
 					}
 				}
 			}
+		}
+		if !st.Moved && !st.OtherMove && !st.CutoverAt.IsZero() && !lmRollbackRetry(*st) {
+			st.lmSettle(a.lmTargetView(ctx, console, record.ID, input.Agent, input.Job), input.Job)
 		}
 		st.Review = lmRevision(record, input.Job, *st)
 	}
@@ -529,6 +567,12 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 	if input.Job == "" || input.Action != "state" && (input.Computer == "" || !strings.EqualFold(input.Computer, record.Name)) {
 		a.replFail(response, http.StatusConflict, "The source record changed. Reopen this job before rolling back.")
 		return
+	}
+	if input.Action != "state" {
+		// The servers restart after each step, so the application stays open.
+		a.mu.Lock()
+		a.moveHoldUntil = time.Now().Add(20 * time.Minute)
+		a.mu.Unlock()
 	}
 	switch input.Action {
 	case "state":
@@ -548,7 +592,7 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		prepare(&st)
 		st.Note = "The moved server restarts into the computer's own Windows in about a minute."
 	case "power":
-		pctx, pcancel := context.WithTimeout(request.Context(), 3*time.Minute)
+		pctx, pcancel := context.WithTimeout(parent, 3*time.Minute)
 		did, cert, err := a.lmPowerOn(pctx, console, record.ID, record.Name, input.Power)
 		pcancel()
 		input.Power.BMCPass = ""
@@ -557,25 +601,42 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 			if cert != nil {
 				body["certificate"] = cert
 			}
+			var offline msOfflineError
+			if errors.As(err, &offline) {
+				body["noNetwork"] = true
+			}
 			writeJSON(response, http.StatusBadRequest, body)
 			return
 		}
 		st.Note = did + " The dialog checks every 15 seconds until the old server answers."
 	case "rollback":
-		if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
-			a.replFail(response, http.StatusConflict, why)
-			return
-		}
-		if err := client.Action(ctx, input.Job, "rollback"); err != nil {
-			a.replFail(response, http.StatusBadRequest, err.Error())
-			return
+		retry := lmRollbackRetry(st)
+		if !retry {
+			if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
+				a.replFail(response, http.StatusConflict, why)
+				return
+			}
+			if err := client.Action(ctx, input.Job, "rollback"); err != nil {
+				a.replFail(response, http.StatusBadRequest, err.Error())
+				return
+			}
 		}
 		console.RefreshOne(context.Background(), record.ID)
 		st = lmReadState(ctx, client, input.Job)
 		prepare(&st)
 		st.Note = "Rollback requested. Check the job and service status before resuming."
+		if retry {
+			st.Note = "The old server's job was already rolled back, so only the target servers were told again."
+		}
 		if extra := a.lmCleanTarget(input.Job); extra != "" {
 			st.Note += " " + extra
+		}
+		extra, untold := a.lmCleanRemoteTarget(console, record.ID, input.Agent, input.Job)
+		if extra != "" {
+			st.Note += " " + extra
+		}
+		if st.Untold = untold; untold {
+			a.lmTellLater(console, record.ID, input.Agent, input.Job, st.CutoverAt)
 		}
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
@@ -587,6 +648,30 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "state": st})
 }
 
+// lmTargetView is the cutover's record as the target has it now, nil when it
+// does not answer. An earlier reading proves nothing: it may have restarted.
+func (a *application) lmTargetView(ctx context.Context, console *replConsole, agentID, agent, job string) *lcView {
+	ictx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if target, targets, found := a.lmTargetOf(console, agentID, agent, job); found {
+		client, err := targets.Client(target.ID)
+		if err != nil {
+			return nil
+		}
+		info, err := client.Info(ictx)
+		if err != nil {
+			return nil
+		}
+		return info.LiveCut
+	}
+	if client, ok := a.localTargetServiceClient(); ok {
+		if info, err := client.Info(ictx); err == nil && info.LiveCut != nil && info.LiveCut.Job == job {
+			return info.LiveCut
+		}
+	}
+	return a.lcViewNow()
+}
+
 func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 	var st lmState
 	hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -596,7 +681,7 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 		st.Error = err.Error()
 		return st
 	}
-	st.Answering, st.Computer, st.Version = true, hello.Computer, hello.Version
+	st.Answering, st.Computer, st.Version, st.RunsFromCopy = true, hello.Computer, hello.Version, hello.RunsFromCopy
 	for _, id := range hello.MovedFor {
 		if id == job {
 			st.Moved = true
@@ -693,6 +778,27 @@ type lmPowerInput struct {
 	BMCUser    string `json:"bmcUser"`
 	BMCPass    string `json:"bmcPassword"`
 	Thumbprint string `json:"bmcThumbprint"`
+	// NoNetwork starts an old VM whose adapters could not be connected
+	// again anyway, without its network (rule 371, msRestoreOldVM).
+	NoNetwork bool `json:"noNetwork,omitempty"`
+}
+
+// lmPowerWay says how lmPowerOn could turn the old server on without an
+// iDRAC or iLO, so the window offers the button only when it can do
+// something.
+func (a *application) lmPowerWay(console *replConsole, agent, computer string) string {
+	a.mu.Lock()
+	inventories := a.vmware.inventories()
+	a.mu.Unlock()
+	if vm, _, err := lmPickSourceVM(inventories, computer); err != nil {
+		return "none"
+	} else if vm != nil {
+		return "vm"
+	}
+	if p, ok := lmLoadPower(console.path)[agent]; ok && len(p.MACs) > 0 {
+		return "wake"
+	}
+	return "none"
 }
 
 // lmPowerOn turns the old server on from this console (rule 259), the
@@ -711,11 +817,17 @@ func (a *application) lmPowerOn(ctx context.Context, console *replConsole, agent
 		return "", nil, err
 	}
 	if vm != nil {
+		// Rule 371: a plan that disconnected and renamed it gets that undone
+		// first, so the old server comes back on its network.
+		warnings, err := a.msRestoreOldVM(ctx, agent, server, vm.ID, in.NoNetwork, log)
+		if err != nil {
+			return "", nil, err
+		}
 		rec := &rbRecord{Name: vm.Name, Source: rbSource{Kind: lmSourceKind(vm), Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host}}
 		if err := (&rbWindowsOps{a: a}).StartSource(ctx, rec, log); err != nil {
 			return "", nil, fmt.Errorf("%s could not be started on %s: %v", vm.Name, server, err)
 		}
-		return "Started the VM " + vm.Name + " on " + server + ".", nil, nil
+		return strings.TrimSpace("Started the VM " + vm.Name + " on " + server + ". " + strings.Join(warnings, " ")), nil, nil
 	}
 	if strings.TrimSpace(in.BMC) != "" {
 		rf, err := newHVRedfish(in.BMC, in.BMCUser, in.BMCPass, in.Thumbprint)
@@ -760,7 +872,7 @@ func (a *application) lmPowerOn(ctx context.Context, console *replConsole, agent
 			return "Sent Wake-on-LAN to " + strings.Join(p.MACs, ", ") + " (recorded " + uiWhen(p.At) + "). It works when the server's adapter and firmware allow waking and this computer is on its network.", nil, nil
 		}
 	}
-	return "", nil, errors.New("the app found no way to turn this server on: no VM of that name on a host open in Discovery, no iDRAC or iLO typed, and no network adapter address recorded for Wake-on-LAN. Turn it on yourself, or type its iDRAC or iLO")
+	return "", nil, errors.New("the app found no way to turn this server on: no VM of that name on a host open in Discovery, no iDRAC or iLO typed, and no network adapter address recorded for Wake-on-LAN. Turn a VM on where it runs, and a physical server at its power button or with its iDRAC or iLO")
 }
 
 // lmWakeTargets: the general broadcast and each recorded address's /24

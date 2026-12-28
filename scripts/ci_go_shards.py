@@ -11,6 +11,7 @@
 """
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -40,9 +41,28 @@ def shards(names, count, times):
     return [sorted(b[2]) for b in bins]
 
 
+def grouped(names):
+    # Shared beginnings are written once: Windows takes at most 32,767
+    # characters in one command line, and a shard's names add up to more.
+    parts = []
+    names = sorted(names)
+    while names:
+        first = names[0]
+        if first == '':
+            parts.append('')
+            names = names[1:]
+            continue
+        group = [n for n in names if n[:1] == first[0]]
+        names = names[len(group):]
+        prefix = os.path.commonprefix(group)
+        rest = [n[len(prefix):] for n in group]
+        parts.append(prefix + (grouped(rest) if len(rest) > 1 else rest[0]))
+    return '(' + '|'.join(parts) + ')'
+
+
 def pattern(names):
     # An empty shard matches nothing rather than everything.
-    return '^(' + '|'.join(names) + ')$' if names else '^$'
+    return '^' + grouped(names) + '$' if names else '^$'
 
 
 def main():

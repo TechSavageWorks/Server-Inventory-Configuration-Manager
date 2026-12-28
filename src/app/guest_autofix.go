@@ -695,13 +695,20 @@ func (b *guestFixBoard) WithActivation(vm string, finished time.Time, step guest
 // Fixed up and Done). The IP settings step becomes a warning naming the
 // recorded addresses, and a done fix-up becomes a warning; a failed one
 // stays failed.
-func guestFixStaticNotPutBack(vm vmMachine, report *guestAutoFixReport, state string) string {
+// kept holds the static addresses of the VM's own recording: an inventory read
+// after the VM was shut down no longer has them.
+func guestFixStaticNotPutBack(vm vmMachine, report *guestAutoFixReport, state string, kept ...string) string {
 	if report == nil {
 		return state
 	}
 	recorded := []string{}
 	for _, nic := range vm.NICs {
 		for _, address := range nic.StaticAddresses {
+			recorded = append(recorded, ipMaskText(address))
+		}
+	}
+	if len(recorded) == 0 {
+		for _, address := range kept {
 			recorded = append(recorded, ipMaskText(address))
 		}
 	}

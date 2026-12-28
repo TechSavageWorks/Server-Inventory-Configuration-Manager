@@ -251,14 +251,14 @@ func TestCLIReadsThePasswordOnlyFromStandardInput(t *testing.T) {
 	}
 }
 
-func TestCLITokenReachesOnlyItsEndpoints(t *testing.T) {
+func TestCLIAccessReachesOnlyItsEndpoints(t *testing.T) {
 	for _, ok := range []string{"GET /api/state", "GET /api/plans", "POST /api/plans", "GET /api/profiles", "POST /api/vmware/connect", "GET /api/servers"} {
 		parts := strings.SplitN(ok, " ", 2)
 		if !cliAllowed(parts[0], parts[1]) {
 			t.Fatalf("%s refused", ok)
 		}
 	}
-	for _, no := range []string{"POST /api/state", "POST /api/update/install", "POST /api/restore/start", "GET /api/vmlog", "POST /api/vmware/prepare", "POST /api/open", "GET /"} {
+	for _, no := range []string{"POST /api/state", "POST /api/update/install", "POST /api/restore/start", "GET /api/vmlog", "POST /api/vmware/prepare", "POST /api/open", "GET /", "GET /api/vmware/connect", "DELETE /api/plans", "POST /api/profiles", "POST /api/servers"} {
 		parts := strings.SplitN(no, " ", 2)
 		if cliAllowed(parts[0], parts[1]) {
 			t.Fatalf("%s allowed", no)
@@ -270,9 +270,9 @@ func TestCLITokenReachesOnlyItsEndpoints(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(dir, "cli.json"), []byte(`{"port":80,"token":"short"}`), 0o600)
 	if _, err := readCLIEndpoint(cliEndpointPath(dir)); err == nil {
-		t.Fatal("a short token was accepted")
+		t.Fatal("an endpoint with no process ID was accepted")
 	}
-	_ = os.WriteFile(filepath.Join(dir, "cli.json"), []byte(`{"port":51234,"token":"`+strings.Repeat("a", 48)+`"}`), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "cli.json"), []byte(`{"port":51234,"pid":123}`), 0o600)
 	e, err := readCLIEndpoint(cliEndpointPath(dir))
 	if err != nil || e.url("/api/plans") != "http://127.0.0.1:51234/api/plans" {
 		t.Fatalf("%+v %v", e, err)

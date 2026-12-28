@@ -251,7 +251,7 @@ func replRangesFor(status replTargetStatus, ranges []vmCopyRange, rescan bool) (
 // sendToOtherTargets sends the round's disks to each other target. It never
 // fails the round for a target's own failure; it returns an error only when
 // the round itself was stopped. sources are the round's opened disks.
-func (a *replAgent) sendToOtherTargets(ctx context.Context, job *replJob, spec replJobSpec, sources map[string]vmCopySource, ranges, used map[string][]vmCopyRange, snapshot time.Time, rescan, final bool, live func() bool, activity func(string), log func(string)) error {
+func (a *replAgent) sendToOtherTargets(ctx context.Context, job *replJob, spec replJobSpec, sources map[string]vmCopySource, ranges, used map[string][]vmCopyRange, snapshot time.Time, known []string, rescan, final bool, live func() bool, activity func(string), log func(string)) error {
 	for _, target := range spec.Also {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -298,7 +298,7 @@ func (a *replAgent) sendToOtherTargets(ctx context.Context, job *replJob, spec r
 			}
 			round := spec.ID + "@" + snapshot.UTC().Format(time.RFC3339)
 			machine := replMachineInfo()
-			options := vmCopyOptions{Verify: final, Ranges: read, Round: round, Machine: &machine, PointAt: snapshot.UTC(), Activity: activity, Work: used[disk.Source]}
+			options := vmCopyOptions{Verify: final, Ranges: read, Round: round, KnownRounds: known, Machine: &machine, PointAt: snapshot.UTC(), Activity: activity, Work: used[disk.Source]}
 			result, err := vmCopyTo(ctx, source, sink, options)
 			if remote != nil {
 				info.Forward = remote.ForwardStatus

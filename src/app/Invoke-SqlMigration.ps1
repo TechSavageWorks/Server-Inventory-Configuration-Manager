@@ -1,6 +1,6 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('Batches', 'Dns')][string]$Mode,
-    [Parameter(Mandatory = $true)][string]$ResultPath
+    [Parameter(Mandatory = $true)][ValidateSet('Batches', 'Dns', 'Serve')][string]$Mode,
+    [string]$ResultPath
 )
 
 # SQL Server database migration engine (sqlmig_windows.go). It runs T-SQL
@@ -11,6 +11,11 @@ param(
 # line or a file): the batches, which can hold login password hashes and
 # certificate passwords, and the accounts. Batch text is never logged; only
 # batch names are.
+#
+# Serve mode answers one request after another until standard input closes, so
+# a cutover of 20 steps starts PowerShell once: checking a script's signature
+# can wait 20 seconds on a computer without internet. Each request names its
+# own mode and result file, and the line [END] follows each answer.
 #
 #   current  the Windows account running this application connects directly
 #   sql      a SQL Server login connects directly
@@ -34,7 +39,7 @@ function Write-Log { param([string]$Message) Write-Line ('{0} [INFO] {1}' -f (Ge
 function Write-Result {
     param($Value)
     $json = ConvertTo-Json -InputObject $Value -Depth 12 -Compress
-    [IO.File]::WriteAllText($ResultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($script:ResultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 function New-Credential {
@@ -67,6 +72,9 @@ $batchRunner = {
     $builder['Initial Catalog'] = 'master'
     $builder['Application Name'] = 'Server Inventory and Migration Manager'
     $builder['Connect Timeout'] = 30
+    # A connection kept open for reuse would hold on to its database, and the
+    # next step could not take that database offline.
+    $builder['Pooling'] = $false
     if ($SqlUser) {
         $builder['User ID'] = $SqlUser
         $builder['Password'] = $SqlPassword
@@ -226,79 +234,94 @@ $dnsRunner = {
     return (ConvertTo-Json -InputObject $out -Depth 4 -Compress)
 }
 
-try {
-    $line = [Console]::In.ReadLine()
-    if (-not $line) { throw 'No request arrived on standard input.' }
-    $request = ConvertFrom-Json -InputObject $line
-    $line = $null
-
-    if ($Mode -eq 'Batches') {
-        $all = @($request.batches)
-        # Each server's results are kept as the JSON text it returned and
-        # joined as text, so nothing is lost converting it back and forth.
-        $parts = New-Object System.Collections.ArrayList
-        $index = 0
-        while ($index -lt $all.Count) {
-            $on = [string]$all[$index].on
-            $group = New-Object System.Collections.ArrayList
-            while ($index -lt $all.Count -and [string]$all[$index].on -eq $on) { [void]$group.Add($all[$index]); $index++ }
-            $side = $request.source
-            if ($on -eq 'target') { $side = $request.target }
-            if (-not $side) { throw ('No connection for ' + $on + '.') }
-            $names = @($group | ForEach-Object { [string]$_.name }) -join ', '
-            Write-Log ('{0} server ({1}): {2}' -f $on, [string]$side.server, $names)
-            $json = ConvertTo-Json -InputObject @($group) -Depth 4 -Compress
-            $text = $null
-            if ([string]$side.auth -eq 'windows') {
-                $credential = New-Credential ([string]$side.user) ([string]$side.password)
-                $text = Invoke-Command -ComputerName ([string]$side.computer) -Credential $credential -ScriptBlock $batchRunner -ArgumentList @([string]$side.server, '', '', $json)
-                $credential = $null
-            }
-            elseif ([string]$side.auth -eq 'sql') {
-                $text = & $batchRunner ([string]$side.server) ([string]$side.user) ([string]$side.password) $json
-            }
-            else {
-                $text = & $batchRunner ([string]$side.server) '' '' $json
-            }
-            $json = $null
-            $text = [string]$text
-            [void]$parts.Add($text)
-            $part = @(ConvertFrom-Json -InputObject $text | ForEach-Object { $_ })
-            $stop = $false
-            foreach ($r in $part) {
-                if (-not $r.ok) {
-                    Write-Log ('{0} failed: {1}' -f $r.name, $r.error)
-                    $continue = $false
-                    foreach ($g in $group) { if ([string]$g.name -eq [string]$r.name -and $g.continue) { $continue = $true } }
-                    if (-not $continue) { $stop = $true }
-                }
-            }
-            if ($stop) { break }
+function Invoke-Request {
+    # Answers one request and returns the exit code.
+    param([string]$Mode, [string]$Line)
+    try {
+        if (-not $Line) { throw 'No request arrived on standard input.' }
+        $request = ConvertFrom-Json -InputObject $Line
+        $Line = $null
+        if ($Mode -eq 'Serve') {
+            $Mode = [string]$request.mode
+            $script:ResultPath = [string]$request.resultPath
         }
-        $json = '{"ok":true,"parts":[' + ($parts -join ',') + ']}'
-        [IO.File]::WriteAllText($ResultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
-    }
-    else {
-        $d = $request.dns
-        $dnsArgs = @([string]$d.zone, [string]$d.name, [string]$d.mode, [string]$d.target, [string]$d.expect, [string]$d.spnAccount, [string[]]@($d.spns))
-        $text = $null
-        if ($request.account -and [string]$request.account.user) {
-            $credential = New-Credential ([string]$request.account.user) ([string]$request.account.password)
-            $text = Invoke-Command -ComputerName ([string]$d.server) -Credential $credential -ScriptBlock $dnsRunner -ArgumentList $dnsArgs
-            $credential = $null
+
+        if ($Mode -eq 'Batches') {
+            $all = @($request.batches)
+            # Each server's results are kept as the JSON text it returned and
+            # joined as text, so nothing is lost converting it back and forth.
+            $parts = New-Object System.Collections.ArrayList
+            $index = 0
+            while ($index -lt $all.Count) {
+                $on = [string]$all[$index].on
+                $group = New-Object System.Collections.ArrayList
+                while ($index -lt $all.Count -and [string]$all[$index].on -eq $on) { [void]$group.Add($all[$index]); $index++ }
+                $side = $request.source
+                if ($on -eq 'target') { $side = $request.target }
+                if (-not $side) { throw ('No connection for ' + $on + '.') }
+                $names = @($group | ForEach-Object { [string]$_.name }) -join ', '
+                Write-Log ('{0} server ({1}): {2}' -f $on, [string]$side.server, $names)
+                $json = ConvertTo-Json -InputObject @($group) -Depth 4 -Compress
+                $text = $null
+                if ([string]$side.auth -eq 'windows') {
+                    $credential = New-Credential ([string]$side.user) ([string]$side.password)
+                    $text = Invoke-Command -ComputerName ([string]$side.computer) -Credential $credential -ScriptBlock $batchRunner -ArgumentList @([string]$side.server, '', '', $json)
+                    $credential = $null
+                }
+                elseif ([string]$side.auth -eq 'sql') {
+                    $text = & $batchRunner ([string]$side.server) ([string]$side.user) ([string]$side.password) $json
+                }
+                else {
+                    $text = & $batchRunner ([string]$side.server) '' '' $json
+                }
+                $json = $null
+                $text = [string]$text
+                [void]$parts.Add($text)
+                $part = @(ConvertFrom-Json -InputObject $text | ForEach-Object { $_ })
+                $stop = $false
+                foreach ($r in $part) {
+                    if (-not $r.ok) {
+                        Write-Log ('{0} failed: {1}' -f $r.name, $r.error)
+                        $continue = $false
+                        foreach ($g in $group) { if ([string]$g.name -eq [string]$r.name -and $g.continue) { $continue = $true } }
+                        if (-not $continue) { $stop = $true }
+                    }
+                }
+                if ($stop) { break }
+            }
+            $json = '{"ok":true,"parts":[' + ($parts -join ',') + ']}'
+            [IO.File]::WriteAllText($script:ResultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
         }
         else {
-            $text = Invoke-Command -ComputerName ([string]$d.server) -ScriptBlock $dnsRunner -ArgumentList $dnsArgs
+            $d = $request.dns
+            $dnsArgs = @([string]$d.zone, [string]$d.name, [string]$d.mode, [string]$d.target, [string]$d.expect, [string]$d.spnAccount, [string[]]@($d.spns))
+            $text = $null
+            if ($request.account -and [string]$request.account.user) {
+                $credential = New-Credential ([string]$request.account.user) ([string]$request.account.password)
+                $text = Invoke-Command -ComputerName ([string]$d.server) -Credential $credential -ScriptBlock $dnsRunner -ArgumentList $dnsArgs
+                $credential = $null
+            }
+            else {
+                $text = Invoke-Command -ComputerName ([string]$d.server) -ScriptBlock $dnsRunner -ArgumentList $dnsArgs
+            }
+            Write-Log ('{0} {1} in the DNS zone {2} on {3}.' -f $(switch ([string]$d.mode) { 'read' { 'Read the alias' } 'set' { 'Pointed the alias' } 'remove' { 'Removed the alias' } 'spn' { 'Registered the SQL Server service names for' } 'unspn' { 'Removed the SQL Server service names for' } default { [string]$d.mode } }), [string]$d.name, [string]$d.zone, [string]$d.server)
+            Write-Result @{ ok = $true; dns = (ConvertFrom-Json -InputObject ([string]$text)) }
         }
-        Write-Log ('{0} {1} in the DNS zone {2} on {3}.' -f $(switch ([string]$d.mode) { 'read' { 'Read the alias' } 'set' { 'Pointed the alias' } 'remove' { 'Removed the alias' } 'spn' { 'Registered the SQL Server service names for' } 'unspn' { 'Removed the SQL Server service names for' } default { [string]$d.mode } }), [string]$d.name, [string]$d.zone, [string]$d.server)
-        Write-Result @{ ok = $true; dns = (ConvertFrom-Json -InputObject ([string]$text)) }
+        $request = $null
+        return 0
     }
-    $request = $null
-    exit 0
+    catch {
+        $message = $_.Exception.Message
+        Write-Log ('Failed: ' + $message)
+        Write-Result @{ ok = $false; error = $message }
+        return 1
+    }
 }
-catch {
-    $message = $_.Exception.Message
-    Write-Log ('Failed: ' + $message)
-    Write-Result @{ ok = $false; error = $message }
-    exit 1
+
+if ($Mode -ne 'Serve') { exit @(Invoke-Request -Mode $Mode -Line ([Console]::In.ReadLine()))[-1] }
+while ($null -ne ($next = [Console]::In.ReadLine())) {
+    $null = Invoke-Request -Mode 'Serve' -Line $next
+    $next = $null
+    Write-Line '[END]'
 }
+exit 0

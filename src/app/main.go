@@ -35,9 +35,9 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.14"
-	collectorVersion   = "3.6.14"
-	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
+	appVersion         = "3.6.103"
+	collectorVersion   = "3.6.103"
+	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
 	// The application ends when its interface has made no request for this
@@ -49,6 +49,7 @@ const (
 	mbIconError       = 0x00000010
 	mbIconInformation = 0x00000040
 	mbTopMost         = 0x00040000
+	mbSetForeground   = 0x00010000
 	swShowNormal      = 1
 	swRestore         = 9
 
@@ -70,21 +71,14 @@ const (
 //go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Invoke-RemoteDiscovery.ps1 Install-ReplicationAgent.ps1 Read-Directory.ps1 Set-Directory.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 index.html favicon.ico app-icon.png assets/icons/server-inventory.svg
 var embeddedPayloads embed.FS
 
-// A local, self-contained practice surface. Inject only after substituting
-// the console's credentials, so the child never receives the session token.
-//
-//go:embed job_practice.html
-var jobPracticePage string
-
-//go:embed job_practice_samples.js
-var jobPracticeSamples string
-
 var (
 	user32                   = syscall.NewLazyDLL("user32.dll")
 	shell32                  = syscall.NewLazyDLL("shell32.dll")
 	ole32                    = syscall.NewLazyDLL("ole32.dll")
 	procMessageBoxW          = user32.NewProc("MessageBoxW")
 	procEnumWindows          = user32.NewProc("EnumWindows")
+	procFindWindowExW        = user32.NewProc("FindWindowExW")
+	procFlashWindow          = user32.NewProc("FlashWindow")
 	procIsWindowVisible      = user32.NewProc("IsWindowVisible")
 	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
 	procGetWindowTextW       = user32.NewProc("GetWindowTextW")
@@ -153,6 +147,7 @@ type stateResponse struct {
 	ACLExport               aclExportState         `json:"aclExport"`
 	CollectionPreferences   *collectionPreferences `json:"collectionPreferences,omitempty"`
 	UI                      uiSettings             `json:"ui"`
+	MotionHost              motionHost             `json:"motionHost"`
 	RoleDetect              roleDetectState        `json:"roleDetect"`
 	Production              pgView                 `json:"production"`
 	RecoveryPoints          vmPointPolicy          `json:"recoveryPoints"`
@@ -267,6 +262,8 @@ type internalState struct {
 type application struct {
 	growGate             growGate    // operations on this Windows target
 	growUI               growConsole // previews and activity on this console
+	trustOnce            sync.Once
+	trust                *trustKeeper // servers outside a domain that a person allowed (rule 547)
 	openDriveWizard      bool
 	discoveryReportPaths map[string]string
 	// vmLogs keeps the VMware log and each VM's own log on disk (vmlog.go).
@@ -299,8 +296,8 @@ type application struct {
 	uiReady              bool
 	closing              bool
 	token                string
-	// cliToken lets the command line (cli.go) reach only cliPaths.
-	cliToken string
+	// launchKey opens the window's page (windowURL); it is never written to a file.
+	launchKey string
 	// rest is the REST API (restapi_windows.go, rule 227).
 	rest                    *restRuntime
 	computerName            string
@@ -321,6 +318,9 @@ type application struct {
 	shutdown                chan struct{}
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
+	pageReads               map[*http.Request]struct{} // the page's requests being answered (rule 378)
+	lmTelling               sync.Map                   // jobs whose target is told of a rollback when it answers (rule 398)
+	moveHoldUntil           time.Time                  // a rollback of a live move goes on until then (rule 378)
 	webViewSetupRunning     bool
 	elevationPending        bool
 	browserCmd              *exec.Cmd
@@ -403,6 +403,7 @@ type application struct {
 	volsync       vsState
 	nativeReviews nativeReviews
 	livecut       lcRunner
+	lcReports     lcReports // the target's last report of a cutover (rule 441)
 	servers       asRuntime
 	// customers are the customer and site labels (customers.go).
 	customers *customerStore
@@ -439,14 +440,20 @@ func isAdministrator() bool {
 }
 
 func relaunchElevated() error {
-	_, err := relaunchElevatedWith("")
+	_, err := relaunchElevatedWith(nil)
 	return err
 }
 
 // relaunchElevatedWith starts this program again through Windows' elevation
-// prompt with parameters. It returns once Windows started it, or with the
-// ShellExecute code when the prompt was refused (elevateRefusedText).
-func relaunchElevatedWith(parameters string) (uintptr, error) {
+// prompt with args. It returns once Windows started it, or with the
+// ShellExecute code when the prompt was refused (elevateRefusedText). Each
+// argument is quoted for Windows, so a path with a space stays one argument.
+func relaunchElevatedWith(args []string) (uintptr, error) {
+	quoted := []string{}
+	for _, arg := range args {
+		quoted = append(quoted, syscall.EscapeArg(arg))
+	}
+	parameters := strings.Join(quoted, " ")
 	executablePath, err := os.Executable()
 	if err != nil {
 		return 0, fmt.Errorf("could not determine executable path: %w", err)
@@ -1308,18 +1315,18 @@ func newApplication() (*application, error) {
 	if err != nil {
 		return nil, err
 	}
+	launchKey, err := randomHex(24)
+	if err != nil {
+		return nil, err
+	}
 	computerName := strings.TrimSpace(os.Getenv("COMPUTERNAME"))
 	if computerName == "" {
 		computerName = "This server"
 	}
 	psPath := powershellPath()
-	cliToken, err := randomHex(24)
-	if err != nil {
-		return nil, err
-	}
 	app := &application{
 		token:               token,
-		cliToken:            cliToken,
+		launchKey:           launchKey,
 		computerName:        computerName,
 		signedInAccount:     signedInAccountName(),
 		admin:               isAdministrator(),
@@ -1347,6 +1354,7 @@ func newApplication() (*application, error) {
 	app.uiSettings = loadUISettings(app.update.settingsDir)
 	app.wizardDrafts = newWizardDraftStore(app.update.settingsDir)
 	setUITimeFormat(app.uiSettings.TimeFormat)
+	strictSecurity.Store(app.uiSettings.StrictSecurity)
 	app.prodGuard = newPGGuard(loadPGSettings(app.update.settingsDir))
 	app.pointPolicy = loadVMPointPolicy(app.update.settingsDir)
 	app.vcRemember = newVCRemember(filepath.Join(app.update.settingsDir, "vcenter-signins.json"), replSeal, replUnseal)
@@ -1497,6 +1505,7 @@ func (a *application) snapshot(since int) stateResponse {
 		ACLExport:               a.state.ACLExport,
 		CollectionPreferences:   a.collectionPreferences,
 		UI:                      a.uiSettings,
+		MotionHost:              readMotionHost(),
 		RoleDetect:              a.roleDetectStateLocked(),
 		Production:              a.prodGuard.View(),
 		RecoveryPoints:          a.pointPolicy,
@@ -1505,7 +1514,7 @@ func (a *application) snapshot(since int) stateResponse {
 		AppVersion:              appVersion,
 		Closing:                 a.closing,
 		CollectorVersion:        collectorVersion,
-		Update:                  a.updateSnapshot(),
+		Update:                  a.updateSnapshotLocked(),
 		BuildIdentity:           binaryIdentityMarker,
 		ComputerName:            a.computerName,
 		SignedInAccount:         a.signedInAccount,
@@ -1557,21 +1566,20 @@ func (a *application) authorize(request *http.Request) bool {
 	if request.Context().Value(targetServiceAuthKey{}) == true {
 		return true
 	}
-	token := request.URL.Query().Get("token")
-	if token == "" {
-		token = request.Header.Get("X-App-Token")
+	switch request.Context().Value(desktopAccessKey{}) {
+	case desktopCLI:
+		return cliAllowed(request.Method, request.URL.Path)
+	case desktopIndex:
+		return request.Method == http.MethodGet && request.URL.Path == "/"
 	}
-	if token != "" && strings.EqualFold(token, a.token) {
-		return true
-	}
-	return token != "" && a.cliToken != "" && strings.EqualFold(token, a.cliToken) && cliAllowed(request.Method, request.URL.Path)
+	return a.appHeader(request)
 }
 
 func writeJSON(response http.ResponseWriter, status int, value any) {
 	response.Header().Set("Content-Type", "application/json; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.WriteHeader(status)
-	_ = json.NewEncoder(response).Encode(value)
+	_ = encodeAPIJSON(response, value)
 }
 
 func (a *application) requireAuthorization(response http.ResponseWriter, request *http.Request) bool {
@@ -1603,11 +1611,11 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	}
 	html = strings.ReplaceAll(html, "__APP_VERSION__", appVersion)
 	html = strings.ReplaceAll(html, "__COLLECTOR_VERSION__", collectorVersion)
-	html = strings.Replace(html, "<!--job-practice-page-->", jobPracticePage, 1)
-	html = strings.Replace(html, "/*job-practice-examples*/", jobPracticeSamples, 1)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
+	response.Header().Set("X-Frame-Options", "DENY")
+	response.Header().Set("Referrer-Policy", "no-referrer")
 	response.Header().Set("Content-Security-Policy", applicationPageCSP)
 	_, _ = io.WriteString(response, html)
 }
@@ -1694,6 +1702,12 @@ func (a *application) handleBrowseReport(response http.ResponseWriter, request *
 }
 
 func (a *application) handleCurrentReport(response http.ResponseWriter, request *http.Request) {
+	// A report is data for the isolated viewer, never an application page.
+	// Refuse URL credentials even if another endpoint supports them.
+	if request.Header.Get("X-App-Token") == "" || request.URL.Query().Has("token") {
+		http.Error(response, "Open the report in the application.", http.StatusForbidden)
+		return
+	}
 	if !a.requireAuthorization(response, request) {
 		return
 	}
@@ -1719,10 +1733,11 @@ func (a *application) handleCurrentReport(response http.ResponseWriter, request 
 		http.Error(response, "The inventory report could not be inspected.", http.StatusInternalServerError)
 		return
 	}
-	response.Header().Set("Content-Type", "text/html; charset=utf-8")
+	response.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
-	response.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'")
+	response.Header().Set("Referrer-Policy", "no-referrer")
+	response.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	response.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	_, _ = io.Copy(response, file)
 }
@@ -1841,7 +1856,7 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 	}
 	if a.vmwareBlocksCollectionLocked() {
 		a.mu.Unlock()
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A VMware step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish before collecting."})
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Another step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish before collecting."})
 		return
 	}
 	if a.convertBusyLocked() {
@@ -1883,7 +1898,7 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 	}
 	if a.vmwareBlocksCollectionLocked() {
 		a.mu.Unlock()
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A VMware step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish before collecting."})
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Another step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish before collecting."})
 		return
 	}
 	if a.convertBusyLocked() {
@@ -2032,10 +2047,6 @@ func (a *application) handleOpen(response http.ResponseWriter, request *http.Req
 	case "repository":
 		urlTarget = repositoryURL
 	default:
-		if chapter, ok := tourChapterURL(input.Kind); ok {
-			urlTarget = chapter
-			break
-		}
 		if vmTarget, vmFolder, known := a.vmwareOpenTarget(strings.ToLower(input.Kind)); known {
 			target = vmTarget
 			if vmFolder {
@@ -2144,6 +2155,32 @@ func (a *application) handleUpdateChannel(response http.ResponseWriter, request 
 		return
 	}
 	if err := a.setUpdateChannel(strings.ToLower(strings.TrimSpace(payload.Channel))); err != nil {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "update": a.updateSnapshot()})
+}
+
+// handleUpdatePrefs saves Automatic update checks and Remind me tomorrow
+// (rule 332). Either field may be left out.
+func (a *application) handleUpdatePrefs(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	if request.Method != http.MethodPost {
+		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
+		return
+	}
+	var payload struct {
+		AutoCheck *bool   `json:"autoCheck"`
+		Remind    *string `json:"remind"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(response, request.Body, 4*1024))
+	if err := decoder.Decode(&payload); err != nil || decoder.Decode(new(any)) != io.EOF {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The update settings could not be read."})
+		return
+	}
+	if err := a.setUpdatePrefs(payload.AutoCheck, payload.Remind); err != nil {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
@@ -2269,7 +2306,7 @@ func (a *application) closeRefusal() string {
 		return "The application cannot close while a file migration step is running. Stop it first; a stopped copy continues where it left off next time."
 	}
 	if vmwareStep != "" {
-		return "The application cannot close while a VMware step is running. Wait for it to finish, or stop it."
+		return "The application cannot close while a step is running. Wait for it to finish, or stop it."
 	}
 	if converting {
 		return "The application cannot close while a disk conversion is running. Stop it first; a stopped conversion continues where it left off next time."
@@ -2590,6 +2627,12 @@ func (a *application) stopServer() {
 		a.mu.Lock()
 		a.closing = true
 		a.mu.Unlock()
+		resumed := make(chan struct{})
+		if driveOnly {
+			close(resumed)
+		} else {
+			go func() { defer close(resumed); a.replResumeHeldOnClose() }()
+		}
 		// A native close can bypass the page's Close button. Keep the
 		// reservation, verification and log alive until the write finishes.
 		a.growUI.stopAndWait()
@@ -2597,6 +2640,7 @@ func (a *application) stopServer() {
 			a.stopRestListener()
 			a.stopRestoreAndWait()
 			a.stopMigrateAndWait()
+			a.restoreTrustedServers()
 			a.consoleMgr().closeAll()
 			a.handOffVMReceiverToService()
 			a.stopVMReceiver("")
@@ -2615,6 +2659,7 @@ func (a *application) stopServer() {
 		a.mu.Lock()
 		a.browserCmd = nil
 		a.mu.Unlock()
+		<-resumed // at most 20 seconds, and only while jobs are held
 		close(a.shutdown)
 	})
 }
@@ -2622,21 +2667,29 @@ func (a *application) stopServer() {
 func (a *application) idleMonitor() {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	windowSeen, looks := false, 0
 	for {
 		select {
 		case <-ticker.C:
+			cutting := false
+			if !driveOnly {
+				cutting = a.targetCuttingNow(time.Now())
+			}
 			a.mu.Lock()
 			running := a.state.Running
 			idleFor := time.Since(a.lastClientActivity)
+			// Rule 378: a page that waits for an answer is open, and a live
+			// cutover or rollback under way on the servers needs this window.
+			held := cutting || a.pageWaitingLocked() || time.Now().Before(a.moveHoldUntil)
 			activeCommand := a.cmd
 			// The built-in window's close is authoritative; a minimized window's
 			// throttled page must not be mistaken for a closed one.
 			if a.webView != nil && a.webView.alive() {
 				idleFor = 0
 			}
-			// Never abandon a restore part way through an item: wait for the
-			// engine to finish even if the interface has gone away.
-			if a.restore.status == "running" || a.migrate.action != "" {
+			// Never abandon work part way through: wait for it to finish even
+			// if the interface has gone away (rule 363).
+			if a.idleWorkRunningLocked() {
 				idleFor = 0
 			}
 			// Asking about, downloading or installing the WebView2 Runtime can
@@ -2656,11 +2709,19 @@ func (a *application) idleMonitor() {
 			if !a.uiReady {
 				limit = idleStartupGrace
 			}
-			if idleFor > limit && running {
-				a.state.CancelRequested = true
-			}
+			painted := a.uiReady
 			a.mu.Unlock()
-			if idleFor > limit {
+			if painted && !windowSeen && looks < 24 {
+				looks++
+				windowSeen = a.browserWindowOpen()
+			}
+			if idleCloseNow(idleFor, limit, held, windowSeen, a.browserWindowOpen) {
+				if running {
+					a.mu.Lock()
+					a.state.CancelRequested = true
+					a.mu.Unlock()
+				}
+				a.logUpdate("%s", idleCloseNote(idleFor))
 				if running && activeCommand != nil && activeCommand.Process != nil {
 					terminateProcessTree(activeCommand.Process.Pid)
 				}
@@ -2671,6 +2732,59 @@ func (a *application) idleMonitor() {
 			return
 		}
 	}
+}
+
+// idleCloseNow says whether the application closes itself. An open window
+// always keeps it. held is a cutover or rollback on the servers, or a page that
+// waits for an answer: they count only while it is not certain that the window
+// was closed, because a person who closed it is done with it, and an
+// application that stays then keeps its file in use (rule 378).
+func idleCloseNow(idleFor, limit time.Duration, held, windowSeen bool, windowOpen func() bool) bool {
+	return idleFor > limit && (!held || windowSeen) && !windowOpen()
+}
+
+// pageRequest notes one request of the page for as long as it is answered.
+func (a *application) pageRequest(r *http.Request) func() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pageReads == nil {
+		a.pageReads = map[*http.Request]struct{}{}
+	}
+	a.pageReads[r] = struct{}{}
+	return func() {
+		a.mu.Lock()
+		delete(a.pageReads, r)
+		a.mu.Unlock()
+	}
+}
+
+// pageWaitingLocked says whether the page waits for an answer now. A request
+// whose window went away has ended and does not count. The caller holds a.mu.
+func (a *application) pageWaitingLocked() bool {
+	for r := range a.pageReads {
+		if r.Context().Err() == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// idleWorkRunningLocked says whether work is running that the idle close
+// must wait for: a restore, a migration, or anything holding a critical
+// operation (a plan's copy round or cutover, a fix-up, a rollback, a server
+// move). The 2026-12-21 VMware lab rehearsal saw the console close itself
+// while its page had gone quiet; closing then would have stopped a running
+// cutover part way. The close happens as soon as the work ends. Rule 363.
+// The caller holds a.mu.
+func (a *application) idleWorkRunningLocked() bool {
+	return a.restore.status == "running" || a.migrate.action != "" || a.criticalOperations > 0
+}
+
+// idleCloseNote says why the application closed itself (rule 335): its window
+// asked for nothing for longer than the limit. Lab run 3 lost two consoles this
+// way with nothing in any log.
+func idleCloseNote(idleFor time.Duration) string {
+	return fmt.Sprintf("Closed because the application window asked for nothing for %d seconds. If that window is still open, it was disconnected; close it and start the application again.", int(idleFor.Round(time.Second)/time.Second))
 }
 
 func (a *application) handleFavicon(response http.ResponseWriter, request *http.Request) {
@@ -2803,6 +2917,7 @@ func (a *application) serve(listener net.Listener) error {
 	go a.remoteDiscoveryRunner()
 	go a.startSQL()
 	go a.startFileJobs()
+	go a.restoreTrustedServers()
 	mux.HandleFunc("/api/filejobs", a.handleFileJobs)
 	mux.HandleFunc("/api/sql/", a.handleSQL)
 	go a.startDCMig()
@@ -2863,6 +2978,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/preflight/", a.handlePreflight)
 	mux.HandleFunc("/api/vmware/guest-auto/", a.handleGuestAuto)
 	mux.HandleFunc("/api/checknow", a.handleCheckNow)
+	mux.HandleFunc("/api/trustserver", a.handleTrustServer)
 	mux.HandleFunc("/api/vmware/guest-target", a.handleGuestTarget)
 	mux.HandleFunc("/api/vmware/guest-target/", a.handleGuestTarget)
 	mux.HandleFunc("/api/vmware/compare/browse", a.handleVMwareCompareBrowse)
@@ -2881,6 +2997,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/update/download", a.handleUpdateDownload)
 	mux.HandleFunc("/api/update/install", a.handleUpdateInstall)
 	mux.HandleFunc("/api/update/channel", a.handleUpdateChannel)
+	mux.HandleFunc("/api/update/prefs", a.handleUpdatePrefs)
 	mux.HandleFunc("/api/reset", a.handleReset)
 	mux.HandleFunc("/api/shutdown", a.handleShutdown)
 	mux.HandleFunc("/api/restart-admin", a.handleRestartAdmin)
@@ -2891,7 +3008,7 @@ func (a *application) serve(listener net.Listener) error {
 	go a.startRestListener()
 
 	a.server = &http.Server{
-		Handler:           mux,
+		Handler:           a.desktopRequests(mux, verifyDesktopPeer),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      0,
@@ -2909,6 +3026,18 @@ func (a *application) serve(listener net.Listener) error {
 }
 
 func runManager() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--isolated-round-trip":
+			os.Exit(runTripCommand(os.Args[2:]))
+		case "--isolated-receiver":
+			os.Exit(runTripPE())
+		case "--isolated-client-read":
+			os.Exit(runTripReader())
+		case "--isolated-inventory":
+			os.Exit(runTripInventory())
+		}
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
 		os.Exit(runSwapSystem(os.Args[2:]))
 	}
@@ -2936,18 +3065,26 @@ func runManager() {
 	if !isAdministrator() {
 		// Say why administrator rights are needed and let the person ask
 		// Windows again, instead of closing after one refused prompt.
-		for {
-			code, err := relaunchElevatedWith(strings.Join(os.Args[1:], " "))
-			if err == nil {
-				return
+		for tried := elevateTried(os.Args[1:]); ; tried = false {
+			text := elevateStartupText("") + "\r\n\r\n" + elevateNoRightsText
+			if !tried {
+				code, err := relaunchElevatedWith(elevateTryArgs(os.Args[1:]))
+				if err == nil {
+					return
+				}
+				text = elevateStartupText(elevateRefusedText(code, err))
 			}
-			if messageBox(elevateStartupText(elevateRefusedText(code, err)), displayName, mbRetryCancel|mbIconWarning) != idRetry {
+			if messageBox(text, displayName, mbRetryCancel|mbIconWarning) != idRetry {
 				return
 			}
 		}
 	}
 	if pid := elevateWaitPID(os.Args[1:]); pid != 0 {
 		waitForProcessExit(pid, 60*time.Second)
+	}
+	// Before anything is loaded: a second copy would run the same jobs.
+	if !onlyOpenCopy() {
+		return
 	}
 
 	app, err := newApplication()
@@ -2970,28 +3107,34 @@ func runManager() {
 	}
 
 	address := listener.Addr().(*net.TCPAddr)
-	url := fmt.Sprintf("http://127.0.0.1:%d/?token=%s", address.Port, app.token)
+	profileID, err := randomHex(24)
+	if err != nil {
+		app.stopServer()
+		messageBox(err.Error(), displayName, mbOK|mbIconError)
+		return
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/?profile=%s", address.Port, profileID)
 	runtimeDir := filepath.Join(app.update.appDataRoot, "Runtime")
 	_ = os.MkdirAll(runtimeDir, 0o700)
 	urlFile := filepath.Join(runtimeDir, "application-url.txt")
-	_ = os.WriteFile(urlFile, []byte(url), 0600)
-	cliFile := writeCLIEndpoint(runtimeDir, address.Port, app.cliToken)
+	_ = writeDesktopMetadata(urlFile, []byte(url))
+	cliFile := writeCLIEndpoint(runtimeDir, address.Port)
 	windowIconPath := filepath.Join(runtimeDir, "application.ico")
 	if iconData, iconErr := embeddedPayloads.ReadFile("favicon.ico"); iconErr == nil {
-		_ = os.WriteFile(windowIconPath, iconData, 0600)
+		_ = writeDesktopMetadata(windowIconPath, iconData)
 	}
-	if app.openWindow(url, runtimeDir, windowIconPath) {
+	if app.openWindow(app.windowURL(address.String(), profileID), runtimeDir, windowIconPath, profileID) {
 		go app.confirmHealthyWindowAndMark(healthToken)
 		// The authenticated UI-ready event starts the scheduler after the first paint.
 		<-app.shutdown
 	}
-	removeCLIEndpoint(cliFile, app.cliToken)
+	removeCLIEndpoint(cliFile, address.Port)
 	_ = os.Remove(urlFile)
 	_ = os.Remove(windowIconPath)
 }
 
-func (app *application) openWindow(url, runtimeDir, windowIconPath string) bool {
-	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+app.token))
+func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID string) bool {
+	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+profileID))
 	if openErr != nil {
 		// Managed PCs often turn off guest browsing. Show the same interface in
 		// the built-in WebView2 window instead of any personal browser profile.

@@ -158,7 +158,7 @@ func replTestSortRuns(runs []replRun) []replRun {
 // storage files, whose content changes under a shadow copy.
 func TestMFTScanFindsSystemFilesAndShadowCopyStorage(t *testing.T) {
 	at := func(lcn byte) []byte { return []byte{0x11, 0x01, lcn, 0} } // 1 cluster at lcn
-	records := make([][]byte, 30)
+	records := make([][]byte, 33)
 	for i := range records {
 		records[i] = make([]byte, 1024) // never used
 	}
@@ -183,6 +183,11 @@ func TestMFTScanFindsSystemFilesAndShadowCopyStorage(t *testing.T) {
 	binary.LittleEndian.PutUint64(records[26][32:], 17|1<<48)
 	records[27] = replTestMFTRecord(at(0x51), replTestFileName(11, "$UsnJrnl"))
 	records[28] = replTestMFTRecord(at(0x70), replTestFileName(22, "tracking.log"))
+	records[29] = replTestMFTRecord(at(0x71), replTestFileName(5, "pagefile.sys"))
+	records[30] = replTestMFTRecord(at(0x72), replTestFileName(5, "SwapFile.sys"))
+	records[31] = replTestMFTRecord(at(0x73), replTestFileName(22, "pagefile.sys")) // somebody's file of that name
+	records[32] = replTestMFTRecord(at(0x74))                                       // an extension record of the page file
+	binary.LittleEndian.PutUint64(records[32][32:], 29|1<<48)
 	_, scan, err := replMovedRuns(nil, func(each func(int64, []byte) error) error {
 		for i, record := range records {
 			if err := each(int64(i), record); err != nil {
@@ -204,8 +209,8 @@ func TestMFTScanFindsSystemFilesAndShadowCopyStorage(t *testing.T) {
 	if got, want := replTestSortRuns(scan.Metadata), one(0x10, 0x17, 0x1B, 0x22, 0x23, 0x24, 0x50, 0x51); !reflect.DeepEqual(got, want) {
 		t.Fatalf("metadata %v, want %v", got, want)
 	}
-	if got, want := replTestSortRuns(scan.DiffArea), one(0x30, 0x40); !reflect.DeepEqual(got, want) {
-		t.Fatalf("shadow copy storage %v, want %v", got, want)
+	if got, want := replTestSortRuns(scan.DiffArea), one(0x30, 0x40, 0x71, 0x72, 0x74); !reflect.DeepEqual(got, want) {
+		t.Fatalf("shadow copy storage and page files %v, want %v", got, want)
 	}
 	if len(scan.Moved) != 0 {
 		t.Fatalf("a first scan reported moved runs %v", scan.Moved)

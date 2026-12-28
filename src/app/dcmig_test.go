@@ -106,6 +106,24 @@ func TestDCCheckSettingsRefusesWhatTheStepsCannotUse(t *testing.T) {
 	}
 }
 
+// An old DC without DNS forwarders read as one blank entry, and no plan could
+// be made for it (rule 499).
+func TestDCWithoutForwardersCanBeMoved(t *testing.T) {
+	old := dcTestOld()
+	old.Forwarders = []string{""}
+	for _, kind := range []string{dcKindReplace, dcKindAdd} {
+		s := dcSuggestFor(kind, dcSettings{}, old, dcTestNew())
+		if len(s.Forwarders) != 0 || !strings.Contains(s.Why["forwarders"], "root servers") {
+			t.Fatalf("%s: %v %q", kind, s.Forwarders, s.Why["forwarders"])
+		}
+	}
+	p := &dcPlan{Old: old, New: dcTestNew(), Settings: dcTestSettings()}
+	p.Settings.Forwarders = []string{"", " 192.0.2.53 "}
+	if err := dcCheckSettings(p); err != nil || strings.Join(p.Settings.Forwarders, ",") != "192.0.2.53" {
+		t.Fatalf("%v %v", err, p.Settings.Forwarders)
+	}
+}
+
 func TestDCCheckPlanBlocksUnsafeMoves(t *testing.T) {
 	codes := func(p *dcPlan) map[string]string {
 		out := map[string]string{}

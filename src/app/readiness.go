@@ -306,7 +306,7 @@ func (in *rdyInput) useTarget(row replTargetRow) {
 		in.Plan = live.Info.VolSyncPlan
 		mapped := false
 		for _, pair := range in.Plan.Pairs {
-			if strings.TrimSpace(pair.Dest) != "" {
+			if strings.TrimSpace(pair.Dest) != "" || rdyPlanDiskCarries(in.Plan, pair, in.View.Spec) {
 				mapped = true
 				break
 			}
@@ -422,9 +422,15 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	switch {
 	case st.Failures > 0 || st.State == replStateError:
 		c.Status, c.Detail, c.Fix = rdyFail, "The latest round failed: "+rdyOr(st.LastError, "no reason was given")+".", "Fix the cause, then Sync now and let a round finish."
+	case rdyDiskErrors(st) == 0 && in.Plan != nil && driveErrors > 0 && len(vsRefusedDrives(in.Plan)) == driveErrors:
+		c.Status, c.Detail, c.Fix = rdyFail, in.Plan.Source+" refused the account or password of the drive copies, "+rdyOr(in.Plan.User, "the current sign-in")+".", "Type the password in the job's details. The drives then copy again by themselves."
 	case rdyDiskErrors(st) > 0 || driveErrors > 0:
-		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyDiskErrors(st)+driveErrors, "disk or drive")+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
-	case in.View.RecoveryTracking && !spec.FilesOnly && seeded && !st.Consistent && st.State != replStateSyncing && st.State != replStateCutover && st.State != replStateCutDone:
+		c.Status, c.Detail, c.Fix = rdyFail, rdyDrivesText(rdyDiskErrors(st)+driveErrors)+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
+	case rdyPartRound(in.View) && seeded && st.State == replStatePaused && in.Plan != nil && !native && st.LastError == "":
+		// A live cutover resumes the job and runs a whole round before it
+		// stops anything (lcCatchUp, rule 414).
+		c.Status, c.Detail = rdyPass, "The job was paused in the middle of a round. The cutover finishes that round first, while the old server still works."
+	case rdyPartRound(in.View) && seeded && st.State != replStateSyncing && st.State != replStateCutover && st.State != replStateCutDone:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "The primary disks may contain a partial round.", "Resume or sync the job and wait for a full round before reviewing cutover."
 	case rdyZero(st.LastEnd) && !seeded:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "No round has finished yet.", "Let the first round finish."
@@ -434,16 +440,22 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	add(c)
 
 	// 3. Outstanding replication (required): age against the job's limit.
+	oldest := ""
+	if recovery.Oldest != "" {
+		oldest = " of " + recovery.Oldest + ":"
+	}
 	c = rdyCheck{ID: "outstanding", Title: "Outstanding replication", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
 	switch {
 	case recovery.ClockError || in.TargetChecked.After(now) || observed.After(now):
 		c.Status, c.Detail, c.Fix = rdyFail, "The copy or observation times disagree with the current time.", "Check the server clocks, then sync and refresh."
 	case age < 0:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no recovery point yet, so how much is outstanding is not known.", "Let the first round finish."
+	case age > rpoLimit && !(recovery.Current && !recovery.Overdue):
+		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy"+oldest+" is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
 	case age > rpoLimit:
-		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
+		c.Status, c.Detail = rdyPass, "Quick copies have kept the drives current: the last check found nothing left to copy. Changes since then are copied in the final round."
 	default:
-		c.Status, c.Detail = rdyPass, "The last complete copy is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round."
+		c.Status, c.Detail = rdyPass, "The last complete copy"+oldest+" is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round."
 	}
 	add(c)
 
@@ -466,6 +478,9 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail, c.Fix = rdyFail, "The target reported: "+rdyTargetError(st)+".", "Free space on the target or choose another destination, then copy again."
 	case in.Plan != nil && rdyPlanMissingDest(in.Plan) > 0:
 		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyPlanMissingDest(in.Plan), "drive")+" has no destination volume.", "Choose a destination for every drive."
+	case rdyDestProblem(in.Plan) != "":
+		// The cutover's first step refuses the same drive (rule 476).
+		c.Status, c.Detail, c.Fix = rdyFail, "The receiving drive cannot be used: "+rdyDestProblem(in.Plan)+".", "Bring the disk online in Disk Management on the target, or choose another destination for the drive, then refresh."
 	case !seeded:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "The target has not taken a full copy yet.", "Let the first round finish."
 	default:
@@ -643,6 +658,13 @@ func rdySeeded(in rdyInput) (bool, int, int, int) {
 	return base && drives, total, done, errs
 }
 
+func rdyDrivesText(n int) string {
+	if n == 1 {
+		return "1 disk or drive"
+	}
+	return rdyItoa(n) + " disks or drives"
+}
+
 func rdyDiskErrors(st replJobStatus) int {
 	n := 0
 	for _, d := range st.Disks {
@@ -666,6 +688,15 @@ func rdyTargetError(st replJobStatus) string {
 		}
 	}
 	return ""
+}
+
+// rdyPlanDiskCarries is true for the system drive of a plan whose Windows
+// drive comes over as a virtual disk ("vhdx"): it has no file destination,
+// the job's block copy of its disk carries it, and the job's own disk
+// status proves that copy. A server with only that drive (a domain
+// controller, NEWDC1 in the 2026-12-21 lab) has no other pair to confirm.
+func rdyPlanDiskCarries(p *vsPlan, pair vsPair, spec replJobSpec) bool {
+	return p != nil && pair.System && p.SystemMethod == "vhdx" && !spec.FilesOnly && len(spec.Disks) > 0
 }
 
 func rdyPlanMissingDest(p *vsPlan) int {
@@ -719,6 +750,12 @@ func rdyCount(n int, word string) string {
 		return "1 " + word
 	}
 	return rdyItoa(n) + " " + word + "s"
+}
+
+// rdyPartRound reports a job whose last disk round did not finish, so its
+// disks hold parts of two rounds.
+func rdyPartRound(v replJobView) bool {
+	return v.RecoveryTracking && !v.Spec.FilesOnly && !v.Status.Consistent
 }
 
 // rdyGate is the console's cutover gate: a blocked decision, or approval of
@@ -996,6 +1033,33 @@ func rdyChanged(before, after map[string]string) []string {
 	return out
 }
 
+// rdyChosen is the shutdown and restart choice a person confirmed together
+// with the cutover (rule 488). The page saves it on the target right before
+// it asks for the cutover, so the readiness it had shown is older.
+type rdyChosen struct {
+	Shutdown bool `json:"shutdown"`
+	Restart  bool `json:"restart"`
+}
+
+// rdyOnlyChosen: nothing but that choice changed since the review, and the
+// plan holds what was confirmed.
+func rdyOnlyChosen(before, after map[string]string, plan *vsPlan, chosen *rdyChosen) bool {
+	if before == nil || plan == nil || chosen == nil || plan.Shutdown != chosen.Shutdown || plan.Restart != chosen.Restart {
+		return false
+	}
+	for key := range before {
+		if key != "options" && before[key] != after[key] {
+			return false
+		}
+	}
+	for key := range after {
+		if key != "options" && before[key] != after[key] {
+			return false
+		}
+	}
+	return before["options"] != after["options"]
+}
+
 // rdyGateError is a refused cutover with the readiness read again just now
 // (rule 292), so the page shows the current checks instead of a bare
 // refusal.
@@ -1008,17 +1072,27 @@ type rdyGateError struct {
 func (e *rdyGateError) Error() string { return e.Message }
 
 // rdyRereadWorth: a blocked decision that a fresh read may clear (evidence
-// that is stale or unknown, or a swap check that may have been fixed).
+// that is stale or unknown, a swap check that may have been fixed, or a
+// failed copy that may run or have finished since).
 func rdyRereadWorth(res rdyResult) bool {
 	for _, c := range res.Checks {
 		if !c.Required || c.ID == "authorization" {
 			continue
 		}
-		if c.Status == rdyStale || c.Status == rdyUnknown || c.ID == "swap" && c.Status == rdyFail {
+		if c.Status == rdyStale || c.Status == rdyUnknown || (c.ID == "swap" || c.ID == "latest-sync" || c.ID == "destination") && c.Status == rdyFail {
 			return true
 		}
 	}
 	return false
+}
+
+// rdySentence makes a reason a sentence of its own.
+func rdySentence(text string) string {
+	text = strings.TrimSuffix(strings.TrimSpace(text), ".")
+	if text == "" {
+		return ""
+	}
+	return strings.ToUpper(text[:1]) + text[1:] + "."
 }
 
 // rdyRefusal words a refusal after the readiness was read again.

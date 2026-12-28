@@ -29,7 +29,7 @@ const (
 	// testReleasesURL lists the repository's releases. It is the only
 	// api.github.com request the application makes, and only on the Test
 	// channel; manifests and downloads stay on the allowlisted release hosts.
-	testReleasesURL  = "https://api.github.com/repos/TechSavageWorks/Server-Inventory-Configuration-Manager/releases?per_page=30"
+	testReleasesURL  = "https://api.github.com/repos/TechSavageWorks/" + repositoryName + "/releases?per_page=30"
 	testManifestName = "update-manifest.json"
 	testVersionLabel = "-test."
 )
@@ -37,10 +37,8 @@ const (
 // repositoryURL is the public source and release repository. It stays on
 // the original owner: after the repository moves to the TechSavageWorks
 // organization GitHub redirects every old address to the new one.
-const repositoryURL = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager"
-
-// repositoryName is the repository's name under either owner.
-const repositoryName = "Server-Inventory-Configuration-Manager"
+// Its name is in update_product.go, as Drive Toolkit has a repository of its own.
+const repositoryURL = "https://github.com/TechSavageWorks/" + repositoryName
 
 // repositoryOwners are the GitHub accounts that may host the repository
 // (2026-12-05, owner: the repository moves from the TechSavage1989 user
@@ -98,23 +96,6 @@ func isReleasesAPIURL(u *url.URL) bool {
 	return false
 }
 
-// tourURL is the public feature tour (docs/tour, GitHub Pages). Help from
-// an error opens one of its chapters in the default browser, beside the
-// application (2026-11-30, comparison report UX idea 9).
-const tourURL = "https://migrationmanager.techsavage3d.com/tour/"
-
-var tourChapterPattern = regexp.MustCompile(`^tour:([a-z0-9-]{1,40})$`)
-
-// tourChapterURL turns /api/open kind "tour:<chapter>" into the chapter's
-// address; anything else is not a tour kind.
-func tourChapterURL(kind string) (string, bool) {
-	m := tourChapterPattern.FindStringSubmatch(kind)
-	if m == nil {
-		return "", false
-	}
-	return tourURL + "#" + m[1], true
-}
-
 type updateAsset struct {
 	Name   string `json:"name"`
 	URL    string `json:"url"`
@@ -130,6 +111,7 @@ type updateManifest struct {
 	ReleaseURL    string      `json:"release_url"`
 	Notes         []string    `json:"notes"`
 	ReadMore      bool        `json:"read_more"`
+	Details       []string    `json:"details,omitempty"` // the release's other notes (3.6.18 and later feeds)
 	Asset         updateAsset `json:"asset"`
 }
 

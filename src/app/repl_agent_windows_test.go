@@ -166,14 +166,23 @@ func TestExecutableInstallsTheReplicationAgentService(t *testing.T) {
 	}
 	port := 44391
 	out, err := exec.Command(exe, "--agent-install", "--port", strconv.Itoa(port)).CombinedOutput()
-	defer exec.Command(exe, "--agent-uninstall").Run()
 	if err != nil {
-		t.Fatalf("install failed: %v\n%s", err, out)
+		t.Fatalf("install failed: %v", err)
 	}
+	// Remove this test service once, including when a later check fails.
+	// Never retry a removal whose result is unknown.
+	remove := true
+	defer func() {
+		if remove {
+			if err := exec.Command(exe, "--agent-uninstall").Run(); err != nil {
+				t.Errorf("agent cleanup failed: %v", err)
+			}
+		}
+	}()
 	key := regexp.MustCompile(`Agent key:\s+([a-z2-7]{32})`).FindSubmatch(out)
 	thumbprint := regexp.MustCompile(`Certificate thumbprint:\s+([0-9A-F:]{95})`).FindSubmatch(out)
 	if key == nil || thumbprint == nil {
-		t.Fatalf("the install did not print the key and thumbprint:\n%s", out)
+		t.Fatal("the install did not print the key and thumbprint")
 	}
 	config, err := os.ReadFile(filepath.Join(replAgentDataDir(), replConfigName))
 	if err != nil || bytes.Contains(config, key[1]) {
@@ -196,10 +205,12 @@ func TestExecutableInstallsTheReplicationAgentService(t *testing.T) {
 	if err != nil || hello.Platform != "Windows" || hello.Version != appVersion {
 		t.Fatalf("the service did not answer: %+v %v", hello, err)
 	}
+	testInstalledWriterCallbacks(t, client)
 	disks, err := client.Disks(context.Background())
 	if err != nil || len(disks) == 0 {
 		t.Fatalf("disks %v %v", disks, err)
 	}
+	remove = false
 	if out, err := exec.Command(exe, "--agent-uninstall").CombinedOutput(); err != nil {
 		t.Fatalf("uninstall failed: %v\n%s", err, out)
 	}

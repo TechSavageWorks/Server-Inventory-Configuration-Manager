@@ -277,7 +277,7 @@ func TestVHDXReadsAndExtendsLegacy32MBBlockFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	img, err := openVHDXImage(childPath, 0)
+	img, err := openDiskImage(childPath)
 	if err != nil {
 		t.Fatal(err)
 	}

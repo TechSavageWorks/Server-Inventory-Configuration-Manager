@@ -63,6 +63,21 @@ func (s *rmWindowsService) publishBootStatus(dir string, c *replConsole) error {
 	return recoverySave(filepath.Join(dir, "ready.json"), status)
 }
 
+// A paired startup service can own a boot grant or an application check
+// even when the receiver has no drive-copy plan. Keep it independent of
+// window lifetime. A live heartbeat alone never authorizes any operation.
+func (a *application) pairedStartupService(c *replConsole) bool {
+	if c == nil {
+		return false
+	}
+	for _, pair := range c.bootPairs() {
+		if a.bootServiceReady(pair) == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // Do not let a slow Hyper-V inventory delay reading the last receipt on
 // another source. A single worker owns each grant until this pass finishes.
 // This loop never calls cutover, restart, or an access change.

@@ -11,10 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 //go:embed Switch-ToCopy.ps1
@@ -34,6 +37,8 @@ type bhState struct {
 	// stage is the preparation script's current sub-stage (Write-Stage,
 	// rule 303), shown on the live cutover's Prepare step.
 	stage string
+	// ahead are the scripts loaded before the step that uses them (rule 431).
+	ahead map[string]*bhAhead
 }
 
 func (a *application) bhBusy() bool {
@@ -270,7 +275,7 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with this computer's name, " + computer + "."})
 			return
 		}
-		if m := a.bhRestart(); m != nil {
+		if m := a.bhRestart(30); m != nil {
 			fail(http.StatusBadRequest, m)
 			return
 		}
@@ -341,21 +346,26 @@ func (a *application) bhStartPrepare(copyName string) (int, *userMsg) {
 	return 0, nil
 }
 
-// bhRestart restarts this computer in 30 seconds; it starts from the copy
+// bhRestart restarts this computer after delay seconds; it starts from the copy
 // or the permanent-move Windows Recovery image once (/bootsequence).
-func (a *application) bhRestart() *userMsg {
+func (a *application) bhRestart(delay int) *userMsg {
 	perm := a.bhRefreshPermanentRecord()
 	permReady := perm != nil && perm.State == "prepared" && !perm.Removed
 	rec := a.bhLoadRecord()
 	if !permReady && (rec == nil || rec.Removed) {
 		return &userMsg{Say: "This computer has no boot entry for a copy yet.", Do: "Prepare it first."}
 	}
+	if !permReady {
+		if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil {
+			return m
+		}
+	}
 	msg := "Starting as the moved server from its copy."
 	if permReady {
 		msg = "Moving the running server onto its physical disks."
 	}
 	shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
-	command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", msg)
+	command := exec.Command(shutdown, "/r", "/t", strconv.Itoa(delay), "/d", "p:4:2", "/c", msg)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if out, err := command.CombinedOutput(); err != nil {
 		return &userMsg{Say: "Windows did not accept the restart.", Do: "Restart this computer yourself; it starts from the copy once.", Details: strings.TrimSpace(string(out))}
@@ -391,6 +401,23 @@ func (a *application) bhLine(line string) {
 		a.boothere.lines = a.boothere.lines[len(a.boothere.lines)-200:]
 	}
 	a.boothere.mu.Unlock()
+}
+
+// bhThisHardware is this computer's maker, model and firmware as Windows
+// read them at start.
+func bhThisHardware() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `HARDWARE\DESCRIPTION\System\BIOS`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	var parts []string
+	for _, name := range []string{"SystemManufacturer", "SystemProductName", "BIOSVendor", "BIOSVersion"} {
+		if v, _, err := k.GetStringValue(name); err == nil {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, " | ")
 }
 
 func (a *application) bhRun(action, folder string, picks []replCopyInfo, receiver *vmReceiver) {
@@ -439,7 +466,16 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 		return
 	}
 	input := map[string]any{"files": files, "letters": vsDriveLetters(a.vsPlanCopy()), "agentJob": copy.Job}
-	if check, checkErr := a.bhScript("Check", image, "", list, nil); checkErr == nil && bhWantsVirtIODownload(check.Facts) {
+	// Rule 394: this check reads the copy like Prepare does right after it,
+	// so it runs only where VirtIO drivers can be missing.
+	var check *bhResult
+	if bhMayNeedVirtIO(bhThisHardware()) {
+		a.bhLine("Checking whether this computer needs VirtIO drivers.")
+		if result, err := a.bhScript("Check", image, "", list, nil); err == nil {
+			check = result
+		}
+	}
+	if check != nil && bhWantsVirtIODownload(check.Facts) {
 		iso, downloadErr := a.virtioWinISO(context.Background(), a.bhLine)
 		if downloadErr != nil {
 			release()
@@ -481,38 +517,12 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 
 // bhScript runs Switch-ToCopy.ps1 in one mode and reads its result.
 func (a *application) bhScript(mode, image, entry, list string, input any) (*bhResult, error) {
-	runtimeRoot := filepath.Join(a.update.appDataRoot, "Runtime")
-	if err := os.MkdirAll(runtimeRoot, 0700); err != nil {
-		return nil, err
-	}
-	directory, err := os.MkdirTemp(runtimeRoot, "Switch-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(directory)
-	script := filepath.Join(directory, bhScriptName)
-	if err := os.WriteFile(script, bhScriptData, 0600); err != nil {
-		return nil, err
-	}
-	resultPath := filepath.Join(directory, "Result.json")
-	work := filepath.Join(a.update.appDataRoot, "Replication", "Start-From-Copy")
-	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script,
-		"-Mode", mode, "-ImagePath", image, "-ResultPath", resultPath, "-WorkPath", work}
-	if entry != "" {
-		arguments = append(arguments, "-EntryId", entry)
-	}
-	if list != "" {
-		arguments = append(arguments, "-ImageList", list)
-	}
-	command := exec.Command(a.powerShellPath, arguments...)
+	var data []byte
 	if input != nil {
-		data, err := json.Marshal(input)
-		if err != nil {
+		var err error
+		if data, err = json.Marshal(input); err != nil {
 			return nil, err
 		}
-		arguments = append(arguments, "-FilesFromInput")
-		command = exec.Command(a.powerShellPath, arguments...)
-		command.Stdin = strings.NewReader(string(data) + "\n")
 	}
 	logFn := a.bhLine
 	if strings.HasSuffix(mode, "Permanent") {
@@ -523,17 +533,46 @@ func (a *application) bhScript(mode, image, entry, list string, input any) (*bhR
 		// its lines go to the application log only.
 		logFn = func(line string) { a.vmwareLog("Windows swap check: %s", line) }
 	}
-	waitErr := a.runEngineProcess(command, func(line string) { logFn(strings.TrimSpace(line)) }, func(*exec.Cmd) {})
-	data, readErr := os.ReadFile(resultPath)
+	// Rule 431: the script may have been loaded while the old server shut
+	// down; it then starts at once.
+	var directory string
+	var waitErr error
+	used := false
+	if h := a.bhTakeAhead(bhAheadKey(mode, image, entry, list)); h != nil {
+		directory = h.directory
+		defer os.RemoveAll(directory)
+		if used, waitErr = h.run(data, logFn); !used {
+			logFn("The check loaded ahead had ended (" + waitErr.Error() + "), so it starts again.")
+		}
+	}
+	if !used {
+		var command *exec.Cmd
+		var err error
+		if directory, command, err = a.bhCommand(mode, image, entry, list, input != nil, false); err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(directory)
+		if input != nil {
+			command.Stdin = strings.NewReader(string(data) + "\n")
+		}
+		waitErr = a.runEngineProcess(command, func(line string) { logFn(strings.TrimSpace(line)) }, func(*exec.Cmd) {})
+	}
+	data, readErr := os.ReadFile(filepath.Join(directory, "Result.json"))
 	if readErr != nil {
 		if waitErr != nil {
 			return nil, errors.New("the step stopped: " + waitErr.Error())
 		}
 		return nil, errors.New("the step wrote no result")
 	}
-	var result bhResult
-	if err := json.Unmarshal(trimBOM(data), &result); err != nil {
-		return nil, errors.New("the step's result could not be read")
+	result, err := bhParseResult(data)
+	if err != nil {
+		// Rule 337: keep what the step wrote, so the cause can be read; the
+		// step's folder is removed when this returns.
+		kept := filepath.Join(a.bhWorkPath(), "Result-unreadable-"+time.Now().UTC().Format("20060102-150405")+".json")
+		if os.MkdirAll(a.bhWorkPath(), 0700) == nil && os.WriteFile(kept, data, 0600) == nil {
+			logFn("The step's result could not be read (" + err.Error() + "); it is kept in " + kept + ".")
+		}
+		return nil, errors.New("the step's result could not be read (" + err.Error() + ")")
 	}
 	if !result.OK {
 		message := result.Error

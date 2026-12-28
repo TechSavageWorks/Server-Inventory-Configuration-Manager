@@ -57,6 +57,7 @@ func (a *application) vsWatchSweep(parent context.Context) {
 					if err != nil {
 						status.Mode, status.Detail = "unavailable", "The source journal could not be read. The regular schedule still applies."
 					} else {
+						reply.Changes = vsDropAliasChanges(reply.Changes, vsAliasOn(`\\`+plan.Source+`\`+p.Letter+`$`, p))
 						selection := vsWatchSelect(p, reply, &status)
 						if status.Mode == "pending" || status.Mode == "idle" {
 							a.vsWatchApply(ctx, plan, p, selection, reply.Cursor.Next, status, a.vsWatchTransfer)
@@ -78,7 +79,7 @@ func (a *application) vsWatchSweep(parent context.Context) {
 
 func (a *application) vsCuttingOver(plan *vsPlan) bool {
 	v := a.livecut.View()
-	return v != nil && v.Job == plan.Job && (v.Running || v.Done)
+	return v != nil && v.Job == plan.Job && (v.Running || v.tookOver())
 }
 
 // A failed range check leaves the old cursor untouched. The agent already
@@ -258,7 +259,7 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 
 func (a *application) vsWatchTransfer(ctx context.Context, plan *vsPlan, p vsPair, s vsSelection, user, password string) (vsDeltaCounts, error) {
 	var none vsDeltaCounts
-	closer, err := replConnectIPCShared(plan.Source, user, password)
+	closer, err := a.volsync.signIns.Connect(plan.Source, user, password, time.Now(), replConnectIPCShared)
 	if err != nil {
 		return none, err
 	}

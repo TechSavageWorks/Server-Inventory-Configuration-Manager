@@ -273,8 +273,12 @@ func TestAllServersBulkActionsUseEachMethodAndSkipWhatDoesNotApply(t *testing.T)
 	}
 	// Now: the first group cuts over at once, the next waits its gap.
 	results = runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: keys("APP01", "SQL01"), StaggerMinutes: 60}, rows, nil)
-	if agents["a1"].calls[2] != "cutover j1" || agents["a2"].calls[1] != "schedule j2 13:00" {
+	if agents["a1"].calls[2] != "cutover-ahead j1" || agents["a2"].calls[1] != "schedule j2 13:00" {
 		t.Fatalf("now: %v %v %+v", agents["a1"].calls, agents["a2"].calls, results)
+	}
+	// The one that started is told apart from the one that only got a time.
+	if len(results) != 2 || results[0].Name != "SQL01" || !results[0].Scheduled || results[1].Scheduled {
+		t.Fatalf("scheduled: %+v", results)
 	}
 
 	// Create replication jobs: every disk, system disk first, the shared
@@ -834,5 +838,198 @@ func TestAllServersVolSyncDeltaPassKeepsVerifiedProgressAndHonestStatus(t *testi
 	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: legacyPlan})
 	if rows[0].State != asSeeding || rows[0].Percent != 27 {
 		t.Fatalf("initial copy progress = %+v, want seeding at 27%%", rows[0])
+	}
+}
+
+// A job whose drive copies lost their password in a restart says so on its
+// row, long before the cutover needs it (rule 377).
+func TestAJobSaysThatItsPasswordIsNeeded(t *testing.T) {
+	plan := &vsPlan{Source: "OLD01", User: `OLD01\Administrator`, Agent: "a1", Job: "j1", Pairs: []vsPair{{Letter: "D", Dest: `D:\`}}}
+	rows := func(state string) []asRow {
+		return []asRow{{Kind: asKindJob, Agent: "a1", Job: "j1", State: state}, {Kind: asKindJob, Agent: "a1", Job: "j2", State: asInSync}}
+	}
+	got := rows(asInSync)
+	asNotePassword(got, plan, false)
+	if got[0].PasswordFor != plan.User || !strings.Contains(got[0].Reason, "password of "+plan.User) || got[1].PasswordFor != "" {
+		t.Fatalf("%+v", got)
+	}
+	for name, run := range map[string]func([]asRow){
+		"held":            func(r []asRow) { asNotePassword(r, plan, true) },
+		"no plan":         func(r []asRow) { asNotePassword(r, nil, false) },
+		"current sign-in": func(r []asRow) { p := *plan; p.User = ""; asNotePassword(r, &p, false) },
+		"block only":      func(r []asRow) { p := *plan; p.Pairs = nil; asNotePassword(r, &p, false) },
+		"cut over":        func(r []asRow) { r[0].State = asCutOver; asNotePassword(r, plan, false) },
+		"copies ended":    func(r []asRow) { r[0].CopiesEnded = true; asNotePassword(r, plan, false) },
+	} {
+		got := rows(asInSync)
+		if run(got); got[0].PasswordFor != "" {
+			t.Errorf("%s: a password was asked for", name)
+		}
+	}
+}
+
+// A job whose agent went silent in the middle of a round shows no bar: nothing
+// is copied (rule 538).
+func TestAJobWithASilentAgentShowsNoProgress(t *testing.T) {
+	in := asTestInput(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC))
+	running := map[string]bool{}
+	rows, _ := asBuild(in)
+	for _, r := range rows {
+		if r.Kind == asKindJob && r.Percent >= 0 {
+			running[r.Key] = true
+		}
+	}
+	if len(running) == 0 {
+		t.Fatal("no running job to look at")
+	}
+	for i := range in.Agents {
+		in.Agents[i].Live.Reachable, in.Agents[i].Live.Pending = false, false
+	}
+	rows, _ = asBuild(in)
+	for _, r := range rows {
+		if running[r.Key] && r.State == asUnreachable {
+			delete(running, r.Key)
+			if r.Percent != -1 || r.BytesTotal != 0 {
+				t.Errorf("%s: %d%%, %d bytes", r.Name, r.Percent, r.BytesTotal)
+			}
+		}
+	}
+	if len(running) != 0 {
+		t.Fatalf("not looked at: %v", running)
+	}
+}
+
+// Windows alone fills the new server's drive by a few hundred bytes a second.
+// That isn't a copy that goes on without the agent (rule 558).
+func TestASilentAgentWithAnIdleDriveShowsNoCopy(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	row := func(rate int64) asRow {
+		job := replJobView{Spec: replJobSpec{ID: "job-files", Name: "OLDFS", FilesOnly: true}, Status: replJobStatus{State: replStateSyncing}}
+		in := asInput{Now: now, Agents: []replAgentRow{{ID: "ag1", Name: "OLDFS", Address: "oldfs:44390", Live: replAgentLive{Hint: "Check the service.", Jobs: []replJobView{job}}}},
+			VolSync: &vsPlan{Source: "OLDFS", Agent: "ag1", Job: "job-files", SystemMethod: "files",
+				Pairs: []vsPair{{Letter: "D", Dest: `D:\`, UsedBytes: 28 << 30, DestUsed: 28 << 30, State: "running", LastPass: now.Add(-time.Minute), Rate: rate, SampledAt: now}}}}
+		rows, _ := asBuild(in)
+		if len(rows) != 1 || rows[0].State != asUnreachable {
+			t.Fatalf("%+v", rows)
+		}
+		return rows[0]
+	}
+	if r := row(409); r.Percent != -1 || r.BytesPerSecond != 0 || r.BytesTotal != 0 {
+		t.Errorf("409 bytes a second look like a copy: %d%%, %d/s, %d", r.Percent, r.BytesPerSecond, r.BytesTotal)
+	}
+	if r := row(20 << 20); r.Percent < 0 || r.BytesPerSecond != 20<<20 {
+		t.Errorf("files that still arrive lost their bar: %d%%, %d/s", r.Percent, r.BytesPerSecond)
+	}
+}
+
+// Right after a start no agent was asked yet: its rows say that it is being
+// checked, and offer nothing that needs its answer (rule 381).
+func TestAnAgentNotAskedYetIsBeingChecked(t *testing.T) {
+	in := asTestInput(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC))
+	jobs := 0
+	for i := range in.Agents {
+		in.Agents[i].Live.Reachable, in.Agents[i].Live.Pending = false, true
+		jobs += len(in.Agents[i].Live.Jobs)
+	}
+	if jobs == 0 {
+		t.Fatal("no job to look at")
+	}
+	rows, summary := asBuild(in)
+	checked := 0
+	for _, r := range rows {
+		if r.Kind != asKindJob && r.Kind != asKindAgent {
+			continue
+		}
+		if r.State == asUnreachable || asHas(r, asActCutover) || asHas(r, asActSync) || asHas(r, asActCreateJob) {
+			t.Errorf("%s: %s %v", r.Name, r.State, r.Actions)
+		}
+		if r.State == asChecking && r.StateText == "Checking the agent" {
+			checked++
+		}
+	}
+	if checked == 0 || summary.States[asUnreachable] != 0 {
+		t.Fatalf("checked %d, %+v", checked, summary.States)
+	}
+}
+
+// Rule 482: the agent's round leaves out the drives copied as files, so the
+// bulk Sync now starts those too and reports why when it can't.
+func TestAllServersSyncStartsTheDriveCopies(t *testing.T) {
+	agents := asFakeJobs{"a": {}}
+	asked, refuse := []string{}, error(nil)
+	runner := &asRunner{jobs: agents, driveSync: func(_ context.Context, agent, job string) (bool, error) {
+		asked = append(asked, agent+" "+job)
+		return refuse == nil, refuse
+	}}
+	rows := []asRow{{Key: "k", Kind: asKindJob, Agent: "a", Job: "j", Actions: []string{asActSync, asActPause}}}
+	run := func(action string) asBulkResult {
+		t.Helper()
+		out := runner.Run(context.Background(), asBulkRequest{Action: action, Keys: []string{"k"}}, rows, nil)
+		if len(out) != 1 {
+			t.Fatalf("%s: %+v", action, out)
+		}
+		return out[0]
+	}
+	if r := run(asActSync); !r.OK || r.Text != "The copies start now." || len(asked) != 1 || asked[0] != "a j" {
+		t.Fatalf("%+v %v", r, asked)
+	}
+	refuse = errors.New("Type the password again")
+	if r := run(asActSync); r.OK || r.Text != "Type the password again." {
+		t.Fatalf("a drive copy that did not start must not read as done: %+v", r)
+	}
+	if run(asActPause); len(asked) != 2 {
+		t.Fatal("Pause started a copy")
+	}
+}
+
+// A plan that waits for its old host copies nothing, so its row doesn't go on
+// saying In sync (rule 501).
+func TestAPlanThatCannotCopyIsNotShownInSync(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	plan := mbPlanView{ID: "p1", Name: "Wave 1", Settings: mbSettings{SyncMinutes: 15}, Blocked: "Read HV-OLD in Discovery to let this plan copy."}
+	row := func(last time.Duration) asRow {
+		at := now.Add(-last)
+		return asPlanRow(plan, mbVMView{mbVM: mbVM{ID: "vm-1", Name: "APP01", State: mbReady, Seeded: true, LastSync: at, LastAttempt: at}}, now)
+	}
+	if r := row(10 * time.Minute); r.State != asInSync || !strings.Contains(r.Reason, "Not copying now: Read HV-OLD") {
+		t.Fatalf("row = %s %q", r.State, r.Reason)
+	}
+	if r := row(20 * time.Minute); r.State != asBehind || r.StateText != "Not copying" || !r.Overdue {
+		t.Fatalf("row = %s %q", r.State, r.StateText)
+	}
+}
+
+// End test takes most of a minute on the host; the row says so meanwhile and
+// again offers End test when it failed (rule 504).
+func TestEndTestSaysThatItIsRunning(t *testing.T) {
+	target := &mbFakeTarget{}
+	runner, now := mbTestRunner(t, target)
+	plan, err := runner.Create("Wave 1", "vc.example.com", mbSettings{SyncMinutes: 60, Concurrency: 1}, mbVMs("APP01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := runner.plans[0].VMs[0]
+	vm.State, vm.Seeded, vm.Test = mbTesting, true, &mbTest{Name: "APP01-TEST", VMID: "id"}
+	row := func() asRow { return asPlanRow(mbPlanView{ID: plan.ID}, mbVMView{mbVM: *vm}, *now) }
+	during := asRow{}
+	target.onEnd = func(*mbVM) error { during = row(); return errors.New("the host did not answer") }
+	if err := runner.EndTest(context.Background(), plan.ID, vm.ID); err == nil {
+		t.Fatal("the failure is reported")
+	}
+	if during.StateText != "Removing the test VM" || asHas(during, asActEndTest) {
+		t.Fatalf("while it runs: %q %v", during.StateText, during.Actions)
+	}
+	if r := row(); r.StateText == "Removing the test VM" || !asHas(r, asActEndTest) {
+		t.Fatalf("after a failure: %q %v", r.StateText, r.Actions)
+	}
+}
+
+// A Hyper-V VM of a plan made before 3.6.74 is not shown as vCenter's, also
+// when another host's inventory is open (rule 504).
+func TestAnOldPlansHyperVVMNamesItsPlatform(t *testing.T) {
+	for id, want := range map[string]string{"7a1c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a": vmSourceHyperV, "vm-101": ""} {
+		if got := asPlanRow(mbPlanView{}, mbVMView{mbVM: mbVM{ID: id, State: mbReady}}, time.Now()).Source; got != want {
+			t.Errorf("%s: %q", id, got)
+		}
 	}
 }

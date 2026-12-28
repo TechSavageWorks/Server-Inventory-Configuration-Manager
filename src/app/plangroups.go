@@ -41,6 +41,13 @@ type planGroupFile struct {
 	// vm:<vm>, task:...) to the plan it belongs to: a replication plan's ID
 	// or a migration plan's ID.
 	Members map[string]string `json:"members"`
+	// Since is when New migration last put a one-off task (task:restore,
+	// task:shares, ...) in a plan. A run that ended before belongs to the
+	// plan that had the task then.
+	Since map[string]time.Time `json:"since,omitempty"`
+	// Past keeps how each plan's one-off task ended, because this computer
+	// remembers only the last run of each tool (rule 512).
+	Past []planPastTask `json:"past,omitempty"`
 }
 
 type planGroupStore struct {
@@ -70,6 +77,13 @@ func (s *planGroupStore) Snapshot() planGroupFile {
 	out := planGroupFile{Groups: append([]planGroup{}, s.data.Groups...), Members: map[string]string{}}
 	for k, v := range s.data.Members {
 		out.Members[k] = v
+	}
+	out.Past = append(out.Past, s.data.Past...)
+	if len(s.data.Since) > 0 {
+		out.Since = map[string]time.Time{}
+		for k, v := range s.data.Since {
+			out.Since[k] = v
+		}
 	}
 	return out
 }

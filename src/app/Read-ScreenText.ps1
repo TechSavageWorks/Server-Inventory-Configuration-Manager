@@ -24,6 +24,9 @@ $ErrorActionPreference = 'Stop'
 
 function Write-Answer([hashtable]$Answer) {
     $json = $Answer | ConvertTo-Json -Compress
+    # Only ASCII goes out: the console's own code page turns a bullet into a
+    # control character, and the answer is no JSON any more (rule 536).
+    $json = [regex]::Replace($json, '[^\x20-\x7E]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
     [Console]::Out.WriteLine($json)
 }
 

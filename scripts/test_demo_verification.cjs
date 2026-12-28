@@ -4,7 +4,9 @@
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const {serve,api,migrationTask}=require('./capture_tour.cjs');
-const options=process.argv.slice(2),cases=options.filter(x=>!x.startsWith('--'));
+// --executable <path> picks the browser, as in the other browser checks; any other word is a view name.
+const options=process.argv.slice(2),exeAt=options.indexOf('--executable'),exeArg=exeAt>=0?options[exeAt+1]:'';
+const cases=options.filter((x,i)=>!x.startsWith('--')&&!(exeAt>=0&&i===exeAt+1));
 const read=async(p,url,q)=>JSON.parse(await api(p,url,q));
 const app={agent:'ag5',id:'j-app03'},disk={agent:'ag1',id:'j-sql01'};
 const call=(p,verification,server=app)=>read(p,'/api/repl/readiness',{...server,action:'verification',verification});
@@ -31,7 +33,7 @@ async function main(){
  const errors=[],failed=[],ran=[];
  let browser;
  try{
-  const exe=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  const exe=exeArg||process.env.PLAYWRIGHT_EXECUTABLE_PATH;
   browser=await chromium.launch(options.includes('--edge')?{channel:'msedge'}:exe?{executablePath:exe}:{});
   async function test(view,run,other){
    if(cases.length&&!cases.includes(view))return;
@@ -251,10 +253,14 @@ async function main(){
   await test('moved',async(p,b)=>{
    await has(b,'Run on APP03');await snap(p,'moved');
    const prior=await get(p);
-   await b.getByRole('checkbox').check();
-   const confirm=b.getByPlaceholder('Computer name');
-   await confirm.fill('APP03-NEW');assert(await btn(b,'Verify services').isDisabled());
-   await confirm.fill('APP03');await btn(b,'Verify services').click();await has(b,/Running on the example replacement/);
+   const go=btn(b,'Verify services');
+   const wrong={action:'run-services',confirmed:true,computer:'APP03-NEW',review:prior.serviceReview};
+   assert(!(await check(p,prior,wrong)).ok,'a different computer must be rejected');
+   assert(!await b.getByPlaceholder('Computer name').isVisible());
+   await b.getByRole('checkbox',{name:/I confirmed the original server is isolated/}).check();
+   assert(await go.isDisabled());
+   await b.getByRole('checkbox',{name:/I understand service status is read on APP03$/}).check();
+   await go.click();await has(b,/Running on the example replacement/);
    const verified=await get(p);
    assert.equal(verified.verification.serviceRuns.length,1);assert(verified.review.pending);
    assert(!(await check(p,prior,{action:'run-services',confirmed:true,computer:'APP03',review:prior.serviceReview})).ok);
@@ -272,6 +278,7 @@ async function main(){
    const rows=series.locator('tbody tr');
    await rows.first().waitFor();assert.equal(await rows.count(),91);
    assert.equal(await rows.filter({hasText:'No contact'}).count(),4);
+   await series.locator('summary').click();await rows.first().waitFor({state:'hidden'});
    await b.getByRole('button',{name:/Transfers/}).click();await has(series,/12 passes/);
    const slider=series.getByRole('slider');
    await slider.press('End');
@@ -316,6 +323,7 @@ async function main(){
    assert.match(client,/Business acceptance recorded/);
    assert.doesNotMatch(client,/Order|queue|Jordan|Taylor|APP03|F001|W3SVC|\/health/i);
    await previews.last().locator('summary').click();await snap(p,'closeout');
+   await previews.last().locator('summary').click();
    await b.getByText('Withdraw acceptance…',{exact:true}).click();
    await step('Withdraw acceptance','Review a second workflow.');assert(!(await get(p)).review.accepted);
   });
@@ -421,7 +429,7 @@ async function main(){
    },'native');
   }
 
-  assert(ran.length,'No matching views');assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+  const unknown=cases.filter(c=>!ran.includes(c));assert.deepEqual(unknown,[],'No view is named '+unknown.join(', '));assert(ran.length,'No matching views');assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
   console.log(ran.length+' browser verification examples passed without external requests.');
  }finally{if(browser)await browser.close();server.close();}
 }

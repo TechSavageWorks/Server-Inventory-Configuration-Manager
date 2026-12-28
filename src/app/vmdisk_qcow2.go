@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // qcow2 (QEMU copy-on-write, versions 2 and 3): read with backing files,
@@ -173,6 +174,9 @@ func (q *qcow2Image) openBacking(depth int) error {
 	if bytes.Contains([]byte(q.backing), []byte("://")) || bytes.HasPrefix([]byte(q.backing), []byte("json:")) {
 		return fmt.Errorf("the backing file %q is not a local file", q.backing)
 	}
+	if strictSecurity.Load() && !vmLocalBackingName(q.backing) {
+		return errors.New("the backing file must be inside the image folder. Use a relative backing file name without parent folders or links")
+	}
 	format := ""
 	switch q.backingFormat() {
 	case "raw":
@@ -189,9 +193,13 @@ func (q *qcow2Image) openBacking(depth int) error {
 	default:
 		return fmt.Errorf("the backing file format %q is not supported", q.backingFormat())
 	}
-	path, err := vmResolveParentPath(q.path, q.backing)
-	if err != nil {
-		return err
+	path := filepath.Join(filepath.Dir(q.path), filepath.FromSlash(strings.ReplaceAll(q.backing, "\\", "/")))
+	if !strictSecurity.Load() {
+		found, err := vmResolveParentPath(q.path, q.backing)
+		if err != nil {
+			return err
+		}
+		path = found
 	}
 	parent, err := openDiskImageDepth(path, format, depth+1)
 	if err != nil {
@@ -255,8 +263,19 @@ func (q *qcow2Image) Close() error {
 	return err
 }
 
+// qcow2ClusterText is a cluster size (512 bytes to 2 MB) in words.
+func qcow2ClusterText(size int64) string {
+	switch {
+	case size >= 1<<20:
+		return fmt.Sprintf("%d MB", size>>20)
+	case size >= 1<<10:
+		return fmt.Sprintf("%d KB", size>>10)
+	}
+	return fmt.Sprintf("%d-byte", size)
+}
+
 func (q *qcow2Image) Info() vmDiskInfo {
-	info := vmDiskInfo{Path: q.path, Format: vmDiskFormatQCOW2, FormatName: "qcow2", Variant: fmt.Sprintf("version %d, %s clusters", q.version, vmFormatBytes(q.cluster)), VirtualSize: q.size, FileSize: q.fileSize}
+	info := vmDiskInfo{Path: q.path, Format: vmDiskFormatQCOW2, FormatName: "qcow2", Variant: fmt.Sprintf("version %d, %s clusters", q.version, qcow2ClusterText(q.cluster)), VirtualSize: q.size, FileSize: q.fileSize}
 	compressed := false
 	q.walk(func(cluster int64, entry uint64) {
 		info.DataBytes += q.cluster

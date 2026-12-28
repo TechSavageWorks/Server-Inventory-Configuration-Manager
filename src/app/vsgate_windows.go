@@ -32,6 +32,8 @@ func vsGuardPair(p vsPair, system string) error {
 		if !strings.EqualFold(p.Dest, vsStagePath(system, p.Letter)) {
 			return errors.New("the Windows staging folder changed")
 		}
+	} else if len(p.Dest) > 3 {
+		return vsCheckOwnMount(p.Dest, vsVolumesFolder(), system, vsWindowsMounts)
 	} else {
 		if len(p.Dest) != 3 || !filepath.IsAbs(p.Dest) || strings.EqualFold(filepath.VolumeName(p.Dest), system) {
 			return errors.New("cannot verify the receiving volume safely")
@@ -117,17 +119,52 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			return errors.New(why)
 		}
 	}
+	// Rule 485: a copy of the drives that runs right now is waited for.
+	part := ""
+	if err := lcTakeWhenFree(func() bool {
+		o.a.volsync.mu.Lock()
+		defer o.a.volsync.mu.Unlock()
+		if o.a.volsync.running || o.a.volsync.verifying {
+			return false
+		}
+		o.a.volsync.verifying = true
+		return true
+	}, func() error {
+		if o.a.livecut.Stopped() {
+			return o.a.livecut.StopWhy()
+		}
+		return nil
+	}, func(waited time.Duration) {
+		if part == "" {
+			o.marksMu.Lock()
+			part = o.lastStage
+			o.marksMu.Unlock()
+		}
+		// The part's own text hides the step's, so the wait is said there.
+		if part != "" {
+			o.stageName(part, "A copy of the drives is running. The cutover carries on by itself when it ends (waiting for "+vsSpanText(waited)+").")
+		}
+		time.Sleep(lcPoll)
+	}, time.Now); err != nil {
+		return err
+	}
+	if part != "" {
+		o.stageName(part, "")
+	}
+	defer func() { o.a.volsync.mu.Lock(); o.a.volsync.verifying = false; o.a.volsync.mu.Unlock() }()
+	// The wait can take hours, so the plan and the password are read after it.
+	plan = o.a.vsPlanCopy()
+	if !vsSameTargets(o.plan, plan) || o.job != plan.Job {
+		return errors.New("drive mappings changed; reopen the job")
+	}
+	if final {
+		if why := vsReadyForPrepare(plan); why != "" {
+			return errors.New(why)
+		}
+	}
 	o.a.volsync.mu.Lock()
 	password := o.a.volsync.password
-	busy := o.a.volsync.running || o.a.volsync.verifying
-	if !busy {
-		o.a.volsync.verifying = true
-		defer func() { o.a.volsync.mu.Lock(); o.a.volsync.verifying = false; o.a.volsync.mu.Unlock() }()
-	}
 	o.a.volsync.mu.Unlock()
-	if busy {
-		return errors.New("wait for the current file copy to finish before checking permissions")
-	}
 	closeIPC, err := replConnectIPCShared(plan.Source, plan.User, password)
 	if err != nil {
 		return err

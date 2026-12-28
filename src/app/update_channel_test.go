@@ -18,6 +18,8 @@ func TestVersionsOrderTestBuildsBeforeTheirStableRelease(t *testing.T) {
 		{"3.2.0", "3.2.0", 0},
 		{"3.1.9", "3.2.0", -1},
 		{"4.0.0", "3.99.99", 1},
+		{"3.6.99", "3.6.100", -1}, // compared as numbers: the first three-digit version is the newer one
+		{"3.6.100", "3.6.9", 1},
 		{"3.3.0-test.1", "3.3.0-test.1", 0},
 		{"3.3.0-test.1", "3.3.0-test.2", -1},
 		{"3.3.0-test.10", "3.3.0-test.9", 1},
@@ -165,17 +167,6 @@ func TestUpdateChannelSettingDefaultsToStable(t *testing.T) {
 	}
 	if got := loadUpdateChannel(dir); got != updateChannelStable {
 		t.Fatalf("saved channel %q", got)
-	}
-}
-
-func TestTourChapterKindOpensOnlyATourAddress(t *testing.T) {
-	if u, ok := tourChapterURL("tour:plans"); !ok || u != tourURL+"#plans" {
-		t.Fatalf("plans = %q %v", u, ok)
-	}
-	for _, bad := range []string{"tour:", "tour:../x", "tour:a b", "tour:PLANS", "plans", "tour:x?y=1"} {
-		if _, ok := tourChapterURL(bad); ok {
-			t.Fatalf("%q accepted", bad)
-		}
 	}
 }
 

@@ -406,6 +406,11 @@ type replMoveFinisher interface {
 	FinishMove(log func(string)) ([]fmRow, string)
 }
 
+// fmRunsFromCopyText: a moved server that runs from a virtual disk copy (VHD
+// boot) has no files swap to finish; Make it permanent moves it onto the
+// computer's own disk and removes the way back (rule 346).
+const fmRunsFromCopyText = "This moved server runs from a virtual disk copy, not a files swap, so there is no swap to finish. Make it permanent moves it onto this computer's own disk and removes the way back: choose Make it permanent."
+
 var errFmNotMoved = errors.New("this computer is not the moved server of this job, so there is nothing to finish here")
 
 // fmConsoleRefusal says why the console does not send a finish action.
@@ -419,6 +424,8 @@ func fmConsoleRefusal(action string, confirmed bool, days int, st lmState) strin
 		return "The computer answering is not the moved server, so there is nothing to finish there."
 	case st.JobState != replStateCutDone:
 		return "The moved server does not show this job as cut over, so the move cannot be finished yet."
+	case st.RunsFromCopy:
+		return fmRunsFromCopyText
 	case action == "finish" && !confirmed:
 		return "Tick that you understand the way back is removed, then try again."
 	case action == "after" && (days < 0 || days > fmMaxAfterDays):

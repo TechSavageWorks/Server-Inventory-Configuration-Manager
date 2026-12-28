@@ -271,3 +271,26 @@ func TestHVBuildSavedPlansGetRemoteDesktopSuggestedUnlessChosen(t *testing.T) {
 		t.Fatal("Leave as it is, chosen by the operator, must stay")
 	}
 }
+
+// Windows refuses live migration outside a domain: Host settings leaves it
+// out there, says so, and makes its other changes (rule 531).
+func TestHVBuildHostSettingsLeaveLiveMigrationOutOfAWorkgroup(t *testing.T) {
+	plan := hvBuildPlan{Name: "Lab", Settings: hvBuildRecommendedSettings(), Nodes: []hvBuildNode{{Name: "HV1"}}}
+	script := hvBuildHostSettingsScript(plan, "HV1")
+	start := strings.Index(script, "if (-not $inDomain) { Note 'Live migration is left out")
+	end := strings.Index(script, "MaximumStorageMigrations -ne")
+	if start < 0 || end < start {
+		t.Fatalf("no domain check before the storage migrations:\n%s", script)
+	}
+	for _, change := range []string{"Enable-VMMigration", "VirtualMachineMigrationAuthenticationType $x.auth", "MaximumVirtualMachineMigrations $x.max", "VirtualMachineMigrationPerformanceOption $x.performance"} {
+		if at := strings.Index(script, change); at < start || at > end {
+			t.Fatalf("%s must only run in a domain:\n%s", change, script)
+		}
+	}
+	if !strings.Contains(script, "if ($inDomain) { Note 'Kerberos live migration") {
+		t.Fatal("the Kerberos note is for servers in a domain")
+	}
+	if strings.Count(script, "{") != strings.Count(script, "}") {
+		t.Fatalf("braces do not match:\n%s", script)
+	}
+}

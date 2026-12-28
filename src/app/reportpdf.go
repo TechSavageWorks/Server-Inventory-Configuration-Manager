@@ -42,6 +42,21 @@ func fileURLFor(path string) string {
 	return (&url.URL{Scheme: "file", Path: slashed}).String()
 }
 
+// reportPrintEnvironment is the environment the printing browser gets: this
+// process's own without __COMPAT_LAYER. Windows sets that variable when it runs
+// the application with a compatibility layer. Edge inherits it, starts itself
+// again and ends its first process at once, so the print looked finished before
+// any PDF existed (rule 510). Windows variable names ignore case.
+func reportPrintEnvironment(environ []string) []string {
+	kept := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		if !strings.HasPrefix(strings.ToUpper(entry), "__COMPAT_LAYER=") {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
 // reportPrintArguments are the browser's arguments for printing one page to
 // a PDF: headless, a profile of its own, no extensions or sync, no header or
 // footer (both spellings, for Edge 109 on Windows Server 2012), and time for

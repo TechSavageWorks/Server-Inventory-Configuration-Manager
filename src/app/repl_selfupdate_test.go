@@ -289,3 +289,13 @@ func TestDirectAgentUpdateOverPairedTLS(t *testing.T) {
 		}
 	}
 }
+
+// Windows takes the next wait in the list for every stop within a day, so a
+// longer later wait made the third update of a day pause for a minute.
+func TestEveryAgentUpdateOfADayRestartsQuickly(t *testing.T) {
+	for i, delay := range replSelfUpdateRestartDelays {
+		if delay <= 0 || delay > 5*time.Second {
+			t.Errorf("restart %d waits %s", i+1, delay)
+		}
+	}
+}

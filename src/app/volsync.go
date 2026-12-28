@@ -40,33 +40,38 @@ type vsPair struct {
 	TotalBytes         int64          `json:"totalBytes"`
 	ShadowStorageBytes int64          `json:"shadowStorageBytes,omitempty"`
 	Dest               string         `json:"dest"` // a volume of this computer: "X:\" or an access path folder
-	DestUsed           int64          `json:"destUsed"`
-	DestTotal          int64          `json:"destTotal"`
-	State              string         `json:"state"` // "", running, done, failed
-	Step               string         `json:"step,omitempty"`
-	LastPass           time.Time      `json:"lastPass,omitempty"`
-	LastOK             time.Time      `json:"lastOk,omitempty"`
-	LastFinal          bool           `json:"lastFinal,omitempty"`
-	FinalAt            time.Time      `json:"finalAt,omitempty"`
-	FinalOK            bool           `json:"finalOk,omitempty"`
-	Files              int64          `json:"files"`
-	Dirs               int64          `json:"dirs,omitempty"` // last pass's folder count, for the permission check's estimate (rule 300)
-	Copied             int64          `json:"copied"`
-	Bytes              int64          `json:"bytes"`
-	SourceBytes        int64          `json:"sourceBytes,omitempty"`
-	SyncedFiles        int64          `json:"syncedFiles,omitempty"`
-	SyncedBytes        int64          `json:"syncedBytes,omitempty"`
-	SkippedFiles       int64          `json:"skippedFiles,omitempty"`
-	SkippedBytes       int64          `json:"skippedBytes,omitempty"`
-	SnapBytes          int64          `json:"snapBytes,omitempty"`
-	Failed             int64          `json:"failed"`
-	FailedFiles        []string       `json:"failedFiles,omitempty"`
-	FailedDetails      []vsFailedFile `json:"failedDetails,omitempty"`
-	SnapError          string         `json:"snapError,omitempty"`
-	Error              string         `json:"error,omitempty"`
-	Note               string         `json:"note,omitempty"`
-	RootACL            bool           `json:"rootAcl,omitempty"`
-	Resume             bool           `json:"resume,omitempty"`
+	// DestProblem is why that destination cannot be used now (rule 476). It
+	// is worked out for the readiness and never saved.
+	DestProblem string    `json:"destProblem,omitempty"`
+	DestUsed    int64     `json:"destUsed"`
+	DestTotal   int64     `json:"destTotal"`
+	State       string    `json:"state"` // "", running, done, failed
+	Step        string    `json:"step,omitempty"`
+	LastPass    time.Time `json:"lastPass,omitempty"`
+	LastOK      time.Time `json:"lastOk,omitempty"`
+	LastFinal   bool      `json:"lastFinal,omitempty"`
+	FinalAt     time.Time `json:"finalAt,omitempty"`
+	FinalOK     bool      `json:"finalOk,omitempty"`
+	// FinalBegan is when that last copy started (rule 438).
+	FinalBegan    time.Time      `json:"finalBegan,omitempty"`
+	Files         int64          `json:"files"`
+	Dirs          int64          `json:"dirs,omitempty"` // last pass's folder count, for the permission check's estimate (rule 300)
+	Copied        int64          `json:"copied"`
+	Bytes         int64          `json:"bytes"`
+	SourceBytes   int64          `json:"sourceBytes,omitempty"`
+	SyncedFiles   int64          `json:"syncedFiles,omitempty"`
+	SyncedBytes   int64          `json:"syncedBytes,omitempty"`
+	SkippedFiles  int64          `json:"skippedFiles,omitempty"`
+	SkippedBytes  int64          `json:"skippedBytes,omitempty"`
+	SnapBytes     int64          `json:"snapBytes,omitempty"`
+	Failed        int64          `json:"failed"`
+	FailedFiles   []string       `json:"failedFiles,omitempty"`
+	FailedDetails []vsFailedFile `json:"failedDetails,omitempty"`
+	SnapError     string         `json:"snapError,omitempty"`
+	Error         string         `json:"error,omitempty"`
+	Note          string         `json:"note,omitempty"`
+	RootACL       bool           `json:"rootAcl,omitempty"`
+	Resume        bool           `json:"resume,omitempty"`
 	// Full says the last pass stopped, or did not start, because the drive
 	// it copies into is almost full (rule 226). It copies again on its
 	// schedule and goes on by itself once space is freed.
@@ -114,10 +119,31 @@ type vsPair struct {
 	TotalDurationSeconds float64        `json:"totalDurationSeconds,omitempty"`
 	PassCount            int            `json:"passCount,omitempty"`
 	ErrorCount           int            `json:"errorCount,omitempty"`
+	// RetryAt is when a failed drive is tried again by itself; Reconnects
+	// counts the failed connections in a row (volretry.go).
+	RetryAt    time.Time `json:"retryAt,omitempty"`
+	Reconnects int       `json:"reconnects,omitempty"`
 	// FinalFrom is the journal checkpoint sampled before the last complete
 	// pass began; the live cutover's final copy reads changes from it
 	// (rule 294). Quick copies never move it; a failed pass leaves it.
 	FinalFrom vsCursor `json:"finalFrom,omitempty"`
+	// WholeAt is when the last complete pass that compared every file began.
+	// A copy from the journal never moves it, so it alone proves what is on
+	// the drive (rule 383). Versions before 3.6.50 did not record it.
+	WholeAt time.Time `json:"wholeAt,omitempty"`
+	// Recompare says that the moved server used this drive and no pass has
+	// compared every file since: a cutover does that before the old server
+	// stops (rule 389). The page reads it.
+	Recompare bool `json:"recompare,omitempty"`
+	// TouchedFor is the run of the moved server whose changed files were
+	// already picked out to be copied again (rule 397).
+	TouchedFor time.Time `json:"touchedFor,omitempty"`
+	// NoJournal is why the last complete pass could not read the old drive's
+	// change journal, "" when it could (rule 396).
+	NoJournal string `json:"noJournal,omitempty"`
+	// JournalShort is the size of the old drive's change journal when it no
+	// longer held everything since the last pass, 0 when it did (rule 425).
+	JournalShort int64 `json:"journalShort,omitempty"`
 	// FinalRun is what the last final copy did, or is doing.
 	FinalRun *vsFinalRun `json:"finalRun,omitempty"`
 	// SecSweep is the last comparison of every item's security made while
@@ -153,6 +179,7 @@ type vsSnapNow struct {
 	Sent      int64          `json:"sent"`
 	FileDone  int64          `json:"fileDone,omitempty"`
 	FileSize  int64          `json:"fileSize,omitempty"`
+	Waiting   bool           `json:"waiting,omitempty"`
 	StartedAt time.Time      `json:"startedAt"`
 }
 
@@ -1175,12 +1202,14 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
-	q.FinalFrom, q.FinalRun = vsCursor{}, nil
+	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.JournalShort, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", 0, time.Time{}
 	q.SecSweep, q.NoAudit = nil, false
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
+	q.RetryAt, q.Reconnects = time.Time{}, 0
 	q.LastPass, q.LastOK, q.FinalAt, q.LastFinal, q.SnapAt = time.Time{}, time.Time{}, time.Time{}, false, time.Time{}
+	q.FinalBegan = time.Time{}
 	q.StartedAt, q.SampledAt, q.Resume, q.Full, q.Slow = time.Time{}, time.Time{}, false, false, false
 	q.PassBytes = nil
 	q.Files, q.Copied, q.Bytes = 0, 0, 0
@@ -1250,19 +1279,77 @@ func vsRememberKey(host string) string { return "volsync:" + strings.ToLower(str
 
 // vsDue: a drive whose last copy was interrupted copies again at once; others
 // when their schedule says so.
+// vsSyncJobMismatch refuses a job's Sync now (rule 336) when this computer's
+// drive plan is not that job's: the request named a job, and the plan is
+// missing, bound to no job, or bound to another. A request that names no
+// job (this computer's own Data drives page) is not checked here.
+func vsSyncJobMismatch(plan *vsPlan, agent, job string) *userMsg {
+	job, agent = strings.TrimSpace(job), strings.TrimSpace(agent)
+	if job == "" {
+		return nil
+	}
+	if plan != nil && plan.Job == job && (agent == "" || plan.Agent == agent) {
+		return nil
+	}
+	return &userMsg{
+		Say: "This computer's drive copies do not belong to this job, so nothing was copied.",
+		Do:  "Open the job again and choose Sync now; its drives are copied on its target server.",
+	}
+}
+
+// vsServiceReadNeedsAccount is the refusal of a drive read on a Target
+// Service with no account (rule 336): it runs as Local System, so the old
+// server would see this computer's account and refuse its admin shares.
+func vsServiceReadNeedsAccount(host string) *userMsg {
+	return &userMsg{
+		Say: "The target server reads " + host + "'s drives itself, as its Local System account, which " + host + " does not let in.",
+		Do:  "Choose Read as: A different account, and type an administrator of " + host + ". The drive copies use the same account.",
+	}
+}
+
+// vsFirstPassDue: a drive of a saved job that has never been copied is due
+// at once (rule 336), whatever Full check every says. Live quick copies only
+// follow a drive after a pass, and Full check every can be off, so without
+// this the first copy waited for a Sync now nobody was told to press. A plan
+// bound to no job (one left by reading drives) never starts by itself.
+func vsFirstPassDue(plan *vsPlan, p vsPair, now time.Time) bool {
+	if plan == nil || plan.Job == "" || plan.Paused || plan.JobUnavailable || plan.Native != nil {
+		return false
+	}
+	if p.Dest == "" || p.FinalOK || p.LastFinal || p.State != "" || !p.LastPass.IsZero() {
+		return false
+	}
+	return !vsStillFilling(p, now)
+}
+
 func vsDue(p vsPair, every int, now time.Time) bool {
 	if p.Dest == "" || p.FinalOK {
 		return false
 	}
 	// A copy left running when the application restarted still fills the
 	// volume: wait for it rather than start a second one beside it.
-	if vsStillFilling(p, now) {
+	if vsStillFilling(p, now) || vsRetryHeld(p, now) {
 		return false
 	}
 	if p.Resume {
 		return true
 	}
 	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
+}
+
+// vsCopiesEnded says a drive had its last copy, after which nothing copies it
+// by itself: the new server may be live on it. Only a cutover, a rollback or
+// a person's Start drive copies ends that (rule 377).
+func vsCopiesEnded(plan *vsPlan) bool {
+	if plan == nil || plan.Native != nil {
+		return false
+	}
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && p.State != "running" && (p.FinalOK || p.LastFinal && plan.Every == 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // vsSnapRetryDue: a drive whose files in use were left out is copied
@@ -1675,6 +1762,28 @@ func vsFindRememberedPassword(store *vcRemember, source, user string) (string, b
 	return "", false
 }
 
+// vsForgetPassword removes every remembered password that
+// vsFindRememberedPassword could find for the account.
+func vsForgetPassword(store *vcRemember, source, user string) error {
+	if store == nil {
+		return nil
+	}
+	for _, server := range store.Servers() {
+		low := strings.ToLower(strings.TrimSpace(server))
+		for _, prefix := range []string{"volsync:", replPushRememberPrefix} {
+			if !strings.HasPrefix(low, prefix) || !ffSameServer(strings.TrimSpace(low[len(prefix):]), source) {
+				continue
+			}
+			if u, _, _, ok := store.Get(server); ok && strings.EqualFold(strings.TrimSpace(u), strings.TrimSpace(user)) {
+				if err := store.Forget(server, ""); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // vsFindRememberedAccountForSource returns the remembered username and password
 // for a drive-copy source server when the plan itself has no explicit user,
 // checking volsync: entries before repl: agent-push entries and preferring
@@ -1761,6 +1870,7 @@ func vsKeepPlanPassword(plan *vsPlan, held *string, store *vcRemember, password 
 		_ = store.Remember(vsRememberKey(plan.Source), plan.User, password, "", now)
 	}
 	for i := range plan.Pairs {
+		plan.Pairs[i].RetryAt = time.Time{} // a typed password is tried at once
 		if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
 			plan.Pairs[i].Note = vsInterruptedNote
 		}
@@ -1813,6 +1923,29 @@ func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
 	current.SystemShort = updated.SystemShort
 	if p, q := vsSystemPair(current), vsSystemPair(updated); p != nil && q != nil {
 		*p = *q
+	}
+}
+
+// vsReplacedDrives says what reading host's drives would end: this target
+// holds the drive plan of one old server, and another server's drives that
+// are set up here stop copying when it is replaced (rule 486). Nil when
+// nothing is lost.
+func vsReplacedDrives(old *vsPlan, host string) *userMsg {
+	if old == nil || old.Source == "" || ffSameServer(old.Source, host) {
+		return nil
+	}
+	var set []string
+	for _, p := range old.Pairs {
+		if p.Dest != "" || p.System && old.SystemMethod == "files" {
+			set = append(set, strings.ToUpper(strings.TrimSuffix(p.Letter, ":"))+":")
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return &userMsg{
+		Say: "The drives of " + old.Source + " are set up on this target (" + strings.Join(set, ", ") + "). A target copies the drives of one server at a time, so reading " + host + " replaces them and they stop copying",
+		Do:  "Use another target for " + host + ", or replace them only when the move of " + old.Source + " is finished or no longer needed",
 	}
 }
 

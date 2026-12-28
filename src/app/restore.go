@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -65,6 +63,9 @@ type restoreStateResponse struct {
 	Live   bool   `json:"live"`
 	Target string `json:"target"`
 	Remote bool   `json:"remote,omitempty"`
+	// SourcePath is the package folder on this computer when the package was
+	// copied to another server, so it can be checked for a different one.
+	SourcePath string `json:"sourcePath,omitempty"`
 }
 
 type restoreRuntime struct {
@@ -93,6 +94,19 @@ type restoreRuntime struct {
 	// server: the check and the restore run inside that server
 	// (servermove_windows.go).
 	remote *smRestoreTarget
+	// retry holds the sign-in of a check that failed on another server, in
+	// memory only, so that Check the package again needs no password twice
+	// (rule 560).
+	retry *smRestoreTarget
+}
+
+// passwordFor gives the password of the last failed check back, only for the
+// same folder, server and account.
+func (t *smRestoreTarget) passwordFor(packagePath, server, user string) string {
+	if t == nil || server == "" || !strings.EqualFold(t.SourcePath, packagePath) || !smSameServer(t.Server, server) || !strings.EqualFold(t.Account.User, user) {
+		return ""
+	}
+	return t.Account.Password
 }
 
 // Caller holds a.mu.
@@ -138,6 +152,7 @@ func (a *application) restoreSnapshotLocked() restoreStateResponse {
 		Live:            a.serverMove.packagePath != "" && strings.EqualFold(a.restore.packagePath, a.serverMove.packagePath),
 		Target:          restoreTargetName(a.restore.remote, a.computerName),
 		Remote:          a.restore.remote != nil,
+		SourcePath:      restoreSourcePath(a.restore.remote),
 		CancelRequested: a.restore.cancelAsked && a.restore.status == "running",
 		StartedAtUnixMs: toMillis(a.restore.startedAt),
 		EndedAtUnixMs:   toMillis(a.restore.endedAt),
@@ -239,32 +254,37 @@ func (a *application) runRestoreEngine(command *exec.Cmd, apply func(string)) er
 // output line to apply, and reports the started process to onStart.
 func (a *application) runEngineProcess(command *exec.Cmd, apply func(string), onStart func(*exec.Cmd)) error {
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-	stdout, err := command.StdoutPipe()
+	// Own pipes, not StdoutPipe: Wait closes those as soon as the process
+	// ends, which can lose its last lines, and the last line is often the
+	// answer (rule 376).
+	stdout, stdoutWrite, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	stderr, err := command.StderrPipe()
+	defer stdout.Close()
+	stderr, stderrWrite, err := os.Pipe()
 	if err != nil {
+		stdoutWrite.Close()
 		return err
 	}
-	if err := command.Start(); err != nil {
+	defer stderr.Close()
+	command.Stdout, command.Stderr = stdoutWrite, stderrWrite
+	err = command.Start()
+	stdoutWrite.Close()
+	stderrWrite.Close()
+	if err != nil {
 		return err
 	}
 	onStart(command)
-	var readers sync.WaitGroup
-	scan := func(reader io.Reader) {
-		defer readers.Done()
-		scanner := bufio.NewScanner(reader)
-		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			apply(scanner.Text())
-		}
-	}
-	readers.Add(2)
-	go scan(stdout)
-	go scan(stderr)
+	done := engineLines(apply, stdout, stderr)
 	waitErr := command.Wait()
-	readers.Wait()
+	// A program the script started may keep the pipes open after it ended.
+	late := time.AfterFunc(5*time.Second, func() {
+		stdout.Close()
+		stderr.Close()
+	})
+	done()
+	late.Stop()
 	return waitErr
 }
 
@@ -412,10 +432,14 @@ func (a *application) handleRestoreScan(response http.ResponseWriter, request *h
 		strings.EqualFold(a.restore.remote.Account.User, targetUser) {
 		reuseRemote = a.restore.remote
 	}
+	if targetPassword == "" {
+		targetPassword = a.restore.retry.passwordFor(packagePath, targetServer, targetUser)
+	}
 	scanMsg := "Checking the package and this server."
 	if targetServer != "" {
 		scanMsg = "Copying the package to " + targetServer + " and checking what can be restored there."
 	}
+	a.rememberTasksLocked()
 	a.restore = restoreRuntime{status: "scanning", message: scanMsg, packagePath: packagePath, passphrase: passphrase, remote: reuseRemote}
 	a.mu.Unlock()
 	input.Passphrase = ""
@@ -423,6 +447,10 @@ func (a *application) handleRestoreScan(response http.ResponseWriter, request *h
 		go func() {
 			defer a.endCriticalOperation()
 			remoteTarget := reuseRemote
+			retry := &smRestoreTarget{Server: targetServer, SourcePath: packagePath, Account: smAccount{User: targetUser, Password: targetPassword}}
+			if reuseRemote != nil {
+				retry.Account = reuseRemote.Account
+			}
 			remotePkgPath := ""
 			var err error
 			if remoteTarget == nil {
@@ -443,6 +471,7 @@ func (a *application) handleRestoreScan(response http.ResponseWriter, request *h
 			if err != nil {
 				a.restore.status = "scanfailed"
 				a.restore.message = err.Error()
+				a.restore.retry = retry
 				return
 			}
 			a.restore.remote = remoteTarget
@@ -562,7 +591,9 @@ func (a *application) handleRestoreStart(response http.ResponseWriter, request *
 		return
 	}
 	var input struct {
-		PackagePath         string             `json:"packagePath"`
+		PackagePath string `json:"packagePath"`
+		// TargetServer is the server chosen now, "" for this computer.
+		TargetServer        string             `json:"targetServer"`
 		Components          []restoreSelection `json:"components"`
 		ConfirmComputerName string             `json:"confirmComputerName"`
 		Changes             restoreChanges     `json:"changes"`
@@ -578,6 +609,12 @@ func (a *application) handleRestoreStart(response http.ResponseWriter, request *
 	live := a.serverMoveOwnsLocked(input.PackagePath)
 	owned := live || (remote != nil && remote.Offline && strings.EqualFold(strings.TrimSpace(a.restore.packagePath), strings.TrimSpace(input.PackagePath)))
 	a.mu.Unlock()
+	if remoteScan != nil {
+		if changed := restoreTargetChanged(input.TargetServer, remote, a.computerName); changed != "" {
+			writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": changed})
+			return
+		}
+	}
 	if remote != nil {
 		// A live move or remote offline restore runs inside the target server:
 		// the check there said whether the account is an administrator, and
@@ -713,6 +750,9 @@ func (a *application) finishRestore(status, message string) {
 		a.restore.message = message
 	}
 	a.restore.endedAt = time.Now()
+	if a.serverMoveRestoreLocked() {
+		a.serverMove.restored = asMoveRestore{Status: status, Message: a.restore.message, Ended: a.restore.endedAt}
+	}
 	for index := range a.restore.items {
 		switch a.restore.items[index].Status {
 		case "pending":
@@ -895,11 +935,34 @@ func restoreSecretsInput(passphrase string, passwords map[string]string) io.Read
 	if passwords == nil {
 		passwords = map[string]string{}
 	}
-	data, _ := json.Marshal(map[string]any{"passphrase": passphrase, "passwords": passwords})
+	data, _ := json.Marshal(map[string]any{"passphrase": passphrase, "passwords": passwords, "protectedTasks": strictSecurity.Load()})
 	return strings.NewReader(string(data) + "\n")
 }
 
 // restoreTargetName is the server a restore changes.
+func restoreSourcePath(remote *smRestoreTarget) string {
+	if remote != nil && remote.Offline {
+		return remote.SourcePath
+	}
+	return ""
+}
+
+// restoreTargetChanged refuses a restore whose chosen server, "" for this
+// computer, isn't the one the package was checked for (rule 556).
+func restoreTargetChanged(chosen string, remote *smRestoreTarget, here string) string {
+	chosen, checked := strings.TrimPrefix(strings.TrimSpace(chosen), `\\`), ""
+	if remote != nil {
+		checked = remote.Server
+	}
+	if strings.EqualFold(chosen, checked) {
+		return ""
+	}
+	if chosen == "" {
+		chosen = "this computer"
+	}
+	return "The package was checked for " + restoreTargetName(remote, here) + ", not for " + chosen + ". Check it again for the server you chose, then restore."
+}
+
 func restoreTargetName(remote *smRestoreTarget, here string) string {
 	if remote != nil {
 		return remote.Server

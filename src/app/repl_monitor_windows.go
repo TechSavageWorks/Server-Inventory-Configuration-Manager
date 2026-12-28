@@ -107,7 +107,7 @@ func (a *application) rmViewFor(store *rmStore, row replAgentRow, job replJobVie
 // A saved VM or cutover record is evidence to review, never proof that
 // a guest is running or that the other server has stopped writing.
 func (a *application) rmRoleEvidence(agent string, job replJobView) string {
-	if live := a.livecut.View(); live != nil && live.Agent == agent && live.Job == job.Spec.ID && (live.Running || live.Done) {
+	if live := a.livecut.View(); live != nil && live.Agent == agent && live.Job == job.Spec.ID && (live.Running || live.tookOver()) {
 		return "This computer has a live cutover record. Check its current boot and the original server before clearing the warning."
 	}
 	records, err := a.replFailoverStore().Load()

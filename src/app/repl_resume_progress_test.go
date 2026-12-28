@@ -358,3 +358,34 @@ func TestInterruptedCopyRestartMatrix(t *testing.T) {
 	}
 	t.Logf("verified disks=%d disconnects=%d target replacements=%d size=%d final read=%d", cases, stops, fallbacks, total, finalRead)
 }
+
+// Rule 427: a stop in the middle of a write costs that write, not a whole
+// comparison. A chunk that changed on the copy and is not read again still does.
+func TestAStopDuringAWriteKeepsThePassesPlace(t *testing.T) {
+	const chunk, size = 1 << 20, 12 << 20
+	state := &vmCopyState{Source: "source-disk", Size: size, ChunkSize: chunk, Hashes: make([]string, 12)}
+	for i := range state.Hashes {
+		state.Hashes[i] = fmt.Sprintf("%064x", i)
+	}
+	w := transferFixture(t, size, []vmCopyRange{{2 * chunk, chunk}, {5*chunk + 4096, 4096}, {9 * chunk, chunk}})
+	if !w.save(state, 3*chunk) {
+		t.Fatal("not saved")
+	}
+	change := func(index int) *vmCopyState {
+		c := *state
+		c.Hashes = append([]string{}, state.Hashes...)
+		c.Hashes[index] = fmt.Sprintf("%064x", 999)
+		return &c
+	}
+	for index, want := range map[int]bool{5: true, 9: true, 2: false, 4: false, 7: false, 11: false} {
+		if w.pass.proves(w.identity, change(index)) != want {
+			t.Fatalf("chunk %d: want %v", index, want)
+		}
+	}
+	// What an earlier version saved still counts, as strictly as it did.
+	old := *w.pass
+	old.Proof = old.proofAs("pass-v2", w.identity, state)
+	if !old.proves(w.identity, state) || old.proves(w.identity, change(5)) {
+		t.Fatal("the older form")
+	}
+}

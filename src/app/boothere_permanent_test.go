@@ -478,3 +478,14 @@ func TestPermScriptsRespectEDRAndPolicyRules(t *testing.T) {
 		}
 	}
 }
+
+// The moved server's start time comes from its own uptime, never from a
+// time Windows Recovery wrote (rule 354).
+func TestPermanentStartTimeComesFromUptime(t *testing.T) {
+	now := time.Date(2026, 12, 20, 22, 27, 40, 500, time.FixedZone("PST", -8*3600))
+	got := permStartedAt(now, 2*time.Minute+14*time.Second)
+	want := time.Date(2026, 12, 21, 6, 25, 26, 0, time.UTC)
+	if !got.Equal(want) || got.Location() != time.UTC {
+		t.Fatalf("permStartedAt = %v, want %v in UTC", got, want)
+	}
+}

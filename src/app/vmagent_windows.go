@@ -134,6 +134,13 @@ func vmVolumeExtent(name string, diskNumber int) (vmVolumeOnDisk, bool, error) {
 	if windows.GetVolumeInformation(windows.StringToUTF16Ptr(name), nil, 0, nil, nil, nil, &fileSystem[0], uint32(len(fileSystem))) == nil {
 		volume.FileSystem = windows.UTF16ToString(fileSystem)
 	}
+	volume.Mounts = vmVolumeMounts(name)
+	return volume, true, nil
+}
+
+// vmVolumeMounts lists where a volume is mounted: its drive letter, folders.
+func vmVolumeMounts(name string) []string {
+	var mounts []string
 	paths := make([]uint16, 1024)
 	var length uint32
 	if windows.GetVolumePathNamesForVolumeName(windows.StringToUTF16Ptr(name), &paths[0], uint32(len(paths)), &length) == nil {
@@ -141,13 +148,13 @@ func vmVolumeExtent(name string, diskNumber int) (vmVolumeOnDisk, bool, error) {
 		for i := 0; i < int(length) && i < len(paths); i++ {
 			if paths[i] == 0 {
 				if i > start {
-					volume.Mounts = append(volume.Mounts, windows.UTF16ToString(paths[start:i]))
+					mounts = append(mounts, windows.UTF16ToString(paths[start:i]))
 				}
 				start = i + 1
 			}
 		}
 	}
-	return volume, true, nil
+	return mounts
 }
 
 // vmLogicalToPhysical asks Windows where one volume offset lies on disk.
@@ -270,7 +277,7 @@ func openVMAgentDisks(numbers []int, allowLive bool, log func(string)) (*vmAgent
 		var err error
 		snapshots, err = vssCreateSnapshotSet(wanted)
 		if err != nil {
-			if !allowLive {
+			if !allowLive || errors.Is(err, errAgentWriterAccess) {
 				return fail(fmt.Errorf("could not take a shadow copy: %w", err))
 			}
 			log("Could not take a shadow copy (" + err.Error() + "). Copying live.")
@@ -314,7 +321,6 @@ func openVMAgentDisks(numbers []int, allowLive bool, log func(string)) (*vmAgent
 		log(fmt.Sprintf("Shadow copy of %s taken.", strings.Join(append([]string{volume.Name}, volume.Mounts...), " ")))
 		return found, nil
 	}
-	hostName, _ := os.Hostname()
 	for _, diskNumber := range numbers {
 		path := fmt.Sprintf(`\\.\PhysicalDrive%d`, diskNumber)
 		disk, err := vmOpenDevice(path)
@@ -367,7 +373,7 @@ func openVMAgentDisks(numbers []int, allowLive bool, log func(string)) (*vmAgent
 			}
 			report = append(report, item)
 		}
-		source, err := newVMCompositeSource(fmt.Sprintf("%s disk %d", hostName, diskNumber), disk, size, overlays, []io.Closer{disk})
+		source, err := newVMCompositeSource(vmThisDiskName(fmt.Sprint(diskNumber)), disk, size, overlays, []io.Closer{disk})
 		if err != nil {
 			disk.Close()
 			return fail(err)

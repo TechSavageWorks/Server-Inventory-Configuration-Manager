@@ -41,6 +41,7 @@ var (
 	permKernel32              = windows.NewLazySystemDLL("kernel32.dll")
 	permIsNativeVhdBootProc   = permKernel32.NewProc("IsNativeVhdBoot")
 	permSetVolumeMountPointW  = permKernel32.NewProc("SetVolumeMountPointW")
+	permGetTickCount64        = permKernel32.NewProc("GetTickCount64")
 	permDelVolumeMountPointW  = permKernel32.NewProc("DeleteVolumeMountPointW")
 	permAdvapi32              = windows.NewLazySystemDLL("advapi32.dll")
 	permGetFileSecurityW      = permAdvapi32.NewProc("GetFileSecurityW")
@@ -143,7 +144,7 @@ func (a *application) bhRefreshPermanentRecord() *bhPermanentRecord {
 				rec = &bhPermanentRecord{
 					State:       "booted",
 					Marker:      plan.Marker,
-					BootVHDX:    filepath.Join(strings.TrimRight(sysRoot, `\`), strings.TrimLeft(strings.ReplaceAll(plan.BootVHDX, "/", `\`), `\`)),
+					BootVHDX:    permUnderRoot(sysRoot, plan.BootVHDX),
 					BootVHDXRel: plan.BootVHDX,
 					HostVolume:  strings.TrimRight(sysRoot, `\`),
 					VHDEntry:    plan.VHDEntry,
@@ -152,7 +153,7 @@ func (a *application) bhRefreshPermanentRecord() *bhPermanentRecord {
 					PhysEntry:   res.PhysEntry,
 					Before:      res.Before,
 					PreparedAt:  time.Now().UTC(),
-					BootedAt:    res.At,
+					BootedAt:    permOSStartedAt(),
 				}
 				if at, pErr := time.Parse(time.RFC3339, plan.PreparedAt); pErr == nil {
 					rec.PreparedAt = at
@@ -176,11 +177,9 @@ func (a *application) bhRefreshPermanentRecord() *bhPermanentRecord {
 				if res.PhysEntry != "" {
 					rec.PhysEntry = res.PhysEntry
 				}
-				if !res.At.IsZero() {
-					rec.BootedAt = res.At
-				} else if rec.BootedAt.IsZero() {
-					rec.BootedAt = time.Now().UTC()
-				}
+				// Rule 354: the start time comes from this Windows, not from the
+				// Windows Recovery clock, which can be hours off.
+				rec.BootedAt = permOSStartedAt()
 				_ = a.bhSavePermanentRecord(*rec)
 			}
 		}
@@ -624,27 +623,34 @@ func (o *permWindowsOps) AttachVHDXReadOnly(vhdxPath string) (string, func(), er
 		o.log("Virtual disk online note: " + err.Error())
 	}
 
-	// Wait briefly for MountMgr / PnP to publish the volume(s) on this virtual disk.
-	mountRoot := filepath.Join(o.dir, "VhdMount")
-	_ = permRemoveMountPoint(mountRoot)
-	_ = os.RemoveAll(mountRoot)
-	if err := os.MkdirAll(mountRoot, 0700); err != nil {
-		cleanupHandle()
-		return "", nil, err
+	// Wait briefly for MountMgr / PnP to publish the volume(s) on this virtual
+	// disk. Rule 347: the copy's volume gets a spare drive letter, never a
+	// folder mount point. A folder mount point is a reparse point, and
+	// Robocopy's /SJ copies it as a link, so nothing was copied (rehearsal
+	// run 3, Part 7).
+	if o.log != nil {
+		o.log("Virtual disk attached as disk " + strconv.Itoa(diskNum) + ".")
 	}
-
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		vols, vErr := permVolumesOnDisk(diskNum)
 		if vErr == nil {
 			for _, vol := range vols {
+				letter := permFreeDriveLetter()
+				if letter == "" {
+					cleanupHandle()
+					return "", nil, errors.New("no drive letter is free to open the virtual disk copy")
+				}
+				mountRoot := letter + `\`
 				if err := permSetMountPoint(mountRoot, vol); err != nil {
 					continue
 				}
 				if _, sErr := os.Stat(filepath.Join(mountRoot, "Windows", "System32", "config", "SYSTEM")); sErr == nil {
+					if o.log != nil {
+						o.log("Virtual disk copy opened as " + letter + ".")
+					}
 					detach := func() {
 						_ = permRemoveMountPoint(mountRoot)
-						_ = os.Remove(mountRoot)
 						cleanupHandle()
 					}
 					return mountRoot, detach, nil
@@ -657,9 +663,18 @@ func (o *permWindowsOps) AttachVHDXReadOnly(vhdxPath string) (string, func(), er
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	_ = os.Remove(mountRoot)
 	cleanupHandle()
 	return "", nil, fmt.Errorf("no Windows volume became readable on attached virtual disk %s", vhdxPath)
+}
+
+// permFreeDriveLetter returns a drive letter ("T:") no volume uses, from Z
+// down to D, or "" when every letter is taken (rule 347).
+func permFreeDriveLetter() string {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return ""
+	}
+	return permPickFreeLetter(mask)
 }
 
 func permBringDiskOnline(number int) error {
@@ -770,19 +785,18 @@ func (o *permWindowsOps) CopySystem(srcRoot, hostRoot string, protect []string) 
 	} else {
 		args = append(args, "/XJ")
 	}
-	args = append(args, "/R:1", "/W:1", "/MT:16",
-		"/XD", "System Volume Information", "$RECYCLE.BIN", "Recovery", "Boot", "EFI",
-		vsStageFolderName, "Before move *", "Before permanent *",
-	)
-	for _, p := range protect {
-		if p != "" {
-			args = append(args, p)
-		}
-	}
-	args = append(args,
-		"/XF", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "bootmgr.efi", "BOOTNXT",
-		"/NP", "/NDL", "/NFL", "/BYTES",
-	)
+	// Rule 349: root items are left out by full path. A bare name such as
+	// "Boot" or "bootmgr" matches at every depth and dropped Windows\Boot,
+	// which bcdboot needs.
+	dirs, files := permRootExcludes(srcRoot, protect)
+	args = append(args, "/R:1", "/W:1", "/MT:16", "/XD")
+	args = append(args, dirs...)
+	// Rule 348: App Execution Alias stubs cannot be read outside their own
+	// Windows (error 1920); Windows creates them again.
+	args = append(args, permAliasFolders(srcRoot)...)
+	args = append(args, "/XF")
+	args = append(args, files...)
+	args = append(args, "/NP", "/NDL", "/NFL", "/BYTES")
 	cmd := exec.Command(robocopy, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
@@ -798,6 +812,15 @@ func (o *permWindowsOps) CopySystem(srcRoot, hostRoot string, protect []string) 
 			return fmt.Errorf("robocopy exited with code %d: %w", code, runErr)
 		}
 		return fmt.Errorf("robocopy exited with code %d", code)
+	}
+	// Rule 347: a copy that brought no Windows is a failure, whatever
+	// Robocopy's exit code says.
+	if _, err := os.Stat(filepath.Join(hostRoot, "Windows", "System32", "config", "SYSTEM")); err != nil {
+		return errors.New("the copy did not bring the moved server's Windows onto " + strings.TrimRight(hostRoot, `\`) + " (see permanent-robocopy.log)")
+	}
+	// Rule 349: bcdboot copies the boot files from Windows\Boot.
+	if _, err := os.Stat(filepath.Join(hostRoot, "Windows", "Boot", "EFI", "bootmgfw.efi")); err != nil {
+		return errors.New("the copy did not bring the moved server's boot files (Windows\\Boot) onto " + strings.TrimRight(hostRoot, `\`) + " (see permanent-robocopy.log)")
 	}
 	return nil
 }
@@ -858,32 +881,11 @@ func permLiveVolumeID(root string) ([]byte, error) {
 	if err != nil || returned < 48 {
 		return nil, fmt.Errorf("could not read partition layout of disk %d: %v", diskNum, err)
 	}
-	style := binary.LittleEndian.Uint32(layout[0:4])
-	count := int(binary.LittleEndian.Uint32(layout[4:8]))
-	if style == 1 { // GPT
-		for i := 0; i < count; i++ {
-			off := 48 + i*144
-			if off+112 > int(returned) {
-				break
-			}
-			sOff := int64(binary.LittleEndian.Uint64(layout[off+8 : off+16]))
-			if sOff == partStart {
-				id := make([]byte, 24)
-				copy(id[0:8], "DMIO:ID:")
-				copy(id[8:24], layout[off+96:off+112])
-				return id, nil
-			}
-		}
-		return nil, fmt.Errorf("GPT partition at offset %d not found on disk %d", partStart, diskNum)
+	id, err := permVolumeIDFromLayout(layout[:returned], partStart)
+	if err != nil {
+		return nil, fmt.Errorf("disk %d: %v", diskNum, err)
 	}
-	if style == 0 { // MBR
-		sig := binary.LittleEndian.Uint32(layout[8:12])
-		id := make([]byte, 12)
-		binary.LittleEndian.PutUint32(id[0:4], sig)
-		binary.LittleEndian.PutUint64(id[4:12], uint64(partStart))
-		return id, nil
-	}
-	return nil, fmt.Errorf("unexpected partition style %d on disk %d", style, diskNum)
+	return id, nil
 }
 
 func (o *permWindowsOps) SetMountedDevicesC(hostRoot, hostVolumeIDBase64 string) error {
@@ -1114,9 +1116,11 @@ func (o *permWindowsOps) InstallPhysicalBoot(hostRoot, vhdEntry, permEntry, perm
 	}
 	before := bhParseBcdOsloaderEntries(beforeOut)
 
-	winDir := filepath.Join(strings.TrimRight(hostRoot, `\`), "Windows")
-	if out, err := runTool(bcdboot, winDir, "/d"); err != nil {
-		return "", fmt.Errorf("bcdboot failed: %v (%s)", err, out)
+	// Rule 353: "C:" joined with "Windows" is the drive-relative "C:Windows",
+	// which bcdboot turned into a template path that does not exist.
+	winDir := permUnderRoot(hostRoot, "Windows")
+	if err := o.runBcdboot(runTool, bcdboot, winDir); err != nil {
+		return "", err
 	}
 
 	afterOut, err := runTool(bcd, "/enum", "osloader", "/v")
@@ -1147,4 +1151,61 @@ func (o *permWindowsOps) InstallPhysicalBoot(hostRoot, vhdEntry, permEntry, perm
 		_, _ = runTool(bcd, "/delete", permOptions)
 	}
 	return physEntry, nil
+}
+
+// runBcdboot writes the physical boot files (rule 352). Windows Recovery's
+// own bcdboot may be older than the moved server's Windows; when it fails,
+// the copied Windows' own bcdboot runs next. Every attempt runs verbose and
+// goes into permanent-bcdboot.log with a test load of the template hive, so
+// a failure in Windows Recovery can be read afterwards.
+func (o *permWindowsOps) runBcdboot(runTool func(string, ...string) (string, error), recoveryBcdboot, winDir string) error {
+	var report strings.Builder
+	defer func() {
+		if o.dir != "" {
+			_ = os.WriteFile(filepath.Join(o.dir, "permanent-bcdboot.log"), []byte(report.String()), 0600)
+		}
+	}()
+	template := filepath.Join(winDir, "System32", "config", "BCD-Template")
+	if fi, err := os.Stat(template); err != nil {
+		fmt.Fprintf(&report, "Template %s: %v\r\n", template, err)
+	} else {
+		fmt.Fprintf(&report, "Template %s: %d bytes\r\n", template, fi.Size())
+	}
+	var lastErr error
+	for _, exe := range permBcdbootCandidates(recoveryBcdboot, winDir) {
+		if _, err := os.Stat(exe); err != nil {
+			continue
+		}
+		out, err := runTool(exe, winDir, "/d", "/v")
+		fmt.Fprintf(&report, "\r\n> %s %s /d /v\r\n%s\r\n", exe, winDir, out)
+		if err == nil {
+			if exe != recoveryBcdboot && o.log != nil {
+				o.log("Boot files written with the moved server's own bcdboot.")
+			}
+			return nil
+		}
+		fmt.Fprintf(&report, "Result: %v\r\n", err)
+		lastErr = fmt.Errorf("bcdboot failed: %v (%s)", err, permLastLine(out))
+		if o.log != nil {
+			o.log("bcdboot " + exe + " did not finish: " + permLastLine(out))
+		}
+	}
+	regExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "reg.exe")
+	hive := "SIMMTpl_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	loadOut, loadErr := runTool(regExe, "load", `HKLM\`+hive, template)
+	fmt.Fprintf(&report, "\r\n> reg load template: %v %s\r\n", loadErr, loadOut)
+	if loadErr == nil {
+		_, _ = runTool(regExe, "unload", `HKLM\`+hive)
+	}
+	if lastErr == nil {
+		lastErr = errors.New("bcdboot was not found")
+	}
+	return fmt.Errorf("%w (see permanent-bcdboot.log)", lastErr)
+}
+
+// permOSStartedAt is when the running Windows started, from its uptime
+// (rule 354).
+func permOSStartedAt() time.Time {
+	ms, _, _ := permGetTickCount64.Call()
+	return permStartedAt(time.Now(), time.Duration(ms)*time.Millisecond)
 }

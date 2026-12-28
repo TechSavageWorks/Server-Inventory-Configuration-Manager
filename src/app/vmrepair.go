@@ -256,9 +256,13 @@ func vmDetectBoot(disk io.ReaderAt, size int64) vmBootInfo {
 	if size < 512 {
 		return vmBootInfo{PartitionStyle: "none", Firmware: "unknown", Note: "The disk is too small to hold a partition table."}
 	}
+	if size >= 4096 {
+		mbr = make([]byte, 4096) // a whole sector of any disk
+	}
 	if _, err := disk.ReadAt(mbr, 0); err != nil && err != io.EOF {
 		return vmBootInfo{PartitionStyle: "none", Firmware: "unknown", Note: "The first sector could not be read: " + err.Error()}
 	}
+	mbr = mbr[:512]
 	if mbr[510] != 0x55 || mbr[511] != 0xAA {
 		if vmAllZero(mbr) {
 			return vmBootInfo{PartitionStyle: "none", Firmware: "unknown", Note: "The disk has no partition table (it is blank or holds a whole-disk file system)."}
@@ -297,7 +301,8 @@ func vmDetectBoot(disk io.ReaderAt, size int64) vmBootInfo {
 }
 
 func vmReadGPT(disk io.ReaderAt, size, sector int64) (vmBootInfo, bool) {
-	header := make([]byte, 92)
+	// Whole sectors: Windows refuses any other read of a physical disk.
+	header := make([]byte, sector)
 	if sector*2 > size {
 		return vmBootInfo{}, false
 	}
@@ -315,7 +320,7 @@ func vmReadGPT(disk io.ReaderAt, size, sector int64) (vmBootInfo, bool) {
 		info.Note = "The GPT partition entries could not be read."
 		return info, true
 	}
-	entries := make([]byte, count*entrySize)
+	entries := make([]byte, (count*entrySize+sector-1)/sector*sector)
 	if _, err := disk.ReadAt(entries, entriesLBA*sector); err != nil && err != io.EOF {
 		info.Note = "The GPT partition entries could not be read."
 		return info, true

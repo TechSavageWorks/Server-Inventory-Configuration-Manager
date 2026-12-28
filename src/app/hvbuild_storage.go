@@ -170,11 +170,11 @@ func hvBuildRenameScript(node hvBuildNode) string {
 	for _, entry := range node.AdapterNames {
 		key := strings.ToLower(entry.Name)
 		if other, ok := seen[key]; ok && other != entry.MAC {
-			fmt.Fprintf(&s, "Block %s\n", vmPSQuote(fmt.Sprintf("Two adapters (%s and %s) would both be named %s. Give each its own name in step 2.", other, entry.MAC, entry.Name)))
+			fmt.Fprintf(&s, "Block %s\n", vmPSQuote(fmt.Sprintf("Two adapters (%s and %s) would both be named %s. Give each its own name in step 3, Networking.", other, entry.MAC, entry.Name)))
 			continue
 		}
 		if macs[entry.MAC] {
-			fmt.Fprintf(&s, "Block %s\n", vmPSQuote(fmt.Sprintf("The adapter %s is given two names. Keep one in step 2.", entry.MAC)))
+			fmt.Fprintf(&s, "Block %s\n", vmPSQuote(fmt.Sprintf("The adapter %s is given two names. Keep one in step 3, Networking.", entry.MAC)))
 			continue
 		}
 		seen[key], macs[entry.MAC] = entry.MAC, true

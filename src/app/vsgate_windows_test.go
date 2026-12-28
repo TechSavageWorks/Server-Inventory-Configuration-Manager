@@ -34,6 +34,16 @@ func TestVSShareCoverage(t *testing.T) {
 			t.Fatal("accepted mismatch")
 		}
 	}
+	locked, before := fixture(), fixture()
+	locked.Definitions["Apps"] = []string{"MaxUses=5", `Path=C:\Apps`, "Permissions=860"}
+	before.Definitions["Apps"] = []string{"MaxUses=5", `Path=C:\Apps`, "Permissions=0"}
+	if _, err := vsSharePaths(plan, locked, before); err != nil {
+		t.Fatal("refused a number that Windows changes by itself", err)
+	}
+	before.Definitions["Apps"][0] = "MaxUses=6"
+	if _, err := vsSharePaths(plan, locked, before); err == nil {
+		t.Fatal("accepted another user limit")
+	}
 	plan.Pairs[2].Dest = ""
 	if _, err := vsSharePaths(plan, fixture(), fixture()); err == nil {
 		t.Fatal("accepted missing drive")

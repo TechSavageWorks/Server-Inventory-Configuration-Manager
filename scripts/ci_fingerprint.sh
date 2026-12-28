@@ -9,10 +9,28 @@ index=$(mktemp)
 trap 'rm -f "$index"' EXIT
 export GIT_INDEX_FILE="$index"
 git read-tree HEAD
+# A release's preparation changes only the version and adds its notes (rule
+# 439). The version lines are fingerprinted as "VERSION", so that change alone
+# reuses the Windows and Linux passes of the tree it was made from. What still
+# checks the real version: the quick job (versions agree, notes format, baseline) on
+# every pull request, and the release run (Test-Source with the expected
+# version, the release manifest from the notes, native and preview tests on
+# the signed build).
+normalize() {
+  local path=$1 expr=$2 blob
+  blob=$(git rev-parse -q --verify "HEAD:$path") || return 0
+  blob=$(git cat-file blob "$blob" | sed -E "$expr" | git hash-object -w --stdin)
+  git update-index --cacheinfo "100644,$blob,$path"
+}
+normalize src/app/main.go 's/^([[:space:]]*(appVersion|collectorVersion)[[:space:]]*=[[:space:]]*")[^"]*"/\1VERSION"/'
+normalize src/app/Export-ServerInventory.ps1 "s/^(\\\$scriptVersion = ')[^']*'/\\1VERSION'/"
 if [ "${1:-}" = --linux ]; then
   # The Linux browser and agent jobs (ui, disks, linuxagent) read every
-  # file but release/VERSION, so their fingerprint leaves out only that.
-  git rm -q --cached --ignore-unmatch -- release/VERSION >/dev/null
+  # file but release/VERSION, the release notes and the handoff and
+  # validation records, so their fingerprint leaves out only those (and the
+  # version lines, as above).
+  git rm -r -q --cached --ignore-unmatch -- \
+    release/VERSION docs/release-notes DEVELOPMENT_HANDOFF.md docs/VALIDATION.md >/dev/null
   git write-tree
   exit 0
 fi
@@ -20,5 +38,6 @@ git rm -r -q --cached --ignore-unmatch -- \
   release/VERSION README.md DEVELOPMENT_HANDOFF.md AGENTS.md CLAUDE.md \
   docs/VALIDATION.md docs/APP_REVIEW.md docs/CODE_SIGNING.md docs/EDR-EXCLUSIONS.md \
   docs/NEW_MIGRATION_WIZARD.md docs/REPOSITORY_STANDARDS.md docs/USER_GUIDE.md \
-  docs/agents docs/images docs/tour docs/demo docs/index.html docs/CNAME docs/.nojekyll >/dev/null
+  docs/agents docs/images docs/tour docs/demo docs/index.html docs/CNAME docs/.nojekyll \
+  docs/release-notes >/dev/null
 git write-tree

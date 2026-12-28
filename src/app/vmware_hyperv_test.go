@@ -113,10 +113,54 @@ func TestHyperVPlanLeavesAnAdapterVMwareDoesNotConnectDisconnected(t *testing.T)
 	if plan.Adapters[0].Switch != "External" || plan.Adapters[1].Switch != "" || plan.Adapters[1].VLAN != 120 {
 		t.Fatalf("adapters %+v", plan.Adapters)
 	}
-	if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0], "set not to connect in VMware") {
+	if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0], "is not connected on the old host") {
 		t.Fatalf("warnings %v", plan.Warnings)
 	}
 	if script := plan.Script(); !strings.Contains(script, "-Name 'Network Adapter 2' -Passthru") {
 		t.Fatalf("adapter 2 is added without a switch:\n%s", script)
+	}
+}
+
+// An adapter that is off on the old host, and a network set to "Not
+// connected", stay off although the new host has only one switch (3.6.102).
+func TestAutoSwitchesLeaveDisconnectedAdaptersOff(t *testing.T) {
+	vm := vmMachine{Name: "APP03", Disks: []vmDisk{{Label: "Hard disk 1"}}, NICs: []vmNIC{{Label: "a", NotConnecting: true}, {Label: "b", Network: "LAN", Connected: true}, {Label: "c", Network: "DMZ", Connected: true}}}
+	build := func(chosen map[string]string) *vmHyperVPlan {
+		switches, _ := vmAutoSwitches(chosen, vm, []string{"External"})
+		plan, err := vmHyperVPlanFor(vm, nil, vmHyperVOptions{Disks: []string{`D:\a.vhdx`}, Switches: switches})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+	plan := build(map[string]string{"LAN": ""})
+	if plan.Adapters[0].Switch != "" || plan.Adapters[1].Switch != "" || plan.Adapters[2].Switch != "External" {
+		t.Fatalf("adapters %+v", plan.Adapters)
+	}
+	if len(plan.Warnings) < 2 || !strings.HasPrefix(plan.Warnings[0], "a is not connected on the old host") {
+		t.Fatalf("warnings %v", plan.Warnings)
+	}
+	if plan = build(map[string]string{vmUnconnectedNetwork: "Isolated"}); plan.Adapters[0].Switch != "Isolated" || plan.Adapters[1].Switch != "External" {
+		t.Fatalf("a chosen network does not connect the adapter: %+v", plan.Adapters)
+	}
+}
+
+func TestPlanKeepsTheChoiceNotConnected(t *testing.T) {
+	inventory := &vmInventory{Networks: []vmNetwork{{Name: "LAN"}, {Name: "DMZ"}}, VMs: []vmMachine{{ID: "1", Name: "APP03", NICs: []vmNIC{{Label: "a", NotConnecting: true}, {Label: "b", Network: "LAN"}}}}}
+	plan := reconcileVMPlan(vmPlan{Networks: []vmNetworkMap{{Source: "LAN", NotConnected: true}, {Source: "DMZ", TargetName: "External", NotConnected: true}}}, inventory)
+	if len(plan.Networks) != 3 || !plan.Networks[0].NotConnected || plan.Networks[1].NotConnected || plan.Networks[2].Source != vmUnconnectedNetwork || !plan.Networks[2].NotConnected {
+		t.Fatalf("networks %+v", plan.Networks)
+	}
+	if _, target := plan.adapterNetwork(inventory.VMs[0].NICs[0]); target != "not connected" {
+		t.Fatalf("runbook target %q", target)
+	}
+	plan.Networks[2].TargetName = "Isolated"
+	plan = reconcileVMPlan(plan, inventory)
+	if plan.Networks[2].NotConnected || plan.Networks[2].TargetName != "Isolated" {
+		t.Fatalf("a chosen network is lost: %+v", plan.Networks[2])
+	}
+	inventory.VMs[0].NICs = inventory.VMs[0].NICs[1:]
+	if plan = reconcileVMPlan(plan, inventory); len(plan.Networks) != 2 {
+		t.Fatalf("the entry stays without such an adapter: %+v", plan.Networks)
 	}
 }

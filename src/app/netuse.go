@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/hex"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -14,8 +16,8 @@ import (
 // nuCounter is one adapter row's counters at one moment. Key names the row
 // (its interface LUID on Windows) and Group the physical adapter it belongs
 // to: Windows lists an adapter once for the miniport and again for each
-// filter bound to it (WFP, QoS), and a Hyper-V host's vEthernet shares the
-// physical NIC's address. Rows of one group carry the same traffic, so the
+// filter bound to it (WFP, QoS), and a VM's accelerated adapter shares the
+// address of the synthetic one. Rows of one group carry the same traffic, so the
 // meter takes the busiest row of each group and adds up the groups, never the
 // rows (rule 297). InParts and OutParts are the unicast, multicast and
 // broadcast octets added up: some virtual drivers (VirtIO netkvm) keep those
@@ -72,28 +74,100 @@ const (
 	nuIfTypeTunnel        = 131
 	nuOperUp              = 1
 	nuMediaDisconnected   = 2
+	nuIfTypePPP           = 23 // dial-up and Windows' own VPN connections
+	nuIfTypePropVirtual   = 53 // proprietary virtual: WireGuard, Wintun, most VPN clients
+	nuFlagHardware        = 0x01
 	nuFlagFilter          = 0x02
+	nuFlagConnector       = 0x04
 	nuFlagNotMediaConnect = 0x10
 )
 
 // nuPickCounters keeps the rows that can carry traffic: up, connected, with
-// a link speed, not loopback and not a tunnel (ISATAP, Teredo, 6to4, IP-HTTPS).
+// a link speed, not loopback and not a tunnel (ISATAP, Teredo, 6to4,
+// IP-HTTPS), and of those only the computer's real links (nuRealLinks).
 func nuPickCounters(rows []nuIfRow) []nuCounter {
+	return nuCountersOf(nuRealLinks(rows))
+}
+
+// nuRealLinks narrows usable rows to the network links themselves (rule 368).
+// Everything a Hyper-V host's vEthernet adapters, a NIC team or a VPN sends
+// to the network leaves through an adapter Windows marks as hardware, so
+// counting those rows too would add the same bytes twice and add link speeds
+// that do not exist (a vEthernet says 10 Gbit/s, WireGuard 100 Gbit/s,
+// whatever the cable runs at). Inside a VM the virtual machine's own network
+// adapter is its hardware. Without any hardware row, the adapters with a
+// connector count, then everything that is not a VPN, then every row, so a
+// computer that has a connected adapter always shows a speed.
+func nuRealLinks(rows []nuIfRow) []nuIfRow {
+	var usable []nuIfRow
+	for _, r := range rows {
+		if nuUsable(r) {
+			usable = append(usable, r)
+		}
+	}
+	vpn := func(r nuIfRow) bool { return r.Type == nuIfTypePPP || r.Type == nuIfTypePropVirtual }
+	for _, real := range []func(nuIfRow) bool{
+		func(r nuIfRow) bool { return !vpn(r) && r.Flags&nuFlagHardware != 0 },
+		func(r nuIfRow) bool { return !vpn(r) && r.Flags&nuFlagConnector != 0 },
+		func(r nuIfRow) bool { return !vpn(r) },
+	} {
+		if picked := nuWithFilters(usable, real); len(picked) > 0 {
+			return picked
+		}
+	}
+	return usable
+}
+
+// nuWithFilters returns the adapters that real accepts, each with its own
+// filter rows. Windows names a filter row after the adapter it is stacked on
+// ("Ethernet-WFP Native MAC Layer LightWeight Filter-0000"), which tells a
+// NIC's filters from those of a vEthernet that shares its address.
+func nuWithFilters(rows []nuIfRow, real func(nuIfRow) bool) []nuIfRow {
+	var adapters, out []nuIfRow
+	for _, r := range rows {
+		if r.Flags&nuFlagFilter == 0 && real(r) {
+			adapters = append(adapters, r)
+		}
+	}
+	for _, r := range rows {
+		if r.Flags&nuFlagFilter == 0 {
+			if real(r) {
+				out = append(out, r)
+			}
+			continue
+		}
+		for _, a := range adapters {
+			if bytes.Equal(r.Phys, a.Phys) && strings.HasPrefix(r.Alias, a.Alias+"-") {
+				out = append(out, r)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// nuLink is the row's link speed in bits a second, the faster direction.
+func nuLink(r nuIfRow) uint64 {
+	if r.TxLink > r.RxLink {
+		return r.TxLink
+	}
+	return r.RxLink
+}
+
+func nuUsable(r nuIfRow) bool {
+	if r.OperStatus != nuOperUp || r.Type == nuIfTypeLoopback || r.Type == nuIfTypeTunnel || r.TunnelType != 0 {
+		return false
+	}
+	if r.MediaConnectState == nuMediaDisconnected || r.Flags&nuFlagNotMediaConnect != 0 {
+		return false
+	}
+	link := nuLink(r)
+	return link != 0 && link != ^uint64(0)
+}
+
+func nuCountersOf(rows []nuIfRow) []nuCounter {
 	var out []nuCounter
 	for _, r := range rows {
-		if r.OperStatus != nuOperUp || r.Type == nuIfTypeLoopback || r.Type == nuIfTypeTunnel || r.TunnelType != 0 {
-			continue
-		}
-		if r.MediaConnectState == nuMediaDisconnected || r.Flags&nuFlagNotMediaConnect != 0 {
-			continue
-		}
-		link := r.RxLink
-		if r.TxLink > link {
-			link = r.TxLink
-		}
-		if link == 0 || link == ^uint64(0) {
-			continue
-		}
 		key := "luid:" + strconv.FormatUint(r.Luid, 16)
 		group := key
 		for _, b := range r.Phys {
@@ -103,7 +177,7 @@ func nuPickCounters(rows []nuIfRow) []nuCounter {
 			}
 		}
 		out = append(out, nuCounter{
-			Key: key, Group: group, Name: r.Alias, LinkBits: link,
+			Key: key, Group: group, Name: r.Alias, LinkBits: nuLink(r),
 			In: r.InOctets, Out: r.OutOctets,
 			InParts:  r.InUcast + r.InMcast + r.InBcast,
 			OutParts: r.OutUcast + r.OutMcast + r.OutBcast,

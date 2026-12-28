@@ -122,6 +122,16 @@ func sqlBuildReadView(src, dst *sqlInstance, srcObj, dstObj *sqlObjects, objErr 
 		v.Counts["jobs"] = len(srcObj.Jobs)
 		v.Counts["linked"] = len(srcObj.Linked)
 		v.Counts["operators"] = len(srcObj.Operators)
+		unread := []string{}
+		if len(srcObj.Unread) > 0 {
+			unread = append(unread, "On "+src.Server+": "+strings.Join(srcObj.Unread, "; ")+".")
+		}
+		if len(dstObj.Unread) > 0 {
+			unread = append(unread, "On "+dst.Server+": "+strings.Join(dstObj.Unread, "; ")+".")
+		}
+		if len(unread) > 0 {
+			v.Errors["partial"] = "Part of the old or new server could not be read, so the plan may miss some objects. " + strings.Join(unread, " ")
+		}
 		if !srcObj.AgentRead {
 			v.Errors["jobs"] = "SQL Server Agent jobs could not be read on the old server (Express edition, or no access to msdb)."
 		}
@@ -138,7 +148,7 @@ func sqlSuggest(src, dst *sqlInstance, srcObj *sqlObjects) sqlSuggestion {
 		ObjectsWhy: "Logins keep their SIDs and passwords, so database users and applications sign in unchanged. Jobs are created turned off and turned on at cutover."}
 	if src.BackupPath != "" && src.Machine != "" && len(src.BackupPath) > 2 && src.BackupPath[1] == ':' {
 		s.BackupPath = `\\` + src.Machine + `\` + string(src.BackupPath[0]) + `$` + src.BackupPath[2:] + `\SIMM`
-		s.BackupWhy = "The old server's own backup folder through its administrative share. Both SQL Server service accounts need access to it; Check backup folder tests that. A share on a file server works too."
+		s.BackupWhy = "The old server's own backup folder through its administrative share. SQL Server's standard service accounts often cannot open that, so use Check backup folder. A share both service accounts can write to is safest."
 	} else if strings.HasPrefix(src.BackupPath, `\\`) {
 		s.BackupPath = strings.TrimRight(src.BackupPath, `\`) + `\SIMM`
 		s.BackupWhy = "The old server's backup share."

@@ -93,7 +93,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 		}
 	}
 	board := a.transfers
-	tasks := a.asTasksLocked(time.Now())
+	tasks := a.rememberTasksLocked()
 	a.mu.Unlock()
 	tasks = append(tasks, a.asPlanTasks()...)
 	in := asInput{Inventory: inventory, JobWaves: waves.All(), VMWaves: vmWaves, Customers: a.customerStore().Snapshot(), Now: time.Now()}
@@ -123,12 +123,16 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	}
 	in.Testing = a.asTestingJobs(console)
 	in.VolSync = a.vsPlanCopy()
+	a.volsync.mu.Lock()
+	held := a.volsync.signIns.Usable(in.VolSync, a.volsync.password, time.Now())
+	a.volsync.mu.Unlock()
+	cut := a.lcViewNow()
 	if loc, ok := a.localTargetServiceClient(); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		info, infoErr := loc.Info(ctx)
 		cancel()
 		if infoErr == nil && info.VolSyncPlan != nil {
-			in.VolSync = info.VolSyncPlan
+			in.VolSync, held, cut = info.VolSyncPlan, info.VolSyncHasCreds, info.LiveCut
 		}
 	}
 	if targets := a.replTargets(); targets != nil {
@@ -139,6 +143,19 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 		in.Tasks = append(in.Tasks, ffOverviewRows(fr.View())...)
 	}
 	rows, summary := asBuild(in)
+	asNoteCopiesEnded(rows, in.VolSync, cut)
+	asNotePassword(rows, in.VolSync, held)
+	asNoteRestart(rows, cut)
+	asNoteOldVMs(rows)
+	if targets := a.replTargets(); targets != nil {
+		for _, t := range targets.List() {
+			if t.Live.Reachable && !t.Live.NeedsKey && t.Live.Info != nil {
+				asNoteCopiesEnded(rows, t.Live.Info.VolSyncPlan, t.Live.Info.LiveCut)
+				asNotePassword(rows, t.Live.Info.VolSyncPlan, t.Live.Info.VolSyncHasCreds)
+				asNoteRestart(rows, t.Live.Info.LiveCut)
+			}
+		}
+	}
 	return rows, summary, console, runner
 }
 
@@ -204,7 +221,7 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 		return
 	}
 	switch input.Action {
-	case "joinplan", "newplan", "deleteplan":
+	case "joinplan", "newplan", "deleteplan", "rerun":
 		a.handlePlanGroupAction(response, input)
 		return
 	}
@@ -299,18 +316,11 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
 		cutoverLock: &a.reverse.operation,
 		copyAction:  a.replCopyAction,
-		cutoverGate: func(ctx context.Context, c replAgentAPI, row asRow) error {
-			jobs, err := c.Jobs(ctx)
-			if err != nil {
-				return errors.New("the source agent did not answer, so the job's readiness could not be checked: " + err.Error())
-			}
-			for _, view := range jobs.Jobs {
-				if view.Spec.ID == row.Job {
-					return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "")
-				}
-			}
-			return errors.New("that job no longer exists")
-		},
+		driveSync:   a.replDriveSync,
+		cutoverGate: a.asCutoverGate,
+		takeover:    a.asTakeover,
+		dropTimed:   a.lcTimeDrop,
+		oldVM:       func(key string) error { return a.msPressOldVM(console, key) },
 		checkReceiver: func(ctx context.Context, link replReceiverLink) (bool, error) {
 			address, err := vmReceiverAddress(link.Address)
 			if err != nil {
@@ -449,17 +459,25 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true, "count": len(chosen)})
 }
 
+// rememberTasksLocked lists the one-off tasks and lets each task's plan keep
+// how it ended. Call it before a tool forgets its last run. Caller holds a.mu.
+func (a *application) rememberTasksLocked() []asRow {
+	rows := a.asTasksLocked(time.Now())
+	a.planGroupsLocked().Remember(rows)
+	return rows
+}
+
 // asTasksLocked lists this computer's one-off tasks: a disk conversion (or
 // fix-up or send), a restore and a file share migration. Caller holds a.mu.
 func (a *application) asTasksLocked(now time.Time) []asRow {
 	out := []asRow{}
 	failed := func(status string) bool {
 		status = strings.ToLower(status)
-		return strings.Contains(status, "fail") || strings.Contains(status, "error") || status == "canceled"
+		return strings.Contains(status, "fail") || strings.Contains(status, "error")
 	}
 	c := a.convert
 	if c.status != "" && c.status != "idle" {
-		name := filepath.Base(c.source)
+		name := convertSourceName(c.source)
 		if name == "." || name == "" {
 			name = "Disk image"
 		}
@@ -477,17 +495,17 @@ func (a *application) asTasksLocked(now time.Time) []asRow {
 		if detail != "" {
 			detail = "To " + detail
 		}
-		if row, ok := asTaskRow("convert", method, name, detail, c.running, failed(c.status), c.message, percent, c.progress.BytesRead, c.endedAt, now); ok {
+		if row, ok := asTaskRow("convert", method, name, detail, c.running, failed(c.status), c.status == "canceled", c.message, percent, c.progress.BytesRead, c.endedAt, now); ok {
 			out = append(out, row)
 		}
 	}
 	r := a.restore
-	if r.status == "running" || (!r.endedAt.IsZero() && r.status != "ready" && r.status != "scanning") {
+	if !a.serverMoveRestoreLocked() && (r.status == "running" || (!r.endedAt.IsZero() && r.status != "ready" && r.status != "scanning")) {
 		name := filepath.Base(r.packagePath)
 		if name == "." || name == "" {
 			name = "Restore"
 		}
-		if row, ok := asTaskRow("restore", "Restore", name, "Restore package", r.status == "running", failed(r.status), r.message, -1, 0, r.endedAt, now); ok {
+		if row, ok := asTaskRow("restore", "Restore", name, "Restore package", r.status == "running", failed(r.status), r.status == "canceled", r.message, -1, 0, r.endedAt, now); ok {
 			out = append(out, row)
 		}
 	}
@@ -501,12 +519,19 @@ func (a *application) asTasksLocked(now time.Time) []asRow {
 		if m.target != "" {
 			to = "File shares to " + m.target
 		}
-		if row, ok := asTaskRow("shares", "Move file shares", name, to, m.action != "", failed(m.status), m.message, -1, 0, m.endedAt, now); ok {
+		if row, ok := asTaskRow("shares", "Move file shares", name, to, m.action != "", failed(m.status), m.status == "canceled", m.message, -1, 0, m.endedAt, now); ok {
+			row.History, row.Check = migrateRowExtras(m.source, m.target, m.plan)
 			out = append(out, row)
 		}
 	}
 	sm := a.serverMove
-	if a.serverMoveBusyLocked() || (sm.old != "" && (!sm.readAt.IsZero() || sm.status == "failed")) {
+	if sm.status == "picking" {
+		// The old server answered; nothing is copied yet (rule 555).
+		if row, ok := asTaskRow("servermove", "Move a server live", sm.old, "Pick what to move", false, false, true, sm.message, -1, 0, sm.discoveredAt, now); ok {
+			row.StateText, row.NoResult = "Pick what to move", true
+			out = append(out, row)
+		}
+	} else if a.serverMoveBusyLocked() || (sm.old != "" && (!sm.readAt.IsZero() || sm.status == "failed")) {
 		to := "This server"
 		if !sm.newIsHere && sm.new != "" {
 			to = sm.new
@@ -515,11 +540,11 @@ func (a *application) asTasksLocked(now time.Time) []asRow {
 		if name == "" {
 			name = "Server roles"
 		}
-		ended := sm.readAt
-		if ended.IsZero() && !a.serverMoveBusyLocked() {
-			ended = now
+		restoring, restored := a.serverMoveRestoreLocked() && r.status == "running", sm.restored
+		if restoring {
+			restored = asMoveRestore{Message: r.message}
 		}
-		if row, ok := asTaskRow("servermove", "Move a server live", name, "To "+to, a.serverMoveBusyLocked(), sm.status == "failed", sm.message, -1, 0, ended, now); ok {
+		if row, ok := asServerMoveRow(name, to, a.serverMoveBusyLocked(), sm.status == "failed", sm.message, sm.readAt, restoring, restored, now); ok {
 			out = append(out, row)
 		}
 	}
@@ -553,7 +578,10 @@ func (a *application) asPlanTasks() []asRow {
 				if !db.CutoverAt.IsZero() && db.State != sqlDone && (row.CutoverAt.IsZero() || db.CutoverAt.Before(row.CutoverAt)) {
 					row.CutoverAt = db.CutoverAt
 				}
-				if !db.CutAt.IsZero() && db.CutAt.After(row.CutOver) {
+				if !db.CutoverMissed.IsZero() && db.State != sqlDone && db.State != sqlCutting {
+					row.CutoverMissed = cutoverMissedText(db.CutoverMissed)
+				}
+				if !db.CutAt.IsZero() && !db.movedBack() && db.CutAt.After(row.CutOver) {
 					row.CutOver = db.CutAt
 				}
 				if db.Wave > 0 && (row.Wave == 0 || db.Wave < row.Wave) {
@@ -561,6 +589,10 @@ func (a *application) asPlanTasks() []asRow {
 				}
 				switch db.State {
 				case sqlFailed:
+					if db.copySoon() {
+						hasSyncing = true
+						break
+					}
 					hasFailed = true
 					if firstErr == "" {
 						firstErr = db.Error
@@ -577,6 +609,13 @@ func (a *application) asPlanTasks() []asRow {
 					hasReady = true
 				case sqlDone:
 					hasDone = true
+					if db.NewOff {
+						// A roll back stopped half way (rule 526).
+						hasFailed = true
+						if firstErr == "" {
+							firstErr = db.Error
+						}
+					}
 				case sqlRolledBack:
 					hasRolled = true
 				}
@@ -605,6 +644,9 @@ func (a *application) asPlanTasks() []asRow {
 				row.State, row.Reason = asInSync, "Databases are seeded and kept in sync. Open Move SQL databases to test or cut over."
 			default:
 				row.State, row.Reason = asAtCutover, "Waiting to seed or copy at cutover. Open Move SQL databases to start."
+			}
+			if row.CutoverMissed != "" {
+				row.Reason = row.CutoverMissed + " Open Move SQL databases to cut over now or clear the time. " + row.Reason
 			}
 			row.StateText = asStateText[row.State]
 			out = append(out, row)
@@ -730,6 +772,9 @@ func (a *application) handlePlanGroupAction(response http.ResponseWriter, input 
 			fail(http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
 			return
 		}
+		if input.Fresh {
+			store.StartTasks(members, g.ID)
+		}
 		n, err := store.Assign(members, g.ID)
 		if err != nil {
 			fail(http.StatusInternalServerError, "The plan was made, but its members could not be added: "+err.Error()+".")
@@ -747,12 +792,25 @@ func (a *application) handlePlanGroupAction(response http.ResponseWriter, input 
 			fail(http.StatusBadRequest, "Select servers, jobs or other non-plan rows. VMs of a migration plan stay in their own plan.")
 			return
 		}
+		if input.Fresh {
+			store.StartTasks(members, input.Plan)
+		}
 		n, err := store.Assign(members, input.Plan)
 		if err != nil {
 			fail(http.StatusInternalServerError, "The plan could not be saved: "+err.Error()+".")
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "changed": n})
+	case "rerun":
+		ok, err := false, error(nil)
+		if len(input.Keys) == 1 {
+			ok, err = store.Rerun(input.Keys[0])
+		}
+		if err != nil {
+			fail(http.StatusInternalServerError, "The plan could not be saved: "+err.Error()+".")
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "moved": ok})
 	case "deleteplan":
 		g, ok := find(input.Plan)
 		if !ok || g.Kind != asGroupReplication {
@@ -769,4 +827,47 @@ func (a *application) handlePlanGroupAction(response http.ResponseWriter, input 
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	}
+}
+
+// asCutoverGate decides on one job of a bulk cutover from what its agent
+// answers now. Only the agent cuts over here, so a job whose drives a target
+// copies is refused (rule 382).
+func (a *application) asCutoverGate(ctx context.Context, c replAgentAPI, row asRow) error {
+	jobs, err := c.Jobs(ctx)
+	if err != nil {
+		return errors.New("the source agent did not answer, so the job's readiness could not be checked: " + err.Error())
+	}
+	for _, view := range jobs.Jobs {
+		if view.Spec.ID == row.Job {
+			return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "", nil)
+		}
+	}
+	return errors.New("that job no longer exists")
+}
+
+// asTakeover cuts one job of a bulk cutover over where its drive plan is, as
+// its Cut over window does, with the choices saved in the job (rule 384); at
+// a set time that computer keeps the time (rule 386).
+func (a *application) asTakeover(ctx context.Context, c replAgentAPI, row asRow, at time.Time) (bool, error) {
+	jobs, err := c.Jobs(ctx)
+	if err != nil {
+		return false, errors.New("the source agent did not answer, so nothing was started: " + err.Error())
+	}
+	for _, view := range jobs.Jobs {
+		if view.Spec.ID != row.Job {
+			continue
+		}
+		var when []time.Time
+		if !at.IsZero() {
+			when = []time.Time{at}
+		}
+		if started, _, _, err := a.startJobTakeover(ctx, c, row.Agent, view.Spec, "", "", false, when...); started || err != nil {
+			return started, err
+		}
+		if why := a.lcAgentAloneWhyNot(ctx, "", row.Agent, view.Spec); why != "" {
+			return false, errors.New(why)
+		}
+		return false, nil
+	}
+	return false, errors.New("that job no longer exists")
 }

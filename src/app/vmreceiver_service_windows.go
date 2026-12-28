@@ -45,6 +45,10 @@ type vmReceiverServiceConfig struct {
 	Port         int    `json:"port"`
 	Firewall     bool   `json:"firewall"`
 	Discoverable bool   `json:"discoverable"`
+	// RequireTargetKey: only the administration key manages this target, not
+	// the pairing code. Off unless a console with Stricter security started
+	// the service (rule 372).
+	RequireTargetKey bool `json:"requireTargetKey,omitempty"`
 }
 
 // vmReceiverServiceHold is one failover hold the service applies at start.
@@ -182,6 +186,7 @@ func vmInstallReceiverServiceFrom(self string, config vmReceiverServiceConfig, i
 		if err == nil {
 			current.BinaryPathName = `"` + binary + `" --receiver-service`
 			current.StartType = mgr.StartAutomatic
+			current.DelayedAutoStart = true
 			current.DisplayName = vmReceiverServiceDisplay
 			service.UpdateConfig(current)
 		}
@@ -190,6 +195,11 @@ func vmInstallReceiverServiceFrom(self string, config vmReceiverServiceConfig, i
 			DisplayName: vmReceiverServiceDisplay,
 			Description: "Receives disk copies for migration and replication while Server Inventory and Migration Manager is closed, and after a restart. Turned on and off in that application on this computer.",
 			StartType:   mgr.StartAutomatic,
+			// Rule 358: delayed, as the agent is. At an ordinary automatic
+			// start the receiver missed Windows' 45-second limit (event
+			// 7009) on a target just switched back from a moved DC, and
+			// a start timeout gets no recovery action, so it stayed off.
+			DelayedAutoStart: true,
 		}, "--receiver-service")
 		if err != nil {
 			return fmt.Errorf("creating the service: %w", err)
@@ -218,9 +228,9 @@ func vmSetReceiverServiceAutomatic(automatic bool) error {
 	if err != nil {
 		return err
 	}
-	config.StartType = mgr.StartManual
+	config.StartType, config.DelayedAutoStart = mgr.StartManual, false
 	if automatic {
-		config.StartType = mgr.StartAutomatic
+		config.StartType, config.DelayedAutoStart = mgr.StartAutomatic, true
 	}
 	return service.UpdateConfig(config)
 }
@@ -361,9 +371,17 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("its certificate and pairing code could not be read: %w", err)
 	}
+	if !validTargetKey(identity.targetKey) {
+		if err := identity.ensureTargetKey(); err != nil {
+			return nil, err
+		}
+		if err := vmSaveReceiverIdentity(filepath.Join(dir, "identity.json"), identity, vmSealMachine); err != nil {
+			return nil, err
+		}
+	}
 	host := newTargetServiceHost(dir, nil, log)
 	host.app.repl.service.event = rmWindowsEvent
-	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {
+	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, RequireTargetKey: config.RequireTargetKey, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(config.Folder)
 		return free
 	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(config.Folder) }, TargetHandler: host.Handler()}
@@ -413,6 +431,8 @@ func runVMReceiverServiceCommand(args []string) int {
 		return 2
 	case "--receiver-service-install":
 		return runVMReceiverServiceInstall(args[1:])
+	case "--receiver-service-answer":
+		return runVMReceiverServiceAnswer()
 	case "--receiver-service-uninstall":
 		vmReceiverConsole()
 		if err := vmRemoveReceiverService(); err != nil {

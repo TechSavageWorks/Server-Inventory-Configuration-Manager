@@ -311,6 +311,23 @@ func TestHyperVDisksFollowTheInventoryOrder(t *testing.T) {
 	if _, err := hypervMoveRound(context.Background(), f.host, request, nil); err == nil || !strings.Contains(err.Error(), "Read the Hyper-V host again") {
 		t.Fatalf("a disk added since the read: %v", err)
 	}
+	// A checkpoint made or removed since the read is the same disk (rule 566).
+	const mark = "_1A2B3C4D-0000-4000-8000-0123456789AB"
+	base := f.host.state.Disks[0].Path
+	open := strings.TrimSuffix(base, ".vhdx") + mark + ".avhdx"
+	request.DiskOrder = []string{f.host.state.Disks[1].Path, open}
+	if result, err = hypervMoveRound(context.Background(), f.host, request, nil); err != nil || !bytes.Equal(hypervReadAll(t, result.Disks[1]), f.data[0]) {
+		t.Fatalf("read while this disk had a checkpoint: %v", err)
+	}
+	state := hypervVMState{Disks: []hypervDiskRef{{Key: "a", Path: open}, {Key: "b", Path: f.host.state.Disks[1].Path}}}
+	if err := hypervOrderDisks(&state, []string{f.host.state.Disks[1].Path, base}); err != nil || state.Disks[1].Path != open {
+		t.Fatalf("a checkpoint made since the read: %v %+v", err, state.Disks)
+	}
+	for _, other := range []string{strings.TrimSuffix(base, ".vhdx") + "2" + mark + ".avhdx", strings.TrimSuffix(base, ".vhdx") + "_new.vhdx"} {
+		if hypervBaseDisk(other) == hypervBaseDisk(base) {
+			t.Fatalf("%s is another disk", other)
+		}
+	}
 	request.DiskOrder = []string{f.host.state.Disks[0].Path, `D:\VMs\gone.vhdx`}
 	if _, err := hypervMoveRound(context.Background(), f.host, request, nil); err == nil || !strings.Contains(err.Error(), "no longer uses") {
 		t.Fatalf("a disk replaced since the read: %v", err)

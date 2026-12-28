@@ -72,10 +72,11 @@ func replLightenRuns(shadowRoot string, clusterSize int64, runs, mftRuns []replR
 			return nil, 0, fmt.Errorf("$Bitmap: %w", err)
 		}
 	}
-	journalRuns, err := replPathRuns(shadowRoot + `$Extend\$UsnJrnl:$J`)
+	journalLayout, err := replPathLayout(shadowRoot + `$Extend\$UsnJrnl:$J`)
 	if err != nil {
 		return nil, 0, fmt.Errorf("$UsnJrnl: %w", err)
 	}
+	journalRuns := replWithoutHoles(journalLayout)
 	end, err := replJournalEnd(shadowRoot)
 	if err != nil {
 		return nil, 0, fmt.Errorf("$UsnJrnl: %w", err)
@@ -83,12 +84,18 @@ func replLightenRuns(shadowRoot string, clusterSize int64, runs, mftRuns []replR
 	if end < journalFrom {
 		return nil, 0, fmt.Errorf("the shadow copy's journal ends at %d, before the last round's %d", end, journalFrom)
 	}
+	mftRuns = replFileStart(mftRuns, clusterSize, int64(len(hashes))*recordSize)
+	bitmapRuns = replFileStart(bitmapRuns, clusterSize, int64(len(raw)))
 	before := replRunsClusters(runs)
 	whole := append(append(append([]replRun{}, mftRuns...), bitmapRuns...), journalRuns...)
 	light := replSubtractRuns(runs, whole)
 	light = append(light, replFileRuns(mftRuns, clusterSize, replChangedRecords(prevHashes, hashes, recordSize))...)
 	light = append(light, replFileRuns(bitmapRuns, clusterSize, replChangedBytes(prevRaw, raw, int(clusterSize)))...)
-	light = append(light, replFileRuns(journalRuns, clusterSize, []replByteRange{{journalFrom, end - journalFrom}})...)
+	// NTFS reserves clusters behind the last record. They hold what was there
+	// before, and a later round would take that for a missed change (rule 435).
+	light = append(light, replFileFrom(journalLayout, clusterSize, journalFrom)...)
+	// So would clusters that became part of these files since the last round.
+	light = append(light, replCommonRuns(replToggled(prevRaw, raw, int64(len(raw))*8), whole)...)
 	light = replMergeRuns(light)
 	saved := (before - replRunsClusters(light)) * clusterSize
 	if saved < 0 {

@@ -40,8 +40,14 @@ param(
     [Parameter(Mandatory = $true)][string]$WorkPath,
     [string]$EntryId = '',
     [string]$ImageList = '',
-    [switch]$FilesFromInput
+    [switch]$FilesFromInput,
+    [switch]$WaitForGo
 )
+# How long Windows PowerShell took to come this far (rule 431): no command of
+# a module runs before it, so it is not counted as the script's own time.
+$script:Loaded = ([DateTime]::Now - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalSeconds
+# Much less processor time than that means that it waited for something.
+$script:LoadedCpu = [Diagnostics.Process]::GetCurrentProcess().TotalProcessorTime.TotalSeconds
 $ErrorActionPreference = 'Stop'
 $script:Description = 'Moved server (copy)'
 $script:SwapDescription = 'Moved server (swap files)'
@@ -345,7 +351,14 @@ function Read-CopyDisks {
     $script:DiskNotes = $notes
 }
 
+# One log line that says which part of the check took how long (rule 394).
+function Add-CheckTime([string]$Part) {
+    $script:CheckTimes += ($Part + ' ' + $script:CheckClock.Elapsed.TotalSeconds.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) + ' s')
+    $script:CheckClock = [Diagnostics.Stopwatch]::StartNew()
+}
+
 function Get-CheckFacts {
+    $script:CheckTimes = @(); $script:CheckClock = [Diagnostics.Stopwatch]::StartNew()
     $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; disks = @(); memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; guestDrivers = $null; bootStorage = @(); winre = $null; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
     $notes = New-Object System.Collections.ArrayList
@@ -358,8 +371,10 @@ function Get-CheckFacts {
     $current = Get-CurrentEntry
     $facts.uefi = ($current -match 'winload\.efi')
     if ($current -match 'vhd=\[') { $facts.runningFromVhd = $true; [void]$blocks.Add('This computer already runs from a virtual disk. Switch from its own Windows.') }
+    Add-CheckTime 'Windows and its boot entry'
     $facts.guestDrivers = Get-GuestDriverFacts
     foreach ($n in (Get-GuestDriverNotes $facts.guestDrivers)) { [void]$notes.Add($n) }
+    Add-CheckTime 'devices and drivers'
     if (-not (Test-Path -LiteralPath $ImagePath)) { [void]$blocks.Add('The copy ' + $ImagePath + ' is not on this computer.'); $facts.blocks = @($blocks); $facts.notes = @($notes); return $facts }
     if ($ImagePath -notmatch '\.vhdx?$') { [void]$blocks.Add('The copy must be a .vhdx file.') }
     $image = Get-DiskImage -ImagePath $ImagePath
@@ -367,6 +382,7 @@ function Get-CheckFacts {
     $facts.virtualBytes = [int64]$image.Size
     $facts.attached = [bool]$image.Attached
     if ($image.Attached) { [void]$blocks.Add('The copy is attached on this computer. Detach it first.') }
+    Add-CheckTime 'the copy'
     $letter = ([IO.Path]::GetPathRoot($ImagePath)).Substring(0, 1)
     $facts.volume = $letter + ':'
     $vol = Get-Volume -DriveLetter $letter
@@ -377,6 +393,8 @@ function Get-CheckFacts {
         $bl = Get-CimInstance -Namespace 'root\cimv2\security\microsoftvolumeencryption' -ClassName Win32_EncryptableVolume -Filter ("DriveLetter='" + $facts.volume + "'") -ErrorAction Stop
         if ($bl -and [int]$bl.ProtectionStatus -ne 0) { $facts.bitLocker = $true; [void]$blocks.Add('BitLocker protects ' + $facts.volume + '. Windows cannot start from a virtual disk on a BitLocker volume: turn BitLocker off there first.') }
     } catch { }
+    Add-CheckTime 'its volume and BitLocker'
+    Write-Log ('The check took: ' + ($script:CheckTimes -join ', ') + '.')
     # A dynamic virtual disk grows to its full size when Windows starts from
     # it, and the page file goes on this volume.
     # Prepare sets VirtualDiskExpandOnMount to 4 in the copy, so Windows does not grow the
@@ -917,6 +935,16 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [
                 }
             }
         }
+        # The old server's agent gives the moved server its address back (rule
+        # 339). A delayed start would add two minutes to the downtime (rule 422).
+        $agentKey = Join-Path $services 'SIMMReplicationAgent'
+        if (Test-Path -LiteralPath $agentKey) {
+            $delayed = (Get-ItemProperty -LiteralPath $agentKey -Name DelayedAutostart -ErrorAction SilentlyContinue).DelayedAutostart
+            if ($null -ne $delayed -and [int]$delayed -ne 0) {
+                Set-ItemProperty -LiteralPath $agentKey -Name DelayedAutostart -Value 0 -Type DWord
+                $changed += [pscustomobject]@{ service = 'SIMMReplicationAgent'; value = 'DelayedAutostart'; before = [int]$delayed }
+            }
+        }
         # Windows grows a dynamic VHDX to its full size when it boots from it unless
         # VirtualDiskExpandOnMount is 4 (Microsoft's native boot documentation).
         $fs = 'HKLM:\' + $hiveName + '\ControlSet' + $select.ToString('000') + '\Services\FsDepends\Parameters'
@@ -1072,6 +1100,8 @@ function Set-MovedServerMark([string]$Root, [string]$Job) {
 
 function Invoke-Prepare {
     $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; dc = $null; error = ''; step = 'check' }
+    Write-Stage 'check'
+    Write-Log 'Checking this computer and the copy.'
     $facts = Get-CheckFacts
     $result.facts = $facts
     if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
@@ -1177,7 +1207,7 @@ function Invoke-Prepare {
         Remove-Item -LiteralPath $driverFolder -Recurse -Force -ErrorAction SilentlyContinue
     }
     $result.step = 'boot'; Write-Stage 'boot'
-    Write-Log 'Adding a boot entry for the copy, used for the next start only.'
+    Write-Log 'Adding a boot entry for the copy. The next start uses it once; when the copy starts, it becomes the default.'
     $backup = Join-Path $WorkPath ('BCD-before-' + $stamp)
     $r = Invoke-Native $script:Bcd @('/export', $backup)
     if ($r.Code -ne 0) { throw ('The boot settings could not be saved first, so nothing was changed there: ' + $r.Text) }
@@ -1721,6 +1751,12 @@ function Invoke-Undo {
     if ($r.Code -ne 0) { $result.ok = $true; return $result }
     $expect = [regex]::Escape($ImagePath.Substring(2))
     if ($r.Text -notmatch [regex]::Escape($script:Description) -or $r.Text -notmatch $expect) { throw 'That boot entry is not the one this application added for the copy, so it was left alone.' }
+    # The copy made itself the default when it started (rule 398).
+    $r = Invoke-Native $script:Bcd @('/enum', '{bootmgr}', '/v')
+    if ($r.Text -match ('(?m)^default\s+' + [regex]::Escape($EntryId))) {
+        $r = Invoke-Native $script:Bcd @('/default', '{current}')
+        if ($r.Code -ne 0) { throw ('This computer''s own Windows could not be made the default again: ' + $r.Text) }
+    }
     $r = Invoke-Native $script:Bcd @('/delete', $EntryId)
     if ($r.Code -ne 0) { throw ('The boot entry could not be removed: ' + $r.Text) }
     $result.ok = $true; $result.removed = $true
@@ -1901,7 +1937,8 @@ function Get-PermanentCheckFacts {
     $volSpec = ''; $relPath = ''
     if ($current -match '(?m)^(?:osdevice|device)\s+vhd=\[([^\]]+)\]([^\r\n]+)') {
         $volSpec = $Matches[1].Trim()
-        $relPath = $Matches[2].Trim()
+        # Rule 346: bcdedit /v adds ",locate=custom:..." after the path.
+        $relPath = ($Matches[2] -replace ',locate=.*$', '').Trim()
     }
     if (-not $relPath) {
         [void]$blocks.Add('The boot virtual disk path could not be read from the current boot entry.')
@@ -2525,7 +2562,25 @@ function Invoke-CleanupPermanent {
     return $result
 }
 
+# Rule 431: loads what the steps use, so that a script started ahead is ready.
+# It only reads this computer's own Windows and never looks at a copy.
+function Initialize-Commands {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    [void](Get-Date)
+    $first = $clock.Elapsed.TotalSeconds
+    if (-not $WaitForGo) { return ('Windows PowerShell started in {0:N1} s ({2:N1} s of processor time) and its first command took {1:N1} s.' -f $script:Loaded, $first, $script:LoadedCpu) }
+    try { [void](Get-CimInstance -ClassName Win32_OperatingSystem); [void](Get-Volume -DriveLetter $env:SystemDrive.Substring(0, 1)); [void]('{}' | ConvertFrom-Json) } catch { }
+    return ('Windows PowerShell started in {0:N1} s ({3:N1} s of processor time), its first command took {1:N1} s and the others {2:N1} s.' -f $script:Loaded, $first, ($clock.Elapsed.TotalSeconds - $first), $script:LoadedCpu)
+}
+
 try {
+    $times = Initialize-Commands
+    if ($WaitForGo) {
+        [Console]::Out.WriteLine('@@ready'); [Console]::Out.Flush()
+        if ([Console]::In.ReadLine() -ne 'go') { exit 0 }
+        $times += ' This ran before the script was needed.'
+    }
+    Write-Log $times
     if ($Mode -eq 'Check' -or $Mode -eq 'Prepare') { Read-CopyDisks }
     switch ($Mode) {
         'Check' { $f = Get-CheckFacts; Write-Result ([ordered]@{ ok = $true; facts = $f }) }

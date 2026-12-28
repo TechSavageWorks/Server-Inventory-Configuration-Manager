@@ -94,17 +94,18 @@ func (a *application) handleReplTargets(response http.ResponseWriter, request *h
 			Address    string `json:"address"`
 			Thumbprint string `json:"thumbprint"`
 			Code       string `json:"code"`
+			TargetKey  string `json:"targetKey"`
 			Name       string `json:"name"`
 		}
 		if !decodeVMwareRequest(response, request, &input) {
 			return
 		}
-		defer func() { input.Code = "" }()
+		defer func() { input.Code, input.TargetKey = "", "" }()
 		switch input.Action {
 		case "add":
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			rec, err := targets.Add(ctx, input.Address, input.Thumbprint, input.Code, input.Name, false)
+			rec, err := targets.Add(ctx, input.Address, input.Thumbprint, input.Code, strings.TrimSpace(input.TargetKey), input.Name, false)
 			if err != nil {
 				writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 				return
@@ -163,6 +164,7 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 		return true
 	}
 	var body []byte
+	stopJob := "" // the cutover that a person stops with this request
 	timeout := 30 * time.Second
 	if subPath == "volsync" && request.Method == http.MethodGet && request.URL.Query().Get("dests") == "1" {
 		timeout = replLayoutTimeout
@@ -184,6 +186,10 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 					// paused cutover, from this console.
 					fields["by"], fields["console"] = signedInAccountName(), a.computerName
 					modified = true
+					if fields["action"] == lcActStop {
+						timeout = 20 * time.Second // the target answers at once or restarts
+						stopJob = strings.TrimSpace(fmt.Sprint(fields["job"]))
+					}
 				}
 				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
 					if link, ok := a.sourceLinkForAgent(agentVal); ok {
@@ -267,6 +273,13 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	}
 	q := request.URL.Query()
 	q.Del("target")
+	targets := a.replTargets()
+	if request.Method == http.MethodGet && targetID != "" && targets != nil {
+		if why := targets.awayText(targetID); why != "" {
+			writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": why})
+			return true
+		}
+	}
 	parent := context.Background()
 	if request.Method == http.MethodGet {
 		parent = request.Context()
@@ -274,12 +287,18 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	status, ct, respBody, pErr := client.Proxy(ctx, request.Method, subPath, q.Encode(), body)
+	if targetID != "" && targets != nil && timeout != replLayoutTimeout {
+		targets.noteAnswer(targetID, pErr)
+	}
+	if stopJob != "" {
+		a.jobLog(stopJob, "Live cutover: Stop the cutover was chosen here. %s", lcStopHeard(status, respBody, pErr))
+	}
 	if pErr != nil {
 		writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": "The target service did not answer: " + pErr.Error()})
 		return true
 	}
 	if request.Method == http.MethodPost && status >= 200 && status < 300 && targetID != "" {
-		if targets := a.replTargets(); targets != nil {
+		if targets != nil {
 			go targets.RefreshOne(context.Background(), targetID)
 		}
 	}
@@ -293,8 +312,56 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	return true
 }
 
-func volSyncPlanMatchesJob(plan *vsPlan, agentID, jobID string) bool {
-	return plan != nil && plan.Job != "" && plan.Job == jobID && (plan.Agent == "" || plan.Agent == agentID)
+// lcTargetHoldsPlan says whether the paired Target Service targetID holds
+// the job's bound drive plan (rule 337): asked just now, or as last read.
+func (a *application) lcTargetHoldsPlan(ctx context.Context, targetID, agentID, jobID string) bool {
+	targets := a.replTargets()
+	targetID = strings.TrimSpace(targetID)
+	if targets == nil || targetID == "" || jobID == "" {
+		return false
+	}
+	for _, row := range targets.List() {
+		if row.ID != targetID {
+			continue
+		}
+		if client, err := targets.Client(row.ID); err == nil {
+			if info, err := client.Info(ctx); err == nil {
+				return volSyncPlanMatchesJob(info.VolSyncPlan, agentID, jobID)
+			}
+		}
+		return row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agentID, jobID)
+	}
+	return false
+}
+
+// lcAgentAloneWhyNot says why the old server's agent must not cut a job over
+// by itself, or "" (rule 382). It stops the server's services and marks the
+// job cut over, but only the computer that holds the job's drive plan makes
+// the last copy of the drives and takes over.
+func (a *application) lcAgentAloneWhyNot(ctx context.Context, targetID, agentID string, spec replJobSpec) string {
+	if a.lcBoundPlan(agentID, spec.ID) != nil {
+		return lcHoldsDrives("this computer")
+	}
+	link := spec.Receiver
+	if targets := a.replTargets(); targets != nil {
+		why := targets.agentAloneWhyNot(ctx, strings.TrimSpace(targetID), agentID, spec.ID, link.Address, link.Thumbprint, func(ctx context.Context, id string) (replTargetInfo, error) {
+			client, err := targets.Client(id)
+			if err != nil {
+				return replTargetInfo{}, err
+			}
+			return client.Info(ctx)
+		})
+		if why != "" {
+			return why
+		}
+	}
+	if loc, ok := a.localTargetServiceClient(); ok && loc.thumbprint == vmNormalizeThumbprint(link.Thumbprint) {
+		ctx, cancel := context.WithTimeout(ctx, lcPlanAsk)
+		defer cancel()
+		info, err := loc.Info(ctx)
+		return lcPlanWhyNot("the Target Service on this computer", info, err, agentID, spec.ID)
+	}
+	return ""
 }
 
 func (a *application) watchRemoteLiveCutDNS(targetID, agentID, jobID string) {
@@ -329,6 +396,38 @@ func (a *application) watchRemoteLiveCutDNS(targetID, agentID, jobID string) {
 			return
 		}
 		time.Sleep(3 * time.Second)
+	}
+}
+
+// lcMovedAnswers closes the cutovers that this console still shows as running
+// once their moved server answers, and does the DNS step it would have done
+// on the target's last report (rule 446).
+func (a *application) lcMovedAnswers(agentID string, movedFor []string, at, booted time.Time) {
+	targets := a.replTargets()
+	if targets == nil {
+		return
+	}
+	for _, v := range targets.CloseMoved(agentID, movedFor, at, booted) {
+		a.vmwareLog("Live cutover of job %s: the target's last report did not arrive, but the moved server answers. The cutover is finished.", v.Job)
+		store := a.jobDNS()
+		if store == nil {
+			continue
+		}
+		entry := store.Get(agentID, v.Job)
+		if entry == nil {
+			continue
+		}
+		apply, wait := lcMovedDNS(v, entry.Settings.Enabled, entry.Status, time.Now())
+		if wait != "" {
+			store.Change(agentID, v.Job, func(s *jdStatus) { s.State, s.Message, s.At = cxWaiting, wait, time.Now().UTC() })
+			a.vmwareLog("Live cutover DNS step for job %s: %s", v.Job, wait)
+		}
+		if apply {
+			go func(job string) {
+				state, detail := a.jdAtCutover(agentID, job, "")
+				a.vmwareLog("Live cutover DNS step for job %s: %s %s", job, state, detail)
+			}(v.Job)
+		}
 	}
 }
 

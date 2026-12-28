@@ -370,6 +370,62 @@ func vmSameFile(a, b string) bool {
 	return os.SameFile(left, right)
 }
 
+// convertSourceName names a conversion's source: the file, or "disk 0 of this
+// computer" for a physical disk, whose path has no file name.
+func convertSourceName(path string) string {
+	if number := physicalDiskNumber(path); number != "" {
+		return "disk " + number + " of this computer"
+	}
+	return filepath.Base(path)
+}
+
+// physicalDiskNumber is the number in \\.\PhysicalDrive0, or "".
+func physicalDiskNumber(path string) string {
+	const physical = `\\.\physicaldrive`
+	path = strings.TrimSpace(path)
+	if len(path) > len(physical) && strings.HasPrefix(strings.ToLower(path), physical) {
+		return path[len(physical):]
+	}
+	return ""
+}
+
+// vmThisDiskName is how a disk of this computer describes itself, and so the
+// source its copy records hold (vmCopyState.Source).
+func vmThisDiskName(number string) string {
+	hostName, _ := os.Hostname()
+	return hostName + " disk " + number
+}
+
+// vmConvertTargetRefused says why a target cannot be used, from its name and
+// its copy record alone: a file name of another disk format, a file this
+// conversion did not make, or the unfinished copy of another disk.
+func vmConvertTargetRefused(source, target, format string) error {
+	extension, wanted, other := strings.ToLower(filepath.Ext(target)), "", ""
+	for _, item := range vmDiskFormatNames {
+		if item.ID == format {
+			wanted = item.Extension
+		} else if item.Extension == extension && other == "" {
+			other = item.Name
+		}
+	}
+	if other != "" && extension != wanted {
+		return fmt.Errorf("The file name ends in %s, but the chosen format is %s. Change the end of the name to %s, or choose another format", extension, vmDiskFormatTitle(format), wanted)
+	}
+	if _, err := os.Stat(target); err != nil {
+		return nil // a new file, or the conversion says what is wrong
+	}
+	state, err := loadVMCopyState(target)
+	if err != nil {
+		return fmt.Errorf("%s already exists and was not created by this conversion; choose a new file name so nothing is overwritten", target)
+	}
+	// The copy record names a physical disk as the disk describes itself, not
+	// by its path (rule 517).
+	if number := physicalDiskNumber(source); number != "" && state.Source != vmThisDiskName(number) {
+		return fmt.Errorf("%s was converted from %s, not %s. Choose a new target file", target, state.Source, vmThisDiskName(number))
+	}
+	return nil
+}
+
 // vmConvertSuggestedName is the default output name for a source.
 func vmConvertSuggestedName(sourcePath, format string) string {
 	base := filepath.Base(sourcePath)
@@ -384,6 +440,21 @@ func vmConvertSuggestedName(sourcePath, format string) string {
 		}
 	}
 	return base + extension
+}
+
+// vmConvertSuggestedTarget is that name beside the source, or another one when
+// it would be a file of the source itself (rule 527).
+func vmConvertSuggestedTarget(info vmDiskInfo, format string) string {
+	target := filepath.Join(filepath.Dir(info.Path), vmConvertSuggestedName(info.Path, format))
+	for _, written := range vmConvertTargetFiles(format, target) {
+		for _, file := range info.Chain {
+			if vmSameFile(file, written) {
+				extension := filepath.Ext(target)
+				return strings.TrimSuffix(target, extension) + "-converted" + extension
+			}
+		}
+	}
+	return target
 }
 
 func convertDoneMessage(result *vmConvertResult) string {

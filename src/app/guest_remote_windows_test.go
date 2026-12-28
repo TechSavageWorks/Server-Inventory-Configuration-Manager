@@ -119,6 +119,26 @@ func TestGuestRemoteRunsTheEngineThroughPowerShellRemoting(t *testing.T) {
 	} else if capture["Source"] == "vCenter" || strings.Contains(output, "Used the recording kept by the console") {
 		t.Fatalf("an older vCenter recording replaced the one Windows made on VMware:\n%s", output)
 	}
+	// The recording here came along with a clone: it shares no adapter with
+	// the console's recording of this VM, which wins although it is older
+	// (rule 570).
+	if adapters, ok := state["Adapters"].([]any); ok && len(adapters) > 0 {
+		for _, item := range adapters {
+			if adapter, ok := item.(map[string]any); ok {
+				adapter["MacAddress"] = "02-00-00-00-57-00"
+			}
+		}
+		full["CapturedAt"] = "2026-01-02T03:04:05Z"
+		other, _ := json.Marshal(full)
+		otherPath := filepath.Join(folder, "other.json")
+		if err := os.WriteFile(otherPath, other, 0600); err != nil {
+			t.Fatal(err)
+		}
+		envelope, output = run("localhost", "Status", otherPath, "", false)
+		if envelope["ok"] != true || !strings.Contains(output, "Used the recording kept by the console") {
+			t.Fatalf("a clone's recording was kept over this VM's own: %v\n%s", envelope["error"], output)
+		}
+	}
 	// Nothing but data is left behind in the guest.
 	temp, _ := filepath.Glob(filepath.Join(os.TempDir(), "SIMM-Guest-*"))
 	if len(temp) != 0 {

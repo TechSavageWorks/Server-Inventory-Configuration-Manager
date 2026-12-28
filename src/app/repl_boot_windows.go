@@ -66,7 +66,7 @@ func (replWindowsPlatform) bootRead(ctx context.Context, digest string) (bootRea
 	if err != nil {
 		return snapshot, err
 	}
-	if bootCall(ctx, bootNetworkScript, map[string]string{"mac": mac}, &snapshot) != nil {
+	if bootCall(ctx, bootNetworkScript, map[string]string{"mac": mac, "sample": "read"}, &snapshot) != nil {
 		return bootReading{}, errBootNetwork
 	}
 	if snapshot.Refused != "" {
@@ -199,9 +199,14 @@ function Read-BootLeases {
  }
  return [string[]]$found
 }
-function Read-BootNetwork {
+function Read-BootNetwork([object[]]$snapshot) {
+if($null -eq $snapshot){
  if((Read-BootLeases).Count){return [ordered]@{addresses=@();routes=@();dns=@()}}
  $list=@(Get-NetIPAddress -InterfaceIndex $idx | Sort-Object IPAddress)
+}else{
+if($null -ne $q.add -or $q.sample -cne 'read' -or !$snapshot.Count -or ($snapshot|Where-Object PrefixOrigin -eq 'Dhcp')){throw 'dynamic'}
+$list=@($snapshot|Sort-Object IPAddress)
+}
  $ips=@(foreach($v in $list){
   $ip=[ipaddress]$v.IPAddress
   if($ip.IsIPv6LinkLocal -or ($v.IPAddress -like '169.254.*' -and $v.PrefixOrigin -ne 'Manual')){continue}
@@ -225,8 +230,19 @@ function Read-BootNetwork {
 }
 $os=Get-CimInstance -ClassName Win32_OperatingSystem
 $started=$os.LastBootUpTime.ToUniversalTime().ToString('o')
+# Reuse one address enumeration only inside this read-only sample.
+# A lease, an application request and any later call use separate reads.
+$first=$null
+if($null -eq $q.add -and $q.sample -ceq 'read'){
+ $first=@(Get-NetIPAddress -InterfaceIndex $idx)
+}
+if($first.Count -gt 0 -and !($first|Where-Object PrefixOrigin -eq 'Dhcp')){
+ $leases=@()
+ $before=Read-BootNetwork -snapshot $first
+}else{
 $leases=@(Read-BootLeases)
 $before=Read-BootNetwork
+}
 }catch{
  $why=[string]$_.Exception.Message
  if($null -eq $q.add -and $why -in 'setup','exchange','adapter','dynamic','custom route','gateway'){

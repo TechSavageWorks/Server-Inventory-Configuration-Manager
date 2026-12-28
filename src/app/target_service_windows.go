@@ -245,7 +245,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.mu.Unlock()
 
 			isHyperV := vmHyperVHere()
-			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity"}
+			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity", "rollback-release", "start-copies", "stop-cutover", "restart-prepared"}
 			if isHyperV {
 				caps = append(caps, "failover")
 			}
@@ -253,14 +253,14 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.volsync.mu.Lock()
 			vsRunning := app.volsync.running
 			loadedPlan := app.vsLoadLocked()
-			hasCreds := vsServiceCanRunPlan(true, loadedPlan, app.volsync.password)
+			hasCreds := vsServiceCanRunPlan(true, loadedPlan, app.volsync.password) && app.volsync.signIns.Usable(loadedPlan, app.volsync.password, time.Now())
 			app.volsync.mu.Unlock()
 
 			app.boothere.mu.Lock()
 			bhRunning := app.boothere.running != ""
 			app.boothere.mu.Unlock()
 
-			lc := app.livecut.View()
+			lc := app.lcViewNow()
 			lcRunning := lc != nil && lc.Running
 
 			failoverCount := 0
@@ -287,13 +287,21 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				PermanentRecord: app.bhRefreshPermanentRecord(),
 				FailoverCount:   failoverCount,
 			}
-			info.Capabilities = append(info.Capabilities, "swap-precheck")
+			info.Capabilities = append(info.Capabilities, "swap-precheck", lcTimeCapability)
+			info.LiveCutAt = app.lcTimeNow()
+			vsNoteDestProblems(info.VolSyncPlan, vsCheckDest)
 			if vsFilesSystem(info.VolSyncPlan) {
 				app.sfCheckKick()
 				info.SwapCheck = app.sfCheckLoad()
 			}
 			if app.serviceMode {
 				info.StartupChecks = serviceHoldsStartupChecks(app.replConsole())
+				app.mu.Lock()
+				receiver := app.vmReceive.receiver
+				app.mu.Unlock()
+				if receiver != nil {
+					info.Receiving = receiver.Receiving()
+				}
 			}
 			if s := app.repl.service; app.serviceMode && s != nil {
 				info.MonitorVersion = rmProtocol
@@ -301,6 +309,9 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				info.Monitors, info.MonitorProblem = s.journal.snapshot()
 			}
 			writeJSON(w, http.StatusOK, info)
+			if line := app.lcReports.Fetched(req.RemoteAddr, lc); line != "" {
+				app.jobLog(lc.Job, "Live cutover: %s", line)
+			}
 
 		case "joblog":
 			// Rule 300: this target's lines of one job for the console's
@@ -435,6 +446,27 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				syncHolds()
 			}
 
+		case "rolled-back":
+			// Rule 344: a console's Roll back the move tells this target,
+			// so it removes its boot entry or files swap for the job and
+			// releases the copy it held, and the next round copies again.
+			if req.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
+				return
+			}
+			var in struct {
+				Job string `json:"job"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4*1024)).Decode(&in); err != nil || strings.TrimSpace(in.Job) == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The job is missing."})
+				return
+			}
+			note := app.lmCleanTarget(strings.TrimSpace(in.Job))
+			if syncHolds != nil {
+				syncHolds()
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "note": note})
+
 		case "failover":
 			app.handleReplFailover(w, req)
 			if req.Method == http.MethodPost && syncHolds != nil {
@@ -476,7 +508,15 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Update the console and source agent. A rehearsal cannot start a live cutover."})
 				return
 			}
-			if liveReq.Action != "" {
+			if liveReq.Action == lcActUnschedule {
+				if err := app.lcTimeCancel(strings.TrimSpace(liveReq.Agent), strings.TrimSpace(liveReq.Job)); err != nil {
+					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
+			if liveReq.Action != "" && liveReq.Action != lcActSchedule {
 				if !lcActionKnown(liveReq.Action) {
 					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown action."})
 					return
@@ -530,7 +570,19 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "No live drive copy plan on this target is linked to that job."})
 				return
 			}
-			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse, liveReq.FinalVerify); err != nil {
+			if liveReq.Action == lcActSchedule {
+				if liveReq.At == nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The time is missing."})
+					return
+				}
+				if err := app.lcTimeSet(agentID, jobID, plan, *liveReq.At, liveReq.FinalVerify); err != nil {
+					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "live": true})
+				return
+			}
+			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse, liveReq.OffStayed, liveReq.FinalVerify); err != nil {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}

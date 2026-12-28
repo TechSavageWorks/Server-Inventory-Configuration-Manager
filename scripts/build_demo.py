@@ -48,21 +48,7 @@ def build():
     tags = ''.join('<script src="%s"></script>\n' % asset(s) for s in scripts)
     i = h.index('<script>\n')
     h = h[:i] + tags + h[i:]
-    # Match the console's page handler. Install the frame after handling the
-    # outer page's CSP and script tags so the inner policy stays intact and
-    # the mock backend can never be loaded inside a practice session.
-    practice = (APP / 'job_practice.html').read_text(encoding='utf-8')
-    examples = (APP / 'job_practice_samples.js').read_text(encoding='utf-8')
-    for marker, text in (
-        ('<!--job-practice-page-->', practice),
-        ('/*job-practice-examples*/', examples +
-         '\n  window.__DEMO_INTERNAL__.bindPractice(practiceExamples, openJobPractice, renderJobPractice);'),
-    ):
-        if h.count(marker) != 1:
-            raise SystemExit('Missing or duplicate practice marker in the console: ' + marker)
-        h = h.replace(marker, text, 1)
     h = h.replace('<title>', '<title>Demo · ', 1)
-    h = h.replace('</head>', '<link rel="stylesheet" href="%s">\n</head>' % asset('simulator.css'), 1)
     return without_field_notes(h)
 
 

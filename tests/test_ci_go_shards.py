@@ -23,6 +23,15 @@ class ShardTests(unittest.TestCase):
                 for name in names:
                     self.assertEqual(bool(pattern.match(name)), name in part)
 
+    def test_every_pattern_fits_a_windows_command_line(self):
+        found = set()
+        for path in (ROOT / 'src' / 'app').glob('*_test.go'):
+            found.update(re.findall(r'^func (Test\w+)\(t \*testing\.T\)', path.read_text(encoding='utf-8'), re.M))
+        times = json.loads((ROOT / 'scripts' / 'ci-go-test-times.json').read_text(encoding='utf-8'))
+        for part in shards.shards(sorted(found), 4, times):
+            self.assertLess(len(shards.pattern(part)), 30000)
+            self.assertLess(len(shards.pattern(part)), len('|'.join(part)))
+
     def test_longest_tests_are_spread(self):
         times = {'TestA': 90, 'TestB': 80, 'TestC': 10, 'TestD': 10}
         split = shards.shards(list(times), 2, times)

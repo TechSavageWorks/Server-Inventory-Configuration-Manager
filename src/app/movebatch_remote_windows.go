@@ -25,9 +25,6 @@ func (a *application) mbRemoteReadyLocked(plan *mbPlan) string {
 	if inventory == nil {
 		return "Read " + plan.Server + " in Discovery to let this plan copy." + a.vcRememberHint(plan.Server)
 	}
-	if strings.EqualFold(inventory.ServerType, hypervServerType) {
-		return "A plan run against another Hyper-V host moves VMware VMs only."
-	}
 	if source := kvmSourceOfServerType(inventory.ServerType); source != "" {
 		if !kvmAgentless(source) {
 			return "VMs on " + kvmPlatformWords(source) + " move with the agent inside each VM: use Replicate servers for them."
@@ -35,7 +32,7 @@ func (a *application) mbRemoteReadyLocked(plan *mbPlan) string {
 		if a.kvm.Get(plan.Server) == nil {
 			return "Read " + plan.Server + " in Discovery again to let this plan copy: its account is kept only while the application runs."
 		}
-	} else if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !signedIn {
+	} else if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !strings.EqualFold(inventory.ServerType, hypervServerType) && !signedIn {
 		return "Sign in to " + plan.Server + " in Discovery again: the password is kept only while the application runs." + a.vcRememberHint(plan.Server)
 	}
 	if a.hvRemote.info == nil || !strings.EqualFold(a.hvRemote.host, plan.Settings.RemoteHost) {
@@ -115,9 +112,6 @@ func (t *mbHostTarget) remoteDisks(m vmMachine, vm *mbVM, copyLocal string) []st
 }
 
 func (t *mbHostTarget) remoteCheck(plan *mbPlan, vm *mbVM, m vmMachine) error {
-	if m.Source == vmSourceHyperV {
-		return errors.New("a plan run against another Hyper-V host moves VMware VMs only; run the plan on the target host for a Hyper-V VM")
-	}
 	hv, err := t.remoteHV(plan)
 	if err != nil {
 		return err
@@ -140,9 +134,6 @@ func (t *mbHostTarget) remoteCheck(plan *mbPlan, vm *mbVM, m vmMachine) error {
 
 func (t *mbHostTarget) remoteRound(ctx context.Context, plan *mbPlan, vm *mbVM, inventory *vmInventory, m vmMachine, cutover bool, throttle *vmThrottle, progress func(string, vmCopyProgress), log func(string)) (*vmMoveResult, error) {
 	a := t.a
-	if m.Source == vmSourceHyperV {
-		return nil, errors.New("a plan run against another Hyper-V host moves VMware VMs only")
-	}
 	hv, err := t.remoteHV(plan)
 	if err != nil {
 		return nil, err
@@ -290,7 +281,7 @@ func (t *mbHostTarget) remoteStartTest(ctx context.Context, plan *mbPlan, vm *mb
 		Lines []string `json:"lines"`
 	}
 	if err := t.a.runHVRemote(ctx, node, hv.user, hv.password, "Create", replFailoverScriptWith(hyperV, folder, copies, children, prebuilt), &created); err != nil {
-		return test, errors.New("the test VM was not made: " + err.Error() + ". End the test to remove what was made")
+		return test, errors.New("the test VM could not be made or started: " + err.Error() + ". End the test to remove what was made")
 	}
 	id, err := hvRemoteCreatedID(created.Lines, hyperV)
 	if err != nil {

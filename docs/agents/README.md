@@ -475,6 +475,11 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [308](rules/301-310.md#rule-308) | The moved server's first start fixes its drive letters, clock and replication by itself |
 | [309](rules/301-310.md#rule-309) | Every migration ends with automatic checks and fixes on the moved server |
 | [310](rules/301-310.md#rule-310) | Finish the move removes the way back only when asked, or by itself after N days with passing checks |
+
+## Rules 311–320
+
+| Rule | Title |
+|---|---|
 | [311](rules/311-320.md#rule-311) | Dynamic-disk and folder-mounted drives, the old CD letter and the last good backup are part of the moved server's first start |
 | [312](rules/311-320.md#rule-312) | The Plans list's tiles are the stage strip: Discover, Plan, Replicate, Cut over, Verify, with need-you counts |
 | [313](rules/311-320.md#rule-313) | A moved domain controller's first start needs no crash, keeps time and replication honest, and the files method works on Server Core |
@@ -485,6 +490,11 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [318](rules/311-320.md#rule-318) | A DHCP-only adapter is restored, and every startup refusal says why |
 | [319](rules/311-320.md#rule-319) | A refused Allow test client or Open says why and what to do |
 | [320](rules/311-320.md#rule-320) | A return closes on a Hyper-V proof of the same destination VM |
+
+## Rules 321–330
+
+| Rule | Title |
+|---|---|
 | [321](rules/321-330.md#rule-321) | A workgroup server's application check runs on the server itself |
 | [322](rules/321-330.md#rule-322) | Each Plans row shows its stage, and its details open with the stage path |
 | [323](rules/321-330.md#rule-323) | Screens follow the Stage Design standards; Plans is the first screen in that look |
@@ -494,3 +504,249 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [327](rules/321-330.md#rule-327) | A copied disk's running marker is not an unclean stop |
 | [328](rules/321-330.md#rule-328) | Client isolation names a machine problem before an address problem |
 | [329](rules/321-330.md#rule-329) | Nothing on the old server writes after the final copy |
+| [330](rules/321-330.md#rule-330) | A fold the user opens is a right-side drawer, never a dropdown |
+
+## Rules 331–340
+
+| Rule | Title |
+|---|---|
+| [331](rules/331-340.md#rule-331) | No practice or simulated migrations in the app |
+| [332](rules/331-340.md#rule-332) | The updater works like Network Toolkit's |
+| [333](rules/331-340.md#rule-333) | One reviewed rehearsal on one isolated Windows pair |
+| [334](rules/331-340.md#rule-334) | The agent's job records survive a power cut |
+| [335](rules/331-340.md#rule-335) | One failed state answer never closes the application |
+| [336](rules/331-340.md#rule-336) | A remote-target job's drives copy on its target, and start by themselves |
+| [337](rules/331-340.md#rule-337) | A remote-target live cutover can be continued after the old server is off |
+| [338](rules/331-340.md#rule-338) | Client shares are read-only during the final copy |
+| [339](rules/331-340.md#rule-339) | A moved server with no address gets its old address back from the agent |
+| [341](rules/341-350.md#rule-341) | Keeping the old hardware identity is an opt-in |
+| [342](rules/341-350.md#rule-342) | The live capture driver is lab only until Microsoft signs it |
+| [343](rules/341-350.md#rule-343) | Live capture streams writes between rounds |
+| [344](rules/341-350.md#rule-344) | Roll back the move releases the target's copy, also on a remote target |
+| [345](rules/341-350.md#rule-345) | The moved server's address restart starts the moved server again |
+| [346](rules/341-350.md#rule-346) | Finish the move of a moved server that runs from a copy is Make it permanent |
+| [347](rules/341-350.md#rule-347) | Make it permanent copies from a drive letter and reads the GPT partition ID at 48 |
+| [348](rules/341-350.md#rule-348) | Make it permanent skips App Execution Aliases and moves an undeletable copy aside |
+| [349](rules/341-350.md#rule-349) | Make it permanent leaves out root items by full path |
+| [350](rules/341-350.md#rule-350) | List headers and the sort bar stay pinned; column grips never flicker |
+| [351](rules/351-360.md#rule-351) | Build & Move: one door to move, a tool for each thing you build |
+| [352](rules/351-360.md#rule-352) | Make it permanent falls back to the copied Windows' own bcdboot and logs every attempt |
+| [353](rules/351-360.md#rule-353) | Paths under a volume root keep the separator after the drive |
+| [354](rules/351-360.md#rule-354) | The moved server's start time comes from its own Windows; stale page notices clear |
+| [355](rules/351-360.md#rule-355) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |
+| [355](rules/351-360.md#rule-355) | A confirmation dialog's button says what it is waiting on |
+| [356](rules/351-360.md#rule-356) | Plan settings' count tiles show those VMs in Jobs; a finished plan never asks for its source |
+| [357](rules/351-360.md#rule-357) | Drawers, windows, menus and tabs open with a gentle animation, never on slower computers |
+| [358](rules/351-360.md#rule-358) | A domain controller moves with its directory running, its after-cutover checks read right and its rollback finishes; a Windows-only virtual disk copy is ready to cut over |
+| [359](rules/351-360.md#rule-359) | The other DCs' SYSVOL replication is checked before and after a DC moves, with Start it |
+| [360](rules/351-360.md#rule-360) | The Replica checks dialog keeps one row of day toggles, lined-up inputs and a pinned footer |
+| [361](rules/361-370.md#rule-361) | The offline fix-up's startup lines carry the whole command, and a test runs them |
+| [362](rules/361-370.md#rule-362) | A rollback says what it left when the original was not started |
+| [363](rules/361-370.md#rule-363) | The idle close waits for running work |
+| [364](rules/361-370.md#rule-364) | Plan settings explains itself: purpose, progress, setting cards and grouped actions |
+| [365](rules/361-370.md#rule-365) | An unset time never reaches the page as a time: API replies leave zero times out, and platform VM checks need a real time |
+| [366](rules/361-370.md#rule-366) | Every typed confirmation goes through the shared tick-box helpers, and a test keeps it that way |
+| [367](rules/361-370.md#rule-367) | An isolated cutover sends the current client access version |
+| [368](rules/361-370.md#rule-368) | Network now counts only real network links |
+| [369](rules/361-370.md#rule-369) | What is typed on a VM's Move tab stays with that VM |
+| [370](rules/361-370.md#rule-370) | The replication job editor shows only this job's drives and old server |
+| [371](rules/371-380.md#rule-371) | A live server job in a migration plan follows the plan's shared settings |
+| [372](rules/371-380.md#rule-372) | Security that adds work is opt-in: one "Stricter security" setting, off by default |
+| [373](rules/371-380.md#rule-373) | The application's own window always opens: known by its launch key, never by its browser process |
+| [374](rules/371-380.md#rule-374) | An update is tested by downloading it with the version being released |
+| [375](rules/371-380.md#rule-375) | One press of Update agent ends in an updated agent, also while a job copies continuously |
+| [376](rules/371-380.md#rule-376) | Ask the service itself before saying that its update failed |
+| [377](rules/371-380.md#rule-377) | A password the cutover needs is asked for early, and in the Cut over window |
+| [378](rules/371-380.md#rule-378) | A server that is away never stalls the page or closes the application |
+| [379](rules/371-380.md#rule-379) | A press is answered at once, and a background check never takes a button away |
+| [380](rules/371-380.md#rule-380) | Every agent update restarts within seconds, and an old recovery point says why |
+| [381](rules/381-390.md#rule-381) | A row never hides what a job needs, and never guesses about an agent |
+| [382](rules/381-390.md#rule-382) | The old server's agent never cuts a live move over alone |
+| [383](rules/381-390.md#rule-383) | After a rollback the next copy compares every file |
+| [384](rules/381-390.md#rule-384) | A bulk Cut over runs a live server move where its drives are |
+| [385](rules/381-390.md#rule-385) | Position 0 of a change journal is a position |
+| [386](rules/381-390.md#rule-386) | A live move's target keeps the time of its cutover |
+| [387](rules/381-390.md#rule-387) | A drive that quick copies keep current is never "Behind" |
+| [388](rules/381-390.md#rule-388) | An older Target Service is updated with one press on the job |
+| [389](rules/381-390.md#rule-389) | After a rollback the whole compare runs before the old server stops |
+| [390](rules/381-390.md#rule-390) | An answer about the replacement holds while only the original server changes |
+| [391](rules/391-400.md#rule-391) | A cutover of several servers says why one did not start |
+| [392](rules/391-400.md#rule-392) | A live cutover lets the running round finish before anything stops |
+| [393](rules/391-400.md#rule-393) | The updater looks and works like NoCap's |
+| [394](rules/391-400.md#rule-394) | The log says where a cutover's time goes |
+| [395](rules/391-400.md#rule-395) | The drive copies never send a missing or refused password |
+| [396](rules/391-400.md#rule-396) | A cutover sends and compares what is missing before anything stops |
+| [397](rules/391-400.md#rule-397) | After a rollback, files the moved server may have changed are copied again |
+| [398](rules/391-400.md#rule-398) | A rollback stays finishable until the target knows of it |
+| [399](rules/391-400.md#rule-399) | A set cutover starts from a paused job too, and says so when it did not |
+| [400](rules/391-400.md#rule-400) | The copy is read back before the services stop, then only what was written since |
+| [401](rules/401-410.md#rule-401) | After a rollback the target's own change journal names files that were still open |
+| [402](rules/401-410.md#rule-402) | A press turns on the change journal of a drive on the old server |
+| [403](rules/401-410.md#rule-403) | Continue asks the old server only what it must, and Prepare starts after the first quiet check |
+| [404](rules/401-410.md#rule-404) | The expected downtime comes from what this job really took |
+| [405](rules/401-410.md#rule-405) | Every press of a password answers, and a saved one can be forgotten |
+| [406](rules/401-410.md#rule-406) | A pause costs neither the comparison after a rollback nor downtime |
+| [407](rules/401-410.md#rule-407) | Cut over waits for answers that are not there yet |
+| [408](rules/401-410.md#rule-408) | A cutover missed while the application was closed asks first |
+| [409](rules/401-410.md#rule-409) | An update never changes the old VM of an earlier cutover by itself |
+| [410](rules/401-410.md#rule-410) | A missed live cutover is an open alert |
+| [411](rules/411-420.md#rule-411) | Change tracking that a check turned off comes back by itself |
+| [412](rules/411-420.md#rule-412) | A server restored from a checkpoint or backup is compared whole |
+| [413](rules/411-420.md#rule-413) | Tasks keep their place when a job is paused |
+| [414](rules/411-420.md#rule-414) | A cutover finishes a round that was paused in the middle |
+| [415](rules/411-420.md#rule-415) | The expected downtime ends when the services are back |
+| [416](rules/411-420.md#rule-416) | A file that stays open is read every round |
+| [417](rules/411-420.md#rule-417) | Everything is compared shortly before a cutover, or in its last round |
+| [418](rules/411-420.md#rule-418) | The end of a change journal that was cut off is found through its holes |
+| [419](rules/411-420.md#rule-419) | Folder lists are compared every round |
+| [420](rules/411-420.md#rule-420) | The final drive copy takes files that a running program still holds open |
+| [421](rules/421-430.md#rule-421) | A pass that compares every file copies what the journal names, whatever the time says |
+| [422](rules/421-430.md#rule-422) | A member server gets its address back a minute after its start |
+| [423](rules/421-430.md#rule-423) | The after-cutover checks go by the target's record of the cutover |
+| [424](rules/421-430.md#rule-424) | A plain job's cutover compares everything before the services stop |
+| [425](rules/421-430.md#rule-425) | A change journal that is too short says so and has one button |
+| [426](rules/421-430.md#rule-426) | Page files read as free space in disk copies |
+| [427](rules/421-430.md#rule-427) | A stop during a write does not cost a round its place |
+| [428](rules/421-430.md#rule-428) | Only one open copy of the application works on a data folder |
+| [429](rules/421-430.md#rule-429) | Comparing first does not cancel the read after the restart |
+| [430](rules/421-430.md#rule-430) | A named SQL instance that cannot be looked up is not a failed instance |
+| [431](rules/431-440.md#rule-431) | The preparation script is loaded while the old server shuts down |
+| [432](rules/431-440.md#rule-432) | Only a copied file that cannot be read fails the read after the restart |
+| [433](rules/431-440.md#rule-433) | The Cut over window warns when the last copy reads a whole disk |
+| [434](rules/431-440.md#rule-434) | Windows is asked which files are in use when the journal does not go back far enough |
+| [435](rules/431-440.md#rule-435) | Clusters reserved behind the change journal's last record are read |
+| [436](rules/431-440.md#rule-436) | The agent makes a small change journal larger by itself |
+| [437](rules/431-440.md#rule-437) | The app says how long the old server's services are down |
+| [438](rules/431-440.md#rule-438) | Permissions are compared before the stop when the last comparison cannot count |
+| [439](rules/431-440.md#rule-439) | A version-only change reuses the Windows pass of the tree it came from |
+| [440](rules/431-440.md#rule-440) | Drive Toolkit, a separate program: moves Windows to a new drive, extends drives, moves partitions |
+| [441](rules/441-450.md#rule-441) | A live cutover spends no time on waits of its own |
+| [442](rules/441-450.md#rule-442) | Drive Toolkit asks each drive for its own health report and warns before copying |
+| [443](rules/441-450.md#rule-443) | Drive Toolkit shows what uses a drive's space and cleans up only what is ticked |
+| [444](rules/441-450.md#rule-444) | Drive Toolkit brings what changed since the copy over before it switches drives |
+| [445](rules/441-450.md#rule-445) | A roll back asks only what nobody knows, and takes effect at once |
+| [446](rules/441-450.md#rule-446) | A cutover whose last report never arrived ends on the moved server's own word |
+| [447](rules/441-450.md#rule-447) | A person can stop a cutover at any moment before the restart |
+| [448](rules/441-450.md#rule-448) | Drive Toolkit reads the drive's file table and shows one scan as map, rings, folders, files, types, age and changes |
+| [449](rules/441-450.md#rule-449) | Drive Toolkit's partition tools: one page, a preview, protected partitions, tested on virtual disks |
+| [450](rules/441-450.md#rule-450) | Drive Toolkit's organizing tools: a list first, checked moves, always an undo, protected folders |
+| [451](rules/451-460.md#rule-451) | A button in Tasks never moves because the state changed |
+| [452](rules/451-460.md#rule-452) | Drive Toolkit finishes a copy that stopped: the last step repeats itself, and Continue keeps what was copied |
+| [453](rules/451-460.md#rule-453) | Drive Toolkit's map: two levels, whole names, one Everything else block; a drive is scanned once while the app is open |
+| [454](rules/451-460.md#rule-454) | Drive Toolkit's Space page looks through folders too, kept and shown like drives |
+| [455](rules/451-460.md#rule-455) | Drive Toolkit opens without administrator rights; Restart as administrator, and a setting to always start that way |
+| [456](rules/451-460.md#rule-456) | Drive Toolkit's Space page: choices for map, columns and units in one place; files with several names count once, and the app explains it |
+| [457](rules/451-460.md#rule-457) | Drive Toolkit's Space page: closed folders are named as such; a folder shows its size with each file once and with every name |
+| [458](rules/451-460.md#rule-458) | Drive Toolkit renames files and folders with a list of changes, a tick for each name, and what lies deeper first |
+| [459](rules/451-460.md#rule-459) | Drive Toolkit has Windows write out its settings right before every snapshot |
+| [460](rules/451-460.md#rule-460) | Drive Toolkit moves a folder and leaves a link, whole or not at all; creates, finds, repairs and removes links |
+| [461](rules/461-470.md#rule-461) | Drive Toolkit reads a drive only after a button is pressed: no scan or list at startup |
+| [462](rules/461-470.md#rule-462) | Drive Toolkit's finest map draws all that fits, and its pale blocks say what they stand for |
+| [463](rules/461-470.md#rule-463) | A Drive Toolkit release tests what changed: no Windows move in a VM for other changes, nothing twice |
+| [464](rules/461-470.md#rule-464) | Drive Toolkit asks Windows for all drives at once and shows them before their details; changes are checked fresh |
+| [465](rules/461-470.md#rule-465) | Drive Toolkit reads and copies several things at once where the drive gains from it; every check stays |
+| [466](rules/461-470.md#rule-466) | Drive Toolkit's Activity page shows live which drive is busy, with which programs and files, and why |
+| [467](rules/461-470.md#rule-467) | Publish verified SIMM fixes as stable updates when ready |
+| [468](rules/461-470.md#rule-468) | A drive that already holds a copy of this Windows leads with keeping it |
+| [469](rules/461-470.md#rule-469) | Every Drive Toolkit release is published first and then tested in full |
+| [470](rules/461-470.md#rule-470) | Drive Toolkit keeps one readable log of everything it did |
+| [471](rules/471-480.md#rule-471) | Drive Toolkit says when a drive keeps freezing |
+| [472](rules/471-480.md#rule-472) | Every page of Drive Toolkit has a way back |
+| [473](rules/471-480.md#rule-473) | Every page of Drive Toolkit stays open while work runs |
+| [474](rules/471-480.md#rule-474) | A drive copied as files leaves out Windows' own app shortcuts, and only those |
+| [475](rules/471-480.md#rule-475) | Extend Windows drive works on Windows Server 2012 and 2012 R2 |
+| [476](rules/471-480.md#rule-476) | A drive the application mounted in its own folder is a receiving drive like any other |
+| [477](rules/471-480.md#rule-477) | The final copy doesn't wait for files that Windows holds open |
+| [478](rules/471-480.md#rule-478) | The target server restarts by itself only when the person chose that |
+| [479](rules/471-480.md#rule-479) | A Windows error is explained first and kept whole under Details |
+| [480](rules/471-480.md#rule-480) | The domain trust of a moved server is tried again before it is called broken |
+| [481](rules/481-490.md#rule-481) | Nothing copies back over the new server after an Undo |
+| [482](rules/481-490.md#rule-482) | Sync now copies the drives too, from every page |
+| [483](rules/481-490.md#rule-483) | The last shadow copy has the last settings of Windows |
+| [484](rules/481-490.md#rule-484) | A share keeps its comment when its permissions change |
+| [485](rules/481-490.md#rule-485) | A cutover waits for a running copy, and a stopped one says that the old server is still down |
+| [486](rules/481-490.md#rule-486) | Another server's drives on a target are replaced only after a question |
+| [487](rules/481-490.md#rule-487) | A job's form never shows another job's drives as its own |
+| [488](rules/481-490.md#rule-488) | The choice confirmed with a cutover is not a change since the review |
+| [489](rules/481-490.md#rule-489) | A failover's DNS record is short-lived, and Undo gives the old one its own lifetime |
+| [490](rules/481-490.md#rule-490) | The reverse record is removed before its A record, so Undo puts it back |
+| [491](rules/491-500.md#rule-491) | A shadow copy is asked for again when the Windows service stopped |
+| [492](rules/491-500.md#rule-492) | The pane on the right never pushes the list down; a tab's menu is as wide as its text |
+| [493](rules/491-500.md#rule-493) | A cutover that a person stopped shows Stopped, not Failed |
+| [494](rules/491-500.md#rule-494) | A Catch up of Drive Toolkit reads only what changed |
+| [495](rules/491-500.md#rule-495) | A catch-up turns the computer off, or says why it did not |
+| [496](rules/491-500.md#rule-496) | After a folder failover the domain lets the new server answer for the old name |
+| [497](rules/491-500.md#rule-497) | An older target offers Update target, with or without a job |
+| [498](rules/491-500.md#rule-498) | Extending says how much to add; free space in the Space map folds; numbers in lists are never cut |
+| [499](rules/491-500.md#rule-499) | SQL reads end in New migration, and AUTO_CLOSE has its fix beside it |
+| [500](rules/491-500.md#rule-500) | VMs move between two Hyper-V hosts from a third computer |
+| [501](rules/501-510.md#rule-501) | A plan that waits for its old host says it isn't copying, and Hyper-V hosts are read again by themselves |
+| [502](rules/501-510.md#rule-502) | After a cutover or a time set for it, every place says what really happened |
+| [503](rules/501-510.md#rule-503) | The Target Service on this computer follows an app update, after the running copy round |
+| [504](rules/501-510.md#rule-504) | New migration and Jobs go by the host as it is now |
+| [505](rules/501-510.md#rule-505) | Servers in Discovery keeps a whole first row above its details |
+| [506](rules/501-510.md#rule-506) | SQL moves are in every record, and Needs you scrolls as one |
+| [507](rules/501-510.md#rule-507) | A SQL copy goes on by itself after a restart or a failed log copy |
+| [508](rules/501-510.md#rule-508) | The Target Service starts before the application receives itself |
+| [509](rules/501-510.md#rule-509) | A server job after its cutover: no empty place in Tasks, no old line, a green step 3 |
+| [510](rules/501-510.md#rule-510) | PDF printing, share cutover message, Server 2025 driver names and firmware |
+| [511](rules/511-520.md#rule-511) | Small faults: share check rows, physical disk reads, due SQL cutovers, kept errors |
+| [512](rules/511-520.md#rule-512) | Each plan keeps how its own one-off task ended |
+| [513](rules/511-520.md#rule-513) | A failed SQL cutover that left the old database offline goes on only with Roll back |
+| [514](rules/511-520.md#rule-514) | Administrator rights are asked for once; no endless new copies |
+| [515](rules/511-520.md#rule-515) | SQL databases whose name is taken move under another name; clear roll back tick |
+| [516](rules/511-520.md#rule-516) | A SQL roll back that did not go through names the server to check |
+| [517](rules/511-520.md#rule-517) | A copy of a disk of this computer goes on after a stop |
+| [518](rules/511-520.md#rule-518) | Kept free for the native window branch |
+| [519](rules/511-520.md#rule-519) | The console starts a stopped agent wherever it can |
+| [520](rules/511-520.md#rule-520) | One-off tasks in Jobs: counted once, stopped is not Needs you |
+| [521](rules/521-530.md#rule-521) | Reading the same SQL Servers again keeps every choice |
+| [522](rules/521-530.md#rule-522) | The steps of a SQL move share one PowerShell |
+| [523](rules/521-530.md#rule-523) | A job whose agent doesn't answer looks neither up to date nor ready |
+| [524](rules/521-530.md#rule-524) | A one-off task run again from an earlier plan's row belongs to that plan |
+| [525](rules/521-530.md#rule-525) | While both SQL Servers are read again, nothing starts from the old state |
+| [526](rules/521-530.md#rule-526) | A SQL roll back asks the old server before the new database goes offline |
+| [527](rules/521-530.md#rule-527) | Convert disk images never suggests its source, and shows a plan only its own result |
+| [528](rules/521-530.md#rule-528) | A stopped agent says so everywhere, and is started again as often as it stops |
+| [529](rules/521-530.md#rule-529) | Check for updates always checks when a person presses it |
+| [530](rules/521-530.md#rule-530) | The update window names a running step before anyone presses Install |
+| [531](rules/531-540.md#rule-531) | Build Hyper-V hosts finishes on a server without a domain |
+| [532](rules/531-540.md#rule-532) | Disk to send follows the last conversion, never stays on the original |
+| [533](rules/531-540.md#rule-533) | A SQL database whose roll back moved nothing shows Waiting, not Failed |
+| [534](rules/531-540.md#rule-534) | Tasks shows the only thing that ticked rows can do first |
+| [535](rules/531-540.md#rule-535) | An agent that stops in the middle of a round ends that round, and is started again soon |
+| [536](rules/531-540.md#rule-536) | Small faults found with the signed 3.6.87 |
+| [537](rules/531-540.md#rule-537) | After its start the application asks how moved SQL databases are |
+| [538](rules/531-540.md#rule-538) | Nothing that has ended looks as if it still runs |
+| [539](rules/531-540.md#rule-539) | Full screen of the VM console asks for the page, not for the dialog |
+| [540](rules/531-540.md#rule-540) | A share cutover names the permissions that did not carry over |
+| [541](rules/541-550.md#rule-541) | A read counts as done only when it has ended well |
+| [542](rules/541-550.md#rule-542) | A SQL cutover without an answer from the old server counts as holding the database |
+| [543](rules/541-550.md#rule-543) | Picking a row never moves the rows of a list |
+| [544](rules/541-550.md#rule-544) | Small display faults found with 3.6.88 |
+| [545](rules/541-550.md#rule-545) | Moving a server live: a list of one account, and one row for the whole move |
+| [546](rules/541-550.md#rule-546) | A right-click menu holds only the actions of the clicked row |
+| [547](rules/541-550.md#rule-547) | One button allows the sign-in to one server outside a domain, and it is taken back |
+| [548](rules/541-550.md#rule-548) | A share migration's row opens its own History and says what to check |
+| [549](rules/541-550.md#rule-549) | SQL log shipping finds its own backups that the old server never recorded |
+| [550](rules/541-550.md#rule-550) | The step that waits for the user is the next step in Jobs, not Log |
+| [551](rules/551-560.md#rule-551) | Start agent and Pair again accept the current sign-in outside a domain |
+| [552](rules/551-560.md#rule-552) | Resume and cut over in Jobs never shuts a server down on one press |
+| [553](rules/551-560.md#rule-553) | Start agent never installs over a server that only gives no answer |
+| [554](rules/551-560.md#rule-554) | A moved website keeps its HTTPS certificate, and a list of one is still a list |
+| [555](rules/551-560.md#rule-555) | Looking at a server never replaces a finished move, and Copy again keeps the stopped sites |
+| [556](rules/551-560.md#rule-556) | A restore goes only to the server it was checked for |
+| [557](rules/551-560.md#rule-557) | Start asks the new SQL Server again for the names |
+| [558](rules/551-560.md#rule-558) | A slow fill of the drive is no copy without the agent |
+| [559](rules/551-560.md#rule-559) | Copy again asks before it gives up a working SQL copy |
+| [560](rules/551-560.md#rule-560) | A refused sign-in keeps the package and offers its fix |
+| [561](rules/561-570.md#rule-561) | A held SQL database has no missed cutover |
+| [562](rules/561-570.md#rule-562) | A failed SQL log copy keeps its last time and says when it tries again |
+| [563](rules/561-570.md#rule-563) | Start agent opens no form when its sign-in is enough |
+| [564](rules/561-570.md#rule-564) | One row per server in New migration, whole labels in Plan settings |
+| [565](rules/561-570.md#rule-565) | A package folder without a check says so and can be checked |
+| [566](rules/561-570.md#rule-566) | A Hyper-V host read during a copy keeps the VM's disks |
+| [567](rules/561-570.md#rule-567) | Sync now and Test failover say started, not done |
+| [568](rules/561-570.md#rule-568) | An adapter that is off on the old host stays off |
+| [569](rules/561-570.md#rule-569) | A cutover that stopped says that the server is off |
+| [570](rules/561-570.md#rule-570) | A recording of network settings belongs to one VM |

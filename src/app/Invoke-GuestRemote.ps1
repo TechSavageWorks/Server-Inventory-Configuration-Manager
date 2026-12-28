@@ -85,7 +85,14 @@ $insideGuest = {
                 else {
                     $existing = $null
                     try { $existing = (Get-Content -LiteralPath $capturePath -Raw) | ConvertFrom-Json } catch { }
+                    # A clone carries the recording of the server it was made
+                    # from. One that shares no adapter with the console's
+                    # recording of this VM is another machine's.
+                    $offeredMacs = @(@($offered.State.Adapters) | ForEach-Object { ([string]$_.MacAddress).Replace('-', '').Replace(':', '').ToUpper() } | Where-Object { $_ })
+                    $existingMacs = @()
+                    if ($existing -and $existing.State) { $existingMacs = @(@($existing.State.Adapters) | ForEach-Object { ([string]$_.MacAddress).Replace('-', '').Replace(':', '').ToUpper() } | Where-Object { $_ }) }
                     if (-not $existing) { $use = $true }
+                    elseif ($offeredMacs.Count -gt 0 -and $existingMacs.Count -gt 0 -and @($offeredMacs | Where-Object { $existingMacs -contains $_ }).Count -eq 0) { $use = $true }
                     elseif ([string]$offered.Source -eq 'vCenter' -and $existing.State -and $existing.State.Platform -and [string]$existing.State.Platform.Name -and [string]$existing.State.Platform.Name -ne 'VMware') {
                         # The recording here was made after the move (on the
                         # new platform), so it holds the new hardware's

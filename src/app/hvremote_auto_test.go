@@ -66,7 +66,7 @@ func TestPlanHostWaitTextNamesTheHostForThePage(t *testing.T) {
 			t.Errorf("wait text = %q", text)
 		}
 	}
-	if !strings.Contains(texts[3], "Access is denied") || !strings.Contains(texts[1], "current sign-in") {
+	if !strings.Contains(texts[3], "refused the account") || !strings.Contains(texts[1], "current sign-in") {
 		t.Fatalf("texts = %q", texts)
 	}
 }
@@ -176,5 +176,28 @@ func TestVSphereTaskWaitsOutlastTheCallLimit(t *testing.T) {
 	}
 	if !vmSOAPLongPoll([]byte(`<WaitForUpdates xmlns="urn:vim25">`)) || vmSOAPLongPoll([]byte(`<RetrievePropertiesEx>`)) {
 		t.Fatal("long poll detection")
+	}
+}
+
+// Windows' own paragraph never fills the wait text or is cut inside it: it
+// goes under Details, whole (rule 479).
+func TestPlanHostWaitTextKeepsWindowsWordsForDetails(t *testing.T) {
+	const raw = "Connecting to remote server vm-host.example.com failed with the following error message : The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting. Use winrm.cmd to configure TrustedHosts."
+	long := strings.Repeat("Something new went wrong on that host. ", 20)
+	for _, failed := range []string{raw, hvRemoteFriendlyError(raw), long, "Access is denied.", "WinRM cannot complete the operation."} {
+		last := hvAutoTry{Failed: failed}
+		text, details := hvRemoteWaitText("vm-host.example.com", last, ""), hvWaitDetails(last)
+		if strings.Contains(text, "…") || strings.Contains(text, "TrustedHosts") || len(text) > 420 || !strings.HasPrefix(text, "Connect to the Hyper-V host vm-host.example.com below: ") {
+			t.Errorf("wait text = %q", text)
+		}
+		if want := strings.TrimSpace(failed); details != want && details != raw {
+			t.Errorf("details = %q", details)
+		}
+	}
+	if text := hvRemoteWaitText("vm-host.example.com", hvAutoTry{Failed: "The disk is gone."}, ""); !strings.Contains(text, "failed (The disk is gone)") {
+		t.Errorf("a short reason stays in the text: %q", text)
+	}
+	if twice := hvRemoteFriendlyError(hvRemoteFriendlyError(raw)); strings.Count(twice, "did not let this computer sign in") != 1 {
+		t.Errorf("said twice: %q", twice)
 	}
 }

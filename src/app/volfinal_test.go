@@ -421,6 +421,7 @@ func TestReadSweepReadsEveryCopiedFile(t *testing.T) {
 	prev := vsSweepRoot
 	vsSweepRoot = func(string) string { return dir }
 	t.Cleanup(func() { vsSweepRoot = prev })
+	sweepMovedAt(t, time.Time{}) // not a moved server: every file counts
 	st := vsSweepStart(vsSweepRequest{Start: true, Drives: []string{"E"}})
 	if st.State != "running" {
 		t.Fatalf("start %+v", st)
@@ -455,5 +456,69 @@ func TestCutoverEstimateUsesJournalChangesNotTheWalk(t *testing.T) {
 	}
 	if journal.TotalSec >= walk.TotalSec/4 || !strings.Contains(journal.Basis, "change journal") || journal.Insufficient {
 		t.Fatalf("journal estimate %d (%s) vs walk %d", journal.TotalSec, journal.Basis, walk.TotalSec)
+	}
+}
+
+// Rule 420: open files that nothing else names are copied, each once.
+func TestOpenFilesAreCopiedOnce(t *testing.T) {
+	got := vsFinalOpenOnly([]string{`Logs\app.log`, `logs\APP.log`, `Data\changed.db`, `Data\last.mdf`, `pagefile.sys`, `System Volume Information\x`, `bad. \x`},
+		[]vsChange{{Path: `data\Changed.db`}}, []string{`Data\LAST.mdf`}, false)
+	if len(got) != 1 || got[0] != `Logs\app.log` {
+		t.Fatalf("%q", got)
+	}
+}
+
+// Rule 421: what the journal names is copied again by a pass that compares
+// every file, from the newest position whose changes are on the target.
+func TestAWholeCompareTakesWhatTheJournalNames(t *testing.T) {
+	got := vsNamedFiles(vsJournalReply{Changes: []vsChange{
+		{Path: `data\b.bin`, Reason: vsUsnDataOverwrite | vsUsnClose},
+		{Path: `data\new.txt`, Reason: vsUsnRenameNew},
+		{Path: `data\acl.txt`, Reason: vsUsnSecurity | vsUsnClose},
+		{Path: `data\gone.txt`, Reason: vsUsnFileDelete},
+		{Path: `data\folder`, Reason: vsUsnRenameNew, Directory: true},
+		{Path: `System Volume Information\x`, Reason: vsUsnDataOverwrite},
+		{Path: "pagefile.sys", Reason: vsUsnDataOverwrite},
+	}, Open: []string{`Data\B.bin`, `data\a.log`}}, false)
+	if strings.Join(got, "|") != `data\a.log|data\b.bin|data\new.txt` {
+		t.Fatalf("%q", got)
+	}
+	full, quick := vsCursor{ID: "j", Next: 100}, vsCursor{ID: "j", Next: 150}
+	for i, c := range []struct {
+		p    vsPair
+		want vsCursor
+	}{
+		{vsPair{}, vsCursor{}},
+		{vsPair{FinalFrom: full}, full}, // the last pass failed
+		{vsPair{FinalFrom: full, Journal: quick}, quick},
+		{vsPair{FinalFrom: quick, Journal: full}, quick},
+		{vsPair{FinalFrom: full, Journal: vsCursor{ID: "k", Next: 900}}, full},
+		{vsPair{Journal: full}, full},
+	} {
+		if got := vsNamedSince(c.p); got != c.want {
+			t.Errorf("%d: %+v", i, got)
+		}
+	}
+}
+
+// With a shadow copy open, a file held open is tried once; anything else that
+// fails still gets robocopy's retries (rule 477).
+func TestVSFinalTriesHeldFilesOnce(t *testing.T) {
+	args := []string{`\\OLD\C$\Logs`, `C:\New\Logs`, "System.evtx", "/B", "/R:3", "/W:5"}
+	quick := vsFinalNoRetries(args)
+	if strings.Join(quick, " ") != strings.Replace(strings.Join(args, " "), "/R:3", "/R:0", 1) || args[4] != "/R:3" {
+		t.Fatalf("quick %v, own call %v", quick, args)
+	}
+	s := vsRobocopySummary{Found: true}
+	s.Files[4] = 12
+	if vsFinalNeedsRetries(s, 8, 12) {
+		t.Fatal("twelve held files do not need retries")
+	}
+	if !vsFinalNeedsRetries(s, 8, 11) || !vsFinalNeedsRetries(s, 16, 12) || !vsFinalNeedsRetries(vsRobocopySummary{}, 0, 0) || !vsFinalNeedsRetries(s, -1, 12) {
+		t.Fatal("another failure must be tried again")
+	}
+	s.Dirs[4] = 1
+	if !vsFinalNeedsRetries(s, 8, 12) {
+		t.Fatal("a folder that failed must be tried again")
 	}
 }

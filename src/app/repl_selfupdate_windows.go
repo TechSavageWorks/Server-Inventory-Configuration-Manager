@@ -74,11 +74,11 @@ func replApplyAgentSelfUpdatePlatform(selfPath, stagedPath string, requestStop f
 	}
 	defer service.Close()
 
-	if err := service.SetRecoveryActions([]mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: 2 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: time.Minute},
-	}, 24*60*60); err != nil {
+	actions := make([]mgr.RecoveryAction, 0, len(replSelfUpdateRestartDelays))
+	for _, delay := range replSelfUpdateRestartDelays {
+		actions = append(actions, mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: delay})
+	}
+	if err := service.SetRecoveryActions(actions, 24*60*60); err != nil {
 		return fmt.Errorf("could not configure service restart: %w", err)
 	}
 	if err := service.SetRecoveryActionsOnNonCrashFailures(true); err != nil {

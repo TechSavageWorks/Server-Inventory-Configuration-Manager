@@ -21,6 +21,18 @@ func TestReadScreenTextScriptReadsTextFromAPicture(t *testing.T) {
 	if err := os.WriteFile(script, consoleOCRScriptData, 0600); err != nil {
 		t.Fatal(err)
 	}
+	// A bullet or an accent on the screen must not break the JSON line.
+	source := strings.ReplaceAll(string(consoleOCRScriptData), "\r\n", "\n")
+	start := strings.Index(source, "function Write-Answer")
+	end := strings.Index(source[start:], "\n}\n")
+	answer := filepath.Join(folder, "answer.ps1")
+	body := source[start:start+end] + "\n}\nWrite-Answer @{ ok = $true; text = ([string][char]0x2022 + ' Caf' + [char]0xE9); language = 'en-US' }\n"
+	if err := os.WriteFile(answer, []byte("param([string]$ImagePath)\n"+body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if text, _, err := consoleRunOCRScript(powershellPath(), answer, "none.png"); err != nil || text != "\u2022 Caf\u00e9" {
+		t.Fatalf("text outside ASCII came back as %q, %v", text, err)
+	}
 	if _, _, err := consoleRunOCRScript(powershellPath(), script, filepath.Join(folder, "missing.png")); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("a missing picture must be refused, got %v", err)
 	}

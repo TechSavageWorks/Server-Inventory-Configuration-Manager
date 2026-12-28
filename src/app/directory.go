@@ -134,17 +134,76 @@ type dxGPO struct {
 
 type dxTrust struct {
 	Name       string `json:"name"`
+	FlatName   string `json:"flatName,omitempty"`
 	Direction  int    `json:"direction"`
 	Type       int    `json:"type"`
 	Attributes int    `json:"attributes"`
+	Created    string `json:"created,omitempty"`
 	Changed    string `json:"changed"`
+	// Check is the outgoing check of rule 355: ok, failed, timeout or
+	// skipped (an incoming-only trust, a realm, or past the first 20).
+	Check      string `json:"check,omitempty"`
+	CheckError string `json:"checkError,omitempty"`
+	CheckedAt  string `json:"checkedAt,omitempty"`
 }
 
 type dxZone struct {
-	Name      string `json:"name"`
-	Partition string `json:"partition"`
-	Reverse   bool   `json:"reverse"`
-	Changed   string `json:"changed"`
+	Name      string         `json:"name"`
+	Partition string         `json:"partition"`
+	Reverse   bool           `json:"reverse"`
+	Changed   string         `json:"changed"`
+	Type      int            `json:"type,omitempty"` // 1 primary, 3 stub, 4 conditional forwarder
+	Masters   dxList[string] `json:"masters"`
+}
+
+// dxUPNUse is how many enabled users sign in with one UPN suffix.
+type dxUPNUse struct {
+	Suffix string `json:"suffix"`
+	Users  int    `json:"users"`
+}
+
+// dxUPNUser is one enabled user and their sign-in name (rule 355).
+type dxUPNUser struct {
+	Account string `json:"account"`
+	Name    string `json:"name"`
+	UPN     string `json:"upn"`
+	DN      string `json:"dn"`
+}
+
+type dxConnectAccount struct {
+	Account     string `json:"account"`
+	Server      string `json:"server"`
+	Tenant      string `json:"tenant"`
+	Created     string `json:"created"`
+	PasswordSet string `json:"passwordSet"`
+	Enabled     bool   `json:"enabled"`
+}
+
+type dxCloudSyncAccount struct {
+	Account string `json:"account"`
+	Created string `json:"created"`
+}
+
+type dxADFSAccount struct {
+	Account string         `json:"account"`
+	Names   dxList[string] `json:"names"`
+	Managed bool           `json:"managed"`
+}
+
+// dxFederation is federation and sync with Microsoft 365 as Active
+// Directory shows them (rule 355).
+type dxFederation struct {
+	Connect      dxList[dxConnectAccount]   `json:"connect"`
+	CloudSync    dxList[dxCloudSyncAccount] `json:"cloudSync"`
+	SeamlessSSO  bool                       `json:"seamlessSso"`
+	SSOKeySet    string                     `json:"ssoKeySet"`
+	JoinTenant   string                     `json:"joinTenant"`
+	JoinTenantID string                     `json:"joinTenantId"`
+	ADFS         bool                       `json:"adfs"`
+	ADFSFarms    int                        `json:"adfsFarms"`
+	ADFSNames    dxList[string]             `json:"adfsNames"`
+	ADFSAccounts dxList[dxADFSAccount]      `json:"adfsAccounts"`
+	DRS          bool                       `json:"drs"`
 }
 
 type dxAdmin struct {
@@ -230,6 +289,12 @@ type dxAD struct {
 	GPOFoldersRead      bool                       `json:"gpoFoldersRead"`
 	GPOFolders          int                        `json:"gpoFolders"`
 	Trusts              dxList[dxTrust]            `json:"trusts"`
+	UPNSuffixes         dxList[string]             `json:"upnSuffixes"`
+	UPNUse              dxList[dxUPNUse]           `json:"upnUse"`
+	UPNUsers            dxList[dxUPNUser]          `json:"upnUsers"`
+	UPNUsersCut         bool                       `json:"upnUsersCut,omitempty"`
+	UsersWithoutUPN     int                        `json:"usersWithoutUpn"`
+	Federation          *dxFederation              `json:"federation,omitempty"`
 	DNSZones            dxList[dxZone]             `json:"dnsZones"`
 	DHCPServers         dxList[string]             `json:"dhcpServers"`
 	Admins              dxList[dxAdmin]            `json:"admins"`
@@ -692,6 +757,7 @@ func dxFindings(r dxResult, now time.Time) []dxFinding {
 				add("info", "Sites", "Site "+s.Name+" has no subnets, so no computer is placed in it.", "Add its subnets in Active Directory Sites and Services.", "")
 			}
 		}
+		out = append(out, dxIdentityFindings(ad, now)...)
 		for _, x := range ad.ExchangeServers {
 			if name, ok := dxExchangeVersion(x.Version); !ok {
 				add("warn", "Exchange", "Exchange server "+x.Name+" runs "+name+", which Microsoft no longer supports.", "Plan its move to Exchange Server Subscription Edition or Exchange Online.", x.Version)

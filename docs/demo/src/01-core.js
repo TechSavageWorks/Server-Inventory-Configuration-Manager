@@ -26,7 +26,7 @@ var S={
  production:{settings:clone(productionDefaults),defaults:clone(productionDefaults),holds:[],active:[],running:0,limit:'no limit'},
  recoveryPoints:{keep:8,maxHours:48,minFreePercent:15,minFreeGB:20,maxPercent:100,checkpointHours:72,checkpointWarnHours:24},targetCheckpoints:[],
  appVersion:version,closing:false,collectorVersion:version,
- update:{status:'current',title:'Up to date',message:'Installed v'+version+'. Latest v'+version+'. Downloads are disabled in the demo.',canCheck:true,channel:'stable',stableVersion:version,latestVersion:version,available:false,canDownload:false},
+ update:{status:'current',title:'Up to date',message:'Installed v'+version+'. Latest v'+version+'. Downloads are disabled in the demo.',canCheck:true,channel:'stable',stableVersion:version,latestVersion:version,available:false,canDownload:false,autoCheck:true},
  buildIdentity:'demo',computerName:COMPUTER,signedInAccount:ACCOUNT,isAdministrator:true,powerShellPath:'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',powerShellVersion:'5.1.26100.2161',
  defaultOutputRoot:'D:\\Reports',status:'idle',phase:'Ready',message:'Choose what to collect, then start.',currentStep:'',progress:0,completedSteps:0,totalSteps:0,warningCount:0,errorCount:0,startedAtUnixMs:0,endedAtUnixMs:0,running:false,runId:'',outputRoot:'D:\\Reports',
  packagePath:'',zipPath:'',docxReportPath:'',htmlReportPath:'',summaryTextPath:'',launcherLogPath:'',diagnosticPath:'',
@@ -58,7 +58,24 @@ FakeXHR.prototype.open=function(m,u){this._m=m;this._u=u;this.readyState=1;};
 FakeXHR.prototype.setRequestHeader=function(k,v){this._h[k.toLowerCase()]=v;};
 FakeXHR.prototype.abort=function(){this._aborted=true;};
 FakeXHR.prototype.getResponseHeader=function(){return 'application/json';};
-FakeXHR.prototype.send=function(body){var x=this;setTimeout(function(){if(x._aborted){return;}var r=dispatch(x._m,x._u,body);x.status=r.status;x.responseText=r.body;x.readyState=4;if(x.onreadystatechange){x.onreadystatechange();}if(x.onload){x.onload();}},25+Math.random()*60);};
+FakeXHR.prototype.send=function(body){
+ var x=this;
+ function finish(r){
+  if(x._aborted){return;}
+  x.status=r.status;x.responseText=r.body;x.readyState=4;
+  if(x.onreadystatechange){x.onreadystatechange();}
+  if(x.onload){x.onload();}
+ }
+ // The isolated viewer now reads the sample HTML before it loads the frame.
+ // Fetch only the bundled file and keep all simulated API headers in memory.
+ if(x._m==='GET'&&x._u==='report.html'){
+  fetch('report.html',{mode:'same-origin',redirect:'error'}).then(async function(r){
+   return {status:r.status,body:await r.text()};
+  }).then(finish,function(){if(!x._aborted&&x.onerror){x.onerror();}});
+  return;
+ }
+ setTimeout(function(){if(!x._aborted){finish(dispatch(x._m,x._u,body));}},25+Math.random()*60);
+};
 window.XMLHttpRequest=FakeXHR;
 
 /* ---------- small endpoints ---------- */
@@ -95,6 +112,8 @@ on('/api/production',function(q){var d=q.data;if(d.stopPercent>d.reservePercent)
 on('/api/update/check',function(){S.update.message='Installed v'+version+'. Latest v'+version+'. Checked at '+hhmmss()+'. (Demo)';S.update.status='current';return ok({update:S.update});});
 on('/api/update/channel',function(q){var test=q.data.channel==='test';S.update.channel=q.data.channel;
  S.update.message=test?'Installed '+version+'. The Test channel has no newer build in this demo.':'Installed '+version+'.';return ok({update:S.update});});
+on('/api/update/prefs',function(q){var d=q.data||{};if(typeof d.autoCheck==='boolean'){S.update.autoCheck=d.autoCheck;}
+ if(typeof d.remind==='string'){S.update.remind=d.remind;S.update.remindUntilUnixMs=d.remind?Date.now()+864e5:0;}return ok({update:S.update});});
 on('/api/update/download',function(){return bad('Updates are not downloaded in the demo.');});
 on('/api/update/install',function(){return bad('Updates are not installed in the demo.');});
 on('/api/reset',function(){if(S.running){return bad('A collection is running.');}S.status='idle';S.phase='Ready';S.message='Choose what to collect, then start.';S.progress=0;S.currentStep='';return ok();});

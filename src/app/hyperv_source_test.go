@@ -80,7 +80,7 @@ func TestHyperVReportBecomesAnInventory(t *testing.T) {
 	if nic.MAC != "00:15:5d:01:02:03" || !nic.ManualMAC || !nic.Static || nic.Network != "External (VLAN 20)" || app.IPAddress != "192.0.2.10" {
 		t.Fatalf("NIC: %+v ip %s", nic, app.IPAddress)
 	}
-	if legacy.NICs[0].Connected || legacy.NICs[0].AdapterType != "Legacy (emulated)" {
+	if nic.NotConnecting || !legacy.NICs[0].NotConnecting || legacy.NICs[0].Connected || legacy.NICs[0].AdapterType != "Legacy (emulated)" {
 		t.Fatalf("legacy NIC: %+v", legacy.NICs[0])
 	}
 	if len(app.Snapshots) != 1 || app.Snapshots[0].Created.IsZero() {
@@ -205,5 +205,29 @@ func TestHyperVHostSummaryDetails(t *testing.T) {
 	}
 	if hypervHostDetails(hypervHostReport{Name: "HV-A"}) != nil {
 		t.Fatal("an older read without these facts adds no details")
+	}
+}
+
+// Rule 566: a read while a copy or a backup has its checkpoint open keeps the
+// disk under it, which is what the VM runs on again soon after.
+func TestHyperVReadDuringACopyKeepsTheDisk(t *testing.T) {
+	text := strings.Replace(hypervFixture, `"name":"Before patch"`, `"name":"`+hypervCheckpointName+`"`, 1)
+	text = strings.Replace(text, `"path":"D:\\VMs\\app01\\app01_ABC.avhdx"`, `"path":"D:\\VMs\\app01\\app01_ABC.avhdx","frozenPath":"D:\\VMs\\app01\\app01.vhdx"`, 1)
+	report, err := parseHypervResult([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := hypervInventoryFromReport(*report, false, time.Now(), "test").VMs[0]
+	if app.Disks[0].File != `D:\VMs\app01\app01.vhdx` || app.Disks[0].LocalPath != `\\hv01\D$\VMs\app01\app01.vhdx` || app.Disks[0].Format != "vhdx" {
+		t.Fatalf("disk 0: %+v", app.Disks[0])
+	}
+	if hypervFinding(app, vmTargetHyperV, "snapshots") != nil || hypervFinding(app, vmTargetHyperV, "copy-checkpoint") == nil {
+		t.Fatal("the application's own checkpoint is not one to delete")
+	}
+	// A disk without a size is never ready.
+	report.VMs[0].Disks[0].MaxInternalSize = 0
+	app = hypervInventoryFromReport(*report, false, time.Now(), "test").VMs[0]
+	if f := hypervFinding(app, vmTargetHyperV, "disk-unread"); f == nil || f.Severity != vmSeverityWarning {
+		t.Fatalf("a disk of 0 bytes: %+v", f)
 	}
 }

@@ -32,6 +32,24 @@ param(
 #   move                    move one user, computer or group to an OU or
 #                           container (MoveTo; the object is kept whole)
 #   newou                   make one empty OU, protected from deletion
+#
+# UPN suffixes, sites and trusts (rule 355):
+#   upnadd, upnremove       add a value to or remove one from uPNSuffixes of
+#                           CN=Partitions (removed only while the global
+#                           catalog finds no account using it)
+#   upnchange, upnset       give the listed users another UPN suffix, or put
+#                           their old UPNs back (only while each still holds
+#                           what the change wrote)
+#   newsite, newsubnet      make a site (with its NTDS Site Settings and
+#                           Servers, added to one site link) or a subnet,
+#                           protected from accidental deletion
+#   subnetsite              point a subnet at another site (siteObject)
+#   trustselective, trustwide, trustsidfilter, trustnosidfilter
+#                           set or clear one bit of a trust's trustAttributes
+#                           on this domain's side
+#   newtrust                make a forest or external trust with another
+#                           domain through .NET's CreateTrustRelationship,
+#                           with that domain's own account (partner)
 # Each change that can be undone carries the request that puts it back
 # (undoReq), which Go keeps in the change record.
 #
@@ -58,6 +76,7 @@ function Write-Step { param([string]$Step, [int]$Percent) Write-Line ('@@DX@@' +
 function Write-Result { param($Value) [IO.File]::WriteAllText($ResultPath, (ConvertTo-Json -InputObject $Value -Depth 6 -Compress), (New-Object System.Text.UTF8Encoding($false))) }
 
 $inputs = @{ user = ''; password = '' }
+$partner = @{ name = ''; user = ''; password = '' }
 $fix = $null
 $expect = @()
 if ($InputFromStdin) {
@@ -66,6 +85,7 @@ if ($InputFromStdin) {
         $parsed = $line | ConvertFrom-Json
         foreach ($name in @('user', 'password')) { if ($parsed.$name) { $inputs[$name] = [string]$parsed.$name } }
         $fix = $parsed.fix
+        if ($parsed.partner) { foreach ($name in @('name', 'user', 'password')) { if ($parsed.partner.$name) { $partner[$name] = [string]$parsed.partner.$name } } }
         if ($parsed.expect) { $expect = @($parsed.expect) }
         $parsed = $null
     }
@@ -83,7 +103,7 @@ $fixKind = [string]$fix.kind
 $fixTarget = [string]$fix.target
 $fixItems = @()
 if ($fix.items) { foreach ($i in $fix.items) { $fixItems += [string]$i } }
-if ($fixItems.Count -gt 200) {
+if ($fixItems.Count -gt 201) {
     Write-Result @{ ok = $false; error = 'At most 200 accounts can be changed at a time.' }
     exit 3
 }
@@ -493,6 +513,326 @@ function Invoke-TreeChange {
     }
 }
 
+# ------------------------------------------- UPN suffixes, sites, trusts ----
+
+function Get-DnsFromDn { param([string]$Dn) return (($Dn -replace '^DC=', '') -replace ',DC=', '.') }
+function Get-Partitions {
+    param($D)
+    $e = New-Entry ('LDAP://' + $D.server + '/CN=Partitions,' + $D.configDn)
+    try {
+        $e.RefreshCache(@('uPNSuffixes'))
+        $list = @(); foreach ($v in $e.Properties['uPNSuffixes']) { $list += [string]$v }
+        return , $list
+    } finally { $e.Dispose() }
+}
+function Get-ForestDomains {
+    param($D)
+    $names = @()
+    foreach ($r in (Find-Entries $D.server ('CN=Partitions,' + $D.configDn) '(&(objectClass=crossRef)(nETBIOSName=*))' @('dnsRoot'))) { $names += [string](Get-One $r.props 'dnsRoot') }
+    return , $names
+}
+function Test-ValidSuffix { param([string]$Text) return ($Text.Length -le 253 -and $Text -match '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$') }
+# Accounts anywhere in the forest whose UPN matches, through the global
+# catalog (TCP 3268).
+function Find-UpnUsers {
+    param($D, [string]$Filter, [int]$Limit)
+    $gc = New-Entry ('GC://' + $D.server)
+    $searcher = New-Object System.DirectoryServices.DirectorySearcher($gc)
+    try {
+        $searcher.Filter = $Filter
+        $searcher.SizeLimit = $Limit
+        $searcher.ClientTimeout = New-TimeSpan -Minutes 2
+        [void]$searcher.PropertiesToLoad.Add('distinguishedName'); [void]$searcher.PropertiesToLoad.Add('userPrincipalName')
+        $out = @(); $res = $searcher.FindAll()
+        try { foreach ($r in $res) { $out += , @{ dn = [string]$r.Properties['distinguishedname'][0]; upn = [string]$r.Properties['userprincipalname'][0] } } } finally { $res.Dispose() }
+        return , $out
+    } finally { $searcher.Dispose(); $gc.Dispose() }
+}
+
+function Plan-UpnSuffix {
+    param($D, [bool]$Add)
+    $suffix = $fixTarget.Trim().TrimEnd('.').ToLower()
+    if (-not (Test-ValidSuffix $suffix)) { Add-Block 'The UPN suffix is not a valid DNS name.'; return }
+    $list = Get-Partitions $D
+    $listed = @($list | Where-Object { $_ -ieq $suffix }).Count -gt 0
+    if ($Add) {
+        if ($listed) { Add-Met ($suffix + ' is already a UPN suffix of the forest.'); return }
+        if ((Get-ForestDomains $D) -icontains $suffix) { Add-Met ($suffix + ' is the name of a domain of the forest, so users can already sign in with it.'); return }
+        Add-Change $suffix 'UPN suffix of the forest' 'Not listed' 'Listed' @{ kind = 'upnsuffix'; server = $D.server; dn = ('CN=Partitions,' + $D.configDn); op = 'add'; value = $suffix } @{ kind = 'upnremove'; target = $suffix }
+        return
+    }
+    if (-not $listed) { Add-Met ($suffix + ' is not a UPN suffix of the forest.'); return }
+    $users = @()
+    try { $users = Find-UpnUsers $D ('(userPrincipalName=*@' + (Get-LdapEscaped $suffix) + ')') 5 }
+    catch { Add-Block ('The global catalog could not be asked whether any account still uses ' + $suffix + ': ' + $_.Exception.Message); return }
+    if ($users.Count) { Add-Block ('Accounts in the forest still sign in with ' + $suffix + ', such as ' + $users[0].upn + '. Give them another suffix first.'); return }
+    $exact = @($list | Where-Object { $_ -ieq $suffix })[0]
+    Add-Change $suffix 'UPN suffix of the forest' 'Listed' 'Not listed' @{ kind = 'upnsuffix'; server = $D.server; dn = ('CN=Partitions,' + $D.configDn); op = 'remove'; value = $exact } @{ kind = 'upnadd'; target = $suffix }
+}
+
+function Plan-UpnChange {
+    param($D)
+    if ($fixItems.Count -lt 2) { Add-Block 'Choose the new suffix and the users.'; return }
+    $from = $fixTarget.Trim().ToLower()
+    $to = $fixItems[0].Trim().ToLower()
+    # Each returns its list as one object (return , $list): assign before
+    # joining, or @() would nest the list and -icontains never match.
+    $suffixes = Get-Partitions $D; $domains = Get-ForestDomains $D
+    $allowed = @($suffixes) + @($domains)
+    if (-not ($allowed -icontains $to)) { Add-Block ($to + ' is not a UPN suffix or domain of the forest. Add it first.'); return }
+    for ($i = 1; $i -lt $fixItems.Count; $i++) {
+        $dn = $fixItems[$i]
+        $props = Get-Object $D $dn @('userPrincipalName', 'sAMAccountName', 'userAccountControl')
+        if (-not $props) { Add-Met ($dn + ' was not found in the domain; it is left out.'); continue }
+        $c = Get-Classes $props
+        if (-not ($c -contains 'user') -or ($c -contains 'computer')) { Add-Met ((Get-ShortName $dn) + ' is not a user; it is left out.'); continue }
+        $sam = [string](Get-One $props 'sAMAccountName')
+        $old = [string](Get-One $props 'userPrincipalName')
+        if (-not $old.ToLower().EndsWith('@' + $from)) { Add-Met ($sam + ' no longer signs in with ' + $from + ' (' + $old + '); it is left as it is.'); continue }
+        $new = $old.Substring(0, $old.LastIndexOf('@')) + '@' + $to
+        $taken = @()
+        try { $found = Find-UpnUsers $D ('(userPrincipalName=' + (Get-LdapEscaped $new) + ')') 2; $taken = @($found | Where-Object { $_.dn -ine $dn }) }
+        catch { Add-Block ('The global catalog could not be asked whether ' + $new + ' is free: ' + $_.Exception.Message); return }
+        if ($taken.Count) { Add-Block ($new + ' is already the sign-in name of ' + $taken[0].dn + '. Untick ' + $sam + ' or rename one of them first.'); continue }
+        Add-Change $sam 'Sign-in name (UPN)' $old $new @{ kind = 'upn'; server = $D.server; dn = $dn; value = $new; expected = $old } @{ kind = 'upnset'; items = @($dn + "`n" + $new + "`n" + $old) }
+    }
+}
+
+function Plan-UpnSet {
+    param($D)
+    foreach ($it in $fixItems) {
+        $p = $it -split "`n"
+        if ($p.Count -ne 3) { Add-Block 'That change record could not be read.'; return }
+        $props = Get-Object $D $p[0] @('userPrincipalName', 'sAMAccountName')
+        if (-not $props) { Add-Met ($p[0] + ' was not found in the domain; it is left out.'); continue }
+        $sam = [string](Get-One $props 'sAMAccountName')
+        $now = [string](Get-One $props 'userPrincipalName')
+        if ($now -ieq $p[2]) { Add-Met ($sam + ' already signs in as ' + $p[2] + '.'); continue }
+        if ($now -ine $p[1]) { Add-Met ($sam + ' was changed since (' + $now + '); it is left as it is.'); continue }
+        Add-Change $sam 'Sign-in name (UPN)' $now $p[2] @{ kind = 'upn'; server = $D.server; dn = $p[0]; value = $p[2]; expected = $now }
+    }
+}
+
+function Plan-NewSite {
+    param($D)
+    $name = $(if ($fixItems.Count -ge 1) { $fixItems[0].Trim() } else { '' })
+    if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9\-]{0,62}$') { Add-Block 'The site name is not valid.'; return }
+    $sites = 'CN=Sites,' + $D.configDn
+    $exists = @(Find-Entries $D.server $sites ('(&(objectClass=site)(cn=' + (Get-LdapEscaped $name) + '))') @('cn') 1)
+    if ($exists.Count) { Add-Met ('A site named ' + $name + ' already exists.'); return }
+    $linkDn = ''
+    $after = 'New, protected from accidental deletion'
+    if ($fixItems.Count -ge 2) {
+        $links = @(Find-Entries $D.server ('CN=IP,CN=Inter-Site Transports,' + $sites) ('(&(objectClass=siteLink)(cn=' + (Get-LdapEscaped $fixItems[1]) + '))') @('distinguishedName') 1)
+        if (-not $links.Count) { Add-Block ('The site link ' + $fixItems[1] + ' was not found.'); return }
+        $linkDn = [string](Get-One $links[0].props 'distinguishedName')
+        $after += ', in site link ' + $fixItems[1]
+    }
+    Add-Change $name 'Site' 'None' $after @{ kind = 'newsite'; server = $D.server; parent = $sites; name = $name; link = $linkDn }
+}
+
+function Get-SiteDn {
+    param($D, [string]$Name)
+    $f = @(Find-Entries $D.server ('CN=Sites,' + $D.configDn) ('(&(objectClass=site)(cn=' + (Get-LdapEscaped $Name) + '))') @('distinguishedName') 1)
+    if ($f.Count) { return [string](Get-One $f[0].props 'distinguishedName') }
+    return ''
+}
+function Get-Subnet {
+    param($D, [string]$Prefix)
+    $f = @(Find-Entries $D.server ('CN=Subnets,CN=Sites,' + $D.configDn) ('(&(objectClass=subnet)(cn=' + (Get-LdapEscaped $Prefix) + '))') @('siteObject', 'cn') 1)
+    if ($f.Count) { return $f[0] }
+    return $null
+}
+function Test-Prefix { param([string]$Text) return ($Text -match '^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$' -or $Text -match '^[0-9A-Fa-f:]+/\d{1,3}$') }
+
+function Plan-NewSubnet {
+    param($D)
+    $prefix = $(if ($fixItems.Count -eq 1) { $fixItems[0].Trim() } else { '' })
+    if (-not (Test-Prefix $prefix)) { Add-Block 'The subnet is not valid.'; return }
+    $site = Get-SiteDn $D $fixTarget
+    if (-not $site) { Add-Block ('The site ' + $fixTarget + ' was not found.'); return }
+    $have = Get-Subnet $D $prefix
+    if ($have) { Add-Met ($prefix + ' is already a subnet (of ' + (Get-ShortName ([string](Get-One $have.props 'siteObject'))) + ').'); return }
+    Add-Change $prefix 'Subnet' 'None' ('New, in site ' + $fixTarget) @{ kind = 'newsubnet'; server = $D.server; parent = ('CN=Subnets,CN=Sites,' + $D.configDn); name = $prefix; site = $site }
+}
+
+function Plan-SubnetSite {
+    param($D)
+    $prefix = $fixTarget.Trim()
+    if (-not (Test-Prefix $prefix) -or $fixItems.Count -ne 1) { Add-Block 'Choose the site.'; return }
+    $have = Get-Subnet $D $prefix
+    if (-not $have) { Add-Block ('The subnet ' + $prefix + ' was not found.'); return }
+    $site = Get-SiteDn $D $fixItems[0]
+    if (-not $site) { Add-Block ('The site ' + $fixItems[0] + ' was not found.'); return }
+    $old = [string](Get-One $have.props 'siteObject')
+    if ($old -ieq $site) { Add-Met ($prefix + ' is already in ' + $fixItems[0] + '.'); return }
+    $undo = $null
+    if ($old) { $undo = @{ kind = 'subnetsite'; target = $prefix; items = @((Get-ShortName $old)) } }
+    Add-Change $prefix 'Site' $(if ($old) { Get-ShortName $old } else { 'None' }) $fixItems[0] @{ kind = 'siteobject'; server = $D.server; path = $have.path; value = $site; expected = $old } $undo
+}
+
+function Plan-TrustAttribute {
+    param($D, [string]$Op)
+    $found = @(Find-Entries $D.server ('CN=System,' + $D.domainDn) ('(&(objectClass=trustedDomain)(|(trustPartner=' + (Get-LdapEscaped $fixTarget) + ')(flatName=' + (Get-LdapEscaped $fixTarget) + ')))') @('trustAttributes', 'trustDirection', 'trustType', 'trustPartner') 2)
+    if ($found.Count -ne 1) { Add-Block ('The trust with ' + $fixTarget + ' was not found in ' + (Get-DnsFromDn $D.domainDn) + '.'); return }
+    $p = $found[0].props
+    $attr = [int](Get-One $p 'trustAttributes'); $dir = [int](Get-One $p 'trustDirection'); $type = [int](Get-One $p 'trustType')
+    $name = [string](Get-One $p 'trustPartner')
+    if ($type -ne 2 -or ($attr -band 0x20)) { Add-Block 'Only forest and external trusts with another Active Directory domain are changed here.'; return }
+    if (-not ($dir -band 2)) { Add-Block ('This domain does not trust ' + $name + ', so this is set on the side of ' + $name + '.'); return }
+    switch ($Op) {
+        'trustselective' { $bit = 0x10; $on = $true; $what = 'Selective authentication'; $back = 'trustwide' }
+        'trustwide' { $bit = 0x10; $on = $false; $what = 'Selective authentication'; $back = 'trustselective' }
+        'trustsidfilter' { $bit = 0x4; $on = $true; $what = 'SID filtering'; $back = 'trustnosidfilter' }
+        'trustnosidfilter' { $bit = 0x4; $on = $false; $what = 'SID filtering'; $back = 'trustsidfilter' }
+    }
+    if ($bit -eq 0x4 -and ($attr -band 0x8)) { Add-Block 'A forest trust always filters SIDs; this is changed here only on external trusts.'; return }
+    $is = ($attr -band $bit) -ne 0
+    if ($is -eq $on) { Add-Met ($what + ' is already ' + $(if ($on) { 'on' } else { 'off' }) + ' for ' + $name + '.'); return }
+    $new = $(if ($on) { $attr -bor $bit } else { $attr -band (-bnot $bit) })
+    Add-Change $name $what $(if ($is) { 'On' } else { 'Off' }) $(if ($on) { 'On' } else { 'Off' }) @{ kind = 'trustattr'; server = $D.server; path = $found[0].path; value = $new; expected = $attr; partner = $name; forest = [bool]($attr -band 0x8); setting = $(if ($bit -eq 0x10) { 'selective' } else { 'sidfilter' }); on = $on } @{ kind = $back; target = $name }
+}
+
+function New-Context {
+    param([string]$Type, [string]$Name, [string]$User, [string]$Password)
+    $t = [System.DirectoryServices.ActiveDirectory.DirectoryContextType]$Type
+    if ($User) { return New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext($t, $Name, $User, $Password) }
+    return New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext($t, $Name)
+}
+function Get-TrustEnds {
+    param($D, [string]$TrustKind, [string]$Other)
+    $here = Get-DnsFromDn $D.domainDn
+    if ($TrustKind -eq 'forest') {
+        $a = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest((New-Context 'Forest' $here $inputs.user $inputs.password))
+        $b = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest((New-Context 'Forest' $Other $partner.user $partner.password))
+    }
+    else {
+        $a = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain((New-Context 'Domain' $here $inputs.user $inputs.password))
+        $b = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain((New-Context 'Domain' $Other $partner.user $partner.password))
+    }
+    return @($a, $b)
+}
+
+function Plan-NewTrust {
+    param($D)
+    if ($fixItems.Count -ne 3 -or @('forest', 'external') -notcontains $fixItems[0] -or @('both', 'out', 'in') -notcontains $fixItems[1]) { Add-Block 'Choose the kind and direction of the trust.'; return }
+    $kindT = $fixItems[0]; $dirT = $fixItems[1]; $other = $fixItems[2].Trim().ToLower()
+    if (-not (Test-ValidSuffix $other)) { Add-Block 'The name of the other domain is not valid.'; return }
+    $here = Get-DnsFromDn $D.domainDn
+    foreach ($n in @($here, $other)) {
+        try { $null = [System.Net.Dns]::GetHostAddresses($n) }
+        catch { Add-Block ('This computer cannot find ' + $n + ' in DNS. The domain controllers of each domain must find the other: add a conditional forwarder for ' + $other + ' on the DNS servers of ' + $here + ' and one for ' + $here + ' on those of ' + $other + ', then preview again.'); return }
+    }
+    try { $ends = Get-TrustEnds $D $kindT $other }
+    catch { $m = $_.Exception; while ($m.InnerException) { $m = $m.InnerException }; Add-Block ('One of the domains could not be opened with its source account: ' + $m.Message); return }
+    try {
+        $existing = $null
+        try { $existing = $ends[0].GetTrustRelationship($other) } catch { }
+        if ($existing) { Add-Met ($here + ' already has a trust with ' + $other + ' (' + [string]$existing.TrustDirection + ').'); return }
+        if ($kindT -eq 'forest') {
+            foreach ($f in $ends) { if ([int]$f.ForestModeLevel -lt 2) { Add-Block ('The forest ' + $f.Name + ' is below the Windows Server 2003 functional level, which a forest trust needs.'); return } }
+        }
+    }
+    finally { foreach ($x in $ends) { try { $x.Dispose() } catch { } } }
+    $dirText = @{ both = 'two-way'; out = ('one-way: ' + $here + ' trusts ' + $other); in = ('one-way: ' + $other + ' trusts ' + $here) }[$dirT]
+    Add-Change $other 'Trust' 'None' ($(if ($kindT -eq 'forest') { 'Forest trust, ' } else { 'External trust, ' }) + $dirText + ', both sides') @{ kind = 'newtrust'; trust = $kindT; direction = $dirT; other = $other }
+}
+
+# Deny Everyone delete and delete subtree, as the tools' "Protect from
+# accidental deletion" does.
+function Protect-Entry {
+    param($Entry)
+    $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
+    $rule = New-Object System.DirectoryServices.ActiveDirectoryAccessRule($everyone, ([System.DirectoryServices.ActiveDirectoryRights]'Delete, DeleteTree'), ([System.Security.AccessControl.AccessControlType]::Deny))
+    $Entry.ObjectSecurity.AddAccessRule($rule)
+    $Entry.CommitChanges()
+}
+
+function Invoke-IdentityChange {
+    param($Do)
+    switch ($Do.kind) {
+        'upnsuffix' {
+            $e = New-Entry ('LDAP://' + $Do.server + '/' + $Do.dn)
+            try { $e.PutEx($(if ($Do.op -eq 'add') { 3 } else { 4 }), 'uPNSuffixes', @([string]$Do.value)); $e.SetInfo() } finally { $e.Dispose() }
+        }
+        'upn' {
+            $e = New-Entry ('LDAP://' + $Do.server + '/' + $Do.dn)
+            try {
+                $e.RefreshCache(@('userPrincipalName'))
+                $now = ''; if ($e.Properties['userPrincipalName'].Count) { $now = [string]$e.Properties['userPrincipalName'][0] }
+                if ($now -cne [string]$Do.expected) { throw ('It changed since the preview (' + $now + '); nothing was changed.') }
+                $e.Put('userPrincipalName', [string]$Do.value); $e.SetInfo()
+            } finally { $e.Dispose() }
+        }
+        'newsite' {
+            $parent = New-Entry ('LDAP://' + $Do.server + '/' + $Do.parent)
+            try {
+                $site = $parent.Children.Add(('CN=' + $Do.name), 'site'); $site.CommitChanges()
+                $set = $site.Children.Add('CN=NTDS Site Settings', 'nTDSSiteSettings'); $set.CommitChanges(); $set.Dispose()
+                $srv = $site.Children.Add('CN=Servers', 'serversContainer'); $srv.CommitChanges(); $srv.Dispose()
+                Protect-Entry $site
+                $site.RefreshCache(@('distinguishedName'))
+                $siteDn = [string]$site.Properties['distinguishedName'][0]
+                $site.Dispose()
+                if ($Do.link) {
+                    $l = New-Entry ('LDAP://' + $Do.server + '/' + $Do.link)
+                    try { $l.PutEx(3, 'siteList', @($siteDn)); $l.SetInfo() } finally { $l.Dispose() }
+                }
+            } finally { $parent.Dispose() }
+        }
+        'newsubnet' {
+            $parent = New-Entry ('LDAP://' + $Do.server + '/' + $Do.parent)
+            try {
+                $sn = $parent.Children.Add(('CN=' + ([string]$Do.name).Replace('/', '\/')), 'subnet')
+                [void]$sn.Properties['siteObject'].Add([string]$Do.site)
+                $sn.CommitChanges()
+                Protect-Entry $sn
+                $sn.Dispose()
+            } finally { $parent.Dispose() }
+        }
+        'siteobject' {
+            $e = New-Entry ([string]$Do.path)
+            try {
+                $e.RefreshCache(@('siteObject'))
+                $now = ''; if ($e.Properties['siteObject'].Count) { $now = [string]$e.Properties['siteObject'][0] }
+                if ($now -ine [string]$Do.expected) { throw 'The site of the subnet changed since the preview; nothing was changed.' }
+                $e.Put('siteObject', [string]$Do.value); $e.SetInfo()
+            } finally { $e.Dispose() }
+        }
+        'trustattr' {
+            # A domain controller refuses LDAP writes of trustAttributes
+            # ("The server is unwilling to process the request", lab
+            # 2026-12-20), so the setting goes through the LSA-backed
+            # Domain or Forest methods, as Domains and Trusts does. The
+            # attribute is only read here, to check nothing changed since
+            # the preview.
+            $e = New-Entry ([string]$Do.path)
+            try {
+                $e.RefreshCache(@('trustAttributes'))
+                if ([int]$e.Properties['trustAttributes'][0] -ne [int]$Do.expected) { throw 'The settings of the trust changed since the preview; nothing was changed.' }
+            } finally { $e.Dispose() }
+            # Change it on the domain controller the preview read (lab
+            # 2026-12-20: a Domain context let Windows pick another DC, so
+            # an undo right after read the old state and changed nothing).
+            $ctx = New-Context 'DirectoryServer' ([string]$Do.server) $inputs.user $inputs.password
+            if ([bool]$Do.forest) { $end = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest($ctx) }
+            else { $end = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain($ctx) }
+            try {
+                if ([string]$Do.setting -eq 'selective') { $end.SetSelectiveAuthenticationStatus([string]$Do.partner, [bool]$Do.on) }
+                else { $end.SetSidFilteringStatus([string]$Do.partner, [bool]$Do.on) }
+            } finally { try { $end.Dispose() } catch { } }
+        }
+        'newtrust' {
+            $ends = Get-TrustEnds $script:Domain $Do.trust $Do.other
+            try {
+                $dir = @{ both = 'Bidirectional'; out = 'Outbound'; in = 'Inbound' }[[string]$Do.direction]
+                $ends[0].CreateTrustRelationship($ends[1], [System.DirectoryServices.ActiveDirectory.TrustDirection]$dir)
+            } finally { foreach ($x in $ends) { try { $x.Dispose() } catch { } } }
+        }
+        default { Invoke-TreeChange $Do }
+    }
+}
+
 # ---------------------------------------------------------- Exchange ----
 
 $script:Session = $null
@@ -538,6 +878,7 @@ function Get-Plan {
     $script:Changes.Clear(); $script:Met.Clear(); $script:Blocks.Clear()
     if ($Kind -eq 'AD') {
         $d = Connect-Domain
+        $script:Domain = $d
         switch ($fixKind) {
             'recyclebin' { Plan-RecycleBin $d }
             'gc' { Plan-GlobalCatalog $d $true }
@@ -553,6 +894,15 @@ function Get-Plan {
             { $_ -in @('acctenable', 'acctdisable', 'acctunlock') } { Plan-Account $d $fixKind }
             'move' { Plan-Move $d }
             'newou' { Plan-NewOu $d }
+            'upnadd' { Plan-UpnSuffix $d $true }
+            'upnremove' { Plan-UpnSuffix $d $false }
+            'upnchange' { Plan-UpnChange $d }
+            'upnset' { Plan-UpnSet $d }
+            'newsite' { Plan-NewSite $d }
+            'newsubnet' { Plan-NewSubnet $d }
+            'subnetsite' { Plan-SubnetSite $d }
+            { $_ -in @('trustselective', 'trustwide', 'trustsidfilter', 'trustnosidfilter') } { Plan-TrustAttribute $d $fixKind }
+            'newtrust' { Plan-NewTrust $d }
             default { throw ('This change is not known: ' + $fixKind) }
         }
     }
@@ -597,7 +947,7 @@ try {
             try {
                 if ($c.do.kind -eq 'mount') { [void](Invoke-Exchange ('Mount-Database -Identity ' + (Get-Quoted $c.do.name) + ' -Confirm:$false')) }
                 elseif ($c.do.kind -eq 'dismount') { [void](Invoke-Exchange ('Dismount-Database -Identity ' + (Get-Quoted $c.do.name) + ' -Confirm:$false')) }
-                else { Invoke-TreeChange $c.do }
+                else { Invoke-IdentityChange $c.do }
                 $row.ok = $true
                 if ($c.undo) { $row.undoReq = $c.undo }
                 Write-Log 'INFO' ($c.target + ': ' + $c.what + ' ' + $c.before + ' -> ' + $c.after)
@@ -608,7 +958,7 @@ try {
             }
             $done += $row
         }
-        $inputs = $null
+        $inputs = $null; $partner = $null
         Write-Step 'done' 100
         Write-Result @{ ok = $true; changes = $done; met = @($script:Met); blocks = @(); applied = $true }
         exit 0

@@ -19,6 +19,27 @@ type vmNetworkMap struct {
 	SourceVLAN string `json:"sourceVlan"`
 	TargetName string `json:"targetName"`
 	TargetVLAN string `json:"targetVlan"`
+	// NotConnected is the choice "Not connected". An empty TargetName alone
+	// only says that nothing was chosen, and is filled in by vmAutoSwitches.
+	NotConnected bool `json:"notConnected,omitempty"`
+}
+
+// vmUnconnectedNetwork is the network map's entry for the adapters that are
+// not connected on the old host. They stay that way on the new VM unless a
+// network is chosen for this entry. index.html has the same text.
+const vmUnconnectedNetwork = "Adapters that are not connected"
+
+// vmHasUnconnected is true when a VM has an adapter that is set not to
+// connect on the old host.
+func vmHasUnconnected(vms []vmMachine) bool {
+	for _, vm := range vms {
+		for _, nic := range vm.NICs {
+			if nic.NotConnecting {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type vmStorageMap struct {
@@ -131,6 +152,15 @@ func reconcileVMPlan(plan vmPlan, inventory *vmInventory) vmPlan {
 			}
 		}
 		item.Source, item.SourceVLAN = network.Name, network.VLAN
+		if strings.TrimSpace(item.TargetName) != "" {
+			item.NotConnected = false
+		}
+		plan.Networks = append(plan.Networks, item)
+	}
+	if key := strings.ToLower(vmUnconnectedNetwork); !seen[key] && vmHasUnconnected(inventory.VMs) {
+		item := networks[key]
+		item.Source, item.SourceVLAN = vmUnconnectedNetwork, ""
+		item.NotConnected = strings.TrimSpace(item.TargetName) == ""
 		plan.Networks = append(plan.Networks, item)
 	}
 	storage := map[string]vmStorageMap{}
@@ -290,6 +320,23 @@ func (plan vmPlan) networkFor(source string) vmNetworkMap {
 		}
 	}
 	return vmNetworkMap{Source: source, TargetName: source}
+}
+
+// adapterNetwork is where the plan connects one adapter, for the runbook.
+func (plan vmPlan) adapterNetwork(nic vmNIC) (vmNetworkMap, string) {
+	mapped := plan.networkFor(nic.Network)
+	if nic.NotConnecting {
+		mapped = vmNetworkMap{NotConnected: true}
+		for _, item := range plan.Networks {
+			if item.Source == vmUnconnectedNetwork {
+				mapped = item
+			}
+		}
+	}
+	if mapped.TargetName == "" && mapped.NotConnected {
+		return vmNetworkMap{}, "not connected"
+	}
+	return mapped, mapped.TargetName
 }
 
 func (plan vmPlan) storageFor(source string) string {
@@ -503,8 +550,8 @@ func buildRunbook(plan vmPlan, inventory *vmInventory) []vmRunbookWave {
 		}
 		item := vmRunbookVM{VM: vm, Entry: entry, Readiness: readiness}
 		for _, nic := range vm.NICs {
-			mapped := plan.networkFor(nic.Network)
-			destination := vmNonEmpty(mapped.TargetName, "(choose a network)")
+			mapped, target := plan.adapterNetwork(nic)
+			destination := vmNonEmpty(target, "(choose a network)")
 			if mapped.TargetVLAN != "" {
 				destination += ", VLAN " + mapped.TargetVLAN
 			}

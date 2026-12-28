@@ -208,3 +208,23 @@ func TestWriteSampleStatusReports(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRollBackHistoryHasSQLMoves(t *testing.T) {
+	in := srSampleInput()
+	at := in.Now.Add(-2 * time.Hour)
+	in.Rollbacks = nil
+	in.SQL = []srSQLMove{
+		{Name: "Sales", Plan: "SQL01 to SQL02", Source: "SQL01", Target: "SQL02", CutAt: at, RolledBackAt: at.Add(time.Minute), Back: true},
+		{Name: "Stock", Plan: "SQL01 to SQL02", Source: "SQL01", Target: "SQL02", CutAt: at},
+	}
+	doc, err := srBuild(srKindRollbacks, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := srDocText(doc)
+	for _, want := range []string{"Sales", "Rolled back", "online again on SQL01", "Stock", "Can be rolled back", "online on SQL02", "SQL database (SQL01 to SQL02)"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("roll back history misses %q:\n%s", want, text)
+		}
+	}
+}

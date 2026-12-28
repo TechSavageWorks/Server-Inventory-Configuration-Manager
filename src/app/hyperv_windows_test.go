@@ -197,3 +197,32 @@ func TestConnectHyperVTargetScriptRemoting(t *testing.T) {
 		t.Fatalf("create lines = %v, %v\n%s", created.Lines, err, output)
 	}
 }
+
+// Get-FrozenPath finds the disk under a passing checkpoint by the drive's
+// place, oldest checkpoint first (rule 566).
+func TestReadHyperVHostFindsTheDiskUnderACheckpoint(t *testing.T) {
+	text := string(hypervReadScriptData)
+	at := strings.Index(text, "function Get-FrozenPath {")
+	end := strings.Index(text, "function Get-KvpItems {")
+	if at < 0 || end < at {
+		t.Fatal("Get-FrozenPath is missing")
+	}
+	script := filepath.Join(t.TempDir(), "Frozen.ps1")
+	body := text[at:end] + `
+$storage = @(
+  [pscustomobject]@{ InstanceID = 'Microsoft:VM\C1\0\0\D'; ResourceType = 31; HostResource = @('D:\a_2.avhdx') },
+  [pscustomobject]@{ InstanceID = 'Microsoft:NEW\C1\0\0\D'; ResourceType = 31; HostResource = @('D:\a_1.avhdx') },
+  [pscustomobject]@{ InstanceID = 'Microsoft:OLD\C1\0\1\D'; ResourceType = 31; HostResource = @('D:\b.vhdx') },
+  [pscustomobject]@{ InstanceID = 'Microsoft:OLD\C1\0\0\D'; ResourceType = 31; HostResource = @('D:\a.vhdx') })
+$passing = @(@{ id = 'Microsoft:NEW'; created = '2026-12-28T03:00:00Z' }, @{ id = 'Microsoft:OLD'; created = '2026-12-28T02:00:00Z' })
+$ids = @($passing | Sort-Object { $_.created } | ForEach-Object { $_.id })
+Write-Output ('[' + (Get-FrozenPath -DriveID 'Microsoft:VM\C1\0\0\D' -Passing $ids -Storage $storage) + '][' + (Get-FrozenPath -DriveID 'Microsoft:VM\C1\0\5\D' -Passing $ids -Storage $storage) + ']')
+`
+	if err := os.WriteFile(script, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command(powershellPath(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(output)) != `[D:\a.vhdx][]` {
+		t.Fatalf("%v %s", err, output)
+	}
+}

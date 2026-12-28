@@ -18,6 +18,7 @@ import (
 // followed; the swap's boot entries go with bcdedit /delete.
 
 func init() {
+	replRunsFromCopyFn = permIsNativeVHDBoot
 	fmRemove = fmRemoveHard
 	fmIsLink = func(path string, info os.FileInfo) bool {
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
@@ -91,6 +92,12 @@ func (replWindowsPlatform) FinishMove(log func(string)) ([]fmRow, string) {
 	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
 	if system == "" {
 		system = "C:"
+	}
+	if permIsNativeVHDBoot() {
+		if log != nil {
+			log("Finish the move did not start: " + fmRunsFromCopyText)
+		}
+		return []fmRow{{Name: "Ready to finish", Result: "fail", Evidence: fmRunsFromCopyText}}, "fail"
 	}
 	return fmFinish(system+`\`, fmWindowsBoot{}, log)
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // --- Cutover schedule -------------------------------------------------------
@@ -86,47 +87,6 @@ func srBuildSchedule(doc *srDoc, s *srScope) {
 			c.Bars = append(c.Bars, srBar{Label: fmt.Sprintf("Wave %d", w), Value: float64(waves[w]), Text: fmt.Sprintf("%d VMs", waves[w])})
 		}
 		sec.Blocks = append([]srBlock{{Kind: "chart", Chart: c}}, sec.Blocks...)
-	}
-	doc.Sections = []srSection{sec}
-}
-
-// --- Customers and sites ----------------------------------------------------
-
-func srBuildCustomers(doc *srDoc, s *srScope) {
-	sums := asCustomerSummaries(s.rows)
-	t := &srTable{ID: "customers", Columns: []string{"Customer or site", "Servers and VMs", "Moved", "Moving now", "Need attention", "Needs attention first", "Environments"}, Weights: []int{20, 10, 9, 10, 11, 22, 18}, Empty: "No server has a customer or site yet. Label them in All jobs and servers with Set customer."}
-	envs := map[string][]string{}
-	for server, cust := range s.in.EnvCustomers {
-		envs[strings.ToLower(cust)] = append(envs[strings.ToLower(cust)], server)
-	}
-	chart := &srChart{ID: "customers-moved", Title: "Moved, by customer or site"}
-	totalMoved := 0
-	for _, c := range sums {
-		name := c.Name
-		if name == "" {
-			name = "No customer"
-		}
-		moved := c.States[asCutOver]
-		totalMoved += moved
-		moving, attention := 0, 0
-		for state, n := range c.States {
-			switch srToneOf(state) {
-			case srLive:
-				moving += n
-			case srBad, srWarn:
-				attention += n
-			}
-		}
-		e := envs[strings.ToLower(c.Name)]
-		sort.Strings(e)
-		tone := srToneOf(c.Worst)
-		t.Rows = append(t.Rows, srRow{Tone: "tone:" + tone, Group: map[string]string{"customer": c.Name}, Cells: []srCell{{Text: name, Bold: true}, {Text: fmt.Sprint(c.Total)}, {Text: fmt.Sprint(moved)}, {Text: fmt.Sprint(moving)}, {Text: fmt.Sprint(attention)}, {Text: c.WorstText, Tone: tone}, {Text: strings.Join(e, ", ")}}})
-		chart.Bars = append(chart.Bars, srBar{Label: name, Value: float64(moved), Max: float64(c.Total), Text: fmt.Sprintf("%d of %d", moved, c.Total), Tone: srGood})
-	}
-	doc.Tiles = []srTile{{Value: fmt.Sprint(len(sums)), Label: "Customers and sites", Table: "customers"}, {Value: fmt.Sprint(len(s.rows)), Label: "Servers and VMs"}, {Value: fmt.Sprint(totalMoved), Label: "Moved", Tone: srGood}}
-	sec := srSection{ID: "customers", Title: "Customers and sites", Level: 1, Wide: true, Lead: "Each customer with how far its move has come and the state that needs attention first.", Blocks: []srBlock{{Kind: "table", Table: t}}}
-	if len(chart.Bars) > 1 {
-		sec.Blocks = append([]srBlock{{Kind: "chart", Chart: chart}}, sec.Blocks...)
 	}
 	doc.Sections = []srSection{sec}
 }
@@ -300,8 +260,38 @@ func srRBStateText(state string) (string, string) {
 	return state, ""
 }
 
+// srSQLMove is one database that a SQL migration plan cut over.
+type srSQLMove struct {
+	Name, Plan, Source, Target string
+	CutAt, RolledBackAt        time.Time
+	Back                       bool // the newest cutover was rolled back
+}
+
+// srSQLMoves lists the databases that were cut over, newest first. A fail
+// back of an availability group clears its cutover time.
+func srSQLMoves(plans []sqlPlan) []srSQLMove {
+	out := []srSQLMove{}
+	for _, p := range plans {
+		for _, d := range p.Databases {
+			if d.CutAt.IsZero() && d.RolledBackAt.IsZero() {
+				continue
+			}
+			out = append(out, srSQLMove{Name: d.Name, Plan: p.Name, Source: p.Source.Server, Target: p.Target.Server, CutAt: d.CutAt, RolledBackAt: d.RolledBackAt, Back: d.movedBack()})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at().After(out[j].at()) })
+	return out
+}
+
+func (m srSQLMove) at() time.Time {
+	if m.Back {
+		return m.RolledBackAt
+	}
+	return m.CutAt
+}
+
 func srBuildRollbacks(doc *srDoc, s *srScope) {
-	t := &srTable{ID: "rollbacks", Columns: []string{"VM", "Cut over", "How it moved", "Roll back", "When", "What happened"}, Weights: []int{14, 12, 16, 14, 12, 32}, Empty: "No cutover in scope can be rolled back."}
+	t := &srTable{ID: "rollbacks", Columns: []string{"VM or database", "Cut over", "How it moved", "Roll back", "When", "What happened"}, Weights: []int{14, 12, 16, 14, 12, 32}, Empty: "No cutover in scope can be rolled back."}
 	detail := []srSection{}
 	counts := map[string]int{}
 	for _, r := range s.rollback {
@@ -339,8 +329,22 @@ func srBuildRollbacks(doc *srDoc, s *srScope) {
 		}
 		t.Rows = append(t.Rows, srRow{Tone: "tone:" + tone, When: at, Group: map[string]string{"vm": r.Name, "plan": r.Plan, "state": state, "method": method}, Cells: []srCell{name, {Text: srWhen(r.CutoverAt)}, {Text: method}, {Text: state, Tone: tone}, {Text: when}, {Text: srFirstSentence(r.Message)}}})
 	}
+	for _, m := range s.in.SQL {
+		if !s.inRange(m.at()) && !s.inRange(m.CutAt) {
+			continue
+		}
+		id, when, text := rbStateReady, "", "The database is online on "+m.Target+"."
+		if m.Back {
+			id, when, text = rbStateDone, uiWhen(m.RolledBackAt), "The old database is online again on "+m.Source+"."
+		}
+		state, tone := srRBStateText(id)
+		counts[id]++
+		method := "SQL database (" + m.Plan + ")"
+		t.Rows = append(t.Rows, srRow{Tone: "tone:" + tone, When: m.at(), Group: map[string]string{"vm": m.Name, "plan": m.Plan, "state": state, "method": method}, Cells: []srCell{{Text: m.Name, Bold: true}, {Text: srWhen(m.CutAt)}, {Text: method}, {Text: state, Tone: tone}, {Text: when}, {Text: text}}})
+	}
+	sort.SliceStable(t.Rows, func(i, j int) bool { return t.Rows[i].When.After(t.Rows[j].When) })
 	doc.Tiles = []srTile{{Value: fmt.Sprint(counts[rbStateReady]), Label: "Can be rolled back", Table: "rollbacks", Filter: "tone:"}, {Value: fmt.Sprint(counts[rbStateDone]), Label: "Rolled back", Tone: srWarn, Table: "rollbacks", Filter: "tone:" + srWarn}, {Value: fmt.Sprint(counts[rbStateFailed] + counts[rbStatePartial]), Label: "Failed or partial", Tone: srBad, Table: "rollbacks", Filter: "tone:" + srBad}}
-	doc.Sections = append([]srSection{{ID: "rollbacks", Title: "Roll back history", Level: 1, Wide: true, Lead: "Newest first. A roll back turns the new VM off and starts the old one again; it never deletes the new VM.", Blocks: []srBlock{{Kind: "table", Table: t}}}}, detail...)
+	doc.Sections = append([]srSection{{ID: "rollbacks", Title: "Roll back history", Level: 1, Wide: true, Lead: "Newest first. A roll back turns the new VM off and starts the old one again; it never deletes the new VM. For a SQL database, it takes the new copy offline and opens the old database again.", Blocks: []srBlock{{Kind: "table", Table: t}}}}, detail...)
 }
 
 // --- Change log -------------------------------------------------------------
@@ -349,7 +353,7 @@ func srBuildRollbacks(doc *srDoc, s *srScope) {
 const srChangeLogLimit = 5000
 
 func srBuildChangeLog(doc *srDoc, s *srScope) {
-	t := &srTable{ID: "changelog", Columns: []string{"When", "VM", "What", "Result", "By", "Plan or job", "Details"}, Weights: []int{13, 13, 16, 9, 13, 12, 24}, Empty: "Nothing was recorded in this time."}
+	t := &srTable{ID: "changelog", Columns: []string{"When", "VM or database", "What", "Result", "By", "Plan or job", "Details"}, Weights: []int{13, 13, 16, 9, 13, 12, 24}, Empty: "Nothing was recorded in this time."}
 	counts := map[string]int{}
 	people := map[string]bool{}
 	list := s.in.Actions

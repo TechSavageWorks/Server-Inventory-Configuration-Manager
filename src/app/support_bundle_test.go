@@ -141,11 +141,11 @@ func TestSupportBundleNeverReadsSecretStoresOrPrivateWorkingFolders(t *testing.T
 		"Replication/credentials/connection.json",
 		"HyperV-Build/FirstBoot-Temp/djoin-42/domain.txt",
 	} {
-		if skip, _ := supportSkipFile(path, 1); !skip {
+		if skip, _ := supportSkipFile(path); !skip {
 			t.Errorf("secret-bearing path was eligible for reading: %s", path)
 		}
 	}
-	if skip, why := supportSkipFile("Logs/actions.jsonl", 1); skip {
+	if skip, why := supportSkipFile("Logs/actions.jsonl"); skip {
 		t.Fatalf("the Recent actions log was omitted: %s", why)
 	}
 }
@@ -207,5 +207,30 @@ func TestSupportBundleRedactsWindowsUnicodeTextBeforeAddingIt(t *testing.T) {
 		if strings.ContainsRune(clean, 0) || !strings.Contains(clean, "omitted") {
 			t.Fatalf("unrecognized text was passed through: %q", clean)
 		}
+	}
+}
+
+func TestSupportBundleSkipsRotatedFiles(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Logs")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "app.log")
+	if err := os.WriteFile(file, []byte("original log"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sources, skipped := supportListFiles(root)
+	if len(sources) != 1 {
+		t.Fatalf("expected one listed log, got %d (%v)", len(sources), skipped)
+	}
+	if err := os.Rename(file, file+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if data, _, err := supportReadTail(root, sources[0]); err == nil || len(data) != 0 {
+		t.Fatal("rotated file should have been omitted")
 	}
 }

@@ -116,6 +116,7 @@ func (a *replAgent) runServiceRehearsal(job *replJob, selected []string) {
 		log(lcRehearsalFailure)
 	}
 	var restartErr error
+	a.unlockShares(job, log)
 	if len(restore) > 0 {
 		log("Restoring services after the rehearsal.")
 		func() {

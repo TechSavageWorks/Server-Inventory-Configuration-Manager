@@ -305,6 +305,84 @@ func TestAfterCutoverSQLAndTrustChecks(t *testing.T) {
 	if st, _ := acTrustVerdict("DOMAIN corp\r\nI_NetLogonControl failed: Status = 1355 0x54b ERROR_NO_SUCH_DOMAIN\r\n"); st != "broken" {
 		t.Fatal(st)
 	}
+	// Rule 358: a moved PDC emulator has no secure channel to check (lab run 3).
+	st, text := acTrustVerdict("PDC lab.example.test\r\n")
+	if st != "pdc" || !strings.Contains(text, "PDC emulator of lab.example.test") {
+		t.Fatal(st, text)
+	}
+	if c := acTrustRow(acEvaluate(acFacts{Answered: true, Trust: st, TrustText: text}, nil)); c.Result != "pass" {
+		t.Fatal(c)
+	}
+}
+
+// Rule 358: Roll back again after a rolled-back job only retells the
+// targets; it never resumes or re-runs anything on another kind of job.
+func TestRollbackAgainOnlyRetellsTheTargets(t *testing.T) {
+	at := time.Date(2026, 12, 21, 6, 46, 0, 0, time.UTC)
+	done := lmState{Answering: true, Computer: "NEWDC1", JobState: replStatePaused, CutoverAt: at}
+	if !lmRollbackRetry(done) {
+		t.Fatal("a rolled-back job must allow telling the targets again")
+	}
+	for _, state := range []string{replStateIdle, replStateSyncing, replStateError, replStateHeld} {
+		if st := done; true {
+			st.JobState = state
+			if !lmRollbackRetry(st) {
+				t.Errorf("a resumed job (%s) still has a target to tell", state)
+			}
+		}
+	}
+	for name, st := range map[string]lmState{
+		"cutting over":      {Answering: true, JobState: replStateCutover, CutoverAt: at},
+		"never cut over":    {Answering: true, JobState: replStatePaused},
+		"still cut over":    {Answering: true, JobState: replStateCutDone, CutoverAt: at},
+		"moved server":      {Answering: true, Moved: true, JobState: replStatePaused, CutoverAt: at},
+		"another job's":     {Answering: true, OtherMove: true, JobState: replStatePaused, CutoverAt: at},
+		"nothing answering": {JobState: replStatePaused, CutoverAt: at},
+	} {
+		if lmRollbackRetry(st) {
+			t.Errorf("%s: must not count as a retry", name)
+		}
+	}
+}
+
+// Rule 398: a target that was off is told later, but never of another
+// cutover than the one that was rolled back.
+func TestATargetIsToldOfARollbackOnlyWhileItStands(t *testing.T) {
+	at := time.Date(2026, 12, 22, 22, 50, 0, 0, time.UTC)
+	back := lmState{Answering: true, Computer: "OLDSRV", JobState: replStatePaused, CutoverAt: at}
+	if tell, stop := lmTellNow(back, at); !tell || stop {
+		t.Fatal("told while the rollback stands")
+	}
+	for name, st := range map[string]lmState{
+		"no answer":       {},
+		"unreadable jobs": {Answering: true, Error: "timeout"},
+	} {
+		if tell, stop := lmTellNow(st, at); tell || stop {
+			t.Errorf("%s: must be asked again later", name)
+		}
+	}
+	again := back
+	again.JobState = replStateCutDone
+	other := back
+	other.CutoverAt = at.Add(time.Hour)
+	for name, st := range map[string]lmState{
+		"cut over again":  again,
+		"another cutover": other,
+		"moved server":    {Answering: true, Moved: true, JobState: replStatePaused, CutoverAt: at},
+	} {
+		if tell, stop := lmTellNow(st, at); tell || !stop {
+			t.Errorf("%s: must end it", name)
+		}
+	}
+}
+
+func acTrustRow(checks []acCheck) acCheck {
+	for _, c := range checks {
+		if c.ID == "trust" {
+			return c
+		}
+	}
+	return acCheck{}
 }
 
 func TestBackupCoverageListsLiveTargetMoves(t *testing.T) {
@@ -499,5 +577,148 @@ func TestAfterCutoverChecksShowTheReadSweep(t *testing.T) {
 		if c.ID == "readsweep" {
 			t.Fatal("read sweep shown for the old server")
 		}
+	}
+}
+
+// Rule 422: a moved server that restarted minutes ago is starting, not failed.
+func TestAMovedServerThatIsStillStartingIsNoFailure(t *testing.T) {
+	now := time.Now()
+	view := func(ago time.Duration) *lcView {
+		return &lcView{Agent: "a1", Job: "j1", Steps: []lcStep{{ID: "restart", State: "done", StartedAt: now.Add(-ago)}}}
+	}
+	if !acStarting(view(5*time.Minute), "a1", "j1", now) || acStarting(view(time.Hour), "a1", "j1", now) ||
+		acStarting(view(time.Minute), "a1", "j2", now) || acStarting(nil, "a1", "j1", now) || acStarting(&lcView{Agent: "a1", Job: "j1"}, "a1", "j1", now) {
+		t.Fatal("wrong time")
+	}
+	c := acEvaluate(acFacts{AnswerErr: "timeout", Starting: true}, nil)
+	if len(c) != 1 || c[0].Result != "running" || !strings.Contains(c[0].Evidence, "restarts once more") {
+		t.Fatalf("%+v", c)
+	}
+}
+
+// Rule 423: the console on another computer goes by the record the Target
+// Service last reported, also when that was just before the restart.
+func TestAStartingMovedServerIsSeenFromAnotherComputer(t *testing.T) {
+	now := time.Now()
+	row := func(v *lcView, ago time.Duration, reachable bool) []replTargetRow {
+		return []replTargetRow{{ID: "other"}, {ID: "t1", Live: replTargetLive{Reachable: reachable, LastContact: now.Add(-ago), Info: &replTargetInfo{LiveCut: v}}}}
+	}
+	restarted := &lcView{Agent: "a1", Job: "j1", Done: true, Steps: []lcStep{{ID: "restart", State: "done", StartedAt: now.Add(-3 * time.Minute)}}}
+	before := &lcView{Agent: "a1", Job: "j1", Running: true, Steps: []lcStep{{ID: "shutdown", State: "done"}, {ID: "restart"}}}
+	copying := &lcView{Agent: "a1", Job: "j1", Running: true, Steps: []lcStep{{ID: "drives", State: "running"}, {ID: "shutdown"}}}
+	rolled := &lcView{Agent: "a1", Job: "j1", Running: true, RolledBack: now, Steps: before.Steps}
+	for _, c := range []struct {
+		name string
+		rows []replTargetRow
+		job  string
+		want bool
+	}{
+		{"restarted", row(restarted, 3*time.Minute, false), "j1", true},
+		{"last heard before the restart", row(before, 3*time.Minute, false), "j1", true},
+		{"long ago", row(before, time.Hour, false), "j1", false},
+		{"still answering", row(before, time.Second, true), "j1", false},
+		{"old server still on", row(copying, time.Minute, false), "j1", false},
+		{"rolled back", row(rolled, time.Minute, false), "j1", false},
+		{"another job", row(restarted, time.Minute, false), "j2", false},
+		{"no target", nil, "j1", false},
+	} {
+		if _, got := acCutover(nil, c.rows, "a1", c.job, now); got != c.want {
+			t.Errorf("%s: starting = %v", c.name, got)
+		}
+	}
+	// The other facts of the checks come from the same record.
+	v := &lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter, Steps: []lcStep{{ID: "drives", Marks: []lcDriveMark{{Letter: "D"}}}}}
+	cut, _ := acCutover(nil, row(v, time.Hour, false), "a1", "j1", now)
+	if got := acSweepDrives(cut, nil, "a1", "j1"); len(got) != 1 || got[0] != "D" {
+		t.Fatalf("the read after the restart is skipped: %v", got)
+	}
+	// Rule 429: without the drives in that record, the target's plan names
+	// them, and when nothing does the row says that the read did not run.
+	bare := &lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter, Steps: []lcStep{{ID: "drives", State: "done"}}}
+	rows := row(bare, time.Hour, false)
+	rows[1].Live.Info.VolSyncPlan = &vsPlan{Agent: "a1", Job: "j1", Pairs: []vsPair{{Letter: "D", Dest: `E:\`}}}
+	if got := acSweepDrives(bare, acDrivePlan(&vsPlan{Job: "other"}, rows, "a1", "j1"), "a1", "j1"); len(got) != 1 || got[0] != "D" {
+		t.Fatalf("the target's plan was not used: %v", got)
+	}
+	if !acSweepWanted(bare, "a1", "j1") || acSweepWanted(&lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter}, "a1", "j1") || acSweepWanted(bare, "a1", "j2") {
+		t.Fatal("wanted")
+	}
+	if c, ok := acSweepRow(acFacts{SweepWanted: true}); !ok || c.Result != "warn" || !strings.Contains(c.Evidence, "did not run") {
+		t.Fatalf("a chosen read that did not run is not shown: %+v", c)
+	}
+	// This console's own newer record wins.
+	own := &lcView{Agent: "a1", Job: "j1", Started: now}
+	if cut, _ := acCutover(own, row(restarted, time.Minute, false), "a1", "j1", now); cut != own {
+		t.Fatal("an older record of the target replaced this console's")
+	}
+}
+
+func TestAServiceOfAStartingMovedServerIsNoFailure(t *testing.T) {
+	result := func(starting bool, state, identity string) string {
+		f := acFacts{Answered: true, Identity: identity, Starting: starting, Services: map[string]string{"mssql$reports": state}}
+		if state == "" {
+			f.Services = map[string]string{}
+		}
+		for _, c := range acEvaluate(f, []string{"MSSQL$REPORTS"}) {
+			if c.ID == "svc:MSSQL$REPORTS" {
+				return c.Result
+			}
+		}
+		return "none"
+	}
+	for _, c := range []struct {
+		starting        bool
+		state, identity string
+		want            string
+	}{
+		{true, "Stopped", "moved", "running"}, {true, "Pending or paused", "moved", "running"},
+		{false, "Stopped", "moved", "fail"}, {true, "", "moved", "fail"},
+		{true, "Running", "moved", "pass"}, {true, "Stopped", "old", "fail"},
+	} {
+		if got := result(c.starting, c.state, c.identity); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}
+
+// Rule 430: network error 26 is the lookup of the instance's name, not the
+// instance, so it is no failure while the instance's service runs.
+func TestAnInstanceThatCannotBeLookedUpIsAWarning(t *testing.T) {
+	lookup := "a network-related error occurred (provider: SQL Network Interfaces, error: 26 - Error Locating Server/Instance Specified)"
+	for _, c := range []struct{ instance, text, state, want string }{
+		{`REH-SRC\REPORTS`, lookup, "Running", "warn"},
+		{`REH-SRC\REPORTS`, lookup, "Stopped", "fail"},
+		{`REH-SRC\REPORTS`, lookup, "", "fail"},
+		{`REH-SRC`, lookup, "Running", "fail"},
+		{`REH-SRC\REPORTS`, "error: 40 - Could not open a connection", "Running", "fail"},
+		{`REH-SRC\REPORTS`, "error: 260", "Running", "fail"},
+	} {
+		f := acFacts{Answered: true, Identity: "moved", Services: map[string]string{"mssql$reports": c.state}, SQL: []acSQLResult{{Instance: c.instance, Text: c.text}}}
+		got := ""
+		for _, r := range acEvaluate(f, nil) {
+			if strings.HasPrefix(r.ID, "sql:") {
+				got = r.Result
+			}
+		}
+		if got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}
+
+// A moved server notes a broken trust when it tried before its network was up;
+// the second try's answer counts (rule 480).
+func TestAcTrustSecondTryCounts(t *testing.T) {
+	const noted = "DOMAIN corp.example.com\r\nFlags: 0\r\nTrusted DC Name \r\nTrusted DC Connection Status Status = 1311 0x51f ERROR_NO_LOGON_SERVERS\r\nThe command completed successfully\r\n"
+	st, text := acTrustVerdict(noted + "Flags: b0 HAS_IP  HAS_TIMESERV\r\nTrusted DC Name \\\\DC01.corp.example.com\r\nTrusted DC Connection Status Status = 0 0x0 NERR_Success\r\nTrust Verification Status = 0 0x0 NERR_Success\r\nThe command completed successfully\r\n")
+	if st != "ok" || !strings.Contains(text, "DC01") {
+		t.Fatal(st, text)
+	}
+	st, text = acTrustVerdict(noted + "I_NetLogonControl failed: Status = 5 0x5 ERROR_ACCESS_DENIED\r\n")
+	if st != "broken" || !strings.Contains(acTrustFix(text), "DNS servers") {
+		t.Fatal(st, text)
+	}
+	if !strings.Contains(acTrustFix("Status = 1789 ERROR_TRUSTED_RELATIONSHIP_FAILURE"), "Reset the computer account") {
+		t.Fatal("a broken account needs a reset")
 	}
 }

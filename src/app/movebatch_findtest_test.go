@@ -78,6 +78,42 @@ func TestPlanFindsAndStartsATestVMWhoseCreationStoppedPartWay(t *testing.T) {
 	runner.mu.Unlock()
 }
 
+// A test VM that could not start is no test: ending it does not mark the VM as
+// tested, unless somebody started it by hand since (rule 500).
+func TestPlanTestVMThatNeverStartedIsNotATest(t *testing.T) {
+	const id = "66666666-2222-3333-4444-555555555555"
+	for state, tested := range map[string]bool{"Off": false, "Running": true} {
+		target := &mbFinderTarget{mbFakeTarget: &mbFakeTarget{}, startErr: errors.New("the test VM was not made: Start-VM failed"), hostID: id, state: state}
+		runner, _ := mbTestRunner(t, target.mbFakeTarget)
+		runner.target = target
+		plan, err := runner.Create("Wave", "vc1", mbSettings{SyncMinutes: 60, Concurrency: 1}, []mbVM{{ID: "vm-1", Name: "APP01"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner.mu.Lock()
+		vm := mbFindVM(runner.plans[0], "vm-1")
+		vm.State, vm.Seeded, vm.CopyFolder, vm.Disks = mbReady, true, `C:\Copies\APP01`, []string{`C:\Copies\APP01\disk0.vhdx`}
+		runner.mu.Unlock()
+		if err := runner.StartTest(context.Background(), plan.ID, "vm-1"); err == nil {
+			t.Fatal("the failed start was not reported")
+		}
+		runner.mu.Lock()
+		started := !mbFindVM(runner.plans[0], "vm-1").Test.NotStarted
+		runner.mu.Unlock()
+		if started {
+			t.Fatal("a test VM that never ran counts as running")
+		}
+		if err := runner.EndTest(context.Background(), plan.ID, "vm-1"); err != nil {
+			t.Fatal(err)
+		}
+		runner.mu.Lock()
+		if vm := mbFindVM(runner.plans[0], "vm-1"); vm.State != mbReady || vm.Test != nil || vm.TestedAt.IsZero() == tested {
+			t.Errorf("%s: tested %v", state, vm.TestedAt)
+		}
+		runner.mu.Unlock()
+	}
+}
+
 func TestPlanEndTestLooksForATestVMWithoutAnID(t *testing.T) {
 	const id = "66666666-2222-3333-4444-555555555555"
 	target := &mbFinderTarget{mbFakeTarget: &mbFakeTarget{}, hostID: id, state: "Off"}

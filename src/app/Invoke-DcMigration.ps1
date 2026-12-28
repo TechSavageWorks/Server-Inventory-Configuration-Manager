@@ -91,6 +91,44 @@ function Invoke-SimmNative {
     try { return @(& $File @Arguments 2>&1 | ForEach-Object { [string]$_ }) }
     finally { $ErrorActionPreference = $previous }
 }
+# The directory partitions this DC must hold (domain, configuration, schema,
+# every application partition that lists it as a replica, such as
+# DomainDnsZones and ForestDnsZones, and any in $Also) that have not yet had
+# one successful inbound replication. A partition that has never replicated
+# here is not instantiated, so demoting the old DC fails with "The naming
+# context could not be found" (lab 2026-12-18: the DNS partitions arrived a
+# minute after the new DC verified).
+function Get-SimmUnsyncedNCs {
+    param([string[]]$Also)
+    $root = [ADSI]'LDAP://RootDSE'
+    $need = New-Object System.Collections.ArrayList
+    foreach ($nc in @([string]$root.defaultNamingContext, [string]$root.configurationNamingContext, [string]$root.schemaNamingContext) + @($Also)) {
+        if ($nc -and -not ($need | Where-Object { $_ -ieq $nc })) { [void]$need.Add([string]$nc) }
+    }
+    $me = [string]$root.dsServiceName
+    if ($me) {
+        $escaped = $me -replace '\\', '\5c' -replace '\(', '\28' -replace '\)', '\29' -replace '\*', '\2a'
+        $searcher = New-Object System.DirectoryServices.DirectorySearcher([ADSI]('LDAP://CN=Partitions,' + [string]$root.configurationNamingContext), ('(&(objectClass=crossRef)(msDS-NC-Replica-Locations=' + $escaped + '))'))
+        [void]$searcher.PropertiesToLoad.Add('nCName')
+        foreach ($hit in @($searcher.FindAll())) {
+            $nc = [string]($hit.Properties['ncname'] | Select-Object -First 1)
+            if ($nc -and -not ($need | Where-Object { $_ -ieq $nc })) { [void]$need.Add($nc) }
+        }
+    }
+    return @(Select-SimmUnsyncedNCs @($need) @(Invoke-SimmNative 'repadmin.exe' @('/showrepl', 'localhost', '/csv')))
+}
+# Of the partitions in $Need, those with no successful inbound replication in
+# the lines of "repadmin /showrepl /csv".
+function Select-SimmUnsyncedNCs {
+    param([string[]]$Need, [string[]]$Lines)
+    $rows = @(@($Lines) | Where-Object { $_ -match '^showrepl_' -and $_ -notmatch '^showrepl_COLUMNS' } | ConvertFrom-Csv -Header (0..10 | ForEach-Object { 'c' + $_ }))
+    $missing = New-Object System.Collections.ArrayList
+    foreach ($nc in @($Need | Where-Object { $_ })) {
+        $done = @($rows | Where-Object { [string]$_.c3 -ieq $nc -and [string]$_.c9 -and [string]$_.c9 -ne '0' })
+        if ($done.Count -eq 0) { [void]$missing.Add($nc) }
+    }
+    return @($missing)
+}
 '@
 
 # Reads a domain controller and the domain through it. Read only.
@@ -131,9 +169,21 @@ $readOldBlock = {
     $skip = @('AD-Domain-Services', 'DNS', 'FileAndStorage-Services', 'File-Services')
     $out.otherRoles = @($features.Values | Where-Object { $_.FeatureType -eq 'Role' -and $skip -notcontains [string]$_.Name } | ForEach-Object { [string]$_.DisplayName })
     if ($out.dnsServer) {
-        try { $out.forwarders = @((Get-DnsServerForwarder).IPAddress | ForEach-Object { $_.IPAddressToString }) } catch { $out.forwarders = @() }
+        try { $out.forwarders = @((Get-DnsServerForwarder).IPAddress | Where-Object { $_ } | ForEach-Object { $_.IPAddressToString }) } catch { $out.forwarders = @() }
         try { $out.zones = @(Get-DnsServerZone | Where-Object { $_.IsDsIntegrated -and -not $_.IsAutoCreated } | ForEach-Object { [string]$_.ZoneName }) } catch { $out.zones = @() }
+        # Rule 355: conditional forwarders kept in this DC's own files do
+        # not reach a new DC through replication.
+        try {
+            $out.condForwarders = @(Get-DnsServerZone | Where-Object { [string]$_.ZoneType -eq 'Forwarder' -and -not $_.IsDsIntegrated } | ForEach-Object {
+                    @{ zone = [string]$_.ZoneName; masters = @($_.MasterServers | ForEach-Object { [string]$_ }) }
+                })
+        }
+        catch { $out.condForwarders = @() }
     }
+    # Rule 355: trusts, Entra Connect sync and AD FS that depend on this DC.
+    try { $out.trusts = @(Get-ADTrust -Filter * -Server localhost | ForEach-Object { @{ name = [string]$_.Name; direction = [string]$_.Direction } }) } catch { $out.trusts = @() }
+    $out.syncServer = [bool](Get-Service -Name 'ADSync' -ErrorAction SilentlyContinue)
+    $out.adfsServer = [bool](Get-Service -Name 'adfssrv' -ErrorAction SilentlyContinue)
     $out.ntpServer = [string](Get-SimmReg 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'NtpServer')
     $out.timeType = [string](Get-SimmReg 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'Type')
     $out.databasePath = [string](Get-SimmReg 'HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters' 'DSA Working Directory')
@@ -193,6 +243,30 @@ $readNewBlock = {
     return (ConvertTo-Json -InputObject $out -Depth 6 -Compress)
 }
 
+# Before the old DC is demoted: has the new DC got its own copy of every
+# partition, the old DC's included? Asks for one replication of any that is
+# missing, then answers with what is still missing.
+$demoteGateBlock = {
+    param([string]$Helpers, [string]$Old)
+    $ErrorActionPreference = 'Stop'
+    . ([ScriptBlock]::Create($Helpers))
+    # A failed read stops the step: only a DC list read without error may say
+    # that the old server is no longer a DC.
+    Import-Module ActiveDirectory -ErrorAction Stop
+    $short = $Old.Split('.')[0]
+    $dc = @(Get-ADDomainController -Server localhost -Filter * | Where-Object { [string]$_.Name -ieq $short }) | Select-Object -First 1
+    if (-not $dc) { return (ConvertTo-Json -InputObject @{ missing = @(); stillDC = $false } -Compress) }
+    $also = @()
+    try { $also = @(@((Get-ADObject -Server localhost -Identity $dc.NTDSSettingsObjectDN -Properties 'msDS-hasMasterNCs').'msDS-hasMasterNCs') | ForEach-Object { [string]$_ }) }
+    catch { }
+    $missing = @(Get-SimmUnsyncedNCs $also)
+    if ($missing.Count -gt 0) {
+        foreach ($nc in $missing) { Invoke-SimmNative 'repadmin.exe' @('/replicate', 'localhost', $Old, $nc) | Out-Null }
+        $missing = @(Get-SimmUnsyncedNCs $also)
+    }
+    return (ConvertTo-Json -InputObject @{ missing = @($missing); stillDC = $true } -Compress)
+}
+
 # Is the new DC working yet? Read only.
 $verifyBlock = {
     param([string]$Helpers, [bool]$Single, [string]$Domain)
@@ -217,6 +291,10 @@ $verifyBlock = {
         elseif ([string]$row.c9 -and [string]$row.c9 -ne '0') { $ok++ }
     }
     if ($rows.Count -eq 0 -and -not $Single) { [void]$waiting.Add('no replication links yet') }
+    if (-not $Single) {
+        try { foreach ($nc in @(Get-SimmUnsyncedNCs @())) { [void]$waiting.Add('the first replication of ' + $nc + ' has not finished yet') } }
+        catch { [void]$waiting.Add('the partitions this DC holds could not be read yet (' + $_.Exception.Message + ')') }
+    }
     $checks = New-Object System.Collections.ArrayList
     if ($Single) {
         # The only DC of a new forest: no replication, but the domain must
@@ -385,6 +463,29 @@ function Invoke-On {
     return Invoke-Remote $Computer $Block $Arguments $Credential
 }
 
+# Stops before the old server moves to an address that another device has.
+# Asked on the old server, whose own network finds devices that ignore ping.
+# Nothing answering is no proof that the address is free.
+function Assert-SpareAddress {
+    param([string]$Computer, [string]$Address, $Credential)
+    $found = Invoke-On $Computer {
+        param([string]$Ip)
+        $ErrorActionPreference = 'SilentlyContinue'
+        # Moved there by an earlier run of the step.
+        try { if (@(Get-NetIPAddress -IPAddress $Ip -ErrorAction SilentlyContinue).Count -gt 0) { return 'own' } } catch { }
+        try { if (Test-Connection -ComputerName $Ip -Count 2 -Quiet -ErrorAction SilentlyContinue) { return 'taken' } } catch { }
+        try {
+            $near = @(Get-NetNeighbor -IPAddress $Ip -ErrorAction SilentlyContinue | Where-Object { [string]$_.State -eq 'Reachable' })
+            if ($near.Count -gt 0) { return 'taken' }
+        }
+        catch { }
+        return 'none'
+    } @($Address) $Credential
+    if ([string]($found | Select-Object -Last 1) -eq 'taken') {
+        throw ($Address + ' is in use: another device answers there, so ' + $Computer + ' cannot move to it. Nothing was changed by this step. Release that address or give the other device another one, then run this step again.')
+    }
+}
+
 # Restarts a computer over WinRM and waits until it answers again with a
 # newer boot time. Restart-Computer is never used: it sends the restart and
 # watches the boot time over DCOM, which a new server's firewall blocks (lab
@@ -395,12 +496,20 @@ function Invoke-On {
 $bootReader = { [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks }
 
 function Restart-AndWait {
-    param([string]$Computer, $Credential, [int]$Seconds, $After)
+    param([string]$Computer, $Credential, [int]$Seconds, $After, [long]$Since = 0)
     if (-not $After) { $After = $Credential }
-    $before = [long](Invoke-Remote $Computer $bootReader @() $Credential | Select-Object -Last 1)
-    Write-Log ('Restarting ' + $Computer + ' and waiting for it to answer again.')
-    $code = Invoke-Remote $Computer { & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null; $LASTEXITCODE } @() $Credential
-    if ([int]($code | Select-Object -Last 1) -ne 0) { throw ('The restart of ' + $Computer + ' was refused: shutdown.exe answered ' + [string]($code | Select-Object -Last 1) + '. Restart it yourself, then run this step again.') }
+    if ($Since -gt 0) {
+        # The caller already asked for the restart in its own session, and
+        # $Since is the start time it read there.
+        $before = $Since
+        Write-Log ('Waiting for ' + $Computer + ' to restart and answer again.')
+    }
+    else {
+        $before = [long](Invoke-Remote $Computer $bootReader @() $Credential | Select-Object -Last 1)
+        Write-Log ('Restarting ' + $Computer + ' and waiting for it to answer again.')
+        $code = Invoke-Remote $Computer { & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null; $LASTEXITCODE } @() $Credential
+        if ([int]($code | Select-Object -Last 1) -ne 0) { throw ('The restart of ' + $Computer + ' was refused: shutdown.exe answered ' + [string]($code | Select-Object -Last 1) + '. Restart it yourself, then run this step again.') }
+    }
     $started = Get-Date
     $deadline = $started.AddSeconds($Seconds)
     $wentDown = $false
@@ -539,6 +648,22 @@ try {
                         }
                         catch { [void]$notes.Add('The DNS forwarders could not be set: ' + $_.Exception.Message) }
                     }
+                    # Rule 355: conditional forwarders the old DC kept in
+                    # its own files; one that exists already is left alone.
+                    foreach ($cf in @($s.condForwarders)) {
+                        if (-not $cf -or -not $s.installDns -or -not [string]$cf.zone -or @($cf.masters).Count -eq 0) { continue }
+                        try {
+                            $made = Invoke-On $target {
+                                param([string]$Zone, [string[]]$Masters)
+                                if (Get-DnsServerZone -Name $Zone -ErrorAction SilentlyContinue) { return 'exists' }
+                                Add-DnsServerConditionalForwarderZone -Name $Zone -MasterServers $Masters -ErrorAction Stop | Out-Null
+                                'made'
+                            } @([string]$cf.zone, [string[]]@($cf.masters)) $credential
+                            if ([string]$made -eq 'exists') { [void]$notes.Add('Conditional forwarder ' + [string]$cf.zone + ' was already on ' + $target + '.') }
+                            else { [void]$notes.Add('Conditional forwarder ' + [string]$cf.zone + ' made on ' + $target + ' (' + (@($cf.masters) -join ', ') + ').') }
+                        }
+                        catch { [void]$notes.Add('Conditional forwarder ' + [string]$cf.zone + ' could not be made: ' + $_.Exception.Message) }
+                    }
                 }
                 'verify' {
                     $single = ($kind -eq 'forest')
@@ -636,7 +761,15 @@ try {
                         $cred = New-Object System.Management.Automation.PSCredential($User, $x)
                         $p = @{ Identity = $env:COMPUTERNAME; OperationMasterRole = $Roles; Credential = $cred; Server = 'localhost'; Confirm = $false }
                         if ($Seize) { $p.Force = $true }
-                        Move-ADDirectoryServerOperationMasterRole @p
+                        # A DC that has just been given a role refuses to give
+                        # it on for a short while (event 1837, error 9: an
+                        # operation on the role is still pending; lab
+                        # 2026-12-18). Try again for up to five minutes.
+                        $deadline = (Get-Date).AddMinutes(5)
+                        while ($true) {
+                            try { Move-ADDirectoryServerOperationMasterRole @p; break }
+                            catch { if ((Get-Date) -gt $deadline) { throw }; Start-Sleep -Seconds 15 }
+                        }
                         $d = Get-ADDomain -Server localhost; $f = Get-ADForest -Server localhost
                         return (ConvertTo-Json -Compress -InputObject @{ SchemaMaster = [string]$f.SchemaMaster; DomainNamingMaster = [string]$f.DomainNamingMaster; PDCEmulator = [string]$d.PDCEmulator; RIDMaster = [string]$d.RIDMaster; InfrastructureMaster = [string]$d.InfrastructureMaster })
                     } @(, $roles + @($seize, [string]$request.user, [string]$request.password)) $credential
@@ -772,19 +905,56 @@ try {
                     }
                     else {
                         if (-not [string]$request.localAdmin) { throw 'Type the new local Administrator password for the old server; it becomes a member server.' }
+                        $gate = ConvertFrom-Json -InputObject ([string](Invoke-On $target $demoteGateBlock @($addressReader, $source) $credential))
+                        $missing = @(@($gate.missing) | Where-Object { $_ })
+                        if ($missing.Count -gt 0) {
+                            throw ($source + ' was not demoted: ' + $target + ' has not yet received its own copy of ' + ($missing -join ', ') + ' by replication, so the old DC still holds the only up-to-date copy. Replication normally catches up within a few minutes: run this step again. If it never arrives, check replication on ' + $target + ' (repadmin /showrepl).')
+                        }
+                        if (-not [bool]$gate.stillDC) {
+                            # An earlier run demoted it. Until it restarts it
+                            # takes no domain sign-in ("No mapping between
+                            # account names and security IDs").
+                            try { Invoke-Remote $source $bootReader @() $credential | Out-Null }
+                            catch { throw ($source + ' is already demoted but takes no domain sign-in yet: either it has not restarted, or it cannot find the domain because its DNS servers do not include a DC (set them to ' + [string]$request.newAddress + ', the new DC). Restart it or fix its DNS servers at its console, then run this step again.') }
+                            [void]$notes.Add($source + ' was already demoted by an earlier run and has restarted as a member server of ' + [string]$request.domain + '.')
+                            break
+                        }
+                        # Better before the demotion than after it (rule 500).
+                        if ([string]$s.ipMode -eq 'takeover') { Assert-SpareAddress $source ([string]$s.oldNewAddress) $credential }
                         Write-Log ('Demoting ' + $source + ' (Uninstall-ADDSDomainController).')
-                        Invoke-On $source {
-                            param([string]$User, [string]$Password, [string]$Local)
+                        $since = Invoke-On $source {
+                            param([string]$User, [string]$Password, [string]$Local, [string]$NewDC)
                             $ErrorActionPreference = 'Stop'
+                            $boot = [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks
                             function ToSecure([string]$t) { $x = New-Object System.Security.SecureString; foreach ($c in $t.ToCharArray()) { $x.AppendChar($c) }; $x.MakeReadOnly(); return $x }
                             Import-Module ADDSDeployment -ErrorAction Stop
                             $p = @{ Credential = (New-Object System.Management.Automation.PSCredential($User, (ToSecure $Password))); LocalAdministratorPassword = (ToSecure $Local); DemoteOperationMasterRole = $false; NoRebootOnCompletion = $true; Force = $true }
                             $test = Test-ADDSDomainControllerUninstallation @p -WarningAction SilentlyContinue
                             $bad = @(@($test) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('The demotion check failed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
+                            # A DC usually asks itself for DNS (127.0.0.1).
+                            # Once demoted its DNS server no longer holds the
+                            # domain's zones, so it could not find the domain
+                            # after the restart and took no domain sign-in
+                            # (lab 2026-12-18). Ask the new DC instead.
+                            if ($NewDC) {
+                                $mine = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })
+                                foreach ($a in @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { @($_.ServerAddresses).Count -gt 0 })) {
+                                    $current = @($a.ServerAddresses | ForEach-Object { [string]$_ })
+                                    $others = @($current | Where-Object { $_ -notmatch '^127\.' -and $mine -notcontains $_ -and $_ -ne $NewDC })
+                                    if ($others.Count -eq $current.Count) { continue }
+                                    Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses (@($NewDC) + $others)
+                                }
+                            }
                             $r = Uninstall-ADDSDomainController @p -WarningAction SilentlyContinue -Confirm:$false
                             $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Demotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
-                        } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential | Out-Null
-                        Restart-AndWait $source $credential 3600
+                            # Restart in this session: a demoted DC takes no
+                            # new domain sign-in until it restarts (lab
+                            # 2026-12-18).
+                            & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null
+                            if ($LASTEXITCODE -ne 0) { throw ('The demotion finished, but the restart was refused (shutdown.exe answered ' + $LASTEXITCODE + '). Restart the server from its console or Hyper-V, then run this step again.') }
+                            return $boot
+                        } @([string]$request.user, [string]$request.password, [string]$request.localAdmin, [string]$request.newAddress) $credential
+                        Restart-AndWait $source $credential 3600 $null ([long]($since | Select-Object -Last 1))
                         [void]$notes.Add($source + ' is now a member server of ' + [string]$request.domain + '. Its AD DS role is still installed; remove it in Server Manager when you no longer need it.')
                     }
                 }
@@ -794,6 +964,7 @@ try {
                     $spare = [string]$s.oldNewAddress
                     $prefix = [int]$s.oldNewPrefix
                     $gateway = [string]$s.oldNewGateway
+                    Assert-SpareAddress $source $spare $credential
                     # 1. The old server moves to its new address. The session
                     # may drop when the old address goes; the change still
                     # completes on the server.
@@ -814,7 +985,9 @@ try {
                         Remove-NetIPAddress -InterfaceIndex $index -IPAddress $From -Confirm:$false
                         & ipconfig.exe /registerdns | Out-Null
                     }
-                    try { Invoke-On $source $move @($oldIP, $spare, $prefix, $gateway, [string[]]@($newIP)) $credential | Out-Null }
+                    # Its DNS server is the address the new DC is about to
+                    # take; $newIP goes away in part 2 (lab 2026-12-18).
+                    try { Invoke-On $source $move @($oldIP, $spare, $prefix, $gateway, [string[]]@($oldIP)) $credential | Out-Null }
                     catch { Write-Log ('The connection to ' + $source + ' ended while its address changed (expected): ' + $_.Exception.Message) }
                     $deadline = (Get-Date).AddMinutes(5)
                     $freed = $false
@@ -846,6 +1019,20 @@ try {
                         catch { Start-Sleep -Seconds 15; try { Clear-DnsClientCache } catch { } }
                     }
                     if (-not $back) { throw ($target + ' did not answer at its new address ' + $oldIP + ' within 10 minutes. Check its network settings at the console.') }
+                    # The other DCs worked out their replication links while
+                    # the new DC had no address and the old one had just been
+                    # demoted, so a DC could be left with no inbound link
+                    # until its next topology pass, up to 15 minutes later
+                    # (lab 2026-12-18: NEWDC2, error 1722). Have every DC
+                    # work them out again now, then push the new DC's changes.
+                    try {
+                        Invoke-On $target {
+                            $ErrorActionPreference = 'Continue'
+                            & repadmin.exe /kcc * 2>&1 | Out-Null
+                            & repadmin.exe /syncall /AdeP 2>&1 | Out-Null
+                        } @() $credential | Out-Null
+                    }
+                    catch { Write-Log ('The replication links could not be refreshed yet; Windows does it by itself within 15 minutes: ' + $_.Exception.Message) }
                     [void]$changes.Add(@{ kind = 'address'; server = $target; key = 'new'; before = @($newIP); after = @($oldIP) })
                     [void]$notes.Add($target + ' now answers at ' + $oldIP + ' and registered its DNS and DC records again; ' + $source + ' is at ' + $spare + '.')
                 }
@@ -899,7 +1086,16 @@ try {
                     $ErrorActionPreference = 'Stop'
                     Import-Module ActiveDirectory -ErrorAction Stop
                     $x = New-Object System.Security.SecureString; foreach ($c in $Password.ToCharArray()) { $x.AppendChar($c) }
-                    Move-ADDirectoryServerOperationMasterRole -Identity $env:COMPUTERNAME -OperationMasterRole $Roles -Credential (New-Object System.Management.Automation.PSCredential($User, $x)) -Server localhost -Confirm:$false
+                    # The new DC refuses to give a role it has just been
+                    # given back at once ("The directory service is
+                    # unavailable", event 1837 error 9; lab 2026-12-18, a
+                    # roll back seconds after the roles moved). Try again for
+                    # up to five minutes.
+                    $deadline = (Get-Date).AddMinutes(5)
+                    while ($true) {
+                        try { Move-ADDirectoryServerOperationMasterRole -Identity $env:COMPUTERNAME -OperationMasterRole $Roles -Credential (New-Object System.Management.Automation.PSCredential($User, $x)) -Server localhost -Confirm:$false; break }
+                        catch { if ((Get-Date) -gt $deadline) { throw }; Start-Sleep -Seconds 15 }
+                    }
                 } @(, $roles + @([string]$request.user, [string]$request.password)) $credential | Out-Null
                 $result.rolesMoved = $roles
                 [void]$notes.Add('The roles are back on ' + $source + '.')
@@ -907,15 +1103,21 @@ try {
             if ($rb.removeNew) {
                 if (-not [string]$request.localAdmin) { throw 'Type a local Administrator password for the new server, which becomes a member server again.' }
                 Write-Log ('Demoting the new DC ' + $target + '.')
-                Invoke-On $target {
+                $since = Invoke-On $target {
                     param([string]$User, [string]$Password, [string]$Local)
                     $ErrorActionPreference = 'Stop'
                     function ToSecure([string]$t) { $x = New-Object System.Security.SecureString; foreach ($c in $t.ToCharArray()) { $x.AppendChar($c) }; $x.MakeReadOnly(); return $x }
                     Import-Module ADDSDeployment -ErrorAction Stop
+                    $boot = [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks
                     $r = Uninstall-ADDSDomainController -Credential (New-Object System.Management.Automation.PSCredential($User, (ToSecure $Password))) -LocalAdministratorPassword (ToSecure $Local) -DemoteOperationMasterRole:$false -NoRebootOnCompletion -Force -WarningAction SilentlyContinue -Confirm:$false
                     $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Demotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
-                } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential | Out-Null
-                Restart-AndWait $target $credential 3600
+                    # Restart in this session: a demoted DC takes no new
+                    # domain sign-in until it restarts.
+                    & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw ('The demotion finished, but the restart was refused (shutdown.exe answered ' + $LASTEXITCODE + '). Restart the server from its console or Hyper-V.') }
+                    return $boot
+                } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential
+                Restart-AndWait $target $credential 3600 $null ([long]($since | Select-Object -Last 1))
                 [void]$notes.Add($target + ' is a member server again.')
             }
         }
