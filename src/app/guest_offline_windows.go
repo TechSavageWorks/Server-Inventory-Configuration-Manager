@@ -141,6 +141,10 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 			}
 			a.cxRunAfter(vm.Name, hyperVID, state)
 		}
+		if err := a.oldVMOffBeforeStart(context.Background(), vm.Name, hyperVID, host); err != nil {
+			finish(guestFixFailed, err.Error(), nil)
+			return
+		}
 		a.checkpointBeforeFixup(vm.Name, hyperVID, host)
 		log("Fixing up " + vm.Name + " without a guest account: shutting it down through Windows, writing a one-time startup fix-up onto its disk from the Hyper-V host, then starting it.")
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
