@@ -72,6 +72,8 @@ func guestAutoFixDefaults() guestAutoFixOptions {
 type guestAutoFixAdapter struct {
 	Capture     string `json:"capture"`
 	HostAdapter string `json:"hostAdapter"`
+	// OldPort is the old adapter's GUID on its Hyper-V host (vmNIC.HostPort).
+	OldPort string `json:"oldPort,omitempty"`
 }
 
 // guestAutoFixPlan builds the plan file the guest engine reads. Hyper-V
@@ -94,7 +96,7 @@ func guestAutoFixPlan(vm vmMachine, options guestAutoFixOptions) ([]byte, error)
 		if mac == "" {
 			continue
 		}
-		adapters = append(adapters, guestAutoFixAdapter{Capture: mac, HostAdapter: "Network Adapter " + strconv.Itoa(index+1)})
+		adapters = append(adapters, guestAutoFixAdapter{Capture: mac, HostAdapter: "Network Adapter " + strconv.Itoa(index+1), OldPort: nic.HostPort})
 	}
 	return json.Marshal(map[string]any{"auto": options, "adapters": adapters})
 }

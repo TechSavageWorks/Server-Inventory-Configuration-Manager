@@ -153,8 +153,9 @@ function Get-GuestNetwork {
     $nics = @()
     foreach ($class in @('Msvm_SyntheticEthernetPortSettingData', 'Msvm_EmulatedEthernetPortSettingData')) {
         foreach ($port in @(Get-Wmi -Class $class | Where-Object { [string]$_.InstanceID -match $current })) {
-            $nic = @{ name = [string]$port.ElementName; mac = [string]$port.Address; staticMac = [bool]$port.StaticMacAddress; legacy = ($class -like '*Emulated*'); addresses = @(); subnets = @(); gateways = @(); dns = @(); dhcp = $true; guestKnown = $false }
+            $nic = @{ name = [string]$port.ElementName; mac = [string]$port.Address; staticMac = [bool]$port.StaticMacAddress; legacy = ($class -like '*Emulated*'); addresses = @(); subnets = @(); gateways = @(); dns = @(); dhcp = $true; guestKnown = $false; port = '' }
             $portId = ([string]$port.InstanceID).Split('\')[-1]
+            if (-not $nic.legacy) { $nic.port = $portId }
             foreach ($config in @($configs | Where-Object { [string]$_.InstanceID -like ('*' + $portId) })) {
                 $nic.guestKnown = $true
                 $nic.dhcp = [bool]$config.DHCPEnabled

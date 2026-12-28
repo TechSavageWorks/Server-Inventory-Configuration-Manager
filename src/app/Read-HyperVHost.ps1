@@ -443,7 +443,7 @@ function Read-OneHost {
         $ports = @($syntheticPorts | Where-Object { [string]$_.InstanceID -match $current }) + @($emulatedPorts | Where-Object { [string]$_.InstanceID -match $current })
         foreach ($port in $ports) {
             $legacy = $port.CimClass.CimClassName -eq 'Msvm_EmulatedEthernetPortSettingData'
-            $nic = @{ name = [string]$port.ElementName; mac = [string]$port.Address; staticMac = [bool]$port.StaticMacAddress; legacy = $legacy; switch = ''; connected = $false; vlan = 0; addresses = @(); subnets = @(); gateways = @(); dns = @(); dhcp = $true; guestKnown = $false }
+            $nic = @{ name = [string]$port.ElementName; mac = [string]$port.Address; staticMac = [bool]$port.StaticMacAddress; legacy = $legacy; switch = ''; connected = $false; vlan = 0; addresses = @(); subnets = @(); gateways = @(); dns = @(); dhcp = $true; guestKnown = $false; port = '' }
             foreach ($connection in $connections) {
                 if ((Get-PathInstanceID ([string]$connection.Parent)) -ne [string]$port.InstanceID) { continue }
                 $nic.connected = [int]$connection.EnabledState -ne 3
@@ -456,6 +456,8 @@ function Read-OneHost {
                 }
             }
             $portId = ([string]$port.InstanceID).Split('\')[-1]
+            # Windows in the VM names a synthetic adapter's device by it.
+            if (-not $legacy) { $nic.port = $portId }
             foreach ($config in $guestNetworks) {
                 if ([string]$config.InstanceID -like ('*' + $portId)) {
                     $nic.guestKnown = $true

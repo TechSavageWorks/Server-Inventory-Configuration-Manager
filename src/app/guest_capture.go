@@ -85,7 +85,10 @@ type guestCapture struct {
 	VMName        string `json:"VMName"`
 	// VMID says which VM it is of (guestVMIdentity): the name of a VM or of
 	// its Windows can be another VM's too.
-	VMID         string                `json:"VMID,omitempty"`
+	VMID string `json:"VMID,omitempty"`
+	// Confirmed is true when the running VM reported all of it. Recordings
+	// up to 3.6.108 can say "DHCP" for a VM that was off (rule 582).
+	Confirmed    bool                  `json:"Confirmed,omitempty"`
 	State        guestCaptureState     `json:"State"`
 	Findings     []guestCaptureFinding `json:"Findings"`
 	TargetChecks []any                 `json:"TargetChecks"`
@@ -133,7 +136,7 @@ func vmGuestCaptureFromInventory(vm vmMachine, now time.Time) (*guestCapture, er
 		domain = parts[1]
 	}
 	capture := &guestCapture{
-		Schema: 1, EngineVersion: 1, Source: source, CapturedAt: now.UTC().Format(time.RFC3339), VMName: vm.Name, VMID: guestVMIdentity(vm),
+		Schema: 1, EngineVersion: 1, Source: source, CapturedAt: now.UTC().Format(time.RFC3339), VMName: vm.Name, VMID: guestVMIdentity(vm), Confirmed: guestNowWhole(vm, vm, guestKeptFile{}) == nil,
 		State: guestCaptureState{
 			ComputerName: vmNonEmpty(computer, strings.ToUpper(vm.Name)), Domain: domain, OperatingSystem: vmNonEmpty(vm.GuestOSRunning, vm.GuestOS),
 			Platform: map[string]string{"Name": platform}, SecureBoot: vm.SecureBoot, Tpm: vm.VTPM,
