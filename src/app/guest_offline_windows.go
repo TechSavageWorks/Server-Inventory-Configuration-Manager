@@ -205,7 +205,7 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 			report, state, message, ok := guestOfflineResult(poll.Value, run)
 			if ok {
 				if message != "" {
-					finish(state, vm.Name+" was not fixed up offline: "+message+".", nil)
+					finish(state, vm.Name+" was not fixed up offline: "+strings.TrimRight(message, ". ")+".", nil)
 				} else {
 					state = guestFixStaticNotPutBack(vm, report, state, kept.Static...)
 					finish(state, guestFixSummary(vm.Name, state, report), report)

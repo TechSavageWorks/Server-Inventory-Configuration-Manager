@@ -5567,6 +5567,14 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // dropped them, so a cut-over VM had no New VM console here).
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#asPane .dp-tasks .dp-task'),b=>b.getAttribute('data-label')==='New VM console'));
   assert.equal(await f.page.locator('#asPane [data-console^="hyperv|4f6c1d6e"]').count(),1,'the New VM console button is in the pane once');
+  // While a fix-up runs again, the way back is never offered for removal (rule 596).
+  const cpStep=f.page.locator('#asPane [data-ac-step="checkpoint"]');
+  f.state.targetCheckpoints[0].hold='The fix-up failed, so the checkpoint is kept for Go back. Fix up now or Mark as fixed up, and it is removed after.';
+  await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="checkpoint"]').getAttribute('data-ac-state')==='warn');
+  assert.equal(await cpStep.locator('.primary-button').count(),0,'Remove now is not the main button');
+  f.state.vmware.fixups[0]=Object.assign({},f.state.vmware.fixups[0],{state:'waiting',message:'',started:new Date().toISOString()});
+  await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="checkpoint"]').getAttribute('data-ac-state')==='run');
+  assert((await cpStep.innerText()).includes('Kept until the fix-up finishes and passes.')&&await cpStep.locator('button').count()===0,await cpStep.innerText());
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A VM has the same actions in Migration plans, All jobs and servers, Roll back and Discovery (rule 165)',async()=>{const f=await fixture(browser);try{
