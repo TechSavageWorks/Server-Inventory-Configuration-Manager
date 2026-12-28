@@ -122,17 +122,17 @@ func TestPlanSettingsNetworks(t *testing.T) {
 	fix := func(p Plan) string {
 		for _, c := range PlanSettingCards(p, time.Now(), nil) {
 			if c.Label == "New VMs" {
-				return c.Sub
+				return c.Value + " | " + c.Sub
 			}
 		}
 		return ""
 	}
 	p := s.state.Plans[0]
-	if got := fix(p); got != "IP settings, VMware Tools, drivers and activation" {
+	if got := fix(p); got != "Fixed up automatically | IP settings, VMware Tools, drivers and activation" {
 		t.Fatal(got)
 	}
 	p.Settings.FixUpOffline = false
-	if got := fix(p); got != "Only while a guest administrator account is held" {
+	if got := fix(p); got != "Need a guest account | Without one they are not fixed up" {
 		t.Fatal(got)
 	}
 	card := func(i int) string {

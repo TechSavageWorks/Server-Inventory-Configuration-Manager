@@ -374,7 +374,7 @@ func (c *acCtx) fixItem() *acItem {
 		it.action = &acAction{label: "Check now", key: "checknow-fixup|" + c.name, title: "Asks " + c.name + " again now instead of waiting for the next try. Changes nothing.",
 			fn: func() { c.j.postThen("/api/checknow", map[string]any{"kind": "fixup", "name": c.name}) }}
 		if c.move == nil && c.p != nil && c.p.ID != "" {
-			c.notStarted(it, since)
+			c.notStarted(it)
 		}
 	case "running":
 		it.state, it.text = "run", "Putting the IP settings, drivers and disks in place."

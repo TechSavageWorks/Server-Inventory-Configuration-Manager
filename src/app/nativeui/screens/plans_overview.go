@@ -301,7 +301,7 @@ func PlanSettingCards(p Plan, now time.Time, nets []NetMap) []PlanSetting {
 		{"Bandwidth", capFirst(thr), pick(bizHours.MatchString(thr), "Business hours are Monday to Friday", "Copies may use the full network")},
 		{"High availability", pick(s.Cluster, "Yes, clustered", "No"), pick(s.Cluster, "New VMs join the failover cluster", "New VMs run on one host")},
 		{"Old VM after cutover", oldText, pick(s.EjectMedia, "CD/DVD images are ejected before copying", "Shut down and kept for roll back")},
-		{"New VMs", pick(s.FixUp, "Fixed up automatically", "Fixed up by hand"), pick(!s.FixUp, "Use Prepare and fix up on each VM", pick(s.FixUpOffline, "IP settings, VMware Tools, drivers and activation", "Only while a guest administrator account is held"))},
+		{"New VMs", pick(!s.FixUp, "Fixed up by hand", pick(s.FixUpOffline, "Fixed up automatically", "Need a guest account")), pick(!s.FixUp, "Use Prepare and fix up on each VM", pick(s.FixUpOffline, "IP settings, VMware Tools, drivers and activation", "Without one they are not fixed up"))},
 		{"After cutover", pick(s.StartVMs, "New VMs start", "New VMs stay off"), pick(s.KeepMAC, "Each adapter keeps its MAC address", "Adapters get new MAC addresses")},
 	}
 	if c := planNetCard(nets); c != nil {

@@ -150,9 +150,20 @@ func TestDiagnoseStartProblem(t *testing.T) {
 		if !strings.HasPrefix(it.text, w.text) || it.action == nil || it.action.label != w.label || it.lead != (w.label != "Check now") {
 			t.Fatal(w.last, it.text, it.action, it.lead)
 		}
+		if w := RowWork(*v, c.p, nil, j.after); (w == nil) != it.lead {
+			t.Fatal(w.Short, "stays a running bar", it.lead)
+		}
 		if l := acLead(c.items()); (l != nil) != it.lead || l != nil && l.action.label != w.label {
 			t.Fatal(w.last, "the first step is", l)
 		}
+	}
+	v.Diag = &PlanDiag{At: "2026-12-21T18:30:00Z", Error: "The old VM of APP02 is on. The new VM was not started."}
+	if it := c.fixItem(); it.text != v.Diag.Error || it.action.label != "Start the new VM" {
+		t.Fatal("refused", it.text)
+	}
+	j.showPane()
+	if s := hbTexts(j.pane); strings.Contains(s, "The last check stopped") || !strings.Contains(s, v.Diag.Error) {
+		t.Fatal("refusal", s)
 	}
 	n := len(api.posted())
 	c.fixItem().action.fn()

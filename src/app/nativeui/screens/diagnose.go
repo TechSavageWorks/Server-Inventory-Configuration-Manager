@@ -135,9 +135,28 @@ func fxNoAnswer(f *FixupNow) float64 {
 	return n
 }
 
-// notStarted changes the step of a fix-up that waits since seconds for a new
+// fxStuck says that the fix-up waits for a VM that is "off", or for one that
+// is on for minutes without an answer from Windows ("quiet"); then the row
+// needs the person.
+func fxStuck(f *FixupNow, now time.Time) string {
+	if at, err := time.Parse(time.RFC3339Nano, f.Started); err == nil && when(f.Started) && now.Sub(at) >= 2*time.Minute && fxOffRe.MatchString(f.LastTry) {
+		return "off"
+	}
+	if fxNoAnswer(f) >= 300 {
+		return "quiet"
+	}
+	return ""
+}
+
+var startRefusedRe = regexp.MustCompile(`^The (old VM of|app can't see whether the old VM)`)
+
+// startRefused is mpStartRefused: the app did not start the new VM, because
+// its old VM is on or can't be checked (rule 589).
+func (d *PlanDiag) startRefused() bool { return d != nil && startRefusedRe.MatchString(d.Error) }
+
+// notStarted changes the step of a fix-up that waits for a new
 // VM that may hang at its start, or that is off (rules 588 and 589).
-func (c *acCtx) notStarted(it *acItem, since float64) {
+func (c *acCtx) notStarted(it *acItem) {
 	if quiet := fxNoAnswer(c.fx); quiet >= 300 && diagHasVM(c.v) {
 		if act, up := c.diagStep(c.fx.Started); !up {
 			it.state, it.text = "warn", c.name+" has been on for "+mpDuration(quiet)+", but Windows in it has not answered. It may not start."
@@ -147,8 +166,11 @@ func (c *acCtx) notStarted(it *acItem, since float64) {
 			return
 		}
 	}
-	if since >= 120 && fxOffRe.MatchString(c.fx.LastTry) && c.v.State == "done" && !c.v.isRolledBack() && (c.v.Diag == nil || c.v.Diag.Step == "") {
+	if fxStuck(c.fx, c.now) == "off" && c.v.State == "done" && !c.v.isRolledBack() && (c.v.Diag == nil || c.v.Diag.Step == "") {
 		it.state, it.text, it.lead = "warn", c.name+" is off, so its fix-up cannot run. Start it to finish the move.", true
+		if c.v.Diag.startRefused() {
+			it.text = c.v.Diag.Error
+		}
 		it.action = &acAction{label: "Start the new VM", key: "startnew|" + c.name, title: "Starts the new VM on the host it is on; the old VM stays off",
 			fn: func() { c.j.startNewAsk(c.p.ID, c.v.ID, c.name) }}
 	}
@@ -158,7 +180,7 @@ func (c *acCtx) notStarted(it *acItem, since float64) {
 func (j *Jobs) startNewAsk(planID, vmID, name string) {
 	j.planConfirm("Start the new VM "+name, "Start it", []string{
 		"The new VM " + name + " is off. It is started where it is now, with its own disks and settings.",
-		"The old VM must stay off: both have the same name and address. If the fix-up has not run yet, it runs once Windows has started.",
+		"The old VM must stay off: both have the same name and address. The app asks its host first and starts nothing while the old VM is on. If the fix-up has not run yet, it runs once Windows has started.",
 	}, "I understand "+name+" is started on Hyper-V and takes its place on the network; the old VM stays off",
 		map[string]any{"action": "diagStart", "id": planID, "vmIds": []string{vmID}, "confirm": name})
 }
@@ -223,7 +245,11 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		kids = append(kids, h)
 	}
 	if d.Error != "" {
-		kids = append(kids, inkErrLine("The last check stopped: "+d.Error, mpErrInk))
+		say := "The last check stopped: " + d.Error
+		if d.startRefused() {
+			say = d.Error
+		}
+		kids = append(kids, inkErrLine(say, mpErrInk))
 	}
 	var fixes []string
 	for i, f := range d.Findings {

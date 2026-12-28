@@ -276,7 +276,10 @@ func (j *Jobs) rowTrackStates(r JobRow) []string {
 
 // fixupStage is the page's fixupStage: the Fixed up step after a cutover.
 func fixupStage(a *AfterCutover, name string, on bool, roles []string) string {
-	fx, _, _ := a.fixup(name)
+	fx := ""
+	if f := a.fixup(name); f != nil {
+		fx = f.State
+	}
 	st := map[string]string{"done": trkDone, "warning": trkWarn, "running": trkCurrent, "waiting": trkCurrent, "failed": trkFailed, "skipped": trkSkip}[fx]
 	if st == "" {
 		st = trkTodo

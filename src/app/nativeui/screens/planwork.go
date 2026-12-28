@@ -193,16 +193,16 @@ type AfterCutover struct {
 	Checkpoints  []Checkpoint `json:"-"`
 }
 
-func (a *AfterCutover) fixup(name string) (state string, pct int, lastTry string) {
+func (a *AfterCutover) fixup(name string) *FixupNow {
 	if a == nil {
-		return "", 0, ""
+		return nil
 	}
-	for _, f := range a.Fixups {
-		if strings.EqualFold(f.VM, name) {
-			return f.State, f.Percent, f.LastTry
+	for i := range a.Fixups {
+		if strings.EqualFold(a.Fixups[i].VM, name) {
+			return &a.Fixups[i]
 		}
 	}
-	return "", 0, ""
+	return nil
 }
 
 func (a *AfterCutover) roleCheck(name string) string {
@@ -351,12 +351,15 @@ func RowWork(v PlanVMMore, p *PlanMore, rck *PlansMore, after *AfterCutover) *St
 		return workOf("Adding to cluster", "Making "+v.Name+" highly available in its failover cluster", 0, nil, false)
 	}
 	if v.State == "done" || v.State == "cutover" {
-		fx, pct, lastTry := after.fixup(v.Name)
-		if fx == "running" {
-			return workOf("Fixing up", "Fixing up "+v.Name+" on Hyper-V", pct, nil, false)
+		fx := after.fixup(v.Name)
+		if fx != nil && fx.State == "running" {
+			return workOf("Fixing up", "Fixing up "+v.Name+" on Hyper-V", fx.Percent, nil, false)
 		}
-		if fx == "waiting" {
-			wl := fxWaitLabel(lastTry)
+		if fx != nil && fx.State == "waiting" {
+			if fxStuck(fx, time.Now()) != "" {
+				return nil
+			}
+			wl := fxWaitLabel(fx.LastTry)
 			s := "Waiting for Windows"
 			switch {
 			case strings.HasPrefix(wl, "The fix-up is running"):
