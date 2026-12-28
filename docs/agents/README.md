@@ -770,3 +770,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [588](rules/581-590.md#rule-588) | Windows counts as running only after it has answered |
 | [589](rules/581-590.md#rule-589) | A new VM that is off after its cutover can be started from its row |
 | [590](rules/581-590.md#rule-590) | A save of the plan settings never loses a setting |
+| [591](rules/591-600.md#rule-591) | Everything that starts a new VM asks for its old VM first |

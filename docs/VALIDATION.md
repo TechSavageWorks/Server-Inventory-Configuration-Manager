@@ -2,6 +2,33 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.111 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.111](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.111) | [52360807273](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52360807273) | `ede8b6f77832578e7587d6704e3f2c9609d46ff2c6aae16dc16a8d6965f174a8` |
+
+Published 2026-12-28 at 18:53 UTC from commit `181569a`. The application has 54,465,840 bytes. The update feed gives 3.6.111, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52346068722).** A plan saved twice in Plan settings kept the fix-up without an account, and its Windows VM came up with its address, gateway and both DNS servers (rule 590). That plan was made by an older version; a plan made new in 3.6.111 was checked in its file and form only. A plan that had lost the choice says so.
+- **Failed on that preview, fixed before publication.** Start the new VM used an older reading of the old VM, and both ran at once for a few seconds.
+- **Passed in the Hyper-V lab, on the next signed preview (run 52353664220).** Start the new VM is refused while the old VM is on, paused or saved, and while its host can't be reached. With the old VM off it starts, and the waiting fix-up finishes (rule 589).
+- **Not tested.** Correct Secure Boot and start it with the old VM on, an old host that is reachable but not open in the app, and an old VM that was deleted.
+
+## 3.6.110 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.110](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.110) | [52344143429](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52344143429) | `9a9fee7862d1b664bd187215b5a55892c566d1208b3f2a8ef4e98a9480a5d12b` |
+
+Published 2026-12-28 at 17:20 UTC from commit `924efc1`. The application has 54,449,968 bytes. The update feed gives 3.6.110, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52337308960).** A VM with an adapter that was added while it was off, so its MAC address is all zeros: the new VM was made and fixed up, and that adapter got its own MAC address (rule 587). A plan made with 3.6.109 kept its switch after a newer plan set the same network to Not connected; that VM has no Windows, so this proves the switch and not an address inside it (rule 586). Networks changed in Plan settings changed that plan only.
+- **Passed.** The update from the older published versions, with roll back (run 52348084150).
+- **Found in the lab, fixed in 3.6.111.** Any save of Plan settings turned off the fix-up without a guest account. The code is much older than 3.6.110 (rule 590).
+
 ## 3.6.109 published verification
 
 | Version | Release run | SHA-256 |
@@ -14,6 +41,7 @@ Published 2026-12-28 at 15:53 UTC from commit `7a959ca`. The application has 54,
 - **Passed in the Hyper-V lab, on signed previews.** A VM with a static address that is off when its host is read and at its cutover. With an earlier recording (run 52312850985) and without any (run 52322257831), the new VM has its address, gateway and both DNS servers. The address of another server, left in Windows by a clone, was put on no adapter (rule 582).
 - **Passed.** The update from the older published versions, with roll back (run 52331105545).
 - **Passed in the Hyper-V lab after publication.** The same VM with its adapter connected; two adapters, one static and one on DHCP; a VM that really uses DHCP; Roll back pressed during the rename (rule 584); two source hosts open (rule 585).
+- **Passed in the Hyper-V lab after publication.** A cutover that must show amber because the app can't be sure of an address.
 - **Found in the lab after publication, fixed in 3.6.110.** A cutover stops with the old VM shut down when an adapter was added to it while it was off (rule 587).
 - **Fault in 3.6.108 and earlier.** Such a VM came up on DHCP with a green result (confirmed on the published 3.6.108).
 - **Fault in 3.6.108 and earlier.** Roll back pressed while the app renamed the old VM left both VMs off. No data was lost.
