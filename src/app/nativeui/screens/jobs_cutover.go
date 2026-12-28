@@ -67,8 +67,8 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	n := len(rows)
 	// off names the plan VMs that will be on no network (rule 568).
 	off := ""
-	net := ui.Text("", 12, ui.WeightSemibold, ui.ToneWarn)
-	net.Wrap, net.Hidden = true, true
+	net := formHelp("")
+	net.Hidden = true
 	sync := func() {}
 	var planVMs []string
 	for _, r := range rows {
@@ -126,7 +126,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		}
 		held := ""
 		if isAt {
-			held = j.cutPausedText(rows)
+			held = pausedRowsText(rows)
 		}
 		net.Text = strings.Join(cutParas(off, held), " ")
 		net.Hidden = net.Text == ""
@@ -171,7 +171,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		if when.Value == "at" {
 			body["at"] = t.UTC().Format(time.RFC3339)
 		}
-		cfmAsk(x, "Cut over "+plural(n, "server"), cutParas("Each server is cut over through its own job or plan, wave by wave"+from+". Replication jobs stop the listed services and send a last verified round; plan VMs are shut down and created on Hyper-V.", off, cfmNames(rowNames(rows))), button, func() { send(body) })
+		cfmAsk(x, "Cut over "+plural(n, "server"), cutParas("Each server is cut over through its own job or plan, wave by wave"+from+". Replication jobs stop the listed services and send a last verified round; plan VMs are shut down and created on Hyper-V.", net.Text, cfmNames(rowNames(rows))), button, func() { send(body) })
 	}
 	send = func(body map[string]any) {
 		j.busy = true
@@ -203,6 +203,25 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	}
 	sync()
 	closeFn = d.Open(x)
+}
+
+// pausedRowsText names the ticked plan VMs that a set time does not start
+// (asCutNotes, rule 581).
+func pausedRowsText(rows []JobRow) string {
+	var held []string
+	for _, r := range rows {
+		if r.Kind == "plan" && r.State == "paused" {
+			held = append(held, r.Name)
+		}
+	}
+	if len(held) == 0 {
+		return ""
+	}
+	more := ""
+	if len(held) > 6 {
+		held, more = held[:6], fmt.Sprintf(" and %d more", len(held)-6)
+	}
+	return "Paused: " + strings.Join(held, ", ") + more + ". A cutover at a set time does not start until you press Resume."
 }
 
 func keysOf(rows []JobRow) []string {

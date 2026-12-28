@@ -38,6 +38,9 @@ func TestSetCutoverSaysWhatCouldStopIt(t *testing.T) {
 	if short, next := planTrackWords(waits, &plan, now); short != "Cutover waits: paused" || !strings.HasPrefix(next, "The cutover at ") || !strings.HasSuffix(next, " does not start while this VM is paused. Next: Resume.") {
 		t.Error(short, next)
 	}
+	if st := planTrackStates(&waits, &plan, nil); st[1] != trkWarn {
+		t.Error("the track does not warn", st)
+	}
 	if got := j.cutPausedText(rows); got != "Paused: APP01. A cutover at a set time does not start until you press Resume." {
 		t.Error(got)
 	}

@@ -511,9 +511,9 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 		if w := FmtWhen(v.CutoverAt, now, false); w != "" {
 			// A set time does not start a paused VM (rule 581).
 			if plan := p != nil && p.Paused; plan || v.Paused {
-				what := "this VM"
-				if plan {
-					what = "the plan"
+				what := "the plan"
+				if v.Paused {
+					what = "this VM"
 				}
 				return "Cutover waits: paused", "The cutover at " + w + " does not start while " + what + " is paused. Next: Resume."
 			}

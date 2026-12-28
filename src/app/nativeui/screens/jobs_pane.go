@@ -324,7 +324,7 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 	if done {
 		st[4] = fixupStage(a, v.Name, on, v.Roles)
 	}
-	if v.State == "ready" && p != nil && p.Blocked != "" {
+	if v.State == "ready" && (p != nil && p.Blocked != "" || when(v.CutoverAt) && (v.Paused || p != nil && p.Paused)) {
 		st[1] = trkWarn
 	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
