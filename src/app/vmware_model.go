@@ -219,8 +219,8 @@ type vmNIC struct {
 	Gateways        []string `json:"gateways,omitempty"`
 	DNSServers      []string `json:"dnsServers,omitempty"`
 	DNSSuffix       string   `json:"dnsSuffix,omitempty"`
-	// HostPort is a synthetic Hyper-V adapter's own GUID. Windows in the VM
-	// has it in the adapter's device name, so the settings of the adapter in
+	// HostPort is the identifier a synthetic Hyper-V adapter has in the VM
+	// (VirtualSystemIdentifiers). Windows ends the adapter's device name with it, so the settings of the adapter in
 	// use are told from those of one left from earlier (rule 582).
 	HostPort string `json:"hostPort,omitempty"`
 }

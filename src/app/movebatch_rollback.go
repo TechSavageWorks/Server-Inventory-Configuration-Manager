@@ -118,7 +118,7 @@ func (r *mbRunner) markRolledBackLocked(planName, newID, newName, host, message 
 			if newID == "" || !strings.EqualFold(vm.HyperVID, newID) {
 				continue
 			}
-			if onlyNew && vm.RolledBack != nil {
+			if onlyNew && mbRolledBackHeld(vm) {
 				return false
 			}
 			vm.RolledBack = &mbRollback{At: at.UTC(), Message: message, Partial: partial, NewID: vm.HyperVID, NewName: newName, Host: host}
@@ -245,6 +245,7 @@ func (r *mbRunner) runRollbackAction(target mbRollbackTarget, plan *mbPlan, vm *
 		}
 		v.RolledBack.Again = r.now().UTC()
 		v.State, v.HyperVID, v.CutOver, v.CutoverAt, v.Error = mbReady, "", time.Time{}, time.Time{}, ""
+		v.Diag = nil // about the new VM of the earlier cutover
 		v.HA, v.OldVM, v.Test, v.Points, v.UsableAt, v.CutoverPoint = nil, nil, nil, nil, time.Time{}, time.Time{}
 		v.CutoverMissed = time.Time{}
 		v.Failures, v.Held, v.Waiting = 0, "", ""
@@ -413,7 +414,7 @@ func (r *mbRunner) FillNewVMIDs(find func(planName, vmName string) (mbNewVMRef, 
 	var filled []string
 	for _, plan := range r.plans {
 		for _, vm := range plan.VMs {
-			if vm.State != mbDone || vm.HyperVID != "" || vm.RolledBack != nil {
+			if vm.State != mbDone || vm.HyperVID != "" || mbRolledBackHeld(vm) {
 				continue
 			}
 			ref, ok := find(plan.Name, vm.Name)

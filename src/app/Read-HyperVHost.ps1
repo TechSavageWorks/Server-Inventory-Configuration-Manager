@@ -457,7 +457,7 @@ function Read-OneHost {
             }
             $portId = ([string]$port.InstanceID).Split('\')[-1]
             # Windows in the VM names a synthetic adapter's device by it.
-            if (-not $legacy) { $nic.port = $portId }
+            if (-not $legacy) { $nic.port = [string]@($port.VirtualSystemIdentifiers)[0] }
             foreach ($config in $guestNetworks) {
                 if ([string]$config.InstanceID -like ('*' + $portId)) {
                     $nic.guestKnown = $true

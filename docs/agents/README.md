@@ -762,3 +762,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [580](rules/571-580.md#rule-580) | A deleted new VM frees its name at once |
 | [581](rules/581-590.md#rule-581) | What the person must know stands beside the tick |
 | [582](rules/581-590.md#rule-582) | A VM that is off never counts as "uses DHCP" |
+| [583](rules/581-590.md#rule-583) | After Migrate again, an earlier roll back is history |

@@ -72,7 +72,7 @@ func guestAutoFixDefaults() guestAutoFixOptions {
 type guestAutoFixAdapter struct {
 	Capture     string `json:"capture"`
 	HostAdapter string `json:"hostAdapter"`
-	// OldPort is the old adapter's GUID on its Hyper-V host (vmNIC.HostPort).
+	// OldPort is the identifier the old adapter had in the VM (vmNIC.HostPort).
 	OldPort string `json:"oldPort,omitempty"`
 }
 

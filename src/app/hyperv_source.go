@@ -199,7 +199,7 @@ type hypervNICReport struct {
 	DNS        []string `json:"dns,omitempty"`
 	DHCP       bool     `json:"dhcp"`
 	GuestKnown bool     `json:"guestKnown"`
-	// Port is the adapter's own GUID on the host (vmNIC.HostPort).
+	// Port is the first of the port's VirtualSystemIdentifiers (vmNIC.HostPort).
 	Port string `json:"port,omitempty"`
 }
 

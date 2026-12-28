@@ -130,7 +130,7 @@ func TestEveryRoundReadsTheGuestSettings(t *testing.T) {
 		t.Error("a round does not record the VM's settings")
 	}
 	step, read := text("Move-HyperVVM.ps1"), text("Read-HyperVHost.ps1")
-	for _, part := range []string{"$config.DHCPEnabled", "$config.IPAddresses", "$config.Subnets", "$config.DefaultGateways", "$config.DNSServers", "guestKnown = $false", "staticMac = ", "$nic.port = $portId"} {
+	for _, part := range []string{"$config.DHCPEnabled", "$config.IPAddresses", "$config.Subnets", "$config.DefaultGateways", "$config.DNSServers", "guestKnown = $false", "staticMac = ", "$nic.port = [string]@($port.VirtualSystemIdentifiers)[0]"} {
 		if !strings.Contains(step, part) || !strings.Contains(read, part) {
 			t.Errorf("Move-HyperVVM.ps1 and Read-HyperVHost.ps1 must both read %s", part)
 		}
