@@ -2,6 +2,21 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.107 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.107](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.107) | [52288202343](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52288202343) | `27d87cda7188f57b4d03d23df7996d0640d7814f80528a76384c4b2bc85f5e53` |
+
+Published 2026-12-28 at 11:55 UTC from commit `69085c6`. The application has 54,399,272 bytes. The update feed gives 3.6.107, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52280543185).** A Windows VM that was off when its host was read: roll back, Migrate again and a second cutover gave a VM that started, with its address, drives and files (rules 574, 577). On a VM that 3.6.106 had left unable to start, Diagnose start problem named Secure Boot, and its button corrected it, started the VM and ran the fix-up.
+- **Passed in the tools lab, on the same preview.** The Restore footer and the answer after Allow the sign-in (rule 576).
+- **Not tested.** Reading a Hyper-V host with Server 2012 R2 or 2016, which the lab does not have.
+- **Known issue, in earlier versions too.** After a roll back that still had the checkpoint from before the first start, the new VM's network adapter is connected again, although the app says it is not. Disconnect it in Hyper-V before you start that VM by hand. 3.6.108 fixes it (rule 578).
+- **Fault in 3.6.106 and earlier.** A Generation 2 Windows VM that was off when its host was last read got Secure Boot for Linux and did not start. No data was lost. One read of the host while the VM was off was enough; the lab confirmed it in 3.6.106.
+
 ## 3.6.106 published verification
 
 | Version | Release run | SHA-256 |

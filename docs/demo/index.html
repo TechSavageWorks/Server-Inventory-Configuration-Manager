@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.106" lang="en">
+<html data-demo-version="3.6.107" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -1040,7 +1040,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .tool-nav .tool-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.tool-nav .tool-item.active .tool-desc{display:block}
 .tool-about{margin-top:calc(4*var(--sp));font-size:max(10.5px,calc(12*var(--fz)))}.tool-about>summary{cursor:pointer;color:#1f4f9d;font-weight:600;width:max-content;max-width:100%}.tool-about[open]>summary{margin-bottom:calc(3*var(--sp))}.tool-about .tool-pane-works{margin-top:0}
 /* An empty screen says what it is for and offers the next step. */
-.msg-line{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1);margin-top:var(--s2);font-weight:400;color:#3b2420}.msg-line .msg-say{font-weight:600;color:#8f1d14}.msg-line .msg-do{color:#3b2420}.msg-line .msg-fix{flex:none;min-height:0;height:auto;padding:calc(4*var(--sp)) calc(10*var(--sp));line-height:1.4;white-space:normal;text-align:left}.msg-line .err-detail{align-self:stretch}
+.msg-line{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1);margin-top:var(--s2);font-weight:400;color:#3b2420}.msg-line .msg-say{font-weight:600;color:#8f1d14}.msg-line .msg-do{color:#3b2420}.msg-ok{font-weight:600;color:#1d6b43}.msg-line .msg-fix{flex:none;min-height:0;height:auto;padding:calc(4*var(--sp)) calc(10*var(--sp));line-height:1.4;white-space:normal;text-align:left}.msg-line .err-detail{align-self:stretch}
 .err-help{margin:calc(4*var(--sp)) 0 2px;padding:calc(6*var(--sp)) calc(9*var(--sp));border-left:3px solid #c0392b;background:#fff6f5;border-radius:0 6px 6px 0;font-size:max(10.5px,calc(12*var(--fz)));color:#3b2420;line-height:1.4}.err-help strong{color:#8f1d14}.err-help .err-fix{display:block;margin-top:calc(5*var(--sp));min-height:0;padding:calc(3*var(--sp)) calc(10*var(--sp))}.col-off-customer [data-col=customer],.col-off-method [data-col=method],.col-off-cutover [data-col=cutover],.col-off-last [data-col=last],.col-off-next [data-col=next],.col-off-wave [data-col=wave],.col-off-stage [data-col=stage]{display:none}.as-table:not(.col-off-customer) .as-cust-tag,.as-table:not(.col-off-method) .as-method{display:none}.cols-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:calc(6*var(--sp)) calc(14*var(--sp))}.cols-list label{display:flex;align-items:center;gap:8px}
 .mp-err.explained,.xfer-error.explained,.as-reason.explained{font-size:max(10.5px,calc(11*var(--fz)));color:#6b4a46}
 .vm-track{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:2px 0 calc(4*var(--sp))}.vm-track-step{position:relative;display:inline-block;padding:1px calc(7*var(--sp)) 1px calc(9*var(--sp));font-size:10.5px;line-height:1.5;background:#eef1f5;color:#7a889b;clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%,5px 50%)}.vm-track-step:first-child{clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%);padding-left:calc(7*var(--sp))}
@@ -6817,6 +6817,7 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 #rpcoEditorLine{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0}
 #rpcoEditorLine .vm-note{flex:1 1 200px}
 @media(max-width:580px){#rpcoDialog .set-grid{grid-template-columns:minmax(0,1fr)}}
+#rpPairDialog .set-grid{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}@media(max-width:580px){#rpPairDialog .set-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* Migration history, Drive sync history & 4-phase cutover estimator (v3.5.61, Light-only for themeBuild) */
 dialog.drawer-dialog.mh-drawer-dialog[open] { animation: none; transform: none; margin: 0 0 0 auto; left: auto; right: 0; top: 0; bottom: 0; }
@@ -8114,7 +8115,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.106. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.107. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -10661,7 +10662,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.106</strong> · Collector <strong>v3.6.106</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.107</strong> · Collector <strong>v3.6.107</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11673,7 +11674,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.106</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.107</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11684,8 +11685,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.106 · Collector v3.6.106</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.106.</div></div>
+    <div class="about-versions">Interface v3.6.107 · Collector v3.6.107</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.107.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -12247,8 +12248,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function trustAsk(name,done){
     cfmAsk({force:true,title:'Allow the sign-in to '+name,names:[name],text:['Adds only '+name+' to the trusted computers of Windows Remote Management on this computer. Without a domain, Windows cannot prove that the server is the right one, so allow it only for a server in your own network.','The entry is taken off again when the application closes. Other entries stay.'],button:'Allow'},function(){
-      request('POST','/api/trustserver',{server:name},function(err,data){done(err,false,err?'':(data&&data.message)||'Allowed. Try again now.');});});
+      request('POST','/api/trustserver',{server:name},function(err,data){
+        var said=err?'':(data&&data.message)||'This computer may sign in to '+name+' now. Try again.';
+        if(!err){trustAllowed[name.toLowerCase()]=said;}done(err,false,said);});});
   }
+  // A failure whose sign-in has been allowed since says so in place of the
+  // red text and the button, also when a poll draws it again (rule 576).
+  var trustAllowed={};
+  function trustSaid(fix){return fix&&fix.action==='trust'&&trustAllowed[String(fix.server||'').toLowerCase()]||'';}
+  function trustDone(box,said){box.textContent='';var t=el('span','msg-ok',said);t.setAttribute('role','status');box.appendChild(t);return box;}
   // A status line that explains a long failure and offers its fix. It is only
   // redrawn when the text changes, so a poll keeps the button and its answer.
   function saidStatus(node,text,error,cls){
@@ -12258,8 +12266,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function errorHelp(text,ctx){
     var e=errorExplain(text);if(!e){return null;}ctx=ctx||{};var tr=trustFix(text,ctx);
-    if(tr){var tb=el('div','err-help');tb.setAttribute('data-err-kind','trust');tb.appendChild(el('strong','',tr.say));tb.appendChild(document.createTextNode(' '+tr.todo));
-      var ta=el('button','secondary-button err-fix',tr.label),ts=el('span','');ta.type='button';ta.setAttribute('data-err-fix','trust');ta.addEventListener('click',function(ev){ev.stopPropagation();trustAsk(tr.server,function(err,c,said){ts.textContent=' '+(err||said);});});tb.appendChild(ta);tb.appendChild(ts);return tb;}
+    if(tr){var tb=el('div','err-help');tb.setAttribute('data-err-kind','trust');if(trustSaid(tr)){return trustDone(tb,trustSaid(tr));}tb.appendChild(el('strong','',tr.say));tb.appendChild(document.createTextNode(' '+tr.todo));
+      var ta=el('button','secondary-button err-fix',tr.label),ts=el('span','');ta.type='button';ta.setAttribute('data-err-fix','trust');ta.addEventListener('click',function(ev){ev.stopPropagation();trustAsk(tr.server,function(err,c,said){if(err){ts.textContent=' '+err;return;}trustDone(tb,said);});});tb.appendChild(ta);tb.appendChild(ts);return tb;}
     var box=el('div','err-help');box.setAttribute('data-err-kind',e.fix||'info');box.appendChild(el('strong','',e.title+'.'));box.appendChild(document.createTextNode(' '+e.text));
     var run=e.fix&&((ctx.fixes&&ctx.fixes[e.fix])||(e.fix==='elevate'&&function(){restartAsAdmin();}));if(run){var b=el('button','secondary-button err-fix',e.fixText);b.type='button';b.setAttribute('data-err-fix',e.fix);b.addEventListener('click',function(ev){ev.stopPropagation();run();});box.appendChild(b);}
     return box;
@@ -12294,7 +12302,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return {say:say,todo:todo,fix:data.fix||null,details:details};
   }
   function msgLine(data,ctx){
-    ctx=ctx||{};var p=msgParts(data,ctx),box=el('div','msg-line');box.setAttribute('data-msg','');
+    ctx=ctx||{};var p=msgParts(data,ctx),box=el('div','msg-line');box.setAttribute('data-msg','');if(trustSaid(p.fix)){return trustDone(box,trustSaid(p.fix));}
     box.appendChild(el('span','msg-say',p.say));
     if(p.todo){box.appendChild(el('span','msg-do',p.todo));}
     var run=p.fix&&((ctx.fixes&&ctx.fixes[p.fix.action])||msgFixes[p.fix.action]);
@@ -12302,7 +12310,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var b=el('button','secondary-button msg-fix',p.fix.label);b.type='button';b.setAttribute('data-msg-fix',p.fix.action);
       var st=el('span','msg-do');
       b.addEventListener('click',function(ev){ev.stopPropagation();b.disabled=p.fix.action!=='trust';st.textContent='';
-        run(p.fix,function(err,closeNow,text){b.disabled=false;if(err){st.textContent=String(err);return;}if(text){st.textContent=text;}if(ctx.after){ctx.after(closeNow);}});});
+        run(p.fix,function(err,closeNow,text){b.disabled=false;if(err){st.textContent=String(err);return;}if(trustSaid(p.fix)){trustDone(box,trustSaid(p.fix));}else if(text){st.textContent=text;}if(ctx.after){ctx.after(closeNow);}});});
       box.appendChild(b);box.appendChild(st);
     }
     if(p.details&&p.details!==p.say){detailFold(box,p.details,ctx.key);}
@@ -18627,7 +18635,19 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       });
     });
   }
-  function syncRestoreCats(){
+  // What the footer says about the picks: the live move counts its own, and a
+  // package without a check of its own says which step is missing (rule 576).
+  function restoreFootText(){
+    if(!restoreScan()||restoreScanOther()){
+      if(restoreLiveChosen()){var n=rlPickTotal();return n?(n===1?'1 item':n+' items')+' picked.':'No items selected.';}
+      if(!document.querySelector('input[data-restore-cat]:checked')){return 'No items selected.';}
+      return restoreUnchecked()||restoreScan()?'Check the package again to use what you ticked.':'Choose a package to use what you ticked.';
+    }
+    var plan=restoreSelectedPlan(),count=0;plan.forEach(function(entry){count+=entry.items.length;});
+    return count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
+  }
+  function syncRestoreCats(){syncRestoreCatBoxes();byId('restoreSelectionSummary').textContent=restoreFootText();}
+  function syncRestoreCatBoxes(){
     var scan=restoreScan(),live=restoreLiveChosen(),locked=restoreLocked()||rlRunning();
     byId('restoreWhat').classList.toggle('live',live);
     byId('restoreWhatLabel').textContent=live?'What to move':'What to restore';
@@ -19056,7 +19076,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
   }
   function syncRestoreChecks(){
-    var scan=restoreScan(),locked=restoreLocked(),count=0,plan;
+    var scan=restoreScan(),locked=restoreLocked();
     if(scan){(scan.components||[]).forEach(function(c){
       var map=restoreSelection[c.id]||{},card=document.querySelector('.restore-component[data-component="'+c.id+'"]');if(!card){return;}
       var box=card.querySelector('input[data-restore-component]'),items=restoreItemsOf(c),available=items.filter(function(i){return i.available;}),on=0,byItem={};
@@ -19068,10 +19088,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       for(var i=0;i<checks.length;i++){var item=byItem[checks[i].getAttribute('data-restore-item')];checks[i].checked=!!(item&&map[item.id]);checks[i].disabled=!c.available||!item||!item.available||locked;}
       var summary=card.querySelector('[data-restore-summary]');if(summary){summary.textContent=on+' of '+items.length+' items selected';}
     });}
-    plan=restoreSelectedPlan();plan.forEach(function(entry){count+=entry.items.length;});
-    renderRestorePasswords(scan,plan);syncRestoreCats();
-    if(restoreScanOther()){count=0;}
-    byId('restoreSelectionSummary').textContent=count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
+    renderRestorePasswords(scan,restoreSelectedPlan());syncRestoreCats();
     updateRestoreButtons();
   }
   function updateRestoreButtons(){
@@ -25735,6 +25752,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rpPairPending=null;
     if(match.waiting){notice(match.host+' is copying now, so its agent is updated in the next pause between two rounds. That happens by itself.',false);}
     else if(match.ok){notice((p.mode==='update'?'Agent updated on ':(p.mode==='start'?'Agent started on ':'Paired again with '))+match.host+'.',false);}
+    else if(p.mode==='start'&&!document.querySelector('dialog[open]')){
+      // The small window says why and takes another account (rule 563).
+      rpPairOpen(p.host,p.port||'',p.user||'','start',p.agentId);vmSetStatus('rpPairStatus','Start agent failed. '+(match.error||'See the setup log.'),true);
+    }
     else{notice((p.mode==='update'?'Agent update failed on ':(p.mode==='start'?'Start agent failed on ':'Pair again failed on '))+match.host+': '+(match.error||'see the setup log.'),true);}
   }
   function renderRpPush(s){
@@ -26170,16 +26191,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var held=rpHeldFor(host);
       if(held){rpPairPushHeld(host,port,held,mode,agentId);return;}
       var du=rpDriveAccountFor(host)||rpDriveUserFor(host)||rpLastDomainAccount(host);
+      // Starting tries the current sign-in first, also outside a domain, where
+      // the same account on both computers is enough (rules 551, 563).
+      if(mode==='start'){
+        vmSetStatus('rpPushStatus','Starting the agent on '+host+'\u2026',false);
+        rpPost('/api/repl/push',rpStartBody(mode,rpPairBody(host,port,'','',false,false)),'rpPushStatus',function(err,data){
+          if(err){rpPairOpen(host,port,du,mode,agentId);vmSetStatus('rpPairStatus',String(err),true);return;}
+          rpMarkPushStarted(host,mode,agentId,'',data&&data.deferred);
+          if(rpPairPending){rpPairPending.port=port;rpPairPending.user=du;}
+        });return;
+      }
       if(du||signInLocalNote()){rpPairOpen(host,port,du,mode,agentId);return;}
-    }
-    // The current sign-in is enough here: only the service is started, so the
-    // form for a new server stays closed (rule 563).
-    if(mode==='start'&&os!=='linux'&&!rpNeedsDomain(os)){
-      vmSetStatus('rpPushStatus','Starting the agent on '+host+'\u2026',false);
-      rpPost('/api/repl/push',rpStartBody(mode,rpPairBody(host,port,'','',false,false)),'rpPushStatus',function(err,data){
-        if(err){rpPairOpen(host,port,'',mode,agentId);vmSetStatus('rpPairStatus',String(err),true);return;}
-        rpMarkPushStarted(host,mode,agentId,'',data&&data.deferred);
-      });return;
     }
     rpSetupOpen();
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
@@ -38510,7 +38532,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // otherwise send every adapter to a switch that does not exist.
     var planned=entry&&trimText(entry.targetName)?entry.targetName:'',known=(!sw.length&&!nwSwitchesRead())||sw.some(function(s){return s.name.toLowerCase()===planned.toLowerCase();});
     // Adapters that are off on the old host stay off, and so does a network set to Not connected.
-    if(!(planned&&known)&&(net.name===vmUnconnectedNetwork||(entry&&!planned&&entry.notConnected))){return {sw:'',vlan:entry&&trimText(entry.targetVlan)||(net.vlan&&net.vlan!=='0'?net.vlan:'')};}
+    if(!(planned&&known)&&(net.name===vmUnconnectedNetwork||(entry&&!planned&&entry.notConnected))){return {sw:'',kept:net.name!==vmUnconnectedNetwork,vlan:entry&&trimText(entry.targetVlan)||(net.vlan&&net.vlan!=='0'?net.vlan:'')};}
     var target=planned&&known?planned:(same?same.name:(ext.length===1?ext[0].name:null));
     return {sw:target,vlan:entry&&trimText(entry.targetVlan)?entry.targetVlan:(net.vlan&&net.vlan!=='0'?net.vlan:'')};
   }
@@ -38600,7 +38622,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(missing.length&&nwSwitchList().length){add('block',missing.map(function(n){return n.name+' maps to switch '+nwMap(n).sw;}).join('; ')+', which '+nwHostName()+' does not have. Choose one of its switches in Where.','where');}
     if(!unmapped.length&&!missing.length&&nwNetworks().some(function(n){return !!nwMap(n).sw;})&&!nwSwitchList().length){
       add('unknown','The host switch list is unavailable. Verify the selected switches in Where.','where');
-    }else if(!unmapped.length&&!missing.length){add('ok','Every network has a switch '+nwHostName()+' has, or is left not connected on purpose.');}
+    }else if(!unmapped.length&&!missing.length){
+      // A connected VM can end up without a network by a choice kept from an earlier plan, so that is never only a green line.
+      var off=nwNetworks().filter(function(n){return n.name!==vmUnconnectedNetwork&&!nwMap(n).sw;});
+      if(off.length){add('warn',off.map(function(n){return n.name;}).join(', ')+(off.length===1?' is':' are')+' set to Not connected'+(off.some(function(n){return nwMap(n).kept;})?', as in an earlier plan':'')+'. After the cutover the new VMs have no network there. Choose a switch in Where if they need one.','where');}
+      else{add('ok','Every network has a switch '+nwHostName()+' has. Adapters that are not connected now stay that way.');}
+    }
     if(nw.cluster){var onCsv=function(p){return /^[A-Za-z]:\\ClusterStorage\\[^\\]+/i.test(p);};add(onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'ok':'block',onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'The copied disks folder and the VM configuration folder are both on a Cluster Shared Volume, so the VMs can be highly available.':'High availability needs the copied disks folder and the VM configuration folder both on a Cluster Shared Volume (C:\\ClusterStorage\\...).');}
     if(nwRemote()&&(nwSystemFolder(nw.copyRoot)||nwSystemFolder(nw.vmFolder))){add('block','A folder chosen in Where is inside a system folder of '+nwHvrName()+', and no copy may go there. Choose another one.','where');}
     var need=Math.round(nwUsedBytes()*1.05),vol=nwFreeFor(nw.copyRoot||nwStorage().vhdPath);
@@ -38831,12 +38858,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // one, Discovery's KVM read asks for it.
     var kvmPlatform=srcKvmPlatforms[(c&&c.serverType)||e.serverType||''];
     if(kvmPlatform){
-      if(c&&c.account&&c.signedIn){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/kvmsource',{platform:kvmPlatform,host:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('kvmread','connecting','Reading '+e.server+' again.');});return;}
+      if(c&&c.account&&c.signedIn){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/kvmsource',{platform:kvmPlatform,host:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}srcSay(id,'',false);vmMarkRunning('kvmread','connecting','Reading '+e.server+' again.');});return;}
       srcSay(id,'Read '+e.server+' again in Discovery, KVM platforms: its account is kept only while this application runs.',true);return;}
     if(e.kind==='hyperv'){var acct=c&&c.account||'',me=String(latestState&&latestState.signedInAccount||'').toLowerCase();
-      if(!acct||acct.toLowerCase()===me){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/hyperv',{host:e.server,user:'',password:'',onlyThisHost:false},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('hyperv','connecting','Reading Hyper-V host '+e.server+' again.');});return;}
+      if(!acct||acct.toLowerCase()===me){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/hyperv',{host:e.server,user:'',password:'',onlyThisHost:false},null,function(err){if(err){srcSay(id,err,true);return;}srcSay(id,'',false);vmMarkRunning('hyperv','connecting','Reading Hyper-V host '+e.server+' again.');});return;}
       srcState.connect=id;srcState.kind='hyperv';srcState.host=e.server;srcSay(id,'Type the password for '+acct+' to read '+e.server+' again.',false);srcRefreshAll();return;}
-    if(c&&c.account&&(c.signedIn||vmRememberedFor(v,e.server,c.account))){srcState.connectFrom=id;srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/connect',{server:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('connect','connecting','Reading '+e.server+' again.');});return;}
+    if(c&&c.account&&(c.signedIn||vmRememberedFor(v,e.server,c.account))){srcState.connectFrom=id;srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/connect',{server:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}srcSay(id,'',false);vmMarkRunning('connect','connecting','Reading '+e.server+' again.');});return;}
     srcState.connect=id;srcState.kind='vsphere';srcState.server=e.server;srcSay(id,'Sign in to read '+e.server+' again.',false);srcRefreshAll();var f=byId(id+'SrcUser');if(f){f.focus();}
   }
   function srcSay(id,text,error){srcState.msg=text;srcState.msgFor=id;var n=byId(id+'SourceStatus');if(n){n.textContent=text||'';n.className='migrate-inline-status'+(error?' error':'');}}
@@ -40834,7 +40861,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var p=vmArr(nwAs&&nwAs.summary&&nwAs.summary.plans).filter(function(x){return x.id===s.planChoice;})[0];
     return p?'Add to plan: '+p.name:'Add to chosen plan';
   }
+  // The servers whose install failed go back into the box, so a fix is one press away.
+  function nwSrvPushEnded(){
+    var s=nw.srv;if(!s.sent||!rpState||rpState.pushing||!vmArr(rpState.pushResults).length){return;}
+    s.sent=false;if(!trimText(s.hosts)){s.hosts=vmArr(rpState.pushResults).filter(function(r){return !r.ok&&!r.waiting;}).map(function(r){return r.host;}).join(', ');}
+  }
   function renderNwSrvWhat(box){
+    nwSrvPushEnded();
     if(!nwAs){box.appendChild(el('div','vm-note','Reading the servers this console knows…'));return;}
     if(nwAs.error){box.appendChild(el('div','restore-alert warning',nwAs.error));}
     var cands=nwSrvCandidates(),s=nw.srv,isLin=(s.platform==='linux');
@@ -40881,7 +40914,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var row2=el('div','migrate-row'),inst=el('button','secondary-button',(rpState&&rpState.pushing&&s.watch)?'Installing…':'Install or pair the agent');inst.type='button';inst.id='nwSrvInstall';inst.disabled=!!(rpState&&rpState.pushing)||!trimText(s.hosts);row2.appendChild(inst);
     var setup=el('button','link-button','Or set it up on the server itself');setup.type='button';setup.id='nwSrvSetup';row2.appendChild(setup);var lin=el('button','link-button','Open in Jobs');lin.type='button';lin.setAttribute('data-nw-console','');row2.appendChild(lin);box.appendChild(row2);
     var msg=el('div','migrate-inline-status'+(s.instError?' error':''),s.instError||'');msg.id='nwSrvInstStatus';msg.setAttribute('role','status');box.appendChild(msg);
-    if(s.watch&&rpState){var lines=vmArr(rpState.pushLog);if(lines.length){var log=el('pre','log-view nw-push-log',lines.slice(-12).join('\n'));box.appendChild(log);}}
+    if(s.watch&&rpState){var lines=vmArr(rpState.pushLog),ended=rpState.pushing?[]:vmArr(rpState.pushResults);
+      if(ended.length){var ul=el('ul','vm-findings');ul.id='nwSrvInstResults';ended.forEach(function(r){ul.appendChild(pushResultItem(r,{account:function(){var o=byId('nwSrvSignInOther');if(o&&!o.checked){o.click();}var u=byId('nwSrvUser');if(u){u.focus();}}}));});box.appendChild(ul);}
+      else if(lines.length){var log=el('pre','log-view nw-push-log',lines.slice(-12).join('\n'));box.appendChild(log);}}
   }
   function nwSrvFindAgents(){
     var s=nw.srv;s.findBusy=true;s.findErr=false;s.findMsg='Looking for agents on this network…';renderNw();
@@ -40907,7 +40942,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!body.hosts){if(done){done();}return;}s.instError='';nwSrvPw='';if(pwi){pwi.value='';}
     request('POST','/api/repl/push',body,function(err){
       if(err){s.instError=err;renderNw();if(done){done(err);}return;}
-      s.watch=true;s.hosts='';if(rpState){rpState.pushing=true;}rpRefresh();renderNw();if(done){done();}
+      s.watch=true;s.sent=true;s.hosts='';if(rpState){rpState.pushing=true;}rpRefresh();renderNw();if(done){done();}
     });
   }
   function nwSrvRecvKey(){var r=nw.srv.receiver;return [trimText(r.address).toLowerCase(),vmThumbHex(r.thumbprint),trimText(r.code)].join('|');}
@@ -41789,7 +41824,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.id==='nwPickShown'){var boxes=byId('nwVmList').querySelectorAll('.nw-vm-table [data-nw-pick]:not(:disabled)');for(var bi=0;bi<boxes.length;bi++){if(t.checked){nw.picks[boxes[bi].getAttribute('data-nw-pick')]=true;}else{delete nw.picks[boxes[bi].getAttribute('data-nw-pick')];}}renderNwVmList();return;}
     if(t.hasAttribute('data-nw-pick')){if(t.checked){nw.picks[t.getAttribute('data-nw-pick')]=true;}else{delete nw.picks[t.getAttribute('data-nw-pick')];}renderNwVmList();return;}
     if(t.id==='nwPickBy'){if(t.value){nwPickBy(t.value);}t.value='';return;}
-    if(t.hasAttribute('data-nw-switch')){var name=t.getAttribute('data-nw-switch'),vl=t.closest('tr').querySelector('[data-nw-vlan]'),cur=nw.net[name]||{vlan:vl?vl.value:''},val=t.value;cur.auto=false;cur.sw=val==='\u0000'?null:(val==='\u0001'?'':val);if(cur.sw===null){delete nw.net[name];}else{nw.net[name]=cur;}renderNwNav();return;}
+    if(t.hasAttribute('data-nw-switch')){var name=t.getAttribute('data-nw-switch'),vl=t.closest('tr').querySelector('[data-nw-vlan]'),cur=nw.net[name]||{vlan:vl?vl.value:''},val=t.value;cur.auto=false;cur.kept=false;cur.sw=val==='\u0000'?null:(val==='\u0001'?'':val);if(cur.sw===null){delete nw.net[name];}else{nw.net[name]=cur;}renderNwNav();return;}
     if(t.hasAttribute('data-nw-startmode')){nw.startMode=t.value;renderNw();return;}
     if(t.hasAttribute('data-nw-wavemode')){nw.waveMode=t.value;nw.waves={};if(t.value==='suggest'){nwSuggestWaves();return;}if(t.value==='rolling'){nwUseRolling();return;}renderNw();return;}
     if(t.hasAttribute('data-nw-wave')){nw.waves[t.getAttribute('data-nw-wave')]=Number(t.value);renderNw();return;}
@@ -42405,7 +42440,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // off, Startup Repair's log, storage drivers and disk filters, how it
   // differs from a test VM), a boot test runs a plain VM on a child disk of
   // the copy, and each finding offers the fix the application can make.
-  var mpDiagStep={read:'Checking the new VM and its disk',turnoff:'Turning the new VM off',boottest:'Making the boot test VM',watch:'Boot test: waiting for Windows',cleanup:'Removing the boot test VM',identity:'Giving the new VM its own hardware ID'};
+  var mpDiagStep={read:'Checking the new VM and its disk',turnoff:'Turning the new VM off',boottest:'Making the boot test VM',watch:'Boot test: waiting for Windows',cleanup:'Removing the boot test VM',identity:'Giving the new VM its own hardware ID',secureboot:'Correcting the new VM\'s Secure Boot'};
   // Shown for a new VM whose fix-up did not finish (a VM whose fix-up
   // finished has started Windows), a VM a cutover left, a rolled-back VM,
   // and any VM already checked.
@@ -42438,6 +42473,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(fx==='turnOff'){add('Turn it off and read its disk','data-mp-diagoff',function(){openMigrateDialog({title:'Turn off '+v.name+' and read its disk',path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Turn off and read',understand:'I understand the new VM '+v.name+' is turned off; Windows is not running on it',paragraphs:['Windows is not running on the new VM: Hyper-V\'s heartbeat has not answered since it started. Turning it off loses nothing and lets its disk be read.','It is turned off only if Windows still does not answer and it has been on for three minutes or more. Its disk is then read without changing anything.'],body:{action:'diagTurnOff',id:planId,vmIds:[v.id]},after:after});},'Turns off the new VM only while Windows does not answer on it, then reads its disk');}
       else if(fx==='bootTest'){add('Run a boot test','data-mp-boottest',run('diagBootTest'),'Starts a plain VM on a child disk of the copy (no network, its own BIOS ID, no TPM), waits up to 10 minutes for Windows, then removes it. The copy and the new VM are not changed.');}
       else if(fx==='endBootTest'){add('Remove the boot test VM','data-mp-endboottest',run('diagEndBootTest'),'Removes the boot test VM by its ID and name and its child disks; the copies are not changed');}
+      else if(fx==='secureBoot'){add('Correct Secure Boot and start it','data-mp-diagsb',function(){openMigrateDialog({title:'Correct the Secure Boot of '+v.name,path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Correct it and start',understand:'I understand '+v.name+' is turned off if it is on without Windows, then started',paragraphs:['The new VM\'s Secure Boot is set up for Linux, so it refuses to start Windows. It is set up for Windows, and the VM is started.','A VM that is on is turned off first, only if Windows still does not answer and it has been on for three minutes or more. Nothing is copied again, and the fix-up that Windows missed runs once it has started.'],body:{action:'diagSecureBoot',id:planId,vmIds:[v.id]},after:after});},'Sets the new VM\'s Secure Boot up for Windows and starts it; nothing is copied again');}
       else if(fx==='newIdentity'){add('Give it its own hardware ID','data-mp-diagid',function(){openMigrateDialog({title:'Give '+v.name+' its own hardware ID',path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Give it its own hardware ID',understand:'I understand '+v.name+' gets a new BIOS UUID and serial number while it is off',paragraphs:['The new VM has the old VM\'s BIOS UUID and serial number; test VMs, which start, never do. It gets a new BIOS UUID and serial number of its own, as Hyper-V gives any new VM. It must be off.','Monitoring and backup agents may then list it as a new machine. Start it afterwards to see whether Windows starts.'],body:{action:'diagNewIdentity',id:planId,vmIds:[v.id]},after:after});},'Sets a new BIOS UUID and serial number on the new VM while it is off');}
       else if(fx==='rollback'){var rb=document.querySelector('[data-rb-slot="'+String(v.name).replace(/"/g,'\\"')+'"] button');if(rb&&!rb.disabled){add('Roll back…','data-mp-diagrb',function(){rb.click();},'Turns the new VM off and starts the old VM again; then Migrate again makes a new copy');}}
     });
@@ -42896,7 +42932,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.rolledBack&&v.state!=='done'){td.appendChild(el('div','vm-note','Rolled back '+mpTime(v.rolledBack.at)+'; migrating again since '+mpTime(v.rolledBack.again)+'.'));}
     if(!v.live&&(v.held||v.waiting)){var hd=el('div','mp-held',v.held||v.waiting);td.appendChild(hd);if(v.held){var po=el('button','link-button','Production protection settings');po.type='button';po.setAttribute('data-pg-open','1');hd.appendChild(document.createTextNode(' '));hd.appendChild(po);}}
     var pp0=mpPlanOfVM(v)||{};
-    if(v.state!=='done'&&(pp0.paused||v.paused)){td.appendChild(el('div','mp-held mp-paused',pp0.paused?'Paused with the whole plan '+pp0.name+' (every VM in it). Resume on this row carries on with this VM only.':'Paused by itself. The rest of the plan '+(pp0.name||'')+' carries on.'));}
+    if(v.state!=='done'&&(pp0.paused||v.paused)){td.appendChild(el('div','mp-held mp-paused',pp0.paused?'Paused with the whole plan '+pp0.name+' (every VM in it). Resume on this row carries on with this VM only.':vmArr(pp0.vms).some(function(x){return x!==v&&x.state!=='done'&&!x.paused;})?'Paused by itself. The rest of the plan '+(pp0.name||'')+' carries on.':'Paused. Resume carries on with it.'));}
     if(v.cutoverBlocked){var cb=el('div','mp-held mp-cutblocked',v.cutoverBlocked);if(pp0.paused||v.paused){var rc=el('button','secondary-button','Resume and cut over now');rc.type='button';rc.setAttribute('data-mp-resumecut',v.id);rc.title='Resumes '+v.name+' alone and starts its cutover now';cb.appendChild(document.createTextNode(' '));cb.appendChild(rc);}td.appendChild(cb);}
     if(mpMissed(v)){td.appendChild(missedCutBox(missedCutText(v.cutoverMissed),mpCanCut(v),function(b){b.setAttribute('data-mp-misscut',v.id);},function(b){b.setAttribute('data-mp-missclear',v.id);}));}
     if(v.method==='offline'&&v.state!=='done'){var on=el('div','vm-note','Copied at its cutover, while shut down: vSphere cannot read it while it runs, so it is off for its whole copy. ');if(v.state!=='cutting'){var lv=el('button','link-button','Copy it while it runs instead');lv.type='button';lv.setAttribute('data-mp-live',v.id);lv.title='Needs VDDK for a VM with a virtual TPM';on.appendChild(lv);}td.appendChild(on);}
@@ -43556,7 +43592,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         }
         if(mpTime(v.cutoverAt)&&v.state!=='done'&&v.state!=='cutting'){
           var ccB=el('button','secondary-button','Cancel scheduled cutover');ccB.type='button';ccB.disabled=mpBusy;ccB.setAttribute('data-dp-order','48');ccB.setAttribute('data-dp-group','Actions');
-          ccB.addEventListener('click',function(){mpPost({action:'cancelCutover',id:p.id,vmIds:[v.id]},st);});
+          ccB.addEventListener('click',function(){cutAtForget('mpCutAt');mpPost({action:'cancelCutover',id:p.id,vmIds:[v.id]},st);});
           sa.appendChild(ccB);
         }
         if(!mpIsAll()||o.jobs){
@@ -43737,6 +43773,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A cutover window opened for another choice starts with an empty time, so
   // the time typed for one server is never taken for the next one.
   var cutAtFor={};
+  // A canceled schedule takes its typed time along.
+  function cutAtForget(id){cutAtFor[id]='';byId(id).value='';}
   function cutAtFresh(id,choice){if(cutAtFor[id]!==choice){cutAtFor[id]=choice;byId(id).value='';}}
   // With a time typed, Schedule is the main button, so Cut over now is never the obvious press.
   function cutTimed(nowId,atId,timed){byId(nowId).className=timed?'secondary-button':'primary-button';byId(atId).className=timed?'primary-button':'secondary-button';}
@@ -44033,7 +44071,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('mpCutSchedule').addEventListener('click',function(){if(mpViewPlan()&&byId('mpCutAt').value){mpCutAsk(fmtWhen(new Date(byId('mpCutAt').value)),function(){mpCutAll(new Date(byId('mpCutAt').value).toISOString());});}});
   byId('mpCutOpen').addEventListener('click',mpCutOpenForm);
   byId('mpCutClose').addEventListener('click',function(){actShow(byId('mpCutForm'),false);});byId('mpCutDismiss').addEventListener('click',function(){actShow(byId('mpCutForm'),false);});
-  byId('mpCutCancel').addEventListener('click',function(){var gs=mpGroups();if(gs.length){mpPostEach(gs.map(function(g){return {action:'cancelCutover',id:g.p.id,vmIds:g.ids};}),'mpStatus');}});
+  byId('mpCutCancel').addEventListener('click',function(){var gs=mpGroups();if(gs.length){cutAtForget('mpCutAt');mpPostEach(gs.map(function(g){return {action:'cancelCutover',id:g.p.id,vmIds:g.ids};}),'mpStatus');}});
   cfmBox(byId('mpConfirm'),{what:'I understand the selected VMs are shut down and cut over (now, or at the time chosen)'});
   ['mpConfirm','mpCutAt'].forEach(function(id){byId(id).addEventListener('input',syncMpButtons);});
   // Move SQL databases (rule 71). The servers are read once (read only);
