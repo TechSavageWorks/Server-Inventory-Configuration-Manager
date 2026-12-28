@@ -1,4 +1,5 @@
 # AGENTS.md
+The internal/continuousrepl directory is reserved for the isolated Go replication package and its tests (#909). The layout guard accepts only Go files directly in that package. Keep it disconnected from application jobs, services and Pause until the integration and reliability gates in docs/CONTINUOUS_REPLICATION_HANDOFF.md pass. Exercise storage with synthetic temporary files only.
 
 Read this file and `DEVELOPMENT_HANDOFF.md` before making changes, then [`docs/REPOSITORY_STANDARDS.md`](docs/REPOSITORY_STANDARDS.md). Claude, ChatGPT/Codex and every other tool use this one file (`CLAUDE.md` imports it).
 
