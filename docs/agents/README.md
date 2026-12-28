@@ -755,3 +755,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [573](rules/571-580.md#rule-573) | A copy round records the network settings the VM has now |
 | [574](rules/571-580.md#rule-574) | After a roll back a VM is known by either name, and a lost network is amber |
 | [575](rules/571-580.md#rule-575) | Start agent tries first, and a refused install offers its fix in New migration |
+| [576](rules/571-580.md#rule-576) | What was allowed or ticked is said at once |
