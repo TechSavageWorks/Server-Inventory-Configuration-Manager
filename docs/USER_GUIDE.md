@@ -1196,6 +1196,10 @@ To try a lost reply in the [SQL Server demo console](https://migrationmanager.te
 
 To try the console controls with a fictional job, open the [Windows cutover](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover), [folder failover](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover), [test VM](https://migrationmanager.techsavage3d.com/demo/?example=test-copy) or [one-click outage](https://migrationmanager.techsavage3d.com/demo/?example=outage&mode=one-click) example. Each opens a fresh fictional job. Try a [failed final drive pass](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover&scenario=final) or [folder address conflict](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover&scenario=network) to see the recovery messages in the console. [See the annotated walkthrough](https://migrationmanager.techsavage3d.com/tour/#simulator).
 
+## A new VM that does not start
+
+Open the VM in **Jobs**, choose the **Verify** tab and press **Diagnose start problem**. It reads the new VM and, while the VM is off, its disk, and changes nothing. Each finding says what stops Windows and offers a fix where the app has one. When Secure Boot is set up for Linux, **Correct Secure Boot and start it** corrects it, starts the VM and runs its fix-up. If nothing helps, roll the cutover back as described below.
+
 ## Roll back a cutover
 
 For a **move into a running Windows computer**, use [Roll back a live move](#roll-back-a-live-move). It has separate checks for new writes, the original server's identity and replacement isolation. The steps below cover VM cutovers.
