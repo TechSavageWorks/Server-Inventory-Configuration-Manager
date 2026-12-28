@@ -532,7 +532,10 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		}
 	}
 	if !kvmPlatformSource(vm.Source) {
-		a.saveCaptureForRound(vm, cutover, log)
+		a.mu.Lock()
+		inventory := a.vmware.inventoryFor(options.Server)
+		a.mu.Unlock()
+		a.saveCaptureForRound(ctx, inventory, vm, options, log)
 	}
 	release, err := a.protectMove(ctx, vm, &request, node, log)
 	if err != nil {

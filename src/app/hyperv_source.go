@@ -519,14 +519,7 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 			}
 			seenNetworks := map[string]bool{}
 			for index, nic := range source.NICs {
-				adapter := vmNonEmpty(nic.Name, fmt.Sprintf("Network adapter %d", index+1))
-				kind := "Synthetic"
-				if nic.Legacy {
-					kind = "Legacy (emulated)"
-				}
-				entry := vmNIC{Label: adapter, AdapterType: kind, MAC: hypervMAC(nic.MAC), ManualMAC: nic.StaticMAC, Connected: nic.Connected && nic.Switch != "", NotConnecting: !nic.Connected || nic.Switch == "",
-					IPAddresses: hypervAddressList(nic), Static: nic.GuestKnown && !nic.DHCP, GuestKnown: nic.GuestKnown}
-				hypervNoteGuestSettings(&entry, nic)
+				entry := hypervNICFrom(nic, index)
 				if nic.Switch != "" {
 					network := addNetwork(nic.Switch, nic.VLAN, hostName)
 					entry.Network = network.Name
@@ -625,6 +618,18 @@ func hypervAddressList(nic hypervNICReport) []string {
 		out = append(out, ipCIDRText(address, mask))
 	}
 	return out
+}
+
+// hypervNICFrom is one adapter of a Hyper-V VM as the inventory shows it.
+func hypervNICFrom(nic hypervNICReport, index int) vmNIC {
+	kind := "Synthetic"
+	if nic.Legacy {
+		kind = "Legacy (emulated)"
+	}
+	entry := vmNIC{Label: vmNonEmpty(nic.Name, fmt.Sprintf("Network adapter %d", index+1)), AdapterType: kind, MAC: hypervMAC(nic.MAC), ManualMAC: nic.StaticMAC, Connected: nic.Connected && nic.Switch != "", NotConnecting: !nic.Connected || nic.Switch == "",
+		IPAddresses: hypervAddressList(nic), Static: nic.GuestKnown && !nic.DHCP, GuestKnown: nic.GuestKnown}
+	hypervNoteGuestSettings(&entry, nic)
+	return entry
 }
 
 // hypervNoteGuestSettings fills what the guest reported about an adapter's
