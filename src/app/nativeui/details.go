@@ -27,7 +27,9 @@ type DetailsPane struct {
 
 	title, meta *Label
 	badges      *Box
+	act         *Box // a button after the description
 	tools       *Box
+	where       *Box
 	head        *Box
 	strip       Widget
 	content     *Box
@@ -37,6 +39,11 @@ type DetailsPane struct {
 	// BodyLeast is the least default height of the page look's body (the
 	// page's 255 px while it shows drive cards).
 	BodyLeast float64
+	// Low keeps the page look's body at its least height until it is dragged:
+	// Replicate servers opens that way and grows with its first drive cards.
+	Low bool
+	// Fill gives the pane the room its tool leaves.
+	Fill bool
 	// InDialog is a pane in a drawer, which never docks right.
 	InDialog bool
 	page     *pagePane
@@ -60,7 +67,9 @@ func NewDetailsPane(body Widget, tasks *TaskList) *DetailsPane {
 	p.meta.ColorFn = func(x *Ctx) Color { return x.Theme.Ink2 }
 	p.badges = HBox(8)
 	p.tools = HBox(8)
-	p.head = HBox(10, p.title, p.meta, p.badges, Spacer(), p.tools)
+	p.act, p.where = HBox(0), HBox(0)
+	p.where.Grow = 1
+	p.head = HBox(10, p.title, p.meta, p.badges, p.act, p.where, p.tools)
 	p.head.Style.Padding = Insets{Top: 6, Right: 12, Bottom: 8, Left: 12}
 	padded := VBox(0, body)
 	padded.Style.Padding = Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}
@@ -79,7 +88,12 @@ func (p *DetailsPane) SetHead(title, meta string, chips ...Widget) {
 	p.title.Text, p.meta.Text = title, meta
 	p.meta.Hidden = meta == ""
 	p.badges.Children = chips
+	p.act.Children = nil
 }
+
+// SetHeadAction puts a button after the head's description. SetHead takes
+// it away again.
+func (p *DetailsPane) SetHeadAction(b Widget) { p.act.Children = []Widget{b} }
 
 // SansTitle shows the title in the page's sans .dp-title style
 // (Replicate servers' pane: 650 weight, about 11 px CSS, so 12 here).
@@ -87,10 +101,26 @@ func (p *DetailsPane) SansTitle() {
 	p.title.Mono, p.title.Size, p.title.Weight = false, 12.5, WeightSemibold
 }
 
+// MetaLook gives the line beside the title a size and a color of its own
+// (Replicate servers' .rp-head-msg).
+func (p *DetailsPane) MetaLook(size float64, ink Color) {
+	p.meta.Size, p.meta.FzMin = size, -1
+	p.meta.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(ink, TwinText) }
+}
+
 // Title is the name in the head; Body and Tools are what the pane shows.
 func (p *DetailsPane) Title() string   { return p.title.Text }
 func (p *DetailsPane) Body() Widget    { return p.content }
 func (p *DetailsPane) Tools() []Widget { return p.tools.Children }
+
+// SetWhere puts a note in the middle of the head's free space, such as the
+// row's wave and plan (.sd-pane-where); nil takes it away.
+func (p *DetailsPane) SetWhere(w Widget) {
+	p.where.Children = nil
+	if w != nil {
+		p.where.Children = []Widget{Spacer(), w, Spacer()}
+	}
+}
 
 // SetTools sets the head's right-hand controls.
 func (p *DetailsPane) SetTools(tools ...Widget) { p.tools.Children = tools }
@@ -111,11 +141,20 @@ func (p *DetailsPane) Measure(_ *Ctx, avail Size) Size {
 	if math.IsInf(w, 1) {
 		w = 800
 	}
+	if p.Fill {
+		p.Grow = 1
+		if p.Hides() {
+			p.Grow = 0
+		}
+	}
 	if p.paged() {
 		return Size{w, p.pageHeight()}
 	}
 	if p.Hides() {
 		return Size{w, 2 + PaneHeadH}
+	}
+	if p.page != nil {
+		return Size{w, 2 + PaneGripH + PaneHeadH + p.bodyH()}
 	}
 	return Size{w, p.Height}
 }
@@ -149,6 +188,15 @@ func (p *DetailsPane) grip() Rect {
 	return Rect{in.X, in.Y, in.W, PaneGripH}
 }
 
+// clearHidden takes away the room that the tasks and the body had. The head
+// of a hidden pane stands where they were, and they would take its presses.
+func (p *DetailsPane) clearHidden() {
+	p.scroll.Bounds = Rect{}
+	if p.Tasks != nil {
+		p.Tasks.Bounds = Rect{}
+	}
+}
+
 func (p *DetailsPane) Layout(x *Ctx, r Rect) {
 	p.Bounds = r
 	if p.paged() {
@@ -163,6 +211,7 @@ func (p *DetailsPane) Layout(x *Ctx, r Rect) {
 	}
 	if p.Hides() {
 		p.head.Layout(x, Rect{in.X, in.Y, in.W, PaneHeadH})
+		p.clearHidden()
 		return
 	}
 	p.head.Layout(x, Rect{in.X, in.Y + PaneGripH, in.W, PaneHeadH - 1})
@@ -207,7 +256,7 @@ func (p *DetailsPane) Paint(x *Ctx, c Canvas) {
 func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseMove:
-		if p.drag && p.paged() {
+		if p.drag && p.page != nil {
 			p.dragNow = p.dragH - (e.Pos.Y - p.dragY)
 			if p.page.right {
 				p.dragNow = p.dragH - (e.Pos.X - p.dragY)
@@ -244,7 +293,7 @@ func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 	case MouseDown:
 		if e.Button == ButtonLeft && p.grip().Contains(e.Pos) {
 			p.dragY, p.dragH = e.Pos.Y, p.Height
-			if p.paged() {
+			if p.page != nil {
 				p.dragH = p.bodyH()
 				if p.page.right {
 					p.dragY, p.dragH = e.Pos.X, p.rightW()
@@ -257,7 +306,7 @@ func (p *DetailsPane) Event(x *Ctx, e *Event) bool {
 		}
 	case MouseUp:
 		if p.drag {
-			if p.paged() {
+			if p.page != nil {
 				s := p.page.store.PaneState()
 				if p.page.right {
 					s.W = p.rightW()
@@ -334,6 +383,10 @@ func (t *Task) tip() string {
 	if t.Source != nil {
 		tip = t.Source.Tooltip
 	}
+	// One that is off says why (offReason).
+	if t.off() && len([]rune(tip)) <= 24 {
+		return offWith(tip, offInPane)
+	}
 	return tip
 }
 
@@ -359,11 +412,19 @@ type TaskList struct {
 	Primary *Task
 	Groups  []TaskGroup
 	Danger  []*Task
+	// Also is what comes and goes with the state: a fix, or the main action
+	// that a fix took the place of. It stands last, since above the others
+	// it would push them away under the pointer (rule 451).
+	Also []*Task
+	// Flow leaves no place for a primary button that is not there now
+	// (Virtualization Platforms' own column); the others keep it.
+	Flow bool
 	// Page is the page's own look, for every pane but Jobs': quiet rows
 	// with an icon each and headings as written. Under puts the column
 	// under the body (Dock right); Off leaves it out (Hide details).
 	Page, Under, Off bool
 
+	x      *Ctx // the last layout's, to measure headings
 	offset float64
 	hover  *Task
 	press  *Task
@@ -376,10 +437,54 @@ func (l *TaskList) All() []*Task {
 	if l.Primary != nil {
 		out = append(out, l.Primary)
 	}
+	lead := l.dangerLeads()
+	if lead {
+		out = append(out, l.Danger...)
+	}
 	for _, g := range l.Groups {
 		out = append(out, g.Tasks...)
 	}
-	return append(out, l.Danger...)
+	if !lead {
+		out = append(out, l.Danger...)
+	}
+	return append(out, l.Also...)
+}
+
+// dangerLeads: the ticked rows leave only a destructive action to press, as
+// Roll back after a failed cutover, so it stands above the ones that are off
+// instead of below the visible part (rule 534).
+func (l *TaskList) dangerLeads() bool {
+	if l.Primary != nil && !l.Primary.off() {
+		return false
+	}
+	ticked := l.Primary != nil && l.Primary.Sel
+	for _, g := range l.Groups {
+		for _, t := range g.Tasks {
+			if t.Sel && !t.off() {
+				return false
+			}
+			ticked = ticked || t.Sel
+		}
+	}
+	for _, t := range l.Danger {
+		if ticked && t.Sel && !t.off() {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *TaskList) empty() bool {
+	return l.Primary == nil && len(l.Groups) == 0 && len(l.Danger) == 0 && len(l.Also) == 0
+}
+
+// alsoH is the height of the last group with the gap above it.
+func (l *TaskList) alsoH(row, gap float64) float64 {
+	n := float64(len(l.Also))
+	if n == 0 {
+		return 0
+	}
+	return gap + n*row + (n-1)*taskGap
 }
 
 // Labels are the words of every task in the column, in order.
@@ -414,6 +519,17 @@ func (l *TaskList) headFont() Font {
 	return Font{Family: "Segoe UI", Size: 11, Weight: WeightSemibold}
 }
 
+const taskHeadSpacing = 0.44
+
+// headLines breaks a heading into lines that fit w, as it is drawn.
+func (l *TaskList) headLines(s string, w float64) []string {
+	f, s := l.headFont(), strings.ToUpper(s)
+	if l.x == nil || l.x.Measure(f, s).W+taskHeadSpacing*float64(len([]rune(s))) <= w {
+		return []string{s}
+	}
+	return wrapText(l.x, f, s, w*0.92) // the rest is the letter spacing
+}
+
 // place lays the tasks out from the top (offset applied) and returns the
 // headings and the content height.
 func (l *TaskList) place() ([]taskText, float64) {
@@ -434,7 +550,8 @@ func (l *TaskList) place() ([]taskText, float64) {
 		}
 		first = false
 	}
-	if l.Head != "" || l.Primary != nil {
+	keep := l.Primary == nil && !l.Flow && !l.empty()
+	if l.Head != "" || l.Primary != nil || keep {
 		if l.Head != "" {
 			gap()
 			heads = append(heads, taskText{l.Head, y})
@@ -444,13 +561,46 @@ func (l *TaskList) place() ([]taskText, float64) {
 			gap()
 			l.spots = append(l.spots, taskSpot{task: l.Primary, r: Rect{x, math.Round(y), w, taskH}, primary: true})
 			y += taskH + 4
+		} else if keep {
+			gap()
+			y += taskH + 4
 		}
+	}
+	lead := l.dangerLeads()
+	danger := func() {
+		if len(l.Danger) == 0 {
+			return
+		}
+		gap()
+		need := 9 + float64(len(l.Danger))*taskH + float64(len(l.Danger)-1)*taskGap
+		// margin-top:auto: pinned to the bottom when there is room.
+		if bottom := r.Bottom() - 10 - need - l.alsoH(taskH, tasksGp) - l.offset; !lead && bottom > y {
+			y = bottom
+		}
+		if !lead {
+			heads = append(heads, taskText{"\x00line", math.Round(y)})
+			y += 9
+		}
+		for i, t := range l.Danger {
+			if i > 0 {
+				y += taskGap
+			}
+			l.spots = append(l.spots, taskSpot{task: t, r: Rect{x, math.Round(y), w, taskH}, danger: true})
+			y += taskH
+		}
+	}
+	if lead {
+		danger()
 	}
 	for _, g := range l.Groups {
 		gap()
 		if g.Name != "" {
-			heads = append(heads, taskText{g.Name, y})
-			y += taskHdH + taskGap
+			// A long server name goes on in the next line (rule 527).
+			for _, line := range l.headLines(g.Name, w) {
+				heads = append(heads, taskText{line, y})
+				y += taskHdH
+			}
+			y += taskGap
 		}
 		for i, t := range g.Tasks {
 			if i > 0 {
@@ -460,20 +610,16 @@ func (l *TaskList) place() ([]taskText, float64) {
 			y += taskH
 		}
 	}
-	if len(l.Danger) > 0 {
+	if !lead {
+		danger()
+	}
+	if len(l.Also) > 0 {
 		gap()
-		need := 9 + float64(len(l.Danger))*taskH + float64(len(l.Danger)-1)*taskGap
-		// margin-top:auto: pinned to the bottom when there is room.
-		if bottom := r.Bottom() - 10 - need - l.offset; bottom > y {
-			y = bottom
-		}
-		heads = append(heads, taskText{"\x00line", math.Round(y)})
-		y += 9
-		for i, t := range l.Danger {
+		for i, t := range l.Also {
 			if i > 0 {
 				y += taskGap
 			}
-			l.spots = append(l.spots, taskSpot{task: t, r: Rect{x, math.Round(y), w, taskH}, danger: true})
+			l.spots = append(l.spots, taskSpot{task: t, r: Rect{x, math.Round(y), w, taskH}})
 			y += taskH
 		}
 	}
@@ -482,7 +628,8 @@ func (l *TaskList) place() ([]taskText, float64) {
 
 func (l *TaskList) Measure(_ *Ctx, avail Size) Size { return Size{PaneTasksW, avail.H} }
 
-func (l *TaskList) Layout(_ *Ctx, r Rect) {
+func (l *TaskList) Layout(x *Ctx, r Rect) {
+	l.x = x
 	l.Bounds = r
 	l.clamp()
 }
@@ -517,7 +664,7 @@ func (l *TaskList) Paint(x *Ctx, c Canvas) {
 			c.FillRect(Rect{r.X + 13, h.y, r.W - 25, 1}, t.LineToken)
 			continue
 		}
-		TextSpaced(c, hf, t.Ink2, r.X+13, h.y+(taskHdH-c.MeasureText(hf, "Ag").H)/2, strings.ToUpper(h.text), 0.44)
+		TextSpaced(c, hf, t.Ink2, r.X+13, h.y+(taskHdH-c.MeasureText(hf, "Ag").H)/2, strings.ToUpper(h.text), taskHeadSpacing)
 	}
 	for _, s := range l.spots {
 		if l.Page {
@@ -584,6 +731,14 @@ func (l *TaskList) at(p Point) *Task {
 	return nil
 }
 
+// TipAt is the tooltip of the task under p; one that is off says why.
+func (l *TaskList) TipAt(p Point) string {
+	if t := l.at(p); t != nil {
+		return t.tip()
+	}
+	return ""
+}
+
 func (l *TaskList) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseMove:
@@ -592,21 +747,21 @@ func (l *TaskList) Event(x *Ctx, e *Event) bool {
 			l.hover = h
 			x.Invalidate()
 		}
+		l.Cursor = CursorArrow
 		if h != nil && !h.off() {
 			l.Cursor = CursorHand
-			l.Tooltip = h.tip()
-		} else {
-			l.Cursor = CursorArrow
-			l.Tooltip = ""
 		}
 	case MouseLeave:
 		l.hover = nil
 		x.Invalidate()
 	case MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel zooms the window
+		}
 		if _, h := l.place(); h <= l.Bounds.H {
 			return false
 		}
-		l.offset -= e.Wheel * 20
+		l.offset -= e.Wheel * WheelLine
 		l.clamp()
 		x.Invalidate()
 		return true
@@ -643,6 +798,24 @@ type StagePath struct {
 	Node
 	Steps  []string
 	States []StageState
+	// Tips are tooltips other than the step's name and state.
+	Tips map[int]string
+	// at are the steps' places as last painted.
+	at []Rect
+}
+
+// TipAt is the title of the step under p.
+func (s *StagePath) TipAt(p Point) string {
+	for i, r := range s.at {
+		if !r.Contains(p) {
+			continue
+		}
+		if t := s.Tips[i]; t != "" {
+			return t
+		}
+		return s.Steps[i] + ": " + map[StageState]string{StageDone: "done", StageNow: "now", StageNeed: "now, needs you", StageTodo: "still to come"}[s.state(i)]
+	}
+	return ""
 }
 
 func (s *StagePath) font(st StageState) Font {
@@ -669,12 +842,14 @@ func (s *StagePath) Paint(x *Ctx, c Canvas) {
 	c.FillRect(r, t.Surface2)
 	c.FillRect(Rect{r.X, r.Bottom() - 1, r.W, 1}, t.LineToken)
 	px := r.X + 12
+	s.at = s.at[:0]
 	c.PushClip(r)
 	for i, name := range s.Steps {
 		st := s.state(i)
 		f := s.font(st)
 		w := 10 + 7 + 6 + c.MeasureText(f, name).W + 10
 		step := Rect{px, r.Y, w, r.H - 1}
+		s.at = append(s.at, step)
 		ink, dot := t.Ink2, Hex("#98A2B3")
 		switch st {
 		case StageDone:
@@ -687,6 +862,10 @@ func (s *StagePath) Paint(x *Ctx, c Canvas) {
 			}
 			c.FillRect(step, t.Surface)
 			c.FillRect(Rect{step.X, step.Bottom() - 2, step.W, 2}, t.Primary)
+		}
+		// In the dark look the page's dots are all the same gray.
+		if t.IsDark() {
+			dot = DarkTwin(Hex("#98A2B3"), TwinFill)
 		}
 		c.FillRoundRect(Rect{step.X + 10, step.Y + (step.H-2-7)/2, 7, 7}, 3.5, dot)
 		TextCentered(c, f, ink, step.X+10+7+6, Rect{step.X, step.Y, step.W, step.H - 2}, name)

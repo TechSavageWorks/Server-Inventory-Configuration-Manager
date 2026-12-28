@@ -1,0 +1,315 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false
+ },
+ "GET /api/dc/state": {
+  "ok": true,
+  "dc": {
+   "plans": [],
+   "running": {},
+   "ready": {},
+   "checks": {
+    "d1": [
+     {
+      "severity": "info",
+      "code": "dc-two-dcs",
+      "message": "corp.example.com has two writable DCs; the new one becomes the third until the old one is retired.",
+      "action": ""
+     }
+    ]
+   },
+   "rollback": {
+    "d1": ""
+   },
+   "guide": {
+    "d1": []
+   },
+   "readOld": null,
+   "readNew": null,
+   "readFor": null,
+   "reading": false,
+   "message": "Read both servers.",
+   "failed": false,
+   "user": "CORP\\admin",
+   "joinUser": "",
+   "hasDsrm": true,
+   "hasLocal": false,
+   "hasNewLocal": false,
+   "signedInAccount": "CORP\\admin",
+   "logs": [
+    "07:05:52  DC01 to DC03: DC03 is a domain controller of corp.example.com and replicates."
+   ],
+   "roles": {
+    "SchemaMaster": "Schema master",
+    "DomainNamingMaster": "Domain naming master",
+    "PDCEmulator": "PDC emulator",
+    "RIDMaster": "RID master",
+    "InfrastructureMaster": "Infrastructure master"
+   },
+   "steps": {
+    "health": "Check the domain",
+    "join": "Join the domain",
+    "install": "Add AD DS",
+    "promote": "Promote",
+    "verify": "Check replication and SYSVOL",
+    "roles": "Move the FSMO roles",
+    "repoint": "Point DNS clients at the new DC",
+    "demote": "Demote the old DC",
+    "ipswap": "Move the old address"
+   },
+   "phases": {
+    "build": "Build the new DC",
+    "cutover": "Move the roles",
+    "retire": "Retire the old DC",
+    "check": "Check the domain"
+   },
+   "phaseSteps": {
+    "build": [
+     "health",
+     "join",
+     "install",
+     "promote",
+     "verify"
+    ],
+    "cutover": [
+     "health",
+     "roles",
+     "repoint"
+    ],
+    "retire": [
+     "health",
+     "demote",
+     "ipswap"
+    ],
+    "check": [
+     "health"
+    ]
+   },
+   "ipModes": {
+    "takeover": "Pick this when devices, printers or firewall rules have the old DC's IP address typed in: they keep working without a change.",
+    "repoint": "Pick this when the new DC is in another subnet, or you want both servers to keep their own addresses; DHCP and the other DCs are pointed at the new address."
+   },
+   "suggest": {
+    "site": "HQ",
+    "installDns": true,
+    "globalCatalog": true,
+    "replicateFrom": "dc01.corp.example.com",
+    "databasePath": "C:\\Windows\\NTDS",
+    "logPath": "C:\\Windows\\NTDS",
+    "sysvolPath": "C:\\Windows\\SYSVOL",
+    "moveRoles": [
+     "SchemaMaster",
+     "DomainNamingMaster",
+     "PDCEmulator",
+     "RIDMaster",
+     "InfrastructureMaster"
+    ],
+    "ntpServer": "time.example.com",
+    "forwarders": [
+     "198.51.100.53",
+     "198.51.100.54"
+    ],
+    "ipMode": "takeover",
+    "oldNewAddress": "10.20.0.250",
+    "oldNewPrefix": 24,
+    "oldNewGateway": "10.20.0.1",
+    "repoint": true,
+    "oldDead": false,
+    "suggested": {
+     "site": true,
+     "installDns": true,
+     "globalCatalog": true,
+     "replicateFrom": true,
+     "paths": true,
+     "moveRoles": true,
+     "ntpServer": true,
+     "forwarders": true,
+     "ipMode": true,
+     "oldNewAddress": false,
+     "repoint": true
+    },
+    "why": {
+     "site": "The old DC is in site HQ, so the new one serves the same clients.",
+     "installDns": "The old DC is a DNS server.",
+     "globalCatalog": "The old DC is a global catalog.",
+     "replicateFrom": "The first copy of the directory comes from the old DC, which has passed the checks.",
+     "paths": "The same folders as on the old DC.",
+     "moveRoles": "Every FSMO role the old DC holds moves to the new one before it is demoted.",
+     "ntpServer": "The old PDC emulator takes its time from time.example.com; the new PDC uses the same source.",
+     "forwarders": "The same DNS forwarders as the old DC.",
+     "ipMode": "Devices with the old DC's address typed in keep working.",
+     "oldNewAddress": "Type a free address in the old DC's subnet for the old server; the new DC takes 10.20.0.10.",
+     "repoint": "DHCP scopes and the other DCs are pointed at the new DC's address."
+    }
+   },
+   "preview": [
+    {
+     "severity": "warning",
+     "code": "x",
+     "message": "The old DC still runs DHCP.",
+     "action": "Move the scopes first."
+    }
+   ],
+   "readKind": "replace"
+  }
+ },
+ "POST /api/dc/state": {
+  "ok": true,
+  "dc": {
+   "plans": [],
+   "running": {},
+   "ready": {},
+   "checks": {
+    "d1": [
+     {
+      "severity": "info",
+      "code": "dc-two-dcs",
+      "message": "corp.example.com has two writable DCs; the new one becomes the third until the old one is retired.",
+      "action": ""
+     }
+    ]
+   },
+   "rollback": {
+    "d1": ""
+   },
+   "guide": {
+    "d1": []
+   },
+   "readOld": null,
+   "readNew": null,
+   "readFor": null,
+   "reading": false,
+   "message": "Read both servers.",
+   "failed": false,
+   "user": "CORP\\admin",
+   "joinUser": "",
+   "hasDsrm": true,
+   "hasLocal": false,
+   "hasNewLocal": false,
+   "signedInAccount": "CORP\\admin",
+   "logs": [
+    "07:05:52  DC01 to DC03: DC03 is a domain controller of corp.example.com and replicates."
+   ],
+   "roles": {
+    "SchemaMaster": "Schema master",
+    "DomainNamingMaster": "Domain naming master",
+    "PDCEmulator": "PDC emulator",
+    "RIDMaster": "RID master",
+    "InfrastructureMaster": "Infrastructure master"
+   },
+   "steps": {
+    "health": "Check the domain",
+    "join": "Join the domain",
+    "install": "Add AD DS",
+    "promote": "Promote",
+    "verify": "Check replication and SYSVOL",
+    "roles": "Move the FSMO roles",
+    "repoint": "Point DNS clients at the new DC",
+    "demote": "Demote the old DC",
+    "ipswap": "Move the old address"
+   },
+   "phases": {
+    "build": "Build the new DC",
+    "cutover": "Move the roles",
+    "retire": "Retire the old DC",
+    "check": "Check the domain"
+   },
+   "phaseSteps": {
+    "build": [
+     "health",
+     "join",
+     "install",
+     "promote",
+     "verify"
+    ],
+    "cutover": [
+     "health",
+     "roles",
+     "repoint"
+    ],
+    "retire": [
+     "health",
+     "demote",
+     "ipswap"
+    ],
+    "check": [
+     "health"
+    ]
+   },
+   "ipModes": {
+    "takeover": "Pick this when devices, printers or firewall rules have the old DC's IP address typed in: they keep working without a change.",
+    "repoint": "Pick this when the new DC is in another subnet, or you want both servers to keep their own addresses; DHCP and the other DCs are pointed at the new address."
+   },
+   "suggest": {
+    "site": "HQ",
+    "installDns": true,
+    "globalCatalog": true,
+    "replicateFrom": "dc01.corp.example.com",
+    "databasePath": "C:\\Windows\\NTDS",
+    "logPath": "C:\\Windows\\NTDS",
+    "sysvolPath": "C:\\Windows\\SYSVOL",
+    "moveRoles": [
+     "SchemaMaster",
+     "DomainNamingMaster",
+     "PDCEmulator",
+     "RIDMaster",
+     "InfrastructureMaster"
+    ],
+    "ntpServer": "time.example.com",
+    "forwarders": [
+     "198.51.100.53",
+     "198.51.100.54"
+    ],
+    "ipMode": "takeover",
+    "oldNewAddress": "10.20.0.250",
+    "oldNewPrefix": 24,
+    "oldNewGateway": "10.20.0.1",
+    "repoint": true,
+    "oldDead": false,
+    "suggested": {
+     "site": true,
+     "installDns": true,
+     "globalCatalog": true,
+     "replicateFrom": true,
+     "paths": true,
+     "moveRoles": true,
+     "ntpServer": true,
+     "forwarders": true,
+     "ipMode": true,
+     "oldNewAddress": false,
+     "repoint": true
+    },
+    "why": {
+     "site": "The old DC is in site HQ, so the new one serves the same clients.",
+     "installDns": "The old DC is a DNS server.",
+     "globalCatalog": "The old DC is a global catalog.",
+     "replicateFrom": "The first copy of the directory comes from the old DC, which has passed the checks.",
+     "paths": "The same folders as on the old DC.",
+     "moveRoles": "Every FSMO role the old DC holds moves to the new one before it is demoted.",
+     "ntpServer": "The old PDC emulator takes its time from time.example.com; the new PDC uses the same source.",
+     "forwarders": "The same DNS forwarders as the old DC.",
+     "ipMode": "Devices with the old DC's address typed in keep working.",
+     "oldNewAddress": "Type a free address in the old DC's subnet for the old server; the new DC takes 10.20.0.10.",
+     "repoint": "DHCP scopes and the other DCs are pointed at the new DC's address."
+    }
+   },
+   "preview": [
+    {
+     "severity": "warning",
+     "code": "x",
+     "message": "The old DC still runs DHCP.",
+     "action": "Move the scopes first."
+    }
+   ],
+   "readKind": "replace"
+  }
+ }
+}

@@ -1,0 +1,212 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false
+ },
+ "GET /api/filejobs": {
+  "ok": true,
+  "jobs": [
+   {
+    "id": "fj-demo1",
+    "name": "FS01 to FS02 folders",
+    "customer": "",
+    "source": "FS01.corp.example.com",
+    "sourceUser": "CORP\\admin",
+    "target": "FS02.corp.example.com",
+    "targetUser": "",
+    "minutes": 15,
+    "bandwidthMbps": 200,
+    "paused": false,
+    "createdAt": "2026-12-23T07:05:52.946Z",
+    "lastSync": "2026-12-26T07:01:52.946Z",
+    "nextSync": "2026-12-26T07:16:52.946Z",
+    "failures": 0,
+    "items": [
+     {
+      "name": "Projects",
+      "share": "Projects",
+      "path": "D:\\Shares\\Projects",
+      "destPath": "E:\\Shares\\Projects",
+      "destName": "Projects",
+      "description": "",
+      "synced": true,
+      "status": "done",
+      "lastSync": "2026-12-26T07:01:52.946Z",
+      "files": 180422,
+      "bytes": 442381631488,
+      "copied": 0,
+      "failedFiles": 0
+     },
+     {
+      "name": "Finance",
+      "share": "Finance",
+      "path": "D:\\Shares\\Finance",
+      "destPath": "E:\\Shares\\Finance",
+      "destName": "Finance",
+      "description": "",
+      "synced": true,
+      "status": "done",
+      "lastSync": "2026-12-26T07:01:52.946Z",
+      "files": 22611,
+      "bytes": 40802189312,
+      "copied": 0,
+      "failedFiles": 0
+     },
+     {
+      "name": "Scans",
+      "share": "Scans",
+      "path": "D:\\Scans",
+      "destPath": "E:\\Shares\\Scans",
+      "destName": "Scans",
+      "description": "",
+      "synced": true,
+      "status": "done",
+      "lastSync": "2026-12-26T07:01:52.946Z",
+      "files": 51010,
+      "bytes": 103079215104,
+      "copied": 0,
+      "failedFiles": 0
+     }
+    ],
+    "failover": {
+     "shutdown": true,
+     "takeAddress": true,
+     "address": "10.20.0.15/24",
+     "adapter": "",
+     "name": "",
+     "dnsServer": "",
+     "dnsZone": ""
+    },
+    "steps": [],
+    "undo": false,
+    "state": "insync",
+    "sourceHeld": true,
+    "targetHeld": false,
+    "totalBytes": 586263035904,
+    "totalFiles": 254043
+   }
+  ],
+  "thisComputer": "ADMIN01"
+ },
+ "POST /api/filejobs": {
+  "ok": true,
+  "id": "fj-new",
+  "jobs": [
+   {
+    "id": "fj-demo1",
+    "name": "FS01 to FS02 folders",
+    "customer": "",
+    "source": "FS01.corp.example.com",
+    "sourceUser": "CORP\\admin",
+    "target": "FS02.corp.example.com",
+    "targetUser": "",
+    "minutes": 15,
+    "bandwidthMbps": 200,
+    "paused": false,
+    "createdAt": "2026-12-23T07:05:52.946Z",
+    "lastSync": "2026-12-26T07:01:52.946Z",
+    "nextSync": "2026-12-26T07:16:52.946Z",
+    "failures": 0,
+    "items": [
+     {
+      "name": "Projects",
+      "share": "Projects",
+      "path": "D:\\Shares\\Projects",
+      "destPath": "E:\\Shares\\Projects",
+      "destName": "Projects",
+      "description": "",
+      "synced": true,
+      "status": "done",
+      "lastSync": "2026-12-26T07:01:52.946Z",
+      "files": 180422,
+      "bytes": 442381631488,
+      "copied": 0,
+      "failedFiles": 0
+     },
+     {
+      "name": "Finance",
+      "share": "Finance",
+      "path": "D:\\Shares\\Finance",
+      "destPath": "E:\\Shares\\Finance",
+      "destName": "Finance",
+      "description": "",
+      "synced": true,
+      "status": "done",
+      "lastSync": "2026-12-26T07:01:52.946Z",
+      "files": 22611,
+      "bytes": 40802189312,
+      "copied": 0,
+      "failedFiles": 0
+     },
+     {
+      "name": "Scans",
+      "share": "Scans",
+      "path": "D:\\Scans",
+      "destPath": "E:\\Shares\\Scans",
+      "destName": "Scans",
+      "description": "",
+      "synced": true,
+      "status": "done",
+      "lastSync": "2026-12-26T07:01:52.946Z",
+      "files": 51010,
+      "bytes": 103079215104,
+      "copied": 0,
+      "failedFiles": 0
+     }
+    ],
+    "failover": {
+     "shutdown": true,
+     "takeAddress": true,
+     "address": "10.20.0.15/24",
+     "adapter": "",
+     "name": "",
+     "dnsServer": "",
+     "dnsZone": ""
+    },
+    "steps": [],
+    "undo": false,
+    "state": "insync",
+    "sourceHeld": true,
+    "targetHeld": false,
+    "totalBytes": 586263035904,
+    "totalFiles": 254043
+   }
+  ],
+  "shares": [
+   {
+    "name": "Projects",
+    "path": "D:\\Shares\\Projects",
+    "description": "Team files",
+    "folderEnumerationMode": "AccessBased",
+    "cachingMode": "Manual",
+    "encryptData": true,
+    "concurrentUserLimit": 25,
+    "access": [
+     {
+      "account": "EXAMPLE\\Staff",
+      "right": "Change",
+      "type": "Allow"
+     }
+    ]
+   },
+   {
+    "name": "Proj2",
+    "path": "D:\\Shares\\Projects",
+    "description": "",
+    "access": []
+   },
+   {
+    "name": "SYSVOL",
+    "path": "C:\\Windows\\SYSVOL",
+    "system": true
+   }
+  ]
+ }
+}

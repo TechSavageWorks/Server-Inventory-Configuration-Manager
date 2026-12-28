@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"math"
+	"strings"
 	"time"
 )
 
@@ -29,6 +30,9 @@ type Ctx struct {
 
 // Invalidate requests a repaint.
 func (x *Ctx) Invalidate() {
+	if x.UI != nil && x.UI.adopting {
+		return
+	}
 	if x.Host != nil {
 		x.Host.Invalidate()
 	}
@@ -141,7 +145,21 @@ type UI struct {
 	Ctx      Ctx
 	Root     Widget
 	overlays []*Overlay
-	size     Size
+	// entering are the opening animations, still the pictures of the one
+	// that runs (stills.go).
+	entering []*Transition
+	still    *stills
+	// marks are the steps of the picture on the canvas at at, under the
+	// picture below what opened last, notes the newest steps (repaint.go).
+	marks    []mark
+	under    base
+	notes    recorder
+	at       pictureAt
+	shown    int      // overlays in the last picture
+	leaveOut *Overlay // one Paint passes over
+	// Cost is where the time of the last Frame went.
+	Cost FrameCost
+	size Size
 	// TopInset is the height of a bar above the window's own top bar (the
 	// update bar); the drawers that start under the top bar allow for it.
 	TopInset       float64
@@ -175,12 +193,32 @@ type UI struct {
 	// browser zooms the page with it (the Interface size).
 	CtrlWheel func(x *Ctx, e *Event)
 
+	// ZoomKey gets Ctrl+Plus (1), Ctrl+Minus (-1) and Ctrl+0 (0) that no
+	// control took, as a browser zooms the page with them.
+	ZoomKey func(dir int)
+
+	// adopting is true while keepFocus hands the focus to a control's new
+	// copy: nothing looks different, so nothing is drawn again.
+	adopting     bool
 	tooltip      string
 	tooltipAt    Point
 	tooltipTimer func()
 	// tipPart is the TipAt text the pending or shown tooltip came from, so
 	// moving onto another part of the same control (a grip) restarts it.
 	tipPart string
+	// tipPressed is the tooltip of what was pressed last. As in Chromium, it
+	// stays away until the pointer has rested on something else, also when
+	// the press put a new control under the pointer.
+	tipPressed string
+	tipOver    string // the tooltip of what is under the pointer
+	// tipHeld: the pointer still rests at tipHeldAt, where it pressed. No
+	// tooltip comes up there, whatever the press opened or put under it.
+	tipHeld   bool
+	tipHeldAt Point
+	// tipCard is the card that shows for a part of the control under the
+	// pointer, and tipCardAt that part (TipCarder).
+	tipCard   Widget
+	tipCardAt Rect
 }
 
 // NewUI makes the interface for a window.
@@ -243,26 +281,10 @@ func (u *UI) Paint(c Canvas) {
 		u.paintLayer(x, c, u.Root)
 	}
 	for _, o := range u.overlays {
-		a := o.enter.Opacity()
-		if off := o.enter.Offset(); off != o.shifted {
-			// Draw (and hit-test) the opening overlay where it is in its
-			// animation; the last frame puts it back in its place.
-			b := o.Widget.Base().Bounds
-			o.Widget.Layout(x, b.Offset(off.X-o.shifted.X, off.Y-o.shifted.Y))
-			o.shifted = off
+		if o == u.leaveOut || o.enter != nil && o.enter.held == heldOut {
+			continue
 		}
-		if o.Modal {
-			bd := x.Theme.Backdrop
-			if o.Backdrop.A > 0 {
-				bd = o.Backdrop
-			}
-			c.FillRect(win, bd.WithAlpha(a))
-		}
-		ox := x
-		if !o.Stage {
-			ox = x.Classic()
-		}
-		WithOpacity(c, a, func() { u.paintLayer(ox, c, o.Widget) })
+		u.paintOverlay(c, win, o)
 	}
 	u.paintFileDrop(c, win)
 	u.paintCopyDragHint(c, win)
@@ -270,6 +292,28 @@ func (u *UI) Paint(c Canvas) {
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}
+	u.paintTipCard(x, c, win)
+}
+
+// paintOverlay draws o over what c holds already.
+func (u *UI) paintOverlay(c Canvas, win Rect, o *Overlay) {
+	x := &u.Ctx
+	a := o.enter.Opacity()
+	if off := o.enter.Offset(); off != o.shifted {
+		// Draw (and hit-test) the opening overlay where it is in its
+		// animation; the last frame puts it back in its place.
+		b := o.Widget.Base().Bounds
+		o.Widget.Layout(x, b.Offset(off.X-o.shifted.X, off.Y-o.shifted.Y))
+		o.shifted = off
+	}
+	if o.Modal {
+		c.FillRect(win, u.backdropOf(o).WithAlpha(a))
+	}
+	ox := x
+	if !o.Stage {
+		ox = x.Classic()
+	}
+	WithOpacity(c, a, func() { u.paintLayer(ox, c, o.Widget) })
 }
 
 // Open shows an overlay and returns a function that closes it.
@@ -291,6 +335,7 @@ func (u *UI) Open(o *Overlay) (close func()) {
 	u.Layout()
 	o.shifted = Point{}
 	o.enter = StartTransition(u.Ctx.Host, o.Motion)
+	u.started(o.enter)
 	if o.Modal {
 		u.SetFocus(firstFocusable(o.Widget))
 	}
@@ -460,11 +505,18 @@ func (u *UI) Dispatch(e *Event) {
 			u.bubble(target, e)
 		}
 		if x.Host != nil {
-			x.Host.SetCursor(u.cursorAt(u.hover))
+			u.showCursor(x)
 		}
 	case MouseDown:
 		u.clearCopyDragHint()
 		u.hideTooltip()
+		// The press can come before the move that says what is under it.
+		if w := u.hit(e.Pos); w != nil {
+			u.tipPressed, _ = u.tipFor(w, e.Pos)
+		} else {
+			u.tipPressed = ""
+		}
+		u.tipHeld, u.tipHeldAt = true, e.Pos
 		u.buttonDown = true
 		u.keyboard = false
 		if u.pressCloses(e.Pos) {
@@ -512,9 +564,14 @@ func (u *UI) Dispatch(e *Event) {
 		}
 	case MouseWheel:
 		taken := false
+		u.hideTooltip()
 		if t := u.hit(e.Pos); t != nil {
 			taken = u.bubble(t, e)
 			x.Invalidate()
+		}
+		if taken && u.capture == nil {
+			// Another part may be under the resting pointer now.
+			u.Dispatch(&Event{Kind: MouseMove, Pos: e.Pos, Mods: e.Mods, Time: e.Time})
 		}
 		if !taken && e.Ctrl() && u.CtrlWheel != nil {
 			u.CtrlWheel(x, e)
@@ -550,6 +607,10 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 			return
 		}
+		if dir, ok := zoomKey(e); ok && u.ZoomKey != nil {
+			u.ZoomKey(dir)
+			return
+		}
 		if e.Kind == KeyDown && e.Key == KeyTab && !e.Ctrl() {
 			u.moveFocus(!e.Shift())
 			x.Invalidate()
@@ -572,7 +633,17 @@ func (u *UI) bubble(target Widget, e *Event) bool {
 	root := u.rootOf(target)
 	for w := target; w != nil; w = Parent(root, w) {
 		if w.Base().Disabled {
+			if e.Kind == MouseWheel {
+				continue // the wheel scrolls what the control sits in
+			}
 			return false
+		}
+		if (e.Kind == MouseDown || e.Kind == MouseUp) && (e.Button == ButtonRight || e.Button == ButtonMiddle) {
+			// Only the left button presses a control. A right-click on a link
+			// in a row opens the row's menu, as in the page.
+			if o, ok := w.(OtherButtons); !ok || !o.TakesOtherButtons() {
+				continue
+			}
 		}
 		if w.Event(x, e) {
 			return true
@@ -580,6 +651,10 @@ func (u *UI) bubble(target Widget, e *Event) bool {
 	}
 	return false
 }
+
+// OtherButtons is a control that does something with the right or middle
+// mouse button; every other one is passed over.
+type OtherButtons interface{ TakesOtherButtons() bool }
 
 func contains(root, target Widget) bool {
 	found := false
@@ -607,8 +682,16 @@ type TipAter interface {
 }
 
 func (u *UI) setHover(w Widget, p Point) {
+	u.syncTipCard(w, p)
+	freed := u.tipHeld && math.Hypot(p.X-u.tipHeldAt.X, p.Y-u.tipHeldAt.Y) > 2
+	if freed {
+		u.tipHeld = false
+	}
 	if w == u.hover {
-		if ta, ok := w.(TipAter); ok && ta.TipAt(p) != u.tipPart {
+		if freed && w != nil {
+			u.hideTooltip()
+			u.armTooltip(w, p)
+		} else if ta, ok := w.(TipAter); ok && ta.TipAt(p) != u.tipPart {
 			u.hideTooltip()
 			u.armTooltip(w, p)
 		}
@@ -631,6 +714,8 @@ func (u *UI) setHover(w Widget, p Point) {
 	u.hideTooltip()
 	if w != nil {
 		u.armTooltip(w, p)
+	} else if u.tipOver = ""; !u.tipHeld {
+		u.tipPressed = ""
 	}
 	u.Ctx.Invalidate()
 }
@@ -638,22 +723,20 @@ func (u *UI) setHover(w Widget, p Point) {
 // armTooltip starts the rest timer for w's tooltip at p: a TipAt part's
 // text when it has one there, else the control's or a parent's Tooltip.
 func (u *UI) armTooltip(w Widget, p Point) {
-	root := u.Root
-	if o := u.top(); o != nil {
-		if contains(o.Widget, w) {
-			root = o.Widget
-		} else if o.Dismiss != nil && !o.PassShortcuts {
-			// A menu is open: a tooltip of what is under it would cover it.
-			return
-		}
+	if o := u.top(); o != nil && !contains(o.Widget, w) && o.Dismiss != nil && !o.PassShortcuts {
+		// A menu is open: a tooltip of what is under it would cover it.
+		return
 	}
-	tip, part := tooltipOf(root, w), ""
-	if ta, ok := w.(TipAter); ok {
-		if part = ta.TipAt(p); part != "" {
-			tip = part
-		}
+	tip, part := u.tipFor(w, p)
+	u.tipPart, u.tipOver = part, tip
+	if u.tipHeld {
+		return
 	}
-	u.tipPart = part
+	if tip != u.tipPressed {
+		u.tipPressed = ""
+	} else if tip != "" {
+		return
+	}
 	if tip == "" || u.Ctx.Host == nil {
 		return
 	}
@@ -672,7 +755,24 @@ func (u *UI) armTooltip(w Widget, p Point) {
 	})
 }
 
+// tipFor is w's tooltip at p, and the part of it that TipAt gave.
+func (u *UI) tipFor(w Widget, p Point) (tip, part string) {
+	root := u.Root
+	if o := u.top(); o != nil && contains(o.Widget, w) {
+		root = o.Widget
+	}
+	if ta, ok := w.(TipAter); ok {
+		if part = ta.TipAt(p); part != "" {
+			return part, part
+		}
+	}
+	return tooltipOf(root, w), ""
+}
+
 func tooltipOf(root, w Widget) string {
+	if b, ok := w.(*Button); ok && b.Disabled {
+		return offReason(root, b)
+	}
 	for p := w; p != nil; p = Parent(root, p) {
 		if p.Base().Tooltip != "" {
 			return p.Base().Tooltip
@@ -690,6 +790,18 @@ func (u *UI) hideTooltip() {
 		u.tooltip = ""
 		u.Ctx.Invalidate()
 	}
+}
+
+// showCursor gives the pointer the shape or picture of what it is over.
+func (u *UI) showCursor(x *Ctx) {
+	if u.hover != nil && !u.hover.Base().Disabled {
+		if p := u.hover.Base().CursorPic; p != nil {
+			if h, ok := x.Host.(CursorImageHost); ok && h.SetCursorImage(p) {
+				return
+			}
+		}
+	}
+	x.Host.SetCursor(u.cursorAt(u.hover))
 }
 
 func (u *UI) cursorAt(w Widget) Cursor {
@@ -806,9 +918,13 @@ const tooltipMaxW = 420.0
 func paintTooltip(x *Ctx, c Canvas, s string, at Point, win Rect) {
 	f := x.Theme.SansFont(11, WeightNormal)
 	maxW := math.Min(tooltipMaxW, win.W-24)
-	lines := []string{s}
-	if c.MeasureText(f, s).W > maxW {
-		lines = wrapText(x, f, s, maxW)
+	var lines []string
+	for _, s := range strings.Split(s, "\n") {
+		if c.MeasureText(f, s).W > maxW {
+			lines = append(lines, wrapText(x, f, s, maxW)...)
+		} else {
+			lines = append(lines, s)
+		}
 	}
 	lh := c.MeasureText(f, "Ag").H
 	w := 0.0

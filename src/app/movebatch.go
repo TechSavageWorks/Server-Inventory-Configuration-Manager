@@ -776,11 +776,17 @@ type mbSummary struct {
 	Scheduled int `json:"scheduled"`
 	Done      int `json:"done"`
 	Failed    int `json:"failed"`
+	// RolledBack VMs are not cut over any more: the old VM runs again.
+	RolledBack int `json:"rolledBack,omitempty"`
 }
 
 func mbSummarize(plan *mbPlan) mbSummary {
 	s := mbSummary{Total: len(plan.VMs)}
 	for _, vm := range plan.VMs {
+		if vm.State == mbDone && mbRolledBackHeld(vm) {
+			s.RolledBack++
+			continue
+		}
 		switch vm.State {
 		case mbWaiting:
 			s.Waiting++
@@ -1945,6 +1951,7 @@ func (r *mbRunner) Sweep() {
 			item.VM.State = mbCutting
 		}
 		item.VM.LastAttempt, item.VM.SyncNow, item.VM.Error, item.VM.Waiting = now.UTC(), false, "", ""
+		mbDropRefusedPlacement(item.VM)
 		r.live[item.Plan.ID+"|"+item.VM.ID] = &mbLive{Started: now, Cutover: item.Cutover, Disks: map[string]vmCopyProgress{}}
 	}
 	// Each copy round's cancel is registered under the same lock that

@@ -33,7 +33,7 @@ func (l *List) colLabel(i int) string {
 // takes what is left, so its width is the least it may have.
 func (l *List) colWidths(w float64) []float64 {
 	if l.Checks {
-		w -= ListCheckW
+		w -= l.checkW()
 	}
 	out := make([]float64, len(l.Columns))
 	last, sum := l.lastShown(), 0.0
@@ -70,6 +70,9 @@ func (l *List) colWidths(w float64) []float64 {
 		}
 		return out
 	}
+	if len(l.fits) == len(l.Columns) && w > 0 {
+		return l.fitWidths(w)
+	}
 	least := l.Squeeze
 	if least <= 0 {
 		least = colSqueeze
@@ -81,9 +84,14 @@ func (l *List) colWidths(w float64) []float64 {
 		return out
 	}
 	if l.Spread && sum > 0 && sum < w {
-		for i := range out {
-			out[i] = math.Floor(out[i] * w / sum)
-		}
+		l.share(out, w)
+		return out
+	}
+	// Width to spare goes to every column in proportion, as in the page's
+	// tables; the last one asks for no more than its own content.
+	if last >= 0 && sum-out[last]+math.Max(out[last], l.lastW) < w {
+		out[last] = math.Max(out[last], l.lastW)
+		l.share(out, w)
 		return out
 	}
 	// A heading is never cut (the page's th don't wrap): a column that would
@@ -126,7 +134,7 @@ func (l *List) colWidths(w float64) []float64 {
 func (l *List) contentW(w float64) float64 {
 	sum := 0.0
 	if l.Checks {
-		sum = ListCheckW
+		sum = l.checkW()
 	}
 	for _, cw := range l.colWidths(w) {
 		sum += cw
@@ -140,6 +148,9 @@ func (l *List) freeze() {
 		return
 	}
 	w := map[string]float64{}
+	if l.Checks {
+		w[tickLabel] = math.Round(l.checkW())
+	}
 	for i, r := range l.colRects() {
 		if !l.Columns[i].Hidden {
 			w[l.colLabel(i)] = math.Round(r.W)
@@ -163,7 +174,7 @@ func (l *List) setWidth(i int, px float64) {
 	}
 	room := l.viewW()
 	if l.Checks {
-		room -= ListCheckW
+		room -= l.checkW()
 	}
 	cur := ws[i]
 	delta, slack := math.Max(colLeast, math.Round(px))-cur, room-sum-colLeast
@@ -252,5 +263,40 @@ func (l *List) sortBy(col *ListColumn) {
 			title = col.Title
 		}
 		l.Memory.SetListSort(title, l.SortDesc)
+	}
+}
+
+// share widens out to fill w in proportion; a heading's width is the least.
+func (l *List) share(out []float64, w float64) {
+	kept := make([]bool, len(out))
+	for {
+		held, rest := 0.0, 0.0
+		for i := range out {
+			if kept[i] {
+				held += l.heads[i]
+			} else {
+				rest += out[i]
+			}
+		}
+		k, again := 1.0, false
+		if rest > 0 {
+			k = (w - held) / rest
+		}
+		for i := range out {
+			if !kept[i] && out[i] > 0 && i < len(l.heads) && math.Floor(out[i]*k) < l.heads[i] {
+				kept[i], again = true, true
+			}
+		}
+		if again {
+			continue
+		}
+		for i := range out {
+			if kept[i] {
+				out[i] = l.heads[i]
+			} else {
+				out[i] = math.Floor(out[i] * k)
+			}
+		}
+		return
 	}
 }

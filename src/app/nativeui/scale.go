@@ -46,16 +46,25 @@ func (x *Ctx) ViewW() float64 {
 	return x.UI.size.W
 }
 
+// ViewH is the window's height in CSS pixels (100vh); 768 before it is known.
+func (x *Ctx) ViewH() float64 {
+	if x == nil || x.UI == nil || x.UI.size.H == 0 {
+		return 768
+	}
+	return x.UI.size.H
+}
+
 // ScaleText makes the text under w follow the window's scale, as the page's
 // max(10.5px, calc(Npx*var(--fz))) does everywhere outside Jobs. A label
-// that keeps its size there has a negative FzMin.
+// that keeps its size there has a negative FzMin, and a size with odd
+// hundredths (11.48) was measured in the page and is final.
 func ScaleText(w Widget) {
 	if w == nil {
 		return
 	}
 	switch v := w.(type) {
 	case *Label:
-		if v.FzMin == 0 {
+		if v.FzMin == 0 && v.Size*2 == math.Trunc(v.Size*2) {
 			v.FzMin = 10.5
 		}
 	case *Checkbox:

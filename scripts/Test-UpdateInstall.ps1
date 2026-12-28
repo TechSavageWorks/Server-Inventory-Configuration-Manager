@@ -97,6 +97,36 @@ try{
     $marker=Get-Content $health -Raw|ConvertFrom-Json
     if($marker.version -ne $ExpectedVersion -or $marker.health_token -ne $token -or -not $marker.visible_window_confirmed -or -not $marker.ui_ready){throw 'Healthy-start marker did not match the update test.'}
 
+    # The updated application is open. A second copy on the same data must stop
+    # before it loads anything: the record of the open copy stays as it is.
+    $endpoint=Join-Path $env:LOCALAPPDATA 'Server Inventory Configuration Manager\Runtime\cli.json'
+    if((Get-Content $endpoint -Raw|ConvertFrom-Json).pid -ne $marker.pid){throw 'The open copy is not recorded in cli.json.'}
+    $second=Start-Process -FilePath $target -PassThru
+    Start-Sleep -Seconds 10
+    $recorded=(Get-Content $endpoint -Raw|ConvertFrom-Json).pid
+    $asking=-not $second.HasExited
+    & taskkill.exe /PID $second.Id /T /F | Out-Null
+    if($recorded -ne $marker.pid){throw 'A second copy opened on the same data.'}
+    if(-not $asking){throw 'The second copy closed without saying why.'}
+    Write-Host 'A second open copy was refused.'
+
+    # An update from an open copy: the old one is still closing when the helper
+    # starts. The new version must open, with no rollback.
+    $oldPid=[int]$marker.pid
+    $token=[guid]::NewGuid().ToString('N')
+    $handover=@('--update-helper','--parent-pid',"$oldPid",'--target',$target,'--expected-version',$ExpectedVersion,'--expected-sha256',$hash,'--old-version',$ExpectedVersion,'--old-sha256',$hash,'--health-marker',$health,'--health-token',$token,'--rollback',$rollback,'--rollback-meta',$rollbackMeta,'--log',$log)
+    $helper=Start-Process -FilePath $staged -ArgumentList @($handover|ForEach-Object{'"'+$_+'"'}) -PassThru
+    $null=$helper.Handle # keeps ExitCode readable after it ends
+    Start-Sleep -Seconds 3
+    & taskkill.exe /PID $oldPid /T /F | Out-Null
+    if(-not $helper.WaitForExit(300000)){throw 'The update from an open copy did not finish in 5 minutes.'}
+    $marker=Get-Content $health -Raw|ConvertFrom-Json
+    if($helper.ExitCode -ne 0 -or $marker.health_token -ne $token -or $marker.pid -eq $oldPid){
+        Get-Content -LiteralPath $log | ForEach-Object { Write-Host $_ }
+        throw "The update from an open copy failed with exit code $($helper.ExitCode)."
+    }
+    Write-Host 'An update from an open copy opened the new version.'
+
     # A child (browser or WebView2) can exit while taskkill walks the tree; that
     # partial failure is harmless, but its exit code would become the step's.
     & taskkill.exe /PID $marker.pid /T /F | Out-Null

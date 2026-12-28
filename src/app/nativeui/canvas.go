@@ -53,6 +53,8 @@ func TextFits(c Canvas, f Font, s string, w float64) string {
 	if w <= 0 || s == "" {
 		return ""
 	}
+	s = LocalText(s)
+	w += 0.01 // a width worked out from the text itself can round below it
 	if c.MeasureText(f, s).W <= w {
 		return s
 	}
@@ -69,7 +71,9 @@ func TextFits(c Canvas, f Font, s string, w float64) string {
 	if lo == 0 {
 		return ""
 	}
-	return string(r[:lo]) + "…"
+	short := string(r[:lo]) + "…"
+	hearCut(c, short, s)
+	return short
 }
 
 // TextCentered draws s vertically centered in r at x.

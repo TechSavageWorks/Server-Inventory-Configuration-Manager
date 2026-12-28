@@ -45,6 +45,7 @@ type UpdateState struct {
 	CanCheck           bool     `json:"canCheck"`
 	CanDownload        bool     `json:"canDownload"`
 	CanInstall         bool     `json:"canInstall"`
+	InstallBlocked     string   `json:"installBlocked"`
 	LastCheckUnixMs    int64    `json:"lastCheckUnixMs"`
 	Notice             string   `json:"notice"`
 	InstallFailed      bool     `json:"installFailed"`
@@ -64,6 +65,9 @@ type UpdateState struct {
 	JustUpdatedFrom    string   `json:"justUpdatedFrom"`
 	// Size is the offered download's size, known before it downloads.
 	Size int64 `json:"size"`
+	// PreviousVersion can be put back; PreviousNote is what to check first.
+	PreviousVersion string `json:"previousVersion"`
+	PreviousNote    string `json:"previousNote"`
 }
 
 // exists is updateExists.
@@ -141,10 +145,7 @@ func updBytes(n int64) string {
 
 func updClock(ms int64, seconds bool) string {
 	t := time.UnixMilli(ms).Local()
-	if seconds {
-		return t.Format("3:04:05 PM")
-	}
-	return t.Format("3:04 PM")
+	return clockOf(t, seconds)
 }
 
 var updTestBuild = regexp.MustCompile(`-test\.`)
@@ -174,6 +175,8 @@ type Updater struct {
 	prefBusy bool
 	busy     bool
 	closing  bool
+	// stopping is an install that stops the running copies first.
+	stopping bool
 	welcomed bool
 
 	pages  []*updPage
@@ -255,7 +258,7 @@ func (u *Updater) Poll() {
 		UI      *SetUI       `json:"ui"`
 		Update  *UpdateState `json:"update"`
 		VMware  struct {
-			PlanCopy bool `json:"planCopy"`
+			PlanCopy Truthy `json:"planCopy"`
 		} `json:"vmware"`
 	}
 	if err := u.api.Get(ctx, "/api/state", &st); err != nil || st.Update == nil {
@@ -268,7 +271,7 @@ func (u *Updater) Poll() {
 				u.OnUI(*st.UI)
 			}
 		}
-		u.Set(st.Update, st.Running, st.VMware.PlanCopy)
+		u.Set(st.Update, st.Running, bool(st.VMware.PlanCopy))
 	})
 }
 
@@ -373,6 +376,44 @@ func (u *Updater) Install(stopCopies bool) {
 	if u.closing {
 		return
 	}
+	body := map[string]any{}
+	if stopCopies {
+		body["stopCopies"] = true
+	}
+	u.installFrom("/api/update/install", body)
+}
+
+// GoBack asks, then puts the version before the last update back. It runs
+// the install's own steps the other way, and copies stop safely first.
+func (u *Updater) GoBack() {
+	s := u.st
+	x := u.ctx()
+	if x == nil || s == nil || s.PreviousVersion == "" || u.closing {
+		return
+	}
+	cfmAskAlways(x, "Go back to version "+s.PreviousVersion+"?", UpdBackText(s, u.planCopy), "Go back and restart", func() {
+		body := map[string]any{}
+		if u.planCopy {
+			body["stopCopies"] = true
+		}
+		u.installFrom("/api/update/back", body)
+	})
+}
+
+// UpdBackText is the question's text, the same as the page's updBackText.
+func UpdBackText(s *UpdateState, copies bool) []string {
+	t := []string{"The app closes, puts version " + s.PreviousVersion + " back and opens again by itself. Your " + UpdKept + " stay as they are."}
+	if copies {
+		t = append(t, "The running copies stop safely first and carry on from where they stopped.")
+	}
+	if s.PreviousNote != "" {
+		t = append(t, s.PreviousNote)
+	}
+	return append(t, "Version "+s.InstalledVersion+" is kept on this computer. The update bar leaves it out until this time tomorrow.")
+}
+
+// installFrom starts an install; the app closes and opens again.
+func (u *Updater) installFrom(path string, body map[string]any) {
 	if u.running {
 		busy := UpdBusy
 		u.uiErr = busy
@@ -382,7 +423,7 @@ func (u *Updater) Install(stopCopies bool) {
 		u.render()
 		return
 	}
-	u.uiErr, u.stopOff, u.closing = "", false, true
+	u.uiErr, u.stopOff, u.closing, u.stopping = "", false, true, body["stopCopies"] == true
 	if u.dlg != nil {
 		u.dlg.err = ""
 	}
@@ -391,21 +432,19 @@ func (u *Updater) Install(stopCopies bool) {
 		c.Status = "installing"
 		u.st = &c
 	}
-	body := map[string]any{}
-	if stopCopies {
-		body["stopCopies"] = true
-	}
-	u.request("/api/update/install", body, func(raw json.RawMessage, err error) {
+	u.request(path, body, func(raw json.RawMessage, err error) {
 		if err != nil {
 			u.closing = false
 			var out struct {
 				StopCopies bool `json:"stopCopies"`
 			}
-			_ = json.Unmarshal(raw, &out)
+			_ = readJSON(raw, &out)
 			u.stopOff = out.StopCopies
 			u.uiErr = err.Error()
 			if u.dlg != nil {
 				u.dlg.err = err.Error()
+			} else if u.Notice != nil {
+				u.Notice(err.Error(), true)
 			}
 			go u.Poll()
 		}
@@ -426,7 +465,7 @@ func (u *Updater) SavePrefs(body map[string]any, done func(err error)) {
 		var out struct {
 			Update *UpdateState `json:"update"`
 		}
-		_ = json.Unmarshal(raw, &out)
+		_ = readJSON(raw, &out)
 		if out.Update != nil {
 			u.st = out.Update
 		}
@@ -568,7 +607,6 @@ func (b *updStatusBox) set(u *Updater) {
 
 type updPage struct {
 	u        *Updater
-	s        *Settings
 	box      *ui.Box
 	auto     *setCard
 	autoText *setStatus
@@ -576,6 +614,12 @@ type updPage struct {
 	chText   *setStatus
 	chBox    *ui.Box
 	facts    *ui.Label
+	factsVer *ui.Label
+	factsCh  *ui.Label
+	factsRow *ui.Box
+	back     *ui.Box
+	backText *ui.Label
+	backBtn  *ui.Button
 	check    *ui.Button
 	releases *ui.LinkButton
 	card     *updCardBox
@@ -589,8 +633,8 @@ type updPage struct {
 	chBusy   bool
 }
 
-func newUpdPage(u *Updater, s *Settings) *updPage {
-	p := &updPage{u: u, s: s}
+func newUpdPage(u *Updater, closeWin func()) *updPage {
+	p := &updPage{u: u}
 	p.auto = newSetCard("Automatic update checks", "Check when the app starts, every 5 minutes while it is open, and when you come back to it. Check for updates always works. Downloading and installing always wait for you. Remind me tomorrow hides that version for 24 hours.", true, func(on bool) {
 		u.SavePrefs(map[string]any{"autoCheck": on}, func(err error) {
 			if err == nil && u.Notice != nil {
@@ -607,9 +651,11 @@ func newUpdPage(u *Updater, s *Settings) *updPage {
 	p.chText = newSetStatus()
 	p.chBox = ui.VBox(6, p.channel, p.chText)
 	p.facts = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
-	p.facts.Wrap = true
+	p.factsVer = ui.Text("", 10.5, ui.WeightBold, ui.ToneText)
+	p.factsCh = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
+	p.factsRow = ui.HBox(0, p.facts, p.factsVer, p.factsCh)
 	open := func() {
-		s.Close()
+		closeWin()
 		u.OpenDialog()
 	}
 	p.download = updButton("Download update", "download", true, u.Download)
@@ -630,7 +676,10 @@ func newUpdPage(u *Updater, s *Settings) *updPage {
 	}
 	p.card = &updCardBox{Box: ui.VBox(0, p.head.Box, p.tags, gap(8.4, p.progress.Box), gap(8.4, p.notes), gap(9.8, setActions(p.download, p.install, p.later, p.check, p.releases)))}
 	p.card.Style.Padding = ui.Insets{Top: 12.8, Right: 12.2, Bottom: 10.8, Left: 12.2}
-	p.box = ui.VBox(7, p.auto, p.autoText, p.chBox, p.card, p.facts,
+	p.backText = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
+	p.backBtn = setButton("Go back…", false, u.GoBack)
+	p.back = ui.HBox(10, p.backText, p.backBtn)
+	p.box = ui.VBox(7, p.auto, p.autoText, p.chBox, p.card, p.factsRow, p.back,
 		setHelp("Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your "+UpdKept+" stay. The current version is kept as a rollback copy, and a failed install puts it back and says why."))
 	u.pages = append(u.pages, p)
 	p.render()
@@ -644,7 +693,11 @@ func (p *updPage) setChannel(on bool) {
 		ch = "test"
 	}
 	p.chBusy = true
-	p.chText.Say("Saving…", false)
+	if on {
+		p.chText.Say("Switching to the Test channel and checking for test builds…", false)
+	} else {
+		p.chText.Say("Switching to the Stable channel and checking…", false)
+	}
 	p.u.request("/api/update/channel", map[string]any{"channel": ch}, func(raw json.RawMessage, err error) {
 		p.chBusy = false
 		if err != nil {
@@ -655,7 +708,7 @@ func (p *updPage) setChannel(on bool) {
 		var out struct {
 			Update *UpdateState `json:"update"`
 		}
-		_ = json.Unmarshal(raw, &out)
+		_ = readJSON(raw, &out)
 		if out.Update != nil {
 			p.u.st = out.Update
 		}
@@ -683,9 +736,9 @@ func (p *updPage) render() {
 		p.check.Text = "Checking…"
 	}
 	if s == nil {
-		p.facts.Text = ""
+		p.facts.Text, p.factsVer.Text, p.factsCh.Text = "", "", ""
 		p.download.Hidden, p.install.Hidden, p.later.Hidden = true, true, true
-		p.chBox.Hidden = true
+		p.chBox.Hidden, p.back.Hidden = true, true
 		return
 	}
 	if !u.prefBusy {
@@ -714,11 +767,15 @@ func (p *updPage) render() {
 		p.channel.Checked = s.Channel == "test"
 		p.chText.Say(updChannelText(s), false)
 	}
-	p.facts.Text = "Installed version " + s.InstalledVersion + "      " + u.channelLine() + "."
+	p.facts.Text, p.factsVer.Text, p.factsCh.Text = "Installed version ", s.InstalledVersion, "      "+u.channelLine()+"."
 	if s.TestBuild {
-		p.facts.Text = "Test build " + s.InstalledVersion
+		p.facts.Text, p.factsVer.Text, p.factsCh.Text = "Test build ", s.InstalledVersion, ""
 	}
 	p.auto.Disabled = s.TestBuild
+	p.back.Hidden = s.PreviousVersion == "" || s.TestBuild
+	p.backText.Text = "Previous version " + s.PreviousVersion + " is kept on this computer."
+	p.backBtn.Text = "Go back to " + s.PreviousVersion + "…"
+	p.backBtn.Disabled = u.closing || s.Checking || s.Downloading || s.Status == "installing"
 	p.notes.set(s)
 	p.progress.set(s)
 	p.releases.Disabled = s.ReleaseURL == ""
@@ -859,6 +916,7 @@ type updDialog struct {
 	errBox     *ui.Box
 	errText    *ui.Label
 	err        string
+	wasBlocked bool
 	releases   *ui.LinkButton
 	cancel     *ui.Button
 	download   *ui.Button
@@ -986,8 +1044,21 @@ func (d *updDialog) render() {
 	d.stop.Hidden = !install || !(u.planCopy || u.stopOff)
 	d.ask.Hidden = !install
 	d.ask.Text = UpdAsk
-	if u.running {
-		d.ask.Text = UpdBusy
+	// A running step is named before anyone presses, and goes away with it
+	// (rule 530).
+	blocked := install && s.InstallBlocked != ""
+	if blocked {
+		d.ask.Text = s.InstallBlocked
+	}
+	if d.wasBlocked && s.InstallBlocked == "" {
+		d.err = ""
+	}
+	d.wasBlocked = s.InstallBlocked != ""
+	if u.closing {
+		d.ask.Text = "Installing update and restarting..."
+		if u.stopping {
+			d.ask.Text = "Stopping the copies safely, then installing and restarting..."
+		}
 	}
 	dis := u.busy || s.Status == "installing" || s.Checking || s.Downloading
 	d.download.Hidden, d.install.Hidden = install, !install
@@ -1000,7 +1071,7 @@ func (d *updDialog) render() {
 	case "installing":
 		d.install.Text = "Installing…"
 	}
-	d.install.Disabled = dis || !s.CanInstall
+	d.install.Disabled = dis || !s.CanInstall || blocked
 	d.cancel.Text = "Not now"
 	switch {
 	case install:

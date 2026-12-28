@@ -24,19 +24,37 @@ type Select struct {
 	Compact bool
 	// Mono shows the chosen value in the monospace font (the subnet prefix).
 	Mono bool
-	// Height, when set, replaces the 38 px height and keeps the 13 px text
+	// Height, when set, replaces the page's 28 px height
 	// (the local network page's 31 px fields).
 	Height float64
-	// PageLook is the stage toolbar's select (#asToolbar .as-inline
-	// select): 28 px, 6 px radius, surface fill, line-strong border,
-	// 500 12 px ink text at 9 px and a 10x6 chevron 7 px from the right.
+	// PageLook is the page's select with 9 px around its text and a 10x6
+	// chevron 7 px from the right; Medium is the stage toolbar's 500 weight
+	// (#asToolbar .as-inline select).
 	PageLook bool
-	// FontSize replaces the 13 px text and Pad the 11 px left padding (the
-	// Settings window's selects: 12 px text, the browser's own 4 px inset
-	// and a 22 px arrow), so long choices keep more of their words.
+	Medium   bool
+	// SolidOff keeps a disabled PageLook select's text full and grays its
+	// box (#growDialog's select:disabled).
+	SolidOff bool
+	// FontSize replaces the 12 px text and Pad the 7 px left padding (the
+	// Settings window's selects: the browser's own 4 px inset and a 22 px
+	// arrow), so long choices keep more of their words.
 	FontSize float64
 	Pad      float64
+	// Weight and Radius, when set, replace the normal weight and the 6 px
+	// corners.
+	Weight   int
+	Radius   float64
 	OnChange func(string)
+	// TextOf, when set, gives a choice's text by its value each time it is
+	// drawn (hours, which follow the clock chosen in Settings).
+	TextOf func(value string) string
+}
+
+func (s *Select) say(o Option) string {
+	if s.TextOf != nil {
+		return s.TextOf(o.Value)
+	}
+	return o.Text
 }
 
 // NewSelect makes a select.
@@ -49,7 +67,7 @@ func NewSelect(options []Option, value string, onChange func(string)) *Select {
 func (s *Select) text() string {
 	for _, o := range s.Options {
 		if o.Value == s.Value {
-			return o.Text
+			return s.say(o)
 		}
 	}
 	return ""
@@ -63,21 +81,21 @@ func (s *Select) font(x *Ctx) Font {
 	if s.Small || s.Compact {
 		return x.Theme.SansFont(11, WeightNormal)
 	}
+	if s.FontSize > 0 && s.Weight > 0 {
+		return x.Theme.SansFont(s.FontSize, s.Weight)
+	}
 	if s.FontSize > 0 {
 		return x.Theme.SansFont(s.FontSize, WeightNormal)
 	}
-	return x.Theme.SansFont(13, WeightNormal)
+	return x.Theme.SansFont(12, WeightNormal)
 }
 
 func (s *Select) Measure(x *Ctx, avail Size) Size {
 	w := 0.0
 	for _, o := range s.Options {
-		w = math.Max(w, x.Measure(s.font(x), o.Text).W)
+		w = math.Max(w, x.Measure(s.font(x), s.say(o)).W)
 	}
-	h := 38.0
-	if s.Small {
-		h = 30
-	}
+	h := 28.0
 	if s.Height > 0 {
 		h = s.Height
 	}
@@ -85,12 +103,12 @@ func (s *Select) Measure(x *Ctx, avail Size) Size {
 		return Size{math.Ceil(w) + 6 + 20, 26}
 	}
 	if s.PageLook {
-		return Size{math.Ceil(w) + 9 + 20 + 2, 28}
+		return Size{math.Ceil(w) + 9 + 20 + 2, h}
 	}
 	if s.Pad > 0 {
 		return Size{math.Ceil(w) + s.Pad + 22 + 2, h}
 	}
-	return Size{math.Ceil(w) + 22 + 28, h}
+	return Size{math.Ceil(w) + 7 + 22 + 2, h}
 }
 
 func (s *Select) Layout(_ *Ctx, r Rect) { s.Bounds = r }
@@ -107,18 +125,22 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 		s.paintPage(x, c)
 		return
 	}
+	rad := 6.0
+	if s.Radius > 0 {
+		rad = s.Radius
+	}
 	if x.Focused(s) {
 		border = t.Accent
-		c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
+		c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, rad+2, t.Accent)
 	}
-	c.FillRoundRect(r, 7, t.Input)
-	c.StrokeRoundRect(r, 7, 1, border)
+	c.FillRoundRect(r, rad, t.Input)
+	c.StrokeRoundRect(r, rad, 1, border)
 	f := s.font(x)
 	col := t.FieldInk
 	if s.Disabled {
-		col = col.WithAlpha(0.45)
+		col = col.WithAlpha(0.7)
 	}
-	pad, arrow := 11.0, 28.0
+	pad, arrow := 8.0, 22.0
 	if s.Pad > 0 {
 		pad, arrow = s.Pad, 22
 	}
@@ -138,7 +160,7 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 	f := s.font(x)
 	col := t.FieldInk
 	if s.Disabled {
-		col = col.WithAlpha(0.45)
+		col = col.WithAlpha(0.7)
 	}
 	TextCentered(c, f, col, r.X+6, r, TextFits(c, f, s.text(), r.W-6-20))
 	PaintChevronDown(c, Rect{r.Right() - 7 - 10, r.Y + (r.H-6)/2, 10, 6}, col)
@@ -147,12 +169,21 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 func (s *Select) paintPage(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := s.Bounds
-	c.FillRoundRect(r, 6, t.Input)
+	fill := t.Input
+	if s.Disabled && s.SolidOff {
+		fill = t.Themed(Hex("#f0f4fa"), TwinFill)
+	}
+	c.FillRoundRect(r, 6, fill)
 	c.StrokeRoundRect(r, 6, 1, t.FieldLine)
-	f := t.SansFont(12, WeightMedium)
+	f := s.font(x)
+	if s.Medium {
+		f = t.SansFont(12, WeightMedium)
+	}
 	col := t.FieldInk
-	if s.Disabled {
-		col = col.WithAlpha(0.45)
+	if s.Disabled && s.SolidOff {
+		col = t.Themed(Hex("#354866"), TwinText)
+	} else if s.Disabled {
+		col = col.WithAlpha(0.7)
 	}
 	TextCentered(c, f, col, r.X+10, r, TextFits(c, f, s.text(), r.W-10-21))
 	PaintChevronDown(c, Rect{r.Right() - 8 - 10, r.Y + (r.H-6)/2, 10, 6}, t.Themed(Hex("#667085"), TwinText))
@@ -182,7 +213,7 @@ func (s *Select) open(x *Ctx) {
 		if o.Value == s.Value {
 			active = len(items)
 		}
-		items = append(items, MenuItem{Text: o.Text, Checked: o.Value == s.Value, Disabled: o.Disabled, Action: func() { s.set(o.Value) }})
+		items = append(items, MenuItem{Text: s.say(o), Checked: o.Value == s.Value, Disabled: o.Disabled, Action: func() { s.set(o.Value) }})
 	}
 	OpenMenu(x, s.Bounds, items, s.Bounds.W)
 	if top := x.UI.top(); top != nil {

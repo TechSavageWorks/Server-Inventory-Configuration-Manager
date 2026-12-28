@@ -72,10 +72,14 @@ func CopyNotice(x *Ctx, text, what string) {
 
 // OpenCopyRow is the menu of a row with no actions of its own (ctxPlainRow).
 func OpenCopyRow(x *Ctx, at Point, text string) {
-	if text == "" {
-		return
+	if text != "" {
+		OpenRowMenu(x, at, CopyRowItems(x, text), nil)
 	}
-	OpenRowMenu(x, at, []MenuItem{{Text: "Copy row", Icon: "copy", Action: func() { CopyNotice(x, text, "Row") }}}, nil)
+}
+
+// CopyRowItems end every plain row's menu: a separator and Copy row.
+func CopyRowItems(x *Ctx, text string) []MenuItem {
+	return []MenuItem{{Divider: true}, {Text: "Copy row", Icon: "copy", Action: func() { CopyNotice(x, text, "Row") }}}
 }
 
 func joinCells(cells []string) string {

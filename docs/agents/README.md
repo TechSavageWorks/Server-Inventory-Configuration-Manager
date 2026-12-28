@@ -697,7 +697,7 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [515](rules/511-520.md#rule-515) | SQL databases whose name is taken move under another name; clear roll back tick |
 | [516](rules/511-520.md#rule-516) | A SQL roll back that did not go through names the server to check |
 | [517](rules/511-520.md#rule-517) | A copy of a disk of this computer goes on after a stop |
-| [518](rules/511-520.md#rule-518) | Kept free for the native window branch |
+| [518](rules/511-520.md#rule-518) | An update closes a question left open, and names the step it waits for |
 | [519](rules/511-520.md#rule-519) | The console starts a stopped agent wherever it can |
 | [520](rules/511-520.md#rule-520) | One-off tasks in Jobs: counted once, stopped is not Needs you |
 | [521](rules/521-530.md#rule-521) | Reading the same SQL Servers again keeps every choice |
@@ -750,3 +750,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [568](rules/561-570.md#rule-568) | An adapter that is off on the old host stays off |
 | [569](rules/561-570.md#rule-569) | A cutover that stopped says that the server is off |
 | [570](rules/561-570.md#rule-570) | A recording of network settings belongs to one VM |
+| [571](rules/571-580.md#rule-571) | A static address is put back on an adapter that isn't connected |
+| [572](rules/571-580.md#rule-572) | A cutover at a set time says what could stop it |

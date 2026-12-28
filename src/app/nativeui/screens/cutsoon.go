@@ -1,0 +1,85 @@
+package screens
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// What could stop a cutover at a set time (rule 572): the plan or the VM is
+// paused, or the application is closed.
+
+// rolledBackIn is vmCutOverBy for a VM whose cutover was rolled back.
+func rolledBackIn(plan string) string {
+	return "Rolled back in the migration plan " + plan + ". Choose Migrate again on its row in Jobs."
+}
+
+// CutSoon is mpCutSoon: what closing the window now would stop, or "".
+func (j *Jobs) CutSoon(now time.Time) string {
+	if j.plansMore == nil {
+		return ""
+	}
+	type cut struct {
+		name, at string
+		t        time.Time
+	}
+	var soon []cut
+	for _, p := range j.plansMore.Plans {
+		for _, v := range p.VMs {
+			if p.Paused || v.Paused || v.State == "done" || v.State == "cutting" || !when(v.CutoverAt) {
+				continue
+			}
+			t, err := time.Parse(time.RFC3339Nano, v.CutoverAt)
+			if err != nil || t.Before(now) || t.Sub(now) > time.Hour {
+				continue
+			}
+			soon = append(soon, cut{v.Name, v.CutoverAt, t})
+		}
+	}
+	if len(soon) == 0 {
+		return ""
+	}
+	sort.SliceStable(soon, func(a, b int) bool { return soon[a].t.Before(soon[b].t) })
+	more := ""
+	if len(soon) > 1 {
+		more = fmt.Sprintf(" and %d more", len(soon)-1)
+	}
+	return "The cutover of " + soon[0].name + more + " is set for " + FmtWhen(soon[0].at, now, false) + ". It starts only while this application is open."
+}
+
+// cutPausedText is mpCutPausedText: a set time does not start a VM that is
+// paused, alone or with its plan.
+func (j *Jobs) cutPausedText(rows []JobRow) string {
+	var all, vms []string
+	said := map[string]bool{}
+	for _, r := range rows {
+		p, v := j.planVM(r)
+		switch {
+		case v == nil:
+		case p.Paused:
+			if !said[p.ID] {
+				said[p.ID] = true
+				all = append(all, "the plan "+p.Name)
+			}
+		case v.Paused:
+			vms = append(vms, v.Name)
+		}
+	}
+	if all = append(all, vms...); len(all) == 0 {
+		return ""
+	}
+	return "Paused: " + strings.Join(all, ", ") + ". A cutover at a set time does not start until you press Resume."
+}
+
+// setMainButton makes b the window's blue button, or a plain one again
+// (cutTimed).
+func setMainButton(b *ui.Button, main bool) {
+	like := ui.SecondaryButton(b.Text, "", nil)
+	if main {
+		like = ui.PrimaryButton(b.Text, nil)
+	}
+	b.Kind, b.PadX, b.Weight, b.PageLook, b.BodyInk = like.Kind, like.PadX, like.Weight, like.PageLook, like.BodyInk
+}

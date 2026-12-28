@@ -10,3 +10,4 @@ __pycache__/
 /src/app/app
 /app
 /src/driver/simmcap/x64/
+src/app/index.html.gz

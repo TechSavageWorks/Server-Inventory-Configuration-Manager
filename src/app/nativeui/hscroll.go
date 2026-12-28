@@ -96,7 +96,7 @@ func (s *HScroll) Event(x *Ctx, e *Event) bool {
 		if s.max() == 0 || s.Fit && !e.Shift() {
 			return false
 		}
-		s.Offset = clamp(s.Offset-e.Wheel*40, 0, s.max())
+		s.Offset = clamp(s.Offset-e.Wheel*WheelLine, 0, s.max())
 		s.Layout(x, s.Bounds)
 		return true
 	case MouseDown:

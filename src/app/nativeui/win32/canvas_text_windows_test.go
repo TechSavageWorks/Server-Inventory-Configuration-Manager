@@ -18,7 +18,7 @@ func TestGDIFaceMatchesChrome(t *testing.T) {
 		face   string
 		gdi    int
 	}{
-		{0, "Segoe UI", 400}, {400, "Segoe UI", 400}, {500, "Segoe UI", 400}, {550, "Segoe UI Semibold", 600},
+		{0, "Segoe UI", 400}, {400, "Segoe UI", 400}, {450, "Segoe UI", 400}, {500, "Segoe UI Semibold", 600}, {550, "Segoe UI Semibold", 600},
 		{600, "Segoe UI Semibold", 600}, {650, "Segoe UI", 700}, {700, "Segoe UI", 700}, {800, "Segoe UI Black", 900},
 	} {
 		face, w := gdiFace("Segoe UI", c.weight)

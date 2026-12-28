@@ -18,7 +18,9 @@ type TextArea struct {
 	Mono        bool
 	ReadOnly    bool
 	FontSize    float64 // default 13 (12 when Mono, the page's .mono)
-	Radius      float64 // default 7
+	// FzMin scales FontSize with the window down to this size.
+	FzMin  float64
+	Radius float64 // default 7
 	// Rows sets the measured height in lines (default: the page's 82 px minimum).
 	Rows     int
 	OnChange func(string)
@@ -53,6 +55,12 @@ type TextArea struct {
 	// Fill, Line and Ink override the input background, border and text
 	// colors when set (the page's dark .log-view).
 	Fill, Line, Ink Color
+	// LineInk gives a line its own color (a log's warnings and errors); the
+	// zero color keeps Ink.
+	LineInk func(line string) Color
+	// MaxH, when set, makes the area as tall as its text, from MinH up to
+	// this (CSS max-height).
+	MaxH float64
 
 	runes  []rune
 	caret  int
@@ -128,10 +136,16 @@ func (a *TextArea) font(x *Ctx) Font {
 		if size == 0 {
 			size = 12
 		}
+		if a.FzMin > 0 {
+			size = x.FzSize(size, a.FzMin)
+		}
 		return x.Theme.MonoFont(size, WeightNormal)
 	}
 	if size == 0 {
 		size = 13
+	}
+	if a.FzMin > 0 {
+		size = x.FzSize(size, a.FzMin)
 	}
 	return x.Theme.SansFont(size, WeightNormal)
 }
@@ -156,11 +170,21 @@ func (a *TextArea) Measure(x *Ctx, avail Size) Size {
 		}
 		h = float64(a.Rows)*LineHeight(a.font(x)) + pad + 2
 	}
+	if a.MaxH > 0 {
+		a.Bounds.W = w
+		a.layoutRows(x)
+		pad := 20.0
+		if a.Pad != nil {
+			pad = a.Pad.Top + a.Pad.Bottom
+		}
+		h = math.Min(float64(len(a.rows))*a.lineH(x)+pad, math.Max(a.MaxH, a.MinH))
+	}
 	return Size{w, math.Max(h, a.MinH)}
 }
 
 func (a *TextArea) Layout(x *Ctx, r Rect) {
 	a.Bounds = r
+	a.Focusable, a.Cursor = true, CursorText // also one made without NewTextArea: a log's lines can be selected
 	a.layoutRows(x)
 	if a.follow {
 		a.follow = false
@@ -297,6 +321,18 @@ func (a *TextArea) layoutRows(x *Ctx) {
 		w += cw
 	}
 	a.rowsFor, a.rowsWidth = a.Value, in.W
+}
+
+// wholeLine is the line of text a wrapped row is part of.
+func (a *TextArea) wholeLine(row int) string {
+	from, to := row, row
+	for from > 0 && a.rows[from-1].end == a.rows[from].start {
+		from--
+	}
+	for to+1 < len(a.rows) && a.rows[to].end == a.rows[to+1].start {
+		to++
+	}
+	return string(a.runes[a.rows[from].start:a.rows[to].end])
 }
 
 func (a *TextArea) lineH(x *Ctx) float64 { return LineHeight(a.font(x)) }
@@ -461,7 +497,7 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	ox := in.X - a.hoff
 	if len(a.runes) == 0 && a.Placeholder != "" {
 		for i, s := range strings.Split(a.Placeholder, "\n") {
-			c.Text(f, t.Faint, in.X, in.Y+float64(i)*a.lineH(x), s)
+			c.Text(f, t.Placeholder, in.X, in.Y+float64(i)*a.lineH(x), s)
 		}
 	}
 	lo, hi := a.sel()
@@ -469,9 +505,6 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	col := t.FieldInk
 	if a.Ink != (Color{}) {
 		col = a.Ink
-	}
-	if a.Disabled {
-		col = col.WithAlpha(0.45)
 	}
 	for row := first; row < len(a.rows); row++ {
 		y := in.Y + float64(row)*lh - a.offset
@@ -491,7 +524,13 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 		}
 		line := strings.ReplaceAll(string(a.runes[rw.start:rw.end]), "\t", "    ")
 		if line != "" {
-			c.Text(f, col, ox, y, line)
+			ink := col
+			if a.LineInk != nil {
+				if own := a.LineInk(a.wholeLine(row)); own != (Color{}) {
+					ink = own
+				}
+			}
+			c.Text(f, ink, ox, y, line)
 		}
 	}
 	if focused && !a.blink && !a.ReadOnly && len(a.rows) > 0 {
@@ -652,9 +691,9 @@ func (a *TextArea) Event(x *Ctx, e *Event) bool {
 			return false // Ctrl+wheel is the Interface size
 		}
 		if a.NoWrap && e.Shift() {
-			a.hoff = clamp(a.hoff-e.Wheel*3*a.lineH(x)*2, 0, a.maxHOffset())
+			a.hoff = clamp(a.hoff-e.Wheel*WheelLine, 0, a.maxHOffset())
 		} else {
-			a.offset = clamp(a.offset-e.Wheel*3*a.lineH(x), 0, a.maxOffset(x))
+			a.offset = clamp(a.offset-e.Wheel*WheelLine, 0, a.maxOffset(x))
 		}
 		if a.OnScroll != nil {
 			a.OnScroll()
@@ -662,6 +701,9 @@ func (a *TextArea) Event(x *Ctx, e *Event) bool {
 		return true
 	case MouseDown:
 		if e.Button != ButtonLeft {
+			if e.Button == ButtonRight {
+				a.editMenu(x, e.Pos)
+			}
 			return true
 		}
 		if a.showClear() && a.clearRect(x).Contains(e.Pos) {

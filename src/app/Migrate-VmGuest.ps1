@@ -81,17 +81,22 @@ $script:CaptureName = 'Guest-Capture.json'
 $script:RollbackName = 'Network-Rollback.json'
 
 # Subnet masks are shown in full (owner, 2026-11-28): 10.0.0.11 / 255.255.255.0 (/24).
+function ConvertTo-SubnetMask {
+    param([int]$PrefixLength)
+    $octets = @()
+    for ($i = 0; $i -lt 4; $i++) {
+        $bits = [Math]::Min(8, [Math]::Max(0, $PrefixLength - (8 * $i)))
+        $octets += [string](256 - [Math]::Pow(2, 8 - $bits))
+    }
+    return ($octets -join '.')
+}
+
 function Format-AddressWithMask {
     param([string]$Address, $PrefixLength)
     $prefix = -1
     if (-not [int]::TryParse([string]$PrefixLength, [ref]$prefix)) { return $Address }
     if ($Address -match ':' -or $prefix -lt 0 -or $prefix -gt 32) { return ($Address + '/' + $prefix) }
-    $octets = @()
-    for ($i = 0; $i -lt 4; $i++) {
-        $bits = [Math]::Min(8, [Math]::Max(0, $prefix - (8 * $i)))
-        $octets += [string](256 - [Math]::Pow(2, 8 - $bits))
-    }
-    return ($Address + ' / ' + ($octets -join '.') + ' (/' + $prefix + ')')
+    return ($Address + ' / ' + (ConvertTo-SubnetMask $prefix) + ' (/' + $prefix + ')')
 }
 
 function Write-GuestLog {
@@ -679,6 +684,81 @@ function Get-PlanItems {
     return @((Read-JsonFile $PlanPath).items)
 }
 
+# An adapter that is not connected to a switch: Windows keeps settings for it,
+# but New-NetIPAddress refuses them ("Inconsistent parameters PolicyStore
+# PersistentStore and Dhcp Enabled").
+function Test-AdapterDisconnected {
+    param([object]$Adapter)
+    return ([string]$Adapter.Status -eq 'Disconnected' -or [string]$Adapter.MediaConnectionState -eq 'Disconnected')
+}
+
+function Get-StoredIPv4 {
+    param([object]$Adapter)
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + [string]$Adapter.InterfaceGuid
+    return [pscustomobject]@{
+        Dhcp      = ([string](Get-RegistryValue $key 'EnableDHCP') -ne '0')
+        Addresses = @(@(Get-RegistryValue $key 'IPAddress') | Where-Object { $_ -and [string]$_ -ne '0.0.0.0' } | ForEach-Object { [string]$_ })
+        Gateways  = @(@(Get-RegistryValue $key 'DefaultGateway') | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    }
+}
+
+# Sets the addresses and gateways of an adapter that is not connected with
+# netsh, which stores them as the adapter's Properties window does, and reads
+# them back from where Windows keeps them. They are used once the adapter is
+# connected.
+function Set-DisconnectedAdapterAddresses {
+    param([object]$Adapter, [object]$Config, [bool]$RestoreDhcp)
+    $netsh = Join-Path $env:SystemRoot 'System32\netsh.exe'
+    $name = 'name=' + [int]$Adapter.ifIndex
+    $output = @()
+    $addresses = @($Config.Addresses | Where-Object { $_.Origin -eq 'Manual' })
+    $gateways = @()
+    if (-not $RestoreDhcp) { $gateways = @($Config.Gateways | Where-Object { $_ }) }
+    $v4 = @($addresses | Where-Object { [string]$_.Address -notmatch ':' })
+    $gateways4 = @($gateways | Where-Object { [string]$_.NextHop -notmatch ':' })
+    if ($RestoreDhcp) {
+        $output += (Invoke-NativeTool $netsh @('interface', 'ipv4', 'set', 'address', $name, 'source=dhcp')).Output
+    }
+    else {
+        $verb = 'set'
+        foreach ($address in $v4) {
+            $arguments = @('interface', 'ipv4', $verb, 'address', $name)
+            if ($verb -eq 'set') { $arguments += 'source=static' }
+            $arguments += @(('address=' + [string]$address.Address), ('mask=' + (ConvertTo-SubnetMask ([int]$address.PrefixLength))))
+            $output += (Invoke-NativeTool $netsh $arguments).Output
+            $verb = 'add'
+        }
+        foreach ($gateway in $gateways4) {
+            $arguments = @('interface', 'ipv4', 'add', 'address', $name, ('gateway=' + [string]$gateway.NextHop))
+            if ([int]$gateway.Metric -gt 0) { $arguments += ('gwmetric=' + [int]$gateway.Metric) }
+            $output += (Invoke-NativeTool $netsh $arguments).Output
+        }
+    }
+    foreach ($address in @($addresses | Where-Object { [string]$_.Address -match ':' })) {
+        $run = Invoke-NativeTool $netsh @('interface', 'ipv6', 'set', 'address', ('interface=' + [int]$Adapter.ifIndex), ('address=' + [string]$address.Address + '/' + [int]$address.PrefixLength))
+        if ($run.Code -ne 0) { throw ('The address ' + $address.Address + ' could not be set on ' + $Adapter.Name + ', which is not connected: ' + $run.Output) }
+    }
+    foreach ($gateway in @($gateways | Where-Object { [string]$_.NextHop -match ':' })) {
+        $run = Invoke-NativeTool $netsh @('interface', 'ipv6', 'add', 'route', 'prefix=::/0', ('interface=' + [int]$Adapter.ifIndex), ('nexthop=' + [string]$gateway.NextHop))
+        if ($run.Code -ne 0) { Write-GuestLog ('The gateway ' + $gateway.NextHop + ' could not be set on ' + $Adapter.Name + ', which is not connected: ' + $run.Output) 'WARN' }
+    }
+    $stored = Get-StoredIPv4 $Adapter
+    $missing = @()
+    if ($RestoreDhcp) { if (-not $stored.Dhcp) { $missing += 'DHCP' } }
+    else {
+        if ($v4.Count -gt 0 -and $stored.Dhcp) { $missing += 'the switch from DHCP to a fixed address' }
+        $missing += @($v4 | Where-Object { $stored.Addresses -notcontains [string]$_.Address } | ForEach-Object { [string]$_.Address })
+        $routes = @(Get-NetRoute -InterfaceIndex ([int]$Adapter.ifIndex) -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } | ForEach-Object { [string]$_.NextHop })
+        $missing += @($gateways4 | Where-Object { $stored.Gateways -notcontains [string]$_.NextHop -and $routes -notcontains [string]$_.NextHop } | ForEach-Object { 'the gateway ' + [string]$_.NextHop })
+    }
+    if ($missing.Count -gt 0) {
+        throw ('Windows did not keep ' + ($missing -join ', ') + ' for ' + $Adapter.Name + ', which is not connected. Connect the adapter and fix up again. ' + ((@($output | Where-Object { $_ })) -join ' ')).Trim()
+    }
+    foreach ($address in $addresses) { Write-GuestLog ('Added ' + (Format-AddressWithMask $address.Address $address.PrefixLength) + '.') }
+    foreach ($gateway in $gateways) { Write-GuestLog ('Added default gateway ' + $gateway.NextHop + '.') }
+    Write-GuestLog ($Adapter.Name + ' is not connected. Its settings are used once it is connected.')
+}
+
 function Set-AdapterConfiguration {
     param([int]$InterfaceIndex, [object]$Config, [bool]$RestoreDhcp)
     $adapter = Get-NetAdapter -InterfaceIndex $InterfaceIndex -ErrorAction Stop
@@ -686,18 +766,22 @@ function Set-AdapterConfiguration {
     # Clear this adapter's current manual addresses and default routes first.
     Get-NetRoute -InterfaceIndex $InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' -or $_.DestinationPrefix -eq '::/0' } | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetIPAddress -InterfaceIndex $InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.PrefixOrigin -eq 'Manual' } | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
-    if ($RestoreDhcp) {
+    $disconnected = Test-AdapterDisconnected $adapter
+    if ($disconnected) {
+        Set-DisconnectedAdapterAddresses -Adapter $adapter -Config $Config -RestoreDhcp $RestoreDhcp
+    }
+    elseif ($RestoreDhcp) {
         Set-NetIPInterface -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -Dhcp Enabled
     }
     else {
         Set-NetIPInterface -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -Dhcp Disabled
     }
-    foreach ($address in @($Config.Addresses | Where-Object { $_.Origin -eq 'Manual' })) {
+    foreach ($address in @($Config.Addresses | Where-Object { $_.Origin -eq 'Manual' -and -not $disconnected })) {
         $family = if ([string]$address.Address -match ':') { 'IPv6' } else { 'IPv4' }
         New-NetIPAddress -InterfaceIndex $InterfaceIndex -AddressFamily $family -IPAddress ([string]$address.Address) -PrefixLength ([int]$address.PrefixLength) -ErrorAction Stop | Out-Null
         Write-GuestLog ('Added ' + (Format-AddressWithMask $address.Address $address.PrefixLength) + '.')
     }
-    if (-not $RestoreDhcp) {
+    if (-not $RestoreDhcp -and -not $disconnected) {
         foreach ($gateway in @($Config.Gateways)) {
             $prefix = if ([string]$gateway.NextHop -match ':') { '::/0' } else { '0.0.0.0/0' }
             New-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix $prefix -NextHop ([string]$gateway.NextHop) -RouteMetric ([int]$gateway.Metric) -ErrorAction Stop | Out-Null
@@ -713,6 +797,16 @@ function Set-AdapterConfiguration {
         Set-DnsClientServerAddress -InterfaceIndex $InterfaceIndex -ResetServerAddresses
     }
     Set-DnsClient -InterfaceIndex $InterfaceIndex -ConnectionSpecificSuffix ([string]$Config.DnsSuffix) -RegisterThisConnectionsAddress ([bool]$Config.RegisterInDns) -UseSuffixWhenRegistering ([bool]$Config.UseSuffixInDns)
+    if ($disconnected) {
+        # Windows takes WINS and NetBIOS settings only for a connected adapter; they are stored here.
+        $netbt = 'HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces\Tcpip_' + [string]$adapter.InterfaceGuid
+        if (Test-Path -LiteralPath $netbt) {
+            $wins = @(@([string]$Config.WinsPrimary, [string]$Config.WinsSecondary) | Where-Object { $_ })
+            if ($wins.Count -gt 0) { Set-ItemProperty -LiteralPath $netbt -Name 'NameServerList' -Value ([string[]]$wins) -Type MultiString }
+            Set-ItemProperty -LiteralPath $netbt -Name 'NetbiosOptions' -Value ([int]$Config.NetbiosOption) -Type DWord
+        }
+        return
+    }
     $wmi = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter ('InterfaceIndex=' + $InterfaceIndex)
     if ($wmi) {
         if ($Config.WinsPrimary -or $Config.WinsSecondary) {
@@ -762,7 +856,7 @@ function Invoke-ApplyNetwork {
         }
         $reachable = $null
         $gateway = @($entry.Source.Gateways | Where-Object { [string]$_.NextHop -notmatch ':' } | Select-Object -First 1)
-        if ($gateway.Count -gt 0) {
+        if ($gateway.Count -gt 0 -and -not (Test-AdapterDisconnected (Get-NetAdapter -InterfaceIndex $entry.Target.InterfaceIndex))) {
             Start-Sleep -Seconds 3
             $reachable = [bool](Test-Connection -ComputerName ([string]$gateway[0].NextHop) -Count 2 -Quiet -ErrorAction SilentlyContinue)
             Write-GuestLog ('Gateway ' + $gateway[0].NextHop + ' answered: ' + $reachable + '.')
@@ -1391,11 +1485,14 @@ function Invoke-AutoFixup {
                     }
                     $done += ((@($pair.Source.Addresses | Where-Object { $_.Origin -eq 'Manual' } | ForEach-Object { Format-AddressWithMask $_.Address $_.PrefixLength })) -join ', ')
                 }
+                # An adapter that is not connected has nothing to answer it yet.
+                $off = @($pairs | Where-Object { Test-AdapterDisconnected (Get-NetAdapter -InterfaceIndex $_.Target.InterfaceIndex) })
+                $online = @($pairs | Where-Object { $off -notcontains $_ })
                 # Windows marks an address another computer answers for as
                 # Duplicate and does not use it.
-                Start-Sleep -Seconds 5
+                if ($online.Count -gt 0) { Start-Sleep -Seconds 5 }
                 $duplicate = @()
-                foreach ($pair in $pairs) {
+                foreach ($pair in $online) {
                     $duplicate += @(Get-NetIPAddress -InterfaceIndex $pair.Target.InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { [string]$_.AddressState -eq 'Duplicate' } | ForEach-Object { [string]$_.IPAddress })
                 }
                 if ($duplicate.Count -gt 0) {
@@ -1403,10 +1500,14 @@ function Invoke-AutoFixup {
                     & $step 'IP settings' 'failed' ('Another computer on the network answers for ' + ($duplicate -join ', ') + ', so Windows does not use it. Make sure the old VM is off and disconnected, then use Put back IP settings again.')
                 } else {
                     $answer = ''
-                    $gateway = @($pairs | ForEach-Object { @($_.Source.Gateways) } | Where-Object { [string]$_.NextHop -notmatch ':' } | Select-Object -First 1)
+                    $gateway = @($online | ForEach-Object { @($_.Source.Gateways) } | Where-Object { [string]$_.NextHop -notmatch ':' } | Select-Object -First 1)
                     if ($gateway.Count -gt 0) {
                         $reached = [bool](Test-Connection -ComputerName ([string]$gateway[0].NextHop) -Count 2 -Quiet -ErrorAction SilentlyContinue)
                         $answer = $(if ($reached) { ' The gateway ' + $gateway[0].NextHop + ' answers.' } else { ' The gateway ' + $gateway[0].NextHop + ' does not answer yet: check the switch and VLAN.' })
+                    }
+                    if ($off.Count -gt 0) {
+                        $offNames = @($off | ForEach-Object { [string](Get-NetAdapter -InterfaceIndex $_.Target.InterfaceIndex).Name }) -join ', '
+                        $answer += $(if ($off.Count -eq 1) { ' ' + $offNames + ' is not connected to a network, so its settings are used once you connect it.' } else { ' ' + $offNames + ' are not connected to a network, so their settings are used once you connect them.' })
                     }
                     $what = 'Put back '
                     if ($reip.Count -gt 0) { $what = 'Put on (new addresses from the plan where chosen) ' }

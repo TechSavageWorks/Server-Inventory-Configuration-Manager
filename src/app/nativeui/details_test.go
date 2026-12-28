@@ -151,3 +151,59 @@ func TestTaskListScrollFitsItsTasks(t *testing.T) {
 		}
 	}
 }
+
+// A long name in a heading goes on in the next line instead of being cut
+// (rule 527), and the tasks stand below it.
+func TestTaskHeadingWrapsALongName(t *testing.T) {
+	list := func(name string) *TaskList {
+		l := &TaskList{Flow: true, Groups: []TaskGroup{{Name: name, Tasks: []*Task{{Text: "Remove"}}}}}
+		u, _ := newTestUI(l)
+		u.Resize(Size{200, 400})
+		u.Layout()
+		return l
+	}
+	long := list("For the selected: APP01-PRODUCTION-FILESERVER-DISK-0-CONVERTED.EXAMPLE.COM")
+	heads, _ := long.place()
+	short := list("Selected")
+	one, _ := short.place()
+	if len(one) != 1 || len(heads) < 2 {
+		t.Fatalf("%d and %d lines", len(one), len(heads))
+	}
+	if last := heads[len(heads)-1]; long.spots[0].r.Y < last.y+taskHdH || long.spots[0].r.Y <= short.spots[0].r.Y {
+		t.Errorf("task at %v, last line at %v", long.spots[0].r.Y, last.y)
+	}
+	for _, h := range heads {
+		if w := long.x.Measure(long.headFont(), h.text).W + taskHeadSpacing*float64(len(h.text)); w > 200-25 {
+			t.Errorf("%q is %v wide", h.text, w)
+		}
+	}
+}
+
+// The only thing a ticked row can do stands on top, also when it is
+// destructive (lab: Roll back below the visible part).
+func TestOnlyDestructiveActionLeadsForTickedRows(t *testing.T) {
+	off := func(s string) *Task { return &Task{Text: s, Disabled: true, Sel: true} }
+	l := &TaskList{Head: "Tasks", Groups: []TaskGroup{{Name: "1 selected", Tasks: []*Task{off("Cut over"), off("Test")}}}, Danger: []*Task{{Text: "Roll back", Sel: true}}}
+	first := func(page bool) (string, float64) {
+		l.Page = page
+		l.Bounds = Rect{W: 220, H: 600}
+		l.place()
+		return l.spots[0].task.Text, l.spots[0].r.Y
+	}
+	for _, page := range []bool{false, true} {
+		if s, y := first(page); s != "Roll back" || y > 90 {
+			t.Errorf("page %v: %q at %v", page, s, y)
+		}
+	}
+	if l.Labels()[0] != "Roll back" {
+		t.Error(l.Labels())
+	}
+	l.Groups[0].Tasks[1].Disabled = false
+	if s, _ := first(true); s != "Cut over" || l.Labels()[2] != "Roll back" {
+		t.Errorf("another action is on: %q", s)
+	}
+	l.Groups[0].Tasks[1].Disabled, l.Danger[0].Disabled = true, true
+	if s, _ := first(true); s != "Cut over" {
+		t.Errorf("nothing is on: %q", s)
+	}
+}

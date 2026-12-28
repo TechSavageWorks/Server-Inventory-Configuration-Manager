@@ -82,11 +82,20 @@ func setSelect(opts []ui.Option, value string, onChange func(string)) *ui.Select
 }
 
 // setField is .vm-field: its label (11.5 px, wrapping) over the control,
-// 4 px apart. In a setGrid row the controls line up at the bottom.
+// 4 px apart. In a setGrid row the labels line up at the top and the
+// controls at the bottom (justify-content:space-between).
 func setField(label string, control ui.Widget) *ui.Box {
 	l := ui.Text(label, 11.5, ui.WeightNormal, ui.ToneText)
 	l.Wrap = true
-	return ui.VBox(4, l, control)
+	return ui.VBox(0, l, ui.Spacer(), &ui.Fixed{Node: ui.Node{FixedH: 4}}, control)
+}
+
+// setBelow adds the 8 px a .helper line or the buttons keep above them in
+// a Settings section, and takes no room while w is hidden.
+func setBelow(w ui.Widget) ui.Widget {
+	b := &updGap{ui.VBox(0, w)}
+	b.Style.Padding.Top = 8
+	return b
 }
 
 // setGrid is .set-grid: rows of n equal columns, 8 px between rows and
@@ -95,6 +104,7 @@ func setGrid(n int, fields ...ui.Widget) *ui.Box {
 	var rows []ui.Widget
 	for i := 0; i < len(fields); i += n {
 		c := newEqualCols(n, 10.5)
+		c.Stretch = true
 		end := i + n
 		if end > len(fields) {
 			end = len(fields)
@@ -175,13 +185,7 @@ func (c *setCard) Paint(x *ui.Ctx, cv ui.Canvas) {
 	}
 	cv.StrokeRoundRect(r, 9, 1, border)
 	box := ui.Rect{X: r.X + 1 + setCardPadX + 4, Y: r.Y + 1 + setCardPadY + 2.1, W: setCardBox, H: setCardBox}
-	if c.Checked {
-		cv.FillRoundRect(box, 2.5, t.Primary)
-		cv.StrokePath([][]ui.Point{{{X: box.X + 3, Y: box.Y + 6.6}, {X: box.X + 5.4, Y: box.Y + 9}, {X: box.X + 10, Y: box.Y + 4}}}, 1.8, ui.Hex("#ffffff"))
-	} else {
-		cv.FillRoundRect(box, 2.5, t.Surface)
-		cv.StrokeRoundRect(box, 2.5, 1, t.Themed(ui.Hex("#767676"), ui.TwinFill))
-	}
+	ui.PaintTickBox(x, cv, box, c.Checked, c.Disabled)
 	if x.Focused(c) {
 		cv.StrokeRoundRect(box.Inset(ui.Insets{Top: -2, Right: -2, Bottom: -2, Left: -2}), 4, 2, t.Primary)
 	}

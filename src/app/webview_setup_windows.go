@@ -36,6 +36,9 @@ const (
 func offerWebViewSetup(a *application, reason string) (installed, cancelled bool) {
 	workDir := filepath.Join(a.update.appDataRoot, "Runtime", "WebView2-Setup")
 	for {
+		if a.isClosing() {
+			return false, true
+		}
 		found := webViewInstallerBesideApp()
 		answer := messageBox(webViewSetupPrompt(reason, found), windowName, mbYesNoCancel|mbIconQuestion)
 		var installer string

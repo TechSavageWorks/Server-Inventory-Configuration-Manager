@@ -33,6 +33,7 @@ type Tree struct {
 	offset float64
 	hover  int
 	rows   []TreeRow
+	lineH  float64
 }
 
 // TreeRow is one shown node.
@@ -63,8 +64,17 @@ type TreeRow struct {
 	Roles []string
 }
 
-// TreeRowH is a row's height at 1366x768 (min-height 25*fz).
-const TreeRowH = 22
+// rowH is a row's height (min-height 25*fz, never under a line of its text).
+func (t *Tree) rowH() float64 {
+	if t.lineH > 0 {
+		return t.lineH
+	}
+	return 20.5
+}
+
+func (t *Tree) measureRow(x *Ctx) {
+	t.lineH = math.Max(25*x.Fz(), x.FzSize(12.5, 10.5)*1.45)
+}
 
 // TreeIconColor is .vm-ico.k-<kind>'s color.
 var TreeIconColor = map[string]Color{
@@ -105,13 +115,21 @@ func (t *Tree) Measure(_ *Ctx, avail Size) Size {
 	return Size{avail.W, h}
 }
 
-func (t *Tree) Layout(_ *Ctx, r Rect) {
+// NaturalH is the height that shows every row.
+func (t *Tree) NaturalH(x *Ctx) float64 {
+	t.measureRow(x)
+	t.Refresh()
+	return float64(len(t.rows))*t.rowH() + 8
+}
+
+func (t *Tree) Layout(x *Ctx, r Rect) {
 	t.Bounds = r
+	t.measureRow(x)
 	t.Refresh()
 }
 
 func (t *Tree) maxOffset() float64 {
-	return math.Max(0, float64(len(t.rows))*TreeRowH+8-t.Bounds.H)
+	return math.Max(0, float64(len(t.rows))*t.rowH()+8-t.Bounds.H)
 }
 
 func (t *Tree) clamp() { t.offset = math.Max(0, math.Min(t.offset, t.maxOffset())) }
@@ -123,14 +141,14 @@ func (t *Tree) Paint(x *Ctx, c Canvas) {
 	f := Font{Family: "Segoe UI", Size: x.FzSize(12.5, 10.5), Weight: WeightNormal}
 	fs := Font{Family: "Segoe UI", Size: x.FzSize(12.5, 10.5), Weight: WeightSemibold}
 	cf := Font{Family: "Segoe UI", Size: x.FzSize(11, 10.5), Weight: WeightNormal}
-	first := int(t.offset / TreeRowH)
+	first := int(t.offset / t.rowH())
 	for i := first; i < len(t.rows); i++ {
-		y := r.Y + float64(i)*TreeRowH - t.offset
+		y := r.Y + float64(i)*t.rowH() - t.offset
 		if y > r.Bottom() {
 			break
 		}
 		n := t.rows[i]
-		row := Rect{r.X, y, r.W, TreeRowH}
+		row := Rect{r.X, y, r.W, t.rowH()}
 		sel := n.ID == t.Selected && !n.Note && !n.More
 		switch {
 		case sel:
@@ -161,7 +179,7 @@ func (t *Tree) Paint(x *Ctx, c Canvas) {
 				c.FillPath([][]Point{{{cx - 2.5, cy - 4}, {cx + 2.5, cy}, {cx - 2.5, cy + 4}}}, tc)
 			}
 		}
-		px += 14 + 5
+		px += 14 + 5*x.Sp()
 		if n.Icon != "" && !n.Note {
 			col, ok := TreeIconColor[n.Icon]
 			if !ok {
@@ -178,9 +196,9 @@ func (t *Tree) Paint(x *Ctx, c Canvas) {
 			if d, ok := Icons[name]; ok {
 				DrawIcon(c, d, Rect{px, row.Y + (row.H-16)/2, 16, 16}, col, 1.3)
 			}
-			px += 16 + 5
+			px += 16 + 5*x.Sp()
 		}
-		end := row.Right() - 8
+		end := row.Right() - 8*x.Sp()
 		if n.Warn || n.Dot != "" {
 			dc := treeDot["review"]
 			if n.Dot != "" {
@@ -220,7 +238,7 @@ func (t *Tree) Paint(x *Ctx, c Canvas) {
 	}
 	if len(t.rows) == 0 && t.Empty != "" {
 		col := th.Themed(Hex("#596b80"), TwinText)
-		TextCentered(c, cf, col, r.X+34, Rect{r.X, r.Y + 4, r.W, TreeRowH}, TextFits(c, cf, t.Empty, r.W-40))
+		TextCentered(c, cf, col, r.X+34, Rect{r.X, r.Y + 4, r.W, t.rowH()}, TextFits(c, cf, t.Empty, r.W-40))
 	}
 	if mo := t.maxOffset(); mo > 0 {
 		h := math.Max(24, r.H*r.H/(r.H+mo))
@@ -237,7 +255,7 @@ func (t *Tree) rowAt(p Point) int {
 	if !t.Bounds.Contains(p) {
 		return -1
 	}
-	i := int((p.Y - t.Bounds.Y + t.offset) / TreeRowH)
+	i := int((p.Y - t.Bounds.Y + t.offset) / t.rowH())
 	if i < 0 || i >= len(t.rows) {
 		return -1
 	}
@@ -259,11 +277,11 @@ func (t *Tree) Reveal(id string) {
 	if i < 0 {
 		return
 	}
-	top := float64(i) * TreeRowH
+	top := float64(i) * t.rowH()
 	if top < t.offset {
 		t.offset = top
-	} else if top+TreeRowH > t.offset+t.Bounds.H {
-		t.offset = top + TreeRowH - t.Bounds.H
+	} else if top+t.rowH() > t.offset+t.Bounds.H {
+		t.offset = top + t.rowH() - t.Bounds.H
 	}
 	t.clamp()
 }
@@ -300,10 +318,13 @@ func (t *Tree) Event(x *Ctx, e *Event) bool {
 		t.hover = -1
 		x.Invalidate()
 	case MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel zooms the window
+		}
 		if t.maxOffset() <= 0 {
 			return false
 		}
-		t.offset -= e.Wheel * TreeRowH * 3
+		t.offset -= e.Wheel * WheelLine
 		t.clamp()
 		x.Invalidate()
 		return true
@@ -370,7 +391,7 @@ func (t *Tree) key(x *Ctx, e *Event) bool {
 		if i < 0 || t.OnContext == nil {
 			return false
 		}
-		t.OnContext(n.ID, Point{X: t.Bounds.X + 24, Y: t.Bounds.Y + float64(i+1)*TreeRowH - t.offset + 2})
+		t.OnContext(n.ID, Point{X: t.Bounds.X + 24, Y: t.Bounds.Y + float64(i+1)*t.rowH() - t.offset + 2})
 		return true
 	}
 	switch e.Key {

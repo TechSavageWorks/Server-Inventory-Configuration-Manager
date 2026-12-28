@@ -1,0 +1,93 @@
+package screens
+
+import (
+	"strings"
+	"testing"
+)
+
+const offInv = `{"inventory":{"server":"HVOLD","serverType":"hyperv","networks":[{"name":"LAN","vlan":"20"}],"vms":[
+ {"id":"a","name":"APP01","nics":[{"label":"Network Adapter","network":"","notConnecting":true}]},
+ {"id":"b","name":"APP02","nics":[{"label":"Network Adapter","network":"LAN"}]},
+ {"id":"c","name":"APP03","nics":[{"network":"LAN"},{"network":"","notConnecting":true}]},
+ {"id":"d","name":"APP04"}]},"plan":{"networks":%s}}`
+
+func offFixture(t *testing.T, nets string) *NwInventory {
+	t.Helper()
+	inv := &NwInventory{}
+	if err := readJSON([]byte(strings.Replace(offInv, "%s", nets, 1)), inv); err != nil {
+		t.Fatal(err)
+	}
+	return inv
+}
+
+// The cutover window names the VMs that will be on no network (rule 568).
+func TestOffNetworkText(t *testing.T) {
+	all := []string{"a", "b", "c", "d", "gone"}
+	if got := offFixture(t, `[]`).offNetworkText(all); got != "APP01 won't be on a network after the cutover: its adapters are not connected on the old host or set to Not connected in the network map. Connect it in Hyper-V Manager when needed." {
+		t.Fatal(got)
+	}
+	got := offFixture(t, `[{"source":"LAN","notConnected":true}]`).offNetworkText(all)
+	if !strings.HasPrefix(got, "APP01, APP02, APP03 won't be on a network") || !strings.HasSuffix(got, "Connect them in Hyper-V Manager when needed.") {
+		t.Fatal(got)
+	}
+	if got := offFixture(t, `[{"source":"Adapters that are not connected","targetName":"vSwitch"}]`).offNetworkText(all); got != "" {
+		t.Fatal(got)
+	}
+	if got := (*NwInventory)(nil).offNetworkText(all); got != "" {
+		t.Fatal(got)
+	}
+}
+
+// An adapter that is off, and a network set to Not connected, get no switch,
+// also when the host has only one; an empty name alone means nothing chosen.
+func TestSwitchForLeavesAdaptersOff(t *testing.T) {
+	m := &vmModel{plan: jv{"networks": []any{
+		map[string]any{"source": "LAN", "targetName": "", "notConnected": true},
+		map[string]any{"source": "DMZ", "targetName": ""},
+	}}}
+	off, lan, dmz := jv{"label": "Network Adapter", "notConnecting": true}, jv{"network": "LAN"}, jv{"network": "DMZ"}
+	if !m.nicOff(off) || !m.nicOff(lan) || m.nicOff(dmz) {
+		t.Fatal(m.nicOff(off), m.nicOff(lan), m.nicOff(dmz))
+	}
+	if sw, _ := m.switchFor("LAN", []string{"vSwitch"}); sw != "" {
+		t.Fatalf("LAN goes to %q", sw)
+	}
+	if sw, auto := m.switchFor("DMZ", []string{"vSwitch"}); sw != "vSwitch" || !auto {
+		t.Fatalf("DMZ goes to %q", sw)
+	}
+	n := jv{"source": vmUnconnectedNet}
+	netMapName(n, "vSwitch")
+	if n.b("notConnected") || n.s("targetName") != "vSwitch" {
+		t.Fatal(n)
+	}
+	if netMapName(n, " "); !n.b("notConnected") {
+		t.Fatal(n)
+	}
+}
+
+// New migration lists the adapters that are off as Not connected, and saves
+// the choice.
+func TestNewMigrationKeepsAdaptersOff(t *testing.T) {
+	m := &NewMigration{source: "vms", target: "here", net: map[string]*nwNet{}, picks: map[string]bool{"a": true, "c": true}}
+	m.inv = offFixture(t, `[{"source":"LAN","targetName":"","notConnected":true}]`)
+	nets := m.networks()
+	if len(nets) != 2 || nets[0].Name != vmUnconnectedNet || nets[0].Count != 2 || nets[1].Name != "LAN" {
+		t.Fatalf("%+v", nets)
+	}
+	for _, n := range nets {
+		if d := m.mapDefault(n); !d.Set || d.Sw != "" {
+			t.Errorf("%s: %+v", n.Name, d)
+		}
+	}
+	m.planRaw = map[string]any{"networks": []any{}}
+	p := m.planForStart(m.pickedVMs())
+	for _, x := range jvList(p["networks"]) {
+		if e := x.(map[string]any); e["notConnected"] != true {
+			t.Errorf("%v", e)
+		}
+	}
+	m.net["LAN"] = &nwNet{Set: true, Sw: "vSwitch"}
+	if e := jvList(m.planForStart(m.pickedVMs())["networks"])[1].(map[string]any); e["notConnected"] != nil || e["targetName"] != "vSwitch" {
+		t.Errorf("%v", e)
+	}
+}

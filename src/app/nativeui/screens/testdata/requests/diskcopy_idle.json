@@ -1,0 +1,242 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false,
+  "vmware": {
+   "running": false,
+   "action": "",
+   "status": "idle",
+   "message": "",
+   "hyperVHere": true,
+   "transfers": [
+    {
+     "id": "plan-vm-1012",
+     "kind": "plan",
+     "label": "BR-FS01: Hard disk 1",
+     "source": "BR-FS01 (Hard disk 1)",
+     "target": "C:\\ClusterStorage\\Volume1\\Hyper-V\\Copies\\BR-FS01",
+     "size": 268435456000,
+     "pass": 1,
+     "chunks": 64000,
+     "done": 1367,
+     "bytesRead": 5733268340,
+     "started": "2026-12-26T07:05:53.950Z",
+     "updated": "2026-12-26T07:05:57.949Z",
+     "state": "running",
+     "percent": 2,
+     "bytesPerSecond": 1433317085,
+     "etaSeconds": 183
+    },
+    {
+     "id": "plan-vm-1011",
+     "kind": "plan",
+     "label": "MON01: Hard disk 1",
+     "source": "MON01 (Hard disk 1)",
+     "target": "C:\\ClusterStorage\\Volume1\\Hyper-V\\Copies\\MON01",
+     "size": 53687091200,
+     "pass": 1,
+     "chunks": 12800,
+     "done": 1294,
+     "bytesRead": 5428617364,
+     "started": "2026-12-26T07:05:53.950Z",
+     "updated": "2026-12-26T07:05:57.949Z",
+     "state": "running",
+     "percent": 10,
+     "bytesPerSecond": 1357154341,
+     "etaSeconds": 36
+    }
+   ],
+   "target": {
+    "platform": "",
+    "server": "",
+    "user": "",
+    "node": "",
+    "connected": false,
+    "inventory": null,
+    "certificate": null,
+    "mediaPath": "",
+    "iso": "",
+    "isoName": "",
+    "receivers": {},
+    "created": {},
+    "message": "",
+    "failed": false,
+    "serial": 0
+   },
+   "send": null,
+   "sendSerial": 0,
+   "receiver": {
+    "running": false,
+    "port": 44380,
+    "sessions": 0,
+    "firewall": false,
+    "defaultFolder": "D:\\Migration\\Received"
+   }
+  }
+ },
+ "GET /api/receivers/find": {
+  "ok": true,
+  "receivers": [
+   {
+    "name": "HV01",
+    "port": 44380,
+    "thumbprint": "3f9a6c0e1b7d4a25c8e0f13b6a9d2c4e7f0a1b3c5d7e9f2a4c6e8b0d1f3a5c7e",
+    "folder": true,
+    "disks": 0,
+    "freeBytes": 5386962731008,
+    "version": "3.3.0",
+    "pairing": true,
+    "fingerprint": "3F9A 6C0E 1B7D 4A25",
+    "seen": [
+     "192.0.2.40:44380"
+    ],
+    "addresses": [
+     "192.0.2.40",
+     "10.0.30.21"
+    ]
+   },
+   {
+    "name": "MINWINPC",
+    "port": 44380,
+    "thumbprint": "abababababababababababababababababababababababababababababababab",
+    "folder": false,
+    "disks": 2,
+    "diskBytes": 674309865472,
+    "pairing": false,
+    "fingerprint": "ABAB ABAB ABAB ABAB",
+    "seen": [
+     "192.0.2.77:44380"
+    ]
+   }
+  ]
+ },
+ "POST /api/receivers/find": {
+  "ok": true,
+  "receivers": [
+   {
+    "name": "HV01",
+    "port": 44380,
+    "thumbprint": "3f9a6c0e1b7d4a25c8e0f13b6a9d2c4e7f0a1b3c5d7e9f2a4c6e8b0d1f3a5c7e",
+    "folder": true,
+    "disks": 0,
+    "freeBytes": 5386962731008,
+    "version": "3.3.0",
+    "pairing": true,
+    "fingerprint": "3F9A 6C0E 1B7D 4A25",
+    "seen": [
+     "192.0.2.40:44380"
+    ],
+    "addresses": [
+     "192.0.2.40",
+     "10.0.30.21"
+    ]
+   },
+   {
+    "name": "MINWINPC",
+    "port": 44380,
+    "thumbprint": "abababababababababababababababababababababababababababababababab",
+    "folder": false,
+    "disks": 2,
+    "diskBytes": 674309865472,
+    "pairing": false,
+    "fingerprint": "ABAB ABAB ABAB ABAB",
+    "seen": [
+     "192.0.2.77:44380"
+    ]
+   }
+  ]
+ },
+ "GET /api/vmware/agent/disks": {
+  "ok": true,
+  "computer": "HV01",
+  "disks": [
+   {
+    "number": 0,
+    "size": 515396075520,
+    "system": true,
+    "volumes": [
+     {
+      "name": "v1",
+      "mounts": [],
+      "fileSystem": "FAT32",
+      "length": 104857600
+     },
+     {
+      "name": "v2",
+      "mounts": [
+       "C:\\"
+      ],
+      "fileSystem": "NTFS",
+      "length": 514322333696
+     }
+    ]
+   }
+  ]
+ },
+ "POST /api/vmware/agent/disks": {
+  "ok": true,
+  "computer": "HV01",
+  "disks": [
+   {
+    "number": 0,
+    "size": 515396075520,
+    "system": true,
+    "volumes": [
+     {
+      "name": "v1",
+      "mounts": [],
+      "fileSystem": "FAT32",
+      "length": 104857600
+     },
+     {
+      "name": "v2",
+      "mounts": [
+       "C:\\"
+      ],
+      "fileSystem": "NTFS",
+      "length": 514322333696
+     }
+    ]
+   }
+  ]
+ },
+ "GET /api/vmware/agent/receiverdisks": {
+  "ok": true,
+  "folder": false,
+  "disks": [
+   {
+    "name": "disk-0",
+    "label": "Disk 0, QEMU HARDDISK",
+    "size": 536870912000,
+    "sectorSize": 512
+   }
+  ]
+ },
+ "POST /api/vmware/agent/receiverdisks": {
+  "ok": true,
+  "folder": false,
+  "disks": [
+   {
+    "name": "disk-0",
+    "label": "Disk 0, QEMU HARDDISK",
+    "size": 536870912000,
+    "sectorSize": 512
+   }
+  ]
+ },
+ "GET /api/vmware/agent/send": {
+  "ok": false,
+  "error": "Wait for media to finish."
+ },
+ "POST /api/vmware/agent/send": {
+  "ok": false,
+  "error": "Wait for media to finish."
+ }
+}

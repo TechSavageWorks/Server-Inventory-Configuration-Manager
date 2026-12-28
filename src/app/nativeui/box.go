@@ -24,24 +24,35 @@ const (
 // Style is the box decoration a CSS rule gives an element.
 type Style struct {
 	Background Color
-	Border     Color
-	BorderW    float64
-	Radius     float64
+	// GradTo, when set, makes the background a CSS linear-gradient of Deg
+	// degrees from Background to GradTo.
+	GradTo  Color
+	Deg     float64
+	Border  Color
+	BorderW float64
+	Radius  float64
 	// BorderSides draws only some sides (top, right, bottom, left) when set.
 	BorderSides *[4]bool
 	// Dashed draws the border in dashes.
 	Dashed  bool
 	Padding Insets
+	// Content, when set, fills the part inside the padding.
+	Content Color
 }
 
 // Paint draws the style into r.
 func (s Style) Paint(c Canvas, r Rect) {
-	if s.Background.A > 0 {
+	if s.GradTo.A > 0 {
+		FillGradient(c, r, s.Radius, s.Radius, s.Radius, s.Radius, s.Deg, s.Background, s.GradTo)
+	} else if s.Background.A > 0 {
 		if s.Radius > 0 {
 			c.FillRoundRect(r, s.Radius, s.Background)
 		} else {
 			c.FillRect(r, s.Background)
 		}
+	}
+	if s.Content.A > 0 {
+		c.FillRect(r.Inset(s.Padding), s.Content)
 	}
 	if s.Border.A == 0 || s.BorderW <= 0 {
 		return
@@ -75,8 +86,14 @@ func Sides(top, right, bottom, left bool) *[4]bool { return &[4]bool{top, right,
 // Box is a flex container (display:flex with gap), the building block of every page.
 type Box struct {
 	Node
-	Axis    Axis
-	Gap     float64
+	// Bleed is how far children may draw past the edges, for an outline
+	// around one of them.
+	Bleed float64
+	Axis  Axis
+	Gap   float64
+	// GapFn, when set on a column, is the space over each child but the
+	// first, in place of Gap (CSS margin-top per kind of child).
+	GapFn   func(x *Ctx, w Widget) float64
 	Align   Align // align-items
 	Justify Align // justify-content (AlignStart, AlignCenter, AlignEnd, AlignBetween)
 	Wrap    bool
@@ -123,6 +140,17 @@ func (b *Box) cross(s Size) float64 {
 	return s.W
 }
 
+// gapOver is the space before a child that isn't the first.
+func (b *Box) gapOver(x *Ctx, c Widget) float64 {
+	if b.GapFn != nil && b.Axis == AxisColumn {
+		if own := c.Base().Above; own != 0 {
+			return math.Max(0, own)
+		}
+		return b.GapFn(x, c)
+	}
+	return b.Gap
+}
+
 func (b *Box) visible() []Widget {
 	out := make([]Widget, 0, len(b.Children))
 	for _, c := range b.Children {
@@ -155,7 +183,7 @@ func (b *Box) Measure(x *Ctx, avail Size) Size {
 		s := MeasureOf(x, c, in)
 		mainSum += b.main(s)
 		if i > 0 {
-			mainSum += b.Gap
+			mainSum += b.gapOver(x, c)
 		}
 		crossMax = math.Max(crossMax, b.cross(s))
 	}
@@ -264,7 +292,7 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	if len(kids) == 0 {
 		return
 	}
-	if p := b.paneOf(); p != nil && b.Axis == AxisColumn && !b.beside {
+	if p := b.sizedPane(); p != nil && b.Axis == AxisColumn && !b.beside {
 		p.page.room = Size{in.W, r.H}
 		p.page.short = x.UI != nil && x.UI.size.H < 700
 		if p.dockedRight(x) {
@@ -298,7 +326,9 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 		grow += c.Base().Grow
 	}
 	natural := append([]Size(nil), sizes...)
-	total += b.Gap * float64(len(kids)-1)
+	for _, c := range kids[1:] {
+		total += b.gapOver(x, c)
+	}
 	space := b.main(Size{in.W, in.H}) - total
 	// Shrink: take overflow from Grow/Shrink children first, in proportion.
 	if space < 0 && b.Axis == AxisColumn {
@@ -351,7 +381,7 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 		}
 	}
 	pos := b.main(Size{in.X, in.Y})
-	gap := b.Gap
+	between := 0.0
 	if grow == 0 && space > 0 {
 		switch b.Justify {
 		case AlignCenter:
@@ -360,13 +390,16 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 			pos += space
 		case AlignBetween:
 			if len(kids) > 1 {
-				gap += space / float64(len(kids)-1)
+				between = space / float64(len(kids)-1)
 			}
 		}
 	}
 	crossSize := b.cross(Size{in.W, in.H})
 	crossStart := b.cross(Size{in.X, in.Y})
 	for i, c := range kids {
+		if i > 0 {
+			pos += b.gapOver(x, c) + between
+		}
 		m := b.main(sizes[i])
 		if grow > 0 && space > 0 {
 			m += space * c.Base().Grow / grow
@@ -379,7 +412,11 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 			cs = b.rowHeight(x, c, natural[i], m, in.H)
 		}
 		co := crossStart
-		switch b.Align {
+		align := b.Align
+		if own := c.Base().AlignSelf; own != AlignStretch {
+			align = own
+		}
+		switch align {
 		case AlignStretch:
 			cs = crossSize
 		case AlignCenter:
@@ -397,7 +434,7 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 			cr = Rect{co, pos, cs, m}
 		}
 		c.Layout(x, cr)
-		pos += m + gap
+		pos += m
 	}
 }
 
@@ -443,6 +480,9 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 		items[i] = wrapItem{w: c, spacer: sp}
 		if !sp {
 			s := MeasureOf(x, c, Size{w, math.Inf(1)})
+			if wrapGrows(c) {
+				s.W = c.Base().MinW
+			}
 			s.W = math.Min(s.W, w)
 			items[i].s = s
 		}
@@ -463,13 +503,31 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 	return lines
 }
 
+// wrapGrows says c takes a share of its line's spare room (flex: 1 1 with a
+// min-width, which is what it needs to stay on the line).
+func wrapGrows(c Widget) bool { return c.Base().Grow > 0 && c.Base().MinW > 0 }
+
 func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 	py := in.Y
 	for _, l := range b.wrapLines(x, kids, in.W) {
-		spacers := 0
+		spacers, grow := 0, 0.0
 		for _, it := range l.items {
 			if it.spacer {
 				spacers++
+			} else if wrapGrows(it.w) {
+				grow += it.w.Base().Grow
+			}
+		}
+		if free := in.W - l.used; spacers == 0 && grow > 0 && free > 0 {
+			for i, it := range l.items {
+				if wrapGrows(it.w) {
+					give := free * it.w.Base().Grow / grow
+					if mx := it.w.Base().MaxW; mx > 0 {
+						give = math.Min(give, math.Max(0, mx-it.s.W)) // max-width
+					}
+					l.items[i].s.W += give
+					l.used += give
+				}
 			}
 		}
 		px := in.X
@@ -506,7 +564,7 @@ func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 func (b *Box) Paint(x *Ctx, c Canvas) {
 	st := b.style(x)
 	st.Paint(c, b.Bounds)
-	c.PushClip(b.Bounds)
+	c.PushClip(b.Bounds.Inset(Uniform(-b.Bleed)))
 	PaintChildren(x, c, &b.Node)
 	c.PopClip()
 }

@@ -33,15 +33,25 @@ type Dialog struct {
 	// Plain leaves out the header with its line and Close: the body starts
 	// with the dialog's own title (.upd-dialog-head).
 	Plain bool
+	// Look, when set, gives the window colors of its own (#dsDialog).
+	Look func(Theme) Theme
+	// Mark is an icon on a soft tile before the title, and Radius the
+	// window's corners where they aren't 14 px.
+	Mark   string
+	Radius float64
+	// NoClose leaves out the × (the page's small dialogs close with Done or
+	// Escape).
+	NoClose bool
 	// closeText replaces the × with a bordered "Close" button
 	// (.ux-command-close); see UseCloseText.
 	closeText *Button
+	closeOver float64
 }
 
 // UseCloseText shows a text Close button in the header instead of the ×.
 func (d *Dialog) UseCloseText(text string) {
 	// .ux-command-close: 13 px text, padding 7px 11px (35 px high).
-	b := NewButton(text, "", BtnDefault, func() { d.Close() })
+	b := NewButton(text, "", BtnSecondary, func() { d.Close() })
 	b.Small, b.Height, b.PadX, b.FontSize, b.Weight = true, 35, 11, 13, WeightNormal
 	d.closeText = b
 	for i, c := range d.Children {
@@ -54,6 +64,13 @@ func (d *Dialog) UseCloseText(text string) {
 // CloseTextButton is the header's text Close after UseCloseText, so a
 // window can give it its own size (.shortcuts-head's 28 px button).
 func (d *Dialog) CloseTextButton() *Button { return d.closeText }
+
+// UsePlainClose draws the × without a box, size px square, over px into the
+// header's right padding (.ds-action).
+func (d *Dialog) UsePlainClose(size, over float64) {
+	d.close.Plain, d.close.Size, d.close.IconSize = true, size, 18
+	d.closeOver = over
+}
 
 // SetHeadActions puts buttons in the header, 8 px apart, before Close.
 func (d *Dialog) SetHeadActions(ws ...Widget) {
@@ -128,6 +145,7 @@ func (d *Dialog) width() float64 {
 const dialogHeadH = 72
 
 func (d *Dialog) Measure(x *Ctx, avail Size) Size {
+	ScaleText(d.body)
 	w := math.Min(d.width(), avail.W)
 	b := MeasureOf(x, d.body, Size{w - 2, math.Inf(1)})
 	if d.BodyMaxH != nil && !math.IsInf(avail.H, 1) {
@@ -142,13 +160,13 @@ func (d *Dialog) Measure(x *Ctx, avail Size) Size {
 
 func (d *Dialog) Layout(x *Ctx, r Rect) {
 	d.Bounds = r
-	d.close.Hidden = d.Plain
+	d.close.Hidden = d.Plain || d.NoClose
 	if d.closeText != nil {
 		s := MeasureOf(x, d.closeText, Size{r.W, math.Inf(1)})
 		d.closeText.Layout(x, Rect{r.Right() - d.padX() - s.W, r.Y + (d.headH()-s.H)/2, s.W, s.H})
 	} else {
 		cs := d.close.Size
-		d.close.Layout(x, Rect{r.Right() - 1 - d.padX() - cs, r.Y + 1 + (d.headH()-2-cs)/2, cs, cs})
+		d.close.Layout(x, Rect{r.Right() - 1 - d.padX() - cs + d.closeOver, r.Y + 1 + (d.headH()-2-cs)/2, cs, cs})
 	}
 	// Header actions sit right to left before Close.
 	right := r.Right() - d.padX()
@@ -179,16 +197,31 @@ func (d *Dialog) Layout(x *Ctx, r Rect) {
 }
 
 func (d *Dialog) Paint(x *Ctx, c Canvas) {
+	rad := 14.0
+	if d.Radius > 0 {
+		rad = d.Radius
+	}
+	if d.Look != nil {
+		was := x.Theme
+		x.Theme = d.Look(was)
+		defer func() { x.Theme = was }()
+	}
 	t := x.Theme
 	r := d.Bounds
-	BoxShadow(c, r, 14, 18, 50, Color{15, 23, 42, 71}) // 0 18px 50px rgba(15,23,42,.28)
-	c.FillRoundRect(r, 14, t.Panel)
-	c.StrokeRoundRect(r, 14, 1, t.Border)
+	BoxShadow(c, r, rad, 18, 50, Color{15, 23, 42, 71}) // 0 18px 50px rgba(15,23,42,.28)
+	// .shortcuts-dialog: the window's own surface, navy in dark.
+	fill, line := t.Page().Surface, t.Themed(Hex("#e3e8ef"), TwinFill)
+	edge := t.Themed(Hex("#d6dde8"), TwinFill)
+	if d.Look != nil {
+		fill, line = t.Surface, t.LineToken
+	}
+	c.FillRoundRect(r, rad, fill)
+	c.StrokeRoundRect(r, rad, 1, edge)
 	if !d.Plain {
-		c.FillRect(Rect{r.X, r.Y + d.headH() - 1, r.W, 1}, t.Line)
+		c.FillRect(Rect{r.X, r.Y + d.headH() - 1, r.W, 1}, line)
 	}
 	if !d.foot.Hidden {
-		c.FillRect(Rect{r.X, d.foot.Bounds.Y - 1, r.W, 1}, t.Line)
+		c.FillRect(Rect{r.X, d.foot.Bounds.Y - 1, r.W, 1}, line)
 	}
 	if !d.Plain {
 		ts := 16.0
@@ -196,7 +229,14 @@ func (d *Dialog) Paint(x *Ctx, c Canvas) {
 			ts = d.TitleSize
 		}
 		f := t.SansFont(ts, WeightBold)
-		TextCentered(c, f, t.Text, r.X+d.padX(), Rect{r.X, r.Y, r.W, d.headH()}, TextFits(c, f, d.Title, d.titleW()))
+		tx := r.X + d.padX()
+		if d.Mark != "" {
+			m := Rect{X: tx, Y: r.Y + (d.headH()-36)/2, W: 36, H: 36}
+			c.FillRoundRect(m, 11, t.PrimarySoft)
+			Icon(c, d.Mark, m.Inset(Uniform(6.5)), t.Accent)
+			tx += 46
+		}
+		TextCentered(c, f, t.Text, tx, Rect{r.X, r.Y, r.W, d.headH()}, TextFits(c, f, d.Title, d.titleW()))
 	}
 	c.PushClip(r)
 	PaintChildren(x, c, &d.Node)
@@ -205,7 +245,11 @@ func (d *Dialog) Paint(x *Ctx, c Canvas) {
 
 func (d *Dialog) titleW() float64 {
 	if len(d.head) > 0 && d.headRight > 0 {
-		return d.headRight - d.Bounds.X - d.padX() - 12
+		w := d.headRight - d.Bounds.X - d.padX() - 12
+		if d.Mark != "" {
+			w -= 46
+		}
+		return w
 	}
 	return d.Bounds.W - 90
 }

@@ -22,7 +22,9 @@ const (
 func (tone Tone) Color(t Theme) Color {
 	switch tone {
 	case ToneMuted:
-		return t.Muted
+		// The page's quiet text (.migrate-help, .vm-check, .dp-hint and the
+		// like); var(--muted) itself is Theme.Muted.
+		return t.Themed(Hex("#52647c"), TwinText)
 	case ToneFaint:
 		return t.Faint
 	case ToneAccent:
@@ -32,10 +34,15 @@ func (tone Tone) Color(t Theme) Color {
 	case ToneWarn:
 		return t.Warn
 	case ToneBad:
-		return t.Bad
+		// The page's messages (.migrate-inline-status.error and the like).
+		return t.Themed(Hex("#a33b3b"), TwinText)
 	}
 	return t.Text
 }
+
+// LocalText is what the page's el() does with every text it shows: the
+// screens set it to write UTC times in messages as local ones.
+var LocalText = func(s string) string { return s }
 
 // Label is text. With Wrap it breaks at spaces to its width (pre-wrap keeps
 // line breaks); otherwise it is one line cut with an ellipsis.
@@ -59,7 +66,11 @@ type Label struct {
 	FzMin float64
 	// Center centers each wrapped line in the label's width (text-align:center).
 	Center bool
-	lines  []string
+	// Right ends each wrapped line at the label's right edge.
+	Right bool
+	// MinLines keeps room for that many wrapped lines (CSS min-height).
+	MinLines int
+	lines    []string
 }
 
 // Text makes a label of size px in the muted/normal tone.
@@ -93,10 +104,11 @@ func (l *Label) lh(f Font) float64 {
 }
 
 func (l *Label) shown() string {
+	s := LocalText(l.Text)
 	if l.Upper {
-		return strings.ToUpper(l.Text)
+		return strings.ToUpper(s)
 	}
-	return l.Text
+	return s
 }
 
 func (l *Label) Measure(x *Ctx, avail Size) Size {
@@ -113,7 +125,24 @@ func (l *Label) Measure(x *Ctx, avail Size) Size {
 	for _, s := range lines {
 		widest = math.Max(widest, x.Measure(f, s).W)
 	}
-	return Size{widest, l.lh(f) * float64(len(lines))}
+	return Size{widest, l.lh(f) * math.Max(float64(len(lines)), float64(l.MinLines))}
+}
+
+// LastLine is where the label's last line ends when it wraps at w, how many
+// lines it takes and how high one is: what follows the last word needs it.
+func (l *Label) LastLine(x *Ctx, w float64) (end float64, lines int, lineH float64) {
+	f := l.font(x)
+	if !l.Wrap {
+		return math.Min(w, x.Measure(f, l.shown()).W), 1, l.lh(f)
+	}
+	if math.IsInf(w, 1) || w <= 0 {
+		w = 100000
+	}
+	ls := wrapText(x, f, l.shown(), w)
+	if len(ls) == 0 {
+		return 0, 0, l.lh(f)
+	}
+	return x.Measure(f, ls[len(ls)-1]).W, len(ls), l.lh(f)
 }
 
 func (l *Label) spacing(s string) float64 { return l.Spacing * float64(len([]rune(s))) }
@@ -151,6 +180,9 @@ func (l *Label) Paint(x *Ctx, c Canvas) {
 		if l.Center {
 			lx += math.Max(0, (l.Bounds.W-c.MeasureText(f, s).W)/2)
 		}
+		if l.Right {
+			lx += math.Max(0, l.Bounds.W-c.MeasureText(f, s).W)
+		}
 		c.Text(f, col, lx, y+pad, s)
 		y += lh
 	}
@@ -164,7 +196,7 @@ func WrapText(x *Ctx, f Font, s string, w float64) []string { return wrapText(x,
 
 func wrapText(x *Ctx, f Font, s string, w float64) []string {
 	var out []string
-	for _, para := range strings.Split(s, "\n") {
+	for _, para := range strings.Split(LocalText(s), "\n") {
 		words := strings.Split(para, " ")
 		line := ""
 		for _, word := range words {
@@ -175,6 +207,16 @@ func wrapText(x *Ctx, f Font, s string, w float64) []string {
 			if x.Measure(f, try).W <= w || line == "" && x.Measure(f, word).W <= w {
 				line = try
 				continue
+			}
+			for n := hyphenBreak(word, len(word)); n > 0; n = hyphenBreak(word, n) {
+				part := word[:n]
+				if line != "" {
+					part = line + " " + part
+				}
+				if x.Measure(f, part).W <= w {
+					line, word = part, word[n:]
+					break
+				}
 			}
 			if line != "" {
 				out = append(out, line)
@@ -196,6 +238,19 @@ func wrapText(x *Ctx, f Font, s string, w float64) []string {
 	return out
 }
 
+// hyphenBreak is the last place before n where a line may end inside word:
+// after a hyphen with something on both sides, as browsers do.
+func hyphenBreak(word string, n int) int {
+	for i := n - 1; i > 1; i-- {
+		c := word[i]
+		letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if word[i-1] == '-' && letter {
+			return i
+		}
+	}
+	return 0
+}
+
 // ButtonKind is the .btn variant.
 type ButtonKind int
 
@@ -215,6 +270,14 @@ const (
 // Button is .btn (with .small, .primary, .ghost, .danger and .selected).
 type Button struct {
 	Node
+	// PageFill gives a secondary button the :root surface and strong line,
+	// also where the screen is not in the Stage look (the Log buttons).
+	PageFill bool
+	// BodyInk draws a secondary button's words in the body color (Browse and
+	// the log summaries); it shows only in the dark look.
+	BodyInk bool
+	// Ink, when set, is a secondary button's own text color.
+	Ink   Color
 	Text  string
 	Icon  string
 	Kind  ButtonKind
@@ -224,6 +287,17 @@ type Button struct {
 	Data any
 	// Selected is the toggle's open look (.btn.selected, aria-pressed).
 	Selected bool
+	// Pressed, when set, is a secondary button's own look while Selected
+	// (.preset-button and the Extend window's sizes).
+	Pressed *ChipColors
+	// Face, when set, is a primary button's own look, FaceHover its fill
+	// under the mouse, and Radius its corners (#dsCopy).
+	Face      *ChipColors
+	FaceHover Color
+	Radius    float64
+	// Active is the chosen one of a row of secondary buttons
+	// (.ri-set-button.active): a blue edge and tint, the text as it was.
+	Active bool
 	// IconOnly draws only the icon (the editor's icon toolbar).
 	IconOnly bool
 	// PreserveTextWidth keeps the existing text target width when the button
@@ -241,10 +315,13 @@ type Button struct {
 	// high with 4 px 8 px padding, a 16 px icon, 11 px text and a 6 px
 	// radius; IconOnly makes it 34 px wide.
 	Compact bool
-	// Chevron adds the 14 px down arrow after the text (More ▾).
+	// Chevron adds the small ▾ after the text (.dp-task-more).
 	Chevron bool
 	// MutedText draws an idle ghost button's text muted (the editor's More).
 	MutedText bool
+	// Dim is the opacity a disabled button is drawn with on top of its
+	// disabled colors (the drive window's 0.58).
+	Dim float64
 	// FontSize overrides the text size (the sidebar's 12 px Search).
 	FontSize float64
 	// PadX overrides the horizontal padding (.packet-start-big's 18 px).
@@ -254,17 +331,36 @@ type Button struct {
 	// IconSize and Gap override the icon's size and its gap to the text
 	// (.table-width-reset: 11 px, 4 px).
 	IconSize, Gap float64
+	// Pull draws the icon that far left of its place (margin-left:-2px).
+	Pull float64
 	// IconFn draws the icon in place of a named one (the updater's own).
 	IconFn func(c Canvas, r Rect, col Color)
+	// IconEnd puts the icon after the text (Review changes' arrow).
+	IconEnd bool
+	// ClassicLook draws the button in the look outside Jobs, in Jobs too.
+	ClassicLook bool
 	// DangerFill is a primary button's .danger-primary look (#c2412d,
 	// #a63523 on hover) for steps that shut a server down.
 	DangerFill bool
+	// Left is a button in a stacked action list: its text starts at the
+	// left and wraps when it is too long for the button.
+	Left  bool
+	lines []string
 }
 
 // NewButton makes a default button.
 func NewButton(text, icon string, kind ButtonKind, onClick func()) *Button {
 	b := &Button{Text: text, Icon: icon, Kind: kind, OnClick: onClick}
 	b.Focusable, b.Cursor, b.Label = true, CursorHand, text
+	return b
+}
+
+// WordIcon gives b the icon its words call for, if there is one, placed as
+// the page's buttons have it (.btn-ico).
+func (b *Button) WordIcon() *Button {
+	if ic := IconFor(b.Text); HasIcon(ic) {
+		b.Icon, b.IconSize, b.Gap, b.Pull = ic, 14, 3.5, 2
+	}
 	return b
 }
 
@@ -319,14 +415,14 @@ func (b *Button) baseMetrics() (padV, padH, minH, gap, icon float64) {
 
 func (b *Button) hasIcon() bool { return b.IconFn != nil || HasIcon(b.Icon) }
 
-func (b *Button) Measure(x *Ctx, _ Size) Size {
+func (b *Button) Measure(x *Ctx, avail Size) Size {
 	padV, padH, minH, gap, icon := b.metrics()
 	w := 2*padH + 2
 	if b.IconOnly && b.PreserveTextWidth {
 		w += x.Measure(b.font(x), b.Text).W
 	} else {
 		if b.hasIcon() {
-			w += icon
+			w += icon - b.Pull
 		}
 		if b.Text != "" && !b.IconOnly {
 			if b.hasIcon() {
@@ -336,7 +432,7 @@ func (b *Button) Measure(x *Ctx, _ Size) Size {
 		}
 	}
 	if b.Chevron {
-		w += 5 + 14
+		w += x.Measure(b.caretFont(x), caretMark).W
 	}
 	h := math.Max(minH, LineHeight(b.font(x))+2*padV+2)
 	if b.ExactHeight && b.Height > 0 {
@@ -351,13 +447,32 @@ func (b *Button) Measure(x *Ctx, _ Size) Size {
 	if b.IconOnly {
 		w = math.Max(w, h)
 	}
+	if b.Left && !math.IsInf(avail.W, 1) {
+		h = math.Max(h, float64(len(b.wrap(x, avail.W)))*b.lineH()+2)
+	}
 	return Size{math.Ceil(w), h}
 }
 
-func (b *Button) Layout(_ *Ctx, r Rect) { b.Bounds = r }
+func (b *Button) lineH() float64 { return 1.2 * b.FontSize }
+
+// wrap is a Left button's text in the lines a button w wide needs.
+func (b *Button) wrap(x *Ctx, w float64) []string {
+	_, padH, _, _, _ := b.metrics()
+	return wrapText(x, b.font(x), b.Text, w-2*padH-2)
+}
+
+func (b *Button) Layout(x *Ctx, r Rect) {
+	b.Bounds = r
+	if b.Left {
+		b.lines = b.wrap(x, r.W)
+	}
+}
 
 func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 	t := x.Theme
+	if b.ClassicLook {
+		t = t.Classic()
+	}
 	hover := x.Hovered(b) && !b.Disabled
 	bg, border, fg = t.Panel2, t.Border, t.Text
 	switch b.Kind {
@@ -370,19 +485,45 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 			}
 			return
 		}
+		if b.Face != nil {
+			bg, border, fg = b.Face.Fill, b.Face.Border, b.Face.Ink
+			if hover {
+				bg = b.FaceHover
+			}
+			return
+		}
 		if hover {
-			bg = bg.Brightness(1.08)
-			border = border.Brightness(1.08)
+			bg, border = t.PrimaryHover, t.PrimaryHover
 		}
 		return
 	case BtnInverse:
 		return t.Text, t.Text, t.Panel
 	case BtnSecondary, BtnDanger:
 		// The page's "secondary-button danger-button" looks like any other
-		// secondary button; only its place and words set it apart.
+		// secondary button; only its place and words set it apart. In the
+		// dark look it is reddish, but not in Jobs.
 		bg, border, fg = t.Surface, t.LineStrong, t.ButtonInk
+		if b.Kind == BtnDanger && t.IsDark() && !t.IsStage() {
+			bg = DarkTwin(Hex("#fffafa"), TwinFill)
+		}
+		if b.PageFill {
+			bg, border = t.Page().Surface, t.Page().LineStrong
+		}
+		if b.BodyInk {
+			fg = t.BodyInk()
+		}
+		if b.Ink.A > 0 {
+			fg = t.Themed(b.Ink, TwinText)
+		}
 		if b.Selected {
 			bg, border, fg = t.PrimarySoft, t.Primary, t.Primary
+			if b.Pressed != nil {
+				cc := b.Pressed.Themed(t)
+				return cc.Fill, cc.Border, cc.Ink
+			}
+		}
+		if b.Active {
+			return t.Themed(Hex("#eaf2fb"), TwinFill), t.Themed(Hex("#2f6fb2"), TwinText), fg
 		}
 		if hover {
 			bg = t.Surface2
@@ -404,31 +545,42 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 }
 
 func (b *Button) Paint(x *Ctx, c Canvas) {
+	if b.Disabled && b.Dim > 0 {
+		WithOpacity(c, b.Dim, func() { b.paint(x, c) })
+		return
+	}
+	b.paint(x, c)
+}
+
+func (b *Button) paint(x *Ctx, c Canvas) {
 	bg, border, fg := b.colors(x)
 	if b.Disabled && b.Kind == BtnPrimary && b.PageLook {
 		// html body .primary-button:disabled, and its dark twins.
 		t := x.Theme
-		bg, border, fg = t.Surface3, t.LineStrong, t.Ink2
+		bg, border, fg = t.Surface3, t.Page().LineStrong, t.Ink2
 		if t.IsDark() {
 			bg, fg = DarkTwin(Hex("#c3cbd8"), TwinFill), DarkTwin(Hex("#ffffff"), TwinText)
 		}
 	} else if b.Disabled {
-		// opacity:.45 on the whole button: the text fades into what is
+		// opacity:.5 on the whole button: the text fades into what is
 		// behind the button (a panel), not into the button's own fill.
-		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), Mix(fg, 0.45, x.Theme.Panel)
+		bg, border, fg = bg.WithAlpha(0.5), border.WithAlpha(0.5), Mix(fg, 0.5, x.Theme.Panel)
 	}
 	r := b.Bounds
 	rad := 7.0
-	if b.Compact || b.ExactHeight {
+	if b.Compact || b.ExactHeight || b.Left {
 		rad = 6
+	}
+	if b.Radius > 0 {
+		rad = b.Radius
 	}
 	c.FillRoundRect(r, rad, bg)
 	c.StrokeRoundRect(r, rad, 1, border)
 	_, _, _, gap, icon := b.metrics()
 	f := b.font(x)
-	content := 0.0
+	content, caret := 0.0, 0.0
 	if b.hasIcon() {
-		content += icon
+		content += icon - b.Pull
 	}
 	tw := 0.0
 	if b.Text != "" && !b.IconOnly {
@@ -439,32 +591,57 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		content += tw
 	}
 	if b.Chevron {
-		content += 5 + 14
+		caret = c.MeasureText(b.caretFont(x), caretMark).W
+		content += caret
 	}
 	px := r.X + math.Max(1, (r.W-content)/2)
-	if b.hasIcon() {
-		ir := Rect{px, r.Y + (r.H-icon)/2, icon, icon}
-		if b.IconFn != nil {
-			b.IconFn(c, ir, fg)
-		} else {
-			Icon(c, b.Icon, ir, fg)
+	if b.Left {
+		_, padH, _, _, _ := b.metrics()
+		lh := b.lineH()
+		y := r.Y + (r.H-lh*float64(len(b.lines)))/2
+		for i, l := range b.lines {
+			TextCentered(c, f, fg, r.X+1+padH, Rect{r.X, y + float64(i)*lh, r.W, lh}, l)
 		}
+		tw = 0
+	}
+	if b.hasIcon() && b.IconEnd {
+		b.drawIcon(c, Rect{px + tw + gap, r.Y + (r.H-icon)/2, icon, icon}, fg)
+	} else if b.hasIcon() {
+		px -= b.Pull
+		ir := Rect{px, r.Y + (r.H-icon)/2, icon, icon}
+		b.drawIcon(c, ir, fg)
 		px += icon + gap
 	}
 	if tw > 0 {
 		avail := r.Right() - px - 1
 		if b.Chevron {
-			avail -= 5 + 14
+			avail -= caret
 		}
 		TextCentered(c, f, fg, px, r, TextFits(c, f, b.Text, avail))
 		px += math.Min(tw, avail)
 	}
 	if b.Chevron {
-		PaintChevronDown(c, Rect{px + 7, r.Y + (r.H-6)/2, 10, 6}, fg)
+		TextCentered(c, b.caretFont(x), fg, px, r, caretMark)
 	}
 	if x.FocusVisible(b) {
 		focusRing(c, x, r, rad)
 	}
+}
+
+const caretMark = " ▾"
+
+func (b *Button) caretFont(x *Ctx) Font {
+	f := b.font(x)
+	f.Size *= 0.85
+	return f
+}
+
+func (b *Button) drawIcon(c Canvas, r Rect, col Color) {
+	if b.IconFn != nil {
+		b.IconFn(c, r, col)
+		return
+	}
+	Icon(c, b.Icon, r, col)
 }
 
 func focusRing(c Canvas, x *Ctx, r Rect, rad float64) {
@@ -587,8 +764,9 @@ type Checkbox struct {
 	// Side, Gap and Height override the box side, the gap before the label
 	// and the row height of the ordinary look (0 keeps 16, 9 and 20).
 	Side, Gap, Height float64
-	// Wrap breaks a long label at spaces to the width it is given, the box
-	// beside its first line (.mp-checks labels).
+	// A label too long for its width breaks at spaces, the box beside its
+	// first line, as the page's labels do; Wrap says so for one whose
+	// height is not asked again.
 	Wrap bool
 	// Weight and ColorFn replace the label's weight and color, and FzMin
 	// scales its size as Label.FzMin does (.vm-check labels).
@@ -630,11 +808,11 @@ func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float6
 	if cb.FzMin > 0 {
 		size = x.FzSize(size, cb.FzMin)
 	}
-	weight := WeightMedium
+	weight := WeightNormal
 	if cb.Weight > 0 {
 		weight = cb.Weight
 	}
-	col = x.Theme.Text
+	col = x.Theme.Themed(Hex("#1b2333"), TwinText)
 	if cb.ColorFn != nil {
 		col = cb.ColorFn(x)
 	}
@@ -643,14 +821,14 @@ func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float6
 
 func (cb *Checkbox) Measure(x *Ctx, avail Size) Size {
 	side, gap, f, _, h := cb.look(x)
-	if cb.Wrap && cb.Text != "" && avail.W > side+gap && !math.IsInf(avail.W, 1) {
+	if cb.Text != "" && avail.W > side+gap && !math.IsInf(avail.W, 1) && (cb.Wrap || side+gap+x.Measure(f, cb.Text).W > avail.W+0.5) {
 		lines := wrapText(x, f, cb.Text, avail.W-side-gap)
 		widest := 0.0
 		for _, s := range lines {
 			widest = math.Max(widest, x.Measure(f, s).W)
 		}
 		lh := cb.lineH(f)
-		return Size{math.Ceil(side + gap + widest), math.Max(h, lh*float64(len(lines))+2)}
+		return Size{math.Ceil(side + gap + widest), math.Max(h, lh*float64(len(lines)))}
 	}
 	w := side
 	if cb.Text != "" {
@@ -662,36 +840,21 @@ func (cb *Checkbox) lineH(f Font) float64 { return math.Ceil(LineHeight(f)) }
 
 func (cb *Checkbox) Layout(x *Ctx, r Rect) {
 	cb.Bounds, cb.lines = r, nil
-	if cb.Wrap && cb.Text != "" {
-		side, gap, f, _, _ := cb.look(x)
+	cb.Focusable = true // also one made without NewCheckbox
+	if side, gap, f, _, h := cb.look(x); cb.Text != "" && (cb.Wrap || r.H > h) {
 		if l := wrapText(x, f, cb.Text, r.W-side-gap); len(l) > 1 {
 			cb.lines = l
 		}
 	}
 }
 func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
-	t := x.Theme
 	side, gap, f, col, _ := cb.look(x)
 	box := Rect{cb.Bounds.X, cb.Bounds.Y + (cb.Bounds.H-side)/2, side, side}
 	if cb.lines != nil {
 		box.Y = cb.Bounds.Y + 1 + (cb.lineH(f)-side)/2
 	}
-	if cb.Checked {
-		c.FillRoundRect(box, 3, t.Accent)
-		Icon(c, "check", box.Inset(Uniform(1)), t.PrimaryText)
-	} else {
-		c.FillRoundRect(box, 3, t.Input)
-		border := t.Faint
-		if x.Hovered(cb) {
-			border = t.Muted
-		}
-		c.StrokeRoundRect(box, 3, 1, border)
-	}
+	PaintTickBox(x, c, box, cb.Checked, cb.Disabled)
 	if cb.Text != "" {
-		// A text with its own color keeps it, as the page's label does.
-		if cb.Disabled && cb.ColorFn == nil {
-			col = col.WithAlpha(0.45)
-		}
 		if cb.lines != nil {
 			lh := cb.lineH(f)
 			for i, s := range cb.lines {

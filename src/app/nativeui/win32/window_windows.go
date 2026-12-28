@@ -5,7 +5,9 @@ package win32
 import (
 	"errors"
 	"math"
+	"os"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -42,6 +44,12 @@ type Options struct {
 	// OnSettingChange runs on the UI thread when a Windows setting changes
 	// (light or dark apps among them).
 	OnSettingChange func()
+	// OnFault, when set, hears of a fault in the interface's own code (its
+	// value and stack) once the window has painted, and the window stays
+	// open: copies and cutovers run in the same process, so a fault in a
+	// screen must not end them. A fault before the first paint still ends
+	// the program, so an update that can't open is rolled back.
+	OnFault func(fault any, stack []byte)
 }
 
 // Window is one top-level window that hosts a nativeui.UI. All methods except
@@ -51,9 +59,15 @@ type Window struct {
 	dropTarget     *oleFileTarget
 	dropApartment  bool
 	dropRegistered bool
+	acc            accState
+	trace          *tracer // nil unless TraceEnv is set
 	UI             *nativeui.UI
 	opts           Options
-	scale          float64
+	// painted is set once the window has shown its first picture.
+	// changed is set by any repaint but an animation's next frame.
+	changed bool
+	painted bool
+	scale   float64
 	// dpiScale is the monitor's DIP-to-pixel factor; scale is dpiScale times
 	// zoom, the user's Interface size (1 = full size).
 	dpiScale float64
@@ -66,9 +80,12 @@ type Window struct {
 		bits         unsafe.Pointer
 		w, h         int32
 	}
-	timers    map[uintptr]func()
+	timers    map[uintptr]timer
+	asked     bool      // the interface, not Windows, wants a repaint
+	heldSince time.Time // posted work waits for an opening animation
 	nextTimer uintptr
 	cursor    nativeui.Cursor
+	pic       cursorPic
 	tracking  bool
 	buttons   int
 	lastClick struct {
@@ -156,7 +173,7 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	if err := register(); err != nil {
 		return err
 	}
-	w := &Window{opts: opts, scale: 1, dpiScale: 1, zoom: 1, timers: map[uintptr]func(){}, nextTimer: 1}
+	w := &Window{opts: opts, scale: 1, dpiScale: 1, zoom: 1, timers: map[uintptr]timer{}, nextTimer: 1, trace: newTracer(os.Getenv(TraceEnv))}
 	w.paint = newCanvas(1)
 	w.measure = newCanvas(1)
 	w.measure.dc = call(pCreateCompatibleDC, 0)
@@ -369,24 +386,77 @@ func (w *Window) Post(fn func()) {
 	call(pPostMessageW, w.hwnd, wmApp, 0, 0)
 }
 
+// longestHold is how long posted work waits for an opening animation at most.
+const longestHold = 600 * time.Millisecond
+
 func (w *Window) runPosted() {
+	// Filling a panel can take longer than its whole animation on a slow
+	// server, so the panel comes in first.
+	if w.UI.Entering() {
+		if w.heldSince.IsZero() {
+			w.heldSince = time.Now()
+		}
+		if time.Since(w.heldSince) < longestHold {
+			return
+		}
+	}
+	w.heldSince = time.Time{}
 	w.mu.Lock()
 	fns := w.posted
 	w.posted = nil
 	w.mu.Unlock()
+	if len(fns) == 0 {
+		return
+	}
 	for _, fn := range fns {
-		fn()
+		w.guarded(fn)
 	}
 	w.Invalidate()
 }
 
+// release hands on the work that waited for an animation.
+func (w *Window) release() {
+	if !w.heldSince.IsZero() && (!w.UI.Entering() || time.Since(w.heldSince) >= longestHold) {
+		call(pPostMessageW, w.hwnd, wmApp, 0, 0)
+	}
+}
+
+// guarded runs fn; a fault in it is reported (OnFault) and goes no further.
+func (w *Window) guarded(fn func()) {
+	defer w.fault()
+	fn()
+}
+
+// fault is deferred around the interface's code.
+func (w *Window) fault() {
+	if w.opts.OnFault == nil || !w.painted {
+		return
+	}
+	if r := recover(); r != nil {
+		w.opts.OnFault(r, debug.Stack())
+	}
+}
+
 // Host implementation.
 
-func (w *Window) Invalidate() { call(pInvalidateRect, w.hwnd, 0, 0) }
+func (w *Window) Invalidate() {
+	w.changed = true
+	w.InvalidateFrame()
+}
+
+// InvalidateFrame asks for an animation's next frame (nativeui.UI.Frame).
+// One pixel asks for the repaint; onPaint shows what it finds changed. A
+// larger area was uncovered on the screen and is shown again as it is.
+func (w *Window) InvalidateFrame() {
+	w.asked = true
+	one := rect{0, 0, 1, 1}
+	call(pInvalidateRect, w.hwnd, uintptr(unsafe.Pointer(&one)), 0)
+}
 
 func (w *Window) SetCursor(c nativeui.Cursor) {
 	w.cursor = c
 	call(pSetCursor, cursorHandle(c))
+	w.pic.drop()
 }
 
 func cursorHandle(c nativeui.Cursor) uintptr {
@@ -456,10 +526,21 @@ func (w *Window) SetClipboardText(s string) bool {
 	return true
 }
 
-func (w *Window) After(d time.Duration, fn func()) func() {
+// timer is a waiting call; frame marks an animation's next frame.
+type timer struct {
+	fn    func()
+	frame bool
+}
+
+func (w *Window) After(d time.Duration, fn func()) func() { return w.after(d, timer{fn, false}) }
+
+// AfterFrame implements nativeui's next frame of an animation.
+func (w *Window) AfterFrame(d time.Duration, fn func()) func() { return w.after(d, timer{fn, true}) }
+
+func (w *Window) after(d time.Duration, t timer) func() {
 	id := w.nextTimer
 	w.nextTimer++
-	w.timers[id] = fn
+	w.timers[id] = t
 	ms := d.Milliseconds()
 	if ms < 1 {
 		ms = 1
@@ -499,6 +580,8 @@ func (w *Window) ensureBack(cw, ch int32) {
 }
 
 func (w *Window) freeBack() {
+	w.UI.Forget() // a new picture can lie where the old one was
+	w.asked = true
 	if w.back.dc == 0 {
 		return
 	}
@@ -524,10 +607,46 @@ func (w *Window) onPaint() {
 	}
 	c.bits, c.w, c.h = w.back.bits, w.back.w, w.back.h
 	c.begin()
-	w.UI.Layout()
-	w.UI.Paint(c)
+	whole := false
+	defer func() {
+		// A fault half way leaves its clips on the DC: start on a new one.
+		if !whole {
+			c.end()
+			w.freeBack()
+		}
+	}()
+	asked, changed := w.asked, w.changed
+	w.asked, w.changed = false, false
+	var parts []nativeui.Rect
+	if asked || !w.painted {
+		parts = w.UI.Frame(c, changed)
+	}
 	c.end()
-	call(pBitBlt, hdc, 0, 0, uintptr(w.back.w), uintptr(w.back.h), w.back.dc, 0, 0, srcCopy)
+	whole, w.painted = true, true
+	// What Windows uncovered, then what changed. BeginPaint's own DC only
+	// reaches the first.
+	if p := ps.Paint; !asked || p.Right-p.Left > 1 || p.Bottom-p.Top > 1 {
+		w.show(hdc, p)
+	}
+	if len(parts) == 0 {
+		return
+	}
+	dc := call(pGetDC, w.hwnd)
+	if dc == 0 {
+		return
+	}
+	for _, p := range parts {
+		w.show(dc, rect{int32(math.Floor(p.X * w.scale)), int32(math.Floor(p.Y * w.scale)), int32(math.Ceil(p.Right() * w.scale)), int32(math.Ceil(p.Bottom() * w.scale))})
+	}
+	call(pReleaseDC, w.hwnd, dc)
+}
+
+// show copies a part of the picture to the window.
+func (w *Window) show(dc uintptr, r rect) {
+	r = rect{max(r.Left, 0), max(r.Top, 0), min(r.Right, w.back.w), min(r.Bottom, w.back.h)}
+	if r.Right > r.Left && r.Bottom > r.Top {
+		call(pBitBlt, dc, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), w.back.dc, uintptr(r.Left), uintptr(r.Top), srcCopy)
+	}
 }
 
 // Input.
@@ -610,17 +729,38 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	if w == nil {
 		return call(pDefWindowProcW, hwnd, uintptr(m), wp, lp)
 	}
+	if m != wmDestroy {
+		defer w.fault()
+	}
+	if w.trace != nil {
+		defer w.trace.message(m, time.Now())
+	}
+	return w.message(hwnd, m, wp, lp)
+}
+
+func (w *Window) message(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	switch m {
 	case wmDropFiles:
 		w.receiveFiles(wp)
 		return 0
 	case wmSettingChange:
+		w.UI.Forget() // the way Windows draws text may be another
+		w.Invalidate()
 		if w.opts.OnSettingChange != nil {
 			w.opts.OnSettingChange()
 		}
 	case wmPaint:
+		from := time.Now()
 		w.onPaint()
+		drawn := time.Now()
+		w.afterPaint()
+		w.release()
+		w.trace.say("drawn in %s%s%s, told to other programs in %s", traceMS(drawn.Sub(from)), w.traceStep(), w.traceCost(), traceMS(time.Since(drawn)))
 		return 0
+	case wmGetObject:
+		if r, ok := w.getObject(wp, lp); ok {
+			return r
+		}
 	case wmEraseBkgnd:
 		return 1
 	case wmSize:
@@ -676,7 +816,11 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmSetCursor:
 		if lp&0xFFFF == htClient {
-			call(pSetCursor, cursorHandle(w.cursor))
+			if w.pic.handle != 0 {
+				call(pSetCursor, w.pic.handle)
+			} else {
+				call(pSetCursor, cursorHandle(w.cursor))
+			}
 			return 1
 		}
 	case wmMouseMove:
@@ -722,7 +866,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		pt := point{int32(int16(lp & 0xFFFF)), int32(int16((lp >> 16) & 0xFFFF))}
 		call(pScreenToClient, hwnd, uintptr(unsafe.Pointer(&pt)))
 		delta := float64(int16((wp>>16)&0xFFFF)) / 120
-		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseWheel, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Wheel: delta, Mods: mods()})
+		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseWheel, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Wheel: delta * wheelLines(spiGetWheelScrollLines), Mods: mods()})
 		return 0
 	case wmMouseHWheel:
 		// The tilt wheel and a touchpad's sideways swipe: a sideways scroll,
@@ -730,7 +874,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		pt := point{int32(int16(lp & 0xFFFF)), int32(int16((lp >> 16) & 0xFFFF))}
 		call(pScreenToClient, hwnd, uintptr(unsafe.Pointer(&pt)))
 		delta := float64(int16((wp>>16)&0xFFFF)) / 120
-		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseWheel, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Wheel: -delta, Mods: mods() | nativeui.ModShift})
+		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseWheel, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Wheel: -delta * wheelLines(spiGetWheelScrollChars), Mods: mods() | nativeui.ModShift})
 		return 0
 	case wmKeyDown, wmSysKeyDown:
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.KeyDown, Key: nativeui.Key(wp), Mods: mods(), Time: time.Now()})
@@ -769,11 +913,14 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		w.Invalidate()
 		return 0
 	case wmTimer:
-		if fn, ok := w.timers[wp]; ok {
+		if t, ok := w.timers[wp]; ok {
 			delete(w.timers, wp)
 			call(pKillTimer, hwnd, wp)
-			fn()
-			w.Invalidate()
+			t.fn()
+			if !t.frame {
+				w.Invalidate()
+			}
+			w.release()
 		}
 		return 0
 	case wmApp:
@@ -785,6 +932,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		w.closeAccess()
 		w.revokeOLEDrop()
 		w.trackPlacement()
 		w.reportPlacement()

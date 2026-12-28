@@ -26,8 +26,11 @@ type Theme struct {
 	Bg, Side, Panel, Panel2, Input, Hover Color
 	Border, Line                          Color
 	Text, Muted, Faint                    Color
-	Accent, Accent2, AccentBg             Color
-	Good, Warn, Bad                       Color
+	// Placeholder is the browser's own color for an empty field's hint,
+	// the same in both looks.
+	Placeholder               Color
+	Accent, Accent2, AccentBg Color
+	Good, Warn, Bad           Color
 	// FieldInk and FieldLine are a field's text and edge; its fill is Input.
 	FieldInk, FieldLine Color
 	// ButtonInk is a secondary button's text.
@@ -68,6 +71,7 @@ func stageTheme(name string, tok map[string]string) Theme {
 func (t *Theme) roles() {
 	t.Panel, t.Panel2, t.Hover = t.Surface, t.Surface2, t.Surface3
 	t.Border, t.Line = t.LineStrong, t.LineToken
+	t.Placeholder = Hex("#757575")
 	t.Text, t.Muted, t.Faint = t.Ink, t.Ink2, t.Ink2
 	t.Accent, t.Accent2, t.AccentBg = t.Primary, t.PrimaryHover, t.PrimarySoft
 	t.Good, t.Warn, t.Bad = t.Success, t.Warning, t.Danger
@@ -92,6 +96,58 @@ func (t Theme) Classic() Theme {
 	t.roles()
 	t.ButtonInk = text(Hex("#283247"))
 	return t
+}
+
+// BodyInk is var(--ink), and QuietInk var(--ink-2), of the page's :root in
+// t's look, also where t is not the Stage look itself.
+func (t Theme) BodyInk() Color {
+	if t.IsDark() {
+		return Dark.Ink
+	}
+	return t.Ink
+}
+
+func (t Theme) QuietInk() Color {
+	if t.IsDark() {
+		return Dark.Ink2
+	}
+	return t.Ink2
+}
+
+// Page is the tokens of the page's :root in t's look (var(--surface),
+// var(--line) and the rest), also where t is not the Stage look itself.
+func (t Theme) Page() Theme {
+	if t.IsDark() {
+		return Dark
+	}
+	return t
+}
+
+// IsStage reports the Stage tokens as they are, which Jobs is drawn in.
+func (t Theme) IsStage() bool { return !t.IsDark() || t.Surface == Dark.Surface }
+
+// FieldLook is a window's own colors for its fields, named as the page's
+// style rule names them in light. Most of those rules only show in the dark
+// look, where the page turns them over; Light uses them in light too.
+type FieldLook struct {
+	Line, Ink string
+	Light     bool
+}
+
+// RowFields are the fields of .migrate-row and .vm-field in a window.
+var RowFields = &FieldLook{Line: "#bcc9d9", Ink: "#1b2942"}
+
+// WithFields is a Ctx for painting fields in l, or x where l is nil.
+func (x *Ctx) WithFields(l *FieldLook) *Ctx {
+	if l == nil || !l.Light && !x.Theme.IsDark() {
+		return x
+	}
+	y := *x
+	t := &y.Theme
+	t.Input = x.Theme.Themed(Hex("#ffffff"), TwinFill)
+	t.FieldLine = x.Theme.Themed(Hex(l.Line), TwinFill)
+	t.FieldInk = x.Theme.Themed(Hex(l.Ink), TwinText)
+	return &y
 }
 
 // Classic is a Ctx for painting with the Classic theme.

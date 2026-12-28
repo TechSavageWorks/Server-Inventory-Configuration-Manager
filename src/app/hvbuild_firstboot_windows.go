@@ -247,7 +247,7 @@ func (a *application) handleHVBuildFirstBootBuild(response http.ResponseWriter, 
 	secrets = hvBuildFirstBootSecrets{}
 	a.mu.Lock()
 	r.busy = false
-	a.criticalOperations--
+	a.endCriticalOperationLocked()
 	if err != nil {
 		a.appendVMwareLogLocked("The answer ISO for " + preview.FirstBoot.ComputerName + " was not built: " + err.Error())
 		a.mu.Unlock()
@@ -260,16 +260,6 @@ func (a *application) handleHVBuildFirstBootBuild(response http.ResponseWriter, 
 	a.appendVMwareLogLocked("Wrote the answer ISO " + path + ".")
 	a.mu.Unlock()
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "path": path})
-}
-
-// beginCriticalOperationLocked is beginCriticalOperation for a caller that
-// holds a.mu.
-func (a *application) beginCriticalOperationLocked() bool {
-	if a.installing {
-		return false
-	}
-	a.criticalOperations++
-	return true
 }
 
 func (a *application) handleHVBuildISOHash(response http.ResponseWriter, request *http.Request) {

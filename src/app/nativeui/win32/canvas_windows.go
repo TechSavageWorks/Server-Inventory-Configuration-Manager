@@ -51,6 +51,46 @@ type canvas struct {
 	fonts map[fontKey]*gdiFont
 	alpha []float64 // PushOpacity stack; the top is the product
 	crisp bool      // antialiasing is off (smooth)
+	// hear notes the text drawn while a screen reader is there.
+	hear *nativeui.Hearing
+	deaf bool
+	// sizes are the texts measured: a layout asks for the same ones again.
+	sizes map[sizeKey]nativeui.Size
+	// inks and under are for light text (textink_windows.go).
+	inks  map[nativeui.Color]*[256]uint8
+	under []uint32
+}
+
+type sizeKey struct {
+	f nativeui.Font
+	s string
+}
+
+// Deaf implements nativeui.Retained.
+func (c *canvas) Deaf(on bool) { c.deaf = on }
+
+// Hearing is what listens to the text drawn (nil: nobody).
+func (c *canvas) Hearing() *nativeui.Hearing { return c.hear }
+
+// note tells hear of a text about to be drawn.
+func (c *canvas) note(f nativeui.Font, x, y float64, s string, spacing float64) {
+	m := c.MeasureText(f, s)
+	r := nativeui.Rect{X: x, Y: y, W: m.W + spacing*float64(len([]rune(s))), H: m.H}
+	seen := r
+	if n := len(c.clips); n > 0 {
+		k := c.clips[n-1]
+		seen = r.Intersect(nativeui.Rect{X: float64(k.Left) / c.scale, Y: float64(k.Top) / c.scale, W: float64(k.Right-k.Left) / c.scale, H: float64(k.Bottom-k.Top) / c.scale})
+	}
+	c.hear.Text(s, r, seen)
+}
+
+// Pixels implements nativeui.Pixeled.
+func (c *canvas) Pixels() ([]uint32, int, int, float64) {
+	if c.g != 0 {
+		call(pGdipFlush, c.g, 1) // FlushIntentionSync
+	}
+	call(pGdiFlush)
+	return unsafe.Slice((*uint32)(c.bits), int(c.w)*int(c.h)), int(c.w), int(c.h), c.scale
 }
 
 // PushOpacity and PopOpacity implement nativeui.Layered.
@@ -89,6 +129,7 @@ func (c *canvas) setScale(s float64) {
 }
 
 func (c *canvas) dropFonts() {
+	c.sizes = nil
 	for k, f := range c.fonts {
 		call(pDeleteObject, f.h)
 		if f.big != 0 {
@@ -362,6 +403,23 @@ func (c *canvas) font(f nativeui.Font) *gdiFont {
 }
 
 func (c *canvas) MeasureText(f nativeui.Font, s string) nativeui.Size {
+	if len(s) > 200 {
+		return c.measure(f, s)
+	}
+	k := sizeKey{f, s}
+	m, ok := c.sizes[k]
+	if !ok {
+		if c.sizes == nil || len(c.sizes) > 20000 {
+			c.sizes = map[sizeKey]nativeui.Size{}
+		}
+		if m = c.measure(f, s); c.dc != 0 {
+			c.sizes[k] = m
+		}
+	}
+	return m
+}
+
+func (c *canvas) measure(f nativeui.Font, s string) nativeui.Size {
 	h := nativeui.LineHeight(f)
 	if s == "" || c.dc == 0 {
 		return nativeui.Size{W: 0, H: h}
@@ -408,9 +466,9 @@ func gdiFace(family string, weight int) (string, int) {
 		return "Segoe UI Light", 300
 	case weight < 400:
 		return "Segoe UI Semilight", 350
-	case weight <= 500:
+	case weight < 500:
 		return "Segoe UI", 400
-	case weight <= 600:
+	case weight <= 600: // Edge draws 500 in Semibold too (measured on Windows)
 		return "Segoe UI Semibold", 600
 	case weight <= 700:
 		return "Segoe UI", 700
@@ -630,6 +688,11 @@ func (c *canvas) TextSpaced(f nativeui.Font, orig nativeui.Color, x, y float64, 
 	if len(u) == 0 {
 		return
 	}
+	if h := c.hear; h != nil && !c.deaf {
+		c.note(f, x, y, s, spacing)
+		c.hear = nil // the pieces below are the same text
+		defer func() { c.hear = h }()
+	}
 	g := c.font(f)
 	if _, ok := c.advances(c.dc, g, u); spacing != 0 && !ok {
 		// GDI's own layout for this string: draw it character by character.
@@ -666,7 +729,17 @@ func (c *canvas) TextSpaced(f nativeui.Font, orig nativeui.Color, x, y float64, 
 		lpDx = uintptr(unsafe.Pointer(&steps[0]))
 		defer runtime.KeepAlive(steps)
 	}
+	ink := c.inkTable(col)
+	var in rect
+	if ink != nil {
+		// Glyphs can lean out of their width a little.
+		wide := int32(math.Ceil(c.d(c.MeasureText(f, s).W + spacing*float64(len(u)))))
+		in = c.behind(rect{dx - g.height/2, dy, dx + wide + g.height/2, dy + g.height})
+	}
 	call(pExtTextOutW, hdc, uintptr(dx), uintptr(dy), 0, 0, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), lpDx)
+	if ink != nil {
+		c.thicken(in, col, ink)
+	}
 }
 
 func (c *canvas) PushClip(r nativeui.Rect) {

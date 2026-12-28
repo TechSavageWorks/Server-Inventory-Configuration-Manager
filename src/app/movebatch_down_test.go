@@ -37,6 +37,7 @@ func downRunner(t *testing.T) (*mbRunner, *mbDownFakeTarget, *mbPlan, *time.Time
 	live, _ := first.planLocked(plan.ID)
 	vm := live.VMs[0]
 	vm.State, vm.Seeded, vm.LastAttempt, vm.LastSync = mbCutting, true, *now, *now
+	vm.Placement = &mbPlacement{Why: "No Hyper-V host has room for APP now."} // left by an earlier cutover
 	err = first.saveLocked()
 	first.mu.Unlock()
 	if err != nil {
@@ -69,6 +70,9 @@ func TestStoppedCutoverSaysTheServerIsOff(t *testing.T) {
 	vm := downVM(t, r, plan.ID)
 	if vm.State != mbFailed || vm.Down == nil || !vm.Down.Interrupted || vm.Down.State != mbDownUnknown || !strings.Contains(mbDownText(&vm), "may be off") {
 		t.Fatalf("after the start %+v %+v", vm, vm.Down)
+	}
+	if vm.Placement != nil {
+		t.Fatalf("an older refusal must not hide that the server is off: %+v", vm.Placement)
 	}
 	if due := r.DownsDue(); len(due) != 1 || due[0].VMID != "vm-APP" || due[0].Server != "hv01" {
 		t.Fatalf("due %+v", due)
