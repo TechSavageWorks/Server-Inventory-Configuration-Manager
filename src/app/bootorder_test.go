@@ -219,6 +219,11 @@ func TestBootOrderRefusesAVMThatCannotCutOverAndARolledBackVM(t *testing.T) {
 	if state, why := boJudge(boModeCutover, boWaitStarted, v, mbSettings{}, nil, nil); state != boFailed || why != "was rolled back" {
 		t.Fatalf("rolled back: %s %q", state, why)
 	}
+	// Migrated again, the earlier roll back is history (rule 583).
+	v.RolledBack.Again = now
+	if _, why := boJudge(boModeCutover, boWaitStarted, v, mbSettings{}, nil, nil); why == "was rolled back" {
+		t.Fatalf("migrated again: %q", why)
+	}
 	// Without a fix-up the fixed-up wait is met once the VM is made.
 	v = &mbVMView{mbVM: mbVM{Name: "X", State: mbDone}}
 	if state, _ := boJudge(boModeCutover, boWaitFixedUp, v, mbSettings{StartVMs: true}, nil, nil); state != boReady {

@@ -14,7 +14,7 @@ func TestPlansUseTheNetworkMapOfTheirOwnServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(raw), "vmMoveNetworkMap(inventory, a.vmware.planFor(plan.Server))") || strings.Contains(string(raw), "vmMoveNetworkMap(inventory, a.vmware.plan)") {
+		if !strings.Contains(string(raw), "vmMoveNetworkMap(inventory, mbNetworkPlan(plan, a.vmware.planFor(plan.Server)))") || strings.Contains(string(raw), "vmMoveNetworkMap(inventory, a.vmware.plan)") {
 			t.Errorf("%s takes the network map of the server shown in Discovery", file)
 		}
 	}

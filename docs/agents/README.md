@@ -765,3 +765,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [583](rules/581-590.md#rule-583) | After Migrate again, an earlier roll back is history |
 | [584](rules/581-590.md#rule-584) | A roll back and the rename of the old VM never overlap |
 | [585](rules/581-590.md#rule-585) | A plan uses the network map of its own source server |
+| [586](rules/581-590.md#rule-586) | Every migration plan keeps the networks of its own VMs |
+| [587](rules/581-590.md#rule-587) | An all-zero MAC address is no address, and a new VM is marked before anything can fail |

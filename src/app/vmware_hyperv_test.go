@@ -151,7 +151,7 @@ func TestPlanKeepsTheChoiceNotConnected(t *testing.T) {
 	if len(plan.Networks) != 3 || !plan.Networks[0].NotConnected || plan.Networks[1].NotConnected || plan.Networks[2].Source != vmUnconnectedNetwork || !plan.Networks[2].NotConnected {
 		t.Fatalf("networks %+v", plan.Networks)
 	}
-	if _, target := plan.adapterNetwork(inventory.VMs[0].NICs[0]); target != "not connected" {
+	if _, target := plan.adapterNetwork(inventory.VMs[0].ID, inventory.VMs[0].NICs[0]); target != "not connected" {
 		t.Fatalf("runbook target %q", target)
 	}
 	plan.Networks[2].TargetName = "Isolated"

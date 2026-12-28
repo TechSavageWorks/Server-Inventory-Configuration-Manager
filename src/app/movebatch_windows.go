@@ -351,7 +351,7 @@ func (t *mbHostTarget) Create(ctx context.Context, plan *mbPlan, vm *mbVM, resul
 		return t.remoteCreate(ctx, plan, vm, inventory, m, result, log)
 	}
 	a.mu.Lock()
-	switches, networks := vmMoveNetworkMap(inventory, a.vmware.planFor(plan.Server))
+	switches, networks := vmMoveNetworkMap(inventory, mbNetworkPlan(plan, a.vmware.planFor(plan.Server)))
 	signIn := a.vmware.connectFor(plan.Server)
 	server, user, password, thumbprint := signIn.Server, signIn.User, signIn.Password, signIn.Thumbprint
 	a.mu.Unlock()
@@ -591,6 +591,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		// boot order run "bootRun" starts (cutover or test, bootorder.go).
 		BootOrder *boOrder `json:"bootOrder"`
 		Mode      string   `json:"mode"`
+		// Networks changes where the plan's VMs connect, with "update"
+		// (movebatch_networks.go).
+		Networks []vmNetworkMap `json:"networks"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -650,7 +653,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		a.mu.Lock()
 		inventory := a.vmware.inventory
 		waves := map[string]int{}
+		sharedNetworks := []vmNetworkMap{}
 		if a.vmware.plan != nil {
+			sharedNetworks = a.vmware.plan.Networks
 			for _, p := range a.vmware.plan.VMs {
 				waves[p.ID] = p.Wave
 			}
@@ -709,7 +714,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			vms = append(vms, vm)
 		}
 		var plan *mbPlan
-		plan, err = runner.Create(input.Name, inventory.Server, input.Settings, vms)
+		plan, err = runner.Create(input.Name, inventory.Server, input.Settings, vms, mbNetworksFor(sharedNetworks, inventory, input.VMIDs)...)
 		if err == nil {
 			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "id": plan.ID})
 			go runner.Sweep()
@@ -762,7 +767,12 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "list": result})
 		return
 	case "update":
-		err = runner.Update(input.ID, input.Settings)
+		if err = vmCheckNetworkMap(input.Networks); err == nil {
+			err = runner.Update(input.ID, input.Settings)
+		}
+		if err == nil && len(input.Networks) > 0 {
+			err = runner.SetNetworks(input.ID, input.Networks)
+		}
 	case "pause", "resume":
 		if input.Action == "pause" {
 			warning, werr := runner.PauseWarning(input.ID)
