@@ -94,6 +94,15 @@ func TestPlanForm(t *testing.T) {
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "plan-change-settings")
+	// The tick boxes fill two columns row by row, as the page's do, and one
+	// in a narrow window.
+	if a, b, c := f.keepMac.Bounds, f.keepIdentity.Bounds, f.roleFullRead.Bounds; b.X < a.X+a.W || a.Y != b.Y || c.X != a.X || c.Y < b.Y+b.H {
+		t.Fatal("tick boxes at 1366", a, b, c)
+	}
+	u.Resize(ui.Size{W: 880, H: 768})
+	if a, b := f.keepMac.Bounds, f.keepIdentity.Bounds; a.X != b.X || b.Y < a.Y+a.H {
+		t.Fatal("tick boxes at 880", a, b)
+	}
 	s.formBox.Offset = 5000
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "plan-change-settings-end")

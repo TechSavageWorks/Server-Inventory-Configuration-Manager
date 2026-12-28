@@ -31,6 +31,8 @@ type dxGrid struct {
 	Stretch bool
 	// SpGap, when set, makes both gaps calc(SpGap*var(--sp)).
 	SpGap float64
+	// Gaps, when set, works both gaps out from --sp.
+	Gaps func(sp float64) (gap, row float64)
 	// Lead is the first column's part of two (3fr 2fr is 0.6); 0 is equal.
 	Lead float64
 }
@@ -74,6 +76,9 @@ func (g *dxGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	if g.SpGap > 0 {
 		g.Gap = g.SpGap * x.Sp()
 		g.RowGap = g.Gap
+	}
+	if g.Gaps != nil {
+		g.Gap, g.RowGap = g.Gaps(x.Sp())
 	}
 	n := g.colsFor(w)
 	h := 0.0

@@ -53,10 +53,40 @@ func (f *PlanForm) markShared() {
 	}
 }
 
-// sharedField is formField with the tag after the label, on a line of its
+// planField is a .vm-field of the plan form's card: a quiet name over its
+// input, which stops at 520 px.
+func planField(label string, w ui.Widget) ui.Widget {
+	switch w.(type) {
+	case *ui.TextField, *ui.Select:
+		w = capWide(520, w)
+	}
+	return cardField(label, w)
+}
+
+// planGrid is .mp-three and .rp-two: n columns, one on a narrow window. Its
+// fields bring 8 px over them, so a second row starts that much lower.
+func planGrid(n int, row float64, fields ...ui.Widget) *dxGrid {
+	g := newDxGrid(0, 0, 0, fields...)
+	g.Bottom = true
+	g.Cols = narrowOne(n)
+	g.Gaps = func(sp float64) (float64, float64) { return 12 * sp, 8 + row*sp }
+	return g
+}
+
+// narrowOne is n columns, one in a window of 900 px or less.
+func narrowOne(n int) func(viewW float64) int {
+	return func(viewW float64) int {
+		if viewW <= 900 {
+			return 1
+		}
+		return n
+	}
+}
+
+// sharedField is planField with the tag after the label, on a line of its
 // own where the label leaves no room for it.
 func (f *PlanForm) sharedField(key, label string, w ui.Widget) ui.Widget {
-	field := formField(label, w)
+	field := planField(label, w)
 	why, ok := f.sharedWhy[key]
 	if !ok {
 		return field

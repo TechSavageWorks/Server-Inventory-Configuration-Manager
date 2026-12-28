@@ -299,8 +299,8 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	if !isNew {
 		title = "Change the settings of " + edit.Name
 	}
-	f.Title = ui.Text(title, 14, ui.WeightBold, ui.ToneText)
-	help := formHelp("The VMs come from the inventory read in Discovery. Waves come from Plan and runbook; the network map there names the Hyper-V switch for each network.")
+	f.Title = bodyText(title, 13, ui.WeightBold, "#1b2942")
+	help := bodyText("The VMs come from the inventory read in Discovery. Waves come from Plan and runbook; the network map there names the Hyper-V switch for each network.", 12, ui.WeightNormal, "#52647c")
 	f.name = formInput("Wave 1 - application servers", 0)
 	if !isNew {
 		f.name.SetValue(edit.Name)
@@ -313,7 +313,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 		f.startMode.Value = "at"
 		f.startAt.SetValue(at)
 	}
-	f.startAtBox = formField("Start at (this computer's time)", f.startAt)
+	f.startAtBox = planField("Start at (this computer's time)", f.startAt)
 	syncV := st.SyncMinutes
 	if syncV == 0 {
 		syncV = 60
@@ -350,18 +350,16 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	f.bizStart.Label, f.bizEnd.Label = "Business hours start", "Business hours end"
 	hours := newEqualCols(2, 8)
 	hours.Children = []ui.Widget{f.bizStart, f.bizEnd}
-	f.globalNote = formHelp(f.globalText())
+	f.globalNote = bodyText(f.globalText(), 11, ui.WeightNormal, "#596b80")
 	// .mp-three: the start time takes a column only while it shows, as
 	// the page's grid closes up around the hidden field.
-	copy3, copy3b := newEqualCols(3, 12), newEqualCols(3, 12)
-	modeF, syncF, concF, ptsF := f.sharedField("startAt", "Start the first copies", f.startMode), f.sharedField("syncMinutes", "Sync each VM every", f.sync), f.sharedField("concurrency", "VMs copied at once", f.conc), f.sharedField("recoveryPoints", "Earlier recovery points to keep", f.points)
+	modeF, syncF, concF := f.sharedField("startAt", "Start the first copies", f.startMode), f.sharedField("syncMinutes", "Sync each VM every", f.sync), f.sharedField("concurrency", "VMs copied at once", f.conc)
+	copy3 := planGrid(3, 8)
+	copy3b := planGrid(3, 8, f.sharedField("recoveryPoints", "Earlier recovery points to keep", f.points))
 	arrange := func() {
+		copy3.Children = []ui.Widget{modeF, syncF, concF}
 		if f.startMode.Value == "at" {
-			copy3.Children = []ui.Widget{modeF, f.startAtBox, syncF}
-			copy3b.Children = []ui.Widget{concF, ptsF, ui.Spacer()}
-		} else {
-			copy3.Children = []ui.Widget{modeF, syncF, concF}
-			copy3b.Children = []ui.Widget{ptsF, ui.Spacer(), ui.Spacer()}
+			copy3.Children = []ui.Widget{modeF, f.startAtBox, syncF, concF}
 		}
 	}
 	arrange()
@@ -369,8 +367,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 		arrange()
 		f.s.relayout()
 	}
-	bw3 := newEqualCols(3, 12)
-	bw3.Children = []ui.Widget{f.sharedField("throttle", "Limit during business hours (Mbps, 0 for none)", f.biz), formField("Limit at other times (Mbps, 0 for none)", f.off), formField("Business hours, Monday to Friday", hours)}
+	bw3 := planGrid(3, 8, f.sharedField("throttle", "Limit during business hours (Mbps, 0 for none)", f.biz), planField("Limit at other times (Mbps, 0 for none)", f.off), planField("Business hours, Monday to Friday", hours))
 	// Limit one wave further: shown, not folded (rule 330's no folds).
 	f.waveRows = ui.VBox(8)
 	for _, w := range st.Waves {
@@ -388,9 +385,8 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 		f.addWave(PlanWaveLimit{Wave: n})
 		f.s.relayout()
 	})
-	waves := ui.VBox(8, ui.Text("Limit one wave further (optional)", 12, ui.WeightSemibold, ui.ToneText),
-		formHelp("A wave can copy fewer VMs at once and use less bandwidth than the plan, for example a wave of busy database servers during the working day. Its bandwidth uses the plan's business hours."),
-		f.waveRows, ui.HBox(0, addWave, ui.Spacer()))
+	heading := func(t string) ui.Widget { return bodyText(t, 14, ui.WeightBold, "#1b2942") }
+	waveHelp := bodyText("A wave can copy fewer VMs at once and use less bandwidth than the plan, for example a wave of busy database servers during the working day. Its bandwidth uses the plan's business hours.", 11, ui.WeightNormal, "#596b80")
 	// The new VMs.
 	note := ui.Text("", 11.5, ui.WeightNormal, ui.ToneBad)
 	note.Wrap, note.Hidden = true, true
@@ -410,10 +406,9 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	f.vmFolder.SetValue(st.VMFolder)
 	f.vmFolder.Grow = 1
 	vmBrowse := PathBrowse(s.api, s.Post, f.vmFolder, note, PathPick{Title: "Choose the folder on this Hyper-V host for the new VMs' configuration files."})
-	folders := newEqualCols(2, 12)
-	folders.Children = []ui.Widget{
-		f.sharedField("copyRoot", "Folder for the copied disks (blank for the host's default)", ui.HBox(8, f.copyRoot, copyBrowse)),
-		f.sharedField("vmFolder", "Folder for the VMs (blank for the host's default)", ui.HBox(8, f.vmFolder, vmBrowse))}
+	folders := planGrid(2, 0,
+		f.sharedField("copyRoot", "Folder for the copied disks (blank for the host's default)", ui.HBox(4, f.copyRoot, copyBrowse)),
+		f.sharedField("vmFolder", "Folder for the VMs (blank for the host's default)", ui.HBox(4, f.vmFolder, vmBrowse)))
 	sw := []ui.Option{{Value: "", Text: "Disconnected (recommended)"}}
 	for _, x := range state.Switches {
 		sw = append(sw, ui.Option{Value: x.Name, Text: x.Name + " (" + x.Type + ")"})
@@ -427,11 +422,10 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 		swv = ""
 	}
 	f.testSwitch = pageSelect(sw, swv)
-	tsRow := newEqualCols(2, 12)
-	tsRow.Children = []ui.Widget{f.sharedField("testSwitch", "Network for test VMs", f.testSwitch), ui.Spacer()}
 	check := func(text string, on bool) *ui.Checkbox {
 		c := ui.NewCheckbox(text, on, nil)
-		c.Wrap = true
+		c.Side, c.Gap, c.Height, c.Wrap = 13, 8, 17, true
+		c.FontSize, c.FzMin, c.Weight, c.ColorFn = 12.5, 10.5, ui.WeightNormal, mvColor("#52647c")
 		return c
 	}
 	f.keepMac = check("Keep each adapter's MAC address", isNew || st.KeepMAC)
@@ -459,22 +453,28 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	f.renameAfter.Disabled = st.KeepSourceName
 	f.renameAfter.Tooltip = "Rollback window. Until it ends the old VM keeps its own name, so it stays the obvious way back; its adapters are still disconnected as chosen. SQL Server and domain controllers also wait for their role checks."
 	f.markSource.OnChange = func(on bool) { f.renameAfter.Disabled = !on }
-	renameRow := newEqualCols(2, 12)
-	renameRow.Children = []ui.Widget{formField("Rename the old VM", f.renameAfter), ui.Spacer()}
 	f.fixUp = check("Fix each new VM up once Windows starts: IP settings, gateway and DNS recorded from vCenter or the Hyper-V host, VMware Tools, hidden adapters, disks and activation (needs Start)", isNew || st.FixUp)
-	checks := ui.VBox(8)
+	// .mp-checks: two columns filled row by row, one in a narrow window.
+	checks := newDxGrid(0, 0, 0)
+	checks.Cols = narrowOne(2)
+	checks.Gaps = func(sp float64) (float64, float64) { return 14 * sp, 4 * sp }
+	tick := func(key string, c *ui.Checkbox) {
+		b := ui.VBox(0, f.sharedCheck(key, c))
+		b.Style.Padding = ui.Insets{Left: 4}
+		checks.Children = append(checks.Children, b)
+	}
 	for _, c := range []struct {
 		key string
 		box *ui.Checkbox
 	}{{"keepMac", f.keepMac}, {"keepIdentity", f.keepIdentity}, {"trustRoleCBT", f.roleFullRead}, {"skipRoleGate", f.roleGate}, {"keepTimeSync", f.timeSyncOff},
 		{"startVms", f.startVMs}, {"cluster", f.cluster}, {"quiesce", f.quiesce}, {"ejectMedia", f.eject}, {"disconnectSource", f.disconnect}, {"markSource", f.markSource}} {
-		checks.Children = append(checks.Children, f.sharedCheck(c.key, c.box))
+		tick(c.key, c.box)
 	}
-	checks.Children = append(checks.Children, renameRow, f.sharedCheck("fixUp", f.fixUp))
-	f.ga = NewGuestAutoPanel(s.api, s.Post, g.VMware.GuestAuto, g.SignedInAccount)
+	f.renameAfter.Shrink = true
+	checks.Children = append(checks.Children, newMarginCol(fixedPx(8), planField("Rename the old VM", ui.HBox(0, f.renameAfter, ui.Spacer()))))
+	tick("fixUp", f.fixUp)
+	f.ga = NewGuestAutoPanel(s.api, s.Post, g.VMware.GuestAuto, g.SignedInAccount).StackPage()
 	f.ga.Changed = s.relayout
-	gaBox := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
-	gaBox.Children = []ui.Widget{f.ga}
 	// Actions.
 	createText := "Create plan"
 	if !isNew {
@@ -483,22 +483,25 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	f.Create = ui.PrimaryButton(createText, f.submit)
 	f.cancel = ui.SecondaryButton("Cancel", "", func() { s.closeForm() })
 	f.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	f.status.Wrap, f.status.Grow, f.status.Shrink = true, 1, true
-	actions := ui.HBox(8, f.Create, f.cancel, f.status)
+	f.status.Wrap = true
+	actions := ui.HBox(8, f.Create, f.cancel)
 	actions.Align = ui.AlignCenter
-	heading := func(t string) ui.Widget { return ui.Text(t, 13, ui.WeightBold, ui.ToneText) }
-	kids := []ui.Widget{f.Title, help, formField("Plan name", f.name)}
+	// Each block brings the space over it that the page's margins give.
+	kids := []any{f.Title, 8, help, fixedPx(8), planField("Plan name", f.name)}
 	if isNew {
 		s.profiles.bars = nil
 		f.profile = NewProfileBar(s.api, s.Post, func() *ui.Ctx { return s.ctx }, &s.profiles, s.profileKeep("mpProfile"), f.profileNow, f.useProfile, s.relayout)
-		kids = append(kids, f.profile)
+		kids = append(kids, fixedPx(8), f.profile)
 		f.pick = newPlanVMPicker(f)
-		kids = append(kids, f.pick)
+		kids = append(kids, fixedPx(8), f.pick)
 	}
-	kids = append(kids, f.sharedNote, heading("Copying"), copy3, copy3b, bw3, f.globalNote, waves,
-		heading("The new VMs"), folders, note, tsRow, checks, gaBox, actions)
-	body := ui.VBox(12, kids...)
-	f.Children = []ui.Widget{body}
+	over := fixedPx(8)
+	kids = append(kids, over, f.sharedNote,
+		4, heading("Copying"), over, copy3, over, copy3b, over, bw3, 7, f.globalNote,
+		4, heading("Limit one wave further (optional)"), 7, waveHelp, 6, f.waveRows, 6, ui.HBox(0, addWave, ui.Spacer()),
+		4, heading("The new VMs"), over, folders, over, note, over, f.sharedField("testSwitch", "Network for test VMs", f.testSwitch),
+		6, checks, 6, f.ga, over, actions, 8, f.status)
+	f.Children = []ui.Widget{migrateCard(ui.VBox(0, newMarginCol(kids...)))}
 	return f
 }
 
@@ -532,7 +535,7 @@ func (f *PlanForm) addWave(w PlanWaveLimit) {
 	rm := ui.SecondaryButton("Remove", "", nil)
 	cols := newEqualCols(4, 12)
 	cols.Reserve = 78
-	cols.Children = []ui.Widget{formField("Wave", r.wave), formField("VMs at once", r.conc), formField("Business hours (Mbps, 0 none)", r.biz), formField("Other times (Mbps, 0 none)", r.off), ui.VBox(0, ui.Spacer(), rm)}
+	cols.Children = []ui.Widget{planField("Wave", r.wave), planField("VMs at once", r.conc), planField("Business hours (Mbps, 0 none)", r.biz), planField("Other times (Mbps, 0 none)", r.off), ui.VBox(0, ui.Spacer(), rm)}
 	r.box = ui.HBox(0, grow(cols))
 	rm.OnClick = func() {
 		for i, x := range f.waves {
