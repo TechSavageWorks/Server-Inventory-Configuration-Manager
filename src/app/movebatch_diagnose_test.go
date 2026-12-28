@@ -19,6 +19,7 @@ type mbDiagFake struct {
 	bootHB     string
 	bootEnded  int
 	identities []string
+	secured    int
 	reads      []bool
 }
 
@@ -60,6 +61,14 @@ func (f *mbDiagFake) DiagNewIdentity(ctx context.Context, plan *mbPlan, vm *mbVM
 	f.identities = append(f.identities, guid+" "+serial)
 	f.facts.BIOSGUID = guid
 	return []string{vmIdentityKept + " BIOS UUID " + guid, vmIdentityKept + " BIOS serial number " + serial}, nil
+}
+
+func (f *mbDiagFake) DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+	f.dmu.Lock()
+	defer f.dmu.Unlock()
+	f.secured++
+	f.facts.Template, f.facts.State, f.facts.Heartbeat, f.facts.UptimeSeconds = secureBootWindows, "Running", "OkApplicationsHealthy", 60
+	return nil
 }
 
 func mbDiagWait(t *testing.T, r *mbRunner, planID, vmID string) *mbVM {

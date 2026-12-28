@@ -137,6 +137,7 @@ type hypervVMReport struct {
 	Generation         int                    `json:"generation"`
 	Version            string                 `json:"version"`
 	SecureBoot         bool                   `json:"secureBoot"`
+	SecureBootTemplate string                 `json:"secureBootTemplate"`
 	TPM                bool                   `json:"tpm"`
 	Shielded           bool                   `json:"shielded"`
 	CPUs               int                    `json:"cpus"`
@@ -470,6 +471,14 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 			}
 			if strings.Contains(strings.ToLower(source.GuestOS), "windows") && strings.HasPrefix(source.GuestOSVersion, "6.") {
 				vm.GuestID = "windows"
+			}
+			if source.Generation >= 2 && source.SecureBoot {
+				vm.SecureBootTemplate = hypervSecureBootTemplate(source.SecureBootTemplate)
+				if source.GuestOS == "" && vm.SecureBootTemplate == secureBootWindows {
+					// The VM is off or does not answer, but only Windows
+					// starts with this template (rule 577).
+					vm.GuestID = "windows"
+				}
 			}
 			bootSet := false
 			for index, disk := range source.Disks {

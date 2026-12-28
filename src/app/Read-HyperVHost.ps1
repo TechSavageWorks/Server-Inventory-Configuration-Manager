@@ -361,6 +361,10 @@ function Read-OneHost {
                     if ([string]$setting.VirtualSystemSubType -like '*SubType:2') { $vm.generation = 2 }
                     $vm.version = [string]$setting.Version
                     $vm.secureBoot = [bool]$setting.SecureBootEnabled
+                    # Hosts before Windows Server 2016 have no templates; their
+                    # Secure Boot only knows Windows.
+                    if ($setting.PSObject.Properties['SecureBootTemplateId']) { $vm.secureBootTemplate = [string]$setting.SecureBootTemplateId }
+                    elseif ($vm.secureBoot) { $vm.secureBootTemplate = 'MicrosoftWindows' }
                     $vm.notes = (@($setting.Notes) -join ' ')
                     $vm.configurationRoot = [string]$setting.ConfigurationDataRoot
                     $vm.biosGuid = [string]$setting.BIOSGUID
