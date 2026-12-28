@@ -50,6 +50,11 @@ func (replWindowsPlatform) migrationEvidence(ctx context.Context) pfSource {
 	return facts
 }
 
+// pfWriterLimit is the time both writer reads get together. A slow or busy
+// server needs far more than a few seconds for the first one. It stays well
+// under replLayoutTimeout, which also covers the BitLocker read.
+const pfWriterLimit = time.Minute
+
 // Read metadata and current status only. No snapshot set, writer freeze,
 // backup preparation or unsolicited changes to a Windows service.
 func pfReadWriters(ctx context.Context) ([]pfWriter, error) {
@@ -77,13 +82,18 @@ func pfReadWriters(ctx context.Context) ([]pfWriter, error) {
 	if err := vssCall(c, "setting copy context", vssSetBackupState, 0, 0, vssBackupTypeCopy, 0); err != nil {
 		return nil, err
 	}
+	until := time.Now().Add(pfWriterLimit)
 	gather := func(slot int, what string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		var async unsafe.Pointer
 		err := vssCall(c, what, slot, uintptr(unsafe.Pointer(&async)))
-		return vssWaitLimit(what, async, err, 12*time.Second)
+		left := time.Until(until).Round(time.Second)
+		if left < 5*time.Second {
+			left = 5 * time.Second
+		}
+		return vssWaitLimit(what, async, err, left)
 	}
 	if err := gather(vssGatherWriterMetadata, "gathering writer metadata"); err != nil {
 		return nil, err
