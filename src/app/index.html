@@ -19048,8 +19048,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });}
     plan=restoreSelectedPlan();plan.forEach(function(entry){count+=entry.items.length;});
     renderRestorePasswords(scan,plan);syncRestoreCats();
-    if(restoreScanOther()){count=0;}
-    byId('restoreSelectionSummary').textContent=count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
+    var other=!!restoreScanOther();
+    byId('restoreSelectionSummary').textContent=other?(count?'These items are from the last check. Check again first.':'No items selected.'):count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
     updateRestoreButtons();
   }
   function updateRestoreButtons(){
@@ -25713,6 +25713,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rpPairPending=null;
     if(match.waiting){notice(match.host+' is copying now, so its agent is updated in the next pause between two rounds. That happens by itself.',false);}
     else if(match.ok){notice((p.mode==='update'?'Agent updated on ':(p.mode==='start'?'Agent started on ':'Paired again with '))+match.host+'.',false);}
+    else if(p.mode==='start'&&!document.querySelector('dialog[open]')){
+      // The small window says why and takes another account (rule 563).
+      rpPairOpen(p.host,p.port||'',p.user||'','start',p.agentId);vmSetStatus('rpPairStatus','Start agent failed. '+(match.error||'See the setup log.'),true);
+    }
     else{notice((p.mode==='update'?'Agent update failed on ':(p.mode==='start'?'Start agent failed on ':'Pair again failed on '))+match.host+': '+(match.error||'see the setup log.'),true);}
   }
   function renderRpPush(s){
@@ -26148,16 +26152,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var held=rpHeldFor(host);
       if(held){rpPairPushHeld(host,port,held,mode,agentId);return;}
       var du=rpDriveAccountFor(host)||rpDriveUserFor(host)||rpLastDomainAccount(host);
+      // Starting tries the current sign-in first, also outside a domain, where
+      // the same account on both computers is enough (rules 551, 563).
+      if(mode==='start'){
+        vmSetStatus('rpPushStatus','Starting the agent on '+host+'\u2026',false);
+        rpPost('/api/repl/push',rpStartBody(mode,rpPairBody(host,port,'','',false,false)),'rpPushStatus',function(err,data){
+          if(err){rpPairOpen(host,port,du,mode,agentId);vmSetStatus('rpPairStatus',String(err),true);return;}
+          rpMarkPushStarted(host,mode,agentId,'',data&&data.deferred);
+          if(rpPairPending){rpPairPending.port=port;rpPairPending.user=du;}
+        });return;
+      }
       if(du||signInLocalNote()){rpPairOpen(host,port,du,mode,agentId);return;}
-    }
-    // The current sign-in is enough here: only the service is started, so the
-    // form for a new server stays closed (rule 563).
-    if(mode==='start'&&os!=='linux'&&!rpNeedsDomain(os)){
-      vmSetStatus('rpPushStatus','Starting the agent on '+host+'\u2026',false);
-      rpPost('/api/repl/push',rpStartBody(mode,rpPairBody(host,port,'','',false,false)),'rpPushStatus',function(err,data){
-        if(err){rpPairOpen(host,port,'',mode,agentId);vmSetStatus('rpPairStatus',String(err),true);return;}
-        rpMarkPushStarted(host,mode,agentId,'',data&&data.deferred);
-      });return;
     }
     rpSetupOpen();
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
@@ -40817,7 +40822,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var p=vmArr(nwAs&&nwAs.summary&&nwAs.summary.plans).filter(function(x){return x.id===s.planChoice;})[0];
     return p?'Add to plan: '+p.name:'Add to chosen plan';
   }
+  // The servers whose install failed go back into the box, so a fix is one press away.
+  function nwSrvPushEnded(){
+    var s=nw.srv;if(!s.sent||!rpState||rpState.pushing||!vmArr(rpState.pushResults).length){return;}
+    s.sent=false;if(!trimText(s.hosts)){s.hosts=vmArr(rpState.pushResults).filter(function(r){return !r.ok&&!r.waiting;}).map(function(r){return r.host;}).join(', ');}
+  }
   function renderNwSrvWhat(box){
+    nwSrvPushEnded();
     if(!nwAs){box.appendChild(el('div','vm-note','Reading the servers this console knows…'));return;}
     if(nwAs.error){box.appendChild(el('div','restore-alert warning',nwAs.error));}
     var cands=nwSrvCandidates(),s=nw.srv,isLin=(s.platform==='linux');
@@ -40864,7 +40875,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var row2=el('div','migrate-row'),inst=el('button','secondary-button',(rpState&&rpState.pushing&&s.watch)?'Installing…':'Install or pair the agent');inst.type='button';inst.id='nwSrvInstall';inst.disabled=!!(rpState&&rpState.pushing)||!trimText(s.hosts);row2.appendChild(inst);
     var setup=el('button','link-button','Or set it up on the server itself');setup.type='button';setup.id='nwSrvSetup';row2.appendChild(setup);var lin=el('button','link-button','Open in Jobs');lin.type='button';lin.setAttribute('data-nw-console','');row2.appendChild(lin);box.appendChild(row2);
     var msg=el('div','migrate-inline-status'+(s.instError?' error':''),s.instError||'');msg.id='nwSrvInstStatus';msg.setAttribute('role','status');box.appendChild(msg);
-    if(s.watch&&rpState){var lines=vmArr(rpState.pushLog);if(lines.length){var log=el('pre','log-view nw-push-log',lines.slice(-12).join('\n'));box.appendChild(log);}}
+    if(s.watch&&rpState){var lines=vmArr(rpState.pushLog),ended=rpState.pushing?[]:vmArr(rpState.pushResults);
+      if(ended.length){var ul=el('ul','vm-findings');ul.id='nwSrvInstResults';ended.forEach(function(r){ul.appendChild(pushResultItem(r,{account:function(){var o=byId('nwSrvSignInOther');if(o&&!o.checked){o.click();}var u=byId('nwSrvUser');if(u){u.focus();}}}));});box.appendChild(ul);}
+      else if(lines.length){var log=el('pre','log-view nw-push-log',lines.slice(-12).join('\n'));box.appendChild(log);}}
   }
   function nwSrvFindAgents(){
     var s=nw.srv;s.findBusy=true;s.findErr=false;s.findMsg='Looking for agents on this network…';renderNw();
@@ -40890,7 +40903,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!body.hosts){if(done){done();}return;}s.instError='';nwSrvPw='';if(pwi){pwi.value='';}
     request('POST','/api/repl/push',body,function(err){
       if(err){s.instError=err;renderNw();if(done){done(err);}return;}
-      s.watch=true;s.hosts='';if(rpState){rpState.pushing=true;}rpRefresh();renderNw();if(done){done();}
+      s.watch=true;s.sent=true;s.hosts='';if(rpState){rpState.pushing=true;}rpRefresh();renderNw();if(done){done();}
     });
   }
   function nwSrvRecvKey(){var r=nw.srv.receiver;return [trimText(r.address).toLowerCase(),vmThumbHex(r.thumbprint),trimText(r.code)].join('|');}

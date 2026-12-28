@@ -8459,7 +8459,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<100&&!f.replCalls.some(c=>c.action==='push');i++){await new Promise(r=>setTimeout(r,50));}
   assert.deepEqual(f.replCalls.filter(c=>c.action==='push').map(c=>c.body),[{hosts:'app02.example.com',user:'EXAMPLE\\admin',password:'Synthetic-Pass-2',platform:'windows'}]);
   assert.equal(await f.page.locator('#nwSrvPassword').inputValue(),'','the password is cleared after the install starts');
-  Object.assign(f.repl,{pushing:false,serial:1,pushResults:[]});
+  // A refused install says why with its fix, and the server's name is back in the box (rule 575).
+  Object.assign(f.repl,{pushing:false,serial:1,pushLog:['raw'],pushResults:[{host:'app02.example.com',ok:false,error:'Connecting to remote server app02.example.com failed with the following error message : The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting.'}]});
+  await f.page.locator('#nwSrvInstResults [data-err-fix="trust"]').waitFor({state:'visible',timeout:15000});assert.equal(await f.page.locator('#nwSrvHosts').inputValue(),'app02.example.com');
+  assert.equal(await f.page.locator('.nw-push-log').count(),0,'the raw log is not the answer');assert(await f.page.locator('#nwSrvInstall').isEnabled());await f.page.locator('#nwSrvHosts').fill('');
+  Object.assign(f.repl,{pushing:false,serial:2,pushLog:[],pushResults:[]});
   await f.page.locator('#nwSrvSetup').click();await f.page.waitForFunction(()=>document.querySelector('[data-tool="replicate"]').getAttribute('aria-pressed')==='true');
   assert(await f.page.locator('#rpSetup').getAttribute('open')!==null);assert(await f.page.locator('#rpManual').getAttribute('open')!==null);
   assert.equal(f.replCalls.filter(c=>c.action==='push').length,1,'local setup posts no install');
@@ -13938,6 +13942,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForFunction(()=>/Agent started on oak\.lab\.example\./.test(document.body.innerText),null,{timeout:15000});
   // Rule 563: the form for a new server stays closed.
   assert(!await p.evaluate(()=>document.querySelector('#rpSetupFold').open||document.querySelector('#rpPairDialog').open),'no form opens');
+  // Also outside a domain (rule 575): the start is tried first, and only its refusal opens the small window, with the fix.
+  {const was=[f.state.computerName,f.state.signedInAccount];f.state.computerName='CONSOLE';f.state.signedInAccount='CONSOLE\\Administrator';f.repl.serial++;await p.waitForTimeout(2500);
+   const n=f.replCalls.filter(c=>c.action==='push').length;await p.locator('#rpPane .dp-tasks [data-label="Start agent"]').click();for(let i=0;i<50&&f.replCalls.filter(c=>c.action==='push').length===n;i++){await p.waitForTimeout(100);}
+   const sent=f.replCalls.filter(c=>c.action==='push').at(-1).body;assert.equal(f.replCalls.filter(c=>c.action==='push').length,n+1);assert.equal(sent.start,true);assert.equal(sent.user,'');
+   assert(!await p.evaluate(()=>document.querySelector('#rpPairDialog').open),'nothing opens before the start was tried');
+   Object.assign(f.repl,{pushing:false,agentUpdates:{running:''},pushResults:[{host:'oak.lab.example',ok:false,error:'Connecting to remote server oak.lab.example failed with the following error message : The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting.'}]});f.repl.serial++;
+   await p.waitForFunction(()=>document.querySelector('#rpPairDialog').open,null,{timeout:15000});assert.equal(await p.locator('#rpPairStatus [data-msg-fix="trust"]').count(),1,await p.locator('#rpPairStatus').innerHTML());
+   await p.locator('#rpPairClose').click();[f.state.computerName,f.state.signedInAccount]=was;f.repl.pushResults=[];f.repl.serial++;await p.waitForTimeout(2500);}
   await p.evaluate(()=>document.querySelector('[data-rp-view="jobs"]').click());await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
   // Stopped in the middle of a round: it doesn't go on "copying" (rule 528).
   Object.assign(job,{spec:{id:'jobA',name:'OAK',receiver:{address:'birch.lab.example:44380',thumbprint:pin},disks:[{source:'0',target:'OAK-disk0.vhdx'}]},status:{state:'syncing',rounds:1,message:'Sending changes.',recoveryPoint:iso(9e4),disks:[{source:'0',target:'OAK-disk0.vhdx',size:107374182400,chunks:100,done:0,read:0}]}});
