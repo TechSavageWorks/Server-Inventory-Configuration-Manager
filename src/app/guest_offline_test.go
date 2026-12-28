@@ -167,7 +167,12 @@ func TestOfflineFixupSaysWindowsRunsOnlyAfterAnAnswer(t *testing.T) {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}
-	if !strings.Contains(guestOfflinePollScript("4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a", "APP01", "Write-Output (%s)"), "$of.guest = ") {
-		t.Error("the host is not asked whether Windows has answered")
+	// Data exchange keeps the entries of an earlier start, so the heartbeat
+	// decides (rule 594; lab, 2026-12-28, fault 195).
+	script := guestOfflinePollScript("4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a", "APP01", "Write-Output (%s)")
+	for _, want := range []string{"if ($beat -match '^Ok') { $of.guest = $true }", "$beat -in @('NoContact', 'LostCommunication')) { $of.guest = $false }"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the host is not asked whether Windows has answered: %s", want)
+		}
 	}
 }

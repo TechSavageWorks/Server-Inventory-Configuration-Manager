@@ -316,6 +316,9 @@ func (b *guestFixBoard) set(status guestFixStatus) {
 	}
 	copied := status
 	copied.Steps = append([]guestAutoFixStep(nil), status.Steps...)
+	if old := b.items[b.key(status.VM)]; old != nil {
+		copied.Steps = fxKeepRename(*old, copied)
+	}
 	b.items[b.key(status.VM)] = &copied
 	// Keep the board small: the newest 200 VMs.
 	if len(b.items) > 200 {

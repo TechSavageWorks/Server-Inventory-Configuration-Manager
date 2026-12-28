@@ -779,6 +779,9 @@ type mbSummary struct {
 	Scheduled int `json:"scheduled"`
 	Done      int `json:"done"`
 	Failed    int `json:"failed"`
+	// NotStarted are the failed ones whose cutover was refused before it
+	// changed anything.
+	NotStarted int `json:"notStarted,omitempty"`
 	// RolledBack VMs are not cut over any more: the old VM runs again.
 	RolledBack int `json:"rolledBack,omitempty"`
 }
@@ -803,6 +806,9 @@ func mbSummarize(plan *mbPlan) mbSummary {
 			s.Done++
 		case mbFailed:
 			s.Failed++
+			if mbCutoverNotStarted(vm.Error) {
+				s.NotStarted++
+			}
 		}
 		if !vm.CutoverAt.IsZero() && vm.State != mbDone {
 			s.Scheduled++
@@ -822,6 +828,11 @@ type mbTarget interface {
 	Create(ctx context.Context, plan *mbPlan, vm *mbVM, result *vmMoveResult, log func(string)) (string, []string, error)
 	StartTest(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string)) (*mbTest, error)
 	EndTest(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string)) error
+}
+
+// mbSourceTarget reads a VM's old host again just before its cutover.
+type mbSourceTarget interface {
+	RefreshSource(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string))
 }
 
 // mbLive is a running round's progress, kept in memory for the dashboard.
@@ -2174,6 +2185,9 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			// A cutover is never stopped half way by a pause: the guest may
 			// already be shut down.
 			log("Cutting over.")
+			if source, ok := r.target.(mbSourceTarget); ok {
+				source.RefreshSource(context.Background(), &snapshot, &vmCopy, log)
+			}
 			// A VM of the new VM's name (one an earlier cutover left, or
 			// any other) stops the cutover before the source is touched.
 			if leftover, leftoverChecked = findLeftover(); leftover != nil {

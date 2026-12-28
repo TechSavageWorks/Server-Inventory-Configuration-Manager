@@ -25,6 +25,10 @@ const guestReadLimit = 90 * time.Second
 type hypervGuestReport struct {
 	PowerState string            `json:"powerState"`
 	NICs       []hypervNICReport `json:"nics"`
+	// The hardware the VM has now; 0 when the host did not say.
+	CPUs          int   `json:"cpus"`
+	MemoryMB      int64 `json:"memoryMB"`
+	DynamicMemory bool  `json:"dynamicMemory"`
 }
 
 // hypervGuestNow returns the VM with the adapters and settings in report.
@@ -34,6 +38,12 @@ func hypervGuestNow(vm vmMachine, report hypervGuestReport) vmMachine {
 	for index, nic := range report.NICs {
 		nic.GuestKnown = nic.GuestKnown && vmReportsGuest(vm)
 		vm.NICs = append(vm.NICs, hypervNICFrom(nic, index))
+	}
+	if report.CPUs > 0 {
+		vm.CPUs = report.CPUs
+	}
+	if report.MemoryMB > 0 {
+		vm.MemoryMB, vm.DynamicMemory = report.MemoryMB, report.DynamicMemory
 	}
 	return vm
 }
@@ -55,6 +65,9 @@ func vmGuestNow(ctx context.Context, options vmConnectOptions, vm vmMachine) (vm
 	}
 	now := vmFromManagedObject(machine, vm.Datacenter, nil, nil, nil, nil, nil)
 	vm.PowerState, vm.NICs = now.PowerState, now.NICs
+	if now.CPUs > 0 && now.MemoryMB > 0 {
+		vm.CPUs, vm.CoresPerSocket, vm.MemoryMB = now.CPUs, now.CoresPerSocket, now.MemoryMB
+	}
 	return vm, nil
 }
 
@@ -125,4 +138,49 @@ func guestRoundSettings(vm, now vmMachine, readErr error, kept guestKeptFile, co
 		return nil, collected, fmt.Sprintf("%s's network settings are not known: they could not be read now (%s), nor when its host was last read. The fix-up reads them from Windows on the new VM. To have them recorded before, start %s once and read its host again.", vm.Name, why, vm.Name)
 	}
 	return &vm, collected, fmt.Sprintf("%s's network settings could not be read now (%s). The ones from the last read of its host are used.", vm.Name, why)
+}
+
+// guestAddedNICs returns the adapters in now that before does not have, each
+// marked as added. An adapter is known by its port in Hyper-V or its MAC
+// address; one that was only given another MAC address is not a new one, so
+// there are never more than the VM has gained (rule 594).
+func guestAddedNICs(before, now []vmNIC) []vmNIC {
+	gained := len(now) - len(before)
+	if gained <= 0 {
+		return nil
+	}
+	ports, macs := map[string]bool{}, map[string]bool{}
+	for _, nic := range before {
+		ports[nic.HostPort] = nic.HostPort != ""
+		macs[guestMACKey(nic.MAC)] = guestMACKey(nic.MAC) != ""
+	}
+	added := []vmNIC{}
+	for _, nic := range now {
+		if !ports[nic.HostPort] && !macs[guestMACKey(nic.MAC)] {
+			nic.Added = true
+			added = append(added, nic)
+		}
+	}
+	if len(added) > gained {
+		added = added[len(added)-gained:]
+	}
+	return added
+}
+
+// vmAddedNICNote is what the log and the notes say about such an adapter.
+func vmAddedNICNote(label string) string {
+	return "The old VM has an adapter (" + vmNonEmpty(label, "no name") + ") that was added after its host was last read. The new VM gets it without a network. Read the host again before the cutover to choose its network, or connect it in the new VM's settings afterwards."
+}
+
+// hardwareChanges says what changed on the old VM since its host was last
+// read, in plain words; nothing when it is the same (rule 594).
+func hardwareChanges(before, now vmMachine) []string {
+	out := []string{}
+	if now.MemoryMB > 0 && now.MemoryMB != before.MemoryMB {
+		out = append(out, fmt.Sprintf("its memory is now %s, not %s", vmMemText(now.MemoryMB), vmMemText(before.MemoryMB)))
+	}
+	if now.CPUs > 0 && now.CPUs != before.CPUs {
+		out = append(out, fmt.Sprintf("it now has %d processors, not %d", now.CPUs, before.CPUs))
+	}
+	return out
 }

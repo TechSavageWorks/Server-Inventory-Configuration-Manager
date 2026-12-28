@@ -223,6 +223,9 @@ type vmNIC struct {
 	// (VirtualSystemIdentifiers). Windows ends the adapter's device name with it, so the settings of the adapter in
 	// use are told from those of one left from earlier (rule 582).
 	HostPort string `json:"hostPort,omitempty"`
+	// Added is true for an adapter that a copy round found on the old VM and
+	// the last read of its host did not have (rule 594).
+	Added bool `json:"added,omitempty"`
 }
 
 type vmSnapshot struct {

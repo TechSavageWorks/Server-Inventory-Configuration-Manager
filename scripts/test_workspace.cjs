@@ -3064,6 +3064,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert(!(await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"]').textContent()).includes('DS-NL-02'),'the full failure is only in the details pane');
   const failedAs=vms[1].error;vms[1].error='The cutover did not start and nothing was changed: HV02 has 3.0 GB of memory available.';
   await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Cutover did not start',null,{timeout:15000});
+  // The reason may come first, and the steps and the next step follow it.
+  vms[1].error='WEB01 cannot start: HV02 has 206 MB of memory free, so the cutover did not start and nothing was changed.';
+  await f.page.waitForFunction(()=>{const r=document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"]');return !/Failed/.test(r.textContent)&&r.querySelector('.dp-hint').textContent==='Cutover did not start'&&[...r.querySelectorAll('.vm-track-step.failed')].map(x=>x.textContent).join()==='Cut over';},null,{timeout:15000});
   vms[1].error=failedAs;await f.page.waitForFunction(()=>document.querySelector('#asRows tr[data-dp-id="plan:p1|vm-1"] .dp-hint').textContent==='Failed',null,{timeout:15000});
   // The percentage and time left of a running copy are never cut off,
   // however narrow the column (owner, 2026-12-01: 11% showed as 1).
@@ -6020,6 +6023,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const offBody=vmwareCalls(f,'guest-auto/offline').at(-1).body;assert.equal(offBody.vm,'DC02');assert.equal(offBody.hyperVId,'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a');assert.equal(offBody.confirm,'DC02');
   await f.page.locator('#migrateDialog').waitFor({state:'hidden'}).catch(()=>{});
   assert.equal(await f.page.locator('#vmGuestUser').inputValue(),'EXAMPLE\\admin','the fix-up account is filled in');
+  // Its progress and result show here, and the list follows (rule 595).
+  const fixOf=x=>[Object.assign({vm:'DC02',hyperVId:offBody.hyperVId,via:'the Hyper-V host',steps:[],started:new Date().toISOString()},x)];
+  f.state.vmware.fixups=fixOf({state:'waiting',message:'DC02 is starting.'});
+  await f.page.waitForFunction(()=>/Waiting for Windows to start/.test(document.querySelector('#vmGuestOfflineState').textContent)&&/fix-up waiting/.test(document.querySelector('#vmGuestVmPick').textContent),null,{timeout:8000});
+  assert.equal(await f.page.locator('#vmGuestOfflineState [data-check-now]').count(),1,'the wait has Check now');
+  f.state.vmware.fixups=fixOf({state:'failed',message:'Windows did not start.'});
+  await f.page.waitForFunction(()=>/Windows did not start/.test(document.querySelector('#vmGuestOfflineState').textContent)&&/fix-up failed/.test(document.querySelector('#vmGuestVmPick').textContent),null,{timeout:8000});
   assert(!await f.page.locator('#vmGuestUse').isDisabled(),'a plan copy does not hold back PowerShell Direct');
   // The server then reports the machine it holds, as the real one does.
   f.state.vmware.guestTarget={mode:'direct',vm:'DC02',computer:'',host:'',user:'EXAMPLE\\admin',label:'DC02',modeName:'PowerShell Direct'};
