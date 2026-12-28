@@ -108,6 +108,14 @@ func TestNewMigrationShowsARefusedInstall(t *testing.T) {
 		}
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1400}, "newmig-install-refused")
+	// Allowed: the answer takes the place of the refusal and its button, also
+	// when the results are drawn again (rule 576).
+	defer func() { trustAllowed = map[string]string{} }()
+	trustAllowed["app02.example.com"] = "This computer may sign in to app02.example.com now. Try again."
+	m.render()
+	if got := hbTexts(m); !strings.Contains(got, "may sign in to app02.example.com now") || strings.Contains(got, "Allow the sign-in") || strings.Contains(got, "cannot sign in to app02") {
+		t.Error("the refusal stays after the sign-in is allowed", got)
+	}
 	// What was typed since stays.
 	s.Hosts, s.sent = "web01", true
 	m.srvPushEnded()

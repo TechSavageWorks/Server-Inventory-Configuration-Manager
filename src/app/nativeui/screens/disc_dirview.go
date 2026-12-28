@@ -31,6 +31,8 @@ type dxGrid struct {
 	Stretch bool
 	// SpGap, when set, makes both gaps calc(SpGap*var(--sp)).
 	SpGap float64
+	// Lead is the first column's part of two (3fr 2fr is 0.6); 0 is equal.
+	Lead float64
 }
 
 func newDxGrid(min, gap, rowGap float64, kids ...ui.Widget) *dxGrid {
@@ -50,7 +52,18 @@ func (g *dxGrid) colsFor(w float64) int {
 	return n
 }
 
-func (g *dxGrid) cellW(w float64, n int) float64 { return (w - float64(n-1)*g.Gap) / float64(n) }
+// cell is column col's place in a row and its width.
+func (g *dxGrid) cell(w float64, n, col int) (x, cw float64) {
+	free := w - float64(n-1)*g.Gap
+	if g.Lead > 0 && n == 2 {
+		if col == 0 {
+			return 0, free * g.Lead
+		}
+		return free*g.Lead + g.Gap, free * (1 - g.Lead)
+	}
+	cw = free / float64(n)
+	return float64(col) * (cw + g.Gap), cw
+}
 
 func (g *dxGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	w := avail.W
@@ -63,11 +76,11 @@ func (g *dxGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 		g.RowGap = g.Gap
 	}
 	n := g.colsFor(w)
-	cw := g.cellW(w, n)
 	h := 0.0
 	for i := 0; i < len(g.Children); i += n {
 		rh := 0.0
 		for j := i; j < i+n && j < len(g.Children); j++ {
+			_, cw := g.cell(w, n, j-i)
 			rh = math.Max(rh, ui.MeasureOf(x, g.Children[j], ui.Size{W: cw, H: math.Inf(1)}).H)
 		}
 		if i > 0 {
@@ -81,15 +94,16 @@ func (g *dxGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 func (g *dxGrid) Layout(x *ui.Ctx, r ui.Rect) {
 	g.Bounds = r
 	n := g.colsFor(r.W)
-	cw := g.cellW(r.W, n)
 	y := r.Y
 	for i := 0; i < len(g.Children); i += n {
 		rh := 0.0
 		for j := i; j < i+n && j < len(g.Children); j++ {
+			_, cw := g.cell(r.W, n, j-i)
 			rh = math.Max(rh, ui.MeasureOf(x, g.Children[j], ui.Size{W: cw, H: math.Inf(1)}).H)
 		}
 		for j := i; j < i+n && j < len(g.Children); j++ {
 			k := g.Children[j]
+			cx, cw := g.cell(r.W, n, j-i)
 			h := ui.MeasureOf(x, k, ui.Size{W: cw, H: math.Inf(1)}).H
 			ky := y
 			if g.Stretch {
@@ -97,7 +111,7 @@ func (g *dxGrid) Layout(x *ui.Ctx, r ui.Rect) {
 			} else if g.Bottom {
 				ky = y + rh - h
 			}
-			k.Layout(x, ui.Rect{X: r.X + float64(j-i)*(cw+g.Gap), Y: ky, W: cw, H: h})
+			k.Layout(x, ui.Rect{X: r.X + cx, Y: ky, W: cw, H: h})
 		}
 		y += rh + g.RowGap
 	}

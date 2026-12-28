@@ -132,8 +132,8 @@ type nwSrv struct {
 	confirmed  bool
 
 	instErr                    string
-	trustSaid                  string
-	trustBad, sent             bool
+	trustErr                   string
+	sent                       bool
 	found                      []NwFoundAgent
 	foundSet                   bool
 	findMsg                    string
@@ -693,11 +693,9 @@ func (m *NewMigration) renderSrvWhat() {
 	if s.Watch && m.rp != nil && !m.rp.Pushing && len(m.rp.PushResults) > 0 {
 		// Each server's result with its fix, not the raw log (rule 575).
 		rows := pushResultRows(m.rp.PushResults, m.srvPushFix, nil)
-		if s.trustSaid != "" {
-			l := formHelp(s.trustSaid)
-			if s.trustBad {
-				l.Tone = ui.ToneBad
-			}
+		if s.trustErr != "" {
+			l := formHelp(s.trustErr)
+			l.Tone = ui.ToneBad
 			rows = append(rows, l)
 		}
 		m.add(under8(ui.VBox(8, rows...)))
@@ -743,7 +741,10 @@ func (m *NewMigration) srvPushFix(kind, host string) func() {
 	if server, ok := strings.CutPrefix(kind, trustFixKind); ok {
 		return func() {
 			askTrust(m.ctx, m.api, m.post, server, func(text string, bad bool) {
-				s.trustSaid, s.trustBad = text, bad
+				s.trustErr = ""
+				if bad {
+					s.trustErr = text
+				}
 				m.rerender()
 			})
 		}
@@ -865,7 +866,7 @@ func (m *NewMigration) srvInstall(done func(string)) {
 		}
 		return
 	}
-	s.instErr, s.trustSaid = "", ""
+	s.instErr, s.trustErr = "", ""
 	w.pass.SetValue("")
 	api := m.api
 	go func() {

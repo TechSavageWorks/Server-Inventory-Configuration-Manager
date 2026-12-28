@@ -1040,7 +1040,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .tool-nav .tool-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.tool-nav .tool-item.active .tool-desc{display:block}
 .tool-about{margin-top:calc(4*var(--sp));font-size:max(10.5px,calc(12*var(--fz)))}.tool-about>summary{cursor:pointer;color:#1f4f9d;font-weight:600;width:max-content;max-width:100%}.tool-about[open]>summary{margin-bottom:calc(3*var(--sp))}.tool-about .tool-pane-works{margin-top:0}
 /* An empty screen says what it is for and offers the next step. */
-.msg-line{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1);margin-top:var(--s2);font-weight:400;color:#3b2420}.msg-line .msg-say{font-weight:600;color:#8f1d14}.msg-line .msg-do{color:#3b2420}.msg-line .msg-fix{flex:none;min-height:0;height:auto;padding:calc(4*var(--sp)) calc(10*var(--sp));line-height:1.4;white-space:normal;text-align:left}.msg-line .err-detail{align-self:stretch}
+.msg-line{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1);margin-top:var(--s2);font-weight:400;color:#3b2420}.msg-line .msg-say{font-weight:600;color:#8f1d14}.msg-line .msg-do{color:#3b2420}.msg-ok{font-weight:600;color:#1d6b43}.msg-line .msg-fix{flex:none;min-height:0;height:auto;padding:calc(4*var(--sp)) calc(10*var(--sp));line-height:1.4;white-space:normal;text-align:left}.msg-line .err-detail{align-self:stretch}
 .err-help{margin:calc(4*var(--sp)) 0 2px;padding:calc(6*var(--sp)) calc(9*var(--sp));border-left:3px solid #c0392b;background:#fff6f5;border-radius:0 6px 6px 0;font-size:max(10.5px,calc(12*var(--fz)));color:#3b2420;line-height:1.4}.err-help strong{color:#8f1d14}.err-help .err-fix{display:block;margin-top:calc(5*var(--sp));min-height:0;padding:calc(3*var(--sp)) calc(10*var(--sp))}.col-off-customer [data-col=customer],.col-off-method [data-col=method],.col-off-cutover [data-col=cutover],.col-off-last [data-col=last],.col-off-next [data-col=next],.col-off-wave [data-col=wave],.col-off-stage [data-col=stage]{display:none}.as-table:not(.col-off-customer) .as-cust-tag,.as-table:not(.col-off-method) .as-method{display:none}.cols-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:calc(6*var(--sp)) calc(14*var(--sp))}.cols-list label{display:flex;align-items:center;gap:8px}
 .mp-err.explained,.xfer-error.explained,.as-reason.explained{font-size:max(10.5px,calc(11*var(--fz)));color:#6b4a46}
 .vm-track{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:2px 0 calc(4*var(--sp))}.vm-track-step{position:relative;display:inline-block;padding:1px calc(7*var(--sp)) 1px calc(9*var(--sp));font-size:10.5px;line-height:1.5;background:#eef1f5;color:#7a889b;clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%,5px 50%)}.vm-track-step:first-child{clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%);padding-left:calc(7*var(--sp))}
@@ -6817,6 +6817,7 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 #rpcoEditorLine{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0}
 #rpcoEditorLine .vm-note{flex:1 1 200px}
 @media(max-width:580px){#rpcoDialog .set-grid{grid-template-columns:minmax(0,1fr)}}
+#rpPairDialog .set-grid{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}@media(max-width:580px){#rpPairDialog .set-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* Migration history, Drive sync history & 4-phase cutover estimator (v3.5.61, Light-only for themeBuild) */
 dialog.drawer-dialog.mh-drawer-dialog[open] { animation: none; transform: none; margin: 0 0 0 auto; left: auto; right: 0; top: 0; bottom: 0; }
@@ -12228,8 +12229,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function trustAsk(name,done){
     cfmAsk({force:true,title:'Allow the sign-in to '+name,names:[name],text:['Adds only '+name+' to the trusted computers of Windows Remote Management on this computer. Without a domain, Windows cannot prove that the server is the right one, so allow it only for a server in your own network.','The entry is taken off again when the application closes. Other entries stay.'],button:'Allow'},function(){
-      request('POST','/api/trustserver',{server:name},function(err,data){done(err,false,err?'':(data&&data.message)||'Allowed. Try again now.');});});
+      request('POST','/api/trustserver',{server:name},function(err,data){
+        var said=err?'':(data&&data.message)||'This computer may sign in to '+name+' now. Try again.';
+        if(!err){trustAllowed[name.toLowerCase()]=said;}done(err,false,said);});});
   }
+  // A failure whose sign-in has been allowed since says so in place of the
+  // red text and the button, also when a poll draws it again (rule 576).
+  var trustAllowed={};
+  function trustSaid(fix){return fix&&fix.action==='trust'&&trustAllowed[String(fix.server||'').toLowerCase()]||'';}
+  function trustDone(box,said){box.textContent='';var t=el('span','msg-ok',said);t.setAttribute('role','status');box.appendChild(t);return box;}
   // A status line that explains a long failure and offers its fix. It is only
   // redrawn when the text changes, so a poll keeps the button and its answer.
   function saidStatus(node,text,error,cls){
@@ -12239,8 +12247,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function errorHelp(text,ctx){
     var e=errorExplain(text);if(!e){return null;}ctx=ctx||{};var tr=trustFix(text,ctx);
-    if(tr){var tb=el('div','err-help');tb.setAttribute('data-err-kind','trust');tb.appendChild(el('strong','',tr.say));tb.appendChild(document.createTextNode(' '+tr.todo));
-      var ta=el('button','secondary-button err-fix',tr.label),ts=el('span','');ta.type='button';ta.setAttribute('data-err-fix','trust');ta.addEventListener('click',function(ev){ev.stopPropagation();trustAsk(tr.server,function(err,c,said){ts.textContent=' '+(err||said);});});tb.appendChild(ta);tb.appendChild(ts);return tb;}
+    if(tr){var tb=el('div','err-help');tb.setAttribute('data-err-kind','trust');if(trustSaid(tr)){return trustDone(tb,trustSaid(tr));}tb.appendChild(el('strong','',tr.say));tb.appendChild(document.createTextNode(' '+tr.todo));
+      var ta=el('button','secondary-button err-fix',tr.label),ts=el('span','');ta.type='button';ta.setAttribute('data-err-fix','trust');ta.addEventListener('click',function(ev){ev.stopPropagation();trustAsk(tr.server,function(err,c,said){if(err){ts.textContent=' '+err;return;}trustDone(tb,said);});});tb.appendChild(ta);tb.appendChild(ts);return tb;}
     var box=el('div','err-help');box.setAttribute('data-err-kind',e.fix||'info');box.appendChild(el('strong','',e.title+'.'));box.appendChild(document.createTextNode(' '+e.text));
     var run=e.fix&&((ctx.fixes&&ctx.fixes[e.fix])||(e.fix==='elevate'&&function(){restartAsAdmin();}));if(run){var b=el('button','secondary-button err-fix',e.fixText);b.type='button';b.setAttribute('data-err-fix',e.fix);b.addEventListener('click',function(ev){ev.stopPropagation();run();});box.appendChild(b);}
     return box;
@@ -12275,7 +12283,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return {say:say,todo:todo,fix:data.fix||null,details:details};
   }
   function msgLine(data,ctx){
-    ctx=ctx||{};var p=msgParts(data,ctx),box=el('div','msg-line');box.setAttribute('data-msg','');
+    ctx=ctx||{};var p=msgParts(data,ctx),box=el('div','msg-line');box.setAttribute('data-msg','');if(trustSaid(p.fix)){return trustDone(box,trustSaid(p.fix));}
     box.appendChild(el('span','msg-say',p.say));
     if(p.todo){box.appendChild(el('span','msg-do',p.todo));}
     var run=p.fix&&((ctx.fixes&&ctx.fixes[p.fix.action])||msgFixes[p.fix.action]);
@@ -12283,7 +12291,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var b=el('button','secondary-button msg-fix',p.fix.label);b.type='button';b.setAttribute('data-msg-fix',p.fix.action);
       var st=el('span','msg-do');
       b.addEventListener('click',function(ev){ev.stopPropagation();b.disabled=p.fix.action!=='trust';st.textContent='';
-        run(p.fix,function(err,closeNow,text){b.disabled=false;if(err){st.textContent=String(err);return;}if(text){st.textContent=text;}if(ctx.after){ctx.after(closeNow);}});});
+        run(p.fix,function(err,closeNow,text){b.disabled=false;if(err){st.textContent=String(err);return;}if(trustSaid(p.fix)){trustDone(box,trustSaid(p.fix));}else if(text){st.textContent=text;}if(ctx.after){ctx.after(closeNow);}});});
       box.appendChild(b);box.appendChild(st);
     }
     if(p.details&&p.details!==p.say){detailFold(box,p.details,ctx.key);}
@@ -18627,7 +18635,19 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       });
     });
   }
-  function syncRestoreCats(){
+  // What the footer says about the picks: the live move counts its own, and a
+  // package without a check of its own says which step is missing (rule 576).
+  function restoreFootText(){
+    if(!restoreScan()||restoreScanOther()){
+      if(restoreLiveChosen()){var n=rlPickTotal();return n?(n===1?'1 item':n+' items')+' picked.':'No items selected.';}
+      if(!document.querySelector('input[data-restore-cat]:checked')){return 'No items selected.';}
+      return restoreUnchecked()||restoreScan()?'Check the package again to use what you ticked.':'Choose a package to use what you ticked.';
+    }
+    var plan=restoreSelectedPlan(),count=0;plan.forEach(function(entry){count+=entry.items.length;});
+    return count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
+  }
+  function syncRestoreCats(){syncRestoreCatBoxes();byId('restoreSelectionSummary').textContent=restoreFootText();}
+  function syncRestoreCatBoxes(){
     var scan=restoreScan(),live=restoreLiveChosen(),locked=restoreLocked()||rlRunning();
     byId('restoreWhat').classList.toggle('live',live);
     byId('restoreWhatLabel').textContent=live?'What to move':'What to restore';
@@ -19057,7 +19077,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
   }
   function syncRestoreChecks(){
-    var scan=restoreScan(),locked=restoreLocked(),count=0,plan;
+    var scan=restoreScan(),locked=restoreLocked();
     if(scan){(scan.components||[]).forEach(function(c){
       var map=restoreSelection[c.id]||{},card=document.querySelector('.restore-component[data-component="'+c.id+'"]');if(!card){return;}
       var box=card.querySelector('input[data-restore-component]'),items=restoreItemsOf(c),available=items.filter(function(i){return i.available;}),on=0,byItem={};
@@ -19069,10 +19089,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       for(var i=0;i<checks.length;i++){var item=byItem[checks[i].getAttribute('data-restore-item')];checks[i].checked=!!(item&&map[item.id]);checks[i].disabled=!c.available||!item||!item.available||locked;}
       var summary=card.querySelector('[data-restore-summary]');if(summary){summary.textContent=on+' of '+items.length+' items selected';}
     });}
-    plan=restoreSelectedPlan();plan.forEach(function(entry){count+=entry.items.length;});
-    renderRestorePasswords(scan,plan);syncRestoreCats();
-    var other=!!restoreScanOther();
-    byId('restoreSelectionSummary').textContent=other?(count?'These items are from the last check. Check again first.':'No items selected.'):count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
+    renderRestorePasswords(scan,restoreSelectedPlan());syncRestoreCats();
     updateRestoreButtons();
   }
   function updateRestoreButtons(){

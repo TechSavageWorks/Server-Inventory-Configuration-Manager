@@ -1025,6 +1025,13 @@ func (r *Replicate) openPairSaying(a RpAgentRow, mode, user, failed string) {
 	run := ui.PrimaryButton(go_, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	two := newDxGrid(180, 10, 10, formField("Account", userF), formField("Password", pass))
+	two.Lead = 0.6
+	two.Cols = func(viewW float64) int {
+		if viewW <= 580 {
+			return 1
+		}
+		return 2
+	}
 	body := ui.VBox(10, formHelp(help), two, remember, status)
 	d := ui.NewDrawer(title, body, run, cancel).Center(520)
 	d.Fields = ui.RowFields

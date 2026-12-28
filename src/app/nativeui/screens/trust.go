@@ -49,6 +49,26 @@ func catalogHelp(text string) *ErrorHelp {
 	return nil
 }
 
+// trustAllowed holds the answer for each server whose sign-in was allowed since
+// the app started, by its name in lower case (UI thread). A failure drawn again
+// says that in place of the refusal and its button (rule 576).
+var trustAllowed = map[string]string{}
+
+// trustSaid is the page's: the answer for a fix that has been allowed, or "".
+func trustSaid(fix string) string {
+	if server, ok := strings.CutPrefix(fix, trustFixKind); ok {
+		return trustAllowed[strings.ToLower(server)]
+	}
+	return ""
+}
+
+// trustDone is .msg-ok, the answer that takes the refusal's place.
+func trustDone(said string) *ui.Label {
+	l := ui.Text(said, 12, ui.WeightSemibold, ui.ToneGood)
+	l.Wrap, l.ColorFn = true, mvColor("#1d6b43")
+	return l
+}
+
 // askTrust is trustAsk: it always asks, whatever the confirmation setting is,
 // then allows that one server. done gets the answer's words.
 func askTrust(x *ui.Ctx, api API, onUI func(func()), name string, done func(text string, bad bool)) {
@@ -65,14 +85,16 @@ func askTrust(x *ui.Ctx, api API, onUI func(func()), name string, done func(text
 			}
 			err := api.Post(ctx, "/api/trustserver", map[string]any{"server": name}, &out)
 			onUI(func() {
-				switch {
-				case err != nil:
+				if err != nil {
 					done(err.Error(), true)
-				case out.Message == "":
-					done("Allowed. Try again now.", false)
-				default:
-					done(out.Message, false)
+					return
 				}
+				said := out.Message
+				if said == "" {
+					said = "This computer may sign in to " + name + " now. Try again."
+				}
+				trustAllowed[strings.ToLower(name)] = said
+				done(said, false)
 			})
 		}()
 	})
@@ -116,6 +138,10 @@ func (s *saidLine) Say(text string, bad bool) {
 	if e == nil {
 		return
 	}
+	if said := trustSaid(e.Fix); said != "" {
+		s.Children = []ui.Widget{trustDone(said)}
+		return
+	}
 	m := ui.UserMsg{Say: e.Title + ".", Do: e.Text, Details: strings.TrimSpace(text)}
 	server, fixable := strings.CutPrefix(e.Fix, trustFixKind)
 	if fixable {
@@ -124,7 +150,13 @@ func (s *saidLine) Say(text string, bad bool) {
 	s.long = ui.NewMsgLine(m)
 	s.long.OnFix = func(done func(string)) {
 		done("") // the question can be closed without an answer
-		s.ask(server, func(text string, _ bool) { done(text) })
+		s.ask(server, func(text string, bad bool) {
+			if bad {
+				done(text)
+				return
+			}
+			s.long, s.Children = nil, []ui.Widget{trustDone(text)}
+		})
 	}
 	s.Children = []ui.Widget{s.long}
 }

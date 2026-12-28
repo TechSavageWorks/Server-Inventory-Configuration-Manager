@@ -123,7 +123,11 @@ func (j *Jobs) errFix(r JobRow, fix string) func() {
 	}
 	if server, ok := strings.CutPrefix(fix, trustFixKind); ok && j.ctx != nil {
 		return func() {
-			askTrust(j.ctx, j.api, j.onUI, server, func(text string, bad bool) { j.ctx.UI.Notice(text, bad) })
+			askTrust(j.ctx, j.api, j.onUI, server, func(text string, bad bool) {
+				j.ctx.UI.Notice(text, bad)
+				j.showPane()
+				j.relayout()
+			})
 		}
 	}
 	if r.Kind != "plan" {
@@ -288,7 +292,9 @@ type ErrHelpBox struct {
 // NewErrHelp makes the box for e; run is nil when the fix is not here.
 func NewErrHelp(e *ErrorHelp, fixText string, run func()) *ErrHelpBox {
 	kids := []ui.Widget{mvRich(e.Title+".", "#8f1d14", e.Text, "#3b2420", nil)}
-	if run != nil {
+	if said := trustSaid(e.Fix); said != "" {
+		kids = []ui.Widget{trustDone(said)}
+	} else if run != nil {
 		kids = append(kids, mvTop(5, ui.HBox(0, stateBtn(ui.SecondaryButton(fixText, "", run)), ui.Spacer())))
 	}
 	h := &ErrHelpBox{box: ui.VBox(0, kids...)}

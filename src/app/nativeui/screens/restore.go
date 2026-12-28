@@ -1325,23 +1325,46 @@ func (r *Restore) syncChecks() {
 	pl := r.plan()
 	r.renderPasswords(sc, pl)
 	r.syncCats()
-	count := 0
-	for _, e := range pl {
-		count += len(e.Items)
-	}
-	if count > 0 && r.scan() != nil && r.rs().Live != r.live {
-		r.selSummary.Text = "These items are from the last check. Check again first."
-	} else if count > 0 {
-		r.selSummary.Text = plural(count, "item") + " in " + plural(len(pl), "component") + " selected."
-	} else {
-		r.selSummary.Text = "No items selected."
-	}
 	r.syncButtons()
+}
+
+// footText is restoreFootText, what the footer says about the picks: the live
+// move counts its own, and a package without a check of its own says which step
+// is missing (rule 576).
+func (r *Restore) footText() string {
+	if sc := r.scan(); sc != nil && r.rs().Live == r.live {
+		pl, count := r.plan(), 0
+		for _, e := range pl {
+			count += len(e.Items)
+		}
+		if count > 0 {
+			return plural(count, "item") + " in " + plural(len(pl), "component") + " selected."
+		}
+		return "No items selected."
+	}
+	if r.live {
+		if n := r.liveUI.total(); n > 0 {
+			return plural(n, "item") + " picked."
+		}
+		return "No items selected."
+	}
+	ticked := false
+	for _, k := range rsCatIDs {
+		ticked = ticked || r.cats[k].box.Checked
+	}
+	switch {
+	case !ticked:
+		return "No items selected."
+	case r.unchecked() != "" || r.scan() != nil:
+		return "Check the package again to use what you ticked."
+	}
+	return "Choose a package to use what you ticked."
 }
 
 // syncCats is syncRestoreCats for a package; restore_live.go has the live
 // move's.
 func (r *Restore) syncCats() {
+	defer func() { r.selSummary.Text = r.footText() }()
 	r.whatHead.Text = "What to restore"
 	if r.live {
 		r.whatHead.Text = "What to move"

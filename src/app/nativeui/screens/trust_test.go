@@ -46,6 +46,8 @@ func TestTrustHelpNamesOneServer(t *testing.T) {
 func TestMoveServerLiveAllowsTheSignIn(t *testing.T) {
 	was := ui.ConfirmStyle
 	defer func() { ui.ConfirmStyle = was }()
+	trustAllowed = map[string]string{}
+	defer func() { trustAllowed = map[string]string{} }()
 	b, _ := json.Marshal(map[string]any{"status": "failed", "message": refusedWEB01, "old": "WEB01"})
 	r, api, u, q := newRsTest(t, `{"status":"idle"}`, string(b))
 	ui.ConfirmStyle = "none"
@@ -81,6 +83,14 @@ func TestMoveServerLiveAllowsTheSignIn(t *testing.T) {
 	q.drain(func() bool { return api.last("/api/trustserver") != nil })
 	if p := api.last("/api/trustserver"); p == nil || p["server"] != "WEB01" {
 		t.Fatalf("posted %v", p)
+	}
+	// The answer takes the refusal's place, and a poll keeps it (rule 576).
+	q.drain(func() bool { return len(trustAllowed) > 0 })
+	for i := 0; i < 2; i++ {
+		if got := hbTexts(l.status); !strings.Contains(got, "This computer may sign in to WEB01 now. Try again.") || strings.Contains(got, "cannot sign in") || strings.Contains(got, "Allow the sign-in") {
+			t.Fatal(i, got)
+		}
+		r.reload(q)
 	}
 }
 
