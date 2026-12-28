@@ -167,6 +167,12 @@ func (m *NewMigration) fillKey() string {
 	return key
 }
 
+// nwFill is what fillDefaults chose by itself.
+type nwFill struct {
+	node, copyRoot, vmFolder string
+	cluster                  bool
+}
+
 // fillDefaults is nwFillDefaults: the folders, cluster choice and network
 // map once per target.
 func (m *NewMigration) fillDefaults() {
@@ -182,7 +188,12 @@ func (m *NewMigration) fillDefaults() {
 	if m.target != "here" && !m.remote() {
 		return
 	}
-	m.net = map[string]*nwNet{}
+	// Read again of the same host fills only what nobody changed (rule 578).
+	again, had, now := m.refill == key, m.fill, nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
+	m.refill = ""
+	if !again {
+		m.net = map[string]*nwNet{}
+	}
 	if m.remote() {
 		m.node = ""
 		var up []NwHvNode
@@ -214,6 +225,26 @@ func (m *NewMigration) fillDefaults() {
 		if m.copyRoot == "" && hvr != nil && m.remote() {
 			m.copyRoot = nwHostFolder(hs, hvr.Info.SystemDrive)
 		}
+	}
+	m.fill = nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
+	if !again {
+		return
+	}
+	if now.node != had.node {
+		for _, n := range m.nodes() {
+			if n.Name == now.node {
+				m.node = now.node
+			}
+		}
+	}
+	if now.copyRoot != had.copyRoot {
+		m.copyRoot = now.copyRoot
+	}
+	if now.vmFolder != had.vmFolder {
+		m.vmFolder = now.vmFolder
+	}
+	if now.cluster != had.cluster && (!now.cluster || hs.Clustered) {
+		m.cluster = now.cluster
 	}
 }
 

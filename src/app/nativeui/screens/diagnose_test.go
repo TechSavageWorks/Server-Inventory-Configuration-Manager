@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	ui "serverinventory/src/app/nativeui"
@@ -102,6 +103,39 @@ func TestDiagnoseStartProblem(t *testing.T) {
 	if p := api.posted()[2]; p["action"] != "diagSecureBoot" || p["confirm"] != "APP02" {
 		t.Fatal(p)
 	}
+	// Windows never answered the fix-up: the way on is to find out why, then
+	// to what was found, and only a VM that runs is fixed up again (rule 578).
+	c := j.acContext(r)
+	v = c.v
+	v.Diag.Findings = []DiagFinding{{Code: "secureboot", Level: "fail", Fix: "secureBoot", Say: "Secure Boot is set up for Linux."}}
+	c.fx.NoWindows, c.fx.Finished = true, "2026-12-21T18:23:05Z"
+	v.Diag.At = "2026-12-21T18:00:00Z"
+	if a := c.fixItem().action; a == nil || a.label != "Diagnose start problem" {
+		t.Fatal("before a check", a)
+	}
+	v.Diag.At = "2026-12-21T18:30:00Z"
+	a := c.fixItem().action
+	if a == nil || a.label != "Show why it does not start" {
+		t.Fatal("after a check", a)
+	}
+	j.showPane()
+	u.Resize(ui.Size{W: 1366, H: 700})
+	a.fn()
+	fix := findButton(j.pane, "Correct Secure Boot and start it")
+	if fix == nil || fix.Bounds.Y < j.pane.Bounds.Y || fix.Bounds.Bottom() > j.pane.Bounds.Bottom() {
+		t.Fatal("the finding's fix is out of view")
+	}
+	v.Diag.Step = "facts"
+	if c.fixItem().action != nil {
+		t.Fatal("offered while it checks")
+	}
+	v.Diag.Step = ""
+	v.Diag.Findings = append(v.Diag.Findings, DiagFinding{Code: "running"})
+	if a := c.fixItem().action; a == nil || !strings.HasPrefix(a.label, "Fix up") {
+		t.Fatal("Windows runs", a)
+	}
+	c.fx.NoWindows = false
+	j.showPane()
 	// This VM's tasks: the log opens and reads the VM's log.
 	logTask := jobTask(j, "Log")
 	if logTask == nil {

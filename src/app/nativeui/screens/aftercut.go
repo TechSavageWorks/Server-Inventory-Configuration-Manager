@@ -36,6 +36,9 @@ type FixupNow struct {
 	WaitUntil string `json:"waitUntil"`
 	LastTry   string `json:"lastTry"`
 	LastTryAt string `json:"lastTryAt"`
+	Finished  string `json:"finished"`
+	// NoWindows: Windows never answered the failed fix-up.
+	NoWindows bool `json:"noWindows"`
 }
 
 // RoleCheckNow is rcStatus.
@@ -327,6 +330,14 @@ func (c *acCtx) fixItem() *acItem {
 	}
 	if f == nil {
 		it.state, it.text, it.action = "todo", "No fix-up result is recorded for this VM.", next("Fix up now")
+		return it
+	}
+	if f.State == "failed" && f.NoWindows && c.move == nil && c.p != nil && c.p.ID != "" && diagHasVM(c.v) {
+		act, again := c.noWindowsStep()
+		if again {
+			act = next("Fix up again")
+		}
+		it.state, it.text, it.action = "fail", acFirst(f.Message), act
 		return it
 	}
 	check, notes := 0, 0

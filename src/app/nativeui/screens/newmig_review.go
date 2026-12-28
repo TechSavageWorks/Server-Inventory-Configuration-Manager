@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1113,11 +1114,10 @@ func (m *NewMigration) fixFor(c nwChk) ui.Widget {
 		if !m.isBatchPlan() {
 			return btn("Review destination", to(1))
 		}
-		t := "Connect in Where"
 		if strings.Contains(strings.ToLower(c.T), "switch") {
-			t = "Choose the switch in Where"
+			return btn("Choose the switch in Where", func() { m.goStep(1); m.revealNetworks() })
 		}
-		return btn(t, to(1))
+		return btn("Connect in Where", to(1))
 	case "sqlac":
 		return sqClosingButton(func() *ui.Ctx { return m.ctx }, m.api, m.post, m.sqlClosing(), m.sq == nil || m.sq.Reading, func(err error) {
 			if err != nil {
@@ -1894,6 +1894,30 @@ func (m *NewMigration) openPreflight() {
 	d.Kind = ui.DrawerFold
 	d.OnClose = func() { m.pf = nil; m.rerender() }
 	m.pfClose = d.Open(m.ctx)
+}
+
+// revealNetworks shows Where's first switch and puts the keyboard there:
+// the networks stand at the bottom of that page.
+func (m *NewMigration) revealNetworks() {
+	if m.ctx == nil {
+		return
+	}
+	m.scroll.Layout(m.ctx, m.scroll.Bounds)
+	var sel ui.Widget
+	ui.Walk(m.scroll, func(w ui.Widget) bool {
+		if s, ok := w.(*ui.Select); ok && sel == nil && strings.HasPrefix(s.Label, "Switch for ") {
+			sel = s
+		}
+		return sel == nil
+	})
+	if sel == nil {
+		return
+	}
+	b := sel.Base().Bounds
+	mid := b.Y - m.scroll.Bounds.Y + m.scroll.Offset - (m.scroll.Bounds.H-b.H)/2
+	m.scroll.ScrollTo(m.ctx, math.Max(0, mid), math.Max(0, mid)+m.scroll.Bounds.H)
+	m.ctx.Focus(sel)
+	m.relayout()
 }
 
 // revealPlanField is nwReviewLink's Review plan: focus the plan's name or

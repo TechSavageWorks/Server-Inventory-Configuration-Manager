@@ -887,6 +887,17 @@ func (p *DetailsPane) Reveal(x *Ctx, w Widget) {
 	p.scroll.ScrollTo(x, math.Max(0, top), math.Max(0, top)+view.H)
 }
 
+// RevealNear scrolls the pane's body as little as shows w (scrollIntoView
+// with block nearest).
+func (p *DetailsPane) RevealNear(x *Ctx, w Widget) {
+	if w == nil || !Visible(w) {
+		return
+	}
+	b := w.Base().Bounds
+	top := b.Y - p.scroll.Bounds.Y + p.scroll.Offset
+	p.scroll.ScrollTo(x, math.Max(0, top), math.Max(0, top)+math.Min(b.H, p.scroll.Bounds.H))
+}
+
 // TipAt is the page's .dp-grip title on the grip.
 func (p *DetailsPane) TipAt(at Point) string {
 	if p.grip().Contains(at) {

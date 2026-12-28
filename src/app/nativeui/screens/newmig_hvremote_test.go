@@ -126,6 +126,28 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	const lost = "warn VM Network is set to Not connected%s. After the cutover the new VMs have no network there. Choose a switch in Where if they need one."
 	m.net["VM Network"] = &nwNet{Set: true}
 	netLine(fmt.Sprintf(lost, ""))
+	// Read again of the same host keeps every choice made by hand, Not
+	// connected above all, and fills the rest anew (rule 578).
+	m.net["VM Network"].VLAN = "30"
+	m.node, m.copyRoot = "HVN2", `C:\ClusterStorage\Volume2\Migrations`
+	m.hvConnect(true)
+	q.drain(func() bool { return !m.hvBusy })
+	m.render()
+	if n := m.net["VM Network"]; n == nil || !n.Set || n.Sw != "" || n.VLAN != "30" || m.node != "HVN2" || m.copyRoot != `C:\ClusterStorage\Volume2\Migrations` || m.vmFolder != `C:\ClusterStorage\Volume1\VMs` {
+		t.Fatal("Read again changed a choice", n, m.node, m.copyRoot, m.vmFolder)
+	}
+	// Review's button goes to the networks, not to the top of Where.
+	u.Resize(ui.Size{W: 1366, H: 768})
+	m.goStep(4)
+	m.ctx, m.method = &u.Ctx, "plans"
+	m.fixFor(nwChk{T: "Choose a Switch for VM Network.", Fix: "where"}).(*ui.Button).OnClick()
+	u.Resize(ui.Size{W: 1366, H: 768})
+	sel, _ := u.Focus().(*ui.Select)
+	if m.step != 1 || sel == nil || !strings.HasPrefix(sel.Label, "Switch for ") || sel.Bounds.Y < m.scroll.Bounds.Y || sel.Bounds.Bottom() > m.scroll.Bounds.Bottom() {
+		t.Fatal("not at the networks", m.step, sel)
+	}
+	m.node, m.copyRoot = "HVN1", `C:\ClusterStorage\Volume1\Migrations`
+	m.net["VM Network"] = &nwNet{Set: true}
 	m.net["VM Network"].Kept = true
 	netLine(fmt.Sprintf(lost, ", as in an earlier plan"))
 	m.net["VM Network"] = &nwNet{Set: true, Sw: "LAN"}

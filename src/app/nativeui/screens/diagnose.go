@@ -2,6 +2,7 @@ package screens
 
 import (
 	"strings"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -64,6 +65,64 @@ func diagOffered(v *PlanVMMore, after *AfterCutover) bool {
 // diagLevelInk is .mp-diag-head's color by level.
 var diagLevelInk = map[string]string{"fail": "#9b2c22", "warn": "#7a5410", "ok": "#1d6b3a"}
 
+// diagPart is the start problem's box, so the checklist can bring it into
+// view.
+type diagPart struct{ ui.Box }
+
+func newDiagPart(w ui.Widget) *diagPart {
+	d := &diagPart{}
+	d.Axis, d.Align, d.Children = ui.AxisColumn, ui.AlignStretch, []ui.Widget{w}
+	return d
+}
+
+// showDiag brings the start problem's box in the details into view.
+func (j *Jobs) showDiag() {
+	if j.ctx == nil || j.pane == nil {
+		return
+	}
+	ui.Walk(j.pane, func(w ui.Widget) bool {
+		d, ok := w.(*diagPart)
+		if ok {
+			j.pane.RevealNear(j.ctx, d)
+		}
+		return !ok
+	})
+	j.relayout()
+}
+
+// noWindowsStep is acFixItem's way on when Windows never answered: find out
+// why before another fix-up is tried (rule 578). It is nil when a fix-up is
+// the next step again.
+func (c *acCtx) noWindowsStep() (act *acAction, again bool) {
+	d := PlanDiag{}
+	if c.v.Diag != nil {
+		d = *c.v.Diag
+	}
+	known := false
+	if at, err := time.Parse(time.RFC3339Nano, d.At); err == nil && when(d.At) && d.Error == "" {
+		done, err := time.Parse(time.RFC3339Nano, c.fx.Finished)
+		known = err != nil || !at.Before(done)
+	}
+	if known {
+		for _, f := range d.Findings {
+			if f.Code == "running" {
+				return nil, true
+			}
+		}
+	}
+	switch {
+	case d.Step != "":
+		return nil, false
+	case known:
+		return &acAction{label: "Show why it does not start", key: "diagshow|" + c.name, title: "Goes to what the last check found, with its fix", fn: c.j.showDiag}, false
+	}
+	return &acAction{label: "Diagnose start problem", key: "diagnose|" + c.name, title: "Reads the new VM and finds out why Windows does not start. Nothing is changed.",
+		fn: func() {
+			c.j.showDiag()
+			c.post(map[string]any{"action": "diagnose"})
+		}}, false
+}
+
 // diagBox is mpDiagBox for a Jobs row, or nil when it is not offered.
 func (j *Jobs) diagBox(r JobRow) ui.Widget {
 	p, v := j.planVM(r)
@@ -87,7 +146,7 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 	title := mpNote("Start problem", ui.ToneText)
 	title.Weight, title.ColorFn = ui.WeightSemibold, mvColor("#1f3c6b")
 	kids := []ui.Widget{title, ui.VBox(0)}
-	wrap := func() ui.Widget { return rbPart("#f5f8fd", "#c9d6ea", kids...) }
+	wrap := func() ui.Widget { return newDiagPart(rbPart("#f5f8fd", "#c9d6ea", kids...)) }
 	note := func(s string) { kids = append(kids, greenNote(s)) }
 	if d.Step != "" {
 		t := mpDiagStep[d.Step]

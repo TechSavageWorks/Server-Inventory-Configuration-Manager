@@ -286,18 +286,21 @@ func paintFixAs(x *ui.Ctx, c ui.Canvas, text string, at float64, cell ui.Rect, f
 // ErrHelpBox is .err-help: what failed, in plain words, with the fix.
 type ErrHelpBox struct {
 	ui.Node
-	box *ui.Box
+	// said is the answer that took the refusal's place: the box is green.
+	said bool
+	box  *ui.Box
 }
 
 // NewErrHelp makes the box for e; run is nil when the fix is not here.
 func NewErrHelp(e *ErrorHelp, fixText string, run func()) *ErrHelpBox {
 	kids := []ui.Widget{mvRich(e.Title+".", "#8f1d14", e.Text, "#3b2420", nil)}
-	if said := trustSaid(e.Fix); said != "" {
+	said := trustSaid(e.Fix)
+	if said != "" {
 		kids = []ui.Widget{trustDone(said)}
 	} else if run != nil {
 		kids = append(kids, mvTop(5, ui.HBox(0, stateBtn(ui.SecondaryButton(fixText, "", run)), ui.Spacer())))
 	}
-	h := &ErrHelpBox{box: ui.VBox(0, kids...)}
+	h := &ErrHelpBox{said: said != "", box: ui.VBox(0, kids...)}
 	h.Children = []ui.Widget{h.box}
 	return h
 }
@@ -316,9 +319,13 @@ func (h *ErrHelpBox) Layout(x *ui.Ctx, r ui.Rect) {
 
 func (h *ErrHelpBox) Paint(x *ui.Ctx, c ui.Canvas) {
 	t, r := x.Theme, h.Bounds
-	c.FillRoundRect(r, 6, t.Themed(ui.Hex("#fff6f5"), ui.TwinFill))
-	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: 6, H: r.H}, t.Themed(ui.Hex("#fff6f5"), ui.TwinFill))
-	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: 3, H: r.H}, t.Themed(ui.Hex("#c0392b"), ui.TwinText))
+	back, edge := "#fff6f5", "#c0392b"
+	if h.said {
+		back, edge = "#f2fbf5", "#1d6b43"
+	}
+	c.FillRoundRect(r, 6, t.Themed(ui.Hex(back), ui.TwinFill))
+	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: 6, H: r.H}, t.Themed(ui.Hex(back), ui.TwinFill))
+	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: 3, H: r.H}, t.Themed(ui.Hex(edge), ui.TwinText))
 	ui.PaintChildren(x, c, &h.Node)
 }
 
