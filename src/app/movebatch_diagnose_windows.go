@@ -94,6 +94,22 @@ func (t *mbHostTarget) DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbV
 	return nil
 }
 
+// DiagStart starts a new VM that is off after its cutover.
+func (t *mbHostTarget) DiagStart(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+	node, err := t.diagNodeNow(ctx, plan, vm, id)
+	if err != nil {
+		return err
+	}
+	if _, err = t.diagRun(ctx, plan, node, func(string) string { return mbDiagStartScript(id, mbDiagVMName(vm)) }); err != nil {
+		return err
+	}
+	// A fix-up that is done, or done by hand, is not run again.
+	if now := t.a.fixups.Get(vm.Name); mbSettingsFor(plan.Settings, vm).FixUp && (now == nil || now.State == guestFixFailed) {
+		t.a.fixUpAfterStart(plan, vm, id, node)
+	}
+	return nil
+}
+
 // fixUpAfterStart runs the fix-up a new VM missed because Windows did not
 // start on it. One that still waits for Windows carries on by itself.
 func (a *application) fixUpAfterStart(plan *mbPlan, vm *mbVM, id, node string) {

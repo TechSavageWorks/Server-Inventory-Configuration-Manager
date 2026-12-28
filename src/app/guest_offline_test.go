@@ -148,3 +148,26 @@ func TestGuestNotOnHostErrorSaysWhichNodeToPick(t *testing.T) {
 		t.Fatal("an unrelated error was changed")
 	}
 }
+
+// The VM's uptime counts also while it hangs at its firmware, so only an
+// answer from Windows may be shown as Windows running (rule 588).
+func TestOfflineFixupSaysWindowsRunsOnlyAfterAnAnswer(t *testing.T) {
+	run := "0123456789abcdef"
+	for _, c := range []struct {
+		poll guestOfflinePoll
+		want string
+	}{
+		{guestOfflinePoll{State: "Off"}, "APP01 is Off"},
+		{guestOfflinePoll{State: "Running", Uptime: 180}, "Hyper-V data exchange is not available for APP01"},
+		{guestOfflinePoll{State: "Running", KVP: true, Uptime: 180}, "APP01 has been on for 180 s; Windows in it has not answered yet"},
+		{guestOfflinePoll{State: "Running", KVP: true, Guest: true, Uptime: 180}, "Windows has been running for 180 s; no report yet"},
+		{guestOfflinePoll{State: "Running", KVP: true, Guest: true, Uptime: 180, Value: `{"run":"` + run + `","running":true}`}, "Windows has been running for 180 s; the fix-up has started inside it and has not finished yet"},
+	} {
+		if got := c.poll.waiting("APP01", run); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+	if !strings.Contains(guestOfflinePollScript("4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a", "APP01", "Write-Output (%s)"), "$of.guest = ") {
+		t.Error("the host is not asked whether Windows has answered")
+	}
+}
