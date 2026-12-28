@@ -379,6 +379,10 @@ func mbDiagJudge(plan *mbPlan, vm *mbVM, d *mbDiag) {
 			add(mbDiagFinding{Code: "starting", Level: "info", Say: fmt.Sprintf("The new VM is starting (on for %s); Windows has not answered yet.", mbDiagDuration(f.UptimeSeconds)),
 				Evidence: "Check again in a minute or two."})
 		}
+		if state != "off" && mbDiagMaybeLinuxSecureBoot(f) {
+			add(mbDiagFinding{Code: "secureboot-maybe", Level: "warn", Say: "The new VM's Secure Boot is set up for Linux. If this server runs Windows, that is why it does not start.",
+				Evidence: "Its Secure Boot template is " + f.Template + ". The app does not know which system the old VM runs, because it was off when its host was read. Turn the new VM off and read its disk; the app then offers to correct it."})
+		}
 	}
 	if disk := d.Facts.Disk; disk != nil {
 		mbDiagJudgeDisk(disk, cut, add)
