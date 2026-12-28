@@ -126,3 +126,35 @@ func guestRoundSettings(vm, now vmMachine, readErr error, kept guestKeptFile, co
 	}
 	return &vm, collected, fmt.Sprintf("%s's network settings could not be read now (%s). The ones from the last read of its host are used.", vm.Name, why)
 }
+
+// guestAddedNICs returns the adapters in now that before does not have, each
+// marked as added. An adapter is known by its port in Hyper-V or its MAC
+// address; one that was only given another MAC address is not a new one, so
+// there are never more than the VM has gained (rule 594).
+func guestAddedNICs(before, now []vmNIC) []vmNIC {
+	gained := len(now) - len(before)
+	if gained <= 0 {
+		return nil
+	}
+	ports, macs := map[string]bool{}, map[string]bool{}
+	for _, nic := range before {
+		ports[nic.HostPort] = nic.HostPort != ""
+		macs[guestMACKey(nic.MAC)] = guestMACKey(nic.MAC) != ""
+	}
+	added := []vmNIC{}
+	for _, nic := range now {
+		if !ports[nic.HostPort] && !macs[guestMACKey(nic.MAC)] {
+			nic.Added = true
+			added = append(added, nic)
+		}
+	}
+	if len(added) > gained {
+		added = added[len(added)-gained:]
+	}
+	return added
+}
+
+// vmAddedNICNote is what the log and the notes say about such an adapter.
+func vmAddedNICNote(label string) string {
+	return "The old VM has an adapter (" + vmNonEmpty(label, "no name") + ") that was added after its host was last read. The new VM gets it without a network. Read the host again before the cutover to choose its network, or connect it in the new VM's settings afterwards."
+}

@@ -546,15 +546,19 @@ try {
         if (-not $kvp) { $kvp = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_KvpExchangeComponent -Filter ("SystemName='" + $ofId + "'") -ErrorAction SilentlyContinue }
         if ($kvp) {
             $of.kvp = $true
-            $of.guest = @(@($kvp.GuestIntrinsicExchangeItems) | Where-Object { $_ }).Count -gt 0
             # Guest-written values arrive as GuestExchangeItems. Builds before
             # 3.4.18 wrote to the Auto key, so the intrinsic items are read too.
             foreach ($item in @(@($kvp.GuestExchangeItems) + @($kvp.GuestIntrinsicExchangeItems) | Where-Object { $_ })) {
                 $x = [xml]$item
                 $n = ($x.INSTANCE.PROPERTY | Where-Object { $_.NAME -eq 'Name' }).VALUE
+                if ([string](($x.INSTANCE.PROPERTY | Where-Object { $_.NAME -eq 'Data' }).VALUE)) { $of.guest = $true }
                 if ($n -eq '` + guestOfflineKVPName + `') { $of.value = [string](($x.INSTANCE.PROPERTY | Where-Object { $_.NAME -eq 'Data' }).VALUE) }
             }
         }
+        # The heartbeat is about this start. Data exchange can hold entries
+        # without content, or from before, for a VM whose Windows never came up.
+        $beat = [string]$vm.Heartbeat
+        if ($beat -match '^Ok') { $of.guest = $true } elseif ($beat -in @('NoContact', 'LostCommunication')) { $of.guest = $false }
     }
 } catch { $of.error = $_.Exception.Message }
 `)

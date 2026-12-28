@@ -294,6 +294,19 @@ func (v *vmConnFields) markVMPoweredOff(vmID string) {
 	}
 }
 
+// addNICs gives a VM the adapters it got after its host was last read. It
+// builds a new list, because copies of the VM share the old one.
+func (v *vmConnFields) addNICs(vmID string, added []vmNIC) {
+	for _, inventory := range v.inventories() {
+		for index := range inventory.VMs {
+			if vm := &inventory.VMs[index]; vm.ID == vmID {
+				fresh := guestAddedNICs(vm.NICs, append(append([]vmNIC{}, vm.NICs...), added...))
+				vm.NICs = append(append([]vmNIC{}, vm.NICs...), fresh...)
+			}
+		}
+	}
+}
+
 func (v *vmConnFields) switchToIndex(i int) {
 	next := v.others[i]
 	v.others = append(v.others[:i:i], v.others[i+1:]...)

@@ -186,3 +186,44 @@ func TestAVMThatIsOffNeverCountsAsDHCP(t *testing.T) {
 		t.Fatal("a read of a VM that is off is marked as confirmed")
 	}
 }
+
+// An adapter the old VM got after its host was last read is on the new VM too,
+// without a network, and the log and the notes name it. Until 3.6.113 it was
+// left out without a word (rule 594; lab, 2026-12-28, fault 193).
+func TestAnAdapterAddedAfterTheReadIsNotLost(t *testing.T) {
+	first := vmNIC{Label: "Network Adapter", Network: "LAN", MAC: "00:15:5D:0A:00:01", HostPort: "2B0C7A11-0000-4000-8000-00000000000A"}
+	second := vmNIC{Label: "Backup", MAC: "00:00:00:00:00:00", HostPort: "2B0C7A11-0000-4000-8000-00000000000B", NotConnecting: true}
+	added := guestAddedNICs([]vmNIC{first}, []vmNIC{second, first})
+	if len(added) != 1 || added[0].Label != "Backup" || !added[0].Added {
+		t.Fatalf("added: %+v", added)
+	}
+	other := first
+	other.MAC, other.HostPort = "00:15:5D:0A:00:99", ""
+	for name, now := range map[string][]vmNIC{"the same": {first}, "another MAC address": {other}, "one less": {}} {
+		if got := guestAddedNICs([]vmNIC{first}, now); len(got) != 0 {
+			t.Errorf("%s counts as added: %+v", name, got)
+		}
+	}
+	// An inventory of an older version knows no ports.
+	old := first
+	old.HostPort = ""
+	if got := guestAddedNICs([]vmNIC{old}, []vmNIC{first, second}); len(got) != 1 || got[0].Label != "Backup" {
+		t.Errorf("without ports: %+v", got)
+	}
+
+	fields := vmConnFields{inventory: &vmInventory{VMs: []vmMachine{{ID: "vm-1", NICs: []vmNIC{first}}}}}
+	fields.addNICs("vm-1", added)
+	fields.addNICs("vm-1", added)
+	vm := fields.inventory.VMs[0]
+	if len(vm.NICs) != 2 {
+		t.Fatalf("a second round added it again: %+v", vm.NICs)
+	}
+	vm.Name, vm.Source, vm.Firmware = "APP02", vmSourceHyperV, "efi"
+	plan, err := vmHyperVPlanFor(vm, nil, vmHyperVOptions{Disks: []string{`C:\VMs\app02.vhdx`}, Switches: map[string]string{"LAN": "External", vmUnconnectedNetwork: "External"}, KeepMAC: true})
+	if err != nil || len(plan.Adapters) != 2 || plan.Adapters[0].Switch != "External" || plan.Adapters[1].Switch != "" || plan.Adapters[1].MAC != "" {
+		t.Fatalf("plan: %+v, %v", plan, err)
+	}
+	if notes := strings.Join(plan.CreationNotes("", t.TempDir()), "\n"); !strings.Contains(notes, "(Backup) that was added after its host was last read") {
+		t.Errorf("the notes don't name it: %s", notes)
+	}
+}

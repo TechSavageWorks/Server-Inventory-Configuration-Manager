@@ -116,6 +116,16 @@ func (a *application) saveCaptureForRound(ctx context.Context, inventory *vmInve
 	} else {
 		now, err = vmGuestNow(limited, options, vm)
 	}
+	if err == nil {
+		if added := guestAddedNICs(vm.NICs, now.NICs); len(added) > 0 {
+			a.mu.Lock()
+			a.vmware.addNICs(vm.ID, added)
+			a.mu.Unlock()
+			for _, nic := range added {
+				log(vm.Name + ": " + vmAddedNICNote(nic.Label))
+			}
+		}
+	}
 	collected := time.Time{}
 	if inventory != nil {
 		collected = inventory.CollectedAt
@@ -127,6 +137,25 @@ func (a *application) saveCaptureForRound(ctx context.Context, inventory *vmInve
 	if use != nil {
 		a.saveVCenterCapture(*use, at, log)
 	}
+}
+
+// withAddedNICs returns the VM with the adapters its last copy round found on
+// the old host and the last read of that host did not have.
+func (a *application) withAddedNICs(vm vmMachine) vmMachine {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, inventory := range a.vmware.inventories() {
+		for _, known := range inventory.VMs {
+			if known.ID != vm.ID {
+				continue
+			}
+			if added := guestAddedNICs(vm.NICs, known.NICs); len(added) > 0 {
+				vm.NICs = append(append([]vmNIC{}, vm.NICs...), added...)
+				return vm
+			}
+		}
+	}
+	return vm
 }
 
 // writeGuestCapture saves a recording in one or more folders of the console,
