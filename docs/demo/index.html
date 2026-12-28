@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.108" lang="en">
+<html data-demo-version="3.6.109" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -8115,7 +8115,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.108. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.109. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -9930,6 +9930,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               <label class="vm-field">Gap between waves<select id="asCutStagger"><option value="0">None: all at once</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1440">1 day</option></select></label>
             </div>
             <ul class="as-preview" id="asCutPreview" aria-label="When each wave cuts over"></ul>
+            <div class="vm-note hidden" id="asCutNotes" role="status"></div>
             <label class="vm-field as-narrow"><span id="asCutConfirmLabel">Type the number of servers to confirm</span><input id="asCutConfirm" type="text" inputmode="numeric" maxlength="4" spellcheck="false" autocomplete="off"></label>
             <div class="migrate-row"><button class="primary-button" id="asCutRun" type="button">Cut over</button><button class="secondary-button" data-as-cancel type="button">Cancel</button></div>
           </div></dialog>
@@ -10662,7 +10663,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.108</strong> · Collector <strong>v3.6.108</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.109</strong> · Collector <strong>v3.6.109</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11674,7 +11675,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.108</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.109</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11685,8 +11686,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.108 · Collector v3.6.108</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.108.</div></div>
+    <div class="about-versions">Interface v3.6.109 · Collector v3.6.109</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.109.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -12435,6 +12436,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(v.state==='waiting'){next=mpTime(v.nextSync)?'Next: first copy '+mpTime(v.nextSync)+'.':'Next: its first copy.';short='Waiting to copy';}
     else if(v.state==='copying'){next=v.seeded?'Syncing the changes.':'First copy running.';short=v.seeded?'Syncing':'First copy';}
     else if(v.state==='ready'&&plan&&plan.blocked){st[1]='warn';next='Not copying now, and it can\'t cut over: '+plan.blocked;short='Not copying';}
+    else if(v.state==='ready'&&mpTime(v.cutoverAt)&&(v.paused||plan&&plan.paused)){st[1]='warn';next='The cutover at '+mpTime(v.cutoverAt)+' does not start while '+(v.paused?'this VM':'the plan')+' is paused. Next: Resume.';short='Cutover waits: paused';}
     else if(v.state==='ready'){next=mpTime(v.cutoverAt)?'Next: cutover '+mpTime(v.cutoverAt)+'.':(mpTime(v.testedAt)?'Next: cut over when you are ready.':'Next: test it, then cut over.');short=mpTime(v.cutoverAt)?'Cutover '+mpTime(v.cutoverAt):(mpTime(v.testedAt)?'Ready to cut over':'Test, then cut over');}
     else if(mpTestEnding(v)){next='Removing the test VM and its test disks. Syncs resume by themselves afterwards.';short='Removing the test VM';}
     else if(mpTestOff(v)){next='The test VM did not start. Next: see the reason below, then End test and test again.';short='Test VM did not start';}
@@ -16993,7 +16995,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(r.dc){main.appendChild(el('div','migrate-detail warning','This is a domain controller. Roll back asks you to confirm separately, because starting the old copy can cause USN rollback.'));}
       if(r.state!=='done'&&r.window){main.appendChild(el('div','rb-line rb-window',r.window));}
       if(r.message){main.appendChild(el('div','migrate-detail'+(r.state==='done'?'':' warning'),r.message));}
-      if(vmArr(r.steps).length&&r.state!=='ready'){var ol=el('ol','rb-steps rb-done');vmArr(r.steps).forEach(function(s){ol.appendChild(el('li',s.state||'',s.title+(s.message?': '+s.message:'')));});main.appendChild(ol);}
+      if(vmArr(r.steps).length&&r.state!=='ready'){var ol=el('ol','rb-steps rb-done');vmArr(r.steps).forEach(function(s){ol.appendChild(el('li',s.state||'',(s.message?String(s.title||'').replace(/\.$/,'')+': '+s.message:s.title)));});main.appendChild(ol);}
       if(vmArr(r.manual).length){main.appendChild(el('div','rb-line','Do this by hand:'));var mo=el('ol','rb-steps');vmArr(r.manual).forEach(function(t){mo.appendChild(el('li','',t));});main.appendChild(mo);}
       if(!main.childNodes.length){main.appendChild(el('p','dp-empty','Nothing to do. Roll back is there if the new VM does not work.'));}
       split.appendChild(main);
@@ -25953,7 +25955,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var up=(rpState&&rpState.agentUpdates)||{},upRun=!!(rpState&&rpState.pushing)&&up.running===a.id,upWait=!!((up.waiting||{})[a.id]);
       if(st.pair){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}if(!upRun){var pb=rpRepairButton(a);pb.classList.add('dp-fix');c.appendChild(pb);}}
       if(st.start&&!upRun){var sb=rpStartButton(a);sb.classList.add('dp-fix');if(st.maybe){sb.classList.add('rp-start-maybe');}c.appendChild(sb);}
-      if(upRun){var uc=el('span','rp-chip info',live.reachable?'Updating agent\u2026':(st.start?'Starting agent\u2026':'Pairing agent\u2026'));uc.setAttribute('data-rp-updating',a.id);uc.title='Installing or pairing the agent on '+(a.name||a.address)+'. Each server takes about a minute.';c.appendChild(uc);}
+      if(upRun){var uc=el('span','rp-chip info',{update:'Updating agent\u2026',start:'Starting agent\u2026',pair:'Pairing agent\u2026'}[rpRunMode(a,st.start)]);uc.setAttribute('data-rp-updating',a.id);uc.title={update:'Updating',start:'Starting',pair:'Pairing'}[rpRunMode(a,st.start)]+' the agent on '+(a.name||a.address)+'. This takes about a minute.';c.appendChild(uc);}
       else if(upWait){var wc=el('span','rp-chip info','Update queued');wc.setAttribute('data-rp-waiting',a.id);wc.title='Waits until the current copy round finishes, then updates by itself.';c.appendChild(wc);}
       else if(rpNeedsUpdate(a)){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';c.appendChild(oc);var ub=rpUpdateButton(a);ub.classList.add('dp-fix');c.appendChild(ub);}};
     var table=el('table','vm-table rp-jobs dp-table'),thead=el('thead'),hr=el('tr'),tbody=el('tbody');tbody.id='rpRows';
@@ -26108,7 +26110,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         var keyWrong=rpKeyWrong(a),why='',raw='';if(keyWrong){why='This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key. Pair again fixes it.'+(strictOn()?' Its other consoles are removed, because Stricter security is on.':'');lead.appendChild(rpRepairButton(a));}
         else if(!live.reachable&&live.error){why=rpAwayText(a);raw=live.error+(live.hint?' '+live.hint:'');if(!why){why=raw;raw='';}}else if(live.reachable&&live.lastStop){why='Earlier: '+live.lastStop;}
         var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];
-        if(up.running===a.id){why=(why?why+' ':'')+'Updating the agent to this console\'s version now; its jobs carry on after.';}
+        if(up.running===a.id){why=(why?why+' ':'')+{update:'Updating the agent to this console\'s version now; its jobs carry on after.',start:'Starting the agent service now; its jobs carry on after.',pair:'Pairing the agent with this console now; its jobs carry on after.'}[rpRunMode(a,silent)];}
         else if((up.waiting||{})[a.id]){why=(why?why+' ':'')+'Agent update waits until the copy round ends, then updates by itself (asked '+fmtWhen(up.waiting[a.id].at)+').';}
         else if(!keyWrong&&(upErr||rpNeedsUpdate(a))){why=(why?why+' ':'')+(upErr?(live.reachable?'Not updated: ':'The last try did not work: ')+upErr:'Agent '+(live.version||'')+' is older than this console ('+((latestState&&latestState.appVersion)||'')+').');lead.appendChild(rpUpdateButton(a));}
         if(why){var wn=el('div','rp-card-note');if(raw){wn.textContent=why;detailFold(wn,raw,'rpagent|'+a.id);}else{shortInto(wn,why);}f.appendChild(wn);}
@@ -26250,6 +26252,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpPairBody(host,port,user,password,remember,held){var b={hosts:host,user:user,password:password,remember:!!remember};if(held){b.held=true;}var n=Number(port||trimText(byId('rpPort').value)||44390);if(n){b.port=n;}return b;}
   // Start agent only starts the service; no program is sent (rule 553).
   function rpStartBody(mode,b){if(mode==='start'){b.start=true;}return b;}
+  // What runs on an agent now: what was asked for here, else what its state says.
+  function rpRunMode(a,start){var p=rpPairPending;if(p&&p.agentId===a.id&&/^(update|start|pair)$/.test(p.mode||'')){return p.mode;}return a.live&&a.live.reachable?'update':(start?'start':'pair');}
   function rpMarkPushStarted(host,mode,agentId,user,deferred,why){
     var dl=vmArr(deferred);
     if(dl.length){
@@ -37440,6 +37444,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var waves=[];list.forEach(function(r){if(waves.indexOf(r.wave||0)<0){waves.push(r.wave||0);}});waves.sort(function(a,b){return a-b;});
     return {list:list,start:start,groups:waves.map(function(w,i){return {wave:w,count:list.filter(function(r){return (r.wave||0)===w;}).length,at:new Date(start.getTime()+i*stagger*60000)};})};
   }
+  // What the person must know before the tick, in the window itself: with tick
+  // boxes no second question comes (rule 581).
+  function asCutNotes(list,at){
+    var plan=list.filter(function(r){return r.kind==='plan';}),off=vmOffNetworkText(plan.map(function(r){return r.vm;})),held=at?plan.filter(function(r){return r.state==='paused';}).map(function(r){return r.name;}):[];
+    return (off?[off]:[]).concat(held.length?['Paused: '+held.slice(0,6).join(', ')+(held.length>6?' and '+(held.length-6)+' more':'')+'. A cutover at a set time does not start until you press Resume.']:[]);
+  }
   function asFormSync(){
     var busy=asBusy||asBulkRunning();
     if(asForm==='install'){byId('asInstRun').disabled=busy||!trimText(byId('asInstHosts').value)||(asState&&asState.isAdministrator===false&&byId('asInstPlatform').value==='windows'&&!trimText(byId('asInstUser').value)&&false);}
@@ -37449,6 +37459,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var t=asCutTimes(),n=t.list.length,at=byId('asCutWhen').value==='at';byId('asCutAtField').classList.toggle('hidden',!at);
       var pv=byId('asCutPreview');pv.textContent='';
       if(!at||!isNaN(t.start.getTime())){t.groups.forEach(function(g,i){pv.appendChild(el('li','',(g.wave?'Wave '+g.wave:'No wave')+': '+vmPlural(g.count,'server')+' '+(i===0&&!at?'now':'at '+mpTime(g.at.toISOString()))));});}
+      var notes=asCutNotes(t.list,at).join(' ');if(byId('asCutNotes').textContent!==notes){byId('asCutNotes').textContent=notes;}byId('asCutNotes').classList.toggle('hidden',!notes);
       byId('asCutConfirmLabel').textContent='Type '+n+' (the number of servers) to confirm';
       byId('asCutRun').textContent=at?'Schedule cutover':'Cut over now';
       byId('asCutRun').disabled=busy||!n||!cfmOk(byId('asCutConfirm'),String(n),asKeys('cutover').join(','))||(at&&isNaN(t.start.getTime()));
@@ -38350,7 +38361,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('asCutRun').addEventListener('click',function(){
     var t=asCutTimes(),n=String(t.list.length),body={staggerMinutes:Number(byId('asCutStagger').value)||0,confirm:cfmVal(byId('asCutConfirm'),n)};
     if(byId('asCutWhen').value==='at'){if(isNaN(t.start.getTime())){vmSetStatus('asStatus','Choose the date and time of the first wave.',true);return;}body.at=t.start.toISOString();}
-    cfmAsk({names:t.list.map(function(r){return r.name;}),title:'Cut over '+vmPlural(t.list.length,'server'),text:['Each server is cut over through its own job or plan, wave by wave'+(body.at?', starting at '+mpTime(body.at):', starting now')+'. Replication jobs stop the listed services and send a last verified round; plan VMs are shut down and created on Hyper-V.'].concat(vmOffNetworkText(t.list.filter(function(r){return r.kind==='plan';}).map(function(r){return r.vm;}))||[]),button:body.at?'Schedule cutover':'Cut over now'},function(){asRun('cutover',body);});
+    cfmAsk({names:t.list.map(function(r){return r.name;}),title:'Cut over '+vmPlural(t.list.length,'server'),text:['Each server is cut over through its own job or plan, wave by wave'+(body.at?', starting at '+mpTime(body.at):', starting now')+'. Replication jobs stop the listed services and send a last verified round; plan VMs are shut down and created on Hyper-V.'].concat(asCutNotes(t.list,!!body.at)),button:body.at?'Schedule cutover':'Cut over now'},function(){asRun('cutover',body);});
   });
   byId('asTestRun').addEventListener('click',function(){var act=asForm,n=asApplies(act).length;cfmAsk({names:asApplies(act).map(function(r){return r.name;}),title:(act==='test'?'Start test VMs for ':'End the tests of ')+vmPlural(n,'server'),text:[act==='test'?'Each server gets a test VM named SERVER-TEST, one after another. Production is not changed.':'Each test VM and its test disks are removed, and syncs carry on.'],button:act==='test'?'Start test VMs':'End tests'},function(){asRun(act,{testSwitch:act==='test'?byId('asTestSwitch').value:'',confirm:cfmVal(byId('asTestConfirm'),String(n))});});});
   byId('asBulkStop').addEventListener('click',function(){request('POST','/api/servers',{action:'stop'},function(err){if(err){vmSetStatus('asStatus',err,true);}else{vmSetStatus('asStatus','Stopping after the server in progress.',false);}});});
@@ -43029,7 +43040,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // Windows never answered: find out why before another fix-up is tried.
     if(f.state==='failed'&&f.noWindows&&c.planId&&c.pv&&mpDiagHasVM(c.pv)){var dg=c.pv.diag||{},known=!!(dg.at&&!dg.error&&Date.parse(dg.at)>=(Date.parse(f.finished)||0)),up=known&&vmArr(dg.findings).some(function(x){return x.code==='running';}),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
       it.state='fail';it.text=acFirst(f.message);
-      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show why it does not start','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
+      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
       return it;}
     it.state=f.state==='failed'?'fail':'todo';it.text=acFirst(f.message)||'Not fixed up.';it.action=next(f.state==='failed'?'Fix up again':'Fix up now');return it;
   }
