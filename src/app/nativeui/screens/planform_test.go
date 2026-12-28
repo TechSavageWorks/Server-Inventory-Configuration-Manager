@@ -74,9 +74,15 @@ func TestPlanForm(t *testing.T) {
 	q.drain(func() bool { return s.loaded })
 
 	// Change settings.
+	u.Resize(ui.Size{W: 1366, H: 400})
+	s.bodyScroll.Offset = 40
 	s.openForm(true)
 	q.drain(func() bool { return s.form != nil })
 	f := s.form
+	if u.Layout(); s.formBox.Offset != 40 {
+		t.Fatal("Change on a card far down opens the form as far down", s.formBox.Offset)
+	}
+	s.formBox.Offset = 0
 	if f.Title.Text != "Change the settings of Head Office" || f.Create.Text != "Save settings" || f.pick != nil || !s.detail.Hidden {
 		t.Fatal("edit form", f.Title.Text, f.Create.Text)
 	}

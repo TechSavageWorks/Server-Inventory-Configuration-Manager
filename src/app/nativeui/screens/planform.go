@@ -740,6 +740,10 @@ func (s *PlanSettings) openForm(edit bool) {
 	}
 	s.formSeq++
 	seq := s.formSeq
+	down := 0.0
+	if edit {
+		down = s.bodyScroll.Offset
+	}
 	s.form = nil
 	s.formBox.Hidden = true
 	s.formWait.Text, s.formWait.Tone, s.formWait.Hidden = "Loading the plan's settings…", ui.ToneMuted, false
@@ -790,7 +794,9 @@ func (s *PlanSettings) openForm(edit bool) {
 			s.form = NewPlanForm(s, plan, st, g, nil)
 			s.formBox.Content = s.form
 			s.formBox.Children = []ui.Widget{s.form}
-			s.formBox.Offset = 0
+			// The plan and its form share one scrolling body in the page, so
+			// Change on a card far down opens the form as far down.
+			s.formBox.Offset = down
 			s.formBox.Hidden = false
 			s.apply()
 			s.relayout()
@@ -816,7 +822,9 @@ func (s *PlanSettings) openForm(edit bool) {
 func (s *PlanSettings) closeForm() {
 	s.formSeq++
 	s.form = nil
+	down := s.formBox.Offset
 	s.formBox.Hidden, s.formWait.Hidden = true, true
 	s.apply()
+	s.bodyScroll.Offset = down
 	s.relayout()
 }
