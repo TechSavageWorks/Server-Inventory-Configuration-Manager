@@ -1853,7 +1853,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  // Rule 586.
  await check('Plan settings: a plan keeps its own networks, shows them, and changes them for itself only',async()=>{const f=await fixture(browser);try{
-  const vm=(id,name)=>({id,name,wave:0,state:'ready',seeded:true,failures:0}),plan=(id,name,vms,networks)=>({id,name,server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:{total:vms.length,waiting:0,copying:0,ready:vms.length,testing:0,scheduled:0,done:0,failed:0},vms,networks});
+  const vm=(id,name)=>({id,name,wave:0,state:'ready',seeded:true,failures:0}),plan=(id,name,vms,networks)=>({id,name,server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[],fixUp:true,fixUpOffline:true,startVms:true},throttle:'no limit',summary:{total:vms.length,waiting:0,copying:0,ready:vms.length,testing:0,scheduled:0,done:0,failed:0},vms,networks});
   f.plans.plans=[plan('p1','Wave 1',[vm('vm-app01','APP01')],[{source:'VM-Servers',sourceVlan:'20',targetName:'External',targetVlan:'20'}]),plan('p2','Wave 2',[vm('vm-sql01','SQL01')])];
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   // A later migration left the shared network map on Not connected.
@@ -1868,6 +1868,14 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Nothing changed: the networks are not sent.
   await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
   let up=f.planCalls.filter(c=>c.body.action==='update').pop().body;assert.equal(up.id,'p1');assert(!('networks' in up));
+  // Rule 590: a save keeps the fix-up without an account; a plan that lost it says so in its settings and before the cutover.
+  assert.equal(up.settings.fixUpOffline,true,'a save keeps the fix-up without an account');
+  delete f.plans.plans[0].settings.fixUpOffline;
+  await f.page.waitForFunction(()=>/Need a guest account/.test(document.querySelector('[data-mp-set="fixup"]').textContent),null,{timeout:15000});
+  await f.page.locator('[data-mp-set="fixup"] [data-mp-setedit]').click();await f.page.waitForSelector('#mpNew:not(.hidden)');
+  assert.equal(await f.page.locator('#mpFixUpOffline').isChecked(),false);await f.page.locator('#mpFixUp').uncheck();assert(await f.page.locator('#mpFixUpOffline').isDisabled());
+  await f.page.locator('#mpFixUp').check();await f.page.locator('#mpFixUpOffline').check();await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
+  up=f.planCalls.filter(c=>c.body.action==='update').pop().body;assert(up.settings.fixUp&&up.settings.fixUpOffline);
   await f.page.locator('#mpEdit').click();await row.locator('.mp-net-off').check();assert(await row.locator('.mp-net-switch').isDisabled());
   await f.page.waitForTimeout(1300);assert(await row.locator('.mp-net-off').isChecked(),'a poll does not take the choice back');
   await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
@@ -3092,6 +3100,19 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The step that waits is the next step in Tasks, not Log (rule 550).
   {const fix=(await pane.locator('.ac-steps .primary-button').first().textContent()).trim();await f.page.waitForFunction(l=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&b.getAttribute('data-label')===l;},fix);}
   await f.page.screenshot({path:out+'/details-pane-servers-1440x1000.png'});
+  // On for minutes without an answer from Windows: say so, and offer the check while the fix-up still waits (rule 588).
+  {const was=Object.assign({},f.state.vmware.fixups[0]);
+   Object.assign(f.state.vmware.fixups[0],{state:'waiting',started:now,lastTry:'DC01 has been on for 120 s; Windows in it has not answered yet'});
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.textContent.includes('Waiting for Windows to start')&&x.querySelector('[data-check-now]')&&!x.querySelector('[data-ac-diagnose]');});
+   f.state.vmware.fixups[0].lastTry='DC01 has been on for 420 s; Windows in it has not answered yet';
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]'),b=document.querySelector('#asPane .dp-task-primary');return x&&x.textContent.includes('Windows in it has not answered')&&x.querySelector('[data-ac-diagnose]')&&b&&b.getAttribute('data-label')==='Diagnose start problem';});
+   // Off: nothing goes on until it is started (rule 589).
+   Object.assign(f.state.vmware.fixups[0],{started:new Date(Date.now()-600000).toISOString(),lastTry:'DC01 is Off'});
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]'),b=document.querySelector('#asPane .dp-task-primary');return x&&x.textContent.includes('DC01 is off')&&x.querySelector('[data-ac-startnew]')&&b&&b.getAttribute('data-label')==='Start the new VM';});
+   f.plans.plans[0].vms[0].diag={at:now,error:'The old VM of DC01 is on. Two servers with the same name and address must not run at the same time, so the new VM was not started.'};
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.textContent.includes('The old VM of DC01 is on.')&&x.querySelector('[data-ac-startnew]');});
+   delete f.plans.plans[0].vms[0].diag;
+   f.state.vmware.fixups[0]=was;}
   // Windows never answered the fix-up: the way on is to find out why (rule 578).
   Object.assign(f.state.vmware.fixups[0],{noWindows:true,finished:now,message:'Windows is not running in DC01.'});
   await f.page.locator('#asPane [data-ac-diagnose]').first().click({timeout:15000});
@@ -9445,6 +9466,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagSecureBoot');i++){await f.page.waitForTimeout(100);}
   const sb=f.planCalls.find(c=>c.body.action==='diagSecureBoot');assert(sb&&sb.body.confirm==='APP01',JSON.stringify(sb&&sb.body));
+  f.plans.plans[0].vms[0]=Object.assign({},base,{diag:{at:new Date().toISOString(),level:'info',headline:'The new VM is off.',findings:[{code:'off',level:'info',fix:'start',say:'The new VM is off.'}]}});
+  await f.page.locator('#asPane [data-mp-diagstart]').click({timeout:15000});await dialog.waitFor({state:'visible'});
+  assert((await dialog.innerText()).includes('old VM must stay off'),'the dialog says that the old VM stays off');
+  await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagStart');i++){await f.page.waitForTimeout(100);}
+  const st=f.planCalls.find(c=>c.body.action==='diagStart');assert(st&&st.body.confirm==='APP01'&&st.body.vmIds[0]==='vm-a',JSON.stringify(st&&st.body));
   await layoutAt(f,'Diagnose start problem');
  }finally{await f.close();}});
  await check('Migration plans: a cutover with no room on its node says what the VM needs and each host has free, and starts it on a node with room with one confirmation',async()=>{const f=await fixture(browser);try{
@@ -11422,6 +11449,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Rule 586: the plan itself says it, also while another server is shown in Discovery.
   {const was=f.plans.plans;f.plans.plans=[{id:'px',name:'Wave X',server:'hv-old',paused:false,settings:{},summary:{total:1},vms:[{id:'vm-10',name:'DC01',state:'ready',offNetwork:true}]}];
    await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});
+   // Rule 590: no guest account and no fix-up from the host. A setting of the VM's own counts first.
+   f.plans.plans[0].settings={fixUp:true,startVms:true};delete f.plans.plans[0].vms[0].offNetwork;
+   await f.page.waitForFunction(()=>/^DC01 won't get its IP settings back by itself: no guest administrator account is held/.test(document.querySelector('#asCutNotes').textContent),null,{timeout:15000});
+   f.plans.plans[0].vms[0].overrides={fixUpOffline:true};await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='',null,{timeout:15000});
    f.plans.plans=was;await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='',null,{timeout:15000});}
   {f.vm.inventory=vmwareInventoryFixture();f.vm.inventory.vms[0].id='vm-10';f.vm.inventory.vms[0].name='DC01';f.vm.inventory.vms[0].nics.forEach(n=>{n.notConnecting=true;});f.vm.plan=vmwarePlanFixture();f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1});
    await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});}
@@ -14017,6 +14048,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.evaluate(()=>document.querySelector('[data-rp-view="agents"]').click());await p.locator('#rpAgents tr[data-dp-id="agent:ag1"] td').nth(0).click();
   await p.waitForFunction(()=>/Nothing is copied now: the agent on OAK is not answering/.test(document.querySelector('#rpPane .rp-card-note').innerText)&&!/i\/o timeout/.test(document.querySelector('#rpPane .rp-card-note').innerText),null,{timeout:15000});
   assert(await p.locator('#rpPane .primary-button[data-rp-start]').count()===1&&await p.locator('#rpPane .primary-button[data-rp-a-new]').count()===0,'Start agent is the main button');
+  // While another request runs, a press on Start agent does nothing, so it is gray like the buttons beside it.
+  {let go;const held=new Promise(r=>{go=r;});await p.route('**/api/repl/agent',async r=>{await held;await r.fallback();},{times:1});
+   const all=()=>[...document.querySelectorAll('[data-rp-start]')].map(b=>b.disabled);
+   await p.evaluate(()=>document.querySelector('[data-rp-refresh]').click());
+   const on=await p.evaluate(all);assert(on.length&&on.every(x=>x),'Start agent waits for the running request: '+on);go();
+   await p.waitForFunction(()=>[...document.querySelectorAll('[data-rp-start]')].every(b=>!b.disabled),null,{timeout:15000});}
   // Rule 553: Start agent asks only for a start, and its message says so.
   await p.locator('#rpPane .dp-tasks [data-label="Start agent"]').click();for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='push');i++){await p.waitForTimeout(100);}
   assert.equal(f.replCalls.filter(c=>c.action==='push').at(-1).body.start,true);

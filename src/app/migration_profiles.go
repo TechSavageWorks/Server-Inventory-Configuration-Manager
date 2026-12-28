@@ -33,11 +33,14 @@ type migrationProfileOptions struct {
 	EjectMedia       bool `json:"ejectMedia"`
 	DisconnectSource bool `json:"disconnectSource"`
 	FixUp            bool `json:"fixUp"`
-	NewIdentity      bool `json:"newIdentity,omitempty"`
-	KeepIdentity     bool `json:"keepIdentity,omitempty"`
-	KeepTimeSync     bool `json:"keepTimeSync,omitempty"`
-	TrustRoleCBT     bool `json:"trustRoleCBT,omitempty"`
-	SkipRoleGate     bool `json:"skipRoleGate,omitempty"`
+	// FixUpOffline is nil in profiles saved before 3.6.111: on, as in New
+	// migration (rule 590).
+	FixUpOffline *bool `json:"fixUpOffline,omitempty"`
+	NewIdentity  bool  `json:"newIdentity,omitempty"`
+	KeepIdentity bool  `json:"keepIdentity,omitempty"`
+	KeepTimeSync bool  `json:"keepTimeSync,omitempty"`
+	TrustRoleCBT bool  `json:"trustRoleCBT,omitempty"`
+	SkipRoleGate bool  `json:"skipRoleGate,omitempty"`
 }
 
 type migrationProfile struct {

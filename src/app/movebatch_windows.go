@@ -1234,7 +1234,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			return
 		}
 		err = runner.BeginRollbackAction(input.ID, input.VMIDs[0], input.Action == "migrateAgain")
-	case "diagnose", "diagBootTest", "diagEndBootTest", "diagTurnOff", "diagNewIdentity", "diagSecureBoot":
+	case "diagnose", "diagBootTest", "diagEndBootTest", "diagTurnOff", "diagNewIdentity", "diagSecureBoot", "diagStart":
 		// Diagnose start problem (movebatch_diagnose.go). Checking and the
 		// boot test change nothing on the new VM or the copies; turning a
 		// VM whose Windows is not running off and giving it its own
@@ -1243,7 +1243,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			fail(http.StatusBadRequest, "Choose one VM.")
 			return
 		}
-		if input.Action == "diagTurnOff" || input.Action == "diagNewIdentity" || input.Action == "diagSecureBoot" {
+		if input.Action == "diagTurnOff" || input.Action == "diagNewIdentity" || input.Action == "diagSecureBoot" || input.Action == "diagStart" {
 			name := ""
 			plans, _, _ := runner.View()
 			for _, p := range plans {
@@ -1273,6 +1273,8 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			err = runner.BeginDiagIdentity(input.ID, input.VMIDs[0])
 		case "diagSecureBoot":
 			err = runner.BeginDiagSecureBoot(input.ID, input.VMIDs[0])
+		case "diagStart":
+			err = runner.BeginDiagStart(input.ID, input.VMIDs[0])
 		}
 	case "checkLeftover":
 		// Look for a VM under the new VM's name now (read only,

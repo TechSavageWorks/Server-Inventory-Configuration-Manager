@@ -183,6 +183,7 @@ const (
 	mbDiagStepCleanup  = "cleanup"
 	mbDiagStepIdentity = "identity"
 	mbDiagStepSecure   = "secureboot"
+	mbDiagStepStart    = "start"
 
 	// mbBootTestWait is how long the boot test waits for Windows.
 	mbBootTestWait = 10 * time.Minute
@@ -201,6 +202,7 @@ type mbDiagTarget interface {
 	BootTestEnd(ctx context.Context, plan *mbPlan, bt *mbBootTest, log func(string)) error
 	DiagNewIdentity(ctx context.Context, plan *mbPlan, vm *mbVM, id, guid, serial string) ([]string, error)
 	DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error
+	DiagStart(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error
 }
 
 // mbDiagBusy is true while a diagnosis step runs.
@@ -366,7 +368,11 @@ func mbDiagJudge(plan *mbPlan, vm *mbVM, d *mbDiag) {
 		}
 		switch {
 		case state == "off":
-			add(mbDiagFinding{Code: "off", Level: "info", Say: "The new VM is off."})
+			x := mbDiagFinding{Code: "off", Level: "info", Say: "The new VM is off."}
+			if !mbDiagLinuxSecureBoot(f) && vm.State == mbDone && !mbRolledBackHeld(vm) {
+				x.Fix, x.FixLabel = "start", "Start the new VM"
+			}
+			add(x)
 		case mbDiagHeartbeatOK(f.Heartbeat):
 			add(mbDiagFinding{Code: "running", Level: "ok", Say: "Windows is running on the new VM.",
 				Evidence: "Hyper-V's heartbeat answers (" + f.Heartbeat + "), so Windows started. If something else is wrong, open the VM's console or its fix-up."})
@@ -677,6 +683,8 @@ func mbDiagText(d *mbDiag) string {
 		return "Giving the new VM its own hardware ID"
 	case mbDiagStepSecure:
 		return "Correcting the new VM's Secure Boot"
+	case mbDiagStepStart:
+		return "Starting the new VM"
 	}
 	return ""
 }
@@ -720,6 +728,42 @@ func (r *mbRunner) BeginDiagSecureBoot(id, vmID string) error {
 		}
 		if vm.Diag == nil || !mbDiagLinuxSecureBoot(vm.Diag.Facts) {
 			return "check " + vm.Name + " first"
+		}
+		return ""
+	})
+}
+
+// mbOldVMOff refuses to start a new VM unless its old VM, asked on its own
+// host just now, is off: two servers with one name and address must never
+// run together. An older reading is not enough, because someone can have
+// started the old VM since (rule 589).
+func mbOldVMOff(name, server string, read vmOldVMRead, err error) error {
+	const both = "Two servers with the same name and address must not run at the same time, so the new VM was not started. "
+	switch {
+	case errors.Is(err, errMBOldVMNoSignIn):
+		return errors.New("The app can't see whether the old VM of " + name + " is off, because " + server + " is not open. " + both + "Read " + server + " in Discovery, then start the new VM.")
+	case err != nil:
+		return errors.New("The app can't see whether the old VM of " + name + " is off: " + strings.TrimSuffix(err.Error(), ".") + ". " + both + "Check that " + server + " can be reached, then start the new VM.")
+	case read.Missing || strings.EqualFold(read.PowerState, "poweredOff"):
+		return nil
+	case strings.EqualFold(read.PowerState, "poweredOn"):
+		return errors.New("The old VM of " + name + " is on. " + both + "Shut the old VM down on " + server + ", then start the new one.")
+	}
+	return errors.New("The old VM of " + name + " is not off (" + vmNonEmpty(read.PowerState, "its state is not known") + "). " + both + "Turn the old VM off on " + server + ", then start the new one.")
+}
+
+// BeginDiagStart starts a new VM that is off after its cutover (rule 589).
+func (r *mbRunner) BeginDiagStart(id, vmID string) error {
+	return r.beginDiag(id, vmID, mbDiagStepStart, func(vm *mbVM) string {
+		switch why := mbDiagRefusal(vm); {
+		case why != "":
+			return why
+		case mbRolledBackHeld(vm):
+			return vm.Name + " is rolled back, so its new VM is not started"
+		case vm.State != mbDone:
+			return vm.Name + " is not cut over yet, so its new VM is not started"
+		case mbBootTestHolds(vm):
+			return "a boot test of " + vm.Name + " is still there; remove it first"
 		}
 		return ""
 	})
@@ -846,6 +890,12 @@ func (r *mbRunner) runDiag(target mbDiagTarget, plan *mbPlan, vm *mbVM, step str
 		log("Setting the Secure Boot of the new VM " + vm.Name + " up for Windows, then starting it.")
 		if err = target.DiagSecureBoot(ctx, plan, vm, mbDiagVMID(vm)); err == nil {
 			r.record(vm.Name, plan.Name, vmActionDone, "Set the new VM's Secure Boot up for Windows and started it.")
+			err = read(false)
+		}
+	case mbDiagStepStart:
+		log("Starting the new VM " + vm.Name + ", which is off.")
+		if err = target.DiagStart(ctx, plan, vm, mbDiagVMID(vm)); err == nil {
+			r.record(vm.Name, plan.Name, vmActionDone, "Started the new VM, which was off.")
 			err = read(false)
 		}
 	case mbDiagStepIdentity:
@@ -1174,6 +1224,20 @@ if ([string]$vm.State -ne 'Off') {
     Hyper-V\Stop-VM -VM $vm -TurnOff -Force
 }
 `, vmPSQuote(strings.ToLower(id)), vmPSQuote(name), int(mbDiagStartGrace/time.Second))
+}
+
+// mbDiagStartScript starts the VM with this ID and name. A VM that is on
+// already stays as it is; a paused or saved one is not touched.
+func mbDiagStartScript(id, name string) string {
+	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+Import-Module Hyper-V
+$vm = Hyper-V\Get-VM -Id %s -ErrorAction SilentlyContinue
+if (-not $vm) { throw 'The new VM is not on this host; nothing was changed.' }
+if ($vm.Name -ne %s) { throw ('The VM with this ID is now named ' + $vm.Name + '; nothing was changed.') }
+$state = [string]$vm.State
+if ($state -eq 'Off') { Hyper-V\Start-VM -VM $vm -ErrorAction Stop }
+elseif ($state -ne 'Running' -and $state -ne 'Starting') { throw ('The new VM is ' + $state + ', not off; nothing was changed.') }
+`, vmPSQuote(strings.ToLower(id)), vmPSQuote(name))
 }
 
 // mbBootTestStateScript reads the boot test VM's state and heartbeat.

@@ -432,7 +432,7 @@ func (c cliRun) plan(args cliArgs) cliOutcome {
 		o.body["skipped"] = skipped
 		return o
 	}
-	settings := mbSettings{SyncMinutes: 60, Concurrency: 2, KeepMAC: true, StartVMs: true, DisconnectSource: true, EjectMedia: true, FixUp: true}
+	settings := mbSettings{SyncMinutes: 60, Concurrency: 2, KeepMAC: true, StartVMs: true, DisconnectSource: true, EjectMedia: true, FixUp: true, FixUpOffline: true}
 	if name := args.values["profile"]; name != "" {
 		answer, fail := c.call("plan", "GET", "/api/profiles", nil)
 		if fail != nil {
@@ -464,7 +464,7 @@ func (c cliRun) plan(args cliArgs) cliOutcome {
 func mbSettingsFromProfile(p migrationProfile) mbSettings {
 	o := p.Options
 	return mbSettings{SyncMinutes: p.SyncMinutes, Concurrency: p.Concurrency, Throttle: p.Throttle, CopyRoot: p.CopyRoot, VMFolder: p.VMFolder, TestSwitch: p.TestSwitch,
-		KeepMAC: o.KeepMAC, StartVMs: o.StartVMs, Cluster: o.Cluster, Quiesce: o.Quiesce, EjectMedia: o.EjectMedia, DisconnectSource: o.DisconnectSource, FixUp: o.FixUp, NewIdentity: o.NewIdentity, KeepIdentity: o.KeepIdentity, KeepTimeSync: o.KeepTimeSync, TrustRoleCBT: o.TrustRoleCBT, SkipRoleGate: o.SkipRoleGate}
+		KeepMAC: o.KeepMAC, StartVMs: o.StartVMs, Cluster: o.Cluster, Quiesce: o.Quiesce, EjectMedia: o.EjectMedia, DisconnectSource: o.DisconnectSource, FixUp: o.FixUp, FixUpOffline: o.FixUpOffline == nil || *o.FixUpOffline, NewIdentity: o.NewIdentity, KeepIdentity: o.KeepIdentity, KeepTimeSync: o.KeepTimeSync, TrustRoleCBT: o.TrustRoleCBT, SkipRoleGate: o.SkipRoleGate}
 }
 
 func (c cliRun) planAction(command string, args cliArgs) cliOutcome {

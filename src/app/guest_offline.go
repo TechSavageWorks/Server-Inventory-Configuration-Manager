@@ -116,12 +116,30 @@ func guestOfflineRepairCause(log string) string {
 
 // guestOfflinePoll is what the host reads from the VM's data exchange.
 type guestOfflinePoll struct {
-	Found  bool   `json:"found"`
-	State  string `json:"state"`
-	Value  string `json:"value"`
-	KVP    bool   `json:"kvp"`
-	Error  string `json:"error"`
-	Uptime int64  `json:"uptime"`
+	Found bool   `json:"found"`
+	State string `json:"state"`
+	Value string `json:"value"`
+	KVP   bool   `json:"kvp"`
+	Error string `json:"error"`
+	// Uptime is the VM's, not Windows': a VM that hangs at its firmware
+	// counts too. Guest says that Windows itself has answered.
+	Uptime int64 `json:"uptime"`
+	Guest  bool  `json:"guest"`
+}
+
+// waiting is the line the fix-up shows while the VM has not reported yet.
+func (poll guestOfflinePoll) waiting(name, run string) string {
+	switch {
+	case poll.State != "Running":
+		return name + " is " + poll.State
+	case guestOfflineStarted(poll.Value, run):
+		return fmt.Sprintf("Windows has been running for %d s; the fix-up has started inside it and has not finished yet", poll.Uptime)
+	case !poll.KVP:
+		return "Hyper-V data exchange is not available for " + name
+	case !poll.Guest:
+		return fmt.Sprintf("%s has been on for %d s; Windows in it has not answered yet", name, poll.Uptime)
+	}
+	return fmt.Sprintf("Windows has been running for %d s; no report yet", poll.Uptime)
 }
 
 // guestOfflineCompact is the guest's report, short enough for data exchange.
@@ -518,7 +536,7 @@ try { $of.state = [string](Hyper-V\Get-VM -Id $ofId).State } catch { }
 func guestOfflinePollScript(id, name, report string) string {
 	b := &strings.Builder{}
 	fmt.Fprintf(b, "$ErrorActionPreference = 'Stop'\n$ofId = %s\n$ofName = %s\n", vmPSQuote(id), vmPSQuote(name))
-	b.WriteString(`$of = @{ found = $false; state = ''; value = ''; kvp = $false; error = ''; uptime = 0 }
+	b.WriteString(`$of = @{ found = $false; state = ''; value = ''; kvp = $false; guest = $false; error = ''; uptime = 0 }
 try {
     Import-Module Hyper-V -ErrorAction Stop
     $vm = Hyper-V\Get-VM -Id $ofId -ErrorAction SilentlyContinue
@@ -528,6 +546,7 @@ try {
         if (-not $kvp) { $kvp = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_KvpExchangeComponent -Filter ("SystemName='" + $ofId + "'") -ErrorAction SilentlyContinue }
         if ($kvp) {
             $of.kvp = $true
+            $of.guest = @(@($kvp.GuestIntrinsicExchangeItems) | Where-Object { $_ }).Count -gt 0
             # Guest-written values arrive as GuestExchangeItems. Builds before
             # 3.4.18 wrote to the Auto key, so the intrinsic items are read too.
             foreach ($item in @(@($kvp.GuestExchangeItems) + @($kvp.GuestIntrinsicExchangeItems) | Where-Object { $_ })) {
