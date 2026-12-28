@@ -533,12 +533,41 @@ func rbStopHint(rec rbRecord, options rbOptions) string {
 	return "Turn it off where it runs, then roll back again."
 }
 
+// rbLostNameRecord finds the record of an old VM's rename that the cutover's
+// record does not name: up to 3.6.108 a roll back that began during the rename
+// lost it, and then looked for the VM by its own name only (rule 584). Only a
+// rename of this VM from this name after its cutover counts. Renaming back does
+// nothing when the VM has its own name.
+func rbLostNameRecord(rec rbRecord, folder string) string {
+	if rec.Source.NameRecord != "" || rec.Source.VMID == "" || rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && !kvmAgentless(rec.Source.Kind) {
+		return ""
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return ""
+	}
+	found, at := "", time.Time{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "-name.json") {
+			continue
+		}
+		file := filepath.Join(folder, entry.Name())
+		mark, err := vmReadMarkRecord(file, rec.Source.VMID)
+		if err != nil || mark.VM != rec.Source.Name || mark.Time.Before(rec.CutoverAt) || mark.Time.Before(at) {
+			continue
+		}
+		found, at = file, mark.Time
+	}
+	return found
+}
+
 // rbStartHelp is what to do when the old VM did not start.
 func rbStartHelp(rec rbRecord) []string {
+	renamed := " (or " + vmMigratedPrefix + rec.Source.Name + "; then rename it back first)"
 	switch rec.Source.Kind {
 	case "vmware":
 		steps := []string{
-			"Open " + vmNonEmpty(rec.Source.Server, "vCenter") + " in the vSphere Client and find " + rec.Source.Name + ".",
+			"Open " + vmNonEmpty(rec.Source.Server, "vCenter") + " in the vSphere Client and find " + rec.Source.Name + renamed + ".",
 			"If vSphere asks whether the VM was moved or copied, answer I moved it (its files never moved).",
 			"Edit its settings: each network adapter should have Connect at power on ticked, on the same port group as before the cutover.",
 			"Power it on and check it answers on its usual address.",
@@ -557,7 +586,7 @@ func rbStartHelp(rec rbRecord) []string {
 	case "hyperv":
 		return []string{
 			"Open Hyper-V Manager (or Failover Cluster Manager) for " + vmNonEmpty(rec.Source.Server, "the source host") + ".",
-			"Find " + rec.Source.Name + " and check its network adapters are on the same switch as before.",
+			"Find " + rec.Source.Name + renamed + " and check its network adapters are on the same switch as before.",
 			"Start it and check it answers on its usual address.",
 		}
 	}

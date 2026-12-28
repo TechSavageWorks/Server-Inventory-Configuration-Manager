@@ -292,6 +292,11 @@ func (r *mbRunner) update(id, vmID string, change func(*mbVM)) {
 func mbRollbackInterrupted(plans []*mbPlan) {
 	for _, plan := range plans {
 		for _, vm := range plan.VMs {
+			// A start problem found before the last cutover is about an
+			// earlier new VM (plans of 3.6.108 and before still hold it).
+			if d := vm.Diag; d != nil && d.Step == "" && d.BootTest == nil && vm.RolledBack != nil && !vm.RolledBack.Again.IsZero() && d.At.Before(vm.RolledBack.Again) {
+				vm.Diag = nil
+			}
 			if vm.RolledBack != nil && vm.RolledBack.Step != "" {
 				vm.RolledBack.Step, vm.RolledBack.Percent = "", 0
 				vm.RolledBack.Error = "the application stopped before it finished; try again"

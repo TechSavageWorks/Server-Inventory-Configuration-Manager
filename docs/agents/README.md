@@ -763,3 +763,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [581](rules/581-590.md#rule-581) | What the person must know stands beside the tick |
 | [582](rules/581-590.md#rule-582) | A VM that is off never counts as "uses DHCP" |
 | [583](rules/581-590.md#rule-583) | After Migrate again, an earlier roll back is history |
+| [584](rules/581-590.md#rule-584) | A roll back and the rename of the old VM never overlap |
+| [585](rules/581-590.md#rule-585) | A plan uses the network map of its own source server |
