@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,27 @@ func TestFixUpWaitKeepsWhatTheVMAnswered(t *testing.T) {
 	board.Tried("DC02", "later")
 	if got := board.Get("DC02"); got.LastTry != reason {
 		t.Fatal("only a waiting fix-up keeps answers")
+	}
+}
+
+// A last read taken while a VM was cut over still shows the name it had then.
+// After a roll back the plan copies it again without a new read of the host.
+func TestARolledBackVMIsKnownByEitherName(t *testing.T) {
+	for _, read := range []string{"APP01", vmMigratedName("APP01"), libvirtMigratedName("APP01"), proxmoxMigratedName("APP01")} {
+		if !vmSameOrMigrated(read, "APP01") {
+			t.Fatalf("%q was not taken for APP01", read)
+		}
+	}
+	for _, read := range []string{"APP02", vmMigratedName("APP02"), "APP01-old", ""} {
+		if vmSameOrMigrated(read, "APP01") {
+			t.Fatalf("%q was taken for APP01", read)
+		}
+	}
+	source, err := os.ReadFile("movebatch_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), "m.Name = vm.Name\n\t\t\treturn inventory, m, nil") {
+		t.Fatal("the copy must compare the plan's own name with the live VM")
 	}
 }

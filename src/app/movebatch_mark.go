@@ -48,6 +48,14 @@ func vmMigratedName(name string) string {
 	return out
 }
 
+// vmSameOrMigrated reports whether the name in the last read is the VM's own
+// or the one a cutover gave it. A roll back puts the own name back without a
+// new read of the host, so the last read can still show the other one. The
+// copy itself compares the name the VM has at that moment.
+func vmSameOrMigrated(read, name string) bool {
+	return read == name || read == vmMigratedName(name) || read == libvirtMigratedName(name) || read == proxmoxMigratedName(name)
+}
+
 // vmMigratedNote is the note put first in the old VM's annotation.
 func vmMigratedNote(name, target string, at time.Time) string {
 	return fmt.Sprintf("MIGRATED %s by %s: %s now runs as a new VM on %s. Do not power this VM on, or two copies of the server run at once. Roll back in %s renames this VM back and removes this note.",

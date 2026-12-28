@@ -230,9 +230,10 @@ func (t *mbHostTarget) machine(plan *mbPlan, vm *mbVM) (*vmInventory, vmMachine,
 	}
 	for _, m := range inventory.VMs {
 		if m.ID == vm.ID {
-			if m.Name != vm.Name {
+			if !vmSameOrMigrated(m.Name, vm.Name) {
 				return nil, vmMachine{}, fmt.Errorf("the VM with this ID is now called %q; take it out of the plan and add it again", m.Name)
 			}
+			m.Name = vm.Name
 			return inventory, m, nil
 		}
 	}

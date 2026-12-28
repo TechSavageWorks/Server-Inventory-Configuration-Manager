@@ -7882,6 +7882,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/checked again at/.test(document.querySelector('#nwChecksHead').textContent));
    assert(Math.abs(y-await f.page.locator('#nwChecks').evaluate(e=>e.getBoundingClientRect().top))<1,'Recheck moves nothing');
    await f.page.locator('#nwFixAll').click();assert((await f.page.locator('#migrateConfirmTickLabel').textContent()).includes('every snapshot of 1 VM'),'Fix all removes snapshots through the usual confirmation');await f.page.locator('#migrateDialogCancel').click();}
+  // A connected network left without a switch is amber, never only a green line.
+  {const where=async sw=>{while((await f.page.locator('#nwStepper .wz-stepper-item.current').textContent())!=='2Where'){await f.page.locator('#nwBack').click();}
+    await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption(sw);while(!(await f.page.locator('.nw-checks').count())){await f.page.locator('#nwNext').click();}};
+   assert((await f.page.locator('.nw-checks').textContent()).includes('Every network has a switch'));
+   await where({label:'Not connected'});const w=await f.page.locator('#nwChecks > li.warn').allTextContents();assert(w.some(t=>t.includes('VM-Servers is set to Not connected')&&t.includes('no network')),w.join('|'));
+   assert(!(await f.page.locator('.nw-checks').textContent()).includes('Every network has a switch'));await where('Isolated');}
   await f.page.locator('#nwSnapshots').click();assert(await f.page.locator('#migrateDialog').isVisible());assert(!await f.page.locator('#migrateConfirmInput').isVisible());assert((await f.page.locator('#migrateConfirmTickLabel').textContent()).includes('every snapshot of 1 VM'));assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateDialogCancel').click();
   f.vm.inventory.vms[1].snapshots=[];f.state.vmware.inventorySerial=2;
   await f.page.waitForFunction(()=>!document.querySelector('#nwSnapshots'),null,{timeout:15000});
