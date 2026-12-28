@@ -48,23 +48,25 @@ import (
 
 // mbDiagFacts is what the host says about the new VM.
 type mbDiagFacts struct {
-	Found         bool     `json:"found"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	State         string   `json:"state"`
-	Heartbeat     string   `json:"heartbeat"`
-	UptimeSeconds int64    `json:"uptimeSeconds"`
-	Generation    int      `json:"generation"`
-	SecureBoot    bool     `json:"secureBoot"`
-	Template      string   `json:"template"`
-	TPM           bool     `json:"tpm"`
-	Processors    int      `json:"processors"`
-	MemoryMB      int64    `json:"memoryMB"`
-	BIOSGUID      string   `json:"biosGuid"`
-	BIOSSerial    string   `json:"biosSerial"`
-	Checkpoints   []string `json:"checkpoints"`
-	Clustered     bool     `json:"clustered"`
-	Disks         []struct {
+	Found         bool   `json:"found"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	State         string `json:"state"`
+	Heartbeat     string `json:"heartbeat"`
+	UptimeSeconds int64  `json:"uptimeSeconds"`
+	Generation    int    `json:"generation"`
+	SecureBoot    bool   `json:"secureBoot"`
+	Template      string `json:"template"`
+	// OS is the old VM's operating system family, when it is known.
+	OS          string   `json:"os,omitempty"`
+	TPM         bool     `json:"tpm"`
+	Processors  int      `json:"processors"`
+	MemoryMB    int64    `json:"memoryMB"`
+	BIOSGUID    string   `json:"biosGuid"`
+	BIOSSerial  string   `json:"biosSerial"`
+	Checkpoints []string `json:"checkpoints"`
+	Clustered   bool     `json:"clustered"`
+	Disks       []struct {
 		Path       string `json:"path"`
 		Controller string `json:"controller"`
 		Number     int    `json:"number"`
@@ -151,7 +153,7 @@ type mbDiagFinding struct {
 	Say      string `json:"say"`
 	Evidence string `json:"evidence,omitempty"`
 	// Fix names a button of the diagnosis box: turnOff, bootTest,
-	// newIdentity, rollback, endBootTest.
+	// newIdentity, secureBoot, rollback, endBootTest.
 	Fix      string `json:"fix,omitempty"`
 	FixLabel string `json:"fixLabel,omitempty"`
 }
@@ -160,7 +162,7 @@ type mbDiagFinding struct {
 type mbDiag struct {
 	At time.Time `json:"at"`
 	// Step is what runs now: read, disk, turnoff, boottest, watch,
-	// cleanup, identity; "" when nothing runs.
+	// cleanup, identity, secureboot; "" when nothing runs.
 	Step     string          `json:"step,omitempty"`
 	Started  time.Time       `json:"started,omitempty"`
 	Facts    *mbDiagFacts    `json:"facts,omitempty"`
@@ -180,6 +182,7 @@ const (
 	mbDiagStepWatch    = "watch"
 	mbDiagStepCleanup  = "cleanup"
 	mbDiagStepIdentity = "identity"
+	mbDiagStepSecure   = "secureboot"
 
 	// mbBootTestWait is how long the boot test waits for Windows.
 	mbBootTestWait = 10 * time.Minute
@@ -197,6 +200,7 @@ type mbDiagTarget interface {
 	BootTestState(ctx context.Context, plan *mbPlan, bt *mbBootTest) (state, heartbeat string, err error)
 	BootTestEnd(ctx context.Context, plan *mbPlan, bt *mbBootTest, log func(string)) error
 	DiagNewIdentity(ctx context.Context, plan *mbPlan, vm *mbVM, id, guid, serial string) ([]string, error)
+	DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error
 }
 
 // mbDiagBusy is true while a diagnosis step runs.
@@ -355,6 +359,11 @@ func mbDiagJudge(plan *mbPlan, vm *mbVM, d *mbDiag) {
 		add(x)
 	} else {
 		state := strings.ToLower(f.State)
+		if mbDiagLinuxSecureBoot(f) {
+			add(mbDiagFinding{Code: "secureboot", Level: "fail", Say: "The new VM's Secure Boot is set up for Linux, so it refuses to start Windows.",
+				Evidence: "Its Secure Boot template is " + f.Template + "; Windows needs " + secureBootWindows + ". The copy is not the problem, and nothing has to be copied again.",
+				Fix:      "secureBoot", FixLabel: "Correct Secure Boot and start it"})
+		}
 		switch {
 		case state == "off":
 			add(mbDiagFinding{Code: "off", Level: "info", Say: "The new VM is off."})
@@ -662,6 +671,8 @@ func mbDiagText(d *mbDiag) string {
 		return "Removing the boot test VM"
 	case mbDiagStepIdentity:
 		return "Giving the new VM its own hardware ID"
+	case mbDiagStepSecure:
+		return "Correcting the new VM's Secure Boot"
 	}
 	return ""
 }
@@ -688,6 +699,23 @@ func (r *mbRunner) BeginDiagTurnOff(id, vmID string) error {
 		}
 		if mbDiagHeartbeatOK(f.Heartbeat) || f.UptimeSeconds < int64(mbDiagStartGrace/time.Second) {
 			return "Windows is running or still starting on " + vm.Name + ", so it is not turned off; shut it down from inside Windows"
+		}
+		return ""
+	})
+}
+
+// BeginDiagSecureBoot sets the new VM's Secure Boot up for Windows and
+// starts it, only when the last check found it set up for Linux (rule 577).
+func (r *mbRunner) BeginDiagSecureBoot(id, vmID string) error {
+	return r.beginDiag(id, vmID, mbDiagStepSecure, func(vm *mbVM) string {
+		if why := mbDiagRefusal(vm); why != "" {
+			return why
+		}
+		if vm.RolledBack != nil {
+			return vm.Name + " is rolled back, so its new VM is not started"
+		}
+		if vm.Diag == nil || !mbDiagLinuxSecureBoot(vm.Diag.Facts) {
+			return "check " + vm.Name + " first"
 		}
 		return ""
 	})
@@ -809,6 +837,12 @@ func (r *mbRunner) runDiag(target mbDiagTarget, plan *mbPlan, vm *mbVM, step str
 			r.record(vm.Name, plan.Name, vmActionDone, "Turned off the new VM to read its disk; Windows was not running.")
 			set(func(d *mbDiag) { d.Step = mbDiagStepRead })
 			err = read(true)
+		}
+	case mbDiagStepSecure:
+		log("Setting the Secure Boot of the new VM " + vm.Name + " up for Windows, then starting it.")
+		if err = target.DiagSecureBoot(ctx, plan, vm, mbDiagVMID(vm)); err == nil {
+			r.record(vm.Name, plan.Name, vmActionDone, "Set the new VM's Secure Boot up for Windows and started it.")
+			err = read(false)
 		}
 	case mbDiagStepIdentity:
 		guid, serial, gerr := mbDiagNewIdentity()

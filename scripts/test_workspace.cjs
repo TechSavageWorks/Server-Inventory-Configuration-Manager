@@ -1830,6 +1830,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#cfmDialogGo').click();await f.page.locator('#nwStep').getByText('may sign in to WEB01 until the application closes').waitFor();
   assert.deepEqual(f.trustCalls,[{server:'WEB01'}]);
   await f.page.waitForTimeout(1300);assert(await f.page.locator('#nwStep').getByText('may sign in to WEB01').isVisible(),'the answer stays while the page polls');
+  // The red text and the button give way to the answer (rule 576).
+  assert.equal(await fix.count(),0);assert.equal(await f.page.locator('#nwStep .msg-say').count(),0,'the refusal is gone once the sign-in is allowed');
  }finally{await f.close();}});
  // Rule 544.
  await check('Small faults of 3.6.88: hours follow the clock, a saved plan keeps its name, and nothing is offered that has no effect',async()=>{const f=await fixture(browser);try{
@@ -7084,6 +7086,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('[data-rp-repair="ag1"]',{timeout:15000});
   await f.page.locator('[data-rp-repair="ag1"]').first().click();
   await f.page.waitForFunction(()=>document.querySelector('#rpPairDialog').open);
+  const pairHint=await f.page.locator("#rpPairUser").evaluate(e=>{const c=document.createElement("canvas").getContext("2d");c.font=getComputedStyle(e).font;return {text:c.measureText(e.placeholder).width,box:e.clientWidth}});
+  assert.ok(pairHint.text<=pairHint.box,`the account hint is cut off: ${JSON.stringify(pairHint)}`);
   assert.equal(await f.page.locator('#rpPairUser').inputValue(),'CORP\\driveadmin','Pair again fills driveAccount for an IP-addressed agent');
   assert(await f.page.locator('#rpPairRemember').isChecked(),'Remember it is ticked by default');
   await f.page.locator('#rpPairPass').fill('Fict1onal!');
@@ -8462,7 +8466,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // A refused install says why with its fix, and the server's name is back in the box (rule 575).
   Object.assign(f.repl,{pushing:false,serial:1,pushLog:['raw'],pushResults:[{host:'app02.example.com',ok:false,error:'Connecting to remote server app02.example.com failed with the following error message : The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting.'}]});
   await f.page.locator('#nwSrvInstResults [data-err-fix="trust"]').waitFor({state:'visible',timeout:15000});assert.equal(await f.page.locator('#nwSrvHosts').inputValue(),'app02.example.com');
-  assert.equal(await f.page.locator('.nw-push-log').count(),0,'the raw log is not the answer');assert(await f.page.locator('#nwSrvInstall').isEnabled());await f.page.locator('#nwSrvHosts').fill('');
+  assert.equal(await f.page.locator('.nw-push-log').count(),0,'the raw log is not the answer');
+  // Allowed: the answer replaces the refusal and stays when a poll draws the results again (rule 576).
+  await f.page.locator('#nwSrvInstResults [data-err-fix="trust"]').click();await f.page.waitForSelector('#cfmDialog[open]');await f.page.locator('#cfmDialogGo').click();
+  await f.page.locator('#nwSrvInstResults .msg-ok').waitFor();f.repl.serial=7;await f.page.waitForTimeout(2500);
+  assert.match(await f.page.locator('#nwSrvInstResults .msg-ok').textContent(),/may sign in to app02\.example\.com/);assert.equal(await f.page.locator('#nwSrvInstResults [data-err-fix="trust"]').count(),0);
+  assert(await f.page.locator('#nwSrvInstall').isEnabled());await f.page.locator('#nwSrvHosts').fill('');
   Object.assign(f.repl,{pushing:false,serial:2,pushLog:[],pushResults:[]});
   await f.page.locator('#nwSrvSetup').click();await f.page.waitForFunction(()=>document.querySelector('[data-tool="replicate"]').getAttribute('aria-pressed')==='true');
   assert(await f.page.locator('#rpSetup').getAttribute('open')!==null);assert(await f.page.locator('#rpManual').getAttribute('open')!==null);
@@ -9384,6 +9393,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagNewIdentity');i++){await f.page.waitForTimeout(100);}
   const id=f.planCalls.find(c=>c.body.action==='diagNewIdentity');assert(id&&id.body.confirm==='APP01',JSON.stringify(id&&id.body));
+  f.plans.plans[0].vms[0]=Object.assign({},base,{diag:{at:new Date().toISOString(),level:'fail',headline:'Secure Boot on the new VM is set up for Linux, so Windows cannot start.',
+   findings:[{code:'secureboot',level:'fail',fix:'secureBoot',say:'Secure Boot on the new VM is set up for Linux, so Windows cannot start.',evidence:'Template: MicrosoftUEFICertificateAuthority.',do:'Correct Secure Boot and start it.'}]}});
+  await f.page.locator('#asPane [data-mp-diagsb]').click({timeout:15000});await dialog.waitFor({state:'visible'});
+  assert((await dialog.innerText()).includes('fix-up'),'the dialog says that the fix-up runs');
+  await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagSecureBoot');i++){await f.page.waitForTimeout(100);}
+  const sb=f.planCalls.find(c=>c.body.action==='diagSecureBoot');assert(sb&&sb.body.confirm==='APP01',JSON.stringify(sb&&sb.body));
   await layoutAt(f,'Diagnose start problem');
  }finally{await f.close();}});
  await check('Migration plans: a cutover with no room on its node says what the VM needs and each host has free, and starts it on a node with room with one confirmation',async()=>{const f=await fixture(browser);try{
@@ -13262,6 +13278,13 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    await f.page.waitForSelector('#restoreTargetNote:not(.hidden) #restoreTargetCheck:not(.hidden)',{timeout:10000});
    assert.equal(await f.page.locator('#restorePackagePath').textContent(),latest);assert.equal(await f.page.locator('#restoreTargetNoteText').textContent(),'The package isn\u2019t checked for TL-NEW yet.');
    assert(await f.page.locator('#restoreReviewButton').isDisabled());assert((await f.page.locator('#restoreReviewButton').getAttribute('title')).startsWith('Check the package first.'));
+   if(s.status==='idle'){
+    // Ticked kinds without a check say which step is missing; the live move counts its own picks (rule 576).
+    const foot=()=>f.page.locator('#restoreSelectionSummary').textContent(),kind=f.page.locator('input[data-restore-cat="accounts"]');
+    await kind.check();assert.equal(await foot(),'Check the package again to use what you ticked.');
+    await f.page.locator('#restoreFromLive').check();assert.equal(await foot(),'No items selected.');
+    await f.page.locator('#restoreFromPackage').check();assert.equal(await foot(),'Check the package again to use what you ticked.');await kind.uncheck();assert.equal(await foot(),'No items selected.');
+   }
   }
   await f.page.locator('#restoreTargetCheck').click();await f.page.waitForSelector('#restoreSummary:not(.hidden) .restore-component',{timeout:10000});
   assert.equal(f.restoreCalls.scan[1].packagePath,latest);assert(await f.page.locator('#restoreTargetNote').isHidden());
