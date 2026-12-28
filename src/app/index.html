@@ -19048,8 +19048,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });}
     plan=restoreSelectedPlan();plan.forEach(function(entry){count+=entry.items.length;});
     renderRestorePasswords(scan,plan);syncRestoreCats();
-    if(restoreScanOther()){count=0;}
-    byId('restoreSelectionSummary').textContent=count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
+    var other=!!restoreScanOther();
+    byId('restoreSelectionSummary').textContent=other?(count?'These items are from the last check. Check again first.':'No items selected.'):count?(count===1?'1 item':count+' items')+' in '+(plan.length===1?'1 component':plan.length+' components')+' selected.':'No items selected.';
     updateRestoreButtons();
   }
   function updateRestoreButtons(){
@@ -25713,6 +25713,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rpPairPending=null;
     if(match.waiting){notice(match.host+' is copying now, so its agent is updated in the next pause between two rounds. That happens by itself.',false);}
     else if(match.ok){notice((p.mode==='update'?'Agent updated on ':(p.mode==='start'?'Agent started on ':'Paired again with '))+match.host+'.',false);}
+    else if(p.mode==='start'&&!document.querySelector('dialog[open]')){
+      // The small window says why and takes another account (rule 563).
+      rpPairOpen(p.host,p.port||'',p.user||'','start',p.agentId);vmSetStatus('rpPairStatus','Start agent failed. '+(match.error||'See the setup log.'),true);
+    }
     else{notice((p.mode==='update'?'Agent update failed on ':(p.mode==='start'?'Start agent failed on ':'Pair again failed on '))+match.host+': '+(match.error||'see the setup log.'),true);}
   }
   function renderRpPush(s){
@@ -26148,16 +26152,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var held=rpHeldFor(host);
       if(held){rpPairPushHeld(host,port,held,mode,agentId);return;}
       var du=rpDriveAccountFor(host)||rpDriveUserFor(host)||rpLastDomainAccount(host);
+      // Starting tries the current sign-in first, also outside a domain, where
+      // the same account on both computers is enough (rules 551, 563).
+      if(mode==='start'){
+        vmSetStatus('rpPushStatus','Starting the agent on '+host+'\u2026',false);
+        rpPost('/api/repl/push',rpStartBody(mode,rpPairBody(host,port,'','',false,false)),'rpPushStatus',function(err,data){
+          if(err){rpPairOpen(host,port,du,mode,agentId);vmSetStatus('rpPairStatus',String(err),true);return;}
+          rpMarkPushStarted(host,mode,agentId,'',data&&data.deferred);
+          if(rpPairPending){rpPairPending.port=port;rpPairPending.user=du;}
+        });return;
+      }
       if(du||signInLocalNote()){rpPairOpen(host,port,du,mode,agentId);return;}
-    }
-    // The current sign-in is enough here: only the service is started, so the
-    // form for a new server stays closed (rule 563).
-    if(mode==='start'&&os!=='linux'&&!rpNeedsDomain(os)){
-      vmSetStatus('rpPushStatus','Starting the agent on '+host+'\u2026',false);
-      rpPost('/api/repl/push',rpStartBody(mode,rpPairBody(host,port,'','',false,false)),'rpPushStatus',function(err,data){
-        if(err){rpPairOpen(host,port,'',mode,agentId);vmSetStatus('rpPairStatus',String(err),true);return;}
-        rpMarkPushStarted(host,mode,agentId,'',data&&data.deferred);
-      });return;
     }
     rpSetupOpen();
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
@@ -38488,7 +38493,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // otherwise send every adapter to a switch that does not exist.
     var planned=entry&&trimText(entry.targetName)?entry.targetName:'',known=(!sw.length&&!nwSwitchesRead())||sw.some(function(s){return s.name.toLowerCase()===planned.toLowerCase();});
     // Adapters that are off on the old host stay off, and so does a network set to Not connected.
-    if(!(planned&&known)&&(net.name===vmUnconnectedNetwork||(entry&&!planned&&entry.notConnected))){return {sw:'',vlan:entry&&trimText(entry.targetVlan)||(net.vlan&&net.vlan!=='0'?net.vlan:'')};}
+    if(!(planned&&known)&&(net.name===vmUnconnectedNetwork||(entry&&!planned&&entry.notConnected))){return {sw:'',kept:net.name!==vmUnconnectedNetwork,vlan:entry&&trimText(entry.targetVlan)||(net.vlan&&net.vlan!=='0'?net.vlan:'')};}
     var target=planned&&known?planned:(same?same.name:(ext.length===1?ext[0].name:null));
     return {sw:target,vlan:entry&&trimText(entry.targetVlan)?entry.targetVlan:(net.vlan&&net.vlan!=='0'?net.vlan:'')};
   }
@@ -38578,7 +38583,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(missing.length&&nwSwitchList().length){add('block',missing.map(function(n){return n.name+' maps to switch '+nwMap(n).sw;}).join('; ')+', which '+nwHostName()+' does not have. Choose one of its switches in Where.','where');}
     if(!unmapped.length&&!missing.length&&nwNetworks().some(function(n){return !!nwMap(n).sw;})&&!nwSwitchList().length){
       add('unknown','The host switch list is unavailable. Verify the selected switches in Where.','where');
-    }else if(!unmapped.length&&!missing.length){add('ok','Every network has a switch '+nwHostName()+' has, or is left not connected on purpose.');}
+    }else if(!unmapped.length&&!missing.length){
+      // A connected VM can end up without a network by a choice kept from an earlier plan, so that is never only a green line.
+      var off=nwNetworks().filter(function(n){return n.name!==vmUnconnectedNetwork&&!nwMap(n).sw;});
+      if(off.length){add('warn',off.map(function(n){return n.name;}).join(', ')+(off.length===1?' is':' are')+' set to Not connected'+(off.some(function(n){return nwMap(n).kept;})?', as in an earlier plan':'')+'. After the cutover the new VMs have no network there. Choose a switch in Where if they need one.','where');}
+      else{add('ok','Every network has a switch '+nwHostName()+' has. Adapters that are not connected now stay that way.');}
+    }
     if(nw.cluster){var onCsv=function(p){return /^[A-Za-z]:\\ClusterStorage\\[^\\]+/i.test(p);};add(onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'ok':'block',onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'The copied disks folder and the VM configuration folder are both on a Cluster Shared Volume, so the VMs can be highly available.':'High availability needs the copied disks folder and the VM configuration folder both on a Cluster Shared Volume (C:\\ClusterStorage\\...).');}
     if(nwRemote()&&(nwSystemFolder(nw.copyRoot)||nwSystemFolder(nw.vmFolder))){add('block','A folder chosen in Where is inside a system folder of '+nwHvrName()+', and no copy may go there. Choose another one.','where');}
     var need=Math.round(nwUsedBytes()*1.05),vol=nwFreeFor(nw.copyRoot||nwStorage().vhdPath);
@@ -38809,12 +38819,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // one, Discovery's KVM read asks for it.
     var kvmPlatform=srcKvmPlatforms[(c&&c.serverType)||e.serverType||''];
     if(kvmPlatform){
-      if(c&&c.account&&c.signedIn){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/kvmsource',{platform:kvmPlatform,host:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('kvmread','connecting','Reading '+e.server+' again.');});return;}
+      if(c&&c.account&&c.signedIn){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/kvmsource',{platform:kvmPlatform,host:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}srcSay(id,'',false);vmMarkRunning('kvmread','connecting','Reading '+e.server+' again.');});return;}
       srcSay(id,'Read '+e.server+' again in Discovery, KVM platforms: its account is kept only while this application runs.',true);return;}
     if(e.kind==='hyperv'){var acct=c&&c.account||'',me=String(latestState&&latestState.signedInAccount||'').toLowerCase();
-      if(!acct||acct.toLowerCase()===me){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/hyperv',{host:e.server,user:'',password:'',onlyThisHost:false},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('hyperv','connecting','Reading Hyper-V host '+e.server+' again.');});return;}
+      if(!acct||acct.toLowerCase()===me){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/hyperv',{host:e.server,user:'',password:'',onlyThisHost:false},null,function(err){if(err){srcSay(id,err,true);return;}srcSay(id,'',false);vmMarkRunning('hyperv','connecting','Reading Hyper-V host '+e.server+' again.');});return;}
       srcState.connect=id;srcState.kind='hyperv';srcState.host=e.server;srcSay(id,'Type the password for '+acct+' to read '+e.server+' again.',false);srcRefreshAll();return;}
-    if(c&&c.account&&(c.signedIn||vmRememberedFor(v,e.server,c.account))){srcState.connectFrom=id;srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/connect',{server:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('connect','connecting','Reading '+e.server+' again.');});return;}
+    if(c&&c.account&&(c.signedIn||vmRememberedFor(v,e.server,c.account))){srcState.connectFrom=id;srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/connect',{server:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}srcSay(id,'',false);vmMarkRunning('connect','connecting','Reading '+e.server+' again.');});return;}
     srcState.connect=id;srcState.kind='vsphere';srcState.server=e.server;srcSay(id,'Sign in to read '+e.server+' again.',false);srcRefreshAll();var f=byId(id+'SrcUser');if(f){f.focus();}
   }
   function srcSay(id,text,error){srcState.msg=text;srcState.msgFor=id;var n=byId(id+'SourceStatus');if(n){n.textContent=text||'';n.className='migrate-inline-status'+(error?' error':'');}}
@@ -40812,7 +40822,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var p=vmArr(nwAs&&nwAs.summary&&nwAs.summary.plans).filter(function(x){return x.id===s.planChoice;})[0];
     return p?'Add to plan: '+p.name:'Add to chosen plan';
   }
+  // The servers whose install failed go back into the box, so a fix is one press away.
+  function nwSrvPushEnded(){
+    var s=nw.srv;if(!s.sent||!rpState||rpState.pushing||!vmArr(rpState.pushResults).length){return;}
+    s.sent=false;if(!trimText(s.hosts)){s.hosts=vmArr(rpState.pushResults).filter(function(r){return !r.ok&&!r.waiting;}).map(function(r){return r.host;}).join(', ');}
+  }
   function renderNwSrvWhat(box){
+    nwSrvPushEnded();
     if(!nwAs){box.appendChild(el('div','vm-note','Reading the servers this console knows…'));return;}
     if(nwAs.error){box.appendChild(el('div','restore-alert warning',nwAs.error));}
     var cands=nwSrvCandidates(),s=nw.srv,isLin=(s.platform==='linux');
@@ -40859,7 +40875,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var row2=el('div','migrate-row'),inst=el('button','secondary-button',(rpState&&rpState.pushing&&s.watch)?'Installing…':'Install or pair the agent');inst.type='button';inst.id='nwSrvInstall';inst.disabled=!!(rpState&&rpState.pushing)||!trimText(s.hosts);row2.appendChild(inst);
     var setup=el('button','link-button','Or set it up on the server itself');setup.type='button';setup.id='nwSrvSetup';row2.appendChild(setup);var lin=el('button','link-button','Open in Jobs');lin.type='button';lin.setAttribute('data-nw-console','');row2.appendChild(lin);box.appendChild(row2);
     var msg=el('div','migrate-inline-status'+(s.instError?' error':''),s.instError||'');msg.id='nwSrvInstStatus';msg.setAttribute('role','status');box.appendChild(msg);
-    if(s.watch&&rpState){var lines=vmArr(rpState.pushLog);if(lines.length){var log=el('pre','log-view nw-push-log',lines.slice(-12).join('\n'));box.appendChild(log);}}
+    if(s.watch&&rpState){var lines=vmArr(rpState.pushLog),ended=rpState.pushing?[]:vmArr(rpState.pushResults);
+      if(ended.length){var ul=el('ul','vm-findings');ul.id='nwSrvInstResults';ended.forEach(function(r){ul.appendChild(pushResultItem(r,{account:function(){var o=byId('nwSrvSignInOther');if(o&&!o.checked){o.click();}var u=byId('nwSrvUser');if(u){u.focus();}}}));});box.appendChild(ul);}
+      else if(lines.length){var log=el('pre','log-view nw-push-log',lines.slice(-12).join('\n'));box.appendChild(log);}}
   }
   function nwSrvFindAgents(){
     var s=nw.srv;s.findBusy=true;s.findErr=false;s.findMsg='Looking for agents on this network…';renderNw();
@@ -40885,7 +40903,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!body.hosts){if(done){done();}return;}s.instError='';nwSrvPw='';if(pwi){pwi.value='';}
     request('POST','/api/repl/push',body,function(err){
       if(err){s.instError=err;renderNw();if(done){done(err);}return;}
-      s.watch=true;s.hosts='';if(rpState){rpState.pushing=true;}rpRefresh();renderNw();if(done){done();}
+      s.watch=true;s.sent=true;s.hosts='';if(rpState){rpState.pushing=true;}rpRefresh();renderNw();if(done){done();}
     });
   }
   function nwSrvRecvKey(){var r=nw.srv.receiver;return [trimText(r.address).toLowerCase(),vmThumbHex(r.thumbprint),trimText(r.code)].join('|');}
@@ -41767,7 +41785,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.id==='nwPickShown'){var boxes=byId('nwVmList').querySelectorAll('.nw-vm-table [data-nw-pick]:not(:disabled)');for(var bi=0;bi<boxes.length;bi++){if(t.checked){nw.picks[boxes[bi].getAttribute('data-nw-pick')]=true;}else{delete nw.picks[boxes[bi].getAttribute('data-nw-pick')];}}renderNwVmList();return;}
     if(t.hasAttribute('data-nw-pick')){if(t.checked){nw.picks[t.getAttribute('data-nw-pick')]=true;}else{delete nw.picks[t.getAttribute('data-nw-pick')];}renderNwVmList();return;}
     if(t.id==='nwPickBy'){if(t.value){nwPickBy(t.value);}t.value='';return;}
-    if(t.hasAttribute('data-nw-switch')){var name=t.getAttribute('data-nw-switch'),vl=t.closest('tr').querySelector('[data-nw-vlan]'),cur=nw.net[name]||{vlan:vl?vl.value:''},val=t.value;cur.auto=false;cur.sw=val==='\u0000'?null:(val==='\u0001'?'':val);if(cur.sw===null){delete nw.net[name];}else{nw.net[name]=cur;}renderNwNav();return;}
+    if(t.hasAttribute('data-nw-switch')){var name=t.getAttribute('data-nw-switch'),vl=t.closest('tr').querySelector('[data-nw-vlan]'),cur=nw.net[name]||{vlan:vl?vl.value:''},val=t.value;cur.auto=false;cur.kept=false;cur.sw=val==='\u0000'?null:(val==='\u0001'?'':val);if(cur.sw===null){delete nw.net[name];}else{nw.net[name]=cur;}renderNwNav();return;}
     if(t.hasAttribute('data-nw-startmode')){nw.startMode=t.value;renderNw();return;}
     if(t.hasAttribute('data-nw-wavemode')){nw.waveMode=t.value;nw.waves={};if(t.value==='suggest'){nwSuggestWaves();return;}if(t.value==='rolling'){nwUseRolling();return;}renderNw();return;}
     if(t.hasAttribute('data-nw-wave')){nw.waves[t.getAttribute('data-nw-wave')]=Number(t.value);renderNw();return;}
@@ -42874,7 +42892,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.rolledBack&&v.state!=='done'){td.appendChild(el('div','vm-note','Rolled back '+mpTime(v.rolledBack.at)+'; migrating again since '+mpTime(v.rolledBack.again)+'.'));}
     if(!v.live&&(v.held||v.waiting)){var hd=el('div','mp-held',v.held||v.waiting);td.appendChild(hd);if(v.held){var po=el('button','link-button','Production protection settings');po.type='button';po.setAttribute('data-pg-open','1');hd.appendChild(document.createTextNode(' '));hd.appendChild(po);}}
     var pp0=mpPlanOfVM(v)||{};
-    if(v.state!=='done'&&(pp0.paused||v.paused)){td.appendChild(el('div','mp-held mp-paused',pp0.paused?'Paused with the whole plan '+pp0.name+' (every VM in it). Resume on this row carries on with this VM only.':'Paused by itself. The rest of the plan '+(pp0.name||'')+' carries on.'));}
+    if(v.state!=='done'&&(pp0.paused||v.paused)){td.appendChild(el('div','mp-held mp-paused',pp0.paused?'Paused with the whole plan '+pp0.name+' (every VM in it). Resume on this row carries on with this VM only.':vmArr(pp0.vms).some(function(x){return x!==v&&x.state!=='done'&&!x.paused;})?'Paused by itself. The rest of the plan '+(pp0.name||'')+' carries on.':'Paused. Resume carries on with it.'));}
     if(v.cutoverBlocked){var cb=el('div','mp-held mp-cutblocked',v.cutoverBlocked);if(pp0.paused||v.paused){var rc=el('button','secondary-button','Resume and cut over now');rc.type='button';rc.setAttribute('data-mp-resumecut',v.id);rc.title='Resumes '+v.name+' alone and starts its cutover now';cb.appendChild(document.createTextNode(' '));cb.appendChild(rc);}td.appendChild(cb);}
     if(mpMissed(v)){td.appendChild(missedCutBox(missedCutText(v.cutoverMissed),mpCanCut(v),function(b){b.setAttribute('data-mp-misscut',v.id);},function(b){b.setAttribute('data-mp-missclear',v.id);}));}
     if(v.method==='offline'&&v.state!=='done'){var on=el('div','vm-note','Copied at its cutover, while shut down: vSphere cannot read it while it runs, so it is off for its whole copy. ');if(v.state!=='cutting'){var lv=el('button','link-button','Copy it while it runs instead');lv.type='button';lv.setAttribute('data-mp-live',v.id);lv.title='Needs VDDK for a VM with a virtual TPM';on.appendChild(lv);}td.appendChild(on);}
@@ -43534,7 +43552,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         }
         if(mpTime(v.cutoverAt)&&v.state!=='done'&&v.state!=='cutting'){
           var ccB=el('button','secondary-button','Cancel scheduled cutover');ccB.type='button';ccB.disabled=mpBusy;ccB.setAttribute('data-dp-order','48');ccB.setAttribute('data-dp-group','Actions');
-          ccB.addEventListener('click',function(){mpPost({action:'cancelCutover',id:p.id,vmIds:[v.id]},st);});
+          ccB.addEventListener('click',function(){cutAtForget('mpCutAt');mpPost({action:'cancelCutover',id:p.id,vmIds:[v.id]},st);});
           sa.appendChild(ccB);
         }
         if(!mpIsAll()||o.jobs){
@@ -43715,6 +43733,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A cutover window opened for another choice starts with an empty time, so
   // the time typed for one server is never taken for the next one.
   var cutAtFor={};
+  // A canceled schedule takes its typed time along.
+  function cutAtForget(id){cutAtFor[id]='';byId(id).value='';}
   function cutAtFresh(id,choice){if(cutAtFor[id]!==choice){cutAtFor[id]=choice;byId(id).value='';}}
   // With a time typed, Schedule is the main button, so Cut over now is never the obvious press.
   function cutTimed(nowId,atId,timed){byId(nowId).className=timed?'secondary-button':'primary-button';byId(atId).className=timed?'primary-button':'secondary-button';}
@@ -44011,7 +44031,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('mpCutSchedule').addEventListener('click',function(){if(mpViewPlan()&&byId('mpCutAt').value){mpCutAsk(fmtWhen(new Date(byId('mpCutAt').value)),function(){mpCutAll(new Date(byId('mpCutAt').value).toISOString());});}});
   byId('mpCutOpen').addEventListener('click',mpCutOpenForm);
   byId('mpCutClose').addEventListener('click',function(){actShow(byId('mpCutForm'),false);});byId('mpCutDismiss').addEventListener('click',function(){actShow(byId('mpCutForm'),false);});
-  byId('mpCutCancel').addEventListener('click',function(){var gs=mpGroups();if(gs.length){mpPostEach(gs.map(function(g){return {action:'cancelCutover',id:g.p.id,vmIds:g.ids};}),'mpStatus');}});
+  byId('mpCutCancel').addEventListener('click',function(){var gs=mpGroups();if(gs.length){cutAtForget('mpCutAt');mpPostEach(gs.map(function(g){return {action:'cancelCutover',id:g.p.id,vmIds:g.ids};}),'mpStatus');}});
   cfmBox(byId('mpConfirm'),{what:'I understand the selected VMs are shut down and cut over (now, or at the time chosen)'});
   ['mpConfirm','mpCutAt'].forEach(function(id){byId(id).addEventListener('input',syncMpButtons);});
   // Move SQL databases (rule 71). The servers are read once (read only);
