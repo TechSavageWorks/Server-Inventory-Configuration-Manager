@@ -3092,6 +3092,13 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The step that waits is the next step in Tasks, not Log (rule 550).
   {const fix=(await pane.locator('.ac-steps .primary-button').first().textContent()).trim();await f.page.waitForFunction(l=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&b.getAttribute('data-label')===l;},fix);}
   await f.page.screenshot({path:out+'/details-pane-servers-1440x1000.png'});
+  // On for minutes without an answer from Windows: say so, and offer the check while the fix-up still waits (rule 588).
+  {const was=Object.assign({},f.state.vmware.fixups[0]);
+   Object.assign(f.state.vmware.fixups[0],{state:'waiting',started:now,lastTry:'DC01 has been on for 120 s; Windows in it has not answered yet'});
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.textContent.includes('Waiting for Windows to start')&&x.querySelector('[data-check-now]')&&!x.querySelector('[data-ac-diagnose]');});
+   f.state.vmware.fixups[0].lastTry='DC01 has been on for 420 s; Windows in it has not answered yet';
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]'),b=document.querySelector('#asPane .dp-task-primary');return x&&x.textContent.includes('Windows in it has not answered')&&x.querySelector('[data-ac-diagnose]')&&b&&b.getAttribute('data-label')==='Diagnose start problem';});
+   f.state.vmware.fixups[0]=was;}
   // Windows never answered the fix-up: the way on is to find out why (rule 578).
   Object.assign(f.state.vmware.fixups[0],{noWindows:true,finished:now,message:'Windows is not running in DC01.'});
   await f.page.locator('#asPane [data-ac-diagnose]').first().click({timeout:15000});

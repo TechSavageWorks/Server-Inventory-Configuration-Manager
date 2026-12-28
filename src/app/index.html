@@ -23188,6 +23188,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // fxWindowsUp says how long Windows has run in a VM whose offline fix-up
   // has not reported yet (the host's last answer), or -1.
   function fxWindowsUp(f){var m=/Windows has been running for (\d+) s/.exec(String(f&&f.lastTry||''));return m?Number(m[1]):-1;}
+  // fxNoAnswer says how long the new VM is on without any answer from Windows, or -1.
+  function fxNoAnswer(f){var m=/ has been on for (\d+) s; Windows in it has not answered/.exec(String(f&&f.lastTry||''));return m?Number(m[1]):-1;}
   function fxRunningInside(f){return /fix-up has started inside it/.test(String(f&&f.lastTry||''));}
   function fxWaitLabel(f){return fxRunningInside(f)?'The fix-up is running inside Windows':fxWindowsUp(f)>=0?'Windows is up; waiting for the fix-up to report':'Waiting for Windows to start';}
   // Check now (2026-12-01, owner: "i'd like a manual recheck or refresh
@@ -43045,6 +43047,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // a redraw keeps them showing that they are working (every action shows
   // at once that it started, owner 2026-12-01).
   var acPending={},acClicking='';
+  // acDiagnose is the step that finds out why the new VM of a plan doesn't start: the check itself, or what it found since then. up: Windows runs after all.
+  function acDiagnose(c,since){
+    var d=c.pv.diag||{},known=!!(d.at&&!d.error&&Date.parse(d.at)>=(Date.parse(since)||0)),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
+    return {up:known&&vmArr(d.findings).some(function(x){return x.code==='running';}),action:d.step?null:known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.')};
+  }
   function acPlanPost(c,body,done){var k=acClicking;request('POST','/api/plans',Object.assign({id:c.planId,vmIds:[c.vmId]},body),function(err,data){if(k){delete acPending[k];}if(err){notice(data&&data.say?data:err,true);}else if(data&&data.message){notice(data.message);}if(done){done();}if(c.refresh){c.refresh();}});}
   function acFixItem(c){
     var v=vmwareState()||{},f=c.fx,held=!!(v.guestAuto&&v.guestAuto.hasPassword),it={key:'fixup',label:'Fixed up'};
@@ -43056,14 +43063,18 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var steps=vmArr(f.steps),check=steps.filter(function(s){return s.status==='warning'||s.status==='failed';}).length,notes=steps.filter(function(s){return s.status==='note';}).length;
     if(f.state==='waiting'){var since=mpTime(f.started)?Math.max(0,(Date.now()-new Date(f.started).getTime())/1000):0,hint=f.lastTry?vmFixWaitHint(f.lastTry):'';
       it.state='run';it.text=(fxRunningInside(f)?'Windows is up ('+mpDuration(fxWindowsUp(f))+'); the fix-up is running inside it':fxWindowsUp(f)>=0?'Windows is up ('+mpDuration(fxWindowsUp(f))+'); waiting for the fix-up inside it to report':'Waiting for Windows to start')+' ('+mpDuration(since)+' so far).'+(hint?' '+acFirst(hint):'');
-      it.action=acAct('Check now','data-check-now','fixup:'+c.name,function(){request('POST','/api/checknow',{kind:'fixup',name:c.name},function(err,data){if(err){notice(data&&data.say?data:err,true);return;}notice((data&&data.message)||'Asking again now.');});},'Asks '+c.name+' again now instead of waiting for the next try. Changes nothing.');return it;}
+      it.action=acAct('Check now','data-check-now','fixup:'+c.name,function(){request('POST','/api/checknow',{kind:'fixup',name:c.name},function(err,data){if(err){notice(data&&data.say?data:err,true);return;}notice((data&&data.message)||'Asking again now.');});},'Asks '+c.name+' again now instead of waiting for the next try. Changes nothing.');
+      // On for minutes without a word from Windows: it may hang at its start.
+      var quiet=fxNoAnswer(f),diag=quiet>=300&&c.planId&&c.pv&&mpDiagHasVM(c.pv)?acDiagnose(c,f.started):null;
+      if(diag&&!diag.up){it.state='warn';it.text=c.name+' has been on for '+mpDuration(quiet)+', but Windows in it has not answered. It may not start.';if(diag.action){it.action=diag.action;it.lead=true;}}
+      return it;}
     if(f.state==='running'){it.state='run';it.text='Putting the IP settings, drivers and disks in place.';return it;}
     if(f.state==='done'){it.state='ok';it.text=f.via==='by hand'?acFirst(f.message):('IP settings, drivers and disks are in place.'+(notes?' '+notes+' note'+(notes===1?'':'s')+' in Details.':''));return it;}
     if(f.state==='warning'){it.state='warn';it.text='Finished; '+check+' step'+(check===1?'':'s')+' to check.';it.action=acAct('Show the steps','data-ac-steps',c.name,function(){c.openDetails(true);},'Opens Details at the fix-up\'s steps');return it;}
     // Windows never answered: find out why before another fix-up is tried.
-    if(f.state==='failed'&&f.noWindows&&c.planId&&c.pv&&mpDiagHasVM(c.pv)){var dg=c.pv.diag||{},known=!!(dg.at&&!dg.error&&Date.parse(dg.at)>=(Date.parse(f.finished)||0)),up=known&&vmArr(dg.findings).some(function(x){return x.code==='running';}),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
+    if(f.state==='failed'&&f.noWindows&&c.planId&&c.pv&&mpDiagHasVM(c.pv)){var dg=acDiagnose(c,f.finished);
       it.state='fail';it.text=acFirst(f.message);
-      if(up){it.action=next('Fix up again');}else if(!dg.step){it.action=known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.');}
+      if(dg.up){it.action=next('Fix up again');}else if(dg.action){it.action=dg.action;it.lead=true;}
       return it;}
     it.state=f.state==='failed'?'fail':'todo';it.text=acFirst(f.message)||'Not fixed up.';it.action=next(f.state==='failed'?'Fix up again':'Fix up now');return it;
   }
@@ -43237,7 +43248,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var h=el('div','ac-head '+tone);h.setAttribute('data-ac-head',tone);h.setAttribute('data-ac-short',short);h.appendChild(el('strong','',head));box.appendChild(h);
     if(c.error){box.appendChild(errLine(c.error,'mp-err','acerr:'+c.key));}
     var ul=el('ul','ac-steps'),primaryGiven=false;ul.setAttribute('aria-label','After the cutover');
-    if(rcBad&&rcBad.action){primaryGiven=true;rcBad.primary=true;}
+    // A failed role check comes first, then a new VM that doesn't start.
+    var first=rcBad&&rcBad.action?rcBad:items.filter(function(i){return i.lead&&i.action;})[0];if(first){primaryGiven=true;first.primary=true;}
     items.forEach(function(i){var li=el('li','ac-step '+i.state);li.setAttribute('data-ac-step',i.key);li.setAttribute('data-ac-state',i.state);
       var label=el('span','ac-label',i.label);label.title=acStateText[i.state]||'';li.appendChild(label);
       var at=el('span','ac-text',i.text||'');
