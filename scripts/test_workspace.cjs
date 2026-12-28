@@ -1543,18 +1543,6 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.deepEqual(f.updateCalls.at(-1).body,{autoCheck:false});assert(/turned off/.test(await f.page.locator('#updAutoStatus').textContent()));
   await f.page.locator('#updPageDownload').click();await f.page.waitForTimeout(400);assert.deepEqual(f.updateCalls.at(-1).path,'/api/update/download','Download update in Settings downloads straight away');
  }finally{await f.close();}});
- await check('Settings, Updates goes back to the kept previous version after asking, and a native build says why this page opened',async()=>{const f=await fixture(browser);try{
-  f.state.update={status:'current',installedVersion:'3.6.80',canCheck:true,autoCheck:true};f.state.windowNotice='The Windows app stopped while it was opening last time.';await f.page.waitForTimeout(1300);
-  assert(await f.page.getByText('The Windows app stopped while it was opening last time.').first().isVisible());
-  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'updates');
-  assert(!await f.page.locator('#updBackRow').isVisible(),'nothing kept, nothing offered');
-  f.state.update={...f.state.update,previousVersion:'3.6.44',previousNote:'Check the Cutover times in Jobs first.'};await f.page.waitForTimeout(1300);
-  assert.equal(await f.page.locator('#updBack').textContent(),'Go back to 3.6.44…');
-  await f.page.locator('#updBack').click();const ask=await f.page.locator('#cfmDialogText').textContent();
-  assert(/puts version 3\.6\.44 back/.test(ask)&&/Check the Cutover times/.test(ask)&&/3\.6\.80 is kept/.test(ask),ask);assert.equal(f.updateCalls.length,0,'asks first');
-  await f.page.getByRole('button',{name:'Go back and restart'}).click();await f.page.waitForTimeout(400);
-  assert.deepEqual(f.updateCalls.map(c=>[c.path,!!c.body.stopCopies]),[['/api/update/back',false]]);
- }finally{await f.close();}});
  await check('Fluid density: text and spacing are full size on a 1440p screen, smaller at 1080p and smaller windows, and never below 10.5 px',async()=>{const f=await fixture(browser);try{
   const read=()=>f.page.evaluate(()=>{const cs=s=>getComputedStyle(document.querySelector(s));return {body:parseFloat(cs('body').fontSize),pad:parseFloat(cs('.card-body').paddingTop),tab:document.querySelector('.tab-button').getBoundingClientRect().height,small:Array.from(document.querySelectorAll('body *')).filter(e=>e.offsetParent&&Array.from(e.childNodes).some(x=>x.nodeType===3&&x.nodeValue.trim())&&parseFloat(getComputedStyle(e).fontSize)<10.5).length};});
   await f.page.setViewportSize({width:2560,height:1369});await f.page.waitForTimeout(100);const big=await read();
@@ -15857,5 +15845,19 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    assert.deepStrictEqual(f.dialogs,[]);
   }finally{await f.close();}
  });
+ // The native branch's own check comes last, so every part of the split run
+ // holds the same checks as on release/next and stays within its time.
+ await check('Settings, Updates goes back to the kept previous version after asking, and a native build says why this page opened',async()=>{const f=await fixture(browser);try{
+  f.state.update={status:'current',installedVersion:'3.6.80',canCheck:true,autoCheck:true};f.state.windowNotice='The Windows app stopped while it was opening last time.';await f.page.waitForTimeout(1300);
+  assert(await f.page.getByText('The Windows app stopped while it was opening last time.').first().isVisible());
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'updates');
+  assert(!await f.page.locator('#updBackRow').isVisible(),'nothing kept, nothing offered');
+  f.state.update={...f.state.update,previousVersion:'3.6.44',previousNote:'Check the Cutover times in Jobs first.'};await f.page.waitForTimeout(1300);
+  assert.equal(await f.page.locator('#updBack').textContent(),'Go back to 3.6.44…');
+  await f.page.locator('#updBack').click();const ask=await f.page.locator('#cfmDialogText').textContent();
+  assert(/puts version 3\.6\.44 back/.test(ask)&&/Check the Cutover times/.test(ask)&&/3\.6\.80 is kept/.test(ask),ask);assert.equal(f.updateCalls.length,0,'asks first');
+  await f.page.getByRole('button',{name:'Go back and restart'}).click();await f.page.waitForTimeout(400);
+  assert.deepEqual(f.updateCalls.map(c=>[c.path,!!c.body.stopCopies]),[['/api/update/back',false]]);
+ }finally{await f.close();}});
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));
