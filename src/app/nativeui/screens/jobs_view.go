@@ -130,7 +130,9 @@ type Jobs struct {
 	// note is the last action's plain answer (Install agents), shown the
 	// same way.
 	note string
-	busy bool
+	// handPlan is sdHandPlan: the plan of the row last chosen by hand.
+	handPlan string
+	busy     bool
 	// dock is the row under the details pane: how many servers are ticked
 	// and the last action on many servers (#asBar, #asBulkLine).
 	dock jobsDock
@@ -273,7 +275,13 @@ func NewJobs(api API) *Jobs {
 	j.list.More = j.rowMore
 	j.list.Empty = "Nothing here yet."
 	j.attachPlans()
-	j.list.OnSelect = func(string) { j.actErr, j.note = "", ""; j.showPane() }
+	j.list.OnSelect = func(key string) {
+		j.actErr, j.note, j.handPlan = "", "", ""
+		if r := j.byKey[key]; r.Kind == "plan" {
+			j.handPlan = r.Plan
+		}
+		j.showPane()
+	}
 	j.list.OnChecked = func() { j.showPane(); j.relayout() }
 	j.srv = ui.NewList(j.serverColumns(), func() []string {
 		keys := make([]string, len(j.groups))
@@ -1577,14 +1585,19 @@ func (j *Jobs) OpenPlanAt(id string) {
 	}
 }
 
-// openRowPlan is Plan settings above the list: the plan of the row in the
-// details pane, or else the last one used.
+// openRowPlan is Plan settings above the list: the plan of the row last
+// chosen by hand, once, or else the plan used last (rule 596).
 func (j *Jobs) openRowPlan() {
-	if r := j.byKey[j.list.Selected]; r.Kind == "plan" && r.Plan != "" {
-		j.OpenPlanAt(r.Plan)
+	id := j.handPlan
+	j.handPlan = ""
+	s := j.openPlanSettings()
+	if s == nil || id == "" {
 		return
 	}
-	j.openPlanSettings()
+	s.selected = id
+	if s.Places != nil {
+		s.Places.SetPick("plan", id)
+	}
 }
 
 // openPlanSettings opens Build & Move > Plan settings over the list.

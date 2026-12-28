@@ -180,19 +180,28 @@ func TestTheWayBackStaysWhileAFixUpRuns(t *testing.T) {
 		}
 	}
 
-	// Plan settings above the list opens the selected row's plan.
-	j.list.Selected = "plan:p1|v5"
-	j.planBtn.OnClick()
-	found := false
-	for _, o := range u.Overlays() {
+	// Plan settings above the list opens the plan of the row chosen by hand.
+	// Without a choice by hand it opens the plan used last.
+	opened := func() (id string) {
+		j.planBtn.OnClick()
+		o := u.Overlays()[len(u.Overlays())-1]
 		ui.Walk(o.Widget, func(w ui.Widget) bool {
 			if s, ok := w.(*PlanSettings); ok {
-				found = s.selected == "p1"
+				id = s.selected
 			}
 			return true
 		})
+		return id
 	}
-	if !found {
-		t.Fatal("Plan settings does not open on the row's plan")
+	j.list.Selected = "plan:p1|v5"
+	if id := opened(); id != "" {
+		t.Fatal("a row that nobody chose decides the plan", id)
+	}
+	j.list.OnSelect("plan:p1|v5")
+	if id := opened(); id != "p1" {
+		t.Fatal("Plan settings does not open on the row's plan", id)
+	}
+	if id := opened(); id != "" {
+		t.Fatal("the choice counts once", id)
 	}
 }
