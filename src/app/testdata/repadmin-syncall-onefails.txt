@@ -1,0 +1,111 @@
+Syncing all NC's held on DC2.
+
+Syncing partition: DC=ForestDnsZones,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication is in progress:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication completed successfully:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: SyncAll Finished.
+
+SyncAll terminated with no errors.
+
+
+
+Syncing partition: DC=DomainDnsZones,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication is in progress:
+
+    From: CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: Error issuing replication: 8452 (0x2104):
+
+    The naming context is in the process of being removed or is not replicated from the specified server.
+
+    From: CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: SyncAll Finished.
+
+
+
+SyncAll reported the following errors:
+
+Error issuing replication: 8452 (0x2104):
+
+    The naming context is in the process of being removed or is not replicated from the specified server.
+
+    From: CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+
+
+Syncing partition: CN=Schema,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication is in progress:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication completed successfully:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: SyncAll Finished.
+
+SyncAll terminated with no errors.
+
+
+
+Syncing partition: CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication is in progress:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication completed successfully:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: SyncAll Finished.
+
+SyncAll terminated with no errors.
+
+
+
+Syncing partition: DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication is in progress:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: The following replication completed successfully:
+
+    From: CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+    To  : CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=simmlab,DC=test
+
+CALLBACK MESSAGE: SyncAll Finished.
+
+SyncAll terminated with no errors.

@@ -1,0 +1,12 @@
+/build/
+/dist/
+*.exe
+*.sha256.txt
+*.syso
+node_modules/
+
+__pycache__/
+*.pyc
+/src/app/app
+/app
+/src/driver/simmcap/x64/

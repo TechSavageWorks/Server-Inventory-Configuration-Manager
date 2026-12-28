@@ -1,0 +1,578 @@
+name: CI
+on:
+  push:
+    branches: [main, test]
+  pull_request:
+  # Run the full suite on any branch from the Actions tab (or the API).
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Where Windows jobs that may use the owner's Server2025 runner run (github keeps every job on GitHub-hosted machines)
+        type: choice
+        default: server2025
+        options: [server2025, github]
+permissions:
+  contents: read
+  actions: read
+# Fast CI (AGENTS.md rules 57 and 85). Every pull request, including those into
+# release/next, runs the whole suite, split across machines so it finishes in
+# about ten minutes. A source tree whose Windows suite already passed is not
+# tested on Windows again: `plan` fingerprints the tree without the files no
+# test reads (release/VERSION, the README and handoff, the tour, demo and
+# screenshots) and looks for the windows-passed-<fingerprint> marker that
+# `windows-finish` leaves after a full pass. The version lines and the release
+# notes do not count either (rule 439), so a release's preparation reuses the
+# pass of the tree it came from. So the batch pull request to main,
+# the push to main after it merges and the release/VERSION pull request reuse
+# the result instead of running the same tests again. A newer push to the same
+# pull request or branch cancels the run it replaces; pushes to main finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  hosted-overflow:
+    uses: TechSavageWorks/.github/.github/workflows/pick-runners.yml@2fef18d93f0c5da21a1e097c52fff62430148153
+    with:
+      jobs: windows-build windows-source
+      use-server: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && inputs.runner != 'github' && 'true' || 'false' }}
+      hosted-only: ${{ format('{0} {1}', !contains(format(',{0},', vars.SIMM_SERVER2025_JOBS || 'windows-build'), ',windows-build,') && 'windows-build' || '__enabled__', !contains(format(',{0},', vars.SIMM_SERVER2025_JOBS || 'windows-build'), ',windows-source,') && 'windows-source' || '__enabled__') }}
+    secrets: inherit
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      fingerprint: ${{ steps.fingerprint.outputs.fingerprint }}
+      windows: ${{ steps.reuse.outputs.windows }}
+      linuxfp: ${{ steps.fingerprint.outputs.linuxfp }}
+      linux: ${{ steps.reuse.outputs.linux }}
+      runner: ${{ steps.runner.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose the owner's throwaway runner VMs or GitHub's machines
+        id: runner
+        env:
+          SIMM_LABELS: ${{ inputs.runner != 'github' && vars.SIMM_WINDOWS_RUNNER || '' }}
+          SIMM_MIN: ${{ vars.SIMM_WINDOWS_RUNNER_MIN }}
+          STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: echo "runner=$(scripts/ci_pick_runner.sh)" >> "$GITHUB_OUTPUT"
+      - name: Fingerprint the files the Windows suite reads
+        id: fingerprint
+        run: |
+          echo "fingerprint=$(scripts/ci_fingerprint.sh)" >> "$GITHUB_OUTPUT"
+          echo "linuxfp=$(scripts/ci_fingerprint.sh --linux)" >> "$GITHUB_OUTPUT"
+      - name: Reuse an earlier Windows pass of the same files
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINGERPRINT: ${{ steps.fingerprint.outputs.fingerprint }}
+          LINUXFP: ${{ steps.fingerprint.outputs.linuxfp }}
+        run: |
+          windows=true
+          if [ "${{ github.event_name }}" != workflow_dispatch ]; then
+            found=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=windows-passed-$FINGERPRINT&per_page=5" --jq '[.artifacts[]|select(.expired==false)]|length' || echo 0)
+            if [ "${found:-0}" -gt 0 ]; then windows=false; fi
+          fi
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+          linux=true
+          if [ "${{ github.event_name }}" != workflow_dispatch ]; then
+            found=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=linux-passed-$LINUXFP&per_page=5" --jq '[.artifacts[]|select(.expired==false)]|length' || echo 0)
+            if [ "${found:-0}" -gt 0 ]; then linux=false; fi
+          fi
+          echo "linux=$linux" >> "$GITHUB_OUTPUT"
+          if [ "$linux" = false ]; then
+            echo "::notice title=Linux browser and agent checks reused::This tree (fingerprint $LINUXFP) already passed ui, disks and linuxagent; they are not run again."
+          fi
+          if [ "$windows" = false ]; then
+            echo "::notice title=Windows suite reused::These files (fingerprint $FINGERPRINT) already passed the full Windows suite; it is not run again."
+          fi
+  quick:
+    # Provenance and layout, gofmt, vet and a Windows cross-build, and the
+    # platform-independent Go tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache-dependency-path: go.sum
+      - name: Layout, report renderer and baseline provenance
+        run: |
+          python3 scripts/check_layout.py
+          python3 scripts/check_release_notes.py
+          python3 scripts/embed_report_renderer.py --check
+          python3 scripts/verify_baseline.py
+          python3 -m unittest discover -s tests -p 'test_ci_go_shards.py'
+          python3 -m unittest discover -s tests -p 'test_driver_ring.py'
+          python3 -m unittest discover -s tests -p 'test_ci_fingerprint.py'
+      - name: Go format, vet and Windows cross-build
+        run: |
+          go mod download
+          unformatted=$(gofmt -l src/app)
+          if [ -n "$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/check.exe ./src/app
+      - name: Platform-independent Go tests
+        run: go test -count=1 ./...
+  ui:
+    # The workspace checks against the production HTML and CSP in Linux
+    # Chromium, split in three with SIMM_SHARD (the Windows jobs repeat them in
+    # Edge). Pinned to 24.04: Playwright 1.58.2 cannot install Chromium on
+    # ubuntu-latest (26.04).
+    name: ui (${{ matrix.shard }}/3)
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.58.2-chromium-${{ runner.os }}
+      - name: Install browser test tools
+        run: |
+          bash scripts/ci_ubuntu_sources.sh
+          npm install --prefix build/ui-tools playwright@1.58.2 --no-audit --no-fund
+          npx --prefix build/ui-tools playwright install --with-deps chromium
+      - name: Workspace checks in Chromium, part ${{ matrix.shard }} of 3
+        env:
+          SIMM_SHARD: ${{ matrix.shard }}/3
+        run: |
+          export NODE_PATH=$(realpath build/ui-tools/node_modules)
+          chrome=$(node -e "console.log(require('playwright').chromium.executablePath())")
+          node scripts/test_workspace.cjs --executable "$chrome"
+          if [ "${{ matrix.shard }}" = 1 ]; then node scripts/test_report_copy_logic.cjs; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-validation-linux-${{ matrix.shard }}
+          path: build/workspace-validation/
+          if-no-files-found: ignore
+          retention-days: 7
+  windows-build:
+    # Builds once for every Windows test job: the executable, the compiled Go
+    # test binary (the updater's malicious-download tests use the executable's
+    # actual bytes, so it is built first) and the report fixtures.
+    needs: [plan, hosted-overflow]
+    if: needs.plan.outputs.windows == 'true'
+    # Server2025 (AGENTS.md rule 179): on a push or a run from the Actions tab,
+    # jobs named in the repository variable SIMM_SERVER2025_JOBS (comma list, no
+    # spaces; unset means windows-build, none means no job) run on the owner's
+    # self-hosted runner. Pull requests always use GitHub-hosted machines.
+    runs-on: ${{ needs.plan.outputs.runner != '"windows-latest"' && fromJSON(needs.plan.outputs.runner) || fromJSON(needs.hosted-overflow.outputs.runners)['windows-build'] }}
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check Server2025 has what the build needs
+        if: runner.environment == 'self-hosted'
+        shell: powershell
+        run: |
+          foreach($tool in 'python','git'){
+            if(-not (Get-Command $tool -ErrorAction SilentlyContinue)){throw "$tool is not installed for the runner account on this server. Install it, or set the repository variable SIMM_SERVER2025_JOBS to none to run on GitHub-hosted machines."}
+          }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: false
+      - name: Resolve source version
+        id: version
+        shell: powershell
+        run: |
+          $main=Get-Content .\src\app\main.go -Raw
+          $version=[regex]::Match($main,'appVersion\s*=\s*"(?<v>\d+\.\d+\.\d+(?:-test\.\d+)?)"').Groups['v'].Value
+          if(-not $version){throw 'Missing source version'}
+          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Generate real HTML and Word report fixtures
+        shell: powershell
+        run: .\scripts\Test-Report.ps1
+      - name: Compile active icon and Windows metadata resources
+        shell: powershell
+        run: python .\scripts\build_resources.py --version '${{ steps.version.outputs.version }}'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build standalone Windows Drive Extender and its native tests
+        shell: powershell
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          python .\scripts\build_drive_extender.py --tests
+      - name: Build portable Windows executable and the Go test binary
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory .\build -Force | Out-Null
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o .\build\Server-Inventory-Configuration-Manager.exe ./src/app
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          go test -c -o .\build\app.test.exe ./src/app
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: |
+            build/Server-Inventory-Configuration-Manager.exe
+            build/app.test.exe
+            build/Extend-Windows-Drive.exe
+            build/drive.test.exe
+            build/report-validation/
+          retention-days: 3
+  windows-tests:
+    needs: [plan, windows-build]
+    if: needs.plan.outputs.windows == 'true'
+    uses: ./.github/workflows/windows-tests.yml
+    with:
+      artifact: windows-build
+      version: ${{ needs.windows-build.outputs.version }}
+      runner: ${{ needs.plan.outputs.runner }}
+  windows-source:
+    # Source, provenance and script checks that need Windows but not the build.
+    needs: [plan, hosted-overflow]
+    if: needs.plan.outputs.windows == 'true'
+    # May use Server2025 when SIMM_SERVER2025_JOBS names it (rule 179).
+    runs-on: ${{ needs.plan.outputs.runner != '"windows-latest"' && fromJSON(needs.plan.outputs.runner) || fromJSON(needs.hosted-overflow.outputs.runners)['windows-source'] }}
+    timeout-minutes: 20
+    steps:
+      - name: Check Server2025 has what the build needs
+        if: runner.environment == 'self-hosted'
+        shell: powershell
+        run: |
+          foreach($tool in 'python','git'){
+            if(-not (Get-Command $tool -ErrorAction SilentlyContinue)){throw "$tool is not installed for the runner account on this server. Install it, or set the repository variable SIMM_SERVER2025_JOBS to none to run on GitHub-hosted machines."}
+          }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve source version
+        id: version
+        shell: powershell
+        run: |
+          $main=Get-Content .\src\app\main.go -Raw
+          $version=[regex]::Match($main,'appVersion\s*=\s*"(?<v>\d+\.\d+\.\d+(?:-test\.\d+)?)"').Groups['v'].Value
+          if(-not $version){throw 'Missing source version'}
+          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Disk size calculator window opens and shows the sums
+        shell: powershell
+        run: |
+          # AGENTS.md rule 226: the standalone calculator is a native window.
+          python .\scripts\build_resources.py --icon src/disksize/disksize.ico --version 1.0.0 --output src/disksize/disksize_windows_amd64.syso --description 'Disk Size Calculator' --internal Disk-Size-Calculator --product 'Disk Size Calculator' --manifest src/disksize/disksize.manifest
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          go test -count=1 -v ./src/disksize
+      - name: Verify SVG-derived icon assets
+        shell: powershell
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          python .\tests\test_icon_source.py
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          node .\scripts\build_icons.cjs --check
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Verify original executable assets
+        shell: powershell
+        run: |
+          python .\tests\test_report_encoding.py
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          python .\scripts\embed_report_renderer.py --check
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          python .\scripts\verify_baseline.py
+      - name: Test startup helper cycles without inventory
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory build/startup-helper-validation -Force | Out-Null
+          .\scripts\Test-StartupHelpers.ps1 2>&1 | Tee-Object build/startup-helper-validation/checks.txt
+      - name: Validate standalone candidate startup probe
+        shell: powershell
+        run: |
+          .\scripts\Build-StartupComparisonProbe.ps1
+          .\build\startup-comparison\Run-Comparison.ps1
+          $log=Get-ChildItem build/startup-comparison/Startup-Comparison-*.txt | Select-Object -Last 1
+          $text=Get-Content $log.FullName -Raw
+          if($text -notmatch 'PASS ALL CANDIDATE STARTUP TESTS' -or $text -notmatch 'Child exit code: 0' -or $text -notmatch 'Finished within timeout: True'){throw 'Standalone candidate probe failed'}
+          Compress-Archive build/startup-comparison/* build/ServerInventory-3.2.11-Startup-Candidate-Diagnostic.zip
+      - name: Test bounded recursive ACL workers with synthetic fixtures
+        shell: powershell
+        run: .\scripts\Test-AclExports.ps1
+      - name: Generate real HTML and Word report fixtures
+        shell: powershell
+        run: .\scripts\Test-Report.ps1
+      - name: Test real saved report values without collection
+        shell: powershell
+        run: .\scripts\Test-ReportValues.ps1
+      - name: Verify optimized report output parity without collection
+        shell: powershell
+        run: .\scripts\Test-ReportPerformance.ps1
+      - name: Compile active icon and Windows metadata resources
+        shell: powershell
+        run: python .\scripts\build_resources.py --version '${{ steps.version.outputs.version }}'
+      - name: Validate source
+        shell: powershell
+        run: .\scripts\Test-Source.ps1
+      - name: Simulate Storage Replica, SQL and Exchange using in-memory commands
+        shell: powershell
+        run: .\scripts\Test-NativeReplication.ps1
+      - name: Windows drive extension and recovery fault cases
+        shell: powershell
+        run: .\scripts\Test-DriveExpansion.ps1
+      - name: Verify recovery layout on a disposable virtual disk with simulated registration
+        if: runner.environment == 'github-hosted'
+        shell: powershell
+        run: .\scripts\Test-DriveExpansionRecovery.ps1
+      - name: Vet Go source
+        shell: powershell
+        run: go vet ./...
+      - name: Verify extracted source archive rebuild
+        shell: powershell
+        run: |
+          git archive --format=zip --output=build/source-validation.zip HEAD
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          Expand-Archive build/source-validation.zip build/source-validation -Force
+          Push-Location build/source-validation
+          try {
+            python scripts/check_layout.py
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+            python scripts/verify_baseline.py
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+            python scripts/embed_report_renderer.py --check
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+            python scripts/build_resources.py --version '${{ steps.version.outputs.version }}'
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+            New-Item -ItemType Directory build -Force | Out-Null
+            go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/Server-Inventory-Configuration-Manager.exe ./src/app
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+            # An absolute path: Test-Binary resolves relative paths against the
+            # process folder, which Push-Location does not change.
+            ./scripts/Test-Binary.ps1 -ExecutablePath (Join-Path (Get-Location).Path 'build\Server-Inventory-Configuration-Manager.exe') -ExpectedVersion '${{ steps.version.outputs.version }}'
+          } finally { Pop-Location }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-source-validation
+          path: |
+            build/report-values/
+            build/report-performance/parity/
+            build/startup-helper-validation/
+            build/startup-comparison/
+            build/ServerInventory-3.2.11-Startup-Candidate-Diagnostic.zip
+            build/acl-validation/
+          if-no-files-found: ignore
+          retention-days: 7
+  windows-finish:
+    # Release assets can be built from what the tests produced, and the
+    # fingerprint is marked as passed so the same files are not tested again.
+    needs: [plan, windows-build, windows-tests, windows-source, restore, migration, sqlmig, vmguest]
+    if: needs.plan.outputs.windows == 'true'
+    runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-build
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-build-browser-*
+          merge-multiple: true
+          path: build
+      - name: Build release manifest
+        shell: powershell
+        run: .\scripts\Build-ReleaseManifest.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ needs.windows-build.outputs.version }}' -OutputDirectory .\dist
+      - name: Mark these files as passed
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory .\build\passed -Force | Out-Null
+          "Full Windows suite passed for fingerprint ${{ needs.plan.outputs.fingerprint }} at commit ${{ github.sha }} in run ${{ github.run_id }}." | Set-Content .\build\passed\passed.txt -Encoding ASCII
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-passed-${{ needs.plan.outputs.fingerprint }}
+          path: build/passed/passed.txt
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: dist/
+          retention-days: 7
+
+  disks:
+    # Disk converter cross-checks: QEMU writes every input variant the readers
+    # must understand, and qemu-img checks and compares every output format.
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache-dependency-path: go.sum
+      - name: Install qemu-img
+        run: |
+          bash scripts/ci_ubuntu_sources.sh
+          sudo apt-get update && sudo apt-get install -y qemu-utils
+      - name: Disk format and converter tests against QEMU
+        run: |
+          go mod download
+          go test -v -count=1 -run 'Convert|Probe|QEMU|ReadsEvery|ReadsQEMU|Copy|VHDX|VMDK' ./src/app 2>&1 | tee build-disk-tests.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -q -- '--- SKIP' build-disk-tests.txt; then echo 'QEMU tests were skipped'; exit 1; fi
+
+  linuxagent:
+    # The Linux replication agent on a real kernel: LVM snapshots of a loop
+    # disk, a replication job with cutover, and the systemd install.
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache-dependency-path: go.sum
+      - name: Install LVM and file system tools
+        run: |
+          bash scripts/ci_ubuntu_sources.sh
+          sudo apt-get update && sudo apt-get install -y lvm2 e2fsprogs fdisk
+      - name: Build the Linux agent and its tests
+        run: |
+          go mod download
+          version=$(grep -oP 'appVersion\s*=\s*"\K[0-9.]+' src/app/main.go)
+          mkdir -p build
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.linuxAgentVersion=$version" -o build/simm-agent-linux-amd64 ./src/app
+          test "$(./build/simm-agent-linux-amd64 --version)" = "$version"
+          go test -c -o build/linux.test ./src/app
+      - name: Linux agent tests as root
+        run: |
+          cd src/app
+          sudo ../../build/linux.test -test.v -test.count=1 -test.run 'Linux' 2>&1 | tee ../../build/linux-agent-tests.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -q -- '--- SKIP' ../../build/linux-agent-tests.txt; then echo 'Linux agent tests were skipped'; exit 1; fi
+
+  linux-finish:
+    # Marks this tree as passed by ui, disks and linuxagent so the same
+    # tree (the batch pull request, the push to main) is not checked again.
+    needs: [plan, ui, disks, linuxagent]
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          mkdir -p passed
+          echo "ui, disks and linuxagent passed for fingerprint ${{ needs.plan.outputs.linuxfp }} at commit ${{ github.sha }} in run ${{ github.run_id }}." > passed/passed.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-passed-${{ needs.plan.outputs.linuxfp }}
+          path: passed/passed.txt
+          retention-days: 30
+
+  restore:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    # Real restore round trips: installs DHCP, DNS, IIS, NPS and Print Server on
+    # the disposable runner, exports synthetic configuration the way the
+    # collector does, changes it, and restores it with the embedded engine.
+    runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore engine round trips
+        shell: powershell
+        run: .\scripts\Test-Restore.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restore-validation
+          path: |
+            build/restore-validation/*.log
+            build/restore-validation/checks.txt
+            build/restore-validation/scan.json
+  migration:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    # Real file share migration round trip on the disposable runner (it is both
+    # the old and the new server): discover, check, copy, copy again, cutover,
+    # old-share read-only and undo.
+    runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: File share migration round trip
+        shell: powershell
+        run: .\scripts\Test-Migration.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: migration-validation
+          path: |
+            build/migration-validation/*.log
+            build/migration-validation/*.json
+            build/migration-validation/checks.txt
+  sqlmig:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    # Real SQL Server database migration round trip between two LocalDB
+    # instances on the runner: read, copy a login with its SID and password,
+    # seed by log shipping, ship the log, test, cut over and roll back.
+    runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: false
+      - name: Install SQL Server LocalDB when missing
+        shell: powershell
+        run: |
+          $found = Get-Command SqlLocalDB.exe -ErrorAction SilentlyContinue
+          if (-not $found) { $found = Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $found) {
+            choco install sqllocaldb -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+      - name: SQL migration round trip
+        shell: powershell
+        env:
+          SIMM_REQUIRE_LOCALDB: '1'
+        run: |
+          go test -v -count=1 -run 'TestSQL' ./src/app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  vmguest:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    # Real guest fix-up round trip: a loopback adapter gets static settings,
+    # they are recorded, cleared, put back and undone with the embedded engine.
+    runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: VM guest pre-flight and fix-up round trip
+        shell: powershell
+        run: .\scripts\Test-VmGuest.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vmguest-validation
+          path: |
+            build/vmguest-validation/*.log
+            build/vmguest-validation/*.json
+            build/vmguest-validation/checks.txt

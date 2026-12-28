@@ -1,0 +1,204 @@
+package nativeui
+
+import (
+	"math"
+	"reflect"
+)
+
+// keepFocus finds the focused control again after its screen made it anew:
+// many parts, the window's bars included, build their controls on every
+// layout or poll. It must be the same kind of control under the same name;
+// with several, the nearest one.
+func (u *UI) keepFocus() {
+	old := u.focus
+	if old == nil || contains(u.Root, old) {
+		return
+	}
+	for _, o := range u.overlays {
+		if contains(o.Widget, old) {
+			return
+		}
+	}
+	name := focusName(old)
+	if name == "" {
+		return
+	}
+	roots := []Widget{u.Root}
+	for _, o := range u.overlays {
+		roots = append(roots, o.Widget)
+	}
+	var best Widget
+	near, at := math.Inf(1), old.Base().Bounds
+	for _, r := range roots {
+		for _, w := range focusables(r) {
+			if reflect.TypeOf(w) != reflect.TypeOf(old) || focusName(w) != name {
+				continue
+			}
+			b := w.Base().Bounds
+			if d := math.Abs(b.X-at.X) + math.Abs(b.Y-at.Y); d < near {
+				best, near = w, d
+			}
+		}
+	}
+	if best != nil {
+		u.SetFocus(best)
+	}
+}
+
+func focusName(w Widget) string {
+	b := w.Base()
+	if b.ID != "" {
+		return "#" + b.ID
+	}
+	switch v := w.(type) {
+	case *Button:
+		return v.Text + "|" + b.Label
+	case *LinkButton:
+		return v.Text + "|" + b.Label
+	case *Checkbox:
+		return v.Text + "|" + b.Label
+	}
+	if _, ok := w.(KeyParter); ok && b.Label == "" {
+		return "parts"
+	}
+	return b.Label
+}
+
+// KeyParter is a control made of several places to press, such as a column
+// of tasks or a row of tiles. Tab walks its parts one by one, as the page's
+// buttons, and Enter or Space presses the one with the ring. KeyParts are
+// those that can be pressed now, in window coordinates.
+type KeyParter interface{ KeyParts() []Rect }
+
+// partShower is a KeyParter that scrolls its own parts.
+type partShower interface{ ShowPart(x *Ctx, part Rect) }
+
+// tabStop reports whether Tab stops at w.
+func tabStop(w Widget) bool {
+	if _, ok := w.(KeyParter); ok {
+		return len(keyParts(w)) > 0
+	}
+	return w.Base().Focusable && !w.Base().Disabled
+}
+
+func keyParts(w Widget) []Rect {
+	if p, ok := w.(KeyParter); ok && !w.Base().Disabled {
+		return p.KeyParts()
+	}
+	return nil
+}
+
+// pressPart clicks the focused part.
+func (u *UI) pressPart(e *Event) bool {
+	if u.focus == nil || e.Kind != KeyDown || e.Mods != 0 || e.Key != KeyEnter && e.Key != KeySpace {
+		return false
+	}
+	parts := keyParts(u.focus)
+	if len(parts) == 0 {
+		return false
+	}
+	r := parts[u.partAt(parts)]
+	at, w := Point{r.X + r.W/2, r.Y + r.H/2}, u.focus
+	w.Event(&u.Ctx, &Event{Kind: MouseDown, Pos: at, Button: ButtonLeft, Clicks: 1, Time: e.Time})
+	w.Event(&u.Ctx, &Event{Kind: MouseUp, Pos: at, Button: ButtonLeft, Clicks: 1, Time: e.Time})
+	if u.capture == w {
+		u.capture = nil
+	}
+	return true
+}
+
+func (u *UI) partAt(parts []Rect) int {
+	return int(math.Max(0, math.Min(float64(u.part), float64(len(parts)-1))))
+}
+
+// movePart goes on to the next part of the focused control; false at its
+// end.
+func (u *UI) movePart(forward bool) bool {
+	parts := keyParts(u.focus)
+	if len(parts) == 0 {
+		return false
+	}
+	to := u.partAt(parts) - 1
+	if forward {
+		to += 2
+	}
+	if to < 0 || to >= len(parts) {
+		return false
+	}
+	u.part = to
+	return true
+}
+
+// showFocus scrolls the focused control into view.
+func (u *UI) showFocus() {
+	if u.focus == nil {
+		return
+	}
+	x := &u.Ctx
+	where := func() Rect {
+		if parts := keyParts(u.focus); len(parts) > 0 {
+			return parts[u.partAt(parts)]
+		}
+		return u.focus.Base().Bounds
+	}
+	if s, ok := u.focus.(partShower); ok {
+		s.ShowPart(x, where())
+	}
+	root := u.rootOf(u.focus)
+	for w := Parent(root, u.focus); w != nil; w = Parent(root, w) {
+		s, ok := w.(*Scroll)
+		if !ok || s.max() <= 0 {
+			continue
+		}
+		r := where()
+		if r.H > s.Bounds.H-16 {
+			continue // taller than the view: leave it where it is
+		}
+		top := r.Y - s.Bounds.Y + s.Offset
+		s.ScrollTo(x, math.Max(0, top-8), math.Min(top+r.H+8, s.content.H))
+	}
+}
+
+// focusMark is a focus ring to draw.
+type focusMark struct {
+	r     Rect
+	rad   float64
+	color Color
+}
+
+// putRing leaves a focused control's ring for after its layer is drawn, so
+// its neighbors and the boxes around it never cut it off.
+func putRing(c Canvas, x *Ctx, m focusMark) {
+	if x.UI == nil || !x.UI.painting {
+		c.StrokeRoundRect(m.r, m.rad, 2, m.color)
+		return
+	}
+	x.UI.ring = &m
+}
+
+// paintLayer draws a layer, then its focus ring; only what scrolls cuts
+// the ring off.
+func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
+	u.painting, u.ring = true, nil
+	layer.Paint(x, c)
+	m := u.ring
+	u.painting, u.ring = false, nil
+	if u.focus != nil && x.FocusVisible(u.focus) && contains(layer, u.focus) {
+		if parts := keyParts(u.focus); len(parts) > 0 {
+			m = &focusMark{parts[u.partAt(parts)].Inset(Uniform(-2)), 7, x.Theme.Accent}
+		}
+	}
+	if m == nil {
+		return
+	}
+	clip := Rect{0, 0, u.size.W, u.size.H}
+	for w := Parent(layer, u.focus); w != nil; w = Parent(layer, w) {
+		switch w.(type) {
+		case *Scroll, *HScroll:
+			clip = clip.Intersect(w.Base().Bounds.Inset(Uniform(-5)))
+		}
+	}
+	c.PushClip(clip)
+	c.StrokeRoundRect(m.r, m.rad, 2, m.color)
+	c.PopClip()
+}
