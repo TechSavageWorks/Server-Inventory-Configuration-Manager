@@ -11,7 +11,8 @@ const expected=fs.readFileSync('src/app/main.go','utf8').match(/appVersion\s*=\s
 const repo='https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager';
 // The prior signed application does not pass --old-sha256 to the new helper.
 // Keep this compatibility test distinct from Test-UpdateInstall.ps1.
-const oldVersion='3.6.44',oldSHA256='c0d40f32f410aab24be3ea7ece705678b01878dbc5629eb2470e201c9420b277';
+// 3.6.105 is the oldest release in this repository.
+const oldVersion='3.6.105',oldSHA256='8bfbdb71bdea017fc816f2fc9e7cc49913a9d09f4abec7a8502a4e93fab133ea';
 const helperHealthMs=240000; // update.go helperHealthTimeout
 const exeName='Server-Inventory-Configuration-Manager.exe';
 const report={expected,previous:oldVersion,started:new Date().toISOString(),checks:[],limitations:['UAC consent transitions were not exercised.','Playwright drives the application page alongside its visible native Edge window; physical desktop interaction was not performed.','Offline, HTTP failure, rate limiting, ETag and malicious-file cases use deterministic native Go tests.','Legacy Windows Server versions and every server-role collector were not exercised.']};
@@ -100,6 +101,13 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
 (async()=>{
  await fsp.mkdir(suiteRoot,{recursive:true});await fsp.mkdir(tempRoot,{recursive:true});
  const manifest=JSON.parse((await get(repo+'/releases/latest/download/update-manifest.json')).toString('utf8').replace(/^\uFEFF/,''));
+ // Nothing newer than the starting version is published yet, so there is no update to test.
+ if(manifest.version===oldVersion&&expected===oldVersion){
+  console.log('NOT TESTED: '+oldVersion+' is the newest release, so there is no newer version to update to.');
+  if(process.env.GITHUB_ACTIONS)console.log('::warning title=Published upgrade not tested::'+oldVersion+' is the newest release. The check starts again with the next one.');
+  report.limitations.push('No upgrade was tested: '+oldVersion+' is the newest release.');report.notTested=true;
+  return;
+ }
  check(manifest.version===expected,'Public updater feed selects the expected new release');
  const oldBytes=await get(repo+'/releases/download/v'+oldVersion+'/'+exeName);
  check(sha(oldBytes)===oldSHA256,'Previous executable matches the published v'+oldVersion+' checksum');
