@@ -458,7 +458,7 @@ func (m *NewMigration) renderWhere() {
 		m.add(formHelp("The chosen VMs have no network adapters."))
 		return
 	}
-	m.add(formHelp("Only the networks the chosen VMs use. Each adapter of the new VMs is connected to the switch named here, with the VLAN shown. This map is saved in the plan, so Move VMs and the runbook use it too."))
+	m.add(formHelp("Only the networks the chosen VMs use. Each adapter of the new VMs is connected to the switch named here, with the VLAN shown. The new plan keeps these choices. Plans you already have keep theirs."))
 	m.add(mvTopPx(5.6, m.netTable(nets)))
 	if len(m.switchList()) == 0 {
 		if remote {

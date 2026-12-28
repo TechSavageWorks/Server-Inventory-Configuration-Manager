@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -127,6 +128,8 @@ type Plan struct {
 	} `json:"settings"`
 	Summary PlanSummary `json:"summary"`
 	VMs     []PlanVM    `json:"vms"`
+	// Networks is where the plan's own VMs connect (rule 586).
+	Networks []NetMap `json:"networks"`
 }
 
 // mpHvBlockedRe is a plan's blocked text that the Hyper-V host's own
@@ -1005,6 +1008,10 @@ type PlanSettings struct {
 	// roleFind is mpRoleFindings over the inventory read once Plan
 	// settings opens (nil until it is read).
 	roleFind RoleFinder
+	// inv is that inventory; wantNets opens Change settings at the networks
+	// once the plans are read (openPlanNetworks).
+	inv      *NwInventory
+	wantNets bool
 	invAsked bool
 	bootBtn  *ui.Button
 	rckBtn   *ui.Button
@@ -1220,6 +1227,7 @@ func (s *PlanSettings) Load() {
 			}
 			s.apply()
 			s.relayout()
+			s.openNets()
 		})
 	}()
 }
@@ -1228,14 +1236,13 @@ func (s *PlanSettings) Load() {
 // domain controller findings (vmInventory).
 func (s *PlanSettings) readRoles() {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
+		nets, raw := readInventory(context.Background(), s.api)
 		var inv PickInventory
-		err := s.api.Get(ctx, "/api/vmware/inventory", &inv)
-		if err != nil || inv.Inventory == nil {
+		if nets == nil || json.Unmarshal(raw, &inv) != nil {
 			return
 		}
 		s.post(func() {
+			s.inv = nets
 			s.roleFind = RoleFindings(inv.Inventory.VMs)
 			s.apply()
 			s.relayout()

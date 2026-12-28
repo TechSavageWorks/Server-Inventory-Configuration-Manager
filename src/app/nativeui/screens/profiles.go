@@ -383,13 +383,18 @@ func profileFrom(s map[string]any, netmap []NetMap) Profile {
 	return p
 }
 
-// planNetmap is mpNetmapFromPlan: the Plan and runbook network map.
+// planNetmap is mpNetmapFromPlan: the plan's networks as the form shows
+// them, or the Plan and runbook network map for a new plan.
 func (f *PlanForm) planNetmap() []NetMap {
 	out := []NetMap{}
-	if f.pick == nil || f.pick.inv == nil || f.pick.inv.Plan == nil {
-		return out
+	nets := f.netsNow()
+	if f.edit == nil {
+		if f.pick == nil || f.pick.inv == nil || f.pick.inv.Plan == nil {
+			return out
+		}
+		nets = f.pick.inv.Plan.Networks
 	}
-	for _, n := range f.pick.inv.Plan.Networks {
+	for _, n := range nets {
 		if n.TargetName != "" || n.TargetVLAN != "" || n.NotConnected {
 			out = append(out, n)
 		}

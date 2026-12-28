@@ -28,17 +28,37 @@ func offFixture(t *testing.T, nets string) *NwInventory {
 // The cutover window names the VMs that will be on no network (rule 568).
 func TestOffNetworkText(t *testing.T) {
 	all := []string{"a", "b", "c", "d", "gone"}
-	if got := offFixture(t, `[]`).offNetworkText(all); got != "APP01 won't be on a network after the cutover: its adapters are not connected on the old host or set to Not connected in the network map. Connect it in Hyper-V Manager when needed." {
+	if got := offFixture(t, `[]`).offNetworkText(nil, all); got != "APP01 won't be on a network after the cutover: its adapters are not connected on the old host or set to Not connected in the plan. Connect it in Hyper-V Manager when needed." {
 		t.Fatal(got)
 	}
-	got := offFixture(t, `[{"source":"LAN","notConnected":true}]`).offNetworkText(all)
+	got := offFixture(t, `[{"source":"LAN","notConnected":true}]`).offNetworkText(nil, all)
 	if !strings.HasPrefix(got, "APP01, APP02, APP03 won't be on a network") || !strings.HasSuffix(got, "Connect them in Hyper-V Manager when needed.") {
 		t.Fatal(got)
 	}
-	if got := offFixture(t, `[{"source":"Adapters that are not connected","targetName":"vSwitch"}]`).offNetworkText(all); got != "" {
+	if got := offFixture(t, `[{"source":"Adapters that are not connected","targetName":"vSwitch"}]`).offNetworkText(nil, all); got != "" {
 		t.Fatal(got)
 	}
-	if got := (*NwInventory)(nil).offNetworkText(all); got != "" {
+	if got := (*NwInventory)(nil).offNetworkText(nil, all); got != "" {
+		t.Fatal(got)
+	}
+}
+
+// A plan's own networks win over a network map that a later migration changed,
+// and the plan says it also while another server is shown (rule 586).
+func TestOffNetworkTextOfAPlan(t *testing.T) {
+	var plans []offPlan
+	if err := readJSON([]byte(`[{"server":"hvold","networks":[{"source":"LAN","targetName":"External"}],"vms":[{"id":"b","name":"APP02","state":"ready"}]},
+ {"server":"HV09","vms":[{"id":"z","name":"WEB09","state":"ready","offNetwork":true}]}]`), &plans); err != nil {
+		t.Fatal(err)
+	}
+	v := offFixture(t, `[{"source":"LAN","notConnected":true}]`)
+	if got := v.offNetworkText(plans, []string{"b"}); got != "" {
+		t.Fatal(got)
+	}
+	if got := v.offNetworkText(nil, []string{"b"}); !strings.HasPrefix(got, "APP02 won't be") {
+		t.Fatal(got)
+	}
+	if got := (*NwInventory)(nil).offNetworkText(plans, []string{"z"}); !strings.HasPrefix(got, "WEB09 won't be on a network") {
 		t.Fatal(got)
 	}
 }

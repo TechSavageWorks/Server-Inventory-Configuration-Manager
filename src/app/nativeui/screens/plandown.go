@@ -87,7 +87,11 @@ func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool
 		kids = append(kids, l, &progressBar{})
 		return rbPart("#fff4f3", "#f1b3ad", kids...)
 	}
-	text := ui.Text(DownText(d, name, j.Now()), 12.5, ui.WeightNormal, ui.ToneText)
+	say := DownText(d, name, j.Now())
+	if !canCut {
+		say = strings.Replace(say, "Finish the cutover, or start", "Fix the cause shown here and cut over again, or start", 1)
+	}
+	text := ui.Text(say, 12.5, ui.WeightNormal, ui.ToneText)
 	text.FzMin, text.Wrap = 10.5, true
 	kids = append(kids, text)
 	if d.Error != "" {

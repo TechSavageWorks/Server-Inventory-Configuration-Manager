@@ -399,7 +399,19 @@ func (c *acCtx) fixItem() *acItem {
 	return it
 }
 
+// noVCenter says that the plan VM did not come from VMware (mpSourceOf).
+func (c *acCtx) noVCenter() bool {
+	switch c.r.Source {
+	case "hyperv", "nutanix", "hypercore":
+		return true
+	}
+	return false
+}
+
 func (c *acCtx) oldWhere() string {
+	if c.r.Source == "hyperv" {
+		return "the old Hyper-V host"
+	}
 	if o := c.v.OldVM; o != nil {
 		if strings.Contains(o.Name, "MIGRATED-DO-NOT-POWER-ON-") {
 			return "Proxmox VE"
@@ -491,6 +503,9 @@ func (c *acCtx) oldItem() *acItem {
 			it.text = acFirst(s.Message)
 			return it
 		}
+	}
+	if c.noVCenter() {
+		return nil
 	}
 	it.state, it.text, it.action = "todo", "Not checked "+onWhere+" yet.", check("Check the old VM")
 	it.action.title = "Reads the old VM from " + ow + "; changes nothing"
@@ -818,7 +833,7 @@ func acHead(items []*acItem, where string, rc *RoleCheckNow, rb *RBRecord) (tone
 		}
 		return "active", "Moved to " + where + ". Finishing setup…", "Finishing setup"
 	}
-	return "good", "Done. Running on " + where + ".", "Done"
+	return "good", "Done. Moved to " + where + ".", "Done"
 }
 
 func (c *acCtx) items() []*acItem {

@@ -523,7 +523,7 @@ func (v *vmInv) networksBody(ids []string) ui.Widget {
 	save.Disabled = v.s.planLocked()
 	return ui.VBox(8,
 		vmText("Networks the selected VMs use", 13, ui.WeightBold, ui.ToneText),
-		vmHelp("A network's new name and VLAN apply to every VM on it, not only the selected ones. Move VMs and Migration plans connect each adapter to the switch named here."),
+		vmHelp("A network's new name and VLAN apply to every VM on it, not only the selected ones. Move VMs and new migration plans connect each adapter to the switch named here. A plan you already have keeps its own: change it in Plan settings."),
 		table, vmRow(save, ui.Spacer()))
 }
 

@@ -261,7 +261,7 @@ func (p *VmPlan) build() {
 
 	// Networks and storage.
 	p.mapsBox = ui.VBox(0)
-	maps := vpSection(vpTitle("Networks and storage"), vpHelp("Name the network and VLAN each VMware network becomes, and where each datastore's disks go. The runbook uses these names."), p.mapsBox)
+	maps := vpSection(vpTitle("Networks and storage"), vpHelp("Name the network and VLAN each VMware network becomes, and where each datastore's disks go. The runbook and new migration plans use these names. A plan you already have keeps its own networks: change them in its Plan settings."), p.mapsBox)
 
 	// Waves.
 	what := richHelp("**What is a wave?** A group of VMs you move together in one maintenance window, for example wave 1 on Friday night and wave 2 the week after. Small waves keep each cutover short and let you test before moving the next group.")
@@ -804,12 +804,13 @@ func (p *VmPlan) save(extra map[string]any, okText string, done func(error)) {
 			}
 			d := jvParse(raw)
 			p.take(jv{"plan": d["plan"], "sizing": d["sizing"], "rolling": d["rolling"], "scenarios": d["scenarios"]})
+			kept := keptPlansText(map[string]any(d))
 			if w := d.s("warning"); w != "" {
-				p.say(w, true)
+				p.say(w+kept, true)
 			} else if okText != "" {
-				p.say(okText, false)
+				p.say(okText+kept, false)
 			} else {
-				p.say("Plan saved.", false)
+				p.say("Plan saved."+kept, false)
 			}
 			p.relayout()
 			if done != nil {

@@ -143,9 +143,7 @@ func (j *Jobs) errFix(r JobRow, fix string) func() {
 			return func() { j.MigrateVMs([]string{r.VM}) }
 		}
 	case "netmap":
-		if j.OpenTool != nil {
-			return func() { j.OpenTool("plan") }
-		}
+		return func() { j.openPlanNetworks(r.Plan) }
 	case "retry":
 		return func() { j.run("sync", r.Key) }
 	case "leftover":

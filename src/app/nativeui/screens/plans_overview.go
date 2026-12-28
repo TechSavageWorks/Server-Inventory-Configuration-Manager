@@ -229,8 +229,9 @@ type PlanSetting struct{ Label, Value, Sub string }
 
 var bizHours = regexp.MustCompile(`(?i)business`)
 
-// PlanSettingCards are the nine cards of a plan's settings.
-func PlanSettingCards(p Plan, now time.Time) []PlanSetting {
+// PlanSettingCards are the cards of a plan's settings; nets are its
+// networks (Networks shows with them).
+func PlanSettingCards(p Plan, now time.Time, nets []NetMap) []PlanSetting {
 	s := p.Settings
 	pick := func(on bool, a, b string) string {
 		if on {
@@ -293,7 +294,7 @@ func PlanSettingCards(p Plan, now time.Time) []PlanSetting {
 	if atOnce == 0 {
 		atOnce = 1
 	}
-	return []PlanSetting{
+	out := []PlanSetting{
 		{"Moves to", target, sub},
 		{"Keeps in sync", every, first},
 		{"VMs copied at once", formatCount(atOnce), ownText},
@@ -302,8 +303,11 @@ func PlanSettingCards(p Plan, now time.Time) []PlanSetting {
 		{"Old VM after cutover", oldText, pick(s.EjectMedia, "CD/DVD images are ejected before copying", "Shut down and kept for roll back")},
 		{"New VMs", pick(s.FixUp, "Fixed up automatically", "Fixed up by hand"), pick(s.FixUp, "IP settings, VMware Tools, drivers and activation", "Use Prepare and fix up on each VM")},
 		{"After cutover", pick(s.StartVMs, "New VMs start", "New VMs stay off"), pick(s.KeepMAC, "Each adapter keeps its MAC address", "Adapters get new MAC addresses")},
-		{"Test VMs", pick(s.TestSwitch != "", "On "+s.TestSwitch, "Disconnected"), pick(s.TestSwitch != "", "Test VMs join this switch", "Production is never touched by a test")},
 	}
+	if c := planNetCard(nets); c != nil {
+		out = append(out, *c)
+	}
+	return append(out, PlanSetting{"Test VMs", pick(s.TestSwitch != "", "On "+s.TestSwitch, "Disconnected"), pick(s.TestSwitch != "", "Test VMs join this switch", "Production is never touched by a test")})
 }
 
 // planSetCard is .mp-setcard, with Change at its top right.
@@ -382,11 +386,12 @@ func (s *PlanSettings) overview(p Plan, now time.Time) {
 	}
 	pr.line.Text = planActivity(p, now)
 	pr.line.Hidden = pr.line.Text == ""
-	cards := PlanSettingCards(p, now)
+	cards := PlanSettingCards(p, now, p.networks(s.inv))
 	// The cards stay between readings, so the focused Change keeps focus.
 	for len(s.cards.Children) < len(cards) {
 		s.cards.Children = append(s.cards.Children, newPlanSetCard(func() { s.openForm(true) }))
 	}
+	s.cards.Children = s.cards.Children[:len(cards)]
 	for i, c := range cards {
 		s.cards.Children[i].(*planSetCard).set(c)
 	}

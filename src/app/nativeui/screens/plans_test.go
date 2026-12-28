@@ -64,7 +64,7 @@ func TestPlanHelpers(t *testing.T) {
 		{"After cutover", "New VMs stay off", "Adapters get new MAC addresses"},
 		{"Test VMs", "Disconnected", "Production is never touched by a test"},
 	}
-	for i, c := range PlanSettingCards(p, now) {
+	for i, c := range PlanSettingCards(p, now, nil) {
 		if c != want[i] {
 			t.Errorf("card %+v, want %+v", c, want[i])
 		}
@@ -72,7 +72,7 @@ func TestPlanHelpers(t *testing.T) {
 	p2 := p
 	p2.Settings.RemoteHost, p2.Settings.Node, p2.Settings.RenameAfterHours, p2.Settings.TestSwitch = "HV-CLUSTER", "HV01", 48, "Lab"
 	p2.Settings.StartAt, p2.Throttle = "2026-12-22T03:00:00Z", "50 Mbps in business hours"
-	c := PlanSettingCards(p2, now)
+	c := PlanSettingCards(p2, now, nil)
 	if c[0].Value != "Hyper-V host HV01" || c[0].Sub != "From vcenter.example.com, in HV-CLUSTER, run from this computer" ||
 		c[1].Sub != "First copies start 2026-12-22 3:00 AM" || c[3].Sub != "Business hours are Monday to Friday" ||
 		c[5].Value != "Network disconnected, renamed MIGRATED after 2 days" || c[8].Value != "On Lab" {

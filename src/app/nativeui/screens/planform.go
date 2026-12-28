@@ -78,6 +78,8 @@ type PlanFormSettings struct {
 type PlanFormPlan struct {
 	ID       string           `json:"id"`
 	Name     string           `json:"name"`
+	Server   string           `json:"server"`
+	Networks []NetMap         `json:"networks"`
 	Settings PlanFormSettings `json:"settings"`
 	VMs      []struct {
 		ID         string        `json:"id"`
@@ -117,6 +119,7 @@ type PlanFormGlobals struct {
 	SignedInAccount string       `json:"signedInAccount"`
 	VMware          struct {
 		GuestAuto GuestAutoState `json:"guestAuto"`
+		HvRemote  *NwHvRemote    `json:"hvRemote"`
 	} `json:"vmware"`
 }
 
@@ -239,6 +242,9 @@ type PlanForm struct {
 	copyRoot   *ui.TextField
 	vmFolder   *ui.TextField
 	testSwitch *ui.Select
+	// nets are the plan's networks, netsWere what they were when it opened.
+	nets     []*planNetRow
+	netsWere []NetMap
 
 	keepMac, keepIdentity, roleFullRead, roleGate, timeSyncOff *ui.Checkbox
 	startVMs, cluster, quiesce, eject, disconnect, markSource  *ui.Checkbox
@@ -300,7 +306,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 		title = "Change the settings of " + edit.Name
 	}
 	f.Title = bodyText(title, 13, ui.WeightBold, "#1b2942")
-	help := bodyText("The VMs come from the inventory read in Discovery. Waves come from Plan and runbook; the network map there names the Hyper-V switch for each network.", 12, ui.WeightNormal, "#52647c")
+	help := bodyText("The VMs come from the inventory read in Discovery. Waves come from Plan and runbook; the network map there names the Hyper-V switch for each network, and the plan keeps those networks from then on.", 12, ui.WeightNormal, "#52647c")
 	f.name = formInput("Wave 1 - application servers", 0)
 	if !isNew {
 		f.name.SetValue(edit.Name)
@@ -499,7 +505,13 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	kids = append(kids, over, f.sharedNote,
 		4, heading("Copying"), over, copy3, over, copy3b, over, bw3, 7, f.globalNote,
 		4, heading("Limit one wave further (optional)"), 7, waveHelp, 6, f.waveRows, 6, ui.HBox(0, addWave, ui.Spacer()),
-		4, heading("The new VMs"), over, folders, over, note, over, f.sharedField("testSwitch", "Network for test VMs", f.testSwitch),
+		4, heading("The new VMs"), over, folders, over, note)
+	if !isNew {
+		if t := f.networksPart(edit.networks(s.inv)); t != nil {
+			kids = append(kids, 4, heading("Networks"), 7, bodyText("Where the new VMs of this plan connect. A VM already cut over is not changed.", 11, ui.WeightNormal, "#596b80"), 6, t)
+		}
+	}
+	kids = append(kids, over, f.sharedField("testSwitch", "Network for test VMs", f.testSwitch),
 		6, checks, 6, f.ga, over, actions, 8, f.status)
 	f.Children = []ui.Widget{migrateCard(ui.VBox(0, newMarginCol(kids...)))}
 	return f
@@ -654,6 +666,9 @@ func (f *PlanForm) submit() {
 	var body map[string]any
 	if f.edit != nil {
 		body = map[string]any{"action": "update", "id": f.edit.ID, "settings": s}
+		if nets := f.netsChanged(); nets != nil {
+			body["networks"] = nets
+		}
 	} else {
 		name := strings.TrimSpace(f.name.Value)
 		ids := f.pick.Chosen()
@@ -734,6 +749,10 @@ func (s *PlanSettings) openForm(edit bool) {
 		if err == nil {
 			err = s.api.Get(ctx, "/api/state", &g)
 		}
+		inv := s.inv
+		if edit && inv == nil && err == nil {
+			inv, _ = readInventory(ctx, s.api)
+		}
 		s.post(func() {
 			if seq != s.formSeq || s.formWait.Hidden {
 				return
@@ -757,6 +776,9 @@ func (s *PlanSettings) openForm(edit bool) {
 				}
 			}
 			s.formWait.Hidden = true
+			if inv != nil {
+				s.inv = inv
+			}
 			s.form = NewPlanForm(s, plan, st, g, nil)
 			s.formBox.Content = s.form
 			s.formBox.Children = []ui.Widget{s.form}
@@ -766,6 +788,17 @@ func (s *PlanSettings) openForm(edit bool) {
 			s.relayout()
 			if !edit && s.ctx != nil {
 				s.ctx.Focus(s.form.name)
+			}
+			if want := s.wantNets; want {
+				s.wantNets = false
+				if len(s.form.nets) > 0 {
+					s.form.focusNets()
+				} else if s.OpenTool != nil {
+					if s.Close != nil {
+						s.Close()
+					}
+					s.OpenTool("plan")
+				}
 			}
 		})
 	}()

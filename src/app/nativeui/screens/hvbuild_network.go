@@ -166,7 +166,7 @@ func (h *HvBuild) renderNetworking() *ui.Box {
 			}
 			h.post("/api/hvbuild/networkmap", map[string]any{}, func(err error, data map[string]any) {
 				if err == nil {
-					t := fmt.Sprintf("%d network(s) in the migration plan now go to these switches and VLANs.", int(hbNum(data, "changed")))
+					t := fmt.Sprintf("%d network(s) in the migration plan now go to these switches and VLANs.", int(hbNum(data, "changed"))) + keptPlansText(data)
 					if w := hbStr(data, "warning"); w != "" {
 						t += " " + w
 					}
