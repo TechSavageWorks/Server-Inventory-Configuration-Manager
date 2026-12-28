@@ -16829,7 +16829,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       r.addEventListener('click',function(){tcRemoveAsk(c);});
       slot.appendChild(r);
     }
-    if(c.note&&/failed|Not removed/.test(c.note)){slot.appendChild(errLine(c.note,'mp-why','tc:'+c.id));}
+    if(!c.busy&&c.note&&/failed|Not removed/.test(c.note)){slot.appendChild(errLine(c.note,'mp-why','tc:'+c.id));}
   }
   // Checkpoints of new VMs: their age, the warning about old ones, the
   // confirmed removal, and the Needs cleanup window (cpDialog).
@@ -16837,8 +16837,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function tcSigFor(name){var n=String(name||'').toLowerCase();return vmArr(latestState&&latestState.targetCheckpoints).filter(function(c){return String(c.vm).toLowerCase()===n;}).map(function(c){return [c.id,c.state,c.busy||'',c.percent||0,c.old?1:0,c.hold||'',c.note||''].join('|');}).join(';');}
   function tcAgeText(c){var t=new Date(c.created).getTime();if(!t){return '';}return mpDuration(Math.max(0,(Date.now()-t)/1000));}
   function tcKept(){return vmArr(latestState&&latestState.targetCheckpoints).filter(function(c){return c.state==='kept'||c.state==='restored';});}
-  function tcRemoveFailed(c){return !!(c.note&&/failed|Not removed/.test(c.note));}
-  function tcNeedsHand(c){return !!(c.old||(c.note&&/failed|Not removed/.test(c.note))||(c.hold&&/failed/.test(c.hold)));}
+  // A refused or failed way back is no failed removal: the checkpoint is still kept on purpose.
+  function tcRemoveFailed(c){return !!(c.note&&/failed|Not removed/.test(c.note)&&!/^Going back failed/.test(c.note));}
+  function tcNeedsHand(c){return !!(c.old||tcRemoveFailed(c)||(c.hold&&/failed/.test(c.hold)));}
   function tcRemoveAsk(c){var cn=tcPlain(c.name);openMigrateDialog({title:'Remove the checkpoint of '+c.vm,path:'/api/target-checkpoints',field:'confirm',expected:c.vm,label:"Type the VM's name to confirm",button:'Remove checkpoint',
     understand:'I understand '+c.vm+' can no longer go back to "'+cn+'"',
     paragraphs:['Hyper-V merges "'+cn+'" into the disks of '+c.vm+' while it keeps running. The merge shows its progress here, and the step is done only once Hyper-V lists no checkpoint and no .avhdx disk for it.','Only this checkpoint, made by this application, is removed; nothing else on the VM or the host changes.'],

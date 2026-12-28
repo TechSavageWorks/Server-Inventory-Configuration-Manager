@@ -9866,6 +9866,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // A checkpoint kept because the fix-up failed is no failed removal; one whose removal failed is.
   f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{old:false,created:at(1),removeAfter:null,hold:'The fix-up failed, so the checkpoint is kept for Go back.'})];
   await f.page.waitForFunction(()=>{const t=document.querySelector('[data-cp-banner="as"]').textContent;return t.includes('Checkpoints are kept on purpose: SQL01.')&&!t.includes('did not finish');});
+  // Nor is a way back that was refused (rule 591).
+  f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{note:'Going back failed: The old VM of SQL01 is on.',percent:1})];await f.page.waitForTimeout(1500);
+  assert(!/did not finish/.test(await f.page.locator('[data-cp-banner="as"]').textContent()),'a refused way back is no failed removal');
   f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{note:'Not removed yet: HV02 did not answer.'})];
   await f.page.waitForFunction(()=>{const t=document.querySelector('[data-cp-banner="as"]').textContent;return t.includes('Checkpoints need cleanup: SQL01.')&&t.includes('Their removal did not finish.');});
   assert.deepEqual(f.dialogs,[]);
