@@ -8481,6 +8481,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSrvInstResults [data-err-fix="trust"]').click();await f.page.waitForSelector('#cfmDialog[open]');await f.page.locator('#cfmDialogGo').click();
   await f.page.locator('#nwSrvInstResults .msg-ok').waitFor();f.repl.serial=7;await f.page.waitForTimeout(2500);
   assert.match(await f.page.locator('#nwSrvInstResults .msg-ok').textContent(),/may sign in to app02\.example\.com/);assert.equal(await f.page.locator('#nwSrvInstResults [data-err-fix="trust"]').count(),0);
+  assert.equal(await f.page.locator('#nwSrvInstResults .err-help').first().evaluate(b=>getComputedStyle(b).borderLeftColor),'rgb(29, 107, 67)','an allowed sign-in no longer stands in the red box');
   assert(await f.page.locator('#nwSrvInstall').isEnabled());await f.page.locator('#nwSrvHosts').fill('');
   Object.assign(f.repl,{pushing:false,serial:2,pushLog:[],pushResults:[]});
   await f.page.locator('#nwSrvSetup').click();await f.page.waitForFunction(()=>document.querySelector('[data-tool="replicate"]').getAttribute('aria-pressed')==='true');
