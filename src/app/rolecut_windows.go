@@ -32,12 +32,16 @@ func (t *mbHostTarget) RolesOf(plan *mbPlan, vm *mbVM) ([]string, string) {
 func (a *application) decoratePlanRoles(plans []mbPlanView) {
 	t := &mbHostTarget{a: a}
 	for i := range plans {
-		plan := &mbPlan{ID: plans[i].ID, Name: plans[i].Name, Server: plans[i].Server, Settings: plans[i].Settings}
+		plan := &mbPlan{ID: plans[i].ID, Name: plans[i].Name, Server: plans[i].Server, Settings: plans[i].Settings, Networks: plans[i].Networks}
 		for j := range plans[i].VMs {
 			vm := plans[i].VMs[j].mbVM
 			plans[i].VMs[j].Roles, plans[i].VMs[j].RoleWhy = t.RolesOf(plan, &vm)
 			if _, m, err := t.machine(plan, &vm); err == nil {
 				plans[i].VMs[j].Found = vmRoleBadges(m, vm.Role)
+				a.mu.Lock()
+				shared := a.vmware.planFor(plan.Server)
+				a.mu.Unlock()
+				plans[i].VMs[j].OffNetwork = vm.State != mbDone && mbOffNetwork(mbNetworkPlan(plan, shared), m)
 				if m.BIOSUUID != "" || m.BIOSSerial != "" {
 					plans[i].VMs[j].IdentityWhy = vmIdentityFitWhy(m)
 				}

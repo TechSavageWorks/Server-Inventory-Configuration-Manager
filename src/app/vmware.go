@@ -1011,7 +1011,7 @@ func (a *application) handleVMwarePlan(response http.ResponseWriter, request *ht
 		return
 	}
 	a.mu.Lock()
-	inventory, refusal := a.vmware.inventory, a.vmPlanSaveRefusalLocked()
+	inventory, before, refusal := a.vmware.inventory, a.vmware.plan, a.vmPlanSaveRefusalLocked()
 	a.mu.Unlock()
 	if refusal != "" {
 		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": refusal})
@@ -1036,17 +1036,33 @@ func (a *application) handleVMwarePlan(response http.ResponseWriter, request *ht
 		}
 		plan = suggestRollingStages(plan, inventory, input.KeepWaves)
 	}
+	kept := a.keepPlanNetworks(before, plan, inventory)
 	saveErr := a.saveVMwarePlan(plan)
 	a.mu.Lock()
 	if a.vmware.inventory == inventory {
 		a.vmware.plan = &plan
 	}
 	a.mu.Unlock()
-	result := map[string]any{"ok": true, "plan": plan, "sizing": sizePlan(plan, inventory), "rolling": analyzeRolling(plan, inventory), "scenarios": vmScenarios, "saved": saveErr == nil}
+	result := map[string]any{"ok": true, "plan": plan, "sizing": sizePlan(plan, inventory), "rolling": analyzeRolling(plan, inventory), "scenarios": vmScenarios, "saved": saveErr == nil, "keptPlans": kept}
 	if saveErr != nil {
 		result["warning"] = "The plan is in use but could not be saved for next time: " + saveErr.Error()
 	}
 	writeJSON(response, http.StatusOK, result)
+}
+
+// keepPlanNetworks leaves the migration plans that exist already on the
+// networks they were made with before the server's network map changes, and
+// names those that do not follow the change (rule 586).
+func (a *application) keepPlanNetworks(before *vmPlan, next vmPlan, inventory *vmInventory) []string {
+	runner, loadErr := a.mbRunner()
+	if before == nil || loadErr != "" || runner == nil {
+		return nil
+	}
+	kept, err := runner.KeepNetworks(inventory.Server, before.Networks, next.Networks, inventory)
+	if err != nil {
+		a.vmwareLog("The networks of the existing migration plans could not be saved: %v", err)
+	}
+	return kept
 }
 
 func (a *application) handleVMwareExportPlan(response http.ResponseWriter, request *http.Request) {
@@ -1068,7 +1084,11 @@ func (a *application) handleVMwareExportPlan(response http.ResponseWriter, reque
 	if folder == "" {
 		folder = filepath.Join(a.vmwareOutputRoot(), "VMware_"+safeName(inventory.Server))
 	}
-	runbook, planCSV, err := writeVMwarePlanOutputs(folder, inventory, *plan, a.hvCheckRunbookVerification()...)
+	documented := *plan
+	if runner, loadErr := a.mbRunner(); loadErr == "" && runner != nil {
+		documented.ownNetworks = runner.PlanNetworks(inventory.Server)
+	}
+	runbook, planCSV, err := writeVMwarePlanOutputs(folder, inventory, documented, a.hvCheckRunbookVerification()...)
 	if err != nil {
 		a.finishVMwareAction("connected", "")
 		writeJSON(response, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The runbook could not be written: " + err.Error()})

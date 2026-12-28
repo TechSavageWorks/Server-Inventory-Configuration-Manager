@@ -398,6 +398,9 @@ type mbPlan struct {
 	Paused   bool       `json:"paused"`
 	Settings mbSettings `json:"settings"`
 	VMs      []*mbVM    `json:"vms"`
+	// Networks is where the plan's own VMs connect (movebatch_networks.go);
+	// empty in plans of 3.6.109 and earlier. It is replaced, never edited.
+	Networks []vmNetworkMap `json:"networks,omitempty"`
 }
 
 // mbMinSyncMinutes is the shortest sync interval: near-real-time copies
@@ -1171,7 +1174,7 @@ func (r *mbRunner) IsRemote(id string) bool {
 }
 
 // Create adds a plan of the given VMs.
-func (r *mbRunner) Create(name, server string, settings mbSettings, vms []mbVM) (*mbPlan, error) {
+func (r *mbRunner) Create(name, server string, settings mbSettings, vms []mbVM, networks ...vmNetworkMap) (*mbPlan, error) {
 	name = strings.TrimSpace(name)
 	if !replVMNamePattern.MatchString(name) {
 		return nil, errors.New("name the plan with letters, digits, spaces, dots, dashes, underscores or brackets")
@@ -1185,7 +1188,7 @@ func (r *mbRunner) Create(name, server string, settings mbSettings, vms []mbVM) 
 	if len(vms) > mbMaxVMs {
 		return nil, fmt.Errorf("a plan holds at most %d VMs", mbMaxVMs)
 	}
-	plan := &mbPlan{ID: mbNewID(), Name: name, Server: server, Created: r.now().UTC(), Settings: settings}
+	plan := &mbPlan{ID: mbNewID(), Name: name, Server: server, Created: r.now().UTC(), Settings: settings, Networks: networks}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.plans) >= mbMaxPlans {
@@ -1220,7 +1223,7 @@ func (r *mbRunner) Create(name, server string, settings mbSettings, vms []mbVM) 
 		if err := mbCheckRDM(item.RDM, item.PassThrough); err != nil {
 			return nil, fmt.Errorf("%s: %v", item.Name, err)
 		}
-		vm := &mbVM{ID: item.ID, Name: item.Name, Wave: item.Wave, State: mbWaiting, Method: item.Method, RDM: item.RDM, PassThrough: item.PassThrough}
+		vm := &mbVM{ID: item.ID, Name: item.Name, Source: item.Source, Wave: item.Wave, State: mbWaiting, Method: item.Method, RDM: item.RDM, PassThrough: item.PassThrough}
 		if err := r.target.Check(plan, vm); err != nil {
 			return nil, fmt.Errorf("%s: %v", item.Name, err)
 		}
@@ -2946,6 +2949,9 @@ type mbVMView struct {
 	// and how they were found (rolecut.go), filled in by the handler.
 	Roles   []string `json:"roles,omitempty"`
 	RoleWhy string   `json:"roleWhy,omitempty"`
+	// OffNetwork is true when no adapter of the new VM will be on a network
+	// (mbOffNetwork), read from the plan's own server.
+	OffNetwork bool `json:"offNetwork,omitempty"`
 	// Found are the server roles shown beside the VM (vmRoleBadges).
 	Found []vmRoleHit `json:"found,omitempty"`
 	// IdentityWhy says why the old VM's hardware identity cannot carry
@@ -2970,6 +2976,8 @@ type mbPlanView struct {
 	// Blocked says why due work cannot run now ("" when it can).
 	Blocked string     `json:"blocked,omitempty"`
 	VMs     []mbVMView `json:"vms"`
+	// Networks is the plan's own network map (rule 586).
+	Networks []vmNetworkMap `json:"networks,omitempty"`
 }
 
 // View is the dashboard state.
@@ -2979,7 +2987,7 @@ func (r *mbRunner) View() ([]mbPlanView, bool, string) {
 	now := r.now()
 	views := []mbPlanView{}
 	for _, plan := range r.plans {
-		view := mbPlanView{ID: plan.ID, Name: plan.Name, Server: plan.Server, Created: plan.Created, Paused: plan.Paused, Settings: plan.Settings, Throttle: plan.Settings.Throttle.Describe(), Summary: mbSummarize(plan), VMs: []mbVMView{}}
+		view := mbPlanView{ID: plan.ID, Name: plan.Name, Server: plan.Server, Created: plan.Created, Paused: plan.Paused, Settings: plan.Settings, Throttle: plan.Settings.Throttle.Describe(), Summary: mbSummarize(plan), VMs: []mbVMView{}, Networks: plan.Networks}
 		ready := ""
 		if r.ready != nil {
 			ready = r.ready(plan)

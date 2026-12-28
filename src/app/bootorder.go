@@ -174,7 +174,7 @@ func boSuggest(plan *mbPlan, roles map[string][]string) *boOrder {
 	var dcs, sqls []string
 	waves := map[int][]string{}
 	for _, vm := range plan.VMs {
-		if vm.State == mbDone || vm.RolledBack != nil {
+		if vm.State == mbDone || mbRolledBackHeld(vm) {
 			continue
 		}
 		switch {
@@ -333,7 +333,7 @@ func boJudge(mode, wait string, v *mbVMView, settings mbSettings, fix *guestFixS
 	if v == nil {
 		return boFailed, "is no longer in the plan"
 	}
-	if v.RolledBack != nil {
+	if mbRolledBackHeld(&v.mbVM) {
 		return boFailed, "was rolled back"
 	}
 	if mode == boModeTest {
