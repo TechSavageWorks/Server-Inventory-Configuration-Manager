@@ -91,6 +91,13 @@ func (h *hypervScriptHost) run(ctx context.Context, mode, vmID string, extra []s
 	return json.Unmarshal(envelope.Result, out)
 }
 
+// GuestNetwork reads what the running VM reports about its adapters now.
+func (h *hypervScriptHost) GuestNetwork(ctx context.Context, vmID string) (hypervGuestReport, error) {
+	var report hypervGuestReport
+	err := h.run(ctx, "GuestNetwork", vmID, nil, &report)
+	return report, err
+}
+
 func (h *hypervScriptHost) reach(disks []hypervDiskRef) {
 	for index := range disks {
 		disks[index].Reach = hypervReachablePath(disks[index].Path, h.host, h.local)
@@ -191,12 +198,12 @@ func (a *application) runMoveRound(ctx context.Context, inventory *vmInventory, 
 	if vm.Source != vmSourceHyperV {
 		// While VMware Tools still answers, keep the guest's network
 		// settings to put back after the cutover (nothing runs in the VM).
-		a.saveCaptureForRound(vm, request.Cutover, log)
+		a.saveCaptureForRound(ctx, inventory, vm, options, log)
 		return vmMoveRound(ctx, options, request, log)
 	}
 	// The same for a Hyper-V VM, from what its integration services report to
 	// the host.
-	a.saveCaptureForRound(vm, request.Cutover, log)
+	a.saveCaptureForRound(ctx, inventory, vm, options, log)
 	return a.hypervRoundFor(ctx, inventory, vm, request, log)
 }
 

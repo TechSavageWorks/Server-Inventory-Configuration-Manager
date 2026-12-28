@@ -1,3 +1,27 @@
+## Links before 3.6.105
+
+This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
+
+## 3.6.105 published verification
+
+| Version | Publish Release run | EXE SHA-256 |
+| --- | --- | --- |
+| [3.6.105](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.105) | 52251067379, in the earlier repository | `8bfbdb71bdea017fc816f2fc9e7cc49913a9d09f4abec7a8502a4e93fab133ea` |
+
+Published 2026-12-28 at 08:00 UTC. The application has 54,349,096 bytes. After the change of repository, the update feed and the download still gave 3.6.105 at both addresses that installed versions use.
+
+- **Lab.** All four checks passed on a signed build, among them a VM moved with "Not connected" that kept its static address (rule 571).
+- **Not confirmed.** The result of the published-version check for 3.6.105 was not read before the repository changed. It runs again with the next release.
+- **Known issue, in earlier versions too.** An address, gateway or DNS server changed in the old VM after its host was last read is put back in its old form. 3.6.106 fixes it (rule 573). Until then, read the host again just before the cutover.
+
+## 3.6.104 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.104 | 23abb44e | 52244234339 | `f1a1960112e22d15b7523f10c51b355ceca770cb7a4703aa7a14de2e7463a0fe` |
+
+Published 2026-12-28 at 07:12 UTC. It changed only names in examples and tests. It is not in this repository.
+
 ## 3.6.103 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
