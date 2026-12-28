@@ -666,7 +666,7 @@ func (j *Jobs) load() {
 		}
 		if pmErr == nil {
 			j.plansMore = pm
-			j.planBtn.Hidden = err == nil && (pm == nil || len(pm.Plans) == 0) && len(st.Summary.Plans) == 0
+			j.planBtn.Hidden = err == nil && !hasMigrationPlan(pm, st.Summary.Plans)
 		}
 		if err != nil {
 			j.loadErr = err.Error()
@@ -1583,6 +1583,20 @@ func (j *Jobs) OpenPlanAt(id string) {
 	if s := j.openPlanSettings(); s != nil {
 		s.selected = id
 	}
+}
+
+// hasMigrationPlan says whether Plan settings has something to show: the
+// replication plans that SQL and server jobs are in have no settings.
+func hasMigrationPlan(pm *PlansMore, groups []JobsPlan) bool {
+	if pm != nil && len(pm.Plans) > 0 {
+		return true
+	}
+	for _, g := range groups {
+		if g.Kind == "migration" {
+			return true
+		}
+	}
+	return false
 }
 
 // openRowPlan is Plan settings above the list: the plan of the row last

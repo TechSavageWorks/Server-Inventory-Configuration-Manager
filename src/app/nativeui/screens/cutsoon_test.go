@@ -137,3 +137,10 @@ func TestARefusedCutoverKeepsItsSteps(t *testing.T) {
 		t.Error(next)
 	}
 }
+
+// SQL and server jobs alone leave Plan settings nothing to show.
+func TestPlanSettingsNeedsAMigrationPlan(t *testing.T) {
+	if hasMigrationPlan(nil, []JobsPlan{{Kind: "replication"}}) || !hasMigrationPlan(nil, []JobsPlan{{Kind: "replication"}, {Kind: "migration"}}) || !hasMigrationPlan(&PlansMore{Plans: []PlanMore{{}}}, nil) {
+		t.Fatal("Plan settings shows for the wrong plans")
+	}
+}

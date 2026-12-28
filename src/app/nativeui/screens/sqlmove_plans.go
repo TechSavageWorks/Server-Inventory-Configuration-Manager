@@ -743,6 +743,9 @@ func (s *SqlMove) paneRender() {
 		}
 		main.Children = append(main.Children, detailText(t))
 	}
+	if db.missed() {
+		main.Children = append(main.Children, s.missedBox(p, db))
+	}
 	if db.Step != "" {
 		main.Children = append(main.Children, detailText(db.Step))
 	}
@@ -751,9 +754,6 @@ func (s *SqlMove) paneRender() {
 	}
 	if db.Note != "" {
 		main.Children = append(main.Children, detailErr(db.Note))
-	}
-	if db.missed() {
-		main.Children = append(main.Children, s.missedBox(p, db))
 	}
 	if len(main.Children) == 0 {
 		t := "Nothing needs doing now."
