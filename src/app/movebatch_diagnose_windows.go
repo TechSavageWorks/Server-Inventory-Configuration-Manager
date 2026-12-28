@@ -85,6 +85,9 @@ func (t *mbHostTarget) DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbV
 	if err != nil {
 		return err
 	}
+	if err = t.oldVMOffNow(ctx, plan, vm); err != nil {
+		return err
+	}
 	if _, err = t.diagRun(ctx, plan, node, func(string) string { return mbDiagSecureBootScript(id, mbDiagVMName(vm)) }); err != nil {
 		return err
 	}
@@ -94,10 +97,22 @@ func (t *mbHostTarget) DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbV
 	return nil
 }
 
+// oldVMOffNow asks the old VM's own host, by the VM's ID, right before a new
+// VM is started (rule 589).
+func (t *mbHostTarget) oldVMOffNow(ctx context.Context, plan *mbPlan, vm *mbVM) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	read, err := t.a.readSourceVM(ctx, mbOldVMCheck{Plan: plan.ID, Server: plan.Server, VMID: vm.ID, Name: vm.Name})
+	return mbOldVMOff(vm.Name, plan.Server, read, err)
+}
+
 // DiagStart starts a new VM that is off after its cutover.
 func (t *mbHostTarget) DiagStart(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
 	node, err := t.diagNodeNow(ctx, plan, vm, id)
 	if err != nil {
+		return err
+	}
+	if err = t.oldVMOffNow(ctx, plan, vm); err != nil {
 		return err
 	}
 	if _, err = t.diagRun(ctx, plan, node, func(string) string { return mbDiagStartScript(id, mbDiagVMName(vm)) }); err != nil {

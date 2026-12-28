@@ -1199,7 +1199,7 @@ To try the console controls with a fictional job, open the [Windows cutover](htt
 
 ## A new VM that does not start
 
-Open the VM in **Jobs**, choose the **Verify** tab and press **Diagnose start problem**. It reads the new VM and, while the VM is off, its disk, and changes nothing. Each finding says what stops Windows and offers a fix where the app has one. When the new VM is off, **Start the new VM** starts it, unless the old VM is on. When Secure Boot is set up for Linux, **Correct Secure Boot and start it** corrects it, starts the VM and runs its fix-up. If nothing helps, roll the cutover back as described below.
+Open the VM in **Jobs**, choose the **Verify** tab and press **Diagnose start problem**. It reads the new VM and, while the VM is off, its disk, and changes nothing. Each finding says what stops Windows and offers a fix where the app has one. When the new VM is off, **Start the new VM** starts it. The app first checks that the old VM is off on its own host. When Secure Boot is set up for Linux, **Correct Secure Boot and start it** corrects it, starts the VM and runs its fix-up. If nothing helps, roll the cutover back as described below.
 
 ## Roll back a cutover
 
