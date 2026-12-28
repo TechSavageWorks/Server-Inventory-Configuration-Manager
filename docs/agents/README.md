@@ -750,3 +750,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [568](rules/561-570.md#rule-568) | An adapter that is off on the old host stays off |
 | [569](rules/561-570.md#rule-569) | A cutover that stopped says that the server is off |
 | [570](rules/561-570.md#rule-570) | A recording of network settings belongs to one VM |
+| [571](rules/571-580.md#rule-571) | A static address is put back on an adapter that isn't connected |
+| [572](rules/571-580.md#rule-572) | A cutover at a set time says what could stop it |

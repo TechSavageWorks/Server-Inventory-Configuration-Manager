@@ -5519,6 +5519,13 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   const ids=async sel=>{await f.page.waitForTimeout(150);return (await f.page.locator(sel+' [data-va]').evaluateAll(l=>l.map(x=>x.getAttribute('data-va')))).filter((x,i,a)=>a.indexOf(x)===i).sort();};
   const views={};
   await goTool(f,'servers');await f.page.waitForSelector('#asPane [data-va="open-rollback"],#asPane[id=rbPane] [data-va="open-plans"]',{state:'attached'});await f.page.waitForSelector('#asPane [data-va="rollback"]',{state:'attached'});views.servers=await ids('#asPane');
+  // Open in Roll back shows the newest cutover, not one rolled back before it.
+  {const recs=f.state.vmware.rollback.records,stale=await f.page.locator('#asPane [data-va="open-rollback"]').first().elementHandle();
+   f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:2,records:[Object.assign({},recs[0],{state:'done'}),Object.assign({},recs[0],{id:'r2',cutoverAt:'2026-11-29T08:45:00Z'})]});
+   await f.page.waitForFunction(()=>document.querySelectorAll('#rbList [data-rb-item]').length===2);
+   const go=(await stale.evaluate(b=>b.isConnected))?stale:f.page.locator('#asPane [data-va="open-rollback"]').first();await go.evaluate(b=>b.click());
+   await f.page.waitForSelector('#rbList [data-rb-item="r2"][aria-selected="true"]',{state:'attached'});
+   f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:3,records:recs});await f.page.waitForFunction(()=>document.querySelectorAll('#rbList [data-rb-item]').length===1);await goTool(f,'servers');}
   assert.equal(await f.page.locator('#asPane [data-console^="hyperv|'+nid+'"]').count(),1,'the New VM console is drawn once');
   await goTool(f,'rollback');await f.page.waitForSelector('#rbPane [data-va="open-rollback"],#rbPane [data-va="open-servers"]',{state:'attached'});await f.page.waitForSelector('#rbPane [data-va="rollback"]',{state:'attached'});views.rollback=await ids('#rbPane');
   await goTool(f,'environment');await openVm(f,'vm-app01');await f.page.waitForSelector('#vmObjActions [data-va="open-rollback"],#vmObjActions [data-va="open-servers"]',{state:'attached'});await f.page.waitForSelector('#vmObjActions [data-va="rollback"]',{state:'attached'});views.discovery=await ids('#vmObjActions');
@@ -7905,6 +7912,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwCutConfirmTick').check();await f.page.locator('#nwCutNow').click();
   for(let i=0;i<100&&f.planCalls.filter(c=>c.body.action==='cutover').length<2;i++){await new Promise(r=>setTimeout(r,50));}const now=f.planCalls.filter(c=>c.body.action==='cutover').pop();assert.equal(now.body.at,'now');assert.equal(now.body.confirm,name);
   await f.page.waitForFunction(()=>!document.querySelector('#nwActForm').open,null,{timeout:15000});
+  // Status follows the steps after a cutover, although the plan itself no longer changes (3.6.105).
+  Object.assign(f.plans.plans[0].vms[0],{state:'done',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:new Date().toISOString()});
+  f.state.vmware.fixups=[{vm:f.plans.plans[0].vms[0].name,state:'running',message:'',steps:[],started:new Date().toISOString()}];
+  await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody [data-ac-step="fixup"][data-ac-state="run"]'),null,{timeout:15000});
+  f.state.vmware.fixups=[Object.assign({},f.state.vmware.fixups[0],{state:'failed',message:'The IP settings were not put in place.'})];
+  await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody [data-ac-step="fixup"][data-ac-state="fail"]'),null,{timeout:15000});
   await f.page.setViewportSize({width:1008,height:690});await f.page.locator('[data-nw-step]').first().waitFor();
   assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'no horizontal scroll at 1024x768');
   await f.page.setViewportSize({width:1440,height:1000});
@@ -9497,7 +9510,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const call=f.planCalls.find(c=>c.body.action==='adoptLeftover');assert(call&&call.body.vmIds[0]==='vm-a'&&call.body.confirm==='DESK01',JSON.stringify(call&&call.body));
  }finally{await f.close();}});
  await check('Stopped cutover: a server left off says so in Jobs and offers Finish the cutover and Start the old VM',async()=>{const f=await fixture(browser);try{
-  const vm={id:'vm-a',name:'APPSRV2',wave:1,state:'failed',seeded:true,failures:0,error:'The application stopped during the cutover. Check the source VM, then cut over again.',down:{stopped:new Date(Date.now()-600e3).toISOString(),interrupted:true,state:'unknown',problem:'Read hv01 in Discovery, so this row can say whether the old VM runs.'}};
+  const vm={id:'vm-a',name:'APPSRV2',wave:1,state:'failed',seeded:true,failures:0,error:'The application stopped during the cutover. Check the source VM, then cut over again.',placement:{checked:new Date(Date.now()-7200e3).toISOString(),chosen:'',why:'No Hyper-V host has room for APPSRV2 now.',nodes:[]},down:{stopped:new Date(Date.now()-600e3).toISOString(),interrupted:true,state:'unknown',problem:'Read hv01 in Discovery, so this row can say whether the old VM runs.'}};
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'hv01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:1},vms:[vm]}];
   const said=s=>f.page.waitForFunction(x=>(document.querySelector('#asPane .mp-down')||{textContent:''}).textContent.includes(x),s,{timeout:15000});
   const sent=async a=>{for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action===a);i++){await f.page.waitForTimeout(100);}return f.planCalls.find(c=>c.body.action===a);};
@@ -9508,6 +9521,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   if(process.env.SIMM_LM_SHOT){await f.page.screenshot({path:process.env.SIMM_LM_SHOT+'-down.png'});}
   const row=await f.page.locator('#asRows tr[data-dp-id]').filter({hasText:'APPSRV2'}).innerText();assert(row.includes('Server is off')||row.includes('Finish the cutover'),row);
   const pane=await f.page.locator('#asPane').innerText();assert(!pane.includes('copies again by itself')&&!pane.includes('Retry'),pane);
+  assert(!row.includes('No host has room')&&!pane.includes('has room for'),'an older refusal never hides that the server is off: '+row);
   const dialog=f.page.locator('#migrateDialog');
   await f.page.locator('#asPane [data-mp-finishcut]').click();await dialog.waitFor({state:'visible'});
   assert(!f.planCalls.some(c=>c.body.action==='cutover'),'it asks first');
@@ -9744,6 +9758,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(f.pointCalls.some(c=>c.body.action==='scan'),'Check every host now asks for a scan');
   await f.page.locator('#cpClose').click();
   await goTool(f,'servers');await f.page.waitForSelector('[data-cp-banner="as"]:not(.hidden)');
+  // A checkpoint kept because the fix-up failed is no failed removal; one whose removal failed is.
+  f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{old:false,created:at(1),removeAfter:null,hold:'The fix-up failed, so the checkpoint is kept for Go back.'})];
+  await f.page.waitForFunction(()=>{const t=document.querySelector('[data-cp-banner="as"]').textContent;return t.includes('Checkpoints are kept on purpose: SQL01.')&&!t.includes('did not finish');});
+  f.state.targetCheckpoints=[Object.assign({},f.state.targetCheckpoints[0],{note:'Not removed yet: HV02 did not answer.'})];
+  await f.page.waitForFunction(()=>{const t=document.querySelector('[data-cp-banner="as"]').textContent;return t.includes('Checkpoints need cleanup: SQL01.')&&t.includes('Their removal did not finish.');});
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Migration plans: VMs are picked from the inventory, tiles filter the list, live progress shows speed and time left, and cutover needs selected in-sync VMs and the typed plan name',async()=>{const f=await fixture(browser);try{
@@ -9799,7 +9818,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#mpAdvice').textContent()).startsWith('1 VM(s) failed'));
   await mpPick(f,'APP01');await mpCutForm(f);assert.deepEqual(await inlineActionForms(f.page),[],'cutover options open in their own window');assert((await f.page.locator('#mpCutWhy').textContent()).startsWith('Type the plan name'));
   await f.page.locator('#mpConfirm').fill('wave 1');assert(!await f.page.locator('#mpCutNow').isDisabled());assert(await f.page.locator('#mpCutSchedule').isDisabled(),'schedule needs a time');
-  await f.page.locator('#mpCutAt').fill('2026-12-05T23:30');await f.page.locator('#mpCutSchedule').click();
+  assert(await f.page.locator('#mpCutNow').evaluate(b=>b.classList.contains('primary-button')));
+  await f.page.locator('#mpCutAt').fill('2026-12-05T23:30');
+  // Rule 572: with a time typed, Schedule is the main button; a paused plan says that a set time doesn't start.
+  assert(await f.page.locator('#mpCutSchedule').evaluate(b=>b.classList.contains('primary-button')));assert(!await f.page.locator('#mpCutNow').evaluate(b=>b.classList.contains('primary-button')),'Cut over now is not the main button once a time is typed');
+  assert(!(await f.page.locator('#mpCutWho').textContent()).includes('Paused'));f.plans.plans[0].paused=true;
+  await f.page.waitForFunction(()=>document.querySelector('#mpCutWho').textContent.includes('A cutover at a set time does not start until you press Resume.'),null,{timeout:15000});
+  f.plans.plans[0].paused=false;await f.page.waitForFunction(()=>!document.querySelector('#mpCutWho').textContent.includes('Paused'),null,{timeout:15000});
+  await f.page.locator('#mpCutSchedule').click();
   await f.page.waitForFunction(()=>document.querySelector('#mpConfirm').value===''&&!document.querySelector('#mpCutForm').open,null,{timeout:15000});
   const cut=f.planCalls.find(c=>c.body.action==='cutover');assert.deepEqual(cut.body.vmIds,['vm-app01']);assert.equal(cut.body.confirm,'wave 1');assert(cut.body.at.startsWith('2026-12-0'));
   // The next server's window doesn't hold the time typed for this one.

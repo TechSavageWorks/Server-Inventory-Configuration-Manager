@@ -1,3 +1,27 @@
+## 3.6.103 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.103](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.103) | [17f86e4bec8d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/17f86e4bec8dacb1a701a5edf114e0d9860c7f46) | [52237733806](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52237733806) (success) | `2d12edb18a059609c5b722594ca7544fad5660a6bebeb22eed2f10c5d3e27e80` |
+
+Published 2026-12-28 at 06:32 UTC. The application has 54,335,784 bytes, and the update feed reported 3.6.103 after publication.
+
+- **Tests.** All jobs passed on [#1573](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1573). The native test and the preview passed on the signed build. The [published-version check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52240995787) passed.
+- **Lab.** On a signed build, a VM and its clone with the same Windows computer name were copied in turn, and the VM came up with its own address. With the app stopped after the old VM was shut down, Jobs showed "Server is off", and Finish the cutover completed without data loss. Start the old VM was still being tested at publication.
+- **Known issue, in earlier versions too.** An older "No host has room" can hide "Server is off". 3.6.105 fixes it (rule 569).
+
+## 3.6.102 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.102](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.102) | [a36324ce3d57](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a36324ce3d57b70f697f10525581653b7ca6d819) | [52229816568](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52229816568) (success) | `71ccb4193fbf5d801c905dc13b46206a8453a948428486359880a7c84d39218d` |
+
+Published 2026-12-28 at 05:28 UTC. The application has 54,263,592 bytes, and the update feed reported 3.6.102 after publication.
+
+- **Tests.** All jobs passed on [#1569](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1569). The native test and the preview passed on the signed build.
+- **Lab.** On a signed build, a Hyper-V host read a second time during a copy kept the VM's disks, and its cutover finished. A VM whose adapter was disconnected on the old host, and one set to "Not connected" in New migration, both stayed off the network.
+- **Known issue, in earlier versions too.** A static address isn't put back on an adapter that isn't connected; the fix-up says that it failed. 3.6.105 fixes it (rule 571).
+
 ## 3.6.101 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |

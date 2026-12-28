@@ -79,7 +79,17 @@ func mbDownText(vm *mbVM) string {
 // mbDownInterrupted marks a VM whose cutover ran when the application
 // stopped. Whether the old VM is off is read from its host later.
 func mbDownInterrupted(vm *mbVM) {
+	mbDropRefusedPlacement(vm)
 	vm.Down = &mbDown{Stopped: vm.LastAttempt, Interrupted: true, State: mbDownUnknown}
+}
+
+// mbDropRefusedPlacement forgets that an earlier cutover found no host with
+// room: what the VM's next round says counts, and the next cutover reads the
+// hosts again.
+func mbDropRefusedPlacement(vm *mbVM) {
+	if vm.Placement != nil && vm.Placement.Chosen == "" {
+		vm.Placement = nil
+	}
 }
 
 // mbDownHolds keeps copies from starting by themselves while the server is

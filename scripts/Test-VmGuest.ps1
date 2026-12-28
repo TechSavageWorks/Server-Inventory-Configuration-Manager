@@ -173,6 +173,33 @@ try {
     Assert (((Get-DnsClientServerAddress -InterfaceIndex $index -AddressFamily IPv4).ServerAddresses -join ',') -eq '198.51.100.53,198.51.100.54') 'Apply puts back the DNS servers in order'
     Assert ((Get-DnsClient -InterfaceIndex $index).ConnectionSpecificSuffix -eq 'corp.example.com') 'Apply puts back the DNS suffix'
     Assert ((Get-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4).Dhcp -eq 'Disabled') 'Apply turns DHCP off'
+
+    # An adapter that is not connected takes its settings through netsh. The
+    # loopback adapter cannot be disconnected, so that path is called itself.
+    $tree = [Management.Automation.Language.Parser]::ParseFile($engine, [ref]$null, [ref]$null)
+    foreach ($name in @('Get-RegistryValue', 'Write-GuestLog', 'ConvertTo-SubnetMask', 'Format-AddressWithMask', 'Invoke-NativeTool', 'Test-AdapterDisconnected', 'Get-StoredIPv4', 'Set-StoredDhcp', 'Set-StoredDnsServers', 'Set-DisconnectedAdapterAddresses')) {
+        $body = $tree.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+        Assert ($null -ne $body) ('The guest engine has ' + $name)
+        . ([scriptblock]::Create($body.Extent.Text))
+    }
+    Assert ((Test-AdapterDisconnected ([pscustomobject]@{ Status = 'Disconnected' })) -and -not (Test-AdapterDisconnected (Get-NetAdapter -InterfaceIndex $index))) 'Only an adapter that is not connected counts as disconnected'
+    $offline = Get-NetAdapter -InterfaceIndex $index
+    Set-DisconnectedAdapterAddresses -Adapter $offline -Config $recorded[0] -RestoreDhcp $true
+    Assert ((Get-StoredIPv4 $offline).Dhcp) 'Without a connection, DHCP can be put back'
+    Set-DisconnectedAdapterAddresses -Adapter $offline -Config $recorded[0] -RestoreDhcp $false
+    $kept = Get-StoredIPv4 $offline
+    Assert (-not $kept.Dhcp -and ($kept.Addresses -join ',') -eq '198.51.100.77') 'Without a connection, Windows keeps the static address and turns DHCP off'
+    Assert (@(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 | Where-Object { $_.IPAddress -eq '198.51.100.77' -and $_.PrefixLength -eq 24 }).Count -eq 1) 'The address set without a connection has its full subnet mask'
+    # What Windows leaves for an adapter that is not connected: the address is stored, DHCP still on, no DNS servers.
+    $stored = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $offline.InterfaceGuid
+    $before = [string](Get-ItemProperty -LiteralPath $stored).NameServer
+    Set-ItemProperty -LiteralPath $stored -Name 'EnableDHCP' -Value 1 -Type DWord
+    Set-ItemProperty -LiteralPath $stored -Name 'NameServer' -Value '' -Type String
+    Set-StoredDhcp $offline $false
+    Set-StoredDnsServers $offline @('198.51.100.53', '2001:db8::53', '198.51.100.54')
+    Assert ((Get-ItemProperty -LiteralPath $stored).EnableDHCP -eq 0) 'DHCP is turned off where Windows left it on'
+    Assert ((Get-ItemProperty -LiteralPath $stored).NameServer -eq '198.51.100.53,198.51.100.54') 'The DNS servers are stored in order'
+    Set-ItemProperty -LiteralPath $stored -Name 'NameServer' -Value $before -Type String
     Assert ((Get-NetAdapter -InterfaceIndex $index).Name -eq 'SICM Old NIC') 'Apply gives the adapter its old name'
     Assert (Test-Path -LiteralPath (Join-Path $work 'Network-Rollback.json')) 'Apply saves the previous settings first'
     $status = Invoke-Engine 'Status' $null 'status-after-apply'

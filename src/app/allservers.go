@@ -1086,7 +1086,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		}
 		acts = append(acts, asActWave)
 	}
-	if !vm.CutoverAt.IsZero() && vm.State != mbDone {
+	if !vm.CutoverAt.IsZero() && vm.State != mbDone && vm.State != mbCutting {
 		acts = append(acts, asActCancelCut)
 	}
 	if !vm.CutoverMissed.IsZero() && vm.CutoverAt.IsZero() && row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
