@@ -4,6 +4,7 @@
 - Use only made-up computer names and addresses. Every pull request runs a private names check.
 - 3.6.106 (rule 573) records a VM's network settings before every copy, and gives the read of the shadow copy writers a minute. It isn't published yet: it waits for the owner to add the `SIMM_GOOGLE_DESKTOP_KEY` secret, without which a build leaves Google sign-in out.
 - The nightly published-version check starts from 3.6.105, the oldest release here. Until a newer one is out it says "NOT TESTED" with a warning, and tests nothing.
+- `scripts/Test-UpdateInstall.ps1` downloaded 3.2.1 as its negative control for a leftover update file. That release is not here, so the test makes such a leftover itself to prove that its check finds one; the current helper still runs against a really locked file.
 
 ## The old name in a domain, and 3.6.70 to 3.6.96 (2026-12-27)
 
