@@ -16835,7 +16835,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       r.addEventListener('click',function(){tcRemoveAsk(c);});
       slot.appendChild(r);
     }
-    if(c.note&&/failed|Not removed/.test(c.note)){slot.appendChild(errLine(c.note,'mp-why','tc:'+c.id));}
+    if(!c.busy&&c.note&&/failed|Not removed/.test(c.note)){slot.appendChild(errLine(c.note,'mp-why','tc:'+c.id));}
   }
   // Checkpoints of new VMs: their age, the warning about old ones, the
   // confirmed removal, and the Needs cleanup window (cpDialog).
@@ -16843,8 +16843,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function tcSigFor(name){var n=String(name||'').toLowerCase();return vmArr(latestState&&latestState.targetCheckpoints).filter(function(c){return String(c.vm).toLowerCase()===n;}).map(function(c){return [c.id,c.state,c.busy||'',c.percent||0,c.old?1:0,c.hold||'',c.note||''].join('|');}).join(';');}
   function tcAgeText(c){var t=new Date(c.created).getTime();if(!t){return '';}return mpDuration(Math.max(0,(Date.now()-t)/1000));}
   function tcKept(){return vmArr(latestState&&latestState.targetCheckpoints).filter(function(c){return c.state==='kept'||c.state==='restored';});}
-  function tcRemoveFailed(c){return !!(c.note&&/failed|Not removed/.test(c.note));}
-  function tcNeedsHand(c){return !!(c.old||(c.note&&/failed|Not removed/.test(c.note))||(c.hold&&/failed/.test(c.hold)));}
+  // A refused or failed way back is no failed removal: the checkpoint is still kept on purpose.
+  function tcRemoveFailed(c){return !!(c.note&&/failed|Not removed/.test(c.note)&&!/^Going back failed/.test(c.note));}
+  function tcNeedsHand(c){return !!(c.old||tcRemoveFailed(c)||(c.hold&&/failed/.test(c.hold)));}
   function tcRemoveAsk(c){var cn=tcPlain(c.name);openMigrateDialog({title:'Remove the checkpoint of '+c.vm,path:'/api/target-checkpoints',field:'confirm',expected:c.vm,label:"Type the VM's name to confirm",button:'Remove checkpoint',
     understand:'I understand '+c.vm+' can no longer go back to "'+cn+'"',
     paragraphs:['Hyper-V merges "'+cn+'" into the disks of '+c.vm+' while it keeps running. The merge shows its progress here, and the step is done only once Hyper-V lists no checkpoint and no .avhdx disk for it.','Only this checkpoint, made by this application, is removed; nothing else on the VM or the host changes.'],
@@ -29515,7 +29516,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rpFinishByHand').disabled=rehearsal||rpBusy||!j||done||busy||!canCut||!typed||st.state==='syncing';
     nrpActionButtons(j,lvPl,done,busy);
     isoSync(j,lvPl,busy);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-repair],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-a-new],[data-rp-refresh],[data-rp-repair],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;b._dpBusy=rpBusy;});
   }
   var rpLogState={open:false,agent:'',id:'',name:'',server:'',lines:[],sig:'',filter:'',timer:null,loading:false};
   function rpLogStatusText(text,isErr){
@@ -36769,6 +36770,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')){acAsCell(st,r);}
     return st;
   }
+  // A cutover that was refused before it touched the old server, such as a host without the memory, did not fail.
+  function cutNotStarted(text){return /^the cutover did not start/i.test(text||'');}
   function asRowHint(r){
     // A few words only; the whole message is in the details pane.
     if(r.rolledBack&&r.kind==='plan'){return {text:'Rolled back',tone:'warn'};}
@@ -36782,7 +36785,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.copiesEnded){return {text:'Drive copies stopped',title:r.reason||'',tone:'warn'};}
     if(r.passwordFor){return {text:'Password needed',title:r.reason||'',tone:'warn'};}
     if(r.attention&&r.state!=='failed'){return {text:'Needs attention',tone:'warn'};}
-    if(r.reason&&(r.state==='failed'||r.state==='unreachable')){return {text:r.state==='unreachable'?'Not answering':'Failed',tone:'bad'};}
+    if(r.reason&&(r.state==='failed'||r.state==='unreachable')){return {text:r.state==='unreachable'?'Not answering':cutNotStarted(r.reason)?'Cutover did not start':'Failed',tone:'bad'};}
     if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')){var t=el('td');acAsCell(t,r);var hd=t.querySelector('[data-ac-head]');var tone=hd?hd.getAttribute('data-ac-head'):'';return {text:hd?hd.getAttribute('data-ac-short'):'',title:hd?hd.textContent:'',tone:tone==='good'?'good':(tone==='danger'?'bad':(tone==='warning'?'warn':''))};}
     if(r.reason){return {text:r.stateText||'See details',tone:r.state==='behind'||r.state==='paused'?'warn':''};}
     return {text:'',tone:''};
@@ -42161,7 +42164,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function profilesLoad(done){profilesAsked=true;request('GET','/api/profiles',null,function(err,data){if(!err){profiles=vmArr(data&&data.profiles);}if(done){done(err);}});}
   function profileFromSettings(s,netmap){var t=s.throttle||{};return {copyRoot:s.copyRoot||'',vmFolder:s.vmFolder||'',testSwitch:s.testSwitch||'',syncMinutes:Number(s.syncMinutes)||60,concurrency:Number(s.concurrency)||2,
     throttle:{businessMbps:Number(t.businessMbps)||0,limitMbps:Number(t.limitMbps)||0,businessStart:Number(t.businessStart)||0,businessEnd:Number(t.businessEnd)||0},
-    options:{keepMac:!!s.keepMac,startVms:!!s.startVms,cluster:!!s.cluster,quiesce:!!s.quiesce,ejectMedia:!!s.ejectMedia,disconnectSource:!!s.disconnectSource,fixUp:!!s.fixUp,fixUpOffline:s.fixUpOffline!==false,newIdentity:!!s.newIdentity,keepIdentity:!!s.keepIdentity&&!s.newIdentity,keepTimeSync:!!s.keepTimeSync,trustRoleCBT:!!s.trustRoleCBT,skipRoleGate:!!s.skipRoleGate},networkMap:netmap||[]};}
+    options:{keepMac:!!s.keepMac,startVms:!!s.startVms,cluster:!!s.cluster,quiesce:!!s.quiesce,ejectMedia:!!s.ejectMedia,disconnectSource:!!s.disconnectSource,fixUp:!!s.fixUp,fixUpOffline:s.fixUpOffline!==false,newIdentity:!!s.newIdentity,keepIdentity:!!s.keepIdentity&&!s.newIdentity,keepTimeSync:!!s.keepTimeSync,trustRoleCBT:!!s.trustRoleCBT,skipRoleGate:!!s.skipRoleGate,keepSourceName:!!s.keepSourceName,renameAfterHours:s.keepSourceName?0:Number(s.renameAfterHours)||0},networkMap:netmap||[]};}
   function profileSummary(p){var bits=[];if(p.copyRoot){bits.push('copies in '+p.copyRoot);}bits.push('sync every '+mpDuration(p.syncMinutes*60));bits.push(p.concurrency+' at once');var t=p.throttle||{};if(t.businessMbps||t.limitMbps){bits.push('bandwidth '+(t.businessMbps?t.businessMbps+' Mbps '+hourText(t.businessStart)+' to '+hourText(t.businessEnd):'')+(t.limitMbps?(t.businessMbps?', ':'')+t.limitMbps+' Mbps otherwise':''));}if(vmArr(p.networkMap).length){bits.push(vmPlural(p.networkMap.length,'network')+' mapped');}return bits.join(' · ');}
   // profileBar(id, current, use): current() gives the settings shown now as
   // a profile (without a name); use(profile) fills the screen from one.
@@ -42231,13 +42234,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpNetmapFromPlan(){return vmArr(mpEditing&&mpEditing.id?mpNetworksFromForm():vmPlan&&vmPlan.networks).filter(function(n){return n.targetName||n.targetVlan||n.notConnected;}).map(function(n){return {source:n.source,sourceVlan:n.sourceVlan||'',targetName:n.targetName||'',targetVlan:n.targetVlan||'',notConnected:n.notConnected?true:undefined};});}
   function mpSetRenameAfter(h){var sel=byId('mpRenameAfter');h=Number(h)||0;if(!Array.prototype.some.call(sel.options,function(o){return Number(o.value)===h;})){var o=document.createElement('option');o.value=String(h);o.textContent=mpRenameWindowText(h)+' after the cutover';sel.appendChild(o);}sel.value=String(h);}
   function mpRenameWindowText(h){h=Number(h)||0;return h%24===0?vmPlural(h/24,'day'):vmPlural(h,'hour');}
-  function mpUseProfile(p){var s={syncMinutes:p.syncMinutes,concurrency:p.concurrency,copyRoot:p.copyRoot,vmFolder:p.vmFolder,testSwitch:p.testSwitch,throttle:p.throttle};var o=p.options||{};['keepMac','startVms','cluster','quiesce','ejectMedia','disconnectSource','fixUp','newIdentity','keepIdentity','keepTimeSync','trustRoleCBT','skipRoleGate'].forEach(function(k){s[k]=!!o[k];});s.fixUpOffline=o.fixUpOffline!==false;if(!s.keepIdentity){s.newIdentity=true;}
+  function mpUseProfile(p){var s={syncMinutes:p.syncMinutes,concurrency:p.concurrency,copyRoot:p.copyRoot,vmFolder:p.vmFolder,testSwitch:p.testSwitch,throttle:p.throttle};var o=p.options||{};['keepMac','startVms','cluster','quiesce','ejectMedia','disconnectSource','fixUp','newIdentity','keepIdentity','keepTimeSync','trustRoleCBT','skipRoleGate','keepSourceName'].forEach(function(k){s[k]=!!o[k];});s.renameAfterHours=Number(o.renameAfterHours)||0;s.fixUpOffline=o.fixUpOffline!==false;if(!s.keepIdentity){s.newIdentity=true;}
     var name=byId('mpName').value;mpFillForm({name:name,settings:s,vms:[]});byId('mpName').value=name;}
   function nwUseProfile(p){var o=p.options||{};nw.copyRoot=p.copyRoot||'';nw.vmFolder=p.vmFolder||'';nw.cluster=!!o.cluster;
-    var t=p.throttle||{};nw.opts=Object.assign({},nw.opts,{syncMinutes:p.syncMinutes,concurrency:p.concurrency,testSwitch:p.testSwitch||'',keepMac:!!o.keepMac,startVms:!!o.startVms,quiesce:!!o.quiesce,ejectMedia:!!o.ejectMedia,disconnectSource:!!o.disconnectSource,fixUp:!!o.fixUp,fixUpOffline:o.fixUpOffline!==false,keepIdentity:!!o.keepIdentity&&!o.newIdentity,timeSyncOff:!o.keepTimeSync,roleFullRead:!o.trustRoleCBT,roleGate:!o.skipRoleGate,bizMbps:String(t.businessMbps||0),offMbps:String(t.limitMbps||0),bizStart:t.businessStart||0,bizEnd:t.businessEnd||0});
+    var t=p.throttle||{};nw.opts=Object.assign({},nw.opts,{syncMinutes:p.syncMinutes,concurrency:p.concurrency,testSwitch:p.testSwitch||'',keepMac:!!o.keepMac,startVms:!!o.startVms,quiesce:!!o.quiesce,ejectMedia:!!o.ejectMedia,disconnectSource:!!o.disconnectSource,fixUp:!!o.fixUp,fixUpOffline:o.fixUpOffline!==false,keepIdentity:!!o.keepIdentity&&!o.newIdentity,timeSyncOff:!o.keepTimeSync,roleFullRead:!o.trustRoleCBT,roleGate:!o.skipRoleGate,markSource:!o.keepSourceName,renameAfterHours:Number(o.renameAfterHours)||0,bizMbps:String(t.businessMbps||0),offMbps:String(t.limitMbps||0),bizStart:t.businessStart||0,bizEnd:t.businessEnd||0});
     vmArr(p.networkMap).forEach(function(m){nw.net[m.source]={sw:m.targetName||'',vlan:m.targetVlan||''};});nw.profile=p.name;}
   function nwProfileCurrent(){var o=nw.opts,map=[];nwNetworks().forEach(function(n){var m=nwMap(n);if(m.sw!==null){map.push({source:n.name,sourceVlan:n.vlan||'',targetName:m.sw||'',targetVlan:m.vlan||'',notConnected:m.sw?undefined:true});}});
-    return profileFromSettings({copyRoot:trimText(nw.copyRoot),vmFolder:trimText(nw.vmFolder),testSwitch:o.testSwitch,syncMinutes:o.syncMinutes,concurrency:o.concurrency,keepMac:o.keepMac,startVms:o.startVms,cluster:nw.cluster,quiesce:o.quiesce,ejectMedia:o.ejectMedia,disconnectSource:o.disconnectSource,fixUp:o.fixUp,fixUpOffline:o.fixUpOffline!==false,newIdentity:!o.keepIdentity,keepIdentity:!!o.keepIdentity,keepTimeSync:o.timeSyncOff===false,trustRoleCBT:o.roleFullRead===false,skipRoleGate:o.roleGate===false,throttle:{businessMbps:Number(o.bizMbps)||0,limitMbps:Number(o.offMbps)||0,businessStart:o.bizStart,businessEnd:o.bizEnd}},map);}
+    return profileFromSettings({copyRoot:trimText(nw.copyRoot),vmFolder:trimText(nw.vmFolder),testSwitch:o.testSwitch,syncMinutes:o.syncMinutes,concurrency:o.concurrency,keepMac:o.keepMac,startVms:o.startVms,cluster:nw.cluster,quiesce:o.quiesce,ejectMedia:o.ejectMedia,disconnectSource:o.disconnectSource,fixUp:o.fixUp,fixUpOffline:o.fixUpOffline!==false,newIdentity:!o.keepIdentity,keepIdentity:!!o.keepIdentity,keepTimeSync:o.timeSyncOff===false,trustRoleCBT:o.roleFullRead===false,skipRoleGate:o.roleGate===false,keepSourceName:o.markSource===false,renameAfterHours:o.renameAfterHours,throttle:{businessMbps:Number(o.bizMbps)||0,limitMbps:Number(o.offMbps)||0,businessStart:o.bizStart,businessEnd:o.bizEnd}},map);}
   function mpSettingsFromForm(){
     var s={syncMinutes:Number(byId('mpSync').value),concurrency:Number(byId('mpConcurrency').value),copyRoot:trimText(byId('mpCopyRoot').value),vmFolder:trimText(byId('mpVMFolder').value),testSwitch:byId('mpTestSwitch').value,keepMac:byId('mpKeepMac').checked,newIdentity:!byId('mpKeepIdentity').checked,keepIdentity:byId('mpKeepIdentity').checked,keepTimeSync:!byId('mpTimeSyncOff').checked,trustRoleCBT:!byId('mpRoleFullRead').checked,skipRoleGate:!byId('mpRoleGate').checked,startVms:byId('mpStartVMs').checked,cluster:byId('mpCluster').checked,quiesce:byId('mpQuiesce').checked,disconnectSource:byId('mpDisconnect').checked,keepSourceName:!byId('mpMarkSource').checked,renameAfterHours:byId('mpMarkSource').checked?Number(byId('mpRenameAfter').value)||0:0,ejectMedia:byId('mpEject').checked,fixUp:byId('mpFixUp').checked,fixUpOffline:byId('mpFixUpOffline').checked,
       throttle:{businessMbps:Number(trimText(byId('mpBizMbps').value)||0),limitMbps:Number(trimText(byId('mpOffMbps').value)||0),businessStart:Number(byId('mpBizStart').value),businessEnd:Number(byId('mpBizEnd').value)},
@@ -43622,7 +43625,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mpDown(v)){return mpDownHint(v.down);}
     if(mpNoRoom(v)){return {text:'No host has room',tone:'bad'};}
     if(v.leftover){return {text:'A VM is in the way',tone:'bad'};}
-    if(v.state==='failed'&&v.error){return {text:mpCutFailed(v)?'Cutover failed':'Failed',tone:'bad'};}
+    if(v.state==='failed'&&v.error){return {text:cutNotStarted(v.error)?'Cutover did not start':mpCutFailed(v)?'Cutover failed':'Failed',title:cutNotStarted(v.error)?v.error:'',tone:'bad'};}
     if(v.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(mpMissed(v)){return {text:'Cutover missed '+mpTime(v.cutoverMissed),title:missedCutText(v.cutoverMissed),tone:'warn'};}
     if(v.gate&&!v.gate.test&&vmArr(v.gate.blocks).length&&!v.gate.running&&v.state!=='done'){return {text:'Checks failed',tone:'bad'};}
@@ -47749,24 +47752,27 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
 
   function dpPickPrimaryTask(list, nSel) {
     var i, x;
+    // A button that is gray only while a request runs keeps its place: another
+    // one there would take the press meant for it (rule 592).
+    var off = function (x) { return x.btn.disabled && !x.btn._dpBusy; };
     // 1. Enabled explicit primary action inside Next step
     for (i = 0; i < list.length; i++) {
       x = list[i];
-      if (!x.sel && x.primary && x.group === 'Next step' && !x.btn.disabled && !dpIsDestructive(x.label)) {
+      if (!x.sel && x.primary && x.group === 'Next step' && !off(x) && !dpIsDestructive(x.label)) {
         return x;
       }
     }
     // 2. Enabled explicit primary action in any non-bulk group (e.g. Cut over...)
     for (i = 0; i < list.length; i++) {
       x = list[i];
-      if (!x.sel && x.primary && !x.btn.disabled && !dpIsDestructive(x.label)) {
+      if (!x.sel && x.primary && !off(x) && !dpIsDestructive(x.label)) {
         return x;
       }
     }
     // 3. Enabled Next step action (e.g. Open job, New job, Build Hyper-V host)
     for (i = 0; i < list.length; i++) {
       x = list[i];
-      if (!x.sel && x.group === 'Next step' && !x.btn.disabled && !dpIsDestructive(x.label)) {
+      if (!x.sel && x.group === 'Next step' && !off(x) && !dpIsDestructive(x.label)) {
         return x;
       }
     }
@@ -47774,7 +47780,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if (nSel >= 1) {
       for (i = 0; i < list.length; i++) {
         x = list[i];
-        if (x.sel && x.primary && !x.btn.disabled && !dpIsDestructive(x.label)) {
+        if (x.sel && x.primary && !off(x) && !dpIsDestructive(x.label)) {
           return x;
         }
       }

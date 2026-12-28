@@ -103,14 +103,14 @@ func (t *mbHostTarget) oldVMOffNow(ctx context.Context, plan *mbPlan, vm *mbVM) 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	read, err := t.a.readSourceVM(ctx, mbOldVMCheck{Plan: plan.ID, Server: plan.Server, VMID: vm.ID, Name: vm.Name})
-	return mbOldVMOff(vm.Name, plan.Server, read, err)
+	return mbOldVMOff(vm.Name, plan.Server, "start the new VM", read, err)
 }
 
 // oldVMOffBeforeStart is the same check for work that ends with a start of
 // a new VM: the fix-up without an account and going back to a checkpoint
 // (rule 591). A new VM that is on is not asked about, because nothing new
 // comes on, and one without a recorded cutover has no old VM to ask for.
-func (a *application) oldVMOffBeforeStart(ctx context.Context, name, hyperVID, host string) error {
+func (a *application) oldVMOffBeforeStart(ctx context.Context, name, hyperVID, host, next string, asking func(string)) error {
 	a.mu.Lock()
 	store := a.rbStoreLocked()
 	a.mu.Unlock()
@@ -135,8 +135,10 @@ func (a *application) oldVMOffBeforeStart(ctx context.Context, name, hyperVID, h
 	if err == nil && poll.Found && poll.State == "Running" {
 		return nil
 	}
+	// This takes a minute or more on a slow host, so it says what it waits for.
+	asking("Checking on " + rec.Source.Server + " that the old VM of " + name + " is off.")
 	read, err := a.readSourceVM(ctx, mbOldVMCheck{Plan: rec.Plan, Server: rec.Source.Server, VMID: rec.Source.VMID, Name: rec.Source.Name})
-	return mbOldVMOff(name, rec.Source.Server, read, err)
+	return mbOldVMOff(name, rec.Source.Server, next, read, err)
 }
 
 // DiagStart starts a new VM that is off after its cutover.

@@ -363,8 +363,8 @@ func TestANewVMStartsOnlyWhileItsOldVMIsOff(t *testing.T) {
 		{err: errMBOldVMNoSignIn, want: "Read hv-old in Discovery"},
 		{err: errors.New("no answer.\r\n"), want: "is off: no answer. Two servers"},
 	} {
-		err := mbOldVMOff("APP01", "hv-old", c.read, c.err)
-		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+		err := mbOldVMOff("APP01", "hv-old", "run the fix-up again", c.read, c.err)
+		if (err == nil) != (c.want == "") || err != nil && (!strings.Contains(err.Error(), c.want) || !strings.HasSuffix(err.Error(), ", then run the fix-up again.")) {
 			t.Errorf("%+v, %v: got %v", c.read, c.err, err)
 		}
 	}

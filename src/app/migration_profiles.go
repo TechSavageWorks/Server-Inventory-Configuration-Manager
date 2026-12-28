@@ -41,6 +41,10 @@ type migrationProfileOptions struct {
 	KeepTimeSync bool  `json:"keepTimeSync,omitempty"`
 	TrustRoleCBT bool  `json:"trustRoleCBT,omitempty"`
 	SkipRoleGate bool  `json:"skipRoleGate,omitempty"`
+	// Missing in profiles saved before 3.6.113: the old VM is renamed once
+	// its new VM checks out, as in New migration.
+	KeepSourceName   bool `json:"keepSourceName,omitempty"`
+	RenameAfterHours int  `json:"renameAfterHours,omitempty"`
 }
 
 type migrationProfile struct {
@@ -109,6 +113,9 @@ func validateMigrationProfile(p *migrationProfile) error {
 	}
 	if p.Concurrency < 1 || p.Concurrency > 4 {
 		return errors.New("Copy 1 to 4 VMs at once.")
+	}
+	if err := mbCheckRenameWindow(p.Options.RenameAfterHours); err != nil {
+		return err
 	}
 	t := &p.Throttle
 	if t.LimitMbps < 0 || t.BusinessMbps < 0 || t.LimitMbps > 100000 || t.BusinessMbps > 100000 {

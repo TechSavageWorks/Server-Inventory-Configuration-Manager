@@ -46,3 +46,32 @@ func TestAProfileKeepsTheFixUpWithoutAnAccount(t *testing.T) {
 		}
 	}
 }
+
+// Saved defaults carry every on and off choice of a plan's settings.
+func TestAProfileKeepsEveryChoice(t *testing.T) {
+	left := map[string]bool{}
+	settings, options := reflect.TypeOf(mbSettings{}), reflect.TypeOf(migrationProfileOptions{})
+	for i := 0; i < settings.NumField(); i++ {
+		field := settings.Field(i)
+		if field.Type.Kind() != reflect.Bool {
+			continue
+		}
+		if _, ok := options.FieldByName(field.Name); !ok {
+			left[field.Name] = true
+		}
+	}
+	if len(left) > 0 {
+		t.Errorf("saved defaults lose %v", left)
+	}
+	p := migrationProfile{Name: "Branch office", Options: migrationProfileOptions{KeepSourceName: true, RenameAfterHours: 48}}
+	if err := validateMigrationProfile(&p); err != nil {
+		t.Fatal(err)
+	}
+	if got := mbSettingsFromProfile(p); !got.KeepSourceName || got.RenameAfterHours != 48 {
+		t.Errorf("the choice for the old VM's name is lost: %+v", got)
+	}
+	p.Options.RenameAfterHours = 5000
+	if validateMigrationProfile(&p) == nil {
+		t.Error("a rollback window of 5000 hours is accepted")
+	}
+}
