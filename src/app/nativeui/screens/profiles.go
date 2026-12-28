@@ -30,6 +30,9 @@ type ProfileOptions struct {
 	KeepTimeSync bool  `json:"keepTimeSync"`
 	TrustRoleCBT bool  `json:"trustRoleCBT"`
 	SkipRoleGate bool  `json:"skipRoleGate"`
+	// Missing in profiles saved before 3.6.113: the old VM is renamed at once.
+	KeepSourceName   bool `json:"keepSourceName"`
+	RenameAfterHours int  `json:"renameAfterHours"`
 }
 
 // offline is the fix-up without an account: on unless it was turned off.
@@ -382,7 +385,10 @@ func profileFrom(s map[string]any, netmap []NetMap) Profile {
 		p.Throttle = PlanThrottle{BusinessMbps: in(t["businessMbps"]), LimitMbps: in(t["limitMbps"]), BusinessStart: in(t["businessStart"]), BusinessEnd: in(t["businessEnd"])}
 	}
 	offline := s["fixUpOffline"] != false
-	p.Options = ProfileOptions{KeepMAC: bl("keepMac"), StartVMs: bl("startVms"), Cluster: bl("cluster"), Quiesce: bl("quiesce"), EjectMedia: bl("ejectMedia"), DisconnectSource: bl("disconnectSource"), FixUp: bl("fixUp"), FixUpOffline: &offline, NewIdentity: bl("newIdentity"), KeepIdentity: bl("keepIdentity") && !bl("newIdentity"), KeepTimeSync: bl("keepTimeSync"), TrustRoleCBT: bl("trustRoleCBT"), SkipRoleGate: bl("skipRoleGate")}
+	p.Options = ProfileOptions{KeepMAC: bl("keepMac"), StartVMs: bl("startVms"), Cluster: bl("cluster"), Quiesce: bl("quiesce"), EjectMedia: bl("ejectMedia"), DisconnectSource: bl("disconnectSource"), FixUp: bl("fixUp"), FixUpOffline: &offline, NewIdentity: bl("newIdentity"), KeepIdentity: bl("keepIdentity") && !bl("newIdentity"), KeepTimeSync: bl("keepTimeSync"), TrustRoleCBT: bl("trustRoleCBT"), SkipRoleGate: bl("skipRoleGate"), KeepSourceName: bl("keepSourceName")}
+	if !p.Options.KeepSourceName {
+		p.Options.RenameAfterHours = in(s["renameAfterHours"])
+	}
 	if p.NetworkMap == nil {
 		p.NetworkMap = []NetMap{}
 	}
@@ -461,8 +467,9 @@ func (f *PlanForm) useProfile(p Profile) {
 	f.cluster.Checked = o.Cluster
 	f.quiesce.Checked = o.Quiesce
 	f.disconnect.Checked = o.DisconnectSource
-	f.markSource.Checked = true
-	f.renameAfter.Value, f.renameAfter.Disabled = "0", false
+	f.markSource.Checked = !o.KeepSourceName
+	f.renameAfter.Options, f.renameAfter.Value = renameOptions(f.renameAfter.Options, o.RenameAfterHours)
+	f.renameAfter.Disabled = o.KeepSourceName
 	f.eject.Checked = o.EjectMedia
 	f.fixUp.Checked, f.fixUpOffline.Checked = o.FixUp, o.offline()
 	f.fixUpOffline.Disabled = !o.FixUp

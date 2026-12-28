@@ -265,6 +265,9 @@ func RowHint(r JobRow) (text, tone string) {
 		if r.State == "unreachable" {
 			return "Not answering", "bad"
 		}
+		if cutNotStarted(r.Reason) {
+			return "Cutover did not start", "bad"
+		}
 		return "Failed", "bad"
 	case r.Reason != "":
 		t := r.StateText

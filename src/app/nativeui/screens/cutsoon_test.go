@@ -83,4 +83,29 @@ func TestRolledBackIsNotCutOver(t *testing.T) {
 	if b, r := CpBannerText(kept, time.Now()); b != "Checkpoints need cleanup: APP01. " || r != "Their removal did not finish." {
 		t.Error(b, r)
 	}
+	// A refused way back is no failed removal (rule 591).
+	kept[0].Note = "Going back failed: The old VM of APP01 is on."
+	if b, _ := CpBannerText(kept, time.Now()); strings.Contains(b, "cleanup") {
+		t.Error(b)
+	}
+}
+
+// A refused cutover is not a failed one (rule 593).
+func TestARefusedCutoverDidNotStart(t *testing.T) {
+	why := "The cutover did not start and nothing was changed: HV02 has 3.0 GB of memory available."
+	if h, tone, tip := PlanRowHint(PlanVMMore{State: "failed", Error: why}, nil, nil, time.Now()); h != "Cutover did not start" || tone != "bad" || tip != why {
+		t.Error(h, tone, tip)
+	}
+	if h, _ := RowHint(JobRow{Kind: "plan", State: "failed", Reason: why}); h != "Cutover did not start" {
+		t.Error(h)
+	}
+	m := &NewMigration{opts: nwDefaultOpts()}
+	m.useProfile(Profile{Options: ProfileOptions{KeepSourceName: true}})
+	if m.opts.MarkSource {
+		t.Error("the choice to keep the old VM's name is lost")
+	}
+	m.useProfile(Profile{Options: ProfileOptions{RenameAfterHours: 48}})
+	if o := m.profileNow().Options; !m.opts.MarkSource || o.KeepSourceName || o.RenameAfterHours != 48 {
+		t.Error("the wait before the rename is lost", o)
+	}
 }

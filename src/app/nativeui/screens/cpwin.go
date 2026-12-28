@@ -47,9 +47,15 @@ func tcKept(list []Checkpoint) []Checkpoint {
 	return out
 }
 
+// tcRemoveFailed is tcRemoveFailed. A refused or failed way back is no
+// failed removal: the checkpoint is still kept on purpose (rule 591).
+func tcRemoveFailed(c Checkpoint) bool {
+	return tcHandRe.MatchString(c.Note) && !strings.HasPrefix(c.Note, "Going back failed")
+}
+
 // tcNeedsHand is tcNeedsHand.
 func tcNeedsHand(c Checkpoint) bool {
-	return c.Old || tcHandRe.MatchString(c.Note) || strings.Contains(c.Hold, "failed")
+	return c.Old || tcRemoveFailed(c) || strings.Contains(c.Hold, "failed")
 }
 
 // tcAgeText is tcAgeText: how long ago the checkpoint was taken.
@@ -89,7 +95,7 @@ func CpBannerText(list []Checkpoint, now time.Time) (bold, rest string) {
 	head, rest := "Checkpoints are kept on purpose: ", "A fix-up or a role check failed, so going back stays possible. They are removed once it passes or you mark it as done."
 	var failed []Checkpoint
 	for _, c := range hand {
-		if tcHandRe.MatchString(c.Note) {
+		if tcRemoveFailed(c) {
 			failed = append(failed, c)
 		}
 	}

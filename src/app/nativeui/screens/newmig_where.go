@@ -619,6 +619,7 @@ func (m *NewMigration) profileNow() Profile {
 		"syncMinutes": o.SyncMinutes, "concurrency": o.Concurrency, "keepMac": o.KeepMac, "startVms": o.StartVMs, "cluster": m.cluster,
 		"quiesce": o.Quiesce, "ejectMedia": o.EjectMedia, "disconnectSource": o.DisconnectSource, "fixUp": o.FixUp, "fixUpOffline": !o.NoFixUpOffline,
 		"newIdentity": !o.KeepIdentity, "keepIdentity": o.KeepIdentity, "keepTimeSync": !o.TimeSyncOff, "trustRoleCBT": !o.RoleFullRead, "skipRoleGate": !o.RoleGate,
+		"keepSourceName": !o.MarkSource, "renameAfterHours": o.RenameAfterHours,
 		"throttle": map[string]any{"businessMbps": biz, "limitMbps": off, "businessStart": o.BizStart, "businessEnd": o.BizEnd},
 	}, nm)
 }
@@ -633,6 +634,7 @@ func (m *NewMigration) useProfile(p Profile) {
 	m.opts.DisconnectSource, m.opts.FixUp, m.opts.NoFixUpOffline = o.DisconnectSource, o.FixUp, !o.offline()
 	m.opts.KeepIdentity = o.KeepIdentity && !o.NewIdentity
 	m.opts.TimeSyncOff, m.opts.RoleFullRead, m.opts.RoleGate = !o.KeepTimeSync, !o.TrustRoleCBT, !o.SkipRoleGate
+	m.opts.MarkSource, m.opts.RenameAfterHours = !o.KeepSourceName, o.RenameAfterHours
 	m.opts.BizMbps, m.opts.OffMbps = strconv.Itoa(t.BusinessMbps), strconv.Itoa(t.LimitMbps)
 	m.opts.BizStart, m.opts.BizEnd = t.BusinessStart, t.BusinessEnd
 	for _, nm := range p.NetworkMap {

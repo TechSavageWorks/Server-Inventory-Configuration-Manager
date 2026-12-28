@@ -114,7 +114,7 @@ func (c *acCtx) cpItem() *acItem {
 			age = mpDuration(math.Max(0, c.now.Sub(t).Seconds()))
 		}
 		it.state, it.text, it.action = "warn", "Kept "+age+". "+tcOldWhy, remove
-	case cp.Old || tcHandRe.MatchString(cp.Note) || strings.Contains(cp.Hold, "failed"):
+	case tcNeedsHand(cp):
 		t := cp.Note
 		if t == "" {
 			t = cp.Hold
@@ -277,10 +277,8 @@ func (j *Jobs) tcSlot(list []Checkpoint, vm string, now time.Time) ui.Widget {
 		kids = append(kids, back, rm)
 	}
 	out := []ui.Widget{mpRow(kids...)}
-	if cp.Note != "" && tcFailedRe.MatchString(cp.Note) {
+	if cp.Busy == "" && tcHandRe.MatchString(cp.Note) {
 		out = append(out, mpErrLine(cp.Note, ui.ToneBad))
 	}
 	return ui.VBox(4, out...)
 }
-
-var tcFailedRe = regexp.MustCompile(`failed|Not removed`)

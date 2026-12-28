@@ -391,6 +391,13 @@ func (v *PlanVMMore) retryWords() (text, tip string) {
 	return "Retry", "Copies " + v.Name + " again now"
 }
 
+// cutNotStarted is cutNotStarted: a cutover that was refused before it
+// touched the old server, such as a host without the memory, did not fail
+// (rule 593).
+func cutNotStarted(text string) bool {
+	return strings.HasPrefix(strings.ToLower(text), "the cutover did not start")
+}
+
 var cutRe = regexp.MustCompile(`(?i)cutover|cut over`)
 
 // PlanRowHint is mpRowHint for a plan VM that is not done: the plan's own
@@ -415,6 +422,9 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		return "A VM is in the way", "bad", ""
 	}
 	if v.State == "failed" && v.Error != "" {
+		if cutNotStarted(v.Error) {
+			return "Cutover did not start", "bad", v.Error
+		}
 		if v.cutFailed() {
 			return "Cutover failed", "bad", ""
 		}

@@ -100,6 +100,15 @@ func TestPlanSettingsNetworks(t *testing.T) {
 			t.Fatal("profile", o, f.fixUpOffline.Checked)
 		}
 	}
+	// Saved defaults carry whether and when the old VM is renamed (rule 593).
+	f.useProfile(Profile{Options: ProfileOptions{RenameAfterHours: 36}})
+	if o := f.profileNow().Options; o.KeepSourceName || o.RenameAfterHours != 36 || f.renameAfter.Disabled {
+		t.Fatal("the wait before the rename is lost", o)
+	}
+	f.useProfile(Profile{Options: ProfileOptions{KeepSourceName: true}})
+	if o := f.profileNow().Options; !o.KeepSourceName || o.RenameAfterHours != 0 || !f.renameAfter.Disabled {
+		t.Fatal("the old VM's name is not kept", o)
+	}
 	s.closeForm()
 	s.openForm(true)
 	q.drain(func() bool { return s.form != nil })

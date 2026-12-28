@@ -193,6 +193,17 @@ func RenameWindowText(h int) string {
 	return plural(h, "hour")
 }
 
+// renameOptions is mpSetRenameAfter: the choices with h among them, and h.
+func renameOptions(opts []ui.Option, h int) ([]ui.Option, string) {
+	v := strconv.Itoa(h)
+	for _, o := range opts {
+		if o.Value == v {
+			return opts, v
+		}
+	}
+	return append(append([]ui.Option(nil), opts...), ui.Option{Value: v, Text: RenameWindowText(h) + " after the cutover"}), v
+}
+
 // localInput is mpLocalInput: a saved time as the form's local text.
 func localInput(t string, loc *time.Location) string {
 	if t == "" {
@@ -447,16 +458,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	f.eject = check("Eject CD/DVD and floppy images before copying (drives set to a client device, ISO path recorded first), so a missing ISO cannot stop vSphere's export", isNew || st.EjectMedia)
 	f.disconnect = check("After cutover, set the old VMware VM's adapters to not connect (recorded first)", isNew || st.DisconnectSource)
 	f.markSource = check("After cutover, rename the old VMware VM \"MIGRATED - DO NOT POWER ON - name\" and add a note saying where it moved (Roll back renames it back)", !st.KeepSourceName)
-	ro := append([]ui.Option(nil), RenameOptions...)
-	rv := strconv.Itoa(st.RenameAfterHours)
-	found = false
-	for _, o := range ro {
-		found = found || o.Value == rv
-	}
-	if !found {
-		ro = append(ro, ui.Option{Value: rv, Text: RenameWindowText(st.RenameAfterHours) + " after the cutover"})
-	}
-	f.renameAfter = pageSelect(ro, rv)
+	f.renameAfter = pageSelect(renameOptions(RenameOptions, st.RenameAfterHours))
 	f.renameAfter.Disabled = st.KeepSourceName
 	f.renameAfter.Tooltip = "Rollback window. Until it ends the old VM keeps its own name, so it stays the obvious way back; its adapters are still disconnected as chosen. SQL Server and domain controllers also wait for their role checks."
 	f.markSource.OnChange = func(on bool) { f.renameAfter.Disabled = !on }
