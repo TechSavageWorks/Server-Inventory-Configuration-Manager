@@ -79,7 +79,9 @@ type GtVMware struct {
 	// HyperVHere is nil until it is known.
 	HyperVHere *bool `json:"hyperVHere"`
 	PlanCopy   any   `json:"planCopy"`
-	HVRemote   *struct {
+	// Fixups are the fix-ups of new VMs and how they stand.
+	Fixups   []FixupNow `json:"fixups"`
+	HVRemote *struct {
 		Connected bool `json:"connected"`
 		Info      *struct {
 			Computer string `json:"computer"`

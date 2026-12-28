@@ -243,3 +243,46 @@ func TestGuestFixPresetsTheNewVMOnceTheHostIsKnown(t *testing.T) {
 		t.Error("a choice made meanwhile is lost", g.form.Mode)
 	}
 }
+
+// A fix-up without an account shows its progress and result where it was
+// started, and the VM list follows (rule 595).
+func TestGuestFixShowsHowTheFixUpGoes(t *testing.T) {
+	with := func(fix string) string {
+		return strings.Replace(gtStateDirect, `"guestSerial":3,`, `"guestSerial":3,"fixups":[{"vm":"APP01","hyperVId":"8a2e0c11-0000-4000-8000-000000000001","via":"the Hyper-V host",`+fix+`}],`, 1)
+	}
+	g, api, u, q := newGtTest(t, with(`"state":"waiting","message":"APP01 is starting.","started":"2026-12-21T16:35:00Z"`), ui.Size{W: 1366, H: 768})
+	g.goStep(1)
+	u.Layout()
+	if g.fixState.Hidden || !strings.Contains(g.vmPick.Options[1].Text, "fix-up waiting") {
+		t.Fatal("the wait does not show", g.fixState.Hidden, g.vmPick.Options[1].Text)
+	}
+	was := newsFor
+	newsFor = 20 * time.Millisecond
+	defer func() { newsFor = was }()
+	b := findButton(g.fixState, "Check now")
+	if b == nil {
+		t.Fatal("the wait has no Check now")
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "guest-fix-waiting")
+	b.OnClick()
+	q.drain(func() bool { return g.fixSaid != "" })
+	if p := api.last("/api/checknow"); p == nil || p["kind"] != "fixup" || p["name"] != "APP01" {
+		t.Fatal("check now", p)
+	}
+	q.drain(func() bool { return g.fixSaid == "" })
+	api.mu.Lock()
+	api.state = with(`"state":"failed","message":"Windows did not start.","steps":[{"step":"IP settings","status":"failed","message":"Not written."}]`)
+	api.mu.Unlock()
+	go g.load()
+	q.drain(func() bool { return g.vm().Fixups[0].State == "failed" })
+	u.Layout()
+	if g.fixState.Hidden || findButton(g.fixState, "Check now") != nil || !strings.Contains(g.vmPick.Options[1].Text, "fix-up failed") {
+		t.Fatal("the result does not show", g.vmPick.Options[1].Text)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "guest-fix-failed")
+	g.vmName.SetValue("TEST05")
+	g.render()
+	if !g.fixState.Hidden {
+		t.Fatal("another VM shows APP01's fix-up")
+	}
+}

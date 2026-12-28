@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/url"
 	"strings"
@@ -86,19 +87,23 @@ type GuestFix struct {
 	signInBox                    *ui.Box
 	fields                       *ui.Box
 	offline                      *ui.Box
-	offlineB                     *ui.Button
-	offlineWhy                   *ui.Label
-	forgetB                      *ui.Button
-	targetNote                   *ui.Label
-	adminBox                     *NoteBox
-	identityLink                 *ui.LinkButton
-	identityMsg                  string
-	identityBad                  bool
-	vms                          []GtVMChoice
-	vmsMode                      string
-	vmsAt                        time.Time
-	vmsLoading                   bool
-	vmsProblem                   string
+	// fixState is #vmGuestOfflineState: the chosen VM's fix-up (rule 595);
+	// fixSig is what it was drawn from, and fixSaid the answer to Check now.
+	fixState        *ui.Box
+	fixSig, fixSaid string
+	offlineB        *ui.Button
+	offlineWhy      *ui.Label
+	forgetB         *ui.Button
+	targetNote      *ui.Label
+	adminBox        *NoteBox
+	identityLink    *ui.LinkButton
+	identityMsg     string
+	identityBad     bool
+	vms             []GtVMChoice
+	vmsMode         string
+	vmsAt           time.Time
+	vmsLoading      bool
+	vmsProblem      string
 
 	// Sign in (Linux).
 	lxVm                         *ui.Select
@@ -756,6 +761,8 @@ func (g *GuestFix) buildSignIn() *ui.Box {
 	g.offlineB = ui.SecondaryButton("Fix up without an account…", "", g.offlineAsk)
 	g.offlineB.Tooltip = "For a VM whose Windows administrator account you do not have"
 	g.offlineWhy = bodyText("", 14, ui.WeightNormal, "#1b2333")
+	g.fixState = ui.VBox(0)
+	g.fixState.Hidden = true
 	g.offline = ui.VBox(4, bodyText("No administrator account for this VM? The fix-up can run from the Hyper-V host instead: Windows shuts down once, the fix-up is written onto its disk and it starts again.", 14, ui.WeightNormal, "#1b2333"), ui.HBox(0, g.offlineB, ui.Spacer()), g.offlineWhy)
 	g.offline.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 9}}
@@ -774,7 +781,7 @@ func (g *GuestFix) buildSignIn() *ui.Box {
 	strong := ui.Text("Run the application as administrator", 12.5, ui.WeightBold, ui.ToneText)
 	g.adminBox = mgDangerBox(ui.HBox(4, strong, formHelp("to check this computer or a VM on this Hyper-V host.")), ui.HBox(0, ui.SecondaryButton("Restart as administrator", "", g.elevate), ui.Spacer()))
 	g.identityLink = foldText("Give a moved VM the old VMware VM's hardware identity (RMM and remote access agents)", 14, true, "#1b2333", g.openIdentity)
-	win := ui.VBox(0, newMarginCol(4, gtHeading("Sign in to the machine"), 8, fields, 8, g.offline, 8, mgRow2(g.forgetB, g.targetNote), 12, g.adminBox, 6, ui.HBox(0, g.identityLink, ui.Spacer())))
+	win := ui.VBox(0, newMarginCol(4, gtHeading("Sign in to the machine"), 8, fields, 8, g.offline, 0, g.fixState, 8, mgRow2(g.forgetB, g.targetNote), 12, g.adminBox, 6, ui.HBox(0, g.identityLink, ui.Spacer())))
 
 	// Linux (lxSection).
 	g.lxVm = ui.NewSelect(nil, "", func(string) { g.lxVmChanged() })
@@ -827,10 +834,14 @@ func (g *GuestFix) renderVMs() {
 			if isCut {
 				bits = append(bits, "cut over "+FmtWhen(c.CutOver, g.now(), false)+" by "+c.Via)
 			}
-			if c.Fix != "" {
-				w := gtFixWords[c.Fix]
+			fix := c.Fix
+			if f := g.fixupOf(c.Name, ""); f != nil {
+				fix = f.State
+			}
+			if fix != "" {
+				w := gtFixWords[fix]
 				if w == "" {
-					w = c.Fix
+					w = fix
 				}
 				bits = append(bits, w)
 			} else if c.Via != "" {
@@ -1316,12 +1327,113 @@ func (g *GuestFix) offlineChoice(m string) (vm, id, host, why string) {
 func (g *GuestFix) renderOffline(m string, linux bool) {
 	on := g.step == 1 && !linux && (m == "direct" || m == "hostdirect")
 	g.offline.Hidden = !on
+	var name, id, why string
+	if on {
+		name, id, _, why = g.offlineChoice(m)
+	}
+	g.renderFixState(name, id)
 	if !on {
 		return
 	}
-	_, id, _, why := g.offlineChoice(m)
 	g.offlineB.Disabled = id == ""
 	g.offlineWhy.Text, g.offlineWhy.Hidden = why, why == ""
+}
+
+// fixupOf is the fix-up of the new VM name; with an id, not that of another
+// new VM of the same name.
+func (g *GuestFix) fixupOf(name, id string) *FixupNow {
+	list := g.vm().Fixups
+	for i := range list {
+		if strings.EqualFold(list[i].VM, name) && (id == "" || list[i].HyperVID == "" || strings.EqualFold(list[i].HyperVID, id)) {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+// renderFixState is pfRenderFixState: the chosen VM's fix-up while it runs
+// and its result, here where it was started (rule 595). The list above says
+// the same state.
+func (g *GuestFix) renderFixState(name, id string) {
+	var f *FixupNow
+	if name != "" {
+		f = g.fixupOf(name, id)
+	}
+	sig := ""
+	if f != nil {
+		minute := int64(0)
+		if f.State == "waiting" {
+			minute = g.now().Unix() / 60
+		}
+		sig = fmt.Sprintf("%+v %d %s", *f, minute, g.fixSaid)
+	}
+	if sig == g.fixSig {
+		return
+	}
+	g.fixSig, g.fixState.Hidden, g.fixState.Children = sig, f == nil, nil
+	if f == nil {
+		return
+	}
+	kids := fixupFrame(f, g.now(), g.openFold, nil, nil)
+	if f.State == "waiting" {
+		vm := f.VM
+		check := ui.SecondaryButton("Check now", "", nil)
+		check.Tooltip = "Asks again now instead of waiting for the next try. Changes nothing."
+		check.OnClick = func() {
+			check.Disabled = true
+			g.fixCheckNow(vm)
+		}
+		kids = append(kids, ui.HBox(0, check, ui.Spacer()))
+		if g.fixSaid != "" {
+			kids = append(kids, mvHelp(g.fixSaid))
+		}
+	}
+	g.fixState.Children = kids
+	g.renderVMs()
+}
+
+// fixCheckNow asks the VM now; the answer is news, which goes away by itself.
+func (g *GuestFix) fixCheckNow(vm string) {
+	api := g.api
+	say := func(text string) {
+		g.fixSaid, g.fixSig = text, ""
+		g.render()
+		g.relayout()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var out struct {
+			Message string `json:"message"`
+		}
+		err := api.Post(ctx, "/api/checknow", map[string]any{"kind": "fixup", "name": vm}, &out)
+		text := out.Message
+		if err != nil {
+			text = err.Error()
+		} else if text == "" {
+			text = "Asking again now."
+		}
+		g.onUI(func() { say(text) })
+		if err == nil {
+			time.AfterFunc(newsFor, func() {
+				g.onUI(func() {
+					if g.fixSaid == text {
+						say("")
+					}
+				})
+			})
+		}
+	}()
+}
+
+// openFold opens a fold's content as a right-side drawer (rule 330).
+func (g *GuestFix) openFold(title string, body ui.Widget) {
+	if g.ctx == nil {
+		return
+	}
+	d := ui.NewDrawer(title, body)
+	d.Kind = ui.DrawerFold
+	d.Open(g.ctx)
 }
 
 // offlineAsk is fxOfflineAsk.

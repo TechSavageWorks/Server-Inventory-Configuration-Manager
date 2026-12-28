@@ -523,7 +523,55 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 	if f == nil {
 		return nil
 	}
-	now := t.s.Now()
+	action := func(text, path string, body map[string]any) *ui.Button {
+		b := ui.SecondaryButton(text, "", nil)
+		b.OnClick = func() {
+			b.Disabled = true
+			t.post(path, body, t.fxStatus, nil)
+		}
+		return b
+	}
+	var asks, after []ui.Widget
+	if f.State == "waiting" {
+		check := action("Check now", "/api/checknow", map[string]any{"kind": "fixup", "name": f.VM})
+		check.Tooltip = "Asks again now instead of waiting for the next try. Changes nothing."
+		asks = append(asks, mvRow(check))
+	}
+	oldVM := false
+	for _, st := range f.Steps {
+		oldVM = oldVM || st.Step == "Old VM" && st.Status == "warning"
+	}
+	if oldVM && (f.State == "done" || f.State == "warning") {
+		b := action("Rename the old VM", "/api/vmware/guest-auto/rename-source", map[string]any{"vm": f.VM})
+		b.Tooltip = "Renames the old VM (VMware or Hyper-V) MIGRATED - DO NOT POWER ON and adds a note. It must be powered off. Roll back renames it back."
+		after = append(after, mvRow(b))
+	}
+	if f.State == "failed" || f.State == "skipped" || f.State == "warning" {
+		var row []ui.Widget
+		if f.HyperVID != "" {
+			if f.State != "skipped" || t.s.st.o("guestAuto").b("hasPassword") {
+				row = append(row, action("Fix up now", "/api/vmware/guest-auto/run", map[string]any{"vm": f.VM, "hyperVId": f.HyperVID, "host": f.Host}))
+			}
+			row = append(row, ui.SecondaryButton("Fix up without an account…", "", func() { t.syncJobs().fxOfflineAsk(f.VM, f.HyperVID, f.Host) }))
+		}
+		if t.s.OpenGuest != nil {
+			row = append(row, ui.SecondaryButton("Open Prepare and fix up", "", func() { t.s.OpenGuest(f.VM, f.Host) }))
+		}
+		if f.State != "warning" {
+			row = append(row, ui.SecondaryButton("Mark as fixed up", "", func() { t.syncJobs().fxMarkAsk(f.VM, f.HyperVID, f.Host) }))
+		}
+		after = append(after, mvRow(row...))
+	}
+	if t.fxStatus.Text != "" {
+		after = append(after, mvTop(6, t.fxStatus))
+	}
+	return fixupFrame(f, t.s.Now(), t.s.openFold, asks, after)
+}
+
+// fixupFrame is vmFixupStatus's box: the state, the wait with the last
+// answer, and the steps in a drawer. asks stands under the wait, and after
+// under the steps.
+func fixupFrame(f *FixupNow, now time.Time, openFold func(string, ui.Widget), asks, after []ui.Widget) []ui.Widget {
 	when := func(s string) string { return FmtWhen(s, now, true) }
 	word, status := mvFixText[f.State], map[string]string{"done": "ready", "failed": "blocked"}[f.State]
 	if f.State == "waiting" {
@@ -541,14 +589,6 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 	kids := []ui.Widget{head}
 	if f.State == "waiting" || f.State == "running" {
 		kids = append(kids, mvHelp("Through "+f.Via+". This can take several minutes while Windows sets up the new hardware."))
-	}
-	action := func(text, path string, body map[string]any) *ui.Button {
-		b := ui.SecondaryButton(text, "", nil)
-		b.OnClick = func() {
-			b.Disabled = true
-			t.post(path, body, t.fxStatus, nil)
-		}
-		return b
 	}
 	if f.State == "waiting" {
 		since := 0.0
@@ -574,11 +614,8 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 				kids = append(kids, mvHelp("Windows started "+mpDuration(up)+` ago. The fix-up runs as it starts, before anyone signs in: it puts the IP settings back and removes VMware Tools, which can take several minutes, then reports here. If nothing comes back within 15 minutes, open the console and look at C:\ProgramData\Server Inventory and Migration Manager\Guest-Migration\Guest-Migration.log.`))
 			}
 		}
-		check := action("Check now", "/api/checknow", map[string]any{"kind": "fixup", "name": f.VM})
-		check.Tooltip = "Asks again now instead of waiting for the next try. Changes nothing."
-		kids = append(kids, mvRow(check))
+		kids = append(kids, asks...)
 	}
-	oldVM := false
 	if n := len(f.Steps); n > 0 {
 		look, notes := 0, 0
 		var li []ui.Widget
@@ -590,7 +627,6 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 			case "note":
 				notes++
 			}
-			oldVM = oldVM || st.Step == "Old VM" && st.Status == "warning"
 			li = append(li, mvFind(tone, st.Step+": "+st.Message))
 		}
 		sum := plural(n, "step")
@@ -600,32 +636,9 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 		if notes > 0 {
 			sum += " · " + plural(notes, "note")
 		}
-		kids = append(kids, mvTop(6, &vmFoldRow{Title: sum, OnOpen: func() { t.s.openFold("Fix-up steps: "+f.VM, vmFindings(li...)) }}))
+		kids = append(kids, mvTop(6, &vmFoldRow{Title: sum, OnOpen: func() { openFold("Fix-up steps: "+f.VM, vmFindings(li...)) }}))
 	}
-	if oldVM && (f.State == "done" || f.State == "warning") {
-		b := action("Rename the old VM", "/api/vmware/guest-auto/rename-source", map[string]any{"vm": f.VM})
-		b.Tooltip = "Renames the old VM (VMware or Hyper-V) MIGRATED - DO NOT POWER ON and adds a note. It must be powered off. Roll back renames it back."
-		kids = append(kids, mvRow(b))
-	}
-	if f.State == "failed" || f.State == "skipped" || f.State == "warning" {
-		var row []ui.Widget
-		if f.HyperVID != "" {
-			if f.State != "skipped" || t.s.st.o("guestAuto").b("hasPassword") {
-				row = append(row, action("Fix up now", "/api/vmware/guest-auto/run", map[string]any{"vm": f.VM, "hyperVId": f.HyperVID, "host": f.Host}))
-			}
-			row = append(row, ui.SecondaryButton("Fix up without an account…", "", func() { t.syncJobs().fxOfflineAsk(f.VM, f.HyperVID, f.Host) }))
-		}
-		if t.s.OpenGuest != nil {
-			row = append(row, ui.SecondaryButton("Open Prepare and fix up", "", func() { t.s.OpenGuest(f.VM, f.Host) }))
-		}
-		if f.State != "warning" {
-			row = append(row, ui.SecondaryButton("Mark as fixed up", "", func() { t.syncJobs().fxMarkAsk(f.VM, f.HyperVID, f.Host) }))
-		}
-		kids = append(kids, mvRow(row...))
-	}
-	if t.fxStatus.Text != "" {
-		kids = append(kids, mvTop(6, t.fxStatus))
-	}
+	kids = append(kids, after...)
 	bg, line := "#fbfcfe", "#dbe3ed"
 	switch f.State {
 	case "failed":
