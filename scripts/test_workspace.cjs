@@ -3098,6 +3098,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
    await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.textContent.includes('Waiting for Windows to start')&&x.querySelector('[data-check-now]')&&!x.querySelector('[data-ac-diagnose]');});
    f.state.vmware.fixups[0].lastTry='DC01 has been on for 420 s; Windows in it has not answered yet';
    await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]'),b=document.querySelector('#asPane .dp-task-primary');return x&&x.textContent.includes('Windows in it has not answered')&&x.querySelector('[data-ac-diagnose]')&&b&&b.getAttribute('data-label')==='Diagnose start problem';});
+   // Off: nothing goes on until it is started (rule 589).
+   Object.assign(f.state.vmware.fixups[0],{started:new Date(Date.now()-600000).toISOString(),lastTry:'DC01 is Off'});
+   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]'),b=document.querySelector('#asPane .dp-task-primary');return x&&x.textContent.includes('DC01 is off')&&x.querySelector('[data-ac-startnew]')&&b&&b.getAttribute('data-label')==='Start the new VM';});
    f.state.vmware.fixups[0]=was;}
   // Windows never answered the fix-up: the way on is to find out why (rule 578).
   Object.assign(f.state.vmware.fixups[0],{noWindows:true,finished:now,message:'Windows is not running in DC01.'});
@@ -9452,6 +9455,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagSecureBoot');i++){await f.page.waitForTimeout(100);}
   const sb=f.planCalls.find(c=>c.body.action==='diagSecureBoot');assert(sb&&sb.body.confirm==='APP01',JSON.stringify(sb&&sb.body));
+  f.plans.plans[0].vms[0]=Object.assign({},base,{diag:{at:new Date().toISOString(),level:'info',headline:'The new VM is off.',findings:[{code:'off',level:'info',fix:'start',say:'The new VM is off.'}]}});
+  await f.page.locator('#asPane [data-mp-diagstart]').click({timeout:15000});await dialog.waitFor({state:'visible'});
+  assert((await dialog.innerText()).includes('old VM must stay off'),'the dialog says that the old VM stays off');
+  await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagStart');i++){await f.page.waitForTimeout(100);}
+  const st=f.planCalls.find(c=>c.body.action==='diagStart');assert(st&&st.body.confirm==='APP01'&&st.body.vmIds[0]==='vm-a',JSON.stringify(st&&st.body));
   await layoutAt(f,'Diagnose start problem');
  }finally{await f.close();}});
  await check('Migration plans: a cutover with no room on its node says what the VM needs and each host has free, and starts it on a node with room with one confirmation',async()=>{const f=await fixture(browser);try{

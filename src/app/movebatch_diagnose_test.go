@@ -20,6 +20,7 @@ type mbDiagFake struct {
 	bootEnded  int
 	identities []string
 	secured    int
+	startedNew int
 	reads      []bool
 }
 
@@ -68,6 +69,14 @@ func (f *mbDiagFake) DiagSecureBoot(ctx context.Context, plan *mbPlan, vm *mbVM,
 	defer f.dmu.Unlock()
 	f.secured++
 	f.facts.Template, f.facts.State, f.facts.Heartbeat, f.facts.UptimeSeconds = secureBootWindows, "Running", "OkApplicationsHealthy", 60
+	return nil
+}
+
+func (f *mbDiagFake) DiagStart(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+	f.dmu.Lock()
+	defer f.dmu.Unlock()
+	f.startedNew++
+	f.facts.State, f.facts.Heartbeat, f.facts.UptimeSeconds = "Running", "OkApplicationsHealthy", 60
 	return nil
 }
 
@@ -281,5 +290,60 @@ func TestDiagnoseScriptsOnlyReadAndNewIdentityLooksLikeHyperVs(t *testing.T) {
 	facts, err := mbDiagParse([]string{"noise", mbDiagPrefix + `{"found":true,"name":"app01","state":"Off","disk":{"windows":true,"drivers":{"storvsc":{"start":0,"fileExists":true}},"filters":{"disk":{"upper":["partmgr"],"lower":[]}}}}`})
 	if err != nil || !facts.Found || facts.Disk.Drivers["storvsc"].Start != 0 || facts.Disk.Filters["disk"].Upper[0] != "partmgr" {
 		t.Fatalf("parse %+v %v", facts, err)
+	}
+}
+
+// A new VM that is off after its cutover is started with one press, never
+// while the old VM is on or after a roll back (rule 589).
+func TestANewVMThatIsOffIsStarted(t *testing.T) {
+	fake := &mbFakeTarget{}
+	target := &mbDiagFake{mbFakeTarget: fake, facts: mbDiagFacts{Found: true, ID: "x", Name: "app01", State: "Off", Generation: 2, OS: "windows"}}
+	runner, now := mbTestRunner(t, fake)
+	runner.target = target
+	plan, _ := runner.Create("Wave 1", "hv01", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 2}, mbVMs("app01"))
+	runner.Sweep()
+	_ = runner.ScheduleCutover(plan.ID, []string{"vm-app01"}, *now)
+	runner.Sweep()
+	set := func(change func(vm *mbVM)) {
+		runner.mu.Lock()
+		change(mbFindVM(runner.plans[0], "vm-app01"))
+		runner.mu.Unlock()
+	}
+	check := func(fix string) {
+		t.Helper()
+		if err := runner.BeginDiagnose(plan.ID, "vm-app01"); err != nil {
+			t.Fatal(err)
+		}
+		vm := mbDiagWait(t, runner, plan.ID, "vm-app01")
+		if f := mbDiagFinds(vm.Diag, "off"); f == nil || f.Fix != fix {
+			t.Fatalf("want fix %q, got %+v", fix, vm.Diag.Findings)
+		}
+	}
+	refused := func(what string) {
+		t.Helper()
+		if err := runner.BeginDiagStart(plan.ID, "vm-app01"); err == nil || target.startedNew != 0 {
+			t.Fatalf("started %s", what)
+		}
+	}
+	set(func(vm *mbVM) { vm.OldVM = &mbOldVM{Checked: *now, PowerState: "poweredOn"} })
+	check("")
+	refused("beside the old VM")
+	set(func(vm *mbVM) { vm.OldVM.PowerState, vm.RolledBack = "poweredOff", &mbRollback{At: *now} })
+	check("")
+	refused("after a roll back")
+	set(func(vm *mbVM) { vm.RolledBack = nil })
+	check("start")
+	if err := runner.BeginDiagStart(plan.ID, "vm-app01"); err != nil {
+		t.Fatal(err)
+	}
+	vm := mbDiagWait(t, runner, plan.ID, "vm-app01")
+	if target.startedNew != 1 || mbDiagFinds(vm.Diag, "running") == nil {
+		t.Fatalf("not started: %+v", vm.Diag.Findings)
+	}
+	script := mbDiagStartScript("AAAA", "APP O'01")
+	for _, part := range []string{"-Id 'aaaa'", "if ($vm.Name -ne 'APP O''01')", "if ($state -eq 'Off') { Hyper-V\\Start-VM"} {
+		if !strings.Contains(script, part) {
+			t.Errorf("%q is missing:\n%s", part, script)
+		}
 	}
 }
