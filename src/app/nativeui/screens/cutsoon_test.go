@@ -109,3 +109,31 @@ func TestARefusedCutoverDidNotStart(t *testing.T) {
 		t.Error("the wait before the rename is lost", o)
 	}
 }
+
+// The reason may come first, and every place that names the state follows it.
+func TestARefusedCutoverKeepsItsSteps(t *testing.T) {
+	why := "WEB01 cannot start: HV02 has 206 MB of memory free, so the cutover did not start and nothing was changed."
+	v := PlanVMMore{State: "failed", Seeded: true, Error: why}
+	if st := planTrackStates(&v, nil, nil); st[0] != trkDone || st[1] != trkDone || st[2] != trkTodo || st[3] != trkFailed {
+		t.Error(st)
+	}
+	if short, next := planTrackWords(v, nil, time.Now()); short != "Cutover did not start" || !strings.HasPrefix(next, "Next: see the reason below") {
+		t.Error(short, next)
+	}
+	if st := (&Jobs{}).rowTrackStates(JobRow{Kind: "plan", State: "failed", Seeded: true, Reason: why}); st[1] != trkDone || st[3] != trkFailed {
+		t.Error(st)
+	}
+	for want, sm := range map[string]PlanSummary{
+		"Cutover did not start":    {Failed: 1, NotStarted: 1},
+		"2 cutovers did not start": {Failed: 2, NotStarted: 2},
+		"2 failed":                 {Failed: 2, NotStarted: 1},
+	} {
+		if s, tone := PlanState(sm, false); s != want || tone != "failed" {
+			t.Error(s, tone)
+		}
+	}
+	v = PlanVMMore{RolledBack: &PlanRollback{Message: "The old VM WEB01 was left off, as chosen."}}
+	if _, next := planTrackWords(v, nil, time.Now()); next != "Rolled back: the old VM was left off, as chosen. Next: Migrate again when ready." {
+		t.Error(next)
+	}
+}

@@ -394,8 +394,15 @@ func (v *PlanVMMore) retryWords() (text, tip string) {
 // cutNotStarted is cutNotStarted: a cutover that was refused before it
 // touched the old server, such as a host without the memory, did not fail
 // (rule 593).
-func cutNotStarted(text string) bool {
-	return strings.HasPrefix(strings.ToLower(text), "the cutover did not start")
+func cutNotStarted(text string) bool { return cutNotStartedRe.MatchString(text) }
+
+// Some reasons begin with it, others end with it.
+var cutNotStartedRe = regexp.MustCompile(`(?i)(^the|, so (the|this|its)) cutover did not start`)
+
+// refused is a VM whose cutover was refused after its first copy: nothing
+// changed, so the copy is as good as before.
+func (v *PlanVMMore) refused() bool {
+	return v.State == "failed" && v.Seeded && cutNotStarted(v.Error)
 }
 
 var cutRe = regexp.MustCompile(`(?i)cutover|cut over`)
@@ -495,7 +502,7 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 // planTrackWords is planTrack's short words and its Next line.
 func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next string) {
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
-		return "Rolled back", "Rolled back: the old VM runs again. Next: Migrate again when ready."
+		return "Rolled back", "Rolled back: " + rbOldNow(v.RolledBack) + ". Next: Migrate again when ready."
 	}
 	if v.isDown() {
 		short, _ = downHint(v.Down)
@@ -503,6 +510,9 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 	}
 	switch v.State {
 	case "failed":
+		if v.refused() {
+			return "Cutover did not start", "Next: see the reason below, then cut over again. The copy carries on by itself."
+		}
 		if v.Seeded {
 			return "Retrying", "Next: it copies again by itself; fix the cause if it keeps failing."
 		}

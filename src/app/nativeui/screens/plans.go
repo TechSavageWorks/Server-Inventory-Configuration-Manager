@@ -24,6 +24,7 @@ type PlanVM struct {
 	Name      string         `json:"name"`
 	Wave      int            `json:"wave"`
 	State     string         `json:"state"`
+	Error     string         `json:"error"`
 	Seeded    bool           `json:"seeded"`
 	LastSync  string         `json:"lastSync"`
 	NextSync  string         `json:"nextSync"`
@@ -88,6 +89,9 @@ type PlanSummary struct {
 	Scheduled int `json:"scheduled"`
 	Done      int `json:"done"`
 	Failed    int `json:"failed"`
+	// NotStarted are the failed ones whose cutover was refused before it
+	// changed anything.
+	NotStarted int `json:"notStarted"`
 	// RolledBack VMs are not cut over any more: the old VM runs again.
 	RolledBack int `json:"rolledBack"`
 }
@@ -186,6 +190,10 @@ func PlanState(sm PlanSummary, paused bool) (string, string) {
 	switch {
 	case paused:
 		return "Paused", "paused"
+	case sm.Failed == 1 && sm.NotStarted == 1:
+		return "Cutover did not start", "failed"
+	case sm.Failed > 0 && sm.Failed == sm.NotStarted:
+		return fmt.Sprintf("%d cutovers did not start", sm.Failed), "failed"
 	case sm.Failed > 0:
 		return fmt.Sprintf("%d failed", sm.Failed), "failed"
 	case sm.Total > 0 && sm.Done == sm.Total:

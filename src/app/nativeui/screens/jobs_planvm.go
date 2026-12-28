@@ -73,6 +73,8 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 				text = testEndingText
 			} else if v.State == "testing" && v.Test == nil {
 				text = testStartingText
+			} else if v.State == "failed" && cutNotStarted(v.Error) {
+				text = "Cutover did not start"
 			}
 			tone := map[string]ui.ChipTone{"ready": ui.ChipGood, "done": ui.ChipGood, "failed": ui.ChipDanger, "testing": ui.ChipWarning}[v.State]
 			switch {

@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"strings"
+
 	ui "serverinventory/src/app/nativeui"
 )
 
@@ -87,13 +89,14 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	if newName == "" {
 		newName = v.Name
 	}
-	t := "The old VM runs again. The new VM " + newName + " is off for review"
+	oldNow := "The" + strings.TrimPrefix(rbOldNow(rb), "the")
+	t := oldNow + ". The new VM " + newName + " is off for review"
 	if rb.Host != "" {
 		t += " on " + rb.Host
 	}
 	t += "; the copies are kept."
 	if when(rb.Deleted) {
-		t = "The old VM runs again. The new VM was deleted " + FmtWhen(rb.Deleted, now, false) + "; the copies are kept."
+		t = oldNow + ". The new VM was deleted " + FmtWhen(rb.Deleted, now, false) + "; the copies are kept."
 	}
 	kids := []ui.Widget{rbTitle(title + FmtWhen(rb.At, now, false)), greenNote(t)}
 	if rb.Error != "" {
@@ -183,4 +186,12 @@ func (j *Jobs) rollbackTasks(p *PlanMore, v *PlanVMMore) []paneTask {
 // detailLink is detailFold: what is kept under Details, in a drawer.
 func detailLink(j *Jobs, name, text string) ui.Widget {
 	return ui.HBox(0, ui.NewLinkButton("Details", func() { openDetails(j.ctx, "Details: "+name, text) }))
+}
+
+// rbOldNow is rbOldNow: what a finished roll back did with the old VM.
+func rbOldNow(rb *PlanRollback) string {
+	if strings.Contains(rb.Message, " was left off, as chosen") {
+		return "the old VM was left off, as chosen"
+	}
+	return "the old VM runs again"
 }
