@@ -1853,7 +1853,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  // Rule 586.
  await check('Plan settings: a plan keeps its own networks, shows them, and changes them for itself only',async()=>{const f=await fixture(browser);try{
-  const vm=(id,name)=>({id,name,wave:0,state:'ready',seeded:true,failures:0}),plan=(id,name,vms,networks)=>({id,name,server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:{total:vms.length,waiting:0,copying:0,ready:vms.length,testing:0,scheduled:0,done:0,failed:0},vms,networks});
+  const vm=(id,name)=>({id,name,wave:0,state:'ready',seeded:true,failures:0}),plan=(id,name,vms,networks)=>({id,name,server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[],fixUp:true,fixUpOffline:true,startVms:true},throttle:'no limit',summary:{total:vms.length,waiting:0,copying:0,ready:vms.length,testing:0,scheduled:0,done:0,failed:0},vms,networks});
   f.plans.plans=[plan('p1','Wave 1',[vm('vm-app01','APP01')],[{source:'VM-Servers',sourceVlan:'20',targetName:'External',targetVlan:'20'}]),plan('p2','Wave 2',[vm('vm-sql01','SQL01')])];
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   // A later migration left the shared network map on Not connected.
@@ -1868,6 +1868,14 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Nothing changed: the networks are not sent.
   await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
   let up=f.planCalls.filter(c=>c.body.action==='update').pop().body;assert.equal(up.id,'p1');assert(!('networks' in up));
+  // Rule 590: a save keeps the fix-up without an account; a plan that lost it says so in its settings and before the cutover.
+  assert.equal(up.settings.fixUpOffline,true,'a save keeps the fix-up without an account');
+  delete f.plans.plans[0].settings.fixUpOffline;
+  await f.page.waitForFunction(()=>/Only while a guest administrator account is held/.test(document.querySelector('[data-mp-set="fixup"]').textContent),null,{timeout:15000});
+  await f.page.locator('[data-mp-set="fixup"] [data-mp-setedit]').click();await f.page.waitForSelector('#mpNew:not(.hidden)');
+  assert.equal(await f.page.locator('#mpFixUpOffline').isChecked(),false);await f.page.locator('#mpFixUp').uncheck();assert(await f.page.locator('#mpFixUpOffline').isDisabled());
+  await f.page.locator('#mpFixUp').check();await f.page.locator('#mpFixUpOffline').check();await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
+  up=f.planCalls.filter(c=>c.body.action==='update').pop().body;assert(up.settings.fixUp&&up.settings.fixUpOffline);
   await f.page.locator('#mpEdit').click();await row.locator('.mp-net-off').check();assert(await row.locator('.mp-net-switch').isDisabled());
   await f.page.waitForTimeout(1300);assert(await row.locator('.mp-net-off').isChecked(),'a poll does not take the choice back');
   await f.page.locator('#mpCreate').click();await f.page.waitForSelector('#mpNew',{state:'hidden'});
@@ -11438,6 +11446,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Rule 586: the plan itself says it, also while another server is shown in Discovery.
   {const was=f.plans.plans;f.plans.plans=[{id:'px',name:'Wave X',server:'hv-old',paused:false,settings:{},summary:{total:1},vms:[{id:'vm-10',name:'DC01',state:'ready',offNetwork:true}]}];
    await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});
+   // Rule 590: no guest account and no fix-up from the host. A setting of the VM's own counts first.
+   f.plans.plans[0].settings={fixUp:true,startVms:true};delete f.plans.plans[0].vms[0].offNetwork;
+   await f.page.waitForFunction(()=>/^DC01 won't get its IP settings back by itself: no guest administrator account is held/.test(document.querySelector('#asCutNotes').textContent),null,{timeout:15000});
+   f.plans.plans[0].vms[0].overrides={fixUpOffline:true};await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='',null,{timeout:15000});
    f.plans.plans=was;await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='',null,{timeout:15000});}
   {f.vm.inventory=vmwareInventoryFixture();f.vm.inventory.vms[0].id='vm-10';f.vm.inventory.vms[0].name='DC01';f.vm.inventory.vms[0].nics.forEach(n=>{n.notConnecting=true;});f.vm.plan=vmwarePlanFixture();f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1});
    await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});}
