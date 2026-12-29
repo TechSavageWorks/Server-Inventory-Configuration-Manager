@@ -228,6 +228,8 @@ func (p *vmHyperVPlan) noteReport(line string) {
 		p.IdentityResults = append(p.IdentityResults, line)
 	case strings.HasPrefix(line, tcKept) || strings.HasPrefix(line, tcFailed):
 		p.CheckpointResult = line
+	case line == vmSecureBootLeftOff || line == vmTPMLeftOut:
+		p.HostLeftOut = append(p.HostLeftOut, line)
 	case strings.HasPrefix(line, vmTimeSyncWas) || strings.HasPrefix(line, vmTimeSyncOff) || strings.HasPrefix(line, vmTimeSyncFailed):
 		p.TimeSyncResults = append(p.TimeSyncResults, line)
 	}
