@@ -8504,8 +8504,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwCopyRoot').fill('D:\\Hyper-V\\Migrations');
   assert.equal(await f.page.locator('#nwWhy').textContent(),'');await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('[data-nw-method="plans"]').getAttribute('aria-pressed'),'true','a migration plan is offered for a Hyper-V source');
+  // The old Hyper-V VM's name is a choice here too, and Review names it (rule 599).
+  assert(await f.page.locator('#nwMarkSource').isChecked());await f.page.locator('#nwRenameAfter').selectOption('48');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.locator('#nwChecks .block',{hasText:'TCP port 445'}).waitFor();assert(await f.page.locator('#nwNext').isDisabled());
+  assert.match(await f.page.locator('.nw-summary').textContent(),/old VM renamed MIGRATED 2 days after cutover/);
   assert.deepEqual(f.planCalls.filter(c=>c.body.action==='sourceHosts')[0].body.vmIds,['vm-app01']);
   assert.equal(f.planCalls.filter(c=>c.body.action==='sourceHosts')[0].body.targetHost,'HVNEW');
   f.plans.answers.sourceHosts={ok:true,hosts:[{host:'hvold.example.com',vms:['APP01']}],target:{host:'HVNEW',error:'HVNEW does not answer on file sharing (TCP port 445), which the copy uses to write the copied disks.'}};
@@ -8524,7 +8527,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#nwConfirm').inputValue(),'','going back clears the confirmation');assert(await f.page.locator('#nwNext').isDisabled());
   await f.page.locator('#nwConfirm').fill(await f.page.locator('#nwName').inputValue());await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
-  const made=f.planCalls.find(c=>c.body.action==='create');assert(made,'the plan is created');assert.equal(made.body.settings.remoteHost,'hvnew.example.com');assert.equal(made.body.settings.node,'HVNEW');assert.equal(made.body.settings.copyRoot,'D:\\Hyper-V\\Migrations');
+  const made=f.planCalls.find(c=>c.body.action==='create');assert(made,'the plan is created');assert.equal(made.body.settings.remoteHost,'hvnew.example.com');assert.equal(made.body.settings.renameAfterHours,48);assert.equal(made.body.settings.node,'HVNEW');assert.equal(made.body.settings.copyRoot,'D:\\Hyper-V\\Migrations');
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('New migration: Windows and Linux servers replicate to this Hyper-V host from the flow: pick agents, install one inline or open local setup without losing choices, only the folder in Where, start jobs after a tick box, and cut over from Status',async()=>{const f=await fixture(browser);try{
