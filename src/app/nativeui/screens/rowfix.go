@@ -191,11 +191,10 @@ func (j *Jobs) askResumeCut(r JobRow) {
 	if r.CutoverMissed != "" {
 		title = "Cut over " + r.Name + " now"
 		text = "Its cutover did not start at its time. It starts now instead: "
-		if _, v := j.planVM(r); v != nil && when(v.CutoverMissed) {
+		if strings.Contains(r.CutoverMissed, cutStoppedMark) {
+			text = r.CutoverMissed + " It starts again now: "
+		} else if _, v := j.planVM(r); v != nil && when(v.CutoverMissed) {
 			text = "Its cutover was scheduled for " + FmtWhen(v.CutoverMissed, j.Now(), false) + " and did not start. It starts now instead: "
-			if v.CutoverWhy != "" {
-				text = v.missedText(j.Now()) + " It starts again now: "
-			}
 		}
 	}
 	j.askRowAct(title, button, text+"its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.",
@@ -395,6 +394,9 @@ func (j *Jobs) comingTasks(r JobRow) []*ui.Task {
 		t := &ui.Task{Text: resumeCutLabel(r), Icon: "cutover", Tooltip: "Resumes " + r.Name + " alone and starts its overdue cutover now", OnClick: func() { j.askResumeCut(r) }}
 		if r.CutoverMissed != "" {
 			t.Tooltip = "Starts the missed cutover of " + r.Name + " now"
+			if strings.Contains(r.CutoverMissed, cutStoppedMark) {
+				t.Tooltip = "Starts the stopped cutover of " + r.Name + " now"
+			}
 		}
 		out = append(out, t)
 	}
