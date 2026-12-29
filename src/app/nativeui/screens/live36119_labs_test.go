@@ -81,11 +81,11 @@ func TestManyOpenAlertsInAMiddleWindow(t *testing.T) {
 		r.refresh()
 		u.Layout()
 	}
-	u.Resize(ui.Size{W: 974, H: 690}) // the screen's room in a 1024x768 window
+	u.Resize(ui.Size{W: 974, H: 634}) // the room in a 1024x768 window with a taskbar
 	if add(6); !r.alertBox.low || r.alertBox.more.Text != "Show all 6" || r.list.Bounds.H < 130 {
 		t.Fatal(r.alertBox.Bounds, r.list.Bounds, r.pane.Bounds)
 	}
-	nativeuitest.Render(t, u, ui.Size{W: 974, H: 690}, "rp-alertbox-1024")
+	nativeuitest.Render(t, u, ui.Size{W: 974, H: 634}, "rp-alertbox-1024")
 	if add(2); r.alertBox.low {
 		t.Fatal("two alerts have room", r.alertBox.Bounds)
 	}

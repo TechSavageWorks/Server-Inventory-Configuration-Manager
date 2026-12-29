@@ -11,7 +11,10 @@ type ToolCard struct {
 	title *Label
 	About *AboutToggle
 	body  *Box
-	foot  *Box
+	// page holds the body and scrolls it in a window too short for even the
+	// least of a list tool's parts, as the page does (800x600).
+	page *Scroll
+	foot *Box
 	// ShortHead leaves the header out on a window 560 px tall or less (the
 	// page's @media (max-height:560px) .card-header rule).
 	ShortHead bool
@@ -42,7 +45,8 @@ func NewToolCard(title string, onAbout func(), body ...Widget) *ToolCard {
 	k.head = HBox(8, k.title, k.About, Spacer())
 	k.body = VBox(8.4, body...)
 	k.body.Grow = 1
-	k.Children = []Widget{k.head, k.body}
+	k.page = NewScroll(k.body)
+	k.Children = []Widget{k.head, k.page}
 	return k
 }
 
@@ -54,6 +58,12 @@ func (k *ToolCard) AboutAtRight() {
 
 // Body is the card's content column.
 func (k *ToolCard) Body() *Box { return k.body }
+
+// Least is the height the card needs for every part to show whole, with a
+// few rows of its list and the first lines of its details.
+func (k *ToolCard) Least(x *Ctx, w float64) float64 {
+	return math.Max(k.head.Bounds.H, 40*x.Fz()) + 2 + k.body.leastH(x, w-2, false)
+}
 
 func (k *ToolCard) Measure(x *Ctx, avail Size) Size { return avail }
 
@@ -98,7 +108,13 @@ func (k *ToolCard) Layout(x *Ctx, r Rect) {
 		fh = math.Min(in.H-hh, MeasureOf(x, k.foot, Size{W: in.W, H: math.Inf(1)}).H)
 		k.foot.Layout(x, Rect{in.X, in.Bottom() - fh, in.W, fh})
 	}
-	k.body.Layout(x, Rect{in.X, in.Y + hh, in.W, in.H - hh - fh})
+	room := Rect{in.X, in.Y + hh, in.W, in.H - hh - fh}
+	// The least height is worked out only for a list tool in a short window.
+	k.page.MinH = 1
+	if k.Dock && room.H < 600 && overflows(k.body.leastH(x, room.W, true)-k.body.Style.Padding.Bottom, room.H) {
+		k.page.MinH = k.body.leastH(x, room.W-scrollBarW, false)
+	}
+	k.page.Layout(x, room)
 }
 
 // SetFoot puts row under the body as the page's action bar
@@ -117,7 +133,7 @@ func (k *ToolCard) SetFoot(row *Box) {
 		}
 	}
 	ScaleText(row)
-	k.Children = []Widget{k.head, k.body, row}
+	k.Children = []Widget{k.head, k.page, row}
 }
 
 func (k *ToolCard) Paint(x *Ctx, c Canvas) {

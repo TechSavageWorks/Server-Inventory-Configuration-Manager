@@ -244,16 +244,21 @@ func newRpAlertsBox(open func()) *rpAlertsBox {
 	return b
 }
 
-// fit shows one line where the whole box would take the room of the list and
-// the details: in a short window (800x600), and with more than about two
-// lines also in a middle one (1024x768).
-func (b *rpAlertsBox) fit(x *ui.Ctx, rc ui.Rect) {
-	low := rc.H < 600
-	if !low && !b.Hidden && rc.H < 760 {
-		low = ui.MeasureOf(x, b.lines, ui.Size{W: rc.W - 60, H: math.Inf(1)}).H > 52
+// fit shows one line only where the whole box would leave the list under
+// three rows, or the details without their first lines: card's least height
+// with the box has to fit in in, with one row more.
+func (b *rpAlertsBox) fit(x *ui.Ctx, card *ui.ToolCard, side bool, in ui.Rect) {
+	b.low = false
+	b.full.Base().Hidden, b.short.Base().Hidden = false, true
+	if b.Hidden {
+		return
 	}
-	b.low = low
-	b.full.Base().Hidden, b.short.Base().Hidden = low, !low
+	if side {
+		b.low = in.H < 585 // the details stand beside the list and the box
+	} else {
+		b.low = card.Least(x, in.W)+28.5 > in.H
+	}
+	b.full.Base().Hidden, b.short.Base().Hidden = b.low, !b.low
 }
 
 func (b *rpAlertsBox) show(items []rpAlertItem, now time.Time) {

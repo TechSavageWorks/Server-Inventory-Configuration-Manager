@@ -776,7 +776,7 @@ func (r *Replicate) Layout(x *ui.Ctx, rc ui.Rect) {
 	// details pane. The shortest ones give up the title line too.
 	r.emptyTop.Base().Hidden = !r.noServers || rc.H < 600
 	r.card.NoHead = rc.H < 450
-	r.alertBox.fit(x, rc)
+	r.alertBox.fit(x, r.card, r.pane.DockedRight(x), in)
 	r.Children[0].Layout(x, in)
 }
 

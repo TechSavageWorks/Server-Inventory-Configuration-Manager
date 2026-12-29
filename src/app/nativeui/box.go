@@ -441,6 +441,48 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	}
 }
 
+// leastH is the height a column can't go under without cutting its parts
+// off: its fixed parts whole, and those that give way at their floor. It is
+// 0 where nothing says (no part with a floor, or a pane beside the list).
+func (b *Box) leastH(x *Ctx, w float64, least bool) float64 {
+	kids := b.visible()
+	if len(kids) == 0 {
+		return 0
+	}
+	if p := b.sizedPane(); p != nil && p.dockedRight(x) {
+		return 0
+	}
+	pad := b.style(x).Padding
+	in := Size{w - pad.Left - pad.Right, math.Inf(1)}
+	h, floors := pad.Top+pad.Bottom, false
+	for i, c := range kids {
+		if i > 0 {
+			h += b.gapOver(x, c)
+		}
+		m := MeasureOf(x, c, in).H
+		if math.IsInf(m, 0) || math.IsNaN(m) {
+			m = 0
+		}
+		if c.Base().Grow > 0 || c.Base().Shrink {
+			fl, ok := c.(interface{ ShrinkFloor(least bool) float64 })
+			if !ok {
+				continue
+			}
+			floors = true
+			if f := fl.ShrinkFloor(least); m > 0 {
+				m = math.Min(m, f)
+			} else if !math.IsInf(f, 0) {
+				m = f
+			}
+		}
+		h += m
+	}
+	if !floors {
+		return 0
+	}
+	return h
+}
+
 func (b *Box) rowGap() float64 {
 	if b.RowGap > 0 {
 		return b.RowGap

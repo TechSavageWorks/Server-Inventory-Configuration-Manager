@@ -137,8 +137,11 @@ func (r *Replicate) OpenJob(agent, job string) {
 		r.list.Columns = r.columns()
 	}
 	r.refresh()
-	r.list.Selected = "j|" + agent + "|" + job
+	key := "j|" + agent + "|" + job
+	r.list.Selected = key
 	r.note = ""
 	r.showPane()
+	r.relayout()
+	r.list.Select(key) // the row comes into view too
 	r.relayout()
 }

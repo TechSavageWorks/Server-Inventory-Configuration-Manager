@@ -201,7 +201,11 @@ func (s *Scroll) Event(x *Ctx, e *Event) bool {
 		if s.max() == 0 {
 			return false
 		}
+		was := s.Offset
 		s.Offset = clamp(s.Offset-e.Wheel*WheelLine, 0, s.max())
+		if s.Offset == was {
+			return false // at its end the area around it scrolls
+		}
 		s.Layout(x, s.Bounds)
 		return true
 	case MouseDown:

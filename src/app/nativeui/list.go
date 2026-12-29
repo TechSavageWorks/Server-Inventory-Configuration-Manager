@@ -1079,10 +1079,11 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 		if l.maxOffset() <= 0 {
 			return false // nothing to scroll here: the screen may scroll
 		}
+		was := l.offset
 		l.offset -= e.Wheel * WheelLine
 		l.clampOffset()
 		x.Invalidate()
-		return true
+		return l.offset != was // at its end the area around it scrolls
 	case MouseDown:
 		x.Focus(l)
 		if th := l.hthumb(); !th.Empty() && e.Button == ButtonLeft && e.Pos.Y >= th.Y-2 {
