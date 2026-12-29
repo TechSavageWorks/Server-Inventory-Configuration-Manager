@@ -324,3 +324,116 @@ func TestReplicateFoldersReadKeepsTypedPath(t *testing.T) {
 		t.Fatal("the folder was not added, or its path stayed in the box")
 	}
 }
+
+// A folder typed and added by hand gets its row in every window of a run:
+// with no share ticked, with one ticked, and after Change… was closed. The
+// list is read again before, between and after, as it is every 3 seconds.
+func TestReplicateFoldersAddsTypedFolder(t *testing.T) {
+	f, u, q, _ := newFoldersTest(t)
+	read := func() {
+		f.loaded = false
+		go f.load()
+		q.drain(func() bool { return f.loaded })
+		u.Layout()
+	}
+	click := func(w ui.Widget) {
+		b := w.Base().Bounds
+		at := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+		for _, k := range []ui.EventKind{ui.MouseDown, ui.MouseUp} {
+			u.Dispatch(&ui.Event{Kind: k, Button: ui.ButtonLeft, Clicks: 1, Pos: at})
+		}
+		q.flush()
+		u.Layout()
+	}
+	try := func(name string, tick, change, reads bool) {
+		t.Helper()
+		if change {
+			j, _ := f.job("j1")
+			f.OpenWizard(&j, nil)
+			q.flush()
+			read()
+			f.wz.dlg.Close()
+			q.flush()
+		}
+		f.OpenWizard(nil, nil)
+		wz := f.wz
+		q.flush()
+		wz.source = "FS01.example.com"
+		wz.nav()
+		click(wz.next)
+		q.drain(func() bool { return wz.discovered != "" && !wz.discovering })
+		u.Layout()
+		var field *ui.TextField
+		var add *ui.Button
+		var box *ui.Checkbox
+		find := func() {
+			field, add, box = nil, nil, nil
+			var walk func(ui.Widget)
+			walk = func(w ui.Widget) {
+				switch x := w.(type) {
+				case *ui.TextField:
+					if x.Placeholder == `D:\Data\Projects` {
+						field = x
+					}
+				case *ui.Button:
+					if x.Text == "Add folder" {
+						add = x
+					}
+				case *ui.Checkbox:
+					if box == nil {
+						box = x
+					}
+				}
+				for _, c := range w.Base().Children {
+					walk(c)
+				}
+			}
+			walk(wz.body)
+		}
+		find()
+		if tick {
+			click(box)
+			if len(wz.picked) != 1 {
+				t.Fatalf("%s: the share was not ticked", name)
+			}
+		}
+		if reads {
+			read()
+			find()
+		}
+		rows := len(wz.list)
+		click(field)
+		for i, r := range `E:\Drawings` {
+			u.Dispatch(&ui.Event{Kind: ui.Char, Rune: r})
+			if reads && i == 4 {
+				read()
+			}
+		}
+		if reads {
+			read()
+		}
+		find()
+		if field.Value != `E:\Drawings` {
+			t.Fatalf("%s: typed text is %q", name, field.Value)
+		}
+		click(add)
+		if reads {
+			read()
+		}
+		find()
+		if len(wz.list) != rows+1 || !wz.picked[ffKey(`E:\Drawings`)] || field.Value != "" {
+			t.Fatalf("%s: %d rows, was %d, field %q, foot %q", name, len(wz.list), rows, field.Value, wz.why())
+		}
+		if !strings.Contains(nativeuitest.SVG(u, ui.Size{W: 1366, H: 768}), "Drawings") {
+			t.Fatalf("%s: the row is not on the screen", name)
+		}
+		wz.dlg.Close()
+		q.flush()
+	}
+	for _, reads := range []bool{false, true} {
+		try("first window, nothing ticked", false, false, reads)
+		try("second window, nothing ticked", false, false, reads)
+		try("a share ticked first", true, false, reads)
+		try("after Change…", false, true, reads)
+	}
+}
