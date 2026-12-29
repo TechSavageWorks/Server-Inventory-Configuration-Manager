@@ -8,7 +8,7 @@ This repository starts with 3.6.105. Links here and in the other notes to earlie
 | --- | --- | --- |
 | [3.6.118](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.118) | [52456456294](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52456456294) | `b8b64207af1f93e1869bfbdfed6cb9c642a129ca4f898fb8a19c9765a6a04f60` |
 
-Published 2026-12-29 at 05:46 UTC from commit `1b6fe67`. The application has 54,518,056 bytes. The update feed gives 3.6.118, and the downloaded file has the checksum above. The first two tries of the run stopped because the signing service answered with an invalid signature; they published nothing.
+Published 2026-12-29 at 05:46 UTC from commit `1b6fe67`. The application has 54,518,056 bytes. The update feed gives 3.6.118, and the downloaded file has the checksum above. The first two tries of the run stopped because the signing service answered with an invalid signature; they published nothing. The published-upgrade check (run 52464191459) passed.
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52450214353, rule 602).** A roll back with a waiting fix-up, the refused actions during a roll back, the confirmation line and the saved defaults without a folder. Both VMs were never on together.
