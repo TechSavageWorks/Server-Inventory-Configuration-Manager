@@ -8,7 +8,7 @@ This repository starts with 3.6.105. Links here and in the other notes to earlie
 | --- | --- | --- |
 | [3.6.120](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.120) | [52481702040](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52481702040) | `9cf7c4f1822ab4a05b74c76475e268aff224ba1e1fe0dfbbc4f604c0c9fbcb40` |
 
-Published 2026-12-29 at 08:37 UTC from commit `913898a`. The application has 54,458,152 bytes. The update feed gives 3.6.120, and the downloaded file has the checksum above. The result of the published-upgrade check (run 52483555111) is not in yet.
+Published 2026-12-29 at 08:37 UTC from commit `913898a`. The application has 54,458,152 bytes. The update feed gives 3.6.120, and the downloaded file has the checksum above. The published-upgrade check (run 52483555111) passed.
 
 ## 3.6.119 published verification
 
