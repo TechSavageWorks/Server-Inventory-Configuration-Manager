@@ -1255,7 +1255,11 @@ func (r *mbRunner) Create(name, server string, settings mbSettings, vms []mbVM, 
 		if err := mbCheckRDM(item.RDM, item.PassThrough); err != nil {
 			return nil, fmt.Errorf("%s: %v", item.Name, err)
 		}
-		vm := &mbVM{ID: item.ID, Name: item.Name, Source: item.Source, Wave: item.Wave, State: mbWaiting, Method: item.Method, RDM: item.RDM, PassThrough: item.PassThrough}
+		// Everything chosen for the VM goes into the plan: a list of fields
+		// here left out the size chosen in New migration (rule 623).
+		chosen := item
+		chosen.State = mbWaiting
+		vm := &chosen
 		if err := r.target.Check(plan, vm); err != nil {
 			return nil, fmt.Errorf("%s: %v", item.Name, err)
 		}

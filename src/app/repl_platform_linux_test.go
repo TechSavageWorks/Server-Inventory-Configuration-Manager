@@ -383,7 +383,9 @@ func TestLinuxExecutableInstallsTheAgentService(t *testing.T) {
 	if err != nil && !strings.Contains(string(out), "degraded") && !strings.Contains(string(out), "running") {
 		t.Skip("systemd is not running: ", strings.TrimSpace(string(out)))
 	}
-	port := 44392
+	// Below the range Linux uses for outgoing connections (32768 and up): there
+	// another program can hold the port already.
+	port := 24392
 	out, err = exec.Command(binary, "--agent-install", "--port", strconv.Itoa(port)).CombinedOutput()
 	defer exec.Command(binary, "--agent-uninstall").Run()
 	if err != nil {
