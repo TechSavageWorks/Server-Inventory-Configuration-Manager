@@ -560,7 +560,8 @@ func (h *HistoryView) Load() {
 				if hit := h.takeWant(); hit != "" {
 					h.apply()
 					h.list.Selected = hit
-					h.pick(hit)
+					h.relayout()
+					h.list.Select(hit) // a long list scrolls to it
 					h.relayout()
 					return
 				}

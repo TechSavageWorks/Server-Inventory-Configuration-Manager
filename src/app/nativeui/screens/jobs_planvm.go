@@ -75,6 +75,8 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 				text = testStartingText
 			} else if v.State == "failed" && cutNotStarted(v.Error) {
 				text = "Cutover did not start"
+			} else if v.stopped() {
+				text = cutStoppedText
 			}
 			tone := map[string]ui.ChipTone{"ready": ui.ChipGood, "done": ui.ChipGood, "failed": ui.ChipDanger, "testing": ui.ChipWarning}[v.State]
 			switch {
@@ -319,7 +321,7 @@ func (j *Jobs) openVMSettings(plan, vm string) {
 }
 
 // planVMTasks are a plan VM's own tools: Settings…, Verify copy, Start
-// from a restored copy…, Plan settings and Take out of the plan.
+// from a restored copy…, Plan settings and Take out of the plan….
 func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 	if r.Kind != "plan" {
 		return nil
@@ -356,7 +358,7 @@ func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 			})
 		}
 		if v.State != "done" || !j.after.rollingBack(v.Name) {
-			add("More", 90, "Take out of the plan", "Takes "+v.Name+" out of "+name+"; its copies so far stay where they are", func() { j.takeOut(plan, vm) })
+			add("More", 90, takeOutText, "Takes "+v.Name+" out of "+name+"; its copies so far stay where they are", func() { j.takeOut(p, v) })
 		}
 	}
 	add("More", 60, "Plan settings", "Waves, schedule, bandwidth, cutover actions and boot order of "+name, func() {
@@ -367,20 +369,32 @@ func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 	return out
 }
 
-// takeOut posts {action: remove} for one plan VM (mpPost).
-func (j *Jobs) takeOut(plan, vm string) {
-	go func() {
-		err := discPost(j.api, "/api/plans", map[string]any{"action": "remove", "id": plan, "vmIds": []string{vm}}, nil)
-		j.onUI(func() {
-			if err != nil {
-				j.actErr = err.Error()
-				j.showPane()
-				j.relayout()
-				return
-			}
-			go j.load()
-		})
-	}()
+// takeOutText is the button; the drawer's own has no dots.
+const takeOutText = "Take out of the plan…"
+
+// takeOut is mpTakeOut for one VM: taking it out of its plan forgets its
+// cutover too, so it always asks (rule 611).
+func (j *Jobs) takeOut(p *PlanMore, v *PlanVMMore) {
+	if j.ctx == nil {
+		return
+	}
+	text := "The app stops copying " + v.Name + ". The disks copied so far stay where they are, and the old VM is not touched."
+	if v.State == "done" && !v.isRolledBack() {
+		text = v.Name + " is moved to Hyper-V. Nothing changes on the old or the new VM, but the plan forgets the cutover and its steps. Do this once nothing is left to do there."
+	}
+	openMigrateDialog(j.ctx, j.api, j.onUI, j.relayout, migrateDialog{
+		Title:      "Take " + v.Name + " out of the plan " + p.Name + "?",
+		Paras:      []string{text},
+		Understand: "I understand " + v.Name + " leaves the plan",
+		Label:      "Type the VM’s name", Expected: v.Name, Button: "Take out of the plan",
+		Path: "/api/plans", Field: "confirm", Body: map[string]any{"action": "remove", "id": p.ID, "vmIds": []string{v.ID}},
+		After: func() { go j.load() },
+		Failed: func(why string) {
+			j.actErr = why
+			j.showPane()
+			j.relayout()
+		},
+	})
 }
 
 // historyTask is History… (openMigHistoryDrawer) for every row but a

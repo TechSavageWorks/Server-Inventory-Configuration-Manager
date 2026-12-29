@@ -415,6 +415,15 @@ func (v *PlanVMMore) refused() bool {
 	return v.State == "failed" && v.Seeded && cutNotStarted(v.Error)
 }
 
+// stopped is mpCutStopped: a cutover that stopped before the old server was
+// shut down, so nothing was lost (rules 605, 611).
+func (v *PlanVMMore) stopped() bool {
+	return v.State == "failed" && v.CutoverWhy != "" && v.CutoverWhy == v.Error
+}
+
+// cutStoppedText names it, also in a row's stateText (asCutoverStopped).
+const cutStoppedText = "Cutover stopped"
+
 var cutRe = regexp.MustCompile(`(?i)cutover|cut over`)
 
 // PlanRowHint is mpRowHint for a plan VM that is not done: the plan's own
@@ -529,6 +538,9 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 	case "failed":
 		if v.refused() {
 			return "Cutover did not start", "Next: see the reason below, then cut over again. The copy carries on by itself."
+		}
+		if v.Seeded && v.stopped() {
+			return cutStoppedText, "Next: see the reason below, sync now, then cut over again."
 		}
 		if v.Seeded {
 			return "Retrying", "Next: it copies again by itself; fix the cause if it keeps failing."

@@ -260,7 +260,7 @@ func (j *Jobs) rowTrackStates(r JobRow) []string {
 		m = []string{trkDone, trkDone, tested, trkWarn}
 	case "failed":
 		m = failed
-		if r.Kind == "plan" && (r.Seeded || r.LagSeconds >= 0) && cutNotStarted(r.Reason) {
+		if r.Kind == "plan" && (r.Seeded || r.LagSeconds >= 0) && (cutNotStarted(r.Reason) || r.StateText == cutStoppedText) {
 			m = []string{trkDone, trkDone, trkTodo, trkFailed}
 		}
 	default:
@@ -322,9 +322,9 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 	on := p == nil || p.Settings.FixUp == nil || *p.Settings.FixUp
 	st := []string{
 		pick(v.Seeded, trkDone, failed, trkFailed, v.State == "copying" || v.Live != nil, trkCurrent),
-		pick(done || v.State == "cutting", trkDone, v.refused(), trkDone, v.Seeded && failed, trkFailed, v.Seeded, trkCurrent),
+		pick(done || v.State == "cutting", trkDone, v.refused() || v.Seeded && v.stopped(), trkDone, v.Seeded && failed, trkFailed, v.Seeded, trkCurrent),
 		pick(when(v.TestedAt), trkDone, v.testOff(), trkFailed, v.State == "testing", trkCurrent, done, trkSkip),
-		pick(done, trkDone, v.State == "cutting", trkCurrent, v.refused(), trkFailed),
+		pick(done, trkDone, v.State == "cutting", trkCurrent, v.refused() || v.Seeded && v.stopped(), trkFailed),
 		trkTodo,
 	}
 	if done {

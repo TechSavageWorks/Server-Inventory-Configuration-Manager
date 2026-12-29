@@ -82,7 +82,7 @@ func TestJobsPlanVMDetails(t *testing.T) {
 			t.Fatalf("missing %q in %s", want, txt)
 		}
 	}
-	for _, want := range []string{"Log", "Settings…", "Plan settings", "History…", "Take out of the plan"} {
+	for _, want := range []string{"Log", "Settings…", "Plan settings", "History…", takeOutText} {
 		if jobTask(j, want) == nil {
 			t.Fatalf("no task %q", want)
 		}
@@ -202,17 +202,31 @@ func TestJobsPlanVMDetails(t *testing.T) {
 	state := pv.State
 	pv.State = "done"
 	j.showPane()
-	if jobTask(j, "Take out of the plan") != nil {
+	if jobTask(j, takeOutText) != nil {
 		t.Fatal("offered during the roll back")
 	}
 	pv.State = state
 	j.after = wasAfter
 	j.showPane()
 
-	// Take out of the plan posts remove.
-	jobTask(j, "Take out of the plan").OnClick()
-	q.drain(func() bool { return len(api.posted()) >= 2 })
-	if p := api.posted()[1]; p["action"] != "remove" || p["id"] != "p1" {
+	// Take out of the plan… asks first, then posts remove (rule 611).
+	had := len(api.posted())
+	jobTask(j, takeOutText).OnClick()
+	q.flush()
+	if n := len(api.posted()); n != had {
+		t.Fatal("one click takes nothing out", api.posted()[had:])
+	}
+	u = j.ctx.UI
+	u.Layout()
+	d := u.Overlays()[len(u.Overlays())-1]
+	tick := cutTick(d.Widget)
+	tick.Checked = true
+	if tick.OnChange != nil {
+		tick.OnChange(true)
+	}
+	findButton(d.Widget, "Take out of the plan").OnClick()
+	q.drain(func() bool { return len(api.posted()) > had })
+	if p := api.posted()[had]; p["action"] != "remove" || p["id"] != "p1" || p["confirm"] == "" {
 		t.Fatalf("remove %v", p)
 	}
 }

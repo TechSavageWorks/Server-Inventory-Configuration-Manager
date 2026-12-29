@@ -20,19 +20,21 @@ import (
 
 // PlanVM is mbVMView, the fields the screen reads.
 type PlanVM struct {
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Wave      int            `json:"wave"`
-	State     string         `json:"state"`
-	Error     string         `json:"error"`
-	Seeded    bool           `json:"seeded"`
-	LastSync  string         `json:"lastSync"`
-	NextSync  string         `json:"nextSync"`
-	CutoverAt string         `json:"cutoverAt"`
-	TestedAt  string         `json:"testedAt"`
-	Test      map[string]any `json:"test"`
-	Roles     []string       `json:"roles"`
-	Overrides map[string]any `json:"overrides"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Wave  int    `json:"wave"`
+	State string `json:"state"`
+	Error string `json:"error"`
+	// CutoverWhy is why its cutover stopped before the shutdown (rule 605).
+	CutoverWhy string         `json:"cutoverWhy"`
+	Seeded     bool           `json:"seeded"`
+	LastSync   string         `json:"lastSync"`
+	NextSync   string         `json:"nextSync"`
+	CutoverAt  string         `json:"cutoverAt"`
+	TestedAt   string         `json:"testedAt"`
+	Test       map[string]any `json:"test"`
+	Roles      []string       `json:"roles"`
+	Overrides  map[string]any `json:"overrides"`
 	// RolledBack is the VM's rollback record (mbRollback), an object.
 	RolledBack *PlanRollback `json:"rolledBack"`
 	Volumes    []struct {

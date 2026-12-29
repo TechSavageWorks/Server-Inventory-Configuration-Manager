@@ -2,6 +2,26 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.121 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.121](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.121) | [52489685295](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52489685295) | `1fa471a32b7a5c82ed198b622a34a83742acfc3213f2a1685f4935abbc2876e1` |
+
+Published 2026-12-29 at 09:28 UTC from commit `60e0e42`. The application has 54,465,832 bytes. The update feed gives 3.6.121, and the downloaded file has the checksum above. The result of the published-upgrade check (run 52491405766) is not in yet.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52481735032).** A generation 2 Windows VM with Secure Boot moved to a current Hyper-V host, started with Secure Boot on, and its fix-up, rename and script ran. A VM with a virtual TPM moved and started with it on; it had no Windows, so Windows using the TPM wasn't checked. The phases before the shutdown, "Cutover stopped" and History at the chosen row passed too.
+- **Not tested: a real Windows Server 2012 R2 Hyper-V host.** None was available. That part of rule 606 has only automatic tests.
+
+## 3.6.120 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.120](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.120) | [52481702040](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52481702040) | `9cf7c4f1822ab4a05b74c76475e268aff224ba1e1fe0dfbbc4f604c0c9fbcb40` |
+
+Published 2026-12-29 at 08:37 UTC from commit `913898a`. The application has 54,458,152 bytes. The update feed gives 3.6.120, and the downloaded file has the checksum above. The published-upgrade check (run 52483555111) passed.
+
 ## 3.6.119 published verification
 
 | Version | Release run | SHA-256 |

@@ -17,7 +17,7 @@ var (
 	planMenuOrder = []string{"Log", "Open in Roll back", "Plan settings", "Usable copy", clearMissed, clearStopped, "Copy it while it runs instead", "Remove now…", "Open in Discovery",
 		"Size on Hyper-V…", "*", diagPlace, "Reset change tracking and copy every block…", "Test", "End test", "Verify copy", "Start from a restored copy…",
 		"Pause", "Resume", "Sync now", "Read this server", "Give this VM its own settings…", "Run replica check now",
-		"Cut over…", "Settings…", "Take out of the plan", "History…"}
+		"Cut over…", "Settings…", takeOutText, "History…"}
 	replicateMenuOrder = []string{"Roll back the move…", "Finish the move…", "Move finished", "Finish the rollback…", "Test failover", "Sync now", "Pause", "Resume", "History…", "Change", "Verification…", "Recovery trends…",
 		"Native replication…", "Native copy status…", "Extend target drive…", "*", "Application recovery tests…", "Client isolation…", "Failover monitoring…", "Fail over now…", "Watch again", "Cut over…", "Finish the cutover…", "Continue the cutover…", "Delete job"}
 	cutOverStrong = []string{"Cut over…", "Finish the cutover…", "Continue the cutover…"}

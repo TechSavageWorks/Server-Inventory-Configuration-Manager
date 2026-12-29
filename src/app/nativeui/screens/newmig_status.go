@@ -149,6 +149,8 @@ func (m *NewMigration) statusCell(v PlanVM) ui.Widget {
 		label = testStartingText
 	} else if v.State == "failed" && cutNotStarted(v.Error) {
 		label = "Cutover did not start"
+	} else if v.State == "failed" && v.CutoverWhy != "" && v.CutoverWhy == v.Error {
+		label = cutStoppedText
 	}
 	tone := map[string]ui.ChipTone{"ready": ui.ChipGood, "done": ui.ChipGood, "failed": ui.ChipDanger, "testing": ui.ChipWarning}[v.State]
 	switch {

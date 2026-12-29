@@ -120,7 +120,7 @@ func (s *CxNow) statusChip(rolling bool) *ui.Chip {
 	case n == len(s.Steps):
 		return ui.NewChip("Cutover actions skipped", ui.ChipWarning)
 	case n > 0:
-		return ui.NewChip("Cutover actions done, "+itoa(n)+" skipped", ui.ChipGood)
+		return ui.NewChip("Cutover actions done, "+itoa(n)+" skipped", ui.ChipWarning)
 	}
 	return ui.NewChip("Cutover actions done", ui.ChipGood)
 }

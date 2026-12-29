@@ -47,7 +47,7 @@ try {
   try {
    $chars=New-Object char[] 65537
    $n=$r.ReadBlock($chars,0,$chars.Length)
-   if (([string]::new($chars,0,[Math]::Min(65536,$n))).Contains($expected)) { 'FOUND' }
+   if ((New-Object System.String($chars,0,[Math]::Min(65536,$n))).Contains($expected)) { 'FOUND' }
    elseif ($n -gt 65536) { 'LIMIT' } else { 'DIFFERENT' }
   } finally { $r.Dispose() }
  } finally { $f.Dispose() }

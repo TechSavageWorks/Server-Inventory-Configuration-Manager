@@ -370,6 +370,11 @@ func TestRollbackWithoutStartSaysTheOldVMWasLeftOff(t *testing.T) {
 	if strings.Contains(ended.Message, "the old one is back") {
 		t.Fatalf("the old VM is not back: %s", ended.Message)
 	}
+	// What the rollback put back itself is not asked for again (rule 612).
+	ended = rbRun(context.Background(), rec, rbOptions{TurnOff: true, Reconnect: true}, &rbFakeOps{state: "off"}, nil)
+	if !strings.Contains(ended.Message, "left off") || strings.Contains(ended.Message, "Before you start it") || strings.Contains(ended.Message, "still named") {
+		t.Fatalf("asks for what is done: %s", ended.Message)
+	}
 	ops = &rbFakeOps{state: "off"}
 	ended = rbRun(context.Background(), rec, rbOptions{TurnOff: true, Reconnect: true, Start: true}, ops, nil)
 	if !strings.Contains(ended.Message, "the old one is back") {
