@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -108,4 +109,52 @@ func (r *mbRunner) TriedRename(key string) {
 		r.windowTried = map[string]bool{}
 	}
 	r.windowTried[key] = true
+}
+
+// NamesWanted gives each cutover record the plan's present choice for the
+// old VM's name. The choice can change after the cutover, and the plan's page
+// shows the present one (rule 603). A record without a plan VM keeps its own.
+func (r *mbRunner) NamesWanted(list []rbRecord) []rbRecord {
+	if r == nil {
+		return list
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := append([]rbRecord{}, list...)
+	for index := range out {
+		rec := &out[index]
+		if rec.Plan == "" || rec.New.ID == "" {
+			continue
+		}
+		for _, plan := range r.plans {
+			for _, vm := range plan.VMs {
+				if strings.EqualFold(plan.Name, rec.Plan) && strings.EqualFold(vm.HyperVID, rec.New.ID) {
+					rec.Source.KeepName = mbSettingsFor(plan.Settings, vm).KeepSourceName
+				}
+			}
+		}
+	}
+	return out
+}
+
+// NewVMs lists the Hyper-V IDs of a plan's new VMs: of the VMs in ids, or of
+// all when ids is empty.
+func (r *mbRunner) NewVMs(id string, ids []string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	plan, err := r.planLocked(id)
+	if err != nil {
+		return nil
+	}
+	want := map[string]bool{}
+	for _, v := range ids {
+		want[v] = true
+	}
+	out := []string{}
+	for _, vm := range plan.VMs {
+		if vm.HyperVID != "" && (len(ids) == 0 || want[vm.ID]) {
+			out = append(out, vm.HyperVID)
+		}
+	}
+	return out
 }

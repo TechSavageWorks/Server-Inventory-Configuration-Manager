@@ -83,6 +83,7 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 	if err := a.rollingBack(hyperVID); err != nil {
 		return err
 	}
+	a.fixups.Release(hyperVID, false)
 	if !vmHyperVIDPattern.MatchString(hyperVID) {
 		return errors.New("the new VM's Hyper-V ID is not known")
 	}
@@ -190,6 +191,14 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 		last, answered := "", false
 		for time.Now().Before(deadline) {
 			a.kicks.Wait(waitKickKey("fixup", vm.Name), guestOfflinePollEvery)
+			if a.fixups.Held(hyperVID) {
+				if a.rollingBack(hyperVID) != nil {
+					// Its end is not known yet, and a failed one goes on here.
+					deadline = deadline.Add(guestOfflinePollEvery)
+					continue
+				}
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			lines, err := a.runHostScript(ctx, host, guestOfflinePollScript(hyperVID, vm.Name, a.guestOfflineReport(host)))
 			cancel()

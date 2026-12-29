@@ -363,8 +363,27 @@ func (a *application) startLinuxAfterCutover(vm vmMachine, hyperVID, host string
 		defer a.endCriticalOperation()
 		a.vmwareLogFor(vm.Name, "Fixing up %s over SSH at %s once Linux answers.", vm.Name, address)
 		ctx, cancel := context.WithTimeout(context.Background(), lxFixupWait+time.Minute)
-		client, err := lxDialUntil(ctx, target, lxFixupWait, lxFixupRetry, func(answer string) { a.fixups.Tried(vm.Name, answer) }, func(d time.Duration) { a.kicks.Wait(waitKickKey("fixup", vm.Name), d) })
+		client, err := lxDialUntil(ctx, target, lxFixupWait, lxFixupRetry, func(answer string) { a.fixups.Tried(vm.Name, answer) }, func(d time.Duration) {
+			a.kicks.Wait(waitKickKey("fixup", vm.Name), d)
+			if a.fixups.Held(hyperVID) {
+				cancel()
+			}
+		})
 		cancel()
+		// After a roll back the OLD server answers at this address, and it
+		// must not be fixed up (rule 604).
+		if a.fixups.Held(hyperVID) {
+			if client != nil {
+				client.Close()
+			}
+			message := vm.Name + " was rolled back to its old VM, so it was not fixed up. Fix it up in Prepare and fix up if you keep the new VM."
+			a.fixups.Update(vm.Name, guestFixFailed, message)
+			a.lxUpdateRun(key, func(run *lxRunView) {
+				run.State, run.Message, run.Finished = guestFixSkipped, message, time.Now().UTC()
+			})
+			a.vmwareLogFor(vm.Name, "%s", message)
+			return
+		}
 		if err != nil {
 			message := vm.Name + " was not fixed up: " + replSSHScrub(err.Error(), target.Password) + ". Fix it up in Prepare and fix up (Linux machine over SSH), or offline on a helper computer."
 			a.fixups.Update(vm.Name, guestFixFailed, message)
