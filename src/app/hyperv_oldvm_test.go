@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -28,12 +29,12 @@ func TestOldHyperVVMThatComesBackIsNamed(t *testing.T) {
 	}
 
 	vm := &mbVM{Name: "APP01", Source: vmSourceHyperV, State: mbDone, CutOver: now.Add(-60 * 24 * time.Hour)}
-	if !mbOldVMDue(&mbPlan{Settings: mbSettings{KeepSourceName: true}}, vm, now) {
+	if !mbOldVMDue(&mbPlan{Settings: mbSettings{KeepSourceName: true}}, vm, now, hypervOldVMEvery) {
 		t.Error("the old VM of an older cutover is not read")
 	}
 	report := hypervOldVMReport(starts, now)
 	vm.OldVM = &report
-	if mbOldVMDue(&mbPlan{}, vm, now.Add(29*time.Minute)) || !mbOldVMDue(&mbPlan{}, vm, now.Add(31*time.Minute)) {
+	if mbOldVMDue(&mbPlan{}, vm, now.Add(29*time.Minute), hypervOldVMEvery) || !mbOldVMDue(&mbPlan{}, vm, now.Add(31*time.Minute), hypervOldVMEvery) {
 		t.Error("the old VM is not read every 30 minutes")
 	}
 	row := asPlanRow(mbPlanView{}, mbVMView{mbVM: *vm}, now)
@@ -41,11 +42,24 @@ func TestOldHyperVVMThatComesBackIsNamed(t *testing.T) {
 		t.Errorf("the row says %q in state %s", row.Attention, row.State)
 	}
 	vm.RolledBack = &mbRollback{At: now}
-	if mbOldVMDue(&mbPlan{}, vm, now.Add(time.Hour)) || hypervOldVMWarning(vm) != "" {
+	if mbOldVMDue(&mbPlan{}, vm, now.Add(time.Hour), 0) || hypervOldVMWarning(vm) != "" {
 		t.Error("after a roll back the old VM is the one in use")
 	}
 	if !hypervOldVMTry("test|vm", now) || hypervOldVMTry("test|vm", now.Add(time.Minute)) || !hypervOldVMTry("test|vm", now.Add(time.Hour)) {
 		t.Error("a host that does not answer is asked every minute")
+	}
+	if hypervOldVMRead("test|vm"); !hypervOldVMTry("test|vm", now.Add(time.Hour+time.Minute)) {
+		t.Error("a host that answered is not asked again")
+	}
+	for count, want := range map[int]time.Duration{1: 10, 10: 10, 20: 20, 90: 30} {
+		if got := hypervOldVMWait(count); got != want*time.Minute {
+			t.Errorf("%d old VMs are read every %s", count, got)
+		}
+	}
+	vm.RolledBack = nil
+	runner := &mbRunner{now: func() time.Time { return now.Add(11 * time.Minute) }, plans: []*mbPlan{{VMs: []*mbVM{vm}}}}
+	if len(runner.OldVMsDue("", false)) != 1 {
+		t.Error("a single old VM is not read after 11 minutes")
 	}
 }
 
@@ -55,5 +69,28 @@ func TestWholeReadsOfAnOldVersionNameTheVersion(t *testing.T) {
 	vm := &mbVM{Source: vmSourceHyperV, LastMode: "full", Rounds: 1, LastWhy: why}
 	if !strings.Contains(why, "it has 5.0") || !vm.readsWhole() {
 		t.Errorf("got %q", why)
+	}
+}
+
+// The real second round of such a VM is "delta", not "full" (fault 246).
+func TestALaterRoundOfAnOldVersionStillReadsWhole(t *testing.T) {
+	for version, want := range map[string]bool{"5.0": true, "10.0": false} {
+		_, host, request := newRCTFixture(t)
+		host.state.Version, host.noRecovery = version, want
+		vm := &mbVM{Source: vmSourceHyperV}
+		for vm.Rounds = 1; vm.Rounds <= 3; vm.Rounds++ {
+			result, err := hypervMoveRound(context.Background(), host, request(false), func(string) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			disk := result.Round.Disks[0]
+			vm.LastMode, vm.LastVia, vm.LastWhy = disk.Mode, disk.Read, disk.Why
+			if vm.readsWhole() != want {
+				t.Errorf("version %s, round %d (%s, %s, %q): readsWhole is %v", version, vm.Rounds, disk.Mode, disk.Read, disk.Why, !want)
+			}
+			if want && vm.Rounds > 1 && (disk.Mode != "delta" || disk.Read != "file") {
+				t.Errorf("round %d is %s by %s", vm.Rounds, disk.Mode, disk.Read)
+			}
+		}
 	}
 }

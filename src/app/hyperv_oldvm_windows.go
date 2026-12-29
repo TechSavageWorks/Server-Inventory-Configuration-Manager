@@ -26,6 +26,7 @@ func (a *application) readHypervOldVMs(due []mbOldVMCheck, force bool) (map[stri
 		cancel()
 		if err == nil {
 			reads[check.VMID] = read
+			hypervOldVMRead(check.Plan + "|" + check.VMID)
 		} else if first == nil {
 			first = err
 		}

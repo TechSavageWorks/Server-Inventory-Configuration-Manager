@@ -287,9 +287,8 @@ func (r *mbRunner) SetSize(id string, vmIDs []string, size mbSize) ([]string, er
 			vm.Size = &copySize
 			parts := []string{}
 			if size.MemoryMB > 0 {
-				parts = append(parts, vmMemText(size.MemoryMB)+" of memory")
-			}
-			if size.Dynamic {
+				parts = append(parts, vmMemText(size.MemoryMB)+" of "+map[bool]string{true: "dynamic", false: "fixed"}[size.Dynamic]+" memory")
+			} else if size.Dynamic {
 				parts = append(parts, "dynamic memory")
 			}
 			if size.CPUs > 0 {
