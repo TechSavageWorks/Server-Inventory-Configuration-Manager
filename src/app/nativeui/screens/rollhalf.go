@@ -101,7 +101,8 @@ func (j *Jobs) halfBox(v *PlanVMMore) ui.Widget {
 	}
 	rec, rb := j.after.rbFor(v.Name), v.RolledBack
 	if rec != nil && rec.State == "running" {
-		return box("Rolling back again", line("Each step shows in Roll back as it happens."))
+		// Not red while it runs: nothing is wrong now (mp-down only without it).
+		return rbPart("#fff9ea", "#f0cf8a", rbTitle("Rolling back again"), line("Each step shows in Roll back as it happens."))
 	}
 	newName, host := rb.NewName, ""
 	if newName == "" {

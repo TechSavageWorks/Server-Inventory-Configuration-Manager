@@ -10,14 +10,19 @@ import (
 	ui "serverinventory/src/app/nativeui"
 )
 
-// rcCheckLines is rcDetails' table: every check, failures first, with its
-// result, what was expected and found, and why.
-func rcCheckLines(rc *RoleCheckNow, size float64) []ui.Widget {
-	var out []ui.Widget
-	checks := append(rc.Checks[:0:0], rc.Checks...)
+// rcCheckTable is rcDetails' table: every check, failures first, with its
+// result, what was expected and found, and why. fix is a found problem's own
+// button, nil where none belongs.
+func rcCheckTable(rc *RoleCheckNow, fix func(i int) ui.Widget) ui.Widget {
 	order := map[string]int{"fail": 0, "warn": 1, "pass": 2}
-	sort.SliceStable(checks, func(a, b int) bool { return order[checks[a].State] < order[checks[b].State] })
-	for _, k := range checks {
+	ids := make([]int, len(rc.Checks))
+	for i := range ids {
+		ids[i] = i
+	}
+	sort.SliceStable(ids, func(a, b int) bool { return order[rc.Checks[ids[a]].State] < order[rc.Checks[ids[b]].State] })
+	var rows [][]any
+	for _, i := range ids {
+		k := rc.Checks[i]
 		res := map[string]string{"pass": "Passed", "warn": "Look at this", "fail": "Failed"}[k.State]
 		if res == "" {
 			res = k.State
@@ -25,22 +30,29 @@ func rcCheckLines(rc *RoleCheckNow, size float64) []ui.Widget {
 		if rc.State == "unreached" && k.Name == "Reach Windows" && k.State == "fail" {
 			res = "No answer"
 		}
-		tone := map[string]ui.Tone{"pass": ui.ToneGood, "warn": ui.ToneWarn, "fail": ui.ToneBad}[k.State]
-		line := k.Name + ": " + res
-		if k.Expected != "" {
-			line += "; expected " + k.Expected
+		r := vmLine(res)
+		if ink := map[string]string{"pass": "#1f6a3a", "warn": "#74551f", "fail": "#9b2c22"}[k.State]; ink != "" {
+			r.ColorFn = mvColor(ink)
+			if k.State != "pass" {
+				r.Weight = ui.WeightSemibold
+			}
 		}
-		if k.Found != "" {
-			line += "; found " + k.Found
-		}
+		found := []ui.Widget{vmLine(k.Found)}
 		if k.Why != "" {
-			line += ". " + k.Why
+			w := vmText(k.Why, 12, ui.WeightNormal, ui.ToneMuted)
+			w.Wrap, w.Shrink = true, true
+			found = append(found, w)
 		}
-		l := ui.Text(line, size, ui.WeightNormal, tone)
-		l.Wrap = true
-		out = append(out, l)
+		if k.Fix != nil && fix != nil && rc.State != "waiting" && rc.State != "running" {
+			if b := fix(i); b != nil {
+				found = append(found, ui.HBox(0, b, ui.Spacer()))
+			}
+		}
+		rows = append(rows, []any{k.Name, r, k.Expected, vmLinesW(found)})
 	}
-	return out
+	t := vmTable([]string{"Check", "Result", "Expected", "Found"}, rows)
+	t.Cols.Class, t.Plain, t.HeadPlain, t.HeadInk = "rc-table", true, true, "#23334b"
+	return t
 }
 
 // RcEvidence is the text Copy the evidence puts on the clipboard: every
@@ -167,7 +179,7 @@ func (j *Jobs) testCheckBox(p *PlanMore, v *PlanVMMore) ui.Widget {
 		kids = append(kids, NewGuestAutoPanel(j.api, j.Post, j.after.GuestAuto, j.after.SignedInAccount))
 	}
 	if rc != nil && len(rc.Checks) > 0 && pg == nil {
-		kids = append(kids, rcCheckLines(rc, 12)...)
+		kids = append(kids, rcCheckTable(rc, nil))
 		done := ui.Text("", 12, ui.WeightNormal, ui.ToneGood)
 		done.Hidden = true
 		var acts []ui.Widget

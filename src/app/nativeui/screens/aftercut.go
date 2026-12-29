@@ -1269,7 +1269,14 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 				t += " Checked " + w + "."
 			}
 			rk = append(rk, note(t, ui.ToneMuted))
-			rk = append(rk, rcCheckLines(rc, 12.5)...)
+			if len(rc.Checks) > 0 {
+				rk = append(rk, rcCheckTable(rc, func(i int) ui.Widget {
+					f := rc.Checks[i].Fix
+					return ui.SecondaryButton(f.Label, "", func() {
+						c.sqlMemoryAsk(f.Label, f.Instance, f.FromMB, f.ToMB, f.Restart, f.Mode)
+					})
+				}))
+			}
 		}
 		if c.rc == nil || (c.rc.State != "waiting" && c.rc.State != "running") {
 			label := "Run the role checks"

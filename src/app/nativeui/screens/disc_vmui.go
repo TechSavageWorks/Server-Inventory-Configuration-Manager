@@ -504,6 +504,8 @@ type vmTableW struct {
 	MinCol float64
 	// Plain leaves out the frame, for a table in no .vm-table-wrap.
 	Plain bool
+	// HeadPlain is bold 12 px headings with no color behind them (.rc-table).
+	HeadPlain bool
 	// Bare is a table with the page's own text and nothing round it, as
 	// wide as its cells (.mp-table).
 	Bare bool
@@ -674,6 +676,9 @@ func (t *vmTableW) pads(x *ui.Ctx) (px, headY, cellY float64) {
 func (t *vmTableW) headFont(x *ui.Ctx) ui.Font {
 	if t.Bare {
 		return x.Theme.SansFont(x.FzSize(14, 10.5), ui.WeightBold)
+	}
+	if t.HeadPlain {
+		return x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightBold)
 	}
 	if t.Snug {
 		return x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold)
@@ -950,6 +955,8 @@ func (t *vmTableW) Paint(x *ui.Ctx, c ui.Canvas) {
 	head := x.Theme.Themed(ui.Hex("#f8f9fb"), ui.TwinFill)
 	if t.Bare {
 		head, line = ui.Color{}, ui.Color{}
+	} else if t.HeadPlain {
+		head = ui.Color{}
 	}
 	if !t.Plain && !t.Bare {
 		c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: t.headH + 1}, 9, head)

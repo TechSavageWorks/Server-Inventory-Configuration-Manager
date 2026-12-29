@@ -21,6 +21,7 @@ type NwHvInfo struct {
 	Host          string     `json:"host"`
 	Computer      string     `json:"computer"`
 	Cluster       string     `json:"cluster"`
+	Build         int        `json:"build"`
 	SystemDrive   string     `json:"systemDrive"`
 	ClusterModule bool       `json:"clusterModule"`
 	VHDPath       string     `json:"vhdPath"`

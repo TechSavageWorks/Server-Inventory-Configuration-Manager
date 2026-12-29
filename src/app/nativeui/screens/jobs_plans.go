@@ -91,7 +91,7 @@ func (j *Jobs) planHead(id string) *ui.Box {
 		fmt.Fprintf(&sig, "|%s %v", r.Key, r.Actions)
 	}
 	// A VM whose roll back runs isn't cut over any more (rule 621).
-	rolling, less, worstLeft := 0, 0, false
+	rolling, less, worstLeft, halfLeft := 0, 0, false, false
 	if j.state != nil {
 		for _, r := range j.state.Rows {
 			if r.Group != id {
@@ -102,12 +102,13 @@ func (j *Jobs) planHead(id string) *ui.Box {
 				if r.State == "cutover" {
 					less++
 				}
-			} else if p != nil && r.State == p.Worst {
-				worstLeft = true
+			} else {
+				worstLeft = worstLeft || p != nil && r.State == p.Worst
+				halfLeft = halfLeft || halfRow(r)
 			}
 		}
 	}
-	fmt.Fprint(&sig, "|", rolling, less, worstLeft)
+	fmt.Fprint(&sig, "|", rolling, less, worstLeft, halfLeft)
 	if h := j.planHeads[id]; h != nil && h.sig == sig.String() {
 		return h.box
 	}
@@ -142,7 +143,7 @@ func (j *Jobs) planHead(id string) *ui.Box {
 		}
 		if p.Worst != "" && p.Count > 0 && (rolling == 0 || worstLeft) {
 			text := p.WorstText
-			if text == "" {
+			if text == "" || text == halfBackText && rolling > 0 && !halfLeft {
 				text = optionText(stateOptions, p.Worst)
 			}
 			tone := stateTone[p.Worst]

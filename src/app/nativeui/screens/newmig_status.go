@@ -304,7 +304,7 @@ func (m *NewMigration) renderStatus() {
 			if mpCanCutOverView(v) == "" {
 				ready++
 			}
-			if v.State == "done" && !v.isRolledBack() {
+			if v.State == "done" && !v.isRolledBack() && !v.rolling {
 				done++
 			}
 		}

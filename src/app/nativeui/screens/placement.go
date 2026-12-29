@@ -459,7 +459,7 @@ func (w *WhereWindow) render() {
 	} else {
 		t := name + " needs " + plGB(p.NeedMB) + " of memory"
 		if p.NeedCPUs > 0 {
-			t += " and " + strconv.Itoa(p.NeedCPUs) + " processors"
+			t += " and " + plural(p.NeedCPUs, "processor")
 		}
 		t += ". "
 		if p.CanMove {

@@ -8574,6 +8574,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/Already cut over by the migration plan Wave 7/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
    assert(!/already exists on/.test(await f.page.locator('#nwChecks').textContent()));f.state.vmware.hvRemote=Object.assign({},kept,{serial:42});}
   f.state.vmware.rollback={running:'',serial:91,records:[]};
+  // A host with Windows Server 2012 R2 has no virtual TPM: said here, before the old VM is shut down (rule 606).
+  {const kept=f.state.vmware.hvRemote,app=f.vm.inventory.vms.find(x=>x.name==='APP01'),was={vtpm:app.vtpm,firmware:app.firmware},serial=f.state.vmware.inventorySerial||1;
+   assert(!/virtual TPM, and/.test(await f.page.locator('#nwChecks').textContent()));
+   Object.assign(app,{vtpm:true,firmware:'efi'});f.state.vmware.inventorySerial=serial+1;f.state.vmware.hvRemote=Object.assign({},kept,{serial:43,info:Object.assign({},kept.info,{build:9600})});
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/APP01 has a virtual TPM, and cluster HVCLU01 can't give a VM one: that needs Windows Server 2016 or later\./.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
+   Object.assign(app,was);f.state.vmware.inventorySerial=serial+2;f.state.vmware.hvRemote=Object.assign({},kept,{serial:44});
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>!/virtual TPM, and/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});}
   await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
   await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
   assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);
@@ -11619,13 +11626,20 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/being rolled back/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});
   // Jobs says so too, beside the name and in the plan's line.
   srow.group='p1';f.servers.summary.plans=[{id:'p1',name:'Wave 1',kind:'migration',count:1,done:0,worst:'rolledback',worstText:'Partly rolled back'}];
-  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row'),c=document.querySelector('#asPane .dp-head,#asPane');return p&&/Rolling back/.test(p.textContent)&&!/Partly/.test(p.textContent)&&/Rolling back/.test(c.textContent)&&!/Partly rolled back/.test(c.textContent);},null,{timeout:15000});await goTool(f,'plans');
+  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row'),c=document.querySelector('#asPane .dp-head,#asPane');return p&&/Rolling back/.test(p.textContent)&&!/Partly/.test(p.textContent)&&/Rolling back/.test(c.textContent)&&!/Partly rolled back/.test(c.textContent);},null,{timeout:15000});
+  assert.equal(await f.page.locator('#asPane .mp-rb.mp-down').count(),0,'nothing is wrong while it runs: the box is not red');
+  // Another VM of the plan that is rolled back doesn't bring the red word back.
+  f.servers.rows.push(Object.assign({},srow,{key:'plan:p1|vm-8',name:'DESK08',vm:'vm-8',stateText:'Rolled back',rolledBack:{at,newId:'id-8',newName:'DESK08',host:'HV02'}}));f.servers.summary.plans[0].count=2;
+  await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row');return p&&/0 of 2/.test(p.textContent)&&/Rolling back/.test(p.textContent)&&/Rolled back/.test(p.textContent)&&!/Partly/.test(p.textContent);},null,{timeout:15000});
+  f.servers.rows.pop();f.servers.summary.plans[0].count=1;await goTool(f,'plans');
   // The first roll back of a moved VM: the plan was Done and 100% meanwhile (fault 239).
   delete vm.rolledBack;Object.assign(f.plans.plans[0].summary,{done:1,rolledBack:0,halfBack:0});
   await f.page.waitForFunction(()=>document.querySelector('#mpProgress .mp-prog-big').textContent==='0%'&&/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/1\s*Rolling back/.test(document.querySelector('#mpSummary').textContent)&&!/Every VM is cut over/.test(document.querySelector('#mpProgress').textContent),null,{timeout:15000});
   // So does the plan's own line in Jobs.
   Object.assign(srow,{state:'cutover',stateText:'Cut over',reason:'Cut over.',rolledBack:undefined,group:'p1'});f.servers.summary={total:1,states:{cutover:1},scheduled:0,methods:{},plans:[{id:'p1',name:'Wave 1',kind:'migration',count:1,done:1,worst:'cutover'}]};
-  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row');return p&&/0 of 1 cut over/.test(p.textContent)&&/Rolling back/.test(p.textContent);},null,{timeout:15000});await goTool(f,'plans');
+  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row');return p&&/0 of 1 cut over/.test(p.textContent)&&/Rolling back/.test(p.textContent);},null,{timeout:15000});
+  // And the plan's button in New migration.
+  await goTool(f,'wizard');await f.page.waitForFunction(()=>{const b=document.querySelector('[data-nw-open="p1"]');return b&&/0 of 1 cut over/.test(b.textContent);},null,{timeout:15000});await goTool(f,'plans');
   rec.state='ready';f.state.vmware.rollback.running='';
   await f.page.waitForFunction(()=>document.querySelector('#mpDetailState').textContent==='Done'&&document.querySelector('#mpProgress .mp-prog-big').textContent==='100%',null,{timeout:15000});
   assert.deepEqual(f.errors,[]);
@@ -11780,6 +11794,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='sync');i++){await new Promise(r=>setTimeout(r,50));}
   {const c=f.serverCalls.filter(c=>c.body.action==='sync').pop();assert.deepEqual(c.body.keys,['plan:p1|vm-10'],'Sync plan syncs that plan\'s rows');}
   // Tick two jobs: Tasks says so and lists Add to plan.
+  // Unticking the first of two shows the one that stays ticked, never the other one's actions.
+  const title=t=>f.page.waitForFunction(x=>(document.querySelector('#asPane .dp-title')||{}).textContent===x,t,{timeout:10000});
+  await f.page.locator('[data-as-row="job:a1|j1"]').check();await title('APP01');await f.page.locator('[data-as-row="job:a2|j2"]').check();await title('2 servers selected');
+  await f.page.locator('[data-as-row="job:a1|j1"]').uncheck();await title('SQL01');
   await f.page.locator('[data-as-row="job:a1|j1"]').check();await f.page.locator('[data-as-row="job:a2|j2"]').check();
   await f.page.waitForFunction(()=>/2 servers selected/.test(document.querySelector('#asPane .dp-title,#asPane').textContent));
   assert.equal(await f.page.locator('#asBar [data-as-act]:visible').count(),0,'no button strip under the list');

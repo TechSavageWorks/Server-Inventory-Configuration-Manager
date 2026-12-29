@@ -36655,7 +36655,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var mine=vmArr(asState&&asState.rows).filter(function(r){return r.group===p.id;}),back=mine.filter(function(r){return (r.state==='cutover'||asHalfRow(r))&&rbRunsNow(r.name);}),rolling=back.length,pdone=Math.max(0,(p.done||0)-back.filter(function(r){return r.state==='cutover';}).length);
       var dn=el('span','as-chip'+(p.count&&pdone===p.count?' good':''),p.count?formatCount(pdone)+' of '+formatCount(p.count)+' cut over':'Empty');dn.setAttribute('data-as-plan-done','');line.appendChild(dn);
       if(rolling){line.appendChild(el('span','as-chip warning','Rolling back'));}
-      if(p.worst&&p.count&&!(rolling&&!mine.some(function(r){return r.state===p.worst&&back.indexOf(r)<0;}))){var tx=p.worstText||(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(tx==='Partly rolled back'?'danger':asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
+      if(p.worst&&p.count&&!(rolling&&!mine.some(function(r){return r.state===p.worst&&back.indexOf(r)<0;}))){var tx=(p.worstText==='Partly rolled back'&&rolling&&!mine.some(function(r){return asHalfRow(r)&&back.indexOf(r)<0;})?'':p.worstText)||(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(tx==='Partly rolled back'?'danger':asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
       
     }else{line.appendChild(el('span','vm-note','Jobs and servers no plan holds yet. Select servers, jobs or tasks and use Add to plan…'));}
     var acts=el('span','as-plan-acts');line.appendChild(acts);
@@ -38403,7 +38403,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     renderAs();
   });
   byId('asAllRows').addEventListener('change',function(){var on=this.checked;asShown().forEach(function(r){if(on){asChosen[r.key]=true;}else{delete asChosen[r.key];}});renderAs();});
-  byId('asRows').addEventListener('change',function(e){var b=e.target.closest('[data-as-row]');if(!b){return;}var k=b.getAttribute('data-as-row');if(b.checked){asChosen[k]=true;if(asSelected().length===1){asPaneKey=k;sdHand(k);}}else{delete asChosen[k];}var tr=b.closest('tr');if(tr){tr.className=b.checked?'chosen':'';}var shown=asShown(),all=byId('asAllRows');all.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});all.indeterminate=!all.checked&&shown.some(function(r){return asChosen[r.key];});syncAs();});
+  byId('asRows').addEventListener('change',function(e){var b=e.target.closest('[data-as-row]');if(!b){return;}var k=b.getAttribute('data-as-row');if(b.checked){asChosen[k]=true;}else{delete asChosen[k];}var one=asSelected();if(one.length===1&&(b.checked||asPaneKey===k)){asPaneKey=one[0].key;sdHand(asPaneKey);}var tr=b.closest('tr');if(tr){tr.className=b.checked?'chosen':'';}var shown=asShown(),all=byId('asAllRows');all.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});all.indeterminate=!all.checked&&shown.some(function(r){return asChosen[r.key];});syncAs();});
   function asListClick(e){
     // A plan VM's own tools in the Jobs details pane run as they did in its plan (rule 324).
     var mvTr=e.target.closest&&e.target.closest('#asRows tr[data-dp-id]'),mvKey=e.target.closest&&e.target.closest('#asPane')?asPaneKey:(mvTr&&e.target.closest('button')?mvTr.getAttribute('data-dp-id'):'');
@@ -38734,6 +38734,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         taken=taken.filter(function(vm){var b=rbFor(vm.name),n=b&&b['new'];if(!b||b.state!=='done'||!n||!n.id){return true;}
           add('block',vm.name+' was moved before and rolled back, and '+nwHvrName()+' has a VM of that name. If it is the new VM that move left there, turned off since '+(mpTime(b.finished)||'the roll back')+', delete it in Hyper-V Manager and read the host again in Where. If it is another server, take '+vm.name+' out in What.','what');return false;});
         if(taken.length){add('block',taken.map(function(vm){return vm.name;}).join(', ')+' already '+(taken.length===1?'exists':'exist')+' on '+nwHvrName()+'. Take '+(taken.length===1?'it':'them')+' out in What, or, if '+(taken.length===1?'the VM there is another server':'the VMs there are other servers')+', rename '+(taken.length===1?'that one':'those')+' first.','what');}
+        // That Windows has no virtual TPM; the note after the cutover would be too late (rule 606).
+        var tpm=Number(hvr.info.build)>0&&Number(hvr.info.build)<14393?picked.filter(function(vm){return vm.vtpm&&/^u?efi$/i.test(vm.firmware||'');}):[];
+        if(tpm.length){add('warn',tpm.map(function(vm){return vm.name;}).join(', ')+' '+(tpm.length===1?'has':'have')+' a virtual TPM, and '+nwHvrName()+' can\'t give a VM one: that needs Windows Server 2016 or later. If BitLocker is on inside, Windows asks for its recovery key when the new VM starts. Save the recovery keys and suspend BitLocker first (Prepare and fix up), or choose a newer host in Where.','where');}
 }
     }else{
       add(v.hyperVHere?'ok':'block',v.hyperVHere?'This computer ('+vmComputer()+') is a Hyper-V host: the VMs are created here.':'This computer ('+vmComputer()+') is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.');
@@ -39344,10 +39347,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('nwReplicaNext').addEventListener('click',function(){if(nwReplicaGo){nwReplicaGo();}});
   // Step 1: what.
   function renderNwWhat(box){
-    var running=vmArr(mpState&&mpState.plans).filter(function(p){return p.summary&&p.summary.done<p.summary.total;});
+    var running=vmArr(mpState&&mpState.plans).filter(function(p){return p.summary&&mpSum(p).done<p.summary.total;});
     if(running.length){
       var cur=el('div','nw-running');cur.appendChild(el('strong','','Migrations running on this host'));
-      running.forEach(function(p){var b=el('button','secondary-button',p.name+' · '+p.summary.done+' of '+p.summary.total+' cut over'+(p.summary.failed?' · '+mpFailedText(p.summary):''));b.type='button';b.setAttribute('data-nw-open',p.id);b.title='Show its live status';cur.appendChild(b);});
+      running.forEach(function(p){var b=el('button','secondary-button',p.name+' · '+mpSum(p).done+' of '+p.summary.total+' cut over'+(p.summary.failed?' · '+mpFailedText(p.summary):''));b.type='button';b.setAttribute('data-nw-open',p.id);b.title='Show its live status';cur.appendChild(b);});
       if(typeof asOpenFor==='function'){var all=el('button','link-button','Open in Jobs');all.type='button';all.setAttribute('data-nw-console','');cur.appendChild(all);}
       box.appendChild(cur);
     }
@@ -41845,7 +41848,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     Object.keys(byWave).map(Number).sort(function(a,b){return a-b;}).forEach(function(w){
       var vms=byWave[w].filter(function(v){return mpMatches(v,nw.statusFilter);});if(!vms.length){return;}
       var sec=el('section','nw-wave'),wh=el('div','nw-wave-head');wh.appendChild(el('strong','',w?'Wave '+w:'VMs'));
-      var all=byWave[w],ready=all.filter(function(v){return !mpCanCutOverView(v);}).length,done=all.filter(function(v){return v.state==='done'&&!mpRolledBack(v);}).length;
+      var all=byWave[w],ready=all.filter(function(v){return !mpCanCutOverView(v);}).length,done=all.filter(function(v){return v.state==='done'&&!mpRolledBack(v)&&!rbRunsNow(v.name);}).length;
       wh.appendChild(el('span','vm-note',done+' of '+all.length+' cut over'+(ready&&done<all.length?' · '+ready+' ready to cut over':'')));
       var pick=el('button','link-button','Select the wave');pick.type='button';pick.setAttribute('data-nw-pickwave',String(w));wh.appendChild(pick);
       sec.appendChild(wh);
@@ -42604,8 +42607,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // same words in its plan row and in All jobs and servers.
   function mpRbBusyText(rb,name){return rb.step==='delete'?'Deleting the new VM '+(rb.newName||name)+'…':(rb.step==='again'?(mpTime(rb.deleted)||!rb.newId?'Checking the copies: each record is rebuilt from what the copy holds, so the next sync sends only what changed…':'Deleting the new VM, then checking the copies…'):'');}
   function mpHalfBox(v,box,rb){
-    box.classList.add('mp-down');
     var rec=rbFor(v.name),runs=!!rec&&rec.state==='running';
+    if(!runs){box.classList.add('mp-down');}
     if(runs){box.appendChild(el('div','mp-rb-title','Rolling back again'));box.appendChild(el('div','mp-down-text','Each step shows in Roll back as it happens.'));return box;}
     box.appendChild(el('div','mp-rb-title','Partly rolled back '+mpTime(rb.at)));
     box.appendChild(el('div','mp-down-text','Both VMs are off, so nobody can use this server now. The old VM was not started, and the new VM '+(rb.newName||v.name)+' was turned off'+(rb.host?' on '+rb.host:'')+'. Nothing is lost.'));
@@ -42939,7 +42942,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       request('POST','/api/plans',{action:'sizeInfo',id:sz.plan,server:sz.server,vmIds:[sz.vm],size:szEmpty(size)?null:size},function(err,data){
         if(seq!==sz.seq){return;}
         if(err){byId('szWhy').textContent=err;return;}
-        var first=!sz.src;sz.src=data&&data.source||sz.src;if(sz.src){byId('szSource').textContent='Now: '+plGB(sz.src.memoryMB)+' of memory and '+sz.src.cpus+' processors. On Hyper-V: '+(data.text||'')+'.';}
+        var first=!sz.src;sz.src=data&&data.source||sz.src;if(sz.src){byId('szSource').textContent='Now: '+plGB(sz.src.memoryMB)+' of memory and '+vmPlural(sz.src.cpus,'processor')+'. On Hyper-V: '+(data.text||'')+'.';}
         // A size saved for one of the two leaves the other empty until now.
         if(first&&sz.src){[['szMemory',szGBText(sz.src.memoryMB)],['szCpus',String(sz.src.cpus)]].forEach(function(x){if(trimText(byId(x[0]).value)===''){byId(x[0]).value=x[1];}});}
         var dy=data&&data.dynamic;if(dy){byId('szMin').placeholder=dy.minMB?szGBText(dy.minMB)+' (suggested)':'';byId('szMax').placeholder=dy.maxMB?szGBText(dy.maxMB)+' (suggested)':'';}
@@ -43129,7 +43132,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function plRender(){
     var p=pl.data,list=byId('plList');list.textContent='';
     byId('plTitle').textContent='Where '+(pl.name||'the VM')+' starts';
-    byId('plIntro').textContent=p?pl.name+' needs '+plGB(p.needMB)+' of memory'+(p.needCPUs?' and '+p.needCPUs+' processors':'')+'. '+(p.canMove?'Its copies are on storage every node reaches, so any node with room can start it.':(p.canMoveWhy||'')):'Reading what '+(pl.name||'the VM')+' needs…';
+    byId('plIntro').textContent=p?pl.name+' needs '+plGB(p.needMB)+' of memory'+(p.needCPUs?' and '+vmPlural(p.needCPUs,'processor'):'')+'. '+(p.canMove?'Its copies are on storage every node reaches, so any node with room can start it.':(p.canMoveWhy||'')):'Reading what '+(pl.name||'the VM')+' needs…';
     var opts=[{id:'',title:'Automatic',text:'At cutover, '+(p&&p.planned?p.planned+' if it has room, otherwise ':'')+'the node with the most memory free.'}];
     vmArr(p&&p.nodes).forEach(function(n){if(p.canMove||n.name===p.planned){opts.push({id:n.name,title:n.name+(n.name===p.planned?' (the plan\'s node)':''),text:plNodeText(n),fits:n.fits,why:n.why});}});
     opts.forEach(function(o){

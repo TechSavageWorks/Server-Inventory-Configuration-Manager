@@ -197,6 +197,25 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if s := nwCheckText(m.checks()); !strings.Contains(s, "turned off since "+FmtWhen(moved.Finished, m.Now(), false)+", delete it") || strings.Contains(s, "39.81") {
 		t.Fatal(s)
 	}
+	// An older host has no virtual TPM; Review names the VM (rule 625).
+	inv, info := m.inv.Inventory.VMs, m.hvr().Info
+	for i := range inv {
+		if inv[i].Name == "WEB01" {
+			inv[i].VTPM, inv[i].Firmware = true, "efi"
+		}
+	}
+	for build, want := range map[int]bool{0: false, 9600: true, 14393: false} {
+		info.Build = build
+		if s := nwCheckText(m.checks()); strings.Contains(s, "warn:WEB01 has a virtual TPM, and cluster HVCLU01 can't give a VM one: that needs Windows Server 2016 or later.") != want {
+			t.Error(build, s)
+		}
+	}
+	info.Build = 0
+	for i := range inv {
+		if inv[i].Name == "WEB01" {
+			inv[i].VTPM, inv[i].Firmware = false, ""
+		}
+	}
 	m.st.VMware.Rollback.Records = nil
 	s := m.startSettings(m.pickedVMs())
 	if s["remoteHost"] != "hvclu01.example.com" || s["node"] != "HVN1" {

@@ -95,6 +95,7 @@ type NwVM struct {
 	Snapshots           []json.RawMessage `json:"snapshots"`
 	ConsolidationNeeded bool              `json:"consolidationNeeded"`
 	VTPM                bool              `json:"vtpm"`
+	Firmware            string            `json:"firmware"`
 	ToolsRunning        bool              `json:"toolsRunning"`
 	GuestID             string            `json:"guestId"`
 	GuestOS             string            `json:"guestOs"`

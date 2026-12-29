@@ -316,7 +316,7 @@ func (w *SizeWindow) check(now bool) {
 			first := w.o.Source == nil
 			if out.Source != nil {
 				w.o.Source = out.Source
-				w.src.Text = fmt.Sprintf("Now: %s of memory and %d processors. On Hyper-V: %s.", plGB(int64(out.Source.MemoryMB)), out.Source.CPUs, out.Text)
+				w.src.Text = fmt.Sprintf("Now: %s of memory and %s. On Hyper-V: %s.", plGB(int64(out.Source.MemoryMB)), plural(out.Source.CPUs, "processor"), out.Text)
 			}
 			if first && w.o.Source != nil {
 				// A size saved for one of the two leaves the other empty until

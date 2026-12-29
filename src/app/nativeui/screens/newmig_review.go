@@ -300,6 +300,19 @@ func (m *NewMigration) checks() []nwChk {
 				}
 				add("block", t, "where", nil)
 			}
+			// That Windows has no virtual TPM; the note after the cutover would be
+			// too late (rule 625).
+			if b := hvr.Info.Build; b > 0 && b < 14393 {
+				var tpm []NwVM
+				for _, vm := range picked {
+					if f := strings.ToLower(vm.Firmware); vm.VTPM && (f == "efi" || f == "uefi") {
+						tpm = append(tpm, vm)
+					}
+				}
+				if len(tpm) > 0 {
+					add("warn", nwNames(tpm)+" "+nwIt(len(tpm), "has", "have")+" a virtual TPM, and "+m.hvrName()+" can't give a VM one: that needs Windows Server 2016 or later. If BitLocker is on inside, Windows asks for its recovery key when the new VM starts. Save the recovery keys and suspend BitLocker first (Prepare and fix up), or choose a newer host in Where.", "where", nil)
+				}
+			}
 			names := map[string]bool{}
 			for _, n := range hvr.Info.VMs {
 				names[strings.ToLower(n)] = true

@@ -46,11 +46,12 @@ func TestTestCheckBox(t *testing.T) {
 	j.showPane()
 	u.Layout()
 	got := hbTexts(j.body)
-	for _, want := range []string{"SQL Server on the test VM: ", "Database Sales is not online.", "Database Sales: Failed; expected Online; found Recovery pending. The log disk is missing.", "Reach Windows: Passed"} {
+	for _, want := range []string{"SQL Server on the test VM: ", "Database Sales is not online.", "Database Sales\nFailed\nOnline\nRecovery pending\nThe log disk is missing.\nReach Windows\nPassed\nAnswers\nAnswered"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)
 		}
 	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "rc-table")
 	if b := findButton(j.body, "Run the checks on the test VM"); b == nil || b.Kind != ui.BtnPrimary {
 		t.Fatal("test checks button")
 	}

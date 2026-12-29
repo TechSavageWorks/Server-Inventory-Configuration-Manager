@@ -137,6 +137,16 @@ func TestRollBackAgainSaysRollingBack(t *testing.T) {
 		if !strings.Contains(s, want.plan) || strings.Contains(s, halfBackText) != (state == "partial") || !strings.Contains(s, "0 of 1 cut over") {
 			t.Error(state, s)
 		}
+		red := ui.Hex("#fff4f3")
+		boxed := false
+		ui.Walk(j.halfBox(v), func(w ui.Widget) bool {
+			b, ok := w.(*NoteBox)
+			boxed = boxed || ok && b.Fill == red
+			return true
+		})
+		if boxed != (state == "partial") {
+			t.Error(state, "red", boxed)
+		}
 		if diagOffered(v, j.after) {
 			t.Error(state, "an old start problem is shown")
 		}
