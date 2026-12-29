@@ -132,7 +132,9 @@ type Jobs struct {
 	note string
 	// handPlan is sdHandPlan: the plan of the row last chosen by hand.
 	handPlan string
-	busy     bool
+	// handRow is that row; one the filter hides no longer counts.
+	handRow string
+	busy    bool
 	// dock is the row under the details pane: how many servers are ticked
 	// and the last action on many servers (#asBar, #asBulkLine).
 	dock jobsDock
@@ -278,7 +280,7 @@ func NewJobs(api API) *Jobs {
 	j.list.OnSelect = func(key string) {
 		j.actErr, j.note, j.handPlan = "", "", ""
 		if r := j.byKey[key]; r.Kind == "plan" {
-			j.handPlan = r.Plan
+			j.handPlan, j.handRow = r.Plan, key
 		}
 		j.showPane()
 	}
@@ -1618,7 +1620,7 @@ func (j *Jobs) shownPlan() string {
 func (j *Jobs) openRowPlan() {
 	id := j.handPlan
 	j.handPlan = ""
-	if id == "" {
+	if id == "" || !contains(j.keys, j.handRow) {
 		id = j.shownPlan()
 	}
 	s := j.openPlanSettings()

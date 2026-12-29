@@ -222,6 +222,11 @@ func TestTheWayBackStaysWhileAFixUpRuns(t *testing.T) {
 	if j.shownPlan() != "" {
 		t.Fatal("other rows are shown too")
 	}
+	j.list.OnSelect("plan:p1|v5")
+	j.keys = keys[:1]
+	if id := opened(); id != "" {
+		t.Fatal("a row the filter hides decides the plan", id)
+	}
 	if j.keys = nil; j.shownPlan() != "" {
 		t.Fatal("nothing is shown")
 	}
