@@ -44867,7 +44867,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var key=dcEdit?('edit|'+dcEdit):('new|'+(dcState.readFor||[]).join('|')+'|'+JSON.stringify(dcState.suggest&&dcState.suggest.why));
       if(key!==dcFormKey){dcFormKey=key;dcFill(f);}
       dcFacts(f);dcTags(f);
-      var joined=!!(f.tgt&&f.tgt.domainJoined)||f.kind==='forest';byId('dcJoin').classList.toggle('hidden',joined);byId('dcReviewTitle').textContent=(f.kind==='forest'?'4':(f.kind==='add'?(joined?'4':'5'):(joined?'5':'6')))+'. Review and save';
+      var joined=!!(f.tgt&&f.tgt.domainJoined)||f.kind==='forest';byId('dcJoin').classList.toggle('hidden',joined);
       byId('dcJoinWhy').textContent=joined?'':(f.tgt?f.tgt.name:'The new server')+' is not joined to a domain. The build joins it with the Domain Admin account; it needs its own local Administrator account to accept that.';
       var pv=dcEdit?vmArr(dcState.checks[dcEdit]):vmArr(dcState.preview),sig=JSON.stringify(pv);
       if(sig!==dcPreviewSig){dcPreviewSig=sig;var box=byId('dcPreview');box.textContent='';pv.forEach(function(x,i){box.appendChild(dcFindingRow(x,'dcpv:'+i+x.code));});if(!pv.length){box.appendChild(el('div','vm-note','Nothing to fix before saving. The domain itself is checked when you start.'));}}
@@ -46771,7 +46771,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           var dis = isDisabled(idx);
           var sum = cfg.summary ? (cfg.summary(idx) || '') : '';
 
-          var li = el('li', 'wz-stepper-item' + (cur ? ' current' : '') + (done ? ' done' : ''));
+          var li = el('li', 'wz-stepper-item' + (cur ? ' current' : (done ? ' done' : '')));
           if (cfg.stepAttr) { li.setAttribute(cfg.stepAttr, s.attrVal || String(idx + 1)); }
 
           var b = el('button', 'wz-stepper-button');

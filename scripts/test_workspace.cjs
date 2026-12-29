@@ -10389,6 +10389,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#dcSpareAddr').fill('10.0.0.250');
   assert(await f.page.locator('#dcJoin').isHidden(),'no join account for a domain-joined server');
   await f.page.locator('#dcStepper button').nth(5).click();
+  assert.equal(await f.page.locator('#dcReviewTitle').textContent(),'6. Review and save','the heading has the number of its circle (rule 601)');
+  assert.equal(await f.page.locator('#dcStepper .current.done').count(),0);await f.page.locator('#dcStepper button').nth(0).click();assert.equal(await f.page.locator('#dcStepper .current.done').count(),0,'the open step is never shown as done');await f.page.locator('#dcStepper button').nth(5).click();
   assert.match(await f.page.locator('#dcFacts').textContent(),/FSMO roles on it: PDC emulator, RID master, Infrastructure master/);
   await f.page.locator('#dcSave').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-dc-plan]').length===2);
