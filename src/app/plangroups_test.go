@@ -50,6 +50,10 @@ func TestPlanGroupsGroupJobsAndMigrationPlans(t *testing.T) {
 	if again := asApplyGroups(rows, []mbPlanView{{ID: "p1", Name: "Wave 1"}}, snap); again[0].WorstText != "Cutover did not start" {
 		t.Fatalf("a refused cutover: %+v", again[0])
 	}
+	rows[2].Reason, rows[2].StateText = "the guest could not be shut down, so nothing was cut over", asCutoverStopped
+	if again := asApplyGroups(rows, []mbPlanView{{ID: "p1", Name: "Wave 1"}}, snap); again[0].WorstText != "Cutover stopped" {
+		t.Fatalf("a stopped cutover: %+v", again[0])
+	}
 	if groups[1].Count != 1 || groups[1].Kind != asGroupReplication || rows[0].GroupName != "Print servers" {
 		t.Fatalf("replication plan: %+v %+v", groups[1], rows[0])
 	}

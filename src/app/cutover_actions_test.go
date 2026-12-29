@@ -413,3 +413,48 @@ func TestACutoverSaysWhenItsScriptRuns(t *testing.T) {
 		t.Errorf("once the final round began: %q", v.Phase)
 	}
 }
+
+// phaseTarget notes the row's phase around the round's shutdown report.
+type phaseTarget struct {
+	mbFakeTarget
+	runner *mbRunner
+	seen   []string
+}
+
+func (f *phaseTarget) Round(ctx context.Context, plan *mbPlan, vm *mbVM, cutover bool, throttle *vmThrottle, progress func(string, vmCopyProgress), log func(string)) (*vmMoveResult, error) {
+	if cutover {
+		phase := func() {
+			views, _, _ := f.runner.View()
+			if live := views[0].VMs[0].Live; live != nil {
+				f.seen = append(f.seen, live.Phase)
+			}
+		}
+		phase()
+		vmStageFrom(ctx)("shutdown", "")
+		phase()
+		progress("Hard disk 1", vmCopyProgress{Chunks: 10, Done: 5})
+		phase()
+	}
+	return f.mbFakeTarget.Round(ctx, plan, vm, cutover, throttle, progress, log)
+}
+
+// The final round reads the old VM before it asks for the shutdown; the row
+// doesn't say "Shutting down" until then (rule 610).
+func TestARowSaysShuttingDownOnlyOnceItIsAskedFor(t *testing.T) {
+	target := &phaseTarget{}
+	runner, now := mbTestRunner(t, &mbFakeTarget{})
+	runner.target, target.runner = target, runner
+	plan, err := runner.Create("Phases", "vc.example.com", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 1}, mbVMs("app01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.Sweep()
+	*now = now.Add(time.Minute)
+	if err := runner.ScheduleCutover(plan.ID, []string{"vm-app01"}, *now); err != nil {
+		t.Fatal(err)
+	}
+	runner.Sweep()
+	if got := strings.Join(target.seen, ","); got != "checks,shutdown,copy" {
+		t.Errorf("the row said %q", got)
+	}
+}
