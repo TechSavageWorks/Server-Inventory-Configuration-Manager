@@ -366,7 +366,7 @@ func (a *application) vmLogFiles() *vmLogFiles {
 
 // vmwareLogFor writes a line to the VMware log and to one VM's own log.
 func (a *application) vmwareLogFor(vm, format string, values ...any) {
-	msg := fmt.Sprintf(format, values...)
+	msg := vmLogBare(fmt.Sprintf(format, values...))
 	line := uiLogStamp(time.Now()) + " " + msg
 	a.mu.Lock()
 	a.appendVMwareLogLocked(line)
@@ -380,7 +380,7 @@ func (a *application) vmwareLogFor(vm, format string, values ...any) {
 }
 
 func (a *application) vmwareLog(format string, values ...any) {
-	msg := fmt.Sprintf(format, values...)
+	msg := vmLogBare(fmt.Sprintf(format, values...))
 	a.mu.Lock()
 	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + msg)
 	svcLog := a.serviceLog

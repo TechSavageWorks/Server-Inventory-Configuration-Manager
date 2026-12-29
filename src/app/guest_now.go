@@ -195,7 +195,7 @@ func hardwareChanges(before, now vmMachine) []string {
 		out = append(out, fmt.Sprintf("its memory is now %s, not %s", vmMemText(now.MemoryMB), vmMemText(before.MemoryMB)))
 	}
 	if now.CPUs > 0 && now.CPUs != before.CPUs {
-		out = append(out, fmt.Sprintf("it now has %d processors, not %d", now.CPUs, before.CPUs))
+		out = append(out, fmt.Sprintf("it now has %s, not %d", vmPlural(now.CPUs, "processor", "processors"), before.CPUs))
 	}
 	return out
 }
