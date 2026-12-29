@@ -350,14 +350,18 @@ func (m *NewMigration) renderPlanOptions() {
 			m.add(nwCheck("Eject the CD/DVD and floppy images of "+plural(n, "VM")+" ("+strings.Join(media, "; ")+") before copying: the drives are set to a client device, not connected, and each ISO path is recorded first. vSphere cannot copy a running VM whose drive names an ISO that no longer exists.", o.EjectMedia, func(on bool) { o.EjectMedia = on }))
 		}
 		m.add(nwCheck("After cutover, set the old VMware VM's adapters to not connect (their settings are recorded first)", o.DisconnectSource, func(on bool) { o.DisconnectSource = on }))
+	}
+	if isVMware || m.invType() == "hyperv" {
+		src := "Hyper-V"
+		if isVMware {
+			src = "VMware"
+		}
 		rw := pageSelect([]ui.Option{{Value: "0", Text: "Once it checks out (no wait)"}, {Value: "24", Text: "1 day after the cutover"}, {Value: "48", Text: "2 days after the cutover"}, {Value: "72", Text: "3 days after the cutover"}, {Value: "168", Text: "1 week after the cutover"}}, strconv.Itoa(o.RenameAfterHours))
 		rw.Disabled = !o.MarkSource
 		rw.OnChange = func(v string) { o.RenameAfterHours, _ = strconv.Atoi(v) }
 		rw.MaxW, rw.Grow = 520, 1
-		m.add(nwCheck(`After cutover, rename the old VMware VM "MIGRATED - DO NOT POWER ON - name" and add a note saying where it moved (Roll back renames it back)`, o.MarkSource, func(on bool) { o.MarkSource = on; rw.Disabled = !on }))
+		m.add(nwCheck("After cutover, rename the old "+src+` VM "MIGRATED - DO NOT POWER ON - name" and add a note saying where it moved (Roll back renames it back)`, o.MarkSource, func(on bool) { o.MarkSource = on; rw.Disabled = !on }))
 		m.add(pageField("Rename the old VM", ui.HBox(0, rw, ui.Spacer())), formHelp("Rollback window: until it ends the old VM keeps its own name, so it stays the obvious way back."))
-	}
-	if isVMware || m.invType() == "hyperv" {
 		fix := "Fix each new VM up once Windows starts: put back the IP settings, gateway and DNS the Hyper-V host recorded from the running VM, remove the old hidden adapters, bring data disks online and check activation (needs Start)"
 		if isVMware {
 			fix = "Fix each new VM up once Windows starts: put back the IP settings, gateway and DNS recorded from vCenter, remove VMware Tools and the hidden VMware adapters, bring data disks online and activate Windows (needs Start)"

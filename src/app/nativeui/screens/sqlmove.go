@@ -332,6 +332,9 @@ type SqlMove struct {
 	plansSig string
 	planPick map[string]map[string]bool
 	paneKey  string
+	scroll   *ui.Scroll
+	openPlan planPick
+	cards    map[string]ui.Widget
 	step     int
 	showAll  bool
 	lastMile int
@@ -403,6 +406,7 @@ func NewSqlMove(api API) *SqlMove {
 	activity := ui.HBox(0, foldText("Activity", 14, false, "#1b2333", s.openLog), ui.Spacer())
 	body := ui.VBox(7, s.plans, s.newBox, activity)
 	sc := ui.NewScroll(body)
+	s.scroll = sc
 	sc.Grow = 1
 	s.paneBody = ui.VBox(8)
 	s.tasks = &ui.TaskList{}
@@ -1489,6 +1493,7 @@ func (s *SqlMove) render() {
 		s.renderObjects(v)
 	}
 	s.renderPlans()
+	s.showPick()
 	if s.logW != nil {
 		s.logW.set(st.Logs)
 	}

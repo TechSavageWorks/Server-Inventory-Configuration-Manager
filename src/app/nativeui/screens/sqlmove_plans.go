@@ -269,10 +269,13 @@ func (s *SqlMove) renderPlans() {
 	}
 	s.plansSig = string(sig)
 	s.plans.Children = nil
+	s.cards = map[string]ui.Widget{}
 	keep := map[string]*ui.List{}
 	for i := range st.Plans {
 		p := &st.Plans[i]
-		s.plans.Children = append(s.plans.Children, s.planCard(p, keep))
+		c := s.planCard(p, keep)
+		s.cards[p.ID] = c
+		s.plans.Children = append(s.plans.Children, c)
 	}
 	s.plans.Hidden = len(st.Plans) == 0
 	s.lists = keep

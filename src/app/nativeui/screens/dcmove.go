@@ -340,6 +340,8 @@ type DomainControllers struct {
 	rbNew           map[string]bool
 	rbPass          map[string]string
 	lastMigrateTick *ui.ConfirmTick
+	openPlan        planPick
+	cards           map[string]ui.Widget
 }
 
 // NewDomainControllers makes the screen; Start reads /api/dc/state.
@@ -1146,6 +1148,7 @@ func (d *DomainControllers) render() {
 		}
 	}
 	d.renderPlans()
+	d.showPick()
 	if d.logW != nil {
 		d.logW.set(s.Logs)
 	}

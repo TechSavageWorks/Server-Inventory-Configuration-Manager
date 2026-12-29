@@ -796,8 +796,8 @@ func (m *NewMigration) summaryRows() [][3]string {
 	if o.DisconnectSource && vmw {
 		how += ", old adapters disconnected after cutover"
 	}
-	if o.MarkSource && vmw {
-		how += ", old VM renamed MIGRATED after cutover"
+	if vmw || hv {
+		how += oldNameText(o)
 	}
 	if o.FixUp && o.StartVMs && (vmw || hv) {
 		if !o.NoFixUpOffline || m.st.VMware.GuestAuto.HasPassword {
@@ -1946,4 +1946,15 @@ func (m *NewMigration) revealPlanField(fix string) {
 	m.scroll.ScrollTo(m.ctx, top-12, top+b.H+12)
 	m.ctx.Focus(w)
 	m.relayout()
+}
+
+// oldNameText is nwOldNameText: what happens to the old VM's name.
+func oldNameText(o nwOpts) string {
+	switch {
+	case !o.MarkSource:
+		return ", old VM keeps its name"
+	case o.RenameAfterHours > 0:
+		return ", old VM renamed MIGRATED " + RenameWindowText(o.RenameAfterHours) + " after cutover"
+	}
+	return ", old VM renamed MIGRATED after cutover"
 }

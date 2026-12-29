@@ -323,6 +323,12 @@ func (app *application) openNativeWindow(address string) bool {
 		if which = screens.TaskOf(which); which == "restore" || which == "servermove" {
 			rst.OpenFrom(which == "servermove")
 		}
+		// asShowPlanCard: the SQL or domain controller plan of that row.
+		if id := strings.TrimPrefix(which, "sql:"); id != which {
+			sql.Pick(id)
+		} else if id := strings.TrimPrefix(which, "dc:"); id != which {
+			dcs.Pick(id)
+		}
 	}
 	jobs.OpenGuest = func(vm, host string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "guest"

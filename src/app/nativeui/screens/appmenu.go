@@ -53,7 +53,7 @@ type AppMenu struct {
 	Consoles func() *Consoles
 	// Act holds the entries built elsewhere, by id (helpSettings,
 	// helpCheckUpdates, helpShortcuts, helpSupport, helpAbout,
-	// mbAlerts, mbRollback, mbCustomize, mbGrow). A missing one is off.
+	// mbAlerts, mbRollback, mbGrow). A missing one is off.
 	Act map[string]func()
 	// DiskSize opens the calculator; defaults to OpenDiskSize.
 	DiskSize func(x *ui.Ctx)
