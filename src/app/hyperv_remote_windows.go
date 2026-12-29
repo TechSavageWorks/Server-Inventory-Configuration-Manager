@@ -303,7 +303,7 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 		return
 	}
 	if hvRemoteNameUsed(hv.info, target.Name) {
-		fail(http.StatusBadRequest, "A VM named "+target.Name+" already exists on "+vmNonEmpty(hv.info.Cluster, hv.info.Computer)+". Rename or remove it there first; nothing was changed.")
+		fail(http.StatusBadRequest, "A VM named "+target.Name+" already exists on "+vmNonEmpty(hv.info.Cluster, hv.info.Computer)+". If that one is another server, rename it there first; nothing was changed.")
 		return
 	}
 	need := uint64(0)

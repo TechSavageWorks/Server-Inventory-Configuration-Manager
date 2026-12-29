@@ -12,7 +12,7 @@ Published 2026-12-29 at 12:35 UTC from commit `d5903fa`. The application has 54,
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52513491899).** Jobs said "The old VM runs again; cleaning up the new one" until the checkpoint was gone. With the window closed, or the program ended hard, during that clean-up, the roll back stayed "Rolled back" and the checkpoint was removed.
-- **Passed later in the lab.** Review stopped a saved setup whose VM was moved with another plan, also after a restart. A stopped cutover read "Cutover stopped" in the plan list, the title and the advice.
+- **Passed later in the lab.** Review stopped a saved setup whose VM was moved with another plan, also after a restart. A stopped cutover read "Cutover stopped" in the plan list, the title and the advice. "Cutover actions" had no green mark when a step was skipped.
 
 ## 3.6.122 published verification
 
