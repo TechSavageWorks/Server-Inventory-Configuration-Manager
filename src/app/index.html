@@ -16907,6 +16907,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // The way back stays the way back while a fix-up runs (rule 596).
     if(c.fx&&(c.fx.state==='waiting'||c.fx.state==='running')){it.state='run';it.wait=true;it.text='Kept until the fix-up finishes and passes.';return it;}
     if(cp.old){it.state='warn';it.text='Kept '+tcAgeText(cp)+'. '+tcOldWhy;it.action=remove;return it;}
+    if(cxRolling(c.name)){it.state='run';it.wait=true;it.text='Left alone while the VM is rolled back.';return it;}
     it.plain=true;
     if(tcNeedsHand(cp)){it.state='warn';it.text=acFirst(cp.note||cp.hold);it.action=remove;return it;}
     it.state='run';it.wait=true;it.text=acFirst(cp.hold)||'Removed once the VM passed its checks.';it.action=remove;return it;
@@ -37021,7 +37022,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // true while the step reports no percentage (a moving bar); own when the
   // bar and its text come from the step rather than a copy's bytes.
   function asLiveStep(r){
-    if(r.live){var ph=mpLivePhase(r.live,r.seeded);ph.own=['shutdown','snapshot','cleanup','create'].indexOf(r.live.phase)>=0;return ph;}
+    if(r.live){var ph=mpLivePhase(r.live,r.seeded);ph.own=['checks','script','shutdown','snapshot','cleanup','create'].indexOf(r.live.phase)>=0;return ph;}
     return rowWork(r);
   }
   // A rolled-back plan VM: the plan row's own box (what was rolled back,
@@ -40214,11 +40215,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A skipped action is not a done one (rule 605).
   function cxSkips(steps){return steps.filter(function(x){return x.state==='skipped';}).length;}
   function cxEndText(steps){var n=cxSkips(steps);return n===steps.length?'Cutover actions skipped':'Cutover actions done'+(n?', '+n+' skipped':'');}
+  // What still waits after the cutover ends with a roll back (rule 604).
+  function cxRolling(name){var r=rbFor(name);return !!r&&r.state==='running';}
   function cxStatusBox(box,name,cutovers,quiet){
     var s=cxOf(name,cutovers);if(!s||!vmArr(s.steps).length){return null;}
     var wrap=el('div','cx-status');wrap.setAttribute('data-cx-status',s.vm);
     var bad=s.steps.some(function(x){return x.state==='failed';}),wait=s.steps.some(function(x){return x.state==='waiting';}),run=s.steps.some(function(x){return x.state==='running'||x.state==='pending';});
-    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)===s.steps.length?'review':'ready')));head.lastChild.textContent=bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
+    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)===s.steps.length?'review':'ready')));head.lastChild.textContent=cxRolling(s.vm)&&(wait||run)?'Stopping for the roll back':bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
     var ul=el('ul','cx-steps');s.steps.forEach(function(x){var li=el('li','cx-step '+x.state);li.appendChild(el('strong','',x.title+': '));li.appendChild(el('span','',{pending:'Not started',running:'Running',waiting:'Waiting for you',done:'Done',failed:'Failed',skipped:'Skipped'}[x.state]||x.state));if(x.message){li.appendChild(errLine(x.message,'vm-note','cxs:'+s.vm+':'+x.key));}ul.appendChild(li);});wrap.appendChild(ul);
     var dns=s.steps.filter(function(x){return x.key==='dns';})[0],refresh=function(){if(typeof mpLoad==='function'){mpLoad();}};
     var actions=el('div','mp-row-actions');
@@ -42026,6 +42029,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // new VM, so those steps get their own words instead of a frozen 100%.
   function mpLivePhase(l,seeded){var pct=l.percent||0,ph=l.phase||'copy',bits=[],text,busy=false,verify=false,elapsed=l.elapsed?mpDuration(l.elapsed)+' so far':'';
     if(ph==='shutdown'){text='Cutting over: shutting the guest down';pct=0;busy=true;}
+    // The old server still runs in these two (rule 608).
+    else if(ph==='checks'){text='Cutting over: checking first';pct=0;busy=true;}
+    else if(ph==='script'){text='Cutting over: running your script before cutover';pct=0;busy=true;}
     else if(ph==='verify'){pct=l.verifyPercent||0;text='Cutting over: verifying the copy '+pct+'%';bits=verifyBits(l.verifyBytes,l.verifyTotalBytes,l.verifyBytesPerSecond,l.verifySecondsLeft);verify=true;}
     else if(ph==='create'){text='Cutting over: creating the new VM';pct=100;busy=true;bits.push('Final copy verified');}
     else if(ph==='snapshot'||ph==='cleanup'){var sp=typeof l.stagePercent==='number'?l.stagePercent:-1;busy=sp<0;pct=sp<0?0:sp;
@@ -42035,7 +42041,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(ph!=='copy'&&elapsed){bits.push(elapsed);}
     // short: the few words a one-line list row shows (the whole text is in
     // its tooltip and the details pane; row text is never cut off).
-    var short={shutdown:'Shutting down',verify:'Verifying',create:'Creating VM',snapshot:'Snapshot',cleanup:'Removing snapshot'}[ph]||(l.cutover?'Final copy':(seeded?'Syncing':'Seeding'));
+    var short={checks:'Checking first',script:'Running script',shutdown:'Shutting down',verify:'Verifying',create:'Creating VM',snapshot:'Snapshot',cleanup:'Removing snapshot'}[ph]||(l.cutover?'Final copy':(seeded?'Syncing':'Seeding'));
     // Pause (or Stop copies and install) stops the round; until it has
     // stopped the row says so rather than looking as if it still syncs.
     if(l.stopping&&!l.cutover){var why=l.stopping==='install'?'Stopping for the update':'Pausing';text=why+': stopping the copy safely. It carries on from where it stopped when resumed.';short=why+'\u2026';busy=true;}

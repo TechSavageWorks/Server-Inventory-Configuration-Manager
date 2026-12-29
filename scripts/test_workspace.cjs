@@ -9984,6 +9984,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#tabServers').textContent.includes('Cutting over: verifying the copy 38%'),null,{timeout:15000});
   assert.equal(await f.page.locator('#asPane .mp-progress-text').textContent(),'38.0 GB of 100 GB checked · 250 MB/s · about 4 min left · 10 min so far','the cutover\'s verify shows bytes checked, its own speed and time left');
   assert.equal(await f.page.locator('#asPane .mp-bar.verify').count(),1,'the verify bar is marked as a read-back');
+  // While the old server still runs, nothing says that it is shut down (rule 608).
+  for(const [phase,say] of [['checks','Cutting over: checking first'],['script','Cutting over: running your script before cutover'],['shutdown','Cutting over: shutting the guest down']]){
+   f.plans.plans[0].vms[1].live=Object.assign({},f.plans.plans[0].vms[1].live,{phase});await f.page.waitForFunction(t=>document.querySelector('#tabServers').textContent.includes(t),say,{timeout:15000});
+   assert.equal(await f.page.locator('#asPane .mp-bar.busy').count(),1,phase+' shows a moving bar');
+  }
   f.plans.plans[0].vms[1].live=Object.assign({},f.plans.plans[0].vms[1].live,{phase:'create'});
   await f.page.waitForFunction(()=>document.querySelector('#tabServers').textContent.includes('Cutting over: creating the new VM'),null,{timeout:15000});
   assert.equal(await f.page.locator('#asPane .mp-bar.busy').count(),1,'creating shows a moving bar');
