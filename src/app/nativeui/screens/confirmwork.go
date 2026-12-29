@@ -29,11 +29,9 @@ func confirmSending(d *ui.Drawer, tick *ui.ConfirmTick, run, cancel *ui.Button) 
 	run.Tooltip = d.Title + " is running. Wait for its result here."
 	cancel.Tooltip = run.Tooltip
 	d.Hold = func(func()) bool { return true }
-	d.SetStatus("Working…")
 	return func() {
 		run.Disabled, cancel.Disabled, tick.Disabled = false, false, false
 		run.Tooltip, cancel.Tooltip, d.Hold = tip, "", hold
-		d.SetStatus("")
 	}
 }
 

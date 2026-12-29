@@ -349,6 +349,9 @@ func (u *UI) CloseOverlay(o *Overlay) {
 		if have == o {
 			o.enter.Cancel() // closing never animates
 			u.overlays = append(u.overlays[:i], u.overlays[i+1:]...)
+			if u.hover != nil && contains(o.Widget, u.hover) {
+				u.hideTooltip() // it goes with its control, though the mouse rests
+			}
 			if o.restore != nil {
 				u.SetFocus(o.restore)
 			}

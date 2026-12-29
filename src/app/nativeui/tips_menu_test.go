@@ -51,3 +51,27 @@ func TestNoTooltipUnderAnOpenMenu(t *testing.T) {
 		t.Fatal("no tooltip after the menu closed")
 	}
 }
+
+// A window that closes under the resting mouse takes its tooltip along, the
+// one shown and the one still to come.
+func TestClosingAWindowTakesItsTooltip(t *testing.T) {
+	u, _ := newTestUI(VBox(0))
+	h := &afterHost{Host: u.Ctx.Host}
+	u.Ctx.Host = h
+	for _, shown := range []bool{true, false} {
+		b := SecondaryButton("Fix up", "", func() {})
+		b.Tooltip = "Wait for its result here."
+		closeWin := u.Open(&Overlay{Widget: VBox(0, b), Modal: true, Place: func(*Ctx, Rect) Rect { return Rect{100, 100, 200, 100} }})
+		u.Dispatch(&Event{Kind: MouseMove, Pos: Point{b.Bounds.X + 5, b.Bounds.Y + 5}})
+		if h.run == nil {
+			t.Fatal("no tooltip timer")
+		}
+		if shown {
+			h.run()
+		}
+		closeWin()
+		if u.tooltip != "" || !shown && h.run != nil {
+			t.Fatal("the tooltip outlives its window; shown before:", shown)
+		}
+	}
+}
