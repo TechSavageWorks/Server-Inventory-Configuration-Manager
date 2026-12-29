@@ -2,13 +2,26 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.115 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.115](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.115) | [52429902386](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52429902386) | `7bcde94ae8b06f9658e9be5ff5f67265592c44cbd33a20765b4f520fa9216ca7` |
+
+Published 2026-12-29 at 02:12 UTC from commit `3090ee4`. The application has 54,507,824 bytes. The update feed gives 3.6.115, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the lab, on the signed preview (run 52424170184, rule 597).** A folder job with a limit of 150 Mbps took 143 to 151 Mbps with large files, one sample 159. 60,000 files of 3 KB took 3 min 50 s; with four threads and no kept limit it was about 1 min. The job stayed in sync after changes, and a job that failed in 3.6.114 went on.
+- **Failed first.** The first preview (run 52421926072) copied with four threads and took 600 Mbps with a limit of 150, because `/IORATE` counts for each thread.
+- **Not tested.** A limit on a Windows version whose Robocopy has no `/IORATE`. With `/IPG:14` alone, Windows Server 2025 took about 500 Mbps.
+
 ## 3.6.114 published verification
 
 | Version | Release run | SHA-256 |
 | --- | --- | --- |
 | [3.6.114](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.114) | [52397140600](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52397140600) | `1c48d7d517314e8bb1a6a1f34f64a59e001ac252a19465b03b1e4b180b96d477` |
 
-Published 2026-12-28 at 22:25 UTC from commit `b9575f1`. The application has 54,498,088 bytes. The update feed gives 3.6.114, and the downloaded file has the checksum above. 3.6.113 was never published; its changes are in 3.6.114.
+Published 2026-12-28 at 22:25 UTC from commit `b9575f1`. The application has 54,498,088 bytes. The update feed gives 3.6.114, and the downloaded file has the checksum above. The published-upgrade check (run 52399132431) passed. 3.6.113 was never published; its changes are in 3.6.114.
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52388405676, rules 593 to 595).** Memory, processors and an adapter changed on the old VM after the last read reached the new VM, and the log named them. A cutover without room for the VM's memory was refused, the running old VM was not touched, and the row said "Cutover did not start". A new VM without Windows never read "Windows is up". Prepare and fix up kept its progress and result, and a roll back that left the old VM off said so.
