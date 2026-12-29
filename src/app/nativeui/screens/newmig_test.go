@@ -71,6 +71,9 @@ func TestNewMigrationDrafts(t *testing.T) {
 	if m.step != 3 || m.copyRoot != `C:\ClusterStorage\Volume1\Web` || m.opts.SyncMinutes != 30 || !m.picks["vm-5"] || m.picks["vm-6"] {
 		t.Fatal("apply", m.step, m.copyRoot, m.opts.SyncMinutes, m.picks, m.foot.Why.Text)
 	}
+	if r := m.summaryRows(); r[4] != [3]string{"Cutover actions", "None", "2"} {
+		t.Fatal("review of a continued setup", r)
+	}
 	if c := m.cut[1]; c == nil || c.At != "2099-01-02 6:00 PM" || !strings.HasPrefix(m.draftNote, `Continued "Web tier" at When.`) {
 		t.Fatal("cut", m.cut[1], m.draftNote)
 	}

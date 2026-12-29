@@ -463,6 +463,9 @@ func (m *NewMigration) draftApply(d NwDraft) {
 		at++
 	}
 	m.step, m.reached = at, at
+	if m.source == "vms" && at > 2 && m.cx == nil {
+		m.cx = NewCx() // past How: Review lists the cutover actions, also with none chosen
+	}
 	label := ""
 	if goal < len(NwStepNames) {
 		label = NwStepNames[goal]

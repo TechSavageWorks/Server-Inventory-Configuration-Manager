@@ -84,3 +84,15 @@ func TestShareMoveHistoryAndRollingBackBadge(t *testing.T) {
 		t.Error("runsNow")
 	}
 }
+
+// Every state of the plan list has a color of its own to be read in.
+func TestEveryPlanStateIsReadable(t *testing.T) {
+	for _, p := range []struct {
+		sm     PlanSummary
+		paused bool
+	}{{PlanSummary{}, true}, {PlanSummary{Total: 2, Failed: 1}, false}, {PlanSummary{Total: 1, Done: 1}, false}, {PlanSummary{Total: 2, RolledBack: 1}, false}, {PlanSummary{Total: 2, Copying: 1}, false}} {
+		if s, tone := PlanState(p.sm, p.paused); s == "" || planStateInk[tone].A == 0 {
+			t.Errorf("%q in %q cannot be read", s, tone)
+		}
+	}
+}

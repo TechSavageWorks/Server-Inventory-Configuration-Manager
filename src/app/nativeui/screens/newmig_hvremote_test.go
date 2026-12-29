@@ -181,6 +181,16 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if s := nwCheckText(m.checks()); !strings.Contains(s, "block:"+first.Name+": Already cut over by the migration plan Wave 7. To move it again, choose Roll back first. Take it out in What.|what") {
 		t.Fatal(s)
 	}
+	// The moved server is never called a VM to rename or remove.
+	for _, vm := range m.pickedVMs() {
+		if vm.Name == "WEB01" {
+			moved.Source.VMID = vm.ID
+		}
+	}
+	m.st.VMware.Rollback.Records = []RBRecord{moved}
+	if s := nwCheckText(m.checks()); !strings.Contains(s, "block:WEB01: Already cut over by") || strings.Contains(s, "ename or remove") {
+		t.Fatal(s)
+	}
 	m.st.VMware.Rollback.Records = nil
 	s := m.startSettings(m.pickedVMs())
 	if s["remoteHost"] != "hvclu01.example.com" || s["node"] != "HVN1" {

@@ -306,7 +306,10 @@ func (m *NewMigration) checks() []nwChk {
 			}
 			var taken []NwVM
 			for _, vm := range picked {
-				if names[strings.ToLower(vm.Name)] {
+				// The VM an earlier cutover made is the moved server: "Already cut
+				// over by" below says so, and it must never be removed.
+				_, inPlan := used[vm.ID]
+				if names[strings.ToLower(vm.Name)] && (inPlan || m.cutOverBy(vm) == "") {
 					taken = append(taken, vm)
 				}
 			}

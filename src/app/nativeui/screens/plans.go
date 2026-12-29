@@ -520,7 +520,7 @@ type PlanPick struct {
 	open bool
 }
 
-var planStateInk = map[string]ui.Color{"": ui.Hex("#52647c"), "failed": ui.Hex("#9b2c22"), "paused": ui.Hex("#74551f"), "copying": ui.Hex("#1f5fbf"), "done": ui.Hex("#52647c")}
+var planStateInk = map[string]ui.Color{"": ui.Hex("#52647c"), "failed": ui.Hex("#9b2c22"), "paused": ui.Hex("#74551f"), "copying": ui.Hex("#1f5fbf"), "done": ui.Hex("#52647c"), "rolledback": ui.Hex("#52647c")}
 
 func (p *PlanPick) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	w := x.ViewW()
