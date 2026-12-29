@@ -12553,6 +12553,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       sdFoldsAll().forEach(function(o){if(o!==d&&!o.contains(d)&&!d.contains(o)){sdFoldShut(o);}});},true);
     // Escape closes the top drawer first, before a dialog under it.
     document.addEventListener('keydown',function(e){if(e.key!=='Escape'){return;}var open=sdFoldsOpen();if(!open.length){return;}
+      // A dialog opened over the drawer closes first, like with a click (below).
+      var act=document.activeElement,dg=act&&act.closest&&act.closest('dialog[open]');
+      if(dg?!open.some(function(d){return dg.contains(d);}):document.querySelector('dialog[open]')&&!open.some(function(d){return d.closest('dialog[open]');})){return;}
       var top=open.filter(function(d){return !open.some(function(o){return o!==d&&d.contains(o);});}).pop()||open[open.length-1];sdFoldShut(top);e.preventDefault();e.stopPropagation();},true);
     // A click back on the page closes the drawer, unless it lands in a dialog or menu opened over it.
     document.addEventListener('mousedown',function(e){var open=sdFoldsOpen();if(!open.length){return;}var t=e.target;if(!t||!t.closest){return;}

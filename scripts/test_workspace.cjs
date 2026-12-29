@@ -6030,6 +6030,19 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#rpRecvFinder [data-finder-find]').count(),1);
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Escape closes the box on top first: a dialog over an open Details drawer, then the drawer',async()=>{const f=await fixture(browser);try{
+  await goTool(f,'environment');await goTool(f,'guest');await pfPick(f,'direct');
+  await f.page.evaluate(()=>{const d=document.createElement('details');d.id='escFold';d.innerHTML='<summary>Details</summary><p>More</p>';document.querySelector('#vmGuestVmPick').closest('.pane,section,form').parentNode.appendChild(d);d.querySelector('summary').click();});
+  await f.page.waitForSelector('#escFold.sd-fold-drawer[open]');
+  for(const focus of [true,false]){
+   await f.page.evaluate(k=>{const m=document.querySelector('#migrateDialog');m.showModal();if(!k){document.activeElement.blur();}},focus);
+   await f.page.keyboard.press('Escape');
+   await f.page.waitForFunction(()=>!document.querySelector('#migrateDialog').open);
+   assert(await f.page.evaluate(()=>document.querySelector('#escFold').open),'the drawer behind the dialog stays');
+  }
+  await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#escFold').open);
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('A rolled-back VM asks nobody to start its new VM: Prepare and fix up says rolled back and offers no fix-up again',async()=>{const f=await fixture(browser);try{
   const id='4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',ended='Its fix-up ended, because DC02 is being or was rolled back.';
   Object.assign(f.state.vmware,{hyperVHere:true,guestAuto:{user:'EXAMPLE\\admin',hasPassword:true}});
