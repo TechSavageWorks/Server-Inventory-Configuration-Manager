@@ -58,7 +58,7 @@ func (a *application) readSourceVM(ctx context.Context, check mbOldVMCheck) (vmO
 	if err != nil {
 		return vmOldVMRead{}, err
 	}
-	return vmOldVMRead{Name: state.Name, PowerState: state.PowerState, Source: vmSourceHyperV}, nil
+	return vmOldVMRead{Name: state.Name, PowerState: state.PowerState, StartsAlways: state.StartAction == 4, Source: vmSourceHyperV}, nil
 }
 
 func mbDownRead(reads map[string]vmOldVMRead, id string, err error) (vmOldVMRead, error) {

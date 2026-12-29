@@ -1203,6 +1203,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			return
 		}
 		if err = a.fixPlanOldVM(input.ID, input.VMIDs[0]); err != nil {
+			if m, ok := err.(*userMsg); ok {
+				writeUserError(response, http.StatusBadRequest, m)
+				return
+			}
 			fail(http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
 			return
 		}

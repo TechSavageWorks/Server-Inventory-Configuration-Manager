@@ -814,3 +814,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [632](rules/631-640.md#rule-632) | A network choice kept from an earlier plan is named |
 | [633](rules/631-640.md#rule-633) | A Hyper-V VM keeps its other settings on the new host |
 | [634](rules/631-640.md#rule-634) | The old VM never starts by itself after its cutover |
+| [635](rules/631-640.md#rule-635) | The firmware of the old Hyper-V VM says which disk it starts from |
+| [636](rules/631-640.md#rule-636) | An old Hyper-V VM that comes back is named, not only prevented |

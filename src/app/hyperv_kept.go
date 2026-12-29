@@ -28,6 +28,7 @@ type hypervKept struct {
 	Nested        bool `json:"nested,omitempty"`
 	TimeSyncOff   bool `json:"timeSyncOff,omitempty"`
 	DiskLimits    bool `json:"diskLimits,omitempty"`
+	Checkpoints   int  `json:"checkpoints,omitempty"` // 2 off, 3 production (the default), 4 production only, 5 standard
 	// Notes stay in memory: people write anything in them.
 	Notes string `json:"-"`
 }
@@ -58,6 +59,7 @@ type hypervKeptPort struct {
 	MaxBandwidth int64 `json:"maxBandwidth,omitempty"` // bits per second
 	MinBandwidth bool  `json:"minBandwidth,omitempty"`
 	Trunk        bool  `json:"trunk,omitempty"`
+	DeviceNaming bool  `json:"deviceNaming,omitempty"`
 }
 
 // hypervKeptItem is one setting: Set changes it on the VM in $vm, and Is is
@@ -156,12 +158,41 @@ func hypervKeptItems(vm vmMachine, clusterRole, timeSyncOff bool) []hypervKeptIt
 		if mirror := map[int]string{1: "Destination", 2: "Source"}[p.Mirror]; mirror != "" {
 			port("mirror", "port mirroring ("+strings.ToLower(mirror)+")", "PortMirroring", mirror, "[string]$nic.PortMirroringMode -eq '"+mirror+"'")
 		}
+		if p.DeviceNaming {
+			port("naming", "device naming", "DeviceNaming", "On", "[string]$nic.DeviceNaming -eq 'On'")
+		}
 		if p.MaxBandwidth > 0 {
 			// The host rounds to a multiple of eight.
 			port("bandwidth", "maximum bandwidth "+hypervMbpsText(p.MaxBandwidth), "MaximumBandwidth", fmt.Sprint(p.MaxBandwidth), fmt.Sprintf("[math]::Abs([long]$nic.BandwidthSetting.MaximumBandwidth - %d) -le 8", p.MaxBandwidth))
 		}
 	}
+	// Last, because everything above finds an adapter by this application's
+	// own name for it.
+	for index := range vm.NICs {
+		if name := vmOwnAdapterName(vm, index); name != "" {
+			before, after := vmPSQuote(vmNewAdapterName(index)), vmPSQuote(name)
+			add(fmt.Sprintf("name%d", index+1), "the adapter name "+name, "Hyper-V\\Get-VMNetworkAdapter -VM $vm -Name "+before+" | Hyper-V\\Rename-VMNetworkAdapter -NewName "+after,
+				"@(Hyper-V\\Get-VMNetworkAdapter -VM $vm | Where-Object { $_.Name -eq "+after+" }).Count -eq 1")
+		}
+	}
 	return items
+}
+
+// vmOwnAdapterName is the name an adapter had on its old Hyper-V host, when it
+// was given one of its own: a name used twice, or one like this application's,
+// can't tell the adapters of the new VM apart.
+func vmOwnAdapterName(vm vmMachine, index int) string {
+	name := vm.NICs[index].Label
+	if vm.Source != vmSourceHyperV || vm.NICs[index].Kept == nil || vm.NICs[index].Added || strings.TrimSpace(name) == "" || strings.ContainsAny(name, "*?[]`") ||
+		strings.HasPrefix(strings.ToLower(name), "network adapter") {
+		return ""
+	}
+	for other := range vm.NICs {
+		if other != index && strings.EqualFold(vm.NICs[other].Label, name) {
+			return ""
+		}
+	}
+	return name
 }
 
 // vmNewAdapterName is the name of the new VM's adapter with this index.
@@ -183,6 +214,12 @@ func hypervNotCarried(vm vmMachine) []string {
 	}
 	if vm.Kept != nil && vm.Kept.DiskLimits {
 		out = append(out, "the speed limits of its disks")
+	}
+	if vm.Kept != nil {
+		// The checkpoint before the first start needs the new host's default.
+		if text := map[int]string{2: "that checkpoints are turned off", 4: "the checkpoint type Production only", 5: "the checkpoint type Standard"}[vm.Kept.Checkpoints]; text != "" {
+			out = append(out, text)
+		}
 	}
 	for _, nic := range vm.NICs {
 		if nic.Kept == nil {
