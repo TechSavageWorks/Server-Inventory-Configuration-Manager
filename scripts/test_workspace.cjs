@@ -11619,7 +11619,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/being rolled back/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});
   // Jobs says so too, beside the name and in the plan's line.
   srow.group='p1';f.servers.summary.plans=[{id:'p1',name:'Wave 1',kind:'migration',count:1,done:0,worst:'rolledback',worstText:'Partly rolled back'}];
-  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row'),c=document.querySelector('#asPane .dp-head,#asPane');return p&&/Rolling back/.test(p.textContent)&&!/Partly/.test(p.textContent)&&/Rolling back/.test(c.textContent)&&!/Partly rolled back/.test(c.textContent);},null,{timeout:15000});await goTool(f,'plans');
+  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row'),c=document.querySelector('#asPane .dp-head,#asPane');return p&&/Rolling back/.test(p.textContent)&&!/Partly/.test(p.textContent)&&/Rolling back/.test(c.textContent)&&!/Partly rolled back/.test(c.textContent);},null,{timeout:15000});
+  assert.equal(await f.page.locator('#asPane .mp-rb.mp-down').count(),0,'nothing is wrong while it runs: the box is not red');
+  // Another VM of the plan that is rolled back doesn't bring the red word back.
+  f.servers.rows.push(Object.assign({},srow,{key:'plan:p1|vm-8',name:'DESK08',vm:'vm-8',stateText:'Rolled back',rolledBack:{at,newId:'id-8',newName:'DESK08',host:'HV02'}}));f.servers.summary.plans[0].count=2;
+  await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row');return p&&/0 of 2/.test(p.textContent)&&/Rolling back/.test(p.textContent)&&/Rolled back/.test(p.textContent)&&!/Partly/.test(p.textContent);},null,{timeout:15000});
+  f.servers.rows.pop();f.servers.summary.plans[0].count=1;await goTool(f,'plans');
   // The first roll back of a moved VM: the plan was Done and 100% meanwhile (fault 239).
   delete vm.rolledBack;Object.assign(f.plans.plans[0].summary,{done:1,rolledBack:0,halfBack:0});
   await f.page.waitForFunction(()=>document.querySelector('#mpProgress .mp-prog-big').textContent==='0%'&&/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/1\s*Rolling back/.test(document.querySelector('#mpSummary').textContent)&&!/Every VM is cut over/.test(document.querySelector('#mpProgress').textContent),null,{timeout:15000});

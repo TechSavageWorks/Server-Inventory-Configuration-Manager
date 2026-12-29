@@ -36632,7 +36632,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var mine=vmArr(asState&&asState.rows).filter(function(r){return r.group===p.id;}),back=mine.filter(function(r){return (r.state==='cutover'||asHalfRow(r))&&rbRunsNow(r.name);}),rolling=back.length,pdone=Math.max(0,(p.done||0)-back.filter(function(r){return r.state==='cutover';}).length);
       var dn=el('span','as-chip'+(p.count&&pdone===p.count?' good':''),p.count?formatCount(pdone)+' of '+formatCount(p.count)+' cut over':'Empty');dn.setAttribute('data-as-plan-done','');line.appendChild(dn);
       if(rolling){line.appendChild(el('span','as-chip warning','Rolling back'));}
-      if(p.worst&&p.count&&!(rolling&&!mine.some(function(r){return r.state===p.worst&&back.indexOf(r)<0;}))){var tx=p.worstText||(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(tx==='Partly rolled back'?'danger':asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
+      if(p.worst&&p.count&&!(rolling&&!mine.some(function(r){return r.state===p.worst&&back.indexOf(r)<0;}))){var tx=(p.worstText==='Partly rolled back'&&rolling&&!mine.some(function(r){return asHalfRow(r)&&back.indexOf(r)<0;})?'':p.worstText)||(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(tx==='Partly rolled back'?'danger':asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
       
     }else{line.appendChild(el('span','vm-note','Jobs and servers no plan holds yet. Select servers, jobs or tasks and use Add to plan…'));}
     var acts=el('span','as-plan-acts');line.appendChild(acts);
@@ -42581,8 +42581,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // same words in its plan row and in All jobs and servers.
   function mpRbBusyText(rb,name){return rb.step==='delete'?'Deleting the new VM '+(rb.newName||name)+'…':(rb.step==='again'?(mpTime(rb.deleted)||!rb.newId?'Checking the copies: each record is rebuilt from what the copy holds, so the next sync sends only what changed…':'Deleting the new VM, then checking the copies…'):'');}
   function mpHalfBox(v,box,rb){
-    box.classList.add('mp-down');
     var rec=rbFor(v.name),runs=!!rec&&rec.state==='running';
+    if(!runs){box.classList.add('mp-down');}
     if(runs){box.appendChild(el('div','mp-rb-title','Rolling back again'));box.appendChild(el('div','mp-down-text','Each step shows in Roll back as it happens.'));return box;}
     box.appendChild(el('div','mp-rb-title','Partly rolled back '+mpTime(rb.at)));
     box.appendChild(el('div','mp-down-text','Both VMs are off, so nobody can use this server now. The old VM was not started, and the new VM '+(rb.newName||v.name)+' was turned off'+(rb.host?' on '+rb.host:'')+'. Nothing is lost.'));
