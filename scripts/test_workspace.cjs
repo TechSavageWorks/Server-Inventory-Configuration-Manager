@@ -6030,6 +6030,22 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#rpRecvFinder [data-finder-find]').count(),1);
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A rolled-back VM asks nobody to start its new VM: Prepare and fix up says rolled back and offers no fix-up again',async()=>{const f=await fixture(browser);try{
+  const id='4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',ended='Its fix-up ended, because DC02 is being or was rolled back.';
+  Object.assign(f.state.vmware,{hyperVHere:true,guestAuto:{user:'EXAMPLE\\admin',hasPassword:true}});
+  f.state.vmware.fixups=[{vm:'DC02',hyperVId:id,host:'HV02',via:'Fix up without an account',state:'skipped',rolledBack:true,message:ended}];
+  f.state.vmware.rollback={running:'',serial:3,records:[{id:'r1',name:'DC02',method:'plan',plan:'Wave 1',state:'done',cutoverAt:'2026-11-28T08:45:00Z',finished:'2026-11-28T09:45:00Z',planned:[],steps:[],window:'',dataWarning:'',source:{kind:'vmware',server:'vc01.example.com',vmId:'vm-dc02',name:'DC02'},new:{kind:'hyperv',id:id.toUpperCase(),name:'DC02',host:'HV02'}}]};
+  await goTool(f,'environment');await goTool(f,'guest');await pfPick(f,'direct');
+  await f.page.waitForFunction(()=>document.querySelectorAll('#vmGuestVmPick option').length===3);
+  await f.page.locator('#vmGuestVmPick optgroup',{hasText:'DC02 (rolled back '}).waitFor({state:'attached'});
+  const first=await f.page.locator('#vmGuestVmPick optgroup').first().textContent();
+  assert(/DC02 \(rolled back /.test(first)&&!first.includes('fix-up')&&!first.includes('cut over 2026'),first);
+  await f.page.locator('#vmGuestVmPick').selectOption('DC02');
+  await f.page.waitForFunction(t=>document.body.innerText.includes(t),ended);
+  const text=await f.page.evaluate(()=>document.body.innerText);assert(!/Start it in Hyper-V Manager|fix-up waiting/.test(text));
+  assert.equal(await f.page.locator('[data-vm-fixup-run="DC02"]:visible').count(),0,'no fix-up again beside the ended one');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Prepare and fix up lists the Hyper-V VMs with cut-over VMs first, fills the account held for fix-ups, and works beside a plan copy',async()=>{const f=await fixture(browser);try{
   Object.assign(f.state.vmware,{hyperVHere:true,guestAuto:{user:'EXAMPLE\\admin',hasPassword:true},planCopy:{plans:['Wave 1'],vms:2,servers:['vc01.example.com']}});
   await goTool(f,'environment');await goTool(f,'guest');
@@ -9895,6 +9911,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'plans');await f.page.locator('[data-cp-banner="mp"] [data-cp-open]').click();await f.page.waitForSelector('#cpDialog[open]');
   assert.equal(await f.page.locator('#cpOwned [data-cp-remove]').count(),1,'our checkpoint has Remove');
   const foreign=f.page.locator('#cpFound tr',{hasText:'FILE01'});assert((await foreign.textContent()).includes('Not made by this application'));assert.equal(await foreign.locator('button').count(),0,'a checkpoint someone else made is never offered for removal');
+  // The regular check in the background is no removal (rule 604).
+  f.state.targetCheckpoints[0].busy='removing';await f.page.locator('#cpOwned',{hasText:'Checking whether it can be removed…'}).waitFor();
+  assert.equal(await f.page.locator('#cpOwned [role="progressbar"]').count(),0,'a check has no bar');
+  f.state.targetCheckpoints[0].busy='merging';f.state.targetCheckpoints[0].percent=40;await f.page.locator('#cpOwned',{hasText:'Removing 40%…'}).waitFor();
+  delete f.state.targetCheckpoints[0].busy;delete f.state.targetCheckpoints[0].percent;
   await f.page.locator('#cpOwned [data-cp-remove]').click();await f.page.waitForSelector('#migrateDialog[open]');
   await f.page.locator('#migrateConfirmInput').fill('SQL01');await f.page.locator('#migrateConfirmButton').click();await f.page.waitForFunction(()=>!document.querySelector('#migrateDialog').open);
   const rm=f.pointCalls.find(c=>c.path==='/api/target-checkpoints'&&c.body.action==='remove');assert(rm&&rm.body.id==='tc1'&&rm.body.confirm==='SQL01',JSON.stringify(rm&&rm.body));

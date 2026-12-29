@@ -507,6 +507,7 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 	if err := a.rollingBack(hyperVID); err != nil {
 		return err
 	}
+	a.fixups.Release(hyperVID, false)
 	target, err := a.guestAutoTarget(vm, hyperVID, host)
 	if err != nil {
 		return err

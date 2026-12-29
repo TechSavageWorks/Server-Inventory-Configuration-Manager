@@ -250,7 +250,13 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 				started.Source.NameRecord = file
 				log("The old VM was renamed after its cutover, so it gets its own name back first.")
 			}
+			if started.New.Kind == "hyperv" {
+				a.fixups.Hold(started.New.ID)
+			}
 			ended := rbRun(ctx, started, options, &rbWindowsOps{a: a}, log)
+			if started.New.Kind == "hyperv" && ended.State == rbStateFailed {
+				a.fixups.Release(started.New.ID, true)
+			}
 			if ended.State == rbStateDone && ended.New.Kind == "hyperv" && ended.New.ID != "" {
 				// The new VM is off: its first-start checkpoint is applied,
 				// then removed, so nothing is left behind on it.

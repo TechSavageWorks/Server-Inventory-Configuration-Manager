@@ -32,7 +32,7 @@ func TestRollBackAndWorkOnTheNewVMWaitForEachOther(t *testing.T) {
 	if why := rbNewVMBusy(rec, []guestFixStatus{offline, {HyperVID: id, State: guestFixRunning, Via: "PowerShell Direct"}}, []tcRecord{{HyperVID: id, Busy: "removing"}}); why != "" {
 		t.Errorf("a roll back waits without need: %q", why)
 	}
-	for file, want := range map[string]int{"guest_offline_windows.go": 1, "guest_autofix_windows.go": 1, "tcheckpoint_windows.go": 1, "movebatch_diagnose_windows.go": 2} {
+	for file, want := range map[string]int{"guest_offline_windows.go": 2, "guest_autofix_windows.go": 1, "tcheckpoint_windows.go": 1, "movebatch_diagnose_windows.go": 2} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

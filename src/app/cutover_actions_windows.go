@@ -144,6 +144,10 @@ var cxAfterMu sync.Mutex
 // after cutover). Only steps still pending run, so Fix up now does not run
 // them twice.
 func (a *application) cxRunAfter(name, hyperVID, fixup string) {
+	// The old VM is the server again, so DNS and scripts stay (rule 604).
+	if a.fixups.Held(hyperVID) {
+		return
+	}
 	entry := a.cutovers.Get(name)
 	if entry == nil || (entry.HyperVID != "" && hyperVID != "" && !strings.EqualFold(entry.HyperVID, hyperVID)) {
 		return

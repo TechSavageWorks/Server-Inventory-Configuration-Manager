@@ -161,6 +161,8 @@ type guestFixStatus struct {
 	// NoWindows is true for a failed fix-up that Windows never answered, so
 	// the way on is to find out why it does not start.
 	NoWindows bool `json:"noWindows,omitempty"`
+	// RolledBack is true for a fix-up that a roll back of its VM ended.
+	RolledBack bool `json:"rolledBack,omitempty"`
 }
 
 // guestFixBoard keeps the latest fix-up of each VM for the page. Once
@@ -176,6 +178,66 @@ type guestFixBoard struct {
 	// act, when set, gets each fix-up that has just finished (done,
 	// warning or failed) for the VM's recent actions (vmactions.go).
 	act func(guestFixStatus)
+	// held has the new VMs (by Hyper-V ID) that are or were rolled back, each
+	// with the fix-up the roll back ended (rule 604).
+	held map[string]*guestFixStatus
+}
+
+// Hold ends what a new VM's fix-up shows, because the VM is being rolled
+// back: the VM is off on purpose, so nobody may be told to start it. What a
+// fix-up that still waits reports afterwards doesn't show, unless the roll
+// back fails before the old VM is touched (rule 604).
+func (b *guestFixBoard) Hold(hyperVID string) {
+	id := b.key(hyperVID)
+	if id == "" {
+		return
+	}
+	b.mu.Lock()
+	if b.held == nil {
+		b.held = map[string]*guestFixStatus{}
+	}
+	b.held[id] = nil
+	for _, item := range b.items {
+		if b.key(item.HyperVID) == id && (item.State == guestFixWaiting || item.State == guestFixRunning) {
+			before := *item
+			b.held[id] = &before
+			item.State, item.RolledBack, item.Finished = guestFixSkipped, true, time.Now().UTC()
+			item.Message = item.VM + " was rolled back to its old VM before its fix-up had finished, so the fix-up ended."
+			item.LastTry, item.LastTryAt, item.WaitUntil = "", time.Time{}, time.Time{}
+		}
+	}
+	b.mu.Unlock()
+	b.save()
+}
+
+// Release lets fix-ups of a new VM count again: after a roll back that did
+// not finish (back, so the ended fix-up shows again) or for a new fix-up.
+func (b *guestFixBoard) Release(hyperVID string, back bool) {
+	id := b.key(hyperVID)
+	b.mu.Lock()
+	before, held := b.held[id]
+	delete(b.held, id)
+	if back && before != nil {
+		if item := b.items[b.key(before.VM)]; item != nil && item.RolledBack {
+			b.items[b.key(before.VM)] = before
+		}
+	}
+	b.mu.Unlock()
+	if held {
+		b.save()
+	}
+}
+
+// Held says whether a new VM is or was rolled back.
+func (b *guestFixBoard) Held(hyperVID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.heldLocked(hyperVID)
+}
+
+func (b *guestFixBoard) heldLocked(hyperVID string) bool {
+	_, held := b.held[b.key(hyperVID)]
+	return held && b.key(hyperVID) != ""
 }
 
 // OnEnded sets what gets each finished fix-up.
@@ -302,6 +364,13 @@ func (b *guestFixBoard) save() {
 func (b *guestFixBoard) key(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 func (b *guestFixBoard) Set(status guestFixStatus) {
+	b.mu.Lock()
+	if b.heldLocked(status.HyperVID) {
+		b.held[b.key(status.HyperVID)] = &status
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
 	before := b.stateOf(status.VM)
 	b.set(status)
 	b.save()
@@ -350,6 +419,16 @@ func (b *guestFixBoard) Forget(name string) {
 func (b *guestFixBoard) Update(name, state, message string) {
 	b.mu.Lock()
 	item := b.items[b.key(name)]
+	if item != nil && b.heldLocked(item.HyperVID) {
+		// Kept beside the board, for a roll back that doesn't finish.
+		if kept := b.held[b.key(item.HyperVID)]; kept != nil {
+			kept.State, kept.Message = state, message
+			if state != guestFixWaiting && state != guestFixRunning {
+				kept.Finished = time.Now().UTC()
+			}
+		}
+		item = nil
+	}
 	before := ""
 	var after guestFixStatus
 	if item != nil {
