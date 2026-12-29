@@ -2,6 +2,18 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.122 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.122](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.122) | [52508244703](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52508244703) | `df39cfe3b59d7469e68b6cd07d6a0120be0dcc7e4416add9031cbdcf1cef8e8f` |
+
+Published 2026-12-29 at 11:22 UTC from commit `7f640cd`. The application has 54,489,896 bytes. The update feed gives 3.6.122, and the downloaded file has the checksum above. The published-upgrade check (run 52509990949) passed.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed previews (runs 52492502460 and 52500871305).** "Take out of the plan" asked first and a moved VM kept "Cut over". It couldn't be chosen again until its roll back, and a VM that was never moved could. A normal cutover with scripts, and the virtual TPM reading of the host check, passed.
+- **Not tested: the app on a real Windows Server 2012 or 2012 R2.** That part of rule 609 has only automatic tests.
+
 ## 3.6.121 published verification
 
 | Version | Release run | SHA-256 |

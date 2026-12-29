@@ -786,6 +786,9 @@ type mbSummary struct {
 	// NotStarted are the failed ones whose cutover was refused before it
 	// changed anything.
 	NotStarted int `json:"notStarted,omitempty"`
+	// Stopped are the failed ones whose cutover stopped before the old VM
+	// was shut down (mbCutoverStopped).
+	Stopped int `json:"stopped,omitempty"`
 	// RolledBack VMs are not cut over any more: the old VM runs again.
 	RolledBack int `json:"rolledBack,omitempty"`
 }
@@ -812,6 +815,8 @@ func mbSummarize(plan *mbPlan) mbSummary {
 			s.Failed++
 			if mbCutoverNotStarted(vm.Error) {
 				s.NotStarted++
+			} else if mbCutoverStopped(vm) {
+				s.Stopped++
 			}
 		}
 		if !vm.CutoverAt.IsZero() && vm.State != mbDone {
