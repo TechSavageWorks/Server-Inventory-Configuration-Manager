@@ -209,9 +209,9 @@ func mbSizeWarnings(m vmMachine, s *mbSize) []string {
 // mbSizeText says the size in plain words.
 func mbSizeText(m vmMachine, s *mbSize) string {
 	sized, dyn := mbSized(m, s)
-	text := fmt.Sprintf("%s of memory and %d processors", vmMemText(sized.MemoryMB), max1(sized.CPUs))
+	text := fmt.Sprintf("%s of memory and %s", vmMemText(sized.MemoryMB), vmPlural(max1(sized.CPUs), "processor", "processors"))
 	if dyn != nil {
-		text = fmt.Sprintf("%s of memory at startup (dynamic, %s to %s) and %d processors", vmMemText(sized.MemoryMB), vmMemText(dyn.MinMB), vmMemText(dyn.MaxMB), max1(sized.CPUs))
+		text = fmt.Sprintf("%s of memory at startup (dynamic, %s to %s) and %s", vmMemText(sized.MemoryMB), vmMemText(dyn.MinMB), vmMemText(dyn.MaxMB), vmPlural(max1(sized.CPUs), "processor", "processors"))
 	}
 	return text
 }
@@ -262,7 +262,7 @@ func (r *mbRunner) SetSize(id string, vmIDs []string, size mbSize) ([]string, er
 				parts = append(parts, "dynamic memory")
 			}
 			if size.CPUs > 0 {
-				parts = append(parts, fmt.Sprintf("%d processors", size.CPUs))
+				parts = append(parts, vmPlural(size.CPUs, "processor", "processors"))
 			}
 			r.logFor(vm.Name, "Size on Hyper-V: "+strings.Join(parts, ", ")+" (chosen in the plan; the old VM is not changed).")
 		}
@@ -315,8 +315,17 @@ func mbHyperVPlanFor(m vmMachine, vm *mbVM, networks []vmNetwork, options vmHype
 
 // mbSizeNotes says whether the VM the host created has the size chosen in
 // the plan. made.MadeSize is what the host reported, never what the plan
-// asked for, so a size lost on the way is found (rule 624).
-func mbSizeNotes(m vmMachine, chosen *mbSize, made *vmHyperVPlan) []string {
+// asked for, so a size lost on the way is found (rule 624). The answer goes
+// to the VM's notes and its Log.
+func mbSizeNotes(m vmMachine, chosen *mbSize, made *vmHyperVPlan, log func(string)) []string {
+	notes := mbSizeCheck(m, chosen, made)
+	for _, note := range notes {
+		log(note)
+	}
+	return notes
+}
+
+func mbSizeCheck(m vmMachine, chosen *mbSize, made *vmHyperVPlan) []string {
 	if chosen.empty() || made == nil {
 		return []string{}
 	}
@@ -334,9 +343,9 @@ func mbSizeNotes(m vmMachine, chosen *mbSize, made *vmHyperVPlan) []string {
 	if same {
 		return []string{"Checked on the host: the new VM has the size chosen in the plan, " + want + "."}
 	}
-	got := fmt.Sprintf("%s of memory and %d processors", vmMemText(memory>>20), cpus)
+	got := fmt.Sprintf("%s of memory and %s", vmMemText(memory>>20), vmPlural(cpus, "processor", "processors"))
 	if dynamic == 1 {
-		got = fmt.Sprintf("%s of memory at startup (dynamic, %s to %s) and %d processors", vmMemText(memory>>20), vmMemText(min>>20), vmMemText(max>>20), cpus)
+		got = fmt.Sprintf("%s of memory at startup (dynamic, %s to %s) and %s", vmMemText(memory>>20), vmMemText(min>>20), vmMemText(max>>20), vmPlural(cpus, "processor", "processors"))
 	}
 	return []string{"Check the size of the new VM: the plan asks for " + want + ", but it has " + got + ". Shut the new VM down, then set its size in Hyper-V Manager."}
 }

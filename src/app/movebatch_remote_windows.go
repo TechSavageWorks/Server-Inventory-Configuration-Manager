@@ -195,7 +195,7 @@ func (t *mbHostTarget) remoteCreate(ctx context.Context, plan *mbPlan, vm *mbVM,
 	if err := a.hvRemoteCreatePlanned(ctx, hv, node, hyperV, result, log); err != nil {
 		return "", nil, err
 	}
-	notes := mbSizeNotes(m, vm.Size, hyperV)
+	notes := mbSizeNotes(m, vm.Size, hyperV, log)
 	if result.HyperV != nil {
 		result.HyperV.Notes = "Moved by the migration plan " + plan.Name + " in Server Inventory and Migration Manager."
 		if result.HyperV.ClusterResult != "" {

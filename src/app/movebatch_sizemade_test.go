@@ -16,7 +16,7 @@ func TestTheNewVMsSizeIsCompared(t *testing.T) {
 		want string
 	}{
 		{nil, "805306368 2 0 536870912 1099511627776", ""},
-		{fixed, "1073741824 1 0 536870912 1099511627776", "Checked on the host"},
+		{fixed, "1073741824 1 0 536870912 1099511627776", "in the plan, 1.0 GB of memory and 1 processor."},
 		{fixed, "805306368 2 0 536870912 1099511627776", "but it has 768 MB of memory and 2 processors"},
 		{dynamic, "1073741824 2 1 536870912 2147483648", "Checked on the host"},
 		{dynamic, "1073741824 2 0 536870912 1099511627776", "but it has 1.0 GB of memory and 2 processors"},
@@ -25,7 +25,11 @@ func TestTheNewVMsSizeIsCompared(t *testing.T) {
 	} {
 		made := &vmHyperVPlan{}
 		made.noteReport(vmSizeMade + " " + c.made)
-		notes := strings.Join(mbSizeNotes(m, c.size, made), "\n")
+		logged := []string{}
+		notes := strings.Join(mbSizeNotes(m, c.size, made, func(line string) { logged = append(logged, line) }), "\n")
+		if strings.Join(logged, "\n") != notes {
+			t.Errorf("the Log says %q, the notes %q", logged, notes)
+		}
 		if (c.want == "") != (notes == "") || !strings.Contains(notes, c.want) {
 			t.Errorf("%+v made %q: %q", c.size, c.made, notes)
 		}

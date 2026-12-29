@@ -804,3 +804,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [622](rules/621-630.md#rule-622) | A window refuses what Start would refuse, and Review names every choice |
 | [623](rules/621-630.md#rule-623) | A new plan keeps everything chosen for its VMs |
 | [624](rules/621-630.md#rule-624) | The new VM is created from the plan that was checked, and its size is read back |
+| [625](rules/621-630.md#rule-625) | What the new host can't give a VM is said in Review, by name |
