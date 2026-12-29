@@ -382,7 +382,7 @@ function Read-OneHost {
             if ((Get-VmGuid $processor.InstanceID) -eq $guid -and $processor.InstanceID -notlike '*Snapshot*') { $vm.cpus = [int]$processor.VirtualQuantity; break }
         }
         foreach ($memory in $memories) {
-            if ((Get-VmGuid $memory.InstanceID) -eq $guid) { $vm.memoryMB = [int64]$memory.VirtualQuantity; $vm.dynamicMemory = [bool]$memory.DynamicMemoryEnabled; $vm.memoryLimitMB = [int64]$memory.Limit; break }
+            if ((Get-VmGuid $memory.InstanceID) -eq $guid) { $vm.memoryMB = [int64]$memory.VirtualQuantity; $vm.dynamicMemory = [bool]$memory.DynamicMemoryEnabled; $vm.memoryLimitMB = [int64]$memory.Limit; $vm.memoryMinMB = [int64]$memory.Reservation; $vm.memoryBuffer = [int]$memory.TargetMemoryBuffer; $vm.memoryWeight = [int]$memory.Weight; break }
         }
         foreach ($item in $security) {
             if ((Get-VmGuid $item.InstanceID) -eq $guid) { $vm.tpm = [bool]$item.TpmEnabled; $vm.shielded = [bool]$item.ShieldingRequested; break }

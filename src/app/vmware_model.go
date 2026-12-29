@@ -307,6 +307,12 @@ type vmMachine struct {
 	IntegrationServices string `json:"integrationServices,omitempty"`
 	IntegrationVersion  string `json:"integrationVersion,omitempty"`
 	DynamicMemory       bool   `json:"dynamicMemory,omitempty"`
+	// The range of its Dynamic Memory, its buffer in percent and its weight
+	// (0 to 10000); 0 when the host was read by an older version.
+	MemoryMinMB  int64 `json:"memoryMinMb,omitempty"`
+	MemoryMaxMB  int64 `json:"memoryMaxMb,omitempty"`
+	MemoryBuffer int   `json:"memoryBuffer,omitempty"`
+	MemoryWeight int   `json:"memoryWeight,omitempty"`
 	// CopyPath is how a HyperCore VM is copied without an agent
 	// ("export" when the cluster was read with an export share,
 	// kvmsource_resthost.go).
@@ -563,7 +569,7 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		}
 	}
 	if hyperV && target == vmTargetHyperV {
-		add(vmSeverityInfo, "already-hyperv", "The VM already runs on Hyper-V.", "Move it with Hyper-V live migration, storage migration, or export and import, which keep its configuration. Copy its disks with Convert disk images only to rebuild it on a different host by hand.")
+		add(vmSeverityInfo, "already-hyperv", "The VM already runs on Hyper-V.", "New migration copies it to another host while it runs and shuts it down only for the cutover. Between hosts that support it, Hyper-V live migration is another way and needs no shutdown.")
 	}
 
 	// Guest operating system support.

@@ -174,6 +174,8 @@ type hypervTracking struct {
 	tag string
 	// why explains, for the log, why disks are read in full.
 	why string
+	// off is set when the VM is off, so this round keeps no reference point.
+	off bool
 }
 
 // limitFor returns the RCT ID to read this disk's changes from, or "" with
@@ -184,6 +186,8 @@ func (t *hypervTracking) limitFor(disk hypervDiskRef, state *vmCopyState) (strin
 		return "", "this host offers no Hyper-V change tracking"
 	case t.why != "":
 		return "", t.why
+	case t.record == nil && t.off:
+		return "", "the VM is off, and Hyper-V keeps a change tracking reference point only while a VM runs"
 	case t.record == nil:
 		return "", "no change tracking reference point is kept yet (this round keeps one)"
 	case !strings.HasSuffix(strings.ToLower(disk.Path), ".vhdx"):
@@ -438,6 +442,7 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 // point: whatever is written after this read was also written after the
 // reference point, so changes since it still cover everything the copy lacks.
 func (t *hypervTracking) offTag() {
+	t.off = true
 	if t.tracker != nil && t.record != nil {
 		t.tag = hypervRCTTag(t.record.Checkpoint)
 	}
