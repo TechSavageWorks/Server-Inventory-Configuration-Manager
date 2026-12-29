@@ -11420,7 +11420,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
 <dialog class="shortcuts-dialog pt-dialog" id="szDialog" aria-labelledby="szTitle">
   <div class="shortcuts-head"><h2 id="szTitle">Size on Hyper-V</h2><button class="secondary-button" id="szClose" type="button">Close</button></div>
   <div class="about-body">
-    <div class="helper" id="szSource">Reading what the VM has on VMware…</div>
+    <div class="helper" id="szSource">Reading what the old VM has…</div>
     <div class="mp-three field-row">
       <label class="vm-field">Memory (GB)<input type="text" id="szMemory" inputmode="decimal" maxlength="7" autocomplete="off" spellcheck="false"></label>
       <label class="vm-field">Processors<input type="text" id="szCpus" inputmode="numeric" maxlength="3" autocomplete="off" spellcheck="false"></label>
@@ -12176,7 +12176,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Opens New migration with these VMs ticked (those that can move), so a
   // migration can start from what Discovery shows.
   function nwStartWithVMs(ids){
-    nw.source='vms';nw.target='';nw.method='';nw.filled='';nw.reached=0;nw.step=0;nw.picks={};
+    nw.source='vms';nw.target='';nw.method='';nw.filled='';nw.filter='';nw.reached=0;nw.step=0;nw.picks={};
     var used=nwInPlans();vmGroupPick(ids).forEach(function(id){var vm=vmFind(id);if(vm&&!nwPickWhy(vm,used)){nw.picks[id]=true;}});
     showTool('wizard');renderNw();
   }
@@ -23007,7 +23007,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Review names the choice for the old VM's name either way (rule 599).
   function nwOldNameText(o){if(nwInvType()!=='vmware'&&nwInvType()!=='hyperv'){return '';}if(!o.markSource){return ', old VM keeps its name';}var h=Number(o.renameAfterHours)||0;return ', old VM renamed MIGRATED '+(h?mpRenameWindowText(h)+' after cutover':'after cutover');}
   // What Review of New migration says about the IP settings (rule 590).
-  function nwFixText(o){var held=vmwareState()&&vmwareState().guestAuto;return o.fixUpOffline||(held&&held.hasPassword)?', IP settings put back automatically':', IP settings not put back until you enter a guest administrator account';}
+  function nwFixText(o){var held=vmwareState()&&vmwareState().guestAuto;return o.fixUpOffline!==false||(held&&held.hasPassword)?', IP settings put back automatically':', IP settings not put back until you enter a guest administrator account';}
   // What the cutover box says about the chosen VMs besides what it does.
   function vmCutNotes(ids){return [vmOffNetworkText(ids),vmNoFixText(ids)].filter(Boolean);}
   function vmSwitchFor(network,hostSwitches){var map=vmArr(vmPlan&&vmPlan.networks).filter(function(m){return m.source===network;})[0],name=map&&trimText(map.targetName);if(name){return {name:name,auto:false};}if(map&&map.notConnected){return null;}
@@ -24159,7 +24159,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     panel.appendChild(ul);box.appendChild(panel);
   }
   function vmBulkToPlans(ids){
-    if(mpNotHere()){nwStartWithVMs(ids);return;}
+    if(mpNotHere()){nwStartWithVMs(ids);nwNotHereNote();return;}
     showTool('plans');mpEditing={};mpPicks={};mpListReset();ids.forEach(function(id){mpPicks[id]=true;});mpFillForm(null);
     var waves={};ids.forEach(function(id){var p=vmPlanEntry(id);if(p&&p.wave>0&&!p.hold&&!p.exclude){waves[p.wave]=1;}});var keys=Object.keys(waves);
     if(keys.length===1&&vmPlan){byId('mpName').value=vmWaveTitle(Number(keys[0])).slice(0,100);}
@@ -38696,8 +38696,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(nwRemote()){var hvr=nwHvr();
       if(!hvr){add('block','Connect to the Hyper-V host or cluster (in Where).','where');}
       else{add(hvr.info.supported?'ok':'block',hvr.info.supported?'This computer ('+vmComputer()+') runs the migration and is connected to '+nwHvrName()+(hvr.user?' as '+hvr.user:' with your current sign-in'+(latestState&&latestState.signedInAccount?' ('+latestState.signedInAccount+')':''))+'. The VMs are created on '+(nw.node||hvr.info.computer)+'. Keep this application open here.':(hvr.info.support||'That host cannot receive the VMs.'),hvr.info.supported?'':'where');
-        var hostNames=Object.create(null);vmArr(hvr.info.vms).forEach(function(n){hostNames[String(n).toLowerCase()]=1;});var taken=picked.filter(function(vm){return hostNames[String(vm.name).toLowerCase()];});
-        if(taken.length){add('block',taken.map(function(vm){return vm.name;}).join(', ')+' already '+(taken.length===1?'exists':'exist')+' on '+nwHvrName()+'. Rename or remove '+(taken.length===1?'it':'them')+' there, or take '+(taken.length===1?'it':'them')+' out in What.','what');}
+        var hostNames=Object.create(null);vmArr(hvr.info.vms).forEach(function(n){hostNames[String(n).toLowerCase()]=1;});// The new VM of a finished move is the server now: it is never called in the way (fault 235).
+        var taken=picked.filter(function(vm){return hostNames[String(vm.name).toLowerCase()]&&!used[vm.id]&&!vmCutOverBy(vm);});
+        if(taken.length){add('block',taken.map(function(vm){return vm.name;}).join(', ')+' already '+(taken.length===1?'exists':'exist')+' on '+nwHvrName()+'. Take '+(taken.length===1?'it':'them')+' out in What, or, if '+(taken.length===1?'the VM there is another server':'the VMs there are other servers')+', rename '+(taken.length===1?'that one':'those')+' first.','what');}
 }
     }else{
       add(v.hyperVHere?'ok':'block',v.hyperVHere?'This computer ('+vmComputer()+') is a Hyper-V host: the VMs are created here.':'This computer ('+vmComputer()+') is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.');
@@ -42833,9 +42834,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       body:{action:'startSmaller',id:planId,vmIds:[vmId],node:node,size:size},after:after});
   }
   // Size on Hyper-V (movebatch_size.go): memory, dynamic memory and
-  // processors of the new VM only; empty keeps the VMware sizes.
+  // processors of the new VM only; empty keeps the old VM's sizes.
   var sz={plan:'',vm:'',name:'',server:'',src:null,size:null,onSave:null,timer:0,seq:0};
-  function szText(size){if(!size){return 'the same as on VMware';}var b=[];if(size.memoryMB){b.push(plGB(size.memoryMB)+' of memory');}if(size.dynamic){b.push('dynamic memory'+(size.minMB||size.maxMB?' ('+(size.minMB?plGB(size.minMB):'default')+' to '+(size.maxMB?plGB(size.maxMB):'default')+')':''));}if(size.cpus){b.push(size.cpus+' processor'+(size.cpus===1?'':'s'));}return b.join(', ')||'the same as on VMware';}
+  function szText(size){if(!size){return 'the same as the old VM';}var b=[];if(size.memoryMB){b.push(plGB(size.memoryMB)+' of memory');}if(size.dynamic){b.push('dynamic memory'+(size.minMB||size.maxMB?' ('+(size.minMB?plGB(size.minMB):'default')+' to '+(size.maxMB?plGB(size.maxMB):'default')+')':''));}if(size.cpus){b.push(size.cpus+' processor'+(size.cpus===1?'':'s'));}return b.join(', ')||'the same as the old VM';}
   function szFill(size){byId('szMemory').value=size&&size.memoryMB?String(Math.round(size.memoryMB/1024*100)/100):(sz.src?String(Math.round(sz.src.memoryMB/1024*100)/100):'');byId('szCpus').value=size&&size.cpus?String(size.cpus):(sz.src?String(sz.src.cpus):'');byId('szDynamic').checked=!!(size&&size.dynamic);byId('szMin').value=size&&size.minMB?String(Math.round(size.minMB/1024*100)/100):'';byId('szMax').value=size&&size.maxMB?String(Math.round(size.maxMB/1024*100)/100):'';szDynSync();}
   function szDynSync(){var on=byId('szDynamic').checked;byId('szMin').disabled=!on;byId('szMax').disabled=!on;}
   function szRead(){
@@ -42850,7 +42851,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function szGBText(mb){return String(Math.round(mb/1024*100)/100);}
   function szOpen(o){
     sz={plan:o.plan||'',vm:o.vm,name:o.name||'the VM',server:o.server||'',src:o.source||null,size:o.size||null,onSave:o.onSave||null,timer:0,seq:0};
-    byId('szTitle').textContent='Size of '+sz.name+' on Hyper-V';byId('szWhy').textContent='';byId('szWarn').textContent='';byId('szSource').textContent=sz.src?'On VMware: '+plGB(sz.src.memoryMB)+' of memory and '+sz.src.cpus+' processors.':'Reading what '+sz.name+' has on VMware…';
+    byId('szTitle').textContent='Size of '+sz.name+' on Hyper-V';byId('szWhy').textContent='';byId('szWarn').textContent='';byId('szSource').textContent=sz.src?'The old VM has '+plGB(sz.src.memoryMB)+' of memory and '+sz.src.cpus+' processors.':'Reading what the old VM '+sz.name+' has…';
     szFill(sz.size);var d=byId('szDialog');if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}byId('szMemory').focus();szCheck(true);
   }
   function szClose(){clearTimeout(sz.timer);var d=byId('szDialog');if(d.close){d.close();}else{d.removeAttribute('open');}}
@@ -42863,10 +42864,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         if(seq!==sz.seq){return;}
         if(err){byId('szWhy').textContent=err;return;}
         var first=!sz.src;sz.src=data&&data.source||sz.src;if(sz.src){byId('szSource').textContent='Now: '+plGB(sz.src.memoryMB)+' of memory and '+sz.src.cpus+' processors. On Hyper-V: '+(data.text||'')+'.';}
-        if(first&&sz.src&&trimText(byId('szMemory').value)===''){szFill(sz.size);}
+        // A size saved for one of the two leaves the other empty until now.
+        if(first&&sz.src){[['szMemory',szGBText(sz.src.memoryMB)],['szCpus',String(sz.src.cpus)]].forEach(function(x){if(trimText(byId(x[0]).value)===''){byId(x[0]).value=x[1];}});}
         var dy=data&&data.dynamic;if(dy){byId('szMin').placeholder=dy.minMB?szGBText(dy.minMB)+' (suggested)':'';byId('szMax').placeholder=dy.maxMB?szGBText(dy.maxMB)+' (suggested)':'';}
         warn.textContent='';var w=vmArr(data&&data.warnings);warn.className='sz-warn'+(w.length?'':' ok');
-        if(!w.length){warn.appendChild(el('li','',szEmpty(size)?'The new VM gets the same size as on VMware.':'Nothing to watch for at this size.'));}
+        if(!w.length){warn.appendChild(el('li','',szEmpty(size)?'The new VM gets the same size as the old one.':'Nothing to watch for at this size.'));}
         w.forEach(function(t){warn.appendChild(el('li','',t));});});
     },now===true?0:250);
   }
@@ -44061,9 +44063,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpChoosePlan(id,save){if(!id){return;}if(mpState&&id!==MP_ALL&&!vmArr(mpState.plans).some(function(x){return x.id===id;})){return;}mpSelected=id;mpEditing=null;mpRowsChosen={};mpFilter='';if(save){place.pick.plan=id;placeSave();}if(mpState){renderMp();}}
   // This form creates VMs on this computer only. Elsewhere a plan starts in
   // New migration, where the Hyper-V host is chosen (fault 232).
+  function nwNotHereNote(){notice('This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.');}
   function mpNotHere(){var here=(vmwareState()||{}).hyperVHere;return here===false||(here===undefined&&!!mpState&&mpState.hyperVHere===false);}
   byId('mpNewButton').addEventListener('click',function(e){
-    if(mpNotHere()){nwStartWith('vms');notice('This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.');return;}
+    // A new plan starts empty: ticks left from an earlier one would move a VM
+    // nobody chose. That one stays under Left unfinished.
+    if(mpNotHere()){nwReset();nwStartWith('vms');nwNotHereNote();return;}
     {mpEditing={};mpPicks={};mpListReset();mpFillForm(null);if(!vmInventory&&!vmInvLoading){loadVmInventory(0);}renderMp();byId('mpName').focus();}
   });
   byId('mpStartMode').addEventListener('change',function(){byId('mpStartAtField').classList.toggle('hidden',byId('mpStartMode').value!=='at');});
