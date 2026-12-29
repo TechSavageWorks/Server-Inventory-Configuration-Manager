@@ -217,7 +217,7 @@ const cfmAlert = "\x00alert:"
 
 // confirmTo is planConfirm for another route (the role checks' own
 // confirmations post /api/rolecheck).
-func (j *Jobs) confirmTo(path, title, button string, paras []string, understand string, body map[string]any) {
+func (j *Jobs) confirmTo(path, title, button string, paras []string, understand string, body map[string]any, more ...ui.Widget) {
 	if j.ctx == nil {
 		return
 	}
@@ -230,6 +230,7 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 		}
 		kids = append(kids, formHelp(p))
 	}
+	kids = append(kids, more...)
 	tick := typedAs(ui.NewConfirmTick(understand, nil), bodyExpected(body), "")
 	var closeFn, failed func()
 	status := newRefusalLine(j.ctx, j.api, j.onUI, func() { closeFn() })

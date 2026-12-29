@@ -180,7 +180,7 @@ func (j *Jobs) askLeftCheckpoint(r JobRow) {
 		return
 	}
 	cfmAskAlways(j.ctx, "Remove the checkpoint of an earlier copy", []string{
-		"Only do this when no other computer copies " + r.Name + " right now: its copy would end. Hyper-V merges the checkpoint into the disks while " + r.Name + " keeps running, then the copy starts again.",
+		"Only do this when no other computer copies " + r.Name + " right now: its copy would end. Hyper-V merges the checkpoint into the disks, whether " + r.Name + " runs or is off, then the copy starts again.",
 		`Only the checkpoint named "Server Inventory and Migration Manager copy" is removed. Other checkpoints stay.`,
 		cfmNames([]string{r.Name})}, "Remove and copy again", func() {
 		j.planPost(map[string]any{"action": "sync", "id": r.Plan, "vmIds": []string{r.VM}, "removeCheckpoint": true})
@@ -219,8 +219,12 @@ func (j *Jobs) askResumeCut(r JobRow) {
 			text = "Its cutover was scheduled for " + FmtWhen(v.CutoverMissed, j.Now(), false) + " and did not start. It starts now instead: "
 		}
 	}
+	var vms []string
+	if r.Kind == "plan" && r.VM != "" {
+		vms = []string{r.VM}
+	}
 	j.askRowAct(title, button, text+"its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.",
-		"I understand "+r.Name+" is shut down and moved now", r.Name, map[string]any{"action": "resumecutover", "keys": []string{r.Key}, "confirm": "1"})
+		"I understand "+r.Name+" is shut down and moved now", r.Name, map[string]any{"action": "resumecutover", "keys": []string{r.Key}, "confirm": "1"}, j.cutNotesBox(vms))
 }
 
 // askOldVM is the confirmation for the old VM of a job cut over before the
@@ -235,7 +239,7 @@ func (j *Jobs) askOldVM(r JobRow) {
 // askRowAct asks before a row's action is posted: with a tick box, or, when
 // understand is empty, with the question alone in every style. name is what
 // the typed style asks for.
-func (j *Jobs) askRowAct(title, button, text, understand, name string, body map[string]any) {
+func (j *Jobs) askRowAct(title, button, text, understand, name string, body map[string]any, more ...ui.Widget) {
 	if j.ctx == nil {
 		return
 	}
@@ -247,7 +251,7 @@ func (j *Jobs) askRowAct(title, button, text, understand, name string, body map[
 	status.Wrap = true
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel).Confirm(640)
+	d := ui.NewDrawer(title, ui.VBox(12, append(append([]ui.Widget{formHelp(text)}, more...), tick, status)...), run, cancel).Confirm(640)
 	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }
 	cancel.OnClick = func() { closeFn() }

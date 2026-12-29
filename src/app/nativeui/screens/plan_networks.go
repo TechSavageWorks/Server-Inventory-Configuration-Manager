@@ -78,7 +78,7 @@ func planNetText(n NetMap) string {
 // in it.
 func vlanName(name, vlan string) string {
 	t := " (VLAN " + vlan + ")"
-	if vlan == "" || vlan == "0" || strings.HasSuffix(name, t) {
+	if vlan == "" || vlan == "0" || strings.EqualFold(vlan, "none") || strings.HasSuffix(name, t) {
 		return name
 	}
 	return name + t

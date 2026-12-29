@@ -35,10 +35,10 @@ func TestOldVLANIsNamed(t *testing.T) {
 			trunk = n
 		}
 	}
-	if got := m.oldVLANText(lan); got != "The VMs on LAN have no VLAN now. The new VMs get VLAN 7, kept from an earlier plan." {
+	if got := m.oldVLANText(lan); got != "The new VMs on LAN get VLAN 7, kept from an earlier plan. They have no VLAN now." {
 		t.Error(got)
 	}
-	if got := m.oldVLANText(dmz); !strings.Contains(got, "have VLAN 20 now. The new VMs get VLAN 7") {
+	if got := m.oldVLANText(dmz); !strings.Contains(got, "get VLAN 7, kept from an earlier plan. They have VLAN 20 now.") {
 		t.Error(got)
 	}
 	if got := m.oldVLANText(trunk); got != "" {
@@ -82,7 +82,7 @@ func TestOldVLANIsNamed(t *testing.T) {
 		t.Error("19 with VMs are not the limit")
 	}
 	read(append(ps, `{"id":"p99","vms":[{"id":"y","name":"Y"}]}`))
-	if !m.plansFull() || !strings.HasPrefix(m.whyNot(1), "There are already 20 migrations.") || !strings.Contains(nwCheckText(m.checks()), "|plans") {
+	if !m.plansFull() || !strings.HasPrefix(m.whyNot(1), "There are already 20 migrations with VMs.") || !strings.Contains(nwCheckText(m.checks()), "|plans") {
 		t.Error("20 are the limit:", m.whyNot(1))
 	}
 }

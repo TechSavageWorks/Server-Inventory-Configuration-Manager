@@ -46,6 +46,16 @@ type SizeOpen struct {
 	Saved func()
 }
 
+// sizeTextWas is szText for a VM that had Dynamic Memory: a size that turns
+// it off says so.
+func sizeTextWas(s *VMSize, wasDynamic bool) string {
+	t := SizeText(s)
+	if s != nil && s.MemoryMB > 0 && wasDynamic && !s.Dynamic {
+		t = strings.Replace(t, " of memory", " of memory, fixed (dynamic memory is turned off)", 1)
+	}
+	return t
+}
+
 // SizeText is szText.
 func SizeText(s *VMSize) string {
 	if s == nil {
@@ -233,6 +243,16 @@ func (w *SizeWindow) read() (*VMSize, string) {
 		out.CPUs = c
 	}
 	if o := w.o.Source; o != nil {
+		// A box that still shows the old amount means exactly that amount, not
+		// the rounded one (rule 635).
+		for _, x := range []struct {
+			mb  *int
+			own int
+		}{{&out.MemoryMB, o.MemoryMB}, {&out.MinMB, o.MinMB}, {&out.MaxMB, o.MaxMB}} {
+			if *x.mb != 0 && szGB(*x.mb) == szGB(x.own) {
+				*x.mb = x.own
+			}
+		}
 		if o.memAsBefore(out) {
 			out.MemoryMB = 0
 			if o.Dynamic {

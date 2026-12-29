@@ -447,7 +447,7 @@ func (m *NewMigration) checks() []nwChk {
 		}
 	}
 	if m.plansFull() {
-		add("block", "There are already 20 migrations, the most this application keeps. Delete one whose VMs are all cut over, then come back: this setup stays filled in.", "plans", nil)
+		add("block", "There are already 20 migrations with VMs, the most this application keeps. Delete one whose VMs are all cut over, then come back: this setup stays filled in.", "plans", nil)
 	}
 	if m.cluster {
 		if nwOnCSV.MatchString(m.copyRoot) && nwOnCSV.MatchString(m.vmFolder) {
@@ -2051,7 +2051,7 @@ func (m *NewMigration) sizesText(picked []NwVM) string {
 			continue
 		}
 		if n++; n <= 6 {
-			out = append(out, vm.Name+": "+SizeText(s))
+			out = append(out, vm.Name+": "+sizeTextWas(s, nwSizeOf(vm).Dynamic))
 		}
 	}
 	if n == 0 {

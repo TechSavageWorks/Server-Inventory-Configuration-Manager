@@ -1003,7 +1003,7 @@ func (m *NewMigration) whyNot(step int) string {
 			return m.srvWhereWhy()
 		}
 		if m.plansFull() {
-			return "There are already 20 migrations. Delete a finished one in Plan settings first; this setup stays filled in."
+			return nwPlansFullText
 		}
 		if m.target == "here" && m.source == "vms" {
 			if !v.HyperVHere {
@@ -1080,6 +1080,9 @@ func (m *NewMigration) whyNot(step int) string {
 		}
 		if m.srvEnd() {
 			return m.srvHowWhy()
+		}
+		if m.plansFull() {
+			return nwPlansFullText
 		}
 	case 3:
 		if m.isBatchPlan() {

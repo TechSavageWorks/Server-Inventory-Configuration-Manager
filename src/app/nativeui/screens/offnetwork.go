@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	ui "serverinventory/src/app/nativeui"
 )
 
 // Adapters that are off on the old host stay off (rule 568).
@@ -226,6 +228,23 @@ func readCutNotes(api API, onUI func(func()), ids []string, say func([]string)) 
 			onUI(func() { say(t) })
 		}
 	}()
+}
+
+// cutNotesBox is vmCutNotes for a question that is one or more paragraphs: it
+// takes no room until the notes of ids are read.
+func (j *Jobs) cutNotesBox(ids []string) *ui.Box {
+	b := ui.VBox(12)
+	b.Hidden = true
+	if len(ids) > 0 {
+		readCutNotes(j.api, j.onUI, ids, func(t []string) {
+			for _, p := range t {
+				b.Children = append(b.Children, formHelp(p))
+			}
+			b.Hidden = false
+			j.relayout()
+		})
+	}
+	return b
 }
 
 // cutParas are a cutover question's paragraphs without the empty ones.

@@ -124,19 +124,36 @@ type PlanVMMore struct {
 		Message string `json:"message"`
 		Detail  string `json:"detail"`
 	} `json:"ha"`
-	HyperVID string   `json:"hyperVId"`
-	Notes    []string `json:"notes"`
-	OldVM    *struct {
-		Name       string `json:"name"`
-		PowerState string `json:"powerState"`
-		Fix        string `json:"fix"`
-		Checked    string `json:"checked"`
-		Lines      []struct {
-			Text string `json:"text"`
-			Warn bool   `json:"warn"`
-		} `json:"lines"`
-	} `json:"oldVM"`
-	Diag *PlanDiag `json:"diag"`
+	HyperVID string     `json:"hyperVId"`
+	Notes    []string   `json:"notes"`
+	OldVM    *PlanOldVM `json:"oldVM"`
+	Diag     *PlanDiag  `json:"diag"`
+}
+
+// PlanOldVM is what was last read of a cut-over VM's old VM (mbOldVM).
+type PlanOldVM struct {
+	// Source is hyperv for a VM on a Hyper-V host.
+	Source     string `json:"source"`
+	Name       string `json:"name"`
+	PowerState string `json:"powerState"`
+	Fix        string `json:"fix"`
+	Checked    string `json:"checked"`
+	Lines      []struct {
+		Text string `json:"text"`
+		Warn bool   `json:"warn"`
+	} `json:"lines"`
+}
+
+// oldNow is mpOldNow: a Hyper-V VM's reading has lines only while something
+// is wrong, and after a roll back the old VM is the one in use (rule 636).
+func (v *PlanVMMore) oldNow() *PlanOldVM {
+	if v == nil || v.OldVM == nil {
+		return nil
+	}
+	if o := v.OldVM; o.Source != "hyperv" || len(o.Lines) > 0 && !v.isRolledBack() {
+		return o
+	}
+	return nil
 }
 
 // PlanMore is a plan with its VMs as Jobs reads them.

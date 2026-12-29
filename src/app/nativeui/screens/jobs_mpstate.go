@@ -119,8 +119,8 @@ func (j *Jobs) askPlanCut(p *PlanMore, v *PlanVMMore) {
 			text = v.missedText(j.Now()) + " It starts again now: "
 		}
 	}
-	j.planConfirm(title, button, []string{text + "its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created."},
-		"I understand "+v.Name+" is shut down and moved now", map[string]any{"action": "resumeCutover", "id": p.ID, "vmIds": []string{v.ID}, "confirm": p.Name})
+	j.confirmTo("/api/plans", title, button, []string{text + "its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created."},
+		"I understand "+v.Name+" is shut down and moved now", map[string]any{"action": "resumeCutover", "id": p.ID, "vmIds": []string{v.ID}, "confirm": p.Name}, j.cutNotesBox([]string{v.ID}))
 }
 
 // canCut is mpCanCut.
@@ -380,7 +380,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 	// here; the result stays, with its report.
 	var notes []string
 	for _, n := range v.Notes {
-		if !acStaleNote(n, false, v.OldVM != nil) {
+		if !acStaleNote(n, false, v.oldNow() != nil) {
 			notes = append(notes, tcPlain(n))
 		}
 	}

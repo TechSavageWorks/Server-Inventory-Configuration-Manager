@@ -424,7 +424,7 @@ func (m *NewMigration) sizesBody() ui.Widget {
 		cur := "Same as now"
 		label := "Change size…"
 		if sz := m.sizes[vm.ID]; sz != nil {
-			cur, label = SizeText(sz), "Change…"
+			cur, label = sizeTextWas(sz, nwSizeOf(vm).Dynamic), "Change…"
 		}
 		var curL *ui.Label
 		curL = sizeCell(cur)
@@ -437,7 +437,7 @@ func (m *NewMigration) sizesBody() ui.Widget {
 			OpenSizeWindow(m.ctx, m.api, m.Post, SizeOpen{VM: vm.ID, Name: vm.Name, Server: server, Size: m.sizes[vm.ID], Source: nwSizeOf(vm), OnSave: func(s *VMSize) {
 				if s != nil {
 					m.sizes[vm.ID] = s
-					curL.Text, btn.Text = SizeText(s), "Change…"
+					curL.Text, btn.Text = sizeTextWas(s, nwSizeOf(vm).Dynamic), "Change…"
 				} else {
 					delete(m.sizes, vm.ID)
 					curL.Text, btn.Text = "Same as now", "Change size…"

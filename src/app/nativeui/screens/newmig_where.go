@@ -108,8 +108,8 @@ func (m *NewMigration) mapDefault(n nwNetwork) nwNet {
 	}
 	if entry != nil && strings.TrimSpace(entry.TargetVLAN) != "" {
 		out.VLAN = entry.TargetVLAN
-	} else if n.VLAN != "" && n.VLAN != "0" {
-		out.VLAN = n.VLAN
+	} else {
+		out.VLAN = oneVLAN(n.VLAN)
 	}
 	return out
 }
@@ -640,6 +640,16 @@ func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
 
 var nwVLANNumber = regexp.MustCompile(`(?i)^(none|\d{1,4})$`)
 
+// oneVLAN is nwNetVlan: a network's VLAN when it is one number from 1 to 4094.
+// "None", a trunk's range or 4095 is no VLAN a new VM can be given.
+func oneVLAN(v string) string {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 1 || n > 4094 {
+		return ""
+	}
+	return strconv.Itoa(n)
+}
+
 // oldVLAN is nwOldVlan: a VLAN kept from an earlier plan that is not the one
 // these VMs have now, said in Where and in Review (rule 632). "" is none.
 func (m *NewMigration) oldVLAN(n nwNetwork) (now, next string, ok bool) {
@@ -672,7 +682,7 @@ func (m *NewMigration) oldVLANText(n nwNetwork) string {
 		}
 		return "VLAN " + v
 	}
-	return "The VMs on " + n.Name + " have " + name(now) + " now. The new VMs get " + name(next) + ", kept from an earlier plan."
+	return "The new VMs on " + n.Name + " get " + name(next) + ", kept from an earlier plan. They have " + name(now) + " now."
 }
 
 func (m *NewMigration) oldVLANButton(n nwNetwork) *ui.Button {
@@ -688,6 +698,9 @@ func (m *NewMigration) oldVLANButton(n nwNetwork) *ui.Button {
 		m.rerender()
 	})
 }
+
+// nwPlansFullText is nwPlansFullText.
+const nwPlansFullText = "There are already 20 migrations with VMs. Delete a finished one in Plan settings first; this setup stays filled in."
 
 // plansFull is nwPlansFull: as many migrations as the application keeps
 // (mbMaxPlans); one without VMs does not count.

@@ -473,7 +473,7 @@ func (c *acCtx) oldWhere() string {
 	if c.r.Source == "hyperv" {
 		return "the old Hyper-V host"
 	}
-	if o := c.v.OldVM; o != nil {
+	if o := c.v.oldNow(); o != nil {
 		if strings.Contains(o.Name, "MIGRATED-DO-NOT-POWER-ON-") {
 			return "Proxmox VE"
 		}
@@ -491,12 +491,21 @@ func (c *acCtx) oldWhere() string {
 	return "vCenter"
 }
 
+// oldHvAsk is mpOldAsk: what stopping an old Hyper-V VM does.
+func oldHvAsk(o *PlanOldVM, name string) []string {
+	if o.PowerState == "poweredOn" {
+		return []string{"Shuts down the old Hyper-V VM " + o.Name + " and stops it from starting with its host. Its disks are kept, and Roll back can still start it.",
+			"Do this only when people work on the new VM " + name + ". Anything saved on the old VM since it started again is not on the new one."}
+	}
+	return []string{"The old Hyper-V VM " + o.Name + " stays off, also when its host restarts. Nothing else changes. Roll back turns its automatic start on again."}
+}
+
 func (c *acCtx) oldItem() *acItem {
 	if c.move != nil && !c.oldStep() {
 		return nil
 	}
 	it := &acItem{key: "oldvm", label: "Old VM retired"}
-	o, ow := c.v.OldVM, c.oldWhere()
+	o, ow := c.v.oldNow(), c.oldWhere()
 	onWhere, mig := "on "+ow, "MIGRATED - DO NOT POWER ON"
 	if ow == "vCenter" {
 		onWhere = "in vCenter"
@@ -516,6 +525,21 @@ func (c *acCtx) oldItem() *acItem {
 			}
 		}
 		switch {
+		case o.Source == "hyperv" && o.Fix != "":
+			on := o.PowerState == "poweredOn"
+			it.state = "warn"
+			if len(warn) > 0 {
+				it.text = warn[0]
+			}
+			tip, ask := "Sets the automatic start of the old VM to nothing", cfmAsk
+			if on {
+				it.state, tip, ask = "fail", "Asks the old VM to shut down and keeps it from starting with its host", cfmAskAlways
+			}
+			fix, text := o.Fix, oldHvAsk(o, c.name)
+			it.action = &acAction{label: fix, key: "oldvm|" + c.name, title: tip,
+				fn: func() {
+					ask(c.j.ctx, fix+"?", text, fix, func() { c.post(map[string]any{"action": "oldvm"}) })
+				}}
 		case o.PowerState == "poweredOn":
 			it.state, it.text, it.action = "fail", "The old VM is powered on again. Turn it off "+onWhere+" so the two never run together.", check("Check the old VM again")
 		case o.Fix != "":
@@ -1132,7 +1156,7 @@ func (c *acCtx) detailNames() []string {
 func (c *acCtx) notes() []string {
 	var out []string
 	for _, n := range c.v.Notes {
-		if !acStaleNote(n, c.fx != nil, c.v.OldVM != nil) {
+		if !acStaleNote(n, c.fx != nil, c.v.oldNow() != nil) {
 			out = append(out, n)
 		}
 	}
@@ -1367,7 +1391,7 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 // oldPart says whether Details has an Old VM part: something was read of it,
 // or vCenter can be asked. Move VMs' own cutover has no plan to read it for.
 func (c *acCtx) oldPart() bool {
-	return c.move == nil && (c.v.OldVM != nil || !c.noVCenter())
+	return c.move == nil && (c.v.oldNow() != nil || !c.noVCenter())
 }
 
 // oldLines is Details' Old VM part: what was last read of it, and reading
@@ -1375,7 +1399,7 @@ func (c *acCtx) oldPart() bool {
 func (c *acCtx) oldLines(note func(string, ui.Tone) *ui.Label) []ui.Widget {
 	j := c.j
 	var old []ui.Widget
-	if o := c.v.OldVM; o != nil {
+	if o := c.v.oldNow(); o != nil {
 		for _, l := range o.Lines {
 			tone := ui.ToneText
 			if l.Warn {
