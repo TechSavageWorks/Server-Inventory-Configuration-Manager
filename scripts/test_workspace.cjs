@@ -8217,6 +8217,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('[data-nw-pick="vm-sql01"]').check();
   await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="here"]').click();
   await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption('Isolated');
+  // The source read again meanwhile changes nothing here (rule 620).
+  await f.page.locator('#nwCopyRoot').fill('F:\\Moves');f.vm.inventory.collectedAt='2026-12-29T10:00:00Z';f.state.vmware.inventorySerial=2;
+  await f.page.waitForTimeout(3000);
+  assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"]').inputValue(),'Isolated');assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'F:\\Moves','the folder stays');
   await f.page.locator('#nwNext').click();
   assert(await f.page.locator('#nwSaveDraft').isVisible(),'Save for later sits in the footer');
   // Cutover actions belong to the setup (rule 620).
@@ -8230,6 +8234,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(named.state.target,'here');assert.equal(named.state.net['VM-Servers'].sw,'Isolated');
   const text=JSON.stringify(f.wizardDrafts.posts);for(const k of ['"confirm"','"code"','assword','"busy"','thumbprint','serviceMap','noStops']){assert(!text.includes(k),'a draft never carries '+k);}
   assert(named.summary.includes('2 VMs'),named.summary);
+  f.vm.inventory.collectedAt='2026-12-29T11:00:00Z';f.state.vmware.inventorySerial=3;
   await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));await f.page.keyboard.press('Alt+2');
   await f.page.waitForSelector('[data-nw-draft]');
   await f.page.screenshot({path:out+'/new-migration-saved-1440x1000.png'});
@@ -8241,7 +8246,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwBack').click();await f.page.locator('#nwBack').click();
   
   // The networks too: the first look at Where put the defaults back (rule 620).
-  await f.page.locator('#nwNext').click();assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"]').inputValue(),'Isolated','the chosen switch came back');await f.page.locator('#nwBack').click();
+  await f.page.locator('#nwNext').click();assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"]').inputValue(),'Isolated','the chosen switch came back');assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'F:\\Moves','the folder came back');await f.page.locator('#nwBack').click();
   assert(await f.page.locator('[data-nw-pick="vm-app01"]').isChecked()&&await f.page.locator('[data-nw-pick="vm-sql01"]').isChecked(),'the ticks came back');
   // A VM gone since the save stops the walk at What.
   f.wizardDrafts.list.push({id:'wd-gone',name:'Gone VM',saved:new Date().toISOString(),step:3,source:'vms',summary:'1 VM',state:{source:'vms',picks:{'vm-nothere':true},target:'here',net:{}}});

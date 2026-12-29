@@ -38605,10 +38605,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function nwFillDefaults(){
     // Fill the folders, cluster choice and network map once per target.
     var hvr=nwHvr();if(nwRemote()&&!hvr){return;}
-    var key=nw.source+'|'+nw.target+'|'+(vmInvKeyOf(vmInventory))+'|'+(hvr?String(hvr.host).toLowerCase():'');if(nw.filled===key){return;}nw.filled=key;
+    var key=nw.source+'|'+nw.target+'|'+(vmInvKeyOf(vmInventory))+'|'+(hvr?String(hvr.host).toLowerCase():'');if(nw.filled===key){return;}
+    // The VMs' own server read again is the same place too, whatever the time of the read (rule 620).
+    var inv=vmInventory||{},place0=[nw.source,nw.target,inv.server||'',inv.serverType||'',nwRemote()?String(hvr.host).toLowerCase():''].join('|'),reread=!!nw.filled&&nw.filledPlace===place0;nw.filled=key;nw.filledPlace=place0;
     if(nw.target!=='here'&&!nwRemote()){return;}
     // Read again of the same host, and a continued setup, fill only what nobody changed (rules 578, 620).
-    var again=nw.refill===key||nw.refill==='draft|'+nw.target+'|'+String((hvr&&hvr.host)||'').toLowerCase(),had=nw.fill,mine={};nw.refill='';
+    var draft=nw.refill==='draft|'+nw.target+'|'+(nwRemote()?String(hvr.host).toLowerCase():''),again=draft||reread||nw.refill===key,had=draft?null:nw.fill,mine={};nw.refill='';
     if(again){['node','copyRoot','vmFolder','cluster'].forEach(function(k){if(!had||nw[k]!==had[k]){mine[k]=nw[k];}});}else{nw.net={};}
     if(hvr){var up=nwNodes().filter(function(n){return !n.state||n.state==='Up';});nw.node=(up.filter(function(n){return String(n.name).toLowerCase()===String(hvr.info.computer).toLowerCase();})[0]||up[0]||{name:''}).name;}
     var hs=nwStorage(),csv=vmArr(hs.volumes).filter(function(v){return v.csv;}).sort(function(a,b){return (b.freeBytes||0)-(a.freeBytes||0);})[0];
@@ -41640,7 +41642,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // pairing code, typed confirmation, live read or service choice (services
   // are read again, because no-stop answers last for one wizard only).
   var nwDrafts=null,nwDraftsAsked=false,nwDraftBusy=false,nwDraftTimer=0,nwDraftSent='',nwDraftErr='';
-  var nwDraftTop={source:1,picks:1,methods:1,rdm:1,rdmAgent:1,vddkFolder:1,filter:1,target:1,copyRoot:1,vmFolder:1,cluster:1,node:1,hvHost:1,hvUser:1,net:1,method:1,opts:1,startMode:1,startAt:1,waveMode:1,waves:1,cut:1,name:1,srcKey:1,other:1,srv:1,cx:1,sizes:1,fill:1,filled:1};
+  var nwDraftTop={source:1,picks:1,methods:1,rdm:1,rdmAgent:1,vddkFolder:1,filter:1,target:1,copyRoot:1,vmFolder:1,cluster:1,node:1,hvHost:1,hvUser:1,net:1,method:1,opts:1,startMode:1,startAt:1,waveMode:1,waves:1,cut:1,name:1,srcKey:1,other:1,srv:1,cx:1,sizes:1};
   var nwDraftSrv={picks:1,folder:1,interval:1,rpo:1,compress:1,shutdown:1,fullRead:1,live:1,limit:1,biz:1,bizStart:1,bizEnd:1,hosts:1,platform:1,sshPort:1,user:1,watch:1,action:1,cutAt:1,recvComputer:1,recvFolder:1,recvUser:1,planChoice:1,planName:1,planId:1,planLabel:1};
   var nwDraftDrop=/(busy|err|error|msg|note|checking|confirm|password|passwd|secret|token|thumbprint|credential)$/i;
   function nwDraftCan(){return !!nw.source&&nw.step>=1&&nw.step<=4&&!nw.busy;}
@@ -41654,6 +41656,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       else if(k==='cx'&&v){v=Object.assign({},v,{previews:null,dns:Object.assign({},v.dns,{approved:{}})});}
       out[k]=v;
     });
+    var dh=nwRemote()&&nwHvr();if(dh){out.hvHost=dh.host;}
     if(nw.source==='vms'){var p={};Object.keys(nw.picks||{}).forEach(function(id){if(nw.picks[id]){p[id]=true;}});out.picks=p;}
     return JSON.parse(JSON.stringify(out,function(key,val){return key&&nwDraftDrop.test(key)?undefined:val;}));
   }
@@ -41723,8 +41726,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(k==='cx'){nw.cx=s.cx?Object.assign(cxNew(),s.cx):null;return;}
       nw[k]=s[k];
     });
-    // Where and the networks stay as saved; without this the first look at Where put the defaults back.
-    nw.refill=nw.filled||'draft|'+nw.target+'|'+(nw.target==='here'?'':String(nw.hvHost||'').toLowerCase());nw.filled='';
+    // Where and the networks stay as saved, also when a server was read again since: without this the
+    // first look at Where put the defaults back. Saved before a host was connected, there is nothing to keep.
+    nw.refill=trimText(nw.copyRoot)?'draft|'+nw.target+'|'+(nw.target==='here'?'':String(nw.hvHost||'').toLowerCase()):'';nw.filled='';
     nw.draftId=d.id;nw.draftName=d.id==='last'?'':d.name;nwDraftSent='';
     if(nw.source==='servers'){nwSrvLoad();}
     if(nw.source==='sqldbs'&&typeof sqLoad==='function'){sqLoad();}
