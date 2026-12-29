@@ -47,7 +47,7 @@ func TestSkippedActionsAndRolledBackPlans(t *testing.T) {
 		chip, state, text string
 	}{
 		{cx("done", "done"), "Cutover actions done", "ok", "All 2 done."},
-		{cx("done", "skipped"), "Cutover actions done, 1 skipped", "ok", "1 done, 1 skipped."},
+		{cx("done", "skipped"), "Cutover actions done, 1 skipped", "skip", "1 done, 1 skipped."},
 		{cx("skipped", "skipped"), "Cutover actions skipped", "skip", "2 skipped."},
 		{cx("skipped", "running"), "Cutover actions running", "run", "running: running."},
 	} {

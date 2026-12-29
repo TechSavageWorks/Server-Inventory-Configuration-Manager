@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -114,5 +115,24 @@ func TestJobsOpensARolledBackServerFirst(t *testing.T) {
 	j.byKey[k] = r
 	if got := j.firstPick(); got != k {
 		t.Fatal(got, k)
+	}
+}
+
+// A cutover that stopped before the shutdown isn't a failed VM in the plan's
+// words, and skipped actions get no green mark.
+func TestStoppedCutoversInAPlansWords(t *testing.T) {
+	for want, s := range map[string]PlanSummary{
+		"Cutover stopped":       {Failed: 1, Stopped: 1},
+		"Cutover did not start": {Failed: 1, NotStarted: 1},
+		"1 failed, 2 cutovers stopped, 1 cutover did not start": {Failed: 4, Stopped: 2, NotStarted: 1},
+	} {
+		if got, tone := PlanState(s, false); got != want || tone != "failed" {
+			t.Errorf("%q, not %q", got, want)
+		}
+	}
+	one := PlanAdvice(Plan{Summary: PlanSummary{Total: 2, Failed: 1, Stopped: 1}}, time.Now())
+	two := PlanAdvice(Plan{Summary: PlanSummary{Total: 2, Failed: 2, Stopped: 2}}, time.Now())
+	if one != "A cutover stopped before the old VM was shut down, so the old VM keeps running. Read the message under it, choose Sync now, then cut over again." || !strings.HasPrefix(two, "2 cutovers stopped") {
+		t.Error(one, two)
 	}
 }

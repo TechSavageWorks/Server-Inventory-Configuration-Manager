@@ -31,6 +31,9 @@ func (s *PlanSummary) add(o PlanSummary) {
 	s.Scheduled += o.Scheduled
 	s.Done += o.Done
 	s.Failed += o.Failed
+	s.NotStarted += o.NotStarted
+	s.Stopped += o.Stopped
+	s.RolledBack += o.RolledBack
 }
 
 // isAll says that all plans show (mpIsAll).
@@ -185,7 +188,7 @@ func (m *planMenu) fill() {
 		p := s.state.Plans[i]
 		tip := fmt.Sprintf("%s: %d of %d VMs cut over", p.Name, p.Summary.Done, p.Summary.Total)
 		if p.Summary.Failed > 0 {
-			tip += fmt.Sprintf(", %d failed", p.Summary.Failed)
+			tip += ", " + p.Summary.failedText()
 		}
 		if p.Paused {
 			tip += ", paused"

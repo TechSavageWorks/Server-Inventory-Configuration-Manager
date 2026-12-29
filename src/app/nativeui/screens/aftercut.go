@@ -128,6 +128,7 @@ func (s *CxNow) statusChip(rolling bool) *ui.Chip {
 // acItem is one line of the checklist.
 type acItem struct {
 	key, label, state, text, short string
+	tip                            string // instead of the state's own words
 	action                         *acAction
 	progress                       *rcProg
 	mark, account, unreached       bool
@@ -702,7 +703,9 @@ func (c *acCtx) cxItem() *acItem {
 		case n == len(s.Steps):
 			it.state, it.text = "skip", itoa(n)+" skipped."
 		case n > 0:
-			it.state, it.text = "ok", itoa(len(s.Steps)-n)+" done, "+itoa(n)+" skipped."
+			// No green mark for a list with skipped steps.
+			it.state, it.tip = "skip", "Some steps were skipped"
+			it.text = itoa(len(s.Steps)-n) + " done, " + itoa(n) + " skipped."
 		default:
 			it.state, it.text = "ok", fmt.Sprintf("All %d done.", len(s.Steps))
 		}
@@ -1053,7 +1056,11 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 			b.Tooltip = "You checked the roles yourself; marks " + c.name + " as done. Changes nothing in the VM."
 			btns = append(btns, b)
 		}
-		steps.Children = append(steps.Children, newAcStep(i.state, i.label, acStateText[i.state], col, btns, n == len(items)-1))
+		tip := i.tip
+		if tip == "" {
+			tip = acStateText[i.state]
+		}
+		steps.Children = append(steps.Children, newAcStep(i.state, i.label, tip, col, btns, n == len(items)-1))
 	}
 	kids = append(kids, steps)
 	if c.extra != nil {

@@ -124,9 +124,9 @@ func TestARefusedCutoverKeepsItsSteps(t *testing.T) {
 		t.Error(st)
 	}
 	for want, sm := range map[string]PlanSummary{
-		"Cutover did not start":    {Failed: 1, NotStarted: 1},
-		"2 cutovers did not start": {Failed: 2, NotStarted: 2},
-		"2 failed":                 {Failed: 2, NotStarted: 1},
+		"Cutover did not start":             {Failed: 1, NotStarted: 1},
+		"2 cutovers did not start":          {Failed: 2, NotStarted: 2},
+		"1 failed, 1 cutover did not start": {Failed: 2, NotStarted: 1},
 	} {
 		if s, tone := PlanState(sm, false); s != want || tone != "failed" {
 			t.Error(s, tone)

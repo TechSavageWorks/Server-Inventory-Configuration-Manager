@@ -26,12 +26,15 @@ func RailBadges(st map[string]any, jobs *Jobs, dcs *DomainControllers) map[strin
 		add("servers", work(n["failed"], n["seeding"]+n["cuttingover"]))
 	}
 	if jobs != nil && jobs.plansMore != nil {
-		failed, copying := 0, 0
+		var all PlanSummary
 		for _, p := range jobs.plansMore.Plans {
-			failed += p.Summary.Failed
-			copying += p.Summary.Copying
+			all.add(p.Summary)
 		}
-		add("servers", work(failed, copying))
+		if all.Failed > 0 {
+			add("servers", all.failedText())
+		} else {
+			add("servers", work(0, all.Copying))
+		}
 	}
 	if dcs != nil && dcs.state != nil && len(dcs.state.Plans) > 0 {
 		add("dcmove", fmt.Sprint(len(dcs.state.Plans)))

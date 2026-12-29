@@ -94,6 +94,9 @@ type PlanSummary struct {
 	// NotStarted are the failed ones whose cutover was refused before it
 	// changed anything.
 	NotStarted int `json:"notStarted"`
+	// Stopped are the failed ones whose cutover stopped before the old VM
+	// was shut down.
+	Stopped int `json:"stopped"`
 	// RolledBack VMs are not cut over any more: the old VM runs again.
 	RolledBack int `json:"rolledBack"`
 }
@@ -187,17 +190,33 @@ func PlanMatches(v PlanVM, f string) bool {
 	return v.State == f
 }
 
+// failedText is mpFailedText, the failed VMs of a plan in words: a cutover
+// that didn't start or that stopped before the shutdown isn't a failed VM
+// (rule 611).
+func (s PlanSummary) failedText() string {
+	var out []string
+	if bad := s.Failed - s.NotStarted - s.Stopped; bad > 0 {
+		out = append(out, itoa(bad)+" failed")
+	}
+	add := func(n int, how string) {
+		if n > 0 && s.Failed == 1 {
+			out = append(out, "Cutover "+how)
+		} else if n > 0 {
+			out = append(out, plural(n, "cutover")+" "+how)
+		}
+	}
+	add(s.Stopped, "stopped")
+	add(s.NotStarted, "did not start")
+	return strings.Join(out, ", ")
+}
+
 // PlanState is mpPlanState: the picker's words and tone.
 func PlanState(sm PlanSummary, paused bool) (string, string) {
 	switch {
 	case paused:
 		return "Paused", "paused"
-	case sm.Failed == 1 && sm.NotStarted == 1:
-		return "Cutover did not start", "failed"
-	case sm.Failed > 0 && sm.Failed == sm.NotStarted:
-		return fmt.Sprintf("%d cutovers did not start", sm.Failed), "failed"
 	case sm.Failed > 0:
-		return fmt.Sprintf("%d failed", sm.Failed), "failed"
+		return sm.failedText(), "failed"
 	case sm.Total > 0 && sm.Done == sm.Total:
 		return "Done", "done"
 	case sm.RolledBack > 0:
@@ -243,6 +262,12 @@ func PlanAdvice(p Plan, now time.Time) string {
 	}
 	start := rpTime(p.Settings.StartAt)
 	switch {
+	case s.Failed > 0 && s.Failed == s.Stopped:
+		who, it := "A cutover", "it"
+		if s.Failed > 1 {
+			who, it = itoa(s.Failed)+" cutovers", "each one"
+		}
+		return who + " stopped before the old VM was shut down, so the old VM keeps running. Read the message under " + it + ", choose Sync now, then cut over again."
 	case s.Failed > 0:
 		return fmt.Sprintf("%d VM(s) failed. Read the message under each one: copies retry by themselves, but a failed cutover waits for you (start the old VM again to go back, or fix the cause and cut over again).", s.Failed)
 	case rolledBackOnly(p.VMs) != "":

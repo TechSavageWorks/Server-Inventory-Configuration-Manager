@@ -145,12 +145,9 @@ type PlanMore struct {
 	Name   string `json:"name"`
 	Paused bool   `json:"paused"`
 	// Blocked says why the plan cannot copy now.
-	Blocked string       `json:"blocked"`
-	VMs     []PlanVMMore `json:"vms"`
-	Summary struct {
-		Copying int `json:"copying"`
-		Failed  int `json:"failed"`
-	} `json:"summary"`
+	Blocked  string       `json:"blocked"`
+	VMs      []PlanVMMore `json:"vms"`
+	Summary  PlanSummary  `json:"summary"`
 	Settings struct {
 		FixUp          *bool  `json:"fixUp"`
 		KeepSourceName bool   `json:"keepSourceName"`

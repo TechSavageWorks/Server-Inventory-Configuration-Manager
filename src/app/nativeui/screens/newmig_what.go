@@ -23,7 +23,7 @@ func (m *NewMigration) renderWhat() {
 			p := p
 			t := fmt.Sprintf("%s · %d of %d cut over", p.Name, p.Summary.Done, p.Summary.Total)
 			if p.Summary.Failed > 0 {
-				t += fmt.Sprintf(" · %d failed", p.Summary.Failed)
+				t += " · " + p.Summary.failedText()
 			}
 			b := ui.SecondaryButton(t, "", func() {
 				m.openStatus(p.ID)
