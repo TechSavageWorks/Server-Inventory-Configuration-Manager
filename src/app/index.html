@@ -12654,6 +12654,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function sdPlanMode(m){var pane=byId('tabPlans');if(pane){pane.setAttribute('data-pd-mode',m);}}
   // The plan of the row last chosen by hand: the toolbar's Plan settings opens it once, a later choice in the drawer wins (rule 596).
   var sdHandPlan='';
+  // History opens at the row chosen by hand last, while the list still shows it (rule 607).
+  var sdHandRow='';
+  function sdHandWant(){return sdHandRow&&asShown().filter(function(r){return r.key===sdHandRow;})[0]||null;}
   // Without such a choice: the plan all rows on the screen belong to, or '' (rule 603).
   // The row chosen by hand counts only while the list still shows its plan.
   function sdHandShown(){return sdHandPlan&&asShown().some(function(r){return r.kind==='plan'&&r.plan===sdHandPlan;})?sdHandPlan:'';}
@@ -12665,7 +12668,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var m=document.createComment('drawer');pane.parentNode.insertBefore(m,pane);sdPd.home=m;sdPd.id=id;
     sdPdTop();document.body.appendChild(pane);pane.classList.add('active','sd-pane-drawer');document.body.classList.add('sd-pd-open');
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-sd-drawer')===id?'true':'false');});
-    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){var hp=sdHandShown()||sdShownPlan();if(hp&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===hp;}))){mpSelected=hp;/* A form left open for another plan would save there (rule 605). */if(mpEditing&&mpEditing.id!==hp){mpEditing=null;}}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
+    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){var hp=sdHandShown()||sdShownPlan();if(hp&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===hp;}))){mpSelected=hp;/* A form left open for another plan would save there (rule 605). */if(mpEditing&&mpEditing.id!==hp){mpEditing=null;}}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen(own?sdHandWant():null);}
     var c=pane.querySelector('.sd-pd-close');if(c){try{c.focus({preventScroll:true});}catch(e){}}}
   (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
     var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
@@ -36844,7 +36847,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
     var d=dpPane('as',{id:'asPane',label:'Details of the selected server',bar:byId('asBar'),click:asListClick});
-    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();var hr=asRows().filter(function(x){return x.key===k;})[0];sdHandPlan=hr&&hr.kind==='plan'?hr.plan||'':'';}var now=asShown();asPaneRender(now);asPaneHead(now);});
+    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();var hr=asRows().filter(function(x){return x.key===k;})[0];sdHandPlan=hr&&hr.kind==='plan'?hr.plan||'':'';sdHandRow=k;}var now=asShown();asPaneRender(now);asPaneHead(now);});
     var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',sel=asSelected(),selKeys=sel.map(function(x){return x.key;});
     // Ticked rows (rule 207): one ticked row shows its own details with the
     // actions for it; several show "N selected" and the actions for all.
@@ -49977,11 +49980,23 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       mhState.migrations = vmArr(data.migrations);
       mhState.estimates = data.estimates || {};
       mhState.detailCache = {};
+      var want = mhState.want, hit = null;
+      mhState.want = null;
+      if (want) {
+        hit = mhState.migrations.filter(function (m) {
+          return want.kind === 'plan' ? m.planId === want.plan && m.vmId === want.vm : !!want.job && m.agentId === want.agent && m.jobId === want.job;
+        })[0];
+        // A row without a history shows none, not the one looked at last.
+        mhState.selectedId = '';
+      }
       mhRenderList();
+      if (hit) { mhSelectRow(hit.id); }
     });
   }
 
-  function mhOpen() {
+  // row: the Jobs row the user chose; its history is shown at once.
+  function mhOpen(row) {
+    mhState.want = row || null;
     mhRenderList();
     mhLoad();
   }

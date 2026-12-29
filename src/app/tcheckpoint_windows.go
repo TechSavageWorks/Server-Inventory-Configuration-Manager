@@ -231,7 +231,7 @@ func (a *application) tcRemove(id, why, mode string, manual bool) error {
 			case err != nil:
 				r.Note = "Not removed yet: " + err.Error()
 			case outcome == "TC-GONE":
-				r.State, r.Hold, r.Note = tcStateGone, "", "The checkpoint was no longer on the VM; it was removed outside this application."
+				r.State, r.Hold, r.Note = tcStateGone, "", "The checkpoint is no longer on the VM: its removal had finished, or somebody removed it in Hyper-V."
 			default:
 				r.Note = "Not removed yet: Hyper-V did not say it removed the checkpoint."
 			}

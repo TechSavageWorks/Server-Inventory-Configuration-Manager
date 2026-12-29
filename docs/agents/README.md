@@ -786,3 +786,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [604](rules/601-610.md#rule-604) | A roll back ends the fix-up of its new VM |
 | [605](rules/601-610.md#rule-605) | A cutover that stopped keeps its reason until somebody acts |
 | [606](rules/601-610.md#rule-606) | What the new host can't give a VM never stops a cutover halfway |
+| [607](rules/601-610.md#rule-607) | History opens at the row the user chose |
