@@ -15694,6 +15694,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.plans.plans[1].vms=[{id:'vm-1',name:'APP-p2',state:'ready',wave:1,seeded:true,failures:0,rolledBack:{at:new Date().toISOString(),newId:'id-1',newName:'APP-p2',message:'Rolled back.'}}];f.plans.plans[1].summary=Object.assign({},f.plans.plans[1].summary,{total:1,ready:1});
   await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
   await f.page.waitForFunction(()=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')==='p2';});
+  // A settings form left with Close, not Cancel, doesn't come back for another plan (rule 605).
+  await f.page.locator('#mpEdit').click();await f.page.waitForFunction(()=>/Wave 2/.test(document.querySelector('#mpNewTitle').textContent)&&!document.querySelector('#mpNew').classList.contains('hidden'));
+  await f.page.locator('#tabPlans .sd-pd-close').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});await f.page.locator('#asSearch').fill('');
+  for(const p of ['p1','p2']){
+   await f.page.locator('#asRows tr[data-dp-id="plan:'+p+'|vm-1"]').click();await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+   await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id&&document.querySelector('#mpNew').classList.contains('hidden');},p);
+   if(p==='p1'){await f.page.locator('#tabPlans .sd-pd-close').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});}
+  }
   await f.page.waitForFunction(()=>/APP-p2 was rolled back, so nothing is copied/.test(document.querySelector('#mpAdvice').textContent));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
