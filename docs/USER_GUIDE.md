@@ -1222,6 +1222,8 @@ The dialog shows how long ago the cutover was and warns that anything written on
 
 For every other way of moving (P2V, V2P, disk conversions, file shares, restores, and a rolling conversion after a host was rebuilt), pick it under **Every way of moving** for its rollback steps. In a rolling same-hardware conversion, each stage that rebuilds a host lists the VMs whose rollback ends there, so you can test them first.
 
+**Partly rolled back** (red, in Jobs and in the plan) means that the new VM is off but the old VM was not started, so nobody can use the server. Read the reason in the row's details, then choose **Roll back again…**. If you already started the old VM by hand, choose it too: the app notices that and finishes the roll back.
+
 ## Alerts by e-mail, Teams, Slack or webhook
 
 Select the **Alerts** bell on the top bar. Keep SIMM open on the computer running the jobs and plans so it can send notifications.

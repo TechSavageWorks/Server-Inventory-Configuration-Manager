@@ -800,3 +800,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [618](rules/611-620.md#rule-618) | A moved VM stays in Jobs without its plan |
 | [619](rules/611-620.md#rule-619) | Every way to one server counts as choosing it |
 | [620](rules/611-620.md#rule-620) | A continued setup comes back whole |
+| [621](rules/621-630.md#rule-621) | Rolled back means that the old VM runs |

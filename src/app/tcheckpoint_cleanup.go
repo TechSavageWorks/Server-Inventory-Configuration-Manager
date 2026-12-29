@@ -27,7 +27,10 @@ type tcReadyInput struct {
 	Roles      []string
 	RoleCheck  *rcStatus
 	RolledBack bool
-	Now        time.Time
+	// HalfBack: the roll back did not start the old VM, so both are off and
+	// the new one may still be needed as it is (rule 621).
+	HalfBack bool
+	Now      time.Time
 }
 
 // Modes of a removal.
@@ -40,6 +43,9 @@ const (
 // when not, why it waits (shown on the VM's row).
 func tcJudgeReady(in tcReadyInput) (mode, hold string) {
 	r := in.Record
+	if in.HalfBack {
+		return "", "The roll back is not finished: the old VM does not run yet. Removed once Roll back has started it."
+	}
 	if in.RolledBack {
 		return tcModeRollback, ""
 	}
