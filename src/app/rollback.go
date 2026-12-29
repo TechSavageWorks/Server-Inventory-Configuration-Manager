@@ -155,6 +155,8 @@ type rbRecord struct {
 	Started   time.Time `json:"started,omitempty"`
 	Finished  time.Time `json:"finished,omitempty"`
 	LogPath   string    `json:"logPath,omitempty"`
+	// OutOfPlan is set for a run whose VM was taken out of its plan.
+	OutOfPlan bool `json:"-"`
 }
 
 // rbOptions are the operator's choices for one rollback.
@@ -635,6 +637,9 @@ func rbAfterHelp(rec rbRecord) string {
 		return "To migrate again later, remove the new VM in Hyper-V Manager (its disks are the copies), then Resume the job in Replicate servers: its first round rescans the copies, so only what differs is sent."
 	case rbMethodPlatform:
 		return "The new VM stays on " + vmTargetLabel(rec.New.Platform) + " for review; delete it there when you no longer need it."
+	}
+	if rec.OutOfPlan {
+		return "The new VM stays off for review; delete it in Hyper-V Manager when you no longer need it. To migrate again, delete it, then add " + rec.Name + " to a migration plan."
 	}
 	if rec.Plan != "" {
 		return "The new VM stays off for review. In Migration plans, " + rec.Name + "'s row in the plan " + rec.Plan + " shows it as rolled back and offers Migrate again (the copies are kept, so only what changed is sent) and Delete the new VM."

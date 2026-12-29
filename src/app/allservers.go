@@ -294,7 +294,7 @@ type asInput struct {
 	// (readiness.go), keyed agent/job.
 	Readiness map[string]rdyResult
 	// Moved are the inventory VMs with a cutover on record that was not
-	// rolled back, keyed by lower-case VM ID (rule 611).
+	// rolled back, by asMovedKey (rule 611).
 	Moved map[string]rbRecord
 	Now   time.Time
 }
@@ -1168,15 +1168,31 @@ func asKnownAddress(known map[string]bool, vm vmMachine) bool {
 // shut down: nothing was lost, and a sync is all it needs (rules 605, 611).
 const asCutoverStopped = "Cutover stopped"
 
+// asMovedKey names a VM on its server. IDs such as vm-101 exist on every
+// vCenter; a Hyper-V or KVM ID is unique, whichever node it was read from.
+func asMovedKey(server, id string) string {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if len(id) == 36 && strings.Count(id, "-") == 4 {
+		return id
+	}
+	return strings.ToLower(strings.TrimSpace(server)) + "|" + id
+}
+
+// asStartedAgain reports an old VM that runs in a read after its cutover:
+// somebody went back to it by hand, so it can be moved again.
+func asStartedAgain(rec rbRecord, vm vmMachine, read time.Time) bool {
+	return read.After(rec.CutoverAt) && strings.EqualFold(vm.PowerState, "poweredOn")
+}
+
 // asMovedVMs are the source VMs of the cutovers on record that weren't
 // rolled back. The newest record of a VM decides.
 func asMovedVMs(records []rbRecord) map[string]rbRecord {
 	newest := map[string]rbRecord{}
 	for _, rec := range records {
-		id := strings.ToLower(rec.Source.VMID)
-		if id == "" || rec.Source.Kind == "agent" {
+		if rec.Source.VMID == "" || rec.Source.Kind == "agent" {
 			continue
 		}
+		id := asMovedKey(rec.Source.Server, rec.Source.VMID)
 		if old, ok := newest[id]; !ok || rec.CutoverAt.After(old.CutoverAt) {
 			newest[id] = rec
 		}
@@ -1351,7 +1367,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 				row.Found = vmRoleBadges(vm, "")
 			}
 			row.Reason = "Nothing moves this VM yet. Add it to a Migration plan (nothing installed in it), or install the agent to replicate it."
-			if rec, ok := in.Moved[strings.ToLower(vm.ID)]; ok {
+			if rec, ok := in.Moved[asMovedKey(in.Inventory.Server, vm.ID)]; ok && !asStartedAgain(rec, vm, in.Inventory.CollectedAt) {
 				// Taken out of its plan after the cutover, or the plan was
 				// deleted: it is still moved (rule 611).
 				row.State, row.StateText, row.CutoverAt = asCutOver, asStateText[asCutOver], rec.CutoverAt
@@ -1363,6 +1379,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 					row.Reason += ". The new VM was created on " + rec.New.Host
 				}
 				row.Reason += ". It isn't in a plan now."
+				row.Method = "Already moved"
 			} else if host != "" && strings.EqualFold(vm.PowerState, "poweredOn") {
 				row.Actions = append(row.Actions, asActInstall)
 			} else if host == "" {
@@ -1377,7 +1394,9 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		if rows[i].State == asCutOver || rows[i].State == asRolledBack {
 			rows[i].LagSeconds, rows[i].LimitMins, rows[i].Overdue = -1, 0, false
 		}
-		rows[i].Method = asMethodText[rows[i].Kind]
+		if rows[i].Method == "" {
+			rows[i].Method = asMethodText[rows[i].Kind]
+		}
 		rows[i].Consoles = asConsolesFor(rows[i], in)
 	}
 	rows = append(rows, planTaskRows(in.Tasks, in.Groups)...)
