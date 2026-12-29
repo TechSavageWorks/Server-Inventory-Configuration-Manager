@@ -41,8 +41,10 @@ type vmHyperVPlan struct {
 	Adapters    []vmHyperVAdapter     `json:"adapters"`
 	// Added names the adapters the old VM got after its host was last read.
 	Added []string `json:"added,omitempty"`
-	Start bool     `json:"start"`
-	Notes string   `json:"notes,omitempty"`
+	// Changed says how its processors and memory differ from that read.
+	Changed []string `json:"changed,omitempty"`
+	Start   bool     `json:"start"`
+	Notes   string   `json:"notes,omitempty"`
 	// ClusterRole adds the new VM to its failover cluster as a highly
 	// available role; ClusterResult is the script's report of that step.
 	ClusterRole   bool   `json:"clusterRole,omitempty"`
@@ -136,6 +138,9 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 		}
 	} else if vm.VTPM {
 		plan.Warnings = append(plan.Warnings, "The VM has a virtual TPM but BIOS firmware; Hyper-V offers a TPM only on generation 2, so none is added.")
+	}
+	if vm.ReadCPUs > 0 || vm.ReadMemoryMB > 0 {
+		plan.Changed = hardwareChanges(vmMachine{CPUs: vm.ReadCPUs, MemoryMB: vm.ReadMemoryMB}, vm)
 	}
 	if plan.CPUs < 1 {
 		plan.CPUs = 1

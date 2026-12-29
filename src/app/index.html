@@ -12652,14 +12652,16 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed','false');});}
   // Plan settings shows the plan's own settings and actions only; its VMs and their tools are the Jobs rows and details (James 2026-12-17).
   function sdPlanMode(m){var pane=byId('tabPlans');if(pane){pane.setAttribute('data-pd-mode',m);}}
-  function sdPaneDrawer(id){var t=tools[id];if(!t){return;}var pane=byId(t.pane);if(!pane){return;}
+  // The plan of the row last chosen by hand: the toolbar's Plan settings opens it once, a later choice in the drawer wins (rule 596).
+  var sdHandPlan='';
+  function sdPaneDrawer(id,own){var t=tools[id];if(!t){return;}var pane=byId(t.pane);if(!pane){return;}
     if(sdPd.id===id){return;}sdPaneDrawerClose();if(id==='plans'){sdPlanMode('settings');}
     if(activeTop!=='migration'||activeTool.migration!=='servers'){showTool('servers');}
     var sv=byId('tabServers');if(sv){sv.classList.remove('active');sv.classList.add('sd-under');}
     var m=document.createComment('drawer');pane.parentNode.insertBefore(m,pane);sdPd.home=m;sdPd.id=id;
     sdPdTop();document.body.appendChild(pane);pane.classList.add('active','sd-pane-drawer');document.body.classList.add('sd-pd-open');
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-sd-drawer')===id?'true':'false');});
-    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
+    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){if(sdHandPlan&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===sdHandPlan;}))){mpSelected=sdHandPlan;}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
     var c=pane.querySelector('.sd-pd-close');if(c){try{c.focus({preventScroll:true});}catch(e){}}}
   (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
     var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
@@ -12670,7 +12672,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // Runbook and network map is in Plan settings' own Plan group (rule 364).
       if(x[0]==='tabPlans'){byId('mpRunbook').addEventListener('click',function(){showTool('plan');});}
       var c=el('button','secondary-button sd-pd-close','Close');c.type='button';c.title='Back to the Jobs list (Esc)';c.addEventListener('click',function(){sdPaneDrawerClose();});bar.appendChild(c);pane.insertBefore(bar,pane.firstChild);});
-    Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id);}});});
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id,true);}});});
     document.addEventListener('pointerdown',function(e){if(!sdPd.id){return;}var t=e.target,pane=byId(tools[sdPd.id].pane);if(!t||!t.closest||(pane&&pane.contains(t))||t.closest('dialog,[role=menu],.app-menu-pop,.ctx-menu,details.migrate-log-block,details#rlLogBox,details.rd-log,#alertsDrawer,.toast,.pg-banner,[data-sd-drawer]')){return;}sdPaneDrawerClose();},true);
     (function(){var b=byId('pgBanner');if(b&&window.MutationObserver){new MutationObserver(function(){if(sdPd.id){sdPdTop();}}).observe(b,{attributes:true,attributeFilter:['class']});}})();
     document.addEventListener('keydown',function(e){if(e.key!=='Escape'||!sdPd.id||e.defaultPrevented){return;}if(document.querySelector('dialog[open]')||document.querySelector('details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]')){return;}sdPaneDrawerClose();});})();
@@ -16896,7 +16898,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(cp.state!=='kept'&&cp.state!=='restored'){it.state='skip';it.text=acFirst(cp.note)||'Not kept.';return it;}
     if(cp.busy){it.state='run';it.text=cp.busy==='going back'?'Going back to it…':'Hyper-V is merging it into the disks'+(cp.percent>0?': '+cp.percent+'%.':'.');it.short=cp.percent>0?'Merging '+cp.percent+'%':'Merging';it.bar=cp.percent>0?cp.percent:-1;return it;}
     var remove=acAct('Remove now…','data-tc-remove',cp.id,function(){tcRemoveAsk(cp);},'Merges the checkpoint into the disks while the VM runs');
+    // The way back stays the way back while a fix-up runs (rule 596).
+    if(c.fx&&(c.fx.state==='waiting'||c.fx.state==='running')){it.state='run';it.wait=true;it.text='Kept until the fix-up finishes and passes.';return it;}
     if(cp.old){it.state='warn';it.text='Kept '+tcAgeText(cp)+'. '+tcOldWhy;it.action=remove;return it;}
+    it.plain=true;
     if(tcNeedsHand(cp)){it.state='warn';it.text=acFirst(cp.note||cp.hold);it.action=remove;return it;}
     it.state='run';it.wait=true;it.text=acFirst(cp.hold)||'Removed once the VM passed its checks.';it.action=remove;return it;
   }
@@ -22996,6 +23001,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!names.length){return '';}
     var one=names.length===1;return names.slice(0,6).join(', ')+(names.length>6?' and '+(names.length-6)+' more':'')+' won\'t get '+(one?'its':'their')+' IP settings back by '+(one?'itself':'themselves')+': no guest administrator account is held, and the plan does not fix up from the Hyper-V host. Turn that on in Plan settings, New VMs, or enter an account.';
   }
+  // What Review of New migration says about the IP settings (rule 590).
+  function nwFixText(o){var held=vmwareState()&&vmwareState().guestAuto;return o.fixUpOffline||(held&&held.hasPassword)?', IP settings put back automatically':', IP settings not put back until you enter a guest administrator account';}
   // What the cutover box says about the chosen VMs besides what it does.
   function vmCutNotes(ids){return [vmOffNetworkText(ids),vmNoFixText(ids)].filter(Boolean);}
   function vmSwitchFor(network,hostSwitches){var map=vmArr(vmPlan&&vmPlan.networks).filter(function(m){return m.source===network;})[0],name=map&&trimText(map.targetName);if(name){return {name:name,auto:false};}if(map&&map.notConnected){return null;}
@@ -36609,7 +36616,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(p){
       line.appendChild(el('span','vm-note',p.kind==='replication'?'Replication plan':'Migration plan'));
       var dn=el('span','as-chip'+(p.count&&p.done===p.count?' good':''),p.count?formatCount(p.done||0)+' of '+formatCount(p.count)+' cut over':'Empty');dn.setAttribute('data-as-plan-done','');line.appendChild(dn);
-      if(p.worst&&p.count){var tx=(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
+      if(p.worst&&p.count){var tx=p.worstText||(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
       
     }else{line.appendChild(el('span','vm-note','Jobs and servers no plan holds yet. Select servers, jobs or tasks and use Add to plan…'));}
     var acts=el('span','as-plan-acts');line.appendChild(acts);
@@ -36842,7 +36849,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
     var d=dpPane('as',{id:'asPane',label:'Details of the selected server',bar:byId('asBar'),click:asListClick});
-    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();}var now=asShown();asPaneRender(now);asPaneHead(now);});
+    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();var hr=asRows().filter(function(x){return x.key===k;})[0];sdHandPlan=hr&&hr.kind==='plan'?hr.plan||'':'';}var now=asShown();asPaneRender(now);asPaneHead(now);});
     var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',sel=asSelected(),selKeys=sel.map(function(x){return x.key;});
     // Ticked rows (rule 207): one ticked row shows its own details with the
     // actions for it; several show "N selected" and the actions for all.
@@ -40726,7 +40733,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     row('What',vmPlural(picked.length,'VM')+' from '+(vmInventory&&vmInventory.server||'')+': '+picked.slice(0,12).map(function(vm){return vm.name;}).join(', ')+(picked.length>12?' and '+(picked.length-12)+' more':'')+' (about '+formatBytesShort(nwUsedBytes())+')',0);
     row('Where',(nwRemote()?'Hyper-V host '+(nw.node||'')+(nwHvr()&&nwHvr().info.cluster?' in cluster '+nwHvr().info.cluster:'')+', run from this computer ('+vmComputer()+')':'This Hyper-V host ('+vmComputer()+')')+(nw.cluster?', highly available in its cluster':'')+'. Disks in '+(nw.copyRoot||'the host\'s default folder')+'; VMs in '+(nw.vmFolder||'the host\'s default folder')+'.',1);
     row('Networks',nwNetworks().map(function(n){var mm=nwMap(n);if(n.name===vmUnconnectedNetwork&&mm.sw===''){return n.name+' stay that way';}return n.name+' to '+(mm.sw===null?'?':(mm.sw||'not connected'))+(mm.vlan?' VLAN '+mm.vlan:'');}).join('; ')||'None',1);
-    row('How',(m?m.name:'')+': sync every '+mpDuration(o.syncMinutes*60)+', '+o.concurrency+' at once'+(Number(o.bizMbps)||Number(o.offMbps)?', bandwidth limited':'')+(o.keepMac?', MAC addresses kept':'')+(o.keepIdentity&&nwIdentityFits()?', BIOS UUID and serial number kept'+(nwIdentityFits()<nwPickedVMs().length?' for '+vmPlural(nwIdentityFits(),'VM'):''):'')+(o.startVms?', new VMs started':'')+(o.ejectMedia&&nwInvType()==='vmware'&&nwPickedVMs().some(function(v){return vmArr(v.mediaImages).length>0;})?', CD/DVD images ejected before copying':'')+(o.disconnectSource&&nwInvType()==='vmware'?', old adapters disconnected after cutover':'')+(o.markSource&&nwInvType()==='vmware'?', old VM renamed MIGRATED after cutover':'')+(o.fixUp&&o.startVms&&(nwInvType()==='vmware'||nwInvType()==='hyperv')?', IP settings put back automatically':'')+(nwOfflineVMs().length?', '+vmPlural(nwOfflineVMs().length,'VM')+' copied at cutover while shut down ('+nwOfflineVMs().map(function(vm){return vm.name;}).join(', ')+')':'')+'.',2);
+    row('How',(m?m.name:'')+': sync every '+mpDuration(o.syncMinutes*60)+', '+o.concurrency+' at once'+(Number(o.bizMbps)||Number(o.offMbps)?', bandwidth limited':'')+(o.keepMac?', MAC addresses kept':'')+(o.keepIdentity&&nwIdentityFits()?', BIOS UUID and serial number kept'+(nwIdentityFits()<nwPickedVMs().length?' for '+vmPlural(nwIdentityFits(),'VM'):''):'')+(o.startVms?', new VMs started':'')+(o.ejectMedia&&nwInvType()==='vmware'&&nwPickedVMs().some(function(v){return vmArr(v.mediaImages).length>0;})?', CD/DVD images ejected before copying':'')+(o.disconnectSource&&nwInvType()==='vmware'?', old adapters disconnected after cutover':'')+(o.markSource&&nwInvType()==='vmware'?', old VM renamed MIGRATED after cutover':'')+(o.fixUp&&o.startVms&&(nwInvType()==='vmware'||nwInvType()==='hyperv')?nwFixText(o):'')+(nwOfflineVMs().length?', '+vmPlural(nwOfflineVMs().length,'VM')+' copied at cutover while shut down ('+nwOfflineVMs().map(function(vm){return vm.name;}).join(', ')+')':'')+'.',2);
     var waves=nwWaveList();
     if(nw.cx){row('Cutover actions',cxSummary(nw.cx,picked),2);}
     row('When','First copies '+(nw.startMode==='at'?'at '+fmtWhen(nw.startAt):'now')+'. '+waves.map(function(w){var c=nw.cut[w]||{};return 'Wave '+w+' ('+nwPickedVMs().filter(function(vm){return nwWaveOf(vm.id)===w;}).length+'): '+(c.mode==='at'?'cut over at '+fmtWhen(c.at):'cut over when you press Cut over');}).join('; ')+'.',3);
@@ -43301,10 +43308,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var det=el('details','ac-details');
     c.openDetails=function(steps){det.open=true;var s=det.querySelector('details.vm-fixup-steps');if(steps&&s){s.open=true;}if(det.scrollIntoView){det.scrollIntoView({block:'nearest'});}};
     var items=[acCopyItem(c),acOldItem(c),acHAItem(c),acFixItem(c),acRoleItem(c),acCpItem(c),acCxItem(c)].filter(Boolean);
+    // After a roll back nothing has to be done on the new VM.
+    if(c.pv&&mpRolledBack(c.pv)){items.forEach(function(i){if(i.key==='fixup'){i.plain=true;}});}
     var rb=rbFor(c.name),need=items.filter(function(i){return i.state==='fail'||i.state==='warn'||(i.state==='todo'&&i.action);}),running=items.some(function(i){return i.state==='run'&&!i.wait;});
     var where='Hyper-V'+(c.host?' ('+c.host+')':''),tone,head,short;
     var rcBad=items.filter(function(i){return i.key==='roles'&&i.state==='fail';})[0],rcUnr=items.filter(function(i){return i.key==='roles'&&i.unreached;})[0];
-    if(rb&&rb.state==='running'){tone='warning';head='Rolling back: the new VM is turned off and the old one started again.';short='Rolling back';}
+    if(rb&&rb.state==='running'){tone='warning';head='Rolling back to the old VM: the new VM is turned off first.';short='Rolling back';}
     else if(rcBad){tone='danger';head='Needs attention: role checks failed on '+where+'. The old VM is unchanged, so Roll back is ready.';short='Role checks failed';}
     else if(rcUnr){var others=need.length-1;tone=need.some(function(i){return i.state==='fail';})?'danger':'warning';head='Moved to '+where+". Couldn't check "+rcRolesText((rcStatusOf(c.name)||{}).roles)+': Windows in the VM did not answer'+(others?'; '+(others===1?'one other step needs you':others+' other steps need you')+'.':'. Nothing is known to be wrong.');short="Couldn't check";}
     else if(need.length){tone=need.some(function(i){return i.state==='fail';})?'danger':'warning';head='Moved to '+where+'. '+(need.length===1?'One step needs you':need.length+' steps need you')+(running?'; setup is still finishing.':'.');short=need.length===1?'One step needs you':need.length+' steps need you';}
@@ -43322,7 +43331,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         if(i.progress.waiting.length){var wl=el('div','vm-note','Still starting: '+i.progress.waiting.join('; '));wl.setAttribute('data-rc-waiting',c.name);pr.appendChild(wl);}
         at.appendChild(pr);}
       li.appendChild(at);
-      if(i.action){var p=i.primary||(!primaryGiven&&i.state!=='run');if(p&&!i.primary){primaryGiven=true;}li.appendChild(acButton(i.action,p));}
+      if(i.action){var p=i.primary||(!primaryGiven&&i.state!=='run'&&!i.plain);if(p&&!i.primary){primaryGiven=true;}li.appendChild(acButton(i.action,p));}
       // A failed fix-up the operator finished by hand is cleared right here, not only under Details.
       if(i.key==='fixup'&&i.state==='fail'){var mk=fxMarkButton(c.name,c.hyperVId,c.host||'');mk.addEventListener('click',function(e){e.stopPropagation();});li.appendChild(mk);}
       // Role checks that need an account, or failed, are cleared right here too.

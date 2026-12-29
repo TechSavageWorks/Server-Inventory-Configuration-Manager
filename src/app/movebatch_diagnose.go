@@ -978,7 +978,7 @@ func (r *mbRunner) runDiag(target mbDiagTarget, plan *mbPlan, vm *mbVM, step str
 		}
 	}
 	if err != nil {
-		log("Diagnosis stopped: " + err.Error())
+		log("Stopped: " + err.Error())
 	}
 	set(func(d *mbDiag) {
 		d.Step = ""

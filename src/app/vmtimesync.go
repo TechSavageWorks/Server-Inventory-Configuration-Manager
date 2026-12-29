@@ -108,6 +108,9 @@ func (p *vmHyperVPlan) TimeSyncNotes(hyperVID, recordFolder string) []string {
 func (p *vmHyperVPlan) CreationNotes(hyperVID, recordFolder string) []string {
 	noteIdentityExpected(hyperVID, p.KeptIdentity())
 	notes := append(p.IdentityNotes(), p.TimeSyncNotes(hyperVID, recordFolder)...)
+	if len(p.Changed) > 0 {
+		notes = append(notes, vmChangedNote(p.Name, p.Changed))
+	}
 	for _, label := range p.Added {
 		notes = append(notes, vmAddedNICNote(label))
 	}

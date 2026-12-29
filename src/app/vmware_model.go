@@ -249,21 +249,25 @@ type vmMachine struct {
 	// Windows inside the VM reports (vmidentity.go). A migration can give
 	// the new VM the same values so management agents keyed on them see
 	// the same machine.
-	BIOSUUID        string `json:"biosUuid,omitempty"`
-	BIOSSerial      string `json:"biosSerial,omitempty"`
-	Datacenter      string `json:"datacenter"`
-	Cluster         string `json:"cluster"`
-	Host            string `json:"host"`
-	Folder          string `json:"folder"`
-	Template        bool   `json:"template"`
-	PowerState      string `json:"powerState"`
-	GuestID         string `json:"guestId"`
-	GuestOS         string `json:"guestOs"`
-	GuestOSRunning  string `json:"guestOsRunning"`
-	GuestHostName   string `json:"guestHostName"`
-	IPAddress       string `json:"ipAddress"`
-	CPUs            int    `json:"cpus"`
-	CoresPerSocket  int    `json:"coresPerSocket"`
+	BIOSUUID       string `json:"biosUuid,omitempty"`
+	BIOSSerial     string `json:"biosSerial,omitempty"`
+	Datacenter     string `json:"datacenter"`
+	Cluster        string `json:"cluster"`
+	Host           string `json:"host"`
+	Folder         string `json:"folder"`
+	Template       bool   `json:"template"`
+	PowerState     string `json:"powerState"`
+	GuestID        string `json:"guestId"`
+	GuestOS        string `json:"guestOs"`
+	GuestOSRunning string `json:"guestOsRunning"`
+	GuestHostName  string `json:"guestHostName"`
+	IPAddress      string `json:"ipAddress"`
+	CPUs           int    `json:"cpus"`
+	CoresPerSocket int    `json:"coresPerSocket"`
+	// ReadCPUs and ReadMemoryMB are the sizes of the last read of the host,
+	// kept when a copy round found others (rule 594).
+	ReadCPUs        int    `json:"readCpus,omitempty"`
+	ReadMemoryMB    int64  `json:"readMemoryMb,omitempty"`
 	MemoryMB        int64  `json:"memoryMb"`
 	HardwareVersion string `json:"hardwareVersion"`
 	Firmware        string `json:"firmware"`

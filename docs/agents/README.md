@@ -775,3 +775,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [593](rules/591-600.md#rule-593) | A refused cutover is not a failed one, and saved defaults keep every choice |
 | [594](rules/591-600.md#rule-594) | What changed on the old VM after the last read reaches the new one, and only a heartbeat means that Windows is up |
 | [595](rules/591-600.md#rule-595) | A fix-up shows its progress and result where it was started, and forgets nothing about the move |
+| [596](rules/591-600.md#rule-596) | The way back is never offered for removal while a fix-up runs |
+| [597](rules/591-600.md#rule-597) | A limit for Robocopy is tested with the real Robocopy |

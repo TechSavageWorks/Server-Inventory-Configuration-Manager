@@ -172,6 +172,11 @@ func vmAddedNICNote(label string) string {
 	return "The old VM has an adapter (" + vmNonEmpty(label, "no name") + ") that was added after its host was last read. The new VM gets it without a network. Read the host again before the cutover to choose its network, or connect it in the new VM's settings afterwards."
 }
 
+// vmChangedNote is what the log and the notes say about such a change.
+func vmChangedNote(name string, changes []string) string {
+	return name + " was changed after its host was last read: " + strings.Join(changes, ", and ") + ". The new VM gets what it has now, unless the plan gives it another size."
+}
+
 // hardwareChanges says what changed on the old VM since its host was last
 // read, in plain words; nothing when it is the same (rule 594).
 func hardwareChanges(before, now vmMachine) []string {
