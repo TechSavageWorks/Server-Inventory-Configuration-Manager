@@ -8,11 +8,11 @@ This repository starts with 3.6.105. Links here and in the other notes to earlie
 | --- | --- | --- |
 | [3.6.123](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.123) | [52520138020](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52520138020) | `53554ad3c22c2f2ec2df1aec18df766c863427bacbb1037e6be851e6fd9e0638` |
 
-Published 2026-12-29 at 12:35 UTC from commit `d5903fa`. The application has 54,494,512 bytes. The update feed gives 3.6.123, and the downloaded file has the checksum above. UPGRADELINE
+Published 2026-12-29 at 12:35 UTC from commit `d5903fa`. The application has 54,494,512 bytes. The update feed gives 3.6.123, and the downloaded file has the checksum above. The published-upgrade check (run 52522246124) passed.
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52513491899).** Jobs said "The old VM runs again; cleaning up the new one" until the checkpoint was gone. With the window closed, or the program ended hard, during that clean-up, the roll back stayed "Rolled back" and the checkpoint was removed.
-LABREST
+- **Passed later in the lab.** Review stopped a saved setup whose VM was moved with another plan, also after a restart. A stopped cutover read "Cutover stopped" in the plan list, the title and the advice.
 
 ## 3.6.122 published verification
 

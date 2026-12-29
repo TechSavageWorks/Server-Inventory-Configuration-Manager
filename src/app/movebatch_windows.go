@@ -647,7 +647,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			}
 		}
 		if !remote && !vmHyperVHere() {
-			fail(http.StatusBadRequest, "This computer is not a Hyper-V host. Run the application on the Hyper-V host that will run the VMs: plans copy the disks and create the VMs on the computer running them.")
+			fail(http.StatusBadRequest, "This computer is not a Hyper-V host. Choose New migration, then Another Hyper-V host or cluster, to run the plan from here.")
 			return
 		}
 		a.mu.Lock()

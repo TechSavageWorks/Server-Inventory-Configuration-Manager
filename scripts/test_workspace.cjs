@@ -5710,6 +5710,15 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.screenshot({path:shots+'/vmware-selection-hidden-1008x690.png'});
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('New plan on a computer that is no Hyper-V host opens New migration, where the host is chosen (fault 232)',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);f.state.vmware.hyperVHere=false;f.plans.hyperVHere=false;
+  await goTool(f,'plans');await f.page.waitForSelector('#mpNewButton');
+  await f.page.waitForFunction(()=>/Choose New migration, then Another Hyper-V host or cluster/.test(document.querySelector('#mpBlocked').textContent),null,{timeout:15000});
+  await f.page.locator('#mpNewButton').click();await f.page.waitForSelector('#nwVmList',{timeout:15000});
+  assert(await f.page.locator('#nwVmList').isVisible());assert(!await f.page.locator('#mpNew').isVisible());
+  assert.match(await f.page.locator('#appNoticeText').textContent(),/then the Hyper-V host in Where/);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('A VM taken out of its plan after the cutover cannot be moved again: the lists say so, and the same ID on another vCenter is another VM',async()=>{for(const own of [true,false]){const f=await fixture(browser);try{
   f.state.vmware.rollback={running:'',serial:9,records:[{id:'r7',name:'WEB02',method:'move',plan:'Wave 7',state:'ready',cutoverAt:'2099-01-01T00:00:00Z',planned:[],steps:[],source:{kind:'vmware',server:own?'VC01.example.com':'vc02.example.com',vmId:'vm-web02',name:'WEB02'},new:{kind:'hyperv',id:'n1',name:'WEB02'}}]};
   await vmwareConnected(f);await goTool(f,'movevms');await f.page.locator('#vmObjTab-vms').click();await f.page.waitForSelector('#vmTableBody tr[data-vm-id="vm-web02"]');
