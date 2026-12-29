@@ -309,12 +309,12 @@ func (m *NewMigration) checks() []nwChk {
 				// The VM an earlier cutover made is the moved server: "Already cut
 				// over by" below says so, and it must never be removed.
 				_, inPlan := used[vm.ID]
-				if names[strings.ToLower(vm.Name)] && (inPlan || m.cutOverBy(vm) == "") {
+				if names[strings.ToLower(vm.Name)] && !inPlan && m.cutOverBy(vm) == "" {
 					taken = append(taken, vm)
 				}
 			}
 			if len(taken) > 0 {
-				add("block", nwNames(taken)+" already "+nwIt(len(taken), "exists", "exist")+" on "+m.hvrName()+". Rename or remove "+nwIt(len(taken), "it", "them")+" there, or take "+nwIt(len(taken), "it", "them")+" out in What.", "what", nil)
+				add("block", nwNames(taken)+" already "+nwIt(len(taken), "exists", "exist")+" on "+m.hvrName()+". Take "+nwIt(len(taken), "it", "them")+" out in What, or, if "+nwIt(len(taken), "the VM there is another server", "the VMs there are other servers")+", rename "+nwIt(len(taken), "that one", "those")+" first.", "what", nil)
 			}
 		}
 	} else {

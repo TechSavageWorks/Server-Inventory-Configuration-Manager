@@ -5717,6 +5717,10 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#mpNewButton').click();await f.page.waitForSelector('#nwVmList',{timeout:15000});
   assert(await f.page.locator('#nwVmList').isVisible());assert(!await f.page.locator('#mpNew').isVisible());
   assert.match(await f.page.locator('#appNoticeText').textContent(),/then the Hyper-V host in Where/);
+  // The next new plan starts with nothing ticked and nothing filtered.
+  await f.page.locator('#nwVmList input[type="checkbox"]:enabled').first().check();assert(await f.page.locator('#nwVmList input[type="checkbox"]:checked').count()>0);
+  await goTool(f,'plans');await f.page.locator('#mpNewButton').click();await f.page.waitForSelector('#nwVmList');
+  assert.equal(await f.page.locator('#nwVmList input[type="checkbox"]:checked').count(),0,'no VM is ticked in a new plan');
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('A VM taken out of its plan after the cutover cannot be moved again: the lists say so, and the same ID on another vCenter is another VM',async()=>{for(const own of [true,false]){const f=await fixture(browser);try{
@@ -8549,6 +8553,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
   await f.page.waitForFunction(()=>/APP01: Already cut over by the migration plan Wave 7\. To move it again, choose Roll back first\. Take it out in What\./.test((document.querySelector('#nwChecks')||{}).textContent||''),null,{timeout:15000});
   assert(await f.page.locator('#nwNext').isDisabled(),'a moved VM is not started again');
+  // Its new VM on that host is the server now, so nothing says it is in the way (fault 235).
+  {const kept=f.state.vmware.hvRemote;f.state.vmware.hvRemote=Object.assign({},kept,{serial:41,info:Object.assign({},kept.info,{vms:['APP01']})});
+   f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:92,records:[]});
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/APP01 already exists on cluster HVCLU01\. Take it out in What, or, if the VM there is another server, rename that one first\./.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
+   f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:93,records:[{id:'r9',name:'APP01',method:'move',plan:'Wave 7',state:'ready',cutoverAt:'2099-01-01T00:00:00Z',planned:[],steps:[],source:{kind:'vmware',server:'vc01.example.com',vmId:'vm-app01',name:'APP01'},new:{kind:'hyperv',id:'n1',name:'APP01'}}]});
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/Already cut over by the migration plan Wave 7/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
+   assert(!/already exists on/.test(await f.page.locator('#nwChecks').textContent()));f.state.vmware.hvRemote=Object.assign({},kept,{serial:42});}
   f.state.vmware.rollback={running:'',serial:91,records:[]};
   await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
   await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
@@ -9636,6 +9647,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#szMemory').fill('eight');assert(await f.page.locator('#szSave').isDisabled(),'a size that is not a number cannot be saved');assert((await f.page.locator('#szWhy').innerText()).includes('Type the memory in GB'));
   await f.page.locator('#szMemory').fill('8');await f.page.locator('#szSave').click();await f.page.locator('#szDialog').waitFor({state:'hidden'});
   const set=f.planCalls.find(c=>c.body.action==='setSize');assert.deepEqual(set&&set.body.size,{memoryMB:8192,cpus:2,dynamic:true,minMB:4096,maxMB:12288},JSON.stringify(set&&set.body));
+  // With only a memory size saved, Processors shows the old VM's number (rule 615).
+  f.plans.plans[0].vms[1].size={memoryMB:12288};await f.page.locator('[data-mp-size="vm-b"]',{hasText:'Change size'}).waitFor({state:'visible',timeout:15000});
+  await f.page.locator('[data-mp-size="vm-b"]').click();await f.page.waitForFunction(()=>document.querySelector('#szCpus').value==='4',null,{timeout:15000});
+  assert.equal(await f.page.locator('#szMemory').inputValue(),'12');assert(!/VMware/.test(await f.page.locator('#szSource').textContent()));
  }finally{await f.close();}});
  await check('Migration plans: Make room live migrates other VMs so a VM fits, or says plainly why it cannot',async()=>{const f=await fixture(browser);try{
   const nodes=[{name:'HV-NODE01',state:'Up',availableMB:30720,totalMB:131072,cpus:32,runningVMs:3,runningVCPUs:10,fits:false,why:'has 30.0 GB of memory free'},{name:'HV-NODE02',state:'Up',availableMB:61440,totalMB:131072,cpus:32,runningVMs:1,runningVCPUs:2,fits:false,why:'has 60.0 GB of memory free'}];

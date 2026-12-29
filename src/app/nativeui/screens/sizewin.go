@@ -13,7 +13,7 @@ import (
 
 // Size on Hyper-V (the page's #szDialog, sz*; movebatch_size.go): memory,
 // dynamic memory and processors of the new VM only; empty keeps the
-// VMware sizes.
+// old VM's sizes.
 
 // VMSize is a new VM's size (mbSize).
 type VMSize struct {
@@ -24,7 +24,7 @@ type VMSize struct {
 	MaxMB    int  `json:"maxMB,omitempty"`
 }
 
-// SizeSource is what the VM has on VMware.
+// SizeSource is what the old VM has.
 type SizeSource struct {
 	MemoryMB int `json:"memoryMB"`
 	CPUs     int `json:"cpus"`
@@ -35,7 +35,7 @@ type SizeOpen struct {
 	Plan, VM, Name, Server string
 	Size                   *VMSize
 	Source                 *SizeSource
-	// OnSave gets the size (nil for the same as on VMware); without it the
+	// OnSave gets the size (nil for the same as the old VM); without it the
 	// size is saved to the plan with setSize.
 	OnSave func(*VMSize)
 	// Saved runs after setSize saved it.
@@ -45,7 +45,7 @@ type SizeOpen struct {
 // SizeText is szText.
 func SizeText(s *VMSize) string {
 	if s == nil {
-		return "the same as on VMware"
+		return "the same as the old VM"
 	}
 	var b []string
 	if s.MemoryMB > 0 {
@@ -69,7 +69,7 @@ func SizeText(s *VMSize) string {
 		b = append(b, plural(s.CPUs, "processor"))
 	}
 	if len(b) == 0 {
-		return "the same as on VMware"
+		return "the same as the old VM"
 	}
 	return strings.Join(b, ", ")
 }
@@ -114,9 +114,9 @@ func OpenSizeWindow(x *ui.Ctx, api API, post func(func()), o SizeOpen) *SizeWind
 			x.UI.Layout()
 		}
 	}
-	w.src = formHelp("Reading what " + o.Name + " has on VMware…")
+	w.src = formHelp("Reading what the old VM " + o.Name + " has…")
 	if o.Source != nil {
-		w.src.Text = fmt.Sprintf("Now: %s of memory and %d processors.", plGB(int64(o.Source.MemoryMB)), o.Source.CPUs)
+		w.src.Text = fmt.Sprintf("The old VM has %s of memory and %d processors.", plGB(int64(o.Source.MemoryMB)), o.Source.CPUs)
 	}
 	field := func() *ui.TextField {
 		f := formInput("", 0)
@@ -283,8 +283,15 @@ func (w *SizeWindow) check(now bool) {
 				w.o.Source = out.Source
 				w.src.Text = fmt.Sprintf("Now: %s of memory and %d processors. On Hyper-V: %s.", plGB(int64(out.Source.MemoryMB)), out.Source.CPUs, out.Text)
 			}
-			if first && w.o.Source != nil && strings.TrimSpace(w.mem.Value) == "" {
-				w.fill(w.o.Size)
+			if first && w.o.Source != nil {
+				// A size saved for one of the two leaves the other empty until
+				// now (rule 615).
+				if strings.TrimSpace(w.mem.Value) == "" {
+					w.mem.SetValue(szGB(w.o.Source.MemoryMB))
+				}
+				if strings.TrimSpace(w.cpus.Value) == "" {
+					w.cpus.SetValue(strconv.Itoa(w.o.Source.CPUs))
+				}
 			}
 			if out.Dynamic != nil {
 				if out.Dynamic.MinMB > 0 {
@@ -298,7 +305,7 @@ func (w *SizeWindow) check(now bool) {
 			if len(out.Warnings) == 0 {
 				t := "Nothing to watch for at this size."
 				if szEmpty(size) {
-					t = "The new VM gets the same size as on VMware."
+					t = "The new VM gets the same size as the old one."
 				}
 				l := formHelp(t)
 				l.Tone = ui.ToneGood

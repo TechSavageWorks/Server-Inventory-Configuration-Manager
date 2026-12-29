@@ -1139,11 +1139,19 @@ func (m *NewMigration) StartWithSource(source string) {
 	m.relayout()
 }
 
+// StartNewPlan starts a new plan with nothing ticked: ticks left from an
+// earlier setup would move a VM nobody chose (rule 616). That setup stays
+// under Left unfinished.
+func (m *NewMigration) StartNewPlan() {
+	m.reset()
+	m.StartWithSource("vms")
+}
+
 // StartWithVMs is nwStartWithVMs: New migration from Discovery's VMs, the
 // source set to VMs and each id ticked that can be moved now. Ids that
 // arrive before the inventory is read are ticked once it is.
 func (m *NewMigration) StartWithVMs(ids []string) {
-	m.source, m.target, m.method, m.filled = "vms", "", "", ""
+	m.source, m.target, m.method, m.filled, m.filter = "vms", "", "", "", ""
 	m.reached, m.step = 0, 0
 	m.picks = map[string]bool{}
 	m.pendingVMs = nil

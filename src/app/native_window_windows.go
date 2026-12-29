@@ -878,7 +878,7 @@ func (app *application) openNativeWindow(address string) bool {
 		}
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
 		show()
-		wizard.StartWithSource("vms")
+		wizard.StartNewPlan()
 		toasts.Notice("This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.", false)
 	}
 	jobs.Notice = func(text string) { toasts.Notice(text, true) }

@@ -166,7 +166,7 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	// Review: WEB01 already exists on the cluster.
 	var taken, ok bool
 	for _, c := range m.checks() {
-		taken = taken || (c.S == "block" && strings.HasPrefix(c.T, "WEB01 already exists on cluster HVCLU01."))
+		taken = taken || (c.S == "block" && strings.HasPrefix(c.T, "WEB01 already exists on cluster HVCLU01. Take it out in What, or, if the VM there is another server, rename that one first."))
 		ok = ok || (c.S == "ok" && strings.Contains(c.T, "connected to cluster HVCLU01 with your current sign-in") && strings.Contains(c.T, "created on HVN1"))
 	}
 	if !taken || !ok {
@@ -188,7 +188,7 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 		}
 	}
 	m.st.VMware.Rollback.Records = []RBRecord{moved}
-	if s := nwCheckText(m.checks()); !strings.Contains(s, "block:WEB01: Already cut over by") || strings.Contains(s, "ename or remove") {
+	if s := nwCheckText(m.checks()); !strings.Contains(s, "block:WEB01: Already cut over by") || strings.Contains(s, "already exists on") {
 		t.Fatal(s)
 	}
 	m.st.VMware.Rollback.Records = nil
