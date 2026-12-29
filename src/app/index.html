@@ -42916,7 +42916,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       request('POST','/api/plans',{action:'sizeInfo',id:sz.plan,server:sz.server,vmIds:[sz.vm],size:szEmpty(size)?null:size},function(err,data){
         if(seq!==sz.seq){return;}
         if(err){byId('szWhy').textContent=err;return;}
-        var first=!sz.src;sz.src=data&&data.source||sz.src;if(sz.src){byId('szSource').textContent='Now: '+plGB(sz.src.memoryMB)+' of memory and '+sz.src.cpus+' processors. On Hyper-V: '+(data.text||'')+'.';}
+        var first=!sz.src;sz.src=data&&data.source||sz.src;if(sz.src){byId('szSource').textContent='Now: '+plGB(sz.src.memoryMB)+' of memory and '+vmPlural(sz.src.cpus,'processor')+'. On Hyper-V: '+(data.text||'')+'.';}
         // A size saved for one of the two leaves the other empty until now.
         if(first&&sz.src){[['szMemory',szGBText(sz.src.memoryMB)],['szCpus',String(sz.src.cpus)]].forEach(function(x){if(trimText(byId(x[0]).value)===''){byId(x[0]).value=x[1];}});}
         var dy=data&&data.dynamic;if(dy){byId('szMin').placeholder=dy.minMB?szGBText(dy.minMB)+' (suggested)':'';byId('szMax').placeholder=dy.maxMB?szGBText(dy.maxMB)+' (suggested)':'';}
@@ -43106,7 +43106,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function plRender(){
     var p=pl.data,list=byId('plList');list.textContent='';
     byId('plTitle').textContent='Where '+(pl.name||'the VM')+' starts';
-    byId('plIntro').textContent=p?pl.name+' needs '+plGB(p.needMB)+' of memory'+(p.needCPUs?' and '+p.needCPUs+' processors':'')+'. '+(p.canMove?'Its copies are on storage every node reaches, so any node with room can start it.':(p.canMoveWhy||'')):'Reading what '+(pl.name||'the VM')+' needs…';
+    byId('plIntro').textContent=p?pl.name+' needs '+plGB(p.needMB)+' of memory'+(p.needCPUs?' and '+vmPlural(p.needCPUs,'processor'):'')+'. '+(p.canMove?'Its copies are on storage every node reaches, so any node with room can start it.':(p.canMoveWhy||'')):'Reading what '+(pl.name||'the VM')+' needs…';
     var opts=[{id:'',title:'Automatic',text:'At cutover, '+(p&&p.planned?p.planned+' if it has room, otherwise ':'')+'the node with the most memory free.'}];
     vmArr(p&&p.nodes).forEach(function(n){if(p.canMove||n.name===p.planned){opts.push({id:n.name,title:n.name+(n.name===p.planned?' (the plan\'s node)':''),text:plNodeText(n),fits:n.fits,why:n.why});}});
     opts.forEach(function(o){

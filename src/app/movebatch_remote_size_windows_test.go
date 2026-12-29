@@ -74,7 +74,7 @@ func TestAVMOnAnotherHostIsCreatedWithTheChosenSize(t *testing.T) {
 			t.Errorf("the script has no %q:\n%s", want, data)
 		}
 	}
-	if notes := mbSizeNotes(m, vm.Size, result.HyperV); len(notes) != 1 || !strings.HasPrefix(notes[0], "Checked on the host") {
+	if notes := mbSizeCheck(m, vm.Size, result.HyperV); len(notes) != 1 || !strings.HasPrefix(notes[0], "Checked on the host") {
 		t.Fatalf("notes %v", notes)
 	}
 }
