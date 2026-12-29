@@ -5668,6 +5668,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm').length,1);
   vm.oldVM=old('poweredOn','Shut the old VM down','The old VM APP01 runs again on its old host.');
   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="oldvm"]');return x&&x.getAttribute('data-ac-state')==='fail';},null,{timeout:15000});
+  assert(await pane.locator('[data-ac-oldvm="APP01"].primary-button').count(),'a running old VM is the first thing to do');
+  await step.locator('[data-ac-oldcheck="APP01"]').click();for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='checkOldVM');i++){await f.page.waitForTimeout(100);}
+  assert.equal(f.planCalls.filter(c=>c.body.action==='checkOldVM').length,1,'read again right beside the warning');
   await pane.locator('[data-ac-oldvm="APP01"]').click();await box.waitFor({state:'visible'});const asked=await box.innerText();assert(asked.includes('only when people work on the new VM APP01')&&asked.includes('Its disks are kept'),asked);
   assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm').length,1,'nothing before the answer');
   const tick=box.locator('[type=checkbox]');if(await tick.count()&&await tick.first().isVisible()){await tick.first().check();}

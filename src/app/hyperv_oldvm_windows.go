@@ -63,12 +63,14 @@ func (a *application) fixHypervOldVM(runner *mbRunner, target mbOldVMCheck) erro
 	if !read.Missing {
 		host := a.hypervSourceHostNow(ctx, a.downRecord(target.Server, target.VMID, target.Name), log)
 		if read.PowerState != "poweredOff" {
+			log("Shutting down the old VM " + read.Name + " through Windows, because the new VM has taken over.")
 			state, err := host.Shutdown(ctx, target.VMID)
 			if err != nil || state != "poweredOff" {
 				why := "It was asked to shut down 20 minutes ago and still runs."
 				if err != nil {
 					why = err.Error()
 				}
+				log("The old VM " + read.Name + " did not shut down: " + why)
 				return &userMsg{Say: "The old VM " + read.Name + " did not shut down.", Do: "Turn it off in Hyper-V Manager on its old host, then check the old VM again.", Details: why}
 			}
 			log("The old VM " + read.Name + " was shut down.")
