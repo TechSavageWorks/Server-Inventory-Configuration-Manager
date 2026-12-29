@@ -627,7 +627,14 @@ func (m *NewMigration) profileNow() Profile {
 // useProfile is nwUseProfile.
 func (m *NewMigration) useProfile(p Profile) {
 	o := p.Options
-	m.copyRoot, m.vmFolder, m.cluster = p.CopyRoot, p.VMFolder, o.Cluster
+	// Defaults without a folder say nothing about it (rule 602).
+	if p.CopyRoot != "" {
+		m.copyRoot = p.CopyRoot
+	}
+	if p.VMFolder != "" {
+		m.vmFolder = p.VMFolder
+	}
+	m.cluster = o.Cluster
 	t := p.Throttle
 	m.opts.SyncMinutes, m.opts.Concurrency, m.opts.TestSwitch = p.SyncMinutes, p.Concurrency, p.TestSwitch
 	m.opts.KeepMac, m.opts.StartVMs, m.opts.Quiesce, m.opts.EjectMedia = o.KeepMAC, o.StartVMs, o.Quiesce, o.EjectMedia

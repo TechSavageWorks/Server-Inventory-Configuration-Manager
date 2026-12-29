@@ -454,8 +454,13 @@ func (f *PlanForm) useProfile(p Profile) {
 	set(f.bizEnd, strconv.Itoa(p.Throttle.BusinessEnd))
 	f.waves = nil
 	f.waveRows.Children = nil
-	f.copyRoot.SetValue(p.CopyRoot)
-	f.vmFolder.SetValue(p.VMFolder)
+	// Defaults without a folder say nothing about it (rule 602).
+	if p.CopyRoot != "" {
+		f.copyRoot.SetValue(p.CopyRoot)
+	}
+	if p.VMFolder != "" {
+		f.vmFolder.SetValue(p.VMFolder)
+	}
 	f.testSwitch.Value = ""
 	set(f.testSwitch, p.TestSwitch)
 	f.keepMac.Checked = o.KeepMAC

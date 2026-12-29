@@ -277,7 +277,7 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	signRow.Align = ui.AlignCenter
 	w.sign = ui.VBox(6, formHelp("Sign in to "+r.Source.Server+" to start the original (the password is kept only while this application runs):"), signRow, w.sayIn)
 	kids = append(kids, w.sign)
-	w.tick = ui.NewConfirmTick("I understand the new "+r.Name+" is turned off and the original starts again; changes made on the new one since the cutover stay on it", func(bool) { w.sync() })
+	w.tick = ui.NewConfirmTick("", func(bool) { w.sync() })
 	typedAs(w.tick, r.Name, "")
 	w.tick.Hidden = h.confirmStyle == "none" || h.confirmStyle == "prompt"
 	w.err = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
@@ -307,6 +307,12 @@ func (w *RBWindow) sync() {
 		kids = append(kids, l)
 	}
 	w.steps.Children = kids
+	// The line says what the ticks above it do (rule 602).
+	old := "starts again"
+	if !w.o.Start || w.r.Source.Kind == "other" {
+		old = "stays off until I start it myself"
+	}
+	w.tick.Text = "I understand the new " + w.r.Name + " is turned off and the original " + old + "; changes made on the new one since the cutover stay on it"
 	sign := w.needsSignIn()
 	w.sign.Hidden = !sign
 	ok := w.j.confirmStyle == "none" || w.j.confirmStyle == "prompt" || w.tick.Checked

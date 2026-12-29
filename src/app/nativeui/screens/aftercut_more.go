@@ -260,7 +260,7 @@ func (j *Jobs) tcSlot(list []Checkpoint, vm string, now time.Time) ui.Widget {
 		chip.Tooltip = "Taken " + FmtWhen(cp.Created, now, true) + " on " + host + "."
 	}
 	kids := []ui.Widget{chip}
-	if cp.Busy == "" {
+	if cp.Busy == "" && !j.after.rollingBack(cp.VM) {
 		when := FmtWhen(cp.Created, now, true)
 		back := ui.SecondaryButton("Go back to it…", "", func() {
 			j.confirmTo("/api/target-checkpoints", "Go back to \""+cn+"\"", "Shut down and go back", []string{
