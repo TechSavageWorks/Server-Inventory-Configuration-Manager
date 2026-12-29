@@ -10378,7 +10378,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator('[data-dc-why="site"]').textContent(),/site HQ/);
   await f.page.locator('#dcSite').selectOption('Branch');
   assert.match(await f.page.locator('[data-dc-tag="site"]').textContent(),/Set by you/);
+  // A step keeps the form in view, also below a list of saved plans (rule 598).
+  const formTop=()=>f.page.evaluate(()=>{const c=document.querySelector('#dcNewCard'),b=c.closest('.card-body');return {off:Math.round(c.getBoundingClientRect().top-b.getBoundingClientRect().top),at:b.scrollTop};});
+  await f.page.evaluate(()=>{const c=document.querySelector('#dcNewCard'),s=document.createElement('div');s.id='testFill';s.style.cssText='flex:0 0 1500px;height:1500px';c.after(s);c.scrollIntoView({block:'start'});});
+  const formAt=await formTop();assert(formAt.at>50,'the saved plan stands above the form: '+JSON.stringify(formAt));
   await f.page.locator('#dcStepper button').nth(2).click();
+  {const now=await formTop();assert(now.at>50&&Math.abs(now.off-formAt.off)<=2,'the step keeps the form in view: '+JSON.stringify([formAt,now]));}
+  await f.page.evaluate(()=>document.querySelector('#testFill').remove());
   assert(await f.page.locator('[data-dc-role="PDCEmulator"]').isChecked()&&!(await f.page.locator('[data-dc-role="SchemaMaster"]').isChecked()));
   await f.page.locator('#dcStepper button').nth(3).click();
   assert(await f.page.locator('#dcIpTakeover').isChecked());

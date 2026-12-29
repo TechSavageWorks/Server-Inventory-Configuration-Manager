@@ -46876,7 +46876,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         if (userInitiated) { state.userPicked = true; }
         api.sync();
         if (focus) {
-          if (cfg.scrollEl) { cfg.scrollEl.scrollTop = 0; }
+          // A plan list above the wizard stays above: back to the wizard's own
+          // top, never further (rule 598).
+          if (cfg.scrollEl) {
+            var sc = cfg.scrollEl, top = 0;
+            if (sc !== cfg.root && sc.contains(cfg.root)) { top = cfg.root.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientTop + sc.scrollTop; }
+            sc.scrollTop = Math.max(0, Math.min(sc.scrollTop, Math.floor(top)));
+          }
           if (cfg.placeEl) {
             try { cfg.placeEl.focus({ preventScroll: true }); } catch (e) {}
           }
