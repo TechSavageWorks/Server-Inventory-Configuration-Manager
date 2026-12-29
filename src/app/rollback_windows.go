@@ -253,6 +253,9 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			if started.New.Kind == "hyperv" {
 				a.fixups.Hold(started.New.ID)
 			}
+			if runner, _ := a.mbRunner(); runner != nil && started.Plan != "" && started.New.Kind == "hyperv" {
+				started.OutOfPlan = !runner.PlanHasNew(started.Plan, started.New.ID)
+			}
 			ended := rbRun(ctx, started, options, &rbWindowsOps{a: a}, log)
 			if started.New.Kind == "hyperv" && ended.State == rbStateFailed {
 				a.fixups.Release(started.New.ID, true)
