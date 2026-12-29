@@ -244,8 +244,14 @@ func newRpAlertsBox(open func()) *rpAlertsBox {
 	return b
 }
 
-// fit shows one line in a short window.
-func (b *rpAlertsBox) fit(low bool) {
+// fit shows one line where the whole box would take the room of the list and
+// the details: in a short window (800x600), and with more than about two
+// lines also in a middle one (1024x768).
+func (b *rpAlertsBox) fit(x *ui.Ctx, rc ui.Rect) {
+	low := rc.H < 600
+	if !low && !b.Hidden && rc.H < 760 {
+		low = ui.MeasureOf(x, b.lines, ui.Size{W: rc.W - 60, H: math.Inf(1)}).H > 52
+	}
 	b.low = low
 	b.full.Base().Hidden, b.short.Base().Hidden = low, !low
 }

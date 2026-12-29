@@ -68,6 +68,32 @@ func TestReplicateOpenAlertsBox(t *testing.T) {
 	}
 }
 
+// Six alerts leave the list and the details their room at 1024x768 too, and
+// two still show whole.
+func TestManyOpenAlertsInAMiddleWindow(t *testing.T) {
+	r, _, u, _ := newRpTest(t)
+	add := func(n int) {
+		r.state.Agents[2].Live.Alerts = nil
+		for i := 0; i < n; i++ {
+			r.state.Agents[2].Live.Alerts = append(r.state.Agents[2].Live.Alerts, RpAlert{ID: i, Time: "2026-12-21T15:4" + itoa(i) + ":00Z", Level: "error", Text: "5 copy rounds in a row failed. The target has no room."})
+		}
+		r.refresh()
+		u.Layout()
+	}
+	u.Resize(ui.Size{W: 974, H: 690}) // the screen's room in a 1024x768 window
+	if add(6); !r.alertBox.low || r.alertBox.more.Text != "Show all 6" || r.list.Bounds.H < 130 {
+		t.Fatal(r.alertBox.Bounds, r.list.Bounds, r.pane.Bounds)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 974, H: 690}, "rp-alertbox-1024")
+	if add(2); r.alertBox.low {
+		t.Fatal("two alerts have room", r.alertBox.Bounds)
+	}
+	u.Resize(ui.Size{W: 1866, H: 980})
+	if add(6); r.alertBox.low || r.alertBox.Bounds.H < 130 {
+		t.Fatal("a large window shows all", r.alertBox.Bounds)
+	}
+}
+
 // Beside details docked right, the open alerts stand over the list only.
 func TestOpenAlertsBesideTheDetails(t *testing.T) {
 	r, _, u, _ := newRpTest(t)
