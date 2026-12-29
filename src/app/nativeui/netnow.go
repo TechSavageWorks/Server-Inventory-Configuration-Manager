@@ -54,9 +54,12 @@ type NetNow struct {
 	Off bool
 	// Bar is the status bar's pill, whose panel opens upward: its corner
 	// points up while closed (.sd-status-bw).
-	Bar   bool
-	open  *Overlay
-	panel *netPanel
+	Bar bool
+	// Toolbar leaves out the 48 px bar too in a window up to 820 wide
+	// (.rp-toolbar .bw-mini).
+	Toolbar bool
+	open    *Overlay
+	panel   *netPanel
 }
 
 // NetTarget is one paired target's button in the open panel.
@@ -130,7 +133,7 @@ func (n *NetNow) tagW(x *Ctx) float64 {
 func (n *NetNow) Measure(x *Ctx, _ Size) Size {
 	tw, totw, lw := n.parts(x)
 	pad := 10 * x.Sp()
-	w := 2 + 2*pad + tw + 8 + totw + 8 + 48 + 8
+	w := 2 + 2*pad + tw + 8 + totw + 8 + n.miniW(x)
 	if !n.small(x) {
 		w += 88 + 8
 	}
@@ -147,6 +150,14 @@ func (n *NetNow) Measure(x *Ctx, _ Size) Size {
 // small leaves out the little chart and the share of the line's speed in a
 // window up to 1100 wide (.bw-summary-spark, .bw-link).
 func (n *NetNow) small(x *Ctx) bool { return x.ViewW() <= 1100 }
+
+// miniW is the room of the 48 px bar (.bw-mini) with its gap.
+func (n *NetNow) miniW(x *Ctx) float64 {
+	if n.Toolbar && x.ViewW() <= 820 {
+		return 0
+	}
+	return 48 + 8
+}
 
 func (n *NetNow) Layout(_ *Ctx, r Rect) { n.Bounds = r }
 
@@ -177,7 +188,7 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 		px += tg + 8
 	}
 	// The totals give way first (text-overflow: ellipsis).
-	small, fixed := n.small(x), 8.0+48+8
+	small, fixed := n.small(x), 8.0+n.miniW(x)
 	if !small {
 		fixed += 88 + 8
 	}
@@ -191,15 +202,17 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 		paintNetSpark(c, t, Rect{px, r.Y + (r.H-14)/2, 88, 14}, n.Samples, n.Max, true, n.Single)
 		px += 88 + 8
 	}
-	bar := Rect{px, r.Y + (r.H-8)/2, 48, 8}
-	c.FillRoundRect(bar, 4, t.Themed(netTrack, TwinFill))
-	if p := math.Max(0, math.Min(100, n.Percent)); p > 0 {
-		// overflow:hidden on the round track: a short fill keeps its own width.
-		c.PushClip(Rect{bar.X, bar.Y, bar.W * p / 100, bar.H})
-		c.FillRoundRect(bar, 4, t.Primary)
-		c.PopClip()
+	if n.miniW(x) > 0 {
+		bar := Rect{px, r.Y + (r.H-8)/2, 48, 8}
+		c.FillRoundRect(bar, 4, t.Themed(netTrack, TwinFill))
+		if p := math.Max(0, math.Min(100, n.Percent)); p > 0 {
+			// overflow:hidden on the round track: a short fill keeps its own width.
+			c.PushClip(Rect{bar.X, bar.Y, bar.W * p / 100, bar.H})
+			c.FillRoundRect(bar, 4, t.Primary)
+			c.PopClip()
+		}
 	}
-	px += 48 + 8
+	px += n.miniW(x)
 	if n.Link != "" && !small {
 		TextCentered(c, lf, t.Themed(netLink, TwinText), px, r, n.Link)
 	}

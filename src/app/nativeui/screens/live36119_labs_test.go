@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -135,4 +136,23 @@ func TestADifferentAccountGetsTheCursor(t *testing.T) {
 			t.Fatalf("toPass %v: focus %T", toPass, u.Focus())
 		}
 	}
+}
+
+// In a narrow window the toolbar's Network now goes to a line of its own, at
+// the left and without its small bar, as in the page.
+func TestNetworkNowInANarrowWindow(t *testing.T) {
+	r, _, u, _ := newRpTest(t)
+	r.net.w.Hidden = false
+	u.Resize(ui.Size{W: 1366, H: 700})
+	u.Layout()
+	wide, right := r.net.w.Bounds, r.list.Bounds.Right()
+	if wide.Right() < right-20 || wide.Y > r.views.Bounds.Y+10 {
+		t.Fatal("wide: at the right end", wide, right)
+	}
+	u.Resize(ui.Size{W: 750, H: 560})
+	u.Layout()
+	if b := r.net.w.Bounds; math.Abs(b.X-r.views.Bounds.X) > 1 || b.Y < r.views.Bounds.Bottom() {
+		t.Fatal("narrow: at the left of its own line", b, r.views.Bounds)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 750, H: 560}, "rp-net-narrow")
 }

@@ -234,7 +234,7 @@ func NewReplicate(api API) *Replicate {
 	bar.Align = ui.AlignCenter
 	// The page's toolbar wraps (dock-row), so the Network now meter moves
 	// to its own line on a narrow window rather than being cut off.
-	bar.Wrap = true
+	bar.Wrap, bar.SpaceOver = true, 960
 	r.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	r.errLine.Wrap, r.errLine.Hidden = true, true
 	r.fbarTxt = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)

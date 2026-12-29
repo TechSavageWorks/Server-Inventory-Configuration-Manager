@@ -210,7 +210,7 @@ type rpNet struct {
 
 func newRpNet(r *Replicate) *rpNet {
 	n := &rpNet{r: r, w: ui.NewNetNow(), targetHist: map[string][]bwPoint{}, targetLinks: map[string]float64{}}
-	n.w.Hidden = true
+	n.w.Hidden, n.w.Toolbar = true, true
 	n.w.OnScope = func(v string) { n.pick(v) }
 	n.w.OnTarget = func(id string) { n.pick("target:" + id) }
 	return n

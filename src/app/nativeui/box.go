@@ -97,6 +97,9 @@ type Box struct {
 	Align   Align // align-items
 	Justify Align // justify-content (AlignStart, AlignCenter, AlignEnd, AlignBetween)
 	Wrap    bool
+	// SpaceOver leaves a wrapping row's spacers out in a window up to this
+	// wide, so what follows them starts at the left (margin-left: 0).
+	SpaceOver float64
 	// RowGap, when set, is the gap between wrapped lines (CSS row-gap);
 	// Gap stays the gap between items on a line.
 	RowGap float64
@@ -460,6 +463,15 @@ type wrapLine struct {
 // the item after it and later takes the rest of its line, as a following
 // item's margin-left:auto does.
 func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
+	if b.SpaceOver > 0 && x.ViewW() <= b.SpaceOver {
+		all := kids
+		kids = nil
+		for _, c := range all {
+			if _, sp := c.(*spacer); !sp {
+				kids = append(kids, c)
+			}
+		}
+	}
 	var lines []wrapLine
 	cur := wrapLine{}
 	add := func(it wrapItem) {
