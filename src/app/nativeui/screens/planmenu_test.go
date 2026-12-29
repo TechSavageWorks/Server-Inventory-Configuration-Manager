@@ -7,10 +7,9 @@ import (
 	"serverinventory/src/app/nativeui/nativeuitest"
 )
 
-// The plan picker has a search, All plans first and an order that can be
-// changed; All plans shows every plan's counts and none of the actions of
-// one plan (mpIsAll).
-func TestPlanPickerAllPlans(t *testing.T) {
+// The plan picker has a search and an order that can be changed. "All plans"
+// is not offered here, as on the page: the Jobs list has every plan's VMs.
+func TestPlanPicker(t *testing.T) {
 	was := ui.Motion
 	ui.Motion = &ui.MotionPolicy{Setting: "off"}
 	defer func() { ui.Motion = was }()
@@ -51,12 +50,12 @@ func TestPlanPickerAllPlans(t *testing.T) {
 			}
 		}
 	}
-	is("All plans", "Head Office", "Branch")
+	is("Head Office", "Branch")
 	nativeuitest.Render(t, u, size, "plans-picker")
 	m.mover.Move(1, 0)
-	is("All plans", "Branch", "Head Office")
+	is("Branch", "Head Office")
 	m.mover.Reset()
-	is("All plans", "Head Office", "Branch")
+	is("Head Office", "Branch")
 	m.search.SetValue("esx-lab")
 	m.fill()
 	is("Branch")
@@ -65,22 +64,15 @@ func TestPlanPickerAllPlans(t *testing.T) {
 	if m.none.Hidden {
 		t.Fatal("no plan matches")
 	}
-	m.search.SetValue("all pl")
+	m.search.SetValue("branch")
 	m.fill()
 	m.search.OnEnter()
 	u.Resize(size)
-	if !s.isAll() || s.pick.Name != "All plans" || s.tiles.Counts["total"] != 6 || !s.edit.Hidden || !s.del.Hidden || !s.cxGroup.Base().Hidden || s.perPlan.Hidden || !s.cards.Hidden {
-		t.Fatal(s.pick.Name, s.tiles.Counts)
-	}
-	nativeuitest.Render(t, u, size, "plans-all")
-	// Sync all asks the plans that are not paused.
-	s.syncAll()
-	q.drain(func() bool { return !s.busy })
-	if p := api.posted(); len(p) != 1 || p[0]["id"] != "p1" || s.status.Text != "Asked. Each VM syncs as soon as its plan can start it." {
-		t.Fatal(p, s.status.Text)
+	if s.plan().Name != "Branch" || s.pick.Name != "Branch" {
+		t.Fatal(s.pick.Name)
 	}
 	s.showInJobs("total")
-	if j.pickLabel != "All plans" || len(j.pickKeys) != 6 {
+	if j.pickLabel != "Branch" || len(j.pickKeys) != len(s.plan().VMs) {
 		t.Fatal(j.pickLabel, j.pickKeys)
 	}
 }

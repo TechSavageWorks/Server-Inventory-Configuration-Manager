@@ -1002,6 +1002,7 @@ func (j *Jobs) acPanel(r JobRow) ui.Widget {
 // acPanelOf is acPanel for a context: a plan VM's, or the VM Move VMs cut
 // over by itself.
 func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
+	j.renewACDetails(c)
 	items := c.items()
 	tone, head, _ := acHead(items, c.where(), c.rc, c.j.after.rbFor(c.name))
 	tc := acTone[tone]
@@ -1017,11 +1018,7 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 	}
 	steps := ui.VBox(4)
 	for n, i := range items {
-		ink := "#334156"
-		if i.state == "skip" {
-			ink = "#7a889b"
-		}
-		col := ui.VBox(4, paneInk(i.text, 12.5, ui.WeightNormal, ink))
+		col := ui.VBox(4, paneInk(i.text, 12.5, ui.WeightNormal, "#334156"))
 		if pg := i.progress; pg != nil {
 			bits := strings.Join(pg.bits, " · ")
 			if d := c.elapsed(pg.started); d != "" {
@@ -1160,9 +1157,38 @@ func (j *Jobs) openACDetailsOf(c *acCtx) {
 	if j.ctx == nil {
 		return
 	}
-	d := ui.NewDrawer("Details: "+c.name, ui.VBox(16, j.acDetailParts(c)...))
+	body := ui.VBox(16, j.acDetailParts(c)...)
+	d := ui.NewDrawer("Details: "+c.name, body)
 	d.Width = 520
+	open := &acDetailsOpen{key: c.r.Key, body: body, said: shownText(body)}
+	j.acOpen = open
+	d.OnClose = func() {
+		if j.acOpen == open {
+			j.acOpen = nil
+		}
+	}
 	j.closeACDetails = d.Open(j.ctx)
+}
+
+// acDetailsOpen is the open Details drawer: of which row, and what it says.
+type acDetailsOpen struct {
+	key  string
+	body *ui.Box
+	said string
+}
+
+// renewACDetails gives the open Details of c's row what is known now, as the
+// page draws its fold again with the row (after Mark as fixed up it still
+// said "Skipped" with every button).
+func (j *Jobs) renewACDetails(c *acCtx) {
+	o := j.acOpen
+	if o == nil || c == nil || o.key != c.r.Key {
+		return
+	}
+	kids := j.acDetailParts(c)
+	if said := shownText(ui.VBox(16, kids...)); said != o.said {
+		o.body.Children, o.said = kids, said
+	}
 }
 
 // acDetailParts is acDetails: what the checklist's Details holds, also read

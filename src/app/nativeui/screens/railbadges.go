@@ -67,3 +67,18 @@ func RailBadges(st map[string]any, jobs *Jobs, dcs *DomainControllers) map[strin
 	}
 	return out
 }
+
+// add counts another plan with this one.
+func (s *PlanSummary) add(o PlanSummary) {
+	s.Total += o.Total
+	s.Waiting += o.Waiting
+	s.Copying += o.Copying
+	s.Ready += o.Ready
+	s.Testing += o.Testing
+	s.Scheduled += o.Scheduled
+	s.Done += o.Done
+	s.Failed += o.Failed
+	s.NotStarted += o.NotStarted
+	s.Stopped += o.Stopped
+	s.RolledBack += o.RolledBack
+}

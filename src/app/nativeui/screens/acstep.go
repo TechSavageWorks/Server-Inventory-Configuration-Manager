@@ -23,9 +23,6 @@ type acStep struct {
 
 func newAcStep(state, name, tip string, text ui.Widget, btns []ui.Widget, last bool) *acStep {
 	s := &acStep{state: state, name: paneInk(name, 12.5, ui.WeightSemibold, "#1b2942"), text: text, btns: btns, last: last}
-	if state == "skip" {
-		s.name = paneInk(name, 12.5, ui.WeightSemibold, "#7a889b")
-	}
 	s.name.Tooltip = tip
 	s.Children = append([]ui.Widget{s.name, text}, btns...)
 	return s

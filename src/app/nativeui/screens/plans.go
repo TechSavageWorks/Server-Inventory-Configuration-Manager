@@ -1075,18 +1075,13 @@ type PlanSettings struct {
 	roleFind RoleFinder
 	// inv is that inventory; wantNets opens Change settings at the networks
 	// once the plans are read (openPlanNetworks).
-	inv      *NwInventory
-	wantNets bool
-	invAsked bool
-	bootBtn  *ui.Button
-	rckBtn   *ui.Button
-	cxBtn    *ui.Button
-	// cxGroup is the Cutover actions, off for All plans; perPlan stands in
-	// for its setting cards.
-	cxGroup   ui.Widget
+	inv       *NwInventory
+	wantNets  bool
+	invAsked  bool
+	bootBtn   *ui.Button
+	rckBtn    *ui.Button
+	cxBtn     *ui.Button
 	actions   *autoGrid
-	actGroups []ui.Widget
-	perPlan   *ui.Label
 	cx        *CutoverActionsWin
 	rck       *ReplicaChecksWin
 	bootStrip *BootStrip
@@ -1186,17 +1181,14 @@ func NewPlanSettings(api API) *PlanSettings {
 		return planNetRows(s.plan()), true
 	})
 	netRow := ui.HBox(8, ui.Spacer(), s.net.W)
-	s.cxGroup = planGroup("Cutover", "What happens when the VMs move, and in what order.", s.cxBtn, s.bootBtn, s.rckBtn, s.gobar)
-	s.perPlan = inked(formHelp("Settings are per plan: choose a plan above to see and change them."), "#52647c")
 	s.actions = newAutoGrid(210, 8,
 		planGroup("Run", "Copies keep every VM in sync until its cutover.", s.sync, s.pause),
-		s.cxGroup,
+		planGroup("Cutover", "What happens when the VMs move, and in what order.", s.cxBtn, s.bootBtn, s.rckBtn, s.gobar),
 		planGroup("Plan", "Change, document or remove the whole plan.", s.edit, s.runbook, s.del))
-	s.actGroups = s.actions.Children
 	s.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	s.status.Wrap = true
 	s.detail = ui.VBox(10, titleRow, s.bootStrip, adviceBox, s.progress, ui.VBox(8, s.tiles, netRow),
-		planHead("Settings"), s.perPlan, s.cards, planHead("Actions"), s.actions, s.status)
+		planHead("Settings"), s.cards, planHead("Actions"), s.actions, s.status)
 	s.detail.Style.Padding.Top = 8
 	purpose := fixedText("Settings and actions for the whole plan. Each VM's own progress and tools are in its row in the Jobs list.", 13, ui.WeightNormal, ui.ToneMuted)
 	quiet2(purpose)
@@ -1280,10 +1272,7 @@ func (s *PlanSettings) Load() {
 			} else {
 				s.err, s.state = "", &st
 				if s.selected == "" && s.Places != nil {
-					// All plans is for this visit only.
-					if id := s.Places.Pick("plan"); id != planAll {
-						s.selected = id
-					}
+					s.selected = s.Places.Pick("plan")
 				}
 				if s.net.W.Off {
 					// The page draws it with the plan, not at its next read.
@@ -1331,9 +1320,6 @@ func (s *PlanSettings) nameWritten() {
 func (s *PlanSettings) plan() *Plan {
 	if s.state == nil || len(s.state.Plans) == 0 {
 		return nil
-	}
-	if s.isAll() {
-		return s.allPlan()
 	}
 	for i := range s.state.Plans {
 		if s.state.Plans[i].ID == s.selected {
@@ -1398,26 +1384,13 @@ func (s *PlanSettings) apply() {
 		s.title.Text += " (paused)"
 	}
 	s.overview(*p, now)
-	adv := ""
-	if !s.isAll() {
-		adv = PlanAdvice(*p, now)
-	}
+	adv := PlanAdvice(*p, now)
 	s.advice.Text = adv
 	s.adviceBox.Hidden = adv == ""
 	s.tiles.Tiles = planTilesFor(p.Summary)
 	for _, t := range PlanTiles {
 		s.tiles.Counts[t[0]] = p.Summary.of(t[0])
 	}
-	all := s.isAll()
-	for _, w := range []ui.Widget{s.chip, s.pause, s.edit, s.del, s.cxGroup} {
-		w.Base().Hidden = all
-	}
-	s.perPlan.Hidden = !all
-	s.actions.Children = s.actGroups
-	if all {
-		s.actions.Children = []ui.Widget{s.actGroups[0], s.actGroups[2]}
-	}
-	s.cards.Hidden = all
 	n := len(p.VMs)
 	if p.Paused {
 		s.pause.Text = "Resume the whole plan"
@@ -1452,10 +1425,7 @@ func (s *PlanSettings) apply() {
 	if s.rck != nil && s.rck.id == p.ID && !s.rck.closed {
 		s.rck.runsAndStop()
 	}
-	s.gobar.Waves = nil
-	if !all {
-		s.gobar.Waves = Waves(*p, now, s.roleFind)
-	}
+	s.gobar.Waves = Waves(*p, now, s.roleFind)
 	s.gobar.Hidden = len(s.gobar.Waves) == 0
 	s.goRefresh()
 }
@@ -1466,10 +1436,6 @@ func (s *PlanSettings) showInJobs(f string) {
 	if p == nil || s.ShowInJobs == nil {
 		return
 	}
-	plans := []Plan{*p}
-	if s.isAll() {
-		plans = s.state.Plans
-	}
 	label := p.Name
 	keys := map[string]bool{}
 	for _, t := range PlanTiles {
@@ -1477,11 +1443,9 @@ func (s *PlanSettings) showInJobs(f string) {
 			label += " · " + t[1]
 		}
 	}
-	for _, p := range plans {
-		for _, v := range p.VMs {
-			if PlanMatches(v, f) {
-				keys["plan:"+p.ID+"|"+v.ID] = true
-			}
+	for _, v := range p.VMs {
+		if PlanMatches(v, f) {
+			keys["plan:"+p.ID+"|"+v.ID] = true
 		}
 	}
 	s.ShowInJobs(label, keys)
@@ -1554,10 +1518,6 @@ func SyncText(a map[string]any) (string, bool) {
 func (s *PlanSettings) syncAll() {
 	p := s.plan()
 	if p == nil {
-		return
-	}
-	if s.isAll() {
-		s.syncEvery()
 		return
 	}
 	s.do(map[string]any{"action": "sync", "id": p.ID, "vmIds": []string{}}, "Asking every VM to sync…", func(err error, out map[string]any) {

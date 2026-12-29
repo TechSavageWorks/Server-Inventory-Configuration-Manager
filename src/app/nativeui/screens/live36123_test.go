@@ -103,18 +103,27 @@ func TestJobsOpensARolledBackServerFirst(t *testing.T) {
 	j.Post = q.post
 	go j.load()
 	q.drain(func() bool { return len(j.keys) > 0 })
-	k := ""
+	order := []string{}
 	for _, x := range j.list.Order() {
 		if !ui.IsGroupRow(x) {
-			k = x
-			break
+			order = append(order, x)
 		}
+		r := j.byKey[x]
+		r.State = "ready"
+		j.byKey[x] = r
 	}
-	r := j.byKey[k]
-	r.State, r.RolledBack = "ready", &PlanRollback{At: "2026-12-21T09:00:00Z"}
-	j.byKey[k] = r
-	if got := j.firstPick(); got != k {
-		t.Fatal(got, k)
+	// Two rows need a person: the first by wave and name opens, not the one
+	// its plan's place in the list puts first.
+	first, last := order[0], order[len(order)-1]
+	r := j.byKey[first]
+	r.State = "failed"
+	j.byKey[first] = r
+	r = j.byKey[last]
+	r.RolledBack = &PlanRollback{At: "2026-12-21T09:00:00Z"}
+	j.byKey[last] = r
+	j.keys = append([]string{last}, first)
+	if got := j.firstPick(); got != last {
+		t.Fatal(got, last)
 	}
 }
 

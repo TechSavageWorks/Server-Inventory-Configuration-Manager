@@ -85,6 +85,20 @@ func TestAfterCutoverChecklist(t *testing.T) {
 	j.openACDetails(r)
 	u.Resize(ui.Size{W: 1366, H: 900})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "aftercut-details")
+	// Details follows the row while it is open: marked as fixed up, it says so.
+	says := func() string { return shownText(u.Overlays()[len(u.Overlays())-1].Widget) }
+	if s := says(); !strings.Contains(s, "Done with steps to check: ") || !strings.Contains(s, "Fix up now") {
+		t.Fatal(s)
+	}
+	f := &j.after.Fixups[0]
+	was2 := *f
+	f.State, f.Message = "done", "Marked as fixed up by hand."
+	j.refresh()
+	if s := says(); !strings.Contains(s, "Done: Marked as fixed up by hand.") || strings.Contains(s, "Fix up now") {
+		t.Fatal(s)
+	}
+	*f = was2
+	j.refresh()
 	// Open Prepare and fix up presets the guest tool on the new VM and the
 	// host it was created on (acDetails' vmGuestTargetNewVm(c.name, c.host)).
 	var open *ui.Button

@@ -114,6 +114,7 @@ type Jobs struct {
 	OpenGuest func(vm, host string)
 	// closeACDetails closes the Details drawer of a cut-over VM.
 	closeACDetails func()
+	acOpen         *acDetailsOpen
 	// vssWin is the open Shadow Copies window (tests).
 	vssWin *VSSWindow
 	// planConfirmLast is the last /api/plans confirmation (tests).
@@ -842,6 +843,11 @@ func (j *Jobs) refresh() {
 			n.close()
 		}
 	}
+	if o := j.acOpen; o != nil {
+		if r, ok := j.byKey[o.key]; ok {
+			j.renewACDetails(j.acContext(r))
+		}
+	}
 	j.showPane()
 	if j.Relayout != nil {
 		j.Relayout()
@@ -879,16 +885,12 @@ func (j *Jobs) openTool(id string) {
 }
 
 // firstPick is asPaneRender's default: the first row that needs attention,
-// else the first row shown.
+// else the first row shown, by wave and name (asShown) and not in the order
+// of the list, which groups them by plan.
 func (j *Jobs) firstPick() string {
-	for _, k := range j.list.Order() {
+	for _, k := range j.keys {
 		r := j.byKey[k]
 		if r.State == "failed" || r.State == "unreachable" || r.Leftover != nil || r.RolledBack != nil {
-			return k
-		}
-	}
-	for _, k := range j.list.Order() {
-		if !ui.IsGroupRow(k) {
 			return k
 		}
 	}

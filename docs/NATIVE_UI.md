@@ -138,7 +138,7 @@ These are page layout faults at 1366x768; the native window does not copy them.
 
 - **Compared side by side at 1366x768** with the page on top: Cutover actions, server checks, Jobs and its Servers view, Reports, Server list, Directory, Virtualization Platforms, Discovered systems and Start VMs from copies.
 - **Dark theme, compared the same way** (every Settings tab, the left bar, the first screen of 20 tools and about 70 windows and drawers): a window in the middle has its own fill (`ui.Dialog`, `Dialog.DarkFill` where the page gives one its own), tick boxes take their text color from the page's label (`tickInk`), a table paints no fill of its own (`MiniTable`, `vmTableW`), and Generate reports' preview takes the dark twins of the report's colors.
-- **Plan picker** (`screens/planmenu.go`, the page's #mpPlanMenu): opens under the Plan field with a search, All plans first, and each plan's state and count; plans can be dragged into another order, which is kept. **All plans** (mpIsAll) adds every plan up, hides the per-plan settings and the Cutover group, and Sync all now asks every plan.
+- **Plan picker** (`screens/planmenu.go`, the page's #mpPlanMenu): opens under the Plan field with a search and each plan's state and count; plans can be dragged into another order, which is kept. "All plans" is not offered, as on the page in Plan settings.
 - **Confirmations** in Return to the original server, Client isolation, native copies and Verification use `rcNameTick`/`typedAs`, so Help > Settings' confirmation style (tick, typed, dialog, none) holds there too. Never use a plain `ui.NewCheckbox` for a "Type NAME to confirm" field of the page.
 - **Copy speed in Jobs** is measured between two reads (`screens/jobs_meter.go`, the page's asMeasure).
 

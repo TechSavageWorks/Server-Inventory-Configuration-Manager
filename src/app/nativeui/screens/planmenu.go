@@ -8,71 +8,6 @@ import (
 	ui "serverinventory/src/app/nativeui"
 )
 
-// planAll is MP_ALL: Plan settings shows the counts of every plan at once.
-// It is a view, not a plan: every action goes to each plan of its own.
-const planAll = "*"
-
-// allPlan is mpAllPlan: every plan's VMs and the sum of their counts.
-func (s *PlanSettings) allPlan() *Plan {
-	p := &Plan{ID: planAll, Name: "All plans"}
-	for _, x := range s.state.Plans {
-		p.Summary.add(x.Summary)
-		p.VMs = append(p.VMs, x.VMs...)
-	}
-	return p
-}
-
-func (s *PlanSummary) add(o PlanSummary) {
-	s.Total += o.Total
-	s.Waiting += o.Waiting
-	s.Copying += o.Copying
-	s.Ready += o.Ready
-	s.Testing += o.Testing
-	s.Scheduled += o.Scheduled
-	s.Done += o.Done
-	s.Failed += o.Failed
-	s.NotStarted += o.NotStarted
-	s.Stopped += o.Stopped
-	s.RolledBack += o.RolledBack
-}
-
-// isAll says that all plans show (mpIsAll).
-func (s *PlanSettings) isAll() bool {
-	return s.selected == planAll && s.state != nil && len(s.state.Plans) > 0
-}
-
-// syncEvery asks every plan that is not paused to sync, one after another
-// (mpSync('all')).
-func (s *PlanSettings) syncEvery() {
-	var ids []string
-	for _, p := range s.state.Plans {
-		if !p.Paused {
-			ids = append(ids, p.ID)
-		}
-	}
-	var next func(errs []string)
-	next = func(errs []string) {
-		if len(ids) == 0 {
-			s.status.Text, s.status.Tone = "Asked. Each VM syncs as soon as its plan can start it.", ui.ToneMuted
-			if len(errs) > 0 {
-				s.status.Text, s.status.Tone = strings.Join(errs, " "), ui.ToneBad
-			}
-			return
-		}
-		id := ids[0]
-		ids = ids[1:]
-		s.do(map[string]any{"action": "sync", "id": id, "vmIds": []string{}}, "Asking every VM to sync…", func(err error, _ map[string]any) {
-			if err != nil {
-				errs = append(errs, err.Error())
-			}
-			next(errs)
-		})
-	}
-	if len(ids) > 0 {
-		next(nil)
-	}
-}
-
 // choosePlan is mpChoosePlan.
 func (s *PlanSettings) choosePlan(id string) {
 	s.selected = id
@@ -84,7 +19,7 @@ func (s *PlanSettings) choosePlan(id string) {
 	s.relayout()
 }
 
-// planMenu is #mpPlanMenu: a search over All plans and every plan, each
+// planMenu is #mpPlanMenu: a search over every plan, each
 // with its state and how many VMs are cut over. The plans can be put in
 // another order (rule 131).
 type planMenu struct {
@@ -122,13 +57,13 @@ func (s *PlanSettings) openPick(x *ui.Ctx) *planMenu {
 	if s.Places != nil {
 		m.mover = s.Places.TabMover("plans", func() []string {
 			var ids []string
-			for _, o := range m.plans() {
+			for _, o := range m.options() {
 				ids = append(ids, o.id)
 			}
 			return ids
 		}, func() []ui.Rect {
 			var rs []ui.Rect
-			for _, o := range m.plans() {
+			for _, o := range m.options() {
 				rs = append(rs, o.Bounds)
 			}
 			return rs
@@ -173,9 +108,6 @@ func (m *planMenu) fill() {
 		o.Focusable, o.Cursor, o.Label, o.Tooltip = true, ui.CursorHand, p.Name, tip
 		m.list.Children = append(m.list.Children, o)
 	}
-	if len(s.state.Plans) > 1 {
-		add(*s.allPlan(), "all plans", "Every VM of every plan in one list")
-	}
 	ids := make([]string, len(s.state.Plans))
 	for i, p := range s.state.Plans {
 		ids[i] = p.ID
@@ -205,15 +137,6 @@ func (m *planMenu) options() []*planOption {
 		out = append(out, w.(*planOption))
 	}
 	return out
-}
-
-// plans are the options that can be moved: all but All plans.
-func (m *planMenu) plans() []*planOption {
-	o := m.options()
-	if len(o) > 0 && o[0].id == planAll {
-		o = o[1:]
-	}
-	return o
 }
 
 // step moves the focus from option i to its neighbor; before the first one
@@ -270,9 +193,6 @@ func (o *planOption) Paint(x *ui.Ctx, c ui.Canvas) {
 		bg = ui.Hex("#eef3fa")
 	}
 	c.FillRoundRect(r, 6, t.Themed(bg, ui.TwinFill))
-	if o.id == planAll {
-		c.FillRect(ui.Rect{X: r.X, Y: r.Bottom() - 1, W: r.W, H: 1}, t.Themed(ui.Hex("#e6ebf2"), ui.TwinFill))
-	}
 	pad, gap := 10*x.Sp(), 12*x.Sp()
 	right := paintPlanBadge(x, c, r, r.Right()-pad, gap, o.badge, o.state, o.tone)
 	f := t.SansFont(x.FzSize(12.5, 10.5), w)
@@ -284,7 +204,7 @@ func (o *planOption) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // index is the option's place among the plans that can be moved.
 func (o *planOption) index() int {
-	for i, p := range o.m.plans() {
+	for i, p := range o.m.options() {
 		if p == o {
 			return i
 		}
