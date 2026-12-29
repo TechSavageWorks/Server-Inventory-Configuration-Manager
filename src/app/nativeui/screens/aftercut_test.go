@@ -75,7 +75,8 @@ func TestAfterCutoverChecklist(t *testing.T) {
 	w.tick.Checked = true
 	w.sync()
 	w.run()
-	q.drain(func() bool { return len(api.posted()) > 0 })
+	// The window closes once the answer is in, a moment after the request.
+	q.drain(func() bool { return len(api.posted()) > 0 && len(u.Overlays()) == 0 })
 	if p := api.posted()[0]; p["_path"] != "/api/rollback/run" || p["id"] != "rb1" || p["confirm"] != "SQL01" || p["start"] != true {
 		t.Fatal(p)
 	}
