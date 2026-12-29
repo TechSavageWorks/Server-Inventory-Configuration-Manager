@@ -36875,7 +36875,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       closeDriveInspector();
     }
     var mpx=r.kind==='plan'?asMpVm(r):null;
-    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),((mpState||{}).cutovers||{})[mpx.v.name]||null,rcStatusOf(mpx.v.name),mpBusy]:null]);
+    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),cxOf(mpx.v.name),rcStatusOf(mpx.v.name),mpBusy]:null]);
     dpShow(d,r.name,dpChips(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
       f.appendChild(asStagePath(r));
       // A plan VM shows the plan's own per-VM details and tools here (one home, James 2026-12-17), with the Jobs actions for it below.
@@ -40202,11 +40202,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     box.appendChild(el('p','vm-note','Scripts run here with your Windows account (PowerShell scripts with execution policy RemoteSigned), once per VM, and get SIMM_PHASE, SIMM_PLAN, SIMM_VM, SIMM_OLD_ADDRESS, SIMM_NEW_ADDRESS, SIMM_HYPERV_ID and SIMM_HOST. Their output goes to the VM\'s log.'));
   }
   // The cutover actions of one VM after its cutover, on its plan row.
+  // A VM's cutover actions, which come as a list. A drawing's signature has
+  // them too, so a step that ends shows at once.
+  function cxOf(name,list){return vmArr(list||(mpState||{}).cutovers).filter(function(x){return String(x.vm).toLowerCase()===String(name).toLowerCase();})[0]||null;}
   // A skipped action is not a done one (rule 605).
   function cxSkips(steps){return steps.filter(function(x){return x.state==='skipped';}).length;}
   function cxEndText(steps){var n=cxSkips(steps);return n===steps.length?'Cutover actions skipped':'Cutover actions done'+(n?', '+n+' skipped':'');}
   function cxStatusBox(box,name,cutovers,quiet){
-    var s=vmArr(cutovers).filter(function(x){return String(x.vm).toLowerCase()===String(name).toLowerCase();})[0];if(!s||!vmArr(s.steps).length){return null;}
+    var s=cxOf(name,cutovers);if(!s||!vmArr(s.steps).length){return null;}
     var wrap=el('div','cx-status');wrap.setAttribute('data-cx-status',s.vm);
     var bad=s.steps.some(function(x){return x.state==='failed';}),wait=s.steps.some(function(x){return x.state==='waiting';}),run=s.steps.some(function(x){return x.state==='running'||x.state==='pending';});
     var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)===s.steps.length?'review':'ready')));head.lastChild.textContent=bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
@@ -41756,7 +41759,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function renderNwStatusBody(){
     var body=byId('nwStatusBody'),head=byId('nwStatusHead');if(!body){return;}
-    var p=nwPlan(),fixes=vmArr((vmwareState()||{}).fixups),after=vmArr(p&&p.vms).filter(function(v){return v.state==='done';}).map(function(v){return [fixes.filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null,rcStatusOf(v.name),rbFor(v.name),(mpState.cutovers||{})[v.name]||null,tcSigFor(v.name)];}),sig=tfSig()+JSON.stringify([p,after])+'|'+nw.statusFilter+'|'+JSON.stringify(nwRowsChosen)+'|'+(mpState&&mpState.blocked);
+    var p=nwPlan(),fixes=vmArr((vmwareState()||{}).fixups),after=vmArr(p&&p.vms).filter(function(v){return v.state==='done';}).map(function(v){return [fixes.filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null,rcStatusOf(v.name),rbFor(v.name),cxOf(v.name),tcSigFor(v.name)];}),sig=tfSig()+JSON.stringify([p,after])+'|'+nw.statusFilter+'|'+JSON.stringify(nwRowsChosen)+'|'+(mpState&&mpState.blocked);
     if(sig===nwStatusSig){return;}nwStatusSig=sig;
     head.textContent='';body.textContent='';
     if(!p){body.appendChild(el('div','vm-note',mpState?'This migration is no longer listed. It may have been deleted in Migration plans.':'Loading…'));return;}
@@ -43710,7 +43713,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var v=shown.filter(function(x){return mpKey(x)===want;})[0];if(v&&p.all){p=mpPlanOfVM(v)||p;}
     if(!v){dpShow(d,'No VM selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a VM in the list to see its messages, actions and settings here.'));});if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}return;}
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null;
-    var sig=JSON.stringify([v,p.id,p.paused,p.blocked,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,(mpState||{}).cutovers&&(mpState.cutovers[v.name]||null),tcSigFor(v.name),rckSigFor(v),chosenIds,mpBusy,mpIsAll()]);
+    var sig=JSON.stringify([v,p.id,p.paused,p.blocked,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,cxOf(v.name),tcSigFor(v.name),rckSigFor(v),chosenIds,mpBusy,mpIsAll()]);
     var chip=el('span','mp-chip '+(mpRolledBack(v)||mpNotCopying(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:mpTestOff(v)?'danger':'warning'}[v.state]||'')),mpRolledBack(v)?'Rolled back':mpStateText(v));
     dpShow(d,v.name,dpChips(chip,v),sig,function(f,lead){mpVmBody(f,lead,p,v,chosenIds,{});
     });
