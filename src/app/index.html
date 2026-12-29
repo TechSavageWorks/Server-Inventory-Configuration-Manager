@@ -11433,7 +11433,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     <div class="helper">Only the new Hyper-V VM gets this size, for its test and its cutover. The old VM is not changed.</div>
     <ul class="sz-warn" id="szWarn" role="status" aria-live="polite"></ul>
     <div class="about-actions"><button class="secondary-button" id="szSame" type="button">Same as now</button><button class="primary-button" id="szSave" type="button">Use this size</button></div>
-    <div class="helper pt-why" id="szWhy" role="status" aria-live="polite"></div>
+    <div class="helper pt-why mp-err" id="szWhy" role="status" aria-live="polite"></div>
   </div>
 </dialog>
 <dialog class="shortcuts-dialog pt-dialog" id="dmDialog" aria-labelledby="dmTitle">
@@ -40779,6 +40779,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     row('Networks',nwNetworks().map(function(n){var mm=nwMap(n);if(n.name===vmUnconnectedNetwork&&mm.sw===''){return n.name+' stay that way';}return n.name+' to '+(mm.sw===null?'?':(mm.sw||'not connected'))+(mm.vlan?' VLAN '+mm.vlan:'');}).join('; ')||'None',1);
     row('How',(m?m.name:'')+': sync every '+mpDuration(o.syncMinutes*60)+', '+o.concurrency+' at once'+(Number(o.bizMbps)||Number(o.offMbps)?', bandwidth limited':'')+(o.keepMac?', MAC addresses kept':'')+(o.keepIdentity&&nwIdentityFits()?', BIOS UUID and serial number kept'+(nwIdentityFits()<nwPickedVMs().length?' for '+vmPlural(nwIdentityFits(),'VM'):''):'')+(o.startVms?', new VMs started':'')+(o.ejectMedia&&nwInvType()==='vmware'&&nwPickedVMs().some(function(v){return vmArr(v.mediaImages).length>0;})?', CD/DVD images ejected before copying':'')+(o.disconnectSource&&nwInvType()==='vmware'?', old adapters disconnected after cutover':'')+nwOldNameText(o)+(o.fixUp&&o.startVms&&(nwInvType()==='vmware'||nwInvType()==='hyperv')?nwFixText(o):'')+(nwOfflineVMs().length?', '+vmPlural(nwOfflineVMs().length,'VM')+' copied at cutover while shut down ('+nwOfflineVMs().map(function(vm){return vm.name;}).join(', ')+')':'')+'.',2);
     var waves=nwWaveList();
+    var sized=picked.filter(function(vm){return nw.sizes&&nw.sizes[vm.id];});
+    if(sized.length){row('Size on Hyper-V',sized.slice(0,6).map(function(vm){return vm.name+': '+szText(nw.sizes[vm.id]);}).join('; ')+(sized.length>6?'; and '+vmPlural(sized.length-6,'more VM'):'')+(sized.length<picked.length?'. The others stay as they are now.':'.'),2);}
     row('Cutover actions',nw.cx?cxSummary(nw.cx,picked):'None',2);
     row('When','First copies '+(nw.startMode==='at'?'at '+fmtWhen(nw.startAt):'now')+'. '+waves.map(function(w){var c=nw.cut[w]||{};return 'Wave '+w+' ('+nwPickedVMs().filter(function(vm){return nwWaveOf(vm.id)===w;}).length+'): '+(c.mode==='at'?'cut over at '+fmtWhen(c.at):'cut over when you press Cut over');}).join('; ')+'.',3);
     box.appendChild(dl);
@@ -42885,7 +42887,16 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(out.dynamic){var lim=[['szMin','minMB','minimum'],['szMax','maxMB','maximum']];for(var i=0;i<lim.length;i++){var raw=trimText(byId(lim[i][0]).value);if(raw===''){continue;}var g=Number(raw.replace(',','.'));if(!(g>0)){return {error:'Type the '+lim[i][2]+' memory in GB, such as 4 or 16, or leave it empty for the suggested amount.'};}out[lim[i][1]]=Math.round(g*1024);}}
     if(trimText(byId('szCpus').value)!==''){if(!(cpus>=1&&cpus<=240&&Math.floor(cpus)===cpus)){return {error:'Type a whole number of processors from 1 to 240.'};}out.cpus=cpus;}
     if(sz.src){if(out.memoryMB===sz.src.memoryMB){out.memoryMB=0;}if(out.cpus===sz.src.cpus){out.cpus=0;}}
-    return out;
+    var bad=szLimit(out);return bad?{error:bad}:out;
+  }
+  // The limits of mbCheckSize (movebatch_size.go), said here already: only Start refused such a size.
+  function szLimit(x){
+    var off=function(mb){return !!mb&&(mb<512||mb>12582912);},mem=x.memoryMB||(sz.src&&sz.src.memoryMB)||0;
+    if(off(x.memoryMB)){return 'Give the VM between 0.5 GB and 12,288 GB of memory.';}
+    if(off(x.minMB)||off(x.maxMB)){return 'Give the minimum and the maximum between 0.5 GB and 12,288 GB.';}
+    if(x.minMB&&mem&&x.minMB>mem){return 'The minimum memory is above the memory it starts with. Make it the same or less.';}
+    if(x.maxMB&&mem&&x.maxMB<mem){return 'The maximum memory is below the memory it starts with. Make it the same or more.';}
+    return x.minMB&&x.maxMB&&x.minMB>x.maxMB?'The minimum memory is above the maximum.':'';
   }
   function szEmpty(x){return !x||(!x.memoryMB&&!x.cpus&&!x.dynamic);}
   function szGBText(mb){return String(Math.round(mb/1024*100)/100);}
