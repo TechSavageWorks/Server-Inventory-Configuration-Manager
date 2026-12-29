@@ -230,7 +230,32 @@ func (w *SizeWindow) read() (*VMSize, string) {
 			out.CPUs = 0
 		}
 	}
+	if bad := szLimit(out, w.o.Source); bad != "" {
+		return nil, bad
+	}
 	return out, ""
+}
+
+// szLimit is szLimit: the limits of mbCheckSize, said while typing (rule 622).
+func szLimit(x *VMSize, src *SizeSource) string {
+	off := func(mb int) bool { return mb != 0 && (mb < 512 || mb > 12582912) }
+	mem := x.MemoryMB
+	if mem == 0 && src != nil {
+		mem = src.MemoryMB
+	}
+	switch {
+	case off(x.MemoryMB):
+		return "Give the VM between 0.5 GB and 12,288 GB of memory."
+	case off(x.MinMB) || off(x.MaxMB):
+		return "Give the minimum and the maximum between 0.5 GB and 12,288 GB."
+	case mem > 0 && x.MinMB > mem:
+		return "The minimum memory is above the memory it starts with. Make it the same or less."
+	case mem > 0 && x.MaxMB > 0 && x.MaxMB < mem:
+		return "The maximum memory is below the memory it starts with. Make it the same or more."
+	case x.MaxMB > 0 && x.MinMB > x.MaxMB:
+		return "The minimum memory is above the maximum."
+	}
+	return ""
 }
 
 // check is szCheck: the size is checked by the plan's sizeInfo after a

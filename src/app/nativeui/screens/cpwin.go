@@ -55,8 +55,11 @@ func tcRemoveFailed(c Checkpoint) bool {
 
 // tcNeedsHand is tcNeedsHand.
 func tcNeedsHand(c Checkpoint) bool {
-	return c.Old || tcRemoveFailed(c) || strings.Contains(c.Hold, "failed")
+	return c.Old || tcRemoveFailed(c) || strings.Contains(c.Hold, "failed") || strings.Contains(c.Hold, tcHalfHold)
 }
+
+// tcHalfHold is why a checkpoint stays while a roll back stopped part way.
+const tcHalfHold = "roll back is not finished"
 
 // tcAgeText is tcAgeText: how long ago the checkpoint was taken.
 func tcAgeText(c string, now time.Time) string {
@@ -101,6 +104,14 @@ func CpBannerText(list []Checkpoint, now time.Time) (bold, rest string) {
 	}
 	if len(failed) > 0 {
 		hand, head, rest = failed, "Checkpoints need cleanup: ", "Their removal did not finish."
+	} else {
+		half := true
+		for _, c := range hand {
+			half = half && strings.Contains(c.Hold, tcHalfHold)
+		}
+		if half {
+			rest = "The roll back is not finished. They are removed once the old VM runs again."
+		}
 	}
 	var names []string
 	for i, c := range hand {

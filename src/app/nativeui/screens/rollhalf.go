@@ -114,6 +114,14 @@ func (j *Jobs) halfBox(v *PlanVMMore) ui.Widget {
 	if rb.Message != "" {
 		kids = append(kids, line(rb.Message))
 	}
+	if rec != nil {
+		for _, s := range rec.Steps {
+			if s.State == "failed" && s.Message != "" {
+				kids = append(kids, line(s.Message))
+				break
+			}
+		}
+	}
 	if rec != nil && len(rec.Manual) > 0 {
 		kids = append(kids, rbSteps(rec.Manual))
 	}

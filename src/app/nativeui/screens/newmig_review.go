@@ -838,6 +838,9 @@ func (m *NewMigration) summaryRows() [][3]string {
 	}
 	how += "."
 	rows := [][3]string{{"What", what, "0"}, {"Where", where, "1"}, {"Networks", netText, "1"}, {"How", how, "2"}}
+	if s := m.sizesText(picked); s != "" {
+		rows = append(rows, [3]string{"Size on Hyper-V", s, "2"})
+	}
 	cx := "None"
 	if m.cx != nil {
 		cx = cxSummary(m.cx, m.pickedInv())
@@ -1986,4 +1989,30 @@ func oldNameText(o nwOpts) string {
 		return ", old VM renamed MIGRATED " + RenameWindowText(o.RenameAfterHours) + " after cutover"
 	}
 	return ", old VM renamed MIGRATED after cutover"
+}
+
+// sizesText is Review's line "Size on Hyper-V": the changed sizes (rule 622).
+func (m *NewMigration) sizesText(picked []NwVM) string {
+	var out []string
+	n := 0
+	for _, vm := range picked {
+		s := m.sizes[vm.ID]
+		if s == nil {
+			continue
+		}
+		if n++; n <= 6 {
+			out = append(out, vm.Name+": "+SizeText(s))
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	text := strings.Join(out, "; ")
+	if n > 6 {
+		text += "; and " + plural(n-6, "more VM")
+	}
+	if n < len(picked) {
+		text += ". The others stay as they are now"
+	}
+	return text + "."
 }
