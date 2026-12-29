@@ -15,7 +15,8 @@ import (
 const (
 	hypervOldVMRunningFix = "Shut the old VM down"
 	hypervOldVMStartFix   = "Stop the old VM from starting by itself"
-	// Each read of a Hyper-V VM is a step on its host.
+	// The longest time between two reads of one old VM. Each read is a step
+	// on its host, so few old VMs are read more often (hypervOldVMWait).
 	hypervOldVMEvery = 30 * time.Minute
 )
 
@@ -35,9 +36,22 @@ func hypervOldVMReport(read vmOldVMRead, now time.Time) mbOldVM {
 	return out
 }
 
+// hypervOldVMWait is the time between two reads of an old VM when count of
+// them are watched: a minute for each, from 10 to 30.
+func hypervOldVMWait(count int) time.Duration {
+	wait := time.Duration(count) * time.Minute
+	if wait < 10*time.Minute {
+		return 10 * time.Minute
+	}
+	if wait > hypervOldVMEvery {
+		return hypervOldVMEvery
+	}
+	return wait
+}
+
 // hypervOldVMDue: read until its host answered that the VM is gone.
-func hypervOldVMDue(vm *mbVM, now time.Time) bool {
-	return vm.State == mbDone && !mbRolledBackHeld(vm) && !vm.CutOver.IsZero() && (vm.OldVM == nil || !vm.OldVM.Missing && now.Sub(vm.OldVM.Checked) >= hypervOldVMEvery)
+func hypervOldVMDue(vm *mbVM, now time.Time, wait time.Duration) bool {
+	return vm.State == mbDone && !mbRolledBackHeld(vm) && !vm.CutOver.IsZero() && (vm.OldVM == nil || !vm.OldVM.Missing && now.Sub(vm.OldVM.Checked) >= wait)
 }
 
 // hypervOldVMWarning is the line that puts a cut-over row under Needs you.
@@ -53,7 +67,8 @@ func hypervOldVMWarning(vm *mbVM) string {
 	return ""
 }
 
-// hypervOldVMTries spaces the reads of a host that does not answer.
+// hypervOldVMTries spaces the reads of a host that does not answer. An answer
+// ends it (hypervOldVMRead).
 var hypervOldVMTries = struct {
 	sync.Mutex
 	at map[string]time.Time
@@ -67,4 +82,10 @@ func hypervOldVMTry(key string, now time.Time) bool {
 	}
 	hypervOldVMTries.at[key] = now
 	return true
+}
+
+func hypervOldVMRead(key string) {
+	hypervOldVMTries.Lock()
+	defer hypervOldVMTries.Unlock()
+	delete(hypervOldVMTries.at, key)
 }
