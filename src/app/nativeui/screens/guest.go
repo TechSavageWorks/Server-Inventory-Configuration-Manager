@@ -1326,7 +1326,10 @@ func (g *GuestFix) offlineChoice(m string) (vm, id, host, why string) {
 					host = g.host.Value
 				}
 			}
-			return x.Name, x.ID, host, ""
+			if rb := g.rollbackOf(x.ID); rb != nil && rb.State == "running" {
+				why = x.Name + " is being rolled back, so it is not fixed up now."
+			}
+			return x.Name, x.ID, host, why
 		}
 	}
 	return "", "", "", "Pick the VM from the list, so its Hyper-V ID is known."
@@ -1344,7 +1347,7 @@ func (g *GuestFix) renderOffline(m string, linux bool) {
 	if !on {
 		return
 	}
-	g.offlineB.Disabled = id == ""
+	g.offlineB.Disabled = id == "" || why != ""
 	g.offlineWhy.Text, g.offlineWhy.Hidden = why, why == ""
 }
 

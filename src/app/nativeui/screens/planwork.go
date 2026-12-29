@@ -47,13 +47,16 @@ type PlanVMMore struct {
 	CutoverBlocked string         `json:"cutoverBlocked"`
 	// CutoverMissed is a cutover time that passed while the application was
 	// closed; it waits for a person (rule 408).
-	CutoverMissed string   `json:"cutoverMissed"`
-	Attention     string   `json:"attention"`
-	Paused        bool     `json:"paused"`
-	Held          string   `json:"held"`
-	Waiting       string   `json:"waiting"`
-	Roles         []string `json:"roles"`
-	Live          any      `json:"live"`
+	CutoverMissed string `json:"cutoverMissed"`
+	// CutoverWhy is why that cutover stopped before the old server was shut
+	// down (rule 605).
+	CutoverWhy string   `json:"cutoverWhy"`
+	Attention  string   `json:"attention"`
+	Paused     bool     `json:"paused"`
+	Held       string   `json:"held"`
+	Waiting    string   `json:"waiting"`
+	Roles      []string `json:"roles"`
+	Live       any      `json:"live"`
 	// UsableAt is the newest whole copy; Points lists every recovery point.
 	UsableAt   string            `json:"usableAt"`
 	Points     []json.RawMessage `json:"points"`
@@ -442,7 +445,11 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		return "Cutover overdue", "warn", ""
 	}
 	if v.missed() {
-		return "Cutover missed " + FmtWhen(v.CutoverMissed, now, false), "warn", missedCutText(v.CutoverMissed, now)
+		what := "Cutover missed "
+		if v.CutoverWhy != "" {
+			what = "Cutover stopped "
+		}
+		return what + FmtWhen(v.CutoverMissed, now, false), "warn", v.missedText(now)
 	}
 	if g := v.Gate; g != nil && !g.Test && len(g.Blocks) > 0 && !g.Running && v.State != "done" {
 		return "Checks failed", "bad", ""

@@ -111,6 +111,9 @@ func (j *Jobs) askPlanCut(p *PlanMore, v *PlanVMMore) {
 	if v.missed() {
 		title, button = "Cut over "+v.Name+" now", "Cut over now"
 		text = "Its cutover was scheduled for " + FmtWhen(v.CutoverMissed, j.Now(), false) + " and did not start. It starts now instead: "
+		if v.CutoverWhy != "" {
+			text = v.missedText(j.Now()) + " It starts again now: "
+		}
 	}
 	j.planConfirm(title, button, []string{text + "its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created."},
 		"I understand "+v.Name+" is shut down and moved now", map[string]any{"action": "resumeCutover", "id": p.ID, "vmIds": []string{v.ID}, "confirm": p.Name})
@@ -204,7 +207,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		out = append(out, heldLine("", v.CutoverBlocked, rc))
 	}
 	if v.missed() {
-		out = append(out, missedCutBox(missedCutText(v.CutoverMissed, j.Now()), v.canCut(), func() { j.askPlanCut(p, v) }, func() { j.planPost(map[string]any{"action": "cancelCutover", "id": plan, "vmIds": []string{id}}) }))
+		out = append(out, missedCutBox(v.missedText(j.Now()), v.canCut(), func() { j.askPlanCut(p, v) }, func() { j.planPost(map[string]any{"action": "cancelCutover", "id": plan, "vmIds": []string{id}}) }))
 	}
 	if v.Method == "offline" {
 		var live ui.Widget

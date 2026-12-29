@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"strings"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -15,6 +16,15 @@ const sqMissedFix = "Cut over now…"
 // missedCutText is missedCutText: what happened, in plain words.
 func missedCutText(at string, now time.Time) string {
 	return "The cutover scheduled for " + FmtWhen(at, now, false) + " was not started: the application was closed, or the migration was paused or could not run at that time. Nothing was stopped."
+}
+
+// missedText is mpMissedText: a cutover that stopped by itself before the
+// old server was shut down says why (rule 605).
+func (v PlanVMMore) missedText(now time.Time) string {
+	if v.CutoverWhy == "" {
+		return missedCutText(v.CutoverMissed, now)
+	}
+	return "The cutover of " + FmtWhen(v.CutoverMissed, now, false) + " stopped before the old server was shut down: " + strings.TrimSuffix(v.CutoverWhy, ".") + ". Copies carry on."
 }
 
 // missed is mpMissed.

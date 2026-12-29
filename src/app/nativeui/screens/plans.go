@@ -213,6 +213,26 @@ func renameWindow(h int) string {
 	return plural(h, "hour")
 }
 
+// rolledBackOnly names the rolled-back VMs of a plan that has nothing left to
+// copy: every VM of it is cut over or rolled back (rule 605).
+func rolledBackOnly(vms []PlanVM) string {
+	n, name := 0, ""
+	for _, v := range vms {
+		if v.isRolledBack() {
+			n, name = n+1, v.Name
+		} else if v.State != "done" {
+			return ""
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return name + " was"
+	}
+	return itoa(n) + " VMs were"
+}
+
 // PlanAdvice is mpAdvice.
 func PlanAdvice(p Plan, now time.Time) string {
 	s := p.Summary
@@ -223,6 +243,8 @@ func PlanAdvice(p Plan, now time.Time) string {
 	switch {
 	case s.Failed > 0:
 		return fmt.Sprintf("%d VM(s) failed. Read the message under each one: copies retry by themselves, but a failed cutover waits for you (start the old VM again to go back, or fix the cause and cut over again).", s.Failed)
+	case rolledBackOnly(p.VMs) != "":
+		return rolledBackOnly(p.VMs) + " rolled back, so nothing is copied. Choose Migrate again in the row when you are ready."
 	case s.Done == s.Total:
 		return "Every VM is cut over. Prepare and fix up each new VM (VMware Tools removal, drivers, activation), then delete the plan. Copied disks are the VMs' disks: keep them."
 	}

@@ -82,7 +82,44 @@ type CxNow struct {
 		Key   string `json:"key"`
 		Title string `json:"title"`
 		State string `json:"state"`
+		// Message says what the step did or why it stopped.
+		Message string `json:"message"`
 	} `json:"steps"`
+}
+
+// skips is cxSkips: a skipped action is not a done one (rule 605).
+func (s *CxNow) skips() int {
+	n := 0
+	for _, x := range s.Steps {
+		if x.State == "skipped" {
+			n++
+		}
+	}
+	return n
+}
+
+var cxStateWords = map[string]string{"pending": "Not started", "running": "Running", "waiting": "Waiting for you", "done": "Done", "failed": "Failed", "skipped": "Skipped"}
+
+// statusChip is the head of cxStatusBox: how all the actions stand.
+func (s *CxNow) statusChip() *ui.Chip {
+	has := map[string]bool{}
+	for _, x := range s.Steps {
+		has[x.State] = true
+	}
+	n := s.skips()
+	switch {
+	case has["failed"]:
+		return ui.NewChip("Cutover action failed", ui.ChipDanger)
+	case has["waiting"]:
+		return ui.NewChip("Waiting for you", ui.ChipWarning)
+	case has["running"] || has["pending"]:
+		return ui.NewChip("Cutover actions running", ui.ChipWarning)
+	case n == len(s.Steps):
+		return ui.NewChip("Cutover actions skipped", ui.ChipWarning)
+	case n > 0:
+		return ui.NewChip("Cutover actions done, "+itoa(n)+" skipped", ui.ChipGood)
+	}
+	return ui.NewChip("Cutover actions done", ui.ChipGood)
 }
 
 // acItem is one line of the checklist.
@@ -657,7 +694,15 @@ func (c *acCtx) cxItem() *acItem {
 		pick, it.state = run, "run"
 	}
 	if pick < 0 {
-		it.state, it.text = "ok", fmt.Sprintf("All %d done.", len(s.Steps))
+		n := s.skips()
+		switch {
+		case n == len(s.Steps):
+			it.state, it.text = "skip", itoa(n)+" skipped."
+		case n > 0:
+			it.state, it.text = "ok", itoa(len(s.Steps)-n)+" done, "+itoa(n)+" skipped."
+		default:
+			it.state, it.text = "ok", fmt.Sprintf("All %d done.", len(s.Steps))
+		}
 	} else {
 		x := s.Steps[pick]
 		w := map[string]string{"pending": "not started yet", "running": "running", "waiting": "waiting for you", "failed": "failed"}[x.State]
@@ -1235,10 +1280,17 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 	}
 	sec("Copy", copied...)
 	if c.cx != nil && len(c.cx.Steps) > 0 {
-		var cs []ui.Widget
+		cs := []ui.Widget{ui.HBox(0, c.cx.statusChip(), ui.Spacer())}
 		for _, s := range c.cx.Steps {
 			tone := map[string]ui.Tone{"done": ui.ToneGood, "failed": ui.ToneBad, "waiting": ui.ToneWarn}[s.State]
-			cs = append(cs, note(s.Title+": "+s.State, tone))
+			word := cxStateWords[s.State]
+			if word == "" {
+				word = s.State
+			}
+			cs = append(cs, note(s.Title+": "+word, tone))
+			if s.Message != "" {
+				cs = append(cs, mpErrLine(s.Message, ui.ToneMuted))
+			}
 		}
 		sec("Cutover actions", cs...)
 	}

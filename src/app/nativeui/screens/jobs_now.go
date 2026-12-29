@@ -247,6 +247,9 @@ func RowHint(r JobRow) (text, tone string) {
 	case r.CutoverBlocked != "":
 		return "Cutover overdue", "warn"
 	case r.CutoverMissed != "":
+		if strings.HasPrefix(r.CutoverMissed, "The cutover of ") && strings.Contains(r.CutoverMissed, " stopped before ") {
+			return "Cutover stopped", "warn"
+		}
 		if strings.Contains(r.CutoverMissed, " started and then stopped: ") {
 			return "Scheduled cutover stopped", "warn"
 		}
