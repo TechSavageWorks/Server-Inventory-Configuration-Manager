@@ -8109,6 +8109,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const ap=f.cxCalls.find(c=>c.body.action==='applyDNS').body;assert.equal(ap.vm,'APP01');assert.equal(ap.hash,'h-now');assert.equal(ap.confirm,'APP01');
   // Skipped is not done (rule 605).
   f.plans.cutovers[0].steps[1].state='skipped';await f.page.waitForFunction(()=>/1 done, 1 skipped\./.test(document.querySelector('#asPane [data-ac-step="cx"]').textContent)&&/Cutover actions done, 1 skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
+  assert.equal(await f.page.locator('#asPane [data-cx-status="APP01"] .vm-fixup-head').first().evaluate(e=>e.firstChild.classList.contains('run-attention')),true);
   f.plans.cutovers[0].steps[0].state='skipped';await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="cx"]').getAttribute('data-ac-state')==='skip'&&/Cutover actions skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
   await layoutAt(f,'cutover actions');
  }finally{await f.close();}});

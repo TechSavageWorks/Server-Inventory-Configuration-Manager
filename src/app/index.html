@@ -40221,7 +40221,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var s=cxOf(name,cutovers);if(!s||!vmArr(s.steps).length){return null;}
     var wrap=el('div','cx-status');wrap.setAttribute('data-cx-status',s.vm);
     var bad=s.steps.some(function(x){return x.state==='failed';}),wait=s.steps.some(function(x){return x.state==='waiting';}),run=s.steps.some(function(x){return x.state==='running'||x.state==='pending';});
-    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)===s.steps.length?'review':'ready')));head.lastChild.textContent=cxRolling(s.vm)&&(wait||run)?'Stopping for the roll back':bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
+    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)?'review':'ready')));head.lastChild.textContent=cxRolling(s.vm)&&(wait||run)?'Stopping for the roll back':bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
     var ul=el('ul','cx-steps');s.steps.forEach(function(x){var li=el('li','cx-step '+x.state);li.appendChild(el('strong','',x.title+': '));li.appendChild(el('span','',{pending:'Not started',running:'Running',waiting:'Waiting for you',done:'Done',failed:'Failed',skipped:'Skipped'}[x.state]||x.state));if(x.message){li.appendChild(errLine(x.message,'vm-note','cxs:'+s.vm+':'+x.key));}ul.appendChild(li);});wrap.appendChild(ul);
     var dns=s.steps.filter(function(x){return x.key==='dns';})[0],refresh=function(){if(typeof mpLoad==='function'){mpLoad();}};
     var actions=el('div','mp-row-actions');
