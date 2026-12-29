@@ -152,7 +152,7 @@ func (f *ReplicateFolders) openFailover(j FfJob) {
 	pvRow := ui.HBox(10, pv, grow(why))
 	pvRow.Align = ui.AlignCenter
 	body := ui.VBox(12, formHelp(say), downBox, pvRow, errL, plan, tick)
-	d := ui.NewDrawer("Fail over "+j.Name, body, go_, cancel).Center(520)
+	d := ui.NewDrawer("Fail over "+j.Name, body, cancel, go_).Center(520)
 	var closeFn func()
 	cancel.OnClick = func() { closeFn() }
 	go_.OnClick = func() {
@@ -267,7 +267,7 @@ func (f *ReplicateFolders) openPasswords(j FfJob) {
 	errL.Wrap, errL.Hidden = true, true
 	use := ui.PrimaryButton("Use these passwords", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Type the passwords of "+j.Name, ui.VBox(12, formHelp(say), srcF, tgtF, errL), use, cancel).Center(520)
+	d := ui.NewDrawer("Type the passwords of "+j.Name, ui.VBox(12, formHelp(say), srcF, tgtF, errL), cancel, use).Center(520)
 	var closeFn func()
 	cancel.OnClick = func() { closeFn() }
 	use.OnClick = func() {
