@@ -11433,7 +11433,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     <div class="helper">Only the new Hyper-V VM gets this size, for its test and its cutover. The old VM is not changed.</div>
     <ul class="sz-warn" id="szWarn" role="status" aria-live="polite"></ul>
     <div class="about-actions"><button class="secondary-button" id="szSame" type="button">Same as now</button><button class="primary-button" id="szSave" type="button">Use this size</button></div>
-    <div class="helper pt-why" id="szWhy" role="status" aria-live="polite"></div>
+    <div class="helper pt-why mp-err" id="szWhy" role="status" aria-live="polite"></div>
   </div>
 </dialog>
 <dialog class="shortcuts-dialog pt-dialog" id="dmDialog" aria-labelledby="dmTitle">
@@ -16862,7 +16862,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function tcKept(){return vmArr(latestState&&latestState.targetCheckpoints).filter(function(c){return c.state==='kept'||c.state==='restored';});}
   // A refused or failed way back is no failed removal: the checkpoint is still kept on purpose.
   function tcRemoveFailed(c){return !!(c.note&&/failed|Not removed/.test(c.note)&&!/^Going back failed/.test(c.note));}
-  function tcNeedsHand(c){return !!(c.old||tcRemoveFailed(c)||(c.hold&&/failed/.test(c.hold)));}
+  function tcNeedsHand(c){return !!(c.old||tcRemoveFailed(c)||(c.hold&&/failed|roll back is not finished/.test(c.hold)));}
   function tcRemoveAsk(c){var cn=tcPlain(c.name);openMigrateDialog({title:'Remove the checkpoint of '+c.vm,path:'/api/target-checkpoints',field:'confirm',expected:c.vm,label:"Type the VM's name to confirm",button:'Remove checkpoint',
     understand:'I understand '+c.vm+' can no longer go back to "'+cn+'"',
     paragraphs:['Hyper-V merges "'+cn+'" into the disks of '+c.vm+' while it keeps running. The merge shows its progress here, and the step is done only once Hyper-V lists no checkpoint and no .avhdx disk for it.','Only this checkpoint, made by this application, is removed; nothing else on the VM or the host changes.'],
@@ -16870,12 +16870,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function cpBannerRender(){
     var kept=tcKept(),old=kept.filter(function(c){return c.old;}),hand=kept.filter(tcNeedsHand),failed=hand.filter(tcRemoveFailed),list=failed.length?failed:hand,sc=latestState&&latestState.targetCheckpointScan,foreign=vmArr(sc&&sc.findings).filter(function(f){return !f.owned&&f.status==='fail';});
     var bans=document.querySelectorAll('[data-cp-banner]');
-    var sig=JSON.stringify([old.length,hand.length,failed.length,old.map(function(c){return c.vm;})]);
+    var sig=JSON.stringify([old.length,hand.length,failed.length,old.map(function(c){return c.vm;}),hand.map(function(c){return c.vm+'|'+(c.hold||'');})]);
     for(var i=0;i<bans.length;i++){var b=bans[i];if(b.getAttribute('data-sig')===sig){continue;}b.setAttribute('data-sig',sig);b.textContent='';
       if(!hand.length){b.classList.add('hidden');continue;}b.classList.remove('hidden');
       var names=list.slice(0,3).map(function(c){return c.vm;}).join(', ')+(list.length>3?' and '+(list.length-3)+' more':'');
       b.appendChild(el('strong','',old.length?(old.length===1?'A checkpoint of '+old[0].vm+' is '+tcAgeText(old[0])+' old. ':old.length+' checkpoints of new VMs are over a day old. '):(failed.length?'Checkpoints need cleanup: ':'Checkpoints are kept on purpose: ')+names+'. '));
-      b.appendChild(document.createTextNode(old.length?'Applying one now loses data, and they block application-aware backups. Remove them.':failed.length?'Their removal did not finish.':'A fix-up or a role check failed, so going back stays possible. They are removed once it passes or you mark it as done.'));
+      b.appendChild(document.createTextNode(old.length?'Applying one now loses data, and they block application-aware backups. Remove them.':failed.length?'Their removal did not finish.':hand.every(function(c){return /roll back is not finished/.test(c.hold||'');})?'The roll back is not finished. They are removed once the old VM runs again.':'A fix-up or a role check failed, so going back stays possible. They are removed once it passes or you mark it as done.'));
       var bt=el('button','secondary-button','Review checkpoints…');bt.type='button';bt.setAttribute('aria-haspopup','dialog');bt.setAttribute('data-cp-open','1');bt.addEventListener('click',cpOpen);b.appendChild(bt);}
     if(byId('cpDialog')&&byId('cpDialog').open){cpRender();}
     void foreign;
@@ -36628,8 +36628,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     line.appendChild(el('strong','',p?p.name:'Not in a plan'));
     if(p){
       line.appendChild(el('span','vm-note',p.kind==='replication'?'Replication plan':'Migration plan'));
-      var dn=el('span','as-chip'+(p.count&&p.done===p.count?' good':''),p.count?formatCount(p.done||0)+' of '+formatCount(p.count)+' cut over':'Empty');dn.setAttribute('data-as-plan-done','');line.appendChild(dn);
-      if(p.worst&&p.count){var tx=p.worstText||(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(tx==='Partly rolled back'?'danger':asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
+      // A VM whose roll back runs isn't cut over any more (rule 621).
+      var rolling=vmArr(asState&&asState.rows).filter(function(r){return r.group===p.id&&r.state==='cutover'&&rbRunsNow(r.name);}).length,pdone=Math.max(0,(p.done||0)-rolling);
+      var dn=el('span','as-chip'+(p.count&&pdone===p.count?' good':''),p.count?formatCount(pdone)+' of '+formatCount(p.count)+' cut over':'Empty');dn.setAttribute('data-as-plan-done','');line.appendChild(dn);
+      if(rolling){line.appendChild(el('span','as-chip warning','Rolling back'));}
+      if(p.worst&&p.count&&!(rolling&&p.worst==='cutover')){var tx=p.worstText||(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(tx==='Partly rolled back'?'danger':asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
       
     }else{line.appendChild(el('span','vm-note','Jobs and servers no plan holds yet. Select servers, jobs or tasks and use Add to plan…'));}
     var acts=el('span','as-plan-acts');line.appendChild(acts);
@@ -40776,6 +40779,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     row('Networks',nwNetworks().map(function(n){var mm=nwMap(n);if(n.name===vmUnconnectedNetwork&&mm.sw===''){return n.name+' stay that way';}return n.name+' to '+(mm.sw===null?'?':(mm.sw||'not connected'))+(mm.vlan?' VLAN '+mm.vlan:'');}).join('; ')||'None',1);
     row('How',(m?m.name:'')+': sync every '+mpDuration(o.syncMinutes*60)+', '+o.concurrency+' at once'+(Number(o.bizMbps)||Number(o.offMbps)?', bandwidth limited':'')+(o.keepMac?', MAC addresses kept':'')+(o.keepIdentity&&nwIdentityFits()?', BIOS UUID and serial number kept'+(nwIdentityFits()<nwPickedVMs().length?' for '+vmPlural(nwIdentityFits(),'VM'):''):'')+(o.startVms?', new VMs started':'')+(o.ejectMedia&&nwInvType()==='vmware'&&nwPickedVMs().some(function(v){return vmArr(v.mediaImages).length>0;})?', CD/DVD images ejected before copying':'')+(o.disconnectSource&&nwInvType()==='vmware'?', old adapters disconnected after cutover':'')+nwOldNameText(o)+(o.fixUp&&o.startVms&&(nwInvType()==='vmware'||nwInvType()==='hyperv')?nwFixText(o):'')+(nwOfflineVMs().length?', '+vmPlural(nwOfflineVMs().length,'VM')+' copied at cutover while shut down ('+nwOfflineVMs().map(function(vm){return vm.name;}).join(', ')+')':'')+'.',2);
     var waves=nwWaveList();
+    var sized=picked.filter(function(vm){return nw.sizes&&nw.sizes[vm.id];});
+    if(sized.length){row('Size on Hyper-V',sized.slice(0,6).map(function(vm){return vm.name+': '+szText(nw.sizes[vm.id]);}).join('; ')+(sized.length>6?'; and '+vmPlural(sized.length-6,'more VM'):'')+(sized.length<picked.length?'. The others stay as they are now.':'.'),2);}
     row('Cutover actions',nw.cx?cxSummary(nw.cx,picked):'None',2);
     row('When','First copies '+(nw.startMode==='at'?'at '+fmtWhen(nw.startAt):'now')+'. '+waves.map(function(w){var c=nw.cut[w]||{};return 'Wave '+w+' ('+nwPickedVMs().filter(function(vm){return nwWaveOf(vm.id)===w;}).length+'): '+(c.mode==='at'?'cut over at '+fmtWhen(c.at):'cut over when you press Cut over');}).join('; ')+'.',3);
     box.appendChild(dl);
@@ -42581,6 +42586,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(runs){box.appendChild(el('div','mp-rb-title','Rolling back again'));box.appendChild(el('div','mp-down-text','Each step shows in Roll back as it happens.'));return box;}
     box.appendChild(el('div','mp-rb-title','Partly rolled back '+mpTime(rb.at)));
     box.appendChild(el('div','mp-down-text','Both VMs are off, so nobody can use this server now. The old VM was not started, and the new VM '+(rb.newName||v.name)+' was turned off'+(rb.host?' on '+rb.host:'')+'. Nothing is lost.'));
+    var why=rec?vmArr(rec.steps).filter(function(x){return x.state==='failed'&&x.message;})[0]:null;
+    if(why){box.appendChild(el('div','mp-down-text',why.message));}
     if(rb.message){box.appendChild(el('div','mp-down-text',rb.message));}
     if(rec&&vmArr(rec.manual).length){var ol=el('ol','rb-steps');rec.manual.forEach(function(t){ol.appendChild(el('li','',t));});box.appendChild(ol);}
     box.appendChild(el('div','mp-down-text','Roll back again tries the missing steps once more. If the old VM already runs because you started it by hand, choose it too: it notices that and finishes the roll back.'));
@@ -42880,7 +42887,16 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(out.dynamic){var lim=[['szMin','minMB','minimum'],['szMax','maxMB','maximum']];for(var i=0;i<lim.length;i++){var raw=trimText(byId(lim[i][0]).value);if(raw===''){continue;}var g=Number(raw.replace(',','.'));if(!(g>0)){return {error:'Type the '+lim[i][2]+' memory in GB, such as 4 or 16, or leave it empty for the suggested amount.'};}out[lim[i][1]]=Math.round(g*1024);}}
     if(trimText(byId('szCpus').value)!==''){if(!(cpus>=1&&cpus<=240&&Math.floor(cpus)===cpus)){return {error:'Type a whole number of processors from 1 to 240.'};}out.cpus=cpus;}
     if(sz.src){if(out.memoryMB===sz.src.memoryMB){out.memoryMB=0;}if(out.cpus===sz.src.cpus){out.cpus=0;}}
-    return out;
+    var bad=szLimit(out);return bad?{error:bad}:out;
+  }
+  // The limits of mbCheckSize (movebatch_size.go), said here already: only Start refused such a size.
+  function szLimit(x){
+    var off=function(mb){return !!mb&&(mb<512||mb>12582912);},mem=x.memoryMB||(sz.src&&sz.src.memoryMB)||0;
+    if(off(x.memoryMB)){return 'Give the VM between 0.5 GB and 12,288 GB of memory.';}
+    if(off(x.minMB)||off(x.maxMB)){return 'Give the minimum and the maximum between 0.5 GB and 12,288 GB.';}
+    if(x.minMB&&mem&&x.minMB>mem){return 'The minimum memory is above the memory it starts with. Make it the same or less.';}
+    if(x.maxMB&&mem&&x.maxMB<mem){return 'The maximum memory is below the memory it starts with. Make it the same or more.';}
+    return x.minMB&&x.maxMB&&x.minMB>x.maxMB?'The minimum memory is above the maximum.':'';
   }
   function szEmpty(x){return !x||(!x.memoryMB&&!x.cpus&&!x.dynamic);}
   function szGBText(mb){return String(Math.round(mb/1024*100)/100);}
@@ -48264,7 +48280,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     [d.lead, d.body].forEach(function (r) {
       Array.prototype.forEach.call(r.querySelectorAll('button'), function (b) {
         if (!ctxUsable(b) || b.hasAttribute('data-dp-skip') || b.closest('.dp-facts,summary,.log-copybar,.rd-command,.bw-host') || b.classList.contains('copy-btn') || b.getAttribute('aria-hidden') === 'true') { return; }
-        if (r === d.body && !b.closest('.dp-actions') && b.getClientRects().length) { return; }
+        // The Start problem box keeps its buttons, also when the pane is drawn before it shows.
+        if (r === d.body && !b.closest('.dp-actions') && (b.getClientRects().length || b.closest('.mp-diag'))) { return; }
         var l = ctxLabel(b).replace(/\s*\(\d+\)$/, ''), k = l.toLowerCase();
         if (!l || seen[k]) { return; }
         seen[k] = 1;

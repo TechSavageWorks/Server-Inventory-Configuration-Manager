@@ -2,6 +2,18 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.126 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.126](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.126) | [52555295558](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52555295558) | `fc58f3cc9268dd1ecb527a64fcafcb8a2520cce1fa1e82464c38bf53a44924d9` |
+| [3.6.125](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.125) | [52540259660](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52540259660) | `ff2e1a8cd044057d28a4dda8586e8e1a8630703ba15515f9295d3ca09e948c5f` |
+
+3.6.126 was published 2026-12-29 at 15:52 UTC from commit `4d071a9` (54,518,568 bytes), 3.6.125 at 14:31 UTC from `e4028e4` (54,496,040 bytes). For both, the update feed gave the version and the downloaded file had the checksum above. The published-upgrade check of 3.6.125 (run 52544451693) passed.
+
+- **Passed.** The releases' build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview of 3.6.126 (run 52545627785).** Three roll backs whose old VM could not start were shown as "Partly rolled back" and kept their checkpoint, also after a restart of the app. Roll back again started the old VM once the cause was removed. While a roll back runs, Plan settings says so.
+
 ## 3.6.124 published verification
 
 | Version | Release run | SHA-256 |
