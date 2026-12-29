@@ -121,7 +121,11 @@ func (j *Jobs) planHead(id string) *ui.Box {
 			if text == "" {
 				text = optionText(stateOptions, p.Worst)
 			}
-			w := ui.NewChip(text, stateTone[p.Worst])
+			tone := stateTone[p.Worst]
+			if text == halfBackText {
+				tone = ui.ChipDanger
+			}
+			w := ui.NewChip(text, tone)
 			w.Tooltip = "The state of the plan’s row that needs attention first"
 			line.Children = append(line.Children, w)
 		}

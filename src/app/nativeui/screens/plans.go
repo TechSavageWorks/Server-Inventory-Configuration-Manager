@@ -55,6 +55,8 @@ type PlanVM struct {
 	Verify *struct {
 		Running bool `json:"running"`
 	} `json:"verify"`
+	// rolling: its roll back runs now (markRolling).
+	rolling bool
 }
 
 // PlanRollback is mbRollback, the part the screens read.
@@ -99,10 +101,14 @@ type PlanSummary struct {
 	Stopped int `json:"stopped"`
 	// RolledBack VMs are not cut over any more: the old VM runs again.
 	RolledBack int `json:"rolledBack"`
+	// HalfBack counts those of RolledBack whose old VM did not start, and
+	// Rolling the VMs whose roll back runs now (markRolling).
+	HalfBack int `json:"halfBack"`
+	Rolling  int `json:"-"`
 }
 
 func (s PlanSummary) of(key string) int {
-	return map[string]int{"total": s.Total, "waiting": s.Waiting, "copying": s.Copying, "ready": s.Ready, "testing": s.Testing, "scheduled": s.Scheduled, "done": s.Done, "failed": s.Failed, "rolledBack": s.RolledBack}[key]
+	return map[string]int{"total": s.Total, "waiting": s.Waiting, "copying": s.Copying, "ready": s.Ready, "testing": s.Testing, "scheduled": s.Scheduled, "done": s.Done, "failed": s.Failed, "rolledBack": s.RolledBack, "rolling": s.Rolling}[key]
 }
 
 // Plan is mbPlanView.
@@ -160,16 +166,16 @@ type PlansState struct {
 }
 
 // PlanTiles is mpTiles: filter, label and tone.
-var PlanTiles = [][3]string{{"total", "VMs", ""}, {"waiting", "Waiting", ""}, {"copying", "Copying", "active"}, {"ready", "In sync", "good"}, {"testing", "Testing", "warning"}, {"scheduled", "Cutover scheduled", "warning"}, {"done", "Cut over", "good"}, {"rolledBack", "Rolled back", "warning"}, {"failed", "Failed", "danger"}}
+var PlanTiles = [][3]string{{"total", "VMs", ""}, {"waiting", "Waiting", ""}, {"copying", "Copying", "active"}, {"ready", "In sync", "good"}, {"testing", "Testing", "warning"}, {"scheduled", "Cutover scheduled", "warning"}, {"done", "Cut over", "good"}, {"rolling", "Rolling back", "warning"}, {"rolledBack", "Rolled back", "warning"}, {"failed", "Failed", "danger"}}
 
-// planTilesFor leaves out Rolled back while no VM is.
+// planTilesFor leaves out Rolling back and Rolled back while no VM is.
 func planTilesFor(sm PlanSummary) [][3]string {
 	var out [][3]string
 	for _, t := range PlanTiles {
 		if t[0] == "failed" {
 			t[1] = sm.failedWord()
 		}
-		if t[0] != "rolledBack" || sm.RolledBack > 0 {
+		if t[0] != "rolledBack" && t[0] != "rolling" || sm.of(t[0]) > 0 {
 			out = append(out, t)
 		}
 	}
@@ -206,6 +212,13 @@ func PlanMatches(v PlanVM, f string) bool {
 		return rpTime(v.CutoverAt) != "" && v.State != "done"
 	case "copying":
 		return v.State == "copying" || v.State == "cutting"
+	case "rolling":
+		return v.rolling
+	}
+	if v.rolling {
+		return false
+	}
+	switch f {
 	case "rolledBack":
 		return v.State == "done" && v.isRolledBack()
 	case "done":
@@ -253,6 +266,10 @@ func (s PlanSummary) failedWord() string {
 // PlanState is mpPlanState: the picker's words and tone.
 func PlanState(sm PlanSummary, paused bool) (string, string) {
 	switch {
+	case sm.HalfBack > 0:
+		return itoa(sm.HalfBack) + " partly rolled back", "failed"
+	case sm.Rolling > 0:
+		return "Rolling back", "rolledback"
 	case paused:
 		return "Paused", "paused"
 	case sm.Failed > 0:
@@ -310,6 +327,8 @@ func PlanAdvice(p Plan, now time.Time) string {
 		return who + " stopped before the old VM was shut down, so the old VM keeps running. Read the message under " + it + ", choose Sync now, then cut over again."
 	case s.Failed > 0:
 		return fmt.Sprintf("%d VM(s) failed. Read the message under each one: copies retry by themselves, but a failed cutover waits for you (start the old VM again to go back, or fix the cause and cut over again).", s.Failed)
+	case halfAdvice(p) != "":
+		return halfAdvice(p)
 	case rolledBackOnly(p.VMs) != "":
 		return rolledBackOnly(p.VMs) + " rolled back, so nothing is copied. Choose Migrate again in the row when you are ready."
 	case s.Done == s.Total:
@@ -1080,6 +1099,8 @@ type PlanSettings struct {
 	Close func()
 	// CutOver opens the Cut over form for these Jobs rows (Cut over wave).
 	CutOver func(keys map[string]bool)
+	// RollsNow says that a roll back of this VM runs (rbRunsNow).
+	RollsNow func(name string) bool
 
 	state    *PlansState
 	closed   bool
@@ -1310,6 +1331,7 @@ func (s *PlanSettings) Load() {
 			if err != nil {
 				s.err = "Could not read the migration plans from this server: " + err.Error() + ". Check now reads them again."
 			} else {
+				markRolling(st.Plans, s.RollsNow)
 				s.err, s.state = "", &st
 				if s.selected == "" && s.Places != nil {
 					s.selected = s.Places.Pick("plan")

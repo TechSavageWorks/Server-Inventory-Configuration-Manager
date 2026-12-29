@@ -247,6 +247,10 @@ func pctParts(parts []string, pct int) []string {
 // with the Migration plans screen).
 func RowHint(r JobRow) (text, tone string) {
 	switch {
+	case halfRow(r):
+		return bothOffText, "bad"
+	case r.RolledBack != nil && r.Kind == "plan":
+		return "Rolled back", "warn"
 	case r.Down != nil && r.Kind == "plan":
 		return downHint(r.Down)
 	case r.CutoverBlocked != "":
@@ -431,7 +435,7 @@ func Now(r JobRow) NowCell {
 		return n
 	}
 	if !track {
-		n.Chip, n.ChipTone = r.StateText, StateTone[r.State]
+		n.Chip, n.ChipTone = r.StateText, rowTone(r, StateTone)
 	}
 	n.Hint, n.Tone = RowHint(r)
 	if r.CopiesEnded || r.PasswordFor != "" || r.CutoverMissed != "" || r.RestartReady {

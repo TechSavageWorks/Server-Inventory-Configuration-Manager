@@ -872,7 +872,12 @@ func (v *vmInv) vaActs(vm jv) []vmAct {
 	if s.OpenVMLog != nil && name != "" {
 		out = append(out, vmAct{label: "Log", tip: "Opens " + name + "'s own log: every copy round, cutover, test and fix-up step, kept on this computer", group: "This VM", fn: func() { s.OpenVMLog(name) }})
 	}
-	if rb != nil && rb.State != "done" && rb.State != "running" {
+	half := false
+	if pv != nil {
+		old := pv.o("rolledBack")
+		half = old != nil && !when(old.s("again")) && halfJV(old)
+	}
+	if rb != nil && rb.State != "done" && rb.State != "running" && !half {
 		id := rb.ID
 		out = append(out, vmAct{label: "Roll back…", tip: "Turn the new VM off and start the original " + rb.Source.Name + " again", group: "This VM", fn: func() { s.Jobs.openRollback(id) }})
 	}

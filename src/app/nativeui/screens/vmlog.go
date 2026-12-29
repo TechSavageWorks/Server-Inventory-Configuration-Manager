@@ -354,7 +354,7 @@ func (j *Jobs) vmTasks(r JobRow) []paneTask {
 	}
 	if rb != nil {
 		id := rb.ID
-		if rb.State != "done" && rb.State != "running" {
+		if rb.State != "done" && rb.State != "running" && (v == nil || !v.isHalfBack()) {
 			add("This VM", "Roll back…", "Turn the new VM off and start the original "+rb.Source.Name+" again", nil, func() { j.openRollback(id) })
 		}
 		if j.OpenRollback != nil {

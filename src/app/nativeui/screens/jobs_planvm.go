@@ -82,6 +82,8 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 			switch {
 			case v.State == "done" && j.after.runsNow(v.Name):
 				text, tone = "Rolling back", ui.ChipWarning
+			case v.isHalfBack():
+				text, tone = halfBackText, ui.ChipDanger
 			case rolled:
 				text, tone = "Rolled back", ui.ChipWarning
 			case v.Method == "offline" && (v.State == "waiting" || v.State == "ready"):

@@ -16,7 +16,7 @@ func movedKey(server, id string) string {
 }
 
 // movedOnRecord is vmMovedOnRecord: a cutover on record that wasn't rolled
-// back, for a VM whose plan doesn't have it any more (rule 611). server and
+// back or only half (rule 621), for a VM whose plan doesn't have it any more (rule 611). server and
 // collected are the inventory's; a VM that runs in a read after its cutover
 // can be moved again.
 func movedOnRecord(records []RBRecord, server, collected, id, power string) string {
@@ -34,11 +34,14 @@ func movedOnRecord(records []RBRecord, server, collected, id, power string) stri
 			newest, at = &records[i], t
 		}
 	}
-	if newest == nil || newest.State == "done" || newest.State == "partial" {
+	if newest == nil || newest.State == "done" || newest.State == "partial" && !rbHalfDone(true, newest.Message) {
 		return ""
 	}
 	if read, _ := time.Parse(time.RFC3339, collected); strings.EqualFold(power, "poweredOn") && read.After(at) {
 		return ""
+	}
+	if newest.State == "partial" {
+		return "Partly rolled back: both VMs are off. Choose Roll back again first."
 	}
 	by := ""
 	if newest.Plan != "" {

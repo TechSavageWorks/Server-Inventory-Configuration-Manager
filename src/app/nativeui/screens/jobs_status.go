@@ -58,7 +58,8 @@ func (j *Jobs) PlanVMState(x *ui.Ctx, plan, vm string) (state ui.Widget, cut []u
 		state = ui.VBox(4, kids...)
 	}
 	if v.State == "done" {
-		if rb := j.rbSlot(v.Name); rb != nil {
+		// The half finished one has Roll back again.
+		if rb := j.rbSlot(v.Name); rb != nil && !v.isHalfBack() {
 			cut = append(cut, mpRow(rb))
 		}
 		if j.after != nil {

@@ -1094,7 +1094,7 @@ func (j *Jobs) showPane() {
 		j.tasks.Head = ""
 		return
 	}
-	chips := []ui.Widget{ui.NewChip(r.StateText, stateTone[r.State])}
+	chips := []ui.Widget{ui.NewChip(r.StateText, rowTone(r, stateTone))}
 	if r.State == "cutover" && j.after.runsNow(r.Name) {
 		chips[0] = ui.NewChip("Rolling back", ui.ChipWarning)
 	}
@@ -1690,6 +1690,7 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 	s := OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
 	s.OpenRunbook, s.OpenTool, s.Places = j.OpenRunbook, j.openTool, j.Places
 	s.StartElsewhere = j.StartElsewhere
+	s.RollsNow = func(name string) bool { return j.after.runsNow(name) }
 	// Cut over wave: the wave's VMs show in the list and the Cut over
 	// form opens for them (mpCutOpenForm).
 	s.CutOver = func(keys map[string]bool) {

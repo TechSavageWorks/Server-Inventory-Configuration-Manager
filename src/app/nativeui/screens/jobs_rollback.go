@@ -80,6 +80,9 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	if p == nil || v == nil || v.RolledBack == nil || when(v.RolledBack.Again) {
 		return nil
 	}
+	if v.isHalfBack() {
+		return j.halfBox(v)
+	}
 	rb, now := v.RolledBack, j.Now()
 	title := "Rolled back "
 	if rb.Partial {
@@ -133,6 +136,13 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 func (j *Jobs) rollbackTasks(p *PlanMore, v *PlanVMMore) []paneTask {
 	if p == nil || v == nil || !v.isRolledBack() {
 		return nil
+	}
+	if v.isHalfBack() {
+		b := j.halfAgain(v)
+		if b == nil {
+			return nil
+		}
+		return []paneTask{{Task: &ui.Task{Text: b.Text, Tooltip: b.Tooltip, OnClick: b.OnClick}, group: "More", order: 50, strong: true}}
 	}
 	rb := v.RolledBack
 	busy, sc, newName := rbBusyText(rb, v.Name), rb.SourceCheck, rb.NewName

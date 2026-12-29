@@ -233,6 +233,12 @@ func (j *Jobs) serverColumns() []*ui.ListColumn {
 // show first. The plan's own fixes (rowFix) stand in the Jobs list only.
 func (j *Jobs) serverFix(r JobRow) (string, func()) {
 	if p, v := j.planVM(r); v != nil && v.RolledBack != nil && !when(v.RolledBack.Again) {
+		if v.isHalfBack() {
+			if b := j.halfAgain(v); b != nil {
+				return b.Text, b.OnClick
+			}
+			return "", nil
+		}
 		if b := j.againButton(p, v); !b.Disabled {
 			return b.Text, b.OnClick
 		}

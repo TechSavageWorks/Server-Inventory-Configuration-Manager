@@ -377,7 +377,7 @@ func (p *PlanVMPicker) cutOverBy(vm PickVM) string {
 		for _, v := range pl.VMs {
 			if v.ID == vm.ID && v.State == "done" {
 				if v.RolledBack != nil && !when(v.RolledBack.Again) {
-					return rolledBackIn(pl.Name)
+					return rolledBackIn(pl.Name, v.RolledBack.half())
 				}
 				return "Already cut over by the migration plan " + pl.Name + "."
 			}

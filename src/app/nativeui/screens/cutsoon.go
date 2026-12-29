@@ -13,7 +13,10 @@ import (
 // paused, or the application is closed.
 
 // rolledBackIn is vmCutOverBy for a VM whose cutover was rolled back.
-func rolledBackIn(plan string) string {
+func rolledBackIn(plan string, half bool) string {
+	if half {
+		return "Partly rolled back in the migration plan " + plan + ": both VMs are off. Choose Roll back again on its row in Jobs."
+	}
 	return "Rolled back in the migration plan " + plan + ". Choose Migrate again on its row in Jobs."
 }
 

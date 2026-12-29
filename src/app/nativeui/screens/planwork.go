@@ -428,6 +428,12 @@ var cutRe = regexp.MustCompile(`(?i)cutover|cut over`)
 // post-cutover checklist, which the native window has not got yet, so it
 // says nothing here and the row keeps its own words.
 func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) (text, tone, title string) {
+	if v.isHalfBack() {
+		if after.runsNow(v.Name) {
+			return "Rolling back", "warn", ""
+		}
+		return bothOffText, "bad", ""
+	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
 		if c := v.RolledBack.SourceCheck; c != nil && !c.Running && len(c.Blocks) > 0 {
 			return "Rolled back, old server checks failed", "bad", ""
@@ -524,6 +530,9 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 
 // planTrackWords is planTrack's short words and its Next line.
 func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next string) {
+	if v.isHalfBack() {
+		return bothOffText, "Partly rolled back: both VMs are off. Next: Roll back again."
+	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
 		return "Rolled back", "Rolled back: " + rbOldNow(v.RolledBack) + ". Next: Migrate again when ready."
 	}

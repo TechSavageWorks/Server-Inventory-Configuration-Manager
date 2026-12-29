@@ -154,6 +154,10 @@ func (m *NewMigration) statusCell(v PlanVM) ui.Widget {
 	}
 	tone := map[string]ui.ChipTone{"ready": ui.ChipGood, "done": ui.ChipGood, "failed": ui.ChipDanger, "testing": ui.ChipWarning}[v.State]
 	switch {
+	case rolled && v.RolledBack.half() && !v.rolling:
+		label, tone = halfBackText, ui.ChipDanger
+	case rolled && v.RolledBack.half():
+		label, tone = "Rolling back", ui.ChipWarning
 	case rolled:
 		label, tone = "Rolled back", ui.ChipWarning
 	case v.Method == "offline" && (v.State == "waiting" || v.State == "ready"):

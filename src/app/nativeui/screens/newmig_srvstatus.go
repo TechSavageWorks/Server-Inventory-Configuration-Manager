@@ -389,7 +389,7 @@ func (m *NewMigration) renderSrvStatus() {
 		default:
 			cu = cellText("After its first copy", ui.ToneMuted)
 		}
-		cells = append(cells, []any{cb, n, newChipNote(ui.NewChip(stText, srvStateChip[r.State]), r.Reason), cp, cu})
+		cells = append(cells, []any{cb, n, newChipNote(ui.NewChip(stText, rowTone(r, srvStateChip)), r.Reason), cp, cu})
 	}
 	// table-layout:fixed, and the page's headings give no width of their
 	// own: five equal columns.

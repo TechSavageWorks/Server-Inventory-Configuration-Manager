@@ -51,6 +51,12 @@ func (j *Jobs) rowFix(r JobRow) (string, func()) {
 func (j *Jobs) planFix(r JobRow) (string, func()) {
 	p, v := j.planVM(r)
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
+		if v.isHalfBack() {
+			if b := j.halfAgain(v); b != nil {
+				return b.Text, b.OnClick
+			}
+			return "", nil
+		}
 		if b := j.againButton(p, v); !b.Disabled {
 			return b.Text, b.OnClick
 		}

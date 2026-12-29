@@ -609,6 +609,9 @@ func (m *NewMigration) load(plans bool) {
 				}
 			}
 			if ps != nil {
+				past := &AfterCutover{}
+				past.Rollback.Records = m.st.VMware.Rollback.Records
+				markRolling(ps.Plans, past.runsNow)
 				m.plans = ps
 				if m.step == 5 && m.statusKind != "servers" && m.ReadPlans != nil {
 					m.ReadPlans()
@@ -1313,7 +1316,7 @@ func (m *NewMigration) cutOverBy(vm NwVM) string {
 			for _, v := range p.VMs {
 				if v.ID == vm.ID && v.State == "done" {
 					if v.isRolledBack() {
-						return rolledBackIn(p.Name)
+						return rolledBackIn(p.Name, v.RolledBack.half())
 					}
 					return "Already cut over by the migration plan " + p.Name + "."
 				}

@@ -263,7 +263,7 @@ func (m *vmModel) movedReason(vm jv) string {
 			for _, v := range p.a("vms") {
 				if v.s("id") == vm.s("id") && v.s("state") == "done" {
 					if rb := v.o("rolledBack"); rb != nil && !when(rb.s("again")) {
-						return rolledBackIn(p.s("name"))
+						return rolledBackIn(p.s("name"), halfJV(rb))
 					}
 					return "Already cut over by the migration plan " + p.s("name") + "."
 				}
@@ -293,6 +293,12 @@ func (m *vmModel) movedReason(vm jv) string {
 		}
 	}
 	return ""
+}
+
+// halfJV is rbHalf on the plan's own record.
+func halfJV(rb jv) bool {
+	partial, _ := rb["partial"].(bool)
+	return rbHalfDone(partial, rb.s("message"))
 }
 
 // vmMadeCutOver: a target VM this application made was cut over.

@@ -100,7 +100,7 @@ func TestCountTileNamesAStoppedCutover(t *testing.T) {
 			t.Errorf("bar %q, not %q", got, want)
 		}
 	}
-	if PlanTiles[8][1] != "Failed" {
+	if PlanTiles[9][1] != "Failed" {
 		t.Error("the shared list changed")
 	}
 }

@@ -172,7 +172,7 @@ func (p *planProgress) Event(_ *ui.Ctx, e *ui.Event) bool {
 func planSegs(sm PlanSummary) []planSeg {
 	ready := sm.Ready - sm.Scheduled
 	var out []planSeg
-	for _, s := range []planSeg{{sm.Done, "good", "cut over"}, {sm.RolledBack, "warn", "rolled back"}, {ready, "insync", "in sync"}, {sm.Testing, "warn", "testing"},
+	for _, s := range []planSeg{{sm.Done, "good", "cut over"}, {sm.Rolling, "warn", "rolling back"}, {sm.RolledBack, "warn", "rolled back"}, {ready, "insync", "in sync"}, {sm.Testing, "warn", "testing"},
 		{sm.Scheduled, "warn", "cutover scheduled"}, {sm.Copying, "active", "copying"}, {sm.Failed, "bad", strings.ToLower(sm.failedWord())},
 		{sm.Waiting, "wait", "waiting for the first copy"}} {
 		if s.n > 0 {

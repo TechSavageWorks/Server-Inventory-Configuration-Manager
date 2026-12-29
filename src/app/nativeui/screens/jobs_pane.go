@@ -258,6 +258,9 @@ func (j *Jobs) rowTrackStates(r JobRow) []string {
 		m = []string{trkDone, trkDone, tested, trkDone, fixupStage(j.after, r.Name, true, nil)}
 	case "rolledback":
 		m = []string{trkDone, trkDone, tested, trkWarn}
+		if halfRow(r) {
+			m[3] = trkFailed
+		}
 	case "failed":
 		m = failed
 		if r.Kind == "plan" && (r.Seeded || r.LagSeconds >= 0) && (cutNotStarted(r.Reason) || r.StateText == cutStoppedText) {
@@ -335,6 +338,9 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
 		st[3], st[4] = trkWarn, trkTodo
+		if v.RolledBack.half() {
+			st[3] = trkFailed
+		}
 	} else if v.isDown() {
 		if v.Seeded {
 			st[1] = trkDone

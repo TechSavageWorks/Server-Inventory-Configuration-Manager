@@ -1,0 +1,137 @@
+package screens
+
+import (
+	"strings"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// A roll back that stopped part way without starting the old VM: both VMs
+// are off, so it isn't "Rolled back" (rule 621).
+
+const (
+	halfBackText = "Partly rolled back" // asHalfBack
+	bothOffText  = "Both VMs are off"
+	againText    = "Roll back again…"
+)
+
+func rbHalfDone(partial bool, message string) bool {
+	return partial && !strings.Contains(message, " is back on the old VM, but ")
+}
+
+// half is rbHalf.
+func (rb *PlanRollback) half() bool { return rb != nil && rbHalfDone(rb.Partial, rb.Message) }
+
+func (v *PlanVMMore) isHalfBack() bool { return v.isRolledBack() && v.RolledBack.half() }
+
+// halfRow is asHalfRow.
+func halfRow(r JobRow) bool { return r.State == "rolledback" && r.StateText == halfBackText }
+
+// rowTone is asChipClass, the color of a row's state chip.
+func rowTone(r JobRow, by map[string]ui.ChipTone) ui.ChipTone {
+	if halfRow(r) {
+		return ui.ChipDanger
+	}
+	return by[r.State]
+}
+
+// markRolling is mpSum for each plan: a VM whose roll back runs now counts as
+// that, not as cut over. It is called once on each answer.
+func markRolling(plans []Plan, runs func(name string) bool) {
+	for i := range plans {
+		p := &plans[i]
+		s := &p.Summary
+		less := func(n *int) {
+			if *n > 0 {
+				*n--
+			}
+		}
+		for k := range p.VMs {
+			v := &p.VMs[k]
+			if v.State != "done" || runs == nil || !runs(v.Name) {
+				continue
+			}
+			v.rolling = true
+			s.Rolling++
+			if !v.isRolledBack() {
+				less(&s.Done)
+				continue
+			}
+			less(&s.RolledBack)
+			if v.RolledBack.half() {
+				less(&s.HalfBack)
+			}
+		}
+	}
+}
+
+// halfAdvice is mpAdvice's words for such VMs and for running roll backs.
+func halfAdvice(p Plan) string {
+	n, name := 0, ""
+	for _, v := range p.VMs {
+		if v.isRolledBack() && v.RolledBack.half() && !v.rolling {
+			n, name = n+1, v.Name
+		}
+	}
+	switch r := p.Summary.Rolling; {
+	case n == 1:
+		return name + " is only partly rolled back: the old VM and the new VM are both off. Choose Roll back again in the row."
+	case n > 1:
+		return itoa(n) + " VMs are only partly rolled back: the old VM and the new VM are both off. Choose Roll back again in the row."
+	case r == 1:
+		return "A VM is being rolled back: the old VM takes over again."
+	case r > 1:
+		return itoa(r) + " VMs are being rolled back: the old VM takes over again."
+	}
+	return ""
+}
+
+// halfBox is mpHalfBox. Its button stands in Tasks and in the row.
+func (j *Jobs) halfBox(v *PlanVMMore) ui.Widget {
+	red := mvColor("#9b2c22")
+	line := func(s string) ui.Widget {
+		l := ui.Text(s, 12.5, ui.WeightNormal, ui.ToneText)
+		l.FzMin, l.Wrap = 10.5, true
+		return l
+	}
+	box := func(title string, kids ...ui.Widget) ui.Widget {
+		t := rbTitle(title)
+		t.ColorFn = red
+		return rbPart("#fff4f3", "#f1b3ad", append([]ui.Widget{t}, kids...)...)
+	}
+	rec, rb := j.after.rbFor(v.Name), v.RolledBack
+	if rec != nil && rec.State == "running" {
+		return box("Rolling back again", line("Each step shows in Roll back as it happens."))
+	}
+	newName, host := rb.NewName, ""
+	if newName == "" {
+		newName = v.Name
+	}
+	if rb.Host != "" {
+		host = " on " + rb.Host
+	}
+	kids := []ui.Widget{line("Both VMs are off, so nobody can use this server now. The old VM was not started, and the new VM " + newName + " was turned off" + host + ". Nothing is lost.")}
+	if rb.Message != "" {
+		kids = append(kids, line(rb.Message))
+	}
+	if rec != nil && len(rec.Manual) > 0 {
+		kids = append(kids, rbSteps(rec.Manual))
+	}
+	kids = append(kids, line("Roll back again tries the missing steps once more. If the old VM already runs because you started it by hand, choose it too: it notices that and finishes the roll back."))
+	return box("Partly rolled back "+FmtWhen(rb.At, j.Now(), false), kids...)
+}
+
+// halfAgain is its one main action, nil while it can't be chosen.
+func (j *Jobs) halfAgain(v *PlanVMMore) *ui.Button {
+	rec := j.after.rbFor(v.Name)
+	if rec == nil || rec.State == "done" || rec.State == "running" {
+		return nil
+	}
+	id, old := rec.ID, rec.Source.Name
+	if old == "" {
+		old = v.Name
+	}
+	b := ui.PrimaryButton(againText, func() { j.openRollback(id) })
+	b.Tooltip = "Start the original " + old + " again; the new VM stays off"
+	return b
+}
