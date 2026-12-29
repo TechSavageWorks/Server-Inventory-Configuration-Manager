@@ -328,7 +328,7 @@ func (t *mbHostTarget) Round(ctx context.Context, plan *mbPlan, vm *mbVM, cutove
 	a.mu.Unlock()
 	board, prefix := a.moveProgress(ctx, m, folder)
 	result, err := a.runMoveRound(ctx, inventory, m, connect,
-		vmMoveRequest{VMID: m.ID, Name: m.Name, Datacenter: m.Datacenter, CopyFolder: folder, Quiesce: mbSettingsFor(plan.Settings, vm).Quiesce, Cutover: cutover, EjectMedia: mbSettingsFor(plan.Settings, vm).EjectMedia,
+		vmMoveRequest{VMID: m.ID, Name: m.Name, Datacenter: m.Datacenter, CopyFolder: folder, Quiesce: mbSettingsFor(plan.Settings, vm).Quiesce, Cutover: cutover, EjectMedia: mbSettingsFor(plan.Settings, vm).EjectMedia, RemoveLeftover: vm.DropCheckpoint,
 			RecordFolder: filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(plan.Server)), "Move"), Throttle: throttle, Stage: vmStageFrom(ctx),
 			Progress: func(disk string, p vmCopyProgress) { board(disk, p); progress(disk, p) }}, log)
 	a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), err == nil && cutover)
@@ -567,8 +567,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		RebalanceHash string `json:"rebalanceHash"`
 		// DynamicHash and Dynamic are the Make room with Dynamic Memory
 		// list the operator confirmed and the VMs and values chosen in it.
-		DynamicHash string      `json:"dynamicHash"`
-		Dynamic     []mbDynPick `json:"dynamic"`
+		DynamicHash string `json:"dynamicHash"`
+		// RemoveCheckpoint goes with sync: DropCheckpoint.
+		RemoveCheckpoint bool        `json:"removeCheckpoint"`
+		Dynamic          []mbDynPick `json:"dynamic"`
 		// Seeds are the restored copies chosen per disk for "seedCheck"
 		// and "seed" (movebatch_seed.go).
 		Seeds []mbSeedPick `json:"seeds"`
@@ -826,6 +828,12 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 	case "sync":
 		var answer mbSyncAnswer
+		if input.RemoveCheckpoint {
+			// Whose checkpoint it is, only a person knows here.
+			if err = runner.DropCheckpoint(input.ID, input.VMIDs); err != nil {
+				break
+			}
+		}
 		answer, err = runner.SyncRequest(input.ID, input.VMIDs)
 		if err == nil {
 			go runner.Sweep()

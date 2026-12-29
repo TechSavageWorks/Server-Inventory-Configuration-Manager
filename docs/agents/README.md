@@ -809,3 +809,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [627](rules/621-630.md#rule-627) | The buttons in the details act on what the details name |
 | [628](rules/621-630.md#rule-628) | A final copy that reads whole disks is said before the start |
 | [629](rules/621-630.md#rule-629) | A Hyper-V VM keeps its Dynamic Memory |
+| [630](rules/621-630.md#rule-630) | A copy that was cut off never blocks the next one |
+| [631](rules/631-640.md#rule-631) | A new version that asks for WebView2 has started |
+| [632](rules/631-640.md#rule-632) | A network choice kept from an earlier plan is named |

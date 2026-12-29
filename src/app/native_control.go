@@ -287,7 +287,7 @@ func (c nativeControl) run(ctx context.Context, r nativeRequest) (nativeResponse
 		}
 		e, err := c.check(ctx, p, plan, true)
 		if err != nil {
-			return zero, fmt.Errorf("the file plan is unchanged. %w", err)
+			return zero, fmt.Errorf("the file plan is unchanged: %w", err)
 		}
 		p.nativeIdentity = e.nativeIdentity
 		v, err := c.reviews.issue(r, p, "", e.State, 0, c.now())

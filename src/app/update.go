@@ -160,6 +160,17 @@ type healthMarker struct {
 	StartedAtUTC           string `json:"started_at_utc"`
 	VisibleWindowConfirmed bool   `json:"visible_window_confirmed"`
 	UIReady                bool   `json:"ui_ready"`
+	// AsksForWebView is set while the copy has no window yet because it asks
+	// whether to install WebView2, on a computer without Edge or Chrome.
+	AsksForWebView bool `json:"asks_for_webview,omitempty"`
+}
+
+// started says that the new version works as far as this computer allows: its
+// window is up, or it runs and asks for the one thing it needs for a window.
+// The previous version could not open one there either, so putting it back
+// gains nothing (rule 631).
+func (m healthMarker) started() bool {
+	return m.VisibleWindowConfirmed && m.UIReady || m.AsksForWebView
 }
 
 type rollbackMetadata struct {
@@ -1604,7 +1615,7 @@ func runUpdateHelper(args []string) int {
 		if err == nil {
 			var marker healthMarker
 			if json.Unmarshal(data, &marker) == nil && marker.AppID == applicationID && marker.Version == expectedVersion && marker.HealthToken == healthToken {
-				if marker.VisibleWindowConfirmed && marker.UIReady && marker.PID == launch.Process.Pid && strings.EqualFold(filepath.Clean(marker.ExecutablePath), filepath.Clean(target)) && processStillRunning(marker.PID) {
+				if marker.started() && marker.PID == launch.Process.Pid && strings.EqualFold(filepath.Clean(marker.ExecutablePath), filepath.Clean(target)) && processStillRunning(marker.PID) {
 					if healthySince.IsZero() {
 						healthySince = time.Now()
 					}
@@ -1613,7 +1624,7 @@ func runUpdateHelper(args []string) int {
 						continue
 					}
 					healthy = true
-					helperLog(logPath, "Healthy startup confirmed: version %s, PID %d, VisibleWindowConfirmed=%t", marker.Version, marker.PID, marker.VisibleWindowConfirmed)
+					helperLog(logPath, "Healthy startup confirmed: version %s, PID %d, VisibleWindowConfirmed=%t, AsksForWebView=%t", marker.Version, marker.PID, marker.VisibleWindowConfirmed, marker.AsksForWebView)
 					break
 				}
 			}
@@ -1668,7 +1679,7 @@ func (a *application) writeHealthMarker(token string, visible bool) {
 	}
 	executable, _ := os.Executable()
 	a.mu.Lock()
-	uiReady := a.uiReady
+	uiReady, asking := a.uiReady, a.webViewSetupRunning
 	a.mu.Unlock()
 	marker := healthMarker{
 		AppID:                  applicationID,
@@ -1679,6 +1690,7 @@ func (a *application) writeHealthMarker(token string, visible bool) {
 		StartedAtUTC:           time.Now().UTC().Format(time.RFC3339),
 		VisibleWindowConfirmed: visible,
 		UIReady:                uiReady,
+		AsksForWebView:         asking,
 	}
 	data, err := json.MarshalIndent(marker, "", "  ")
 	if err != nil {

@@ -134,8 +134,15 @@ function Get-State {
     $current = Get-Wmi -Class 'Msvm_VirtualSystemSettingData' | Where-Object { [string]$_.VirtualSystemIdentifier -ieq $VMId -and [string]$_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
     if (-not $current) { throw 'The VM''s settings could not be read.' }
     $names = @()
-    foreach ($snapshot in (Get-Snapshots)) { $names += [string]$snapshot.ElementName }
-    return @{ name = [string]$vm.ElementName; powerState = (Get-PowerState $vm); notes = (Get-NotesText $current); checkpoints = $names; disks = @(Get-Disks ([string]$current.InstanceID)) }
+    $own = @()
+    foreach ($snapshot in (Get-Snapshots)) {
+        $names += [string]$snapshot.ElementName
+        if ([string]$snapshot.ElementName -ne $CheckpointName) { continue }
+        $made = ''
+        try { $made = [Management.ManagementDateTimeConverter]::ToDateTime([string]$snapshot.CreationTime).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) } catch { }
+        $own += @{ id = [string]$snapshot.InstanceID; made = $made }
+    }
+    return @{ name = [string]$vm.ElementName; powerState = (Get-PowerState $vm); notes = (Get-NotesText $current); checkpoints = $names; own = $own; disks = @(Get-Disks ([string]$current.InstanceID)) }
 }
 
 function Assert-NoOwnCheckpoint {

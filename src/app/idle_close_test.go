@@ -93,6 +93,41 @@ func TestIdleCloseWaitsForCriticalOperations(t *testing.T) {
 	}
 }
 
+// The X of the application's own window ends the application only after the
+// work that must not stop part way (rule 363). Lab, 2026-12-29: a copy round
+// was left with its checkpoint on the old VM.
+func TestClosingTheWindowWaitsForWork(t *testing.T) {
+	a := &application{}
+	a.waitForWorkAfterClose(time.Millisecond) // nothing runs
+	wait := func() chan struct{} {
+		done := make(chan struct{})
+		go func() { a.waitForWorkAfterClose(time.Millisecond); close(done) }()
+		select {
+		case <-done:
+			t.Fatal("closed while a round runs")
+		case <-time.After(50 * time.Millisecond):
+		}
+		return done
+	}
+	ended := func(done chan struct{}) {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the application stayed")
+		}
+	}
+	a.beginCriticalOperation()
+	done := wait()
+	a.endCriticalOperation()
+	ended(done)
+	a.beginCriticalOperation()
+	done = wait()
+	a.mu.Lock()
+	a.closing = true
+	a.mu.Unlock()
+	ended(done)
+}
+
 // Rule 378: a page that waits for an answer is open, whatever it could not
 // ask meanwhile; one whose window went away is not.
 func TestIdleCloseWaitsWhileThePageWaits(t *testing.T) {
