@@ -91,6 +91,12 @@ type NwVM struct {
 	MediaImages []string `json:"mediaImages"`
 	MemoryMB    int      `json:"memoryMb"`
 	CPUs        int      `json:"cpus"`
+	// The Dynamic Memory of a Hyper-V VM and its configuration version.
+	DynamicMemory    bool    `json:"dynamicMemory"`
+	MemoryMinMB      int     `json:"memoryMinMb"`
+	MemoryMaxMB      int     `json:"memoryMaxMb"`
+	ConfigVersion    string  `json:"configVersion"`
+	ProvisionedBytes float64 `json:"provisionedBytes"`
 	// Snapshots are the VMware snapshots (only their count is read).
 	Snapshots           []json.RawMessage `json:"snapshots"`
 	ConsolidationNeeded bool              `json:"consolidationNeeded"`

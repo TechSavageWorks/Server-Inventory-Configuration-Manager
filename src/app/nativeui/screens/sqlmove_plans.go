@@ -223,6 +223,27 @@ func (s *SqlMove) tickShow() {
 	}
 }
 
+// borrowTicks keeps the ticks while the cutover window works on one database.
+func (s *SqlMove) borrowTicks() {
+	if s.cutTicks != nil {
+		return
+	}
+	s.cutTicks = map[string]map[string]bool{}
+	for id, names := range s.planPick {
+		s.cutTicks[id] = names
+	}
+}
+
+// returnTicks gives them back; the database it was about stays shown.
+func (s *SqlMove) returnTicks() {
+	if s.cutTicks == nil {
+		return
+	}
+	s.planPick, s.cutTicks, s.paneOne, s.plansSig = s.cutTicks, nil, true, ""
+	s.renderPlans()
+	s.relayout()
+}
+
 // ticked is sqTicked: the ticked databases the details are about.
 func (s *SqlMove) ticked() []sqChosen {
 	return tickedHere(s.allChosen(), sqChosen.key, s.paneKey, s.paneOne)
@@ -872,6 +893,8 @@ func (s *SqlMove) dbActions(p *SqPlan, dbs []SqDB, forSel, multi bool) []dpBtn {
 	openCut := func(act string) func() {
 		return func() {
 			if !forSel {
+				s.borrowTicks()
+				s.planPick = map[string]map[string]bool{}
 				s.planPick[p.ID] = map[string]bool{dbs[0].Name: true}
 				s.plansSig = ""
 				s.renderPlans()
@@ -1194,6 +1217,7 @@ func (s *SqlMove) openCut(planID, act string) {
 	tick.OnChange = func(bool) { sync() }
 	at.OnChange = func(string) { sync() }
 	sync()
+	d.OnClose = s.returnTicks
 	cl := d.Open(s.ctx)
 	cancel.OnClick = cl
 	run.OnClick = func() {

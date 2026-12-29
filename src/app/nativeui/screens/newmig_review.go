@@ -363,6 +363,11 @@ func (m *NewMigration) checks() []nwChk {
 			add("block", "Sign in to "+srv+" again: the password is kept only while this application runs, and copying needs it.", "vcpass", nil)
 		}
 	}
+	// Without change tracking the final copy reads everything while the VM is
+	// off: known before Start, never first at the cutover (rule 628).
+	if t := wholeReadText(m.pickedVMs(), m.methods); t != "" {
+		add("warn", t, "", nil)
+	}
 	if src := m.sourceHosts(); src != nil {
 		switch {
 		case src.busy:
@@ -2028,4 +2033,47 @@ func (m *NewMigration) sizesText(picked []NwVM) string {
 		text += ". The others stay as they are now"
 	}
 	return text + "."
+}
+
+// wholeReadText is Review's sentence about the VMs that Hyper-V keeps no
+// change tracking for: it needs configuration version 6.2.
+func wholeReadText(picked []NwVM, methods map[string]string) string {
+	used := func(vm NwVM) float64 {
+		if vm.UsedBytes > 0 {
+			return vm.UsedBytes
+		}
+		return vm.ProvisionedBytes
+	}
+	var names []string
+	var big NwVM
+	for _, vm := range picked {
+		n := leadingFloat(vm.ConfigVersion)
+		if vm.Source != "hyperv" || n <= 0 || n >= 6.2 || methods[vm.ID] == "offline" {
+			continue
+		}
+		if len(names) == 0 || used(vm) > used(big) {
+			big = vm
+		}
+		names = append(names, vm.Name)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	one := len(names)
+	return strings.Join(names, ", ") + ": Hyper-V keeps no change tracking for " + nwIt(one, "this VM", "these VMs") +
+		" (that needs Windows Server 2016 or later), so every sync and the final copy at the cutover read the whole disks. " +
+		nwIt(one, "It is", "Each one is") + " off for that long: at 100 MB a second about " +
+		mpDuration(math.Max(60, math.Round(used(big)/1e8))) + " for " + big.Name + " (" + BytesShort(used(big)) +
+		"), plus the checks and the start. Plan the cutover in a maintenance window."
+}
+
+// leadingFloat is the page's parseFloat; 0 without a number.
+func leadingFloat(s string) float64 {
+	s = strings.TrimSpace(s)
+	for i := len(s); i > 0; i-- {
+		if n, err := strconv.ParseFloat(s[:i], 64); err == nil {
+			return n
+		}
+	}
+	return 0
 }

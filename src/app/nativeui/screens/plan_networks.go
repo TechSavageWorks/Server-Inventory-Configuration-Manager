@@ -71,10 +71,17 @@ func planNetText(n NetMap) string {
 	if t == vmUnconnectedNet {
 		t = "Not connected"
 	}
-	if n.SourceVLAN != "" && n.SourceVLAN != "0" {
-		t += " (VLAN " + n.SourceVLAN + ")"
+	return vlanName(t, n.SourceVLAN)
+}
+
+// vlanName is the page's: the name of a Hyper-V network already has its VLAN
+// in it.
+func vlanName(name, vlan string) string {
+	t := " (VLAN " + vlan + ")"
+	if vlan == "" || vlan == "0" || strings.HasSuffix(name, t) {
+		return name
 	}
-	return t
+	return name + t
 }
 
 // planNetOff is mpNetOff: the plan leaves its adapters disconnected.

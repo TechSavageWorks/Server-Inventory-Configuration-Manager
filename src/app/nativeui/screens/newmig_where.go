@@ -550,9 +550,7 @@ func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
 		if name == vmUnconnectedNet {
 			name = "Not connected"
 		}
-		if n.VLAN != "" && n.VLAN != "0" {
-			name += " (VLAN " + n.VLAN + ")"
-		}
+		name = vlanName(name, n.VLAN)
 		var opts []ui.Option
 		if !mp.Set {
 			opts = append(opts, ui.Option{Value: "\x00", Text: "Choose a switch…"})

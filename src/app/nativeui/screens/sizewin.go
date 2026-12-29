@@ -28,6 +28,10 @@ type VMSize struct {
 type SizeSource struct {
 	MemoryMB int `json:"memoryMB"`
 	CPUs     int `json:"cpus"`
+	// Dynamic and its range: the Dynamic Memory a Hyper-V VM has.
+	Dynamic bool `json:"dynamic"`
+	MinMB   int  `json:"minMB"`
+	MaxMB   int  `json:"maxMB"`
 }
 
 // SizeOpen is szOpen's argument.
@@ -173,6 +177,11 @@ func (w *SizeWindow) fill(s *VMSize) {
 	if s == nil {
 		s = &VMSize{}
 	}
+	// A size that says nothing about memory keeps the old VM's own, so a
+	// Hyper-V VM keeps its Dynamic Memory (rule 629).
+	if o := w.o.Source; o != nil && o.Dynamic && s.MemoryMB == 0 && !s.Dynamic {
+		s = &VMSize{MemoryMB: o.MemoryMB, CPUs: s.CPUs, Dynamic: true, MinMB: o.MinMB, MaxMB: o.MaxMB}
+	}
 	w.mem.SetValue(gb(s.MemoryMB, srcMem))
 	if s.CPUs > 0 {
 		w.cpus.SetValue(strconv.Itoa(s.CPUs))
@@ -223,11 +232,16 @@ func (w *SizeWindow) read() (*VMSize, string) {
 		}
 		out.CPUs = c
 	}
-	if w.o.Source != nil {
-		if out.MemoryMB == w.o.Source.MemoryMB {
+	if o := w.o.Source; o != nil {
+		if o.memAsBefore(out) {
 			out.MemoryMB = 0
+			if o.Dynamic {
+				out.Dynamic, out.MinMB, out.MaxMB = false, 0, 0
+			}
+		} else if o.Dynamic && out.MemoryMB == 0 {
+			out.MemoryMB = o.MemoryMB
 		}
-		if out.CPUs == w.o.Source.CPUs {
+		if out.CPUs == o.CPUs {
 			out.CPUs = 0
 		}
 	}
@@ -235,6 +249,14 @@ func (w *SizeWindow) read() (*VMSize, string) {
 		return nil, bad
 	}
 	return out, ""
+}
+
+// memAsBefore reports that x has the old VM's memory (szMemAsBefore), compared
+// as shown: a box rounds to 0.01 GB.
+func (o *SizeSource) memAsBefore(x *VMSize) bool {
+	near := func(mb, own int) bool { return mb != 0 && szGB(mb) == szGB(own) }
+	return (x.MemoryMB == 0 || near(x.MemoryMB, o.MemoryMB)) &&
+		(!o.Dynamic || x.Dynamic && near(x.MinMB, o.MinMB) && near(x.MaxMB, o.MaxMB))
 }
 
 // szLimit is szLimit: the limits of mbCheckSize, said while typing (rule 622).
@@ -318,6 +340,9 @@ func (w *SizeWindow) check(now bool) {
 			if out.Source != nil {
 				w.o.Source = out.Source
 				w.src.Text = fmt.Sprintf("Now: %s of memory and %s. On Hyper-V: %s.", plGB(int64(out.Source.MemoryMB)), plural(out.Source.CPUs, "processor"), out.Text)
+			}
+			if first && w.o.Source != nil && w.o.Source.Dynamic && size.MemoryMB == 0 && !size.Dynamic {
+				w.fill(size)
 			}
 			if first && w.o.Source != nil {
 				// A size saved for one of the two leaves the other empty until

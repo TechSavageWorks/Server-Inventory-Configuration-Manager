@@ -333,7 +333,10 @@ type SqlMove struct {
 	planPick map[string]map[string]bool
 	paneKey  string
 	// paneOne has a clicked row shown while others are ticked (sqPaneOne).
-	paneOne  bool
+	paneOne bool
+	// cutTicks are the ticks that a cutover of one database borrowed; its
+	// window gives them back when it closes (sqTicksBorrow).
+	cutTicks map[string]map[string]bool
 	scroll   *ui.Scroll
 	openPlan planPick
 	cards    map[string]ui.Widget

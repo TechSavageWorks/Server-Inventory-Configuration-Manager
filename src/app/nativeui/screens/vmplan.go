@@ -719,10 +719,7 @@ func (p *VmPlan) renderMaps() {
 	var netRows [][]any
 	for _, n := range p.m.plan.a("networks") {
 		n := n
-		src := n.s("source")
-		if n.s("sourceVlan") != "" {
-			src += " (VLAN " + n.s("sourceVlan") + ")"
-		}
+		src := vlanName(n.s("source"), n.s("sourceVlan"))
 		name := vpField(n.s("targetName"), "New network for "+n.s("source"), 0, func(v string) { netMapName(n, v); p.markDirty() })
 		netMapHint(n, name)
 		vlan := vpField(n.s("targetVlan"), "New VLAN for "+n.s("source"), 0, func(v string) { n["targetVlan"] = v; p.markDirty() })

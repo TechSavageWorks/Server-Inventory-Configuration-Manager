@@ -418,6 +418,9 @@ func (m *NewMigration) sizesBody() ui.Widget {
 			cpus = 1
 		}
 		src := BytesShort(float64(vm.MemoryMB)*1048576) + ", " + plural(cpus, "processor")
+		if nwSizeOf(vm).Dynamic {
+			src += ", dynamic memory"
+		}
 		cur := "Same as now"
 		label := "Change size…"
 		if sz := m.sizes[vm.ID]; sz != nil {
@@ -431,7 +434,7 @@ func (m *NewMigration) sizesBody() ui.Widget {
 			if m.inv != nil {
 				server = m.inv.Inventory.Server
 			}
-			OpenSizeWindow(m.ctx, m.api, m.Post, SizeOpen{VM: vm.ID, Name: vm.Name, Server: server, Size: m.sizes[vm.ID], Source: &SizeSource{MemoryMB: vm.MemoryMB, CPUs: cpus}, OnSave: func(s *VMSize) {
+			OpenSizeWindow(m.ctx, m.api, m.Post, SizeOpen{VM: vm.ID, Name: vm.Name, Server: server, Size: m.sizes[vm.ID], Source: nwSizeOf(vm), OnSave: func(s *VMSize) {
 				if s != nil {
 					m.sizes[vm.ID] = s
 					curL.Text, btn.Text = SizeText(s), "Change…"
@@ -452,6 +455,18 @@ func (m *NewMigration) sizesBody() ui.Widget {
 	t := vmTable([]string{"VM", "Now", "New VM", ""}, rows)
 	t.Cols.Class, t.Bare = "mp-table nw-sizes", true
 	return ui.VBox(0, formHelp("Give a VM less memory or fewer processors so it fits the Hyper-V hosts. Only the new VM gets this size; the old VM is not changed."), t)
+}
+
+// nwSizeOf is what a VM has now, the Dynamic Memory of a Hyper-V VM included.
+func nwSizeOf(vm NwVM) *SizeSource {
+	s := &SizeSource{MemoryMB: vm.MemoryMB, CPUs: vm.CPUs}
+	if s.CPUs == 0 {
+		s.CPUs = 1
+	}
+	if vm.Source == "hyperv" && vm.DynamicMemory && vm.MemoryMinMB > 0 && vm.MemoryMaxMB > 0 {
+		s.Dynamic, s.MinMB, s.MaxMB = true, vm.MemoryMinMB, vm.MemoryMaxMB
+	}
+	return s
 }
 
 // sizeCell is a cell of .mp-table: the page's own text.

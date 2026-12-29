@@ -71,6 +71,7 @@ func (s *SqlMove) cutOne(planID, name string) {
 			}
 		}
 	}
+	s.borrowTicks()
 	s.planPick[planID] = pick
 	s.paneKey, s.plansSig = planID+"|"+name, ""
 	s.renderPlans()

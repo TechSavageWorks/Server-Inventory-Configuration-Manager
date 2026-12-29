@@ -46,6 +46,11 @@ type offPlan struct {
 		Name       string `json:"name"`
 		State      string `json:"state"`
 		OffNetwork bool   `json:"offNetwork"`
+		// How its last round read the disks (wholeText).
+		Source   string `json:"source"`
+		LastMode string `json:"lastMode"`
+		LastWhy  string `json:"lastWhy"`
+		Rounds   int    `json:"rounds"`
 		// Overrides are the VM's own settings, before the plan's.
 		Overrides map[string]any `json:"overrides"`
 	} `json:"vms"`
@@ -165,6 +170,31 @@ func noFixText(plans []offPlan, ids []string) string {
 	return strings.Join(names, ", ") + more + " won't get " + their + " IP settings back by " + self + ": no guest administrator account is held, and the plan does not fix up from the Hyper-V host. Turn that on in Plan settings, New VMs, or enter an account."
 }
 
+// wholeText is vmWholeText: the cutover window's sentence about the VMs whose
+// final copy reads the whole disks (readsWhole in dryrun.go).
+func wholeText(plans []offPlan, ids []string) string {
+	var names []string
+	for _, p := range plans {
+		for _, v := range p.VMs {
+			if containsStr(ids, v.ID) && !containsStr(names, v.Name) && v.Source == "hyperv" && v.LastMode == "full" &&
+				(v.Rounds >= 2 || strings.Contains(v.LastWhy, "configuration version")) {
+				names = append(names, v.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	it, more := "them", ""
+	if len(names) == 1 {
+		it = "it"
+	}
+	if len(names) > 6 {
+		names, more = names[:6], fmt.Sprintf(" and %d more", len(names)-6)
+	}
+	return strings.Join(names, ", ") + more + ": the final copy reads the whole disks while the VM is off, because Hyper-V keeps no change tracking for " + it + ". Allow at least as long as the last sync took."
+}
+
 // readCutNotes is vmCutNotes: it reads the plans, the inventory and the guest
 // account as they are now and gives say the sentences about the chosen VMs, on
 // the window's own thread; nothing when there is none.
@@ -192,7 +222,7 @@ func readCutNotes(api API, onUI func(func()), ids []string, say func([]string)) 
 				fix = ""
 			}
 		}
-		if t := cutParas(inv.offNetworkText(st.Plans, ids), fix); len(t) > 0 {
+		if t := cutParas(inv.offNetworkText(st.Plans, ids), fix, wholeText(st.Plans, ids)); len(t) > 0 {
 			onUI(func() { say(t) })
 		}
 	}()

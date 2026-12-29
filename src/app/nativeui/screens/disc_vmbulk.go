@@ -501,10 +501,7 @@ func (v *vmInv) networksBody(ids []string) ui.Widget {
 			if used[nm.s("source")] == 0 {
 				continue
 			}
-			src := nm.s("source")
-			if vl := nm.s("sourceVlan"); vl != "" {
-				src += " (VLAN " + vl + ")"
-			}
+			src := vlanName(nm.s("source"), nm.s("sourceVlan"))
 			name := vmLimitField(180, 128, nm.s("targetName"), func(val string) { netMapName(nm, val) })
 			netMapHint(nm, name)
 			name.Tooltip = "New network for " + nm.s("source") + " (selected VMs)"
