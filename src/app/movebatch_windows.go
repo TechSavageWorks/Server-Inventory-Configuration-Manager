@@ -938,7 +938,11 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			start = size.MemoryMB
 		}
 		dynMin, dynMax := mbDynamicRange(start, m.MemoryMB, *m)
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "source": map[string]any{"memoryMB": m.MemoryMB, "cpus": m.CPUs}, "size": size, "minMB": minMB, "minWhat": minWhat, "warnings": mbSizeWarnings(*m, size), "text": mbSizeText(*m, size), "dynamic": map[string]any{"minMB": dynMin, "maxMB": dynMax, "fixed": mbKeepsOwnMemory(*m)}})
+		source := map[string]any{"memoryMB": m.MemoryMB, "cpus": m.CPUs}
+		if own := vmSourceDynamic(*m); own != nil {
+			source["dynamic"], source["minMB"], source["maxMB"] = true, own.MinMB, own.MaxMB
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "source": source, "size": size, "minMB": minMB, "minWhat": minWhat, "warnings": mbSizeWarnings(*m, size), "text": mbSizeText(*m, size), "dynamic": map[string]any{"minMB": dynMin, "maxMB": dynMax, "fixed": mbKeepsOwnMemory(*m)}})
 		return
 	case "setSize":
 		// Size on Hyper-V; nothing changes on any host or the VMware VM.

@@ -807,3 +807,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [625](rules/621-630.md#rule-625) | What the new host can't give a VM is said in Review, by name |
 | [626](rules/621-630.md#rule-626) | An open question doesn't stop an update, and an exit code doesn't prove a script ran |
 | [627](rules/621-630.md#rule-627) | The buttons in the details act on what the details name |
+| [628](rules/621-630.md#rule-628) | A final copy that reads whole disks is said before the start |
+| [629](rules/621-630.md#rule-629) | A Hyper-V VM keeps its Dynamic Memory |
