@@ -2,13 +2,26 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.116 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.116](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.116) | [52438257798](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52438257798) | `ac043d677986c26b326079f9d7d31cdb872dbddf785782c7403bcf4b4f2bdd95` |
+
+Published 2026-12-29 at 03:15 UTC from commit `f0fbbac`. The application has 54,511,400 bytes. The update feed gives 3.6.116, and the downloaded file has the checksum above. The published-upgrade check (run 52439749958) passed.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the lab, on the signed preview (run 52433149555, rules 598, 600).** Open selected the right folder job five times out of five and the right SQL plan. The domain controller form stayed in view from step to step.
+- **Passed in the lab, on the published version (rule 599).** An old Hyper-V VM was renamed, Roll back found it under its new name, and both VMs were never on together.
+- **Not tested.** Open with two SQL or two domain controller plans, a Windows VM whose fix-up passes by itself with the rename choice, and a rename after some days.
+
 ## 3.6.115 published verification
 
 | Version | Release run | SHA-256 |
 | --- | --- | --- |
 | [3.6.115](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.115) | [52429902386](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52429902386) | `7bcde94ae8b06f9658e9be5ff5f67265592c44cbd33a20765b4f520fa9216ca7` |
 
-Published 2026-12-29 at 02:12 UTC from commit `3090ee4`. The application has 54,507,824 bytes. The update feed gives 3.6.115, and the downloaded file has the checksum above.
+Published 2026-12-29 at 02:12 UTC from commit `3090ee4`. The application has 54,507,824 bytes. The update feed gives 3.6.115, and the downloaded file has the checksum above. The published-upgrade check (run 52431613286) passed.
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the lab, on the signed preview (run 52424170184, rule 597).** A folder job with a limit of 150 Mbps took 143 to 151 Mbps with large files, one sample 159. 60,000 files of 3 KB took 3 min 50 s; with four threads and no kept limit it was about 1 min. The job stayed in sync after changes, and a job that failed in 3.6.114 went on.

@@ -5569,6 +5569,14 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.state.vmware.fixups[0]=Object.assign({},f.state.vmware.fixups[0],{state:'waiting',message:'',started:new Date().toISOString()});
   await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="checkpoint"]').getAttribute('data-ac-state')==='run');
   assert((await cpStep.innerText()).includes('Kept until the fix-up finishes and passes.')&&await cpStep.locator('button').count()===0,await cpStep.innerText());
+  // Asking Hyper-V is not merging yet (rule 601).
+  f.state.vmware.fixups=[];f.state.targetCheckpoints[0].busy='removing';
+  await f.page.waitForFunction(()=>/Checking whether it can be removed/.test(document.querySelector('#asPane [data-ac-step="checkpoint"]').innerText));
+  f.state.targetCheckpoints[0].busy='merging';await f.page.waitForFunction(()=>/merging it into the disks/.test(document.querySelector('#asPane [data-ac-step="checkpoint"]').innerText));
+  // A Hyper-V VM without a fix-up: the old VM is renamed only after Mark as fixed up, and the pane says so.
+  const pv=f.plans.plans[0];pv.settings={fixUp:false,node:'HV02'};pv.vms[0].source='hyperv';delete pv.vms[0].oldVM;
+  await f.page.waitForFunction(()=>/The old VM keeps its name until you mark the new VM as fixed up\./.test((document.querySelector('#asPane [data-ac-step="oldvm"]')||{}).innerText||''),null,{timeout:15000});
+  pv.settings={fixUp:false,node:'HV02',keepSourceName:true};await f.page.waitForFunction(()=>!document.querySelector('#asPane [data-ac-step="oldvm"]'),null,{timeout:15000});
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A VM has the same actions in Migration plans, All jobs and servers, Roll back and Discovery (rule 165)',async()=>{const f=await fixture(browser);try{
@@ -10389,6 +10397,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#dcSpareAddr').fill('10.0.0.250');
   assert(await f.page.locator('#dcJoin').isHidden(),'no join account for a domain-joined server');
   await f.page.locator('#dcStepper button').nth(5).click();
+  assert.equal(await f.page.locator('#dcReviewTitle').textContent(),'6. Review and save','the heading has the number of its circle (rule 601)');
+  assert.equal(await f.page.locator('#dcStepper .current.done').count(),0);await f.page.locator('#dcStepper button').nth(0).click();assert.equal(await f.page.locator('#dcStepper .current.done').count(),0,'the open step is never shown as done');await f.page.locator('#dcStepper button').nth(5).click();
   assert.match(await f.page.locator('#dcFacts').textContent(),/FSMO roles on it: PDC emulator, RID master, Infrastructure master/);
   await f.page.locator('#dcSave').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-dc-plan]').length===2);
@@ -11375,6 +11385,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.selectOption('#rbMethod','shares');assert((await f.page.locator('#rbGuide').textContent()).includes('Undo read-only'));
   // The dialog: not signed in to vCenter, so the sign-in shows and Roll back waits.
   await f.page.locator('[data-rb-item="r1"] [data-rb-open]').click();
+  // Another VM is selected on the page meanwhile, as when Roll back is chosen in Jobs (rule 601).
+  await f.page.evaluate(()=>document.querySelector('[data-rb-item="r3"] td').click());
   await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);
   assert((await f.page.locator('#rbDialogData').textContent()).includes('is not on the old one'));
   const steps=await f.page.locator('#rbDialogSteps li').allTextContents();assert(steps[0].startsWith('Shut the new VM APP01 down')&&steps[1].startsWith('Read the new VM again'),steps.join('|'));
@@ -11391,6 +11403,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rbDialog').open);
   assert.deepEqual(f.rollbackCalls.filter(c=>c.action==='run').map(c=>c.body),[{turnOff:false,reconnect:true,start:true,dcConfirmed:false,id:'r1',confirm:'APP01'}]);
   await f.page.waitForFunction(()=>(document.querySelector('[data-rb-item="r1"]')||{classList:{contains:()=>false}}).classList.contains('running'),null,{timeout:10000});
+  assert.equal(await f.page.locator('#rbPane .dp-title').textContent(),'APP01','the page shows the VM that is rolled back');
   // A domain controller needs its own tick, whatever the confirmation style.
   await f.page.locator('[data-rb-item="r2"] [data-rb-open]').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);
   assert(await f.page.locator('#rbDialogDC').isVisible());assert((await f.page.locator('#rbDialogDCText').textContent()).includes('USN rollback'));
