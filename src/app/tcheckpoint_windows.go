@@ -107,8 +107,8 @@ func (a *application) checkpointBeforeFixup(name, hyperVID, host string) {
 }
 
 // tcReadyFor is what the sweep knows about one kept checkpoint's VM.
-func (a *application) tcReadyFor(r tcRecord, rolledBack map[string]bool) tcReadyInput {
-	in := tcReadyInput{Record: r, Fix: a.fixups.Get(r.VM), Now: time.Now(), RolledBack: rolledBack[strings.ToLower(r.HyperVID)]}
+func (a *application) tcReadyFor(r tcRecord, rolledBack, half map[string]bool) tcReadyInput {
+	in := tcReadyInput{Record: r, Fix: a.fixups.Get(r.VM), Now: time.Now(), RolledBack: rolledBack[strings.ToLower(r.HyperVID)], HalfBack: half[strings.ToLower(r.HyperVID)]}
 	if role, ok := a.roleVMFor(r.VM); ok && strings.EqualFold(role.vm.HyperVID, r.HyperVID) {
 		in.Roles = role.roles
 		in.RoleCheck = a.roleChecks.Get(r.VM)
@@ -117,17 +117,24 @@ func (a *application) tcReadyFor(r tcRecord, rolledBack map[string]bool) tcReady
 }
 
 // tcRolledBack lists the Hyper-V IDs of new VMs a finished Roll back left
-// off (and that are not deleted yet).
-func (a *application) tcRolledBack() map[string]bool {
-	out := map[string]bool{}
+// off (and that are not deleted yet), and in half those whose old VM did not
+// start, so the roll back is not finished (rule 621).
+func (a *application) tcRolledBack() (out, half map[string]bool) {
+	out, half = map[string]bool{}, map[string]bool{}
 	a.mu.Lock()
 	store := a.rbStoreLocked()
 	a.mu.Unlock()
 	if store != nil {
 		if records, err := store.List(); err == nil {
 			for _, r := range records {
-				if r.State == rbStateDone && r.New.Kind == "hyperv" && r.New.ID != "" {
+				if r.New.Kind != "hyperv" || r.New.ID == "" {
+					continue
+				}
+				switch {
+				case r.State == rbStateDone:
 					out[strings.ToLower(r.New.ID)] = true
+				case r.State == rbStatePartial && rbNewIsOff(r) && rbHalfDone(true, r.Message):
+					half[strings.ToLower(r.New.ID)] = true
 				}
 			}
 		}
@@ -137,12 +144,16 @@ func (a *application) tcRolledBack() map[string]bool {
 		for _, plan := range plans {
 			for _, vm := range plan.VMs {
 				if rb := vm.RolledBack; rb != nil && rb.NewID != "" && rb.Deleted.IsZero() {
-					out[strings.ToLower(rb.NewID)] = true
+					if rbHalfDone(rb.Partial, rb.Message) {
+						half[strings.ToLower(rb.NewID)] = true
+					} else {
+						out[strings.ToLower(rb.NewID)] = true
+					}
 				}
 			}
 		}
 	}
-	return out
+	return out, half
 }
 
 // tcTried keeps when each record's removal was last tried, so a removal
@@ -168,10 +179,10 @@ func (a *application) removeDueCheckpoints() {
 	a.mu.Lock()
 	store.SetWarnHours(a.pointPolicy.tcWarnHours())
 	a.mu.Unlock()
-	rolledBack := a.tcRolledBack()
+	rolledBack, half := a.tcRolledBack()
 	modes := map[string]string{}
 	due := store.Due(time.Now(), func(r tcRecord) (bool, string) {
-		mode, hold := tcJudgeReady(a.tcReadyFor(r, rolledBack))
+		mode, hold := tcJudgeReady(a.tcReadyFor(r, rolledBack, half))
 		modes[r.ID] = mode
 		return mode != "", hold
 	})

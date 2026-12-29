@@ -8217,8 +8217,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('[data-nw-pick="vm-sql01"]').check();
   await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="here"]').click();
   await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption('Isolated');
+  // The source read again meanwhile changes nothing here (rule 620).
+  await f.page.locator('#nwCopyRoot').fill('F:\\Moves');f.vm.inventory.collectedAt='2026-12-29T10:00:00Z';f.state.vmware.inventorySerial=2;
+  await f.page.waitForTimeout(3000);
+  assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"]').inputValue(),'Isolated');assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'F:\\Moves','the folder stays');
   await f.page.locator('#nwNext').click();
   assert(await f.page.locator('#nwSaveDraft').isVisible(),'Save for later sits in the footer');
+  // Cutover actions belong to the setup (rule 620).
+  await f.page.locator('#nwCutover > summary').click();await f.page.locator('#nwCxAddr0').fill('10.0.30.15 255.255.255.0');await f.page.locator('#nwCxPre').fill('D:\\Scripts\\before.ps1');
   await f.page.waitForFunction(()=>true);await f.page.waitForTimeout(2300);
   assert(f.wizardDrafts.list.some(d=>d.id==='last'&&d.step===2),'the wizard as it was left is kept on the console: '+JSON.stringify(f.wizardDrafts.list.map(d=>[d.id,d.step])));
   await f.page.locator('#nwSaveDraft').click();
@@ -8228,6 +8234,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(named.state.target,'here');assert.equal(named.state.net['VM-Servers'].sw,'Isolated');
   const text=JSON.stringify(f.wizardDrafts.posts);for(const k of ['"confirm"','"code"','assword','"busy"','thumbprint','serviceMap','noStops']){assert(!text.includes(k),'a draft never carries '+k);}
   assert(named.summary.includes('2 VMs'),named.summary);
+  f.vm.inventory.collectedAt='2026-12-29T11:00:00Z';f.state.vmware.inventorySerial=3;
   await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));await f.page.keyboard.press('Alt+2');
   await f.page.waitForSelector('[data-nw-draft]');
   await f.page.screenshot({path:out+'/new-migration-saved-1440x1000.png'});
@@ -8235,7 +8242,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-draft="'+named.id+'"]').click();
   assert.equal(await f.page.locator('#nwStepper .wz-stepper-item.current').textContent(),'3How','Continue opens the step it was saved at');
   assert((await f.page.locator('.nw-draft-note').textContent()).includes('Continued'),'and says it was continued');await f.page.screenshot({path:out+'/new-migration-continued-1440x1000.png'});
+  assert.equal(await f.page.locator('#nwCxAddr0').inputValue(),'10.0.30.15 255.255.255.0','the new address came back');assert.equal(await f.page.locator('#nwCxPre').inputValue(),'D:\\Scripts\\before.ps1','the script came back');
   await f.page.locator('#nwBack').click();await f.page.locator('#nwBack').click();
+  
+  // The networks too: the first look at Where put the defaults back (rule 620).
+  await f.page.locator('#nwNext').click();assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"]').inputValue(),'Isolated','the chosen switch came back');assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'F:\\Moves','the folder came back');await f.page.locator('#nwBack').click();
   assert(await f.page.locator('[data-nw-pick="vm-app01"]').isChecked()&&await f.page.locator('[data-nw-pick="vm-sql01"]').isChecked(),'the ticks came back');
   // A VM gone since the save stops the walk at What.
   f.wizardDrafts.list.push({id:'wd-gone',name:'Gone VM',saved:new Date().toISOString(),step:3,source:'vms',summary:'1 VM',state:{source:'vms',picks:{'vm-nothere':true},target:'here',net:{}}});
@@ -10054,6 +10065,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // A cutover that stopped before the shutdown isn't a failed VM here either (fault 231).
   {const p0=f.plans.plans.find(p=>p.summary.failed);p0.summary.stopped=1;
    await f.page.waitForFunction(()=>document.querySelector('#mpAdvice').textContent.startsWith('A cutover stopped before the old VM was shut down, so the old VM keeps running.')&&/Cutover stopped/.test(document.querySelector('#mpPlanList').textContent)&&!/failed/i.test(document.querySelector('#mpPlanList').textContent),null,{timeout:15000});
+   // The count tile and the progress bar use the same words (rule 617).
+   assert.equal(await f.page.locator('#mpSummary [data-mp-filter="failed"] span').textContent(),'Cutover stopped');assert(!/failed/.test(await f.page.locator('#mpProgress .mp-prog-bar').getAttribute('aria-label')));
    delete p0.summary.stopped;await f.page.waitForFunction(()=>document.querySelector('#mpAdvice').textContent.startsWith('1 VM(s) failed'),null,{timeout:15000});}
   await mpPick(f,'APP01');await mpCutForm(f);assert.deepEqual(await inlineActionForms(f.page),[],'cutover options open in their own window');assert((await f.page.locator('#mpCutWhy').textContent()).startsWith('Type the plan name'));
   await f.page.locator('#mpConfirm').fill('wave 1');assert(!await f.page.locator('#mpCutNow').isDisabled());assert(await f.page.locator('#mpCutSchedule').isDisabled(),'schedule needs a time');
@@ -11579,6 +11592,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator(r7+' [role="progressbar"]').getAttribute('aria-valuenow'),'20');
   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===3);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Partly rolled back: a roll back whose old VM did not start is red, says both VMs are off, offers only Roll back again, and a roll back that runs is not Done (rule 621)',async()=>{const f=await fixture(browser);try{
+  const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString(),stopped='The new VM is off, but the old VM did not start. Follow the steps below.';
+  const vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',seeded:true,hyperVId:'id-7',cutOver:cut,error:'',live:null,rolledBack:{at,partial:true,newId:'id-7',newName:'DESK07',host:'HV02',message:stopped}});
+  f.plans.plans=[Object.assign({server:'HV01',settings:{syncMinutes:60,concurrency:2,waves:[]},throttle:'no limit'},{id:'p1',name:'Wave 1',paused:false,vms:[vm],summary:{total:1,waiting:0,copying:0,ready:0,testing:0,done:0,failed:0,scheduled:0,rolledBack:1,halfBack:1}})];
+  const rec={id:'r7',name:'DESK07',plan:'Wave 1',method:'hvremote',cutoverAt:cut,state:'partial',finished:at,message:stopped,manual:['Open Hyper-V Manager for HV01.','Start DESK07 there.'],planned:[{key:'start',title:'Start the old VM'}],steps:[{key:'check',title:'Check the new VM is off',state:'ok'},{key:'start',title:'Start the old VM',state:'failed',message:'The old VM did not start.'}],source:{kind:'hyperv',server:'HV01',vmId:'vm-7',name:'DESK07'},new:{kind:'hyperv',id:'id-7',name:'DESK07',host:'HV02'}};
+  f.state.vmware.rollback={running:'',serial:1,records:[rec]};
+  const srow={key:'plan:p1|vm-7',kind:'plan',method:'Migration plan',name:'DESK07',detail:'Plan Wave 1',plan:'p1',vm:'vm-7',state:'rolledback',stateText:'Partly rolled back',reason:'Partly rolled back: both VMs are off.',percent:-1,lagSeconds:-1,wave:1,actions:[],rolledBack:vm.rolledBack};
+  f.servers.rows=[srow];f.servers.summary={total:1,states:{rolledback:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});
+  await asPick(f,'plan:p1|vm-7');await f.page.waitForFunction(()=>/Both VMs are off/.test(document.querySelector('#asPane').textContent)&&document.querySelector('#asPane [data-rb-again]'),null,{timeout:15000});
+  const pane=await f.page.locator('#asPane').textContent();
+  assert(pane.includes('Partly rolled back')&&pane.includes('Start DESK07 there.'),pane);assert(!/runs again|as chosen/.test(pane),pane);
+  assert.equal(await f.page.locator('#asPane [data-as-again],#asPane [data-as-delnew],#asPane [data-mp-again],#asPane [data-mp-delnew]').count(),0,'no Migrate again and no Delete the new VM');
+  assert(await f.page.locator('#asRows tr').evaluate(tr=>/Both VMs are off|Partly rolled back/.test(tr.textContent)&&!!tr.querySelector('.danger,.bad,.failed')),'the row is red');
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&/^Roll back again/.test(b.getAttribute('data-label'));},null,{timeout:10000});
+  await f.page.locator('#asPane .dp-task-primary').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
+  assert.deepEqual((await f.page.locator('#asPane .dp-tasks button, #asPane [data-label]').evaluateAll(l=>l.map(b=>b.getAttribute('data-label')||''))).filter(x=>/^Roll back/.test(x)).length,1,'one Roll back');
+  await layoutAt(f,'Partly rolled back');
+  await goTool(f,'plans');await f.page.waitForFunction(()=>/1 partly rolled back/.test(document.querySelector('#mpPlanBar').textContent)&&/both off/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});
+  // Rolling back again: neither red nor Done.
+  rec.state='running';f.state.vmware.rollback.running='r7';f.state.vmware.rollback.serial=2;
+  await f.page.waitForFunction(()=>/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/being rolled back/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});
+  // The first roll back of a moved VM: the plan was Done and 100% meanwhile (fault 239).
+  delete vm.rolledBack;Object.assign(f.plans.plans[0].summary,{done:1,rolledBack:0,halfBack:0});
+  await f.page.waitForFunction(()=>document.querySelector('#mpProgress .mp-prog-big').textContent==='0%'&&/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/1\s*Rolling back/.test(document.querySelector('#mpSummary').textContent)&&!/Every VM is cut over/.test(document.querySelector('#mpProgress').textContent),null,{timeout:15000});
+  rec.state='ready';f.state.vmware.rollback.running='';
+  await f.page.waitForFunction(()=>document.querySelector('#mpDetailState').textContent==='Done'&&document.querySelector('#mpProgress .mp-prog-big').textContent==='100%',null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('All jobs and servers: one list of every method with clickable tiles, live progress, Select by, bulk cutover in waves with the typed count, jobs to this Hyper-V host without a receiver to set up, agent installs, and task rows that open their tool',async()=>{const f=await fixture(browser);try{
   const now=new Date(),iso=d=>new Date(d).toISOString(),ago=m=>iso(now.getTime()-m*60000);
@@ -15753,6 +15795,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
    await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id;},p);
    await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  }
+  // A server opened from the search counts as chosen too (rule 619).
+  for(const p of ['p1','p2']){
+   await f.page.keyboard.press('Control+k');await f.page.locator('#cmdInput').fill('APP-'+p);await f.page.waitForTimeout(150);
+   await f.page.locator('#cmdDialog [role="option"],#cmdDialog .cmd-item').filter({hasText:'APP-'+p}).first().click();await f.page.waitForSelector('#asRows tr.chosen[data-dp-id="plan:'+p+'|vm-1"]');
+   await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+   await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id;},p);
+   await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+   await f.page.locator('#asRows [data-as-row="plan:'+p+'|vm-1"]').uncheck();
   }
   // Without a choice by hand it opens the plan of the only rows shown (rule 603).
   await f.page.locator('#asSearch').fill('APP-p2');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===1);

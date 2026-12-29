@@ -294,6 +294,7 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		out = append(out, asPlanGroup{ID: g.ID, Name: g.Name, Kind: asGroupReplication})
 	}
 	failedText := map[string]string{}
+	half := map[string]bool{}
 	for i := range rows {
 		id := ""
 		switch rows[i].Kind {
@@ -332,6 +333,9 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		if g.Worst == "" || asStateRank(rows[i].State) < asStateRank(g.Worst) {
 			g.Worst = rows[i].State
 		}
+		if rows[i].StateText == asHalfBack {
+			half[id] = true
+		}
 		if rows[i].State == asFailed {
 			text := "-"
 			if mbCutoverNotStarted(rows[i].Reason) {
@@ -349,6 +353,9 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		}
 	}
 	for i := range out {
+		if half[out[i].ID] && out[i].Worst == asRolledBack {
+			out[i].WorstText = asHalfBack
+		}
 		if text := failedText[out[i].ID]; text != "" && text != "-" && out[i].Worst == asFailed {
 			out[i].WorstText = text
 		}
