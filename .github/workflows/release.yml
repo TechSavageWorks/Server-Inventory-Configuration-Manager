@@ -232,7 +232,13 @@ jobs:
           }
           Write-Output "Scripts unchanged since an earlier signed release: $reused. To sign now: $($files.Count)."
           if($files.Count){
-            sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Server Inventory and Migration Manager' --description-url 'https://github.com/${{ github.repository }}' @files
+            # One more try in a new process: after one bad answer of the signing
+            # service the tool's own tries fail on its locked copy (rule 604).
+            foreach($try in 1..2){
+              sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Server Inventory and Migration Manager' --description-url 'https://github.com/${{ github.repository }}' @files
+              if($LASTEXITCODE -eq 0 -or $try -eq 2){break}
+              Write-Output 'Signing failed; trying once more.';Start-Sleep -Seconds 20
+            }
             if($LASTEXITCODE -ne 0){throw 'Script signing failed'}
           }
           foreach($name in $names){
@@ -274,7 +280,13 @@ jobs:
         shell: powershell
         run: |
           $exe=(Resolve-Path .\build\Server-Inventory-Configuration-Manager.exe).Path
-          sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Server Inventory and Migration Manager' --description-url 'https://github.com/${{ github.repository }}' $exe
+          # One more try in a new process: after one bad answer of the signing
+          # service the tool's own tries fail on its locked copy (rule 604).
+          foreach($try in 1..2){
+            sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Server Inventory and Migration Manager' --description-url 'https://github.com/${{ github.repository }}' $exe
+            if($LASTEXITCODE -eq 0 -or $try -eq 2){break}
+            Write-Output 'Signing failed; trying once more.';Start-Sleep -Seconds 20
+          }
           if($LASTEXITCODE -ne 0){throw 'Code signing failed'}
           $signature=Get-AuthenticodeSignature -FilePath $exe
           if($signature.Status -ne 'Valid'){throw "Executable signature is not valid: $($signature.Status) $($signature.StatusMessage)"}
@@ -289,7 +301,13 @@ jobs:
           $exe=(Resolve-Path .\build\Extend-Windows-Drive.exe).Path
           $signing='${{ steps.signing.outputs.enabled }}' -eq 'true'
           if($signing){
-            sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Drive Extender' --description-url 'https://github.com/${{ github.repository }}' $exe
+            # One more try in a new process: after one bad answer of the signing
+            # service the tool's own tries fail on its locked copy (rule 604).
+            foreach($try in 1..2){
+              sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Drive Extender' --description-url 'https://github.com/${{ github.repository }}' $exe
+              if($LASTEXITCODE -eq 0 -or $try -eq 2){break}
+              Write-Output 'Signing failed; trying once more.';Start-Sleep -Seconds 20
+            }
             if($LASTEXITCODE -ne 0){throw 'Drive Extender signing failed'}
           }
           .\scripts\Test-DriveExtender.ps1 -ExecutablePath $exe -ExpectedVersion '${{ steps.version.outputs.version }}' -RequireSignature:$signing
@@ -323,7 +341,13 @@ jobs:
               if($sig.Status -eq 'Valid' -and $sig.TimeStamperCertificate){Copy-Item -LiteralPath $cached -Destination $exe -Force;$reused=$true}
             }
             if(-not $reused){
-              sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Disk Size Calculator' --description-url 'https://github.com/${{ github.repository }}' $exe
+              # One more try in a new process: after one bad answer of the signing
+              # service the tool's own tries fail on its locked copy (rule 604).
+              foreach($try in 1..2){
+                sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Disk Size Calculator' --description-url 'https://github.com/${{ github.repository }}' $exe
+                if($LASTEXITCODE -eq 0 -or $try -eq 2){break}
+                Write-Output 'Signing failed; trying once more.';Start-Sleep -Seconds 20
+              }
               if($LASTEXITCODE -ne 0){throw 'Calculator signing failed'}
               Copy-Item -LiteralPath $exe -Destination $cached -Force
             }

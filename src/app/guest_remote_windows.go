@@ -494,9 +494,11 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 		watchMu   sync.Mutex
 		answered  bool
 		timedOut  bool
+		ended     bool
 		lastWait  string
 		waitStart = time.Now()
 		watchdog  *time.Timer
+		stopped   = make(chan struct{})
 	)
 	waitErr := a.runEngineProcess(command, func(text string) {
 		reason, waiting := guestWaitReason(text)
@@ -532,6 +534,27 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 			return
 		}
 		process := started.Process
+		if extra.Ended != nil {
+			go func() {
+				for {
+					select {
+					case <-stopped:
+						return
+					case <-time.After(5 * time.Second):
+					}
+					if !extra.Ended() {
+						continue
+					}
+					watchMu.Lock()
+					if !answered {
+						ended = true
+						_ = process.Kill()
+					}
+					watchMu.Unlock()
+					return
+				}
+			}()
+		}
 		watchdog = time.AfterFunc(time.Duration(extra.WaitSeconds)*time.Second+guestWaitGrace, func() {
 			watchMu.Lock()
 			defer watchMu.Unlock()
@@ -541,12 +564,16 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 			}
 		})
 	})
+	close(stopped)
 	if watchdog != nil {
 		watchdog.Stop()
 	}
 	watchMu.Lock()
-	killed := timedOut
+	killed, rolledBack := timedOut, ended
 	watchMu.Unlock()
+	if rolledBack {
+		return nil, errors.New("it was rolled back to its old VM")
+	}
 	if killed {
 		minutes := extra.WaitSeconds / 60
 		reason := ""
