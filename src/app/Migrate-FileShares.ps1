@@ -395,13 +395,14 @@ function Test-RobocopyIoRate {
 }
 
 function Get-RobocopyPace {
-    # The options that keep a copy to a rate in megabits per second (rule
-    # 597). /IORATE is the rate of all threads together, but never less than
+    # The options that keep a copy to a rate in megabits per second, always
+    # with a single thread (rule 597). /IORATE counts for each thread, so with
+    # /MT:4 four files at once take four times the rate; it never goes below
     # 524288 bytes a second (4.2 Mbps). Otherwise /IPG waits after each block:
     # 64 KB in older Robocopy, more in newer. Robocopy refuses /IPG together
-    # with /MT and then copies nothing, so it goes with a single thread.
+    # with /MT and then copies nothing.
     param([int]$Mbps, [bool]$IoRate)
-    if ($IoRate -and $Mbps -ge 5) { return @('/MT:4', ('/IORATE:' + [int64][Math]::Floor($Mbps * 1000000 / 8 / 1024) + 'K')) }
+    if ($IoRate -and $Mbps -ge 5) { return @('/IORATE:' + [int64][Math]::Floor($Mbps * 1000000 / 8 / 1024) + 'K') }
     $blockKB = 64; if ($IoRate) { $blockKB = 256 }
     # Below one millisecond there is no gap to give; one thread is the limit.
     if ($blockKB * 8.192 / $Mbps -lt 1) { return @() }
