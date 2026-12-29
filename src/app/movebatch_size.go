@@ -78,13 +78,36 @@ func mbCheckSize(s mbSize) (mbSize, error) {
 type vmDynamicMemory struct {
 	MinMB int64
 	MaxMB int64
+	// Buffer in percent and Weight (0 to 10000) of a Hyper-V VM's old host;
+	// 0 leaves the new host's own.
+	Buffer int
+	Weight int
+}
+
+// vmSourceDynamic is the Dynamic Memory range a Hyper-V VM has on its old
+// host; nil with fixed memory, or when the range isn't known. Without it a
+// VM that starts with 512 MB and grows to 8 GB got a fixed 512 MB on the new
+// host (lab, 2026-12-29).
+func vmSourceDynamic(m vmMachine) *vmDynamicMemory {
+	if m.Source != vmSourceHyperV || !m.DynamicMemory || m.MemoryMinMB <= 0 || m.MemoryMaxMB <= 0 {
+		return nil
+	}
+	min, max := m.MemoryMinMB, m.MemoryMaxMB
+	if min > m.MemoryMB {
+		min = m.MemoryMB
+	}
+	if max < m.MemoryMB {
+		max = m.MemoryMB
+	}
+	return &vmDynamicMemory{MinMB: min + min%2, MaxMB: max + max%2, Buffer: m.MemoryBuffer, Weight: m.MemoryWeight}
 }
 
 // mbSized is the VM as it is created on Hyper-V: the source with the plan's
-// size, plus the dynamic memory range when it is on.
+// size, plus the dynamic memory range when it is on. A plan that says
+// nothing about memory keeps the old VM's own, fixed or dynamic.
 func mbSized(m vmMachine, s *mbSize) (vmMachine, *vmDynamicMemory) {
 	if s.empty() {
-		return m, nil
+		return m, vmSourceDynamic(m)
 	}
 	source := m.MemoryMB
 	if s.MemoryMB > 0 {
@@ -96,6 +119,11 @@ func mbSized(m vmMachine, s *mbSize) (vmMachine, *vmDynamicMemory) {
 			m.CoresPerSocket = m.CPUs
 		}
 	}
+	if !s.Dynamic && s.MemoryMB == 0 {
+		return m, vmSourceDynamic(m)
+	}
+	own := vmSourceDynamic(m)
+	m.DynamicMemory = s.Dynamic
 	if !s.Dynamic {
 		return m, nil
 	}
@@ -113,6 +141,9 @@ func mbSized(m vmMachine, s *mbSize) (vmMachine, *vmDynamicMemory) {
 		max = m.MemoryMB
 	}
 	dyn := &vmDynamicMemory{MinMB: min + min%2, MaxMB: max + max%2}
+	if own != nil {
+		dyn.Buffer, dyn.Weight = own.Buffer, own.Weight
+	}
 	return m, dyn
 }
 
@@ -326,14 +357,18 @@ func mbSizeNotes(m vmMachine, chosen *mbSize, made *vmHyperVPlan, log func(strin
 }
 
 func mbSizeCheck(m vmMachine, chosen *mbSize, made *vmHyperVPlan) []string {
-	if chosen.empty() || made == nil {
+	if (chosen.empty() && vmSourceDynamic(m) == nil) || made == nil {
 		return []string{}
 	}
 	want := mbSizeText(m, chosen)
+	asked, asks := "the size chosen in the plan", "the plan asks for "
+	if chosen.empty() {
+		asked, asks = "the size of the old VM", "the old VM has "
+	}
 	var memory, min, max int64
 	var cpus, dynamic int
 	if n, err := fmt.Sscan(made.MadeSize, &memory, &cpus, &dynamic, &min, &max); err != nil || n != 5 {
-		return []string{"The host did not report the size of the new VM. Compare it in Hyper-V Manager with the size chosen in the plan: " + want + "."}
+		return []string{"The host did not report the size of the new VM. Compare it in Hyper-V Manager with " + asked + ": " + want + "."}
 	}
 	sized, dyn := mbSized(m, chosen)
 	same := memory>>20 == sized.MemoryMB+sized.MemoryMB%2 && cpus == max1(sized.CPUs) && (dynamic == 1) == (dyn != nil)
@@ -341,13 +376,13 @@ func mbSizeCheck(m vmMachine, chosen *mbSize, made *vmHyperVPlan) []string {
 		same = min>>20 == dyn.MinMB && max>>20 == dyn.MaxMB
 	}
 	if same {
-		return []string{"Checked on the host: the new VM has the size chosen in the plan, " + want + "."}
+		return []string{"Checked on the host: the new VM has " + asked + ", " + want + "."}
 	}
 	got := fmt.Sprintf("%s of memory and %s", vmMemText(memory>>20), vmPlural(cpus, "processor", "processors"))
 	if dynamic == 1 {
 		got = fmt.Sprintf("%s of memory at startup (dynamic, %s to %s) and %s", vmMemText(memory>>20), vmMemText(min>>20), vmMemText(max>>20), vmPlural(cpus, "processor", "processors"))
 	}
-	return []string{"Check the size of the new VM: the plan asks for " + want + ", but it has " + got + ". Shut the new VM down, then set its size in Hyper-V Manager."}
+	return []string{"Check the size of the new VM: " + asks + want + ", but it has " + got + ". Shut the new VM down, then set its size in Hyper-V Manager."}
 }
 
 // VMFor returns a copy of a plan VM and the plan's server.

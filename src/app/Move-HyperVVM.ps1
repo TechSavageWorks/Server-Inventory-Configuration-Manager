@@ -171,9 +171,9 @@ function Get-GuestNetwork {
             $nics += $nic
         }
     }
-    $report = @{ powerState = (Get-PowerState $vm); nics = $nics; cpus = 0; memoryMB = 0; dynamicMemory = $false }
+    $report = @{ powerState = (Get-PowerState $vm); nics = $nics; cpus = 0; memoryMB = 0; dynamicMemory = $false; memoryMinMB = 0; memoryLimitMB = 0; memoryBuffer = 0; memoryWeight = 0 }
     foreach ($item in @(Get-Wmi -Class 'Msvm_ProcessorSettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.cpus = [int]$item.VirtualQuantity; break }
-    foreach ($item in @(Get-Wmi -Class 'Msvm_MemorySettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.memoryMB = [int64]$item.VirtualQuantity; $report.dynamicMemory = [bool]$item.DynamicMemoryEnabled; break }
+    foreach ($item in @(Get-Wmi -Class 'Msvm_MemorySettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.memoryMB = [int64]$item.VirtualQuantity; $report.dynamicMemory = [bool]$item.DynamicMemoryEnabled; $report.memoryMinMB = [int64]$item.Reservation; $report.memoryLimitMB = [int64]$item.Limit; $report.memoryBuffer = [int]$item.TargetMemoryBuffer; $report.memoryWeight = [int]$item.Weight; break }
     return $report
 }
 

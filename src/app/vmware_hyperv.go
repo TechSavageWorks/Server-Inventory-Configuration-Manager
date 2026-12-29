@@ -30,6 +30,8 @@ type vmHyperVPlan struct {
 	// on (MemoryBytes is then the startup memory).
 	DynamicMinBytes    int64    `json:"dynamicMinBytes,omitempty"`
 	DynamicMaxBytes    int64    `json:"dynamicMaxBytes,omitempty"`
+	DynamicBuffer      int      `json:"dynamicBuffer,omitempty"`
+	DynamicPriority    int      `json:"dynamicPriority,omitempty"`
 	SecureBoot         bool     `json:"secureBoot"`
 	SecureBootTemplate string   `json:"secureBootTemplate,omitempty"`
 	TPM                bool     `json:"tpm"`
@@ -168,8 +170,20 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	}
 	memoryMB += memoryMB % 2 // Hyper-V needs a multiple of 2 MB
 	plan.MemoryBytes = memoryMB << 20
+	// A Hyper-V VM keeps its own Dynamic Memory unless the plan chose
+	// otherwise (mbSized).
+	if options.Dynamic == nil {
+		options.Dynamic = vmSourceDynamic(vm)
+	}
 	if d := options.Dynamic; d != nil && d.MinMB > 0 && d.MaxMB >= memoryMB && d.MinMB <= memoryMB {
 		plan.DynamicMinBytes, plan.DynamicMaxBytes = d.MinMB<<20, d.MaxMB<<20
+		// The limits of Set-VMMemory.
+		if d.Buffer >= 5 && d.Buffer <= 2000 {
+			plan.DynamicBuffer = d.Buffer
+		}
+		if d.Weight >= 100 && d.Weight <= 10000 {
+			plan.DynamicPriority = d.Weight / 100
+		}
 	}
 
 	// Found here, before anything is copied or shut down: Hyper-V refuses
@@ -357,6 +371,12 @@ func (p *vmHyperVPlan) Script() string {
 	line("  Hyper-V\\Set-VMProcessor -VM $vm -Count %d", p.CPUs)
 	if p.DynamicMinBytes > 0 {
 		line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $true -MinimumBytes %d -StartupBytes %d -MaximumBytes %d", p.DynamicMinBytes, p.MemoryBytes, p.DynamicMaxBytes)
+		if p.DynamicBuffer > 0 {
+			line("  Hyper-V\\Set-VMMemory -VM $vm -Buffer %d", p.DynamicBuffer)
+		}
+		if p.DynamicPriority > 0 {
+			line("  Hyper-V\\Set-VMMemory -VM $vm -Priority %d", p.DynamicPriority)
+		}
 	} else {
 		line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $false")
 	}

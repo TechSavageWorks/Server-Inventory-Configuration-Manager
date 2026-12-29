@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -53,10 +54,13 @@ type drVM struct {
 	UsedBytes    int64  `json:"usedBytes"`
 	ChangePerDay int64  `json:"changePerDay"`
 	// ChangeMeasured is true when ChangePerDay comes from an earlier sync.
-	ChangeMeasured bool   `json:"changeMeasured"`
-	SeedSeconds    int64  `json:"seedSeconds"`
-	SyncBytes      int64  `json:"syncBytes"`
-	SyncSeconds    int64  `json:"syncSeconds"`
+	ChangeMeasured bool  `json:"changeMeasured"`
+	SeedSeconds    int64 `json:"seedSeconds"`
+	SyncBytes      int64 `json:"syncBytes"`
+	SyncSeconds    int64 `json:"syncSeconds"`
+	// WholeReads is true when Hyper-V keeps no change tracking for the VM
+	// (hypervReadsWhole): every sync and the final copy read all of it.
+	WholeReads     bool   `json:"wholeReads,omitempty"`
 	CutoverSeconds int64  `json:"cutoverSeconds"`
 	CopyNeed       int64  `json:"copyNeed"`
 	Note           string `json:"note,omitempty"`
@@ -165,6 +169,32 @@ func drSeconds(bytes int64, rate float64) int64 {
 // drEstimate works the dry run out. copyFree is the copy folder's free
 // space (-1 when it could not be read); global is this computer's
 // bandwidth limit and pg its production guard settings.
+// finalBytes is what a sync, and so the final copy of a cutover, reads.
+func (vm drVM) finalBytes(syncMinutes int) int64 {
+	if vm.Method == mbMethodOffline || vm.WholeReads {
+		return vm.UsedBytes
+	}
+	return vm.ChangePerDay * int64(syncMinutes) / 1440
+}
+
+// readsWhole says that the last round had to read the whole disks for a reason
+// that stays, so the final copy does too. The page has the same test
+// (vmWholeText).
+func (vm *mbVM) readsWhole() bool {
+	return vm.Source == vmSourceHyperV && vm.LastMode == "full" && (vm.Rounds >= 2 || strings.Contains(vm.LastWhy, "configuration version"))
+}
+
+// hypervReadsWhole says that Hyper-V keeps no change tracking for the VM: it
+// needs configuration version 6.2 (Windows Server 2016). A VM still on
+// Windows Server 2012 R2 has 5.0. Unknown versions are not called old.
+func hypervReadsWhole(m vmMachine) bool {
+	if m.Source != vmSourceHyperV {
+		return false
+	}
+	version, err := strconv.ParseFloat(strings.TrimSpace(m.ConfigVersion), 64)
+	return err == nil && version > 0 && version < 6.2
+}
+
 func drEstimate(in drInput, inventory *vmInventory, history drHistory, copyFree int64, global vmThrottleSchedule, pg pgSettings) (drResult, error) {
 	r := drResult{VMs: []drVM{}, Datastores: []drDatastore{}, Assumptions: []string{}, Warnings: []string{}, CopyFree: copyFree, CopyFolder: in.CopyRoot}
 	if inventory == nil {
@@ -206,6 +236,7 @@ func drEstimate(in drInput, inventory *vmInventory, history drHistory, copyFree 
 	}
 	growth := map[string][]int64{}
 	assumedChange := false
+	whole := []string{}
 	lanes := make([]int64, r.Concurrency)
 	vms := []drVM{}
 	for _, id := range in.VMIDs {
@@ -226,17 +257,22 @@ func drEstimate(in drInput, inventory *vmInventory, history drHistory, copyFree 
 			assumedChange = true
 		}
 		vm.CopyNeed = int64(float64(vm.UsedBytes)*1.05) + 1<<30
-		final := vm.ChangePerDay * int64(syncMinutes) / 1440
-		if vm.Method == mbMethodOffline {
-			final = vm.UsedBytes
-		} else {
+		vm.WholeReads = vm.Method != mbMethodOffline && hypervReadsWhole(*m)
+		final := vm.finalBytes(syncMinutes)
+		if vm.Method != mbMethodOffline {
 			vm.SeedSeconds = drSeconds(vm.UsedBytes, lane)
-			vm.SyncBytes = vm.ChangePerDay * int64(syncMinutes) / 1440
+			vm.SyncBytes = final
 			vm.SyncSeconds = drSeconds(vm.SyncBytes, lane)
 			r.SeedBytes += vm.UsedBytes
-			r.SyncBytesPerDay += vm.ChangePerDay
+			if vm.WholeReads {
+				whole = append(whole, vm.Name)
+				r.SyncBytesPerDay += vm.UsedBytes * 1440 / int64(syncMinutes)
+			} else {
+				r.SyncBytesPerDay += vm.ChangePerDay
+			}
 		}
-		downtime := drShutdown + drCreate + time.Duration(drSeconds(final, r.Rate)+drSeconds(vm.UsedBytes, drVerifyRate))*time.Second
+		// The start of the new VM counts too, as in the breakdown.
+		downtime := drShutdown + drCreate + time.Duration(ceDefaultBootSec)*time.Second + time.Duration(drSeconds(final, r.Rate)+drSeconds(vm.UsedBytes, drVerifyRate))*time.Second
 		if in.FixUp {
 			downtime += drFixUp
 		}
@@ -283,7 +319,11 @@ func drEstimate(in drInput, inventory *vmInventory, history drHistory, copyFree 
 	if assumedChange {
 		r.Assumptions = append(r.Assumptions, "VMs not synced before are taken to change 3% of their used data a day; each one's first syncs replace that with what changed.")
 	}
-	r.Assumptions = append(r.Assumptions, fmt.Sprintf("A cutover counts %s to shut the guest down, the changes since the last sync, reading the copy back to verify it at about 300 MB a second and %s to create the VM", drShutdown, drCreate)+map[bool]string{true: ", plus about 5 minutes for the fix-up.", false: "."}[in.FixUp])
+	if len(whole) > 0 {
+		sort.Strings(whole)
+		r.Warnings = append(r.Warnings, strings.Join(whole, ", ")+": Hyper-V keeps no change tracking for "+map[bool]string{true: "this VM", false: "these VMs"}[len(whole) == 1]+", so every sync and the final copy while the VM is off read the whole disks. The times above count that.")
+	}
+	r.Assumptions = append(r.Assumptions, fmt.Sprintf("A cutover counts %s to shut the guest down, the changes since the last sync, reading the copy back to verify it at about 300 MB a second, %s to create the VM and %s for its start", drShutdown, drCreate, time.Duration(ceDefaultBootSec)*time.Second)+map[bool]string{true: ", plus about 5 minutes for the fix-up.", false: "."}[in.FixUp])
 	switch {
 	case copyFree < 0:
 		r.CopyOK = true

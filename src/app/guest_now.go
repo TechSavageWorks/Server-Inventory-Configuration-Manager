@@ -29,6 +29,10 @@ type hypervGuestReport struct {
 	CPUs          int   `json:"cpus"`
 	MemoryMB      int64 `json:"memoryMB"`
 	DynamicMemory bool  `json:"dynamicMemory"`
+	MemoryMinMB   int64 `json:"memoryMinMB"`
+	MemoryLimitMB int64 `json:"memoryLimitMB"`
+	MemoryBuffer  int   `json:"memoryBuffer"`
+	MemoryWeight  int   `json:"memoryWeight"`
 }
 
 // hypervGuestNow returns the VM with the adapters and settings in report.
@@ -44,6 +48,8 @@ func hypervGuestNow(vm vmMachine, report hypervGuestReport) vmMachine {
 	}
 	if report.MemoryMB > 0 {
 		vm.MemoryMB, vm.DynamicMemory = report.MemoryMB, report.DynamicMemory
+		vm.MemoryMinMB, vm.MemoryMaxMB = report.MemoryMinMB, report.MemoryLimitMB
+		vm.MemoryBuffer, vm.MemoryWeight = report.MemoryBuffer, report.MemoryWeight
 	}
 	return vm
 }
