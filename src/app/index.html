@@ -17676,7 +17676,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(j.state==='needspassword'){return 'Type the passwords';}
     if(j.state==='failed'||j.state==='failoverfailed'){return 'Failed';}
     if(j.state==='undofailed'){return 'Undo failed';}
-    if(j.state==='new'){return 'Not copied yet';}
+    if(j.state==='seeding'&&!j.activity){return 'Goes on by itself in a minute';}
+    if(j.state==='new'){return vmArr(j.items).some(function(i){return i.unfinished;})?'First copy stopped part way':'Not copied yet';}
     if(j.state==='paused'){return j.copyHeld?'Off since the undo':'Paused';}
     if(j.state==='failedover'){return 'Running on '+ffShort(ffTargetName(j));}
     return '';
