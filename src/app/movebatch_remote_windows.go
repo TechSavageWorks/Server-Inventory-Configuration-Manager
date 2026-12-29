@@ -96,6 +96,9 @@ func (t *mbHostTarget) remoteDraft(plan *mbPlan, inventory *vmInventory, m vmMac
 	if err := hvRemoteCheckSwitches(info, draft); err != nil {
 		return nil, nil, options, err
 	}
+	if err := hvRemoteCheckSize(info, draft); err != nil {
+		return nil, nil, options, err
+	}
 	return draft, networks, options, nil
 }
 

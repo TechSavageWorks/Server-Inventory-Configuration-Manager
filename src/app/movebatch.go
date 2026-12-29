@@ -851,6 +851,10 @@ type mbLive struct {
 	// copy, cleanup ...) and vSphere's percentage of its task (-1 none).
 	Stage        string
 	StagePercent int
+	// Before is what a cutover does while the old server still runs:
+	// "checks" or "script" (the plan's script before cutover); empty once
+	// the final round began (rule 608).
+	Before string
 }
 
 type mbLiveView struct {
@@ -861,7 +865,8 @@ type mbLiveView struct {
 	BytesPerSecond int64 `json:"bytesPerSecond"`
 	SecondsLeft    int64 `json:"secondsLeft"`
 	Elapsed        int64 `json:"elapsed"`
-	// Phase is what the round does now: shutdown (a cutover shutting the
+	// Phase is what the round does now: checks or script (a cutover before
+	// its old server is touched), shutdown (a cutover shutting the
 	// guest down before its final copy), copy, verify (reading the copy back,
 	// VerifyPercent) or create (making the new VM after a cutover).
 	Phase         string `json:"phase"`
@@ -924,6 +929,8 @@ func (l *mbLive) view(now time.Time) mbLiveView {
 	case l.Creating:
 		v.Phase = "create"
 		v.SecondsLeft = 0
+	case l.Before != "":
+		v.Phase = l.Before
 	case l.Stage == "snapshot" || l.Stage == "cleanup":
 		v.Phase, v.StagePercent = l.Stage, l.StagePercent
 		v.SecondsLeft = 0
@@ -2161,6 +2168,13 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 	var memoryShort string
 	var placement *mbPlacement
 	var gate *rcGate
+	before := func(what string) {
+		r.mu.Lock()
+		if live := r.live[key]; live != nil {
+			live.Before = what
+		}
+		r.mu.Unlock()
+	}
 	findLeftover := func() (*mbLeftover, bool) {
 		finder, ok := r.target.(mbLeftoverTarget)
 		if !ok {
@@ -2188,6 +2202,8 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		if item.Cutover {
 			// A cutover is never stopped half way by a pause: the guest may
 			// already be shut down.
+			before("checks")
+			defer before("")
 			log("Cutting over.")
 			if source, ok := r.target.(mbSourceTarget); ok {
 				source.RefreshSource(context.Background(), &snapshot, &vmCopy, log)
@@ -2228,11 +2244,15 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 				return
 			}
 			if r.hooks != nil {
+				if c := snapshot.Settings.CutoverActions; c != nil && c.PreScript != "" {
+					before("script")
+				}
 				if hookErr := r.hooks.BeforeCutover(context.Background(), &snapshot, &vmCopy, log); hookErr != nil {
 					err = errors.New("the cutover did not start and nothing was changed on the source: " + hookErr.Error())
 					return
 				}
 			}
+			before("")
 			roundStart = r.now()
 			result, err = r.target.Round(vmWithCleanupReport(vmWithResetCBT(vmWithFullRead(vmWithStage(context.Background(), stage), fullWhy), vmCopy.ResetCBT), reportCleanup), &snapshot, &vmCopy, true, nil, progress, log)
 			roundEnd = r.now()

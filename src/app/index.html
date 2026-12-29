@@ -12654,6 +12654,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function sdPlanMode(m){var pane=byId('tabPlans');if(pane){pane.setAttribute('data-pd-mode',m);}}
   // The plan of the row last chosen by hand: the toolbar's Plan settings opens it once, a later choice in the drawer wins (rule 596).
   var sdHandPlan='';
+  // History opens at the row chosen by hand last, while the list still shows it (rule 607).
+  var sdHandRow='';
+  function sdHandWant(){return sdHandRow&&asShown().filter(function(r){return r.key===sdHandRow;})[0]||null;}
   // Without such a choice: the plan all rows on the screen belong to, or '' (rule 603).
   // The row chosen by hand counts only while the list still shows its plan.
   function sdHandShown(){return sdHandPlan&&asShown().some(function(r){return r.kind==='plan'&&r.plan===sdHandPlan;})?sdHandPlan:'';}
@@ -12665,7 +12668,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var m=document.createComment('drawer');pane.parentNode.insertBefore(m,pane);sdPd.home=m;sdPd.id=id;
     sdPdTop();document.body.appendChild(pane);pane.classList.add('active','sd-pane-drawer');document.body.classList.add('sd-pd-open');
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-sd-drawer')===id?'true':'false');});
-    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){var hp=sdHandShown()||sdShownPlan();if(hp&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===hp;}))){mpSelected=hp;/* A form left open for another plan would save there (rule 605). */if(mpEditing&&mpEditing.id!==hp){mpEditing=null;}}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
+    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){var hp=sdHandShown()||sdShownPlan();if(hp&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===hp;}))){mpSelected=hp;/* A form left open for another plan would save there (rule 605). */if(mpEditing&&mpEditing.id!==hp){mpEditing=null;}}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen(own?sdHandWant():null);}
     var c=pane.querySelector('.sd-pd-close');if(c){try{c.focus({preventScroll:true});}catch(e){}}}
   (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
     var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
@@ -16904,6 +16907,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // The way back stays the way back while a fix-up runs (rule 596).
     if(c.fx&&(c.fx.state==='waiting'||c.fx.state==='running')){it.state='run';it.wait=true;it.text='Kept until the fix-up finishes and passes.';return it;}
     if(cp.old){it.state='warn';it.text='Kept '+tcAgeText(cp)+'. '+tcOldWhy;it.action=remove;return it;}
+    if(cxRolling(c.name)){it.state='run';it.wait=true;it.text='Left alone while the VM is rolled back.';return it;}
     it.plain=true;
     if(tcNeedsHand(cp)){it.state='warn';it.text=acFirst(cp.note||cp.hold);it.action=remove;return it;}
     it.state='run';it.wait=true;it.text=acFirst(cp.hold)||'Removed once the VM passed its checks.';it.action=remove;return it;
@@ -36712,8 +36716,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // Starts an overdue cutover, or one missed while the application was closed.
   function syncOffWhy(paused){return paused?'Paused. Press Resume first.':'Not now: a copy is already running or another step comes first.';}
+  var cutStoppedRe=/ stopped before the old server was shut down: /;
   function asResumeCutButton(r){
-    var late=!!r.cutoverMissed,stopped=late&&/ stopped before the old server was shut down: /.test(r.cutoverMissed),label=late?'Cut over now':'Resume and cut over now',b=el('button','secondary-button',label+(late?'\u2026':''));
+    var late=!!r.cutoverMissed,stopped=late&&cutStoppedRe.test(r.cutoverMissed),label=late?'Cut over now':'Resume and cut over now',b=el('button','secondary-button',label+(late?'\u2026':''));
     b.type='button';b.setAttribute('data-as-resumecut',r.key);b.setAttribute('data-dp-order','15');b.setAttribute('data-dp-comes','');b.setAttribute('aria-haspopup','dialog');
     b.title=late?'Starts the '+(stopped?'stopped':'missed')+' cutover of '+r.name+' now':'Resumes '+r.name+' alone and starts its overdue cutover now';
     // Rule 552: a server is never shut down on one press.
@@ -36764,7 +36769,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       ['pause','Pause','Holds syncs and any scheduled cutover of '+r.name+' only',40],
       ['resume','Resume','Carries on with '+r.name+' only',40],
       ['wave','Set wave','Puts '+r.name+' in a cutover wave',46],
-      ['cancelcutover',r.cutoverMissed?'Clear the missed time':'Cancel scheduled cutover',r.cutoverMissed?'Forgets the missed time of '+r.name+'. Copies carry on.':'Cancels the scheduled cutover of '+r.name,48]
+      ['cancelcutover',cutStoppedRe.test(r.cutoverMissed||'')?'Clear this message':r.cutoverMissed?'Clear the missed time':'Cancel scheduled cutover',cutStoppedRe.test(r.cutoverMissed||'')?'Takes the stopped cutover off the row of '+r.name+'. Copies carry on.':r.cutoverMissed?'Forgets the missed time of '+r.name+'. Copies carry on.':'Cancels the scheduled cutover of '+r.name,48]
     ].forEach(function(a){
       // Sync now keeps its place beside Pause and Resume, so no button moves
       // under the pointer when the job is paused or a round starts (rule 413).
@@ -36843,7 +36848,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
     var d=dpPane('as',{id:'asPane',label:'Details of the selected server',bar:byId('asBar'),click:asListClick});
-    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();var hr=asRows().filter(function(x){return x.key===k;})[0];sdHandPlan=hr&&hr.kind==='plan'?hr.plan||'':'';}var now=asShown();asPaneRender(now);asPaneHead(now);});
+    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();var hr=asRows().filter(function(x){return x.key===k;})[0];sdHandPlan=hr&&hr.kind==='plan'?hr.plan||'':'';sdHandRow=k;}var now=asShown();asPaneRender(now);asPaneHead(now);});
     var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',sel=asSelected(),selKeys=sel.map(function(x){return x.key;});
     // Ticked rows (rule 207): one ticked row shows its own details with the
     // actions for it; several show "N selected" and the actions for all.
@@ -36890,7 +36895,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         return;
       }
       var b=el('button','secondary-button',{job:'Open job',agent:'Open',plan:'Open plan',move:'Open in Move VMs',vm:'Open VM',task:'Open'}[r.kind]||'Open');b.type='button';b.setAttribute('data-as-open',r.key);b.setAttribute('data-dp-default','');if(['cutover','install','createjob','test','sync'].some(function(a){return vmArr(r.actions).indexOf(a)>=0;})){b.setAttribute('data-dp-order','60');b.setAttribute('data-dp-group','More');}lead.appendChild(b);
-      if(r.kind==='plan'&&r.state==='failed'){var rtc=asMpVm(r),rt=el('button','secondary-button',rtc&&mpCutFailed(rtc.v)?'Copy again':'Retry');rt.type='button';rt.setAttribute('data-as-retry',r.key);rt.title='Copies '+r.name+' again now'+(rtc&&mpCutFailed(rtc.v)?'. It does not cut over: choose Cut over for that.':'');rt.addEventListener('click',function(){asRetryRow(r);});lead.appendChild(rt);}
+      if(r.kind==='plan'&&r.state==='failed'){var rtc=asMpVm(r),rt=el('button','secondary-button',rtc?mpRetryName(rtc.v):'Retry');rt.type='button';rt.setAttribute('data-as-retry',r.key);rt.title='Copies '+r.name+' again now'+(rtc&&mpCutFailed(rtc.v)?'. It does not cut over: choose Cut over for that.':'');rt.addEventListener('click',function(){asRetryRow(r);});lead.appendChild(rt);}
       if(r.kind==='plan'||r.kind==='move'||r.kind==='vm'){lead.appendChild(vmLogButton(r.name));}
       if(isJob){
         var st=r.jobStatus||{},strip=el('div','as-meta-strip'),mLeft=el('div','as-meta-left'),mRight=el('div','as-meta-right');
@@ -37017,7 +37022,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // true while the step reports no percentage (a moving bar); own when the
   // bar and its text come from the step rather than a copy's bytes.
   function asLiveStep(r){
-    if(r.live){var ph=mpLivePhase(r.live,r.seeded);ph.own=['shutdown','snapshot','cleanup','create'].indexOf(r.live.phase)>=0;return ph;}
+    if(r.live){var ph=mpLivePhase(r.live,r.seeded);ph.own=['checks','script','shutdown','snapshot','cleanup','create'].indexOf(r.live.phase)>=0;return ph;}
     return rowWork(r);
   }
   // A rolled-back plan VM: the plan row's own box (what was rolled back,
@@ -40210,11 +40215,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A skipped action is not a done one (rule 605).
   function cxSkips(steps){return steps.filter(function(x){return x.state==='skipped';}).length;}
   function cxEndText(steps){var n=cxSkips(steps);return n===steps.length?'Cutover actions skipped':'Cutover actions done'+(n?', '+n+' skipped':'');}
+  // What still waits after the cutover ends with a roll back (rule 604).
+  function cxRolling(name){var r=rbFor(name);return !!r&&r.state==='running';}
   function cxStatusBox(box,name,cutovers,quiet){
     var s=cxOf(name,cutovers);if(!s||!vmArr(s.steps).length){return null;}
     var wrap=el('div','cx-status');wrap.setAttribute('data-cx-status',s.vm);
     var bad=s.steps.some(function(x){return x.state==='failed';}),wait=s.steps.some(function(x){return x.state==='waiting';}),run=s.steps.some(function(x){return x.state==='running'||x.state==='pending';});
-    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)===s.steps.length?'review':'ready')));head.lastChild.textContent=bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
+    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)===s.steps.length?'review':'ready')));head.lastChild.textContent=cxRolling(s.vm)&&(wait||run)?'Stopping for the roll back':bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
     var ul=el('ul','cx-steps');s.steps.forEach(function(x){var li=el('li','cx-step '+x.state);li.appendChild(el('strong','',x.title+': '));li.appendChild(el('span','',{pending:'Not started',running:'Running',waiting:'Waiting for you',done:'Done',failed:'Failed',skipped:'Skipped'}[x.state]||x.state));if(x.message){li.appendChild(errLine(x.message,'vm-note','cxs:'+s.vm+':'+x.key));}ul.appendChild(li);});wrap.appendChild(ul);
     var dns=s.steps.filter(function(x){return x.key==='dns';})[0],refresh=function(){if(typeof mpLoad==='function'){mpLoad();}};
     var actions=el('div','mp-row-actions');
@@ -42022,6 +42029,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // new VM, so those steps get their own words instead of a frozen 100%.
   function mpLivePhase(l,seeded){var pct=l.percent||0,ph=l.phase||'copy',bits=[],text,busy=false,verify=false,elapsed=l.elapsed?mpDuration(l.elapsed)+' so far':'';
     if(ph==='shutdown'){text='Cutting over: shutting the guest down';pct=0;busy=true;}
+    // The old server still runs in these two (rule 608).
+    else if(ph==='checks'){text='Cutting over: checking first';pct=0;busy=true;}
+    else if(ph==='script'){text='Cutting over: running your script before cutover';pct=0;busy=true;}
     else if(ph==='verify'){pct=l.verifyPercent||0;text='Cutting over: verifying the copy '+pct+'%';bits=verifyBits(l.verifyBytes,l.verifyTotalBytes,l.verifyBytesPerSecond,l.verifySecondsLeft);verify=true;}
     else if(ph==='create'){text='Cutting over: creating the new VM';pct=100;busy=true;bits.push('Final copy verified');}
     else if(ph==='snapshot'||ph==='cleanup'){var sp=typeof l.stagePercent==='number'?l.stagePercent:-1;busy=sp<0;pct=sp<0?0:sp;
@@ -42031,7 +42041,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(ph!=='copy'&&elapsed){bits.push(elapsed);}
     // short: the few words a one-line list row shows (the whole text is in
     // its tooltip and the details pane; row text is never cut off).
-    var short={shutdown:'Shutting down',verify:'Verifying',create:'Creating VM',snapshot:'Snapshot',cleanup:'Removing snapshot'}[ph]||(l.cutover?'Final copy':(seeded?'Syncing':'Seeding'));
+    var short={checks:'Checking first',script:'Running script',shutdown:'Shutting down',verify:'Verifying',create:'Creating VM',snapshot:'Snapshot',cleanup:'Removing snapshot'}[ph]||(l.cutover?'Final copy':(seeded?'Syncing':'Seeding'));
     // Pause (or Stop copies and install) stops the round; until it has
     // stopped the row says so rather than looking as if it still syncs.
     if(l.stopping&&!l.cutover){var why=l.stopping==='install'?'Stopping for the update':'Pausing';text=why+': stopping the copy safely. It carries on from where it stopped when resumed.';short=why+'\u2026';busy=true;}
@@ -43059,7 +43069,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var pp0=mpPlanOfVM(v)||{};
     if(v.state!=='done'&&(pp0.paused||v.paused)){td.appendChild(el('div','mp-held mp-paused',pp0.paused?'Paused with the whole plan '+pp0.name+' (every VM in it). Resume on this row carries on with this VM only.':vmArr(pp0.vms).some(function(x){return x!==v&&x.state!=='done'&&!x.paused;})?'Paused by itself. The rest of the plan '+(pp0.name||'')+' carries on.':'Paused. Resume carries on with it.'));}
     if(v.cutoverBlocked){var cb=el('div','mp-held mp-cutblocked',v.cutoverBlocked);if(pp0.paused||v.paused){var rc=el('button','secondary-button','Resume and cut over now');rc.type='button';rc.setAttribute('data-mp-resumecut',v.id);rc.title='Resumes '+v.name+' alone and starts its cutover now';cb.appendChild(document.createTextNode(' '));cb.appendChild(rc);}td.appendChild(cb);}
-    if(mpMissed(v)){td.appendChild(missedCutBox(mpMissedText(v),mpCanCut(v),function(b){b.setAttribute('data-mp-misscut',v.id);},function(b){b.setAttribute('data-mp-missclear',v.id);}));}
+    if(mpMissed(v)){td.appendChild(missedCutBox(mpMissedText(v),mpCanCut(v),function(b){b.setAttribute('data-mp-misscut',v.id);},function(b){b.setAttribute('data-mp-missclear',v.id);},!!v.cutoverWhy));}
     if(v.method==='offline'&&v.state!=='done'){var on=el('div','vm-note','Copied at its cutover, while shut down: vSphere cannot read it while it runs, so it is off for its whole copy. ');if(v.state!=='cutting'){var lv=el('button','link-button','Copy it while it runs instead');lv.type='button';lv.setAttribute('data-mp-live',v.id);lv.title='Needs VDDK for a VM with a virtual TPM';on.appendChild(lv);}td.appendChild(on);}
     if(v.rdm==='leave'&&v.state!=='done'){var ptl=Object.keys(v.passThrough||{}).sort();td.appendChild(el('div','vm-note','Physical-mode RDMs are left out of the copy'+(ptl.length?'; at cutover the new VM gets '+ptl.map(function(l){return 'host disk '+v.passThrough[l]+' for '+l;}).join(', ')+'.':'; no host disk is passed through, so attach their LUNs after the cutover.')));}
     if(mpNoRoom(v)&&!v.leftover){var pp1=mpPlanOfVM(v)||{};td.appendChild(placeBox(v.placement,v.name,{key:'mp:'+v.id,run:v.rebalance||null,rebalance:function(rb){plRebalanceAsk(pp1.id,pp1.name,v.id,v.name,rb,function(){if(typeof mpLoad==='function'){mpLoad();}});},dynamicMem:function(dp){dmOpen(pp1.id,pp1.name,v.id,v.name,dp,function(){if(typeof mpLoad==='function'){mpLoad();}});},startOn:function(n){plStartAsk(pp1.id,pp1.name,v.id,v.name,n,function(){if(typeof mpLoad==='function'){mpLoad();}});},startSmaller:function(mb,node,warn,dyn){szStartAsk(pp1.id,pp1.name,v.id,v.name,mb,node,warn,function(){if(typeof mpLoad==='function'){mpLoad();}},dyn);},choose:function(){plOpen(pp1.id,v.id);}}));}
@@ -43085,7 +43095,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(owner&&!v.leftover){fx.leftover=function(){mpLoAsk(owner.id,v.id,v.name,null,function(){if(typeof mpLoad==='function'){mpLoad();}});};}
       var help=errorHelp(v.error,{fixes:fx});if(help){td.appendChild(help);}
       td.appendChild(errLine(v.error,'mp-err'+(help?' explained':''),'mp:'+v.id));
-      if(v.state==='failed'&&!mpDown(v)&&!v.test&&v.method!=='offline'&&!td.querySelector('[data-err-fix="retry"]')&&!td.querySelector('[data-err-fix="leftover"]')&&!mpEncHomeRe.test(v.error)){var ra=el('button','secondary-button',mpCutFailed(v)?'Copy again':'Retry');ra.type='button';ra.setAttribute('data-mp-retry',v.id);ra.title='Copies '+v.name+' again now'+(mpCutFailed(v)?'. It does not cut over: choose Cut over for that.':'');td.appendChild(ra);}
+      if(v.state==='failed'&&!mpDown(v)&&!v.test&&v.method!=='offline'&&!td.querySelector('[data-err-fix="retry"]')&&!td.querySelector('[data-err-fix="leftover"]')&&!mpEncHomeRe.test(v.error)){var ra=el('button','secondary-button',mpRetryName(v));ra.type='button';ra.setAttribute('data-mp-retry',v.id);ra.title='Copies '+v.name+' again now'+(mpCutFailed(v)?'. It does not cut over: choose Cut over for that.':'');td.appendChild(ra);}
       if(v.state!=='done'&&v.method!=='offline'&&mpEncHomeRe.test(v.error)){if(mpEncHomeVddkRe.test(v.error)){var rv=el('button','secondary-button','Retry with VDDK');rv.type='button';rv.setAttribute('data-mp-retry',v.id);rv.title='Copies '+v.name+' again now through VDDK';td.appendChild(rv);var lg=el('button','secondary-button','Open the VDDK log');lg.type='button';lg.setAttribute('data-mp-vddklog',v.id);lg.title='Opens VixDiskLib\'s own log on this computer';td.appendChild(lg);}else{var vd=el('button','secondary-button','Set up VDDK\u2026');vd.type='button';vd.setAttribute('data-mp-vddk',v.id);vd.title='Opens Help > Settings at the VDDK folder. Then Sync copies '+v.name+' while it runs.';td.appendChild(vd);}
         var of=el('button','secondary-button','Copy at cutover, while shut down');of.type='button';of.setAttribute('data-mp-offline',v.id);of.title=v.name+' is copied only when it is cut over, while it is off';td.appendChild(of);}
       if(canEject){var ej=el('button','secondary-button','Eject the CD/DVD images and copy again');ej.type='button';ej.setAttribute('data-mp-eject',v.id);ej.title='Turns on Eject CD/DVD and floppy images for this plan and copies '+v.name+' now';td.appendChild(ej);}}
@@ -43651,10 +43661,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function missedCutText(t){return 'The cutover scheduled for '+mpTime(t)+' was not started: the application was closed, or the migration was paused or could not run at that time. Nothing was stopped.';}
   // A cutover that stopped by itself before the old server was shut down (rule 605).
   function mpMissedText(v){return v.cutoverWhy?'The cutover of '+mpTime(v.cutoverMissed)+' stopped before the old server was shut down: '+String(v.cutoverWhy).replace(/\.$/,'')+'. Copies carry on.':missedCutText(v.cutoverMissed);}
-  function missedCutBox(text,can,cut,clear){
+  function missedCutBox(text,can,cut,clear,stopped){
     var box=el('div','mp-held mp-cutmissed',text),row=el('div','mp-row-actions');
     if(can){var c=el('button','primary-button','Cut over now\u2026');c.type='button';c.setAttribute('aria-haspopup','dialog');cut(c);row.appendChild(c);}
-    var x=el('button','secondary-button','Clear the missed time');x.type='button';x.title='Forgets the time. Copies carry on; cut over whenever you are ready.';clear(x);row.appendChild(x);
+    var x=el('button','secondary-button',stopped?'Clear this message':'Clear the missed time');x.type='button';x.title=(stopped?'Takes it off the row':'Forgets the time')+'. Copies carry on; cut over whenever you are ready.';clear(x);row.appendChild(x);
     box.appendChild(row);return box;
   }
   function mpMissed(v){return !!mpTime(v.cutoverMissed)&&!mpTime(v.cutoverAt)&&!mpRolledBack(v)&&v.state!=='done'&&v.state!=='cutting';}
@@ -43662,6 +43672,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A server that is off comes before any older refusal (rule 569).
   function mpNoRoom(v){return !!(v.placement&&!v.placement.chosen&&v.state==='failed'&&!mpDown(v));}
   function mpCutFailed(v){return v.state==='failed'&&/cutover|cut over/i.test(v.error||'');}
+  // One that stopped before the old server was shut down lost nothing: a sync is all it needs (rule 605).
+  function mpRetryName(v){return !mpCutFailed(v)?'Retry':v.cutoverWhy?'Sync now':'Copy again';}
   function mpRowHint(v){
     var pp=mpPlanOfVM(v)||{};
     // A row says only what it is in a few words; the whole message, its
@@ -43670,7 +43682,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mpDown(v)){return mpDownHint(v.down);}
     if(mpNoRoom(v)){return {text:'No host has room',tone:'bad'};}
     if(v.leftover){return {text:'A VM is in the way',tone:'bad'};}
-    if(v.state==='failed'&&v.error){return {text:cutNotStarted(v.error)?'Cutover did not start':mpCutFailed(v)?'Cutover failed':'Failed',title:cutNotStarted(v.error)?v.error:'',tone:'bad'};}
+    if(v.state==='failed'&&v.error){return {text:cutNotStarted(v.error)?'Cutover did not start':v.cutoverWhy?'Cutover stopped':mpCutFailed(v)?'Cutover failed':'Failed',title:cutNotStarted(v.error)||v.cutoverWhy?v.error:'',tone:'bad'};}
     if(v.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(mpMissed(v)){return {text:(v.cutoverWhy?'Cutover stopped ':'Cutover missed ')+mpTime(v.cutoverMissed),title:mpMissedText(v),tone:'warn'};}
     if(v.gate&&!v.gate.test&&vmArr(v.gate.blocks).length&&!v.gate.running&&v.state!=='done'){return {text:'Checks failed',tone:'bad'};}
@@ -49974,11 +49986,23 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       mhState.migrations = vmArr(data.migrations);
       mhState.estimates = data.estimates || {};
       mhState.detailCache = {};
+      var want = mhState.want, hit = null;
+      mhState.want = null;
+      if (want) {
+        hit = mhState.migrations.filter(function (m) {
+          return want.kind === 'plan' ? m.planId === want.plan && m.vmId === want.vm : !!want.job && m.agentId === want.agent && m.jobId === want.job;
+        })[0];
+        // A row without a history shows none, not the one looked at last.
+        mhState.selectedId = '';
+      }
       mhRenderList();
+      if (hit) { mhSelectRow(hit.id); }
     });
   }
 
-  function mhOpen() {
+  // row: the Jobs row the user chose; its history is shown at once.
+  function mhOpen(row) {
+    mhState.want = row || null;
     mhRenderList();
     mhLoad();
   }
