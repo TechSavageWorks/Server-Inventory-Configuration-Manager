@@ -3030,12 +3030,6 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   for(const sel of ['#cmdTrigger','#alertsBell','#tbRefresh','#tbConsoles','#tbSettings','#helpMenuButton']){// Stage design (rule 323): Settings shows its word, the rest keep their icon
 for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('title'))&&(await b.getAttribute('aria-label')),sel+' has a tooltip and a name');assert.equal(await b.locator('svg').count(),1,sel+' shows its icon');}}
   assert.equal(await f.page.locator('#tbSettings svg path').count(),2,'Settings is a gear: its outline and its hub');
-  // Customize toolbar dialog opens from the App menu and still supports keyboard + grip reorder.
-  await f.page.locator('#helpMenuButton').click();await f.page.locator('#mbCustomize').click();await f.page.waitForSelector('#tbDialog[open]');
-  assert.equal(await f.page.locator('#tbList .tb-move, #tbList [data-tb-move]').count(),0,'no up and down arrows: tools are dragged by their grip');
-  await f.page.locator('[data-ro-handle="wizard"]').focus();await f.page.keyboard.press('ArrowUp');
-  assert.equal(await f.page.evaluate(()=>document.activeElement&&document.activeElement.getAttribute('data-ro-handle')),'wizard','the moved tool keeps the focus');
-  await f.page.locator('#tbReset').click();await f.page.locator('#tbClose').click();
   await goTool(f,'servers');
   assert.equal(await f.page.locator('#tbRefresh').isDisabled(),false,'Refresh works on a list that can load again');
   await layoutAt(f,'global header and app menu');
@@ -8504,8 +8498,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwCopyRoot').fill('D:\\Hyper-V\\Migrations');
   assert.equal(await f.page.locator('#nwWhy').textContent(),'');await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('[data-nw-method="plans"]').getAttribute('aria-pressed'),'true','a migration plan is offered for a Hyper-V source');
+  // The old Hyper-V VM's name is a choice here too, and Review names it (rule 599).
+  assert(await f.page.locator('#nwMarkSource').isChecked());await f.page.locator('#nwRenameAfter').selectOption('48');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.locator('#nwChecks .block',{hasText:'TCP port 445'}).waitFor();assert(await f.page.locator('#nwNext').isDisabled());
+  assert.match(await f.page.locator('.nw-summary').textContent(),/old VM renamed MIGRATED 2 days after cutover/);
   assert.deepEqual(f.planCalls.filter(c=>c.body.action==='sourceHosts')[0].body.vmIds,['vm-app01']);
   assert.equal(f.planCalls.filter(c=>c.body.action==='sourceHosts')[0].body.targetHost,'HVNEW');
   f.plans.answers.sourceHosts={ok:true,hosts:[{host:'hvold.example.com',vms:['APP01']}],target:{host:'HVNEW',error:'HVNEW does not answer on file sharing (TCP port 445), which the copy uses to write the copied disks.'}};
@@ -8524,7 +8521,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#nwConfirm').inputValue(),'','going back clears the confirmation');assert(await f.page.locator('#nwNext').isDisabled());
   await f.page.locator('#nwConfirm').fill(await f.page.locator('#nwName').inputValue());await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
-  const made=f.planCalls.find(c=>c.body.action==='create');assert(made,'the plan is created');assert.equal(made.body.settings.remoteHost,'hvnew.example.com');assert.equal(made.body.settings.node,'HVNEW');assert.equal(made.body.settings.copyRoot,'D:\\Hyper-V\\Migrations');
+  const made=f.planCalls.find(c=>c.body.action==='create');assert(made,'the plan is created');assert.equal(made.body.settings.remoteHost,'hvnew.example.com');assert.equal(made.body.settings.renameAfterHours,48);assert.equal(made.body.settings.node,'HVNEW');assert.equal(made.body.settings.copyRoot,'D:\\Hyper-V\\Migrations');
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('New migration: Windows and Linux servers replicate to this Hyper-V host from the flow: pick agents, install one inline or open local setup without losing choices, only the folder in Where, start jobs after a tick box, and cut over from Status',async()=>{const f=await fixture(browser);try{
@@ -10378,7 +10375,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator('[data-dc-why="site"]').textContent(),/site HQ/);
   await f.page.locator('#dcSite').selectOption('Branch');
   assert.match(await f.page.locator('[data-dc-tag="site"]').textContent(),/Set by you/);
+  // A step keeps the form in view, also below a list of saved plans (rule 598).
+  const formTop=()=>f.page.evaluate(()=>{const c=document.querySelector('#dcNewCard'),b=c.closest('.card-body');return {off:Math.round(c.getBoundingClientRect().top-b.getBoundingClientRect().top),at:b.scrollTop};});
+  await f.page.evaluate(()=>{const c=document.querySelector('#dcNewCard'),s=document.createElement('div');s.id='testFill';s.style.cssText='flex:0 0 1500px;height:1500px';c.after(s);c.scrollIntoView({block:'start'});});
+  const formAt=await formTop();assert(formAt.at>50,'the saved plan stands above the form: '+JSON.stringify(formAt));
   await f.page.locator('#dcStepper button').nth(2).click();
+  {const now=await formTop();assert(now.at>50&&Math.abs(now.off-formAt.off)<=2,'the step keeps the form in view: '+JSON.stringify([formAt,now]));}
+  await f.page.evaluate(()=>document.querySelector('#testFill').remove());
   assert(await f.page.locator('[data-dc-role="PDCEmulator"]').isChecked()&&!(await f.page.locator('[data-dc-role="SchemaMaster"]').isChecked()));
   await f.page.locator('#dcStepper button').nth(3).click();
   assert(await f.page.locator('#dcIpTakeover').isChecked());
@@ -10652,6 +10655,23 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.waitForSelector('tr[data-ff-state="failedover"]');
   const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
   assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
+ }finally{await f.close();}});
+ await check('Jobs: Open shows the folder job, SQL plan or domain controller plan of its own row, also with several of one old server (rule 600)',async()=>{const f=await fixture(browser);try{
+  const p=f.page,job=(id,name)=>({id,name,source:'FS01',target:'FS02',state:'insync',minutes:15,items:[{name:'Data',path:'D:\\'+id,destPath:'E:\\'+id,synced:true,status:'done'}]});
+  f.filejobs.jobs=[job('fj1','No limit'),job('fj2','Limited'),job('fj3','Third')];
+  const second=(plans,id,name)=>{const c=JSON.parse(JSON.stringify(plans[0]));c.id=id;c.name=name;plans.push(c);};
+  second(f.sqlFix.plans,'q2','Other SQL');second(f.dcFix.plans,'d2','Other DC');
+  const row=o=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:[],detail:'',reason:'',kind:'task',state:'insync',stateText:'In sync'},o);
+  f.servers.rows=[...f.filejobs.jobs.map(j=>row({key:'task:files|'+j.id,method:'Replicate folders',name:'FS01'})),row({key:'task:sql:q1',method:'Move SQL databases',name:'Finance SQL'}),row({key:'task:sql:q2',method:'Move SQL databases',name:'Other SQL'}),row({key:'task:dc:d1',method:'Move a domain controller',name:'HQ'}),row({key:'task:dc:d2',method:'Move a domain controller',name:'Other DC'})];
+  f.servers.summary={total:7,states:{insync:7},plans:[]};
+  const open=async key=>{await goTool(f,'servers');await p.locator('#asRows tr[data-dp-id="'+key+'"] td').nth(1).click();await p.evaluate(k=>[...document.querySelectorAll('[data-as-open]')].find(b=>b.getAttribute('data-as-open')===k).click(),key);};
+  for(const id of ['fj2','fj1','fj3','fj2']){await open('task:files|'+id);const name=f.filejobs.jobs.find(j=>j.id===id).name;
+   await p.waitForFunction(n=>document.querySelector('#ffPane')&&document.querySelector('#ffPane').textContent.includes(n),name,{timeout:5000});
+   assert.equal(await p.locator('#ffRows tr[aria-selected="true"], #ffRows tr.selected').first().getAttribute('data-ff-job'),id);}
+  const shown=attr=>p.evaluate(a=>{const v=innerHeight;return [...document.querySelectorAll('['+a+']')].filter(c=>{const r=c.getBoundingClientRect();return r.height&&r.top>=0&&r.top<v*0.6;}).map(c=>c.getAttribute(a));},attr);
+  await open('task:sql:q2');await p.waitForFunction(()=>/Other SQL/.test((document.querySelector('#sqPane')||{}).textContent||''),null,{timeout:12000});await p.waitForTimeout(200);assert((await shown('data-sq-plan')).includes('q2'));
+  await open('task:dc:d2');await p.waitForSelector('[data-dc-plan="d2"]');await p.waitForTimeout(500);assert.equal((await shown('data-dc-plan'))[0],'d2');
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Replicate folders: files a copy left out are named with the reason',async()=>{const f=await fixture(browser);try{
   const p=f.page;

@@ -255,6 +255,15 @@ func (a *application) tcRemove(id, why, mode string, manual bool) error {
 		state, ok := tcParseMerge(lines)
 		if err != nil || !ok {
 			misses++
+			// The VM was deleted during the merge, for example before a second
+			// cutover: its page would show the old checkpoint as merging.
+			if nowhere, where := a.tcVMNowhereNow(record); nowhere {
+				store.End(id, func(r *tcRecord) {
+					r.State, r.Hold, r.Note = tcStateGone, "", "Already gone: no Hyper-V host has this VM any more ("+where+")."
+				})
+				log(fmt.Sprintf("The checkpoint %q needs no removal: no Hyper-V host has %s any more (%s).", tcLabel(record.Name), record.VM, where))
+				return nil
+			}
 			if misses >= 8 || time.Now().After(deadline) {
 				why := "the VM could not be read"
 				if err != nil {
@@ -635,6 +644,13 @@ func (a *application) runTargetCheckpoints() {
 		a.removeDueCheckpoints()
 		a.kicks.Wait(waitKickKey(tcKickSweep, ""), tcSweepEvery)
 	}
+}
+
+// tcVMNowhereNow is tcVMNowhere with a limit of its own.
+func (a *application) tcVMNowhereNow(r tcRecord) (bool, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return a.tcVMNowhere(ctx, r)
 }
 
 // tcVMNowhere asks every host this application knows whether it holds the
