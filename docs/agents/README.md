@@ -793,3 +793,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [611](rules/611-620.md#rule-611) | Taking a VM out of its plan asks first, and a moved VM stays moved |
 | [612](rules/611-620.md#rule-612) | A result asks only for what is still to do |
 | [613](rules/611-620.md#rule-613) | A finished roll back is saved before its clean-up, and a saved setup is checked again |
+| [614](rules/611-620.md#rule-614) | "New plan" leads to a form that can finish |
