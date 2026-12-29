@@ -373,3 +373,43 @@ func TestTheReverseRecordIsRemovedBeforeItsARecord(t *testing.T) {
 		t.Fatalf("undo %s", got)
 	}
 }
+
+// While the old server still runs, a cutover says that it checks or runs the
+// script, never that it shuts the server down (rule 608).
+type cxPhaseHooks struct {
+	runner *mbRunner
+	seen   string
+}
+
+func (h *cxPhaseHooks) BeforeCutover(ctx context.Context, plan *mbPlan, vm *mbVM, log func(string)) error {
+	views, _, _ := h.runner.View()
+	if live := views[0].VMs[0].Live; live != nil {
+		h.seen = live.Phase
+	}
+	return errors.New("ended with exit code 2")
+}
+
+func TestACutoverSaysWhenItsScriptRuns(t *testing.T) {
+	for script, want := range map[string]string{`C:\Scripts\drain.ps1`: "script", "": "checks"} {
+		runner, now := mbTestRunner(t, &mbFakeTarget{})
+		hooks := &cxPhaseHooks{runner: runner}
+		runner.hooks = hooks
+		plan, err := runner.Create("Hooks", "vc.example.com", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 1, CutoverActions: &cxSettings{PreScript: script, VMs: []cxVM{{VMID: "vm-app01", Name: "app01", Services: []string{"W3SVC"}}}}}, mbVMs("app01"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner.Sweep()
+		*now = now.Add(time.Minute)
+		if err := runner.ScheduleCutover(plan.ID, []string{"vm-app01"}, *now); err != nil {
+			t.Fatal(err)
+		}
+		runner.Sweep()
+		if hooks.seen != want {
+			t.Errorf("script %q: the row said %q, want %q", script, hooks.seen, want)
+		}
+	}
+	live := &mbLive{Cutover: true, Disks: map[string]vmCopyProgress{}}
+	if v := live.view(time.Now()); v.Phase != "shutdown" {
+		t.Errorf("once the final round began: %q", v.Phase)
+	}
+}

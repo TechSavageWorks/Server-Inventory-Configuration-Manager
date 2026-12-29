@@ -759,7 +759,7 @@ async function fixture(browser,old=false){
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};
    const shuts=typeof data.shutdown==='boolean'?data.shutdown:true,rests=typeof data.restart==='boolean'?data.restart:true;
    const est={migrationId:'job:ag1|j1',name:'APP01',topology:'live-files',confidence:'medium',measuredFrom:6,dataAgeSeconds:120,totalSeconds:180+(shuts?90:0)+150+(rests?120:0),minSeconds:300,maxSeconds:800,warnings:[],assumptions:[],phases:[{id:'final_copy_source',title:'Final copy from source',seconds:180,minSeconds:120,maxSeconds:260,applicable:true,source:'measured',basis:'Parallel final copy pass.'},{id:'turn_off_source',title:'Turn off source',seconds:shuts?90:0,minSeconds:shuts?60:0,maxSeconds:shuts?140:0,applicable:shuts,source:shuts?'default':'not_applicable',basis:shuts?'Cleanly stops services and source.':'Skipped.'},{id:'final_copy_destination',title:'Final copy to destination',seconds:150,minSeconds:100,maxSeconds:220,applicable:true,source:'default',basis:'Prepares destination config.'},{id:'reboot_destination',title:'Reboot into production on destination',seconds:rests?120:0,minSeconds:rests?80:0,maxSeconds:rests?180:0,applicable:rests,source:rests?'default':'not_applicable',basis:rests?'Boots destination into production.':'Skipped.',substeps:rests?[{id:'restart',title:'Restart',seconds:60,source:'default'},{id:'app_start',title:'Applications start',seconds:40,source:'measured',basis:'Measured by the after-cutover checks.'},{id:'app_check',title:'Check applications',seconds:20,source:'default'}]:[]}]};
-   const mig={id:'job:ag1|j1',kind:'agent',name:'APP01',source:'APP01',target:'HV01',method:'live-files',state:'active',firstSyncAt:'2026-12-10T10:00:00Z',lastSyncAt:'2026-12-11T15:30:00Z',totalWallSeconds:106200,totalActiveSeconds:1800,totalDriveSeconds:2400,syncCount:6,failedSyncCount:0,errorCount:1,drives:[{key:'C:',label:'System',kind:'volume',method:'files',syncCount:6,deltaCount:5,failedCount:0,errorCount:0,totalSeconds:1100,initialSeconds:700,lastSeconds:95,medianDeltaSeconds:90,lastSyncAt:'2026-12-11T15:25:00Z'},{key:'D:',label:'Data',kind:'volume',method:'files',syncCount:6,deltaCount:5,failedCount:0,errorCount:1,totalSeconds:1300,initialSeconds:800,lastSeconds:120,medianDeltaSeconds:110,lastSyncAt:'2026-12-11T15:30:00Z'}],syncs:[{id:'s1',seq:6,kind:'sync',status:'warning',startedAt:'2026-12-11T15:27:00Z',finishedAt:'2026-12-11T15:30:00Z',durationSeconds:180,bytesTransferred:1073741824,drives:[{key:'C:',durationSeconds:95,status:'done'},{key:'D:',durationSeconds:120,status:'warning'}],errors:[{at:'2026-12-11T15:30:00Z',scope:'drive',drive:'D:',code:'32',message:'1 file waiting for final cutover.',filesCount:1}]}],cutovers:[]};
+   const mig={id:'job:ag1|j1',kind:'agent',agentId:'ag1',jobId:'j1',name:'APP01',source:'APP01',target:'HV01',method:'live-files',state:'active',firstSyncAt:'2026-12-10T10:00:00Z',lastSyncAt:'2026-12-11T15:30:00Z',totalWallSeconds:106200,totalActiveSeconds:1800,totalDriveSeconds:2400,syncCount:6,failedSyncCount:0,errorCount:1,drives:[{key:'C:',label:'System',kind:'volume',method:'files',syncCount:6,deltaCount:5,failedCount:0,errorCount:0,totalSeconds:1100,initialSeconds:700,lastSeconds:95,medianDeltaSeconds:90,lastSyncAt:'2026-12-11T15:25:00Z'},{key:'D:',label:'Data',kind:'volume',method:'files',syncCount:6,deltaCount:5,failedCount:0,errorCount:1,totalSeconds:1300,initialSeconds:800,lastSeconds:120,medianDeltaSeconds:110,lastSyncAt:'2026-12-11T15:30:00Z'}],syncs:[{id:'s1',seq:6,kind:'sync',status:'warning',startedAt:'2026-12-11T15:27:00Z',finishedAt:'2026-12-11T15:30:00Z',durationSeconds:180,bytesTransferred:1073741824,drives:[{key:'C:',durationSeconds:95,status:'done'},{key:'D:',durationSeconds:120,status:'warning'}],errors:[{at:'2026-12-11T15:30:00Z',scope:'drive',drive:'D:',code:'32',message:'1 file waiting for final cutover.',filesCount:1}]}],cutovers:[]};
    if(url.pathname==='/api/history/cutover-estimate'){send(200,{ok:true,estimate:est,now:'2026-12-11T15:32:00Z'});return;}
    const k=url.searchParams.get('key')||'',ag=url.searchParams.get('agent')||'',jb=url.searchParams.get('job')||'',pl=url.searchParams.get('plan')||'',vm=url.searchParams.get('vm')||'';
    if(k||(ag&&jb)||(pl&&vm)){send(200,{ok:true,migration:mig,estimate:est,now:'2026-12-11T15:32:00Z'});return;}
@@ -9984,6 +9984,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#tabServers').textContent.includes('Cutting over: verifying the copy 38%'),null,{timeout:15000});
   assert.equal(await f.page.locator('#asPane .mp-progress-text').textContent(),'38.0 GB of 100 GB checked · 250 MB/s · about 4 min left · 10 min so far','the cutover\'s verify shows bytes checked, its own speed and time left');
   assert.equal(await f.page.locator('#asPane .mp-bar.verify').count(),1,'the verify bar is marked as a read-back');
+  // While the old server still runs, nothing says that it is shut down (rule 608).
+  for(const [phase,say] of [['checks','Cutting over: checking first'],['script','Cutting over: running your script before cutover'],['shutdown','Cutting over: shutting the guest down']]){
+   f.plans.plans[0].vms[1].live=Object.assign({},f.plans.plans[0].vms[1].live,{phase});await f.page.waitForFunction(t=>document.querySelector('#tabServers').textContent.includes(t),say,{timeout:15000});
+   assert.equal(await f.page.locator('#asPane .mp-bar.busy').count(),1,phase+' shows a moving bar');
+  }
   f.plans.plans[0].vms[1].live=Object.assign({},f.plans.plans[0].vms[1].live,{phase:'create'});
   await f.page.waitForFunction(()=>document.querySelector('#tabServers').textContent.includes('Cutting over: creating the new VM'),null,{timeout:15000});
   assert.equal(await f.page.locator('#asPane .mp-bar.busy').count(),1,'creating shows a moving bar');
@@ -10247,7 +10252,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // One that stopped by itself keeps its reason after the next copy (rule 605).
   f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy='a disk of the old VM is larger now.';
   await f.page.waitForFunction(()=>/stopped before the old server was shut down: a disk of the old VM is larger now\. Copies carry on/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
-  assert.match(await row.innerText(),/Cutover stopped/);delete f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy;
+  assert.match(await row.innerText(),/Cutover stopped/);assert.equal(await f.page.locator('#asPane [data-mp-missclear="vm-a"]').textContent(),'Clear this message');
+  // Until that next copy it isn't a failed copy either: a sync is all it needs.
+  Object.assign(f.plans.plans[0].vms.find(v=>v.id==='vm-a'),{state:'failed',error:'The cutover did not go on: a disk of the old VM is larger now.',cutoverMissed:'0001-01-01T00:00:00Z'});
+  await f.page.waitForFunction(()=>(document.querySelector('#asPane [data-mp-retry="vm-a"]')||{}).textContent==='Sync now',null,{timeout:15000});
+  assert.match(await row.innerText(),/Cutover stopped/);assert(!/Cutover failed/.test(await row.innerText()));
+  delete f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy;await f.page.waitForFunction(()=>(document.querySelector('#asPane [data-mp-retry="vm-a"]')||{}).textContent==='Copy again',null,{timeout:15000});
+  Object.assign(f.plans.plans[0].vms.find(v=>v.id==='vm-a'),{state:'ready',error:''});
   // A plan that can't copy says so in the details too, not In sync (rule 501).
   f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverMissed='0001-01-01T00:00:00Z';f.plans.plans[0].blocked='Read HV-OLD in Discovery to let this plan copy.';
   await f.page.waitForFunction(()=>/Not copying now, and it can't cut over: Read HV-OLD/.test(document.querySelector('#asPane').textContent),null,{timeout:20000});
@@ -15861,6 +15872,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForSelector('#tabHistory [data-mh-row]',{timeout:8000});
   await f.page.locator('#tabHistory [data-mh-row]').first().click();
   await f.page.waitForFunction(()=>((document.querySelector('#mhPane')||{}).textContent||'').includes('Final copy from source'));
+  // History opens at the row chosen by hand; one without a history shows none (rule 607).
+  await goTool(f,'servers');f.servers.rows=[['ag1','j1','APP01'],['ag1','j2','FILES02']].map(([agent,job,name])=>({key:'job:'+agent+'|'+job,kind:'job',method:'Agent replication',agent,job,name,state:'insync',stateText:'In sync',percent:-1,actions:['sync']}));
+  for(const [key,want] of [['job:ag1|j2','No migration selected'],['job:ag1|j1','Final copy from source']]){
+   await f.page.locator('#asRows tr[data-dp-id="'+key+'"] td').nth(1).click({timeout:15000});
+   await f.page.locator('#asToolbar [data-sd-drawer="history"]').click();await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
+   await f.page.waitForFunction(t=>((document.querySelector('#mhPane')||{}).textContent||'').includes(t),want,{timeout:8000});
+   await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabHistory.sd-pane-drawer',{state:'detached'});
+  }
+  f.servers.rows=[];
   await goTool(f,'replicate');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
   await viaTask(f,'#rpFactsOpen');
