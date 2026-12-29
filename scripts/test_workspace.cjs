@@ -10407,7 +10407,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  await check('A cutover missed while the application was closed asks first: the row says so, one button cuts over now and one clears the time, for plan VMs, SQL databases and the old VM of an earlier cutover',async()=>{const f=await fixture(browser);try{
   const missed=new Date(Date.now()-8*3600000).toISOString();
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:1,testing:0,scheduled:0,done:0,failed:0},vms:[
-   {id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0,cutoverMissed:missed,source:'hyperv',lastMode:'full',rounds:2}]}];
+   {id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0,cutoverMissed:missed,source:'hyperv',lastMode:'delta',lastVia:'file',lastWhy:'Disk 0: a VM needs configuration version 6.2 or later, it has 5.0',rounds:2}]}];
   await goPlanVms(f);const row=f.page.locator('#asRows tr[data-dp-id]').filter({hasText:'APP01'});await row.waitFor();
   assert.match(await row.innerText(),/Cutover missed/,'the row says the time was missed');
   await mpPick(f,'APP01');await f.page.waitForFunction(()=>/was not started: the application was closed/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});

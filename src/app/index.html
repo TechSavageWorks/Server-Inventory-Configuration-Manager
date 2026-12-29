@@ -23025,7 +23025,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // One sentence for the cutover box about the VMs whose final copy reads the whole disks (readsWhole in dryrun.go).
   function vmWholeText(ids){
     var names=[];vmArr(mpState&&mpState.plans).forEach(function(p){vmArr(p.vms).forEach(function(v){
-      if(ids.indexOf(v.id)>=0&&names.indexOf(v.name)<0&&v.source==='hyperv'&&v.lastMode==='full'&&(v.rounds>=2||/configuration version/.test(v.lastWhy||''))){names.push(v.name);}});});
+      if(ids.indexOf(v.id)>=0&&names.indexOf(v.name)<0&&v.source==='hyperv'&&(/configuration version/.test(v.lastWhy||'')||v.lastMode==='full'&&v.rounds>=2)){names.push(v.name);}});});
     if(!names.length){return '';}
     return names.slice(0,6).join(', ')+(names.length>6?' and '+(names.length-6)+' more':'')+': the final copy reads the whole disks while the VM is off, because Hyper-V keeps no change tracking for '+(names.length===1?'it':'them')+'. Allow at least as long as the last sync took.';
   }

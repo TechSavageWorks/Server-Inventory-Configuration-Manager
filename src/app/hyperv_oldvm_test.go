@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -68,5 +69,28 @@ func TestWholeReadsOfAnOldVersionNameTheVersion(t *testing.T) {
 	vm := &mbVM{Source: vmSourceHyperV, LastMode: "full", Rounds: 1, LastWhy: why}
 	if !strings.Contains(why, "it has 5.0") || !vm.readsWhole() {
 		t.Errorf("got %q", why)
+	}
+}
+
+// The real second round of such a VM is "delta", not "full" (fault 246).
+func TestALaterRoundOfAnOldVersionStillReadsWhole(t *testing.T) {
+	for version, want := range map[string]bool{"5.0": true, "10.0": false} {
+		_, host, request := newRCTFixture(t)
+		host.state.Version, host.noRecovery = version, want
+		vm := &mbVM{Source: vmSourceHyperV}
+		for vm.Rounds = 1; vm.Rounds <= 3; vm.Rounds++ {
+			result, err := hypervMoveRound(context.Background(), host, request(false), func(string) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			disk := result.Round.Disks[0]
+			vm.LastMode, vm.LastVia, vm.LastWhy = disk.Mode, disk.Read, disk.Why
+			if vm.readsWhole() != want {
+				t.Errorf("version %s, round %d (%s, %s, %q): readsWhole is %v", version, vm.Rounds, disk.Mode, disk.Read, disk.Why, !want)
+			}
+			if want && vm.Rounds > 1 && (disk.Mode != "delta" || disk.Read != "file") {
+				t.Errorf("round %d is %s by %s", vm.Rounds, disk.Mode, disk.Read)
+			}
+		}
 	}
 }
