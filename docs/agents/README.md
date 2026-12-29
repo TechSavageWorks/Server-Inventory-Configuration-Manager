@@ -779,3 +779,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [597](rules/591-600.md#rule-597) | A limit for Robocopy is tested with the real Robocopy |
 | [598](rules/591-600.md#rule-598) | A step never moves its own form out of view |
 | [599](rules/591-600.md#rule-599) | Review names every choice about the old VM, and a deleted VM ends its checkpoint |
+| [600](rules/591-600.md#rule-600) | Open goes to the row's own job |
