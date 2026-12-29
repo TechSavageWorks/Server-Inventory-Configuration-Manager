@@ -16819,6 +16819,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The newest cutover of that name: a server moved again after a roll back
   // has a record for each cutover.
   function rbFor(name){var n=String(name||'').toLowerCase();return vmArr(rbStateNow().records).filter(function(r){return String(r.name).toLowerCase()===n||String(r.source&&r.source.name).toLowerCase()===n;}).sort(function(a,b){return (Date.parse(b.cutoverAt)||0)-(Date.parse(a.cutoverAt)||0);})[0]||null;}
+  function rbRunsNow(name){var r=rbFor(name);return !!r&&r.state==='running';}
   // The roll back of the new VM with this Hyper-V ID that runs or is done.
   function rbOfNew(id){id=String(id||'').toLowerCase();var r=id&&vmArr(rbStateNow().records).filter(function(x){return x['new']&&String(x['new'].id||'').toLowerCase()===id;}).sort(function(a,b){return (Date.parse(b.cutoverAt)||0)-(Date.parse(a.cutoverAt)||0);})[0];return r&&(r.state==='running'||r.state==='done')?r:null;}
   var rbStateText={ready:'Can be rolled back',running:'Rolling back',done:'Rolled back',partial:'Partly rolled back',failed:'Roll back failed'};
@@ -36893,7 +36894,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     var mpx=r.kind==='plan'?asMpVm(r):null;
     var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),cxOf(mpx.v.name),rcStatusOf(mpx.v.name),mpBusy]:null]);
-    dpShow(d,r.name,dpChips(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
+    dpShow(d,r.name,dpChips(r.state==='cutover'&&rbRunsNow(r.name)?el('span','mp-chip warning','Rolling back'):el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
       f.appendChild(asStagePath(r));
       // A plan VM shows the plan's own per-VM details and tools here (one home, James 2026-12-17), with the Jobs actions for it below.
       if(mpx){
@@ -43751,7 +43752,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!v){dpShow(d,'No VM selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a VM in the list to see its messages, actions and settings here.'));});if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}return;}
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null;
     var sig=JSON.stringify([v,p.id,p.paused,p.blocked,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,cxOf(v.name),tcSigFor(v.name),rckSigFor(v),chosenIds,mpBusy,mpIsAll()]);
-    var chip=el('span','mp-chip '+(mpRolledBack(v)||mpNotCopying(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:mpTestOff(v)?'danger':'warning'}[v.state]||'')),mpRolledBack(v)?'Rolled back':mpStateText(v));
+    var back=v.state==='done'&&rbRunsNow(v.name),chip=el('span','mp-chip '+(back||mpRolledBack(v)||mpNotCopying(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:mpTestOff(v)?'danger':'warning'}[v.state]||'')),back?'Rolling back':mpRolledBack(v)?'Rolled back':mpStateText(v));
     dpShow(d,v.name,dpChips(chip,v),sig,function(f,lead){mpVmBody(f,lead,p,v,chosenIds,{});
     });
     if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}

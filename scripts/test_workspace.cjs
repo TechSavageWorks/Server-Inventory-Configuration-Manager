@@ -5589,6 +5589,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The old VM runs already and only the new one is cleaned up: the headline says so (rule 613).
   f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:10,records:[Object.assign({},f.state.vmware.rollback.records[0],{steps:[{key:'start',title:'Start the old VM',state:'ok'},{key:'cleanup',title:'The old VM runs again; cleaning up the new one',state:'running'}]})]});
   await f.page.waitForFunction(()=>/The old VM runs again; cleaning up the new one\./.test((document.querySelector('#asPane [data-ac="APP01"] [data-ac-head]')||{}).textContent||''),null,{timeout:15000});
+  assert.equal(await f.page.locator('#asPane .mp-chip.warning').first().textContent(),'Rolling back','the badge beside the name says it too');
   f.state.vmware.rollback={running:'',serial:11,records:[]};f.state.vmware.fixups=[];
   // A Hyper-V VM without a fix-up: the old VM is renamed only after Mark as fixed up, and the pane says so.
   const pv=f.plans.plans[0];pv.settings={fixUp:false,node:'HV02'};pv.vms[0].source='hyperv';delete pv.vms[0].oldVM;
