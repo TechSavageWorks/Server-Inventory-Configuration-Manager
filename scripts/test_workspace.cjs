@@ -11426,11 +11426,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('[data-rd-filter="all"]').click();
   // Reading shows its progress in the row (rule 152).
   // Rule 207: ticked rows' actions are in Tasks under "N selected", not in a strip under the list.
-  await p.locator('[data-rd-row="fs01.example.com"] input[type=checkbox]').check();
+  await p.locator('#rdAll').check();await p.locator('#rdAll').uncheck();await p.locator('[data-rd-row="fs01.example.com"] input[type=checkbox]').check();
   await p.waitForSelector('#rdPane .dp-tasks [data-dp-sel][data-label="Read"]');
   assert(/\d+ selected/.test(await p.locator('#rdPane .dp-tasks').textContent()),'Tasks names the selection');
   assert(!(await p.locator('#rdActions').isVisible()),'no button strip under the list');
   assert.deepEqual(await p.locator('#rdBar .dock-row button:visible').count(),0);
+  // Rule 627: the details name the ticked server, and their buttons are for the server they name.
+  const rdName=n=>p.waitForFunction(x=>{const t=document.querySelector('#rdPane .dp-title');return t&&t.textContent===x;},n,{timeout:15000});
+  await rdName('fs01.example.com');
+  await p.locator('[data-rd-row="sql01.example.com"] .link-button').click();await rdName('sql01.example.com');
+  await p.waitForFunction(()=>!document.querySelector('#rdPane .dp-tasks [data-dp-sel]'));
+  await viaTask(f,'#rdPane [data-rd-checknow]');await p.waitForTimeout(200);
+  assert.deepEqual(f.rd.calls.filter(c=>c.action==='check').at(-1).names,['sql01.example.com'],'Check is for the server that is named, not the ticked one');
+  Object.assign(f.rd.view.servers.find(r=>r.name==='sql01.example.com'),{state:'ready'});f.rd.view.serial++;
+  await p.locator('[data-rd-row="sql01.example.com"] input[type=checkbox]').check();await rdName('2 servers selected');
+  await p.waitForSelector('#rdPane .dp-tasks [data-dp-sel][data-label="Read"]');
+  // A click shows that one server, with its own buttons and the way back to the ticked ones.
+  await p.locator('[data-rd-row="sql01.example.com"] .link-button').click();await rdName('sql01.example.com');
+  await p.waitForFunction(()=>!document.querySelector('#rdPane .dp-tasks [data-dp-sel]'));
+  await viaTask(f,'#rdPane [data-dp-back]');await rdName('2 servers selected');
+  await p.locator('[data-rd-row="sql01.example.com"] input[type=checkbox]').uncheck();await rdName('fs01.example.com');
   await p.locator('#rdAll').check();await p.locator('#rdAll').uncheck();
   await p.waitForFunction(()=>!document.querySelector('#rdPane .dp-tasks [data-dp-sel]'));
   await p.locator('[data-rd-row="fs01.example.com"] .link-button').click();
@@ -15660,9 +15675,23 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(!await f.page.locator('#sqPane .dp-tasks .dp-task-danger[data-label="Roll back\u2026"]').isDisabled(),'Roll back enables on cut-over database');
   await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').check();
   await f.page.waitForSelector('#sqPane .dp-tasks .dp-task[data-dp-sel][data-label="Cut over\u2026"]');
+  // Rule 627: with one database ticked, another row's details have that row's own buttons.
+  const sqName=n=>f.page.waitForFunction(x=>document.querySelector('#sqPane .dp-title').textContent===x,n,{timeout:15000});
+  await qPlan.locator('tr[data-dp-id="q1|Billing"] td').nth(1).click();await sqName('Billing');
+  assert.equal(await f.page.locator('#sqPane .dp-tasks [data-dp-sel]').count(),0,'no button is for the database that is not named');
+  assert(!await f.page.locator('#sqPane .dp-tasks .dp-task-danger[data-label="Roll back\u2026"]').isDisabled(),'Roll back is for Billing, which is cut over');
+  await viaTask(f,'#sqPane [data-sq-act="rollback"]');await f.page.waitForFunction(()=>document.querySelector('#sqCutForm').open);
+  assert.match(await f.page.locator('#sqCutWho').textContent(),/Billing/);assert(!/Payroll/.test(await f.page.locator('#sqCutWho').textContent()),'the window names only the database of the details');
+  await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#sqCutForm').open);
+  await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Billing"]').uncheck();
+  await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').check();await sqName('Payroll');
   await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Billing"]').check();
   await f.page.waitForFunction(()=>/2 databases selected/.test(document.querySelector('#sqPane .dp-title').textContent));
   assert(await f.page.locator('#sqPane .dp-bulk-clear').isVisible(),'2 SQL DBs show Clear button');
+  await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').uncheck();await sqName('Billing');
+  await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').check();await sqName('2 databases selected');
+  await qPlan.locator('tr[data-dp-id="q1|Billing"] td').nth(1).click();await sqName('Billing');
+  await viaTask(f,'#sqPane [data-dp-back]');await sqName('2 databases selected');
   await f.page.locator('#sqPane .dp-bulk-clear').click();
   await f.page.waitForFunction(()=>!/selected/.test(document.querySelector('#sqPane .dp-title').textContent));
   for(const vp of [{width:784,height:522},{width:1008,height:690}]){

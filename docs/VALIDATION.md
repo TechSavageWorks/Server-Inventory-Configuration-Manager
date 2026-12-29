@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.129 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.129](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.129) | [52586527350](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52586527350) | `596845c79e0e7d36513b3e310d9ffa815a6b87852673203be0e51cf5fccb8d21` |
+
+3.6.129 was published 2026-12-29 at 18:42 UTC from commit `363f8bd` (54,528,808 bytes). The update feed gave the version and the downloaded file had the checksum above. The published-upgrade check of 3.6.128 (run 52578631026) passed. The lab checked the change in Jobs with four real VMs, all in the same state. The virtual TPM warning was not checked with a real Windows Server 2012 R2 host.
+
 ## 3.6.128 published verification
 
 | Version | Release run | SHA-256 |
