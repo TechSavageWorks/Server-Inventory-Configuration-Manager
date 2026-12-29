@@ -69,6 +69,9 @@ type vmHyperVPlan struct {
 	// start (tcheckpoint.go); CheckpointResult is the script's report.
 	Checkpoint       bool   `json:"checkpoint,omitempty"`
 	CheckpointResult string `json:"checkpointResult,omitempty"`
+	// HostLeftOut are the parts the host's Windows version doesn't have, as
+	// the script reported them (rule 606).
+	HostLeftOut []string `json:"hostLeftOut,omitempty"`
 }
 
 type vmHyperVOptions struct {
@@ -109,6 +112,15 @@ type vmHyperVOptions struct {
 const (
 	vmClusterRoleAdded  = "CLUSTER-ROLE-ADDED"
 	vmClusterRoleFailed = "CLUSTER-ROLE-FAILED"
+	// What a host with Windows Server 2012 R2 can't give the new VM.
+	vmSecureBootLeftOff = "SECURE-BOOT-LEFT-OFF"
+	vmTPMLeftOut        = "VTPM-LEFT-OUT"
+)
+
+// What Hyper-V gives a generation 1 VM at most, on every Windows version.
+const (
+	vmGen1MaxCPUs     = 64
+	vmGen1MaxMemoryMB = 1 << 20
 )
 
 var vmMACPattern = regexp.MustCompile(`^[0-9A-Fa-f]{2}([:-]?[0-9A-Fa-f]{2}){5}$`)
@@ -153,6 +165,15 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	plan.MemoryBytes = memoryMB << 20
 	if d := options.Dynamic; d != nil && d.MinMB > 0 && d.MaxMB >= memoryMB && d.MinMB <= memoryMB {
 		plan.DynamicMinBytes, plan.DynamicMaxBytes = d.MinMB<<20, d.MaxMB<<20
+	}
+
+	// Found here, before anything is copied or shut down: Hyper-V refuses
+	// these only when the VM is created (rule 606).
+	if plan.Generation == 1 && plan.CPUs > vmGen1MaxCPUs {
+		return nil, fmt.Errorf("%s starts with BIOS, and Hyper-V gives such a VM at most %d processors; it has %d. Choose %d or fewer for it under Size on Hyper-V", vm.Name, vmGen1MaxCPUs, plan.CPUs, vmGen1MaxCPUs)
+	}
+	if plan.Generation == 1 && (memoryMB > vmGen1MaxMemoryMB || plan.DynamicMaxBytes > vmGen1MaxMemoryMB<<20) {
+		return nil, fmt.Errorf("%s starts with BIOS, and Hyper-V gives such a VM at most 1 TB of memory. Choose less for it under Size on Hyper-V", vm.Name)
 	}
 
 	// The boot disk goes first: the VMware boot candidate, else disk order.
@@ -300,6 +321,10 @@ const vmGuestServiceInterfaceID = "6C09BB55-D683-4DA0-8931-C9BF705F6480"
 func (p *vmHyperVPlan) Script() string {
 	var s strings.Builder
 	line := func(format string, args ...interface{}) { fmt.Fprintf(&s, format+"\n", args...) }
+	report, final := "[Console]::Out.WriteLine(%s)", "[Console]::Out.Write($vm.Id.ToString())"
+	if p.Remote {
+		report, final = "Write-Output (%s)", "Write-Output $vm.Id.ToString()"
+	}
 	line("$ErrorActionPreference = 'Stop'")
 	line("Import-Module Hyper-V")
 	line("$name = %s", vmPSQuote(p.Name))
@@ -340,13 +365,22 @@ func (p *vmHyperVPlan) Script() string {
 		line("  foreach ($disk in $disks) { Hyper-V\\Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -Path $disk }")
 		line("  Hyper-V\\Set-VMFirmware -VM $vm -FirstBootDevice (Hyper-V\\Get-VMHardDiskDrive -VM $vm | Select-Object -First 1)")
 		if p.SecureBoot {
-			line("  Hyper-V\\Set-VMFirmware -VM $vm -EnableSecureBoot On -SecureBootTemplate %s", vmPSQuote(p.SecureBootTemplate))
+			// Windows Server 2012 R2 has no templates: it only knows the keys
+			// Windows starts with (rule 606).
+			line("  if ((Get-Command Hyper-V\\Set-VMFirmware).Parameters.ContainsKey('SecureBootTemplate')) { Hyper-V\\Set-VMFirmware -VM $vm -EnableSecureBoot On -SecureBootTemplate %s }", vmPSQuote(p.SecureBootTemplate))
+			if p.SecureBootTemplate == secureBootWindows {
+				line("  else { Hyper-V\\Set-VMFirmware -VM $vm -EnableSecureBoot On }")
+			} else {
+				line("  else { Hyper-V\\Set-VMFirmware -VM $vm -EnableSecureBoot Off; "+report+" }", "'"+vmSecureBootLeftOff+"'")
+			}
 		} else {
 			line("  Hyper-V\\Set-VMFirmware -VM $vm -EnableSecureBoot Off")
 		}
 		if p.TPM {
-			line("  Hyper-V\\Set-VMKeyProtector -VM $vm -NewLocalKeyProtector")
-			line("  Hyper-V\\Enable-VMTPM -VM $vm")
+			line("  if (Get-Command Hyper-V\\Enable-VMTPM -ErrorAction SilentlyContinue) {")
+			line("    Hyper-V\\Set-VMKeyProtector -VM $vm -NewLocalKeyProtector")
+			line("    Hyper-V\\Enable-VMTPM -VM $vm")
+			line("  } else { "+report+" }", "'"+vmTPMLeftOut+"'")
 		}
 	}
 	s.WriteString(p.passThroughAddScript())
@@ -374,10 +408,6 @@ func (p *vmHyperVPlan) Script() string {
 	line("  # The new VM is left in place, without its disks deleted, so the cause can be checked.")
 	line("  throw ('Creating the VM stopped: ' + $problem.Exception.Message + ' The partly created VM ' + $name + ' was left for review; its copied disks were not changed.')")
 	line("}")
-	report, final := "[Console]::Out.WriteLine(%s)", "[Console]::Out.Write($vm.Id.ToString())"
-	if p.Remote {
-		report, final = "Write-Output (%s)", "Write-Output $vm.Id.ToString()"
-	}
 	s.WriteString(p.identityScript(report))
 	s.WriteString(p.timeSyncScript(report))
 	if p.ClusterRole {

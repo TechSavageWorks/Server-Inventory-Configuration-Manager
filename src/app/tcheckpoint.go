@@ -634,7 +634,7 @@ func (s *tcStore) EndScan(res *tcScanResult) {
 		if gone[s.items[i].ID] && tcKeptState(s.items[i].State) && s.busy[s.items[i].ID] == "" {
 			note := res.GoneWhy[s.items[i].ID]
 			if note == "" {
-				note = "The checkpoint was no longer on the VM; it was removed outside this application."
+				note = "The checkpoint is no longer on the VM: its removal had finished, or somebody removed it in Hyper-V."
 			}
 			s.items[i].State, s.items[i].Note, s.items[i].Hold, s.items[i].Updated = tcStateGone, note, "", s.now().UTC()
 			changed = true

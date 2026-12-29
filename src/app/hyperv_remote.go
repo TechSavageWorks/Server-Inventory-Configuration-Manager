@@ -438,6 +438,15 @@ func hvRemoteCheckSwitches(info *hvRemoteInfo, plan *vmHyperVPlan) error {
 	return nil
 }
 
+// hvRemoteCheckSize refuses more processors than a host with Windows Server
+// 2012 R2 gives any VM, before the old one is shut down (rule 606).
+func hvRemoteCheckSize(info *hvRemoteInfo, plan *vmHyperVPlan) error {
+	if info.Build > 0 && info.Build < 14393 && plan.CPUs > 64 {
+		return fmt.Errorf("%s has %d processors, and %s gives a VM at most 64. Choose 64 or fewer for it under Size on Hyper-V", plan.Name, plan.CPUs, info.Computer)
+	}
+	return nil
+}
+
 // hvRemoteCreatedID reads the creation script's output lines: the cluster
 // report, then the new VM's ID on the last line.
 func hvRemoteCreatedID(lines []string, plan *vmHyperVPlan) (string, error) {

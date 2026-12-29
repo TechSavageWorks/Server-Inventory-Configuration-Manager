@@ -114,7 +114,16 @@ func (p *vmHyperVPlan) CreationNotes(hyperVID, recordFolder string) []string {
 	for _, label := range p.Added {
 		notes = append(notes, vmAddedNICNote(label))
 	}
-	if p.TPM {
+	noTPM := false
+	for _, left := range p.HostLeftOut {
+		if left == vmTPMLeftOut {
+			noTPM = true
+			notes = append(notes, vmTPMLeftOutNote)
+		} else {
+			notes = append(notes, vmSecureBootLeftOffNote)
+		}
+	}
+	if p.TPM && !noTPM {
 		notes = append(notes, vmTPMSignInNote)
 	}
 	return notes
@@ -123,3 +132,9 @@ func (p *vmHyperVPlan) CreationNotes(hyperVID, recordFolder string) []string {
 // vmTPMSignInNote: a new virtual TPM means Windows Hello PINs (and anything
 // else sealed to the old TPM) no longer work (2026-12-01, DESK1000VM1).
 const vmTPMSignInNote = "The new VM has a new virtual TPM, so Windows Hello PINs from the old VM do not work: sign in with the account's password (Sign-in options, the key icon). A domain account signs in once the network is put back, or from Windows' cache if it signed in on the old VM before. A computer joined to Entra ID (Azure AD) kept its device keys in the old virtual TPM, so its Entra ID accounts cannot sign in until it joins again: the fix-up's Work or school account step says how."
+
+// What the new VM goes without on a host with Windows Server 2012 R2.
+const (
+	vmTPMLeftOutNote        = "The new host's Windows version has no virtual TPM, so the new VM has none. Windows Hello PINs from the old VM do not work: sign in with the account's password. A drive locked with BitLocker asks for its recovery key at the start."
+	vmSecureBootLeftOffNote = "The new host's Windows version can use Secure Boot only for Windows, so Secure Boot is off for the new VM. It starts without it."
+)
