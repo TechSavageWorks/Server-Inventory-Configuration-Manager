@@ -115,6 +115,35 @@ func (u *UI) partAt(parts []Rect) int {
 	return int(math.Max(0, math.Min(float64(u.part), float64(len(parts)-1))))
 }
 
+// pressedPart is the control of several places whose place is pressed at p,
+// and which one: a press leaves the focus on it, as on a button, so the focus
+// comes back to it after the window it opened.
+func (u *UI) pressedPart(target Widget, p Point) (Widget, int) {
+	root := u.rootOf(target)
+	for w := target; w != nil; w = Parent(root, w) {
+		for i, r := range keyParts(w) {
+			if r.Contains(p) {
+				return w, i
+			}
+		}
+		if w.Base().Focusable && !w.Base().Disabled {
+			break
+		}
+	}
+	return nil, 0
+}
+
+// nearestPart is the part at or nearest to where at was.
+func nearestPart(parts []Rect, at Rect) int {
+	best, near := 0, math.Inf(1)
+	for i, r := range parts {
+		if d := math.Abs(r.X-at.X) + math.Abs(r.Y-at.Y); d < near {
+			best, near = i, d
+		}
+	}
+	return best
+}
+
 // movePart goes on to the next part of the focused control; false at its
 // end.
 func (u *UI) movePart(forward bool) bool {

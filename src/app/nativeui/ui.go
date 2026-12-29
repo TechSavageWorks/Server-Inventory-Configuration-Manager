@@ -134,7 +134,9 @@ type Overlay struct {
 	// place of the Classic theme.
 	Stage bool
 	// restore is the focus to return to when the overlay closes.
-	restore        Widget
+	restore Widget
+	// restoreAt is the part of it that was used (KeyParter), where it was.
+	restoreAt      Rect
 	pressedOutside bool
 	enter          *Transition
 	shifted        Point // the offset the widget is laid out at now
@@ -327,6 +329,9 @@ func (u *UI) Open(o *Overlay) (close func()) {
 		}
 	}
 	o.restore = u.focus
+	if parts := keyParts(u.focus); len(parts) > 0 {
+		o.restoreAt = parts[u.partAt(parts)]
+	}
 	u.overlays = append(u.overlays, o)
 	u.hideTooltip()
 	if u.hover != nil && !contains(o.Widget, u.hover) {
@@ -354,6 +359,7 @@ func (u *UI) CloseOverlay(o *Overlay) {
 			}
 			if o.restore != nil {
 				u.SetFocus(o.restore)
+				u.part = nearestPart(keyParts(o.restore), o.restoreAt)
 			}
 			u.Ctx.Invalidate()
 			return
@@ -390,6 +396,9 @@ func (u *UI) pressCloses(p Point) bool {
 			continue
 		}
 		opener := o.restore != nil && contains(u.rootOf(o.restore), o.restore) && HitTest(o.restore, p) != nil
+		if o.restoreAt != (Rect{}) {
+			opener = opener && o.restoreAt.Contains(p)
+		}
 		if o.Stay && !opener {
 			continue
 		}
@@ -537,7 +546,10 @@ func (u *UI) Dispatch(e *Event) {
 		// keep keyboard focus and avoid sending a focus report to a terminal.
 		preserve, _ := target.(interface{ KeepFocusOnMouseDown(*Event) bool })
 		if preserve == nil || !preserve.KeepFocusOnMouseDown(e) {
-			if f := focusTarget(u, target); f != nil {
+			if f, part := u.pressedPart(target, e.Pos); f != nil {
+				u.SetFocus(f)
+				u.part = part
+			} else if f := focusTarget(u, target); f != nil {
 				u.SetFocus(f)
 			}
 		}
