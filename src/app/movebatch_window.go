@@ -137,6 +137,24 @@ func (r *mbRunner) NamesWanted(list []rbRecord) []rbRecord {
 	return out
 }
 
+// PlanHasNew reports whether the plan of that name still has the VM whose new
+// VM has this ID.
+func (r *mbRunner) PlanHasNew(planName, newID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, plan := range r.plans {
+		if !strings.EqualFold(plan.Name, planName) {
+			continue
+		}
+		for _, vm := range plan.VMs {
+			if vm.HyperVID != "" && strings.EqualFold(vm.HyperVID, newID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // NewVMs lists the Hyper-V IDs of a plan's new VMs: of the VMs in ids, or of
 // all when ids is empty.
 func (r *mbRunner) NewVMs(id string, ids []string) []string {

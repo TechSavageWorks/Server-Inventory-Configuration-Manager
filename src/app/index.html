@@ -20170,7 +20170,16 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     vmArr(mpState&&mpState.plans).forEach(function(p){vmArr(p.vms).forEach(function(v){if(v.id===vm.id&&v.state==='done'&&!found){found=mpRolledBack(v)?'Rolled back in the migration plan '+p.name+'. Choose Migrate again on its row in Jobs.':'Already cut over by the migration plan '+p.name+'.';}});});
     if(found){return found;}
     var t=(vmwareState()||{}).target||{},made=t.created&&t.created[vm.id];if(vmMadeCutOver(made)){return 'Already cut over to '+vmTargetName(made.platform)+'.';}
-    return '';
+    return vmMovedOnRecord(vm);
+  }
+  // A cutover on record that wasn't rolled back, for a VM whose plan doesn't
+  // have it any more (rule 611; asMovedVMs and asStartedAgain in Go).
+  function vmMovedOnRecord(vm){
+    if(!vmInventory||!vm.id){return '';}
+    var own=function(server,id){id=String(id||'').toLowerCase();return id.length===36&&id.split('-').length===5?id:String(server||'').toLowerCase()+'|'+id;},key=own(vmInventory.server,vm.id),at=function(r){return Date.parse(r.cutoverAt)||0;};
+    var r=vmArr(rbStateNow().records).filter(function(x){return x.source&&x.source.vmId&&x.source.kind!=='agent'&&own(x.source.server,x.source.vmId)===key;}).sort(function(a,b){return at(b)-at(a);})[0];
+    if(!r||r.state==='done'||r.state==='partial'||(String(vm.powerState||'').toLowerCase()==='poweredon'&&(Date.parse(vmInventory.collectedAt)||0)>at(r))){return '';}
+    return 'Already cut over'+(r.plan?' by the migration plan '+r.plan:'')+'. To move it again, choose Roll back first.';
   }
   function vmMovedReason(vm){
     var by=vmCutOverBy(vm);if(by){return by;}
@@ -36683,7 +36692,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // Stage design (rule 323): "How it moves" names the source side and the target, as Stitch's rows do; Wave / plan joins the wave and the plan or customer.
   function asHowText(r){
-    var m=String(r.method||''),t=r.kind==='plan'?({hyperv:'Hyper-V',proxmox:'Proxmox',kvm:'KVM',nutanix:'Nutanix',hypercore:'Scale'}[r.source]||'vCenter')+' \u2192 Hyper-V':r.kind==='job'?'Agent \u2192 '+(/scale/i.test(r.detail||'')?'Scale':/nutanix/i.test(r.detail||'')?'Nutanix':/proxmox/i.test(r.detail||'')?'Proxmox':'Hyper-V'):r.kind==='move'?'Hyper-V \u2192 Hyper-V':r.kind==='vm'?'Not set up':m;
+    var m=String(r.method||''),t=r.kind==='plan'?({hyperv:'Hyper-V',proxmox:'Proxmox',kvm:'KVM',nutanix:'Nutanix',hypercore:'Scale'}[r.source]||'vCenter')+' \u2192 Hyper-V':r.kind==='job'?'Agent \u2192 '+(/scale/i.test(r.detail||'')?'Scale':/nutanix/i.test(r.detail||'')?'Nutanix':/proxmox/i.test(r.detail||'')?'Proxmox':'Hyper-V'):r.kind==='move'?'Hyper-V \u2192 Hyper-V':r.kind==='vm'?(r.state==='cutover'?'Already moved':'Not set up'):m;
     return t||m;
   }
   function asWaveText(r){var parts=[];if(r.wave){parts.push('Wave '+r.wave);}var who=r.planName||(r.group&&asState&&vmArr(asState.summary&&asState.summary.plans).filter(function(p){return p.id===r.group;}).map(function(p){return p.name;})[0])||'';if(who&&!/^Wave /.test(who)){parts.push(who);}return parts.join(' \u00b7 ');}
