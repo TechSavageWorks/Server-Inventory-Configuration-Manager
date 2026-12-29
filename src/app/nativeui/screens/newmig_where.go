@@ -586,10 +586,17 @@ func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
 		vlan.SetValue(mp.VLAN)
 		vlan.Label = "VLAN for " + n.Name
 		vlan.FixedW = 80
+		typed := false
+		var old ui.Widget
+		if t := m.oldVLANText(n); t != "" {
+			note := mpNote(t, ui.ToneText)
+			note.ColorFn = mvColor("#74551f")
+			old = ui.VBox(4, note, ui.HBox(0, m.oldVLANButton(n), ui.Spacer()))
+		}
 		sel.OnChange = func(v string) {
 			cur := m.net[n.Name]
 			if cur == nil {
-				cur = &nwNet{VLAN: vlan.Value}
+				cur = &nwNet{VLAN: vlan.Value, VLANOwn: typed}
 			}
 			cur.Auto, cur.Kept = false, false
 			switch v {
@@ -614,12 +621,87 @@ func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
 				vlan.SetValue(clean)
 			}
 			if cur := m.net[n.Name]; cur != nil {
-				cur.VLAN = clean
+				cur.VLAN, cur.VLANOwn = clean, true
+			}
+			typed = true
+			if old != nil && !old.Base().Hidden {
+				old.Base().Hidden = true
+				m.relayout()
 			}
 		}
-		rows = append(rows, []any{name, strconv.Itoa(n.Count), ui.HBox(0, sel, ui.Spacer()), ui.HBox(0, vlan, ui.Spacer())})
+		vcell := ui.VBox(4, ui.HBox(0, vlan, ui.Spacer()))
+		if old != nil {
+			vcell.Children = append(vcell.Children, old)
+		}
+		rows = append(rows, []any{name, strconv.Itoa(n.Count), ui.HBox(0, sel, ui.Spacer()), vcell})
 	}
 	return vmTable([]string{"Network now", "VMs", "Hyper-V switch", "VLAN"}, rows)
+}
+
+var nwVLANNumber = regexp.MustCompile(`(?i)^(none|\d{1,4})$`)
+
+// oldVLAN is nwOldVlan: a VLAN kept from an earlier plan that is not the one
+// these VMs have now, said in Where and in Review (rule 632). "" is none.
+func (m *NewMigration) oldVLAN(n nwNetwork) (now, next string, ok bool) {
+	e := m.net[n.Name]
+	if e == nil || e.VLANOwn || e.Sw == "" || n.Name == vmUnconnectedNet {
+		return
+	}
+	now = strings.TrimSpace(n.VLAN)
+	if now == "" && m.invType() != "hyperv" || now != "" && !nwVLANNumber.MatchString(now) {
+		return "", "", false
+	}
+	num := func(s string) string {
+		if v, _ := strconv.Atoi(strings.TrimSpace(s)); v > 0 {
+			return strconv.Itoa(v)
+		}
+		return ""
+	}
+	now, next = num(now), num(e.VLAN)
+	return now, next, now != next
+}
+
+func (m *NewMigration) oldVLANText(n nwNetwork) string {
+	now, next, ok := m.oldVLAN(n)
+	if !ok {
+		return ""
+	}
+	name := func(v string) string {
+		if v == "" {
+			return "no VLAN"
+		}
+		return "VLAN " + v
+	}
+	return "The VMs on " + n.Name + " have " + name(now) + " now. The new VMs get " + name(next) + ", kept from an earlier plan."
+}
+
+func (m *NewMigration) oldVLANButton(n nwNetwork) *ui.Button {
+	now, _, _ := m.oldVLAN(n)
+	text := "Use no VLAN"
+	if now != "" {
+		text = "Use VLAN " + now
+	}
+	return ui.SecondaryButton(text, "", func() {
+		if e := m.net[n.Name]; e != nil {
+			e.VLAN, e.VLANOwn = now, true
+		}
+		m.rerender()
+	})
+}
+
+// plansFull is nwPlansFull: as many migrations as the application keeps
+// (mbMaxPlans); one without VMs does not count.
+func (m *NewMigration) plansFull() bool {
+	if !m.isBatchPlan() || m.plans == nil {
+		return false
+	}
+	n := 0
+	for _, p := range m.plans.Plans {
+		if len(p.VMs) > 0 {
+			n++
+		}
+	}
+	return n >= 20
 }
 
 // profileNow is nwProfileCurrent.

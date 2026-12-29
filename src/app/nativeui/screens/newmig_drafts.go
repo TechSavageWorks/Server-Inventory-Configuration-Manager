@@ -53,10 +53,11 @@ type nwDraftOpts struct {
 }
 
 type nwDraftNet struct {
-	Sw   *string `json:"sw"`
-	VLAN string  `json:"vlan"`
-	Auto bool    `json:"auto,omitempty"`
-	Kept bool    `json:"kept,omitempty"`
+	Sw      *string `json:"sw"`
+	VLAN    string  `json:"vlan"`
+	Auto    bool    `json:"auto,omitempty"`
+	Kept    bool    `json:"kept,omitempty"`
+	VLANOwn bool    `json:"vlanOwn,omitempty"`
 }
 
 type nwDraftRdm struct {
@@ -148,7 +149,7 @@ func (m *NewMigration) draftState() nwDraftState {
 		if n == nil {
 			continue
 		}
-		d := nwDraftNet{VLAN: n.VLAN, Auto: n.Auto, Kept: n.Kept}
+		d := nwDraftNet{VLAN: n.VLAN, Auto: n.Auto, Kept: n.Kept, VLANOwn: n.VLANOwn}
 		if n.Set {
 			sw := n.Sw
 			d.Sw = &sw
@@ -429,7 +430,7 @@ func (m *NewMigration) draftApply(d NwDraft) {
 		m.rdm[k] = &nwRdm{Mode: r.Mode, PT: pt}
 	}
 	for k, n := range s.Net {
-		e := &nwNet{VLAN: n.VLAN, Auto: n.Auto, Kept: n.Kept}
+		e := &nwNet{VLAN: n.VLAN, Auto: n.Auto, Kept: n.Kept, VLANOwn: n.VLANOwn}
 		if n.Sw != nil {
 			e.Set, e.Sw = true, *n.Sw
 		}

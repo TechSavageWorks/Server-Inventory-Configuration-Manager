@@ -157,7 +157,7 @@ func (j *Jobs) planFail(r JobRow, text string, canRetry bool) (out []ui.Widget, 
 		if e.Fix == "retry" && !canRetry || e.Fix == "leftover" && r.Leftover != nil {
 			run = nil
 		}
-		fixed = run != nil && (e.Fix == "retry" || e.Fix == "leftover")
+		fixed = run != nil && (e.Fix == "retry" || e.Fix == "leftover" || e.Fix == "leftcheckpoint")
 		out, ink = append(out, mvTop(4, NewErrHelp(e, e.FixText, run))), explainedInk
 	}
 	return append(out, inkErrLine(text, ink)), fixed

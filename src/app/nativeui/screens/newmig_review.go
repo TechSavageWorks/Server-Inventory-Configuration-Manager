@@ -20,6 +20,8 @@ type nwChk struct {
 	// More is what Details holds beside a short T.
 	More string
 	VM   *NwVM
+	// Net is the network a check is about.
+	Net *nwNetwork
 }
 
 // nwRdm is nw.rdm[id]: how a VM's physical RDMs move.
@@ -430,6 +432,21 @@ func (m *NewMigration) checks() []nwChk {
 		} else {
 			add("ok", "Every network has a switch "+m.hostName()+" has. Adapters that are not connected now stay that way.", "", nil)
 		}
+	}
+	for _, n := range m.networks() {
+		n := n
+		m.mapOf(n)
+		if t := m.oldVLANText(n); t != "" {
+			list = append(list, nwChk{S: "warn", T: t + " With the wrong VLAN the new VMs have no network after the cutover.", Fix: "vlan", Net: &n})
+		}
+	}
+	for _, vm := range picked {
+		if vm.Source == "hyperv" && len(vm.NotCarried) > 0 {
+			add("warn", vm.Name+": the new VM does not get "+strings.Join(vm.NotCarried, ", ")+", because that depends on the new host. Set it in Hyper-V Manager after the cutover.", "", nil)
+		}
+	}
+	if m.plansFull() {
+		add("block", "There are already 20 migrations, the most this application keeps. Delete one whose VMs are all cut over, then come back: this setup stays filled in.", "plans", nil)
 	}
 	if m.cluster {
 		if nwOnCSV.MatchString(m.copyRoot) && nwOnCSV.MatchString(m.vmFolder) {
@@ -1172,6 +1189,20 @@ func (m *NewMigration) fixFor(c nwChk) ui.Widget {
 			return btn("Choose the switch in Where", func() { m.goStep(1); m.revealNetworks() })
 		}
 		return btn("Connect in Where", to(1))
+	case "vlan":
+		if c.Net == nil {
+			return nil
+		}
+		if _, _, ok := m.oldVLAN(*c.Net); !ok {
+			return nil
+		}
+		return ui.HBox(8, m.oldVLANButton(*c.Net), btn("Review destination", to(1)))
+	case "plans":
+		return btn("Show the migrations", func() {
+			if m.OpenTool != nil {
+				m.OpenTool("servers")
+			}
+		})
 	case "sqlac":
 		return sqClosingButton(func() *ui.Ctx { return m.ctx }, m.api, m.post, m.sqlClosing(), m.sq == nil || m.sq.Reading, func(err error) {
 			if err != nil {

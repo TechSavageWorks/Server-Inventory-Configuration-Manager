@@ -154,6 +154,8 @@ func (j *Jobs) errFix(r JobRow, fix string) func() {
 		return func() { j.run("sync", r.Key) }
 	case "leftover":
 		return func() { j.askCleanup(r) }
+	case "leftcheckpoint":
+		return func() { j.askLeftCheckpoint(r) }
 	case "signin":
 		return func() { j.signInFor(r, false) }
 	case "readagain":
@@ -169,6 +171,20 @@ func containsStr(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// askLeftCheckpoint is mpLeftCheckpoint: a checkpoint this computer has no
+// record of; only a person knows whether another computer copies (rule 630).
+func (j *Jobs) askLeftCheckpoint(r JobRow) {
+	if j.ctx == nil {
+		return
+	}
+	cfmAskAlways(j.ctx, "Remove the checkpoint of an earlier copy", []string{
+		"Only do this when no other computer copies " + r.Name + " right now: its copy would end. Hyper-V merges the checkpoint into the disks while " + r.Name + " keeps running, then the copy starts again.",
+		`Only the checkpoint named "Server Inventory and Migration Manager copy" is removed. Other checkpoints stay.`,
+		cfmNames([]string{r.Name})}, "Remove and copy again", func() {
+		j.planPost(map[string]any{"action": "sync", "id": r.Plan, "vmIds": []string{r.VM}, "removeCheckpoint": true})
+	})
 }
 
 // resumeCutLabel is asResumeCutButton's text: a missed cutover (rule 408)

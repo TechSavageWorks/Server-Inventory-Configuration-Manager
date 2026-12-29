@@ -331,6 +331,8 @@ func PlanAdvice(p Plan, now time.Time) string {
 		return halfAdvice(p)
 	case rolledBackOnly(p.VMs) != "":
 		return rolledBackOnly(p.VMs) + " rolled back, so nothing is copied. Choose Migrate again in the row when you are ready."
+	case s.Total == 0:
+		return "This migration has no VMs. Delete it if you don't need its settings."
 	case s.Done == s.Total:
 		return "Every VM is cut over. Prepare and fix up each new VM (VMware Tools removal, drivers, activation), then delete the plan. Copied disks are the VMs' disks: keep them."
 	}

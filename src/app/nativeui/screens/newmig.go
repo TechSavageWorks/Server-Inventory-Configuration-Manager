@@ -92,11 +92,13 @@ type NwVM struct {
 	MemoryMB    int      `json:"memoryMb"`
 	CPUs        int      `json:"cpus"`
 	// The Dynamic Memory of a Hyper-V VM and its configuration version.
-	DynamicMemory    bool    `json:"dynamicMemory"`
-	MemoryMinMB      int     `json:"memoryMinMb"`
-	MemoryMaxMB      int     `json:"memoryMaxMb"`
-	ConfigVersion    string  `json:"configVersion"`
-	ProvisionedBytes float64 `json:"provisionedBytes"`
+	DynamicMemory bool   `json:"dynamicMemory"`
+	MemoryMinMB   int    `json:"memoryMinMb"`
+	MemoryMaxMB   int    `json:"memoryMaxMb"`
+	ConfigVersion string `json:"configVersion"`
+	// NotCarried are the settings the new VM does not get.
+	NotCarried       []string `json:"notCarried"`
+	ProvisionedBytes float64  `json:"provisionedBytes"`
 	// Snapshots are the VMware snapshots (only their count is read).
 	Snapshots           []json.RawMessage `json:"snapshots"`
 	ConsolidationNeeded bool              `json:"consolidationNeeded"`
@@ -225,6 +227,8 @@ type nwNet struct {
 	Kept bool
 	Sw   string
 	VLAN string
+	// VLANOwn: the VLAN was typed or taken in this setup.
+	VLANOwn bool
 }
 
 // nwOpts is nw.opts.
@@ -997,6 +1001,9 @@ func (m *NewMigration) whyNot(step int) string {
 		}
 		if m.source == "servers" {
 			return m.srvWhereWhy()
+		}
+		if m.plansFull() {
+			return "There are already 20 migrations. Delete a finished one in Plan settings first; this setup stays filled in."
 		}
 		if m.target == "here" && m.source == "vms" {
 			if !v.HyperVHere {
