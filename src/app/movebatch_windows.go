@@ -395,7 +395,7 @@ func (t *mbHostTarget) Create(ctx context.Context, plan *mbPlan, vm *mbVM, resul
 	if err != nil {
 		return "", nil, err
 	}
-	notes := []string{}
+	notes := mbSizeNotes(m, vm.Size, hyperV)
 	if hyperV.ClusterResult != "" {
 		notes = append(notes, hyperV.ClusterResult)
 	}

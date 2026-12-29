@@ -137,8 +137,8 @@ type Jobs struct {
 	handPlan string
 	// handRow is that row; one the filter hides no longer counts.
 	handRow string
-	// wasTicked is how many rows were ticked before the last tick.
-	wasTicked int
+	// wasTicked is the rows ticked before the last tick.
+	wasTicked map[string]bool
 	busy      bool
 	// dock is the row under the details pane: how many servers are ticked
 	// and the last action on many servers (#asBar, #asBulkLine).
@@ -289,10 +289,16 @@ func NewJobs(api API) *Jobs {
 	}
 	j.list.OnChecked = func() {
 		t := j.ticked()
-		if len(t) == 1 && j.wasTicked == 0 {
+		if len(t) == 1 && !j.wasTicked[t[0].Key] {
+			// The one row just ticked is the one shown, so the details' buttons
+			// are never another server's (the page's asPaneKey=k).
+			j.list.Selected = t[0].Key
 			j.hand(t[0].Key)
 		}
-		j.wasTicked = len(t)
+		j.wasTicked = map[string]bool{}
+		for _, r := range t {
+			j.wasTicked[r.Key] = true
+		}
 		j.showPane()
 		j.relayout()
 	}
@@ -741,6 +747,7 @@ func (j *Jobs) SetState(st *JobsState) {
 	j.byKey = map[string]JobRow{}
 	for i, r := range st.Rows {
 		r = j.withPlan(r)
+		r.rollsNow = (r.State == "cutover" || halfRow(r)) && j.after.runsNow(r.Name)
 		st.Rows[i] = r
 		j.byKey[r.Key] = r
 	}
@@ -1095,7 +1102,7 @@ func (j *Jobs) showPane() {
 		return
 	}
 	chips := []ui.Widget{ui.NewChip(r.StateText, rowTone(r, stateTone))}
-	if r.State == "cutover" && j.after.runsNow(r.Name) {
+	if (r.State == "cutover" || halfRow(r)) && j.after.runsNow(r.Name) {
 		chips[0] = ui.NewChip("Rolling back", ui.ChipWarning)
 	}
 	chips = append(chips, headRoles(rolesOfRow(r))...)

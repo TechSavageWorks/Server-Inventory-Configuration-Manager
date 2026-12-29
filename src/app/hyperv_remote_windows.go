@@ -607,23 +607,30 @@ func (a *application) hvRemoteCreate(ctx context.Context, hv hvRemoteRuntime, vm
 func (a *application) hvRemoteCreateVM(ctx context.Context, hv hvRemoteRuntime, vm vmMachine, node string, networks []vmNetwork, options vmHyperVOptions, result *vmMoveResult, log func(string)) error {
 	options.Disks = result.Disks
 	plan, err := vmHyperVPlanFor(a.withAddedNICs(vm), networks, options)
+	if err != nil {
+		return err
+	}
+	return a.hvRemoteCreatePlanned(ctx, hv, node, plan, result, log)
+}
+
+// hvRemoteCreatePlanned creates the VM exactly as it was planned. It never
+// plans again: a second plan lost the size chosen for the VM (rule 624).
+func (a *application) hvRemoteCreatePlanned(ctx context.Context, hv hvRemoteRuntime, node string, plan *vmHyperVPlan, result *vmMoveResult, log func(string)) error {
+	plan.Remote = true
+	if plan.TPM && plan.ClusterRole {
+		plan.Warnings = append(plan.Warnings, "The VM gets a virtual TPM with a local key protector, which only this node can open: it fails over to another node only after the key protector is moved there or a Host Guardian Service is set up.")
+	}
+	result.HyperV = plan
+	for _, warning := range plan.Warnings {
+		log(warning)
+	}
+	log("Creating the Hyper-V VM " + plan.Name + " on " + node + ".")
+	var created struct {
+		Lines []string `json:"lines"`
+	}
+	err := a.runHVRemote(ctx, node, hv.user, hv.password, "Create", plan.Script(), &created)
 	if err == nil {
-		plan.Remote = true
-		if plan.TPM && plan.ClusterRole {
-			plan.Warnings = append(plan.Warnings, "The VM gets a virtual TPM with a local key protector, which only this node can open: it fails over to another node only after the key protector is moved there or a Host Guardian Service is set up.")
-		}
-		result.HyperV = plan
-		for _, warning := range plan.Warnings {
-			log(warning)
-		}
-		log("Creating the Hyper-V VM " + vm.Name + " on " + node + ".")
-		var created struct {
-			Lines []string `json:"lines"`
-		}
-		err = a.runHVRemote(ctx, node, hv.user, hv.password, "Create", plan.Script(), &created)
-		if err == nil {
-			result.HyperVID, err = hvRemoteCreatedID(created.Lines, plan)
-		}
+		result.HyperVID, err = hvRemoteCreatedID(created.Lines, plan)
 	}
 	return err
 }

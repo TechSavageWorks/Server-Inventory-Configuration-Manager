@@ -54,11 +54,11 @@ func diagOffered(v *PlanVMMore, after *AfterCutover) bool {
 	if after.rollingBack(v.Name) {
 		return false
 	}
-	if v.Diag != nil {
-		return true
-	}
 	if v.isHalfBack() {
 		return false
+	}
+	if v.Diag != nil {
+		return true
 	}
 	if v.State == "done" && v.Leftover == nil && !v.isRolledBack() && after != nil {
 		for _, f := range after.Fixups {

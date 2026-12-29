@@ -247,6 +247,8 @@ func pctParts(parts []string, pct int) []string {
 // with the Migration plans screen).
 func RowHint(r JobRow) (text, tone string) {
 	switch {
+	case halfRow(r) && r.rollsNow:
+		return "Rolling back", "warn"
 	case halfRow(r):
 		return bothOffText, "bad"
 	case r.RolledBack != nil && r.Kind == "plan":

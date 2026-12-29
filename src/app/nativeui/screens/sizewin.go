@@ -265,6 +265,16 @@ func (w *SizeWindow) check(now bool) {
 		w.timer.Stop()
 	}
 	size, bad := w.read()
+	// What it says about the size is about the last one that was allowed, so
+	// it hides, in its place, while a value is refused.
+	for _, c := range w.warn.Children {
+		if l, ok := c.(*ui.Label); ok {
+			l.ColorFn = nil
+			if bad != "" {
+				l.ColorFn = func(*ui.Ctx) ui.Color { return ui.Transparent }
+			}
+		}
+	}
 	if bad != "" {
 		w.why.Text, w.save.Disabled = bad, true
 		w.relayout()

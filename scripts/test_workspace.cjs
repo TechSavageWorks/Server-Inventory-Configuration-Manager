@@ -8017,7 +8017,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    // The size comes with an answer after the dialog has opened.
    await f.page.waitForFunction(()=>document.querySelector('#szSource').textContent.includes('Now'),null,{timeout:10000});
    // A size Start would refuse can't be saved (fault 241).
-   for(const [mem,ok] of [['0.25',false],['0.5',true],['12289',false]]){await f.page.locator('#szMemory').fill(mem);assert.equal(await f.page.locator('#szSave').isDisabled(),!ok,mem+' GB');if(!ok){assert(/between 0\.5 GB and 12,288 GB/.test(await f.page.locator('#szWhy').innerText()));assert.equal(await f.page.locator('#szWhy').evaluate(e=>getComputedStyle(e).color),'rgb(155, 44, 34)','in red');}}
+   for(const [mem,ok] of [['0.25',false],['0.5',true],['12289',false]]){await f.page.locator('#szMemory').fill(mem);assert.equal(await f.page.locator('#szSave').isDisabled(),!ok,mem+' GB');if(!ok){assert(/between 0\.5 GB and 12,288 GB/.test(await f.page.locator('#szWhy').innerText()));assert.equal(await f.page.locator('#szWarn').evaluate(e=>getComputedStyle(e).visibility),'hidden','nothing about an earlier size');assert.equal(await f.page.locator('#szWhy').evaluate(e=>getComputedStyle(e).color),'rgb(155, 44, 34)','in red');}}
    await f.page.locator('#szMemory').fill('8');await f.page.locator('#szCpus').fill('2');await f.page.locator('#szSave').click();await f.page.locator('#szDialog').waitFor({state:'hidden'});
    assert((await f.page.locator('[data-nw-size-row="vm-sql01"]').innerText()).includes('8.0 GB of memory, 2 processors'),'the chosen size shows in the list');
    assert((await f.page.locator('#nwSizes summary').innerText()).includes('1 changed'));}
@@ -11597,7 +11597,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  }finally{await f.close();}});
  await check('Partly rolled back: a roll back whose old VM did not start is red, says both VMs are off, offers only Roll back again, and a roll back that runs is not Done (rule 621)',async()=>{const f=await fixture(browser);try{
   const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString(),stopped='The new VM is off, but the old VM did not start. Follow the steps below.';
-  const vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',seeded:true,hyperVId:'id-7',cutOver:cut,error:'',live:null,rolledBack:{at,partial:true,newId:'id-7',newName:'DESK07',host:'HV02',message:stopped}});
+  const vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',seeded:true,hyperVId:'id-7',cutOver:cut,error:'',live:null,diag:{at:cut,headline:'Checked before the roll back'},rolledBack:{at,partial:true,newId:'id-7',newName:'DESK07',host:'HV02',message:stopped}});
   f.plans.plans=[Object.assign({server:'HV01',settings:{syncMinutes:60,concurrency:2,waves:[]},throttle:'no limit'},{id:'p1',name:'Wave 1',paused:false,vms:[vm],summary:{total:1,waiting:0,copying:0,ready:0,testing:0,done:0,failed:0,scheduled:0,rolledBack:1,halfBack:1}})];
   const rec={id:'r7',name:'DESK07',plan:'Wave 1',method:'hvremote',cutoverAt:cut,state:'partial',finished:at,message:stopped,manual:['Open Hyper-V Manager for HV01.','Start DESK07 there.'],planned:[{key:'start',title:'Start the old VM'}],steps:[{key:'check',title:'Check the new VM is off',state:'ok'},{key:'start',title:'Start the old VM',state:'failed',message:'The old VM did not start: not enough memory on HV01.'}],source:{kind:'hyperv',server:'HV01',vmId:'vm-7',name:'DESK07'},new:{kind:'hyperv',id:'id-7',name:'DESK07',host:'HV02'}};
   f.state.vmware.rollback={running:'',serial:1,records:[rec]};
@@ -11606,7 +11606,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});
   await asPick(f,'plan:p1|vm-7');await f.page.waitForFunction(()=>/Both VMs are off/.test(document.querySelector('#asPane').textContent)&&document.querySelector('#asPane [data-rb-again]'),null,{timeout:15000});
   const pane=await f.page.locator('#asPane').textContent();
-  assert(pane.includes('Partly rolled back')&&pane.includes('not enough memory on HV01')&&pane.includes('Start DESK07 there.'),pane);assert(!/runs again|as chosen/.test(pane),pane);
+  assert(pane.includes('Partly rolled back')&&pane.includes('not enough memory on HV01')&&pane.includes('Start DESK07 there.'),pane);assert(!/runs again|as chosen|Start problem/.test(pane),pane);
   assert.equal(await f.page.locator('#asPane [data-as-again],#asPane [data-as-delnew],#asPane [data-mp-again],#asPane [data-mp-delnew]').count(),0,'no Migrate again and no Delete the new VM');
   assert(await f.page.locator('#asRows tr').evaluate(tr=>/Both VMs are off|Partly rolled back/.test(tr.textContent)&&!!tr.querySelector('.danger,.bad,.failed')),'the row is red');
   await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&/^Roll back again/.test(b.getAttribute('data-label'));},null,{timeout:10000});
@@ -11617,6 +11617,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Rolling back again: neither red nor Done.
   rec.state='running';f.state.vmware.rollback.running='r7';f.state.vmware.rollback.serial=2;
   await f.page.waitForFunction(()=>/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/being rolled back/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});
+  // Jobs says so too, beside the name and in the plan's line.
+  srow.group='p1';f.servers.summary.plans=[{id:'p1',name:'Wave 1',kind:'migration',count:1,done:0,worst:'rolledback',worstText:'Partly rolled back'}];
+  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row'),c=document.querySelector('#asPane .dp-head,#asPane');return p&&/Rolling back/.test(p.textContent)&&!/Partly/.test(p.textContent)&&/Rolling back/.test(c.textContent)&&!/Partly rolled back/.test(c.textContent);},null,{timeout:15000});await goTool(f,'plans');
   // The first roll back of a moved VM: the plan was Done and 100% meanwhile (fault 239).
   delete vm.rolledBack;Object.assign(f.plans.plans[0].summary,{done:1,rolledBack:0,halfBack:0});
   await f.page.waitForFunction(()=>document.querySelector('#mpProgress .mp-prog-big').textContent==='0%'&&/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/1\s*Rolling back/.test(document.querySelector('#mpSummary').textContent)&&!/Every VM is cut over/.test(document.querySelector('#mpProgress').textContent),null,{timeout:15000});

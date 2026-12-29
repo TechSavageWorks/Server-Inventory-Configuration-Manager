@@ -87,10 +87,11 @@ type JobRow struct {
 	Rebalance *RebalanceRun `json:"rebalance"`
 	// Work, PlanHint, PlanTone and PlanTitle are a plan VM's own running
 	// work and few words (rowWork, mpRowHint), filled from /api/plans.
-	Work       *Step       `json:"-"`
-	PlanHint   string      `json:"-"`
-	PlanTone   string      `json:"-"`
-	PlanTitle  string      `json:"-"`
+	Work       *Step  `json:"-"`
+	PlanHint   string `json:"-"`
+	PlanTone   string `json:"-"`
+	PlanTitle  string `json:"-"`
+	rollsNow   bool
 	Actions    []string    `json:"actions"`
 	Customer   string      `json:"customer"`
 	Group      string      `json:"group"`

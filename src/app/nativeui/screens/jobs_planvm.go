@@ -114,6 +114,9 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 }
 
 func planNext(v *PlanVMMore, p *PlanMore, j *Jobs) string {
+	if v.isHalfBack() && j.after.runsNow(v.Name) {
+		return "Rolling back again."
+	}
 	_, next := planTrackWords(*v, p, j.Now())
 	return next
 }

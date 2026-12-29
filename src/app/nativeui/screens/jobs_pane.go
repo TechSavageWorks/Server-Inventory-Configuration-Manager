@@ -340,6 +340,9 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 		st[3], st[4] = trkWarn, trkTodo
 		if v.RolledBack.half() {
 			st[3] = trkFailed
+			if a.runsNow(v.Name) {
+				st[3] = trkCurrent
+			}
 		}
 	} else if v.isDown() {
 		if v.Seeded {

@@ -72,6 +72,9 @@ type vmHyperVPlan struct {
 	// HostLeftOut are the parts the host's Windows version doesn't have, as
 	// the script reported them (rule 606).
 	HostLeftOut []string `json:"hostLeftOut,omitempty"`
+	// MadeSize is the size the host gave the new VM, read back before its
+	// first start: memory, processors, dynamic (0 or 1), minimum, maximum.
+	MadeSize string `json:"madeSize,omitempty"`
 }
 
 type vmHyperVOptions struct {
@@ -115,6 +118,8 @@ const (
 	// What a host with Windows Server 2012 R2 can't give the new VM.
 	vmSecureBootLeftOff = "SECURE-BOOT-LEFT-OFF"
 	vmTPMLeftOut        = "VTPM-LEFT-OUT"
+	// The size of the VM the script created (rule 624).
+	vmSizeMade = "VM-SIZE"
 )
 
 // What Hyper-V gives a generation 1 VM at most, on every Windows version.
@@ -408,6 +413,8 @@ func (p *vmHyperVPlan) Script() string {
 	line("  # The new VM is left in place, without its disks deleted, so the cause can be checked.")
 	line("  throw ('Creating the VM stopped: ' + $problem.Exception.Message + ' The partly created VM ' + $name + ' was left for review; its copied disks were not changed.')")
 	line("}")
+	// Read back from the host, so a chosen size is checked, not assumed.
+	line("try { $made = Hyper-V\\Get-VM -Id $vm.Id; "+report+" } catch { }", "(('"+vmSizeMade+"', [long]$made.MemoryStartup, [int]$made.ProcessorCount, [int][bool]$made.DynamicMemoryEnabled, [long]$made.MemoryMinimum, [long]$made.MemoryMaximum) -join ' ')")
 	s.WriteString(p.identityScript(report))
 	s.WriteString(p.timeSyncScript(report))
 	if p.ClusterRole {

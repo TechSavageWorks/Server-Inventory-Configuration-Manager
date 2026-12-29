@@ -15,6 +15,7 @@ func TestSizeWindowSaysTheLimits(t *testing.T) {
 	u.Resize(ui.Size{W: 1366, H: 768})
 	q := make(uiThread, 64)
 	w := OpenSizeWindow(&u.Ctx, &sizeAPI{}, q.post, SizeOpen{VM: "v1", Name: "APP01", Source: &SizeSource{MemoryMB: 16384, CPUs: 4}, OnSave: func(*VMSize) { t.Error("saved") }})
+	q.drain(func() bool { return len(w.warn.Children) > 0 })
 	for _, c := range []struct{ mem, min, max, want string }{
 		{"0.25", "", "", "Give the VM between 0.5 GB and 12,288 GB of memory."},
 		{"12289", "", "", "Give the VM between 0.5 GB and 12,288 GB of memory."},
@@ -30,6 +31,11 @@ func TestSizeWindowSaysTheLimits(t *testing.T) {
 		w.check(false)
 		if w.why.Text != c.want || w.save.Disabled != (c.want != "") {
 			t.Errorf("%+v: %q, off %v", c, w.why.Text, w.save.Disabled)
+		}
+		for _, k := range w.warn.Children {
+			if l := k.(*ui.Label); (l.ColorFn != nil) != (c.want != "") {
+				t.Errorf("%+v: the hint %q hides %v", c, l.Text, l.ColorFn != nil)
+			}
 		}
 		if c.want != "" {
 			w.doSave()
@@ -86,7 +92,7 @@ func TestAFailedRollBackSaysWhy(t *testing.T) {
 		t.Error(s)
 	}
 	j.after = halfRecord("running")
-	if s := hbTexts(j.planHead("p1")); !strings.Contains(s, "1 of 2 cut over") || !strings.Contains(s, "Rolling back") || strings.Contains(s, "Cut over") {
+	if s := hbTexts(j.planHead("p1")); !strings.Contains(s, "1 of 2 cut over") || !strings.Contains(s, "Rolling back") || !strings.Contains(s, "Cut over") {
 		t.Error(s)
 	}
 
@@ -98,4 +104,73 @@ func TestAFailedRollBackSaysWhy(t *testing.T) {
 	if _, r := CpBannerText(kept, time.Now()); !strings.Contains(r, "stays possible") {
 		t.Error(r)
 	}
+}
+
+// While Roll back again runs, every place says so (rule 621).
+func TestRollBackAgainSaysRollingBack(t *testing.T) {
+	j := NewJobs(&halfAPI{})
+	st := func() *JobsState {
+		st := &JobsState{OK: true, Rows: []JobRow{{Key: "plan:p1|v7", Kind: "plan", Name: "DESK07", Group: "p1", State: "rolledback", StateText: halfBackText}}}
+		st.Summary.Plans = []JobsPlan{{ID: "p1", Name: "Wave 1", Kind: "migration", Count: 1, Worst: "rolledback", WorstText: halfBackText}}
+		return st
+	}
+	v := &PlanVMMore{Diag: &PlanDiag{}}
+	v.Name, v.State, v.RolledBack = "DESK07", "done", &PlanRollback{Partial: true, Message: halfStopped}
+	for state, want := range map[string]struct {
+		hint, mark, next, plan string
+	}{
+		"partial": {bothOffText, trkFailed, "Partly rolled back: both VMs are off. Next: Roll back again.", halfBackText},
+		"running": {"Rolling back", trkCurrent, "Rolling back again.", "Rolling back"},
+	} {
+		j.after = halfRecord(state)
+		j.SetState(st())
+		if s, _ := RowHint(j.byKey["plan:p1|v7"]); s != want.hint {
+			t.Error(state, s)
+		}
+		if m := planTrackStates(v, nil, j.after); m[3] != want.mark || m[4] != trkTodo {
+			t.Error(state, m)
+		}
+		if s := planNext(v, nil, j); s != want.next {
+			t.Error(state, s)
+		}
+		s := hbTexts(j.planHead("p1"))
+		if !strings.Contains(s, want.plan) || strings.Contains(s, halfBackText) != (state == "partial") || !strings.Contains(s, "0 of 1 cut over") {
+			t.Error(state, s)
+		}
+		if diagOffered(v, j.after) {
+			t.Error(state, "an old start problem is shown")
+		}
+	}
+}
+
+// Ticking one server shows that server, so Cut over... in the details is
+// never another's (point 47 of the screen size lab).
+func TestTickingOneServerShowsIt(t *testing.T) {
+	rows := []JobRow{{Key: "a", Name: "APP01", State: "insync"}, {Key: "b", Name: "APP02", State: "insync"}, {Key: "c", Name: "APP03", State: "insync"}}
+	j := NewJobs(&fakeAPI{rows: rows})
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.SetState(&JobsState{OK: true, Rows: rows})
+	j.refresh()
+	j.list.Select("a")
+	tick := func(key string, on bool, shown string) {
+		if on {
+			j.list.Checked[key] = true
+		} else {
+			delete(j.list.Checked, key)
+		}
+		j.list.OnChecked()
+		if j.list.Selected != shown {
+			t.Errorf("%s ticked %v: shows %s, not %s", key, on, j.list.Selected, shown)
+		}
+	}
+	tick("b", true, "b")
+	tick("c", true, "b")
+	tick("b", false, "b")
+	tick("c", false, "b")
+	tick("c", true, "c")
+	// Another tick after the only ticked row left the list counts too.
+	j.SetState(&JobsState{OK: true, Rows: rows[:2]})
+	j.refresh()
+	tick("a", true, "a")
 }
