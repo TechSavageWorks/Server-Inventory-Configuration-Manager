@@ -145,10 +145,10 @@ var cxAfterMu sync.Mutex
 // them twice.
 func (a *application) cxRunAfter(name, hyperVID, fixup string) {
 	// The old VM is the server again, so DNS and scripts stay (rule 604).
-	if a.fixups.Held(hyperVID) {
+	entry := a.cutovers.Get(name)
+	if a.fixups.Held(hyperVID) || entry != nil && a.rolledBack(hyperVID, entry.Started) != nil {
 		return
 	}
-	entry := a.cutovers.Get(name)
 	if entry == nil || (entry.HyperVID != "" && hyperVID != "" && !strings.EqualFold(entry.HyperVID, hyperVID)) {
 		return
 	}
@@ -173,6 +173,11 @@ func (a *application) cxRunAfter(name, hyperVID, fixup string) {
 func (a *application) cxRunPost(name, fixup string) {
 	entry := a.cutovers.Get(name)
 	if entry == nil || entry.Settings.PostScript == "" {
+		return
+	}
+	// Asked again right before the script, for every caller (rule 604).
+	if err := a.rolledBack(entry.HyperVID, entry.Started); err != nil {
+		a.cutovers.SetStep(name, cxStepPost, cxSkipped, "Not run: "+err.Error()+".", "")
 		return
 	}
 	s := entry.Settings
@@ -232,6 +237,9 @@ func (a *application) cxApplyDNS(name, hash string) error {
 	entry := a.cutovers.Get(name)
 	if entry == nil || entry.DNSItem == nil {
 		return errors.New("this VM has no DNS changes to make")
+	}
+	if err := a.rolledBack(entry.HyperVID, entry.Started); err != nil {
+		return fmt.Errorf("DNS was not changed: %w", err)
 	}
 	server := entry.Settings.DNS.Server
 	previews, err := a.cxReadDNS(server, []cxDNSItem{*entry.DNSItem})
@@ -595,6 +603,10 @@ func (a *application) handleCutoverActions(response http.ResponseWriter, request
 		}
 		if step := entry.step(cxStepPost); step.State == cxRunning {
 			fail(http.StatusConflict, "The script is running.")
+			return
+		}
+		if err := a.rolledBack(entry.HyperVID, entry.Started); err != nil {
+			fail(http.StatusConflict, capital(err)+", so the script was not run.")
 			return
 		}
 		a.cutovers.SetStep(entry.VM, cxStepPost, cxPending, "", "")

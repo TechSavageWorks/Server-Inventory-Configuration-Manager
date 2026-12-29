@@ -367,6 +367,8 @@ func (a *application) guestAutoTarget(vm vmMachine, hyperVID, host string) (gues
 // returns notes for the move result; nothing here fails the cutover.
 func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, host string, started, disconnect, keepName, fixUp bool, options vmConnectOptions, recordFolder, plan string, log func(string)) []string {
 	notes := []string{}
+	// Migrated again after a roll back: this cutover's fix-up counts.
+	a.fixups.Release(hyperVID, false)
 	adapterRecord, nameRecord := "", ""
 	defer func() { a.recordVMCutover(vm, hyperVID, host, plan, adapterRecord, nameRecord, keepName) }()
 	isKVM := kvmAgentless(vm.Source)
@@ -544,7 +546,7 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 		raw, err := a.runGuestRemoteWith(target, "AutoFixup", plan, guestRemoteExtra{WaitSeconds: int(wait / time.Second), VMID: hyperVID, Started: func() {
 			answered = true
 			a.fixups.Update(vm.Name, guestFixRunning, "Windows answers; fixing up "+vm.Name+".")
-		}, Waiting: func(reason string) { a.fixups.Tried(vm.Name, reason) }, LogVM: vm.Name, OldVM: &vm})
+		}, Waiting: func(reason string) { a.fixups.Tried(vm.Name, reason) }, Ended: func() bool { return a.rollbackEnded(hyperVID) }, LogVM: vm.Name, OldVM: &vm})
 		target.password = ""
 		var report *guestAutoFixReport
 		state := guestFixFailed
@@ -648,6 +650,9 @@ type guestRemoteExtra struct {
 	// Waiting is called with Windows' answer each time the wait for the
 	// VM logs a try that did not get in.
 	Waiting func(reason string)
+	// Ended is asked during the wait for the VM; true ends it, because the VM
+	// was rolled back (rule 604).
+	Ended func() bool
 	// LogVM also writes every line to this VM's own log.
 	LogVM string
 	// OldVM is the VM on its old host, so its own recording is used and

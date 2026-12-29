@@ -60,3 +60,43 @@ func TestALinuxFixUpStopsWhenItsVMIsRolledBack(t *testing.T) {
 		t.Error("the wait and the start of the Linux fix-up must both ask for a roll back")
 	}
 }
+
+// The script after cutover may switch DNS or a load balancer, so it never runs
+// for a server that is back on its old VM (rule 604).
+func TestARollBackClosesTheWaitingCutoverSteps(t *testing.T) {
+	const id = "4F6C1D6E-2B1A-4C55-9D3E-0F1E2D3C4B5A"
+	var board cxBoard
+	steps := []cxStep{{Key: cxStepPre, State: cxDone}, {Key: cxStepDNS, State: cxWaiting}, {Key: cxStepPost, State: cxPending}}
+	board.Start(cxStatus{VM: "APP01", HyperVID: id, Steps: steps})
+	board.Start(cxStatus{VM: "APP02", HyperVID: "11111111-2222-3333-4444-555555555555", Steps: []cxStep{{Key: cxStepPost, State: cxPending}}})
+	board.RolledBack(strings.ToLower(id))
+	got := board.Get("APP01")
+	if got.Steps[0].State != cxDone || got.Steps[1].State != cxSkipped || got.Steps[2].State != cxSkipped || !strings.Contains(got.Steps[2].Message, "rolled back") {
+		t.Errorf("steps after the roll back: %+v", got.Steps)
+	}
+	if board.Get("APP02").Steps[0].State != cxPending {
+		t.Error("another VM's script was closed")
+	}
+	cutover := time.Now()
+	list := []rbRecord{{Name: "APP01", New: rbNew{Kind: "hyperv", ID: id}, State: rbStateDone, Finished: cutover.Add(time.Minute)}}
+	if rbDoneFor(list, strings.ToLower(id), cutover) == nil {
+		t.Error("a rolled back VM may still get its script")
+	}
+	if err := rbDoneFor(list, id, cutover.Add(time.Hour)); err != nil {
+		t.Errorf("a later cutover of the same VM is refused: %v", err)
+	}
+	if list[0].State = rbStateReady; rbDoneFor(list, id, cutover) != nil {
+		t.Error("a VM that is not rolled back is refused")
+	}
+	data, err := os.ReadFile("cutover_actions_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, name := range []string{"cxRunAfter(name", "cxRunPost(name", "cxApplyDNS(name"} {
+		body := text[strings.Index(text, "func (a *application) "+name):]
+		if body = body[:strings.Index(body[1:], "\nfunc ")]; !strings.Contains(body, "a.rolledBack(") {
+			t.Errorf("%s must ask for a roll back itself", name)
+		}
+	}
+}

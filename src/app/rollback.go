@@ -948,6 +948,17 @@ func rbRunsFor(list []rbRecord, running, hyperVID string) error {
 	return nil
 }
 
+// rbDoneFor says that a new VM was rolled back after its cutover began, or
+// nil. A roll back before that belongs to an earlier cutover of the same VM.
+func rbDoneFor(list []rbRecord, hyperVID string, cutover time.Time) error {
+	for index := range list {
+		if rec := &list[index]; hyperVID != "" && rec.New.Kind == "hyperv" && strings.EqualFold(rec.New.ID, hyperVID) && rec.State == rbStateDone && rec.Finished.After(cutover) {
+			return errors.New(rec.Name + " was rolled back to its old VM")
+		}
+	}
+	return nil
+}
+
 // rbNewVMBusy says what still works on the new VM and ends with a start of
 // it, so a roll back waits for it (rule 602), or "".
 func rbNewVMBusy(rec rbRecord, fixups []guestFixStatus, checkpoints []tcRecord) string {

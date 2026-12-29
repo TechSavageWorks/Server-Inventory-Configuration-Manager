@@ -256,6 +256,8 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			ended := rbRun(ctx, started, options, &rbWindowsOps{a: a}, log)
 			if started.New.Kind == "hyperv" && ended.State == rbStateFailed {
 				a.fixups.Release(started.New.ID, true)
+			} else if started.New.Kind == "hyperv" {
+				a.cutovers.RolledBack(started.New.ID)
 			}
 			if ended.State == rbStateDone && ended.New.Kind == "hyperv" && ended.New.ID != "" {
 				// The new VM is off: its first-start checkpoint is applied,
@@ -355,6 +357,27 @@ func (a *application) rollingBack(hyperVID string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return rbRunsFor(a.rollback.list, a.rollback.running, hyperVID)
+}
+
+// rollbackEnded says that a new VM was rolled back and that the roll back is
+// over, so nothing needs to wait for the VM any more (rule 604).
+func (a *application) rollbackEnded(hyperVID string) bool {
+	return a.fixups.Held(hyperVID) && a.rollingBack(hyperVID) == nil
+}
+
+// rolledBack refuses what may only be done while the new VM is the server:
+// DNS changes and scripts after the cutover that began at cutover (rule 604).
+func (a *application) rolledBack(hyperVID string, cutover time.Time) error {
+	if err := a.rollingBack(hyperVID); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	why := rbDoneFor(a.rollback.list, hyperVID, cutover)
+	a.mu.Unlock()
+	if why == nil && a.fixups.Held(hyperVID) {
+		why = errors.New("the VM was rolled back to its old VM")
+	}
+	return why
 }
 
 type rbWindowsOps struct{ a *application }
