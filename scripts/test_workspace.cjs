@@ -15801,7 +15801,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await viaTask(f,'#sqPane [data-sq-act="rollback"]');await f.page.waitForFunction(()=>document.querySelector('#sqCutForm').open);
   assert.match(await f.page.locator('#sqCutWho').textContent(),/Billing/);assert(!/Payroll/.test(await f.page.locator('#sqCutWho').textContent()),'the window names only the database of the details');
   await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#sqCutForm').open);
-  await sqName('Billing');assert.deepEqual(await qPlan.locator('[data-sq-row="q1"]:checked').evaluateAll(n=>n.map(x=>x.getAttribute('data-sq-dbname'))),['Payroll'],'the window gives the ticks back');
+  await sqName('Billing');
+  // The ticks come back with the dialog's close event, which follows after it reads as closed.
+  await f.page.waitForFunction(()=>document.querySelector('[data-sq-row="q1"][data-sq-dbname="Payroll"]').checked,null,{timeout:10000});
+  assert.deepEqual(await qPlan.locator('[data-sq-row="q1"]:checked').evaluateAll(n=>n.map(x=>x.getAttribute('data-sq-dbname'))),['Payroll'],'the window gives the ticks back');
   await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').uncheck();await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').check();await sqName('Payroll');
   await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Billing"]').check();
   await f.page.waitForFunction(()=>/2 databases selected/.test(document.querySelector('#sqPane .dp-title').textContent));
