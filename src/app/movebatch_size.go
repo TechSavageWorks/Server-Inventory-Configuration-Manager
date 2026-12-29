@@ -313,6 +313,34 @@ func mbHyperVPlanFor(m vmMachine, vm *mbVM, networks []vmNetwork, options vmHype
 	return plan, err
 }
 
+// mbSizeNotes says whether the VM the host created has the size chosen in
+// the plan. made.MadeSize is what the host reported, never what the plan
+// asked for, so a size lost on the way is found (rule 624).
+func mbSizeNotes(m vmMachine, chosen *mbSize, made *vmHyperVPlan) []string {
+	if chosen.empty() || made == nil {
+		return []string{}
+	}
+	want := mbSizeText(m, chosen)
+	var memory, min, max int64
+	var cpus, dynamic int
+	if n, err := fmt.Sscan(made.MadeSize, &memory, &cpus, &dynamic, &min, &max); err != nil || n != 5 {
+		return []string{"The host did not report the size of the new VM. Compare it in Hyper-V Manager with the size chosen in the plan: " + want + "."}
+	}
+	sized, dyn := mbSized(m, chosen)
+	same := memory>>20 == sized.MemoryMB+sized.MemoryMB%2 && cpus == max1(sized.CPUs) && (dynamic == 1) == (dyn != nil)
+	if same && dyn != nil {
+		same = min>>20 == dyn.MinMB && max>>20 == dyn.MaxMB
+	}
+	if same {
+		return []string{"Checked on the host: the new VM has the size chosen in the plan, " + want + "."}
+	}
+	got := fmt.Sprintf("%s of memory and %d processors", vmMemText(memory>>20), cpus)
+	if dynamic == 1 {
+		got = fmt.Sprintf("%s of memory at startup (dynamic, %s to %s) and %d processors", vmMemText(memory>>20), vmMemText(min>>20), vmMemText(max>>20), cpus)
+	}
+	return []string{"Check the size of the new VM: the plan asks for " + want + ", but it has " + got + ". Shut the new VM down, then set its size in Hyper-V Manager."}
+}
+
 // VMFor returns a copy of a plan VM and the plan's server.
 func (r *mbRunner) VMFor(id, vmID string) (string, mbVM, error) {
 	r.mu.Lock()
