@@ -403,6 +403,8 @@ function Get-RobocopyPace {
     param([int]$Mbps, [bool]$IoRate)
     if ($IoRate -and $Mbps -ge 5) { return @('/MT:4', ('/IORATE:' + [int64][Math]::Floor($Mbps * 1000000 / 8 / 1024) + 'K')) }
     $blockKB = 64; if ($IoRate) { $blockKB = 256 }
+    # Below one millisecond there is no gap to give; one thread is the limit.
+    if ($blockKB * 8.192 / $Mbps -lt 1) { return @() }
     return @('/IPG:' + [int][Math]::Ceiling($blockKB * 8.192 / $Mbps))
 }
 
@@ -726,7 +728,7 @@ function Invoke-SyncShares {
             if ($Label -eq 'Copy' -and $mbps -gt 0) {
                 $pace = @(Get-RobocopyPace -Mbps $mbps -IoRate (Test-RobocopyIoRate))
                 $options = @($options | Where-Object { $_ -notlike '/MT:*' }) + $pace
-                Write-Log 'INFO' ($name + (': copying at no more than about {0} Mbps ({1}) to protect the production network.' -f $mbps, ($pace -join ' ')))
+                Write-Log 'INFO' ($name + (': copying at no more than about {0} Mbps ({1}) to protect the production network.' -f $mbps, $(if ($pace.Count) { $pace -join ' ' } else { 'one file at a time' })))
             }
             $code = Invoke-RobocopyRun -From $from -To $dest -Options $options -LogPath $log -ShareName $name -ExpectedFiles ([uint64]$share.expectedFiles)
             $item.exitCode = $code

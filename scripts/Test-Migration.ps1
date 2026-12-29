@@ -216,7 +216,7 @@ foreach ($case in @(@(25, $false), @(3000, $false), @(25, $true), @(4, $true), @
     $watch = [Diagnostics.Stopwatch]::StartNew()
     & robocopy.exe ('\\' + $env:COMPUTERNAME + '\' + ($paceFrom -replace '^(.):', '$1$')) $paceTo '/MIR' '/COPYALL' '/B' '/R:0' '/NP' @pace | Out-Null
     $code = $LASTEXITCODE; $rate = $size * 8 / 1e6 / $watch.Elapsed.TotalSeconds
-    Assert ($code -eq 1 -and (Get-Item -LiteralPath (Join-Path $paceTo 'a.bin')).Length -eq $size) ('Robocopy accepts ' + ($pace -join ' ') + ' and copies: ' + $rate.ToString('0.0') + ' Mbps with a limit of ' + $case[0])
+    Assert ($code -eq 1 -and (Get-Item -LiteralPath (Join-Path $paceTo 'a.bin')).Length -eq $size) ('Robocopy accepts "' + ($pace -join ' ') + '" and copies: ' + $rate.ToString('0.0') + ' Mbps with a limit of ' + $case[0])
     if ($case[1]) { Assert ($rate -le $case[0] * 1.25) ('The limit of ' + $case[0] + ' Mbps is kept') }
 }
 $refusedLog = Join-Path $OutputDirectory 'refused.log'
