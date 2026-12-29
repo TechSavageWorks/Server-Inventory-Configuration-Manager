@@ -391,6 +391,9 @@ func vmIdentityApplyScript(name, id string, old vmMachine, remote bool) string {
 		adapter := fmt.Sprintf("Network Adapter %d", index+1)
 		what := "MAC address of " + adapter
 		line("$nic = Hyper-V\\Get-VMNetworkAdapter -VM $vm -Name %s -ErrorAction SilentlyContinue | Select-Object -First 1", vmPSQuote(adapter))
+		if own := vmOwnAdapterName(old, index); own != "" {
+			line("if (-not $nic) { $nic = Hyper-V\\Get-VMNetworkAdapter -VM $vm -Name %s -ErrorAction SilentlyContinue | Select-Object -First 1 }", vmPSQuote(own))
+		}
 		line("if (-not $nic) { "+report+" }", "'"+vmIdentityFailed+" "+what+": the VM has no adapter by that name (only adapters this application created are matched)'")
 		line("elseif (-not $nic.DynamicMacAddressEnabled -and [string]$nic.MacAddress -eq %s) { "+report+" }", vmPSQuote(mac), "'"+vmIdentityKept+" "+what+" "+mac+" (already set)'")
 		line("else { try { Hyper-V\\Set-VMNetworkAdapter -VMNetworkAdapter $nic -StaticMacAddress %s; "+report+" } catch { "+report+" } }", vmPSQuote(mac), "'"+vmIdentityKept+" "+what+" "+mac+"'", "'"+vmIdentityFailed+" "+what+": ' + $_.Exception.Message")

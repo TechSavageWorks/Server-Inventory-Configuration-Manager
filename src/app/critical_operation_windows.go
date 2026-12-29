@@ -32,6 +32,7 @@ var criticalSteps = map[string]criticalStep{
 	"bootTick":                    {text: "A returned server is being checked after its restart"},
 	"checkActivationLater":        {text: "Windows activation is being checked in a moved VM"},
 	"cxRunAfter":                  {text: "The steps after a VM's cutover are running"},
+	"fixHypervOldVM":              {text: "The old Hyper-V VM of a finished move is being shut down or kept from starting"},
 	"fixPlanOldVM":                {text: "The old VM of a finished move is being renamed or disconnected"},
 	"fmOpenPermanent":             {text: "A moved server is being set up to finish its move"},
 	"handleAlerts":                {text: "A Save as box is open"},

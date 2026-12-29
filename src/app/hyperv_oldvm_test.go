@@ -1,0 +1,59 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// The Hyper-V lab, 2026-12-29: the old VM of a cutover made with 3.6.129
+// started again with its host, beside the new one, and nothing said so.
+func TestOldHyperVVMThatComesBackIsNamed(t *testing.T) {
+	now := time.Date(2026, 12, 29, 20, 0, 0, 0, time.UTC)
+	off := vmOldVMRead{Name: "APP01", PowerState: "poweredOff", Source: vmSourceHyperV}
+	starts, runs := off, off
+	starts.StartsAlways = true
+	runs.StartsAlways, runs.PowerState = true, "poweredOn"
+	if r := hypervOldVMReport(off, now); len(r.Lines) != 0 || r.Fix != "" || r.Pending {
+		t.Errorf("an old VM that stays off gets %+v", r)
+	}
+	if r := hypervOldVMReport(vmOldVMRead{Missing: true, Source: vmSourceHyperV}, now); len(r.Lines) != 0 || !r.Missing {
+		t.Errorf("a deleted old VM gets %+v", r)
+	}
+	if r := hypervOldVMReport(starts, now); r.Fix != hypervOldVMStartFix || !strings.Contains(r.Lines[0].Text, "starts by itself when its old host restarts") {
+		t.Errorf("got %+v", r)
+	}
+	if r := hypervOldVMReport(runs, now); r.Fix != hypervOldVMRunningFix || !strings.Contains(r.Lines[0].Text, "runs again on its old host") {
+		t.Errorf("got %+v", r)
+	}
+
+	vm := &mbVM{Name: "APP01", Source: vmSourceHyperV, State: mbDone, CutOver: now.Add(-60 * 24 * time.Hour)}
+	if !mbOldVMDue(&mbPlan{Settings: mbSettings{KeepSourceName: true}}, vm, now) {
+		t.Error("the old VM of an older cutover is not read")
+	}
+	report := hypervOldVMReport(starts, now)
+	vm.OldVM = &report
+	if mbOldVMDue(&mbPlan{}, vm, now.Add(29*time.Minute)) || !mbOldVMDue(&mbPlan{}, vm, now.Add(31*time.Minute)) {
+		t.Error("the old VM is not read every 30 minutes")
+	}
+	row := asPlanRow(mbPlanView{}, mbVMView{mbVM: *vm}, now)
+	if row.State != asCutOver || !strings.Contains(row.Attention, "starts by itself") {
+		t.Errorf("the row says %q in state %s", row.Attention, row.State)
+	}
+	vm.RolledBack = &mbRollback{At: now}
+	if mbOldVMDue(&mbPlan{}, vm, now.Add(time.Hour)) || hypervOldVMWarning(vm) != "" {
+		t.Error("after a roll back the old VM is the one in use")
+	}
+	if !hypervOldVMTry("test|vm", now) || hypervOldVMTry("test|vm", now.Add(time.Minute)) || !hypervOldVMTry("test|vm", now.Add(time.Hour)) {
+		t.Error("a host that does not answer is asked every minute")
+	}
+}
+
+func TestWholeReadsOfAnOldVersionNameTheVersion(t *testing.T) {
+	tracking := &hypervTracking{tracker: struct{ hypervTracker }{}, off: true, old: "5.0"}
+	_, why := tracking.limitFor(hypervDiskRef{Path: `D:\a.vhdx`}, nil)
+	vm := &mbVM{Source: vmSourceHyperV, LastMode: "full", Rounds: 1, LastWhy: why}
+	if !strings.Contains(why, "it has 5.0") || !vm.readsWhole() {
+		t.Errorf("got %q", why)
+	}
+}

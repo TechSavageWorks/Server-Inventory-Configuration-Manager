@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.131 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.131](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.131) | [52607873739](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52607873739) | `b8a77df3bec494ae828ee203b7c69ca7065144fb89af66be36c26e207ac8129c` |
+
+3.6.131 was published 2026-12-29 at 20:42 UTC from commit `a989879` (54,564,144 bytes). The update feed gave the version and the downloaded file had the checksum above. The Hyper-V lab passed Dynamic Memory and the size window on the signed preview, between current hosts. It also found that an old VM set to start always keeps that after its cutover; 3.6.133 changes that.
+
 ## 3.6.130 published verification
 
 | Version | Release run | SHA-256 |

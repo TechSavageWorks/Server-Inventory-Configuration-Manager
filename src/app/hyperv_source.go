@@ -184,6 +184,8 @@ type hypervDiskReport struct {
 	FileSize         int64  `json:"fileSize"`
 	ParentPath       string `json:"parentPath"`
 	Error            string `json:"error"`
+	// Boot is its place in the firmware's start order, from 1 (0: unknown).
+	Boot int `json:"boot"`
 }
 
 type hypervNICReport struct {
@@ -495,7 +497,7 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 					vm.GuestID = "windows"
 				}
 			}
-			bootSet := false
+			bootSet, startDisk := false, hypervStartDisk(source)
 			for index, disk := range source.Disks {
 				if disk.FrozenPath != "" {
 					// A copy's or a backup's checkpoint is open now and gone soon.
@@ -520,7 +522,7 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 				if disk.Error != "" {
 					inventory.Warnings = append(inventory.Warnings, source.Name+": "+disk.Path+": "+disk.Error)
 				}
-				if !bootSet && ((source.Generation < 2 && strings.EqualFold(disk.Controller, "IDE")) || source.Generation >= 2) {
+				if !bootSet && ((source.Generation < 2 && strings.EqualFold(disk.Controller, "IDE")) || (source.Generation >= 2 && (startDisk < 0 || startDisk == index))) {
 					entry.BootCandidate, bootSet = true, true
 				}
 				if entry.Datastore != "" {
@@ -647,6 +649,19 @@ func hypervAddressList(nic hypervNICReport) []string {
 }
 
 // hypervNICFrom is one adapter of a Hyper-V VM as the inventory shows it.
+// hypervStartDisk is the disk a generation 2 VM tries first when it starts
+// (rule 635), or -1 when the host did not say. An entry of the firmware for a
+// file, such as Windows Boot Manager, names no disk.
+func hypervStartDisk(vm hypervVMReport) int {
+	first := -1
+	for index, disk := range vm.Disks {
+		if disk.Boot > 0 && (first < 0 || disk.Boot < vm.Disks[first].Boot) {
+			first = index
+		}
+	}
+	return first
+}
+
 func hypervNICFrom(nic hypervNICReport, index int) vmNIC {
 	kind := "Synthetic"
 	if nic.Legacy {

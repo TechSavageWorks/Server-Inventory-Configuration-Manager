@@ -83,7 +83,7 @@ func TestHyperVSettingsAreTakenOver(t *testing.T) {
 }
 
 func TestHyperVDefaultsNeedNothing(t *testing.T) {
-	vm := vmMachine{Source: vmSourceHyperV, Kept: &hypervKept{StartAction: 3, StopAction: 3, CPULimit: 100000, CPUWeight: 100}, NICs: []vmNIC{{Label: "LAN", Kept: &hypervKeptPort{}}}}
+	vm := vmMachine{Source: vmSourceHyperV, Kept: &hypervKept{StartAction: 3, StopAction: 3, CPULimit: 100000, CPUWeight: 100}, NICs: []vmNIC{{Label: "Network Adapter", Kept: &hypervKeptPort{}}}}
 	if items := hypervKeptItems(vm, false, false); len(items) != 0 {
 		t.Errorf("defaults are set again: %+v", items)
 	}
@@ -136,5 +136,56 @@ func TestKeptSettingsOfNowReplaceOlderOnes(t *testing.T) {
 	got := fields.inventory.VMs[0]
 	if got.Kept == nil || got.Kept.StartDelay != 45 || got.NICs[0].Kept == nil || !got.NICs[0].Kept.MACSpoofing || got.NICs[1].Kept != nil || len(got.NotCarried) != 2 || old.NICs[0].Kept != nil {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// The Hyper-V lab, 2026-12-29: a VM that starts from its second disk got the
+// first one as the start disk of its new host.
+func TestStartDiskComesFromTheFirmware(t *testing.T) {
+	disks := func(order ...int) hypervVMReport {
+		vm := hypervVMReport{Generation: 2}
+		for _, boot := range order {
+			vm.Disks = append(vm.Disks, hypervDiskReport{Boot: boot})
+		}
+		return vm
+	}
+	for want, vm := range map[int]hypervVMReport{1: disks(3, 2), 0: disks(1, 4), 2: disks(0, 5, 3), -1: disks(0, 0)} {
+		if got := hypervStartDisk(vm); got != want {
+			t.Errorf("start disk %d, want %d of %+v", got, want, vm.Disks)
+		}
+	}
+	plan, err := vmHyperVPlanFor(vmMachine{Name: "APP01", Source: vmSourceHyperV, Firmware: "efi", CPUs: 1, MemoryMB: 1024, Disks: []vmDisk{{Label: "1"}, {Label: "2", BootCandidate: true}}}, nil,
+		vmHyperVOptions{Disks: []string{`D:\data.vhdx`, `D:\system.vhdx`}})
+	if err != nil || plan.Disks[0] != `D:\system.vhdx` {
+		t.Errorf("got %+v, %v", plan, err)
+	}
+}
+
+func TestAdapterNamesAreTakenOverLast(t *testing.T) {
+	vm := keptVM(t)
+	vm.NICs[0].Kept.DeviceNaming = true
+	vm.NICs[1].Kept = &hypervKeptPort{}
+	vm.Kept.Checkpoints = 5
+	items := hypervKeptItems(vm, false, false)
+	if n := len(items); items[n-1].Key != "name2" || items[n-2].Key != "name1" || !strings.Contains(items[n-1].Set, "-NewName 'Backup'") {
+		t.Errorf("the names are not last: %+v", items)
+	}
+	all := ""
+	for _, item := range items {
+		all += item.Key + " "
+	}
+	if !strings.Contains(all, "naming1 ") || !strings.Contains(strings.Join(hypervNotCarried(vm), ", "), "the checkpoint type Standard") {
+		t.Errorf("got %s, not carried %v", all, hypervNotCarried(vm))
+	}
+	if script := vmIdentityApplyScript("APP01", "", vm, false); !strings.Contains(script, "-Name 'LAN'") {
+		t.Error("the MAC addresses are not set again on a renamed adapter")
+	}
+	vm.NICs[1].Label = "lan"
+	if vmOwnAdapterName(vm, 0) != "" || vmOwnAdapterName(vm, 1) != "" {
+		t.Error("a name used twice is taken over")
+	}
+	vm.NICs[1].Label = "Network Adapter"
+	if vmOwnAdapterName(vm, 1) != "" {
+		t.Error("the default name is taken over")
 	}
 }
