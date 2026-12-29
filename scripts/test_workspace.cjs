@@ -5657,6 +5657,27 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert(f.planCalls.some(c=>c.body.action==='checkOldVM'),'Check again reads it again');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A cut-over Hyper-V VM names an old VM that runs again or still starts by itself, and shuts it down only after a question',async()=>{const f=await fixture(browser);try{
+  const old=(powerState,fix,text)=>({checked:'2026-12-29T20:00:00Z',name:'APP01',powerState,source:'hyperv',pending:!!fix,fix,lines:fix?[{text,warn:true}]:[]});
+  const vm={id:'vm-app01',name:'APP01',source:'hyperv',wave:1,state:'done',seeded:true,failures:0,hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:'2026-12-28T08:45:00Z',notes:['The old VM no longer starts with its host.'],oldVM:old('poweredOff','Stop the old VM from starting by itself','The old VM APP01 is off, but it starts by itself when its old host restarts.')};
+  f.plans.plans=[{id:'p8',name:'Wave 1',server:'hvold01.example.com',paused:false,settings:{},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[vm]}];
+  await vmwareConnected(f);f.state.vmware.fixups=[];await goPlanVms(f);
+  const pane=f.page.locator('#asPane'),step=pane.locator('[data-ac-step="oldvm"]'),box=f.page.locator('#cfmDialog');await step.waitFor({state:'visible'});
+  assert.equal(await step.getAttribute('data-ac-state'),'warn');assert((await step.textContent()).includes('starts by itself when its old host restarts'));
+  await pane.locator('[data-ac-oldvm="APP01"]').click();for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='oldvm');i++){await f.page.waitForTimeout(100);}
+  assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm').length,1);
+  vm.oldVM=old('poweredOn','Shut the old VM down','The old VM APP01 runs again on its old host.');
+  await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="oldvm"]');return x&&x.getAttribute('data-ac-state')==='fail';},null,{timeout:15000});
+  await pane.locator('[data-ac-oldvm="APP01"]').click();await box.waitFor({state:'visible'});const asked=await box.innerText();assert(asked.includes('only when people work on the new VM APP01')&&asked.includes('Its disks are kept'),asked);
+  assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm').length,1,'nothing before the answer');
+  const tick=box.locator('[type=checkbox]');if(await tick.count()&&await tick.first().isVisible()){await tick.first().check();}
+  await box.locator('button',{hasText:'Shut the old VM down'}).click();
+  for(let i=0;i<50&&f.planCalls.filter(c=>c.body.action==='oldvm').length<2;i++){await f.page.waitForTimeout(100);}
+  assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm'&&c.body.vmIds[0]==='vm-app01').length,2);
+  // Nothing wrong: the row keeps what the cutover wrote about the old VM.
+  vm.oldVM=old('poweredOff','','');await f.page.waitForFunction(()=>!document.querySelector('#asPane [data-ac-oldvm]'),null,{timeout:15000});
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('A cut-over Proxmox VM shows its old VM renamed MIGRATED-DO-NOT-POWER-ON',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p9',name:'Proxmox wave',server:'pve1.example.com',paused:false,settings:{disconnectSource:true},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[
    {id:'100',name:'APP01',wave:1,state:'done',seeded:true,failures:0,hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:'2026-12-09T03:30:00Z',
@@ -9723,6 +9744,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await openSize();await f.page.locator('#szCpus').fill('4');assert.deepEqual(await saveSize(),{memoryMB:0,cpus:4,dynamic:false},'only processors: the memory stays its own');
   await openSize();await f.page.locator('#szDynamic').uncheck();assert.deepEqual(await saveSize(),{memoryMB:1024,cpus:0,dynamic:false},'a fixed amount is named');
   await openSize();await f.page.locator('#szMax').fill('4');assert.deepEqual(await saveSize(),{memoryMB:1024,cpus:0,dynamic:true,minMB:512,maxMB:4096});
+  // 640 MB is shown as 0.63 GB, and stays 640 MB (rule 635).
+  f.plans.answers.sizeInfo.source.memoryMB=640;await f.page.locator('[data-mp-size="vm-b"]').click();await f.page.waitForFunction(()=>document.querySelector('#szMemory').value==='0.63'&&document.querySelector('#szDynamic').checked,null,{timeout:15000});
+  await f.page.locator('#szDynamic').uncheck();assert.deepEqual(await saveSize(),{memoryMB:640,cpus:0,dynamic:false},'an amount that was not changed stays exact');
  }finally{await f.close();}});
  await check('Migration plans: a checkpoint an earlier copy left is removed only after a question, and the copy starts again',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'hvold01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,failed:1},vms:[

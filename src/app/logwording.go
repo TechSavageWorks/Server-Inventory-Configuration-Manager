@@ -133,7 +133,7 @@ func (o *vmOnceLog) Clear(key string) {
 // last read is kept.
 func oldVMReadFailureText(server string, noSignIn bool, err error) string {
 	if noSignIn {
-		return vmBackgroundLine("old VM check", "vCenter or ESXi "+server+" is not signed in, or is retired; the old VMs' last read is kept and this is not tried again until it is signed in.")
+		return vmBackgroundLine("old VM check", server+" is not connected in Discovery, or is retired; the old VMs' last read is kept and this is not tried again until it is connected.")
 	}
 	return vmBackgroundLine("old VM check", fmt.Sprintf("the old VMs on %s could not be read again: %v. Their last read is kept.", server, err))
 }

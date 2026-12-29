@@ -327,10 +327,11 @@ func (t *mbHostTarget) Round(ctx context.Context, plan *mbPlan, vm *mbVM, cutove
 	connect := a.vmware.connectFor(plan.Server)
 	a.mu.Unlock()
 	board, prefix := a.moveProgress(ctx, m, folder)
-	result, err := a.runMoveRound(ctx, inventory, m, connect,
-		vmMoveRequest{VMID: m.ID, Name: m.Name, Datacenter: m.Datacenter, CopyFolder: folder, Quiesce: mbSettingsFor(plan.Settings, vm).Quiesce, Cutover: cutover, EjectMedia: mbSettingsFor(plan.Settings, vm).EjectMedia, RemoveLeftover: vm.DropCheckpoint,
-			RecordFolder: filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(plan.Server)), "Move"), Throttle: throttle, Stage: vmStageFrom(ctx),
-			Progress: func(disk string, p vmCopyProgress) { board(disk, p); progress(disk, p) }}, log)
+	request := mbRoundRequest(plan, vm, m, cutover)
+	request.CopyFolder, request.Throttle, request.Stage = folder, throttle, vmStageFrom(ctx)
+	request.RecordFolder = filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(plan.Server)), "Move")
+	request.Progress = func(disk string, p vmCopyProgress) { board(disk, p); progress(disk, p) }
+	result, err := a.runMoveRound(ctx, inventory, m, connect, request, log)
 	a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), err == nil && cutover)
 	if result != nil && result.ShutDown {
 		a.mu.Lock()
@@ -1203,6 +1204,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			return
 		}
 		if err = a.fixPlanOldVM(input.ID, input.VMIDs[0]); err != nil {
+			if m, ok := err.(*userMsg); ok {
+				writeUserError(response, http.StatusBadRequest, m)
+				return
+			}
 			fail(http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
 			return
 		}

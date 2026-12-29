@@ -470,12 +470,17 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 // over its administrative share with the connected account, or through the
 // receiver on the node.
 func (a *application) hvRemoteMoveRun(ctx context.Context, hv hvRemoteRuntime, vm vmMachine, node, copyLocal, copyAdmin string, cutover, quiesce, eject bool, need uint64, useReceiver bool, link vmReceiverLink, receiverNames []string, shown string, options vmConnectOptions, log func(string)) (*vmMoveResult, error) {
-	return a.hvRemoteRound(ctx, hv, vm, node, copyLocal, copyAdmin, cutover, quiesce, eject, need, useReceiver, link, receiverNames, shown, options, nil, nil, log)
+	return a.hvRemoteRound(ctx, hv, vm, node, copyLocal, copyAdmin,
+		vmMoveRequest{VMID: vm.ID, Name: vm.Name, Datacenter: vm.Datacenter, Quiesce: quiesce, Cutover: cutover, EjectMedia: eject},
+		need, useReceiver, link, receiverNames, shown, options, nil, nil, log)
 }
 
 // hvRemoteRound is hvRemoteMoveRun with a bandwidth limit and a second
-// progress callback, for migration plans run from an admin computer.
-func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm vmMachine, node, copyLocal, copyAdmin string, cutover, quiesce, eject bool, need uint64, useReceiver bool, link vmReceiverLink, receiverNames []string, shown string, options vmConnectOptions, throttle *vmThrottle, extra func(string, vmCopyProgress), log func(string)) (*vmMoveResult, error) {
+// progress callback, for migration plans run from an admin computer. request
+// carries the VM's choices (mbRoundRequest); the route's own parts are added
+// here.
+func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm vmMachine, node, copyLocal, copyAdmin string, request vmMoveRequest, need uint64, useReceiver bool, link vmReceiverLink, receiverNames []string, shown string, options vmConnectOptions, throttle *vmThrottle, extra func(string, vmCopyProgress), log func(string)) (*vmMoveResult, error) {
+	cutover := request.Cutover
 	if cutover {
 		// Read the host again before the guest is shut down: a VM made
 		// there since connecting, or a node gone down, stops the cutover
@@ -497,7 +502,8 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		}
 		a.mu.Unlock()
 	}
-	request := vmMoveRequest{VMID: vm.ID, Name: vm.Name, Datacenter: vm.Datacenter, Quiesce: quiesce, Cutover: cutover, EjectMedia: eject, RecordFolder: filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(options.Server)), "Move"), Stage: vmChainStage(a.moveStage, vmStageFrom(ctx))}
+	request.RecordFolder = filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(options.Server)), "Move")
+	request.Stage = vmChainStage(a.moveStage, vmStageFrom(ctx))
 	progress, prefix := a.moveProgress(ctx, vm, shown)
 	request.Progress = progress
 	if extra != nil {

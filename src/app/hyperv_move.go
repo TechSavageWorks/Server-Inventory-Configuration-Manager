@@ -49,8 +49,11 @@ type hypervDiskRef struct {
 }
 
 type hypervVMState struct {
-	Name        string   `json:"name"`
-	PowerState  string   `json:"powerState"`
+	Name       string `json:"name"`
+	PowerState string `json:"powerState"`
+	Version    string `json:"version"`
+	// StartAction 4 is automatic start "Always".
+	StartAction int      `json:"startAction"`
 	Checkpoints []string `json:"checkpoints"`
 	// Own are the checkpoints with this application's name.
 	Own   []hypervOwnCheckpoint `json:"own"`
@@ -176,6 +179,9 @@ type hypervTracking struct {
 	tag string
 	// why explains, for the log, why disks are read in full.
 	why string
+	// old is the VM's configuration version when Hyper-V tracks nothing for
+	// it, whether it runs or not (rule 636).
+	old string
 	// off is set when the VM is off, so this round keeps no reference point.
 	off bool
 }
@@ -188,6 +194,8 @@ func (t *hypervTracking) limitFor(disk hypervDiskRef, state *vmCopyState) (strin
 		return "", "this host offers no Hyper-V change tracking"
 	case t.why != "":
 		return "", t.why
+	case t.record == nil && t.old != "":
+		return "", "Hyper-V keeps no change tracking for this VM: that needs configuration version 6.2 or later (Windows Server 2016), and it has " + t.old
 	case t.record == nil && t.off:
 		return "", "the VM is off, and Hyper-V keeps a change tracking reference point only while a VM runs"
 	case t.record == nil:
@@ -308,6 +316,9 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 	}
 	disks := state.Disks
 	tracking := &hypervTracking{vmID: request.VMID}
+	if hypervReadsWhole(vmMachine{Source: vmSourceHyperV, ConfigVersion: state.Version}) {
+		tracking.old = state.Version
+	}
 	if tracker, ok := host.(hypervTracker); ok && request.TrackFolder != "" {
 		tracking.tracker = tracker
 		tracking.record = loadHypervRCTRecord(request.TrackFolder, request.VMID)
