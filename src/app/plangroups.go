@@ -264,6 +264,9 @@ type asPlanGroup struct {
 	// first (asStateRank).
 	Done  int    `json:"done"`
 	Worst string `json:"worst,omitempty"`
+	// WorstText names Worst when its own name would say too much: every
+	// failed row is a cutover that did not start (rule 593).
+	WorstText string `json:"worstText,omitempty"`
 	// Customer is the plan's customer or site when it has one.
 	Customer string `json:"customer,omitempty"`
 }
@@ -290,6 +293,7 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		index[g.ID] = len(out)
 		out = append(out, asPlanGroup{ID: g.ID, Name: g.Name, Kind: asGroupReplication})
 	}
+	otherFailed := map[string]bool{}
 	for i := range rows {
 		id := ""
 		switch rows[i].Kind {
@@ -328,8 +332,16 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		if g.Worst == "" || asStateRank(rows[i].State) < asStateRank(g.Worst) {
 			g.Worst = rows[i].State
 		}
+		if rows[i].State == asFailed {
+			otherFailed[id] = otherFailed[id] || !mbCutoverNotStarted(rows[i].Reason)
+		}
 		if g.Customer == "" {
 			g.Customer = rows[i].Customer
+		}
+	}
+	for i := range out {
+		if other, failed := otherFailed[out[i].ID]; failed && !other && out[i].Worst == asFailed {
+			out[i].WorstText = "Cutover did not start"
 		}
 	}
 	return out

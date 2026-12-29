@@ -225,6 +225,7 @@ func TestAnAdapterAddedAfterTheReadIsNotLost(t *testing.T) {
 	if got := strings.Join(hardwareChanges(vmMachine{CPUs: 2, MemoryMB: 512}, changed), "; "); got != "its memory is now 6.0 GB, not 512 MB; it now has 4 processors, not 2" {
 		t.Errorf("changes: %q", got)
 	}
+	vm.ReadCPUs, vm.ReadMemoryMB = 2, 512
 	if now := hypervGuestNow(vm, hypervGuestReport{PowerState: "poweredOff"}); now.CPUs != 4 || now.MemoryMB != 6144 || len(hardwareChanges(vm, now)) != 0 {
 		t.Errorf("a host that doesn't say changes the hardware: %+v", now)
 	}
@@ -233,7 +234,7 @@ func TestAnAdapterAddedAfterTheReadIsNotLost(t *testing.T) {
 	if err != nil || len(plan.Adapters) != 2 || plan.Adapters[0].Switch != "External" || plan.Adapters[1].Switch != "" || plan.Adapters[1].MAC != "" {
 		t.Fatalf("plan: %+v, %v", plan, err)
 	}
-	if notes := strings.Join(plan.CreationNotes("", t.TempDir()), "\n"); !strings.Contains(notes, "(Backup) that was added after its host was last read") {
+	if notes := strings.Join(plan.CreationNotes("", t.TempDir()), "\n"); !strings.Contains(notes, "(Backup) that was added after its host was last read") || !strings.Contains(notes, "its memory is now 6.0 GB, not 512 MB, and it now has 4 processors, not 2") {
 		t.Errorf("the notes don't name it: %s", notes)
 	}
 }

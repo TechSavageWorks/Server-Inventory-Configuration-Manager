@@ -301,6 +301,9 @@ func (v *vmConnFields) setHardware(vmID string, now vmMachine, added []vmNIC) {
 	for _, inventory := range v.inventories() {
 		for index := range inventory.VMs {
 			if vm := &inventory.VMs[index]; vm.ID == vmID {
+				if vm.ReadCPUs == 0 && vm.ReadMemoryMB == 0 {
+					vm.ReadCPUs, vm.ReadMemoryMB = vm.CPUs, vm.MemoryMB
+				}
 				vm.CPUs, vm.CoresPerSocket, vm.MemoryMB, vm.DynamicMemory = now.CPUs, now.CoresPerSocket, now.MemoryMB, now.DynamicMemory
 				fresh := guestAddedNICs(vm.NICs, append(append([]vmNIC{}, vm.NICs...), added...))
 				vm.NICs = append(append([]vmNIC{}, vm.NICs...), fresh...)
