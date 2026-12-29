@@ -68,12 +68,15 @@ type ffWizard struct {
 	srcSign, tgtSign                 *installSignIn
 	stepper                          *ui.Stepper
 	body                             *ui.Box
-	scroll                           *ui.Scroll
-	foot                             *ui.WizardFooter
-	back, next                       *ui.Button
-	count                            *ui.Label
-	addNote                          *ui.Label
-	saved                            bool
+	// addPath is the folder path being typed, kept when the step is drawn
+	// again (the old server's shares came in meanwhile).
+	addPath    string
+	scroll     *ui.Scroll
+	foot       *ui.WizardFooter
+	back, next *ui.Button
+	count      *ui.Label
+	addNote    *ui.Label
+	saved      bool
 }
 
 // OpenWizard is ffWizardOpen: j is the job to change, nil for a new one.
@@ -643,14 +646,16 @@ func (wz *ffWizard) folders() []ui.Widget {
 	out = append(out, tbl)
 	wz.addNote = formHelp("")
 	wz.addNote.Hidden = true
-	addF, add := wz.field("Add a folder by its path on the old server", "", `D:\Data\Projects`, false, func(string) {})
+	addF, add := wz.field("Add a folder by its path on the old server", wz.addPath, `D:\Data\Projects`, false, func(v string) { wz.addPath = v })
 	addIt := func() {
+		wz.addPath = add.Value
 		p := strings.TrimRight(strings.TrimSpace(add.Value), `\`)
 		if !ffDrivePath.MatchString(p) {
 			wz.foot.Say(`Type a full folder path on the old server, such as D:\Data\Projects.`, true)
 			wz.f.relayout()
 			return
 		}
+		wz.addPath = ""
 		k := ffKey(p)
 		for _, c := range wz.list {
 			if c.key == k {

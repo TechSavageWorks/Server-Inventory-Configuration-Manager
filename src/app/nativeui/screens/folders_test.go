@@ -274,3 +274,53 @@ func TestReplicateFoldersUndoFirst(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// A path being typed in the wizard stays while the list is read again.
+func TestReplicateFoldersReadKeepsTypedPath(t *testing.T) {
+	f, u, q, _ := newFoldersTest(t)
+	j, _ := f.job("j1")
+	f.OpenWizard(&j, nil)
+	wz := f.wz
+	q.flush()
+	wz.step = 1
+	wz.render()
+	u.Layout()
+	var typed *ui.TextField
+	var walk func(ui.Widget)
+	walk = func(w ui.Widget) {
+		if tf, ok := w.(*ui.TextField); ok && tf.Placeholder == `D:\Data\Projects` {
+			typed = tf
+		}
+		for _, c := range w.Base().Children {
+			walk(c)
+		}
+	}
+	walk(wz.body)
+	if typed == nil {
+		t.Fatal("no field for a path")
+	}
+	q.drain(func() bool { return wz.discovered != "" && !wz.discovering })
+	typed = nil
+	walk(wz.body)
+	typed.SetValue(`E:\Drawings`)
+	typed.OnChange(typed.Value)
+	f.loaded = false
+	go f.load()
+	q.drain(func() bool { return f.loaded })
+	was := typed
+	typed = nil
+	walk(wz.body)
+	if typed != was || typed.Value != `E:\Drawings` {
+		t.Fatal("the read emptied the path being typed")
+	}
+	wz.render()
+	walk(wz.body)
+	if typed == was || typed.Value != `E:\Drawings` {
+		t.Fatal("drawing the step again emptied the path being typed")
+	}
+	typed.OnEnter()
+	walk(wz.body)
+	if typed.Value != "" || wz.list[len(wz.list)-1].item.Path != `E:\Drawings` {
+		t.Fatal("the folder was not added, or its path stayed in the box")
+	}
+}

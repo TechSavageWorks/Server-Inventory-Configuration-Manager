@@ -168,13 +168,16 @@ func (f *ReplicateFolders) load() {
 	err := f.api.Get(ctx, "/api/filejobs", &st)
 	f.onUI(func() {
 		f.loaded = true
+		was := f.this()
 		if err != nil {
 			f.loadErr = err.Error()
 		} else {
 			f.loadErr, f.state = "", &st
 		}
 		f.refresh()
-		if f.wz != nil {
+		// The wizard is built again only when this computer's name came in:
+		// a path being typed in it would be lost.
+		if f.wz != nil && f.this() != was {
 			f.wz.render()
 		}
 		f.relayout()
