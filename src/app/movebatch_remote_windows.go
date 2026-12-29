@@ -88,7 +88,7 @@ func (t *mbHostTarget) remoteDraft(plan *mbPlan, inventory *vmInventory, m vmMac
 			log(note)
 		}
 	}
-	options := vmHyperVOptions{Folder: vmLocal, Disks: disks, Switches: switches, KeepMAC: mbSettingsFor(plan.Settings, vm).KeepMAC, Start: mbSettingsFor(plan.Settings, vm).StartVMs, ClusterRole: mbSettingsFor(plan.Settings, vm).Cluster, KeepIdentity: !mbSettingsFor(plan.Settings, vm).NewIdentity, KeepTimeSync: mbSettingsFor(plan.Settings, vm).KeepTimeSync, Checkpoint: t.a.checkpointNewVMsFor(plan.Settings.Points),
+	options := vmHyperVOptions{Folder: vmLocal, Disks: disks, Switches: switches, KeepMAC: mbSettingsFor(plan.Settings, vm).KeepMAC, Start: mbSettingsFor(plan.Settings, vm).StartVMs, ClusterRole: mbSettingsFor(plan.Settings, vm).Cluster, KeepSettings: true, KeepIdentity: !mbSettingsFor(plan.Settings, vm).NewIdentity, KeepTimeSync: mbSettingsFor(plan.Settings, vm).KeepTimeSync, Checkpoint: t.a.checkpointNewVMsFor(plan.Settings.Points),
 		LeavePhysicalRDM: mbLeavesRDM(vm), PassThrough: vm.PassThrough}
 	draft, err := mbHyperVPlanFor(m, vm, networks, options)
 	if err != nil {

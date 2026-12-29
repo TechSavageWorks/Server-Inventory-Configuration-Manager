@@ -121,7 +121,7 @@ func (a *application) recordCutover(rec rbRecord, log func(string)) {
 }
 
 // recordVMCutover records a cutover to Hyper-V (this host when node is "").
-func (a *application) recordVMCutover(vm vmMachine, hyperVID, node, plan, adapterRecord, nameRecord string, keepName bool) {
+func (a *application) recordVMCutover(vm vmMachine, hyperVID, node, plan, adapterRecord, nameRecord string, keepName, startHeld bool) {
 	a.mu.Lock()
 	server, migration := "", a.vmware.plan
 	if inventory := a.vmware.inventoryHolding(vm.ID); inventory != nil {
@@ -143,7 +143,7 @@ func (a *application) recordVMCutover(vm vmMachine, hyperVID, node, plan, adapte
 	} else {
 		node = ""
 	}
-	rec := rbNewRecord(method, rbSource{Kind: kind, Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host, Datacenter: vm.Datacenter, AdapterRecord: adapterRecord, NameRecord: nameRecord, KeepName: keepName}, rbNew{Kind: "hyperv", ID: hyperVID, Name: vm.Name, Host: node}, &vm)
+	rec := rbNewRecord(method, rbSource{Kind: kind, Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host, Datacenter: vm.Datacenter, AdapterRecord: adapterRecord, NameRecord: nameRecord, KeepName: keepName, StartHeld: startHeld}, rbNew{Kind: "hyperv", ID: hyperVID, Name: vm.Name, Host: node}, &vm)
 	rec.Plan, rec.RollingHost = plan, rolling
 	a.recordCutover(rec, func(text string) { a.vmwareLog("%s", text) })
 }
@@ -558,7 +558,11 @@ func (o *rbWindowsOps) StartSource(ctx context.Context, rec *rbRecord, log func(
 		defer func() { options.Password = "" }()
 		return vmPowerOnSource(ctx, options, rec.Source.VMID, rec.Source.Name, log)
 	case "hyperv":
-		return o.a.hypervSourceHostNow(ctx, rec, log).run(ctx, "Start", rec.Source.VMID, []string{"-VMName", rec.Source.Name}, nil)
+		args := []string{"-VMName", rec.Source.Name}
+		if rec.Source.StartHeld {
+			args = append(args, "-PutStartBack")
+		}
+		return o.a.hypervSourceHostNow(ctx, rec, log).run(ctx, "Start", rec.Source.VMID, args, nil)
 	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
 		session := o.a.kvm.Get(rec.Source.Server)
 		if session == nil {
@@ -824,6 +828,25 @@ func (a *application) hypervMarkSource(ctx context.Context, rec *rbRecord, targe
 		return "", "", fmt.Errorf("the old VM was not renamed: %w", err)
 	}
 	return record.NewName, file, nil
+}
+
+// hypervHoldStart stops the old Hyper-V VM of a cutover from starting with its
+// host beside the new one (rule 634). It reports whether it changed that.
+func (a *application) hypervHoldStart(ctx context.Context, vm vmMachine, log func(string)) (bool, error) {
+	a.mu.Lock()
+	server := ""
+	if inventory := a.vmware.inventoryHolding(vm.ID); inventory != nil {
+		server = inventory.Server
+	} else if a.vmware.inventory != nil {
+		server = a.vmware.inventory.Server
+	}
+	a.mu.Unlock()
+	var result struct {
+		Held bool `json:"held"`
+	}
+	rec := &rbRecord{Name: vm.Name, Source: rbSource{Kind: "hyperv", Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host}}
+	err := a.hypervSourceHostNow(ctx, rec, log).run(ctx, "HoldStart", vm.ID, []string{"-VMName", vm.Name}, &result)
+	return result.Held, err
 }
 
 // hypervUnmarkSource renames an old Hyper-V VM back for Roll back

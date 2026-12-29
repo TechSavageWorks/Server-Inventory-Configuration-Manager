@@ -26,13 +26,14 @@ type hypervGuestReport struct {
 	PowerState string            `json:"powerState"`
 	NICs       []hypervNICReport `json:"nics"`
 	// The hardware the VM has now; 0 when the host did not say.
-	CPUs          int   `json:"cpus"`
-	MemoryMB      int64 `json:"memoryMB"`
-	DynamicMemory bool  `json:"dynamicMemory"`
-	MemoryMinMB   int64 `json:"memoryMinMB"`
-	MemoryLimitMB int64 `json:"memoryLimitMB"`
-	MemoryBuffer  int   `json:"memoryBuffer"`
-	MemoryWeight  int   `json:"memoryWeight"`
+	CPUs          int               `json:"cpus"`
+	MemoryMB      int64             `json:"memoryMB"`
+	DynamicMemory bool              `json:"dynamicMemory"`
+	MemoryMinMB   int64             `json:"memoryMinMB"`
+	MemoryLimitMB int64             `json:"memoryLimitMB"`
+	MemoryBuffer  int               `json:"memoryBuffer"`
+	MemoryWeight  int               `json:"memoryWeight"`
+	Kept          *hypervKeptReport `json:"kept"`
 }
 
 // hypervGuestNow returns the VM with the adapters and settings in report.
@@ -50,6 +51,9 @@ func hypervGuestNow(vm vmMachine, report hypervGuestReport) vmMachine {
 		vm.MemoryMB, vm.DynamicMemory = report.MemoryMB, report.DynamicMemory
 		vm.MemoryMinMB, vm.MemoryMaxMB = report.MemoryMinMB, report.MemoryLimitMB
 		vm.MemoryBuffer, vm.MemoryWeight = report.MemoryBuffer, report.MemoryWeight
+	}
+	if report.Kept != nil {
+		vm.Kept = report.Kept.kept()
 	}
 	return vm
 }

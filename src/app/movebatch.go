@@ -262,6 +262,9 @@ type mbVM struct {
 	// Down is a stopped cutover that may have left the server off
 	// (movebatch_down.go).
 	Down *mbDown `json:"down,omitempty"`
+	// DropCheckpoint lets the next round remove a checkpoint an earlier copy
+	// left on the Hyper-V VM (hyperv_leftover.go).
+	DropCheckpoint bool `json:"dropCheckpoint,omitempty"`
 	// SyncNow asks for a round at the next sweep.
 	SyncNow bool `json:"syncNow,omitempty"`
 	// Paused holds this VM alone: no rounds and no cutover until it is
@@ -1223,7 +1226,14 @@ func (r *mbRunner) Create(name, server string, settings mbSettings, vms []mbVM, 
 	plan := &mbPlan{ID: mbNewID(), Name: name, Server: server, Created: r.now().UTC(), Settings: settings, Networks: networks}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.plans) >= mbMaxPlans {
+	// A plan whose VMs were all taken out does not count (rule 632).
+	filled := 0
+	for _, other := range r.plans {
+		if len(other.VMs) > 0 {
+			filled++
+		}
+	}
+	if filled >= mbMaxPlans {
 		return nil, fmt.Errorf("there are already %d plans; delete a finished one first", mbMaxPlans)
 	}
 	inPlan := map[string]string{}
@@ -1499,6 +1509,30 @@ func mbSyncSkipReason(vm *mbVM) string {
 func (r *mbRunner) SyncNow(id string, ids []string) error {
 	_, err := r.SyncRequest(id, ids)
 	return err
+}
+
+// DropCheckpoint lets the next round of one VM remove the checkpoint an
+// earlier copy left.
+func (r *mbRunner) DropCheckpoint(id string, ids []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	plan, err := r.planLocked(id)
+	if err != nil {
+		return err
+	}
+	if len(ids) != 1 {
+		return errors.New("choose one VM")
+	}
+	vm := mbFindVM(plan, ids[0])
+	if vm == nil {
+		return errors.New("the VM is no longer in the plan")
+	}
+	if why := mbSyncSkipReason(vm); why != "" {
+		return errors.New(why)
+	}
+	vm.DropCheckpoint = true
+	r.logFor(vm.Name, "The checkpoint an earlier copy left is removed before the next copy, as chosen.")
+	return nil
 }
 
 // SyncRequest is SyncNow with an answer the page shows at once, so a press
@@ -2321,7 +2355,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			vm.UsableAt = points[0].At
 		}
 	}
-	vm.LastEnded = finished.UTC()
+	vm.LastEnded, vm.DropCheckpoint = finished.UTC(), false
 	if result != nil && result.Round != nil {
 		vm.LastRead, vm.LastWritten, vm.LastTracked = 0, 0, 0
 		modes, via, whys := []string{}, []string{}, []string{}

@@ -226,6 +226,8 @@ type vmNIC struct {
 	// Added is true for an adapter that a copy round found on the old VM and
 	// the last read of its host did not have (rule 594).
 	Added bool `json:"added,omitempty"`
+	// Kept are its port settings on a Hyper-V host (hyperv_kept.go).
+	Kept *hypervKeptPort `json:"kept,omitempty"`
 }
 
 type vmSnapshot struct {
@@ -313,6 +315,10 @@ type vmMachine struct {
 	MemoryMaxMB  int64 `json:"memoryMaxMb,omitempty"`
 	MemoryBuffer int   `json:"memoryBuffer,omitempty"`
 	MemoryWeight int   `json:"memoryWeight,omitempty"`
+	// Kept are the settings of the VM's old Hyper-V host that the new VM
+	// gets too, and NotCarried names those it doesn't (hyperv_kept.go).
+	Kept       *hypervKept `json:"kept,omitempty"`
+	NotCarried []string    `json:"notCarried,omitempty"`
 	// CopyPath is how a HyperCore VM is copied without an agent
 	// ("export" when the cluster was read with an export share,
 	// kvmsource_resthost.go).

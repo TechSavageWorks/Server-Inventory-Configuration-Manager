@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.131"
-	collectorVersion   = "3.6.131"
+	appVersion         = "3.6.133"
+	collectorVersion   = "3.6.133"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -2786,6 +2786,30 @@ func (a *application) idleWorkRunningLocked() bool {
 	return a.restore.status == "running" || a.migrate.action != "" || a.criticalOperations > 0
 }
 
+// waitForWorkAfterClose returns once no work runs that must not stop part way,
+// so closing the application's own window leaves nothing half done: a copy
+// round's checkpoint, a cutover, a roll back. The browser window's idle close
+// waits for the same (rule 363). An update or another close goes ahead.
+func (a *application) waitForWorkAfterClose(every time.Duration) {
+	said := false
+	for {
+		a.mu.Lock()
+		wait := !a.closing && a.idleWorkRunningLocked()
+		a.mu.Unlock()
+		if !wait {
+			if said {
+				a.logUpdate("The running work has ended; the application closes now.")
+			}
+			return
+		}
+		if !said {
+			said = true
+			a.logUpdate("The window was closed while work runs. The application stays until that work has ended, then closes.")
+		}
+		time.Sleep(every)
+	}
+}
+
 // idleCloseNote says why the application closed itself (rule 335): its window
 // asked for nothing for longer than the limit. Lab run 3 lost two consoles this
 // way with nothing in any log.
@@ -3153,6 +3177,10 @@ func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID st
 				app.logUpdate("No window could open: %v; built-in window: %v", strings.ReplaceAll(openErr.Error(), "\r\n", " "), hostErr)
 				var installed bool
 				app.setWebViewSetupRunning(true)
+				// An update that waits for this copy's window must not undo it.
+				if token := extractHealthToken(os.Args[1:]); token != "" {
+					app.writeHealthMarker(token, false)
+				}
 				installed, cancelled = offerWebViewSetup(app, reason)
 				app.setLastClientActivity()
 				app.setWebViewSetupRunning(false)

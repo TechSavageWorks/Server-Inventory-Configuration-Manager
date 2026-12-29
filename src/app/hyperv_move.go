@@ -49,10 +49,12 @@ type hypervDiskRef struct {
 }
 
 type hypervVMState struct {
-	Name        string          `json:"name"`
-	PowerState  string          `json:"powerState"`
-	Checkpoints []string        `json:"checkpoints"`
-	Disks       []hypervDiskRef `json:"disks"`
+	Name        string   `json:"name"`
+	PowerState  string   `json:"powerState"`
+	Checkpoints []string `json:"checkpoints"`
+	// Own are the checkpoints with this application's name.
+	Own   []hypervOwnCheckpoint `json:"own"`
+	Disks []hypervDiskRef       `json:"disks"`
 }
 
 type hypervCheckpoint struct {
@@ -242,6 +244,9 @@ type hypervMoveRequest struct {
 	// TrackFolder keeps the change tracking record between rounds; empty
 	// turns Hyper-V change tracking off.
 	TrackFolder string
+	// RemoveLeftover removes a checkpoint an earlier round left, although
+	// this computer has no record of it (hyperv_leftover.go).
+	RemoveLeftover bool
 	// Points keeps recovery points of the copies in CopyFolder
 	// (vmpoints.go); nil keeps none. pointAt is the round's point time.
 	Points  *vmPointOptions
@@ -292,10 +297,8 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 	if state.Name != request.Name {
 		return result, fmt.Errorf("the VM with this ID is now called %q, not %q. Read the Hyper-V host again", state.Name, request.Name)
 	}
-	for _, name := range state.Checkpoints {
-		if name == hypervCheckpointName {
-			return result, errors.New("the VM still has a checkpoint named \"" + hypervCheckpointName + "\" from an earlier copy that could not be removed. Delete it in Hyper-V Manager (this merges it), then copy again")
-		}
+	if state, err = hypervClearLeftover(ctx, host, request, state, log); err != nil {
+		return result, err
 	}
 	if len(state.Disks) == 0 {
 		return result, errors.New("the VM has no virtual hard disks to copy")
@@ -370,6 +373,10 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 			defer func() { err = claim.Wrap(err) }()
 		}
 		log("Creating checkpoint \"" + hypervCheckpointName + "\" on " + request.Name + ".")
+		pending := hypervPendingCheckpoint{VMID: request.VMID, Name: request.Name, Started: time.Now().UTC()}
+		if err := hypervNotePending(request.TrackFolder, pending); err != nil {
+			log("The checkpoint could not be noted on this computer: " + err.Error() + ". If this copy is cut off, the checkpoint has to be removed by hand.")
+		}
 		var checkpoint *hypervCheckpoint
 		if tracking.tracker != nil {
 			checkpoint, err = tracking.tracker.TrackingCheckpoint(ctx, request.VMID)
@@ -379,17 +386,21 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 		if err != nil {
 			return result, fmt.Errorf("the checkpoint could not be created: %w", err)
 		}
+		pending.Checkpoint = checkpoint.ID
+		hypervNotePending(request.TrackFolder, pending)
 		kept := false
 		defer func() {
 			if kept {
+				hypervForgetPending(request.TrackFolder, request.VMID)
 				return
 			}
 			// Removed even when the round failed or was stopped.
 			removeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			defer cancel()
 			if removeErr := host.RemoveCheckpoint(removeCtx, request.VMID, checkpoint.ID); removeErr != nil {
-				log("The checkpoint could not be removed: " + removeErr.Error() + ". Delete \"" + hypervCheckpointName + "\" in Hyper-V Manager.")
+				log("The checkpoint could not be removed: " + removeErr.Error() + ". The next copy tries again.")
 			} else {
+				hypervForgetPending(request.TrackFolder, request.VMID)
 				log("Removed the checkpoint; Hyper-V merges it in the background.")
 			}
 		}()

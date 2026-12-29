@@ -223,7 +223,7 @@ func (a *application) hypervRoundFor(ctx context.Context, inventory *vmInventory
 	return hypervMoveRound(ctx, a.hypervHostFor(hypervHostOf(inventory, vm), log), hypervMoveRequest{
 		VMID: vm.ID, Name: vm.Name, CopyFolder: request.CopyFolder, Cutover: request.Cutover, DiskOrder: order, NewSink: request.NewSink, Progress: request.Progress, Throttle: request.Throttle,
 		Space: request.Space, SpaceOwner: request.SpaceOwner, TargetVolume: request.TargetVolume, Volumes: pgLocalPathVolumes,
-		TrackFolder: request.RecordFolder, Points: request.Points,
+		TrackFolder: request.RecordFolder, RemoveLeftover: request.RemoveLeftover, Points: request.Points,
 	}, log)
 }
 
