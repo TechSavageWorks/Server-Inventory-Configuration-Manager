@@ -791,6 +791,8 @@ type mbSummary struct {
 	Stopped int `json:"stopped,omitempty"`
 	// RolledBack VMs are not cut over any more: the old VM runs again.
 	RolledBack int `json:"rolledBack,omitempty"`
+	// HalfBack counts those of RolledBack whose old VM did not start (rule 621).
+	HalfBack int `json:"halfBack,omitempty"`
 }
 
 func mbSummarize(plan *mbPlan) mbSummary {
@@ -798,6 +800,9 @@ func mbSummarize(plan *mbPlan) mbSummary {
 	for _, vm := range plan.VMs {
 		if vm.State == mbDone && mbRolledBackHeld(vm) {
 			s.RolledBack++
+			if rbHalfDone(vm.RolledBack.Partial, vm.RolledBack.Message) {
+				s.HalfBack++
+			}
 			continue
 		}
 		switch vm.State {
@@ -1531,6 +1536,8 @@ func (r *mbRunner) SyncRequest(id string, ids []string) (mbSyncAnswer, error) {
 // mbCanCutOver says why a VM cannot be scheduled for cutover, or "".
 func mbCanCutOver(vm *mbVM) string {
 	switch {
+	case mbRolledBackHeld(vm) && rbHalfDone(vm.RolledBack.Partial, vm.RolledBack.Message):
+		return vm.Name + " is only partly rolled back: " + rbHalfText
 	case mbRolledBackHeld(vm):
 		return vm.Name + " was rolled back; use Migrate again first"
 	case vm.State == mbDone:

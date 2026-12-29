@@ -78,8 +78,11 @@ func mbRolledBackHeld(vm *mbVM) bool {
 // mbRollbackText is the plan row's and All jobs and servers' reason.
 func mbRollbackText(rb *mbRollback) string {
 	text := "Rolled back " + uiWhen(rb.At) + ": " + rbOldVMNow(rb.Message)
+	if rbHalfDone(rb.Partial, rb.Message) {
+		return "Partly rolled back " + uiWhen(rb.At) + ": " + rbHalfText
+	}
 	if rb.Partial {
-		text = "Rolled back in part " + uiWhen(rb.At)
+		text = "Rolled back in part " + uiWhen(rb.At) + ": " + rbOldVMNow(rb.Message)
 	}
 	switch {
 	case rb.Step == mbRBStepDelete:
@@ -183,6 +186,8 @@ func (r *mbRunner) BeginRollbackAction(id, vmID string, again bool) error {
 		err = errors.New("the VM is no longer in the plan")
 	case vm.RolledBack == nil || !vm.RolledBack.Again.IsZero():
 		err = fmt.Errorf("%s is not rolled back", vm.Name)
+	case rbHalfDone(vm.RolledBack.Partial, vm.RolledBack.Message):
+		err = fmt.Errorf("%s is only partly rolled back: %s", vm.Name, rbHalfText)
 	case vm.RolledBack.Step != "":
 		err = fmt.Errorf("%s is busy: %s", vm.Name, mbRollbackText(vm.RolledBack))
 	case mbDiagBusy(vm) || mbBootTestHolds(vm):

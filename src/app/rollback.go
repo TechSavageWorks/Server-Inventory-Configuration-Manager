@@ -509,7 +509,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		return finish(rbStatePartial, "The new VM is off. This application does not know where the original server runs: turn it on by hand.")
 	}
 	if dnsFailed != "" {
-		return finish(rbStatePartial, rec.Name+" is back on the old VM, but "+strings.ToLower(dnsFailed[:1])+dnsFailed[1:])
+		return finish(rbStatePartial, rec.Name+rbBackBut+strings.ToLower(dnsFailed[:1])+dnsFailed[1:])
 	}
 	if index("start") < 0 && (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv" || kvmPlatformSource(rec.Source.Kind)) {
 		// Rule 362: Start the original was not ticked, so the old VM is still
@@ -537,6 +537,20 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 
 // rbLeftOff is in the message of a rollback that did not start the old VM.
 const rbLeftOff = " was left off, as chosen"
+
+// rbBackBut is in the message of a rollback that started the old VM and left
+// something else to do by hand (the DNS records).
+const rbBackBut = " is back on the old VM, but "
+
+// rbHalfDone reports whether a rollback that stopped part way left the old VM
+// off: the new VM is off too, so nobody can use the server until Roll back is
+// run again (rule 621; rbHalf in index.html says the same).
+func rbHalfDone(partial bool, message string) bool {
+	return partial && !strings.Contains(message, rbBackBut)
+}
+
+// rbHalfText says so.
+const rbHalfText = "the old VM was not started and the new VM is off, so nobody can use this server now. Choose Roll back again."
 
 // rbOldVMNow says what a finished rollback did with the old VM, by its message
 // (rbOldNow in index.html says the same).

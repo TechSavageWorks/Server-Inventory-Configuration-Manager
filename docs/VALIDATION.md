@@ -2,6 +2,18 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.124 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.124](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.124) | [52533207091](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52533207091) | `68a046ab5685d04238f872be8db0018f945240ed699b87102679c4a8ccfde2a4` |
+
+Published 2026-12-29 at 13:54 UTC from commit `60d9ebd`. The application has 54,495,528 bytes. The update feed gives 3.6.124, and the downloaded file has the checksum above. The published-upgrade check (run 52535545480) passed.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the labs, on the signed preview (run 52526283330).** New plan on an admin computer that is no Hyper-V host opens New migration. History in Jobs opens at the chosen file share move.
+- **Not tested on a real roll back.** The badge "Rolling back" beside a VM's name; only the browser check covers it.
+
 ## 3.6.123 published verification
 
 | Version | Release run | SHA-256 |

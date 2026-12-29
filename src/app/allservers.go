@@ -1071,6 +1071,9 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	} else if row.State == asFailed && mbCutoverStopped(&vm.mbVM) {
 		row.StateText = asCutoverStopped
 	}
+	if row.State == asRolledBack && rbHalfDone(vm.RolledBack.Partial, vm.RolledBack.Message) {
+		row.StateText = asHalfBack
+	}
 	if row.State == asBehind && plan.Blocked != "" {
 		row.StateText = "Not copying"
 	}
@@ -1185,7 +1188,8 @@ func asStartedAgain(rec rbRecord, vm vmMachine, read time.Time) bool {
 }
 
 // asMovedVMs are the source VMs of the cutovers on record that weren't
-// rolled back. The newest record of a VM decides.
+// rolled back, or whose old VM did not start again. The newest record of a VM
+// decides.
 func asMovedVMs(records []rbRecord) map[string]rbRecord {
 	newest := map[string]rbRecord{}
 	for _, rec := range records {
@@ -1198,11 +1202,91 @@ func asMovedVMs(records []rbRecord) map[string]rbRecord {
 		}
 	}
 	for id, rec := range newest {
-		if rec.State == rbStateDone || rec.State == rbStatePartial {
+		if rec.State == rbStateDone || rec.State == rbStatePartial && !rbHalfDone(true, rec.Message) {
 			delete(newest, id)
 		}
 	}
 	return newest
+}
+
+// asHalfBack is the state of a VM whose roll back did not start the old VM:
+// both are off (rule 621). The page shows it in red by this text.
+const asHalfBack = "Partly rolled back"
+
+// asSayMoved makes a VM's row that of a moved VM without a plan.
+func asSayMoved(row *asRow, rec rbRecord) {
+	row.State, row.StateText, row.CutoverAt = asCutOver, asStateText[asCutOver], rec.CutoverAt
+	row.CutOver = rec.CutoverAt
+	row.Reason = "This VM is already moved"
+	if rec.Plan != "" {
+		row.Reason += " by the migration plan " + rec.Plan
+	}
+	if rec.New.Host != "" {
+		row.Reason += ". The new VM was created on " + rec.New.Host
+	}
+	row.Reason += ". It isn't in a plan now."
+	row.Method = "Already moved"
+	if rec.State == rbStatePartial {
+		row.State, row.StateText = asRolledBack, asHalfBack
+		row.Reason = "Partly rolled back: " + rbHalfText
+	}
+	if rec.State == rbStateRunning {
+		row.StateText = "Rolling back"
+		row.Reason = "This VM is being rolled back: the old VM takes over again."
+		if n := len(rec.Steps); n > 0 && rec.Steps[n-1].Key == rbStepCleanUp {
+			row.Reason = rec.Steps[n-1].Title + "."
+		}
+	}
+}
+
+// asMovedShown is how long Jobs lists a moved VM that is in no plan and that
+// its own server's list doesn't show; the Roll back page keeps it after that.
+const asMovedShown = 30 * 24 * time.Hour
+
+// asMovedRows lists the moved VMs that nothing else lists: taken out of their
+// plan, with the old VM renamed MIGRATED or its server not the one read last.
+// They vanished from Jobs, and their Roll back with them (rule 618).
+func asMovedRows(in asInput, listed, known map[string]bool) []asRow {
+	planned := map[string]bool{}
+	for _, plan := range in.Plans {
+		for _, vm := range plan.VMs {
+			planned[asMovedKey(plan.Server, vm.ID)] = true
+		}
+	}
+	here := map[string]vmMachine{}
+	if in.Inventory != nil {
+		for _, vm := range in.Inventory.VMs {
+			here[asMovedKey(in.Inventory.Server, vm.ID)] = vm
+		}
+	}
+	rows := []asRow{}
+	for id, rec := range in.Moved {
+		if planned[id] || listed[id] || rec.State != rbStateRunning && in.Now.Sub(rec.CutoverAt) > asMovedShown {
+			continue
+		}
+		name := vmNonEmpty(rec.Name, rec.Source.Name)
+		if name == "" || known[strings.ToLower(name)] || known[asShortName(name)] {
+			continue
+		}
+		vm, read := here[id]
+		if read && !vmAlreadyMoved(vm) {
+			// Its server's list decided: the old VM runs again, or is listed
+			// under the name in its guest.
+			continue
+		}
+		row := asRow{Key: asKey(asKindVM, "moved-"+rec.ID), Kind: asKindVM, Name: name, Detail: rec.Source.Server, Percent: -1, LagSeconds: -1, Actions: []string{}}
+		if read {
+			row.VM = rec.Source.VMID
+		}
+		row.Customer, row.CustomerTag = in.Customers.ForServer(rec.Source.Server), customerTagKey(customerKindServer, rec.Source.Server)
+		asSayMoved(&row, rec)
+		if read && asStartedAgain(rec, vm, in.Inventory.CollectedAt) {
+			row.Reason += " The old VM was started again since."
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Key < rows[j].Key })
+	return rows
 }
 
 // asBuild makes the list and its summary.
@@ -1343,6 +1427,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 		rows = append(rows, row)
 	}
+	listed := map[string]bool{} // moved VMs, by asMovedKey
 	if in.Inventory != nil {
 		for _, vm := range in.Inventory.VMs {
 			// A VM whose name says it was already migrated or retired
@@ -1370,23 +1455,8 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			if rec, ok := in.Moved[asMovedKey(in.Inventory.Server, vm.ID)]; ok && !asStartedAgain(rec, vm, in.Inventory.CollectedAt) {
 				// Taken out of its plan after the cutover, or the plan was
 				// deleted: it is still moved (rule 611).
-				row.State, row.StateText, row.CutoverAt = asCutOver, asStateText[asCutOver], rec.CutoverAt
-				row.Reason = "This VM is already moved"
-				if rec.Plan != "" {
-					row.Reason += " by the migration plan " + rec.Plan
-				}
-				if rec.New.Host != "" {
-					row.Reason += ". The new VM was created on " + rec.New.Host
-				}
-				row.Reason += ". It isn't in a plan now."
-				row.Method = "Already moved"
-				if rec.State == rbStateRunning {
-					row.StateText = "Rolling back"
-					row.Reason = "This VM is being rolled back: the old VM takes over again."
-					if n := len(rec.Steps); n > 0 && rec.Steps[n-1].Key == rbStepCleanUp {
-						row.Reason = rec.Steps[n-1].Title + "."
-					}
-				}
+				asSayMoved(&row, rec)
+				listed[asMovedKey(in.Inventory.Server, vm.ID)] = true
 			} else if host != "" && strings.EqualFold(vm.PowerState, "poweredOn") {
 				row.Actions = append(row.Actions, asActInstall)
 			} else if host == "" {
@@ -1395,6 +1465,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			rows = append(rows, row)
 		}
 	}
+	rows = append(rows, asMovedRows(in, listed, known)...)
 	for i := range rows {
 		// Once cut over, nothing syncs again: the last copy's age is not
 		// a warning (it showed "8 h 44 min old (limit 5 min)").

@@ -1121,6 +1121,9 @@ func srBuildExecutive(doc *srDoc, s *srScope) {
 			}
 			if r.State == asRolledBack {
 				status, tone = "Back on its old platform for now", srWarn
+				if r.StateText == asHalfBack {
+					status, tone = "Not running now: going back is not finished", srBad
+				}
 			}
 			done.Rows = append(done.Rows, srRow{Cells: []srCell{{Text: r.Name, Bold: true}, {Text: srWhen(r.CutOver)}, {Text: status, Tone: tone}}})
 		}
