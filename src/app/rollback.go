@@ -512,13 +512,21 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		// off (and named and disconnected as the cutover left it, unless those
 		// steps ran). Say so rather than "the old one is back".
 		left := "The old VM " + rec.Source.Name + rbLeftOff
-		if index("name") < 0 {
+		// Only what this rollback really left is asked for (rule 612).
+		todo := []string{}
+		if index("name") < 0 && rec.Source.NameRecord != "" {
 			left += ", still named and noted as migrated"
+			todo = append(todo, "rename it back")
 		}
 		if index("network") < 0 && rec.Source.AdapterRecord != "" {
 			left += ", with its network adapters set not to connect"
+			todo = append(todo, "set its adapters to connect at power on")
 		}
-		return finish(rbStateDone, rec.Name+" is rolled back on the new side: the new VM is off and disconnected. "+left+". Before you start it on "+vmNonEmpty(rec.Source.Server, "its host")+", rename it back and set its adapters to connect at power on. "+rbAfterHelp(rec))
+		before := ""
+		if len(todo) > 0 {
+			before = " Before you start it on " + vmNonEmpty(rec.Source.Server, "its host") + ", " + strings.Join(todo, " and ") + "."
+		}
+		return finish(rbStateDone, rec.Name+" is rolled back on the new side: the new VM is off and disconnected. "+left+"."+before+" "+rbAfterHelp(rec))
 	}
 	return finish(rbStateDone, rec.Name+" is rolled back: the new VM is off and disconnected, and the old one is back. "+rbAfterHelp(rec))
 }
