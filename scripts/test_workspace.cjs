@@ -9005,10 +9005,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // All jobs and servers shows the same box and a Retry on the failed row.
   f.servers.rows=[{key:'plan:p1|vm-app01',kind:'plan',method:'Migration plan',name:'APP01',detail:'Plan Remote wave',plan:'p1',vm:'vm-app01',state:'failed',stateText:'Failed',reason:'The last round failed: something odd happened.',percent:-1,lagSeconds:-1,wave:1,actions:['sync','pause','wave']}];
   f.state.vmware.hvRemote={connected:false,serial:4,waiting:[{host,text:blocked}]};
-  await goTool(f,'servers');await f.page.waitForSelector('#asHvConnect:not(.hidden)');
+  await goTool(f,'servers');await f.page.waitForSelector('#asHvLine:not(.hidden)');await f.page.waitForFunction(()=>/^Not connected/.test(document.querySelector('#asHvLineText').textContent),null,{timeout:15000});
+  // Jobs shows one line only, so the list keeps its room; the account is asked for in a window.
+  assert.equal(await f.page.locator('#asHvLineText').textContent(),'Not connected to '+host+', so the plans that use it can\u2019t copy.');
+  assert(await f.page.locator('#asHvLine').evaluate(b=>b.getBoundingClientRect().height<=52),'the line for a waiting host stays one line');
+  await f.page.locator('#asHvOpen').click();await f.page.waitForSelector('#asHvConnect:not(.hidden)');
   // Room around the box's controls (2026-11-30, owner: Connect and sync sat against the choice above it and the title ran into its text).
   await layoutAt(f,'All jobs and servers waiting for a Hyper-V host');
   assert(await f.page.locator('#asHvConnect').evaluate(b=>{const t=b.querySelector('strong').getBoundingClientRect(),n=b.querySelector('[data-hv-wait-text]').getBoundingClientRect(),go=b.querySelector('button.primary-button').getBoundingClientRect(),ch=b.querySelector('.sign-in-choice').getBoundingClientRect();return n.top>=t.bottom-1&&go.top-ch.bottom>=8;}),'the title sits above its text and Connect and sync has room below the Connect as choice');
+  await f.page.locator('#asHvClose').click();
   // The failed plan VM's row keeps its plan's Retry, in the details pane beside the box.
   await f.page.locator('#asPane [data-err-fix="retry"]').first().click();await f.page.waitForTimeout(300);
   assert.deepEqual(f.planCalls.filter(c=>c.body.action==='sync').map(c=>c.body.vmIds),[['vm-app01'],['vm-app01']]);
