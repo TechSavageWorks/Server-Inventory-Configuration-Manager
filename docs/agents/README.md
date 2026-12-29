@@ -782,3 +782,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [600](rules/591-600.md#rule-600) | Open goes to the row's own job |
 | [601](rules/601-610.md#rule-601) | A screen says what is true now, about the job or VM the user acted on |
 | [602](rules/601-610.md#rule-602) | A roll back and work that starts the new VM wait for each other |
+| [603](rules/601-610.md#rule-603) | What a plan's page shows is what happens, and the toolbar opens the plan on the screen |
+| [604](rules/601-610.md#rule-604) | A roll back ends the fix-up of its new VM |

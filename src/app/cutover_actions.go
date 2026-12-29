@@ -833,6 +833,24 @@ func (b *cxBoard) SetStep(name, key, state, message, output string) {
 	})
 }
 
+// RolledBack closes the steps of a new VM that still wait: its old VM is the
+// server again, so DNS and the script after cutover stay undone (rule 604).
+func (b *cxBoard) RolledBack(hyperVID string) {
+	if hyperVID == "" {
+		return
+	}
+	for _, entry := range b.List() {
+		if !strings.EqualFold(entry.HyperVID, hyperVID) {
+			continue
+		}
+		for _, step := range entry.Steps {
+			if (step.Key == cxStepDNS || step.Key == cxStepPost) && (step.State == cxPending || step.State == cxWaiting) {
+				b.SetStep(entry.VM, step.Key, cxSkipped, "Not done, because the VM was rolled back to its old VM.", "")
+			}
+		}
+	}
+}
+
 // List returns every entry, newest first.
 func (b *cxBoard) List() []cxStatus {
 	b.mu.Lock()
