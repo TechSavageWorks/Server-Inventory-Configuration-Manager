@@ -729,7 +729,9 @@ function Invoke-SyncShares {
             if ($Label -eq 'Copy' -and $mbps -gt 0) {
                 $pace = @(Get-RobocopyPace -Mbps $mbps -IoRate (Test-RobocopyIoRate))
                 $options = @($options | Where-Object { $_ -notlike '/MT:*' }) + $pace
-                Write-Log 'INFO' ($name + (': copying at no more than about {0} Mbps ({1}) to protect the production network.' -f $mbps, $(if ($pace.Count) { $pace -join ' ' } else { 'one file at a time' })))
+                $how = 'one file at a time'; if ($pace.Count) { $how = $pace -join ' ' }
+                if ($how -like '/IORATE:*') { Write-Log 'INFO' ($name + (': copying at no more than about {0} Mbps ({1}) to protect the production network.' -f $mbps, $how)) }
+                else { Write-Log 'INFO' ($name + (': copying one file at a time with a limit of {0} Mbps ({1}). The copy tool of this Windows version cannot keep an exact rate, so the real speed can be higher or lower.' -f $mbps, $how)) }
             }
             $code = Invoke-RobocopyRun -From $from -To $dest -Options $options -LogPath $log -ShareName $name -ExpectedFiles ([uint64]$share.expectedFiles)
             $item.exitCode = $code
