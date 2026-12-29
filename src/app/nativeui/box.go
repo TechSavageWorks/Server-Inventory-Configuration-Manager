@@ -471,6 +471,7 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 		cur.h = math.Max(cur.h, it.s.H)
 	}
 	next := func() {
+		b.growHeights(x, &cur, w)
 		lines = append(lines, cur)
 		cur = wrapLine{}
 	}
@@ -501,6 +502,30 @@ func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
 		next()
 	}
 	return lines
+}
+
+// growHeights measures wrapping text that takes a share of the line again at
+// the width it gets there: at the whole line's width it has fewer lines.
+func (b *Box) growHeights(x *Ctx, l *wrapLine, w float64) {
+	grow := 0.0
+	for _, it := range l.items {
+		if it.spacer {
+			return
+		}
+		if wrapGrows(it.w) {
+			grow += it.w.Base().Grow
+		}
+	}
+	free := math.Max(0, w-l.used)
+	for i, it := range l.items {
+		if t, ok := it.w.(*Label); ok && t.Wrap && wrapGrows(t) {
+			l.items[i].s.H = MeasureOf(x, t, Size{it.s.W + free*t.Grow/grow, math.Inf(1)}).H
+		}
+	}
+	l.h = 0
+	for _, it := range l.items {
+		l.h = math.Max(l.h, it.s.H)
+	}
 }
 
 // wrapGrows says c takes a share of its line's spare room (flex: 1 1 with a

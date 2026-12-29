@@ -63,16 +63,28 @@ func rdyRow(tone, word, text, more string, buttons ...ui.Widget) ui.Widget {
 	ink := func(x *ui.Ctx) ui.Color { return checkTint(x.Theme, col[1], ui.TwinText) }
 	w := &ui.Label{Text: word, Size: 12.5, Weight: ui.WeightBold, ColorFn: ink}
 	t := &ui.Label{Text: text, Size: 12.5, Wrap: true, ColorFn: ink}
-	row := ui.HBox(7, append([]ui.Widget{w, grow(t)}, buttons...)...)
-	row.Align = ui.AlignCenter
-	b := ui.VBox(4, row)
+	// flex-wrap, the text flex: 1 1 320px; more takes its own line, so the
+	// buttons after it stand under the text.
+	t.Grow, t.MinW = 1, 320
+	line := func(kids ...ui.Widget) *ui.Box {
+		l := ui.HBox(7, kids...)
+		l.Align, l.Wrap, l.RowGap = ui.AlignCenter, true, 4.2
+		return l
+	}
+	row := line(w, t)
+	b := ui.VBox(4.2, row)
 	if more != "" {
 		b.Children = append(b.Children, formHelp(more))
+		if len(buttons) > 0 {
+			b.Children = append(b.Children, line(buttons...))
+		}
+	} else {
+		row.Children = append(row.Children, buttons...)
 	}
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
 		s := ui.Style{Background: checkTint(x.Theme, col[0], ui.TwinFill), Radius: 7, Padding: ui.Insets{Top: 4.2, Right: 6.3, Bottom: 4.2, Left: 6.3}}
 		if tone == "unknown" {
-			s.Border, s.BorderW = ink(x), 1
+			s.Border, s.BorderW, s.Dashed = ink(x), 1, true
 		}
 		return s
 	}

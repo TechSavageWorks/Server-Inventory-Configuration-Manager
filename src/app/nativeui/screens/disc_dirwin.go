@@ -106,6 +106,14 @@ func (d *Directory) openAdd(kind string, existing *DxSource) {
 	cancel.OnClick = w.close
 	w.dr.OnClose = w.close
 	d.addWin = w
+	switch {
+	case existing == nil:
+		d.ctx.Focus(w.name)
+	case kind == "online":
+		d.ctx.Focus(w.go1)
+	case existing.User != "":
+		d.ctx.Focus(w.pass) // hidden while this Windows account reads
+	}
 }
 
 // submit is dxAddGo.

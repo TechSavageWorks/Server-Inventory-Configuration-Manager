@@ -141,7 +141,7 @@ func (m *AppMenu) Groups(x *ui.Ctx) []AppMenuGroup {
 	if r := shownRefresh(screen); r != nil {
 		ref.Disabled, ref.Why, ref.Action = false, "", r
 	}
-	about := AppMenuItem{ID: "mbAboutScreen", Text: "About this screen", Icon: "about"}
+	about := AppMenuItem{ID: "mbAboutScreen", Text: "About this screen"}
 	if a, ok := screen.(ScreenAbout); ok {
 		about.Action = func() { a.AboutScreen() }
 	} else if open := shownAbout(screen); open != nil {
