@@ -2,6 +2,20 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.114 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.114](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.114) | [52397140600](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52397140600) | `1c48d7d517314e8bb1a6a1f34f64a59e001ac252a19465b03b1e4b180b96d477` |
+
+Published 2026-12-28 at 22:25 UTC from commit `b9575f1`. The application has 54,498,088 bytes. The update feed gives 3.6.114, and the downloaded file has the checksum above. 3.6.113 was never published; its changes are in 3.6.114.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52388405676, rules 593 to 595).** Memory, processors and an adapter changed on the old VM after the last read reached the new VM, and the log named them. A cutover without room for the VM's memory was refused, the running old VM was not touched, and the row said "Cutover did not start". A new VM without Windows never read "Windows is up". Prepare and fix up kept its progress and result, and a roll back that left the old VM off said so.
+- **Passed in the Hyper-V lab, on the preview of 3.6.113.** A disk added to the old VM after the last read stops the cutover. The old VM was already off, so this does not show that it stops before a shutdown.
+- **Not in that preview.** The changed-disk refusal got the text "the cutover did not start and nothing was changed" one commit later; a Go test covers it.
+- **Not tested.** Saved defaults with the rename of the old VM turned off.
+
 ## 3.6.112 published verification
 
 | Version | Release run | SHA-256 |

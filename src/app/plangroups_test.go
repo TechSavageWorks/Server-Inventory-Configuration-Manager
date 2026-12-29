@@ -43,6 +43,13 @@ func TestPlanGroupsGroupJobsAndMigrationPlans(t *testing.T) {
 	if groups[0].Count != 2 || groups[0].Done != 1 || groups[0].Worst != asFailed {
 		t.Fatalf("migration plan counts: %+v", groups[0])
 	}
+	if groups[0].WorstText != "" {
+		t.Fatalf("a real failure is called %q", groups[0].WorstText)
+	}
+	rows[2].Reason = "The cutover did not start and nothing was changed: the VM now has 2 virtual hard disks, not the 1 read earlier."
+	if again := asApplyGroups(rows, []mbPlanView{{ID: "p1", Name: "Wave 1"}}, snap); again[0].WorstText != "Cutover did not start" {
+		t.Fatalf("a refused cutover: %+v", again[0])
+	}
 	if groups[1].Count != 1 || groups[1].Kind != asGroupReplication || rows[0].GroupName != "Print servers" {
 		t.Fatalf("replication plan: %+v %+v", groups[1], rows[0])
 	}

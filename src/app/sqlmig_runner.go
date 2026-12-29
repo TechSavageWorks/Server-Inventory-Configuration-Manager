@@ -917,7 +917,7 @@ func (r *sqlRunner) foundHeld(p *sqlPlan, d *sqlDB, cause error) error {
 		return cause
 	}
 	r.mu.Lock()
-	d.SourceHeld, d.CutoverAt = sqlHeldUnsure, time.Time{}
+	d.SourceHeld, d.CutoverAt, d.CutoverMissed, d.CutoverPressed = sqlHeldUnsure, time.Time{}, time.Time{}, false
 	r.mu.Unlock()
 	return fmt.Errorf("The old database is out of use. An earlier cutover on %s took it out of use and did not finish. Choose Roll back: it brings the old database back into use. The answer was: %v", p.Source.Server, cause)
 }

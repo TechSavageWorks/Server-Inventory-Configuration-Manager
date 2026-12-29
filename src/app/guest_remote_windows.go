@@ -147,7 +147,7 @@ func (a *application) readSourceNow(ctx context.Context, inventory *vmInventory,
 	a.vmware.inventorySerial++
 	a.mu.Unlock()
 	if len(changes) > 0 {
-		log(vm.Name + " was changed after its host was last read: " + strings.Join(changes, ", and ") + ". The new VM gets what it has now, unless the plan gives it another size.")
+		log(vmChangedNote(vm.Name, changes))
 	}
 	for _, nic := range added {
 		log(vm.Name + ": " + vmAddedNICNote(nic.Label))
