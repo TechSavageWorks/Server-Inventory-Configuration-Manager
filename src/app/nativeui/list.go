@@ -357,7 +357,7 @@ func (l *List) showsCard() bool { return l.EmptyCard != nil && (len(l.order) == 
 
 // fullH is what scrolls: the rows and the card under them.
 func (l *List) fullH() float64 {
-	if l.showsCard() && len(l.order) > 0 {
+	if l.showsCard() {
 		return l.rowsH() + l.cardH
 	}
 	return l.rowsH()
@@ -376,10 +376,7 @@ func (l *List) placeHeads(x *Ctx) {
 	body := l.body()
 	if l.showsCard() {
 		l.cardH = l.cardSize(x, body.W)
-		y := body.Y
-		if len(l.order) > 0 {
-			y += l.rowsH() - l.offset
-		}
+		y := body.Y + l.rowsH() - l.offset
 		l.EmptyCard.Layout(x, Rect{body.X + 8, y + listCardPad, body.W - 16, l.cardH - 2*listCardPad})
 		l.Children, l.carded = append(l.Children, l.EmptyCard), true
 		return

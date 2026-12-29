@@ -334,7 +334,7 @@ type Directory struct {
 	body              *ui.Box
 	pane              *ui.DetailsPane
 	count, why        *ui.Label
-	sources           *ui.Box
+	sources           *hugSplit
 	findHead          *ui.Label
 
 	// Open windows, for tests.
@@ -388,9 +388,7 @@ func NewDirectory(api API) *Directory {
 	foot := ui.HBox(10, d.count, d.why, ui.Spacer())
 	foot.Align = ui.AlignCenter
 
-	d.sources = ui.VBox(0, newHugSplit(d.list, ui.NewDockBar(d.pane, foot)))
-	d.sources.Grow = 1
-	d.sources.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Top: 8 * x.Sp()}} }
+	d.sources = newHugSplit(d.list, ui.NewDockBar(d.pane, foot))
 	d.tree = newDxTree(d)
 	d.tree.Hidden = true
 	card := ui.NewToolCard("Directory and Exchange", d.openAbout, d.errLine, ui.NewDockTop(d.tiles, bar), d.sources, d.tree).AsDock(0)

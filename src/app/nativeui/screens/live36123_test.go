@@ -53,3 +53,66 @@ func TestDirectoryTablesLineUp(t *testing.T) {
 	u.Resize(ui.Size{W: 1440, H: 900})
 	nativeuitest.Render(t, u, ui.Size{W: 1440, H: 900}, "directory-fix")
 }
+
+// Nothing is cut off in an 800x600 window: Discovery Servers scrolls to its
+// list, and Directory and Exchange with nothing read keeps its details and
+// its count in view while the empty list scrolls.
+func TestSmallWindowDiscovery(t *testing.T) {
+	nativeuitest.LoadIcons(t)
+	size := ui.Size{W: 744, H: 449} // the room for a tool there
+
+	api := newDiscAPI()
+	api.get["/api/remotediscovery"], api.get["/api/state"] = rdViewJSON, collStateJSON
+	s := NewServers(api)
+	q := make(uiThread, 64)
+	s.SetPost(q.post, func() {})
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), s)
+	u.Resize(size)
+	go s.List.load()
+	q.drain(func() bool { return s.List.view != nil && s.List.local != nil })
+	u.Layout()
+	nativeuitest.Render(t, u, size, "small-servers")
+	if l := s.List.list; l.Bounds.H < l.RowH*2 {
+		t.Error("the server list is cut to", l.Bounds.H)
+	}
+
+	d := NewDirectory(newDxAPI())
+	u = ui.NewUI(ui.Light, nativeuitest.NewHost(), d)
+	u.Resize(size)
+	u.Layout()
+	nativeuitest.Render(t, u, size, "small-directory")
+	if d.count.Bounds.Bottom() > size.H || d.pane.Bounds.H < 60 || d.list.Bounds.H < 60 {
+		t.Error("cut off", d.list.Bounds, d.pane.Bounds, d.count.Bounds)
+	}
+	card, y := d.list.EmptyCard, d.list.EmptyCard.Base().Bounds.Y
+	u.Dispatch(&ui.Event{Kind: ui.MouseWheel, Pos: ui.Point{X: d.list.Bounds.X + 30, Y: d.list.Bounds.Bottom() - 20}, Wheel: -20})
+	u.Layout()
+	nativeuitest.Render(t, u, size, "small-directory-end")
+	if b := card.Base().Bounds; b.Y >= y || b.Bottom() > d.list.Bounds.Bottom() {
+		t.Error("the empty list does not scroll to its end", b, d.list.Bounds)
+	}
+}
+
+// Without a chosen server, Jobs opens the first one that needs a person, one
+// rolled back included (asPaneRender).
+func TestJobsOpensARolledBackServerFirst(t *testing.T) {
+	rows := sampleRows()
+	j := NewJobs(&fakeAPI{rows: rows})
+	q := make(uiThread, 64)
+	j.Post = q.post
+	go j.load()
+	q.drain(func() bool { return len(j.keys) > 0 })
+	k := ""
+	for _, x := range j.list.Order() {
+		if !ui.IsGroupRow(x) {
+			k = x
+			break
+		}
+	}
+	r := j.byKey[k]
+	r.State, r.RolledBack = "ready", &PlanRollback{At: "2026-12-21T09:00:00Z"}
+	j.byKey[k] = r
+	if got := j.firstPick(); got != k {
+		t.Fatal(got, k)
+	}
+}

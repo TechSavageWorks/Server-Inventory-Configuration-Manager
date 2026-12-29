@@ -881,7 +881,7 @@ func (j *Jobs) openTool(id string) {
 func (j *Jobs) firstPick() string {
 	for _, k := range j.list.Order() {
 		r := j.byKey[k]
-		if r.State == "failed" || r.State == "unreachable" {
+		if r.State == "failed" || r.State == "unreachable" || r.Leftover != nil || r.RolledBack != nil {
 			return k
 		}
 	}

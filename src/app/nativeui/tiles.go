@@ -52,10 +52,9 @@ func NewStageTiles(tiles ...*StageTile) *StageTiles {
 // border).
 const StageTileH = 73.9
 
-// stageNarrowH is a tile in a window up to 960 px wide, where the page
-// leaves out the short line and draws a smaller count (8+18.7+2+15.6+8 and
-// its border).
-const stageNarrowH = 54.3
+// stageNarrowH is a tile in a window up to 960 px wide, where the page draws
+// a smaller count (8+18.7+2+15.6+2+14.3+8 and its border).
+const stageNarrowH = 70.6
 
 func stageNarrow(x *Ctx) bool {
 	return x != nil && x.UI != nil && x.UI.size.W > 0 && x.UI.size.W <= 960
@@ -145,9 +144,7 @@ func (s *StageTiles) Paint(x *Ctx, c Canvas) {
 				c.FillRoundRect(Rect{in.Right() - 7, top.Y + (topH-7)/2, 7, 7}, 3.5, t.Warning)
 			}
 			c.Text(lbl, ink, in.X, in.Y+topH+2+(15.6-c.MeasureText(lbl, "Ag").H)/2, TextFits(c, lbl, tile.Label, in.W))
-			if !narrow {
-				c.Text(sub, ink2, in.X, in.Y+24+15.6+2+(14.3-c.MeasureText(sub, "Ag").H)/2, TextFits(c, sub, tile.Sub, in.W))
-			}
+			c.Text(sub, ink2, in.X, in.Y+topH+2+15.6+2+(14.3-c.MeasureText(sub, "Ag").H)/2, TextFits(c, sub, tile.Sub, in.W))
 			if tile.Key == s.Selected && x.FocusVisible(s) {
 				focusRing(c, x, r, 8)
 			}

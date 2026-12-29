@@ -12,6 +12,9 @@ import (
 type hugSplit struct {
 	ui.Node
 	list, pane ui.Widget
+	// top is the space over the list; lh and ph are the two parts' own
+	// heights when it was last measured.
+	top, lh, ph float64
 }
 
 const hugGap = 8
@@ -36,13 +39,10 @@ func (b *listBox) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	return b.Box.Measure(x, avail)
 }
 
-// ShrinkFloor keeps the list's header and one whole row on a short window;
-// on the very smallest the details pane's first lines count more.
+// ShrinkFloor keeps the list's header and a row or two on a short window;
+// the card scrolls where even that doesn't fit.
 func (b *listBox) ShrinkFloor(least bool) float64 {
-	if least {
-		return 0
-	}
-	return b.pad + b.list.ShrinkFloor(true)
+	return b.pad + b.list.ShrinkFloor(least)
 }
 
 func newHugSplit(list, pane ui.Widget) *hugSplit {
@@ -54,22 +54,25 @@ func newHugSplit(list, pane ui.Widget) *hugSplit {
 
 func (s *hugSplit) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	free := ui.Size{W: avail.W, H: math.Inf(1)}
-	return ui.Size{W: avail.W, H: ui.MeasureOf(x, s.list, free).H + hugGap + ui.MeasureOf(x, s.pane, free).H}
+	s.top, s.lh, s.ph = 8*x.Sp(), ui.MeasureOf(x, s.list, free).H, ui.MeasureOf(x, s.pane, free).H
+	return ui.Size{W: avail.W, H: s.top + s.lh + hugGap + s.ph}
 }
 
 // ShrinkFloor is what the two keep in a short window.
 func (s *hugSplit) ShrinkFloor(least bool) float64 {
-	h := float64(hugGap)
-	for _, w := range s.Children {
-		if f, ok := w.(interface{ ShrinkFloor(least bool) float64 }); ok {
-			h += f.ShrinkFloor(least)
+	h := s.top + hugGap
+	for i, own := range []float64{s.lh, s.ph} {
+		if f, ok := s.Children[i].(interface{ ShrinkFloor(least bool) float64 }); ok {
+			own = math.Min(own, f.ShrinkFloor(least)) // a pane with nothing to give up says so with infinity
 		}
+		h += own
 	}
 	return h
 }
 
 func (s *hugSplit) Layout(x *ui.Ctx, r ui.Rect) {
 	s.Bounds = r
+	r.Y, r.H = r.Y+8*x.Sp(), math.Max(0, r.H-8*x.Sp())
 	free := ui.Size{W: r.W, H: math.Inf(1)}
 	lh, ph := ui.MeasureOf(x, s.list, free).H, ui.MeasureOf(x, s.pane, free).H
 	if room := r.H - hugGap - ph; lh > room {

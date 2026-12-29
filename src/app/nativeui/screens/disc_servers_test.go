@@ -75,6 +75,9 @@ func TestServers(t *testing.T) {
 			t.Fatalf("the details pane is %v tall at %v", h, z)
 		}
 	}
+	// There the card scrolls, down to its last line.
+	u.Dispatch(&ui.Event{Kind: ui.MouseWheel, Pos: ui.Point{X: l.tiles.Bounds.X + 5, Y: l.tiles.Bounds.Y + 5}, Wheel: -20})
+	u.Layout()
 	if b := l.why.Bounds.Bottom(); b > l.Bounds.Bottom() {
 		t.Fatalf("the last line ends at %v of %v", b, l.Bounds.Bottom())
 	}

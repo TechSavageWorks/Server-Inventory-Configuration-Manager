@@ -77,6 +77,8 @@ type JobRow struct {
 	EarlierPoints int    `json:"earlierPoints"`
 	// Leftover is a VM of the plan VM's new name already on the host.
 	Leftover *Leftover `json:"leftover"`
+	// RolledBack is a plan VM's rollback while it is held.
+	RolledBack *PlanRollback `json:"rolledBack"`
 	// Down is a stopped cutover that may have left the server off.
 	Down *PlanDown `json:"down"`
 	// Placement is where a plan VM can start when no host had room;
