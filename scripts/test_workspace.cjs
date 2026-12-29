@@ -5589,6 +5589,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The old VM runs already and only the new one is cleaned up: the headline says so (rule 613).
   f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:10,records:[Object.assign({},f.state.vmware.rollback.records[0],{steps:[{key:'start',title:'Start the old VM',state:'ok'},{key:'cleanup',title:'The old VM runs again; cleaning up the new one',state:'running'}]})]});
   await f.page.waitForFunction(()=>/The old VM runs again; cleaning up the new one\./.test((document.querySelector('#asPane [data-ac="APP01"] [data-ac-head]')||{}).textContent||''),null,{timeout:15000});
+  assert.equal(await f.page.locator('#asPane .mp-chip.warning').first().textContent(),'Rolling back','the badge beside the name says it too');
   f.state.vmware.rollback={running:'',serial:11,records:[]};f.state.vmware.fixups=[];
   // A Hyper-V VM without a fix-up: the old VM is renamed only after Mark as fixed up, and the pane says so.
   const pv=f.plans.plans[0];pv.settings={fixUp:false,node:'HV02'};pv.vms[0].source='hyperv';delete pv.vms[0].oldVM;
@@ -5708,6 +5709,15 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#vmBulkHidden').scrollIntoViewIfNeeded();assert(await f.page.locator('#vmListBulk [data-bulk="drophidden"]').isVisible(),'reachable at 1024x768');
   await f.page.screenshot({path:shots+'/vmware-selection-hidden-1008x690.png'});
   assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('New plan on a computer that is no Hyper-V host opens New migration, where the host is chosen (fault 232)',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);f.state.vmware.hyperVHere=false;f.plans.hyperVHere=false;
+  await goTool(f,'plans');await f.page.waitForSelector('#mpNewButton');
+  await f.page.waitForFunction(()=>/Choose New migration, then Another Hyper-V host or cluster/.test(document.querySelector('#mpBlocked').textContent),null,{timeout:15000});
+  await f.page.locator('#mpNewButton').click();await f.page.waitForSelector('#nwVmList',{timeout:15000});
+  assert(await f.page.locator('#nwVmList').isVisible());assert(!await f.page.locator('#mpNew').isVisible());
+  assert.match(await f.page.locator('#appNoticeText').textContent(),/then the Hyper-V host in Where/);
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('A VM taken out of its plan after the cutover cannot be moved again: the lists say so, and the same ID on another vCenter is another VM',async()=>{for(const own of [true,false]){const f=await fixture(browser);try{
   f.state.vmware.rollback={running:'',serial:9,records:[{id:'r7',name:'WEB02',method:'move',plan:'Wave 7',state:'ready',cutoverAt:'2099-01-01T00:00:00Z',planned:[],steps:[],source:{kind:'vmware',server:own?'VC01.example.com':'vc02.example.com',vmId:'vm-web02',name:'WEB02'},new:{kind:'hyperv',id:'n1',name:'WEB02'}}]};
@@ -15906,7 +15916,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>((document.querySelector('#mhPane')||{}).textContent||'').includes('Final copy from source'));
   // History opens at the row chosen by hand; one without a history shows none (rule 607).
   await goTool(f,'servers');f.servers.rows=[['ag1','j1','APP01'],['ag1','j2','FILES02']].map(([agent,job,name])=>({key:'job:'+agent+'|'+job,kind:'job',method:'Agent replication',agent,job,name,state:'insync',stateText:'In sync',percent:-1,actions:['sync']}));
-  for(const [key,want] of [['job:ag1|j2','No migration selected'],['job:ag1|j1','Final copy from source']]){
+  // A file share move names its own history.
+  f.servers.rows.push({key:'task:shares',kind:'task',method:'File shares',agent:'',job:'',name:'FS01 to FS02',history:'job:ag1|j1',state:'insync',stateText:'In sync',percent:-1,actions:[]});
+  for(const [key,want] of [['job:ag1|j2','No migration selected'],['task:shares','Final copy from source'],['job:ag1|j2','No migration selected'],['job:ag1|j1','Final copy from source']]){
    await f.page.locator('#asRows tr[data-dp-id="'+key+'"] td').nth(1).click({timeout:15000});
    await f.page.locator('#asToolbar [data-sd-drawer="history"]').click();await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
    await f.page.waitForFunction(t=>((document.querySelector('#mhPane')||{}).textContent||'').includes(t),want,{timeout:8000});
