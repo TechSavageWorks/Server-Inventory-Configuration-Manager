@@ -2817,6 +2817,30 @@ func (a *application) idleWorkRunningLocked() bool {
 	return a.restore.status == "running" || a.migrate.action != "" || a.criticalOperations > 0
 }
 
+// waitForWorkAfterClose returns once no work runs that must not stop part way,
+// so closing the application's own window leaves nothing half done: a copy
+// round's checkpoint, a cutover, a roll back. The browser window's idle close
+// waits for the same (rule 363). An update or another close goes ahead.
+func (a *application) waitForWorkAfterClose(every time.Duration) {
+	said := false
+	for {
+		a.mu.Lock()
+		wait := !a.closing && a.idleWorkRunningLocked()
+		a.mu.Unlock()
+		if !wait {
+			if said {
+				a.logUpdate("The running work has ended; the application closes now.")
+			}
+			return
+		}
+		if !said {
+			said = true
+			a.logUpdate("The window was closed while work runs. The application stays until that work has ended, then closes.")
+		}
+		time.Sleep(every)
+	}
+}
+
 // idleCloseNote says why the application closed itself (rule 335): its window
 // asked for nothing for longer than the limit. Lab run 3 lost two consoles this
 // way with nothing in any log.

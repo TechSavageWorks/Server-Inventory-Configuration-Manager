@@ -1169,6 +1169,7 @@ func (app *application) openNativeWindow(address string) bool {
 			},
 		}, nativeTheme(st.Dark), frame)
 		app.mu.Lock()
+		wasOpen := app.nativeWindowOpen
 		app.nativeWindowOpen = false
 		app.nativeWindowHWND, app.nativeWindowClose = 0, nil
 		app.mu.Unlock()
@@ -1178,8 +1179,12 @@ func (app *application) openNativeWindow(address string) bool {
 			case opened <- false:
 			default:
 			}
+			if !wasOpen {
+				// The browser window opens instead.
+				return
+			}
 		}
-		app.stopServer()
+		app.handleInterfaceClosed()
 	}()
 	return <-opened
 }

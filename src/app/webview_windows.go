@@ -387,8 +387,10 @@ func webViewWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 }
 
 // handleInterfaceClosed ends the application when its built-in window closes,
-// matching the browser window: a running collection is canceled and stopped.
+// matching the browser window: work that must not stop part way ends first,
+// and a running collection is canceled and stopped.
 func (a *application) handleInterfaceClosed() {
+	a.waitForWorkAfterClose(time.Second)
 	a.mu.Lock()
 	if a.closing {
 		a.mu.Unlock()
