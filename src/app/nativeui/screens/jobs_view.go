@@ -137,9 +137,9 @@ type Jobs struct {
 	handPlan string
 	// handRow is that row; one the filter hides no longer counts.
 	handRow string
-	// handHist is sdHandRow: the row, a plan's or not, last chosen by hand.
-	handHist string
-	busy     bool
+	// wasTicked is how many rows were ticked before the last tick.
+	wasTicked int
+	busy      bool
 	// dock is the row under the details pane: how many servers are ticked
 	// and the last action on many servers (#asBar, #asBulkLine).
 	dock jobsDock
@@ -283,14 +283,19 @@ func NewJobs(api API) *Jobs {
 	j.list.Empty = "Nothing here yet."
 	j.attachPlans()
 	j.list.OnSelect = func(key string) {
-		j.actErr, j.note, j.handPlan = "", "", ""
-		if r := j.byKey[key]; r.Kind == "plan" {
-			j.handPlan, j.handRow = r.Plan, key
-		}
-		j.handHist = key
+		j.actErr, j.note = "", ""
+		j.hand(key)
 		j.showPane()
 	}
-	j.list.OnChecked = func() { j.showPane(); j.relayout() }
+	j.list.OnChecked = func() {
+		t := j.ticked()
+		if len(t) == 1 && j.wasTicked == 0 {
+			j.hand(t[0].Key)
+		}
+		j.wasTicked = len(t)
+		j.showPane()
+		j.relayout()
+	}
 	j.srv = ui.NewList(j.serverColumns(), func() []string {
 		keys := make([]string, len(j.groups))
 		for i, g := range j.groups {
@@ -921,6 +926,16 @@ var formActions = []struct{ act, text, icon string }{
 	{"wave", "Set wave…", ""},
 }
 
+// hand is sdHand: every way to one server counts as choosing it, a click, a
+// tick, the search or Open in Jobs (rule 619). Plan settings and History open
+// for it.
+func (j *Jobs) hand(key string) {
+	j.handPlan, j.handRow = "", key
+	if r := j.byKey[key]; r.Kind == "plan" {
+		j.handPlan = r.Plan
+	}
+}
+
 func (j *Jobs) relayout() {
 	if j.Relayout != nil {
 		j.Relayout()
@@ -1490,8 +1505,8 @@ func (j *Jobs) openHistory() *HistoryView {
 // hand last, while the list still shows it (rule 607).
 func (j *Jobs) openHistoryHere() *HistoryView {
 	h := j.openHistory()
-	if h != nil && contains(j.keys, j.handHist) {
-		r := j.byKey[j.handHist]
+	if h != nil && contains(j.keys, j.handRow) {
+		r := j.byKey[j.handRow]
 		h.want = &r
 	}
 	return h
@@ -1560,6 +1575,7 @@ func (j *Jobs) applyOpenFor(o jobsOpen) {
 		// asChosen holds only the new row.
 		j.list.Checked = map[string]bool{o.Key: true}
 		j.list.SelectMiddle(o.Key)
+		j.hand(o.Key)
 		if j.list.OnChecked != nil {
 			j.list.OnChecked()
 		}

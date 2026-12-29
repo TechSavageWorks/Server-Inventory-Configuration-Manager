@@ -8217,8 +8217,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('[data-nw-pick="vm-sql01"]').check();
   await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="here"]').click();
   await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption('Isolated');
+  // The source read again meanwhile changes nothing here (rule 620).
+  await f.page.locator('#nwCopyRoot').fill('F:\\Moves');f.vm.inventory.collectedAt='2026-12-29T10:00:00Z';f.state.vmware.inventorySerial=2;
+  await f.page.waitForTimeout(3000);
+  assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"]').inputValue(),'Isolated');assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'F:\\Moves','the folder stays');
   await f.page.locator('#nwNext').click();
   assert(await f.page.locator('#nwSaveDraft').isVisible(),'Save for later sits in the footer');
+  // Cutover actions belong to the setup (rule 620).
+  await f.page.locator('#nwCutover > summary').click();await f.page.locator('#nwCxAddr0').fill('10.0.30.15 255.255.255.0');await f.page.locator('#nwCxPre').fill('D:\\Scripts\\before.ps1');
   await f.page.waitForFunction(()=>true);await f.page.waitForTimeout(2300);
   assert(f.wizardDrafts.list.some(d=>d.id==='last'&&d.step===2),'the wizard as it was left is kept on the console: '+JSON.stringify(f.wizardDrafts.list.map(d=>[d.id,d.step])));
   await f.page.locator('#nwSaveDraft').click();
@@ -8228,6 +8234,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(named.state.target,'here');assert.equal(named.state.net['VM-Servers'].sw,'Isolated');
   const text=JSON.stringify(f.wizardDrafts.posts);for(const k of ['"confirm"','"code"','assword','"busy"','thumbprint','serviceMap','noStops']){assert(!text.includes(k),'a draft never carries '+k);}
   assert(named.summary.includes('2 VMs'),named.summary);
+  f.vm.inventory.collectedAt='2026-12-29T11:00:00Z';f.state.vmware.inventorySerial=3;
   await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));await f.page.keyboard.press('Alt+2');
   await f.page.waitForSelector('[data-nw-draft]');
   await f.page.screenshot({path:out+'/new-migration-saved-1440x1000.png'});
@@ -8235,7 +8242,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-draft="'+named.id+'"]').click();
   assert.equal(await f.page.locator('#nwStepper .wz-stepper-item.current').textContent(),'3How','Continue opens the step it was saved at');
   assert((await f.page.locator('.nw-draft-note').textContent()).includes('Continued'),'and says it was continued');await f.page.screenshot({path:out+'/new-migration-continued-1440x1000.png'});
+  assert.equal(await f.page.locator('#nwCxAddr0').inputValue(),'10.0.30.15 255.255.255.0','the new address came back');assert.equal(await f.page.locator('#nwCxPre').inputValue(),'D:\\Scripts\\before.ps1','the script came back');
   await f.page.locator('#nwBack').click();await f.page.locator('#nwBack').click();
+  
+  // The networks too: the first look at Where put the defaults back (rule 620).
+  await f.page.locator('#nwNext').click();assert.equal(await f.page.locator('[data-nw-switch="VM-Servers"]').inputValue(),'Isolated','the chosen switch came back');assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'F:\\Moves','the folder came back');await f.page.locator('#nwBack').click();
   assert(await f.page.locator('[data-nw-pick="vm-app01"]').isChecked()&&await f.page.locator('[data-nw-pick="vm-sql01"]').isChecked(),'the ticks came back');
   // A VM gone since the save stops the walk at What.
   f.wizardDrafts.list.push({id:'wd-gone',name:'Gone VM',saved:new Date().toISOString(),step:3,source:'vms',summary:'1 VM',state:{source:'vms',picks:{'vm-nothere':true},target:'here',net:{}}});
@@ -10054,6 +10065,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // A cutover that stopped before the shutdown isn't a failed VM here either (fault 231).
   {const p0=f.plans.plans.find(p=>p.summary.failed);p0.summary.stopped=1;
    await f.page.waitForFunction(()=>document.querySelector('#mpAdvice').textContent.startsWith('A cutover stopped before the old VM was shut down, so the old VM keeps running.')&&/Cutover stopped/.test(document.querySelector('#mpPlanList').textContent)&&!/failed/i.test(document.querySelector('#mpPlanList').textContent),null,{timeout:15000});
+   // The count tile and the progress bar use the same words (rule 617).
+   assert.equal(await f.page.locator('#mpSummary [data-mp-filter="failed"] span').textContent(),'Cutover stopped');assert(!/failed/.test(await f.page.locator('#mpProgress .mp-prog-bar').getAttribute('aria-label')));
    delete p0.summary.stopped;await f.page.waitForFunction(()=>document.querySelector('#mpAdvice').textContent.startsWith('1 VM(s) failed'),null,{timeout:15000});}
   await mpPick(f,'APP01');await mpCutForm(f);assert.deepEqual(await inlineActionForms(f.page),[],'cutover options open in their own window');assert((await f.page.locator('#mpCutWhy').textContent()).startsWith('Type the plan name'));
   await f.page.locator('#mpConfirm').fill('wave 1');assert(!await f.page.locator('#mpCutNow').isDisabled());assert(await f.page.locator('#mpCutSchedule').isDisabled(),'schedule needs a time');
@@ -15753,6 +15766,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
    await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id;},p);
    await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  }
+  // A server opened from the search counts as chosen too (rule 619).
+  for(const p of ['p1','p2']){
+   await f.page.keyboard.press('Control+k');await f.page.locator('#cmdInput').fill('APP-'+p);await f.page.waitForTimeout(150);
+   await f.page.locator('#cmdDialog [role="option"],#cmdDialog .cmd-item').filter({hasText:'APP-'+p}).first().click();await f.page.waitForSelector('#asRows tr.chosen[data-dp-id="plan:'+p+'|vm-1"]');
+   await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+   await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id;},p);
+   await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+   await f.page.locator('#asRows [data-as-row="plan:'+p+'|vm-1"]').uncheck();
   }
   // Without a choice by hand it opens the plan of the only rows shown (rule 603).
   await f.page.locator('#asSearch').fill('APP-p2');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===1);

@@ -144,7 +144,11 @@ func riNet(text string) *ipNet {
 
 // ReipRule is one rule as typed (riRulesFrom) or as sent.
 type ReipRule struct {
-	From, To, Gateway, DNS, Note string
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Gateway string `json:"gateway"`
+	DNS     string `json:"dns"`
+	Note    string `json:"note"`
 }
 
 // ReipRuleOut is a rule as the server takes it.
@@ -318,9 +322,14 @@ func (v InvVM) oldAddr(nic int, strict bool) string {
 
 // CxVM is one VM's typed cutover actions (c.vms[id]).
 type CxVM struct {
-	Keep                                           bool
-	Address, Gateway, DNS, Host, Services, Command string
-	CmdMinutes                                     string
+	Keep       bool   `json:"keep"`
+	Address    string `json:"address"`
+	Gateway    string `json:"gateway"`
+	DNS        string `json:"dns"`
+	Host       string `json:"host"`
+	Services   string `json:"services"`
+	Command    string `json:"command"`
+	CmdMinutes string `json:"cmdMinutes"`
 }
 
 // Resolved is riResolve's answer: where the address comes from (hand or
@@ -331,28 +340,36 @@ type Resolved struct {
 	Rule                 ReipRuleOut
 }
 
-// Cx is the cutover actions editor's values (cxNew).
+// Cx is the cutover actions editor's values (cxNew), under the page's names:
+// a saved setup keeps them (rule 620).
 type Cx struct {
-	VMs      map[string]*CxVM
-	DNS      CxDNS
-	Pre      string
-	Post     string
-	Minutes  string
-	Reip     *CxReip
-	MineSrv  bool
-	MineZone bool
+	VMs     map[string]*CxVM `json:"vms"`
+	DNS     CxDNS            `json:"dns"`
+	Pre     string           `json:"pre"`
+	Post    string           `json:"post"`
+	Minutes string           `json:"minutes"`
+	Reip    *CxReip          `json:"reip"`
+	// Mine are the DNS server and zone the person typed.
+	Mine CxMine `json:"mine"`
+}
+
+type CxMine struct {
+	Server bool `json:"server"`
+	Zone   bool `json:"zone"`
 }
 
 type CxDNS struct {
-	Enabled      bool
-	Server, Zone string
-	Auto         bool
-	Approved     map[string]string
+	Enabled  bool              `json:"enabled"`
+	Server   string            `json:"server"`
+	Zone     string            `json:"zone"`
+	Auto     bool              `json:"auto"`
+	Approved map[string]string `json:"approved"`
 }
 
 type CxReip struct {
-	SetID, Name string
-	Rules       []ReipRule
+	SetID string     `json:"setId"`
+	Name  string     `json:"name"`
+	Rules []ReipRule `json:"rules"`
 }
 
 // NewCx is cxNew.
@@ -536,7 +553,7 @@ func CxFromSettings(s *CxSaved) *Cx {
 	for k, v := range s.DNS.Approved {
 		c.DNS.Approved[k] = v
 	}
-	c.MineSrv, c.MineZone = true, true
+	c.Mine.Server, c.Mine.Zone = true, true
 	c.Pre, c.Post = s.PreScript, s.PostScript
 	if s.ScriptMinutes > 0 {
 		c.Minutes = strconv.Itoa(s.ScriptMinutes)

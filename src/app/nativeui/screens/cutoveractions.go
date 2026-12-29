@@ -404,9 +404,9 @@ func (e *CxEditor) retag(k string) {
 	if h == nil {
 		return
 	}
-	mine, val, g, why := e.c.MineSrv, e.c.DNS.Server, e.guess[0], e.guess[2]
+	mine, val, g, why := e.c.Mine.Server, e.c.DNS.Server, e.guess[0], e.guess[2]
 	if k == "zone" {
-		mine, val, g, why = e.c.MineZone, e.c.DNS.Zone, e.guess[1], e.guess[3]
+		mine, val, g, why = e.c.Mine.Zone, e.c.DNS.Zone, e.guess[1], e.guess[3]
 	}
 	h.Children = nil
 	switch {
@@ -420,10 +420,10 @@ func (e *CxEditor) retag(k string) {
 func (e *CxEditor) dnsPart() []ui.Widget {
 	srv, zone, ws, wz := CxGuess(e.vms)
 	e.guess = [4]string{srv, zone, ws, wz}
-	if !e.c.MineSrv && e.c.DNS.Server == "" {
+	if !e.c.Mine.Server && e.c.DNS.Server == "" {
 		e.c.DNS.Server = srv
 	}
-	if !e.c.MineZone && e.c.DNS.Zone == "" {
+	if !e.c.Mine.Zone && e.c.DNS.Zone == "" {
 		e.c.DNS.Zone = zone
 	}
 	e.dnsBox = ui.VBox(6)
@@ -437,8 +437,8 @@ func (e *CxEditor) dnsPart() []ui.Widget {
 	})
 	on.Disabled = e.locked
 	e.tags["server"], e.tags["zone"] = ui.HBox(0), ui.HBox(0)
-	ds := e.input(e.c.DNS.Server, "dc01.example.com", func(v string) { e.c.DNS.Server, e.c.MineSrv = v, true; e.retag("server") })
-	dz := e.input(e.c.DNS.Zone, "From each VM's host name", func(v string) { e.c.DNS.Zone, e.c.MineZone = v, true; e.retag("zone") })
+	ds := e.input(e.c.DNS.Server, "dc01.example.com", func(v string) { e.c.DNS.Server, e.c.Mine.Server = v, true; e.retag("server") })
+	dz := e.input(e.c.DNS.Zone, "From each VM's host name", func(v string) { e.c.DNS.Zone, e.c.Mine.Zone = v, true; e.retag("zone") })
 	e.retag("server")
 	e.retag("zone")
 	auto := "wait"

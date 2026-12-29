@@ -116,7 +116,7 @@ func OpenSizeWindow(x *ui.Ctx, api API, post func(func()), o SizeOpen) *SizeWind
 	}
 	w.src = formHelp("Reading what the old VM " + o.Name + " has…")
 	if o.Source != nil {
-		w.src.Text = fmt.Sprintf("The old VM has %s of memory and %d processors.", plGB(int64(o.Source.MemoryMB)), o.Source.CPUs)
+		w.src.Text = "The old VM has " + plGB(int64(o.Source.MemoryMB)) + " of memory and " + plural(o.Source.CPUs, "processor") + "."
 	}
 	field := func() *ui.TextField {
 		f := formInput("", 0)

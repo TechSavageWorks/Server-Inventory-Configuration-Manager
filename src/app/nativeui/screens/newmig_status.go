@@ -264,6 +264,9 @@ func (m *NewMigration) renderStatus() {
 	for _, t := range PlanTiles {
 		tiles.Counts[t[0]] = p.Summary.of(t[0])
 		tiles.Tips[t[0]] = "Show " + strings.ToLower(t[1]) + " VMs"
+		if t[0] == "failed" && p.Summary.failedWord() != t[1] {
+			tiles.Tips[t[0]] = "Show the VMs whose cutover stopped, did not start or failed"
+		}
 	}
 	tiles.Tips["total"] = "Show every VM"
 	head.Children = append(head.Children, mvTopPx(5.6, tiles))
@@ -454,6 +457,10 @@ func (m *NewMigration) renderStatusNav() {
 func (m *NewMigration) startAnother() {
 	m.step, m.reached = 0, 0
 	m.picks, m.methods, m.sizes, m.filter = map[string]bool{}, map[string]string{}, map[string]*VMSize{}, ""
+	if m.cx != nil {
+		// The scripts, DNS choices and address rules stay, what is typed per VM goes.
+		m.cx.VMs, m.cx.DNS.Approved = map[string]*CxVM{}, map[string]string{}
+	}
 	m.waves, m.cut, m.waveMode, m.startMode, m.startAt = map[string]int{}, map[int]*nwCut{}, "", "now", ""
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.busy, m.errText = "", false, "", "", false, ""
 	m.statusFilter, m.recheckedAt, m.rowsChosen, m.statusSticky = "", "", map[string]bool{}, ""

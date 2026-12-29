@@ -167,6 +167,18 @@ func (m *NewMigration) fillKey() string {
 	return key
 }
 
+// fillPlace is fillKey without the read: the same servers (nw.filledPlace).
+func (m *NewMigration) fillPlace() string {
+	key := m.source + "|" + m.target
+	if m.inv != nil && m.inv.Inventory != nil {
+		key += "|" + m.invType() + "|" + strings.ToLower(m.inv.Inventory.Server)
+	}
+	if h := m.hvr(); h != nil && m.remote() {
+		key += "|" + strings.ToLower(h.Host)
+	}
+	return key
+}
+
 // nwFill is what fillDefaults chose by itself.
 type nwFill struct {
 	node, copyRoot, vmFolder string
@@ -184,12 +196,22 @@ func (m *NewMigration) fillDefaults() {
 	if m.filled == key {
 		return
 	}
-	m.filled = key
+	// The VMs' own server read again is the same place too, whatever the time
+	// of the read (rule 620).
+	place := m.fillPlace()
+	reread := m.filled != "" && m.filledPlace == place
+	m.filled, m.filledPlace = key, place
 	if m.target != "here" && !m.remote() {
 		return
 	}
 	// Read again of the same host fills only what nobody changed (rule 578).
-	again, had, now := m.refill == key, m.fill, nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
+	// A continued setup keeps all it was saved with (rule 620).
+	host := ""
+	if hvr != nil {
+		host = hvr.Host
+	}
+	draft := m.refill == nwDraftFill(m.target, host, m.remote())
+	again, had, now := draft || reread || m.refill == key, m.fill, nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
 	m.refill = ""
 	if !again {
 		m.net = map[string]*nwNet{}
@@ -230,20 +252,20 @@ func (m *NewMigration) fillDefaults() {
 	if !again {
 		return
 	}
-	if now.node != had.node {
+	if draft || now.node != had.node {
 		for _, n := range m.nodes() {
 			if n.Name == now.node {
 				m.node = now.node
 			}
 		}
 	}
-	if now.copyRoot != had.copyRoot {
+	if draft || now.copyRoot != had.copyRoot {
 		m.copyRoot = now.copyRoot
 	}
-	if now.vmFolder != had.vmFolder {
+	if draft || now.vmFolder != had.vmFolder {
 		m.vmFolder = now.vmFolder
 	}
-	if now.cluster != had.cluster && (!now.cluster || hs.Clustered) {
+	if (draft || now.cluster != had.cluster) && (!now.cluster || hs.Clustered) {
 		m.cluster = now.cluster
 	}
 }

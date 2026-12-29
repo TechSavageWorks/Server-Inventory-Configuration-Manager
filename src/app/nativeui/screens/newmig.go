@@ -304,6 +304,7 @@ type NewMigration struct {
 	node           string
 	net            map[string]*nwNet
 	filled         string
+	filledPlace    string
 	// refill is the target a Read again is filling anew, and fill what the
 	// last filling chose, so choices made by hand stay (rule 578).
 	refill string

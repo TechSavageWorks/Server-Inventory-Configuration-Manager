@@ -97,6 +97,8 @@ type nwDraftState struct {
 	Name       string                `json:"name"`
 	SrcKey     string                `json:"srcKey"`
 	Srv        *nwSrv                `json:"srv,omitempty"`
+	Cx         *Cx                   `json:"cx,omitempty"`
+	Sizes      map[string]*VMSize    `json:"sizes,omitempty"`
 }
 
 // inputTime is a typed local time as the page's datetime-local value.
@@ -160,6 +162,16 @@ func (m *NewMigration) draftState() nwDraftState {
 		if c != nil {
 			s.Cut[strconv.Itoa(w)] = nwDraftCut{Mode: c.Mode, At: inputTime(c.At)}
 		}
+	}
+	if h := m.hvr(); h != nil && m.remote() {
+		s.HvHost = h.Host // also when it was connected before this opened
+	}
+	s.Sizes = m.sizes
+	if m.cx != nil {
+		// Changes to DNS records are approved again (rule 620).
+		c := *m.cx
+		c.DNS.Approved = map[string]string{}
+		s.Cx = &c
 	}
 	if m.srvState != nil {
 		// Only the exported answers are written (nwDraftSrv).
@@ -363,6 +375,14 @@ func (m *NewMigration) draftDone() {
 	})
 }
 
+// nwDraftFill is the refill of a continued setup.
+func nwDraftFill(target, host string, remote bool) string {
+	if !remote {
+		host = ""
+	}
+	return "draft|" + target + "|" + strings.ToLower(host)
+}
+
 // draftApply is nwDraftApply: the choices back, walking forward only
 // through the steps whose choices still hold.
 func (m *NewMigration) draftApply(d NwDraft) {
@@ -447,7 +467,27 @@ func (m *NewMigration) draftApply(d NwDraft) {
 		m.picksBy[s.SrcKey] = s.Picks
 	}
 	m.followSource()
-	m.filled = m.fillKey()
+	// Where stays as saved: the first look at it fills only what is gone
+	// (rule 620). Saved before a folder was suggested, it gets one.
+	m.filled, m.refill = "", ""
+	if s.CopyRoot != "" {
+		m.refill = nwDraftFill(m.target, m.hvHost, m.remote())
+	}
+	for id, z := range s.Sizes {
+		if z != nil {
+			m.sizes[id] = z
+		}
+	}
+	if c := s.Cx; c != nil {
+		m.cx = NewCx()
+		m.cx.DNS, m.cx.Pre, m.cx.Post, m.cx.Minutes, m.cx.Reip, m.cx.Mine = c.DNS, c.Pre, c.Post, c.Minutes, c.Reip, c.Mine
+		m.cx.DNS.Approved = map[string]string{}
+		for id, v := range c.VMs {
+			if v != nil {
+				m.cx.VMs[id] = v
+			}
+		}
+	}
 	if m.source == "vms" && s.SrcKey != "" && m.srcKey != s.SrcKey {
 		m.picks = map[string]bool{}
 	}
@@ -463,9 +503,6 @@ func (m *NewMigration) draftApply(d NwDraft) {
 		at++
 	}
 	m.step, m.reached = at, at
-	if m.source == "vms" && at > 2 && m.cx == nil {
-		m.cx = NewCx() // past How: Review lists the cutover actions, also with none chosen
-	}
 	label := ""
 	if goal < len(NwStepNames) {
 		label = NwStepNames[goal]

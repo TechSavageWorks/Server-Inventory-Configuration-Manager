@@ -63,7 +63,7 @@ func TestCutoverActions(t *testing.T) {
 		t.Fatal("the done VM should be left out")
 	}
 	c := w.ed.c
-	if c.Reip == nil || c.VMs["vm-3"].Address != "192.0.2.50 / 255.255.255.0 (/24)" || c.DNS.Server != "" || !c.MineSrv {
+	if c.Reip == nil || c.VMs["vm-3"].Address != "192.0.2.50 / 255.255.255.0 (/24)" || c.DNS.Server != "" || !c.Mine.Server {
 		t.Fatalf("%+v %+v", c.Reip, c.DNS)
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})

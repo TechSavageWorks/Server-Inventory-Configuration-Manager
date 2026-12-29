@@ -382,7 +382,7 @@ func (j *Jobs) takeOut(p *PlanMore, v *PlanVMMore) {
 	}
 	text := "The app stops copying " + v.Name + ". The disks copied so far stay where they are, and the old VM is not touched."
 	if v.State == "done" && !v.isRolledBack() {
-		text = v.Name + " is moved to Hyper-V. Nothing changes on the old or the new VM, but the plan forgets the cutover and its steps. Do this once nothing is left to do there."
+		text = v.Name + " is moved to Hyper-V. Nothing changes on the old or the new VM, but the plan forgets the cutover and its steps. Do this once nothing is left to do there. Roll back stays: in Jobs for 30 days after the cutover, and in Tools, Roll back."
 	}
 	openMigrateDialog(j.ctx, j.api, j.onUI, j.relayout, migrateDialog{
 		Title:      "Take " + v.Name + " out of the plan " + p.Name + "?",

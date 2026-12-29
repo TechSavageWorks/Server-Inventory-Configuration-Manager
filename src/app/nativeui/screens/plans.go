@@ -166,11 +166,35 @@ var PlanTiles = [][3]string{{"total", "VMs", ""}, {"waiting", "Waiting", ""}, {"
 func planTilesFor(sm PlanSummary) [][3]string {
 	var out [][3]string
 	for _, t := range PlanTiles {
+		if t[0] == "failed" {
+			t[1] = sm.failedWord()
+		}
 		if t[0] != "rolledBack" || sm.RolledBack > 0 {
 			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// planTileTip is a count tile's title: what it shows, or why it shows nothing.
+func planTileTip(t [3]string, n int) string {
+	what, word := t[1], strings.ToLower(t[1])
+	switch {
+	case t[0] == "total" && n == 0:
+		return "This plan has no VMs."
+	case n == 0:
+		if t[0] == "waiting" {
+			word = "waiting for its first copy"
+		} else if t[0] == "scheduled" {
+			word = "scheduled for cutover"
+		}
+		return "No VM of this plan is " + word + " now."
+	case t[0] == "total":
+		return "Show this plan’s " + plural(n, "VM") + " in the Jobs list"
+	case t[0] == "failed" && what != "Failed":
+		return "Show this plan’s " + plural(n, "VM") + " whose cutover stopped, did not start or failed, in the Jobs list"
+	}
+	return "Show this plan’s " + plural(n, word+" VM") + " in the Jobs list"
 }
 
 // PlanMatches is mpMatches.
@@ -208,6 +232,22 @@ func (s PlanSummary) failedText() string {
 	add(s.Stopped, "stopped")
 	add(s.NotStarted, "did not start")
 	return strings.Join(out, ", ")
+}
+
+// failedWord is mpFailedWord: the same for the count tile and the progress
+// bar, where the number stands beside it (rule 617).
+func (s PlanSummary) failedWord() string {
+	switch halted := s.NotStarted + s.Stopped; {
+	case s.Failed == 0 || halted == 0:
+		return "Failed"
+	case s.Failed > halted:
+		return "Failed or stopped"
+	case s.NotStarted == 0:
+		return "Cutover stopped"
+	case s.Stopped == 0:
+		return "Cutover did not start"
+	}
+	return "Cutover not finished"
 }
 
 // PlanState is mpPlanState: the picker's words and tone.
@@ -1388,8 +1428,10 @@ func (s *PlanSettings) apply() {
 	s.advice.Text = adv
 	s.adviceBox.Hidden = adv == ""
 	s.tiles.Tiles = planTilesFor(p.Summary)
-	for _, t := range PlanTiles {
-		s.tiles.Counts[t[0]] = p.Summary.of(t[0])
+	s.tiles.Tips = map[string]string{}
+	for _, t := range s.tiles.Tiles {
+		n := p.Summary.of(t[0])
+		s.tiles.Counts[t[0]], s.tiles.Tips[t[0]] = n, planTileTip(t, n)
 	}
 	n := len(p.VMs)
 	if p.Paused {

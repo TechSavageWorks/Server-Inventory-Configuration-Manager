@@ -310,6 +310,18 @@ func (m *NewMigration) checks() []nwChk {
 				// over by" below says so, and it must never be removed.
 				_, inPlan := used[vm.ID]
 				if names[strings.ToLower(vm.Name)] && !inPlan && m.cutOverBy(vm) == "" {
+					// The VM there may be what a rolled back move left; only the
+					// person can tell it from another server (rule 616).
+					var past AfterCutover
+					past.Rollback.Records = m.st.VMware.Rollback.Records
+					if rb := past.rbFor(vm.Name); rb != nil && rb.State == "done" && rb.New.ID != "" {
+						since := rpTime(rb.Finished)
+						if since == "" {
+							since = "the roll back"
+						}
+						add("block", vm.Name+" was moved before and rolled back, and "+m.hvrName()+" has a VM of that name. If it is the new VM that move left there, turned off since "+since+", delete it in Hyper-V Manager and read the host again in Where. If it is another server, take "+vm.Name+" out in What.", "what", nil)
+						continue
+					}
 					taken = append(taken, vm)
 				}
 			}
@@ -826,9 +838,11 @@ func (m *NewMigration) summaryRows() [][3]string {
 	}
 	how += "."
 	rows := [][3]string{{"What", what, "0"}, {"Where", where, "1"}, {"Networks", netText, "1"}, {"How", how, "2"}}
+	cx := "None"
 	if m.cx != nil {
-		rows = append(rows, [3]string{"Cutover actions", cxSummary(m.cx, m.pickedInv()), "2"})
+		cx = cxSummary(m.cx, m.pickedInv())
 	}
+	rows = append(rows, [3]string{"Cutover actions", cx, "2"})
 	when := "First copies now. "
 	if m.startMode == "at" {
 		when = "First copies at " + m.whenText(m.startAt) + ". "
