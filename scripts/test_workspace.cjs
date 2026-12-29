@@ -7540,13 +7540,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#rpLiveSteps [data-lc-warn]',{timeout:15000});
   assert.equal((await f.page.locator('#rpLiveSteps [data-lc-warn]').textContent()).trim(),'3 warnings');
   await f.page.locator('#rpLiveSteps [data-lc-warn]').scrollIntoViewIfNeeded();
-  const before=await f.page.locator('#rpLiveSteps [data-lc-stage]').boundingBox();
+  // Found and measured in one go: a redraw between the two leaves no box.
+  const stageBox=()=>f.page.evaluate(()=>{const r=document.querySelector('#rpLiveSteps [data-lc-stage]').getBoundingClientRect();return {y:r.y,height:r.height};});
+  const before=await stageBox();
   await f.page.locator('#rpLiveSteps [data-lc-warn]').click();
   await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open);
   assert.equal(await f.page.locator('#lcWarnList li').count(),3);
   assert.match(await f.page.locator('#lcWarnList').textContent(),/u_ex261216\.log: changed on the old server/);
   assert.match(await f.page.locator('#lcWarnTitle').textContent(),/Warnings: Final copy/);
-  const after=await f.page.locator('#rpLiveSteps [data-lc-stage]').boundingBox();
+  const after=await stageBox();
   assert(Math.abs(before.y-after.y)<2&&Math.abs(before.height-after.height)<2,'the list opens beside, not inside, the timeline: '+JSON.stringify([before,after]));
   // Show log from the drawer: the merged log from where the cutover began.
   await f.page.locator('#lcWarnLog').click();
