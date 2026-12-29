@@ -5671,7 +5671,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await pane.locator('[data-ac-oldvm="APP01"]').click();await box.waitFor({state:'visible'});const asked=await box.innerText();assert(asked.includes('only when people work on the new VM APP01')&&asked.includes('Its disks are kept'),asked);
   assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm').length,1,'nothing before the answer');
   const tick=box.locator('[type=checkbox]');if(await tick.count()&&await tick.first().isVisible()){await tick.first().check();}
+  await f.page.route('**/api/plans',async r=>{if(r.request().method()==='POST'){await new Promise(d=>setTimeout(d,2500));}await r.fallback();});
   await box.locator('button',{hasText:'Shut the old VM down'}).click();
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane [data-ac-oldvm]');return b&&b.disabled&&b.textContent==='Working on the old VM\u2026';},null,{timeout:2300});
   for(let i=0;i<50&&f.planCalls.filter(c=>c.body.action==='oldvm').length<2;i++){await f.page.waitForTimeout(100);}
   assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm'&&c.body.vmIds[0]==='vm-app01').length,2);
   // Nothing wrong: the row keeps what the cutover wrote about the old VM.
