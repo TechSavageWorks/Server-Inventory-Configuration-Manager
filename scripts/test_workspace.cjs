@@ -11625,7 +11625,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#mpProgress .mp-prog-big').textContent==='0%'&&/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/1\s*Rolling back/.test(document.querySelector('#mpSummary').textContent)&&!/Every VM is cut over/.test(document.querySelector('#mpProgress').textContent),null,{timeout:15000});
   // So does the plan's own line in Jobs.
   Object.assign(srow,{state:'cutover',stateText:'Cut over',reason:'Cut over.',rolledBack:undefined,group:'p1'});f.servers.summary={total:1,states:{cutover:1},scheduled:0,methods:{},plans:[{id:'p1',name:'Wave 1',kind:'migration',count:1,done:1,worst:'cutover'}]};
-  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row');return p&&/0 of 1 cut over/.test(p.textContent)&&/Rolling back/.test(p.textContent);},null,{timeout:15000});await goTool(f,'plans');
+  await goTool(f,'servers');await f.page.waitForFunction(()=>{const p=document.querySelector('#asRows tr.as-plan-row');return p&&/0 of 1 cut over/.test(p.textContent)&&/Rolling back/.test(p.textContent);},null,{timeout:15000});
+  // And the plan's button in New migration.
+  await goTool(f,'wizard');await f.page.waitForFunction(()=>{const b=document.querySelector('[data-nw-open="p1"]');return b&&/0 of 1 cut over/.test(b.textContent);},null,{timeout:15000});await goTool(f,'plans');
   rec.state='ready';f.state.vmware.rollback.running='';
   await f.page.waitForFunction(()=>document.querySelector('#mpDetailState').textContent==='Done'&&document.querySelector('#mpProgress .mp-prog-big').textContent==='100%',null,{timeout:15000});
   assert.deepEqual(f.errors,[]);
@@ -11780,6 +11782,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='sync');i++){await new Promise(r=>setTimeout(r,50));}
   {const c=f.serverCalls.filter(c=>c.body.action==='sync').pop();assert.deepEqual(c.body.keys,['plan:p1|vm-10'],'Sync plan syncs that plan\'s rows');}
   // Tick two jobs: Tasks says so and lists Add to plan.
+  // Unticking the first of two shows the one that stays ticked, never the other one's actions.
+  const title=t=>f.page.waitForFunction(x=>(document.querySelector('#asPane .dp-title')||{}).textContent===x,t,{timeout:10000});
+  await f.page.locator('[data-as-row="job:a1|j1"]').check();await title('APP01');await f.page.locator('[data-as-row="job:a2|j2"]').check();await title('2 servers selected');
+  await f.page.locator('[data-as-row="job:a1|j1"]').uncheck();await title('SQL01');
   await f.page.locator('[data-as-row="job:a1|j1"]').check();await f.page.locator('[data-as-row="job:a2|j2"]').check();
   await f.page.waitForFunction(()=>/2 servers selected/.test(document.querySelector('#asPane .dp-title,#asPane').textContent));
   assert.equal(await f.page.locator('#asBar [data-as-act]:visible').count(),0,'no button strip under the list');

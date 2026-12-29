@@ -38380,7 +38380,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     renderAs();
   });
   byId('asAllRows').addEventListener('change',function(){var on=this.checked;asShown().forEach(function(r){if(on){asChosen[r.key]=true;}else{delete asChosen[r.key];}});renderAs();});
-  byId('asRows').addEventListener('change',function(e){var b=e.target.closest('[data-as-row]');if(!b){return;}var k=b.getAttribute('data-as-row');if(b.checked){asChosen[k]=true;if(asSelected().length===1){asPaneKey=k;sdHand(k);}}else{delete asChosen[k];}var tr=b.closest('tr');if(tr){tr.className=b.checked?'chosen':'';}var shown=asShown(),all=byId('asAllRows');all.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});all.indeterminate=!all.checked&&shown.some(function(r){return asChosen[r.key];});syncAs();});
+  byId('asRows').addEventListener('change',function(e){var b=e.target.closest('[data-as-row]');if(!b){return;}var k=b.getAttribute('data-as-row');if(b.checked){asChosen[k]=true;}else{delete asChosen[k];}var one=asSelected();if(one.length===1&&(b.checked||asPaneKey===k)){asPaneKey=one[0].key;sdHand(asPaneKey);}var tr=b.closest('tr');if(tr){tr.className=b.checked?'chosen':'';}var shown=asShown(),all=byId('asAllRows');all.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});all.indeterminate=!all.checked&&shown.some(function(r){return asChosen[r.key];});syncAs();});
   function asListClick(e){
     // A plan VM's own tools in the Jobs details pane run as they did in its plan (rule 324).
     var mvTr=e.target.closest&&e.target.closest('#asRows tr[data-dp-id]'),mvKey=e.target.closest&&e.target.closest('#asPane')?asPaneKey:(mvTr&&e.target.closest('button')?mvTr.getAttribute('data-dp-id'):'');
@@ -39321,10 +39321,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('nwReplicaNext').addEventListener('click',function(){if(nwReplicaGo){nwReplicaGo();}});
   // Step 1: what.
   function renderNwWhat(box){
-    var running=vmArr(mpState&&mpState.plans).filter(function(p){return p.summary&&p.summary.done<p.summary.total;});
+    var running=vmArr(mpState&&mpState.plans).filter(function(p){return p.summary&&mpSum(p).done<p.summary.total;});
     if(running.length){
       var cur=el('div','nw-running');cur.appendChild(el('strong','','Migrations running on this host'));
-      running.forEach(function(p){var b=el('button','secondary-button',p.name+' · '+p.summary.done+' of '+p.summary.total+' cut over'+(p.summary.failed?' · '+mpFailedText(p.summary):''));b.type='button';b.setAttribute('data-nw-open',p.id);b.title='Show its live status';cur.appendChild(b);});
+      running.forEach(function(p){var b=el('button','secondary-button',p.name+' · '+mpSum(p).done+' of '+p.summary.total+' cut over'+(p.summary.failed?' · '+mpFailedText(p.summary):''));b.type='button';b.setAttribute('data-nw-open',p.id);b.title='Show its live status';cur.appendChild(b);});
       if(typeof asOpenFor==='function'){var all=el('button','link-button','Open in Jobs');all.type='button';all.setAttribute('data-nw-console','');cur.appendChild(all);}
       box.appendChild(cur);
     }
@@ -41822,7 +41822,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     Object.keys(byWave).map(Number).sort(function(a,b){return a-b;}).forEach(function(w){
       var vms=byWave[w].filter(function(v){return mpMatches(v,nw.statusFilter);});if(!vms.length){return;}
       var sec=el('section','nw-wave'),wh=el('div','nw-wave-head');wh.appendChild(el('strong','',w?'Wave '+w:'VMs'));
-      var all=byWave[w],ready=all.filter(function(v){return !mpCanCutOverView(v);}).length,done=all.filter(function(v){return v.state==='done'&&!mpRolledBack(v);}).length;
+      var all=byWave[w],ready=all.filter(function(v){return !mpCanCutOverView(v);}).length,done=all.filter(function(v){return v.state==='done'&&!mpRolledBack(v)&&!rbRunsNow(v.name);}).length;
       wh.appendChild(el('span','vm-note',done+' of '+all.length+' cut over'+(ready&&done<all.length?' · '+ready+' ready to cut over':'')));
       var pick=el('button','link-button','Select the wave');pick.type='button';pick.setAttribute('data-nw-pickwave',String(w));wh.appendChild(pick);
       sec.appendChild(wh);
