@@ -2,13 +2,25 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.118 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.118](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.118) | [52456456294](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52456456294) | `b8b64207af1f93e1869bfbdfed6cb9c642a129ca4f898fb8a19c9765a6a04f60` |
+
+Published 2026-12-29 at 05:46 UTC from commit `1b6fe67`. The application has 54,518,056 bytes. The update feed gives 3.6.118, and the downloaded file has the checksum above. The first two tries of the run stopped because the signing service answered with an invalid signature; they published nothing.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52450214353, rule 602).** A roll back with a waiting fix-up, the refused actions during a roll back, the confirmation line and the saved defaults without a folder. Both VMs were never on together.
+- **Not tested.** A window opened before the roll back began, and a roll back in the seconds in which a fix-up without an account writes to the disk.
+
 ## 3.6.117 published verification
 
 | Version | Release run | SHA-256 |
 | --- | --- | --- |
 | [3.6.117](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.117) | [52448847223](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52448847223) | `dd487870af08ad792ea30e6cb04ea58b1aecc2071ecfc9a8bcb050ef8cd7761a` |
 
-Published 2026-12-29 at 04:35 UTC from commit `ffddb72`. The application has 54,511,912 bytes. The update feed gives 3.6.117, and the downloaded file has the checksum above.
+Published 2026-12-29 at 04:35 UTC from commit `ffddb72`. The application has 54,511,912 bytes. The update feed gives 3.6.117, and the downloaded file has the checksum above. The published-upgrade check (run 52450193727) passed.
 
 - **Passed.** The release's build, signing, native install and preview checks.
 - **Passed in the Hyper-V lab, on the signed preview (run 52443687257, rule 601).** Roll back, started in Jobs, showed the chosen VM through the whole roll back, and both VMs were never on together. The line about the old VM's name was there until Mark as fixed up, and not in a plan that keeps the old name. A checkpoint that was still there never read as being merged.
