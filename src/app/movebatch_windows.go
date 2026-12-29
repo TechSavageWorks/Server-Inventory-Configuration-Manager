@@ -679,6 +679,17 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 				chosen = append(chosen, m)
 			}
 		}
+		// Its new VM runs, but its plan doesn't have it any more (rule 611).
+		a.mu.Lock()
+		a.rbStoreLocked()
+		moved := asMovedVMs(a.rollback.list)
+		a.mu.Unlock()
+		for _, m := range chosen {
+			if rec, ok := moved[asMovedKey(inventory.Server, m.ID)]; ok && !asStartedAgain(rec, m, inventory.CollectedAt) {
+				fail(http.StatusBadRequest, m.Name+" is already cut over. A second move would start another copy of it beside the new VM. To move it again, choose Roll back first.")
+				return
+			}
+		}
 		for _, host := range a.hypervSourceHosts(inventory, chosen) {
 			if host.Error != "" {
 				fail(http.StatusBadRequest, host.Error)
