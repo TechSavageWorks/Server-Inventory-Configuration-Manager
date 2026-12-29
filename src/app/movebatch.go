@@ -853,7 +853,7 @@ type mbLive struct {
 	StagePercent int
 	// Before is what a cutover does while the old server still runs:
 	// "checks" or "script" (the plan's script before cutover); empty once
-	// the final round began (rule 608).
+	// the final round reports its first step, the shutdown (rules 608, 610).
 	Before string
 }
 
@@ -2121,14 +2121,14 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		r.mu.Lock()
 		copying = true
 		if live := r.live[key]; live != nil {
-			live.Disks[disk] = p
+			live.Disks[disk], live.Before = p, ""
 		}
 		r.mu.Unlock()
 	}
 	stage := func(name, detail string) {
 		r.mu.Lock()
 		if live := r.live[key]; live != nil {
-			live.Stage, live.StagePercent = name, vmStagePercentOf(detail)
+			live.Stage, live.StagePercent, live.Before = name, vmStagePercentOf(detail), ""
 		}
 		r.mu.Unlock()
 	}
@@ -2252,7 +2252,9 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 					return
 				}
 			}
-			before("")
+			// The round reads the old VM again before it asks for the
+			// shutdown, and reports that itself (rule 610).
+			before("checks")
 			roundStart = r.now()
 			result, err = r.target.Round(vmWithCleanupReport(vmWithResetCBT(vmWithFullRead(vmWithStage(context.Background(), stage), fullWhy), vmCopy.ResetCBT), reportCleanup), &snapshot, &vmCopy, true, nil, progress, log)
 			roundEnd = r.now()

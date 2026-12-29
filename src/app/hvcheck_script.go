@@ -312,7 +312,7 @@ if (Get-Command -Module Hyper-V -Name Get-VMSwitch -ErrorAction SilentlyContinue
         if ($deny -eq 0 -and $rdpTcp -and [string]$rdpTcp.Enabled -eq 'True') { $h.remoteDesktop = 'on' } elseif ($deny -eq 0) { $h.remoteDesktop = 'on, firewall rule off' } else { $h.remoteDesktop = 'off' }
         $result.host = $h
     }
-    Try-Read 'VMs with a virtual TPM' { $result.vtpmVMs = @(Hyper-V\Get-VM | Where-Object { $s = Hyper-V\Get-VMSecurity -VM $_ -ErrorAction SilentlyContinue; $s -and $s.TpmEnabled } | ForEach-Object { [string]$_.Name }) }
+    Try-Read 'VMs with a virtual TPM' { if (Get-Command -Module Hyper-V -Name Get-VMSecurity -ErrorAction SilentlyContinue) { $result.vtpmVMs = @(Hyper-V\Get-VM | Where-Object { $s = Hyper-V\Get-VMSecurity -VM $_ -ErrorAction SilentlyContinue; $s -and $s.TpmEnabled } | ForEach-Object { [string]$_.Name }) } }
 }
 Try-Read 'Shielded VM local certificates' {
     $store = 'Cert:\LocalMachine\Shielded VM Local Certificates'

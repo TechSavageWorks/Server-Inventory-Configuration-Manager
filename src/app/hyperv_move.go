@@ -307,6 +307,9 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 	}
 	if request.Cutover {
 		if state.PowerState != "poweredOff" {
+			if stage := vmStageFrom(ctx); stage != nil {
+				stage("shutdown", "")
+			}
 			log("Shutting down " + request.Name + " through the guest (never a forced power-off).")
 			shutdownStart := time.Now().UTC()
 			result.ShutdownStarted = shutdownStart

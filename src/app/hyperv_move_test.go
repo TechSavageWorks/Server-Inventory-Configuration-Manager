@@ -180,7 +180,11 @@ func TestHyperVCopyRoundsWhileRunningThenCutOver(t *testing.T) {
 	}
 
 	// Cutover: shut down through the guest, no checkpoint, verified copy.
-	result, err = hypervMoveRound(context.Background(), f.host, f.request(true), log)
+	stages := []string{}
+	result, err = hypervMoveRound(vmWithStage(context.Background(), func(stage, detail string) { stages = append(stages, fmt.Sprintf("%s %d", stage, f.host.shutdowns)) }), f.host, f.request(true), log)
+	if len(stages) == 0 || stages[0] != "shutdown 0" {
+		t.Errorf("the shutdown wasn't reported right before it was asked for: %v", stages)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
