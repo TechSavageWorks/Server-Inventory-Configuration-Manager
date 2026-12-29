@@ -464,7 +464,9 @@ type vmTableW struct {
 	Cols ui.TableCols
 	// MaxH is the height past which the rows scroll under the headings
 	// (.vm-table-wrap: 360, 230 in a window up to 720 high); 0 shows all.
-	MaxH  float64
+	MaxH float64
+	// MaxVH caps the table at a share of the window's height instead.
+	MaxVH float64
 	cells [][]ui.Widget
 	ids   []int // each row's place in the order it was given
 	by    string
@@ -557,6 +559,8 @@ func shownText(w ui.Widget) string {
 		return c.Text
 	case *vmPillW:
 		return c.text
+	case *ui.Chip:
+		return c.Text
 	}
 	var parts []string
 	for _, k := range w.Base().Children {
@@ -815,6 +819,9 @@ func (t *vmTableW) measureRows(x *ui.Ctx, w float64) float64 {
 	max := t.MaxH
 	if max > 0 && x.ViewH() <= 720 {
 		max = math.Min(max, 230)
+	}
+	if t.MaxVH > 0 {
+		max = t.MaxVH * x.ViewH()
 	}
 	if max > 0 && t.headH+t.contentH+2 > max {
 		t.barW = vmTBarH

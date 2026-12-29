@@ -1137,41 +1137,22 @@ func (d *Directory) resultBody(res *DxResult, r DxSource) []ui.Widget {
 	return kids
 }
 
-func dxCell(s string) ui.Widget {
-	l := ui.Text(s, 12.5, ui.WeightNormal, ui.ToneText)
-	l.Shrink = true
-	return l
-}
+func dxCell(s string) ui.Widget { return vmLine(s) }
 
-// dxMiniTable is dxMiniTable: a heading and a small table whose cells
-// may be chips.
+// dxMiniTable is dxMiniTable: a heading over a .vm-table whose cells may be
+// chips.
 func dxMiniTable(title string, heads []string, rows [][]ui.Widget) ui.Widget {
 	if len(rows) == 0 {
 		return nil
 	}
-	cell := func(kid ui.Widget) *ui.Box {
-		b := ui.HBox(0, kid)
-		b.Align, b.Grow = ui.AlignCenter, 1
-		b.Base().Shrink = true
-		return b
-	}
-	var hs []ui.Widget
-	for _, h := range heads {
-		hs = append(hs, cell(ui.Text(strings.ToUpper(h), 11, ui.WeightSemibold, ui.ToneMuted)))
-	}
-	lines := []ui.Widget{ui.HBox(10, hs...)}
-	for _, r := range rows {
-		var cs []ui.Widget
-		for _, w := range r {
-			cs = append(cs, cell(w))
-		}
-		lines = append(lines, ui.HBox(10, cs...))
-	}
-	t := ui.VBox(7, lines...)
-	t.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
-	}
-	return ui.VBox(6, bodyText(title, 14, ui.WeightBold, "#1b2942"), t)
+	return ui.VBox(6, hbSub(title), simpleTable(heads, rows).tall())
+}
+
+// dxFixList is .dx-fix-list, a table up to 36% of the window high.
+func dxFixList(heads []string, rows [][]ui.Widget) *vmTableW {
+	t := simpleTable(heads, rows)
+	t.MaxVH = 0.36
+	return t
 }
 
 // read is dxRead.

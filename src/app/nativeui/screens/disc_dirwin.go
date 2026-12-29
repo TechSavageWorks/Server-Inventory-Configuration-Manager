@@ -449,7 +449,7 @@ func (d *Directory) openFix(r DxSource, offer *DxOffer, record *DxRecord) {
 		var rows [][]ui.Widget
 		for _, it := range offer.Items {
 			key := it.Key
-			cb := ui.NewCheckbox(it.Label, false, func(on bool) {
+			cb := ui.NewCheckbox("", false, func(on bool) {
 				if on {
 					w.picked[key] = true
 				} else {
@@ -457,10 +457,13 @@ func (d *Directory) openFix(r DxSource, offer *DxOffer, record *DxRecord) {
 				}
 				w.changed()
 			})
+			cb.Tooltip = "Tick " + it.Label
 			w.items[key] = cb
-			rows = append(rows, []ui.Widget{cb, dxCell(it.Detail)})
+			rows = append(rows, []ui.Widget{cb, dxCell(it.Label), dxCell(it.Detail)})
 		}
-		kids = append(kids, bar, dxMiniTable("Accounts", []string{"Account", "Last sign-in"}, rows))
+		t := dxFixList([]string{"", "Account", "Last sign-in"}, rows)
+		t.PickCol = true
+		kids = append(kids, bar, t)
 	}
 	if offer != nil && offer.Input != nil {
 		kids = append(kids, formField(offer.Input.Label, w.inputBox(offer.Input, true)))
@@ -725,7 +728,7 @@ func (w *dxFixWin) render() {
 		for _, c := range pv.Changes {
 			rows = append(rows, []ui.Widget{dxCell(c.Target), dxCell(c.What), dxCell(c.Before), dxCell(c.After)})
 		}
-		t := dxMiniTable("", []string{"Target", "Change", "Now", "After"}, rows)
+		t := dxFixList([]string{"Target", "Change", "Now", "After"}, rows)
 		w.preview.Children = append(w.preview.Children, t,
 			discHelp("Apply reads everything again first and changes nothing if it differs from this list. The preview is valid for 30 minutes."))
 	}
