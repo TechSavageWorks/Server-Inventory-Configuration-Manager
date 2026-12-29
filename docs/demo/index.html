@@ -36735,12 +36735,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Starts an overdue cutover, or one missed while the application was closed.
   function syncOffWhy(paused){return paused?'Paused. Press Resume first.':'Not now: a copy is already running or another step comes first.';}
   function asResumeCutButton(r){
-    var late=!!r.cutoverMissed,label=late?'Cut over now':'Resume and cut over now',b=el('button','secondary-button',label+(late?'\u2026':''));
+    var late=!!r.cutoverMissed,stopped=late&&/ stopped before the old server was shut down: /.test(r.cutoverMissed),label=late?'Cut over now':'Resume and cut over now',b=el('button','secondary-button',label+(late?'\u2026':''));
     b.type='button';b.setAttribute('data-as-resumecut',r.key);b.setAttribute('data-dp-order','15');b.setAttribute('data-dp-comes','');b.setAttribute('aria-haspopup','dialog');
-    b.title=late?'Starts the missed cutover of '+r.name+' now':'Resumes '+r.name+' alone and starts its overdue cutover now';
+    b.title=late?'Starts the '+(stopped?'stopped':'missed')+' cutover of '+r.name+' now':'Resumes '+r.name+' alone and starts its overdue cutover now';
     // Rule 552: a server is never shut down on one press.
     b.addEventListener('click',function(){openMigrateDialog({title:late?'Cut over '+r.name+' now':'Resume and cut over '+r.name,path:'/api/servers',field:'typed',expected:r.name,label:"Type the server's name to confirm",button:label,understand:'I understand '+r.name+' is shut down and moved now',
-      paragraphs:[(late?'Its cutover did not start at its time. It starts now instead: ':r.name+' is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: ')+'its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],
+      paragraphs:[(late?(stopped?r.cutoverMissed+' It starts again now: ':'Its cutover did not start at its time. It starts now instead: '):r.name+' is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: ')+'its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],
       body:{action:'resumecutover',keys:[r.key],confirm:'1'},after:function(){asBulkShown=true;renderAsResults();asLoad();}});});
     return b;
   }

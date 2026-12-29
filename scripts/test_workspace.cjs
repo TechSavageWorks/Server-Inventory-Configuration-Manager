@@ -11608,10 +11608,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const before=await places();assert(before[0]!==null&&before[1]!==null,JSON.stringify(before));
   await show({actions:calm.actions.concat('resumecutover'),cutoverMissed:'It did not start.'},'Cut over now…');if(process.env.SIMM_LM_SHOT){await f.page.screenshot({path:process.env.SIMM_LM_SHOT+'/tasks.png'});}assert.deepEqual(await places(),before,'a missed cutover');
   // Rule 552: no press on a cutover button shuts a server down without a question.
-  for(const [missed,label] of [['It did not start.','Cut over now\u2026'],['','Resume and cut over now']]){
+  for(const [missed,label] of [['It did not start.','Cut over now\u2026'],['The cutover of Tue 1:00 AM stopped before the old server was shut down: a disk of the old VM is larger now. Copies carry on.','Cut over now\u2026'],['','Resume and cut over now']]){
    await show({actions:calm.actions.concat('resumecutover'),cutoverMissed:missed},label);await f.page.waitForFunction(l=>[...document.querySelectorAll('#asPane .dp-tasks [data-label]')].some(b=>b.getAttribute('data-label')===l),label,{timeout:15000});
+   if(/stopped/.test(missed)){await f.page.waitForFunction(()=>/^Starts the stopped cutover of /.test((document.querySelector('#asPane .dp-tasks [data-label^="Cut over now"]')||{}).title||''),null,{timeout:15000});}
    const sent=()=>f.serverCalls.filter(c=>c.body.action==='resumecutover').length,was=sent();
    await f.page.locator('#asPane .dp-tasks [data-label="'+label+'"]').first().click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});assert.equal(sent(),was,label+' asks first');
+   if(label.startsWith('Cut over')){const said=await f.page.locator('#migrateDialog').textContent();assert.equal(/did not start at its time/.test(said),!/stopped/.test(missed));assert.equal(said.includes('larger now. Copies carry on. It starts again now: its guest is shut down'),/stopped/.test(missed),'one that stopped says why (rule 605)');}
    assert(/I understand .+ is shut down and moved now/.test(await f.page.locator('#migrateConfirmTickLabel').textContent()));
    await f.page.evaluate(()=>{const t=document.querySelector('#migrateConfirmTick'),i=document.querySelector('#migrateConfirmInput');if(!i.classList.contains('hidden')){i.value='APP01';i.dispatchEvent(new Event('input',{bubbles:true}));}else{t.click();}});
    await f.page.locator('#migrateConfirmButton').click();await f.page.locator('#migrateDialog').waitFor({state:'hidden'});
