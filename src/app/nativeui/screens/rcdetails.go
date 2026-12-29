@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -44,7 +45,7 @@ func rcCheckLines(rc *RoleCheckNow, size float64) []ui.Widget {
 
 // RcEvidence is the text Copy the evidence puts on the clipboard: every
 // check with what was expected and found, and what Windows reported.
-func RcEvidence(x map[string]any) string {
+func RcEvidence(x map[string]any, now time.Time) string {
 	s := func(k string) string { v, _ := x[k].(string); return v }
 	var roles []string
 	if rs := jvList(x["roles"]); len(rs) > 0 {
@@ -54,9 +55,9 @@ func RcEvidence(x map[string]any) string {
 			}
 		}
 	}
-	at := rpTime(s("finished"))
+	at := FmtWhen(s("finished"), now, false)
 	if at == "" {
-		at = rpTime(s("started"))
+		at = FmtWhen(s("started"), now, false)
 	}
 	lines := []string{"Role checks of " + s("vm") + " (" + rcRolesText(roles) + "), " + at, s("message")}
 	if cs := jvList(x["checks"]); len(cs) > 0 {
@@ -110,7 +111,7 @@ func (j *Jobs) evidenceButton(name string, rc *RoleCheckNow, done *ui.Label) *ui
 						raw, _ := json.Marshal(rc)
 						_ = readJSON(raw, &x)
 					}
-					txt := RcEvidence(x)
+					txt := RcEvidence(x, j.Now())
 					if j.ctx != nil && j.ctx.Host != nil && j.ctx.Host.SetClipboardText(txt) {
 						done.Text, done.Tone = "The role check evidence of "+name+" is copied.", ui.ToneGood
 					} else {

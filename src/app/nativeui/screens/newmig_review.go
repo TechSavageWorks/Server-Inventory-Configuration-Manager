@@ -315,7 +315,7 @@ func (m *NewMigration) checks() []nwChk {
 					var past AfterCutover
 					past.Rollback.Records = m.st.VMware.Rollback.Records
 					if rb := past.rbFor(vm.Name); rb != nil && rb.State == "done" && rb.New.ID != "" {
-						since := rpTime(rb.Finished)
+						since := FmtWhen(rb.Finished, m.Now(), false)
 						if since == "" {
 							since = "the roll back"
 						}

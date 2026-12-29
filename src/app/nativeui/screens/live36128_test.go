@@ -166,8 +166,11 @@ func TestTickingOneServerShowsIt(t *testing.T) {
 	}
 	tick("b", true, "b")
 	tick("c", true, "b")
-	tick("b", false, "b")
-	tick("c", false, "b")
+	tick("b", false, "c")
+	tick("c", false, "c")
+	tick("b", true, "b")
+	j.list.Select("a")
+	tick("b", false, "a")
 	tick("c", true, "c")
 	// Another tick after the only ticked row left the list counts too.
 	j.SetState(&JobsState{OK: true, Rows: rows[:2]})

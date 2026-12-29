@@ -56,6 +56,9 @@ func TestTestCheckBox(t *testing.T) {
 	}
 	findButton(j.body, "Copy the evidence").OnClick()
 	q.drain(func() bool { return host.Clip != "" })
+	if strings.Contains(host.Clip, "Z\n") {
+		t.Error("a raw time in the evidence")
+	}
 	if !strings.HasPrefix(host.Clip, "Role checks of SQL03-TEST (SQL Server), 2026-12-21") || !strings.Contains(host.Clip, "- Database Sales: FAILED; expected Online; found Recovery pending. The log disk is missing.") || !strings.Contains(host.Clip, "RECOVERY_PENDING") {
 		t.Fatal(host.Clip)
 	}

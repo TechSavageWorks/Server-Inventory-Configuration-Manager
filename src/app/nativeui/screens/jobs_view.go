@@ -289,9 +289,11 @@ func NewJobs(api API) *Jobs {
 	}
 	j.list.OnChecked = func() {
 		t := j.ticked()
-		if len(t) == 1 && !j.wasTicked[t[0].Key] {
-			// The one row just ticked is the one shown, so the details' buttons
-			// are never another server's (the page's asPaneKey=k).
+		shown := j.list.Selected
+		if len(t) == 1 && (!j.wasTicked[t[0].Key] || j.wasTicked[shown] && shown != t[0].Key) {
+			// The one row just ticked, or the one left ticked when the row shown
+			// was unticked, is the one shown, so the details' buttons are never
+			// another server's (the page's asPaneKey=k).
 			j.list.Selected = t[0].Key
 			j.hand(t[0].Key)
 		}

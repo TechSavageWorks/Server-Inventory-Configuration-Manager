@@ -191,6 +191,12 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if s := nwCheckText(m.checks()); !strings.Contains(s, "block:WEB01: Already cut over by") || strings.Contains(s, "already exists on") {
 		t.Fatal(s)
 	}
+	// What a rolled back move left there: its time as everywhere else.
+	moved.Name, moved.State, moved.New.ID, moved.Finished = "WEB01", "done", "id-1", "2026-12-29T10:15:39.8127137Z"
+	m.st.VMware.Rollback.Records = []RBRecord{moved}
+	if s := nwCheckText(m.checks()); !strings.Contains(s, "turned off since "+FmtWhen(moved.Finished, m.Now(), false)+", delete it") || strings.Contains(s, "39.81") {
+		t.Fatal(s)
+	}
 	m.st.VMware.Rollback.Records = nil
 	s := m.startSettings(m.pickedVMs())
 	if s["remoteHost"] != "hvclu01.example.com" || s["node"] != "HVN1" {
