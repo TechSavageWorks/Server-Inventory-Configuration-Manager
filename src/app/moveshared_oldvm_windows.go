@@ -133,7 +133,7 @@ func (a *application) msOldVMs(work []msOldVM, since time.Time, consolePath stri
 		if !signed {
 			continue // tried again once this console signs in to vSphere
 		}
-		log := func(text string) { a.vmwareLog("Plan %s: %s", w.PlanName, text) }
+		log := func(text string) { a.vmwareLog("Plan %s: %s", w.PlanName, vmLogBare(text)) }
 		folder := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(inventory.Server)), "Move")
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		notes := []string{}

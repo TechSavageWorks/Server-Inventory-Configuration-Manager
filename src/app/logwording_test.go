@@ -111,3 +111,22 @@ func TestOldVMFailureIsLoggedOncePerServer(t *testing.T) {
 		t.Fatal("a failure after a success must be said again")
 	}
 }
+
+// The lab saw "09:32:03 PM 2026-12-29 21:32:02 The old VM ..." in one log.
+func TestLogLinesHaveOneTime(t *testing.T) {
+	for _, line := range []string{"2026-12-29 21:32:02 The old VM APP1 starts again.", "2026-12-29 09:32:02 PM The old VM APP1 starts again.", "The old VM APP1 starts again."} {
+		if got := vmLogBare(line); got != "The old VM APP1 starts again." {
+			t.Errorf("%q gives %q", line, got)
+		}
+	}
+	if got := vmLogStamp("2026-12-29 21:32:02 Done.", time.Now()); got != "2026-12-29 09:32:02 PM Done." {
+		t.Errorf("an engine line in a VM's log: %q", got)
+	}
+	runner := newMBRunner(filepath.Join(t.TempDir(), "plans.json"), nil)
+	all, own := "", ""
+	runner.log, runner.logVM = func(text string) { all = text }, func(vm, text string) { own = text }
+	runner.logFor("APP1", "2026-12-29 21:32:02 Done.")
+	if all != "APP1: Done." || own != "Done." {
+		t.Errorf("a plan's line: %q and %q", all, own)
+	}
+}
