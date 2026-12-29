@@ -1068,7 +1068,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	row.StateText = asStateText[row.State]
 	if row.State == asFailed && mbCutoverNotStarted(row.Reason) {
 		row.StateText = "Cutover did not start"
-	} else if row.State == asFailed && vm.CutoverWhy != "" && vm.CutoverWhy == vm.Error {
+	} else if row.State == asFailed && mbCutoverStopped(&vm.mbVM) {
 		row.StateText = asCutoverStopped
 	}
 	if row.State == asBehind && plan.Blocked != "" {
@@ -1380,6 +1380,13 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 				}
 				row.Reason += ". It isn't in a plan now."
 				row.Method = "Already moved"
+				if rec.State == rbStateRunning {
+					row.StateText = "Rolling back"
+					row.Reason = "This VM is being rolled back: the old VM takes over again."
+					if n := len(rec.Steps); n > 0 && rec.Steps[n-1].Key == rbStepCleanUp {
+						row.Reason = rec.Steps[n-1].Title + "."
+					}
+				}
 			} else if host != "" && strings.EqualFold(vm.PowerState, "poweredOn") {
 				row.Actions = append(row.Actions, asActInstall)
 			} else if host == "" {
@@ -2167,6 +2174,12 @@ func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
 // with it, others end "..., so the cutover did not start and nothing was
 // changed".
 var mbNotStartedPattern = regexp.MustCompile(`(?i)(^the|, so (the|this|its)) cutover did not start`)
+
+// mbCutoverStopped is a cutover that stopped before the old VM was shut
+// down, until the next sync (mpCutStopped in index.html, rule 611).
+func mbCutoverStopped(vm *mbVM) bool {
+	return vm.State == mbFailed && vm.CutoverWhy != "" && vm.CutoverWhy == vm.Error
+}
 
 // mbCutoverNotStarted is a cutover that was refused before it touched the
 // old server, such as a host without the memory for the new VM.
