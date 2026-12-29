@@ -50,9 +50,10 @@ func nwSortChecks(list []nwChk) []nwChk {
 	return out
 }
 
-var nwFirstSentence = regexp.MustCompile(`^(.{20,}?[.:])\s+[A-Z0-9]`)
+var nwFirstSentence = regexp.MustCompile(`^(.{20,}?[.])\s+[A-Z0-9]`)
 
-// nwCheckLine is nwCheckLine: a long check's first sentence and the rest.
+// nwCheckLine is nwCheckLine: a long check's first sentence and the rest. A
+// colon doesn't end it: after "FS01, APP01:" the reason still follows.
 func nwCheckLine(text string) (string, string) {
 	if len([]rune(text)) < 140 {
 		return text, ""

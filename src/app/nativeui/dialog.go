@@ -263,7 +263,11 @@ func (d *Dialog) titleW() float64 {
 	return d.Bounds.W - 90
 }
 
-func (d *Dialog) Event(*Ctx, *Event) bool { return true }
+func (d *Dialog) Event(_ *Ctx, e *Event) bool {
+	// Clicks and the wheel stay in the window. A key its controls don't use
+	// goes on, so Tab moves to the next one and Ctrl+Plus zooms.
+	return e.Kind != KeyDown
+}
 
 // Show opens the dialog as a modal overlay.
 func (d *Dialog) Show(x *Ctx) {
