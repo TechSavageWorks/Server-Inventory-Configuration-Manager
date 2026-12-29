@@ -390,7 +390,13 @@ func (v *PlanVMMore) cutFailed() bool { return v.State == "failed" && cutRe.Matc
 // retryWords is the button's text and tooltip that copies a failed VM again.
 func (v *PlanVMMore) retryWords() (text, tip string) {
 	if v.cutFailed() {
-		return "Copy again", "Copies " + v.Name + " again now. It does not cut over: choose Cut over for that."
+		text = "Copy again"
+		if v.CutoverWhy != "" {
+			// It stopped before the old server was shut down and lost
+			// nothing: a sync is all it needs (rule 605).
+			text = "Sync now"
+		}
+		return text, "Copies " + v.Name + " again now. It does not cut over: choose Cut over for that."
 	}
 	return "Retry", "Copies " + v.Name + " again now"
 }
@@ -435,6 +441,9 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 	if v.State == "failed" && v.Error != "" {
 		if cutNotStarted(v.Error) {
 			return "Cutover did not start", "bad", v.Error
+		}
+		if v.CutoverWhy != "" {
+			return "Cutover stopped", "bad", v.Error
 		}
 		if v.cutFailed() {
 			return "Cutover failed", "bad", ""

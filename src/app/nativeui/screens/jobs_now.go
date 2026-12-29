@@ -121,6 +121,11 @@ func LiveStep(r JobRow) *Step {
 	switch ph {
 	case "shutdown":
 		st.Text, st.Pct, st.Busy = "Cutting over: shutting the guest down", 0, true
+	case "checks":
+		// The old server still runs in these two (rule 608).
+		st.Text, st.Pct, st.Busy = "Cutting over: checking first", 0, true
+	case "script":
+		st.Text, st.Pct, st.Busy = "Cutting over: running your script before cutover", 0, true
 	case "verify":
 		st.Pct = int(num(l, "verifyPercent"))
 		st.Text = fmt.Sprintf("Cutting over: verifying the copy %d%%", st.Pct)
@@ -173,7 +178,7 @@ func LiveStep(r JobRow) *Step {
 	if e := num(l, "elapsed"); ph != "copy" && e > 0 {
 		st.Bits = append(st.Bits, mpDuration(e)+" so far")
 	}
-	st.Short = map[string]string{"shutdown": "Shutting down", "verify": "Verifying", "create": "Creating VM", "snapshot": "Snapshot", "cleanup": "Removing snapshot"}[ph]
+	st.Short = map[string]string{"checks": "Checking first", "script": "Running script", "shutdown": "Shutting down", "verify": "Verifying", "create": "Creating VM", "snapshot": "Snapshot", "cleanup": "Removing snapshot"}[ph]
 	if st.Short == "" {
 		switch {
 		case cut:
@@ -192,7 +197,7 @@ func LiveStep(r JobRow) *Step {
 		st.Text = why + ": stopping the copy safely. It carries on from where it stopped when resumed."
 		st.Short, st.Busy = why+"…", true
 	}
-	st.Own = ph == "shutdown" || ph == "snapshot" || ph == "cleanup" || ph == "create"
+	st.Own = ph == "checks" || ph == "script" || ph == "shutdown" || ph == "snapshot" || ph == "cleanup" || ph == "create"
 	return st
 }
 

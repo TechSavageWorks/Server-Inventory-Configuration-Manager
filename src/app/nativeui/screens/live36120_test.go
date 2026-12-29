@@ -51,7 +51,7 @@ func TestSkippedActionsAndRolledBackPlans(t *testing.T) {
 		{cx("skipped", "skipped"), "Cutover actions skipped", "skip", "2 skipped."},
 		{cx("skipped", "running"), "Cutover actions running", "run", "running: running."},
 	} {
-		if s := x.c.statusChip().Text; s != x.chip {
+		if s := x.c.statusChip(false).Text; s != x.chip {
 			t.Error(s, "want", x.chip)
 		}
 		if it := (&acCtx{cx: x.c}).cxItem(); it.state != x.state || it.text != x.text {

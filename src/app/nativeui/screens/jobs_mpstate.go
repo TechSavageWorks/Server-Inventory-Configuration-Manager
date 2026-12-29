@@ -91,14 +91,18 @@ func stateRow(ws ...ui.Widget) ui.Widget {
 	return mvTopPx(8, mpRow(ws...))
 }
 
-// missedCutBox is missedCutBox: the text and its two buttons.
-func missedCutBox(text string, can bool, cut, clear func()) ui.Widget {
+// missedCutBox is missedCutBox: the text and its two buttons. stopped is a
+// cutover that began and stopped by itself (rule 605).
+func missedCutBox(text string, can, stopped bool, cut, clear func()) ui.Widget {
 	var row []ui.Widget
 	if can {
 		row = append(row, ui.PrimaryButton(sqMissedFix, cut))
 	}
-	c := ui.SecondaryButton("Clear the missed time", "", clear)
+	c := ui.SecondaryButton(clearMissed, "", clear)
 	c.Tooltip = "Forgets the time. Copies carry on; cut over whenever you are ready."
+	if stopped {
+		c.Text, c.Tooltip = clearStopped, "Takes it off the row. Copies carry on; cut over whenever you are ready."
+	}
 	return ui.VBox(0, heldLine("", text, nil), stateRow(append(row, c)...))
 }
 
@@ -207,7 +211,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		out = append(out, heldLine("", v.CutoverBlocked, rc))
 	}
 	if v.missed() {
-		out = append(out, missedCutBox(v.missedText(j.Now()), v.canCut(), func() { j.askPlanCut(p, v) }, func() { j.planPost(map[string]any{"action": "cancelCutover", "id": plan, "vmIds": []string{id}}) }))
+		out = append(out, missedCutBox(v.missedText(j.Now()), v.canCut(), v.CutoverWhy != "", func() { j.askPlanCut(p, v) }, func() { j.planPost(map[string]any{"action": "cancelCutover", "id": plan, "vmIds": []string{id}}) }))
 	}
 	if v.Method == "offline" {
 		var live ui.Widget

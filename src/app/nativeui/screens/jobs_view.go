@@ -134,7 +134,9 @@ type Jobs struct {
 	handPlan string
 	// handRow is that row; one the filter hides no longer counts.
 	handRow string
-	busy    bool
+	// handHist is sdHandRow: the row, a plan's or not, last chosen by hand.
+	handHist string
+	busy     bool
 	// dock is the row under the details pane: how many servers are ticked
 	// and the last action on many servers (#asBar, #asBulkLine).
 	dock jobsDock
@@ -243,7 +245,7 @@ func NewJobs(api API) *Jobs {
 	// Plan settings has nothing to show without a plan.
 	j.planBtn = ui.SecondaryButton("Plan settings", "", func() { j.openRowPlan() }).WordIcon()
 	j.planBtn.Tooltip = "Waves, cutover actions, boot order and replica checks of each migration plan"
-	history := ui.SecondaryButton("History", "", func() { j.openHistory() }).WordIcon()
+	history := ui.SecondaryButton("History", "", func() { j.openHistoryHere() }).WordIcon()
 	history.Tooltip = "Every migration that ran, with its steps, times and report"
 	columns := ui.SecondaryButton("Columns…", "", func() { j.openColumns() })
 	columns.Tooltip = "Choose the columns this list shows"
@@ -282,6 +284,7 @@ func NewJobs(api API) *Jobs {
 		if r := j.byKey[key]; r.Kind == "plan" {
 			j.handPlan, j.handRow = r.Plan, key
 		}
+		j.handHist = key
 		j.showPane()
 	}
 	j.list.OnChecked = func() { j.showPane(); j.relayout() }
@@ -1474,6 +1477,17 @@ func (j *Jobs) openHistory() *HistoryView {
 		return nil
 	}
 	return OpenHistory(j.ctx, j.api, j.onUI, j.Places)
+}
+
+// openHistoryHere is History above the list: it opens at the row chosen by
+// hand last, while the list still shows it (rule 607).
+func (j *Jobs) openHistoryHere() *HistoryView {
+	h := j.openHistory()
+	if h != nil && contains(j.keys, j.handHist) {
+		r := j.byKey[j.handHist]
+		h.want = &r
+	}
+	return h
 }
 
 // pickMatch is asPlanPickMatch.

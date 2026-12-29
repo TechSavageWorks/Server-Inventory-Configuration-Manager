@@ -101,7 +101,8 @@ func (s *CxNow) skips() int {
 var cxStateWords = map[string]string{"pending": "Not started", "running": "Running", "waiting": "Waiting for you", "done": "Done", "failed": "Failed", "skipped": "Skipped"}
 
 // statusChip is the head of cxStatusBox: how all the actions stand.
-func (s *CxNow) statusChip() *ui.Chip {
+// rolling: a roll back of the VM ends what still waits (rule 604).
+func (s *CxNow) statusChip(rolling bool) *ui.Chip {
 	has := map[string]bool{}
 	for _, x := range s.Steps {
 		has[x.State] = true
@@ -110,6 +111,8 @@ func (s *CxNow) statusChip() *ui.Chip {
 	switch {
 	case has["failed"]:
 		return ui.NewChip("Cutover action failed", ui.ChipDanger)
+	case rolling && (has["waiting"] || has["running"] || has["pending"]):
+		return ui.NewChip("Stopping for the roll back", ui.ChipWarning)
 	case has["waiting"]:
 		return ui.NewChip("Waiting for you", ui.ChipWarning)
 	case has["running"] || has["pending"]:
@@ -1280,7 +1283,7 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 	}
 	sec("Copy", copied...)
 	if c.cx != nil && len(c.cx.Steps) > 0 {
-		cs := []ui.Widget{ui.HBox(0, c.cx.statusChip(), ui.Spacer())}
+		cs := []ui.Widget{ui.HBox(0, c.cx.statusChip(c.rollingBack()), ui.Spacer())}
 		for _, s := range c.cx.Steps {
 			tone := map[string]ui.Tone{"done": ui.ToneGood, "failed": ui.ToneBad, "waiting": ui.ToneWarn}[s.State]
 			word := cxStateWords[s.State]

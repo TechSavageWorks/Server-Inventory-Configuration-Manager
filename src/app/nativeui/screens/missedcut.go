@@ -13,6 +13,12 @@ import (
 
 const sqMissedFix = "Cut over now…"
 
+// The button that takes a missed or a stopped cutover off the row.
+const (
+	clearMissed  = "Clear the missed time"
+	clearStopped = "Clear this message"
+)
+
 // missedCutText is missedCutText: what happened, in plain words.
 func missedCutText(at string, now time.Time) string {
 	return "The cutover scheduled for " + FmtWhen(at, now, false) + " was not started: the application was closed, or the migration was paused or could not run at that time. Nothing was stopped."
@@ -47,7 +53,7 @@ func (d SqDB) canCut() bool {
 
 // missedBox is missedCutBox for a database: the text and its two buttons.
 func (s *SqlMove) missedBox(p *SqPlan, d SqDB) ui.Widget {
-	return missedCutBox(missedCutText(d.CutoverMissed, s.Now()), d.canCut(), func() { s.cutOne(p.ID, d.Name) }, func() { s.runAction(p, "unschedule", []string{d.Name}, "") })
+	return missedCutBox(missedCutText(d.CutoverMissed, s.Now()), d.canCut(), false, func() { s.cutOne(p.ID, d.Name) }, func() { s.runAction(p, "unschedule", []string{d.Name}, "") })
 }
 
 // cutOne is sqCutOne: the cutover window for one database, or for its whole

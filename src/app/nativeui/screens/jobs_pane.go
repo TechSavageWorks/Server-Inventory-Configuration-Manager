@@ -636,7 +636,10 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 			}
 			a := a
 			if a.act == "cancelcutover" && r.CutoverMissed != "" {
-				a.text, a.tip = "Clear the missed time", "Forgets the missed time of %s. Copies carry on."
+				a.text, a.tip = clearMissed, "Forgets the missed time of %s. Copies carry on."
+				if strings.Contains(r.CutoverMissed, cutStoppedMark) {
+					a.text, a.tip = clearStopped, "Takes the stopped cutover off the row of %s. Copies carry on."
+				}
 			}
 			add(group, order, &ui.Task{Text: a.text, Icon: a.icon, Tooltip: fmt.Sprintf(a.tip, name), OnClick: func() { j.run(a.act, key) }})
 		}

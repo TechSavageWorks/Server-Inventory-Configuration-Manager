@@ -26,6 +26,10 @@ type Migration struct {
 	Source             string         `json:"source"`
 	Target             string         `json:"target"`
 	PlanName           string         `json:"planName"`
+	PlanID             string         `json:"planId"`
+	VMID               string         `json:"vmId"`
+	AgentID            string         `json:"agentId"`
+	JobID              string         `json:"jobId"`
 	Method             string         `json:"method"`
 	State              string         `json:"state"`
 	LastSyncAt         string         `json:"lastSyncAt"`
@@ -410,6 +414,8 @@ func (k *KpiStrip) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // HistoryView is the screen.
 type HistoryView struct {
+	// want is the Jobs row whose history shows once it is read.
+	want *JobRow
 	// Places remembers the details pane's size, dock and Hide details.
 	Places *Places
 	ui.Node
@@ -551,10 +557,34 @@ func (h *HistoryView) Load() {
 				h.err = ""
 				h.state = &st
 				h.detail = map[string]*Migration{}
+				if hit := h.takeWant(); hit != "" {
+					h.apply()
+					h.list.Selected = hit
+					h.pick(hit)
+					h.relayout()
+					return
+				}
 			}
 			h.apply()
 		})
 	}()
+}
+
+// takeWant is the history of the Jobs row the user chose. A row without one
+// shows none, not the one looked at last (rule 607).
+func (h *HistoryView) takeWant() string {
+	r := h.want
+	h.want = nil
+	if r == nil {
+		return ""
+	}
+	h.list.Selected = ""
+	for _, m := range h.state.Migrations {
+		if r.Kind == "plan" && m.PlanID == r.Plan && m.VMID == r.VM || r.Kind != "plan" && r.Job != "" && m.AgentID == r.Agent && m.JobID == r.Job {
+			return m.ID
+		}
+	}
+	return ""
 }
 
 func (h *HistoryView) columns() []*ui.ListColumn {

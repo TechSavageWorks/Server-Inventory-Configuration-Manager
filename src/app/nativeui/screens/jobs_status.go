@@ -85,7 +85,7 @@ func (j *Jobs) statusActs(r JobRow) ui.Widget {
 	_, v := j.planVM(r)
 	for _, t := range j.rowTasks(r, true) {
 		at := indexOf(statusButtons, t.Text)
-		if t.comes || t.Text == "Clear the missed time" {
+		if t.comes || t.Text == clearMissed || t.Text == clearStopped {
 			at = -1
 		} else if at < 0 {
 			continue

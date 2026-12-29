@@ -119,6 +119,8 @@ func (c *acCtx) cpItem() *acItem {
 			age = mpDuration(math.Max(0, c.now.Sub(t).Seconds()))
 		}
 		it.state, it.text, it.action = "warn", "Kept "+age+". "+tcOldWhy, remove
+	case c.rollingBack():
+		it.state, it.wait, it.text = "run", true, "Left alone while the VM is rolled back."
 	case tcNeedsHand(cp):
 		t := cp.Note
 		if t == "" {

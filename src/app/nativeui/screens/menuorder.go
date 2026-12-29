@@ -14,7 +14,7 @@ import (
 const diagPlace = "Start problem"
 
 var (
-	planMenuOrder = []string{"Log", "Open in Roll back", "Plan settings", "Usable copy", "Clear the missed time", "Copy it while it runs instead", "Remove now…", "Open in Discovery",
+	planMenuOrder = []string{"Log", "Open in Roll back", "Plan settings", "Usable copy", clearMissed, clearStopped, "Copy it while it runs instead", "Remove now…", "Open in Discovery",
 		"Size on Hyper-V…", "*", diagPlace, "Reset change tracking and copy every block…", "Test", "End test", "Verify copy", "Start from a restored copy…",
 		"Pause", "Resume", "Sync now", "Read this server", "Give this VM its own settings…", "Run replica check now",
 		"Cut over…", "Settings…", "Take out of the plan", "History…"}
