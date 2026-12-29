@@ -1291,6 +1291,48 @@ func (a *application) installReadyUpdateWith(stopCopies bool) error {
 	return nil
 }
 
+// updateQuestionGrace is how long the closing copy gets to close by itself
+// before the installer answers its open question with Cancel.
+const updateQuestionGrace = 3 * time.Second
+
+var (
+	questionWindowsMu       sync.Mutex
+	questionWindowsOnce     sync.Once
+	questionWindowsCallback uintptr
+	questionWindowsFound    func(hwnd uintptr)
+)
+
+// closeQuestionsOf closes the open Windows message and file boxes of one
+// process, as Cancel does, and returns how many it asked to close. Only for a
+// copy that is closing for an update.
+func closeQuestionsOf(processID int) int {
+	if processID <= 0 {
+		return 0
+	}
+	var questions []uintptr
+	questionWindowsMu.Lock()
+	questionWindowsFound = func(hwnd uintptr) {
+		var pid uint32
+		procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		visible, _, _ := procIsWindowVisible.Call(hwnd)
+		if visible != 0 && int(pid) == processID && windowClass(hwnd) == "#32770" {
+			questions = append(questions, hwnd)
+		}
+	}
+	questionWindowsOnce.Do(func() {
+		questionWindowsCallback = syscall.NewCallback(func(hwnd, lparam uintptr) uintptr {
+			questionWindowsFound(hwnd)
+			return 1
+		})
+	})
+	procEnumWindows.Call(questionWindowsCallback, 0)
+	questionWindowsMu.Unlock()
+	for _, hwnd := range questions {
+		procPostMessageWUpdate.Call(hwnd, wmClose, 0, 0)
+	}
+	return len(questions)
+}
+
 func closeApplicationWindow() {
 	hwnd := findApplicationWindow()
 	if hwnd != 0 {
@@ -1443,11 +1485,20 @@ func runUpdateHelper(args []string) int {
 	// receiver (3.5.33 to 3.5.34: the update restarted the old version).
 	deadline := time.Now().Add(updateParentExitWait)
 	nextNote := time.Now().Add(30 * time.Second)
+	nextQuestion := time.Now().Add(updateQuestionGrace)
 	for parentPID > 0 && processStillRunning(parentPID) && time.Now().Before(deadline) {
 		time.Sleep(250 * time.Millisecond)
 		if time.Now().After(nextNote) {
 			helperLog(logPath, "Waiting for the previous copy (PID %d) to close", parentPID)
 			nextNote = time.Now().Add(30 * time.Second)
+		}
+		// The versions released before this one wait for an answer to their own question
+		// (install WebView2?) before they close, however long that takes.
+		if time.Now().After(nextQuestion) {
+			if closed := closeQuestionsOf(parentPID); closed > 0 {
+				helperLog(logPath, "Closed %d open question(s) of the previous copy (PID %d)", closed, parentPID)
+			}
+			nextQuestion = time.Now().Add(time.Second)
 		}
 	}
 	if parentPID > 0 && processStillRunning(parentPID) {
