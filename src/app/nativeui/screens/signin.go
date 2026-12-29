@@ -148,6 +148,21 @@ type radioOpt struct {
 	// Bright keeps the words of a Quiet choice as they are while it can't be
 	// picked (a radio disabled without label.disabled).
 	Bright bool
+	// Then is the box that gets the cursor once this choice is picked (the
+	// page's o.focus: User name after "A different account").
+	Then func() ui.Widget
+}
+
+// pick chooses it.
+func (r *radioOpt) pick(x *ui.Ctx) {
+	was := r.On
+	r.OnPick()
+	if r.Then == nil || was {
+		return
+	}
+	if w := r.Then(); w != nil && !w.Base().Hidden {
+		x.Focus(w)
+	}
 }
 
 // tickInk is a tick box label's color where the page doesn't use the text
@@ -218,7 +233,7 @@ func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.Text(f, ink, b.X+r.lead(x), cy-ui.LineHeight(f)/2+float64(i)*ui.LineHeight(f), l)
 	}
 }
-func (r *radioOpt) Event(_ *ui.Ctx, e *ui.Event) bool {
+func (r *radioOpt) Event(x *ui.Ctx, e *ui.Event) bool {
 	if r.Disabled {
 		return false
 	}
@@ -227,12 +242,12 @@ func (r *radioOpt) Event(_ *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.MouseUp:
 		if r.Bounds.Contains(e.Pos) && r.OnPick != nil {
-			r.OnPick()
+			r.pick(x)
 		}
 		return true
 	case ui.KeyDown:
 		if (e.Key == ui.KeySpace || e.Key == ui.KeyEnter) && r.OnPick != nil {
-			r.OnPick()
+			r.pick(x)
 			return true
 		}
 	}
@@ -256,6 +271,7 @@ type SignInWindow struct {
 	// What the person typed (srcState), kept across redraws.
 	host, user, pass string
 	hvUser           string
+	hvUserBox        *ui.TextField
 	current          bool
 	picked           bool
 	allNodes         bool
@@ -651,6 +667,9 @@ func (w *SignInWindow) kindPanel() ui.Widget {
 	v := w.st.VMware
 	field := func(label, value, ph string, password bool, set func(string), enter func()) ui.Widget {
 		f := ui.NewTextField(ph, set)
+		if label == "User name" {
+			w.hvUserBox = f
+		}
 		f.SetValue(value)
 		f.Password, f.Label, f.OnEnter = password, label, enter
 		return grow(formField(label, f))
@@ -666,6 +685,7 @@ func (w *SignInWindow) kindPanel() ui.Widget {
 			}
 			w.redraw()
 		}
+		oth.Then = func() ui.Widget { return w.hvUserBox }
 		choice := ui.HBox(16, ui.Text("Connect as", 12.5, ui.WeightSemibold, ui.ToneText), cur, oth)
 		choice.Align, choice.Wrap = ui.AlignCenter, true
 		kids := []ui.Widget{choice}

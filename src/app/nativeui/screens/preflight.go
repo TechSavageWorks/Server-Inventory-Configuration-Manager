@@ -320,6 +320,7 @@ func NewPreflightPanel(api API, post func(func()), vms []PfVM, state func() (PfS
 		}
 		p.Update()
 	}
+	p.oth.Then = func() ui.Widget { return p.user }
 	choice := ui.HBox(11.2, mgLabel("Connect as"), p.cur, p.oth)
 	choice.Align, choice.Wrap = ui.AlignCenter, true
 	p.why = pfHelp("")

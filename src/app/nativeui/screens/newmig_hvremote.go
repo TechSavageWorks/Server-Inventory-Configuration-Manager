@@ -297,6 +297,8 @@ func (m *NewMigration) renderHvConnect() bool {
 			m.hvOther, m.hvPicked, m.hvUser, m.hvPass = false, true, "", ""
 			m.rerender()
 		}
+		m.hvUserBox = user
+		oth.Then = func() ui.Widget { return m.hvUserBox }
 		oth.OnPick = func() { m.hvOther, m.hvPicked = true, true; m.rerender() }
 		choice := ui.HBox(11.2, mgLabel("Connect as"), cur, oth)
 		choice.Align, choice.Wrap = ui.AlignCenter, true

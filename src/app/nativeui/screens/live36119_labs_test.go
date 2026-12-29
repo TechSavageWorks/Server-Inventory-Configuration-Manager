@@ -40,19 +40,73 @@ func TestReplicateOpenAlertsBox(t *testing.T) {
 	// pane's head keeps the job's name instead of the long line.
 	title := r.pane.Title()
 	r.pane.SetHead(title, strings.Repeat("The receiver refused the connection. ", 6))
-	u.Resize(ui.Size{W: 800, H: 600})
+	u.Resize(ui.Size{W: 750, H: 520}) // the screen's room in an 800x600 window
 	u.Layout()
+	if r.alertBox.Bounds.H > 40 || r.alertBox.first.Text != "LEGACY-ERP: The newest copy is 45 minutes old." || r.alertBox.more.Text != "Show all 2" {
+		t.Fatal("no short line", r.alertBox.Bounds, r.alertBox.first.Text)
+	}
 	if b, l := r.alertBox.Bounds, r.list.Bounds; b.Bottom() > l.Y || l.H < 40 {
 		t.Fatalf("800: box %v, list %v", b, l)
 	}
-	svg := nativeuitest.SVG(u, ui.Size{W: 800, H: 600})
+	if n := r.count.Bounds; n.Bottom() > 520 {
+		t.Fatal("the count line is cut off", n)
+	}
+	svg := nativeuitest.SVG(u, ui.Size{W: 750, H: 520})
 	if !strings.Contains(svg, title) || strings.Contains(svg, "The receiver refused the connection. The") {
 		t.Fatal("the pane's head at 800")
 	}
-	nativeuitest.Render(t, u, ui.Size{W: 800, H: 600}, "rp-alertbox-800")
+	nativeuitest.Render(t, u, ui.Size{W: 750, H: 520}, "rp-alertbox-800")
+	r.alertBox.more.OnClick()
+	if r.alertWin == nil || r.alertWin.closed {
+		t.Fatal("Show all does not open the alerts")
+	}
+	r.alertWin.dlg.Close()
 	r.state.Agents[1].Live.Alerts, r.state.Agents[2].Live.Alerts = nil, nil
 	r.refresh()
 	if !r.alertBox.Hidden {
 		t.Fatal("the box stays without alerts")
+	}
+}
+
+// Beside details docked right, the open alerts stand over the list only.
+func TestOpenAlertsBesideTheDetails(t *testing.T) {
+	r, _, u, _ := newRpTest(t)
+	r.state.Agents[2].Live.Alerts = []RpAlert{{ID: 1, Time: "2026-12-21T15:40:00Z", Job: "j3", Level: "error", Text: "5 copy rounds in a row failed."}}
+	r.refresh()
+	findButtonUI(u, "Dock right").OnClick()
+	u.Layout()
+	if b, p, l := r.alertBox.Bounds, r.pane.Bounds, r.list.Bounds; b.Right() > p.X || b.W != l.W || p.Y > b.Y+1 {
+		t.Fatalf("box %v, pane %v, list %v", b, p, l)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "rp-alertbox-right")
+}
+
+// Choosing "A different account" puts the cursor in its first box.
+func TestADifferentAccountGetsTheCursor(t *testing.T) {
+	for _, toPass := range []bool{false, true} {
+		user, pass := formInput("User", 0), formInput("Password", 0)
+		s := &installSignIn{key: "t", user: user, pass: pass, userF: user, passF: pass, nearby: true, toPass: toPass}
+		s.build()
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(8, s.box, user, pass))
+		u.Resize(ui.Size{W: 600, H: 300})
+		s.late = true
+		user.SetValue("")
+		press := func(o *radioOpt) {
+			u.Layout()
+			p := ui.Point{X: o.Bounds.X + 5, Y: o.Bounds.Y + 5}
+			u.Dispatch(&ui.Event{Kind: ui.MouseDown, Pos: p})
+			if toPass && o == s.oth {
+				s.user.SetValue(`EXAMPLE\admin`)
+			}
+			u.Dispatch(&ui.Event{Kind: ui.MouseUp, Pos: p})
+		}
+		press(s.oth)
+		want := ui.Widget(user)
+		if toPass {
+			want = pass
+		}
+		if u.Focus() != want {
+			t.Fatalf("toPass %v: focus %T", toPass, u.Focus())
+		}
 	}
 }

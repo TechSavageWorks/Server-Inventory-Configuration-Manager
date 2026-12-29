@@ -298,10 +298,12 @@ func NewReplicate(api API) *Replicate {
 	r.none.Style.Padding.Top = 7 // .vm-empty's margin
 	r.none.Hidden = true
 	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden, r.emptyGap.Base().Hidden = true, true, true
-	r.alertBox = newRpAlertsBox()
-	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.isoRow, r.errLine, r.alertBox, r.fbar, r.emptyTop, r.emptyT, r.none, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
+	r.alertBox = newRpAlertsBox(r.openAlerts)
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.errLine, r.alertBox, r.isoRow, r.fbar, r.emptyTop, r.emptyT, r.none, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
 	card.Grow = 1
 	r.card = card
+	// Beside a pane docked right, what is under the toolbar stays over the list.
+	card.Body().LeftFrom = r.alertBox
 	r.Children = []ui.Widget{card}
 	r.Grow = 1
 	r.refresh()
@@ -774,6 +776,7 @@ func (r *Replicate) Layout(x *ui.Ctx, rc ui.Rect) {
 	// details pane. The shortest ones give up the title line too.
 	r.emptyTop.Base().Hidden = !r.noServers || rc.H < 600
 	r.card.NoHead = rc.H < 450
+	r.alertBox.fit(rc.H < 600)
 	r.Children[0].Layout(x, in)
 }
 

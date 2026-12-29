@@ -50,6 +50,8 @@ type installSignIn struct {
 	// late fills in the account only once the person chose A different
 	// account: New migration builds its form with an empty box.
 	late bool
+	// toPass puts the cursor in the password box when the user is known.
+	toPass bool
 }
 
 func (s *installSignIn) build() {
@@ -70,6 +72,12 @@ func (s *installSignIn) build() {
 	s.oth.OnPick = func() {
 		s.current, s.picked = false, true
 		s.apply()
+	}
+	s.oth.Then = func() ui.Widget {
+		if s.toPass && s.user.Value != "" {
+			return s.pass
+		}
+		return s.user
 	}
 	label := s.label
 	if label == "" {

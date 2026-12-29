@@ -357,6 +357,7 @@ type NewMigration struct {
 	// password is held here only until Connect sends it.
 	hvHost, hvUser, hvPass string
 	hvOther, hvPicked      bool
+	hvUserBox              *ui.TextField
 	hvBusy, hvMsgBad       bool
 	hvMsg                  string
 

@@ -209,31 +209,63 @@ func (c *rpAlertCard) Event(*ui.Ctx, *ui.Event) bool { return false }
 type rpAlertsBox struct {
 	*ui.Box
 	lines *ui.Box
+	// first and more are the one line that a short window shows instead: the
+	// page scrolls there, while this window keeps its room for the list and
+	// the details.
+	first       *ui.Label
+	more        *ui.LinkButton
+	short, full ui.Widget
+	low         bool
 }
 
-func newRpAlertsBox() *rpAlertsBox {
+func newRpAlertsBox(open func()) *rpAlertsBox {
 	b := &rpAlertsBox{lines: ui.VBox(4)}
-	h := inked(vmText("Open alerts", 13, ui.WeightBold, ui.ToneText), "#1b2942")
+	head := func() *ui.Label { return inked(vmText("Open alerts", 13, ui.WeightBold, ui.ToneText), "#1b2942") }
 	sc := ui.NewScroll(b.lines)
-	// The list goes on scrolling in 260 px; a short window leaves its room
-	// to the list and the details pane.
-	sc.Between = func(x *ui.Ctx) (float64, float64) {
-		if x.UI != nil && x.ViewH() <= 660 {
-			return 0, 42
-		}
-		return 0, 260
-	}
-	b.Box = ui.VBox(8, h, sc)
+	sc.MaxH = 260
+	b.full = ui.VBox(8, head(), sc)
+	b.first = vmText("", 12, ui.WeightNormal, ui.ToneText)
+	b.first.Shrink, b.first.Grow = true, 1
+	b.more = ui.NewLinkButton("Show", open)
+	b.more.Tooltip = "Show the open alerts, what each means and how to fix it"
+	row := ui.HBox(10, head(), b.first, b.more)
+	row.Align = ui.AlignCenter
+	b.short = row
+	b.short.Base().Hidden = true
+	b.Box = ui.VBox(0, b.full, b.short)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Uniform(10)}
+		pad := ui.Uniform(10)
+		if b.low {
+			pad = ui.Insets{Top: 3, Right: 10, Bottom: 3, Left: 10}
+		}
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: pad}
 	}
 	b.Hidden = true
 	return b
 }
 
+// fit shows one line in a short window.
+func (b *rpAlertsBox) fit(low bool) {
+	b.low = low
+	b.full.Base().Hidden, b.short.Base().Hidden = low, !low
+}
+
 func (b *rpAlertsBox) show(items []rpAlertItem, now time.Time) {
 	b.Hidden = len(items) == 0
 	b.lines.Children = nil
+	if !b.Hidden {
+		it := items[0]
+		b.first.Text = it.agent.Name + ": " + it.alert.Text
+		b.more.Text = "Show"
+		if len(items) > 1 {
+			b.more.Text = "Show all " + itoa(len(items))
+		}
+		ink := ui.Hex("#74551f")
+		if it.alert.Level == "error" {
+			ink = ui.Hex("#9b2c22")
+		}
+		b.first.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ink, ui.TwinText) }
+	}
 	if len(items) > 30 {
 		items = items[:30]
 	}
