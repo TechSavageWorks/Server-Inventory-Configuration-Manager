@@ -75,8 +75,9 @@ func (t *mbHostTarget) remotePlaceOn(plan *mbPlan, vm *mbVM, info *hvRemoteInfo,
 }
 
 // remoteDraft plans the Hyper-V VM with the paths it will get, so a switch
-// the host lacks is refused before the guest is shut down.
-func (t *mbHostTarget) remoteDraft(plan *mbPlan, inventory *vmInventory, m vmMachine, vm *mbVM, info *hvRemoteInfo, vmLocal string, disks []string, log func(string)) (*vmHyperVPlan, []vmNetwork, vmHyperVOptions, error) {
+// the host lacks is refused before the guest is shut down. The cutover
+// creates the VM from this same plan (rule 624).
+func (t *mbHostTarget) remoteDraft(plan *mbPlan, inventory *vmInventory, m vmMachine, vm *mbVM, info *hvRemoteInfo, vmLocal string, disks []string, log func(string)) (*vmHyperVPlan, error) {
 	a := t.a
 	a.mu.Lock()
 	switches, networks := vmMoveNetworkMap(inventory, mbNetworkPlan(plan, a.vmware.planFor(plan.Server)))
@@ -91,15 +92,15 @@ func (t *mbHostTarget) remoteDraft(plan *mbPlan, inventory *vmInventory, m vmMac
 		LeavePhysicalRDM: mbLeavesRDM(vm), PassThrough: vm.PassThrough}
 	draft, err := mbHyperVPlanFor(m, vm, networks, options)
 	if err != nil {
-		return nil, nil, options, err
+		return nil, err
 	}
 	if err := hvRemoteCheckSwitches(info, draft); err != nil {
-		return nil, nil, options, err
+		return nil, err
 	}
 	if err := hvRemoteCheckSize(info, draft); err != nil {
-		return nil, nil, options, err
+		return nil, err
 	}
-	return draft, networks, options, nil
+	return draft, nil
 }
 
 func (t *mbHostTarget) remoteDisks(m vmMachine, vm *mbVM, copyLocal string) []string {
@@ -131,7 +132,7 @@ func (t *mbHostTarget) remoteCheck(plan *mbPlan, vm *mbVM, m vmMachine) error {
 	t.a.mu.Lock()
 	inventory := t.a.vmware.inventoryFor(plan.Server)
 	t.a.mu.Unlock()
-	_, _, _, err = t.remoteDraft(plan, inventory, m, vm, hv.info, vmLocal, t.remoteDisks(m, vm, copyLocal), nil)
+	_, err = t.remoteDraft(plan, inventory, m, vm, hv.info, vmLocal, t.remoteDisks(m, vm, copyLocal), nil)
 	return err
 }
 
@@ -146,7 +147,7 @@ func (t *mbHostTarget) remoteRound(ctx context.Context, plan *mbPlan, vm *mbVM, 
 		return nil, err
 	}
 	if cutover {
-		if _, _, _, err := t.remoteDraft(plan, inventory, m, vm, hv.info, vmLocal, t.remoteDisks(m, vm, copyLocal), nil); err != nil {
+		if _, err := t.remoteDraft(plan, inventory, m, vm, hv.info, vmLocal, t.remoteDisks(m, vm, copyLocal), nil); err != nil {
 			return nil, fmt.Errorf("%v; nothing was shut down", err)
 		}
 	}
@@ -187,14 +188,14 @@ func (t *mbHostTarget) remoteCreate(ctx context.Context, plan *mbPlan, vm *mbVM,
 	if err != nil {
 		return "", nil, err
 	}
-	_, networks, options, err := t.remoteDraft(plan, inventory, m, vm, hv.info, vmLocal, result.Disks, log)
+	hyperV, err := t.remoteDraft(plan, inventory, m, vm, hv.info, vmLocal, result.Disks, log)
 	if err != nil {
 		return "", nil, err
 	}
-	if err := a.hvRemoteCreateVM(ctx, hv, m, node, networks, options, result, log); err != nil {
+	if err := a.hvRemoteCreatePlanned(ctx, hv, node, hyperV, result, log); err != nil {
 		return "", nil, err
 	}
-	notes := []string{}
+	notes := mbSizeNotes(m, vm.Size, hyperV)
 	if result.HyperV != nil {
 		result.HyperV.Notes = "Moved by the migration plan " + plan.Name + " in Server Inventory and Migration Manager."
 		if result.HyperV.ClusterResult != "" {
