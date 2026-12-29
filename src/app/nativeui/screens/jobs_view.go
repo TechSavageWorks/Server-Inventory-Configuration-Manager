@@ -1599,11 +1599,28 @@ func hasMigrationPlan(pm *PlansMore, groups []JobsPlan) bool {
 	return false
 }
 
+// shownPlan is sdShownPlan: the plan that every row the list shows is in.
+func (j *Jobs) shownPlan() string {
+	id := ""
+	for i, k := range j.keys {
+		r := j.byKey[k]
+		if r.Kind != "plan" || i > 0 && r.Plan != id {
+			return ""
+		}
+		id = r.Plan
+	}
+	return id
+}
+
 // openRowPlan is Plan settings above the list: the plan of the row last
-// chosen by hand, once, or else the plan used last (rule 596).
+// chosen by hand, once, else the one all shown rows are in (rule 603), or
+// else the plan used last (rule 596).
 func (j *Jobs) openRowPlan() {
 	id := j.handPlan
 	j.handPlan = ""
+	if id == "" {
+		id = j.shownPlan()
+	}
 	s := j.openPlanSettings()
 	if s == nil || id == "" {
 		return

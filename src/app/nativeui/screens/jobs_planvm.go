@@ -355,7 +355,9 @@ func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 				}
 			})
 		}
-		add("More", 90, "Take out of the plan", "Takes "+v.Name+" out of "+name+"; its copies so far stay where they are", func() { j.takeOut(plan, vm) })
+		if !j.after.rollingBack(v.Name) {
+			add("More", 90, "Take out of the plan", "Takes "+v.Name+" out of "+name+"; its copies so far stay where they are", func() { j.takeOut(plan, vm) })
+		}
 	}
 	add("More", 60, "Plan settings", "Waves, schedule, bandwidth, cutover actions and boot order of "+name, func() {
 		if s := j.openPlanSettings(); s != nil {

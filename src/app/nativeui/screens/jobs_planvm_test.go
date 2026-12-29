@@ -194,6 +194,17 @@ func TestJobsPlanVMDetails(t *testing.T) {
 	}
 	q.flush()
 
+	// While the VM is rolled back it can't be taken out (rule 603).
+	wasAfter := j.after
+	j.after = &AfterCutover{}
+	j.after.Rollback.Records = []RBRecord{{Name: j.byKey[j.list.Selected].Name, State: "running"}}
+	j.showPane()
+	if jobTask(j, "Take out of the plan") != nil {
+		t.Fatal("offered during the roll back")
+	}
+	j.after = wasAfter
+	j.showPane()
+
 	// Take out of the plan posts remove.
 	jobTask(j, "Take out of the plan").OnClick()
 	q.drain(func() bool { return len(api.posted()) >= 2 })

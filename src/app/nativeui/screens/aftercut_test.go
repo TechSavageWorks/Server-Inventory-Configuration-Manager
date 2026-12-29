@@ -212,4 +212,17 @@ func TestTheWayBackStaysWhileAFixUpRuns(t *testing.T) {
 	if id := opened(); id != "" {
 		t.Fatal("the choice counts once", id)
 	}
+	// A list that shows only rows of one plan opens that plan (rule 603).
+	keys := j.keys
+	j.keys = []string{"plan:p1|v5"}
+	if id := opened(); id != "p1" {
+		t.Fatal("the only plan shown is not opened", id)
+	}
+	j.keys = append([]string{"plan:p1|v5"}, keys...)
+	if j.shownPlan() != "" {
+		t.Fatal("other rows are shown too")
+	}
+	if j.keys = nil; j.shownPlan() != "" {
+		t.Fatal("nothing is shown")
+	}
 }
