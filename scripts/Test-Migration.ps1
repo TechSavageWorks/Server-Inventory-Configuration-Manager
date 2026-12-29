@@ -175,21 +175,56 @@ $sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-after-locked'
 Assert ($sync.code -eq 0 -and $sync.result.shares[0].verify.result -eq 'pass') 'The next copy passes once the file is free'
 
 # --- A bandwidth limit (rule 597) ------------------------------------------------
-$probe = Join-Path $root 'Probe'; $probeTo = Join-Path $root 'ProbeTo'
-New-Item -ItemType Directory -Path $probe -Force | Out-Null
+# Real copies: Robocopy refuses /IPG together with /MT, which no check of the
+# argument list alone would show.
+$bulk = Join-Path $old 'Bulk.bin'
 $random = New-Object byte[] (32MB); (New-Object Random 7).NextBytes($random)
-[IO.File]::WriteAllBytes((Join-Path $probe 'a.bin'), $random)
-for ($i = 1; $i -le 200; $i++) { [IO.File]::WriteAllBytes((Join-Path $probe ('s' + $i + '.bin')), (New-Object byte[] 20480)) }
-$probeFrom = '\\' + $env:COMPUTERNAME + '\' + ($probe -replace '^(.):', '$1$')
-foreach ($set in @(@(), @('/MT:4'), @('/MT:4', '/IPG:4'), @('/IPG:1'), @('/IPG:2'), @('/IPG:4'), @('/IPG:16'), @('/IPG:40'), @('/IPG:4', '/B', '/COMPRESS'), @('/IPG:4', '/J'), @('/IORATE:4M'), @('/IORATE:4M', '/MT:4'), @('/IORATE:4M', '/IOMAXSIZE:64K'))) {
-    if (Test-Path -LiteralPath $probeTo) { Remove-Item -LiteralPath $probeTo -Recurse -Force }
+function Copy-Limited([int]$Mbps, [string]$Name) {
+    # New bytes each time, so that all of them are copied.
+    $random[0] = $random[0] -bxor 1; [IO.File]::WriteAllBytes($bulk, $random); (Get-Item -LiteralPath $bulk).LastWriteTime = (Get-Date).AddMinutes(-60 - $Mbps)
+    $limited = Get-Content -LiteralPath $plan -Raw | ConvertFrom-Json
+    $limited | Add-Member -NotePropertyName bandwidthMbps -NotePropertyValue $Mbps -Force
+    $limitedPlan = Join-Path $OutputDirectory 'plan-limited.json'
+    ConvertTo-Json -InputObject $limited -Depth 6 | Set-Content -LiteralPath $limitedPlan -Encoding UTF8
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $said = & robocopy.exe $probeFrom $probeTo /E /R:0 /W:0 /NP /NDL /NFL /BYTES @set
-    $code = $LASTEXITCODE; $seconds = $watch.Elapsed.TotalSeconds
-    Write-Host ('PROBE ' + ($set -join ' ') + ' exit ' + $code + ' ' + $seconds.ToString('0.0') + ' s ' + (36MB * 8 / 1e6 / $seconds).ToString('0') + ' Mbps')
-    if ($code -ge 8) { $said | ForEach-Object { Write-Host ('  | ' + $_) } }
+    $run = Invoke-Engine 'Sync' @{ PlanPath = $limitedPlan } $Name
+    $run.mbps = 32MB * 8 / 1e6 / $watch.Elapsed.TotalSeconds
+    return $run
 }
-& robocopy.exe '/?' | Select-String 'IPG|IORATE|IOMAX|THRESH|COMPRESS|/MT' | ForEach-Object { Write-Host ('PROBE ' + $_) }
+foreach ($limit in @(3000, 50)) {
+    $sync = Copy-Limited $limit ('sync-limit-' + $limit)
+    $moved = @($sync.result.shares[0].bytes)
+    Assert ($sync.code -eq 0 -and $sync.result.shares[0].status -eq 'succeeded' -and [int64]$moved[1] -ge 32MB) ('A copy limited to ' + $limit + ' Mbps copies the files')
+    Assert ((Get-FileHash -LiteralPath $bulk).Hash -eq (Get-FileHash -LiteralPath (Join-Path $newFolder 'Bulk.bin')).Hash) ('The file copied with a limit of ' + $limit + ' Mbps is identical')
+}
+Assert ($sync.mbps -le 60) ('A limit of 50 Mbps is kept: ' + $sync.mbps.ToString('0') + ' Mbps')
+# Every way to keep a limit, also the one for older Windows, with the real tool.
+$ast = [Management.Automation.Language.Parser]::ParseFile($engine, [ref]$tokens, [ref]$errors)
+foreach ($name in @('Get-RobocopyPace', 'Get-RobocopyRefusal')) {
+    $found = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+    . ([ScriptBlock]::Create($found.Extent.Text))
+}
+$newer = [bool]((& robocopy.exe '/?') -match '(?i)^\s*/IoRate:')
+$paceTo = Join-Path $root 'Pace'
+foreach ($case in @(@(25, $false), @(3000, $false), @(25, $true), @(4, $true), @(100000, $true))) {
+    if ($case[1] -and -not $newer) { continue }
+    if (Test-Path -LiteralPath $paceTo) { Remove-Item -LiteralPath $paceTo -Recurse -Force }
+    $size = 32MB; if ($case[0] -lt 5) { $size = 4MB }
+    $paceFrom = Join-Path $root 'PaceFrom'; New-Item -ItemType Directory -Path $paceFrom -Force | Out-Null
+    $part = New-Object byte[] $size; [Array]::Copy($random, $part, $size); [IO.File]::WriteAllBytes((Join-Path $paceFrom 'a.bin'), $part)
+    $pace = @(Get-RobocopyPace -Mbps $case[0] -IoRate $case[1])
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    & robocopy.exe ('\\' + $env:COMPUTERNAME + '\' + ($paceFrom -replace '^(.):', '$1$')) $paceTo '/MIR' '/COPYALL' '/B' '/R:0' '/NP' @pace | Out-Null
+    $code = $LASTEXITCODE; $rate = $size * 8 / 1e6 / $watch.Elapsed.TotalSeconds
+    Assert ($code -eq 1 -and (Get-Item -LiteralPath (Join-Path $paceTo 'a.bin')).Length -eq $size) ('Robocopy accepts ' + ($pace -join ' ') + ' and copies: ' + $rate.ToString('0.0') + ' Mbps with a limit of ' + $case[0])
+    if ($case[1]) { Assert ($rate -le $case[0] * 1.25) ('The limit of ' + $case[0] + ' Mbps is kept') }
+}
+$refusedLog = Join-Path $OutputDirectory 'refused.log'
+& robocopy.exe $old $paceTo '/MT:4' '/IPG:4' ('/UNILOG:' + $refusedLog) | Out-Null
+Assert ($LASTEXITCODE -eq 16 -and (Get-RobocopyRefusal $refusedLog) -match '/IPG.*/MT') ('A refusal of Robocopy is shown in its own words: ' + (Get-RobocopyRefusal $refusedLog))
+Remove-Item -LiteralPath $bulk
+$sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-after-limit'
+Assert ($sync.code -eq 0) 'The next copy without a limit passes'
 
 $cancel = Join-Path $OutputDirectory 'stop'
 Set-Content -LiteralPath $cancel -Value 'stop'

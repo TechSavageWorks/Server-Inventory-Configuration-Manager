@@ -1839,7 +1839,10 @@ func TestSQLDatabaseHeldByAnOlderVersionIsFound(t *testing.T) {
 		p := e.create(t, sqlDBInput{Name: "Sales", Method: sqlMethodLogShip})
 		e.tick(t)
 		e.fake.src["Sales"].status, e.fake.src["Sales"].access = "RESTORING", "SINGLE_USER"
-		sqlSaved(t, e, func(d *sqlDB) { d.State, d.Error = sqlFailed, "log backup Sales: A transport-level error has occurred" })
+		sqlSaved(t, e, func(d *sqlDB) {
+			d.State, d.Error = sqlFailed, "log backup Sales: A transport-level error has occurred"
+			d.CutoverMissed = e.r.now().Add(-time.Hour)
+		})
 		sqlRestart(t, e)
 		var err error
 		switch press {
@@ -1856,7 +1859,7 @@ func TestSQLDatabaseHeldByAnOlderVersionIsFound(t *testing.T) {
 		e.tick(t)
 		e.idle(t)
 		d := e.db(t, p.ID, "Sales")
-		if d.State != sqlFailed || !d.heldOffline() || !d.CutoverAt.IsZero() || !strings.HasPrefix(d.Error, "The old database is out of use. ") {
+		if d.State != sqlFailed || !d.heldOffline() || !d.CutoverAt.IsZero() || !d.CutoverMissed.IsZero() || !strings.HasPrefix(d.Error, "The old database is out of use. ") {
 			t.Fatalf("%s: %+v", press, d)
 		}
 		if err := e.r.Rollback(context.Background(), p.ID, []string{"Sales"}); err != nil {

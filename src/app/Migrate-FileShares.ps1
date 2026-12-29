@@ -75,6 +75,7 @@ $script:ComputerName = [string]$env:COMPUTERNAME
 if ($TargetName) { $script:ComputerName = ([string]$TargetName).Split('.')[0].ToUpperInvariant() }
 $script:Robocopy = Join-Path $env:SystemRoot 'System32\robocopy.exe'
 $script:RobocopyCompress = $null
+$script:RobocopyIoRate = $null
 $script:SystemShares = @('NETLOGON', 'SYSVOL', 'PRINT$', 'FAX$', 'CERTENROLL', 'REMINST', 'WSUSCONTENT', 'WSUSTEMP', 'UPDATESERVICESPACKAGES')
 $script:ExcludedFolders = @('System Volume Information', '$RECYCLE.BIN', 'DfsrPrivate')
 
@@ -381,6 +382,43 @@ function Get-ShareVerify {
     return $v
 }
 
+function Test-RobocopyIoRate {
+    # Newer Robocopy keeps to a rate by itself (/IORATE). Older Robocopy
+    # refuses the switch, so it is used only when its help lists it.
+    if ($null -ne $script:RobocopyIoRate) { return $script:RobocopyIoRate }
+    $script:RobocopyIoRate = $false
+    try {
+        $help = (& $script:Robocopy '/?' 2>$null) -join "`n"
+        if ($help -match '(?im)^\s*/IoRate:') { $script:RobocopyIoRate = $true }
+    } catch { $script:RobocopyIoRate = $false }
+    return $script:RobocopyIoRate
+}
+
+function Get-RobocopyPace {
+    # The options that keep a copy to a rate in megabits per second (rule
+    # 597). /IORATE is the rate of all threads together, but never less than
+    # 524288 bytes a second (4.2 Mbps). Otherwise /IPG waits after each block:
+    # 64 KB in older Robocopy, more in newer. Robocopy refuses /IPG together
+    # with /MT and then copies nothing, so it goes with a single thread.
+    param([int]$Mbps, [bool]$IoRate)
+    if ($IoRate -and $Mbps -ge 5) { return @('/MT:4', ('/IORATE:' + [int64][Math]::Floor($Mbps * 1000000 / 8 / 1024) + 'K')) }
+    $blockKB = 64; if ($IoRate) { $blockKB = 256 }
+    return @('/IPG:' + [int][Math]::Ceiling($blockKB * 8.192 / $Mbps))
+}
+
+function Get-RobocopyRefusal {
+    # What Robocopy says when it does not start: the first line below the
+    # header of its log, in the language of Windows.
+    param([string]$LogPath)
+    if (-not (Test-Path -LiteralPath $LogPath)) { return '' }
+    $said = ''; $below = $false
+    foreach ($line in [System.IO.File]::ReadLines($LogPath)) {
+        if ($line -match '^\s*-{20,}\s*$') { $below = $true; $said = ''; continue }
+        if ($below -and -not $said -and $line.Trim()) { $said = $line.Trim() }
+    }
+    return $said
+}
+
 function Test-RobocopyCompress {
     # Robocopy on Windows Server 2022 and Windows 11 asks for SMB compression
     # with /COMPRESS: files cross the network compressed when the old server
@@ -682,14 +720,13 @@ function Invoke-SyncShares {
             if (Test-RobocopyCompress) { $options += '/COMPRESS' }
             # A bandwidth limit (the migration's or the console's, whichever
             # is lower now) applies to repeat copies, not the final pass at
-            # cutover. Robocopy paces with an inter-packet gap after each
-            # 64 KB block per thread, so the rate is approximate.
+            # cutover.
             $mbps = 0
             if ($Plan.PSObject.Properties['bandwidthMbps']) { $mbps = [int]$Plan.bandwidthMbps }
             if ($Label -eq 'Copy' -and $mbps -gt 0) {
-                $gap = [int][Math]::Ceiling(4 * 524.288 / $mbps)
-                $options = @($options | ForEach-Object { if ($_ -eq '/MT:16') { '/MT:4' } else { $_ } }) + @('/IPG:' + $gap)
-                Write-Log 'INFO' ($name + (': copying at about {0} Mbps (4 threads, {1} ms between blocks) to protect the production network.' -f $mbps, $gap))
+                $pace = @(Get-RobocopyPace -Mbps $mbps -IoRate (Test-RobocopyIoRate))
+                $options = @($options | Where-Object { $_ -notlike '/MT:*' }) + $pace
+                Write-Log 'INFO' ($name + (': copying at no more than about {0} Mbps ({1}) to protect the production network.' -f $mbps, ($pace -join ' ')))
             }
             $code = Invoke-RobocopyRun -From $from -To $dest -Options $options -LogPath $log -ShareName $name -ExpectedFiles ([uint64]$share.expectedFiles)
             $item.exitCode = $code
@@ -697,6 +734,12 @@ function Invoke-SyncShares {
             $item.files = $summary.files; $item.bytes = $summary.bytes; $item.dirs = $summary.dirs
             if ($code -ge 0) { $item.verify = Get-ShareVerify -Summary $summary -ExitCode $code -Failures (Get-RobocopyFailures $log) }
             if ($code -lt 0) { $item.status = 'canceled'; $item.message = 'Stopped. Run the copy again to continue where it left off.' }
+            elseif ($code -ge 16 -and -not $summary.files.Count) {
+                $item.message = 'Robocopy, the Windows copy tool, did not start copying. Nothing was changed.'
+                $said = Get-RobocopyRefusal $log
+                if ($said) { $item.message = $item.message + ' It said: ' + $said }
+                $failed = $true
+            }
             elseif ($code -ge 8) {
                 $failedFiles = 0; if ($summary.files.Count) { $failedFiles = $summary.files[4] }
                 $item.message = ('{0} file(s) could not be copied. Files that were open or locked are usually copied by the next pass; each file and why is listed below.' -f $failedFiles)
