@@ -3,6 +3,7 @@ package screens
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -116,6 +117,13 @@ func parseErrorEntry(line string) (ErrorHelp, error) {
 		var v strings.Builder
 		n := 0
 		for ; n < len(s); n++ {
+			if s[n] == '\\' && n+5 < len(s) && s[n+1] == 'u' {
+				if r, err := strconv.ParseUint(s[n+2:n+6], 16, 32); err == nil {
+					v.WriteRune(rune(r)) // \u2026
+					n += 5
+					continue
+				}
+			}
 			if s[n] == '\\' && n+1 < len(s) {
 				v.WriteByte(s[n+1])
 				n++

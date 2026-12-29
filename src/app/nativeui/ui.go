@@ -473,8 +473,11 @@ func (u *UI) rootOf(w Widget) Widget {
 }
 
 func (u *UI) layerRoot() Widget {
-	if o := u.top(); o != nil && o.Modal {
-		return o.Widget
+	// A menu or a notice may be open over the window.
+	for i := len(u.overlays) - 1; i >= 0; i-- {
+		if u.overlays[i].Modal {
+			return u.overlays[i].Widget
+		}
 	}
 	return u.Root
 }
@@ -884,6 +887,15 @@ func (u *UI) modalAbove(i int) bool {
 }
 
 func (u *UI) moveFocus(forward bool) {
+	// Tab closes an open list and goes on from what opened it.
+	if o := u.top(); o != nil && o.Dismiss != nil {
+		if m, ok := o.Widget.(*Menu); ok {
+			o.Dismiss()
+			if m.atPointer {
+				return // a row's menu gives the focus back to the row
+			}
+		}
+	}
 	u.keepFocus()
 	defer u.showFocus()
 	if u.focus != nil && contains(u.rootOf(u.focus), u.focus) && u.movePart(forward) {

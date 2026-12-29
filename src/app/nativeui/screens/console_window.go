@@ -392,7 +392,9 @@ func newCnWindow(c *Consoles) *cnWindow {
 
 func (w *cnWindow) sideBox() *ui.Box { return w.Children[2].Base().Children[1].(*ui.Box) }
 
-func (w *cnWindow) Event(*ui.Ctx, *ui.Event) bool { return true }
+// The picture takes the keys that belong to the VM itself (cnScreen.Event); one
+// from the bars goes on, so Tab moves there.
+func (w *cnWindow) Event(_ *ui.Ctx, e *ui.Event) bool { return e.Kind != ui.KeyDown }
 
 func (w *cnWindow) Layout(x *ui.Ctx, r ui.Rect) {
 	if r.W < 1000 {

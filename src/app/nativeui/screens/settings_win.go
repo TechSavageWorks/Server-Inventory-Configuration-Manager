@@ -76,8 +76,9 @@ func (w *setWin) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.PopClip()
 }
 
-// A modal window keeps every press for itself.
-func (w *setWin) Event(*ui.Ctx, *ui.Event) bool { return true }
+// A modal window keeps every press of the mouse for itself. A key its controls
+// don't use goes on, so Tab moves and Ctrl+Plus zooms (ui.Dialog).
+func (w *setWin) Event(_ *ui.Ctx, e *ui.Event) bool { return e.Kind != ui.KeyDown }
 
 // setNavItem is one category of the list.
 type setNavItem struct{ id, label, icon string }

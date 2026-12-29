@@ -30,3 +30,55 @@ func TestCheckLineKeepsTheReason(t *testing.T) {
 		t.Fatalf("%q / %q", head, rest)
 	}
 }
+
+// Settings has its own window: Tab goes through it, also from an open list,
+// and never to the page behind it (lab point 51).
+func TestTabInSettings(t *testing.T) {
+	behind := ui.PrimaryButton("Behind", nil)
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(0, behind))
+	u.Resize(ui.Size{W: 1366, H: 768})
+	zoomed := 0
+	u.ZoomKey = func(int) { zoomed++ }
+	api := newSetAPI()
+	q := make(uiThread, 256)
+	upd := NewUpdater(api)
+	upd.Post, upd.Ctx = q.post, func() *ui.Ctx { return &u.Ctx }
+	s := OpenSettings(&u.Ctx, api, q.post, "", SettingsOpts{Updates: upd})
+	q.drain(func() bool { return s.state != nil && s.tidy != nil && s.vc.view != nil && upd.st != nil })
+	u.Layout()
+	tab := &ui.Event{Kind: ui.KeyDown, Key: ui.KeyTab}
+	seen, lists := map[ui.Widget]bool{}, 0
+	for i := 0; i < 6; i++ {
+		if u.Focus() == ui.Widget(behind) || seen[u.Focus()] {
+			t.Fatalf("press %d: %T", i, u.Focus())
+		}
+		seen[u.Focus()] = true
+		if sel, ok := u.Focus().(*ui.Select); ok {
+			sel.Event(&u.Ctx, &ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
+			if len(u.Overlays()) != 2 {
+				t.Fatal("no list")
+			}
+			lists++
+			u.Dispatch(tab)
+			if len(u.Overlays()) != 1 || u.Focus() == ui.Widget(sel) {
+				t.Fatal("the list stays open")
+			}
+			continue
+		}
+		u.Dispatch(tab)
+	}
+	if lists == 0 {
+		t.Error("no list was tried")
+	}
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.Key(0xBB), Mods: ui.ModCtrl})
+	if zoomed != 1 {
+		t.Error("Ctrl+Plus does not zoom")
+	}
+}
+
+func TestErrorEntryDecodesEscapes(t *testing.T) {
+	e, err := parseErrorEntry(`{re:/x/i,title:'It\'s',fixText:'Copy again\u2026'},`)
+	if err != nil || e.FixText != "Copy again…" || e.Title != "It's" {
+		t.Fatalf("%+v %v", e, err)
+	}
+}
