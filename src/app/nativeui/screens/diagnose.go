@@ -51,11 +51,14 @@ func diagHasVM(v *PlanVMMore) bool {
 // finish, a VM a cutover left, a rolled-back VM, and any VM already
 // checked, but not while a roll back of it runs.
 func diagOffered(v *PlanVMMore, after *AfterCutover) bool {
-	if after.rollingBack(v.Name) || v.isHalfBack() {
+	if after.rollingBack(v.Name) {
 		return false
 	}
 	if v.Diag != nil {
 		return true
+	}
+	if v.isHalfBack() {
+		return false
 	}
 	if v.State == "done" && v.Leftover == nil && !v.isRolledBack() && after != nil {
 		for _, f := range after.Fixups {
