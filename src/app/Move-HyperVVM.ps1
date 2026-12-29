@@ -145,7 +145,7 @@ function Get-State {
         try { $made = [Management.ManagementDateTimeConverter]::ToDateTime([string]$snapshot.CreationTime).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) } catch { }
         $own += @{ id = [string]$snapshot.InstanceID; made = $made }
     }
-    return @{ name = [string]$vm.ElementName; powerState = (Get-PowerState $vm); notes = (Get-NotesText $current); checkpoints = $names; own = $own; disks = @(Get-Disks ([string]$current.InstanceID)) }
+    return @{ name = [string]$vm.ElementName; powerState = (Get-PowerState $vm); startAction = [int]$current.AutomaticStartupAction; version = [string]$current.Version; notes = (Get-NotesText $current); checkpoints = $names; own = $own; disks = @(Get-Disks ([string]$current.InstanceID)) }
 }
 
 function Assert-NoOwnCheckpoint {
@@ -160,10 +160,11 @@ function Assert-NoOwnCheckpoint {
 # reads with CIM, and in Move-HyperVVM.ps1, which reads with WMI.
 function Get-KeptSettings {
     param($Setting, $Processor, $TimeSync, $Disks)
-    $kept = @{ startAction = 0; startDelay = 0; stopAction = 0; cpuReserve = 0; cpuLimit = 0; cpuWeight = 0; cpuCompatible = $false; cpuOlder = $false; nested = $false; timeSyncOff = $false; diskLimits = $false; notes = '' }
+    $kept = @{ startAction = 0; startDelay = 0; stopAction = 0; cpuReserve = 0; cpuLimit = 0; cpuWeight = 0; cpuCompatible = $false; cpuOlder = $false; nested = $false; timeSyncOff = $false; diskLimits = $false; checkpoints = 0; notes = '' }
     if ($Setting) {
         $kept.startAction = [int]$Setting.AutomaticStartupAction
         $kept.stopAction = [int]$Setting.AutomaticShutdownAction
+        $kept.checkpoints = [int]$Setting.UserSnapshotType
         $delay = $Setting.AutomaticStartupActionDelay
         if ($delay -is [TimeSpan]) { $kept.startDelay = [int]$delay.TotalSeconds }
         elseif ([string]$delay -match '^(\d{8})(\d{2})(\d{2})(\d{2})\.\d+:') { $kept.startDelay = [int]$Matches[1] * 86400 + [int]$Matches[2] * 3600 + [int]$Matches[3] * 60 + [int]$Matches[4] }
@@ -185,7 +186,7 @@ function Get-KeptSettings {
 # The features of an adapter's port have IDs that start with the adapter's own.
 function Get-KeptPort {
     param([string]$PortId, $Security, $Bandwidth, $Vlans)
-    $kept = @{ macSpoofing = $false; dhcpGuard = $false; routerGuard = $false; teaming = $false; priorityTag = $false; mirror = 0; maxBandwidth = 0; minBandwidth = $false; trunk = $false }
+    $kept = @{ macSpoofing = $false; dhcpGuard = $false; routerGuard = $false; teaming = $false; priorityTag = $false; mirror = 0; maxBandwidth = 0; minBandwidth = $false; trunk = $false; deviceNaming = $false }
     $prefix = $PortId + '\'
     foreach ($item in @($Security)) {
         if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -230,6 +231,7 @@ function Get-GuestNetwork {
             $portId = ([string]$port.InstanceID).Split('\')[-1]
             if (-not $nic.legacy) { $nic.port = [string]@($port.VirtualSystemIdentifiers)[0] }
             $nic.kept = Get-KeptPort -PortId ([string]$port.InstanceID) -Security $security -Bandwidth $bandwidth -Vlans $vlans
+            $nic.kept.deviceNaming = [bool]$port.DeviceNamingEnabled
             foreach ($config in @($configs | Where-Object { [string]$_.InstanceID -like ('*' + $portId) })) {
                 $nic.guestKnown = $true
                 $nic.dhcp = [bool]$config.DHCPEnabled

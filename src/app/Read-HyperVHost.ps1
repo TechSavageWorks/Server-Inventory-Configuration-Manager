@@ -77,10 +77,11 @@ function Get-PathInstanceID {
 # reads with CIM, and in Move-HyperVVM.ps1, which reads with WMI.
 function Get-KeptSettings {
     param($Setting, $Processor, $TimeSync, $Disks)
-    $kept = @{ startAction = 0; startDelay = 0; stopAction = 0; cpuReserve = 0; cpuLimit = 0; cpuWeight = 0; cpuCompatible = $false; cpuOlder = $false; nested = $false; timeSyncOff = $false; diskLimits = $false; notes = '' }
+    $kept = @{ startAction = 0; startDelay = 0; stopAction = 0; cpuReserve = 0; cpuLimit = 0; cpuWeight = 0; cpuCompatible = $false; cpuOlder = $false; nested = $false; timeSyncOff = $false; diskLimits = $false; checkpoints = 0; notes = '' }
     if ($Setting) {
         $kept.startAction = [int]$Setting.AutomaticStartupAction
         $kept.stopAction = [int]$Setting.AutomaticShutdownAction
+        $kept.checkpoints = [int]$Setting.UserSnapshotType
         $delay = $Setting.AutomaticStartupActionDelay
         if ($delay -is [TimeSpan]) { $kept.startDelay = [int]$delay.TotalSeconds }
         elseif ([string]$delay -match '^(\d{8})(\d{2})(\d{2})(\d{2})\.\d+:') { $kept.startDelay = [int]$Matches[1] * 86400 + [int]$Matches[2] * 3600 + [int]$Matches[3] * 60 + [int]$Matches[4] }
@@ -102,7 +103,7 @@ function Get-KeptSettings {
 # The features of an adapter's port have IDs that start with the adapter's own.
 function Get-KeptPort {
     param([string]$PortId, $Security, $Bandwidth, $Vlans)
-    $kept = @{ macSpoofing = $false; dhcpGuard = $false; routerGuard = $false; teaming = $false; priorityTag = $false; mirror = 0; maxBandwidth = 0; minBandwidth = $false; trunk = $false }
+    $kept = @{ macSpoofing = $false; dhcpGuard = $false; routerGuard = $false; teaming = $false; priorityTag = $false; mirror = 0; maxBandwidth = 0; minBandwidth = $false; trunk = $false; deviceNaming = $false }
     $prefix = $PortId + '\'
     foreach ($item in @($Security)) {
         if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -453,6 +454,10 @@ function Read-OneHost {
         # a checkpoint's InstanceID names the checkpoint, not the VM.
         $current = '^Microsoft:' + [regex]::Escape($guid) + '\\'
         $vm.kept = Get-KeptSettings -Setting $realized -Processor $ownProcessor -TimeSync @($timeSyncs | Where-Object { [string]$_.InstanceID -match $current }) -Disks @($storage | Where-Object { [string]$_.InstanceID -match $current })
+        # The order the firmware of a generation 2 VM tries its devices in. A
+        # disk's entry has the drive's own ID with \B after it.
+        $bootOrder = @()
+        if ($realized) { $bootOrder = @(@($realized.BootSourceOrder) | Where-Object { $_ } | ForEach-Object { (Get-PathInstanceID ([string]$_)).ToUpperInvariant() }) }
         foreach ($drive in $storage) {
             if ([string]$drive.InstanceID -notmatch $current) { continue }
             $type = [int]$drive.ResourceType
@@ -473,7 +478,9 @@ function Read-OneHost {
                 }
             }
             if ($type -eq 31) {
-                $disk = @{ path = $path; controller = $controllerType; controllerNumber = $controllerAddress; location = $location; shared = [bool]$drive.PersistentReservationsSupported }
+                $boot = 0
+                if ($parentDrive) { $boot = 1 + [array]::IndexOf($bootOrder, ([string]$parentDrive.InstanceID + '\B').ToUpperInvariant()) }
+                $disk = @{ path = $path; boot = $boot; controller = $controllerType; controllerNumber = $controllerAddress; location = $location; shared = [bool]$drive.PersistentReservationsSupported }
                 if ($path) {
                     if ($passing.Count -gt 0 -and $path -match '\.avhdx?$') { $disk.frozenPath = Get-FrozenPath -DriveID ([string]$drive.InstanceID) -Passing @($passing | Sort-Object { $_.created } | ForEach-Object { $_.id }) -Storage $storage }
                     $details = Get-VhdDetails -Path $(if ($disk.frozenPath) { $disk.frozenPath } else { $path })
@@ -498,7 +505,7 @@ function Read-OneHost {
                 $controller = $resourceById[(Get-PathInstanceID ([string]$drive.Parent))]
                 $controllerType = ''
                 if ($controller) { switch ([int]$controller.ResourceType) { 5 { $controllerType = 'IDE' } 6 { $controllerType = 'SCSI' } } }
-                $vm.disks += @{ path = ''; passthrough = $true; controller = $controllerType; location = [string]$drive.AddressOnParent; hostDisk = (Get-PathName $hostResource) }
+                $vm.disks += @{ path = ''; passthrough = $true; boot = 1 + [array]::IndexOf($bootOrder, ([string]$drive.InstanceID + '\B').ToUpperInvariant()); controller = $controllerType; location = [string]$drive.AddressOnParent; hostDisk = (Get-PathName $hostResource) }
             }
         }
 
@@ -521,6 +528,7 @@ function Read-OneHost {
             # Windows in the VM names a synthetic adapter's device by it.
             if (-not $legacy) { $nic.port = [string]@($port.VirtualSystemIdentifiers)[0] }
             $nic.kept = Get-KeptPort -PortId ([string]$port.InstanceID) -Security $portSecurity -Bandwidth $portBandwidth -Vlans $vlans
+            $nic.kept.deviceNaming = [bool]$port.DeviceNamingEnabled
             foreach ($config in $guestNetworks) {
                 if ([string]$config.InstanceID -like ('*' + $portId)) {
                     $nic.guestKnown = $true

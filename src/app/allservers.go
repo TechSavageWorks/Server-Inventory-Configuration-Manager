@@ -1129,6 +1129,9 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 			row.Reason = strings.TrimSpace("Needs attention: " + vm.Attention + " " + row.Reason)
 		}
 	}
+	if text := hypervOldVMWarning(&vm.mbVM); text != "" && row.State == asCutOver {
+		row.Attention, row.Reason = text, text
+	}
 	row.Actions = acts
 	return row
 }

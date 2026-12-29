@@ -41,6 +41,8 @@ type vmOldVMRead struct {
 	Adapters   int
 	Connecting int
 	Source     string
+	// StartsAlways: a Hyper-V VM that starts with its host.
+	StartsAlways bool
 }
 
 // mbOldVMLine is one line about the old VM on the plan row.
@@ -51,11 +53,13 @@ type mbOldVMLine struct {
 
 // mbOldVM is the last reading of a cut-over VM's old VM.
 type mbOldVM struct {
-	Checked    time.Time     `json:"checked"`
-	Name       string        `json:"name,omitempty"`
-	PowerState string        `json:"powerState,omitempty"`
-	Missing    bool          `json:"missing,omitempty"`
-	Lines      []mbOldVMLine `json:"lines,omitempty"`
+	Checked    time.Time `json:"checked"`
+	Name       string    `json:"name,omitempty"`
+	PowerState string    `json:"powerState,omitempty"`
+	Missing    bool      `json:"missing,omitempty"`
+	// Source is set for Hyper-V only (hyperv_oldvm.go).
+	Source string        `json:"source,omitempty"`
+	Lines  []mbOldVMLine `json:"lines,omitempty"`
 	// Fix names what Disconnect and rename now would do ("" when nothing,
 	// or when it cannot run yet: the old VM is on).
 	Fix string `json:"fix,omitempty"`
@@ -168,6 +172,9 @@ type mbOldVMCheck struct {
 
 // mbOldVMDue says whether a cut-over VM's old VM should be read now.
 func mbOldVMDue(plan *mbPlan, vm *mbVM, now time.Time) bool {
+	if vm.Source == vmSourceHyperV {
+		return hypervOldVMDue(vm, now)
+	}
 	if vm.State != mbDone || vm.CutOver.IsZero() || now.Sub(vm.CutOver) > mbOldVMCheckFor {
 		return false
 	}
@@ -199,7 +206,7 @@ func (r *mbRunner) OldVMsDue(server string, force bool) []mbOldVMCheck {
 			continue
 		}
 		for _, vm := range plan.VMs {
-			if vm.State != mbDone || !(force || mbOldVMDue(plan, vm, now)) {
+			if vm.State != mbDone || vm.Source == vmSourceHyperV && mbRolledBackHeld(vm) || !(force || mbOldVMDue(plan, vm, now)) {
 				continue
 			}
 			out = append(out, mbOldVMCheck{Plan: plan.ID, Server: plan.Server, Settings: mbSettingsFor(plan.Settings, vm), VMID: vm.ID, Name: vm.Name})
@@ -223,6 +230,9 @@ func (r *mbRunner) OldVMTarget(id, vmID string) (mbOldVMCheck, error) {
 	if vm.State != mbDone {
 		return mbOldVMCheck{}, fmt.Errorf("%s is not cut over yet", vm.Name)
 	}
+	if vm.Source == vmSourceHyperV && mbRolledBackHeld(vm) {
+		return mbOldVMCheck{}, fmt.Errorf("%s was rolled back, so its old VM is the one in use", vm.Name)
+	}
 	return mbOldVMCheck{Plan: plan.ID, Server: plan.Server, Settings: mbSettingsFor(plan.Settings, vm), VMID: vm.ID, Name: vm.Name}, nil
 }
 
@@ -236,11 +246,14 @@ func (r *mbRunner) SetOldVM(id, vmID string, read vmOldVMRead) error {
 		return err
 	}
 	vm := mbFindVM(plan, vmID)
-	if vm == nil || vm.State != mbDone {
+	if vm == nil || vm.State != mbDone || read.Source == vmSourceHyperV && mbRolledBackHeld(vm) {
 		return nil
 	}
 	settings := mbSettingsFor(plan.Settings, vm)
 	report := mbOldVMReport(vm.Name, settings, read, r.now(), mbRenameWindowEnds(settings, vm, r.now()))
+	if read.Source == vmSourceHyperV {
+		report = hypervOldVMReport(read, r.now())
+	}
 	before := ""
 	if vm.OldVM != nil {
 		before = mbOldVMLinesText(vm.OldVM.Lines)
@@ -248,12 +261,12 @@ func (r *mbRunner) SetOldVM(id, vmID string, read vmOldVMRead) error {
 	vm.OldVM = &report
 	notes := []string{}
 	for _, note := range vm.Notes {
-		if !mbOldVMNote(note) {
+		if report.Source == vmSourceHyperV || !mbOldVMNote(note) {
 			notes = append(notes, note)
 		}
 	}
 	vm.Notes = notes
-	if text := mbOldVMLinesText(report.Lines); text != before {
+	if text := mbOldVMLinesText(report.Lines); text != before && text != "" {
 		r.logFor(vm.Name, text)
 	}
 	return r.saveLocked()

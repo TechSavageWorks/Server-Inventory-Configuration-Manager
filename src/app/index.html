@@ -40064,7 +40064,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var d=keepOpen(document.createElement('details'),'nwSizes');d.classList.add('nw-advanced');d.id='nwSizes';d.appendChild(el('summary','','Size on Hyper-V: memory and processors'+(changed?' ('+changed+' changed)':'')));
     var t=el('table','mp-table nw-sizes'),h=el('tr');['VM','Now','New VM',''].forEach(function(x){h.appendChild(el('th','',x));});var th=el('thead');th.appendChild(h);t.appendChild(th);var tb=el('tbody');
     vms.forEach(function(vm){var tr=el('tr');tr.setAttribute('data-nw-size-row',vm.id);tr.appendChild(el('td','',vm.name));tr.appendChild(el('td','',plGB(vm.memoryMb||0)+', '+(vm.cpus||1)+' processor'+((vm.cpus||1)===1?'':'s')+(nwSizeOf(vm).dynamic?', dynamic memory':'')));
-      var sz0=nw.sizes[vm.id];tr.appendChild(el('td','',sz0?szText(sz0):'Same as now'));var td=el('td'),b=el('button','secondary-button',sz0?'Change…':'Change size…');b.type='button';b.setAttribute('data-nw-size',vm.id);
+      var sz0=nw.sizes[vm.id];tr.appendChild(el('td','',sz0?szText(sz0,nwSizeOf(vm).dynamic):'Same as now'));var td=el('td'),b=el('button','secondary-button',sz0?'Change…':'Change size…');b.type='button';b.setAttribute('data-nw-size',vm.id);
       b.addEventListener('click',function(){szOpen({vm:vm.id,name:vm.name,server:vmInventory&&vmInventory.server||'',size:nw.sizes[vm.id]||null,source:nwSizeOf(vm),onSave:function(size){if(size){nw.sizes[vm.id]=size;}else{delete nw.sizes[vm.id];}renderNw();}});});td.appendChild(b);tr.appendChild(td);tb.appendChild(tr);});
     t.appendChild(tb);d.appendChild(el('div','helper','Give a VM less memory or fewer processors so it fits the Hyper-V hosts. Only the new VM gets this size; the old VM is not changed.'));d.appendChild(t);return d;
   }
@@ -40837,7 +40837,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     row('How',(m?m.name:'')+': sync every '+mpDuration(o.syncMinutes*60)+', '+o.concurrency+' at once'+(Number(o.bizMbps)||Number(o.offMbps)?', bandwidth limited':'')+(o.keepMac?', MAC addresses kept':'')+(o.keepIdentity&&nwIdentityFits()?', BIOS UUID and serial number kept'+(nwIdentityFits()<nwPickedVMs().length?' for '+vmPlural(nwIdentityFits(),'VM'):''):'')+(o.startVms?', new VMs started':'')+(o.ejectMedia&&nwInvType()==='vmware'&&nwPickedVMs().some(function(v){return vmArr(v.mediaImages).length>0;})?', CD/DVD images ejected before copying':'')+(o.disconnectSource&&nwInvType()==='vmware'?', old adapters disconnected after cutover':'')+nwOldNameText(o)+(o.fixUp&&o.startVms&&(nwInvType()==='vmware'||nwInvType()==='hyperv')?nwFixText(o):'')+(nwOfflineVMs().length?', '+vmPlural(nwOfflineVMs().length,'VM')+' copied at cutover while shut down ('+nwOfflineVMs().map(function(vm){return vm.name;}).join(', ')+')':'')+'.',2);
     var waves=nwWaveList();
     var sized=picked.filter(function(vm){return nw.sizes&&nw.sizes[vm.id];});
-    if(sized.length){row('Size on Hyper-V',sized.slice(0,6).map(function(vm){return vm.name+': '+szText(nw.sizes[vm.id]);}).join('; ')+(sized.length>6?'; and '+vmPlural(sized.length-6,'more VM'):'')+(sized.length<picked.length?'. The others stay as they are now.':'.'),2);}
+    if(sized.length){row('Size on Hyper-V',sized.slice(0,6).map(function(vm){return vm.name+': '+szText(nw.sizes[vm.id],nwSizeOf(vm).dynamic);}).join('; ')+(sized.length>6?'; and '+vmPlural(sized.length-6,'more VM'):'')+(sized.length<picked.length?'. The others stay as they are now.':'.'),2);}
     row('Cutover actions',nw.cx?cxSummary(nw.cx,picked):'None',2);
     row('When','First copies '+(nw.startMode==='at'?'at '+fmtWhen(nw.startAt):'now')+'. '+waves.map(function(w){var c=nw.cut[w]||{};return 'Wave '+w+' ('+nwPickedVMs().filter(function(vm){return nwWaveOf(vm.id)===w;}).length+'): '+(c.mode==='at'?'cut over at '+fmtWhen(c.at):'cut over when you press Cut over');}).join('; ')+'.',3);
     box.appendChild(dl);
@@ -42444,7 +42444,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       post({action:'update',id:plan.id,settings:Object.assign({},plan.settings,{ejectMedia:true})},function(err){if(!err){post({action:'sync',id:plan.id,vmIds:[vmId]});}});});}
   // A checkpoint this computer has no record of (hyperv_leftover.go): only a person knows whether another computer copies.
   function mpLeftCheckpoint(plan,v){
-    cfmAsk({force:true,title:'Remove the checkpoint of an earlier copy',names:[v.name],text:['Only do this when no other computer copies '+v.name+' right now: its copy would end. Hyper-V merges the checkpoint into the disks while '+v.name+' keeps running, then the copy starts again.','Only the checkpoint named "Server Inventory and Migration Manager copy" is removed. Other checkpoints stay.'],button:'Remove and copy again'},function(){
+    cfmAsk({force:true,title:'Remove the checkpoint of an earlier copy',names:[v.name],text:['Only do this when no other computer copies '+v.name+' right now: its copy would end. Hyper-V merges the checkpoint into the disks, whether '+v.name+' runs or is off, then the copy starts again.','Only the checkpoint named "Server Inventory and Migration Manager copy" is removed. Other checkpoints stay.'],button:'Remove and copy again'},function(){
       request('POST','/api/plans',{action:'sync',id:plan.id,vmIds:[v.id],removeCheckpoint:true},function(err){if(err){notice(err,true);}if(typeof mpLoad==='function'){mpLoad();}});});}
   // mpEncHomeRe matches vmEncryptedHomeHint (vmware_replicate.go).
   var mpEncHomeRe=/Choose the VDDK folder in Help > Settings to copy it while it runs|Fix that and sync again to copy it through VDDK while it runs/;
@@ -42532,12 +42532,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The old VM as vCenter shows it now (movebatch_oldvm.go): it replaces the
   // notes the cutover wrote about it, which described it only at the cutover.
   function mpOldVMNote(n){return /^The old VM|^Warning: the old VM is running again/.test(n);}
+  // A Hyper-V VM's reading has lines only while something is wrong (rule 636).
+  function mpOldNow(v){var o=v&&v.oldVM;return o&&(o.source!=='hyperv'||vmArr(o.lines).length&&!mpRolledBack(v))?o:null;}
+  function mpOldAsk(o,name){return o.powerState==='poweredOn'?['Shuts down the old Hyper-V VM '+o.name+' and stops it from starting with its host. Its disks are kept, and Roll back can still start it.','Do this only when people work on the new VM '+name+'. Anything saved on the old VM since it started again is not on the new one.']:['The old Hyper-V VM '+o.name+' stays off, also when its host restarts. Nothing else changes. Roll back turns its automatic start on again.'];}
   function mpOldVMBox(v){
     var o=v.oldVM,box=el('div','mp-oldvm');box.setAttribute('data-mp-oldvm-box',v.id);
     vmArr(o.lines).forEach(function(l){box.appendChild(el('div',l.warn?'mp-why':'mp-notes',l.text));});
     var row=el('div','mp-row-actions');
-    if(o.fix){var f=el('button','secondary-button',o.fix);f.type='button';f.setAttribute('data-mp-oldvm',v.id);f.title='Does what this plan chose for the old VM of '+v.name+': its network adapters set to not connect and the MIGRATED - DO NOT POWER ON name, with records saved first so Roll back puts them back';row.appendChild(f);}
-    var c=el('button','link-button','Check again');c.type='button';c.setAttribute('data-mp-oldcheck',v.id);c.title='Reads the old VM from vCenter again (checked '+(mpTime(o.checked)||'never')+')';row.appendChild(c);
+    if(o.fix){var f=el('button','secondary-button',o.fix);f.type='button';f.setAttribute('data-mp-oldvm',v.id);f.title=o.source==='hyperv'?'Keeps the old VM of '+v.name+' off':'Does what this plan chose for the old VM of '+v.name+': its network adapters set to not connect and the MIGRATED - DO NOT POWER ON name, with records saved first so Roll back puts them back';row.appendChild(f);}
+    var c=el('button','link-button','Check again');c.type='button';c.setAttribute('data-mp-oldcheck',v.id);c.title='Reads the old VM from '+(o.source==='hyperv'?'its Hyper-V host':'vCenter')+' again (checked '+(mpTime(o.checked)||'never')+')';row.appendChild(c);
     box.appendChild(row);return box;
   }
   // Highly available (movebatch_ha.go): the new VM's failover cluster role,
@@ -42946,7 +42949,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   var sz={plan:'',vm:'',name:'',server:'',src:null,size:null,onSave:null,timer:0,seq:0};
   // A size that says nothing about memory keeps the old VM's own, so a Hyper-V VM keeps its Dynamic Memory.
   function szMem(size){var s=sz.src;return size&&(size.memoryMB||size.dynamic)?size:s&&s.dynamic?{memoryMB:s.memoryMB,dynamic:true,minMB:s.minMB,maxMB:s.maxMB}:size;}
-  function szText(size){if(!size){return 'the same as the old VM';}var b=[];if(size.memoryMB){b.push(plGB(size.memoryMB)+' of memory');}if(size.dynamic){b.push('dynamic memory'+(size.minMB||size.maxMB?' ('+(size.minMB?plGB(size.minMB):'default')+' to '+(size.maxMB?plGB(size.maxMB):'default')+')':''));}if(size.cpus){b.push(size.cpus+' processor'+(size.cpus===1?'':'s'));}return b.join(', ')||'the same as the old VM';}
+  function szText(size,wasDynamic){if(!size){return 'the same as the old VM';}var b=[];if(size.memoryMB){b.push(plGB(size.memoryMB)+' of memory'+(wasDynamic&&!size.dynamic?', fixed (dynamic memory is turned off)':''));}if(size.dynamic){b.push('dynamic memory'+(size.minMB||size.maxMB?' ('+(size.minMB?plGB(size.minMB):'default')+' to '+(size.maxMB?plGB(size.maxMB):'default')+')':''));}if(size.cpus){b.push(size.cpus+' processor'+(size.cpus===1?'':'s'));}return b.join(', ')||'the same as the old VM';}
   function szFill(size){var cpus=size&&size.cpus;size=szMem(size);byId('szMemory').value=size&&size.memoryMB?String(Math.round(size.memoryMB/1024*100)/100):(sz.src?String(Math.round(sz.src.memoryMB/1024*100)/100):'');byId('szCpus').value=cpus?String(cpus):(sz.src?String(sz.src.cpus):'');byId('szDynamic').checked=!!(size&&size.dynamic);byId('szMin').value=size&&size.minMB?String(Math.round(size.minMB/1024*100)/100):'';byId('szMax').value=size&&size.maxMB?String(Math.round(size.maxMB/1024*100)/100):'';szDynSync();}
   function szDynSync(){var on=byId('szDynamic').checked;byId('szMin').disabled=!on;byId('szMax').disabled=!on;}
   // Compared as shown: a box rounds to 0.01 GB.
@@ -42957,6 +42960,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(trimText(byId('szMemory').value)!==''){if(!(gb>0)){return {error:'Type the memory in GB, such as 8 or 12.5.'};}out.memoryMB=Math.round(gb*1024);}
     if(out.dynamic){var lim=[['szMin','minMB','minimum'],['szMax','maxMB','maximum']];for(var i=0;i<lim.length;i++){var raw=trimText(byId(lim[i][0]).value);if(raw===''){continue;}var g=Number(raw.replace(',','.'));if(!(g>0)){return {error:'Type the '+lim[i][2]+' memory in GB, such as 4 or 16, or leave it empty for the suggested amount.'};}out[lim[i][1]]=Math.round(g*1024);}}
     if(trimText(byId('szCpus').value)!==''){if(!(cpus>=1&&cpus<=240&&Math.floor(cpus)===cpus)){return {error:'Type a whole number of processors from 1 to 240.'};}out.cpus=cpus;}
+    // A box that still shows the old amount means exactly that amount, not the rounded one.
+    if(sz.src){['memoryMB','minMB','maxMB'].forEach(function(k){if(szNear(out[k],sz.src[k])){out[k]=sz.src[k];}});}
     if(sz.src){if(szMemAsBefore(out)){out.memoryMB=0;if(sz.src.dynamic){out.dynamic=false;delete out.minMB;delete out.maxMB;}}else if(sz.src.dynamic&&!out.memoryMB){out.memoryMB=sz.src.memoryMB;}if(out.cpus===sz.src.cpus){out.cpus=0;}}
     var bad=szLimit(out);return bad?{error:bad}:out;
   }
@@ -43243,10 +43248,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         var of=el('button','secondary-button','Copy at cutover, while shut down');of.type='button';of.setAttribute('data-mp-offline',v.id);of.title=v.name+' is copied only when it is cut over, while it is off';td.appendChild(of);}
       if(canEject){var ej=el('button','secondary-button','Eject the CD/DVD images and copy again');ej.type='button';ej.setAttribute('data-mp-eject',v.id);ej.title='Turns on Eject CD/DVD and floppy images for this plan and copies '+v.name+' now';td.appendChild(ej);}}
     var hasFix=vmArr((vmwareState()||{}).fixups).some(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();});
-    vmArr(v.notes).filter(function(n){return !fixStartedNote.test(n)&&!(hasFix&&fixNoAccountNote.test(n))&&!(v.oldVM&&mpOldVMNote(n))&&!/^CLUSTER-ROLE-/.test(n);}).slice(-2).forEach(function(n){td.appendChild(el('div','mp-notes',tcPlain(n)));});
+    vmArr(v.notes).filter(function(n){return !fixStartedNote.test(n)&&!(hasFix&&fixNoAccountNote.test(n))&&!(mpOldNow(v)&&mpOldVMNote(n))&&!/^CLUSTER-ROLE-/.test(n);}).slice(-2).forEach(function(n){td.appendChild(el('div','mp-notes',tcPlain(n)));});
     if(v.verify){td.appendChild(mpVerifyBox(v));}
     if(v.seed){td.appendChild(mpSeedBox(v));}
-    if(v.state==='done'&&v.oldVM){td.appendChild(mpOldVMBox(v));}
+    if(v.state==='done'&&mpOldNow(v)){td.appendChild(mpOldVMBox(v));}
     if(v.state==='done'&&v.hyperVId&&((mpPlanOfVM(v)||{}).settings||{}).cluster){td.appendChild(mpHABox(v,mpPlanOfVM(v)));}
     if(v.state==='done'){if(!vmFixupStatus(td,v.name)){mpFixupUnknown(td,v,mpPlanOfVM(v));}var cxb=cxStatusBox(td,v.name,(mpState||{}).cutovers);if(cxb){td.appendChild(cxb);}td.appendChild(rbSlot(v.name));}
     var actions=el('div','mp-row-actions dp-actions');
@@ -43332,8 +43337,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return 'vCenter';
   }
   function acOldItem(c){
-    var it={key:'oldvm',label:'Old VM retired'},o=c.pv&&c.pv.oldVM,ow=c.oldWhere||acOldWhere(null,null,o),vc=ow==='vCenter',onWhere=vc?'in vCenter':'on '+ow,migLabel=ow==='Proxmox VE'?'MIGRATED-DO-NOT-POWER-ON':'MIGRATED - DO NOT POWER ON';
+    var it={key:'oldvm',label:'Old VM retired'},o=mpOldNow(c.pv),ow=c.oldWhere||acOldWhere(null,null,o),vc=ow==='vCenter',onWhere=vc?'in vCenter':'on '+ow,migLabel=ow==='Proxmox VE'?'MIGRATED-DO-NOT-POWER-ON':'MIGRATED - DO NOT POWER ON';
     if(o){var warn=vmArr(o.lines).filter(function(l){return l.warn;}),check=acAct('Check the old VM again','data-ac-oldcheck',c.name,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from '+ow+' again; changes nothing');check.busy='Reading '+ow+'\u2026';
+      if(o.source==='hyperv'&&o.fix){it.state=o.powerState==='poweredOn'?'fail':'warn';it.text=warn.length?warn[0].text:'';it.action=acAct(o.fix,'data-ac-oldvm',c.name,function(){cfmAsk({force:o.powerState==='poweredOn',title:o.fix+'?',text:mpOldAsk(o,c.name),button:o.fix},function(){acPlanPost(c,{action:'oldvm'});});},o.powerState==='poweredOn'?'Asks the old VM to shut down and keeps it from starting with its host':'Sets the automatic start of the old VM to nothing');return it;}
       if(o.powerState==='poweredOn'){it.state='fail';it.text='The old VM is powered on again. Turn it off '+onWhere+' so the two never run together.';it.action=check;return it;}
       if(o.fix){it.state='warn';it.text=warn.length?warn[0].text:'Not finished yet.';it.action=acAct(o.fix,'data-ac-oldvm',c.name,function(){cfmAsk({title:o.fix+'?',text:['Changes the powered-off old '+(vc?'VMware VM':'VM '+onWhere)+' of '+c.name+' as this plan chose: its network adapters are set to not connect and it is renamed '+migLabel+'. Records are saved first, so Roll back puts them back.'],button:o.fix},function(){acPlanPost(c,{action:'oldvm'});});},'Does what this plan chose for the old VM: its network adapters set to not connect and the '+migLabel+' name, with records saved first so Roll back puts them back');return it;}
       if(warn.length){it.state='warn';it.text=warn[0].text;it.action=check;return it;}
@@ -43522,7 +43528,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!rbNow&&!ul.querySelector('[data-vm-fixup-mark]')&&(!c.fx||(c.fx.state!=='done'&&c.fx.state!=='running'&&c.fx.state!=='waiting'&&c.fx.state!=='warning'))){more.appendChild(fxMarkButton(c.name,c.hyperVId,c.host||''));}
     fixSec.appendChild(more);
     if(vmArr(c.pv&&c.pv.roles).length||rcStatusOf(c.name)){rcDetails(sec('Role checks'),c);}
-    var o=c.pv&&c.pv.oldVM,ow=c.oldWhere||acOldWhere(null,null,o);if(o||(c.planId&&c.vmware)){var os=sec('Old VM');if(o){vmArr(o.lines).forEach(function(l){os.appendChild(el('div',l.warn?'mp-why':'mp-notes',l.text));});}
+    var o=mpOldNow(c.pv),ow=c.oldWhere||acOldWhere(null,null,o);if(o||(c.planId&&c.vmware)){var os=sec('Old VM');if(o){vmArr(o.lines).forEach(function(l){os.appendChild(el('div',l.warn?'mp-why':'mp-notes',l.text));});}
       var oca=acAct('Check the old VM again','data-mp-oldcheck',c.vmId,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from '+ow+' again; changes nothing'+(o?' (checked '+(mpTime(o.checked)||'never')+')':''));oca.busy='Reading '+ow+'\u2026';var oc=acButton(oca,false);var or=el('div','mp-row-actions');or.appendChild(oc);os.appendChild(or);}
     if(c.cluster&&c.planId){var hs=sec('Failover cluster'),hh=c.pv&&c.pv.ha;if(hh&&hh.message){hs.appendChild(el('div','vm-note',hh.message));}if(hh&&hh.detail){detailFold(hs,hh.detail,'acha:'+c.key);}
       var hr=el('div','mp-row-actions');hr.appendChild(acButton(acAct('Check the cluster again','data-mp-hacheck',c.vmId,function(){acPlanPost(c,{action:'checkHA'});},'Reads the failover cluster for '+c.name+'\'s role; changes nothing'+(hh&&hh.at?' (checked '+mpTime(hh.at)+')':'')),false));hs.appendChild(hr);}
@@ -44395,7 +44401,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       openMigrateDialog({title:'Cut over '+mname+' now',path:'/api/plans',field:'confirm',expected:p.name,label:"Type the plan's name to confirm",button:'Cut over now',understand:'I understand '+mname+' is shut down and moved now',
         paragraphs:[(mvm&&mvm.cutoverWhy?mpMissedText(mvm)+' It starts again now:':'Its cutover was scheduled for '+mpTime(mvm&&mvm.cutoverMissed)+' and did not start. It starts now instead:')+' its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],
         body:{action:'resumeCutover',id:p.id,vmIds:[mid]},after:function(){if(typeof mpLoad==='function'){mpLoad();}}});return;}
-    var ov=e.target.closest('[data-mp-oldvm]');if(ov){var oid=ov.getAttribute('data-mp-oldvm'),ovm=vmArr(p.vms).filter(function(x){return x.id===oid;})[0],oname=ovm?ovm.name:'this VM';cfmAsk({title:ov.textContent+'?',text:['Changes the powered-off old VMware VM of '+oname+' as this plan chose: its network adapters are set to not connect and it is renamed MIGRATED - DO NOT POWER ON. Records are saved first, so Roll back puts them back.'],button:ov.textContent},function(){ov.disabled=true;mpPost({action:'oldvm',id:p.id,vmIds:[oid]},mpClickStatus,function(){ov.disabled=false;});});return;}
+    var ov=e.target.closest('[data-mp-oldvm]');if(ov){var oid=ov.getAttribute('data-mp-oldvm'),ovm=vmArr(p.vms).filter(function(x){return x.id===oid;})[0],oname=ovm?ovm.name:'this VM';cfmAsk({force:!!(ovm&&ovm.oldVM&&ovm.oldVM.source==='hyperv'&&ovm.oldVM.powerState==='poweredOn'),title:ov.textContent+'?',text:ovm&&ovm.oldVM&&ovm.oldVM.source==='hyperv'?mpOldAsk(ovm.oldVM,oname):['Changes the powered-off old VMware VM of '+oname+' as this plan chose: its network adapters are set to not connect and it is renamed MIGRATED - DO NOT POWER ON. Records are saved first, so Roll back puts them back.'],button:ov.textContent},function(){ov.disabled=true;mpPost({action:'oldvm',id:p.id,vmIds:[oid]},mpClickStatus,function(){ov.disabled=false;});});return;}
     var sdo=e.target.closest('[data-mp-seed]');if(sdo){sdOpen(p.id,sdo.getAttribute('data-mp-seed'));return;}
     var sds=e.target.closest('[data-mp-seedstop]');if(sds){mpPost({action:'stopSeed',id:p.id,vmIds:[sds.getAttribute('data-mp-seedstop')]},mpClickStatus);return;}
     var vf=e.target.closest('[data-mp-verify]');if(vf){vmSetStatus(mpClickStatus,'Verifying the copy...',false);mpPost({action:'verify',id:p.id,vmIds:[vf.getAttribute('data-mp-verify')]},mpClickStatus);return;}

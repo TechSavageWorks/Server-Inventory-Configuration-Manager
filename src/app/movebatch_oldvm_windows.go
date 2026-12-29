@@ -97,7 +97,7 @@ func (a *application) recheckOldVMs(force bool) {
 	}
 	for _, key := range order {
 		due := byServer[key]
-		if _, err := a.readPlanOldVMs(runner, due); err != nil {
+		if _, err := a.readPlanOldVMs(runner, due, force); err != nil {
 			text := oldVMReadFailureText(due[0].Server, errors.Is(err, errMBOldVMNoSignIn), err)
 			if mbOldVMFailures.Say(key, text) {
 				a.vmwareLog("%s", text)
@@ -111,7 +111,7 @@ func (a *application) recheckOldVMs(force bool) {
 // readPlanOldVMs reads the old VMs of checks, all on one vSphere server,
 // and records each reading. It answers why nothing was read when there is
 // no sign-in to that server.
-func (a *application) readPlanOldVMs(runner *mbRunner, due []mbOldVMCheck) (map[string]vmOldVMRead, error) {
+func (a *application) readPlanOldVMs(runner *mbRunner, due []mbOldVMCheck, force bool) (map[string]vmOldVMRead, error) {
 	if len(due) == 0 {
 		return nil, nil
 	}
@@ -134,8 +134,8 @@ func (a *application) readPlanOldVMs(runner *mbRunner, due []mbOldVMCheck) (map[
 		host := newKVMSSHHost(session)
 		reads, err = kvmReadOldVMs(context.Background(), host, session.Source, ids)
 		host.Close()
-	} else {
-		return nil, errMBOldVMNoSignIn
+	} else if reads, err = a.readHypervOldVMs(due, force); errors.Is(err, errMBOldVMNoSignIn) {
+		return nil, err
 	}
 	for _, check := range due {
 		if read, found := reads[check.VMID]; found {
@@ -161,7 +161,7 @@ func (a *application) checkPlanOldVM(planID, vmID string) (string, error) {
 	}
 	mbOldVMReading.Lock()
 	defer mbOldVMReading.Unlock()
-	reads, err := a.readPlanOldVMs(runner, []mbOldVMCheck{target})
+	reads, err := a.readPlanOldVMs(runner, []mbOldVMCheck{target}, true)
 	switch {
 	case err == errMBOldVMNoSignIn:
 		return "", &userMsg{Say: "The old VM was not checked: this computer is not signed in to " + target.Server + ".", Do: "Sign in to " + target.Server + " (Discovery, or Sign in and sync on the plan), then check again."}
@@ -198,6 +198,9 @@ func (a *application) fixPlanOldVM(planID, vmID string) error {
 	var kvmSession *kvmSession
 	if !haveVSphere {
 		kvmSession = a.kvm.Get(target.Server)
+		if kvmSession == nil && a.downRecord(target.Server, target.VMID, target.Name).Source.Kind == "hyperv" {
+			return a.fixHypervOldVM(runner, target)
+		}
 		if kvmSession == nil {
 			return errors.New("sign in to or read " + target.Server + " in Discovery first")
 		}
